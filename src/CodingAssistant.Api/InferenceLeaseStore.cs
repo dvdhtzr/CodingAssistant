@@ -19,7 +19,28 @@ public sealed class InferenceLeaseStore(TaskStore tasks)
         );
         CREATE INDEX IF NOT EXISTS engineering_inference_lease_task
             ON engineering_inference_leases(task_id,started_utc,id);
+        CREATE TABLE IF NOT EXISTS engineering_inference_digest_observations(
+            lease_id TEXT PRIMARY KEY REFERENCES engineering_inference_leases(id) ON DELETE CASCADE,
+            before_digest TEXT NOT NULL,after_digest TEXT NOT NULL,
+            response_sha256 TEXT NOT NULL
+        );
         """);
+    internal static bool ValidDigest(string? value) => value is { Length:64 } &&
+        value.All(ch=>ch is >= '0' and <= '9' or >= 'a' and <= 'f');
+
+    // Catalog observations bracket an accepted response; they do not prove
+    // immutable model execution or authorize any generated-source dispatch.
+    internal static void RecordDigestObservation(SqliteConnection db,SqliteTransaction tx,
+        string leaseId,string taskId,string? before,string? after,string? responseSha)
+    {
+        if(!ValidDigest(before)||!ValidDigest(after)||!ValidDigest(responseSha)||before!=after)return;
+        if(TaskStore.Execute(db,tx,"""
+            INSERT INTO engineering_inference_digest_observations(lease_id,before_digest,after_digest,response_sha256)
+            SELECT id,@before,@after,@response FROM engineering_inference_leases
+            WHERE id=@id AND task_id=@task AND agent_id='SoftwareEngineer' AND state='ResponseAccepted'
+            """,("@id",leaseId),("@task",taskId),("@before",before!),("@after",after!),("@response",responseSha!))!=1)
+            throw new StoreFailure("INVALID_STATE");
+    }
     internal static void Start(SqliteConnection db,SqliteTransaction tx,string id,string taskId,
         string agentId,string referenceId,string? sourceSha,string model)
     {
