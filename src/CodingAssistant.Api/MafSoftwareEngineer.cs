@@ -383,7 +383,10 @@ public sealed class MafSoftwareEngineer(IMafChatClientFactory? factory = null)
                                 StringComparison.OrdinalIgnoreCase)))
                         reason = "STATIC_WEB_ENTRY: The first task must create root index.html.";
                     else
+                    {
+                        EngineeringProviderActivity.BindValidatedChange(answer.Text,result!);
                         return result!;
+                    }
                 }
             }
             catch (StoreFailure error) when (error.Code is
