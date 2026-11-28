@@ -750,6 +750,37 @@ if (OperatingSystem.IsWindows())
         "cloud and malformed identifiers never become local inference targets");
 }
 
+// Exact local digest observation is deliberately stricter than the picker.
+// It neither grants execution nor certifies historical generation.
+{
+    var hash = new string('a', 64);
+    string Tags(params object[] models) => JsonSerializer.Serialize(new { models });
+    var good = new { name = "qwen3.5:4b", size = 400, digest = hash };
+    Check(LocalOllamaModelCatalog.RequireExactDigest(Tags(good), good.name) == hash,
+        "exact downloaded model digest observed");
+    void Reject(string json, string name)
+    {
+        try
+        {
+            _ = LocalOllamaModelCatalog.RequireExactDigest(json, name);
+            Check(false, "ambiguous or invalid digest accepted");
+        }
+        catch (StoreFailure e) when (e.Code == "LOCAL_MODEL_PROVENANCE_UNAVAILABLE")
+        {
+            Check(true, "ambiguous or invalid digest rejected");
+        }
+    }
+    Reject(Tags(good), "qwen3.5:latest");
+    Reject(Tags(good, good), good.name);
+    Reject(Tags(good, new { name = good.name, size = 400, digest = new string('b', 64) }), good.name);
+    Reject(Tags(new { name = good.name, size = 0, digest = hash }), good.name);
+    Reject(Tags(new { name = good.name, size = 400 }), good.name);
+    Reject(Tags(new { name = good.name, size = 400, digest = hash + "\\n" }), good.name);
+    Reject(Tags(new { name = "qwen3.5:cloud", size = 400, digest = hash }), "qwen3.5:cloud");
+    Reject("{}", good.name);
+    Reject("{", good.name);
+}
+
 // Per-role model configuration is durable and does not alter approved contracts.
 {
     var local = Path.Combine(Path.GetTempPath(),
