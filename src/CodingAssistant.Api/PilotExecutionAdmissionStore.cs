@@ -115,7 +115,11 @@ internal sealed partial class PilotExecutionAdmissionStore(TaskStore tasks)
             PilotCandidateTransportPlanner.Validate(transport,selection,captured.Descriptor.GetProperty("evaluatorSha256").GetString()!,
                 evidence.GetProperty("engineId").GetString()!,captured.Input.Scope.SourceFingerprint!,captured.Input.Scope.Files.Count);
             var hash=Sha(transport.GetRawText());
-            return (Sha(JsonSerializer.Serialize(new {schemaVersion=2,kind="single-attempt-pilot-consent",
+            var runId=TaskStore.Scalar(db,tx,"SELECT run_id FROM engineering_evaluation_plan_reviews WHERE id=@id",("@id",captured.Proposal.PlanReviewId))
+                ??throw new StoreFailure("PILOT_EXECUTION_BINDING_CHANGED");
+            var lineage=EngineeringSourceLineage.CaptureDigest(db,tx,taskId,runId);
+            return (Sha(JsonSerializer.Serialize(new {schemaVersion=3,kind="single-attempt-pilot-consent",
+                sourceLineageSha256=lineage,
                 taskId,proposalId,captured.Proposal.AuthorizationSha256,captured.Proposal.PilotBindingSha256,
                 completeHistoricalEvidenceSha256=evidence.GetProperty("jobIoEvidenceSha256").GetString(),
                 attemptId=attempt,transportDescriptorSha256=hash})),transport.GetProperty("transportSha256").GetString()!,attempt);
@@ -203,6 +207,17 @@ internal sealed partial class PilotExecutionAdmissionStore(TaskStore tasks)
             throw new StoreFailure("EVALUATION_RUNTIME_UNQUALIFIED");
         throw new StoreFailure("EVALUATION_EXECUTION_ADAPTER_NOT_QUALIFIED");
     }
+    // Only the host reconstructs provenance. A proposal can remain useful
+    // for inspection without it, but never become an execution grant.
+    private static void RequireGeneratedLineage(SqliteConnection db,SqliteTransaction tx,PilotExecutionAdmission item)
+    {
+        var captured=EvaluationExecutionAuthorizationStore.CaptureBoundTransport(db,tx,item.TaskId,item.ProposalId);
+        var runId=TaskStore.Scalar(db,tx,"SELECT run_id FROM engineering_evaluation_plan_reviews WHERE id=@id",
+            ("@id",captured.Proposal.PlanReviewId));
+        if(runId is null || EngineeringRunStore.Find(db,tx,runId)?.State!="Generated" ||
+            EngineeringSourceLineage.CaptureDigest(db,tx,item.TaskId,runId) is null)
+            throw new StoreFailure("PILOT_GENERATED_SOURCE_PROVENANCE_REQUIRED");
+    }
     // Internal database transition primitive; never a grant or process launch.
     // Production callers must pass the closed executable policy first.
     private static void RecordTransition(SqliteConnection db,SqliteTransaction tx,
@@ -240,6 +255,7 @@ internal sealed partial class PilotExecutionAdmissionStore(TaskStore tasks)
         if(confirmation!="AUTHORIZE PILOT "+item.ConsentSha256)
             throw new StoreFailure("PILOT_ADMISSION_CONFIRMATION_REQUIRED");
         RequireExecutablePolicy();
+        RequireGeneratedLineage(db,tx,item);
         RecordTransition(db,tx,item,"Authorized");
         tx.Commit();return item with {State="Authorized",Current=true};
     }
@@ -265,6 +281,7 @@ internal sealed partial class PilotExecutionAdmissionStore(TaskStore tasks)
         if(identity.Consent!=item.ConsentSha256||identity.Attempt!=item.AttemptId||identity.Transport!=item.TransportSha256)
             throw new StoreFailure("PILOT_ADMISSION_TRANSPORT_CHANGED");
         RequireExecutablePolicy();
+        RequireGeneratedLineage(db,tx,item);
     }
 
     private NativeDispatchOwnership BeginNativeDispatch(string taskId,string id,JsonElement freshTransport)
