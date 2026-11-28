@@ -69,6 +69,13 @@ if(OperatingSystem.IsWindows())
         }
         catch(StoreFailure e)when(e.Code=="EVALUATION_HOST_CONFIGURATION_REQUIRED")
         {Check(true,"missing native recovery configuration fails closed");}
+        try
+        {
+            _=EvaluationPlanningHostConfiguration.LoadNativeActiveRecovery(leaseRoot);
+            Check(false,"active cleanup must require separate owner pins");
+        }
+        catch(StoreFailure e)when(e.Code=="EVALUATION_HOST_CONFIGURATION_REQUIRED")
+        {Check(true,"missing active recovery configuration fails closed");}
     }
     finally{if(Directory.Exists(leaseRoot))Directory.Delete(leaseRoot,true);}
 }
@@ -5548,9 +5555,39 @@ try
     }
     catch(StoreFailure ex)when(ex.Code=="EVALUATION_RUNTIME_UNQUALIFIED")
     {Check(true,"exact attempt consent still cannot bypass runtime gate");}
+    // AET-8.3 E5: the executable-authorization gate is the final closed
+    // boundary for generated-source execution. With no qualified runtime
+    // profile it must fail closed; neither historical qualification, exact
+    // consent nor a current admission opens it. This invokes the production
+    // gate directly and introduces no bypass, flag or executable grant.
+    var executablePolicyGate=typeof(PilotExecutionAdmissionStore).GetMethod("RequireExecutablePolicy",
+        System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic)
+        ??throw new Exception("missing closed executable policy gate");
     try
     {
-        admissionStore.Consume(taskBound.Id,preparedAdmission.Id,admissionTransport);
+        executablePolicyGate.Invoke(null,null);
+        Check(false,"closed generated-source authorization gate must throw");
+    }
+    catch(System.Reflection.TargetInvocationException ex)when(ex.InnerException is StoreFailure failure&&
+        failure.Code is "EVALUATION_RUNTIME_UNQUALIFIED" or "EVALUATION_EXECUTION_ADAPTER_NOT_QUALIFIED")
+    {Check(true,"generated-source execution stays closed at the executable policy gate");}
+    // Exercise the actual private dispatch admission boundary. No test
+    // callback, bypass flag or production executable grant is introduced.
+    void AttemptNativeDispatch(string admissionId,JsonElement transport)
+    {
+        var method=typeof(PilotExecutionAdmissionStore).GetMethod("BeginNativeDispatch",
+            System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)
+            ??throw new Exception("missing private native dispatch boundary");
+        try
+        {
+            using var ownership=(IDisposable?)method.Invoke(admissionStore,[taskBound.Id,admissionId,transport]);
+        }
+        catch(System.Reflection.TargetInvocationException ex)when(ex.InnerException is StoreFailure failure)
+        {throw failure;}
+    }
+    try
+    {
+        AttemptNativeDispatch(preparedAdmission.Id,admissionTransport);
         Check(false,"prepared attempt cannot consume execution");
     }
     catch(StoreFailure ex)when(ex.Code=="PILOT_ADMISSION_NOT_AUTHORIZED")
@@ -5595,10 +5632,19 @@ try
             archiveSha256=debt?null:new string('a',64),observations=debt?(JsonElement?)null:observations,
             reason=debt?"CANDIDATE_DISPATCH_ATTACH_UNCONFIRMED":null,executionEnabled=false,runtimeQualified=false,generatedArtifactVerified=false});
     }
+    PilotExecutionResult RecordFixtureResult(string taskId,string admissionId,JsonElement receipt)
+    {
+        var method=typeof(PilotExecutionAdmissionStore).GetMethod("RecordResult",
+            System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)
+            ??throw new Exception("missing private result ledger");
+        try{return (PilotExecutionResult)method.Invoke(admissionStore,[taskId,admissionId,receipt])!;}
+        catch(System.Reflection.TargetInvocationException ex)when(ex.InnerException is StoreFailure failure)
+        {throw failure;}
+    }
     var resultFixtureReceipt=ResultFixture(resultFixtureAdmission.AttemptId,resultFixtureAdmission.TransportSha256,failed:true);
     try
     {
-        admissionStore.RecordResult(taskBound.Id,resultFixtureAdmission.Id,resultFixtureReceipt);
+        RecordFixtureResult(taskBound.Id,resultFixtureAdmission.Id,resultFixtureReceipt);
         Check(false,"unconsumed admission cannot record results");
     }
     catch(StoreFailure ex)when(ex.Code=="PILOT_RESULT_NOT_CONSUMED")
@@ -5750,11 +5796,11 @@ try
     }
     try
     {
-        admissionStore.ClaimNativeDispatch(taskBound.Id,resultFixtureAdmission.Id);
+        AttemptNativeDispatch(resultFixtureAdmission.Id,admissionTransport);
         Check(false,"consumed fixture is not executable qualification");
     }
-    catch(StoreFailure ex)when(ex.Code=="EVALUATION_RUNTIME_UNQUALIFIED")
-    {Check(true,"public host seam remains behind closed runtime gate");}
+    catch(StoreFailure ex)when(ex.Code=="PILOT_ADMISSION_NOT_AUTHORIZED")
+    {Check(true,"consumed fixture cannot replay through private native dispatch boundary");}
     using(var db=tasks.Open())
     using(var tx=db.BeginTransaction())
     {
@@ -5846,14 +5892,55 @@ try
     }
     Check(admissionStore.PendingNativeCleanup().Contains(recoveryIdentity.Obligation),
         "rolled back confirmation retains cleanup debt");
-    var storedFixtureResult=admissionStore.RecordResult(taskBound.Id,resultFixtureAdmission.Id,resultFixtureReceipt);
+    // Structural transaction tests only. No live process or host attestation
+    // is synthesized by production code. A mismatched archived journal
+    // cannot publish a result or discharge cleanup debt.
+    var observedResultMethod=typeof(PilotExecutionAdmissionStore).GetMethod("RecordObservedNativeResult",
+        System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic)
+        ??throw new Exception("Missing observed native result primitive");
+    using(var db=tasks.Open())
+    using(var tx=db.BeginTransaction())
+    {
+        try
+        {
+            observedResultMethod.Invoke(null,[db,tx,recoveryIdentity,taskBound.Id,resultFixtureReceipt,cleanupResponse]);
+            Check(false,"mismatched result and independently observed journal must fail");
+        }
+        catch(System.Reflection.TargetInvocationException ex)when(ex.InnerException is StoreFailure failure&&
+            failure.Code=="PILOT_NATIVE_RESULT_CLEANUP_MISMATCH")
+        {Check(true,"mismatched result and observation cannot be accepted");}
+        Check(TaskStore.Scalar(db,tx,"SELECT admission_id FROM pilot_execution_results WHERE admission_id=@id",
+            ("@id",resultFixtureAdmission.Id)) is null,"mismatched observed result leaves ledger untouched");
+        tx.Rollback();
+    }
+    var matchingObservation=JsonSerializer.SerializeToElement(new {
+        schemaVersion=1,status="PILOT_EXACT_CLEANUP_OBSERVED",attemptId=recoveryIdentity.Obligation.AttemptId,
+        engineId=recoveryIdentity.EngineId,policySha256=recoveryIdentity.PolicySha256,
+        containerId=new string('f',64),archiveSha256=new string('a',64),containerRemoved=true,
+        executionEnabled=false,runtimeQualified=false,generatedArtifactVerified=false
+    });
+    using(var db=tasks.Open())
+    using(var tx=db.BeginTransaction())
+    {
+        var combined=(PilotExecutionResult)observedResultMethod.Invoke(null,
+            [db,tx,recoveryIdentity,taskBound.Id,resultFixtureReceipt,matchingObservation])!;
+        Check(combined.Status=="TESTS_FAILED"&&!combined.GeneratedArtifactVerified,
+            "combined structural transaction preserves failure and qualification flags");
+        cleanupGate.Invoke(null,new object[]{db,tx});
+        Check(true,"combined transaction records independent cleanup");
+        tx.Rollback();
+    }
+    Check(admissionStore.GetResult(taskBound.Id,resultFixtureAdmission.Id) is null&&
+        admissionStore.PendingNativeCleanup().Contains(recoveryIdentity.Obligation),
+        "combined transaction rollback retains debt and no result");
+    var storedFixtureResult=RecordFixtureResult(taskBound.Id,resultFixtureAdmission.Id,resultFixtureReceipt);
     Check(storedFixtureResult is {Status:"TESTS_FAILED",Passed:6,Completed:7,CleanupConfirmed:true,Current:true,GeneratedArtifactVerified:false}&&
         admissionStore.GetResult(taskBound.Id,resultFixtureAdmission.Id)==storedFixtureResult&&
-        admissionStore.RecordResult(taskBound.Id,resultFixtureAdmission.Id,resultFixtureReceipt)==storedFixtureResult,
+        RecordFixtureResult(taskBound.Id,resultFixtureAdmission.Id,resultFixtureReceipt)==storedFixtureResult,
         "consumed attempt records exactly one durable idempotent result");
     try
     {
-        admissionStore.RecordResult(taskBound.Id,resultFixtureAdmission.Id,ResultFixture(resultFixtureAdmission.AttemptId,resultFixtureAdmission.TransportSha256));
+        RecordFixtureResult(taskBound.Id,resultFixtureAdmission.Id,ResultFixture(resultFixtureAdmission.AttemptId,resultFixtureAdmission.TransportSha256));
         Check(false,"recorded test failure cannot be overwritten");
     }
     catch(StoreFailure ex)when(ex.Code=="PILOT_RESULT_ALREADY_RECORDED")
@@ -5871,6 +5958,18 @@ try
     var unfinishedFixtureAdmission=admissionStore.Stage(taskBound.Id,unfinishedFixtureProposal.Id,AdmissionTransport(new string('b',32),new string('6',64)));
     using(var fixtureDb=tasks.Open())
         TaskStore.Execute(fixtureDb,null,"UPDATE pilot_execution_admissions SET state='Consumed' WHERE id=@id",("@id",unfinishedFixtureAdmission.Id));
+    // AET-8.3 E5: a consumed admission alone is not dispatch provenance. With
+    // no durable native reservation and launch claim, result persistence must
+    // fail closed. This leaves the ledger untouched for the later startup
+    // interruption test and introduces no native attestation.
+    try
+    {
+        RecordFixtureResult(taskBound.Id,unfinishedFixtureAdmission.Id,
+            ResultFixture(unfinishedFixtureAdmission.AttemptId,unfinishedFixtureAdmission.TransportSha256));
+        Check(false,"consumed attempt without native dispatch provenance cannot record a result");
+    }
+    catch(StoreFailure ex)when(ex.Code=="PILOT_NATIVE_RESULT_UNCLAIMED")
+    {Check(true,"result requires matching durable native reservation and launch claim");}
     var revokedFixtureBinding=PilotProposalBinding.Create(JsonSerializer.Deserialize<JsonElement>(admissionEvidence.ToJsonString()),new string('e',64),admissionReceipts);
     var revokedFixtureProposal=executionProposalStore.ProposeBound(taskBound.Id,evaluationStaged.Id,revokedFixtureBinding);
     var revokedFixtureAdmission=admissionStore.Stage(taskBound.Id,revokedFixtureProposal.Id,AdmissionTransport(new string('d',32),new string('7',64)));
@@ -5881,7 +5980,7 @@ try
         "revoking consumed attempt prevents late result without claiming cleanup");
     try
     {
-        admissionStore.RecordResult(taskBound.Id,revokedFixtureAdmission.Id,ResultFixture(revokedFixtureAdmission.AttemptId,revokedFixtureAdmission.TransportSha256));
+        RecordFixtureResult(taskBound.Id,revokedFixtureAdmission.Id,ResultFixture(revokedFixtureAdmission.AttemptId,revokedFixtureAdmission.TransportSha256));
         Check(false,"revoked consumed attempt cannot publish late success");
     }
     catch(StoreFailure ex)when(ex.Code=="PILOT_RESULT_ALREADY_RECORDED")
