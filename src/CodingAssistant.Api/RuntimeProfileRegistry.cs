@@ -36,17 +36,21 @@ public static class RuntimeProfileRegistry
         {
             new RuntimeProfileDescriptor(
                 SchemaVersion, "static-web", "0.1.0",
-                "Planned offline HTML/CSS/JavaScript + independent Chromium verification",
-                "UNQUALIFIED", false,
+                "Offline HTML/CSS/JavaScript + independent Chromium verification",
+                // Verification lane qualified (owner-host trusted integrated pass);
+                // ExecutableViaRegistry stays false so this opens no execution.
+                "QUALIFIED", false,
                 ReadOnly("HTML", "CSS", "JavaScript"),
                 ReadOnly(".html", ".css", ".js", ".json"),
                 ReadOnly("Linux (planned)", "Windows (separate future qualification)"),
-                null, null, "No automatic package downloads",
+                "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+                "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+                "No automatic package downloads",
                 ReadOnly("Linked asset integrity", "JavaScript syntax",
                     "Chromium mouse and keyboard behavior", "History persistence",
                     "Adversarial isolation and cleanup"),
                 null, "No executor, guest, shell or network access is implemented",
-                "Not qualified; Calculation Journal is a negative acceptance fixture"),
+                "Owner Windows WINDOWS_TRUSTED_INTEGRATED_EVALUATOR_PASS (2026-11-28); trusted fixtures only; not executable until the #76 execution adapter is qualified"),
             new RuntimeProfileDescriptor(
                 SchemaVersion, "node-server", "0.1.0",
                 "Proposed server-backed Node.js profile (Express and compatible servers)",

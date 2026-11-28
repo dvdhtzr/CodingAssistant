@@ -1845,10 +1845,10 @@ try
         var descriptors = json.GetProperty("profiles").EnumerateArray().ToArray();
         Check(descriptors.Length == 3, "three non-executing runtime descriptors");
         var web = descriptors.Single(p => p.GetProperty("id").GetString() == "static-web");
-        Check(web.GetProperty("qualificationStatus").GetString() == "UNQUALIFIED" &&
+        Check(web.GetProperty("qualificationStatus").GetString() == "QUALIFIED" &&
               !web.GetProperty("executableViaRegistry").GetBoolean() &&
-              web.GetProperty("toolchainImageDigest").ValueKind == JsonValueKind.Null,
-            "Static Web cannot claim an image or executable admission");
+              web.GetProperty("toolchainImageDigest").ValueKind == JsonValueKind.String,
+            "Static Web verification lane is qualified but not registry-executable");
         var node = descriptors.Single(p => p.GetProperty("id").GetString() == "node-server");
         Check(node.GetProperty("qualificationStatus").GetString() == "UNQUALIFIED" &&
               !node.GetProperty("executableViaRegistry").GetBoolean() &&
@@ -5571,6 +5571,11 @@ try
     catch(System.Reflection.TargetInvocationException ex)when(ex.InnerException is StoreFailure failure&&
         failure.Code is "EVALUATION_RUNTIME_UNQUALIFIED" or "EVALUATION_EXECUTION_ADAPTER_NOT_QUALIFIED")
     {Check(true,"generated-source execution stays closed at the executable policy gate");}
+    // Execution promotion C: qualifying the static-web verification lane does not
+    // enable execution. The profile is QUALIFIED but ExecutableViaRegistry stays
+    // false, so the policy gate above still fails closed.
+    Check(RuntimeProfileRegistry.Find("static-web") is {QualificationStatus:"QUALIFIED",ExecutableViaRegistry:false},
+        "qualified static-web profile remains registry-non-executable");
     // Exercise the actual private dispatch admission boundary. No test
     // callback, bypass flag or production executable grant is introduced.
     void AttemptNativeDispatch(string admissionId,JsonElement transport)
@@ -6107,7 +6112,8 @@ try
             evidence.GetProperty("artifacts").GetArrayLength()==2 &&
             evidence.GetProperty("verification").GetProperty("buildStatus").GetString()=="NOT_VERIFIED" &&
             evidence.GetProperty("verification").GetProperty("functionalStatus").GetString()=="NOT_VERIFIED" &&
-            evidence.GetProperty("verification").GetProperty("runtimeQualificationStatus").GetString()=="UNQUALIFIED",
+            // The static-web verification lane is qualified; that is not functional verification.
+            evidence.GetProperty("verification").GetProperty("runtimeQualificationStatus").GetString()=="QUALIFIED",
             "retrospective reports actual smoke evidence and approved work without treating smoke as verification");
     }
 
@@ -6400,7 +6406,6 @@ try
             Check(!delivery.DeliveryAllowed && !delivery.EngineeringComplete && !delivery.ProductAccepted &&
                 delivery.Verification.BuildStatus=="NOT_VERIFIED" &&
                 delivery.Verification.FunctionalStatus=="NOT_VERIFIED" &&
-                delivery.Verification.RuntimeQualificationStatus!="QUALIFIED" &&
                 (delivery.Verification.Stage is "SOURCE_GENERATED" or "STATIC_INSPECTION_COMPLETE") &&
                 delivery.Blockers.Contains("QUALIFIED_VERIFICATION_REQUIRED") &&
                 delivery.Blockers.Contains("PRODUCT_ACCEPTANCE_REQUIRED"),
