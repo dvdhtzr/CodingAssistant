@@ -1,6 +1,10 @@
 # CodingAssistant contributor and agent rules
 
-Read README.md, docs/IMPLEMENTATION_PLAN.md and docs/SECURITY.md before changing behavior.
+Read README.md, docs/IMPLEMENTATION_PLAN.md, docs/SECURITY.md, docs/CURRENT_HANDOFF.md and docs/EXECUTION_PROMOTION_REQUIREMENTS.md before changing behavior.
+
+- For Autonomous Engineering Team work, also read [recovered architecture v1.0](docs/AET_ARCHITECTURE_V1.md), [original AET-0–AET-11 roadmap](docs/AET_ROADMAP.md), and [living progress tracker](docs/AET_PROGRESS.md). The original milestone definitions and 20 mandatory scenarios take precedence over conflicting chat summaries or older handoff labels. Update the tracker with exact commits, evidence, blockers and next action at each substantive checkpoint; do not redefine milestones without explicit owner approval.
+- Local-first validation: give the owner exact Windows commands (normally `Test-CodingAssistant.ps1 -Full` plus targeted checks). Do not manually trigger or rerun GitHub Actions unnecessarily. Existing automatic triggers remain unchanged. No CI/model-free result substitutes for owner-host runtime qualification.
+- Do not merge into main without explicit owner authorization. Direction approval is not execution permission.
 
 - The owner approved [Architecture Extension A1](docs/ARCHITECTURE_EXTENSION_A1.md) for portable Agent Skills, qualified multi-language runtime profiles, per-attempt isolated containers, independently evidenced build/test/repair and honest ZIP verification. Follow the phase mapping in that ADR; approval of the direction is **not authorization to execute arbitrary generated code**.
 - Follow the approved [Development Plan v2.0](docs/DEVELOPMENT_PLAN_V2.md) **Phase 0 → 1 → 2 → 3 → 4 → 5** for new product work; finish each acceptance gate before the next phase. Preserve the historical M0 → M1 → M2 → M3 architecture/qualification and all binding security gates in [IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md). Never mark a gate GREEN without reproducible evidence.

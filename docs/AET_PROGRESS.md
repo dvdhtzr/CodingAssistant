@@ -1,0 +1,38 @@
+# AET progress — living tracker
+
+Checkpoint: 2026-11-28. Integration baseline inspected: `b51329cdabf7c0d2353ae0fd18c25dd1f6d000a0` (PR #220 merge). This is a status snapshot, not a new roadmap. The [original roadmap](AET_ROADMAP.md) defines the scope; [architecture](AET_ARCHITECTURE_V1.md) defines the approved design. Historical owner reports are not independently reproduced by the GitHub connector.
+
+## Milestones
+
+| ID | Scope (short label) | Evidence/status at checkpoint |
+| --- | --- | --- |
+| AET-0 | Baseline validation | Owner approved original baseline b306203e; historical implementation proceeded. Full original exit evidence not re-audited here. |
+| AET-1 | Communication and authority | Implemented baseline documented in [AET-1](AET_1_COMMUNICATION_AUTHORITY.md); complete acceptance not re-audited. |
+| AET-2 | Live activity | Implemented baseline documented in [AET-2](AET_2_LIVE_ACTIVITY.md); complete acceptance not re-audited. |
+| AET-3 | Independent reviewer | Implemented baseline documented in [AET-3](AET_3_INDEPENDENT_LEAD_REVIEW.md); complete acceptance not re-audited. |
+| AET-4 | Unified issues | Implemented baseline documented in [AET-4](AET_4_UNIFIED_ISSUES.md); complete acceptance not re-audited. |
+| AET-5 | Adaptive planning | Implemented baseline documented in [AET-5](AET_5_ADAPTIVE_WORK_PLAN.md); complete acceptance not re-audited. |
+| AET-6 | Autonomous collaboration and repair | Substantial infrastructure exists; convergence remains open under [#210](https://github.com/dvdhtzr/CodingAssistant/issues/210). No full acceptance claim. |
+| AET-7 | Resource scheduling and recovery | Implemented baseline documented in [AET-7](AET_7_INFERENCE_SCHEDULING.md); complete acceptance not re-audited. |
+| AET-8 | Qualified build and functional verification | ACTIVE; trusted fixture and native lifecycle qualification reported; generated-source adapter and promotion outstanding. |
+| AET-9 | Engineering Floor | Existing UI is reusable; polished six-workstation, real-event, Code Atlas and usability acceptance not established. |
+| AET-10 | Delivery gates and retrospective | [Delivery evidence infrastructure](AET_10_DELIVERY_EVIDENCE.md) exists; actual verified automatic delivery not established. |
+| AET-11 | Full real-model end-to-end qualification | [Owner-host runbook](AET_11_OWNER_HOST_QUALIFICATION.md) exists; not a pass. |
+
+## Current execution work
+
+- PRs [#217](https://github.com/dvdhtzr/CodingAssistant/pull/217) and [#218](https://github.com/dvdhtzr/CodingAssistant/pull/218) reported merged: native dispatch/recovery and seven-state verification ladder.
+- PR [#219](https://github.com/dvdhtzr/CodingAssistant/pull/219) merged at d10af8a; [#220](https://github.com/dvdhtzr/CodingAssistant/pull/220) merged at b51329c, verified via GitHub. Static-web profile is QUALIFIED for the trusted verification lane, with pinned image digests; ExecutableViaRegistry remains false.
+- Owner handoff reports WINDOWS_PILOT_JOB_OWNERSHIP_PASS, WINDOWS_PILOT_JOB_IO_INTERRUPTION_PASS, WINDOWS_TRUSTED_INTEGRATED_EVALUATOR_PASS (security 10/10, working 7/7, broken/spoof rejected, cleanup confirmed); Calculation Journal fixture 9/9 Windows and Linux; WINDOWS_FULL_PASS, Phase 2 789 checks, native cleanup 28/28. These are bounded historical results, not live-model or generated-source execution qualification.
+- Draft PR [#221](https://github.com/dvdhtzr/CodingAssistant/pull/221), branch feature/aet8-generated-adapter-provenance at 9492de4: strict local model digest observation and ten model-free assertions. Owner local full validation underway; no pass yet. Observation is not historical generation attestation.
+- All three execution barriers remain closed: RequireExecutablePolicy, EvaluationExecutionAuthorizationStore.Authorize, and requireGeneratedExecutionGrant in static_web_candidate_dispatch.mjs.
+- Next: finish #76 exact generated-source provenance and host-owned single-use adapter integration with model-free tests. Obtain exact owner authorization before any generated-source qualification; real Windows positive and negative runs and independent evidence are required. Final policy promotion is separate owner approval. Preserve #92 scope, no auto-replay and independent cleanup evidence. See [execution promotion requirements](EXECUTION_PROMOTION_REQUIREMENTS.md).
+- Review remaining AET-6 convergence against #210 before claiming autonomous coordination complete; then finish AET-9, AET-10, AET-11 as originally defined, not as renamed in later handoffs.
+
+## Acceptance tracking
+
+All 20 scenarios in the original roadmap remain mandatory. Do not mark any as passed without specific reproducible evidence. This initial recovery has not individually re-audited them. Record each scenario's test command, commit, platform, outcome and evidence boundary as it is validated; absence of evidence is not a pass.
+
+## Continuation protocol
+
+Read AGENTS.md and all three AET documents before changing behavior. Verify live branch/PR state; this snapshot may be stale. Update this file in the same feature PR as substantive milestone progress or qualification evidence, and carry forward the exact next implementation action and genuine owner blocker. Do not replace the original roadmap with a chat summary. Run local checks rather than unnecessarily invoking GitHub Actions. Never merge main without explicit owner authorization. Keep private owner-host logs out of Git.
