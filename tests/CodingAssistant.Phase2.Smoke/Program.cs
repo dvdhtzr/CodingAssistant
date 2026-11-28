@@ -4002,6 +4002,17 @@ try
             "terminal partial run retains complete evidence for the source actually saved, not functional acceptance");
         Check(!EngineeringSourceLineage.HasCompleteLineage(lineageDb,lineageTx,taskBound.Id,engineeringRunId),
             "fixture-generated source without inference receipts cannot qualify lineage");
+        var originalLineageDigest=EngineeringSourceLineage.CaptureDigest(lineageDb,lineageTx,taskBound.Id,failedEngineerRun.Id);
+        Check(InferenceLeaseStore.ValidDigest(originalLineageDigest) &&
+            originalLineageDigest==EngineeringSourceLineage.CaptureDigest(lineageDb,lineageTx,taskBound.Id,failedEngineerRun.Id),
+            "complete lineage produces a deterministic evidence digest");
+        TaskStore.Execute(lineageDb,lineageTx,"""
+            UPDATE engineering_inference_digest_observations SET response_sha256=@changed
+            WHERE lease_id IN (SELECT lease_id FROM engineering_source_provenance WHERE run_id=@run)
+            """,("@changed",new string('c',64)),("@run",failedEngineerRun.Id));
+        var changedLineageDigest=EngineeringSourceLineage.CaptureDigest(lineageDb,lineageTx,taskBound.Id,failedEngineerRun.Id);
+        Check(InferenceLeaseStore.ValidDigest(changedLineageDigest) && changedLineageDigest!=originalLineageDigest,
+            "different observed response changes lineage identity even when source hashes agree");
         TaskStore.Execute(lineageDb,lineageTx,"UPDATE engineering_source_writes SET after_source_sha256=@bad WHERE run_id=@run",
             ("@bad",new string('f',64)),("@run",failedEngineerRun.Id));
         Check(!EngineeringSourceLineage.HasCompleteLineage(lineageDb,lineageTx,taskBound.Id,failedEngineerRun.Id),
@@ -5656,6 +5667,22 @@ try
     }
     catch(StoreFailure ex)when(ex.Code=="EVALUATION_RUNTIME_UNQUALIFIED")
     {Check(true,"exact attempt consent still cannot bypass runtime gate");}
+    using(var generatedGateDb=tasks.Open())
+    using(var generatedGateTx=generatedGateDb.BeginTransaction())
+    {
+        var provenanceGate=typeof(PilotExecutionAdmissionStore).GetMethod("RequireGeneratedLineage",
+            System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic)
+            ??throw new Exception("missing generated provenance gate");
+        try
+        {
+            provenanceGate.Invoke(null,[generatedGateDb,generatedGateTx,preparedAdmission]);
+            Check(false,"unobserved generated source must never meet the provenance gate");
+        }
+        catch(System.Reflection.TargetInvocationException ex)when(ex.InnerException is StoreFailure failure &&
+            failure.Code=="PILOT_GENERATED_SOURCE_PROVENANCE_REQUIRED")
+        {Check(true,"prepared admission without observed lineage cannot meet generated provenance gate");}
+        generatedGateTx.Rollback();
+    }
     // AET-8.3 E5: the executable-authorization gate is the final closed
     // boundary for generated-source execution. With no qualified runtime
     // profile it must fail closed; neither historical qualification, exact

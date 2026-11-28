@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using System.Text.Json;
 
 namespace CodingAssistant.Api;
 
@@ -33,8 +34,18 @@ internal static class EngineeringSourceLineage
     internal static bool HasCompleteLineage(SqliteConnection db,SqliteTransaction tx,
         string taskId,string runId)
     {
+        return CaptureDigest(db,tx,taskId,runId) is not null;
+    }
+
+    // Digest covers the exact ordered ancestry and every observed inference,
+    // not just a boolean indicating that some evidence was present.
+    internal static string? CaptureDigest(SqliteConnection db,SqliteTransaction tx,
+        string taskId,string runId)
+    {
         var visited=new HashSet<string>(StringComparer.Ordinal);
-        return CheckRun(runId,0);
+        var evidence=new List<string>();
+        return CheckRun(runId,0)
+            ?EngineeringProviderActivity.HashText(JsonSerializer.Serialize(evidence)):null;
 
         bool CheckRun(string id,int depth)
         {
@@ -59,6 +70,9 @@ internal static class EngineeringSourceLineage
                     inherited!=EngineeringMessageStore.SourceFingerprint(db,tx,parentId))return false;
                 expected=inherited!;
             }
+            evidence.Add(JsonSerializer.Serialize(new {id,run.TaskId,run.PlanRevision,
+                run.PlanSha256,run.SpecificationVersion,run.SpecificationSha256,
+                run.ArchitectureSha256,run.Model,parentId,inherited}));
             var count=0;
             using(var command=TaskStore.Command(db,tx,"""
                 SELECT w.before_source_sha256,w.after_source_sha256,w.lease_id,
@@ -84,6 +98,8 @@ internal static class EngineeringSourceLineage
                         !InferenceLeaseStore.ValidDigest(reader.GetString(11)) ||
                         !InferenceLeaseStore.ValidDigest(reader.GetString(13)) ||
                         !InferenceLeaseStore.ValidDigest(reader.GetString(14)))return false;
+                    evidence.Add(JsonSerializer.Serialize(Enumerable.Range(0,15)
+                        .Select(reader.GetString).ToArray()));
                     expected=reader.GetString(1);
                 }
             return (count>0 || parentId is not null) &&
