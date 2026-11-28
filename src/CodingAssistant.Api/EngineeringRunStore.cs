@@ -106,6 +106,14 @@ public sealed class EngineeringRunStore(
                 before_source_sha256 TEXT NOT NULL,after_source_sha256 TEXT NOT NULL,
                 changes_sha256 TEXT NOT NULL,created_utc TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS engineering_source_writes(
+                sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                run_id TEXT NOT NULL REFERENCES engineering_runs(id) ON DELETE CASCADE,
+                before_source_sha256 TEXT NOT NULL,after_source_sha256 TEXT NOT NULL,
+                lease_id TEXT UNIQUE REFERENCES engineering_source_provenance(lease_id) ON DELETE SET NULL
+            );
+            CREATE INDEX IF NOT EXISTS engineering_source_writes_run
+                ON engineering_source_writes(run_id,sequence);
             CREATE TABLE IF NOT EXISTS engineering_source_inheritance(
                 run_id TEXT PRIMARY KEY REFERENCES engineering_runs(id) ON DELETE CASCADE,
                 parent_run_id TEXT NOT NULL REFERENCES engineering_runs(id) ON DELETE CASCADE,
@@ -819,6 +827,12 @@ public sealed class EngineeringRunStore(
                 ("@changes",EngineeringProviderActivity.HashText(JsonSerializer.Serialize(safe))),("@utc",now))!=1)
                 throw new StoreFailure("INVALID_STATE");
         }
+        TaskStore.Execute(db,tx,"""
+            INSERT INTO engineering_source_writes(run_id,before_source_sha256,after_source_sha256,lease_id)
+            VALUES(@run,@before,@after,@lease)
+            """,("@run",runId),("@before",beforeSource),
+            ("@after",EngineeringMessageStore.SourceFingerprint(db,tx,runId)),
+            ("@lease",(object?)lease??DBNull.Value));
         AtlasSnapshot? currentGraph = null;
         try { currentGraph = EngineeringAtlasLedger.CaptureGraph(db, tx, runId); }
         catch (Exception)
