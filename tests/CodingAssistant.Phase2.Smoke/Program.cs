@@ -3867,17 +3867,17 @@ try
     var provenanceRaw=JsonSerializer.Serialize(provenanceChange);
     var provenanceHash=EngineeringProviderActivity.HashText(provenanceRaw);
     var emptySource=EngineeringProviderActivity.HashText(string.Empty);
-    var digest=new string('a',64);
+    var provenanceDigest=new string('a',64);
     using(EngineeringProviderActivity.Enter(tasks,taskBound.Id,"SoftwareEngineer",failedEngineerRun.Id,emptySource))
     {
         using(var mismatch=EngineeringProviderActivity.StartProvider(failedEngineerRun.Model,
             MafAgentPurpose.SoftwareEngineer,CancellationToken.None))
-            mismatch!.Complete(digest,new string('b',64),provenanceHash);
+            mismatch!.Complete(provenanceDigest,new string('b',64),provenanceHash);
         Check(EngineeringProviderActivity.MatchAcceptedResponse(provenanceRaw) is null,
-            "changed model digest provides no source provenance");
+            "changed model provenanceDigest provides no source provenance");
         using(var exact=EngineeringProviderActivity.StartProvider(failedEngineerRun.Model,
             MafAgentPurpose.SoftwareEngineer,CancellationToken.None))
-            exact!.Complete(digest,digest,provenanceHash);
+            exact!.Complete(provenanceDigest,provenanceDigest,provenanceHash);
         Check(EngineeringProviderActivity.MatchAcceptedResponse(provenanceRaw+" ") is null,
             "response mutation cannot bind provenance");
         using(var retry=EngineeringProviderActivity.StartProvider(failedEngineerRun.Model,
@@ -3886,7 +3886,7 @@ try
             "stopped retry cannot inherit earlier response identity");
         using(var accepted=EngineeringProviderActivity.StartProvider(failedEngineerRun.Model,
             MafAgentPurpose.SoftwareEngineer,CancellationToken.None))
-            accepted!.Complete(digest,digest,provenanceHash);
+            accepted!.Complete(provenanceDigest,provenanceDigest,provenanceHash);
         EngineeringProviderActivity.BindValidatedChange(provenanceRaw,provenanceChange);
         Check(EngineeringProviderActivity.TakeValidatedLease(taskBound.Id,Guid.NewGuid().ToString("N"),provenanceChange) is null,
             "another run cannot take the validated lease");
@@ -3903,11 +3903,11 @@ try
             WHERE p.run_id=@run AND p.work_item_id='timer-interface'
             """;
         command.Parameters.AddWithValue("@run",failedEngineerRun.Id);
-        using var receipt=command.ExecuteReader();
-        Check(receipt.Read() && receipt.GetString(0)==secondPlanHash &&
-            receipt.GetString(1)==emptySource &&
-            receipt.GetString(2)==QaReviewStore.Fingerprint(engineeringStore.Get(taskBound.Id,failedEngineerRun.Id).Files) &&
-            receipt.GetString(3)==digest && receipt.GetString(4)==provenanceHash && !receipt.Read(),
+        using var provenanceReader=command.ExecuteReader();
+        Check(provenanceReader.Read() && provenanceReader.GetString(0)==secondPlanHash &&
+            provenanceReader.GetString(1)==emptySource &&
+            provenanceReader.GetString(2)==QaReviewStore.Fingerprint(engineeringStore.Get(taskBound.Id,failedEngineerRun.Id).Files) &&
+            provenanceReader.GetString(3)==provenanceDigest && provenanceReader.GetString(4)==provenanceHash && !provenanceReader.Read(),
             "exact source transaction persists one matching inference observation and source revision");
     }
     using (var deniedActive = await Post(client, qaPath,
