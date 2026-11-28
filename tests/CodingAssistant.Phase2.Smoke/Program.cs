@@ -6401,6 +6401,7 @@ try
                 delivery.Verification.BuildStatus=="NOT_VERIFIED" &&
                 delivery.Verification.FunctionalStatus=="NOT_VERIFIED" &&
                 delivery.Verification.RuntimeQualificationStatus!="QUALIFIED" &&
+                (delivery.Verification.Stage is "SOURCE_GENERATED" or "STATIC_INSPECTION_COMPLETE") &&
                 delivery.Blockers.Contains("QUALIFIED_VERIFICATION_REQUIRED") &&
                 delivery.Blockers.Contains("PRODUCT_ACCEPTANCE_REQUIRED"),
                 "continuous source-only team cannot collapse static review into build, functional verification or delivery");
