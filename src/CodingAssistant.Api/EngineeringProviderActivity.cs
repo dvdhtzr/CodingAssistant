@@ -78,18 +78,22 @@ public static class EngineeringProviderActivity
                 "OllamaRequest",_referenceId,sourceSha256:_sourceSha256,model:_model);
             tx.Commit();_tasks.SignalEngineeringActivity(_taskId);
         }
-        private bool Finish(string state,string kind)
+        private bool Finish(string state,string kind,string? before=null,string? after=null,string? responseSha=null)
         {
             using var db=_tasks.Open();using var tx=db.BeginTransaction();
             if(!InferenceLeaseStore.Finish(db,tx,_referenceId,_taskId,state))return false;
+            if(state=="ResponseAccepted" && _agentId=="SoftwareEngineer")
+                InferenceLeaseStore.RecordDigestObservation(db,tx,_referenceId,_taskId,before,after,responseSha);
             EngineeringActivityStore.Record(db,tx,_taskId,kind,_agentId,
                 "OllamaRequest",_referenceId,sourceSha256:_sourceSha256,model:_model);
             tx.Commit();_tasks.SignalEngineeringActivity(_taskId);return true;
         }
-        public void Complete()
+        public void Complete() => Complete(null,null,null);
+
+        internal void Complete(string? before,string? after,string? responseSha)
         {
             if(Interlocked.Exchange(ref _finished,1)==0 &&
-                !Finish("ResponseAccepted","OllamaResponseAccepted"))
+                !Finish("ResponseAccepted","OllamaResponseAccepted",before,after,responseSha))
                 throw new StoreFailure("INFERENCE_LEASE_INTERRUPTED");
         }
         public void Dispose()
