@@ -72,9 +72,28 @@ Exact task/contract approval and original M1 isolation are retained.
 | Ten adversarial OS cases (B) | ✅ 10/10 on Windows + Linux CI — **trusted fixtures only** |
 | Static source gate: asset integrity, JS syntax (C) | ✅ implemented |
 | Plan-contract machinery: admission, immutable hash, provenance, idempotency, durable state, no-replay (A) | 🟡 built but wired only to frozen controls; generated-source dispatch is gate-closed |
-| **static-web profile → QUALIFIED + ExecutableViaRegistry** with pinned image digests (C) | ❌ outstanding — the discrete promotion artifact |
+| **static-web profile → QUALIFIED + ExecutableViaRegistry** with pinned image digests (C) | 🟡 independent-test evidence gathered on the owner Windows host (see below); remaining: capture the pinned image digest + the owner-approved descriptor flip (`ExecutableViaRegistry` stays `false`) |
 | **#76 execution adapter qualified on *generated* source**: positive + negative runs on the owner-qualified sandbox (A/B/F) | ❌ outstanding — the real remaining engineering |
 | **Owner lifts the second closed throw** under exact plan/version/hash (gate) | ❌ outstanding — owner decision |
+
+## Owner-host evidence — requirement C independent tests (2026-11-28)
+
+On the owner Windows host (Docker Desktop, Linux containers), the trusted integrated qualification
+([plan step 3](STATIC_WEB_PROFILE_QUALIFICATION_PLAN.md)) passed with current evidence:
+
+```
+WINDOWS_STATIC_WEB_SANDBOX: LOCAL_DOCKER_METADATA_READY
+AET-8 WINDOWS_TRUSTED_INTEGRATED_EVALUATOR_PASS
+  security: 10/10      working: 7/7      broken: 0/7      spoof: 0/7
+  integrated fixture: 5/5      container removed: true
+  generated source: NOT_AUTHORIZED; Static Web runtime: UNQUALIFIED
+```
+
+Every static-web `RequiredIndependentTests` item passed positive and negative, with adversarial
+isolation (10/10) and confirmed cleanup, on a real Windows Docker Desktop guest; the gate stayed
+closed. Private evidence retained on the owner host (not in Git). **Trusted fixtures only — this is
+not generated-source execution.** Outstanding for C: capture the pinned image digest and the
+owner-approved descriptor change.
 
 ## Bottom line
 
