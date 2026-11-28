@@ -6392,7 +6392,19 @@ try
                 progress.Attempts.Count==2&&progress.Attempts.All(a=>a.IndependentStaticResolution),
                 "single approval completes generation plus two independently reassessed delegated repairs: "+team?.Job.Reason);
             var delivery=new DeliveryEvidenceStore(tasks).Read(upfrontTask);
-            Check(!delivery.DeliveryAllowed,"continuous source-only team cannot authorize functional delivery");
+            // AET-8.4: the seven verification states must stay distinct and must
+            // not collapse. Completed source generation and independent static
+            // review never advance build success, test execution, test pass,
+            // functional verification or delivery readiness without independent
+            // qualified runtime evidence, which no supported profile supplies.
+            Check(!delivery.DeliveryAllowed && !delivery.EngineeringComplete && !delivery.ProductAccepted &&
+                delivery.Verification.BuildStatus=="NOT_VERIFIED" &&
+                delivery.Verification.FunctionalStatus=="NOT_VERIFIED" &&
+                delivery.Verification.RuntimeQualificationStatus!="QUALIFIED" &&
+                (delivery.Verification.Stage is "SOURCE_GENERATED" or "STATIC_INSPECTION_COMPLETE") &&
+                delivery.Blockers.Contains("QUALIFIED_VERIFICATION_REQUIRED") &&
+                delivery.Blockers.Contains("PRODUCT_ACCEPTANCE_REQUIRED"),
+                "continuous source-only team cannot collapse static review into build, functional verification or delivery");
         }
         else if(scenario=="out-of-scope")
             Check(intent is {State:"Bound"} && team?.Job.State=="Escalated" &&

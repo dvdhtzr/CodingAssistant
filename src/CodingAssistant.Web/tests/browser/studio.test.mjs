@@ -701,7 +701,8 @@ test('delivery readiness separates saved source from verified and accepted produ
       modelUse:[],decisions:[],requiredVerification:['Independent browser behavior'],
       plannedRisks:[],approvedSpecification:null,
       verification:{staticReviewStatus:'INCOMPLETE',buildStatus:'NOT_VERIFIED',functionalStatus:'NOT_VERIFIED',
-        runtimeProfileId:'static-web',runtimeQualificationStatus:'UNQUALIFIED',mandatoryRuntimeChecks:['JavaScript syntax']},artifacts:[],
+        runtimeProfileId:'static-web',runtimeQualificationStatus:'UNQUALIFIED',mandatoryRuntimeChecks:['JavaScript syntax'],
+        stage:'SOURCE_GENERATED'},artifacts:[],
     }));
     page.on('request',r=>{if(r.method()==='POST' && new URL(r.url()).pathname.startsWith('/api/tasks/'))writes.push(r.url());});
     await page.goto(baseUrl+'/tests/browser/studio.html');
@@ -711,6 +712,11 @@ test('delivery readiness separates saved source from verified and accepted produ
     await evidence.getByText('Delivery blocked',{exact:true}).waitFor();
     assert.match(await evidence.textContent(),/Source complete.*Not verified.*Not accepted/s);
     assert.match(await evidence.textContent(),/Build verificationnot verifiedFunctional verificationnot verified/);
+    // AET-8.4: the seven verification states stay distinct; the frontier is
+    // source generation and higher states are explicitly not established.
+    assert.match(await evidence.textContent(),/Verification stage: source generated/);
+    assert.match(await evidence.textContent(),/functional verification established: not established/);
+    assert.match(await evidence.textContent(),/ready for delivery: not established/);
     await evidence.getByText('Verification evidence (1 smoke records)',{exact:true}).click();
     assert.equal(await evidence.getByText('SMOKE_PASS_NOT_VERIFIED',{exact:true}).isVisible(),true);
     assert.match(await evidence.textContent(),/Smoke checks are not qualified functional tests/);

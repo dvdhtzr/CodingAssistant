@@ -14,7 +14,7 @@ interface DeliveryEvidence {
   modelUse: Array<{agentId:string;model:string;state:string;recordedRequests:number}>;
   decisions: Array<{topic:string;label:string}>;
   requiredVerification: string[]; plannedRisks: string[]; approvedSpecification: string|null;
-  verification: {staticReviewStatus:string;buildStatus:string;functionalStatus:string;runtimeProfileId:string|null;runtimeQualificationStatus:string;mandatoryRuntimeChecks:string[]};
+  verification: {staticReviewStatus:string;buildStatus:string;functionalStatus:string;runtimeProfileId:string|null;runtimeQualificationStatus:string;mandatoryRuntimeChecks:string[];stage:string};
   artifacts: Array<{path:string;sha256:string}>;
 }
 const reasons: Record<string,string> = {
@@ -56,6 +56,18 @@ export function DeliveryEvidencePanel({token,taskId,runId,onClose}:{
     {error?<p role="alert">Delivery evidence unavailable. No completion is established.</p>:!saved?
       <p role="status">Reading saved delivery evidence…</p>:<>
       <p role="status"><strong>{saved.deliveryAllowed?'Delivery gate satisfied':'Delivery blocked'}</strong></p>
+      {(()=>{
+        const ladder=['SOURCE_GENERATED','STATIC_INSPECTION_COMPLETE','BUILD_SUCCEEDED','TESTS_EXECUTED',
+          'TESTS_PASSED','FUNCTIONAL_VERIFICATION_ESTABLISHED','READY_FOR_DELIVERY'];
+        const stage=saved.verification.stage??'NOT_STARTED';
+        const frontier=ladder.indexOf(stage);
+        return <div aria-label="Verification stage" className="ca-studio-verification-stage">
+          <strong>Verification stage: {stage.replaceAll('_',' ').toLowerCase()}</strong>
+          <p>These seven states are distinct and are not collapsed into one another.</p>
+          <ol>{ladder.map((s,i)=><li key={s} data-reached={i<=frontier}>
+            {s.replaceAll('_',' ').toLowerCase()}: {i<=frontier?'reached':'not established'}</li>)}</ol>
+        </div>;
+      })()}
       <dl>
         <dt>Implementation</dt><dd>{saved.implementationComplete?'Source complete':'Incomplete or stale'}</dd>
         <dt>Static review</dt><dd>{saved.verification.staticReviewStatus.replaceAll('_',' ').toLowerCase()}</dd>

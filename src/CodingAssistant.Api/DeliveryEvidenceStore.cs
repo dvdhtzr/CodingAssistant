@@ -11,7 +11,7 @@ public sealed record DeliverySmoke(string Id,string RunId,string SourceSha256,st
 public sealed record DeliveryArtifact(string Path,string Sha256);
 public sealed record DeliveryRoutineCandidate(string RunId,string BaseRunId,string BaseSourceSha256,string Disposition);
 public sealed record DeliveryVerification(string StaticReviewStatus,string BuildStatus,string FunctionalStatus,
-    string? RuntimeProfileId,string RuntimeQualificationStatus,IReadOnlyList<string> MandatoryRuntimeChecks);
+    string? RuntimeProfileId,string RuntimeQualificationStatus,IReadOnlyList<string> MandatoryRuntimeChecks,string Stage);
 public sealed record DeliveryEvidence(string TaskId,string? RunId,string? SourceSha256,
     string? PlanSha256,string? SpecificationSha256,string? ArchitectureSha256,
     bool CurrentSource,bool ImplementationComplete,bool EngineeringComplete,bool ProductAccepted,bool DeliveryAllowed,
@@ -30,6 +30,33 @@ public sealed record DeliveryEvidence(string TaskId,string? RunId,string? Source
 /// </summary>
 public sealed class DeliveryEvidenceStore(TaskStore tasks)
 {
+    // AET-8.4: the seven independent-verification states, in order. They are
+    // distinct and must never be collapsed into one another.
+    private static readonly string[] VerificationLadder=[
+        "SOURCE_GENERATED","STATIC_INSPECTION_COMPLETE","BUILD_SUCCEEDED",
+        "TESTS_EXECUTED","TESTS_PASSED","FUNCTIONAL_VERIFICATION_ESTABLISHED","READY_FOR_DELIVERY"];
+
+    // The frontier is the highest stage for which that stage AND every lower
+    // stage has affirmative evidence. Fail closed: no supported runtime profile
+    // supplies qualified build, test-execution, test-pass or functional
+    // evidence, so the frontier cannot advance past static inspection, and a
+    // smoke record, static review or model assertion never promotes it.
+    private static string VerificationStage(bool hasSource,string staticReviewStatus,
+        string buildStatus,string functionalStatus,bool deliveryAllowed)
+    {
+        bool[] evidence=[
+            hasSource,
+            staticReviewStatus=="STATIC_REVIEW_COMPLETE",
+            buildStatus=="SUCCEEDED",
+            functionalStatus is "TESTS_EXECUTED" or "TESTS_PASSED" or "VERIFIED",
+            functionalStatus is "TESTS_PASSED" or "VERIFIED",
+            functionalStatus=="VERIFIED",
+            deliveryAllowed];
+        var frontier=0;
+        while(frontier<evidence.Length&&evidence[frontier])frontier++;
+        return frontier==0?"NOT_STARTED":VerificationLadder[frontier-1];
+    }
+
     public DeliveryEvidence Read(string taskId)
     {
         using var db=tasks.Open();using var tx=db.BeginTransaction(deferred:true);
@@ -156,10 +183,14 @@ public sealed class DeliveryEvidenceStore(TaskStore tasks)
         blockers.Add("PRODUCT_ACCEPTANCE_REQUIRED");
         var profileId=decisions.SingleOrDefault(x=>x.Topic=="technology-stack")?.RuntimeProfileId;
         var profile=RuntimeProfileRegistry.Find(profileId);
-        var verification=new DeliveryVerification(
-            !currentSource?"NOT_CURRENT":reviews.Count==2 && reviews.All(x=>x.Complete)?"STATIC_REVIEW_COMPLETE":"INCOMPLETE",
-            "NOT_VERIFIED","NOT_VERIFIED",profileId,profile?.QualificationStatus??"NO_QUALIFIED_PROFILE",
-            profile?.RequiredIndependentTests??[]);
+        var staticReviewStatus=!currentSource?"NOT_CURRENT":reviews.Count==2 && reviews.All(x=>x.Complete)?"STATIC_REVIEW_COMPLETE":"INCOMPLETE";
+        var buildStatus="NOT_VERIFIED";var functionalStatus="NOT_VERIFIED";
+        // Delivery is never authorized on this release (see mandatory blockers
+        // above); the stage frontier is computed fail-closed from real evidence.
+        var stage=VerificationStage(run is not null,staticReviewStatus,buildStatus,functionalStatus,deliveryAllowed:false);
+        var verification=new DeliveryVerification(staticReviewStatus,buildStatus,functionalStatus,
+            profileId,profile?.QualificationStatus??"NO_QUALIFIED_PROFILE",
+            profile?.RequiredIndependentTests??[],stage);
         var specification=plan is null?null:TaskStore.Scalar(db,tx,"SELECT content FROM interview_specs WHERE task_id=@task AND version=@version AND sha256=@sha",("@task",taskId),("@version",plan.SpecificationVersion),("@sha",plan.SpecificationSha256));
         tx.Commit();
         return new(taskId,runId,source,run?.PlanSha256??plan?.PlanSha256,
