@@ -7100,7 +7100,8 @@ sealed class AetCollaborationLeadFixture:ICollaborationLead
         // A model that prematurely escalates when asked whether to gather
         // mandatory evidence reproduces the reported live failure.
         if(input.AllowedActions.Count==2 && input.AllowedActions.Contains("Escalate") &&
-            (input.AllowedActions.Contains("ReviewCode")||input.AllowedActions.Contains("ReviewAcceptance")))
+            (input.AllowedActions.Contains("ReviewCode")||input.AllowedActions.Contains("ReviewAcceptance")||
+             input.AllowedActions.Contains("RecheckIssue")))
             return Task.FromResult(new CollaborationDecision("Escalate","Fixture model prematurely escalates instead of requesting evidence."));
         var decision=input.AllowedActions.Contains("ReviewCode")?
             new CollaborationDecision("ReviewCode","Request independent review of the exact generated source."):
