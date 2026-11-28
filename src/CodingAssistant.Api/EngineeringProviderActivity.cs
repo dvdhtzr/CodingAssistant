@@ -43,18 +43,26 @@ public static class EngineeringProviderActivity
             && scope.AcceptedResponseSha==HashText(response)?scope.AcceptedLeaseId:null;
     }
 
+    // Source validation normalizes text (including line endings/trailing
+    // newline). Compare the same canonical changeset at both boundaries.
+    private static string CanonicalChangeSha(EngineeringChangeSet changes)
+    {
+        var canonical=MafSoftwareEngineer.Parse(System.Text.Json.JsonSerializer.Serialize(changes));
+        return HashText(System.Text.Json.JsonSerializer.Serialize(canonical));
+    }
+
     internal static void BindValidatedChange(string? response,EngineeringChangeSet changes)
     {
         var scope=Current.Value;
         if(scope is not null && MatchAcceptedResponse(response) is not null)
-            scope.ValidatedChangeSha=HashText(System.Text.Json.JsonSerializer.Serialize(changes));
+            scope.ValidatedChangeSha=CanonicalChangeSha(changes);
     }
 
     internal static string? TakeValidatedLease(string taskId,string runId,EngineeringChangeSet changes)
     {
         var scope=Current.Value;
         if(scope is null || scope.AgentId!="SoftwareEngineer" || scope.TaskId!=taskId ||
-            scope.ReferenceId!=runId || scope.ValidatedChangeSha!=HashText(System.Text.Json.JsonSerializer.Serialize(changes)))
+            scope.ReferenceId!=runId || scope.ValidatedChangeSha!=CanonicalChangeSha(changes))
             return null;
         var id=scope.AcceptedLeaseId;
         scope.ValidatedChangeSha=null;
