@@ -3995,6 +3995,46 @@ try
           partialSource.Tasks[0].State == "Completed" &&
           partialSource.Tasks[1].State == "Failed",
         "failed engineering job retains first file with correct task statuses");
+    using(var lineageDb=tasks.Open())
+    using(var lineageTx=lineageDb.BeginTransaction())
+    {
+        Check(EngineeringSourceLineage.HasCompleteLineage(lineageDb,lineageTx,taskBound.Id,failedEngineerRun.Id),
+            "terminal partial run retains complete evidence for the source actually saved, not functional acceptance");
+        Check(!EngineeringSourceLineage.HasCompleteLineage(lineageDb,lineageTx,taskBound.Id,engineeringRunId),
+            "fixture-generated source without inference receipts cannot qualify lineage");
+        TaskStore.Execute(lineageDb,lineageTx,"UPDATE engineering_source_writes SET after_source_sha256=@bad WHERE run_id=@run",
+            ("@bad",new string('f',64)),("@run",failedEngineerRun.Id));
+        Check(!EngineeringSourceLineage.HasCompleteLineage(lineageDb,lineageTx,taskBound.Id,failedEngineerRun.Id),
+            "changed write fingerprint breaks lineage");
+        lineageTx.Rollback();
+    }
+    // Synthetic clone rows stay inside a rolled-back transaction. This
+    // tests evidence validation, not owner approval or model qualification.
+    using(var cloneDb=tasks.Open())
+    using(var cloneTx=cloneDb.BeginTransaction())
+    {
+        var cloneId=Guid.NewGuid().ToString("N");
+        TaskStore.Execute(cloneDb,cloneTx,"""
+            INSERT INTO engineering_runs(id,task_id,plan_revision,plan_sha256,spec_version,
+                spec_sha256,architecture_sha256,model,state,phase,created_utc,updated_utc)
+            SELECT @child,task_id,plan_revision,plan_sha256,spec_version,
+                spec_sha256,architecture_sha256,model,'Running','Queued',created_utc,updated_utc
+            FROM engineering_runs WHERE id=@parent
+            """,("@child",cloneId),("@parent",failedEngineerRun.Id));
+        TaskStore.Execute(cloneDb,cloneTx,"""
+            INSERT INTO engineering_run_files(run_id,path,purpose,content,sha256,work_item_id,updated_utc)
+            SELECT @child,path,purpose,content,sha256,work_item_id,updated_utc
+            FROM engineering_run_files WHERE run_id=@parent
+            """,("@child",cloneId),("@parent",failedEngineerRun.Id));
+        EngineeringSourceLineage.RecordInheritance(cloneDb,cloneTx,taskBound.Id,cloneId,failedEngineerRun.Id,"Resume");
+        TaskStore.Execute(cloneDb,cloneTx,"UPDATE engineering_runs SET state='Interrupted' WHERE id=@child",("@child",cloneId));
+        Check(EngineeringSourceLineage.HasCompleteLineage(cloneDb,cloneTx,taskBound.Id,cloneId),
+            "exact inherited observed source retains complete lineage");
+        TaskStore.Execute(cloneDb,cloneTx,"UPDATE engineering_source_inheritance SET parent_run_id=@child WHERE run_id=@child",("@child",cloneId));
+        Check(!EngineeringSourceLineage.HasCompleteLineage(cloneDb,cloneTx,taskBound.Id,cloneId),
+            "cyclic ancestry is rejected");
+        cloneTx.Rollback();
+    }
     // M8.18: exact run/plan/source review admission, durable QA tool audit,
     // per-file tool budget and no acceptance of fabricated source revisions.
     var probeReview = reviewStore.Start(taskBound.Id, partialSource,
@@ -4588,6 +4628,22 @@ try
             resumedDone!.Files.Single(f=>f.Path=="app.js").Sha256 &&
         aetLeadRepairResult.StaticPreflight.VerificationStatus=="GENERATED_NOT_TESTED",
         "lead-origin repair uses existing scope enforcement, immutable revision and independent static QA");
+    using(var inheritedDb=tasks.Open())
+    using(var inheritedTx=inheritedDb.BeginTransaction())
+    {
+        Check(TaskStore.Scalar(inheritedDb,inheritedTx,"""
+            SELECT parent_run_id FROM engineering_source_inheritance WHERE run_id=@run AND kind='Resume'
+            """,("@run",resumedRunId))==resumeSource.Id,
+            "resume records exact inherited parent");
+        Check(TaskStore.Scalar(inheritedDb,inheritedTx,"""
+            SELECT parent_run_id FROM engineering_source_inheritance WHERE run_id=@run AND kind='Repair'
+            """,("@run",aetLeadRepairResult!.Engineering.Job.Id))==resumedRunId,
+            "repair records exact inherited parent");
+        Check(!EngineeringSourceLineage.HasCompleteLineage(inheritedDb,inheritedTx,taskBound.Id,resumedRunId) &&
+            !EngineeringSourceLineage.HasCompleteLineage(inheritedDb,inheritedTx,taskBound.Id,aetLeadRepairResult!.Engineering.Job.Id),
+            "resume and repair cannot legitimize source missing inference evidence");
+        inheritedTx.Rollback();
+    }
     var aetLeadRepairedIssue=new EngineeringIssueStore(tasks).Read(taskBound.Id,resumedRunId)
         .Issues.Single(x=>x.Origin=="LeadSoftwareEngineer");
     Check(aetLeadRepairedIssue.RepairCycleId==aetLeadCycleId &&
