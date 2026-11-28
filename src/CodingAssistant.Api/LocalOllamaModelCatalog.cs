@@ -61,7 +61,51 @@ public sealed class LocalOllamaModelCatalog : IOllamaModelCatalog
         }
     }
 
+    // Unlike the picker, execution provenance requires one unambiguous
+    // immutable digest for an exact downloaded model. This is an inventory
+    // observation, not proof of which model produced historical source.
+    internal static string RequireExactDigest(string json, string model)
+    {
+        if (!ValidLocalName(model) || json.Length > 200_000)
+            throw new StoreFailure("LOCAL_MODEL_PROVENANCE_UNAVAILABLE");
+        try
+        {
+            using var parsed = JsonDocument.Parse(json);
+            var models = parsed.RootElement.GetProperty("models");
+            if (models.ValueKind != JsonValueKind.Array || models.GetArrayLength() > 512)
+                throw new StoreFailure("LOCAL_MODEL_PROVENANCE_UNAVAILABLE");
+            string? digest = null;
+            foreach (var item in models.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object ||
+                    !item.TryGetProperty("name", out var name) ||
+                    name.ValueKind != JsonValueKind.String || name.GetString() != model)
+                    continue;
+                if (digest is not null ||
+                    !item.TryGetProperty("size", out var size) ||
+                    !size.TryGetInt64(out var bytes) || bytes <= 0 ||
+                    !item.TryGetProperty("digest", out var hash) ||
+                    hash.ValueKind != JsonValueKind.String ||
+                    hash.GetString() is not string value ||
+                    !Regex.IsMatch(value, @"\A[0-9a-f]{64}\z", RegexOptions.CultureInvariant))
+                    throw new StoreFailure("LOCAL_MODEL_PROVENANCE_UNAVAILABLE");
+                digest = value;
+            }
+            return digest ?? throw new StoreFailure("LOCAL_MODEL_PROVENANCE_UNAVAILABLE");
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or KeyNotFoundException)
+        {
+            throw new StoreFailure("LOCAL_MODEL_PROVENANCE_UNAVAILABLE");
+        }
+    }
+
+    internal async Task<string> ObserveExactDigestAsync(string model, CancellationToken cancellation)
+        => RequireExactDigest(await ReadTagsAsync(cancellation), model);
+
     public async Task<IReadOnlyList<string>> ListAsync(CancellationToken cancellation)
+        => ParseTags(await ReadTagsAsync(cancellation));
+
+    private static async Task<string> ReadTagsAsync(CancellationToken cancellation)
     {
         // Fixed loopback URL; no credentials, proxy, redirects or cloud fallback.
         using var handler = new HttpClientHandler
@@ -83,7 +127,7 @@ public sealed class LocalOllamaModelCatalog : IOllamaModelCatalog
             var json = await response.Content.ReadAsStringAsync(cancellation);
             if (json.Length > 200_000)
                 throw new StoreFailure("LOCAL_MODEL_UNAVAILABLE");
-            return ParseTags(json);
+            return json;
         }
         catch (Exception error) when (error is HttpRequestException or TaskCanceledException)
         {
