@@ -99,8 +99,8 @@ public sealed class EngineeringRunStore(
         EngineeringAtlasLedger.EnsureSchema(db);
         TaskStore.Execute(db,null,"""
             CREATE TABLE IF NOT EXISTS engineering_source_provenance(
-                lease_id TEXT PRIMARY KEY REFERENCES engineering_inference_digest_observations(lease_id),
-                run_id TEXT NOT NULL REFERENCES engineering_runs(id),
+                lease_id TEXT PRIMARY KEY REFERENCES engineering_inference_digest_observations(lease_id) ON DELETE CASCADE,
+                run_id TEXT NOT NULL REFERENCES engineering_runs(id) ON DELETE CASCADE,
                 work_item_id TEXT NOT NULL,subpackage_id TEXT,
                 plan_sha256 TEXT NOT NULL,
                 before_source_sha256 TEXT NOT NULL,after_source_sha256 TEXT NOT NULL,
