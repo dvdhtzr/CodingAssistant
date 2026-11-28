@@ -106,6 +106,11 @@ public sealed class EngineeringRunStore(
                 before_source_sha256 TEXT NOT NULL,after_source_sha256 TEXT NOT NULL,
                 changes_sha256 TEXT NOT NULL,created_utc TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS engineering_source_inheritance(
+                run_id TEXT PRIMARY KEY REFERENCES engineering_runs(id) ON DELETE CASCADE,
+                parent_run_id TEXT NOT NULL REFERENCES engineering_runs(id) ON DELETE CASCADE,
+                source_sha256 TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind IN ('Resume','Repair'))
+            );
             """);
     }
 
@@ -442,6 +447,7 @@ public sealed class EngineeringRunStore(
             """, ("@new", id), ("@previous", sourceRunId));
         if (copied != savedCount)
             throw new StoreFailure("SOURCE_CHANGED");
+        EngineeringSourceLineage.RecordInheritance(db,tx,taskId,id,sourceRunId,"Resume");
 
         if(adaptive is not null)
         {
