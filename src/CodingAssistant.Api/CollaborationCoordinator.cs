@@ -699,10 +699,15 @@ public sealed class CollaborationStore(TaskStore tasks)
     internal static CollaborationDecision? MandatoryReview(CollaborationInput input)
     {
         if(input.AllowedActions.Count!=2 || !input.AllowedActions.Contains("Escalate"))return null;
-        if(input.RecoveryRecheckRequired && input.AllowedActions.Contains("RecheckIssue") &&
-            input.RecheckCandidates is {Count:1})
-            return new("RecheckIssue","Host-required independent cross-file recheck of the original acceptance concern.",
-                input.RecheckCandidates[0].Id);
+        if(input.AllowedActions.Contains("RecheckIssue") &&
+            input.RecheckCandidates is {Count:>0})
+        {
+            // Input exposes rechecks as the only non-escalation action when
+            // an earlier repair requires independent evidence. Do not let
+            // an arbitrary model choice abandon that required review.
+            var next=input.RecheckCandidates.OrderBy(i=>i.Id,StringComparer.Ordinal).First();
+            return new("RecheckIssue","Host-required independent recheck of the original repair finding.",next.Id);
+        }
         if(input.AllowedActions.Contains("RequestRecoveryRepair") && input.RecoveryTarget is not null)
             return new("RequestRecoveryRepair","Host-selected independently supported alternative source repair within the existing delegation.",input.RecoveryTarget.IssueId);
         if(input.AllowedActions.Contains("RefineStall"))
