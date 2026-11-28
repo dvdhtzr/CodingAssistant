@@ -451,6 +451,7 @@ public sealed class RepairCycleStore(
                 SELECT @newRun,path,purpose,content,sha256,work_item_id,@now
                 FROM engineering_run_files WHERE run_id=@base
                 """, ("@newRun", runId), ("@now", now), ("@base", baseRun.Id));
+            EngineeringSourceLineage.RecordInheritance(db,tx,taskId,runId,baseRun.Id,"Repair");
             TaskStore.Execute(db, tx, """
                 INSERT INTO repair_cycles
                     (id,task_id,proposal_id,base_run_id,engineering_run_id,
