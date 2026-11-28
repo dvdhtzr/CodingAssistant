@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Cryptography;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
@@ -104,6 +105,8 @@ public sealed class LocalMafChatClient(string model, MafAgentPurpose purpose)
             cancellationToken);
         try
         {
+            var observe=activity is not null && purpose==MafAgentPurpose.SoftwareEngineer;
+            var before=observe?await ObserveDigestAsync(model,cancellationToken):null;
             using var response = await client.SendAsync(request,
                 HttpCompletionOption.ResponseContentRead, cancellationToken);
             if (response.StatusCode == HttpStatusCode.NotFound)
@@ -115,9 +118,12 @@ public sealed class LocalMafChatClient(string model, MafAgentPurpose purpose)
                 throw new StoreFailure("MODEL_OUTPUT_REJECTED");
             try
             {
-                var accepted = new ChatResponse(new ChatMessage(
-                    ChatRole.Assistant, ReadAssistantContent(payload, purpose)));
-                activity?.Complete();
+                var assistant=ReadAssistantContent(payload,purpose);
+                var accepted = new ChatResponse(new ChatMessage(ChatRole.Assistant,assistant));
+                var after=observe?await ObserveDigestAsync(model,cancellationToken):null;
+                cancellationToken.ThrowIfCancellationRequested();
+                activity?.Complete(before,after,observe?Convert.ToHexString(SHA256.HashData(
+                    Encoding.UTF8.GetBytes(assistant))).ToLowerInvariant():null);
                 return accepted;
             }
             catch (StoreFailure error) when (
@@ -144,6 +150,14 @@ public sealed class LocalMafChatClient(string model, MafAgentPurpose purpose)
         {
             throw new StoreFailure("MODEL_OUTPUT_REJECTED");
         }
+    }
+
+    // Missing or changed catalog evidence does not prevent source-only work.
+    // It cannot be upgraded into execution authority later by observing a tag.
+    private static async Task<string?> ObserveDigestAsync(string model,CancellationToken token)
+    {
+        try{return await new LocalOllamaModelCatalog().ObserveExactDigestAsync(model,token);}
+        catch(StoreFailure){token.ThrowIfCancellationRequested();return null;}
     }
 
     /// <summary>
