@@ -14,6 +14,7 @@ public static class EngineeringProviderActivity
     {
         public string? AcceptedLeaseId { get; set; }
         public string? AcceptedResponseSha { get; set; }
+        public string? ValidatedChangeSha { get; set; }
     }
     private static readonly AsyncLocal<Scope?> Current = new();
 
@@ -40,6 +41,24 @@ public static class EngineeringProviderActivity
         var scope=Current.Value;
         return response is not null && scope is {AgentId:"SoftwareEngineer",AcceptedLeaseId:not null}
             && scope.AcceptedResponseSha==HashText(response)?scope.AcceptedLeaseId:null;
+    }
+
+    internal static void BindValidatedChange(string? response,EngineeringChangeSet changes)
+    {
+        var scope=Current.Value;
+        if(scope is not null && MatchAcceptedResponse(response) is not null)
+            scope.ValidatedChangeSha=HashText(System.Text.Json.JsonSerializer.Serialize(changes));
+    }
+
+    internal static string? TakeValidatedLease(string taskId,string runId,EngineeringChangeSet changes)
+    {
+        var scope=Current.Value;
+        if(scope is null || scope.AgentId!="SoftwareEngineer" || scope.TaskId!=taskId ||
+            scope.ReferenceId!=runId || scope.ValidatedChangeSha!=HashText(System.Text.Json.JsonSerializer.Serialize(changes)))
+            return null;
+        var id=scope.AcceptedLeaseId;
+        scope.ValidatedChangeSha=null;
+        return id;
     }
 
     private static string Role(MafAgentPurpose purpose) => purpose switch
@@ -73,7 +92,7 @@ public static class EngineeringProviderActivity
         var scope = Current.Value;
         if (scope is null || Role(purpose) != scope.AgentId ||
             !LocalInterviewModel.AllowedModel(model)) return null;
-        scope.AcceptedLeaseId=null;scope.AcceptedResponseSha=null;
+        scope.AcceptedLeaseId=null;scope.AcceptedResponseSha=null;scope.ValidatedChangeSha=null;
         return new ProviderRequest(scope.Tasks,scope.TaskId,scope.AgentId,scope.ReferenceId,
             scope.ReferenceId + ":" + Guid.NewGuid().ToString("N"),
             scope.SourceSha256,model,cancellation);
