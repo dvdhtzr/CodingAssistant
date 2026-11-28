@@ -97,6 +97,16 @@ public sealed class EngineeringRunStore(
             );
             """);
         EngineeringAtlasLedger.EnsureSchema(db);
+        TaskStore.Execute(db,null,"""
+            CREATE TABLE IF NOT EXISTS engineering_source_provenance(
+                lease_id TEXT PRIMARY KEY REFERENCES engineering_inference_digest_observations(lease_id),
+                run_id TEXT NOT NULL REFERENCES engineering_runs(id),
+                work_item_id TEXT NOT NULL,subpackage_id TEXT,
+                plan_sha256 TEXT NOT NULL,
+                before_source_sha256 TEXT NOT NULL,after_source_sha256 TEXT NOT NULL,
+                changes_sha256 TEXT NOT NULL,created_utc TEXT NOT NULL
+            );
+            """);
     }
 
     public void MarkInterruptedOnStartup()
@@ -758,6 +768,8 @@ public sealed class EngineeringRunStore(
         // Compare committed source hashes inside this same transaction. Atlas
         // events must never claim a file changed if the source save rolled back.
         var beforeAtlas = EngineeringAtlasLedger.CaptureHashes(db, tx, runId);
+        var beforeSource=EngineeringMessageStore.SourceFingerprint(db,tx,runId);
+        var lease=EngineeringProviderActivity.TakeValidatedLease(taskId,runId,safe);
         AtlasSnapshot? previousGraph = null;
         try { previousGraph = EngineeringAtlasLedger.CaptureGraph(db, tx, runId); }
         catch (Exception)
@@ -781,6 +793,25 @@ public sealed class EngineeringRunStore(
                 """, ("@run", runId), ("@path", file.Path),
                 ("@purpose", file.Purpose), ("@content", file.Content),
                 ("@sha", sha), ("@item", workItemId), ("@now", now));
+        }
+        if(lease is not null)
+        {
+            var afterSource=EngineeringMessageStore.SourceFingerprint(db,tx,runId);
+            if(TaskStore.Execute(db,tx,"""
+                INSERT INTO engineering_source_provenance(lease_id,run_id,work_item_id,subpackage_id,
+                    plan_sha256,before_source_sha256,after_source_sha256,changes_sha256,created_utc)
+                SELECT l.id,@run,@item,@sub,@plan,@before,@after,@changes,@utc
+                FROM engineering_inference_leases l
+                JOIN engineering_inference_digest_observations d ON d.lease_id=l.id
+                WHERE l.id=@lease AND l.task_id=@task AND l.reference_id=@run
+                    AND l.model=@model AND l.agent_id='SoftwareEngineer' AND l.state='ResponseAccepted'
+                    AND d.before_digest=d.after_digest
+                    AND l.source_sha256=@before
+                """,("@lease",lease),("@task",taskId),("@run",runId),("@model",job.Model),
+                ("@item",workItemId),("@sub",(object?)subpackageId??DBNull.Value),
+                ("@plan",job.PlanSha256),("@before",beforeSource),("@after",afterSource),
+                ("@changes",EngineeringProviderActivity.HashText(JsonSerializer.Serialize(safe))),("@utc",now))!=1)
+                throw new StoreFailure("INVALID_STATE");
         }
         AtlasSnapshot? currentGraph = null;
         try { currentGraph = EngineeringAtlasLedger.CaptureGraph(db, tx, runId); }
