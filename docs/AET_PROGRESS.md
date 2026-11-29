@@ -88,12 +88,16 @@ session; it redefines no milestone and opens no gate.
   (termination path); (4) a recurring finding with an empty stalled-issue set
   does not escalate; (5) a non-recurring cycle between recurrences resets the
   consecutive-stall window. These are additive test-only assertions; no product
-  code changed and the double-closed execution gate is untouched. **Authored in
-  the cloud (no `dotnet` here) — they require the owner-host
-  `Test-CodingAssistant.ps1 -Full` (or a dotnet session) to compile under
-  warnings-as-errors and run; not GREEN until that passes.** If any assertion
-  fails to compile or run, it is caught immediately by the Phase 2 gate and is
-  test-only (no behavior change can ship).
+  code changed and the double-closed execution gate is untouched. Fixtures at
+  commit `341b108` (PR #235).
+  **Owner-host QUALIFIED.** Owner ran `Test-CodingAssistant.ps1 -Full` →
+  **WINDOWS_FULL_PASS (677.56s, 2026-11-29)**, all 16 stages PASS, including
+  *Phase 2 runtime and decision persistence smoke* **PASS (523.81s)** — which
+  compiles the Phase 2 smoke under warnings-as-errors and runs these five new
+  assertions. Owner-host report `artifacts/local-validation/20261129-185300-652-Full.json`
+  (not committed). Evidence boundary: local owner-host evidence only — no Linux
+  CI, live-model or generated-source execution qualification; this hardens the
+  model-free convergence tripwires ahead of the G1 live run and opens no gate.
 
 ## Acceptance tracking
 
