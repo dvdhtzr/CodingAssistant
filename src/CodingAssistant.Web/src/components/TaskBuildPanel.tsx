@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, newRequestId } from './api';
+import { api, newRequestId } from '../lib/api';
 
 interface TaskContract {
   schema: string;

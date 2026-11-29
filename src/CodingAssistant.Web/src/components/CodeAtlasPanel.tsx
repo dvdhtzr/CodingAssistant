@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api } from './api';
+import { api } from '../lib/api';
 import * as signalR from '@microsoft/signalr';
 import type { EngineerFile } from './EngineeringWorkspace';
 

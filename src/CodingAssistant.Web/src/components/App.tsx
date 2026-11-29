@@ -11,7 +11,7 @@ import {
   type RunEvent, type EventPage, type ExecutionView, type PlanItem,
   type HtmlArtifact, type HtmlArtifactResponse,
   type RunResult, type RunResultResponse,
-} from './api';
+} from '../lib/api';
 
 const terminal = new Set(['Succeeded', 'Failed', 'Cancelled', 'Interrupted', 'RecoveryBlocked']);
 const runtimeStates = new Set(['Previewed', 'Authorized', 'Starting', 'Running', 'Cancelling',

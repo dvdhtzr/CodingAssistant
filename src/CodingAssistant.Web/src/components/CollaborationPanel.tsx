@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api } from './api';
+import { api } from '../lib/api';
 
 export interface CollaborationSnapshot {
   job: { id: string; taskId: string; runId: string; sourceSha256: string; planSha256: string;

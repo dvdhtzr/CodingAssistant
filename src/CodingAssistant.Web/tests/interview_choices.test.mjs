@@ -16,7 +16,7 @@ before(async () => {
     server: { middlewareMode: true, hmr: false }, appType: 'custom',
   });
   ({ InterviewAnswerComposer: Composer, formatInterviewAnswer: formatAnswer } =
-    await vite.ssrLoadModule('/src/InterviewAnswerComposer.tsx'));
+    await vite.ssrLoadModule('/src/components/InterviewAnswerComposer.tsx'));
 });
 after(async () => { if (vite) await vite.close(); });
 

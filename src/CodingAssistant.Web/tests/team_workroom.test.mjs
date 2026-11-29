@@ -80,7 +80,7 @@ before(async () => {
     server: { middlewareMode: true, hmr: false }, appType: 'custom',
   });
   ({ TeamWorkroomView, summarizeTeamEvidence } =
-    await vite.ssrLoadModule('/src/TeamWorkroom.tsx'));
+    await vite.ssrLoadModule('/src/components/TeamWorkroom.tsx'));
 });
 after(async () => { if (vite) await vite.close(); });
 
@@ -149,9 +149,9 @@ test('team workroom includes no automatic approval or code-execution capability'
 
 test('workroom stylesheet is imported after prior UX slices', () => {
   const main = readFileSync('src/main.tsx', 'utf8');
-  const style = readFileSync('src/team-workroom.css', 'utf8');
-  assert.ok(main.indexOf("import './team-workroom.css'") >
-    main.indexOf("import './source-explorer.css'"));
+  const style = readFileSync('src/styles/team-workroom.css', 'utf8');
+  assert.ok(main.indexOf("import './styles/team-workroom.css'") >
+    main.indexOf("import './styles/source-explorer.css'"));
   assert.match(style, /team-workroom-roster/);
   assert.match(style, /data-agent="QaEngineer"/);
   assert.match(style, /prefers-reduced-motion/);

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api } from './api';
+import { api } from '../lib/api';
 
 interface DeliveryEvidence {
   runId: string | null; sourceSha256: string | null; currentSource: boolean;

@@ -1,8 +1,8 @@
-import type { AgentIdentity } from './AgentIdentityPanel';
-import type { AgentRoleSelection } from './AgentRoleModels';
-import type { StudioEvidence } from './EngineeringStudio';
-import type { JourneyId } from './ProjectJourney';
-import { workAgentStatuses } from './WorkTeamStrip';
+import type { AgentIdentity } from '../components/AgentIdentityPanel';
+import type { AgentRoleSelection } from '../components/AgentRoleModels';
+import type { StudioEvidence } from '../components/EngineeringStudio';
+import type { JourneyId } from '../components/ProjectJourney';
+import { workAgentStatuses } from '../components/WorkTeamStrip';
 
 /** A cross-ledger view of SAVED events, never a synthetic conversation. */
 export interface StudioLedgerEntry {

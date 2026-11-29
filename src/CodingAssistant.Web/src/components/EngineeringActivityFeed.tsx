@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import * as signalR from '@microsoft/signalr';
-import { api } from './api';
+import { api } from '../lib/api';
 
 export interface EngineeringActivity {
   sequence: number; taskId: string; category: 'Team' | 'Engineering' | 'Diagnostics';

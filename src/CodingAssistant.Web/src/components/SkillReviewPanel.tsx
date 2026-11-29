@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api } from './api';
+import { api } from '../lib/api';
 
 type SkillUse = { requestId: string; skillName: string; role: string; topic: string;
   model: string; status: string; createdUtc: string; contentSha256: string; reportsSaved?: number };

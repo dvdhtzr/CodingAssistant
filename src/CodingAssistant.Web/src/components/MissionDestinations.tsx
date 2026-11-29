@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api } from './api';
+import { api } from '../lib/api';
 import { AgentIdentityPanel } from './AgentIdentityPanel';
 import { SkillReviewPanel, SkillUsagePanel } from './SkillReviewPanel';
 import { TeamWorkroom } from './TeamWorkroom';

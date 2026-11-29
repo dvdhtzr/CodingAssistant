@@ -29,7 +29,7 @@ before(async () => {
     server: { middlewareMode: true, hmr: false }, appType: 'custom',
   });
   ({ SourceArtifactExplorer, buildSourceTree, sourceLanguage } =
-    await vite.ssrLoadModule('/src/SourceArtifactExplorer.tsx'));
+    await vite.ssrLoadModule('/src/components/SourceArtifactExplorer.tsx'));
 });
 after(async () => { if (vite) await vite.close(); });
 
@@ -129,9 +129,9 @@ test('an empty source manifest remains an empty state, not fake generated files'
 
 test('UX-4 styles are registered after previous Mission Control styles', () => {
   const main = readFileSync('src/main.tsx', 'utf8');
-  const css = readFileSync('src/source-explorer.css', 'utf8');
-  assert.ok(main.indexOf("import './source-explorer.css'") >
-    main.indexOf("import './owner-decision-inbox.css'"));
+  const css = readFileSync('src/styles/source-explorer.css', 'utf8');
+  assert.ok(main.indexOf("import './styles/source-explorer.css'") >
+    main.indexOf("import './styles/owner-decision-inbox.css'"));
   assert.match(css, /source-explorer-layout/);
   assert.match(css, /source-code-lines/);
   assert.match(css, /prefers-reduced-motion/);

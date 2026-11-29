@@ -34,9 +34,9 @@ before(async () => {
     appType: 'custom',
   });
   ({ WorkbenchSidebar, ProjectSwitcher, WorkbenchInspector, ProjectOverview } =
-    await vite.ssrLoadModule('/src/Workbench.tsx'));
+    await vite.ssrLoadModule('/src/components/Workbench.tsx'));
   ({ TeamDestination, QualityDestination, SkillsDestination, HistoryDestination } =
-    await vite.ssrLoadModule('/src/MissionDestinations.tsx'));
+    await vite.ssrLoadModule('/src/components/MissionDestinations.tsx'));
 });
 
 after(async () => { if (vite) await vite.close(); });
@@ -119,9 +119,9 @@ test('Team, Quality, Skills and History expose honest destinations without autom
 });
 
 test('Work focuses on one stage and keeps approval and QA workflows available on demand', () => {
-  const work = readFileSync('src/InterviewStudio.tsx', 'utf8');
-  const delivery = readFileSync('src/ProjectDraftPanel.tsx', 'utf8');
-  const css = readFileSync('src/mission-control.css', 'utf8');
+  const work = readFileSync('src/components/InterviewStudio.tsx', 'utf8');
+  const delivery = readFileSync('src/components/ProjectDraftPanel.tsx', 'utf8');
+  const css = readFileSync('src/styles/mission-control.css', 'utf8');
   assert.match(work, /journey-shell--focused/);
   assert.match(work, /WORK \/ CURRENT STEP/);
   assert.match(work, /Choose a stage/);
@@ -138,11 +138,11 @@ test('Work focuses on one stage and keeps approval and QA workflows available on
 });
 
 test('current Mission Control surfaces omit obsolete generation and diagnostics labels', () => {
-  const command = readFileSync('src/CommandActivity.tsx', 'utf8');
-  const work = readFileSync('src/ProjectDraftPanel.tsx', 'utf8');
-  const source = readFileSync('src/SourceArtifactExplorer.tsx', 'utf8');
-  const timeline = readFileSync('src/VerificationTimeline.tsx', 'utf8');
-  const app = readFileSync('src/App.tsx', 'utf8');
+  const command = readFileSync('src/components/CommandActivity.tsx', 'utf8');
+  const work = readFileSync('src/components/ProjectDraftPanel.tsx', 'utf8');
+  const source = readFileSync('src/components/SourceArtifactExplorer.tsx', 'utf8');
+  const timeline = readFileSync('src/components/VerificationTimeline.tsx', 'utf8');
+  const app = readFileSync('src/components/App.tsx', 'utf8');
   assert.doesNotMatch(command, /Legacy diagnostics|Classic generator/);
   assert.match(work, /<summary>Additional source-generation options<\/summary>/);
   assert.match(work, /open=\{running \|\| !!job\?\.errorCode\}/);
@@ -154,7 +154,7 @@ test('current Mission Control surfaces omit obsolete generation and diagnostics 
 });
 
 test('Command uses the same mounted project supervisor as Work, not another required navigation step',()=>{
-  const app=readFileSync('src/App.tsx','utf8');
+  const app=readFileSync('src/components/App.tsx','utf8');
   assert.match(app,/chooseTask\(created\.id, 'command'\)/);
   assert.match(app,/hidden=\{view !== 'command' && view !== 'work'\}/);
   assert.equal((app.match(/<EngineeringStudio key=/g)||[]).length,1);

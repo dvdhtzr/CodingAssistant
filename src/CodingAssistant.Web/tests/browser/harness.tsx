@@ -1,26 +1,26 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ConversationWorkroom, type WorkroomMessage } from '../../src/ConversationWorkroom';
-import { InterviewAnswerComposer } from '../../src/InterviewAnswerComposer';
-import { InterviewStudio } from '../../src/InterviewStudio';
-import { DecisionInboxView, buildDecisionInbox } from '../../src/OwnerDecisionInbox';
-import { SourceArtifactExplorer } from '../../src/SourceArtifactExplorer';
-import { TeamWorkroomView, type TeamEvidence } from '../../src/TeamWorkroom';
-import { CommandActivityView, type CommandEvidence } from '../../src/CommandActivity';
-import { VerificationTimelineView } from '../../src/VerificationTimeline';
+import { ConversationWorkroom, type WorkroomMessage } from '../../src/components/ConversationWorkroom';
+import { InterviewAnswerComposer } from '../../src/components/InterviewAnswerComposer';
+import { InterviewStudio } from '../../src/components/InterviewStudio';
+import { DecisionInboxView, buildDecisionInbox } from '../../src/components/OwnerDecisionInbox';
+import { SourceArtifactExplorer } from '../../src/components/SourceArtifactExplorer';
+import { TeamWorkroomView, type TeamEvidence } from '../../src/components/TeamWorkroom';
+import { CommandActivityView, type CommandEvidence } from '../../src/components/CommandActivity';
+import { VerificationTimelineView } from '../../src/components/VerificationTimeline';
 import { VerificationScopeView, type VerificationScope }
-  from '../../src/VerificationScope';
+  from '../../src/components/VerificationScope';
 import { JourneyStage, JourneyStatusStrip, journeySteps, type JourneyId }
-  from '../../src/ProjectJourney';
-import '../../src/styles.css';
-import '../../src/journey.css';
-import '../../src/mission-control.css';
-import '../../src/conversation-workroom.css';
-import '../../src/owner-decision-inbox.css';
-import '../../src/source-explorer.css';
-import '../../src/team-workroom.css';
-import '../../src/verification-timeline.css';
-import '../../src/design-system.css';
+  from '../../src/components/ProjectJourney';
+import '../../src/styles/styles.css';
+import '../../src/styles/journey.css';
+import '../../src/styles/mission-control.css';
+import '../../src/styles/conversation-workroom.css';
+import '../../src/styles/owner-decision-inbox.css';
+import '../../src/styles/source-explorer.css';
+import '../../src/styles/team-workroom.css';
+import '../../src/styles/verification-timeline.css';
+import '../../src/styles/design-system.css';
 
 const seed: WorkroomMessage[] = Array.from({ length: 12 }, (_, index) => ({
   sequence: index + 1,

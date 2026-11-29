@@ -61,13 +61,13 @@ before(async () => {
     optimizeDeps: { noDiscovery: true, include: [] }, root: process.cwd(),
     server: { middlewareMode: true, hmr: false }, appType: 'custom' });
   ({ commandActivity, commandAgents, commandJourney, CommandActivityView } =
-    await vite.ssrLoadModule('/src/CommandActivity.tsx'));
-  ({ CommandDrawer } = await vite.ssrLoadModule('/src/CommandDrawer.tsx'));
-  ({ collaborationEvidence } = await vite.ssrLoadModule('/src/MissionDestinations.tsx'));
+    await vite.ssrLoadModule('/src/components/CommandActivity.tsx'));
+  ({ CommandDrawer } = await vite.ssrLoadModule('/src/components/CommandDrawer.tsx'));
+  ({ collaborationEvidence } = await vite.ssrLoadModule('/src/components/MissionDestinations.tsx'));
   ({ workAgentStatuses, WorkTeamStrip } =
-    await vite.ssrLoadModule('/src/WorkTeamStrip.tsx'));
+    await vite.ssrLoadModule('/src/components/WorkTeamStrip.tsx'));
   ({ buildCommandDecisionQueue, DecisionQueueView } =
-    await vite.ssrLoadModule('/src/DecisionQueue.tsx'));
+    await vite.ssrLoadModule('/src/components/DecisionQueue.tsx'));
 });
 after(async () => { if (vite) await vite.close(); });
 

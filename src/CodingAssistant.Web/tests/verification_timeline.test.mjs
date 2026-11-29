@@ -44,10 +44,10 @@ before(async () => {
     optimizeDeps: { noDiscovery: true, include: [] }, root: process.cwd(),
     server: { middlewareMode: true, hmr: false }, appType: 'custom' });
   ({ VerificationTimelineView, summarizeVerificationEvidence } =
-    await vite.ssrLoadModule('/src/VerificationTimeline.tsx'));
+    await vite.ssrLoadModule('/src/components/VerificationTimeline.tsx'));
   ({ VerificationScopeView, scopeMatchesRun, smokeMatchesScope,
     ProjectReadinessView } =
-    await vite.ssrLoadModule('/src/VerificationScope.tsx'));
+    await vite.ssrLoadModule('/src/components/VerificationScope.tsx'));
 });
 after(async () => { await vite?.close(); });
 
@@ -124,9 +124,9 @@ test('untrusted persisted event details are escaped, never interpreted as markup
 test('UX-6 styles and deterministic tests are registered in normal CI', () => {
   const main = readFileSync('src/main.tsx', 'utf8');
   const packageFile = JSON.parse(readFileSync('package.json', 'utf8'));
-  const css = readFileSync('src/verification-timeline.css', 'utf8');
-  assert.ok(main.indexOf("import './verification-timeline.css'") >
-    main.indexOf("import './team-workroom.css'"));
+  const css = readFileSync('src/styles/verification-timeline.css', 'utf8');
+  assert.ok(main.indexOf("import './styles/verification-timeline.css'") >
+    main.indexOf("import './styles/team-workroom.css'"));
   assert.match(packageFile.scripts['test:workbench'], /verification_timeline.test.mjs/);
   assert.match(css, /prefers-reduced-motion/);
   assert.match(css, /verification-events/);
@@ -261,10 +261,10 @@ test('M4.6 verification timeline shows scope blockers with independent status',(
   assert.doesNotMatch(html,/Run verification/);
 });
 test('M4.6 UI is registered for normal CI and does not fetch an execution URL',()=>{
-  const code=readFileSync('src/VerificationScope.tsx','utf8');
-  const css=readFileSync('src/verification-timeline.css','utf8');
-  const delivery=readFileSync('src/EngineeringWorkspace.tsx','utf8');
-  const timeline=readFileSync('src/VerificationTimeline.tsx','utf8');
+  const code=readFileSync('src/components/VerificationScope.tsx','utf8');
+  const css=readFileSync('src/styles/verification-timeline.css','utf8');
+  const delivery=readFileSync('src/components/EngineeringWorkspace.tsx','utf8');
+  const timeline=readFileSync('src/components/VerificationTimeline.tsx','utf8');
   assert.match(code,/\/verification-scope/);
   assert.doesNotMatch(code,/\/execute|\/run-verification|\/build-test/);
   assert.match(delivery,/EngineeringVerificationScope/);
@@ -307,7 +307,7 @@ test('one-click smoke is bound to current source and never called VERIFIED',()=>
   assert.equal(smokeMatchesScope(blocked,scope),true);
 });
 test('one-click UI posts scope binding and explicit sandbox consent, no ZIP download',()=>{
-  const code=readFileSync('src/VerificationScope.tsx','utf8');
+  const code=readFileSync('src/components/VerificationScope.tsx','utf8');
   const api=readFileSync('../CodingAssistant.Api/Hosting/ApiHost.cs','utf8');
   const backend=readFileSync('../CodingAssistant.Api/StaticWeb/SourceSmokeCoordinator.cs','utf8');
   assert.match(code,/Test Project/);
@@ -322,9 +322,9 @@ test('one-click UI posts scope binding and explicit sandbox consent, no ZIP down
 });
 
 test('delivery keeps one prominent Test Project action and collapses technical evidence',()=>{
-  const scopeCode=readFileSync('src/VerificationScope.tsx','utf8');
-  const deliveryCode=readFileSync('src/EngineeringWorkspace.tsx','utf8');
-  const css=readFileSync('src/verification-timeline.css','utf8');
+  const scopeCode=readFileSync('src/components/VerificationScope.tsx','utf8');
+  const deliveryCode=readFileSync('src/components/EngineeringWorkspace.tsx','utf8');
+  const css=readFileSync('src/styles/verification-timeline.css','utf8');
   assert.match(scopeCode, /className="verification-action-stack"/);
   assert.match(scopeCode, /className="verification-compact-details"/);
   assert.match(scopeCode, /<summary>Source verification details/);

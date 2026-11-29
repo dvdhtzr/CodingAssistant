@@ -7,7 +7,7 @@ import { TeamWorkroom } from './TeamWorkroom';
 import { VerificationTimeline } from './VerificationTimeline';
 import { ArchitectureStudio } from './ArchitectureStudio';
 import { TechnicalLeadStudio } from './TechnicalLeadStudio';
-import { api, newRequestId, type TaskItem } from './api';
+import { api, newRequestId, type TaskItem } from '../lib/api';
 import { JourneyStage, JourneyStatusStrip, journeySteps, restoreJourneyStage,
   toggleJourneyStage, type JourneyId, type JourneyStep } from './ProjectJourney';
 

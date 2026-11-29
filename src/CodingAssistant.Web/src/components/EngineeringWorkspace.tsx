@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api } from './api';
+import { api } from '../lib/api';
 import { SourceArtifactExplorer } from './SourceArtifactExplorer';
 import { CodeAtlasPanel } from './CodeAtlasPanel';
 import { CodeAtlasRepositoryPanel } from './CodeAtlasRepositoryPanel';

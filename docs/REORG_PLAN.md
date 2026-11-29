@@ -104,6 +104,41 @@ locations:
 A clean build + existing smoke suite confirms the move is behavior-neutral.
 **This phase is not GREEN until that run passes on the owner host.**
 
+## Phase B — `src/CodingAssistant.Web/src/` mapping (DONE, self-verified)
+
+Flat Web source split into three folders; `main.tsx` stays at the root (the
+`index.html` entry `/src/main.tsx`).
+
+| Folder | Count | Contents |
+|---|---|---|
+| `components/` | 34 | all `.tsx` incl. `App.tsx` (everything except `main.tsx`) |
+| `lib/` | 2 | `api.ts`, `StudioPresence.ts` |
+| `styles/` | 13 | all `.css` |
+
+Reference rewrites (in lockstep, same commit):
+- Components importing `./api` / `./StudioPresence` → `../lib/...`.
+- `lib/StudioPresence.ts` importing components → `../components/...`.
+- `main.tsx`: `./App` → `./components/App`; 13 `./x.css` → `./styles/x.css`.
+- Tests (29 files): all three reference forms retargeted — `readFileSync('src/X')`,
+  `vite.ssrLoadModule('/src/X.tsx')`, and harness `import '../../src/X'` — plus
+  CSS-order assertions updated to the `./styles/` path (literal and regex forms).
+
+### Phase B verification performed in this environment (node + vite present)
+- `npm run build` (`tsc --noEmit && vite build`): **clean**, 103 modules transformed.
+- `npm run test:workbench`: **123/123 pass**.
+- `npm run test:browser`: **blocked by environment only** — the container has
+  Chromium build 1243 but the project pins Playwright 1255, so every case fails
+  at `browserType.launch` before any application module loads. This is not a
+  refactor regression (the same component module graph loads cleanly in the
+  workbench `ssrLoadModule` tests); it runs on the owner host.
+- All 15 browser-harness `../../src/...` imports and all real test file paths
+  resolve to existing files (the only non-resolving strings are mock fixture
+  data like `src/View.tsx`, which never were real files).
+
+### Owner validation (Windows host)
+`Test-CodingAssistant.ps1 -Full` — includes the Web build and both test suites
+with a working browser. **Phase B is not GREEN until that passes.**
+
 ## Open items for later phases
 - Ambiguous Api homes resolved by fiat in Phase A (documented above): `*SkillUse` → `SkillUse/` except `QaSkillUse` → `Qa/`; `Local*` split by domain; `RunStore` → `Execution/`; cross-cutting infra → `Shared/`. Owner may veto any leaf placement.
 - Phase B folder taxonomy (components vs. feature-first) to be confirmed before execution.

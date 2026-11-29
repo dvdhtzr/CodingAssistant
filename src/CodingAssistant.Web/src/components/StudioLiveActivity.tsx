@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { api } from './api';
-import type { StudioLedgerEntry } from './StudioPresence';
+import { api } from '../lib/api';
+import type { StudioLedgerEntry } from '../lib/StudioPresence';
 import type { JourneyId } from './ProjectJourney';
 
 export interface HttpActivityRecord {

@@ -3,7 +3,7 @@ import { EngineeringGenerationPanel, EngineeringDeliveryPanel, useEngineeringRun
   from './EngineeringWorkspace';
 import { QaReviewPanel } from './QaReviewPanel';
 import { SourceArtifactExplorer } from './SourceArtifactExplorer';
-import { api } from './api';
+import { api } from '../lib/api';
 import { TaskBuildPanel } from './TaskBuildPanel';
 import { JourneyStage, type JourneyId, type JourneyStep } from './ProjectJourney';
 

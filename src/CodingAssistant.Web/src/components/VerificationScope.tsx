@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api } from './api';
+import { api } from '../lib/api';
 import type { EngineerRun, EngineerFile } from './EngineeringWorkspace';
 
 export interface SourceSmokeResponse {

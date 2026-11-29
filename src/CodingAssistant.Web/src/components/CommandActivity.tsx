@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CommandDrawer, type DrawerSelection } from './CommandDrawer';
 import { buildCommandDecisionQueue, DecisionQueueView } from './DecisionQueue';
-import { api, type TaskItem } from './api';
+import { api, type TaskItem } from '../lib/api';
 import type { DecisionInboxSnapshot } from './OwnerDecisionInbox';
 import type { AgentIdentity } from './AgentIdentityPanel';
 import type { EngineerSnapshot } from './EngineeringWorkspace';

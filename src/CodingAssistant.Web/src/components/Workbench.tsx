@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, type ApiStatus, type RunItem, type TaskItem, type TaskView } from './api';
+import { api, type ApiStatus, type RunItem, type TaskItem, type TaskView } from '../lib/api';
 import { MafHandoffTimeline } from './MafHandoffTimeline';
 import { AgentIdentityPanel } from './AgentIdentityPanel';
 
