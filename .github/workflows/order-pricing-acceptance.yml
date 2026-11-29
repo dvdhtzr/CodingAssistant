@@ -3,7 +3,15 @@ name: Order pricing static acceptance
 on:
   push:
     branches: [main]
+    # Only run when this frozen fixture or its workflow changes.
+    paths:
+      - 'benchmarks/fixtures/04-order-pricing/**'
+      - '.github/workflows/order-pricing-acceptance.yml'
   workflow_dispatch:
+
+concurrency:
+  group: order-pricing-acceptance-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

@@ -3,7 +3,15 @@ name: M0.7 Runtime Image Smoke
 on:
   push:
     branches: [main]
+    # Only rebuild/verify the offline runtime image when its recipe changes.
+    paths:
+      - 'infra/runtime/**'
+      - '.github/workflows/m0-runtime-image.yml'
   workflow_dispatch:
+
+concurrency:
+  group: m0-runtime-image-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
