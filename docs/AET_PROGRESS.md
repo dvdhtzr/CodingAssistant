@@ -76,6 +76,28 @@ session; it redefines no milestone and opens no gate.
 - **Loose ends (owner UI):** delete merged `claude/inspiring-cannon-beid8g`
   (PR #232) and `feature/autonomous-engineering-team` (`b24ecb6`, merged); ~90
   other stale merged branches may be pruned when convenient.
+- **G1 de-risk — convergence tripwire fixtures added (model-free, owner-host
+  compile pending).** Five direct unit assertions on the pure
+  `RepairProgressStore.Evaluate` decision table added to
+  `tests/CodingAssistant.Phase2.Smoke/Program.cs` (in the existing convergence
+  block), covering the boundaries a live AET-6 run depends on and that were not
+  previously asserted directly: (1) empty history → `NO_REPAIR_HISTORY`, no
+  escalation; (2) a single recurring unresolved finding does **not** escalate
+  before a second consecutive cycle (no premature escalation); (3) an
+  independently resolved finding clears the stall even when the excerpt recurs
+  (termination path); (4) a recurring finding with an empty stalled-issue set
+  does not escalate; (5) a non-recurring cycle between recurrences resets the
+  consecutive-stall window. These are additive test-only assertions; no product
+  code changed and the double-closed execution gate is untouched. Fixtures at
+  commit `341b108` (PR #235).
+  **Owner-host QUALIFIED.** Owner ran `Test-CodingAssistant.ps1 -Full` →
+  **WINDOWS_FULL_PASS (677.56s, 2026-11-29)**, all 16 stages PASS, including
+  *Phase 2 runtime and decision persistence smoke* **PASS (523.81s)** — which
+  compiles the Phase 2 smoke under warnings-as-errors and runs these five new
+  assertions. Owner-host report `artifacts/local-validation/20261129-185300-652-Full.json`
+  (not committed). Evidence boundary: local owner-host evidence only — no Linux
+  CI, live-model or generated-source execution qualification; this hardens the
+  model-free convergence tripwires ahead of the G1 live run and opens no gate.
 
 ## Acceptance tracking
 
