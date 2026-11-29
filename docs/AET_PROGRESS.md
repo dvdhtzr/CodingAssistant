@@ -47,7 +47,9 @@ Checkpoint: 2026-11-28. Integration baseline inspected: `0b1ef0d4c9691098801f580
 
 ## Acceptance tracking
 
-All 20 scenarios in the original roadmap remain mandatory. Do not mark any as passed without specific reproducible evidence. This initial recovery has not individually re-audited them. Record each scenario's test command, commit, platform, outcome and evidence boundary as it is validated; absence of evidence is not a pass.
+All 20 scenarios in the original roadmap remain mandatory. Do not mark any as passed without specific reproducible evidence. Record each scenario's test command, commit, platform, outcome and evidence boundary as it is validated; absence of evidence is not a pass.
+
+A first model-free mapping of all 20 scenarios to current modules and reproducible tests is in the [acceptance evidence audit](AET_ACCEPTANCE_AUDIT.md) (Linux, `main` `b1f68fb`): 7 scenarios are fully model-free covered and passing; 13 are model-free partial (host/state logic covered; the live-model and/or owner-host Windows runtime portion remains a gate). No scenario is a full acceptance pass — live-model collaboration (AET-6/AET-11) and owner-host Windows qualification remain required. Record those outcomes here as they are validated.
 
 ## Continuation protocol
 

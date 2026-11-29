@@ -1,0 +1,87 @@
+# AET mandatory acceptance scenarios — evidence audit
+
+This maps each of the 20 mandatory acceptance scenarios in the
+[original roadmap](AET_ROADMAP.md) to the current implementation and a
+reproducible **model-free** test, with an honest outcome and evidence
+boundary. It is a status snapshot, not a redefinition of any milestone and
+not a pass. Per the [progress tracker](AET_PROGRESS.md): *absence of evidence
+is not a pass*, and **no model-free fixture result qualifies live local models
+or generated-source execution** — those remain owner-host / live gates
+([AET-11 runbook](AET_11_OWNER_HOST_QUALIFICATION.md)).
+
+## Method and environment
+
+- Audited revision: `main` at `b1f68fb` (code behavior; the later CI-config
+  PRs do not change product code).
+- Platform: Linux, .NET 10.0.404, Node v22, Python 3.13 (model-free only).
+- "Model-free outcome" = the deterministic host/logic tests that run without a
+  model, container runtime, or the owner Windows host. "Evidence boundary" =
+  what each scenario still requires beyond model-free to be a true acceptance
+  pass (live local models and/or owner-host Windows runtime, per the roadmap).
+- Suite-level results observed this session: Phase 2 model-free acceptance
+  **PASS 805 checks**; `CodingAssistant.Api.Smoke`
+  **M2 LOCAL_CONTROL_PLANE_SMOKE_PASS (438 assertions)**;
+  `CodingAssistant.CodeAtlas.Smoke`
+  **CODE_ATLAS_SOURCE_GRAPH_PASS (256 assertions)**; Node: generated-zip 96/96,
+  native-exact-cleanup 28/28, windows-docker-qualification 15/15,
+  windows-scoped-workspace 11/11, windows-calculator-evaluator 10/10,
+  windows-chromium-sandbox 17/17; Python `unittest`: 425 OK (2 skipped).
+
+Reproduce the suites with:
+
+~~~bash
+dotnet run -c Release --project tests/CodingAssistant.Phase2.Smoke/CodingAssistant.Phase2.Smoke.csproj
+dotnet run -c Release --project tests/CodingAssistant.CodeAtlas.Smoke/CodingAssistant.CodeAtlas.Smoke.csproj
+dotnet run -c Release --project tests/CodingAssistant.Api.Smoke/CodingAssistant.Api.Smoke.csproj
+node --test tests/test_m4_generated_zip_smoke.mjs   # and the other tests/test_m4_*.mjs
+python -m unittest discover -s tests
+~~~
+
+On the owner Windows host the authoritative command is
+`.\Test-CodingAssistant.ps1 -Full` (includes the Windows launcher and doctor
+checks that cannot run on Linux).
+
+## Scenario matrix
+
+Legend — **MF**: model-free covered and passing this session; **MF-partial**:
+part of the scenario is model-free covered, the rest needs live/owner-host;
+**Live/Host**: only an owner-host or live-model run can establish acceptance.
+
+| # | Scenario | Primary modules | Model-free evidence (command → specific check) | Status | Boundary to true acceptance |
+|---|---|---|---|---|---|
+| 1 | Independent reviewer finds a deliberately introduced architectural defect without modifying source | `LeadReviewStore`, `LeadReviewCoordinator`, `CodeAtlasArchitectureDrift`, `AgentAtlasInspectionGateway` | Phase 2 → "independent root cause review cannot invent source or omit an issue", "reviewer cannot invent source evidence", "independent lead reviews resumed generated source" | MF-partial | A real model detecting a real architectural defect is live (AET-11); MF covers the read-only, no-source-write review contract and drift detection |
+| 2 | Review finding is autonomously assigned, repaired and independently verified | `EngineeringIssueStore`, `RepairProposalStore`, `RepairCycleCoordinator`, `IssueVerificationStore` | Phase 2 → "lead-origin finding enters existing exact-scope source writer", "lead-origin repair proposal admitted", "independent lead finding saved on resumed revision" | MF-partial | Live model repair + independent verification is owner-host/live; MF covers the assign→repair→verify state machine |
+| 3 | Engineer challenges an invalid finding using approved architecture evidence | `EngineeringIssueStore`, `CollaborationCoordinator`, `AgentAtlasInspectionGateway` | Phase 2 → "engineer challenges actual finding against approved evidence without self-dismissal or downgrade", "delegated Technical Lead arbitrates exact challenged finding and assigns repair ownership", "identical issue challenge is idempotent" | MF-partial | Live model-produced challenge is live; MF covers challenge acceptance/arbitration logic |
+| 4 | QA discovers a functional defect after successful code review | `QaReviewStore`, `QaReviewCoordinator`, `QaAcceptanceProjection`, `IssueVerificationStore` | Phase 2 (QA review/acceptance checks) | MF-partial | Live functional-defect discovery needs the qualified runtime evaluator (#111/#76) on the owner host |
+| 5 | QA repair triggers rebuild, independent review and regression verification | `RepairCycleCoordinator`, `QaReviewCoordinator`, `LeadReviewCoordinator`, `IssueVerificationStore` | Phase 2 (repair-cycle / recheck checks) | MF-partial | Live rebuild + regression is owner-host; MF covers the trigger/review/verify sequencing |
+| 6 | New source revision invalidates affected previous approvals | `EngineeringSourceLineage`, `EvaluationPlanReviewStore`, `EvaluationExecutionAuthorizationStore` | Phase 2 → "changed consent rejected by exact durable authorization", "host dispatch follows current work plan revision", "independent lead finding saved on resumed revision" | MF | Fully deterministic; no live dependency for the invalidation rule |
+| 7 | Technical Lead safely reorganizes work dependencies | `AdaptiveWorkPlanStore`, `EngineeringRunCoordinator` | Phase 2 → "host dispatch follows current work plan revision" + adaptive-plan checks | MF-partial | Live Technical-Lead decisions are live (AET-6); MF covers dependency reorganization + revision safety |
+| 8 | Productive repair proceeds beyond three cycles | `RepairCycleStore`, `RepairCycleCoordinator`, `RepairProgressStore` | Phase 2 (repair-cycle accounting; no fixed 3-cycle ceiling) | MF-partial | Live multi-cycle convergence is owner-host (#210); MF covers cycle accounting |
+| 9 | Ineffective repair triggers a different strategy or safe escalation | `RepairProgressStore`, `RepairCycleCoordinator`, `RootCauseRecoveryStore` | Phase 2 (escalation-at-recheck-boundary fixture) | MF-partial | Live two-cycle convergence/escalation is owner-host (AET-6); MF covers escalation logic |
+| 10 | Unauthorized agent source writes are rejected | `EngineeringRoleCapabilities`, `EngineeringDelegationStore` | Phase 2 → "routine scope requires explicit source and independent review operations", "invalid routine repair scope rejected", "authenticated roster exposes distinct fourth MAF role and no tool rights" | MF | Fully deterministic authority denial |
+| 11 | Malformed or truncated model output cannot corrupt source or project state | `MafSoftwareEngineer`, `MafLeadSoftwareEngineer`, `MafQaEngineer`, `PilotProposalBinding` | Phase 2 → "lead review exhausts bounded response recovery and fails closed", "reviewer cannot invent source evidence"; Node generated-zip 96/96 (malformed/forged rejection) | MF | Deterministic bounded-parse/validation; strong coverage |
+| 12 | Durable messages and assignments survive interruption without duplicate execution | `EngineeringMessageStore`, `EngineeringRunStore`, `RepairCycleStore` | Phase 2 → "interrupted lease cannot accept late result", "owner resumes exact interrupted collaboration session", "interrupted proposal cannot capture transport"; `tests/test_m1_run_ledger.py` | MF | Deterministic durable/no-replay behavior |
+| 13 | Configured inference capacity is enforced | `EngineeringProviderActivity` (AET-7 scheduler) | Phase 2 → "cancelled waiter cannot obtain lease", "queued cancellation stops without taking capacity" | MF | Deterministic capacity/lease enforcement |
+| 14 | Actual agent interactions and operational events are visible during execution | `EngineeringActivityStore`, `EngineeringActivityNotifier`, `LocalHttpActivityLedger` | Phase 2 (activity ledger + cursor replay + notifier checks) | MF-partial | Live SignalR visibility during a real run is owner-host/UI (AET-9/AET-11); MF covers event persistence + replay |
+| 15 | Pausing terminal scrolling does not pause engineering | `EngineeringActivityStore` (persisted, replayable events independent of any consumer) | Phase 2 (numbered events + cursor-based replay independent of a live consumer) | MF-partial | The UI/terminal property is owner-host/UI (AET-9); MF shows engineering state advances independently of event consumption |
+| 16 | Code Atlas reflects real persisted source changes | `CodeAtlasIndexer`, `CodeAtlasDiff`, `CodeAtlasEvidence`, `CodeAtlasSemanticIndexer`, language indexers, `CodeAtlasAgentReadOnlyTools` | `CodingAssistant.CodeAtlas.Smoke` → **CODE_ATLAS_SOURCE_GRAPH_PASS (256)** | MF | Deterministic persisted-graph + revision reflection |
+| 17 | Delivery is blocked when mandatory verification is missing | `DeliveryEvidenceStore`, `IssueVerificationStore`, `QaAcceptanceProjection` | Phase 2 → "delivery evidence is owner private" + delivery-gate checks | MF-partial | Actual verified delivery is owner-host; MF covers the block-without-verification rule |
+| 18 | Retrospective matches actual persisted evidence | `DeliveryEvidenceStore` (retrospective projection) | Phase 2 (retrospective-from-evidence checks) | MF-partial | A retrospective of a real run is owner-host; MF covers the evidence-faithful projection |
+| 19 | Existing saved projects survive schema migration | SQLite schema migration in the stores | Phase 2 → "legacy proposal migration preserves foreign key integrity" | MF | Deterministic migration/foreign-key integrity |
+| 20 | Existing interview, MCQ, project switching, role model assignments, architecture recovery and Windows launcher remain functional | `AgentRoleModelSettings`, `EngineeringAgentRoster`, `ArchitectureDecisionStore`, `CollaborationCoordinator`, `tests/Verify-WindowsLauncher.ps1` | Phase 2 → "/interview/turn", "interview context cannot draft specifications", roster/role-model checks; Windows launcher via `Verify-WindowsLauncher.ps1` (Windows CI) | MF-partial | Windows launcher runs only on Windows CI/host; interview/MCQ/roster logic is MF; live interview content is live |
+
+## Summary
+
+- **Fully model-free (deterministic, no live/host dependency):** 6, 10, 11, 12,
+  13, 16, 19 — covered and passing this session.
+- **Model-free partial:** 1, 2, 3, 4, 5, 7, 8, 9, 14, 15, 17, 18, 20 — the
+  host/state logic is covered and passing model-free; the remaining acceptance
+  (a real model producing the behavior, and/or the owner Windows runtime and
+  UI) is a live/owner-host gate and is **not** claimed here.
+- **No scenario is marked a full acceptance pass.** Live-model collaboration
+  (AET-6/AET-11) and owner-host Windows runtime qualification remain required
+  for the partial items, per the roadmap and the AET-11 runbook.
+
+This audit changes no code or behavior. Record live/owner-host outcomes per
+scenario (command, commit, platform, outcome, evidence) in
+[AET_PROGRESS.md](AET_PROGRESS.md) as they are validated.
