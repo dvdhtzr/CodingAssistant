@@ -1,9 +1,18 @@
 # AET-11 — Owner-host qualification runbook (not a pass)
 
-The AET-0–AET-11 architectural baseline remains unchanged. The branch
-`feature/autonomous-engineering-team` is isolated; do not merge into main.
-Model-free regression evidence is necessary but cannot qualify live local
-models or arbitrary generated source.
+The AET-0–AET-11 architectural baseline remains unchanged. Model-free
+regression evidence is necessary but cannot qualify live local models or
+arbitrary generated source.
+
+> **Reconciliation note (2026-11-29):** `feature/autonomous-engineering-team`
+> (`b24ecb6`) has since been **fully merged into `main`**, which is now the
+> authoritative branch for the full AET stack. The original "isolated branch;
+> do not merge into main" instruction described the historical pre-merge state
+> and no longer applies to that branch. The binding rule that remains in force
+> is unchanged: **do not merge unqualified live-acceptance or execution-promotion
+> work without explicit owner authorization**, and no runtime promotion or
+> delivery claim follows from model-free or fixed-compatibility evidence. The
+> steps below remain the owner-host qualification runbook (not a pass).
 
 ## 1. Establish the exact local revision
 

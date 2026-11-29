@@ -45,6 +45,38 @@ Checkpoint: 2026-11-28. Integration baseline inspected: `0b1ef0d4c9691098801f580
 - **Phase D executed + self-verified (cloud env):** 71 flat top-level `.py`/`.mjs` tests grouped into `tests/{m0,m1,m2,m3,m4}` (3 Windows `*.ps1` verify scripts and 3 `.NET` smoke projects kept at `tests/` root). This required editing test plumbing, not a pure move: all 58 `.py` use `parents[1]` for repo root (→ `parents[2]`), `.mjs` use `../tools/`/`../infra/` (→ `../../`), `unittest discover` needs packages (added `__init__.py` per bucket), two `m0_qualification_*` helpers import siblings by bare name (own dir added to `sys.path`). Path-traversal test data (`../etc/`, `../home/`, ...) left untouched. The 9 `.mjs` paths in Test-CodingAssistant.ps1 updated. Cloud verification against pre-move baselines: `unittest discover -s tests` **425 pass / 2 skipped (unchanged)**; the 9 ps1 `node --test` mjs **204 pass / 0 fail (unchanged)**; `compileall tests` OK; all moved mjs imports and all ps1 `tests/*` paths resolve. **Owner-host `Test-CodingAssistant.ps1 -Full` remains the binding gate; not GREEN until it passes.** All four reorg phases (A–D) now executed.
 - **Reorg A–D owner-host QUALIFIED.** Owner reported `Test-CodingAssistant.ps1 -Full` → **WINDOWS_FULL_PASS (144.74s, 2026-11-29)** at reorg tip `fba2074` (report: owner-host `artifacts/local-validation/20261129-110133-574-Full.json`, not committed). This covers the .NET build (Phase A), the Web build + React/browser suites (Phase B) and the JS/Python/.NET test suites (Phase D); Phase C is docs-only. Evidence boundary (owner): local evidence only — no Linux CI, live-model or generated-source execution qualification. The reorg is structure-only and behavior-neutral; it opens no execution gate and changes no security barrier.
 
+## November 29, 2026 — post-reorg handoff baseline (status snapshot, no gate change)
+
+Checkpoint commit: `main` `69d97c5`. This is a readiness snapshot for the next
+session; it redefines no milestone and opens no gate.
+
+- **CI green on `main`** at the current tip: *M0 Model-Free Checks* run #2052
+  **success**; *AET-8 real trusted sandbox regression* #50 **success**;
+  runtime-image and static-acceptance workflows green. CI is path-scoped (#229),
+  so each gate is green at its latest path-triggered run.
+- **Model-free baseline reproduced (Linux, cloud):**
+  `python3 -m unittest discover -s tests` → **425 pass / 2 skipped**; the 9 ps1
+  Node suites (`tests/m1`, `tests/m4`) → **204 pass / 0 fail**. No `dotnet`/Windows/
+  live model in this environment; .NET smoke, browser and all live/owner-host
+  qualification remain owner-host gates.
+- **Branch reality reconciled.** `feature/autonomous-engineering-team` (`b24ecb6`)
+  is **fully merged into `main`** (main 148 commits ahead). **`main` is the
+  authoritative branch for the full AET stack.** Older "isolated branch / do not
+  merge into main" notes (incl. the AET-11 runbook header) describe the historical
+  pre-merge state; the rule that still binds is no merge of *unqualified live-
+  acceptance or execution-promotion* work without explicit owner authorization.
+- **Critical path recorded** in [CURRENT_HANDOFF.md](CURRENT_HANDOFF.md)
+  (G1 live convergence → G2 static-web profile flip → G3 generated-source adapter
+  qualification → G4 owner execution-gate lift → G5 first end-to-end verified
+  slice). All gates are owner-host or owner-decision; none is cloud-qualifiable.
+- **Exact next action:** owner decision — (a) schedule the G1 live two-cycle
+  convergence run on the Windows host (source-only), or (b) author/verify the
+  narrow G3 generated-source adapter + model-free fixtures where `dotnet` runs.
+  Both are source-only and open no gate.
+- **Loose ends (owner UI):** delete merged `claude/inspiring-cannon-beid8g`
+  (PR #232) and `feature/autonomous-engineering-team` (`b24ecb6`, merged); ~90
+  other stale merged branches may be pruned when convenient.
+
 ## Acceptance tracking
 
 All 20 scenarios in the original roadmap remain mandatory. Do not mark any as passed without specific reproducible evidence. Record each scenario's test command, commit, platform, outcome and evidence boundary as it is validated; absence of evidence is not a pass.
