@@ -17,10 +17,8 @@ on:
       - 'LICENSE'
   workflow_dispatch:
 
-# A newer main merge supersedes an in-flight run of this gate.
-concurrency:
-  group: m0-tests-${{ github.ref }}
-  cancel-in-progress: true
+# No concurrency cancellation on the comprehensive gate: every main merge
+# runs it to completion so each commit keeps its own model-free check.
 
 permissions:
   contents: read
