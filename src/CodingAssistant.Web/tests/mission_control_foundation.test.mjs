@@ -32,10 +32,10 @@ before(async () => {
     appType: 'custom',
   });
   ({ WorkbenchSidebar, ProjectSwitcher, WorkbenchInspector, ProjectOverview } =
-    await vite.ssrLoadModule('/src/Workbench.tsx'));
-  ({ AgentRosterCards } = await vite.ssrLoadModule('/src/AgentIdentityPanel.tsx'));
+    await vite.ssrLoadModule('/src/components/Workbench.tsx'));
+  ({ AgentRosterCards } = await vite.ssrLoadModule('/src/components/AgentIdentityPanel.tsx'));
   ({ EngineeringGenerationPanel } =
-    await vite.ssrLoadModule('/src/EngineeringWorkspace.tsx'));
+    await vite.ssrLoadModule('/src/components/EngineeringWorkspace.tsx'));
 });
 after(async () => { if (vite) await vite.close(); });
 
@@ -91,9 +91,9 @@ test('mission overview keeps user text escaped and labels evidence boundaries', 
 
 test('design CSS is imported after legacy styles without changing API contracts', () => {
   const bootstrap = readFileSync('src/main.tsx', 'utf8');
-  const stylesheet = readFileSync('src/mission-control.css', 'utf8');
-  assert.ok(bootstrap.indexOf("import './mission-control.css'") >
-    bootstrap.indexOf("import './journey.css'"));
+  const stylesheet = readFileSync('src/styles/mission-control.css', 'utf8');
+  assert.ok(bootstrap.indexOf("import './styles/mission-control.css'") >
+    bootstrap.indexOf("import './styles/journey.css'"));
   assert.match(stylesheet, /\.wb-layout--inspector-closed/);
   assert.match(stylesheet, /\.wb-project-search-label/);
   assert.match(stylesheet, /prefers-reduced-motion/);
@@ -221,9 +221,9 @@ test('failed run offers scoped resume and clearly distinguishes restarting from 
 
 test('agent presence stylesheet is loaded after the base Mission Control design', () => {
   const bootstrap = readFileSync('src/main.tsx', 'utf8');
-  const css = readFileSync('src/agent-presence.css', 'utf8');
-  assert.ok(bootstrap.indexOf("import './agent-presence.css'") >
-    bootstrap.indexOf("import './mission-control.css'"));
+  const css = readFileSync('src/styles/agent-presence.css', 'utf8');
+  assert.ok(bootstrap.indexOf("import './styles/agent-presence.css'") >
+    bootstrap.indexOf("import './styles/mission-control.css'"));
   assert.match(css, /prefers-reduced-motion/);
   assert.match(css, /data-task-state="Failed"/);
   assert.match(css, /data-agent="QaEngineer"/);

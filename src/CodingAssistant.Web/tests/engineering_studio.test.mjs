@@ -17,8 +17,8 @@ before(async () => {
     appType: 'custom',
   });
   ({ EngineeringStudio, studioAttention } =
-    await vite.ssrLoadModule('/src/EngineeringStudio.tsx'));
-  ({ mergeActivityPage } = await vite.ssrLoadModule('/src/EngineeringActivityFeed.tsx'));
+    await vite.ssrLoadModule('/src/components/EngineeringStudio.tsx'));
+  ({ mergeActivityPage } = await vite.ssrLoadModule('/src/components/EngineeringActivityFeed.tsx'));
 });
 after(async () => { await vite?.close(); });
 
@@ -75,7 +75,7 @@ test('decision lane navigates to original approval forms and never approves by i
   assert.equal(attention.length, 1);
   assert.equal(attention[0].stage, 'specification');
   assert.match(attention[0].title, /Review specification v3/);
-  const studio = readFileSync('src/EngineeringStudio.tsx', 'utf8');
+  const studio = readFileSync('src/components/EngineeringStudio.tsx', 'utf8');
   assert.doesNotMatch(studio, /POST|method: 'POST'|\/approve|\/repair-proposals/);
   assert.match(studio, /buildDecisionInbox/);
   assert.match(studio, /studioAgentPresence/);
@@ -83,10 +83,10 @@ test('decision lane navigates to original approval forms and never approves by i
 });
 
 test('stage navigation preserves focused controls without automating scroll or adding privilege', () => {
-  const interview = readFileSync('src/InterviewStudio.tsx', 'utf8');
-  const project = readFileSync('src/ProjectDraftPanel.tsx', 'utf8');
-  const css = readFileSync('src/engineering-studio.css', 'utf8');
-  const app = readFileSync('src/App.tsx', 'utf8');
+  const interview = readFileSync('src/components/InterviewStudio.tsx', 'utf8');
+  const project = readFileSync('src/components/ProjectDraftPanel.tsx', 'utf8');
+  const css = readFileSync('src/styles/engineering-studio.css', 'utf8');
+  const app = readFileSync('src/components/App.tsx', 'utf8');
   const main = readFileSync('src/main.tsx', 'utf8');
   assert.match(interview, /studioCanvas \? 'mc-work-focus ca-studio-stagebar'/);
   assert.match(interview, /if \(studioCanvas\) return;/);
@@ -95,7 +95,7 @@ test('stage navigation preserves focused controls without automating scroll or a
   assert.match(project, /Saved engineering source, Code Atlas and exports/);
   assert.match(project, /<QaReviewPanel token=\{token\} taskId=\{taskId\} engineering=\{engineer\}/);
   assert.match(app, /<EngineeringStudio key=\{taskView.task.id\}/);
-  assert.match(main, /import '.\/engineering-studio.css'/);
+  assert.match(main, /import '.\/styles\/engineering-studio.css'/);
   assert.match(css, /animation: none !important/);
   assert.match(css, /overflow-anchor: none/);
   assert.match(css, /@media \(max-width: 800px\)/);

@@ -126,15 +126,15 @@ try {
         }
         Add-Check 'Model-free JavaScript security tests' {
             $files = @(
-        'tests/test_m1_safe_acp_failure.mjs',
-        'tests/test_m1_task_contract.mjs',
-        'tests/test_m4_windows_docker_qualification.mjs',
-        'tests/test_m4_windows_scoped_workspace.mjs',
-        'tests/test_m4_windows_calculator_evaluator.mjs',
-        'tests/test_m4_windows_chromium_sandbox.mjs',
-        'tests/test_m4_generated_zip_smoke.mjs',
-        'tests/test_m4_aet8_trusted_qualification.mjs',
-        'tests/test_m4_native_exact_cleanup.mjs'
+        'tests/m1/test_m1_safe_acp_failure.mjs',
+        'tests/m1/test_m1_task_contract.mjs',
+        'tests/m4/test_m4_windows_docker_qualification.mjs',
+        'tests/m4/test_m4_windows_scoped_workspace.mjs',
+        'tests/m4/test_m4_windows_calculator_evaluator.mjs',
+        'tests/m4/test_m4_windows_chromium_sandbox.mjs',
+        'tests/m4/test_m4_generated_zip_smoke.mjs',
+        'tests/m4/test_m4_aet8_trusted_qualification.mjs',
+        'tests/m4/test_m4_native_exact_cleanup.mjs'
             )
             Invoke-Native 'node.exe' (@('--test') + $files)
         }

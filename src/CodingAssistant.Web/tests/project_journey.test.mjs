@@ -33,12 +33,12 @@ before(async () => {
     server: { middlewareMode: true, hmr: false },
     appType: 'custom',
   });
-  const journey = await vite.ssrLoadModule('/src/ProjectJourney.tsx');
+  const journey = await vite.ssrLoadModule('/src/components/ProjectJourney.tsx');
   ({ JourneyStage, JourneyStatusStrip, restoreJourneyStage, toggleJourneyStage } = journey);
   steps = journey.journeySteps;
   ({ InterviewStudio, InterviewCompletionNotice, SpecificationDraftFeedback } =
-    await vite.ssrLoadModule('/src/InterviewStudio.tsx'));
-  ({ ConversationWorkroom } = await vite.ssrLoadModule('/src/ConversationWorkroom.tsx'));
+    await vite.ssrLoadModule('/src/components/InterviewStudio.tsx'));
+  ({ ConversationWorkroom } = await vite.ssrLoadModule('/src/components/ConversationWorkroom.tsx'));
 });
 
 after(async () => { if (vite) await vite.close(); });
@@ -162,11 +162,11 @@ test('active specification work is before technical history and navigation targe
   assert.ok(editor >= 0 && history > editor,
     'technical history must not push the current editor below the fold');
 
-  const source = readFileSync('src/InterviewStudio.tsx', 'utf8');
+  const source = readFileSync('src/components/InterviewStudio.tsx', 'utf8');
   assert.match(source, /document\.getElementById\('journey-panel-' \+ id\)\?\.scrollIntoView/);
   assert.doesNotMatch(source, /document\.querySelector\('\.mc-work-focus'\)/,
     'opening an existing stage must not scroll to the stage picker');
-  const css = readFileSync('src/mission-control.css', 'utf8');
+  const css = readFileSync('src/styles/mission-control.css', 'utf8');
   assert.match(css, /scroll-margin-top:5\.5rem/);
 });
 
@@ -186,7 +186,7 @@ test('specification action always exposes failed requests and in-progress work',
     SpecificationDraftFeedback, { error: '', drafting: false }));
   assert.equal(idle, '');
 
-  const source = readFileSync('src/InterviewStudio.tsx', 'utf8');
+  const source = readFileSync('src/components/InterviewStudio.tsx', 'utf8');
   const stage = source.slice(source.indexOf('<JourneyStage step={specificationStep}'));
   assert.match(stage, /<SpecificationDraftFeedback error=\{error\} drafting=\{busy === 'draft'\} \/>/);
   assert.match(stage, /busy === 'draft' \? 'Drafting specification/);
@@ -219,7 +219,7 @@ test('interviews below the answer limit retain their own composer', () => {
 });
 
 test('turn 25 remains answerable while question 13 is pending', () => {
-  const source = readFileSync('src/InterviewStudio.tsx', 'utf8');
+  const source = readFileSync('src/components/InterviewStudio.tsx', 'utf8');
   assert.match(source, /const MODEL_DRIVEN_ANSWER_LIMIT = 12;/);
   assert.match(source, /hasPendingFinalQuestion/);
   assert.ok(source.includes('const canAnswerInterview = ownerAnswers < MODEL_DRIVEN_ANSWER_LIMIT ||'));
@@ -228,12 +228,12 @@ test('turn 25 remains answerable while question 13 is pending', () => {
 });
 
 test('interview scroll is bounded to conversation history, not the composer or stage', () => {
-  const css = readFileSync('src/mission-control.css', 'utf8');
+  const css = readFileSync('src/styles/mission-control.css', 'utf8');
   assert.match(css, /\.wb-main \.journey-status-strip\s*\{\s*position: static;/);
   assert.match(css, /\.journey-discovery \.journey-stage-body\s*\{\s*max-height: none;\s*overflow: visible;/);
   assert.match(css, /\.journey-discovery \.interview-transcript\s*\{[\s\S]*?overflow-y: auto;/);
   assert.match(css, /\.journey-discovery \.journey-stage-body form\s*\{\s*position: static;/);
-  const source = readFileSync('src/InterviewStudio.tsx', 'utf8');
+  const source = readFileSync('src/components/InterviewStudio.tsx', 'utf8');
   assert.match(source, /<ConversationWorkroom messages=\{snapshot.messages\} \/>/);
   assert.match(source, /<details className="interview-objective">/);
   assert.match(source, /<InterviewCompletionNotice ownerAnswers=\{ownerAnswers\}/);
@@ -306,9 +306,9 @@ test('final Product Owner acknowledgement is a handoff, not an unanswered questi
 
 test('UX-2 stylesheet keeps history bounded while composer stays outside it', () => {
   const bootstrap = readFileSync('src/main.tsx', 'utf8');
-  const css = readFileSync('src/conversation-workroom.css', 'utf8');
-  assert.ok(bootstrap.indexOf("import './conversation-workroom.css'") >
-    bootstrap.indexOf("import './agent-presence.css'"));
+  const css = readFileSync('src/styles/conversation-workroom.css', 'utf8');
+  assert.ok(bootstrap.indexOf("import './styles/conversation-workroom.css'") >
+    bootstrap.indexOf("import './styles/agent-presence.css'"));
   assert.match(css, /\.journey-quick-nav/);
   assert.match(css, /\.journey-discovery \.conversation-history \.interview-transcript/);
   assert.match(css, /max-height: min\(49dvh, 550px\)/);

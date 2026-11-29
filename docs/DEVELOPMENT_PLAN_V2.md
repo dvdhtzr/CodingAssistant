@@ -38,7 +38,7 @@ Our known working baseline: authenticated .NET 10 API, private SQLite, React/Typ
 - Keep explicit, separately identified real Ollama acceptance for interactive behavior. Model-free tests do **not** prove local inference quality.
 - Preserve the original M0/M1 security and execution qualifications without re-running them gratuitously.
 
-**Current baseline paths:** `src/CodingAssistant.Api/ApiHost.cs`, `InterviewStore.cs`, `LocalInterviewModel.cs`, `ProjectDraftCoordinator.cs`, `ProjectDraftStore.cs`, `LocalProjectDraftModel.cs`, `src/CodingAssistant.Web/src/InterviewStudio.tsx`, `ProjectDraftPanel.tsx`, `tests/CodingAssistant.Api.Smoke/Program.cs`, `.github/workflows/m0-tests.yml`.
+**Current baseline paths:** `src/CodingAssistant.Api/Hosting/ApiHost.cs`, `InterviewStore.cs`, `LocalInterviewModel.cs`, `ProjectDraftCoordinator.cs`, `ProjectDraftStore.cs`, `LocalProjectDraftModel.cs`, `src/CodingAssistant.Web/src/InterviewStudio.tsx`, `ProjectDraftPanel.tsx`, `tests/CodingAssistant.Api.Smoke/Program.cs`, `.github/workflows/m0-tests.yml`.
 
 **Repeatable checks (from a clean checkout):**
 
@@ -80,7 +80,7 @@ Migrate **Product Owner first**, with a controlled compatibility seam. Preserve 
 
 **Gate:** Verified MAF packages/API integration; local Ollama inference by MAF-backed Product Owner demonstrated; no cloud provider required; current persisted interviews/specifications and external API contract remain compatible; regression and live-model tests pass; no new executable authority.
 
-**Phase 3 first slice (November 21):** See [MAF_FOUNDATION.md](MAF_FOUNDATION.md).
+**Phase 3 first slice (November 21):** See [MAF_FOUNDATION.md](architecture/MAF_FOUNDATION.md).
 This introduces real MAF-backed Product Owner and Solution Architect
 participants using an IChatClient bound to exact local Ollama, records
 owner-gated handoffs and provides a read-only timeline. It is not

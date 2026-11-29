@@ -40,7 +40,7 @@ before(async () => {
     root: process.cwd(), server: { middlewareMode: true, hmr: false },
     appType: 'custom',
   });
-  ({ projectAtlas, CodeAtlasPanel } = await vite.ssrLoadModule('/src/CodeAtlasPanel.tsx'));
+  ({ projectAtlas, CodeAtlasPanel } = await vite.ssrLoadModule('/src/components/CodeAtlasPanel.tsx'));
 });
 after(async () => { if (vite) await vite.close(); });
 
@@ -75,17 +75,17 @@ test('live growth preserves positions of existing source symbols', () => {
 });
 
 test('new source arrival markers do not flash and live follow starts disabled', () => {
-  const panel = readFileSync('src/CodeAtlasPanel.tsx', 'utf8');
-  const css = readFileSync('src/code-atlas.css', 'utf8');
+  const panel = readFileSync('src/components/CodeAtlasPanel.tsx', 'utf8');
+  const css = readFileSync('src/styles/code-atlas.css', 'utf8');
   assert.match(panel, /\[followBuild, setFollowBuild\] = useState\(false\)/);
   assert.doesNotMatch(css, /@keyframes atlas-arrival/);
   assert.doesNotMatch(css, /\.atlas-node\.atlas-new \.atlas-node-halo\{[^}]*animation:/);
 });
 
 test('generation stays visible until the owner chooses delivery', () => {
-  const project = readFileSync('src/ProjectDraftPanel.tsx', 'utf8');
-  const journey = readFileSync('src/InterviewStudio.tsx', 'utf8');
-  const engineer = readFileSync('src/EngineeringWorkspace.tsx', 'utf8');
+  const project = readFileSync('src/components/ProjectDraftPanel.tsx', 'utf8');
+  const journey = readFileSync('src/components/InterviewStudio.tsx', 'utf8');
+  const engineer = readFileSync('src/components/EngineeringWorkspace.tsx', 'utf8');
   assert.ok(project.includes('View generated artifacts and delivery'));
   assert.ok(!journey.includes("current === 'generation' ? 'delivery'"));
   assert.ok(engineer.includes('data-has-run={!!job}'));
@@ -95,8 +95,8 @@ test('generation stays visible until the owner chooses delivery', () => {
 });
 
 test('failed engineering assignments display their durable reason without ambiguous file counts', () => {
-  const panel = readFileSync('src/EngineeringWorkspace.tsx', 'utf8');
-  const css = readFileSync('src/agent-presence.css', 'utf8');
+  const panel = readFileSync('src/components/EngineeringWorkspace.tsx', 'utf8');
+  const css = readFileSync('src/styles/agent-presence.css', 'utf8');
   assert.ok(panel.includes('Assignment {item.ordinal + 1} · {changedFiles} source file(s)'));
   assert.ok(panel.includes("(item.state === 'Failed' || item.state === 'Interrupted')"));
   assert.ok(panel.includes("job.errorCode ?? 'NOT_RECORDED'"));
@@ -168,7 +168,7 @@ test('focused file reveals only recorded local module import links', () => {
 });
 
 test('large graph symbol search stays bounded, ranked, deterministic and source-only', async () => {
-  const { searchAtlasSymbols } = await vite.ssrLoadModule('/src/CodeAtlasPanel.tsx');
+  const { searchAtlasSymbols } = await vite.ssrLoadModule('/src/components/CodeAtlasPanel.tsx');
   const files = Array.from({ length: 4000 }, (_, i) => ({
     id: 'node-' + i, kind: 'Class', name: i === 3580 ? 'TargetService' : 'Service' + i,
     qualifiedName: 'Source.Service' + i, parentId: 'root',
@@ -242,8 +242,8 @@ test('Code Atlas initial state is honest and does not fake a generated graph', (
 });
 
 test('Atlas is integrated into the engineering screen without a new competing workflow', () => {
-  const code = readFileSync('src/EngineeringWorkspace.tsx', 'utf8');
-  const css = readFileSync('src/code-atlas.css', 'utf8');
+  const code = readFileSync('src/components/EngineeringWorkspace.tsx', 'utf8');
+  const css = readFileSync('src/styles/code-atlas.css', 'utf8');
   const imports = readFileSync('src/main.tsx', 'utf8');
   assert.match(code, /<CodeAtlasPanel token=\{engine.token\}/);
   assert.match(css, /atlas-workspace/);

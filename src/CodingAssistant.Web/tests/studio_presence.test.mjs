@@ -12,7 +12,7 @@ before(async () => {
     appType: 'custom',
   });
   ({ studioAgentPresence, studioRecordedActivity } =
-    await vite.ssrLoadModule('/src/StudioPresence.ts'));
+    await vite.ssrLoadModule('/src/lib/StudioPresence.ts'));
 });
 after(async () => { await vite?.close(); });
 const agents = ['ProductOwner', 'SolutionArchitect', 'TechnicalLead',

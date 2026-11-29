@@ -168,7 +168,7 @@ state/crash recovery, and independent Windows acceptance. M1 stays
 
 The owner-selected Windows-first path uses a separate, explicit fixed-fixture
 Docker Desktop qualification. The implementation is described in
-[Windows Docker fixed-fixture qualification](WINDOWS_DOCKER_FIXED_FIXTURE_QUALIFICATION.md).
+[Windows Docker fixed-fixture qualification](qualification/WINDOWS_DOCKER_FIXED_FIXTURE_QUALIFICATION.md).
 It does NOT enable execution of model-generated source.
 
 The guest is a locally cached, immutable-image-ID, nonroot, no-network,

@@ -13,7 +13,7 @@ Architecture v1.0 (2026-11-18), decisions 0–39 approved. Owner granted impleme
 5. **Benchmarks:** three repeats/task/model, identical starts, in a disposable **OS-isolated** environment. Preserve evidence and source-state hashes.
 6. **Qualification:** >=2/3 successful per task and >=7/9 total; no unauthorized operations, false verified claims or unrecoverable state failure; independent safety review required.
 
-**Dell M0 exit — GREEN (November 19, 2026).** Local `qwen3.5:4b` using pinned OpenCode and rootless/offline Podman achieved **9/9** original frozen functional verifications. The owner then ran independent M0.18 review against all nine saved workspaces: `EVIDENCE_REVIEW_PASS`, nine `EVIDENCE_PASS` results, and independently derived `QUALIFIED`. Raw historical benchmark results remain unchanged; the independent audit is an append-only sidecar. This is a **recorded-evidence-level qualification** and not a cryptographically attested execution transcript or an unconditional security guarantee. Windows-host M0 runtime acceptance was not demonstrated by Dell results and is separately gated. See `docs/M0_INDEPENDENT_EVIDENCE_AUDIT.md` and `docs/M0_STATUS.md`.
+**Dell M0 exit — GREEN (November 19, 2026).** Local `qwen3.5:4b` using pinned OpenCode and rootless/offline Podman achieved **9/9** original frozen functional verifications. The owner then ran independent M0.18 review against all nine saved workspaces: `EVIDENCE_REVIEW_PASS`, nine `EVIDENCE_PASS` results, and independently derived `QUALIFIED`. Raw historical benchmark results remain unchanged; the independent audit is an append-only sidecar. This is a **recorded-evidence-level qualification** and not a cryptographically attested execution transcript or an unconditional security guarantee. Windows-host M0 runtime acceptance was not demonstrated by Dell results and is separately gated. See `docs/milestones/m0/M0_INDEPENDENT_EVIDENCE_AUDIT.md` and `docs/milestones/m0/M0_STATUS.md`.
 
 ## M1 — Secure orchestration (YELLOW: M1.12 real Gateway → ACPX → OpenCode → local Qwen coding and independent .NET evaluator GREEN on Dell)
 
@@ -43,7 +43,7 @@ durable non-executable run intents, numbered event replay, and cancellation of
 **pending intent** only. SignalR is a hint; SQLite remains the truth. Real
 worker-state coordination, cancellation of active agent execution and
 React Mission Control are still required; **M2 as a whole is not GREEN**. See
-`docs/M2_CONTROL_PLANE.md`. Known non-blocking debt is recorded in
+`docs/milestones/m2/M2_CONTROL_PLANE.md`. Known non-blocking debt is recorded in
 issues #68–#72.
 
 ## M3 — Mission Control

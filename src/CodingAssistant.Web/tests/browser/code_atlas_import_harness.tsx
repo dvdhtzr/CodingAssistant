@@ -1,8 +1,8 @@
 import { createRoot } from 'react-dom/client';
-import { CodeAtlasRepositoryPanel } from '../../src/CodeAtlasRepositoryPanel';
-import type { AtlasSnapshot } from '../../src/CodeAtlasPanel';
-import '../../src/styles.css';
-import '../../src/code-atlas.css';
+import { CodeAtlasRepositoryPanel } from '../../src/components/CodeAtlasRepositoryPanel';
+import type { AtlasSnapshot } from '../../src/components/CodeAtlasPanel';
+import '../../src/styles/styles.css';
+import '../../src/styles/code-atlas.css';
 
 const taskId = '1'.repeat(32);
 const importId = '2'.repeat(32);

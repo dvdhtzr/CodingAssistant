@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { CodeAtlasPanel, type AtlasSnapshot } from '../../src/CodeAtlasPanel';
-import { useEngineeringRun, type EngineerFile } from '../../src/EngineeringWorkspace';
-import '../../src/styles.css';
-import '../../src/code-atlas.css';
-import '../../src/mission-control.css';
-import '../../src/agent-presence.css';
-import '../../src/design-system.css';
+import { CodeAtlasPanel, type AtlasSnapshot } from '../../src/components/CodeAtlasPanel';
+import { useEngineeringRun, type EngineerFile } from '../../src/components/EngineeringWorkspace';
+import '../../src/styles/styles.css';
+import '../../src/styles/code-atlas.css';
+import '../../src/styles/mission-control.css';
+import '../../src/styles/agent-presence.css';
+import '../../src/styles/design-system.css';
 
 const runId = 'a'.repeat(32);
 const taskId = 'b'.repeat(32);

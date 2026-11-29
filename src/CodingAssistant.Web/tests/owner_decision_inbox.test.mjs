@@ -25,7 +25,7 @@ before(async () => {
     server: { middlewareMode: true, hmr: false }, appType: 'custom',
   });
   ({ buildDecisionInbox, DecisionInboxView } =
-    await vite.ssrLoadModule('/src/OwnerDecisionInbox.tsx'));
+    await vite.ssrLoadModule('/src/components/OwnerDecisionInbox.tsx'));
 });
 after(async () => { if (vite) await vite.close(); });
 

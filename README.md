@@ -27,7 +27,7 @@ After cloning or updating `main`, **double-click `Start-CodingAssistant.cmd`** i
 
 The encrypted credential lives outside Git at `%LOCALAPPDATA%\CodingAssistant\owner-token.dpapi`. Restarts reuse it. Stop the server with **Ctrl+C**, and stop an earlier server before starting another on port 5098.
 
-See [Windows/Visual Studio operations](docs/OPERATIONS_VISUAL_STUDIO.md) for detailed F5/launcher instructions and how to intentionally rotate the credential without losing project history.
+See [Windows/Visual Studio operations](docs/operations/OPERATIONS_VISUAL_STUDIO.md) for detailed F5/launcher instructions and how to intentionally rotate the credential without losing project history.
 
 ## Start / restart Mission Control — one simple entry point
 
@@ -79,8 +79,8 @@ Only the already-verified disposable C# repair fixture is admissible.
 A planning approval alone never launches OpenCode, and arbitrary personal
 repository mounts remain forbidden.
 
-See the [M2 control-plane guide](docs/M2_CONTROL_PLANE.md) and
-[M2→M1 operator/security guide](docs/M2_M1_EXECUTION_ADAPTER.md).
+See the [M2 control-plane guide](docs/milestones/m2/M2_CONTROL_PLANE.md) and
+[M2→M1 operator/security guide](docs/milestones/m2/M2_M1_EXECUTION_ADAPTER.md).
 Model-free Ubuntu/Windows checks do not replace required Dell real-runtime
 positive and adversarial negative qualification. **M1 overall remains YELLOW.**
 The product backlog and technical debt remain in GitHub issues #68–#77.
@@ -280,8 +280,8 @@ The frozen M0 model benchmark on the Dell reached **9/9 verified**.
 Independent M0.18 review reported nine fresh isolated evaluator rechecks
 `EVIDENCE_PASS` and **QUALIFIED**. The benchmark and append-only audit
 sidecars remain local (Git-ignored). For the exact review limitations see
-[the independent audit contract](docs/M0_INDEPENDENT_EVIDENCE_AUDIT.md)
-and [current M0 status](docs/M0_STATUS.md).
+[the independent audit contract](docs/milestones/m0/M0_INDEPENDENT_EVIDENCE_AUDIT.md)
+and [current M0 status](docs/milestones/m0/M0_STATUS.md).
 
 **M1 does not yet authorize autonomous coding.** First measure the local
 Gateway and Node compatibility without installing or starting anything:
@@ -294,7 +294,7 @@ The current OpenClaw Gateway needs patched Node 24/26; the Dell's
 previously reported Node 22 is not compatible. A `PREREQUISITES_BLOCKED`
 report is expected and safe; we will decide whether to use a separate
 rootless Gateway runtime rather than modifying the working M0 toolchain.
-See [M1 read-only discovery](docs/M1_GATEWAY_DISCOVERY.md).
+See [M1 read-only discovery](docs/milestones/m1/M1_GATEWAY_DISCOVERY.md).
 
 ### M1.0 Dell findings and M1.1 isolated Gateway preflight
 
@@ -311,7 +311,7 @@ cd ~/CodingAssistant && git pull --ff-only && python3 tools/m1/gateway_image_pro
 The explicit `--prepare` downloads one versioned official GHCR image
 into the rootless user image store, not the host's Node installation.
 No Gateway, ACP, Ollama or coding session runs. See
-[M1 discovery and safety boundaries](docs/M1_GATEWAY_DISCOVERY.md).
+[M1 discovery and safety boundaries](docs/milestones/m1/M1_GATEWAY_DISCOVERY.md).
 
 ### M1.1 verified official Gateway runtime / M1.2 next check
 
@@ -327,7 +327,7 @@ cd ~/CodingAssistant && git pull --ff-only && python3 tools/m1/gateway_loopback_
 
 No ACP agent, model, cloud AI, Git operation or host source is involved.
 This is not yet a production Gateway, an approved coding workflow or
-Windows M1 qualification. See `docs/M1_GATEWAY_DISCOVERY.md`.
+Windows M1 qualification. See `docs/milestones/m1/M1_GATEWAY_DISCOVERY.md`.
 
 ### M1.2 Gateway ready; M1.3 ACPX packaging inventory
 
@@ -343,7 +343,7 @@ cd ~/CodingAssistant && git pull --ff-only && python3 tools/m1/acpx_image_invent
 This is an **offline static image inspection**; no Gateway/ACP session,
 model, project files, package install or network access. A missing
 optional plugin is a discovery outcome, **not** M1 qualification.
-See [M1 discovery and safety boundaries](docs/M1_GATEWAY_DISCOVERY.md).
+See [M1 discovery and safety boundaries](docs/milestones/m1/M1_GATEWAY_DISCOVERY.md).
 
 ### M1.3 finding: ACPX is not bundled; M1.4 pinned build
 
@@ -362,7 +362,7 @@ install host Node, use any paid AI endpoint, modify the original verified
 OpenClaw image, or run a model or coding agent. Build logs remain local.
 All post-build checks run in separate *offline* containers.
 Even `ACPX_IMAGE_PACKAGED_PASS` means packaging only, not ACP readiness.
-See [M1 Gateway/ACPX plan](docs/M1_GATEWAY_DISCOVERY.md).
+See [M1 Gateway/ACPX plan](docs/milestones/m1/M1_GATEWAY_DISCOVERY.md).
 
 ### M1.4 packaged ACPX; M1.5 verify real plugin registration
 
@@ -379,7 +379,7 @@ cd ~/CodingAssistant && git pull --ff-only && python3 tools/m1/acpx_gateway_acti
 No coding agent, ACP session, Ollama request, cloud provider or host
 source file is involved. This is plugin activation only, **not**
 Gateway-to-OpenCode functional qualification. See
-[the M1 Gateway and ACPX plan](docs/M1_GATEWAY_DISCOVERY.md).
+[the M1 Gateway and ACPX plan](docs/milestones/m1/M1_GATEWAY_DISCOVERY.md).
 
 ### M1.5 Gateway ACPX activation GREEN; read-only adapter discovery next
 
@@ -396,7 +396,7 @@ cd ~/CodingAssistant && git pull --ff-only && python3 tools/m1/acpx_opencode_rpc
 No `npx` download fallback, model inference, agent spawn, host project,
 or published port is permitted. A missing OpenCode adapter is a useful
 result, **not** an ACP session PASS. See
-[the M1 integration gates](docs/M1_GATEWAY_DISCOVERY.md).
+[the M1 integration gates](docs/milestones/m1/M1_GATEWAY_DISCOVERY.md).
 
 ### M1.6 Gateway/ACPX metadata GREEN; M1.7 offline OpenCode integration
 
@@ -415,7 +415,7 @@ with `--network=none --pull=never`. It only runs CLI help/version,
 ACPX registry inspection and a read-only authenticated Gateway metadata
 request in temporary sealed containers. **No ACP session, model inference,
 agent action or host project access is authorized.**
-See [M1 gated integration](docs/M1_GATEWAY_DISCOVERY.md).
+See [M1 gated integration](docs/milestones/m1/M1_GATEWAY_DISCOVERY.md).
 
 ### M1.7 installed OpenCode GREEN; M1.8 ACP initialize next
 
@@ -433,7 +433,7 @@ This executes in a disposable rootless/no-network/no-host-workspace
 container. It never requests an ACP coding session or sends a prompt;
 no model, Ollama or cloud endpoint is involved. A passing initialization
 is **not** approval to edit projects; see
-[the M1 integration gates](docs/M1_GATEWAY_DISCOVERY.md).
+[the M1 integration gates](docs/milestones/m1/M1_GATEWAY_DISCOVERY.md).
 
 ### M1.8 ACP handshake GREEN; M1.9 adversarial OS boundaries next
 
@@ -484,7 +484,7 @@ This may create temporary Gateway session bookkeeping, but does not
 ask for an ACP coding session, prompt, Ollama or project access.
 Both provider and host network are disabled. The diagnostic must
 return a strict real ACPX/OpenCode protocol-1 result or fail closed.
-See [M1 status](docs/M1_STATUS.md).
+See [M1 status](docs/milestones/m1/M1_STATUS.md).
 
 ### M1.11: diagnose Gateway ACP doctor CLI failure safely
 
@@ -540,7 +540,7 @@ Typing `APPROVE` alone intentionally results in `NOT_APPROVED` and starts
 no coding session. Press Enter to decline. The exact plan hash may change
 after a runner/image update, so always use the currently printed line.
 A mocked CI success is **not** a real M1.12 runtime pass.
-See [M1 current status](docs/M1_STATUS.md).
+See [M1 current status](docs/milestones/m1/M1_STATUS.md).
 
 ## Quick start: safe checks
 
@@ -597,11 +597,11 @@ git pull --ff-only
 python3 tools/m0/opencode_probe.py --model qwen3.5:4b
 ```
 
-The probe only checks whether OpenCode can **discover** your locally installed Qwen model. It does not ask an agent to write code, and it does not turn M0 GREEN. See [M0.3 discovery instructions](docs/M0_OPENCODE_DISCOVERY.md).
+The probe only checks whether OpenCode can **discover** your locally installed Qwen model. It does not ask an agent to write code, and it does not turn M0 GREEN. See [M0.3 discovery instructions](docs/milestones/m0/M0_OPENCODE_DISCOVERY.md).
 
 ## M0.4 — rootless isolation preflight (Dell)
 
-Model discovery passed on the Dell (owner-reported). **Before running any model-generated code**, [check Podman rootless isolation](docs/M0_ISOLATION.md). This is a negative-test preflight, not full M1 security authorization.
+Model discovery passed on the Dell (owner-reported). **Before running any model-generated code**, [check Podman rootless isolation](docs/milestones/m0/M0_ISOLATION.md). This is a negative-test preflight, not full M1 security authorization.
 
 ```bash
 cd ~/CodingAssistant && git pull --ff-only && python3 tools/m0/sandbox_probe.py
@@ -611,7 +611,7 @@ If Podman or its container image is not yet installed, follow the one-time setup
 
 ## M0.5 — allowlisted local Ollama bridge feasibility
 
-The Dell passed M0.4's seven rootless Podman isolation checks (owner-provided evidence). Next, use the [M0.5 local inference IPC preflight](docs/M0_OLLAMA_BRIDGE.md) to prove a network-disabled container can reach **only** a local, read-only Ollama metadata broker via a private Unix socket. This still doesn't run OpenCode or generated code:
+The Dell passed M0.4's seven rootless Podman isolation checks (owner-provided evidence). Next, use the [M0.5 local inference IPC preflight](docs/milestones/m0/M0_OLLAMA_BRIDGE.md) to prove a network-disabled container can reach **only** a local, read-only Ollama metadata broker via a private Unix socket. This still doesn't run OpenCode or generated code:
 
 ```bash
 cd ~/CodingAssistant && git pull --ff-only && python3 tools/m0/bridge_probe.py
@@ -621,7 +621,7 @@ cd ~/CodingAssistant && git pull --ff-only && python3 tools/m0/bridge_probe.py
 
 ## M0.6 — pinned inference inside the isolated Dell container
 
-M0.5's seven broker checks and loopback were **reported PASS on the Dell**. The next step is a single bounded, model-pinned Ollama inference call over container-local HTTP → private Unix socket; it is **not** OpenCode execution and does not run AI-generated code. See [M0.6 instructions](docs/M0_PINNED_INFERENCE.md).
+M0.5's seven broker checks and loopback were **reported PASS on the Dell**. The next step is a single bounded, model-pinned Ollama inference call over container-local HTTP → private Unix socket; it is **not** OpenCode execution and does not run AI-generated code. See [M0.6 instructions](docs/milestones/m0/M0_PINNED_INFERENCE.md).
 
 ```bash
 cd ~/CodingAssistant && git pull --ff-only && python3 tools/m0/inference_transport_probe.py --model qwen3.5:4b
@@ -637,4 +637,4 @@ M0.6 **isolated, model-pinned inference PASS** was reported on the Dell with all
 cd ~/CodingAssistant && git pull --ff-only && python3 tools/m0/runtime_image_probe.py --build
 ```
 
-Details and expected results: [M0.7 runtime image](docs/M0_OFFLINE_RUNTIME.md). **M0 remains YELLOW** pending full safe coding and model qualification.
+Details and expected results: [M0.7 runtime image](docs/milestones/m0/M0_OFFLINE_RUNTIME.md). **M0 remains YELLOW** pending full safe coding and model qualification.
