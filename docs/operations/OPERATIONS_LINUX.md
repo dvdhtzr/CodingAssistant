@@ -70,11 +70,11 @@ Expected: `M0.3 DISCOVERY PASS` and five `PASS` checks. The probe only runs `ope
 
 ## Rootless isolation negative checks (M0.4)
 
-After model discovery passes, follow [M0 isolation preflight](M0_ISOLATION.md) to install/configure **rootless** Podman if missing and verify `--network=none`, capability/privilege denial, read-only rootfs, and narrowly mounted disposable workspace. It does not launch OpenCode. Do not use `sudo podman run`.
+After model discovery passes, follow [M0 isolation preflight](../milestones/m0/M0_ISOLATION.md) to install/configure **rootless** Podman if missing and verify `--network=none`, capability/privilege denial, read-only rootfs, and narrowly mounted disposable workspace. It does not launch OpenCode. Do not use `sudo podman run`.
 
 ## M0.5 local Ollama IPC bridge
 
-Once M0.4 passed, run `cd ~/CodingAssistant && git pull --ff-only && python3 tools/m0/bridge_probe.py`. This test reuses the already-downloaded Python container, and does **not** execute OpenCode or generated code. See [M0.5 bridge details](M0_OLLAMA_BRIDGE.md). If `BRIDGE_ONLY` or `BLOCKED`, stop and provide its status; do not enable host networking to work around it.
+Once M0.4 passed, run `cd ~/CodingAssistant && git pull --ff-only && python3 tools/m0/bridge_probe.py`. This test reuses the already-downloaded Python container, and does **not** execute OpenCode or generated code. See [M0.5 bridge details](../milestones/m0/M0_OLLAMA_BRIDGE.md). If `BRIDGE_ONLY` or `BLOCKED`, stop and provide its status; do not enable host networking to work around it.
 
 ## M0.6 model-pinned isolated inference
 
@@ -84,7 +84,7 @@ Once M0.5 passed, run:
 cd ~/CodingAssistant && git pull --ff-only && python3 tools/m0/inference_transport_probe.py --model qwen3.5:4b
 ```
 
-This runs a **fixed** single-prompt Ollama inference request, not OpenCode or generated code. It reuses the already-pulled Python image, retains `--network=none` and all M0.4 restrictions, and records ignored local evidence. See [M0.6 requirements](M0_PINNED_INFERENCE.md). Any `BLOCKED` result means stop; do not weaken container isolation.
+This runs a **fixed** single-prompt Ollama inference request, not OpenCode or generated code. It reuses the already-pulled Python image, retains `--network=none` and all M0.4 restrictions, and records ignored local evidence. See [M0.6 requirements](../milestones/m0/M0_PINNED_INFERENCE.md). Any `BLOCKED` result means stop; do not weaken container isolation.
 
 ## M0.7 offline toolchain image
 
@@ -94,4 +94,4 @@ Once M0.6 passed, build and verify the OpenCode/.NET/Node/Git image:
 cd ~/CodingAssistant && git pull --ff-only && python3 tools/m0/runtime_image_probe.py --build
 ```
 
-This explicitly downloads build dependencies but runs the toolchain offline in **rootless** Podman. It does not execute OpenCode prompts, generated code or model inference. See [M0.7](M0_OFFLINE_RUNTIME.md). `BLOCKED` means stop; don't run the agent unsandboxed.
+This explicitly downloads build dependencies but runs the toolchain offline in **rootless** Podman. It does not execute OpenCode prompts, generated code or model inference. See [M0.7](../milestones/m0/M0_OFFLINE_RUNTIME.md). `BLOCKED` means stop; don't run the agent unsandboxed.

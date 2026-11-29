@@ -3,7 +3,7 @@
 **Implementation:** development/qualification probe, not a CodingAssistant runtime feature.  
 **Scope:** owner-attested Linux rootless Podman only; no generated user source.  
 **Initial status:** PENDING REAL HOST ACCEPTANCE. Model-free CI cannot make this GREEN.  
-**Related:** [Architecture A1](ARCHITECTURE_EXTENSION_A1.md), [#111](https://github.com/dvdhtzr/CodingAssistant/issues/111), [security #76](https://github.com/dvdhtzr/CodingAssistant/issues/76), [task scope #92](https://github.com/dvdhtzr/CodingAssistant/issues/92).
+**Related:** [Architecture A1](../ARCHITECTURE_EXTENSION_A1.md), [#111](https://github.com/dvdhtzr/CodingAssistant/issues/111), [security #76](https://github.com/dvdhtzr/CodingAssistant/issues/76), [task scope #92](https://github.com/dvdhtzr/CodingAssistant/issues/92).
 
 ## Purpose
 

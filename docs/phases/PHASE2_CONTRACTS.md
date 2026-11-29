@@ -1,6 +1,6 @@
 # Phase 2 foundation — Runtime profiles and architecture decisions
 
-**Implementation:** Issue [#109](https://github.com/dvdhtzr/CodingAssistant/issues/109) — first planning-only slice of [Architecture Extension A1](ARCHITECTURE_EXTENSION_A1.md).
+**Implementation:** Issue [#109](https://github.com/dvdhtzr/CodingAssistant/issues/109) — first planning-only slice of [Architecture Extension A1](../ARCHITECTURE_EXTENSION_A1.md).
 
 **Security posture:** This API and database schema DO NOT grant execution permission. The owner attested Phase 1 acceptance on November 20 and issue [#108](https://github.com/dvdhtzr/CodingAssistant/issues/108) was closed with an explicit note that the exact model and transcript were not retained. Phase 2 remains incomplete until the real local Solution Architect review is accepted.
 
@@ -31,7 +31,7 @@ A proposal body uses \`schemaVersion: 1\`, \`specificationVersion\`, \`specifica
 
 Review uses \`schemaVersion: 1\`, \`expectedRevision\`, \`proposalSha256\`, \`action: "Approve" | "Defer"\`, \`selectedOptionId\` (required for approval, null for deferral) and exact \`confirmation\` of \`APPROVE <proposal-sha256>\` or \`DEFER <proposal-sha256>\`. A recommendation is never auto-selected. A changed proposal, stale revision, bad hash, changed or unapproved specification, non-listed selection or replay is rejected. Later proposals supersede earlier decisions without deleting historical revisions. A Product Owner specification change marks every old decision \`effectiveStatus: "STALE_SPECIFICATION"\` on read, even when its historical record was Approved.
 
-**Not implemented in this slice:** agent-generated recommendations, a Solution Architect conversation/UI, auto-population from interviews, enforcement that all blocking decisions have been answered, executable runtime selection, and a full Phase 2 readiness gate. They must follow the [Development Plan v2.0](DEVELOPMENT_PLAN_V2.md) and issue #109 without altering old interview, execution or ZIP endpoints.
+**Not implemented in this slice:** agent-generated recommendations, a Solution Architect conversation/UI, auto-population from interviews, enforcement that all blocking decisions have been answered, executable runtime selection, and a full Phase 2 readiness gate. They must follow the [Development Plan v2.0](../DEVELOPMENT_PLAN_V2.md) and issue #109 without altering old interview, execution or ZIP endpoints.
 
 ## Deterministic test coverage
 

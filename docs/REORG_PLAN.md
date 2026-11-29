@@ -139,6 +139,38 @@ Reference rewrites (in lockstep, same commit):
 `Test-CodingAssistant.ps1 -Full` — includes the Web build and both test suites
 with a working browser. **Phase B is not GREEN until that passes.**
 
+## Phase C — `docs/` grouping (DONE, verified)
+
+74 → 75 docs (incl. this plan) grouped; the **13 governance / entry-point /
+living-tracker docs stay at `docs/` root** so `AGENTS.md`'s required reads and
+the continuation protocol paths are undisturbed.
+
+| Location | Count | What |
+|---|---|---|
+| `docs/` (root) | 13 | AET_ARCHITECTURE_V1, AET_ROADMAP, AET_PROGRESS, IMPLEMENTATION_PLAN, DEVELOPMENT_PLAN_V2, ARCHITECTURE_EXTENSION_A1, SECURITY, CURRENT_HANDOFF, EXECUTION_PROMOTION_REQUIREMENTS, LOCAL_VALIDATION, REORG_PLAN, PRIVACY_AND_RETENTION, INTEGRATION |
+| `docs/milestones/m0/` | 20 | `M0_*` |
+| `docs/milestones/m1/` | 5 | `M1_*` |
+| `docs/milestones/m2/` | 2 | `M2_*` |
+| `docs/milestones/aet/` | 10 | numbered `AET_1..11_*` + `AET_ROUTINE_REPAIR_CONVERGENCE` |
+| `docs/qualification/` | 11 | `WINDOWS_*`, `STATIC_WEB_*`, `PORTABLE_IMAGE_*`, `GENERATED_STATIC_WEB_*`, `FRONTEND_DEPENDENCY_GATE` |
+| `docs/operations/` | 5 | `OPERATIONS_*`, `OPERATOR_STATUS`, `MISSION_CONTROL_UX` |
+| `docs/architecture/` | 5 | `CODE_ATLAS`, `MAF_FOUNDATION`, `AGENT_IDENTITIES_AND_SKILLS`, `MODEL_EVALUATION`, `PROJECT_AWARE_QA_AND_PREVIEW` |
+| `docs/phases/` | 4 | `PHASE1/2`, `TECHNICAL_LEAD_PHASE3`, `INDEPENDENT_QA_PHASE5` |
+
+Milestone identity preserved (names unchanged; `M0_*`/`M1_*`/`AET_N_*` kept).
+
+Reference rewrites (same commit): every inter-doc markdown link recomputed to
+the linking file's new location; `docs/X.md` mentions retargeted in docs and in
+the 2 external files that referenced moved docs (`README.md`,
+`src/CodingAssistant.Api/Shared/RuntimeProfileRegistry.cs`). `AGENTS.md`,
+`Test-CodingAssistant.ps1` and `tools/m0/benchmark.py` needed **no** change —
+every doc they reference stayed at root.
+
+### Phase C verification (this environment)
+- Strict link check: **0 broken** across all markdown links in all docs **and**
+  all `docs/*.md` references in the 5 external files.
+- No `](docs/...)` path-relative markdown links exist (all `docs/` refs are prose).
+
 ## Open items for later phases
 - Ambiguous Api homes resolved by fiat in Phase A (documented above): `*SkillUse` → `SkillUse/` except `QaSkillUse` → `Qa/`; `Local*` split by domain; `RunStore` → `Execution/`; cross-cutting infra → `Shared/`. Owner may veto any leaf placement.
 - Phase B folder taxonomy (components vs. feature-first) to be confirmed before execution.

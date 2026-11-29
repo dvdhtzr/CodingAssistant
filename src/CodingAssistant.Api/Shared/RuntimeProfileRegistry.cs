@@ -75,7 +75,7 @@ public static class RuntimeProfileRegistry
                 null, null, "Existing pinned, offline M1 pilot policy only",
                 ReadOnly("Existing M1 scoped qualification; not general project verification"),
                 null, "No new permissions; existing M1 exact-scope checks remain authoritative",
-                "docs/M1_TASK_PROJECT_PILOT.md and docs/SECURITY.md")
+                "docs/milestones/m1/M1_TASK_PROJECT_PILOT.md and docs/SECURITY.md")
         });
 
     public static IReadOnlyList<RuntimeProfileDescriptor> List() => Entries;

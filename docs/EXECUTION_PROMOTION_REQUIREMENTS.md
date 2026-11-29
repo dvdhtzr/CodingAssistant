@@ -42,7 +42,7 @@ a failed safety gate disables real coding, never a warning.
 declared `RequiredIndependentTests` passing on a fresh disposable rootless guest per attempt:
 linked-asset integrity, JavaScript syntax, Chromium mouse/keyboard behavior, history persistence,
 adversarial isolation + cleanup. See the companion plan:
-[STATIC_WEB_PROFILE_QUALIFICATION_PLAN.md](STATIC_WEB_PROFILE_QUALIFICATION_PLAN.md).
+[STATIC_WEB_PROFILE_QUALIFICATION_PLAN.md](qualification/STATIC_WEB_PROFILE_QUALIFICATION_PLAN.md).
 
 ### D. Dependency & network policy — [ARCHITECTURE_EXTENSION_A1](ARCHITECTURE_EXTENSION_A1.md)
 No external network during generate/build/test. Dependency acquisition is a **separate, trusted,
@@ -79,7 +79,7 @@ Exact task/contract approval and original M1 isolation are retained.
 ## Owner-host evidence — requirement C independent tests (2026-11-28)
 
 On the owner Windows host (Docker Desktop, Linux containers), the trusted integrated qualification
-([plan step 3](STATIC_WEB_PROFILE_QUALIFICATION_PLAN.md)) passed with current evidence:
+([plan step 3](qualification/STATIC_WEB_PROFILE_QUALIFICATION_PLAN.md)) passed with current evidence:
 
 ```
 WINDOWS_STATIC_WEB_SANDBOX: LOCAL_DOCKER_METADATA_READY

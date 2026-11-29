@@ -2,7 +2,7 @@
 
 **Status: plan only. Running it changes nothing by itself and does not enable execution.**
 This operationalizes requirement **C** of
-[EXECUTION_PROMOTION_REQUIREMENTS.md](EXECUTION_PROMOTION_REQUIREMENTS.md): qualifying the
+[EXECUTION_PROMOTION_REQUIREMENTS.md](../EXECUTION_PROMOTION_REQUIREMENTS.md): qualifying the
 `static-web` runtime profile. It consolidates the existing "Remaining qualification" list in
 [WINDOWS_STATIC_WEB_ACCEPTANCE.md](WINDOWS_STATIC_WEB_ACCEPTANCE.md) and the
 [Windows fixed-fixture Docker probe](WINDOWS_DOCKER_FIXED_FIXTURE_QUALIFICATION.md) into a single

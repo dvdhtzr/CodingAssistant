@@ -300,7 +300,7 @@ and keep evidence; do not relax a gate to proceed.
 ### Required qualification before any promotion (owner decision + real runs)
 
 Opening the dispatch path is the execution-promotion decision in
-[EXECUTION_PROMOTION_REQUIREMENTS.md](EXECUTION_PROMOTION_REQUIREMENTS.md).
+[EXECUTION_PROMOTION_REQUIREMENTS.md](../../EXECUTION_PROMOTION_REQUIREMENTS.md).
 All of the following are required and none may be inferred from Linux/CI:
 
 - **Exact owner authorization** under plan/version/hash, then the separate

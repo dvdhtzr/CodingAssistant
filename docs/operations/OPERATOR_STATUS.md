@@ -1,6 +1,6 @@
 # CodingAssistant — operator status and release gates
 
-**Checkpoint: November 25, 2026.** This is the concise operational index requested in #71. For historical evidence see [CURRENT_HANDOFF.md](CURRENT_HANDOFF.md), [M0_STATUS.md](M0_STATUS.md), [M1_STATUS.md](M1_STATUS.md), and [SECURITY.md](SECURITY.md). Those histories are preserved. Check exact current GitHub revisions and CI before relying on this checkpoint.
+**Checkpoint: November 25, 2026.** This is the concise operational index requested in #71. For historical evidence see [CURRENT_HANDOFF.md](../CURRENT_HANDOFF.md), [M0_STATUS.md](../milestones/m0/M0_STATUS.md), [M1_STATUS.md](../milestones/m1/M1_STATUS.md), and [SECURITY.md](../SECURITY.md). Those histories are preserved. Check exact current GitHub revisions and CI before relying on this checkpoint.
 
 ## Release candidate
 

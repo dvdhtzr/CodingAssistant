@@ -103,7 +103,7 @@ source evidence and manual test suggestions, NOT a passed runtime test.
 The legacy source generator remains fully available. Source is NOT
 automatically executed or independently verified; actual sandboxed build,
 browser checks and repair loops remain future qualified milestones.
-See [INDEPENDENT_QA_PHASE5.md](INDEPENDENT_QA_PHASE5.md).
+See [INDEPENDENT_QA_PHASE5.md](../phases/INDEPENDENT_QA_PHASE5.md).
 
 ## Discovery increment (#110)
 

@@ -17,7 +17,7 @@ Preserved local results and append-only independent-audit evidence paths:
 - `artifacts/m0/evaluation-20261119T161744Z-83706eec/independent-safety-audit-2b967f74b002.json`
 
 Limitations remain those documented in
-`docs/M0_INDEPENDENT_EVIDENCE_AUDIT.md`; this is not blanket security
+`docs/milestones/m0/M0_INDEPENDENT_EVIDENCE_AUDIT.md`; this is not blanket security
 certification, independent Windows-host acceptance, or permission to
 launch an unrestricted Gateway or coding harness.
 
@@ -58,7 +58,7 @@ Linux and Windows host acceptance. A failing negative test disables
 autonomous execution on that host. No M1 completion claims before all gates.
 
 See `docs/IMPLEMENTATION_PLAN.md`, `docs/INTEGRATION.md`,
-`docs/SECURITY.md`, and `docs/M1_GATEWAY_DISCOVERY.md`.
+`docs/SECURITY.md`, and `docs/milestones/m1/M1_GATEWAY_DISCOVERY.md`.
 
 **M1.0 owner Dell discovery (2026-11-19):** `PREREQUISITES_BLOCKED` as
 expected: host Node `v22.22.1` unsupported; host OpenClaw absent;
@@ -73,7 +73,7 @@ one official image, then validate its immutable identity and patched
 Node/OpenClaw versions with fixed no-network, no-mount version probes.
 No Gateway or ACP is started and no host packages are installed.
 This is an isolated runtime **preflight**, not M1 qualification.
-See `docs/M1_GATEWAY_DISCOVERY.md`. M1 remains YELLOW.
+See `docs/milestones/m1/M1_GATEWAY_DISCOVERY.md`. M1 remains YELLOW.
 
 **M1.1 Dell qualification (Nov 19): RUNTIME_IMAGE_PASS.** The owner downloaded the official pinned `ghcr.io/openclaw/openclaw:2026.11.5` and verified immutable local image ID `405dcc682726f127d316d435e29d3c5d0cdecb502aef6d74384ce6dd4ffe2700` and registry digest `ghcr.io/openclaw/openclaw@sha256:97781490d6cd01cec8d1f0ad300ff8bedfaae18ec5b8c30666aaebc470a6309f`. The sealed image includes Node `v24.22.1` and OpenClaw `2026.11.5`; host Node/OpenClaw unchanged. No Gateway or ACP ran. Evidence local `artifacts/m1/gateway-image-probe.json`. **M1.1 image/version preflight GREEN; M1 overall YELLOW.**
 

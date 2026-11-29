@@ -364,7 +364,7 @@ Generated source remains NOT_AUTHORIZED and Static Web UNQUALIFIED.
 The prior fixture-only seccomp and PID-256 exception cannot be inherited
 as executable generated-source authority. The current exact execution
 proposal ledger does not grant execution. See the next policy decision
-in `docs/AET_11_OWNER_HOST_QUALIFICATION.md`.
+in `docs/milestones/aet/AET_11_OWNER_HOST_QUALIFICATION.md`.
 
 
 ### Separate pilot policy construction and pre-start audit

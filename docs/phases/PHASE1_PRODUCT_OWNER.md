@@ -1,6 +1,6 @@
 # Phase 1 — Product Owner role
 
-**Roadmap:** [Development Plan v2.0](DEVELOPMENT_PLAN_V2.md)  
+**Roadmap:** [Development Plan v2.0](../DEVELOPMENT_PLAN_V2.md)  
 **Status:** **Owner-accepted, November 20, 2026 (attested acceptance).** The owner explicitly reported the requested acceptance exercise complete. The exact local model, machine details and conversation transcript were not supplied to the repository, so this is owner-reported sign-off, not independently replayable live-model evidence.
 
 ## Role contract
