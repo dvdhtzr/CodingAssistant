@@ -1,0 +1,109 @@
+# Repository Reorganization Plan
+
+Status: **In progress** · Owner-authorized scope: full cleanup (Phases A–D) ·
+Branch: `claude/inspiring-cannon-beid8g`
+
+This plan reorganizes the repository's file layout for navigability **without
+changing behavior**. It is file-structure hygiene only: no logic, no public
+contracts, no milestone semantics are altered. It complements — and does not
+supersede — [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md),
+[DEVELOPMENT_PLAN_V2.md](DEVELOPMENT_PLAN_V2.md) and the AET roadmap.
+
+## Why
+
+The repo is ~536 tracked files. Several areas accumulated as flat piles that
+are hard to navigate:
+
+- `src/CodingAssistant.Api/` — **112 `.cs` files** in one folder under a single
+  flat `namespace CodingAssistant.Api;`.
+- `src/CodingAssistant.Web/src/` — ~50 files: every `.tsx` component next to
+  every `.css` file and `api.ts`, no component/style/lib split.
+- `docs/` — 74 files flat.
+- `tests/` — ~60 loose scripts at the top level.
+
+## Non-negotiable constraints (discovered, not assumed)
+
+1. **Milestone structure is preserved.** `tools/m0…m4/` and the `test_mN_*`
+   naming encode the binding roadmap (AGENTS.md: "original milestone
+   definitions take precedence"). We group **around** these, never rename the
+   milestone identifiers. Owner decision: *keep milestone structure as-is.*
+2. **C# moves are compile-safe.** `CodingAssistant.Api.csproj` uses default SDK
+   globbing (`**/*.cs`) and every file already shares the folder-independent
+   `namespace CodingAssistant.Api;`. Moving `.cs` into subfolders needs **zero**
+   namespace or `using` edits.
+3. **`Skills/` asset tree is pinned.** `CodingAssistant.Api.csproj` references
+   `Skills/**/SKILL.md` via explicit `EmbeddedResource Include=` paths with
+   `LogicalName`. That folder is **left untouched**; skill-related C# goes to a
+   new `SkillUse/` folder instead.
+4. **`Test-CodingAssistant.ps1` hardcodes ~29 paths** (`tools/m4/...`,
+   `tests/test_mN_...`). Any test/tool move is done **in lockstep** with this
+   script — it is the owner's primary qualification gate.
+5. **~47 docs reference concrete code paths.** Moves cascade into doc edits,
+   done within the same phase as the move.
+6. **No `dotnet` in the cloud environment.** The Api cannot be compiled here.
+   Per AGENTS.md, **only an owner-host `Test-CodingAssistant.ps1 -Full` run
+   qualifies a phase.** `node`/`vite` and `python` are available for partial
+   self-checks (Web build, reference sweeps). No gate is marked GREEN without
+   the owner's host run; progress is recorded in
+   [AET_PROGRESS.md](AET_PROGRESS.md).
+
+## Phases (each is a separate reviewable commit; owner validates between phases)
+
+| Phase | Scope | Risk | Self-check here | Owner gate |
+|---|---|---|---|---|
+| **A** | Fold `src/CodingAssistant.Api/` into domain subfolders (`git mv` only) + fix 4 doc path refs | Low | grep sweep (no stale refs, 0 `.cs` left at Api root) | `Test-CodingAssistant.ps1 -Full` build |
+| **B** | Fold `src/CodingAssistant.Web/src/` into `components/ styles/ lib/`; rewrite relative imports | Medium | `vite build` runs clean here | owner build + UI smoke |
+| **C** | Group `docs/` into `milestones/ architecture/ operations/ …`; update ~47 cross-refs + AGENTS.md links | Medium | link sweep | owner review |
+| **D** | Group `tests/` (keeping `test_mN_*` names) + update ~29 `Test-CodingAssistant.ps1` paths in lockstep | High | path existence sweep | `Test-CodingAssistant.ps1 -Full` |
+
+## Phase A — `src/CodingAssistant.Api/` mapping (112 files → 21 folders)
+
+Pure `git mv`. Namespace stays `CodingAssistant.Api;` for every file. `Skills/`
+(embedded SKILL.md assets) and `CodingAssistant.Api.csproj` do not move.
+
+| Folder | Count | Files |
+|---|---|---|
+| `Maf/` | 6 | `LocalMafChatClient.cs`, `MafAgentTeam.cs`, `MafHandoffStore.cs`, `MafLeadSoftwareEngineer.cs`, `MafQaEngineer.cs`, `MafSoftwareEngineer.cs` |
+| `CodeAtlas/` | 16 | `AgentAtlasInspectionGateway.cs`, `CodeAtlasAgentReadOnlyTools.cs`, `CodeAtlasArchitectureDrift.cs`, `CodeAtlasDiff.cs`, `CodeAtlasEcmaIndexer.cs`, `CodeAtlasEvidence.cs`, `CodeAtlasImportedCommitDrift.cs`, `CodeAtlasIndexer.cs`, `CodeAtlasJavaIndexer.cs`, `CodeAtlasMarkupIndexer.cs`, `CodeAtlasPathFinder.cs`, `CodeAtlasProjectReferences.cs`, `CodeAtlasPythonIndexer.cs`, `CodeAtlasRepositoryArchive.cs`, `CodeAtlasRepositoryImportStore.cs`, `CodeAtlasSemanticIndexer.cs` |
+| `Collaboration/` | 2 | `AgentCommunicationStore.cs`, `CollaborationCoordinator.cs` |
+| `Delivery/` | 1 | `DeliveryEvidenceStore.cs` |
+| `Engineering/` | 12 | `EngineeringActivityNotifier.cs`, `EngineeringActivityStore.cs`, `EngineeringAgentRoster.cs`, `EngineeringAtlasLedger.cs`, `EngineeringDelegationStore.cs`, `EngineeringIssueStore.cs`, `EngineeringMessageStore.cs`, `EngineeringProviderActivity.cs`, `EngineeringRoleCapabilities.cs`, `EngineeringRunCoordinator.cs`, `EngineeringRunStore.cs`, `EngineeringSourceLineage.cs` |
+| `Evaluation/` | 5 | `EvaluationContractCoverage.cs`, `EvaluationExecutionAuthorizationStore.cs`, `EvaluationPlanBinder.cs`, `EvaluationPlanReviewStore.cs`, `EvaluationPlanningHostConfiguration.cs` |
+| `Execution/` | 3 | `ExecutionRunner.cs`, `ExecutionStore.cs`, `RunStore.cs` |
+| `Hosting/` | 4 | `ApiHost.cs`, `PrivateDataDirectory.cs`, `Program.cs`, `RunProgressHub.cs` |
+| `Inference/` | 4 | `AgentRoleModelSettings.cs`, `InferenceLeaseStore.cs`, `LocalInferenceScheduler.cs`, `LocalOllamaModelCatalog.cs` |
+| `Interview/` | 2 | `InterviewStore.cs`, `LocalInterviewModel.cs` |
+| `Pilot/` | 11 | `PilotCandidateTransportPlanner.cs`, `PilotExecutionAdmissionStore.cs`, `PilotExecutionResults.cs`, `PilotNativeCleanupConfirmation.cs`, `PilotNativeCleanupResponse.cs`, `PilotNativeGeneratedDispatch.cs`, `PilotNativeOwnerLease.cs`, `PilotProposalBinding.cs`, `PilotQualificationInspector.cs`, `PilotWindowsJob.cs`, `PilotWindowsJobIo.cs` |
+| `Planning/` | 6 | `AdaptiveWorkPlanStore.cs`, `ArchitectureDecisionStore.cs`, `DraftArchitecturePolicy.cs`, `ImplementationPlanContract.cs`, `ImplementationPlanStore.cs`, `LocalArchitectureAdvisor.cs` |
+| `Projects/` | 4 | `LocalProjectDraftModel.cs`, `ProjectDraftCoordinator.cs`, `ProjectDraftStore.cs`, `ProjectSourceReadiness.cs` |
+| `Qa/` | 6 | `QaAcceptanceProjection.cs`, `QaAtlasInspectionGateway.cs`, `QaProjectContext.cs`, `QaReviewCoordinator.cs`, `QaReviewStore.cs`, `QaSkillUse.cs` |
+| `Repair/` | 7 | `RepairCycleCoordinator.cs`, `RepairCycleStore.cs`, `RepairProgressStore.cs`, `RepairProposalStore.cs`, `RepairTriageStore.cs`, `RootCauseInvestigation.cs`, `RootCauseRecoveryStore.cs` |
+| `Review/` | 4 | `BehavioralContractReviewStore.cs`, `IssueVerificationStore.cs`, `LeadReviewCoordinator.cs`, `LeadReviewStore.cs` |
+| `Shared/` | 5 | `HtmlArtifact.cs`, `LocalBrowserSessions.cs`, `LocalHttpActivityLedger.cs`, `RuntimeProfileRegistry.cs`, `UpfrontTeamAuthorizationStore.cs` |
+| `SkillUse/` | 4 | `ArchitectureSkillUse.cs`, `ProductOwnerSkillUse.cs`, `SkillCatalog.cs`, `SkillReviewStore.cs` |
+| `StaticWeb/` | 4 | `SourceSmokeCoordinator.cs`, `SourceSmokeEvidenceStore.cs`, `StaticWebSourcePreflight.cs`, `StaticWebVerificationScope.cs` |
+| `Tasks/` | 3 | `TaskAgentContract.cs`, `TaskBuildStore.cs`, `TaskStore.cs` |
+| `Windows/` | 3 | `WindowsDevelopmentFrontend.cs`, `WindowsOwnerTokenStore.cs`, `WindowsSidecarSecurity.cs` |
+
+### Phase A collateral edits (same commit)
+These binding docs reference moved files by path and are updated to the new
+locations:
+
+- `docs/ARCHITECTURE_EXTENSION_A1.md` → `TaskBuildStore.cs`, `TaskAgentContract.cs` (`Tasks/`), `LocalProjectDraftModel.cs` (`Projects/`)
+- `docs/DEVELOPMENT_PLAN_V2.md` → `ApiHost.cs` (`Hosting/`)
+
+### Phase A verification performed in this environment
+- `git ls-files 'src/CodingAssistant.Api/*.cs'` returns **0** (no `.cs` left at the folder root).
+- No remaining `src/CodingAssistant.Api/<File>.cs` references in `docs/`, `scripts/`, `README.md`, `Test-CodingAssistant.ps1`.
+- History preserved via `git mv` (rename detection).
+
+### Owner validation command (Windows host)
+```powershell
+.\Test-CodingAssistant.ps1 -Full
+```
+A clean build + existing smoke suite confirms the move is behavior-neutral.
+**This phase is not GREEN until that run passes on the owner host.**
+
+## Open items for later phases
+- Ambiguous Api homes resolved by fiat in Phase A (documented above): `*SkillUse` → `SkillUse/` except `QaSkillUse` → `Qa/`; `Local*` split by domain; `RunStore` → `Execution/`; cross-cutting infra → `Shared/`. Owner may veto any leaf placement.
+- Phase B folder taxonomy (components vs. feature-first) to be confirmed before execution.

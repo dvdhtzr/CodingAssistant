@@ -38,7 +38,7 @@ Our known working baseline: authenticated .NET 10 API, private SQLite, React/Typ
 - Keep explicit, separately identified real Ollama acceptance for interactive behavior. Model-free tests do **not** prove local inference quality.
 - Preserve the original M0/M1 security and execution qualifications without re-running them gratuitously.
 
-**Current baseline paths:** `src/CodingAssistant.Api/ApiHost.cs`, `InterviewStore.cs`, `LocalInterviewModel.cs`, `ProjectDraftCoordinator.cs`, `ProjectDraftStore.cs`, `LocalProjectDraftModel.cs`, `src/CodingAssistant.Web/src/InterviewStudio.tsx`, `ProjectDraftPanel.tsx`, `tests/CodingAssistant.Api.Smoke/Program.cs`, `.github/workflows/m0-tests.yml`.
+**Current baseline paths:** `src/CodingAssistant.Api/Hosting/ApiHost.cs`, `InterviewStore.cs`, `LocalInterviewModel.cs`, `ProjectDraftCoordinator.cs`, `ProjectDraftStore.cs`, `LocalProjectDraftModel.cs`, `src/CodingAssistant.Web/src/InterviewStudio.tsx`, `ProjectDraftPanel.tsx`, `tests/CodingAssistant.Api.Smoke/Program.cs`, `.github/workflows/m0-tests.yml`.
 
 **Repeatable checks (from a clean checkout):**
 

@@ -308,8 +308,8 @@ test('one-click smoke is bound to current source and never called VERIFIED',()=>
 });
 test('one-click UI posts scope binding and explicit sandbox consent, no ZIP download',()=>{
   const code=readFileSync('src/VerificationScope.tsx','utf8');
-  const api=readFileSync('../CodingAssistant.Api/ApiHost.cs','utf8');
-  const backend=readFileSync('../CodingAssistant.Api/SourceSmokeCoordinator.cs','utf8');
+  const api=readFileSync('../CodingAssistant.Api/Hosting/ApiHost.cs','utf8');
+  const backend=readFileSync('../CodingAssistant.Api/StaticWeb/SourceSmokeCoordinator.cs','utf8');
   assert.match(code,/Test Project/);
   assert.match(code,/acceptContainerOnlyBrowserSandbox: true/);
   assert.match(code,/scopeSha256: scope.scopeSha256/);
