@@ -1,7 +1,13 @@
 # Repository Reorganization Plan
 
-Status: **In progress** · Owner-authorized scope: full cleanup (Phases A–D) ·
+Status: **Complete — owner-host QUALIFIED** · Phases A–D executed ·
 Branch: `claude/inspiring-cannon-beid8g`
+
+> **Qualification:** owner ran `Test-CodingAssistant.ps1 -Full` →
+> **WINDOWS_FULL_PASS (144.74s, 2026-11-29)** at reorg tip `fba2074`.
+> Evidence boundary (owner): local evidence only — no Linux CI, live-model or
+> generated-source execution qualification. Structure-only and behavior-neutral;
+> opens no execution gate and changes no security barrier.
 
 This plan reorganizes the repository's file layout for navigability **without
 changing behavior**. It is file-structure hygiene only: no logic, no public
@@ -204,13 +210,12 @@ subdirs. So foldering required editing the test plumbing, done uniformly:
 `Test-CodingAssistant.ps1 -Full` — the JS security suite, Python unittest
 discovery and the .NET smoke projects. **Not GREEN until that passes.**
 
-## Status: all four phases executed
+## Status: all four phases executed and QUALIFIED
 
-A (Api) · B (Web) · C (docs) · D (tests) are complete and self-verified in this
-cloud environment. The binding qualification gate for A, B and D remains an
-owner-host `Test-CodingAssistant.ps1 -Full` run (no `dotnet`/Windows browser
-here). Milestone structure (`tools/m0–m4`, `test_mN_*`, `M0_*`/`AET_N_*`) is
-preserved throughout.
+A (Api) · B (Web) · C (docs) · D (tests) are complete, self-verified in this
+cloud environment, and **qualified on the owner host** — `Test-CodingAssistant.ps1
+-Full` → WINDOWS_FULL_PASS (144.74s, 2026-11-29) at `fba2074`. Milestone
+structure (`tools/m0–m4`, `test_mN_*`, `M0_*`/`AET_N_*`) is preserved throughout.
 
 ### Notes on judgement calls (owner may veto any)
 - Api leaf homes: `*SkillUse` → `SkillUse/` except `QaSkillUse` → `Qa/`; `Local*`
