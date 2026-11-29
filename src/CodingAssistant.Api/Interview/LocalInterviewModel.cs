@@ -82,7 +82,15 @@ public static class InterviewQuestionQuality
 /// </summary>
 public sealed class LocalInterviewModel : IInterviewModel
 {
-    public const string DefaultModel = "qwen3.5:4b";
+    // Default interview model, inherited by the roles that do not pin their own
+    // (ProductOwner, SolutionArchitect, TechnicalLead). A mid/large general
+    // reasoner elicits requirements and plans far better than a tiny model,
+    // which tends to re-ask already-answered questions. The engineering roles
+    // keep their own coder defaults in AgentRoleModelSettings.DefaultFor
+    // (SoftwareEngineer/QaEngineer -> qwen2.5-coder:14b, LeadSoftwareEngineer ->
+    // qwen3-coder:30b). This is the pre-selected default only; the owner may
+    // still choose any installed model per project in Product Discovery.
+    public const string DefaultModel = "gemma4:latest";
     public const string CoderModel = "qwen2.5-coder:3b";
 
     // Valid local names still require exact membership in the current
