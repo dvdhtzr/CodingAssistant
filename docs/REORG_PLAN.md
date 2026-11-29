@@ -171,6 +171,50 @@ every doc they reference stayed at root.
   all `docs/*.md` references in the 5 external files.
 - No `](docs/...)` path-relative markdown links exist (all `docs/` refs are prose).
 
-## Open items for later phases
-- Ambiguous Api homes resolved by fiat in Phase A (documented above): `*SkillUse` → `SkillUse/` except `QaSkillUse` → `Qa/`; `Local*` split by domain; `RunStore` → `Execution/`; cross-cutting infra → `Shared/`. Owner may veto any leaf placement.
-- Phase B folder taxonomy (components vs. feature-first) to be confirmed before execution.
+## Phase D — `tests/` grouping (DONE, self-verified)
+
+Unlike A–C, this was **not** a pure move: every top-level test encodes its own
+depth. All 58 `.py` tests find the repo root via
+`pathlib.Path(__file__).resolve().parents[1]`, and the `.mjs` tests import repo
+dirs via `../tools/` and `../infra/`. `Test-CodingAssistant.ps1` also runs
+`python -m unittest discover -s tests`, which silently skips non-package
+subdirs. So foldering required editing the test plumbing, done uniformly:
+
+- 71 `.py`/`.mjs` probes moved into `tests/{m0:36, m1:21, m2:2, m3:3, m4:9}`
+  (milestone from explicit prefix, else the `tools/mN` the file references).
+  The 3 Windows `*.ps1` verify scripts and the 3 `.NET` smoke-test projects
+  stay at `tests/` root (already organized; referenced by the ps1 by path).
+- `__init__.py` added to each `tests/mN/` so `unittest discover` still recurses.
+- Depth fixes: `.py` `parents[1]` → `parents[2]`; `.mjs` `../tools/`→`../../tools/`
+  and `../infra/`→`../../infra/`. Path-traversal **test data** (`../etc/`,
+  `../home/`, `../unapproved/`, `../outside/`) deliberately left untouched.
+- The two `m0_qualification_*` helpers that import each other by bare name get
+  their own directory put on `sys.path` so the sibling import still resolves.
+- The 9 `.mjs` paths in `Test-CodingAssistant.ps1` updated to their new folders;
+  the `unittest discover`/`compileall` lines need no change.
+
+### Phase D verification (this environment)
+- `python -m unittest discover -s tests`: **425 pass, 2 skipped** — identical to
+  the pre-move baseline (nothing silently dropped).
+- The 9 ps1 `node --test` mjs: **204 pass, 0 fail** — identical to baseline.
+- `python -m compileall -q tests`: OK. All moved `.mjs` imports resolve. Every
+  `tests/*` path in `Test-CodingAssistant.ps1` resolves.
+
+### Owner validation (Windows host)
+`Test-CodingAssistant.ps1 -Full` — the JS security suite, Python unittest
+discovery and the .NET smoke projects. **Not GREEN until that passes.**
+
+## Status: all four phases executed
+
+A (Api) · B (Web) · C (docs) · D (tests) are complete and self-verified in this
+cloud environment. The binding qualification gate for A, B and D remains an
+owner-host `Test-CodingAssistant.ps1 -Full` run (no `dotnet`/Windows browser
+here). Milestone structure (`tools/m0–m4`, `test_mN_*`, `M0_*`/`AET_N_*`) is
+preserved throughout.
+
+### Notes on judgement calls (owner may veto any)
+- Api leaf homes: `*SkillUse` → `SkillUse/` except `QaSkillUse` → `Qa/`; `Local*`
+  split by domain; `RunStore` → `Execution/`; cross-cutting infra → `Shared/`.
+- Web: `App.tsx` placed in `components/` (uniform `../lib/api` imports).
+- docs: 13 governance/entry docs kept at `docs/` root by design.
+- tests: un-prefixed probes bucketed by the `tools/mN` they exercise.
