@@ -118,9 +118,19 @@ internal sealed partial class PilotWindowsJob
         EvaluationPlanningHostConfiguration config,string activeBridgeSha256,string adapterSha256,string request,
         TimeSpan deadline,CancellationToken token)=>InvokeBoundedIoAsync(config,activeBridgeSha256,request,deadline,token,true,adapterSha256,true);
 
+    // #76 host-owned generated candidate dispatch. The bridge reconstructs the
+    // reviewed candidate and then fails closed at requireGeneratedExecutionGrant;
+    // this launch is reached only after the owner lifts the closed executable
+    // policy. It never selects a caller-supplied script, program or flag, and
+    // the historical frozen-control StartFixed closure is left unchanged.
+    internal Task<(int ExitCode,JsonElement Response)> InvokeGeneratedDispatchAsync(
+        EvaluationPlanningHostConfiguration config,string dispatchBridgeSha256,string request,
+        TimeSpan deadline,CancellationToken token)=>InvokeBoundedIoAsync(config,dispatchBridgeSha256,request,deadline,token,true,dispatch:true);
+
     private async Task<(int ExitCode,JsonElement Response)> InvokeBoundedIoAsync(
         EvaluationPlanningHostConfiguration config,string bridgeSha256,string request,
-        TimeSpan deadline,CancellationToken token,bool preview,string? cleanupAdapterSha256=null,bool activeCleanup=false)
+        TimeSpan deadline,CancellationToken token,bool preview,string? cleanupAdapterSha256=null,bool activeCleanup=false,
+        bool dispatch=false)
     {
         var cleanup=cleanupAdapterSha256 is not null;
         if(!OperatingSystem.IsWindows())throw new StoreFailure("PILOT_LOCAL_WINDOWS_ONLY");
@@ -130,7 +140,8 @@ internal sealed partial class PilotWindowsJob
         if(payload.Length<1||payload.Length>(preview&&!cleanup?3*1024*1024:4096))throw new StoreFailure("PILOT_JOB_REQUEST_LIMIT");
         token.ThrowIfCancellationRequested();
         if(Members().Length!=0)throw new StoreFailure("PILOT_JOB_NOT_EMPTY");
-        var script=Path.Combine(config.RepositoryRoot,cleanup?(activeCleanup?EvaluationPlanningHostConfiguration.ActiveRecoveryBridgePath:
+        var script=Path.Combine(config.RepositoryRoot,dispatch?EvaluationPlanningHostConfiguration.GeneratedDispatchBridgePath:
+            cleanup?(activeCleanup?EvaluationPlanningHostConfiguration.ActiveRecoveryBridgePath:
             EvaluationPlanningHostConfiguration.CleanupBridgePath):
             preview?PilotCandidateTransportPlanner.ScriptPath:"tools/m4/windows_job_fixed_io.mjs");
         void Pins()
@@ -172,7 +183,7 @@ internal sealed partial class PilotWindowsJob
                 start.Environment["CA_PILOT_NODE_SHA256"]=config.NodeSha256;
                 start.Environment["CA_EVALUATION_DOCKER_EXE"]=config.DockerExecutable;
                 start.Environment["CA_EVALUATION_DOCKER_SHA256"]=config.DockerSha256;
-                if(cleanup)
+                if(cleanup||dispatch)
                 {
                     start.Environment["CA_PILOT_DOCKER_EXE"]=config.DockerExecutable;
                     start.Environment["CA_PILOT_DOCKER_SHA256"]=config.DockerSha256;
