@@ -3,7 +3,15 @@ name: Multi-file checkout static acceptance
 on:
   push:
     branches: [main]
+    # Only run when this frozen fixture or its workflow changes.
+    paths:
+      - 'benchmarks/fixtures/05-multifile-checkout/**'
+      - '.github/workflows/multifile-checkout-acceptance.yml'
   workflow_dispatch:
+
+concurrency:
+  group: multifile-checkout-acceptance-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

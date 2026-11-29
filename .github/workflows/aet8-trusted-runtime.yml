@@ -3,7 +3,16 @@ name: AET-8 real trusted sandbox regression
 on:
   push:
     branches: [main]
+    # Only run the trusted sandbox regression when its guest/tools/test change.
+    paths:
+      - 'tools/m4/**'
+      - 'tests/run_aet8_trusted_ci.mjs'
+      - '.github/workflows/aet8-trusted-runtime.yml'
   workflow_dispatch:
+
+concurrency:
+  group: aet8-trusted-runtime-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

@@ -3,10 +3,24 @@ name: M0 Model-Free Checks
 on:
   push:
     branches: [main]
+    # Documentation-only merges do not change model-free behavior.
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+      - 'LICENSE'
   pull_request:
     branches: [main]
     types: [closed]
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+      - 'LICENSE'
   workflow_dispatch:
+
+# A newer main merge supersedes an in-flight run of this gate.
+concurrency:
+  group: m0-tests-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

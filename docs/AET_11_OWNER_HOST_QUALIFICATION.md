@@ -251,3 +251,80 @@ receipt `windows-static-web-17c3034f8bf2.json`). The new read-only
 host inspector binds all six archives, with separately pinned .NET
 transport inputs. The opt-in diagnostic is not production enrollment.
 Do not repeat unchanged fixture execution for this check.
+
+
+## #76 host-owned generated-source dispatch — owner-host qualification steps
+
+Merged to main at `8fb94d2` (PR #227): the host-owned generated-source
+dispatch integration (`PilotExecutionAdmissionStore.DispatchGeneratedCandidateAsync`).
+It is wired and model-free green on Linux, and **fails closed on every
+platform**. This section is the owner-host qualification runbook for it; it
+is **not** an activation, and running the steps below does not lift any gate.
+Generated-source execution remains blocked until the owner lifts the closed
+executable policy under exact plan/version/hash.
+
+### Provision the separate dispatch closure (owner host, one time)
+
+The dispatch launcher loads a distinct, explicitly provisioned owner
+configuration, mirroring the recovery closures:
+
+- File: `%LOCALAPPDATA%\CodingAssistant\evaluation-native-dispatch-host.json`
+  (private owner data directory; never committed).
+- Pins: exactly the pilot `PilotQualificationInspector.FileNames` set **plus**
+  `tools/m4/native_generated_dispatch_bridge.mjs`. Same `repositoryRoot`,
+  `nodeExecutable`/`nodeSha256`, `binderSha256`,
+  `dockerExecutable`/`dockerSha256` as the other pilot host configs.
+- Compute each pin with the same SHA-256 the other host configs use; a
+  changed file or wrong digest fails closed (`EVALUATION_HOST_CONFIGURATION_INVALID`).
+
+Possessing this file is **not** an execution grant. With it present but the
+executable policy still closed, the dispatch path fails closed before any
+container is created.
+
+### Confirm fail-closed on the owner host (before any authorization)
+
+With no qualified executable policy (the default), confirm the composition
+refuses to run generated source:
+
+~~~powershell
+.\Test-CodingAssistant.ps1 -Full
+~~~
+
+Expected: the full model-free suite passes (Phase 2 includes the dispatch
+orchestration fail-closed assertions), and `static-web` stays `UNQUALIFIED` /
+`ExecutableViaRegistry=false`. No pilot container is created for a dispatch
+attempt. Retain the private report. A dispatch attempt that reaches a
+container, or any result other than fail-closed, is a genuine blocker — stop
+and keep evidence; do not relax a gate to proceed.
+
+### Required qualification before any promotion (owner decision + real runs)
+
+Opening the dispatch path is the execution-promotion decision in
+[EXECUTION_PROMOTION_REQUIREMENTS.md](EXECUTION_PROMOTION_REQUIREMENTS.md).
+All of the following are required and none may be inferred from Linux/CI:
+
+- **Exact owner authorization** under plan/version/hash, then the separate
+  executable-policy promotion (lifting the two closed throws in
+  `RequireExecutablePolicy`) and the registry flip
+  (`static-web` → `QUALIFIED` + `ExecutableViaRegistry`). These stay the
+  owner's explicit decisions.
+- **Real Windows positive runs**: single-use consent bound to the exact
+  task/source/plan/contract; `BeginNativeDispatch` owner lease; the dispatch
+  bridge reconstructs the reviewed candidate and runs it under the Job
+  Object with the pinned policy; honest result
+  (`VERIFIED`/`BUILD_FAILED`/`TESTS_FAILED`/`CHECKS_PASSED_NOT_VERIFIED`/
+  `VERIFICATION_BLOCKED`, never auto-`VERIFIED`); `RecordObservedNativeResult`
+  binds `archiveSha256` to the independently observed `JournalSha256`.
+- **Real Windows negative runs**: the ten integrated adversarial/OS cases
+  against generated source (child-process variants included); any failed
+  safety gate disables real coding on that platform, never a warning.
+- **Independent cleanup evidence**: container and process cleanup observed
+  independently, single-use (no auto-replay), with a fail-closed uncertain
+  cleanup state and explicit recovery for interrupted owned attempts.
+- Preserve #92 scope and the frozen-control `StartFixed` allowlist; any new
+  privilege or weakened isolation returns to the owner.
+
+Record each item as Not run / Blocked / Failed / Passed with the private
+owner-host receipt. Until owner authorization **and** successful qualification
+exist, generated-source dispatch stays closed by design. Source-only
+development and the trusted-fixture lanes remain unchanged.
