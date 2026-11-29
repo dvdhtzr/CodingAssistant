@@ -6,7 +6,7 @@ on:
     # Only run the trusted sandbox regression when its guest/tools/test change.
     paths:
       - 'tools/m4/**'
-      - 'tests/run_aet8_trusted_ci.mjs'
+      - 'tests/m4/run_aet8_trusted_ci.mjs'
       - '.github/workflows/aet8-trusted-runtime.yml'
   workflow_dispatch:
 
@@ -30,4 +30,4 @@ jobs:
       - name: Cache approved versioned browser image for this CI job
         run: docker pull mcr.microsoft.com/playwright:v1.65.1-noble-amd64
       - name: Real sandboxed private-pipe regression (trusted fixtures only)
-        run: node tests/run_aet8_trusted_ci.mjs
+        run: node tests/m4/run_aet8_trusted_ci.mjs
