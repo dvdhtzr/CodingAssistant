@@ -5727,6 +5727,33 @@ try
     {Check(true,"prepared attempt cannot consume execution");}
     Check(admissionStore.Get(taskBound.Id,preparedAdmission.Id) is {State:"Prepared",Current:true,ExecutionEnabled:false},
         "blocked authorization and consumption leave preparation unchanged");
+    // AET-8 / #76: the host-owned generated-source dispatch orchestration
+    // composes BeginNativeDispatch (owner-lease admission) with the native
+    // generated-dispatch launcher, result ledger and independent cleanup. It
+    // must fail closed on every platform: no admission can reach Authorized
+    // while the executable policy and EvaluationExecutionAuthorizationStore
+    // .Authorize stay closed, so the composed dispatch cannot consume
+    // execution, launch a process or reconstruct generated source. This drives
+    // the real private orchestration; it adds no bypass, flag or grant.
+    async Task AttemptGeneratedDispatch(string admissionId,JsonElement transport)
+    {
+        var method=typeof(PilotExecutionAdmissionStore).GetMethod("DispatchGeneratedCandidateAsync",
+            System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)
+            ??throw new Exception("missing generated dispatch orchestration");
+        try{await (Task)method.Invoke(admissionStore,[taskBound.Id,admissionId,System.IO.Path.GetTempPath(),
+            "windows-static-web-aaaaaaaaaaaa.json",transport,CancellationToken.None])!;}
+        catch(System.Reflection.TargetInvocationException ex)when(ex.InnerException is StoreFailure failure)
+        {throw failure;}
+    }
+    try
+    {
+        await AttemptGeneratedDispatch(preparedAdmission.Id,admissionTransport);
+        Check(false,"generated dispatch cannot consume an unauthorized admission");
+    }
+    catch(StoreFailure ex)when(ex.Code=="PILOT_ADMISSION_NOT_AUTHORIZED")
+    {Check(true,"host-owned generated dispatch composition fails closed without authorization");}
+    Check(admissionStore.Get(taskBound.Id,preparedAdmission.Id) is {State:"Prepared",Current:true,ExecutionEnabled:false},
+        "blocked generated dispatch leaves preparation unchanged");
     var secondAdmissionBinding=PilotProposalBinding.Create(JsonSerializer.Deserialize<JsonElement>(admissionEvidence.ToJsonString()),new string('b',64),admissionReceipts);
     var secondAdmissionProposal=executionProposalStore.ProposeBound(taskBound.Id,evaluationStaged.Id,secondAdmissionBinding);
     try

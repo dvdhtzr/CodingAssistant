@@ -1611,6 +1611,58 @@ test('reviewed dispatch reconstructs exact reserved transport but refuses all ge
     assert.equal(readPilotAttempt(root),null);
   }finally{fs.rmSync(root,{recursive:true,force:true});}
 });
+
+import {dispatchLocalCandidate} from '../tools/m4/native_generated_dispatch_bridge.mjs';
+test('#76 generated dispatch bridge reconstructs reviewed inputs but never executes generated source',async()=>{
+  const inputs=admissionFixture();
+  const names=Array.from({length:8},(_,i)=>'windows-static-web-'+String(i+1).repeat(12)+'.json');
+  const base={operation:'dispatch-reviewed-candidate',trustedReceiptName:names[0],receiptNames:names.slice(1),
+    currentScope:inputs.currentScope,criteria:inputs.criteria,reviewedContract:inputs.reviewedContract,
+    archiveBase64:inputs.archive.toString('base64'),selection:{attemptId:'e'.repeat(32)},
+    reservedDescriptor:{status:'CANDIDATE_TRANSPORT_PREPARED_ONLY'}};
+  const image=inputs.currentImageMetadata;
+  const docker=args=>{
+    if(args[0]==='context'&&args[1]==='show')return {status:0,stdout:'desktop-linux'};
+    if(args[0]==='context')return {status:0,stdout:JSON.stringify({Endpoints:{docker:{Host:'npipe:////./pipe/dockerDesktopLinuxEngine'}}})};
+    if(args[0]==='info')return {status:0,stdout:JSON.stringify({...info,ID:'engine-under-test'})};
+    if(args[0]==='image')return {status:0,stdout:JSON.stringify(image)};
+    if(args[0]==='ps')return {status:0,stdout:''};
+    throw Error('unexpected docker command');
+  };
+  const appdata=fs.mkdtempSync(path.join(os.tmpdir(),'ca-gen-dispatch-'));
+  const refuse=()=>{throw Error('docker must not be queried before validation');};
+  try{
+    const env={LOCALAPPDATA:appdata};
+    // Platform guard and request validation fail before any host or docker access.
+    await assert.rejects(dispatchLocalCandidate({...base},{platform:'linux',env,docker:refuse}),/LOCAL_WINDOWS_ONLY/);
+    await assert.rejects(dispatchLocalCandidate({...base,operation:'execute'},{platform:'win32',env,docker:refuse}),/GENERATED_DISPATCH_REQUEST_INVALID/);
+    await assert.rejects(dispatchLocalCandidate({...base,receiptNames:base.receiptNames.slice(0,6)},{platform:'win32',env,docker:refuse}),/REQUEST_INVALID/);
+    await assert.rejects(dispatchLocalCandidate({...base,reservedDescriptor:[]},{platform:'win32',env,docker:refuse}),/REQUEST_INVALID/);
+    await assert.rejects(dispatchLocalCandidate({...base,archiveBase64:'not base64!!'},{platform:'win32',env,docker:refuse}),/REQUEST_INVALID/);
+    // The bridge reconstructs the exact reviewed inputs and hands them to the
+    // dispatcher, which fails closed at requireGeneratedExecutionGrant. A spy
+    // captures the reconstruction without reaching real generated execution.
+    let captured=null;
+    const spy=(i,p,s,d,r)=>{captured={i,p,s,d,r};throw Error('EVALUATION_EXECUTION_ADAPTER_NOT_QUALIFIED');};
+    await assert.rejects(dispatchLocalCandidate({...base},{platform:'win32',env,docker,
+      readReceipt:name=>({receipt:name}),readPins:()=>({nodeSha256:'0'.repeat(64),dockerSha256:'1'.repeat(64)}),dispatch:spy}),
+      /ADAPTER_NOT_QUALIFIED/);
+    assert.ok(captured,'dispatcher was invoked with reconstructed inputs');
+    assert.deepEqual(captured.i.currentScope,inputs.currentScope);
+    assert.equal(captured.i.archive.toString('base64'),base.archiveBase64);
+    assert.equal(captured.p.engineId,'engine-under-test');
+    assert.deepEqual(Object.keys(captured.p).sort(),
+      ['boundary','build','dispatch','engineId','imageMetadata','interruptions','negatives','pinnedInterruptions','root','working']);
+    assert.deepEqual(captured.s,base.selection);
+    assert.deepEqual(captured.r,base.reservedDescriptor);
+    assert.deepEqual(captured.d,{nodeSha256:'0'.repeat(64),dockerSha256:'1'.repeat(64)});
+    // The default dispatcher is the real closed grant function: with the same
+    // request and no injected spy it still fails closed and never executes.
+    await assert.rejects(dispatchLocalCandidate({...base},{platform:'win32',env,docker,
+      readReceipt:name=>({receipt:name}),readPins:()=>({nodeSha256:'0'.repeat(64),dockerSha256:'1'.repeat(64)})}));
+    assert.equal(readPilotAttempt(path.join(appdata,'CodingAssistant','pilot-attempts')),null);
+  }finally{fs.rmSync(appdata,{recursive:true,force:true});}
+});
 async function withDispatchJournal(callback){
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'ca-dispatch-lifecycle-'));
   try{return await callback(root);}finally{fs.rmSync(root,{recursive:true,force:true});}

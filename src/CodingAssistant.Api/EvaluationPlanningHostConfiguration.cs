@@ -66,6 +66,28 @@ internal sealed record EvaluationPlanningHostConfiguration(
         return (config with {ModulePins=new ReadOnlyDictionary<string,string>(historical)},bridge,adapter,active);
     }
 
+    internal const string NativeDispatchFileName="evaluation-native-dispatch-host.json";
+    internal const string GeneratedDispatchBridgePath="tools/m4/native_generated_dispatch_bridge.mjs";
+
+    // Separate, explicitly provisioned owner closure for the #76 generated
+    // candidate dispatch. The historical pilot pin closure is unchanged;
+    // the dispatch bridge is an additional, distinct owner-pinned module.
+    // Possessing this configuration is NOT an execution grant: the dispatch
+    // path still fails closed at RequireExecutablePolicy and the bridge's
+    // own requireGeneratedExecutionGrant until the owner lifts both gates.
+    internal static (EvaluationPlanningHostConfiguration Config,string BridgeSha256)
+        LoadNativeDispatch(string ownerDataDirectory)
+    {
+        var config=LoadCore(ownerDataDirectory,NativeDispatchFileName,pins=>
+            pins.Count==PilotQualificationInspector.FileNames.Count+1&&
+            PilotQualificationInspector.FileNames.All(pins.ContainsKey)&&
+            pins.ContainsKey(GeneratedDispatchBridgePath));
+        var bridge=config.ModulePins[GeneratedDispatchBridgePath];
+        var historical=config.ModulePins.Where(p=>p.Key!=GeneratedDispatchBridgePath)
+            .ToDictionary(p=>p.Key,p=>p.Value,StringComparer.Ordinal);
+        return (config with {ModulePins=new ReadOnlyDictionary<string,string>(historical)},bridge);
+    }
+
     private static EvaluationPlanningHostConfiguration LoadCore(string ownerDataDirectory,string fileName,
         Func<IReadOnlyDictionary<string,string>,bool> hasExactPins)
     {

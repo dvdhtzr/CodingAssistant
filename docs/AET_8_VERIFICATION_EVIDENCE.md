@@ -1029,3 +1029,57 @@ or functional verification of any generated application. The existing
 seven-receipt admission binding must still be upgraded to the complete
 chain before executable admission can be considered; the executable gate
 remains closed. No private receipt names or digests are inferred here.
+
+## #76 host-owned generated-source dispatch integration — November 29, 2026
+
+Branch `feature/aet8-host-generated-dispatch` (from `main` `eccd3f3`). This
+adds the production method that composes the single-use owner-lease admission
+with the native generated-source launcher, result ledger and independent
+cleanup, reusing the existing infrastructure without adding execution
+authority. It is Linux model-free only; it is **not** generated-source or
+Windows-host qualification, and it opens no execution gate.
+
+`PilotExecutionAdmissionStore.DispatchGeneratedCandidateAsync` composes
+`BeginNativeDispatch` (owner-lease admission, single-use reservation, launch
+claim, recovery identity) with candidate reconstruction, bounded native
+process I/O, transactional provenance-bound result persistence
+(`RecordObservedNativeResult`, requiring `archiveSha256` ==
+independently-observed `JournalSha256`) and independent cleanup observation
+(`ObserveNativeCleanupUnderLeaseAsync`). It **fails closed on every platform**:
+no admission can reach `Authorized` while `RequireExecutablePolicy` and
+`EvaluationExecutionAuthorizationStore.Authorize` stay closed, so
+`BeginNativeDispatch` throws (`PILOT_ADMISSION_NOT_AUTHORIZED` /
+`EVALUATION_*`) before any Windows lease, container create or process launch.
+No HTTP route, owner prompt or worker calls this seam; it is exercised only
+by model-free reflection tests.
+
+The native launch goes through a new, separately owner-pinned bridge
+`tools/m4/native_generated_dispatch_bridge.mjs`, loaded via the distinct
+`evaluation-native-dispatch-host.json` closure
+(`EvaluationPlanningHostConfiguration.LoadNativeDispatch`). The bridge
+reconstructs the exact reviewed candidate (identical inputs to the read-only
+transport preview) and hands it to `dispatchReviewedCandidate`, which
+reconstructs the reserved transport and then fails closed at
+`requireGeneratedExecutionGrant`
+(`EVALUATION_EXECUTION_ADAPTER_NOT_QUALIFIED`). No caller-supplied program,
+flag, boolean or environment variable can open the gate. `PilotWindowsJob`'s
+new `InvokeGeneratedDispatchAsync` runs only the pinned dispatch bridge under
+the Job Object; the frozen-control `StartFixed` allowlist is unchanged.
+
+**All three closed execution barriers are preserved and unchanged:**
+`PilotExecutionAdmissionStore.RequireExecutablePolicy` (double-closed),
+`EvaluationExecutionAuthorizationStore.Authorize`, and
+`requireGeneratedExecutionGrant` in `static_web_candidate_dispatch.mjs`.
+
+Model-free evidence (Linux, .NET 10.0.404, Node v22): `CodingAssistant.Api`
+builds clean under warnings-as-errors; Phase 2 model-free acceptance **PASS
+805 checks** (adds the orchestration fail-closed assertions);
+`test_m4_generated_zip_smoke.mjs` 96/96 (adds a bridge test that reconstructs
+the reviewed inputs, refuses nonlocal hosts and malformed requests, and
+surfaces the closed grant without executing generated source);
+`test_m4_native_exact_cleanup.mjs` 28/28. This is **not** owner-host Windows
+qualification, Linux CI, live-model or generated-source execution. Opening the
+executable policy is a separate owner decision under exact plan/version/hash;
+real Windows positive and negative runs and independent evidence remain
+required before any generated-source qualification. Preserve #92 scope,
+single-use consent, no auto-replay and independent cleanup evidence.
