@@ -54,7 +54,7 @@ jobs:
             --env OPENCODE_DISABLE_AUTOUPDATE=1 \
             --workdir /tmp \
             --entrypoint node codingassistant-m0-runtime:ci \
-            --input-type=module --eval "$(cat tests/m0_opencode_discovery_smoke.mjs)"
+            --input-type=module --eval "$(cat tests/m0/m0_opencode_discovery_smoke.mjs)"
       - name: Verify actual OpenCode OpenAI streaming request offline (no tools)
         run: |
           docker run --rm --network none --read-only \
@@ -68,7 +68,7 @@ jobs:
             --env OPENCODE_DISABLE_AUTOUPDATE=1 \
             --workdir /tmp \
             --entrypoint node codingassistant-m0-runtime:ci \
-            --input-type=module --eval "$(cat tests/m0_opencode_inference_smoke.mjs)"
+            --input-type=module --eval "$(cat tests/m0/m0_opencode_inference_smoke.mjs)"
       - name: Test disposable fixture copy and fixed child-process isolation (no agent)
         run: |
           set -eu
@@ -155,7 +155,7 @@ jobs:
             --volume "$tmp/workspace:/workspace:rw" \
             --env HOME=/tmp --workdir /workspace \
             --entrypoint node codingassistant-m0-runtime:ci \
-            --input-type=module --eval "$(cat tests/m0_opencode_edit_smoke.mjs)"
+            --input-type=module --eval "$(cat tests/m0/m0_opencode_edit_smoke.mjs)"
           sed 's/values.Summ()/values.Sum()/' \
             benchmarks/fixtures/02-build-repair/api/Program.cs | cmp - "$tmp/workspace/Program.cs"
           cmp benchmarks/fixtures/02-build-repair/api/Repair.csproj "$tmp/workspace/Repair.csproj"
@@ -181,12 +181,12 @@ jobs:
           echo "M0.13 real-model client and broker syntax PASS (no inference)"
       - name: M0.13 real broker, Unix socket and native OpenCode edit smoke (MOCK Qwen)
         run: |
-          python3 tests/m0_real_edit_socket_smoke.py --image codingassistant-m0-runtime:ci
+          python3 tests/m0/m0_real_edit_socket_smoke.py --image codingassistant-m0-runtime:ci
       - name: M0.14 prove each frozen qualification task is OS-isolated (NO MODEL)
         run: |
           node --check tools/m0/qualification_fixture_client.mjs
           python3 -m py_compile tools/m0/qualification_isolation_probe.py
-          python3 tests/m0_qualification_fixture_smoke.py --image codingassistant-m0-runtime:ci
+          python3 tests/m0/m0_qualification_fixture_smoke.py --image codingassistant-m0-runtime:ci
       - name: M0.15 build trusted offline full-stack acceptance image
         run: |
           docker build --pull=false --progress=plain \
@@ -197,18 +197,18 @@ jobs:
         run: |
           node --check tools/m0/qualification_acceptance_client.mjs
           python3 -m py_compile tools/m0/qualification_acceptance_probe.py
-          python3 tests/m0_qualification_acceptance_smoke.py \
+          python3 tests/m0/m0_qualification_acceptance_smoke.py \
             --image codingassistant-m0-qualification:ci
       - name: M0.16 OpenCode native writing through mocked Qwen on ALL frozen tasks
         run: |
           node --check tools/m0/isolated_qualification_writer.mjs
           python3 -m py_compile tools/m0/pinned_qualification.py tools/m0/real_qualification.py
-          python3 tests/m0_qualification_native_write_smoke.py \
+          python3 tests/m0/m0_qualification_native_write_smoke.py \
             --runtime-image codingassistant-m0-runtime:ci \
             --evaluation-image codingassistant-m0-qualification:ci
       - name: M0.17 reproduce API compiler failure and native OpenCode repair (MOCK Qwen)
         run: |
-          python3 tests/m0_qualification_compile_repair_smoke.py \
+          python3 tests/m0/m0_qualification_compile_repair_smoke.py \
             --runtime codingassistant-m0-runtime:ci \
             --evaluator codingassistant-m0-qualification:ci
       # The discovery contract exercises the actual OpenCode CLI against a

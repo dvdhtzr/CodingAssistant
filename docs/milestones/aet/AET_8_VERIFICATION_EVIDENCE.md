@@ -997,7 +997,7 @@ cleanup-only recovery before a pass. No generated input or grant route.
 The changed bridge must pass normal fixed I/O again before the new control.
 
 ~~~powershell
-node --test tests/test_m4_generated_zip_smoke.mjs
+node --test tests/m4/test_m4_generated_zip_smoke.mjs
 if ($LASTEXITCODE -eq 0) { dotnet run --project tests/CodingAssistant.Api.Smoke/CodingAssistant.Api.Smoke.csproj -- --pilot-job-fixed-io }
 if ($LASTEXITCODE -eq 0) { dotnet run --project tests/CodingAssistant.Api.Smoke/CodingAssistant.Api.Smoke.csproj -- --pilot-job-io-interruptions }
 ~~~
