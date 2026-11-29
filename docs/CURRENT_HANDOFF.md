@@ -44,7 +44,7 @@ deliberately-closed execution gate (AET-8).
 
 | Gate | What | Owner of the gate |
 | --- | --- | --- |
-| **G1** | AET-6 **live two-cycle convergence** (loop terminates; #210). Source-only; this is the "runs until complete" behavior. Model-free escalation/stall logic is green (`RepairProgressStore.Evaluate`, `RepairCycleCoordinator`). | owner-host + live local model |
+| **G1** | AET-6 **live two-cycle convergence** (loop terminates; #210). Source-only; this is the "runs until complete" behavior. Model-free escalation/stall logic is green (`RepairProgressStore.Evaluate`, `RepairCycleCoordinator`); the five tripwire assertions are owner-host qualified (PR #235). **Run procedure: [G1 live convergence runbook](qualification/G1_LIVE_CONVERGENCE_RUN.md).** | owner-host + live local model |
 | **G2** | `static-web` profile → `QUALIFIED` + `ExecutableViaRegistry` (capture pinned image digest + owner descriptor flip). Independent tests already gathered. | owner-host + owner approval |
 | **G3** | #76 adapter qualified on **generated** source: real Windows positive run + 10 adversarial negative runs. Narrow Calculation-Journal adapter impl+qualification owner-approved (Nov 27); activation **not**. | owner-host, positive AND negative |
 | **G4** | Owner lifts the two closed throws in `RequireExecutablePolicy` under exact plan/version/hash. | owner decision only |
