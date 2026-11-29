@@ -1,5 +1,77 @@
 # CodingAssistant — current project handoff
 
+## Checkpoint: November 29, 2026 — post-reorg handoff baseline (read first)
+
+This is the authoritative entry point. The sections below it are retained
+history and may name pre-merge branches/commits; where they conflict with this
+checkpoint on repository state, this checkpoint wins. It redefines no milestone
+and opens no gate.
+
+- **`main` tip:** `69d97c5`. CI green: *M0 Model-Free Checks* run #2052 **success**,
+  *AET-8 real trusted sandbox regression* #50 **success**, plus the runtime-image
+  and static-acceptance workflows green. Each gate is green at its latest
+  path-triggered run (CI is path-scoped since #229).
+- **Structure-only reorg (Phases A–D) merged and owner-host QUALIFIED.** Owner
+  `Test-CodingAssistant.ps1 -Full` → **WINDOWS_FULL_PASS (144.74s)** at the reorg
+  tip. Code now lives in domain subfolders (`src/CodingAssistant.Api/<Domain>/`),
+  `components/ lib/ styles/` (Web), grouped `docs/`, and `tests/{m0..m4}/`.
+  Milestone identifiers (`tools/m0–m4`, `test_mN_*`, `M0_*`/`AET_N_*`) preserved.
+  See [REORG_PLAN.md](REORG_PLAN.md). Behavior-neutral; no gate opened.
+- **Model-free baseline reproduced this session (Linux, cloud):**
+  `python3 -m unittest discover -s tests` → **425 pass / 2 skipped**;
+  the 9 ps1 Node suites (`tests/m1`, `tests/m4`) via `node --test` → **204 pass / 0 fail**.
+  No `dotnet`/Windows/live-model here, so the .NET smoke and browser suites and
+  all live/owner-host qualification remain owner-host gates.
+- **Branch reality reconciled.** `feature/autonomous-engineering-team` (`b24ecb6`)
+  is **fully merged into `main`** (main is 148 commits ahead); **`main` is the
+  authoritative branch carrying the full AET stack.** The "isolated branch / do
+  not merge into main" language in older notes (incl. the AET-11 runbook header)
+  describes the historical *pre-merge* state and no longer constrains `main`; the
+  binding rule that still holds is: **do not merge *unqualified live-acceptance or
+  execution-promotion* work without explicit owner authorization.**
+
+### Roadmap position (see [tracker](AET_PROGRESS.md) and [acceptance audit](AET_ACCEPTANCE_AUDIT.md))
+
+AET-0..AET-5 and AET-7 exist as implemented baselines; **AET-6** (autonomous
+collaboration + repair) and **AET-8** (qualified build / functional verification)
+are the active frontier; AET-9/10/11 not passed. Of the 20 mandatory scenarios:
+**7 full model-free passes** (6, 10, 11, 12, 13, 16, 19), **13 model-free partial**,
+**0 full acceptance passes**. Every partial collapses to the same gates:
+live-model collaboration (AET-6/AET-11) + owner-host Windows runtime, plus the
+deliberately-closed execution gate (AET-8).
+
+### Critical path to a usable, self-completing product (strict sequence)
+
+| Gate | What | Owner of the gate |
+| --- | --- | --- |
+| **G1** | AET-6 **live two-cycle convergence** (loop terminates; #210). Source-only; this is the "runs until complete" behavior. Model-free escalation/stall logic is green (`RepairProgressStore.Evaluate`, `RepairCycleCoordinator`). | owner-host + live local model |
+| **G2** | `static-web` profile → `QUALIFIED` + `ExecutableViaRegistry` (capture pinned image digest + owner descriptor flip). Independent tests already gathered. | owner-host + owner approval |
+| **G3** | #76 adapter qualified on **generated** source: real Windows positive run + 10 adversarial negative runs. Narrow Calculation-Journal adapter impl+qualification owner-approved (Nov 27); activation **not**. | owner-host, positive AND negative |
+| **G4** | Owner lifts the two closed throws in `RequireExecutablePolicy` under exact plan/version/hash. | owner decision only |
+| **G5** | First end-to-end slice: Calculation Journal generate→review→repair→`VERIFIED`→delivery-gate-honored (AET-11 live + AET-10). | owner-host + live model |
+
+See [EXECUTION_PROMOTION_REQUIREMENTS.md](EXECUTION_PROMOTION_REQUIREMENTS.md) and
+[AET-11 runbook](milestones/aet/AET_11_OWNER_HOST_QUALIFICATION.md) for the exact
+requirements behind G2–G5. **None can be qualified in a Linux/CI session.**
+
+### Exact next action
+
+Owner decision between: **(a)** schedule the G1 live two-cycle convergence run on
+the Windows host (source-only, opens no gate), or **(b)** author/verify the narrow
+G3 generated-source adapter code + its model-free fixtures where `dotnet` runs
+(owner host or a dotnet-capable session). Both are source-only and need no
+execution-gate change. Update [AET_PROGRESS.md](AET_PROGRESS.md) in the same PR as
+any substantive progress. Work on a `claude/` branch; open a PR; do not merge.
+
+### Loose ends (owner UI action; cloud safety classifier blocks `git push --delete`)
+
+- Delete merged branch `claude/inspiring-cannon-beid8g` (PR #232, reorg).
+- `feature/autonomous-engineering-team` (`b24ecb6`) is merged into `main` and can
+  be deleted. ~90 other stale merged `feat/*`, `cleanup/*`, `docs/*`, `feature/*`
+  branches can be pruned when convenient.
+
+---
+
 ## AET-8.3 continuation record (November 28, 2026)
 
 Live tracker: [issue #216 — [AET] AET-8.3 Native Dispatch Integration and Qualification](https://github.com/dvdhtzr/CodingAssistant/issues/216). This section is the authoritative continuation state for AET-8.3 and supersedes older notes for that milestone only.
