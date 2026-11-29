@@ -76,6 +76,24 @@ session; it redefines no milestone and opens no gate.
 - **Loose ends (owner UI):** delete merged `claude/inspiring-cannon-beid8g`
   (PR #232) and `feature/autonomous-engineering-team` (`b24ecb6`, merged); ~90
   other stale merged branches may be pruned when convenient.
+- **G1 de-risk — convergence tripwire fixtures added (model-free, owner-host
+  compile pending).** Five direct unit assertions on the pure
+  `RepairProgressStore.Evaluate` decision table added to
+  `tests/CodingAssistant.Phase2.Smoke/Program.cs` (in the existing convergence
+  block), covering the boundaries a live AET-6 run depends on and that were not
+  previously asserted directly: (1) empty history → `NO_REPAIR_HISTORY`, no
+  escalation; (2) a single recurring unresolved finding does **not** escalate
+  before a second consecutive cycle (no premature escalation); (3) an
+  independently resolved finding clears the stall even when the excerpt recurs
+  (termination path); (4) a recurring finding with an empty stalled-issue set
+  does not escalate; (5) a non-recurring cycle between recurrences resets the
+  consecutive-stall window. These are additive test-only assertions; no product
+  code changed and the double-closed execution gate is untouched. **Authored in
+  the cloud (no `dotnet` here) — they require the owner-host
+  `Test-CodingAssistant.ps1 -Full` (or a dotnet session) to compile under
+  warnings-as-errors and run; not GREEN until that passes.** If any assertion
+  fails to compile or run, it is caught immediately by the Phase 2 gate and is
+  test-only (no behavior change can ship).
 
 ## Acceptance tracking
 

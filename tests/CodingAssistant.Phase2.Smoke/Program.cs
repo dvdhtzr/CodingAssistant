@@ -5025,6 +5025,31 @@ try
     Check(RepairProgressStore.Evaluate("run-2",aetProgressAttempts.Take(2).Select(x=>x with {
         IndependentStaticResolution=false,RecurringExactFinding=true}).ToArray(),["fixture-issue"])
         .Reason=="RECURRING_UNRESOLVED_FINDING","consecutive identical unresolved concern requires changed strategy");
+    // Convergence tripwire guards for the live AET-6 run: the deterministic
+    // stall detector must escalate on genuine two-cycle non-convergence, yet
+    // never escalate at cold start, before a second consecutive recurrence,
+    // after an independent resolution, or without an actually stalled issue id.
+    var aetNoHistory=RepairProgressStore.Evaluate("run-0",Array.Empty<RepairProgressAttempt>(),[]);
+    Check(!aetNoHistory.StrategyChangeRequired && aetNoHistory.Reason=="NO_REPAIR_HISTORY",
+        "no repair history cannot force a strategy change");
+    Check(!RepairProgressStore.Evaluate("run-1",aetProgressAttempts.Take(1).Select(x=>x with {
+        IndependentStaticResolution=false,RecurringExactFinding=true}).ToArray(),["fixture-issue"])
+        .StrategyChangeRequired,
+        "a single recurring unresolved finding does not escalate before a second consecutive cycle");
+    Check(!RepairProgressStore.Evaluate("run-2",aetProgressAttempts.Take(2).Select(x=>x with {
+        IndependentStaticResolution=true,RecurringExactFinding=true}).ToArray(),["fixture-issue"])
+        .StrategyChangeRequired,
+        "an independently resolved finding clears the stall even when the excerpt recurs");
+    Check(!RepairProgressStore.Evaluate("run-2",aetProgressAttempts.Take(2).Select(x=>x with {
+        IndependentStaticResolution=false,RecurringExactFinding=true}).ToArray(),[])
+        .StrategyChangeRequired,
+        "a recurring unresolved finding with no stalled issue id does not force a strategy change");
+    Check(!RepairProgressStore.Evaluate("run-3",new[]{
+        aetProgressAttempts[0] with {IndependentStaticResolution=false,RecurringExactFinding=true},
+        aetProgressAttempts[1] with {IndependentStaticResolution=false,RecurringExactFinding=false},
+        aetProgressAttempts[2] with {IndependentStaticResolution=false,RecurringExactFinding=true}},
+        ["fixture-issue"]).StrategyChangeRequired,
+        "a non-recurring cycle between recurrences resets the consecutive-stall window");
     var aetActualProgress=new RepairProgressStore(tasks).Read(taskBound.Id,aetLeadRepairResult!.Engineering.Job.Id);
     Check(aetActualProgress.Attempts.Count==1 && aetActualProgress.Attempts[0].CycleId==aetLeadCycleId &&
         aetActualProgress.Attempts[0].OriginalRunId==resumedRunId,
