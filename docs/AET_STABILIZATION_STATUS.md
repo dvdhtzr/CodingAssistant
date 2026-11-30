@@ -110,3 +110,29 @@ Next action: complete operation inventory and transactional state-transition aud
 - ee9d7bb78bb56273511d4791f9e823db9be674ca adds four assertions: interleaved observation and malformed-output budgets, provider exhaustion and diagnostic categories, unavailability without retry, and host observation failure without model retry. Existing exact-edit, numbered-line, scope and provenance fixtures retained. GitHub confirms exactly three changed files, three commits ahead of the 870-check baseline, and PR #241 remains stacked on #239. New code and fixtures not compiled or executed here.
 - Owner-host checkpoint: git fetch origin; git switch feature/aet-stabilization-r1; git merge --ff-only origin/feature/aet-stabilization-r1; git rev-parse HEAD (expect ee9d7bb78bb56273511d4791f9e823db9be674ca); dotnet run --project tests/CodingAssistant.Phase2.Smoke/CodingAssistant.Phase2.Smoke.csproj (expected 874 checks). Capture elapsed time if practical. Targeted checkpoint for the sole source-writing role before remaining planning/discovery migrations; defer Full Windows regression until the combined R1 milestone unless targeted failure warrants it.
 - Next after targeted pass: Technical Lead implementation planning, Solution Architect recommendation, Product Owner interview and specification, capability-aware contract reconciliation, then comprehensive R1 regression. R2 remains pending; no main merge or gate promotion authorized.
+
+
+## R1 checkpoint — Software Engineer validated; remaining planning/discovery migrations
+
+- Owner reported `PHASE 2 MODEL-FREE ACCEPTANCE: PASS 874 checks` after the requested Software Engineer checkpoint (expected HEAD ee9d7bb78bb56273511d4791f9e823db9be674ca; exact local SHA and elapsed time not separately reported). Targeted owner-host evidence only; prior Full Windows baseline remains 862 checks / 1859.02s.
+- PR #241 remains stacked on #239. 155aae4d19b60c0b2b2c7f07a562407a730c6d28 adds parser-only retry eligibility and the attempt ordinal in the existing per-attempt context. ef042dd4ab8340e4be56ff7108247551efeca39e migrates Technical Lead implementation planning (three parser attempts), Solution Architect recommendation (one invocation, no retry), Product Owner interview (two parser attempts with deterministic second repetition fallback), and specification drafting (two attempts on rejected/truncated output, including provider failures; thinking-only remains terminal). Exact validators, model identity, skill admission, approved choices, interview history and correction prompts retained. No persistence or authority change. f4dd6a3fd1d1b25c471666af96a3990b1fac9f2d adds six model-free assertions: planning/interview provider failure not retried, interview parser correction, architecture single-attempt failure, pre-invocation cancellation, unchanged transport format mapping. Existing successful multi-choice/repetition/draft/plan/skill fixtures retained. Compare confirms three commits and three files changed since the 874-check baseline. No compilation or execution performed here.
+
+### R1 contract/capability reconciliation
+
+All eleven core operations inventoried in R0 now use shared response infrastructure; generation and repair have separate operation identifiers (12 identifiers total). Direct legacy transports remain outside the AET migration. No new native schema enforcement is asserted or enabled. Current configured formats and host acceptance remain:
+
+| Operation | Provider format | Maximum response attempts / eligibility |
+|---|---|---|
+| Product Owner interview | Existing explicit interview schema | 2; parser rejection/repetition only; deterministic fallback on second repetition |
+| Product Owner specification | No JSON format; Markdown contract | 2; rejected/truncated provider or parser |
+| Solution Architect recommendation | Generic JSON | 1; no retry |
+| Technical Lead implementation planning | Generic JSON | 3; parser rejection only |
+| Technical Lead coordination | Generic JSON | 2; MODEL_OUTPUT_REJECTED only |
+| Software Engineer generation / repair | Generic JSON | 3; rejected/truncated/thinking-only; two separate Atlas observations; exact repair alternatives preserved |
+| Independent Lead and QA file review | Generic JSON | 3; operation-specific rejected/truncated/thinking-only handling; separate Atlas observation budgets |
+| Original-finding recheck | Originating reviewer generic JSON | 2; rejected/truncated/thinking-only |
+| Root-cause investigation / independent review | Corresponding TL/Lead generic JSON | 3 each; existing rejection policies and refinement/aggregate constraints |
+
+The configured wire-format regression is model-free, not a native capability probe. Existing strict host parsers remain authoritative. A single rigid schema must not eliminate valid repair, inspection, or interview fallback alternatives. R3 must qualify exact selected local model/digest, schema support, semantic acceptance and latency before enabling any stronger operation-specific provider schemas; no automatic model substitution or fallback. This closes the R1 source-level format reconciliation subject to the pending regression, not R3 capability qualification.
+
+- Next owner-host integration checkpoint: git fetch origin; git switch feature/aet-stabilization-r1; git merge --ff-only origin/feature/aet-stabilization-r1; git rev-parse HEAD (expect f4dd6a3fd1d1b25c471666af96a3990b1fac9f2d); dotnet run --project tests/CodingAssistant.Phase2.Smoke/CodingAssistant.Phase2.Smoke.csproj (expected 880 checks). If green, run .\\Test-CodingAssistant.ps1 -Full and capture actual elapsed time/report. Do not run Full if targeted smoke fails. R1 implementation and source-level reconciliation complete pending validation; do not mark R1 passed until both results are assessed. No main merges, CI triggers, live-model runs, or execution gate promotions. Next R2 original-finding recheck durable logical action/attempt recovery, only after regression acceptance.
