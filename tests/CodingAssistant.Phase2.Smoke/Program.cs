@@ -5689,6 +5689,8 @@ try
         new StartRepairCycleRequest(aetCollabProposal.Id,"REPAIR "+aetCollabProposal.SourceSha256,
             [new RepairSelection("app.js",0)],Guid.NewGuid().ToString("N"))))
         Check(aetBadContinuation.StatusCode==HttpStatusCode.NotFound,"unknown collaboration cannot attach repair continuation");
+    // R2: fault after durable recheck claim but before an assessment commits.
+    aetIssueVerifier.FailNextRecheck=true;
     string aetCollabCycleId;
     using(var aetCollabRepair=await Post(client,latestRepairPath,
         new StartRepairCycleRequest(aetCollabProposal.Id,"REPAIR "+aetCollabProposal.SourceSha256,
@@ -5705,11 +5707,68 @@ try
         if(aetContinued?.Job.Id!=aetCollabId && aetContinued?.Job.State!="Running")break;
         await Task.Delay(25);
     }
+    Check(aetContinued?.Job.State=="Interrupted" && aetContinued.Job.Reason=="RECHECK_RETRY_AVAILABLE" &&
+        aetContinued.Steps.Select(x=>x.Action).SequenceEqual(["ReviewCode","RecheckIssue"]) &&
+        aetContinued.Steps[0].ReferenceId is not null && aetContinued.Steps[1].ReferenceId is null,
+        "R2 transient recheck failure preserves the exact unlinked action and completed independent review");
+    var r2Stopped=aetContinued!;
+    var r2Step=r2Stopped.Steps[1];
+    var r2ReviewId=r2Stopped.Steps[0].ReferenceId;
+    var r2Request=new StartCollaborationRequest(r2Stopped.Job.RunId,r2Stopped.Job.SourceSha256,
+        r2Stopped.Job.PlanSha256,r2Stopped.Job.PolicyRevision,r2Stopped.Job.PolicySha256);
+    using(var r2Db=tasks.Open())
+        Check(TaskStore.Scalar(r2Db,null,"""
+            SELECT CAST(attempts AS TEXT) FROM engineering_recheck_actions
+            WHERE collaboration_id=@id AND sequence=@seq AND state='Interrupted' AND claim_id IS NULL
+                AND receipt_id IS NULL AND error_code='LOCAL_MODEL_UNAVAILABLE'
+            """,("@id",r2Stopped.Job.Id),("@seq",r2Step.Sequence))=="1",
+            "R2 persists the consumed attempt without fabricating a receipt");
+    Check(aetCollabStore.Preview(taskBound.Id).CanResume && !aetCollabStore.Preview(taskBound.Id).CanStart,
+        "R2 offers exact resume rather than a fresh decision session");
+    RejectMessage(()=>aetCollabStore.Start(taskBound.Id,r2Request,r2Stopped.Job.Model),"RECHECK_PENDING");
+    RejectMessage(()=>aetCollabStore.Resume(taskBound.Id,r2Stopped.Job.Id,r2Request with {SourceSha256=new string('0',64)}),
+        "RESUME_NOT_AVAILABLE");
+    // A changed configured reviewer model cannot silently replace the pinned model.
+    var r2Settings=new AgentRoleModelSettings(tasks);
+    var r2OriginalModel=r2Settings.Read(taskBound.Id,r2Stopped.Job.Model)
+        .Single(x=>x.Role=="LeadSoftwareEngineer");
+    r2Settings.Set(taskBound.Id,"LeadSoftwareEngineer","qwen3:30b",r2Stopped.Job.Model);
+    RejectMessage(()=>aetCollabStore.Resume(taskBound.Id,r2Stopped.Job.Id,r2Request),"RECHECK_BINDING_CHANGED");
+    r2Settings.Set(taskBound.Id,"LeadSoftwareEngineer",r2OriginalModel.Overridden?r2OriginalModel.Model:null,r2Stopped.Job.Model);
+    // Exercise actual startup reconciliation while the action is already
+    // interrupted: it must be idempotent and retain the response count.
+    aetCollabStore.Recover();aetCollabStore.Recover();
+    var r2LeadCalls=aetCollaborationLead.Calls;
+    bool r2Resumed=false;
+    for(var r2Try=0;r2Try<40;r2Try++)
+    {
+        using var r2Response=await Post(client,aetCollabPath+"/"+r2Stopped.Job.Id+"/resume",r2Request);
+        if(r2Response.StatusCode==HttpStatusCode.Accepted){r2Resumed=true;break;}
+        if(r2Response.StatusCode!=HttpStatusCode.Conflict)break;
+        await Task.Delay(25);
+    }
+    Check(r2Resumed,"R2 owner resumes the same admitted recheck after transient failure");
+    for(var aetAttempt=0;aetAttempt<320;aetAttempt++)
+    {
+        aetContinued=aetCollabStore.Latest(taskBound.Id);
+        if(aetContinued?.Job.Id==r2Stopped.Job.Id && aetContinued.Job.State!="Running")break;
+        await Task.Delay(25);
+    }
+    using(var r2Db=tasks.Open())
+        Check(TaskStore.Scalar(r2Db,null,"""
+            SELECT receipt_id FROM engineering_recheck_actions
+            WHERE collaboration_id=@id AND sequence=@seq AND state='Succeeded' AND attempts=2 AND claim_id IS NULL
+            """,("@id",r2Stopped.Job.Id),("@seq",r2Step.Sequence))==aetContinued?.Steps[1].ReferenceId &&
+            aetContinued?.Steps[1].ReferenceId is not null,
+            "R2 success atomically links the original action and real receipt within the persisted two-attempt budget");
+    Check(aetContinued?.Job.Id==r2Stopped.Job.Id && aetContinued.Steps[0].ReferenceId==r2ReviewId &&
+        aetCollaborationLead.Calls==r2LeadCalls+2,
+        "R2 exact resume does not repeat the independent review or ask the TL to rediscover the recheck");
     var aetContinuedCycle=new RepairCycleStore(tasks,engineeringStore,reviewStore,repairProposal).Get(taskBound.Id,aetCollabCycleId);
     Check(aetContinued?.Job.State=="AwaitingOwner" && aetContinued.Job.Id!=aetCollabId &&
         aetContinued.Job.RunId==aetContinuedCycle.Engineering.Job.Id &&
         aetContinued.Job.SourceSha256!=aetCollabRequest.SourceSha256 &&
-        aetContinued.Steps.Select(s=>s.Action).SequenceEqual(["ReviewCode","RecheckIssue","ClassifyIssue","RequestOwnerRepair"]) &&
+        aetContinued.Steps.Select(s=>s.Action).SequenceEqual(["ReviewCode","RecheckIssue","ResumeInterrupted","ClassifyIssue","RequestOwnerRepair"]) &&
         aetContinuedCycle.Cycle.State=="Generated" &&
         qaModel.ReviewedFiles.Count==10,
         "owner-approved repair automatically returns to independent lead review and specific recheck of new source; blocking finding prevents QA");
@@ -7814,9 +7873,15 @@ sealed class AetLeadReviewFixture : ILeadSourceReviewer
 sealed class AetIssueVerifierFixture : IEngineeringIssueVerifier
 {
     public bool RoutineMode { get; set; }
+    public bool FailNextRecheck { get; set; }
     public Task<IssueVerificationAssessment> VerifyAsync(IssueVerificationInput input,string model,CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
+        if(FailNextRecheck)
+        {
+            FailNextRecheck=false;
+            throw new StoreFailure("LOCAL_MODEL_UNAVAILABLE");
+        }
         if(RoutineMode)
         {
             var excerpt=input.Issue.Origin=="QaEngineer"?"console.log('routine-fixed-two')":"console.log('routine-fixed-one')";
