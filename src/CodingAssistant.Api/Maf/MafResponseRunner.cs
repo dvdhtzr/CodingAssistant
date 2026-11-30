@@ -4,7 +4,8 @@ namespace CodingAssistant.Api;
 // or transport purpose. Add identifiers only when a contract is migrated.
 internal enum MafResponseOperation
 {
-    IndependentFindingRecheck
+    IndependentFindingRecheck,
+    IndependentLeadFileReview
 }
 
 internal enum MafResponsePhase
@@ -39,22 +40,32 @@ internal static class MafResponseRunner
         Func<string,bool> canRetry,
         Action<MafResponseRejection> onRejected,
         Action<MafResponseRejection> prepareRetry,
-        CancellationToken token)
+        CancellationToken token,Func<string?,bool>? handleIntermediate=null)
     {
         if(maximumAttempts<1)throw new ArgumentOutOfRangeException(nameof(maximumAttempts));
-        for(var attempt=1;;attempt++)
+        for(var attempt=1;;)
         {
             token.ThrowIfCancellationRequested();
             var context=new MafResponseAttemptContext();
             var phase=MafResponsePhase.Provider;
+            var retryableOutput=true;
             try
             {
                 var raw=await invoke(token);
                 token.ThrowIfCancellationRequested();
+                // Intermediate responses are admitted by the caller and have
+                // their own bounded budget. Host inspection/processing failures
+                // are never treated as malformed output.
+                if(handleIntermediate is not null)
+                {
+                    retryableOutput=false;
+                    if(handleIntermediate(raw))continue;
+                    retryableOutput=true;
+                }
                 phase=MafResponsePhase.Parser;
                 return parse(raw,context);
             }
-            catch(StoreFailure error) when(canRetry(error.Code))
+            catch(StoreFailure error) when(retryableOutput && canRetry(error.Code))
             {
                 var rejection=new MafResponseRejection(operation,phase,attempt,
                     maximumAttempts,error.Code,context.Category,context.EvidenceLine);
@@ -62,6 +73,7 @@ internal static class MafResponseRunner
                 token.ThrowIfCancellationRequested();
                 if(attempt>=maximumAttempts)throw;
                 prepareRetry(rejection);
+                attempt++;
             }
         }
     }

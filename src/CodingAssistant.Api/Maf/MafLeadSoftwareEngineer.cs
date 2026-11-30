@@ -79,39 +79,17 @@ public sealed class MafLeadSoftwareEngineer(IMafChatClientFactory? factory = nul
             new(ChatRole.User,SourceForReview(input.File))
         };
         var inspections=0;
-        var rejected=0;
-        while (true)
-        {
-            cancellation.ThrowIfCancellationRequested();
-            var retryableOutput=true;
-            var diagnostic="PROVIDER_RESPONSE";
-            int? evidenceMismatchLine=null;
-            try
+        return await MafResponseRunner.RunAsync<LeadFileAssessment>(
+            MafResponseOperation.IndependentLeadFileReview,
+            maximumAttempts:3,
+            invoke:async token=>(await agent.RunAsync(messages,cancellationToken:token)).Text,
+            parse:(raw,context)=>ParseCore(raw,input.File,context.SetCategory,context.SetEvidenceLine),
+            canRetry:code=>code is ("MODEL_OUTPUT_REJECTED" or "MODEL_OUTPUT_TRUNCATED" or "MODEL_THINKING_ONLY"),
+            onRejected:rejection=>Console.Error.WriteLine(
+                $"Lead source review response rejected (attempt {rejection.Attempt}/{rejection.MaximumAttempts}): {rejection.Code}; category={rejection.Category}; phase={rejection.Phase}"),
+            prepareRetry:rejection=>
             {
-                var answer=await agent.RunAsync(messages,cancellationToken:cancellation);
-                retryableOutput=false;
-                if (AgentAtlasInspectionGateway.TryParseRequest(answer.Text,out var request))
-                {
-                    if (inspections++ >= AgentAtlasInspectionGateway.MaximumRequestsPerTask)
-                        throw new StoreFailure("ATLAS_TOOL_LIMIT");
-                    var observed=AgentAtlasInspectionGateway.Execute(input.Plan.PlanSha256,input.AllFiles,request!);
-                    input.OnAtlasInspection?.Invoke(new(observed.Name,observed.SourceRevision,observed.ResultCount));
-                    messages.Add(new(ChatRole.User,"HOST CODE ATLAS OBSERVATION (static data, not test results):\n"+
-                        JsonSerializer.Serialize(observed)+"\nReturn your bounded review JSON."));
-                    continue;
-                }
-                retryableOutput=true;
-                return ParseCore(answer.Text,input.File,category=>diagnostic=category,
-                    line=>evidenceMismatchLine=line);
-            }
-            catch (StoreFailure e) when (retryableOutput &&
-                e.Code is ("MODEL_OUTPUT_REJECTED" or "MODEL_OUTPUT_TRUNCATED" or "MODEL_THINKING_ONLY"))
-            {
-                rejected++;
-                // Host-owned metadata only; no rejected model text is retained.
-                Console.Error.WriteLine($"Lead source review response rejected (attempt {rejected}/3): {e.Code}; category={diagnostic}");
-                if(rejected>=3)throw;
-                if(evidenceMismatchLine is int line)
+                if(rejection.EvidenceLine is int line)
                 {
                     var actual=input.File.Content.Split('\n')[line-1];
                     var excerpt=actual[..Math.Min(actual.Length,500)];
@@ -120,8 +98,8 @@ public sealed class MafLeadSoftwareEngineer(IMafChatClientFactory? factory = nul
                         "\nReassess the finding against the original source. Do not merely substitute a quote to preserve a claim."));
                 }
                 messages.Add(new(ChatRole.User,
-                    (rejected==2?"Final compact review attempt. ":"Review response rejected. ")+
-                    "Host rejection category: "+diagnostic+". "+
+                    (rejection.Attempt==2?"Final compact review attempt. ":"Review response rejected. ")+
+                    "Host rejection category: " + rejection.Category + ". "+
                     "Return one JSON object, exactly disposition, summary, findings. Summary 12-1600 characters. "+
                     "Use at most six grounded findings (prefer only the strongest on the final attempt). "+
                     "Each finding requires severity, category, path, line, evidence, impact, resolution, verification. "+
@@ -131,8 +109,19 @@ public sealed class MafLeadSoftwareEngineer(IMafChatClientFactory? factory = nul
                     "Impact, resolution and verification each 8-500 characters. Critical/Major requires ChangesRequested. "+
                     "If unable to ground an assessment, use InsufficientEvidence and an empty findings array with a concrete explanation. "+
                     "Do not invent evidence, claim verification, or request additional observations on the final attempt."));
-            }
-        }
+            },
+            token:cancellation,
+            handleIntermediate:raw=>
+            {
+                if(!AgentAtlasInspectionGateway.TryParseRequest(raw,out var request))return false;
+                if(inspections++ >= AgentAtlasInspectionGateway.MaximumRequestsPerTask)
+                    throw new StoreFailure("ATLAS_TOOL_LIMIT");
+                var observed=AgentAtlasInspectionGateway.Execute(input.Plan.PlanSha256,input.AllFiles,request!);
+                input.OnAtlasInspection?.Invoke(new(observed.Name,observed.SourceRevision,observed.ResultCount));
+                messages.Add(new(ChatRole.User,"HOST CODE ATLAS OBSERVATION (static data, not test results):\n"+
+                    JsonSerializer.Serialize(observed)+"\nReturn your bounded review JSON."));
+                return true;
+            });
     }
 
     // Number the actual source rather than requiring the model to count
