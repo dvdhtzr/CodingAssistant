@@ -54,12 +54,14 @@ internal static class MafResponseRunner
         CancellationToken token,Func<string?,bool>? handleIntermediate=null,
         Func<string?,bool>? classifyIntermediate=null,
         Func<MafResponseRejection,StoreFailure>? exhaustedFailure=null,
-        bool parserOnlyRetry=false)
+        bool parserOnlyRetry=false,Action? beforeAttempt=null)
     {
         if(maximumAttempts<1)throw new ArgumentOutOfRangeException(nameof(maximumAttempts));
         for(var attempt=1;;)
         {
             token.ThrowIfCancellationRequested();
+            // Durable host admission runs before inference, outside the response retry catch.
+            beforeAttempt?.Invoke();
             var context=new MafResponseAttemptContext { Attempt=attempt };
             var phase=MafResponsePhase.Provider;
             var retryableOutput=true;
