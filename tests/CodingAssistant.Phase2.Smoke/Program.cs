@@ -5755,6 +5755,71 @@ try
             WHERE collaboration_id=@id AND sequence=@seq AND state='Interrupted' AND claim_id IS NULL
             """,("@id",r2Stopped.Job.Id),("@seq",r2Step.Sequence))=="1",
             "R2 startup reconciliation preserves the remaining budget and invalidates the old claim");
+    // Negative and post-commit fault cases use independent private DB copies
+    // of this exact admitted action; never mutate the primary fixture history.
+    TaskStore R2Copy(string suffix)
+    {
+        var copy=new TaskStore(Path.Combine(root,"r2-"+suffix));
+        using var source=tasks.Open();
+        using var destination=copy.Open();
+        source.BackupDatabase(destination);
+        return copy;
+    }
+    var r2CancelledTasks=R2Copy("cancelled");
+    var r2CancelledStore=new CollaborationStore(r2CancelledTasks);
+    r2CancelledStore.Resume(taskBound.Id,r2Stopped.Job.Id,r2Request);
+    var r2CancelledVerification=new IssueVerificationStore(r2CancelledTasks);
+    var r2CancelledClaim=r2CancelledVerification.ClaimAction(taskBound.Id,r2Admission,r2VerificationRequest);
+    r2CancelledVerification.BeginAttempt(taskBound.Id,r2CancelledClaim);
+    r2CancelledStore.CancelPendingRecheck(taskBound.Id,r2Stopped.Job.Id);
+    using(var r2Db=r2CancelledTasks.Open())
+        Check(TaskStore.Scalar(r2Db,null,"""
+            SELECT state FROM engineering_recheck_actions WHERE collaboration_id=@id AND sequence=@seq
+            AND claim_id IS NULL AND receipt_id IS NULL AND error_code='OWNER_CANCELLED'
+            """,("@id",r2Stopped.Job.Id),("@seq",r2Step.Sequence))=="Cancelled" &&
+            !r2CancelledStore.Preview(taskBound.Id).CanResume,
+            "R2 explicit cancellation invalidates an active claim and cannot be resumed");
+    RejectMessage(()=>r2CancelledStore.Resume(taskBound.Id,r2Stopped.Job.Id,r2Request),"RESUME_NOT_AVAILABLE");
+    RejectMessage(()=>r2CancelledVerification.RecordClaim(taskBound.Id,r2CancelledClaim,
+        new IssueVerificationAssessment("InsufficientEvidence","A cancelled result must not be recorded.",null,null,null)),
+        "INVALID_STATE");
+
+    var r2ExhaustedTasks=R2Copy("exhausted");
+    var r2ExhaustedStore=new CollaborationStore(r2ExhaustedTasks);
+    r2ExhaustedStore.Resume(taskBound.Id,r2Stopped.Job.Id,r2Request);
+    var r2ExhaustedVerification=new IssueVerificationStore(r2ExhaustedTasks);
+    var r2ExhaustedClaim=r2ExhaustedVerification.ClaimAction(taskBound.Id,r2Admission,r2VerificationRequest);
+    r2ExhaustedVerification.BeginAttempt(taskBound.Id,r2ExhaustedClaim);
+    r2ExhaustedStore.Recover();
+    Check(!r2ExhaustedStore.Preview(taskBound.Id).CanResume,
+        "R2 process loss after reserving the final attempt cannot reset the budget");
+    RejectMessage(()=>r2ExhaustedStore.Resume(taskBound.Id,r2Stopped.Job.Id,r2Request),"RESUME_NOT_AVAILABLE");
+
+    var r2LegacyTasks=R2Copy("legacy");
+    using(var r2Db=r2LegacyTasks.Open())
+        TaskStore.Execute(r2Db,null,"DELETE FROM engineering_recheck_actions WHERE collaboration_id=@id AND sequence=@seq",
+            ("@id",r2Stopped.Job.Id),("@seq",r2Step.Sequence));
+    var r2LegacyStore=new CollaborationStore(r2LegacyTasks);
+    Check(!r2LegacyStore.Preview(taskBound.Id).CanResume && !r2LegacyStore.Preview(taskBound.Id).CanStart,
+        "R2 legacy unbound intent is not silently assigned a fresh budget");
+    RejectMessage(()=>r2LegacyStore.Resume(taskBound.Id,r2Stopped.Job.Id,r2Request),"RESUME_NOT_AVAILABLE");
+
+    var r2CommittedTasks=R2Copy("committed");
+    var r2CommittedStore=new CollaborationStore(r2CommittedTasks);
+    r2CommittedStore.Resume(taskBound.Id,r2Stopped.Job.Id,r2Request);
+    var r2CommittedVerification=new IssueVerificationStore(r2CommittedTasks);
+    var r2CommittedClaim=r2CommittedVerification.ClaimAction(taskBound.Id,r2Admission,r2VerificationRequest);
+    r2CommittedVerification.BeginAttempt(taskBound.Id,r2CommittedClaim);
+    var r2CommittedAssessment=await aetIssueVerifier.VerifyAsync(r2CommittedClaim.Input,r2CommittedClaim.Model,CancellationToken.None);
+    var r2CommittedReceipt=r2CommittedVerification.RecordClaim(taskBound.Id,r2CommittedClaim,r2CommittedAssessment);
+    r2CommittedStore.Recover();
+    r2CommittedStore.Resume(taskBound.Id,r2Stopped.Job.Id,r2Request);
+    var r2CommittedInput=r2CommittedStore.Prepare(taskBound.Id,r2Stopped.Job.Id);
+    Check(r2CommittedInput.Steps[1].ReferenceId==r2CommittedReceipt.Id &&
+        !r2CommittedInput.AllowedActions.Contains("RecheckIssue"),
+        "R2 restart after atomic receipt commit preserves success and never rediscovers the completed recheck");
+    RejectMessage(()=>r2CommittedVerification.RecordClaim(taskBound.Id,r2CommittedClaim,r2CommittedAssessment),"INVALID_STATE");
+
     var r2LeadCalls=aetCollaborationLead.Calls;
     bool r2Resumed=false;
     for(var r2Try=0;r2Try<40;r2Try++)
