@@ -291,6 +291,16 @@ public sealed class EngineeringIssueStore(TaskStore tasks)
     // Arbitration is not repair admission, execution permission or closure.
     public IssueDecision Decide(IssueDecisionContext context,IssueDecisionDraft draft,CollaborationAdmission? admission=null)
     {
+        using var db=tasks.Open();using var tx=db.BeginTransaction();
+        var decision=DecideInTransaction(db,tx,context,draft,admission);
+        tx.Commit();tasks.SignalEngineeringActivity(context.TaskId);return decision;
+    }
+
+    // The coordinator can commit an admitted deterministic decision and its
+    // actual effect together, without a second transaction or a replay.
+    internal static IssueDecision DecideInTransaction(SqliteConnection db,SqliteTransaction tx,
+        IssueDecisionContext context,IssueDecisionDraft draft,CollaborationAdmission? admission=null)
+    {
         EngineeringRoleCapabilities.Require(context.FromAgent,EngineeringCapability.ScheduleWork);
         if(draft.ExpectedRevision<0 || draft.ExpectedRevision==int.MaxValue ||
             draft.Rationale is null || draft.Rationale.Trim().Length is <12 or >1000 ||
@@ -298,8 +308,6 @@ public sealed class EngineeringIssueStore(TaskStore tasks)
             ("ImplementationDefect" or "NeedsVerification" or "SpecificationAmbiguity" or
              "PlanChangeRequired" or "NonBlockingImprovement" or "Deferred"))
             throw new StoreFailure("INVALID_INPUT");
-        using var db=tasks.Open();
-        using var tx=db.BeginTransaction();
         EngineeringDelegationStore.Require(db,tx,context.TaskId,context.PolicyRevision,
             context.PolicySha256,context.FromAgent,"ScheduleWork");
         if(admission is not null)CollaborationStore.RequireAction(db,tx,context.TaskId,admission,"ClassifyIssue",draft.IssueId);
@@ -326,7 +334,7 @@ public sealed class EngineeringIssueStore(TaskStore tasks)
             latest.PolicyRevision==context.PolicyRevision && latest.PolicySha256==context.PolicySha256)
         {
             if(admission is not null)CollaborationStore.LinkAction(db,tx,admission,latest.IssueId+":"+latest.Revision);
-            tx.Commit();return latest;
+            return latest;
         }
         if((latest?.Revision??0)!=draft.ExpectedRevision)
             throw new StoreFailure("IDEMPOTENCY_CONFLICT");
@@ -349,6 +357,6 @@ public sealed class EngineeringIssueStore(TaskStore tasks)
                 decision.Classification=="ImplementationDefect"?"SoftwareEngineer":issue.Origin,
                 sourceSha256:context.SourceSha256);
         if(admission is not null)CollaborationStore.LinkAction(db,tx,admission,decision.IssueId+":"+decision.Revision);
-        tx.Commit();tasks.SignalEngineeringActivity(context.TaskId);return decision;
+        return decision;
     }
 }
