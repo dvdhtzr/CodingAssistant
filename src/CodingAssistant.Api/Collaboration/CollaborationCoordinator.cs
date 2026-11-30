@@ -216,16 +216,24 @@ public sealed class CollaborationStore(TaskStore tasks)
     {
         using var db=tasks.Open();
         RootCauseInvestigationStore.Recover(db);
-        TaskStore.Execute(db,null,"UPDATE engineering_collaborations SET state='Interrupted',reason='PROCESS_INTERRUPTED',updated_utc=@utc WHERE state='Running'",
-            ("@utc",DateTimeOffset.UtcNow.ToString("O")));
+        using var tx=db.BeginTransaction();
+        var utc=DateTimeOffset.UtcNow.ToString("O");
+        TaskStore.Execute(db,tx,"""
+            UPDATE engineering_recheck_actions SET state='Interrupted',claim_id=NULL,error_code='PROCESS_INTERRUPTED',updated_utc=@utc
+            WHERE state IN ('Ready','Running') AND collaboration_id IN
+                (SELECT id FROM engineering_collaborations WHERE state='Running')
+            """,("@utc",utc));
+        TaskStore.Execute(db,tx,"UPDATE engineering_collaborations SET state='Interrupted',reason='PROCESS_INTERRUPTED',updated_utc=@utc WHERE state='Running'",
+            ("@utc",utc));
         // A crashed dispatch is a stopped checkpoint, never a new owner
         // approval request or a silently replayed routine repair.
-        TaskStore.Execute(db,null,"""
+        TaskStore.Execute(db,tx,"""
             UPDATE engineering_collaborations SET state='Escalated',reason='PROCESS_INTERRUPTED',updated_utc=@utc
             WHERE state='AwaitingOwner' AND reason='ROUTINE_REPAIR_DISPATCH_PENDING'
             AND NOT EXISTS(SELECT 1 FROM engineering_collaboration_repairs l
                 WHERE l.parent_id=engineering_collaborations.id)
-            """,("@utc",DateTimeOffset.UtcNow.ToString("O")));
+            """,("@utc",utc));
+        tx.Commit();
     }
     private const string Columns="""
         SELECT id,task_id,run_id,source_sha256,plan_sha256,policy_revision,policy_sha256,
@@ -251,6 +259,13 @@ public sealed class CollaborationStore(TaskStore tasks)
             reader.GetString(3),reader.IsDBNull(4)?null:reader.GetString(4),reader.GetString(5)));
         return steps.AsReadOnly();
     }
+    internal static CollaborationStep? PendingRecheck(IReadOnlyList<CollaborationStep> steps)
+    {
+        var pending=steps.Where(s=>s.Action=="RecheckIssue" && s.ReferenceId is null).ToArray();
+        if(pending.Length>1 || pending.Any(s=>s.IssueId is null))throw new StoreFailure("RECHECK_ACTION_AMBIGUOUS");
+        return pending.SingleOrDefault();
+    }
+
     public CollaborationPreview Preview(string taskId)
     {
         var policy=new EngineeringDelegationStore(tasks).Read(taskId);
@@ -308,6 +323,13 @@ public sealed class CollaborationStore(TaskStore tasks)
             resume=same && snapshot!.Job.State=="Interrupted";
             start=!same || snapshot!.Job.State is ("Failed" or "Escalated");
             reason=resume?"RESUME_AVAILABLE":start?"READY":snapshot!.Job.Reason??snapshot.Job.State;
+            if(same && PendingRecheck(snapshot!.Steps) is { } pending)
+            {
+                start=false;
+                resume=resume && snapshot.Job.Reason!="OWNER_CANCELLED" &&
+                    IssueVerificationStore.CanResumeAction(db,tx,new(snapshot.Job.Id,pending.Sequence));
+                reason=resume?"RESUME_AVAILABLE":snapshot.Job.Reason??"RECHECK_ATTEMPTS_UNAVAILABLE";
+            }
             // A recorded deterministic stall is not a transient provider
             // failure. Only suppress an identical retry if the current host
             // evidence still establishes that same stop.
@@ -459,6 +481,14 @@ public sealed class CollaborationStore(TaskStore tasks)
         var job=new CollaborationRun(Guid.NewGuid().ToString("N"),taskId,request.RunId,request.SourceSha256,
             request.PlanSha256,request.PolicyRevision,request.PolicySha256,model,"Running",null,now,now);
         RequireCurrent(db,tx,job);
+        // Starting a fresh session must not abandon a mandatory unlinked
+        // recheck on the same candidate, including pre-journal legacy intent.
+        if(TaskStore.Scalar(db,tx,"""
+            SELECT 1 FROM engineering_collaboration_steps s JOIN engineering_collaborations c ON c.id=s.collaboration_id
+            WHERE c.task_id=@task AND c.run_id=@run AND c.source_sha256=@source
+                AND s.action='RecheckIssue' AND s.reference_id IS NULL
+            """,("@task",taskId),("@run",job.RunId),("@source",job.SourceSha256)) is not null)
+            throw new StoreFailure("RECHECK_PENDING");
         var currentRecovery=RootCauseRecoveryStore.ForCandidate(db,tx,taskId,job.RunId);
         if(currentRecovery is not null && continuationCycleId is null &&
             !RootCauseRecoveryStore.HasIndependentRecheck(db,tx,taskId,job.RunId,currentRecovery))
@@ -536,9 +566,16 @@ public sealed class CollaborationStore(TaskStore tasks)
             }
             else if(state is not ("Generated" or "QaReviewed"))throw new StoreFailure("RESUME_NOT_AVAILABLE");
         }
-        var seq=Steps(db,tx,id).Count+1;
+        var steps=Steps(db,tx,id);
+        var pending=PendingRecheck(steps);
+        if(pending is not null && (prior.Reason=="OWNER_CANCELLED" ||
+            !IssueVerificationStore.CanResumeAction(db,tx,new(id,pending.Sequence))))
+            throw new StoreFailure("RESUME_NOT_AVAILABLE");
+        var seq=steps.Count+1;
         TaskStore.Execute(db,tx,"UPDATE engineering_collaborations SET state='Running',reason=NULL,updated_utc=@utc WHERE id=@id AND state='Interrupted'",
             ("@utc",job.UpdatedUtc),("@id",id));
+        if(pending is not null)
+            IssueVerificationStore.ValidateResumeAction(db,tx,job,new(id,pending.Sequence),pending.IssueId!);
         TaskStore.Execute(db,tx,"""
             INSERT INTO engineering_collaboration_steps(collaboration_id,sequence,action,rationale,reference_id,created_utc)
             VALUES(@id,@seq,'ResumeInterrupted','Owner resumed exact interrupted coordination checkpoint',@id,@utc)
@@ -776,6 +813,7 @@ public sealed class CollaborationStore(TaskStore tasks)
         using var db=tasks.Open();using var tx=db.BeginTransaction();
         var job=Find(db,tx,taskId,id);var input=Input(db,tx,job);
         if(hostDirected && MandatoryReview(input)!=decision)throw new StoreFailure("INVALID_STATE");
+        if(PendingRecheck(input.Steps) is not null)throw new StoreFailure("RECHECK_PENDING");
         decision=MafCollaborationLead.Parse(JsonSerializer.Serialize(decision),input);
         var step=new CollaborationStep(input.Steps.Count+1,decision.Action,decision.IssueId,decision.Rationale,null,DateTimeOffset.UtcNow.ToString("O"));
         TaskStore.Execute(db,tx,"""
@@ -783,6 +821,12 @@ public sealed class CollaborationStore(TaskStore tasks)
             VALUES(@id,@seq,@action,@issue,@rationale,@utc)
             """,("@id",id),("@seq",step.Sequence),("@action",step.Action),
             ("@issue",(object?)step.IssueId??DBNull.Value),("@rationale",step.Rationale),("@utc",step.CreatedUtc));
+        if(step.Action=="RecheckIssue")
+        {
+            var issue=input.RecheckCandidates!.Single(i=>i.Id==step.IssueId);
+            IssueVerificationStore.AdmitAction(db,tx,job,new(id,step.Sequence),
+                new(issue.EngineeringRunId,issue.Id,job.RunId,job.SourceSha256));
+        }
         EngineeringActivityStore.Record(db,tx,taskId,"CollaborationDecisionRecorded",hostDirected?"Host":"TechnicalLead","Collaboration",id,step.Sequence,
             sourceSha256:job.SourceSha256,model:hostDirected?null:job.Model,agentProposal:!hostDirected);
         tx.Commit();tasks.SignalEngineeringActivity(taskId);return step;
@@ -875,6 +919,25 @@ public sealed class CollaborationStore(TaskStore tasks)
         using var db=tasks.Open();using var tx=db.BeginTransaction();
         var job=Find(db,tx,taskId,id);if(job.State!="Running")return;
         if(state is "AwaitingOwner" or "AwaitingVerification")RequireCurrent(db,tx,job);
+        var pending=PendingRecheck(Steps(db,tx,id));
+        if(pending is not null)
+        {
+            // Only a narrowly allowlisted transient failure may be resumed.
+            // A process interruption is handled by Recover, not by guessing
+            // whether an owner cancellation was actually a restart.
+            var retryable=state=="Failed" && reason is ("LOCAL_MODEL_UNAVAILABLE" or "INFERENCE_QUEUE_TIMEOUT" or "INFERENCE_QUEUE_FULL") &&
+                TaskStore.Scalar(db,tx,"""
+                    SELECT 1 FROM engineering_recheck_actions WHERE collaboration_id=@id AND sequence=@seq
+                    AND state IN ('Ready','Running') AND attempts<2
+                    """,("@id",id),("@seq",pending.Sequence)) is not null;
+            var actionState=retryable?"Interrupted":reason=="OWNER_CANCELLED"?"Cancelled":"Failed";
+            TaskStore.Execute(db,tx,"""
+                UPDATE engineering_recheck_actions SET state=@state,claim_id=NULL,error_code=@reason,updated_utc=@utc
+                WHERE collaboration_id=@id AND sequence=@seq AND state IN ('Ready','Running','Interrupted')
+                """,("@state",actionState),("@reason",reason),("@id",id),("@seq",pending.Sequence),
+                ("@utc",DateTimeOffset.UtcNow.ToString("O")));
+            if(retryable){state="Interrupted";reason="RECHECK_RETRY_AVAILABLE";}
+        }
         TaskStore.Execute(db,tx,"UPDATE engineering_collaborations SET state=@state,reason=@reason,updated_utc=@utc WHERE id=@id",
             ("@state",state),("@reason",reason),("@utc",DateTimeOffset.UtcNow.ToString("O")),("@id",id));
         EngineeringActivityStore.Record(db,tx,taskId,"CollaborationStopped","TechnicalLead","Collaboration",id,sourceSha256:job.SourceSha256);
@@ -930,16 +993,28 @@ public sealed class CollaborationCoordinator(TaskStore tasks,CollaborationStore 
                 // when the only alternative is premature escalation. The
                 // already authorized independent reviewer still does real work.
                 var mandatory=CollaborationStore.MandatoryReview(input);
+                var pending=CollaborationStore.PendingRecheck(input.Steps);
                 CollaborationDecision decision;
-                if(mandatory is not null)decision=mandatory;
+                CollaborationStep step;
+                if(pending is not null)
+                {
+                    // Resume the exact unlinked intent; no new TL decision or
+                    // duplicate step is allowed to reset its response budget.
+                    step=pending;
+                    decision=new("RecheckIssue",step.Rationale,step.IssueId);
+                }
                 else
                 {
-                    using(EngineeringProviderActivity.Enter(tasks,job.TaskId,"TechnicalLead",job.Id,job.SourceSha256))
-                        decision=await lead.DecideAsync(input,token);
+                    if(mandatory is not null)decision=mandatory;
+                    else
+                    {
+                        using(EngineeringProviderActivity.Enter(tasks,job.TaskId,"TechnicalLead",job.Id,job.SourceSha256))
+                            decision=await lead.DecideAsync(input,token);
+                    }
+                    token.ThrowIfCancellationRequested();
+                    step=mandatory is not null?store.RecordMandatoryReview(job.TaskId,job.Id,decision):
+                        store.Record(job.TaskId,job.Id,decision);
                 }
-                token.ThrowIfCancellationRequested();
-                var step=mandatory is not null?store.RecordMandatoryReview(job.TaskId,job.Id,decision):
-                    store.Record(job.TaskId,job.Id,decision);
                 switch(step.Action)
                 {
                     case "ReviewCode":
@@ -1035,19 +1110,20 @@ public sealed class CollaborationCoordinator(TaskStore tasks,CollaborationStore 
                     }
                     case "RecheckIssue":
                     {
-                        var issue=input.RecheckCandidates!.Single(i=>i.Id==step.IssueId);
-                        var model=models.Resolve(job.TaskId,issue.Origin,plans.Read(job.TaskId).Plan?.Model??job.Model);
-                        if(!(await catalog.ListAsync(token)).Contains(model,StringComparer.Ordinal))
-                            throw new StoreFailure("MODEL_NOT_INSTALLED");
+                        var issue=input.RecheckCandidates?.SingleOrDefault(i=>i.Id==step.IssueId)
+                            ??throw new StoreFailure("RECHECK_BINDING_CHANGED");
                         var verifyStore=new IssueVerificationStore(tasks);
                         var request=new VerifyEngineeringIssueRequest(issue.EngineeringRunId,issue.Id,job.RunId,job.SourceSha256);
                         var admission=new CollaborationAdmission(job.Id,step.Sequence);
-                        var evidence=verifyStore.Prepare(job.TaskId,request,admission);
+                        var claim=verifyStore.ClaimAction(job.TaskId,admission,request);
+                        if(!(await catalog.ListAsync(token)).Contains(claim.Model,StringComparer.Ordinal))
+                            throw new StoreFailure("MODEL_NOT_INSTALLED");
                         IssueVerificationAssessment result;
                         using(EngineeringProviderActivity.Enter(tasks,job.TaskId,issue.Origin,issue.Id,job.SourceSha256))
-                            result=await verifier.VerifyAsync(evidence,model,token);
+                            result=await verifier.VerifyAdmittedAsync(claim.Input,claim.Model,claim.RemainingAttempts,
+                                ()=>verifyStore.BeginAttempt(job.TaskId,claim),token);
                         token.ThrowIfCancellationRequested();
-                        verifyStore.Record(job.TaskId,evidence,issue.Origin,model,result,admission);
+                        verifyStore.RecordClaim(job.TaskId,claim,result);
                         break;
                     }
                     case "ClassifyIssue":
