@@ -11,7 +11,11 @@ internal enum MafResponseOperation
     RootCauseInvestigation,
     RootCauseIndependentReview,
     SoftwareEngineerGeneration,
-    SoftwareEngineerRepair
+    SoftwareEngineerRepair,
+    TechnicalLeadImplementationPlan,
+    SolutionArchitectRecommendation,
+    ProductOwnerInterview,
+    ProductOwnerSpecification
 }
 
 internal enum MafResponsePhase
@@ -27,6 +31,7 @@ internal sealed record MafResponseRejection(MafResponseOperation Operation,
 
 internal sealed class MafResponseAttemptContext
 {
+    internal int Attempt { get; init; }
     internal string Category { get; private set; } = "PROVIDER_RESPONSE";
     internal int? EvidenceLine { get; private set; }
     internal void SetCategory(string category) => Category=category;
@@ -48,13 +53,14 @@ internal static class MafResponseRunner
         Action<MafResponseRejection> prepareRetry,
         CancellationToken token,Func<string?,bool>? handleIntermediate=null,
         Func<string?,bool>? classifyIntermediate=null,
-        Func<MafResponseRejection,StoreFailure>? exhaustedFailure=null)
+        Func<MafResponseRejection,StoreFailure>? exhaustedFailure=null,
+        bool parserOnlyRetry=false)
     {
         if(maximumAttempts<1)throw new ArgumentOutOfRangeException(nameof(maximumAttempts));
         for(var attempt=1;;)
         {
             token.ThrowIfCancellationRequested();
-            var context=new MafResponseAttemptContext();
+            var context=new MafResponseAttemptContext { Attempt=attempt };
             var phase=MafResponsePhase.Provider;
             var retryableOutput=true;
             try
@@ -77,7 +83,7 @@ internal static class MafResponseRunner
                 phase=MafResponsePhase.Parser;
                 return parse(raw,context);
             }
-            catch(StoreFailure error) when(retryableOutput && canRetry(error.Code))
+            catch(StoreFailure error) when(retryableOutput && (!parserOnlyRetry || phase==MafResponsePhase.Parser) && canRetry(error.Code))
             {
                 var rejection=new MafResponseRejection(operation,phase,attempt,
                     maximumAttempts,error.Code,context.Category,context.EvidenceLine);
