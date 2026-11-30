@@ -2,6 +2,7 @@ using System.Diagnostics;
 using CodingAssistant.Api;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 internal static class R2RecheckSmoke
 {
@@ -9,7 +10,8 @@ internal static class R2RecheckSmoke
     {
         var elapsed=Stopwatch.StartNew();
         var checks=0;
-        foreach(var scenario in new[]{"manual","auto-success","auto-exhausted","auto-terminal"})
+        foreach(var scenario in new[]{"manual","auto-success","auto-exhausted","auto-terminal",
+            "startup-success","startup-cancelled","startup-exhausted","startup-stale","startup-revoked","startup-limit","startup-committed"})
             checks+=await RunScenarioAsync(scenario);
         Console.WriteLine($"R2 RECHECK FOCUSED PASS | {checks} checks | {elapsed.Elapsed.TotalSeconds:F2}s");
         return checks;
@@ -40,7 +42,7 @@ internal static class R2RecheckSmoke
             // suite history is needed for this independent scenario.
             var verifier=new AetIssueVerifierFixture();
             var lead=new AetCollaborationLeadFixture();
-            app=ApiHost.Build([],new ApiSettings(root,
+            WebApplication BuildFixtureHost()=>ApiHost.Build([],new ApiSettings(root,
                 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","http://127.0.0.1:0"),
                 projectModelOverride:new Phase2DraftModel(),
                 interviewModelOverride:new Phase2RejectUnexpectedInterview(),
@@ -51,6 +53,7 @@ internal static class R2RecheckSmoke
                 qaReviewerOverride:new Phase5QaModel(),
                 leadReviewerOverride:new AetLeadReviewFixture(),
                 issueVerifierOverride:verifier,collaborationLeadOverride:lead,sourceSmokeOverride:new AetSmokeFixture());
+            app=BuildFixtureHost();
             await app.StartAsync();
             var tasks=new TaskStore(root);
             var interviews=new InterviewStore(tasks);
@@ -170,7 +173,7 @@ internal static class R2RecheckSmoke
             cycles.SetState(taskId,cycle.Id,"Generated");
             var candidate=engineering.Get(taskId,cycle.EngineeringRunId);
             var request=Request(candidate.Job.Id,QaReviewStore.Fingerprint(candidate.Files));
-            if(scenario!="manual")
+            if(scenario.StartsWith("auto-",StringComparison.Ordinal))
             {
                 verifier.RemainingRecheckFailures=scenario=="auto-exhausted"?2:1;
                 verifier.RecheckFailureCode=scenario=="auto-terminal"?"MODEL_OUTPUT_REJECTED":"LOCAL_MODEL_UNAVAILABLE";
@@ -227,6 +230,88 @@ internal static class R2RecheckSmoke
             var claim=verification.ClaimAction(taskId,admission,verifyRequest);
             Check(claim.RemainingAttempts==2,"two original response attempts");
             Reject(()=>verification.ClaimAction(taskId,admission,verifyRequest),"RECHECK_ATTEMPTS_UNAVAILABLE");
+            if(scenario.StartsWith("startup-",StringComparison.Ordinal))
+            {
+                var reviewReference=collaboration.Get(taskId,child.Id).Steps[0].ReferenceId;
+                verification.BeginAttempt(taskId,claim);
+                IssueVerification? committed=null;
+                if(scenario=="startup-cancelled")
+                    collaboration.CancelPendingRecheck(taskId,child.Id);
+                else if(scenario=="startup-exhausted")
+                    verification.BeginAttempt(taskId,claim);
+                else if(scenario=="startup-stale")
+                    models.Set(taskId,"LeadSoftwareEngineer","qwen2.5-coder:14b","qwen3.5:4b");
+                else if(scenario=="startup-revoked")
+                    delegation.Revoke(taskId,new ApproveDelegationRequest(policy.Revision,policy.PolicySha256,
+                        "REVOKE "+policy.PolicySha256));
+                else if(scenario=="startup-limit")
+                {
+                    // The first restart admitted the action but the host was
+                    // lost again before another response could be reserved.
+                    collaboration.Recover();
+                    var firstStartup=collaboration.ReadStartupRechecks().Items.Single();
+                    collaboration.ResumeStartupRecheck(firstStartup);
+                }
+                else if(scenario=="startup-committed")
+                {
+                    var assessment=await verifier.VerifyAsync(claim.Input,claim.Model,CancellationToken.None);
+                    committed=verification.RecordClaim(taskId,claim,assessment);
+                }
+                var callsBeforeRestart=verifier.RecheckCalls;
+                // Dispose and rebuild the actual API host over the same
+                // private database. The startup service must select and
+                // dispatch the action, without invoking a resume endpoint.
+                await app.StopAsync();
+                await app.DisposeAsync();
+                app=null;
+                app=BuildFixtureHost();
+                var startupCandidates=app.Services.GetRequiredService<StartupRecheckCandidates>().Items;
+                var eligible=scenario is "startup-success" or "startup-stale" or "startup-revoked";
+                Check(startupCandidates.Count==(eligible?1:0),"startup candidate selection | "+scenario);
+                await app.StartAsync();
+                var recovery=app.Services.GetServices<IHostedService>().OfType<CollaborationRestartRecovery>().Single();
+                await recovery.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(15));
+                var snapshot=collaboration.Get(taskId,child.Id);
+                var success=scenario=="startup-success";
+                var wait=Stopwatch.StartNew();
+                while(success && snapshot.Job.State=="Running" && wait.Elapsed<TimeSpan.FromSeconds(15))
+                {
+                    await Task.Delay(50);
+                    snapshot=collaboration.Get(taskId,child.Id);
+                }
+                var diagnostic=$"{scenario}: state={snapshot.Job.State}; reason={snapshot.Job.Reason}; "+
+                    $"steps={string.Join(",",snapshot.Steps.Select(x=>x.Action))}";
+                Check(snapshot.Job.State==(success?"AwaitingOwner":"Interrupted") &&
+                    snapshot.Job.Reason==(success?"EXACT_REPAIR_APPROVAL_REQUIRED":
+                        scenario=="startup-cancelled"?"OWNER_CANCELLED":"PROCESS_INTERRUPTED"),
+                    "startup stops or continues exact session | "+diagnostic);
+                Check(snapshot.Steps[0].ReferenceId==reviewReference &&
+                    snapshot.Steps.Count(x=>x.Action=="ReviewCode")==1 &&
+                    snapshot.Steps.Count(x=>x.Action=="RecheckIssue")==1 &&
+                    verifier.RecheckCalls==callsBeforeRestart+(success?1:0) &&
+                    lead.Calls==(success?2:0),"no duplicate completed work | "+diagnostic);
+                using(var db=tasks.Open())
+                {
+                    var journal=TaskStore.Scalar(db,null,"""
+                        SELECT state||':'||CAST(attempts AS TEXT)||':'||COALESCE(receipt_id,'none')
+                        FROM engineering_recheck_actions WHERE collaboration_id=@id AND sequence=@seq AND claim_id IS NULL
+                        """,("@id",child.Id),("@seq",step.Sequence));
+                    var expected=success?"Succeeded:2:"+snapshot.Steps[1].ReferenceId:
+                        scenario=="startup-committed"?"Succeeded:1:"+committed!.Id:
+                        scenario=="startup-cancelled"?"Cancelled:1:none":
+                        scenario=="startup-exhausted"?"Interrupted:2:none":"Interrupted:1:none";
+                    Check(journal==expected,"startup preserves exact receipt/budget | "+diagnostic+"; journal="+journal);
+                    Check(TaskStore.Scalar(db,null,"""
+                        SELECT CAST(COUNT(*) AS TEXT) FROM engineering_activity WHERE task_id=@task
+                        AND kind='IssueStaticRecheckStartupResumed' AND reference_id=@id AND reference_sequence=@seq
+                        AND agent_id='Host'
+                        """,("@task",taskId),("@id",child.Id),("@seq",step.Sequence))==
+                            (success||scenario=="startup-limit"?"1":"0"),
+                        "durable startup admission is host-owned and bounded | "+diagnostic);
+                }
+                Console.WriteLine($"R2 scenario {scenario}: PASS {checks} checks");
+                return checks;
+            }
             verifier.FailNextRecheck=true;
             try
             {
