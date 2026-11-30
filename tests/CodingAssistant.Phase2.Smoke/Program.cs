@@ -1256,6 +1256,48 @@ else
             !rejectedDecisionFactory.LastUserPrompt.Contains("invented-id",StringComparison.Ordinal),
             "Technical Lead rejects unauthorized fields after bounded retries");
     }
+    foreach(var (rationale,category,guidance) in new (string?,string,string)[]{
+        (null,"DECISION_RATIONALE_MISSING","Supply a non-null rationale"),
+        ("Too short","DECISION_RATIONALE_TOO_SHORT","Expand the rationale"),
+        (new string('x',501),"DECISION_RATIONALE_TOO_LONG","Replace the lengthy rationale"),
+        ("Independent acceptance\n evidence is required.","DECISION_RATIONALE_CONTROL","Rewrite the rationale on one line"),
+        ("Independent acceptance\t evidence is required.","DECISION_RATIONALE_CONTROL","Rewrite the rationale on one line"),
+        ("Independent acceptance\r evidence is required.","DECISION_RATIONALE_CONTROL","Rewrite the rationale on one line")
+    })
+    {
+        var badRationale=JsonSerializer.Serialize(new CollaborationDecision("ReviewAcceptance",rationale!));
+        var rationaleFactory=new Phase5FakeMafFactory();
+        rationaleFactory.ScriptedReplies.Enqueue(badRationale);
+        rationaleFactory.ScriptedReplies.Enqueue(validDecision);
+        var rationaleRecovered=await new MafCollaborationLead(rationaleFactory).DecideAsync(decisionInput,CancellationToken.None);
+        Check(rationaleFactory.ResponseAttempts==2 && rationaleRecovered.Action=="ReviewAcceptance" &&
+            rationaleFactory.LastUserPrompt?.Contains(category,StringComparison.Ordinal)==true &&
+            rationaleFactory.LastUserPrompt.Contains(guidance,StringComparison.Ordinal),
+            "Technical Lead rationale retry uses precise safe guidance: "+category);
+        try {
+            _=MafCollaborationLead.Parse(badRationale,decisionInput);
+            Check(false,"invalid rationale must not be accepted: "+category);
+        } catch(StoreFailure e) when(e.Code=="MODEL_OUTPUT_REJECTED") {
+            Check(true,"strict rationale rejection preserved: "+category);
+        }
+    }
+    foreach(var length in new[]{12,500})
+    {
+        var boundaryRationale=new string('x',length);
+        var boundaryDecision=MafCollaborationLead.Parse(JsonSerializer.Serialize(
+            new CollaborationDecision("ReviewAcceptance"," "+boundaryRationale+" ")),decisionInput);
+        Check(boundaryDecision.Rationale==boundaryRationale,"existing trimmed rationale length boundary preserved: "+length);
+    }
+    var repeatedRationaleFactory=new Phase5FakeMafFactory();
+    var repeatedRationale=JsonSerializer.Serialize(new CollaborationDecision("ReviewAcceptance","Short"));
+    repeatedRationaleFactory.ScriptedReplies.Enqueue(repeatedRationale);
+    repeatedRationaleFactory.ScriptedReplies.Enqueue(repeatedRationale);
+    try {
+        _=await new MafCollaborationLead(repeatedRationaleFactory).DecideAsync(decisionInput,CancellationToken.None);
+        Check(false,"repeated invalid rationale must never be accepted");
+    } catch(StoreFailure e) when(e.Code=="MODEL_OUTPUT_REJECTED") {
+        Check(repeatedRationaleFactory.ResponseAttempts==2,"rationale recovery preserves two-attempt ceiling");
+    }
     var leadExhaustedFactory=new Phase5FakeMafFactory();
     foreach(var code in new[]{"MODEL_THINKING_ONLY","MODEL_OUTPUT_TRUNCATED","MODEL_OUTPUT_REJECTED"})
         leadExhaustedFactory.ScriptedFailures.Enqueue(code);
