@@ -1636,6 +1636,42 @@ else
           factory.HostObservationSeen && factory.NoTools,
         "real QA MAF agent requests host observation then returns independent report");
 
+    // Interleave both allowed observations with malformed reports. The
+    // third report attempt is still available and cannot certify execution.
+    const string qaAtlasRequest = """{"toolRequest":{"name":"atlas.find_symbols","argument":"index"}}""";
+    const string qaValidReport = """{"summary":"The control is present but click behavior remains unverified.","findings":[],"manualChecks":["Click Save in an independent browser session"]}""";
+    var qaMixedFactory=new Phase5FakeMafFactory();
+    var qaMixedObservations=new List<AtlasInspectionObservation>();
+    foreach(var reply in new[]{qaAtlasRequest,"{}",qaAtlasRequest,"{}",qaValidReport})
+        qaMixedFactory.ScriptedReplies.Enqueue(reply);
+    var qaMixedReport=await new MafQaEngineer(qaMixedFactory).ReviewAsync(
+        input with {OnAtlasInspection=qaMixedObservations.Add},CancellationToken.None);
+    Check(qaMixedFactory.ResponseAttempts==5 && qaMixedObservations.Count==2 &&
+        qaMixedObservations.All(o=>o.SourceRevision==found.SourceRevision) &&
+        qaMixedFactory.LastUserPrompt?.Contains("Final compact report attempt",StringComparison.Ordinal)==true &&
+        qaMixedReport.Findings.Count==0 && qaMixedReport.ManualChecks.Count==1,
+        "shared QA runner keeps scoped observations and report rejections independently bounded");
+    var qaHostFailureFactory=new Phase5FakeMafFactory();
+    qaHostFailureFactory.ScriptedReplies.Enqueue(qaAtlasRequest);
+    qaHostFailureFactory.ScriptedReplies.Enqueue(qaValidReport);
+    var qaHostFailureObservations=0;
+    try
+    {
+        _=await new MafQaEngineer(qaHostFailureFactory).ReviewAsync(
+            input with {OnAtlasInspection=_=>
+            {
+                qaHostFailureObservations++;
+                throw new StoreFailure("MODEL_OUTPUT_REJECTED");
+            }},CancellationToken.None);
+        Check(false,"QA host observation failure must not become a report retry");
+    }
+    catch(StoreFailure e) when(e.Code=="MODEL_OUTPUT_REJECTED")
+    {
+        Check(qaHostFailureFactory.ResponseAttempts==1 && qaHostFailureObservations==1 &&
+            qaHostFailureFactory.ScriptedReplies.Count==1,
+            "shared QA runner never retries host processing failures as malformed reports");
+    }
+
     // Static Web companion evidence is a new host-issued DATA message.
     // The existing assigned-file Code Atlas broker still denies cross-file
     // symbol IDs and arbitrary tools. Non-web sources remain out of scope.
