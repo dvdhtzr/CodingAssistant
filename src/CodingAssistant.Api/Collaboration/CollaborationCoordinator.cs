@@ -65,8 +65,10 @@ public sealed class MafCollaborationLead(IMafChatClientFactory? factory=null):IC
             if(result is null)throw Reject("DECISION_JSON_SCHEMA");
             if(!input.AllowedActions.Contains(result.Action,StringComparer.Ordinal))
                 throw Reject("DECISION_ACTION");
-            if(result.Rationale is null || result.Rationale.Trim().Length is <12 or >500 ||
-                result.Rationale.Any(char.IsControl))throw Reject("DECISION_RATIONALE");
+            if(result.Rationale is null)throw Reject("DECISION_RATIONALE_MISSING");
+            if(result.Rationale.Trim().Length<12)throw Reject("DECISION_RATIONALE_TOO_SHORT");
+            if(result.Rationale.Trim().Length>500)throw Reject("DECISION_RATIONALE_TOO_LONG");
+            if(result.Rationale.Any(char.IsControl))throw Reject("DECISION_RATIONALE_CONTROL");
             if(result.Action is "ClassifyIssue" or "RequestOwnerRepair")
             {
                 var issue=input.Issues.SingleOrDefault(x=>x.Id==result.IssueId && x.LatestReview);
@@ -112,12 +114,22 @@ public sealed class MafCollaborationLead(IMafChatClientFactory? factory=null):IC
             repairIssueIds=input.Issues.Where(i=>i.LatestReview && i.State=="ConfirmedDefect").Take(12).Select(i=>i.Id),
             recoveryIssueId=input.RecoveryTarget?.IssueId,
             recheckIssueIds=input.RecheckCandidates?.Select(i=>i.Id)
-        })+"\nReturn exactly one JSON object without Markdown or prose. Rationale must contain 12-500 characters and no control characters. "+
+        })+"\nReturn exactly one JSON object without Markdown or prose. Write rationale as one concise sentence of 20-200 characters (required trimmed length 12-500). "+
+            "Use a single line with ordinary spaces only: no newline, carriage return, tab or other control characters, even escaped in JSON. "+
             "ClassifyIssue requires an eligible issueId and one classification: ImplementationDefect, NeedsVerification, "+
             "SpecificationAmbiguity, PlanChangeRequired, NonBlockingImprovement, Deferred. Critical/Major cannot be Deferred or NonBlockingImprovement. "+
             "RequestOwnerRepair, RequestRecoveryRepair and RecheckIssue require their corresponding eligible issueId and null classification. "+
             "All other actions require null issueId and null classification. Never invent IDs or permissions.";
     }
+
+    private static string RetryGuidance(string category)=>category switch
+    {
+        "DECISION_RATIONALE_MISSING"=>"Supply a non-null rationale string explaining the immediate next action.",
+        "DECISION_RATIONALE_TOO_SHORT"=>"Expand the rationale to one concrete sentence of 20-200 characters explaining the evidence-bound next action.",
+        "DECISION_RATIONALE_TOO_LONG"=>"Replace the lengthy rationale with one concise sentence of 20-200 characters; do not include analysis or a list.",
+        "DECISION_RATIONALE_CONTROL"=>"Rewrite the rationale on one line using ordinary spaces. Do not include escaped newlines, carriage returns, tabs or other control characters.",
+        _=>"Reassess the next action against the host decision contract."
+    };
 
     public async Task<CollaborationDecision> DecideAsync(CollaborationInput input,CancellationToken token)
     {
@@ -137,6 +149,8 @@ public sealed class MafCollaborationLead(IMafChatClientFactory? factory=null):IC
             Escalate for insufficient evidence, unresolved requirements or unsafe progress.
             Return only one JSON object with action, rationale, issueId and classification.
             Use the current host decision contract; do not copy a prior action.
+            Explain only the immediate next action in one concise single-line sentence.
+            Do not put lists, multiline reasoning, or escaped newlines or tabs in rationale.
             """,name:"TechnicalLead",description:"Evidence-driven engineering coordination");
         var issues=input.Issues.Take(12).Select(i=>new {i.Id,i.Origin,i.Severity,i.Category,i.Path,
             i.Requirement,i.Evidence,i.Recommendation,i.State,i.LatestReview,
@@ -168,7 +182,7 @@ public sealed class MafCollaborationLead(IMafChatClientFactory? factory=null):IC
             {
                 Console.Error.WriteLine($"Technical Lead decision rejected (attempt {attempt+1}/2): {e.Code}; category={diagnostic}");
                 if(attempt!=0)throw;
-                messages.Add(new(ChatRole.User,"Host rejection category: "+diagnostic+". Reassess the next action. "+DecisionGuidance(input)));
+                messages.Add(new(ChatRole.User,"Host rejection category: "+diagnostic+". "+RetryGuidance(diagnostic)+" "+DecisionGuidance(input)));
             }
         }
     }
