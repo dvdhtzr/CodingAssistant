@@ -1,5 +1,10 @@
 # CodingAssistant — current project handoff
 
+
+## Active architectural stabilization — November 30, 2026
+
+The owner has authorized R0–R7 architectural stabilization before resuming isolated G1 fixes. Read [AET_STABILIZATION_ROADMAP.md](AET_STABILIZATION_ROADMAP.md) and [AET_STABILIZATION_STATUS.md](AET_STABILIZATION_STATUS.md) first for current recovery work and exact continuation. This supplements, does not replace, the original AET roadmap and binding execution/approval gates. Do not infer merge or execution authority from stabilization approval.
+
 ## Checkpoint: November 29, 2026 — post-reorg handoff baseline (read first)
 
 This is the authoritative entry point. The sections below it are retained

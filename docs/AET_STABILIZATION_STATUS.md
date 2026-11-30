@@ -1,0 +1,47 @@
+# Stabilization status — living checkpoint
+
+2026-11-30 | R0 ACTIVE | R0.1 documentation and initial source inspection; R0.2/R0.3 begun, not complete. No behavioral changes, compilation or live qualification performed.
+
+## Pinned baseline
+
+- main: [d0eb62fa](https://github.com/dvdhtzr/CodingAssistant/commit/d0eb62fad692463c90e035962a13f6fa82686951).
+- [PR #239](https://github.com/dvdhtzr/CodingAssistant/pull/239): open, head 9281ad0d9e2cf26cbdc5f790d130b80230eb2c5e; compare reports 13 ahead, 0 behind, common ancestor main; five changed files (CollaborationCoordinator, MafLeadSoftwareEngineer, IssueVerificationStore, Phase2 smoke, AET_PROGRESS). Mergeability initially unknown, not proof of conflict.
+- [PR #238](https://github.com/dvdhtzr/CodingAssistant/pull/238): open, head e91a26cb6e44f4be04004cb7c86e330e3a681bc4, reported clean/mergeable. Repair-scope UI work remains separate.
+- Documentation-only branch feature/aet-stabilization-r0 from main, intentionally independent of #239. Keep both PRs intact; R0.5 must review actual diffs and recommend integration order before behavioral work. No merge authorized.
+- Owner-reported baseline: Phase 2 model-free PASS 851; WINDOWS_FULL_PASS 677.9s, report 20261130-180955-742-Full.json. Local evidence only; not reproduced here and not live-model or generated-source execution qualification. Preserve #216, #76, #111 and all other outstanding original requirements.
+
+## Initial source findings (inspection pinned to #239 HEAD)
+
+Links below refer to the inspected revision, not an assertion that main is identical. Source prefix src/CodingAssistant.Api.
+
+| Operation | Actual implementation | Initial evidence |
+|---|---|---|
+| Local MAF transport | [LocalMafChatClient](https://github.com/dvdhtzr/CodingAssistant/blob/9281ad0d9e2cf26cbdc5f790d130b80230eb2c5e/src/CodingAssistant.Api/Maf/LocalMafChatClient.cs#L20-L155) | Existing loopback chat, context bounds, scheduler, cancellation, timeout, provider activity, software-engineer digest observation. ResponseFormat L293–303 uses explicit interview schema, generic json for architecture/TL/SE/QA/Lead, default null for specification. Native schema support for each configured model remains unmeasured. |
+| Coordination | [CollaborationCoordinator](https://github.com/dvdhtzr/CodingAssistant/blob/9281ad0d9e2cf26cbdc5f790d130b80230eb2c5e/src/CodingAssistant.Api/Collaboration/CollaborationCoordinator.cs#L50-L190) | MafCollaborationLead ParseCore checks rationale and authority-bearing action fields; two attempts on MODEL_OUTPUT_REJECTED, console-only rejection category in this path. |
+| Independent code review | [MafLeadSoftwareEngineer](https://github.com/dvdhtzr/CodingAssistant/blob/9281ad0d9e2cf26cbdc5f790d130b80230eb2c5e/src/CodingAssistant.Api/Maf/MafLeadSoftwareEngineer.cs#L80-L130) | Separate three-rejection loop; Code Atlas inspections separately bounded; evidence mismatch excerpt feedback; sanitized console category. |
+| Independent acceptance review | [MafQaEngineer](https://github.com/dvdhtzr/CodingAssistant/blob/9281ad0d9e2cf26cbdc5f790d130b80230eb2c5e/src/CodingAssistant.Api/Maf/MafQaEngineer.cs#L270-L421) | Separate retryableOutput handling and strict role-specific parser; full attempt/diagnostic inventory pending. |
+| Source generation / repair | [MafSoftwareEngineer](https://github.com/dvdhtzr/CodingAssistant/blob/9281ad0d9e2cf26cbdc5f790d130b80230eb2c5e/src/CodingAssistant.Api/Maf/MafSoftwareEngineer.cs#L317-L474) | Three-attempt loop with separately bounded inspection, targeted exact/numbered repair recovery; do not replace edit or scope validators. |
+| Original-finding recheck | [IssueVerificationStore](https://github.com/dvdhtzr/CodingAssistant/blob/9281ad0d9e2cf26cbdc5f790d130b80230eb2c5e/src/CodingAssistant.Api/Review/IssueVerificationStore.cs#L365-L397) | Two attempts, three retryable rejection codes, specific category and conditional actual candidate excerpt; strict evidence validation retained. |
+
+Confirmed duplication: at least five operation-specific retry implementations, with differing attempt limits and rejection eligibility. Common infrastructure should retain differences that are intentional. Console-only categories in examined paths do not establish the absence of all persisted diagnostics; engineering already has RecordOutputRejection callback. Audit full projection before changing.
+
+## Initial state-transition observations
+
+- [EngineeringRunCoordinator L39–45, L60–140](https://github.com/dvdhtzr/CodingAssistant/blob/9281ad0d9e2cf26cbdc5f790d130b80230eb2c5e/src/CodingAssistant.Api/Engineering/EngineeringRunCoordinator.cs#L39-L140): exact explicit owner Resume; adaptive work admission and completed-task skip; source completion may bind upfront authorization and start collaboration. Preserve these existing behaviors.
+- [CollaborationCoordinator L305–365](https://github.com/dvdhtzr/CodingAssistant/blob/9281ad0d9e2cf26cbdc5f790d130b80230eb2c5e/src/CodingAssistant.Api/Collaboration/CollaborationCoordinator.cs#L305-L365): readiness distinguishes Interrupted (resume) vs Failed/Escalated (start), with special stall/recovery exclusions.
+- [L505–625](https://github.com/dvdhtzr/CodingAssistant/blob/9281ad0d9e2cf26cbdc5f790d130b80230eb2c5e/src/CodingAssistant.Api/Collaboration/CollaborationCoordinator.cs#L505-L625): resume requires exact current interrupted job, linked repair/QA reconciliation, current authority; RetryFailedReview permits fresh owner-admitted same-binding initial review only, excludes linked repairs. Interrupted and failed review continuation are intentionally different; determine safe extension rather than removing guards.
+- [L672–790](https://github.com/dvdhtzr/CodingAssistant/blob/9281ad0d9e2cf26cbdc5f790d130b80230eb2c5e/src/CodingAssistant.Api/Collaboration/CollaborationCoordinator.cs#L672-L790): mandatory original-finding rechecks constrain allowed actions; MandatoryReview deterministically selects sole non-escalation mandatory action, records Host provenance, revalidates. This is reusable existing orchestration, not a proposed new invention.
+- [L1037–1054 and terminal handlers](https://github.com/dvdhtzr/CodingAssistant/blob/9281ad0d9e2cf26cbdc5f790d130b80230eb2c5e/src/CodingAssistant.Api/Collaboration/CollaborationCoordinator.cs#L1037-L1190): original-finding recheck prepares evidence, invokes originating reviewer and records on success; terminal StoreFailure finishes collaboration Failed. Need trace exact receipt/admission constraints, failure persistence and restart behavior before introducing safe recovery.
+
+Hypotheses: fragmented response handling and session-level failure semantics contribute to unreliable convergence; contract-specific schema capability and durable attempt identity may reduce failures and unnecessary repetition. These are source-supported hypotheses, not proved causal explanations for all live failures.
+
+## Remaining R0 checklist
+
+- [x] Verify baseline and PR divergence; inspect repository tree; create roadmap/status on separate docs branch.
+- [ ] Finish R0.2: enumerate every operation including interview/spec/architecture, planning, triage, root-cause/refinement and review, inspect schema/parse/retry/diagnostics and actual test coverage, map operation to provider purpose.
+- [ ] Finish R0.3: trace transaction boundaries and exact identity in CollaborationStore, IssueVerificationStore, LeadReviewStore, QaReviewStore, RepairCycleStore, EngineeringRunStore, RootCause* and startup reconciliation. Produce current transition diagram and matrix (state, action, authority, receipt, recoverability, next step).
+- [ ] R0.4: map all authorization gates, cancellation and stale/revocation paths, UI active vs historical diagnostics, fixtures and original G1–G5 requirements.
+- [ ] R0.5: review #238/#239 overlap/mergeability and disposition; write target ADR with proposed operation contract API, retry budget policy, persisted action state, migration compatibility, safe-normalization decision (no relaxation authorized), precise tests and frozen qualification targets. Record R0 exit review.
+- [ ] Begin R1 only after R0 exit evidence; first candidate independent finding recheck or code review based on audit; behavior-preserving migration, then deterministic continuation in R2.
+
+Next action: complete operation inventory and transactional state-transition audit at pinned revisions; no owner-host run yet. No new approval required for R0 inspection. No execution gate opened. No architectural changes or runtime qualification claimed.

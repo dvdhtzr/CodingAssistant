@@ -14,3 +14,5 @@ Read README.md, docs/IMPLEMENTATION_PLAN.md, docs/SECURITY.md, docs/CURRENT_HAND
 - No cloud-model dependencies; no automatic model switching during an assignment.
 - Preserve cross-platform .NET 10/React, SQLite, SignalR and worktree architecture. Prefer small changes and deterministic checks.
 - The owner has authorized GitHub pushes, PR creation and merges for development of CodingAssistant in this conversation; that does not weaken the agent product's required approval policies.
+
+- Active AET stabilization: read `docs/AET_STABILIZATION_ROADMAP.md` and `docs/AET_STABILIZATION_STATUS.md` before continuing; keep the latter current. R0–R7 supplements the original roadmap and does not authorize a main merge, model switch, acceptance relaxation, or generated-source execution.
