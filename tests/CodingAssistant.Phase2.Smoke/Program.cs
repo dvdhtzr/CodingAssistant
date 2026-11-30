@@ -4791,13 +4791,13 @@ try
         (validRecheck with {Evidence=null},"RECHECK_EVIDENCE_LENGTH")
     })
     {
-        var rejected=JsonSerializer.Serialize(assessment);
+        var recheckRejectedJson=JsonSerializer.Serialize(assessment);
         var recheckFactory=new Phase5FakeMafFactory();
-        recheckFactory.ScriptedReplies.Enqueue(rejected);
+        recheckFactory.ScriptedReplies.Enqueue(recheckRejectedJson);
         recheckFactory.ScriptedReplies.Enqueue(JsonSerializer.Serialize(validRecheck));
-        var recovered=await new MafEngineeringIssueVerifier(recheckFactory).VerifyAsync(
+        var recheckRecoveredAssessment=await new MafEngineeringIssueVerifier(recheckFactory).VerifyAsync(
             recheckInput,"qwen3.5:4b",CancellationToken.None);
-        Check(recheckFactory.ResponseAttempts==2 && recovered==validRecheck &&
+        Check(recheckFactory.ResponseAttempts==2 && recheckRecoveredAssessment==validRecheck &&
             recheckFactory.LastUserPrompt?.Contains(category,StringComparison.Ordinal)==true &&
             !recheckFactory.LastUserPrompt.Contains("invented-recheck-evidence",StringComparison.Ordinal),
             "independent recheck targeted retry: "+category);
@@ -4806,7 +4806,7 @@ try
                 recheckFactory.LastUserPrompt.Contains("console.log",StringComparison.Ordinal),
                 "independent recheck retry supplies actual candidate line, not rejected evidence");
         try {
-            _=IssueVerificationStore.Parse(rejected,recheckInput);
+            _=IssueVerificationStore.Parse(recheckRejectedJson,recheckInput);
             Check(false,"invalid independent recheck must remain rejected: "+category);
         } catch(StoreFailure e) when(e.Code=="MODEL_OUTPUT_REJECTED") {
             Check(true,"independent recheck strict acceptance preserved: "+category);
