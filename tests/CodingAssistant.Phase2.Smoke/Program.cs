@@ -774,6 +774,80 @@ else
               message.Contains("MODEL_THINKING_ONLY", StringComparison.Ordinal)),
         "MAF recovers from thinking-only reply without exposing private thoughts");
 
+    // R1: generation/repair share retry machinery without merging the
+    // independently bounded read-only inspection and source-response budgets.
+    var seMixedFactory = new Phase4FakeMafFactory();
+    const string seAtlasRequest = """{"toolRequest":{"name":"atlas.find_symbols","argument":"index"}}""";
+    foreach (var response in new[]{seAtlasRequest, "bad JSON", seAtlasRequest, "bad JSON", goodSource})
+        seMixedFactory.Responses.Enqueue(response);
+    var seMixedInspections = new List<AtlasInspectionObservation>();
+    var seMixedRejections = new List<EngineeringOutputRejection>();
+    var seMixedResult = await new MafSoftwareEngineer(seMixedFactory).ImplementAsync(
+        inspectedAssignment with {
+            OnAtlasInspection = observation => seMixedInspections.Add(observation),
+            OnOutputRejected = rejection => seMixedRejections.Add(rejection)
+        }, CancellationToken.None);
+    Check(seMixedFactory.Attempts == 5 && seMixedInspections.Count == 2 &&
+        seMixedRejections.Select(r => r.Attempt).SequenceEqual([1, 2]) &&
+        seMixedRejections.All(r => r.Category == "JSON_SYNTAX") &&
+        seMixedResult.Files.Single().Path == "index.html",
+        "SE shared runner preserves separate inspection and malformed response budgets");
+
+    var seTransportExhausted = new Phase4FakeMafFactory();
+    foreach (var code in new[]{"MODEL_OUTPUT_TRUNCATED", "MODEL_THINKING_ONLY", "MODEL_OUTPUT_TRUNCATED"})
+        seTransportExhausted.Failures.Enqueue(code);
+    var seTransportRejections = new List<EngineeringOutputRejection>();
+    try
+    {
+        _ = await new MafSoftwareEngineer(seTransportExhausted).ImplementAsync(
+            assignment with {OnOutputRejected = rejection => seTransportRejections.Add(rejection)},
+            CancellationToken.None);
+        Check(false, "exhausted SE provider responses cannot yield source");
+    }
+    catch (StoreFailure error) when (error.Code == "MODEL_OUTPUT_REJECTED")
+    {
+        Check(seTransportExhausted.Attempts == 3 &&
+            seTransportRejections.Select(r => r.Attempt).SequenceEqual([1, 2, 3]) &&
+            seTransportRejections.Select(r => r.Category).SequenceEqual(
+                ["OUTPUT_TRUNCATED", "MODEL_THINKING_ONLY", "OUTPUT_TRUNCATED"]),
+            "SE preserves terminal error and durable safe rejection categories");
+    }
+
+    var seUnavailable = new Phase4FakeMafFactory();
+    seUnavailable.Failures.Enqueue("LOCAL_MODEL_UNAVAILABLE");
+    var seUnavailableRejections = new List<EngineeringOutputRejection>();
+    try
+    {
+        _ = await new MafSoftwareEngineer(seUnavailable).ImplementAsync(
+            assignment with {OnOutputRejected = rejection => seUnavailableRejections.Add(rejection)},
+            CancellationToken.None);
+        Check(false, "unavailable SE must not yield source");
+    }
+    catch (StoreFailure error) when (error.Code == "LOCAL_MODEL_UNAVAILABLE")
+    {
+        Check(seUnavailable.Attempts == 1 && seUnavailableRejections.Count == 0,
+            "SE does not retry provider unavailability as malformed source");
+    }
+
+    var seHostFailure = new Phase4FakeMafFactory();
+    seHostFailure.Responses.Enqueue(seAtlasRequest);
+    seHostFailure.Responses.Enqueue(goodSource);
+    var seHostRejections = new List<EngineeringOutputRejection>();
+    try
+    {
+        _ = await new MafSoftwareEngineer(seHostFailure).ImplementAsync(
+            inspectedAssignment with {
+                OnAtlasInspection = _ => throw new StoreFailure("MODEL_OUTPUT_REJECTED"),
+                OnOutputRejected = rejection => seHostRejections.Add(rejection)
+            }, CancellationToken.None);
+        Check(false, "SE must not retry host observation failure");
+    }
+    catch (StoreFailure error) when (error.Code == "MODEL_OUTPUT_REJECTED")
+    {
+        Check(seHostFailure.Attempts == 1 && seHostRejections.Count == 0,
+            "SE host observation failure escapes the model response retry boundary");
+    }
+
     var launchTask = new ImplementationWorkItem(
         "launch-preparation", "Launch Preparation and Testing",
         "Prepare release setup documentation and source-only launch checklist.",
