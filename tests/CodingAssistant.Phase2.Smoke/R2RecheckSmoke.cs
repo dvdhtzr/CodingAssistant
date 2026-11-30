@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using CodingAssistant.Api;
 using Microsoft.AspNetCore.Builder;
-using Microsoft.Extensions.DependencyInjection;
 
 internal static class R2RecheckSmoke
 {
@@ -120,9 +119,9 @@ internal static class R2RecheckSmoke
             // traces instead of hiding them behind a stopped job summary.
             void CompleteReview(CollaborationRun job,EngineeringRunSnapshot snapshot)
             {
-                var step=collaboration.RecordMandatoryReview(taskId,job.Id,
+                var reviewStep=collaboration.RecordMandatoryReview(taskId,job.Id,
                     CollaborationStore.MandatoryReview(collaboration.Prepare(taskId,job.Id))!);
-                var review=reviews.Start(taskId,snapshot,plan,"qwen3.5:4b",new(job.Id,step.Sequence));
+                var review=reviews.Start(taskId,snapshot,plan,"qwen3.5:4b",new(job.Id,reviewStep.Sequence));
                 foreach(var file in snapshot.Files)
                 {
                     var report=file.Path=="app.js"
