@@ -5756,160 +5756,38 @@ try
             $"journal={journal??"none"}; cycle={cycleState??"missing"}:{cycleError??"none"}; "+
             $"fixtureFailurePending={aetIssueVerifier.FailNextRecheck}; waitMs={r2Wait.ElapsedMilliseconds}";
     }
-    Check(aetContinued?.Job.State=="Interrupted" && aetContinued.Job.Reason=="RECHECK_RETRY_AVAILABLE" &&
-        aetContinued.Steps.Select(x=>x.Action).SequenceEqual(["ReviewCode","RecheckIssue"]) &&
-        aetContinued.Steps[0].ReferenceId is not null && aetContinued.Steps[1].ReferenceId is null,
-        "R2 transient recheck failure preserves the exact unlinked action and completed independent review | "+
+    // The coordinator now continues the same durable action automatically.
+    // Independent crash/cancellation/legacy and binding negatives run in
+    // R2RecheckSmoke on fresh fixtures instead of depending on this history.
+    Check(aetContinued?.Job.State=="AwaitingOwner" &&
+        aetContinued.Job.Reason=="EXACT_REPAIR_APPROVAL_REQUIRED" &&
+        aetContinued.Steps.Select(x=>x.Action).SequenceEqual(["ReviewCode","RecheckIssue","ClassifyIssue","RequestOwnerRepair"]) &&
+        aetContinued.Steps.All(x=>x.ReferenceId is not null) && !aetIssueVerifier.FailNextRecheck,
+        "R2 transient recovery automatically completes the original action without repeating review or owner resume | "+
         R2CheckpointDiagnostic());
-    var r2Stopped=aetContinued!;
-    var r2Step=r2Stopped.Steps[1];
-    var r2ReviewId=r2Stopped.Steps[0].ReferenceId;
-    var r2Request=new StartCollaborationRequest(r2Stopped.Job.RunId,r2Stopped.Job.SourceSha256,
-        r2Stopped.Job.PlanSha256,r2Stopped.Job.PolicyRevision,r2Stopped.Job.PolicySha256);
+    var r2Completed=aetContinued!;
     using(var r2Db=tasks.Open())
-        Check(TaskStore.Scalar(r2Db,null,"""
-            SELECT CAST(attempts AS TEXT) FROM engineering_recheck_actions
-            WHERE collaboration_id=@id AND sequence=@seq AND state='Interrupted' AND claim_id IS NULL
-                AND receipt_id IS NULL AND error_code='LOCAL_MODEL_UNAVAILABLE'
-            """,("@id",r2Stopped.Job.Id),("@seq",r2Step.Sequence))=="1",
-            "R2 persists the consumed attempt without fabricating a receipt");
-    Check(aetCollabStore.Preview(taskBound.Id).CanResume && !aetCollabStore.Preview(taskBound.Id).CanStart,
-        "R2 offers exact resume rather than a fresh decision session");
-    RejectMessage(()=>aetCollabStore.Start(taskBound.Id,r2Request,r2Stopped.Job.Model),"RECHECK_PENDING");
-    RejectMessage(()=>aetCollabStore.Resume(taskBound.Id,r2Stopped.Job.Id,r2Request with {SourceSha256=new string('0',64)}),
-        "RESUME_NOT_AVAILABLE");
-    // A changed configured reviewer model cannot silently replace the pinned model.
-    var r2Settings=new AgentRoleModelSettings(tasks);
-    var r2OriginalModel=r2Settings.Read(taskBound.Id,r2Stopped.Job.Model)
-        .Single(x=>x.Role=="LeadSoftwareEngineer");
-    r2Settings.Set(taskBound.Id,"LeadSoftwareEngineer","qwen3:30b",r2Stopped.Job.Model);
-    RejectMessage(()=>aetCollabStore.Resume(taskBound.Id,r2Stopped.Job.Id,r2Request),"RECHECK_BINDING_CHANGED");
-    r2Settings.Set(taskBound.Id,"LeadSoftwareEngineer",r2OriginalModel.Overridden?r2OriginalModel.Model:null,r2Stopped.Job.Model);
-    // Simulate a process loss after claiming the same action, before its
-    // remaining response attempt is reserved. No provider is invoked here.
-    var r2Admission=new CollaborationAdmission(r2Stopped.Job.Id,r2Step.Sequence);
-    var r2VerificationRequest=new VerifyEngineeringIssueRequest(aetChildResumeId,r2Step.IssueId!,
-        r2Stopped.Job.RunId,r2Stopped.Job.SourceSha256);
-    aetCollabStore.Resume(taskBound.Id,r2Stopped.Job.Id,r2Request);
-    var r2VerificationStore=new IssueVerificationStore(tasks);
-    var r2AbandonedClaim=r2VerificationStore.ClaimAction(taskBound.Id,r2Admission,r2VerificationRequest);
-    Check(r2AbandonedClaim.RemainingAttempts==1,"R2 claim inherits the consumed attempt after resume");
-    RejectMessage(()=>r2VerificationStore.ClaimAction(taskBound.Id,r2Admission,r2VerificationRequest),
-        "RECHECK_ATTEMPTS_UNAVAILABLE");
-    aetCollabStore.Recover();aetCollabStore.Recover();
-    Check(aetCollabStore.Get(taskBound.Id,r2Stopped.Job.Id).Job.Reason=="PROCESS_INTERRUPTED",
-        "R2 process recovery distinguishes an abandoned claim from owner cancellation");
-    using(var r2Db=tasks.Open())
-        Check(TaskStore.Scalar(r2Db,null,"""
-            SELECT CAST(attempts AS TEXT) FROM engineering_recheck_actions
-            WHERE collaboration_id=@id AND sequence=@seq AND state='Interrupted' AND claim_id IS NULL
-            """,("@id",r2Stopped.Job.Id),("@seq",r2Step.Sequence))=="1",
-            "R2 startup reconciliation preserves the remaining budget and invalidates the old claim");
-    // Negative and post-commit fault cases use independent private DB copies
-    // of this exact admitted action; never mutate the primary fixture history.
-    TaskStore R2Copy(string suffix)
     {
-        var copy=new TaskStore(Path.Combine(root,"r2-"+suffix));
-        using var source=tasks.Open();
-        using var destination=copy.Open();
-        source.BackupDatabase(destination);
-        return copy;
-    }
-    var r2CancelledTasks=R2Copy("cancelled");
-    var r2CancelledStore=new CollaborationStore(r2CancelledTasks);
-    r2CancelledStore.Resume(taskBound.Id,r2Stopped.Job.Id,r2Request);
-    var r2CancelledVerification=new IssueVerificationStore(r2CancelledTasks);
-    var r2CancelledClaim=r2CancelledVerification.ClaimAction(taskBound.Id,r2Admission,r2VerificationRequest);
-    r2CancelledVerification.BeginAttempt(taskBound.Id,r2CancelledClaim);
-    r2CancelledStore.CancelPendingRecheck(taskBound.Id,r2Stopped.Job.Id);
-    using(var r2Db=r2CancelledTasks.Open())
-        Check(TaskStore.Scalar(r2Db,null,"""
-            SELECT state FROM engineering_recheck_actions WHERE collaboration_id=@id AND sequence=@seq
-            AND claim_id IS NULL AND receipt_id IS NULL AND error_code='OWNER_CANCELLED'
-            """,("@id",r2Stopped.Job.Id),("@seq",r2Step.Sequence))=="Cancelled" &&
-            !r2CancelledStore.Preview(taskBound.Id).CanResume,
-            "R2 explicit cancellation invalidates an active claim and cannot be resumed");
-    RejectMessage(()=>r2CancelledStore.Resume(taskBound.Id,r2Stopped.Job.Id,r2Request),"RESUME_NOT_AVAILABLE");
-    RejectMessage(()=>r2CancelledVerification.RecordClaim(taskBound.Id,r2CancelledClaim,
-        new IssueVerificationAssessment("InsufficientEvidence","A cancelled result must not be recorded.",null,null,null)),
-        "INVALID_STATE");
-
-    var r2ExhaustedTasks=R2Copy("exhausted");
-    var r2ExhaustedStore=new CollaborationStore(r2ExhaustedTasks);
-    r2ExhaustedStore.Resume(taskBound.Id,r2Stopped.Job.Id,r2Request);
-    var r2ExhaustedVerification=new IssueVerificationStore(r2ExhaustedTasks);
-    var r2ExhaustedClaim=r2ExhaustedVerification.ClaimAction(taskBound.Id,r2Admission,r2VerificationRequest);
-    r2ExhaustedVerification.BeginAttempt(taskBound.Id,r2ExhaustedClaim);
-    r2ExhaustedStore.Recover();
-    Check(!r2ExhaustedStore.Preview(taskBound.Id).CanResume,
-        "R2 process loss after reserving the final attempt cannot reset the budget");
-    RejectMessage(()=>r2ExhaustedStore.Resume(taskBound.Id,r2Stopped.Job.Id,r2Request),"RESUME_NOT_AVAILABLE");
-
-    var r2LegacyTasks=R2Copy("legacy");
-    using(var r2Db=r2LegacyTasks.Open())
-        TaskStore.Execute(r2Db,null,"DELETE FROM engineering_recheck_actions WHERE collaboration_id=@id AND sequence=@seq",
-            ("@id",r2Stopped.Job.Id),("@seq",r2Step.Sequence));
-    var r2LegacyStore=new CollaborationStore(r2LegacyTasks);
-    Check(!r2LegacyStore.Preview(taskBound.Id).CanResume && !r2LegacyStore.Preview(taskBound.Id).CanStart,
-        "R2 legacy unbound intent is not silently assigned a fresh budget");
-    RejectMessage(()=>r2LegacyStore.Resume(taskBound.Id,r2Stopped.Job.Id,r2Request),"RESUME_NOT_AVAILABLE");
-
-    var r2CommittedTasks=R2Copy("committed");
-    var r2CommittedStore=new CollaborationStore(r2CommittedTasks);
-    r2CommittedStore.Resume(taskBound.Id,r2Stopped.Job.Id,r2Request);
-    var r2CommittedVerification=new IssueVerificationStore(r2CommittedTasks);
-    var r2CommittedClaim=r2CommittedVerification.ClaimAction(taskBound.Id,r2Admission,r2VerificationRequest);
-    r2CommittedVerification.BeginAttempt(taskBound.Id,r2CommittedClaim);
-    var r2CommittedAssessment=await aetIssueVerifier.VerifyAsync(r2CommittedClaim.Input,r2CommittedClaim.Model,CancellationToken.None);
-    var r2CommittedReceipt=r2CommittedVerification.RecordClaim(taskBound.Id,r2CommittedClaim,r2CommittedAssessment);
-    r2CommittedStore.Recover();
-    r2CommittedStore.Resume(taskBound.Id,r2Stopped.Job.Id,r2Request);
-    var r2CommittedInput=r2CommittedStore.Prepare(taskBound.Id,r2Stopped.Job.Id);
-    Check(r2CommittedInput.Steps[1].ReferenceId==r2CommittedReceipt.Id &&
-        !r2CommittedInput.AllowedActions.Contains("RecheckIssue"),
-        "R2 restart after atomic receipt commit preserves success and never rediscovers the completed recheck");
-    RejectMessage(()=>r2CommittedVerification.RecordClaim(taskBound.Id,r2CommittedClaim,r2CommittedAssessment),"INVALID_STATE");
-
-    var r2LeadCalls=aetCollaborationLead.Calls;
-    bool r2Resumed=false;
-    for(var r2Try=0;r2Try<40;r2Try++)
-    {
-        using var r2Response=await Post(client,aetCollabPath+"/"+r2Stopped.Job.Id+"/resume",r2Request);
-        if(r2Response.StatusCode==HttpStatusCode.Accepted){r2Resumed=true;break;}
-        if(r2Response.StatusCode!=HttpStatusCode.Conflict)break;
-        await Task.Delay(25);
-    }
-    Check(r2Resumed,"R2 owner resumes the same admitted recheck after transient failure");
-    for(var aetAttempt=0;aetAttempt<320;aetAttempt++)
-    {
-        aetContinued=aetCollabStore.Latest(taskBound.Id);
-        if(aetContinued?.Job.Id==r2Stopped.Job.Id && aetContinued.Job.State!="Running")break;
-        await Task.Delay(25);
-    }
-    using(var r2Db=tasks.Open())
         Check(TaskStore.Scalar(r2Db,null,"""
             SELECT receipt_id FROM engineering_recheck_actions
-            WHERE collaboration_id=@id AND sequence=@seq AND state='Succeeded' AND attempts=2 AND claim_id IS NULL
-            """,("@id",r2Stopped.Job.Id),("@seq",r2Step.Sequence))==aetContinued?.Steps[1].ReferenceId &&
-            aetContinued?.Steps[1].ReferenceId is not null,
-            "R2 success atomically links the original action and real receipt within the persisted two-attempt budget");
-    Check(aetContinued?.Job.Id==r2Stopped.Job.Id && aetContinued.Steps[0].ReferenceId==r2ReviewId &&
-        aetCollaborationLead.Calls==r2LeadCalls+2,
-        "R2 exact resume does not repeat the independent review or ask the TL to rediscover the recheck");
+            WHERE collaboration_id=@id AND sequence=2 AND state='Succeeded' AND attempts=2 AND claim_id IS NULL
+            """,("@id",r2Completed.Job.Id))==r2Completed.Steps[1].ReferenceId,
+            "R2 real integration receipt and original action commit atomically after two attempts");
+        Check(TaskStore.Scalar(r2Db,null,"""
+            SELECT CAST(COUNT(*) AS TEXT) FROM engineering_activity WHERE task_id=@task
+            AND kind='IssueStaticRecheckRetryScheduled' AND reference_id=@id AND reference_sequence=2
+            """,("@task",taskBound.Id),("@id",r2Completed.Job.Id))=="1" && aetCollaborationLead.Calls==4,
+            "R2 automatic retry records a single host decision without a second TL recheck proposal");
+    }
     var aetContinuedCycle=new RepairCycleStore(tasks,engineeringStore,reviewStore,repairProposal).Get(taskBound.Id,aetCollabCycleId);
-    Check(aetContinued?.Job.State=="AwaitingOwner" && aetContinued.Job.Id!=aetCollabId &&
-        aetContinued.Job.RunId==aetContinuedCycle.Engineering.Job.Id &&
-        aetContinued.Job.SourceSha256!=aetCollabRequest.SourceSha256 &&
-        aetContinued.Steps.Select(s=>s.Action).SequenceEqual(["ReviewCode","RecheckIssue","ResumeInterrupted","ResumeInterrupted","ClassifyIssue","RequestOwnerRepair"]) &&
-        aetContinuedCycle.Cycle.State=="Generated" &&
-        qaModel.ReviewedFiles.Count==10,
+    Check(r2Completed.Job.Id!=aetCollabId &&
+        r2Completed.Job.RunId==aetContinuedCycle.Engineering.Job.Id &&
+        r2Completed.Job.SourceSha256!=aetCollabRequest.SourceSha256 &&
+        aetContinuedCycle.Cycle.State=="Generated" && qaModel.ReviewedFiles.Count==10,
         "owner-approved repair automatically returns to independent lead review and specific recheck of new source; blocking finding prevents QA");
     Check(new EngineeringIssueStore(tasks).Read(taskBound.Id,aetChildResumeId).Issues
-        .Single(i=>i.Origin=="LeadSoftwareEngineer").Verifications.Single().Id==aetContinued!.Steps[1].ReferenceId,
+        .Single(i=>i.Origin=="LeadSoftwareEngineer").Verifications.Single().Id==r2Completed.Steps[1].ReferenceId,
         "original finding retains actual independent recheck evidence from automatic collaboration");
-    RejectMessage(()=>r2VerificationStore.BeginAttempt(taskBound.Id,r2AbandonedClaim),"INVALID_STATE");
-    // Once committed, the completed action cannot be replayed by the old
-    // claim or consume a further response. The recorded receipt stays linked.
     delegationStore.Revoke(taskBound.Id,new ApproveDelegationRequest(aetCollabPolicy.Revision,
         aetCollabPolicy.PolicySha256,"REVOKE "+aetCollabPolicy.PolicySha256));
 
@@ -7390,6 +7268,8 @@ try
         if(handoffScenario=="restart-claimed")engineeringStore.Interrupt(handoffTask,handoffRun.Id);
     }
 
+    // Keep the focused recovery contracts part of comprehensive acceptance.
+    checks+=await R2RecheckSmoke.RunAsync();
     Console.WriteLine($"PHASE 2 MODEL-FREE ACCEPTANCE: PASS {checks} checks");
 }
 finally
@@ -8009,6 +7889,8 @@ sealed class AetIssueVerifierFixture : IEngineeringIssueVerifier
 {
     public bool RoutineMode { get; set; }
     public bool FailNextRecheck { get; set; }
+    public int RemainingRecheckFailures { get; set; }
+    public string RecheckFailureCode { get; set; }="LOCAL_MODEL_UNAVAILABLE";
     public Task<IssueVerificationAssessment> VerifyAsync(IssueVerificationInput input,string model,CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
@@ -8016,6 +7898,11 @@ sealed class AetIssueVerifierFixture : IEngineeringIssueVerifier
         {
             FailNextRecheck=false;
             throw new StoreFailure("LOCAL_MODEL_UNAVAILABLE");
+        }
+        if(RemainingRecheckFailures>0)
+        {
+            RemainingRecheckFailures--;
+            throw new StoreFailure(RecheckFailureCode);
         }
         if(RoutineMode)
         {
