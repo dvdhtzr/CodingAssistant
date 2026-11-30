@@ -90,7 +90,14 @@ public sealed class LocalInterviewModel : IInterviewModel
     // (SoftwareEngineer/QaEngineer -> qwen2.5-coder:14b, LeadSoftwareEngineer ->
     // qwen3-coder:30b). This is the pre-selected default only; the owner may
     // still choose any installed model per project in Product Discovery.
-    public const string DefaultModel = "gemma4:latest";
+    // Default model for the interview and the roles that inherit it (the
+    // Technical Lead and Solution Architect inherit the interview model via
+    // spec.Model). It must handle BOTH the interview JSON schema and the strict
+    // implementation-plan JSON contract, so it is a capable coder: a
+    // conversational model (e.g. gemma4) reliably fails the Technical Lead plan
+    // step with MODEL_OUTPUT_REJECTED. Owners may still pick any installed model
+    // per project in Product Discovery.
+    public const string DefaultModel = "qwen2.5-coder:14b";
     public const string CoderModel = "qwen2.5-coder:3b";
 
     // Valid local names still require exact membership in the current
