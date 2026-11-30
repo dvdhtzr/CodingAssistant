@@ -5293,6 +5293,63 @@ try
         }catch(StoreFailure e) when(e.Code=="MODEL_OUTPUT_REJECTED"){Check(true,"independent root cause review cannot invent source or omit an issue");}
     }
 
+    // Exercise actual MAF adapters, not only the root cause parsers.
+    var rootCauseRunnerFactory=new Phase5FakeMafFactory();
+    rootCauseRunnerFactory.ScriptedFailures.Enqueue("MODEL_OUTPUT_TRUNCATED");
+    rootCauseRunnerFactory.ScriptedReplies.Enqueue(JsonSerializer.Serialize(rootCauseProposal with {
+        Findings=[rootCauseProposal.Findings[0] with {IssueId="unknown"}]}));
+    rootCauseRunnerFactory.ScriptedReplies.Enqueue(JsonSerializer.Serialize(rootCauseProposal));
+    var rootCauseRecovered=await new MafRootCauseInvestigator(rootCauseRunnerFactory)
+        .InvestigateAsync(rootCauseFixture,CancellationToken.None);
+    Check(rootCauseRunnerFactory.ResponseAttempts==3 &&
+        rootCauseRunnerFactory.Purposes.SequenceEqual([MafAgentPurpose.TechnicalLead]) &&
+        rootCauseRunnerFactory.Models.SequenceEqual([rootCauseFixture.Job.Model]) &&
+        rootCauseRunnerFactory.NoTools &&
+        rootCauseRecovered.Findings.Single()==rootCauseProposal.Findings.Single() &&
+        rootCauseRunnerFactory.LastUserPrompt?.Contains("fixture-issue",StringComparison.Ordinal)==true,
+        "shared root cause investigation preserves exact concern and grounded proposal recovery");
+    var rootCauseReviewerRunnerFactory=new Phase5FakeMafFactory();
+    rootCauseReviewerRunnerFactory.ScriptedFailures.Enqueue("MODEL_THINKING_ONLY");
+    rootCauseReviewerRunnerFactory.ScriptedReplies.Enqueue(JsonSerializer.Serialize(rootCauseIndependent with {
+        Findings=[rootCauseIndependent.Findings[0] with {Evidence="fabricated evidence"}]}));
+    rootCauseReviewerRunnerFactory.ScriptedReplies.Enqueue(JsonSerializer.Serialize(rootCauseIndependent));
+    var rootCauseReviewRecovered=await new MafRootCauseReviewer(rootCauseReviewerRunnerFactory)
+        .ReviewAsync(rootCauseFixture,rootCauseProposal,"qwen3.5:9b",CancellationToken.None);
+    Check(rootCauseReviewerRunnerFactory.ResponseAttempts==3 &&
+        rootCauseReviewerRunnerFactory.Purposes.SequenceEqual([MafAgentPurpose.LeadSoftwareEngineer]) &&
+        rootCauseReviewerRunnerFactory.Models.SequenceEqual(["qwen3.5:9b"]) &&
+        rootCauseReviewerRunnerFactory.NoTools &&
+        rootCauseReviewRecovered.Findings.Single()==rootCauseIndependent.Findings.Single(),
+        "shared root cause critique preserves independent model and exact evidence recovery");
+    var rootCauseExhaustedFactory=new Phase5FakeMafFactory();
+    for(var rootCauseAttempt=0;rootCauseAttempt<3;rootCauseAttempt++)
+        rootCauseExhaustedFactory.ScriptedReplies.Enqueue("{}");
+    try
+    {
+        _=await new MafRootCauseReviewer(rootCauseExhaustedFactory)
+            .ReviewAsync(rootCauseFixture,rootCauseProposal,"qwen3.5:9b",CancellationToken.None);
+        Check(false,"exhausted root cause critique must not fabricate a diagnosis");
+    }
+    catch(StoreFailure e) when(e.Code=="MODEL_OUTPUT_REJECTED")
+    {
+        Check(rootCauseExhaustedFactory.ResponseAttempts==3,
+            "shared root cause critique preserves three-attempt ceiling");
+    }
+    var rootCauseUnavailableFactory=new Phase5FakeMafFactory();
+    rootCauseUnavailableFactory.ScriptedFailures.Enqueue("LOCAL_MODEL_UNAVAILABLE");
+    try
+    {
+        _=await new MafRootCauseInvestigator(rootCauseUnavailableFactory)
+            .InvestigateAsync(rootCauseFixture,CancellationToken.None);
+        Check(false,"unavailable investigator must not be substituted");
+    }
+    catch(StoreFailure e) when(e.Code=="LOCAL_MODEL_UNAVAILABLE")
+    {
+        Check(rootCauseUnavailableFactory.ResponseAttempts==1 &&
+            rootCauseUnavailableFactory.Models.Count==1,
+            "shared root cause investigation does not retry unavailable provider or change model");
+    }
+
     var rootCauseReceiptFixture=new RootCauseReceipt("receipt",rootCauseFixture.Job.RunId,
         rootCauseFixture.Job.SourceSha256,rootCauseFixture.Job.PlanSha256,1,rootCauseFixture.Job.PolicySha256,
         rootCauseFixture.Job.Model,rootCauseFixture.HistorySha256,"Recorded",null,rootCauseProposal,
