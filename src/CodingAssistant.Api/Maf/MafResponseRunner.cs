@@ -5,7 +5,8 @@ namespace CodingAssistant.Api;
 internal enum MafResponseOperation
 {
     IndependentFindingRecheck,
-    IndependentLeadFileReview
+    IndependentLeadFileReview,
+    IndependentQaFileReview
 }
 
 internal enum MafResponsePhase

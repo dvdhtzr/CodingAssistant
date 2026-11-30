@@ -273,53 +273,21 @@ public sealed class MafQaEngineer(IMafChatClientFactory? factory = null)
         // Actual MAF observe -> host-issued evidence -> model continuation.
         // Native function tools remain disabled in the local Ollama adapter.
         var inspections = 0;
-        var invalidReports = 0;
-        while (true)
-        {
-            cancellation.ThrowIfCancellationRequested();
-            // Transport/report formatting failures are recoverable. Tool
-            // admission and host evidence processing remain fail-closed.
-            var retryableOutput = true;
-            try
+        var report = await MafResponseRunner.RunAsync<QaFileAssessment>(
+            MafResponseOperation.IndependentQaFileReview,
+            maximumAttempts:3,
+            invoke:async token=>(await agent.RunAsync(messages,cancellationToken:token)).Text,
+            parse:(raw,context)=>
             {
-                var answer = await agent.RunAsync(messages,
-                    cancellationToken: cancellation);
-                retryableOutput = false;
-                if (AgentAtlasInspectionGateway.TryParseRequest(
-                    answer.Text, out var request))
-                {
-                    if (inspections >= AgentAtlasInspectionGateway.MaximumRequestsPerTask)
-                        throw new StoreFailure("ATLAS_TOOL_LIMIT");
-                    var observation = QaAtlasInspectionGateway.Execute(
-                        input, request!);
-                    input.OnAtlasInspection?.Invoke(new AtlasInspectionObservation(
-                        observation.Name, observation.SourceRevision,
-                        observation.ResultCount));
-                    inspections++;
-                    messages.Add(new ChatMessage(ChatRole.User,
-                        "HOST QA CODE ATLAS OBSERVATION (" + inspections + "/" +
-                        AgentAtlasInspectionGateway.MaximumRequestsPerTask +
-                        "; ONLY this reviewed file; read-only static evidence, " +
-                        "NOT build/test verification):\n" +
-                        JsonSerializer.Serialize(observation) +
-                        "\nContinue independent QA and output ONLY the complete " +
-                        "bounded QA report JSON, or one remaining inspection."));
-                    continue;
-                }
-                retryableOutput = true;
-                var report = Parse(answer.Text);
-                retryableOutput = false;
-                return QaAcceptanceProjection.GroundCrossFile(input.Plan,
-                    input.File.Path, suppliedCompanions, report);
-            }
-            catch (StoreFailure error) when (
-                retryableOutput &&
-                (error.Code is "MODEL_OUTPUT_REJECTED" or "MODEL_OUTPUT_TRUNCATED" or
-                    "MODEL_THINKING_ONLY") && invalidReports++ < 2)
+                context.SetCategory("QA_REPORT_CONTRACT");
+                return Parse(raw);
+            },
+            canRetry:code=>code is ("MODEL_OUTPUT_REJECTED" or "MODEL_OUTPUT_TRUNCATED" or "MODEL_THINKING_ONLY"),
+            onRejected:rejection=>Console.Error.WriteLine(
+                $"QA response rejected (attempt {rejection.Attempt}/{rejection.MaximumAttempts}): {rejection.Code}; category={rejection.Category}; phase={rejection.Phase}"),
+            prepareRetry:rejection=>
             {
-                // Only host-owned categories are logged; never retain rejected output.
-                Console.Error.WriteLine($"QA response rejected (attempt {invalidReports}/3): {error.Code}");
-                messages.Add(new ChatMessage(ChatRole.User, invalidReports == 2 ?
+                messages.Add(new ChatMessage(ChatRole.User, rejection.Attempt == 2 ?
                     "Final compact report attempt: return one JSON object with exactly summary, findings, manualChecks. " +
                     "Omit optional implementationEvidence and crossFileObservations. Summary 16-1600 characters; " +
                     "0-6 actual findings, severity exactly Critical, Major or Minor; requirement 8-260 characters, " +
@@ -334,8 +302,31 @@ public sealed class MafQaEngineer(IMafChatClientFactory? factory = null)
                     "optional crossFileObservations (criterionId, causePath, causeExcerpt, explanation), " +
                     "and 1–6 actionable manualChecks. Report " +
                     "hypotheses, never actual test results or invented evidence."));
-            }
-        }
+            },
+            token:cancellation,
+            handleIntermediate:raw=>
+            {
+                if(!AgentAtlasInspectionGateway.TryParseRequest(raw,out var request))return false;
+                if(inspections >= AgentAtlasInspectionGateway.MaximumRequestsPerTask)
+                    throw new StoreFailure("ATLAS_TOOL_LIMIT");
+                var observation = QaAtlasInspectionGateway.Execute(input, request!);
+                input.OnAtlasInspection?.Invoke(new AtlasInspectionObservation(
+                    observation.Name, observation.SourceRevision, observation.ResultCount));
+                inspections++;
+                messages.Add(new ChatMessage(ChatRole.User,
+                    "HOST QA CODE ATLAS OBSERVATION (" + inspections + "/" +
+                    AgentAtlasInspectionGateway.MaximumRequestsPerTask +
+                    "; ONLY this reviewed file; read-only static evidence, " +
+                    "NOT build/test verification):\n" +
+                    JsonSerializer.Serialize(observation) +
+                    "\nContinue independent QA and output ONLY the complete " +
+                    "bounded QA report JSON, or one remaining inspection."));
+                return true;
+            });
+        // Host grounding is not response formatting. Never retry a model
+        // response because host evidence processing failed.
+        return QaAcceptanceProjection.GroundCrossFile(input.Plan,
+            input.File.Path, suppliedCompanions, report);
     }
 
     private static string Text(string? raw, int min, int max)
