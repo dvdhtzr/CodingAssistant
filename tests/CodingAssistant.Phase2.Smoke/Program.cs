@@ -5735,9 +5735,26 @@ try
     r2Settings.Set(taskBound.Id,"LeadSoftwareEngineer","qwen3:30b",r2Stopped.Job.Model);
     RejectMessage(()=>aetCollabStore.Resume(taskBound.Id,r2Stopped.Job.Id,r2Request),"RECHECK_BINDING_CHANGED");
     r2Settings.Set(taskBound.Id,"LeadSoftwareEngineer",r2OriginalModel.Overridden?r2OriginalModel.Model:null,r2Stopped.Job.Model);
-    // Exercise actual startup reconciliation while the action is already
-    // interrupted: it must be idempotent and retain the response count.
+    // Simulate a process loss after claiming the same action, before its
+    // remaining response attempt is reserved. No provider is invoked here.
+    var r2Admission=new CollaborationAdmission(r2Stopped.Job.Id,r2Step.Sequence);
+    var r2VerificationRequest=new VerifyEngineeringIssueRequest(aetChildResumeId,r2Step.IssueId!,
+        r2Stopped.Job.RunId,r2Stopped.Job.SourceSha256);
+    aetCollabStore.Resume(taskBound.Id,r2Stopped.Job.Id,r2Request);
+    var r2VerificationStore=new IssueVerificationStore(tasks);
+    var r2AbandonedClaim=r2VerificationStore.ClaimAction(taskBound.Id,r2Admission,r2VerificationRequest);
+    Check(r2AbandonedClaim.RemainingAttempts==1,"R2 claim inherits the consumed attempt after resume");
+    RejectMessage(()=>r2VerificationStore.ClaimAction(taskBound.Id,r2Admission,r2VerificationRequest),
+        "RECHECK_ATTEMPTS_UNAVAILABLE");
     aetCollabStore.Recover();aetCollabStore.Recover();
+    Check(aetCollabStore.Get(taskBound.Id,r2Stopped.Job.Id).Job.Reason=="PROCESS_INTERRUPTED",
+        "R2 process recovery distinguishes an abandoned claim from owner cancellation");
+    using(var r2Db=tasks.Open())
+        Check(TaskStore.Scalar(r2Db,null,"""
+            SELECT CAST(attempts AS TEXT) FROM engineering_recheck_actions
+            WHERE collaboration_id=@id AND sequence=@seq AND state='Interrupted' AND claim_id IS NULL
+            """,("@id",r2Stopped.Job.Id),("@seq",r2Step.Sequence))=="1",
+            "R2 startup reconciliation preserves the remaining budget and invalidates the old claim");
     var r2LeadCalls=aetCollaborationLead.Calls;
     bool r2Resumed=false;
     for(var r2Try=0;r2Try<40;r2Try++)
@@ -5768,13 +5785,16 @@ try
     Check(aetContinued?.Job.State=="AwaitingOwner" && aetContinued.Job.Id!=aetCollabId &&
         aetContinued.Job.RunId==aetContinuedCycle.Engineering.Job.Id &&
         aetContinued.Job.SourceSha256!=aetCollabRequest.SourceSha256 &&
-        aetContinued.Steps.Select(s=>s.Action).SequenceEqual(["ReviewCode","RecheckIssue","ResumeInterrupted","ClassifyIssue","RequestOwnerRepair"]) &&
+        aetContinued.Steps.Select(s=>s.Action).SequenceEqual(["ReviewCode","RecheckIssue","ResumeInterrupted","ResumeInterrupted","ClassifyIssue","RequestOwnerRepair"]) &&
         aetContinuedCycle.Cycle.State=="Generated" &&
         qaModel.ReviewedFiles.Count==10,
         "owner-approved repair automatically returns to independent lead review and specific recheck of new source; blocking finding prevents QA");
     Check(new EngineeringIssueStore(tasks).Read(taskBound.Id,aetChildResumeId).Issues
         .Single(i=>i.Origin=="LeadSoftwareEngineer").Verifications.Single().Id==aetContinued!.Steps[1].ReferenceId,
         "original finding retains actual independent recheck evidence from automatic collaboration");
+    RejectMessage(()=>r2VerificationStore.BeginAttempt(taskBound.Id,r2AbandonedClaim),"INVALID_STATE");
+    // Once committed, the completed action cannot be replayed by the old
+    // claim or consume a further response. The recorded receipt stays linked.
     delegationStore.Revoke(taskBound.Id,new ApproveDelegationRequest(aetCollabPolicy.Revision,
         aetCollabPolicy.PolicySha256,"REVOKE "+aetCollabPolicy.PolicySha256));
 
