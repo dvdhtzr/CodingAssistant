@@ -1224,6 +1224,49 @@ else
         Check(repeatedMismatchFactory.ResponseAttempts==3 && repeatedMismatchFactory.ReviewSourceExcerptSeen,
             "repeated evidence mismatch remains fail closed after bounded recovery");
     }
+    // Atlas observations must not consume malformed-report attempts, and
+    // malformed or excess tool requests must not enter the response retry loop.
+    const string leadAtlasRequest = """{"toolRequest":{"name":"atlas.find_symbols","argument":"button"}}""";
+    var leadMixedFactory=new Phase5FakeMafFactory();
+    var leadMixedObservations=new List<AtlasInspectionObservation>();
+    foreach(var reply in new[]{leadAtlasRequest,mismatchReport,leadAtlasRequest,mismatchReport,
+        JsonSerializer.Serialize(leadReport)})
+        leadMixedFactory.ScriptedReplies.Enqueue(reply);
+    var leadMixedReport=await new MafLeadSoftwareEngineer(leadMixedFactory).ReviewAsync(
+        leadRetryInput with {OnAtlasInspection=leadMixedObservations.Add},CancellationToken.None);
+    Check(leadMixedFactory.ResponseAttempts==5 && leadMixedObservations.Count==2 &&
+        leadMixedFactory.LastUserPrompt?.Contains("Final compact review attempt",StringComparison.Ordinal)==true &&
+        leadMixedReport.Findings.Single().Evidence==leadReport.Findings.Single().Evidence,
+        "shared lead review keeps inspection and malformed-response budgets independent");
+    var leadExcessAtlasFactory=new Phase5FakeMafFactory();
+    var leadExcessAtlasCount=0;
+    for(var atlasAttempt=0;atlasAttempt<3;atlasAttempt++)
+        leadExcessAtlasFactory.ScriptedReplies.Enqueue(leadAtlasRequest);
+    try
+    {
+        _=await new MafLeadSoftwareEngineer(leadExcessAtlasFactory).ReviewAsync(
+            leadRetryInput with {OnAtlasInspection=_=>leadExcessAtlasCount++},CancellationToken.None);
+        Check(false,"third lead inspection must fail closed");
+    }
+    catch(StoreFailure e) when(e.Code=="ATLAS_TOOL_LIMIT")
+    {
+        Check(leadExcessAtlasFactory.ResponseAttempts==3 && leadExcessAtlasCount==2,
+            "shared lead review preserves exact read-only inspection limit");
+    }
+    var leadInvalidAtlasFactory=new Phase5FakeMafFactory();
+    leadInvalidAtlasFactory.ScriptedReplies.Enqueue("""{"toolRequest":{"name":"atlas.write_source","argument":"index.html"}}""");
+    leadInvalidAtlasFactory.ScriptedReplies.Enqueue(JsonSerializer.Serialize(leadReport));
+    try
+    {
+        _=await new MafLeadSoftwareEngineer(leadInvalidAtlasFactory).ReviewAsync(
+            leadRetryInput,CancellationToken.None);
+        Check(false,"invalid lead inspection must not be retried as a report");
+    }
+    catch(StoreFailure e) when(e.Code=="MODEL_OUTPUT_REJECTED")
+    {
+        Check(leadInvalidAtlasFactory.ResponseAttempts==1 && leadInvalidAtlasFactory.ScriptedReplies.Count==1,
+            "shared lead review fails closed on unauthorized inspection even with retryable error code");
+    }
     var decisionJob=new CollaborationRun("fixture","task","run",new string('a',64),
         new string('b',64),1,new string('c',64),AgentRoleModelSettings.PreferredReviewer,
         "Running",null,"","");
