@@ -59,3 +59,20 @@ Next action: complete operation inventory and transactional state-transition aud
 
 - R0 design/source audit complete; see [AET_STABILIZATION_R0_EXIT.md](AET_STABILIZATION_R0_EXIT.md) for baseline, exact parser/fixture inventory, database compatibility plan and all 20 original scenario mappings. No full AET scenario or runtime gate newly qualified.
 - R1 first slice begins on a stacked branch from PR #239 at 9281ad0d9e2cf26cbdc5f790d130b80230eb2c5e. Keep #240 docs independent; no main merge. First migration shared bounded response runner for original-finding recheck, preserving all existing semantics and two-attempt ceiling. Owner Windows validation pending code checkpoint.
+
+
+## R1 first implementation checkpoint — 2026-11-30
+
+- [PR #241](https://github.com/dvdhtzr/CodingAssistant/pull/241) open, stacked on PR #239 branch at 9281ad0d9e2cf26cbdc5f790d130b80230eb2c5e. Branch feature/aet-stabilization-r1; HEAD 89dfc0dce0b86aa5437f9f0cb767f61f1c7702e2. Verified compare: two commits ahead, zero behind, exactly three code/test files changed relative to #239.
+- 93b15ee08dcd096e707972560780ed4d01478040 introduces MafResponseRunner, operation identifier, provider/parser phase, per-attempt metadata, explicit retry predicate and cancellation; migrates only MafEngineeringIssueVerifier. Existing two-attempt limit, parser and targeted feedback unchanged; new cancellation check after provider response prevents parsing cancelled response. No DB/schema/provider policy or execution changes. Diagnostic callback is currently console metadata, not durable UI projection.
+- 89dfc0dce0b86aa5437f9f0cb767f61f1c7702e2 adds six model-free assertions for shared runner phase/metadata reset, nonretryable provider/authority failures, cancellation before invocation/after response, terminal retry ceiling. Existing recheck fixtures preserved. Not compiled or executed here.
+- Owner-host next action (PowerShell at repo root):
+  ```powershell
+  git fetch origin
+  git switch --track origin/feature/aet-stabilization-r1
+  git rev-parse HEAD
+  dotnet run --project tests/CodingAssistant.Phase2.Smoke/CodingAssistant.Phase2.Smoke.csproj
+  .\Test-CodingAssistant.ps1 -Full
+  ```
+  If branch already exists locally, use git switch feature/aet-stabilization-r1 then git pull --ff-only instead. Verify exact SHA before running; stop at failure and preserve diagnostic output. Do not restart live project until regression checkpoint assessed. No generated-source execution.
+- R1 in progress, first slice compilation/regression pending; next migrate independent Lead review with separate Atlas inspection budget and role-specific validation only after first slice passes. Complete additional first-slice parser/root-cause/QA fixtures as required by exit design; no native schema enforcement or persistent continuation implemented yet. R2 remains pending. No main merges; #240 and #239 preserved.
