@@ -359,27 +359,23 @@ public sealed class MafEngineeringIssueVerifier(IMafChatClientFactory? factory=n
             if(messages.Any(m=>(m.Text?.Length??0)>18000)||messages.Sum(m=>m.Text?.Length??0)>24000)
                 throw new StoreFailure("ROOT_CAUSE_CONTEXT_TOO_LARGE");
         }
-        for(var attempt=0;;attempt++)
-        {
-            token.ThrowIfCancellationRequested();
-            var diagnostic="PROVIDER_RESPONSE";
-            int? mismatchLine=null;
-            try
+        return await MafResponseRunner.RunAsync<IssueVerificationAssessment>(
+            MafResponseOperation.IndependentFindingRecheck,
+            maximumAttempts:2,
+            invoke:async cancellation => (await agent.RunAsync(messages,cancellationToken:cancellation)).Text,
+            parse:(raw,context)=>IssueVerificationStore.ParseCore(raw,input,
+                context.SetCategory,context.SetEvidenceLine),
+            canRetry:code=>code is ("MODEL_OUTPUT_REJECTED" or "MODEL_OUTPUT_TRUNCATED" or "MODEL_THINKING_ONLY"),
+            onRejected:rejection=>Console.Error.WriteLine(
+                $"Independent finding recheck rejected (attempt {rejection.Attempt}/{rejection.MaximumAttempts}): {rejection.Code}; category={rejection.Category}; phase={rejection.Phase}"),
+            prepareRetry:rejection=>
             {
-                var answer=await agent.RunAsync(messages,cancellationToken:token);
-                return IssueVerificationStore.ParseCore(answer.Text,input,category=>diagnostic=category,
-                    line=>mismatchLine=line);
-            }
-            catch(StoreFailure e) when(e.Code is ("MODEL_OUTPUT_REJECTED" or "MODEL_OUTPUT_TRUNCATED" or "MODEL_THINKING_ONLY"))
-            {
-                Console.Error.WriteLine($"Independent finding recheck rejected (attempt {attempt+1}/2): {e.Code}; category={diagnostic}");
-                if(attempt!=0)throw;
-                var feedback="Host rejection category: "+diagnostic+". "+RetryGuidance(diagnostic)+
+                var feedback="Host rejection category: "+rejection.Category+". "+RetryGuidance(rejection.Category)+
                     " Return one JSON object with outcome, rationale, line, evidence and architectureChoiceSha256. "+
                     "Rationale: one single-line sentence of 20-200 characters (accepted trimmed length 12-1500), no control characters. "+
                     "Use exact 1-based candidate line and verbatim evidence of 1-500 characters. "+
                     "If uncertain, return InsufficientEvidence with null line, evidence and architectureChoiceSha256.";
-                if(mismatchLine is int line)
+                if(rejection.EvidenceLine is int line)
                 {
                     var actual=input.After.Content.Split('\n')[line-1];
                     var excerpt=actual[..Math.Min(actual.Length,500)];
@@ -390,7 +386,7 @@ public sealed class MafEngineeringIssueVerifier(IMafChatClientFactory? factory=n
                     if(input.RecoveryTarget is null)feedback+=observation;
                 }
                 messages.Add(new(ChatRole.User,feedback));
-            }
-        }
+            },
+            token:token);
     }
 }
