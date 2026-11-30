@@ -48,48 +48,75 @@ public sealed class MafCollaborationLead(IMafChatClientFactory? factory=null):IC
 {
     private readonly IMafChatClientFactory _factory=factory??new LocalMafChatClientFactory();
     public static CollaborationDecision Parse(string? raw,CollaborationInput input)
+        =>ParseCore(raw,input,null);
+
+    private static CollaborationDecision ParseCore(string? raw,CollaborationInput input,Action<string>? diagnostic)
     {
-        if(string.IsNullOrWhiteSpace(raw)||raw.Length>5000)throw new StoreFailure("MODEL_OUTPUT_REJECTED");
+        StoreFailure Reject(string category)
+        {
+            diagnostic?.Invoke(category);
+            return new StoreFailure("MODEL_OUTPUT_REJECTED");
+        }
+        if(string.IsNullOrWhiteSpace(raw)||raw.Length>5000)throw Reject("DECISION_SIZE");
         try
         {
             var result=JsonSerializer.Deserialize<CollaborationDecision>(raw,new JsonSerializerOptions{
                 PropertyNameCaseInsensitive=true,UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow});
-            if(result is null || !input.AllowedActions.Contains(result.Action,StringComparer.Ordinal) ||
-                result.Rationale is null || result.Rationale.Trim().Length is <12 or >500 ||
-                result.Rationale.Any(char.IsControl))throw new StoreFailure("MODEL_OUTPUT_REJECTED");
+            if(result is null)throw Reject("DECISION_JSON_SCHEMA");
+            if(!input.AllowedActions.Contains(result.Action,StringComparer.Ordinal))
+                throw Reject("DECISION_ACTION");
+            if(result.Rationale is null || result.Rationale.Trim().Length is <12 or >500 ||
+                result.Rationale.Any(char.IsControl))throw Reject("DECISION_RATIONALE");
             if(result.Action is "ClassifyIssue" or "RequestOwnerRepair")
             {
                 var issue=input.Issues.SingleOrDefault(x=>x.Id==result.IssueId && x.LatestReview);
-                if(issue is null)throw new StoreFailure("MODEL_OUTPUT_REJECTED");
+                if(issue is null)throw Reject("DECISION_ISSUE");
                 if(result.Action=="ClassifyIssue")
                 {
-                    if(issue.State is not ("NeedsTriage" or "Challenged" or "TriageConflict") ||
-                        result.Classification is not ("ImplementationDefect" or "NeedsVerification" or
+                    if(issue.State is not ("NeedsTriage" or "Challenged" or "TriageConflict"))
+                        throw Reject("DECISION_ISSUE_STATE");
+                    if(result.Classification is not ("ImplementationDefect" or "NeedsVerification" or
                         "SpecificationAmbiguity" or "PlanChangeRequired" or "NonBlockingImprovement" or "Deferred") ||
                         (issue.Severity is "Critical" or "Major" &&
                          result.Classification is ("Deferred" or "NonBlockingImprovement")))
-                        throw new StoreFailure("MODEL_OUTPUT_REJECTED");
+                        throw Reject("DECISION_CLASSIFICATION");
                 }
                 else if(result.Classification is not null || issue.State!="ConfirmedDefect")
-                    throw new StoreFailure("MODEL_OUTPUT_REJECTED");
+                    throw Reject("DECISION_REPAIR_FIELDS");
             }
             else if(result.Action=="RequestRecoveryRepair")
             {
                 if(result.Classification is not null || input.RecoveryTarget is null ||
                     result.IssueId!=input.RecoveryTarget.IssueId)
-                    throw new StoreFailure("MODEL_OUTPUT_REJECTED");
+                    throw Reject("DECISION_RECOVERY_FIELDS");
             }
             else if(result.Action=="RecheckIssue")
             {
                 if(result.Classification is not null ||
                     input.RecheckCandidates?.Any(i=>i.Id==result.IssueId)!=true)
-                    throw new StoreFailure("MODEL_OUTPUT_REJECTED");
+                    throw Reject("DECISION_RECHECK_FIELDS");
             }
             else if(result.IssueId is not null || result.Classification is not null)
-                throw new StoreFailure("MODEL_OUTPUT_REJECTED");
+                throw Reject("DECISION_UNEXPECTED_FIELDS");
             return result with {Rationale=result.Rationale.Trim()};
         }
-        catch(JsonException){throw new StoreFailure("MODEL_OUTPUT_REJECTED");}
+        catch(JsonException){throw Reject("DECISION_JSON_SCHEMA");}
+    }
+
+    private static string DecisionGuidance(CollaborationInput input)
+    {
+        return "HOST DECISION CONTRACT (data): "+JsonSerializer.Serialize(new {
+            allowedActions=input.AllowedActions,
+            classifyIssueIds=input.Issues.Where(i=>i.LatestReview && i.State is ("NeedsTriage" or "Challenged" or "TriageConflict"))
+                .Take(12).Select(i=>new {i.Id,i.Severity}),
+            repairIssueIds=input.Issues.Where(i=>i.LatestReview && i.State=="ConfirmedDefect").Take(12).Select(i=>i.Id),
+            recoveryIssueId=input.RecoveryTarget?.IssueId,
+            recheckIssueIds=input.RecheckCandidates?.Select(i=>i.Id)
+        })+"\nReturn exactly one JSON object without Markdown or prose. Rationale must contain 12-500 characters and no control characters. "+
+            "ClassifyIssue requires an eligible issueId and one classification: ImplementationDefect, NeedsVerification, "+
+            "SpecificationAmbiguity, PlanChangeRequired, NonBlockingImprovement, Deferred. Critical/Major cannot be Deferred or NonBlockingImprovement. "+
+            "RequestOwnerRepair, RequestRecoveryRepair and RecheckIssue require their corresponding eligible issueId and null classification. "+
+            "All other actions require null issueId and null classification. Never invent IDs or permissions.";
     }
 
     public async Task<CollaborationDecision> DecideAsync(CollaborationInput input,CancellationToken token)
@@ -108,9 +135,8 @@ public sealed class MafCollaborationLead(IMafChatClientFactory? factory=null):IC
             prior finding with the new candidate source. Never assume omission means resolution.
             AwaitQualifiedVerification means static evidence is not a functional pass.
             Escalate for insufficient evidence, unresolved requirements or unsafe progress.
-            Return only JSON:
-            {"action":"ReviewCode","rationale":"Concrete reason for this next action",
-             "issueId":null,"classification":null}
+            Return only one JSON object with action, rationale, issueId and classification.
+            Use the current host decision contract; do not copy a prior action.
             """,name:"TechnicalLead",description:"Evidence-driven engineering coordination");
         var issues=input.Issues.Take(12).Select(i=>new {i.Id,i.Origin,i.Severity,i.Category,i.Path,
             i.Requirement,i.Evidence,i.Recommendation,i.State,i.LatestReview,
@@ -118,6 +144,7 @@ public sealed class MafCollaborationLead(IMafChatClientFactory? factory=null):IC
         var messages=new List<ChatMessage>{
             new(ChatRole.User,"PROJECT OBJECTIVE (data): "+input.Objective),
             new(ChatRole.User,"HOST ALLOWED ACTIONS (data): "+JsonSerializer.Serialize(input.AllowedActions)),
+            new(ChatRole.User,DecisionGuidance(input)),
             new(ChatRole.User,"CURRENT ISSUE EVIDENCE (data): "+JsonSerializer.Serialize(issues)),
             new(ChatRole.User,"PRIOR FINDINGS REQUIRING INDEPENDENT RECHECK (data): "+
                 JsonSerializer.Serialize(input.RecheckCandidates?.Select(i=>new {i.Id,i.Origin,i.Path,i.Severity,i.Category,i.Requirement,i.Evidence,i.Recommendation}))),
@@ -131,10 +158,18 @@ public sealed class MafCollaborationLead(IMafChatClientFactory? factory=null):IC
         for(var attempt=0;;attempt++)
         {
             token.ThrowIfCancellationRequested();
-            var response=await agent.RunAsync(messages,cancellationToken:token);
-            try{return Parse(response.Text,input);}
-            catch(StoreFailure e) when(e.Code=="MODEL_OUTPUT_REJECTED" && attempt==0)
-            {messages.Add(new(ChatRole.User,"Rejected. Select an allowed action and actual issue ID only."));}
+            var diagnostic="PROVIDER_RESPONSE";
+            try
+            {
+                var response=await agent.RunAsync(messages,cancellationToken:token);
+                return ParseCore(response.Text,input,category=>diagnostic=category);
+            }
+            catch(StoreFailure e) when(e.Code=="MODEL_OUTPUT_REJECTED")
+            {
+                Console.Error.WriteLine($"Technical Lead decision rejected (attempt {attempt+1}/2): {e.Code}; category={diagnostic}");
+                if(attempt!=0)throw;
+                messages.Add(new(ChatRole.User,"Host rejection category: "+diagnostic+". Reassess the next action. "+DecisionGuidance(input)));
+            }
         }
     }
 }
