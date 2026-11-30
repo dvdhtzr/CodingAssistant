@@ -323,7 +323,7 @@ public sealed class CollaborationStore(TaskStore tasks)
             resume=same && snapshot!.Job.State=="Interrupted";
             start=!same || snapshot!.Job.State is ("Failed" or "Escalated");
             reason=resume?"RESUME_AVAILABLE":start?"READY":snapshot!.Job.Reason??snapshot.Job.State;
-            if(same && PendingRecheck(snapshot!.Steps) is { } pending)
+            if(same && snapshot is not null && PendingRecheck(snapshot.Steps) is { } pending)
             {
                 start=false;
                 resume=resume && snapshot.Job.Reason!="OWNER_CANCELLED" &&
@@ -912,6 +912,26 @@ public sealed class CollaborationStore(TaskStore tasks)
         tx.Commit();tasks.SignalEngineeringActivity(taskId);
     }
 
+    // Explicit owner cancellation must invalidate a pending claim even
+    // during a suspended retry window, before a late provider result can commit.
+    internal void CancelPendingRecheck(string taskId,string id)
+    {
+        using var db=tasks.Open();using var tx=db.BeginTransaction();
+        var job=Find(db,tx,taskId,id);
+        if(job.State is not ("Running" or "Interrupted"))return;
+        if(!Steps(db,tx,id).Any(s=>s.Action=="RecheckIssue" && s.ReferenceId is null))return;
+        var utc=DateTimeOffset.UtcNow.ToString("O");
+        TaskStore.Execute(db,tx,"""
+            UPDATE engineering_recheck_actions SET state='Cancelled',claim_id=NULL,error_code='OWNER_CANCELLED',updated_utc=@utc
+            WHERE collaboration_id=@id AND state IN ('Ready','Running','Interrupted')
+            """,("@id",id),("@utc",utc));
+        TaskStore.Execute(db,tx,"""
+            UPDATE engineering_collaborations SET state='Interrupted',reason='OWNER_CANCELLED',updated_utc=@utc WHERE id=@id
+            """,("@id",id),("@utc",utc));
+        EngineeringActivityStore.Record(db,tx,taskId,"CollaborationStopped","HumanOwner","Collaboration",id,sourceSha256:job.SourceSha256);
+        tx.Commit();tasks.SignalEngineeringActivity(taskId);
+    }
+
     public void Finish(string taskId,string id,string state,string reason)
     {
         if(state is not ("AwaitingOwner" or "AwaitingVerification" or "Escalated" or "Failed" or "Interrupted"))
@@ -919,8 +939,16 @@ public sealed class CollaborationStore(TaskStore tasks)
         using var db=tasks.Open();using var tx=db.BeginTransaction();
         var job=Find(db,tx,taskId,id);if(job.State!="Running")return;
         if(state is "AwaitingOwner" or "AwaitingVerification")RequireCurrent(db,tx,job);
-        var pending=PendingRecheck(Steps(db,tx,id));
-        if(pending is not null)
+        var pendingSteps=Steps(db,tx,id).Where(s=>s.Action=="RecheckIssue" && s.ReferenceId is null).ToArray();
+        if(pendingSteps.Length>1 || pendingSteps.Any(s=>s.IssueId is null))
+        {
+            state="Failed";reason="RECHECK_ACTION_AMBIGUOUS";
+            TaskStore.Execute(db,tx,"""
+                UPDATE engineering_recheck_actions SET state='Failed',claim_id=NULL,error_code=@reason,updated_utc=@utc
+                WHERE collaboration_id=@id AND state IN ('Ready','Running','Interrupted')
+                """,("@reason",reason),("@id",id),("@utc",DateTimeOffset.UtcNow.ToString("O")));
+        }
+        else if(pendingSteps.SingleOrDefault() is { } pending)
         {
             // Only a narrowly allowlisted transient failure may be resumed.
             // A process interruption is handled by Recover, not by guessing
@@ -930,7 +958,8 @@ public sealed class CollaborationStore(TaskStore tasks)
                     SELECT 1 FROM engineering_recheck_actions WHERE collaboration_id=@id AND sequence=@seq
                     AND state IN ('Ready','Running') AND attempts<2
                     """,("@id",id),("@seq",pending.Sequence)) is not null;
-            var actionState=retryable?"Interrupted":reason=="OWNER_CANCELLED"?"Cancelled":"Failed";
+            var processLost=state=="Interrupted" && reason=="PROCESS_INTERRUPTED";
+            var actionState=retryable || processLost?"Interrupted":reason=="OWNER_CANCELLED"?"Cancelled":"Failed";
             TaskStore.Execute(db,tx,"""
                 UPDATE engineering_recheck_actions SET state=@state,claim_id=NULL,error_code=@reason,updated_utc=@utc
                 WHERE collaboration_id=@id AND sequence=@seq AND state IN ('Ready','Running','Interrupted')
@@ -1224,7 +1253,11 @@ public sealed class CollaborationCoordinator(TaskStore tasks,CollaborationStore 
             }
             store.Finish(job.TaskId,job.Id,"Escalated","DECISION_SESSION_LIMIT");
         }
-        catch(OperationCanceledException){store.Finish(job.TaskId,job.Id,"Interrupted","OWNER_CANCELLED");}
+        catch(OperationCanceledException)
+        {
+            store.Finish(job.TaskId,job.Id,"Interrupted",
+                lifetime.ApplicationStopping.IsCancellationRequested?"PROCESS_INTERRUPTED":"OWNER_CANCELLED");
+        }
         catch(StoreFailure e){store.Finish(job.TaskId,job.Id,"Failed",e.Code);}
         catch(Exception){store.Finish(job.TaskId,job.Id,"Failed","COLLABORATION_FAILED");}
         finally
@@ -1267,6 +1300,7 @@ public sealed class CollaborationCoordinator(TaskStore tasks,CollaborationStore 
         var current=store.Get(taskId,id);
         if(current.Job.State=="AwaitingOwner"&&current.Job.Reason=="ROUTINE_REPAIR_DISPATCH_PENDING")
             store.EscalateRoutineCheckpoint(taskId,id,"OWNER_CANCELLED");
+        store.CancelPendingRecheck(taskId,id);
         if(_active.TryGetValue(id,out var token))token.Cancel();
         else if(current.Job.State=="Running")store.Finish(taskId,id,"Interrupted","OWNER_CANCELLED");
         return store.Get(taskId,id);
