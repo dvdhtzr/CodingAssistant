@@ -1224,6 +1224,38 @@ else
         Check(repeatedMismatchFactory.ResponseAttempts==3 && repeatedMismatchFactory.ReviewSourceExcerptSeen,
             "repeated evidence mismatch remains fail closed after bounded recovery");
     }
+    var decisionJob=new CollaborationRun("fixture","task","run",new string('a',64),
+        new string('b',64),1,new string('c',64),AgentRoleModelSettings.PreferredReviewer,
+        "Running",null,"","");
+    var decisionInput=new CollaborationInput("Review current source",decisionJob,
+        ["ReviewAcceptance","Escalate"],[],[]);
+    var validDecision=JsonSerializer.Serialize(new CollaborationDecision("ReviewAcceptance",
+        "Independent acceptance evidence is required."));
+    var invalidDecision=JsonSerializer.Serialize(new CollaborationDecision("ReviewCode",
+        "Repeat an already completed independent review."));
+    var decisionFactory=new Phase5FakeMafFactory();
+    decisionFactory.ScriptedReplies.Enqueue(invalidDecision);
+    decisionFactory.ScriptedReplies.Enqueue(validDecision);
+    var recoveredDecision=await new MafCollaborationLead(decisionFactory).DecideAsync(decisionInput,CancellationToken.None);
+    Check(decisionFactory.ResponseAttempts==2 && recoveredDecision.Action=="ReviewAcceptance" &&
+        decisionFactory.LastUserPrompt?.Contains("DECISION_ACTION",StringComparison.Ordinal)==true &&
+        decisionFactory.LastUserPrompt.Contains("ReviewAcceptance",StringComparison.Ordinal) &&
+        !decisionFactory.LastUserPrompt.Contains("Repeat an already completed independent review.",StringComparison.Ordinal),
+        "Technical Lead retries with exact allowed action guidance and no rejected output echo");
+    var rejectedDecisionFactory=new Phase5FakeMafFactory();
+    var unauthorizedDecision=JsonSerializer.Serialize(new CollaborationDecision("ReviewAcceptance",
+        "Independent acceptance evidence is required.","invented-id"));
+    rejectedDecisionFactory.ScriptedReplies.Enqueue(unauthorizedDecision);
+    rejectedDecisionFactory.ScriptedReplies.Enqueue(unauthorizedDecision);
+    try {
+        _=await new MafCollaborationLead(rejectedDecisionFactory).DecideAsync(decisionInput,CancellationToken.None);
+        Check(false,"invalid Technical Lead decision must never be accepted");
+    } catch(StoreFailure e) when(e.Code=="MODEL_OUTPUT_REJECTED") {
+        Check(rejectedDecisionFactory.ResponseAttempts==2 &&
+            rejectedDecisionFactory.LastUserPrompt?.Contains("DECISION_UNEXPECTED_FIELDS",StringComparison.Ordinal)==true &&
+            !rejectedDecisionFactory.LastUserPrompt.Contains("invented-id",StringComparison.Ordinal),
+            "Technical Lead rejects unauthorized fields after bounded retries");
+    }
     var leadExhaustedFactory=new Phase5FakeMafFactory();
     foreach(var code in new[]{"MODEL_THINKING_ONLY","MODEL_OUTPUT_TRUNCATED","MODEL_OUTPUT_REJECTED"})
         leadExhaustedFactory.ScriptedFailures.Enqueue(code);
