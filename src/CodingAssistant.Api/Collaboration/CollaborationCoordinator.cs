@@ -872,13 +872,34 @@ public sealed class CollaborationStore(TaskStore tasks)
     internal CollaborationStep RecordMandatoryReview(string taskId,string id,CollaborationDecision decision)
         =>RecordCore(taskId,id,decision,true);
 
-    private CollaborationStep RecordCore(string taskId,string id,CollaborationDecision decision,bool hostDirected)
+    internal CollaborationStep RecordObservedDecision(string taskId,string id,CollaborationDecision decision,
+        CollaborationInput observed)
+        =>RecordCore(taskId,id,decision,false,observed);
+
+    private static string ClassificationEvidence(EngineeringIssue issue)
+        =>IssueVerificationStore.Binding(issue.Id,issue.References,issue.TriageHistory,issue.Decisions,
+            issue.Challenges,issue.RepairCycleId,issue.LatestReview);
+
+    private CollaborationStep RecordCore(string taskId,string id,CollaborationDecision decision,bool hostDirected,
+        CollaborationInput? observed=null)
     {
         using var db=tasks.Open();using var tx=db.BeginTransaction();
         var job=Find(db,tx,taskId,id);var input=Input(db,tx,job);
         if(hostDirected && MandatoryReview(input)!=decision)throw new StoreFailure("INVALID_STATE");
         if(PendingRecheck(input.Steps) is not null)throw new StoreFailure("RECHECK_PENDING");
         decision=MafCollaborationLead.Parse(JsonSerializer.Serialize(decision),input);
+        EngineeringIssue? classifiedIssue=null;
+        if(decision.Action=="ClassifyIssue")
+        {
+            classifiedIssue=input.Issues.Single(x=>x.Id==decision.IssueId);
+            if(observed is not null)
+            {
+                var seen=observed.Issues.SingleOrDefault(x=>x.Id==classifiedIssue.Id);
+                if(observed.Job.Id!=job.Id || seen is null || seen.State!=classifiedIssue.State ||
+                    ClassificationEvidence(seen)!=ClassificationEvidence(classifiedIssue))
+                    throw new StoreFailure("SOURCE_CHANGED");
+            }
+        }
         var step=new CollaborationStep(input.Steps.Count+1,decision.Action,decision.IssueId,decision.Rationale,null,DateTimeOffset.UtcNow.ToString("O"));
         TaskStore.Execute(db,tx,"""
             INSERT INTO engineering_collaboration_steps(collaboration_id,sequence,action,issue_id,rationale,created_utc)
@@ -893,6 +914,16 @@ public sealed class CollaborationStore(TaskStore tasks)
         }
         EngineeringActivityStore.Record(db,tx,taskId,"CollaborationDecisionRecorded",hostDirected?"Host":"TechnicalLead","Collaboration",id,step.Sequence,
             sourceSha256:job.SourceSha256,model:hostDirected?null:job.Model,agentProposal:!hostDirected);
+        if(classifiedIssue is not null)
+        {
+            var issue=classifiedIssue;
+            var result=EngineeringIssueStore.DecideInTransaction(db,tx,
+                new(taskId,job.RunId,job.SourceSha256,"TechnicalLead",job.PolicyRevision,job.PolicySha256),
+                new(issue.Id,issue.Decisions.LastOrDefault()?.Revision??0,issue.References.Last().ReviewId,
+                    decision.Classification!,step.Rationale,issue.Challenges.LastOrDefault()?.MessageId),
+                new(id,step.Sequence));
+            step=step with {ReferenceId=result.IssueId+":"+result.Revision};
+        }
         tx.Commit();tasks.SignalEngineeringActivity(taskId);return step;
     }
 
@@ -1126,7 +1157,7 @@ public sealed class CollaborationCoordinator(TaskStore tasks,CollaborationStore 
                     token.ThrowIfCancellationRequested();
                     stage=decision.Action+":Admit";
                     step=mandatory is not null?store.RecordMandatoryReview(job.TaskId,job.Id,decision):
-                        store.Record(job.TaskId,job.Id,decision);
+                        store.RecordObservedDecision(job.TaskId,job.Id,decision,input);
                 }
                 stage=step.Action+":Dispatch";
                 switch(step.Action)
@@ -1265,16 +1296,10 @@ public sealed class CollaborationCoordinator(TaskStore tasks,CollaborationStore 
                         break;
                     }
                     case "ClassifyIssue":
-                    {
-                        var issue=input.Issues.Single(x=>x.Id==step.IssueId);
-                        var review=issue.References.Last().ReviewId;
-                        var result=new EngineeringIssueStore(tasks).Decide(new(job.TaskId,job.RunId,job.SourceSha256,
-                            "TechnicalLead",job.PolicyRevision,job.PolicySha256),
-                            new(issue.Id,issue.Decisions.LastOrDefault()?.Revision??0,review,
-                                decision.Classification!,step.Rationale,issue.Challenges.LastOrDefault()?.MessageId),
-                            new CollaborationAdmission(job.Id,step.Sequence));
+                        // RecordCore already committed the exact effect and
+                        // step reference atomically. No second write or retry.
+                        if(step.ReferenceId is null)throw new StoreFailure("INVALID_STATE");
                         break;
-                    }
                     case "RequestRecoveryRepair":
                     {
                         var target=input.RecoveryTarget??throw new StoreFailure("REPAIR_NOT_AUTHORIZED");
