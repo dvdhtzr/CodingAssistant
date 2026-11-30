@@ -3,6 +3,7 @@ using CodingAssistant.Api;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Data.Sqlite;
 
 internal static class R2RecheckSmoke
 {
@@ -11,7 +12,7 @@ internal static class R2RecheckSmoke
         var elapsed=Stopwatch.StartNew();
         var checks=0;
         foreach(var scenario in new[]{"manual","auto-success","auto-exhausted","auto-terminal",
-            "startup-success","startup-cancelled","startup-exhausted","startup-stale","startup-revoked","startup-limit","startup-committed"})
+            "startup-success","startup-cancelled","startup-exhausted","startup-stale","startup-revoked","startup-limit","startup-committed","classification-atomic"})
             checks+=await RunScenarioAsync(scenario);
         Console.WriteLine($"R2 RECHECK FOCUSED PASS | {checks} checks | {elapsed.Elapsed.TotalSeconds:F2}s");
         return checks;
@@ -149,11 +150,58 @@ internal static class R2RecheckSmoke
             }
             CompleteReview(parent,baseSource);
             var issue=new EngineeringIssueStore(tasks).Read(taskId,original.Id).Issues.Single();
-            var classify=collaboration.Record(taskId,parent.Id,new CollaborationDecision(
-                "ClassifyIssue","The actual source concern needs a scoped correction.",issue.Id,"ImplementationDefect"));
-            new EngineeringIssueStore(tasks).Decide(new(taskId,original.Id,baseHash,"TechnicalLead",
-                policy.Revision,policy.PolicySha256),new(issue.Id,0,issue.References.Last().ReviewId,
-                    "ImplementationDefect",classify.Rationale),new(parent.Id,classify.Sequence));
+            var classification=new CollaborationDecision(
+                "ClassifyIssue","The actual source concern needs a scoped correction.",issue.Id,"ImplementationDefect");
+            var observed=collaboration.Prepare(taskId,parent.Id);
+            if(scenario=="classification-atomic")
+            {
+                // Fail after the actual classification row is inserted but
+                // before its collaboration receipt link can commit.
+                using(var db=tasks.Open())
+                    TaskStore.Execute(db,null,"""
+                        CREATE TRIGGER fixture_classification_link_failure
+                        BEFORE UPDATE OF reference_id ON engineering_collaboration_steps
+                        WHEN NEW.action='ClassifyIssue'
+                        BEGIN SELECT RAISE(ABORT,'fixture classification link failure'); END
+                        """);
+                try
+                {
+                    collaboration.RecordObservedDecision(taskId,parent.Id,classification,observed);
+                    throw new Exception("Expected injected classification persistence failure");
+                }
+                catch(SqliteException error){Check(error.SqliteErrorCode==19,"injected receipt-link constraint failure");}
+                using(var db=tasks.Open())
+                {
+                    Check(TaskStore.Scalar(db,null,"""
+                        SELECT CAST(COUNT(*) AS TEXT) FROM engineering_issue_decisions WHERE task_id=@task
+                        """,("@task",taskId))=="0","failed atomic commit leaves no classified effect");
+                    Check(TaskStore.Scalar(db,null,"""
+                        SELECT CAST(COUNT(*) AS TEXT) FROM engineering_collaboration_steps
+                        WHERE collaboration_id=@id AND action='ClassifyIssue'
+                        """,("@id",parent.Id))=="0","failed atomic commit leaves no orphan step");
+                    Check(TaskStore.Scalar(db,null,"""
+                        SELECT CAST(COUNT(*) AS TEXT) FROM engineering_activity WHERE task_id=@task
+                        AND kind='IssueDecisionRecorded'
+                        """,("@task",taskId))=="0","failed atomic commit leaves no false activity receipt");
+                    TaskStore.Execute(db,null,"DROP TRIGGER fixture_classification_link_failure");
+                }
+                var exact=collaboration.RecordObservedDecision(taskId,parent.Id,classification,observed);
+                var classified=new EngineeringIssueStore(tasks).Read(taskId,original.Id).Issues.Single();
+                Check(classified.Decisions.Count==1 && classified.State=="ConfirmedDefect" &&
+                    exact.ReferenceId==classified.Id+":"+classified.Decisions.Single().Revision,
+                    "classification effect and exact receipt committed together");
+                collaboration.Recover();
+                collaboration.Resume(taskId,parent.Id,Request(original.Id,baseHash));
+                var recovered=collaboration.Prepare(taskId,parent.Id);
+                Check(recovered.Steps.Count(x=>x.Action=="ClassifyIssue")==1 &&
+                    recovered.Steps.Single(x=>x.Action=="ClassifyIssue").ReferenceId==exact.ReferenceId &&
+                    !recovered.AllowedActions.Contains("ClassifyIssue") &&
+                    recovered.AllowedActions.Contains("RequestOwnerRepair"),"restart preserves classification and advances to repair decision");
+                Reject(()=>collaboration.RecordObservedDecision(taskId,parent.Id,classification,observed),"MODEL_OUTPUT_REJECTED");
+                Console.WriteLine($"R2 scenario {scenario}: PASS {checks} checks");
+                return checks;
+            }
+            _=collaboration.RecordObservedDecision(taskId,parent.Id,classification,observed);
             var repairStep=collaboration.Record(taskId,parent.Id,new CollaborationDecision(
                 "RequestOwnerRepair","Request exact scoped repair for the confirmed finding.",issue.Id));
             var proposal=proposals.Propose(taskId,new(null,issue.References.Last().ReviewId),
