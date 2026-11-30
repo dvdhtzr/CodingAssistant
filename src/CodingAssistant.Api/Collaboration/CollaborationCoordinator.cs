@@ -169,22 +169,17 @@ public sealed class MafCollaborationLead(IMafChatClientFactory? factory=null):IC
                     a.CycleId,a.State,a.RecurringExactFinding,a.IndependentStaticResolution})
             }))
         };
-        for(var attempt=0;;attempt++)
-        {
-            token.ThrowIfCancellationRequested();
-            var diagnostic="PROVIDER_RESPONSE";
-            try
-            {
-                var response=await agent.RunAsync(messages,cancellationToken:token);
-                return ParseCore(response.Text,input,category=>diagnostic=category);
-            }
-            catch(StoreFailure e) when(e.Code=="MODEL_OUTPUT_REJECTED")
-            {
-                Console.Error.WriteLine($"Technical Lead decision rejected (attempt {attempt+1}/2): {e.Code}; category={diagnostic}");
-                if(attempt!=0)throw;
-                messages.Add(new(ChatRole.User,"Host rejection category: "+diagnostic+". "+RetryGuidance(diagnostic)+" "+DecisionGuidance(input)));
-            }
-        }
+        return await MafResponseRunner.RunAsync<CollaborationDecision>(
+            MafResponseOperation.TechnicalLeadCoordination,
+            maximumAttempts:2,
+            invoke:async cancellation=>(await agent.RunAsync(messages,cancellationToken:cancellation)).Text,
+            parse:(raw,context)=>ParseCore(raw,input,context.SetCategory),
+            canRetry:code=>code=="MODEL_OUTPUT_REJECTED",
+            onRejected:rejection=>Console.Error.WriteLine(
+                $"Technical Lead decision rejected (attempt {rejection.Attempt}/{rejection.MaximumAttempts}): {rejection.Code}; category={rejection.Category}; phase={rejection.Phase}"),
+            prepareRetry:rejection=>messages.Add(new(ChatRole.User,"Host rejection category: "+
+                rejection.Category+". "+RetryGuidance(rejection.Category)+" "+DecisionGuidance(input))),
+            token:token);
     }
 }
 

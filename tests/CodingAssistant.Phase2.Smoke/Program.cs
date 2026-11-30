@@ -1341,6 +1341,37 @@ else
     } catch(StoreFailure e) when(e.Code=="MODEL_OUTPUT_REJECTED") {
         Check(repeatedRationaleFactory.ResponseAttempts==2,"rationale recovery preserves two-attempt ceiling");
     }
+    // Coordination intentionally has a narrower retry policy than review.
+    var decisionProviderRetryFactory=new Phase5FakeMafFactory();
+    decisionProviderRetryFactory.ScriptedFailures.Enqueue("MODEL_OUTPUT_REJECTED");
+    decisionProviderRetryFactory.ScriptedReplies.Enqueue(validDecision);
+    var decisionProviderRecovered=await new MafCollaborationLead(decisionProviderRetryFactory)
+        .DecideAsync(decisionInput,CancellationToken.None);
+    Check(decisionProviderRetryFactory.ResponseAttempts==2 &&
+        decisionProviderRecovered.Action=="ReviewAcceptance" &&
+        decisionProviderRetryFactory.Purposes.SequenceEqual([MafAgentPurpose.TechnicalLead]) &&
+        decisionProviderRetryFactory.Models.SequenceEqual([decisionJob.Model]) &&
+        decisionProviderRetryFactory.NoTools &&
+        decisionProviderRetryFactory.LastUserPrompt?.Contains("PROVIDER_RESPONSE",StringComparison.Ordinal)==true,
+        "shared coordination runner preserves exact role, model and provider rejection retry");
+    foreach(var decisionNonretryableCode in new[]{"MODEL_OUTPUT_TRUNCATED","MODEL_THINKING_ONLY","LOCAL_MODEL_UNAVAILABLE"})
+    {
+        var decisionNonretryableFactory=new Phase5FakeMafFactory();
+        decisionNonretryableFactory.ScriptedFailures.Enqueue(decisionNonretryableCode);
+        decisionNonretryableFactory.ScriptedReplies.Enqueue(validDecision);
+        try
+        {
+            _=await new MafCollaborationLead(decisionNonretryableFactory)
+                .DecideAsync(decisionInput,CancellationToken.None);
+            Check(false,"coordination must preserve narrower retry policy");
+        }
+        catch(StoreFailure e) when(e.Code==decisionNonretryableCode)
+        {
+            Check(decisionNonretryableFactory.ResponseAttempts==1 &&
+                decisionNonretryableFactory.ScriptedReplies.Count==1,
+                "shared coordination runner does not broaden retry policy: "+decisionNonretryableCode);
+        }
+    }
     var leadExhaustedFactory=new Phase5FakeMafFactory();
     foreach(var code in new[]{"MODEL_THINKING_ONLY","MODEL_OUTPUT_TRUNCATED","MODEL_OUTPUT_REJECTED"})
         leadExhaustedFactory.ScriptedFailures.Enqueue(code);
