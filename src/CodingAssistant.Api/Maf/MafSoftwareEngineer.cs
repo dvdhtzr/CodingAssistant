@@ -317,46 +317,29 @@ public sealed class MafSoftwareEngineer(IMafChatClientFactory? factory = null)
         // Inspection requests do not consume malformed-source retry budget.
         var inspections = 0;
         var lineRecoveryOffered = false;
-        for (var attempt = 0; attempt < 3;)
-        {
-            string reason;
-            try
-            {
-                var answer = await agent.RunAsync(messages,
-                    cancellationToken: cancellation);
-                if (atlasInspectionAllowed &&
-                    AgentAtlasInspectionGateway.TryParseRequest(
-                        answer.Text, out var inspection))
-                {
-                    if (inspections == AgentAtlasInspectionGateway.MaximumRequestsPerTask)
-                        throw new StoreFailure("ATLAS_TOOL_LIMIT");
-                    cancellation.ThrowIfCancellationRequested();
-                    var atlasResult = AgentAtlasInspectionGateway.Execute(
-                        input.Plan.PlanSha256, input.ExistingFiles, inspection!);
-                    // Durable event contains only tool name/count/revision,
-                    // never the model's query, source content or secrets.
-                    input.OnAtlasInspection?.Invoke(
-                        new AtlasInspectionObservation(atlasResult.Name,
-                            atlasResult.SourceRevision, atlasResult.ResultCount));
-                    inspections++;
-                    messages.Add(new ChatMessage(ChatRole.User,
-                        "HOST CODE ATLAS READ-ONLY RESULT (" +
-                        inspections + "/" +
-                        AgentAtlasInspectionGateway.MaximumRequestsPerTask +
-                        "; saved prior files only; source-level evidence, " +
-                        "NOT build/test verification):\n" +
-                        JsonSerializer.Serialize(atlasResult) +
-                        "\nProceed with the approved implementation task. " +
-                        (input.Repair is null
-                            ? "Output ONLY the complete source changeset JSON, "
-                            : "Output ONLY the authorized exact-edit repair JSON, ") +
-                        "or one additional permitted Atlas inspection."));
-                    continue;
-                }
+        AtlasInspectionRequest? inspection = null;
+        string? rejectionReason = null;
+        string Reason(MafResponseRejection rejection) => rejectionReason ?? (rejection.Code switch {
+            "MODEL_OUTPUT_TRUNCATED" =>
+                "OUTPUT_TRUNCATED: Reduce response size; implement a focused, complete file.",
+            "MODEL_THINKING_ONLY" =>
+                "MODEL_THINKING_ONLY: Provide a final JSON answer after completing reasoning.",
+            _ => "EMPTY_OR_INVALID_RESPONSE: Return one complete JSON object."
+        });
+        var accepted = await MafResponseRunner.RunAsync<(string? Raw, EngineeringChangeSet Changes)>(
+            input.Repair is null ? MafResponseOperation.SoftwareEngineerGeneration
+                : MafResponseOperation.SoftwareEngineerRepair, 3,
+            async token => {
+                rejectionReason = null;
+                var answer = await agent.RunAsync(messages, cancellationToken: token);
+                return answer.Text;
+            },
+            (raw, context) => {
+                string reason;
                 var parsed = input.Repair is { } repairScope
-                    ? TryParseRepair(answer.Text, repairScope, input.ExistingFiles,
+                    ? TryParseRepair(raw, repairScope, input.ExistingFiles,
                         out var result, out reason, lineRecoveryOffered)
-                    : TryParse(answer.Text, out result, out reason);
+                    : TryParse(raw, out result, out reason);
                 if (parsed)
                 {
                     // Reject incompatible static-web output BEFORE any task
@@ -384,94 +367,120 @@ public sealed class MafSoftwareEngineer(IMafChatClientFactory? factory = null)
                         reason = "STATIC_WEB_ENTRY: The first task must create root index.html.";
                     else
                     {
-                        EngineeringProviderActivity.BindValidatedChange(answer.Text,result!);
-                        return result!;
+                        return (raw,result!);
                     }
                 }
-            }
-            catch (StoreFailure error) when (error.Code is
-                "MODEL_OUTPUT_REJECTED" or "MODEL_OUTPUT_TRUNCATED" or
-                "MODEL_THINKING_ONLY")
-            {
-                reason = error.Code switch {
-                    "MODEL_OUTPUT_TRUNCATED" =>
-                        "OUTPUT_TRUNCATED: Reduce response size; implement a focused, complete file.",
-                    "MODEL_THINKING_ONLY" =>
-                        "MODEL_THINKING_ONLY: Provide a final JSON answer after completing reasoning.",
-                    _ => "EMPTY_OR_INVALID_RESPONSE: Return one complete JSON object."
-                };
-            }
-            // Only the allowlisted diagnostic CATEGORY may be durably saved;
-            // never persist rejected model text, snippets, prompts or thoughts.
-            var category = reason.Split(':', 2)[0];
-            input.OnOutputRejected?.Invoke(new EngineeringOutputRejection(
-                attempt + 1, category));
-            Console.Error.WriteLine(
-                $"[{DateTimeOffset.UtcNow:O}] Software Engineer output rejected " +
-                $"(attempt {attempt + 1}/3): {category}");
-            if (++attempt == 3)
-                break;
-            if (category=="REPAIR_EDIT_NOT_UNIQUE" && input.Repair is { } boundedRepair && !lineRecoveryOffered)
-            {
-                var target=input.ExistingFiles.Single(file=>boundedRepair.AllowedPaths.Contains(file.Path,StringComparer.OrdinalIgnoreCase));
-                lineRecoveryOffered=true;
-                // Exact line coordinates are a different editing strategy:
-                // no guessed substring, fuzzy match, or additional write scope.
-                var numbered=target.Content.Split('\n').Select((line,index)=>
-                    (index+1).ToString(System.Globalization.CultureInfo.InvariantCulture)+": "+line).ToArray();
-                var block=new System.Text.StringBuilder();
-                foreach(var line in numbered)
+                rejectionReason = reason;
+                context.SetCategory(reason.Split(':', 2)[0]);
+                throw new StoreFailure("MODEL_OUTPUT_REJECTED");
+            },
+            code => code is "MODEL_OUTPUT_REJECTED" or "MODEL_OUTPUT_TRUNCATED" or
+                "MODEL_THINKING_ONLY",
+            rejection => {
+                // Only the allowlisted category may be saved, not model text.
+                var category = Reason(rejection).Split(':', 2)[0];
+                input.OnOutputRejected?.Invoke(new EngineeringOutputRejection(
+                    rejection.Attempt, category));
+                Console.Error.WriteLine(
+                    $"[{DateTimeOffset.UtcNow:O}] Software Engineer output rejected " +
+                    $"(attempt {rejection.Attempt}/3): {category}");
+            },
+            rejection => {
+                var reason = Reason(rejection);
+                var category = reason.Split(':', 2)[0];
+                if (category=="REPAIR_EDIT_NOT_UNIQUE" && input.Repair is { } boundedRepair && !lineRecoveryOffered)
                 {
-                    if(block.Length>0&&block.Length+line.Length+1>12000)
+                    var target=input.ExistingFiles.Single(file=>boundedRepair.AllowedPaths.Contains(file.Path,StringComparer.OrdinalIgnoreCase));
+                    lineRecoveryOffered=true;
+                    // Exact line coordinates are a different editing strategy:
+                    // no guessed substring, fuzzy match, or additional write scope.
+                    var numbered=target.Content.Split('\n').Select((line,index)=>
+                        (index+1).ToString(System.Globalization.CultureInfo.InvariantCulture)+": "+line).ToArray();
+                    var block=new System.Text.StringBuilder();
+                    foreach(var line in numbered)
                     {
-                        messages.Add(new(ChatRole.User,"HOST NUMBERED REPAIR TARGET (data):\n"+block));
-                        block.Clear();
+                        if(block.Length>0&&block.Length+line.Length+1>12000)
+                        {
+                            messages.Add(new(ChatRole.User,"HOST NUMBERED REPAIR TARGET (data):\n"+block));
+                            block.Clear();
+                        }
+                        if(line.Length>12000)
+                        {
+                            // Long lines cannot be replaced through the bounded
+                            // range form; label their identity without duplicating them.
+                            block.AppendLine(line[..Math.Min(line.IndexOf(':')+1,line.Length)]+" [long line; use an exact excerpt instead]");
+                        }
+                        else block.AppendLine(line);
                     }
-                    if(line.Length>12000)
-                    {
-                        // Long lines cannot be replaced through the bounded
-                        // range form; label their identity without duplicating them.
-                        block.AppendLine(line[..Math.Min(line.IndexOf(':')+1,line.Length)]+" [long line; use an exact excerpt instead]");
-                    }
-                    else block.AppendLine(line);
+                    if(block.Length>0)messages.Add(new(ChatRole.User,"HOST NUMBERED REPAIR TARGET (data):\n"+block));
+                    messages.Add(new(ChatRole.User,
+                        "HOST-ADMITTED RECOVERY FORMAT for the same exact file "+target.Path+
+                        ", baseFileSha256="+target.Sha256+
+                        ". After an ambiguous exact excerpt, you may use numbered ORIGINAL lines instead. "+
+                        "Return ONLY JSON {\"summary\":\"meaningful change\",\"baseFileSha256\":\"exact hash above\", "+
+                        "\"lineEdits\":[{\"path\":\""+target.Path+"\",\"startLine\":1,\"endLine\":1,\"newText\":\"replacement without final newline\"}],\"verificationNotes\":[]}. "+
+                        "Choose the actual 1-based inclusive range, not the example numbers. Replace only the contents of those original lines; the host preserves the following newline. "+
+                        "Use 1-6 disjoint ranges, each at most 80 lines and 5000 original characters; newText at most 6000 characters. "+
+                        "Do not include the displayed line numbers in replacement text. Exact unique excerpt edits remain valid. No new paths or execution."));
                 }
-                if(block.Length>0)messages.Add(new(ChatRole.User,"HOST NUMBERED REPAIR TARGET (data):\n"+block));
-                messages.Add(new(ChatRole.User,
-                    "HOST-ADMITTED RECOVERY FORMAT for the same exact file "+target.Path+
-                    ", baseFileSha256="+target.Sha256+
-                    ". After an ambiguous exact excerpt, you may use numbered ORIGINAL lines instead. "+
-                    "Return ONLY JSON {\"summary\":\"meaningful change\",\"baseFileSha256\":\"exact hash above\", "+
-                    "\"lineEdits\":[{\"path\":\""+target.Path+"\",\"startLine\":1,\"endLine\":1,\"newText\":\"replacement without final newline\"}],\"verificationNotes\":[]}. "+
-                    "Choose the actual 1-based inclusive range, not the example numbers. Replace only the contents of those original lines; the host preserves the following newline. "+
-                    "Use 1-6 disjoint ranges, each at most 80 lines and 5000 original characters; newText at most 6000 characters. "+
-                    "Do not include the displayed line numbers in replacement text. Exact unique excerpt edits remain valid. No new paths or execution."));
-            }
-            messages.Add(new ChatMessage(ChatRole.User,
-                "The previous response FAILED validation. Reason: " + reason +
-                (input.Repair is null
-                    ? "\nRegenerate the COMPLETE JSON response. Include summary, " +
-                      "1-3 files with path, purpose, complete source content, and " +
-                      "verificationNotes. Prefer the smallest complete working " +
-                      "change for THIS assigned task; avoid needless rewriting " +
-                      "and return fewer files if output was truncated."
-                    : (lineRecoveryOffered
-                      ? "\nPrefer the host-admitted numbered lineEdits recovery JSON described above, or a valid exact excerpt edit. "
-                      : "\nReturn ONLY summary, edits (path, exact unique oldText, newText), verificationNotes. ") +
-                      "Limit edits to the owner's " +
-                      "approved existing file. If text was missing or ambiguous, " +
-                      "choose a more precise unchanged source excerpt from " +
-                      "the provided full target. " +
-                      (attempt == 2 && input.ExistingFiles.Any(file =>
-                          input.Repair.AllowedPaths.Contains(file.Path, StringComparer.OrdinalIgnoreCase) &&
-                          file.Content.Length <= 6000)
-                          ? "For this final attempt, you may instead return summary, files " +
-                            "(one exact authorized path, purpose, complete corrected content), " +
-                            "verificationNotes if exact-edit JSON is difficult. Preserve every unrelated feature. "
-                          : "Do not regenerate large full files. ")) +
-                " Never omit required behavior or replace approved architecture. " +
-                "Do not claim tests were run."));
-        }
-        throw new StoreFailure("MODEL_OUTPUT_REJECTED");
+                messages.Add(new ChatMessage(ChatRole.User,
+                    "The previous response FAILED validation. Reason: " + reason +
+                    (input.Repair is null
+                        ? "\nRegenerate the COMPLETE JSON response. Include summary, " +
+                          "1-3 files with path, purpose, complete source content, and " +
+                          "verificationNotes. Prefer the smallest complete working " +
+                          "change for THIS assigned task; avoid needless rewriting " +
+                          "and return fewer files if output was truncated."
+                        : (lineRecoveryOffered
+                          ? "\nPrefer the host-admitted numbered lineEdits recovery JSON described above, or a valid exact excerpt edit. "
+                          : "\nReturn ONLY summary, edits (path, exact unique oldText, newText), verificationNotes. ") +
+                          "Limit edits to the owner's " +
+                          "approved existing file. If text was missing or ambiguous, " +
+                          "choose a more precise unchanged source excerpt from " +
+                          "the provided full target. " +
+                          (rejection.Attempt == 2 && input.ExistingFiles.Any(file =>
+                              input.Repair.AllowedPaths.Contains(file.Path, StringComparer.OrdinalIgnoreCase) &&
+                              file.Content.Length <= 6000)
+                              ? "For this final attempt, you may instead return summary, files " +
+                                "(one exact authorized path, purpose, complete corrected content), " +
+                                "verificationNotes if exact-edit JSON is difficult. Preserve every unrelated feature. "
+                              : "Do not regenerate large full files. ")) +
+                    " Never omit required behavior or replace approved architecture. " +
+                    "Do not claim tests were run."));
+            }, cancellation,
+            handleIntermediate: _ => {
+                if (inspections == AgentAtlasInspectionGateway.MaximumRequestsPerTask)
+                    throw new StoreFailure("ATLAS_TOOL_LIMIT");
+                cancellation.ThrowIfCancellationRequested();
+                var atlasResult = AgentAtlasInspectionGateway.Execute(
+                    input.Plan.PlanSha256, input.ExistingFiles, inspection!);
+                // Durable event contains only tool name/count/revision,
+                // never the model's query, source content or secrets.
+                input.OnAtlasInspection?.Invoke(
+                    new AtlasInspectionObservation(atlasResult.Name,
+                        atlasResult.SourceRevision, atlasResult.ResultCount));
+                inspections++;
+                messages.Add(new ChatMessage(ChatRole.User,
+                    "HOST CODE ATLAS READ-ONLY RESULT (" +
+                    inspections + "/" +
+                    AgentAtlasInspectionGateway.MaximumRequestsPerTask +
+                    "; saved prior files only; source-level evidence, " +
+                    "NOT build/test verification):\n" +
+                    JsonSerializer.Serialize(atlasResult) +
+                    "\nProceed with the approved implementation task. " +
+                    (input.Repair is null
+                        ? "Output ONLY the complete source changeset JSON, "
+                        : "Output ONLY the authorized exact-edit repair JSON, ") +
+                    "or one additional permitted Atlas inspection."));
+                return true;
+            },
+            classifyIntermediate: raw => atlasInspectionAllowed &&
+                AgentAtlasInspectionGateway.TryParseRequest(raw, out inspection),
+            exhaustedFailure: _ => new StoreFailure("MODEL_OUTPUT_REJECTED"));
+        // Provenance binding is a host effect, not a retryable response parser.
+        cancellation.ThrowIfCancellationRequested();
+        EngineeringProviderActivity.BindValidatedChange(accepted.Raw, accepted.Changes);
+        return accepted.Changes;
     }
 
     /// <summary>
