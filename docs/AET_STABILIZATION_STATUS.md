@@ -53,3 +53,9 @@ Next action: complete operation inventory and transactional state-transition aud
 - PRs #238, #239 and #240 now independently reported clean/mergeable. #238 is one commit ahead/one behind main; only TechnicalLeadStudio.tsx changes. #239 13 ahead/0 behind; preserve both. #240 remains documentation only. Recommended integration order and merge constraints in audit.
 - R0.2 core AET contract inventory and R0.3 core state-transition mapping completed to source-audit level; R0.4 boundary and UI/test inventory performed; R0.5 proposed ADR and integration plan recorded. No behavior changes. R0 not yet exited: field-by-field first-slice fixture coverage, precise #239 validation/diff and baseline selection, DB startup compatibility and original mandatory scenario reconciliation remain. No owner-host tests performed or needed for these documentation changes. Proposed qualification counts are not established results.
 - Next: finish R0 exit review using exact source and original mandatory scenarios, then select the integrated R1 baseline. First proposed slice is original-finding recheck, preserving two attempts, current acceptance semantics and exact transactional receipt guard. No automatic continuation behavior until R2.
+
+
+## R0 exit — 2026-11-30
+
+- R0 design/source audit complete; see [AET_STABILIZATION_R0_EXIT.md](AET_STABILIZATION_R0_EXIT.md) for baseline, exact parser/fixture inventory, database compatibility plan and all 20 original scenario mappings. No full AET scenario or runtime gate newly qualified.
+- R1 first slice begins on a stacked branch from PR #239 at 9281ad0d9e2cf26cbdc5f790d130b80230eb2c5e. Keep #240 docs independent; no main merge. First migration shared bounded response runner for original-finding recheck, preserving all existing semantics and two-attempt ceiling. Owner Windows validation pending code checkpoint.
