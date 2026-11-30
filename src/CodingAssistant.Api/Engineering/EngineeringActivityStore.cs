@@ -108,6 +108,7 @@ public sealed class EngineeringActivityStore(TaskStore tasks)
         "RootCauseRefinementStopped" => ("Diagnostics","Bounded root cause refinement stopped; source unchanged"),
         "IssueStaticRecheckRecorded" => ("Engineering","Independent finding recheck recorded; no functional tests executed"),
         "IssueStaticRecheckRetryScheduled" => ("Diagnostics","Host scheduled remaining independent recheck attempt"),
+        "IssueStaticRecheckStartupResumed" => ("Diagnostics","Host resumed exact interrupted independent recheck after startup"),
         "RepairRequested" => ("Team","Agent requested repair; not authorized by message"),
         "CompletionRequested" => ("Team","Agent requested completion assessment"),
         _ => null
