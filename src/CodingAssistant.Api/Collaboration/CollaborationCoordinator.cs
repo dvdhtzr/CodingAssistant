@@ -23,6 +23,8 @@ public sealed record CollaborationInput(string Objective,CollaborationRun Job,
     IReadOnlyList<EngineeringIssue>? RecheckCandidates=null,RootCauseRepairTarget? RecoveryTarget=null,
     bool RecoveryRecheckRequired=false);
 public sealed record CollaborationAdmission(string JobId,int Sequence);
+internal sealed record StartupRecheckCandidate(CollaborationRun Job,int Sequence,string ReviewerModel);
+internal sealed record StartupRecheckCandidates(IReadOnlyList<StartupRecheckCandidate> Items);
 public sealed record RoutineRepairCandidate(string RunId,string SourceSha256,IReadOnlyList<string> Paths);
 public sealed record CollaborationLinkedRepair(string CycleId,string State,string? ErrorCode);
 public sealed record CollaborationReviewFailure(string Role,string ReviewId,string Model,string State,string? ErrorCode);
@@ -532,7 +534,44 @@ public sealed class CollaborationStore(TaskStore tasks)
 
     // Resume is an explicit exact-source owner admission. Preserve the
     // interrupted session and its step history; do not replay old actions.
+    // Capture only exact pending rechecks from the just-reconciled startup
+    // database, never newly interrupted sessions during normal operation.
+    internal StartupRecheckCandidates ReadStartupRechecks()
+    {
+        using var db=tasks.Open();using var tx=db.BeginTransaction(deferred:true);
+        var rows=new List<StartupRecheckCandidate>();
+        using(var cmd=TaskStore.Command(db,tx,"""
+            SELECT c.id,c.task_id,c.run_id,c.source_sha256,c.plan_sha256,c.policy_revision,c.policy_sha256,
+                c.model,c.state,c.reason,c.created_utc,c.updated_utc,a.sequence,a.model
+            FROM engineering_collaborations c
+            JOIN engineering_recheck_actions a ON a.collaboration_id=c.id
+            JOIN engineering_collaboration_steps s ON s.collaboration_id=c.id AND s.sequence=a.sequence
+            WHERE c.state='Interrupted' AND c.reason='PROCESS_INTERRUPTED'
+                AND a.state IN ('Ready','Interrupted') AND a.attempts<2 AND a.claim_id IS NULL
+                AND s.action='RecheckIssue' AND s.issue_id IS NOT NULL AND s.reference_id IS NULL
+                AND NOT EXISTS(SELECT 1 FROM engineering_activity e WHERE e.task_id=c.task_id
+                    AND e.kind='IssueStaticRecheckStartupResumed' AND e.reference_id=c.id AND e.reference_sequence=a.sequence)
+                AND c.id=(SELECT latest.id FROM engineering_collaborations latest WHERE latest.task_id=c.task_id
+                    ORDER BY latest.created_utc DESC,latest.id DESC LIMIT 1)
+            ORDER BY c.created_utc,c.id,a.sequence
+            """))
+        using(var reader=cmd.ExecuteReader())
+            while(reader.Read())rows.Add(new(Decode(reader),reader.GetInt32(12),reader.GetString(13)));
+        tx.Commit();
+        return new(rows.AsReadOnly());
+    }
+
     public CollaborationRun Resume(string taskId,string id,StartCollaborationRequest request)
+        =>ResumeCore(taskId,id,request,null);
+
+    internal CollaborationRun ResumeStartupRecheck(StartupRecheckCandidate candidate)
+    {
+        var job=candidate.Job;
+        return ResumeCore(job.TaskId,job.Id,new(job.RunId,job.SourceSha256,job.PlanSha256,
+            job.PolicyRevision,job.PolicySha256),candidate.Sequence);
+    }
+
+    private CollaborationRun ResumeCore(string taskId,string id,StartCollaborationRequest request,int? startupSequence)
     {
         using var db=tasks.Open();using var tx=db.BeginTransaction();
         RequireNoActive(db,tx,taskId);
@@ -577,6 +616,16 @@ public sealed class CollaborationStore(TaskStore tasks)
         }
         var steps=Steps(db,tx,id);
         var pending=PendingRecheck(steps);
+        // One host-initiated restart recovery per exact action, including
+        // crashes before the first model response is reserved. Never record
+        // this as an owner decision and never reset the response budget.
+        if(startupSequence is int startup &&
+            (prior.Reason!="PROCESS_INTERRUPTED" || pending?.Sequence!=startup ||
+                TaskStore.Scalar(db,tx,"""
+                    SELECT 1 FROM engineering_activity WHERE task_id=@task
+                    AND kind='IssueStaticRecheckStartupResumed' AND reference_id=@id AND reference_sequence=@seq
+                    """,("@task",taskId),("@id",id),("@seq",startup)) is not null))
+            throw new StoreFailure("RESUME_NOT_AVAILABLE");
         if(pending is not null && (prior.Reason=="OWNER_CANCELLED" ||
             !IssueVerificationStore.CanResumeAction(db,tx,new(id,pending.Sequence))))
             throw new StoreFailure("RESUME_NOT_AVAILABLE");
@@ -587,10 +636,16 @@ public sealed class CollaborationStore(TaskStore tasks)
             IssueVerificationStore.ValidateResumeAction(db,tx,job,new(id,pending.Sequence),pending.IssueId!);
         TaskStore.Execute(db,tx,"""
             INSERT INTO engineering_collaboration_steps(collaboration_id,sequence,action,rationale,reference_id,created_utc)
-            VALUES(@id,@seq,'ResumeInterrupted','Owner resumed exact interrupted coordination checkpoint',@id,@utc)
-            """,("@id",id),("@seq",seq),("@utc",job.UpdatedUtc));
-        EngineeringActivityStore.Record(db,tx,taskId,"CollaborationResumed","HumanOwner","Collaboration",id,seq,
-            toAgent:"TechnicalLead",sourceSha256:job.SourceSha256);
+            VALUES(@id,@seq,'ResumeInterrupted',@rationale,@id,@utc)
+            """,("@id",id),("@seq",seq),("@utc",job.UpdatedUtc),
+            ("@rationale",startupSequence is null?"Owner resumed exact interrupted coordination checkpoint":
+                "Host resumed exact interrupted independent recheck after startup"));
+        if(startupSequence is int recoveredSequence)
+            EngineeringActivityStore.Record(db,tx,taskId,"IssueStaticRecheckStartupResumed","Host","Collaboration",id,
+                recoveredSequence,toAgent:"TechnicalLead",sourceSha256:job.SourceSha256);
+        else
+            EngineeringActivityStore.Record(db,tx,taskId,"CollaborationResumed","HumanOwner","Collaboration",id,seq,
+                toAgent:"TechnicalLead",sourceSha256:job.SourceSha256);
         tx.Commit();tasks.SignalEngineeringActivity(taskId);return job;
     }
 
@@ -1016,6 +1071,23 @@ public sealed class CollaborationCoordinator(TaskStore tasks,CollaborationStore 
         return job;
     }
 
+    internal async Task ResumeStartupRecheckAsync(StartupRecheckCandidate candidate,CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if(_active.ContainsKey(candidate.Job.Id))throw new StoreFailure("BUILD_BUSY");
+        var installed=await catalog.ListAsync(token);
+        if(!installed.Contains(candidate.Job.Model,StringComparer.Ordinal) ||
+            !installed.Contains(candidate.ReviewerModel,StringComparer.Ordinal))
+            throw new StoreFailure("MODEL_NOT_INSTALLED");
+        token.ThrowIfCancellationRequested();
+        // Exact transactional checks run again after catalog discovery.
+        var job=store.ResumeStartupRecheck(candidate);
+        var cycleId=store.ContinuationCycle(job.TaskId,job.Id);
+        var cancel=CancellationTokenSource.CreateLinkedTokenSource(lifetime.ApplicationStopping);
+        _active[job.Id]=cancel;
+        _=Task.Run(()=>RunAsync(job,cancel,cycleId));
+    }
+
     private async Task RunAsync(CollaborationRun job,CancellationTokenSource cancel,string? continuationCycleId)
     {
         var token=cancel.Token;string? activeReview=null;bool activeLead=false;
@@ -1351,5 +1423,29 @@ public sealed class CollaborationCoordinator(TaskStore tasks,CollaborationStore 
         if(_active.TryGetValue(id,out var token))token.Cancel();
         else if(current.Job.State=="Running")store.Finish(taskId,id,"Interrupted","OWNER_CANCELLED");
         return store.Get(taskId,id);
+    }
+}
+
+// Startup-only, narrowly scoped recovery of already admitted actions. The
+// host's normal shutdown token still governs the actual coordinator worker.
+internal sealed class CollaborationRestartRecovery(StartupRecheckCandidates candidates,
+    CollaborationCoordinator coordinator):BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        foreach(var candidate in candidates.Items)
+        {
+            if(stoppingToken.IsCancellationRequested)return;
+            try{await coordinator.ResumeStartupRecheckAsync(candidate,stoppingToken);}
+            catch(OperationCanceledException) when(stoppingToken.IsCancellationRequested){return;}
+            catch(StoreFailure error)
+            {
+                Console.Error.WriteLine($"Startup recheck deferred: code={error.Code}");
+            }
+            catch(Exception error)
+            {
+                Console.Error.WriteLine($"Startup recheck deferred: errorType={error.GetType().Name}");
+            }
+        }
     }
 }
