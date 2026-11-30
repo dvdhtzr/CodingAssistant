@@ -962,7 +962,7 @@ public sealed class CollaborationStore(TaskStore tasks)
             // Only a narrowly allowlisted transient failure may be resumed.
             // A process interruption is handled by Recover, not by guessing
             // whether an owner cancellation was actually a restart.
-            var retryable=state=="Failed" && reason is ("LOCAL_MODEL_UNAVAILABLE" or "INFERENCE_QUEUE_TIMEOUT" or "INFERENCE_QUEUE_FULL") &&
+            var retryable=state=="Failed" && IssueVerificationStore.IsTransientRecheckFailure(reason) &&
                 TaskStore.Scalar(db,tx,"""
                     SELECT 1 FROM engineering_recheck_actions WHERE collaboration_id=@id AND sequence=@seq
                     AND state IN ('Ready','Running') AND attempts<2
@@ -1157,20 +1157,39 @@ public sealed class CollaborationCoordinator(TaskStore tasks,CollaborationStore 
                         var verifyStore=new IssueVerificationStore(tasks);
                         var request=new VerifyEngineeringIssueRequest(issue.EngineeringRunId,issue.Id,job.RunId,job.SourceSha256);
                         var admission=new CollaborationAdmission(job.Id,step.Sequence);
-                        token.ThrowIfCancellationRequested();
-                        stage="RecheckIssue:Claim";
-                        var claim=verifyStore.ClaimAction(job.TaskId,admission,request);
-                        stage="RecheckIssue:ModelCatalog";
-                        if(!(await catalog.ListAsync(token)).Contains(claim.Model,StringComparer.Ordinal))
-                            throw new StoreFailure("MODEL_NOT_INSTALLED");
-                        IssueVerificationAssessment result;
-                        stage="RecheckIssue:Response";
-                        using(EngineeringProviderActivity.Enter(tasks,job.TaskId,issue.Origin,issue.Id,job.SourceSha256))
-                            result=await verifier.VerifyAdmittedAsync(claim.Input,claim.Model,claim.RemainingAttempts,
-                                ()=>verifyStore.BeginAttempt(job.TaskId,claim),token);
-                        token.ThrowIfCancellationRequested();
-                        stage="RecheckIssue:Commit";
-                        verifyStore.RecordClaim(job.TaskId,claim,result);
+                        // The inner loop owns only this already admitted action.
+                        // The journal, not a fresh TL decision, controls retries.
+                        for(;;)
+                        {
+                            token.ThrowIfCancellationRequested();
+                            stage="RecheckIssue:Claim";
+                            var claim=verifyStore.ClaimAction(job.TaskId,admission,request);
+                            stage="RecheckIssue:ModelCatalog";
+                            if(!(await catalog.ListAsync(token)).Contains(claim.Model,StringComparer.Ordinal))
+                                throw new StoreFailure("MODEL_NOT_INSTALLED");
+                            IssueVerificationAssessment result;
+                            stage="RecheckIssue:Response";
+                            try
+                            {
+                                using(EngineeringProviderActivity.Enter(tasks,job.TaskId,issue.Origin,issue.Id,job.SourceSha256))
+                                    result=await verifier.VerifyAdmittedAsync(claim.Input,claim.Model,claim.RemainingAttempts,
+                                        ()=>verifyStore.BeginAttempt(job.TaskId,claim),token);
+                            }
+                            catch(StoreFailure error) when(IssueVerificationStore.IsTransientRecheckFailure(error.Code))
+                            {
+                                token.ThrowIfCancellationRequested();
+                                stage="RecheckIssue:ScheduleRetry";
+                                if(!verifyStore.ScheduleTransientRetry(job.TaskId,claim,error.Code))throw;
+                                // Cancellation and a lost process cannot
+                                // extend the durable two-response budget.
+                                await Task.Delay(250,token);
+                                continue;
+                            }
+                            token.ThrowIfCancellationRequested();
+                            stage="RecheckIssue:Commit";
+                            verifyStore.RecordClaim(job.TaskId,claim,result);
+                            break;
+                        }
                         break;
                     }
                     case "ClassifyIssue":
