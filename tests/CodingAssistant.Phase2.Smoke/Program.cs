@@ -10,13 +10,31 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
 
+// Focused development tests run before the comprehensive acceptance suite.
+// Never print the full-suite PASS marker from a selected subset.
+if(args.SequenceEqual(["--r2-recheck"]))
+{
+    await R2RecheckSmoke.RunAsync();
+    return;
+}
+if(args.Length!=0)throw new ArgumentException("Unknown Phase 2 smoke arguments.");
+
 const string Token = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 var checks = 0;
+var acceptanceClock=System.Diagnostics.Stopwatch.StartNew();
+var previousAssertion=TimeSpan.Zero;
 void Check(bool condition, string label)
 {
+    var now=acceptanceClock.Elapsed;
+    var gap=now-previousAssertion;
+    previousAssertion=now;
+    if(gap.TotalSeconds>=5)
+        Console.WriteLine($"PHASE 2 SLOW INTERVAL | check {checks+1} | {gap.TotalSeconds:F2}s since previous assertion | {label}");
     if (!condition)
         throw new Exception("Phase 2 acceptance failed: " + label);
     checks++;
+    if(checks%50==0)
+        Console.WriteLine($"PHASE 2 PROGRESS | {checks} checks | {now.TotalSeconds:F2}s elapsed");
 }
 
 async Task<HttpClient> Start(WebApplication app)
