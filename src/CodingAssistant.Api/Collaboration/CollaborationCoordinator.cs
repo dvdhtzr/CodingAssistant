@@ -1019,6 +1019,7 @@ public sealed class CollaborationCoordinator(TaskStore tasks,CollaborationStore 
     private async Task RunAsync(CollaborationRun job,CancellationTokenSource cancel,string? continuationCycleId)
     {
         var token=cancel.Token;string? activeReview=null;bool activeLead=false;
+        var stage="Prepare";
         try
         {
             // Bound a single decision session, not the number of lifetime
@@ -1026,6 +1027,7 @@ public sealed class CollaborationCoordinator(TaskStore tasks,CollaborationStore 
             for(var turn=0;turn<24;turn++)
             {
                 token.ThrowIfCancellationRequested();
+                stage="Prepare";
                 var input=store.Prepare(job.TaskId,job.Id);
                 // Do not ask a model whether to gather mandatory evidence
                 // when the only alternative is premature escalation. The
@@ -1050,9 +1052,11 @@ public sealed class CollaborationCoordinator(TaskStore tasks,CollaborationStore 
                             decision=await lead.DecideAsync(input,token);
                     }
                     token.ThrowIfCancellationRequested();
+                    stage=decision.Action+":Admit";
                     step=mandatory is not null?store.RecordMandatoryReview(job.TaskId,job.Id,decision):
                         store.Record(job.TaskId,job.Id,decision);
                 }
+                stage=step.Action+":Dispatch";
                 switch(step.Action)
                 {
                     case "ReviewCode":
@@ -1154,14 +1158,18 @@ public sealed class CollaborationCoordinator(TaskStore tasks,CollaborationStore 
                         var request=new VerifyEngineeringIssueRequest(issue.EngineeringRunId,issue.Id,job.RunId,job.SourceSha256);
                         var admission=new CollaborationAdmission(job.Id,step.Sequence);
                         token.ThrowIfCancellationRequested();
+                        stage="RecheckIssue:Claim";
                         var claim=verifyStore.ClaimAction(job.TaskId,admission,request);
+                        stage="RecheckIssue:ModelCatalog";
                         if(!(await catalog.ListAsync(token)).Contains(claim.Model,StringComparer.Ordinal))
                             throw new StoreFailure("MODEL_NOT_INSTALLED");
                         IssueVerificationAssessment result;
+                        stage="RecheckIssue:Response";
                         using(EngineeringProviderActivity.Enter(tasks,job.TaskId,issue.Origin,issue.Id,job.SourceSha256))
                             result=await verifier.VerifyAdmittedAsync(claim.Input,claim.Model,claim.RemainingAttempts,
                                 ()=>verifyStore.BeginAttempt(job.TaskId,claim),token);
                         token.ThrowIfCancellationRequested();
+                        stage="RecheckIssue:Commit";
                         verifyStore.RecordClaim(job.TaskId,claim,result);
                         break;
                     }
@@ -1268,8 +1276,18 @@ public sealed class CollaborationCoordinator(TaskStore tasks,CollaborationStore 
             store.Finish(job.TaskId,job.Id,"Interrupted",
                 lifetime.ApplicationStopping.IsCancellationRequested?"PROCESS_INTERRUPTED":"OWNER_CANCELLED");
         }
-        catch(StoreFailure e){store.Finish(job.TaskId,job.Id,"Failed",e.Code);}
-        catch(Exception){store.Finish(job.TaskId,job.Id,"Failed","COLLABORATION_FAILED");}
+        catch(StoreFailure e)
+        {
+            Console.Error.WriteLine($"Collaboration stopped: stage={stage}; code={e.Code}");
+            store.Finish(job.TaskId,job.Id,"Failed",e.Code);
+        }
+        catch(Exception e)
+        {
+            // No exception message, source, prompt, model response or secrets.
+            var databaseCode=e is SqliteException sql?$"; sqlite={sql.SqliteErrorCode}/{sql.SqliteExtendedErrorCode}":"";
+            Console.Error.WriteLine($"Collaboration stopped: stage={stage}; errorType={e.GetType().Name}{databaseCode}");
+            store.Finish(job.TaskId,job.Id,"Failed","COLLABORATION_FAILED");
+        }
         finally
         {
             if(activeReview is not null)
