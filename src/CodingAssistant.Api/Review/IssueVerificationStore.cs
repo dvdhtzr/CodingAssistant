@@ -21,6 +21,10 @@ public sealed record IssueVerificationInput(VerifyEngineeringIssueRequest Reques
     string Objective,string Specification,string? ChallengeMessageId,
     RootCauseRepairTarget? RecoveryTarget=null,IReadOnlyList<EngineeringSourceFile>? CandidateFiles=null);
 
+internal sealed record RecheckAction(string BindingSha256,string Model,string State,int Attempts,string? ClaimId);
+internal sealed record RecheckClaim(CollaborationAdmission Admission,IssueVerificationInput Input,
+    string Model,string ClaimId,int RemainingAttempts);
+
 /// <summary>Explicit independent static recheck of one finding. This is not
 /// a functional test, a repair grant, or a generic completion certificate.</summary>
 public sealed class IssueVerificationStore(TaskStore tasks)
@@ -38,6 +42,15 @@ public sealed class IssueVerificationStore(TaskStore tasks)
         );
         CREATE INDEX IF NOT EXISTS engineering_issue_verification_run
             ON engineering_issue_verifications(task_id,original_run_id,created_utc,id);
+        CREATE TABLE IF NOT EXISTS engineering_recheck_actions (
+            collaboration_id TEXT NOT NULL,sequence INTEGER NOT NULL,
+            binding_sha256 TEXT NOT NULL,model TEXT NOT NULL,
+            state TEXT NOT NULL CHECK(state IN ('Ready','Running','Interrupted','Failed','Cancelled','Succeeded')),
+            attempts INTEGER NOT NULL CHECK(attempts BETWEEN 0 AND 2),
+            claim_id TEXT,receipt_id TEXT,error_code TEXT,updated_utc TEXT NOT NULL,
+            PRIMARY KEY(collaboration_id,sequence),
+            FOREIGN KEY(collaboration_id,sequence) REFERENCES engineering_collaboration_steps(collaboration_id,sequence) ON DELETE CASCADE
+        );
         """);
         var schema=TaskStore.Scalar(db,null,"SELECT sql FROM sqlite_master WHERE name='engineering_issue_verifications'");
         if(schema?.Contains("binding_sha256",StringComparison.Ordinal)!=true)
@@ -153,6 +166,117 @@ public sealed class IssueVerificationStore(TaskStore tasks)
         return new(request,issue,candidate,before,after,plan,architecture,task.Objective,spec,challenge?.MessageId,recovery,companions);
     }
 
+    // Same logical action, exact source/evidence/approval/model binding. The
+    // existing independent assessment remains the only success receipt.
+    private static string ActionBinding(SqliteConnection db,SqliteTransaction tx,
+        CollaborationRun job,IssueVerificationInput input,string model)
+    {
+        var table=input.Issue.Origin=="LeadSoftwareEngineer"?"lead_reviews":"qa_reviews";
+        var review=TaskStore.Scalar(db,tx,"SELECT id FROM "+table+
+            " WHERE task_id=@task AND engineering_run_id=@run AND source_sha256=@source AND plan_sha256=@plan"+
+            " AND state='Reviewed' ORDER BY created_utc DESC,id DESC LIMIT 1",
+            ("@task",job.TaskId),("@run",job.RunId),("@source",job.SourceSha256),("@plan",job.PlanSha256))
+            ??throw new StoreFailure("RECHECK_REVIEW_REQUIRED");
+        return Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new {
+            schema=1,job.Id,job.TaskId,job.RunId,job.SourceSha256,job.PlanSha256,
+            job.PolicyRevision,job.PolicySha256,job.Model,request=input.Request,
+            input.Candidate.SpecificationVersion,input.Candidate.SpecificationSha256,
+            input.Candidate.ArchitectureSha256,origin=input.Issue.Origin,model,review,
+            issueBinding=Binding(input.Issue),beforePath=input.Before.Path,before=input.Before.Sha256,
+            afterPath=input.After.Path,after=input.After.Sha256,input.ChallengeMessageId,input.RecoveryTarget
+        })));
+    }
+
+    private static RecheckAction ReadAction(SqliteConnection db,SqliteTransaction tx,CollaborationAdmission admission)
+    {
+        using var cmd=TaskStore.Command(db,tx,"""
+            SELECT binding_sha256,model,state,attempts,claim_id FROM engineering_recheck_actions
+            WHERE collaboration_id=@id AND sequence=@seq
+            """,("@id",admission.JobId),("@seq",admission.Sequence));
+        using var row=cmd.ExecuteReader();
+        if(!row.Read())throw new StoreFailure("RECHECK_LEGACY_UNBOUND");
+        return new(row.GetString(0),row.GetString(1),row.GetString(2),row.GetInt32(3),
+            row.IsDBNull(4)?null:row.GetString(4));
+    }
+
+    internal static void AdmitAction(SqliteConnection db,SqliteTransaction tx,
+        CollaborationRun job,CollaborationAdmission admission,VerifyEngineeringIssueRequest request)
+    {
+        var input=Prepare(db,tx,job.TaskId,request,admission);
+        var model=AgentRoleModelSettings.Resolve(db,tx,job.TaskId,input.Issue.Origin,input.Plan.Model);
+        var binding=ActionBinding(db,tx,job,input,model);
+        TaskStore.Execute(db,tx,"""
+            INSERT INTO engineering_recheck_actions(collaboration_id,sequence,binding_sha256,model,state,attempts,updated_utc)
+            VALUES(@id,@seq,@binding,@model,'Ready',0,@utc)
+            """,("@id",job.Id),("@seq",admission.Sequence),("@binding",binding),("@model",model),
+            ("@utc",DateTimeOffset.UtcNow.ToString("O")));
+    }
+
+    private static (IssueVerificationInput Input,RecheckAction Action) RequireAction(
+        SqliteConnection db,SqliteTransaction tx,string taskId,CollaborationAdmission admission,
+        VerifyEngineeringIssueRequest request)
+    {
+        var input=Prepare(db,tx,taskId,request,admission);
+        var job=CollaborationStore.Find(db,tx,taskId,admission.JobId);
+        var action=ReadAction(db,tx,admission);
+        var model=AgentRoleModelSettings.Resolve(db,tx,taskId,input.Issue.Origin,input.Plan.Model);
+        if(action.Model!=model || action.BindingSha256!=ActionBinding(db,tx,job,input,model))
+            throw new StoreFailure("RECHECK_BINDING_CHANGED");
+        return (input,action);
+    }
+
+    internal RecheckClaim ClaimAction(string taskId,CollaborationAdmission admission,VerifyEngineeringIssueRequest request)
+    {
+        using var db=tasks.Open();using var tx=db.BeginTransaction();
+        var (input,action)=RequireAction(db,tx,taskId,admission,request);
+        if(action.State is not ("Ready" or "Interrupted") || action.Attempts>=2)
+            throw new StoreFailure("RECHECK_ATTEMPTS_UNAVAILABLE");
+        var claim=Guid.NewGuid().ToString("N");
+        if(TaskStore.Execute(db,tx,"""
+            UPDATE engineering_recheck_actions SET state='Running',claim_id=@claim,error_code=NULL,updated_utc=@utc
+            WHERE collaboration_id=@id AND sequence=@seq AND state IN ('Ready','Interrupted') AND attempts<2
+            """,("@id",admission.JobId),("@seq",admission.Sequence),("@claim",claim),
+            ("@utc",DateTimeOffset.UtcNow.ToString("O")))!=1)throw new StoreFailure("RECHECK_ATTEMPTS_UNAVAILABLE");
+        tx.Commit();
+        return new(admission,input,action.Model,claim,2-action.Attempts);
+    }
+
+    internal void BeginAttempt(string taskId,RecheckClaim claim)
+    {
+        using var db=tasks.Open();using var tx=db.BeginTransaction();
+        var (_,action)=RequireAction(db,tx,taskId,claim.Admission,claim.Input.Request);
+        if(action.State!="Running" || action.ClaimId!=claim.ClaimId || action.Attempts>=2)
+            throw new StoreFailure("RECHECK_ATTEMPTS_UNAVAILABLE");
+        if(TaskStore.Execute(db,tx,"""
+            UPDATE engineering_recheck_actions SET attempts=attempts+1,updated_utc=@utc
+            WHERE collaboration_id=@id AND sequence=@seq AND state='Running' AND claim_id=@claim AND attempts<2
+            """,("@id",claim.Admission.JobId),("@seq",claim.Admission.Sequence),("@claim",claim.ClaimId),
+            ("@utc",DateTimeOffset.UtcNow.ToString("O")))!=1)throw new StoreFailure("RECHECK_ATTEMPTS_UNAVAILABLE");
+        tx.Commit();
+    }
+
+    internal static bool CanResumeAction(SqliteConnection db,SqliteTransaction tx,CollaborationAdmission admission)
+    {
+        try
+        {
+            var action=ReadAction(db,tx,admission);
+            return action.State is ("Ready" or "Interrupted") && action.Attempts<2;
+        }
+        catch(StoreFailure error) when(error.Code=="RECHECK_LEGACY_UNBOUND"){return false;}
+    }
+
+    internal static void ValidateResumeAction(SqliteConnection db,SqliteTransaction tx,CollaborationRun job,
+        CollaborationAdmission admission,string issueId)
+    {
+        var original=TaskStore.Scalar(db,tx,"""
+            SELECT rc.base_run_id FROM engineering_collaboration_repairs l JOIN repair_cycles rc ON rc.id=l.cycle_id
+            WHERE l.task_id=@task AND l.child_id=@id AND rc.engineering_run_id=@run
+            """,("@task",job.TaskId),("@id",job.Id),("@run",job.RunId))??throw new StoreFailure("INVALID_STATE");
+        var (_,action)=RequireAction(db,tx,job.TaskId,admission,new(original,issueId,job.RunId,job.SourceSha256));
+        if(action.State is not ("Ready" or "Interrupted") || action.Attempts>=2)
+            throw new StoreFailure("RECHECK_ATTEMPTS_UNAVAILABLE");
+    }
+
     public static IssueVerificationAssessment Parse(string? raw,IssueVerificationInput input)
         =>ParseCore(raw,input,null);
 
@@ -210,6 +334,13 @@ public sealed class IssueVerificationStore(TaskStore tasks)
     // Re-admission after inference prevents stale results from being saved.
     public IssueVerification Record(string taskId,IssueVerificationInput input,string agentId,
         string model,IssueVerificationAssessment assessment,CollaborationAdmission? admission=null)
+        =>RecordCore(taskId,input,agentId,model,assessment,admission,null);
+
+    internal IssueVerification RecordClaim(string taskId,RecheckClaim claim,IssueVerificationAssessment assessment)
+        =>RecordCore(taskId,claim.Input,claim.Input.Issue.Origin,claim.Model,assessment,claim.Admission,claim.ClaimId);
+
+    private IssueVerification RecordCore(string taskId,IssueVerificationInput input,string agentId,
+        string model,IssueVerificationAssessment assessment,CollaborationAdmission? admission,string? claimId)
     {
         if(agentId!=input.Issue.Origin || !EngineeringRoleCapabilities.Allows(agentId,
             agentId=="LeadSoftwareEngineer"?EngineeringCapability.ReviewCode:EngineeringCapability.ReviewAcceptance))
@@ -222,6 +353,12 @@ public sealed class IssueVerificationStore(TaskStore tasks)
             fresh.ChallengeMessageId!=input.ChallengeMessageId ||
             Binding(fresh.Issue)!=Binding(input.Issue) || fresh.RecoveryTarget!=input.RecoveryTarget)
             throw new StoreFailure("SOURCE_CHANGED");
+        if(admission is not null)
+        {
+            var (_,action)=RequireAction(db,tx,taskId,admission,input.Request);
+            if(claimId is null || action.ClaimId!=claimId || action.State!="Running" ||
+                action.Attempts<1 || action.Model!=model)throw new StoreFailure("RECHECK_ATTEMPTS_UNAVAILABLE");
+        }
         var valid=Parse(JsonSerializer.Serialize(assessment),fresh);
         var result=new IssueVerification(Guid.NewGuid().ToString("N"),fresh.Issue.Id,
             input.Request.OriginalRunId,fresh.Candidate.Id,input.Request.CandidateSourceSha256,
@@ -240,7 +377,17 @@ public sealed class IssueVerificationStore(TaskStore tasks)
             ("@binding",result.BindingSha256));
         EngineeringActivityStore.Record(db,tx,taskId,"IssueStaticRecheckRecorded",agentId,
             "EngineeringIssue",result.IssueId,sourceSha256:result.CandidateSourceSha256,model:model);
-        if(admission is not null)CollaborationStore.LinkAction(db,tx,admission,result.Id);
+        if(admission is not null)
+        {
+            CollaborationStore.LinkAction(db,tx,admission,result.Id);
+            if(TaskStore.Execute(db,tx,"""
+                UPDATE engineering_recheck_actions SET state='Succeeded',receipt_id=@receipt,claim_id=NULL,
+                    error_code=NULL,updated_utc=@utc
+                WHERE collaboration_id=@id AND sequence=@seq AND state='Running' AND claim_id=@claim
+                """,("@receipt",result.Id),("@id",admission.JobId),("@seq",admission.Sequence),
+                ("@claim",claimId!),("@utc",result.CreatedUtc))!=1)
+                throw new StoreFailure("RECHECK_ATTEMPTS_UNAVAILABLE");
+        }
         tx.Commit();tasks.SignalEngineeringActivity(taskId);return result;
     }
 
@@ -277,6 +424,17 @@ public sealed class IssueVerificationStore(TaskStore tasks)
 public interface IEngineeringIssueVerifier
 {
     Task<IssueVerificationAssessment> VerifyAsync(IssueVerificationInput input,string model,CancellationToken token);
+
+    // Injected deterministic verifiers are single-attempt operations. The
+    // real MAF verifier overrides this to reserve each provider response.
+    Task<IssueVerificationAssessment> VerifyAdmittedAsync(IssueVerificationInput input,string model,
+        int remainingAttempts,Action beforeAttempt,CancellationToken token)
+    {
+        if(remainingAttempts<1 || remainingAttempts>2)throw new StoreFailure("RECHECK_ATTEMPTS_UNAVAILABLE");
+        token.ThrowIfCancellationRequested();
+        beforeAttempt();
+        return VerifyAsync(input,model,token);
+    }
 }
 
 public sealed class MafEngineeringIssueVerifier(IMafChatClientFactory? factory=null):IEngineeringIssueVerifier
@@ -304,9 +462,17 @@ public sealed class MafEngineeringIssueVerifier(IMafChatClientFactory? factory=n
         _=>"Reassess the original finding against both source revisions."
     };
 
-    public async Task<IssueVerificationAssessment> VerifyAsync(IssueVerificationInput input,string model,
-        CancellationToken token)
+    public Task<IssueVerificationAssessment> VerifyAsync(IssueVerificationInput input,string model,
+        CancellationToken token)=>VerifyCoreAsync(input,model,2,null,token);
+
+    public Task<IssueVerificationAssessment> VerifyAdmittedAsync(IssueVerificationInput input,string model,
+        int remainingAttempts,Action beforeAttempt,CancellationToken token)
+        =>VerifyCoreAsync(input,model,remainingAttempts,beforeAttempt,token);
+
+    private async Task<IssueVerificationAssessment> VerifyCoreAsync(IssueVerificationInput input,string model,
+        int remainingAttempts,Action? beforeAttempt,CancellationToken token)
     {
+        if(remainingAttempts<1 || remainingAttempts>2)throw new StoreFailure("RECHECK_ATTEMPTS_UNAVAILABLE");
         var role=input.Issue.Origin;
         var purpose=role switch {
             "LeadSoftwareEngineer"=>MafAgentPurpose.LeadSoftwareEngineer,
@@ -361,7 +527,7 @@ public sealed class MafEngineeringIssueVerifier(IMafChatClientFactory? factory=n
         }
         return await MafResponseRunner.RunAsync<IssueVerificationAssessment>(
             MafResponseOperation.IndependentFindingRecheck,
-            maximumAttempts:2,
+            maximumAttempts:remainingAttempts,
             invoke:async cancellation => (await agent.RunAsync(messages,cancellationToken:cancellation)).Text,
             parse:(raw,context)=>IssueVerificationStore.ParseCore(raw,input,
                 context.SetCategory,context.SetEvidenceLine),
@@ -387,6 +553,6 @@ public sealed class MafEngineeringIssueVerifier(IMafChatClientFactory? factory=n
                 }
                 messages.Add(new(ChatRole.User,feedback));
             },
-            token:token);
+            token:token,beforeAttempt:beforeAttempt);
     }
 }
