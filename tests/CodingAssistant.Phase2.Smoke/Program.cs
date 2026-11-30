@@ -4774,6 +4774,55 @@ try
         aetMafVerifierFactory.Models.SequenceEqual(["qwen3.5:4b"]) &&
         aetMafVerifierFactory.NoTools && aetMafVerifierFactory.ScriptedReplies.Count==0,
         "real MAF verification adapter rejects invented evidence, retries once and exposes no write or execution tools");
+    var recheckInput=aetVerificationStore.Prepare(taskBound.Id,aetLeadVerifyRequest);
+    var validRecheck=new IssueVerificationAssessment("StillPresent",
+        "The candidate has the exact saved logging construct.",1,"console.log",null);
+    Check(aetMafVerifierFactory.ResponseAttempts==2 &&
+        aetMafVerifierFactory.LastUserPrompt?.Contains("RECHECK_LINE_RANGE",StringComparison.Ordinal)==true,
+        "independent recheck reports precise invalid candidate line diagnostic");
+    foreach(var (assessment,category) in new (IssueVerificationAssessment,string)[]{
+        (validRecheck with {Evidence="invented-recheck-evidence"},"RECHECK_EVIDENCE_MISMATCH"),
+        (validRecheck with {Rationale="Short"},"RECHECK_RATIONALE_TOO_SHORT"),
+        (validRecheck with {Rationale="An explanation\nwith control characters."},"RECHECK_RATIONALE_CONTROL"),
+        (validRecheck with {Rationale=new string('x',1501)},"RECHECK_RATIONALE_TOO_LONG"),
+        (validRecheck with {Rationale=null!},"RECHECK_RATIONALE_MISSING"),
+        (validRecheck with {ArchitectureChoiceSha256=new string('a',64)},"RECHECK_UNEXPECTED_ARCHITECTURE"),
+        (validRecheck with {Outcome="ChallengeSupported"},"RECHECK_OUTCOME_CONTEXT"),
+        (validRecheck with {Evidence=null},"RECHECK_EVIDENCE_LENGTH")
+    })
+    {
+        var rejected=JsonSerializer.Serialize(assessment);
+        var recheckFactory=new Phase5FakeMafFactory();
+        recheckFactory.ScriptedReplies.Enqueue(rejected);
+        recheckFactory.ScriptedReplies.Enqueue(JsonSerializer.Serialize(validRecheck));
+        var recovered=await new MafEngineeringIssueVerifier(recheckFactory).VerifyAsync(
+            recheckInput,"qwen3.5:4b",CancellationToken.None);
+        Check(recheckFactory.ResponseAttempts==2 && recovered==validRecheck &&
+            recheckFactory.LastUserPrompt?.Contains(category,StringComparison.Ordinal)==true &&
+            !recheckFactory.LastUserPrompt.Contains("invented-recheck-evidence",StringComparison.Ordinal),
+            "independent recheck targeted retry: "+category);
+        if(category=="RECHECK_EVIDENCE_MISMATCH")
+            Check(recheckFactory.LastUserPrompt?.Contains("HOST CANDIDATE EXCERPT",StringComparison.Ordinal)==true &&
+                recheckFactory.LastUserPrompt.Contains("console.log",StringComparison.Ordinal),
+                "independent recheck retry supplies actual candidate line, not rejected evidence");
+        try {
+            _=IssueVerificationStore.Parse(rejected,recheckInput);
+            Check(false,"invalid independent recheck must remain rejected: "+category);
+        } catch(StoreFailure e) when(e.Code=="MODEL_OUTPUT_REJECTED") {
+            Check(true,"independent recheck strict acceptance preserved: "+category);
+        }
+    }
+    var exhaustedRecheckFactory=new Phase5FakeMafFactory();
+    var invalidRecheck=JsonSerializer.Serialize(validRecheck with {Evidence="invented-recheck-evidence"});
+    exhaustedRecheckFactory.ScriptedReplies.Enqueue(invalidRecheck);
+    exhaustedRecheckFactory.ScriptedReplies.Enqueue(invalidRecheck);
+    try {
+        _=await new MafEngineeringIssueVerifier(exhaustedRecheckFactory).VerifyAsync(
+            recheckInput,"qwen3.5:4b",CancellationToken.None);
+        Check(false,"repeated invalid recheck must never succeed");
+    } catch(StoreFailure e) when(e.Code=="MODEL_OUTPUT_REJECTED") {
+        Check(exhaustedRecheckFactory.ResponseAttempts==2,"independent recheck retains two-attempt ceiling");
+    }
     Check(new EngineeringIssueStore(tasks).Read(taskBound.Id,resumedRunId).Issues
         .Single(x=>x.Id==aetLeadRepairedIssue.Id).State=="AwaitingQualifiedVerification" &&
         qaModel.ReviewedFiles.Count==10,
