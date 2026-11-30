@@ -144,3 +144,10 @@ The configured wire-format regression is model-free, not a native capability pro
 - All R1 core operation migrations and source-level provider-format reconciliation have now passed targeted model-free acceptance. Actual native schema/model capabilities remain R3 work.
 - R1 exit is pending comprehensive Windows regression at this same revision: `.\\Test-CodingAssistant.ps1 -Full`. Record actual results, elapsed time and report path. No additional implementation changes, main merges or execution-gate promotions before this checkpoint.
 - After successful Full regression and evidence assessment, begin R2 with deterministic persisted logical-action/attempt recovery for original-finding recheck. Preserve exact source, issue, review, authorization, model and provenance bindings; no replay of completed or unauthorized work. This is not live-model or generated-source execution qualification.
+
+
+## R1 exit — full owner-host Windows regression PASS
+
+- November 30, 2026: owner-reported `WINDOWS_FULL_PASS | 728.17s`, all 16 stages PASS. Report `artifacts/local-validation/20261130-213632-777-Full.json`. Phase 2 runtime/persistence 595.48s; prior targeted acceptance 880 checks. Expected revision f4dd6a3fd1d1b25c471666af96a3990b1fac9f2d, independently confirmed GitHub PR #241 head, but no separately reported local SHA or report contents beyond pasted summary.
+- R1 model-free implementation/exit accepted. Prior Full duration 1859.02s; current 728.17s, no causal performance claim. Actual native schema/model qualification remains R3. No Linux CI, live-model or generated-source execution qualification; no main merge or promotion.
+- R2 implementation branch `feature/aet-stabilization-r2` created from the validated R1 head, stacked on PR #241. First slice: original-finding recheck exact logical action/attempt journal and restart reconciliation. Existing independent receipt and atomic collaboration link remain authoritative.
