@@ -532,6 +532,89 @@ else
         Check(rejectingFactory.Purposes.Count == 3,
             "Technical Lead fails closed after exactly three model attempts");
     }
+    // R1: planning and discovery retain deliberately different retry policies.
+    var planningProviderFailure = new Phase3FakeMafFactory();
+    planningProviderFailure.TechnicalLeadFailures.Enqueue("MODEL_OUTPUT_REJECTED");
+    try
+    {
+        _ = await new MafAgentTeam(planningProviderFailure).PlanAsync(
+            "Build offline notes", new string('s', 180), readiness,
+            "qwen3.5:4b", CancellationToken.None);
+        Check(false, "planning provider failure must not become a parser retry");
+    }
+    catch (StoreFailure error) when (error.Code == "MODEL_OUTPUT_REJECTED")
+    {
+        Check(planningProviderFailure.Purposes.Count == 1 &&
+            planningProviderFailure.TechnicalLeadCorrectionPrompts.Count == 0,
+            "planning preserves parser-only retry eligibility");
+    }
+
+    var interviewProviderFailure = new Phase3FakeMafFactory();
+    interviewProviderFailure.InterviewFailures.Enqueue("MODEL_OUTPUT_REJECTED");
+    try
+    {
+        _ = await new MafAgentTeam(interviewProviderFailure).AskAsync(
+            "Build offline notes", [], "qwen3.5:4b", CancellationToken.None);
+        Check(false, "interview provider failure must not become a parser retry");
+    }
+    catch (StoreFailure error) when (error.Code == "MODEL_OUTPUT_REJECTED")
+    {
+        Check(interviewProviderFailure.Purposes.Count == 1 &&
+            interviewProviderFailure.InterviewCorrectionPrompts.Count == 0,
+            "interview preserves parser-only retry eligibility");
+    }
+
+    var interviewMalformed = new Phase3FakeMafFactory();
+    interviewMalformed.InterviewReplies.Enqueue("{}");
+    interviewMalformed.InterviewReplies.Enqueue(
+        """{"message":"Which storage option should we use?","readyForSpecification":false,"choice":{"kind":"single","options":["Browser storage","Local file"]}}""");
+    var interviewRecovered = await new MafAgentTeam(interviewMalformed).AskAsync(
+        "Build offline notes", [], "qwen3.5:4b", CancellationToken.None);
+    Check(interviewMalformed.Purposes.Count == 2 &&
+        interviewMalformed.InterviewCorrectionPrompts.Count == 1 &&
+        interviewRecovered.Message.Contains("storage option", StringComparison.Ordinal) &&
+        !interviewRecovered.ReadyForSpecification,
+        "interview parser rejection receives one corrective attempt");
+
+    var architectRejected = new Phase3FakeMafFactory();
+    architectRejected.ArchitectureReplies.Enqueue("{}");
+    try
+    {
+        _ = await new MafAgentTeam(architectRejected).RecommendAsync(
+            "Build offline notes", new string('s', 180), "qwen3.5:4b",
+            "technology-stack", CancellationToken.None);
+        Check(false, "invalid architecture recommendation must fail closed");
+    }
+    catch (StoreFailure error) when (error.Code == "MODEL_OUTPUT_REJECTED")
+    {
+        Check(architectRejected.Purposes.SequenceEqual([MafAgentPurpose.Architecture]),
+            "architecture recommendation preserves its single-attempt contract");
+    }
+
+    using var discoveryCancelled = new CancellationTokenSource();
+    discoveryCancelled.Cancel();
+    var discoveryCancelledFactory = new Phase3FakeMafFactory();
+    try
+    {
+        _ = await new MafAgentTeam(discoveryCancelledFactory).AskAsync(
+            "Build offline notes", [], "qwen3.5:4b", discoveryCancelled.Token);
+        Check(false, "cancelled interview cannot invoke a provider");
+    }
+    catch (OperationCanceledException)
+    {
+        Check(discoveryCancelledFactory.Purposes.Count == 0,
+            "shared discovery runner checks cancellation before invocation");
+    }
+
+    // Configured wire formats are not evidence of native enforcement.
+    Check(ReferenceEquals(LocalMafChatClient.ResponseFormat(MafAgentPurpose.Interview),
+            LocalInterviewModel.InterviewOutputSchema) &&
+        LocalMafChatClient.ResponseFormat(MafAgentPurpose.Specification) is null &&
+        new[]{MafAgentPurpose.Architecture, MafAgentPurpose.TechnicalLead,
+            MafAgentPurpose.SoftwareEngineer, MafAgentPurpose.QaEngineer,
+            MafAgentPurpose.LeadSoftwareEngineer}.All(p =>
+                Equals(LocalMafChatClient.ResponseFormat(p), "json")),
+        "R1 preserves existing provider formats without claiming native schema enforcement");
 }
 
 // Five true MAF roles have separate goals, fictional work histories and
@@ -7229,6 +7312,9 @@ sealed class Phase2DraftModel : IProjectDraftModel
 sealed class Phase3FakeMafFactory : IMafChatClientFactory
 {
     public Queue<string> TechnicalLeadReplies { get; } = new();
+    public Queue<string> ArchitectureReplies { get; } = new();
+    public Queue<string> InterviewFailures { get; } = new();
+    public Queue<string> TechnicalLeadFailures { get; } = new();
     public Queue<string> InterviewReplies { get; } = new();
     public Queue<string> SpecificationFailures { get; } = new();
     public List<string> SpecificationCorrectionPrompts { get; } = [];
@@ -7296,6 +7382,13 @@ sealed class Phase3FakeMafFactory : IMafChatClientFactory
                     .Where(m => m.Role == ChatRole.User &&
                         m.Text?.Contains("Reason:", StringComparison.Ordinal) == true)
                     .Select(m => m.Text!));
+            if (purpose == MafAgentPurpose.Interview && parent.InterviewFailures.Count > 0)
+                throw new StoreFailure(parent.InterviewFailures.Dequeue());
+            if (purpose == MafAgentPurpose.TechnicalLead && parent.TechnicalLeadFailures.Count > 0)
+                throw new StoreFailure(parent.TechnicalLeadFailures.Dequeue());
+            if (purpose == MafAgentPurpose.Architecture && parent.ArchitectureReplies.Count > 0)
+                return Task.FromResult(new ChatResponse(new ChatMessage(
+                    ChatRole.Assistant, parent.ArchitectureReplies.Dequeue())));
             if (purpose == MafAgentPurpose.Interview &&
                 parent.InterviewReplies.Count > 0)
                 return Task.FromResult(new ChatResponse(new ChatMessage(
