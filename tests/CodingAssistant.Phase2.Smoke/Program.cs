@@ -4812,6 +4812,90 @@ try
             Check(true,"independent recheck strict acceptance preserved: "+category);
         }
     }
+    // Shared response runner: transport and contract failures remain distinct;
+    // every attempt starts with fresh metadata and never retries host denials.
+    var responseRunnerDiagnostics=new List<MafResponseRejection>();
+    var responseRunnerFeedback=new List<MafResponseRejection>();
+    var responseRunnerCalls=0;
+    var responseRunnerParsed=0;
+    var responseRunnerValue=await MafResponseRunner.RunAsync<string>(
+        MafResponseOperation.IndependentFindingRecheck,3,
+        _=>++responseRunnerCalls==2
+            ?Task.FromException<string?>(new StoreFailure("MODEL_OUTPUT_TRUNCATED"))
+            :Task.FromResult<string?>("candidate"),
+        (raw,context)=>
+        {
+            if(++responseRunnerParsed==1)
+            {
+                context.SetCategory("RECHECK_EVIDENCE_MISMATCH");
+                context.SetEvidenceLine(1);
+                throw new StoreFailure("MODEL_OUTPUT_REJECTED");
+            }
+            return raw!;
+        },
+        code=>code is "MODEL_OUTPUT_REJECTED" or "MODEL_OUTPUT_TRUNCATED" or "MODEL_THINKING_ONLY",
+        responseRunnerDiagnostics.Add,responseRunnerFeedback.Add,CancellationToken.None);
+    Check(responseRunnerValue=="candidate" && responseRunnerCalls==3 &&
+        responseRunnerParsed==2 && responseRunnerFeedback.Count==2 &&
+        responseRunnerDiagnostics.Count==2 &&
+        responseRunnerDiagnostics[0] is {Phase:MafResponsePhase.Parser,Attempt:1,
+            Category:"RECHECK_EVIDENCE_MISMATCH",EvidenceLine:1} &&
+        responseRunnerDiagnostics[1] is {Phase:MafResponsePhase.Provider,Attempt:2,
+            Category:"PROVIDER_RESPONSE",EvidenceLine:null},
+        "shared response runner distinguishes provider and parser rejection and resets attempt metadata");
+    foreach(var responseRunnerCode in new[]{"LOCAL_MODEL_UNAVAILABLE","DELEGATION_NOT_AUTHORIZED"})
+    {
+        var responseRunnerDeniedCalls=0;
+        try
+        {
+            _=await MafResponseRunner.RunAsync<string>(MafResponseOperation.IndependentFindingRecheck,2,
+                _=>{responseRunnerDeniedCalls++;return Task.FromException<string?>(new StoreFailure(responseRunnerCode));},
+                (raw,_)=>raw!,code=>code=="MODEL_OUTPUT_REJECTED",
+                _=>throw new InvalidOperationException("unexpected rejection callback"),
+                _=>throw new InvalidOperationException("unexpected retry"),CancellationToken.None);
+            Check(false,"nonretryable response failure must escape");
+        }
+        catch(StoreFailure e) when(e.Code==responseRunnerCode)
+        {
+            Check(responseRunnerDeniedCalls==1,"shared runner does not retry "+responseRunnerCode);
+        }
+    }
+    foreach(var cancelBeforeInvoke in new[]{true,false})
+    {
+        using var responseRunnerCancellation=new CancellationTokenSource();
+        var responseRunnerCancelCalls=0;
+        var responseRunnerCancelParses=0;
+        if(cancelBeforeInvoke)responseRunnerCancellation.Cancel();
+        try
+        {
+            _=await MafResponseRunner.RunAsync<string>(MafResponseOperation.IndependentFindingRecheck,2,
+                _=>{responseRunnerCancelCalls++;responseRunnerCancellation.Cancel();return Task.FromResult<string?>("candidate");},
+                (raw,_)=>{responseRunnerCancelParses++;return raw!;},
+                code=>code=="MODEL_OUTPUT_REJECTED",_=>{},_=>{},responseRunnerCancellation.Token);
+            Check(false,"cancelled response must not succeed");
+        }
+        catch(OperationCanceledException)
+        {
+            Check(responseRunnerCancelCalls==(cancelBeforeInvoke?0:1) && responseRunnerCancelParses==0,
+                "shared runner cancels before invocation or parsing returned response");
+        }
+    }
+    var responseRunnerTerminalDiagnostics=new List<MafResponseRejection>();
+    var responseRunnerTerminalFeedback=0;
+    try
+    {
+        _=await MafResponseRunner.RunAsync<string>(MafResponseOperation.IndependentFindingRecheck,2,
+            _=>Task.FromException<string?>(new StoreFailure("MODEL_THINKING_ONLY")),
+            (raw,_)=>raw!,code=>code=="MODEL_THINKING_ONLY",
+            responseRunnerTerminalDiagnostics.Add,_=>responseRunnerTerminalFeedback++,CancellationToken.None);
+        Check(false,"exhausted shared response attempts must not succeed");
+    }
+    catch(StoreFailure e) when(e.Code=="MODEL_THINKING_ONLY")
+    {
+        Check(responseRunnerTerminalDiagnostics.Count==2 && responseRunnerTerminalFeedback==1 &&
+            responseRunnerTerminalDiagnostics[1].Attempt==2,
+            "shared runner records terminal rejection without preparing a third request");
+    }
     var exhaustedRecheckFactory=new Phase5FakeMafFactory();
     var invalidRecheck=JsonSerializer.Serialize(validRecheck with {Evidence="invented-recheck-evidence"});
     exhaustedRecheckFactory.ScriptedReplies.Enqueue(invalidRecheck);
