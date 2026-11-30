@@ -266,6 +266,14 @@ public sealed class CollaborationStore(TaskStore tasks)
         return pending.SingleOrDefault();
     }
 
+    private static bool HasPendingRecheck(SqliteConnection db,SqliteTransaction tx,
+        string taskId,string runId,string sourceSha256)
+        =>TaskStore.Scalar(db,tx,"""
+            SELECT 1 FROM engineering_collaboration_steps s JOIN engineering_collaborations c ON c.id=s.collaboration_id
+            WHERE c.task_id=@task AND c.run_id=@run AND c.source_sha256=@source
+                AND s.action='RecheckIssue' AND s.reference_id IS NULL
+            """,("@task",taskId),("@run",runId),("@source",sourceSha256)) is not null;
+
     public CollaborationPreview Preview(string taskId)
     {
         var policy=new EngineeringDelegationStore(tasks).Read(taskId);
@@ -354,6 +362,11 @@ public sealed class CollaborationStore(TaskStore tasks)
                         recoveryTarget=RootCauseRecoveryStore.Select(db,tx,snapshot.Job,progress,policy.RoutineRepair);
                     start=canInvestigate||canRefine||recoveryTarget is not null;reason=progress.Reason;
                 }
+            }
+            if(HasPendingRecheck(db,tx,taskId,run.Id,fingerprint))
+            {
+                start=false;canInvestigate=false;canRefine=false;recoveryTarget=null;
+                if(!resume)reason="RECHECK_PENDING";
             }
             var currentRecovery=RootCauseRecoveryStore.ForCandidate(db,tx,taskId,run.Id);
             if(currentRecovery is not null &&
@@ -483,11 +496,7 @@ public sealed class CollaborationStore(TaskStore tasks)
         RequireCurrent(db,tx,job);
         // Starting a fresh session must not abandon a mandatory unlinked
         // recheck on the same candidate, including pre-journal legacy intent.
-        if(TaskStore.Scalar(db,tx,"""
-            SELECT 1 FROM engineering_collaboration_steps s JOIN engineering_collaborations c ON c.id=s.collaboration_id
-            WHERE c.task_id=@task AND c.run_id=@run AND c.source_sha256=@source
-                AND s.action='RecheckIssue' AND s.reference_id IS NULL
-            """,("@task",taskId),("@run",job.RunId),("@source",job.SourceSha256)) is not null)
+        if(HasPendingRecheck(db,tx,taskId,job.RunId,job.SourceSha256))
             throw new StoreFailure("RECHECK_PENDING");
         var currentRecovery=RootCauseRecoveryStore.ForCandidate(db,tx,taskId,job.RunId);
         if(currentRecovery is not null && continuationCycleId is null &&
@@ -1144,6 +1153,7 @@ public sealed class CollaborationCoordinator(TaskStore tasks,CollaborationStore 
                         var verifyStore=new IssueVerificationStore(tasks);
                         var request=new VerifyEngineeringIssueRequest(issue.EngineeringRunId,issue.Id,job.RunId,job.SourceSha256);
                         var admission=new CollaborationAdmission(job.Id,step.Sequence);
+                        token.ThrowIfCancellationRequested();
                         var claim=verifyStore.ClaimAction(job.TaskId,admission,request);
                         if(!(await catalog.ListAsync(token)).Contains(claim.Model,StringComparer.Ordinal))
                             throw new StoreFailure("MODEL_NOT_INSTALLED");
