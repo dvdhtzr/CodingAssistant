@@ -505,25 +505,27 @@ public sealed class MafRootCauseInvestigator(IMafChatClientFactory? factory=null
             Line labels are not part of evidence. Do not invent excerpts. Evidence up to 240 characters;
             rationale and strategy 12–600 characters. Return only JSON. A proposal is not a verified fix.
             """,name:"TechnicalLead",description:"Read-only cross-file repair strategy investigation");
-        for(var attempt=0;;attempt++)
-        {
-            token.ThrowIfCancellationRequested();
-            try
+        return await MafResponseRunner.RunAsync<RootCauseAssessment>(
+            MafResponseOperation.RootCauseInvestigation,
+            maximumAttempts:3,
+            invoke:async cancellation=>(await agent.RunAsync(messages,cancellationToken:cancellation)).Text,
+            parse:(raw,context)=>
             {
-                var answer=await agent.RunAsync(messages,cancellationToken:token);
-                return Parse(answer.Text,input);
-            }
-            catch(StoreFailure e) when(e.Code is ("MODEL_OUTPUT_REJECTED" or "MODEL_OUTPUT_TRUNCATED" or "MODEL_THINKING_ONLY"))
+                context.SetCategory("ROOT_CAUSE_CONTRACT");
+                return Parse(raw,input);
+            },
+            canRetry:code=>code is ("MODEL_OUTPUT_REJECTED" or "MODEL_OUTPUT_TRUNCATED" or "MODEL_THINKING_ONLY"),
+            onRejected:rejection=>Console.WriteLine(
+                $"Root cause investigation: rejected response {rejection.Attempt}/{rejection.MaximumAttempts}; {rejection.Code}; concerns={input.Concerns.Count}; category={rejection.Category}; phase={rejection.Phase}"),
+            prepareRetry:_=>
             {
-                Console.WriteLine($"Root cause investigation: rejected response {attempt+1}/3; {e.Code}; concerns={input.Concerns.Count}");
-                if(attempt>=2)throw;
                 messages.Add(new(ChatRole.User,"Rejected. Return exactly one outcome per supplied issue ID. IDs: "+
                     JsonSerializer.Serialize(input.Concerns.Select(c=>c.Id))+
                     ". Use the exact saved file path and one literal substring from its numbered line. "+
                     "Keep rationale and strategy between 12 and 600 characters without line breaks. "+
                     "If uncertain return InsufficientEvidence with null causePath, line, evidence, and alternativeStrategy. Do not invent evidence."));
-            }
-        }
+            },
+            token:token);
     }
 }
 
@@ -616,22 +618,24 @@ public sealed class MafRootCauseReviewer(IMafChatClientFactory? factory=null):IR
             evidence. InsufficientEvidence requires null path, line and evidence. Evidence max 240
             characters, rationale 12–600. Do not claim tests ran, grant permissions, or mark issues resolved.
             """,name:"LeadSoftwareEngineer",description:"Independent read-only root cause proposal review");
-        for(var attempt=0;;attempt++)
-        {
-            token.ThrowIfCancellationRequested();
-            try
+        return await MafResponseRunner.RunAsync<RootCauseReviewAssessment>(
+            MafResponseOperation.RootCauseIndependentReview,
+            maximumAttempts:3,
+            invoke:async cancellation=>(await agent.RunAsync(messages,cancellationToken:cancellation)).Text,
+            parse:(raw,context)=>
             {
-                var answer=await agent.RunAsync(messages,cancellationToken:token);
-                return Parse(answer.Text,input,proposal);
-            }
-            catch(StoreFailure e) when(e.Code is ("MODEL_OUTPUT_REJECTED" or "MODEL_OUTPUT_TRUNCATED" or "MODEL_THINKING_ONLY"))
+                context.SetCategory("ROOT_CAUSE_REVIEW_CONTRACT");
+                return Parse(raw,input,proposal);
+            },
+            canRetry:code=>code is ("MODEL_OUTPUT_REJECTED" or "MODEL_OUTPUT_TRUNCATED" or "MODEL_THINKING_ONLY"),
+            onRejected:rejection=>Console.WriteLine(
+                $"Root cause independent review: rejected response {rejection.Attempt}/{rejection.MaximumAttempts}; {rejection.Code}; concerns={input.Concerns.Count}; category={rejection.Category}; phase={rejection.Phase}"),
+            prepareRetry:_=>
             {
-                Console.WriteLine($"Root cause independent review: rejected response {attempt+1}/3; {e.Code}; concerns={input.Concerns.Count}");
-                if(attempt>=2)throw;
                 messages.Add(new(ChatRole.User,"Rejected. Return one assessment per exact issue ID: "+
                     JsonSerializer.Serialize(proposal.Findings.Select(f=>f.IssueId))+
                     ". Use an exact saved line substring and concise rationale, or InsufficientEvidence with null path, line and evidence."));
-            }
-        }
+            },
+            token:token);
     }
 }

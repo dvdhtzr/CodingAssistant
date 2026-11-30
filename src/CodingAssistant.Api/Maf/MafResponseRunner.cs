@@ -7,7 +7,9 @@ internal enum MafResponseOperation
     IndependentFindingRecheck,
     IndependentLeadFileReview,
     IndependentQaFileReview,
-    TechnicalLeadCoordination
+    TechnicalLeadCoordination,
+    RootCauseInvestigation,
+    RootCauseIndependentReview
 }
 
 internal enum MafResponsePhase
