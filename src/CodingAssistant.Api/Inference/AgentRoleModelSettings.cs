@@ -74,7 +74,16 @@ public sealed class AgentRoleModelSettings(TaskStore tasks)
             throw new StoreFailure("INVALID_INPUT");
         using var db = tasks.Open();
         _ = tasks.GetTask(taskId);
-        var selected = TaskStore.Scalar(db, null, """
+        return Resolve(db, null, taskId, role, inherited);
+    }
+
+    internal static string Resolve(SqliteConnection db, SqliteTransaction? tx,
+        string taskId, string role, string inherited)
+    {
+        ValidateRole(role);
+        if (!LocalOllamaModelCatalog.ValidLocalName(inherited))
+            throw new StoreFailure("INVALID_INPUT");
+        var selected = TaskStore.Scalar(db, tx, """
             SELECT model FROM agent_role_models
             WHERE task_id=@task AND agent_id=@role
             """, ("@task", taskId), ("@role", role));
