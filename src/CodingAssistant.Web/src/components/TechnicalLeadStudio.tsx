@@ -46,6 +46,24 @@ interface ArchitectureReadiness {
   architectureSha256: string | null;
 }
 
+// Filenames the Technical Lead named in the plan text (titles, descriptions,
+// acceptance criteria). Pre-fills the repair-scope box so the owner does not
+// scroll and copy them; these are read from the plan, not guessed, and remain
+// fully editable before approval.
+const PLAN_FILE_RE = /\b[\w-]+\.(?:html?|css|js|mjs|cjs|jsx|ts|tsx|json|svg)\b/gi;
+function planRepairPaths(outline: Outline): string[] {
+  const text = [outline.summary,
+    ...outline.tasks.flatMap(t => [t.title, t.description, ...t.acceptanceCriteria]),
+  ].join('\n');
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const match of text.matchAll(PLAN_FILE_RE)) {
+    const key = match[0].toLowerCase();
+    if (!seen.has(key)) { seen.add(key); out.push(match[0]); }
+  }
+  return out.slice(0, 12);
+}
+
 export function TechnicalLeadStudio({ token, taskId, spec, architectureSignal, expanded,
   onExpand, onReady, onStageChange, guidedOwner=false }: {
   token: string;
@@ -89,6 +107,10 @@ export function TechnicalLeadStudio({ token, taskId, spec, architectureSignal, e
       if (!closed) {
         setSaved(plans);
         setArchitecture(currentArchitecture);
+        if (plans.plan?.status === 'Proposed') {
+          const suggested = planRepairPaths(plans.plan.outline);
+          if (suggested.length) setPathInput(suggested.join('\n'));
+        }
         setLoading(false);
       }
     }).catch(() => {
@@ -152,8 +174,14 @@ export function TechnicalLeadStudio({ token, taskId, spec, architectureSignal, e
         });
       // Reload the authoritative ledger so superseded revisions are never
       // misrepresented as still approved in this stage.
-      setSaved(await api<PlanSnapshot>(token,
-        '/api/tasks/' + taskId + '/implementation-plan'));
+      const reloaded = await api<PlanSnapshot>(token,
+        '/api/tasks/' + taskId + '/implementation-plan');
+      setSaved(reloaded);
+      if (reloaded.plan?.status === 'Proposed') {
+        const suggested = planRepairPaths(reloaded.plan.outline);
+        if (suggested.length)
+          setPathInput(prev => prev.trim() ? prev : suggested.join('\n'));
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to generate plan');
     } finally { setBusy(''); }
