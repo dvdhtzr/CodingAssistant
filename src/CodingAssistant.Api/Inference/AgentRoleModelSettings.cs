@@ -19,7 +19,9 @@ public sealed class AgentRoleModelSettings(TaskStore tasks)
     // contract. They use a capable coder model by default rather than inheriting
     // the conversational interview model, which cannot reliably produce the
     // contract and fails the Technical Lead plan step with MODEL_OUTPUT_REJECTED.
-    public const string PreferredPlanner = "qwen3-coder:30b";
+    // A coder model produces the structured contract reliably regardless of size;
+    // the owner may raise this per project (e.g. to qwen3-coder:30b) if desired.
+    public const string PreferredPlanner = "qwen2.5-coder:14b";
     private static readonly string[] Configurable =
         ["SolutionArchitect", "TechnicalLead", "SoftwareEngineer", "LeadSoftwareEngineer", "QaEngineer"];
 

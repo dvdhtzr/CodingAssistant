@@ -821,23 +821,23 @@ if (OperatingSystem.IsWindows())
               initial.Single(x => x.Role == "ProductOwner").Model ==
                 "qwen3-coder:30b" &&
               initial.Single(x => x.Role == "SolutionArchitect").Model ==
-                "qwen3-coder:30b" &&
+                "qwen2.5-coder:14b" &&
               initial.Single(x => x.Role == "TechnicalLead").Model ==
-                "qwen3-coder:30b" &&
+                "qwen2.5-coder:14b" &&
               initial.Single(x => x.Role == "SoftwareEngineer").Model ==
                 "qwen2.5-coder:14b" &&
               initial.Single(x => x.Role == "QaEngineer").Model ==
                 "qwen2.5-coder:14b" &&
               initial.Single(x => x.Role == "LeadSoftwareEngineer").Model == "qwen3-coder:30b",
-            "six separate team roles with 14b coder preferred only for engineer and QA");
+            "six roles: coder model for engineering/QA/planning, 30b reviewer for lead, interview model for product owner");
         // Planning roles use a fixed coder default and must NOT inherit a
         // conversational interview model (which cannot emit the strict plan
         // contract). The Product Owner still follows the interview model.
         var inheritedProbe = settingsForRoles.Read(roleTask.Id, "gemma4:latest");
         Check(inheritedProbe.Single(x => x.Role == "SolutionArchitect").Model ==
-                "qwen3-coder:30b" &&
+                "qwen2.5-coder:14b" &&
               inheritedProbe.Single(x => x.Role == "TechnicalLead").Model ==
-                "qwen3-coder:30b" &&
+                "qwen2.5-coder:14b" &&
               inheritedProbe.Single(x => x.Role == "ProductOwner").Model == "gemma4:latest",
             "planning roles keep a fixed coder default and do not inherit a conversational model");
         settingsForRoles.Set(roleTask.Id, "QaEngineer", "gemma4:latest",
@@ -852,7 +852,7 @@ if (OperatingSystem.IsWindows())
               persisted.Single(x => x.Role == "SoftwareEngineer").Model ==
                 "qwen3.5:4b" &&
               persisted.Single(x => x.Role == "TechnicalLead").Model ==
-                "qwen3-coder:30b" &&
+                "qwen2.5-coder:14b" &&
               persisted.Single(x => x.Role == "LeadSoftwareEngineer").Model == "qwen3.5:4b",
             "agent assignment survives a new settings instance without cross-role leakage");
         settingsForRoles.Set(roleTask.Id, "QaEngineer", null, "qwen3-coder:30b");
