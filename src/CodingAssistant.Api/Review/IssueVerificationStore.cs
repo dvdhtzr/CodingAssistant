@@ -178,10 +178,10 @@ public sealed class IssueVerificationStore(TaskStore tasks)
             ("@task",job.TaskId),("@run",job.RunId),("@source",job.SourceSha256),("@plan",job.PlanSha256))
             ??throw new StoreFailure("RECHECK_REVIEW_REQUIRED");
         return Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new {
-            schema=1,job.Id,job.TaskId,job.RunId,job.SourceSha256,job.PlanSha256,
-            job.PolicyRevision,job.PolicySha256,job.Model,request=input.Request,
+            schema=2,job.Id,job.TaskId,job.RunId,job.SourceSha256,job.PlanSha256,
+            job.PolicyRevision,job.PolicySha256,collaborationModel=job.Model,request=input.Request,
             input.Candidate.SpecificationVersion,input.Candidate.SpecificationSha256,
-            input.Candidate.ArchitectureSha256,origin=input.Issue.Origin,model,review,
+            input.Candidate.ArchitectureSha256,origin=input.Issue.Origin,reviewerModel=model,review,
             issueBinding=Binding(input.Issue),beforePath=input.Before.Path,before=input.Before.Sha256,
             afterPath=input.After.Path,after=input.After.Sha256,input.ChallengeMessageId,input.RecoveryTarget
         })));
