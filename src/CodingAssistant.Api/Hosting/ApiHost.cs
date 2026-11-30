@@ -245,11 +245,13 @@ public static class ApiHost
         collaborationStore.Recover();
         new UpfrontTeamAuthorizationStore(store).Recover();
         builder.Services.AddSingleton(collaborationStore);
+        builder.Services.AddSingleton(collaborationStore.ReadStartupRechecks());
         builder.Services.AddSingleton<ICollaborationLead>(collaborationLeadOverride??new MafCollaborationLead());
         builder.Services.AddSingleton<IRootCauseInvestigator>(rootCauseInvestigatorOverride??new MafRootCauseInvestigator());
         builder.Services.AddSingleton<IRootCauseReviewer>(rootCauseReviewerOverride??new MafRootCauseReviewer());
         builder.Services.AddSingleton<CollaborationCoordinator>();
         builder.Services.AddHostedService<EngineeringActivityNotifier>();
+        builder.Services.AddHostedService<CollaborationRestartRecovery>();
 
         var app = builder.Build();
         app.Use(async (context, next) =>
