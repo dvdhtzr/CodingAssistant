@@ -7890,10 +7890,12 @@ sealed class AetIssueVerifierFixture : IEngineeringIssueVerifier
     public bool RoutineMode { get; set; }
     public bool FailNextRecheck { get; set; }
     public int RemainingRecheckFailures { get; set; }
+    public int RecheckCalls { get; private set; }
     public string RecheckFailureCode { get; set; }="LOCAL_MODEL_UNAVAILABLE";
     public Task<IssueVerificationAssessment> VerifyAsync(IssueVerificationInput input,string model,CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
+        RecheckCalls++;
         if(FailNextRecheck)
         {
             FailNextRecheck=false;
