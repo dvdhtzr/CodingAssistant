@@ -254,8 +254,8 @@ internal static class R2RecheckSmoke
                 }
                 else if(scenario=="startup-committed")
                 {
-                    var assessment=await verifier.VerifyAsync(claim.Input,claim.Model,CancellationToken.None);
-                    committed=verification.RecordClaim(taskId,claim,assessment);
+                    var preRestartAssessment=await verifier.VerifyAsync(claim.Input,claim.Model,CancellationToken.None);
+                    committed=verification.RecordClaim(taskId,claim,preRestartAssessment);
                 }
                 var callsBeforeRestart=verifier.RecheckCalls;
                 // Dispose and rebuild the actual API host over the same
