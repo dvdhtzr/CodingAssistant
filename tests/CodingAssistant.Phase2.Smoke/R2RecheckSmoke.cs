@@ -1,12 +1,22 @@
 using System.Diagnostics;
 using CodingAssistant.Api;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
 
 internal static class R2RecheckSmoke
 {
-    internal static async Task RunAsync()
+    internal static async Task<int> RunAsync()
     {
         var elapsed=Stopwatch.StartNew();
+        var checks=0;
+        foreach(var scenario in new[]{"manual","auto-success","auto-exhausted","auto-terminal"})
+            checks+=await RunScenarioAsync(scenario);
+        Console.WriteLine($"R2 RECHECK FOCUSED PASS | {checks} checks | {elapsed.Elapsed.TotalSeconds:F2}s");
+        return checks;
+    }
+
+    private static async Task<int> RunScenarioAsync(string scenario)
+    {
         var checks=0;
         void Check(bool condition,string label)
         {
@@ -160,6 +170,51 @@ internal static class R2RecheckSmoke
             cycles.SetState(taskId,cycle.Id,"Generated");
             var candidate=engineering.Get(taskId,cycle.EngineeringRunId);
             var request=Request(candidate.Job.Id,QaReviewStore.Fingerprint(candidate.Files));
+            if(scenario!="manual")
+            {
+                verifier.RemainingRecheckFailures=scenario=="auto-exhausted"?2:1;
+                verifier.RecheckFailureCode=scenario=="auto-terminal"?"MODEL_OUTPUT_REJECTED":"LOCAL_MODEL_UNAVAILABLE";
+                var coordinator=app.Services.GetRequiredService<CollaborationCoordinator>();
+                var automatic=await coordinator.StartAsync(taskId,request,CancellationToken.None,cycle.Id);
+                var wait=Stopwatch.StartNew();
+                var snapshot=collaboration.Get(taskId,automatic.Id);
+                while(snapshot.Job.State=="Running" && wait.Elapsed<TimeSpan.FromSeconds(15))
+                {
+                    await Task.Delay(50);
+                    snapshot=collaboration.Get(taskId,automatic.Id);
+                }
+                var diagnostic=$"{scenario}: state={snapshot.Job.State}; reason={snapshot.Job.Reason}; "+
+                    $"steps={string.Join(",",snapshot.Steps.Select(x=>x.Action))}";
+                var success=scenario=="auto-success";
+                Check(snapshot.Job.State==(success?"AwaitingOwner":"Failed") &&
+                    snapshot.Job.Reason==(success?"EXACT_REPAIR_APPROVAL_REQUIRED":verifier.RecheckFailureCode),
+                    "automatic coordinator outcome | "+diagnostic);
+                Check(snapshot.Steps.Select(x=>x.Action).SequenceEqual(success?
+                    ["ReviewCode","RecheckIssue","ClassifyIssue","RequestOwnerRepair"]:new[]{"ReviewCode","RecheckIssue"}) &&
+                    snapshot.Steps[0].ReferenceId is not null &&
+                    (snapshot.Steps[1].ReferenceId is not null)==success &&
+                    lead.Calls==(success?2:0),
+                    "same action and no repeated review or TL rediscovery | "+diagnostic);
+                using(var db=tasks.Open())
+                {
+                    var journal=TaskStore.Scalar(db,null,"""
+                        SELECT state||':'||CAST(attempts AS TEXT)||':'||COALESCE(receipt_id,'none')
+                        FROM engineering_recheck_actions WHERE collaboration_id=@id AND sequence=2 AND claim_id IS NULL
+                        """,("@id",automatic.Id));
+                    var expected=success?"Succeeded:2:"+snapshot.Steps[1].ReferenceId:
+                        scenario=="auto-exhausted"?"Failed:2:none":"Failed:1:none";
+                    Check(journal==expected,"durable bounded automatic attempts | "+diagnostic+"; journal="+journal);
+                    Check(TaskStore.Scalar(db,null,"""
+                        SELECT CAST(COUNT(*) AS TEXT) FROM engineering_activity WHERE task_id=@task
+                        AND kind='IssueStaticRecheckRetryScheduled' AND reference_id=@id AND reference_sequence=2
+                        """,("@task",taskId),("@id",automatic.Id))==(scenario=="auto-terminal"?"0":"1"),
+                        "host retry event matches the allowlist | "+diagnostic);
+                }
+                if(!success)Check(!collaboration.Preview(taskId).CanResume && !collaboration.Preview(taskId).CanStart,
+                    "terminal or exhausted action cannot be replayed | "+diagnostic);
+                Console.WriteLine($"R2 scenario {scenario}: PASS {checks} checks");
+                return checks;
+            }
             var child=collaboration.Start(taskId,request,"qwen3.5:4b",cycle.Id);
             CompleteReview(child,candidate);
             var input=collaboration.Prepare(taskId,child.Id);
@@ -195,6 +250,66 @@ internal static class R2RecheckSmoke
             collaboration.Recover();
             collaboration.Recover();
             Check(collaboration.Get(taskId,child.Id).Job.Reason=="PROCESS_INTERRUPTED","idempotent startup reconciliation");
+            Check(collaboration.Preview(taskId).CanResume && !collaboration.Preview(taskId).CanStart,
+                "interrupted action offers only exact resume");
+            Reject(()=>collaboration.Resume(taskId,child.Id,request with {SourceSha256=new string('0',64)}),
+                "RESUME_NOT_AVAILABLE");
+            using(var db=tasks.Open())
+                Check(TaskStore.Scalar(db,null,"""
+                    SELECT CAST(attempts AS TEXT) FROM engineering_recheck_actions
+                    WHERE collaboration_id=@id AND sequence=@seq AND state='Interrupted' AND claim_id IS NULL
+                    """,("@id",child.Id),("@seq",step.Sequence))=="1","abandoned claim preserves persisted attempt");
+            // Isolate destructive fault cases using copies of the exact
+            // interrupted fixture; do not mutate the primary action history.
+            TaskStore Copy(string suffix)
+            {
+                var copy=new TaskStore(Path.Combine(root,"fault-"+suffix));
+                using var source=tasks.Open();using var destination=copy.Open();
+                source.BackupDatabase(destination);
+                return copy;
+            }
+            var cancelledTasks=Copy("cancelled");
+            var cancelledStore=new CollaborationStore(cancelledTasks);
+            var cancelledVerification=new IssueVerificationStore(cancelledTasks);
+            cancelledStore.Resume(taskId,child.Id,request);
+            var cancelledClaim=cancelledVerification.ClaimAction(taskId,admission,verifyRequest);
+            cancelledVerification.BeginAttempt(taskId,cancelledClaim);
+            cancelledStore.CancelPendingRecheck(taskId,child.Id);
+            using(var db=cancelledTasks.Open())
+                Check(TaskStore.Scalar(db,null,"""
+                    SELECT state FROM engineering_recheck_actions WHERE collaboration_id=@id AND sequence=@seq
+                    AND claim_id IS NULL AND receipt_id IS NULL AND error_code='OWNER_CANCELLED'
+                    """,("@id",child.Id),("@seq",step.Sequence))=="Cancelled" &&
+                    !cancelledStore.Preview(taskId).CanResume,"explicit cancellation invalidates active claim");
+            Reject(()=>cancelledStore.Resume(taskId,child.Id,request),"RESUME_NOT_AVAILABLE");
+            Reject(()=>cancelledVerification.RecordClaim(taskId,cancelledClaim,
+                new("InsufficientEvidence","A cancelled result must not be recorded.",null,null,null)),"INVALID_STATE");
+
+            var exhaustedTasks=Copy("exhausted");
+            var exhaustedStore=new CollaborationStore(exhaustedTasks);
+            var exhaustedVerification=new IssueVerificationStore(exhaustedTasks);
+            exhaustedStore.Resume(taskId,child.Id,request);
+            var exhaustedClaim=exhaustedVerification.ClaimAction(taskId,admission,verifyRequest);
+            exhaustedVerification.BeginAttempt(taskId,exhaustedClaim);
+            exhaustedStore.Recover();
+            Check(!exhaustedStore.Preview(taskId).CanResume,"lost last response cannot reset budget");
+            Reject(()=>exhaustedStore.Resume(taskId,child.Id,request),"RESUME_NOT_AVAILABLE");
+
+            var legacyTasks=Copy("legacy");
+            using(var db=legacyTasks.Open())
+                TaskStore.Execute(db,null,"DELETE FROM engineering_recheck_actions WHERE collaboration_id=@id AND sequence=@seq",
+                    ("@id",child.Id),("@seq",step.Sequence));
+            var legacyStore=new CollaborationStore(legacyTasks);
+            Check(!legacyStore.Preview(taskId).CanResume && !legacyStore.Preview(taskId).CanStart,
+                "legacy unbound intent cannot silently acquire fresh budget");
+            Reject(()=>legacyStore.Resume(taskId,child.Id,request),"RESUME_NOT_AVAILABLE");
+
+            var revokedTasks=Copy("revoked");
+            var revokedStore=new CollaborationStore(revokedTasks);
+            new EngineeringDelegationStore(revokedTasks).Revoke(taskId,new ApproveDelegationRequest(
+                policy.Revision,policy.PolicySha256,"REVOKE "+policy.PolicySha256));
+            Reject(()=>revokedStore.Resume(taskId,child.Id,request),"DELEGATION_NOT_AUTHORIZED");
+
             collaboration.Resume(taskId,child.Id,request);
             var remaining=verification.ClaimAction(taskId,admission,verifyRequest);
             Reject(()=>verification.BeginAttempt(taskId,abandoned),"RECHECK_ATTEMPTS_UNAVAILABLE");
@@ -212,7 +327,8 @@ internal static class R2RecheckSmoke
             Check(after.Steps[1].ReferenceId==receipt.Id && after.Steps[0].ReferenceId==stopped.Steps[0].ReferenceId &&
                 !after.AllowedActions.Contains("RecheckIssue"),"completed work is not rediscovered or replayed");
             Reject(()=>verification.RecordClaim(taskId,remaining,assessment),"INVALID_STATE");
-            Console.WriteLine($"R2 RECHECK FOCUSED PASS | {checks} checks | {elapsed.Elapsed.TotalSeconds:F2}s");
+            Console.WriteLine($"R2 scenario {scenario}: PASS {checks} checks");
+            return checks;
         }
         finally
         {
