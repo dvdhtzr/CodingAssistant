@@ -9,7 +9,9 @@ internal enum MafResponseOperation
     IndependentQaFileReview,
     TechnicalLeadCoordination,
     RootCauseInvestigation,
-    RootCauseIndependentReview
+    RootCauseIndependentReview,
+    SoftwareEngineerGeneration,
+    SoftwareEngineerRepair
 }
 
 internal enum MafResponsePhase
@@ -44,7 +46,9 @@ internal static class MafResponseRunner
         Func<string,bool> canRetry,
         Action<MafResponseRejection> onRejected,
         Action<MafResponseRejection> prepareRetry,
-        CancellationToken token,Func<string?,bool>? handleIntermediate=null)
+        CancellationToken token,Func<string?,bool>? handleIntermediate=null,
+        Func<string?,bool>? classifyIntermediate=null,
+        Func<MafResponseRejection,StoreFailure>? exhaustedFailure=null)
     {
         if(maximumAttempts<1)throw new ArgumentOutOfRangeException(nameof(maximumAttempts));
         for(var attempt=1;;)
@@ -60,7 +64,11 @@ internal static class MafResponseRunner
                 // Intermediate responses are admitted by the caller and have
                 // their own bounded budget. Host inspection/processing failures
                 // are never treated as malformed output.
-                if(handleIntermediate is not null)
+                // Some contracts retry malformed request envelopes, but never
+                // retry failures from the host that handles an admitted request.
+                if(classifyIntermediate is not null)phase=MafResponsePhase.Parser;
+                if(handleIntermediate is not null &&
+                    (classifyIntermediate is null || classifyIntermediate(raw)))
                 {
                     retryableOutput=false;
                     if(handleIntermediate(raw))continue;
@@ -75,7 +83,11 @@ internal static class MafResponseRunner
                     maximumAttempts,error.Code,context.Category,context.EvidenceLine);
                 onRejected(rejection);
                 token.ThrowIfCancellationRequested();
-                if(attempt>=maximumAttempts)throw;
+                if(attempt>=maximumAttempts)
+                {
+                    if(exhaustedFailure is not null)throw exhaustedFailure(rejection);
+                    throw;
+                }
                 prepareRetry(rejection);
                 attempt++;
             }
