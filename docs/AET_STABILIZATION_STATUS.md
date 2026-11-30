@@ -45,3 +45,11 @@ Hypotheses: fragmented response handling and session-level failure semantics con
 - [ ] Begin R1 only after R0 exit evidence; first candidate independent finding recheck or code review based on audit; behavior-preserving migration, then deterministic continuation in R2.
 
 Next action: complete operation inventory and transactional state-transition audit at pinned revisions; no owner-host run yet. No new approval required for R0 inspection. No execution gate opened. No architectural changes or runtime qualification claimed.
+
+
+## R0 checkpoint — expanded implementation audit (November 30)
+
+- Added [AET_STABILIZATION_R0_AUDIT.md](AET_STABILIZATION_R0_AUDIT.md): 11 core operation contracts, source-linked workflow transition matrix, current-state diagram, authority/diagnostics inventory, representative existing tests, target ADR proposal, first vertical slice and positive/negative acceptance matrix.
+- PRs #238, #239 and #240 now independently reported clean/mergeable. #238 is one commit ahead/one behind main; only TechnicalLeadStudio.tsx changes. #239 13 ahead/0 behind; preserve both. #240 remains documentation only. Recommended integration order and merge constraints in audit.
+- R0.2 core AET contract inventory and R0.3 core state-transition mapping completed to source-audit level; R0.4 boundary and UI/test inventory performed; R0.5 proposed ADR and integration plan recorded. No behavior changes. R0 not yet exited: field-by-field first-slice fixture coverage, precise #239 validation/diff and baseline selection, DB startup compatibility and original mandatory scenario reconciliation remain. No owner-host tests performed or needed for these documentation changes. Proposed qualification counts are not established results.
+- Next: finish R0 exit review using exact source and original mandatory scenarios, then select the integrated R1 baseline. First proposed slice is original-finding recheck, preserving two attempts, current acceptance semantics and exact transactional receipt guard. No automatic continuation behavior until R2.
