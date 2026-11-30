@@ -3279,7 +3279,7 @@ try
     void RejectMessage(Action action, string expected)
     {
         try { action(); Check(false,"message should fail closed: " + expected); }
-        catch (StoreFailure error) { Check(error.Code == expected,"message rejected: " + expected); }
+        catch (StoreFailure error) { Check(error.Code == expected,"message rejected: " + expected + "; actual: " + error.Code); }
     }
     RejectMessage(() => communicationStore.Publish(aetMessageContext,aetMessageDraft with { Summary = "Changed" }),
         "IDEMPOTENCY_CONFLICT");
@@ -5700,17 +5700,49 @@ try
         Check(aetCollabRepair.StatusCode==HttpStatusCode.Accepted,"exact owner repair also opts into delegated follow-up");
         aetCollabCycleId=aetCollabRepairBody.RootElement.GetProperty("id").GetString()!;
     }
+    // Wait for the child actually linked to this repair cycle, not merely
+    // the newest session. Admission now performs additional SQLite reads.
+    // A slow Windows host must not turn a valid running action into a
+    // false negative; preserve the original exact-state assertions below.
     CollaborationSnapshot? aetContinued=null;
-    for(var aetAttempt=0;aetAttempt<320;aetAttempt++)
+    var r2Wait=System.Diagnostics.Stopwatch.StartNew();
+    while(r2Wait.Elapsed<TimeSpan.FromSeconds(60))
     {
-        aetContinued=aetCollabStore.Latest(taskBound.Id);
-        if(aetContinued?.Job.Id!=aetCollabId && aetContinued?.Job.State!="Running")break;
-        await Task.Delay(25);
+        string? r2Child;
+        using(var r2Db=tasks.Open())
+            r2Child=TaskStore.Scalar(r2Db,null,"""
+                SELECT child_id FROM engineering_collaboration_repairs
+                WHERE task_id=@task AND cycle_id=@cycle AND parent_id=@parent
+                """,("@task",taskBound.Id),("@cycle",aetCollabCycleId),("@parent",aetCollabId));
+        if(!string.IsNullOrEmpty(r2Child))
+        {
+            aetContinued=aetCollabStore.Get(taskBound.Id,r2Child);
+            if(aetContinued.Job.State!="Running")break;
+        }
+        await Task.Delay(100);
+    }
+    string R2CheckpointDiagnostic()
+    {
+        var snapshot=aetContinued;
+        using var r2Db=tasks.Open();
+        var cycleState=TaskStore.Scalar(r2Db,null,"SELECT state FROM repair_cycles WHERE id=@id",
+            ("@id",aetCollabCycleId));
+        var cycleError=TaskStore.Scalar(r2Db,null,"SELECT error_code FROM repair_cycles WHERE id=@id",
+            ("@id",aetCollabCycleId));
+        var journal=TaskStore.Scalar(r2Db,null,"""
+            SELECT state||':'||CAST(attempts AS TEXT)||':'||COALESCE(error_code,'none')
+            FROM engineering_recheck_actions WHERE collaboration_id=@id ORDER BY sequence DESC LIMIT 1
+            """,("@id",snapshot?.Job.Id??""));
+        return $"state={snapshot?.Job.State??"no-child"}; reason={snapshot?.Job.Reason??"none"}; "+
+            $"steps={string.Join(",",snapshot?.Steps.Select(x=>x.Action+":"+(x.ReferenceId is null?"unlinked":"linked"))??[])}; "+
+            $"journal={journal??"none"}; cycle={cycleState??"missing"}:{cycleError??"none"}; "+
+            $"fixtureFailurePending={aetIssueVerifier.FailNextRecheck}; waitMs={r2Wait.ElapsedMilliseconds}";
     }
     Check(aetContinued?.Job.State=="Interrupted" && aetContinued.Job.Reason=="RECHECK_RETRY_AVAILABLE" &&
         aetContinued.Steps.Select(x=>x.Action).SequenceEqual(["ReviewCode","RecheckIssue"]) &&
         aetContinued.Steps[0].ReferenceId is not null && aetContinued.Steps[1].ReferenceId is null,
-        "R2 transient recheck failure preserves the exact unlinked action and completed independent review");
+        "R2 transient recheck failure preserves the exact unlinked action and completed independent review | "+
+        R2CheckpointDiagnostic());
     var r2Stopped=aetContinued!;
     var r2Step=r2Stopped.Steps[1];
     var r2ReviewId=r2Stopped.Steps[0].ReferenceId;
