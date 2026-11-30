@@ -15,6 +15,11 @@ public sealed class AgentRoleModelSettings(TaskStore tasks)
 {
     public const string PreferredCoder = "qwen2.5-coder:14b";
     public const string PreferredReviewer = "qwen3-coder:30b";
+    // Planning roles (SolutionArchitect, TechnicalLead) emit a strict JSON plan
+    // contract. They use a capable coder model by default rather than inheriting
+    // the conversational interview model, which cannot reliably produce the
+    // contract and fails the Technical Lead plan step with MODEL_OUTPUT_REJECTED.
+    public const string PreferredPlanner = "qwen3-coder:30b";
     private static readonly string[] Configurable =
         ["SolutionArchitect", "TechnicalLead", "SoftwareEngineer", "LeadSoftwareEngineer", "QaEngineer"];
 
@@ -60,10 +65,12 @@ public sealed class AgentRoleModelSettings(TaskStore tasks)
 
     private static string DefaultFor(string role, string inherited) =>
         role == "LeadSoftwareEngineer" ? PreferredReviewer :
+        role is "SolutionArchitect" or "TechnicalLead" ? PreferredPlanner :
         role is "SoftwareEngineer" or "QaEngineer" ? PreferredCoder : inherited;
 
     private static string DefaultSource(string role) =>
         role == "LeadSoftwareEngineer" ? "Provisional reviewer model" :
+        role is "SolutionArchitect" or "TechnicalLead" ? "Preferred planning model" :
         role is "SoftwareEngineer" or "QaEngineer" ?
             "Preferred coding model" : "Inherited specification model";
 
