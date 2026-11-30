@@ -255,6 +255,31 @@ public sealed class IssueVerificationStore(TaskStore tasks)
         tx.Commit();
     }
 
+    internal static bool IsTransientRecheckFailure(string code)
+        =>code is "LOCAL_MODEL_UNAVAILABLE" or "INFERENCE_QUEUE_TIMEOUT" or "INFERENCE_QUEUE_FULL";
+
+    // Only a failure after the first actually reserved response may
+    // trigger automatic continuation. Do not grant a fresh attempt to a
+    // failed host admission, pre-invocation error, or exhausted action.
+    internal bool ScheduleTransientRetry(string taskId,RecheckClaim claim,string errorCode)
+    {
+        if(!IsTransientRecheckFailure(errorCode) || claim.RemainingAttempts!=2)return false;
+        using var db=tasks.Open();using var tx=db.BeginTransaction();
+        var (_,action)=RequireAction(db,tx,taskId,claim.Admission,claim.Input.Request);
+        if(action.State!="Running" || action.ClaimId!=claim.ClaimId || action.Attempts!=1)return false;
+        if(TaskStore.Execute(db,tx,"""
+            UPDATE engineering_recheck_actions SET state='Interrupted',claim_id=NULL,error_code=@error,updated_utc=@utc
+            WHERE collaboration_id=@id AND sequence=@seq AND state='Running' AND claim_id=@claim AND attempts=1
+            """,("@id",claim.Admission.JobId),("@seq",claim.Admission.Sequence),("@claim",claim.ClaimId),
+            ("@error",errorCode),("@utc",DateTimeOffset.UtcNow.ToString("O")))!=1)
+            throw new StoreFailure("RECHECK_ATTEMPTS_UNAVAILABLE");
+        EngineeringActivityStore.Record(db,tx,taskId,"IssueStaticRecheckRetryScheduled","Host",
+            "Collaboration",claim.Admission.JobId,claim.Admission.Sequence,toAgent:claim.Input.Issue.Origin,
+            sourceSha256:claim.Input.Request.CandidateSourceSha256,model:claim.Model);
+        tx.Commit();tasks.SignalEngineeringActivity(taskId);
+        return true;
+    }
+
     internal static bool CanResumeAction(SqliteConnection db,SqliteTransaction tx,CollaborationAdmission admission)
     {
         try
