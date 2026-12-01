@@ -994,14 +994,24 @@ public sealed class CollaborationStore(TaskStore tasks)
             var review=issue.References.Last().ReviewId;
             var proposal=RepairProposalStore.ProposeInTransaction(db,tx,taskId,
                 issue.Origin=="QaEngineer"?new(review):new(null,review),new(id,step.Sequence),issue.Id);
-            PublishRepairRequest(db,tx,job,issue,step.Rationale);
             var policy=EngineeringDelegationStore.Latest(db,tx,taskId);
             var routine=policy is {Status:"Approved",RoutineRepair:not null} &&
                 policy.PolicySha256==job.PolicySha256 && policy.Revision==job.PolicyRevision;
-            if(routine)
-                AdmitRoutineDispatch(db,tx,job,step,proposal,input,null);
-            FinishDecisionInTransaction(db,tx,job,"AwaitingOwner",
-                routine?"ROUTINE_REPAIR_DISPATCH_PENDING":"EXACT_REPAIR_APPROVAL_REQUIRED");
+            if(routine && !policy!.RoutineRepair!.Paths.Contains(issue.Path,StringComparer.Ordinal))
+            {
+                // A valid finding can exceed the owner's approved write scope.
+                // Preserve its exact proposal as evidence, but atomically stop:
+                // no dispatch intent, manual approval checkpoint or request to write.
+                FinishDecisionInTransaction(db,tx,job,"Escalated","REPAIR_SCOPE_VIOLATION");
+            }
+            else
+            {
+                PublishRepairRequest(db,tx,job,issue,step.Rationale);
+                if(routine)
+                    AdmitRoutineDispatch(db,tx,job,step,proposal,input,null);
+                FinishDecisionInTransaction(db,tx,job,"AwaitingOwner",
+                    routine?"ROUTINE_REPAIR_DISPATCH_PENDING":"EXACT_REPAIR_APPROVAL_REQUIRED");
+            }
             step=step with {ReferenceId=proposal.Id};
         }
         else if(step.Action=="RequestRecoveryRepair")
@@ -1049,8 +1059,10 @@ public sealed class CollaborationStore(TaskStore tasks)
         else
         {
             if(step.Action!="RequestOwnerRepair" || issue is null || issue.State!="ConfirmedDefect" ||
-                !issue.LatestReview || !policy.RoutineRepair.Paths.Contains(issue.Path,StringComparer.Ordinal))
+                !issue.LatestReview)
                 throw new StoreFailure("REPAIR_NOT_AUTHORIZED");
+            if(!policy.RoutineRepair.Paths.Contains(issue.Path,StringComparer.Ordinal))
+                throw new StoreFailure("REPAIR_SCOPE_VIOLATION");
             var finding=issue.References.Last();
             path=finding.Path;findingIndex=finding.FindingIndex;
             evidenceBinding=ClassificationEvidence(issue);
