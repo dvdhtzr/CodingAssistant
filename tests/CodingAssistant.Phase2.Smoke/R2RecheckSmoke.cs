@@ -12,7 +12,7 @@ internal static class R2RecheckSmoke
         var elapsed=Stopwatch.StartNew();
         var checks=0;
         foreach(var scenario in new[]{"manual","auto-success","auto-exhausted","auto-terminal",
-            "startup-success","startup-cancelled","startup-exhausted","startup-stale","startup-revoked","startup-limit","startup-committed","classification-atomic","proposal-atomic"})
+            "startup-success","startup-cancelled","startup-exhausted","startup-stale","startup-revoked","startup-limit","startup-committed","classification-atomic","proposal-atomic","terminal-escalate","terminal-verification"})
             checks+=await RunScenarioAsync(scenario);
         Console.WriteLine($"R2 RECHECK FOCUSED PASS | {checks} checks | {elapsed.Elapsed.TotalSeconds:F2}s");
         return checks;
@@ -138,7 +138,7 @@ internal static class R2RecheckSmoke
                 var review=reviews.Start(taskId,snapshot,plan,"qwen3.5:4b",new(job.Id,reviewStep.Sequence));
                 foreach(var file in snapshot.Files)
                 {
-                    var report=file.Path=="app.js"
+                    var report=file.Path=="app.js" && scenario!="terminal-verification"
                         ?new LeadFileAssessment("ChangesRequested","Independent fixture finding.",
                             [new LeadFinding("Major","Correctness","app.js",1,"console.log",
                                 "The timer requires independent behavior verification.",
@@ -149,6 +149,72 @@ internal static class R2RecheckSmoke
                 reviews.Finish(taskId,review.Id,"Reviewed");
             }
             CompleteReview(parent,baseSource);
+            if(scenario.StartsWith("terminal-",StringComparison.Ordinal))
+            {
+                var awaiting=scenario=="terminal-verification";
+                if(awaiting)
+                {
+                    var qaStep=collaboration.RecordMandatoryReview(taskId,parent.Id,
+                        CollaborationStore.MandatoryReview(collaboration.Prepare(taskId,parent.Id))!);
+                    var qaRun=qa.Start(taskId,baseSource,plan,"qwen3.5:4b",new(parent.Id,qaStep.Sequence));
+                    foreach(var file in baseSource.Files)
+                        qa.SaveFileReport(taskId,qaRun.Id,file,new QaFileAssessment(
+                            "Independent static inspection found no blocking issue in this file.",[],
+                            ["Run separately authorized runtime acceptance checks."]));
+                    qa.Finish(taskId,qaRun.Id,true,null);
+                }
+                var terminalObserved=collaboration.Prepare(taskId,parent.Id);
+                var terminalAction=awaiting?"AwaitQualifiedVerification":"Escalate";
+                var terminalDecision=new CollaborationDecision(terminalAction,awaiting?
+                    "Independent runtime evidence remains required.":"Escalate the unresolved source concern for the owner.");
+                Check(terminalObserved.AllowedActions.Contains(terminalAction),"terminal action admitted by current host evidence");
+                using(var db=tasks.Open())
+                    TaskStore.Execute(db,null,"""
+                        CREATE TRIGGER fixture_terminal_checkpoint_failure
+                        BEFORE UPDATE OF state ON engineering_collaborations
+                        WHEN NEW.state IN ('Escalated','AwaitingVerification')
+                        BEGIN SELECT RAISE(ABORT,'fixture terminal checkpoint failure'); END
+                        """);
+                try
+                {
+                    collaboration.RecordObservedDecision(taskId,parent.Id,terminalDecision,terminalObserved);
+                    throw new Exception("Expected injected terminal checkpoint failure");
+                }
+                catch(SqliteException error){Check(error.SqliteErrorCode==19,"injected terminal checkpoint failure");}
+                var terminalRollback=collaboration.Get(taskId,parent.Id);
+                Check(terminalRollback.Job.State=="Running" &&
+                    terminalRollback.Steps.SequenceEqual(terminalObserved.Steps),
+                    "terminal failure rolls back decision and link");
+                using(var db=tasks.Open())
+                {
+                    Check(TaskStore.Scalar(db,null,"""
+                        SELECT CAST(COUNT(*) AS TEXT) FROM engineering_activity
+                        WHERE task_id=@task AND kind='CollaborationStopped' AND reference_id=@id
+                        """,("@task",taskId),("@id",parent.Id))=="0","terminal failure leaves no false stop receipt");
+                    TaskStore.Execute(db,null,"DROP TRIGGER fixture_terminal_checkpoint_failure");
+                }
+                var terminalStep=collaboration.RecordObservedDecision(taskId,parent.Id,terminalDecision,terminalObserved);
+                var terminalState=awaiting?"AwaitingVerification":"Escalated";
+                var terminalReason=awaiting?"QUALIFIED_VERIFICATION_REQUIRED":"LEAD_ESCALATION";
+                var terminalSaved=collaboration.Get(taskId,parent.Id);
+                Check(terminalSaved.Job.State==terminalState && terminalSaved.Job.Reason==terminalReason &&
+                    terminalStep.ReferenceId==parent.Id && terminalSaved.Steps.Last()==terminalStep,
+                    "terminal decision and actual checkpoint commit atomically");
+                collaboration.Recover();
+                collaboration.Recover();
+                var terminalRecovered=collaboration.Get(taskId,parent.Id);
+                Check(terminalRecovered.Job.State==terminalState && terminalRecovered.Job.Reason==terminalReason &&
+                    terminalRecovered.Steps.SequenceEqual(terminalSaved.Steps) &&
+                    !collaboration.Preview(taskId).CanResume && collaboration.ReadStartupRechecks().Items.Count==0,
+                    "startup cannot replay completed terminal decision");
+                Reject(()=>collaboration.Resume(taskId,parent.Id,Request(original.Id,baseHash)),"RESUME_NOT_AVAILABLE");
+                Reject(()=>collaboration.RecordObservedDecision(taskId,parent.Id,terminalDecision,terminalObserved),"INVALID_STATE");
+                Check(proposals.Latest(taskId) is null && cycles.Latest(taskId) is null &&
+                    engineering.Latest(taskId)!.Job.Id==original.Id,
+                    "terminal checkpoint does not grant repair or source authority");
+                Console.WriteLine($"R2 scenario {scenario}: PASS {checks} checks");
+                return checks;
+            }
             var issue=new EngineeringIssueStore(tasks).Read(taskId,original.Id).Issues.Single();
             var classification=new CollaborationDecision(
                 "ClassifyIssue","The actual source concern needs a scoped correction.",issue.Id,"ImplementationDefect");
