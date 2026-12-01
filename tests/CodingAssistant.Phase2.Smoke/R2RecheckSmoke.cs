@@ -12,10 +12,23 @@ internal static class R2RecheckSmoke
         var elapsed=Stopwatch.StartNew();
         var checks=0;
         foreach(var scenario in new[]{"manual","auto-success","auto-exhausted","auto-terminal",
-            "startup-success","startup-cancelled","startup-exhausted","startup-stale","startup-revoked","startup-limit","startup-committed","startup-committed-stale","startup-committed-missing","classification-atomic","proposal-atomic","terminal-escalate","terminal-verification","legacy-classification","legacy-proposal","legacy-terminal"})
+            "startup-success","startup-cancelled","startup-exhausted","startup-stale","startup-revoked","startup-limit","startup-committed","startup-committed-stale","startup-committed-missing","classification-atomic","proposal-atomic","terminal-escalate","terminal-verification","legacy-classification","legacy-proposal","legacy-terminal",
+            "routine-startup","routine-revoked","routine-stale","routine-cancelled","routine-limit","routine-legacy","routine-admitted"})
             checks+=await RunScenarioAsync(scenario);
         Console.WriteLine($"R2 RECHECK FOCUSED PASS | {checks} checks | {elapsed.Elapsed.TotalSeconds:F2}s");
         return checks;
+    }
+
+    private sealed class RoutineDispatchFixture : IEngineeringTaskModel
+    {
+        public int Calls {get;private set;}
+        public Task<EngineeringChangeSet> ImplementAsync(EngineeringTaskInput input,CancellationToken cancellation)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            Calls++;
+            // Test durable dispatch, not model quality or recursive repair.
+            throw new StoreFailure("MODEL_OUTPUT_REJECTED");
+        }
     }
 
     private static async Task<int> RunScenarioAsync(string scenario)
@@ -43,6 +56,8 @@ internal static class R2RecheckSmoke
             // suite history is needed for this independent scenario.
             var verifier=new AetIssueVerifierFixture();
             var lead=new AetCollaborationLeadFixture();
+            var routineScenario=scenario.StartsWith("routine-",StringComparison.Ordinal);
+            var routineEngineer=new RoutineDispatchFixture();
             WebApplication BuildFixtureHost()=>ApiHost.Build([],new ApiSettings(root,
                 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","http://127.0.0.1:0"),
                 projectModelOverride:new Phase2DraftModel(),
@@ -50,7 +65,7 @@ internal static class R2RecheckSmoke
                 catalogOverride:new Phase2Catalog(),
                 architectureAdvisorOverride:new Phase2Advisor(),
                 implementationPlannerOverride:new Phase2TechnicalLeadPlanner(),
-                engineeringModelOverride:new Phase4EngineeringModel(),
+                engineeringModelOverride:routineScenario?routineEngineer:new Phase4EngineeringModel(),
                 qaReviewerOverride:new Phase5QaModel(),
                 leadReviewerOverride:new AetLeadReviewFixture(),
                 issueVerifierOverride:verifier,collaborationLeadOverride:lead,sourceSmokeOverride:new AetSmokeFixture());
@@ -121,7 +136,10 @@ internal static class R2RecheckSmoke
             var baseHash=QaReviewStore.Fingerprint(baseSource.Files);
             var delegation=new EngineeringDelegationStore(tasks);
             var policy=delegation.Propose(taskId,new ProposeDelegationRequest(
-                0,plan.PlanSha256,["ScheduleWork","ReviewCode","ReviewAcceptance","RequestRepair","SendMessage"]));
+                0,plan.PlanSha256,routineScenario?
+                    ["ScheduleWork","ReviewCode","ReviewAcceptance","RequestRepair","SendMessage","WriteSource"]:
+                    ["ScheduleWork","ReviewCode","ReviewAcceptance","RequestRepair","SendMessage"],
+                routineScenario?new RoutineRepairScope(original.Id,baseHash,["app.js"],1):null));
             policy=delegation.Approve(taskId,new ApproveDelegationRequest(
                 policy.Revision,policy.PolicySha256,"APPROVE "+policy.PolicySha256));
             StartCollaborationRequest Request(string runId,string sourceHash)
@@ -351,6 +369,89 @@ internal static class R2RecheckSmoke
             var repairStep=collaboration.RecordObservedDecision(taskId,parent.Id,repairDecision,repairObserved);
             var proposal=proposals.Latest(taskId)!;
             if(proposal.Id!=repairStep.ReferenceId)throw new Exception("Missing atomic repair proposal receipt");
+            if(routineScenario)
+            {
+                var intent=collaboration.PrepareRoutineDispatch(taskId,parent.Id,false);
+                Check(intent.ProposalId==proposal.Id && intent.Path=="app.js" && intent.FindingIndex==0 &&
+                    intent.EngineerModel=="qwen3.5:4b" && intent.QaModel=="qwen3.5:4b" &&
+                    cycles.Latest(taskId) is null,"exact journaled intent is not itself repair admission");
+                string? admittedId=null;
+                if(scenario=="routine-revoked")
+                    delegation.Revoke(taskId,new ApproveDelegationRequest(policy.Revision,policy.PolicySha256,
+                        "REVOKE "+policy.PolicySha256));
+                else if(scenario=="routine-stale")
+                    models.Set(taskId,"SoftwareEngineer","qwen2.5-coder:14b","qwen3.5:4b");
+                else if(scenario=="routine-cancelled")
+                    collaboration.EscalateRoutineCheckpoint(taskId,parent.Id,"OWNER_CANCELLED");
+                else if(scenario=="routine-limit")
+                    collaboration.PrepareRoutineDispatch(taskId,parent.Id,true);
+                else if(scenario=="routine-legacy")
+                {
+                    using var legacyDb=tasks.Open();
+                    TaskStore.Execute(legacyDb,null,"DELETE FROM engineering_routine_dispatch_intents WHERE parent_id=@id",
+                        ("@id",parent.Id));
+                }
+                else if(scenario=="routine-admitted")
+                    admittedId=cycles.StartRoutine(taskId,new StartRepairCycleRequest(proposal.Id,null,
+                        [new RepairSelection(intent.Path,intent.FindingIndex)],parent.Id),plan,
+                        intent.EngineerModel,intent.RecoveryTarget,intent.QaModel).Id;
+                await app.StopAsync();
+                await app.DisposeAsync();
+                app=null;
+                app=BuildFixtureHost();
+                var routineEligible=scenario is "routine-startup" or "routine-revoked" or "routine-stale";
+                Check(app.Services.GetRequiredService<StartupRoutineCandidates>().Items.Count==(routineEligible?1:0),
+                    "routine startup selection excludes cancelled, legacy, exhausted and admitted actions | "+scenario);
+                await app.StartAsync();
+                var routineRecovery=app.Services.GetServices<IHostedService>().OfType<CollaborationRestartRecovery>().Single();
+                await routineRecovery.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(15));
+                var success=scenario=="routine-startup";
+                var hasAdmission=success||admittedId is not null;
+                var recoveredCycle=cycles.Latest(taskId)?.Cycle;
+                var routineWait=Stopwatch.StartNew();
+                while(success && recoveredCycle?.State=="Running" && routineWait.Elapsed<TimeSpan.FromSeconds(15))
+                {
+                    await Task.Delay(50);
+                    recoveredCycle=cycles.Latest(taskId)?.Cycle;
+                }
+                var recoveredParent=collaboration.Get(taskId,parent.Id);
+                var routineDiagnostic=$"{scenario}: state={recoveredParent.Job.State}; reason={recoveredParent.Job.Reason}; cycle={recoveredCycle?.State}";
+                Check((recoveredCycle is not null)==hasAdmission &&
+                    (admittedId is null || recoveredCycle?.Id==admittedId) &&
+                    (!hasAdmission || recoveredCycle?.ProposalId==proposal.Id),
+                    "only exact eligible dispatch creates one cycle | "+routineDiagnostic);
+                Check(recoveredParent.Job.State==(hasAdmission?"AwaitingOwner":"Escalated") &&
+                    recoveredParent.Job.Reason==(hasAdmission?"ROUTINE_REPAIR_DISPATCH_PENDING":
+                        scenario=="routine-revoked"?"DELEGATION_NOT_AUTHORIZED":
+                        scenario=="routine-stale"?"ROUTINE_DISPATCH_BINDING_CHANGED":
+                        scenario=="routine-cancelled"?"OWNER_CANCELLED":"PROCESS_INTERRUPTED"),
+                    "checkpoint recovery preserves or stops existing parent | "+routineDiagnostic);
+                using(var db=tasks.Open())
+                {
+                    Check(TaskStore.Scalar(db,null,"""
+                        SELECT CAST(COUNT(*) AS TEXT) FROM engineering_routine_repair_admissions WHERE task_id=@task
+                        """,("@task",taskId))==(hasAdmission?"1":"0"),
+                        "exact delegated budget consumed only by real admission");
+                    Check(TaskStore.Scalar(db,null,"""
+                        SELECT CAST(COUNT(*) AS TEXT) FROM engineering_collaboration_repairs WHERE parent_id=@id
+                        """,("@id",parent.Id))==(hasAdmission?"1":"0"),
+                        "parent linked at most once");
+                    Check(TaskStore.Scalar(db,null,"""
+                        SELECT CAST(COUNT(*) AS TEXT) FROM engineering_activity WHERE task_id=@task
+                        AND kind='RoutineRepairStartupResumed' AND reference_id=@id
+                        """,("@task",taskId),("@id",parent.Id))==
+                            (success||scenario=="routine-limit"?"1":"0"),
+                        "startup attempt is persisted and host-owned");
+                }
+                Check(routineEngineer.Calls==(success?1:0) &&
+                    QaReviewStore.Fingerprint(engineering.Get(taskId,original.Id).Files)==baseHash,
+                    "no duplicate source invocation or original-source mutation");
+                collaboration.Recover();
+                Check(collaboration.ReadStartupRoutineDispatches().Items.Count==0,
+                    "second restart cannot dispatch the same checkpoint again");
+                Console.WriteLine($"R2 scenario {scenario}: PASS {checks} checks");
+                return checks;
+            }
             new RepairTriageStore(tasks).Classify(taskId,proposal.Id,new ClassifyRepairFindingRequest(
                 "app.js",0,"ImplementationDefect","Owner confirms the exact fixture source defect."));
             var cycle=cycles.Start(taskId,new StartRepairCycleRequest(proposal.Id,"REPAIR "+proposal.SourceSha256,
