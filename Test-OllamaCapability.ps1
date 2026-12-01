@@ -2,7 +2,8 @@
 param(
     [switch]$SelfTest,
     [string]$Model,
-    [ValidateRange(1,10)][int]$RepeatsPerFixture = 1
+    [ValidateRange(1,10)][int]$RepeatsPerFixture = 1,
+    [ValidateSet('capability-v1','nullable-v1')][string]$Suite = 'capability-v1'
 )
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
@@ -22,7 +23,7 @@ try {
     $name = 'r3-capability-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff') + '-' + [Guid]::NewGuid().ToString('N') + '.json'
     $report = Join-Path $folder $name
     Write-Host "R3 capability report: $report"
-    dotnet run --configuration Release --project $project -- --r3-recheck capability-live $Model $RepeatsPerFixture $commit $report
+    dotnet run --configuration Release --project $project -- --r3-recheck capability-live $Model $RepeatsPerFixture $commit $report $Suite
     if ($LASTEXITCODE -ne 0) { throw "R3 capability probe did not meet every fixture check. Exit: $LASTEXITCODE. Report (if created): $report" }
 }
 finally { Pop-Location }

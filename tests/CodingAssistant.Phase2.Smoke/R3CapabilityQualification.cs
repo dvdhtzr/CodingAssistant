@@ -17,9 +17,35 @@ internal static partial class R3RecheckQualification
         long? PromptTokens,long? CompletionTokens,long? LoadDurationNs,long? TotalDurationNs,
         long ElapsedMs,string? Failure);
     private static readonly JsonSerializerOptions CapabilityWire=new(){PropertyNamingPolicy=JsonNamingPolicy.CamelCase};
-    private static CapabilityCase[] CapabilityCases()
+    private static CapabilityCase[] CapabilityCases(string suite="capability-v1")
     {
         var interview=JsonSerializer.SerializeToElement(LocalInterviewModel.InterviewOutputSchema);
+        if(suite=="nullable-v1")
+        {
+            // Representative recheck response schema. Nullable fields remain
+            // unions; outcome-dependent evidence rules are checked separately.
+            var recheck=JsonSerializer.SerializeToElement(new{
+                type="object",properties=new{
+                    outcome=new{type="string",@enum=new[]{"StillPresent","InsufficientEvidence","ResolvedByStaticEvidence","ChallengeSupported"}},
+                    rationale=new{type="string",minLength=12,maxLength=1500},
+                    line=new{type=new[]{"integer","null"}},
+                    evidence=new{type=new[]{"string","null"}},
+                    architectureChoiceSha256=new{type=new[]{"string","null"}}
+                },required=new[]{"outcome","rationale","line","evidence","architectureChoiceSha256"},additionalProperties=false
+            });
+            return [
+                new("interview-ready-v1",
+                    "All owner decisions are settled: a personal offline checklist saves items locally. Return JSON with a brief readiness summary mentioning checklist, readyForSpecification true, and OMIT the choice property entirely. Do not ask a question or propose source generation.",
+                    interview,"ready",750),
+                new("recheck-resolved-v1",
+                    "The integer eligibility requirement is age at least 18. The candidate line 2 is return age >= 18; and replaces the old threshold 16. Return JSON outcome ResolvedByStaticEvidence, line 2, evidence exactly return age >= 18;, architectureChoiceSha256 JSON null, and a concise rationale. No tests ran.",
+                    recheck,"resolved",1800),
+                new("recheck-insufficient-v1",
+                    "No candidate source was supplied. Return JSON outcome InsufficientEvidence, line null, evidence null, architectureChoiceSha256 null, and a concise rationale explaining missing evidence. No tests ran.",
+                    recheck,"recheck-insufficient",1800)
+            ];
+        }
+        if(suite!="capability-v1")throw new ArgumentException("Unknown capability suite.");
         // Exact fixed reply shape for a read-only diagnostic; representative
         // conditional nullable fields, not a claim of a full production schema.
         var cause=JsonSerializer.SerializeToElement(new {
@@ -56,14 +82,17 @@ internal static partial class R3RecheckQualification
             if(p.Name is not ("type" or "properties" or "required" or "additionalProperties" or
                 "items" or "minItems" or "maxItems" or "enum" or "minLength" or "maxLength"))return false;
         if(!schema.TryGetProperty("type",out var type))return false;
-        bool kind=type.GetString() switch {
+        bool Kind(string? name)=>name switch {
             "object"=>value.ValueKind==JsonValueKind.Object,
             "array"=>value.ValueKind==JsonValueKind.Array,
             "string"=>value.ValueKind==JsonValueKind.String,
             "boolean"=>value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+            "integer"=>value.ValueKind==JsonValueKind.Number&&value.TryGetInt64(out _),
             "null"=>value.ValueKind==JsonValueKind.Null,
             _=>false
         };
+        bool kind=type.ValueKind==JsonValueKind.String?Kind(type.GetString()):
+            type.ValueKind==JsonValueKind.Array&&type.EnumerateArray().Any(t=>t.ValueKind==JsonValueKind.String&&Kind(t.GetString()));
         if(!kind)return false;
         if(schema.TryGetProperty("enum",out var allowed)&&
             !allowed.EnumerateArray().Any(x=>x.GetRawText()==value.GetRawText()))return false;
@@ -112,7 +141,21 @@ internal static partial class R3RecheckQualification
                 return(true,choice.GetProperty("kind").GetString()=="single"&&options.SequenceEqual(new[]{"Persist","Reset"})&&
                     message.Contains("reload",StringComparison.OrdinalIgnoreCase)&&message.Count(ch=>ch=='?')==1);
             }
-            return(true,true); // fixture schema pins every non-prose answer field
+            if(c.Expected=="ready")
+                return(true,x.GetProperty("readyForSpecification").GetBoolean()&&
+                    !x.TryGetProperty("choice",out _)&&x.GetProperty("message").GetString()!.Contains("checklist",StringComparison.OrdinalIgnoreCase)&&
+                    !x.GetProperty("message").GetString()!.Contains('?'));
+            if(c.Expected is "resolved" or "recheck-insufficient")
+            {
+                var outcome=x.GetProperty("outcome").GetString();
+                var line=x.GetProperty("line");var evidence=x.GetProperty("evidence");
+                if(x.GetProperty("architectureChoiceSha256").ValueKind!=JsonValueKind.Null)return(true,false);
+                return(true,c.Expected=="resolved"?
+                    outcome=="ResolvedByStaticEvidence"&&line.ValueKind==JsonValueKind.Number&&line.GetInt64()==2&&
+                    evidence.ValueKind==JsonValueKind.String&&evidence.GetString()=="return age >= 18;":
+                    outcome=="InsufficientEvidence"&&line.ValueKind==JsonValueKind.Null&&evidence.ValueKind==JsonValueKind.Null);
+            }
+            return(true,true); // baseline fixed shape pins every non-prose field
         }
         catch(JsonException){return(false,false);}
     }
@@ -137,6 +180,19 @@ internal static partial class R3RecheckQualification
         Check(JudgeCapability(cases[1],goodCause.Replace("fixture-issue","invented"))==(false,false),"wrong issue identity");
         Check(JudgeCapability(cases[1],"{}")==(false,false),"wrong structure");
         Check(JudgeCapability(cases[1],"{")==(false,false),"invalid JSON");
+        var expanded=CapabilityCases("nullable-v1");
+        Check(expanded.Length==3&&expanded.Select(CapabilityHash).Distinct().Count()==3&&
+            expanded.Select(CapabilityHash).SequenceEqual(CapabilityCases("nullable-v1").Select(CapabilityHash)),"expanded fixture identity");
+        const string ready="""{"message":"Checklist requirements complete.","readyForSpecification":true}""";
+        const string resolved="""{"outcome":"ResolvedByStaticEvidence","rationale":"The threshold matches the requirement.","line":2,"evidence":"return age >= 18;","architectureChoiceSha256":null}""";
+        const string insufficient="""{"outcome":"InsufficientEvidence","rationale":"Candidate source is missing.","line":null,"evidence":null,"architectureChoiceSha256":null}""";
+        Check(JudgeCapability(expanded[0],ready)==(true,true),"optional choice omitted");
+        Check(JudgeCapability(expanded[0],goodChoice.Replace("false","true"))==(true,false),"schema accepts inappropriate choice");
+        Check(JudgeCapability(expanded[1],resolved)==(true,true),"union concrete evidence");
+        Check(JudgeCapability(expanded[1],resolved.Replace("\"line\":2","\"line\":null"))==(true,false),"schema permits semantic evidence omission");
+        Check(JudgeCapability(expanded[1],resolved.Replace("\"line\":2","\"line\":2.5"))==(false,false),"noninteger rejected");
+        Check(JudgeCapability(expanded[2],insufficient)==(true,true),"union nullable evidence");
+        Check(JudgeCapability(expanded[2],insufficient.Replace("\"architectureChoiceSha256\":null","\"architectureChoiceSha256\":\"invented\""))==(true,false),"schema cannot establish challenge authority");
         Console.WriteLine($"R3_CAPABILITY_HARNESS_MODEL_FREE_PASS | {checks} checks");return 0;
     }
     private static async Task<CapabilityTrial> MeasureCapabilityAsync(CapabilityCase c,string model,string format,int trial,
@@ -209,20 +265,20 @@ internal static partial class R3RecheckQualification
     }
     private static async Task<int> RunCapabilityAsync(string[] args)
     {
-        if(args.Length!=5||!LocalOllamaModelCatalog.ValidLocalName(args[1])||
+        if(args.Length!=6||!LocalOllamaModelCatalog.ValidLocalName(args[1])||
             !int.TryParse(args[2],out var repeats)||repeats is <1 or >10||
             !Regex.IsMatch(args[3],@"\A[0-9a-f]{40}\z"))
-            throw new ArgumentException("Use capability-live MODEL REPEATS COMMIT REPORT_PATH.");
+            throw new ArgumentException("Use capability-live MODEL REPEATS COMMIT REPORT_PATH SUITE.");
         var model=args[1];var commit=args[3];var path=Path.GetFullPath(args[4]);
         if(File.Exists(path))throw new IOException("Report already exists.");
-        var cases=CapabilityCases();var results=new List<CapabilityTrial>();var catalog=new LocalOllamaModelCatalog();
+        var suite=args[5];var cases=CapabilityCases(suite);var results=new List<CapabilityTrial>();var catalog=new LocalOllamaModelCatalog();
         using var cancel=new CancellationTokenSource();
         ConsoleCancelEventHandler handler=(_,e)=>{e.Cancel=true;cancel.Cancel();};
         Console.CancelKeyPress+=handler;var started=DateTimeOffset.UtcNow;
         void Save()
         {
             var digests=results.SelectMany(t=>new[]{t.DigestBefore,t.DigestAfter}).OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
-            var report=new{schemaVersion=1,operation="OllamaNativeSchemaCapability",suite="capability-v1",
+            var report=new{schemaVersion=1,operation="OllamaNativeSchemaCapability",suite,
                 model,repositoryCommit=commit,startedUtc=started,updatedUtc=DateTimeOffset.UtcNow,
                 settings=new{temperature=0.2,num_ctx=8192,stream=false,think=false,timeoutSeconds=480},
                 fixtures=cases.Select(c=>new{c.Id,sha256=CapabilityHash(c),schema=c.Schema,num_predict=c.NumPredict}),
@@ -231,7 +287,7 @@ internal static partial class R3RecheckQualification
                 schemaConforming=results.Count(t=>t.SchemaConforming==true),expectedAnswer=results.Count(t=>t.ExpectedAnswer==true),
                 cancelled=cancel.IsCancellationRequested,
                 limitations=new[]{"Direct fixed loopback capability probe, not a production agent invocation or schema promotion.",
-                    "Exact existing interview schema plus one representative fixed nullable root-cause shape. Other contracts and schema branches remain unmeasured.",
+                    "Exact existing interview schema and representative root-cause or recheck shapes, depending on suite. Other contracts and schema branches remain unmeasured.",
                     "HTTP SendAsync attempts are counted at the call boundary; response status confirms a response, not server execution count. Catalog requests excluded.",
                     "No raw responses, prompts or hidden reasoning retained; prose rationale correctness not scored.",
                     "Digest bracketing is not immutable inference attestation. No generated source or execution."},trials=results};
