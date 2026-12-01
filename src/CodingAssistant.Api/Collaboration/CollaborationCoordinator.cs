@@ -547,8 +547,16 @@ public sealed class CollaborationStore(TaskStore tasks)
             JOIN engineering_recheck_actions a ON a.collaboration_id=c.id
             JOIN engineering_collaboration_steps s ON s.collaboration_id=c.id AND s.sequence=a.sequence
             WHERE c.state='Interrupted' AND c.reason='PROCESS_INTERRUPTED'
-                AND a.state IN ('Ready','Interrupted') AND a.attempts<2 AND a.claim_id IS NULL
-                AND s.action='RecheckIssue' AND s.issue_id IS NOT NULL AND s.reference_id IS NULL
+                AND a.claim_id IS NULL
+                AND s.action='RecheckIssue' AND s.issue_id IS NOT NULL
+                AND ((a.state IN ('Ready','Interrupted') AND a.attempts<2 AND s.reference_id IS NULL)
+                    OR (a.state='Succeeded' AND a.attempts BETWEEN 1 AND 2
+                        AND a.receipt_id=s.reference_id
+                        AND s.sequence=(SELECT MAX(sequence) FROM engineering_collaboration_steps
+                            WHERE collaboration_id=c.id AND action<>'ResumeInterrupted')
+                        AND NOT EXISTS(SELECT 1 FROM engineering_collaboration_steps pending
+                            WHERE pending.collaboration_id=c.id AND pending.action='RecheckIssue'
+                            AND pending.reference_id IS NULL)))
                 AND NOT EXISTS(SELECT 1 FROM engineering_activity e WHERE e.task_id=c.task_id
                     AND e.kind='IssueStaticRecheckStartupResumed' AND e.reference_id=c.id AND e.reference_sequence=a.sequence)
                 AND c.id=(SELECT latest.id FROM engineering_collaborations latest WHERE latest.task_id=c.task_id
@@ -616,11 +624,13 @@ public sealed class CollaborationStore(TaskStore tasks)
         }
         var steps=Steps(db,tx,id);
         var pending=PendingRecheck(steps);
+        var committed=pending is null?steps.LastOrDefault(s=>s.Action!="ResumeInterrupted"):null;
+        if(committed?.Action!="RecheckIssue" || committed.ReferenceId is null)committed=null;
         // One host-initiated restart recovery per exact action, including
         // crashes before the first model response is reserved. Never record
         // this as an owner decision and never reset the response budget.
         if(startupSequence is int startup &&
-            (prior.Reason!="PROCESS_INTERRUPTED" || pending?.Sequence!=startup ||
+            (prior.Reason!="PROCESS_INTERRUPTED" || (pending?.Sequence??committed?.Sequence)!=startup ||
                 TaskStore.Scalar(db,tx,"""
                     SELECT 1 FROM engineering_activity WHERE task_id=@task
                     AND kind='IssueStaticRecheckStartupResumed' AND reference_id=@id AND reference_sequence=@seq
@@ -634,12 +644,15 @@ public sealed class CollaborationStore(TaskStore tasks)
             ("@utc",job.UpdatedUtc),("@id",id));
         if(pending is not null)
             IssueVerificationStore.ValidateResumeAction(db,tx,job,new(id,pending.Sequence),pending.IssueId!);
+        else if(startupSequence is not null && committed is not null)
+            IssueVerificationStore.ValidateCommittedCheckpoint(db,tx,job,committed);
         TaskStore.Execute(db,tx,"""
             INSERT INTO engineering_collaboration_steps(collaboration_id,sequence,action,rationale,reference_id,created_utc)
             VALUES(@id,@seq,'ResumeInterrupted',@rationale,@id,@utc)
             """,("@id",id),("@seq",seq),("@utc",job.UpdatedUtc),
             ("@rationale",startupSequence is null?"Owner resumed exact interrupted coordination checkpoint":
-                "Host resumed exact interrupted independent recheck after startup"));
+                committed is null?"Host resumed exact interrupted independent recheck after startup":
+                "Host continued after exact committed independent recheck at startup"));
         if(startupSequence is int recoveredSequence)
             EngineeringActivityStore.Record(db,tx,taskId,"IssueStaticRecheckStartupResumed","Host","Collaboration",id,
                 recoveredSequence,toAgent:"TechnicalLead",sourceSha256:job.SourceSha256);
