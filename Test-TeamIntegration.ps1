@@ -5,7 +5,7 @@ param(
 $ErrorActionPreference='Stop'
 Push-Location $PSScriptRoot
 try {
-    $project='tests/CodingAssistant.Phase2.Smoke/CodingAssistant.Phase2.Smoke.csproj'
+    $project='tests/CodingAssistant.Team.Smoke/CodingAssistant.Team.Smoke.csproj'
     $head=git rev-parse HEAD
     if ($LASTEXITCODE -ne 0) { throw 'Cannot read HEAD.' }
     Write-Host "R4 targeted team smoke | $head | $Scenario | no live inference"
@@ -16,7 +16,7 @@ try {
     Write-Host ("BUILD COMPLETE | {0:F2}s" -f $clock.Elapsed.TotalSeconds)
     $clock.Restart()
     Write-Host 'FOCUSED TEST START (no rebuild, no restore)'
-    dotnet run --no-build --no-restore --configuration Release --project $project -- --r3-recheck team-smoke $Scenario
+    dotnet run --no-build --no-restore --configuration Release --project $project -- $Scenario
     if ($LASTEXITCODE -ne 0) { throw "Focused team smoke failed: $LASTEXITCODE" }
     Write-Host ("FOCUSED TEST COMPLETE | {0:F2}s" -f $clock.Elapsed.TotalSeconds)
 }

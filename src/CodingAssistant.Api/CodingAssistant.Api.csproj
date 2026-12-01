@@ -8,6 +8,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="CodingAssistant.Api.Smoke" />
     <InternalsVisibleTo Include="CodingAssistant.Phase2.Smoke" />
+    <InternalsVisibleTo Include="CodingAssistant.Team.Smoke" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Agents.AI" Version="1.28.0" />
