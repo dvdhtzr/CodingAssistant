@@ -12,9 +12,9 @@ using Microsoft.Extensions.DependencyInjection;
 
 // Focused development tests run before the comprehensive acceptance suite.
 // Never print the full-suite PASS marker from a selected subset.
-if(args.SequenceEqual(["--r2-recheck"]))
+if(args.Length>0 && args[0]=="--r2-recheck")
 {
-    await R2RecheckSmoke.RunAsync();
+    await R2RecheckSmoke.RunAsync(args.Skip(1).ToArray());
     return;
 }
 if(args.Length!=0)throw new ArgumentException("Unknown Phase 2 smoke arguments.");
