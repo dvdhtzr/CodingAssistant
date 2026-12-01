@@ -12,7 +12,7 @@ internal static class R2RecheckSmoke
         var elapsed=Stopwatch.StartNew();
         var checks=0;
         foreach(var scenario in new[]{"manual","auto-success","auto-exhausted","auto-terminal",
-            "startup-success","startup-cancelled","startup-exhausted","startup-stale","startup-revoked","startup-limit","startup-committed","classification-atomic","proposal-atomic","terminal-escalate","terminal-verification"})
+            "startup-success","startup-cancelled","startup-exhausted","startup-stale","startup-revoked","startup-limit","startup-committed","startup-committed-stale","startup-committed-missing","classification-atomic","proposal-atomic","terminal-escalate","terminal-verification"})
             checks+=await RunScenarioAsync(scenario);
         Console.WriteLine($"R2 RECHECK FOCUSED PASS | {checks} checks | {elapsed.Elapsed.TotalSeconds:F2}s");
         return checks;
@@ -417,10 +417,18 @@ internal static class R2RecheckSmoke
                     var firstStartup=collaboration.ReadStartupRechecks().Items.Single();
                     collaboration.ResumeStartupRecheck(firstStartup);
                 }
-                else if(scenario=="startup-committed")
+                else if(scenario.StartsWith("startup-committed",StringComparison.Ordinal))
                 {
                     var preRestartAssessment=await verifier.VerifyAsync(claim.Input,claim.Model,CancellationToken.None);
                     committed=verification.RecordClaim(taskId,claim,preRestartAssessment);
+                    if(scenario=="startup-committed-stale")
+                        models.Set(taskId,"LeadSoftwareEngineer","qwen2.5-coder:14b","qwen3.5:4b");
+                    else if(scenario=="startup-committed-missing")
+                    {
+                        using var missingDb=tasks.Open();
+                        TaskStore.Execute(missingDb,null,"DELETE FROM engineering_issue_verifications WHERE id=@id",
+                            ("@id",committed.Id));
+                    }
                 }
                 var callsBeforeRestart=verifier.RecheckCalls;
                 // Dispose and rebuild the actual API host over the same
@@ -431,13 +439,14 @@ internal static class R2RecheckSmoke
                 app=null;
                 app=BuildFixtureHost();
                 var startupCandidates=app.Services.GetRequiredService<StartupRecheckCandidates>().Items;
-                var eligible=scenario is "startup-success" or "startup-stale" or "startup-revoked";
+                var eligible=scenario is "startup-success" or "startup-stale" or "startup-revoked" ||
+                    scenario.StartsWith("startup-committed",StringComparison.Ordinal);
                 Check(startupCandidates.Count==(eligible?1:0),"startup candidate selection | "+scenario);
                 await app.StartAsync();
                 var recovery=app.Services.GetServices<IHostedService>().OfType<CollaborationRestartRecovery>().Single();
                 await recovery.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(15));
                 var snapshot=collaboration.Get(taskId,child.Id);
-                var success=scenario=="startup-success";
+                var success=scenario is "startup-success" or "startup-committed";
                 var wait=Stopwatch.StartNew();
                 while(success && snapshot.Job.State=="Running" && wait.Elapsed<TimeSpan.FromSeconds(15))
                 {
@@ -453,7 +462,7 @@ internal static class R2RecheckSmoke
                 Check(snapshot.Steps[0].ReferenceId==reviewReference &&
                     snapshot.Steps.Count(x=>x.Action=="ReviewCode")==1 &&
                     snapshot.Steps.Count(x=>x.Action=="RecheckIssue")==1 &&
-                    verifier.RecheckCalls==callsBeforeRestart+(success?1:0) &&
+                    verifier.RecheckCalls==callsBeforeRestart+(scenario=="startup-success"?1:0) &&
                     lead.Calls==(success?2:0),"no duplicate completed work | "+diagnostic);
                 using(var db=tasks.Open())
                 {
@@ -461,8 +470,8 @@ internal static class R2RecheckSmoke
                         SELECT state||':'||CAST(attempts AS TEXT)||':'||COALESCE(receipt_id,'none')
                         FROM engineering_recheck_actions WHERE collaboration_id=@id AND sequence=@seq AND claim_id IS NULL
                         """,("@id",child.Id),("@seq",step.Sequence));
-                    var expected=success?"Succeeded:2:"+snapshot.Steps[1].ReferenceId:
-                        scenario=="startup-committed"?"Succeeded:1:"+committed!.Id:
+                    var expected=committed is not null?"Succeeded:1:"+committed.Id:
+                        success?"Succeeded:2:"+snapshot.Steps[1].ReferenceId:
                         scenario=="startup-cancelled"?"Cancelled:1:none":
                         scenario=="startup-exhausted"?"Interrupted:2:none":"Interrupted:1:none";
                     Check(journal==expected,"startup preserves exact receipt/budget | "+diagnostic+"; journal="+journal);
