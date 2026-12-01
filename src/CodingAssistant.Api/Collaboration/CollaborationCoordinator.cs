@@ -25,6 +25,10 @@ public sealed record CollaborationInput(string Objective,CollaborationRun Job,
 public sealed record CollaborationAdmission(string JobId,int Sequence);
 internal sealed record StartupRecheckCandidate(CollaborationRun Job,int Sequence,string ReviewerModel);
 internal sealed record StartupRecheckCandidates(IReadOnlyList<StartupRecheckCandidate> Items);
+internal sealed record RoutineDispatchIntent(string ParentId,int Sequence,string ProposalId,string IssueId,
+    string Path,int FindingIndex,string EngineerModel,string QaModel,string EvidenceBinding,
+    RootCauseRepairTarget? RecoveryTarget);
+internal sealed record StartupRoutineCandidates(IReadOnlyList<CollaborationRun> Items);
 public sealed record RoutineRepairCandidate(string RunId,string SourceSha256,IReadOnlyList<string> Paths);
 public sealed record CollaborationLinkedRepair(string CycleId,string State,string? ErrorCode);
 public sealed record CollaborationReviewFailure(string Role,string ReviewId,string Model,string State,string? ErrorCode);
@@ -210,6 +214,13 @@ public sealed class CollaborationStore(TaskStore tasks)
                 cycle_id TEXT NOT NULL UNIQUE,child_id TEXT UNIQUE REFERENCES engineering_collaborations(id),
                 PRIMARY KEY(task_id,cycle_id)
             );
+            CREATE TABLE IF NOT EXISTS engineering_routine_dispatch_intents(
+                parent_id TEXT PRIMARY KEY REFERENCES engineering_collaborations(id) ON DELETE CASCADE,
+                sequence INTEGER NOT NULL,intent_json TEXT NOT NULL,
+                startup_attempted INTEGER NOT NULL DEFAULT 0 CHECK(startup_attempted IN (0,1)),
+                cycle_id TEXT UNIQUE,
+                FOREIGN KEY(parent_id,sequence) REFERENCES engineering_collaboration_steps(collaboration_id,sequence)
+            );
             """);
         RootCauseInvestigationStore.Initialize(db);
     }
@@ -227,13 +238,15 @@ public sealed class CollaborationStore(TaskStore tasks)
             """,("@utc",utc));
         TaskStore.Execute(db,tx,"UPDATE engineering_collaborations SET state='Interrupted',reason='PROCESS_INTERRUPTED',updated_utc=@utc WHERE state='Running'",
             ("@utc",utc));
-        // A crashed dispatch is a stopped checkpoint, never a new owner
-        // approval request or a silently replayed routine repair.
+        // Only a new exact journaled intent may survive restart before
+        // admission. Legacy or already retried ambiguous checkpoints stop.
         TaskStore.Execute(db,tx,"""
             UPDATE engineering_collaborations SET state='Escalated',reason='PROCESS_INTERRUPTED',updated_utc=@utc
             WHERE state='AwaitingOwner' AND reason='ROUTINE_REPAIR_DISPATCH_PENDING'
             AND NOT EXISTS(SELECT 1 FROM engineering_collaboration_repairs l
                 WHERE l.parent_id=engineering_collaborations.id)
+            AND NOT EXISTS(SELECT 1 FROM engineering_routine_dispatch_intents i
+                WHERE i.parent_id=engineering_collaborations.id AND i.startup_attempted=0 AND i.cycle_id IS NULL)
             """,("@utc",utc));
         tx.Commit();
     }
@@ -460,7 +473,8 @@ public sealed class CollaborationStore(TaskStore tasks)
     // transaction. A policy approval alone is not a source repair grant.
     internal static void BindRepair(SqliteConnection db,SqliteTransaction tx,string taskId,
         string parentId,string cycleId,RepairProposal proposal,IReadOnlyList<RepairFindingReference> selected,
-        string? routineCandidateRunId=null,RootCauseRepairTarget? recovery=null)
+        string? routineCandidateRunId=null,RootCauseRepairTarget? recovery=null,
+        string? engineerModel=null,string? qaModel=null)
     {
         var parent=Find(db,tx,taskId,parentId);
         var expectedReason=routineCandidateRunId is null?"EXACT_REPAIR_APPROVAL_REQUIRED":"ROUTINE_REPAIR_DISPATCH_PENDING";
@@ -473,6 +487,20 @@ public sealed class CollaborationStore(TaskStore tasks)
         EngineeringDelegationStore.Require(db,tx,taskId,parent.PolicyRevision,parent.PolicySha256,"LeadSoftwareEngineer","ReviewCode");
         EngineeringDelegationStore.Require(db,tx,taskId,parent.PolicyRevision,parent.PolicySha256,"QaEngineer","ReviewAcceptance");
         var step=Steps(db,tx,parentId).LastOrDefault();
+        if(routineCandidateRunId is not null)
+        {
+            var intent=RequireRoutineDispatch(db,tx,parent);
+            if(intent.ProposalId!=proposal.Id || selected.Count!=1 ||
+                intent.Path!=selected[0].Path || intent.FindingIndex!=selected[0].Index ||
+                intent.EngineerModel!=engineerModel || intent.QaModel!=qaModel ||
+                intent.RecoveryTarget!=recovery)
+                throw new StoreFailure("ROUTINE_DISPATCH_BINDING_CHANGED");
+            if(TaskStore.Execute(db,tx,"""
+                UPDATE engineering_routine_dispatch_intents SET cycle_id=@cycle
+                WHERE parent_id=@id AND cycle_id IS NULL
+                """,("@cycle",cycleId),("@id",parentId))!=1)
+                throw new StoreFailure("IDEMPOTENCY_CONFLICT");
+        }
         if(recovery is not null)
         {
             if(routineCandidateRunId is null || step?.Action!="RequestRecoveryRepair" ||
@@ -970,8 +998,19 @@ public sealed class CollaborationStore(TaskStore tasks)
             var policy=EngineeringDelegationStore.Latest(db,tx,taskId);
             var routine=policy is {Status:"Approved",RoutineRepair:not null} &&
                 policy.PolicySha256==job.PolicySha256 && policy.Revision==job.PolicyRevision;
+            if(routine)
+                AdmitRoutineDispatch(db,tx,job,step,proposal,input,null);
             FinishDecisionInTransaction(db,tx,job,"AwaitingOwner",
                 routine?"ROUTINE_REPAIR_DISPATCH_PENDING":"EXACT_REPAIR_APPROVAL_REQUIRED");
+            step=step with {ReferenceId=proposal.Id};
+        }
+        else if(step.Action=="RequestRecoveryRepair")
+        {
+            var target=input.RecoveryTarget??throw new StoreFailure("REPAIR_NOT_AUTHORIZED");
+            var proposal=RepairProposalStore.ProposeInTransaction(db,tx,taskId,new(target.ReviewId));
+            LinkAction(db,tx,new(id,step.Sequence),proposal.Id);
+            AdmitRoutineDispatch(db,tx,job,step,proposal,input,target);
+            FinishDecisionInTransaction(db,tx,job,"AwaitingOwner","ROUTINE_REPAIR_DISPATCH_PENDING");
             step=step with {ReferenceId=proposal.Id};
         }
         else if(step.Action is "AwaitQualifiedVerification" or "Escalate")
@@ -987,6 +1026,109 @@ public sealed class CollaborationStore(TaskStore tasks)
             step=step with {ReferenceId=job.Id};
         }
         tx.Commit();tasks.SignalEngineeringActivity(taskId);return step;
+    }
+
+    private static RoutineDispatchIntent BuildRoutineDispatch(SqliteConnection db,SqliteTransaction tx,
+        CollaborationRun job,CollaborationStep step,string proposalId,CollaborationInput input,RootCauseRepairTarget? recovery)
+    {
+        if(step.IssueId is null)throw new StoreFailure("REPAIR_NOT_AUTHORIZED");
+        var policy=EngineeringDelegationStore.Latest(db,tx,job.TaskId);
+        if(policy is not {Status:"Approved",RoutineRepair:not null} ||
+            policy.Revision!=job.PolicyRevision || policy.PolicySha256!=job.PolicySha256)
+            throw new StoreFailure("DELEGATION_NOT_AUTHORIZED");
+        var issue=input.Issues.SingleOrDefault(i=>i.Id==step.IssueId);
+        string path;int findingIndex;string evidenceBinding;
+        if(recovery is not null)
+        {
+            if(step.Action!="RequestRecoveryRepair" || input.RecoveryTarget!=recovery ||
+                recovery.IssueId!=step.IssueId || !policy.RoutineRepair.Paths.Contains(recovery.TargetPath,StringComparer.Ordinal))
+                throw new StoreFailure("REPAIR_NOT_AUTHORIZED");
+            path=recovery.ObservedPath;findingIndex=recovery.FindingIndex;
+            evidenceBinding=JsonSerializer.Serialize(recovery);
+        }
+        else
+        {
+            if(step.Action!="RequestOwnerRepair" || issue is null || issue.State!="ConfirmedDefect" ||
+                !issue.LatestReview || !policy.RoutineRepair.Paths.Contains(issue.Path,StringComparer.Ordinal))
+                throw new StoreFailure("REPAIR_NOT_AUTHORIZED");
+            var finding=issue.References.Last();
+            path=finding.Path;findingIndex=finding.FindingIndex;
+            evidenceBinding=ClassificationEvidence(issue);
+        }
+        return new(job.Id,step.Sequence,proposalId,step.IssueId,path,findingIndex,
+            AgentRoleModelSettings.Resolve(db,tx,job.TaskId,"SoftwareEngineer",job.Model),
+            AgentRoleModelSettings.Resolve(db,tx,job.TaskId,"QaEngineer",job.Model),
+            evidenceBinding,recovery);
+    }
+
+    private static void AdmitRoutineDispatch(SqliteConnection db,SqliteTransaction tx,CollaborationRun job,
+        CollaborationStep step,RepairProposal proposal,CollaborationInput input,RootCauseRepairTarget? recovery)
+    {
+        var intent=BuildRoutineDispatch(db,tx,job,step,proposal.Id,input,recovery);
+        TaskStore.Execute(db,tx,"""
+            INSERT INTO engineering_routine_dispatch_intents(parent_id,sequence,intent_json)
+            VALUES(@id,@seq,@intent)
+            """,("@id",job.Id),("@seq",step.Sequence),("@intent",JsonSerializer.Serialize(intent)));
+    }
+
+    private static RoutineDispatchIntent RequireRoutineDispatch(SqliteConnection db,SqliteTransaction tx,
+        CollaborationRun parent)
+    {
+        if(parent.State!="AwaitingOwner" || parent.Reason!="ROUTINE_REPAIR_DISPATCH_PENDING" ||
+            TaskStore.Scalar(db,tx,"SELECT 1 FROM engineering_collaboration_repairs WHERE parent_id=@id",
+                ("@id",parent.Id)) is not null)
+            throw new StoreFailure("REPAIR_NOT_AUTHORIZED");
+        var raw=TaskStore.Scalar(db,tx,"""
+            SELECT intent_json FROM engineering_routine_dispatch_intents WHERE parent_id=@id AND cycle_id IS NULL
+            """,("@id",parent.Id))??throw new StoreFailure("ROUTINE_DISPATCH_UNBOUND");
+        var saved=JsonSerializer.Deserialize<RoutineDispatchIntent>(raw)??throw new StoreFailure("INVALID_STATE");
+        var step=Steps(db,tx,parent.Id).LastOrDefault();
+        if(step is null || step.ReferenceId!=saved.ProposalId || step.Sequence!=saved.Sequence ||
+            saved.ParentId!=parent.Id ||
+            TaskStore.Scalar(db,tx,"""
+                SELECT id FROM repair_proposals WHERE task_id=@task AND engineering_run_id=@run AND source_sha256=@source
+                ORDER BY created_utc DESC,id DESC LIMIT 1
+                """,("@task",parent.TaskId),("@run",parent.RunId),("@source",parent.SourceSha256))!=saved.ProposalId)
+            throw new StoreFailure("ROUTINE_DISPATCH_BINDING_CHANGED");
+        var running=parent with {State="Running"};
+        var input=Input(db,tx,running);
+        if(!input.AllowedActions.Contains(step.Action) ||
+            BuildRoutineDispatch(db,tx,running,step,saved.ProposalId,input,saved.RecoveryTarget)!=saved)
+            throw new StoreFailure("ROUTINE_DISPATCH_BINDING_CHANGED");
+        return saved;
+    }
+
+    internal RoutineDispatchIntent PrepareRoutineDispatch(string taskId,string id,bool startup)
+    {
+        using var db=tasks.Open();using var tx=db.BeginTransaction();
+        var parent=Find(db,tx,taskId,id);
+        var intent=RequireRoutineDispatch(db,tx,parent);
+        if(startup)
+        {
+            if(TaskStore.Execute(db,tx,"""
+                UPDATE engineering_routine_dispatch_intents SET startup_attempted=1
+                WHERE parent_id=@id AND startup_attempted=0 AND cycle_id IS NULL
+                """,("@id",id))!=1)throw new StoreFailure("ROUTINE_DISPATCH_RESTART_LIMIT");
+            EngineeringActivityStore.Record(db,tx,taskId,"RoutineRepairStartupResumed","Host","Collaboration",
+                id,intent.Sequence,sourceSha256:parent.SourceSha256);
+        }
+        tx.Commit();tasks.SignalEngineeringActivity(taskId);return intent;
+    }
+
+    internal StartupRoutineCandidates ReadStartupRoutineDispatches()
+    {
+        using var db=tasks.Open();using var tx=db.BeginTransaction(deferred:true);
+        var result=new List<CollaborationRun>();
+        using(var cmd=TaskStore.Command(db,tx,Columns+"""
+            WHERE state='AwaitingOwner' AND reason='ROUTINE_REPAIR_DISPATCH_PENDING'
+            AND EXISTS(SELECT 1 FROM engineering_routine_dispatch_intents i
+                WHERE i.parent_id=engineering_collaborations.id AND i.startup_attempted=0 AND i.cycle_id IS NULL)
+            AND NOT EXISTS(SELECT 1 FROM engineering_collaboration_repairs l
+                WHERE l.parent_id=engineering_collaborations.id)
+            ORDER BY created_utc,id
+            """))
+        using(var reader=cmd.ExecuteReader())while(reader.Read())result.Add(Decode(reader));
+        tx.Commit();return new(result.AsReadOnly());
     }
 
     private static void FinishDecisionInTransaction(SqliteConnection db,SqliteTransaction tx,
@@ -1214,6 +1356,32 @@ public sealed class CollaborationCoordinator(TaskStore tasks,CollaborationStore 
         _=Task.Run(()=>RunAsync(job,cancel,cycleId));
     }
 
+    internal async Task DispatchRoutineAsync(CollaborationRun job,bool startup,CancellationToken token)
+    {
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            var intent=store.PrepareRoutineDispatch(job.TaskId,job.Id,startup);
+            var installed=await catalog.ListAsync(token);
+            if(!installed.Contains(intent.EngineerModel,StringComparer.Ordinal) ||
+                !installed.Contains(intent.QaModel,StringComparer.Ordinal))
+                throw new StoreFailure("MODEL_NOT_INSTALLED");
+            token.ThrowIfCancellationRequested();
+            services.GetRequiredService<RepairCycleCoordinator>().StartRoutine(job.TaskId,
+                new StartRepairCycleRequest(intent.ProposalId,null,[new RepairSelection(intent.Path,intent.FindingIndex)],job.Id),
+                intent.EngineerModel,intent.QaModel,intent.RecoveryTarget);
+        }
+        catch(StoreFailure error){store.EscalateRoutineCheckpoint(job.TaskId,job.Id,error.Code);}
+        catch(OperationCanceledException)
+        {
+            // On host loss retain an unattempted journaled checkpoint;
+            // explicit owner stop was persisted before token cancellation.
+            if(!lifetime.ApplicationStopping.IsCancellationRequested)
+                store.EscalateRoutineCheckpoint(job.TaskId,job.Id,"OWNER_CANCELLED");
+        }
+        catch(Exception){store.EscalateRoutineCheckpoint(job.TaskId,job.Id,"ROUTINE_REPAIR_DISPATCH_FAILED");}
+    }
+
     private async Task RunAsync(CollaborationRun job,CancellationTokenSource cancel,string? continuationCycleId)
     {
         var token=cancel.Token;string? activeReview=null;bool activeLead=false;
@@ -1396,78 +1564,10 @@ public sealed class CollaborationCoordinator(TaskStore tasks,CollaborationStore 
                         if(step.ReferenceId is null)throw new StoreFailure("INVALID_STATE");
                         break;
                     case "RequestRecoveryRepair":
-                    {
-                        var target=input.RecoveryTarget??throw new StoreFailure("REPAIR_NOT_AUTHORIZED");
-                        // The actual original independent QA report remains
-                        // the proposal identity, not a fabricated review.
-                        var proposal=proposals.Propose(job.TaskId,new(target.ReviewId));
-                        store.LinkDecision(job.TaskId,job.Id,step.Sequence,proposal.Id);
-                        store.Finish(job.TaskId,job.Id,"AwaitingOwner","ROUTINE_REPAIR_DISPATCH_PENDING");
-                        try
-                        {
-                            var engineerModel=models.Resolve(job.TaskId,"SoftwareEngineer",job.Model);
-                            var qaModel=models.Resolve(job.TaskId,"QaEngineer",job.Model);
-                            var installed=await catalog.ListAsync(token);
-                            if(!installed.Contains(engineerModel,StringComparer.Ordinal) ||
-                                !installed.Contains(qaModel,StringComparer.Ordinal))
-                                throw new StoreFailure("MODEL_NOT_INSTALLED");
-                            token.ThrowIfCancellationRequested();
-                            services.GetRequiredService<RepairCycleCoordinator>().StartRoutine(job.TaskId,
-                                new StartRepairCycleRequest(proposal.Id,null,
-                                    [new RepairSelection(target.ObservedPath,target.FindingIndex)],job.Id),
-                                engineerModel,qaModel,target);
-                        }
-                        catch(StoreFailure error){store.EscalateRoutineCheckpoint(job.TaskId,job.Id,error.Code);}
-                        catch(OperationCanceledException){store.EscalateRoutineCheckpoint(job.TaskId,job.Id,"OWNER_CANCELLED");}
-                        catch(Exception){store.EscalateRoutineCheckpoint(job.TaskId,job.Id,"ROUTINE_REPAIR_DISPATCH_FAILED");}
-                        return;
-                    }
                     case "RequestOwnerRepair":
-                    {
-                        var issue=input.Issues.Single(x=>x.Id==step.IssueId);
-                        // Proposal and waiting checkpoint already committed together.
-                        // Only a separately approved routine scope can dispatch.
-                        var proposalId=step.ReferenceId??throw new StoreFailure("INVALID_STATE");
-                        var checkpoint=store.Get(job.TaskId,job.Id).Job;
-                        if(checkpoint.State=="AwaitingOwner" && checkpoint.Reason=="ROUTINE_REPAIR_DISPATCH_PENDING")
-                        {
-                            try
-                            {
-                                token.ThrowIfCancellationRequested();
-                                var policy=new EngineeringDelegationStore(tasks).Read(job.TaskId);
-                                if(policy is not {Current:true,Status:"Approved",RoutineRepair:not null} ||
-                                    policy.PolicySha256!=job.PolicySha256 || policy.Revision!=job.PolicyRevision)
-                                    throw new StoreFailure("DELEGATION_NOT_AUTHORIZED");
-                                if(!policy.RoutineRepair.Paths.Contains(issue.Path,StringComparer.Ordinal))
-                                    throw new StoreFailure("REPAIR_SCOPE_VIOLATION");
-                                var finding=issue.References.Last();
-                                var engineerModel=models.Resolve(job.TaskId,"SoftwareEngineer",job.Model);
-                                var qaModel=models.Resolve(job.TaskId,"QaEngineer",job.Model);
-                                var installed=await catalog.ListAsync(token);
-                                if(!installed.Contains(engineerModel,StringComparer.Ordinal) ||
-                                    !installed.Contains(qaModel,StringComparer.Ordinal))
-                                    throw new StoreFailure("MODEL_NOT_INSTALLED");
-                                token.ThrowIfCancellationRequested();
-                                services.GetRequiredService<RepairCycleCoordinator>().StartRoutine(job.TaskId,
-                                    new StartRepairCycleRequest(proposalId,null,
-                                        [new RepairSelection(finding.Path,finding.FindingIndex)],job.Id),
-                                    engineerModel,qaModel);
-                            }
-                            catch(StoreFailure error)
-                            {
-                                store.EscalateRoutineCheckpoint(job.TaskId,job.Id,error.Code);
-                            }
-                            catch(OperationCanceledException)
-                            {
-                                store.EscalateRoutineCheckpoint(job.TaskId,job.Id,"OWNER_CANCELLED");
-                            }
-                            catch(Exception)
-                            {
-                                store.EscalateRoutineCheckpoint(job.TaskId,job.Id,"ROUTINE_REPAIR_DISPATCH_FAILED");
-                            }
-                        }
+                        if(store.Get(job.TaskId,job.Id).Job.Reason=="ROUTINE_REPAIR_DISPATCH_PENDING")
+                            await DispatchRoutineAsync(job,false,token);
                         return;
-                    }
                     case "AwaitQualifiedVerification":
                     case "Escalate":
                         // The step and its terminal checkpoint have already
@@ -1525,10 +1625,15 @@ public sealed class CollaborationCoordinator(TaskStore tasks,CollaborationStore 
 // Startup-only, narrowly scoped recovery of already admitted actions. The
 // host's normal shutdown token still governs the actual coordinator worker.
 internal sealed class CollaborationRestartRecovery(StartupRecheckCandidates candidates,
-    CollaborationCoordinator coordinator):BackgroundService
+    StartupRoutineCandidates routineCandidates,CollaborationCoordinator coordinator):BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        foreach(var routine in routineCandidates.Items)
+        {
+            if(stoppingToken.IsCancellationRequested)return;
+            await coordinator.DispatchRoutineAsync(routine,true,stoppingToken);
+        }
         foreach(var candidate in candidates.Items)
         {
             if(stoppingToken.IsCancellationRequested)return;
