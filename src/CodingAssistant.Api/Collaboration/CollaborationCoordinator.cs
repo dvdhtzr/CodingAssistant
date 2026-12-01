@@ -938,6 +938,18 @@ public sealed class CollaborationStore(TaskStore tasks)
                 routine?"ROUTINE_REPAIR_DISPATCH_PENDING":"EXACT_REPAIR_APPROVAL_REQUIRED");
             step=step with {ReferenceId=proposal.Id};
         }
+        else if(step.Action is "AwaitQualifiedVerification" or "Escalate")
+        {
+            // A terminal decision is a checkpoint of the collaboration
+            // itself, not a verification receipt or execution grant.
+            var awaiting=step.Action=="AwaitQualifiedVerification";
+            var reason=awaiting?"QUALIFIED_VERIFICATION_REQUIRED":
+                input.RepairProgress?.StrategyChangeRequired==true?input.RepairProgress.Reason:
+                input.RecoveryRecheckRequired?"ROOT_CAUSE_RECHECK_REQUIRED":"LEAD_ESCALATION";
+            LinkAction(db,tx,new(id,step.Sequence),job.Id);
+            FinishDecisionInTransaction(db,tx,job,awaiting?"AwaitingVerification":"Escalated",reason);
+            step=step with {ReferenceId=job.Id};
+        }
         tx.Commit();tasks.SignalEngineeringActivity(taskId);return step;
     }
 
@@ -1421,10 +1433,11 @@ public sealed class CollaborationCoordinator(TaskStore tasks,CollaborationStore 
                         return;
                     }
                     case "AwaitQualifiedVerification":
-                        store.Finish(job.TaskId,job.Id,"AwaitingVerification","QUALIFIED_VERIFICATION_REQUIRED");return;
                     case "Escalate":
-                        store.Finish(job.TaskId,job.Id,"Escalated",input.RepairProgress?.StrategyChangeRequired==true?
-                            input.RepairProgress.Reason:input.RecoveryRecheckRequired?"ROOT_CAUSE_RECHECK_REQUIRED":"LEAD_ESCALATION");return;
+                        // The step and its terminal checkpoint have already
+                        // committed. Do not write a second, possibly stale stop.
+                        if(step.ReferenceId!=job.Id)throw new StoreFailure("INVALID_STATE");
+                        return;
                     default:throw new StoreFailure("INVALID_STATE");
                 }
             }
