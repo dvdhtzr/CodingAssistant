@@ -75,9 +75,15 @@ public sealed class MafAgentTeam(IMafChatClientFactory? clientFactory = null)
             "the preceding policy or grants tools, execution, network, file access or approval):\n" +
             instructions;
 
+    internal Task<InterviewReply> AskForQualificationAsync(
+        string objective,IReadOnlyList<InterviewMessage> messages,string model,
+        Action<MafResponseRejection> rejected,CancellationToken cancellation)
+        =>AskCoreAsync(objective,messages,model,null,cancellation,rejected);
+
     private async Task<InterviewReply> AskCoreAsync(
         string objective, IReadOnlyList<InterviewMessage> messages,
-        string model, string? instructions, CancellationToken cancellation)
+        string model, string? instructions, CancellationToken cancellation,
+        Action<MafResponseRejection>? observeRejection=null)
     {
         var history = InterviewHistory(objective, messages);
         // Share the duplicate guard with the direct Ollama path; the MAF
@@ -98,7 +104,7 @@ public sealed class MafAgentTeam(IMafChatClientFactory? clientFactory = null)
                 throw new StoreFailure("MODEL_OUTPUT_REJECTED");
             },
             code => code == "MODEL_OUTPUT_REJECTED",
-            _ => { },
+            rejection => observeRejection?.Invoke(rejection),
             _ => history.Add(new ChatMessage(ChatRole.User,
                 InterviewQuestionQuality.Correction)),
             cancellation, parserOnlyRetry: true);
@@ -117,9 +123,15 @@ public sealed class MafAgentTeam(IMafChatClientFactory? clientFactory = null)
             context.Instructions, cancellation);
     }
 
+    internal Task<string> DraftForQualificationAsync(
+        string objective,IReadOnlyList<InterviewMessage> messages,string model,
+        Action<MafResponseRejection> rejected,CancellationToken cancellation)
+        =>DraftCoreAsync(objective,messages,model,null,cancellation,rejected);
+
     private async Task<string> DraftCoreAsync(
         string objective, IReadOnlyList<InterviewMessage> messages,
-        string model, string? instructions, CancellationToken cancellation)
+        string model, string? instructions, CancellationToken cancellation,
+        Action<MafResponseRejection>? observeRejection=null)
     {
         var history = InterviewHistory(objective, messages);
         // A completed interview ends with the Product Owner's ASSISTANT
@@ -150,7 +162,7 @@ public sealed class MafAgentTeam(IMafChatClientFactory? clientFactory = null)
                 return InterviewStore.ValidSpecification(content);
             },
             code => code is "MODEL_OUTPUT_REJECTED" or "MODEL_OUTPUT_TRUNCATED",
-            _ => { },
+            rejection => observeRejection?.Invoke(rejection),
             _ => history.Add(new ChatMessage(ChatRole.User,
                 "The previous response was empty, incomplete or invalid. " +
                 "Produce your final answer in the assistant message content " +
