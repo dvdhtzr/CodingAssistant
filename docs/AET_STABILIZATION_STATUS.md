@@ -245,3 +245,9 @@ The configured wire-format regression is model-free, not a native capability pro
 
 - Owner reported `R2 RECHECK SCENARIO PASS | 30 checks | 2.71s` (proposal-atomic 11), after compile-only fixture name collision correction, expected HEAD `482e6ec0e3c3ee9cff1da0712e896b1565e4ae31`. Local SHA not independently reported. Scope escalation, routine startup and proposal atomicity passed in Release configuration. No additional runtime changes planned.
 - Prior comprehensive result remains FAIL; run one comprehensive Windows milestone regression on corrected HEAD. All other stages passed previously, but no full pass claimed on the corrected revision. On WINDOWS_FULL_PASS, advance directly to R3; no hosted CI or main merge authorized.
+
+## R2 milestone exit PASS — R3 begins
+
+- Owner reported WINDOWS_FULL_PASS | 176.76s | artifacts/local-validation/20261201-111324-500-Full.json. All 16 stages PASS; Phase 2 runtime 47.83s. Expected HEAD `482e6ec0e3c3ee9cff1da0712e896b1565e4ae31` (local SHA/count not separately reported). This supersedes the earlier full FAIL after scope escalation fix. Local Windows model-free evidence only; no Linux CI, live-model or generated-source qualification.
+- R2 exit accepted: exact independent recheck lifecycle/retry/restart, committed receipt preservation, deterministic classification/proposal/terminal effects, pre-admission routine dispatch recovery and scope denial. Broader already-admitted worker recovery/general independent file-review continuation remain R4 integration concerns, not claimed solved. No execution promotion or main merge authorized.
+- Advance R3.1: inventory existing live contract fixtures and local qualification tooling, freeze role/operation-specific fixture identities and model settings, then implement a repeatable source-only qualification harness on a branch based on qualified R2. Keep model-free harness tests separate from live Ollama evidence. No automatic model switching or paid tokens.
