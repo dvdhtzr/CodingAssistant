@@ -32,3 +32,10 @@ The original `baseline-v1` suite and its four role-specific hashes remain pinned
 ```
 
 Each live command runs six cases once. Preserve all outcomes, including failures. Do not repeat the old threshold screening; inspect the diverse reports before further expansion. The report now identifies the selected suite. The new suite is an implementation candidate until owner-host model-free and live results are available. Remaining recheck outcomes (uncertainty/challenge), larger context and other production operations remain outstanding.
+
+
+## Controlled architecture-null communication experiment
+
+Owner console on diverse-v1 at 77ec5f80: Lead 6/6 oracle (3 first pass), QA 5/6 oracle (2 first pass); every rejection RECHECK_UNEXPECTED_ARCHITECTURE (8 total, 6 recovered, one QA trial exhausted). The default prompt is unchanged. Qualification-only arm `explicit-architecture-null-v1` appends a clear statement of the existing parser rule: only ChallengeSupported may carry an architecture digest under the already-required challenge and unchanged-source context; all other outcomes must use JSON null. No parser, retry feedback, transport, fixtures, model settings, authority or production defaults change. Reports record the arm. This is an experiment, not production qualification or a proposal to silently promote the new wording. Self-test checks both prompt arms and rejection of forbidden architecture digests.
+
+Run the self-test, then compare both arms with the same model, role, suite and repeat count on the same clean revision. Reverse arm order for the second role to reduce fixed ordering effects. Retain all reports; use first-pass acceptance, eventual oracle correctness, rejection categories, accepted rationale and digest as comparisons. Three repeats per fixture gives 18 trials per arm/role, not statistical proof. A successful experiment does not automatically authorize prompt promotion.

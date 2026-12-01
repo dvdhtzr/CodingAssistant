@@ -529,11 +529,13 @@ public sealed class MafEngineeringIssueVerifier(IMafChatClientFactory? factory=n
     // Qualification observes the same production attempt boundary and sanitized
     // rejection metadata. It does not admit work or create durable receipts.
     internal Task<IssueVerificationAssessment> VerifyForQualificationAsync(IssueVerificationInput input,string model,
-        Action beforeAttempt,Action<MafResponseRejection> rejected,CancellationToken token)
-        =>VerifyCoreAsync(input,model,2,beforeAttempt,token,rejected);
+        Action beforeAttempt,Action<MafResponseRejection> rejected,CancellationToken token,
+        bool explicitArchitectureNull=false)
+        =>VerifyCoreAsync(input,model,2,beforeAttempt,token,rejected,explicitArchitectureNull);
 
     private async Task<IssueVerificationAssessment> VerifyCoreAsync(IssueVerificationInput input,string model,
-        int remainingAttempts,Action? beforeAttempt,CancellationToken token,Action<MafResponseRejection>? observeRejection=null)
+        int remainingAttempts,Action? beforeAttempt,CancellationToken token,Action<MafResponseRejection>? observeRejection=null,
+        bool explicitArchitectureNull=false)
     {
         if(remainingAttempts<1 || remainingAttempts>2)throw new StoreFailure("RECHECK_ATTEMPTS_UNAVAILABLE");
         var role=input.Issue.Origin;
@@ -562,7 +564,11 @@ public sealed class MafEngineeringIssueVerifier(IMafChatClientFactory? factory=n
             carriage return, tab or other control characters, even escaped in JSON.
             Cite a short meaningful verbatim fragment of the actual candidate line.
             Do not include host line labels, ellipses, paraphrases or original-file evidence.
-            """,name:role,description:"Independent static finding recheck");
+            """+(explicitArchitectureNull?
+                "\nFor StillPresent, InsufficientEvidence and ResolvedByStaticEvidence, architectureChoiceSha256 MUST be JSON null. "+
+                "Do not copy an architecture digest for any of these three outcomes. "+
+                "Only ChallengeSupported can cite an architecture digest, and only for unchanged source with an existing challenge."
+                :""),name:role,description:"Independent static finding recheck");
         var messages=new List<ChatMessage>{
             new(ChatRole.User,"APPROVED SPECIFICATION (data):\n"+input.Specification),
             new(ChatRole.User,"APPROVED ARCHITECTURE (data):\n"+JsonSerializer.Serialize(input.Architecture)),

@@ -4,7 +4,8 @@ param(
     [string]$Model,
     [ValidateSet('LeadSoftwareEngineer','QaEngineer')][string]$Role = 'LeadSoftwareEngineer',
     [ValidateRange(1,10)][int]$RepeatsPerFixture = 1,
-    [ValidateSet('baseline-v1','diverse-v1')][string]$Suite = 'baseline-v1'
+    [ValidateSet('baseline-v1','diverse-v1')][string]$Suite = 'baseline-v1',
+    [ValidateSet('production','explicit-architecture-null-v1')][string]$PromptVariant = 'production'
 )
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
@@ -24,7 +25,7 @@ try {
     $name = 'r3-recheck-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff') + '-' + [Guid]::NewGuid().ToString('N') + '.json'
     $report = Join-Path $folder $name
     Write-Host "R3 diagnostic report: $report"
-    dotnet run --configuration Release --project $project -- --r3-recheck live $Model $Role $RepeatsPerFixture $commit $report $Suite
+    dotnet run --configuration Release --project $project -- --r3-recheck live $Model $Role $RepeatsPerFixture $commit $report $Suite $PromptVariant
     if ($LASTEXITCODE -ne 0) { throw "R3 diagnostic did not meet the fixture oracle or could not complete. Exit: $LASTEXITCODE. Report (if created): $report" }
 }
 finally { Pop-Location }

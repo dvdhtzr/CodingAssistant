@@ -168,6 +168,7 @@ internal static class R3RecheckQualification
     private sealed class CountingFactory(IMafChatClientFactory inner):IMafChatClientFactory
     {
         internal int Calls {get;private set;}
+        internal bool InstructionsSeen {get;private set;}
         public IChatClient Create(string model,MafAgentPurpose purpose)=>new CountingClient(this,inner.Create(model,purpose));
         private sealed class CountingClient(CountingFactory owner,IChatClient client):IChatClient
         {
@@ -175,7 +176,11 @@ internal static class R3RecheckQualification
                 ChatOptions? options=null,CancellationToken cancellationToken=default)
             {
                 owner.Calls++;
-                return client.GetResponseAsync(messages,options,cancellationToken);
+                var history=messages.ToArray();
+                const string marker="For StillPresent, InsufficientEvidence and ResolvedByStaticEvidence, architectureChoiceSha256 MUST be JSON null.";
+                owner.InstructionsSeen |= options?.Instructions?.Contains(marker,StringComparison.Ordinal)==true ||
+                    history.Any(m=>m.Role==ChatRole.System && m.Text?.Contains(marker,StringComparison.Ordinal)==true);
+                return client.GetResponseAsync(history,options,cancellationToken);
             }
             public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
                 IEnumerable<ChatMessage> messages,ChatOptions? options=null,CancellationToken cancellationToken=default)
@@ -186,7 +191,8 @@ internal static class R3RecheckQualification
     }
 
     private static async Task<Trial> MeasureAsync(Fixture fixture,int trialNumber,string model,
-        IMafChatClientFactory factory,Func<CancellationToken,Task<string>>? observeDigest,CancellationToken ownerToken)
+        IMafChatClientFactory factory,Func<CancellationToken,Task<string>>? observeDigest,CancellationToken ownerToken,
+        bool explicitArchitectureNull=false)
     {
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ownerToken);
         timeout.CancelAfter(TimeSpan.FromMinutes(18));
@@ -203,7 +209,7 @@ internal static class R3RecheckQualification
                 fixture.Input,model,
                 ()=>attempts.Add(new(attempts.Count+1,"Started")),
                 rejection=>attempts[rejection.Attempt-1]=new(rejection.Attempt,"Rejected",
-                    rejection.Phase.ToString(),rejection.Code,rejection.Category),token);
+                    rejection.Phase.ToString(),rejection.Code,rejection.Category),token,explicitArchitectureNull);
             attempts[^1]=attempts[^1] with {Status="Accepted"};
         }
         catch(StoreFailure error){failure=error.Code;}
@@ -360,6 +366,29 @@ internal static class R3RecheckQualification
                     "diverse fixture rejects incorrect semantic judgment: "+fixture.Id);
             }
         }
+        // The experiment may communicate the existing rule but must not
+        // relax it: a forbidden digest is still rejected in both arms.
+        foreach(var role in new[]{"LeadSoftwareEngineer","QaEngineer"})
+        {
+            var fixture=MakeFixture(role,true);
+            var valid=new IssueVerificationAssessment(fixture.ExpectedOutcome,
+                "The exact integer comparison matches the required minimum.",2,fixture.RequiredEvidence,null);
+            foreach(var experimental in new[]{false,true})
+            {
+                var fake=new Phase5FakeMafFactory();
+                fake.ScriptedReplies.Enqueue(JsonSerializer.Serialize(valid with {
+                    ArchitectureChoiceSha256=fixture.Input.Architecture.Choices[0].ProposalSha256}));
+                fake.ScriptedReplies.Enqueue(JsonSerializer.Serialize(valid));
+                var captured=new CountingFactory(fake);
+                var result=await MeasureAsync(fixture,1,model,captured,null,CancellationToken.None,experimental);
+                Check(result.OracleCorrect && result.ClientCalls==2 &&
+                    result.Attempts[0].Category=="RECHECK_UNEXPECTED_ARCHITECTURE" &&
+                    result.Attempts[1].Status=="Accepted",
+                    "architecture-null validation and retry preserved in both prompt arms");
+                Check(captured.InstructionsSeen==experimental,
+                    "qualification prompt clarification applied only to selected arm");
+            }
+        }
         using var cancelled=new CancellationTokenSource();
         cancelled.Cancel();
         var stopped=await MeasureAsync(MakeFixture("LeadSoftwareEngineer",true),1,model,
@@ -372,14 +401,18 @@ internal static class R3RecheckQualification
     internal static async Task<int> RunAsync(string[] args)
     {
         if(args.SequenceEqual(["self-test"]))return await SelfTestAsync();
-        if(args.Length is not (6 or 7) || args[0]!="live" || !LocalOllamaModelCatalog.ValidLocalName(args[1]) ||
+        if(args.Length is not (6 or 7 or 8) || args[0]!="live" || !LocalOllamaModelCatalog.ValidLocalName(args[1]) ||
             args[2] is not ("LeadSoftwareEngineer" or "QaEngineer") ||
             !int.TryParse(args[3],out var repeats) || repeats is <1 or >10 ||
             !Regex.IsMatch(args[4],@"\A[0-9a-f]{40}\z"))
-            throw new ArgumentException("Use self-test or live MODEL ROLE REPEATS_PER_FIXTURE COMMIT REPORT_PATH [SUITE] (1-10 repeats).");
+            throw new ArgumentException("Use self-test or live MODEL ROLE REPEATS_PER_FIXTURE COMMIT REPORT_PATH [SUITE] [PROMPT_VARIANT] (1-10 repeats).");
         var model=args[1];var role=args[2];var commit=args[4];var reportPath=Path.GetFullPath(args[5]);
         if(File.Exists(reportPath))throw new IOException("Report already exists.");
-        var suite=args.Length==7?args[6]:"baseline-v1";
+        var suite=args.Length>=7?args[6]:"baseline-v1";
+        var promptVariant=args.Length==8?args[7]:"production";
+        if(promptVariant is not ("production" or "explicit-architecture-null-v1"))
+            throw new ArgumentException("Unknown qualification prompt variant.");
+        var explicitArchitectureNull=promptVariant=="explicit-architecture-null-v1";
         var fixtures=SelectFixtures(role,suite);
         var results=new List<Trial>();
         var planned=fixtures.Length*repeats;
@@ -394,7 +427,7 @@ internal static class R3RecheckQualification
             var observedDigests=results.SelectMany(x=>new[]{x.DigestBefore,x.DigestAfter})
                 .OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
             var report=new {
-                schemaVersion=1,operation=Operation,suite,role,model,repositoryCommit=commit,
+                schemaVersion=1,operation=Operation,suite,promptVariant,role,model,repositoryCommit=commit,
                 startedUtc=started,updatedUtc=DateTimeOffset.UtcNow,
                 modelConfiguration=new {format="json",think=false,temperature=0.2,
                     numPredict=role=="QaEngineer"?2200:3500,numCtx=role=="QaEngineer"?8192:16384,
@@ -423,7 +456,8 @@ internal static class R3RecheckQualification
                     "Client calls count IChatClient invocations, not confirmed HTTP sends; native schema support not measured by this JSON-mode pilot.",
                     "The production adapter maps provider timeout and connectivity failures to LOCAL_MODEL_UNAVAILABLE; trial timeout is separately recorded.",
                     "Report persists after each completed trial; abrupt termination can leave an incomplete report without the in-flight trial.",
-                    "Diagnostic sampling only; no model recommendation, automatic assignment or full R3 exit claim."},
+                    "Diagnostic sampling only; no model recommendation, automatic assignment or full R3 exit claim.",
+                    "Nonproduction prompt variants are qualification experiments only; results do not qualify the default production prompt."},
                 trials=results
             };
             var tmp=reportPath+"."+Guid.NewGuid().ToString("N")+".tmp";
@@ -444,7 +478,7 @@ internal static class R3RecheckQualification
                 {
                     if(cancel.IsCancellationRequested)break;
                     var result=await MeasureAsync(fixture,i,model,new LocalMafChatClientFactory(),
-                        token=>catalog.ObserveExactDigestAsync(model,token),cancel.Token);
+                        token=>catalog.ObserveExactDigestAsync(model,token),cancel.Token,explicitArchitectureNull);
                     results.Add(result);
                     Save();
                     Console.WriteLine($"{fixture.Id} trial {i}: accepted={result.ContractAccepted}; oracle={result.OracleCorrect}; digestMatched={result.ProvenanceMatched}; calls={result.ClientCalls}; ms={result.ElapsedMs}; failure={result.Failure??"none"}");
