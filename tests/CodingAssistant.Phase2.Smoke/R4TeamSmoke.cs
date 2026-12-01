@@ -29,12 +29,62 @@ internal static class R4TeamSmoke
         }
     }
 
+    private sealed class RecoveryCatalog : IOllamaModelCatalog
+    {
+        public Task<IReadOnlyList<string>> ListAsync(CancellationToken token)
+            =>Task.FromResult<IReadOnlyList<string>>(["qwen3.5:4b","qwen2.5-coder:14b","qwen3.5:9b","qwen3.6:35b-a3b","qwen3-coder:30b"]);
+    }
+    private sealed class RecoveryLead : ILeadSourceReviewer
+    {
+        public int Calls {get;private set;}
+        public Task<LeadFileAssessment> ReviewAsync(QaReviewInput input,CancellationToken token)
+        {
+            if(input.AgentModel!="qwen3.5:9b")throw new InvalidOperationException("Obsolete reviewer reused.");
+            Calls++;
+            return Task.FromResult(new LeadFileAssessment("Approved","Fixture replacement independent review of unchanged source.",[]));
+        }
+    }
+    private sealed class RecoveryQa : IQaSourceReviewer
+    {
+        public int Calls {get;private set;}
+        public Task<QaFileAssessment> ReviewAsync(QaReviewInput input,CancellationToken token)
+        {
+            if(input.AgentModel!="qwen3.6:35b-a3b")throw new InvalidOperationException("Wrong fixed QA model.");
+            Calls++;
+            return Task.FromResult(new QaFileAssessment("Fixture static assessment only.",[],["Independent runtime verification is still required."]));
+        }
+    }
+    private sealed class RecoveryVerifier(bool uncertain) : IEngineeringIssueVerifier
+    {
+        public int Calls {get;private set;}
+        public bool RejectedOrdinaryWithdrawal {get;private set;}
+        public Task<IssueVerificationAssessment> VerifyAsync(IssueVerificationInput input,string model,CancellationToken token)
+        {
+            if(!input.PriorLeadReconsideration||input.Before.Sha256!=input.After.Sha256||model!="qwen3.5:9b"||
+                input.Issue.LatestReview||input.Issue.Severity!="Major")
+                throw new InvalidOperationException("Wrong historical reassessment binding.");
+            Calls++;
+            var withdrawn=new IssueVerificationAssessment("FindingNotSupported",
+                "The fixture log marker is not a material maintainability violation of the approved requirements.",
+                input.Issue.Line,input.Issue.Evidence,null);
+            try
+            {
+                IssueVerificationStore.Parse(JsonSerializer.Serialize(withdrawn),input with {PriorLeadReconsideration=false});
+            }
+            catch(StoreFailure e)when(e.Code=="MODEL_OUTPUT_REJECTED"){RejectedOrdinaryWithdrawal=true;}
+            return Task.FromResult(uncertain?
+                new IssueVerificationAssessment("InsufficientEvidence","The historical concern cannot be independently dismissed.",null,null,null):withdrawn);
+        }
+    }
+
     internal static async Task<int> RunAsync(string[] selected)
     {
         if(selected.Length==0)selected=["continuous"];
-        if(selected.Any(s=>s is not ("continuous" or "missing-path" or "out-of-scope"))||
+        if(selected.Any(s=>s is not ("continuous" or "missing-path" or "out-of-scope" or "legacy-review" or "legacy-review-uncertain"))||
             selected.Distinct(StringComparer.Ordinal).Count()!=selected.Length)
-            throw new ArgumentException("Select continuous, missing-path or out-of-scope.");
+            throw new ArgumentException("Select continuous, missing-path, out-of-scope, legacy-review or legacy-review-uncertain.");
+        var legacy=selected.Any(s=>s.StartsWith("legacy-review",StringComparison.Ordinal));
+        if(legacy&&selected.Length!=1)throw new ArgumentException("Run one legacy recovery scenario per isolated database.");
         var clock=Stopwatch.StartNew();int checks=0;
         void Check(bool condition,string label)
         {
@@ -56,11 +106,14 @@ internal static class R4TeamSmoke
             var leadModel=new AetLeadReviewFixture{RoutineMode=true};
             var verifier=new AetIssueVerifierFixture{RoutineMode=true};
             var boundLead=new SpecBoundLead();
+            var recoveryLead=new RecoveryLead();
+            var recoveryQa=new RecoveryQa();
+            var recoveryVerifier=new RecoveryVerifier(selected.Contains("legacy-review-uncertain"));
             app=ApiHost.Build([],new ApiSettings(root,Token,"http://127.0.0.1:0"),
                 projectModelOverride:new Phase2DraftModel(),interviewModelOverride:new Phase2RejectUnexpectedInterview(),
-                catalogOverride:new Phase2Catalog(),fixtureModelAssignments:true,architectureAdvisorOverride:new Phase2Advisor(),
-                implementationPlannerOverride:planner,engineeringModelOverride:softwareModel,qaReviewerOverride:qaModel,
-                leadReviewerOverride:leadModel,issueVerifierOverride:verifier,
+                catalogOverride:legacy?new RecoveryCatalog():new Phase2Catalog(),fixtureModelAssignments:true,architectureAdvisorOverride:new Phase2Advisor(),
+                implementationPlannerOverride:planner,engineeringModelOverride:softwareModel,qaReviewerOverride:legacy?recoveryQa:qaModel,
+                leadReviewerOverride:legacy?recoveryLead:leadModel,issueVerifierOverride:legacy?recoveryVerifier:verifier,
                 collaborationLeadOverride:boundLead,sourceSmokeOverride:new AetSmokeFixture());
             Console.WriteLine("R4 TEAM | starting disposable loopback host");
             await app.StartAsync();
@@ -234,6 +287,68 @@ internal static class R4TeamSmoke
             Check(intent is {State:"Stopped",Reason:"REPAIR_SCOPE_VIOLATION"} &&
                 current.Job.State=="Generated"&&team is null&&new EngineeringDelegationStore(tasks).Read(upfrontTask) is null,
                 "missing future path stops handoff without granting broader authority or discarding generated source");
+        if(legacy)
+        {
+            // Reproduce the user's saved source + obsolete completed review +
+            // stopped session. The first generated source remains unchanged.
+            var approvedPlan=new ImplementationPlanStore(tasks,interviews).Read(upfrontTask).Plan!;
+            var reviews=new LeadReviewStore(tasks);
+            var oldReview=reviews.Start(upfrontTask,current,approvedPlan,"qwen3-coder:30b");
+            foreach(var file in current.Files)
+            {
+                var assessment=file.Path=="app.js"?
+                    new LeadFileAssessment("ChangesRequested","Historical fixture finding to be independently reconsidered.",
+                        [new LeadFinding("Major","Maintainability",file.Path,1,"console.log('routine-one')",
+                            "The historical reviewer alleges a blocking logging style concern.",
+                            "Replace the logging style.","Inspect the exact saved source independently.")]):
+                    new LeadFileAssessment("Approved","No concern on this fixture file.",[]);
+                reviews.Save(upfrontTask,oldReview.Id,file,assessment);
+            }
+            reviews.Finish(upfrontTask,oldReview.Id,"Reviewed");
+            var originalSha=QaReviewStore.Fingerprint(current.Files);
+            var delegation=new EngineeringDelegationStore(tasks);
+            var proposed=delegation.Propose(upfrontTask,new ProposeDelegationRequest(0,approvedPlan.PlanSha256,
+                ["ScheduleWork","ReviewCode","ReviewAcceptance","RequestRepair","SendMessage","WriteSource"],
+                new RoutineRepairScope(current.Job.Id,originalSha,["app.js"],4)));
+            var approvedPolicy=delegation.Approve(upfrontTask,new ApproveDelegationRequest(proposed.Revision,proposed.PolicySha256,"APPROVE "+proposed.PolicySha256));
+            var request=new StartCollaborationRequest(current.Job.Id,originalSha,approvedPlan.PlanSha256,approvedPolicy.Revision,approvedPolicy.PolicySha256);
+            var oldJob=aetCollabStore.Start(upfrontTask,request,"qwen3.5:4b");
+            var oldIssue=new EngineeringIssueStore(tasks).Read(upfrontTask,current.Job.Id).Issues.Single();
+            aetCollabStore.Record(upfrontTask,oldJob.Id,new CollaborationDecision("ClassifyIssue","The old model incorrectly treats logging as unspecified requirements.",oldIssue.Id,"SpecificationAmbiguity"));
+            aetCollabStore.Record(upfrontTask,oldJob.Id,new CollaborationDecision("Escalate","The historical model stopped on an alleged requirement ambiguity."));
+            new AgentRoleModelSettings(tasks).LockAssignments();
+            using(var retry=await Post(client,upfrontPath+"/collaboration",request))
+                Check(retry.StatusCode==HttpStatusCode.Accepted,"retry admits the same saved source and delegation");
+            CollaborationSnapshot? recovered=null;
+            for(var poll=0;poll<800;poll++)
+            {
+                recovered=aetCollabStore.Latest(upfrontTask);
+                if(recovered?.Job.Id!=oldJob.Id&&recovered?.Job.State is ("AwaitingVerification" or "Escalated" or "Failed"))break;
+                await Task.Delay(25);
+            }
+            var latestReview=reviews.Latest(upfrontTask);
+            var historical=new EngineeringIssueStore(tasks).Read(upfrontTask,current.Job.Id).Issues.Single(i=>i.Id==oldIssue.Id);
+            Check(latestReview?.Job.Model=="qwen3.5:9b"&&latestReview.Job.Id!=oldReview.Id&&
+                latestReview.Job.State=="Reviewed"&&recoveryLead.Calls==current.Files.Count&&
+                reviews.Get(upfrontTask,oldReview.Id).Job.Model=="qwen3-coder:30b",
+                "obsolete review replaced by actual fixed-role review; old receipt preserved");
+            Check(recovered?.Steps.First().Action=="ReviewCode"&&recoveryVerifier.Calls==1&&
+                historical.Verifications.Count==1&&historical.Verifications[0].Current&&
+                historical.Verifications[0].CandidateSourceSha256==originalSha&&recoveryVerifier.RejectedOrdinaryWithdrawal,
+                "explicit exact historical reassessment recorded; ordinary withdrawal rejected");
+            var uncertain=selected.Contains("legacy-review-uncertain");
+            Check(uncertain?
+                recovered?.Job.State=="Escalated"&&recoveryQa.Calls==0&&historical.State!="WithdrawnByReviewer":
+                recovered?.Job.State=="AwaitingVerification"&&recovered.Job.Reason=="QUALIFIED_VERIFICATION_REQUIRED"&&
+                    recoveryQa.Calls==current.Files.Count&&historical.State=="WithdrawnByReviewer",
+                uncertain?"uncertain historical claim blocks QA":"unsupported historical claim independently withdrawn; QA runs and verification gate reached");
+            var after=engineeringStore.Latest(upfrontTask)!;
+            Check(after.Job.Id==current.Job.Id&&QaReviewStore.Fingerprint(after.Files)==originalSha&&
+                delegation.Read(upfrontTask)?.PolicySha256==approvedPolicy.PolicySha256&&
+                new RepairProgressStore(tasks).Read(upfrontTask,current.Job.Id).Attempts.Count==0&&
+                !new DeliveryEvidenceStore(tasks).Read(upfrontTask).DeliveryAllowed,
+                "same source, same delegation, no repair, no delivery authority");
+        }
         var reread=new UpfrontTeamAuthorizationStore(new TaskStore(root)).Read(upfrontTask);
         Check(reread?.State==intent?.State&&reread?.RunId==intent?.RunId,
             "upfront authority is durable across store reconstruction: "+scenario);

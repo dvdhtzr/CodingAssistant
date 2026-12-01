@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('continuous','missing-path','out-of-scope')][string]$Scenario='continuous'
+    [ValidateSet('continuous','missing-path','out-of-scope','legacy-review','legacy-review-uncertain')][string]$Scenario='continuous'
 )
 $ErrorActionPreference='Stop'
 Push-Location $PSScriptRoot
