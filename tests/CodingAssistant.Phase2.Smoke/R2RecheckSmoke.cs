@@ -9,7 +9,7 @@ internal static class R2RecheckSmoke
 {
     private static readonly string[] Scenarios=new string[]{"manual","auto-success","auto-exhausted","auto-terminal",
             "startup-success","startup-cancelled","startup-exhausted","startup-stale","startup-revoked","startup-limit","startup-committed","startup-committed-stale","startup-committed-missing","classification-atomic","proposal-atomic","terminal-escalate","terminal-verification","legacy-classification","legacy-proposal","legacy-terminal",
-            "routine-startup","routine-revoked","routine-stale","routine-cancelled","routine-limit","routine-legacy","routine-admitted"};
+            "routine-startup","routine-revoked","routine-stale","routine-cancelled","routine-limit","routine-legacy","routine-admitted","routine-out-of-scope"};
 
     internal static async Task<int> RunAsync(IReadOnlyList<string>? selected=null)
     {
@@ -146,11 +146,61 @@ internal static class R2RecheckSmoke
                 0,plan.PlanSha256,routineScenario?
                     ["ScheduleWork","ReviewCode","ReviewAcceptance","RequestRepair","SendMessage","WriteSource"]:
                     ["ScheduleWork","ReviewCode","ReviewAcceptance","RequestRepair","SendMessage"],
-                routineScenario?new RoutineRepairScope(original.Id,baseHash,["app.js"],1):null));
+                routineScenario?new RoutineRepairScope(original.Id,baseHash,
+                    scenario=="routine-out-of-scope"?["index.html"]:["app.js"],1):null));
             policy=delegation.Approve(taskId,new ApproveDelegationRequest(
                 policy.Revision,policy.PolicySha256,"APPROVE "+policy.PolicySha256));
             StartCollaborationRequest Request(string runId,string sourceHash)
                 =>new(runId,sourceHash,plan.PlanSha256,policy.Revision,policy.PolicySha256);
+            if(scenario=="routine-out-of-scope")
+            {
+                // Exercise the actual coordinator, not a direct store-only
+                // simulation: review app.js with only index.html delegated.
+                var coordinated=await app.Services.GetRequiredService<CollaborationCoordinator>()
+                    .StartAsync(taskId,Request(original.Id,baseHash),CancellationToken.None);
+                var stopped=collaboration.Get(taskId,coordinated.Id);
+                var stopWait=Stopwatch.StartNew();
+                while(stopped.Job.State=="Running" && stopWait.Elapsed<TimeSpan.FromSeconds(15))
+                {
+                    await Task.Delay(50);
+                    stopped=collaboration.Get(taskId,coordinated.Id);
+                }
+                var diagnostic=$"state={stopped.Job.State}; reason={stopped.Job.Reason}; "+
+                    $"steps={string.Join(",",stopped.Steps.Select(x=>x.Action))}";
+                Check(stopped.Job.State=="Escalated" && stopped.Job.Reason=="REPAIR_SCOPE_VIOLATION",
+                    "out-of-scope delegated repair escalates instead of failing or asking for manual approval | "+diagnostic);
+                var stoppedProposal=proposals.Latest(taskId);
+                Check(stoppedProposal is not null &&
+                    stopped.Steps.Select(x=>x.Action).SequenceEqual(["ReviewCode","ClassifyIssue","RequestOwnerRepair"]) &&
+                    stopped.Steps.Last().ReferenceId==stoppedProposal.Id && lead.Calls==2,
+                    "exact review, classification and proposal retained without rediscovery");
+                Check(cycles.Latest(taskId) is null && routineEngineer.Calls==0 &&
+                    engineering.Latest(taskId)!.Job.Id==original.Id &&
+                    QaReviewStore.Fingerprint(engineering.Get(taskId,original.Id).Files)==baseHash,
+                    "no candidate, source invocation or source mutation outside approved scope");
+                using(var db=tasks.Open())
+                {
+                    Check(TaskStore.Scalar(db,null,"SELECT 1 FROM engineering_routine_dispatch_intents WHERE parent_id=@id",
+                        ("@id",coordinated.Id)) is null &&
+                        TaskStore.Scalar(db,null,"SELECT 1 FROM engineering_routine_repair_admissions WHERE task_id=@task",
+                        ("@task",taskId)) is null,"no dispatch intent or delegated budget consumption");
+                    Check(TaskStore.Scalar(db,null,"""
+                        SELECT CAST(COUNT(*) AS TEXT) FROM engineering_activity
+                        WHERE task_id=@task AND kind='CollaborationStopped' AND reference_id=@id
+                        """,("@task",taskId),("@id",coordinated.Id))=="1","one durable terminal checkpoint");
+                    Check(TaskStore.Scalar(db,null,"""
+                        SELECT 1 FROM engineering_agent_communications
+                        WHERE task_id=@task AND kind='RepairRequested'
+                        """,("@task",taskId)) is null,"no out-of-scope engineer repair notification");
+                }
+                collaboration.Recover();
+                Check(collaboration.Get(taskId,coordinated.Id).Job.State=="Escalated" &&
+                    collaboration.ReadStartupRoutineDispatches().Items.Count==0 &&
+                    !collaboration.Preview(taskId).CanResume,"restart cannot dispatch the rejected finding");
+                Reject(()=>collaboration.Resume(taskId,coordinated.Id,Request(original.Id,baseHash)),"RESUME_NOT_AVAILABLE");
+                Console.WriteLine($"R2 scenario {scenario}: PASS {checks} checks");
+                return checks;
+            }
             var parent=collaboration.Start(taskId,Request(original.Id,baseHash),"qwen3.5:4b");
 
             // Complete the actual review and issue decision using production
