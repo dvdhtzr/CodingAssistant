@@ -888,15 +888,15 @@ public sealed class CollaborationStore(TaskStore tasks)
         if(hostDirected && MandatoryReview(input)!=decision)throw new StoreFailure("INVALID_STATE");
         if(PendingRecheck(input.Steps) is not null)throw new StoreFailure("RECHECK_PENDING");
         decision=MafCollaborationLead.Parse(JsonSerializer.Serialize(decision),input);
-        EngineeringIssue? classifiedIssue=null;
-        if(decision.Action=="ClassifyIssue")
+        EngineeringIssue? selectedIssue=null;
+        if(decision.Action is "ClassifyIssue" or "RequestOwnerRepair")
         {
-            classifiedIssue=input.Issues.Single(x=>x.Id==decision.IssueId);
+            selectedIssue=input.Issues.Single(x=>x.Id==decision.IssueId);
             if(observed is not null)
             {
-                var seen=observed.Issues.SingleOrDefault(x=>x.Id==classifiedIssue.Id);
-                if(observed.Job.Id!=job.Id || seen is null || seen.State!=classifiedIssue.State ||
-                    ClassificationEvidence(seen)!=ClassificationEvidence(classifiedIssue))
+                var seen=observed.Issues.SingleOrDefault(x=>x.Id==selectedIssue.Id);
+                if(observed.Job.Id!=job.Id || seen is null || seen.State!=selectedIssue.State ||
+                    ClassificationEvidence(seen)!=ClassificationEvidence(selectedIssue))
                     throw new StoreFailure("SOURCE_CHANGED");
             }
         }
@@ -914,9 +914,9 @@ public sealed class CollaborationStore(TaskStore tasks)
         }
         EngineeringActivityStore.Record(db,tx,taskId,"CollaborationDecisionRecorded",hostDirected?"Host":"TechnicalLead","Collaboration",id,step.Sequence,
             sourceSha256:job.SourceSha256,model:hostDirected?null:job.Model,agentProposal:!hostDirected);
-        if(classifiedIssue is not null)
+        if(step.Action=="ClassifyIssue" && selectedIssue is not null)
         {
-            var issue=classifiedIssue;
+            var issue=selectedIssue;
             var result=EngineeringIssueStore.DecideInTransaction(db,tx,
                 new(taskId,job.RunId,job.SourceSha256,"TechnicalLead",job.PolicyRevision,job.PolicySha256),
                 new(issue.Id,issue.Decisions.LastOrDefault()?.Revision??0,issue.References.Last().ReviewId,
@@ -924,7 +924,54 @@ public sealed class CollaborationStore(TaskStore tasks)
                 new(id,step.Sequence));
             step=step with {ReferenceId=result.IssueId+":"+result.Revision};
         }
+        else if(step.Action=="RequestOwnerRepair" && selectedIssue is not null)
+        {
+            var issue=selectedIssue;
+            var review=issue.References.Last().ReviewId;
+            var proposal=RepairProposalStore.ProposeInTransaction(db,tx,taskId,
+                issue.Origin=="QaEngineer"?new(review):new(null,review),new(id,step.Sequence),issue.Id);
+            PublishRepairRequest(db,tx,job,issue,step.Rationale);
+            var policy=EngineeringDelegationStore.Latest(db,tx,taskId);
+            var routine=policy is {Status:"Approved",RoutineRepair:not null} &&
+                policy.PolicySha256==job.PolicySha256 && policy.Revision==job.PolicyRevision;
+            FinishDecisionInTransaction(db,tx,job,"AwaitingOwner",
+                routine?"ROUTINE_REPAIR_DISPATCH_PENDING":"EXACT_REPAIR_APPROVAL_REQUIRED");
+            step=step with {ReferenceId=proposal.Id};
+        }
         tx.Commit();tasks.SignalEngineeringActivity(taskId);return step;
+    }
+
+    private static void FinishDecisionInTransaction(SqliteConnection db,SqliteTransaction tx,
+        CollaborationRun job,string state,string reason)
+    {
+        RequireCurrent(db,tx,job);
+        if(TaskStore.Execute(db,tx,"""
+            UPDATE engineering_collaborations SET state=@state,reason=@reason,updated_utc=@utc
+            WHERE id=@id AND state='Running'
+            """,("@state",state),("@reason",reason),("@utc",DateTimeOffset.UtcNow.ToString("O")),("@id",job.Id))!=1)
+            throw new StoreFailure("INVALID_STATE");
+        EngineeringActivityStore.Record(db,tx,job.TaskId,"CollaborationStopped","TechnicalLead",
+            "Collaboration",job.Id,sourceSha256:job.SourceSha256);
+    }
+
+    private static void PublishRepairRequest(SqliteConnection db,SqliteTransaction tx,
+        CollaborationRun job,EngineeringIssue issue,string rationale)
+    {
+        // No fabricated assignment or notification. The real message shares
+        // the exact proposal/step/terminal checkpoint transaction.
+        var assignment=TaskStore.Scalar(db,tx,"""
+            SELECT CAST(m.sequence AS TEXT) FROM engineering_messages m
+            JOIN engineering_run_files f ON f.run_id=m.run_id AND f.work_item_id=m.work_item_id
+            WHERE m.task_id=@task AND m.run_id=@run AND m.kind='TaskAssignment' AND f.path=@path
+            """,("@task",job.TaskId),("@run",job.RunId),("@path",issue.Path));
+        var item=TaskStore.Scalar(db,tx,"SELECT work_item_id FROM engineering_run_files WHERE run_id=@run AND path=@path",
+            ("@run",job.RunId),("@path",issue.Path));
+        if(assignment is null || item is null)return;
+        var policy=EngineeringDelegationStore.Latest(db,tx,job.TaskId);
+        if(policy is null || !policy.Operations.Contains("SendMessage",StringComparer.Ordinal))return;
+        AgentCommunicationStore.PublishInTransaction(db,tx,new(job.TaskId,job.RunId,item,long.Parse(assignment),
+            "TechnicalLead",job.SourceSha256,job.PolicyRevision,job.PolicySha256,Guid.NewGuid().ToString("N")),
+            new("SoftwareEngineer","RepairRequested",rationale));
     }
 
     // Review dispatch is linked atomically to the real reviewer admission.
@@ -1330,24 +1377,20 @@ public sealed class CollaborationCoordinator(TaskStore tasks,CollaborationStore 
                     case "RequestOwnerRepair":
                     {
                         var issue=input.Issues.Single(x=>x.Id==step.IssueId);
-                        var review=issue.References.Last().ReviewId;
-                        var proposal=proposals.Propose(job.TaskId,issue.Origin=="QaEngineer"?new(review):new(null,review),
-                            new CollaborationAdmission(job.Id,step.Sequence),issue.Id);
-                        PublishRepairRequest(job,issue,step.Rationale);
-                        var policy=new EngineeringDelegationStore(tasks).Read(job.TaskId);
-                        // Only a separately approved source-only scope can remove the
-                        // per-finding owner gate. The old owner route stays unchanged.
-                        // Persist the recoverable exact repair checkpoint before dispatch.
-                        var routine=policy is { Current:true, Status:"Approved", RoutineRepair:not null } &&
-                            policy.PolicySha256==job.PolicySha256;
-                        store.Finish(job.TaskId,job.Id,"AwaitingOwner",
-                            routine?"ROUTINE_REPAIR_DISPATCH_PENDING":"EXACT_REPAIR_APPROVAL_REQUIRED");
-                        if(routine)
+                        // Proposal and waiting checkpoint already committed together.
+                        // Only a separately approved routine scope can dispatch.
+                        var proposalId=step.ReferenceId??throw new StoreFailure("INVALID_STATE");
+                        var checkpoint=store.Get(job.TaskId,job.Id).Job;
+                        if(checkpoint.State=="AwaitingOwner" && checkpoint.Reason=="ROUTINE_REPAIR_DISPATCH_PENDING")
                         {
                             try
                             {
                                 token.ThrowIfCancellationRequested();
-                                if(!policy!.RoutineRepair!.Paths.Contains(issue.Path,StringComparer.Ordinal))
+                                var policy=new EngineeringDelegationStore(tasks).Read(job.TaskId);
+                                if(policy is not {Current:true,Status:"Approved",RoutineRepair:not null} ||
+                                    policy.PolicySha256!=job.PolicySha256 || policy.Revision!=job.PolicyRevision)
+                                    throw new StoreFailure("DELEGATION_NOT_AUTHORIZED");
+                                if(!policy.RoutineRepair.Paths.Contains(issue.Path,StringComparer.Ordinal))
                                     throw new StoreFailure("REPAIR_SCOPE_VIOLATION");
                                 var finding=issue.References.Last();
                                 var engineerModel=models.Resolve(job.TaskId,"SoftwareEngineer",job.Model);
@@ -1358,7 +1401,7 @@ public sealed class CollaborationCoordinator(TaskStore tasks,CollaborationStore 
                                     throw new StoreFailure("MODEL_NOT_INSTALLED");
                                 token.ThrowIfCancellationRequested();
                                 services.GetRequiredService<RepairCycleCoordinator>().StartRoutine(job.TaskId,
-                                    new StartRepairCycleRequest(proposal.Id,null,
+                                    new StartRepairCycleRequest(proposalId,null,
                                         [new RepairSelection(finding.Path,finding.FindingIndex)],job.Id),
                                     engineerModel,qaModel);
                             }
@@ -1418,27 +1461,6 @@ public sealed class CollaborationCoordinator(TaskStore tasks,CollaborationStore 
             _active.TryRemove(job.Id,out _);cancel.Dispose();
         }
     }
-    private void PublishRepairRequest(CollaborationRun job,EngineeringIssue issue,string rationale)
-    {
-        // Direct message is a real Technical Lead decision, bound to an
-        // existing assignment. A carried-forward file may lack a fresh
-        // assignment receipt; never manufacture one merely for the UI.
-        using var db=tasks.Open();
-        var assignment=TaskStore.Scalar(db,null,"""
-            SELECT CAST(m.sequence AS TEXT) FROM engineering_messages m
-            JOIN engineering_run_files f ON f.run_id=m.run_id AND f.work_item_id=m.work_item_id
-            WHERE m.task_id=@task AND m.run_id=@run AND m.kind='TaskAssignment' AND f.path=@path
-            """,("@task",job.TaskId),("@run",job.RunId),("@path",issue.Path));
-        var item=TaskStore.Scalar(db,null,"SELECT work_item_id FROM engineering_run_files WHERE run_id=@run AND path=@path",
-            ("@run",job.RunId),("@path",issue.Path));
-        if(assignment is null || item is null)return;
-        var policy=new EngineeringDelegationStore(tasks).Read(job.TaskId);
-        if(policy is null || !policy.Operations.Contains("SendMessage",StringComparer.Ordinal))return;
-        new AgentCommunicationStore(tasks).Publish(new(job.TaskId,job.RunId,item,long.Parse(assignment),
-            "TechnicalLead",job.SourceSha256,job.PolicyRevision,job.PolicySha256,Guid.NewGuid().ToString("N")),
-            new("SoftwareEngineer","RepairRequested",rationale));
-    }
-
     public CollaborationSnapshot Cancel(string taskId,string id)
     {
         var current=store.Get(taskId,id);
