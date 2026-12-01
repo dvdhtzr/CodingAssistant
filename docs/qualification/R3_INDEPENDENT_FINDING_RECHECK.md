@@ -19,3 +19,16 @@ Use an actual installed local name from the list. Default is LeadSoftwareEnginee
 Reports are in the owner local application data qualification folder, one JSON per run. Each completed trial is saved atomically with fixture hash, caller-pinned clean Git revision, model catalog digest before/after, attempt/rejection metadata, outcome, evidence, accepted rationale, client call count and elapsed time. Actual HTTP send counts and native JSON-schema capability are not measured here; they remain R3.2 work. Catalog bracketing is not an immutable model attestation. A cancelled or interrupted report is incomplete; abrupt termination may omit the in-flight trial. No pass is claimed from scripted tests or source inspection. The CLI's zero exit means all selected diagnostic cases met the objective oracle with consistent observed digests, not that a role or model is qualified.
 
 Next: run focused model-free checks, then two live cases with one installed model. Assess every recorded result, fixture ambiguity, rationale, digest and retry behavior. Only then expand the fixture inventory and R3.2–R3.4 measurements. Preserve original AET and G1–G5 gates.
+
+
+## Diverse fixture suite (R3.1 expansion)
+
+The original `baseline-v1` suite and its four role-specific hashes remain pinned by the self-test. The new `diverse-v1` suite has six static fixtures (three corrected and three still-present defects): JavaScript null guard vs wrong-value guard, JavaScript array summation loop bounds, and C# Boolean permission conjunction vs reordered disjunction. Expected evidence is an exact diagnostic fragment on the designated candidate line. These are deliberately bounded static cases, not functional or security qualification. In particular the unresolved summation variant still omits the final element; starting at index 1 adds a separate defect and is not the basis of the expected judgment. No source is executed. The production prompt, parser, provider settings and retry behavior are unchanged.
+
+```powershell
+.\Test-AgentQualification.ps1 -SelfTest
+.\Test-AgentQualification.ps1 -Model 'qwen3.5:9b' -Suite diverse-v1 -Role LeadSoftwareEngineer
+.\Test-AgentQualification.ps1 -Model 'qwen3.5:9b' -Suite diverse-v1 -Role QaEngineer
+```
+
+Each live command runs six cases once. Preserve all outcomes, including failures. Do not repeat the old threshold screening; inspect the diverse reports before further expansion. The report now identifies the selected suite. The new suite is an implementation candidate until owner-host model-free and live results are available. Remaining recheck outcomes (uncertainty/challenge), larger context and other production operations remain outstanding.

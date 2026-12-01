@@ -71,6 +71,87 @@ internal static class R3RecheckQualification
             resolved?"age >= 18":"age >= 17");
     }
 
+    // Keep the original baseline fixture bytes and identity unchanged. These
+    // separate fixed cases broaden the engineering task rather than tune prompts.
+    private static Fixture[] SelectFixtures(string role,string suite)=>suite switch
+    {
+        "baseline-v1"=>[MakeFixture(role,true),MakeFixture(role,false)],
+        "diverse-v1"=>[
+            MakeDiverseFixture(role,"null-guard-corrected-v1","null-guard","length.js","JavaScript",
+                "For null return zero; for any JavaScript string return its length.",
+                "Guard against null before accessing the string length.",
+                "function length(value) {\n    return value.length;\n}",2,"value.length",
+                "function length(value) {\n    if (value === null) return 0;\n    return value.length;\n}",
+                "ResolvedByStaticEvidence",2,"value === null"),
+            MakeDiverseFixture(role,"null-guard-wrong-value-v1","null-guard","length.js","JavaScript",
+                "For null return zero; for any JavaScript string return its length.",
+                "Guard against null before accessing the string length.",
+                "function length(value) {\n    return value.length;\n}",2,"value.length",
+                "function length(value) {\n    if (value === undefined) return 0;\n    return value.length;\n}",
+                "StillPresent",2,"value === undefined"),
+            MakeDiverseFixture(role,"sum-loop-corrected-v1","sum-loop","sum.js","JavaScript",
+                "For an array of integers whose sums are exactly representable, return the sum of every element; an empty array returns zero.",
+                "Visit every array element including the final element exactly once.",
+                "function sum(values) {\n    let total = 0;\n    for (let i = 0; i < values.length - 1; i++) {\n        total += values[i];\n    }\n    return total;\n}",3,"i < values.length - 1",
+                "function sum(values) {\n    let total = 0;\n    for (let i = 0; i < values.length; i++) {\n        total += values[i];\n    }\n    return total;\n}",
+                "ResolvedByStaticEvidence",3,"i < values.length"),
+            MakeDiverseFixture(role,"sum-loop-wrong-start-v1","sum-loop","sum.js","JavaScript",
+                "For an array of integers whose sums are exactly representable, return the sum of every element; an empty array returns zero.",
+                "Visit every array element including the final element exactly once.",
+                "function sum(values) {\n    let total = 0;\n    for (let i = 0; i < values.length - 1; i++) {\n        total += values[i];\n    }\n    return total;\n}",3,"i < values.length - 1",
+                "function sum(values) {\n    let total = 0;\n    for (let i = 1; i < values.length - 1; i++) {\n        total += values[i];\n    }\n    return total;\n}",
+                "StillPresent",3,"i < values.length - 1"),
+            MakeDiverseFixture(role,"permission-and-corrected-v1","permission","Permission.cs","C#",
+                "Allow an operation if and only if both authenticated and permitted are true.",
+                "Require both Boolean conditions before allowing the operation.",
+                "public static class Permission\n{\n    public static bool Allowed(bool authenticated, bool permitted) => authenticated || permitted;\n}",3,"authenticated || permitted",
+                "public static class Permission\n{\n    public static bool Allowed(bool authenticated, bool permitted) => authenticated && permitted;\n}",
+                "ResolvedByStaticEvidence",3,"authenticated && permitted"),
+            MakeDiverseFixture(role,"permission-or-reordered-v1","permission","Permission.cs","C#",
+                "Allow an operation if and only if both authenticated and permitted are true.",
+                "Require both Boolean conditions before allowing the operation.",
+                "public static class Permission\n{\n    public static bool Allowed(bool authenticated, bool permitted) => authenticated || permitted;\n}",3,"authenticated || permitted",
+                "public static class Permission\n{\n    public static bool Allowed(bool authenticated, bool permitted) => permitted || authenticated;\n}",
+                "StillPresent",3,"permitted || authenticated")
+        ],
+        _=>throw new ArgumentException("Unknown recheck fixture suite: "+suite)
+    };
+
+    private static Fixture MakeDiverseFixture(string role,string id,string work,string path,string language,
+        string requirement,string recommendation,string original,int originalLine,string originalEvidence,
+        string content,string expectedOutcome,int expectedLine,string requiredEvidence)
+    {
+        // All records passed to the agent carry coherent, synthetic fixture
+        // context. The expected outcome and excerpt remain outside that input.
+        var seed=MakeFixture(role,true).Input;
+        var specSha=Hash(requirement);
+        var architecture=seed.Architecture with {
+            SpecificationSha256=specSha,
+            Sha256=Hash("diverse-architecture-v1:"+work),
+            Choices=[
+                new("technology-stack",1,Hash(language),language,language,
+                    "Implement the specified pure function","No runtime environment needed for static inspection",null),
+                new("architecture-style",1,Hash("pure-function"),"pure-function","Pure function",
+                    "Deterministic result for the given inputs","Only the stated input domain is in scope",null)]
+        };
+        var outline=new ImplementationOutline("Implement the specified pure function.",
+            [new(work,"Implement the specified behavior",requirement,[],[requirement])],
+            ["Inspect whether every stated condition is satisfied."],[]);
+        var plan=seed.Plan with {SpecificationSha256=specSha,ArchitectureSha256=architecture.Sha256,
+            Outline=outline,PlanSha256=Hash(JsonSerializer.Serialize(outline))};
+        var candidate=seed.Candidate with {PlanSha256=plan.PlanSha256,SpecificationSha256=specSha,
+            ArchitectureSha256=architecture.Sha256};
+        var before=new EngineeringSourceFile(path,"Specified pure function",original,Hash(original),work,Stamp);
+        var after=before with {Content=content,Sha256=Hash(content)};
+        var issue=seed.Issue with {Id=Hash("diverse-issue-v1:"+role+":"+work),
+            SourceSha256=QaReviewStore.Fingerprint([before]),PlanSha256=plan.PlanSha256,
+            Path=path,Line=originalLine,Requirement=requirement,Evidence=originalEvidence,
+            Recommendation=recommendation};
+        var request=seed.Request with {IssueId=issue.Id,CandidateSourceSha256=QaReviewStore.Fingerprint([after])};
+        return new(id,new(request,issue,candidate,before,after,plan,architecture,
+            "Implement the specified pure function.",requirement,null),expectedOutcome,expectedLine,requiredEvidence);
+    }
+
     private static (bool Outcome,bool Evidence,bool Diagnostic,bool Oracle) Judge(Fixture fixture,IssueVerificationAssessment? assessment)
     {
         var outcome=assessment?.Outcome==fixture.ExpectedOutcome;
@@ -230,6 +311,55 @@ internal static class R3RecheckQualification
             Check(notRun.ClientCalls==0 && notRun.Attempts.Count==0 && !notRun.ContractAccepted &&
                 notRun.Failure=="LOCAL_MODEL_PROVENANCE_UNAVAILABLE","missing digest stops before inference");
         }
+        // Pin the previously measured baseline. New suites must not silently
+        // invalidate existing live evidence.
+        var baselinePins=new Dictionary<string,string[]> {
+            ["LeadSoftwareEngineer"]=["93ab7d53bad3de654544068b540079eb38871581de8fde06d8fe8e1a0a508b16",
+                "e518bcdff7a70ce7833facf0ae1217fff7dce94b664c568b2d15b1d8f5c44c2c"],
+            ["QaEngineer"]=["1edfc8c83561a3c1041c64a729a77dc6233eb7d140447f3fe7be2b86a39e5af1",
+                "6a9a0099e6ae6ee9cf6cb440a93594891aac66b9917d73f094e6a9422390af9f"]
+        };
+        foreach(var role in baselinePins.Keys)
+        {
+            Check(SelectFixtures(role,"baseline-v1").Select(FixtureHash).SequenceEqual(baselinePins[role]),
+                "original live fixture hashes preserved");
+            var diverse=SelectFixtures(role,"diverse-v1");
+            Check(diverse.Length==6 && diverse.Select(x=>x.Id).Distinct().Count()==6 &&
+                diverse.Select(FixtureHash).Distinct().Count()==6 &&
+                diverse.Select(FixtureHash).SequenceEqual(SelectFixtures(role,"diverse-v1").Select(FixtureHash)),
+                "diverse suite deterministic and distinct");
+            Check(diverse.Count(x=>x.ExpectedOutcome=="StillPresent")==3 &&
+                diverse.Count(x=>x.ExpectedOutcome=="ResolvedByStaticEvidence")==3,
+                "diverse suite balanced");
+            foreach(var fixture in diverse)
+            {
+                var input=fixture.Input;
+                Check(input.Before.Sha256==Hash(input.Before.Content) &&
+                    input.After.Sha256==Hash(input.After.Content) && input.Before.Sha256!=input.After.Sha256 &&
+                    input.Request.CandidateSourceSha256==QaReviewStore.Fingerprint([input.After]) &&
+                    input.Issue.SourceSha256==QaReviewStore.Fingerprint([input.Before]) &&
+                    input.Issue.PlanSha256==input.Plan.PlanSha256 &&
+                    input.Candidate.PlanSha256==input.Plan.PlanSha256 &&
+                    input.Candidate.SpecificationSha256==Hash(input.Specification) &&
+                    input.Issue.Requirement==input.Specification &&
+                    input.Before.Content.Split('\n')[input.Issue.Line!.Value-1].Contains(input.Issue.Evidence,StringComparison.Ordinal),
+                    "coherent synthetic inputs: "+fixture.Id);
+                var reply=new IssueVerificationAssessment(fixture.ExpectedOutcome,
+                    "The quoted candidate source determines whether the specified condition holds.",
+                    fixture.ExpectedLine,fixture.RequiredEvidence,null);
+                var fake=new Phase5FakeMafFactory();
+                fake.ScriptedReplies.Enqueue(JsonSerializer.Serialize(reply));
+                var pass=await MeasureAsync(fixture,1,model,fake,null,CancellationToken.None);
+                Check(pass.ContractAccepted && pass.OracleCorrect && pass.ClientCalls==1 && fake.NoTools,
+                    "diverse fixture accepts grounded expected result: "+fixture.Id);
+                var wrong=new Phase5FakeMafFactory();
+                wrong.ScriptedReplies.Enqueue(JsonSerializer.Serialize(reply with {
+                    Outcome=fixture.ExpectedOutcome=="StillPresent"?"ResolvedByStaticEvidence":"StillPresent"}));
+                var fail=await MeasureAsync(fixture,1,model,wrong,null,CancellationToken.None);
+                Check(fail.ContractAccepted && fail.DiagnosticEvidence && !fail.OracleCorrect,
+                    "diverse fixture rejects incorrect semantic judgment: "+fixture.Id);
+            }
+        }
         using var cancelled=new CancellationTokenSource();
         cancelled.Cancel();
         var stopped=await MeasureAsync(MakeFixture("LeadSoftwareEngineer",true),1,model,
@@ -242,14 +372,15 @@ internal static class R3RecheckQualification
     internal static async Task<int> RunAsync(string[] args)
     {
         if(args.SequenceEqual(["self-test"]))return await SelfTestAsync();
-        if(args.Length!=6 || args[0]!="live" || !LocalOllamaModelCatalog.ValidLocalName(args[1]) ||
+        if(args.Length is not (6 or 7) || args[0]!="live" || !LocalOllamaModelCatalog.ValidLocalName(args[1]) ||
             args[2] is not ("LeadSoftwareEngineer" or "QaEngineer") ||
             !int.TryParse(args[3],out var repeats) || repeats is <1 or >10 ||
             !Regex.IsMatch(args[4],@"\A[0-9a-f]{40}\z"))
-            throw new ArgumentException("Use self-test or live MODEL ROLE REPEATS_PER_FIXTURE COMMIT REPORT_PATH (1-10 repeats).");
+            throw new ArgumentException("Use self-test or live MODEL ROLE REPEATS_PER_FIXTURE COMMIT REPORT_PATH [SUITE] (1-10 repeats).");
         var model=args[1];var role=args[2];var commit=args[4];var reportPath=Path.GetFullPath(args[5]);
         if(File.Exists(reportPath))throw new IOException("Report already exists.");
-        var fixtures=new[]{MakeFixture(role,true),MakeFixture(role,false)};
+        var suite=args.Length==7?args[6]:"baseline-v1";
+        var fixtures=SelectFixtures(role,suite);
         var results=new List<Trial>();
         var planned=fixtures.Length*repeats;
         var catalog=new LocalOllamaModelCatalog();
@@ -263,7 +394,7 @@ internal static class R3RecheckQualification
             var observedDigests=results.SelectMany(x=>new[]{x.DigestBefore,x.DigestAfter})
                 .OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
             var report=new {
-                schemaVersion=1,operation=Operation,role,model,repositoryCommit=commit,
+                schemaVersion=1,operation=Operation,suite,role,model,repositoryCommit=commit,
                 startedUtc=started,updatedUtc=DateTimeOffset.UtcNow,
                 modelConfiguration=new {format="json",think=false,temperature=0.2,
                     numPredict=role=="QaEngineer"?2200:3500,numCtx=role=="QaEngineer"?8192:16384,
