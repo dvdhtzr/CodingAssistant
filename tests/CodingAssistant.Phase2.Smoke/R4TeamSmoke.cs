@@ -16,6 +16,19 @@ internal static class R4TeamSmoke
     // Existing full-suite upfront team scenarios, isolated from preceding
     // acceptance history. All agents here are deterministic test doubles.
     // No live Ollama, generated execution, real project DB or gate promotion.
+    private sealed class SpecBoundLead : ICollaborationLead
+    {
+        private readonly AetCollaborationLeadFixture inner=new();
+        public int Calls {get;private set;}
+        public Task<CollaborationDecision> DecideAsync(CollaborationInput input,CancellationToken token)
+        {
+            if(input.ApprovedSpecification!=FixtureSpecification)
+                throw new InvalidOperationException("Technical Lead did not receive the exact approved specification.");
+            Calls++;
+            return inner.DecideAsync(input,token);
+        }
+    }
+
     internal static async Task<int> RunAsync(string[] selected)
     {
         if(selected.Length==0)selected=["continuous"];
@@ -42,12 +55,13 @@ internal static class R4TeamSmoke
             var qaModel=new Phase5QaModel{RoutineMode=true};
             var leadModel=new AetLeadReviewFixture{RoutineMode=true};
             var verifier=new AetIssueVerifierFixture{RoutineMode=true};
+            var boundLead=new SpecBoundLead();
             app=ApiHost.Build([],new ApiSettings(root,Token,"http://127.0.0.1:0"),
                 projectModelOverride:new Phase2DraftModel(),interviewModelOverride:new Phase2RejectUnexpectedInterview(),
                 catalogOverride:new Phase2Catalog(),architectureAdvisorOverride:new Phase2Advisor(),
                 implementationPlannerOverride:planner,engineeringModelOverride:softwareModel,qaReviewerOverride:qaModel,
                 leadReviewerOverride:leadModel,issueVerifierOverride:verifier,
-                collaborationLeadOverride:new AetCollaborationLeadFixture(),sourceSmokeOverride:new AetSmokeFixture());
+                collaborationLeadOverride:boundLead,sourceSmokeOverride:new AetSmokeFixture());
             Console.WriteLine("R4 TEAM | starting disposable loopback host");
             await app.StartAsync();
             var address=app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()?.Addresses.Single()
@@ -57,6 +71,30 @@ internal static class R4TeamSmoke
                 {BaseAddress=new Uri(address),DefaultRequestHeaders={Authorization=new AuthenticationHeaderValue("Bearer",Token)},
                  Timeout=TimeSpan.FromSeconds(20)};
             var tasks=new TaskStore(root);var interviews=new InterviewStore(tasks);
+            using(var catalog=await client.GetAsync("/api/models"))
+            using(var catalogBody=await Body(catalog))
+                Check(catalog.StatusCode==HttpStatusCode.OK &&
+                    catalogBody.RootElement.GetProperty("defaultProductOwnerModel").GetString()=="qwen3.5:9b",
+                    "catalog advertises recommended Product Owner default");
+            var defaultTask=tasks.CreateTask(new CreateTaskRequest("Default model fixture","Inspect model defaults without inference",Guid.NewGuid().ToString("N")));
+            using(var selections=await client.GetAsync("/api/tasks/"+defaultTask.Id+"/agent-models"))
+            using(var selectionsBody=await Body(selections))
+            {
+                var actual=selectionsBody.RootElement.GetProperty("agents").EnumerateArray()
+                    .ToDictionary(x=>x.GetProperty("role").GetString()!,x=>x.GetProperty("model").GetString());
+                Check(actual.Count==6 && actual["ProductOwner"]=="qwen3.5:9b" &&
+                    actual["SolutionArchitect"]=="qwen3.5:9b" && actual["TechnicalLead"]=="qwen3.5:9b" &&
+                    actual["SoftwareEngineer"]=="qwen2.5-coder:14b" &&
+                    actual["LeadSoftwareEngineer"]=="qwen3.5:9b" && actual["QaEngineer"]=="qwen3.6:35b-a3b",
+                    "all six new-project defaults match screened candidates");
+            }
+            var defaultSettings=new AgentRoleModelSettings(tasks);
+            defaultSettings.Set(defaultTask.Id,"LeadSoftwareEngineer","qwen3.5:4b","qwen3.5:9b");
+            Check(defaultSettings.Resolve(defaultTask.Id,"LeadSoftwareEngineer","qwen3.5:9b")=="qwen3.5:4b",
+                "explicit persisted override wins over recommended default");
+            defaultSettings.Set(defaultTask.Id,"LeadSoftwareEngineer",null,"qwen3.5:9b");
+            Check(defaultSettings.Resolve(defaultTask.Id,"LeadSoftwareEngineer","qwen3.5:9b")=="qwen3.5:9b",
+                "reset restores screened lead default");
             var decisionStore=new ArchitectureDecisionStore(tasks);
             var engineeringStore=new EngineeringRunStore(tasks,new ImplementationPlanStore(tasks,interviews));
             var aetCollabStore=new CollaborationStore(tasks);
@@ -176,6 +214,7 @@ internal static class R4TeamSmoke
     }
 
 
+            if(selected.Contains("continuous"))Check(boundLead.Calls>0,"coordination invoked Technical Lead with exact approved specification");
             Console.WriteLine($"R4 TEAM FOCUSED PASS | {checks} checks | {clock.Elapsed.TotalSeconds:F2}s | scripted source-only; no live models or generated execution");
             return 0;
         }

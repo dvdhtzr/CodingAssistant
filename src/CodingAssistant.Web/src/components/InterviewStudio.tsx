@@ -229,6 +229,7 @@ export function InterviewStudio({ token, task, studioCanvas = false,
     try {
       const updated = await work();
       setSnapshot(updated);
+      if(operation==='start'&&updated.model)setDraftModel(updated.model);
       setApproveChecked(false);
       if (operation === 'approve') {
         manuallySelected.current = true;
