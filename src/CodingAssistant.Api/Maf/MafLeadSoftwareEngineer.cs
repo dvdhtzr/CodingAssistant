@@ -50,8 +50,15 @@ public sealed class MafLeadSoftwareEngineer(IMafChatClientFactory? factory = nul
         At most six findings. If evidence is insufficient say so explicitly.
         """;
 
-    public async Task<LeadFileAssessment> ReviewAsync(QaReviewInput input,
-        CancellationToken cancellation)
+    public Task<LeadFileAssessment> ReviewAsync(QaReviewInput input,
+        CancellationToken cancellation)=>ReviewCoreAsync(input,cancellation);
+
+    internal Task<LeadFileAssessment> ReviewForQualificationAsync(QaReviewInput input,
+        Action<MafResponseRejection> rejected,CancellationToken cancellation)
+        =>ReviewCoreAsync(input,cancellation,rejected);
+
+    private async Task<LeadFileAssessment> ReviewCoreAsync(QaReviewInput input,
+        CancellationToken cancellation,Action<MafResponseRejection>? observeRejection=null)
     {
         var model = input.AgentModel ?? AgentRoleModelSettings.PreferredReviewer;
         if (input.Plan.Status != "Approved" || !input.Plan.Current ||
@@ -85,8 +92,12 @@ public sealed class MafLeadSoftwareEngineer(IMafChatClientFactory? factory = nul
             invoke:async token=>(await agent.RunAsync(messages,cancellationToken:token)).Text,
             parse:(raw,context)=>ParseCore(raw,input.File,context.SetCategory,context.SetEvidenceLine),
             canRetry:code=>code is ("MODEL_OUTPUT_REJECTED" or "MODEL_OUTPUT_TRUNCATED" or "MODEL_THINKING_ONLY"),
-            onRejected:rejection=>Console.Error.WriteLine(
-                $"Lead source review response rejected (attempt {rejection.Attempt}/{rejection.MaximumAttempts}): {rejection.Code}; category={rejection.Category}; phase={rejection.Phase}"),
+            onRejected:rejection=>
+            {
+                Console.Error.WriteLine(
+                    $"Lead source review response rejected (attempt {rejection.Attempt}/{rejection.MaximumAttempts}): {rejection.Code}; category={rejection.Category}; phase={rejection.Phase}");
+                observeRejection?.Invoke(rejection);
+            },
             prepareRetry:rejection=>
             {
                 if(rejection.EvidenceLine is int line)

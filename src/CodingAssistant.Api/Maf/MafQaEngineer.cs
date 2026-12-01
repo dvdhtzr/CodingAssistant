@@ -156,8 +156,13 @@ public sealed class MafQaEngineer(IMafChatClientFactory? factory = null)
         return ReviewCoreAsync(input, context.Instructions, cancellation);
     }
 
+    internal Task<QaFileAssessment> ReviewForQualificationAsync(QaReviewInput input,
+        Action<MafResponseRejection> rejected,CancellationToken cancellation)
+        =>ReviewCoreAsync(input,null,cancellation,rejected);
+
     private async Task<QaFileAssessment> ReviewCoreAsync(
-        QaReviewInput input, string? skillInstructions, CancellationToken cancellation)
+        QaReviewInput input, string? skillInstructions, CancellationToken cancellation,
+        Action<MafResponseRejection>? observeRejection=null)
     {
         if (input.Plan.Status != "Approved" || !input.Plan.Current ||
             input.Plan.TaskId != input.SourceRun.TaskId ||
@@ -283,8 +288,12 @@ public sealed class MafQaEngineer(IMafChatClientFactory? factory = null)
                 return Parse(raw);
             },
             canRetry:code=>code is ("MODEL_OUTPUT_REJECTED" or "MODEL_OUTPUT_TRUNCATED" or "MODEL_THINKING_ONLY"),
-            onRejected:rejection=>Console.Error.WriteLine(
-                $"QA response rejected (attempt {rejection.Attempt}/{rejection.MaximumAttempts}): {rejection.Code}; category={rejection.Category}; phase={rejection.Phase}"),
+            onRejected:rejection=>
+            {
+                Console.Error.WriteLine(
+                    $"QA response rejected (attempt {rejection.Attempt}/{rejection.MaximumAttempts}): {rejection.Code}; category={rejection.Category}; phase={rejection.Phase}");
+                observeRejection?.Invoke(rejection);
+            },
             prepareRetry:rejection=>
             {
                 messages.Add(new ChatMessage(ChatRole.User, rejection.Attempt == 2 ?

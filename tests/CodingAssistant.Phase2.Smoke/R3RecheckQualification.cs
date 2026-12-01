@@ -8,7 +8,7 @@ using Microsoft.Extensions.AI;
 
 // A qualification-only caller of the production verifier; no application host,
 // database admission, configured-role mutation, generated-source execution or receipts.
-internal static class R3RecheckQualification
+internal static partial class R3RecheckQualification
 {
     private const string Operation="IndependentFindingRecheck";
     private const string Stamp="2026-12-01T00:00:00Z";
@@ -401,6 +401,8 @@ internal static class R3RecheckQualification
     internal static async Task<int> RunAsync(string[] args)
     {
         if(args.SequenceEqual(["self-test"]))return await SelfTestAsync();
+        if(args.SequenceEqual(["file-review-self-test"]))return await FileReviewSelfTestAsync();
+        if(args.Length>0 && args[0]=="file-review-live")return await RunFileReviewAsync(args);
         if(args.Length is not (6 or 7 or 8) || args[0]!="live" || !LocalOllamaModelCatalog.ValidLocalName(args[1]) ||
             args[2] is not ("LeadSoftwareEngineer" or "QaEngineer") ||
             !int.TryParse(args[3],out var repeats) || repeats is <1 or >10 ||

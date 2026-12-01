@@ -5,14 +5,19 @@ param(
     [ValidateSet('LeadSoftwareEngineer','QaEngineer')][string]$Role = 'LeadSoftwareEngineer',
     [ValidateRange(1,10)][int]$RepeatsPerFixture = 1,
     [ValidateSet('baseline-v1','diverse-v1')][string]$Suite = 'baseline-v1',
-    [ValidateSet('production','explicit-architecture-null-v1')][string]$PromptVariant = 'production'
+    [ValidateSet('production','explicit-architecture-null-v1')][string]$PromptVariant = 'production',
+    [ValidateSet('recheck','file-review')][string]$Operation = 'recheck'
 )
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {
     $project = 'tests/CodingAssistant.Phase2.Smoke/CodingAssistant.Phase2.Smoke.csproj'
+    if ($Operation -eq 'file-review' -and ($PromptVariant -ne 'production' -or $Suite -ne 'baseline-v1')) {
+        throw 'File-review uses its fixed file-review-v1 suite and production prompt; do not specify recheck variants.'
+    }
     if ($SelfTest) {
-        dotnet run --configuration Release --project $project -- --r3-recheck self-test
+        $mode = if ($Operation -eq 'file-review') { 'file-review-self-test' } else { 'self-test' }
+        dotnet run --configuration Release --project $project -- --r3-recheck $mode
         if ($LASTEXITCODE -ne 0) { throw "R3 model-free harness failed: $LASTEXITCODE" }
         return
     }
@@ -22,10 +27,14 @@ try {
     $commit = git rev-parse HEAD
     if ($LASTEXITCODE -ne 0 -or $commit -notmatch '^[0-9a-f]{40}$') { throw 'Unable to pin Git revision.' }
     $folder = Join-Path $env:LOCALAPPDATA 'CodingAssistant\qualifications'
-    $name = 'r3-recheck-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff') + '-' + [Guid]::NewGuid().ToString('N') + '.json'
+    $name = "r3-$Operation-" + (Get-Date -Format 'yyyyMMdd-HHmmss-fff') + '-' + [Guid]::NewGuid().ToString('N') + '.json'
     $report = Join-Path $folder $name
     Write-Host "R3 diagnostic report: $report"
-    dotnet run --configuration Release --project $project -- --r3-recheck live $Model $Role $RepeatsPerFixture $commit $report $Suite $PromptVariant
+    if ($Operation -eq 'file-review') {
+        dotnet run --configuration Release --project $project -- --r3-recheck file-review-live $Model $Role $RepeatsPerFixture $commit $report
+    } else {
+        dotnet run --configuration Release --project $project -- --r3-recheck live $Model $Role $RepeatsPerFixture $commit $report $Suite $PromptVariant
+    }
     if ($LASTEXITCODE -ne 0) { throw "R3 diagnostic did not meet the fixture oracle or could not complete. Exit: $LASTEXITCODE. Report (if created): $report" }
 }
 finally { Pop-Location }
