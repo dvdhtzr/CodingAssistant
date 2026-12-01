@@ -12,7 +12,7 @@ internal static class R2RecheckSmoke
         var elapsed=Stopwatch.StartNew();
         var checks=0;
         foreach(var scenario in new[]{"manual","auto-success","auto-exhausted","auto-terminal",
-            "startup-success","startup-cancelled","startup-exhausted","startup-stale","startup-revoked","startup-limit","startup-committed","startup-committed-stale","startup-committed-missing","classification-atomic","proposal-atomic","terminal-escalate","terminal-verification"})
+            "startup-success","startup-cancelled","startup-exhausted","startup-stale","startup-revoked","startup-limit","startup-committed","startup-committed-stale","startup-committed-missing","classification-atomic","proposal-atomic","terminal-escalate","terminal-verification","legacy-classification","legacy-proposal","legacy-terminal"})
             checks+=await RunScenarioAsync(scenario);
         Console.WriteLine($"R2 RECHECK FOCUSED PASS | {checks} checks | {elapsed.Elapsed.TotalSeconds:F2}s");
         return checks;
@@ -219,6 +219,33 @@ internal static class R2RecheckSmoke
             var classification=new CollaborationDecision(
                 "ClassifyIssue","The actual source concern needs a scoped correction.",issue.Id,"ImplementationDefect");
             var observed=collaboration.Prepare(taskId,parent.Id);
+            if(scenario.StartsWith("legacy-",StringComparison.Ordinal))
+            {
+                // Reproduce pre-atomic-release database shape, not a new
+                // admission path. A recorded old intent is not a receipt.
+                var legacyAction=scenario=="legacy-classification"?"ClassifyIssue":
+                    scenario=="legacy-proposal"?"RequestOwnerRepair":"Escalate";
+                using(var db=tasks.Open())
+                    TaskStore.Execute(db,null,"""
+                        INSERT INTO engineering_collaboration_steps(collaboration_id,sequence,action,issue_id,rationale,created_utc)
+                        VALUES(@id,2,@action,@issue,'Legacy fixture incomplete decision.',@utc)
+                        """,("@id",parent.Id),("@action",legacyAction),("@issue",issue.Id),
+                        ("@utc",DateTimeOffset.UtcNow.ToString("O")));
+                collaboration.Recover();
+                var legacyPreview=collaboration.Preview(taskId);
+                Check(!legacyPreview.CanStart && !legacyPreview.CanResume &&
+                    legacyPreview.Reason=="LEGACY_ACTION_AMBIGUOUS","legacy unresolved action fails closed");
+                Reject(()=>collaboration.Resume(taskId,parent.Id,Request(original.Id,baseHash)),"LEGACY_ACTION_AMBIGUOUS");
+                Reject(()=>collaboration.Start(taskId,Request(original.Id,baseHash),"qwen3.5:4b"),"LEGACY_ACTION_AMBIGUOUS");
+                var legacySnapshot=collaboration.Get(taskId,parent.Id);
+                Check(legacySnapshot.Steps.Last().Action==legacyAction &&
+                    legacySnapshot.Steps.Last().ReferenceId is null &&
+                    collaboration.ReadStartupRechecks().Items.Count==0 &&
+                    proposals.Latest(taskId) is null && cycles.Latest(taskId) is null,
+                    "legacy history preserved with no fabricated effect or authority");
+                Console.WriteLine($"R2 scenario {scenario}: PASS {checks} checks");
+                return checks;
+            }
             if(scenario=="classification-atomic")
             {
                 // Fail after the actual classification row is inserted but
@@ -483,6 +510,8 @@ internal static class R2RecheckSmoke
                             (success||scenario=="startup-limit"?"1":"0"),
                         "durable startup admission is host-owned and bounded | "+diagnostic);
                 }
+                if(scenario is "startup-committed-stale" or "startup-committed-missing")
+                    Reject(()=>collaboration.Resume(taskId,child.Id,request),"RECHECK_BINDING_CHANGED");
                 Console.WriteLine($"R2 scenario {scenario}: PASS {checks} checks");
                 return checks;
             }
