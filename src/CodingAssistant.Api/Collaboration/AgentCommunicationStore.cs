@@ -101,6 +101,14 @@ public sealed class AgentCommunicationStore(TaskStore tasks)
     public AgentCommunication Publish(AgentCommunicationContext context,
         AgentCommunicationDraft draft)
     {
+        using var db=tasks.Open();using var tx=db.BeginTransaction();
+        var result=PublishInTransaction(db,tx,context,draft);
+        tx.Commit();tasks.SignalEngineeringActivity(context.TaskId);return result;
+    }
+
+    internal static AgentCommunication PublishInTransaction(SqliteConnection db,SqliteTransaction tx,
+        AgentCommunicationContext context,AgentCommunicationDraft draft)
+    {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(draft);
         if (context.MessageId is null || !Id.IsMatch(context.MessageId) ||
@@ -117,8 +125,6 @@ public sealed class AgentCommunicationStore(TaskStore tasks)
         EngineeringRoleCapabilities.Require(context.FromAgent,EngineeringCapability.SendMessage);
         EngineeringRoleCapabilities.Require(draft.ToAgent,EngineeringCapability.SendMessage);
 
-        using var db = tasks.Open();
-        using var tx = db.BeginTransaction();
         var job = EngineeringRunStore.Find(db, tx, context.RunId);
         if (job is null || job.TaskId != context.TaskId)
             throw new StoreFailure("NOT_FOUND");
@@ -186,7 +192,6 @@ public sealed class AgentCommunicationStore(TaskStore tasks)
                     """,("@task",context.TaskId),("@message",context.MessageId),
                     ("@issue",draft.IssueId!),("@choice",draft.ArchitectureChoiceSha256!)) is null)
                 throw new StoreFailure("IDEMPOTENCY_CONFLICT");
-            tx.Commit();
             return previous;
         }
         var depth = 0;
@@ -237,8 +242,6 @@ public sealed class AgentCommunicationStore(TaskStore tasks)
         EngineeringActivityStore.Record(db,tx,context.TaskId,draft.Kind,context.FromAgent,
             "AgentCommunication",result.MessageId,result.Sequence,toAgent:draft.ToAgent,
             sourceSha256:context.SourceSha256,agentProposal:true);
-        tx.Commit();
-        tasks.SignalEngineeringActivity(context.TaskId);
         return result;
     }
 
