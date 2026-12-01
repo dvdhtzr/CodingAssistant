@@ -918,7 +918,7 @@ test('guided source-only terminal outcome directs the owner to verification evid
   }finally{await page.close();}
 });
 
-test('guided team approval explains empty and duplicate repair scope without silently choosing filenames',async()=>{
+test('guided team approval prefills explicit plan paths and allows owner overrides',async()=>{
   const page=await browser.newPage({viewport:{width:1440,height:900}});
   const writes=[];
   try{
@@ -940,7 +940,9 @@ test('guided team approval explains empty and duplicate repair scope without sil
     await guided.getByLabel('Generate, independently review and repair within one approved scope').check();
     const input=guided.getByRole('textbox',{name:/Exact future repair file paths/});
     const approve=guided.getByRole('button',{name:'Approve plan and start team'});
-    assert.equal(await input.inputValue(),'');
+    assert.equal(await input.inputValue(),'index.html');
+    assert.equal(await approve.isEnabled(),true);
+    await input.fill('');
     assert.equal(await approve.isDisabled(),true);
     await guided.getByText('Enter at least one exact file path from your plan to enable approval.').waitFor();
     await input.fill('index.html\\nINDEX.HTML'.replace('\\n','\n'));
@@ -948,6 +950,8 @@ test('guided team approval explains empty and duplicate repair scope without sil
     assert.equal(await approve.isDisabled(),true);
     await input.fill('index.html');
     await guided.getByText('1 explicit repair path(s) selected.').waitFor();
+    assert.equal(await approve.isDisabled(),true,'editing exact scope requires renewed consent');
+    await consent.check();
     assert.equal(await approve.isEnabled(),true);
     assert.deepEqual(writes,[],'valid scope is not itself authorization');
   }finally{await page.close();}

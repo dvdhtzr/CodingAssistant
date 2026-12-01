@@ -97,7 +97,7 @@ public sealed class LocalInterviewModel : IInterviewModel
     // conversational model (e.g. gemma4) reliably fails the Technical Lead plan
     // step with MODEL_OUTPUT_REJECTED. Owners may still pick any installed model
     // per project in Product Discovery.
-    public const string DefaultModel = "qwen2.5-coder:14b";
+    public const string DefaultModel = "qwen3.5:9b";
     public const string CoderModel = "qwen2.5-coder:3b";
 
     // Valid local names still require exact membership in the current

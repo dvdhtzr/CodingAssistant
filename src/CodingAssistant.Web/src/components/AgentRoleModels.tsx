@@ -97,16 +97,15 @@ export function AgentRoleModels({ token, taskId, onClose, onSaved }: {
             ? <p className="ca-role-model-current">Interview model: <code>{choice.model}</code>
               <small>{choice.source === 'Pinned interview model'
                 ? 'Selected and pinned in Product Discovery.'
-                : 'Select this role\'s model when you start Product Discovery.'}</small>
+                : 'Recommended default; override in Product Discovery if needed.'}</small>
             </p>
             : <select id={'agent-model-' + choice.role}
                 aria-label={readable[choice.role] + ' model'}
                 value={choice.overridden ? choice.model : '__default__'}
                 disabled={!!busy || !installed.length}
                 onChange={event => void assign(choice.role, event.target.value)}>
-                <option value="__default__">Default: {choice.role === 'LeadSoftwareEngineer' ? 'qwen3-coder:30b (provisional)' :
-                  choice.role === 'SoftwareEngineer' || choice.role === 'QaEngineer'
-                    ? 'qwen2.5-coder:14b' : 'approved specification model'}</option>
+                <option value="__default__">Default{!choice.overridden ? ': '+choice.model : ' (restore recommended model)'}</option>
+                {choice.overridden&&!available&&<option value={choice.model} disabled>{choice.model} (not installed)</option>}
                 {installed.map(model => <option value={model} key={model}>{model}</option>)}
               </select>}
           <small className={available ? 'ca-role-model-ok' : 'ca-role-model-missing'}>
@@ -118,7 +117,7 @@ export function AgentRoleModels({ token, taskId, onClose, onSaved }: {
     {assignments?.some(item => !installed.includes(item.model)) && <p
       className="ca-role-model-install">
       Install the missing selected models in local Ollama, or choose an already installed model.
-      The reviewer default is provisional and has not been benchmarked.
+      Defaults reflect bounded local screening, not complete model qualification.
       No model is downloaded or switched automatically.
     </p>}
   </section>;

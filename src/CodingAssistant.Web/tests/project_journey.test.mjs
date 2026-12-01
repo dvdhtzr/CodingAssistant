@@ -314,3 +314,12 @@ test('UX-2 stylesheet keeps history bounded while composer stays outside it', ()
   assert.match(css, /max-height: min\(49dvh, 550px\)/);
   assert.match(css, /prefers-reduced-motion/);
 });
+
+
+test('repair scope suggestions preserve explicit names without guessing or granting scope', async () => {
+  const {suggestRepairPaths}=await vite.ssrLoadModule('/src/lib/repairScope.ts');
+  assert.deepEqual(suggestRepairPaths(['Create index.html and src/app.js.', 'Use index.html; https://example.com/app.js ../secret.js /absolute.js C:\\local.js *.js']),['index.html','src/app.js']);
+  assert.deepEqual(suggestRepairPaths(['Create a static page with no named files']),[]);
+  assert.deepEqual(suggestRepairPaths(['index.html INDEX.HTML']),[]);
+  assert.deepEqual(suggestRepairPaths(Array.from({length:13},(_,i)=>'file'+i+'.js')),[]);
+});

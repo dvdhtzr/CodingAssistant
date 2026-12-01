@@ -827,9 +827,9 @@ if (OperatingSystem.IsWindows())
               initial.Single(x => x.Role == "SoftwareEngineer").Model ==
                 "qwen2.5-coder:14b" &&
               initial.Single(x => x.Role == "QaEngineer").Model ==
-                "qwen2.5-coder:14b" &&
-              initial.Single(x => x.Role == "LeadSoftwareEngineer").Model == "qwen3-coder:30b",
-            "six separate team roles with 14b coder preferred only for engineer and QA");
+                "qwen3.6:35b-a3b" &&
+              initial.Single(x => x.Role == "LeadSoftwareEngineer").Model == "qwen3.5:9b",
+            "six separate team roles with screened source engineer and independent review defaults");
         settingsForRoles.Set(roleTask.Id, "QaEngineer", "gemma4:latest",
             "qwen3-coder:30b");
         settingsForRoles.Set(roleTask.Id, "SoftwareEngineer", "qwen3.5:4b",
@@ -847,7 +847,7 @@ if (OperatingSystem.IsWindows())
             "agent assignment survives a new settings instance without cross-role leakage");
         settingsForRoles.Set(roleTask.Id, "QaEngineer", null, "qwen3-coder:30b");
         Check(settingsForRoles.Resolve(roleTask.Id, "QaEngineer",
-                "qwen3-coder:30b") == "qwen2.5-coder:14b",
+                "qwen3-coder:30b") == "qwen3.6:35b-a3b",
             "restoring QA default does not change Software Engineer");
         try
         {
@@ -2290,10 +2290,10 @@ try
                     "qwen2.5-coder:14b" &&
                   roles.Single(x => x.GetProperty("role").GetString() ==
                     "QaEngineer").GetProperty("model").GetString() ==
-                    "qwen2.5-coder:14b" &&
+                    "qwen3.6:35b-a3b" &&
                   roles.Single(x => x.GetProperty("role").GetString() ==
-                    "LeadSoftwareEngineer").GetProperty("model").GetString() == "qwen3-coder:30b",
-                "role defaults prefer 14b coder, independently of the interview model");
+                    "LeadSoftwareEngineer").GetProperty("model").GetString() == "qwen3.5:9b",
+                "role defaults reflect local screening independently of the interview model");
         }
         using (var missing = await Post(interviewClient,
             $"/api/tasks/{id}/agent-models/QaEngineer",

@@ -187,18 +187,17 @@ export function InterviewStudio({ token, task, studioCanvas = false,
     let cancelled = false;
     setModelsLoading(true);
     setModelsError('');
-    void api<{ models: string[] }>(token, '/api/models')
+    void api<{ models: string[]; defaultProductOwnerModel?: string }>(token, '/api/models')
       .then(data => {
         if (cancelled) return;
         setInstalledModels(data.models);
-        setChosenModel(previous => data.models.includes(previous) ? previous : '');
-        setDraftModel(previous => data.models.includes(previous) ? previous : '');
+        // Select the advertised default, never replace an explicit or pinned choice.
+        setChosenModel(previous => previous || data.defaultProductOwnerModel || '');
+        setDraftModel(previous => previous || data.defaultProductOwnerModel || '');
       })
       .catch(() => {
         if (cancelled) return;
         setInstalledModels([]);
-        setChosenModel('');
-        setDraftModel('');
         setModelsError('Could not query local Ollama. Confirm it is running, then refresh.');
       })
       .finally(() => { if (!cancelled) setModelsLoading(false); });
@@ -413,6 +412,7 @@ export function InterviewStudio({ token, task, studioCanvas = false,
             disabled={!!busy || modelsLoading || installedModels.length === 0}
             onChange={event => setChosenModel(event.target.value)}>
             <option value="">Select a downloaded model</option>
+            {chosenModel&&!installedModels.includes(chosenModel)&&<option value={chosenModel} disabled>{chosenModel} (not installed)</option>}
             {installedModels.map(model => <option key={model} value={model}>{model}</option>)}
           </select>
         </label>
@@ -424,8 +424,8 @@ export function InterviewStudio({ token, task, studioCanvas = false,
         {!modelsLoading && !modelsError && installedModels.length === 0 &&
           <p className="hint">No downloaded local models found. Install a chat-capable model
             in Ollama and refresh this list.</p>}
-        <p className="hint">Only downloaded local models are shown. Choose a chat-capable
-          model; embedding-only models cannot conduct interviews.</p>
+        <p className="hint">The recommended Product Owner model is preselected. Override it if needed.
+          Missing models block new work; no automatic substitution.</p>
         <button className="primary"
           disabled={!!busy || modelsLoading || !chosenModel || !installedModels.includes(chosenModel)}
           onClick={() => void submit('start', () =>
@@ -493,6 +493,7 @@ export function InterviewStudio({ token, task, studioCanvas = false,
               disabled={!!busy || modelsLoading}
               onChange={event => setDraftModel(event.target.value)}>
               <option value="">Select an installed model</option>
+              {draftModel&&!installedModels.includes(draftModel)&&<option value={draftModel} disabled>{draftModel} (not installed)</option>}
               {installedModels.map(name => <option key={name} value={name}>{name}</option>)}
             </select>
           </label>

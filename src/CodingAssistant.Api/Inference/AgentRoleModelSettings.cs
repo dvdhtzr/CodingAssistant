@@ -14,7 +14,8 @@ public sealed record AgentRoleModelSelection(
 public sealed class AgentRoleModelSettings(TaskStore tasks)
 {
     public const string PreferredCoder = "qwen2.5-coder:14b";
-    public const string PreferredReviewer = "qwen3-coder:30b";
+    public const string PreferredReviewer = "qwen3.5:9b";
+    public const string PreferredQa = "qwen3.6:35b-a3b";
     private static readonly string[] Configurable =
         ["SolutionArchitect", "TechnicalLead", "SoftwareEngineer", "LeadSoftwareEngineer", "QaEngineer"];
 
@@ -60,12 +61,13 @@ public sealed class AgentRoleModelSettings(TaskStore tasks)
 
     private static string DefaultFor(string role, string inherited) =>
         role == "LeadSoftwareEngineer" ? PreferredReviewer :
-        role is "SoftwareEngineer" or "QaEngineer" ? PreferredCoder : inherited;
+        role == "SoftwareEngineer" ? PreferredCoder :
+        role == "QaEngineer" ? PreferredQa : inherited;
 
     private static string DefaultSource(string role) =>
-        role == "LeadSoftwareEngineer" ? "Provisional reviewer model" :
-        role is "SoftwareEngineer" or "QaEngineer" ?
-            "Preferred coding model" : "Inherited specification model";
+        role == "LeadSoftwareEngineer" ? "Screened lead reviewer default" :
+        role == "QaEngineer" ? "Screened QA default" :
+        role == "SoftwareEngineer" ? "Screened coding default" : "Inherited specification model";
 
     public string Resolve(string taskId, string role, string inherited)
     {
@@ -99,7 +101,7 @@ public sealed class AgentRoleModelSettings(TaskStore tasks)
         using var db = tasks.Open();
         var selections = new List<AgentRoleModelSelection> {
             new("ProductOwner", interviewModel ?? inherited, false,
-                interviewModel is null ? "Choose in Product Discovery" :
+                interviewModel is null ? "Default for Product Discovery" :
                     "Pinned interview model")
         };
         foreach (var role in Configurable)

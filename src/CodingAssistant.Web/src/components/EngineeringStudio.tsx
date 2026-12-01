@@ -330,7 +330,7 @@ export function EngineeringStudio({ token, task, onTeam, active = true }: {
             awaitingVerification ? <><h2>Independent verification needed</h2><p>The team has reached the end of its source-only workflow. Saved review and repair evidence is available; functional verification and delivery are not authorized.</p><button type="button" className="primary" onClick={()=>navigate('delivery')}>Inspect verification evidence</button></> :
             coordinationStopped ? <><h2>Team coordination stopped — source preserved</h2><p>Inspect the reason below before retrying. A stopped session does not mean your existing approval was lost.</p></> :
             <><h2>Source saved — coordinate independent review</h2><p>Use the team workflow below to authorize review and bounded repairs once. Source remains unverified.</p></>}
-          {upfront?.state==='Stopped'&&upfront.runId===source?.id&&<p role="status">Automatic handoff stopped: {upfront.reason??'Owner decision required'}. Saved source is preserved.</p>}
+          {upfront?.state==='Stopped'&&upfront.runId===source?.id&&currentCoordination?.runId!==source?.id&&<p role="status">Automatic handoff stopped: {upfront.reason??'Owner decision required'}. Saved source is preserved.</p>}
           {startError&&<p role="alert">{startError}</p>}
           {canCoordinate&&<CollaborationPanel key={task.id} token={token} taskId={task.id} guided />}
         </section>

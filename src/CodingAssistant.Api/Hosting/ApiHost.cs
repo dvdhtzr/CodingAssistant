@@ -378,7 +378,8 @@ public static class ApiHost
         app.MapGet("/api/models", (IOllamaModelCatalog catalog,
                 CancellationToken cancellation) =>
             SafeAsync(async () => Results.Ok(new {
-                models = await catalog.ListAsync(cancellation)
+                models = await catalog.ListAsync(cancellation),
+                defaultProductOwnerModel = LocalInterviewModel.DefaultModel
             })));
         // Owner-scoped model assignment is not an agent instruction or approval.
         // ProductOwner remains explicitly selected/pinned by the interview workflow.

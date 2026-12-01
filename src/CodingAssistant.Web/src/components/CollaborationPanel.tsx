@@ -231,7 +231,7 @@ export function CollaborationPanel({token,taskId,guided=false}:{token:string;tas
       {scopeCandidate&&<fieldset disabled={busy||loadError||running}>
         <legend>Routine source repairs</legend>
         <label><input type="checkbox" checked={routineEnabled}
-          onChange={e=>{setRoutineEnabled(e.target.checked);if(guided)setRepairPaths(e.target.checked&&scopeCandidate.paths.length<=12?[...scopeCandidate.paths]:[]);}}/> Let the team repair grounded defects without asking me each time</label>
+          onChange={e=>{setRoutineEnabled(e.target.checked);setRepairPaths(e.target.checked&&scopeCandidate.paths.length<=12?[...scopeCandidate.paths]:[]);}}/> Let the team repair grounded defects without asking me each time</label>
         {routineEnabled&&<>
           <p>Choose existing files from source run {scopeCandidate.runId.slice(0,12)}. New files and changes outside this scope are not authorized.</p>
           {scopeCandidate.paths.map(path=><label key={path} className="qa-repair-choice">

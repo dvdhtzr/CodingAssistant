@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
+import { suggestRepairPaths } from '../lib/repairScope';
 import { JourneyStage, type JourneyId, type JourneyStep } from './ProjectJourney';
 
 interface ApprovedSpec {
@@ -65,8 +66,13 @@ export function TechnicalLeadStudio({ token, taskId, spec, architectureSignal, e
   const [error, setError] = useState('');
   const [approveChecked, setApproveChecked] = useState(false);
   const [teamMode,setTeamMode]=useState(false);
-  const [pathInput,setPathInput]=useState('');
+  const [scopeDraft,setScopeDraft]=useState<{key:string;value:string}|null>(null);
   const [budget,setBudget]=useState(4);
+  const plan = saved?.plan ?? null;
+  const scopeKey=taskId+':'+(plan?.planSha256??'');
+  const suggestions=plan?suggestRepairPaths([plan.outline.summary,
+    ...plan.outline.tasks.flatMap(item=>[item.title,item.description,...item.acceptanceCriteria])]):[];
+  const pathInput=scopeDraft?.key===scopeKey?scopeDraft.value:suggestions.join('\n');
   const paths=pathInput.split(/[\n,]/).map(p=>p.trim()).filter(Boolean);
   const scopeError=paths.length===0?'Enter at least one exact file path from your plan to enable approval.':
     paths.length>12?'Enter no more than 12 file paths.':
@@ -80,7 +86,7 @@ export function TechnicalLeadStudio({ token, taskId, spec, architectureSignal, e
     setLoading(true);
     setError('');
     setApproveChecked(false);
-    setTeamMode(false);setPathInput('');
+    setTeamMode(false);
     void Promise.all([
       api<PlanSnapshot>(token, '/api/tasks/' + taskId + '/implementation-plan'),
       api<ArchitectureReadiness>(token,
@@ -100,7 +106,6 @@ export function TechnicalLeadStudio({ token, taskId, spec, architectureSignal, e
     return () => { closed = true; };
   }, [token, taskId, spec?.sha256, spec?.status, architectureSignal]);
 
-  const plan = saved?.plan ?? null;
   const eligible = spec?.status === 'Approved' &&
     architecture?.readyForSourceGeneration === true;
   const planCurrent = !!plan?.current &&
@@ -264,13 +269,16 @@ export function TechnicalLeadStudio({ token, taskId, spec, architectureSignal, e
           </label>
           {guidedOwner&&<fieldset disabled={!!busy}>
             <legend>Continuous source-only team workflow</legend>
-            <label className="spec-consent"><input type="checkbox" checked={teamMode} onChange={e=>setTeamMode(e.target.checked)}/>
+            <label className="spec-consent"><input type="checkbox" checked={teamMode} onChange={e=>{setTeamMode(e.target.checked);}}/>
               Generate, independently review and repair within one approved scope</label>
             {teamMode&&<>
               <label>Exact future repair file paths (one per line, required)<textarea value={pathInput}
-                onChange={e=>setPathInput(e.target.value)} aria-required="true"
+                onChange={e=>{setScopeDraft({key:scopeKey,value:e.target.value});setApproveChecked(false);}} aria-required="true"
                 aria-invalid={!scopeValid} aria-describedby="team-scope-instructions team-scope-status"/></label>
-              <p className="hint" id="team-scope-instructions">Enter the filenames specified by your plan, not guessed filenames. For example, index.html, app.js and styles.css are valid only if your plan calls for those exact files.</p>
+              <p className="hint" id="team-scope-instructions">{suggestions.length?
+                'Suggested from explicit filenames in this plan. Edit or remove any path before approving.':
+                'No unambiguous source filenames were identified in this plan. Enter exact paths; no filename is guessed.'} Suggestions are not approval.</p>
+              {!!suggestions.length&&<button type="button" className="outline" onClick={()=>{setScopeDraft(null);setApproveChecked(false);}}>Restore suggested paths</button>}
               <p role="status" id="team-scope-status">{scopeError||paths.length+' explicit repair path(s) selected.'}</p>
               <label>Maximum routine repairs <select value={budget} onChange={e=>setBudget(Number(e.target.value))}>
                 {[1,2,3,4,5,6,7,8].map(n=><option key={n} value={n}>{n}</option>)}</select></label>
