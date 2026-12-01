@@ -179,9 +179,15 @@ public sealed class MafAgentTeam(IMafChatClientFactory? clientFactory = null)
         return RecommendCoreAsync(objective, approvedSpecification, model, topic, skill, cancellation);
     }
 
+    internal Task<ArchitectureRecommendation> RecommendForQualificationAsync(
+        string objective,string specification,string model,string topic,
+        Action<MafResponseRejection> rejected,CancellationToken cancellation)
+        =>RecommendCoreAsync(objective,specification,model,topic,null,cancellation,rejected);
+
     private async Task<ArchitectureRecommendation> RecommendCoreAsync(
         string objective, string approvedSpecification, string model, string topic,
-        ArchitectureSkillContext? skill, CancellationToken cancellation)
+        ArchitectureSkillContext? skill, CancellationToken cancellation,
+        Action<MafResponseRejection>? observeRejection=null)
     {
         if (!LocalArchitectureAdvisor.AllowedTopic(topic) ||
             !LocalInterviewModel.AllowedModel(model) ||
@@ -208,7 +214,7 @@ public sealed class MafAgentTeam(IMafChatClientFactory? clientFactory = null)
             async token => await InvokeAsync("SolutionArchitect",
                 MafAgentPurpose.Architecture, policy, model, messages, token),
             (response, _) => LocalArchitectureAdvisor.Parse(response),
-            _ => false, _ => { }, _ => { }, cancellation);
+            _ => false, rejection => observeRejection?.Invoke(rejection), _ => { }, cancellation);
     }
     private const string TechnicalLeadPolicy = """
         You are the Technical Lead on a professional local-first software
@@ -254,10 +260,20 @@ public sealed class MafAgentTeam(IMafChatClientFactory? clientFactory = null)
         No markdown fences, file contents or prose outside JSON.
         """;
 
-    public async Task<ImplementationOutline> PlanAsync(
+    public Task<ImplementationOutline> PlanAsync(
+        string objective,string specification,DraftArchitectureReadiness architecture,string model,
+        CancellationToken cancellation)
+        =>PlanCoreAsync(objective,specification,architecture,model,cancellation);
+
+    internal Task<ImplementationOutline> PlanForQualificationAsync(
+        string objective,string specification,DraftArchitectureReadiness architecture,string model,
+        Action<MafResponseRejection> rejected,CancellationToken cancellation)
+        =>PlanCoreAsync(objective,specification,architecture,model,cancellation,rejected);
+
+    private async Task<ImplementationOutline> PlanCoreAsync(
         string objective, string specification,
         DraftArchitectureReadiness architecture, string model,
-        CancellationToken cancellation)
+        CancellationToken cancellation,Action<MafResponseRejection>? observeRejection=null)
     {
         if (!LocalInterviewModel.AllowedModel(model) ||
             string.IsNullOrWhiteSpace(objective) || objective.Length > 4000 ||
@@ -293,9 +309,13 @@ public sealed class MafAgentTeam(IMafChatClientFactory? clientFactory = null)
                 throw new StoreFailure("MODEL_OUTPUT_REJECTED");
             },
             code => code == "MODEL_OUTPUT_REJECTED",
-            rejection => System.Diagnostics.Trace.TraceWarning(
-                "Technical Lead plan rejected (attempt {0}/3): {1}",
-                rejection.Attempt, reason),
+            rejection =>
+            {
+                System.Diagnostics.Trace.TraceWarning(
+                    "Technical Lead plan rejected (attempt {0}/3): {1}",
+                    rejection.Attempt, reason);
+                observeRejection?.Invoke(rejection);
+            },
             _ => history.Add(new ChatMessage(ChatRole.User,
                 "Your previous implementation plan was rejected by the " +
                 "strict validator. Reason: " + reason + "\n" +

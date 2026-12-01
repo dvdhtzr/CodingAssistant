@@ -2,11 +2,11 @@
 param(
     [switch]$SelfTest,
     [string]$Model,
-    [ValidateSet('LeadSoftwareEngineer','QaEngineer','TechnicalLead','SoftwareEngineer')][string]$Role = 'LeadSoftwareEngineer',
+    [ValidateSet('LeadSoftwareEngineer','QaEngineer','TechnicalLead','SoftwareEngineer','SolutionArchitect')][string]$Role = 'LeadSoftwareEngineer',
     [ValidateRange(1,10)][int]$RepeatsPerFixture = 1,
     [ValidateSet('baseline-v1','diverse-v1')][string]$Suite = 'baseline-v1',
     [ValidateSet('production','explicit-architecture-null-v1')][string]$PromptVariant = 'production',
-    [ValidateSet('recheck','file-review','coordination','root-cause','generation','repair')][string]$Operation = 'recheck'
+    [ValidateSet('recheck','file-review','coordination','root-cause','generation','repair','plan','architecture')][string]$Operation = 'recheck'
 )
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
@@ -18,7 +18,7 @@ try {
     if ($Operation -eq 'coordination' -and $PSBoundParameters.ContainsKey('Role') -and $Role -ne 'TechnicalLead') {
         throw 'Coordination is a Technical Lead operation.'
     }
-    if ($Operation -notin @('coordination','root-cause') -and $Role -eq 'TechnicalLead') {
+    if ($Operation -notin @('coordination','root-cause','plan') -and $Role -eq 'TechnicalLead') {
         throw 'Select -Operation coordination or root-cause for TechnicalLead.'
     }
     if ($Operation -eq 'root-cause' -and $Role -eq 'QaEngineer') {
@@ -30,8 +30,11 @@ try {
     if ($Role -eq 'SoftwareEngineer' -and $Operation -notin @('generation','repair')) {
         throw 'Select generation or repair for SoftwareEngineer.'
     }
+    if ($Operation -eq 'plan' -and $PSBoundParameters.ContainsKey('Role') -and $Role -ne 'TechnicalLead') { throw 'Plan is a Technical Lead operation.' }
+    if ($Operation -eq 'architecture' -and $PSBoundParameters.ContainsKey('Role') -and $Role -ne 'SolutionArchitect') { throw 'Architecture is a Solution Architect operation.' }
+    if ($Role -eq 'SolutionArchitect' -and $Operation -ne 'architecture') { throw 'Select architecture for SolutionArchitect.' }
     if ($SelfTest) {
-        $mode = if ($Operation -in @('generation','repair')) { 'source-self-test' } elseif ($Operation -eq 'root-cause') { 'root-cause-self-test' } elseif ($Operation -eq 'coordination') { 'coordination-self-test' } elseif ($Operation -eq 'file-review') { 'file-review-self-test' } else { 'self-test' }
+        $mode = if ($Operation -in @('plan','architecture')) { 'planning-self-test' } elseif ($Operation -in @('generation','repair')) { 'source-self-test' } elseif ($Operation -eq 'root-cause') { 'root-cause-self-test' } elseif ($Operation -eq 'coordination') { 'coordination-self-test' } elseif ($Operation -eq 'file-review') { 'file-review-self-test' } else { 'self-test' }
         dotnet run --configuration Release --project $project -- --r3-recheck $mode
         if ($LASTEXITCODE -ne 0) { throw "R3 model-free harness failed: $LASTEXITCODE" }
         return
@@ -45,7 +48,9 @@ try {
     $name = "r3-$Operation-" + (Get-Date -Format 'yyyyMMdd-HHmmss-fff') + '-' + [Guid]::NewGuid().ToString('N') + '.json'
     $report = Join-Path $folder $name
     Write-Host "R3 diagnostic report: $report"
-    if ($Operation -in @('generation','repair')) {
+    if ($Operation -in @('plan','architecture')) {
+        dotnet run --configuration Release --project $project -- --r3-recheck planning-live $Model $Operation $RepeatsPerFixture $commit $report
+    } elseif ($Operation -in @('generation','repair')) {
         dotnet run --configuration Release --project $project -- --r3-recheck source-live $Model $Operation $RepeatsPerFixture $commit $report
     } elseif ($Operation -eq 'root-cause') {
         dotnet run --configuration Release --project $project -- --r3-recheck root-cause-live $Model $Role $RepeatsPerFixture $commit $report
