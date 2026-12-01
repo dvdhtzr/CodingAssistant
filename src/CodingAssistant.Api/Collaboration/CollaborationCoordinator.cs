@@ -276,6 +276,23 @@ public sealed class CollaborationStore(TaskStore tasks)
                 AND s.action='RecheckIssue' AND s.reference_id IS NULL
             """,("@task",taskId),("@run",runId),("@source",sourceSha256)) is not null;
 
+    // Prior versions could commit a decision without its classification,
+    // proposal, or terminal effect. There is no exact durable intent to
+    // replay in those cases; stop rather than reconstructing model output.
+    private static bool HasAmbiguousStoppedDecision(SqliteConnection db,SqliteTransaction tx,
+        string taskId,string runId,string sourceSha256)
+        =>TaskStore.Scalar(db,tx,"""
+            SELECT 1 FROM engineering_collaborations c
+            JOIN engineering_collaboration_steps s ON s.collaboration_id=c.id
+            WHERE c.task_id=@task AND c.run_id=@run AND c.source_sha256=@source
+            AND c.state IN ('Interrupted','Failed')
+            AND s.sequence=(SELECT MAX(sequence) FROM engineering_collaboration_steps
+                WHERE collaboration_id=c.id AND action<>'ResumeInterrupted')
+            AND ((s.action='ClassifyIssue' AND s.reference_id IS NULL)
+                OR s.action IN ('RequestOwnerRepair','RequestRecoveryRepair','AwaitQualifiedVerification','Escalate'))
+            LIMIT 1
+            """,("@task",taskId),("@run",runId),("@source",sourceSha256)) is not null;
+
     public CollaborationPreview Preview(string taskId)
     {
         var policy=new EngineeringDelegationStore(tasks).Read(taskId);
@@ -365,6 +382,8 @@ public sealed class CollaborationStore(TaskStore tasks)
                     start=canInvestigate||canRefine||recoveryTarget is not null;reason=progress.Reason;
                 }
             }
+            if(HasAmbiguousStoppedDecision(db,tx,taskId,run.Id,fingerprint))
+                throw new StoreFailure("LEGACY_ACTION_AMBIGUOUS");
             if(HasPendingRecheck(db,tx,taskId,run.Id,fingerprint))
             {
                 start=false;canInvestigate=false;canRefine=false;recoveryTarget=null;
@@ -498,6 +517,8 @@ public sealed class CollaborationStore(TaskStore tasks)
         RequireCurrent(db,tx,job);
         // Starting a fresh session must not abandon a mandatory unlinked
         // recheck on the same candidate, including pre-journal legacy intent.
+        if(HasAmbiguousStoppedDecision(db,tx,taskId,job.RunId,job.SourceSha256))
+            throw new StoreFailure("LEGACY_ACTION_AMBIGUOUS");
         if(HasPendingRecheck(db,tx,taskId,job.RunId,job.SourceSha256))
             throw new StoreFailure("RECHECK_PENDING");
         var currentRecovery=RootCauseRecoveryStore.ForCandidate(db,tx,taskId,job.RunId);
@@ -591,6 +612,8 @@ public sealed class CollaborationStore(TaskStore tasks)
             throw new StoreFailure("RESUME_NOT_AVAILABLE");
         if(TaskStore.Scalar(db,tx,"SELECT 1 FROM lead_reviews WHERE task_id=@task AND state='Running' UNION SELECT 1 FROM qa_reviews WHERE task_id=@task AND state='Running'",("@task",taskId)) is not null)
             throw new StoreFailure("BUILD_BUSY");
+        if(HasAmbiguousStoppedDecision(db,tx,taskId,prior.RunId,prior.SourceSha256))
+            throw new StoreFailure("LEGACY_ACTION_AMBIGUOUS");
         var job=prior with {State="Running",Reason=null,UpdatedUtc=DateTimeOffset.UtcNow.ToString("O")};
         RequireCurrent(db,tx,job);
         foreach(var (role,operation) in new[]{("LeadSoftwareEngineer","ReviewCode"),("QaEngineer","ReviewAcceptance")})
@@ -644,7 +667,7 @@ public sealed class CollaborationStore(TaskStore tasks)
             ("@utc",job.UpdatedUtc),("@id",id));
         if(pending is not null)
             IssueVerificationStore.ValidateResumeAction(db,tx,job,new(id,pending.Sequence),pending.IssueId!);
-        else if(startupSequence is not null && committed is not null)
+        else if(committed is not null)
             IssueVerificationStore.ValidateCommittedCheckpoint(db,tx,job,committed);
         TaskStore.Execute(db,tx,"""
             INSERT INTO engineering_collaboration_steps(collaboration_id,sequence,action,rationale,reference_id,created_utc)
