@@ -241,6 +241,9 @@ internal static class R2RecheckSmoke
                     waiting.Steps.Last().ReferenceId==saved.Id,"proposal and owner gate commit atomically");
                 Check(cycles.Latest(taskId) is null && engineering.Latest(taskId)!.Job.Id==original.Id,
                     "proposal does not authorize a new source run");
+                Check(new AgentCommunicationStore(tasks).List(taskId,role:"SoftwareEngineer",direction:"inbox")
+                    .Count(message=>message.RunId==original.Id && message.Kind=="RepairRequested")==1,
+                    "actual assignment-bound repair message commits exactly once");
                 collaboration.Recover();
                 var restart=collaboration.Get(taskId,parent.Id);
                 Check(restart.Job.State=="AwaitingOwner" && restart.Steps.Last().ReferenceId==saved.Id &&
