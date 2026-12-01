@@ -71,3 +71,8 @@ The loop retains both reports even for completed screening misses. If the first 
 ## Exit assessment
 
 R3 remains open until the recorded operation-level evidence, model identity/settings, fixture/source hashes, failures and latency, and the limitations/recommendation report have been reconciled against the stabilization roadmap. Any reduction of the proposed screening sample is explicit and justified, not a silent rewrite. R4 source-only team and fault injection are separate and not begun by this protocol; all existing execution and owner approval gates stay closed.
+
+
+## Owner-approved acceleration amendment — December 1
+
+The owner explicitly approved shortening the remaining isolated qualification work and moving to integrated team testing. Cancel remaining A1–E2 isolated repetition as a prerequisite (retain all completed or partial results). R3 disposition is **bounded screening accepted for source-only R4 entry with documented limitations**, not full role qualification. The 20-trial proposal, full per-contract schema testing, 35B QA recheck and other unsampled cases remain open evidence gaps; 21/10 self-test markers unconfirmed and can be run when touching their code, not blocking R4 kickoff. No automatic model settings changes. Candidate matrix is provisional. No execution gate or owner approval relaxed. R4 starts with an isolated scripted continuous-source workflow and existing exact authority checks. See R4_FAST_FEEDBACK.md. R3 evidence gaps follow into R4 targeted integration/review and R7 reconciliation; do not silently mark them passed.

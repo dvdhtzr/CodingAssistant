@@ -405,6 +405,8 @@ internal static partial class R3RecheckQualification
     internal static async Task<int> RunAsync(string[] args)
     {
         if(args.SequenceEqual(["self-test"]))return await SelfTestAsync();
+        if(args.Length>0 && args[0]=="team-smoke")
+            return await R4TeamSmoke.RunAsync(args.Skip(1).ToArray());
         if(args.SequenceEqual(["transport-self-test"]))return TransportSelfTest();
         if(args.SequenceEqual(["capability-self-test"]))return CapabilitySelfTest();
         if(args.Length>0 && args[0]=="capability-live")return await RunCapabilityAsync(args);
