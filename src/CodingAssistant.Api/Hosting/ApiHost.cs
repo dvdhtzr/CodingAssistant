@@ -391,8 +391,8 @@ public static class ApiHost
                 models = await catalog.ListAsync(cancellation),
                 defaultProductOwnerModel = LocalInterviewModel.DefaultModel
             })));
-        // Owner-scoped model assignment is not an agent instruction or approval.
-        // ProductOwner remains explicitly selected/pinned by the interview workflow.
+        // Read-only fixed team identities for normal production hosts.
+        // Historical job and interview model records remain unchanged.
         app.MapGet("/api/tasks/{id}/agent-models",
             (string id, AgentRoleModelSettings settings, InterviewStore interview) =>
                 Safe(() => {

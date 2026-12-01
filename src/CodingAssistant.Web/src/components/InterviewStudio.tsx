@@ -235,7 +235,7 @@ export function InterviewStudio({ token, task, studioCanvas = false,
           : code.includes('LOCAL_MODEL_UNAVAILABLE')
             ? 'The local model is unavailable or timed out. Your saved answers are unchanged; retry.'
             : code.includes('MODEL_THINKING_ONLY')
-              ? 'The selected Ollama model returned internal reasoning but no finished specification. Nothing was saved. Retry the configured local model.'
+              ? 'The configured Ollama model returned internal reasoning but no finished specification. Nothing was saved. Retry the configured local model.'
             : code.includes('MODEL_OUTPUT_TRUNCATED')
               ? 'Ollama stopped before completing the specification. Nothing was saved. Retry the configured local model.'
               : code.includes('MODEL_OUTPUT_REJECTED')

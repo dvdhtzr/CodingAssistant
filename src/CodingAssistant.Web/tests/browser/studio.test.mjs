@@ -145,7 +145,7 @@ function mockApi(page, { architectureOutdated = false,
       specification: { version: 1, model: 'qwen3-coder:30b', content: 'Build historic',
         sha256: spec, status: specificationStatus, createdUtc: time, approvedUtc: time },
     });
-    if (path === '/api/models') return done(route, { models: ['qwen3-coder:30b'] });
+    if (path === '/api/models') return done(route, { models: ['qwen3.5:9b','qwen3-coder:30b'], defaultProductOwnerModel:'qwen3.5:9b' });
     if (path === '/api/runtime-profiles') return done(route, { profiles: [] });
     if (path.endsWith('/architecture-decisions')) return done(route, {
       decisions: ['technology-stack', 'architecture-style'].map(topic => ({
@@ -286,8 +286,8 @@ test('roster exposes model and saved status; agent selection opens actual specia
     assert.match(await engineer.textContent(), /Next · qwen2.5-coder:14b/);
     assert.match(await qa.textContent(), /Running · qwen3-coder:30b/,
       'running job model must differ from the next-work selection');
-    assert.equal(await roster.getByRole('button', { name: 'Models' }).count(), 1,
-      'model selection is discoverable directly in the team roster');
+    assert.equal(await roster.getByRole('button', { name: 'Models' }).count(), 0,
+      'no model selection controls in the team roster');
     await qa.click();
     const context = page.getByRole('region', { name: 'Selected specialist' });
     await context.getByRole('heading', { name: 'QA Engineer' }).waitFor();
@@ -299,10 +299,7 @@ test('roster exposes model and saved status; agent selection opens actual specia
       'a roster selection keeps the role stage visible in the central canvas');
     await context.getByText('Working style & background').click();
     assert.match(await context.textContent(), /fictional/i);
-    await context.getByRole('button', { name: 'Change model' }).click();
-    await page.getByRole('region', {
-      name: 'Per-agent local model assignments',
-    }).waitFor();
+    assert.equal(await context.getByRole('button', { name: 'Change model' }).count(),0);
     assert.equal(await page.evaluate(() => document.scrollingElement?.scrollTop ?? 0), 0);
   } finally { await page.close(); }
 });

@@ -109,7 +109,7 @@ for (const outcome of ['success', 'failure']) {
         if (method === 'GET' && url.endsWith('/interview'))
           return respond(route, 200, snapshot);
         if (method === 'GET' && url === '/api/models')
-          return respond(route, 200, { models: ['qwen3:30b', 'qwen3-coder:30b'] });
+          return respond(route, 200, { models: ['qwen3:30b','qwen3.5:9b'], defaultProductOwnerModel:'qwen3.5:9b' });
         if (method === 'POST' && url.endsWith('/interview/specification')) {
           draftRequests++;
           requestedDraftModel = route.request().postDataJSON().model;
@@ -117,7 +117,7 @@ for (const outcome of ['success', 'failure']) {
             return respond(route, 400, { error: 'INVALID_INPUT' });
           return respond(route, 200, {
             ...snapshot, specification: {
-              version: 1, model: 'qwen3-coder:30b',
+              version: 1, model: 'qwen3.5:9b',
               content: '# Podcast analytics specification\\n' +
                 'The owner requests aggregated demographic data from podcast ' +
                 'platforms for selected shows. Accept a set of shows, display ' +
@@ -138,12 +138,8 @@ for (const outcome of ['success', 'failure']) {
       await completion.waitFor();
       await completion.click();
       const active = acceptancePage.locator('#journey-panel-specification');
-      const modelSelect = active.getByLabel('Local model for this specification');
-      await modelSelect.waitFor();
-      assert.equal(await modelSelect.inputValue(), 'qwen3:30b');
-      await active.getByText('This Qwen 3 model can continue reasoning').waitFor();
-      await modelSelect.selectOption('qwen3-coder:30b');
-      assert.equal(await active.getByText('This Qwen 3 model can continue reasoning').count(), 0);
+      await active.getByText('Product Owner uses qwen3.5:9b.').waitFor();
+      assert.equal(await active.getByLabel('Local model for this specification').count(),0);
       await active.getByRole('button', { name: 'Draft detailed specification' })
         .click();
       if (outcome === 'failure') {
@@ -152,7 +148,7 @@ for (const outcome of ['success', 'failure']) {
         assert.match(await alert.textContent(), /saved interview could not be processed/);
       } else {
         await active.getByText('Specification v1').waitFor();
-        await active.getByText('Drafted with qwen3-coder:30b').waitFor();
+        await active.getByText('Drafted with qwen3.5:9b').waitFor();
         assert.equal(await active.getByRole('checkbox', {
           name: /reviewed this specification/,
         }).isChecked(), false);
@@ -162,8 +158,8 @@ for (const outcome of ['success', 'failure']) {
       }
       assert.equal(draftRequests, 1,
         'visible action must send exactly one specification request');
-      assert.equal(requestedDraftModel, 'qwen3-coder:30b',
-        'the API receives only the explicitly selected installed drafting model');
+      assert.equal(requestedDraftModel, undefined,
+        'the host, not the browser, chooses the fixed drafting model');
     } finally {
       await acceptancePage.close();
     }

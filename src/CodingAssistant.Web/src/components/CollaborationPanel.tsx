@@ -274,7 +274,7 @@ export function CollaborationPanel({token,taskId,guided=false}:{token:string;tas
         {' · '+preview.reviewFailure.model+' · '+preview.reviewFailure.state}</p>
         <p>Recorded reason: <code>{preview.reviewFailure.errorCode??'NOT_RECORDED'}</code></p>
         <p>{preview.reviewFailure.errorCode==='MODEL_OUTPUT_REJECTED'?
-          'The reviewer returned an unusable response. Check the assigned reviewer model before retrying.':
+          'The reviewer returned an unusable response. Inspect the saved review failure before retrying the configured model.':
           'Inspect the recorded reviewer failure before retrying.'} Your saved source and delegation are unchanged.</p>
         <details><summary>Exact review receipt</summary><code>{preview.reviewFailure.reviewId}</code></details>
       </>:<p>The independent review stopped without a matching saved failure receipt. No successful review is implied.</p>}

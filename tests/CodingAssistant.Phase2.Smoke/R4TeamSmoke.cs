@@ -78,6 +78,10 @@ internal static class R4TeamSmoke
             fixedSettings.Initialize();
             var defaultTask=fixedTasks.CreateTask(new CreateTaskRequest("Fixed model fixture","Inspect model defaults without inference",Guid.NewGuid().ToString("N")));
             fixedSettings.Set(defaultTask.Id,"LeadSoftwareEngineer","qwen3-coder:30b","qwen3.5:4b");
+            var fixedInterview=new InterviewStore(fixedTasks);
+            fixedInterview.Initialize();
+            var initial=fixedInterview.CommitTurn(defaultTask.Id,new InterviewTurnRequest(0,null,"qwen3.5:4b"),
+                new InterviewReply("What should the application do?",false));
             fixedSettings.LockAssignments();
             var actual=fixedSettings.Read(defaultTask.Id,"qwen3.5:4b","qwen3.5:4b").ToDictionary(x=>x.Role,x=>x.Model);
             Check(actual.Count==6&&actual["ProductOwner"]=="qwen3.5:9b"&&actual["SolutionArchitect"]=="qwen3.5:9b"&&actual["TechnicalLead"]=="qwen3.5:9b"&&
@@ -94,6 +98,30 @@ internal static class R4TeamSmoke
             }
             catch(StoreFailure e)when(e.Code=="MODEL_ASSIGNMENTS_FIXED")
             {Check(true,"fixed model mutation rejected");}
+            var continued=fixedInterview.CommitTurn(defaultTask.Id,new InterviewTurnRequest(initial.LastSequence,"Keep it offline.","qwen3.5:9b"),
+                new InterviewReply("The offline requirement is clear.",true));
+            Check(continued.Model=="qwen3.5:4b"&&continued.LastSequence==3,
+                "older interview continues without rewriting its original model identity");
+            var draft=fixedInterview.CommitSpecification(defaultTask.Id,continued.LastSequence,FixtureSpecification);
+            Check(draft.Specification?.Model=="qwen3.5:9b","new specification uses fixed Product Owner");
+            await using(var fixedHost=ApiHost.Build([],new ApiSettings(fixedRoot,Token,"http://127.0.0.1:0"),
+                catalogOverride:new Phase2Catalog(),interviewModelOverride:new Phase2RejectUnexpectedInterview()))
+            {
+                await fixedHost.StartAsync();
+                var fixedAddress=fixedHost.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()?.Addresses.Single()
+                    ??throw new InvalidOperationException("Missing fixed host address");
+                using var fixedClient=new HttpClient(new SocketsHttpHandler{UseProxy=false,AllowAutoRedirect=false})
+                    {BaseAddress=new Uri(fixedAddress),DefaultRequestHeaders={Authorization=new AuthenticationHeaderValue("Bearer",Token)},Timeout=TimeSpan.FromSeconds(20)};
+                using(var refusal=await Post(fixedClient,"/api/tasks/"+defaultTask.Id+"/agent-models/LeadSoftwareEngineer",new SetAgentRoleModelRequest("qwen3.5:4b")))
+                using(var refusalBody=await Body(refusal))
+                    Check(refusal.StatusCode==HttpStatusCode.Conflict&&refusalBody.RootElement.GetProperty("error").GetString()=="MODEL_ASSIGNMENTS_FIXED",
+                        "production HTTP model mutation rejected");
+                using(var unavailable=await Post(fixedClient,"/api/tasks/"+defaultTask.Id+"/interview/specification",new SpecificationRequest(continued.LastSequence)))
+                using(var unavailableBody=await Body(unavailable))
+                    Check(unavailable.StatusCode==HttpStatusCode.ServiceUnavailable&&unavailableBody.RootElement.GetProperty("error").GetString()=="MODEL_NOT_INSTALLED",
+                        "missing fixed Product Owner fails closed despite older installed model");
+                await fixedHost.StopAsync();
+            }
             var decisionStore=new ArchitectureDecisionStore(tasks);
             var engineeringStore=new EngineeringRunStore(tasks,new ImplementationPlanStore(tasks,interviews));
             var aetCollabStore=new CollaborationStore(tasks);
