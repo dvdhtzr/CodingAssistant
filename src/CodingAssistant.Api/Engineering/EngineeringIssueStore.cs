@@ -273,6 +273,14 @@ public sealed class EngineeringIssueStore(TaskStore tasks)
                         "StillPresent"=>"StillPresent",
                         "ResolvedByStaticEvidence"=>staticOnly?"StaticResolutionRecorded":"AwaitingQualifiedVerification",
                         "ChallengeSupported"=>staticOnly?"WithdrawnByReviewer":"AwaitingQualifiedVerification",
+                        // Exact independent withdrawal of an unsupported historical
+                        // claim is not proof of behavior or a repair. Admission
+                        // and parser restrict this outcome to same-source review
+                        // under the fixed roster; a recurring finding invalidates it.
+                        "FindingNotSupported" when f.Origin=="LeadSoftwareEngineer"&&!group.Any(o=>o.Latest)&&
+                            repair.Id is null&&verification.CandidateRunId==run.Id&&
+                            verification.CandidateSourceSha256==sourceSha&&
+                            verification.Model==AgentRoleModelSettings.FixedModel("LeadSoftwareEngineer")=>"WithdrawnByReviewer",
                         _=>state
                     };
                 }

@@ -806,6 +806,20 @@ public sealed class CollaborationStore(TaskStore tasks)
         catch(StoreFailure){return false;}
     }
 
+    // A completed review from a superseded roster assignment is historical
+    // evidence, not the review required for a new owner-admitted session.
+    private static bool ObsoleteLeadReview(SqliteConnection db,SqliteTransaction tx,CollaborationRun job,string? state)
+    {
+        if(state!="Reviewed"||!AgentRoleModelSettings.IsFixed(db,tx)||
+            ContinuationCycle(db,tx,job.TaskId,job.Id) is not null)return false;
+        var model=TaskStore.Scalar(db,tx,"""
+            SELECT model FROM lead_reviews WHERE task_id=@task AND engineering_run_id=@run
+              AND source_sha256=@source AND plan_sha256=@plan
+            ORDER BY created_utc DESC,id DESC LIMIT 1
+            """,("@task",job.TaskId),("@run",job.RunId),("@source",job.SourceSha256),("@plan",job.PlanSha256));
+        return model is not null&&model!=AgentRoleModelSettings.FixedModel("LeadSoftwareEngineer");
+    }
+
     private static CollaborationInput Input(SqliteConnection db,SqliteTransaction tx,CollaborationRun job)
     {
         RequireCurrent(db,tx,job);
@@ -822,7 +836,7 @@ public sealed class CollaborationStore(TaskStore tasks)
         var latestIssues=issues.Where(i=>i.LatestReview).ToArray();
         var scope=EngineeringDelegationStore.Latest(db,tx,job.TaskId)?.RoutineRepair;
         var progress=RepairProgressStore.Read(db,tx,job.TaskId,job.RunId,scope);
-        if(lead is null || RetryInterrupted(db,tx,job,"ReviewCode",lead) ||
+        if(lead is null || ObsoleteLeadReview(db,tx,job,lead) || RetryInterrupted(db,tx,job,"ReviewCode",lead) ||
             RetryFailedReview(db,tx,job,"ReviewCode",lead))actions.Add("ReviewCode");
         else if(lead=="Reviewed")
         {
@@ -878,6 +892,19 @@ public sealed class CollaborationStore(TaskStore tasks)
             {
                 actions.Remove("ReviewAcceptance");
                 actions.Remove("AwaitQualifiedVerification");
+            }
+        }
+        // A replacement review must not silently erase old blocking findings.
+        // Reassess each omitted historical Lead finding on the same saved
+        // source, under the existing read-only review delegation. Reuse the
+        // durable exact recheck action; no new repair or execution authority.
+        if(cycleId is null&&lead=="Reviewed"&&!ObsoleteLeadReview(db,tx,job,lead))
+        {
+            recheckCandidates.AddRange(issues.Where(i=>IssueVerificationStore.CanReconsiderPriorLeadFinding(db,tx,job,i)&&
+                !i.Verifications.Any(v=>v.Current&&v.CandidateRunId==job.RunId)));
+            if(recheckCandidates.Count>0)
+            {
+                actions.Clear();actions.Add("RecheckIssue");
             }
         }
         // An introduced blocking source concern must not be hidden by a
@@ -942,7 +969,9 @@ public sealed class CollaborationStore(TaskStore tasks)
             // an earlier repair requires independent evidence. Do not let
             // an arbitrary model choice abandon that required review.
             var next=input.RecheckCandidates.OrderBy(i=>i.Id,StringComparer.Ordinal).First();
-            return new("RecheckIssue","Host-required independent recheck of the original repair finding.",next.Id);
+            return new("RecheckIssue",next.EngineeringRunId==input.Job.RunId?
+                "Host-required independent reassessment of the historical finding on unchanged source.":
+                "Host-required independent recheck of the original repair finding.",next.Id);
         }
         if(input.AllowedActions.Contains("RequestRecoveryRepair") && input.RecoveryTarget is not null)
             return new("RequestRecoveryRepair","Host-selected independently supported alternative source repair within the existing delegation.",input.RecoveryTarget.IssueId);
@@ -954,6 +983,8 @@ public sealed class CollaborationStore(TaskStore tasks)
             return new("ReviewCode","Host-required independent code review of the exact saved source.");
         if(input.AllowedActions.Contains("ReviewAcceptance"))
             return new("ReviewAcceptance","Host-required independent acceptance review of the exact saved source.");
+        if(input.AllowedActions.Contains("AwaitQualifiedVerification"))
+            return new("AwaitQualifiedVerification","Host-required stop at the qualified verification gate; no functional pass or delivery is implied.");
         return null;
     }
 

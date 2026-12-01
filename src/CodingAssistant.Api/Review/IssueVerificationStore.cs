@@ -19,7 +19,8 @@ public sealed record IssueVerificationInput(VerifyEngineeringIssueRequest Reques
     EngineeringIssue Issue,EngineeringRun Candidate,EngineeringSourceFile Before,
     EngineeringSourceFile After,ImplementationPlan Plan,DraftArchitectureContract Architecture,
     string Objective,string Specification,string? ChallengeMessageId,
-    RootCauseRepairTarget? RecoveryTarget=null,IReadOnlyList<EngineeringSourceFile>? CandidateFiles=null);
+    RootCauseRepairTarget? RecoveryTarget=null,IReadOnlyList<EngineeringSourceFile>? CandidateFiles=null,
+    bool PriorLeadReconsideration=false);
 
 internal sealed record RecheckAction(string BindingSha256,string Model,string State,int Attempts,string? ClaimId);
 internal sealed record RecheckClaim(CollaborationAdmission Admission,IssueVerificationInput Input,
@@ -81,6 +82,34 @@ public sealed class IssueVerificationStore(TaskStore tasks)
             reader.GetString(3),reader.GetString(4),reader.GetString(5));
     }
 
+    // Restricted to an obsolete Lead finding omitted by a complete review
+    // of the exact same source/plan using the fixed current reviewer. Old
+    // repair findings and active/current-review findings keep their original
+    // resolution contract. No owner or model can nominate arbitrary findings.
+    internal static bool CanReconsiderPriorLeadFinding(SqliteConnection db,SqliteTransaction tx,
+        CollaborationRun job,EngineeringIssue issue)
+    {
+        if(!AgentRoleModelSettings.IsFixed(db,tx)||issue.Origin!="LeadSoftwareEngineer"||
+            issue.Severity is not ("Major" or "Critical")||issue.LatestReview||
+            !issue.CurrentSource||issue.RepairCycleId is not null||
+            issue.EngineeringRunId!=job.RunId||issue.SourceSha256!=job.SourceSha256||
+            issue.PlanSha256!=job.PlanSha256||issue.References.Count==0||
+            CollaborationStore.ContinuationCycle(db,tx,job.TaskId,job.Id) is not null)return false;
+        var current=AgentRoleModelSettings.FixedModel("LeadSoftwareEngineer");
+        var previous=TaskStore.Scalar(db,tx,"""
+            SELECT model FROM lead_reviews WHERE id=@review AND task_id=@task
+              AND engineering_run_id=@run AND source_sha256=@source AND plan_sha256=@plan AND state='Reviewed'
+            """,("@review",issue.References.Last().ReviewId),("@task",job.TaskId),("@run",job.RunId),
+            ("@source",job.SourceSha256),("@plan",job.PlanSha256));
+        return previous is not null&&previous!=current&&TaskStore.Scalar(db,tx,"""
+            SELECT 1 FROM lead_reviews WHERE id=(
+                SELECT id FROM lead_reviews WHERE task_id=@task AND engineering_run_id=@run
+                    AND source_sha256=@source AND plan_sha256=@plan
+                ORDER BY created_utc DESC,id DESC LIMIT 1)
+              AND state='Reviewed' AND model=@model
+            """,("@task",job.TaskId),("@run",job.RunId),("@source",job.SourceSha256),("@plan",job.PlanSha256),("@model",current)) is not null;
+    }
+
     public IssueVerificationInput Prepare(string taskId,VerifyEngineeringIssueRequest request,CollaborationAdmission? admission=null)
     {
         using var db=tasks.Open();using var tx=db.BeginTransaction(deferred:true);
@@ -107,9 +136,11 @@ public sealed class IssueVerificationStore(TaskStore tasks)
             EngineeringMessageStore.SourceFingerprint(db,tx,candidate.Id)!=request.CandidateSourceSha256)
             throw new StoreFailure("SOURCE_CHANGED");
         EngineeringRunStore.RequireBinding(db,tx,candidate);
+        var reconsideration=false;
         if(admission is not null)
         {
             var collaboration=CollaborationStore.Find(db,tx,taskId,admission.JobId);
+            reconsideration=candidate.Id==request.OriginalRunId&&CanReconsiderPriorLeadFinding(db,tx,collaboration,issue);
             if(completedCheckpoint)CollaborationStore.RequireCurrent(db,tx,collaboration);
             else CollaborationStore.RequireAction(db,tx,taskId,admission,"RecheckIssue",issue.Id);
             if(collaboration.RunId!=candidate.Id || collaboration.SourceSha256!=request.CandidateSourceSha256 ||
@@ -121,7 +152,7 @@ public sealed class IssueVerificationStore(TaskStore tasks)
         var challenge=issue.Challenges.LastOrDefault();
         if(candidate.Id==request.OriginalRunId)
         {
-            if(challenge is null || !issue.LatestReview) throw new StoreFailure("INVALID_STATE");
+            if(!reconsideration&&(challenge is null || !issue.LatestReview)) throw new StoreFailure("INVALID_STATE");
         }
         else if(issue.RepairCycleId is null || TaskStore.Scalar(db,tx,"""
             SELECT id FROM repair_cycles WHERE id=@id AND task_id=@task
@@ -165,7 +196,7 @@ public sealed class IssueVerificationStore(TaskStore tasks)
                 AND sha256=@sha AND status='Approved'
             """,("@task",taskId),("@version",candidate.SpecificationVersion),("@sha",candidate.SpecificationSha256))
             ??throw new StoreFailure("SPECIFICATION_CONFLICT");
-        return new(request,issue,candidate,before,after,plan,architecture,task.Objective,spec,challenge?.MessageId,recovery,companions);
+        return new(request,issue,candidate,before,after,plan,architecture,task.Objective,spec,challenge?.MessageId,recovery,companions,reconsideration);
     }
 
     // Same logical action, exact source/evidence/approval/model binding. The
@@ -298,7 +329,7 @@ public sealed class IssueVerificationStore(TaskStore tasks)
         var original=TaskStore.Scalar(db,tx,"""
             SELECT rc.base_run_id FROM engineering_collaboration_repairs l JOIN repair_cycles rc ON rc.id=l.cycle_id
             WHERE l.task_id=@task AND l.child_id=@id AND rc.engineering_run_id=@run
-            """,("@task",job.TaskId),("@id",job.Id),("@run",job.RunId))??throw new StoreFailure("INVALID_STATE");
+            """,("@task",job.TaskId),("@id",job.Id),("@run",job.RunId))??job.RunId;
         var (_,action)=RequireAction(db,tx,job.TaskId,admission,new(original,issueId,job.RunId,job.SourceSha256));
         if(action.State is not ("Ready" or "Interrupted") || action.Attempts>=2)
             throw new StoreFailure("RECHECK_ATTEMPTS_UNAVAILABLE");
@@ -314,7 +345,7 @@ public sealed class IssueVerificationStore(TaskStore tasks)
         var original=TaskStore.Scalar(db,tx,"""
             SELECT rc.base_run_id FROM engineering_collaboration_repairs l JOIN repair_cycles rc ON rc.id=l.cycle_id
             WHERE l.task_id=@task AND l.child_id=@id AND rc.engineering_run_id=@run
-            """,("@task",job.TaskId),("@id",job.Id),("@run",job.RunId))??throw new StoreFailure("INVALID_STATE");
+            """,("@task",job.TaskId),("@id",job.Id),("@run",job.RunId))??job.RunId;
         var input=Prepare(db,tx,job.TaskId,new(original,step.IssueId,job.RunId,job.SourceSha256),
             admission,completedCheckpoint:true);
         var model=AgentRoleModelSettings.Resolve(db,tx,job.TaskId,input.Issue.Origin,input.Plan.Model);
@@ -353,13 +384,16 @@ public sealed class IssueVerificationStore(TaskStore tasks)
             });
             if(a is null)throw Reject("RECHECK_JSON_SCHEMA");
             if(a.Outcome is not ("ResolvedByStaticEvidence" or "StillPresent" or
-                "InsufficientEvidence" or "ChallengeSupported"))throw Reject("RECHECK_OUTCOME");
+                "InsufficientEvidence" or "ChallengeSupported" or "FindingNotSupported"))throw Reject("RECHECK_OUTCOME");
             if(a.Rationale is null)throw Reject("RECHECK_RATIONALE_MISSING");
             if(a.Rationale.Trim().Length<12)throw Reject("RECHECK_RATIONALE_TOO_SHORT");
             if(a.Rationale.Trim().Length>1500)throw Reject("RECHECK_RATIONALE_TOO_LONG");
             if(a.Rationale.Any(char.IsControl))throw Reject("RECHECK_RATIONALE_CONTROL");
             var same=input.Candidate.Id==input.Request.OriginalRunId;
-            if((same && a.Outcome=="ResolvedByStaticEvidence") || (!same && a.Outcome=="ChallengeSupported"))
+            if(a.Outcome=="FindingNotSupported"&&(!same||!input.PriorLeadReconsideration||
+                input.Before.Sha256!=input.After.Sha256))throw Reject("RECHECK_OUTCOME_CONTEXT");
+            if((same && a.Outcome=="ResolvedByStaticEvidence") || (!same && a.Outcome=="ChallengeSupported") ||
+                (input.PriorLeadReconsideration&&a.Outcome=="ChallengeSupported"))
                 throw Reject("RECHECK_OUTCOME_CONTEXT");
             if(a.Outcome=="ChallengeSupported")
             {
@@ -408,7 +442,8 @@ public sealed class IssueVerificationStore(TaskStore tasks)
         if(fresh.Issue.Id!=input.Issue.Id || fresh.Issue.Origin!=agentId ||
             fresh.After.Sha256!=input.After.Sha256 || fresh.Before.Sha256!=input.Before.Sha256 ||
             fresh.ChallengeMessageId!=input.ChallengeMessageId ||
-            Binding(fresh.Issue)!=Binding(input.Issue) || fresh.RecoveryTarget!=input.RecoveryTarget)
+            Binding(fresh.Issue)!=Binding(input.Issue) || fresh.RecoveryTarget!=input.RecoveryTarget ||
+            fresh.PriorLeadReconsideration!=input.PriorLeadReconsideration)
             throw new StoreFailure("SOURCE_CHANGED");
         if(admission is not null)
         {
@@ -564,7 +599,15 @@ public sealed class MafEngineeringIssueVerifier(IMafChatClientFactory? factory=n
             carriage return, tab or other control characters, even escaped in JSON.
             Cite a short meaningful verbatim fragment of the actual candidate line.
             Do not include host line labels, ellipses, paraphrases or original-file evidence.
-            """+(explicitArchitectureNull?
+            """+(input.PriorLeadReconsideration?
+                "\nThis is an independent reassessment of a historical Lead finding on unchanged source. "+
+                "Additional permitted outcome: FindingNotSupported, only when the actual source and approved requirements "+
+                "positively contradict the original blocking claim or establish that it is merely an optional improvement with no material consequence. "+
+                "Cite the exact source line and give a concrete explanation addressing the original claim. "+
+                "Do not withdraw a real security risk, correctness defect, or uncertain claim; return StillPresent or InsufficientEvidence instead. "+
+                "If cross-file context or runtime evidence is needed, return InsufficientEvidence. No claim of repair, execution or functional verification. "+
+                "For this reassessment only, architectureChoiceSha256 must be null; ChallengeSupported and ResolvedByStaticEvidence are not allowed.":"")+
+                (explicitArchitectureNull?
                 "\nFor StillPresent, InsufficientEvidence and ResolvedByStaticEvidence, architectureChoiceSha256 MUST be JSON null. "+
                 "Do not copy an architecture digest for any of these three outcomes. "+
                 "Only ChallengeSupported can cite an architecture digest, and only for unchanged source with an existing challenge."
