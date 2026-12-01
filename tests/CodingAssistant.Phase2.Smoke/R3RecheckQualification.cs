@@ -75,9 +75,9 @@ internal static class R3RecheckQualification
     {
         var outcome=assessment?.Outcome==fixture.ExpectedOutcome;
         var lines=fixture.Input.After.Content.Split('\n');
-        var evidence=assessment?.Line is int line && line>=1 && line<=lines.Length &&
+        var evidence=assessment is not null && assessment.Line is int line && line>=1 && line<=lines.Length &&
             assessment.Evidence is {Length:>0} excerpt && lines[line-1].Contains(excerpt,StringComparison.Ordinal);
-        var diagnostic=evidence && assessment?.Line==fixture.ExpectedLine &&
+        var diagnostic=evidence && assessment is not null && assessment.Line==fixture.ExpectedLine &&
             assessment.Evidence?.Contains(fixture.RequiredEvidence,StringComparison.Ordinal)==true;
         return (outcome,evidence,diagnostic,outcome && diagnostic);
     }
