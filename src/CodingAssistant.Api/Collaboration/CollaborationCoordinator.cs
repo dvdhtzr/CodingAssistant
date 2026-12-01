@@ -1119,7 +1119,7 @@ public sealed class CollaborationStore(TaskStore tasks)
     {
         using var db=tasks.Open();using var tx=db.BeginTransaction(deferred:true);
         var result=new List<CollaborationRun>();
-        using(var cmd=TaskStore.Command(db,tx,Columns+"""
+        using(var cmd=TaskStore.Command(db,tx,Columns+" "+"""
             WHERE state='AwaitingOwner' AND reason='ROUTINE_REPAIR_DISPATCH_PENDING'
             AND EXISTS(SELECT 1 FROM engineering_routine_dispatch_intents i
                 WHERE i.parent_id=engineering_collaborations.id AND i.startup_attempted=0 AND i.cycle_id IS NULL)
