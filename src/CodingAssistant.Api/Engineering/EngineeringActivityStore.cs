@@ -109,6 +109,7 @@ public sealed class EngineeringActivityStore(TaskStore tasks)
         "IssueStaticRecheckRecorded" => ("Engineering","Independent finding recheck recorded; no functional tests executed"),
         "IssueStaticRecheckRetryScheduled" => ("Diagnostics","Host scheduled remaining independent recheck attempt"),
         "IssueStaticRecheckStartupResumed" => ("Diagnostics","Host resumed exact interrupted independent recheck after startup"),
+        "RoutineRepairStartupResumed" => ("Diagnostics","Host resumed exact pending delegated repair dispatch at startup"),
         "RepairRequested" => ("Team","Agent requested repair; not authorized by message"),
         "CompletionRequested" => ("Team","Agent requested completion assessment"),
         _ => null
