@@ -86,3 +86,8 @@ Initial capability-v1 console: qwen3.5:9b four HTTP 200, all schema/answer check
 ## R3.2 nullable and optional schema follow-up
 
 Full capability-v1 and production interview reports confirmed exact digests, revisions, two production sends and four direct sends, all HTTP 200 and stop. First direct request load 3.1986 s, first production interview load 3.2079 s. Native schema did not prevent premature source generation suggestion in production readiness reply; retain R4 boundary case. Add separate nullable-v1 suite without modifying original fixtures. It compares JSON/schema on interview readiness with omitted choice and recheck union fields (concrete evidence and insufficient evidence). Schema validity separate from expected answer, no claim of full production contract or semantic proof. Self-test now 21 checks; run once. Then `.\Test-OllamaCapability.ps1 -Suite nullable-v1 -Model 'qwen3.5:9b'` and same suite for qwen2.5-coder:14b and qwen3.6:35b-a3b, six requests each, sequential with other inference idle. Keep all reports, no automatic schema promotion. Owner validation pending. Production transport self-test marker (10) not separately supplied; run once if not already run.
+
+
+## R3.3 screening increment
+
+See [R3_REPEATABILITY_PROTOCOL.md](R3_REPEATABILITY_PROTOCOL.md) for frozen candidate combinations, bounded batches and exit assessment. No production code change. Complete the pending 21/10 model-free markers and run batch A1 first; preserve all reports.
