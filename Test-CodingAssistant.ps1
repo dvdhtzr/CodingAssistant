@@ -6,7 +6,10 @@ param(
     [Parameter(ParameterSetName='Quick', Mandatory=$true)][switch]$Quick,
     [Parameter(ParameterSetName='Changed', Mandatory=$true)][switch]$Changed,
     [Parameter(ParameterSetName='Changed')][string]$Base = 'HEAD^',
-    [switch]$StrictVersions
+    [switch]$StrictVersions,
+    # Advisory style/lint report (dotnet format, ESLint, Prettier, ruff).
+    # Findings are reported as ADVISORY and never change the outcome.
+    [switch]$Style
 )
 
 $ErrorActionPreference = 'Stop'
@@ -36,9 +39,10 @@ function Invoke-Native {
 }
 
 function Add-Check {
-    param([string]$Name, [scriptblock]$Action)
+    param([string]$Name, [scriptblock]$Action, [switch]$Advisory)
     $results.Add([pscustomobject]@{
         Name=$Name; Status='NOT_RUN'; Seconds=0; Error=$null; Action=$Action
+        Advisory=[bool]$Advisory
     })
 }
 
@@ -203,6 +207,37 @@ try {
             Invoke-Native 'dotnet.exe' @('build','--configuration','Release','src/CodingAssistant.Api/CodingAssistant.Api.csproj')
         }
     }
+    if ($Style) {
+        # Advisory only (issue #244): reports the style baseline that the
+        # Phase 1 cleanup works down. Read-only; nothing is reformatted.
+        Add-Check -Advisory 'Style: dotnet format (verify only)' {
+            $problems = @()
+            foreach ($project in @(
+        'src/CodingAssistant.Api/CodingAssistant.Api.csproj',
+        'tests/CodingAssistant.Api.Smoke/CodingAssistant.Api.Smoke.csproj',
+        'tests/CodingAssistant.CodeAtlas.Smoke/CodingAssistant.CodeAtlas.Smoke.csproj',
+        'tests/CodingAssistant.Phase2.Smoke/CodingAssistant.Phase2.Smoke.csproj'
+            )) {
+                & dotnet.exe format $project --verify-no-changes --severity warn
+                if ($LASTEXITCODE -ne 0) { $problems += $project }
+            }
+            if ($problems.Count -gt 0) { throw ('Formatting differences in: ' + ($problems -join ', ')) }
+        }
+        Add-Check -Advisory 'Style: ESLint' {
+            Push-Location -LiteralPath $web
+            try { Invoke-Native 'npm.cmd' @('run','lint') } finally { Pop-Location }
+        }
+        Add-Check -Advisory 'Style: Prettier (check only)' {
+            Push-Location -LiteralPath $web
+            try { Invoke-Native 'npm.cmd' @('run','format:check') } finally { Pop-Location }
+        }
+        Add-Check -Advisory 'Style: ruff (Python)' {
+            if (!(Get-Command ruff.exe -ErrorAction SilentlyContinue)) {
+                throw 'ruff is not installed; install it with: python.exe -m pip install --user ruff'
+            }
+            Invoke-Native 'ruff.exe' @('check','tools','tests','infra')
+        }
+    }
 
     foreach ($check in $results) {
         $watch = [Diagnostics.Stopwatch]::StartNew()
@@ -211,10 +246,16 @@ try {
             & $check.Action
             $check.Status = 'PASS'
         } catch {
-            $check.Status = 'FAIL'
             $check.Error = $_.Exception.Message
-            $failed = $true
-            Write-Host $check.Error -ForegroundColor Red
+            if ($check.Advisory) {
+                # Style findings are informational and never fail validation.
+                $check.Status = 'ADVISORY'
+                Write-Host $check.Error -ForegroundColor Yellow
+            } else {
+                $check.Status = 'FAIL'
+                $failed = $true
+                Write-Host $check.Error -ForegroundColor Red
+            }
         } finally {
             $check.Seconds = [Math]::Round($watch.Elapsed.TotalSeconds,2)
         }
@@ -243,7 +284,7 @@ try {
         $summary = [pscustomobject]@{
             Mode=$mode; EffectiveSuite=$effective; Commit=$commit; EndCommit=$endCommit
             CleanCommitEvidence=$unchanged; Outcome=$outcome; StartedUtc=$start.ToString('O')
-            CIVersionsMatch=$ciVersionsMatch; StrictVersions=[bool]$StrictVersions
+            CIVersionsMatch=$ciVersionsMatch; StrictVersions=[bool]$StrictVersions; Style=[bool]$Style
             ToolVersions=[pscustomobject]@{Node=$nodeVersion; Python=$pythonVersion; DotNet=$dotnetVersion}
             Seconds=[Math]::Round(([DateTimeOffset]::UtcNow-$start).TotalSeconds,2)
             Checks=@($results | Select-Object Name,Status,Seconds,Error)

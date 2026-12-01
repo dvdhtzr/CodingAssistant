@@ -19,6 +19,11 @@ installation may require network access.
 .\Test-CodingAssistant.ps1 -Changed -Base origin/main
 ```
 
+Add `-Style` to any mode for an advisory style report (`dotnet format`
+verify, ESLint, Prettier check, and `ruff check` when ruff is installed). Style
+findings show as `ADVISORY` and never change the outcome or exit code. See
+[code conventions](architecture/CODE_CONVENTIONS.md).
+
 Default is Full. If local PowerShell execution policy blocks the script, use
 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Test-CodingAssistant.ps1 -Full`
 for that process only; do not change machine-wide policy.
