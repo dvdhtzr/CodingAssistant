@@ -12,7 +12,7 @@ internal static class R2RecheckSmoke
         var elapsed=Stopwatch.StartNew();
         var checks=0;
         foreach(var scenario in new[]{"manual","auto-success","auto-exhausted","auto-terminal",
-            "startup-success","startup-cancelled","startup-exhausted","startup-stale","startup-revoked","startup-limit","startup-committed","classification-atomic"})
+            "startup-success","startup-cancelled","startup-exhausted","startup-stale","startup-revoked","startup-limit","startup-committed","classification-atomic","proposal-atomic"})
             checks+=await RunScenarioAsync(scenario);
         Console.WriteLine($"R2 RECHECK FOCUSED PASS | {checks} checks | {elapsed.Elapsed.TotalSeconds:F2}s");
         return checks;
@@ -202,11 +202,59 @@ internal static class R2RecheckSmoke
                 return checks;
             }
             _=collaboration.RecordObservedDecision(taskId,parent.Id,classification,observed);
-            var repairStep=collaboration.Record(taskId,parent.Id,new CollaborationDecision(
-                "RequestOwnerRepair","Request exact scoped repair for the confirmed finding.",issue.Id));
-            var proposal=proposals.Propose(taskId,new(null,issue.References.Last().ReviewId),
-                new(parent.Id,repairStep.Sequence),issue.Id);
-            collaboration.Finish(taskId,parent.Id,"AwaitingOwner","EXACT_REPAIR_APPROVAL_REQUIRED");
+            var repairDecision=new CollaborationDecision(
+                "RequestOwnerRepair","Request exact scoped repair for the confirmed finding.",issue.Id);
+            var repairObserved=collaboration.Prepare(taskId,parent.Id);
+            if(scenario=="proposal-atomic")
+            {
+                using(var db=tasks.Open())
+                    TaskStore.Execute(db,null,"""
+                        CREATE TRIGGER fixture_proposal_checkpoint_failure
+                        BEFORE UPDATE OF state ON engineering_collaborations
+                        WHEN NEW.state='AwaitingOwner'
+                        BEGIN SELECT RAISE(ABORT,'fixture proposal checkpoint failure'); END
+                        """);
+                try
+                {
+                    collaboration.RecordObservedDecision(taskId,parent.Id,repairDecision,repairObserved);
+                    throw new Exception("Expected injected proposal checkpoint failure");
+                }
+                catch(SqliteException error){Check(error.SqliteErrorCode==19,"injected final checkpoint failure");}
+                Check(proposals.Latest(taskId) is null && cycles.Latest(taskId) is null,
+                    "failed checkpoint commits no proposal or repair authority");
+                var rollback=collaboration.Get(taskId,parent.Id);
+                Check(rollback.Job.State=="Running" && rollback.Steps.All(x=>x.Action!="RequestOwnerRepair"),
+                    "failed checkpoint leaves no orphan step");
+                using(var db=tasks.Open())
+                {
+                    Check(TaskStore.Scalar(db,null,"""
+                        SELECT CAST(COUNT(*) AS TEXT) FROM engineering_agent_communications
+                        WHERE task_id=@task AND kind='RepairRequested'
+                        """,("@task",taskId))=="0","failed checkpoint rolls back team message");
+                    TaskStore.Execute(db,null,"DROP TRIGGER fixture_proposal_checkpoint_failure");
+                }
+                var exact=collaboration.RecordObservedDecision(taskId,parent.Id,repairDecision,repairObserved);
+                var saved=proposals.Latest(taskId)!;
+                var waiting=collaboration.Get(taskId,parent.Id);
+                Check(saved.Id==exact.ReferenceId && waiting.Job.State=="AwaitingOwner" &&
+                    waiting.Job.Reason=="EXACT_REPAIR_APPROVAL_REQUIRED" &&
+                    waiting.Steps.Last().ReferenceId==saved.Id,"proposal and owner gate commit atomically");
+                Check(cycles.Latest(taskId) is null && engineering.Latest(taskId)!.Job.Id==original.Id,
+                    "proposal does not authorize a new source run");
+                collaboration.Recover();
+                var restart=collaboration.Get(taskId,parent.Id);
+                Check(restart.Job.State=="AwaitingOwner" && restart.Steps.Last().ReferenceId==saved.Id &&
+                    proposals.Latest(taskId)!.Id==saved.Id && collaboration.ReadStartupRechecks().Items.Count==0,
+                    "restart preserves owner approval boundary and exact proposal");
+                Reject(()=>collaboration.RecordObservedDecision(taskId,parent.Id,repairDecision,repairObserved),"INVALID_STATE");
+                Check(proposals.Propose(taskId,new(null,issue.References.Last().ReviewId)).Id==saved.Id,
+                    "direct proposal reuse returns same immutable receipt");
+                Console.WriteLine($"R2 scenario {scenario}: PASS {checks} checks");
+                return checks;
+            }
+            var repairStep=collaboration.RecordObservedDecision(taskId,parent.Id,repairDecision,repairObserved);
+            var proposal=proposals.Latest(taskId)!;
+            if(proposal.Id!=repairStep.ReferenceId)throw new Exception("Missing atomic repair proposal receipt");
             new RepairTriageStore(tasks).Classify(taskId,proposal.Id,new ClassifyRepairFindingRequest(
                 "app.js",0,"ImplementationDefect","Owner confirms the exact fixture source defect."));
             var cycle=cycles.Start(taskId,new StartRepairCycleRequest(proposal.Id,"REPAIR "+proposal.SourceSha256,
