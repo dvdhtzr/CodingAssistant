@@ -85,7 +85,8 @@ public sealed partial class SkillReviewStore
             if (answers >= InterviewStore.ModelDrivenAnswerLimit ||
                 (last == 0 && ownerMessage is not null) ||
                 (last > 0 && messages[^1].Role != "assistant") ||
-                (session is not null && session.Value.Model != model))
+                (AgentRoleModelSettings.IsFixed(db,tx) ? model!=AgentRoleModelSettings.FixedModel("ProductOwner") :
+                    session is not null && session.Value.Model != model))
                 throw new StoreFailure("STALE_INTERVIEW");
             if (last > 0)
                 messages.Add(new InterviewMessage(last + 1, "owner",

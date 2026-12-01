@@ -53,6 +53,33 @@ public sealed class AgentRoleModelSettings(TaskStore tasks)
         }
     }
 
+    // Production hosts lock new work to the owner-approved roster. Existing
+    // preference rows remain historical data and never override a locked roster.
+    internal void LockAssignments()
+    {
+        using var db=tasks.Open();
+        TaskStore.Execute(db,null,"""
+            CREATE TABLE IF NOT EXISTS fixed_agent_model_policy (id INTEGER PRIMARY KEY CHECK(id=1));
+            INSERT OR IGNORE INTO fixed_agent_model_policy(id) VALUES(1);
+            """);
+    }
+
+    internal static bool IsFixed(SqliteConnection db,SqliteTransaction? tx)
+        =>TaskStore.Scalar(db,tx,"SELECT name FROM sqlite_master WHERE type='table' AND name='fixed_agent_model_policy'") is not null;
+
+    internal bool IsFixed()
+    {
+        using var db=tasks.Open();
+        return IsFixed(db,null);
+    }
+
+    public static string FixedModel(string role) => role switch {
+        "ProductOwner" or "SolutionArchitect" or "TechnicalLead" or "LeadSoftwareEngineer" => PreferredReviewer,
+        "SoftwareEngineer" => PreferredCoder,
+        "QaEngineer" => PreferredQa,
+        _ => throw new StoreFailure("INVALID_AGENT_ROLE")
+    };
+
     private static void ValidateRole(string role)
     {
         if (!Configurable.Contains(role, StringComparer.Ordinal))
@@ -85,6 +112,7 @@ public sealed class AgentRoleModelSettings(TaskStore tasks)
         ValidateRole(role);
         if (!LocalOllamaModelCatalog.ValidLocalName(inherited))
             throw new StoreFailure("INVALID_INPUT");
+        if(IsFixed(db,tx))return FixedModel(role);
         var selected = TaskStore.Scalar(db, tx, """
             SELECT model FROM agent_role_models
             WHERE task_id=@task AND agent_id=@role
@@ -99,6 +127,8 @@ public sealed class AgentRoleModelSettings(TaskStore tasks)
             throw new StoreFailure("INVALID_INPUT");
         _ = tasks.GetTask(taskId);
         using var db = tasks.Open();
+        if(IsFixed(db,null))return new[]{"ProductOwner"}.Concat(Configurable)
+            .Select(role=>new AgentRoleModelSelection(role,FixedModel(role),false,"Fixed team policy")).ToArray();
         var selections = new List<AgentRoleModelSelection> {
             new("ProductOwner", interviewModel ?? inherited, false,
                 interviewModel is null ? "Default for Product Discovery" :
@@ -128,6 +158,7 @@ public sealed class AgentRoleModelSettings(TaskStore tasks)
         _ = tasks.GetTask(taskId);
         using var db = tasks.Open();
         using var tx = db.BeginTransaction();
+        if(IsFixed(db,tx))throw new StoreFailure("MODEL_ASSIGNMENTS_FIXED");
         if (model is null)
             TaskStore.Execute(db, tx, """
                 DELETE FROM agent_role_models

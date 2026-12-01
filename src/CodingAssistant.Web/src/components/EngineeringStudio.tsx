@@ -5,7 +5,7 @@ import { EngineeringActivityFeed } from './EngineeringActivityFeed';
 import { LeadReviewPanel, type LeadReviewSnapshot } from './LeadReviewPanel';
 import { CollaborationPanel, type CollaborationSnapshot } from './CollaborationPanel';
 import { StudioLiveActivity } from './StudioLiveActivity';
-import { AgentRoleModels, type AgentRoleSelection } from './AgentRoleModels';
+import type { AgentRoleSelection } from './AgentRoleModels';
 import { studioAgentPresence, studioRecordedActivity } from '../lib/StudioPresence';
 import { api, type TaskItem } from '../lib/api';
 import type { AgentIdentity } from './AgentIdentityPanel';
@@ -102,11 +102,9 @@ export function EngineeringStudio({ token, task, onTeam, active = true }: {
   const [teamError, setTeamError] = useState(false);
   const [decisionError, setDecisionError] = useState(false);
   const [selectedStage, setSelectedStage] = useState<JourneyId>('discovery');
-  const [roleModelsOpen, setRoleModelsOpen] = useState(false);
-  const [models, setModels] = useState<AgentRoleSelection[] | null>(null);
+   const [models, setModels] = useState<AgentRoleSelection[] | null>(null);
   const [modelsFailed, setModelsFailed] = useState(false);
-  const [modelVersion, setModelVersion] = useState(0);
-  const [inspectedAgentId, setInspectedAgentId] = useState<string | null>(null);
+   const [inspectedAgentId, setInspectedAgentId] = useState<string | null>(null);
   const [sideView, setSideView] = useState<'attention' | 'activity' | 'specialist' | 'delivery'>('attention');
   const [request, setRequest] = useState<{ stage: JourneyId; revision: number } | null>(null);
   const canvasRef = useRef<HTMLElement | null>(null);
@@ -119,12 +117,7 @@ export function EngineeringStudio({ token, task, onTeam, active = true }: {
     // down a previous stage, and never change the document's scroll position.
     if (canvasRef.current) canvasRef.current.scrollTop = 0;
   }, []);
-  const openRoleModels = useCallback(() => {
-    setDetailed(true);
-    setRoleModelsOpen(true);
-    if (canvasRef.current) canvasRef.current.scrollTop = 0;
-  }, []);
-  useEffect(() => {
+   useEffect(() => {
     // Also covers stage transitions initiated INSIDE the original work forms
     // (e.g. owner approval), without reacting to polling or status refreshes.
     if (canvasRef.current) canvasRef.current.scrollTop = 0;
@@ -156,7 +149,7 @@ export function EngineeringStudio({ token, task, onTeam, active = true }: {
     void load();
     const interval = window.setInterval(() => void load(), 15000);
     return () => { closed = true; window.clearInterval(interval); };
-  }, [token, task.id, modelVersion]);
+  }, [token, task.id]);
 
   useEffect(() => {
     let closed = false;
@@ -352,13 +345,8 @@ export function EngineeringStudio({ token, task, onTeam, active = true }: {
             'Choose a specialist or work stage. All progress comes from saved records.'}</p>
       </div>
       <div className="ca-studio-header-actions">
-        <button type="button" className="outline" onClick={()=>{setDetailed(false);setRoleModelsOpen(false);}}>Back to project overview</button>
-        <button type="button" className="outline ca-studio-model-button"
-          aria-expanded={roleModelsOpen} aria-controls="ca-studio-model-panel"
-          onClick={() => roleModelsOpen ? setRoleModelsOpen(false) : openRoleModels()}>
-          {roleModelsOpen ? 'Hide team models' : 'Assign team models'}
-        </button>
-        <span className={'ca-studio-run-state' + (activeLead || activeQa || activeEngineer || coordinating ? ' is-working' : '')}>
+        <button type="button" className="outline" onClick={()=>setDetailed(false)}>Back to project overview</button>
+         <span className={'ca-studio-run-state' + (activeLead || activeQa || activeEngineer || coordinating ? ' is-working' : '')}>
           <span aria-hidden="true" className="ca-studio-state-dot" />{working}
         </span>
       </div>
@@ -369,8 +357,7 @@ export function EngineeringStudio({ token, task, onTeam, active = true }: {
       <aside className="ca-studio-people" role="complementary" aria-label="Engineering team">
         <div className="ca-studio-rail-heading">
           <span className="ca-studio-eyebrow">YOUR TEAM</span>
-          <button type="button" className="ca-studio-rail-models"
-            onClick={openRoleModels}>Models</button>
+ 
         </div>
         {teamError && <p role="status" className="ca-studio-muted">
           Team refresh unavailable. Previously saved evidence remains visible.</p>}
@@ -423,12 +410,7 @@ export function EngineeringStudio({ token, task, onTeam, active = true }: {
       </aside>
       <section ref={canvasRef} className="ca-studio-canvas"
         aria-label="Focused engineering work">
-        {roleModelsOpen && <div id="ca-studio-model-panel">
-          <AgentRoleModels token={token} taskId={task.id}
-            onClose={() => setRoleModelsOpen(false)}
-            onSaved={() => setModelVersion(value => value + 1)} />
-        </div>}
-        <InterviewStudio token={token} task={task}
+         <InterviewStudio token={token} task={task}
           studioCanvas focusRequest={request} onStageSelected={setSelectedStage} />
       </section>
       <aside className="ca-studio-context" role="complementary"
@@ -546,9 +528,7 @@ export function EngineeringStudio({ token, task, onTeam, active = true }: {
               <button type="button" className="ca-studio-text-action"
                 onClick={() => { if (stages[inspected.agent.id])
                   navigate(stages[inspected.agent.id]); }}>Open role work</button>
-              {inspected.agent.id !== 'ProductOwner' &&
-                <button type="button" className="ca-studio-text-action"
-                  onClick={openRoleModels}>Change model</button>}
+ 
             </div>
             <div className="ca-studio-specialist-activity">
               <span className="ca-studio-eyebrow">SPECIALIST RECORDS</span>

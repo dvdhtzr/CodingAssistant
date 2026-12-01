@@ -239,10 +239,10 @@ public sealed class InterviewStore(TaskStore tasks)
                 messages[^1].Role != "assistant")) ||
             messages.Count(x => x.Role == "owner") >= MaxOwnerAnswers)
             throw new StoreFailure("STALE_INTERVIEW");
-        var model = existing?.Model ?? input.Model;
+        var fixedPolicy=AgentRoleModelSettings.IsFixed(db,tx);
+        var model = fixedPolicy ? AgentRoleModelSettings.FixedModel("ProductOwner") : existing?.Model ?? input.Model;
         if (!LocalInterviewModel.AllowedModel(model) ||
-            existing is not null && input.Model is not null &&
-                existing.Value.Model != input.Model)
+            input.Model is not null && input.Model!=model)
             throw new StoreFailure("INVALID_MODEL");
         var utc = DateTimeOffset.UtcNow.ToString("O");
         if (existing is null)
@@ -301,7 +301,10 @@ public sealed class InterviewStore(TaskStore tasks)
         if (current != expectedSequence || session is null ||
             !messages.Any(x => x.Role == "owner"))
             throw new StoreFailure("STALE_INTERVIEW");
-        var selectedModel = model ?? session.Value.Model;
+        var selectedModel = AgentRoleModelSettings.IsFixed(db,tx)
+            ? AgentRoleModelSettings.FixedModel("ProductOwner") : model ?? session.Value.Model;
+        if(AgentRoleModelSettings.IsFixed(db,tx)&&model is not null&&model!=selectedModel)
+            throw new StoreFailure("INVALID_MODEL");
         var prior = LastSpec(db, tx, taskId);
         var version = (prior?.Version ?? 0) + 1;
         var sha = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(

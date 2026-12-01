@@ -2165,7 +2165,7 @@ try
     var settings = new ApiSettings(root, Token, "http://127.0.0.1:0");
     app = ApiHost.Build([], settings, projectModelOverride: boundModel,
         interviewModelOverride: new Phase2RejectUnexpectedInterview(),
-        catalogOverride: new Phase2Catalog(),
+        catalogOverride: new Phase2Catalog(), fixtureModelAssignments:true,
         architectureAdvisorOverride: new Phase2Advisor(),
         implementationPlannerOverride: leadModel,
         engineeringModelOverride: softwareModel,
@@ -2360,7 +2360,7 @@ try
 
     app = ApiHost.Build([], settings, projectModelOverride: boundModel,
         interviewModelOverride: new Phase2RejectUnexpectedInterview(),
-        catalogOverride: new Phase2Catalog(),
+        catalogOverride: new Phase2Catalog(), fixtureModelAssignments:true,
         architectureAdvisorOverride: new Phase2Advisor(),
         implementationPlannerOverride: leadModel,
         engineeringModelOverride: softwareModel,

@@ -59,7 +59,8 @@ public static class ApiHost
         IEngineeringIssueVerifier? issueVerifierOverride = null,
         ICollaborationLead? collaborationLeadOverride=null,
         IRootCauseInvestigator? rootCauseInvestigatorOverride=null,
-        IRootCauseReviewer? rootCauseReviewerOverride=null)
+        IRootCauseReviewer? rootCauseReviewerOverride=null,
+        bool fixtureModelAssignments=false)
     {
         settings ??= ApiSettings.FromEnvironment();
         if (!OwnerTokenPattern.IsMatch(settings.OwnerToken))
@@ -85,6 +86,15 @@ public static class ApiHost
         new EvaluationExecutionAuthorizationStore(store).Recover();
         var roleModels = new AgentRoleModelSettings(store);
         roleModels.Initialize();
+        // Only explicit injected-catalog test hosts may retain the historical
+        // fixture assignment contract. No environment setting or UI switch.
+        // A production database cannot be reopened in that fixture mode.
+        if(fixtureModelAssignments)
+        {
+            if(catalogOverride is null || catalogOverride is LocalOllamaModelCatalog || roleModels.IsFixed())
+                throw new InvalidOperationException("Fixture model assignments require an unlocked test database and injected catalog.");
+        }
+        else roleModels.LockAssignments();
         var runs = new RunStore(store);
         runs.Initialize();
         var executions = new ExecutionStore(store);
@@ -396,6 +406,7 @@ public static class ApiHost
              AgentRoleModelSettings settings, InterviewStore interview,
              IOllamaModelCatalog catalog, CancellationToken cancellation) =>
                 SafeAsync(async () => {
+                    if(!fixtureModelAssignments)throw new StoreFailure("MODEL_ASSIGNMENTS_FIXED");
                     // Saving an explicit choice requires that exact model to be
                     // downloaded locally; never install or silently substitute.
                     if (request.Model is not null) {
@@ -506,11 +517,11 @@ public static class ApiHost
                     snapshot.Messages.Count(x => x.Role == "owner") >=
                     InterviewStore.MaxOwnerAnswers)
                     throw new StoreFailure("STALE_INTERVIEW");
-                var selected = snapshot.Model ?? input.Model ??
-                    LocalInterviewModel.DefaultModel;
+                var selected = fixtureModelAssignments
+                    ? snapshot.Model ?? input.Model ?? LocalInterviewModel.DefaultModel
+                    : AgentRoleModelSettings.FixedModel("ProductOwner");
                 if (!LocalInterviewModel.AllowedModel(selected) ||
-                    snapshot.Model is not null && input.Model is not null &&
-                    snapshot.Model != input.Model)
+                    input.Model is not null && input.Model!=selected)
                     throw new StoreFailure("INVALID_MODEL");
                 if (snapshot.LastSequence == 0 && input.Message is not null)
                     throw new StoreFailure("INVALID_INPUT");
@@ -568,10 +579,12 @@ public static class ApiHost
                     !snapshot.Messages.Any(x => x.Role == "owner") ||
                     snapshot.Model is null)
                     throw new StoreFailure("STALE_INTERVIEW");
-                // The interview's pinned model remains unchanged. A separate,
-                // explicitly selected installed local model may draft the spec.
-                var selectedModel = input.Model ?? snapshot.Model;
-                if (!LocalInterviewModel.AllowedModel(selectedModel))
+                // New production work uses the fixed role; prior interview and
+                // specification records keep their historical model identities.
+                var selectedModel = fixtureModelAssignments ? input.Model ?? snapshot.Model :
+                    AgentRoleModelSettings.FixedModel("ProductOwner");
+                if (!LocalInterviewModel.AllowedModel(selectedModel) ||
+                    !fixtureModelAssignments && input.Model is not null && input.Model!=selectedModel)
                     throw new StoreFailure("INVALID_MODEL");
                 var localNames = await catalog.ListAsync(cancellation);
                 if (!localNames.Contains(selectedModel, StringComparer.Ordinal))
@@ -1346,7 +1359,7 @@ public static class ApiHost
                 "REPAIR_SCOPE_TOO_LARGE" or "REPAIR_SCOPE_VIOLATION" or
                 "REPAIR_NO_CHANGE" or
             "BUILD_BUSY" or "BUILD_NOT_COMPLETE" or
-                "STALE_INTERVIEW" or "SPECIFICATION_CONFLICT" or
+                "MODEL_ASSIGNMENTS_FIXED" or "STALE_INTERVIEW" or "SPECIFICATION_CONFLICT" or
                 "ARCHITECTURE_NOT_READY" or "ARCHITECTURE_CONFLICT" or
                 "ARCHITECTURE_PLAN_CONFLICT" or
                 "STALE_DECISION" or "STALE_IMPLEMENTATION_PLAN" or

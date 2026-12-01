@@ -58,7 +58,7 @@ internal static class R4TeamSmoke
             var boundLead=new SpecBoundLead();
             app=ApiHost.Build([],new ApiSettings(root,Token,"http://127.0.0.1:0"),
                 projectModelOverride:new Phase2DraftModel(),interviewModelOverride:new Phase2RejectUnexpectedInterview(),
-                catalogOverride:new Phase2Catalog(),architectureAdvisorOverride:new Phase2Advisor(),
+                catalogOverride:new Phase2Catalog(),fixtureModelAssignments:true,architectureAdvisorOverride:new Phase2Advisor(),
                 implementationPlannerOverride:planner,engineeringModelOverride:softwareModel,qaReviewerOverride:qaModel,
                 leadReviewerOverride:leadModel,issueVerifierOverride:verifier,
                 collaborationLeadOverride:boundLead,sourceSmokeOverride:new AetSmokeFixture());
@@ -71,30 +71,29 @@ internal static class R4TeamSmoke
                 {BaseAddress=new Uri(address),DefaultRequestHeaders={Authorization=new AuthenticationHeaderValue("Bearer",Token)},
                  Timeout=TimeSpan.FromSeconds(20)};
             var tasks=new TaskStore(root);var interviews=new InterviewStore(tasks);
-            using(var catalog=await client.GetAsync("/api/models"))
-            using(var catalogBody=await Body(catalog))
-                Check(catalog.StatusCode==HttpStatusCode.OK &&
-                    catalogBody.RootElement.GetProperty("defaultProductOwnerModel").GetString()=="qwen3.5:9b",
-                    "catalog advertises recommended Product Owner default");
-            var defaultTask=tasks.CreateTask(new CreateTaskRequest("Default model fixture","Inspect model defaults without inference",Guid.NewGuid().ToString("N")));
-            using(var selections=await client.GetAsync("/api/tasks/"+defaultTask.Id+"/agent-models"))
-            using(var selectionsBody=await Body(selections))
+
+            var fixedRoot=Path.Combine(root,"fixed-policy");
+            var fixedTasks=new TaskStore(fixedRoot);
+            var fixedSettings=new AgentRoleModelSettings(fixedTasks);
+            fixedSettings.Initialize();
+            var defaultTask=fixedTasks.CreateTask(new CreateTaskRequest("Fixed model fixture","Inspect model defaults without inference",Guid.NewGuid().ToString("N")));
+            fixedSettings.Set(defaultTask.Id,"LeadSoftwareEngineer","qwen3-coder:30b","qwen3.5:4b");
+            fixedSettings.LockAssignments();
+            var actual=fixedSettings.Read(defaultTask.Id,"qwen3.5:4b","qwen3.5:4b").ToDictionary(x=>x.Role,x=>x.Model);
+            Check(actual.Count==6&&actual["ProductOwner"]=="qwen3.5:9b"&&actual["SolutionArchitect"]=="qwen3.5:9b"&&actual["TechnicalLead"]=="qwen3.5:9b"&&
+                actual["SoftwareEngineer"]=="qwen2.5-coder:14b"&&actual["LeadSoftwareEngineer"]=="qwen3.5:9b"&&actual["QaEngineer"]=="qwen3.6:35b-a3b",
+                "fixed roster ignores historical interview and model preferences");
+            Check(fixedSettings.Resolve(defaultTask.Id,"LeadSoftwareEngineer","qwen3.5:4b")=="qwen3.5:9b",
+                "existing project override cannot change fixed reviewer");
+            Check(fixedSettings.Resolve(defaultTask.Id,"TechnicalLead","qwen3.5:4b")=="qwen3.5:9b",
+                "older specification cannot change fixed Technical Lead");
+            try
             {
-                var actual=selectionsBody.RootElement.GetProperty("agents").EnumerateArray()
-                    .ToDictionary(x=>x.GetProperty("role").GetString()!,x=>x.GetProperty("model").GetString());
-                Check(actual.Count==6 && actual["ProductOwner"]=="qwen3.5:9b" &&
-                    actual["SolutionArchitect"]=="qwen3.5:9b" && actual["TechnicalLead"]=="qwen3.5:9b" &&
-                    actual["SoftwareEngineer"]=="qwen2.5-coder:14b" &&
-                    actual["LeadSoftwareEngineer"]=="qwen3.5:9b" && actual["QaEngineer"]=="qwen3.6:35b-a3b",
-                    "all six new-project defaults match screened candidates");
+                fixedSettings.Set(defaultTask.Id,"QaEngineer","qwen3.5:4b","qwen3.5:4b");
+                Check(false,"fixed model mutation rejected");
             }
-            var defaultSettings=new AgentRoleModelSettings(tasks);
-            defaultSettings.Set(defaultTask.Id,"LeadSoftwareEngineer","qwen3.5:4b","qwen3.5:9b");
-            Check(defaultSettings.Resolve(defaultTask.Id,"LeadSoftwareEngineer","qwen3.5:9b")=="qwen3.5:4b",
-                "explicit persisted override wins over recommended default");
-            defaultSettings.Set(defaultTask.Id,"LeadSoftwareEngineer",null,"qwen3.5:9b");
-            Check(defaultSettings.Resolve(defaultTask.Id,"LeadSoftwareEngineer","qwen3.5:9b")=="qwen3.5:9b",
-                "reset restores screened lead default");
+            catch(StoreFailure e)when(e.Code=="MODEL_ASSIGNMENTS_FIXED")
+            {Check(true,"fixed model mutation rejected");}
             var decisionStore=new ArchitectureDecisionStore(tasks);
             var engineeringStore=new EngineeringRunStore(tasks,new ImplementationPlanStore(tasks,interviews));
             var aetCollabStore=new CollaborationStore(tasks);

@@ -69,7 +69,7 @@ internal static class R2RecheckSmoke
                 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","http://127.0.0.1:0"),
                 projectModelOverride:new Phase2DraftModel(),
                 interviewModelOverride:new Phase2RejectUnexpectedInterview(),
-                catalogOverride:new Phase2Catalog(),
+                catalogOverride:new Phase2Catalog(),fixtureModelAssignments:true,
                 architectureAdvisorOverride:new Phase2Advisor(),
                 implementationPlannerOverride:new Phase2TechnicalLeadPlanner(),
                 engineeringModelOverride:routineScenario?routineEngineer:new Phase4EngineeringModel(),

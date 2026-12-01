@@ -76,7 +76,7 @@ export default function App() {
   const [resultChecked, setResultChecked] = useState(false);
   const [resultError, setResultError] = useState(false);
   const [htmlArtifact, setHtmlArtifact] = useState<HtmlArtifact | null>(null);
-  const [htmlModel, setHtmlModel] = useState('qwen3.5:4b');
+ 
   const [htmlStart, setHtmlStart] = useState(0);
   const [newTitle, setNewTitle] = useState('');
   const [newObjective, setNewObjective] = useState('');
@@ -543,18 +543,11 @@ export default function App() {
             because the model cannot run commands or edit your repository.
             The generated HTML is saved privately and shown as source code.</p>
           <div className="actions">
-            <label>Local model
-              <select value={htmlModel} onChange={e => setHtmlModel(e.target.value)}
-                disabled={isBusy}>
-                <option value="qwen3.5:4b">Qwen 3.5 4B (existing)</option>
-                <option value="qwen2.5-coder:3b">Qwen 2.5 Coder 3B (if installed)</option>
-              </select>
-            </label>
-            <button className="primary" disabled={isBusy}
+             <button className="primary" disabled={isBusy}
               onClick={() => void action('html-generate', async () => {
                 setHtmlStart(Date.now());
                 const artifact = await api<HtmlArtifact>(
-                  token, `/api/tasks/${taskId}/html`, { model: htmlModel });
+                  token, `/api/tasks/${taskId}/html`, {});
                 setHtmlArtifact(artifact);
               })}>
               {busy === 'html-generate' ? 'Generating on the Dell…' :
@@ -564,7 +557,7 @@ export default function App() {
           {busy === 'html-generate' && <div className="activity" role="status">
             <div className="activity-heading">
               <span className="activity-dot" aria-hidden="true" />
-              <strong>Waiting for local {htmlModel}</strong>
+              <strong>Waiting for the local HTML utility</strong>
               <span className="pill">{elapsed((clock - htmlStart) / 1000)}</span>
             </div>
             <div className="activity-track" aria-hidden="true">

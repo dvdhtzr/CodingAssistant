@@ -84,9 +84,7 @@ export function InterviewStudio({ token, task, studioCanvas = false,
   onStageSelected?: (stage: JourneyId) => void;
 }) {
   const [snapshot, setSnapshot] = useState<InterviewSnapshot | null>(null);
-  const [chosenModel, setChosenModel] = useState('');
-  // Explicit drafting choice; never silently switch the saved interview model.
-  const [draftModel, setDraftModel] = useState('');
+  const [productOwnerModel,setProductOwnerModel]=useState('');
   const [installedModels, setInstalledModels] = useState<string[]>([]);
   const [modelsLoading, setModelsLoading] = useState(true);
   const [modelsError, setModelsError] = useState('');
@@ -165,17 +163,12 @@ export function InterviewStudio({ token, task, studioCanvas = false,
     setSnapshot(null);
     setError('');
     setApproveChecked(false);
-    setChosenModel('');
-    setDraftModel('');
+    setProductOwnerModel('');
     void api<InterviewSnapshot>(token, `/api/tasks/${task.id}/interview`)
       .then(data => {
         if (!cancelled) {
           setSnapshot(data);
-          if (data.model) {
-            setChosenModel(data.model);
-            setDraftModel(data.model);
-          }
-        }
+         }
       })
       .catch(() => { if (!cancelled) setError('Unable to load the saved Product Owner conversation.'); });
     return () => { cancelled = true; };
@@ -191,9 +184,7 @@ export function InterviewStudio({ token, task, studioCanvas = false,
       .then(data => {
         if (cancelled) return;
         setInstalledModels(data.models);
-        // Select the advertised default, never replace an explicit or pinned choice.
-        setChosenModel(previous => previous || data.defaultProductOwnerModel || '');
-        setDraftModel(previous => previous || data.defaultProductOwnerModel || '');
+        setProductOwnerModel(data.defaultProductOwnerModel??'');
       })
       .catch(() => {
         if (cancelled) return;
@@ -229,8 +220,7 @@ export function InterviewStudio({ token, task, studioCanvas = false,
     try {
       const updated = await work();
       setSnapshot(updated);
-      if(operation==='start'&&updated.model)setDraftModel(updated.model);
-      setApproveChecked(false);
+       setApproveChecked(false);
       if (operation === 'approve') {
         manuallySelected.current = true;
         // Honor a deliberate collapse while the approval request was in flight.
@@ -241,15 +231,15 @@ export function InterviewStudio({ token, task, studioCanvas = false,
       setError(code.includes('STALE_INTERVIEW')
         ? 'Your Product Owner conversation changed elsewhere. Reload the page to review it before continuing.'
         : code.includes('MODEL_NOT_INSTALLED')
-          ? 'That local model is not installed. Select an installed Ollama model.'
+          ? 'The required local model is not installed. Install it in Ollama and refresh.'
           : code.includes('LOCAL_MODEL_UNAVAILABLE')
             ? 'The local model is unavailable or timed out. Your saved answers are unchanged; retry.'
             : code.includes('MODEL_THINKING_ONLY')
-              ? 'The selected Ollama model returned internal reasoning but no finished specification. Nothing was saved. Choose a different installed instruct or coding model from the selector below.'
+              ? 'The selected Ollama model returned internal reasoning but no finished specification. Nothing was saved. Retry the configured local model.'
             : code.includes('MODEL_OUTPUT_TRUNCATED')
-              ? 'Ollama stopped before completing the specification. Nothing was saved. Try again, or use a model with more available context.'
+              ? 'Ollama stopped before completing the specification. Nothing was saved. Retry the configured local model.'
               : code.includes('MODEL_OUTPUT_REJECTED')
-                ? 'Ollama returned no usable specification text, even after a recovery attempt. Nothing was saved. Retry or try another installed model.'
+                ? 'Ollama returned no usable specification text, even after a recovery attempt. Nothing was saved. Retry the configured local model.'
               : code.includes('INVALID_INPUT') && operation === 'draft'
                 ? 'The saved interview could not be processed. Your answers remain saved. Please report this error.'
                 : 'Could not complete this step: ' + code);
@@ -408,15 +398,7 @@ export function InterviewStudio({ token, task, studioCanvas = false,
       {!snapshot.lastSequence && <div className="interview-start">
         <p>Your Product Owner will ask relevant questions about <em>your</em> project.
           Questions adapt to your answers, without a rigid questionnaire or demo task.</p>
-        <label>Installed local Ollama model
-          <select value={chosenModel}
-            disabled={!!busy || modelsLoading || installedModels.length === 0}
-            onChange={event => setChosenModel(event.target.value)}>
-            <option value="">Select a downloaded model</option>
-            {chosenModel&&!installedModels.includes(chosenModel)&&<option value={chosenModel} disabled>{chosenModel} (not installed)</option>}
-            {installedModels.map(model => <option key={model} value={model}>{model}</option>)}
-          </select>
-        </label>
+        <p className="hint">Product Owner uses <strong>{productOwnerModel||'the configured local model'}</strong>.</p>
         <button type="button" className="outline" disabled={modelsLoading || !!busy}
           onClick={() => setModelRefresh(previous => previous + 1)}>
           {modelsLoading ? 'Checking Ollama…' : 'Refresh installed models'}
@@ -425,13 +407,13 @@ export function InterviewStudio({ token, task, studioCanvas = false,
         {!modelsLoading && !modelsError && installedModels.length === 0 &&
           <p className="hint">No downloaded local models found. Install a chat-capable model
             in Ollama and refresh this list.</p>}
-        <p className="hint">The recommended Product Owner model is preselected. Override it if needed.
-          Missing models block new work; no automatic substitution.</p>
+        {!modelsLoading&&!modelsError&&productOwnerModel&&!installedModels.includes(productOwnerModel)&&
+          <p role="alert">Required local model {productOwnerModel} is not installed. Install it in Ollama and refresh. No substitute will be used.</p>}
         <button className="primary"
-          disabled={!!busy || modelsLoading || !chosenModel || !installedModels.includes(chosenModel)}
+          disabled={!!busy || modelsLoading || !productOwnerModel || !installedModels.includes(productOwnerModel)}
           onClick={() => void submit('start', () =>
             api<InterviewSnapshot>(token, `/api/tasks/${task.id}/interview/turn`, {
-              expectedSequence: 0, model: chosenModel, ...selectedSkill('turn'),
+              expectedSequence: 0, ...selectedSkill('turn'),
             }))}>
           Begin Product Owner conversation
         </button>
@@ -439,7 +421,7 @@ export function InterviewStudio({ token, task, studioCanvas = false,
 
       {!!snapshot.lastSequence && <>
         <ConversationWorkroom messages={snapshot.messages} />
-        <p className="hint">Model: {snapshot.model} · {ownerAnswers} answer(s) recorded.
+        <p className="hint">Original interview model: {snapshot.model} · {ownerAnswers} answer(s) recorded.
           {snapshot.readyForSpecification
             ? ' The Product Owner believes there is enough information to draft a specification.'
             : ' Continue discussing requirements, or draft a first specification when you are ready.'}
@@ -468,8 +450,7 @@ export function InterviewStudio({ token, task, studioCanvas = false,
             token, `/api/tasks/${task.id}/interview/turn`, {
               expectedSequence: snapshot.lastSequence,
               message,
-              model: snapshot.model,
-              ...(ownerAnswers < MODEL_DRIVEN_ANSWER_LIMIT ? selectedSkill('turn') : {}),
+               ...(ownerAnswers < MODEL_DRIVEN_ANSWER_LIMIT ? selectedSkill('turn') : {}),
             }))} />}
         {ownerAnswers >= MAX_OWNER_ANSWERS &&
           <InterviewCompletionNotice ownerAnswers={ownerAnswers}
@@ -489,15 +470,7 @@ export function InterviewStudio({ token, task, studioCanvas = false,
           application template. You control when to draft and approve it.</p>
         <SpecificationDraftFeedback error={error} drafting={busy === 'draft'} />
         <div className="spec-draft-model-controls">
-          <label htmlFor="spec-draft-model">Local model for this specification
-            <select id="spec-draft-model" value={draftModel}
-              disabled={!!busy || modelsLoading}
-              onChange={event => setDraftModel(event.target.value)}>
-              <option value="">Select an installed model</option>
-              {draftModel&&!installedModels.includes(draftModel)&&<option value={draftModel} disabled>{draftModel} (not installed)</option>}
-              {installedModels.map(name => <option key={name} value={name}>{name}</option>)}
-            </select>
-          </label>
+          <p className="hint">Product Owner uses {productOwnerModel||'the configured local model'}.</p>
           <button type="button" className="outline" disabled={!!busy || modelsLoading}
             onClick={() => setModelRefresh(value => value + 1)}>
             {modelsLoading ? 'Checking Ollama…' : 'Refresh models'}
@@ -509,19 +482,15 @@ export function InterviewStudio({ token, task, studioCanvas = false,
             onChange={event => setSkillOperation(event.target.checked ? 'draft' : '')} />
           Use reviewed requirements-discovery skill for this specification draft only
         </label>}
-        {draftModel === 'qwen3:30b' && <p className="hint" role="status">
-          This Qwen 3 model can continue reasoning without producing a finished
-          answer, even with thinking disabled. For more reliable specification
-          drafting, choose an installed instruct or coding model above.
-          Your recorded Product Owner interview will not change.
-        </p>}
+        {!modelsLoading&&!modelsError&&productOwnerModel&&!installedModels.includes(productOwnerModel)&&
+          <p role="alert">Required local model {productOwnerModel} is not installed. Install it and refresh.</p>}
         <button type="button"
           disabled={!!busy || ownerAnswers < 1 || modelsLoading ||
-            !installedModels.includes(draftModel)}
+            !installedModels.includes(productOwnerModel)}
           onClick={() => void submit('draft', () => api<InterviewSnapshot>(
             token, `/api/tasks/${task.id}/interview/specification`, {
               expectedSequence: snapshot.lastSequence,
-              model: draftModel, ...selectedSkill('draft'),
+              ...selectedSkill('draft'),
             }))}>
           {busy === 'draft' ? 'Drafting specification…' :
             spec ? 'Revise specification from discussion' : 'Draft detailed specification'}

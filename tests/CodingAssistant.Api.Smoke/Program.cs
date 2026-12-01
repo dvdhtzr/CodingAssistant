@@ -69,7 +69,7 @@ async Task<HttpClient> Start(ApiSettings settings, Action<WebApplication> saveAp
     IOllamaModelCatalog? catalog = null)
 {
     var app = ApiHost.Build([], settings, runner, htmlGenerator, interviewModel,
-                            projectModel, catalog ?? new SmokeOllamaModelCatalog());
+                            projectModel, catalog ?? new SmokeOllamaModelCatalog(), fixtureModelAssignments:true);
     Check(!app.Services.GetRequiredService<ILoggerFactory>()
         .CreateLogger("Microsoft.AspNetCore.Hosting.Diagnostics")
         .IsEnabled(LogLevel.Information),

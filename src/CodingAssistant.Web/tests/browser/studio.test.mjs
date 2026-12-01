@@ -254,51 +254,23 @@ test('studio prioritizes real QA, keeps prior failed repair separate, and expose
   } finally { await page.close(); }
 });
 
-test('owner can assign independent local models without initiating or modifying agent runs', async () => {
-  const page = await browser.newPage({ viewport: { width: 1500, height: 900 } });
-  const writes = [];
+
+test('team model identities are read-only and no model selection controls remain', async () => {
+  const page=await browser.newPage({viewport:{width:1500,height:900}});
+  const writes=[];
   try {
     await mockApi(page);
-    page.on('request', request => {
-      if (request.method() === 'POST' &&
-          new URL(request.url()).pathname.startsWith('/api/tasks/'))
-        writes.push(new URL(request.url()).pathname);
-    });
-    await page.goto(baseUrl + '/tests/browser/studio.html');
+    page.on('request',request=>{if(request.method()==='POST'&&new URL(request.url()).pathname.startsWith('/api/tasks/'))writes.push(request.url());});
+    await page.goto(baseUrl+'/tests/browser/studio.html');
     await page.getByRole('button',{name:'Inspect workspaces'}).click();
-    const show = page.getByRole('button', { name: 'Assign team models' });
-    await show.click();
-    const controls = page.getByRole('region', {
-      name: 'Per-agent local model assignments',
-    });
-    const qaSelect = controls.getByRole('combobox', { name: 'QA Engineer model' });
-    await qaSelect.waitFor();
-    const engineerSelect = controls.getByRole('combobox', {
-      name: 'Software Engineer model',
-    });
-    assert.equal(await qaSelect.inputValue(), '__default__');
-    assert.equal(await engineerSelect.inputValue(), '__default__');
-    await qaSelect.selectOption('qwen3-coder:30b');
-    await controls.getByText('QA Engineer will use qwen3-coder:30b').waitFor();
-    assert.equal(await qaSelect.inputValue(), 'qwen3-coder:30b');
-    assert.equal(await engineerSelect.inputValue(), '__default__',
-      'selecting a QA model must not change the Software Engineer model');
-    // The running QA model stays pinned to its saved run, while the new-work
-    // assignment changes independently in its inspector.
-    const qaPresence = page.locator('aside.ca-studio-people')
-      .getByRole('button', { name: /QA Engineer/ });
-    assert.match(await qaPresence.textContent(), /Running · qwen3-coder:30b/);
-    await qaPresence.click();
-    await page.locator('.ca-studio-specialist-facts > strong').first()
-      .getByText('qwen3-coder:30b', { exact: true }).waitFor();
-    assert.deepEqual(writes, ['/api/tasks/' + id + '/agent-models/QaEngineer'],
-      'model selection writes only the specific preference; never starts a run');
-    await controls.getByRole('button', { name: 'Close models' }).click();
-    assert.equal(await controls.count(), 0);
-    assert.equal(await page.getByRole('region', {
-      name: 'AI Engineering Studio',
-    }).count(), 1);
-  } finally { await page.close(); }
+    const qa=page.locator('aside.ca-studio-people').getByRole('button',{name:/QA Engineer/});
+    await qa.waitFor();
+    await qa.click();
+    assert.equal(await page.getByRole('button',{name:'Assign team models'}).count(),0);
+    assert.equal(await page.getByRole('button',{name:'Change model'}).count(),0);
+    assert.equal(await page.getByRole('combobox',{name:'QA Engineer model'}).count(),0);
+    assert.deepEqual(writes,[]);
+  } finally {await page.close();}
 });
 
 test('roster exposes model and saved status; agent selection opens actual specialist detail', async () => {
