@@ -721,6 +721,20 @@ internal static class R2RecheckSmoke
             }
             Reject(()=>new CollaborationStore(changedChallenge).Resume(taskId,child.Id,request),"RECHECK_BINDING_CHANGED");
 
+            var changedSource=Copy("source-binding");
+            using(var db=changedSource.Open())
+                TaskStore.Execute(db,null,"""
+                    UPDATE engineering_run_files SET sha256=@sha WHERE run_id=@run AND path='app.js'
+                    """,("@sha",new string('0',64)),("@run",candidate.Job.Id));
+            Reject(()=>new CollaborationStore(changedSource).Resume(taskId,child.Id,request),"SOURCE_CHANGED");
+
+            var changedPlan=Copy("plan-binding");
+            using(var db=changedPlan.Open())
+                TaskStore.Execute(db,null,"""
+                    UPDATE implementation_plans SET plan_sha256=@sha WHERE task_id=@task AND revision=@rev
+                    """,("@sha",new string('0',64)),("@task",taskId),("@rev",plan.Revision));
+            Reject(()=>new CollaborationStore(changedPlan).Resume(taskId,child.Id,request),"STALE_DELEGATION_POLICY");
+
             var changedPolicy=Copy("policy-binding");
             using(var db=changedPolicy.Open())
                 TaskStore.Execute(db,null,"""
