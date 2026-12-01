@@ -21,7 +21,7 @@ public sealed record CollaborationInput(string Objective,CollaborationRun Job,
     IReadOnlyList<string> AllowedActions,IReadOnlyList<EngineeringIssue> Issues,
     IReadOnlyList<CollaborationStep> Steps,RepairProgressReport? RepairProgress=null,
     IReadOnlyList<EngineeringIssue>? RecheckCandidates=null,RootCauseRepairTarget? RecoveryTarget=null,
-    bool RecoveryRecheckRequired=false,string? ApprovedSpecification=null);
+    bool RecoveryRecheckRequired=false,string? ApprovedSpecification=null,bool FixedRoster=false);
 public sealed record CollaborationAdmission(string JobId,int Sequence);
 internal sealed record StartupRecheckCandidate(CollaborationRun Job,int Sequence,string ReviewerModel);
 internal sealed record StartupRecheckCandidates(IReadOnlyList<StartupRecheckCandidate> Items);
@@ -950,7 +950,7 @@ public sealed class CollaborationStore(TaskStore tasks)
               ON p.task_id=s.task_id AND p.specification_version=s.version AND p.specification_sha256=s.sha256
             WHERE p.task_id=@task AND p.plan_sha256=@plan AND p.status='Approved' AND s.status='Approved'
             """,("@task",job.TaskId),("@plan",job.PlanSha256))??throw new StoreFailure("STALE_APPROVALS");
-        return new(task.Objective,job,actions,latestIssues,Steps(db,tx,job.Id),progress,recheckCandidates,recoveryTarget,recoveryRecheckRequired,approvedSpec);
+        return new(task.Objective,job,actions,latestIssues,Steps(db,tx,job.Id),progress,recheckCandidates,recoveryTarget,recoveryRecheckRequired,approvedSpec,AgentRoleModelSettings.IsFixed(db,tx));
     }
     public CollaborationInput Prepare(string taskId,string id)
     {
@@ -983,7 +983,7 @@ public sealed class CollaborationStore(TaskStore tasks)
             return new("ReviewCode","Host-required independent code review of the exact saved source.");
         if(input.AllowedActions.Contains("ReviewAcceptance"))
             return new("ReviewAcceptance","Host-required independent acceptance review of the exact saved source.");
-        if(input.AllowedActions.Contains("AwaitQualifiedVerification"))
+        if(input.FixedRoster&&input.AllowedActions.Contains("AwaitQualifiedVerification"))
             return new("AwaitQualifiedVerification","Host-required stop at the qualified verification gate; no functional pass or delivery is implied.");
         return null;
     }
