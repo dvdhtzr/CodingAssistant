@@ -17,6 +17,28 @@ public sealed class LocalMafChatClient(string model, MafAgentPurpose purpose)
 {
     private static readonly Uri Ollama = new("http://127.0.0.1:11434/");
 
+    // Internal diagnostic observer, unset for ordinary production clients.
+    // Only fixed settings, bounded completion metadata and transport status
+    // are exposed; no prompts, output text, credentials or reasoning.
+    internal Action<LocalMafTransportObservation>? QualificationObserver { get; init; }
+
+    internal static LocalMafCompletionMetadata ReadQualificationMetadata(string payload)
+    {
+        try
+        {
+            using var json=JsonDocument.Parse(payload);
+            var root=json.RootElement;
+            if(root.ValueKind!=JsonValueKind.Object)return new(null,null,null,null,null,null);
+            long? Number(string key)=>root.TryGetProperty(key,out var n)&&
+                n.ValueKind==JsonValueKind.Number&&n.TryGetInt64(out var value)&&value>=0?value:null;
+            var reason=root.TryGetProperty("done_reason",out var done)&&done.ValueKind==JsonValueKind.String
+                ? done.GetString() switch {"stop"=>"stop","length"=>"length",_=>"other"}:null;
+            return new(reason,Number("prompt_eval_count"),Number("eval_count"),Number("load_duration"),
+                Number("total_duration"),Number("eval_duration"));
+        }
+        catch(JsonException){return new(null,null,null,null,null,null);}
+    }
+
     public async Task<ChatResponse> GetResponseAsync(
         IEnumerable<ChatMessage> messages, ChatOptions? options = null,
         CancellationToken cancellationToken = default)
@@ -103,12 +125,19 @@ public sealed class LocalMafChatClient(string model, MafAgentPurpose purpose)
         // The actual transport boundary, not an estimate of model progress.
         using var activity = EngineeringProviderActivity.StartProvider(model,purpose,
             cancellationToken);
+        var diagnostic=QualificationObserver;
+        long? sendStarted=null;
+        int? httpStatus=null;
+        string? transportFailure=null;
+        LocalMafCompletionMetadata? completion=null;
         try
         {
             var observe=activity is not null && purpose==MafAgentPurpose.SoftwareEngineer;
             var before=observe?await ObserveDigestAsync(model,cancellationToken):null;
+            if(diagnostic is not null)sendStarted=System.Diagnostics.Stopwatch.GetTimestamp();
             using var response = await client.SendAsync(request,
                 HttpCompletionOption.ResponseContentRead, cancellationToken);
+            if(diagnostic is not null)httpStatus=(int)response.StatusCode;
             if (response.StatusCode == HttpStatusCode.NotFound)
                 throw new StoreFailure("MODEL_NOT_INSTALLED");
             if (!response.IsSuccessStatusCode)
@@ -116,6 +145,7 @@ public sealed class LocalMafChatClient(string model, MafAgentPurpose purpose)
             var payload = await response.Content.ReadAsStringAsync(cancellationToken);
             if (payload.Length > 130_000)
                 throw new StoreFailure("MODEL_OUTPUT_REJECTED");
+            if(diagnostic is not null)completion=ReadQualificationMetadata(payload);
             try
             {
                 var assistant=ReadAssistantContent(payload,purpose);
@@ -143,12 +173,39 @@ public sealed class LocalMafChatClient(string model, MafAgentPurpose purpose)
         catch (Exception error) when (error is HttpRequestException or TaskCanceledException)
         {
             if (cancellationToken.IsCancellationRequested)
+            {
+                transportFailure="CANCELLED";
                 throw new OperationCanceledException(cancellationToken);
+            }
+            transportFailure="LOCAL_MODEL_UNAVAILABLE";
             throw new StoreFailure("LOCAL_MODEL_UNAVAILABLE");
         }
         catch (JsonException)
         {
+            transportFailure="MODEL_OUTPUT_REJECTED";
             throw new StoreFailure("MODEL_OUTPUT_REJECTED");
+        }
+        catch(StoreFailure error){transportFailure=error.Code;throw;}
+        catch(OperationCanceledException){transportFailure="CANCELLED";throw;}
+        catch(Exception){transportFailure="UNEXPECTED_TRANSPORT_FAILURE";throw;}
+        finally
+        {
+            if(diagnostic is not null && sendStarted is long started)
+            {
+                // A send attempt is not proof of server execution. Report the
+                // observed HTTP response separately. Diagnostic failure must
+                // never replace the original transport result.
+                try
+                {
+                    diagnostic(new LocalMafTransportObservation(model,purpose.ToString(),
+                        format is null?"text":format is string?"json":"schema",
+                        chat.options.temperature,chat.options.num_predict,chat.options.num_ctx,
+                        chat.stream,chat.think,480,httpStatus,
+                        (long)System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+                        transportFailure,completion));
+                }
+                catch(Exception){/* Observational only; no change to inference result. */}
+            }
         }
     }
 
@@ -313,6 +370,12 @@ public sealed class LocalMafChatClient(string model, MafAgentPurpose purpose)
     public void Dispose() { }
 }
 
+internal sealed record LocalMafCompletionMetadata(string? DoneReason,long? PromptTokens,
+    long? CompletionTokens,long? LoadDurationNs,long? TotalDurationNs,long? EvalDurationNs);
+internal sealed record LocalMafTransportObservation(string Model,string Purpose,string Format,
+    double Temperature,int NumPredict,int NumCtx,bool Stream,bool Think,int TimeoutSeconds,
+    int? HttpStatus,long ElapsedMs,string? Failure,LocalMafCompletionMetadata? Completion);
+
 public enum MafAgentPurpose
 {
     Interview,
@@ -333,4 +396,8 @@ public sealed class LocalMafChatClientFactory : IMafChatClientFactory
 {
     public IChatClient Create(string model, MafAgentPurpose purpose) =>
         new LocalMafChatClient(model, purpose);
+
+    internal IChatClient CreateForQualification(string model,MafAgentPurpose purpose,
+        Action<LocalMafTransportObservation> observer)
+        =>new LocalMafChatClient(model,purpose){QualificationObserver=observer};
 }

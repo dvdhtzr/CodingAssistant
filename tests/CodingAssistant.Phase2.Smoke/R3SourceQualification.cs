@@ -11,7 +11,7 @@ internal static partial class R3RecheckQualification
         string? DigestBefore,string? DigestAfter,bool ProvenanceMatched,bool ContractAccepted,
         bool PathMatches,bool CanonicalSourceMatches,bool PreservesUnchangedText,bool OracleCorrect,
         int ClientCalls,int AtlasObservations,long ElapsedMs,string? Failure,EngineeringChangeSet? Changes,
-        IReadOnlyList<EngineeringOutputRejection> Rejections);
+        IReadOnlyList<EngineeringOutputRejection> Rejections,IReadOnlyList<LocalMafTransportObservation> Transport);
 
     private static SourceCase[] SourceCases(string operation,string model)
     {
@@ -127,7 +127,7 @@ internal static partial class R3RecheckQualification
         var judged=JudgeSource(c,changes);
         return new(c.Id,SourceHash(c),trial,before,after,matched,changes is not null,
             judged.Path,judged.Shape,judged.Preserved,judged.Oracle,counted.Calls,observations,
-            clock.ElapsedMilliseconds,failure,changes,rejections.AsReadOnly());
+            clock.ElapsedMilliseconds,failure,changes,rejections.AsReadOnly(),counted.Transport.ToArray());
     }
 
     private static string SourceReply(SourceCase c,bool correct)

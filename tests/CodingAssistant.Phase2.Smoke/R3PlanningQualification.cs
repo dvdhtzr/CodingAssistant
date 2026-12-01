@@ -10,7 +10,7 @@ internal static partial class R3RecheckQualification
     private sealed record PlanningTrial(string FixtureId,string FixtureSha256,int TrialNumber,
         string? DigestBefore,string? DigestAfter,bool ProvenanceMatched,bool ContractAccepted,
         bool ScreeningPassed,string[] MissingCoverage,int ClientCalls,long ElapsedMs,string? Failure,
-        JsonElement? Assessment,IReadOnlyList<MafResponseRejection> Rejections);
+        JsonElement? Assessment,IReadOnlyList<MafResponseRejection> Rejections,IReadOnlyList<LocalMafTransportObservation> Transport);
     private static readonly JsonSerializerOptions PlanningWire=new(){PropertyNamingPolicy=JsonNamingPolicy.CamelCase};
     private static PlanningCase[] PlanningCases(string operation)
     {
@@ -109,7 +109,7 @@ internal static partial class R3RecheckQualification
         if(digest is not null&&!matched)failure??="MODEL_DIGEST_UNCONFIRMED_OR_CHANGED";
         if(token.IsCancellationRequested)failure??=owner.IsCancellationRequested?"CANCELLED":"TRIAL_TIMEOUT";
         return new(c.Id,PlanningHash(c),trial,before,after,matched,assessment is not null,screen.Passed,
-            screen.Missing,counted.Calls,clock.ElapsedMilliseconds,failure,assessment,rejections.AsReadOnly());
+            screen.Missing,counted.Calls,clock.ElapsedMilliseconds,failure,assessment,rejections.AsReadOnly(),counted.Transport.ToArray());
     }
     private static async Task<int> PlanningSelfTestAsync()
     {

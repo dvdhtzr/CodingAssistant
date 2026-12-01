@@ -10,7 +10,7 @@ internal static partial class R3RecheckQualification
     private sealed record CauseTrial(string FixtureId,string FixtureSha256,int TrialNumber,
         string? DigestBefore,string? DigestAfter,bool ProvenanceMatched,bool ContractAccepted,
         bool OracleCorrect,int ClientCalls,long ElapsedMs,string? Failure,JsonElement? Assessment,
-        IReadOnlyList<MafResponseRejection> Rejections);
+        IReadOnlyList<MafResponseRejection> Rejections,IReadOnlyList<LocalMafTransportObservation> Transport);
 
     private static CauseCase[] CauseCases(string model)
     {
@@ -132,7 +132,7 @@ internal static partial class R3RecheckQualification
         if(observeDigest is not null&&!matched)failure??="MODEL_DIGEST_UNCONFIRMED_OR_CHANGED";
         if(token.IsCancellationRequested)failure??=owner.IsCancellationRequested?"CANCELLED":"TRIAL_TIMEOUT";
         return new(c.Id,CauseHash(c),trial,before,after,matched,assessment is not null,
-            oracle,counted.Calls,clock.ElapsedMilliseconds,failure,assessment,rejections.AsReadOnly());
+            oracle,counted.Calls,clock.ElapsedMilliseconds,failure,assessment,rejections.AsReadOnly(),counted.Transport.ToArray());
     }
 
     private static async Task<int> RootCauseSelfTestAsync()

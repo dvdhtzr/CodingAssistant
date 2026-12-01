@@ -10,7 +10,7 @@ internal static partial class R3RecheckQualification
     private sealed record DiscoveryTrial(string FixtureId,string FixtureSha256,int TrialNumber,
         string? DigestBefore,string? DigestAfter,bool ProvenanceMatched,bool ContractAccepted,
         bool ScreeningPassed,bool HostFallback,string[] MissingCoverage,int ClientCalls,long ElapsedMs,
-        string? Failure,JsonElement? Assessment,IReadOnlyList<MafResponseRejection> Rejections);
+        string? Failure,JsonElement? Assessment,IReadOnlyList<MafResponseRejection> Rejections,IReadOnlyList<LocalMafTransportObservation> Transport);
     private static DiscoveryCase[] DiscoveryCases(string operation)
     {
         InterviewMessage[] History(params string[] texts)=>texts.Select((text,i)=>
@@ -107,7 +107,7 @@ internal static partial class R3RecheckQualification
         if(digest is not null&&!matched)failure??="MODEL_DIGEST_UNCONFIRMED_OR_CHANGED";
         if(token.IsCancellationRequested)failure??=owner.IsCancellationRequested?"CANCELLED":"TRIAL_TIMEOUT";
         return new(c.Id,DiscoveryHash(c),trial,before,after,matched,assessment is not null,screening,
-            fallback,missing,counted.Calls,clock.ElapsedMilliseconds,failure,assessment,rejections.AsReadOnly());
+            fallback,missing,counted.Calls,clock.ElapsedMilliseconds,failure,assessment,rejections.AsReadOnly(),counted.Transport.ToArray());
     }
     private static async Task<int> DiscoverySelfTestAsync()
     {

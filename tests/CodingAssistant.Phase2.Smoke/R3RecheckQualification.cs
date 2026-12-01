@@ -21,7 +21,7 @@ internal static partial class R3RecheckQualification
         string? DigestBefore,string? DigestAfter,bool ProvenanceMatched,
         bool ContractAccepted,bool OutcomeCorrect,bool GroundedEvidence,bool DiagnosticEvidence,bool OracleCorrect,
         string? Outcome,string? Evidence,string? Rationale,string? Failure,
-        bool Cancelled,bool TimedOut,int ClientCalls,long ElapsedMs,IReadOnlyList<Attempt> Attempts);
+        bool Cancelled,bool TimedOut,int ClientCalls,long ElapsedMs,IReadOnlyList<Attempt> Attempts,IReadOnlyList<LocalMafTransportObservation> Transport);
 
     private static string Hash(string value)=>Convert.ToHexString(
         SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
@@ -169,7 +169,11 @@ internal static partial class R3RecheckQualification
     {
         internal int Calls {get;private set;}
         internal bool InstructionsSeen {get;private set;}
-        public IChatClient Create(string model,MafAgentPurpose purpose)=>new CountingClient(this,inner.Create(model,purpose));
+        internal List<LocalMafTransportObservation> Transport {get;}=[];
+        public IChatClient Create(string model,MafAgentPurpose purpose)=>new CountingClient(this,
+            inner is LocalMafChatClientFactory local
+                ?local.CreateForQualification(model,purpose,Transport.Add)
+                :inner.Create(model,purpose));
         private sealed class CountingClient(CountingFactory owner,IChatClient client):IChatClient
         {
             public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages,
@@ -231,7 +235,7 @@ internal static partial class R3RecheckQualification
             assessment is not null,verdict.Outcome,verdict.Evidence,verdict.Diagnostic,verdict.Oracle,
             assessment?.Outcome,assessment?.Evidence,assessment?.Rationale,failure,
             ownerToken.IsCancellationRequested,timeout.IsCancellationRequested&&!ownerToken.IsCancellationRequested,
-            counted.Calls,clock.ElapsedMilliseconds,attempts.AsReadOnly());
+            counted.Calls,clock.ElapsedMilliseconds,attempts.AsReadOnly(),counted.Transport.ToArray());
     }
 
     private static async Task<int> SelfTestAsync()
@@ -401,6 +405,7 @@ internal static partial class R3RecheckQualification
     internal static async Task<int> RunAsync(string[] args)
     {
         if(args.SequenceEqual(["self-test"]))return await SelfTestAsync();
+        if(args.SequenceEqual(["transport-self-test"]))return TransportSelfTest();
         if(args.SequenceEqual(["capability-self-test"]))return CapabilitySelfTest();
         if(args.Length>0 && args[0]=="capability-live")return await RunCapabilityAsync(args);
         if(args.SequenceEqual(["discovery-self-test"]))return await DiscoverySelfTestAsync();

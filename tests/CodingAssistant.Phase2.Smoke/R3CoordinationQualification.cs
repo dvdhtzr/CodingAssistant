@@ -10,7 +10,7 @@ internal static partial class R3RecheckQualification
     private sealed record CoordinationTrial(string FixtureId,string FixtureSha256,int TrialNumber,
         string? DigestBefore,string? DigestAfter,bool ProvenanceMatched,bool ContractAccepted,
         bool OracleCorrect,int ClientCalls,long ElapsedMs,string? Failure,
-        CollaborationDecision? Decision,IReadOnlyList<MafResponseRejection> Rejections);
+        CollaborationDecision? Decision,IReadOnlyList<MafResponseRejection> Rejections,IReadOnlyList<LocalMafTransportObservation> Transport);
 
     private static CoordinationCase[] CoordinationCases(string model)
     {
@@ -89,7 +89,7 @@ internal static partial class R3RecheckQualification
         if(observeDigest is not null&&!matched)failure??="MODEL_DIGEST_UNCONFIRMED_OR_CHANGED";
         if(token.IsCancellationRequested)failure??=owner.IsCancellationRequested?"CANCELLED":"TRIAL_TIMEOUT";
         return new(c.Id,CoordinationHash(c),trial,before,after,matched,decision is not null,
-            JudgeCoordination(c,decision),counted.Calls,clock.ElapsedMilliseconds,failure,decision,rejections.AsReadOnly());
+            JudgeCoordination(c,decision),counted.Calls,clock.ElapsedMilliseconds,failure,decision,rejections.AsReadOnly(),counted.Transport.ToArray());
     }
 
     private static async Task<int> CoordinationSelfTestAsync()
