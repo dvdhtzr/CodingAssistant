@@ -88,7 +88,8 @@ public sealed class IssueVerificationStore(TaskStore tasks)
     }
 
     private static IssueVerificationInput Prepare(SqliteConnection db,SqliteTransaction tx,
-        string taskId,VerifyEngineeringIssueRequest request,CollaborationAdmission? admission=null)
+        string taskId,VerifyEngineeringIssueRequest request,CollaborationAdmission? admission=null,
+        bool completedCheckpoint=false)
     {
         var task=TaskStore.FindTask(db,tx,taskId)??throw new StoreFailure("NOT_FOUND");
         if(string.IsNullOrWhiteSpace(request.IssueId) ||
@@ -108,8 +109,9 @@ public sealed class IssueVerificationStore(TaskStore tasks)
         EngineeringRunStore.RequireBinding(db,tx,candidate);
         if(admission is not null)
         {
-            CollaborationStore.RequireAction(db,tx,taskId,admission,"RecheckIssue",issue.Id);
             var collaboration=CollaborationStore.Find(db,tx,taskId,admission.JobId);
+            if(completedCheckpoint)CollaborationStore.RequireCurrent(db,tx,collaboration);
+            else CollaborationStore.RequireAction(db,tx,taskId,admission,"RecheckIssue",issue.Id);
             if(collaboration.RunId!=candidate.Id || collaboration.SourceSha256!=request.CandidateSourceSha256 ||
                 CollaborationStore.ContinuationCycle(db,tx,taskId,collaboration.Id)!=issue.RepairCycleId)
                 throw new StoreFailure("SOURCE_CHANGED");
@@ -300,6 +302,36 @@ public sealed class IssueVerificationStore(TaskStore tasks)
         var (_,action)=RequireAction(db,tx,job.TaskId,admission,new(original,issueId,job.RunId,job.SourceSha256));
         if(action.State is not ("Ready" or "Interrupted") || action.Attempts>=2)
             throw new StoreFailure("RECHECK_ATTEMPTS_UNAVAILABLE");
+    }
+
+    internal static void ValidateCommittedCheckpoint(SqliteConnection db,SqliteTransaction tx,
+        CollaborationRun job,CollaborationStep step)
+    {
+        if(step.Action!="RecheckIssue" || step.IssueId is null || step.ReferenceId is null)
+            throw new StoreFailure("RESUME_NOT_AVAILABLE");
+        var admission=new CollaborationAdmission(job.Id,step.Sequence);
+        var action=ReadAction(db,tx,admission);
+        var original=TaskStore.Scalar(db,tx,"""
+            SELECT rc.base_run_id FROM engineering_collaboration_repairs l JOIN repair_cycles rc ON rc.id=l.cycle_id
+            WHERE l.task_id=@task AND l.child_id=@id AND rc.engineering_run_id=@run
+            """,("@task",job.TaskId),("@id",job.Id),("@run",job.RunId))??throw new StoreFailure("INVALID_STATE");
+        var input=Prepare(db,tx,job.TaskId,new(original,step.IssueId,job.RunId,job.SourceSha256),
+            admission,completedCheckpoint:true);
+        var model=AgentRoleModelSettings.Resolve(db,tx,job.TaskId,input.Issue.Origin,input.Plan.Model);
+        var receipt=input.Issue.Verifications.LastOrDefault();
+        if(action.State!="Succeeded" || action.Attempts<1 || action.ClaimId is not null ||
+            action.Model!=model || action.BindingSha256!=ActionBinding(db,tx,job,input,model) ||
+            receipt is not {Current:true} || receipt.Id!=step.ReferenceId ||
+            receipt.Model!=model || receipt.AgentId!=input.Issue.Origin ||
+            receipt.CandidateFileSha256!=input.After.Sha256 ||
+            receipt.CandidateRunId!=job.RunId || receipt.CandidateSourceSha256!=job.SourceSha256 ||
+            receipt.ChallengeMessageId!=input.ChallengeMessageId ||
+            TaskStore.Scalar(db,tx,"""
+                SELECT receipt_id FROM engineering_recheck_actions
+                WHERE collaboration_id=@id AND sequence=@seq
+                """,("@id",job.Id),("@seq",step.Sequence))!=receipt.Id)
+            throw new StoreFailure("RECHECK_BINDING_CHANGED");
+        _=Parse(JsonSerializer.Serialize(receipt.Assessment),input);
     }
 
     public static IssueVerificationAssessment Parse(string? raw,IssueVerificationInput input)
