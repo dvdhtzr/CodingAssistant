@@ -1308,7 +1308,7 @@ public sealed class CollaborationStore(TaskStore tasks)
 
 public sealed class CollaborationCoordinator(TaskStore tasks,CollaborationStore store,
     ICollaborationLead lead,LeadReviewCoordinator leadReviews,LeadReviewStore leadStore,
-    QaReviewCoordinator qaReviews,QaReviewStore qaStore,RepairProposalStore proposals,RepairCycleStore cycles,
+    QaReviewCoordinator qaReviews,QaReviewStore qaStore,RepairCycleStore cycles,
     AgentRoleModelSettings models,IOllamaModelCatalog catalog,ImplementationPlanStore plans,
     IEngineeringIssueVerifier verifier,IHostApplicationLifetime lifetime,IServiceProvider services)
 {
