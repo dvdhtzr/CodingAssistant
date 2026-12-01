@@ -472,3 +472,8 @@ The configured wire-format regression is model-free, not a native capability pro
 ## R4 first focused continuous team scenario PASS (December 1)
 
 - Owner reports R4 TEAM FOCUSED PASS | 9 checks | 3.78s, focused process 4.68s. Continuous scenario 3.09s, bound authorization, AwaitingVerification:QUALIFIED_VERIFICATION_REQUIRED, two independently reassessed delegated repairs, duplicate approval denied, durable binding and delivery closed. Expected branch def1876b36fd784789c79dc84769043c6b81b965; exact owner HEAD/build duration not included in pasted excerpt. Scripted source-only, no live model or generated execution. Fast feedback objective demonstrated for test runtime only. Next exercise the two existing focused authority negatives together without repeated builds; then move toward live source-only team pilot. Reuse previous R2 recovery evidence; do not resume isolated R3 batches or full regression.
+
+
+## R4 focused authority scenarios PASS (December 1)
+
+- Owner reported R4 TEAM FOCUSED PASS | 15 checks | 1.87s for missing-path and out-of-scope run; out-of-scope scenario 0.75s, Escalated:REPAIR_SCOPE_VIOLATION, duplicate approval denied, durable binding, no candidate source or manual repair approval. Combined marker confirms both selected scenarios completed; missing-path individual lines not supplied. Together with prior continuous 9 checks, 24 checks across two focused runs (shared fixture checks counted per run). No live models or generated execution. Exact local revision not separately printed. Next live source-only pilot, with bounded approvals and observable progress, no comprehensive regression or isolated model repetitions.
