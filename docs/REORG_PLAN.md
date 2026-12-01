@@ -1,7 +1,8 @@
 # Repository Reorganization Plan
 
-Status: **Complete — owner-host QUALIFIED** · Phases A–D executed ·
-Branch: `claude/inspiring-cannon-beid8g`
+Status: **Complete — owner-host QUALIFIED** · Phases A–D executed · merged via PR #232.
+This document is a historical record of that reorganization. For the current repository
+state see [CURRENT_HANDOFF.md](CURRENT_HANDOFF.md).
 
 > **Qualification:** owner ran `Test-CodingAssistant.ps1 -Full` →
 > **WINDOWS_FULL_PASS (144.74s, 2026-11-29)** at reorg tip `fba2074`.

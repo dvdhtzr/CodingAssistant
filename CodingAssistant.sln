@@ -6,6 +6,14 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "CodingAssistant.Api", "src\
 EndProject
 Project("{54A90642-561A-4BB1-A94E-469ADEE60C69}") = "CodingAssistant.Web", "src\CodingAssistant.Web\CodingAssistant.Web.esproj", "{3F85C911-11AC-48E3-988C-A6BF6D12572B}"
 EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{6A3E9C55-2B1D-5E0F-8C1A-0D4F5B7E2A91}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "CodingAssistant.Api.Smoke", "tests\CodingAssistant.Api.Smoke\CodingAssistant.Api.Smoke.csproj", "{93D85429-4D29-5305-9322-FB59DA985E49}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "CodingAssistant.CodeAtlas.Smoke", "tests\CodingAssistant.CodeAtlas.Smoke\CodingAssistant.CodeAtlas.Smoke.csproj", "{47108FD3-1871-5C80-B0CF-54A585E7F0C7}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "CodingAssistant.Phase2.Smoke", "tests\CodingAssistant.Phase2.Smoke\CodingAssistant.Phase2.Smoke.csproj", "{43DF9324-8625-516E-9471-939C8A9EBCFD}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -20,9 +28,26 @@ Global
 		{3F85C911-11AC-48E3-988C-A6BF6D12572B}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{3F85C911-11AC-48E3-988C-A6BF6D12572B}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{3F85C911-11AC-48E3-988C-A6BF6D12572B}.Release|Any CPU.Build.0 = Release|Any CPU
+		{93D85429-4D29-5305-9322-FB59DA985E49}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{93D85429-4D29-5305-9322-FB59DA985E49}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{93D85429-4D29-5305-9322-FB59DA985E49}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{93D85429-4D29-5305-9322-FB59DA985E49}.Release|Any CPU.Build.0 = Release|Any CPU
+		{47108FD3-1871-5C80-B0CF-54A585E7F0C7}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{47108FD3-1871-5C80-B0CF-54A585E7F0C7}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{47108FD3-1871-5C80-B0CF-54A585E7F0C7}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{47108FD3-1871-5C80-B0CF-54A585E7F0C7}.Release|Any CPU.Build.0 = Release|Any CPU
+		{43DF9324-8625-516E-9471-939C8A9EBCFD}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{43DF9324-8625-516E-9471-939C8A9EBCFD}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{43DF9324-8625-516E-9471-939C8A9EBCFD}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{43DF9324-8625-516E-9471-939C8A9EBCFD}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{93D85429-4D29-5305-9322-FB59DA985E49} = {6A3E9C55-2B1D-5E0F-8C1A-0D4F5B7E2A91}
+		{47108FD3-1871-5C80-B0CF-54A585E7F0C7} = {6A3E9C55-2B1D-5E0F-8C1A-0D4F5B7E2A91}
+		{43DF9324-8625-516E-9471-939C8A9EBCFD} = {6A3E9C55-2B1D-5E0F-8C1A-0D4F5B7E2A91}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {C64E974B-66F2-48AF-9920-48C9A27044DE}
