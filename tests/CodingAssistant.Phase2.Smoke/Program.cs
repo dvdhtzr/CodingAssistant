@@ -17,6 +17,11 @@ if(args.Length>0 && args[0]=="--r2-recheck")
     await R2RecheckSmoke.RunAsync(args.Skip(1).ToArray());
     return;
 }
+if(args.Length>0 && args[0]=="--r3-recheck")
+{
+    Environment.ExitCode=await R3RecheckQualification.RunAsync(args.Skip(1).ToArray());
+    return;
+}
 if(args.Length!=0)throw new ArgumentException("Unknown Phase 2 smoke arguments.");
 
 const string Token = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";

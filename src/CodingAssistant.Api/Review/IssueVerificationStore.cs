@@ -526,8 +526,14 @@ public sealed class MafEngineeringIssueVerifier(IMafChatClientFactory? factory=n
         int remainingAttempts,Action beforeAttempt,CancellationToken token)
         =>VerifyCoreAsync(input,model,remainingAttempts,beforeAttempt,token);
 
+    // Qualification observes the same production attempt boundary and sanitized
+    // rejection metadata. It does not admit work or create durable receipts.
+    internal Task<IssueVerificationAssessment> VerifyForQualificationAsync(IssueVerificationInput input,string model,
+        Action beforeAttempt,Action<MafResponseRejection> rejected,CancellationToken token)
+        =>VerifyCoreAsync(input,model,2,beforeAttempt,token,rejected);
+
     private async Task<IssueVerificationAssessment> VerifyCoreAsync(IssueVerificationInput input,string model,
-        int remainingAttempts,Action? beforeAttempt,CancellationToken token)
+        int remainingAttempts,Action? beforeAttempt,CancellationToken token,Action<MafResponseRejection>? observeRejection=null)
     {
         if(remainingAttempts<1 || remainingAttempts>2)throw new StoreFailure("RECHECK_ATTEMPTS_UNAVAILABLE");
         var role=input.Issue.Origin;
@@ -589,8 +595,12 @@ public sealed class MafEngineeringIssueVerifier(IMafChatClientFactory? factory=n
             parse:(raw,context)=>IssueVerificationStore.ParseCore(raw,input,
                 context.SetCategory,context.SetEvidenceLine),
             canRetry:code=>code is ("MODEL_OUTPUT_REJECTED" or "MODEL_OUTPUT_TRUNCATED" or "MODEL_THINKING_ONLY"),
-            onRejected:rejection=>Console.Error.WriteLine(
-                $"Independent finding recheck rejected (attempt {rejection.Attempt}/{rejection.MaximumAttempts}): {rejection.Code}; category={rejection.Category}; phase={rejection.Phase}"),
+            onRejected:rejection=>
+            {
+                Console.Error.WriteLine(
+                    $"Independent finding recheck rejected (attempt {rejection.Attempt}/{rejection.MaximumAttempts}): {rejection.Code}; category={rejection.Category}; phase={rejection.Phase}");
+                observeRejection?.Invoke(rejection);
+            },
             prepareRetry:rejection=>
             {
                 var feedback="Host rejection category: "+rejection.Category+". "+RetryGuidance(rejection.Category)+
