@@ -246,6 +246,7 @@ public static class ApiHost
         new UpfrontTeamAuthorizationStore(store).Recover();
         builder.Services.AddSingleton(collaborationStore);
         builder.Services.AddSingleton(collaborationStore.ReadStartupRechecks());
+        builder.Services.AddSingleton(collaborationStore.ReadStartupRoutineDispatches());
         builder.Services.AddSingleton<ICollaborationLead>(collaborationLeadOverride??new MafCollaborationLead());
         builder.Services.AddSingleton<IRootCauseInvestigator>(rootCauseInvestigatorOverride??new MafRootCauseInvestigator());
         builder.Services.AddSingleton<IRootCauseReviewer>(rootCauseReviewerOverride??new MafRootCauseReviewer());
