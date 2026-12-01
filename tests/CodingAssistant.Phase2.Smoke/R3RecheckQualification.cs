@@ -401,6 +401,8 @@ internal static partial class R3RecheckQualification
     internal static async Task<int> RunAsync(string[] args)
     {
         if(args.SequenceEqual(["self-test"]))return await SelfTestAsync();
+        if(args.SequenceEqual(["root-cause-self-test"]))return await RootCauseSelfTestAsync();
+        if(args.Length>0 && args[0]=="root-cause-live")return await RunRootCauseAsync(args);
         if(args.SequenceEqual(["coordination-self-test"]))return await CoordinationSelfTestAsync();
         if(args.Length>0 && args[0]=="coordination-live")return await RunCoordinationAsync(args);
         if(args.SequenceEqual(["file-review-self-test"]))return await FileReviewSelfTestAsync();

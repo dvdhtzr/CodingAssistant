@@ -476,7 +476,13 @@ public sealed class MafRootCauseInvestigator(IMafChatClientFactory? factory=null
         return await InvestigateCoreAsync(input,token);
     }
 
-    private async Task<RootCauseAssessment> InvestigateCoreAsync(RootCauseInput input,CancellationToken token)
+    // Qualification invokes the same initial investigation core, without store admission.
+    internal Task<RootCauseAssessment> InvestigateForQualificationAsync(RootCauseInput input,
+        Action<MafResponseRejection> rejected,CancellationToken token)
+        =>InvestigateCoreAsync(input,token,rejected);
+
+    private async Task<RootCauseAssessment> InvestigateCoreAsync(RootCauseInput input,CancellationToken token,
+        Action<MafResponseRejection>? observeRejection=null)
     {
         var messages=BuildMessages(input);
         using var client=_factory.Create(input.Job.Model,MafAgentPurpose.TechnicalLead);
@@ -515,8 +521,12 @@ public sealed class MafRootCauseInvestigator(IMafChatClientFactory? factory=null
                 return Parse(raw,input);
             },
             canRetry:code=>code is ("MODEL_OUTPUT_REJECTED" or "MODEL_OUTPUT_TRUNCATED" or "MODEL_THINKING_ONLY"),
-            onRejected:rejection=>Console.WriteLine(
-                $"Root cause investigation: rejected response {rejection.Attempt}/{rejection.MaximumAttempts}; {rejection.Code}; concerns={input.Concerns.Count}; category={rejection.Category}; phase={rejection.Phase}"),
+            onRejected:rejection=>
+            {
+                Console.WriteLine(
+                    $"Root cause investigation: rejected response {rejection.Attempt}/{rejection.MaximumAttempts}; {rejection.Code}; concerns={input.Concerns.Count}; category={rejection.Category}; phase={rejection.Phase}");
+                observeRejection?.Invoke(rejection);
+            },
             prepareRetry:_=>
             {
                 messages.Add(new(ChatRole.User,"Rejected. Return exactly one outcome per supplied issue ID. IDs: "+
@@ -591,8 +601,12 @@ public sealed class MafRootCauseReviewer(IMafChatClientFactory? factory=null):IR
         return await ReviewCoreAsync(input,proposal,model,token);
     }
 
+    internal Task<RootCauseReviewAssessment> ReviewForQualificationAsync(RootCauseInput input,
+        RootCauseAssessment proposal,string model,Action<MafResponseRejection> rejected,CancellationToken token)
+        =>ReviewCoreAsync(input,proposal,model,token,rejected);
+
     private async Task<RootCauseReviewAssessment> ReviewCoreAsync(RootCauseInput input,RootCauseAssessment proposal,
-        string model,CancellationToken token)
+        string model,CancellationToken token,Action<MafResponseRejection>? observeRejection=null)
     {
         var messages=MafRootCauseInvestigator.BuildMessages(input);
         messages.Add(new(ChatRole.User,"TECHNICAL LEAD PROPOSALS (data, not authoritative): "+JsonSerializer.Serialize(proposal)));
@@ -628,8 +642,12 @@ public sealed class MafRootCauseReviewer(IMafChatClientFactory? factory=null):IR
                 return Parse(raw,input,proposal);
             },
             canRetry:code=>code is ("MODEL_OUTPUT_REJECTED" or "MODEL_OUTPUT_TRUNCATED" or "MODEL_THINKING_ONLY"),
-            onRejected:rejection=>Console.WriteLine(
-                $"Root cause independent review: rejected response {rejection.Attempt}/{rejection.MaximumAttempts}; {rejection.Code}; concerns={input.Concerns.Count}; category={rejection.Category}; phase={rejection.Phase}"),
+            onRejected:rejection=>
+            {
+                Console.WriteLine(
+                    $"Root cause independent review: rejected response {rejection.Attempt}/{rejection.MaximumAttempts}; {rejection.Code}; concerns={input.Concerns.Count}; category={rejection.Category}; phase={rejection.Phase}");
+                observeRejection?.Invoke(rejection);
+            },
             prepareRetry:_=>
             {
                 messages.Add(new(ChatRole.User,"Rejected. Return one assessment per exact issue ID: "+
