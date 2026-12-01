@@ -7,15 +7,22 @@ using Microsoft.Data.Sqlite;
 
 internal static class R2RecheckSmoke
 {
-    internal static async Task<int> RunAsync()
+    private static readonly string[] Scenarios=new string[]{"manual","auto-success","auto-exhausted","auto-terminal",
+            "startup-success","startup-cancelled","startup-exhausted","startup-stale","startup-revoked","startup-limit","startup-committed","startup-committed-stale","startup-committed-missing","classification-atomic","proposal-atomic","terminal-escalate","terminal-verification","legacy-classification","legacy-proposal","legacy-terminal",
+            "routine-startup","routine-revoked","routine-stale","routine-cancelled","routine-limit","routine-legacy","routine-admitted"};
+
+    internal static async Task<int> RunAsync(IReadOnlyList<string>? selected=null)
     {
+        var scenarios=selected is {Count:>0}?selected:Scenarios;
+        if(scenarios.Any(s=>!Scenarios.Contains(s,StringComparer.Ordinal)) ||
+            scenarios.Distinct(StringComparer.Ordinal).Count()!=scenarios.Count)
+            throw new ArgumentException("Unknown or duplicate R2 scenario. Available: "+string.Join(", ",Scenarios));
         var elapsed=Stopwatch.StartNew();
         var checks=0;
-        foreach(var scenario in new[]{"manual","auto-success","auto-exhausted","auto-terminal",
-            "startup-success","startup-cancelled","startup-exhausted","startup-stale","startup-revoked","startup-limit","startup-committed","startup-committed-stale","startup-committed-missing","classification-atomic","proposal-atomic","terminal-escalate","terminal-verification","legacy-classification","legacy-proposal","legacy-terminal",
-            "routine-startup","routine-revoked","routine-stale","routine-cancelled","routine-limit","routine-legacy","routine-admitted"})
+        foreach(var scenario in scenarios)
             checks+=await RunScenarioAsync(scenario);
-        Console.WriteLine($"R2 RECHECK FOCUSED PASS | {checks} checks | {elapsed.Elapsed.TotalSeconds:F2}s");
+        var marker=scenarios.Count==Scenarios.Length?"R2 RECHECK FOCUSED PASS":"R2 RECHECK SCENARIO PASS";
+        Console.WriteLine($"{marker} | {checks} checks | {elapsed.Elapsed.TotalSeconds:F2}s");
         return checks;
     }
 
@@ -643,6 +650,10 @@ internal static class R2RecheckSmoke
                 "interrupted action offers only exact resume");
             Reject(()=>collaboration.Resume(taskId,child.Id,request with {SourceSha256=new string('0',64)}),
                 "RESUME_NOT_AVAILABLE");
+            Reject(()=>collaboration.Resume(taskId,child.Id,request with {PlanSha256=new string('0',64)}),
+                "RESUME_NOT_AVAILABLE");
+            Reject(()=>collaboration.Resume(taskId,child.Id,request with {PolicySha256=new string('0',64)}),
+                "RESUME_NOT_AVAILABLE");
             using(var db=tasks.Open())
                 Check(TaskStore.Scalar(db,null,"""
                     SELECT CAST(attempts AS TEXT) FROM engineering_recheck_actions
@@ -657,6 +668,66 @@ internal static class R2RecheckSmoke
                 source.BackupDatabase(destination);
                 return copy;
             }
+            // Mutate only private fault copies; same-source evidence drift
+            // must be rejected before reserving another provider response.
+            var changedIssue=Copy("issue-binding");
+            using(var db=changedIssue.Open())
+                TaskStore.Execute(db,null,"""
+                    UPDATE engineering_issue_decisions SET rationale=@rationale
+                    WHERE task_id=@task AND issue_id=@issue
+                    """,("@rationale","Fault fixture changes the original classification evidence."),
+                    ("@task",taskId),("@issue",issue.Id));
+            Reject(()=>new CollaborationStore(changedIssue).Resume(taskId,child.Id,request),"RECHECK_BINDING_CHANGED");
+
+            var changedReview=Copy("review-binding");
+            using(var db=changedReview.Open())
+            {
+                var oldReview=collaboration.Get(taskId,child.Id).Steps[0].ReferenceId!;
+                var newReview=Guid.NewGuid().ToString("N");
+                var future=DateTimeOffset.UtcNow.AddDays(1).ToString("O");
+                TaskStore.Execute(db,null,"""
+                    INSERT INTO lead_reviews(id,task_id,engineering_run_id,source_sha256,plan_sha256,
+                        model,state,error_code,created_utc,updated_utc)
+                    SELECT @new,task_id,engineering_run_id,source_sha256,plan_sha256,
+                        model,state,error_code,@utc,@utc FROM lead_reviews WHERE id=@old
+                    """,("@new",newReview),("@old",oldReview),("@utc",future));
+                TaskStore.Execute(db,null,"""
+                    INSERT INTO lead_review_files(review_id,path,source_sha256,assessment_json)
+                    SELECT @new,path,source_sha256,assessment_json FROM lead_review_files WHERE review_id=@old
+                    """,("@new",newReview),("@old",oldReview));
+            }
+            Reject(()=>new CollaborationStore(changedReview).Resume(taskId,child.Id,request),"RECHECK_BINDING_CHANGED");
+
+            var changedChallenge=Copy("challenge-binding");
+            using(var db=changedChallenge.Open())
+            {
+                var messageId=Guid.NewGuid().ToString("N");
+                TaskStore.Execute(db,null,"""
+                    INSERT INTO engineering_agent_communications(message_id,task_id,run_id,work_item_id,
+                        assignment_sequence,from_agent,to_agent,kind,summary,depth,plan_sha256,
+                        source_sha256,policy_revision,policy_sha256,created_utc)
+                    SELECT @message,task_id,run_id,work_item_id,assignment_sequence,'SoftwareEngineer',
+                        'TechnicalLead','FindingChallenged','Fixture changes challenge evidence.',0,
+                        plan_sha256,source_sha256,policy_revision,policy_sha256,@utc
+                    FROM engineering_agent_communications
+                    WHERE task_id=@task AND run_id=@run AND kind='RepairRequested' LIMIT 1
+                    """,("@message",messageId),("@task",taskId),("@run",original.Id),
+                    ("@utc",DateTimeOffset.UtcNow.ToString("O")));
+                TaskStore.Execute(db,null,"""
+                    INSERT INTO engineering_issue_challenges(task_id,message_id,issue_id,architecture_choice_sha256)
+                    VALUES(@task,@message,@issue,@choice)
+                    """,("@task",taskId),("@message",messageId),("@issue",issue.Id),
+                    ("@choice",new string('a',64)));
+            }
+            Reject(()=>new CollaborationStore(changedChallenge).Resume(taskId,child.Id,request),"RECHECK_BINDING_CHANGED");
+
+            var changedPolicy=Copy("policy-binding");
+            using(var db=changedPolicy.Open())
+                TaskStore.Execute(db,null,"""
+                    UPDATE engineering_delegation SET policy_sha256=@sha WHERE task_id=@task AND revision=@rev
+                    """,("@sha",new string('0',64)),("@task",taskId),("@rev",policy.Revision));
+            Reject(()=>new CollaborationStore(changedPolicy).Resume(taskId,child.Id,request),"DELEGATION_NOT_AUTHORIZED");
+
             var cancelledTasks=Copy("cancelled");
             var cancelledStore=new CollaborationStore(cancelledTasks);
             var cancelledVerification=new IssueVerificationStore(cancelledTasks);
@@ -704,6 +775,35 @@ internal static class R2RecheckSmoke
             Reject(()=>verification.BeginAttempt(taskId,abandoned),"RECHECK_ATTEMPTS_UNAVAILABLE");
             var assessment=await ((IEngineeringIssueVerifier)verifier).VerifyAdmittedAsync(remaining.Input,remaining.Model,
                 remaining.RemainingAttempts,()=>verification.BeginAttempt(taskId,remaining),CancellationToken.None);
+            // A response exists but its persistence transaction fails:
+            // neither a partial success receipt nor a linked step survives.
+            using(var db=tasks.Open())
+                TaskStore.Execute(db,null,"""
+                    CREATE TRIGGER fixture_recheck_receipt_failure
+                    BEFORE UPDATE OF reference_id ON engineering_collaboration_steps
+                    WHEN NEW.action='RecheckIssue'
+                    BEGIN SELECT RAISE(ABORT,'fixture recheck receipt failure'); END
+                    """);
+            try
+            {
+                verification.RecordClaim(taskId,remaining,assessment);
+                throw new Exception("Expected recheck receipt-link failure");
+            }
+            catch(SqliteException error){Check(error.SqliteErrorCode==19,"fault after model response before receipt commit");}
+            using(var db=tasks.Open())
+            {
+                Check(TaskStore.Scalar(db,null,"""
+                    SELECT CAST(COUNT(*) AS TEXT) FROM engineering_issue_verifications
+                    WHERE task_id=@task AND candidate_run_id=@run
+                    """,("@task",taskId),("@run",candidate.Job.Id))=="0" &&
+                    collaboration.Get(taskId,child.Id).Steps[1].ReferenceId is null &&
+                    TaskStore.Scalar(db,null,"""
+                        SELECT state FROM engineering_recheck_actions
+                        WHERE collaboration_id=@id AND sequence=@seq
+                        """,("@id",child.Id),("@seq",step.Sequence))=="Running",
+                    "failed response commit leaves no receipt, link or false completion");
+                TaskStore.Execute(db,null,"DROP TRIGGER fixture_recheck_receipt_failure");
+            }
             var receipt=verification.RecordClaim(taskId,remaining,assessment);
             using(var db=tasks.Open())
                 Check(TaskStore.Scalar(db,null,"""
