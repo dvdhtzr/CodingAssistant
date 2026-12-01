@@ -233,11 +233,11 @@ public sealed class RepairCycleStore(
 
     // This method is application-internal, never an HTTP request flag.
     internal RepairCycle StartRoutine(string taskId, StartRepairCycleRequest request,
-        ImplementationPlan plan,string agentModel,RootCauseRepairTarget? recovery=null)
-        => StartCore(taskId,request,plan,agentModel,true,recovery);
+        ImplementationPlan plan,string agentModel,RootCauseRepairTarget? recovery=null,string? qaModel=null)
+        => StartCore(taskId,request,plan,agentModel,true,recovery,qaModel);
 
     private RepairCycle StartCore(string taskId,StartRepairCycleRequest request,
-        ImplementationPlan plan,string? agentModel,bool routine,RootCauseRepairTarget? recovery=null)
+        ImplementationPlan plan,string? agentModel,bool routine,RootCauseRepairTarget? recovery=null,string? qaModel=null)
     {
         CheckId(taskId);
         CheckId(request.ProposalId);
@@ -426,7 +426,7 @@ public sealed class RepairCycleStore(
         {
             if(request.ContinueCollaborationId is not null)
                 CollaborationStore.BindRepair(db,tx,taskId,request.ContinueCollaborationId,cycleId,proposal,selected,
-                    routine ? runId : null,recovery);
+                    routine ? runId : null,recovery,agentModel,qaModel);
             TaskStore.Execute(db, tx, """
                 INSERT INTO engineering_runs (
                     id,task_id,plan_revision,plan_sha256,spec_version,spec_sha256,
