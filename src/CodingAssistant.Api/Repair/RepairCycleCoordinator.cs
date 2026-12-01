@@ -44,7 +44,7 @@ public sealed class RepairCycleCoordinator(
             throw new StoreFailure("ARCHITECTURE_CONFLICT");
 
         var admitted = routine ? cycles.StartRoutine(taskId,request,plan,
-            engineerModel ?? throw new StoreFailure("INVALID_MODEL"),recovery) :
+            engineerModel ?? throw new StoreFailure("INVALID_MODEL"),recovery,qaModel) :
             cycles.Start(taskId, request, plan, engineerModel);
         var cancellation = CancellationTokenSource.CreateLinkedTokenSource(
             lifetime.ApplicationStopping);
