@@ -43,13 +43,13 @@ internal static partial class R3RecheckQualification
             EngineeringSourceFile[] Earlier(int minimum,bool comment)
             {
                 var oldText=crossFile?(comment?"// Earlier caller revision\n":"")+text:
-                    "function isEligible(age) {\n    return age >= "+minimum.ToString(System.Globalization.CultureInfo.InvariantCulture)+";\n}";
+                    (comment?"// Earlier caller revision\n":"")+"function isEligible(age) {\n    return age >= "+minimum.ToString(System.Globalization.CultureInfo.InvariantCulture)+";\n}";
                 var oldCaller=caller with {Content=oldText,Sha256=Hash(oldText)};
                 var oldHelperText="export const minimumAge = "+minimum.ToString(System.Globalization.CultureInfo.InvariantCulture)+";";
                 return crossFile?[oldCaller,helper with {Content=oldHelperText,Sha256=Hash(oldHelperText)}]:[oldCaller];
             }
             var first=QaReviewStore.Fingerprint(Earlier(16,false));
-            var second=QaReviewStore.Fingerprint(Earlier(17,crossFile));
+            var second=QaReviewStore.Fingerprint(Earlier(17,true));
             RepairProgressAttempt[] attempts=[
                 new("66666666666666666666666666666666",earlierRun,previousRun,
                     first,second,"Completed",[reference],"QaEngineer",false,true),
@@ -150,7 +150,8 @@ internal static partial class R3RecheckQualification
             "frozen model-independent fixtures");
         Check(cases.All(c=>QaReviewStore.Fingerprint(c.Input.Files)==c.Input.Job.SourceSha256 &&
             c.Input.Attempts.Count==2 && c.Input.Attempts[1].CandidateSourceSha256==c.Input.Job.SourceSha256 &&
-            c.Input.Attempts[0].CandidateSourceSha256==c.Input.Attempts[1].OriginalSourceSha256),
+            c.Input.Attempts[0].CandidateSourceSha256==c.Input.Attempts[1].OriginalSourceSha256 &&
+            RepairProgressStore.Evaluate(c.Input.Job.RunId,c.Input.Attempts,[c.Input.Concerns.Single().Id]).Reason=="RECURRING_UNRESOLVED_FINDING"),
             "coherent synthetic history and current fingerprint");
         foreach(var role in new[]{"TechnicalLead","LeadSoftwareEngineer"})
         {
