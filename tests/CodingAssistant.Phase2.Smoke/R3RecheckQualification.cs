@@ -19,7 +19,7 @@ internal static class R3RecheckQualification
     private sealed record Attempt(int Number,string Status,string? Phase=null,string? Code=null,string? Category=null);
     private sealed record Trial(string FixtureId,string FixtureSha256,int TrialNumber,
         string? DigestBefore,string? DigestAfter,bool ProvenanceMatched,
-        bool ContractAccepted,bool OutcomeCorrect,bool GroundedEvidence,bool OracleCorrect,
+        bool ContractAccepted,bool OutcomeCorrect,bool GroundedEvidence,bool DiagnosticEvidence,bool OracleCorrect,
         string? Outcome,string? Evidence,string? Rationale,string? Failure,
         bool Cancelled,bool TimedOut,int ClientCalls,long ElapsedMs,IReadOnlyList<Attempt> Attempts);
 
@@ -71,14 +71,15 @@ internal static class R3RecheckQualification
             resolved?"age >= 18":"age >= 17");
     }
 
-    private static (bool Outcome,bool Evidence,bool Oracle) Judge(Fixture fixture,IssueVerificationAssessment? assessment)
+    private static (bool Outcome,bool Evidence,bool Diagnostic,bool Oracle) Judge(Fixture fixture,IssueVerificationAssessment? assessment)
     {
         var outcome=assessment?.Outcome==fixture.ExpectedOutcome;
-        var evidence=assessment is not null && assessment.Line==fixture.ExpectedLine &&
-            assessment.Evidence?.Contains(fixture.RequiredEvidence,StringComparison.Ordinal)==true &&
-            fixture.Input.After.Content.Split('\n')[fixture.ExpectedLine-1]
-                .Contains(assessment.Evidence!,StringComparison.Ordinal);
-        return (outcome,evidence,outcome && evidence);
+        var lines=fixture.Input.After.Content.Split('\n');
+        var evidence=assessment?.Line is int line && line>=1 && line<=lines.Length &&
+            assessment.Evidence is {Length:>0} excerpt && lines[line-1].Contains(excerpt,StringComparison.Ordinal);
+        var diagnostic=evidence && assessment?.Line==fixture.ExpectedLine &&
+            assessment.Evidence?.Contains(fixture.RequiredEvidence,StringComparison.Ordinal)==true;
+        return (outcome,evidence,diagnostic,outcome && diagnostic);
     }
 
     // Count actual IChatClient calls, including errors. These are not guaranteed
@@ -140,7 +141,7 @@ internal static class R3RecheckQualification
         if(observeDigest is not null && !matched)failure??="MODEL_DIGEST_UNCONFIRMED_OR_CHANGED";
         var verdict=Judge(fixture,assessment);
         return new(fixture.Id,FixtureHash(fixture),trialNumber,before,after,matched,
-            assessment is not null,verdict.Outcome,verdict.Evidence,verdict.Oracle,
+            assessment is not null,verdict.Outcome,verdict.Evidence,verdict.Diagnostic,verdict.Oracle,
             assessment?.Outcome,assessment?.Evidence,assessment?.Rationale,failure,
             ownerToken.IsCancellationRequested,timeout.IsCancellationRequested&&!ownerToken.IsCancellationRequested,
             counted.Calls,clock.ElapsedMilliseconds,attempts.AsReadOnly());
@@ -183,7 +184,7 @@ internal static class R3RecheckQualification
                 var weak=new Phase5FakeMafFactory();
                 weak.ScriptedReplies.Enqueue(JsonSerializer.Serialize(reply with {Evidence="return"}));
                 var insufficient=await MeasureAsync(fixture,1,model,weak,null,CancellationToken.None);
-                Check(insufficient.ContractAccepted && insufficient.OutcomeCorrect && !insufficient.GroundedEvidence,
+                Check(insufficient.ContractAccepted && insufficient.OutcomeCorrect && insufficient.GroundedEvidence && !insufficient.DiagnosticEvidence && !insufficient.OracleCorrect,
                     "verbatim but nondiagnostic evidence does not satisfy oracle");
                 var retry=new Phase5FakeMafFactory();
                 retry.ScriptedReplies.Enqueue(JsonSerializer.Serialize(reply with {Evidence="invented evidence"}));
@@ -200,6 +201,20 @@ internal static class R3RecheckQualification
                     failed.Attempts.All(a=>a.Status=="Rejected") && failed.Failure=="MODEL_OUTPUT_REJECTED",
                     "two-attempt exhaustion tracked");
             }
+            var providerRetry=new Phase5FakeMafFactory();
+            providerRetry.ScriptedFailures.Enqueue("MODEL_THINKING_ONLY");
+            providerRetry.ScriptedReplies.Enqueue(JsonSerializer.Serialize(new IssueVerificationAssessment(
+                resolved.ExpectedOutcome,"The integer comparison sets the correct threshold.",2,resolved.RequiredEvidence,null)));
+            var recoveredProvider=await MeasureAsync(resolved,1,model,providerRetry,null,CancellationToken.None);
+            Check(recoveredProvider.OracleCorrect && recoveredProvider.ClientCalls==2 &&
+                recoveredProvider.Attempts[0] is {Phase:"Provider",Code:"MODEL_THINKING_ONLY",Status:"Rejected"},
+                "provider rejection distinguished from parser rejection");
+            var terminalProvider=new Phase5FakeMafFactory();
+            terminalProvider.ScriptedFailures.Enqueue("LOCAL_MODEL_UNAVAILABLE");
+            var terminal=await MeasureAsync(resolved,1,model,terminalProvider,null,CancellationToken.None);
+            Check(!terminal.ContractAccepted && terminal.ClientCalls==1 &&
+                terminal.Attempts.Single() is {Status:"Failed",Code:"LOCAL_MODEL_UNAVAILABLE"},
+                "nonretryable provider failure is recorded and not replayed");
             var changed=new Phase5FakeMafFactory();
             changed.ScriptedReplies.Enqueue(JsonSerializer.Serialize(new IssueVerificationAssessment(
                 resolved.ExpectedOutcome,"The integer comparison sets the correct threshold.",2,resolved.RequiredEvidence,null)));
@@ -260,12 +275,14 @@ internal static class R3RecheckQualification
                 acceptedAfterRetry=results.Count(x=>x.ContractAccepted&&x.Attempts.Count>1),
                 outcomeCorrect=results.Count(x=>x.OutcomeCorrect),
                 groundedEvidence=results.Count(x=>x.GroundedEvidence),
+                diagnosticEvidence=results.Count(x=>x.DiagnosticEvidence),
                 oracleCorrect=results.Count(x=>x.OracleCorrect),
                 provenanceQualified=observedDigests.Length==1?results.Count(x=>x.ProvenanceMatched&&x.OracleCorrect&&x.Failure is null):0,
                 clientCalls=results.Sum(x=>x.ClientCalls),
                 latencyMs=latency.Length==0?null:new {min=latency[0],median=(latency[(latency.Length-1)/2]+latency[latency.Length/2])/2.0,max=latency[^1]},
-                failureCategories=results.SelectMany(x=>x.Attempts.Where(a=>a.Code is not null)
-                    .Select(a=>a.Category??a.Code!)).Concat(results.Where(x=>x.Failure is not null).Select(x=>x.Failure!))
+                attemptFailureCategories=results.SelectMany(x=>x.Attempts.Where(a=>a.Code is not null)
+                    .Select(a=>a.Category??a.Code!)).GroupBy(x=>x).ToDictionary(g=>g.Key,g=>g.Count()),
+                trialFailureCategories=results.Where(x=>x.Failure is not null).Select(x=>x.Failure!)
                     .GroupBy(x=>x).ToDictionary(g=>g.Key,g=>g.Count()),
                 cancelled=cancel.IsCancellationRequested,
                 limitations=new[]{
