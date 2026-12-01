@@ -2,21 +2,27 @@
 param(
     [switch]$SelfTest,
     [string]$Model,
-    [ValidateSet('LeadSoftwareEngineer','QaEngineer')][string]$Role = 'LeadSoftwareEngineer',
+    [ValidateSet('LeadSoftwareEngineer','QaEngineer','TechnicalLead')][string]$Role = 'LeadSoftwareEngineer',
     [ValidateRange(1,10)][int]$RepeatsPerFixture = 1,
     [ValidateSet('baseline-v1','diverse-v1')][string]$Suite = 'baseline-v1',
     [ValidateSet('production','explicit-architecture-null-v1')][string]$PromptVariant = 'production',
-    [ValidateSet('recheck','file-review')][string]$Operation = 'recheck'
+    [ValidateSet('recheck','file-review','coordination')][string]$Operation = 'recheck'
 )
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {
     $project = 'tests/CodingAssistant.Phase2.Smoke/CodingAssistant.Phase2.Smoke.csproj'
-    if ($Operation -eq 'file-review' -and ($PromptVariant -ne 'production' -or $Suite -ne 'baseline-v1')) {
-        throw 'File-review uses its fixed file-review-v1 suite and production prompt; do not specify recheck variants.'
+    if ($Operation -ne 'recheck' -and ($PromptVariant -ne 'production' -or $Suite -ne 'baseline-v1')) {
+        throw 'This operation uses its fixed suite and production prompt; do not specify recheck variants.'
+    }
+    if ($Operation -eq 'coordination' -and $PSBoundParameters.ContainsKey('Role') -and $Role -ne 'TechnicalLead') {
+        throw 'Coordination is a Technical Lead operation.'
+    }
+    if ($Operation -ne 'coordination' -and $Role -eq 'TechnicalLead') {
+        throw 'Select -Operation coordination for TechnicalLead.'
     }
     if ($SelfTest) {
-        $mode = if ($Operation -eq 'file-review') { 'file-review-self-test' } else { 'self-test' }
+        $mode = if ($Operation -eq 'coordination') { 'coordination-self-test' } elseif ($Operation -eq 'file-review') { 'file-review-self-test' } else { 'self-test' }
         dotnet run --configuration Release --project $project -- --r3-recheck $mode
         if ($LASTEXITCODE -ne 0) { throw "R3 model-free harness failed: $LASTEXITCODE" }
         return
@@ -30,7 +36,9 @@ try {
     $name = "r3-$Operation-" + (Get-Date -Format 'yyyyMMdd-HHmmss-fff') + '-' + [Guid]::NewGuid().ToString('N') + '.json'
     $report = Join-Path $folder $name
     Write-Host "R3 diagnostic report: $report"
-    if ($Operation -eq 'file-review') {
+    if ($Operation -eq 'coordination') {
+        dotnet run --configuration Release --project $project -- --r3-recheck coordination-live $Model $RepeatsPerFixture $commit $report
+    } elseif ($Operation -eq 'file-review') {
         dotnet run --configuration Release --project $project -- --r3-recheck file-review-live $Model $Role $RepeatsPerFixture $commit $report
     } else {
         dotnet run --configuration Release --project $project -- --r3-recheck live $Model $Role $RepeatsPerFixture $commit $report $Suite $PromptVariant

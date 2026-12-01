@@ -137,7 +137,15 @@ public sealed class MafCollaborationLead(IMafChatClientFactory? factory=null):IC
         _=>"Reassess the next action against the host decision contract."
     };
 
-    public async Task<CollaborationDecision> DecideAsync(CollaborationInput input,CancellationToken token)
+    public Task<CollaborationDecision> DecideAsync(CollaborationInput input,CancellationToken token)
+        =>DecideCoreAsync(input,token);
+
+    internal Task<CollaborationDecision> DecideForQualificationAsync(CollaborationInput input,
+        Action<MafResponseRejection> rejected,CancellationToken token)
+        =>DecideCoreAsync(input,token,rejected);
+
+    private async Task<CollaborationDecision> DecideCoreAsync(CollaborationInput input,CancellationToken token,
+        Action<MafResponseRejection>? observeRejection=null)
     {
         using var client=_factory.Create(input.Job.Model,MafAgentPurpose.TechnicalLead);
         AIAgent agent=new ChatClientAgent(client,instructions:EngineeringAgentRoster.Instructions("TechnicalLead")+"""
@@ -181,8 +189,12 @@ public sealed class MafCollaborationLead(IMafChatClientFactory? factory=null):IC
             invoke:async cancellation=>(await agent.RunAsync(messages,cancellationToken:cancellation)).Text,
             parse:(raw,context)=>ParseCore(raw,input,context.SetCategory),
             canRetry:code=>code=="MODEL_OUTPUT_REJECTED",
-            onRejected:rejection=>Console.Error.WriteLine(
-                $"Technical Lead decision rejected (attempt {rejection.Attempt}/{rejection.MaximumAttempts}): {rejection.Code}; category={rejection.Category}; phase={rejection.Phase}"),
+            onRejected:rejection=>
+            {
+                Console.Error.WriteLine(
+                    $"Technical Lead decision rejected (attempt {rejection.Attempt}/{rejection.MaximumAttempts}): {rejection.Code}; category={rejection.Category}; phase={rejection.Phase}");
+                observeRejection?.Invoke(rejection);
+            },
             prepareRetry:rejection=>messages.Add(new(ChatRole.User,"Host rejection category: "+
                 rejection.Category+". "+RetryGuidance(rejection.Category)+" "+DecisionGuidance(input))),
             token:token);

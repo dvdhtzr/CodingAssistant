@@ -401,6 +401,8 @@ internal static partial class R3RecheckQualification
     internal static async Task<int> RunAsync(string[] args)
     {
         if(args.SequenceEqual(["self-test"]))return await SelfTestAsync();
+        if(args.SequenceEqual(["coordination-self-test"]))return await CoordinationSelfTestAsync();
+        if(args.Length>0 && args[0]=="coordination-live")return await RunCoordinationAsync(args);
         if(args.SequenceEqual(["file-review-self-test"]))return await FileReviewSelfTestAsync();
         if(args.Length>0 && args[0]=="file-review-live")return await RunFileReviewAsync(args);
         if(args.Length is not (6 or 7 or 8) || args[0]!="live" || !LocalOllamaModelCatalog.ValidLocalName(args[1]) ||
