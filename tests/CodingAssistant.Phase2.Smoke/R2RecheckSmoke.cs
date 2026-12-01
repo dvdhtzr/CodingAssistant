@@ -158,21 +158,21 @@ internal static class R2RecheckSmoke
                 // simulation: review app.js with only index.html delegated.
                 var coordinated=await app.Services.GetRequiredService<CollaborationCoordinator>()
                     .StartAsync(taskId,Request(original.Id,baseHash),CancellationToken.None);
-                var stopped=collaboration.Get(taskId,coordinated.Id);
+                var scopeStopped=collaboration.Get(taskId,coordinated.Id);
                 var stopWait=Stopwatch.StartNew();
-                while(stopped.Job.State=="Running" && stopWait.Elapsed<TimeSpan.FromSeconds(15))
+                while(scopeStopped.Job.State=="Running" && stopWait.Elapsed<TimeSpan.FromSeconds(15))
                 {
                     await Task.Delay(50);
-                    stopped=collaboration.Get(taskId,coordinated.Id);
+                    scopeStopped=collaboration.Get(taskId,coordinated.Id);
                 }
-                var diagnostic=$"state={stopped.Job.State}; reason={stopped.Job.Reason}; "+
-                    $"steps={string.Join(",",stopped.Steps.Select(x=>x.Action))}";
-                Check(stopped.Job.State=="Escalated" && stopped.Job.Reason=="REPAIR_SCOPE_VIOLATION",
-                    "out-of-scope delegated repair escalates instead of failing or asking for manual approval | "+diagnostic);
-                var stoppedProposal=proposals.Latest(taskId);
-                Check(stoppedProposal is not null &&
-                    stopped.Steps.Select(x=>x.Action).SequenceEqual(["ReviewCode","ClassifyIssue","RequestOwnerRepair"]) &&
-                    stopped.Steps.Last().ReferenceId==stoppedProposal.Id && lead.Calls==2,
+                var scopeDiagnostic=$"state={scopeStopped.Job.State}; reason={scopeStopped.Job.Reason}; "+
+                    $"steps={string.Join(",",scopeStopped.Steps.Select(x=>x.Action))}";
+                Check(scopeStopped.Job.State=="Escalated" && scopeStopped.Job.Reason=="REPAIR_SCOPE_VIOLATION",
+                    "out-of-scope delegated repair escalates instead of failing or asking for manual approval | "+scopeDiagnostic);
+                var scopeStoppedProposal=proposals.Latest(taskId);
+                Check(scopeStoppedProposal is not null &&
+                    scopeStopped.Steps.Select(x=>x.Action).SequenceEqual(["ReviewCode","ClassifyIssue","RequestOwnerRepair"]) &&
+                    scopeStopped.Steps.Last().ReferenceId==scopeStoppedProposal.Id && lead.Calls==2,
                     "exact review, classification and proposal retained without rediscovery");
                 Check(cycles.Latest(taskId) is null && routineEngineer.Calls==0 &&
                     engineering.Latest(taskId)!.Job.Id==original.Id &&
