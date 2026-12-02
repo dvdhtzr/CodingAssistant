@@ -32,19 +32,7 @@ public sealed class LeadSourceReviewer(AgentPipeline pipeline) : ILeadSourceRevi
 
     public Task<LeadReviewResult> ReviewAsync(LeadReviewRequest request, CancellationToken cancellation)
     {
-        if (request.Plan.ProjectId != request.ProjectId ||
-            request.Plan.Status != ImplementationPlanStatus.Approved || !request.Architecture.Ready ||
-            request.Architecture.Sha256 != request.Plan.ArchitectureSha256 ||
-            !ModelName.IsValidLocal(request.Model) || request.Files.Count is < 1 or > EngineeringLimits.MaxDistinctFiles ||
-            request.Files.Sum(f => (long)f.Content.Length) > EngineeringLimits.MaxTotalCharacters ||
-            request.Files.Select(f => f.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count() != request.Files.Count ||
-            !request.Files.Contains(request.File) ||
-            request.Files.Any(f => !SourceRules.IsSafePath(f.Path) ||
-                f.Content.Length > EngineeringLimits.MaxFileCharacters || Sha256Hex.Of(f.Content).Value != f.Sha256) ||
-            SourceFingerprints.Of(request.Files) != request.SourceSha256)
-        {
-            throw new DomainException(ErrorCode.InvalidInput);
-        }
+        RequireSnapshot(request);
 
         var contract = new AgentContract<LeadReviewResult>("lead-review.file", 3,
             async (text, attempt) =>
@@ -75,6 +63,23 @@ public sealed class LeadSourceReviewer(AgentPipeline pipeline) : ILeadSourceRevi
         return pipeline.RunAsync(contract, new AgentCall(request.ProjectId, AgentRole.LeadSoftwareEngineer,
             AgentPurpose.LeadSoftwareEngineer, request.Model, request.ReferenceId, request.SourceSha256,
             Policy, Messages(request)), cancellation);
+    }
+
+    internal static void RequireSnapshot(LeadReviewRequest request)
+    {
+        if (request.Plan.ProjectId != request.ProjectId ||
+            request.Plan.Status != ImplementationPlanStatus.Approved || !request.Architecture.Ready ||
+            request.Architecture.Sha256 != request.Plan.ArchitectureSha256 ||
+            !ModelName.IsValidLocal(request.Model) || request.Files.Count is < 1 or > EngineeringLimits.MaxDistinctFiles ||
+            request.Files.Sum(f => (long)f.Content.Length) > EngineeringLimits.MaxTotalCharacters ||
+            request.Files.Select(f => f.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count() != request.Files.Count ||
+            !request.Files.Contains(request.File) ||
+            request.Files.Any(f => !SourceRules.IsSafePath(f.Path) ||
+                f.Content.Length > EngineeringLimits.MaxFileCharacters || Sha256Hex.Of(f.Content).Value != f.Sha256) ||
+            SourceFingerprints.Of(request.Files) != request.SourceSha256)
+        {
+            throw new DomainException(ErrorCode.InvalidInput);
+        }
     }
 
     private static string Correction(EngineeringSourceFile file, string category, int? line)

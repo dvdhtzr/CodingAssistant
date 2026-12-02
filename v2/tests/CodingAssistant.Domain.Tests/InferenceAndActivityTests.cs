@@ -90,7 +90,8 @@ public sealed class ActivityCatalogTests
     [Fact]
     public void Catalog_carries_the_v1_kinds_and_the_job_kinds()
     {
-        Assert.Equal(80, ActivityCatalog.All.Count);
+        Assert.Equal(81, ActivityCatalog.All.Count);
+        Assert.Equal(ActivityCategory.Diagnostics, ActivityCatalog.CategoryOf("QaReviewCancelled"));
         Assert.Equal(ActivityCategory.Diagnostics, ActivityCatalog.CategoryOf("LeadReviewCancelled"));
         Assert.Equal(ActivityCategory.Engineering, ActivityCatalog.CategoryOf("OllamaRequestStarted"));
         Assert.Equal("Waiting for local inference capacity", ActivityCatalog.LabelOf("OllamaRequestQueued"));

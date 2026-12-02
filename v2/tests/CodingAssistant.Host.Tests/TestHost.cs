@@ -45,6 +45,7 @@ public sealed class TestHost : WebApplicationFactory<Program>
     {
         builder.UseSetting("CodingAssistant:OwnerToken", OwnerToken);
         builder.UseSetting("CodingAssistant:Models:Reviewer", "qwen3-coder:30b");
+        builder.UseSetting("CodingAssistant:Models:Qa", "small:3b");
         builder.UseSetting("CodingAssistant:DataDirectory", _dataDirectory);
         builder.ConfigureLogging(logging => logging.AddProvider(Logs).SetMinimumLevel(LogLevel.Trace));
         builder.ConfigureTestServices(services =>
@@ -214,6 +215,8 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
 
     public string LeadReply { get; set; } = """{"disposition":"Approved","summary":"No static concerns were found.","findings":[]}""";
 
+    public string QaReply { get; set; } = """{"summary":"Static QA of saved notes source only.","findings":[],"manualChecks":["Open the page and create a note."],"implementationEvidence":[],"crossFileObservations":[]}""";
+
     public IChatClient Create(string model, AgentPurpose purpose) => purpose switch
     {
         AgentPurpose.DraftPlan => new Fixed(this, ManifestReplies.TryDequeue(out var reply) ? reply : Manifest),
@@ -221,6 +224,7 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
         AgentPurpose.HtmlPreview => new Fixed(this, "<!DOCTYPE html><html><body><h1>Offline notes</h1></body></html>"),
         AgentPurpose.SoftwareEngineer => new Fixed(this, EngineerReply),
         AgentPurpose.LeadSoftwareEngineer => new Fixed(this, LeadReply),
+        AgentPurpose.QaEngineer => new Fixed(this, QaReply),
         AgentPurpose.Specification => new Fixed(this, "# Offline notes\n\n## Goal\n" + new string('x', 400)),
         AgentPurpose.Architecture => new Fixed(this, Recommendation),
         AgentPurpose.TechnicalLead => new Fixed(this, Plan),

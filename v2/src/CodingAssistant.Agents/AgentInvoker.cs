@@ -33,7 +33,7 @@ public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients,
             new ChatMessage(m.Speaker == AgentSpeaker.User ? ChatRole.User : ChatRole.Assistant, m.Text));
 
         // Source writes and independent Lead reviews require an observed model digest and response hash.
-        var observe = call.Purpose is AgentPurpose.SoftwareEngineer or AgentPurpose.LeadSoftwareEngineer;
+        var observe = call.Purpose is AgentPurpose.SoftwareEngineer or AgentPurpose.LeadSoftwareEngineer or AgentPurpose.QaEngineer;
         var before = observe ? await catalog.DigestAsync(call.Model, cancellation) : null;
         var reply = await agent.RunAsync(messages, cancellationToken: cancellation);
         if (string.IsNullOrWhiteSpace(reply.Text))

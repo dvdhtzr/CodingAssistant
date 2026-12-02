@@ -54,7 +54,7 @@ public sealed class CodingAssistantOptions
             problems.Add("CodingAssistant:InferenceCapacity must be between 1 and 4.");
         }
 
-        foreach (var (role, model) in new[] { ("Interview", Models.Interview), ("Coder", Models.Coder), ("Reviewer", Models.Reviewer) })
+        foreach (var (role, model) in new[] { ("Interview", Models.Interview), ("Coder", Models.Coder), ("Reviewer", Models.Reviewer), ("Qa", Models.Qa) })
         {
             if (!ModelName.IsValidLocal(model))
             {

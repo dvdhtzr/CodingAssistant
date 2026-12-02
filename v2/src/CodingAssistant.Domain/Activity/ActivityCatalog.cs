@@ -55,6 +55,7 @@ public static class ActivityCatalog
         ["QaReviewCompleted"] = (ActivityCategory.Engineering, "Static QA completed; no tests executed"),
         ["QaReviewFailed"] = (ActivityCategory.Diagnostics, "Static QA stopped safely"),
         ["QaReviewInterrupted"] = (ActivityCategory.Diagnostics, "Static QA interrupted"),
+        ["QaReviewCancelled"] = (ActivityCategory.Diagnostics, "Static QA cancelled by owner"),
         ["RepairRunAdmitted"] = (ActivityCategory.Team, "Owner-authorized repair admitted"),
         ["RepairGenerated"] = (ActivityCategory.Engineering, "Repair source generated; not tested"),
         ["RepairQaRunning"] = (ActivityCategory.Team, "Independent static QA of repair started"),

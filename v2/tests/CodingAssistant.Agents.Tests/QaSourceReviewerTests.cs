@@ -1,0 +1,127 @@
+using CodingAssistant.Agents.Review;
+using CodingAssistant.Application.Agents;
+using CodingAssistant.Application.Review;
+using CodingAssistant.Domain;
+using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Engineering;
+using CodingAssistant.Domain.Planning;
+using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Domain.Review;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace CodingAssistant.Agents.Tests;
+
+public sealed class QaSourceReviewerTests
+{
+    private const string Valid = """
+        {"summary":"Static QA found a potential notes listing concern.",
+         "findings":[{"severity":"Major","requirement":"Notes are listed","evidence":"The markup only contains the title.",
+           "recommendation":"Check rendering of saved notes.","criterionId":"notes-page:1","sourceExcerpt":"<h1>Notes</h1>"}],
+         "manualChecks":["Create a note and inspect the list."],
+         "implementationEvidence":[{"criterionId":"notes-page:1","sourceExcerpt":"<h1>Notes</h1>","explanation":"The primary markup contains the heading."}],
+         "crossFileObservations":[{"criterionId":"notes-page:1","causePath":"app.js","causeExcerpt":"const notes = [];",
+           "explanation":"The list may depend on this collection."}]}
+        """;
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private static (QaReviewRequest Request, List<string> Rejections) Request(bool staticWeb = true)
+    {
+        var plan = TestPlan.Approved();
+        static EngineeringSourceFile File(string path, string source) =>
+            new(path, "Source", source, Sha256Hex.Of(source).Value, "t", "2026");
+        var primary = File("index.html", "<h1>Notes</h1>\n");
+        var companion = File("app.js", "const notes = [];\n");
+        EngineeringSourceFile[] files = [primary, companion];
+        var architecture = new ArchitectureBinding(ArchitectureReadinessStatus.Ready, plan.ArchitectureSha256, [],
+        [
+            new("technology-stack", 1, Sha256Hex.Of("a").Value, "s", "Static", "b", "t", staticWeb ? "static-web" : null),
+            new("architecture-style", 1, Sha256Hex.Of("b").Value, "m", "Modules", "b", "t", null),
+        ]);
+        var rejections = new List<string>();
+        var snapshot = new LeadReviewRequest(plan.ProjectId, "qwen3.6:35b-a3b", "qa-review:fixture", "Notes",
+            "The application lists saved notes.", plan, architecture, SourceFingerprints.Of(files), primary, files,
+            (attempt, category) =>
+            {
+                rejections.Add($"{attempt}:{category}");
+                return Task.CompletedTask;
+            });
+        return (new QaReviewRequest(snapshot, EngineeringRunStatus.Generated), rejections);
+    }
+
+    private static QaSourceReviewer Reviewer(ScriptedInvoker invoker) =>
+        new(new AgentPipeline(invoker, NullLogger<AgentPipeline>.Instance));
+
+    [Fact]
+    public async Task Qa_review_uses_distinct_role_and_exact_criterion_and_companion_evidence()
+    {
+        var (request, rejections) = Request();
+        var invoker = new ScriptedInvoker(Valid);
+        var result = await Reviewer(invoker).ReviewAsync(request, Token);
+        Assert.Empty(rejections);
+        Assert.Equal("notes-page:1", Assert.Single(result.Assessment.Findings).CriterionId);
+        Assert.Single(result.Assessment.ImplementationEvidence);
+        Assert.Equal("app.js", Assert.Single(result.Assessment.CrossFileObservations).CausePath);
+        Assert.Single(result.Assessment.ManualChecks);
+        Assert.False(result.Assessment.Verified);
+        Assert.Equal(Sha256Hex.Of(Valid).Value, result.ResponseSha256);
+        var call = Assert.Single(invoker.Calls);
+        Assert.Equal(AgentRole.QaEngineer, call.Role);
+        Assert.Equal(AgentPurpose.QaEngineer, call.Purpose);
+        Assert.Equal(request.Snapshot.SourceSha256, call.SourceSha256);
+        Assert.Contains("const notes = [];", call.Messages[^1].Text);
+    }
+
+    [Theory]
+    [InlineData("notes-page:1", "invented:1", "QA_CRITERION")]
+    [InlineData("Notes are listed", "Different requirement", "QA_CRITERION")]
+    [InlineData("<h1>Notes</h1>", "INVENTED_FRAGMENT", "QA_PRIMARY_EVIDENCE")]
+    [InlineData("const notes = [];", "UNSUPPLIED_FRAGMENT", "QA_COMPANION_EVIDENCE")]
+    [InlineData("app.js", "other.js", "QA_COMPANION_EVIDENCE")]
+    [InlineData("\"manualChecks\":[\"Create a note and inspect the list.\"]", "\"manualChecks\":[]", "QA_SHAPE")]
+    [InlineData("\"summary\":", "\"verified\":true,\"summary\":", "QA_JSON_SCHEMA")]
+    public void Qa_rejects_fabricated_or_unverifiable_evidence(string before, string after, string expected)
+    {
+        var (request, _) = Request();
+        var s = request.Snapshot;
+        string? category = null;
+        var error = Assert.Throws<DomainException>(() => QaReviewContract.Parse(
+            Valid.Replace(before, after, StringComparison.Ordinal), s.Plan, s.File,
+            QaReviewContract.Companions(s.Architecture, s.File, s.Files), reason => category = reason));
+        Assert.Equal(ErrorCode.ModelOutputRejected, error.Error);
+        Assert.Equal(expected, category);
+    }
+
+    [Fact]
+    public async Task Qa_retries_without_echoing_rejected_model_text()
+    {
+        var (request, rejections) = Request();
+        var invoker = new ScriptedInvoker(Valid.Replace("const notes = [];", "FABRICATED_QUOTE", StringComparison.Ordinal), Valid);
+        await Reviewer(invoker).ReviewAsync(request, Token);
+        Assert.Equal(["1:QA_COMPANION_EVIDENCE"], rejections);
+        Assert.Contains("QA_COMPANION_EVIDENCE", invoker.Calls[1].Messages[^1].Text);
+        Assert.DoesNotContain("FABRICATED_QUOTE", invoker.Calls[1].Messages[^1].Text);
+    }
+
+    [Fact]
+    public void Inventory_alone_cannot_ground_a_companion_observation()
+    {
+        var (request, _) = Request(staticWeb: false);
+        var s = request.Snapshot;
+        var companions = QaReviewContract.Companions(s.Architecture, s.File, s.Files);
+        Assert.Empty(companions);
+        Assert.Equal(ErrorCode.ModelOutputRejected,
+            Assert.Throws<DomainException>(() => QaReviewContract.Parse(Valid, s.Plan, s.File, companions)).Error);
+    }
+
+    [Fact]
+    public async Task Qa_retry_limit_is_three()
+    {
+        var (request, rejections) = Request();
+        var invoker = new ScriptedInvoker("{}", "{}", "{}");
+        var error = await Assert.ThrowsAsync<DomainException>(() => Reviewer(invoker).ReviewAsync(request, Token));
+        Assert.Equal(ErrorCode.ModelOutputRejected, error.Error);
+        Assert.Equal(3, invoker.Calls.Count);
+        Assert.Equal(3, rejections.Count);
+    }
+}

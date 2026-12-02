@@ -2,43 +2,75 @@ using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
+using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Review;
 
 namespace CodingAssistant.Application.Review;
 
-/// <summary>Runs one independent review over the exact saved revision; never writes source or executes it.</summary>
-public sealed class LeadReviewHandler(ILeadReviewStore store, ILeadSourceReviewer reviewer, IModelCatalog catalog,
-    IActivityNotifier notifier, TimeProvider clock) : IJobHandler
+public sealed class LeadReviewHandler(SourceReviewJobRunner runner, ILeadSourceReviewer reviewer, ILeadReviewStore store) : IJobHandler
 {
     public string Kind => LeadReviewService.JobKind;
 
-    public async Task<JobOutcome> RunAsync(JobContext job, CancellationToken cancellation)
+    public Task<JobOutcome> RunAsync(JobContext job, CancellationToken cancellation) =>
+        runner.RunAsync<LeadReviewCandidate>(job, AgentRole.LeadSoftwareEngineer,
+            async (request, _, token) => new LeadReviewCandidate(request.File.Path, request.File.Sha256,
+                await reviewer.ReviewAsync(request, token)), store.CompleteAsync, cancellation);
+
+    public static string ReferenceFor(JobId id, string path, AgentRole role = AgentRole.LeadSoftwareEngineer) =>
+        (role == AgentRole.QaEngineer ? "qa-review:" : "lead-review:") + id.Value + ":" + Sha256Hex.Of(path).Value;
+}
+
+public sealed class QaReviewHandler(SourceReviewJobRunner runner, IQaSourceReviewer reviewer, ILeadReviewStore store) : IJobHandler
+{
+    public string Kind => QaReviewService.JobKind;
+
+    public Task<JobOutcome> RunAsync(JobContext job, CancellationToken cancellation) =>
+        runner.RunAsync<QaReviewCandidate>(job, AgentRole.QaEngineer,
+            async (request, status, token) => new QaReviewCandidate(request.File.Path, request.File.Sha256,
+                await reviewer.ReviewAsync(new QaReviewRequest(request, status), token)), store.CompleteQaAsync, cancellation);
+}
+
+/// <summary>Shared exact-source workflow; each role supplies its own assessment and completion contract.</summary>
+public sealed class SourceReviewJobRunner(ILeadReviewStore store, IModelCatalog catalog, IActivityNotifier notifier, TimeProvider clock)
+{
+    public async Task<JobOutcome> RunAsync<T>(JobContext job, AgentRole role,
+        Func<LeadReviewRequest, EngineeringRunStatus, CancellationToken, Task<T>> assess,
+        Func<ProjectId, JobId, string?, IReadOnlyList<T>, DateTimeOffset, CancellationToken, Task> complete,
+        CancellationToken cancellation)
     {
         var project = job.ProjectId ?? throw new DomainException(ErrorCode.InvalidInput);
         try
         {
-            var work = await store.RequireWorkAsync(project, job.Id, job.BindingSha256, cancellation);
-            var results = new List<LeadReviewCandidate>();
+            if (job.Kind != SourceReviewRoles.JobKind(role))
+            {
+                throw new DomainException(ErrorCode.InvalidState);
+            }
+
+            var work = await store.RequireWorkAsync(project, job.Id, job.BindingSha256, cancellation, role);
+            var results = new List<T>();
             foreach (var file in work.Source.Sources.OrderBy(f => f.Path, StringComparer.Ordinal))
             {
                 cancellation.ThrowIfCancellationRequested();
-                work = await store.RequireWorkAsync(project, job.Id, job.BindingSha256, cancellation);
+                work = await store.RequireWorkAsync(project, job.Id, job.BindingSha256, cancellation, role);
                 if (await catalog.DigestAsync(work.Review.Model, cancellation) != work.Review.ModelDigest)
                 {
                     throw new DomainException(ErrorCode.LocalModelUnavailable);
                 }
 
-                var request = new LeadReviewRequest(project, work.Review.Model, ReferenceFor(job.Id, file.Path),
+                var request = new LeadReviewRequest(project, work.Review.Model, LeadReviewHandler.ReferenceFor(job.Id, file.Path, role),
                     work.Objective, work.Source.Planning.Specification!.Content, work.Source.Planning.LatestPlan!,
                     work.Source.Planning.Architecture, work.Review.SourceSha256, file, work.Source.Sources,
                     async (_, _) =>
                     {
-                        // Recheck the durable cancellation/source fence before a corrective attempt.
-                        _ = await store.RequireWorkAsync(project, job.Id, job.BindingSha256, cancellation);
+                        _ = await store.RequireWorkAsync(project, job.Id, job.BindingSha256, cancellation, role);
+                        if (await catalog.DigestAsync(work.Review.Model, cancellation) != work.Review.ModelDigest)
+                        {
+                            throw new DomainException(ErrorCode.LocalModelUnavailable);
+                        }
                     });
-                var result = await reviewer.ReviewAsync(request, cancellation);
-                results.Add(new LeadReviewCandidate(file.Path, file.Sha256, result));
+                results.Add(await assess(request, work.Source.Run.Status, cancellation));
             }
 
             cancellation.ThrowIfCancellationRequested();
@@ -47,35 +79,32 @@ public sealed class LeadReviewHandler(ILeadReviewStore store, ILeadSourceReviewe
                 throw new DomainException(ErrorCode.LocalModelUnavailable);
             }
 
-            await store.CompleteAsync(project, job.Id, job.BindingSha256, results, clock.GetUtcNow(), cancellation);
+            await complete(project, job.Id, job.BindingSha256, results, clock.GetUtcNow(), cancellation);
             await notifier.NotifyAsync(project, CancellationToken.None);
             return JobOutcome.Success;
         }
         catch (OperationCanceledException)
         {
-            await StopAsync(project, job.Id, LeadReviewState.Interrupted, null);
+            await StopAsync(project, job.Id, role, LeadReviewState.Interrupted, null);
             throw;
         }
         catch (DomainException error)
         {
-            await StopAsync(project, job.Id, LeadReviewState.Failed, error.Error);
+            await StopAsync(project, job.Id, role, LeadReviewState.Failed, error.Error);
             return JobOutcome.Failure(error.Error);
         }
         catch (Exception)
         {
-            await StopAsync(project, job.Id, LeadReviewState.Failed, ErrorCode.InternalError);
+            await StopAsync(project, job.Id, role, LeadReviewState.Failed, ErrorCode.InternalError);
             throw;
         }
     }
 
-    public static string ReferenceFor(JobId id, string path) =>
-        "lead-review:" + id.Value + ":" + Sha256Hex.Of(path).Value;
-
-    private async Task StopAsync(ProjectId project, JobId id, LeadReviewState state, ErrorCode? error)
+    private async Task StopAsync(ProjectId project, JobId id, AgentRole role, LeadReviewState state, ErrorCode? error)
     {
         try
         {
-            if (await store.StopAsync(project, id, state, error, clock.GetUtcNow(), CancellationToken.None))
+            if (await store.StopAsync(project, id, state, error, clock.GetUtcNow(), CancellationToken.None, role))
             {
                 await notifier.NotifyAsync(project, CancellationToken.None);
             }
