@@ -12,12 +12,12 @@ public interface ISourceSmokeScopeInspector
 
 public sealed record SourceSmokeReceiptView(string Id, string TaskId, string RunId, string RequestId,
     string PlanSha256, string SourceSha256, string ScopeSha256, string LineageSha256, string ReviewBindingSha256,
-    string State, SourceSmokeResult? Report, DateTimeOffset StartedUtc, DateTimeOffset? FinishedUtc,
+    SourceSmokePins Pins, string State, SourceSmokeResult? Report, DateTimeOffset StartedUtc, DateTimeOffset? FinishedUtc,
     bool Current, bool CleanupConfirmed, bool Verified)
 {
     public static SourceSmokeReceiptView From(SourceSmokeReceipt item, SourceSmokeScopeBinding? current) =>
         new(item.Id, item.ProjectId.Value, item.RunId, item.RequestId, item.PlanSha256, item.SourceSha256,
-            item.ScopeSha256, item.LineageSha256, item.ReviewBindingSha256, item.State.ToString(), item.Report(),
+            item.ScopeSha256, item.LineageSha256, item.ReviewBindingSha256, item.Pins, item.State.ToString(), item.Report(),
             item.StartedUtc, item.FinishedUtc, item.IsCurrent(current), item.CleanupConfirmed, false);
 }
 

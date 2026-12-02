@@ -32,6 +32,11 @@ internal sealed class EfSourceSmokeEvidenceStore(IDbContextFactory<AppDbContext>
             return new SourceSmokeReservation(SourceSmokeReceiptView.From(existing, current), false);
         }
 
+        if (current is null || current.ProjectId != projectId || current.RunId != runId)
+        {
+            throw new DomainException(ErrorCode.SourceScopeChanged);
+        }
+
         var item = SourceSmokeReceipt.Reserve(current, admission, clock.GetUtcNow());
         // An unfinished or unconfirmed cleanup cannot be bypassed by a new request. There is no
         // reconciliation method until the qualified native lifecycle is ported.

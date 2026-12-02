@@ -362,6 +362,9 @@ public sealed class VerificationScopeTests(TestHost host) : IClassFixture<TestHo
         Assert.Equal(first.Receipt.Id, replay.Receipt.Id);
         Assert.False(replay.Receipt.Verified);
         Assert.Equal("Running", replay.Receipt.State);
+        var changedPins = admission with { Pins = admission.Pins with { ArchiveSha256 = new string('e', 64) } };
+        Assert.Equal(ErrorCode.IdempotencyConflict, (await Assert.ThrowsAsync<DomainException>(() =>
+            store.ReserveAsync(project, run, changedPins, Token))).Error);
         var busy = await Assert.ThrowsAsync<DomainException>(() => store.ReserveAsync(project, run, Admission(scope), Token));
         Assert.Equal(ErrorCode.SmokeBusy, busy.Error);
         var (other, otherRun, _) = await SeedAsync();
@@ -392,6 +395,10 @@ public sealed class VerificationScopeTests(TestHost host) : IClassFixture<TestHo
         var wrongImage = await Assert.ThrowsAsync<DomainException>(() => store.RecordAsync(project, item.Id,
             observation with { Pins = admission.Pins with { ImageId = "sha256:" + new string('d', 64) } }, Token));
         Assert.Equal(ErrorCode.SmokeEvidenceMismatch, wrongImage.Error);
+        Assert.Equal(ErrorCode.SmokeEvidenceMismatch, (await Assert.ThrowsAsync<DomainException>(() =>
+            store.RecordAsync(project, item.Id, observation with { ReviewBindingSha256 = new string('e', 64) }, Token))).Error);
+        Assert.Equal(ErrorCode.NotFound, (await Assert.ThrowsAsync<DomainException>(() =>
+            store.RecordAsync(ProjectId.New(), item.Id, observation, Token))).Error);
         var recorded = await store.RecordAsync(project, item.Id, observation, Token);
         Assert.Equal("Recorded", recorded.State);
         Assert.Equal("SMOKE_PASS_NOT_VERIFIED", recorded.Report!.Status);
@@ -402,6 +409,7 @@ public sealed class VerificationScopeTests(TestHost host) : IClassFixture<TestHo
         var rows = await client.GetFromJsonAsync<JsonElement>(EvidenceUrl(project, run), Token);
         var saved = Assert.Single(rows.EnumerateArray());
         Assert.Equal(item.Id, Field(saved, "id"));
+        Assert.Equal(admission.Pins.ImageId, Field(saved.GetProperty("pins"), "imageId"));
         Assert.False(saved.GetProperty("verified").GetBoolean());
         Assert.True(saved.GetProperty("current").GetBoolean());
 
@@ -421,6 +429,7 @@ public sealed class VerificationScopeTests(TestHost host) : IClassFixture<TestHo
     [InlineData("sourceFiles")]
     [InlineData("cleanup")]
     [InlineData("exitCode")]
+    [InlineData("compact")]
     public async Task Mismatched_report_metadata_or_unobserved_cleanup_cannot_record_a_pass(string field)
     {
         var (project, run, _) = await SeedAsync();
@@ -439,6 +448,16 @@ public sealed class VerificationScopeTests(TestHost host) : IClassFixture<TestHo
         {
             observation = observation with { ExitCode = 2 };
         }
+        else if (field == "compact")
+        {
+            foreach (var metadata in new[] { "schemaVersion", "kind", "recordedAtUtc", "imageTag", "imageId", "archiveSha256",
+                "sourceSha256", "sourceFiles", "modelInvoked", "dockerNetwork", "hostMounts", "runtimeProfileQualified" })
+            {
+                report.Remove(metadata);
+            }
+
+            observation = observation with { ReportJson = report.ToJsonString() };
+        }
         else
         {
             report[field] = field == "sourceFiles" ? JsonValue.Create(2) :
@@ -450,6 +469,12 @@ public sealed class VerificationScopeTests(TestHost host) : IClassFixture<TestHo
         Assert.Equal("BLOCKED", saved.Report!.Status);
         Assert.False(saved.Verified);
         Assert.False(saved.Report.ContainerRemoved);
+        if (field == "cleanup")
+        {
+            Assert.False(saved.CleanupConfirmed);
+            Assert.Equal(ErrorCode.SmokeBusy, (await Assert.ThrowsAsync<DomainException>(() =>
+                store.ReserveAsync(project, run, Admission(scope), Token))).Error);
+        }
     }
 
     [Fact]
