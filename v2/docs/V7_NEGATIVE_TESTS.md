@@ -64,7 +64,7 @@ The same read transaction binds current planning, source and lineage. A successf
 
 ## Checkpoint V7c-1: smoke consent and result integrity
 
-V7b merged as #269 at `d4b9a0b`. Tests first `aed3cca`, pure parser/closed consent route `58e59c6`. Twenty-four additional cases (22 Domain, 2 Host), expected 511 total, not observed.
+V7b merged as #269 at `d4b9a0b`. Tests first `aed3cca`, pure parser/closed consent route `58e59c6`. Twenty-four additional cases (22 Domain, 2 Host). Owner-host Windows (2026-12-02), checkpoint `c3f31cf` (PR #270): 511 total, 509 passed, 0 failed, 2 skipped, 7.384 s. Separate formatting/build output not supplied; mutation and runtime qualification outstanding.
 
 - Consent denies missing disclosure, mismatched scope or combined review binding (including changed inference evidence with unchanged source), unproven/unfinished/non-latest run, cross-project and anonymous calls. Exact consent and repeated requests with forged promotion flags still return 503 with no job, inference or engineering-run creation.
 - Parser rejects forged VERIFIED/independent-functional-verification/runtime qualification/model flags, incorrect sandbox, missing cleanup, contradictory counts, missing/unknown/duplicate check names, malformed/oversized/duplicate/unknown top-level fields, containment failure masquerading as ordinary failed smoke, and unsafe successful diagnostics. Honest blocked report and functional failure stay unverified; complete positive is SMOKE_PASS_NOT_VERIFIED. Full wire shape checks no network, no host mounts, metadata shape and source/image digest syntax. Raw blocked diagnostics are never returned.
