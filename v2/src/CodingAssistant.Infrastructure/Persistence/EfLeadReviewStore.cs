@@ -249,11 +249,18 @@ internal sealed class EfLeadReviewStore(IDbContextFactory<AppDbContext> contexts
     }
 
     internal static async Task<bool> CurrentAsync<T>(AppDbContext context, LeadReviewRun review, AgentRole role,
-        IReadOnlyList<T> reports, CancellationToken cancellation) where T : ISourceReviewFile
+        IReadOnlyList<T> reports, CancellationToken cancellation, VerificationSource? captured = null) where T : ISourceReviewFile
     {
         try
         {
-            var source = await CaptureAsync(context, review.ProjectId, review.RunId, cancellation);
+            var source = captured ?? await CaptureAsync(context, review.ProjectId, review.RunId, cancellation);
+            source.State.RequireBinding();
+            if (source.State.Run.ProjectId != review.ProjectId || source.State.Run.Id != review.RunId ||
+                !source.LatestSource || !source.State.HasReviewableSource || !Sha256Hex.IsValid(source.LineageSha256))
+            {
+                return false;
+            }
+
             var job = await context.Jobs.SingleAsync(j => j.Id == review.Id && j.ProjectId == review.ProjectId, cancellation);
             var current = review.Matches(Binding(source, review.Model, review.ModelDigest), role) &&
                 job.Kind == SourceReviewRoles.JobKind(role) && job.BindingSha256 == review.BindingSha256;
