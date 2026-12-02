@@ -139,4 +139,58 @@ public sealed class EngineeringStoreTests(TestDatabase db) : IClassFixture<TestD
         await Assert.ThrowsAsync<DomainException>(() => Store.AdmitAsync(id, async admission => EngineeringRunState.Resume(
             await admission.LoadRunAsync(run.Run.Id), admission.LatestRunId, PlanningScenario.Model, Now), Token));
     }
+    [Fact]
+    public async Task Resumed_lineage_requires_exact_parent_evidence_and_rejects_cycles()
+    {
+        var id = await SeedAsync();
+        var parent = await AdmitAsync(id);
+        var response = Sha256Hex.Of("parent response").Value;
+        var modelDigest = Sha256Hex.Of("model digest").Value;
+        var lease = Domain.Inference.InferenceLease.Start(id, Domain.Agents.AgentRole.SoftwareEngineer,
+            EngineeringRunState.ReferenceFor(parent.Run.Id, "notes-page"), parent.SourceFingerprint(), PlanningScenario.Model, Now);
+        lease.Observe(new Domain.Inference.ResponseObservation(modelDigest, modelDigest, response));
+        lease.Finish(Domain.Inference.InferenceLeaseState.ResponseAccepted, Now);
+        await using (var context = await db.Contexts.CreateDbContextAsync(Token))
+        {
+            context.InferenceLeases.Add(lease);
+            await context.SaveChangesAsync(Token);
+        }
+
+        await Store.UpdateAsync(id, parent.Run.Id, (s, _) =>
+        {
+            s.StartTask("notes-page", Now);
+            s.CompleteTask("notes-page", new EngineeringChangeSet("Creates browser entry.", 
+                [new EngineeringFileChange("index.html", "Browser entry", "<!doctype html><html><body>Notes</body></html>")], []), Now, response);
+            s.StartTask("note-storage", Now);
+            s.Finish(false, "MODEL_OUTPUT_REJECTED", Now);
+            return (true, (AtlasLedgerEntry?)null);
+        }, Token);
+        var child = await Store.AdmitAsync(id, async a => EngineeringRunState.Resume(await a.LoadRunAsync(parent.Run.Id),
+            a.LatestRunId, PlanningScenario.Model, Now.AddMinutes(1)), Token);
+        await Store.UpdateAsync(id, child.Run.Id, (s, _) =>
+        {
+            s.Interrupt(false, Now.AddMinutes(2));
+            return (true, (AtlasLedgerEntry?)null);
+        }, Token);
+        var reader = db.Get<IEngineeringVerificationReader>();
+        var original = await reader.ReadAsync(id, child.Run.Id, Token);
+        Assert.True(Sha256Hex.IsValid(original.LineageSha256));
+        Assert.Equal(original.LineageSha256, (await reader.ReadAsync(id, child.Run.Id, Token)).LineageSha256);
+        await using (var context = await db.Contexts.CreateDbContextAsync(Token))
+        {
+            await context.EngineeringSourceInheritance.Where(i => i.RunId == child.Run.Id).ExecuteUpdateAsync(
+                set => set.SetProperty(i => i.SourceSha256, Sha256Hex.Of("incorrect parent").Value), Token);
+        }
+
+        Assert.Null((await reader.ReadAsync(id, child.Run.Id, Token)).LineageSha256);
+        await using (var context = await db.Contexts.CreateDbContextAsync(Token))
+        {
+            await context.EngineeringSourceInheritance.Where(i => i.RunId == child.Run.Id).ExecuteUpdateAsync(
+                set => set.SetProperty(i => i.SourceSha256, child.SourceFingerprint())
+                    .SetProperty(i => i.ParentRunId, child.Run.Id), Token);
+        }
+
+        Assert.Null((await reader.ReadAsync(id, child.Run.Id, Token)).LineageSha256);
+    }
+
 }

@@ -19,7 +19,7 @@ public sealed class VerificationScopeTests(TestHost host) : IClassFixture<TestHo
 
     private static string Field(JsonElement value, string name) => value.GetProperty(name).GetString()!;
 
-    private async Task<(ProjectId Project, string Run, string Lease)> SeedAsync(bool proven = true)
+    private async Task<(ProjectId Project, string Run, string Lease)> SeedAsync(bool proven = true, string html = "<!doctype html><html><body><h1>Notes</h1></body></html>")
     {
         var project = await host.SeedProjectAsync();
         var now = DateTimeOffset.UtcNow;
@@ -62,7 +62,7 @@ public sealed class VerificationScopeTests(TestHost host) : IClassFixture<TestHo
                 state.StartTask(item.Id, now);
                 state.CompleteTask(item.Id, new EngineeringChangeSet("Save exact fixture source.",
                     [new EngineeringFileChange("index.html", "Browser entry",
-                        "<!doctype html><html><body><h1>Notes</h1></body></html>")], []), now, proven ? response : null);
+                        html)], []), now, proven ? response : null);
                 return (true, (AtlasLedgerEntry?)null);
             }, Token);
         }
@@ -165,4 +165,51 @@ public sealed class VerificationScopeTests(TestHost host) : IClassFixture<TestHo
         Assert.Equal(JsonValueKind.Null, old.GetProperty("scopeSha256").ValueKind);
         Assert.Equal(JsonValueKind.Null, running.GetProperty("scopeSha256").ValueKind);
     }
+    [Theory]
+    [InlineData("../outside.html", "UNSAFE_OR_DUPLICATE_FILE_PATH")]
+    [InlineData("program.cs", "SOURCE_EXTENSION_OUT_OF_PROFILE")]
+    [InlineData("other.html", "MISSING_ROOT_INDEX_HTML")]
+    public async Task Mutated_file_paths_cannot_enter_scope(string path, string blocker)
+    {
+        var (project, run, _) = await SeedAsync();
+        await using (var context = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token))
+        {
+            await context.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE engineering_run_files SET path = {path} WHERE run_id = {run}", Token);
+        }
+
+        using var client = host.CreateAuthenticatedClient();
+        var scope = await client.GetFromJsonAsync<JsonElement>(Url(project, run), Token);
+        Assert.Equal("BLOCKED", Field(scope, "status"));
+        Assert.Contains(scope.GetProperty("blockers").EnumerateArray(), b => b.GetString() == blocker);
+        Assert.Equal(JsonValueKind.Null, scope.GetProperty("reviewBindingSha256").ValueKind);
+    }
+
+    [Fact]
+    public async Task Complete_proven_source_with_preflight_findings_is_blocked()
+    {
+        var (project, run, _) = await SeedAsync(html: "<!doctype html><html><body><script src=\"missing.js\"></script></body></html>");
+        using var client = host.CreateAuthenticatedClient();
+        var scope = await client.GetFromJsonAsync<JsonElement>(Url(project, run), Token);
+        Assert.True(Sha256Hex.IsValid(Field(scope, "lineageSha256")));
+        Assert.Contains(scope.GetProperty("blockers").EnumerateArray(), b => b.GetString() == "STATIC_SOURCE_PREFLIGHT_HAS_FINDINGS");
+        Assert.Equal(JsonValueKind.Null, scope.GetProperty("reviewBindingSha256").ValueKind);
+    }
+
+    [Fact]
+    public async Task Superseded_plan_blocks_an_otherwise_complete_scope()
+    {
+        var (project, run, _) = await SeedAsync();
+        await using (var context = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token))
+        {
+            await context.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE implementation_plans SET status = 'Superseded' WHERE project_id = {project.Value}", Token);
+        }
+
+        using var client = host.CreateAuthenticatedClient();
+        var scope = await client.GetFromJsonAsync<JsonElement>(Url(project, run), Token);
+        Assert.Contains(scope.GetProperty("blockers").EnumerateArray(), b => b.GetString() == "APPROVED_PLAN_MISMATCH");
+        Assert.Equal(JsonValueKind.Null, scope.GetProperty("reviewBindingSha256").ValueKind);
+    }
+
 }
