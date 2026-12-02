@@ -1,5 +1,10 @@
+using CodingAssistant.CodeAtlas;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Execution;
+using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
@@ -56,5 +61,36 @@ public sealed partial class VerificationScopeTests
         review.Acknowledge(identity, "REVIEW EVALUATION " + identity.ReviewSha256, now);
         Assert.Throws<DomainException>(() => NativeExecutionProposal.Propose(review, changed, new string('d', 32), now));
         Assert.Throws<DomainException>(() => Bind(input, receipt with { State = "Revoked" }, preview));
+    }
+
+    [Fact]
+    public async Task Native_proposal_is_stale_when_source_bytes_are_unchanged_but_lineage_changes()
+    {
+        var (project, run, lease) = await SeedAsync();
+        var source = await ReadSourceAsync(project, run);
+        var input = EvaluationPlanningInput.Capture(source, StaticWebVerificationScope.Preview(source).ReviewBindingSha256!);
+        var contract = Contract(input);
+        var receipt = Reviewed(input, contract);
+        var first = Bind(input, receipt, Preview(input, contract)).Identity;
+        var now = DateTimeOffset.UnixEpoch;
+        var review = NativeEvaluationReview.Stage(first, new string('b', 32), now);
+        review.Acknowledge(first, "REVIEW EVALUATION " + first.ReviewSha256, now);
+        var proposal = NativeExecutionProposal.Propose(review, first, new string('c', 32), now);
+        await using (var context = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token))
+        {
+            await context.InferenceLeases.Where(l => l.Id == lease).ExecuteUpdateAsync(
+                setters => setters.SetProperty(l => l.ResponseSha256, Sha256Hex.Of("native proposal lineage change").Value), Token);
+        }
+
+        var changedSource = await ReadSourceAsync(project, run);
+        var changedInput = EvaluationPlanningInput.Capture(changedSource,
+            StaticWebVerificationScope.Preview(changedSource).ReviewBindingSha256!);
+        var current = Bind(changedInput, receipt, Preview(changedInput, contract)).Identity;
+        Assert.Equal(first.SourceFingerprint, current.SourceFingerprint);
+        Assert.Equal(first.ArchiveSha256, current.ArchiveSha256);
+        Assert.NotEqual(first.LineageSha256, current.LineageSha256);
+        Assert.NotEqual(first.ReviewSha256, current.ReviewSha256);
+        Assert.Equal(ErrorCode.EvaluationExecutionProposalNotCurrent, Assert.Throws<DomainException>(() =>
+            proposal.AuthorizeClosed(review, current, "AUTHORIZE EVALUATION " + proposal.AuthorizationSha256)).Error);
     }
 }
