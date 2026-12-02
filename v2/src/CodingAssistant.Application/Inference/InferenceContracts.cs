@@ -30,6 +30,9 @@ public sealed class ModelDefaults
 
     /// <summary>Owner-configured Lead Software Engineer model for new independent reviews.</summary>
     public string Reviewer { get; set; } = "qwen3.5:9b";
+
+    /// <summary>Owner-configured local model for independent static QA.</summary>
+    public string Qa { get; set; } = "qwen3.6:35b-a3b";
 }
 
 /// <summary>
