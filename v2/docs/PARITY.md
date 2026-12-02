@@ -69,13 +69,13 @@ Total: 124 endpoints. Unmapped: 0.
 | V5 | Engineering & Code Atlas | POST | `/api/tasks/{id}/engineering-runs/{runId}/cancel` | `POST /api/projects/{projectId}/engineering-runs/{runId}/cancel` | Ported (V5b-1) |
 | V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-runs/{runId}/source-readiness` | `GET /api/projects/{projectId}/engineering-runs/{runId}/source-readiness` | Ported (V5b-1) |
 | V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-runs/{runId}/zip` | `GET /api/projects/{projectId}/engineering-runs/{runId}/zip` | Ported (V5b-1) |
-| V6 | Drafts & Previews | GET | `/api/task-builds/{id}` | `GET /api/task-builds/{buildId}` | Ported (V6b; owner-host tests passed, EF check pending) |
-| V6 | Drafts & Previews | POST | `/api/task-builds/{id}/cancel` | `POST /api/task-builds/{buildId}/cancel` | Ported (V6b; owner-host tests passed, EF check pending) |
-| V6 | Drafts & Previews | GET | `/api/task-builds/{id}/events` | `GET /api/task-builds/{buildId}/events` | Ported (V6b; owner-host tests passed, EF check pending) |
-| V6 | Drafts & Previews | POST | `/api/task-builds/{id}/scope-acknowledgement` | `POST /api/task-builds/{buildId}/scope-acknowledgement` | Ported (V6b; owner-host tests passed, EF check pending) |
-| V6 | Drafts & Previews | POST | `/api/task-builds/{id}/start` | `POST /api/task-builds/{buildId}/start` | Ported (V6b; owner-host tests passed, EF check pending) |
-| V6 | Drafts & Previews | GET | `/api/tasks/{id}/agent-contract-preview` | `GET /api/projects/{projectId}/agent-contract-preview` | Ported (V6b; owner-host tests passed, EF check pending) |
-| V6 | Drafts & Previews | GET | `/api/tasks/{id}/agent-contract-preview/json` | `GET /api/projects/{projectId}/agent-contract-preview/json` | Ported (V6b; owner-host tests passed, EF check pending) |
+| V6 | Drafts & Previews | GET | `/api/task-builds/{id}` | `GET /api/task-builds/{buildId}` | Ported (V6b; owner-host tests and EF check passed) |
+| V6 | Drafts & Previews | POST | `/api/task-builds/{id}/cancel` | `POST /api/task-builds/{buildId}/cancel` | Ported (V6b; owner-host tests and EF check passed) |
+| V6 | Drafts & Previews | GET | `/api/task-builds/{id}/events` | `GET /api/task-builds/{buildId}/events` | Ported (V6b; owner-host tests and EF check passed) |
+| V6 | Drafts & Previews | POST | `/api/task-builds/{id}/scope-acknowledgement` | `POST /api/task-builds/{buildId}/scope-acknowledgement` | Ported (V6b; owner-host tests and EF check passed) |
+| V6 | Drafts & Previews | POST | `/api/task-builds/{id}/start` | `POST /api/task-builds/{buildId}/start` | Ported (V6b; owner-host tests and EF check passed) |
+| V6 | Drafts & Previews | GET | `/api/tasks/{id}/agent-contract-preview` | `GET /api/projects/{projectId}/agent-contract-preview` | Ported (V6b; owner-host tests and EF check passed) |
+| V6 | Drafts & Previews | GET | `/api/tasks/{id}/agent-contract-preview/json` | `GET /api/projects/{projectId}/agent-contract-preview/json` | Ported (V6b; owner-host tests and EF check passed) |
 | V6 | Drafts & Previews | GET | `/api/tasks/{id}/draft-build` | `GET /api/projects/{projectId}/draft-build` | Ported (V6a) |
 | V6 | Drafts & Previews | POST | `/api/tasks/{id}/draft-build` | `POST /api/projects/{projectId}/draft-build` | Ported (V6a) |
 | V6 | Drafts & Previews | GET | `/api/tasks/{id}/draft-build/architecture` | `GET /api/projects/{projectId}/architecture-readiness` | Replaced (V3; `LEGACY_UNBOUND` is now `NoDecisions`) |
@@ -83,8 +83,8 @@ Total: 124 endpoints. Unmapped: 0.
 | V6 | Drafts & Previews | GET | `/api/tasks/{id}/draft-build/{jobId}/zip` | `GET /api/projects/{projectId}/draft-build/{draftId}/zip` | Ported (V6a) |
 | V6 | Drafts & Previews | GET | `/api/tasks/{id}/html` | `GET /api/projects/{projectId}/html` | Ported (V6a) |
 | V6 | Drafts & Previews | POST | `/api/tasks/{id}/html` | `POST /api/projects/{projectId}/html` | Ported (V6a) |
-| V6 | Drafts & Previews | GET | `/api/tasks/{id}/task-build` | `GET /api/projects/{projectId}/task-build` | Ported (V6b; owner-host tests passed, EF check pending) |
-| V6 | Drafts & Previews | POST | `/api/tasks/{id}/task-build` | `POST /api/projects/{projectId}/task-build` | Ported (V6b; owner-host tests passed, EF check pending) |
+| V6 | Drafts & Previews | GET | `/api/tasks/{id}/task-build` | `GET /api/projects/{projectId}/task-build` | Ported (V6b; owner-host tests and EF check passed) |
+| V6 | Drafts & Previews | POST | `/api/tasks/{id}/task-build` | `POST /api/projects/{projectId}/task-build` | Ported (V6b; owner-host tests and EF check passed) |
 | V7 | Execution: M1 runner | GET | `/api/runs/{id}` |  | Not started |
 | V7 | Execution: M1 runner | POST | `/api/runs/{id}/cancel` |  | Not started |
 | V7 | Execution: M1 runner | GET | `/api/runs/{id}/events` |  | Not started |
