@@ -47,6 +47,7 @@ public sealed class PilotConsentPreview
             selection.AttemptId,
             transport.DescriptorSha256,
             transport.TransportSha256,
+            historicalIdentitySha256 = Sha256Hex.Of(CanonicalJson.Canonicalize(historicalEvidence)).Value,
         }).Value;
         return new PilotConsentPreview(binding, digest);
     }

@@ -157,6 +157,10 @@ public sealed class PilotAdmissionTests
         Assert.Equal(prepared.ConsentSha256, PilotConsentPreview.Prepare(binding, selection, transport, history).ConsentSha256);
         Assert.NotEqual(prepared.ConsentSha256, PilotConsentPreview.Prepare(
             binding with { LineageSha256 = Hash("changed lineage") }, selection, transport, history).ConsentSha256);
+        var changedHistory = History();
+        changedHistory["boundary"]!["attemptId"] = Id(25);
+        Assert.NotEqual(prepared.ConsentSha256, PilotConsentPreview.Prepare(
+            binding, selection, transport, JsonSerializer.SerializeToElement(changedHistory)).ConsentSha256);
         Assert.False(prepared.ExecutionEnabled);
         Assert.False(prepared.RuntimeQualified);
         Assert.Equal(ErrorCode.PilotAdmissionConfirmationRequired, Assert.Throws<DomainException>(() =>

@@ -83,6 +83,17 @@ V7c-1 merged as #270 at `e924dc6`. Initial eleven cases authored first at `7189c
 
 Mutation targets: remove request/pin/review identity comparison, current scope reread, full report metadata binding, independent cleanup/exit check, unresolved cleanup reservation guard or terminal interruption guard; corresponding SourceSmoke receipt host tests must fail. Deliberate mutations not run. No new execution authority.
 
+## Checkpoint V7d-1: binder pins and non-executable admission preview
+
+V7c-2 merged as #271 at `3f8bda5`. Tests first `af935da`, validators `fea268c`. Twenty new cases, expected 543 total, not observed.
+
+- Real fixture file pin reads deny missing, relative, directory, substituted, changed and mismatched files; exact 12-module and 43-file closures preserved. Bounded output reader tests exact limit, overflow and cancellation.
+- Historical identity guard rejects incomplete and duplicate groups, renamed cases, and reuse of each of the 23 historical attempt IDs. This is deliberately not full qualification policy or receipt-chain validation.
+- Exact transport metadata checks reject changed attempt/admission/candidate/archive/dispatch-evidence/policy/adapter/evaluator/engine/source, count and byte bounds, forged promotion flags, invalid digest, duplicate and unknown keys. Current consent binds lineage and review identity, exact descriptor and actual canonical historical identity input; stale confirmation rejected; registry and adapter remain separately closed.
+- Remaining: full historical receipt and chained policy/identity verification, host-owned config and exact archive/criteria, reviewed evaluation contract (V8 dependency), bounded actual process transport and cancellation, durable proposal/admission reservation and restart protection. No production process or admission wired. The synthetic identity fixtures cannot qualify a runtime.
+
+Mutation targets: remove required pin key/content comparisons, output bounds, attempt reuse/duplicate/group checks, each transport field binding, consent binding or registry/adapter stop; corresponding EvaluationBinderTests and PilotAdmissionTests should fail. Deliberate mutations not run. No execution authority.
+
 ## Remaining negative tests — port before each associated production component
 
 The following is a test decomposition of the existing v1 requirements, not a replacement roadmap.
