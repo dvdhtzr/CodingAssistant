@@ -1,3 +1,4 @@
+using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Execution;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Execution;
@@ -95,6 +96,26 @@ public sealed partial class EfNativeEvaluationLedger(IDbContextFactory<AppDbCont
         await SaveAsync(context, cancellation);
         await transaction.CommitAsync(cancellation);
         return proposal;
+    }
+
+    /// <summary>Capture only; release the database transaction before any future host subprocess.
+    /// A later preparation/acceptance must recapture and compare the entire snapshot.</summary>
+    public async Task<NativeTransportSnapshot> CaptureTransportAsync(ProjectId projectId, string proposalId,
+        CancellationToken cancellation)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+        var (proposal, review) = await FindProposalAsync(context, projectId, proposalId, cancellation);
+        var (source, receipt) = await ReadEvidenceAsync(context, projectId, review.RunId, review.Identity.BehavioralReviewId, cancellation);
+        var snapshot = inspector.CaptureTransport(source, receipt, review, proposal);
+        proposal.RequireCurrent(review, snapshot.Identity);
+        if (snapshot.ProposalId != proposal.Id || snapshot.AuthorizationSha256 != proposal.AuthorizationSha256)
+        {
+            throw new DomainException(ErrorCode.PilotAdmissionNotCurrent);
+        }
+
+        await transaction.CommitAsync(cancellation);
+        return snapshot;
     }
 
     public async Task AuthorizeClosedAsync(ProjectId projectId, string proposalId, string? confirmation,
@@ -197,6 +218,20 @@ public sealed partial class EfNativeEvaluationLedger(IDbContextFactory<AppDbCont
     private async Task<NativeEvaluationIdentity> ReadCurrentAsync(AppDbContext context, ProjectId projectId, string runId,
         string behavioralReviewId, CancellationToken cancellation)
     {
+        var (source, receipt) = await ReadEvidenceAsync(context, projectId, runId, behavioralReviewId, cancellation);
+        var current = inspector.Inspect(source, receipt);
+        current.RequireValid();
+        if (current.ProjectId != projectId.Value || current.RunId != runId || current.BehavioralReviewId != behavioralReviewId)
+        {
+            throw new DomainException(ErrorCode.SourceScopeChanged);
+        }
+
+        return current;
+    }
+
+    private async Task<(VerificationSource Source, NativeEvaluationEvidence Receipt)> ReadEvidenceAsync(
+        AppDbContext context, ProjectId projectId, string runId, string behavioralReviewId, CancellationToken cancellation)
+    {
         _ = HexId.Require(runId);
         _ = HexId.Require(behavioralReviewId);
         var source = await EfEngineeringVerificationReader.ReadAsync(context, projectId, runId, cancellation);
@@ -206,14 +241,7 @@ public sealed partial class EfNativeEvaluationLedger(IDbContextFactory<AppDbCont
             throw new DomainException(ErrorCode.BehavioralContractReviewRequired);
         }
 
-        var current = inspector.Inspect(source, receipt);
-        current.RequireValid();
-        if (current.ProjectId != projectId.Value || current.RunId != runId || current.BehavioralReviewId != behavioralReviewId)
-        {
-            throw new DomainException(ErrorCode.SourceScopeChanged);
-        }
-
-        return current;
+        return (source, receipt);
     }
 
     private static async Task SaveAsync(AppDbContext context, CancellationToken cancellation)
