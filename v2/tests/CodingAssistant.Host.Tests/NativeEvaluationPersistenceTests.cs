@@ -12,7 +12,7 @@ namespace CodingAssistant.Host.Tests;
 
 public sealed partial class VerificationScopeTests
 {
-    private sealed class LedgerEvidence(NativeEvaluationEvidence evidence) : INativeEvaluationEvidenceReader
+    internal sealed class LedgerEvidence(NativeEvaluationEvidence evidence) : INativeEvaluationEvidenceReader
     {
         public NativeEvaluationEvidence? Evidence { get; set; } = evidence;
 
@@ -24,7 +24,7 @@ public sealed partial class VerificationScopeTests
         }
     }
 
-    private async Task<(ProjectId Project, string Run, string Lease, NativeEvaluationIdentity Identity,
+    internal async Task<(ProjectId Project, string Run, string Lease, NativeEvaluationIdentity Identity,
         LedgerEvidence Evidence, EfNativeEvaluationLedger Ledger)> NativeLedgerAsync()
     {
         var (project, run, lease) = await SeedAsync();
