@@ -42,6 +42,7 @@ public static class InfrastructureServices
         services.AddSingleton<IEngineeringStore, EfEngineeringStore>();
         services.AddSingleton<IAtlasImportStore, EfAtlasImportStore>();
         services.AddSingleton<IDraftStore, EfDraftStore>();
+        services.AddSingleton<ITaskBuildStore, EfTaskBuildStore>();
         services.AddSingleton<IHtmlArtifactStore, EfHtmlArtifactStore>();
         services.TryAddSingleton<IGitHubArchiveDownloader>(_ => new GitHubArchiveDownloader());
         return services;

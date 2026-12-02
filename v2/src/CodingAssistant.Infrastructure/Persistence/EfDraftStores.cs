@@ -27,6 +27,11 @@ internal sealed class EfDraftStore(IDbContextFactory<AppDbContext> contexts) : I
     {
         await using var context = await contexts.CreateDbContextAsync(cancellation);
         context.ChangeTracker.QueryTrackingBehavior = QueryTrackingBehavior.NoTracking;
+        return await LatestAsync(context, projectId, cancellation);
+    }
+
+    internal static async Task<ProjectDraftState?> LatestAsync(AppDbContext context, ProjectId projectId, CancellationToken cancellation)
+    {
         var id = await context.ProjectDrafts.Where(d => d.ProjectId == projectId)
             .OrderByDescending(d => d.CreatedUtc).ThenByDescending(d => d.Id).Select(d => d.Id).FirstOrDefaultAsync(cancellation);
         return id is null ? null : await LoadAsync(context, projectId, id, cancellation);

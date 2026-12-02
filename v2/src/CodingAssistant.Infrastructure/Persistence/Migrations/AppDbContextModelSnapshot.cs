@@ -618,6 +618,98 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                     b.ToTable("project_draft_files", (string)null);
                 });
 
+            modelBuilder.Entity("CodingAssistant.Domain.Drafts.TaskBuild", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ContractJson")
+                        .IsRequired()
+                        .HasMaxLength(24576)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("contract_json");
+
+                    b.Property<string>("ContractSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("contract_sha256");
+
+                    b.Property<string>("CreatedUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_utc");
+
+                    b.Property<string>("ProjectId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("project_id");
+
+                    b.Property<string>("RequestId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("request_id");
+
+                    b.Property<string>("Status")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("status");
+
+                    b.Property<string>("UpdatedUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("updated_utc");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RequestId")
+                        .IsUnique();
+
+                    b.HasIndex("ProjectId", "CreatedUtc")
+                        .HasDatabaseName("ix_task_builds_recent");
+
+                    b.ToTable("task_builds", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_task_builds_status", "status IN ('Prepared','ScopeAcknowledged','Cancelled')");
+                        });
+                });
+
+            modelBuilder.Entity("CodingAssistant.Domain.Drafts.TaskBuildEvent", b =>
+                {
+                    b.Property<string>("BuildId")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("build_id");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("sequence");
+
+                    b.Property<string>("CreatedUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_utc");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("kind");
+
+                    b.HasKey("BuildId", "Sequence");
+
+                    b.ToTable("task_build_events", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_task_build_events_sequence", "sequence > 0");
+                        });
+                });
+
             modelBuilder.Entity("CodingAssistant.Domain.Engineering.AtlasLedgerEntry", b =>
                 {
                     b.Property<string>("RunId")
@@ -1753,6 +1845,24 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                     b.HasOne("CodingAssistant.Domain.Drafts.ProjectDraft", null)
                         .WithMany()
                         .HasForeignKey("DraftId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CodingAssistant.Domain.Drafts.TaskBuild", b =>
+                {
+                    b.HasOne("CodingAssistant.Domain.Projects.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CodingAssistant.Domain.Drafts.TaskBuildEvent", b =>
+                {
+                    b.HasOne("CodingAssistant.Domain.Drafts.TaskBuild", null)
+                        .WithMany()
+                        .HasForeignKey("BuildId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

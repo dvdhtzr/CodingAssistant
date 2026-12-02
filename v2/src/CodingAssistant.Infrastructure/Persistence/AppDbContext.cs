@@ -63,6 +63,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<Domain.Drafts.HtmlArtifact> HtmlArtifacts => Set<Domain.Drafts.HtmlArtifact>();
 
+    public DbSet<Domain.Drafts.TaskBuild> TaskBuilds => Set<Domain.Drafts.TaskBuild>();
+
+    public DbSet<Domain.Drafts.TaskBuildEvent> TaskBuildEvents => Set<Domain.Drafts.TaskBuildEvent>();
+
     public DbSet<Domain.Atlas.AtlasImport> AtlasImports => Set<Domain.Atlas.AtlasImport>();
 
     public DbSet<Domain.Atlas.AtlasImportFile> AtlasImportFiles => Set<Domain.Atlas.AtlasImportFile>();
