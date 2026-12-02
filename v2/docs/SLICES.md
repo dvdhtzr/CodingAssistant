@@ -8,7 +8,7 @@ v2 lives in `v2/` on `main` (since 2026-12-02; started from `a42ea0b`). Design: 
 | V1 Projects, Inference, Activity | Done; owner-host green | #256 | — | 166 tests; see "V1 summary" |
 | V2 Discovery | Done | #257 | — | 226 tests; see "V2 summary" |
 | V3 Architecture & Planning | Done; owner-host green (2026-12-02) | #258 | — | 283 tests; see "V3 summary"; 36 of 124 endpoints ported or replaced |
-| V4 Delegation | Done (awaiting owner-host check) | this PR | — | 301 tests; see "V4 summary"; 41 of 124 endpoints ported or replaced |
+| V4 Delegation | Done; owner-host green (2026-12-02) | #259 | — | 301 tests; see "V4 summary"; 41 of 124 endpoints ported or replaced |
 | V5 Engineering & Code Atlas | Not started | | | |
 | V6 Drafts & Previews | Not started | | | |
 | V7 Execution | Not started | | | Security-critical; negative tests first |
@@ -131,6 +131,8 @@ v1 smoke checks to port: Phase 2 acceptance 810, M2 control plane 443, Code Atla
   | Infrastructure | 30 |
   | Host | 49 (1 Windows-only skip) |
   | Architecture | 10 |
+
+- **Owner host (Windows, 2026-12-02):** 301 tests, 299 passed, 2 skipped (Unix permission bits; symbolic links need extra rights).
 
   A race test checks that two proposals for the same revision cannot both be saved. It still passes with the transaction removed, because the primary key catches the duplicate. The real host was probed with curl: 401 without a token, `409 PLAN_NOT_APPROVED` before a plan, the table is created, and no token appears in the log.
 
