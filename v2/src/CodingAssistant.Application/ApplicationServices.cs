@@ -39,6 +39,7 @@ public static class ApplicationServices
         services.AddSingleton<EngineeringService>();
         services.AddSingleton<AtlasImportService>();
         services.AddSingleton<DraftService>();
+        services.AddSingleton<TaskBuildService>();
         services.AddSingleton<HtmlPreviewService>();
         services.AddSingleton<IJobHandler, DraftHandler>();
         services.AddSingleton<IJobHandler, EngineeringRunHandler>();

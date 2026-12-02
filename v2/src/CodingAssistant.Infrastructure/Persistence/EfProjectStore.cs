@@ -14,8 +14,11 @@ internal sealed class EfProjectStore(IDbContextFactory<AppDbContext> contexts) :
     public async Task<Project?> FindAsync(ProjectId id, CancellationToken cancellation)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellation);
-        return await context.Projects.AsNoTracking().SingleOrDefaultAsync(p => p.Id == id, cancellation);
+        return await FindAsync(context, id, cancellation);
     }
+
+    internal static Task<Project?> FindAsync(AppDbContext context, ProjectId id, CancellationToken cancellation) =>
+        context.Projects.AsNoTracking().SingleOrDefaultAsync(p => p.Id == id, cancellation);
 
     public async Task<Project?> FindByRequestAsync(string requestId, CancellationToken cancellation)
     {

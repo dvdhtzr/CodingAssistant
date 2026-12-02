@@ -81,6 +81,9 @@ public sealed record ErrorCode(string Code, ErrorCategory Category)
     public static readonly ErrorCode ProjectSizeLimit = new("PROJECT_SIZE_LIMIT", ErrorCategory.Conflict);
     public static readonly ErrorCode BuildBusy = new("BUILD_BUSY", ErrorCategory.Conflict);
     public static readonly ErrorCode BuildNotComplete = new("BUILD_NOT_COMPLETE", ErrorCategory.Conflict);
+    public static readonly ErrorCode ModelNotQualified = new("MODEL_NOT_QUALIFIED", ErrorCategory.Validation);
+    public static readonly ErrorCode TaskProfileUnsupported = new("TASK_PROFILE_UNSUPPORTED", ErrorCategory.Validation);
+    public static readonly ErrorCode InvalidExecutionPlan = new("INVALID_EXECUTION_PLAN", ErrorCategory.Validation);
     public static readonly ErrorCode AtlasToolLimit = new("ATLAS_TOOL_LIMIT", ErrorCategory.Provider);
     public static readonly ErrorCode ResumeNotAvailable = new("RESUME_NOT_AVAILABLE", ErrorCategory.Conflict);
     public static readonly ErrorCode StaleSourceRun = new("STALE_SOURCE_RUN", ErrorCategory.Conflict);
