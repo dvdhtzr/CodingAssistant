@@ -6,6 +6,7 @@
   <ItemGroup>
     <Using Include="Xunit" />
     <Compile Include="../Shared/PlanningScenario.cs" Link="Shared/PlanningScenario.cs" />
+    <Compile Include="../Shared/PilotQualificationFixture.cs" Link="Shared/PilotQualificationFixture.cs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />

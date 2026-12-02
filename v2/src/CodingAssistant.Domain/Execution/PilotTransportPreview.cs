@@ -24,11 +24,12 @@ public sealed class PilotTransportPreview
         "assetCount", "payloadSha256", "transportSha256", "transportBytes", "executionEnabled", "runtimeQualified", "generatedArtifactVerified",
     ];
 
-    private PilotTransportPreview(PilotTransportSelection selection, string transportSha256, string descriptorSha256)
+    private PilotTransportPreview(PilotTransportSelection selection, string transportSha256, string descriptorJson)
     {
         Selection = selection;
         TransportSha256 = transportSha256;
-        DescriptorSha256 = descriptorSha256;
+        DescriptorJson = descriptorJson;
+        DescriptorSha256 = Sha256Hex.Of(descriptorJson).Value;
     }
 
     public PilotTransportSelection Selection { get; }
@@ -36,6 +37,8 @@ public sealed class PilotTransportPreview
     public string TransportSha256 { get; }
 
     public string DescriptorSha256 { get; }
+
+    public string DescriptorJson { get; }
 
     public static PilotTransportPreview Validate(string? raw, PilotTransportSelection selection)
     {
@@ -74,7 +77,7 @@ public sealed class PilotTransportPreview
 
             // Preserve v1 exact transport descriptor byte identity.
             return new PilotTransportPreview(selection, value.GetProperty("transportSha256").GetString()!,
-                Sha256Hex.Of(value.GetRawText()).Value);
+                value.GetRawText());
         }
         catch (Exception exception) when (exception is JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
         {

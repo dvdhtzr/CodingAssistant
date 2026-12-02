@@ -134,6 +134,7 @@ public sealed record ErrorCode(string Code, ErrorCategory Category)
     public static readonly ErrorCode PilotDispatchEvidenceRequired = new("PILOT_DISPATCH_EVIDENCE_REQUIRED", ErrorCategory.Conflict);
     public static readonly ErrorCode PilotJobIoEvidenceRequired = new("PILOT_JOB_IO_EVIDENCE_REQUIRED", ErrorCategory.Conflict);
     public static readonly ErrorCode PilotAdmissionAttemptReused = new("PILOT_ADMISSION_ATTEMPT_REUSED", ErrorCategory.Conflict);
+    public static readonly ErrorCode PilotNativeCleanupPending = new("PILOT_NATIVE_CLEANUP_PENDING", ErrorCategory.Conflict);
     public static readonly ErrorCode PilotTransportResponseInvalid = new("PILOT_TRANSPORT_RESPONSE_INVALID", ErrorCategory.Provider);
     public static readonly ErrorCode PilotAdmissionNotCurrent = new("PILOT_ADMISSION_NOT_CURRENT", ErrorCategory.Conflict);
     public static readonly ErrorCode PilotAdmissionConfirmationRequired = new("PILOT_ADMISSION_CONFIRMATION_REQUIRED", ErrorCategory.Conflict);

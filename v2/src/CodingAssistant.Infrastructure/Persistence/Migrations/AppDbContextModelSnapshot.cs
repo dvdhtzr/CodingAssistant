@@ -1542,6 +1542,130 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CodingAssistant.Domain.Execution.NativePilotAdmission", b =>
+                {
+                    b.Property<string>("AttemptId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("attempt_id");
+
+                    b.Property<string>("ConsentSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("consent_sha256");
+
+                    b.Property<string>("CreatedUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_utc");
+
+                    b.Property<string>("DescriptorSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("descriptor_sha256");
+
+                    b.Property<string>("HistoricalBindingSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("historical_binding_sha256");
+
+                    b.Property<string>("HistoricalEvidenceSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("historical_evidence_sha256");
+
+                    b.Property<string>("Id")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ProposalId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("proposal_id");
+
+                    b.Property<string>("RequestId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("request_id");
+
+                    b.Property<string>("State")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("state");
+
+                    b.Property<string>("TransportJson")
+                        .IsRequired()
+                        .HasMaxLength(16000)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("transport_json");
+
+                    b.Property<string>("TransportSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("transport_sha256");
+
+                    b.Property<string>("UpdatedUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("updated_utc");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AttemptId")
+                        .IsUnique();
+
+                    b.HasIndex("ConsentSha256")
+                        .IsUnique();
+
+                    b.HasIndex("ProposalId")
+                        .IsUnique();
+
+                    b.HasIndex("RequestId")
+                        .IsUnique();
+
+                    b.ToTable("native_pilot_admissions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_native_pilot_admissions_transport_json", "length(transport_json) BETWEEN 2 AND 16000");
+                            t.HasCheckConstraint("ck_native_pilot_admissions_state", "state IN ('Prepared','Revoked','Interrupted')");
+                        });
+                });
+
+            modelBuilder.Entity("CodingAssistant.Domain.Execution.NativePilotAttempt", b =>
+                {
+                    b.Property<string>("AttemptId")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("attempt_id");
+
+                    b.Property<bool>("CleanupPending")
+                        .IsConcurrencyToken()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("cleanup_pending");
+
+                    b.Property<bool>("Historical")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("historical");
+
+                    b.HasKey("AttemptId");
+
+                    b.ToTable("native_pilot_attempts", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_native_pilot_attempts_flags", "historical IN (0,1) AND cleanup_pending IN (0,1)");
+                            t.HasCheckConstraint("ck_native_pilot_attempts_historical", "historical = 0 OR cleanup_pending = 0");
+                        });
+                });
+
             modelBuilder.Entity("CodingAssistant.Domain.Execution.SourceSmokeReceipt", b =>
                 {
                     b.Property<string>("ArchiveSha256")
@@ -2443,6 +2567,21 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                     b.HasOne("CodingAssistant.Domain.Execution.NativeEvaluationReview", null)
                         .WithMany()
                         .HasForeignKey("ReviewId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CodingAssistant.Domain.Execution.NativePilotAdmission", b =>
+                {
+                    b.HasOne("CodingAssistant.Domain.Execution.NativePilotAttempt", null)
+                        .WithMany()
+                        .HasForeignKey("AttemptId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CodingAssistant.Domain.Execution.NativeExecutionProposal", null)
+                        .WithMany()
+                        .HasForeignKey("ProposalId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

@@ -9,6 +9,14 @@ public static class PilotHistoricalAttempts
     public static void RequireFresh(JsonElement evidence, string attemptId)
     {
         _ = HexId.Require(attemptId);
+        if (ReadIds(evidence).Contains(attemptId))
+        {
+            throw new DomainException(ErrorCode.PilotAdmissionAttemptReused);
+        }
+    }
+
+    public static IReadOnlySet<string> ReadIds(JsonElement evidence)
+    {
         try
         {
             if (evidence.ValueKind != JsonValueKind.Object || evidence.GetRawText().Length > 90000)
@@ -47,10 +55,7 @@ public static class PilotHistoricalAttempts
                 throw new DomainException(ErrorCode.PilotHostResponseInvalid);
             }
 
-            if (ids.Contains(attemptId))
-            {
-                throw new DomainException(ErrorCode.PilotAdmissionAttemptReused);
-            }
+            return ids;
         }
         catch (DomainException exception) when (exception.Error == ErrorCode.InvalidInput)
         {
