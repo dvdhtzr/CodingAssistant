@@ -8,11 +8,13 @@ using Microsoft.Win32.SafeHandles;
 
 namespace CodingAssistant.Infrastructure.Execution;
 
-/// <summary>Transient, exclusively owned preview job. No generated dispatch or cleanup authority.
+/// <summary>Exclusively owned fixed host-operation job. No generated dispatch or general command authority.
 /// The child is created suspended in the job, and resumed only after independent membership checks.</summary>
 internal sealed partial class NativePreviewJob : IDisposable
 {
     private static readonly Regex NamePattern = new(@"\ALocal\\CodingAssistant-PilotPreview-[a-f0-9]{32}\z",
+        RegexOptions.CultureInvariant);
+    private static readonly Regex RecoveryNamePattern = new(@"\ALocal\\CodingAssistant-PilotRecovery-[a-f0-9]{32}\z",
         RegexOptions.CultureInvariant);
     private readonly SafeFileHandle _handle;
     private readonly string _name;
@@ -31,6 +33,12 @@ internal sealed partial class NativePreviewJob : IDisposable
     internal static NativePreviewJob Create(string name)
     {
         RequireWindowsName(name);
+        return CreateCore(name);
+    }
+
+    private static NativePreviewJob CreateCore(string name)
+    {
+        RequireHostOperationName(name);
         var handle = CreateJobObjectW(IntPtr.Zero, name);
         var error = Marshal.GetLastWin32Error();
         if (handle.IsInvalid || error == 183)
@@ -72,9 +80,28 @@ internal sealed partial class NativePreviewJob : IDisposable
         }
     }
 
+    private static void RequireHostOperationName(string name)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new DomainException(ErrorCode.PilotLocalWindowsOnly);
+        }
+
+        if (!IsName(name) && !RecoveryNamePattern.IsMatch(name))
+        {
+            throw new DomainException(ErrorCode.PilotJobOwnershipUnconfirmed);
+        }
+    }
+
     internal static int[] Inspect(string name)
     {
         RequireWindowsName(name);
+        return InspectCore(name);
+    }
+
+    private static int[] InspectCore(string name)
+    {
+        RequireHostOperationName(name);
         using var observer = OpenJobObjectW(JobQuery, false, name);
         if (observer.IsInvalid)
         {
@@ -87,6 +114,12 @@ internal sealed partial class NativePreviewJob : IDisposable
     internal static bool Exists(string name)
     {
         RequireWindowsName(name);
+        return ExistsCore(name);
+    }
+
+    private static bool ExistsCore(string name)
+    {
+        RequireHostOperationName(name);
         using var observer = OpenJobObjectW(JobQuery, false, name);
         if (!observer.IsInvalid)
         {
@@ -112,6 +145,14 @@ internal sealed partial class NativePreviewJob : IDisposable
 
         using var observer = OpenJobObjectW(JobQuery, false, request.JobName);
         if (!observer.IsInvalid || Marshal.GetLastWin32Error() != 2)
+        {
+            throw new DomainException(ErrorCode.PilotJobOwnershipUnconfirmed);
+        }
+    }
+
+    internal static void RequireRecoveryAbsent(NativeCleanupObservationRequest request)
+    {
+        if (ExistsCore(NativeActiveCleanupRequest.Create(request).JobName))
         {
             throw new DomainException(ErrorCode.PilotJobOwnershipUnconfirmed);
         }
@@ -148,8 +189,8 @@ internal sealed partial class NativePreviewJob : IDisposable
     }
 
     // No raw executable, script, flag or command supplied by a caller. The request is constructed
-    // only by the private pinned read-only invocation factories.
-    private SafeFileHandle Start(ReadOnlyInvocation request, SafeFileHandle input, SafeFileHandle output,
+    // only by the private pinned host-operation invocation factories.
+    private SafeFileHandle Start(HostInvocation request, SafeFileHandle input, SafeFileHandle output,
         SafeFileHandle error, string environment, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
@@ -307,7 +348,7 @@ internal sealed partial class NativePreviewJob : IDisposable
         var watch = Stopwatch.StartNew();
         do
         {
-            if (Members().Length == 0 && Inspect(_name).Length == 0)
+            if (Members().Length == 0 && InspectCore(_name).Length == 0)
             {
                 return;
             }

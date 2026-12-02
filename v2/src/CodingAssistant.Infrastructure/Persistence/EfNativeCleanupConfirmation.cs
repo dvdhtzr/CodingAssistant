@@ -19,9 +19,11 @@ public sealed partial class EfNativeEvaluationLedger
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
         pins.VerifyFiles();
         NativePreviewJob.RequireDispatchAbsent(request);
+        NativePreviewJob.RequireRecoveryAbsent(request);
         var receipt = await PersistCleanupConfirmationAsync(context, lease, request, observation, pins.BindingSha256, cancellation);
         pins.VerifyFiles();
         NativePreviewJob.RequireDispatchAbsent(request);
+        NativePreviewJob.RequireRecoveryAbsent(request);
         lease.RequireFor(context);
         cancellation.ThrowIfCancellationRequested();
         await transaction.CommitAsync(cancellation);
