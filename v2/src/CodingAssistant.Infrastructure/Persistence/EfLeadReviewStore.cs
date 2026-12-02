@@ -83,14 +83,14 @@ internal sealed class EfLeadReviewStore(IDbContextFactory<AppDbContext> contexts
 
     public Task CompleteAsync(ProjectId projectId, JobId id, string? binding, IReadOnlyList<LeadReviewCandidate> results,
         DateTimeOffset now, CancellationToken cancellation) =>
-        CompleteCoreAsync(projectId, id, binding, AgentRole.LeadSoftwareEngineer,
+        CompleteCoreAsync<LeadFileAssessment, LeadReviewFile>(projectId, id, binding, AgentRole.LeadSoftwareEngineer,
             results.Select(c => new Candidate<LeadFileAssessment>(c.Path, c.SourceSha256, c.Result.ResponseSha256, c.Result.Assessment)).ToArray(),
             (c, lease) => new LeadReviewFile(c.Path, c.SourceSha256, lease, c.ResponseSha256, c.Assessment),
             (review, reports, source) => review.Complete(reports, source.Sources, now), now, cancellation);
 
     public Task CompleteQaAsync(ProjectId projectId, JobId id, string? binding, IReadOnlyList<QaReviewCandidate> results,
         DateTimeOffset now, CancellationToken cancellation) =>
-        CompleteCoreAsync(projectId, id, binding, AgentRole.QaEngineer,
+        CompleteCoreAsync<QaFileAssessment, QaReviewFile>(projectId, id, binding, AgentRole.QaEngineer,
             results.Select(c => new Candidate<QaFileAssessment>(c.Path, c.SourceSha256, c.Result.ResponseSha256, c.Result.Assessment)).ToArray(),
             (c, lease) => new QaReviewFile(c.Path, c.SourceSha256, lease, c.ResponseSha256, c.Assessment),
             (review, reports, source) => review.CompleteQa(reports, source, now), now, cancellation);
