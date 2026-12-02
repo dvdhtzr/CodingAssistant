@@ -12,4 +12,7 @@ public sealed record NativeEvaluationEvidence(string ReviewId, string ProjectId,
 public interface INativeEvaluationInspector
 {
     NativeEvaluationIdentity Inspect(VerificationSource source, NativeEvaluationEvidence evidence);
+
+    NativeTransportSnapshot CaptureTransport(VerificationSource source, NativeEvaluationEvidence evidence,
+        NativeEvaluationReview review, NativeExecutionProposal proposal);
 }

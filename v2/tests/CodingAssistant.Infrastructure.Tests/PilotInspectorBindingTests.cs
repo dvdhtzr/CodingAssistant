@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using CodingAssistant.Application.Execution;
 using CodingAssistant.Domain;
+using CodingAssistant.Domain.Execution;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Infrastructure.Execution;
 using static CodingAssistant.Tests.Shared.PilotQualificationFixture;
@@ -191,6 +193,185 @@ public sealed class PilotInspectorBindingTests : IDisposable
         var prepared = PilotInspectorBinding.Prepare(Pins(), _receipts);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             PilotHistoricalInspector.InspectAsync(prepared, cancelled.Token));
+    }
+
+
+    // Structural capture fixture only. Host tests exercise the real SQLite/CodeAtlas capture.
+    private static NativeTransportSnapshot TransportCapture(JsonObject report)
+    {
+        var policy = report["buildQualification"]!["policy"]!;
+        var hash = Hash("fixture");
+        var archive = new byte[] { 1, 2, 3, 4 };
+        var identity = new NativeEvaluationIdentity(HexId.New(), HexId.New(), HexId.New(), hash, hash,
+            hash, "qwen2.5-coder:14b", hash, hash, hash, Sha256Hex.Of(archive).Value, hash, hash, hash,
+            hash, hash, hash, hash, policy["evaluatorSha256"]!.GetValue<string>(), NativeEvaluationIdentity.CurrentProfileSha256());
+        var scope = JsonSerializer.Serialize(new
+        {
+            taskId = identity.ProjectId,
+            engineeringRunId = identity.RunId,
+            planSha256 = identity.PlanSha256,
+            specificationSha256 = identity.SpecificationSha256,
+            architectureSha256 = identity.ArchitectureSha256,
+            model = identity.Model,
+            sourceFingerprint = identity.SourceFingerprint,
+            scopeSha256 = identity.ScopeSha256,
+            lineageSha256 = identity.LineageSha256,
+            status = "SCOPE_CANDIDATE",
+            executionEnabled = false,
+            files = new[] { new { path = "index.html", sha256 = hash, utf8Bytes = 4 } },
+        });
+        var qualification = JsonSerializer.Serialize(new
+        {
+            imageId = policy["imageId"]!.GetValue<string>(),
+            registryDigest = policy["registryDigest"]!.GetValue<string>(),
+            seccompSha256 = policy["seccompSha256"]!.GetValue<string>(),
+            fixturePidLimit = 256,
+            evaluatorSha256 = identity.EvaluatorSha256,
+        });
+        return new NativeTransportSnapshot(identity, HexId.New(), hash, scope, "[{\"id\":\"notes:1\",\"text\":\"fixture\"}]",
+            "{}", qualification, Convert.ToBase64String(archive), 1);
+    }
+
+    private static string TransportResponse(PilotTransportSelection selection) => JsonSerializer.Serialize(new
+    {
+        schemaVersion = 1,
+        status = "CANDIDATE_TRANSPORT_PREPARED_ONLY",
+        attemptId = selection.AttemptId,
+        admissionSha256 = selection.AdmissionSha256,
+        candidateSha256 = selection.CandidateSha256,
+        archiveSha256 = selection.ArchiveSha256,
+        completeEvidenceSha256 = selection.CompleteEvidenceSha256,
+        policySha256 = selection.PolicySha256,
+        adapterSha256 = selection.AdapterSha256,
+        evaluatorSha256 = selection.EvaluatorSha256,
+        engineId = selection.EngineId,
+        sourceFingerprint = selection.SourceFingerprint,
+        assetCount = selection.AssetCount,
+        payloadSha256 = Hash("payload"),
+        transportSha256 = Hash("transport"),
+        transportBytes = 100,
+        executionEnabled = false,
+        runtimeQualified = false,
+        generatedArtifactVerified = false,
+    });
+
+    [Fact]
+    public void Transport_request_preserves_exact_legacy_wire_contract_and_full_history_binding()
+    {
+        var history = PilotInspectorBinding.Prepare(Pins(), _receipts);
+        var report = CurrentReport();
+        var inspected = history.Complete(report.ToJsonString());
+        var capture = TransportCapture(report);
+        var attempt = HexId.New();
+        var request = PilotTransportRequest.Prepare(history, inspected, capture, "windows-static-web-000000000011.json", attempt);
+        using var json = JsonDocument.Parse(request.Payload);
+        var value = json.RootElement;
+        Assert.Equal(8, value.EnumerateObject().Count());
+        Assert.Equal("prepare-candidate-transport", value.GetProperty("operation").GetString());
+        Assert.Equal(_receipts[..7], value.GetProperty("receiptNames").EnumerateArray().Select(x => x.GetString()).ToArray());
+        Assert.Equal(capture.ArchiveBase64, value.GetProperty("archiveBase64").GetString());
+        Assert.Equal(7, value.GetProperty("selection").EnumerateObject().Count());
+        Assert.Equal(attempt, request.Selection.AttemptId);
+        Assert.Equal(report["dispatchEvidenceSha256"]!.GetValue<string>(), request.Selection.CompleteEvidenceSha256);
+        Assert.Equal(inspected.JobIoEvidenceSha256, request.HistoricalEvidenceSha256);
+        Assert.Equal(inspected.BindingSha256, request.HistoricalBindingSha256);
+        var result = request.Complete(TransportResponse(request.Selection), capture, inspected);
+        Assert.Equal(Hash("transport"), result.TransportSha256);
+    }
+
+    [Theory]
+    [InlineData("../windows-static-web-000000000011.json")]
+    [InlineData("windows-static-web-000000000001.json")]
+    [InlineData("windows-static-web-00000000000A.json")]
+    public void Transport_rejects_noncanonical_or_overlapping_trusted_receipt_name(string receipt)
+    {
+        var history = PilotInspectorBinding.Prepare(Pins(), _receipts);
+        var report = CurrentReport();
+        Assert.Throws<DomainException>(() => PilotTransportRequest.Prepare(history, history.Complete(report.ToJsonString()),
+            TransportCapture(report), receipt, HexId.New()));
+    }
+
+    [Fact]
+    public void Transport_rejects_historical_attempt_and_substituted_archive()
+    {
+        var history = PilotInspectorBinding.Prepare(Pins(), _receipts);
+        var report = CurrentReport();
+        var inspected = history.Complete(report.ToJsonString());
+        var capture = TransportCapture(report);
+        Assert.Equal(ErrorCode.PilotAdmissionAttemptReused, Assert.Throws<DomainException>(() =>
+            PilotTransportRequest.Prepare(history, inspected, capture, "windows-static-web-000000000011.json",
+                report["jobIoQualification"]!["attempts"]!["crash"]!["attemptId"]!.GetValue<string>())).Error);
+        Assert.Throws<DomainException>(() => PilotTransportRequest.Prepare(history, inspected,
+            capture with { ArchiveBase64 = Convert.ToBase64String(new byte[] { 4, 3, 2, 1 }) },
+            "windows-static-web-000000000011.json", HexId.New()));
+    }
+
+    [Theory]
+    [InlineData("capture")]
+    [InlineData("history")]
+    [InlineData("pins")]
+    [InlineData("response")]
+    public void Transport_completion_requires_exact_recapture_and_pins(string change)
+    {
+        var history = PilotInspectorBinding.Prepare(Pins(), _receipts);
+        var report = CurrentReport();
+        var inspected = history.Complete(report.ToJsonString());
+        var capture = TransportCapture(report);
+        var request = PilotTransportRequest.Prepare(history, inspected, capture, "windows-static-web-000000000011.json", HexId.New());
+        var response = TransportResponse(request.Selection);
+        if (change == "capture")
+        {
+            capture = capture with { AuthorizationSha256 = Hash("changed") };
+        }
+        else if (change == "history")
+        {
+            report["jobIoQualification"]!["fixedReceiptSha256"] = Hash("changed receipt");
+            Rechain(report);
+            inspected = history.Complete(report.ToJsonString());
+        }
+        else if (change == "pins")
+        {
+            File.AppendAllText(Path.Combine(_root.FullName, PilotTransportRequest.ScriptPath), "changed");
+        }
+        else
+        {
+            response = response.Replace(Hash("transport"), "not-a-digest", StringComparison.Ordinal);
+        }
+
+        Assert.Throws<DomainException>(() => request.Complete(response, capture, inspected));
+    }
+
+    [Theory]
+    [InlineData("imageId")]
+    [InlineData("registryDigest")]
+    [InlineData("seccompSha256")]
+    [InlineData("evaluatorSha256")]
+    [InlineData("fixturePidLimit")]
+    public void Transport_rejects_fixture_policy_substitution(string field)
+    {
+        var history = PilotInspectorBinding.Prepare(Pins(), _receipts);
+        var report = CurrentReport();
+        var inspected = history.Complete(report.ToJsonString());
+        var capture = TransportCapture(report);
+        var qualification = JsonNode.Parse(capture.QualificationJson)!.AsObject();
+        qualification[field] = field == "fixturePidLimit" ? JsonValue.Create(512) : JsonValue.Create(Hash("substitution"));
+        Assert.Throws<DomainException>(() => PilotTransportRequest.Prepare(history, inspected,
+            capture with { QualificationJson = qualification.ToJsonString() }, "windows-static-web-000000000011.json", HexId.New()));
+    }
+
+    [Fact]
+    public void Transport_rejects_forged_historical_binding_and_mutated_pin_selection()
+    {
+        var history = PilotInspectorBinding.Prepare(Pins(), _receipts);
+        var report = CurrentReport();
+        var inspected = history.Complete(report.ToJsonString());
+        var capture = TransportCapture(report);
+        Assert.Throws<DomainException>(() => PilotTransportRequest.Prepare(history,
+            inspected with { BindingSha256 = Hash("forged historical binding") }, capture, "windows-static-web-000000000011.json", HexId.New()));
+        var request = PilotTransportRequest.Prepare(history, inspected, capture, "windows-static-web-000000000011.json", HexId.New());
+        var reverse = PilotInspectorBinding.Prepare(Pins(), _receipts.Reverse().ToArray()).Complete(report.ToJsonString());
+        Assert.Throws<DomainException>(() => request.Complete(TransportResponse(request.Selection), capture, reverse));
+        Assert.Equal(Hash(request.Payload), request.PayloadSha256);
     }
 
     public void Dispose() => _root.Delete(true);

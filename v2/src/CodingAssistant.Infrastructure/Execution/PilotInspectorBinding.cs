@@ -54,6 +54,8 @@ internal sealed class PilotInspectorBinding
     }
 
     internal string Payload { get; }
+    internal IReadOnlyList<string> ReceiptNames => Array.AsReadOnly(_receipts);
+    internal string TransportScript => Path.Combine(_pins.RepositoryRoot, PilotTransportRequest.ScriptPath);
     internal string NodeExecutable => _pins.NodeExecutable;
     internal string DockerExecutable => _pins.DockerExecutable;
     internal string NodeSha256 => _pins.NodeSha256;
