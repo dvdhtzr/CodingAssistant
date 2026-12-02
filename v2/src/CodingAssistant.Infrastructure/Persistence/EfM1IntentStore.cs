@@ -160,6 +160,48 @@ internal sealed class EfM1IntentStore(IDbContextFactory<AppDbContext> contexts) 
         throw new DomainException(ErrorCode.ExecutionUnavailable);
     }
 
+    public Task<M1ResultView> GetResultAsync(string id, CancellationToken cancellation) =>
+        TransactionAsync(async context =>
+        {
+            var run = await FindAsync(context, id, cancellation);
+            var plan = await ExecutionAsync(context, run, cancellation);
+            // No qualified M1 result reader exists in v2. Even a terminal state is not evidence.
+            return new M1ResultView(run.Id, plan.PlanHash, run.State.ToString(), false, null, false,
+                run.State is M1RunState.Starting or M1RunState.Running or M1RunState.Cancelling or M1RunState.RecoveryBlocked);
+        }, cancellation);
+
+    public async Task RecoverClosedAsync(string id, CancellationToken cancellation)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        var run = await FindAsync(context, id, cancellation);
+        if (run.State != M1RunState.RecoveryBlocked)
+        {
+            throw new DomainException(ErrorCode.InvalidState);
+        }
+
+        // Linux M1 reconciliation is not the Windows pilot cleanup protocol.
+        // Refuse until the exact M1 runtime can independently prove cleanup.
+        throw new DomainException(ErrorCode.ExecutionUnavailable);
+    }
+
+    public async Task RecoverInterruptedAsync(DateTimeOffset now, CancellationToken cancellation)
+    {
+        await TransactionAsync(async context =>
+        {
+            var rows = await context.M1RunIntents.Where(r => r.State == M1RunState.Starting ||
+                r.State == M1RunState.Running || r.State == M1RunState.Cancelling).ToListAsync(cancellation);
+            foreach (var run in rows)
+            {
+                if (run.MarkRecoveryBlocked(now))
+                {
+                    await AppendAsync(context, run, "ExecutionRecoveryBlocked", now, cancellation);
+                }
+            }
+
+            return true;
+        }, cancellation);
+    }
+
     private async Task<T> TransactionAsync<T>(Func<AppDbContext, Task<T>> action, CancellationToken cancellation)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellation);
