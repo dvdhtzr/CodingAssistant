@@ -1,6 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using CodingAssistant.Application.Execution;
+using CodingAssistant.Domain;
+using CodingAssistant.Domain.Execution;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Inference;
@@ -289,5 +293,226 @@ public sealed class VerificationScopeTests(TestHost host) : IClassFixture<TestHo
             await PlanningEndpointTests.Refused(await client.PostAsJsonAsync($"/api/projects/{validProject}/engineering-runs/{id}/source-smoke", validRequest, Token),
                 HttpStatusCode.Conflict, "SOURCE_SCOPE_CHANGED");
         }
+    }
+
+    private static SourceSmokePins FixturePins() => new("sha256:" + new string('a', 64),
+        new string('b', 64), new string('c', 64), 1);
+
+    private static SourceSmokeAdmission Admission(JsonElement scope, string? requestId = null) =>
+        new(requestId ?? HexId.New(), Field(scope, "scopeSha256"), Field(scope, "reviewBindingSha256"), true, FixturePins());
+
+    private static string SmokeReport(SourceSmokePins pins)
+    {
+        var checks = new Dictionary<string, bool>
+        {
+            ["exact_source_hashes"] = true,
+            ["non_root"] = true,
+            ["no_host_mounts"] = true,
+            ["root_write_denied"] = true,
+            ["network_denied"] = true,
+            ["javascript_syntax"] = true,
+            ["local_assets_linked"] = true,
+            ["browser_rendered"] = true,
+            ["source_integrity_unchanged"] = true,
+        };
+        return JsonSerializer.Serialize(new
+        {
+            schemaVersion = 1,
+            kind = "OWNER_INVOKED_DOCKER_SOURCE_SMOKE",
+            recordedAtUtc = "2026-12-02T12:00:00Z",
+            imageTag = "fixture",
+            imageId = pins.ImageId,
+            archiveSha256 = pins.ArchiveSha256,
+            sourceSha256 = pins.RunnerSourceSha256,
+            sourceFiles = pins.SourceFiles,
+            status = "SMOKE_PASS_NOT_VERIFIED",
+            generatedArtifactVerified = false,
+            independentFunctionalVerification = false,
+            browserSandbox = "DISABLED_CONTAINER_ONLY",
+            passed = 9,
+            required = 9,
+            containerRemoved = true,
+            reason = (string?)null,
+            checks,
+            modelInvoked = false,
+            dockerNetwork = "none",
+            hostMounts = 0,
+            runtimeProfileQualified = false,
+        });
+    }
+
+    private static SourceSmokeObservation Observation(SourceSmokeReceiptView item, SourceSmokePins pins) =>
+        new(item.Id, item.ReviewBindingSha256, pins, true, 0, SmokeReport(pins));
+
+    private static string EvidenceUrl(ProjectId project, string run) =>
+        $"/api/projects/{project}/engineering-runs/{run}/source-smoke-evidence";
+
+    [Fact]
+    public async Task Smoke_receipt_replay_is_single_use_and_cross_project_rebinding_is_denied()
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        var scope = await client.GetFromJsonAsync<JsonElement>(Url(project, run), Token);
+        var admission = Admission(scope);
+        var store = host.Services.GetRequiredService<ISourceSmokeEvidenceStore>();
+        var first = await store.ReserveAsync(project, run, admission, Token);
+        var replay = await store.ReserveAsync(project, run, admission, Token);
+        Assert.True(first.Created);
+        Assert.False(replay.Created);
+        Assert.Equal(first.Receipt.Id, replay.Receipt.Id);
+        Assert.False(replay.Receipt.Verified);
+        Assert.Equal("Running", replay.Receipt.State);
+        var busy = await Assert.ThrowsAsync<DomainException>(() => store.ReserveAsync(project, run, Admission(scope), Token));
+        Assert.Equal(ErrorCode.SmokeBusy, busy.Error);
+        var (other, otherRun, _) = await SeedAsync();
+        var otherScope = await client.GetFromJsonAsync<JsonElement>(Url(other, otherRun), Token);
+        var conflict = await Assert.ThrowsAsync<DomainException>(() => store.ReserveAsync(other, otherRun,
+            Admission(otherScope, admission.RequestId), Token));
+        Assert.Equal(ErrorCode.IdempotencyConflict, conflict.Error);
+        var rows = await client.GetFromJsonAsync<JsonElement>(EvidenceUrl(project, run), Token);
+        Assert.Single(rows.EnumerateArray());
+        using var anonymous = host.CreateClient();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(EvidenceUrl(project, run), Token)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(EvidenceUrl(other, run), Token)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Smoke_report_is_bound_to_observed_attempt_and_pins_and_never_verified()
+    {
+        var (project, run, lease) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        var scope = await client.GetFromJsonAsync<JsonElement>(Url(project, run), Token);
+        var admission = Admission(scope);
+        var store = host.Services.GetRequiredService<ISourceSmokeEvidenceStore>();
+        var item = (await store.ReserveAsync(project, run, admission, Token)).Receipt;
+        var observation = Observation(item, admission.Pins);
+        var wrong = await Assert.ThrowsAsync<DomainException>(() => store.RecordAsync(project, item.Id,
+            observation with { ReceiptId = HexId.New() }, Token));
+        Assert.Equal(ErrorCode.SmokeEvidenceMismatch, wrong.Error);
+        var wrongImage = await Assert.ThrowsAsync<DomainException>(() => store.RecordAsync(project, item.Id,
+            observation with { Pins = admission.Pins with { ImageId = "sha256:" + new string('d', 64) } }, Token));
+        Assert.Equal(ErrorCode.SmokeEvidenceMismatch, wrongImage.Error);
+        var recorded = await store.RecordAsync(project, item.Id, observation, Token);
+        Assert.Equal("Recorded", recorded.State);
+        Assert.Equal("SMOKE_PASS_NOT_VERIFIED", recorded.Report!.Status);
+        Assert.True(recorded.Current);
+        Assert.False(recorded.Verified);
+        Assert.Equal(ErrorCode.InvalidState, (await Assert.ThrowsAsync<DomainException>(() =>
+            store.RecordAsync(project, item.Id, observation, Token))).Error);
+        var rows = await client.GetFromJsonAsync<JsonElement>(EvidenceUrl(project, run), Token);
+        var saved = Assert.Single(rows.EnumerateArray());
+        Assert.Equal(item.Id, Field(saved, "id"));
+        Assert.False(saved.GetProperty("verified").GetBoolean());
+        Assert.True(saved.GetProperty("current").GetBoolean());
+
+        await using var context = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token);
+        await context.InferenceLeases.Where(l => l.Id == lease).ExecuteUpdateAsync(
+            setters => setters.SetProperty(l => l.ResponseSha256, Sha256Hex.Of("changed provenance").Value), Token);
+        rows = await client.GetFromJsonAsync<JsonElement>(EvidenceUrl(project, run), Token);
+        saved = Assert.Single(rows.EnumerateArray());
+        Assert.False(saved.GetProperty("current").GetBoolean());
+        Assert.Equal("SMOKE_PASS_NOT_VERIFIED", Field(saved.GetProperty("report"), "status"));
+    }
+
+    [Theory]
+    [InlineData("imageId")]
+    [InlineData("archiveSha256")]
+    [InlineData("sourceSha256")]
+    [InlineData("sourceFiles")]
+    [InlineData("cleanup")]
+    [InlineData("exitCode")]
+    public async Task Mismatched_report_metadata_or_unobserved_cleanup_cannot_record_a_pass(string field)
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        var scope = await client.GetFromJsonAsync<JsonElement>(Url(project, run), Token);
+        var admission = Admission(scope);
+        var store = host.Services.GetRequiredService<ISourceSmokeEvidenceStore>();
+        var item = (await store.ReserveAsync(project, run, admission, Token)).Receipt;
+        var observation = Observation(item, admission.Pins);
+        var report = JsonNode.Parse(observation.ReportJson)!.AsObject();
+        if (field == "cleanup")
+        {
+            observation = observation with { CleanupConfirmed = false };
+        }
+        else if (field == "exitCode")
+        {
+            observation = observation with { ExitCode = 2 };
+        }
+        else
+        {
+            report[field] = field == "sourceFiles" ? JsonValue.Create(2) :
+                JsonValue.Create(field == "imageId" ? "sha256:" + new string('d', 64) : new string('d', 64));
+            observation = observation with { ReportJson = report.ToJsonString() };
+        }
+
+        var saved = await store.RecordAsync(project, item.Id, observation, Token);
+        Assert.Equal("BLOCKED", saved.Report!.Status);
+        Assert.False(saved.Verified);
+        Assert.False(saved.Report.ContainerRemoved);
+    }
+
+    [Fact]
+    public async Task Restart_interrupts_unfinished_smoke_without_replay_or_late_completion()
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        var scope = await client.GetFromJsonAsync<JsonElement>(Url(project, run), Token);
+        var admission = Admission(scope);
+        var store = host.Services.GetRequiredService<ISourceSmokeEvidenceStore>();
+        var item = (await store.ReserveAsync(project, run, admission, Token)).Receipt;
+        await store.RecoverAsync(Token);
+        await store.RecoverAsync(Token);
+        var replay = await store.ReserveAsync(project, run, admission, Token);
+        Assert.False(replay.Created);
+        Assert.Equal("Interrupted", replay.Receipt.State);
+        Assert.Null(replay.Receipt.Report);
+        Assert.False(replay.Receipt.Current);
+        Assert.False(replay.Receipt.Verified);
+        Assert.Equal(ErrorCode.InvalidState, (await Assert.ThrowsAsync<DomainException>(() =>
+            store.RecordAsync(project, item.Id, Observation(item, admission.Pins), Token))).Error);
+        Assert.Equal(ErrorCode.SmokeBusy, (await Assert.ThrowsAsync<DomainException>(() =>
+            store.ReserveAsync(project, run, Admission(scope), Token))).Error);
+    }
+
+    [Fact]
+    public async Task Stale_scope_cannot_reserve_and_stale_completion_remains_historical()
+    {
+        var (project, run, lease) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        var scope = await client.GetFromJsonAsync<JsonElement>(Url(project, run), Token);
+        var admission = Admission(scope);
+        var store = host.Services.GetRequiredService<ISourceSmokeEvidenceStore>();
+        var item = (await store.ReserveAsync(project, run, admission, Token)).Receipt;
+        await using (var context = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token))
+        {
+            await context.InferenceLeases.Where(l => l.Id == lease).ExecuteUpdateAsync(
+                setters => setters.SetProperty(l => l.ResponseSha256, Sha256Hex.Of("changed provenance").Value), Token);
+        }
+
+        var recorded = await store.RecordAsync(project, item.Id, Observation(item, admission.Pins), Token);
+        Assert.False(recorded.Current);
+        Assert.False(recorded.Verified);
+        Assert.Equal(ErrorCode.SourceScopeChanged, (await Assert.ThrowsAsync<DomainException>(() =>
+            store.ReserveAsync(project, run, Admission(scope), Token))).Error);
+    }
+
+    [Fact]
+    public async Task Production_smoke_post_cannot_create_evidence_even_with_exact_consent()
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        var scope = await client.GetFromJsonAsync<JsonElement>(Url(project, run), Token);
+        await PlanningEndpointTests.Refused(await client.PostAsJsonAsync(
+            $"/api/projects/{project}/engineering-runs/{run}/source-smoke",
+            new
+            {
+                scopeSha256 = Field(scope, "scopeSha256"),
+                reviewBindingSha256 = Field(scope, "reviewBindingSha256"),
+                acceptContainerOnlyBrowserSandbox = true,
+                report = SmokeReport(FixturePins()),
+            }, Token), HttpStatusCode.ServiceUnavailable, "EXECUTION_UNAVAILABLE");
+        var rows = await client.GetFromJsonAsync<JsonElement>(EvidenceUrl(project, run), Token);
+        Assert.Empty(rows.EnumerateArray());
     }
 }
