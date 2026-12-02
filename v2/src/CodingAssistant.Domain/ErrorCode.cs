@@ -94,6 +94,8 @@ public sealed record ErrorCode(string Code, ErrorCategory Category)
     public static readonly ErrorCode AtlasToolLimit = new("ATLAS_TOOL_LIMIT", ErrorCategory.Provider);
     public static readonly ErrorCode ResumeNotAvailable = new("RESUME_NOT_AVAILABLE", ErrorCategory.Conflict);
     public static readonly ErrorCode StaleSourceRun = new("STALE_SOURCE_RUN", ErrorCategory.Conflict);
+    public static readonly ErrorCode SmokeIsolationAckRequired = new("SMOKE_ISOLATION_ACK_REQUIRED", ErrorCategory.Conflict);
+    public static readonly ErrorCode SourceScopeChanged = new("SOURCE_SCOPE_CHANGED", ErrorCategory.Conflict);
     public static readonly ErrorCode SourceChanged = new("SOURCE_CHANGED", ErrorCategory.Conflict);
     public static readonly ErrorCode EngineeringFailed = new("ENGINEERING_FAILED", ErrorCategory.Internal);
     public static readonly ErrorCode AgentCapabilityDenied = new("AGENT_CAPABILITY_DENIED", ErrorCategory.Conflict);
