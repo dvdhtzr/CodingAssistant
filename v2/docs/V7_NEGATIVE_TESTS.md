@@ -74,7 +74,7 @@ Mutation targets for this slice: remove isolation acknowledgement or combined re
 
 ## Checkpoint V7c-2: durable source smoke evidence
 
-V7c-1 merged as #270 at `e924dc6`. Initial eleven cases authored first at `7189c05`, store/domain at `db065ae`, schema at `9ed3e45`, additional exact binding and compact-report regression at `ed57c95`. Twelve new host cases, expected 523 total, not observed. Migration/snapshot manually authored; local EF model consistency required.
+V7c-1 merged as #270 at `e924dc6`. Initial eleven cases authored first at `7189c05`, store/domain at `db065ae`, schema at `9ed3e45`, additional exact binding and compact-report regression at `ed57c95`. Twelve new host cases. Owner-host Windows (2026-12-02), checkpoint `d3db18f` (PR #271): 523 total, 521 passed, 0 failed, 2 skipped, 11.071 s. EF command reported Build succeeded; final pending-model-changes verdict not supplied. Separate formatting output not supplied; mutation and runtime qualification remain outstanding. Migration/snapshot manually authored; local EF model consistency required.
 
 - Receipt request replay returns same identity with Created=false; changed pins/cross-project binding and a second unresolved admission denied. Owner-only evidence readback and cross-project denial; production POST cannot create evidence even with exact consent and forged report.
 - Matching fixture observation and full report metadata permit normalized smoke-only record, never VERIFIED. Wrong receipt/review binding/observed pins rejected; wrong report image/archive/source/count, missing independent cleanup, inconsistent process exit or compact report cannot produce a pass. Raw child diagnostics are not stored.
