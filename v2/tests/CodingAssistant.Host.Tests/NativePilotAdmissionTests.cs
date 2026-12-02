@@ -10,8 +10,14 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed partial class VerificationScopeTests
+public sealed class NativePilotAdmissionTests(TestHost host) : IClassFixture<TestHost>
 {
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private static string EvaluationHash(string text) => Sha256Hex.Of(text).Value;
+
+    private static string EvaluatorHash => EvaluationHash("synthetic evaluator");
+
     private sealed class PilotLedgerEvidence(NativeEvaluationIdentity identity) : INativePilotEvidenceReader
     {
         public string Binding { get; set; } = EvaluationHash("historical inspector pins");
@@ -75,7 +81,7 @@ public sealed partial class VerificationScopeTests
     private async Task<(ProjectId Project, string Run, string Lease, NativeEvaluationReview Review,
         NativeExecutionProposal Proposal, EfNativeEvaluationLedger Ledger, PilotLedgerEvidence Evidence)> PilotLedgerAsync()
     {
-        var (project, run, lease, identity, _, ledger) = await NativeLedgerAsync();
+        var (project, run, lease, identity, _, ledger) = await new VerificationScopeTests(host).NativeLedgerAsync();
         var review = await ledger.StageReviewAsync(project, run, identity.BehavioralReviewId,
             identity.ReviewSha256, HexId.New(), Token);
         await ledger.AcknowledgeAsync(project, review.Id, "REVIEW EVALUATION " + identity.ReviewSha256, Token);
