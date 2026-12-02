@@ -14,6 +14,15 @@ public enum AgentPurpose
     SoftwareEngineer,
     QaEngineer,
     LeadSoftwareEngineer,
+
+    /// <summary>Draft file manifest (v1 legacy generator).</summary>
+    DraftPlan,
+
+    /// <summary>One draft file (v1 legacy generator).</summary>
+    DraftFile,
+
+    /// <summary>A static HTML preview page.</summary>
+    HtmlPreview,
 }
 
 public enum AgentSpeaker

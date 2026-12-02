@@ -79,6 +79,7 @@ public static class CodingAssistantServices
         await app.Services.GetRequiredService<JobRunner>().RecoverAsync(cancellation);
         await app.Services.GetRequiredService<InferenceGate>().RecoverAsync(cancellation);
         await app.Services.GetRequiredService<EngineeringService>().RecoverAsync(cancellation);
+        await app.Services.GetRequiredService<Application.Drafts.DraftService>().RecoverAsync(cancellation);
     }
 }
 

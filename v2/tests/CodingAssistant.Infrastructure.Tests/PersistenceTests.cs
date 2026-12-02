@@ -187,6 +187,11 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
                     new Domain.Atlas.GitHubCommit("example", "Project", new string('a', 40)), Sha256Hex.Of("rev").Value,
                     "SYNTAX_ONLY", 1, 0, "{}", now);
                 context.Add(import);
+                var spec = planning.Specification!;
+                var draft = Domain.Drafts.ProjectDraftState.Admit(planning, spec.Version, spec.Sha256, planning.Architecture.Sha256, now);
+                context.AddRange(draft.Added);
+                context.Add(Domain.Drafts.HtmlArtifact.Create(project.Id, "qwen3.5:4b",
+                    "<!doctype html><html><body><h1>Notes</h1></body></html>", now));
                 context.Add(Domain.Atlas.AtlasImportFile.Create(import.Id, "Sample/Order.cs", Sha256Hex.Of("x").Value, "x"));
                 var review = SkillReviewEvent.Record(project.Id, "requirements-discovery", 1, AgentRole.ProductOwner, "1",
                     Sha256Hex.Of("c").Value, "L", Sha256Hex.Of("r").Value, SkillReviewDecision.ApproveLocalUse, now);
