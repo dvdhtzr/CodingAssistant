@@ -1,7 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using CodingAssistant.Domain.Execution;
-using CodingAssistant.Domain.Primitives;
 using static CodingAssistant.Tests.Shared.PilotQualificationFixture;
 
 namespace CodingAssistant.Domain.Tests;
