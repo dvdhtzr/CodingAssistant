@@ -110,7 +110,7 @@ public sealed class StaticWebSourceArchive
             throw new DomainException(ErrorCode.SourceScopeChanged);
         }
 
-        if (!paths.Contains("index.html"))
+        if (!files.Any(f => f.Path == "index.html"))
         {
             throw new DomainException(ErrorCode.SourceScopeChanged);
         }
