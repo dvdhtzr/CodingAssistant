@@ -114,6 +114,14 @@ public static class EngineeringEndpoints
             CancellationToken cancellation) =>
             Results.Ok(StaticWebVerificationScope.Preview(await reader.ReadAsync(ProjectId.Parse(projectId), runId, cancellation))));
 
+        api.MapPost(run + "/source-smoke", async (string projectId, string runId, StartSourceSmokeRequest request,
+            IEngineeringVerificationReader reader, CancellationToken cancellation) =>
+        {
+            var scope = StaticWebVerificationScope.Preview(await reader.ReadAsync(ProjectId.Parse(projectId), runId, cancellation));
+            SourceSmokeConsent.RequireClosed(request, scope);
+            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        });
+
         api.MapGet(run + "/atlas", async (string projectId, string runId, EngineeringService engineering,
             CancellationToken cancellation) =>
             Results.Ok(CodeAtlasIndexer.Index(runId,
