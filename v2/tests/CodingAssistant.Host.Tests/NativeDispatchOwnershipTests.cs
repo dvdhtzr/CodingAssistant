@@ -35,17 +35,16 @@ public sealed partial class NativePilotAdmissionTests
         var admission = await ledger.PrepareAdmissionAsync(project, proposal.Id, HexId.New(), HexId.New(), evidence, Token);
         await using var context = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token);
         using var lease = NativeOwnerLease.AcquireFor(context);
-        await using var transaction = await context.Database.BeginTransactionAsync(Token);
         var obligation = NativeDispatchObligation.Capture(admission, proposal,
             JsonSerializer.SerializeToElement(evidence.History), DateTimeOffset.UtcNow);
-        await ledger.PersistPossibleLaunchAsync(context, lease, obligation, evidence, Token);
         if (commit)
         {
-            await transaction.CommitAsync(Token);
-            await ledger.VerifyCommittedPossibleLaunchAsync(lease, obligation, Token);
+            await ledger.CommitPossibleLaunchAsync(lease, obligation, evidence, Token);
         }
         else
         {
+            await using var transaction = await context.Database.BeginTransactionAsync(Token);
+            await ledger.PersistPossibleLaunchAsync(context, lease, obligation, evidence, Token);
             await transaction.RollbackAsync(Token);
         }
         return (project, admission, obligation, ledger, evidence);
@@ -330,6 +329,20 @@ public sealed partial class NativePilotAdmissionTests
         evidence.Snapshot = evidence.Snapshot with { ScopeJson = evidence.Snapshot.ScopeJson + " " };
         await Assert.ThrowsAsync<DomainException>(() =>
             ledger.PersistPossibleLaunchAsync(context, lease, obligation, evidence, Token));
+        Assert.False(await context.NativeDispatchObligations.AnyAsync(o => o.AttemptId == obligation.AttemptId, Token));
+        Assert.False((await context.NativePilotAttempts.SingleAsync(a => a.AttemptId == obligation.AttemptId, Token)).CleanupPending);
+    }
+
+    [Fact]
+    public async Task Disposed_owner_lease_cannot_commit_possible_launch()
+    {
+        var (_, _, obligation, ledger, evidence) = await SeedDispatchObligationAsync(commit: false);
+        var factory = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        await using var context = await factory.CreateDbContextAsync(Token);
+        var lease = NativeOwnerLease.AcquireFor(context);
+        lease.Dispose();
+        Assert.Equal(ErrorCode.PilotNativeOwnerLeaseUnavailable, (await Assert.ThrowsAsync<DomainException>(() =>
+            ledger.CommitPossibleLaunchAsync(lease, obligation, evidence, Token))).Error);
         Assert.False(await context.NativeDispatchObligations.AnyAsync(o => o.AttemptId == obligation.AttemptId, Token));
         Assert.False((await context.NativePilotAttempts.SingleAsync(a => a.AttemptId == obligation.AttemptId, Token)).CleanupPending);
     }
