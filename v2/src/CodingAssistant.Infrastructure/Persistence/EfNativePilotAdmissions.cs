@@ -52,6 +52,12 @@ public sealed partial class EfNativeEvaluationLedger
         return admission;
     }
 
+    // This entrypoint cannot create a claim while either execution gate remains closed.
+    // Do not add launch or lease acquisition here until a separately qualified owner path exists.
+    public Task BeginDispatchClosedAsync(ProjectId projectId, string admissionId, string? confirmation,
+        INativePilotEvidenceReader pilotEvidence, CancellationToken cancellation) =>
+        AuthorizeAdmissionClosedAsync(projectId, admissionId, confirmation, pilotEvidence, cancellation);
+
     public async Task AuthorizeAdmissionClosedAsync(ProjectId projectId, string admissionId, string? confirmation,
         INativePilotEvidenceReader pilotEvidence, CancellationToken cancellation)
     {
@@ -137,7 +143,8 @@ public sealed partial class EfNativeEvaluationLedger
     private static async Task RequireCleanupClearAsync(AppDbContext context, CancellationToken cancellation)
     {
         // Host-wide fence. A project deletion or terminal admission cannot clear an independent obligation.
-        if (await context.NativePilotAttempts.AnyAsync(a => a.CleanupPending, cancellation) ||
+        if (await context.NativeDispatchObligations.AnyAsync(cancellation) ||
+            await context.NativePilotAttempts.AnyAsync(a => a.CleanupPending, cancellation) ||
             await context.SourceSmokeReceipts.AnyAsync(r => !r.CleanupConfirmed, cancellation))
         {
             throw new DomainException(ErrorCode.PilotNativeCleanupPending);
