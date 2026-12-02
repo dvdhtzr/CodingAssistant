@@ -8,10 +8,13 @@ using Microsoft.EntityFrameworkCore;
 namespace CodingAssistant.Infrastructure.Persistence;
 
 /// <summary>Internal host control-plane ledger; not registered in production until trusted V8 evidence exists.
-/// No admission, launch, executable grant or runtime adapter is exposed by this store.</summary>
-public sealed class EfNativeEvaluationLedger(IDbContextFactory<AppDbContext> contexts,
+/// No launch, executable grant or runtime adapter is exposed by this store.</summary>
+public sealed partial class EfNativeEvaluationLedger(IDbContextFactory<AppDbContext> contexts,
     INativeEvaluationEvidenceReader evidence, INativeEvaluationInspector inspector, TimeProvider clock)
 {
+    private IDbContextFactory<AppDbContext> AdmissionContexts => contexts;
+    private TimeProvider AdmissionClock => clock;
+
     public async Task<NativeEvaluationReview> StageReviewAsync(ProjectId projectId, string runId, string behavioralReviewId,
         string expectedReviewSha256, string requestId, CancellationToken cancellation)
     {
@@ -115,6 +118,11 @@ public sealed class EfNativeEvaluationLedger(IDbContextFactory<AppDbContext> con
         var now = clock.GetUtcNow();
         review.Cancel(now);
         proposal?.Revoke(now);
+        if (proposal is not null)
+        {
+            await RevokeAdmissionAsync(context, proposal.Id, now, cancellation);
+        }
+
         await SaveAsync(context, cancellation);
         await transaction.CommitAsync(cancellation);
     }
@@ -124,7 +132,9 @@ public sealed class EfNativeEvaluationLedger(IDbContextFactory<AppDbContext> con
         await using var context = await contexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
         var (proposal, _) = await FindProposalAsync(context, projectId, proposalId, cancellation);
-        proposal.Revoke(clock.GetUtcNow());
+        var now = clock.GetUtcNow();
+        proposal.Revoke(now);
+        await RevokeAdmissionAsync(context, proposal.Id, now, cancellation);
         await SaveAsync(context, cancellation);
         await transaction.CommitAsync(cancellation);
     }
@@ -149,6 +159,13 @@ public sealed class EfNativeEvaluationLedger(IDbContextFactory<AppDbContext> con
         foreach (var proposal in proposals)
         {
             proposal.Interrupt(now);
+        }
+
+        var admissions = await context.NativePilotAdmissions.Where(a => a.State == NativePilotAdmissionState.Prepared)
+            .ToListAsync(cancellation);
+        foreach (var admission in admissions)
+        {
+            admission.Interrupt(now);
         }
 
         await SaveAsync(context, cancellation);
