@@ -150,6 +150,10 @@ internal static class PilotHistoricalInspector
             await linked.CancelAsync();
             throw new DomainException(ErrorCode.EvaluationBinderUnavailable);
         }
+        finally
+        {
+            StopProcess();
+        }
     }
 
     private static bool HasOverride(ProcessStartInfo start, string name) =>
