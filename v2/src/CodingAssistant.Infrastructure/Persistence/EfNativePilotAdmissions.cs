@@ -14,7 +14,7 @@ public sealed partial class EfNativeEvaluationLedger
     {
         _ = HexId.Require(requestId);
         _ = HexId.Require(attemptId);
-        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var context = await AdmissionContexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
         var (proposal, review) = await FindProposalAsync(context, projectId, proposalId, cancellation);
         var captured = await ReadAdmissionAsync(context, proposal, review, attemptId, pilotEvidence, cancellation);
@@ -44,7 +44,7 @@ public sealed partial class EfNativeEvaluationLedger
         }
 
         await ExcludeHistoryAsync(context, captured.HistoricalAttempts, cancellation);
-        var admission = NativePilotAdmission.Prepare(proposal, requestId, captured.Consent, captured.Transport, clock.GetUtcNow());
+        var admission = NativePilotAdmission.Prepare(proposal, requestId, captured.Consent, captured.Transport, AdmissionClock.GetUtcNow());
         context.NativePilotAttempts.Add(NativePilotAttempt.Reserve(attemptId));
         context.NativePilotAdmissions.Add(admission);
         await SaveAsync(context, cancellation);
@@ -56,7 +56,7 @@ public sealed partial class EfNativeEvaluationLedger
         INativePilotEvidenceReader pilotEvidence, CancellationToken cancellation)
     {
         _ = HexId.Require(admissionId);
-        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var context = await AdmissionContexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
         var admission = await context.NativePilotAdmissions.SingleOrDefaultAsync(a => a.Id == admissionId &&
             context.NativeExecutionProposals.Any(p => p.Id == a.ProposalId &&
