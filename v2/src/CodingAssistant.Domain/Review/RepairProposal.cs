@@ -47,10 +47,11 @@ public sealed class RepairProposal
         EngineeringRunState source, IReadOnlyList<FindingOccurrence> occurrences, DateTimeOffset now)
     {
         if (review.ProjectId != project || source.Run.ProjectId != project ||
-            review.RunId != source.Run.Id || review.State != LeadReviewState.Reviewed ||
+            review.RunId != source.Run.Id || review.State != LeadReviewState.Reviewed || !source.HasReviewableSource ||
             !Sha256Hex.IsValid(review.ReportsSha256) || review.SourceSha256 != source.SourceFingerprint() ||
             review.PlanSha256 != source.Run.PlanSha256 || occurrences.Count is < 1 or > EngineeringLimits.MaxDistinctFiles * 6 ||
-            occurrences.Any(o => !o.Reference.Current || !o.Reference.LatestReview ||
+            occurrences.Any(o => !HexId.IsValid(o.Reference.LeaseId) || !Sha256Hex.IsValid(o.Reference.ResponseSha256) ||
+                o.Reference.FindingIndex < 0 || !o.Reference.Current || !o.Reference.LatestReview ||
                 o.Reference.ReviewId != review.Id.Value || o.Finding.Origin != role.ToString() ||
                 o.Finding.Path != o.Reference.Path || o.Finding.FileSha256 != o.Reference.FileSha256 ||
                 !source.Sources.Any(f => f.Path == o.Finding.Path && f.Sha256 == o.Finding.FileSha256)))
@@ -117,7 +118,12 @@ public sealed class RepairProposal
 
         var decisions = JsonSerializer.Deserialize<RepairTriageDecision[]>(TriageJson)
             ?? throw new DomainException(ErrorCode.InvalidState);
-        if (decisions.Length != Revision || decisions.Select(d => (d.Path, d.FindingIndex)).Distinct().Count() != Revision)
+        var snapshot = Snapshot();
+        if (decisions.Length != Revision || decisions.Select(d => (d.Path, d.FindingIndex)).Distinct().Count() != Revision ||
+            decisions.Any(d => !snapshot.Findings.Any(f => f.IssueId == d.IssueId && f.Reference.Path == d.Path &&
+                f.Reference.FindingIndex == d.FindingIndex) ||
+                d.Classification is not ("ImplementationDefect" or "NeedsVerification" or "SpecificationAmbiguity" or
+                    "PlanChangeRequired" or "NonBlockingImprovement") || !ImplementationOutline.IsText(d.Rationale, 12, 500)))
         {
             throw new DomainException(ErrorCode.InvalidState);
         }
