@@ -82,7 +82,6 @@ public sealed class NativeOwnerQualificationTests
         Assert.False(first.ExecutionEnabled);
         Assert.False(Directory.Exists(Path.Combine(journal, "active")));
         observer.VerifyFiles();
-        TestContext.Current.SendDiagnosticMessage("V7_OWNER_READ_ONLY_COMPATIBILITY_PASS: 10 receipts, 23 historical attempts, exact archived control, two independent read-only native observations; no promotion.");
     }
 
     private static string Required(string key) =>
