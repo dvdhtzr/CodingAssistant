@@ -2,6 +2,7 @@ using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Discovery;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Jobs;
+using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Projects;
 using CodingAssistant.Domain.Skills;
 using Microsoft.EntityFrameworkCore;
@@ -33,6 +34,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<SkillReviewEvent> SkillReviews => Set<SkillReviewEvent>();
 
     public DbSet<SkillUse> SkillUses => Set<SkillUse>();
+
+    public DbSet<ArchitectureDecision> ArchitectureDecisions => Set<ArchitectureDecision>();
+
+    public DbSet<ImplementationPlan> ImplementationPlans => Set<ImplementationPlan>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);

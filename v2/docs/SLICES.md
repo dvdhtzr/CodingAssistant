@@ -6,8 +6,8 @@ v2 lives in `v2/` on `main` (since 2026-12-02; started from `a42ea0b`). Design: 
 |---|---|---|---|---|
 | V0 Foundation | Done; owner-host tests green (2026-12-02) | merged to `main` with this change | — | 87 tests; see "V0 checklist" |
 | V1 Projects, Inference, Activity | Done; owner-host green | #256 | — | 166 tests; see "V1 summary" |
-| V2 Discovery | Done (awaiting owner-host check) | this PR | — | 226 tests; see "V2 summary"; 25 of 124 endpoints ported or replaced |
-| V3 Architecture & Planning | Not started | | | |
+| V2 Discovery | Done | #257 | — | 226 tests; see "V2 summary" |
+| V3 Architecture & Planning | Done (awaiting owner-host check) | this PR | — | 283 tests; see "V3 summary"; 36 of 124 endpoints ported or replaced |
 | V4 Delegation | Not started | | | |
 | V5 Engineering & Code Atlas | Not started | | | |
 | V6 Drafts & Previews | Not started | | | |
@@ -64,6 +64,46 @@ v1 smoke checks to port: Phase 2 acceptance 810, M2 control plane 443, Code Atla
 - **Roster, capabilities and handoffs:** the roster and capability table are v1's, keyed by the `AgentRole` enum. Approval records `SpecificationHandoff` exactly once; `/handoffs` is a view over handoff activity with a `current` flag. The inherited model now comes from Discovery (latest specification's model, else the interview's).
 - **Found by tests and fixed:** the pipeline passed one mutable message list into every call record, so later corrections changed earlier records. Each attempt now gets a snapshot.
 - **Tests:** 226 (Domain 71, Application 53, Agents 27 in a new project, Infrastructure 25, Host 40 with 1 Windows-only skip, Architecture 10). The Host suite was repeated 5× with no failures. Clean build 14 s. The real host was probed: with no Ollama, an interview turn returns `503 LOCAL_MODEL_UNAVAILABLE` and saves nothing.
+
+## V3 summary
+
+- **Runtime profiles:** v1's registry, unchanged (`GET /api/runtime-profiles[/{id}]`). No profile is executable.
+- **Architecture decisions (Domain `PlanningState`):** these are v1's rules.
+  - Proposals are append-only revisions per topic. A new one supersedes the previous revision.
+  - Options: 2 to 6 for owner proposals, 2 to 4 from the model. Ids are kebab-case. Each text field has a size limit. Any runtime profile named must exist.
+  - Every proposal binds the current approved specification and the expected revision.
+  - Review needs the exact `APPROVE <hash>` or `DEFER <hash>` phrase. Approval selects one of the offered options.
+  - A decision made for an older specification reads as `STALE_SPECIFICATION`.
+- **Architecture binding:** readiness is `Ready`, `Incomplete`, `NoDecisions` (v1 `LEGACY_UNBOUND`) or `SpecificationNotApproved`.
+  - When both topics are approved for the current specification, their choices are hashed with canonical JSON. A golden-value test pins the hash.
+  - `GET /architecture-readiness` replaces v1 `draft-build/architecture`.
+  - The static-web file-plan rules (`AsModelInstructions`, planned-file validation, the planning correction) move to V6, where drafts use them.
+- **Implementation plans:** v1's outline bounds, unchanged. That means 1 to 8 tasks, dependencies only on earlier tasks, and 1 to 6 acceptance criteria.
+  - A plan binds the exact specification and architecture hashes.
+  - Approval needs `APPROVE <plan hash>`. A wrong phrase is now `APPROVAL_MISMATCH` rather than v1's `INVALID_INPUT`.
+  - Reopening any decision makes the plan `STALE_APPROVALS`.
+  - v1's up-front team repair authorization on plan approval moves to V4 (Delegation).
+- **Agents:**
+  - The Solution Architect and Technical Lead policies are byte-identical to v1; tests pin their hashes.
+  - The Solution Architect gets one attempt. Its invalid content is `MODEL_OUTPUT_REJECTED`, where v1 reported a manual-proposal-style `INVALID_INPUT`.
+  - The Technical Lead gets three attempts. Each retry carries only v1's safe diagnostic hint, never the rejected text.
+  - The optional `architecture-tradeoffs` skill is admitted per call through the shared `SkillService.RunAsync`, which Discovery now also uses.
+- **Atomicity:** `EfPlanningStore` reads the latest specification with the Discovery module's own query, inside its write transaction. A specification superseded during inference therefore blocks the save; a store test covers this.
+  - A forced-interleaving test makes two reviews of one proposal race. The write transaction and the status concurrency token each stop the second review on their own; with both removed, the test fails.
+- **Handoffs:** `ArchitectureProposalSaved`, `PlanProposed` and `PlanApproved` are recorded with their activity. `current` is true only while the subject is still in force.
+- **Found by tests and fixed:** the two 201-returning endpoints serialized an un-awaited `Task` instead of the decision.
+- **Tests:** 283, as follows:
+
+  | Project | Tests |
+  |---|---|
+  | Domain | 102 |
+  | Application | 53 |
+  | Agents | 44 |
+  | Infrastructure | 28 |
+  | Host | 46 (1 Windows-only skip) |
+  | Architecture | 10 |
+
+  A shared `tests/Shared/PlanningScenario.cs` builds planning histories. The real host was probed with curl: 401 without a token, planning tables created, `409 SPECIFICATION_NOT_APPROVED` before approval, and no token in the log.
 
 ## v1 changes to port
 

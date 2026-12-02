@@ -3,10 +3,12 @@ using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Discovery;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Jobs;
+using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Projects;
 using CodingAssistant.Domain.Skills;
 using CodingAssistant.Infrastructure.Persistence;
+using CodingAssistant.Tests.Shared;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -167,11 +169,11 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
                 context.AgentRoleModels.Add(AgentRoleModel.Choose(project.Id, AgentRole.TechnicalLead, "qwen2.5-coder:14b", now));
                 context.InferenceLeases.Add(InferenceLease.Start(project.Id, AgentRole.TechnicalLead, "ref", null,
                     "qwen2.5-coder:14b", now));
-                var interview = new Interview(project.Id, null, [], []);
-                interview.CommitTurn(0, null, "qwen2.5-coder:14b", new InterviewReply("Who are the users?", false), now);
-                interview.CommitTurn(1, "Me", "qwen2.5-coder:14b", new InterviewReply("What should it do?", false), now);
-                interview.CommitDraft(3, "qwen2.5-coder:14b", new string('s', 200), now);
+                var interview = PlanningScenario.ApprovedInterview(project.Id, now);
                 context.AddRange(interview.Added);
+                var planning = new PlanningState(project.Id, interview.ApprovedSpecification, [], []);
+                PlanningScenario.Planned(planning, now);
+                context.AddRange(planning.Added);
                 var review = SkillReviewEvent.Record(project.Id, "requirements-discovery", 1, AgentRole.ProductOwner, "1",
                     Sha256Hex.Of("c").Value, "L", Sha256Hex.Of("r").Value, SkillReviewDecision.ApproveLocalUse, now);
                 context.SkillReviews.Add(review);

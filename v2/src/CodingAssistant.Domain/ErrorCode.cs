@@ -51,6 +51,13 @@ public sealed record ErrorCode(string Code, ErrorCategory Category)
     public static readonly ErrorCode SkillReviewLimit = new("SKILL_REVIEW_LIMIT", ErrorCategory.Conflict);
     public static readonly ErrorCode SkillUseLimit = new("SKILL_USE_LIMIT", ErrorCategory.Conflict);
     public static readonly ErrorCode SkillScopeDenied = new("SKILL_SCOPE_DENIED", ErrorCategory.Validation);
+    public static readonly ErrorCode StaleDecision = new("STALE_DECISION", ErrorCategory.Conflict);
+    public static readonly ErrorCode InvalidProfile = new("INVALID_PROFILE", ErrorCategory.Validation);
+    public static readonly ErrorCode ArchitectureConflict = new("ARCHITECTURE_CONFLICT", ErrorCategory.Conflict);
+    public static readonly ErrorCode ArchitectureNotReady = new("ARCHITECTURE_NOT_READY", ErrorCategory.Conflict);
+    public static readonly ErrorCode ArchitecturePlanConflict = new("ARCHITECTURE_PLAN_CONFLICT", ErrorCategory.Conflict);
+    public static readonly ErrorCode StaleImplementationPlan = new("STALE_IMPLEMENTATION_PLAN", ErrorCategory.Conflict);
+    public static readonly ErrorCode PlanNotApproved = new("PLAN_NOT_APPROVED", ErrorCategory.Conflict);
     public static readonly ErrorCode AgentCapabilityDenied = new("AGENT_CAPABILITY_DENIED", ErrorCategory.Conflict);
     public static readonly ErrorCode DatabaseUnavailable = new("DATABASE_UNAVAILABLE", ErrorCategory.Unavailable);
     public static readonly ErrorCode PrivateDataUnavailable = new("PRIVATE_DATA_UNAVAILABLE", ErrorCategory.Unavailable);

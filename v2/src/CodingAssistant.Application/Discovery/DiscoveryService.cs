@@ -132,21 +132,10 @@ public sealed class DiscoveryService(
         return await interviews.LoadAsync(projectId, cancellation);
     }
 
-    private async Task<T> WithSkillAsync<T>(ProjectId projectId, SkillUseRequest? skill, string operation,
+    private Task<T> WithSkillAsync<T>(ProjectId projectId, SkillUseRequest? skill, string operation,
         int expectedSequence, string objective, string model, IReadOnlyList<InterviewMessage> context,
-        Func<string?, Task<T>> call, CancellationToken cancellation)
-    {
-        if (skill is null)
-        {
-            return await call(null);
-        }
-
-        if (skill.Name != SkillName)
-        {
-            throw new DomainException(ErrorCode.SkillScopeDenied);
-        }
-
-        var contextHash = CanonicalJson.Hash(new
+        Func<string?, Task<T>> call, CancellationToken cancellation) =>
+        skills.RunAsync(projectId, skill, SkillName, AgentRole.ProductOwner, operation, () => CanonicalJson.Hash(new
         {
             projectId = projectId.Value,
             operation,
@@ -154,21 +143,7 @@ public sealed class DiscoveryService(
             objective,
             model,
             messages = context.Select(m => new { m.Sequence, speaker = m.Speaker.ToString(), m.Content, m.Choice }),
-        });
-        var admitted = await skills.AdmitAsync(projectId, skill, AgentRole.ProductOwner, operation, contextHash, model,
-            cancellation);
-        try
-        {
-            var result = await call(admitted.Instructions);
-            await skills.FinishAsync(admitted, returned: true);
-            return result;
-        }
-        catch
-        {
-            await skills.FinishAsync(admitted, returned: false);
-            throw;
-        }
-    }
+        }), model, call, cancellation);
 
     private async Task RequireInstalledAsync(string model, CancellationToken cancellation)
     {

@@ -171,7 +171,28 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
 
     public ConcurrentQueue<string> SystemPrompts { get; } = new();
 
-    public IChatClient Create(string model, AgentPurpose purpose) => purpose == AgentPurpose.Specification ? new Drafter(this) : this;
+    /// <summary>The Solution Architect's reply (both options are valid for either topic).</summary>
+    public const string Recommendation = """
+        {"recommendedOptionId":"static-site","rationale":"A static page is the smallest thing that works offline.",
+         "options":[{"id":"static-site","label":"Static site","benefit":"Simple to host offline","tradeoff":"No server logic","runtimeProfileId":"static-web"},
+                    {"id":"small-api","label":"Small local API","benefit":"Room for server logic","tradeoff":"More moving parts","runtimeProfileId":null}]}
+        """;
+
+    /// <summary>The Technical Lead's reply.</summary>
+    public const string Plan = """
+        {"summary":"Build the notes page first, then add storage.",
+         "tasks":[{"id":"notes-page","title":"Notes page","description":"Write the page markup and script.","dependsOn":[],
+                   "acceptanceCriteria":["The page lists saved notes"]}],
+         "testStrategy":["Open the page and add a note"],"risks":[]}
+        """;
+
+    public IChatClient Create(string model, AgentPurpose purpose) => purpose switch
+    {
+        AgentPurpose.Specification => new Fixed(this, "# Offline notes\n\n## Goal\n" + new string('x', 400)),
+        AgentPurpose.Architecture => new Fixed(this, Recommendation),
+        AgentPurpose.TechnicalLead => new Fixed(this, Plan),
+        _ => this,
+    };
 
     public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
         CancellationToken cancellationToken = default)
@@ -196,14 +217,13 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
     {
     }
 
-    private sealed class Drafter(ScriptedChat owner) : IChatClient
+    private sealed class Fixed(ScriptedChat owner, string answer) : IChatClient
     {
         public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
             CancellationToken cancellationToken = default)
         {
             owner.SystemPrompts.Enqueue(options?.Instructions ?? "");
-            return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant,
-                "# Offline notes\n\n## Goal\n" + new string('x', 400))));
+            return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, answer)));
         }
 
         public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages,

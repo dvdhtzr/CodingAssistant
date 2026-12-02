@@ -33,17 +33,17 @@ Total: 124 endpoints. Unmapped: 0.
 | V2 | Discovery & Skills | GET | `/api/tasks/{id}/skill-reviews` | `GET /api/projects/{projectId}/skill-reviews` | Ported |
 | V2 | Discovery & Skills | POST | `/api/tasks/{id}/skill-reviews/{name}` | `POST /api/projects/{projectId}/skill-reviews/{name}` | Ported |
 | V2 | Discovery & Skills | GET | `/api/tasks/{id}/skill-uses` | `GET /api/projects/{projectId}/skill-uses` | Ported (one table for every role's skill uses) |
-| V3 | Architecture & Planning | GET | `/api/runtime-profiles` |  | Not started |
-| V3 | Architecture & Planning | GET | `/api/runtime-profiles/{id}` |  | Not started |
-| V3 | Architecture & Planning | GET | `/api/tasks/{id}/adaptive-work-plan` |  | Not started |
-| V3 | Architecture & Planning | GET | `/api/tasks/{id}/architecture-decisions` |  | Not started |
-| V3 | Architecture & Planning | POST | `/api/tasks/{id}/architecture-decisions` |  | Not started |
-| V3 | Architecture & Planning | POST | `/api/tasks/{id}/architecture-decisions/recommend` |  | Not started |
-| V3 | Architecture & Planning | GET | `/api/tasks/{id}/architecture-decisions/{topic}/history` |  | Not started |
-| V3 | Architecture & Planning | POST | `/api/tasks/{id}/architecture-decisions/{topic}/review` |  | Not started |
-| V3 | Architecture & Planning | GET | `/api/tasks/{id}/implementation-plan` |  | Not started |
-| V3 | Architecture & Planning | POST | `/api/tasks/{id}/implementation-plan/approve` |  | Not started |
-| V3 | Architecture & Planning | POST | `/api/tasks/{id}/implementation-plan/generate` |  | Not started |
+| V3 | Architecture & Planning | GET | `/api/runtime-profiles` | `GET /api/runtime-profiles` | Ported |
+| V3 | Architecture & Planning | GET | `/api/runtime-profiles/{id}` | `GET /api/runtime-profiles/{id}` | Ported |
+| V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/adaptive-work-plan` |  | Not started (moved from V3: written only by engineering runs) |
+| V3 | Architecture & Planning | GET | `/api/tasks/{id}/architecture-decisions` | `GET /api/projects/{projectId}/architecture-decisions` | Ported |
+| V3 | Architecture & Planning | POST | `/api/tasks/{id}/architecture-decisions` | `POST /api/projects/{projectId}/architecture-decisions` | Ported |
+| V3 | Architecture & Planning | POST | `/api/tasks/{id}/architecture-decisions/recommend` | `POST /api/projects/{projectId}/architecture-decisions/recommend` | Ported (invalid model content is `MODEL_OUTPUT_REJECTED`, not `INVALID_INPUT`) |
+| V3 | Architecture & Planning | GET | `/api/tasks/{id}/architecture-decisions/{topic}/history` | `GET /api/projects/{projectId}/architecture-decisions/{topic}/history` | Ported |
+| V3 | Architecture & Planning | POST | `/api/tasks/{id}/architecture-decisions/{topic}/review` | `POST /api/projects/{projectId}/architecture-decisions/{topic}/review` | Ported |
+| V3 | Architecture & Planning | GET | `/api/tasks/{id}/implementation-plan` | `GET /api/projects/{projectId}/implementation-plan` | Ported (also returns architecture readiness) |
+| V3 | Architecture & Planning | POST | `/api/tasks/{id}/implementation-plan/approve` | `POST /api/projects/{projectId}/implementation-plan/approve` | Ported (a wrong phrase is `APPROVAL_MISMATCH`; the up-front `teamRepair` authorization moves to V4) |
+| V3 | Architecture & Planning | POST | `/api/tasks/{id}/implementation-plan/generate` | `POST /api/projects/{projectId}/implementation-plan/generate` | Ported |
 | V4 | Delegation | GET | `/api/tasks/{id}/engineering-delegation` |  | Not started |
 | V4 | Delegation | POST | `/api/tasks/{id}/engineering-delegation/approve` |  | Not started |
 | V4 | Delegation | GET | `/api/tasks/{id}/engineering-delegation/history` |  | Not started |
@@ -78,7 +78,7 @@ Total: 124 endpoints. Unmapped: 0.
 | V6 | Drafts & Previews | GET | `/api/tasks/{id}/agent-contract-preview/json` |  | Not started |
 | V6 | Drafts & Previews | GET | `/api/tasks/{id}/draft-build` |  | Not started |
 | V6 | Drafts & Previews | POST | `/api/tasks/{id}/draft-build` |  | Not started |
-| V6 | Drafts & Previews | GET | `/api/tasks/{id}/draft-build/architecture` |  | Not started |
+| V6 | Drafts & Previews | GET | `/api/tasks/{id}/draft-build/architecture` | `GET /api/projects/{projectId}/architecture-readiness` | Replaced (V3; `LEGACY_UNBOUND` is now `NoDecisions`) |
 | V6 | Drafts & Previews | POST | `/api/tasks/{id}/draft-build/{jobId}/cancel` |  | Not started |
 | V6 | Drafts & Previews | GET | `/api/tasks/{id}/draft-build/{jobId}/zip` |  | Not started |
 | V6 | Drafts & Previews | GET | `/api/tasks/{id}/html` |  | Not started |
