@@ -122,10 +122,10 @@ Total: 124 endpoints. Unmapped: 0.
 | V8 | Repair | POST | `/api/tasks/{id}/repair-proposals/{proposalId}/triage` |  | Not started |
 | V8 | Review | GET | `/api/tasks/{id}/engineering-issues` |  | Not started |
 | V8 | Review | POST | `/api/tasks/{id}/engineering-issues/verify` |  | Not started |
-| V8 | Review | POST | `/api/tasks/{id}/lead-reviews` |  | Not started |
-| V8 | Review | GET | `/api/tasks/{id}/lead-reviews/latest` |  | Not started |
-| V8 | Review | GET | `/api/tasks/{id}/lead-reviews/{reviewId}` |  | Not started |
-| V8 | Review | POST | `/api/tasks/{id}/lead-reviews/{reviewId}/cancel` |  | Not started |
+| V8 | Review | POST | `/api/tasks/{id}/lead-reviews` | `POST /api/projects/{projectId}/lead-reviews` | Staged (durable source/lease-bound lifecycle; owner validation, partial reports, Atlas consultations and collaboration integration pending) |
+| V8 | Review | GET | `/api/tasks/{id}/lead-reviews/latest` | `GET /api/projects/{projectId}/lead-reviews/latest` | Staged (durable source/lease-bound lifecycle; owner validation, partial reports, Atlas consultations and collaboration integration pending) |
+| V8 | Review | GET | `/api/tasks/{id}/lead-reviews/{reviewId}` | `GET /api/projects/{projectId}/lead-reviews/{reviewId}` | Staged (durable source/lease-bound lifecycle; owner validation, partial reports, Atlas consultations and collaboration integration pending) |
+| V8 | Review | POST | `/api/tasks/{id}/lead-reviews/{reviewId}/cancel` | `POST /api/projects/{projectId}/lead-reviews/{reviewId}/cancel` | Staged (durable source/lease-bound lifecycle; owner validation, partial reports, Atlas consultations and collaboration integration pending) |
 | V8 | Review | POST | `/api/tasks/{id}/qa-reviews` |  | Not started |
 | V8 | Review | GET | `/api/tasks/{id}/qa-reviews/latest` |  | Not started |
 | V8 | Review | GET | `/api/tasks/{id}/qa-reviews/{reviewId}` |  | Not started |
