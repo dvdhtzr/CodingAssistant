@@ -115,6 +115,9 @@ public sealed record ErrorCode(string Code, ErrorCategory Category)
     public static readonly ErrorCode BehavioralContractReviewRequired = new("BEHAVIORAL_CONTRACT_REVIEW_REQUIRED", ErrorCategory.Conflict);
     public static readonly ErrorCode EvaluationDescriptorNotCurrent = new("EVALUATION_DESCRIPTOR_NOT_CURRENT", ErrorCategory.Conflict);
     public static readonly ErrorCode EvaluationPlanConfirmationRequired = new("EVALUATION_PLAN_CONFIRMATION_REQUIRED", ErrorCategory.Conflict);
+    public static readonly ErrorCode EvaluationPlanReviewRequired = new("EVALUATION_PLAN_REVIEW_REQUIRED", ErrorCategory.Conflict);
+    public static readonly ErrorCode EvaluationExecutionProposalNotCurrent = new("EVALUATION_EXECUTION_PROPOSAL_NOT_CURRENT", ErrorCategory.Conflict);
+    public static readonly ErrorCode EvaluationExecutionConfirmationRequired = new("EVALUATION_EXECUTION_CONFIRMATION_REQUIRED", ErrorCategory.Conflict);
     public static readonly ErrorCode EvaluationBinderProvenanceRequired = new("EVALUATION_BINDER_PROVENANCE_REQUIRED", ErrorCategory.Conflict);
     public static readonly ErrorCode EvaluationBinderProvenanceInvalid = new("EVALUATION_BINDER_PROVENANCE_INVALID", ErrorCategory.Conflict);
     public static readonly ErrorCode EvaluationBinderModulePinsRequired = new("EVALUATION_BINDER_MODULE_PINS_REQUIRED", ErrorCategory.Conflict);
