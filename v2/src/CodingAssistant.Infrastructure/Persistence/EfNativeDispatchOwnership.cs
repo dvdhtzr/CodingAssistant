@@ -138,12 +138,29 @@ public sealed partial class EfNativeEvaluationLedger
     public async Task<IReadOnlyList<NativeDispatchObligation>> ReadPendingDispatchObligationsAsync(CancellationToken cancellation)
     {
         await using var context = await AdmissionContexts.CreateDbContextAsync(cancellation);
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
         var obligations = await context.NativeDispatchObligations.AsNoTracking().OrderBy(o => o.AttemptId).ToListAsync(cancellation);
+        var receipts = await context.NativeCleanupReceipts.AsNoTracking().ToDictionaryAsync(r => r.AttemptId, cancellation);
+        var pending = new List<NativeDispatchObligation>();
         foreach (var obligation in obligations)
         {
             obligation.RequireIntact();
+            if (receipts.TryGetValue(obligation.AttemptId, out var receipt))
+            {
+                receipt.RequireIntact(obligation);
+                if (!await context.NativePilotAttempts.AnyAsync(a => a.AttemptId == obligation.AttemptId &&
+                    !a.Historical && !a.CleanupPending, cancellation))
+                {
+                    throw new DomainException(ErrorCode.PilotNativeRecoveryIdentityInvalid);
+                }
+            }
+            else
+            {
+                pending.Add(obligation);
+            }
         }
 
-        return obligations.AsReadOnly();
+        await transaction.CommitAsync(cancellation);
+        return pending.AsReadOnly();
     }
 }
