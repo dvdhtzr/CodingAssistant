@@ -72,6 +72,17 @@ V7b merged as #269 at `d4b9a0b`. Tests first `aed3cca`, pure parser/closed conse
 
 Mutation targets for this slice: remove isolation acknowledgement or combined review-binding comparison (Smoke_consent_requires_exact_scope_lineage_and_isolation_but_cannot_dispatch); allow missing cleanup, a promotion flag, contradictory check counts, or failed containment as functional failure (SourceSmokeResultTests). Mutations not run.
 
+## Checkpoint V7c-2: durable source smoke evidence
+
+V7c-1 merged as #270 at `e924dc6`. Initial eleven cases authored first at `7189c05`, store/domain at `db065ae`, schema at `9ed3e45`, additional exact binding and compact-report regression at `ed57c95`. Twelve new host cases, expected 523 total, not observed. Migration/snapshot manually authored; local EF model consistency required.
+
+- Receipt request replay returns same identity with Created=false; changed pins/cross-project binding and a second unresolved admission denied. Owner-only evidence readback and cross-project denial; production POST cannot create evidence even with exact consent and forged report.
+- Matching fixture observation and full report metadata permit normalized smoke-only record, never VERIFIED. Wrong receipt/review binding/observed pins rejected; wrong report image/archive/source/count, missing independent cleanup, inconsistent process exit or compact report cannot produce a pass. Raw child diagnostics are not stored.
+- Changed source lineage prevents new reservation using stale consent and makes a historical recorded result non-current even with identical source. Restart marks unfinished receipt interrupted, rejects late completion/replay, blocks further reservations until independently reconciled. Unconfirmed cleanup remains unresolved; no actual cleanup is inferred.
+- Tests inject observations directly into the internal store; no production result submission route, runtime transport, independently measured artifact source/archive or native cleanup producer. The future qualified binder must independently construct and match the archive/source/image identity and prove attempt ownership and cleanup. Real sandbox and process restart tests are still outstanding. Project deletion/cleanup coordination must be guarded before runtime enablement.
+
+Mutation targets: remove request/pin/review identity comparison, current scope reread, full report metadata binding, independent cleanup/exit check, unresolved cleanup reservation guard or terminal interruption guard; corresponding SourceSmoke receipt host tests must fail. Deliberate mutations not run. No new execution authority.
+
 ## Remaining negative tests — port before each associated production component
 
 The following is a test decomposition of the existing v1 requirements, not a replacement roadmap.
