@@ -94,6 +94,12 @@ V7c-2 merged as #271 at `3f8bda5`. Tests first `af935da`, validators `fea268c`. 
 
 Mutation targets: remove required pin key/content comparisons, output bounds, attempt reuse/duplicate/group checks, each transport field binding, consent binding or registry/adapter stop; corresponding EvaluationBinderTests and PilotAdmissionTests should fail. Deliberate mutations not run. No execution authority.
 
+## Checkpoint V7d-2a: legacy qualification summary
+
+- V7d-2a (partial V7d-2): tests first (`fbe4816`), then pure Domain legacy-summary validator (`cb77edb`). Seventeen synthetic model-free test cases authored. Owner-host Windows (2026-12-02), reported for checkpoint `b3763f5`: 560 total, 558 passed, 0 failed, 2 skipped, 12.094 s. Separate HEAD, formatting/build and mutation-check output not supplied. No schema changes. No .NET SDK in continuation environment. Require complete job-I/O response schema, 23 distinct attempt identities, exact policy descriptor wire hashes and original/upgraded policy consistency, cross-stage pin consistency, five recomputed legacy sorted-key chain links (including complete/build/dispatch), fixed/interruption separation and explicit false promotion flags. The base digest binds raw receipts unavailable in the summary and cannot be independently recomputed here. No receipt selection/readback, pinned inspector transport, independent raw-receipt/archive inspection or current host pin comparison is wired. No production consent changes, persistence, schema, route, runtime or promotion. 85/124 complete mappings, six staged. Next: explicit owner merge authorization for PR #273; then finish historical inspector binding and proceed with deterministic source archives and approved-plan criteria/review binding. V8 remains blocked; no synthetic approval in production. Mutation and actual platform qualification remain outstanding.
+
+Negative cases: each derived digest changed independently, promotion flags, rehashed job/I/O pin mismatch, unsafe policy, missing stage, unexpected nested property, duplicate key, reused historical attempt, identical fixed/interruption receipt. Positive synthetic summary is structural only. Mutation checks must demonstrate failure of each associated guard; they have not been run.
+
 ## Remaining negative tests — port before each associated production component
 
 The following is a test decomposition of the existing v1 requirements, not a replacement roadmap.
