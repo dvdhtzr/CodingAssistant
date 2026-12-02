@@ -21,7 +21,8 @@ public sealed class NativePilotAdmissionTests(TestHost host) : IClassFixture<Tes
 
     private sealed class PilotLedgerEvidence(NativeTransportSnapshot snapshot) : INativePilotEvidenceReader
     {
-        private NativeEvaluationIdentity Identity => snapshot.Identity;
+        private readonly NativeTransportSnapshot _original = snapshot;
+        private NativeEvaluationIdentity Identity => _original.Identity;
         public NativeTransportSnapshot Snapshot { get; set; } = snapshot;
         public string Binding { get; set; } = EvaluationHash("historical inspector pins");
         public JsonObject History { get; } = CreateHistory();
@@ -63,7 +64,7 @@ public sealed class NativePilotAdmissionTests(TestHost host) : IClassFixture<Tes
                 evaluatorSha256 = Identity.EvaluatorSha256,
                 engineId = History["engineId"]!.GetValue<string>(),
                 sourceFingerprint = Identity.SourceFingerprint,
-                assetCount = snapshot.AssetCount,
+                assetCount = _original.AssetCount,
                 payloadSha256 = EvaluationHash("payload"),
                 transportSha256 = EvaluationHash("transport"),
                 transportBytes = 100,
