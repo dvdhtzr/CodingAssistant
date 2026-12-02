@@ -21,7 +21,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed class VerificationScopeTests(TestHost host) : IClassFixture<TestHost>
+public sealed partial class VerificationScopeTests(TestHost host) : IClassFixture<TestHost>
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -241,6 +241,59 @@ public sealed class VerificationScopeTests(TestHost host) : IClassFixture<TestHo
         var scope = StaticWebVerificationScope.Preview(source);
         Assert.Contains("SOURCE_TOTAL_BOUNDS_INVALID", scope.Blockers);
         Assert.Throws<DomainException>(() => StaticWebSourceArchive.Build(source, ""));
+    }
+
+    [Fact]
+    public async Task Evaluation_input_derives_all_exact_criteria_from_the_approved_plan()
+    {
+        var (project, run, _) = await SeedAsync();
+        var source = await ReadSourceAsync(project, run);
+        var input = EvaluationPlanningInput.Capture(source, StaticWebVerificationScope.Preview(source).ReviewBindingSha256!);
+        Assert.Equal(new[] { "note-storage:1", "notes-page:1" }, input.Criteria.Select(c => c.Id).ToArray());
+        Assert.Equal(new[] { "Notes survive a page reload", "The page lists saved notes" },
+            input.Criteria.Select(c => c.Text).ToArray());
+        Assert.Equal(input.BindingSha256, EvaluationPlanningInput.Capture(source, input.Archive.ReviewBindingSha256).BindingSha256);
+        Assert.True(Sha256Hex.IsValid(input.CriteriaSha256));
+        Assert.False(input.ExecutionEnabled);
+    }
+
+    [Fact]
+    public async Task Changed_stored_outline_cannot_reuse_approved_plan_hash()
+    {
+        var (project, run, _) = await SeedAsync();
+        var source = await ReadSourceAsync(project, run);
+        var expected = StaticWebVerificationScope.Preview(source).ReviewBindingSha256!;
+        var plan = source.State.Planning.LatestPlan!;
+        var changed = plan.OutlineJson.Replace("The page lists saved notes", "The page deletes all notes", StringComparison.Ordinal);
+        Assert.NotEqual(plan.OutlineJson, changed);
+        await using (var context = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token))
+        {
+            await context.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE implementation_plans SET outline_json = {changed} WHERE project_id = {project.Value}", Token);
+        }
+
+        var corrupt = await ReadSourceAsync(project, run);
+        Assert.Throws<DomainException>(() => EvaluationPlanningInput.Capture(corrupt, expected));
+    }
+
+    [Fact]
+    public async Task Evaluation_input_is_bound_to_lineage_and_rejects_old_selection()
+    {
+        var (project, run, lease) = await SeedAsync();
+        var source = await ReadSourceAsync(project, run);
+        var first = EvaluationPlanningInput.Capture(source, StaticWebVerificationScope.Preview(source).ReviewBindingSha256!);
+        await using (var context = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token))
+        {
+            await context.InferenceLeases.Where(l => l.Id == lease).ExecuteUpdateAsync(
+                setters => setters.SetProperty(l => l.ResponseSha256, Sha256Hex.Of("changed evaluation evidence").Value), Token);
+        }
+
+        var current = await ReadSourceAsync(project, run);
+        Assert.Throws<DomainException>(() => EvaluationPlanningInput.Capture(current, first.Archive.ReviewBindingSha256));
+        var second = EvaluationPlanningInput.Capture(current, StaticWebVerificationScope.Preview(current).ReviewBindingSha256!);
+        Assert.Equal(first.CriteriaSha256, second.CriteriaSha256);
+        Assert.Equal(first.Archive.ArchiveSha256, second.Archive.ArchiveSha256);
+        Assert.NotEqual(first.BindingSha256, second.BindingSha256);
     }
 
     [Fact]
