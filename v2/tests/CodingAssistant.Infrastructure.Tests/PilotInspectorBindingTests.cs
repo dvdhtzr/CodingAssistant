@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using CodingAssistant.Application.Execution;
@@ -372,6 +373,128 @@ public sealed class PilotInspectorBindingTests : IDisposable
         var reverse = PilotInspectorBinding.Prepare(Pins(), _receipts.Reverse().ToArray()).Complete(report.ToJsonString());
         Assert.Throws<DomainException>(() => request.Complete(TransportResponse(request.Selection), capture, reverse));
         Assert.Equal(Hash(request.Payload), request.PayloadSha256);
+    }
+
+    // Explicit owner-host opt-in. Only the test assembly writes these harmless fixed controls;
+    // the production preview runner still accepts only an immutable owner-pinned request.
+    private PilotTransportRequest NativeControlRequest(string script)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Windows native preview control requires Windows.");
+        }
+
+        var node = Environment.GetEnvironmentVariable("CA_V2_NATIVE_TEST_NODE");
+        var nodeHash = Environment.GetEnvironmentVariable("CA_V2_NATIVE_TEST_NODE_SHA256");
+        if (string.IsNullOrEmpty(node) || string.IsNullOrEmpty(nodeHash))
+        {
+            Assert.Skip("Set explicit owner-local Node path and SHA256 to run native preview controls.");
+        }
+
+        var scriptPath = Path.Combine(_root.FullName, PilotTransportRequest.ScriptPath);
+        File.WriteAllText(scriptPath, script, new System.Text.UTF8Encoding(false));
+        _pins[PilotTransportRequest.ScriptPath] = Sha256Hex.Of(script).Value;
+        var pins = Pins() with { NodeExecutable = node!, NodeSha256 = nodeHash! };
+        var history = PilotInspectorBinding.Prepare(pins, _receipts);
+        var report = CurrentReport();
+        foreach (var stage in new[] { "dispatchQualification", "jobQualification", "jobIoQualification" })
+        {
+            report[stage]!["nodeSha256"] = nodeHash;
+        }
+
+        Rechain(report);
+        return PilotTransportRequest.Prepare(history, history.Complete(report.ToJsonString()), TransportCapture(report),
+            "windows-static-web-000000000011.json", HexId.New());
+    }
+
+    [Theory]
+    [InlineData("success")]
+    [InlineData("overflow")]
+    [InlineData("stderr")]
+    public async Task Owner_native_preview_controls_exercise_real_job_and_pipe_lifecycle(string control)
+    {
+        var output = control switch
+        {
+            "success" => "process.stdout.write(JSON.stringify({control:'ok'}));",
+            "overflow" => "process.stdout.write('x'.repeat(16001));",
+            _ => "process.stderr.write('unexpected'); process.stdout.write('{}');",
+        };
+        var request = NativeControlRequest("import fs from 'node:fs'; fs.readFileSync(0); " + output);
+        var cancellation = TestContext.Current.CancellationToken;
+        if (control == "success")
+        {
+            Assert.Equal("{\"control\":\"ok\"}", await NativePreviewJob.PreviewAsync(request, cancellation));
+        }
+        else
+        {
+            Assert.Equal(ErrorCode.PilotTransportResponseInvalid, (await Assert.ThrowsAsync<DomainException>(() =>
+                NativePreviewJob.PreviewAsync(request, cancellation))).Error);
+        }
+    }
+
+    [Fact]
+    public async Task Owner_native_preview_cancellation_terminates_child_and_descendant()
+    {
+        var marker = Path.Combine(_root.FullName, "native-preview-ready.json");
+        var script = "import fs from 'node:fs'; import {spawn} from 'node:child_process'; fs.readFileSync(0); " +
+            "const child=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore',windowsHide:true}); " +
+            "fs.writeFileSync(" + JsonSerializer.Serialize(marker) + ",JSON.stringify([process.pid,child.pid])); " +
+            "setInterval(()=>{},1000);";
+        var request = NativeControlRequest(script);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var running = NativePreviewJob.PreviewAsync(request, cancellation.Token);
+        var watch = Stopwatch.StartNew();
+        try
+        {
+            while (!File.Exists(marker) && !running.IsCompleted && watch.Elapsed < TimeSpan.FromSeconds(15))
+            {
+                await Task.Delay(50, TestContext.Current.CancellationToken);
+            }
+
+            Assert.True(File.Exists(marker), "The native control never created its child/descendant marker.");
+            var ids = JsonSerializer.Deserialize<int[]>(await File.ReadAllTextAsync(marker, TestContext.Current.CancellationToken))!;
+            Assert.Equal(2, ids.Length);
+            Assert.All(ids, id => Assert.True(id > 0));
+            await cancellation.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running);
+            foreach (var id in ids)
+            {
+                try
+                {
+                    using var process = Process.GetProcessById(id);
+                    Assert.True(process.HasExited);
+                }
+                catch (ArgumentException)
+                {
+                    // No process with this ID remains.
+                }
+            }
+        }
+        finally
+        {
+            await cancellation.CancelAsync();
+            try
+            {
+                await running;
+            }
+            catch (Exception)
+            {
+                // The assertion above checks the expected outcome; never leave the job running.
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Precancelled_native_preview_does_not_check_pins_or_launch()
+    {
+        var history = PilotInspectorBinding.Prepare(Pins(), _receipts);
+        var report = CurrentReport();
+        var request = PilotTransportRequest.Prepare(history, history.Complete(report.ToJsonString()), TransportCapture(report),
+            "windows-static-web-000000000011.json", HexId.New());
+        File.AppendAllText(Path.Combine(_root.FullName, PilotTransportRequest.ScriptPath), "changed");
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => NativePreviewJob.PreviewAsync(request, cancelled.Token));
     }
 
     public void Dispose() => _root.Delete(true);
