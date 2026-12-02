@@ -16,7 +16,8 @@ public sealed record QaReviewCandidate(string Path, string SourceSha256, QaRevie
 
 public sealed record QaReviewView(string Id, string ProjectId, string RunId, string Model, string ModelDigest,
     string SourceSha256, string PlanSha256, string LineageSha256, string BindingSha256, string State, string? ErrorCode,
-    DateTimeOffset CreatedUtc, DateTimeOffset UpdatedUtc, bool Current, string Disposition, IReadOnlyList<QaReviewFile> Reports)
+    DateTimeOffset CreatedUtc, DateTimeOffset UpdatedUtc, bool Current, string Disposition, IReadOnlyList<QaReviewFile> Reports,
+    IReadOnlyList<QaCriterionCoverage> Criteria)
 {
     public bool Verified => false;
     public bool ExecutionEnabled => false;
