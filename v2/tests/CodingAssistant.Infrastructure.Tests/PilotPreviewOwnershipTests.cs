@@ -57,6 +57,15 @@ public sealed class PilotPreviewOwnershipTests
     }
 
     [Fact]
+    public void Preview_request_bound_is_measured_in_utf8_bytes()
+    {
+        var limit = PilotTransportRequest.RequestByteLimit;
+        Assert.Equal(limit, PilotPreviewIo.Encode(new string('a', limit)).Length);
+        Assert.Throws<DomainException>(() => PilotPreviewIo.Encode(new string('a', limit + 1)));
+        Assert.Throws<DomainException>(() => PilotPreviewIo.Encode(new string('漢', limit / 3 + 1)));
+    }
+
+    [Fact]
     public void Preview_pipe_reader_enforces_byte_limit_without_truncation()
     {
         using var exact = new MemoryStream(new byte[16]);
