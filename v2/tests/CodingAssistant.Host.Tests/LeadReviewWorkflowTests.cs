@@ -29,7 +29,7 @@ public sealed partial class VerificationScopeTests
         var response = await client.PostAsJsonAsync(LeadUrl(project), await LeadRequestAsync(project, run), Token);
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
         var admitted = (await response.Content.ReadFromJsonAsync<LeadReviewView>(cancellationToken: Token))!;
-        var finished = await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(admitted.Id), Token);
+        var finished = await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(admitted.Id), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
         Assert.Equal(JobState.Succeeded, finished.State);
         return (await client.GetFromJsonAsync<LeadReviewView>(LeadUrl(project) + "/" + admitted.Id, Token))!;
     }
@@ -109,7 +109,7 @@ public sealed partial class VerificationScopeTests
         var cancelled = (await response.Content.ReadFromJsonAsync<LeadReviewView>(cancellationToken: Token))!;
         Assert.Equal("Cancelled", cancelled.State);
         Assert.Empty(cancelled.Reports);
-        var finished = await host.Services.GetRequiredService<JobRunner>().WaitAsync(review.Id, Token);
+        var finished = await host.Services.GetRequiredService<JobRunner>().WaitAsync(review.Id, Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
         Assert.Equal(JobState.Cancelled, finished.State);
         var again = await client.PostAsync(LeadUrl(project) + "/" + review.Id.Value + "/cancel", null, Token);
         again.EnsureSuccessStatusCode();
@@ -132,7 +132,10 @@ public sealed partial class VerificationScopeTests
         Assert.Equal("Interrupted", view.State);
         Assert.Empty(view.Reports);
         Assert.False(view.Verified);
-        Assert.Equal(JobState.Interrupted, (await jobs.WaitAsync(review.Id, Token)).State);
+        // Interrupted is resumable, not terminal. Inspect durable state instead of awaiting completion.
+        var persisted = await host.Services.GetRequiredService<IJobStore>().FindAsync(review.Id, Token);
+        Assert.NotNull(persisted);
+        Assert.Equal(JobState.Interrupted, persisted.State);
     }
 
     [Fact]
@@ -212,7 +215,7 @@ public sealed partial class VerificationScopeTests
             var response = await client.PostAsJsonAsync(LeadUrl(project), await LeadRequestAsync(project, run), Token);
             Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
             var admitted = (await response.Content.ReadFromJsonAsync<LeadReviewView>(cancellationToken: Token))!;
-            var job = await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(admitted.Id), Token);
+            var job = await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(admitted.Id), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
             Assert.Equal(JobState.Failed, job.State);
             var view = (await client.GetFromJsonAsync<LeadReviewView>(LeadUrl(project) + "/" + admitted.Id, Token))!;
             Assert.Equal("Failed", view.State);
