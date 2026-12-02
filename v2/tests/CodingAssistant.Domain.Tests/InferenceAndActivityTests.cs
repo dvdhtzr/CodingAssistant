@@ -90,7 +90,8 @@ public sealed class ActivityCatalogTests
     [Fact]
     public void Catalog_carries_the_v1_kinds_and_the_job_kinds()
     {
-        Assert.Equal(81, ActivityCatalog.All.Count);
+        Assert.Equal(82, ActivityCatalog.All.Count);
+        Assert.Equal(ActivityCategory.Team, ActivityCatalog.CategoryOf("RepairFindingClassified"));
         Assert.Equal(ActivityCategory.Diagnostics, ActivityCatalog.CategoryOf("QaReviewCancelled"));
         Assert.Equal(ActivityCategory.Diagnostics, ActivityCatalog.CategoryOf("LeadReviewCancelled"));
         Assert.Equal(ActivityCategory.Engineering, ActivityCatalog.CategoryOf("OllamaRequestStarted"));
