@@ -1406,6 +1406,74 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CodingAssistant.Infrastructure.Persistence.NativeCleanupReceipt", b =>
+                {
+                    b.Property<string>("AttemptId")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("attempt_id");
+
+                    b.Property<string>("ContainerId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("container_id");
+
+                    b.Property<string>("IdentitySha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("identity_sha256");
+
+                    b.Property<string>("JournalSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("journal_sha256");
+
+                    b.Property<string>("ObservationSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("observation_sha256");
+
+                    b.Property<string>("ObserverBindingSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("observer_binding_sha256");
+
+                    b.Property<string>("ReceiptSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("receipt_sha256");
+
+                    b.Property<string>("RecordedUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("recorded_utc");
+
+                    b.Property<string>("RequestSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("request_sha256");
+
+                    b.Property<string>("ResponseJson")
+                        .IsRequired()
+                        .HasMaxLength(4096)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("response_json");
+
+                    b.HasKey("AttemptId");
+
+                    b.HasIndex("ReceiptSha256")
+                        .IsUnique();
+
+                    b.ToTable("native_cleanup_receipts", (string)null);
+                });
+
             modelBuilder.Entity("CodingAssistant.Domain.Execution.NativeDispatchObligation", b =>
                 {
                     b.Property<string>("AdmissionId")
@@ -2676,6 +2744,15 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("RunId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CodingAssistant.Infrastructure.Persistence.NativeCleanupReceipt", b =>
+                {
+                    b.HasOne("CodingAssistant.Domain.Execution.NativeDispatchObligation", null)
+                        .WithMany()
+                        .HasForeignKey("AttemptId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

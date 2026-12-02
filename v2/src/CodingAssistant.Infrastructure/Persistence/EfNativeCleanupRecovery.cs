@@ -35,7 +35,7 @@ public sealed partial class EfNativeEvaluationLedger
     }
 
     private static async Task<NativeDispatchObligation> RequireTerminalCleanupIdentityAsync(AppDbContext context,
-        string attemptId, CancellationToken cancellation)
+        string attemptId, CancellationToken cancellation, bool allowConfirmed = false)
     {
         var obligation = await context.NativeDispatchObligations.AsNoTracking()
             .SingleOrDefaultAsync(o => o.AttemptId == attemptId, cancellation)
@@ -46,10 +46,15 @@ public sealed partial class EfNativeEvaluationLedger
             throw new DomainException(ErrorCode.PilotNativeCleanupNotTerminal);
         }
 
-        if (!await context.NativePilotAttempts.AnyAsync(a => a.AttemptId == attemptId && !a.Historical && a.CleanupPending, cancellation))
+        var attempt = await context.NativePilotAttempts.AsNoTracking().SingleOrDefaultAsync(a => a.AttemptId == attemptId, cancellation);
+        var receipt = await context.NativeCleanupReceipts.AsNoTracking().SingleOrDefaultAsync(r => r.AttemptId == attemptId, cancellation);
+        if (attempt is null || attempt.Historical || (receipt is null && !attempt.CleanupPending) ||
+            (receipt is not null && (!allowConfirmed || attempt.CleanupPending)))
         {
             throw new DomainException(ErrorCode.PilotNativeRecoveryIdentityInvalid);
         }
+
+        receipt?.RequireIntact(obligation);
 
         var admissions = await context.NativePilotAdmissions.AsNoTracking()
             .Where(a => a.Id == obligation.AdmissionId || a.AttemptId == attemptId || a.ProposalId == obligation.ProposalId)
