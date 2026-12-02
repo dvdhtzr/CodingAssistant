@@ -94,6 +94,33 @@ public sealed partial class NativePilotAdmissionTests
     }
 
     [Fact]
+    public async Task Active_cleanup_pre_cancelled_request_never_mutates_or_confirms()
+    {
+        var (project, admission, obligation, ledger, _) = await SeedDispatchObligationAsync();
+        var factory = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        try
+        {
+            await ledger.RevokeProposalAsync(project, admission.ProposalId, Token);
+            using var lease = await ledger.AcquireNativeOwnerLeaseAsync(Token);
+            var request = NativeActiveCleanupRequest.Create(await ledger.CaptureCleanupRequestAsync(lease, obligation.AttemptId, Token));
+            using var fixture = new CleanupPinFixture();
+            var pins = NativeActiveCleanupPins.Prepare(fixture.Prepare(),
+                fixture.Write(NativeActiveCleanupRequest.ScriptPath, "not executable"));
+            using var cancelled = new CancellationTokenSource();
+            await cancelled.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                NativePreviewJob.RecoverCleanupAsync(ledger, lease, request, pins, cancelled.Token));
+            await using var context = await factory.CreateDbContextAsync(Token);
+            Assert.False(await context.NativeCleanupReceipts.AnyAsync(r => r.AttemptId == obligation.AttemptId, Token));
+            Assert.True((await context.NativePilotAttempts.SingleAsync(a => a.AttemptId == obligation.AttemptId, Token)).CleanupPending);
+        }
+        finally
+        {
+            await RemoveCleanupFixtureAsync(obligation.AttemptId);
+        }
+    }
+
+    [Fact]
     public async Task Active_cleanup_existing_recovery_job_blocks_observation_and_reentry()
     {
         if (!OperatingSystem.IsWindows())
