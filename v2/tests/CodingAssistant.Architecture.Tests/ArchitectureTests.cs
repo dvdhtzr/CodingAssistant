@@ -62,6 +62,13 @@ public sealed class CodeBudgetTests
 {
     private const int MaxLines = 400;
 
+    // Listed exceptions (ADR V2-001 §7). Each needs a reason and a ceiling, so it cannot grow unnoticed.
+    private static readonly Dictionary<string, int> Exceptions = new(StringComparer.Ordinal)
+    {
+        // One 528-line method ported verbatim from v1; refactor only once the ported smoke checks guard it.
+        ["src/CodingAssistant.CodeAtlas/CodeAtlasEcmaIndexer.cs"] = 545,
+    };
+
     [Fact]
     public void Source_files_stay_within_the_line_budget()
     {
@@ -70,7 +77,7 @@ public sealed class CodeBudgetTests
             .Where(file => !file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}"))
             .Where(file => !file.Contains($"{Path.DirectorySeparatorChar}Migrations{Path.DirectorySeparatorChar}"))
             .Select(file => (File: Path.GetRelativePath(Repository.Root, file), Lines: File.ReadLines(file).Count()))
-            .Where(entry => entry.Lines > MaxLines)
+            .Where(entry => entry.Lines > Exceptions.GetValueOrDefault(entry.File.Replace('\\', '/'), MaxLines))
             .Select(entry => $"{entry.File}: {entry.Lines} lines");
 
         Assert.Empty(oversized);
