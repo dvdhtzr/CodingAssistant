@@ -11,7 +11,7 @@ v2 lives in `v2/` on `main` (since 2026-12-02; started from `a42ea0b`). Design: 
 | V4 Delegation | Done; owner-host green (2026-12-02) | #259 | — | 301 tests; see "V4 summary"; 41 of 124 endpoints ported or replaced |
 | V5 Engineering & Code Atlas | Done; all four PRs owner-host green | V5a: #260; V5b-1: #261; V5b-2: #262; V5c: #263 | Code Atlas: 173 of 242 check sites unchanged, plus 30 import checks | Landed as four PRs; see "V5 plan" |
 | V6 Drafts & Previews | Done; both PRs merged, owner-host tests and V6b EF check green | V6a: #264; V6b: #265 | | 76 of 124 endpoints implemented or replaced |
-| V7 Execution | In progress: V7a-0/1/2 merged; V7b exact scope and lineage authored, validation pending | V7a-0: #266; V7a-1: #267; V7a-2: #268 | | [Negative-first checklist](V7_NEGATIVE_TESTS.md); 84/124 implemented or replaced pending validation, 5 additional execution routes staged |
+| V7 Execution | In progress: V7a-0/1/2 merged; V7b owner-host tests green, merge authorization pending | V7a-0: #266; V7a-1: #267; V7a-2: #268; V7b: #269 | | [Negative-first checklist](V7_NEGATIVE_TESTS.md); 84/124 implemented or replaced, 5 additional execution routes staged |
 | V8 Review, Repair, Collaboration | Blocked | | | Waits for #238–#243 to merge or close |
 | V9 Frontend | Not started | | | |
 | V10 Cutover | Not started | | | Owner authorization required |
@@ -335,11 +335,11 @@ V5 is about four to five times the size of earlier slices (roughly 9,000 lines o
 ## V7b — exact source scope and lineage
 
 - Owner reported V7a-2 all green and authorized continuation; #268 merged at `3f0b855`. Exact prior test total and timings were not supplied.
-- Tests first at `958e40d`; read-only source and lineage reader plus verification-scope endpoint at `6d732ed`, additional scope/path and ancestry regression cases at `6a50201`. Eleven new cases (ten Host, one Infrastructure), expected full suite 487 if the previous expected 476 held. No SDK in continuation environment; build/test and mutation evidence pending.
+- Tests first at `958e40d`; read-only source and lineage reader plus verification-scope endpoint at `6d732ed`, additional scope/path and ancestry regression cases at `6a50201`. Eleven new cases (ten Host, one Infrastructure). Formatting-only fixes at `0df1cc4` and `16ba0e0`. Owner-host Windows (2026-12-02), checkpoint `16ba0e0` (PR #269): 487 total, 485 passed, 0 failed, 2 skipped, 8.304 s. Separate final formatting/build results not explicitly supplied; mutation evidence pending. No SDK in continuation environment.
 - Read current planning, run identity, source and provenance from the same SQLite transaction. Recompute source file hashes, check latest completed run, exact plan/specification/architecture/model bindings, static-web profile, bounded file paths/size and clean preflight. Follow existing V5 source-write, accepted Software Engineer lease and inheritance evidence; incomplete chains, mismatched parent hash, cycles, unproven writes or wrong digest/lease binding cannot yield complete lineage. Bound ancestry to 128 runs and total writes to 4096. No new provenance tables.
 - The legacy scope descriptor hash is preserved for valid source. The v2 lineage digest uses canonical hashes of recorded ancestry and write/lease evidence (not a byte-identical v1 lineage digest); the additional reviewBindingSha256 binds both scope and lineage. Strengthening over v1: incomplete lineage blocks the candidate itself. All outputs are GENERATED_NOT_TESTED and executionEnabled=false; no executable authorization exists. No runtime evaluation or admission consumes the review binding yet.
-- Endpoint coverage: 84/124 full mappings pending validation; five M1 routes remain staged. No migration or production runtime adapter.
-- Next: owner-host format/build/full tests and explicit merge authorization. Then port source smoke consent/result integrity negatives and binder/lifecycle/evaluator checks; require the exact review binding in future admission. Mutation and real containment evidence remain outstanding; no adapter behavior until required checks. V8 remains blocked; no cutover.
+- Endpoint coverage: 84/124 full mappings, owner-host tests green; five M1 routes remain staged. No migration or production runtime adapter.
+- Next: explicit merge authorization for PR #269. Then port source smoke consent/result integrity negatives and binder/lifecycle/evaluator checks; require the exact review binding in future admission. Mutation and real containment evidence remain outstanding; no adapter behavior until required checks. V8 remains blocked; no cutover.
 
 ## v1 changes to port
 
