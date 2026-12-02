@@ -1,0 +1,95 @@
+using CodingAssistant.Application.Activity;
+using CodingAssistant.Application.Inference;
+using CodingAssistant.Application.Jobs;
+using CodingAssistant.Domain;
+using CodingAssistant.Domain.Engineering;
+using CodingAssistant.Domain.Jobs;
+using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Domain.Review;
+
+namespace CodingAssistant.Application.Review;
+
+public sealed record StartLeadReviewRequest(string? RunId, string? SourceSha256);
+
+public sealed record LeadReviewView(string Id, string ProjectId, string RunId, string Model, string ModelDigest,
+    string SourceSha256, string PlanSha256, string LineageSha256, string BindingSha256, string State, string? ErrorCode,
+    DateTimeOffset CreatedUtc, DateTimeOffset UpdatedUtc, bool Current, string Disposition,
+    IReadOnlyList<LeadReviewFile> Reports)
+{
+    public bool Verified => false;
+    public bool ExecutionEnabled => false;
+}
+
+public sealed record LeadReviewWork(LeadReviewRun Review, EngineeringRunState Source, string Objective);
+
+public sealed record LeadReviewCandidate(string Path, string SourceSha256, LeadReviewResult Result);
+
+public interface ILeadReviewStore
+{
+    // The durable review and job are created in one transaction.
+    Task<LeadReviewRun> AdmitAsync(ProjectId projectId, StartLeadReviewRequest request, string model,
+        string modelDigest, DateTimeOffset now, CancellationToken cancellation);
+
+    Task<LeadReviewView?> LatestAsync(ProjectId projectId, CancellationToken cancellation);
+
+    Task<LeadReviewView> GetAsync(ProjectId projectId, JobId id, CancellationToken cancellation);
+
+    Task<LeadReviewWork> RequireWorkAsync(ProjectId projectId, JobId id, string? binding, CancellationToken cancellation);
+
+    Task CompleteAsync(ProjectId projectId, JobId id, string? binding, IReadOnlyList<LeadReviewCandidate> results,
+        DateTimeOffset now, CancellationToken cancellation);
+
+    Task<bool> StopAsync(ProjectId projectId, JobId id, LeadReviewState state, ErrorCode? error,
+        DateTimeOffset now, CancellationToken cancellation);
+
+    Task RecoverAsync(DateTimeOffset now, CancellationToken cancellation);
+}
+
+public sealed class LeadReviewService(ILeadReviewStore store, JobRunner jobs, IModelCatalog catalog,
+    ModelDefaults defaults, IActivityNotifier notifier, TimeProvider clock)
+{
+    public const string JobKind = "review.lead";
+
+    public async Task<LeadReviewView> StartAsync(ProjectId projectId, StartLeadReviewRequest request,
+        CancellationToken cancellation)
+    {
+        _ = HexId.Require(request.RunId);
+        _ = Sha256Hex.Parse(request.SourceSha256);
+        // New independent reviews use the owner-local configured roster, never a request/model override.
+        var model = Domain.Inference.ModelName.Require(defaults.Reviewer);
+        if (!(await catalog.ListAsync(cancellation)).Contains(model, StringComparer.Ordinal))
+        {
+            throw new DomainException(ErrorCode.ModelNotInstalled);
+        }
+
+        var digest = await catalog.DigestAsync(model, cancellation);
+        if (!Sha256Hex.IsValid(digest))
+        {
+            throw new DomainException(ErrorCode.LocalModelUnavailable);
+        }
+
+        var review = await store.AdmitAsync(projectId, request, model, digest!, clock.GetUtcNow(), cancellation);
+        await jobs.SchedulePersistedAsync(review.Id, CancellationToken.None);
+        return await store.GetAsync(projectId, review.Id, cancellation);
+    }
+
+    public Task<LeadReviewView?> LatestAsync(ProjectId projectId, CancellationToken cancellation) =>
+        store.LatestAsync(projectId, cancellation);
+
+    public Task<LeadReviewView> GetAsync(ProjectId projectId, string reviewId, CancellationToken cancellation) =>
+        store.GetAsync(projectId, JobId.Parse(reviewId), cancellation);
+
+    public async Task<LeadReviewView> CancelAsync(ProjectId projectId, string reviewId, CancellationToken cancellation)
+    {
+        var id = JobId.Parse(reviewId);
+        if (await store.StopAsync(projectId, id, LeadReviewState.Cancelled, null, clock.GetUtcNow(), cancellation))
+        {
+            await jobs.CancelAsync(id, CancellationToken.None);
+            await notifier.NotifyAsync(projectId, CancellationToken.None);
+        }
+
+        return await store.GetAsync(projectId, id, cancellation);
+    }
+
+    public Task RecoverAsync(CancellationToken cancellation) => store.RecoverAsync(clock.GetUtcNow(), cancellation);
+}
