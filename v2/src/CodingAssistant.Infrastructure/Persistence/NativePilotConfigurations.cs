@@ -25,7 +25,8 @@ internal sealed class NativePilotAdmissionConfiguration : IEntityTypeConfigurati
 {
     public void Configure(EntityTypeBuilder<NativePilotAdmission> entity)
     {
-        entity.ToTable("native_pilot_admissions");
+        entity.ToTable("native_pilot_admissions", table =>
+            table.HasCheckConstraint("ck_native_pilot_admissions_transport_json", "length(transport_json) BETWEEN 2 AND 16000"));
         entity.HasKey(a => a.Id);
         entity.Property(a => a.Id).HasMaxLength(HexId.Length).HasColumnName("id");
         entity.Property(a => a.ProposalId).HasMaxLength(HexId.Length).HasColumnName("proposal_id");
@@ -34,6 +35,9 @@ internal sealed class NativePilotAdmissionConfiguration : IEntityTypeConfigurati
         entity.Property(a => a.ConsentSha256).HasMaxLength(Sha256Hex.Length).HasColumnName("consent_sha256");
         entity.Property(a => a.DescriptorSha256).HasMaxLength(Sha256Hex.Length).HasColumnName("descriptor_sha256");
         entity.Property(a => a.TransportSha256).HasMaxLength(Sha256Hex.Length).HasColumnName("transport_sha256");
+        entity.Property(a => a.TransportJson).HasMaxLength(16000).HasColumnName("transport_json");
+        entity.Property(a => a.HistoricalBindingSha256).HasMaxLength(Sha256Hex.Length).HasColumnName("historical_binding_sha256");
+        entity.Property(a => a.HistoricalEvidenceSha256).HasMaxLength(Sha256Hex.Length).HasColumnName("historical_evidence_sha256");
         entity.Property(a => a.State).AsCheckedText(entity, "native_pilot_admissions", "state").IsConcurrencyToken();
         entity.Property(a => a.CreatedUtc).HasColumnName("created_utc");
         entity.Property(a => a.UpdatedUtc).HasColumnName("updated_utc");
