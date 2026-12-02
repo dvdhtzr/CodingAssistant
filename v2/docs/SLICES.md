@@ -584,3 +584,5 @@ PR #292 owner-authorized merge verified at `f0fb44f3e4c1c280e4867dd155c2d148232e
 ### Scoped repair guard — first implementation checkpoint
 
 Negative-first tests `032a011f`, pure guard `e16d5c36`: exact existing case-sensitive path scope, source fingerprint and content integrity, no new paths, no no-op replacements, existing change-set validation and total source bound. Six model-free cases; expected 856 total / 853 passed / 0 failed / 3 skipped. This is a pure guard only, not yet wired into persistence, source inheritance or repair admission. No route or schema changes. Next wire durable owner approval and exact lineage/lease-bound repair admission and save through existing engineering pipeline; independent rechecks remain required. No execution promotion. Owner local format/build/test required.
+
+Owner Windows validation of PR #294: 856 total / 853 passed / 0 failed / 3 skipped (32.843 s). Merged with explicit authorization at `29ab2360dfaa8f9daebed3a1acde0cceb4b524ce`. Standalone format/build and exact local HEAD not separately supplied. No schema change. Continue durable repair admission and inheritance.
