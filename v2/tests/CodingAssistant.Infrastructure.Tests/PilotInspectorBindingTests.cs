@@ -197,7 +197,7 @@ public sealed class PilotInspectorBindingTests : IDisposable
 
 
     // Structural capture fixture only. Host tests exercise the real SQLite/CodeAtlas capture.
-    private NativeTransportSnapshot TransportCapture(JsonObject report)
+    private static NativeTransportSnapshot TransportCapture(JsonObject report)
     {
         var policy = report["buildQualification"]!["policy"]!;
         var hash = Hash("fixture");
