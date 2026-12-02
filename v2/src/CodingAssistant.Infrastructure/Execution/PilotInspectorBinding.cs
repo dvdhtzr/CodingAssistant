@@ -70,8 +70,16 @@ internal sealed class PilotInspectorBinding
         }
 
         // Snapshot before verifying so an externally mutable dictionary cannot alter a prepared request.
+        if (!Path.IsPathFullyQualified(pins.RepositoryRoot))
+        {
+            throw new DomainException(ErrorCode.EvaluationBinderProvenanceRequired);
+        }
+
         var snapshot = pins with
         {
+            RepositoryRoot = Path.GetFullPath(pins.RepositoryRoot),
+            NodeExecutable = EvaluationBinderPins.RequireFile(pins.NodeExecutable, pins.NodeSha256),
+            DockerExecutable = EvaluationBinderPins.RequireFile(pins.DockerExecutable, pins.DockerSha256),
             ModulePins = new ReadOnlyDictionary<string, string>(
                 new Dictionary<string, string>(pins.ModulePins, StringComparer.Ordinal)),
         };
