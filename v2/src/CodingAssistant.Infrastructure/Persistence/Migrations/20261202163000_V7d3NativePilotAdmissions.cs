@@ -34,6 +34,9 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                     consent_sha256 = table.Column<string>(type: "TEXT", maxLength: 64, nullable: false),
                     descriptor_sha256 = table.Column<string>(type: "TEXT", maxLength: 64, nullable: false),
                     transport_sha256 = table.Column<string>(type: "TEXT", maxLength: 64, nullable: false),
+                    transport_json = table.Column<string>(type: "TEXT", maxLength: 16000, nullable: false),
+                    historical_binding_sha256 = table.Column<string>(type: "TEXT", maxLength: 64, nullable: false),
+                    historical_evidence_sha256 = table.Column<string>(type: "TEXT", maxLength: 64, nullable: false),
                     state = table.Column<string>(type: "TEXT", maxLength: 40, nullable: false),
                     created_utc = table.Column<string>(type: "TEXT", nullable: false),
                     updated_utc = table.Column<string>(type: "TEXT", nullable: false)
@@ -41,6 +44,7 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                 constraints: table =>
                 {
                     table.PrimaryKey("PK_native_pilot_admissions", x => x.id);
+                    table.CheckConstraint("ck_native_pilot_admissions_transport_json", "length(transport_json) BETWEEN 2 AND 16000");
                     table.CheckConstraint("ck_native_pilot_admissions_state", "state IN ('Prepared','Revoked','Interrupted')");
                     table.ForeignKey(
                         name: "FK_native_pilot_admissions_native_execution_proposals_proposal_id",
