@@ -197,6 +197,66 @@ public sealed class M1ExecutionEndpointTests(TestHost host) : IClassFixture<Test
         Assert.Equal(1, persisted.PlanVersion);
     }
 
+    [Fact]
+    public async Task M1_result_requires_saved_plan_and_never_invents_success()
+    {
+        using var fixture = FixtureHost();
+        using var client = FixtureClient(fixture);
+        var (url, hash) = await ApprovedAsync(client);
+        var run = await CreateAsync(client, url, hash);
+        var runUrl = "/api/runs/" + Field(run, "id");
+        await Refused(await client.GetAsync(runUrl + "/result", Token), HttpStatusCode.NotFound, "NOT_FOUND");
+        var preview = await Json(await client.PostAsync(runUrl + "/execution-plan", null, Token));
+        var result = await Json(await client.GetAsync(runUrl + "/result", Token));
+        Assert.Equal(Field(preview, "planHash"), Field(result, "planHash"));
+        Assert.False(result.GetProperty("available").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, result.GetProperty("result").ValueKind);
+        Assert.False(result.GetProperty("executionEnabled").GetBoolean());
+        Assert.False(result.GetProperty("recoveryRequired").GetBoolean());
+        await Refused(await client.PostAsync(runUrl + "/execution-recover", null, Token), HttpStatusCode.Conflict, "INVALID_STATE");
+        using var anonymous = fixture.CreateClient();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(runUrl + "/result", Token)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsync(runUrl + "/execution-recover", null, Token)).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("Starting")]
+    [InlineData("Running")]
+    [InlineData("Cancelling")]
+    public async Task M1_restart_blocks_active_intent_and_does_not_infer_cleanup(string previous)
+    {
+        using var fixture = FixtureHost();
+        using var client = FixtureClient(fixture);
+        var (url, hash) = await ApprovedAsync(client);
+        var run = await CreateAsync(client, url, hash);
+        var id = Field(run, "id");
+        var runUrl = "/api/runs/" + id;
+        var preview = await Json(await client.PostAsync(runUrl + "/execution-plan", null, Token));
+        await Json(await client.PostAsJsonAsync(runUrl + "/execution-authorization",
+            new { approval = "APPROVE " + Field(preview, "planHash") }, Token));
+        // Emulate a stranded active state in storage, not an actual run.
+        var factory = fixture.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        await using (var context = await factory.CreateDbContextAsync(Token))
+        {
+            await context.Database.ExecuteSqlInterpolatedAsync($"UPDATE m1_run_intents SET state = {previous} WHERE id = {id}", Token);
+        }
+
+        var service = fixture.Services.GetRequiredService<M1IntentService>();
+        await service.RecoverInterruptedAsync(Token);
+        await service.RecoverInterruptedAsync(Token);
+        var result = await Json(await client.GetAsync(runUrl + "/result", Token));
+        Assert.Equal("RecoveryBlocked", Field(result, "state"));
+        Assert.True(result.GetProperty("recoveryRequired").GetBoolean());
+        Assert.False(result.GetProperty("available").GetBoolean());
+        await Refused(await client.PostAsJsonAsync(runUrl + "/execution-recover", new { cleanupConfirmed = true }, Token),
+            HttpStatusCode.ServiceUnavailable, "EXECUTION_UNAVAILABLE");
+        await Refused(await client.PostAsync(runUrl + "/start", null, Token), HttpStatusCode.Conflict, "INVALID_STATE");
+        await Refused(await client.PostAsync(runUrl + "/execution-cancel", null, Token), HttpStatusCode.Conflict, "INVALID_STATE");
+        var events = await Json(await client.GetAsync(runUrl + "/events", Token));
+        Assert.Equal(["IntentCreated", "ExecutionPlanPrepared", "ExecutionAuthorized", "ExecutionRecoveryBlocked"],
+            events.GetProperty("events").EnumerateArray().Select(e => Field(e, "kind")));
+    }
+
     private sealed class FixedPreview : IM1PreviewSource
     {
         public Task<M1HostPreview> ReadAsync(M1RunView run, CancellationToken cancellation)
