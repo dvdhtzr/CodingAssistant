@@ -1,8 +1,12 @@
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Execution;
+using CodingAssistant.CodeAtlas;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Engineering;
@@ -23,7 +27,8 @@ public sealed class VerificationScopeTests(TestHost host) : IClassFixture<TestHo
 
     private static string Field(JsonElement value, string name) => value.GetProperty(name).GetString()!;
 
-    private async Task<(ProjectId Project, string Run, string Lease)> SeedAsync(bool proven = true, string html = "<!doctype html><html><body><h1>Notes</h1></body></html>")
+    private async Task<(ProjectId Project, string Run, string Lease)> SeedAsync(bool proven = true, string html = "<!doctype html><html><body><h1>Notes</h1></body></html>",
+        IReadOnlyList<EngineeringFileChange>? extraFiles = null)
     {
         var project = await host.SeedProjectAsync();
         var now = DateTimeOffset.UtcNow;
@@ -66,7 +71,7 @@ public sealed class VerificationScopeTests(TestHost host) : IClassFixture<TestHo
                 state.StartTask(item.Id, now);
                 state.CompleteTask(item.Id, new EngineeringChangeSet("Save exact fixture source.",
                     [new EngineeringFileChange("index.html", "Browser entry",
-                        html)], []), now, proven ? response : null);
+                        html), .. extraFiles ?? []], []), now, proven ? response : null);
                 return (true, (AtlasLedgerEntry?)null);
             }, Token);
         }
@@ -102,6 +107,109 @@ public sealed class VerificationScopeTests(TestHost host) : IClassFixture<TestHo
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(url, Token)).StatusCode);
         var other = await host.SeedProjectAsync();
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(Url(other.Id, run), Token)).StatusCode);
+    }
+
+    private Task<VerificationSource> ReadSourceAsync(ProjectId project, string run) =>
+        host.Services.GetRequiredService<IEngineeringVerificationReader>().ReadAsync(project, run, Token);
+
+    [Fact]
+    public async Task Archive_contains_exact_utf8_bytes_in_ordinal_order_and_fixed_metadata()
+    {
+        var (project, run, _) = await SeedAsync(
+            html: "<!doctype html><html><head><link rel=\"stylesheet\" href=\"z.css\"></head><body>café<script src=\"A.js\"></script></body></html>",
+            extraFiles:
+            [
+                new EngineeringFileChange("z.css", "Styles", "body { color: black; }"),
+                new EngineeringFileChange("A.js", "Script", "console.log('你好');"),
+            ]);
+        var source = await ReadSourceAsync(project, run);
+        var scope = StaticWebVerificationScope.Preview(source);
+        Assert.Equal("SCOPE_CANDIDATE", scope.Status);
+        var archive = StaticWebSourceArchive.Build(source, scope.ReviewBindingSha256!);
+        var bytes = archive.CopyBytes();
+        var again = StaticWebSourceArchive.Build(await ReadSourceAsync(project, run), scope.ReviewBindingSha256!);
+        Assert.Equal(bytes, again.CopyBytes());
+        Assert.Equal(Sha256Hex.Of(bytes).Value, archive.ArchiveSha256);
+        Assert.Equal(scope.SourceFingerprint, archive.SourceFingerprint);
+        Assert.Equal(scope.ScopeSha256, archive.ScopeSha256);
+        Assert.Equal(scope.LineageSha256, archive.LineageSha256);
+        Assert.Equal(scope.ReviewBindingSha256, archive.ReviewBindingSha256);
+        Assert.False(archive.ExecutionEnabled);
+        using var zip = new ZipArchive(new MemoryStream(bytes), ZipArchiveMode.Read);
+        Assert.Equal(new[] { "A.js", "index.html", "z.css" }, zip.Entries.Select(e => e.FullName).ToArray());
+        foreach (var entry in zip.Entries)
+        {
+            Assert.Equal(new DateTime(2000, 1, 1), entry.LastWriteTime.DateTime);
+            Assert.Equal(entry.Length, entry.CompressedLength);
+            using var stream = entry.Open();
+            using var data = new MemoryStream();
+            stream.CopyTo(data);
+            var saved = source.State.Sources.Single(f => f.Path == entry.FullName);
+            Assert.Equal(Encoding.UTF8.GetBytes(saved.Content), data.ToArray());
+            Assert.Equal(saved.Sha256, Sha256Hex.Of(data.ToArray()).Value);
+        }
+
+        bytes[0] ^= 0xff;
+        Assert.Equal(again.CopyBytes(), archive.CopyBytes());
+    }
+
+    [Fact]
+    public async Task Changed_lineage_keeps_archive_bytes_but_invalidates_previous_review_binding()
+    {
+        var (project, run, lease) = await SeedAsync();
+        var source = await ReadSourceAsync(project, run);
+        var firstScope = StaticWebVerificationScope.Preview(source);
+        var first = StaticWebSourceArchive.Build(source, firstScope.ReviewBindingSha256!);
+        await using (var context = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token))
+        {
+            await context.InferenceLeases.Where(l => l.Id == lease).ExecuteUpdateAsync(
+                setters => setters.SetProperty(l => l.ResponseSha256, Sha256Hex.Of("archive lineage change").Value), Token);
+        }
+
+        var current = await ReadSourceAsync(project, run);
+        Assert.Equal(ErrorCode.SourceScopeChanged, Assert.Throws<DomainException>(() =>
+            StaticWebSourceArchive.Build(current, first.ReviewBindingSha256)).Error);
+        var second = StaticWebSourceArchive.Build(current, StaticWebVerificationScope.Preview(current).ReviewBindingSha256!);
+        Assert.Equal(first.CopyBytes(), second.CopyBytes());
+        Assert.Equal(first.ArchiveSha256, second.ArchiveSha256);
+        Assert.NotEqual(first.BindingSha256, second.BindingSha256);
+    }
+
+    [Fact]
+    public async Task Archive_refuses_missing_lineage_stale_selection_and_changed_source_bytes()
+    {
+        var (project, run, _) = await SeedAsync();
+        var source = await ReadSourceAsync(project, run);
+        var scope = StaticWebVerificationScope.Preview(source);
+        var expected = scope.ReviewBindingSha256!;
+        Assert.Throws<DomainException>(() => StaticWebSourceArchive.Build(source, ""));
+        Assert.Throws<DomainException>(() => StaticWebSourceArchive.Build(source with { LatestSource = false }, expected));
+        Assert.Throws<DomainException>(() => StaticWebSourceArchive.Build(source with { LineageSha256 = null }, expected));
+        await using (var context = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token))
+        {
+            await context.EngineeringRunFiles.Where(f => f.RunId == run).ExecuteUpdateAsync(
+                setters => setters.SetProperty(f => f.Content, "changed without digest"), Token);
+        }
+
+        var corrupt = await ReadSourceAsync(project, run);
+        Assert.Throws<DomainException>(() => StaticWebSourceArchive.Build(corrupt, expected));
+    }
+
+    [Theory]
+    [InlineData("foo.bar.js", "console.log('test');")]
+    [InlineData("script.JS", "console.log('test');")]
+    [InlineData("con.js", "console.log('test');")]
+    [InlineData("foo/aux/app.js", "console.log('test');")]
+    [InlineData("app.js", "\\uFEFFconsole.log('test');")]
+    public async Task Archive_rejects_paths_or_utf8_that_legacy_consumer_cannot_safely_preserve(string path, string content)
+    {
+        var (project, run, _) = await SeedAsync(
+            html: $"<!doctype html><html><body><script src=\"{path}\"></script></body></html>",
+            extraFiles: [new EngineeringFileChange(path, "Script", content)]);
+        var source = await ReadSourceAsync(project, run);
+        var scope = StaticWebVerificationScope.Preview(source);
+        Assert.Equal("SCOPE_CANDIDATE", scope.Status);
+        Assert.Throws<DomainException>(() => StaticWebSourceArchive.Build(source, scope.ReviewBindingSha256!));
     }
 
     [Fact]
