@@ -285,4 +285,104 @@ public sealed class NativePilotAdmissionTests(TestHost host) : IClassFixture<Tes
                 $"UPDATE native_pilot_attempts SET cleanup_pending = 0 WHERE attempt_id = {attempt}", Token);
         }
     }
+
+    [Fact]
+    public async Task Historical_attempt_exclusion_survives_new_receipt_selection()
+    {
+        var first = await PilotLedgerAsync();
+        await first.Ledger.PrepareAdmissionAsync(first.Project, first.Proposal.Id, HexId.New(), HexId.New(), first.Evidence, Token);
+        var second = await PilotLedgerAsync();
+        var replaced = second.Evidence.History["jobIoQualification"]!["attempts"]!["crash"]!["attemptId"]!.GetValue<string>();
+        second.Evidence.History["jobIoQualification"]!["attempts"]!["crash"]!["attemptId"] = HexId.New();
+        PilotQualificationFixture.Rechain(second.Evidence.History);
+        Assert.Equal(ErrorCode.PilotAdmissionAttemptReused, (await Assert.ThrowsAsync<DomainException>(() =>
+            second.Ledger.PrepareAdmissionAsync(second.Project, second.Proposal.Id, HexId.New(), replaced, second.Evidence, Token))).Error);
+    }
+
+    [Fact]
+    public async Task Admission_and_attempt_reservation_roll_back_together_on_database_failure()
+    {
+        var (project, _, _, _, proposal, ledger, evidence) = await PilotLedgerAsync();
+        var attempt = HexId.New();
+        var historical = HexId.New();
+        evidence.History["jobIoQualification"]!["attempts"]!["crash"]!["attemptId"] = historical;
+        PilotQualificationFixture.Rechain(evidence.History);
+        var factory = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        await using (var context = await factory.CreateDbContextAsync(Token))
+        {
+            await context.Database.ExecuteSqlRawAsync(
+                "CREATE TRIGGER fail_pilot_admission BEFORE INSERT ON native_pilot_admissions " +
+                "BEGIN SELECT RAISE(ABORT, 'test rollback'); END;", Token);
+        }
+
+        try
+        {
+            await Assert.ThrowsAsync<DbUpdateException>(() =>
+                ledger.PrepareAdmissionAsync(project, proposal.Id, HexId.New(), attempt, evidence, Token));
+            await using var context = await factory.CreateDbContextAsync(Token);
+            Assert.False(await context.NativePilotAdmissions.AnyAsync(a => a.ProposalId == proposal.Id, Token));
+            Assert.False(await context.NativePilotAttempts.AnyAsync(a => a.AttemptId == attempt || a.AttemptId == historical, Token));
+        }
+        finally
+        {
+            await using var context = await factory.CreateDbContextAsync(Token);
+            await context.Database.ExecuteSqlRawAsync("DROP TRIGGER fail_pilot_admission;", Token);
+        }
+    }
+
+    [Fact]
+    public async Task Admission_schema_forbids_authorized_state_and_tampered_descriptor_cannot_be_used()
+    {
+        var (project, _, _, _, proposal, ledger, evidence) = await PilotLedgerAsync();
+        var request = HexId.New();
+        var attempt = HexId.New();
+        var admission = await ledger.PrepareAdmissionAsync(project, proposal.Id, request, attempt, evidence, Token);
+        await using (var context = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token))
+        {
+            await Assert.ThrowsAsync<Microsoft.Data.Sqlite.SqliteException>(() => context.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE native_pilot_admissions SET state = 'Authorized' WHERE id = {admission.Id}", Token));
+            await Assert.ThrowsAsync<Microsoft.Data.Sqlite.SqliteException>(() => context.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE native_pilot_attempts SET cleanup_pending = 1 WHERE historical = 1", Token));
+            var saved = await context.NativePilotAdmissions.SingleAsync(a => a.Id == admission.Id, Token);
+            Assert.Equal(admission.TransportJson, saved.TransportJson);
+            Assert.Equal(admission.HistoricalEvidenceSha256, saved.HistoricalEvidenceSha256);
+            Assert.Equal(admission.HistoricalBindingSha256, saved.HistoricalBindingSha256);
+            var changed = saved.TransportJson + " ";
+            await context.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE native_pilot_admissions SET transport_json = {changed} WHERE id = {admission.Id}", Token);
+        }
+
+        Assert.Equal(ErrorCode.PilotAdmissionNotCurrent, (await Assert.ThrowsAsync<DomainException>(() =>
+            ledger.AuthorizeAdmissionClosedAsync(project, admission.Id, "AUTHORIZE PILOT " + admission.ConsentSha256, evidence, Token))).Error);
+        Assert.Equal(ErrorCode.IdempotencyConflict, (await Assert.ThrowsAsync<DomainException>(() =>
+            ledger.PrepareAdmissionAsync(project, proposal.Id, request, attempt, evidence, Token))).Error);
+    }
+
+    [Fact]
+    public async Task Unresolved_smoke_cleanup_blocks_new_pilot_reservation()
+    {
+        var (project, run, _, _, proposal, ledger, evidence) = await PilotLedgerAsync();
+        var factory = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        var hash = EvaluationHash("smoke fixture");
+        var scope = new SourceSmokeScopeBinding(project, run, proposal.Identity.PlanSha256, hash, hash, hash, hash, 1);
+        var consent = new SourceSmokeAdmission(HexId.New(), hash, hash, true, new SourceSmokePins("sha256:" + hash, hash, hash, 1));
+        var receipt = SourceSmokeReceipt.Reserve(scope, consent, DateTimeOffset.UtcNow);
+        await using (var context = await factory.CreateDbContextAsync(Token))
+        {
+            context.SourceSmokeReceipts.Add(receipt);
+            await context.SaveChangesAsync(Token);
+        }
+
+        try
+        {
+            Assert.Equal(ErrorCode.PilotNativeCleanupPending, (await Assert.ThrowsAsync<DomainException>(() =>
+                ledger.PrepareAdmissionAsync(project, proposal.Id, HexId.New(), HexId.New(), evidence, Token))).Error);
+        }
+        finally
+        {
+            // Schema-only fixture never launched anything.
+            await using var context = await factory.CreateDbContextAsync(Token);
+            await context.SourceSmokeReceipts.Where(r => r.Id == receipt.Id).ExecuteDeleteAsync(Token);
+        }
+    }
 }
