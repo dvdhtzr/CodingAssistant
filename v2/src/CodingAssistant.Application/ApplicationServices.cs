@@ -41,6 +41,7 @@ public static class ApplicationServices
         services.AddSingleton<EngineeringService>();
         services.AddSingleton<LeadReviewService>();
         services.AddSingleton<QaReviewService>();
+        services.AddSingleton<RepairProposalService>();
         services.AddSingleton<SourceReviewJobRunner>();
         services.AddSingleton<AtlasImportService>();
         services.AddSingleton<DraftService>();
