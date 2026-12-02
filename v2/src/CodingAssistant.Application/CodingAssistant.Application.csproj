@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../CodingAssistant.Domain/CodingAssistant.Domain.csproj" />
+  </ItemGroup>
+</Project>

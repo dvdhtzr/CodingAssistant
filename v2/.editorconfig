@@ -1,0 +1,42 @@
+# v2 code style (ADR V2-001 §7). Inherits the repository root .editorconfig and
+# applies its C# rules to v2/. Unlike v1, formatting is enforced in the build:
+# IDE0055 is a warning, and warnings are errors.
+
+[*.cs]
+indent_size = 4
+max_line_length = 120
+
+# Layout
+csharp_new_line_before_open_brace = all
+csharp_new_line_before_else = true
+csharp_new_line_before_catch = true
+csharp_new_line_before_finally = true
+csharp_indent_case_contents = true
+csharp_indent_switch_labels = true
+# One statement per line; short single-line blocks such as `{ get; }` stay.
+csharp_preserve_single_line_statements = false
+csharp_preserve_single_line_blocks = true
+
+# Spacing
+csharp_space_after_keywords_in_control_flow_statements = true
+csharp_space_around_binary_operators = before_and_after
+csharp_space_after_comma = true
+csharp_space_before_comma = false
+csharp_space_after_semicolon_in_for_statement = true
+csharp_space_after_cast = false
+csharp_space_between_method_call_parameter_list_parentheses = false
+csharp_space_between_method_declaration_parameter_list_parentheses = false
+
+# Usings
+dotnet_sort_system_directives_first = true
+
+# Code-style preferences (suggestions only)
+csharp_style_var_for_built_in_types = true:suggestion
+csharp_style_var_when_type_is_apparent = true:suggestion
+csharp_style_namespace_declarations = file_scoped:suggestion
+csharp_prefer_braces = when_multiline:suggestion
+dotnet_style_readonly_field = true:suggestion
+dotnet_style_prefer_conditional_expression_over_return = false:suggestion
+
+# Enforced in v2 builds.
+dotnet_diagnostic.IDE0055.severity = warning

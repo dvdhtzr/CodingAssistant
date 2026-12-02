@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <ProjectReference Include="../CodingAssistant.Application/CodingAssistant.Application.csproj" />
+    <ProjectReference Include="../CodingAssistant.Agents/CodingAssistant.Agents.csproj" />
+    <ProjectReference Include="../CodingAssistant.CodeAtlas/CodingAssistant.CodeAtlas.csproj" />
+    <ProjectReference Include="../CodingAssistant.Infrastructure/CodingAssistant.Infrastructure.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="CodingAssistant.Host.Tests" />
+    <InternalsVisibleTo Include="CodingAssistant.Architecture.Tests" />
+  </ItemGroup>
+</Project>
