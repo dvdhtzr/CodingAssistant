@@ -81,7 +81,7 @@ internal sealed class EfDeliveryEvidenceReader(IDbContextFactory<AppDbContext> c
             .OrderByDescending(r => r.StartedUtc).ThenByDescending(r => r.Id).Take(200).ToListAsync(cancellation);
         var smoke = receipts.Select(r => new DeliverySmoke(r.Id, r.RunId, r.SourceSha256, r.State.ToString(),
             r.Report()?.Status, current && r.IsCurrent(scope), r.CleanupConfirmed)).ToArray();
-        if (receipts.Any(r => !r.CleanupConfirmed))
+        if (await context.SourceSmokeReceipts.AnyAsync(r => r.ProjectId == projectId && !r.CleanupConfirmed, cancellation))
         {
             blockers.Add("SOURCE_SMOKE_CLEANUP_PENDING");
         }
