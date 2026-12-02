@@ -248,7 +248,7 @@ internal sealed class EfLeadReviewStore(IDbContextFactory<AppDbContext> contexts
             review.ErrorCode, review.CreatedUtc, review.UpdatedUtc, current, disposition, reports, criteria);
     }
 
-    private static async Task<bool> CurrentAsync<T>(AppDbContext context, LeadReviewRun review, AgentRole role,
+    internal static async Task<bool> CurrentAsync<T>(AppDbContext context, LeadReviewRun review, AgentRole role,
         IReadOnlyList<T> reports, CancellationToken cancellation) where T : ISourceReviewFile
     {
         try
@@ -282,14 +282,14 @@ internal sealed class EfLeadReviewStore(IDbContextFactory<AppDbContext> contexts
         }
     }
 
-    private static IQueryable<LeadReviewRun> ForRole(AppDbContext context, ProjectId projectId, AgentRole role)
+    internal static IQueryable<LeadReviewRun> ForRole(AppDbContext context, ProjectId projectId, AgentRole role)
     {
         var kind = SourceReviewRoles.JobKind(role);
         return context.LeadReviews.Where(r => r.ProjectId == projectId &&
             context.Jobs.Any(j => j.Id == r.Id && j.ProjectId == projectId && j.Kind == kind));
     }
 
-    private static async Task<LeadReviewRun> FindAsync(AppDbContext context, ProjectId projectId, JobId id, AgentRole role,
+    internal static async Task<LeadReviewRun> FindAsync(AppDbContext context, ProjectId projectId, JobId id, AgentRole role,
         CancellationToken cancellation) =>
         await ForRole(context, projectId, role).SingleOrDefaultAsync(r => r.Id == id, cancellation)
             ?? throw new DomainException(ErrorCode.NotFound);
