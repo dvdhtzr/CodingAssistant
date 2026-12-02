@@ -106,7 +106,16 @@ public sealed partial class EfNativeEvaluationLedger(IDbContextFactory<AppDbCont
         await using var context = await contexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
         var (proposal, review) = await FindProposalAsync(context, projectId, proposalId, cancellation);
-        var (source, receipt) = await ReadEvidenceAsync(context, projectId, review.RunId, review.Identity.BehavioralReviewId, cancellation);
+        var snapshot = await CaptureTransportAsync(context, proposal, review, cancellation);
+        await transaction.CommitAsync(cancellation);
+        return snapshot;
+    }
+
+    private async Task<NativeTransportSnapshot> CaptureTransportAsync(AppDbContext context, NativeExecutionProposal proposal,
+        NativeEvaluationReview review, CancellationToken cancellation)
+    {
+        var (source, receipt) = await ReadEvidenceAsync(context, review.ProjectId, review.RunId,
+            review.Identity.BehavioralReviewId, cancellation);
         var snapshot = inspector.CaptureTransport(source, receipt, review, proposal);
         proposal.RequireCurrent(review, snapshot.Identity);
         if (snapshot.ProposalId != proposal.Id || snapshot.AuthorizationSha256 != proposal.AuthorizationSha256)
@@ -114,7 +123,6 @@ public sealed partial class EfNativeEvaluationLedger(IDbContextFactory<AppDbCont
             throw new DomainException(ErrorCode.PilotAdmissionNotCurrent);
         }
 
-        await transaction.CommitAsync(cancellation);
         return snapshot;
     }
 
