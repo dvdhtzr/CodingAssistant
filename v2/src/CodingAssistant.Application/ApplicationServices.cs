@@ -8,6 +8,7 @@ using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Application.Planning;
 using CodingAssistant.Application.Projects;
+using CodingAssistant.Application.Review;
 using CodingAssistant.Application.Skills;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -38,6 +39,7 @@ public static class ApplicationServices
         services.AddSingleton<PlanningService>();
         services.AddSingleton<DelegationService>();
         services.AddSingleton<EngineeringService>();
+        services.AddSingleton<LeadReviewService>();
         services.AddSingleton<AtlasImportService>();
         services.AddSingleton<DraftService>();
         services.AddSingleton<TaskBuildService>();
@@ -46,6 +48,7 @@ public static class ApplicationServices
         services.AddSingleton<HtmlPreviewService>();
         services.AddSingleton<IJobHandler, DraftHandler>();
         services.AddSingleton<IJobHandler, EngineeringRunHandler>();
+        services.AddSingleton<IJobHandler, LeadReviewHandler>();
         return services;
     }
 }

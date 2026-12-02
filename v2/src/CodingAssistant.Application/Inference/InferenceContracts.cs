@@ -28,8 +28,8 @@ public sealed class ModelDefaults
     /// <summary>Software Engineer and QA Engineer.</summary>
     public string Coder { get; set; } = "qwen2.5-coder:14b";
 
-    /// <summary>Lead Software Engineer. A provisional choice, not a demonstrated improvement.</summary>
-    public string Reviewer { get; set; } = "qwen3-coder:30b";
+    /// <summary>Owner-configured Lead Software Engineer model for new independent reviews.</summary>
+    public string Reviewer { get; set; } = "qwen3.5:9b";
 }
 
 /// <summary>

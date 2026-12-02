@@ -9,6 +9,7 @@ using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Projects;
+using CodingAssistant.Domain.Review;
 using CodingAssistant.Domain.Skills;
 using CodingAssistant.Infrastructure.Persistence;
 using CodingAssistant.Tests.Shared;
@@ -193,6 +194,12 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
                     new Domain.Execution.SourceSmokePins("sha256:" + hash, hash, hash, 1));
                 context.SourceSmokeReceipts.Add(Domain.Execution.SourceSmokeReceipt.Reserve(smokeScope, smokeAdmission, now));
                 nativeProposals.Add(project.Id, SeedNativeLedger(context, project.Id, run.Run.Id, plan.PlanSha256, now));
+                // Schema-only review fixture: populate both sides of the job/review relationship.
+                var reviewBinding = new LeadReviewBinding(run.Run.Id, plan.PlanSha256, plan.SpecificationSha256,
+                    plan.ArchitectureSha256, hash, hash, "qwen3.5:9b", hash);
+                var reviewJob = Job.Create("review.lead", project.Id, "{}", Sha256Hex.Parse(reviewBinding.Digest()), 1, now);
+                context.Jobs.Add(reviewJob);
+                context.LeadReviews.Add(LeadReviewRun.Admit(reviewJob, reviewBinding, now));
                 var import = Domain.Atlas.AtlasImport.Create(HexId.New(), project.Id,
                     new Domain.Atlas.GitHubCommit("example", "Project", new string('a', 40)), Sha256Hex.Of("rev").Value,
                     "SYNTAX_ONLY", 1, 0, "{}", now);

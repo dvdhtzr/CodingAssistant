@@ -44,6 +44,7 @@ public sealed class TestHost : WebApplicationFactory<Program>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("CodingAssistant:OwnerToken", OwnerToken);
+        builder.UseSetting("CodingAssistant:Models:Reviewer", "qwen3-coder:30b");
         builder.UseSetting("CodingAssistant:DataDirectory", _dataDirectory);
         builder.ConfigureLogging(logging => logging.AddProvider(Logs).SetMinimumLevel(LogLevel.Trace));
         builder.ConfigureTestServices(services =>
@@ -211,12 +212,15 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
     /// <summary>Manifest replies to use before falling back to <see cref="Manifest"/> (a test may queue malformed ones).</summary>
     public ConcurrentQueue<string> ManifestReplies { get; } = new();
 
+    public string LeadReply { get; set; } = """{"disposition":"Approved","summary":"No static concerns were found.","findings":[]}""";
+
     public IChatClient Create(string model, AgentPurpose purpose) => purpose switch
     {
         AgentPurpose.DraftPlan => new Fixed(this, ManifestReplies.TryDequeue(out var reply) ? reply : Manifest),
         AgentPurpose.DraftFile => new Fixed(this, "<!doctype html><p>draft source</p>"),
         AgentPurpose.HtmlPreview => new Fixed(this, "<!DOCTYPE html><html><body><h1>Offline notes</h1></body></html>"),
         AgentPurpose.SoftwareEngineer => new Fixed(this, EngineerReply),
+        AgentPurpose.LeadSoftwareEngineer => new Fixed(this, LeadReply),
         AgentPurpose.Specification => new Fixed(this, "# Offline notes\n\n## Goal\n" + new string('x', 400)),
         AgentPurpose.Architecture => new Fixed(this, Recommendation),
         AgentPurpose.TechnicalLead => new Fixed(this, Plan),

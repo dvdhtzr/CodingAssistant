@@ -7,6 +7,7 @@ using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Projects;
+using CodingAssistant.Domain.Review;
 using CodingAssistant.Domain.Skills;
 using Microsoft.EntityFrameworkCore;
 
@@ -45,6 +46,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<DelegationPolicy> DelegationPolicies => Set<DelegationPolicy>();
 
     public DbSet<EngineeringRun> EngineeringRuns => Set<EngineeringRun>();
+
+    public DbSet<LeadReviewRun> LeadReviews => Set<LeadReviewRun>();
 
     public DbSet<EngineeringRunTask> EngineeringRunTasks => Set<EngineeringRunTask>();
 

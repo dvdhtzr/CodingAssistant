@@ -45,6 +45,7 @@ api.MapDiscoveryEndpoints();
 api.MapPlanningEndpoints();
 api.MapDelegationEndpoints();
 api.MapEngineeringEndpoints();
+api.MapLeadReviewEndpoints();
 api.MapAtlasImportEndpoints();
 api.MapDraftEndpoints();
 api.MapTaskBuildEndpoints();
