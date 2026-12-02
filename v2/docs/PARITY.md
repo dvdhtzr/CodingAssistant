@@ -9,21 +9,21 @@ Total: 124 endpoints. Unmapped: 0.
 | V0 | Host | POST | `/api/local-session` | `/api/local-session` | Ported |
 | V0 | Host | HUB | `/api/progress` | `/api/activity-hub` + `GET /api/projects/{projectId}/activity` | Replaced (one project activity stream with sequence replay) |
 | V0 | Host | GET | `/api/status` | `/api/status` | Ported (payload redesigned: product, generation, localOnly, executionEnabled) |
-| V0 | Host | GET | `/api/studio/http-activity` |  | Not started (moved to V1 with the Activity module) |
+| V0 | Host | GET | `/api/studio/http-activity` | `GET /api/http-activity` | Ported (V1) |
 | V0 | Host | GET | `/healthz` | `/healthz` | Ported |
-| V1 | Inference | GET | `/api/inference-capacity` |  | Not started |
-| V1 | Inference | GET | `/api/models` |  | Not started |
-| V1 | Inference | GET | `/api/tasks/{id}/agent-models` |  | Not started |
-| V1 | Inference | POST | `/api/tasks/{id}/agent-models/{role}` |  | Not started |
-| V1 | Inference | GET | `/api/tasks/{id}/inference-leases` |  | Not started |
-| V1 | Projects & Activity | GET | `/api/tasks` |  | Not started |
-| V1 | Projects & Activity | POST | `/api/tasks` |  | Not started |
-| V1 | Projects & Activity | DELETE | `/api/tasks/{id}` |  | Not started |
-| V1 | Projects & Activity | GET | `/api/tasks/{id}` |  | Not started |
-| V1 | Projects & Activity | GET | `/api/tasks/{id}/agent-communications` |  | Not started |
-| V1 | Projects & Activity | GET | `/api/tasks/{id}/agent-handoffs` |  | Not started |
-| V1 | Projects & Activity | GET | `/api/tasks/{id}/engineering-activity` |  | Not started |
-| V1 | Projects & Activity | GET | `/api/tasks/{id}/engineering-messages` |  | Not started |
+| V1 | Inference | GET | `/api/inference-capacity` | `GET /api/inference/capacity` | Ported |
+| V1 | Inference | GET | `/api/models` | `GET /api/models` | Ported |
+| V1 | Inference | GET | `/api/tasks/{id}/agent-models` | `GET /api/projects/{projectId}/agent-models` | Ported (inherited model from Discovery arrives in V2) |
+| V1 | Inference | POST | `/api/tasks/{id}/agent-models/{role}` | `PUT /api/projects/{projectId}/agent-models/{role}` | Ported |
+| V1 | Inference | GET | `/api/tasks/{id}/inference-leases` | `GET /api/projects/{projectId}/inference-leases` | Ported (digest observations move to V5 with their only writer) |
+| V1 | Projects & Activity | GET | `/api/tasks` | `GET /api/projects` | Ported |
+| V1 | Projects & Activity | POST | `/api/tasks` | `POST /api/projects` | Ported (idempotent per request ID) |
+| V1 | Projects & Activity | DELETE | `/api/tasks/{id}` | `DELETE /api/projects/{projectId}` | Ported (refused while a job is unfinished; cascade delete) |
+| V1 | Projects & Activity | GET | `/api/tasks/{id}` | `GET /api/projects/{projectId}` | Ported (the M1 plan part of the v1 view moves to V7) |
+| V8 | Collaboration | GET | `/api/tasks/{id}/agent-communications` |  | Not started (moved from V1: written only by collaboration) |
+| V2 | Discovery & Skills | GET | `/api/tasks/{id}/agent-handoffs` |  | Not started (moved from V1: first handoff is written by Discovery; will be a view over activity events) |
+| V1 | Projects & Activity | GET | `/api/tasks/{id}/engineering-activity` | `GET /api/projects/{projectId}/activity` | Replaced (typed events, v1 kinds and labels, `category` filter) |
+| V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-messages` |  | Not started (moved from V1: written only by engineering runs) |
 | V2 | Discovery & Skills | GET | `/api/agents/roster` |  | Not started |
 | V2 | Discovery & Skills | GET | `/api/agents/skills` |  | Not started |
 | V2 | Discovery & Skills | GET | `/api/tasks/{id}/interview` |  | Not started |

@@ -27,12 +27,13 @@ database, `codingassistant-v2.db`, in `%LOCALAPPDATA%\CodingAssistant\v2`. It ne
 database. Code execution is not available in v2.
 
 ```powershell
-$env:CodingAssistant__OwnerToken = -join ((1..32) | ForEach-Object { '{0:x2}' -f (Get-Random -Maximum 256) })
 dotnet run --project src/CodingAssistant.Host
 ```
 
-The owner token must be 64 lowercase hex characters. Windows credential storage (DPAPI), as in
-v1, arrives in slice V1. Until then, the token comes from configuration.
+On Windows, v2 creates a DPAPI-protected owner token in its data directory on first start, as v1
+does (separate from v1's token). Elsewhere, set `CodingAssistant__OwnerToken` to 64 lowercase hex
+characters. Optional settings: `CodingAssistant__InferenceCapacity` (1–4) and
+`CodingAssistant__Models__Interview`, `__Coder` and `__Reviewer` for the default models.
 
 ## Database migrations
 

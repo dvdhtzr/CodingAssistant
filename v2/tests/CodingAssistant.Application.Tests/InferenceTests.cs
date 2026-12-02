@@ -1,0 +1,180 @@
+using CodingAssistant.Application.Inference;
+using CodingAssistant.Domain;
+using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Inference;
+using CodingAssistant.Domain.Primitives;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace CodingAssistant.Application.Tests;
+
+public sealed class InferenceSchedulerTests
+{
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Second_request_waits_until_the_slot_is_released()
+    {
+        var scheduler = new InferenceScheduler(new InferenceSchedulerOptions { Capacity = 1 });
+        var queued = 0;
+        var first = await scheduler.AcquireAsync(Token);
+
+        var second = scheduler.AcquireAsync(Token, () =>
+        {
+            queued++;
+            return Task.CompletedTask;
+        });
+        await Task.Delay(50, Token);
+        Assert.False(second.IsCompleted);
+        Assert.Equal(new InferenceCapacity(1, 1, 1, 32), scheduler.Snapshot());
+
+        first.Dispose();
+        (await second.WaitAsync(TimeSpan.FromSeconds(5), Token)).Dispose();
+
+        Assert.Equal(1, queued);
+        Assert.Equal(new InferenceCapacity(1, 0, 0, 32), scheduler.Snapshot());
+    }
+
+    [Fact]
+    public async Task Full_queue_is_rejected()
+    {
+        var scheduler = new InferenceScheduler(new InferenceSchedulerOptions { Capacity = 1, MaxWaiting = 1 });
+        using var held = await scheduler.AcquireAsync(Token);
+        var waiting = scheduler.AcquireAsync(Token);
+
+        var error = await Assert.ThrowsAsync<DomainException>(() => scheduler.AcquireAsync(Token));
+
+        Assert.Equal(ErrorCode.InferenceQueueFull, error.Error);
+        held.Dispose();
+        (await waiting).Dispose();
+    }
+
+    [Fact]
+    public async Task Waiting_too_long_times_out_and_leaves_the_queue()
+    {
+        var scheduler = new InferenceScheduler(new InferenceSchedulerOptions
+        {
+            Capacity = 1,
+            WaitTimeout = TimeSpan.FromMilliseconds(50),
+        });
+        using var held = await scheduler.AcquireAsync(Token);
+
+        var error = await Assert.ThrowsAsync<DomainException>(() => scheduler.AcquireAsync(Token));
+
+        Assert.Equal(ErrorCode.InferenceQueueTimeout, error.Error);
+        Assert.Equal(0, scheduler.Snapshot().Waiting);
+    }
+
+    [Fact]
+    public async Task Cancelled_waiter_leaves_the_queue()
+    {
+        var scheduler = new InferenceScheduler(new InferenceSchedulerOptions { Capacity = 1 });
+        using var held = await scheduler.AcquireAsync(Token);
+        using var cancel = new CancellationTokenSource();
+
+        var waiting = scheduler.AcquireAsync(cancel.Token);
+        await cancel.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+        Assert.Equal(0, scheduler.Snapshot().Waiting);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(5)]
+    public void Capacity_outside_one_to_four_is_refused(int capacity) =>
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new InferenceScheduler(new InferenceSchedulerOptions { Capacity = capacity }));
+}
+
+public sealed class InferenceGateTests
+{
+    private const string Model = "qwen2.5-coder:14b";
+
+    private readonly InferenceScheduler _scheduler = new(new InferenceSchedulerOptions { Capacity = 1 });
+    private readonly FakeLeaseStore _leases = new();
+    private readonly FakeActivityWriter _writer = new();
+    private readonly RecordingNotifier _notifier = new();
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private InferenceGate Gate() =>
+        new(_scheduler, _leases, _writer, _notifier, TimeProvider.System, NullLogger<InferenceGate>.Instance);
+
+    private static InferenceRequest Request(string model = Model) =>
+        new(ProjectId.New(), AgentRole.SoftwareEngineer, "run-1", null, model);
+
+    [Fact]
+    public async Task Completed_request_records_started_then_accepted()
+    {
+        await using (var session = await Gate().BeginAsync(Request(), Token))
+        {
+            await session.CompleteAsync();
+            Assert.Equal(InferenceLeaseState.ResponseAccepted, _leases.States[session.Lease.Id]);
+        }
+
+        Assert.Equal(["OllamaRequestStarted", "OllamaResponseAccepted"], _leases.Activity.Select(a => a.Kind));
+        Assert.All(_leases.Activity, a => Assert.Equal(Domain.Activity.ActivityActor.SoftwareEngineer, a.Actor));
+        Assert.Equal(0, _scheduler.Snapshot().Active);
+    }
+
+    [Fact]
+    public async Task Disposing_without_completing_records_stopped()
+    {
+        string leaseId;
+        await using (var session = await Gate().BeginAsync(Request(), Token))
+        {
+            leaseId = session.Lease.Id;
+        }
+
+        Assert.Equal(InferenceLeaseState.Stopped, _leases.States[leaseId]);
+        Assert.Equal("OllamaRequestStopped", _leases.Activity.Last().Kind);
+    }
+
+    [Fact]
+    public async Task Cancelled_request_records_cancelled()
+    {
+        using var cancel = new CancellationTokenSource();
+        string leaseId;
+        await using (var session = await Gate().BeginAsync(Request(), cancel.Token))
+        {
+            leaseId = session.Lease.Id;
+            await cancel.CancelAsync();
+        }
+
+        Assert.Equal(InferenceLeaseState.Cancelled, _leases.States[leaseId]);
+    }
+
+    [Fact]
+    public async Task Waiting_for_capacity_records_a_queued_event()
+    {
+        var gate = Gate();
+        var first = await gate.BeginAsync(Request(), Token);
+
+        var second = gate.BeginAsync(Request(), Token);
+        await Task.Delay(50, Token);
+        await first.DisposeAsync();
+        await (await second.WaitAsync(TimeSpan.FromSeconds(5), Token)).DisposeAsync();
+
+        Assert.Equal("OllamaRequestQueued", Assert.Single(_writer.Activity).Kind);
+    }
+
+    [Fact]
+    public async Task Completing_an_interrupted_lease_fails_instead_of_pretending()
+    {
+        await using var session = await Gate().BeginAsync(Request(), Token);
+        _leases.Interrupt(session.Lease.Id);
+
+        var error = await Assert.ThrowsAsync<DomainException>(session.CompleteAsync);
+
+        Assert.Equal(ErrorCode.InferenceLeaseInterrupted, error.Error);
+    }
+
+    [Fact]
+    public async Task Invalid_model_is_rejected_before_taking_capacity()
+    {
+        var error = await Assert.ThrowsAsync<DomainException>(() => Gate().BeginAsync(Request("qwen3:cloud"), Token));
+
+        Assert.Equal(ErrorCode.InvalidModel, error.Error);
+        Assert.Equal(0, _scheduler.Snapshot().Active);
+    }
+}

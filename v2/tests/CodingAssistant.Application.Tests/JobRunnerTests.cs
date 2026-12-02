@@ -23,7 +23,7 @@ public sealed class JobRunnerTests
 
         Assert.Equal(JobState.Succeeded, finished.State);
         Assert.Equal(1, handler.Runs);
-        Assert.Equal(["job.queued", "job.running", "job.succeeded"], fixture.Store.Activity.Select(a => a.Kind));
+        Assert.Equal(["JobQueued", "JobRunning", "JobSucceeded"], fixture.Store.Activity.Select(a => a.Kind));
         Assert.All(fixture.Notifier.Notified, notified => Assert.Equal(project, notified));
     }
 

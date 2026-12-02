@@ -35,6 +35,8 @@ public sealed record ErrorCode(string Code, ErrorCategory Category)
 {
     public static readonly ErrorCode InvalidInput = new("INVALID_INPUT", ErrorCategory.Validation);
     public static readonly ErrorCode InvalidId = new("INVALID_ID", ErrorCategory.Validation);
+    public static readonly ErrorCode InvalidModel = new("INVALID_MODEL", ErrorCategory.Validation);
+    public static readonly ErrorCode InvalidAgentRole = new("INVALID_AGENT_ROLE", ErrorCategory.Validation);
     public static readonly ErrorCode NotFound = new("NOT_FOUND", ErrorCategory.NotFound);
     public static readonly ErrorCode InvalidState = new("INVALID_STATE", ErrorCategory.Conflict);
     public static readonly ErrorCode StaleRevision = new("STALE_REVISION", ErrorCategory.Conflict);
@@ -44,6 +46,9 @@ public sealed record ErrorCode(string Code, ErrorCategory Category)
     public static readonly ErrorCode PrivateDataUnavailable = new("PRIVATE_DATA_UNAVAILABLE", ErrorCategory.Unavailable);
     public static readonly ErrorCode LocalModelUnavailable = new("LOCAL_MODEL_UNAVAILABLE", ErrorCategory.Unavailable);
     public static readonly ErrorCode ModelNotInstalled = new("MODEL_NOT_INSTALLED", ErrorCategory.Unavailable);
+    public static readonly ErrorCode InferenceQueueFull = new("INFERENCE_QUEUE_FULL", ErrorCategory.Unavailable);
+    public static readonly ErrorCode InferenceQueueTimeout = new("INFERENCE_QUEUE_TIMEOUT", ErrorCategory.Unavailable);
+    public static readonly ErrorCode InferenceLeaseInterrupted = new("INFERENCE_LEASE_INTERRUPTED", ErrorCategory.Unavailable);
     public static readonly ErrorCode ExecutionUnavailable = new("EXECUTION_UNAVAILABLE", ErrorCategory.Unavailable);
     public static readonly ErrorCode ModelOutputRejected = new("MODEL_OUTPUT_REJECTED", ErrorCategory.Provider);
     public static readonly ErrorCode RequestCancelled = new("REQUEST_CANCELLED", ErrorCategory.Cancelled);

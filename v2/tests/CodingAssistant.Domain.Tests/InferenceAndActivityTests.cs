@@ -1,0 +1,121 @@
+using CodingAssistant.Domain.Activity;
+using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Inference;
+using CodingAssistant.Domain.Primitives;
+
+namespace CodingAssistant.Domain.Tests;
+
+public sealed class ModelNameTests
+{
+    [Theory]
+    [InlineData("qwen2.5-coder:14b")]
+    [InlineData("qwen3-coder:30b")]
+    [InlineData("gemma4:latest")]
+    [InlineData("library/llama3")]
+    public void Local_model_names_are_accepted(string name) => Assert.True(ModelName.IsValidLocal(name));
+
+    [Theory]
+    [InlineData("gpt-oss:120b-cloud")]
+    [InlineData("qwen3:cloud")]
+    [InlineData("cloud/qwen3")]
+    [InlineData("remote/qwen3")]
+    [InlineData("qwen; rm -rf /")]
+    [InlineData("-leading-dash")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void Cloud_remote_and_malformed_names_are_rejected(string? name)
+    {
+        Assert.False(ModelName.IsValidLocal(name));
+        Assert.Equal(ErrorCode.InvalidModel, Assert.Throws<DomainException>(() => ModelName.Require(name)).Error);
+    }
+
+    [Fact]
+    public void Overlong_names_are_rejected() => Assert.False(ModelName.IsValidLocal(new string('a', 161)));
+}
+
+public sealed class InferenceLeaseTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 2, 12, 0, 0, TimeSpan.Zero);
+
+    private static InferenceLease NewLease() =>
+        InferenceLease.Start(ProjectId.New(), AgentRole.SoftwareEngineer, "run-1", null, "qwen2.5-coder:14b", Now);
+
+    [Fact]
+    public void Lease_starts_active_and_finishes_once()
+    {
+        var lease = NewLease();
+        Assert.Equal(InferenceLeaseState.Active, lease.State);
+
+        lease.Finish(InferenceLeaseState.ResponseAccepted, Now.AddSeconds(5));
+
+        Assert.Equal(InferenceLeaseState.ResponseAccepted, lease.State);
+        Assert.Equal(Now.AddSeconds(5), lease.FinishedUtc);
+        Assert.Throws<DomainException>(() => lease.Finish(InferenceLeaseState.Stopped, Now));
+    }
+
+    [Theory]
+    [InlineData("", null, "qwen2.5-coder:14b")]
+    [InlineData("ref", "not-a-hash", "qwen2.5-coder:14b")]
+    [InlineData("ref", null, "qwen3:cloud")]
+    public void Invalid_leases_are_rejected(string reference, string? source, string model)
+    {
+        Assert.Throws<DomainException>(() =>
+            InferenceLease.Start(ProjectId.New(), AgentRole.QaEngineer, reference, source, model, Now));
+    }
+}
+
+public sealed class AgentRoleModelTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 2, 12, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public void Product_owner_model_is_not_configurable_per_role()
+    {
+        var error = Assert.Throws<DomainException>(() =>
+            AgentRoleModel.Choose(ProjectId.New(), AgentRole.ProductOwner, "qwen2.5-coder:14b", Now));
+
+        Assert.Equal(ErrorCode.InvalidAgentRole, error.Error);
+    }
+
+    [Fact]
+    public void Configurable_roles_are_the_five_non_owner_roles()
+    {
+        Assert.Equal(5, AgentRoleModel.Configurable.Count);
+        Assert.DoesNotContain(AgentRole.ProductOwner, AgentRoleModel.Configurable);
+    }
+}
+
+public sealed class ActivityCatalogTests
+{
+    [Fact]
+    public void Catalog_carries_the_v1_kinds_and_the_job_kinds()
+    {
+        Assert.Equal(79, ActivityCatalog.All.Count);
+        Assert.Equal(ActivityCategory.Engineering, ActivityCatalog.CategoryOf("OllamaRequestStarted"));
+        Assert.Equal("Waiting for local inference capacity", ActivityCatalog.LabelOf("OllamaRequestQueued"));
+        Assert.All(Enum.GetValues<Jobs.JobState>(), state => Assert.True(ActivityCatalog.IsKnown("Job" + state)));
+    }
+
+    [Fact]
+    public void Every_kind_has_a_label() =>
+        Assert.All(ActivityCatalog.All, kind => Assert.False(string.IsNullOrWhiteSpace(ActivityCatalog.LabelOf(kind))));
+
+    [Fact]
+    public void Unknown_kinds_cannot_be_recorded()
+    {
+        Assert.Throws<DomainException>(() => ActivityEvent.Create(ProjectId.New(), "MadeUpKind", DateTimeOffset.UtcNow));
+    }
+
+    [Theory]
+    [InlineData("not-a-hash", null)]
+    [InlineData(null, "qwen3:cloud")]
+    public void Activity_rejects_invalid_hashes_and_models(string? source, string? model)
+    {
+        Assert.Throws<DomainException>(() => ActivityEvent.Create(ProjectId.New(), "OllamaRequestStarted",
+            DateTimeOffset.UtcNow, new ActivityDetails(SourceSha256: source, Model: model)));
+    }
+
+    [Fact]
+    public void Actors_cover_every_role() =>
+        Assert.All(Enum.GetValues<AgentRole>(), role => Assert.Equal(role.ToString(), ActivityActors.From(role).ToString()));
+}

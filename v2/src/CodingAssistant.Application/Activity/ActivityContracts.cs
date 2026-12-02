@@ -7,7 +7,17 @@ namespace CodingAssistant.Application.Activity;
 public interface IActivityReader
 {
     Task<IReadOnlyList<ActivityEvent>> ReadAfterAsync(ProjectId projectId, long afterSequence, int limit,
+        ActivityCategory? category, CancellationToken cancellation);
+
+    /// <summary>Events of the given kinds, oldest first.</summary>
+    Task<IReadOnlyList<ActivityEvent>> ReadKindsAsync(ProjectId projectId, IReadOnlyCollection<string> kinds, int limit,
         CancellationToken cancellation);
+}
+
+/// <summary>Appends a standalone activity event (one that does not accompany another state change).</summary>
+public interface IActivityWriter
+{
+    Task AppendAsync(ActivityEvent activity, CancellationToken cancellation);
 }
 
 /// <summary>

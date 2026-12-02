@@ -92,7 +92,7 @@ public sealed class ProjectTests
     [Fact]
     public void Create_trims_and_assigns_identity()
     {
-        var project = Project.Create("  Notes  ", "  Build offline notes  ", Now);
+        var project = Project.Create(HexId.New(), "  Notes  ", "  Build offline notes  ", Now);
 
         Assert.Equal("Notes", project.Title);
         Assert.Equal("Build offline notes", project.Objective);
@@ -103,10 +103,10 @@ public sealed class ProjectTests
     [Theory]
     [InlineData(null, "objective")]
     [InlineData("title", "   ")]
-    [InlineData("bad\ntitle", "objective")]
+    [InlineData("bad\u0001title", "objective")]
     public void Create_rejects_invalid_input(string? title, string objective)
     {
-        var error = Assert.Throws<DomainException>(() => Project.Create(title, objective, Now));
+        var error = Assert.Throws<DomainException>(() => Project.Create(HexId.New(), title, objective, Now));
         Assert.Equal(ErrorCode.InvalidInput, error.Error);
     }
 
@@ -115,6 +115,7 @@ public sealed class ProjectTests
     {
         var oversized = "\"" + new string('x', ActivityEvent.MaxPayloadLength) + "\"";
 
-        Assert.Throws<DomainException>(() => ActivityEvent.Create(ProjectId.New(), "job.queued", oversized, Now));
+        Assert.Throws<DomainException>(() =>
+            ActivityEvent.Create(ProjectId.New(), "JobQueued", Now, new ActivityDetails(PayloadJson: oversized)));
     }
 }

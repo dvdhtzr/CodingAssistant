@@ -1,4 +1,5 @@
 using CodingAssistant.Domain.Activity;
+using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Projects;
 using Microsoft.EntityFrameworkCore;
@@ -16,6 +17,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<Job> Jobs => Set<Job>();
 
     public DbSet<ActivityEvent> ActivityEvents => Set<ActivityEvent>();
+
+    public DbSet<AgentRoleModel> AgentRoleModels => Set<AgentRoleModel>();
+
+    public DbSet<InferenceLease> InferenceLeases => Set<InferenceLease>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
