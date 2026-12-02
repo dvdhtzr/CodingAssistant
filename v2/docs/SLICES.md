@@ -9,7 +9,7 @@ v2 lives in `v2/` on `main` (since 2026-12-02; started from `a42ea0b`). Design: 
 | V2 Discovery | Done | #257 | — | 226 tests; see "V2 summary" |
 | V3 Architecture & Planning | Done; owner-host green (2026-12-02) | #258 | — | 283 tests; see "V3 summary"; 36 of 124 endpoints ported or replaced |
 | V4 Delegation | Done; owner-host green (2026-12-02) | #259 | — | 301 tests; see "V4 summary"; 41 of 124 endpoints ported or replaced |
-| V5 Engineering & Code Atlas | V5a done (owner-host green); V5b-1 done (owner-host green); V5b-2, V5c not started | V5a: #260; V5b-1: #261 | Code Atlas: 173 of 242 check sites | Split into three PRs; see "V5 plan" |
+| V5 Engineering & Code Atlas | Done once #263 merges; all four PRs owner-host green | V5a: #260; V5b-1: #261; V5b-2: #262; V5c: #263 | Code Atlas: 173 of 242 check sites unchanged, plus 30 import checks | Landed as four PRs; see "V5 plan" |
 | V6 Drafts & Previews | Not started | | | |
 | V7 Execution | Not started | | | Security-critical; negative tests first |
 | V8 Review, Repair, Collaboration | Blocked | | | Waits for #238–#243 to merge or close |
