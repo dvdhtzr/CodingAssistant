@@ -101,10 +101,16 @@ public sealed class NativeOwnerLeaseTests : IDisposable
             }
 
             Assert.True(File.Exists(marker), "Child did not acquire the lock.");
-            Assert.Throws<DomainException>(() => NativeOwnerLease.Acquire(_root));
+            Assert.False(child.HasExited);
+            Assert.Equal(ErrorCode.PilotNativeOwnerLeaseUnavailable,
+                Assert.Throws<DomainException>(() => NativeOwnerLease.Acquire(_root)).Error);
             child.Kill();
             await child.WaitForExitAsync(TestContext.Current.CancellationToken);
-            using var next = NativeOwnerLease.Acquire(_root);
+            Assert.True(child.HasExited);
+            // Process exit and release of the file's share state need not become observable
+            // simultaneously. Only the test observes eventual OS release, after confirmed
+            // death. Production acquisition remains a single fail-closed attempt.
+            using var next = await ObserveReleasedLeaseAsync(TestContext.Current.CancellationToken);
             next.RequireDirectory(_root);
             Assert.True(File.Exists(Path.Combine(_root, NativeOwnerLease.FileName)));
         }
@@ -114,6 +120,24 @@ public sealed class NativeOwnerLeaseTests : IDisposable
             {
                 child.Kill();
                 await child.WaitForExitAsync(CancellationToken.None);
+            }
+        }
+    }
+
+    private async Task<NativeOwnerLease> ObserveReleasedLeaseAsync(CancellationToken cancellation)
+    {
+        var deadline = Stopwatch.StartNew();
+        while (true)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            try
+            {
+                return NativeOwnerLease.Acquire(_root);
+            }
+            catch (DomainException exception) when (exception.Error == ErrorCode.PilotNativeOwnerLeaseUnavailable &&
+                deadline.Elapsed < TimeSpan.FromSeconds(5))
+            {
+                await Task.Delay(50, cancellation);
             }
         }
     }
