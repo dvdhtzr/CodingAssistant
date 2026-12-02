@@ -276,6 +276,8 @@ V5 is about four to five times the size of earlier slices (roughly 9,000 lines o
   | Host | 55 (1 Windows-only skip) |
   | Architecture | 10 |
 
+- **Owner host (Windows, 2026-12-02):** 388 tests, 386 passed, 2 skipped (Unix permission bits; symbolic links need extra rights).
+
   The downloader is tested through a fake HTTP handler; no test touches the network. The host suite was repeated 3× with no failures.
   - Mutation check: dropping the project condition from the file query fails the cross-project test.
 
