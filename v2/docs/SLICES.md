@@ -11,7 +11,7 @@ v2 lives in `v2/` on `main` (since 2026-12-02; started from `a42ea0b`). Design: 
 | V4 Delegation | Done; owner-host green (2026-12-02) | #259 | — | 301 tests; see "V4 summary"; 41 of 124 endpoints ported or replaced |
 | V5 Engineering & Code Atlas | Done; all four PRs owner-host green | V5a: #260; V5b-1: #261; V5b-2: #262; V5c: #263 | Code Atlas: 173 of 242 check sites unchanged, plus 30 import checks | Landed as four PRs; see "V5 plan" |
 | V6 Drafts & Previews | Done; both PRs merged, owner-host tests and V6b EF check green | V6a: #264; V6b: #265 | | 76 of 124 endpoints implemented or replaced |
-| V7 Execution | In progress: #266–#286 merged; V7d-4e owner compatibility, then finite V7 integration/closeout | #266–#286 | | 10/19 V7 rows complete; 6 staged, 3 missing. See final closeout checklist below. |
+| V7 Execution | In progress: #266–#286 merged; V7d-4e owner compatibility green (merge pending), then finite V7 integration/closeout | #266–#286 | | 10/19 V7 rows complete; 6 staged, 3 missing. See final closeout checklist below. |
 | V8 Review, Repair, Collaboration | Blocked | | | Waits for #238–#243 to merge or close |
 | V9 Frontend | Not started | | | |
 | V10 Cutover | Not started | | | Owner authorization required |
@@ -518,7 +518,7 @@ Run `v2/Test-OwnerQualification.ps1` from a clean owner Windows checkout. It sel
 
 The new opt-in `NativeOwnerQualificationTests` invokes the actual v2 historical inspector with pinned current binaries and closure; verifies 23 historical IDs; reads the exact historical working control's archived identity and exercises the actual pinned v2 Job Object read-only cleanup observer twice. Both observations must match the historically bound archived journal digest. The in-memory reflection fixture is test-only because historical IDs are permanently excluded from product admission; no possible-launch record, production DB, receipt or authority is created. It does not test actual interrupted active removal or full generated dispatch. Test-only pin capture is not production enrollment.
 
-Expected full opt-in totals: 798 .NET tests / 796 passed / 0 failed / 2 skipped; 28 JavaScript tests / 28 passed. Ordinary native-controls-only run: 798 total / 795 passed / 3 skipped. The runner reports `V7_OWNER_READ_ONLY_COMPATIBILITY_PASS` only after successful regression/build/format and opt-in read-only compatibility; no SDK or Windows/Docker available here, so these are expectations, not results.
+Owner Windows report for requested checkpoint `76d36d2e`: **798 .NET tests / 796 passed / 0 failed / 2 skipped (33.574 s)** and `V7_OWNER_READ_ONLY_COMPATIBILITY_PASS`. Counts match full opt-in expectation. The script's success marker follows checked JavaScript controls, format, build, full .NET test suite and final active-journal absence check; individual command output and local HEAD not separately supplied. Automatic receipt discovery was ambiguous; explicit ordered selection resolved it without changing code or historical evidence. No new active removal, generated dispatch, production enrollment, runtime promotion or delivery qualification established. Explicit merge authorization pending. Ordinary native-controls-only run: 798 total / 795 passed / 3 skipped. The runner reports `V7_OWNER_READ_ONLY_COMPATIBILITY_PASS` only after successful regression/build/format and opt-in read-only compatibility; no SDK or Windows/Docker available here, so the recorded owner report is not an independently rerun result.
 
 ### Finite V7 integration/closeout acceptance
 
