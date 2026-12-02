@@ -47,6 +47,7 @@ public static class ActivityCatalog
         ["LeadReviewCompleted"] = (ActivityCategory.Engineering, "Lead static review completed; not tested"),
         ["LeadReviewFailed"] = (ActivityCategory.Diagnostics, "Lead static review stopped safely"),
         ["LeadReviewInterrupted"] = (ActivityCategory.Diagnostics, "Lead static review interrupted"),
+        ["LeadReviewCancelled"] = (ActivityCategory.Diagnostics, "Lead static review cancelled by owner"),
         ["QaReviewAdmitted"] = (ActivityCategory.Engineering, "Independent static QA admitted"),
         ["QaReceivedEngineerInspectionEvidence"] = (ActivityCategory.Team, "QA received recorded inspection evidence"),
         ["QaFileReviewed"] = (ActivityCategory.Engineering, "Static file review saved; not tested"),
