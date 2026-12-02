@@ -9,14 +9,14 @@ v2 lives in `v2/` on `main` (since 2026-12-02; started from `a42ea0b`). Design: 
 | V2 Discovery | Done | #257 | — | 226 tests; see "V2 summary" |
 | V3 Architecture & Planning | Done; owner-host green (2026-12-02) | #258 | — | 283 tests; see "V3 summary"; 36 of 124 endpoints ported or replaced |
 | V4 Delegation | Done; owner-host green (2026-12-02) | #259 | — | 301 tests; see "V4 summary"; 41 of 124 endpoints ported or replaced |
-| V5 Engineering & Code Atlas | V5a done (owner-host green); V5b-1 done (owner-host green); V5b-2, V5c not started | V5a: #260; V5b-1: #261 | Code Atlas: 173 of 242 check sites | Split into three PRs; see "V5 plan" |
+| V5 Engineering & Code Atlas | Done once #263 merges; all four PRs owner-host green | V5a: #260; V5b-1: #261; V5b-2: #262; V5c: #263 | Code Atlas: 173 of 242 check sites unchanged, plus 30 import checks | Landed as four PRs; see "V5 plan" |
 | V6 Drafts & Previews | Not started | | | |
 | V7 Execution | Not started | | | Security-critical; negative tests first |
 | V8 Review, Repair, Collaboration | Blocked | | | Waits for #238–#243 to merge or close |
 | V9 Frontend | Not started | | | |
 | V10 Cutover | Not started | | | Owner authorization required |
 
-v1 smoke checks to port: Phase 2 acceptance 810, M2 control plane 443, Code Atlas 256 (total 1,509). Ported so far: Code Atlas 173 of its 242 `Check` call sites (V5a; the rest need runs, imports, QA or the HTTP API).
+v1 smoke checks to port: Phase 2 acceptance 810, M2 control plane 443, Code Atlas 256 (total 1,509). Ported so far: Code Atlas 173 of its 242 `Check` call sites carried unchanged (V5a), plus the 30 import checks (V5c) re-expressed against the v2 API. The remaining 39 exercise QA tools, the v1 ledger's SQLite internals or v1-only APIs; V5b's tests cover the v2 ledger, and the QA checks move with V8.
 
 ## V0 checklist
 
@@ -145,9 +145,7 @@ V5 is about four to five times the size of earlier slices (roughly 9,000 lines o
   - **V5b-1:** the Software Engineer agent; runs and tasks, saved source, receipts and engineering messages; the atlas ledger and replay, path and drift on a run; ZIP export, source readiness and cancel; the agent's read-only atlas inspection.
   - **V5b-2:** resume and source inheritance, and inference provenance (digest observations and source writes). The adaptive work plan moved to V8 (see the V5b-2 summary).
   - Repair-scope and root-cause checks on a run's writes move with repairs to V8. Routine-write delegation and the up-front claim move to V5c.
-- **V5c, repository imports:**
-  - GitHub archive download, persistence, imported-commit drift and the import file and path endpoints;
-  - the routine-repair scope and the up-front team authorization, both moved from V4. The up-front authorization is claimed by a run but bound into a collaboration (V8), so the binding step itself may move again then.
+- **V5c, repository imports:** GitHub archive download, persistence, imported-commit drift and the import file and path endpoints. The routine-repair scope and the up-front team authorization moved on to V8 (see the V5c summary).
 - **Moved to V8:** `CodeAtlasEvidence` and the run's `atlas/evidence` endpoint, which are built from QA reviews and repair cycles.
 
 ## V5a summary
@@ -249,6 +247,39 @@ V5 is about four to five times the size of earlier slices (roughly 9,000 lines o
 
   A host test proves provenance through the real invoker, gate and database.
   - Mutation checks: dropping the "source the model saw" condition fails a domain test, and turning off digest observation fails the host test.
+
+## V5c summary
+
+- **Repository imports:** these are v1's rules.
+  - Only an exact public GitHub commit is accepted: `https://github.com/owner/repo[.git]` with no port, user info, query or fragment, and a full 40-hex SHA. The URL is checked before any network call.
+  - The archive comes only from the fixed origin `codeload.github.com`: no redirects, cookies or credentials, at most 16 MiB, never extracted to disk.
+  - It is parsed and indexed by the V5a library; graphs are limited to 12 MiB.
+  - At most four imports per project. Importing the same commit again returns the saved import without downloading.
+  - Every read is scoped to the project, so another project's import ID is `NOT_FOUND`. A file is readable only at a saved path.
+  - Six endpoints are ported: list, import, get with graph, file, path and drift between two saved imports.
+- **Moved to V8:** the routine-repair scope and the up-front team authorization.
+  - The routine-repair scope is validated against repair-cycle state (v1 `IsCoordinationSource`) and is read only by collaboration, repair and root cause.
+  - The up-front authorization is consumed by binding a delegation that immediately starts a collaboration, and its stop and recovery read the collaboration table.
+  - Porting either now would store authority that nothing can check, the same reason they left V4.
+- **Smoke checks:** v1's import checks (lines 2084-2323, 30 call sites) are carried as follows:
+  - the URL checks almost verbatim, in Domain tests;
+  - the store and HTTP acceptance checks against the v2 API, in Host tests, with the same fixture archive and the v1 check text as assertion messages.
+- **Tests:** 388, as follows:
+
+  | Project | Tests |
+  |---|---|
+  | Domain | 158 |
+  | Application | 53 |
+  | Agents | 54 |
+  | CodeAtlas | 18 |
+  | Infrastructure | 40 |
+  | Host | 55 (1 Windows-only skip) |
+  | Architecture | 10 |
+
+- **Owner host (Windows, 2026-12-02):** 388 tests, 386 passed, 2 skipped (Unix permission bits; symbolic links need extra rights).
+
+  The downloader is tested through a fake HTTP handler; no test touches the network. The host suite was repeated 3× with no failures.
+  - Mutation check: dropping the project condition from the file query fails the cross-project test.
 
 ## v1 changes to port
 

@@ -1,4 +1,5 @@
 using CodingAssistant.Application.Activity;
+using CodingAssistant.Application.Atlas;
 using CodingAssistant.Application.Delegation;
 using CodingAssistant.Application.Discovery;
 using CodingAssistant.Application.Engineering;
@@ -7,11 +8,13 @@ using CodingAssistant.Application.Jobs;
 using CodingAssistant.Application.Planning;
 using CodingAssistant.Application.Projects;
 using CodingAssistant.Application.Skills;
+using CodingAssistant.Infrastructure.GitHub;
 using CodingAssistant.Infrastructure.Ollama;
 using CodingAssistant.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace CodingAssistant.Infrastructure;
 
@@ -36,6 +39,8 @@ public static class InfrastructureServices
         services.AddSingleton<IPlanningStore, EfPlanningStore>();
         services.AddSingleton<IDelegationStore, EfDelegationStore>();
         services.AddSingleton<IEngineeringStore, EfEngineeringStore>();
+        services.AddSingleton<IAtlasImportStore, EfAtlasImportStore>();
+        services.TryAddSingleton<IGitHubArchiveDownloader>(_ => new GitHubArchiveDownloader());
         return services;
     }
 

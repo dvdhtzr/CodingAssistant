@@ -1,4 +1,5 @@
 using System.Text.Json;
+using CodingAssistant.Application.Atlas;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Domain.Engineering;
 using Microsoft.Extensions.DependencyInjection;
@@ -35,6 +36,27 @@ public sealed class AtlasInspector : IAtlasInspector
     }
 }
 
+/// <summary>Builds an imported commit's graph (v1 <c>ImportAsync</c> parse and index steps).</summary>
+public sealed class AtlasImportBuilder : IAtlasImportBuilder
+{
+    public AtlasImportBuild Build(string importId, byte[] archive, string label)
+    {
+        var parsed = CodeAtlasRepositoryArchive.Parse(archive);
+        var graph = CodeAtlasIndexer.Index(importId, parsed.Files, label);
+        if (parsed.Diagnostics.Count > 0)
+        {
+            graph = graph with
+            {
+                Coverage = "PARTIAL_SOURCE:" + graph.Coverage,
+                Diagnostics = [.. graph.Diagnostics, .. parsed.Diagnostics],
+            };
+        }
+
+        return new AtlasImportBuild([.. parsed.Files.Select(f => (f.Path, f.Sha256, f.Content))], graph.SourceRevision,
+            graph.Coverage, parsed.ExcludedFiles, JsonSerializer.Serialize(graph));
+    }
+}
+
 public static class AtlasServices
 {
     /// <summary>Registers the atlas ledger and the read-only inspector.</summary>
@@ -42,6 +64,7 @@ public static class AtlasServices
     {
         services.AddSingleton<IAtlasLedger, AtlasLedger>();
         services.AddSingleton<IAtlasInspector, AtlasInspector>();
+        services.AddSingleton<IAtlasImportBuilder, AtlasImportBuilder>();
         return services;
     }
 }

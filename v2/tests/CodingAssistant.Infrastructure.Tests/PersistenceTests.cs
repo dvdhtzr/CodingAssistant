@@ -183,6 +183,11 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
                 run.StartTask(run.NextTask!.WorkItemId, now);
                 context.AddRange(run.Added);
                 context.AddRange(run.Activity);
+                var import = Domain.Atlas.AtlasImport.Create(HexId.New(), project.Id,
+                    new Domain.Atlas.GitHubCommit("example", "Project", new string('a', 40)), Sha256Hex.Of("rev").Value,
+                    "SYNTAX_ONLY", 1, 0, "{}", now);
+                context.Add(import);
+                context.Add(Domain.Atlas.AtlasImportFile.Create(import.Id, "Sample/Order.cs", Sha256Hex.Of("x").Value, "x"));
                 var review = SkillReviewEvent.Record(project.Id, "requirements-discovery", 1, AgentRole.ProductOwner, "1",
                     Sha256Hex.Of("c").Value, "L", Sha256Hex.Of("r").Value, SkillReviewDecision.ApproveLocalUse, now);
                 context.SkillReviews.Add(review);
