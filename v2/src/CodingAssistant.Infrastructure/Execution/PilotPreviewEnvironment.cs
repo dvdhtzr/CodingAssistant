@@ -13,7 +13,21 @@ internal static class PilotPreviewEnvironment
     };
 
     internal static string Build(IEnumerable<KeyValuePair<string, string?>> inherited, string nodeHash,
-        string dockerPath, string dockerHash)
+        string dockerPath, string dockerHash) => BuildCore(inherited, nodeHash, dockerPath, dockerHash, null);
+
+    internal static string BuildCleanup(IEnumerable<KeyValuePair<string, string?>> inherited, string nodeHash,
+        string dockerPath, string dockerHash, string localAppData)
+    {
+        if (!Path.IsPathFullyQualified(localAppData))
+        {
+            throw new DomainException(ErrorCode.EvaluationBinderProvenanceInvalid);
+        }
+
+        return BuildCore(inherited, nodeHash, dockerPath, dockerHash, localAppData);
+    }
+
+    private static string BuildCore(IEnumerable<KeyValuePair<string, string?>> inherited, string nodeHash,
+        string dockerPath, string dockerHash, string? localAppData)
     {
         var values = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (key, value) in inherited)
@@ -43,6 +57,21 @@ internal static class PilotPreviewEnvironment
         values["CA_PILOT_NODE_SHA256"] = nodeHash;
         values["CA_EVALUATION_DOCKER_EXE"] = dockerPath;
         values["CA_EVALUATION_DOCKER_SHA256"] = dockerHash;
+        if (localAppData is not null)
+        {
+            // The cleanup bridge uses legacy dispatch pin names and the OS-resolved local journal root.
+            // Ignore caller-supplied CA_* values; reject an inherited redirection of LOCALAPPDATA.
+            if (values.TryGetValue("LOCALAPPDATA", out var inheritedRoot) &&
+                !string.Equals(inheritedRoot, localAppData, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new DomainException(ErrorCode.EvaluationBinderProvenanceInvalid);
+            }
+
+            values["LOCALAPPDATA"] = localAppData;
+            values["CA_PILOT_DOCKER_EXE"] = dockerPath;
+            values["CA_PILOT_DOCKER_SHA256"] = dockerHash;
+        }
+
         if (values.Values.Any(value => value.Contains('\0')))
         {
             throw new DomainException(ErrorCode.EvaluationBinderProvenanceInvalid);
