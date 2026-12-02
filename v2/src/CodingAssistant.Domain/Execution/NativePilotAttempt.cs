@@ -3,8 +3,8 @@ using CodingAssistant.Domain.Primitives;
 namespace CodingAssistant.Domain.Execution;
 
 /// <summary>Minimal permanent attempt exclusion, independent of project deletion.
-/// A reservation is not a possible-launch claim. Only future trusted native lifecycle code may
-/// establish or reconcile a cleanup obligation; this slice exposes no such transition.</summary>
+/// A reservation is not a possible-launch claim. The conservative possible-launch marker
+/// adds a cleanup fence, never execution authority or a cleanup confirmation.</summary>
 public sealed class NativePilotAttempt
 {
     private NativePilotAttempt()
@@ -25,4 +25,16 @@ public sealed class NativePilotAttempt
     public static NativePilotAttempt Reserve(string attemptId) => new(attemptId, false);
 
     public static NativePilotAttempt ExcludeHistorical(string attemptId) => new(attemptId, true);
+
+    public void MarkPossibleLaunch(NativeDispatchObligation obligation)
+    {
+        obligation.RequireIntact();
+        if (Historical || CleanupPending || obligation.AttemptId != AttemptId ||
+            obligation.State != NativeDispatchObligationState.PossibleLaunch)
+        {
+            throw new DomainException(ErrorCode.PilotNativeRecoveryIdentityInvalid);
+        }
+
+        CleanupPending = true;
+    }
 }
