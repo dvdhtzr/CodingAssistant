@@ -58,24 +58,30 @@ internal sealed partial class NativePreviewJob
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, deadline.Token);
         var token = linked.Token;
         var name = NewName();
-        string raw;
-        using (var job = Create(name))
+        try
         {
-            raw = await job.InvokeAsync(request, payload, environment, token);
-        }
+            string raw;
+            using (var job = Create(name))
+            {
+                raw = await job.InvokeAsync(request, payload, environment, token);
+            }
 
-        if (Exists(name))
-        {
-            throw new DomainException(ErrorCode.PilotJobOwnershipUnconfirmed);
-        }
+            if (Exists(name))
+            {
+                throw new DomainException(ErrorCode.PilotJobOwnershipUnconfirmed);
+            }
 
-        cancellation.ThrowIfCancellationRequested();
-        if (deadline.IsCancellationRequested)
+            token.ThrowIfCancellationRequested();
+            return raw;
+        }
+        catch (OperationCanceledException) when (!cancellation.IsCancellationRequested && deadline.IsCancellationRequested)
         {
             throw new DomainException(ErrorCode.EvaluationBinderTimeout);
         }
-
-        return raw;
+        catch (IOException)
+        {
+            throw new DomainException(ErrorCode.PilotJobIoUnconfirmed);
+        }
     }
 
     private async Task<string> InvokeAsync(PilotTransportRequest request, byte[] payload, string environment,
@@ -124,6 +130,13 @@ internal sealed partial class NativePreviewJob
             {
                 TerminateAndConfirm();
             }
+            catch
+            {
+                // If termination/query fails, close the owning handle before joining pipe workers.
+                // This is a fallback, not confirmation of termination.
+                Dispose();
+                throw;
+            }
             finally
             {
                 if (all is not null)
@@ -134,6 +147,8 @@ internal sealed partial class NativePreviewJob
                     }
                     catch (TimeoutException)
                     {
+                        _ = all.ContinueWith(completed => _ = completed.Exception, CancellationToken.None,
+                            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
                         throw new DomainException(ErrorCode.PilotJobIoUnconfirmed);
                     }
                     catch
