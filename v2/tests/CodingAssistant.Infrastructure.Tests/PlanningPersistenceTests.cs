@@ -1,8 +1,10 @@
 using CodingAssistant.Application.Activity;
+using CodingAssistant.Application.Delegation;
 using CodingAssistant.Application.Discovery;
 using CodingAssistant.Application.Planning;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
+using CodingAssistant.Domain.Delegation;
 using CodingAssistant.Domain.Discovery;
 using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
@@ -104,6 +106,77 @@ public sealed class PlanningStoreTests(TestDatabase db) : IClassFixture<TestData
 
         Assert.Equal(ErrorCode.SpecificationNotApproved, error.Error);
         Assert.Empty((await Store.LoadAsync(projectId, Token)).Plans);
+    }
+
+    private static async Task<ErrorCode?> Attempt(Func<Task> action)
+    {
+        try
+        {
+            await action();
+            return null;
+        }
+        catch (DomainException exception)
+        {
+            return exception.Error;
+        }
+    }
+}
+
+public sealed class DelegationStoreTests(TestDatabase db) : IClassFixture<TestDatabase>
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 2, 12, 0, 0, TimeSpan.Zero);
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private IDelegationStore Store => db.Get<IDelegationStore>();
+
+    private async Task<(ProjectId Id, string PlanSha)> SeedAsync()
+    {
+        var project = Project.Create(HexId.New(), "Delegation", "objective", Now);
+        var interview = PlanningScenario.ApprovedInterview(project.Id, Now);
+        var planning = new PlanningState(project.Id, interview.ApprovedSpecification, [], []);
+        var plan = PlanningScenario.ApprovedPlan(planning, Now);
+        await using var context = await db.Contexts.CreateDbContextAsync(Token);
+        context.Projects.Add(project);
+        context.AddRange(interview.Added);
+        context.AddRange(planning.Added);
+        await context.SaveChangesAsync(Token);
+        return (project.Id, plan.PlanSha256);
+    }
+
+    [Fact]
+    public async Task Policy_round_trips_and_is_checked_against_the_stored_plan()
+    {
+        var (id, planSha) = await SeedAsync();
+
+        var proposed = await Store.UpdateAsync(id, state =>
+            (state.Propose(0, planSha, ["WriteSource", "SendMessage"], Now), (IReadOnlyList<ActivityEvent>)[]), Token);
+        var loaded = await Store.LoadAsync(id, Token);
+
+        var policy = Assert.Single(loaded.History);
+        Assert.Equal((proposed.PolicySha256, true), (policy.PolicySha256, loaded.IsCurrent(policy)));
+        Assert.Equal([DelegatedOperation.SendMessage, DelegatedOperation.WriteSource], policy.Operations);
+    }
+
+    [Fact]
+    public async Task Two_proposals_for_the_same_revision_cannot_both_be_saved()
+    {
+        var (id, planSha) = await SeedAsync();
+
+        // As in the planning race test: the first proposal holds its loaded state while the second runs.
+        Task<DelegationPolicy>? second = null;
+        var first = await Attempt(() => Store.UpdateAsync(id, state =>
+        {
+            second = Task.Run(() => Store.UpdateAsync(id, other =>
+                (other.Propose(0, planSha, ["SendMessage"], Now), (IReadOnlyList<ActivityEvent>)[]), Token));
+            SpinWait.SpinUntil(() => second.IsCompleted, TimeSpan.FromMilliseconds(500));
+            return (state.Propose(0, planSha, ["WriteSource"], Now), (IReadOnlyList<ActivityEvent>)[]);
+        }, Token));
+        var outcomes = new[] { first, await Attempt(() => second!) };
+
+        Assert.Single(outcomes, o => o is null);
+        Assert.Single(outcomes, o => o == ErrorCode.StaleDelegationPolicy);
+        Assert.Single((await Store.LoadAsync(id, Token)).History);
     }
 
     private static async Task<ErrorCode?> Attempt(Func<Task> action)

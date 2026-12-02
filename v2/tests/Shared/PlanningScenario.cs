@@ -59,4 +59,20 @@ internal static class PlanningScenario
         var spec = state.Specification!;
         return state.ProposePlan(0, spec.Version, spec.Sha256, state.Architecture.Sha256, Model, Outline, now);
     }
+
+    /// <summary>Approves both topics, then proposes and approves a plan.</summary>
+    public static ImplementationPlan ApprovedPlan(PlanningState state, DateTimeOffset now)
+    {
+        var plan = Planned(state, now);
+        return state.ApprovePlan(plan.Revision, plan.PlanSha256, "APPROVE " + plan.PlanSha256, now);
+    }
+
+    /// <summary>A fresh project's planning state with an approved plan.</summary>
+    public static PlanningState WithApprovedPlan(DateTimeOffset now)
+    {
+        var projectId = ProjectId.New();
+        var state = new PlanningState(projectId, ApprovedInterview(projectId, now).ApprovedSpecification, [], []);
+        ApprovedPlan(state, now);
+        return state;
+    }
 }

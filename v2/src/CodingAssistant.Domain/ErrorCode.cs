@@ -58,6 +58,8 @@ public sealed record ErrorCode(string Code, ErrorCategory Category)
     public static readonly ErrorCode ArchitecturePlanConflict = new("ARCHITECTURE_PLAN_CONFLICT", ErrorCategory.Conflict);
     public static readonly ErrorCode StaleImplementationPlan = new("STALE_IMPLEMENTATION_PLAN", ErrorCategory.Conflict);
     public static readonly ErrorCode PlanNotApproved = new("PLAN_NOT_APPROVED", ErrorCategory.Conflict);
+    public static readonly ErrorCode StaleDelegationPolicy = new("STALE_DELEGATION_POLICY", ErrorCategory.Conflict);
+    public static readonly ErrorCode DelegationNotAuthorized = new("DELEGATION_NOT_AUTHORIZED", ErrorCategory.Conflict);
     public static readonly ErrorCode AgentCapabilityDenied = new("AGENT_CAPABILITY_DENIED", ErrorCategory.Conflict);
     public static readonly ErrorCode DatabaseUnavailable = new("DATABASE_UNAVAILABLE", ErrorCategory.Unavailable);
     public static readonly ErrorCode PrivateDataUnavailable = new("PRIVATE_DATA_UNAVAILABLE", ErrorCategory.Unavailable);

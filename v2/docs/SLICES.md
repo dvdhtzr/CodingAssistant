@@ -8,7 +8,7 @@ v2 lives in `v2/` on `main` (since 2026-12-02; started from `a42ea0b`). Design: 
 | V1 Projects, Inference, Activity | Done; owner-host green | #256 | — | 166 tests; see "V1 summary" |
 | V2 Discovery | Done | #257 | — | 226 tests; see "V2 summary" |
 | V3 Architecture & Planning | Done; owner-host green (2026-12-02) | #258 | — | 283 tests; see "V3 summary"; 36 of 124 endpoints ported or replaced |
-| V4 Delegation | Not started | | | |
+| V4 Delegation | Done; owner-host green (2026-12-02) | #259 | — | 301 tests; see "V4 summary"; 41 of 124 endpoints ported or replaced |
 | V5 Engineering & Code Atlas | Not started | | | |
 | V6 Drafts & Previews | Not started | | | |
 | V7 Execution | Not started | | | Security-critical; negative tests first |
@@ -106,6 +106,35 @@ v1 smoke checks to port: Phase 2 acceptance 810, M2 control plane 443, Code Atla
 - **Owner host (Windows, 2026-12-02):** 283 tests, 281 passed, 2 skipped (Unix permission bits; symbolic links need extra rights). The first run caught the policy-hash test depending on the checkout's line endings, since raw strings keep CRLF on Windows. The test now compares LF-normalized text.
 
   A shared `tests/Shared/PlanningScenario.cs` builds planning histories. The real host was probed with curl: 401 without a token, planning tables created, `409 SPECIFICATION_NOT_APPROVED` before approval, and no token in the log.
+
+## V4 summary
+
+- **Delegation policy (Domain `DelegationState`):** these are v1's rules.
+  - The owner may opt in to six routine operations: `SendMessage`, `ScheduleWork`, `WriteSource`, `ReviewCode`, `ReviewAcceptance` and `RequestRepair`. There is no execution, Git, deployment, scope-expansion or approval operation.
+  - A proposal binds the exact approved plan (and through it the specification and architecture) and the expected revision. A new proposal supersedes the previous one.
+  - Approval needs `APPROVE <hash>`. Revocation needs `REVOKE <hash>` and works even when the plan is no longer current.
+  - A proposed or approved policy for an outdated plan reads as `STALE_APPROVALS`.
+- **`Authorize(role, operation, revision, hash)`:** this is the check later slices call before any delegated action (v1 `Require`).
+  - The role must hold the matching capability.
+  - The exact approved revision must include the operation.
+  - The policy must still be bound to the plan in force.
+  - It never grants anything by itself; each action keeps its own admission checks.
+- **Moved to V5:** the routine-repair scope and the up-front team authorization. Both are validated against or claimed by engineering runs, so until V5 they would be authority nothing can check. In v1, plan approval also accepted `teamRepair` and started an engineering run.
+- **Atomicity:** `EfDelegationStore` reads the planning state with the Planning module's own query, inside its write transaction (the same pattern as V3).
+- **Tests:** 301, as follows:
+
+  | Project | Tests |
+  |---|---|
+  | Domain | 115 |
+  | Application | 53 |
+  | Agents | 44 |
+  | Infrastructure | 30 |
+  | Host | 49 (1 Windows-only skip) |
+  | Architecture | 10 |
+
+- **Owner host (Windows, 2026-12-02):** 301 tests, 299 passed, 2 skipped (Unix permission bits; symbolic links need extra rights).
+
+  A race test checks that two proposals for the same revision cannot both be saved. It still passes with the transaction removed, because the primary key catches the duplicate. The real host was probed with curl: 401 without a token, `409 PLAN_NOT_APPROVED` before a plan, the table is created, and no token appears in the log.
 
 ## v1 changes to port
 

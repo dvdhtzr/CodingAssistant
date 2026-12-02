@@ -9,20 +9,22 @@ public sealed class PlanningEndpointTests(TestHost host) : IClassFixture<TestHos
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private static async Task<JsonElement> Json(HttpResponseMessage response)
+    internal static async Task<JsonElement> Json(HttpResponseMessage response)
     {
         Assert.True(response.IsSuccessStatusCode, $"{(int)response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
         return await response.Content.ReadFromJsonAsync<JsonElement>();
     }
 
-    private static async Task Refused(HttpResponseMessage response, HttpStatusCode status, string code) =>
+    internal static async Task Refused(HttpResponseMessage response, HttpStatusCode status, string code) =>
         Assert.Equal((status, code), (response.StatusCode, await ProjectEndpointTests.ErrorOf(response)));
 
+    private Task<(HttpClient Client, string Url, int Version, string Sha)> ApprovedAsync() => ApprovedAsync(host);
+
     /// <summary>A project with an approved specification; returns its URL, version and hash.</summary>
-    private async Task<(HttpClient Client, string Url, int Version, string Sha)> ApprovedAsync()
+    internal static async Task<(HttpClient Client, string Url, int Version, string Sha)> ApprovedAsync(TestHost testHost)
     {
-        var project = await host.SeedProjectAsync();
-        var client = host.CreateAuthenticatedClient();
+        var project = await testHost.SeedProjectAsync();
+        var client = testHost.CreateAuthenticatedClient();
         var url = $"/api/projects/{project.Id}";
         await Json(await client.PostAsJsonAsync(url + "/interview/turns", new { expectedSequence = 0 }, Token));
         await Json(await client.PostAsJsonAsync(url + "/interview/turns",
@@ -34,7 +36,7 @@ public sealed class PlanningEndpointTests(TestHost host) : IClassFixture<TestHos
         return (client, url, version, sha);
     }
 
-    private static async Task<JsonElement> RecommendAndApproveAsync(HttpClient client, string url, int version, string sha,
+    internal static async Task<JsonElement> RecommendAndApproveAsync(HttpClient client, string url, int version, string sha,
         string topic)
     {
         var proposal = await Json(await client.PostAsJsonAsync(url + "/architecture-decisions/recommend",
@@ -51,7 +53,7 @@ public sealed class PlanningEndpointTests(TestHost host) : IClassFixture<TestHos
         }, Token));
     }
 
-    private static async Task<JsonElement> PlanAsync(HttpClient client, string url, int version, string sha)
+    internal static async Task<JsonElement> PlanAsync(HttpClient client, string url, int version, string sha)
     {
         var readiness = await client.GetFromJsonAsync<JsonElement>(url + "/architecture-readiness", Token);
         var plan = await Json(await client.PostAsJsonAsync(url + "/implementation-plan/generate", new

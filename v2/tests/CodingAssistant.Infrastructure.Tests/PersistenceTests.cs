@@ -1,5 +1,6 @@
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Delegation;
 using CodingAssistant.Domain.Discovery;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Jobs;
@@ -172,8 +173,11 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
                 var interview = PlanningScenario.ApprovedInterview(project.Id, now);
                 context.AddRange(interview.Added);
                 var planning = new PlanningState(project.Id, interview.ApprovedSpecification, [], []);
-                PlanningScenario.Planned(planning, now);
+                var plan = PlanningScenario.ApprovedPlan(planning, now);
                 context.AddRange(planning.Added);
+                var delegation = new DelegationState(planning, []);
+                delegation.Propose(0, plan.PlanSha256, ["SendMessage"], now);
+                context.AddRange(delegation.Added);
                 var review = SkillReviewEvent.Record(project.Id, "requirements-discovery", 1, AgentRole.ProductOwner, "1",
                     Sha256Hex.Of("c").Value, "L", Sha256Hex.Of("r").Value, SkillReviewDecision.ApproveLocalUse, now);
                 context.SkillReviews.Add(review);

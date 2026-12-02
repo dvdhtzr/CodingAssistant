@@ -1,3 +1,4 @@
+using CodingAssistant.Application.Delegation;
 using CodingAssistant.Application.Discovery;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
@@ -31,6 +32,7 @@ public static class ApplicationServices
         services.AddSingleton<DiscoveryService>();
         services.AddSingleton<IInheritedModelSource, DiscoveryInheritedModels>();
         services.AddSingleton<PlanningService>();
+        services.AddSingleton<DelegationService>();
         return services;
     }
 }

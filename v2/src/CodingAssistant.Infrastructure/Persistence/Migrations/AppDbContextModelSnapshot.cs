@@ -110,6 +110,83 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CodingAssistant.Domain.Delegation.DelegationPolicy", b =>
+                {
+                    b.Property<string>("ProjectId")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("project_id");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("revision");
+
+                    b.Property<string>("ApprovedUtc")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("approved_utc");
+
+                    b.Property<string>("ArchitectureSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("architecture_sha256");
+
+                    b.Property<string>("CreatedUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_utc");
+
+                    b.Property<string>("OperationsJson")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("operations_json");
+
+                    b.Property<int>("PlanRevision")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("plan_revision");
+
+                    b.Property<string>("PlanSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("plan_sha256");
+
+                    b.Property<string>("PolicySha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("policy_sha256");
+
+                    b.Property<string>("SpecificationSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("specification_sha256");
+
+                    b.Property<int>("SpecificationVersion")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("specification_version");
+
+                    b.Property<string>("Status")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("status");
+
+                    b.HasKey("ProjectId", "Revision");
+
+                    b.ToTable("delegation_policies", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_delegation_policies_plan_revision", "plan_revision > 0");
+
+                            t.HasCheckConstraint("ck_delegation_policies_revision", "revision > 0");
+
+                            t.HasCheckConstraint("ck_delegation_policies_status", "status IN ('Proposed','Approved','Superseded','Revoked')");
+                        });
+                });
+
             modelBuilder.Entity("CodingAssistant.Domain.Discovery.InterviewMessage", b =>
                 {
                     b.Property<string>("ProjectId")
@@ -762,6 +839,15 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                 });
 
             modelBuilder.Entity("CodingAssistant.Domain.Activity.ActivityEvent", b =>
+                {
+                    b.HasOne("CodingAssistant.Domain.Projects.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CodingAssistant.Domain.Delegation.DelegationPolicy", b =>
                 {
                     b.HasOne("CodingAssistant.Domain.Projects.Project", null)
                         .WithMany()
