@@ -1,8 +1,10 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Execution;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Infrastructure.Persistence;
+using CodingAssistant.Tests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -188,6 +190,92 @@ public sealed partial class NativePilotAdmissionTests
             await context.NativeDispatchObligations.Where(o => o.AttemptId == obligation.AttemptId).ExecuteDeleteAsync(Token);
             await context.Database.ExecuteSqlInterpolatedAsync(
                 $"UPDATE native_pilot_attempts SET cleanup_pending = 0 WHERE attempt_id = {obligation.AttemptId}", Token);
+        }
+    }
+
+    [Fact]
+    public async Task Dispatch_obligation_rejects_rechained_historical_substitution()
+    {
+        var (project, _, _, _, proposal, ledger, evidence) = await PilotLedgerAsync();
+        var admission = await ledger.PrepareAdmissionAsync(project, proposal.Id, HexId.New(), HexId.New(), evidence, Token);
+        var changed = (JsonObject)evidence.History.DeepClone();
+        changed["jobIoQualification"]!["fixedReceiptSha256"] = EvaluationHash("different fixed receipt");
+        PilotQualificationFixture.Rechain(changed);
+        Assert.Throws<DomainException>(() => NativeDispatchObligation.Capture(admission, proposal,
+            JsonSerializer.SerializeToElement(changed), DateTimeOffset.UtcNow));
+    }
+
+    [Fact]
+    public async Task Dispatch_obligation_fences_reservations_even_if_attempt_marker_is_missing()
+    {
+        var (_, _, obligation, ledger) = await SeedDispatchObligationAsync();
+        var factory = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        try
+        {
+            await using (var context = await factory.CreateDbContextAsync(Token))
+            {
+                // Simulate a damaged flag. The independent row must itself remain a fence.
+                await context.Database.ExecuteSqlInterpolatedAsync(
+                    $"UPDATE native_pilot_attempts SET cleanup_pending = 0 WHERE attempt_id = {obligation.AttemptId}", Token);
+            }
+
+            await ledger.RecoverAsync(Token);
+            var other = await PilotLedgerAsync();
+            Assert.Equal(ErrorCode.PilotNativeCleanupPending, (await Assert.ThrowsAsync<DomainException>(() =>
+                other.Ledger.PrepareAdmissionAsync(other.Project, other.Proposal.Id, HexId.New(), HexId.New(),
+                    other.Evidence, Token))).Error);
+        }
+        finally
+        {
+            await using var context = await factory.CreateDbContextAsync(Token);
+            await context.NativeDispatchObligations.Where(o => o.AttemptId == obligation.AttemptId).ExecuteDeleteAsync(Token);
+            await context.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE native_pilot_attempts SET cleanup_pending = 0 WHERE attempt_id = {obligation.AttemptId}", Token);
+        }
+    }
+
+    [Fact]
+    public async Task Concurrent_possible_launch_claims_have_one_durable_owner()
+    {
+        var (_, _, first, _) = await SeedDispatchObligationAsync(commit: false);
+        var (_, _, second, _) = await SeedDispatchObligationAsync(commit: false);
+        var factory = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<bool> Compete(NativeDispatchObligation obligation) => Task.Run(async () =>
+        {
+            await start.Task;
+            await using var context = await factory.CreateDbContextAsync(Token);
+            await using var transaction = await context.Database.BeginTransactionAsync(Token);
+            try
+            {
+                await EfNativeEvaluationLedger.PersistPossibleLaunchAsync(context, obligation, Token);
+                await transaction.CommitAsync(Token);
+                return true;
+            }
+            catch (DomainException exception) when (exception.Error == ErrorCode.PilotNativeCleanupPending)
+            {
+                return false;
+            }
+        }, Token);
+        var left = Compete(first);
+        var right = Compete(second);
+        start.SetResult();
+        try
+        {
+            Assert.Single(await Task.WhenAll(left, right), result => result);
+            await using var context = await factory.CreateDbContextAsync(Token);
+            Assert.Equal(1, await context.NativeDispatchObligations.CountAsync(o =>
+                o.AttemptId == first.AttemptId || o.AttemptId == second.AttemptId, Token));
+            Assert.Equal(1, await context.NativePilotAttempts.CountAsync(a => a.CleanupPending &&
+                (a.AttemptId == first.AttemptId || a.AttemptId == second.AttemptId), Token));
+        }
+        finally
+        {
+            await using var context = await factory.CreateDbContextAsync(Token);
+            await context.NativeDispatchObligations.Where(o => o.AttemptId == first.AttemptId ||
+                o.AttemptId == second.AttemptId).ExecuteDeleteAsync(Token);
+            await context.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE native_pilot_attempts SET cleanup_pending = 0 WHERE attempt_id = {first.AttemptId} OR attempt_id = {second.AttemptId}", Token);
         }
     }
 }
