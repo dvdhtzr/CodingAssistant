@@ -1,0 +1,19 @@
+using CodingAssistant.Domain.Engineering;
+using CodingAssistant.Domain.Planning;
+using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Domain.Review;
+
+namespace CodingAssistant.Application.Review;
+
+/// <summary>Host-selected file and exact approved planning/source snapshot. Not an HTTP request.</summary>
+public sealed record LeadReviewRequest(ProjectId ProjectId, string Model, string ReferenceId, string Objective,
+    string ApprovedSpecification, ImplementationPlan Plan, ArchitectureBinding Architecture, string SourceSha256,
+    EngineeringSourceFile File, IReadOnlyList<EngineeringSourceFile> Files,
+    Func<int, string, Task> OnRejected);
+
+public sealed record LeadReviewResult(LeadFileAssessment Assessment, string ResponseSha256);
+
+public interface ILeadSourceReviewer
+{
+    Task<LeadReviewResult> ReviewAsync(LeadReviewRequest request, CancellationToken cancellation);
+}
