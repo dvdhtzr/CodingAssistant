@@ -133,7 +133,7 @@ internal sealed partial class NativePreviewJob : IDisposable
 
     // No raw executable, script, flag or command supplied by a caller. The request is constructed
     // only by the pinned transport preparation boundary.
-    internal SafeFileHandle Start(PilotTransportRequest request, SafeFileHandle input, SafeFileHandle output,
+    private SafeFileHandle Start(PilotTransportRequest request, SafeFileHandle input, SafeFileHandle output,
         SafeFileHandle error, string environment, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
