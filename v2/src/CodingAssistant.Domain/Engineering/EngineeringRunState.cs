@@ -218,6 +218,11 @@ public sealed partial class EngineeringRunState
 
         if (success)
         {
+            if (Run.Phase == "RepairPending")
+            {
+                throw new DomainException(ErrorCode.InvalidState);
+            }
+
             RequireBinding();
             if (_tasks.Any(t => t.Status != EngineeringTaskStatus.Completed))
             {
