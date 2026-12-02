@@ -126,7 +126,7 @@ public static class QaReviewContract
             var positive = new List<QaImplementationEvidence>();
             foreach (var item in result.ImplementationEvidence ?? [])
             {
-                if (item is null || !criteria.ContainsKey(item.CriterionId) || !Excerpt(item.SourceExcerpt, file.Content))
+                if (item is null || item.CriterionId is null || !criteria.ContainsKey(item.CriterionId) || !Excerpt(item.SourceExcerpt, file.Content))
                 {
                     throw Reject("QA_IMPLEMENTATION_EVIDENCE");
                 }
@@ -137,7 +137,7 @@ public static class QaReviewContract
             var crossFile = new List<QaCrossFileObservation>();
             foreach (var item in result.CrossFileObservations ?? [])
             {
-                if (item is null || !criteria.ContainsKey(item.CriterionId) || item.CausePath == file.Path ||
+                if (item is null || item.CriterionId is null || !criteria.ContainsKey(item.CriterionId) || item.CausePath == file.Path ||
                     !companions.Any(f => f.Path == item.CausePath && Excerpt(item.CauseExcerpt, f.Content)))
                 {
                     throw Reject("QA_COMPANION_EVIDENCE");
