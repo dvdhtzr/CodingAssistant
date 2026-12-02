@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CodingAssistant.Domain;
+using CodingAssistant.Domain.Execution;
 using CodingAssistant.Domain.Primitives;
 
 namespace CodingAssistant.CodeAtlas;
@@ -21,14 +22,14 @@ public sealed class EvaluationReviewBinding
         "evaluatorSha256", "qualification", "mappings",
     ];
 
-    private EvaluationReviewBinding(string bindingSha256, string admissionSha256)
+    private EvaluationReviewBinding(NativeEvaluationIdentity identity)
     {
-        BindingSha256 = bindingSha256;
-        AdmissionSha256 = admissionSha256;
+        Identity = identity;
     }
 
-    public string BindingSha256 { get; }
-    public string AdmissionSha256 { get; }
+    public NativeEvaluationIdentity Identity { get; }
+    public string BindingSha256 => Identity.ReviewSha256;
+    public string AdmissionSha256 => Identity.AdmissionSha256;
     public bool ExecutionEnabled => false;
     public bool RuntimeQualified => false;
     public bool Verified => false;
@@ -86,7 +87,15 @@ public sealed class EvaluationReviewBinding
             admission,
             descriptorSha256 = Sha256Hex.Of(hostPreview.GetRawText()).Value,
         }).Value;
-        return new EvaluationReviewBinding(binding, admission);
+        var scope = input.Scope;
+        var identity = new NativeEvaluationIdentity(scope.TaskId, scope.EngineeringRunId, reviewed.Id,
+            scope.PlanSha256, scope.SpecificationSha256, scope.ArchitectureSha256, scope.Model,
+            input.Archive.SourceFingerprint, input.Archive.ScopeSha256, input.Archive.LineageSha256,
+            input.Archive.ArchiveSha256, input.Archive.BindingSha256, input.CriteriaSha256, input.BindingSha256,
+            binding, admission, hostPreview.GetProperty("candidateSha256").GetString()!,
+            reviewed.ContractSha256, reviewed.EvaluatorSha256, NativeEvaluationIdentity.CurrentProfileSha256());
+        identity.RequireValid();
+        return new EvaluationReviewBinding(identity);
     }
 
     /// <summary>
