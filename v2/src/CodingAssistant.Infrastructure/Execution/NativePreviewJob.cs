@@ -230,7 +230,21 @@ internal sealed partial class NativePreviewJob : IDisposable
             }
             catch
             {
-                child.Dispose();
+                // A failed ownership check must also kill the exact suspended child, even if
+                // job membership could not be confirmed. Never rely on a PID lookup.
+                try
+                {
+                    if (WaitForSingleObject(child, 0) != 0 &&
+                        (!TerminateProcess(child, 2) || WaitForSingleObject(child, 15000) != 0))
+                    {
+                        throw new DomainException(ErrorCode.PilotJobOwnershipUnconfirmed);
+                    }
+                }
+                finally
+                {
+                    child.Dispose();
+                }
+
                 throw;
             }
         }
