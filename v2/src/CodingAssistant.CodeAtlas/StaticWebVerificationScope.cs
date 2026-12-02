@@ -147,9 +147,14 @@ public static class StaticWebVerificationScope
             // Preserve the v1 descriptor's serialized property order and PascalCase file records.
             scope = Sha256Hex.Of(JsonSerializer.Serialize(new
             {
-                schemaVersion = SchemaVersion, taskId = run.ProjectId.Value, runId = run.Id,
+                schemaVersion = SchemaVersion,
+                taskId = run.ProjectId.Value,
+                runId = run.Id,
                 run.PlanRevision, run.PlanSha256, run.SpecificationVersion, run.SpecificationSha256,
-                run.ArchitectureSha256, run.Model, sourceFingerprint = fingerprint, files = ordered,
+                run.ArchitectureSha256,
+                run.Model,
+                sourceFingerprint = fingerprint,
+                files = ordered,
             })).Value;
             reviewBinding = CanonicalJson.Hash(new { schemaVersion = 1, scopeSha256 = scope, lineageSha256 = source.LineageSha256 }).Value;
         }

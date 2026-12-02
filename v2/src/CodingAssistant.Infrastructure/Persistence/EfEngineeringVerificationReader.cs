@@ -81,9 +81,14 @@ internal sealed class EfEngineeringVerificationReader(IDbContextFactory<AppDbCon
 
             evidence.Add(CanonicalJson.Hash(new
             {
-                run.Id, ProjectId = projectId.Value, run.PlanRevision, run.PlanSha256,
+                run.Id,
+                ProjectId = projectId.Value,
+                run.PlanRevision,
+                run.PlanSha256,
                 run.SpecificationVersion, run.SpecificationSha256, run.ArchitectureSha256, run.Model,
-                Parent = inherited?.ParentRunId, Inherited = inherited?.SourceSha256, Kind = inherited?.Kind.ToString(),
+                Parent = inherited?.ParentRunId,
+                Inherited = inherited?.SourceSha256,
+                Kind = inherited?.Kind.ToString(),
             }).Value);
 
             var writes = await context.EngineeringSourceWrites.Where(w => w.RunId == id)
@@ -117,8 +122,16 @@ internal sealed class EfEngineeringVerificationReader(IDbContextFactory<AppDbCon
 
                 evidence.Add(CanonicalJson.Hash(new
                 {
-                    write.Sequence, write.BeforeSourceSha256, write.AfterSourceSha256, leaseId,
-                    proof.WorkItemId, proof.PlanSha256, proof.ChangesSha256, lease.Model, lease.ModelDigest, lease.ResponseSha256,
+                    write.Sequence,
+                    write.BeforeSourceSha256,
+                    write.AfterSourceSha256,
+                    leaseId,
+                    proof.WorkItemId,
+                    proof.PlanSha256,
+                    proof.ChangesSha256,
+                    lease.Model,
+                    lease.ModelDigest,
+                    lease.ResponseSha256,
                 }).Value);
                 expected = write.AfterSourceSha256;
             }
