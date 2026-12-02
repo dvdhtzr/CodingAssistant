@@ -183,6 +183,13 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
                 run.StartTask(run.NextTask!.WorkItemId, now);
                 context.AddRange(run.Added);
                 context.AddRange(run.Activity);
+                // Schema-only fixture: receipt references are filled without invoking any execution or adapter.
+                var hash = Sha256Hex.Of("fixture binding").Value;
+                var smokeScope = new Domain.Execution.SourceSmokeScopeBinding(project.Id, run.Run.Id, plan.PlanSha256,
+                    hash, hash, hash, hash, 1);
+                var smokeAdmission = new Domain.Execution.SourceSmokeAdmission(HexId.New(), hash, hash, true,
+                    new Domain.Execution.SourceSmokePins("sha256:" + hash, hash, hash, 1));
+                context.SourceSmokeReceipts.Add(Domain.Execution.SourceSmokeReceipt.Reserve(smokeScope, smokeAdmission, now));
                 var import = Domain.Atlas.AtlasImport.Create(HexId.New(), project.Id,
                     new Domain.Atlas.GitHubCommit("example", "Project", new string('a', 40)), Sha256Hex.Of("rev").Value,
                     "SYNTAX_ONLY", 1, 0, "{}", now);
