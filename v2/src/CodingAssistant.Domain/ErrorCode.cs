@@ -112,7 +112,13 @@ public sealed record ErrorCode(string Code, ErrorCategory Category)
     public static readonly ErrorCode EvaluationBinderProvenanceInvalid = new("EVALUATION_BINDER_PROVENANCE_INVALID", ErrorCategory.Conflict);
     public static readonly ErrorCode EvaluationBinderModulePinsRequired = new("EVALUATION_BINDER_MODULE_PINS_REQUIRED", ErrorCategory.Conflict);
     public static readonly ErrorCode PilotHostFilePinsRequired = new("PILOT_HOST_FILE_PINS_REQUIRED", ErrorCategory.Conflict);
+    public static readonly ErrorCode EvaluationBinderUnavailable = new("EVALUATION_BINDER_UNAVAILABLE", ErrorCategory.Unavailable);
+    public static readonly ErrorCode EvaluationBinderTimeout = new("EVALUATION_BINDER_TIMEOUT", ErrorCategory.Unavailable);
     public static readonly ErrorCode EvaluationBinderResponseInvalid = new("EVALUATION_BINDER_RESPONSE_INVALID", ErrorCategory.Provider);
+    public static readonly ErrorCode PilotReceiptSelectionInvalid = new("PILOT_RECEIPT_SELECTION_INVALID", ErrorCategory.Conflict);
+    public static readonly ErrorCode PilotLocalWindowsOnly = new("PILOT_LOCAL_WINDOWS_ONLY", ErrorCategory.Unavailable);
+    public static readonly ErrorCode PilotDispatchBindingChanged = new("PILOT_DISPATCH_BINDING_CHANGED", ErrorCategory.Conflict);
+    public static readonly ErrorCode PilotJobIoBindingChanged = new("PILOT_JOB_IO_BINDING_CHANGED", ErrorCategory.Conflict);
     public static readonly ErrorCode PilotHostResponseInvalid = new("PILOT_HOST_RESPONSE_INVALID", ErrorCategory.Provider);
     public static readonly ErrorCode PilotBuildEvidenceRequired = new("PILOT_BUILD_EVIDENCE_REQUIRED", ErrorCategory.Conflict);
     public static readonly ErrorCode PilotDispatchEvidenceRequired = new("PILOT_DISPATCH_EVIDENCE_REQUIRED", ErrorCategory.Conflict);
