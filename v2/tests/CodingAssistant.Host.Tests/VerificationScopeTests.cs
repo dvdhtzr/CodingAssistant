@@ -47,7 +47,7 @@ public sealed class VerificationScopeTests(TestHost host) : IClassFixture<TestHo
         var admitted = await store.AdmitAsync(project.Id, a => Task.FromResult(
             EngineeringRunState.Admit(a.Planning, PlanningScenario.Model, now)), Token);
         string firstLease = "";
-        foreach (var item in planning.LatestPlan!.Outline.Tasks)
+        foreach (var (item, ordinal) in planning.LatestPlan!.Outline.Tasks.Select((item, ordinal) => (item, ordinal)))
         {
             var snapshot = await store.LoadAsync(project.Id, admitted.Run.Id, Token);
             var response = Sha256Hex.Of("response:" + item.Id).Value;
@@ -66,12 +66,13 @@ public sealed class VerificationScopeTests(TestHost host) : IClassFixture<TestHo
                 firstLease = lease.Id;
             }
 
+            var additions = (extraFiles ?? []).Skip(ordinal * 2).Take(2).ToArray();
             await store.UpdateAsync(project.Id, admitted.Run.Id, (state, _) =>
             {
                 state.StartTask(item.Id, now);
                 state.CompleteTask(item.Id, new EngineeringChangeSet("Save exact fixture source.",
                     [new EngineeringFileChange("index.html", "Browser entry",
-                        html), .. extraFiles ?? []], []), now, proven ? response : null);
+                        html), .. additions], []), now, proven ? response : null);
                 return (true, (AtlasLedgerEntry?)null);
             }, Token);
         }
@@ -130,6 +131,8 @@ public sealed class VerificationScopeTests(TestHost host) : IClassFixture<TestHo
         var again = StaticWebSourceArchive.Build(await ReadSourceAsync(project, run), scope.ReviewBindingSha256!);
         Assert.Equal(bytes, again.CopyBytes());
         Assert.Equal(Sha256Hex.Of(bytes).Value, archive.ArchiveSha256);
+        // Independent ZIP32 reference vector generated with Python struct/zlib and verified using zipfile.
+        Assert.Equal("57b931a08d66bbf37e15ac6fb45cac0740d5ac1b7226757ddaf4486f21edff46", archive.ArchiveSha256);
         Assert.Equal(scope.SourceFingerprint, archive.SourceFingerprint);
         Assert.Equal(scope.ScopeSha256, archive.ScopeSha256);
         Assert.Equal(scope.LineageSha256, archive.LineageSha256);
@@ -197,10 +200,10 @@ public sealed class VerificationScopeTests(TestHost host) : IClassFixture<TestHo
 
     [Theory]
     [InlineData("foo.bar.js", "console.log('test');")]
-    [InlineData("script.JS", "console.log('test');")]
+    [InlineData("foo.bar/app.js", "console.log('test');")]
     [InlineData("con.js", "console.log('test');")]
     [InlineData("foo/aux/app.js", "console.log('test');")]
-    [InlineData("app.js", "\\uFEFFconsole.log('test');")]
+    [InlineData("app.js", "\uFEFFconsole.log('test');")]
     public async Task Archive_rejects_paths_or_utf8_that_legacy_consumer_cannot_safely_preserve(string path, string content)
     {
         var (project, run, _) = await SeedAsync(
@@ -210,6 +213,34 @@ public sealed class VerificationScopeTests(TestHost host) : IClassFixture<TestHo
         var scope = StaticWebVerificationScope.Preview(source);
         Assert.Equal("SCOPE_CANDIDATE", scope.Status);
         Assert.Throws<DomainException>(() => StaticWebSourceArchive.Build(source, scope.ReviewBindingSha256!));
+    }
+
+    [Fact]
+    public async Task Archive_rejects_case_aliased_directories_even_when_manifest_is_unique()
+    {
+        var (project, run, _) = await SeedAsync(
+            html: "<!doctype html><html><body><script src=\"Assets/a.js\"></script><script src=\"assets/b.js\"></script></body></html>",
+            extraFiles:
+            [
+                new EngineeringFileChange("Assets/a.js", "Script", "console.log('a');"),
+                new EngineeringFileChange("assets/b.js", "Script", "console.log('b');"),
+            ]);
+        var source = await ReadSourceAsync(project, run);
+        var scope = StaticWebVerificationScope.Preview(source);
+        Assert.Equal("SCOPE_CANDIDATE", scope.Status);
+        Assert.Throws<DomainException>(() => StaticWebSourceArchive.Build(source, scope.ReviewBindingSha256!));
+    }
+
+    [Fact]
+    public async Task Archive_refuses_total_utf8_bounds_even_when_character_counts_are_acceptable()
+    {
+        var content = "/*" + new string('漢', 15000) + "*/";
+        var (project, run, _) = await SeedAsync(extraFiles:
+            Enumerable.Range(1, 4).Select(i => new EngineeringFileChange($"style-{i}.css", "Styles", content)).ToArray());
+        var source = await ReadSourceAsync(project, run);
+        var scope = StaticWebVerificationScope.Preview(source);
+        Assert.Contains("SOURCE_TOTAL_BOUNDS_INVALID", scope.Blockers);
+        Assert.Throws<DomainException>(() => StaticWebSourceArchive.Build(source, ""));
     }
 
     [Fact]
