@@ -49,8 +49,11 @@ public sealed class PlanningAgentTests
     public void Policies_are_v1_verbatim()
     {
         // Hashes of v1 LocalArchitectureAdvisor.Policy and MafAgentTeam.TechnicalLeadPolicy after raw-string processing.
-        Assert.Equal("4485876eb2a4c44db607c2e9477ada062471480906dcb29ad16cff8e106df9a0", Sha256(SolutionArchitectContracts.Policy));
-        Assert.Equal("9ccc0e8a445edba437c92cb4789a0dd92bc5d32eb8396e0c096178b3bff8daa7", Sha256(TechnicalLeadContracts.Policy));
+        // Raw strings keep the source file's line endings (CRLF in a Windows checkout), so compare with LF line endings.
+        Assert.Equal("4485876eb2a4c44db607c2e9477ada062471480906dcb29ad16cff8e106df9a0",
+            Sha256(SolutionArchitectContracts.Policy.ReplaceLineEndings("\n")));
+        Assert.Equal("9ccc0e8a445edba437c92cb4789a0dd92bc5d32eb8396e0c096178b3bff8daa7",
+            Sha256(TechnicalLeadContracts.Policy.ReplaceLineEndings("\n")));
     }
 
     [Fact]
