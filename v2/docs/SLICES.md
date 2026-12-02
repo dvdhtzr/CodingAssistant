@@ -11,7 +11,7 @@ v2 lives in `v2/` on `main` (since 2026-12-02; started from `a42ea0b`). Design: 
 | V4 Delegation | Done; owner-host green (2026-12-02) | #259 | — | 301 tests; see "V4 summary"; 41 of 124 endpoints ported or replaced |
 | V5 Engineering & Code Atlas | Done; all four PRs owner-host green | V5a: #260; V5b-1: #261; V5b-2: #262; V5c: #263 | Code Atlas: 173 of 242 check sites unchanged, plus 30 import checks | Landed as four PRs; see "V5 plan" |
 | V6 Drafts & Previews | Done; both PRs merged, owner-host tests and V6b EF check green | V6a: #264; V6b: #265 | | 76 of 124 endpoints implemented or replaced |
-| V7 Execution | In progress: V7a-0/1/2, V7b and V7c-1/2 merged; V7d-1 merged; V7d-2a merged; V7d-2b merged; V7d-2c merged; V7d-2 complete (all four PRs merged); V7d-3 next | V7a-0: #266; V7a-1: #267; V7a-2: #268; V7b: #269; V7c-1: #270; V7c-2: #271; V7d-1: #272; V7d-2a: #273; V7d-2b: #274; V7d-2c: #275; V7d-2d: #276 | | [Negative-first checklist](V7_NEGATIVE_TESTS.md); 85/124 implemented or replaced, 6 additional execution routes staged |
+| V7 Execution | In progress: #266–#286 merged; V7d-4e owner compatibility, then finite V7 integration/closeout | #266–#286 | | 10/19 V7 rows complete; 6 staged, 3 missing. See final closeout checklist below. |
 | V8 Review, Repair, Collaboration | Blocked | | | Waits for #238–#243 to merge or close |
 | V9 Frontend | Not started | | | |
 | V10 Cutover | Not started | | | Owner authorization required |
@@ -495,7 +495,7 @@ PR #276 merged at `5cac415` (full SHA `5cac415ba3367fea209035ca76ae789c6a10757a`
 - Additive migration `20261202202000_V7d4NativeCleanupReceipts` and target/snapshot manually authored without SDK. Owner Windows validation and EF pending-model check confirmed green as above. No production gate change, active removal, generated dispatch or runtime qualification.
 - Next V7d-4d-2b: separately pinned exact active recovery bridge, terminal-only mutation under same owner lease, independent read-only observation afterward (never persist active recovery output as confirmation), then actual owner-local compatibility and negative qualification. Deliberate mutations, evaluator/delivery/platform containment and V8 review remain outstanding. Endpoint parity unchanged (85/124 full, six staged).
 
-## V7d-4d-2b — exact active recovery followed by independent confirmation (owner tests green; merge pending)
+## V7d-4d-2b — exact active recovery followed by independent confirmation (owner tests green; merged)
 
 - PR #285 explicitly merged at `3569ca1c72c167033cf83b94179a52d24e00e504`; owner Windows baseline 785 total / 783 passed / 0 failed / 2 skipped (39.106 s), build and EF pending-model consistency confirmed. Authorized branch fast-forwarded and verified identical to main.
 - Twelve additional Host cases cover exact active request identity and separate job namespace, three active/independent identity-container-journal disagreement controls, immutable separate active bridge pin and shared observer closure validation, nonterminal/disposed lease preflight, pre-cancellation, existing recovery job refusal, four opt-in fixed native subprocess controls (success with independent agreement, disagreement, nonzero exit, overflow). Owner Windows full-suite report for requested checkpoint `ac4836d1`: 797 total / 795 passed / 0 failed / 2 skipped (32.875 s), matching Node-opt-in expectation. Owner also supplied complete `node --test tests/m4/test_m4_native_exact_cleanup.mjs` output: 28 passed / 0 failed / 0 skipped (440.7865 ms). Standalone formatting, build output, local HEAD and individual .NET test output not separately supplied. Actual live Docker/journal compatibility and deliberate mutations outstanding. Explicit merge authorization pending. Synthetic scripts are harmless and do not attest actual journal/Docker cleanup.
@@ -505,3 +505,32 @@ PR #276 merged at `5cac415` (full SHA `5cac415ba3367fea209035ca76ae789c6a10757a`
 - Internal unregistered `RecoverAndConfirmAsync` holds one exclusive lease across exact terminal preflight, private existing OS-local legacy journal root validation, pinned active cleanup, recapture, separate pinned read-only observation, outcome agreement, recapture and confirmation transaction. It persists only independent observation evidence, never active output. Failed active operation, failed observation, mismatch, cancellation or ambiguous recovery leaves the fence pending. Legacy active adapter retains the recovery lock, rejects live/reused owner PID and uncertain create, verifies exact identity/engine/container ownership, does not resume generated work, archives only proven cleaned journal; no retry/takeover relaxation.
 - No new schema change, production registration, API endpoint, generated dispatch, runtime promotion, or execution authority. Per-database lease and Windows Local job namespace limitations remain; real owner-local pinned journal/Docker compatibility and cross-installation/session safety must be separately qualified before any production use. Fixed transport tests exercise the lower-level internal boundary without touching the real journal root; full real coordinator compatibility remains unverified. Owner Windows full suite and existing JS exact cleanup negative controls green as above; no EF check needed. Deliberate mutation testing not yet run.
 - Next: V7d-4e owner-local native cleanup compatibility/negative qualification and evaluator/result delivery/platform containment as specified in the remaining V7d roadmap. V8 independent behavioral review and execution promotion remain blocked; endpoint parity unchanged (85/124 full, six staged).
+
+## V7 closeout — fixed scope, no further numbered sub-slices
+
+PR #286 merged at `96e9eae384a118354b475b0343ac178232000d51`; owner baseline 797 .NET tests (795 pass, 0 fail, 2 skip) and 28/28 JavaScript exact-cleanup controls. Branch fast-forwarded and verified identical to main before this change.
+
+**Owner direction (2026-12-02): stop multiplying V7 checkpoints.** V7d-4e is the consolidated qualification checkpoint. Subsequent work is one V7 integration/closeout backlog, not a new hierarchy of V7d-4e-* or V7x-* milestones. Fix concrete failures without expanding the approved scope. Report blockers explicitly; do not declare V7 complete merely because model-free tests pass.
+
+### V7d-4e: owner-host compatibility
+
+Run `v2/Test-OwnerQualification.ps1` from a clean owner Windows checkout. It selects the original ten receipts using `CODINGASSISTANT_TEST_PILOT_RECEIPTS`, explicit `-ReceiptNames`, or only unambiguous exact stage/status matches. Ambiguous/missing selection stops and lists candidate basenames; the historical inspector validates the full chain, not just stage/status. Existing active journal blocks. No live container creation/removal, network fallback, model or generated program is launched. Existing historical qualification remains private and unchanged.
+
+The new opt-in `NativeOwnerQualificationTests` invokes the actual v2 historical inspector with pinned current binaries and closure; verifies 23 historical IDs; reads the exact historical working control's archived identity and exercises the actual pinned v2 Job Object read-only cleanup observer twice. Both observations must match the historically bound archived journal digest. The in-memory reflection fixture is test-only because historical IDs are permanently excluded from product admission; no possible-launch record, production DB, receipt or authority is created. It does not test actual interrupted active removal or full generated dispatch. Test-only pin capture is not production enrollment.
+
+Expected full opt-in totals: 798 .NET tests / 796 passed / 0 failed / 2 skipped; 28 JavaScript tests / 28 passed. Ordinary native-controls-only run: 798 total / 795 passed / 3 skipped. The runner reports `V7_OWNER_READ_ONLY_COMPATIBILITY_PASS` only after successful regression/build/format and opt-in read-only compatibility; no SDK or Windows/Docker available here, so these are expectations, not results.
+
+### Finite V7 integration/closeout acceptance
+
+Recounted directly from PARITY.md: V0–V6 75/75; V7 10/19 complete, 6 staged, 3 not started; V8 0/30. Overall 85/124 complete, 6 staged, 33 not started. Nine V7 rows remain:
+
+| Existing scope | Exit deliverable |
+|---|---|
+| M1 execution plan GET/POST, authorization, start, cancel | Complete adapter/lifecycle integration with exact authorization and closed defaults (five staged rows). |
+| M1 recovery and result | Complete the missing recovery and honest result readback routes. |
+| Source smoke | Complete the staged runtime adapter and independent evidence path. |
+| Delivery evidence | Complete the missing evidence readback with honest unverified/blocked status and explicit dependency on V8 behavioral review. |
+
+Finish the necessary existing evaluator/dispatch/result integration and owner-local configuration, not speculative new infrastructure. Close the remaining adversarial and deliberate mutation checks already recorded in V7_NEGATIVE_TESTS.md. Qualify the actual Windows host containment and lifecycle, including single-owner/cross-installation/session constraints, against canonical EXECUTION_PROMOTION_REQUIREMENTS.md. No live generated execution or promotion without the existing separate exact owner authorization and real V8-reviewed contract; cross-session and cross-installation safety are not established. If a dependency cannot be completed within V7 because V8 supplies it, report the exact blocked route/gate to the owner rather than silently moving or marking it complete. Production execution remains closed. V7 closeout is accepted on verified deliverables and explicit disposition of blockers, not test count.
+
+V8 is still blocked: verified #238–#243 all open and unmerged. Resolve those existing PRs by merge or explicit close with owner approval; then port the 30 V8 routes and their behavioral review/repair/collaboration semantics. V9 frontend, V10 cutover (explicit owner approval) remain unchanged. v1 is still the product. No new roadmap scope introduced.
