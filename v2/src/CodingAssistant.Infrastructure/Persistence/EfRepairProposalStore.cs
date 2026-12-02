@@ -204,8 +204,8 @@ internal sealed class EfRepairProposalStore(IDbContextFactory<AppDbContext> cont
             _ => throw new DomainException(ErrorCode.InvalidState),
         };
         var review = await EfLeadReviewStore.FindAsync(context, proposal.ProjectId, proposal.ReviewId, role, cancellation);
-        var occurrences = await RequireCurrentReviewAsync(context, review, role, cancellation);
         var source = await EfEngineeringVerificationReader.ReadAsync(context, proposal.ProjectId, review.RunId, cancellation);
+        var occurrences = await RequireCurrentReviewAsync(context, review, role, source, cancellation);
         var rebuilt = RepairProposal.Create(proposal.ProjectId, review, role, source.State, occurrences, proposal.CreatedUtc);
         if (rebuilt.SnapshotSha256 != proposal.SnapshotSha256)
         {
