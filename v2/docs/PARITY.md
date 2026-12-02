@@ -92,14 +92,14 @@ Total: 124 endpoints. Unmapped: 0.
 | V7 | Execution: M1 runner | POST | `/api/runs/{id}/execution-cancel` | `POST /api/runs/{runId}/execution-cancel` | Staged (V7a-2: control-plane only; adapter/lifecycle pending) |
 | V7 | Execution: M1 runner | GET | `/api/runs/{id}/execution-plan` | `GET /api/runs/{runId}/execution-plan` | Staged (V7a-2: control-plane only; adapter/lifecycle pending) |
 | V7 | Execution: M1 runner | POST | `/api/runs/{id}/execution-plan` | `POST /api/runs/{runId}/execution-plan` | Staged (V7a-2: control-plane only; adapter/lifecycle pending) |
-| V7 | Execution: M1 runner | POST | `/api/runs/{id}/execution-recover` |  | Not started |
-| V7 | Execution: M1 runner | GET | `/api/runs/{id}/result` |  | Not started |
+| V7 | Execution: M1 runner | POST | `/api/runs/{id}/execution-recover` | `POST /api/runs/{runId}/execution-recover` | Staged (durable startup interruption; exact Linux M1 cleanup adapter unavailable) |
+| V7 | Execution: M1 runner | GET | `/api/runs/{id}/result` | `GET /api/runs/{runId}/result` | Staged (exact saved plan and honest unavailable result; qualified result reader pending) |
 | V7 | Execution: M1 runner | POST | `/api/runs/{id}/start` | `POST /api/runs/{runId}/start` | Staged (V7a-2: control-plane only; adapter/lifecycle pending) |
 | V7 | Execution: M1 runner | POST | `/api/tasks/{id}/approvals` | `POST /api/projects/{projectId}/approvals` | Ported (V7a-2; owner-host reports green) |
 | V7 | Execution: M1 runner | POST | `/api/tasks/{id}/plans` | `POST /api/projects/{projectId}/plans` | Ported (V7a-2; owner-host reports green) |
 | V7 | Execution: M1 runner | GET | `/api/tasks/{id}/runs` | `GET /api/projects/{projectId}/runs` | Ported (V7a-2; owner-host reports green) |
 | V7 | Execution: M1 runner | POST | `/api/tasks/{id}/runs` | `POST /api/projects/{projectId}/runs` | Ported (V7a-2; owner-host reports green) |
-| V7 | Execution: verification & delivery | GET | `/api/tasks/{id}/delivery-evidence` |  | Not started |
+| V7 | Execution: verification & delivery | GET | `/api/tasks/{id}/delivery-evidence` | `GET /api/projects/{projectId}/delivery-evidence` | Staged (transactional source/lineage/plan/smoke readback; V8 review, repair, acceptance and runtime results pending) |
 | V7 | Execution: verification & delivery | POST | `/api/tasks/{id}/engineering-runs/{runId}/source-smoke` | `POST /api/projects/{projectId}/engineering-runs/{runId}/source-smoke` | Staged (V7c-2: exact consent, durable receipt store; runtime adapter pending, closed start) |
 | V7 | Execution: verification & delivery | GET | `/api/tasks/{id}/engineering-runs/{runId}/source-smoke-evidence` | `GET /api/projects/{projectId}/engineering-runs/{runId}/source-smoke-evidence` | Ported (V7c-2; owner-host tests and EF consistency green) |
 | V7 | Execution: verification & delivery | GET | `/api/tasks/{id}/engineering-runs/{runId}/static-web-preflight` | `GET /api/projects/{projectId}/engineering-runs/{runId}/static-web-preflight` | Ported early (V5b-1: source readiness needs the same pure inspection) |
