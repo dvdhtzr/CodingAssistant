@@ -19,6 +19,34 @@ New cases: 11 (nine preflight cases, one scope-side-effect case, one registry ca
 These tests do not replace the scope admission, evaluator, or OS tests below. No new production routes or adapters in this PR.
 Prior V6 tests remain in place. The owner-host test suite passed; deliberate mutation checks are still required before proceeding with adapter behavior.
 
+## Checkpoint V7a-1: M1 authorization domain
+
+V7a-0 merged as #266 at `936574a`. The 27 new Domain cases in `M1IntentTests` are a direct port of the M2 smoke planning/authorization and fixed-fixture parser cases, plus explicit transition-table assertions.
+
+- Test-only commit `0458c72` precedes implementation `88a593a`. No pre-implementation red run was performed in the continuation environment (no SDK). Owner-host Windows (2026-12-02, `4e02589`, PR #267): 470 total, 468 passed, 0 failed, 2 skipped, 7.784 s. Separate formatting/build and mutation-check results remain unreported.
+- Planning and execution hashes are independent; the original legacy control plan is separate from the V3 implementation plan. Wrong project/version/hash, unapproved/superseded plan, missing preview, wrong approval, mutated host fingerprint and cancelled state are rejected.
+- Strict M1 wire parser rejects modified scope even when its hash is recomputed. Known fields, fixed assignment/fixture, exact writable allowlist, mandatory restrictions, digest shapes and project/run/plan bindings are checked.
+- Repeated exact intent matching, preview and authorization are idempotent in the domain. Global request-ID uniqueness, authoritative current plan load, atomic event sequences and persisted state transitions still need database-level tests. Active/recovery states exist in the transition table but no API or dispatch can enter them in this slice. The actual restart/cleanup checks are not yet ported.
+- Start remains unconditionally unavailable after validation; the domain is not wired into an API, worker or transport.
+
+### Required mutation checks before adapter behavior
+
+In an isolated disposable checkout, verify that each intentionally removed guard makes its corresponding test fail (not merely a compiler failure). Restore the original code after each mutation; do not push mutations or use generated code. Record exact mutation, named failing test, exit status and clean restored test result.
+
+| Guard to mutate | Test expected to detect it |
+|---|---|
+| Task-build closed start and side-effect boundary | Owner_scope_and_forged_execution_flags_cannot_dispatch_or_create_inference |
+| Runtime registry execution flag | Owner_authentication_does_not_enable_any_runtime_profile |
+| Static asset resolution / non-promotion | External_escaping_or_missing_assets_cannot_pass_static_preflight; Even_clean_linked_source_is_neither_verified_nor_executable |
+| Current approved control-plan binding | Intent_requires_current_approved_plan_with_exact_project_version_and_hash; Supersession_revokes_existing_executable_approval |
+| Separate execution approval hash | Preview_and_authorization_bind_distinct_hash_and_start_remains_closed |
+| Exact current preview fingerprint | Changed_host_fingerprint_invalidates_approved_preview_even_with_recomputed_hash |
+| Fixed scope and mandatory restrictions | Rehashed_scope_escalation_is_rejected; A_rehashed_removed_restriction_is_rejected; A_rehashed_foreign_control_binding_is_rejected |
+| Closed start or terminal cancellation | Preview_and_authorization_bind_distinct_hash_and_start_remains_closed; Cancelled_authorization_cannot_be_reused |
+| Recovery cannot return to authorized/start | Recovery_requires_reconciliation_and_never_reauthorizes_consumed_state |
+
+These mutation checks are planned, not performed. Actual platform containment and evaluator qualification are separate.
+
 ## Remaining negative tests — port before each associated production component
 
 The following is a test decomposition of the existing v1 requirements, not a replacement roadmap.
