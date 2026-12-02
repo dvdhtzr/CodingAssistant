@@ -3,7 +3,6 @@ using CodingAssistant.Domain;
 using CodingAssistant.Domain.Execution;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Infrastructure.Persistence;
-using Microsoft.EntityFrameworkCore;
 
 namespace CodingAssistant.Infrastructure.Execution;
 
