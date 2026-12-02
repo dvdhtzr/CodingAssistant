@@ -9,6 +9,7 @@ using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Application.Planning;
 using CodingAssistant.Application.Projects;
+using CodingAssistant.Application.Review;
 using CodingAssistant.Application.Skills;
 using CodingAssistant.Infrastructure.GitHub;
 using CodingAssistant.Infrastructure.Ollama;
@@ -41,6 +42,7 @@ public static class InfrastructureServices
         services.AddSingleton<IPlanningStore, EfPlanningStore>();
         services.AddSingleton<IDelegationStore, EfDelegationStore>();
         services.AddSingleton<IEngineeringStore, EfEngineeringStore>();
+        services.AddSingleton<ILeadReviewStore, EfLeadReviewStore>();
         services.AddSingleton<IEngineeringVerificationReader, EfEngineeringVerificationReader>();
         services.AddSingleton<IAtlasImportStore, EfAtlasImportStore>();
         services.AddSingleton<IDraftStore, EfDraftStore>();
