@@ -3,6 +3,7 @@ using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Delegation;
 using CodingAssistant.Domain.Discovery;
 using CodingAssistant.Domain.Engineering;
+using CodingAssistant.Domain.Execution;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Planning;
@@ -161,6 +162,7 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
         var now = DateTimeOffset.UtcNow;
         var doomed = Project.Create(HexId.New(), "Doomed", "objective", now);
         var kept = Project.Create(HexId.New(), "Kept", "objective", now);
+        var nativeProposals = new Dictionary<ProjectId, string>();
         await using (var context = await db.Contexts.CreateDbContextAsync(Token))
         {
             context.Projects.AddRange(doomed, kept);
@@ -190,6 +192,7 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
                 var smokeAdmission = new Domain.Execution.SourceSmokeAdmission(HexId.New(), hash, hash, true,
                     new Domain.Execution.SourceSmokePins("sha256:" + hash, hash, hash, 1));
                 context.SourceSmokeReceipts.Add(Domain.Execution.SourceSmokeReceipt.Reserve(smokeScope, smokeAdmission, now));
+                nativeProposals.Add(project.Id, SeedNativeLedger(context, project.Id, run.Run.Id, plan.PlanSha256, now));
                 var import = Domain.Atlas.AtlasImport.Create(HexId.New(), project.Id,
                     new Domain.Atlas.GitHubCommit("example", "Project", new string('a', 40)), Sha256Hex.Of("rev").Value,
                     "SYNTAX_ONLY", 1, 0, "{}", now);
@@ -228,6 +231,9 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
         Assert.False(await check.M1RunIntents.AnyAsync(r => r.ProjectId == doomed.Id, Token));
         Assert.True(await check.M1RunIntents.AnyAsync(r => r.ProjectId == kept.Id, Token));
         Assert.Empty(await check.M1RunEvents.Where(e => !check.M1RunIntents.Any(r => r.Id == e.RunId)).ToListAsync(Token));
+        Assert.False(await check.NativeExecutionProposals.AnyAsync(p => p.Id == nativeProposals[doomed.Id], Token));
+        Assert.True(await check.NativeExecutionProposals.AnyAsync(p => p.Id == nativeProposals[kept.Id], Token));
+        Assert.Empty(await check.NativeExecutionProposals.Where(p => !check.NativeEvaluationReviews.Any(r => r.Id == p.ReviewId)).ToListAsync(Token));
         foreach (var table in ProjectScopedTables(check))
         {
             // Table names come from the EF model, not from input; the project ID is a parameter.
@@ -237,6 +243,22 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
             Assert.True(orphans == 0, $"{table} kept rows of a deleted project");
             Assert.True(survivors > 0, $"{table} lost rows of another project (or the test did not fill it)");
         }
+    }
+
+    private static string SeedNativeLedger(AppDbContext context, ProjectId projectId, string runId, string planSha256,
+        DateTimeOffset now)
+    {
+        // Schema-only identity: no actual behavioral review, binder or execution authority.
+        var hash = Sha256Hex.Of("native ledger cascade fixture").Value;
+        var identity = new NativeEvaluationIdentity(projectId.Value, runId, HexId.New(), planSha256, hash,
+            hash, "qwen2.5-coder:14b", hash, hash, hash, hash, hash, hash, hash, hash, hash, hash, hash, hash,
+            NativeEvaluationIdentity.CurrentProfileSha256());
+        var review = NativeEvaluationReview.Stage(identity, HexId.New(), now);
+        review.Acknowledge(identity, "REVIEW EVALUATION " + identity.ReviewSha256, now);
+        var proposal = NativeExecutionProposal.Propose(review, identity, HexId.New(), now);
+        context.NativeEvaluationReviews.Add(review);
+        context.NativeExecutionProposals.Add(proposal);
+        return proposal.Id;
     }
 
     // Every table with a foreign key to projects; new modules are covered automatically.
