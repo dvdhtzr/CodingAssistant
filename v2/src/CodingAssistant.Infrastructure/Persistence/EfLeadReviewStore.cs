@@ -236,9 +236,16 @@ internal sealed class EfLeadReviewStore(IDbContextFactory<AppDbContext> contexts
         var disposition = review.State != LeadReviewState.Reviewed || !current ? "NotCurrentOrIncomplete" :
             reports.SelectMany(r => r.Assessment.Findings).Any(f => f.Severity is "Critical" or "Major") ? "StaticConcerns" :
             reports.Any(r => r.Assessment.Findings.Count > 0) ? "StaticRecommendations" : "NoStaticConcerns";
+        IReadOnlyList<QaCriterionCoverage> criteria = [];
+        if (current && review.State == LeadReviewState.Reviewed)
+        {
+            var source = await CaptureAsync(context, review.ProjectId, review.RunId, cancellation);
+            criteria = QaAcceptanceProjection.Build(source.State.Planning.LatestPlan!, reports);
+        }
+
         return new QaReviewView(review.Id.Value, review.ProjectId.Value, review.RunId, review.Model, review.ModelDigest,
             review.SourceSha256, review.PlanSha256, review.LineageSha256, review.BindingSha256, review.State.ToString(),
-            review.ErrorCode, review.CreatedUtc, review.UpdatedUtc, current, disposition, reports);
+            review.ErrorCode, review.CreatedUtc, review.UpdatedUtc, current, disposition, reports, criteria);
     }
 
     private static async Task<bool> CurrentAsync<T>(AppDbContext context, LeadReviewRun review, AgentRole role,
