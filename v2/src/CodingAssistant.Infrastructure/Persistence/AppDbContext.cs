@@ -76,6 +76,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<SourceSmokeReceipt> SourceSmokeReceipts => Set<SourceSmokeReceipt>();
 
+    public DbSet<NativeEvaluationReview> NativeEvaluationReviews => Set<NativeEvaluationReview>();
+
+    public DbSet<NativeExecutionProposal> NativeExecutionProposals => Set<NativeExecutionProposal>();
+
     public DbSet<Domain.Atlas.AtlasImport> AtlasImports => Set<Domain.Atlas.AtlasImport>();
 
     public DbSet<Domain.Atlas.AtlasImportFile> AtlasImportFiles => Set<Domain.Atlas.AtlasImportFile>();
