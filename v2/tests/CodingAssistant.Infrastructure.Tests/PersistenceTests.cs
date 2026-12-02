@@ -191,6 +191,12 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
                 var draft = TaskBuildScenario.Completed(new PlanningState(project.Id, spec, [], []), now, "App.csproj", "Program.cs");
                 context.AddRange(draft.Added);
                 var build = Domain.Drafts.TaskBuild.Prepare(project.Id, HexId.New(), Domain.Drafts.TaskAgentContract.Preview(project, draft), now);
+                var control = Domain.Execution.M1ControlPlan.Draft(project.Id, 0, null, "Fixed fixture", now);
+                control.Approve(1, "APPROVE " + control.PlanHash, now);
+                var intent = Domain.Execution.M1RunIntent.Create(project.Id, 1, control.PlanHash, HexId.New(), control, now);
+                context.M1ControlPlans.Add(control);
+                context.M1RunIntents.Add(intent);
+                context.M1RunEvents.Add(Domain.Execution.M1RunEvent.Create(intent, 1, "IntentCreated", now));
                 context.Add(build);
                 context.Add(Domain.Drafts.TaskBuildEvent.Create(build.Id, 1, "TaskScopePrepared", now));
                 context.Add(Domain.Drafts.HtmlArtifact.Create(project.Id, "qwen3.5:4b",
@@ -212,6 +218,9 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
         }
 
         await using var check = await db.Contexts.CreateDbContextAsync(Token);
+        Assert.False(await check.M1RunIntents.AnyAsync(r => r.ProjectId == doomed.Id, Token));
+        Assert.True(await check.M1RunIntents.AnyAsync(r => r.ProjectId == kept.Id, Token));
+        Assert.Empty(await check.M1RunEvents.Where(e => !check.M1RunIntents.Any(r => r.Id == e.RunId)).ToListAsync(Token));
         foreach (var table in ProjectScopedTables(check))
         {
             // Table names come from the EF model, not from input; the project ID is a parameter.
