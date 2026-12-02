@@ -4,10 +4,21 @@ using CodingAssistant.Infrastructure.Storage;
 
 namespace CodingAssistant.Infrastructure.Execution;
 
-/// <summary>Owner-local independent read-only observation. No active removal, persistence,
-/// authorization, result delivery or cleanup fence release. Not registered in production.</summary>
+/// <summary>Owner-local independent observation and confirmation. No active removal,
+/// authorization or result delivery. Not registered in production.</summary>
 internal static class NativeCleanupObservationCoordinator
 {
+    internal static async Task<NativeCleanupReceipt> ConfirmAsync(EfNativeEvaluationLedger ledger,
+        string attemptId, NativeCleanupObservationPins pins, CancellationToken cancellation)
+    {
+        using var lease = await ledger.AcquireNativeOwnerLeaseAsync(cancellation);
+        var request = await ledger.CaptureCleanupRequestAsync(lease, attemptId, cancellation);
+        var observed = await ObserveAsync(ledger, lease, attemptId, pins, cancellation);
+        await ledger.RevalidateCleanupRequestAsync(lease, request, cancellation);
+        RequirePrivateJournalRoot();
+        return await ledger.CommitCleanupConfirmationAsync(lease, request, observed, pins, cancellation);
+    }
+
     internal static async Task<NativeCleanupObservation> ObserveAsync(EfNativeEvaluationLedger ledger,
         NativeOwnerLease lease, string attemptId, NativeCleanupObservationPins pins, CancellationToken cancellation)
     {
@@ -21,8 +32,8 @@ internal static class NativeCleanupObservationCoordinator
         RequirePrivateJournalRoot();
         pins.VerifyFiles();
         var observed = await NativePreviewJob.ObserveCleanupAsync(request, pins, cancellation);
-        // Recheck the durable identity and owner lease after external I/O. The next milestone
-        // must repeat the exact check inside its confirmation transaction before releasing a fence.
+        // Recheck the durable identity and owner lease after external I/O. Confirmation
+        // repeats the exact check inside its write transaction before releasing a fence.
         await ledger.RevalidateCleanupRequestAsync(lease, request, cancellation);
         RequirePrivateJournalRoot();
         pins.VerifyFiles();
