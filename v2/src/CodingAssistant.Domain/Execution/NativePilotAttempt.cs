@@ -37,4 +37,18 @@ public sealed class NativePilotAttempt
 
         CleanupPending = true;
     }
+
+    // The infrastructure confirmation transaction must have independently validated
+    // the receipt before invoking this state transition. The permanent ID remains excluded.
+    public void RecordCleanupConfirmation(NativeDispatchObligation obligation)
+    {
+        obligation.RequireIntact();
+        if (Historical || !CleanupPending || obligation.AttemptId != AttemptId ||
+            obligation.State != NativeDispatchObligationState.Interrupted)
+        {
+            throw new DomainException(ErrorCode.PilotNativeRecoveryIdentityInvalid);
+        }
+
+        CleanupPending = false;
+    }
 }
