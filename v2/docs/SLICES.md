@@ -245,6 +245,8 @@ V5 is about four to five times the size of earlier slices (roughly 9,000 lines o
   | Host | 52 (1 Windows-only skip) |
   | Architecture | 10 |
 
+- **Owner host (Windows, 2026-12-02):** 366 tests, 364 passed, 2 skipped (Unix permission bits; symbolic links need extra rights).
+
   A host test proves provenance through the real invoker, gate and database.
   - Mutation checks: dropping the "source the model saw" condition fails a domain test, and turning off digest observation fails the host test.
 
