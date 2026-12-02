@@ -44,6 +44,9 @@ public static class EngineeringEndpoints
             return Results.Accepted($"/api/projects/{projectId}/engineering-runs/{state.Run.Id}", RunView.From(state));
         });
 
+        api.MapGet("/projects/{projectId}/delivery-evidence", async (string projectId, IDeliveryEvidenceReader reader,
+            CancellationToken cancellation) => Results.Ok(await reader.ReadAsync(ProjectId.Parse(projectId), cancellation)));
+
         api.MapGet("/projects/{projectId}/engineering-runs/latest", async (string projectId, EngineeringService engineering,
             CancellationToken cancellation) =>
             Results.Ok(new
