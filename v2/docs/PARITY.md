@@ -126,9 +126,9 @@ Total: 124 endpoints. Unmapped: 0.
 | V8 | Review | GET | `/api/tasks/{id}/lead-reviews/latest` | `GET /api/projects/{projectId}/lead-reviews/latest` | Staged (durable source/lease-bound lifecycle; owner validation, partial reports, Atlas consultations and collaboration integration pending) |
 | V8 | Review | GET | `/api/tasks/{id}/lead-reviews/{reviewId}` | `GET /api/projects/{projectId}/lead-reviews/{reviewId}` | Staged (durable source/lease-bound lifecycle; owner validation, partial reports, Atlas consultations and collaboration integration pending) |
 | V8 | Review | POST | `/api/tasks/{id}/lead-reviews/{reviewId}/cancel` | `POST /api/projects/{projectId}/lead-reviews/{reviewId}/cancel` | Staged (durable source/lease-bound lifecycle; owner validation, partial reports, Atlas consultations and collaboration integration pending) |
-| V8 | Review | POST | `/api/tasks/{id}/qa-reviews` |  | Not started |
-| V8 | Review | GET | `/api/tasks/{id}/qa-reviews/latest` |  | Not started |
-| V8 | Review | GET | `/api/tasks/{id}/qa-reviews/{reviewId}` |  | Not started |
-| V8 | Review | POST | `/api/tasks/{id}/qa-reviews/{reviewId}/cancel` |  | Not started |
+| V8 | Review | POST | `/api/tasks/{id}/qa-reviews` | `POST /api/projects/{projectId}/qa-reviews` | Staged (shared role-isolated durable workflow; owner validation, incremental reports, Atlas, skills and collaboration parity pending) |
+| V8 | Review | GET | `/api/tasks/{id}/qa-reviews/latest` | `GET /api/projects/{projectId}/qa-reviews/latest` | Staged (shared role-isolated durable workflow; owner validation, incremental reports, Atlas, skills and collaboration parity pending) |
+| V8 | Review | GET | `/api/tasks/{id}/qa-reviews/{reviewId}` | `GET /api/projects/{projectId}/qa-reviews/{reviewId}` | Staged (shared role-isolated durable workflow; owner validation, incremental reports, Atlas, skills and collaboration parity pending) |
+| V8 | Review | POST | `/api/tasks/{id}/qa-reviews/{reviewId}/cancel` | `POST /api/projects/{projectId}/qa-reviews/{reviewId}/cancel` | Staged (shared role-isolated durable workflow; owner validation, incremental reports, Atlas, skills and collaboration parity pending) |
 
 Pilot execution (`pilot_*` tables, Windows Docker job, native cleanup) and evaluation authorization have no direct HTTP routes in v1; they are reached through the execution and verification flows above and are ported in **V7**.
