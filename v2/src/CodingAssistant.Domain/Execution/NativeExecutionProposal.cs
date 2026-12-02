@@ -21,6 +21,12 @@ public sealed class NativeExecutionProposal
         (NativeEvaluationProposalState.Proposed, NativeEvaluationProposalState.Interrupted),
     ]);
 
+    private NativeExecutionProposal()
+    {
+        Id = ReviewId = RequestId = AuthorizationSha256 = "";
+        Identity = null!;
+    }
+
     private NativeExecutionProposal(NativeEvaluationReview review, string requestId, DateTimeOffset now)
     {
         Id = HexId.New();
@@ -28,23 +34,25 @@ public sealed class NativeExecutionProposal
         Identity = review.Identity;
         RequestId = requestId;
         CreatedUtc = UpdatedUtc = now;
-        AuthorizationSha256 = CanonicalJson.Hash(new
-        {
-            schemaVersion = 1,
-            kind = "native-evaluation-proposal-only",
-            Id,
-            ReviewId,
-            RequestId,
-            Identity,
-        }).Value;
+        AuthorizationSha256 = ComputeAuthorization();
     }
 
-    public string Id { get; }
-    public string ReviewId { get; }
-    public string RequestId { get; }
-    public NativeEvaluationIdentity Identity { get; }
-    public string AuthorizationSha256 { get; }
-    public DateTimeOffset CreatedUtc { get; }
+    private string ComputeAuthorization() => CanonicalJson.Hash(new
+    {
+        schemaVersion = 1,
+        kind = "native-evaluation-proposal-only",
+        Id,
+        ReviewId,
+        RequestId,
+        Identity,
+    }).Value;
+
+    public string Id { get; private set; }
+    public string ReviewId { get; private set; }
+    public string RequestId { get; private set; }
+    public NativeEvaluationIdentity Identity { get; private set; }
+    public string AuthorizationSha256 { get; private set; }
+    public DateTimeOffset CreatedUtc { get; private set; }
     public DateTimeOffset UpdatedUtc { get; private set; }
     public NativeEvaluationProposalState State { get; private set; } = NativeEvaluationProposalState.Proposed;
     public bool ExecutionEnabled => false;
@@ -60,12 +68,14 @@ public sealed class NativeExecutionProposal
     }
 
     public bool Matches(NativeEvaluationReview review, NativeEvaluationIdentity? current, string requestId) =>
-        review.Id == ReviewId && review.Identity == Identity && current == Identity && RequestId == requestId;
+        review.Id == ReviewId && review.Identity == Identity && current == Identity && RequestId == requestId &&
+        AuthorizationSha256 == ComputeAuthorization();
 
     public void RequireCurrent(NativeEvaluationReview? review, NativeEvaluationIdentity? current)
     {
         if (State != NativeEvaluationProposalState.Proposed || review is null || review.Id != ReviewId ||
-            review.State != NativeEvaluationReviewState.Reviewed || review.Identity != Identity || current != Identity)
+            review.State != NativeEvaluationReviewState.Reviewed || review.Identity != Identity || current != Identity ||
+            AuthorizationSha256 != ComputeAuthorization())
         {
             throw new DomainException(ErrorCode.EvaluationExecutionProposalNotCurrent);
         }

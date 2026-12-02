@@ -20,18 +20,30 @@ public sealed class NativeEvaluationReview
         (NativeEvaluationReviewState.Previewed, NativeEvaluationReviewState.Interrupted),
     ]);
 
+    private NativeEvaluationReview()
+    {
+        Id = RunId = RequestId = IdentitySha256 = "";
+        Identity = null!;
+    }
+
     private NativeEvaluationReview(NativeEvaluationIdentity identity, string requestId, DateTimeOffset now)
     {
         Id = HexId.New();
         Identity = identity;
+        ProjectId = new ProjectId(identity.ProjectId);
+        RunId = identity.RunId;
+        IdentitySha256 = CanonicalJson.Hash(identity).Value;
         RequestId = requestId;
         CreatedUtc = UpdatedUtc = now;
     }
 
-    public string Id { get; }
-    public NativeEvaluationIdentity Identity { get; }
-    public string RequestId { get; }
-    public DateTimeOffset CreatedUtc { get; }
+    public string Id { get; private set; }
+    public ProjectId ProjectId { get; private set; }
+    public string RunId { get; private set; }
+    public NativeEvaluationIdentity Identity { get; private set; }
+    public string IdentitySha256 { get; private set; }
+    public string RequestId { get; private set; }
+    public DateTimeOffset CreatedUtc { get; private set; }
     public DateTimeOffset UpdatedUtc { get; private set; }
     public NativeEvaluationReviewState State { get; private set; } = NativeEvaluationReviewState.Previewed;
 
@@ -48,7 +60,7 @@ public sealed class NativeEvaluationReview
     }
 
     public bool Matches(NativeEvaluationIdentity? current, string requestId) =>
-        Identity == current && RequestId == requestId;
+        Identity == current && RequestId == requestId && StoredIdentityMatches();
 
     public void Acknowledge(NativeEvaluationIdentity? current, string? confirmation, DateTimeOffset now)
     {
@@ -78,13 +90,17 @@ public sealed class NativeEvaluationReview
 
     private void RequireCurrent(NativeEvaluationIdentity? current)
     {
-        if (current is null || current != Identity)
+        if (current is null || current != Identity || !StoredIdentityMatches())
         {
             throw new DomainException(ErrorCode.SourceScopeChanged);
         }
 
         current.RequireValid();
     }
+
+    private bool StoredIdentityMatches() =>
+        Identity is not null && Identity.ProjectId == ProjectId.Value && Identity.RunId == RunId &&
+        IdentitySha256 == CanonicalJson.Hash(Identity).Value;
 
     public void Cancel(DateTimeOffset now)
     {
