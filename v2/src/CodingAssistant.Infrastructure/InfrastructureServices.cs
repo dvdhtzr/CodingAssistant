@@ -43,6 +43,7 @@ public static class InfrastructureServices
         services.AddSingleton<IDelegationStore, EfDelegationStore>();
         services.AddSingleton<IEngineeringStore, EfEngineeringStore>();
         services.AddSingleton<ILeadReviewStore, EfLeadReviewStore>();
+        services.AddSingleton<IRepairProposalStore, EfRepairProposalStore>();
         services.AddSingleton<IEngineeringVerificationReader, EfEngineeringVerificationReader>();
         services.AddSingleton<IAtlasImportStore, EfAtlasImportStore>();
         services.AddSingleton<IDraftStore, EfDraftStore>();
