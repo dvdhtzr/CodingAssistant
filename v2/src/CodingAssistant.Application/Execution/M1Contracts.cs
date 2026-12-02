@@ -46,6 +46,9 @@ public sealed record M1RunReceipt(string RunId, long Sequence, string Kind, stri
 
 public sealed record M1RunEventPage(IReadOnlyList<M1RunReceipt> Events, long NextCursor);
 
+public sealed record M1ResultView(string RunId, string PlanHash, string State, bool Available, JsonElement? Result,
+    bool ExecutionEnabled, bool RecoveryRequired);
+
 public sealed record M1HostPreview(JsonElement Plan, string Hash);
 
 /// <summary>Host-owned, model-free preview acquisition. No HTTP body can supply this value.</summary>
@@ -78,4 +81,10 @@ public interface IM1IntentStore
     Task<M1RunEventPage> ReadEventsAsync(string id, long after, int limit, CancellationToken cancellation);
 
     Task StartClosedAsync(string id, CancellationToken cancellation);
+
+    Task<M1ResultView> GetResultAsync(string id, CancellationToken cancellation);
+
+    Task RecoverClosedAsync(string id, CancellationToken cancellation);
+
+    Task RecoverInterruptedAsync(DateTimeOffset now, CancellationToken cancellation);
 }

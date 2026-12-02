@@ -25,7 +25,8 @@ public sealed class M1RunEvent
             ("ExecutionPlanPrepared", M1RunState.Previewed) or
             ("ExecutionAuthorized", M1RunState.Authorized) or
             ("IntentCancelled", M1RunState.Cancelled) or
-            ("ExecutionCancelled", M1RunState.Cancelled)))
+            ("ExecutionCancelled", M1RunState.Cancelled) or
+            ("ExecutionRecoveryBlocked", M1RunState.RecoveryBlocked)))
         {
             throw new DomainException(ErrorCode.InvalidInput);
         }

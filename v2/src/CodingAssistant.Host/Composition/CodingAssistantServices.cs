@@ -80,6 +80,7 @@ public static class CodingAssistantServices
         await app.Services.GetRequiredService<JobRunner>().RecoverAsync(cancellation);
         await app.Services.GetRequiredService<InferenceGate>().RecoverAsync(cancellation);
         await app.Services.GetRequiredService<EngineeringService>().RecoverAsync(cancellation);
+        await app.Services.GetRequiredService<M1IntentService>().RecoverInterruptedAsync(cancellation);
         await app.Services.GetRequiredService<ISourceSmokeEvidenceStore>().RecoverAsync(cancellation);
         await EfNativeEvaluationLedger.RecoverAsync(contexts, app.Services.GetRequiredService<TimeProvider>(), cancellation);
         await app.Services.GetRequiredService<Application.Drafts.DraftService>().RecoverAsync(cancellation);

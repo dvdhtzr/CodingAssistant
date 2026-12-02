@@ -209,6 +209,19 @@ public sealed class M1RunIntent
         return true;
     }
 
+    /// <summary>Startup reconciliation never resumes execution or certifies cleanup.</summary>
+    public bool MarkRecoveryBlocked(DateTimeOffset now)
+    {
+        if (State is not (M1RunState.Starting or M1RunState.Running or M1RunState.Cancelling))
+        {
+            return false;
+        }
+
+        State = Transitions.Move(State, M1RunState.RecoveryBlocked);
+        UpdatedUtc = now;
+        return true;
+    }
+
     private void RequireCurrent(M1ControlPlan? latest)
     {
         if (latest is null || latest.ProjectId != ProjectId || latest.Version != PlanVersion ||

@@ -55,6 +55,15 @@ public static class M1ExecutionEndpoints
             return Results.Ok(await service.GetExecutionAsync(runId, cancellation));
         });
 
+        api.MapGet(run + "/result", async (string runId, M1IntentService service, CancellationToken cancellation) =>
+            Results.Ok(await service.GetResultAsync(runId, cancellation)));
+
+        api.MapPost(run + "/execution-recover", async (string runId, M1IntentService service, CancellationToken cancellation) =>
+        {
+            await service.RecoverAsync(runId, cancellation);
+            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        });
+
         api.MapPost(run + "/start", async (string runId, M1IntentService service, CancellationToken cancellation) =>
         {
             await service.StartAsync(runId, cancellation);
