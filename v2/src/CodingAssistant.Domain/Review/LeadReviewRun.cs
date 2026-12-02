@@ -74,9 +74,18 @@ public sealed class LeadReviewRun
 
         return new LeadReviewRun
         {
-            Id = job.Id, ProjectId = project, RunId = binding.RunId, Model = binding.Model, ModelDigest = binding.ModelDigest,
-            SourceSha256 = binding.SourceSha256, PlanSha256 = binding.PlanSha256, LineageSha256 = binding.LineageSha256,
-            BindingSha256 = binding.Digest(), State = LeadReviewState.Running, CreatedUtc = now, UpdatedUtc = now,
+            Id = job.Id,
+            ProjectId = project,
+            RunId = binding.RunId,
+            Model = binding.Model,
+            ModelDigest = binding.ModelDigest,
+            SourceSha256 = binding.SourceSha256,
+            PlanSha256 = binding.PlanSha256,
+            LineageSha256 = binding.LineageSha256,
+            BindingSha256 = binding.Digest(),
+            State = LeadReviewState.Running,
+            CreatedUtc = now,
+            UpdatedUtc = now,
         };
     }
 
@@ -107,7 +116,9 @@ public sealed class LeadReviewRun
 
             _ = LeadReviewContract.Parse(JsonSerializer.Serialize(new
             {
-                report.Assessment.Disposition, report.Assessment.Summary, report.Assessment.Findings,
+                report.Assessment.Disposition,
+                report.Assessment.Summary,
+                report.Assessment.Findings,
             }), file);
         }
 
