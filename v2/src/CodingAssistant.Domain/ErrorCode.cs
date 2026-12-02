@@ -138,6 +138,8 @@ public sealed record ErrorCode(string Code, ErrorCategory Category)
     public static readonly ErrorCode PilotAdmissionAttemptReused = new("PILOT_ADMISSION_ATTEMPT_REUSED", ErrorCategory.Conflict);
     public static readonly ErrorCode PilotNativeCleanupPending = new("PILOT_NATIVE_CLEANUP_PENDING", ErrorCategory.Conflict);
     public static readonly ErrorCode PilotNativeRecoveryIdentityInvalid = new("PILOT_NATIVE_RECOVERY_IDENTITY_INVALID", ErrorCategory.Conflict);
+    public static readonly ErrorCode PilotNativeOwnerLeaseUnavailable = new("PILOT_NATIVE_OWNER_LEASE_UNAVAILABLE", ErrorCategory.Unavailable);
+    public static readonly ErrorCode PilotNativeOwnerDirectoryInvalid = new("PILOT_NATIVE_OWNER_DIRECTORY_INVALID", ErrorCategory.Conflict);
     public static readonly ErrorCode PilotTransportResponseInvalid = new("PILOT_TRANSPORT_RESPONSE_INVALID", ErrorCategory.Provider);
     public static readonly ErrorCode PilotAdmissionNotCurrent = new("PILOT_ADMISSION_NOT_CURRENT", ErrorCategory.Conflict);
     public static readonly ErrorCode PilotAdmissionConfirmationRequired = new("PILOT_ADMISSION_CONFIRMATION_REQUIRED", ErrorCategory.Conflict);

@@ -25,6 +25,26 @@ internal static class PilotNativePreviewCoordinator
             throw new DomainException(ErrorCode.PilotLocalWindowsOnly);
         }
 
+        using var lease = await ledger.AcquireNativeOwnerLeaseAsync(cancellation);
+        var reader = await CapturePreparedEvidenceAsync(ledger, lease, projectId, proposalId, attemptId, pins,
+            trustedReceiptName, cancellation);
+        return await ledger.PrepareAdmissionAsync(projectId, proposalId, requestId, attemptId, reader, cancellation);
+    }
+
+    // A future qualified owner must retain the same lease through fresh evidence capture,
+    // claim commit, launch and cleanup. This method only reconstructs read-only evidence.
+    internal static async Task<INativePilotEvidenceReader> CapturePreparedEvidenceAsync(EfNativeEvaluationLedger ledger,
+        NativeOwnerLease lease, ProjectId projectId, string proposalId, string attemptId, PilotInspectorBinding pins,
+        string trustedReceiptName, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        _ = HexId.Require(attemptId);
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new DomainException(ErrorCode.PilotLocalWindowsOnly);
+        }
+
+        await ledger.RequireNativeOwnerLeaseAsync(lease, cancellation);
         // Refuse environment overrides before either external read-only operation.
         var inherited = new System.Diagnostics.ProcessStartInfo(pins.NodeExecutable).Environment;
         _ = PilotPreviewEnvironment.Build(inherited, pins.NodeSha256, pins.DockerExecutable, pins.DockerSha256);
@@ -37,19 +57,20 @@ internal static class PilotNativePreviewCoordinator
         var preview = request.Complete(raw, current, observed);
         cancellation.ThrowIfCancellationRequested();
 
-        var reader = new PreparedEvidence(request, current, observed, preview);
-        return await ledger.PrepareAdmissionAsync(projectId, proposalId, requestId, attemptId, reader, cancellation);
+        await ledger.RequireNativeOwnerLeaseAsync(lease, cancellation);
+        return new PreparedEvidence(lease, request, current, observed, preview);
     }
 
     // No subprocess, network or nested database context is invoked by the evidence reader.
     // This reader is exact to one prepared proposal/attempt; the ledger does not accept a stale snapshot.
-    private sealed class PreparedEvidence(PilotTransportRequest request, NativeTransportSnapshot snapshot,
+    private sealed class PreparedEvidence(NativeOwnerLease lease, PilotTransportRequest request, NativeTransportSnapshot snapshot,
         PilotHistoricalInspection history, PilotTransportPreview preview) : INativePilotEvidenceReader
     {
         public Task<NativePilotEvidence?> ReadAsync(AppDbContext context, string proposalId, string attemptId,
             CancellationToken cancellation)
         {
             cancellation.ThrowIfCancellationRequested();
+            lease.RequireFor(context);
             if (context.Database.CurrentTransaction is null || proposalId != snapshot.ProposalId ||
                 attemptId != request.Selection.AttemptId)
             {

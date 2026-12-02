@@ -1,3 +1,4 @@
+using System.Text.Json;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Execution;
 using CodingAssistant.Domain.Primitives;
@@ -82,7 +83,7 @@ public sealed partial class EfNativeEvaluationLedger
     }
 
     private sealed record CapturedAdmission(PilotConsentPreview Consent, PilotTransportPreview Transport,
-        IReadOnlySet<string> HistoricalAttempts);
+        IReadOnlySet<string> HistoricalAttempts, JsonElement HistoricalSummary);
 
     private async Task<CapturedAdmission> ReadAdmissionAsync(AppDbContext context, NativeExecutionProposal proposal,
         NativeEvaluationReview review, string attemptId, INativePilotEvidenceReader pilotEvidence, CancellationToken cancellation)
@@ -115,7 +116,7 @@ public sealed partial class EfNativeEvaluationLedger
             evidence.HistoricalBindingSha256, historical.GetProperty("jobIoEvidenceSha256").GetString()!,
             current.LineageSha256, current.ReviewSha256, current.ProfileSha256);
         var consent = PilotConsentPreview.Prepare(binding, selection, transport, historical);
-        return new CapturedAdmission(consent, transport, PilotHistoricalAttempts.ReadIds(historical));
+        return new CapturedAdmission(consent, transport, PilotHistoricalAttempts.ReadIds(historical), historical.Clone());
     }
 
     private static async Task ExcludeHistoryAsync(AppDbContext context, IReadOnlySet<string> history, CancellationToken cancellation)
