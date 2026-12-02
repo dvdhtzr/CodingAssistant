@@ -11,7 +11,7 @@ v2 lives in `v2/` on `main` (since 2026-12-02; started from `a42ea0b`). Design: 
 | V4 Delegation | Done; owner-host green (2026-12-02) | #259 | — | 301 tests; see "V4 summary"; 41 of 124 endpoints ported or replaced |
 | V5 Engineering & Code Atlas | Done; all four PRs owner-host green | V5a: #260; V5b-1: #261; V5b-2: #262; V5c: #263 | Code Atlas: 173 of 242 check sites unchanged, plus 30 import checks | Landed as four PRs; see "V5 plan" |
 | V6 Drafts & Previews | Done; both PRs merged, owner-host tests and V6b EF check green | V6a: #264; V6b: #265 | | 76 of 124 endpoints implemented or replaced |
-| V7 Execution | In progress: V7a-0/1 merged; V7a-2 durable control plane authored, validation pending | V7a-0: #266; V7a-1: #267 | | [Negative-first checklist](V7_NEGATIVE_TESTS.md); 83/124 implemented or replaced, 5 additional execution routes staged |
+| V7 Execution | In progress: V7a-0/1 merged; V7a-2 owner-host validation green, merge authorized | V7a-0: #266; V7a-1: #267; V7a-2: #268 | | [Negative-first checklist](V7_NEGATIVE_TESTS.md); 83/124 implemented or replaced, 5 additional execution routes staged |
 | V8 Review, Repair, Collaboration | Blocked | | | Waits for #238–#243 to merge or close |
 | V9 Frontend | Not started | | | |
 | V10 Cutover | Not started | | | Owner authorization required |
@@ -325,12 +325,12 @@ V5 is about four to five times the size of earlier slices (roughly 9,000 lines o
 
 ## V7a-2 — M1 durable control plane
 
-- Test-first HTTP cases committed at `50d9c00`, followed by transactional Application/Infrastructure/Host wiring (`596291e`), schema (`7f8a2c1`), and stale-preview/FK negatives and separate cancellation routes (`8f3f954`). Six new model-free host tests; expected total 476, not observed. Existing cascade test expanded.
+- Test-first HTTP cases committed at `50d9c00`, followed by transactional Application/Infrastructure/Host wiring (`596291e`), schema (`7f8a2c1`), and stale-preview/FK negatives and separate cancellation routes (`8f3f954`). Six new model-free host tests; expected total 476. Owner reported all green on the requested Windows format/build/test and EF consistency validation (2026-12-02); exact counts, timings and command output not separately supplied. Existing cascade test expanded.
 - Separate versioned control plans, run intents and event rows, with a project-to-plan-to-run-to-event cascade, global unique request ID, checked enum states, plan-version foreign key and optimistic concurrency tokens. All mutations recheck current authority inside a SQLite transaction. Matching intent request replay returns the same saved record even when cancelled/stale; reusing it for another binding is rejected. Cursor replay remains durable.
 - Twelve authenticated routes mapped: seven control-plan/intent routes ported or replaced pending validation; five executable-preview, authorization, pre-start cancellation and closed start routes staged. The production preview source always refuses; a test-only source exercises exact preview and authorization. No client-supplied executable preview, model/process, adapter or dispatch. Start validates intent/approval then refuses; missing or invalid authorization can produce 404/409 before the 503 gate (v1 disabled coordinator returned 503 earlier). This difference is explicit and the five staged routes are not counted as full parity.
 - Plain intent cancellation is distinct from cancelling an executable preview; no active execution cancellation or reconciliation implemented. No automatic replay or start is wired. No live process restart or runtime fingerprint acquisition claimed.
 - Migration `20261202133000_V7a2M1Intents` and EF snapshot/designer manually authored from established schema conventions, not generated with EF tools. Local format/build/full tests and `dotnet ef migrations has-pending-model-changes --project src/CodingAssistant.Infrastructure --startup-project src/CodingAssistant.Infrastructure` required before acceptance. No SDK here.
-- Next: owner-host validation and explicit merge authorization. Then continue V7 negative-first exact source scope and lineage (including CaptureDigest), source smoke consent/result tests, binder, durable runtime and evidence. Mutation checks remain mandatory before adapter behavior; V8 remains blocked by #238–#243. No execution enablement or v1 cutover authorized.
+- Next: owner-authorized merge, then continue V7 negative-first exact source scope and lineage (including CaptureDigest), source smoke consent/result tests, binder, durable runtime and evidence. Mutation checks remain mandatory before adapter behavior; V8 remains blocked by #238–#243. No execution enablement or v1 cutover authorized.
 
 ## v1 changes to port
 
