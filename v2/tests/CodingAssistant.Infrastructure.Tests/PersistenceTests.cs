@@ -171,7 +171,7 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
                 context.AgentRoleModels.Add(AgentRoleModel.Choose(project.Id, AgentRole.TechnicalLead, "qwen2.5-coder:14b", now));
                 context.InferenceLeases.Add(InferenceLease.Start(project.Id, AgentRole.TechnicalLead, "ref", null,
                     "qwen2.5-coder:14b", now));
-                var interview = PlanningScenario.ApprovedInterview(project.Id, now);
+                var interview = PlanningScenario.ApprovedInterview(project.Id, now, Domain.Drafts.TaskAgentContract.QualifiedModel);
                 context.AddRange(interview.Added);
                 var planning = new PlanningState(project.Id, interview.ApprovedSpecification, [], []);
                 var plan = PlanningScenario.ApprovedPlan(planning, now);
@@ -188,8 +188,11 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
                     "SYNTAX_ONLY", 1, 0, "{}", now);
                 context.Add(import);
                 var spec = planning.Specification!;
-                var draft = Domain.Drafts.ProjectDraftState.Admit(planning, spec.Version, spec.Sha256, planning.Architecture.Sha256, now);
+                var draft = TaskBuildScenario.Completed(new PlanningState(project.Id, spec, [], []), now, "App.csproj", "Program.cs");
                 context.AddRange(draft.Added);
+                var build = Domain.Drafts.TaskBuild.Prepare(project.Id, HexId.New(), Domain.Drafts.TaskAgentContract.Preview(project, draft), now);
+                context.Add(build);
+                context.Add(Domain.Drafts.TaskBuildEvent.Create(build.Id, 1, "TaskScopePrepared", now));
                 context.Add(Domain.Drafts.HtmlArtifact.Create(project.Id, "qwen3.5:4b",
                     "<!doctype html><html><body><h1>Notes</h1></body></html>", now));
                 context.Add(Domain.Atlas.AtlasImportFile.Create(import.Id, "Sample/Order.cs", Sha256Hex.Of("x").Value, "x"));

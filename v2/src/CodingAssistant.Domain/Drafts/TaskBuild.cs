@@ -132,7 +132,7 @@ public sealed class TaskBuildEvent
     public DateTimeOffset CreatedUtc { get; private set; }
 
     public static TaskBuildEvent Create(string buildId, int sequence, string kind, DateTimeOffset now) =>
-        sequence > 0 && kind is "TaskScopePrepared" or "TaskScopeAcknowledged" or "TaskScopeCancelled"
+        sequence > 0 && (kind is "TaskScopePrepared" or "TaskScopeAcknowledged" or "TaskScopeCancelled")
             ? new() { BuildId = HexId.Require(buildId), Sequence = sequence, Kind = kind, CreatedUtc = now }
             : throw new DomainException(ErrorCode.InvalidState);
 }
