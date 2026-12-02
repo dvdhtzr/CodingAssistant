@@ -167,6 +167,37 @@ public sealed class SkillService(IProjectStore projects, ISkillStore store, Time
         await store.FinishAsync(admitted.Use, CancellationToken.None);
     }
 
+    /// <summary>
+    /// Runs <paramref name="call"/> with the named skill's instructions when one is requested, or with
+    /// null otherwise. The use is admitted before the call and finished afterwards, either way.
+    /// </summary>
+    public async Task<T> RunAsync<T>(ProjectId projectId, SkillUseRequest? request, string skillName, AgentRole role,
+        string operation, Func<Sha256Hex> context, string model, Func<string?, Task<T>> call, CancellationToken cancellation)
+    {
+        if (request is null)
+        {
+            return await call(null);
+        }
+
+        if (request.Name != skillName)
+        {
+            throw new DomainException(ErrorCode.SkillScopeDenied);
+        }
+
+        var admitted = await AdmitAsync(projectId, request, role, operation, context(), model, cancellation);
+        try
+        {
+            var result = await call(admitted.Instructions);
+            await FinishAsync(admitted, returned: true);
+            return result;
+        }
+        catch
+        {
+            await FinishAsync(admitted, returned: false);
+            throw;
+        }
+    }
+
     private static ProjectSkillReview View(ProjectId projectId, SkillCatalogEntry skill,
         IReadOnlyList<SkillReviewEvent> allHistory)
     {

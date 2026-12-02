@@ -405,6 +405,162 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CodingAssistant.Domain.Planning.ArchitectureDecision", b =>
+                {
+                    b.Property<string>("ProjectId")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("project_id");
+
+                    b.Property<string>("Topic")
+                        .HasMaxLength(48)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("topic");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("revision");
+
+                    b.Property<string>("OptionsJson")
+                        .IsRequired()
+                        .HasMaxLength(16000)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("options_json");
+
+                    b.Property<string>("ProposalSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("proposal_sha256");
+
+                    b.Property<string>("ProposedUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("proposed_utc");
+
+                    b.Property<string>("Rationale")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("rationale");
+
+                    b.Property<string>("RecommendedOptionId")
+                        .IsRequired()
+                        .HasMaxLength(48)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("recommended_option_id");
+
+                    b.Property<string>("ReviewedUtc")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("reviewed_utc");
+
+                    b.Property<string>("SelectedOptionId")
+                        .HasMaxLength(48)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("selected_option_id");
+
+                    b.Property<string>("SpecificationSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("specification_sha256");
+
+                    b.Property<int>("SpecificationVersion")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("specification_version");
+
+                    b.Property<string>("Status")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("status");
+
+                    b.HasKey("ProjectId", "Topic", "Revision");
+
+                    b.ToTable("architecture_decisions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_architecture_decisions_revision", "revision > 0");
+
+                            t.HasCheckConstraint("ck_architecture_decisions_specification_version", "specification_version > 0");
+
+                            t.HasCheckConstraint("ck_architecture_decisions_status", "status IN ('Proposed','Approved','Deferred','Superseded')");
+                        });
+                });
+
+            modelBuilder.Entity("CodingAssistant.Domain.Planning.ImplementationPlan", b =>
+                {
+                    b.Property<string>("ProjectId")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("project_id");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("revision");
+
+                    b.Property<string>("ApprovedUtc")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("approved_utc");
+
+                    b.Property<string>("ArchitectureSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("architecture_sha256");
+
+                    b.Property<string>("CreatedUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_utc");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("model");
+
+                    b.Property<string>("OutlineJson")
+                        .IsRequired()
+                        .HasMaxLength(32000)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("outline_json");
+
+                    b.Property<string>("PlanSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("plan_sha256");
+
+                    b.Property<string>("SpecificationSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("specification_sha256");
+
+                    b.Property<int>("SpecificationVersion")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("specification_version");
+
+                    b.Property<string>("Status")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("status");
+
+                    b.HasKey("ProjectId", "Revision");
+
+                    b.ToTable("implementation_plans", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_implementation_plans_revision", "revision > 0");
+
+                            t.HasCheckConstraint("ck_implementation_plans_specification_version", "specification_version > 0");
+
+                            t.HasCheckConstraint("ck_implementation_plans_status", "status IN ('Proposed','Approved','Superseded')");
+                        });
+                });
+
             modelBuilder.Entity("CodingAssistant.Domain.Projects.Project", b =>
                 {
                     b.Property<string>("Id")
@@ -665,6 +821,24 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("ProjectId")
                         .OnDelete(DeleteBehavior.Cascade);
+                });
+
+            modelBuilder.Entity("CodingAssistant.Domain.Planning.ArchitectureDecision", b =>
+                {
+                    b.HasOne("CodingAssistant.Domain.Projects.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CodingAssistant.Domain.Planning.ImplementationPlan", b =>
+                {
+                    b.HasOne("CodingAssistant.Domain.Projects.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("CodingAssistant.Domain.Skills.SkillReviewEvent", b =>

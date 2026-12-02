@@ -1,9 +1,11 @@
 using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Discovery;
+using CodingAssistant.Application.Planning;
 using CodingAssistant.Application.Skills;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Discovery;
+using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Skills;
 
@@ -70,22 +72,47 @@ public static class DiscoveryEndpoints
             ApproveSpecificationRequest request, DiscoveryService discovery, CancellationToken cancellation) =>
             Results.Ok(InterviewView.From(await discovery.ApproveAsync(ProjectId.Parse(projectId), request, cancellation))));
 
-        api.MapGet("/projects/{projectId}/handoffs", async (string projectId, DiscoveryService discovery,
+        api.MapGet("/projects/{projectId}/handoffs", async (string projectId, PlanningService planning,
             IActivityReader activity, CancellationToken cancellation) =>
         {
             var id = ProjectId.Parse(projectId);
-            var approved = (await discovery.ReadAsync(id, cancellation)).ApprovedSpecification;
+            var current = CurrentHandoffs(await planning.ReadAsync(id, cancellation));
             var events = await activity.ReadKindsAsync(id, ActivityCatalog.HandoffKinds, 500, cancellation);
             return Results.Ok(new
             {
                 handoffs = events.Select(e => new HandoffView(e.Sequence, e.Kind, e.Label, e.Actor.ToString(),
                     e.ToActor?.ToString(), e.ReferenceId, e.ReferenceSequence, e.Model,
-                    e.Kind == "SpecificationHandoff" && approved is not null && e.ReferenceId == approved.Sha256,
-                    e.CreatedUtc)),
+                    current.Contains((e.Kind, e.ReferenceId)), e.CreatedUtc)),
             });
         });
 
         return api.MapSkillEndpoints();
+    }
+
+    /// <summary>The handoffs whose subject is still in force: the approved specification, current proposals and plan.</summary>
+    private static HashSet<(string Kind, string? ReferenceId)> CurrentHandoffs(PlanningState state)
+    {
+        var current = new HashSet<(string, string?)>();
+        if (state.Specification is { Status: SpecificationStatus.Approved } approved)
+        {
+            current.Add(("SpecificationHandoff", approved.Sha256));
+        }
+
+        foreach (var decision in state.LatestDecisions.Where(d => state.IsCurrent(d) && d.Status != ArchitectureDecisionStatus.Superseded))
+        {
+            current.Add(("ArchitectureProposalSaved", decision.ProposalSha256));
+        }
+
+        if (state.LatestPlan is { } plan && state.IsCurrent(plan))
+        {
+            current.Add(("PlanProposed", plan.PlanSha256));
+            if (plan.Status == ImplementationPlanStatus.Approved)
+            {
+                current.Add(("PlanApproved", plan.PlanSha256));
+            }
+        }
+
+        return current;
     }
 
     private static RouteGroupBuilder MapSkillEndpoints(this RouteGroupBuilder api)

@@ -46,7 +46,8 @@ internal sealed class EfInterviewStore(IDbContextFactory<AppDbContext> contexts)
         return result;
     }
 
-    private static async Task<Interview> LoadAsync(AppDbContext context, ProjectId projectId, CancellationToken cancellation)
+    /// <summary>The interview module's own query, reused by modules that check the specification in their transaction.</summary>
+    internal static async Task<Interview> LoadAsync(AppDbContext context, ProjectId projectId, CancellationToken cancellation)
     {
         var session = await context.InterviewSessions.SingleOrDefaultAsync(s => s.ProjectId == projectId, cancellation);
         var messages = await context.InterviewMessages.Where(m => m.ProjectId == projectId).ToListAsync(cancellation);

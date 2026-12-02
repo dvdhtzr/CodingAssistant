@@ -1,6 +1,7 @@
 using CodingAssistant.Application.Discovery;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
+using CodingAssistant.Application.Planning;
 using CodingAssistant.Application.Projects;
 using CodingAssistant.Application.Skills;
 using Microsoft.Extensions.DependencyInjection;
@@ -29,6 +30,7 @@ public static class ApplicationServices
         services.AddSingleton<SkillService>();
         services.AddSingleton<DiscoveryService>();
         services.AddSingleton<IInheritedModelSource, DiscoveryInheritedModels>();
+        services.AddSingleton<PlanningService>();
         return services;
     }
 }
