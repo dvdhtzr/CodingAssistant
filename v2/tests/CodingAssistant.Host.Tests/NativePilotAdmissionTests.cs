@@ -265,8 +265,9 @@ public sealed partial class VerificationScopeTests
         try
         {
             await other.Ledger.RecoverAsync(Token);
+            var afterRestart = await PilotLedgerAsync();
             Assert.Equal(ErrorCode.PilotNativeCleanupPending, (await Assert.ThrowsAsync<DomainException>(() =>
-                other.Ledger.PrepareAdmissionAsync(other.Project, other.Proposal.Id, HexId.New(), HexId.New(), other.Evidence, Token))).Error);
+                afterRestart.Ledger.PrepareAdmissionAsync(afterRestart.Project, afterRestart.Proposal.Id, HexId.New(), HexId.New(), afterRestart.Evidence, Token))).Error);
             await using var context = await factory.CreateDbContextAsync(Token);
             Assert.True((await context.NativePilotAttempts.SingleAsync(a => a.AttemptId == attempt, Token)).CleanupPending);
         }
