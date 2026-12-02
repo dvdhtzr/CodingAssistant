@@ -42,6 +42,7 @@ internal sealed class NativeCleanupObservationPins
     internal string DockerExecutable { get; }
     internal string DockerSha256 { get; }
     internal string Script => Path.Combine(_root, NativeCleanupObservationRequest.ScriptPath);
+    internal string ActiveRecoveryScript => Path.Combine(_root, NativeActiveCleanupRequest.ScriptPath);
     internal string BindingSha256 { get; }
 
     internal static NativeCleanupObservationPins Prepare(string root, string node, string nodeHash,
