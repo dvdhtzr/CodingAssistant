@@ -438,7 +438,8 @@ public sealed class PilotInspectorBindingTests : IDisposable
         var marker = Path.Combine(_root.FullName, "native-preview-ready.json");
         var script = "import fs from 'node:fs'; import {spawn} from 'node:child_process'; fs.readFileSync(0); " +
             "const child=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore',windowsHide:true}); " +
-            "fs.writeFileSync(" + JsonSerializer.Serialize(marker) + ",JSON.stringify([process.pid,child.pid])); " +
+            "fs.writeFileSync(" + JsonSerializer.Serialize(marker + ".tmp") + ",JSON.stringify([process.pid,child.pid])); " +
+            "fs.renameSync(" + JsonSerializer.Serialize(marker + ".tmp") + "," + JsonSerializer.Serialize(marker) + "); " +
             "setInterval(()=>{},1000);";
         var request = NativeControlRequest(script);
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
