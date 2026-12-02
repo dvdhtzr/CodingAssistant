@@ -55,6 +55,14 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<AtlasLedgerEntry> AtlasLedger => Set<AtlasLedgerEntry>();
 
+    public DbSet<Domain.Drafts.ProjectDraft> ProjectDrafts => Set<Domain.Drafts.ProjectDraft>();
+
+    public DbSet<Domain.Drafts.ProjectDraftEvent> ProjectDraftEvents => Set<Domain.Drafts.ProjectDraftEvent>();
+
+    public DbSet<Domain.Drafts.ProjectDraftFile> ProjectDraftFiles => Set<Domain.Drafts.ProjectDraftFile>();
+
+    public DbSet<Domain.Drafts.HtmlArtifact> HtmlArtifacts => Set<Domain.Drafts.HtmlArtifact>();
+
     public DbSet<Domain.Atlas.AtlasImport> AtlasImports => Set<Domain.Atlas.AtlasImport>();
 
     public DbSet<Domain.Atlas.AtlasImportFile> AtlasImportFiles => Set<Domain.Atlas.AtlasImportFile>();

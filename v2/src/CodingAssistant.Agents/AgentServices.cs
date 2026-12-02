@@ -1,8 +1,10 @@
+using CodingAssistant.Agents.Drafts;
 using CodingAssistant.Agents.Engineering;
 using CodingAssistant.Agents.Ollama;
 using CodingAssistant.Agents.Planning;
 using CodingAssistant.Agents.ProductOwner;
 using CodingAssistant.Application.Agents;
+using CodingAssistant.Application.Drafts;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Planning;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,6 +24,8 @@ public static class AgentServices
         services.AddSingleton<ISolutionArchitect, SolutionArchitectAgent>();
         services.AddSingleton<ITechnicalLead, TechnicalLeadAgent>();
         services.AddSingleton<ISoftwareEngineer, SoftwareEngineerAgent>();
+        services.AddSingleton<IProjectDrafter, ProjectDraftAgent>();
+        services.AddSingleton<IHtmlPreviewer, HtmlPreviewAgent>();
         return services;
     }
 }

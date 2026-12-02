@@ -79,6 +79,69 @@ public sealed record ArchitectureBinding(
         }
     }
 
+    /// <summary>
+    /// The approved choices as model instructions for draft generation (v1 <c>DraftArchitecturePolicy.AsModelInstructions</c>,
+    /// verbatim). Planning only; never execution permission.
+    /// </summary>
+    public string AsModelInstructions()
+    {
+        var lines = new List<string>
+        {
+            "OWNER-APPROVED ARCHITECTURE BINDING (planning-only; not execution permission)",
+            "Immutable architecture SHA-256: " + Sha256,
+            "These exact selected technical choices override any unapproved",
+            "technical assumption in the earlier product specification.",
+            "Plan and write files consistent with BOTH approved choices.",
+            "Do not replace them with your preferred stack/architecture.",
+        };
+        foreach (var choice in ApprovedChoices)
+        {
+            lines.Add(choice.Topic + ": " + choice.Label + " (option " + choice.SelectedOptionId + ")");
+            lines.Add("Benefit: " + choice.Benefit);
+            lines.Add("Tradeoff: " + choice.Tradeoff);
+            lines.Add("Declared runtime profile: " + (choice.RuntimeProfileId ?? "none; not qualified"));
+        }
+
+        if (StaticWeb)
+        {
+            lines.Add("STATIC WEB SOURCE PLAN RULES (mandatory):");
+            lines.Add("The plan MUST contain the root entry file index.html.");
+            lines.Add("Every path MUST end in .html, .css, .js, .json or .md.");
+            lines.Add("Do NOT plan .ts, .tsx, .jsx, .cs, .csproj or Python files.");
+            lines.Add("For interactive functionality, use plain JavaScript (.js).");
+            lines.Add("Use at most five safe relative files. No package installation.");
+        }
+
+        lines.Add("Output remains unverified source only; do not execute anything.");
+        return string.Join("\n", lines);
+    }
+
+    /// <summary>
+    /// Re-plan instructions after a file manifest violates the approved architecture (v1
+    /// <c>PlanningCorrectionInstructions</c>, verbatim). Not permission to change that approval.
+    /// </summary>
+    public string PlanningCorrectionInstructions() => StaticWeb
+        ? """
+            FILE PLAN CORRECTION REQUIRED:
+            Your previous source-file list violated the immutable
+            owner-approved Static Web architecture. Return a NEW file
+            plan consistent with the original specification and BOTH
+            approved decisions. Do NOT change or re-interpret them.
+            Include root index.html (exact filename).
+            Only .html, .css, .js, .json, .md files are permitted.
+            No React, TypeScript, C#, .tsx, .ts, .jsx, .csproj, .py,
+            package installs or build tooling. Use plain JavaScript for
+            browser interactions. Return between 1 and 5 valid relative
+            paths. Each file needs a meaningful purpose.
+            This is a file PLAN only; do not produce source text.
+            """
+        : """
+            FILE PLAN CORRECTION REQUIRED:
+            The previous file list was incompatible with the owner-approved
+            architecture. Plan again without changing the approved choices.
+            Return only the bounded file plan in the required JSON shape.
+            """;
+
     /// <summary>Resolves readiness from the latest specification and the latest revision of each topic.</summary>
     public static ArchitectureBinding Resolve(ProjectId projectId, Specification? specification,
         IReadOnlyList<ArchitectureDecision> latestDecisions)

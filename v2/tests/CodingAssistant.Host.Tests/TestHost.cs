@@ -203,8 +203,19 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
     /// <summary>What the Software Engineer answers; a test may change it and must restore it.</summary>
     public string EngineerReply { get; set; } = Implementation;
 
+    /// <summary>The draft model's default manifest: two static-web files.</summary>
+    public const string Manifest = """
+        {"files":[{"path":"index.html","purpose":"Browser entry point"},{"path":"app.js","purpose":"Interactive application logic"}]}
+        """;
+
+    /// <summary>Manifest replies to use before falling back to <see cref="Manifest"/> (a test may queue malformed ones).</summary>
+    public ConcurrentQueue<string> ManifestReplies { get; } = new();
+
     public IChatClient Create(string model, AgentPurpose purpose) => purpose switch
     {
+        AgentPurpose.DraftPlan => new Fixed(this, ManifestReplies.TryDequeue(out var reply) ? reply : Manifest),
+        AgentPurpose.DraftFile => new Fixed(this, "<!doctype html><p>draft source</p>"),
+        AgentPurpose.HtmlPreview => new Fixed(this, "<!DOCTYPE html><html><body><h1>Offline notes</h1></body></html>"),
         AgentPurpose.SoftwareEngineer => new Fixed(this, EngineerReply),
         AgentPurpose.Specification => new Fixed(this, "# Offline notes\n\n## Goal\n" + new string('x', 400)),
         AgentPurpose.Architecture => new Fixed(this, Recommendation),

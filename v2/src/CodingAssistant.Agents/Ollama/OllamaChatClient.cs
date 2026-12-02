@@ -118,7 +118,7 @@ public sealed partial class OllamaChatClient(string model, AgentPurpose purpose,
     internal static object? ResponseFormat(AgentPurpose purpose) => purpose switch
     {
         AgentPurpose.Interview => ProductOwnerContracts.InterviewOutputSchema,
-        AgentPurpose.Specification => null,
+        AgentPurpose.Specification or AgentPurpose.DraftFile or AgentPurpose.HtmlPreview => null,
         _ => "json",
     };
 
@@ -158,7 +158,12 @@ public sealed partial class OllamaChatClient(string model, AgentPurpose purpose,
         messages = conversation.Select(m => new { role = m.Role, content = m.Content }).ToArray(),
         options = new
         {
-            temperature = purpose == AgentPurpose.Architecture ? 0.15 : 0.2,
+            temperature = purpose switch
+            {
+                AgentPurpose.Architecture or AgentPurpose.DraftPlan or AgentPurpose.DraftFile => 0.15,
+                AgentPurpose.HtmlPreview => 0.1,
+                _ => 0.2,
+            },
             num_predict = purpose switch
             {
                 AgentPurpose.Interview => 750,
@@ -167,12 +172,16 @@ public sealed partial class OllamaChatClient(string model, AgentPurpose purpose,
                 AgentPurpose.SoftwareEngineer => 8000,
                 AgentPurpose.QaEngineer => 2200,
                 AgentPurpose.LeadSoftwareEngineer => 3500,
+                AgentPurpose.DraftPlan => 1000,
+                AgentPurpose.DraftFile => 3000,
+                AgentPurpose.HtmlPreview => 650,
                 _ => 1800,
             },
             num_ctx = purpose switch
             {
                 AgentPurpose.SoftwareEngineer or AgentPurpose.LeadSoftwareEngineer => 16384,
                 AgentPurpose.Specification => 12288,
+                AgentPurpose.HtmlPreview => 2048,
                 _ => 8192,
             },
         },
