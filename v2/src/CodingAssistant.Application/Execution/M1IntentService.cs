@@ -65,6 +65,15 @@ public sealed class M1IntentService(IM1IntentStore store, IM1PreviewSource previ
         return store.ReadEventsAsync(HexId.Require(id), after, limit, cancellation);
     }
 
+    public Task<M1ResultView> GetResultAsync(string id, CancellationToken cancellation) =>
+        store.GetResultAsync(HexId.Require(id), cancellation);
+
+    public Task RecoverAsync(string id, CancellationToken cancellation) =>
+        store.RecoverClosedAsync(HexId.Require(id), cancellation);
+
+    public Task RecoverInterruptedAsync(CancellationToken cancellation) =>
+        store.RecoverInterruptedAsync(clock.GetUtcNow(), cancellation);
+
     public async Task StartAsync(string id, CancellationToken cancellation)
     {
         await store.StartClosedAsync(HexId.Require(id), cancellation);
