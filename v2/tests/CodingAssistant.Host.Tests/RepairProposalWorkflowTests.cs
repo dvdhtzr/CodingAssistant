@@ -1,8 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Review;
-using CodingAssistant.Domain;
+using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -243,5 +244,73 @@ public sealed partial class VerificationScopeTests
         var url = ProposalUrl(project) + "/" + proposal.Id + "/triage";
         Assert.False((await client.GetFromJsonAsync<RepairProposalView>(url, Token))!.Current);
         Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(url, ClassifyRequest(proposal), Token)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Triage_requires_every_exact_finding_and_refuses_ungrounded_repair_paths()
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        var original = host.Chat.QaReply;
+        QaReviewView qa;
+        try
+        {
+            host.Chat.QaReply = """
+                {"summary":"Static QA contains two distinct concerns.","findings":[
+                 {"severity":"Major","requirement":"The page lists saved notes",
+                  "evidence":"Only the heading is visible in source.","recommendation":"Inspect listing implementation.",
+                  "criterionId":"notes-page:1","sourceExcerpt":"<h1>Notes</h1>"},
+                 {"severity":"Minor","requirement":"Accessibility usability","evidence":"Keyboard usability needs inspection.",
+                  "recommendation":"Check the tab navigation manually."}],
+                 "manualChecks":["Check the list and keyboard navigation."]}
+                """;
+            qa = await RunQaAsync(project, run, client);
+        }
+        finally
+        {
+            host.Chat.QaReply = original;
+        }
+
+        var proposal = await ProposeRepairAsync(project, client, new CreateRepairProposalRequest(qa.Id));
+        var url = ProposalUrl(project) + "/" + proposal.Id + "/triage";
+        var first = await client.PostAsJsonAsync(url, ClassifyRequest(proposal), Token);
+        first.EnsureSuccessStatusCode();
+        var pending = (await first.Content.ReadFromJsonAsync<RepairProposalView>(cancellationToken: Token))!;
+        Assert.Equal("NeedsTriage", pending.State);
+        Assert.Empty(pending.CandidatePaths);
+        var second = ClassifyRequest(pending) with { Index = 1 };
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(url, second, Token)).StatusCode);
+        var accepted = await client.PostAsJsonAsync(url, second with { Classification = "NeedsVerification" }, Token);
+        accepted.EnsureSuccessStatusCode();
+        var completed = (await accepted.Content.ReadFromJsonAsync<RepairProposalView>(cancellationToken: Token))!;
+        Assert.Equal(2, completed.Revision);
+        Assert.Equal(["index.html"], completed.CandidatePaths);
+        Assert.False(completed.SourceWriteAuthorized);
+    }
+
+    [Fact]
+    public async Task New_source_run_preserves_old_issue_history_but_invalidates_repair_proposal()
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        var qa = await QaWithFindingAsync(project, run, client);
+        var proposal = await ProposeRepairAsync(project, client, new CreateRepairProposalRequest(qa.Id));
+        var store = host.Services.GetRequiredService<IEngineeringStore>();
+        var newer = await store.AdmitAsync(project, admission => Task.FromResult(
+            EngineeringRunState.Admit(admission.Planning, "qwen2.5-coder:14b", DateTimeOffset.UtcNow)), Token);
+        var latest = (await client.GetFromJsonAsync<EngineeringIssuePage>(IssueUrl(project), Token))!;
+        Assert.Equal(newer.Run.Id, latest.RunId);
+        Assert.Empty(latest.Issues);
+        var old = (await client.GetFromJsonAsync<EngineeringIssuePage>(IssueUrl(project, run), Token))!;
+        Assert.False(old.CurrentSource);
+        Assert.Equal("Open", Assert.Single(old.Issues).Issue.State);
+        var historical = (await client.GetFromJsonAsync<RepairProposalView>(ProposalUrl(project) + "/" + proposal.Id + "/triage", Token))!;
+        Assert.False(historical.Current);
+        Assert.Empty(historical.CandidatePaths);
+        await store.UpdateAsync(project, newer.Run.Id, (state, _) =>
+        {
+            state.Interrupt(false, DateTimeOffset.UtcNow);
+            return (true, (AtlasLedgerEntry?)null);
+        }, Token);
     }
 }
