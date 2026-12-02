@@ -14,7 +14,7 @@ public sealed class NativePilotAdmission
 {
     private NativePilotAdmission()
     {
-        Id = ProposalId = RequestId = AttemptId = ConsentSha256 = DescriptorSha256 = TransportSha256 = "";
+        Id = ProposalId = RequestId = AttemptId = ConsentSha256 = DescriptorSha256 = TransportSha256 = TransportJson = HistoricalBindingSha256 = HistoricalEvidenceSha256 = "";
     }
 
     private NativePilotAdmission(NativeExecutionProposal proposal, string requestId, PilotConsentPreview consent,
@@ -27,6 +27,9 @@ public sealed class NativePilotAdmission
         ConsentSha256 = consent.ConsentSha256;
         DescriptorSha256 = transport.DescriptorSha256;
         TransportSha256 = transport.TransportSha256;
+        TransportJson = transport.DescriptorJson;
+        HistoricalBindingSha256 = consent.Binding.PilotBindingSha256;
+        HistoricalEvidenceSha256 = consent.Binding.CompleteHistoricalEvidenceSha256;
         CreatedUtc = UpdatedUtc = now;
     }
 
@@ -37,6 +40,9 @@ public sealed class NativePilotAdmission
     public string ConsentSha256 { get; private set; }
     public string DescriptorSha256 { get; private set; }
     public string TransportSha256 { get; private set; }
+    public string TransportJson { get; private set; }
+    public string HistoricalBindingSha256 { get; private set; }
+    public string HistoricalEvidenceSha256 { get; private set; }
     public DateTimeOffset CreatedUtc { get; private set; }
     public DateTimeOffset UpdatedUtc { get; private set; }
     public NativePilotAdmissionState State { get; private set; } = NativePilotAdmissionState.Prepared;
@@ -61,7 +67,10 @@ public sealed class NativePilotAdmission
         PilotTransportPreview transport) =>
         State == NativePilotAdmissionState.Prepared && ProposalId == proposal.Id && RequestId == requestId &&
         AttemptId == transport.Selection.AttemptId && ConsentSha256 == consent.ConsentSha256 &&
-        DescriptorSha256 == transport.DescriptorSha256 && TransportSha256 == transport.TransportSha256;
+        DescriptorSha256 == transport.DescriptorSha256 && TransportSha256 == transport.TransportSha256 &&
+        TransportJson == transport.DescriptorJson && DescriptorSha256 == Sha256Hex.Of(TransportJson).Value &&
+        HistoricalBindingSha256 == consent.Binding.PilotBindingSha256 &&
+        HistoricalEvidenceSha256 == consent.Binding.CompleteHistoricalEvidenceSha256;
 
     public void Revoke(DateTimeOffset now) => Terminate(NativePilotAdmissionState.Revoked, now);
 
