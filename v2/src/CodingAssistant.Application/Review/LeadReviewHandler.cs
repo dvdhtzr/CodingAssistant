@@ -14,7 +14,7 @@ public sealed class LeadReviewHandler(SourceReviewJobRunner runner, ILeadSourceR
     public string Kind => LeadReviewService.JobKind;
 
     public Task<JobOutcome> RunAsync(JobContext job, CancellationToken cancellation) =>
-        runner.RunAsync(job, AgentRole.LeadSoftwareEngineer,
+        runner.RunAsync<LeadReviewCandidate>(job, AgentRole.LeadSoftwareEngineer,
             async (request, _, token) => new LeadReviewCandidate(request.File.Path, request.File.Sha256,
                 await reviewer.ReviewAsync(request, token)), store.CompleteAsync, cancellation);
 
@@ -27,7 +27,7 @@ public sealed class QaReviewHandler(SourceReviewJobRunner runner, IQaSourceRevie
     public string Kind => QaReviewService.JobKind;
 
     public Task<JobOutcome> RunAsync(JobContext job, CancellationToken cancellation) =>
-        runner.RunAsync(job, AgentRole.QaEngineer,
+        runner.RunAsync<QaReviewCandidate>(job, AgentRole.QaEngineer,
             async (request, status, token) => new QaReviewCandidate(request.File.Path, request.File.Sha256,
                 await reviewer.ReviewAsync(new QaReviewRequest(request, status), token)), store.CompleteQaAsync, cancellation);
 }
