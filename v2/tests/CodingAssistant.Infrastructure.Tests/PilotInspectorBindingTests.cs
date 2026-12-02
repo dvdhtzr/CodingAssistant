@@ -209,7 +209,15 @@ public sealed class PilotInspectorBindingTests : IDisposable
         {
             taskId = identity.ProjectId,
             engineeringRunId = identity.RunId,
+            planSha256 = identity.PlanSha256,
+            specificationSha256 = identity.SpecificationSha256,
+            architectureSha256 = identity.ArchitectureSha256,
+            model = identity.Model,
             sourceFingerprint = identity.SourceFingerprint,
+            scopeSha256 = identity.ScopeSha256,
+            lineageSha256 = identity.LineageSha256,
+            status = "SCOPE_CANDIDATE",
+            executionEnabled = false,
             files = new[] { new { path = "index.html", sha256 = hash, utf8Bytes = 4 } },
         });
         var qualification = JsonSerializer.Serialize(new
@@ -258,7 +266,7 @@ public sealed class PilotInspectorBindingTests : IDisposable
         var request = PilotTransportRequest.Prepare(history, inspected, capture, "windows-static-web-000000000011.json", attempt);
         using var json = JsonDocument.Parse(request.Payload);
         var value = json.RootElement;
-        Assert.Equal(7, value.EnumerateObject().Count());
+        Assert.Equal(8, value.EnumerateObject().Count());
         Assert.Equal("prepare-candidate-transport", value.GetProperty("operation").GetString());
         Assert.Equal(_receipts[..7], value.GetProperty("receiptNames").EnumerateArray().Select(x => x.GetString()).ToArray());
         Assert.Equal(capture.ArchiveBase64, value.GetProperty("archiveBase64").GetString());
@@ -331,6 +339,39 @@ public sealed class PilotInspectorBindingTests : IDisposable
         }
 
         Assert.Throws<DomainException>(() => request.Complete(response, capture, inspected));
+    }
+
+    [Theory]
+    [InlineData("imageId")]
+    [InlineData("registryDigest")]
+    [InlineData("seccompSha256")]
+    [InlineData("evaluatorSha256")]
+    [InlineData("fixturePidLimit")]
+    public void Transport_rejects_fixture_policy_substitution(string field)
+    {
+        var history = PilotInspectorBinding.Prepare(Pins(), _receipts);
+        var report = CurrentReport();
+        var inspected = history.Complete(report.ToJsonString());
+        var capture = TransportCapture(report);
+        var qualification = JsonNode.Parse(capture.QualificationJson)!.AsObject();
+        qualification[field] = field == "fixturePidLimit" ? JsonValue.Create(512) : JsonValue.Create(Hash("substitution"));
+        Assert.Throws<DomainException>(() => PilotTransportRequest.Prepare(history, inspected,
+            capture with { QualificationJson = qualification.ToJsonString() }, "windows-static-web-000000000011.json", HexId.New()));
+    }
+
+    [Fact]
+    public void Transport_rejects_forged_historical_binding_and_mutated_pin_selection()
+    {
+        var history = PilotInspectorBinding.Prepare(Pins(), _receipts);
+        var report = CurrentReport();
+        var inspected = history.Complete(report.ToJsonString());
+        var capture = TransportCapture(report);
+        Assert.Throws<DomainException>(() => PilotTransportRequest.Prepare(history,
+            inspected with { BindingSha256 = Hash("forged historical binding") }, capture, "windows-static-web-000000000011.json", HexId.New()));
+        var request = PilotTransportRequest.Prepare(history, inspected, capture, "windows-static-web-000000000011.json", HexId.New());
+        var reverse = PilotInspectorBinding.Prepare(Pins(), _receipts.Reverse().ToArray()).Complete(report.ToJsonString());
+        Assert.Throws<DomainException>(() => request.Complete(TransportResponse(request.Selection), capture, reverse));
+        Assert.Equal(Hash(request.Payload), request.PayloadSha256);
     }
 
     public void Dispose() => _root.Delete(true);
