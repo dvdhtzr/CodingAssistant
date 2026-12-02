@@ -20,6 +20,66 @@ internal sealed class OllamaModelCatalog(HttpMessageHandler? handler = null) : I
     public async Task<IReadOnlyList<string>> ListAsync(CancellationToken cancellation) =>
         ParseTags(await ReadTagsAsync(cancellation));
 
+    public async Task<string?> DigestAsync(string model, CancellationToken cancellation)
+    {
+        try
+        {
+            return ExactDigest(await ReadTagsAsync(cancellation), model);
+        }
+        catch (DomainException)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            return null; // Missing catalog evidence never blocks source-only work (v1 ObserveDigestAsync).
+        }
+    }
+
+    /// <summary>
+    /// The one unambiguous 64-hex digest of the exactly named, locally sized model (v1 <c>RequireExactDigest</c>), or
+    /// null. An inventory observation, not proof of which model produced historical source.
+    /// </summary>
+    public static string? ExactDigest(string json, string model)
+    {
+        if (!ModelName.IsValidLocal(model) || json.Length > MaxResponseBytes)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var parsed = JsonDocument.Parse(json);
+            var models = parsed.RootElement.GetProperty("models");
+            if (models.ValueKind != JsonValueKind.Array || models.GetArrayLength() > MaxModels)
+            {
+                return null;
+            }
+
+            string? digest = null;
+            foreach (var item in models.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object || !item.TryGetProperty("name", out var name) ||
+                    name.ValueKind != JsonValueKind.String || name.GetString() != model)
+                {
+                    continue;
+                }
+
+                if (digest is not null || !item.TryGetProperty("size", out var size) || !size.TryGetInt64(out var bytes) ||
+                    bytes <= 0 || !item.TryGetProperty("digest", out var hash) || hash.ValueKind != JsonValueKind.String ||
+                    !Domain.Primitives.Sha256Hex.IsValid(hash.GetString()))
+                {
+                    return null; // Ambiguous or malformed evidence.
+                }
+
+                digest = hash.GetString();
+            }
+
+            return digest;
+        }
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException or KeyNotFoundException)
+        {
+            return null;
+        }
+    }
+
     public static IReadOnlyList<string> ParseTags(string json)
     {
         try

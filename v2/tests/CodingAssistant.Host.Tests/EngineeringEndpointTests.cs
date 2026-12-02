@@ -2,6 +2,9 @@ using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using CodingAssistant.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using static CodingAssistant.Host.Tests.PlanningEndpointTests;
 
 namespace CodingAssistant.Host.Tests;
@@ -76,7 +79,15 @@ public sealed class EngineeringEndpointTests(TestHost host) : IClassFixture<Test
         }
 
         Assert.Equal(id, latest.GetProperty("snapshot").GetProperty("run").GetProperty("id").GetString());
-        Assert.Contains(leases.GetProperty("leases").EnumerateArray(), l => l.GetProperty("role").GetString() == "SoftwareEngineer");
+        var engineerLease = Assert.Single(leases.GetProperty("leases").EnumerateArray(),
+            l => l.GetProperty("role").GetString() == "SoftwareEngineer");
+        Assert.Equal(64, engineerLease.GetProperty("modelDigest").GetString()!.Length); // Observed before and after the call.
+        await using (var context = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token))
+        {
+            var provenance = await context.EngineeringSourceProvenance.SingleAsync(p => p.RunId == id, Token);
+            Assert.Equal(engineerLease.GetProperty("id").GetString(), provenance.LeaseId);
+        }
+
         Assert.Contains(host.Chat.SystemPrompts, p => p.Contains("You are the Software Engineer assigned ONE task", StringComparison.Ordinal));
     }
 
@@ -104,6 +115,10 @@ public sealed class EngineeringEndpointTests(TestHost host) : IClassFixture<Test
         Assert.Equal("Failed", run.GetProperty("tasks")[0].GetProperty("state").GetString());
         Assert.Empty(run.GetProperty("files").EnumerateArray());
         await Refused(zip, HttpStatusCode.Conflict, "BUILD_NOT_COMPLETE");
+
+        // Nothing was saved, so there is nothing to carry forward.
+        await Refused(await client.PostAsJsonAsync(url + "/engineering-runs",
+            new { planRevision = 1, planSha256 = planSha, resumeRunId = id }, Token), HttpStatusCode.Conflict, "RESUME_NOT_AVAILABLE");
     }
 
     [Fact]

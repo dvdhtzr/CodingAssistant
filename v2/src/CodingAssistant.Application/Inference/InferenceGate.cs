@@ -124,11 +124,16 @@ public sealed class InferenceSession : IAsyncDisposable
     /// Records that the transport returned a response the caller accepted. Throws
     /// <see cref="ErrorCode.InferenceLeaseInterrupted"/> if the lease was interrupted meanwhile.
     /// </summary>
-    public async Task CompleteAsync()
+    public async Task CompleteAsync(ResponseObservation? observation = null)
     {
         if (Interlocked.Exchange(ref _finished, 1) != 0)
         {
             return;
+        }
+
+        if (observation is not null)
+        {
+            Lease.Observe(observation);
         }
 
         if (!await _gate.FinishAsync(Lease, InferenceLeaseState.ResponseAccepted, "OllamaResponseAccepted"))

@@ -143,7 +143,7 @@ V5 is about four to five times the size of earlier slices (roughly 9,000 lines o
 - **V5a, the Code Atlas library:** pure source projections with no database and no HTTP. Engineering runs need it, because completing a task writes an atlas snapshot.
 - **V5b, engineering runs:** this turned out to be two PRs.
   - **V5b-1:** the Software Engineer agent; runs and tasks, saved source, receipts and engineering messages; the atlas ledger and replay, path and drift on a run; ZIP export, source readiness and cancel; the agent's read-only atlas inspection.
-  - **V5b-2:** resume and source inheritance, the adaptive work plan, and inference provenance (digest observations and source writes).
+  - **V5b-2:** resume and source inheritance, and inference provenance (digest observations and source writes). The adaptive work plan moved to V8 (see the V5b-2 summary).
   - Repair-scope and root-cause checks on a run's writes move with repairs to V8. Routine-write delegation and the up-front claim move to V5c.
 - **V5c, repository imports:**
   - GitHub archive download, persistence, imported-commit drift and the import file and path endpoints;
@@ -218,6 +218,35 @@ V5 is about four to five times the size of earlier slices (roughly 9,000 lines o
   - Mutation checks: dropping graph retention fails the store test, and skipping the binding check before changes fails the domain test.
   - One test flake was found and fixed: two runs admitted at the same fixed time made "latest" ambiguous.
   - The real host was probed with curl: 401 without a token, `503 LOCAL_MODEL_UNAVAILABLE` without Ollama, tables created, no token in the log.
+
+## V5b-2 summary
+
+- **Provenance:** every Software Engineer call observes the exact local model digest before and after it, and records the digest and the response hash on the accepted inference lease (v1 digest observations; only when the digests match).
+  - Every save records a source write: the run's source fingerprint before and after.
+  - A provenance row is added only when an accepted lease of the same run and task, with the same model, the same source and the exact response hash, proves the save. Otherwise the write is recorded with no lease.
+  - The lease query belongs to the Inference module and runs inside the engineering transaction.
+  - The lineage digest that later verification checks (v1 `CaptureDigest`, used only by pilot execution admission) ports with V7; the evidence it needs is recorded from now on.
+- **Resume:** `POST engineering-runs` with `resumeRunId` creates a new run from the latest failed or interrupted run of the same approved plan. These are v1's rules:
+  - only the contiguous completed prefix of tasks is carried;
+  - every carried file must belong to a carried task and match its hash;
+  - the source run is unchanged;
+  - an inheritance receipt records the parent and its source fingerprint;
+  - `STALE_SOURCE_RUN`, `RESUME_NOT_AVAILABLE` and `SOURCE_CHANGED` are as in v1.
+- **Adaptive work plan moved to V8.** In v1 it has no production writer: no endpoint, agent or coordinator creates one; only the Phase 2 smoke tests call `Revise`. Its natural writer is the Technical Lead during collaboration, and the open AET PRs (#238-#243) may still change it. The adaptive parts of resume move with it.
+- **Tests:** 366, as follows:
+
+  | Project | Tests |
+  |---|---|
+  | Domain | 145 |
+  | Application | 53 |
+  | Agents | 54 |
+  | CodeAtlas | 18 |
+  | Infrastructure | 34 |
+  | Host | 52 (1 Windows-only skip) |
+  | Architecture | 10 |
+
+  A host test proves provenance through the real invoker, gate and database.
+  - Mutation checks: dropping the "source the model saw" condition fails a domain test, and turning off digest observation fails the host test.
 
 ## v1 changes to port
 

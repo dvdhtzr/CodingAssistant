@@ -1,6 +1,7 @@
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Primitives;
 using Microsoft.EntityFrameworkCore;
@@ -40,6 +41,23 @@ internal sealed class EfRoleModelStore(IDbContextFactory<AppDbContext> contexts)
 /// <summary>Owner of the <c>inference_leases</c> table.</summary>
 internal sealed class EfInferenceLeaseStore(IDbContextFactory<AppDbContext> contexts) : IInferenceLeaseStore
 {
+    /// <summary>
+    /// The inference module's own query for a run's accepted, digest-observed Software Engineer responses, reused by
+    /// the engineering store inside its transaction to prove a save's provenance.
+    /// </summary>
+    internal static async Task<List<AcceptedInference>> AcceptedEngineeringAsync(AppDbContext context, ProjectId projectId,
+        string runId, CancellationToken cancellation)
+    {
+        var prefix = "engineering:" + runId + ":";
+        return await context.InferenceLeases.AsNoTracking()
+            .Where(l => l.ProjectId == projectId && l.Role == AgentRole.SoftwareEngineer &&
+                l.State == InferenceLeaseState.ResponseAccepted && l.ReferenceId.StartsWith(prefix) &&
+                l.ModelDigest != null && l.ResponseSha256 != null)
+            .OrderBy(l => l.StartedUtc)
+            .Select(l => new AcceptedInference(l.Id, l.ReferenceId, l.Model, l.SourceSha256, l.ModelDigest!, l.ResponseSha256!))
+            .ToListAsync(cancellation);
+    }
+
     public const int MaxPage = 200;
 
     public async Task StartAsync(InferenceLease lease, ActivityEvent activity, CancellationToken cancellation)
@@ -58,7 +76,9 @@ internal sealed class EfInferenceLeaseStore(IDbContextFactory<AppDbContext> cont
             .Where(l => l.Id == lease.Id && l.State == InferenceLeaseState.Active)
             .ExecuteUpdateAsync(set => set
                 .SetProperty(l => l.State, lease.State)
-                .SetProperty(l => l.FinishedUtc, lease.FinishedUtc), cancellation);
+                .SetProperty(l => l.FinishedUtc, lease.FinishedUtc)
+                .SetProperty(l => l.ModelDigest, lease.ModelDigest)
+                .SetProperty(l => l.ResponseSha256, lease.ResponseSha256), cancellation);
         if (updated != 1)
         {
             return false; // Already finished or interrupted: record nothing.

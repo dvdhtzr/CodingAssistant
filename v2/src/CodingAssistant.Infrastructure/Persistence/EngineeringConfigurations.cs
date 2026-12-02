@@ -133,3 +133,54 @@ internal sealed class AtlasLedgerEntryConfiguration : IEntityTypeConfiguration<A
         entity.HasOne<EngineeringRun>().WithMany().HasForeignKey(e => e.RunId).OnDelete(DeleteBehavior.Cascade);
     }
 }
+
+internal sealed class EngineeringSourceWriteConfiguration : IEntityTypeConfiguration<EngineeringSourceWrite>
+{
+    public void Configure(EntityTypeBuilder<EngineeringSourceWrite> entity)
+    {
+        entity.ToTable("engineering_source_writes");
+        entity.HasKey(w => w.Sequence);
+        entity.Property(w => w.Sequence).ValueGeneratedOnAdd().HasColumnName("sequence");
+        entity.Property(w => w.RunId).HasMaxLength(HexId.Length).HasColumnName("run_id");
+        entity.Property(w => w.BeforeSourceSha256).HasMaxLength(Sha256Hex.Length).HasColumnName("before_source_sha256");
+        entity.Property(w => w.AfterSourceSha256).HasMaxLength(Sha256Hex.Length).HasColumnName("after_source_sha256");
+        entity.Property(w => w.LeaseId).HasMaxLength(HexId.Length).HasColumnName("lease_id");
+        entity.HasIndex(w => w.LeaseId).IsUnique();
+        entity.HasIndex(w => new { w.RunId, w.Sequence });
+        entity.HasOne<EngineeringRun>().WithMany().HasForeignKey(w => w.RunId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+internal sealed class EngineeringSourceProvenanceConfiguration : IEntityTypeConfiguration<EngineeringSourceProvenance>
+{
+    public void Configure(EntityTypeBuilder<EngineeringSourceProvenance> entity)
+    {
+        entity.ToTable("engineering_source_provenance");
+        entity.HasKey(p => p.LeaseId);
+        entity.Property(p => p.LeaseId).HasMaxLength(HexId.Length).HasColumnName("lease_id");
+        entity.Property(p => p.RunId).HasMaxLength(HexId.Length).HasColumnName("run_id");
+        entity.Property(p => p.WorkItemId).HasMaxLength(48).HasColumnName("work_item_id");
+        entity.Property(p => p.PlanSha256).HasMaxLength(Sha256Hex.Length).HasColumnName("plan_sha256");
+        entity.Property(p => p.BeforeSourceSha256).HasMaxLength(Sha256Hex.Length).HasColumnName("before_source_sha256");
+        entity.Property(p => p.AfterSourceSha256).HasMaxLength(Sha256Hex.Length).HasColumnName("after_source_sha256");
+        entity.Property(p => p.ChangesSha256).HasMaxLength(Sha256Hex.Length).HasColumnName("changes_sha256");
+        entity.Property(p => p.CreatedUtc).HasColumnName("created_utc");
+        entity.HasOne<Domain.Inference.InferenceLease>().WithMany().HasForeignKey(p => p.LeaseId).OnDelete(DeleteBehavior.Cascade);
+        entity.HasOne<EngineeringRun>().WithMany().HasForeignKey(p => p.RunId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+internal sealed class EngineeringSourceInheritanceConfiguration : IEntityTypeConfiguration<EngineeringSourceInheritance>
+{
+    public void Configure(EntityTypeBuilder<EngineeringSourceInheritance> entity)
+    {
+        entity.ToTable("engineering_source_inheritance");
+        entity.HasKey(i => i.RunId);
+        entity.Property(i => i.RunId).HasMaxLength(HexId.Length).HasColumnName("run_id");
+        entity.Property(i => i.ParentRunId).HasMaxLength(HexId.Length).HasColumnName("parent_run_id");
+        entity.Property(i => i.SourceSha256).HasMaxLength(Sha256Hex.Length).HasColumnName("source_sha256");
+        entity.Property(i => i.Kind).AsCheckedText(entity, "engineering_source_inheritance", "kind");
+        entity.HasOne<EngineeringRun>().WithMany().HasForeignKey(i => i.RunId).OnDelete(DeleteBehavior.Cascade);
+        entity.HasOne<EngineeringRun>().WithMany().HasForeignKey(i => i.ParentRunId).OnDelete(DeleteBehavior.Cascade);
+    }
+}

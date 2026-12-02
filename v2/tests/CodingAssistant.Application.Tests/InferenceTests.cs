@@ -164,7 +164,7 @@ public sealed class InferenceGateTests
         await using var session = await Gate().BeginAsync(Request(), Token);
         _leases.Interrupt(session.Lease.Id);
 
-        var error = await Assert.ThrowsAsync<DomainException>(session.CompleteAsync);
+        var error = await Assert.ThrowsAsync<DomainException>(() => session.CompleteAsync());
 
         Assert.Equal(ErrorCode.InferenceLeaseInterrupted, error.Error);
     }

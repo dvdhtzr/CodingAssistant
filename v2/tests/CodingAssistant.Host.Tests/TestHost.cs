@@ -128,6 +128,10 @@ internal sealed class FixedCatalog(string[] installed) : IModelCatalog
 {
     public Task<IReadOnlyList<string>> ListAsync(CancellationToken cancellation) =>
         Task.FromResult<IReadOnlyList<string>>(installed);
+
+    /// <summary>A stable digest per model name, as an unchanged local model would report.</summary>
+    public Task<string?> DigestAsync(string model, CancellationToken cancellation) =>
+        Task.FromResult<string?>(installed.Contains(model) ? Sha256Hex.Of("digest:" + model).Value : null);
 }
 
 /// <summary>Captures every log message and exception text written by the host.</summary>

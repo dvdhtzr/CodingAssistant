@@ -68,7 +68,7 @@ public sealed class EngineeringRun
     public DateTimeOffset UpdatedUtc { get; private set; }
 
     internal static EngineeringRun Create(ProjectId projectId, int planRevision, string planSha256, int specificationVersion,
-        string specificationSha256, string architectureSha256, string model, DateTimeOffset now) => new()
+        string specificationSha256, string architectureSha256, string model, DateTimeOffset now, string phase = "Queued") => new()
         {
             Id = HexId.New(),
             ProjectId = projectId,
@@ -79,7 +79,7 @@ public sealed class EngineeringRun
             ArchitectureSha256 = architectureSha256,
             Model = model,
             Status = EngineeringRunStatus.Running,
-            Phase = "Queued",
+            Phase = phase,
             CreatedUtc = now,
             UpdatedUtc = now,
         };
@@ -128,6 +128,19 @@ public sealed class EngineeringRunTask
 
     internal static EngineeringRunTask Pending(string runId, string workItemId, int ordinal, string title) =>
         new() { RunId = runId, WorkItemId = workItemId, Ordinal = ordinal, Title = title, Status = EngineeringTaskStatus.Pending };
+
+    /// <summary>A completed task carried into a resumed run, keeping its summary and times.</summary>
+    internal static EngineeringRunTask Carried(string runId, EngineeringRunTask prior) => new()
+    {
+        RunId = runId,
+        WorkItemId = prior.WorkItemId,
+        Ordinal = prior.Ordinal,
+        Title = prior.Title,
+        Status = EngineeringTaskStatus.Completed,
+        Summary = prior.Summary,
+        StartedUtc = prior.StartedUtc,
+        CompletedUtc = prior.CompletedUtc,
+    };
 }
 
 /// <summary>One host-written run receipt. Details are bounded, single-line and never model text.</summary>
@@ -192,6 +205,18 @@ public sealed class EngineeringRunFile
             WorkItemId = workItemId,
             UpdatedUtc = now,
         };
+
+    /// <summary>The exact saved file, copied into a resumed run.</summary>
+    internal EngineeringRunFile CopyTo(string runId) => new()
+    {
+        RunId = runId,
+        Path = Path,
+        Purpose = Purpose,
+        Content = Content,
+        Sha256 = Sha256,
+        WorkItemId = WorkItemId,
+        UpdatedUtc = UpdatedUtc,
+    };
 
     internal void Replace(EngineeringFileChange change, string workItemId, DateTimeOffset now)
     {

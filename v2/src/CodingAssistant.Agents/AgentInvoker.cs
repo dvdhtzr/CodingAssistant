@@ -3,6 +3,7 @@ using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Inference;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 
@@ -14,7 +15,7 @@ namespace CodingAssistant.Agents;
 /// identity plus the call's policy as instructions, and no tools. The lease is completed when the
 /// transport returns a usable answer; validating that answer is the caller's job.
 /// </summary>
-public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients) : IAgentInvoker
+public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients, IModelCatalog catalog) : IAgentInvoker
 {
     public async Task<string> InvokeAsync(AgentCall call, CancellationToken cancellation)
     {
@@ -31,13 +32,20 @@ public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients)
         var messages = call.Messages.Select(m =>
             new ChatMessage(m.Speaker == AgentSpeaker.User ? ChatRole.User : ChatRole.Assistant, m.Text));
 
+        // Software Engineer source is bound to the exact model: observe its digest around the call (v1 provenance).
+        var observe = call.Purpose == AgentPurpose.SoftwareEngineer;
+        var before = observe ? await catalog.DigestAsync(call.Model, cancellation) : null;
         var reply = await agent.RunAsync(messages, cancellationToken: cancellation);
         if (string.IsNullOrWhiteSpace(reply.Text))
         {
             throw new DomainException(ErrorCode.ModelOutputRejected);
         }
 
-        await session.CompleteAsync();
+        var after = observe ? await catalog.DigestAsync(call.Model, cancellation) : null;
+        cancellation.ThrowIfCancellationRequested();
+        await session.CompleteAsync(observe
+            ? new ResponseObservation(before, after, Domain.Primitives.Sha256Hex.Of(reply.Text).Value)
+            : null);
         return reply.Text;
     }
 }

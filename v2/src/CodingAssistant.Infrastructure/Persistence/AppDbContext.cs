@@ -55,6 +55,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<AtlasLedgerEntry> AtlasLedger => Set<AtlasLedgerEntry>();
 
+    public DbSet<EngineeringSourceWrite> EngineeringSourceWrites => Set<EngineeringSourceWrite>();
+
+    public DbSet<EngineeringSourceProvenance> EngineeringSourceProvenance => Set<EngineeringSourceProvenance>();
+
+    public DbSet<EngineeringSourceInheritance> EngineeringSourceInheritance => Set<EngineeringSourceInheritance>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
 

@@ -8,6 +8,12 @@ namespace CodingAssistant.Application.Inference;
 public interface IModelCatalog
 {
     Task<IReadOnlyList<string>> ListAsync(CancellationToken cancellation);
+
+    /// <summary>
+    /// The exact digest of one installed model, or null when it cannot be observed unambiguously. Missing evidence
+    /// never blocks source-only work.
+    /// </summary>
+    Task<string?> DigestAsync(string model, CancellationToken cancellation);
 }
 
 /// <summary>

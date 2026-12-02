@@ -148,7 +148,7 @@ public sealed class AgentInvokerTests
     {
         var leases = new MemoryLeases();
         var chat = new CapturingChatClient("an answer");
-        var invoker = new AgentInvoker(Gate(leases), new FixedFactory(chat));
+        var invoker = new AgentInvoker(Gate(leases), new FixedFactory(chat), new DigestCatalog());
         var call = new AgentCall(ProjectId.New(), AgentRole.ProductOwner, AgentPurpose.Interview, "qwen2.5-coder:14b",
             "interview:1", null, "THE POLICY", [new AgentMessage(AgentSpeaker.User, "objective")]);
 
@@ -165,7 +165,7 @@ public sealed class AgentInvokerTests
     public async Task Blank_answer_is_rejected_and_the_lease_stopped()
     {
         var leases = new MemoryLeases();
-        var invoker = new AgentInvoker(Gate(leases), new FixedFactory(new CapturingChatClient("  ")));
+        var invoker = new AgentInvoker(Gate(leases), new FixedFactory(new CapturingChatClient("  ")), new DigestCatalog());
         var call = new AgentCall(ProjectId.New(), AgentRole.ProductOwner, AgentPurpose.Interview, "qwen2.5-coder:14b",
             "interview:1", null, "P", [new AgentMessage(AgentSpeaker.User, "objective")]);
 
@@ -177,6 +177,16 @@ public sealed class AgentInvokerTests
     private static InferenceGate Gate(MemoryLeases leases) =>
         new(new InferenceScheduler(new InferenceSchedulerOptions()), leases, new NullActivity(), new NullActivity(),
             TimeProvider.System, NullLogger<InferenceGate>.Instance);
+
+    /// <summary>Reports one stable digest per model, as an unchanged local model would.</summary>
+    internal sealed class DigestCatalog : IModelCatalog
+    {
+        public Task<IReadOnlyList<string>> ListAsync(CancellationToken cancellation) =>
+            Task.FromResult<IReadOnlyList<string>>(["qwen2.5-coder:14b"]);
+
+        public Task<string?> DigestAsync(string model, CancellationToken cancellation) =>
+            Task.FromResult<string?>(Sha256Hex.Of("digest:" + model).Value);
+    }
 
     private sealed class FixedFactory(IChatClient client) : IChatClientFactory
     {

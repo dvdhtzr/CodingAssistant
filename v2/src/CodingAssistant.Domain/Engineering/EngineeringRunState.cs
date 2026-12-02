@@ -10,7 +10,7 @@ namespace CodingAssistant.Domain.Engineering;
 /// (v1 <c>EngineeringRunStore</c>). One task at a time, in plan order; every source save, receipt and activity
 /// is committed together. No step executes, compiles or tests anything.
 /// </summary>
-public sealed class EngineeringRunState
+public sealed partial class EngineeringRunState
 {
     /// <summary>The only rejection categories a receipt may name (v1 allowlist for initial generation).</summary>
     public static readonly IReadOnlySet<string> RejectionCategories = new HashSet<string>(StringComparer.Ordinal)
@@ -27,11 +27,15 @@ public sealed class EngineeringRunState
     private readonly List<object> _added = [];
     private readonly List<ActivityEvent> _activity = [];
 
+    private readonly List<AcceptedInference> _inferences;
+
     public EngineeringRunState(PlanningState planning, EngineeringRun run, IEnumerable<EngineeringRunTask> tasks,
-        IEnumerable<EngineeringRunEvent> events, IEnumerable<EngineeringRunFile> files)
+        IEnumerable<EngineeringRunEvent> events, IEnumerable<EngineeringRunFile> files,
+        IEnumerable<AcceptedInference>? inferences = null)
     {
         Planning = planning;
         Run = run;
+        _inferences = [.. inferences ?? []];
         _tasks = [.. tasks.OrderBy(t => t.Ordinal)];
         _events = [.. events.OrderBy(e => e.Sequence)];
         _files = [.. files.OrderBy(f => f.Path, StringComparer.Ordinal)];
@@ -77,6 +81,9 @@ public sealed class EngineeringRunState
             $"Owner-approved plan v{plan.Revision} assigned to SoftwareEngineer; unverified source only", now);
         return state;
     }
+
+    /// <summary>The inference reference of one task of a run; leases with it can prove a save's provenance.</summary>
+    public static string ReferenceFor(string runId, string workItemId) => $"engineering:{runId}:{workItemId}";
 
     public void AttachJob(JobId jobId) => Run.AttachJob(jobId);
 
@@ -157,7 +164,7 @@ public sealed class EngineeringRunState
     /// atlas ledger written in the same transaction.
     /// </summary>
     public (IReadOnlyList<EngineeringSourceFile> Before, IReadOnlyList<EngineeringSourceFile> After) CompleteTask(
-        string workItemId, EngineeringChangeSet changes, DateTimeOffset now)
+        string workItemId, EngineeringChangeSet changes, DateTimeOffset now, string? responseSha256 = null)
     {
         var safe = ChangeSetRules.Validate(changes);
         var task = RequireRunningTask(workItemId);
@@ -174,6 +181,7 @@ public sealed class EngineeringRunState
         }
 
         var before = Sources;
+        var beforeSource = SourceFingerprint();
         foreach (var change in safe.Files)
         {
             if (_files.SingleOrDefault(f => string.Equals(f.Path, change.Path, StringComparison.OrdinalIgnoreCase)) is { } existing)
@@ -189,6 +197,7 @@ public sealed class EngineeringRunState
         }
 
         _files.Sort((a, b) => string.CompareOrdinal(a.Path, b.Path));
+        RecordWrite(workItemId, safe, beforeSource, responseSha256, now);
         task.Status = EngineeringTaskStatus.Completed;
         task.Summary = safe.Summary;
         task.CompletedUtc = now;
@@ -258,6 +267,25 @@ public sealed class EngineeringRunState
         HasReviewableSource
             ? [.. _files.Select(f => (SourceRules.SafePath(f.Path), Encoding.UTF8.GetBytes(f.Content)))]
             : throw new DomainException(ErrorCode.BuildNotComplete);
+
+    /// <summary>
+    /// Records the save; binds it to the accepted inference that produced it when the lease proves it: same run and
+    /// task, same model, the source the model saw, and the exact accepted response (v1 source provenance).
+    /// </summary>
+    private void RecordWrite(string workItemId, EngineeringChangeSet changes, string before, string? responseSha256, DateTimeOffset now)
+    {
+        var after = SourceFingerprint();
+        var reference = ReferenceFor(Run.Id, workItemId);
+        var lease = responseSha256 is null ? null : _inferences.LastOrDefault(i => i.ReferenceId == reference &&
+            i.Model == Run.Model && i.SourceSha256 == before && i.ResponseSha256 == responseSha256);
+        if (lease is not null)
+        {
+            _added.Add(EngineeringSourceProvenance.Record(lease.LeaseId, Run, workItemId, before, after,
+                CanonicalJson.Hash(changes).Value, now));
+        }
+
+        _added.Add(EngineeringSourceWrite.Record(Run.Id, before, after, lease?.LeaseId));
+    }
 
     private void RequireRunning()
     {

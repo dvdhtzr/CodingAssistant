@@ -5,6 +5,7 @@ using CodingAssistant.Application.Engineering;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Engineering;
+using CodingAssistant.Domain.Primitives;
 
 namespace CodingAssistant.Agents.Engineering;
 
@@ -18,7 +19,7 @@ public sealed class SoftwareEngineerAgent(AgentPipeline pipeline, IAtlasInspecto
 {
     public const int MaxAttempts = 3;
 
-    public Task<EngineeringChangeSet> ImplementAsync(SoftwareEngineerRequest request, CancellationToken cancellation)
+    public Task<EngineeringResult> ImplementAsync(SoftwareEngineerRequest request, CancellationToken cancellation)
     {
         var plan = request.Plan;
         if (plan.Status != Domain.Planning.ImplementationPlanStatus.Approved || !request.Architecture.Ready ||
@@ -31,7 +32,7 @@ public sealed class SoftwareEngineerAgent(AgentPipeline pipeline, IAtlasInspecto
         var inspectionAllowed = request.ExistingFiles.Count > 0;
         var rootEntryRequired = plan.Outline.Tasks.ToList().FindIndex(t => t.Id == request.WorkItem.Id) == 0;
         var inspections = new StrongBox<int>(0);
-        var contract = new AgentContract<EngineeringChangeSet>("software-engineer.implement", MaxAttempts,
+        var contract = new AgentContract<EngineeringResult>("software-engineer.implement", MaxAttempts,
             (text, attempt) => EvaluateAsync(request, text, attempt, inspectionAllowed, rootEntryRequired, inspections),
             async (error, attempt) =>
             {
@@ -48,7 +49,7 @@ public sealed class SoftwareEngineerAgent(AgentPipeline pipeline, IAtlasInspecto
             Messages(request)), cancellation);
     }
 
-    private async Task<AgentVerdict<EngineeringChangeSet>> EvaluateAsync(SoftwareEngineerRequest request, string text, int attempt,
+    private async Task<AgentVerdict<EngineeringResult>> EvaluateAsync(SoftwareEngineerRequest request, string text, int attempt,
         bool inspectionAllowed, bool rootEntryRequired, StrongBox<int> inspections)
     {
         string reason;
@@ -65,7 +66,7 @@ public sealed class SoftwareEngineerAgent(AgentPipeline pipeline, IAtlasInspecto
                 var inspection = inspector.TryInspect(text, request.Plan.PlanSha256, request.ExistingFiles)!;
                 inspections.Value++;
                 await request.OnAtlasInspection(inspection.Observation);
-                return new AgentVerdict<EngineeringChangeSet>.Consult(
+                return new AgentVerdict<EngineeringResult>.Consult(
                     SoftwareEngineerContracts.InspectionResult(inspections.Value, inspector.MaximumPerTask, inspection.ResultJson));
             }
 
@@ -79,7 +80,7 @@ public sealed class SoftwareEngineerAgent(AgentPipeline pipeline, IAtlasInspecto
                 : "";
             if (reason.Length == 0)
             {
-                return new AgentVerdict<EngineeringChangeSet>.Accept(result!);
+                return new AgentVerdict<EngineeringResult>.Accept(new EngineeringResult(result!, Sha256Hex.Of(text).Value));
             }
         }
         catch (DomainException error) when (error.Error == ErrorCode.ModelOutputRejected)
@@ -89,7 +90,7 @@ public sealed class SoftwareEngineerAgent(AgentPipeline pipeline, IAtlasInspecto
 
         // Only the allowlisted category is ever persisted; never the rejected text.
         await request.OnOutputRejected(attempt, SoftwareEngineerContracts.Category(reason));
-        return new AgentVerdict<EngineeringChangeSet>.Retry(SoftwareEngineerContracts.Correction(reason));
+        return new AgentVerdict<EngineeringResult>.Retry(SoftwareEngineerContracts.Correction(reason));
     }
 
     /// <summary>v1's message sequence for an initial-generation task.</summary>
