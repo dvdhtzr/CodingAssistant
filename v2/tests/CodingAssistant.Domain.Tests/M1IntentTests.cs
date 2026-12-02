@@ -260,5 +260,12 @@ public sealed class M1IntentTests
         Assert.True(M1RunIntent.Transitions.CanMove(M1RunState.RecoveryBlocked, M1RunState.Interrupted));
         Assert.False(M1RunIntent.Transitions.CanMove(M1RunState.Interrupted, M1RunState.Authorized));
         Assert.False(M1RunIntent.Transitions.CanMove(M1RunState.Cancelled, M1RunState.Starting));
+
+        var intent = Intent(Approved());
+        Assert.False(intent.MarkRecoveryBlocked(Now));
+        Assert.Equal(ErrorCode.InvalidInput, ErrorOf(() =>
+            M1RunEvent.Create(intent, 2, "ExecutionRecoveryBlocked", Now)));
+        Assert.Equal(ErrorCode.InvalidInput, ErrorOf(() =>
+            M1RunEvent.Create(intent, 2, "UnrecognizedEvent", Now)));
     }
 }
