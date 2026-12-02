@@ -9,7 +9,7 @@ v2 lives in `v2/` on `main` (since 2026-12-02; started from `a42ea0b`). Design: 
 | V2 Discovery | Done | #257 | — | 226 tests; see "V2 summary" |
 | V3 Architecture & Planning | Done; owner-host green (2026-12-02) | #258 | — | 283 tests; see "V3 summary"; 36 of 124 endpoints ported or replaced |
 | V4 Delegation | Done; owner-host green (2026-12-02) | #259 | — | 301 tests; see "V4 summary"; 41 of 124 endpoints ported or replaced |
-| V5 Engineering & Code Atlas | V5a done (in review); V5b, V5c not started | V5a: this PR | Code Atlas: 173 of 242 check sites | Split into three PRs; see "V5 plan" |
+| V5 Engineering & Code Atlas | V5a done, owner-host green (2026-12-02); V5b, V5c not started | V5a: #260 | Code Atlas: 173 of 242 check sites | Split into three PRs; see "V5 plan" |
 | V6 Drafts & Previews | Not started | | | |
 | V7 Execution | Not started | | | Security-critical; negative tests first |
 | V8 Review, Repair, Collaboration | Blocked | | | Waits for #238–#243 to merge or close |
@@ -170,6 +170,7 @@ V5 is about four to five times the size of earlier slices (roughly 9,000 lines o
 - **File budget:** the ECMA and Java indexers are split into partial-class files at member boundaries. One exception is listed in the budget test: `CodeAtlasEcmaIndexer.cs`, at most 545 lines, because it holds one 528-line `Enrich` method ported verbatim. It is to be refactored once these tests guard it.
 - **Smoke checks:** a new `CodingAssistant.CodeAtlas.Tests` project carries v1's checks in 18 tests, each one v1 script section with its `Check` calls unchanged. That is 173 of the script's 242 call sites; the other 69 exercise the ledger's SQLite writes, imports, QA tools or the HTTP API, and move with those features.
   - A mutation check confirmed the tests catch changes: widening the path-trace hop limit fails the C# test, and accepting symlink archive entries fails the archive test.
+- **Owner host (Windows, 2026-12-02):** 319 tests, 317 passed, 2 skipped (Unix permission bits; symbolic links need extra rights).
 - **Tests:** 319, as follows:
 
   | Project | Tests |
