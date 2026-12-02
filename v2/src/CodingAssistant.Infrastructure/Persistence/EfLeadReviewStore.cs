@@ -121,7 +121,12 @@ internal sealed class EfLeadReviewStore(IDbContextFactory<AppDbContext> contexts
                 return false;
             }
 
-            Activity(context, review, state == LeadReviewState.Failed ? "LeadReviewFailed" : "LeadReviewInterrupted", now);
+            Activity(context, review, state switch
+            {
+                LeadReviewState.Failed => "LeadReviewFailed",
+                LeadReviewState.Cancelled => "LeadReviewCancelled",
+                _ => "LeadReviewInterrupted",
+            }, now);
             await context.SaveChangesAsync(cancellation);
             return true;
         }, cancellation);
@@ -203,6 +208,7 @@ internal sealed class EfLeadReviewStore(IDbContextFactory<AppDbContext> contexts
         catch (DomainException)
         {
             // History remains visible, but is not current authority.
+            current = false;
         }
 
         var disposition = review.State != LeadReviewState.Reviewed || !current ? "NotCurrentOrIncomplete" :
@@ -215,10 +221,7 @@ internal sealed class EfLeadReviewStore(IDbContextFactory<AppDbContext> contexts
             review.ErrorCode, review.CreatedUtc, review.UpdatedUtc, current, disposition, reports);
     }
 
-    private static Task<LeadReviewRun> FindAsync(AppDbContext context, ProjectId projectId, JobId id, CancellationToken cancellation) =>
-        FindCoreAsync(context, projectId, id, cancellation);
-
-    private static async Task<LeadReviewRun> FindCoreAsync(AppDbContext context, ProjectId projectId, JobId id, CancellationToken cancellation) =>
+    private static async Task<LeadReviewRun> FindAsync(AppDbContext context, ProjectId projectId, JobId id, CancellationToken cancellation) =>
         await context.LeadReviews.SingleOrDefaultAsync(r => r.ProjectId == projectId && r.Id == id, cancellation)
             ?? throw new DomainException(ErrorCode.NotFound);
 
