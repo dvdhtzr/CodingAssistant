@@ -3,6 +3,7 @@ using CodingAssistant.Application.Delegation;
 using CodingAssistant.Application.Discovery;
 using CodingAssistant.Application.Drafts;
 using CodingAssistant.Application.Engineering;
+using CodingAssistant.Application.Execution;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Application.Planning;
@@ -40,6 +41,8 @@ public static class ApplicationServices
         services.AddSingleton<AtlasImportService>();
         services.AddSingleton<DraftService>();
         services.AddSingleton<TaskBuildService>();
+        services.AddSingleton<IM1PreviewSource, DisabledM1PreviewSource>();
+        services.AddSingleton<M1IntentService>();
         services.AddSingleton<HtmlPreviewService>();
         services.AddSingleton<IJobHandler, DraftHandler>();
         services.AddSingleton<IJobHandler, EngineeringRunHandler>();
