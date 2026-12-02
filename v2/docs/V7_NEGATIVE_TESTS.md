@@ -23,7 +23,7 @@ Prior V6 tests remain in place. The owner-host test suite passed; deliberate mut
 
 V7a-0 merged as #266 at `936574a`. The 27 new Domain cases in `M1IntentTests` are a direct port of the M2 smoke planning/authorization and fixed-fixture parser cases, plus explicit transition-table assertions.
 
-- Test-only commit `0458c72` precedes implementation `88a593a`. No red/green execution was possible in the continuation environment (no SDK). Expected solution total: 470, not observed.
+- Test-only commit `0458c72` precedes implementation `88a593a`. No pre-implementation red run was performed in the continuation environment (no SDK). Owner-host Windows (2026-12-02, `4e02589`, PR #267): 470 total, 468 passed, 0 failed, 2 skipped, 7.784 s. Separate formatting/build and mutation-check results remain unreported.
 - Planning and execution hashes are independent; the original legacy control plan is separate from the V3 implementation plan. Wrong project/version/hash, unapproved/superseded plan, missing preview, wrong approval, mutated host fingerprint and cancelled state are rejected.
 - Strict M1 wire parser rejects modified scope even when its hash is recomputed. Known fields, fixed assignment/fixture, exact writable allowlist, mandatory restrictions, digest shapes and project/run/plan bindings are checked.
 - Repeated exact intent matching, preview and authorization are idempotent in the domain. Global request-ID uniqueness, authoritative current plan load, atomic event sequences and persisted state transitions still need database-level tests. Active/recovery states exist in the transition table but no API or dispatch can enter them in this slice. The actual restart/cleanup checks are not yet ported.
