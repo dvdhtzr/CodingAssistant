@@ -49,6 +49,12 @@ public static class M1ExecutionEndpoints
         api.MapPost(run + "/execution-authorization", async (string runId, M1AuthorizeRequest request, M1IntentService service,
             CancellationToken cancellation) => Results.Ok(await service.AuthorizeAsync(runId, request, cancellation)));
 
+        api.MapPost(run + "/execution-cancel", async (string runId, M1IntentService service, CancellationToken cancellation) =>
+        {
+            await service.CancelAsync(runId, true, cancellation);
+            return Results.Ok(await service.GetExecutionAsync(runId, cancellation));
+        });
+
         api.MapPost(run + "/start", async (string runId, M1IntentService service, CancellationToken cancellation) =>
         {
             await service.StartAsync(runId, cancellation);

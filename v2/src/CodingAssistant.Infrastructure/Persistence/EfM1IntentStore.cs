@@ -127,9 +127,14 @@ internal sealed class EfM1IntentStore(IDbContextFactory<AppDbContext> contexts) 
                 throw new DomainException(ErrorCode.NotFound);
             }
 
+            if (!executionOnly && run.State != M1RunState.Cancelled && run.ExecutionHash is not null)
+            {
+                throw new DomainException(ErrorCode.InvalidState);
+            }
+
             if (run.Cancel(now))
             {
-                await AppendAsync(context, run, run.ExecutionHash is null ? "IntentCancelled" : "ExecutionCancelled", now, cancellation);
+                await AppendAsync(context, run, executionOnly ? "ExecutionCancelled" : "IntentCancelled", now, cancellation);
             }
 
             return await ViewAsync(context, run, cancellation);

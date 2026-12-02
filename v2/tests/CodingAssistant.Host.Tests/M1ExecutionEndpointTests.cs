@@ -68,6 +68,12 @@ public sealed class M1ExecutionEndpointTests(TestHost host) : IClassFixture<Test
         await Refused(await client.PostAsJsonAsync(url + "/runs", new { planVersion = 1, planHash = new string('0', 64), requestId = key }, Token),
             HttpStatusCode.Conflict, "IDEMPOTENCY_CONFLICT");
         Assert.Single((await client.GetFromJsonAsync<JsonElement>(url + "/runs", Token)).EnumerateArray());
+        var runUrl = "/api/runs/" + Field(created, "id");
+        await Refused(await client.PostAsync(runUrl + "/execution-cancel", null, Token), HttpStatusCode.NotFound, "NOT_FOUND");
+        await Json(await client.PostAsync(runUrl + "/cancel", null, Token));
+        var cancelled = await Json(await client.PostAsync(runUrl + "/cancel", null, Token));
+        Assert.Equal("Cancelled", Field(cancelled, "state"));
+        Assert.Equal(2, cancelled.GetProperty("lastSequence").GetInt64());
     }
 
     [Fact]
@@ -143,17 +149,52 @@ public sealed class M1ExecutionEndpointTests(TestHost host) : IClassFixture<Test
         await Refused(await client.PostAsJsonAsync(runUrl + "/execution-authorization", approval, Token),
             HttpStatusCode.Conflict, "PLAN_NOT_APPROVED");
         await Refused(await client.PostAsync(runUrl + "/start", null, Token), HttpStatusCode.Conflict, "PLAN_NOT_APPROVED");
-        var cancelled = await Json(await client.PostAsync(runUrl + "/cancel", null, Token));
+        await Refused(await client.PostAsync(runUrl + "/cancel", null, Token), HttpStatusCode.Conflict, "INVALID_STATE");
+        var cancelled = await Json(await client.PostAsync(runUrl + "/execution-cancel", null, Token));
         Assert.Equal("Cancelled", Field(cancelled, "state"));
-        Assert.False(cancelled.GetProperty("planCurrent").GetBoolean());
+        Assert.False((await client.GetFromJsonAsync<JsonElement>(runUrl, Token)).GetProperty("planCurrent").GetBoolean());
         var replay = await CreateAsync(client, url, hash, key);
         Assert.Equal(Field(run, "id"), Field(replay, "id"));
         Assert.Equal("Cancelled", Field(replay, "state"));
-        await Json(await client.PostAsync(runUrl + "/cancel", null, Token));
+        await Json(await client.PostAsync(runUrl + "/execution-cancel", null, Token));
         var events = await client.GetFromJsonAsync<JsonElement>(runUrl + "/events", Token);
         Assert.Equal(["IntentCreated", "ExecutionPlanPrepared", "ExecutionAuthorized", "ExecutionCancelled"],
             events.GetProperty("events").EnumerateArray().Select(e => Field(e, "kind")));
         await Refused(await client.GetAsync(runUrl + "/events?limit=101", Token), HttpStatusCode.BadRequest, "INVALID_CURSOR");
+    }
+
+    [Fact]
+    public async Task Transaction_rejects_preview_acquired_before_a_plan_change()
+    {
+        using var client = host.CreateAuthenticatedClient();
+        var (url, hash) = await ApprovedAsync(client);
+        var run = await CreateAsync(client, url, hash);
+        var id = Field(run, "id");
+        var store = host.Services.GetRequiredService<IM1IntentStore>();
+        var snapshot = await store.GetAsync(id, Token);
+        var preview = await new FixedPreview().ReadAsync(snapshot, Token);
+        await Json(await client.PostAsJsonAsync(url + "/plans", new { expectedVersion = 1, summary = "New scope" }, Token));
+        var failure = await Assert.ThrowsAsync<Domain.DomainException>(() =>
+            store.PrepareAsync(id, preview, DateTimeOffset.UtcNow, Token));
+        Assert.Equal("PLAN_NOT_APPROVED", failure.Error.Code);
+        var saved = await store.GetAsync(id, Token);
+        Assert.Equal("AwaitingExecutionAuthorization", saved.State);
+        Assert.Equal(1, saved.LastSequence);
+    }
+
+    [Fact]
+    public async Task Database_rejects_an_intent_bound_to_a_nonexistent_plan_version()
+    {
+        using var client = host.CreateAuthenticatedClient();
+        var (url, hash) = await ApprovedAsync(client);
+        var run = await CreateAsync(client, url, hash);
+        var id = Field(run, "id");
+        await using var context = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token);
+        var failure = await Assert.ThrowsAsync<Microsoft.Data.Sqlite.SqliteException>(() =>
+            context.Database.ExecuteSqlInterpolatedAsync($"UPDATE m1_run_intents SET plan_version = 999 WHERE id = {id}", Token));
+        Assert.Contains("FOREIGN KEY", failure.Message, StringComparison.OrdinalIgnoreCase);
+        var persisted = await context.M1RunIntents.AsNoTracking().SingleAsync(r => r.Id == id, Token);
+        Assert.Equal(1, persisted.PlanVersion);
     }
 
     private sealed class FixedPreview : IM1PreviewSource
