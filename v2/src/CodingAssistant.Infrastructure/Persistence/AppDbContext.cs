@@ -84,6 +84,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<NativePilotAttempt> NativePilotAttempts => Set<NativePilotAttempt>();
 
+    public DbSet<NativeDispatchObligation> NativeDispatchObligations => Set<NativeDispatchObligation>();
+
     public DbSet<Domain.Atlas.AtlasImport> AtlasImports => Set<Domain.Atlas.AtlasImport>();
 
     public DbSet<Domain.Atlas.AtlasImportFile> AtlasImportFiles => Set<Domain.Atlas.AtlasImportFile>();

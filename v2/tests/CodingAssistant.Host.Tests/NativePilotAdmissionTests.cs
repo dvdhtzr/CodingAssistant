@@ -11,7 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed class NativePilotAdmissionTests(TestHost host) : IClassFixture<TestHost>
+public sealed partial class NativePilotAdmissionTests(TestHost host) : IClassFixture<TestHost>
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 

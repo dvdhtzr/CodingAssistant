@@ -197,6 +197,14 @@ public sealed partial class EfNativeEvaluationLedger(IDbContextFactory<AppDbCont
             admission.Interrupt(now);
         }
 
+        var obligations = await context.NativeDispatchObligations
+            .Where(o => o.State == NativeDispatchObligationState.PossibleLaunch).ToListAsync(cancellation);
+        foreach (var obligation in obligations)
+        {
+            // Startup cannot infer that any process/container was absent or cleaned.
+            obligation.Interrupt(now);
+        }
+
         await SaveAsync(context, cancellation);
         await transaction.CommitAsync(cancellation);
     }

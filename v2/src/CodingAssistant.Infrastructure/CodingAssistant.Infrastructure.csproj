@@ -9,5 +9,6 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="CodingAssistant.Infrastructure.Tests" />
+    <InternalsVisibleTo Include="CodingAssistant.Host.Tests" />
   </ItemGroup>
 </Project>
