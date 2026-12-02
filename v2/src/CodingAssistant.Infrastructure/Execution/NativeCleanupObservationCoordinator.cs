@@ -4,8 +4,8 @@ using CodingAssistant.Infrastructure.Storage;
 
 namespace CodingAssistant.Infrastructure.Execution;
 
-/// <summary>Owner-local independent observation and confirmation. No active removal,
-/// authorization or result delivery. Not registered in production.</summary>
+/// <summary>Owner-local cleanup-only recovery, independent observation and confirmation.
+/// No authorization or result delivery. Not registered in production.</summary>
 internal static class NativeCleanupObservationCoordinator
 {
     internal static async Task<NativeCleanupReceipt> ConfirmAsync(EfNativeEvaluationLedger ledger,
@@ -17,6 +17,35 @@ internal static class NativeCleanupObservationCoordinator
         await ledger.RevalidateCleanupRequestAsync(lease, request, cancellation);
         RequirePrivateJournalRoot();
         return await ledger.CommitCleanupConfirmationAsync(lease, request, observed, pins, cancellation);
+    }
+
+    internal static async Task<NativeCleanupReceipt> RecoverAndConfirmAsync(EfNativeEvaluationLedger ledger,
+        string attemptId, NativeActiveCleanupPins pins, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new DomainException(ErrorCode.PilotLocalWindowsOnly);
+        }
+
+        using var lease = await ledger.AcquireNativeOwnerLeaseAsync(cancellation);
+        var request = await ledger.CaptureCleanupRequestAsync(lease, attemptId, cancellation);
+        RequirePrivateJournalRoot();
+        pins.VerifyFiles();
+        var active = NativeActiveCleanupRequest.Create(request);
+        var outcome = await NativePreviewJob.RecoverCleanupAsync(ledger, lease, active, pins, cancellation);
+
+        // Never use the mutating subprocess's output as confirmation. A separate
+        // pinned read-only subprocess must observe the same exact container and journal.
+        await ledger.RevalidateCleanupRequestAsync(lease, request, cancellation);
+        RequirePrivateJournalRoot();
+        pins.VerifyFiles();
+        var observed = await ObserveAsync(ledger, lease, attemptId, pins.Observer, cancellation);
+        outcome.RequireIndependentAgreement(observed);
+        await ledger.RevalidateCleanupRequestAsync(lease, request, cancellation);
+        RequirePrivateJournalRoot();
+        pins.VerifyFiles();
+        return await ledger.CommitCleanupConfirmationAsync(lease, request, observed, pins.Observer, cancellation);
     }
 
     internal static async Task<NativeCleanupObservation> ObserveAsync(EfNativeEvaluationLedger ledger,
@@ -38,6 +67,7 @@ internal static class NativeCleanupObservationCoordinator
         RequirePrivateJournalRoot();
         pins.VerifyFiles();
         NativePreviewJob.RequireDispatchAbsent(request);
+        NativePreviewJob.RequireRecoveryAbsent(request);
         cancellation.ThrowIfCancellationRequested();
         return observed;
     }
