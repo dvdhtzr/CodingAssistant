@@ -32,8 +32,8 @@ public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients,
         var messages = call.Messages.Select(m =>
             new ChatMessage(m.Speaker == AgentSpeaker.User ? ChatRole.User : ChatRole.Assistant, m.Text));
 
-        // Software Engineer source is bound to the exact model: observe its digest around the call (v1 provenance).
-        var observe = call.Purpose == AgentPurpose.SoftwareEngineer;
+        // Source writes and independent Lead reviews require an observed model digest and response hash.
+        var observe = call.Purpose is AgentPurpose.SoftwareEngineer or AgentPurpose.LeadSoftwareEngineer;
         var before = observe ? await catalog.DigestAsync(call.Model, cancellation) : null;
         var reply = await agent.RunAsync(messages, cancellationToken: cancellation);
         if (string.IsNullOrWhiteSpace(reply.Text))
