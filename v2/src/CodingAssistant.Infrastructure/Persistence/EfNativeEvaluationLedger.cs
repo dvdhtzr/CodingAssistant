@@ -3,6 +3,7 @@ using CodingAssistant.Application.Execution;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Execution;
 using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Infrastructure.Execution;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
@@ -173,7 +174,9 @@ public sealed partial class EfNativeEvaluationLedger(IDbContextFactory<AppDbCont
     // Startup uses this recovery-only entry point without registering a review evidence provider.
     public static async Task RecoverAsync(IDbContextFactory<AppDbContext> contexts, TimeProvider clock, CancellationToken cancellation)
     {
+        cancellation.ThrowIfCancellationRequested();
         await using var context = await contexts.CreateDbContextAsync(cancellation);
+        using var lease = NativeOwnerLease.AcquireFor(context);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
         var now = clock.GetUtcNow();
         var reviews = await context.NativeEvaluationReviews.Where(r => r.State == NativeEvaluationReviewState.Previewed)
