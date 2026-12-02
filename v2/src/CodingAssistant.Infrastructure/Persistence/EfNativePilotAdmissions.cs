@@ -156,5 +156,10 @@ public sealed partial class EfNativeEvaluationLedger
     {
         var admission = await context.NativePilotAdmissions.SingleOrDefaultAsync(a => a.ProposalId == proposalId, cancellation);
         admission?.Revoke(now);
+        if (admission is not null)
+        {
+            var obligation = await context.NativeDispatchObligations.SingleOrDefaultAsync(o => o.AttemptId == admission.AttemptId, cancellation);
+            obligation?.Interrupt(now);
+        }
     }
 }
