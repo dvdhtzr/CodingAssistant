@@ -49,8 +49,9 @@ public sealed class NativeOwnerQualificationTests
 
         // Select the exact fixed working control from the validated ten-receipt chain.
         // Never choose an arbitrary live container or an active journal.
-        var attemptId = inspection.Summary.GetProperty("jobIoQualification").GetProperty("attempts")
-            .GetProperty("build-working").GetProperty("attemptId").GetString()!;
+        var historical = inspection.Summary.GetProperty("jobIoQualification").GetProperty("attempts")
+            .GetProperty("build-working");
+        var attemptId = historical.GetProperty("attemptId").GetString()!;
         Assert.Contains(attemptId, historicalIds);
         var journal = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "CodingAssistant", "pilot-attempts");
@@ -78,6 +79,7 @@ public sealed class NativeOwnerQualificationTests
         var first = await NativePreviewJob.ObserveCleanupAsync(request, observer, cancellation);
         var second = await NativePreviewJob.ObserveCleanupAsync(request, observer, cancellation);
         Assert.Equal(first, second);
+        Assert.Equal(historical.GetProperty("archiveSha256").GetString(), first.JournalSha256);
         Assert.False(first.CleanupConfirmed);
         Assert.False(first.ExecutionEnabled);
         Assert.False(Directory.Exists(Path.Combine(journal, "active")));
