@@ -62,6 +62,16 @@ V7a-2 merged as #268 at `3f0b855`. Tests-first commit `958e40d`, implementation 
 
 The same read transaction binds current planning, source and lineage. A successful candidate is never verified or executable. Legacy scope hash remains distinct from the v2 lineage digest and combined review binding. Incomplete lineage now blocks scope itself. Future runtime admission must re-read and compare the combined review binding, not merely a final source fingerprint. No runtime admission or adapter is wired here. More adversarial vectors remain: explicit stale architecture/profile/model, duplicate paths (database NOCASE constraint), bounds, missing/reused lease, digest mutation and multi-ancestor evidence; cover these and mutation tests before adapter behavior. No live qualification.
 
+## Checkpoint V7c-1: smoke consent and result integrity
+
+V7b merged as #269 at `d4b9a0b`. Tests first `aed3cca`, pure parser/closed consent route `58e59c6`. Twenty-four additional cases (22 Domain, 2 Host), expected 511 total, not observed.
+
+- Consent denies missing disclosure, mismatched scope or combined review binding (including changed inference evidence with unchanged source), unproven/unfinished/non-latest run, cross-project and anonymous calls. Exact consent and repeated requests with forged promotion flags still return 503 with no job, inference or engineering-run creation.
+- Parser rejects forged VERIFIED/independent-functional-verification/runtime qualification/model flags, incorrect sandbox, missing cleanup, contradictory counts, missing/unknown/duplicate check names, malformed/oversized/duplicate/unknown top-level fields, containment failure masquerading as ordinary failed smoke, and unsafe successful diagnostics. Honest blocked report and functional failure stay unverified; complete positive is SMOKE_PASS_NOT_VERIFIED. Full wire shape checks no network, no host mounts, metadata shape and source/image digest syntax. Raw blocked diagnostics are never returned.
+- No receipt store, runtime transport, independent host identity/digest or cleanup attestation, or evidence ingestion is wired. A valid report is only normalized content and not trusted evidence. Next V7c-2: durable exact binding and currentness, single-use admission and interruption, no result from caller/model, independently observed pins/source/cleanup. Do not admit any runtime until required mutation and platform gates are satisfied.
+
+Mutation targets for this slice: remove isolation acknowledgement or combined review-binding comparison (Smoke_consent_requires_exact_scope_lineage_and_isolation_but_cannot_dispatch); allow missing cleanup, a promotion flag, contradictory check counts, or failed containment as functional failure (SourceSmokeResultTests). Mutations not run.
+
 ## Remaining negative tests — port before each associated production component
 
 The following is a test decomposition of the existing v1 requirements, not a replacement roadmap.

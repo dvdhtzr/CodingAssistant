@@ -233,8 +233,14 @@ public sealed class VerificationScopeTests(TestHost host) : IClassFixture<TestHo
         await PlanningEndpointTests.Refused(await client.PostAsJsonAsync(url,
             new { scopeSha256 = scopeHash, acceptContainerOnlyBrowserSandbox = true }, Token),
             HttpStatusCode.Conflict, "SOURCE_SCOPE_CHANGED");
-        var request = new { scopeSha256 = scopeHash, reviewBindingSha256 = reviewHash, acceptContainerOnlyBrowserSandbox = true,
-            executionEnabled = true, verified = true };
+        var request = new
+        {
+            scopeSha256 = scopeHash,
+            reviewBindingSha256 = reviewHash,
+            acceptContainerOnlyBrowserSandbox = true,
+            executionEnabled = true,
+            verified = true,
+        };
         await PlanningEndpointTests.Refused(await client.PostAsJsonAsync(url, request, Token),
             HttpStatusCode.ServiceUnavailable, "EXECUTION_UNAVAILABLE");
         await PlanningEndpointTests.Refused(await client.PostAsJsonAsync(url, request, Token),
@@ -255,8 +261,12 @@ public sealed class VerificationScopeTests(TestHost host) : IClassFixture<TestHo
         var (project, run, _) = await SeedAsync(proven: false);
         using var client = host.CreateAuthenticatedClient();
         var url = $"/api/projects/{project}/engineering-runs/{run}/source-smoke";
-        var request = new { scopeSha256 = new string('a', 64), reviewBindingSha256 = new string('b', 64),
-            acceptContainerOnlyBrowserSandbox = true };
+        var request = new
+        {
+            scopeSha256 = new string('a', 64),
+            reviewBindingSha256 = new string('b', 64),
+            acceptContainerOnlyBrowserSandbox = true,
+        };
         await PlanningEndpointTests.Refused(await client.PostAsJsonAsync(url, request, Token),
             HttpStatusCode.Conflict, "SOURCE_SCOPE_CHANGED");
         var other = await host.SeedProjectAsync();
@@ -268,13 +278,16 @@ public sealed class VerificationScopeTests(TestHost host) : IClassFixture<TestHo
         var store = host.Services.GetRequiredService<Application.Engineering.IEngineeringStore>();
         var next = await store.AdmitAsync(validProject, a => Task.FromResult(
             EngineeringRunState.Admit(a.Planning, PlanningScenario.Model, DateTimeOffset.UtcNow.AddMinutes(1))), Token);
-        var validRequest = new { scopeSha256 = Field(scope, "scopeSha256"), reviewBindingSha256 = Field(scope, "reviewBindingSha256"),
-            acceptContainerOnlyBrowserSandbox = true };
+        var validRequest = new
+        {
+            scopeSha256 = Field(scope, "scopeSha256"),
+            reviewBindingSha256 = Field(scope, "reviewBindingSha256"),
+            acceptContainerOnlyBrowserSandbox = true,
+        };
         foreach (var id in new[] { validRun, next.Run.Id })
         {
             await PlanningEndpointTests.Refused(await client.PostAsJsonAsync($"/api/projects/{validProject}/engineering-runs/{id}/source-smoke", validRequest, Token),
                 HttpStatusCode.Conflict, "SOURCE_SCOPE_CHANGED");
         }
     }
-
 }

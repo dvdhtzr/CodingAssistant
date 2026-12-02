@@ -100,7 +100,7 @@ Total: 124 endpoints. Unmapped: 0.
 | V7 | Execution: M1 runner | GET | `/api/tasks/{id}/runs` | `GET /api/projects/{projectId}/runs` | Ported (V7a-2; owner-host reports green) |
 | V7 | Execution: M1 runner | POST | `/api/tasks/{id}/runs` | `POST /api/projects/{projectId}/runs` | Ported (V7a-2; owner-host reports green) |
 | V7 | Execution: verification & delivery | GET | `/api/tasks/{id}/delivery-evidence` |  | Not started |
-| V7 | Execution: verification & delivery | POST | `/api/tasks/{id}/engineering-runs/{runId}/source-smoke` |  | Not started |
+| V7 | Execution: verification & delivery | POST | `/api/tasks/{id}/engineering-runs/{runId}/source-smoke` | `POST /api/projects/{projectId}/engineering-runs/{runId}/source-smoke` | Staged (V7c-1: exact scope/lineage consent, closed start; durable receipt/adapter pending) |
 | V7 | Execution: verification & delivery | GET | `/api/tasks/{id}/engineering-runs/{runId}/source-smoke-evidence` |  | Not started |
 | V7 | Execution: verification & delivery | GET | `/api/tasks/{id}/engineering-runs/{runId}/static-web-preflight` | `GET /api/projects/{projectId}/engineering-runs/{runId}/static-web-preflight` | Ported early (V5b-1: source readiness needs the same pure inspection) |
 | V7 | Execution: verification & delivery | GET | `/api/tasks/{id}/engineering-runs/{runId}/verification-scope` | `GET /api/projects/{projectId}/engineering-runs/{runId}/verification-scope` | Ported (V7b; owner-host tests green; complete lineage required) |
