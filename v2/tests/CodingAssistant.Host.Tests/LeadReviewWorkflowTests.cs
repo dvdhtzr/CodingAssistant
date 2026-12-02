@@ -5,6 +5,7 @@ using CodingAssistant.Application.Jobs;
 using CodingAssistant.Application.Review;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Jobs;
+using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Review;
 using CodingAssistant.Infrastructure.Persistence;
@@ -181,5 +182,47 @@ public sealed partial class VerificationScopeTests
         Assert.Empty((await store.GetAsync(project, review.Id, Token)).Reports);
         using var client = host.CreateAuthenticatedClient();
         (await client.PostAsync(LeadUrl(project) + "/" + review.Id.Value + "/cancel", null, Token)).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task Lead_review_requires_an_independent_report_for_every_saved_file()
+    {
+        var (project, run, _) = await SeedAsync(extraFiles:
+        [
+            new EngineeringFileChange("app.js", "Script", "const n = 0;"),
+            new EngineeringFileChange("styles.css", "Styles", "body { color: black; }"),
+        ]);
+        using var client = host.CreateAuthenticatedClient();
+        var reviewed = await RunLeadAsync(project, run, client);
+        Assert.Equal(["app.js", "index.html", "styles.css"], reviewed.Reports.Select(r => r.Path));
+        Assert.Equal(3, reviewed.Reports.Select(r => r.LeaseId).Distinct(StringComparer.Ordinal).Count());
+        Assert.True(reviewed.Current);
+        Assert.False(reviewed.Verified);
+    }
+
+    [Fact]
+    public async Task Invalid_reviewer_responses_leave_no_accepted_review()
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        var original = host.Chat.LeadReply;
+        try
+        {
+            host.Chat.LeadReply = "{}";
+            var response = await client.PostAsJsonAsync(LeadUrl(project), await LeadRequestAsync(project, run), Token);
+            Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+            var admitted = (await response.Content.ReadFromJsonAsync<LeadReviewView>(cancellationToken: Token))!;
+            var job = await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(admitted.Id), Token);
+            Assert.Equal(JobState.Failed, job.State);
+            var view = (await client.GetFromJsonAsync<LeadReviewView>(LeadUrl(project) + "/" + admitted.Id, Token))!;
+            Assert.Equal("Failed", view.State);
+            Assert.Equal(ErrorCode.ModelOutputRejected.Code, view.ErrorCode);
+            Assert.Empty(view.Reports);
+            Assert.False(view.Verified);
+        }
+        finally
+        {
+            host.Chat.LeadReply = original;
+        }
     }
 }
