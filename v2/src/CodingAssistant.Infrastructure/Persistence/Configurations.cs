@@ -102,6 +102,8 @@ internal sealed class InferenceLeaseConfiguration : IEntityTypeConfiguration<Inf
         entity.Property(l => l.State).AsCheckedText(entity, "inference_leases", "state");
         entity.Property(l => l.StartedUtc).HasColumnName("started_utc");
         entity.Property(l => l.FinishedUtc).HasColumnName("finished_utc");
+        entity.Property(l => l.ModelDigest).HasMaxLength(Sha256Hex.Length).HasColumnName("model_digest");
+        entity.Property(l => l.ResponseSha256).HasMaxLength(Sha256Hex.Length).HasColumnName("response_sha256");
         entity.HasOne<Project>().WithMany().HasForeignKey(l => l.ProjectId).OnDelete(DeleteBehavior.Cascade);
         entity.HasIndex(l => new { l.ProjectId, l.StartedUtc }).HasDatabaseName("ix_inference_leases_project_started");
         entity.HasIndex(l => l.State).HasDatabaseName("ix_inference_leases_state");

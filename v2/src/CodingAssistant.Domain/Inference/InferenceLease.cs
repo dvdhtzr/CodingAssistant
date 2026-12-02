@@ -59,6 +59,26 @@ public sealed class InferenceLease
 
     public DateTimeOffset? FinishedUtc { get; private set; }
 
+    /// <summary>
+    /// The exact local model digest, observed identically before and after an accepted Software Engineer response
+    /// (v1 digest observations). An inventory observation, never proof of execution or an authorization.
+    /// </summary>
+    public string? ModelDigest { get; private set; }
+
+    /// <summary>SHA-256 of the accepted response text (set with <see cref="ModelDigest"/>).</summary>
+    public string? ResponseSha256 { get; private set; }
+
+    /// <summary>Records the observation only when both digests are valid and equal and the hash is valid.</summary>
+    public void Observe(ResponseObservation observation)
+    {
+        if (Sha256Hex.IsValid(observation.DigestBefore) && observation.DigestBefore == observation.DigestAfter &&
+            Sha256Hex.IsValid(observation.ResponseSha256))
+        {
+            ModelDigest = observation.DigestBefore;
+            ResponseSha256 = observation.ResponseSha256;
+        }
+    }
+
     public static InferenceLease Start(ProjectId projectId, AgentRole role, string referenceId, string? sourceSha256,
         string model, DateTimeOffset now)
     {
@@ -87,3 +107,6 @@ public sealed class InferenceLease
         FinishedUtc = now;
     }
 }
+
+/// <summary>The model digest observed before and after a response, and the response hash.</summary>
+public sealed record ResponseObservation(string? DigestBefore, string? DigestAfter, string ResponseSha256);

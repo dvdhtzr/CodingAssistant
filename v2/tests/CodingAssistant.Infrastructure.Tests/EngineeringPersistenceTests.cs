@@ -5,6 +5,7 @@ using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Projects;
 using CodingAssistant.Tests.Shared;
+using Microsoft.EntityFrameworkCore;
 
 namespace CodingAssistant.Infrastructure.Tests;
 
@@ -31,7 +32,8 @@ public sealed class EngineeringStoreTests(TestDatabase db) : IClassFixture<TestD
     }
 
     private Task<EngineeringRunState> AdmitAsync(ProjectId id, int minutesLater = 0) =>
-        Store.AdmitAsync(id, planning => EngineeringRunState.Admit(planning, PlanningScenario.Model, Now.AddMinutes(minutesLater)), Token);
+        Store.AdmitAsync(id, admission => Task.FromResult(
+            EngineeringRunState.Admit(admission.Planning, PlanningScenario.Model, Now.AddMinutes(minutesLater))), Token);
 
     [Fact]
     public async Task Only_one_run_per_project_can_be_running()
@@ -96,5 +98,45 @@ public sealed class EngineeringStoreTests(TestDatabase db) : IClassFixture<TestD
 
         Assert.True(count >= 1);
         Assert.Equal(("PROCESS_INTERRUPTED", "EngineeringRunInterrupted"), (loaded.Run.ErrorCode, loaded.Events[^1].Kind));
+    }
+
+    [Fact]
+    public async Task Provenance_and_resume_inheritance_are_persisted_against_real_leases()
+    {
+        var id = await SeedAsync();
+        var run = await AdmitAsync(id);
+        var reference = EngineeringRunState.ReferenceFor(run.Run.Id, "notes-page");
+        var response = Sha256Hex.Of("accepted response").Value;
+        var lease = Domain.Inference.InferenceLease.Start(id, Domain.Agents.AgentRole.SoftwareEngineer, reference,
+            run.SourceFingerprint(), PlanningScenario.Model, Now);
+        lease.Observe(new Domain.Inference.ResponseObservation(Sha256Hex.Of("d").Value, Sha256Hex.Of("d").Value, response));
+        lease.Finish(Domain.Inference.InferenceLeaseState.ResponseAccepted, Now);
+        await using (var context = await db.Contexts.CreateDbContextAsync(Token))
+        {
+            context.InferenceLeases.Add(lease);
+            await context.SaveChangesAsync(Token);
+        }
+
+        await Store.UpdateAsync(id, run.Run.Id, (s, _) =>
+        {
+            s.StartTask("notes-page", Now);
+            s.CompleteTask("notes-page", new EngineeringChangeSet("Creates the notes page entry point.",
+                [new EngineeringFileChange("index.html", "Browser entry point", "<!doctype html>")], []), Now, response);
+            s.StartTask("note-storage", Now);
+            s.Finish(success: false, "MODEL_OUTPUT_REJECTED", Now);
+            return (true, (AtlasLedgerEntry?)null);
+        }, Token);
+        var resumed = await Store.AdmitAsync(id, async admission => EngineeringRunState.Resume(
+            await admission.LoadRunAsync(run.Run.Id), admission.LatestRunId, PlanningScenario.Model, Now.AddMinutes(1)), Token);
+
+        await using var check = await db.Contexts.CreateDbContextAsync(Token);
+        var provenance = await check.EngineeringSourceProvenance.SingleAsync(p => p.RunId == run.Run.Id, Token);
+        var write = await check.EngineeringSourceWrites.SingleAsync(w => w.RunId == run.Run.Id, Token);
+        var inheritance = await check.EngineeringSourceInheritance.SingleAsync(i => i.RunId == resumed.Run.Id, Token);
+        Assert.Equal((lease.Id, lease.Id), (provenance.LeaseId, write.LeaseId));
+        Assert.Equal(run.Run.Id, inheritance.ParentRunId);
+        Assert.Equal("index.html", Assert.Single((await Store.LoadAsync(id, resumed.Run.Id, Token)).Files).Path);
+        await Assert.ThrowsAsync<DomainException>(() => Store.AdmitAsync(id, async admission => EngineeringRunState.Resume(
+            await admission.LoadRunAsync(run.Run.Id), admission.LatestRunId, PlanningScenario.Model, Now), Token));
     }
 }

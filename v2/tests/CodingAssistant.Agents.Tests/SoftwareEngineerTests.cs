@@ -60,9 +60,10 @@ public sealed class SoftwareEngineerTests
         var (request, receipts) = Request();
         var invoker = new ScriptedInvoker("{\"summary\":\"short\"}", Valid);
 
-        var changes = await Agent(invoker).ImplementAsync(request, Token);
+        var result = await Agent(invoker).ImplementAsync(request, Token);
 
-        Assert.Equal("index.html", Assert.Single(changes.Files).Path);
+        Assert.Equal("index.html", Assert.Single(result.Changes.Files).Path);
+        Assert.Equal(Sha256Hex.Of(Valid).Value, result.ResponseSha256); // The exact accepted response, for provenance.
         Assert.Equal(["reject 1 SUMMARY"], receipts);
         Assert.StartsWith("The previous response FAILED validation. Reason: SUMMARY:", invoker.Calls[1].Messages[^1].Text,
             StringComparison.Ordinal);

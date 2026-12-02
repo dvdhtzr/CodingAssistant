@@ -15,7 +15,7 @@ Total: 124 endpoints. Unmapped: 0.
 | V1 | Inference | GET | `/api/models` | `GET /api/models` | Ported |
 | V1 | Inference | GET | `/api/tasks/{id}/agent-models` | `GET /api/projects/{projectId}/agent-models` | Ported (inherited model from Discovery arrives in V2) |
 | V1 | Inference | POST | `/api/tasks/{id}/agent-models/{role}` | `PUT /api/projects/{projectId}/agent-models/{role}` | Ported |
-| V1 | Inference | GET | `/api/tasks/{id}/inference-leases` | `GET /api/projects/{projectId}/inference-leases` | Ported (digest observations move to V5 with their only writer) |
+| V1 | Inference | GET | `/api/tasks/{id}/inference-leases` | `GET /api/projects/{projectId}/inference-leases` | Ported (V5b-2 adds the Software Engineer digest observation: `modelDigest` and `responseSha256`) |
 | V1 | Projects & Activity | GET | `/api/tasks` | `GET /api/projects` | Ported |
 | V1 | Projects & Activity | POST | `/api/tasks` | `POST /api/projects` | Ported (idempotent per request ID) |
 | V1 | Projects & Activity | DELETE | `/api/tasks/{id}` | `DELETE /api/projects/{projectId}` | Ported (refused while a job is unfinished; cascade delete) |
@@ -35,7 +35,7 @@ Total: 124 endpoints. Unmapped: 0.
 | V2 | Discovery & Skills | GET | `/api/tasks/{id}/skill-uses` | `GET /api/projects/{projectId}/skill-uses` | Ported (one table for every role's skill uses) |
 | V3 | Architecture & Planning | GET | `/api/runtime-profiles` | `GET /api/runtime-profiles` | Ported |
 | V3 | Architecture & Planning | GET | `/api/runtime-profiles/{id}` | `GET /api/runtime-profiles/{id}` | Ported |
-| V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/adaptive-work-plan` |  | Not started (moved from V3: written only by engineering runs) |
+| V8 | Review, Repair, Collaboration | GET | `/api/tasks/{id}/adaptive-work-plan` |  | Not started (moved from V3 to V5, then to V8: v1 has no production writer; its revision is a Technical Lead collaboration action, and #238-#243 may change it) |
 | V3 | Architecture & Planning | GET | `/api/tasks/{id}/architecture-decisions` | `GET /api/projects/{projectId}/architecture-decisions` | Ported |
 | V3 | Architecture & Planning | POST | `/api/tasks/{id}/architecture-decisions` | `POST /api/projects/{projectId}/architecture-decisions` | Ported |
 | V3 | Architecture & Planning | POST | `/api/tasks/{id}/architecture-decisions/recommend` | `POST /api/projects/{projectId}/architecture-decisions/recommend` | Ported (invalid model content is `MODEL_OUTPUT_REJECTED`, not `INVALID_INPUT`) |

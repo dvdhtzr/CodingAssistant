@@ -16,11 +16,11 @@ public static class InferenceEndpoints
     }
 
     public sealed record InferenceLeaseView(string Id, string Role, string ReferenceId, string? SourceSha256, string Model,
-        string State, DateTimeOffset StartedUtc, DateTimeOffset? FinishedUtc)
+        string State, DateTimeOffset StartedUtc, DateTimeOffset? FinishedUtc, string? ModelDigest, string? ResponseSha256)
     {
         public static InferenceLeaseView From(InferenceLease lease) =>
             new(lease.Id, lease.Role.ToString(), lease.ReferenceId, lease.SourceSha256, lease.Model, lease.State.ToString(),
-                lease.StartedUtc, lease.FinishedUtc);
+                lease.StartedUtc, lease.FinishedUtc, lease.ModelDigest, lease.ResponseSha256);
     }
 
     public static RouteGroupBuilder MapInferenceEndpoints(this RouteGroupBuilder api)

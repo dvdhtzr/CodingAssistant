@@ -40,12 +40,22 @@ public sealed class EngineeringService(
             throw new DomainException(ErrorCode.ModelNotInstalled);
         }
 
-        var admitted = await store.AdmitAsync(projectId, planning =>
+        if (request.ResumeRunId is not null && !HexId.IsValid(request.ResumeRunId))
         {
-            var plan = planning.RequireCurrentApprovedPlan();
-            return plan.Revision == request.PlanRevision && plan.PlanSha256 == request.PlanSha256
-                ? EngineeringRunState.Admit(planning, model, clock.GetUtcNow())
-                : throw new DomainException(ErrorCode.StaleImplementationPlan);
+            throw new DomainException(ErrorCode.InvalidId);
+        }
+
+        var admitted = await store.AdmitAsync(projectId, async admission =>
+        {
+            var plan = admission.Planning.RequireCurrentApprovedPlan();
+            if (plan.Revision != request.PlanRevision || plan.PlanSha256 != request.PlanSha256)
+            {
+                throw new DomainException(ErrorCode.StaleImplementationPlan);
+            }
+
+            return request.ResumeRunId is { } resume
+                ? EngineeringRunState.Resume(await admission.LoadRunAsync(resume), admission.LatestRunId, model, clock.GetUtcNow())
+                : EngineeringRunState.Admit(admission.Planning, model, clock.GetUtcNow());
         }, cancellation);
         var runId = admitted.Run.Id;
         var jobId = await jobs.EnqueueAsync(JobKind, projectId, new EngineeringRunJob(projectId.Value, runId),

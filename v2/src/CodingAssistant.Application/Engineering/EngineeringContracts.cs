@@ -5,7 +5,12 @@ using CodingAssistant.Domain.Primitives;
 
 namespace CodingAssistant.Application.Engineering;
 
-public sealed record StartEngineeringRunRequest(int PlanRevision, string? PlanSha256);
+/// <summary>Starts a run for the approved plan, or, with <see cref="ResumeRunId"/>, resumes the latest stopped run.</summary>
+public sealed record StartEngineeringRunRequest(int PlanRevision, string? PlanSha256, string? ResumeRunId = null);
+
+/// <summary>What admission sees, inside the admitting transaction.</summary>
+public sealed record EngineeringAdmission(PlanningState Planning, string? LatestRunId,
+    Func<string, Task<EngineeringRunState>> LoadRunAsync);
 
 /// <summary>A host-verified, read-only atlas lookup the Software Engineer made: tool, revision and count only.</summary>
 public sealed record AtlasInspection(string Name, string SourceRevision, int ResultCount);
@@ -24,10 +29,13 @@ public sealed record SoftwareEngineerRequest(
     Func<AtlasInspection, Task> OnAtlasInspection,
     Func<int, string, Task> OnOutputRejected);
 
+/// <summary>An accepted change set and the SHA-256 of the exact response text it came from (for provenance).</summary>
+public sealed record EngineeringResult(EngineeringChangeSet Changes, string ResponseSha256);
+
 /// <summary>The Software Engineer agent (implemented in the Agents project). Source text only; no tools.</summary>
 public interface ISoftwareEngineer
 {
-    Task<EngineeringChangeSet> ImplementAsync(SoftwareEngineerRequest request, CancellationToken cancellation);
+    Task<EngineeringResult> ImplementAsync(SoftwareEngineerRequest request, CancellationToken cancellation);
 }
 
 /// <summary>
@@ -51,7 +59,7 @@ public interface IEngineeringStore
     Task<EngineeringRunState?> LatestAsync(ProjectId projectId, CancellationToken cancellation);
 
     /// <summary>Saves a newly admitted run. A second running run for the project is BUILD_BUSY.</summary>
-    Task<EngineeringRunState> AdmitAsync(ProjectId projectId, Func<PlanningState, EngineeringRunState> admit,
+    Task<EngineeringRunState> AdmitAsync(ProjectId projectId, Func<EngineeringAdmission, Task<EngineeringRunState>> admit,
         CancellationToken cancellation);
 
     /// <summary>

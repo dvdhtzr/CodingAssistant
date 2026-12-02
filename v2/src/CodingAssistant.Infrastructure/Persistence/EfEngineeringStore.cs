@@ -31,12 +31,15 @@ internal sealed class EfEngineeringStore(IDbContextFactory<AppDbContext> context
         return runId is null ? null : await LoadAsync(context, projectId, runId, cancellation);
     }
 
-    public async Task<EngineeringRunState> AdmitAsync(ProjectId projectId, Func<PlanningState, EngineeringRunState> admit,
+    public async Task<EngineeringRunState> AdmitAsync(ProjectId projectId, Func<EngineeringAdmission, Task<EngineeringRunState>> admit,
         CancellationToken cancellation)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
-        var state = admit(await EfPlanningStore.LoadAsync(context, projectId, cancellation));
+        var latest = await context.EngineeringRuns.Where(r => r.ProjectId == projectId)
+            .OrderByDescending(r => r.CreatedUtc).ThenByDescending(r => r.Id).Select(r => r.Id).FirstOrDefaultAsync(cancellation);
+        var state = await admit(new EngineeringAdmission(await EfPlanningStore.LoadAsync(context, projectId, cancellation), latest,
+            runId => LoadAsync(context, projectId, runId, cancellation)));
         await SaveAsync(context, state, null, ErrorCode.BuildBusy, cancellation); // A second running run is BUILD_BUSY.
         await transaction.CommitAsync(cancellation);
         return state;
@@ -158,6 +161,7 @@ internal sealed class EfEngineeringStore(IDbContextFactory<AppDbContext> context
         var tasks = await context.EngineeringRunTasks.Where(t => t.RunId == runId).ToListAsync(cancellation);
         var events = await context.EngineeringRunEvents.Where(e => e.RunId == runId).ToListAsync(cancellation);
         var files = await context.EngineeringRunFiles.Where(f => f.RunId == runId).ToListAsync(cancellation);
-        return new EngineeringRunState(planning, run, tasks, events, files);
+        var inferences = await EfInferenceLeaseStore.AcceptedEngineeringAsync(context, projectId, runId, cancellation);
+        return new EngineeringRunState(planning, run, tasks, events, files, inferences);
     }
 }

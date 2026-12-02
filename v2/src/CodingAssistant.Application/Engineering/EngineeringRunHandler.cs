@@ -82,17 +82,17 @@ public sealed class EngineeringRunHandler(
         var plan = state.Planning.LatestPlan!;
         var request = new SoftwareEngineerRequest(projectId, state.Run.Model, objective, state.Planning.Specification!.Content,
             plan, state.Planning.Architecture, plan.Outline.Tasks.Single(t => t.Id == workItemId), state.Sources,
-            $"engineering:{runId}:{workItemId}",
+            EngineeringRunState.ReferenceFor(runId, workItemId),
             inspection => ChangeAsync(projectId, runId, s => s.RecordAtlasInspection(workItemId, inspection.Name,
                 inspection.SourceRevision, inspection.ResultCount, clock.GetUtcNow()), cancellation),
             (attempt, category) => ChangeAsync(projectId, runId, s => s.RecordOutputRejection(workItemId, attempt, category,
                 clock.GetUtcNow()), cancellation));
-        var changes = await engineer.ImplementAsync(request, cancellation);
+        var result = await engineer.ImplementAsync(request, cancellation);
         cancellation.ThrowIfCancellationRequested();
         await store.UpdateAsync(projectId, runId, (s, sequence) =>
         {
             var now = clock.GetUtcNow();
-            var (before, after) = s.CompleteTask(workItemId, changes, now);
+            var (before, after) = s.CompleteTask(workItemId, result.Changes, now, result.ResponseSha256);
             return (true, ledger.Next(runId, sequence, workItemId, before, after, now));
         }, cancellation);
         await notifier.NotifyAsync(projectId, CancellationToken.None);

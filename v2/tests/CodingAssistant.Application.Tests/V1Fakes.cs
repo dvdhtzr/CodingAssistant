@@ -67,6 +67,8 @@ internal sealed class FakeCatalog(params string[] installed) : IModelCatalog
 {
     public Task<IReadOnlyList<string>> ListAsync(CancellationToken cancellation) =>
         Task.FromResult<IReadOnlyList<string>>(installed);
+
+    public Task<string?> DigestAsync(string model, CancellationToken cancellation) => Task.FromResult<string?>(null);
 }
 
 internal sealed class FakeInheritance(string? interview, string? inherited) : IInheritedModelSource
