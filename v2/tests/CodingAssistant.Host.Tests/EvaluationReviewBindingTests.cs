@@ -249,6 +249,37 @@ public sealed partial class VerificationScopeTests
                 break;
         }
 
+        // Recompute the legacy outer digest after mutation so a matching digest alone is insufficient.
+        if (field != "admissionSha256")
+        {
+            RehashPreview(descriptor);
+        }
+
         Assert.Throws<DomainException>(() => Bind(input, receipt, descriptor));
+    }
+
+    [Fact]
+    public async Task Different_complete_mapping_cannot_reuse_independent_review()
+    {
+        var input = await EvaluationInputAsync();
+        var contract = Contract(input);
+        var receipt = Reviewed(input, contract);
+        var changed = contract.DeepClone().AsObject();
+        changed["mappings"]!.AsArray()[0]!["cases"]!.AsArray().RemoveAt(0);
+        Assert.NotEqual(receipt.ContractSha256, EvaluationReviewBinding.ContractIdentity(input, EvaluatorHash,
+            JsonSerializer.SerializeToElement(changed)));
+        Assert.Throws<DomainException>(() => Bind(input, receipt, Preview(input, changed)));
+    }
+
+    private static void RehashPreview(JsonObject descriptor)
+    {
+        var body = descriptor.DeepClone().AsObject();
+        foreach (var key in new[] { "admissionSha256", "status", "executionEnabled", "runtimeQualified",
+                     "generatedArtifactVerified", "blockers" })
+        {
+            body.Remove(key);
+        }
+
+        descriptor["admissionSha256"] = EvaluationHash(body.ToJsonString());
     }
 }
