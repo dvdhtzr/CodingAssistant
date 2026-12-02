@@ -144,9 +144,8 @@ public sealed partial class EfNativeEvaluationLedger
     private static async Task RequireCleanupClearAsync(AppDbContext context, CancellationToken cancellation)
     {
         // Host-wide fence. A project deletion or terminal admission cannot clear an independent obligation.
-        if (await context.NativeDispatchObligations.AnyAsync(cancellation) ||
-            await context.NativePilotAttempts.AnyAsync(a => a.CleanupPending, cancellation) ||
-            await context.SourceSmokeReceipts.AnyAsync(r => !r.CleanupConfirmed, cancellation))
+        await RequireNativeCleanupClearAsync(context, cancellation);
+        if (await context.SourceSmokeReceipts.AnyAsync(r => !r.CleanupConfirmed, cancellation))
         {
             throw new DomainException(ErrorCode.PilotNativeCleanupPending);
         }
