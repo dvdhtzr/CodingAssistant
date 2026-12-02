@@ -17,7 +17,7 @@ namespace CodingAssistant.Infrastructure.Persistence;
 internal sealed class EfLeadReviewStore(IDbContextFactory<AppDbContext> contexts) : ILeadReviewStore
 {
     public Task<LeadReviewRun> AdmitAsync(ProjectId projectId, StartLeadReviewRequest request, string model,
-        string modelDigest, DateTimeOffset now, CancellationToken cancellation) =>
+        string modelDigest, DateTimeOffset now, CancellationToken cancellation, AgentRole role = AgentRole.LeadSoftwareEngineer) =>
         TransactionAsync(async context =>
         {
             var source = await CaptureAsync(context, projectId, HexId.Require(request.RunId), cancellation);
@@ -32,62 +32,93 @@ internal sealed class EfLeadReviewStore(IDbContextFactory<AppDbContext> contexts
                 throw new DomainException(ErrorCode.BuildBusy);
             }
 
-            var job = Job.Create(LeadReviewService.JobKind, projectId,
+            var job = Job.Create(SourceReviewRoles.JobKind(role), projectId,
                 JsonSerializer.Serialize(binding, new JsonSerializerOptions(JsonSerializerDefaults.Web)),
-                Sha256Hex.Parse(binding.Digest()), 1, now);
-            var review = LeadReviewRun.Admit(job, binding, now);
+                Sha256Hex.Parse(binding.Digest(role)), 1, now);
+            var review = LeadReviewRun.Admit(job, binding, now, role);
             context.Jobs.Add(job);
             context.LeadReviews.Add(review);
             context.ActivityEvents.Add(ActivityEvent.Create(projectId, "JobQueued", now,
                 new ActivityDetails(ReferenceType: "Job", ReferenceId: job.Id.Value,
                     PayloadJson: JsonSerializer.Serialize(new { kind = job.Kind, attempt = job.Attempt }))));
-            Activity(context, review, "LeadReviewAdmitted", now);
+            Activity(context, review, role, "ReviewAdmitted", now);
             await context.SaveChangesAsync(cancellation);
             return review;
         }, cancellation);
 
     public Task<LeadReviewView?> LatestAsync(ProjectId projectId, CancellationToken cancellation) =>
-        TransactionAsync<LeadReviewView?>(async context =>
+        LatestCoreAsync(projectId, AgentRole.LeadSoftwareEngineer, LeadViewAsync, cancellation);
+
+    public Task<QaReviewView?> LatestQaAsync(ProjectId projectId, CancellationToken cancellation) =>
+        LatestCoreAsync(projectId, AgentRole.QaEngineer, QaViewAsync, cancellation);
+
+    private Task<T?> LatestCoreAsync<T>(ProjectId projectId, AgentRole role,
+        Func<AppDbContext, LeadReviewRun, CancellationToken, Task<T>> view, CancellationToken cancellation) where T : class =>
+        TransactionAsync<T?>(async context =>
         {
             _ = await EfProjectStore.FindAsync(context, projectId, cancellation) ?? throw new DomainException(ErrorCode.NotFound);
-            var review = await context.LeadReviews.Where(r => r.ProjectId == projectId)
+            var review = await ForRole(context, projectId, role)
                 .OrderByDescending(r => r.CreatedUtc).ThenByDescending(r => r.Id).FirstOrDefaultAsync(cancellation);
-            return review is null ? null : await ViewAsync(context, review, cancellation);
+            return review is null ? null : await view(context, review, cancellation);
         }, cancellation);
 
     public Task<LeadReviewView> GetAsync(ProjectId projectId, JobId id, CancellationToken cancellation) =>
-        TransactionAsync(async context => await ViewAsync(context, await FindAsync(context, projectId, id, cancellation), cancellation), cancellation);
+        TransactionAsync(async context => await LeadViewAsync(context,
+            await FindAsync(context, projectId, id, AgentRole.LeadSoftwareEngineer, cancellation), cancellation), cancellation);
 
-    public Task<LeadReviewWork> RequireWorkAsync(ProjectId projectId, JobId id, string? binding, CancellationToken cancellation) =>
+    public Task<QaReviewView> GetQaAsync(ProjectId projectId, JobId id, CancellationToken cancellation) =>
+        TransactionAsync(async context => await QaViewAsync(context,
+            await FindAsync(context, projectId, id, AgentRole.QaEngineer, cancellation), cancellation), cancellation);
+
+    public Task<LeadReviewWork> RequireWorkAsync(ProjectId projectId, JobId id, string? binding, CancellationToken cancellation,
+        AgentRole role = AgentRole.LeadSoftwareEngineer) =>
         TransactionAsync(async context =>
         {
-            var review = await FindAsync(context, projectId, id, cancellation);
-            var source = await RequireCurrentAsync(context, review, binding, cancellation);
+            var review = await FindAsync(context, projectId, id, role, cancellation);
+            var source = await RequireCurrentAsync(context, review, binding, role, cancellation);
             var project = await EfProjectStore.FindAsync(context, projectId, cancellation)
                 ?? throw new DomainException(ErrorCode.NotFound);
             return new LeadReviewWork(review, source.State, project.Objective);
         }, cancellation);
 
-    public async Task CompleteAsync(ProjectId projectId, JobId id, string? binding, IReadOnlyList<LeadReviewCandidate> results,
-        DateTimeOffset now, CancellationToken cancellation)
+    public Task CompleteAsync(ProjectId projectId, JobId id, string? binding, IReadOnlyList<LeadReviewCandidate> results,
+        DateTimeOffset now, CancellationToken cancellation) =>
+        CompleteCoreAsync(projectId, id, binding, AgentRole.LeadSoftwareEngineer,
+            results.Select(c => new Candidate<LeadFileAssessment>(c.Path, c.SourceSha256, c.Result.ResponseSha256, c.Result.Assessment)).ToArray(),
+            (c, lease) => new LeadReviewFile(c.Path, c.SourceSha256, lease, c.ResponseSha256, c.Assessment),
+            (review, reports, source) => review.Complete(reports, source.Sources, now), now, cancellation);
+
+    public Task CompleteQaAsync(ProjectId projectId, JobId id, string? binding, IReadOnlyList<QaReviewCandidate> results,
+        DateTimeOffset now, CancellationToken cancellation) =>
+        CompleteCoreAsync(projectId, id, binding, AgentRole.QaEngineer,
+            results.Select(c => new Candidate<QaFileAssessment>(c.Path, c.SourceSha256, c.Result.ResponseSha256, c.Result.Assessment)).ToArray(),
+            (c, lease) => new QaReviewFile(c.Path, c.SourceSha256, lease, c.ResponseSha256, c.Assessment),
+            (review, reports, source) => review.CompleteQa(reports, source, now), now, cancellation);
+
+    private sealed record Candidate<T>(string Path, string SourceSha256, string ResponseSha256, T Assessment);
+
+    private async Task CompleteCoreAsync<T, TReport>(ProjectId projectId, JobId id, string? binding, AgentRole role,
+        IReadOnlyList<Candidate<T>> results, Func<Candidate<T>, string, TReport> makeReport,
+        Action<LeadReviewRun, IReadOnlyList<TReport>, EngineeringRunState> complete,
+        DateTimeOffset now, CancellationToken cancellation) where TReport : ISourceReviewFile
     {
         await TransactionAsync(async context =>
         {
-            var review = await FindAsync(context, projectId, id, cancellation);
-            var source = await RequireCurrentAsync(context, review, binding, cancellation);
+            var review = await FindAsync(context, projectId, id, role, cancellation);
+            var source = await RequireCurrentAsync(context, review, binding, role, cancellation);
             if (results.Count != source.State.Sources.Count || results.Count is < 1 or > EngineeringLimits.MaxDistinctFiles)
             {
                 throw new DomainException(ErrorCode.InvalidInput);
             }
 
-            var reports = new List<LeadReviewFile>();
+            var reports = new List<TReport>();
             foreach (var candidate in results)
             {
-                var reference = LeadReviewHandler.ReferenceFor(id, candidate.Path);
+                var reference = LeadReviewHandler.ReferenceFor(id, candidate.Path, role);
                 var lease = await context.InferenceLeases.AsNoTracking().Where(l => l.ProjectId == projectId &&
-                    l.Role == AgentRole.LeadSoftwareEngineer && l.ReferenceId == reference &&
+                    l.Role == role && l.ReferenceId == reference &&
                     l.SourceSha256 == review.SourceSha256 && l.Model == review.Model &&
-                    l.ModelDigest == review.ModelDigest && l.ResponseSha256 == candidate.Result.ResponseSha256 &&
+                    l.ModelDigest == review.ModelDigest && l.ResponseSha256 == candidate.ResponseSha256 &&
                     l.State == InferenceLeaseState.ResponseAccepted && l.StartedUtc >= review.CreatedUtc)
                     .Take(2).ToListAsync(cancellation);
                 if (lease.Count != 1)
@@ -95,37 +126,36 @@ internal sealed class EfLeadReviewStore(IDbContextFactory<AppDbContext> contexts
                     throw new DomainException(ErrorCode.InferenceLeaseInterrupted);
                 }
 
-                reports.Add(new LeadReviewFile(candidate.Path, candidate.SourceSha256, lease[0].Id,
-                    candidate.Result.ResponseSha256, candidate.Result.Assessment));
+                reports.Add(makeReport(candidate, lease[0].Id));
             }
 
-            review.Complete(reports, source.State.Sources, now);
+            complete(review, reports, source.State);
             foreach (var _ in reports)
             {
-                Activity(context, review, "LeadFileReviewed", now);
+                Activity(context, review, role, "FileReviewed", now);
             }
 
-            Activity(context, review, "LeadReviewCompleted", now);
+            Activity(context, review, role, "ReviewCompleted", now);
             await context.SaveChangesAsync(cancellation);
             return true;
         }, cancellation);
     }
 
     public Task<bool> StopAsync(ProjectId projectId, JobId id, LeadReviewState state, ErrorCode? error,
-        DateTimeOffset now, CancellationToken cancellation) =>
+        DateTimeOffset now, CancellationToken cancellation, AgentRole role = AgentRole.LeadSoftwareEngineer) =>
         TransactionAsync(async context =>
         {
-            var review = await FindAsync(context, projectId, id, cancellation);
+            var review = await FindAsync(context, projectId, id, role, cancellation);
             if (!review.Stop(state, error, now))
             {
                 return false;
             }
 
-            Activity(context, review, state switch
+            Activity(context, review, role, state switch
             {
-                LeadReviewState.Failed => "LeadReviewFailed",
-                LeadReviewState.Cancelled => "LeadReviewCancelled",
-                _ => "LeadReviewInterrupted",
+                LeadReviewState.Failed => "ReviewFailed",
+                LeadReviewState.Cancelled => "ReviewCancelled",
+                _ => "ReviewInterrupted",
             }, now);
             await context.SaveChangesAsync(cancellation);
             return true;
@@ -138,8 +168,10 @@ internal sealed class EfLeadReviewStore(IDbContextFactory<AppDbContext> contexts
             var reviews = await context.LeadReviews.Where(r => r.State == LeadReviewState.Running).ToListAsync(cancellation);
             foreach (var review in reviews)
             {
+                var job = await context.Jobs.SingleAsync(j => j.Id == review.Id && j.ProjectId == review.ProjectId, cancellation);
+                var role = SourceReviewRoles.FromJobKind(job.Kind);
                 review.Stop(LeadReviewState.Interrupted, ErrorCode.InferenceLeaseInterrupted, now);
-                Activity(context, review, "LeadReviewInterrupted", now);
+                Activity(context, review, role, "ReviewInterrupted", now);
             }
 
             await context.SaveChangesAsync(cancellation);
@@ -165,17 +197,17 @@ internal sealed class EfLeadReviewStore(IDbContextFactory<AppDbContext> contexts
             source.State.Run.ArchitectureSha256, source.State.SourceFingerprint(), source.LineageSha256!, model, digest);
 
     private static async Task<VerificationSource> RequireCurrentAsync(AppDbContext context, LeadReviewRun review, string? binding,
-        CancellationToken cancellation)
+        AgentRole role, CancellationToken cancellation)
     {
         var job = await context.Jobs.SingleOrDefaultAsync(j => j.Id == review.Id && j.ProjectId == review.ProjectId, cancellation);
-        if (review.State != LeadReviewState.Running || job is not { State: JobState.Running, Kind: LeadReviewService.JobKind } ||
+        if (review.State != LeadReviewState.Running || job is not { State: JobState.Running } || job.Kind != SourceReviewRoles.JobKind(role) ||
             binding != review.BindingSha256 || job.BindingSha256 != binding)
         {
             throw new DomainException(ErrorCode.InvalidState);
         }
 
         var source = await CaptureAsync(context, review.ProjectId, review.RunId, cancellation);
-        if (!review.Matches(Binding(source, review.Model, review.ModelDigest)))
+        if (!review.Matches(Binding(source, review.Model, review.ModelDigest), role))
         {
             throw new DomainException(ErrorCode.SourceChanged);
         }
@@ -183,34 +215,10 @@ internal sealed class EfLeadReviewStore(IDbContextFactory<AppDbContext> contexts
         return source;
     }
 
-    private static async Task<LeadReviewView> ViewAsync(AppDbContext context, LeadReviewRun review, CancellationToken cancellation)
+    private static async Task<LeadReviewView> LeadViewAsync(AppDbContext context, LeadReviewRun review, CancellationToken cancellation)
     {
         var reports = review.Reports();
-        var current = false;
-        try
-        {
-            var source = await CaptureAsync(context, review.ProjectId, review.RunId, cancellation);
-            current = review.Matches(Binding(source, review.Model, review.ModelDigest));
-            if (current && review.State == LeadReviewState.Reviewed)
-            {
-                current = reports.Count == source.State.Sources.Count;
-                foreach (var report in reports)
-                {
-                    var reference = LeadReviewHandler.ReferenceFor(review.Id, report.Path);
-                    current &= source.State.Sources.Any(f => f.Path == report.Path && f.Sha256 == report.SourceSha256) &&
-                        await context.InferenceLeases.AnyAsync(l => l.Id == report.LeaseId && l.ProjectId == review.ProjectId &&
-                            l.Role == AgentRole.LeadSoftwareEngineer && l.ReferenceId == reference && l.Model == review.Model &&
-                            l.SourceSha256 == review.SourceSha256 && l.ModelDigest == review.ModelDigest &&
-                            l.ResponseSha256 == report.ResponseSha256 && l.State == InferenceLeaseState.ResponseAccepted, cancellation);
-                }
-            }
-        }
-        catch (DomainException)
-        {
-            // History remains visible, but is not current authority.
-            current = false;
-        }
-
+        var current = await CurrentAsync(context, review, AgentRole.LeadSoftwareEngineer, reports, cancellation);
         var disposition = review.State != LeadReviewState.Reviewed || !current ? "NotCurrentOrIncomplete" :
             reports.Any(r => r.Assessment.Disposition == "ChangesRequested") ? "ChangesRequested" :
             reports.Any(r => r.Assessment.Disposition == "InsufficientEvidence") ? "InsufficientEvidence" :
@@ -221,14 +229,71 @@ internal sealed class EfLeadReviewStore(IDbContextFactory<AppDbContext> contexts
             review.ErrorCode, review.CreatedUtc, review.UpdatedUtc, current, disposition, reports);
     }
 
-    private static async Task<LeadReviewRun> FindAsync(AppDbContext context, ProjectId projectId, JobId id, CancellationToken cancellation) =>
-        await context.LeadReviews.SingleOrDefaultAsync(r => r.ProjectId == projectId && r.Id == id, cancellation)
+    private static async Task<QaReviewView> QaViewAsync(AppDbContext context, LeadReviewRun review, CancellationToken cancellation)
+    {
+        var reports = review.QaReports();
+        var current = await CurrentAsync(context, review, AgentRole.QaEngineer, reports, cancellation);
+        var disposition = review.State != LeadReviewState.Reviewed || !current ? "NotCurrentOrIncomplete" :
+            reports.SelectMany(r => r.Assessment.Findings).Any(f => f.Severity is "Critical" or "Major") ? "StaticConcerns" :
+            reports.Any(r => r.Assessment.Findings.Count > 0) ? "StaticRecommendations" : "NoStaticConcerns";
+        return new QaReviewView(review.Id.Value, review.ProjectId.Value, review.RunId, review.Model, review.ModelDigest,
+            review.SourceSha256, review.PlanSha256, review.LineageSha256, review.BindingSha256, review.State.ToString(),
+            review.ErrorCode, review.CreatedUtc, review.UpdatedUtc, current, disposition, reports);
+    }
+
+    private static async Task<bool> CurrentAsync<T>(AppDbContext context, LeadReviewRun review, AgentRole role,
+        IReadOnlyList<T> reports, CancellationToken cancellation) where T : ISourceReviewFile
+    {
+        try
+        {
+            var source = await CaptureAsync(context, review.ProjectId, review.RunId, cancellation);
+            var job = await context.Jobs.SingleAsync(j => j.Id == review.Id && j.ProjectId == review.ProjectId, cancellation);
+            var current = review.Matches(Binding(source, review.Model, review.ModelDigest), role) &&
+                job.Kind == SourceReviewRoles.JobKind(role) && job.BindingSha256 == review.BindingSha256;
+            if (current && review.State == LeadReviewState.Reviewed)
+            {
+                current = reports.Count == source.State.Sources.Count &&
+                    reports.Select(r => r.Path).Distinct(StringComparer.Ordinal).Count() == reports.Count &&
+                    reports.Select(r => r.LeaseId).Distinct(StringComparer.Ordinal).Count() == reports.Count;
+                foreach (var report in reports)
+                {
+                    var reference = LeadReviewHandler.ReferenceFor(review.Id, report.Path, role);
+                    current &= source.State.Sources.Any(f => f.Path == report.Path && f.Sha256 == report.SourceSha256) &&
+                        await context.InferenceLeases.AnyAsync(l => l.Id == report.LeaseId && l.ProjectId == review.ProjectId &&
+                            l.Role == role && l.ReferenceId == reference && l.Model == review.Model &&
+                            l.SourceSha256 == review.SourceSha256 && l.ModelDigest == review.ModelDigest &&
+                            l.ResponseSha256 == report.ResponseSha256 && l.State == InferenceLeaseState.ResponseAccepted, cancellation);
+                }
+            }
+
+            return current;
+        }
+        catch (DomainException)
+        {
+            // History remains visible, but is not current authority.
+            return false;
+        }
+    }
+
+    private static IQueryable<LeadReviewRun> ForRole(AppDbContext context, ProjectId projectId, AgentRole role)
+    {
+        var kind = SourceReviewRoles.JobKind(role);
+        return context.LeadReviews.Where(r => r.ProjectId == projectId &&
+            context.Jobs.Any(j => j.Id == r.Id && j.ProjectId == projectId && j.Kind == kind));
+    }
+
+    private static async Task<LeadReviewRun> FindAsync(AppDbContext context, ProjectId projectId, JobId id, AgentRole role,
+        CancellationToken cancellation) =>
+        await ForRole(context, projectId, role).SingleOrDefaultAsync(r => r.Id == id, cancellation)
             ?? throw new DomainException(ErrorCode.NotFound);
 
-    private static void Activity(AppDbContext context, LeadReviewRun review, string kind, DateTimeOffset now) =>
-        context.ActivityEvents.Add(ActivityEvent.Create(review.ProjectId, kind, now,
-            new ActivityDetails(ActivityActor.LeadSoftwareEngineer, ReferenceType: "LeadReview", ReferenceId: review.Id.Value,
+    private static void Activity(AppDbContext context, LeadReviewRun review, AgentRole role, string suffix, DateTimeOffset now)
+    {
+        var prefix = SourceReviewRoles.Prefix(role);
+        context.ActivityEvents.Add(ActivityEvent.Create(review.ProjectId, prefix + suffix, now,
+            new ActivityDetails(ActivityActors.From(role), ReferenceType: prefix + "Review", ReferenceId: review.Id.Value,
                 SourceSha256: review.SourceSha256, Model: review.Model)));
+    }
 
     private async Task<T> TransactionAsync<T>(Func<AppDbContext, Task<T>> action, CancellationToken cancellation)
     {
