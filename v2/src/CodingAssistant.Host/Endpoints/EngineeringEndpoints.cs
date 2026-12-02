@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using CodingAssistant.Application.Engineering;
+using CodingAssistant.Application.Execution;
 using CodingAssistant.CodeAtlas;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Primitives;
@@ -121,6 +122,10 @@ public static class EngineeringEndpoints
             SourceSmokeConsent.RequireClosed(request, scope);
             return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         });
+
+        api.MapGet(run + "/source-smoke-evidence", async (string projectId, string runId, ISourceSmokeEvidenceStore evidence,
+            CancellationToken cancellation) =>
+            Results.Ok(await evidence.ListAsync(ProjectId.Parse(projectId), runId, cancellation)));
 
         api.MapGet(run + "/atlas", async (string projectId, string runId, EngineeringService engineering,
             CancellationToken cancellation) =>

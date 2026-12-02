@@ -15,11 +15,18 @@ internal sealed class EfEngineeringVerificationReader(IDbContextFactory<AppDbCon
         await using var context = await contexts.CreateDbContextAsync(cancellation);
         context.ChangeTracker.QueryTrackingBehavior = QueryTrackingBehavior.NoTracking;
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+        var source = await ReadAsync(context, projectId, runId, cancellation);
+        await transaction.CommitAsync(cancellation);
+        return source;
+    }
+
+    internal static async Task<VerificationSource> ReadAsync(AppDbContext context, ProjectId projectId, string runId,
+        CancellationToken cancellation)
+    {
         var state = await EfEngineeringStore.LoadAsync(context, projectId, runId, cancellation);
         var latest = await context.EngineeringRuns.Where(r => r.ProjectId == projectId)
             .OrderByDescending(r => r.CreatedUtc).ThenByDescending(r => r.Id).Select(r => r.Id).FirstOrDefaultAsync(cancellation);
         var digest = await CaptureDigestAsync(context, projectId, runId, cancellation);
-        await transaction.CommitAsync(cancellation);
         return new VerificationSource(state, latest == runId, digest);
     }
 

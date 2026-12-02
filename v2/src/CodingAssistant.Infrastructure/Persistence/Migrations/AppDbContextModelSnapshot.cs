@@ -1406,6 +1406,132 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CodingAssistant.Domain.Execution.SourceSmokeReceipt", b =>
+                {
+                    b.Property<string>("ArchiveSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("archive_sha256");
+
+                    b.Property<bool>("CleanupConfirmed")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("cleanup_confirmed");
+
+                    b.Property<string>("FinishedUtc")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("finished_utc");
+
+                    b.Property<string>("Id")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ImageId")
+                        .IsRequired()
+                        .HasMaxLength(71)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("image_id");
+
+                    b.Property<string>("LineageSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("lineage_sha256");
+
+                    b.Property<string>("PlanSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("plan_sha256");
+
+                    b.Property<string>("ProjectId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("project_id");
+
+                    b.Property<string>("ReportJson")
+                        .HasMaxLength(16000)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("report_json");
+
+                    b.Property<string>("RequestId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("request_id");
+
+                    b.Property<string>("ReviewBindingSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("review_binding_sha256");
+
+                    b.Property<string>("RunId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("run_id");
+
+                    b.Property<string>("RunnerSourceSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("runner_source_sha256");
+
+                    b.Property<string>("ScopeSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("scope_sha256");
+
+                    b.Property<int>("SourceFiles")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("source_files");
+
+                    b.Property<string>("SourceSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("source_sha256");
+
+                    b.Property<string>("StartedUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("started_utc");
+
+                    b.Property<string>("State")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("state");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RequestId")
+                        .IsUnique();
+
+                    b.HasIndex("ProjectId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_source_smoke_receipts_unresolved")
+                        .HasFilter("cleanup_confirmed = 0");
+
+                    b.HasIndex("ProjectId", "RunId", "StartedUtc")
+                        .HasDatabaseName("ix_source_smoke_receipts_recent");
+
+                    b.HasIndex("RunId");
+
+                    b.ToTable("source_smoke_receipts", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_source_smoke_receipts_files", "source_files BETWEEN 1 AND 100");
+                            t.HasCheckConstraint("ck_source_smoke_receipts_cleanup", "cleanup_confirmed IN (0,1)");
+                            t.HasCheckConstraint("ck_source_smoke_receipts_lifecycle", "(state = 'Running' AND report_json IS NULL AND finished_utc IS NULL AND cleanup_confirmed = 0) OR (state = 'Recorded' AND report_json IS NOT NULL AND finished_utc IS NOT NULL) OR (state = 'Interrupted' AND report_json IS NULL AND finished_utc IS NOT NULL AND cleanup_confirmed = 0)");
+                            t.HasCheckConstraint("ck_source_smoke_receipts_state", "state IN ('Running','Recorded','Interrupted')");
+                        });
+                });
+
             modelBuilder.Entity("CodingAssistant.Domain.Inference.InferenceLease", b =>
                 {
                     b.Property<string>("Id")
@@ -2155,6 +2281,21 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("CodingAssistant.Domain.Execution.M1RunEvent", b =>
                 {
                     b.HasOne("CodingAssistant.Domain.Execution.M1RunIntent", null)
+                        .WithMany()
+                        .HasForeignKey("RunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CodingAssistant.Domain.Execution.SourceSmokeReceipt", b =>
+                {
+                    b.HasOne("CodingAssistant.Domain.Projects.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("CodingAssistant.Domain.Engineering.EngineeringRun", null)
                         .WithMany()
                         .HasForeignKey("RunId")
                         .OnDelete(DeleteBehavior.Cascade)

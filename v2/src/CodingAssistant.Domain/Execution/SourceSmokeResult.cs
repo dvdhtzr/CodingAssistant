@@ -165,6 +165,50 @@ public sealed class SourceSmokeResult
         }
     }
 
+    /// <summary>Normalize only after comparing the full report with separately supplied host observations.
+    /// The caller is responsible for obtaining those observations from a qualified trusted boundary.</summary>
+    public static SourceSmokeResult ParseBound(string? raw, SourceSmokePins pins, bool cleanupConfirmed, int exitCode)
+    {
+        var result = Parse(raw);
+        if (result.Status == "BLOCKED" || !cleanupConfirmed || pins is not { Valid: true } ||
+            (result.Status == "SMOKE_PASS_NOT_VERIFIED" ? exitCode != 0 : exitCode != 2))
+        {
+            return Invalid();
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(raw!);
+            var root = doc.RootElement;
+            if (root.GetProperty("imageId").GetString() != pins.ImageId ||
+                root.GetProperty("archiveSha256").GetString() != pins.ArchiveSha256 ||
+                root.GetProperty("sourceSha256").GetString() != pins.RunnerSourceSha256 ||
+                root.GetProperty("sourceFiles").GetInt32() != pins.SourceFiles)
+            {
+                return Invalid();
+            }
+
+            return result;
+        }
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException or FormatException or KeyNotFoundException)
+        {
+            return Invalid();
+        }
+    }
+
+    public string ToWireJson() => JsonSerializer.Serialize(new
+    {
+        status = Status,
+        generatedArtifactVerified = false,
+        independentFunctionalVerification = false,
+        browserSandbox = BrowserSandbox,
+        passed = Passed,
+        required = Required,
+        containerRemoved = ContainerRemoved,
+        reason = Reason,
+        checks = Checks.Count == 0 ? null : Checks,
+    });
+
     private static bool ValidMetadata(JsonElement root, string status)
     {
         var image = root.GetProperty("imageId").GetString();
