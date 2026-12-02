@@ -72,12 +72,15 @@ public sealed class NativeEvaluationLedgerTests
         var identity = Identity();
         var changed = Change(identity, field);
         var review = NativeEvaluationReview.Stage(identity, Id(4), Now);
-        Assert.Throws<DomainException>(() => review.Acknowledge(changed, "REVIEW EVALUATION " + identity.ReviewSha256, Now));
+        Assert.Equal(ErrorCode.SourceScopeChanged, Assert.Throws<DomainException>(() =>
+            review.Acknowledge(changed, "REVIEW EVALUATION " + identity.ReviewSha256, Now)).Error);
         Assert.Equal(NativeEvaluationReviewState.Previewed, review.State);
         review.Acknowledge(identity, "REVIEW EVALUATION " + identity.ReviewSha256, Now);
-        Assert.Throws<DomainException>(() => NativeExecutionProposal.Propose(review, changed, Id(5), Now));
+        Assert.Equal(ErrorCode.SourceScopeChanged, Assert.Throws<DomainException>(() =>
+            NativeExecutionProposal.Propose(review, changed, Id(5), Now)).Error);
         var proposal = NativeExecutionProposal.Propose(review, identity, Id(5), Now);
-        Assert.Throws<DomainException>(() => proposal.AuthorizeClosed(review, changed, "AUTHORIZE EVALUATION " + proposal.AuthorizationSha256));
+        Assert.Equal(ErrorCode.EvaluationExecutionProposalNotCurrent, Assert.Throws<DomainException>(() =>
+            proposal.AuthorizeClosed(review, changed, "AUTHORIZE EVALUATION " + proposal.AuthorizationSha256)).Error);
         Assert.False(proposal.Matches(review, changed, Id(5)));
         Assert.Equal(NativeEvaluationProposalState.Proposed, proposal.State);
     }
@@ -96,7 +99,8 @@ public sealed class NativeEvaluationLedgerTests
         Assert.Throws<DomainException>(() => NativeExecutionProposal.Propose(review, null, Id(5), Now));
         Assert.Throws<DomainException>(() => NativeExecutionProposal.Propose(review, identity, "bad-id", Now));
         var proposal = NativeExecutionProposal.Propose(review, identity, Id(5), Now);
-        Assert.Throws<DomainException>(() => proposal.AuthorizeClosed(review, null, "AUTHORIZE EVALUATION " + proposal.AuthorizationSha256));
+        Assert.Equal(ErrorCode.EvaluationExecutionProposalNotCurrent, Assert.Throws<DomainException>(() =>
+            proposal.AuthorizeClosed(review, null, "AUTHORIZE EVALUATION " + proposal.AuthorizationSha256)).Error);
     }
 
     [Fact]
@@ -112,10 +116,12 @@ public sealed class NativeEvaluationLedgerTests
         Assert.False(proposal.Matches(review, identity, Id(6)));
         var other = Reviewed(identity);
         Assert.False(proposal.Matches(other, identity, Id(5)));
-        Assert.Throws<DomainException>(() => proposal.AuthorizeClosed(other, identity, "AUTHORIZE EVALUATION " + proposal.AuthorizationSha256));
+        Assert.Equal(ErrorCode.EvaluationExecutionProposalNotCurrent, Assert.Throws<DomainException>(() =>
+            proposal.AuthorizeClosed(other, identity, "AUTHORIZE EVALUATION " + proposal.AuthorizationSha256)).Error);
         var second = NativeExecutionProposal.Propose(other, identity, Id(6), Now);
         Assert.NotEqual(proposal.AuthorizationSha256, second.AuthorizationSha256);
-        Assert.Throws<DomainException>(() => second.AuthorizeClosed(other, identity, "AUTHORIZE EVALUATION " + proposal.AuthorizationSha256));
+        Assert.Equal(ErrorCode.EvaluationExecutionConfirmationRequired, Assert.Throws<DomainException>(() =>
+            second.AuthorizeClosed(other, identity, "AUTHORIZE EVALUATION " + proposal.AuthorizationSha256)).Error);
     }
 
     [Fact]
@@ -128,14 +134,16 @@ public sealed class NativeEvaluationLedgerTests
         review.Cancel(Now);
         Assert.Equal(NativeEvaluationReviewState.Cancelled, review.State);
         Assert.Throws<DomainException>(() => review.Acknowledge(identity, "REVIEW EVALUATION " + identity.ReviewSha256, Now));
-        Assert.Throws<DomainException>(() => proposal.AuthorizeClosed(review, identity, "AUTHORIZE EVALUATION " + proposal.AuthorizationSha256));
+        Assert.Equal(ErrorCode.EvaluationExecutionProposalNotCurrent, Assert.Throws<DomainException>(() =>
+            proposal.AuthorizeClosed(review, identity, "AUTHORIZE EVALUATION " + proposal.AuthorizationSha256)).Error);
         Assert.Throws<DomainException>(() => NativeExecutionProposal.Propose(review, identity, Id(6), Now));
         var another = Reviewed(identity);
         var revoked = NativeExecutionProposal.Propose(another, identity, Id(7), Now);
         revoked.Revoke(Now);
         revoked.Interrupt(Now);
         Assert.Equal(NativeEvaluationProposalState.Revoked, revoked.State);
-        Assert.Throws<DomainException>(() => revoked.AuthorizeClosed(another, identity, "AUTHORIZE EVALUATION " + revoked.AuthorizationSha256));
+        Assert.Equal(ErrorCode.EvaluationExecutionProposalNotCurrent, Assert.Throws<DomainException>(() =>
+            revoked.AuthorizeClosed(another, identity, "AUTHORIZE EVALUATION " + revoked.AuthorizationSha256)).Error);
     }
 
     [Fact]
@@ -155,7 +163,8 @@ public sealed class NativeEvaluationLedgerTests
         proposal.Interrupt(Now);
         proposal.Revoke(Now);
         Assert.Equal(NativeEvaluationProposalState.Interrupted, proposal.State);
-        Assert.Throws<DomainException>(() => proposal.AuthorizeClosed(review, identity, "AUTHORIZE EVALUATION " + proposal.AuthorizationSha256));
+        Assert.Equal(ErrorCode.EvaluationExecutionProposalNotCurrent, Assert.Throws<DomainException>(() =>
+            proposal.AuthorizeClosed(review, identity, "AUTHORIZE EVALUATION " + proposal.AuthorizationSha256)).Error);
     }
 
     private static NativeEvaluationIdentity Change(NativeEvaluationIdentity identity, string field) => field switch
