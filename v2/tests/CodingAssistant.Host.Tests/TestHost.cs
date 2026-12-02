@@ -2,6 +2,8 @@ using System.Collections.Concurrent;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using CodingAssistant.Agents.Ollama;
+using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain.Primitives;
@@ -11,6 +13,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -34,6 +37,8 @@ public sealed class TestHost : WebApplicationFactory<Program>
 
     public BlockingJobHandler Blocking { get; } = new();
 
+    public ScriptedChat Chat { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("CodingAssistant:OwnerToken", OwnerToken);
@@ -44,6 +49,7 @@ public sealed class TestHost : WebApplicationFactory<Program>
             services.AddSingleton<IJobHandler, EchoJobHandler>();
             services.AddSingleton<IJobHandler>(Blocking);
             services.AddSingleton<IModelCatalog>(new FixedCatalog(InstalledModels));
+            services.AddSingleton<IChatClientFactory>(Chat);
         });
     }
 
@@ -145,5 +151,68 @@ public sealed class CapturedLogs : ILoggerProvider
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
             Func<TState, Exception?, string> formatter) =>
             owner.Entries.Enqueue($"{logLevel} {category}: {formatter(state, exception)} {exception}");
+    }
+}
+
+/// <summary>A local-model stand-in: interview turns get a numbered question, drafts a fixed specification.</summary>
+public sealed class ScriptedChat : IChatClientFactory, IChatClient
+{
+    // Deliberately different questions: similar ones would trip the repeated-question guard.
+    private static readonly string[] Questions =
+    [
+        "Who will use the notes app day to day?",
+        "Which devices must be supported offline?",
+        "How should search results be ranked?",
+        "What happens when two edits conflict?",
+        "Which export formats matter for backups?",
+    ];
+
+    private int _questions;
+
+    public ConcurrentQueue<string> SystemPrompts { get; } = new();
+
+    public IChatClient Create(string model, AgentPurpose purpose) => purpose == AgentPurpose.Specification ? new Drafter(this) : this;
+
+    public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        SystemPrompts.Enqueue(options?.Instructions ?? "");
+        var n = Interlocked.Increment(ref _questions);
+        var json = JsonSerializer.Serialize(new
+        {
+            message = Questions[(n - 1) % Questions.Length],
+            readyForSpecification = false,
+            choice = new { kind = "single", options = new[] { "First option", "Second option" } }
+        });
+        return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, json)));
+    }
+
+    public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages,
+        ChatOptions? options = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+    public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+    public void Dispose()
+    {
+    }
+
+    private sealed class Drafter(ScriptedChat owner) : IChatClient
+    {
+        public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
+            CancellationToken cancellationToken = default)
+        {
+            owner.SystemPrompts.Enqueue(options?.Instructions ?? "");
+            return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant,
+                "# Offline notes\n\n## Goal\n" + new string('x', 400))));
+        }
+
+        public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages,
+            ChatOptions? options = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+        public void Dispose()
+        {
+        }
     }
 }

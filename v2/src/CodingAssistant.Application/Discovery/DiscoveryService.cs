@@ -1,0 +1,191 @@
+using CodingAssistant.Application.Activity;
+using CodingAssistant.Application.Agents;
+using CodingAssistant.Application.Inference;
+using CodingAssistant.Application.Projects;
+using CodingAssistant.Application.Skills;
+using CodingAssistant.Domain;
+using CodingAssistant.Domain.Activity;
+using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Discovery;
+using CodingAssistant.Domain.Primitives;
+
+namespace CodingAssistant.Application.Discovery;
+
+public sealed record InterviewTurnRequest(int ExpectedSequence, string? Message, string? Model, SkillUseRequest? Skill = null);
+
+/// <summary>The owner may choose another installed model to draft with; the interview's model is unchanged.</summary>
+public sealed record DraftSpecificationRequest(int ExpectedSequence, string? Model = null, SkillUseRequest? Skill = null);
+
+public sealed record ApproveSpecificationRequest(int Version, string? Sha256);
+
+/// <summary>Owner of the interview tables. Changes are saved with their activity in one transaction.</summary>
+public interface IInterviewStore
+{
+    Task<Interview> LoadAsync(ProjectId projectId, CancellationToken cancellation);
+
+    /// <summary>Loads the interview, applies <paramref name="change"/>, and saves it with the returned activity.</summary>
+    Task<T> UpdateAsync<T>(ProjectId projectId, Func<Interview, (T Result, IReadOnlyList<ActivityEvent> Activity)> change,
+        CancellationToken cancellation);
+}
+
+/// <summary>
+/// Product discovery use cases: interview turns, specification drafts and approval (v1 interview
+/// endpoints and <c>InterviewStore</c>). Model calls happen outside any database transaction, and the
+/// result is saved only if the interview has not moved on meanwhile.
+/// </summary>
+public sealed class DiscoveryService(
+    ProjectService projects,
+    IInterviewStore interviews,
+    IProductOwner productOwner,
+    IModelCatalog catalog,
+    ModelDefaults defaults,
+    SkillService skills,
+    IActivityNotifier notifier,
+    TimeProvider clock)
+{
+    public const string SkillName = "requirements-discovery";
+
+    public async Task<Interview> ReadAsync(ProjectId projectId, CancellationToken cancellation)
+    {
+        _ = await projects.GetAsync(projectId, cancellation);
+        return await interviews.LoadAsync(projectId, cancellation);
+    }
+
+    public async Task<Interview> TurnAsync(ProjectId projectId, InterviewTurnRequest request, CancellationToken cancellation)
+    {
+        var project = await projects.GetAsync(projectId, cancellation);
+        var interview = await interviews.LoadAsync(projectId, cancellation);
+        var model = interview.PrepareTurn(request.ExpectedSequence, request.Message, request.Model, defaults.Interview);
+
+        InterviewReply reply;
+        if (interview.NextTurnIsFinalAnswer)
+        {
+            // The final answer is saved and acknowledged without asking the model another question.
+            reply = request.Skill is null
+                ? InterviewText.FinalAnswerAcknowledgement
+                : throw new DomainException(ErrorCode.SkillScopeDenied);
+        }
+        else
+        {
+            await RequireInstalledAsync(model, cancellation);
+            var context = interview.TurnContext(request.Message, clock.GetUtcNow());
+            reply = await WithSkillAsync(projectId, request.Skill, "interview-turn", request.ExpectedSequence, project.Objective,
+                model, context, instructions => productOwner.AskAsync(new ProductOwnerRequest(projectId, model,
+                    project.Objective, context, $"interview:{interview.LastSequence + 1}", instructions), cancellation),
+                cancellation);
+        }
+
+        await interviews.UpdateAsync(projectId, current =>
+        {
+            current.CommitTurn(request.ExpectedSequence, request.Message, model, reply, clock.GetUtcNow());
+            return (true, (IReadOnlyList<ActivityEvent>)[]);
+        }, cancellation);
+        return await interviews.LoadAsync(projectId, cancellation);
+    }
+
+    public async Task<Interview> DraftAsync(ProjectId projectId, DraftSpecificationRequest request,
+        CancellationToken cancellation)
+    {
+        var project = await projects.GetAsync(projectId, cancellation);
+        var interview = await interviews.LoadAsync(projectId, cancellation);
+        var model = interview.PrepareDraft(request.ExpectedSequence, request.Model);
+        await RequireInstalledAsync(model, cancellation);
+
+        var content = await WithSkillAsync(projectId, request.Skill, "specification-draft", request.ExpectedSequence,
+            project.Objective, model, interview.Messages, instructions => productOwner.DraftSpecificationAsync(
+                new ProductOwnerRequest(projectId, model, project.Objective, interview.Messages,
+                    $"specification:{(interview.LatestSpecification?.Version ?? 0) + 1}", instructions), cancellation),
+            cancellation);
+
+        await interviews.UpdateAsync(projectId, current =>
+        {
+            current.CommitDraft(request.ExpectedSequence, model, content, clock.GetUtcNow());
+            return (true, (IReadOnlyList<ActivityEvent>)[]);
+        }, cancellation);
+        return await interviews.LoadAsync(projectId, cancellation);
+    }
+
+    /// <summary>Approves the exact latest specification and hands it to the Solution Architect.</summary>
+    public async Task<Interview> ApproveAsync(ProjectId projectId, ApproveSpecificationRequest request,
+        CancellationToken cancellation)
+    {
+        _ = await projects.GetAsync(projectId, cancellation);
+        var handedOff = await interviews.UpdateAsync(projectId, current =>
+        {
+            var now = clock.GetUtcNow();
+            if (!current.Approve(request.Version, request.Sha256, now))
+            {
+                return (false, (IReadOnlyList<ActivityEvent>)[]);
+            }
+
+            var approved = current.ApprovedSpecification!;
+            var handoff = ActivityEvent.Create(projectId, "SpecificationHandoff", now, new ActivityDetails(
+                ActivityActor.ProductOwner, ActivityActor.SolutionArchitect, "Specification", approved.Sha256,
+                approved.Version, Model: approved.Model));
+            return (true, [handoff]);
+        }, cancellation);
+        if (handedOff)
+        {
+            await notifier.NotifyAsync(projectId, CancellationToken.None);
+        }
+
+        return await interviews.LoadAsync(projectId, cancellation);
+    }
+
+    private async Task<T> WithSkillAsync<T>(ProjectId projectId, SkillUseRequest? skill, string operation,
+        int expectedSequence, string objective, string model, IReadOnlyList<InterviewMessage> context,
+        Func<string?, Task<T>> call, CancellationToken cancellation)
+    {
+        if (skill is null)
+        {
+            return await call(null);
+        }
+
+        if (skill.Name != SkillName)
+        {
+            throw new DomainException(ErrorCode.SkillScopeDenied);
+        }
+
+        var contextHash = CanonicalJson.Hash(new
+        {
+            projectId = projectId.Value,
+            operation,
+            expectedSequence,
+            objective,
+            model,
+            messages = context.Select(m => new { m.Sequence, speaker = m.Speaker.ToString(), m.Content, m.Choice }),
+        });
+        var admitted = await skills.AdmitAsync(projectId, skill, AgentRole.ProductOwner, operation, contextHash, model,
+            cancellation);
+        try
+        {
+            var result = await call(admitted.Instructions);
+            await skills.FinishAsync(admitted, returned: true);
+            return result;
+        }
+        catch
+        {
+            await skills.FinishAsync(admitted, returned: false);
+            throw;
+        }
+    }
+
+    private async Task RequireInstalledAsync(string model, CancellationToken cancellation)
+    {
+        if (!(await catalog.ListAsync(cancellation)).Contains(model, StringComparer.Ordinal))
+        {
+            throw new DomainException(ErrorCode.ModelNotInstalled);
+        }
+    }
+}
+
+/// <summary>The model the planning roles inherit: the latest specification's model, else the interview's.</summary>
+internal sealed class DiscoveryInheritedModels(IInterviewStore interviews) : IInheritedModelSource
+{
+    public async Task<(string? Interview, string? Inherited)> GetAsync(ProjectId projectId, CancellationToken cancellation)
+    {
+        var interview = await interviews.LoadAsync(projectId, cancellation);
+        var pinned = interview.Session?.Model;
+        return (pinned, interview.LatestSpecification?.Model ?? pinned);
+    }
+}

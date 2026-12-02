@@ -1,7 +1,9 @@
 using CodingAssistant.Application.Activity;
+using CodingAssistant.Application.Discovery;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Application.Projects;
+using CodingAssistant.Application.Skills;
 using CodingAssistant.Infrastructure.Ollama;
 using CodingAssistant.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -26,6 +28,8 @@ public static class InfrastructureServices
         services.AddSingleton<IRoleModelStore, EfRoleModelStore>();
         services.AddSingleton<IInferenceLeaseStore, EfInferenceLeaseStore>();
         services.AddSingleton<IModelCatalog>(new OllamaModelCatalog());
+        services.AddSingleton<IInterviewStore, EfInterviewStore>();
+        services.AddSingleton<ISkillStore, EfSkillStore>();
         return services;
     }
 

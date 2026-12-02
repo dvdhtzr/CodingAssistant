@@ -5,8 +5,8 @@ v2 lives in `v2/` on `main` (since 2026-12-02; started from `a42ea0b`). Design: 
 | Slice | Status | PR | Ported smoke checks | Notes |
 |---|---|---|---|---|
 | V0 Foundation | Done; owner-host tests green (2026-12-02) | merged to `main` with this change | — | 87 tests; see "V0 checklist" |
-| V1 Projects, Inference, Activity | Done (awaiting owner-host check) | this PR | — | 166 tests; see "V1 summary"; 15 of 124 endpoints ported or replaced |
-| V2 Discovery | Not started | | | |
+| V1 Projects, Inference, Activity | Done; owner-host green | #256 | — | 166 tests; see "V1 summary" |
+| V2 Discovery | Done (awaiting owner-host check) | this PR | — | 226 tests; see "V2 summary"; 25 of 124 endpoints ported or replaced |
 | V3 Architecture & Planning | Not started | | | |
 | V4 Delegation | Not started | | | |
 | V5 Engineering & Code Atlas | Not started | | | |
@@ -44,6 +44,26 @@ v1 smoke checks to port: Phase 2 acceptance 810, M2 control plane 443, Code Atla
 - **Migration `V1ProjectsInferenceActivity`:** includes a hand-written data fix-up for V0 rows. An upgrade test builds a V0-shaped database and migrates it; with the fix-up removed, that test fails with a unique-index error.
 - **Moved to the slices that write the data** (recorded in PARITY): agent handoffs → V2, engineering messages and inference digest observations → V5, agent communications → V8.
 - **Tests:** 166 (Domain 55, Application 40, Infrastructure 25, Host 36 with 1 Windows-only skip, Architecture 10). The Host suite was repeated 5× with no failures. The real host was probed with curl.
+
+## V2 summary
+
+- **Agent pipeline (ADR §6.6), used by every later agent:**
+  - `AgentInvoker`: inference gate (slot, lease, activity), then a Microsoft Agent Framework `ChatClientAgent` (identity plus policy as instructions, no tools), then the loopback-only Ollama transport.
+  - The transport is ported from v1 `LocalMafChatClient`, including `<think>` handling and truncation detection.
+  - `AgentPipeline` runs an operation-specific `AgentContract` with bounded correction retries. Rejected text is never persisted or fed back, and rejections are logged as phase plus code only.
+- **Product Owner:** v1's interview and specification policies are byte-identical (checked against v1 after raw-string processing), as are the JSON schema, the reply parser and the repeated-question guard. Retry behaviour matches v1 case by case:
+  - a malformed or repeated question gets one correction;
+  - a second repeat becomes the readiness fallback;
+  - a truncated or invalid draft gets one correction;
+  - a thinking-only draft is not retried.
+- **Interview aggregate (Domain):** holds v1's rules. Turns are bound to the expected sequence, speakers alternate, the model is pinned, there are 12 model-driven answers plus one final answer acknowledged without a model call, any new answer supersedes the specification, and approval binds the exact version and hash.
+  - Model calls happen outside any transaction. A reply is saved only if the interview has not moved on.
+  - Concurrent turns or drafts collide on primary keys; concurrent approvals collide on a concurrency token.
+- **Specification hash:** canonical JSON (`codingassistant-spec-v2`) with a golden-value test.
+- **Skills:** SKILL.md files are byte-identical to v1, so the pinned hashes still verify. Review requires the exact `APPROVE LOCAL USE <hash>` phrase. Admission binds review, operation, context hash and model. One `skill_uses` table replaces v1's three.
+- **Roster, capabilities and handoffs:** the roster and capability table are v1's, keyed by the `AgentRole` enum. Approval records `SpecificationHandoff` exactly once; `/handoffs` is a view over handoff activity with a `current` flag. The inherited model now comes from Discovery (latest specification's model, else the interview's).
+- **Found by tests and fixed:** the pipeline passed one mutable message list into every call record, so later corrections changed earlier records. Each attempt now gets a snapshot.
+- **Tests:** 226 (Domain 71, Application 53, Agents 27 in a new project, Infrastructure 25, Host 40 with 1 Windows-only skip, Architecture 10). The Host suite was repeated 5× with no failures. Clean build 14 s. The real host was probed: with no Ollama, an interview turn returns `503 LOCAL_MODEL_UNAVAILABLE` and saves nothing.
 
 ## v1 changes to port
 

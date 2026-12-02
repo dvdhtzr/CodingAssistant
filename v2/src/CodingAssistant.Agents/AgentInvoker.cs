@@ -1,0 +1,43 @@
+using CodingAssistant.Agents.Ollama;
+using CodingAssistant.Application.Agents;
+using CodingAssistant.Application.Inference;
+using CodingAssistant.Domain;
+using CodingAssistant.Domain.Agents;
+using Microsoft.Agents.AI;
+using Microsoft.Extensions.AI;
+
+namespace CodingAssistant.Agents;
+
+/// <summary>
+/// Runs one agent call as a Microsoft Agent Framework <see cref="ChatClientAgent"/> (ADR V2-001 §6.6):
+/// admission through the <see cref="InferenceGate"/> (capacity, durable lease, activity), the role's
+/// identity plus the call's policy as instructions, and no tools. The lease is completed when the
+/// transport returns a usable answer; validating that answer is the caller's job.
+/// </summary>
+public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients) : IAgentInvoker
+{
+    public async Task<string> InvokeAsync(AgentCall call, CancellationToken cancellation)
+    {
+        AgentCapabilities.Require(call.Role, AgentCapability.SendMessage);
+        await using var session = await gate.BeginAsync(
+            new InferenceRequest(call.ProjectId, call.Role, call.ReferenceId, call.SourceSha256, call.Model), cancellation);
+
+        using var client = clients.Create(call.Model, call.Purpose);
+        var identity = AgentRoster.Get(call.Role);
+        AIAgent agent = new ChatClientAgent(client,
+            instructions: AgentRoster.Instructions(call.Role) + "\n" + call.Policy,
+            name: call.Role.ToString(),
+            description: identity.Goal);
+        var messages = call.Messages.Select(m =>
+            new ChatMessage(m.Speaker == AgentSpeaker.User ? ChatRole.User : ChatRole.Assistant, m.Text));
+
+        var reply = await agent.RunAsync(messages, cancellationToken: cancellation);
+        if (string.IsNullOrWhiteSpace(reply.Text))
+        {
+            throw new DomainException(ErrorCode.ModelOutputRejected);
+        }
+
+        await session.CompleteAsync();
+        return reply.Text;
+    }
+}

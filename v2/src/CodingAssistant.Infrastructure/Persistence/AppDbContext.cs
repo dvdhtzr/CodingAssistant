@@ -1,7 +1,9 @@
 using CodingAssistant.Domain.Activity;
+using CodingAssistant.Domain.Discovery;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Projects;
+using CodingAssistant.Domain.Skills;
 using Microsoft.EntityFrameworkCore;
 
 namespace CodingAssistant.Infrastructure.Persistence;
@@ -21,6 +23,16 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<AgentRoleModel> AgentRoleModels => Set<AgentRoleModel>();
 
     public DbSet<InferenceLease> InferenceLeases => Set<InferenceLease>();
+
+    public DbSet<InterviewSession> InterviewSessions => Set<InterviewSession>();
+
+    public DbSet<InterviewMessage> InterviewMessages => Set<InterviewMessage>();
+
+    public DbSet<Specification> Specifications => Set<Specification>();
+
+    public DbSet<SkillReviewEvent> SkillReviews => Set<SkillReviewEvent>();
+
+    public DbSet<SkillUse> SkillUses => Set<SkillUse>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);

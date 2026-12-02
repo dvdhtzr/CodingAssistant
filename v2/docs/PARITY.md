@@ -21,18 +21,18 @@ Total: 124 endpoints. Unmapped: 0.
 | V1 | Projects & Activity | DELETE | `/api/tasks/{id}` | `DELETE /api/projects/{projectId}` | Ported (refused while a job is unfinished; cascade delete) |
 | V1 | Projects & Activity | GET | `/api/tasks/{id}` | `GET /api/projects/{projectId}` | Ported (the M1 plan part of the v1 view moves to V7) |
 | V8 | Collaboration | GET | `/api/tasks/{id}/agent-communications` |  | Not started (moved from V1: written only by collaboration) |
-| V2 | Discovery & Skills | GET | `/api/tasks/{id}/agent-handoffs` |  | Not started (moved from V1: first handoff is written by Discovery; will be a view over activity events) |
+| V2 | Discovery & Skills | GET | `/api/tasks/{id}/agent-handoffs` | `GET /api/projects/{projectId}/handoffs` | Replaced (view over handoff activity events; later slices add their handoff kinds) |
 | V1 | Projects & Activity | GET | `/api/tasks/{id}/engineering-activity` | `GET /api/projects/{projectId}/activity` | Replaced (typed events, v1 kinds and labels, `category` filter) |
 | V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-messages` |  | Not started (moved from V1: written only by engineering runs) |
-| V2 | Discovery & Skills | GET | `/api/agents/roster` |  | Not started |
-| V2 | Discovery & Skills | GET | `/api/agents/skills` |  | Not started |
-| V2 | Discovery & Skills | GET | `/api/tasks/{id}/interview` |  | Not started |
-| V2 | Discovery & Skills | POST | `/api/tasks/{id}/interview/approve` |  | Not started |
-| V2 | Discovery & Skills | POST | `/api/tasks/{id}/interview/specification` |  | Not started |
-| V2 | Discovery & Skills | POST | `/api/tasks/{id}/interview/turn` |  | Not started |
-| V2 | Discovery & Skills | GET | `/api/tasks/{id}/skill-reviews` |  | Not started |
-| V2 | Discovery & Skills | POST | `/api/tasks/{id}/skill-reviews/{name}` |  | Not started |
-| V2 | Discovery & Skills | GET | `/api/tasks/{id}/skill-uses` |  | Not started |
+| V2 | Discovery & Skills | GET | `/api/agents/roster` | `GET /api/agents/roster` | Ported |
+| V2 | Discovery & Skills | GET | `/api/agents/skills` | `GET /api/agents/skills` | Ported |
+| V2 | Discovery & Skills | GET | `/api/tasks/{id}/interview` | `GET /api/projects/{projectId}/interview` | Ported |
+| V2 | Discovery & Skills | POST | `/api/tasks/{id}/interview/approve` | `POST /api/projects/{projectId}/interview/approval` | Ported (records the SpecificationHandoff once) |
+| V2 | Discovery & Skills | POST | `/api/tasks/{id}/interview/specification` | `POST /api/projects/{projectId}/interview/specifications` | Ported |
+| V2 | Discovery & Skills | POST | `/api/tasks/{id}/interview/turn` | `POST /api/projects/{projectId}/interview/turns` | Ported |
+| V2 | Discovery & Skills | GET | `/api/tasks/{id}/skill-reviews` | `GET /api/projects/{projectId}/skill-reviews` | Ported |
+| V2 | Discovery & Skills | POST | `/api/tasks/{id}/skill-reviews/{name}` | `POST /api/projects/{projectId}/skill-reviews/{name}` | Ported |
+| V2 | Discovery & Skills | GET | `/api/tasks/{id}/skill-uses` | `GET /api/projects/{projectId}/skill-uses` | Ported (one table for every role's skill uses) |
 | V3 | Architecture & Planning | GET | `/api/runtime-profiles` |  | Not started |
 | V3 | Architecture & Planning | GET | `/api/runtime-profiles/{id}` |  | Not started |
 | V3 | Architecture & Planning | GET | `/api/tasks/{id}/adaptive-work-plan` |  | Not started |

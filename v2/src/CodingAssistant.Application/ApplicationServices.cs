@@ -1,8 +1,9 @@
+using CodingAssistant.Application.Discovery;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Application.Projects;
+using CodingAssistant.Application.Skills;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace CodingAssistant.Application;
 
@@ -25,8 +26,9 @@ public static class ApplicationServices
         services.AddSingleton<InferenceGate>();
         services.AddSingleton<RoleModelService>();
 
-        // Replaced by Discovery (slice V2) with the interview's and specification's models.
-        services.TryAddSingleton<IInheritedModelSource, NoInheritedModel>();
+        services.AddSingleton<SkillService>();
+        services.AddSingleton<DiscoveryService>();
+        services.AddSingleton<IInheritedModelSource, DiscoveryInheritedModels>();
         return services;
     }
 }
