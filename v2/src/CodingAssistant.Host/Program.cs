@@ -48,6 +48,7 @@ api.MapEngineeringEndpoints();
 api.MapAtlasImportEndpoints();
 api.MapDraftEndpoints();
 api.MapTaskBuildEndpoints();
+api.MapM1ExecutionEndpoints();
 app.MapHub<ActivityHub>(ActivityHub.Path, hub => hub.Transports = HttpTransportType.LongPolling);
 app.MapOpenApi("/api/openapi/{documentName}.json");
 

@@ -85,20 +85,20 @@ Total: 124 endpoints. Unmapped: 0.
 | V6 | Drafts & Previews | POST | `/api/tasks/{id}/html` | `POST /api/projects/{projectId}/html` | Ported (V6a) |
 | V6 | Drafts & Previews | GET | `/api/tasks/{id}/task-build` | `GET /api/projects/{projectId}/task-build` | Ported (V6b; owner-host tests and EF check passed) |
 | V6 | Drafts & Previews | POST | `/api/tasks/{id}/task-build` | `POST /api/projects/{projectId}/task-build` | Ported (V6b; owner-host tests and EF check passed) |
-| V7 | Execution: M1 runner | GET | `/api/runs/{id}` |  | Not started |
-| V7 | Execution: M1 runner | POST | `/api/runs/{id}/cancel` |  | Not started |
-| V7 | Execution: M1 runner | GET | `/api/runs/{id}/events` |  | Not started |
-| V7 | Execution: M1 runner | POST | `/api/runs/{id}/execution-authorization` |  | Not started |
-| V7 | Execution: M1 runner | POST | `/api/runs/{id}/execution-cancel` |  | Not started |
-| V7 | Execution: M1 runner | GET | `/api/runs/{id}/execution-plan` |  | Not started |
-| V7 | Execution: M1 runner | POST | `/api/runs/{id}/execution-plan` |  | Not started |
+| V7 | Execution: M1 runner | GET | `/api/runs/{id}` | `GET /api/runs/{runId}` | Ported (V7a-2; owner-host reports green) |
+| V7 | Execution: M1 runner | POST | `/api/runs/{id}/cancel` | `POST /api/runs/{runId}/cancel` | Ported (V7a-2; owner-host reports green) |
+| V7 | Execution: M1 runner | GET | `/api/runs/{id}/events` | `GET /api/runs/{runId}/events` | Ported (V7a-2; owner-host reports green) |
+| V7 | Execution: M1 runner | POST | `/api/runs/{id}/execution-authorization` | `POST /api/runs/{runId}/execution-authorization` | Staged (V7a-2: control-plane only; adapter/lifecycle pending) |
+| V7 | Execution: M1 runner | POST | `/api/runs/{id}/execution-cancel` | `POST /api/runs/{runId}/execution-cancel` | Staged (V7a-2: control-plane only; adapter/lifecycle pending) |
+| V7 | Execution: M1 runner | GET | `/api/runs/{id}/execution-plan` | `GET /api/runs/{runId}/execution-plan` | Staged (V7a-2: control-plane only; adapter/lifecycle pending) |
+| V7 | Execution: M1 runner | POST | `/api/runs/{id}/execution-plan` | `POST /api/runs/{runId}/execution-plan` | Staged (V7a-2: control-plane only; adapter/lifecycle pending) |
 | V7 | Execution: M1 runner | POST | `/api/runs/{id}/execution-recover` |  | Not started |
 | V7 | Execution: M1 runner | GET | `/api/runs/{id}/result` |  | Not started |
-| V7 | Execution: M1 runner | POST | `/api/runs/{id}/start` |  | Not started |
-| V7 | Execution: M1 runner | POST | `/api/tasks/{id}/approvals` |  | Not started |
-| V7 | Execution: M1 runner | POST | `/api/tasks/{id}/plans` |  | Not started |
-| V7 | Execution: M1 runner | GET | `/api/tasks/{id}/runs` |  | Not started |
-| V7 | Execution: M1 runner | POST | `/api/tasks/{id}/runs` |  | Not started |
+| V7 | Execution: M1 runner | POST | `/api/runs/{id}/start` | `POST /api/runs/{runId}/start` | Staged (V7a-2: control-plane only; adapter/lifecycle pending) |
+| V7 | Execution: M1 runner | POST | `/api/tasks/{id}/approvals` | `POST /api/projects/{projectId}/approvals` | Ported (V7a-2; owner-host reports green) |
+| V7 | Execution: M1 runner | POST | `/api/tasks/{id}/plans` | `POST /api/projects/{projectId}/plans` | Ported (V7a-2; owner-host reports green) |
+| V7 | Execution: M1 runner | GET | `/api/tasks/{id}/runs` | `GET /api/projects/{projectId}/runs` | Ported (V7a-2; owner-host reports green) |
+| V7 | Execution: M1 runner | POST | `/api/tasks/{id}/runs` | `POST /api/projects/{projectId}/runs` | Ported (V7a-2; owner-host reports green) |
 | V7 | Execution: verification & delivery | GET | `/api/tasks/{id}/delivery-evidence` |  | Not started |
 | V7 | Execution: verification & delivery | POST | `/api/tasks/{id}/engineering-runs/{runId}/source-smoke` |  | Not started |
 | V7 | Execution: verification & delivery | GET | `/api/tasks/{id}/engineering-runs/{runId}/source-smoke-evidence` |  | Not started |

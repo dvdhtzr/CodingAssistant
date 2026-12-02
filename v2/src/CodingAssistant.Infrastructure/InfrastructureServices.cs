@@ -4,6 +4,7 @@ using CodingAssistant.Application.Delegation;
 using CodingAssistant.Application.Discovery;
 using CodingAssistant.Application.Drafts;
 using CodingAssistant.Application.Engineering;
+using CodingAssistant.Application.Execution;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Application.Planning;
@@ -43,6 +44,7 @@ public static class InfrastructureServices
         services.AddSingleton<IAtlasImportStore, EfAtlasImportStore>();
         services.AddSingleton<IDraftStore, EfDraftStore>();
         services.AddSingleton<ITaskBuildStore, EfTaskBuildStore>();
+        services.AddSingleton<IM1IntentStore, EfM1IntentStore>();
         services.AddSingleton<IHtmlArtifactStore, EfHtmlArtifactStore>();
         services.TryAddSingleton<IGitHubArchiveDownloader>(_ => new GitHubArchiveDownloader());
         return services;

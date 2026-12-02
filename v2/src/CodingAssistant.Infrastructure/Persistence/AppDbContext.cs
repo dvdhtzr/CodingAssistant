@@ -2,6 +2,7 @@ using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Delegation;
 using CodingAssistant.Domain.Discovery;
 using CodingAssistant.Domain.Engineering;
+using CodingAssistant.Domain.Execution;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Planning;
@@ -66,6 +67,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<Domain.Drafts.TaskBuild> TaskBuilds => Set<Domain.Drafts.TaskBuild>();
 
     public DbSet<Domain.Drafts.TaskBuildEvent> TaskBuildEvents => Set<Domain.Drafts.TaskBuildEvent>();
+
+    public DbSet<M1ControlPlan> M1ControlPlans => Set<M1ControlPlan>();
+
+    public DbSet<M1RunIntent> M1RunIntents => Set<M1RunIntent>();
+
+    public DbSet<M1RunEvent> M1RunEvents => Set<M1RunEvent>();
 
     public DbSet<Domain.Atlas.AtlasImport> AtlasImports => Set<Domain.Atlas.AtlasImport>();
 

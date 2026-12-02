@@ -47,6 +47,15 @@ In an isolated disposable checkout, verify that each intentionally removed guard
 
 These mutation checks are planned, not performed. Actual platform containment and evaluator qualification are separate.
 
+## Checkpoint V7a-2: durable M1 intent and authorization
+
+V7a-1 merged as #267 at `da0a680`. Six new HTTP/SQLite cases (initial four tests before production code; two additional database/binding negatives); expected total 476. Owner reported all green on requested Windows format/build/test and EF model checks (2026-12-02); exact counts/timings/output not supplied. No SDK in continuation environment. Mutation and platform checks remain outstanding.
+
+- Exact current planning approval, request identity replay/conflict, separate executable approval, immutable host-supplied preview, cursor sequence, stale-plan rejection, cancellation and absence of new jobs/inference/engineering runs.
+- Default host rejects caller-supplied preview; only a test-injected model-free provider supplies a valid fixture preview. Production start remains closed, even with an exact persisted approval. Missing/stale approval produces 404/409 before the unconditional 503 gate; no actual runtime or lifecycle invoked.
+- Stale preview obtained before a plan revision is rejected at transactional admission; a nonexistent plan reference is rejected by the SQLite FK. Expanded cascade fixture proves parent deletion removes intents and events.
+- Seven full control-plane route mappings and five staged mappings. Actual restart/reconciliation, active cancellation, fresh runtime fingerprint acquisition, receipt verification, mutation tests and platform qualification remain outstanding. No runtime gate changed.
+
 ## Remaining negative tests — port before each associated production component
 
 The following is a test decomposition of the existing v1 requirements, not a replacement roadmap.

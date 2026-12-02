@@ -84,6 +84,8 @@ public sealed record ErrorCode(string Code, ErrorCategory Category)
     public static readonly ErrorCode ModelNotQualified = new("MODEL_NOT_QUALIFIED", ErrorCategory.Validation);
     public static readonly ErrorCode TaskProfileUnsupported = new("TASK_PROFILE_UNSUPPORTED", ErrorCategory.Validation);
     public static readonly ErrorCode InvalidExecutionPlan = new("INVALID_EXECUTION_PLAN", ErrorCategory.Validation);
+    public static readonly ErrorCode InvalidLimit = new("INVALID_LIMIT", ErrorCategory.Validation);
+    public static readonly ErrorCode InvalidCursor = new("INVALID_CURSOR", ErrorCategory.Validation);
     public static readonly ErrorCode InvalidVersion = new("INVALID_VERSION", ErrorCategory.Validation);
     public static readonly ErrorCode InvalidRequestId = new("INVALID_REQUEST_ID", ErrorCategory.Validation);
     public static readonly ErrorCode InvalidPlanHash = new("INVALID_PLAN_HASH", ErrorCategory.Validation);

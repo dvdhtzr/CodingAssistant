@@ -1247,6 +1247,165 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CodingAssistant.Domain.Execution.M1ControlPlan", b =>
+                {
+                    b.Property<string>("ApprovedUtc")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("approved_utc");
+
+                    b.Property<string>("CreatedUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_utc");
+
+                    b.Property<string>("PlanHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("plan_hash");
+
+                    b.Property<string>("ProjectId")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("project_id");
+
+                    b.Property<string>("Status")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("status");
+
+                    b.Property<string>("Summary")
+                        .IsRequired()
+                        .HasMaxLength(1500)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("summary");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("version");
+
+                    b.HasKey("ProjectId", "Version");
+
+                    b.ToTable("m1_control_plans", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_m1_control_plans_version", "version > 0");
+                            t.HasCheckConstraint("ck_m1_control_plans_status", "status IN ('Pending','Approved','Superseded')");
+                        });
+                });
+
+            modelBuilder.Entity("CodingAssistant.Domain.Execution.M1RunIntent", b =>
+                {
+                    b.Property<string>("CreatedUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_utc");
+
+                    b.Property<string>("ExecutionHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("execution_hash");
+
+                    b.Property<string>("ExecutionJson")
+                        .HasMaxLength(12000)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("execution_json");
+
+                    b.Property<string>("Id")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<string>("PlanHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("plan_hash");
+
+                    b.Property<int>("PlanVersion")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("plan_version");
+
+                    b.Property<string>("ProjectId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("project_id");
+
+                    b.Property<string>("RequestId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("request_id");
+
+                    b.Property<string>("State")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("state");
+
+                    b.Property<string>("UpdatedUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("updated_utc");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RequestId")
+                        .IsUnique();
+
+                    b.HasIndex("ProjectId", "CreatedUtc")
+                        .HasDatabaseName("ix_m1_run_intents_recent");
+
+                    b.HasIndex("ProjectId", "PlanVersion");
+
+                    b.ToTable("m1_run_intents", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_m1_run_intents_version", "plan_version > 0");
+                            t.HasCheckConstraint("ck_m1_run_intents_preview", "(execution_hash IS NULL) = (execution_json IS NULL)");
+                            t.HasCheckConstraint("ck_m1_run_intents_state", "state IN ('AwaitingExecutionAuthorization','Previewed','Authorized','Starting','Running','Cancelling','Succeeded','Failed','Cancelled','RecoveryBlocked','Interrupted')");
+                        });
+                });
+
+            modelBuilder.Entity("CodingAssistant.Domain.Execution.M1RunEvent", b =>
+                {
+                    b.Property<string>("CreatedUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_utc");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("RunId")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("run_id");
+
+                    b.Property<long>("Sequence")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("sequence");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("state");
+
+                    b.HasKey("RunId", "Sequence");
+
+                    b.ToTable("m1_run_events", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_m1_run_events_sequence", "sequence > 0");
+                            t.HasCheckConstraint("ck_m1_run_events_state", "state IN ('AwaitingExecutionAuthorization','Previewed','Authorized','Starting','Running','Cancelling','Succeeded','Failed','Cancelled','RecoveryBlocked','Interrupted')");
+                        });
+                });
+
             modelBuilder.Entity("CodingAssistant.Domain.Inference.InferenceLease", b =>
                 {
                     b.Property<string>("Id")
@@ -1971,6 +2130,33 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                     b.HasOne("CodingAssistant.Domain.Projects.Project", null)
                         .WithMany()
                         .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CodingAssistant.Domain.Execution.M1ControlPlan", b =>
+                {
+                    b.HasOne("CodingAssistant.Domain.Projects.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CodingAssistant.Domain.Execution.M1RunIntent", b =>
+                {
+                    b.HasOne("CodingAssistant.Domain.Execution.M1ControlPlan", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId", "PlanVersion")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CodingAssistant.Domain.Execution.M1RunEvent", b =>
+                {
+                    b.HasOne("CodingAssistant.Domain.Execution.M1RunIntent", null)
+                        .WithMany()
+                        .HasForeignKey("RunId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
