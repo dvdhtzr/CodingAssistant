@@ -193,4 +193,81 @@ public sealed partial class VerificationScopeTests
         await using var context = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token);
         Assert.Equal(1, await context.Set<NativeExecutionProposal>().CountAsync(p => p.ReviewId == review.Id, Token));
     }
+
+    [Fact]
+    public async Task Native_ledger_database_enforces_one_proposal_and_disallows_executable_states()
+    {
+        var (project, run, _, identity, _, ledger) = await NativeLedgerAsync();
+        var staged = await ledger.StageReviewAsync(project, run, identity.BehavioralReviewId, identity.ReviewSha256, HexId.New(), Token);
+        var review = await ledger.AcknowledgeAsync(project, staged.Id, "REVIEW EVALUATION " + identity.ReviewSha256, Token);
+        var proposal = await ledger.ProposeAsync(project, review.Id, HexId.New(), Token);
+        var factory = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        await using (var context = await factory.CreateDbContextAsync(Token))
+        {
+            context.NativeExecutionProposals.Add(NativeExecutionProposal.Propose(review, identity, HexId.New(), DateTimeOffset.UtcNow));
+            await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync(Token));
+        }
+
+        await using (var context = await factory.CreateDbContextAsync(Token))
+        {
+            await Assert.ThrowsAsync<Microsoft.Data.Sqlite.SqliteException>(() =>
+                context.Database.ExecuteSqlInterpolatedAsync(
+                    $"UPDATE native_execution_proposals SET state = 'Authorized' WHERE id = {proposal.Id}", Token));
+            Assert.Equal(1, await context.NativeExecutionProposals.CountAsync(p => p.ReviewId == review.Id, Token));
+            Assert.Equal(NativeEvaluationProposalState.Proposed,
+                (await context.NativeExecutionProposals.SingleAsync(p => p.Id == proposal.Id, Token)).State);
+        }
+    }
+
+    [Fact]
+    public async Task Native_ledger_rejects_tampered_persisted_authorization_digest()
+    {
+        var (project, run, _, identity, _, ledger) = await NativeLedgerAsync();
+        var review = await ledger.StageReviewAsync(project, run, identity.BehavioralReviewId, identity.ReviewSha256, HexId.New(), Token);
+        await ledger.AcknowledgeAsync(project, review.Id, "REVIEW EVALUATION " + identity.ReviewSha256, Token);
+        var request = HexId.New();
+        var proposal = await ledger.ProposeAsync(project, review.Id, request, Token);
+        var forged = Sha256Hex.Of("forged persisted authorization").Value;
+        await using (var context = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token))
+        {
+            await context.NativeExecutionProposals.Where(p => p.Id == proposal.Id).ExecuteUpdateAsync(
+                setters => setters.SetProperty(p => p.AuthorizationSha256, forged), Token);
+        }
+
+        Assert.Equal(ErrorCode.EvaluationExecutionProposalNotCurrent, (await Assert.ThrowsAsync<DomainException>(() =>
+            ledger.AuthorizeClosedAsync(project, proposal.Id, "AUTHORIZE EVALUATION " + forged, Token))).Error);
+        Assert.Equal(ErrorCode.IdempotencyConflict, (await Assert.ThrowsAsync<DomainException>(() =>
+            ledger.ProposeAsync(project, review.Id, request, Token))).Error);
+    }
+
+    [Fact]
+    public async Task Native_ledger_rolls_back_review_cancellation_when_proposal_update_fails()
+    {
+        var (project, run, _, identity, _, ledger) = await NativeLedgerAsync();
+        var review = await ledger.StageReviewAsync(project, run, identity.BehavioralReviewId, identity.ReviewSha256, HexId.New(), Token);
+        await ledger.AcknowledgeAsync(project, review.Id, "REVIEW EVALUATION " + identity.ReviewSha256, Token);
+        var proposal = await ledger.ProposeAsync(project, review.Id, HexId.New(), Token);
+        var factory = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        await using (var context = await factory.CreateDbContextAsync(Token))
+        {
+            await context.Database.ExecuteSqlRawAsync(
+                "CREATE TRIGGER fail_native_revocation BEFORE UPDATE ON native_execution_proposals " +
+                "WHEN NEW.state = 'Revoked' BEGIN SELECT RAISE(ABORT, 'test rollback'); END;", Token);
+        }
+
+        try
+        {
+            await Assert.ThrowsAsync<DbUpdateException>(() => ledger.CancelReviewAsync(project, review.Id, Token));
+            await using var context = await factory.CreateDbContextAsync(Token);
+            Assert.Equal(NativeEvaluationReviewState.Reviewed,
+                (await context.NativeEvaluationReviews.SingleAsync(r => r.Id == review.Id, Token)).State);
+            Assert.Equal(NativeEvaluationProposalState.Proposed,
+                (await context.NativeExecutionProposals.SingleAsync(p => p.Id == proposal.Id, Token)).State);
+        }
+        finally
+        {
+            await using var context = await factory.CreateDbContextAsync(Token);
+            await context.Database.ExecuteSqlRawAsync("DROP TRIGGER fail_native_revocation;", Token);
+        }
+    }
 }
