@@ -84,6 +84,11 @@ public sealed record ErrorCode(string Code, ErrorCategory Category)
     public static readonly ErrorCode ModelNotQualified = new("MODEL_NOT_QUALIFIED", ErrorCategory.Validation);
     public static readonly ErrorCode TaskProfileUnsupported = new("TASK_PROFILE_UNSUPPORTED", ErrorCategory.Validation);
     public static readonly ErrorCode InvalidExecutionPlan = new("INVALID_EXECUTION_PLAN", ErrorCategory.Validation);
+    public static readonly ErrorCode InvalidVersion = new("INVALID_VERSION", ErrorCategory.Validation);
+    public static readonly ErrorCode InvalidRequestId = new("INVALID_REQUEST_ID", ErrorCategory.Validation);
+    public static readonly ErrorCode InvalidPlanHash = new("INVALID_PLAN_HASH", ErrorCategory.Validation);
+    public static readonly ErrorCode StaleVersion = new("STALE_VERSION", ErrorCategory.Conflict);
+    public static readonly ErrorCode ExecutionPlanConflict = new("EXECUTION_PLAN_CONFLICT", ErrorCategory.Conflict);
     public static readonly ErrorCode AtlasToolLimit = new("ATLAS_TOOL_LIMIT", ErrorCategory.Provider);
     public static readonly ErrorCode ResumeNotAvailable = new("RESUME_NOT_AVAILABLE", ErrorCategory.Conflict);
     public static readonly ErrorCode StaleSourceRun = new("STALE_SOURCE_RUN", ErrorCategory.Conflict);
