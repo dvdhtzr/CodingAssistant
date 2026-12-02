@@ -198,6 +198,12 @@ public sealed class M1RunIntent
             return false;
         }
 
+        // Only a pre-start intent may cancel here. A dispatched run needs independent cleanup evidence.
+        if (State is not (M1RunState.AwaitingExecutionAuthorization or M1RunState.Previewed or M1RunState.Authorized))
+        {
+            throw new DomainException(ErrorCode.InvalidState);
+        }
+
         State = Transitions.Move(State, M1RunState.Cancelled);
         UpdatedUtc = now;
         return true;

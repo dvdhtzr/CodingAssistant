@@ -11,7 +11,7 @@ v2 lives in `v2/` on `main` (since 2026-12-02; started from `a42ea0b`). Design: 
 | V4 Delegation | Done; owner-host green (2026-12-02) | #259 | — | 301 tests; see "V4 summary"; 41 of 124 endpoints ported or replaced |
 | V5 Engineering & Code Atlas | Done; all four PRs owner-host green | V5a: #260; V5b-1: #261; V5b-2: #262; V5c: #263 | Code Atlas: 173 of 242 check sites unchanged, plus 30 import checks | Landed as four PRs; see "V5 plan" |
 | V6 Drafts & Previews | Done; both PRs merged, owner-host tests and V6b EF check green | V6a: #264; V6b: #265 | | 76 of 124 endpoints implemented or replaced |
-| V7 Execution | In progress: V7a-0 owner-host tests green; mutation evidence pending | V7a-0: #266 | | [Negative-first checklist](V7_NEGATIVE_TESTS.md); no execution adapter or new route |
+| V7 Execution | In progress: V7a-0 merged; V7a-1 domain rules and tests authored, validation pending | V7a-0: #266 | | [Negative-first checklist](V7_NEGATIVE_TESTS.md); no execution adapter or new route |
 | V8 Review, Repair, Collaboration | Blocked | | | Waits for #238–#243 to merge or close |
 | V9 Frontend | Not started | | | |
 | V10 Cutover | Not started | | | Owner authorization required |
@@ -313,7 +313,15 @@ V5 is about four to five times the size of earlier slices (roughly 9,000 lines o
 - Owner authorized V7 after #265. All new source changes are tests and documentation only; 11 new model-free test cases authored. No .NET SDK in continuation environment.
 - **Owner-host Windows (2026-12-02):** checkpoint `e02e09e` (PR #266), 443 total, 441 passed, 0 failed, 2 skipped, 8.641 s. All eleven additional cases accounted for in the passing total; evidence-only changes do not modify tests. Separate solution-wide format/build and deliberate mutation-check results have not been reported.
 - See [V7 negative-first verification](V7_NEGATIVE_TESTS.md) for the current test coverage, the remaining v1 negative-test port inventory and mandatory platform containment qualification. No new routes; endpoint coverage stays 76/124.
-- Next: explicit merge authorization for PR #266; retain the outstanding format/build and mutation evidence distinction. Continue negative tests for M1 authorization, exact source scope/lineage, binder, lifecycle and evidence before each corresponding production component; no adapter behavior before the required mutation checks. V8 remains blocked by #238–#243. No real execution or cutover authorized.
+- **Merged:** PR #266 at `936574a` by explicit owner authorization. V7a-1 authorized. Retain the outstanding format/build and mutation evidence distinction; no adapter behavior before the required mutation checks. V8 remains blocked by #238–#243. No real execution or cutover authorized.
+
+## V7a-1 — M1 intent and authorization domain
+
+- Separate legacy M2 control plans (not the Technical Lead implementation plans), immutable plan versions and exact approval, preserving the v1 PascalCase JSON wire hash and planning-only scope. Reuse the fixed historical M1 qualification model constant from the task-contract boundary; no model selection or call.
+- Pure M1 intent state and strict fixed-fixture executable plan validation ported from v1 RunStore, ExecutionStore and M1ProcessRunner.VerifyExactBoundPlan. Exact project/run/plan binding, approved current control plan, separate executable hash, bounded known JSON fields and fixed fixture identity; reject rehashed scope escalation and altered runtime fingerprints. Start always refuses execution even after matching approval. No persisted admission or dispatch is implemented here.
+- Negative tests authored first in `0458c72`; domain implementation follows in `88a593a`. 27 test cases (8 facts and 19 inline theory cases), expected total 470, not observed. Covers idempotency comparison, stale or wrong planning approval, distinct execution approval, cancelled intent, mismatched fingerprint, malformed or additional plan fields, and no transition from recovery/consumed states back to authorization. Recovery checks here test the transition table only, not a running process, database or crash recovery.
+- Owner-host build, formatting, tests and mutation checks pending; no .NET SDK in continuation environment. No new migration, API or adapter. Coverage remains 76/124.
+- Next: record owner-host validation and explicit merge authorization; port the transactional intent/authorization store, durable event sequences, current-plan/idempotency checks and HTTP mappings with negative persistence/HTTP tests first. Real lifecycle/recovery and the required mutation and platform checks remain outstanding. V8 remains blocked; no execution or cutover authorized.
 
 ## v1 changes to port
 
