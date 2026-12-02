@@ -43,7 +43,20 @@ public sealed class EvaluationPlanningInput
         var plan = source.State.Planning.RequireCurrentApprovedPlan();
         try
         {
+            if (plan.OutlineJson.Length > 32000)
+            {
+                throw new DomainException(ErrorCode.EvaluationCriteriaInvalid);
+            }
+
+            using var stored = JsonDocument.Parse(plan.OutlineJson);
             var outline = plan.Outline;
+            // Detect duplicate/unknown stored keys before typed deserialization can erase them.
+            if (!CanonicalJson.Canonicalize(stored.RootElement).AsSpan().SequenceEqual(
+                    CanonicalJson.Canonicalize(JsonSerializer.SerializeToElement(outline))))
+            {
+                throw new DomainException(ErrorCode.EvaluationCriteriaInvalid);
+            }
+
             var validated = ImplementationOutline.Validate(outline);
             // Approval names the actual outline, not just a digest column which could have gone stale.
             var originalHash = CanonicalJson.Hash(outline).Value;
