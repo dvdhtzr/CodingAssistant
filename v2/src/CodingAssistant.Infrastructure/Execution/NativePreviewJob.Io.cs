@@ -41,8 +41,12 @@ internal sealed partial class NativePreviewJob
         }
     }
 
-    /// <summary>Only a prepared pinned read-only request is accepted. No executable grant or raw command API.</summary>
-    internal static async Task<string> PreviewAsync(PilotTransportRequest request, CancellationToken cancellation)
+    // Only these two closed factories can create an invocation. No arbitrary command/flags
+    // or generic process execution API is exposed even to the other infrastructure modules.
+    private sealed record ReadOnlyInvocation(string NodeExecutable, string Script, string Payload,
+        string Environment, Action VerifyFiles, int ResponseLimit, TimeSpan Deadline);
+
+    internal static Task<string> PreviewAsync(PilotTransportRequest request, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
         if (!OperatingSystem.IsWindows())
@@ -50,11 +54,34 @@ internal sealed partial class NativePreviewJob
             throw new DomainException(ErrorCode.PilotLocalWindowsOnly);
         }
 
-        request.VerifyFiles();
-        var payload = PilotPreviewIo.Encode(request.Payload);
         var inherited = new ProcessStartInfo(request.NodeExecutable).Environment;
         var environment = PilotPreviewEnvironment.Build(inherited, request.NodeSha256, request.DockerExecutable, request.DockerSha256);
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        return RunAsync(new ReadOnlyInvocation(request.NodeExecutable, request.Script, request.Payload,
+            environment, request.VerifyFiles, PilotTransportRequest.ResponseByteLimit, TimeSpan.FromSeconds(60)), cancellation);
+    }
+
+    internal static async Task<NativeCleanupObservation> ObserveCleanupAsync(NativeCleanupObservationRequest request,
+        NativeCleanupObservationPins pins, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        RequireDispatchAbsent(request);
+        var inherited = new ProcessStartInfo(pins.NodeExecutable).Environment;
+        var localAppData = System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData);
+        var environment = PilotPreviewEnvironment.BuildCleanup(inherited, pins.NodeSha256, pins.DockerExecutable,
+            pins.DockerSha256, localAppData);
+        var raw = await RunAsync(new ReadOnlyInvocation(pins.NodeExecutable, pins.Script, request.Payload,
+            environment, pins.VerifyFiles, NativeCleanupObservationRequest.ByteLimit, TimeSpan.FromSeconds(90)), cancellation);
+        RequireDispatchAbsent(request);
+        cancellation.ThrowIfCancellationRequested();
+        return request.Validate(raw);
+    }
+
+    private static async Task<string> RunAsync(ReadOnlyInvocation request, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        request.VerifyFiles();
+        var payload = PilotPreviewIo.Encode(request.Payload);
+        using var deadline = new CancellationTokenSource(request.Deadline);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, deadline.Token);
         var token = linked.Token;
         var name = NewName();
@@ -63,7 +90,7 @@ internal sealed partial class NativePreviewJob
             string raw;
             using (var job = Create(name))
             {
-                raw = await job.InvokeAsync(request, payload, environment, token);
+                raw = await job.InvokeAsync(request, payload, request.Environment, token);
             }
 
             if (Exists(name))
@@ -84,7 +111,7 @@ internal sealed partial class NativePreviewJob
         }
     }
 
-    private async Task<string> InvokeAsync(PilotTransportRequest request, byte[] payload, string environment,
+    private async Task<string> InvokeAsync(ReadOnlyInvocation request, byte[] payload, string environment,
         CancellationToken cancellation)
     {
         using var input = new PipePair(true);
@@ -103,7 +130,7 @@ internal sealed partial class NativePreviewJob
 
             // Anonymous pipes are synchronous; dedicated workers prevent a blocked pipe from
             // starving the exit waiter or another stream. Never await one stream before draining the others.
-            var stdout = Worker(() => DrainPipe(output.Read, PilotTransportRequest.ResponseByteLimit));
+            var stdout = Worker(() => DrainPipe(output.Read, request.ResponseLimit));
             var stderr = Worker(() => DrainPipe(error.Read, PilotTransportRequest.ErrorByteLimit));
             var write = Worker(() =>
             {
