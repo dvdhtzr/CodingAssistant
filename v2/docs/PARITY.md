@@ -44,12 +44,12 @@ Total: 124 endpoints. Unmapped: 0.
 | V3 | Architecture & Planning | GET | `/api/tasks/{id}/implementation-plan` | `GET /api/projects/{projectId}/implementation-plan` | Ported (also returns architecture readiness) |
 | V3 | Architecture & Planning | POST | `/api/tasks/{id}/implementation-plan/approve` | `POST /api/projects/{projectId}/implementation-plan/approve` | Ported (a wrong phrase is `APPROVAL_MISMATCH`; the up-front `teamRepair` authorization moves to V4) |
 | V3 | Architecture & Planning | POST | `/api/tasks/{id}/implementation-plan/generate` | `POST /api/projects/{projectId}/implementation-plan/generate` | Ported |
-| V4 | Delegation | GET | `/api/tasks/{id}/engineering-delegation` |  | Not started |
-| V4 | Delegation | POST | `/api/tasks/{id}/engineering-delegation/approve` |  | Not started |
-| V4 | Delegation | GET | `/api/tasks/{id}/engineering-delegation/history` |  | Not started |
-| V4 | Delegation | POST | `/api/tasks/{id}/engineering-delegation/propose` |  | Not started |
-| V4 | Delegation | POST | `/api/tasks/{id}/engineering-delegation/revoke` |  | Not started |
-| V4 | Delegation | GET | `/api/tasks/{id}/upfront-team-authorization` |  | Not started |
+| V4 | Delegation | GET | `/api/tasks/{id}/engineering-delegation` | `GET /api/projects/{projectId}/engineering-delegation` | Ported |
+| V4 | Delegation | POST | `/api/tasks/{id}/engineering-delegation/approve` | `POST /api/projects/{projectId}/engineering-delegation/approve` | Ported |
+| V4 | Delegation | GET | `/api/tasks/{id}/engineering-delegation/history` | `GET /api/projects/{projectId}/engineering-delegation/history` | Ported |
+| V4 | Delegation | POST | `/api/tasks/{id}/engineering-delegation/propose` | `POST /api/projects/{projectId}/engineering-delegation/propose` | Ported (the `routineRepair` scope moves to V5, where engineering runs exist) |
+| V4 | Delegation | POST | `/api/tasks/{id}/engineering-delegation/revoke` | `POST /api/projects/{projectId}/engineering-delegation/revoke` | Ported |
+| V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/upfront-team-authorization` |  | Not started (moved from V4: recorded at plan approval and claimed by the engineering run it starts) |
 | V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/atlas-imports` |  | Not started |
 | V5 | Engineering & Code Atlas | POST | `/api/tasks/{id}/atlas-imports` |  | Not started |
 | V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/atlas-imports/drift` |  | Not started |

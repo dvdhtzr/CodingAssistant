@@ -1,4 +1,5 @@
 using CodingAssistant.Domain.Activity;
+using CodingAssistant.Domain.Delegation;
 using CodingAssistant.Domain.Discovery;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Jobs;
@@ -38,6 +39,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<ArchitectureDecision> ArchitectureDecisions => Set<ArchitectureDecision>();
 
     public DbSet<ImplementationPlan> ImplementationPlans => Set<ImplementationPlan>();
+
+    public DbSet<DelegationPolicy> DelegationPolicies => Set<DelegationPolicy>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);

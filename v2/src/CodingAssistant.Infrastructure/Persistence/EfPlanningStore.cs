@@ -48,7 +48,8 @@ internal sealed class EfPlanningStore(IDbContextFactory<AppDbContext> contexts) 
         return result;
     }
 
-    private static async Task<PlanningState> LoadAsync(AppDbContext context, ProjectId projectId, CancellationToken cancellation)
+    /// <summary>The planning module's own query, reused by modules that check the plan in their transaction.</summary>
+    internal static async Task<PlanningState> LoadAsync(AppDbContext context, ProjectId projectId, CancellationToken cancellation)
     {
         var interview = await EfInterviewStore.LoadAsync(context, projectId, cancellation);
         var decisions = await context.ArchitectureDecisions.Where(d => d.ProjectId == projectId).ToListAsync(cancellation);
