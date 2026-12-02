@@ -10,7 +10,7 @@ v2 lives in `v2/` on `main` (since 2026-12-02; started from `a42ea0b`). Design: 
 | V3 Architecture & Planning | Done; owner-host green (2026-12-02) | #258 | — | 283 tests; see "V3 summary"; 36 of 124 endpoints ported or replaced |
 | V4 Delegation | Done; owner-host green (2026-12-02) | #259 | — | 301 tests; see "V4 summary"; 41 of 124 endpoints ported or replaced |
 | V5 Engineering & Code Atlas | Done; all four PRs owner-host green | V5a: #260; V5b-1: #261; V5b-2: #262; V5c: #263 | Code Atlas: 173 of 242 check sites unchanged, plus 30 import checks | Landed as four PRs; see "V5 plan" |
-| V6 Drafts & Previews | In progress: V6a implementation and documentation complete; final validation and owner-host results pending; V6b not started | | | 67 of 124 endpoints ported or replaced; see "V6a summary" |
+| V6 Drafts & Previews | In progress: V6a owner-host tests green; merge authorization pending; V6b not started | V6a: #264 | | 67 of 124 endpoints ported or replaced; see "V6a summary" |
 | V7 Execution | Not started | | | Security-critical; negative tests first |
 | V8 Review, Repair, Collaboration | Blocked | | | Waits for #238–#243 to merge or close |
 | V9 Frontend | Not started | | | |
@@ -292,8 +292,9 @@ V5 is about four to five times the size of earlier slices (roughly 9,000 lines o
   - Long inputs are split across messages of at most 17,000 characters.
   - Drafts run as a durable job rather than the v1 coordinator's background task.
   - A final transport-layer rejection retains its error code instead of becoming `MODEL_OUTPUT_REJECTED`.
-- **Validation:** implementation commit `71b988c` records 419 tests (418 passed, 1 skipped on Linux). This is historical contributor-reported evidence, not a fresh verification. The final format, build and full test run are pending on a .NET-capable host; no SDK is available in the documentation session. Owner-host Windows totals and mutation-check evidence are pending.
-- **Next:** complete the validation gate, record the owner-host result, and merge only with explicit owner authorization. V6b (agent-contract preview and task builds) starts only when the owner authorizes it. The M1 admission path stays closed; a passing gate check still yields 503 on start. No execution gate changes.
+- **Validation:** implementation commit `71b988c` records 419 tests (418 passed, 1 skipped on Linux). This is historical contributor-reported evidence, not a fresh verification. The documentation session has no .NET SDK. Standalone format/build results and mutation-check evidence were not separately reported.
+- **Owner host (Windows, 2026-12-02):** 419 tests, 417 passed, 0 failed, 2 skipped; reported test duration 8.468 s. Tested implementation and documentation checkpoint `9aa6248` (PR #264). The subsequent evidence-only commit changes no code.
+- **Next:** review the remaining separately unreported verification evidence, and merge only with explicit owner authorization. V6b (agent-contract preview and task builds) starts only when the owner authorizes it. The M1 admission path stays closed; a passing gate check still yields 503 on start. No execution gate changes.
 
 ## v1 changes to port
 
