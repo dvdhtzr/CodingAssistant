@@ -1,0 +1,153 @@
+using System.Text.Json;
+using CodingAssistant.Domain.Engineering;
+using CodingAssistant.Domain.Inference;
+using CodingAssistant.Domain.Jobs;
+using CodingAssistant.Domain.Primitives;
+
+namespace CodingAssistant.Domain.Review;
+
+public enum LeadReviewState
+{
+    Running,
+    Reviewed,
+    Failed,
+    Interrupted,
+    Cancelled,
+}
+
+public sealed record LeadReviewBinding(string RunId, string PlanSha256, string SpecificationSha256,
+    string ArchitectureSha256, string SourceSha256, string LineageSha256, string Model, string ModelDigest)
+{
+    public string Digest() => CanonicalJson.Hash(this).Value;
+}
+
+public sealed record LeadReviewFile(string Path, string SourceSha256, string LeaseId, string ResponseSha256,
+    LeadFileAssessment Assessment);
+
+/// <summary>Independent review ledger, bound to a durable job. The accepted reports are static evidence only.</summary>
+public sealed class LeadReviewRun
+{
+    private LeadReviewRun()
+    {
+        RunId = Model = ModelDigest = SourceSha256 = PlanSha256 = LineageSha256 = BindingSha256 = "";
+    }
+
+    public JobId Id { get; private set; }
+
+    public ProjectId ProjectId { get; private set; }
+
+    public string RunId { get; private set; }
+
+    public string Model { get; private set; }
+
+    public string ModelDigest { get; private set; }
+
+    public string SourceSha256 { get; private set; }
+
+    public string PlanSha256 { get; private set; }
+
+    public string LineageSha256 { get; private set; }
+
+    public string BindingSha256 { get; private set; }
+
+    public LeadReviewState State { get; private set; }
+
+    public string? ReportsJson { get; private set; }
+
+    public string? ReportsSha256 { get; private set; }
+
+    public string? ErrorCode { get; private set; }
+
+    public DateTimeOffset CreatedUtc { get; private set; }
+
+    public DateTimeOffset UpdatedUtc { get; private set; }
+
+    public static LeadReviewRun Admit(Job job, LeadReviewBinding binding, DateTimeOffset now)
+    {
+        if (job.ProjectId is not { } project || job.State != JobState.Queued || job.BindingSha256 != binding.Digest() ||
+            !HexId.IsValid(binding.RunId) || !ModelName.IsValidLocal(binding.Model) ||
+            new[] { binding.SourceSha256, binding.LineageSha256, binding.PlanSha256, binding.SpecificationSha256,
+                binding.ArchitectureSha256, binding.ModelDigest }.Any(hash => !Sha256Hex.IsValid(hash)))
+        {
+            throw new DomainException(Domain.ErrorCode.InvalidInput);
+        }
+
+        return new LeadReviewRun
+        {
+            Id = job.Id, ProjectId = project, RunId = binding.RunId, Model = binding.Model, ModelDigest = binding.ModelDigest,
+            SourceSha256 = binding.SourceSha256, PlanSha256 = binding.PlanSha256, LineageSha256 = binding.LineageSha256,
+            BindingSha256 = binding.Digest(), State = LeadReviewState.Running, CreatedUtc = now, UpdatedUtc = now,
+        };
+    }
+
+    public bool Matches(LeadReviewBinding binding) =>
+        BindingSha256 == binding.Digest() && RunId == binding.RunId && Model == binding.Model &&
+        ModelDigest == binding.ModelDigest && SourceSha256 == binding.SourceSha256 &&
+        LineageSha256 == binding.LineageSha256 && PlanSha256 == binding.PlanSha256;
+
+    public void Complete(IReadOnlyList<LeadReviewFile> reports, IReadOnlyList<EngineeringSourceFile> files, DateTimeOffset now)
+    {
+        if (State != LeadReviewState.Running || reports.Count != files.Count ||
+            reports.Count is < 1 or > EngineeringLimits.MaxDistinctFiles ||
+            reports.Select(r => r.Path).Distinct(StringComparer.Ordinal).Count() != reports.Count ||
+            reports.Select(r => r.LeaseId).Distinct(StringComparer.Ordinal).Count() != reports.Count ||
+            SourceFingerprints.Of(files) != SourceSha256)
+        {
+            throw new DomainException(Domain.ErrorCode.InvalidState);
+        }
+
+        foreach (var report in reports)
+        {
+            var file = files.SingleOrDefault(f => f.Path == report.Path && f.Sha256 == report.SourceSha256)
+                ?? throw new DomainException(Domain.ErrorCode.InvalidInput);
+            if (!HexId.IsValid(report.LeaseId) || !Sha256Hex.IsValid(report.ResponseSha256))
+            {
+                throw new DomainException(Domain.ErrorCode.InvalidInput);
+            }
+
+            _ = LeadReviewContract.Parse(JsonSerializer.Serialize(new
+            {
+                report.Assessment.Disposition, report.Assessment.Summary, report.Assessment.Findings,
+            }), file);
+        }
+
+        ReportsJson = JsonSerializer.Serialize(reports);
+        ReportsSha256 = Sha256Hex.Of(ReportsJson).Value;
+        State = LeadReviewState.Reviewed;
+        UpdatedUtc = now;
+    }
+
+    public IReadOnlyList<LeadReviewFile> Reports()
+    {
+        if (State != LeadReviewState.Reviewed)
+        {
+            return [];
+        }
+
+        if (ReportsJson is null || ReportsJson.Length > 800000 || ReportsSha256 != Sha256Hex.Of(ReportsJson).Value)
+        {
+            throw new DomainException(Domain.ErrorCode.InvalidState);
+        }
+
+        return JsonSerializer.Deserialize<LeadReviewFile[]>(ReportsJson) ??
+            throw new DomainException(Domain.ErrorCode.InvalidState);
+    }
+
+    public bool Stop(LeadReviewState state, ErrorCode? error, DateTimeOffset now)
+    {
+        if (state is not (LeadReviewState.Failed or LeadReviewState.Interrupted or LeadReviewState.Cancelled))
+        {
+            throw new DomainException(Domain.ErrorCode.InvalidState);
+        }
+
+        if (State != LeadReviewState.Running)
+        {
+            return false;
+        }
+
+        State = state;
+        ErrorCode = error?.Code;
+        UpdatedUtc = now;
+        return true;
+    }
+}
