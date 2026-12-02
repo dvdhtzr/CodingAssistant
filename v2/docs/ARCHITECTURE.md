@@ -28,7 +28,7 @@ The owner chose a **rewrite on a long-lived branch** over incremental remediatio
 | Decision | Choice |
 |---|---|
 | Approach | Big-bang rewrite in a separate `v2/` tree; swap at cutover |
-| Parallel work | Rewrite areas not touched by open PRs first; Collaboration/Review/Repair last, after #238–#243 land, porting their final behaviour |
+| Parallel work | Rewrite areas not touched by open PRs first; Collaboration/Review/Repair last, after #238–#243 are disposed; owner approved direct v2 port with preserved branches on 2026-12-02 |
 | Feature scope | **Port everything**: AET team pipeline, Windows Docker pilot, Linux M1 fixed-fixture runner, project drafts and task builds, static HTML preview |
 | Existing data | **Archive and start fresh.** v2 uses a new database file. The v1 database stays untouched and read-only; v1 on `main` can still open it. |
 | Persistence | **EF Core on SQLite** (as already specified for M2 in IMPLEMENTATION_PLAN.md) |
@@ -210,7 +210,7 @@ Each slice lands as its own reviewed PR (to `main` since 2026-12-02, §9). A sli
 | **V5** | Engineering runs and source revisions; Code Atlas (indexers, ledger, imports, drift, evidence) | V4 |
 | **V6** | Drafts: project drafts, task builds, agent contract preview, HTML preview | V3 |
 | **V7** | Execution: M1 runner adapter and run intents, Windows pilot, evaluation, static-web preflight, source smoke, verification scope, delivery evidence. **Security-critical: negative tests ported first; execution stays disabled by default.** | V5 |
-| **V8** | Review, Repair, Collaboration, root cause. **Starts only after #238–#243 have merged or closed**; ports their final behaviour (R1 response runner → §6.6, R2 durable actions → §6.5). | V5, V7 |
+| **V8** | Review, Repair, Collaboration, root cause. **#238–#243 closed unmerged with owner approval; V8 may start while V7 integration stays open**; ports their final behaviour (R1 response runner → §6.6, R2 durable actions → §6.5). | V5, V7 |
 | **V9** | Frontend restructure onto the v2 API (§6.10) | V1 onward, incrementally |
 | **V10 Cutover** | PARITY.md fully `Ported`; v2 equivalent of `Test-CodingAssistant.ps1 -Full` passes on the owner host; requalification per §11; archive the v1 database; make v2 the product (replace v1 folders, launchers and docs, update README and AGENTS.md). **Cutover only with explicit owner authorization.** | all |
 
@@ -256,3 +256,5 @@ It does **not** authorize any of the following, each of which stays under existi
 - relaxing any security gate
 - merging to `main`
 - redefining any milestone
+
+Owner decision executed 2026-12-02: #289 merged at `0d5dbfd1551dbcbe4e95c411cbaee7a24b5a6ba9`; all six stabilization PRs closed unmerged with pinned refs preserved. V8 implementation begins with actual independent Lead review parsing/invocation in existing MAF pipeline, 12 new model-free tests; owner full-suite report for requested checkpoint `4d75ee15`: 818 / 815 passed / 0 failed / 3 skipped (33.250 s), matching native Node-controls expectation; standalone format/build output and exact local HEAD not separately supplied; explicit merge authorization pending. No durable review job/API, QA, optional Atlas tool port, behavioral receipt, fixed roster enforcement, or endpoint parity promotion yet. V7 remains 10/19 complete, 9 staged; V8 0/30 fully ported; no execution or cutover. See `v2/docs/V7_V8_DEPENDENCY_DECISION.md` for the exact continuation contract.
