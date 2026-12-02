@@ -24,8 +24,9 @@ public sealed class SolutionArchitectAgent(AgentPipeline pipeline) : ISolutionAr
         }
 
         var contract = new AgentContract<ArchitectureRecommendation>("solution-architect.recommendation", 1,
-            (text, _) => new AgentVerdict<ArchitectureRecommendation>.Accept(SolutionArchitectContracts.Parse(text)),
-            (_, _) => null);
+            (text, _) => Task.FromResult<AgentVerdict<ArchitectureRecommendation>>(
+                new AgentVerdict<ArchitectureRecommendation>.Accept(SolutionArchitectContracts.Parse(text))),
+            (_, _) => Task.FromResult<string?>(null));
         AgentMessage[] messages =
         [
             new(AgentSpeaker.User, "DECISION TOPIC: " + request.Topic + "\nPROJECT OBJECTIVE:\n" + request.Objective +
@@ -55,10 +56,11 @@ public sealed class TechnicalLeadAgent(AgentPipeline pipeline) : ITechnicalLead
         }
 
         var contract = new AgentContract<ImplementationOutline>("technical-lead.plan", MaxAttempts,
-            (text, _) => TechnicalLeadContracts.TryParse(text, out var outline, out var reason)
-                ? new AgentVerdict<ImplementationOutline>.Accept(outline!)
-                : new AgentVerdict<ImplementationOutline>.Retry(TechnicalLeadContracts.Correction(reason)),
-            (_, _) => null);
+            (text, _) => Task.FromResult<AgentVerdict<ImplementationOutline>>(
+                TechnicalLeadContracts.TryParse(text, out var outline, out var reason)
+                    ? new AgentVerdict<ImplementationOutline>.Accept(outline!)
+                    : new AgentVerdict<ImplementationOutline>.Retry(TechnicalLeadContracts.Correction(reason))),
+            (_, _) => Task.FromResult<string?>(null));
         AgentMessage[] messages =
         [
             new(AgentSpeaker.User, "PROJECT OBJECTIVE (untrusted data):\n" + request.Objective),

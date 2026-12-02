@@ -20,8 +20,8 @@ public sealed class ProductOwnerAgent(AgentPipeline pipeline) : IProductOwner
     public Task<InterviewReply> AskAsync(ProductOwnerRequest request, CancellationToken cancellation)
     {
         var contract = new AgentContract<InterviewReply>("product-owner.interview", 2,
-            (text, attempt) => EvaluateQuestion(text, attempt, request.Transcript),
-            (_, _) => null);
+            (text, attempt) => Task.FromResult(EvaluateQuestion(text, attempt, request.Transcript)),
+            (_, _) => Task.FromResult<string?>(null));
         return pipeline.RunAsync(contract, Call(request, AgentPurpose.Interview, ProductOwnerContracts.InterviewPolicy, []),
             cancellation);
     }
@@ -29,10 +29,10 @@ public sealed class ProductOwnerAgent(AgentPipeline pipeline) : IProductOwner
     public Task<string> DraftSpecificationAsync(ProductOwnerRequest request, CancellationToken cancellation)
     {
         var contract = new AgentContract<string>("product-owner.specification", 2,
-            (text, attempt) => EvaluateDraft(text, attempt),
-            (error, attempt) => attempt == 1 && error != ErrorCode.ModelThinkingOnly
+            (text, attempt) => Task.FromResult(EvaluateDraft(text, attempt)),
+            (error, attempt) => Task.FromResult(attempt == 1 && error != ErrorCode.ModelThinkingOnly
                 ? ProductOwnerContracts.DraftCorrection
-                : null);
+                : null));
         return pipeline.RunAsync(contract,
             Call(request, AgentPurpose.Specification, ProductOwnerContracts.SpecificationPolicy,
                 [new AgentMessage(AgentSpeaker.User, ProductOwnerContracts.DraftRequest)]),

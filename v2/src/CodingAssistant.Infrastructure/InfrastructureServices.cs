@@ -1,6 +1,7 @@
 using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Delegation;
 using CodingAssistant.Application.Discovery;
+using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Application.Planning;
@@ -34,6 +35,7 @@ public static class InfrastructureServices
         services.AddSingleton<ISkillStore, EfSkillStore>();
         services.AddSingleton<IPlanningStore, EfPlanningStore>();
         services.AddSingleton<IDelegationStore, EfDelegationStore>();
+        services.AddSingleton<IEngineeringStore, EfEngineeringStore>();
         return services;
     }
 

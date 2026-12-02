@@ -1,8 +1,10 @@
 using CodingAssistant.Agents;
 using CodingAssistant.Application;
 using CodingAssistant.Application.Activity;
+using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
+using CodingAssistant.CodeAtlas;
 using CodingAssistant.Host.Activity;
 using CodingAssistant.Host.Configuration;
 using CodingAssistant.Host.Security;
@@ -44,6 +46,7 @@ public static class CodingAssistantServices
         services.AddApplication(options.Models, new InferenceSchedulerOptions { Capacity = options.InferenceCapacity },
             new JobRunnerOptions());
         services.AddAgents();
+        services.AddCodeAtlas();
         services.AddHostedService<JobRunnerService>();
 
         services.AddSingleton<IActivityNotifier, SignalRActivityNotifier>();
@@ -60,7 +63,7 @@ public static class CodingAssistantServices
 
     /// <summary>
     /// Prepares private storage, applies migrations, and marks jobs and inference leases left
-    /// unfinished by a previous process as Interrupted. Runs before the listener opens, so unsafe
+    /// unfinished by a previous process as Interrupted, along with any engineering run still marked running. Runs before the listener opens, so unsafe
     /// storage or a failed migration stops startup.
     /// </summary>
     public static async Task InitializeCodingAssistantAsync(this WebApplication app, CancellationToken cancellation)
@@ -75,6 +78,7 @@ public static class CodingAssistantServices
 
         await app.Services.GetRequiredService<JobRunner>().RecoverAsync(cancellation);
         await app.Services.GetRequiredService<InferenceGate>().RecoverAsync(cancellation);
+        await app.Services.GetRequiredService<EngineeringService>().RecoverAsync(cancellation);
     }
 }
 

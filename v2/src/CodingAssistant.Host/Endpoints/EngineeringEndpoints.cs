@@ -1,0 +1,170 @@
+using System.IO.Compression;
+using CodingAssistant.Application.Engineering;
+using CodingAssistant.CodeAtlas;
+using CodingAssistant.Domain.Engineering;
+using CodingAssistant.Domain.Primitives;
+
+namespace CodingAssistant.Host.Endpoints;
+
+/// <summary>
+/// Source-only engineering runs and their Code Atlas views (v1 <c>engineering-runs</c> and run atlas endpoints).
+/// Every view reads saved source; nothing is built, run or tested.
+/// </summary>
+public static class EngineeringEndpoints
+{
+    public sealed record RunInfo(string Id, string ProjectId, int PlanRevision, string PlanSha256, int SpecificationVersion,
+        string SpecificationSha256, string ArchitectureSha256, string Model, string State, string Phase, string? ErrorCode,
+        DateTimeOffset CreatedUtc, DateTimeOffset UpdatedUtc);
+
+    public sealed record TaskInfo(string Id, int Ordinal, string Title, string State, string? Summary, DateTimeOffset? StartedUtc,
+        DateTimeOffset? CompletedUtc);
+
+    public sealed record EventInfo(int Sequence, string Kind, string Detail, DateTimeOffset CreatedUtc);
+
+    public sealed record RunView(RunInfo Run, IReadOnlyList<TaskInfo> Tasks, IReadOnlyList<EventInfo> Events,
+        IReadOnlyList<EngineeringSourceFile> Files)
+    {
+        public static RunView From(EngineeringRunState s) => new(
+            new RunInfo(s.Run.Id, s.Run.ProjectId.Value, s.Run.PlanRevision, s.Run.PlanSha256, s.Run.SpecificationVersion,
+                s.Run.SpecificationSha256, s.Run.ArchitectureSha256, s.Run.Model, s.Run.Status.ToString(), s.Run.Phase,
+                s.Run.ErrorCode, s.Run.CreatedUtc, s.Run.UpdatedUtc),
+            [.. s.Tasks.Select(t => new TaskInfo(t.WorkItemId, t.Ordinal, t.Title, t.Status.ToString(), t.Summary, t.StartedUtc,
+                t.CompletedUtc))],
+            [.. s.Events.Select(e => new EventInfo(e.Sequence, e.Kind, e.Detail, e.CreatedUtc))],
+            s.Sources);
+    }
+
+    public static RouteGroupBuilder MapEngineeringEndpoints(this RouteGroupBuilder api)
+    {
+        api.MapPost("/projects/{projectId}/engineering-runs", async (string projectId, StartEngineeringRunRequest request,
+            EngineeringService engineering, CancellationToken cancellation) =>
+        {
+            var state = await engineering.StartAsync(ProjectId.Parse(projectId), request, cancellation);
+            return Results.Accepted($"/api/projects/{projectId}/engineering-runs/{state.Run.Id}", RunView.From(state));
+        });
+
+        api.MapGet("/projects/{projectId}/engineering-runs/latest", async (string projectId, EngineeringService engineering,
+            CancellationToken cancellation) =>
+            Results.Ok(new
+            {
+                snapshot = await engineering.LatestAsync(ProjectId.Parse(projectId), cancellation) is { } latest
+                    ? RunView.From(latest)
+                    : null,
+            }));
+
+        api.MapGet("/projects/{projectId}/engineering-runs/{runId}", async (string projectId, string runId,
+            EngineeringService engineering, CancellationToken cancellation) =>
+            Results.Ok(RunView.From(await engineering.GetAsync(ProjectId.Parse(projectId), runId, cancellation))));
+
+        api.MapPost("/projects/{projectId}/engineering-runs/{runId}/cancel", async (string projectId, string runId,
+            EngineeringService engineering, CancellationToken cancellation) =>
+            Results.Ok(RunView.From(await engineering.CancelAsync(ProjectId.Parse(projectId), runId, cancellation))));
+
+        api.MapGet("/projects/{projectId}/engineering-runs/{runId}/zip", async (string projectId, string runId,
+            EngineeringService engineering, CancellationToken cancellation) =>
+        {
+            var state = await engineering.GetAsync(ProjectId.Parse(projectId), runId, cancellation);
+            return Results.File(Zip(state.DownloadableFiles()), "application/zip",
+                state.Run.Status == EngineeringRunStatus.Generated
+                    ? "codingassistant-engineering-source.zip"
+                    : "codingassistant-engineering-PARTIAL-unverified.zip");
+        });
+
+        api.MapGet("/projects/{projectId}/engineering-messages", async (string projectId, long? after,
+            EngineeringService engineering, CancellationToken cancellation) =>
+            Results.Ok(new
+            {
+                messages = (await engineering.MessagesAsync(ProjectId.Parse(projectId), after ?? 0, cancellation)).Select(m => new
+                {
+                    m.Sequence,
+                    projectId = m.ProjectId.Value,
+                    m.RunId,
+                    m.WorkItemId,
+                    kind = m.Kind.ToString(),
+                    fromAgent = m.From.ToString(),
+                    toAgent = m.To.ToString(),
+                    m.PlanRevision,
+                    m.PlanSha256,
+                    m.SpecificationVersion,
+                    m.SpecificationSha256,
+                    m.ArchitectureSha256,
+                    m.SourceSha256,
+                    m.CreatedUtc,
+                }),
+            }));
+
+        return api.MapEngineeringAtlasEndpoints();
+    }
+
+    private static RouteGroupBuilder MapEngineeringAtlasEndpoints(this RouteGroupBuilder api)
+    {
+        const string run = "/projects/{projectId}/engineering-runs/{runId}";
+
+        api.MapGet(run + "/source-readiness", async (string projectId, string runId, EngineeringService engineering,
+            CancellationToken cancellation) =>
+            Results.Ok(ProjectSourceReadiness.Inspect(Snapshot(await engineering.GetAsync(ProjectId.Parse(projectId), runId,
+                cancellation)))));
+
+        api.MapGet(run + "/static-web-preflight", async (string projectId, string runId, EngineeringService engineering,
+            CancellationToken cancellation) =>
+            Results.Ok(StaticWebSourcePreflight.Inspect(Snapshot(await engineering.GetAsync(ProjectId.Parse(projectId), runId,
+                cancellation)))));
+
+        api.MapGet(run + "/atlas", async (string projectId, string runId, EngineeringService engineering,
+            CancellationToken cancellation) =>
+            Results.Ok(CodeAtlasIndexer.Index(runId,
+                (await engineering.GetAsync(ProjectId.Parse(projectId), runId, cancellation)).Sources)));
+
+        api.MapGet(run + "/atlas/path", async (string projectId, string runId, string from, string to, int? maxHops,
+            EngineeringService engineering, CancellationToken cancellation) =>
+            Results.Ok(CodeAtlasPathFinder.Trace(CodeAtlasIndexer.Index(runId,
+                (await engineering.GetAsync(ProjectId.Parse(projectId), runId, cancellation)).Sources), from, to, maxHops ?? 6)));
+
+        api.MapGet(run + "/atlas-events", async (string projectId, string runId, int? after, EngineeringService engineering,
+            CancellationToken cancellation) =>
+        {
+            var (last, entries) = await engineering.LedgerAsync(ProjectId.Parse(projectId), runId, after ?? 0, cancellation);
+            return Results.Ok(AtlasLedger.Page(runId, last, entries));
+        });
+
+        api.MapGet(run + "/atlas/replay", async (string projectId, string runId, EngineeringService engineering,
+            CancellationToken cancellation) =>
+            Results.Ok(new AtlasReplayManifest(runId, [.. (await engineering.ReplayManifestAsync(ProjectId.Parse(projectId), runId,
+                cancellation)).Select(e => new AtlasReplaySummary(e.Sequence, e.WorkItemId, e.SourceRevision,
+                e.CreatedUtc.UtcDateTime.ToString("O")))])));
+
+        api.MapGet(run + "/atlas/replay/{sequence:int}", async (string projectId, string runId, int sequence,
+            EngineeringService engineering, CancellationToken cancellation) =>
+            Results.Ok(AtlasLedger.Frame(runId, await engineering.ReplayEntryAsync(ProjectId.Parse(projectId), runId, sequence,
+                cancellation))));
+
+        api.MapGet(run + "/atlas/drift", async (string projectId, string runId, int from, int to, EngineeringService engineering,
+            CancellationToken cancellation) =>
+        {
+            var id = ProjectId.Parse(projectId);
+            return Results.Ok(CodeAtlasArchitectureDrift.Compare(
+                AtlasLedger.Frame(runId, await engineering.ReplayEntryAsync(id, runId, from, cancellation)),
+                AtlasLedger.Frame(runId, await engineering.ReplayEntryAsync(id, runId, to, cancellation))));
+        });
+
+        return api;
+    }
+
+    private static SourceSnapshot Snapshot(EngineeringRunState state) =>
+        new(new SourceSnapshotRun(state.Run.Id, state.Run.Status.ToString()), state.Sources);
+
+    private static byte[] Zip(IReadOnlyList<(string Path, byte[] Content)> files)
+    {
+        using var output = new MemoryStream();
+        using (var archive = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var (path, content) in files)
+            {
+                using var stream = archive.CreateEntry(path, CompressionLevel.Optimal).Open();
+                stream.Write(content);
+            }
+        }
+
+        return output.ToArray();
+    }
+}

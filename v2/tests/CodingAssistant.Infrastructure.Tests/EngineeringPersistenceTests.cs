@@ -1,0 +1,100 @@
+using CodingAssistant.Application.Engineering;
+using CodingAssistant.Domain;
+using CodingAssistant.Domain.Engineering;
+using CodingAssistant.Domain.Planning;
+using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Domain.Projects;
+using CodingAssistant.Tests.Shared;
+
+namespace CodingAssistant.Infrastructure.Tests;
+
+public sealed class EngineeringStoreTests(TestDatabase db) : IClassFixture<TestDatabase>
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 2, 12, 0, 0, TimeSpan.Zero);
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private IEngineeringStore Store => db.Get<IEngineeringStore>();
+
+    private async Task<ProjectId> SeedAsync()
+    {
+        var project = Project.Create(HexId.New(), "Engineering", "objective", Now);
+        var interview = PlanningScenario.ApprovedInterview(project.Id, Now);
+        var planning = new PlanningState(project.Id, interview.ApprovedSpecification, [], []);
+        PlanningScenario.ApprovedPlan(planning, Now);
+        await using var context = await db.Contexts.CreateDbContextAsync(Token);
+        context.Projects.Add(project);
+        context.AddRange(interview.Added);
+        context.AddRange(planning.Added);
+        await context.SaveChangesAsync(Token);
+        return project.Id;
+    }
+
+    private Task<EngineeringRunState> AdmitAsync(ProjectId id, int minutesLater = 0) =>
+        Store.AdmitAsync(id, planning => EngineeringRunState.Admit(planning, PlanningScenario.Model, Now.AddMinutes(minutesLater)), Token);
+
+    [Fact]
+    public async Task Only_one_run_per_project_can_be_running()
+    {
+        var id = await SeedAsync();
+        var first = await AdmitAsync(id);
+
+        var busy = await Assert.ThrowsAsync<DomainException>(() => AdmitAsync(id));
+        await Store.UpdateAsync(id, first.Run.Id, (s, _) =>
+        {
+            s.Interrupt(restart: false, Now);
+            return (true, (AtlasLedgerEntry?)null);
+        }, Token);
+        var second = await AdmitAsync(id, minutesLater: 1); // "Latest" orders by admission time.
+
+        Assert.Equal(ErrorCode.BuildBusy, busy.Error);
+        Assert.Equal(second.Run.Id, (await Store.LatestAsync(id, Token))!.Run.Id);
+    }
+
+    [Fact]
+    public async Task Saved_source_round_trips_and_only_the_latest_graphs_are_retained()
+    {
+        var id = await SeedAsync();
+        var run = await AdmitAsync(id);
+        await Store.UpdateAsync(id, run.Run.Id, (s, _) =>
+        {
+            s.StartTask(s.NextTask!.WorkItemId, Now);
+            return (true, (AtlasLedgerEntry?)null);
+        }, Token);
+        for (var i = 0; i < AtlasLedgerEntry.RetainedGraphs + 2; i++)
+        {
+            await Store.UpdateAsync(id, run.Run.Id, (_, sequence) =>
+                (true, AtlasLedgerEntry.Create(run.Run.Id, sequence, "notes-page", Sha256Hex.Of($"rev{sequence}").Value, "[]",
+                    null, "{}", Now)), Token);
+        }
+
+        await Store.UpdateAsync(id, run.Run.Id, (s, _) =>
+        {
+            s.CompleteTask("notes-page", new EngineeringChangeSet("Creates the notes page entry point.",
+                [new EngineeringFileChange("index.html", "Browser entry point", "<!doctype html>")], []), Now);
+            return (true, (AtlasLedgerEntry?)null);
+        }, Token);
+        var loaded = await Store.LoadAsync(id, run.Run.Id, Token);
+        var retained = await Store.RetainedGraphsAsync(run.Run.Id, Token);
+
+        Assert.Equal(("index.html", "<!doctype html>\n"), (loaded.Files[0].Path, loaded.Files[0].Content));
+        Assert.Equal(AtlasLedgerEntry.RetainedGraphs, retained.Count);
+        Assert.Equal(3, retained[0].Sequence);
+        Assert.Null(await Store.LedgerEntryAsync(run.Run.Id, 1, Token) is { GraphJson: not null } ? "kept" : null);
+        Assert.Equal(AtlasLedgerEntry.RetainedGraphs + 2, await Store.LastLedgerSequenceAsync(run.Run.Id, Token));
+        Assert.Equal(2, (await Store.MessagesAsync(id, 0, Token)).Count);
+    }
+
+    [Fact]
+    public async Task Restart_recovery_interrupts_running_runs_with_a_receipt()
+    {
+        var id = await SeedAsync();
+        var run = await AdmitAsync(id);
+
+        var count = await Store.InterruptRunningAsync(Now, Token);
+        var loaded = await Store.LoadAsync(id, run.Run.Id, Token);
+
+        Assert.True(count >= 1);
+        Assert.Equal(("PROCESS_INTERRUPTED", "EngineeringRunInterrupted"), (loaded.Run.ErrorCode, loaded.Events[^1].Kind));
+    }
+}

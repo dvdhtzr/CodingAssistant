@@ -1,3 +1,4 @@
+using CodingAssistant.Domain.Engineering;
 namespace CodingAssistant.CodeAtlas;
 
 // Ledger and import records shared by the drift checks, the run ledger (V5b) and repository imports (V5c).
@@ -29,3 +30,9 @@ public sealed record AtlasImportedRepository(
 
 public sealed record AtlasImportedRepositoryGraph(
     AtlasImportedRepository Repository, AtlasSnapshot Graph);
+
+/// <summary>What the source inspections need of a run (v1 passed the whole run snapshot): identity, state and files.</summary>
+public sealed record SourceSnapshot(SourceSnapshotRun Job, IReadOnlyList<EngineeringSourceFile> Files);
+
+/// <summary>The run identity and v1 state name ("Running", "Generated", "Failed" or "Interrupted").</summary>
+public sealed record SourceSnapshotRun(string Id, string State);

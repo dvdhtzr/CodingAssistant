@@ -1,0 +1,124 @@
+using CodingAssistant.Application.Activity;
+using CodingAssistant.Application.Jobs;
+using CodingAssistant.Application.Projects;
+using CodingAssistant.Domain;
+using CodingAssistant.Domain.Engineering;
+using CodingAssistant.Domain.Primitives;
+
+namespace CodingAssistant.Application.Engineering;
+
+/// <summary>
+/// Executes one engineering run as a durable job: each approved task in plan order is assigned, implemented by
+/// the Software Engineer and saved with its atlas ledger entry (v1 <c>EngineeringRunCoordinator.RunAsync</c>).
+/// The run is re-read before every step, so an owner stop or a changed approval ends it without saving more.
+/// Model calls happen outside any transaction.
+/// </summary>
+public sealed class EngineeringRunHandler(
+    ProjectService projects,
+    IEngineeringStore store,
+    ISoftwareEngineer engineer,
+    IAtlasLedger ledger,
+    IActivityNotifier notifier,
+    TimeProvider clock) : IJobHandler
+{
+    public string Kind => EngineeringService.JobKind;
+
+    public async Task<ErrorCode?> AdmitAsync(JobContext job, CancellationToken cancellation)
+    {
+        var payload = job.Payload<EngineeringRunJob>();
+        var state = await store.LoadAsync(ProjectId.Parse(payload.ProjectId), payload.RunId, cancellation);
+        return state.Run.Status == EngineeringRunStatus.Running ? null : ErrorCode.InvalidState;
+    }
+
+    public async Task<JobOutcome> RunAsync(JobContext job, CancellationToken cancellation)
+    {
+        var payload = job.Payload<EngineeringRunJob>();
+        var projectId = ProjectId.Parse(payload.ProjectId);
+        var runId = payload.RunId;
+        try
+        {
+            var objective = (await projects.GetAsync(projectId, cancellation)).Objective;
+            while (true)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                var state = await store.LoadAsync(projectId, runId, cancellation);
+                if (state.Run.Status != EngineeringRunStatus.Running)
+                {
+                    return JobOutcome.Success; // Stopped by the owner meanwhile.
+                }
+
+                if (state.NextTask is not { } next)
+                {
+                    await ChangeAsync(projectId, runId, s => s.Finish(success: true, null, clock.GetUtcNow()), cancellation);
+                    return JobOutcome.Success;
+                }
+
+                await ImplementAsync(projectId, runId, objective, next.WorkItemId, cancellation);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Shutdown or owner stop. An owner stop was already recorded, so this is then a no-op.
+            await ChangeAsync(projectId, runId, s => s.Interrupt(restart: true, clock.GetUtcNow()), CancellationToken.None);
+            throw;
+        }
+        catch (DomainException error)
+        {
+            await StopAsync(projectId, runId, error.Error);
+            return JobOutcome.Failure(error.Error);
+        }
+        catch (Exception)
+        {
+            // Failure categories never leak model text, paths or environment details.
+            await StopAsync(projectId, runId, ErrorCode.EngineeringFailed);
+            throw;
+        }
+    }
+
+    private async Task ImplementAsync(ProjectId projectId, string runId, string objective, string workItemId,
+        CancellationToken cancellation)
+    {
+        var state = await ChangeAsync(projectId, runId, s => s.StartTask(workItemId, clock.GetUtcNow()), cancellation);
+        var plan = state.Planning.LatestPlan!;
+        var request = new SoftwareEngineerRequest(projectId, state.Run.Model, objective, state.Planning.Specification!.Content,
+            plan, state.Planning.Architecture, plan.Outline.Tasks.Single(t => t.Id == workItemId), state.Sources,
+            $"engineering:{runId}:{workItemId}",
+            inspection => ChangeAsync(projectId, runId, s => s.RecordAtlasInspection(workItemId, inspection.Name,
+                inspection.SourceRevision, inspection.ResultCount, clock.GetUtcNow()), cancellation),
+            (attempt, category) => ChangeAsync(projectId, runId, s => s.RecordOutputRejection(workItemId, attempt, category,
+                clock.GetUtcNow()), cancellation));
+        var changes = await engineer.ImplementAsync(request, cancellation);
+        cancellation.ThrowIfCancellationRequested();
+        await store.UpdateAsync(projectId, runId, (s, sequence) =>
+        {
+            var now = clock.GetUtcNow();
+            var (before, after) = s.CompleteTask(workItemId, changes, now);
+            return (true, ledger.Next(runId, sequence, workItemId, before, after, now));
+        }, cancellation);
+        await notifier.NotifyAsync(projectId, CancellationToken.None);
+    }
+
+    private async Task StopAsync(ProjectId projectId, string runId, ErrorCode error)
+    {
+        try
+        {
+            await ChangeAsync(projectId, runId, s => s.Finish(success: false, error.Code, clock.GetUtcNow()), CancellationToken.None);
+        }
+        catch (DomainException)
+        {
+            // The run is gone or already concluded; nothing more to record.
+        }
+    }
+
+    private async Task<EngineeringRunState> ChangeAsync(ProjectId projectId, string runId, Action<EngineeringRunState> change,
+        CancellationToken cancellation)
+    {
+        var state = await store.UpdateAsync(projectId, runId, (s, _) =>
+        {
+            change(s);
+            return (s, (AtlasLedgerEntry?)null);
+        }, cancellation);
+        await notifier.NotifyAsync(projectId, CancellationToken.None);
+        return state;
+    }
+}

@@ -44,6 +44,41 @@ public sealed record ArchitectureBinding(
 
     public bool Ready => Status == ArchitectureReadinessStatus.Ready;
 
+    /// <summary>The approved stack is the pure HTML/CSS/JavaScript profile.</summary>
+    public bool StaticWeb =>
+        ApprovedChoices.FirstOrDefault(c => c.Topic == "technology-stack")?.RuntimeProfileId == "static-web";
+
+    /// <summary>
+    /// A declared static-web stack must not silently become another language (v1
+    /// <c>DraftArchitecturePolicy.ValidateSourcePath</c>). Bounded plan validation, not a build or browser test.
+    /// </summary>
+    public void ValidateSourcePath(string path)
+    {
+        if (StaticWeb && Path.GetExtension(path) is not (".html" or ".css" or ".js" or ".json" or ".md"))
+        {
+            throw new DomainException(ErrorCode.ArchitecturePlanConflict);
+        }
+    }
+
+    /// <summary>A static-web project needs a root index.html and only static-web paths (v1 <c>ValidatePlannedFiles</c>).</summary>
+    public void ValidatePlannedFiles(IReadOnlyList<string> paths)
+    {
+        if (!StaticWeb)
+        {
+            return;
+        }
+
+        if (!paths.Any(p => string.Equals(p, "index.html", StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new DomainException(ErrorCode.ArchitecturePlanConflict);
+        }
+
+        foreach (var path in paths)
+        {
+            ValidateSourcePath(path);
+        }
+    }
+
     /// <summary>Resolves readiness from the latest specification and the latest revision of each topic.</summary>
     public static ArchitectureBinding Resolve(ProjectId projectId, Specification? specification,
         IReadOnlyList<ArchitectureDecision> latestDecisions)
