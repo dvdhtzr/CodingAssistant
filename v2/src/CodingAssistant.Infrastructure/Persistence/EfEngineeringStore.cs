@@ -152,7 +152,7 @@ internal sealed class EfEngineeringStore(IDbContextFactory<AppDbContext> context
         }
     }
 
-    private static async Task<EngineeringRunState> LoadAsync(AppDbContext context, ProjectId projectId, string runId,
+    internal static async Task<EngineeringRunState> LoadAsync(AppDbContext context, ProjectId projectId, string runId,
         CancellationToken cancellation)
     {
         var run = await context.EngineeringRuns.SingleOrDefaultAsync(r => r.Id == runId && r.ProjectId == projectId, cancellation)
