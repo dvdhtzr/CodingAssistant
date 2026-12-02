@@ -7,7 +7,7 @@ v2 lives in `v2/` on `main` (since 2026-12-02; started from `a42ea0b`). Design: 
 | V0 Foundation | Done; owner-host tests green (2026-12-02) | merged to `main` with this change | — | 87 tests; see "V0 checklist" |
 | V1 Projects, Inference, Activity | Done; owner-host green | #256 | — | 166 tests; see "V1 summary" |
 | V2 Discovery | Done | #257 | — | 226 tests; see "V2 summary" |
-| V3 Architecture & Planning | Done (awaiting owner-host check) | this PR | — | 283 tests; see "V3 summary"; 36 of 124 endpoints ported or replaced |
+| V3 Architecture & Planning | Done; owner-host green (2026-12-02) | #258 | — | 283 tests; see "V3 summary"; 36 of 124 endpoints ported or replaced |
 | V4 Delegation | Not started | | | |
 | V5 Engineering & Code Atlas | Not started | | | |
 | V6 Drafts & Previews | Not started | | | |
@@ -102,6 +102,8 @@ v1 smoke checks to port: Phase 2 acceptance 810, M2 control plane 443, Code Atla
   | Infrastructure | 28 |
   | Host | 46 (1 Windows-only skip) |
   | Architecture | 10 |
+
+- **Owner host (Windows, 2026-12-02):** 283 tests, 281 passed, 2 skipped (Unix permission bits; symbolic links need extra rights). The first run caught the policy-hash test depending on the checkout's line endings, since raw strings keep CRLF on Windows. The test now compares LF-normalized text.
 
   A shared `tests/Shared/PlanningScenario.cs` builds planning histories. The real host was probed with curl: 401 without a token, planning tables created, `409 SPECIFICATION_NOT_APPROVED` before approval, and no token in the log.
 
