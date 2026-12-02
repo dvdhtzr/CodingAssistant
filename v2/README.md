@@ -1,7 +1,7 @@
 # CodingAssistant v2
 
-The v2 rewrite of CodingAssistant, built on the long-lived `rewrite/v2` branch. v1 (repository
-root) stays the working product until cutover.
+The v2 rewrite of CodingAssistant, developed in this `v2/` folder on `main`. v1 (repository root)
+stays the working product until cutover.
 
 - Design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (ADR V2-001, approved 2026-12-02)
 - Progress: [docs/SLICES.md](docs/SLICES.md)

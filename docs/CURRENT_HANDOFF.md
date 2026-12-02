@@ -1,5 +1,11 @@
 # CodingAssistant — current project handoff
 
+## Checkpoint: December 2, 2026 — build fix and v2 rewrite foundation
+
+- **Build time fixed (#254):** `CodingAssistant.Phase2.Smoke` took about 18 minutes to compile because the CA1416 platform analyzer was doing whole-method analysis of its 4,900-line top-level method. `tests/Directory.Build.props` now suppresses CA1416/CA1422 for the v1 smoke projects only. They now build in seconds, and all three suites still pass.
+- **v2 rewrite started (owner-approved):** [ADR V2-001](../v2/docs/ARCHITECTURE.md) defines a full rewrite in `v2/` (port everything; fresh database with v1's archived; EF Core). **V0 Foundation** is merged into `main`: solution, Domain primitives, EF Core persistence with migrations, durable job runner, activity outbox and SignalR hint hub, OpenAPI, logging policy, 87 tests, owner-host tests green. Collaboration/Review/Repair (V8) waits for the open AET PRs #238–#243.
+- **v1 is unchanged and remains the product.** No gate, milestone or execution permission changed. v1 qualification evidence does not transfer to v2.
+
 ## Checkpoint: November 29, 2026 — post-reorg handoff baseline (read first)
 
 This is the authoritative entry point. The sections below it are retained

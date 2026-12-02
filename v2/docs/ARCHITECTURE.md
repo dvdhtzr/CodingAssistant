@@ -4,7 +4,7 @@
 |---|---|
 | Status | **Approved** by the owner, 2026-12-02 |
 | Date | 2026-12-02 |
-| Branch | `rewrite/v2` (long-lived; merged into `main` only at cutover, with explicit owner authorization) |
+| Branch | Developed on `main` under `v2/` since 2026-12-02 (owner instruction to merge V0). Originally planned as the long-lived `rewrite/v2` branch. v1 stays the product until cutover (V10). |
 | Supersedes | The *code* structure of `src/CodingAssistant.Api` and `src/CodingAssistant.Web`. It does **not** supersede the product architecture, roadmap, milestone definitions or security gates (see "What does not change"). |
 
 ## 1. Context
@@ -27,12 +27,12 @@ The owner chose a **rewrite on a long-lived branch** over incremental remediatio
 
 | Decision | Choice |
 |---|---|
-| Approach | Big-bang rewrite on `rewrite/v2`; swap at cutover |
+| Approach | Big-bang rewrite in a separate `v2/` tree; swap at cutover |
 | Parallel work | Rewrite areas not touched by open PRs first; Collaboration/Review/Repair last, after #238–#243 land, porting their final behaviour |
 | Feature scope | **Port everything**: AET team pipeline, Windows Docker pilot, Linux M1 fixed-fixture runner, project drafts and task builds, static HTML preview |
 | Existing data | **Archive and start fresh.** v2 uses a new database file. The v1 database stays untouched and read-only; v1 on `main` can still open it. |
 | Persistence | **EF Core on SQLite** (as already specified for M2 in IMPLEMENTATION_PLAN.md) |
-| Branch | `rewrite/v2` |
+| Branch | `rewrite/v2` (2026-12-02); later the same day the owner had V0 merged into `main`, and v2 now develops there (§9) |
 
 ## 3. What does not change (binding)
 
@@ -56,7 +56,7 @@ Everything below is preserved exactly. A v2 change that would alter any of it ne
 
 ## 4. Solution layout
 
-v2 lives in its own top-level `v2/` folder on `rewrite/v2`. v1 stays runnable in place until cutover, and merging `main` into `rewrite/v2` never conflicts with v2 files.
+v2 lives in its own top-level `v2/` folder (on `main` since 2026-12-02). v1 stays runnable in place until cutover, and v1 and v2 changes never touch the same files.
 
 ```
 v2/
@@ -198,7 +198,7 @@ These are enforced by architecture tests and CI where practical.
 
 ## 8. Porting slices
 
-Each slice lands on `rewrite/v2` as its own reviewed PR. A slice is done when its PARITY.md rows are `Ported`, its tests pass, and its budgets hold.
+Each slice lands as its own reviewed PR (to `main` since 2026-12-02, §9). A slice is done when its PARITY.md rows are `Ported`, its tests pass, and its budgets hold.
 
 | Slice | Scope | Depends on |
 |---|---|---|
@@ -212,12 +212,12 @@ Each slice lands on `rewrite/v2` as its own reviewed PR. A slice is done when it
 | **V7** | Execution: M1 runner adapter and run intents, Windows pilot, evaluation, static-web preflight, source smoke, verification scope, delivery evidence. **Security-critical: negative tests ported first; execution stays disabled by default.** | V5 |
 | **V8** | Review, Repair, Collaboration, root cause. **Starts only after #238–#243 have merged or closed**; ports their final behaviour (R1 response runner → §6.6, R2 durable actions → §6.5). | V5, V7 |
 | **V9** | Frontend restructure onto the v2 API (§6.10) | V1 onward, incrementally |
-| **V10 Cutover** | PARITY.md fully `Ported`; v2 equivalent of `Test-CodingAssistant.ps1 -Full` passes on the owner host; requalification per §11; archive the v1 database; replace v1 folders with v2; update README, AGENTS.md and docs. **Merge to `main` only with explicit owner authorization.** | all |
+| **V10 Cutover** | PARITY.md fully `Ported`; v2 equivalent of `Test-CodingAssistant.ps1 -Full` passes on the owner host; requalification per §11; archive the v1 database; make v2 the product (replace v1 folders, launchers and docs, update README and AGENTS.md). **Cutover only with explicit owner authorization.** | all |
 
-## 9. Keeping up with `main`
+## 9. Keeping up with v1
 
-- **Merging `main` in.** `main` keeps moving (parallel AET work, fixes). It is merged into `rewrite/v2` regularly. Because v2 lives in `v2/`, these merges don't conflict.
-- **Behaviour ledger.** Behaviour changes merged to `main` after the branch point (`a42ea0b`) are recorded in `v2/docs/SLICES.md` under "v1 changes to port". Each is ported in its slice, or listed as already covered.
+- **Where v2 lives.** On 2026-12-02 the owner had V0 merged into `main`. v2 now lives in `v2/` on `main` and slices land as ordinary PRs to `main`. v1 and v2 code never overlap, so v1 work and v2 work do not conflict. v1 remains the product until cutover (V10), which still needs explicit owner authorization.
+- **Behaviour ledger.** v1 behaviour changes merged to `main` after V0 (`a42ea0b`) are recorded in `v2/docs/SLICES.md` under "v1 changes to port". Each is ported in its slice, or listed as already covered.
 
 ## 10. Testing strategy
 
@@ -248,7 +248,7 @@ Each slice lands on `rewrite/v2` as its own reviewed PR. A slice is done when it
 ## 13. Approval requested
 
 Owner approval of this ADR authorizes:
-1. building the V0–V9 slices on `rewrite/v2` as described
+1. building the V0–V9 slices as described (in `v2/`, on `main` since 2026-12-02)
 2. the new NuGet dependencies listed in `v2/Directory.Packages.props`, all exact-pinned and at least two weeks old
 
 It does **not** authorize any of the following, each of which stays under existing approval rules:

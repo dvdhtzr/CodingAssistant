@@ -1,10 +1,10 @@
 # v2 slice tracker
 
-Branch point: `main` at `a42ea0b` (2026-12-02). Design: [ARCHITECTURE.md](ARCHITECTURE.md). Endpoint coverage: [PARITY.md](PARITY.md).
+v2 lives in `v2/` on `main` (since 2026-12-02; started from `a42ea0b`). Design: [ARCHITECTURE.md](ARCHITECTURE.md). Endpoint coverage: [PARITY.md](PARITY.md).
 
 | Slice | Status | PR | Ported smoke checks | Notes |
 |---|---|---|---|---|
-| V0 Foundation | Done (awaiting owner-host check) | — (pushed to `rewrite/v2`) | — | 87 tests; see "V0 checklist" |
+| V0 Foundation | Done; owner-host tests green (2026-12-02) | merged to `main` with this change | — | 87 tests; see "V0 checklist" |
 | V1 Projects, Inference, Activity | Not started | | | |
 | V2 Discovery | Not started | | | |
 | V3 Architecture & Planning | Not started | | | |
@@ -33,12 +33,12 @@ v1 smoke checks to port: Phase 2 acceptance 810, M2 control plane 443, Code Atla
 
 **Measured (Linux, SDK 10.0.115):** clean build including restore 12 s, no-op build 1 s, full test run 4 s, `dotnet format` clean. The real host was started on `127.0.0.1:5099` and probed with curl (401 without a token, data with one, `700` data directory, `600` database file, no token in the output).
 
-**Not yet verified:** a Windows owner-host run (DPAPI paths, Windows ACL checks, Visual Studio).
+**Owner host:** `dotnet test --solution CodingAssistant.slnx` reported green on Windows (2026-12-02).
 
 ## v1 changes to port
 
-Behaviour merged to `main` after the branch point. Add a row whenever `main` is merged into `rewrite/v2`.
+v1 behaviour merged to `main` after V0. Add a row for each such PR.
 
 | Merged PR | Area | Change | v2 slice | Status |
 |---|---|---|---|---|
-| #254 (if merged) | Build | CA1416 suppression for v1 smoke tests | — | Not applicable to v2 (no top-level test programs) |
+| #254 | Build | CA1416 suppression for v1 smoke tests | — | Not applicable to v2 (no top-level test programs) |
