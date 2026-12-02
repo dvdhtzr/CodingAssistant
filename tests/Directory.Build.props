@@ -1,0 +1,20 @@
+<Project>
+  <!--
+    Shared settings for the .NET smoke test projects under tests/.
+
+    CA1416/CA1422 (platform compatibility) are disabled here. Their analyzer
+    runs a whole-method data-flow analysis, and the smoke programs are single
+    multi-thousand-line top-level methods with hundreds of awaits and
+    OperatingSystem.IsWindows() branches. The cost is superlinear: it made
+    CodingAssistant.Phase2.Smoke take about 18 minutes to compile instead of
+    about 11 seconds.
+
+    Production code (src/) keeps the analyzer, because it guards real
+    Windows-only APIs. The test programs check the platform at run time.
+    Remove this once the smoke programs are split into normal test methods
+    (code-health P5, issue #249).
+  -->
+  <PropertyGroup>
+    <NoWarn>$(NoWarn);CA1416;CA1422</NoWarn>
+  </PropertyGroup>
+</Project>
