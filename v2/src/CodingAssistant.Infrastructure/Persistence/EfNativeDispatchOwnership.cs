@@ -22,6 +22,27 @@ public sealed partial class EfNativeEvaluationLedger
         lease.RequireFor(context);
     }
 
+    /// <summary>Commit the conservative claim and independently reread it before returning.
+    /// This persistence-only boundary does not grant authority or call a launcher. The future owner
+    /// must pass both execution gates before using it and keep the lease through cleanup.</summary>
+    internal async Task CommitPossibleLaunchAsync(NativeOwnerLease lease, NativeDispatchObligation obligation,
+        INativePilotEvidenceReader pilotEvidence, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        await using (var context = await AdmissionContexts.CreateDbContextAsync(cancellation))
+        {
+            lease.RequireFor(context);
+            await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+            await PersistPossibleLaunchAsync(context, lease, obligation, pilotEvidence, cancellation);
+            lease.RequireFor(context);
+            cancellation.ThrowIfCancellationRequested();
+            await transaction.CommitAsync(cancellation);
+        }
+
+        // If cancelled or interrupted after commit, the durable obligation remains pending.
+        await VerifyCommittedPossibleLaunchAsync(lease, obligation, cancellation);
+    }
+
     /// <summary>Host-private persistence primitive for a future qualified native owner.
     /// This is NOT an authorization method. The caller must already own the exclusive host
     /// lease and have revalidated all current evidence and passed both execution gates.
