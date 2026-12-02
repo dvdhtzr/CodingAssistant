@@ -71,6 +71,10 @@ public sealed partial class NativePilotAdmissionTests
             var other = await PilotLedgerAsync();
             var fresh = await other.Ledger.PrepareAdmissionAsync(other.Project, other.Proposal.Id, HexId.New(), HexId.New(), other.Evidence, Token);
             Assert.NotEqual(obligation.AttemptId, fresh.AttemptId);
+            var replay = await PilotLedgerAsync();
+            Assert.Equal(ErrorCode.PilotAdmissionAttemptReused, (await Assert.ThrowsAsync<DomainException>(() =>
+                replay.Ledger.PrepareAdmissionAsync(replay.Project, replay.Proposal.Id, HexId.New(), obligation.AttemptId,
+                    replay.Evidence, Token))).Error);
         }
         finally
         {
