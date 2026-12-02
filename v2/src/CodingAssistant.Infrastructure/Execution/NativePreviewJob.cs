@@ -101,6 +101,22 @@ internal sealed partial class NativePreviewJob : IDisposable
         return false;
     }
 
+    // A live or inaccessible dispatch job is not cleanup evidence. Even an empty
+    // existing object blocks: only ERROR_FILE_NOT_FOUND establishes name absence.
+    internal static void RequireDispatchAbsent(NativeCleanupObservationRequest request)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new DomainException(ErrorCode.PilotLocalWindowsOnly);
+        }
+
+        using var observer = OpenJobObjectW(JobQuery, false, request.JobName);
+        if (!observer.IsInvalid || Marshal.GetLastWin32Error() != 2)
+        {
+            throw new DomainException(ErrorCode.PilotJobOwnershipUnconfirmed);
+        }
+    }
+
     internal int[] Members() => ReadMembers(_handle);
 
     private static int[] ReadMembers(SafeFileHandle handle)
@@ -132,8 +148,8 @@ internal sealed partial class NativePreviewJob : IDisposable
     }
 
     // No raw executable, script, flag or command supplied by a caller. The request is constructed
-    // only by the pinned transport preparation boundary.
-    private SafeFileHandle Start(PilotTransportRequest request, SafeFileHandle input, SafeFileHandle output,
+    // only by the private pinned read-only invocation factories.
+    private SafeFileHandle Start(ReadOnlyInvocation request, SafeFileHandle input, SafeFileHandle output,
         SafeFileHandle error, string environment, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
