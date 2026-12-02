@@ -1,5 +1,7 @@
 using System.Text.Json;
+using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Engineering;
+using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
@@ -18,13 +20,30 @@ public enum LeadReviewState
 public sealed record LeadReviewBinding(string RunId, string PlanSha256, string SpecificationSha256,
     string ArchitectureSha256, string SourceSha256, string LineageSha256, string Model, string ModelDigest)
 {
-    public string Digest() => CanonicalJson.Hash(this).Value;
+    // Preserve the already-persisted Lead binding hash. QA is a distinct role-bound namespace.
+    public string Digest(AgentRole role = AgentRole.LeadSoftwareEngineer) => role switch
+    {
+        AgentRole.LeadSoftwareEngineer => CanonicalJson.Hash(this).Value,
+        AgentRole.QaEngineer => CanonicalJson.Hash(new { role = role.ToString(), binding = this }).Value,
+        _ => throw new DomainException(ErrorCode.InvalidAgentRole),
+    };
+}
+
+public interface ISourceReviewFile
+{
+    string Path { get; }
+    string SourceSha256 { get; }
+    string LeaseId { get; }
+    string ResponseSha256 { get; }
 }
 
 public sealed record LeadReviewFile(string Path, string SourceSha256, string LeaseId, string ResponseSha256,
-    LeadFileAssessment Assessment);
+    LeadFileAssessment Assessment) : ISourceReviewFile;
 
-/// <summary>Independent review ledger, bound to a durable job. The accepted reports are static evidence only.</summary>
+public sealed record QaReviewFile(string Path, string SourceSha256, string LeaseId, string ResponseSha256,
+    QaFileAssessment Assessment) : ISourceReviewFile;
+
+/// <summary>Shared independent review ledger (historical table name). The durable job kind distinguishes Lead and QA.</summary>
 public sealed class LeadReviewRun
 {
     private LeadReviewRun()
@@ -62,9 +81,11 @@ public sealed class LeadReviewRun
 
     public DateTimeOffset UpdatedUtc { get; private set; }
 
-    public static LeadReviewRun Admit(Job job, LeadReviewBinding binding, DateTimeOffset now)
+    public static LeadReviewRun Admit(Job job, LeadReviewBinding binding, DateTimeOffset now,
+        AgentRole role = AgentRole.LeadSoftwareEngineer)
     {
-        if (job.ProjectId is not { } project || job.State != JobState.Queued || job.BindingSha256 != binding.Digest() ||
+        if (job.ProjectId is not { } project || job.State != JobState.Queued || job.Kind != SourceReviewRoles.JobKind(role) ||
+            job.BindingSha256 != binding.Digest(role) ||
             !HexId.IsValid(binding.RunId) || !ModelName.IsValidLocal(binding.Model) ||
             new[] { binding.SourceSha256, binding.LineageSha256, binding.PlanSha256, binding.SpecificationSha256,
                 binding.ArchitectureSha256, binding.ModelDigest }.Any(hash => !Sha256Hex.IsValid(hash)))
@@ -82,19 +103,36 @@ public sealed class LeadReviewRun
             SourceSha256 = binding.SourceSha256,
             PlanSha256 = binding.PlanSha256,
             LineageSha256 = binding.LineageSha256,
-            BindingSha256 = binding.Digest(),
+            BindingSha256 = binding.Digest(role),
             State = LeadReviewState.Running,
             CreatedUtc = now,
             UpdatedUtc = now,
         };
     }
 
-    public bool Matches(LeadReviewBinding binding) =>
-        BindingSha256 == binding.Digest() && RunId == binding.RunId && Model == binding.Model &&
+    public bool Matches(LeadReviewBinding binding, AgentRole role = AgentRole.LeadSoftwareEngineer) =>
+        BindingSha256 == binding.Digest(role) && RunId == binding.RunId && Model == binding.Model &&
         ModelDigest == binding.ModelDigest && SourceSha256 == binding.SourceSha256 &&
         LineageSha256 == binding.LineageSha256 && PlanSha256 == binding.PlanSha256;
 
-    public void Complete(IReadOnlyList<LeadReviewFile> reports, IReadOnlyList<EngineeringSourceFile> files, DateTimeOffset now)
+    public void Complete(IReadOnlyList<LeadReviewFile> reports, IReadOnlyList<EngineeringSourceFile> files, DateTimeOffset now) =>
+        CompleteCore(reports, files, now, (report, file) => _ = LeadReviewContract.Parse(JsonSerializer.Serialize(new
+        {
+            report.Assessment.Disposition,
+            report.Assessment.Summary,
+            report.Assessment.Findings,
+        }), file));
+
+    public void CompleteQa(IReadOnlyList<QaReviewFile> reports, EngineeringRunState source, DateTimeOffset now)
+    {
+        var files = source.Sources;
+        CompleteCore(reports, files, now, (report, file) => _ = QaReviewContract.Parse(
+            QaReviewContract.WireJson(report.Assessment), source.Planning.LatestPlan!, file,
+            QaReviewContract.Companions(source.Planning.Architecture, file, files)));
+    }
+
+    private void CompleteCore<T>(IReadOnlyList<T> reports, IReadOnlyList<EngineeringSourceFile> files, DateTimeOffset now,
+        Action<T, EngineeringSourceFile> validate) where T : ISourceReviewFile
     {
         if (State != LeadReviewState.Running || reports.Count != files.Count ||
             reports.Count is < 1 or > EngineeringLimits.MaxDistinctFiles ||
@@ -114,12 +152,7 @@ public sealed class LeadReviewRun
                 throw new DomainException(Domain.ErrorCode.InvalidInput);
             }
 
-            _ = LeadReviewContract.Parse(JsonSerializer.Serialize(new
-            {
-                report.Assessment.Disposition,
-                report.Assessment.Summary,
-                report.Assessment.Findings,
-            }), file);
+            validate(report, file);
         }
 
         var json = JsonSerializer.Serialize(reports);
@@ -134,7 +167,11 @@ public sealed class LeadReviewRun
         UpdatedUtc = now;
     }
 
-    public IReadOnlyList<LeadReviewFile> Reports()
+    public IReadOnlyList<LeadReviewFile> Reports() => ReadReports<LeadReviewFile>();
+
+    public IReadOnlyList<QaReviewFile> QaReports() => ReadReports<QaReviewFile>();
+
+    private IReadOnlyList<T> ReadReports<T>() where T : ISourceReviewFile
     {
         if (State != LeadReviewState.Reviewed)
         {
@@ -146,7 +183,7 @@ public sealed class LeadReviewRun
             throw new DomainException(Domain.ErrorCode.InvalidState);
         }
 
-        return JsonSerializer.Deserialize<LeadReviewFile[]>(ReportsJson) ??
+        return JsonSerializer.Deserialize<T[]>(ReportsJson) ??
             throw new DomainException(Domain.ErrorCode.InvalidState);
     }
 
