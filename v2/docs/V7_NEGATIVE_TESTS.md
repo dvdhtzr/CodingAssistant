@@ -15,9 +15,9 @@ Run these first against the existing v2 control plane. All are model-free. They 
 | TaskBuildEndpointTests.Owner_scope_and_forged_execution_flags_cannot_dispatch_or_create_inference | M2 smoke task-build acknowledgement and no worker started by planning consent | Anonymous requests rejected; forged flags confer no authority; repeated valid scope starts yield 503; no jobs, leases, engineering runs or extra scope events |
 | ExecutionPreflightNegativeTests | M2 smoke M4.5 missing/disconnected assets and unfinished source; #111 honest result policy | External, escaping or missing linked assets reported; empty/running source has no fingerprint; even clean static preflight remains GENERATED_NOT_TESTED and non-executable |
 
-Expected new cases: 11 (nine preflight cases, one scope-side-effect case, one registry case). Expected suite: 443 total.
+New cases: 11 (nine preflight cases, one scope-side-effect case, one registry case). Owner-host Windows (2026-12-02, `e02e09e`, PR #266): 443 total, 441 passed, 0 failed, 2 skipped, 8.641 s. Separate formatting/build and mutation-check results remain unreported.
 These tests do not replace the scope admission, evaluator, or OS tests below. No new production routes or adapters in this PR.
-Prior V6 tests remain in place. An owner-host pass and deliberate mutation checks are required before proceeding with adapter behavior.
+Prior V6 tests remain in place. The owner-host test suite passed; deliberate mutation checks are still required before proceeding with adapter behavior.
 
 ## Remaining negative tests — port before each associated production component
 
