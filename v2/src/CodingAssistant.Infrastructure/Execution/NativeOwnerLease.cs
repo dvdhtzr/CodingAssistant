@@ -53,7 +53,7 @@ internal sealed class NativeOwnerLease : IDisposable
             throw new DomainException(ErrorCode.PilotNativeOwnerDirectoryInvalid);
         }
 
-        for (var current = new DirectoryInfo(full); current is not null; current = current.Parent)
+        for (DirectoryInfo? current = new DirectoryInfo(full); current is not null; current = current.Parent)
         {
             if (!current.Exists || current.LinkTarget is not null ||
                 (current.Attributes & FileAttributes.ReparsePoint) != 0)
