@@ -1,0 +1,141 @@
+using System.Text.Json;
+using CodingAssistant.Domain;
+using CodingAssistant.Domain.Execution;
+using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace CodingAssistant.Host.Tests;
+
+public sealed partial class NativePilotAdmissionTests
+{
+    [Fact]
+    public async Task Closed_dispatch_cannot_create_a_possible_launch_record()
+    {
+        var (project, _, _, _, proposal, ledger, evidence) = await PilotLedgerAsync();
+        var admission = await ledger.PrepareAdmissionAsync(project, proposal.Id, HexId.New(), HexId.New(), evidence, Token);
+        var error = await Assert.ThrowsAsync<DomainException>(() => ledger.BeginDispatchClosedAsync(project,
+            admission.Id, "AUTHORIZE PILOT " + admission.ConsentSha256, evidence, Token));
+        Assert.Equal(ErrorCode.EvaluationRuntimeUnqualified, error.Error);
+        await using var context = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token);
+        Assert.False(await context.NativeDispatchObligations.AnyAsync(o => o.AttemptId == admission.AttemptId, Token));
+        Assert.False((await context.NativePilotAttempts.SingleAsync(a => a.AttemptId == admission.AttemptId, Token)).CleanupPending);
+    }
+
+    // Test-only representation of an already committed possible-launch obligation.
+    // No authorization, executable grant, process launch or cleanup observation occurs.
+    private async Task<(ProjectId Project, NativePilotAdmission Admission, NativeDispatchObligation Obligation,
+        EfNativeEvaluationLedger Ledger)> SeedDispatchObligationAsync()
+    {
+        var (project, _, _, _, proposal, ledger, evidence) = await PilotLedgerAsync();
+        var admission = await ledger.PrepareAdmissionAsync(project, proposal.Id, HexId.New(), HexId.New(), evidence, Token);
+        await using var context = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token);
+        await using var transaction = await context.Database.BeginTransactionAsync(Token);
+        var obligation = NativeDispatchObligation.Capture(admission, proposal,
+            JsonSerializer.SerializeToElement(evidence.History), DateTimeOffset.UtcNow);
+        context.NativeDispatchObligations.Add(obligation);
+        await context.SaveChangesAsync(Token);
+        await transaction.CommitAsync(Token);
+        return (project, admission, obligation, ledger);
+    }
+
+    [Fact]
+    public async Task Dispatch_obligation_retains_exact_recovery_identity_after_project_deletion_and_restart()
+    {
+        var (project, admission, obligation, ledger) = await SeedDispatchObligationAsync();
+        var factory = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        try
+        {
+            await using (var context = await factory.CreateDbContextAsync(Token))
+            {
+                await context.Projects.Where(p => p.Id == project).ExecuteDeleteAsync(Token);
+                Assert.False(await context.NativePilotAdmissions.AnyAsync(a => a.Id == admission.Id, Token));
+            }
+
+            await ledger.RecoverAsync(Token);
+            await ledger.RecoverAsync(Token);
+            await using var check = await factory.CreateDbContextAsync(Token);
+            var saved = await check.NativeDispatchObligations.SingleAsync(o => o.AttemptId == admission.AttemptId, Token);
+            Assert.Equal(NativeDispatchObligationState.Interrupted, saved.State);
+            Assert.Equal(obligation.IdentitySha256, saved.IdentitySha256);
+            Assert.Equal(obligation.JobName, saved.JobName);
+            Assert.Equal(@"Local\CodingAssistant-Pilot-" + admission.AttemptId, saved.JobName);
+            Assert.Equal(admission.ConsentSha256, saved.ConsentSha256);
+            Assert.Equal(admission.TransportSha256, saved.TransportSha256);
+            Assert.Equal(admission.DescriptorSha256, saved.DescriptorSha256);
+            saved.RequireIntact();
+            Assert.False(saved.ExecutionEnabled);
+            Assert.False(saved.CleanupConfirmed);
+            var other = await PilotLedgerAsync();
+            Assert.Equal(ErrorCode.PilotNativeCleanupPending, (await Assert.ThrowsAsync<DomainException>(() =>
+                other.Ledger.PrepareAdmissionAsync(other.Project, other.Proposal.Id, HexId.New(), HexId.New(),
+                    other.Evidence, Token))).Error);
+        }
+        finally
+        {
+            // Test fixture disposal only. There is no production deletion or clearance method.
+            await using var context = await factory.CreateDbContextAsync(Token);
+            await context.NativeDispatchObligations.Where(o => o.AttemptId == obligation.AttemptId).ExecuteDeleteAsync(Token);
+        }
+    }
+
+    [Fact]
+    public async Task Dispatch_obligation_schema_rejects_duplicate_claim_and_cleanup_state()
+    {
+        var (_, _, obligation, _) = await SeedDispatchObligationAsync();
+        var factory = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        try
+        {
+            await using var context = await factory.CreateDbContextAsync(Token);
+            await Assert.ThrowsAsync<Microsoft.Data.Sqlite.SqliteException>(() =>
+                context.Database.ExecuteSqlInterpolatedAsync(
+                    $"UPDATE native_dispatch_obligations SET state = 'CleanupConfirmed' WHERE attempt_id = {obligation.AttemptId}", Token));
+            await Assert.ThrowsAsync<Microsoft.Data.Sqlite.SqliteException>(() =>
+                context.Database.ExecuteSqlInterpolatedAsync(
+                    $"UPDATE native_dispatch_obligations SET job_name = 'foreign' WHERE attempt_id = {obligation.AttemptId}", Token));
+            await Assert.ThrowsAsync<Microsoft.Data.Sqlite.SqliteException>(() =>
+                context.Database.ExecuteSqlInterpolatedAsync(
+                    $"DELETE FROM native_pilot_attempts WHERE attempt_id = {obligation.AttemptId}", Token));
+            await Assert.ThrowsAsync<Microsoft.Data.Sqlite.SqliteException>(() =>
+                context.Database.ExecuteSqlInterpolatedAsync(
+                    $"INSERT INTO native_dispatch_obligations SELECT * FROM native_dispatch_obligations WHERE attempt_id = {obligation.AttemptId}", Token));
+        }
+        finally
+        {
+            await using var context = await factory.CreateDbContextAsync(Token);
+            await context.NativeDispatchObligations.Where(o => o.AttemptId == obligation.AttemptId).ExecuteDeleteAsync(Token);
+        }
+    }
+
+    [Theory]
+    [InlineData("engine")]
+    [InlineData("policy")]
+    [InlineData("archive")]
+    [InlineData("consent")]
+    public async Task Dispatch_recovery_rejects_tampered_persisted_identity(string field)
+    {
+        var (_, _, obligation, _) = await SeedDispatchObligationAsync();
+        var factory = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        try
+        {
+            await using var context = await factory.CreateDbContextAsync(Token);
+            var hash = EvaluationHash("replacement");
+            var rows = context.NativeDispatchObligations.Where(o => o.AttemptId == obligation.AttemptId);
+            _ = field switch
+            {
+                "engine" => await rows.ExecuteUpdateAsync(s => s.SetProperty(o => o.EngineId, "other-engine"), Token),
+                "policy" => await rows.ExecuteUpdateAsync(s => s.SetProperty(o => o.PolicySha256, hash), Token),
+                "archive" => await rows.ExecuteUpdateAsync(s => s.SetProperty(o => o.ArchiveSha256, hash), Token),
+                _ => await rows.ExecuteUpdateAsync(s => s.SetProperty(o => o.ConsentSha256, hash), Token),
+            };
+            var saved = await rows.SingleAsync(Token);
+            Assert.Throws<DomainException>(() => saved.RequireIntact());
+        }
+        finally
+        {
+            await using var context = await factory.CreateDbContextAsync(Token);
+            await context.NativeDispatchObligations.Where(o => o.AttemptId == obligation.AttemptId).ExecuteDeleteAsync(Token);
+        }
+    }
+}
