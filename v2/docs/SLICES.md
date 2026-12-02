@@ -9,7 +9,7 @@ v2 lives in `v2/` on `main` (since 2026-12-02; started from `a42ea0b`). Design: 
 | V2 Discovery | Done | #257 | — | 226 tests; see "V2 summary" |
 | V3 Architecture & Planning | Done; owner-host green (2026-12-02) | #258 | — | 283 tests; see "V3 summary"; 36 of 124 endpoints ported or replaced |
 | V4 Delegation | Done; owner-host green (2026-12-02) | #259 | — | 301 tests; see "V4 summary"; 41 of 124 endpoints ported or replaced |
-| V5 Engineering & Code Atlas | V5a done, owner-host green (2026-12-02); V5b, V5c not started | V5a: #260 | Code Atlas: 173 of 242 check sites | Split into three PRs; see "V5 plan" |
+| V5 Engineering & Code Atlas | V5a done (owner-host green); V5b-1 done (owner-host green); V5b-2, V5c not started | V5a: #260; V5b-1: #261 | Code Atlas: 173 of 242 check sites | Split into three PRs; see "V5 plan" |
 | V6 Drafts & Previews | Not started | | | |
 | V7 Execution | Not started | | | Security-critical; negative tests first |
 | V8 Review, Repair, Collaboration | Blocked | | | Waits for #238–#243 to merge or close |
@@ -141,13 +141,10 @@ v1 smoke checks to port: Phase 2 acceptance 810, M2 control plane 443, Code Atla
 V5 is about four to five times the size of earlier slices (roughly 9,000 lines of v1), so it lands as three PRs in dependency order:
 
 - **V5a, the Code Atlas library:** pure source projections with no database and no HTTP. Engineering runs need it, because completing a task writes an atlas snapshot.
-- **V5b, engineering runs:**
-  - the Software Engineer agent;
-  - runs and tasks, source revisions and lineage, and engineering messages;
-  - the atlas ledger and replay, path and drift on a run;
-  - the adaptive work plan;
-  - ZIP export, source readiness and cancel;
-  - the agent's read-only atlas inspection.
+- **V5b, engineering runs:** this turned out to be two PRs.
+  - **V5b-1:** the Software Engineer agent; runs and tasks, saved source, receipts and engineering messages; the atlas ledger and replay, path and drift on a run; ZIP export, source readiness and cancel; the agent's read-only atlas inspection.
+  - **V5b-2:** resume and source inheritance, the adaptive work plan, and inference provenance (digest observations and source writes).
+  - Repair-scope and root-cause checks on a run's writes move with repairs to V8. Routine-write delegation and the up-front claim move to V5c.
 - **V5c, repository imports:**
   - GitHub archive download, persistence, imported-commit drift and the import file and path endpoints;
   - the routine-repair scope and the up-front team authorization, both moved from V4. The up-front authorization is claimed by a run but bound into a collaboration (V8), so the binding step itself may move again then.
@@ -182,6 +179,45 @@ V5 is about four to five times the size of earlier slices (roughly 9,000 lines o
   | Infrastructure | 30 |
   | Host | 49 (1 Windows-only skip) |
   | Architecture | 10 |
+
+## V5b-1 summary
+
+- **Runs (Domain `EngineeringRunState`):** these are v1's rules.
+  - A run is admitted against the exact current approved plan. There is one running run per project, enforced by a partial unique index (`BUILD_BUSY`).
+  - Tasks start strictly in plan order. Every step re-checks that the plan, specification and architecture are still the ones in force, before anything changes.
+  - A completion saves 1-3 complete files, replacing paths ignoring case. It enforces v1's limits (12 files, 120,000 characters, 16,000 per file) and, for a static-web stack, static paths, plus a root `index.html` at finish.
+  - Every receipt is bounded and single-line: assignment and completion messages, rejection categories with attempt numbers, atlas inspections (tool, revision prefix and count only), completion, failure and interruption.
+  - Source can be downloaded once the run has stopped.
+- **Execution:** a run executes as a durable v2 job (`engineering.run`) instead of v1's fire-and-forget task.
+  - The handler re-reads the run before every step, so an owner stop, a newer plan or a restart ends it without saving more.
+  - Cancel records the owner's stop before signalling the job.
+  - At startup, runs left running are marked `PROCESS_INTERRUPTED` with a receipt.
+- **Software Engineer:** the two policies (main and atlas inspection) are byte-identical to v1, with hashes pinned. The message sequence, the prior-source budget, the launch-preparation note, the static-web checks, the parser and the diagnostic hints are v1's.
+  - The agent pipeline gained a bounded `Consult` verdict: the model's read-only atlas lookups return to it without using one of its three attempts. A third lookup is refused before it runs, as in v1.
+  - Pipeline hooks became asynchronous, so receipts are written when they happen.
+- **Atlas ledger:** v1's three tables (events, deltas, snapshots) are one `atlas_ledger` table. Each committed change records paths and hashes, the source revision and, when indexing succeeds, the graph delta and graph. Only the newest 64 graphs are kept.
+- **Also ported:** v1's source path and content rules (`SourceRules`), the static-web planning rules, the source-readiness report and the static-web preflight. The preflight endpoint was a V7 row; it is ported now because readiness uses the same pure inspection.
+- **Known differences:**
+  - A final attempt rejected by the transport (truncated or thinking-only) ends with that code rather than v1's `MODEL_OUTPUT_REJECTED`.
+  - The run's latest-first ordering breaks timestamp ties by ID, as v1 did.
+- **Tests:** 357, as follows:
+
+  | Project | Tests |
+  |---|---|
+  | Domain | 137 |
+  | Application | 53 |
+  | Agents | 54 |
+  | CodeAtlas | 18 |
+  | Infrastructure | 33 |
+  | Host | 52 (1 Windows-only skip) |
+  | Architecture | 10 |
+
+- **Owner host (Windows, 2026-12-02):** 357 tests, 355 passed, 2 skipped (Unix permission bits; symbolic links need extra rights).
+
+  A host test runs a real engineering job end to end through the job runner. The host suite was repeated 3× with no failures.
+  - Mutation checks: dropping graph retention fails the store test, and skipping the binding check before changes fails the domain test.
+  - One test flake was found and fixed: two runs admitted at the same fixed time made "latest" ambiguous.
+  - The real host was probed with curl: 401 without a token, `503 LOCAL_MODEL_UNAVAILABLE` without Ollama, tables created, no token in the log.
 
 ## v1 changes to port
 

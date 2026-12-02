@@ -186,8 +186,19 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
          "testStrategy":["Open the page and add a note"],"risks":[]}
         """;
 
+    /// <summary>The Software Engineer's valid reply for the first (static-web) task.</summary>
+    public const string Implementation = """
+        {"summary":"Creates the notes page entry point.","files":[{"path":"index.html","purpose":"Browser entry point",
+         "content":"<!doctype html><html><body><h1>Notes</h1><script>const notes = [];</script></body></html>"}],
+         "verificationNotes":["Open the page and add a note"]}
+        """;
+
+    /// <summary>What the Software Engineer answers; a test may change it and must restore it.</summary>
+    public string EngineerReply { get; set; } = Implementation;
+
     public IChatClient Create(string model, AgentPurpose purpose) => purpose switch
     {
+        AgentPurpose.SoftwareEngineer => new Fixed(this, EngineerReply),
         AgentPurpose.Specification => new Fixed(this, "# Offline notes\n\n## Goal\n" + new string('x', 400)),
         AgentPurpose.Architecture => new Fixed(this, Recommendation),
         AgentPurpose.TechnicalLead => new Fixed(this, Plan),

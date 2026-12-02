@@ -23,7 +23,7 @@ Total: 124 endpoints. Unmapped: 0.
 | V8 | Collaboration | GET | `/api/tasks/{id}/agent-communications` |  | Not started (moved from V1: written only by collaboration) |
 | V2 | Discovery & Skills | GET | `/api/tasks/{id}/agent-handoffs` | `GET /api/projects/{projectId}/handoffs` | Replaced (view over handoff activity events; later slices add their handoff kinds) |
 | V1 | Projects & Activity | GET | `/api/tasks/{id}/engineering-activity` | `GET /api/projects/{projectId}/activity` | Replaced (typed events, v1 kinds and labels, `category` filter) |
-| V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-messages` |  | Not started (moved from V1: written only by engineering runs) |
+| V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-messages` | `GET /api/projects/{projectId}/engineering-messages` | Ported (V5b-1) |
 | V2 | Discovery & Skills | GET | `/api/agents/roster` | `GET /api/agents/roster` | Ported |
 | V2 | Discovery & Skills | GET | `/api/agents/skills` | `GET /api/agents/skills` | Ported |
 | V2 | Discovery & Skills | GET | `/api/tasks/{id}/interview` | `GET /api/projects/{projectId}/interview` | Ported |
@@ -56,19 +56,19 @@ Total: 124 endpoints. Unmapped: 0.
 | V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/atlas-imports/{importId}` |  | Not started |
 | V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/atlas-imports/{importId}/file` |  | Not started |
 | V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/atlas-imports/{importId}/path` |  | Not started |
-| V5 | Engineering & Code Atlas | POST | `/api/tasks/{id}/engineering-runs` |  | Not started |
-| V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-runs/latest` |  | Not started |
-| V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-runs/{runId}` |  | Not started |
-| V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-runs/{runId}/atlas` |  | Not started |
-| V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-runs/{runId}/atlas-events` |  | Not started |
-| V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-runs/{runId}/atlas/drift` |  | Not started |
+| V5 | Engineering & Code Atlas | POST | `/api/tasks/{id}/engineering-runs` | `POST /api/projects/{projectId}/engineering-runs` | Ported (V5b-1; runs as a durable job; resume, adaptive work plans and up-front authorization follow in V5b-2/V5c) |
+| V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-runs/latest` | `GET /api/projects/{projectId}/engineering-runs/latest` | Ported (V5b-1) |
+| V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-runs/{runId}` | `GET /api/projects/{projectId}/engineering-runs/{runId}` | Ported (V5b-1; `job` is now `run`) |
+| V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-runs/{runId}/atlas` | `GET /api/projects/{projectId}/engineering-runs/{runId}/atlas` | Ported (V5b-1) |
+| V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-runs/{runId}/atlas-events` | `GET /api/projects/{projectId}/engineering-runs/{runId}/atlas-events` | Ported (V5b-1) |
+| V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-runs/{runId}/atlas/drift` | `GET /api/projects/{projectId}/engineering-runs/{runId}/atlas/drift` | Ported (V5b-1) |
 | V8 | Review, Repair, Collaboration | GET | `/api/tasks/{id}/engineering-runs/{runId}/atlas/evidence` |  | Not started (moved from V5: built from QA reviews and repair cycles) |
-| V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-runs/{runId}/atlas/path` |  | Not started |
-| V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-runs/{runId}/atlas/replay` |  | Not started |
-| V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-runs/{runId}/atlas/replay/{sequence:int}` |  | Not started |
-| V5 | Engineering & Code Atlas | POST | `/api/tasks/{id}/engineering-runs/{runId}/cancel` |  | Not started |
-| V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-runs/{runId}/source-readiness` |  | Not started |
-| V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-runs/{runId}/zip` |  | Not started |
+| V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-runs/{runId}/atlas/path` | `GET /api/projects/{projectId}/engineering-runs/{runId}/atlas/path` | Ported (V5b-1) |
+| V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-runs/{runId}/atlas/replay` | `GET /api/projects/{projectId}/engineering-runs/{runId}/atlas/replay` | Ported (V5b-1) |
+| V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-runs/{runId}/atlas/replay/{sequence:int}` | `GET /api/projects/{projectId}/engineering-runs/{runId}/atlas/replay/{sequence}` | Ported (V5b-1) |
+| V5 | Engineering & Code Atlas | POST | `/api/tasks/{id}/engineering-runs/{runId}/cancel` | `POST /api/projects/{projectId}/engineering-runs/{runId}/cancel` | Ported (V5b-1) |
+| V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-runs/{runId}/source-readiness` | `GET /api/projects/{projectId}/engineering-runs/{runId}/source-readiness` | Ported (V5b-1) |
+| V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-runs/{runId}/zip` | `GET /api/projects/{projectId}/engineering-runs/{runId}/zip` | Ported (V5b-1) |
 | V6 | Drafts & Previews | GET | `/api/task-builds/{id}` |  | Not started |
 | V6 | Drafts & Previews | POST | `/api/task-builds/{id}/cancel` |  | Not started |
 | V6 | Drafts & Previews | GET | `/api/task-builds/{id}/events` |  | Not started |
@@ -102,7 +102,7 @@ Total: 124 endpoints. Unmapped: 0.
 | V7 | Execution: verification & delivery | GET | `/api/tasks/{id}/delivery-evidence` |  | Not started |
 | V7 | Execution: verification & delivery | POST | `/api/tasks/{id}/engineering-runs/{runId}/source-smoke` |  | Not started |
 | V7 | Execution: verification & delivery | GET | `/api/tasks/{id}/engineering-runs/{runId}/source-smoke-evidence` |  | Not started |
-| V7 | Execution: verification & delivery | GET | `/api/tasks/{id}/engineering-runs/{runId}/static-web-preflight` |  | Not started |
+| V7 | Execution: verification & delivery | GET | `/api/tasks/{id}/engineering-runs/{runId}/static-web-preflight` | `GET /api/projects/{projectId}/engineering-runs/{runId}/static-web-preflight` | Ported early (V5b-1: source readiness needs the same pure inspection) |
 | V7 | Execution: verification & delivery | GET | `/api/tasks/{id}/engineering-runs/{runId}/verification-scope` |  | Not started |
 | V8 | Collaboration | POST | `/api/tasks/{id}/collaboration` |  | Not started |
 | V8 | Collaboration | GET | `/api/tasks/{id}/collaboration/latest` |  | Not started |

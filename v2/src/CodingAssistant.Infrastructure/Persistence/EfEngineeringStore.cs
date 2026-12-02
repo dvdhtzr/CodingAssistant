@@ -1,0 +1,163 @@
+using CodingAssistant.Application.Engineering;
+using CodingAssistant.Domain;
+using CodingAssistant.Domain.Engineering;
+using CodingAssistant.Domain.Planning;
+using CodingAssistant.Domain.Primitives;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+
+namespace CodingAssistant.Infrastructure.Persistence;
+
+/// <summary>
+/// Owner of the engineering-run tables, <c>engineering_messages</c> and <c>atlas_ledger</c>. The planning state
+/// comes from the Planning module's own query on the same transaction, so every source save is checked against
+/// the approvals in force when it commits.
+/// </summary>
+internal sealed class EfEngineeringStore(IDbContextFactory<AppDbContext> contexts) : IEngineeringStore
+{
+    public async Task<EngineeringRunState> LoadAsync(ProjectId projectId, string runId, CancellationToken cancellation)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        context.ChangeTracker.QueryTrackingBehavior = QueryTrackingBehavior.NoTracking;
+        return await LoadAsync(context, projectId, runId, cancellation);
+    }
+
+    public async Task<EngineeringRunState?> LatestAsync(ProjectId projectId, CancellationToken cancellation)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        context.ChangeTracker.QueryTrackingBehavior = QueryTrackingBehavior.NoTracking;
+        var runId = await context.EngineeringRuns.Where(r => r.ProjectId == projectId)
+            .OrderByDescending(r => r.CreatedUtc).ThenByDescending(r => r.Id).Select(r => r.Id).FirstOrDefaultAsync(cancellation);
+        return runId is null ? null : await LoadAsync(context, projectId, runId, cancellation);
+    }
+
+    public async Task<EngineeringRunState> AdmitAsync(ProjectId projectId, Func<PlanningState, EngineeringRunState> admit,
+        CancellationToken cancellation)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+        var state = admit(await EfPlanningStore.LoadAsync(context, projectId, cancellation));
+        await SaveAsync(context, state, null, ErrorCode.BuildBusy, cancellation); // A second running run is BUILD_BUSY.
+        await transaction.CommitAsync(cancellation);
+        return state;
+    }
+
+    public async Task<T> UpdateAsync<T>(ProjectId projectId, string runId,
+        Func<EngineeringRunState, int, (T Result, AtlasLedgerEntry? Ledger)> change, CancellationToken cancellation)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+        var state = await LoadAsync(context, projectId, runId, cancellation);
+        var next = (await context.AtlasLedger.Where(e => e.RunId == runId).MaxAsync(e => (int?)e.Sequence, cancellation) ?? 0) + 1;
+        var (result, ledger) = change(state, next);
+        await SaveAsync(context, state, ledger, ErrorCode.InvalidState, cancellation);
+        if (ledger?.GraphJson is not null)
+        {
+            // Keep only the most recent graphs (v1: 64 frames); the change records themselves are permanent.
+            var oldest = ledger.Sequence - AtlasLedgerEntry.RetainedGraphs + 1;
+            await context.AtlasLedger.Where(e => e.RunId == runId && e.Sequence < oldest && e.GraphJson != null)
+                .ExecuteUpdateAsync(set => set.SetProperty(e => e.GraphJson, (string?)null), cancellation);
+        }
+
+        await transaction.CommitAsync(cancellation);
+        return result;
+    }
+
+    public async Task<int> InterruptRunningAsync(DateTimeOffset now, CancellationToken cancellation)
+    {
+        List<(ProjectId Project, string Run)> running;
+        await using (var context = await contexts.CreateDbContextAsync(cancellation))
+        {
+            running = [.. (await context.EngineeringRuns.AsNoTracking().Where(r => r.Status == EngineeringRunStatus.Running)
+                .Select(r => new { r.ProjectId, r.Id }).ToListAsync(cancellation)).Select(r => (r.ProjectId, r.Id))];
+        }
+
+        foreach (var (project, run) in running)
+        {
+            await UpdateAsync(project, run, (state, _) =>
+            {
+                state.Interrupt(restart: true, now);
+                return (true, (AtlasLedgerEntry?)null);
+            }, cancellation);
+        }
+
+        return running.Count;
+    }
+
+    public async Task<IReadOnlyList<EngineeringMessage>> MessagesAsync(ProjectId projectId, long after, CancellationToken cancellation)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        return await context.EngineeringMessages.AsNoTracking().Where(m => m.ProjectId == projectId && m.Sequence > after)
+            .OrderBy(m => m.Sequence).Take(200).ToListAsync(cancellation);
+    }
+
+    public async Task<IReadOnlyList<AtlasLedgerEntry>> LedgerAsync(string runId, int after, int limit, CancellationToken cancellation)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        var rows = await context.AtlasLedger.AsNoTracking().Where(e => e.RunId == runId && e.Sequence > after)
+            .OrderBy(e => e.Sequence).Take(limit)
+            .Select(e => new { e.Sequence, e.WorkItemId, e.SourceRevision, e.ChangesJson, e.DeltaJson, e.CreatedUtc })
+            .ToListAsync(cancellation);
+        return [.. rows.Select(e => AtlasLedgerEntry.Create(runId, e.Sequence, e.WorkItemId, e.SourceRevision, e.ChangesJson,
+            e.DeltaJson, null, e.CreatedUtc))];
+    }
+
+    public async Task<int> LastLedgerSequenceAsync(string runId, CancellationToken cancellation)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        return await context.AtlasLedger.Where(e => e.RunId == runId).MaxAsync(e => (int?)e.Sequence, cancellation) ?? 0;
+    }
+
+    public async Task<IReadOnlyList<AtlasLedgerEntry>> RetainedGraphsAsync(string runId, CancellationToken cancellation)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        var rows = await context.AtlasLedger.AsNoTracking().Where(e => e.RunId == runId && e.GraphJson != null)
+            .OrderBy(e => e.Sequence).Take(AtlasLedgerEntry.RetainedGraphs)
+            .Select(e => new { e.Sequence, e.WorkItemId, e.SourceRevision, e.CreatedUtc }).ToListAsync(cancellation);
+        return [.. rows.Select(e => AtlasLedgerEntry.Create(runId, e.Sequence, e.WorkItemId, e.SourceRevision, "[]", null, null,
+            e.CreatedUtc))];
+    }
+
+    public async Task<AtlasLedgerEntry?> LedgerEntryAsync(string runId, int sequence, CancellationToken cancellation)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        return await context.AtlasLedger.AsNoTracking().SingleOrDefaultAsync(e => e.RunId == runId && e.Sequence == sequence,
+            cancellation);
+    }
+
+    private static async Task SaveAsync(AppDbContext context, EngineeringRunState state, AtlasLedgerEntry? ledger,
+        ErrorCode conflict, CancellationToken cancellation)
+    {
+        context.AddRange(state.Added);
+        context.ActivityEvents.AddRange(state.Activity);
+        if (ledger is not null)
+        {
+            context.AtlasLedger.Add(ledger);
+        }
+
+        try
+        {
+            await context.SaveChangesAsync(cancellation);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new DomainException(ErrorCode.InvalidState); // Stopped or changed concurrently.
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is SqliteException { SqliteErrorCode: 19 })
+        {
+            throw new DomainException(conflict);
+        }
+    }
+
+    private static async Task<EngineeringRunState> LoadAsync(AppDbContext context, ProjectId projectId, string runId,
+        CancellationToken cancellation)
+    {
+        var run = await context.EngineeringRuns.SingleOrDefaultAsync(r => r.Id == runId && r.ProjectId == projectId, cancellation)
+            ?? throw new DomainException(ErrorCode.NotFound);
+        var planning = await EfPlanningStore.LoadAsync(context, projectId, cancellation);
+        var tasks = await context.EngineeringRunTasks.Where(t => t.RunId == runId).ToListAsync(cancellation);
+        var events = await context.EngineeringRunEvents.Where(e => e.RunId == runId).ToListAsync(cancellation);
+        var files = await context.EngineeringRunFiles.Where(f => f.RunId == runId).ToListAsync(cancellation);
+        return new EngineeringRunState(planning, run, tasks, events, files);
+    }
+}

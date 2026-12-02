@@ -16,6 +16,12 @@ public abstract record AgentVerdict<T>
 
     /// <summary>Ask again with this correction appended as a user message (never the rejected text).</summary>
     public sealed record Retry(string Correction) : AgentVerdict<T>;
+
+    /// <summary>
+    /// The model asked the host for read-only information; continue with this host result appended. A
+    /// consultation does not use a correction attempt but is capped by <see cref="AgentContract{T}.MaxConsultations"/>.
+    /// </summary>
+    public sealed record Consult(string HostResult) : AgentVerdict<T>;
 }
 
 /// <summary>
@@ -28,8 +34,12 @@ public abstract record AgentVerdict<T>
 public sealed record AgentContract<T>(
     string Name,
     int MaxAttempts,
-    Func<string, int, AgentVerdict<T>> Evaluate,
-    Func<ErrorCode, int, string?> OnTransportRejection);
+    Func<string, int, Task<AgentVerdict<T>>> Evaluate,
+    Func<ErrorCode, int, Task<string?>> OnTransportRejection)
+{
+    /// <summary>Host consultations allowed in one run of the contract; one more is <see cref="ErrorCode.AtlasToolLimit"/>.</summary>
+    public int MaxConsultations { get; init; }
+}
 
 /// <summary>
 /// Runs a contract (ADR V2-001 §6.6): call, evaluate, then accept or append a correction and retry
@@ -45,6 +55,7 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
     public async Task<T> RunAsync<T>(AgentContract<T> contract, AgentCall call, CancellationToken cancellation)
     {
         var messages = call.Messages.ToList();
+        var consultations = 0;
         for (var attempt = 1; attempt <= contract.MaxAttempts; attempt++)
         {
             string text;
@@ -55,7 +66,7 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
             catch (DomainException rejected) when (RetryableTransport.Contains(rejected.Error))
             {
                 LogRejected(contract.Name, attempt, "transport", rejected.Error.Code);
-                var recovery = contract.OnTransportRejection(rejected.Error, attempt);
+                var recovery = await contract.OnTransportRejection(rejected.Error, attempt);
                 if (recovery is null || attempt == contract.MaxAttempts)
                 {
                     throw;
@@ -65,13 +76,22 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
                 continue;
             }
 
-            switch (contract.Evaluate(text, attempt))
+            switch (await contract.Evaluate(text, attempt))
             {
                 case AgentVerdict<T>.Accept accepted:
                     return accepted.Value;
                 case AgentVerdict<T>.Retry retry:
                     LogRejected(contract.Name, attempt, "validation", ErrorCode.ModelOutputRejected.Code);
                     messages.Add(new AgentMessage(AgentSpeaker.User, retry.Correction));
+                    break;
+                case AgentVerdict<T>.Consult consult:
+                    if (++consultations > contract.MaxConsultations)
+                    {
+                        throw new DomainException(ErrorCode.AtlasToolLimit);
+                    }
+
+                    messages.Add(new AgentMessage(AgentSpeaker.User, consult.HostResult));
+                    attempt--; // A consultation is not a failed attempt.
                     break;
             }
         }

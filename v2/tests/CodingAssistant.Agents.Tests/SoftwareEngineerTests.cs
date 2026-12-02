@@ -1,0 +1,165 @@
+using System.Security.Cryptography;
+using System.Text;
+using CodingAssistant.Agents.Engineering;
+using CodingAssistant.Application.Agents;
+using CodingAssistant.Application.Engineering;
+using CodingAssistant.Domain;
+using CodingAssistant.Domain.Engineering;
+using CodingAssistant.Domain.Planning;
+using CodingAssistant.Domain.Primitives;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace CodingAssistant.Agents.Tests;
+
+public sealed class SoftwareEngineerTests
+{
+    private const string Valid = """
+        {"summary":"Creates the notes page entry point.","files":[{"path":"index.html","purpose":"Browser entry point",
+         "content":"<!doctype html><title>Notes</title>"}],"verificationNotes":["Open the page"]}
+        """;
+
+    private const string Inspect = """{"toolRequest":{"name":"atlas.find_symbols","argument":"Notes"}}""";
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private static readonly EngineeringSourceFile Prior = new("index.html", "Entry", "<!doctype html>", Sha256Hex.Of("x").Value, "t", "2026");
+
+    private static (SoftwareEngineerRequest Request, List<string> Receipts) Request(bool staticWeb = true, bool withPrior = false)
+    {
+        var receipts = new List<string>();
+        var plan = TestPlan.Approved();
+        var architecture = new ArchitectureBinding(ArchitectureReadinessStatus.Ready, plan.ArchitectureSha256, [],
+        [
+            new("technology-stack", 1, Sha256Hex.Of("a").Value, "s", "Static", "b", "t", staticWeb ? "static-web" : null),
+            new("architecture-style", 1, Sha256Hex.Of("b").Value, "m", "Modules", "b", "t", null),
+        ]);
+        var request = new SoftwareEngineerRequest(ProjectId.New(), "qwen2.5-coder:14b", "Notes", "# Spec", plan, architecture,
+            plan.Outline.Tasks[0], withPrior ? [Prior] : [], "engineering:r:notes-page",
+            inspection => { receipts.Add("inspect " + inspection.Name); return Task.CompletedTask; },
+            (attempt, category) => { receipts.Add($"reject {attempt} {category}"); return Task.CompletedTask; });
+        return (request, receipts);
+    }
+
+    private static SoftwareEngineerAgent Agent(ScriptedInvoker invoker) =>
+        new(new AgentPipeline(invoker, NullLogger<AgentPipeline>.Instance), new FakeInspector());
+
+    [Fact]
+    public void Policies_are_v1_verbatim()
+    {
+        static string Hash(string text) =>
+            Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text.ReplaceLineEndings("\n"))));
+
+        Assert.Equal("7caa515046b38ae2335c34d1e93dc1a4d2e2df93044061738d47e85c7e9da60b", Hash(SoftwareEngineerContracts.Policy));
+        Assert.Equal("f8fe8b5c0fb45116df11d19957bff985921362adddf9abe22a911607818313c7",
+            Hash(SoftwareEngineerContracts.AtlasInspectionPolicy));
+    }
+
+    [Fact]
+    public async Task Rejected_output_is_recorded_by_category_and_corrected_with_the_hint_only()
+    {
+        var (request, receipts) = Request();
+        var invoker = new ScriptedInvoker("{\"summary\":\"short\"}", Valid);
+
+        var changes = await Agent(invoker).ImplementAsync(request, Token);
+
+        Assert.Equal("index.html", Assert.Single(changes.Files).Path);
+        Assert.Equal(["reject 1 SUMMARY"], receipts);
+        Assert.StartsWith("The previous response FAILED validation. Reason: SUMMARY:", invoker.Calls[1].Messages[^1].Text,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain("short", invoker.Calls[1].Messages[^1].Text, StringComparison.Ordinal);
+        Assert.Equal(SoftwareEngineerContracts.Policy, invoker.Calls[0].Policy); // No prior files: no inspection policy.
+    }
+
+    [Fact]
+    public async Task Static_web_output_must_use_static_paths_and_start_with_index_html()
+    {
+        var (request, receipts) = Request();
+        var typescript = Valid.Replace("index.html", "app.ts", StringComparison.Ordinal);
+        var script = Valid.Replace("index.html", "app.js", StringComparison.Ordinal);
+
+        var error = await Assert.ThrowsAsync<DomainException>(() =>
+            Agent(new ScriptedInvoker(typescript, script, typescript)).ImplementAsync(request, Token));
+
+        Assert.Equal(ErrorCode.ModelOutputRejected, error.Error);
+        Assert.Equal(["reject 1 STATIC_WEB_PATH", "reject 2 STATIC_WEB_ENTRY", "reject 3 STATIC_WEB_PATH"], receipts);
+    }
+
+    [Fact]
+    public async Task Atlas_inspections_do_not_use_attempts_and_a_third_is_refused()
+    {
+        var (request, receipts) = Request(withPrior: true);
+        var invoker = new ScriptedInvoker(Inspect, Inspect, Valid);
+
+        await Agent(invoker).ImplementAsync(request, Token);
+        var (again, againReceipts) = Request(withPrior: true);
+        var error = await Assert.ThrowsAsync<DomainException>(() =>
+            Agent(new ScriptedInvoker(Inspect, Inspect, Inspect)).ImplementAsync(again, Token));
+
+        Assert.Equal(["inspect atlas.find_symbols", "inspect atlas.find_symbols"], receipts);
+        Assert.StartsWith("HOST CODE ATLAS READ-ONLY RESULT (2/2;", invoker.Calls[2].Messages[^1].Text, StringComparison.Ordinal);
+        Assert.EndsWith(SoftwareEngineerContracts.AtlasInspectionPolicy, invoker.Calls[0].Policy, StringComparison.Ordinal);
+        Assert.Equal(ErrorCode.AtlasToolLimit, error.Error);
+        Assert.Equal(2, againReceipts.Count);
+    }
+
+    [Fact]
+    public async Task Truncated_transport_output_is_recorded_and_retried()
+    {
+        var (request, receipts) = Request(staticWeb: false);
+
+        await Agent(new ScriptedInvoker(ErrorCode.ModelOutputTruncated, Valid)).ImplementAsync(request, Token);
+
+        Assert.Equal(["reject 1 OUTPUT_TRUNCATED"], receipts);
+    }
+
+    [Theory]
+    [InlineData("", "EMPTY_RESPONSE")]
+    [InlineData("{", "JSON_SYNTAX")]
+    [InlineData("""{"summary":"Creates the notes page.","files":[],"verificationNotes":[]}""", "FILES_COUNT")]
+    [InlineData("""{"summary":"Creates the notes page.","files":[{"path":"../x.js","purpose":"Escape","content":"let a;"}],"verificationNotes":[]}""", "FILE_PATH")]
+    [InlineData("""{"summary":"Creates the notes page.","files":[{"path":"a.json","purpose":"Config","content":"{ bad"}],"verificationNotes":[]}""", "FILE_CONTENT")] // As in v1: the file check reports it first.
+    public void Diagnosis_names_the_first_problem(string raw, string category)
+    {
+        Assert.False(SoftwareEngineerContracts.TryParse(raw, out _, out var reason));
+        Assert.Equal(category, SoftwareEngineerContracts.Category(reason));
+    }
+
+    private sealed class FakeInspector : IAtlasInspector
+    {
+        public int MaximumPerTask => 2;
+
+        public bool IsRequest(string text) => text.Contains("toolRequest", StringComparison.Ordinal);
+
+        public AtlasInspectionReply? TryInspect(string text, string planSha256, IReadOnlyList<EngineeringSourceFile> files) =>
+            IsRequest(text) ? new(new AtlasInspection("atlas.find_symbols", Sha256Hex.Of("rev").Value, 1), "{\"count\":1}") : null;
+    }
+}
+
+/// <summary>An approved one-task plan, built through the planning rules.</summary>
+internal static class TestPlan
+{
+    public static ImplementationPlan Approved()
+    {
+        var projectId = ProjectId.New();
+        var interview = new Domain.Discovery.Interview(projectId, null, [], []);
+        var now = DateTimeOffset.UtcNow;
+        interview.CommitTurn(0, null, "qwen2.5-coder:14b", new("Who uses it?", false), now);
+        interview.CommitTurn(1, "Me", "qwen2.5-coder:14b", new("What should it do?", false), now);
+        var draft = interview.CommitDraft(3, "qwen2.5-coder:14b", "# Notes\n" + new string('s', 200), now);
+        interview.Approve(draft.Version, draft.Sha256, now);
+        var state = new PlanningState(projectId, interview.ApprovedSpecification, [], []);
+        ArchitectureOption[] options = [new("static-site", "Static site", "Simple", "No server", "static-web"),
+            new("small-api", "Small API", "Logic", "More parts", null)];
+        foreach (var topic in ArchitectureDecision.Topics)
+        {
+            var d = state.ProposeDecision(new(topic, 0, draft.Version, draft.Sha256, "static-site", "Smallest.", options), ErrorCode.InvalidInput, now);
+            state.ReviewDecision(topic, 1, d.ProposalSha256, "Approve", "static-site", "APPROVE " + d.ProposalSha256, now);
+        }
+
+        var plan = state.ProposePlan(0, draft.Version, draft.Sha256, state.Architecture.Sha256, "qwen2.5-coder:14b",
+            new ImplementationOutline("Build the notes page as one small slice first.",
+                [new ImplementationWorkItem("notes-page", "Notes page", "Write the page markup and script.", [], ["Notes are listed"])],
+                ["Open the page"], []), now);
+        return state.ApprovePlan(1, plan.PlanSha256, "APPROVE " + plan.PlanSha256, now);
+    }
+}

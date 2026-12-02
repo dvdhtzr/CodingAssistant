@@ -1,6 +1,7 @@
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Delegation;
 using CodingAssistant.Domain.Discovery;
+using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Planning;
@@ -41,6 +42,18 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<ImplementationPlan> ImplementationPlans => Set<ImplementationPlan>();
 
     public DbSet<DelegationPolicy> DelegationPolicies => Set<DelegationPolicy>();
+
+    public DbSet<EngineeringRun> EngineeringRuns => Set<EngineeringRun>();
+
+    public DbSet<EngineeringRunTask> EngineeringRunTasks => Set<EngineeringRunTask>();
+
+    public DbSet<EngineeringRunEvent> EngineeringRunEvents => Set<EngineeringRunEvent>();
+
+    public DbSet<EngineeringRunFile> EngineeringRunFiles => Set<EngineeringRunFile>();
+
+    public DbSet<EngineeringMessage> EngineeringMessages => Set<EngineeringMessage>();
+
+    public DbSet<AtlasLedgerEntry> AtlasLedger => Set<AtlasLedgerEntry>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
