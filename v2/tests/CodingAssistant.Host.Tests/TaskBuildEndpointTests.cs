@@ -177,4 +177,47 @@ public sealed class TaskBuildEndpointTests(TestHost host) : IClassFixture<TestHo
         await Refused(await client.GetAsync(url + "/agent-contract-preview", Token), HttpStatusCode.Conflict, "SPECIFICATION_CONFLICT");
         await Refused(await client.PostAsync(buildUrl + "/start", null, Token), HttpStatusCode.Conflict, "SPECIFICATION_CONFLICT");
     }
+
+    [Fact]
+    public async Task Owner_scope_and_forged_execution_flags_cannot_dispatch_or_create_inference()
+    {
+        var (project, _, url) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        using var anonymous = host.CreateClient();
+        var request = new { requestId = HexId.New(), executionEnabled = true, verified = true };
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await anonymous.PostAsJsonAsync(url + "/task-build", request, Token)).StatusCode);
+
+        var prepared = (await Json(await client.PostAsJsonAsync(url + "/task-build", request, Token))).GetProperty("build");
+        var buildUrl = "/api/task-builds/" + Field(prepared, "id");
+        var approval = new { approval = "APPROVE " + Field(prepared, "contractSha256"), executionEnabled = true };
+        Assert.False(prepared.GetProperty("executionEnabled").GetBoolean());
+
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await anonymous.PostAsJsonAsync(buildUrl + "/scope-acknowledgement", approval, Token)).StatusCode);
+        await Refused(await client.PostAsJsonAsync(buildUrl + "/start", request, Token),
+            HttpStatusCode.Conflict, "INVALID_STATE");
+        var acknowledged = await Json(await client.PostAsJsonAsync(buildUrl + "/scope-acknowledgement", approval, Token));
+        Assert.False(acknowledged.GetProperty("build").GetProperty("executionEnabled").GetBoolean());
+
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await anonymous.PostAsJsonAsync(buildUrl + "/start", request, Token)).StatusCode);
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            await Refused(await client.PostAsJsonAsync(buildUrl + "/start", request, Token),
+                HttpStatusCode.ServiceUnavailable, "EXECUTION_UNAVAILABLE");
+        }
+
+        var saved = await client.GetFromJsonAsync<JsonElement>(buildUrl, Token);
+        Assert.Equal("ScopeAcknowledged", Field(saved.GetProperty("build"), "state"));
+        Assert.False(saved.GetProperty("build").GetProperty("executionEnabled").GetBoolean());
+        Assert.Equal(["TaskScopePrepared", "TaskScopeAcknowledged"],
+            saved.GetProperty("events").EnumerateArray().Select(e => Field(e, "kind")));
+        await using var context = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token);
+        Assert.False(await context.Jobs.AnyAsync(j => j.ProjectId == project.Id, Token));
+        Assert.False(await context.InferenceLeases.AnyAsync(l => l.ProjectId == project.Id, Token));
+        Assert.False(await context.EngineeringRuns.AnyAsync(r => r.ProjectId == project.Id, Token));
+        Assert.Equal(1, await context.TaskBuilds.CountAsync(b => b.ProjectId == project.Id, Token));
+    }
+
 }

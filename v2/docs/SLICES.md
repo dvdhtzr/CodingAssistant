@@ -10,8 +10,8 @@ v2 lives in `v2/` on `main` (since 2026-12-02; started from `a42ea0b`). Design: 
 | V3 Architecture & Planning | Done; owner-host green (2026-12-02) | #258 | — | 283 tests; see "V3 summary"; 36 of 124 endpoints ported or replaced |
 | V4 Delegation | Done; owner-host green (2026-12-02) | #259 | — | 301 tests; see "V4 summary"; 41 of 124 endpoints ported or replaced |
 | V5 Engineering & Code Atlas | Done; all four PRs owner-host green | V5a: #260; V5b-1: #261; V5b-2: #262; V5c: #263 | Code Atlas: 173 of 242 check sites unchanged, plus 30 import checks | Landed as four PRs; see "V5 plan" |
-| V6 Drafts & Previews | V6a merged; V6b owner-host tests and EF check green, merge authorization pending | V6a: #264; V6b: #265 | | 76 of 124 endpoints implemented or replaced |
-| V7 Execution | Not started | | | Security-critical; negative tests first |
+| V6 Drafts & Previews | Done; both PRs merged, owner-host tests and V6b EF check green | V6a: #264; V6b: #265 | | 76 of 124 endpoints implemented or replaced |
+| V7 Execution | In progress: V7a-0 owner-host tests green; mutation evidence pending | V7a-0: #266 | | [Negative-first checklist](V7_NEGATIVE_TESTS.md); no execution adapter or new route |
 | V8 Review, Repair, Collaboration | Blocked | | | Waits for #238–#243 to merge or close |
 | V9 Frontend | Not started | | | |
 | V10 Cutover | Not started | | | Owner authorization required |
@@ -306,7 +306,14 @@ V5 is about four to five times the size of earlier slices (roughly 9,000 lines o
 - **Tests authored:** eight Domain cases and five HTTP integration cases; cascade fixture expanded. Re-expresses v1 preview/download, non-.NET rejection, exact/idempotent acknowledgement, closed start, cursor replay, stale scope and cancellation checks; adds unqualified-model and cross-project request-ID rejection. Mutation checks are pending. No live qualification claimed.
 - **Owner host (Windows, 2026-12-02):** checkpoint `69f460f` (PR #265), 432 tests, 430 passed, 0 failed, 2 skipped; test duration 13.102 s. Subsequent evidence-only changes do not modify code.
 - **Owner-host EF verification (2026-12-02):** `dotnet ef migrations has-pending-model-changes --project src/CodingAssistant.Infrastructure --startup-project src/CodingAssistant.Infrastructure` — build succeeded; `No changes have been made to the model since the last migration.`
-- **Next:** merge only with explicit owner authorization; retain the distinction between passing test/EF checks and unreported standalone solution-wide format/build and mutation-check results. V7 starts with negative security tests; no execution enablement or v1 cutover is authorized. V8 still waits for #238–#243.
+- **Merged:** PR #265, owner-authorized, merge commit `9edc7ad`. V6 is closed; retain the distinction between passing test/EF checks and unreported standalone solution-wide format/build and mutation-check results. No execution enablement or v1 cutover is authorized.
+
+## V7a-0 — negative-first baseline
+
+- Owner authorized V7 after #265. All new source changes are tests and documentation only; 11 new model-free test cases authored. No .NET SDK in continuation environment.
+- **Owner-host Windows (2026-12-02):** checkpoint `e02e09e` (PR #266), 443 total, 441 passed, 0 failed, 2 skipped, 8.641 s. All eleven additional cases accounted for in the passing total; evidence-only changes do not modify tests. Separate solution-wide format/build and deliberate mutation-check results have not been reported.
+- See [V7 negative-first verification](V7_NEGATIVE_TESTS.md) for the current test coverage, the remaining v1 negative-test port inventory and mandatory platform containment qualification. No new routes; endpoint coverage stays 76/124.
+- Next: explicit merge authorization for PR #266; retain the outstanding format/build and mutation evidence distinction. Continue negative tests for M1 authorization, exact source scope/lineage, binder, lifecycle and evidence before each corresponding production component; no adapter behavior before the required mutation checks. V8 remains blocked by #238–#243. No real execution or cutover authorized.
 
 ## v1 changes to port
 
