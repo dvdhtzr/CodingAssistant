@@ -108,6 +108,13 @@ public sealed record ErrorCode(string Code, ErrorCategory Category)
     public static readonly ErrorCode InferenceQueueFull = new("INFERENCE_QUEUE_FULL", ErrorCategory.Unavailable);
     public static readonly ErrorCode InferenceQueueTimeout = new("INFERENCE_QUEUE_TIMEOUT", ErrorCategory.Unavailable);
     public static readonly ErrorCode InferenceLeaseInterrupted = new("INFERENCE_LEASE_INTERRUPTED", ErrorCategory.Unavailable);
+    public static readonly ErrorCode EvaluationCriteriaInvalid = new("EVALUATION_CRITERIA_INVALID", ErrorCategory.Conflict);
+    public static readonly ErrorCode EvaluationContractNotCurrent = new("EVALUATION_CONTRACT_NOT_CURRENT", ErrorCategory.Conflict);
+    public static readonly ErrorCode EvaluationContractCoverageInvalid = new("EVALUATION_CONTRACT_COVERAGE_INVALID", ErrorCategory.Conflict);
+    public static readonly ErrorCode EvaluationMandatoryCaseMissing = new("EVALUATION_MANDATORY_CASE_MISSING", ErrorCategory.Conflict);
+    public static readonly ErrorCode BehavioralContractReviewRequired = new("BEHAVIORAL_CONTRACT_REVIEW_REQUIRED", ErrorCategory.Conflict);
+    public static readonly ErrorCode EvaluationDescriptorNotCurrent = new("EVALUATION_DESCRIPTOR_NOT_CURRENT", ErrorCategory.Conflict);
+    public static readonly ErrorCode EvaluationPlanConfirmationRequired = new("EVALUATION_PLAN_CONFIRMATION_REQUIRED", ErrorCategory.Conflict);
     public static readonly ErrorCode EvaluationBinderProvenanceRequired = new("EVALUATION_BINDER_PROVENANCE_REQUIRED", ErrorCategory.Conflict);
     public static readonly ErrorCode EvaluationBinderProvenanceInvalid = new("EVALUATION_BINDER_PROVENANCE_INVALID", ErrorCategory.Conflict);
     public static readonly ErrorCode EvaluationBinderModulePinsRequired = new("EVALUATION_BINDER_MODULE_PINS_REQUIRED", ErrorCategory.Conflict);
