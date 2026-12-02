@@ -1,0 +1,162 @@
+using System.Diagnostics;
+using CodingAssistant.Domain;
+using Microsoft.Win32.SafeHandles;
+
+namespace CodingAssistant.Infrastructure.Execution;
+
+internal sealed partial class NativePreviewJob
+{
+    private sealed class PipePair : IDisposable
+    {
+        internal SafeFileHandle Read { get; }
+        internal SafeFileHandle Write { get; }
+
+        internal PipePair(bool childReads)
+        {
+            var attributes = new SecurityAttributes
+            {
+                Length = System.Runtime.InteropServices.Marshal.SizeOf<SecurityAttributes>(),
+                Inherit = 1,
+            };
+            if (!CreatePipe(out var read, out var write, ref attributes, 0))
+            {
+                read?.Dispose();
+                write?.Dispose();
+                throw new DomainException(ErrorCode.PilotJobIoUnconfirmed);
+            }
+
+            Read = read;
+            Write = write;
+            if (!SetHandleInformation(childReads ? Write : Read, HandleInherit, 0))
+            {
+                Dispose();
+                throw new DomainException(ErrorCode.PilotJobIoUnconfirmed);
+            }
+        }
+
+        public void Dispose()
+        {
+            Read.Dispose();
+            Write.Dispose();
+        }
+    }
+
+    /// <summary>Only a prepared pinned read-only request is accepted. No executable grant or raw command API.</summary>
+    internal static async Task<string> PreviewAsync(PilotTransportRequest request, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new DomainException(ErrorCode.PilotLocalWindowsOnly);
+        }
+
+        request.VerifyFiles();
+        var payload = PilotPreviewIo.Encode(request.Payload);
+        var inherited = new ProcessStartInfo(request.NodeExecutable).Environment;
+        var environment = PilotPreviewEnvironment.Build(inherited, request.NodeSha256, request.DockerExecutable, request.DockerSha256);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, deadline.Token);
+        var token = linked.Token;
+        var name = NewName();
+        string raw;
+        using (var job = Create(name))
+        {
+            raw = await job.InvokeAsync(request, payload, environment, token);
+        }
+
+        if (Exists(name))
+        {
+            throw new DomainException(ErrorCode.PilotJobOwnershipUnconfirmed);
+        }
+
+        cancellation.ThrowIfCancellationRequested();
+        if (deadline.IsCancellationRequested)
+        {
+            throw new DomainException(ErrorCode.EvaluationBinderTimeout);
+        }
+
+        return raw;
+    }
+
+    private async Task<string> InvokeAsync(PilotTransportRequest request, byte[] payload, string environment,
+        CancellationToken cancellation)
+    {
+        using var input = new PipePair(true);
+        using var output = new PipePair(false);
+        using var error = new PipePair(false);
+        SafeFileHandle? child = null;
+        Task? all = null;
+        try
+        {
+            var started = Start(request, input.Read, output.Write, error.Write, environment, cancellation);
+            child = started;
+            // Close the owner's copies of the three child ends, otherwise EOF may never arrive.
+            input.Read.Dispose();
+            output.Write.Dispose();
+            error.Write.Dispose();
+
+            // Anonymous pipes are synchronous; dedicated workers prevent a blocked pipe from
+            // starving the exit waiter or another stream. Never await one stream before draining the others.
+            var stdout = Worker(() => DrainPipe(output.Read, PilotTransportRequest.ResponseByteLimit));
+            var stderr = Worker(() => DrainPipe(error.Read, PilotTransportRequest.ErrorByteLimit));
+            var write = Worker(() =>
+            {
+                using var stream = new FileStream(input.Write, FileAccess.Write, 4096, isAsync: false);
+                stream.Write(payload);
+                return true;
+            });
+            var exit = Worker(() => WaitExit(started, cancellation));
+            Task[] workers = [stdout, stderr, write, exit];
+            all = Task.WhenAll(workers);
+            await PilotPreviewIo.WaitWorkersAsync(workers, cancellation);
+            await all;
+            ConfirmEmpty();
+            cancellation.ThrowIfCancellationRequested();
+            request.VerifyFiles();
+            cancellation.ThrowIfCancellationRequested();
+            return PilotPreviewIo.Decode(await exit, await stdout, await stderr);
+        }
+        catch
+        {
+            // A terminated job is not proof of Docker/container cleanup. Never return a response
+            // from this branch. Closing the owner handle remains the kill-on-close fallback.
+            try
+            {
+                TerminateAndConfirm();
+            }
+            finally
+            {
+                if (all is not null)
+                {
+                    try
+                    {
+                        await all.WaitAsync(TimeSpan.FromSeconds(15));
+                    }
+                    catch (TimeoutException)
+                    {
+                        throw new DomainException(ErrorCode.PilotJobIoUnconfirmed);
+                    }
+                    catch
+                    {
+                        // Worker errors are already blocked; observe them before disposing handles.
+                    }
+                }
+            }
+
+            throw;
+        }
+        finally
+        {
+            child?.Dispose();
+        }
+    }
+
+    private static Task<T> Worker<T>(Func<T> action) =>
+        Task.Factory.StartNew(action, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+    private static byte[] DrainPipe(SafeFileHandle handle, int limit)
+    {
+        using var stream = new FileStream(handle, FileAccess.Read, 4096, isAsync: false);
+        return PilotPreviewIo.Drain(stream, limit);
+    }
+}
