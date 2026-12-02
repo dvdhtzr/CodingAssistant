@@ -56,6 +56,12 @@ V7a-1 merged as #267 at `da0a680`. Six new HTTP/SQLite cases (initial four tests
 - Stale preview obtained before a plan revision is rejected at transactional admission; a nonexistent plan reference is rejected by the SQLite FK. Expanded cascade fixture proves parent deletion removes intents and events.
 - Seven full control-plane route mappings and five staged mappings. Actual restart/reconciliation, active cancellation, fresh runtime fingerprint acquisition, receipt verification, mutation tests and platform qualification remain outstanding. No runtime gate changed.
 
+## Checkpoint V7b: exact source scope and lineage
+
+V7a-2 merged as #268 at `3f0b855`. Tests-first commit `958e40d`, implementation `6d732ed`, expanded negatives `6a50201`. Eleven additional cases: stable scope/digest with owner auth and cross-project denial; unproven writes; changed accepted response evidence; source bytes changed independently of file hash; non-latest/running source; three path mutations; preflight findings; superseded plan; inherited parent mismatch/cycle. Expected total 487 if V7a-2's expected total held; not observed.
+
+The same read transaction binds current planning, source and lineage. A successful candidate is never verified or executable. Legacy scope hash remains distinct from the v2 lineage digest and combined review binding. Incomplete lineage now blocks scope itself. Future runtime admission must re-read and compare the combined review binding, not merely a final source fingerprint. No runtime admission or adapter is wired here. More adversarial vectors remain: explicit stale architecture/profile/model, duplicate paths (database NOCASE constraint), bounds, missing/reused lease, digest mutation and multi-ancestor evidence; cover these and mutation tests before adapter behavior. No live qualification.
+
 ## Remaining negative tests — port before each associated production component
 
 The following is a test decomposition of the existing v1 requirements, not a replacement roadmap.

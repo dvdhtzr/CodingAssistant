@@ -103,7 +103,7 @@ Total: 124 endpoints. Unmapped: 0.
 | V7 | Execution: verification & delivery | POST | `/api/tasks/{id}/engineering-runs/{runId}/source-smoke` |  | Not started |
 | V7 | Execution: verification & delivery | GET | `/api/tasks/{id}/engineering-runs/{runId}/source-smoke-evidence` |  | Not started |
 | V7 | Execution: verification & delivery | GET | `/api/tasks/{id}/engineering-runs/{runId}/static-web-preflight` | `GET /api/projects/{projectId}/engineering-runs/{runId}/static-web-preflight` | Ported early (V5b-1: source readiness needs the same pure inspection) |
-| V7 | Execution: verification & delivery | GET | `/api/tasks/{id}/engineering-runs/{runId}/verification-scope` |  | Not started |
+| V7 | Execution: verification & delivery | GET | `/api/tasks/{id}/engineering-runs/{runId}/verification-scope` | `GET /api/projects/{projectId}/engineering-runs/{runId}/verification-scope` | Ported (V7b; owner-host validation pending; complete lineage required) |
 | V8 | Collaboration | POST | `/api/tasks/{id}/collaboration` |  | Not started |
 | V8 | Collaboration | GET | `/api/tasks/{id}/collaboration/latest` |  | Not started |
 | V8 | Collaboration | GET | `/api/tasks/{id}/collaboration/preview` |  | Not started |

@@ -159,7 +159,7 @@ public sealed class EngineeringStoreTests(TestDatabase db) : IClassFixture<TestD
         await Store.UpdateAsync(id, parent.Run.Id, (s, _) =>
         {
             s.StartTask("notes-page", Now);
-            s.CompleteTask("notes-page", new EngineeringChangeSet("Creates browser entry.", 
+            s.CompleteTask("notes-page", new EngineeringChangeSet("Creates browser entry.",
                 [new EngineeringFileChange("index.html", "Browser entry", "<!doctype html><html><body>Notes</body></html>")], []), Now, response);
             s.StartTask("note-storage", Now);
             s.Finish(false, "MODEL_OUTPUT_REJECTED", Now);
