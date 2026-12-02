@@ -21,7 +21,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed class VerificationScopeTests(TestHost host) : IClassFixture<TestHost>
+public sealed partial class VerificationScopeTests(TestHost host) : IClassFixture<TestHost>
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
