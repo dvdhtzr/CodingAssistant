@@ -36,6 +36,7 @@ public sealed class LeadSourceReviewer(AgentPipeline pipeline) : ILeadSourceRevi
             request.Plan.Status != ImplementationPlanStatus.Approved || !request.Architecture.Ready ||
             request.Architecture.Sha256 != request.Plan.ArchitectureSha256 ||
             !ModelName.IsValidLocal(request.Model) || request.Files.Count is < 1 or > EngineeringLimits.MaxDistinctFiles ||
+            request.Files.Sum(f => (long)f.Content.Length) > EngineeringLimits.MaxTotalCharacters ||
             request.Files.Select(f => f.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count() != request.Files.Count ||
             !request.Files.Contains(request.File) ||
             request.Files.Any(f => !SourceRules.IsSafePath(f.Path) ||
