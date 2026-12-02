@@ -70,9 +70,14 @@ public sealed partial class JobRunner(
 
     /// <summary>Signals a job already committed atomically with its owning domain record.
     /// The queue is a notification, never the durable admission authority.</summary>
-    public async Task SchedulePersistedAsync(JobId id, CancellationToken cancellation)
+    internal async Task SchedulePersistedAsync(JobId id, CancellationToken cancellation)
     {
         var job = await store.FindAsync(id, cancellation) ?? throw new DomainException(ErrorCode.NotFound);
+        if (job.IsTerminal)
+        {
+            return;
+        }
+
         if (!_handlers.ContainsKey(job.Kind) || job.State != JobState.Queued)
         {
             throw new DomainException(ErrorCode.InvalidState);
@@ -204,7 +209,7 @@ public sealed partial class JobRunner(
         try
         {
             var job = await store.FindAsync(id, CancellationToken.None);
-            if (job is null || job.State != JobState.Queued)
+            if (job is null || job.State != JobState.Queued || _running.ContainsKey(id))
             {
                 return null;
             }
