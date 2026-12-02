@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using CodingAssistant.Application.Execution;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -75,5 +76,27 @@ public sealed partial class VerificationScopeTests
         Assert.False(after.GetProperty("deliveryAllowed").GetBoolean());
         Assert.Equal("NOT_STARTED", Field(after.GetProperty("verification"), "stage"));
         Assert.Contains("SOURCE_LINEAGE_UNPROVEN", after.GetProperty("blockers").EnumerateArray().Select(b => b.GetString()));
+    }
+
+    [Fact]
+    public async Task Delivery_evidence_preserves_smoke_status_without_promoting_verification()
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        var scope = await client.GetFromJsonAsync<JsonElement>(Url(project, run), Token);
+        var store = host.Services.GetRequiredService<ISourceSmokeEvidenceStore>();
+        var admission = Admission(scope);
+        var receipt = (await store.ReserveAsync(project, run, admission, Token)).Receipt;
+        var pending = await client.GetFromJsonAsync<JsonElement>(DeliveryUrl(project), Token);
+        Assert.Contains("SOURCE_SMOKE_CLEANUP_PENDING", pending.GetProperty("blockers").EnumerateArray().Select(b => b.GetString()));
+        await store.RecordAsync(project, receipt.Id, Observation(receipt, admission.Pins), Token);
+        var result = await client.GetFromJsonAsync<JsonElement>(DeliveryUrl(project), Token);
+        var smoke = Assert.Single(result.GetProperty("smoke").EnumerateArray());
+        Assert.Equal(receipt.Id, Field(smoke, "id"));
+        Assert.True(smoke.GetProperty("current").GetBoolean());
+        Assert.Equal("SMOKE_PASS_NOT_VERIFIED", Field(smoke, "status"));
+        Assert.False(result.GetProperty("deliveryAllowed").GetBoolean());
+        Assert.Equal("SOURCE_GENERATED", Field(result.GetProperty("verification"), "stage"));
+        Assert.DoesNotContain("SOURCE_SMOKE_CLEANUP_PENDING", result.GetProperty("blockers").EnumerateArray().Select(b => b.GetString()));
     }
 }
