@@ -10,7 +10,7 @@ v2 lives in `v2/` on `main` (since 2026-12-02; started from `a42ea0b`). Design: 
 | V3 Architecture & Planning | Done; owner-host green (2026-12-02) | #258 | — | 283 tests; see "V3 summary"; 36 of 124 endpoints ported or replaced |
 | V4 Delegation | Done; owner-host green (2026-12-02) | #259 | — | 301 tests; see "V4 summary"; 41 of 124 endpoints ported or replaced |
 | V5 Engineering & Code Atlas | Done; all four PRs owner-host green | V5a: #260; V5b-1: #261; V5b-2: #262; V5c: #263 | Code Atlas: 173 of 242 check sites unchanged, plus 30 import checks | Landed as four PRs; see "V5 plan" |
-| V6 Drafts & Previews | In progress: V6a (drafts + HTML preview) code and tests done, uncommitted docs pending; V6b (agent-contract preview + task builds) not started | | | Split into V6a and V6b |
+| V6 Drafts & Previews | In progress: V6a implementation and documentation complete; final validation and owner-host results pending; V6b not started | | | 67 of 124 endpoints ported or replaced; see "V6a summary" |
 | V7 Execution | Not started | | | Security-critical; negative tests first |
 | V8 Review, Repair, Collaboration | Blocked | | | Waits for #238–#243 to merge or close |
 | V9 Frontend | Not started | | | |
@@ -280,6 +280,20 @@ V5 is about four to five times the size of earlier slices (roughly 9,000 lines o
 
   The downloader is tested through a fake HTTP handler; no test touches the network. The host suite was repeated 3× with no failures.
   - Mutation check: dropping the project condition from the file query fails the cross-project test.
+
+## V6a summary
+
+- **Project drafts:** six draft/HTML routes are mapped in PARITY, bringing coverage to 67 of 124 endpoints ported or replaced. Drafts bind the approved specification and architecture; the durable `draft.generate` handler requests a 1–5-file manifest, permits exactly one manifest correction, and rechecks current approvals before model calls and saves. Cancel, restart interruption and ZIP export are source-only operations.
+- **HTML preview:** the static HTML artifact is validated and persisted; GET retrieves the latest artifact and POST creates one. Neither drafts nor previews compile or execute generated source.
+- **Agents and persistence:** the three v1 policies are ported verbatim and pinned by SHA-256 with LF-normalized policy hash tests. Drafts and previews use the shared agent pipeline and EF stores; migration `V6aDraftsHtml` adds their persistence.
+- **Known differences from v1:**
+  - No streaming `ModelOutputReceived` events, because the v2 transport is not streaming.
+  - Role identity text precedes the prompts.
+  - Long inputs are split across messages of at most 17,000 characters.
+  - Drafts run as a durable job rather than the v1 coordinator's background task.
+  - A final transport-layer rejection retains its error code instead of becoming `MODEL_OUTPUT_REJECTED`.
+- **Validation:** implementation commit `71b988c` records 419 tests (418 passed, 1 skipped on Linux). This is historical contributor-reported evidence, not a fresh verification. The final format, build and full test run are pending on a .NET-capable host; no SDK is available in the documentation session. Owner-host Windows totals and mutation-check evidence are pending.
+- **Next:** complete the validation gate, record the owner-host result, and merge only with explicit owner authorization. V6b (agent-contract preview and task builds) starts only when the owner authorizes it. The M1 admission path stays closed; a passing gate check still yields 503 on start. No execution gate changes.
 
 ## v1 changes to port
 

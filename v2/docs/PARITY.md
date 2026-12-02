@@ -76,13 +76,13 @@ Total: 124 endpoints. Unmapped: 0.
 | V6 | Drafts & Previews | POST | `/api/task-builds/{id}/start` |  | Not started |
 | V6 | Drafts & Previews | GET | `/api/tasks/{id}/agent-contract-preview` |  | Not started |
 | V6 | Drafts & Previews | GET | `/api/tasks/{id}/agent-contract-preview/json` |  | Not started |
-| V6 | Drafts & Previews | GET | `/api/tasks/{id}/draft-build` |  | Not started |
-| V6 | Drafts & Previews | POST | `/api/tasks/{id}/draft-build` |  | Not started |
+| V6 | Drafts & Previews | GET | `/api/tasks/{id}/draft-build` | `GET /api/projects/{projectId}/draft-build` | Ported (V6a) |
+| V6 | Drafts & Previews | POST | `/api/tasks/{id}/draft-build` | `POST /api/projects/{projectId}/draft-build` | Ported (V6a) |
 | V6 | Drafts & Previews | GET | `/api/tasks/{id}/draft-build/architecture` | `GET /api/projects/{projectId}/architecture-readiness` | Replaced (V3; `LEGACY_UNBOUND` is now `NoDecisions`) |
-| V6 | Drafts & Previews | POST | `/api/tasks/{id}/draft-build/{jobId}/cancel` |  | Not started |
-| V6 | Drafts & Previews | GET | `/api/tasks/{id}/draft-build/{jobId}/zip` |  | Not started |
-| V6 | Drafts & Previews | GET | `/api/tasks/{id}/html` |  | Not started |
-| V6 | Drafts & Previews | POST | `/api/tasks/{id}/html` |  | Not started |
+| V6 | Drafts & Previews | POST | `/api/tasks/{id}/draft-build/{jobId}/cancel` | `POST /api/projects/{projectId}/draft-build/{draftId}/cancel` | Ported (V6a) |
+| V6 | Drafts & Previews | GET | `/api/tasks/{id}/draft-build/{jobId}/zip` | `GET /api/projects/{projectId}/draft-build/{draftId}/zip` | Ported (V6a) |
+| V6 | Drafts & Previews | GET | `/api/tasks/{id}/html` | `GET /api/projects/{projectId}/html` | Ported (V6a) |
+| V6 | Drafts & Previews | POST | `/api/tasks/{id}/html` | `POST /api/projects/{projectId}/html` | Ported (V6a) |
 | V6 | Drafts & Previews | GET | `/api/tasks/{id}/task-build` |  | Not started |
 | V6 | Drafts & Previews | POST | `/api/tasks/{id}/task-build` |  | Not started |
 | V7 | Execution: M1 runner | GET | `/api/runs/{id}` |  | Not started |
