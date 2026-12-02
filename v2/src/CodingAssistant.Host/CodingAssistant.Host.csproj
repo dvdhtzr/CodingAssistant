@@ -6,6 +6,9 @@
     <ProjectReference Include="../CodingAssistant.Infrastructure/CodingAssistant.Infrastructure.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="CodingAssistant.Host.Tests" />
     <InternalsVisibleTo Include="CodingAssistant.Architecture.Tests" />
   </ItemGroup>

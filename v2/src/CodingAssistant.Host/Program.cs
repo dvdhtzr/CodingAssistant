@@ -1,7 +1,10 @@
+using CodingAssistant.Host.Activity;
+using CodingAssistant.Host.Composition;
 using CodingAssistant.Host.Configuration;
 using CodingAssistant.Host.Endpoints;
 using CodingAssistant.Host.Errors;
 using CodingAssistant.Host.Security;
+using Microsoft.AspNetCore.Http.Connections;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -21,23 +24,24 @@ builder.WebHost.ConfigureKestrel(kestrel =>
     kestrel.AddServerHeader = false;
 });
 
-// Default request logs can contain raw URLs and query strings.
+// See docs/LOGGING.md. Request logs can contain raw URLs and query strings.
 builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.None);
+builder.Logging.AddFilter("Microsoft.EntityFrameworkCore.Database.Command", LogLevel.Warning);
 
-var ownerToken = new OwnerToken(options.OwnerToken);
-builder.Services.AddSingleton(options);
-builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.AddSingleton(ownerToken);
-builder.Services.AddSingleton(services =>
-    new BrowserSessions(ownerToken.Key, services.GetRequiredService<TimeProvider>()));
+builder.Services.AddCodingAssistant(options);
 
 var app = builder.Build();
+await app.InitializeCodingAssistantAsync(CancellationToken.None);
+
 app.UseCodingAssistantSecurity();
 
 var api = app.MapGroup("/api").WithErrorMapping();
 app.MapSystemEndpoints(api);
+api.MapActivityEndpoints();
+app.MapHub<ActivityHub>(ActivityHub.Path, hub => hub.Transports = HttpTransportType.LongPolling);
+app.MapOpenApi("/api/openapi/{documentName}.json");
 
-app.Run();
+await app.RunAsync();
 
 /// <summary>Entry point; public so integration tests can host the app.</summary>
 public partial class Program;

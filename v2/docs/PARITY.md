@@ -6,11 +6,11 @@ Total: 124 endpoints. Unmapped: 0.
 
 | Slice | Module | Method | v1 route | v2 route | Status |
 |---|---|---|---|---|---|
-| V0 | Host | POST | `/api/local-session` |  | Not started |
-| V0 | Host | HUB | `/api/progress` |  | Not started |
-| V0 | Host | GET | `/api/status` |  | Not started |
-| V0 | Host | GET | `/api/studio/http-activity` |  | Not started |
-| V0 | Host | GET | `/healthz` |  | Not started |
+| V0 | Host | POST | `/api/local-session` | `/api/local-session` | Ported |
+| V0 | Host | HUB | `/api/progress` | `/api/activity-hub` + `GET /api/projects/{projectId}/activity` | Replaced (one project activity stream with sequence replay) |
+| V0 | Host | GET | `/api/status` | `/api/status` | Ported (payload redesigned: product, generation, localOnly, executionEnabled) |
+| V0 | Host | GET | `/api/studio/http-activity` |  | Not started (moved to V1 with the Activity module) |
+| V0 | Host | GET | `/healthz` | `/healthz` | Ported |
 | V1 | Inference | GET | `/api/inference-capacity` |  | Not started |
 | V1 | Inference | GET | `/api/models` |  | Not started |
 | V1 | Inference | GET | `/api/tasks/{id}/agent-models` |  | Not started |

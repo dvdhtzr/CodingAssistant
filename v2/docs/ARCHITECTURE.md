@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Proposed**, awaiting owner approval of this document |
+| Status | **Approved** by the owner, 2026-12-02 |
 | Date | 2026-12-02 |
 | Branch | `rewrite/v2` (long-lived; merged into `main` only at cutover, with explicit owner authorization) |
 | Supersedes | The *code* structure of `src/CodingAssistant.Api` and `src/CodingAssistant.Web`. It does **not** supersede the product architecture, roadmap, milestone definitions or security gates (see "What does not change"). |
@@ -81,7 +81,8 @@ v2/
     CodingAssistant.Web/             React app (moved and restructured in slice V9)
   tests/
     CodingAssistant.Domain.Tests/        fast unit tests (state machines, hashing, parsers, policies)
-    CodingAssistant.Application.Tests/   use cases against in-memory fakes and SQLite in-memory
+    CodingAssistant.Application.Tests/   use cases and the job runner against in-memory fakes
+    CodingAssistant.Infrastructure.Tests/ EF Core against real SQLite files: migrations, cascades, storage safety
     CodingAssistant.Host.Tests/          HTTP integration via WebApplicationFactory, temp SQLite
     CodingAssistant.Architecture.Tests/  dependency rules, endpoint-auth coverage, size budgets
   docs/
@@ -160,14 +161,14 @@ Every project is organised into the same module namespaces. A module owns its ta
 - **Overlap with AET stabilization:** this subsumes R1's shared response runner (#241). R1's final behaviour is ported in V8.
 
 ### 6.7 Events and live UI
-- **Outbox.** State changes append rows to `activity_events` in the **same transaction**, with a per-project sequence number.
-- **Delivery.** `EventPublisher`, a hosted service, pushes new rows to a SignalR group per project. The client reconciles by sequence and refetches any gap. SignalR is a hint; SQLite is the truth.
+- **Outbox.** State changes append rows to `activity_events` in the **same transaction**. The sequence is a global, strictly increasing `AUTOINCREMENT` value; a client reads its project's events after the last sequence it saw.
+- **Delivery.** After the transaction commits, the writer calls `IActivityNotifier`, which sends a hint with the project ID to the project's SignalR group. The client then reads by sequence. If a hint is lost (for example, the process stops between commit and send), the client's next read or reconnect recovers it. SignalR is a hint; SQLite is the truth. (Implemented in V0. This replaces the separate polling publisher first proposed here, which would add nothing given the hint-only semantics.)
 - **No polling.** The UI subscribes once per project and invalidates queries on events. Remaining polling is limited to documented cases.
 
 ### 6.8 HTTP API
 - **Endpoint modules.** Each module exposes `MapXxxEndpoints()`, and handlers only bind input, call a use case and return the result.
 - **Routes.** Routes may be redesigned. PARITY.md maps every v1 route to its v2 route.
-- **Typed client.** An OpenAPI document is generated at build time, and TypeScript types are generated from it, so the UI can no longer drift from the API.
+- **Typed client.** The API serves its OpenAPI document at `/api/openapi/v1.json` (authenticated; V0). In V9, the document is generated at build time and TypeScript types are generated from it, so the UI can no longer drift from the API.
 - **Authentication.** The middleware is ported as-is. An architecture test asserts that every `/api` route except the browser-session bootstrap requires it.
 
 ### 6.9 Configuration, logging, time
