@@ -74,6 +74,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<M1RunEvent> M1RunEvents => Set<M1RunEvent>();
 
+    public DbSet<SourceSmokeReceipt> SourceSmokeReceipts => Set<SourceSmokeReceipt>();
+
     public DbSet<Domain.Atlas.AtlasImport> AtlasImports => Set<Domain.Atlas.AtlasImport>();
 
     public DbSet<Domain.Atlas.AtlasImportFile> AtlasImportFiles => Set<Domain.Atlas.AtlasImportFile>();

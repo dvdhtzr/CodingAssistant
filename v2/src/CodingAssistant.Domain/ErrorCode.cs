@@ -95,6 +95,8 @@ public sealed record ErrorCode(string Code, ErrorCategory Category)
     public static readonly ErrorCode ResumeNotAvailable = new("RESUME_NOT_AVAILABLE", ErrorCategory.Conflict);
     public static readonly ErrorCode StaleSourceRun = new("STALE_SOURCE_RUN", ErrorCategory.Conflict);
     public static readonly ErrorCode SmokeIsolationAckRequired = new("SMOKE_ISOLATION_ACK_REQUIRED", ErrorCategory.Conflict);
+    public static readonly ErrorCode SmokeBusy = new("SMOKE_BUSY", ErrorCategory.Conflict);
+    public static readonly ErrorCode SmokeEvidenceMismatch = new("SMOKE_EVIDENCE_MISMATCH", ErrorCategory.Conflict);
     public static readonly ErrorCode SourceScopeChanged = new("SOURCE_SCOPE_CHANGED", ErrorCategory.Conflict);
     public static readonly ErrorCode SourceChanged = new("SOURCE_CHANGED", ErrorCategory.Conflict);
     public static readonly ErrorCode EngineeringFailed = new("ENGINEERING_FAILED", ErrorCategory.Internal);

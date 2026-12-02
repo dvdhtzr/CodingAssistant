@@ -2,6 +2,7 @@ using CodingAssistant.Agents;
 using CodingAssistant.Application;
 using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Engineering;
+using CodingAssistant.Application.Execution;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.CodeAtlas;
@@ -79,6 +80,7 @@ public static class CodingAssistantServices
         await app.Services.GetRequiredService<JobRunner>().RecoverAsync(cancellation);
         await app.Services.GetRequiredService<InferenceGate>().RecoverAsync(cancellation);
         await app.Services.GetRequiredService<EngineeringService>().RecoverAsync(cancellation);
+        await app.Services.GetRequiredService<ISourceSmokeEvidenceStore>().RecoverAsync(cancellation);
         await app.Services.GetRequiredService<Application.Drafts.DraftService>().RecoverAsync(cancellation);
     }
 }

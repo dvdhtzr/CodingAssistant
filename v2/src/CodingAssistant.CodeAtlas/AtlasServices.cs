@@ -1,6 +1,7 @@
 using System.Text.Json;
 using CodingAssistant.Application.Atlas;
 using CodingAssistant.Application.Engineering;
+using CodingAssistant.Application.Execution;
 using CodingAssistant.Domain.Engineering;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -65,6 +66,7 @@ public static class AtlasServices
         services.AddSingleton<IAtlasLedger, AtlasLedger>();
         services.AddSingleton<IAtlasInspector, AtlasInspector>();
         services.AddSingleton<IAtlasImportBuilder, AtlasImportBuilder>();
+        services.AddSingleton<ISourceSmokeScopeInspector, SourceSmokeScopeInspector>();
         return services;
     }
 }
