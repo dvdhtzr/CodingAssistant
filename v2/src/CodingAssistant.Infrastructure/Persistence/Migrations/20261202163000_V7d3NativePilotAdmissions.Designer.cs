@@ -1569,6 +1569,18 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("descriptor_sha256");
 
+                    b.Property<string>("HistoricalBindingSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("historical_binding_sha256");
+
+                    b.Property<string>("HistoricalEvidenceSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("historical_evidence_sha256");
+
                     b.Property<string>("Id")
                         .HasMaxLength(32)
                         .HasColumnType("TEXT")
@@ -1592,6 +1604,12 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         .HasMaxLength(40)
                         .HasColumnType("TEXT")
                         .HasColumnName("state");
+
+                    b.Property<string>("TransportJson")
+                        .IsRequired()
+                        .HasMaxLength(16000)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("transport_json");
 
                     b.Property<string>("TransportSha256")
                         .IsRequired()
@@ -1620,6 +1638,7 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
 
                     b.ToTable("native_pilot_admissions", null, t =>
                         {
+                            t.HasCheckConstraint("ck_native_pilot_admissions_transport_json", "length(transport_json) BETWEEN 2 AND 16000");
                             t.HasCheckConstraint("ck_native_pilot_admissions_state", "state IN ('Prepared','Revoked','Interrupted')");
                         });
                 });
