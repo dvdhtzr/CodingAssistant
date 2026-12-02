@@ -23,6 +23,18 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("sequence");
 
+                    b.Property<string>("Actor")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("actor");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("category");
+
                     b.Property<string>("CreatedUtc")
                         .IsRequired()
                         .HasColumnType("TEXT")
@@ -33,6 +45,17 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("TEXT")
                         .HasColumnName("kind");
+
+                    b.Property<string>("Model")
+                        .HasMaxLength(160)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("model");
+
+                    b.Property<string>("Origin")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("origin");
 
                     b.Property<string>("PayloadJson")
                         .IsRequired()
@@ -46,12 +69,143 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("project_id");
 
+                    b.Property<string>("ReferenceId")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("reference_id");
+
+                    b.Property<long?>("ReferenceSequence")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("reference_sequence");
+
+                    b.Property<string>("ReferenceType")
+                        .HasMaxLength(60)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("reference_type");
+
+                    b.Property<string>("SourceSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("source_sha256");
+
+                    b.Property<string>("ToActor")
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("to_actor");
+
                     b.HasKey("Sequence");
 
                     b.HasIndex("ProjectId", "Sequence")
                         .HasDatabaseName("ix_activity_project_sequence");
 
-                    b.ToTable("activity_events", (string)null);
+                    b.ToTable("activity_events", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_activity_events_actor", "actor IN ('Host','HumanOwner','ProductOwner','SolutionArchitect','TechnicalLead','SoftwareEngineer','LeadSoftwareEngineer','QaEngineer')");
+
+                            t.HasCheckConstraint("ck_activity_events_category", "category IN ('Team','Engineering','Diagnostics','System')");
+
+                            t.HasCheckConstraint("ck_activity_events_origin", "origin IN ('HostObservation','AgentProposal')");
+
+                            t.HasCheckConstraint("ck_activity_events_to_actor", "to_actor IS NULL OR to_actor IN ('Host','HumanOwner','ProductOwner','SolutionArchitect','TechnicalLead','SoftwareEngineer','LeadSoftwareEngineer','QaEngineer')");
+                        });
+                });
+
+            modelBuilder.Entity("CodingAssistant.Domain.Inference.AgentRoleModel", b =>
+                {
+                    b.Property<string>("ProjectId")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("project_id");
+
+                    b.Property<string>("Role")
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("role");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("model");
+
+                    b.Property<string>("UpdatedUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("updated_utc");
+
+                    b.HasKey("ProjectId", "Role");
+
+                    b.ToTable("agent_role_models", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_agent_role_models_role", "role IN ('ProductOwner','SolutionArchitect','TechnicalLead','SoftwareEngineer','LeadSoftwareEngineer','QaEngineer')");
+                        });
+                });
+
+            modelBuilder.Entity("CodingAssistant.Domain.Inference.InferenceLease", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<string>("FinishedUtc")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("finished_utc");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("model");
+
+                    b.Property<string>("ProjectId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("project_id");
+
+                    b.Property<string>("ReferenceId")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("reference_id");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("role");
+
+                    b.Property<string>("SourceSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("source_sha256");
+
+                    b.Property<string>("StartedUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("started_utc");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("state");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("State")
+                        .HasDatabaseName("ix_inference_leases_state");
+
+                    b.HasIndex("ProjectId", "StartedUtc")
+                        .HasDatabaseName("ix_inference_leases_project_started");
+
+                    b.ToTable("inference_leases", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_inference_leases_role", "role IN ('ProductOwner','SolutionArchitect','TechnicalLead','SoftwareEngineer','LeadSoftwareEngineer','QaEngineer')");
+
+                            t.HasCheckConstraint("ck_inference_leases_state", "state IN ('Active','ResponseAccepted','Stopped','Cancelled','Interrupted')");
+                        });
                 });
 
             modelBuilder.Entity("CodingAssistant.Domain.Jobs.Job", b =>
@@ -138,9 +292,15 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("Objective")
                         .IsRequired()
-                        .HasMaxLength(8000)
+                        .HasMaxLength(4000)
                         .HasColumnType("TEXT")
                         .HasColumnName("objective");
+
+                    b.Property<string>("RequestId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("request_id");
 
                     b.Property<int>("Revision")
                         .IsConcurrencyToken()
@@ -149,16 +309,38 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("Title")
                         .IsRequired()
-                        .HasMaxLength(200)
+                        .HasMaxLength(140)
                         .HasColumnType("TEXT")
                         .HasColumnName("title");
 
                     b.HasKey("Id");
 
+                    b.HasIndex("RequestId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_projects_request_id");
+
                     b.ToTable("projects", (string)null);
                 });
 
             modelBuilder.Entity("CodingAssistant.Domain.Activity.ActivityEvent", b =>
+                {
+                    b.HasOne("CodingAssistant.Domain.Projects.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CodingAssistant.Domain.Inference.AgentRoleModel", b =>
+                {
+                    b.HasOne("CodingAssistant.Domain.Projects.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CodingAssistant.Domain.Inference.InferenceLease", b =>
                 {
                     b.HasOne("CodingAssistant.Domain.Projects.Project", null)
                         .WithMany()

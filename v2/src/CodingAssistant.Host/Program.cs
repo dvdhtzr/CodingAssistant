@@ -8,8 +8,8 @@ using Microsoft.AspNetCore.Http.Connections;
 
 var builder = WebApplication.CreateBuilder(args);
 
-var options = builder.Configuration.GetSection(CodingAssistantOptions.Section).Get<CodingAssistantOptions>()
-    ?? new CodingAssistantOptions();
+var options = (builder.Configuration.GetSection(CodingAssistantOptions.Section).Get<CodingAssistantOptions>()
+    ?? new CodingAssistantOptions()).ResolveOwnerToken();
 var problems = options.Validate();
 if (problems.Count > 0)
 {
@@ -34,9 +34,12 @@ var app = builder.Build();
 await app.InitializeCodingAssistantAsync(CancellationToken.None);
 
 app.UseCodingAssistantSecurity();
+app.UseHttpActivityLedger();
 
 var api = app.MapGroup("/api").WithErrorMapping();
 app.MapSystemEndpoints(api);
+api.MapProjectEndpoints();
+api.MapInferenceEndpoints();
 api.MapActivityEndpoints();
 app.MapHub<ActivityHub>(ActivityHub.Path, hub => hub.Transports = HttpTransportType.LongPolling);
 app.MapOpenApi("/api/openapi/{documentName}.json");

@@ -1,0 +1,162 @@
+using CodingAssistant.Application.Activity;
+using CodingAssistant.Domain;
+using CodingAssistant.Domain.Activity;
+using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Inference;
+using CodingAssistant.Domain.Primitives;
+using Microsoft.Extensions.Logging;
+
+namespace CodingAssistant.Application.Inference;
+
+/// <summary>What a local model request is for. Supplied by the host, never by a model.</summary>
+public sealed record InferenceRequest(ProjectId ProjectId, AgentRole Role, string ReferenceId, string? SourceSha256,
+    string Model);
+
+/// <summary>
+/// Admission for every local model request (replaces v1's ambient <c>EngineeringProviderActivity</c>).
+/// The caller gets a scheduler slot and a durable lease, and each step is recorded as activity:
+/// queued, started, then accepted, stopped or cancelled. The gate records only lifecycle facts;
+/// prompts and responses never pass through it.
+/// </summary>
+public sealed partial class InferenceGate(
+    InferenceScheduler scheduler,
+    IInferenceLeaseStore leases,
+    IActivityWriter activity,
+    IActivityNotifier notifier,
+    TimeProvider clock,
+    ILogger<InferenceGate> logger)
+{
+    public async Task<InferenceSession> BeginAsync(InferenceRequest request, CancellationToken cancellation)
+    {
+        ModelName.Require(request.Model);
+        var slot = await scheduler.AcquireAsync(cancellation, onQueued: () => RecordQueuedAsync(request));
+        try
+        {
+            var lease = InferenceLease.Start(request.ProjectId, request.Role, request.ReferenceId, request.SourceSha256,
+                request.Model, clock.GetUtcNow());
+            await leases.StartAsync(lease, Event(lease, "OllamaRequestStarted"), cancellation);
+            await NotifyAsync(lease.ProjectId);
+            return new InferenceSession(this, lease, slot, cancellation);
+        }
+        catch
+        {
+            slot.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>Marks leases left active by a previous process as Interrupted. Call at startup.</summary>
+    public async Task RecoverAsync(CancellationToken cancellation)
+    {
+        var interrupted = await leases.InterruptActiveAsync(clock.GetUtcNow(), cancellation);
+        foreach (var project in interrupted.Select(l => l.ProjectId).Distinct())
+        {
+            await NotifyAsync(project);
+        }
+    }
+
+    internal async Task<bool> FinishAsync(InferenceLease lease, InferenceLeaseState state, string kind)
+    {
+        lease.Finish(state, clock.GetUtcNow());
+        var finished = await leases.FinishAsync(lease, Event(lease, kind), CancellationToken.None);
+        await NotifyAsync(lease.ProjectId);
+        return finished;
+    }
+
+    internal void LogFinishFailed(Exception exception, InferenceLease lease) => LogFinishFailedCore(exception, lease.Id);
+
+    private async Task RecordQueuedAsync(InferenceRequest request)
+    {
+        await activity.AppendAsync(ActivityEvent.Create(request.ProjectId, "OllamaRequestQueued", clock.GetUtcNow(),
+            new ActivityDetails(ActivityActors.From(request.Role), ReferenceType: "OllamaQueue",
+                ReferenceId: request.ReferenceId, SourceSha256: request.SourceSha256, Model: request.Model)),
+            CancellationToken.None);
+        await NotifyAsync(request.ProjectId);
+    }
+
+    private ActivityEvent Event(InferenceLease lease, string kind) =>
+        ActivityEvent.Create(lease.ProjectId, kind, clock.GetUtcNow(), new ActivityDetails(
+            ActivityActors.From(lease.Role), ReferenceType: "OllamaRequest", ReferenceId: lease.Id,
+            SourceSha256: lease.SourceSha256, Model: lease.Model));
+
+    private async Task NotifyAsync(ProjectId project)
+    {
+        try
+        {
+            await notifier.NotifyAsync(project, CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            LogNotifyFailed(exception, project.Value);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Inference lease {LeaseId} could not be finished")]
+    private partial void LogFinishFailedCore(Exception exception, string leaseId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Activity notification failed for project {ProjectId}")]
+    private partial void LogNotifyFailed(Exception exception, string projectId);
+}
+
+/// <summary>
+/// One admitted model request. Call <see cref="CompleteAsync"/> when the caller accepts the
+/// response; disposing without completing records it as stopped, or cancelled if the request
+/// was cancelled. Disposing always releases the scheduler slot.
+/// </summary>
+public sealed class InferenceSession : IAsyncDisposable
+{
+    private readonly InferenceGate _gate;
+    private readonly IDisposable _slot;
+    private readonly CancellationToken _cancellation;
+    private int _finished;
+
+    internal InferenceSession(InferenceGate gate, InferenceLease lease, IDisposable slot, CancellationToken cancellation)
+    {
+        _gate = gate;
+        Lease = lease;
+        _slot = slot;
+        _cancellation = cancellation;
+    }
+
+    public InferenceLease Lease { get; }
+
+    /// <summary>
+    /// Records that the transport returned a response the caller accepted. Throws
+    /// <see cref="ErrorCode.InferenceLeaseInterrupted"/> if the lease was interrupted meanwhile.
+    /// </summary>
+    public async Task CompleteAsync()
+    {
+        if (Interlocked.Exchange(ref _finished, 1) != 0)
+        {
+            return;
+        }
+
+        if (!await _gate.FinishAsync(Lease, InferenceLeaseState.ResponseAccepted, "OllamaResponseAccepted"))
+        {
+            throw new DomainException(ErrorCode.InferenceLeaseInterrupted);
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (Interlocked.Exchange(ref _finished, 1) == 0)
+            {
+                var cancelled = _cancellation.IsCancellationRequested;
+                await _gate.FinishAsync(Lease,
+                    cancelled ? InferenceLeaseState.Cancelled : InferenceLeaseState.Stopped,
+                    cancelled ? "OllamaRequestCancelled" : "OllamaRequestStopped");
+            }
+        }
+        catch (Exception exception)
+        {
+            // Never mask the caller's original failure; restart recovery keeps the lease honest.
+            _gate.LogFinishFailed(exception, Lease);
+        }
+        finally
+        {
+            _slot.Dispose();
+        }
+    }
+}

@@ -29,8 +29,8 @@ public sealed class ActivityTests(TestHost host) : IClassFixture<TestHost>
 
         Assert.Equal(JobState.Succeeded, finished.State);
         var kinds = page.GetProperty("events").EnumerateArray().Select(e => e.GetProperty("kind").GetString());
-        Assert.Equal(["job.queued", "job.running", "job.succeeded"], kinds);
-        var jobId = page.GetProperty("events")[0].GetProperty("payload").GetProperty("jobId").GetString();
+        Assert.Equal(["JobQueued", "JobRunning", "JobSucceeded"], kinds);
+        var jobId = page.GetProperty("events")[0].GetProperty("referenceId").GetString();
         Assert.Equal(id.Value, jobId);
     }
 

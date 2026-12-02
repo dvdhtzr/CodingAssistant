@@ -5,7 +5,7 @@ v2 lives in `v2/` on `main` (since 2026-12-02; started from `a42ea0b`). Design: 
 | Slice | Status | PR | Ported smoke checks | Notes |
 |---|---|---|---|---|
 | V0 Foundation | Done; owner-host tests green (2026-12-02) | merged to `main` with this change | — | 87 tests; see "V0 checklist" |
-| V1 Projects, Inference, Activity | Not started | | | |
+| V1 Projects, Inference, Activity | Done (awaiting owner-host check) | this PR | — | 166 tests; see "V1 summary"; 15 of 124 endpoints ported or replaced |
 | V2 Discovery | Not started | | | |
 | V3 Architecture & Planning | Not started | | | |
 | V4 Delegation | Not started | | | |
@@ -34,6 +34,16 @@ v1 smoke checks to port: Phase 2 acceptance 810, M2 control plane 443, Code Atla
 **Measured (Linux, SDK 10.0.115):** clean build including restore 12 s, no-op build 1 s, full test run 4 s, `dotnet format` clean. The real host was started on `127.0.0.1:5099` and probed with curl (401 without a token, data with one, `700` data directory, `600` database file, no token in the output).
 
 **Owner host:** `dotnet test --solution CodingAssistant.slnx` reported green on Windows (2026-12-02).
+
+## V1 summary
+
+- **Projects:** create (idempotent per request ID, v1 text rules), list, get, delete (refused while a job is unfinished; cascades). Routes moved from `/api/tasks` to `/api/projects`.
+- **Inference:** model-name rules; Ollama catalog (fixed loopback address, ported from v1); configurable model defaults (`CodingAssistant:Models`); per-role model choice; inference scheduler as an options-configured singleton (`CodingAssistant:InferenceCapacity`); inference leases with an `InferenceGate`, which replaces v1's ambient `EngineeringProviderActivity` with an explicit session (queued, started, accepted, stopped or cancelled, plus restart recovery).
+- **Activity:** events gained typed columns (category, origin, actor, reference, source hash, model). All 72 v1 kinds and labels were carried over unchanged, plus 7 job kinds. The feed has a category filter. The HTTP activity feed is ported.
+- **Windows owner token:** stored with DPAPI in the v2 data directory with v2-specific entropy, so it is separate from v1's.
+- **Migration `V1ProjectsInferenceActivity`:** includes a hand-written data fix-up for V0 rows. An upgrade test builds a V0-shaped database and migrates it; with the fix-up removed, that test fails with a unique-index error.
+- **Moved to the slices that write the data** (recorded in PARITY): agent handoffs → V2, engineering messages and inference digest observations → V5, agent communications → V8.
+- **Tests:** 166 (Domain 55, Application 40, Infrastructure 25, Host 36 with 1 Windows-only skip, Architecture 10). The Host suite was repeated 5× with no failures. The real host was probed with curl.
 
 ## v1 changes to port
 

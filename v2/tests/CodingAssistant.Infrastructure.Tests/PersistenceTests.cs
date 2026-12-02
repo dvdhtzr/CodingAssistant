@@ -1,5 +1,8 @@
 using CodingAssistant.Domain.Activity;
+using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Jobs;
+using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Projects;
 using CodingAssistant.Infrastructure.Persistence;
 using Microsoft.Data.Sqlite;
@@ -128,7 +131,7 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
     public async Task Foreign_keys_are_enforced()
     {
         await using var context = await db.Contexts.CreateDbContextAsync(Token);
-        context.ActivityEvents.Add(ActivityEvent.Create(Domain.Primitives.ProjectId.New(), "orphan", "{}", DateTimeOffset.UtcNow));
+        context.ActivityEvents.Add(ActivityEvent.Create(ProjectId.New(), "JobQueued", DateTimeOffset.UtcNow));
 
         await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync(Token));
     }
@@ -150,15 +153,18 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
     public async Task Deleting_a_project_leaves_no_rows_behind_and_keeps_other_projects()
     {
         var now = DateTimeOffset.UtcNow;
-        var doomed = Project.Create("Doomed", "objective", now);
-        var kept = Project.Create("Kept", "objective", now);
+        var doomed = Project.Create(HexId.New(), "Doomed", "objective", now);
+        var kept = Project.Create(HexId.New(), "Kept", "objective", now);
         await using (var context = await db.Contexts.CreateDbContextAsync(Token))
         {
             context.Projects.AddRange(doomed, kept);
             foreach (var project in new[] { doomed, kept })
             {
                 context.Jobs.Add(Job.Create("k", project.Id, "{}", null, 1, now));
-                context.ActivityEvents.Add(ActivityEvent.Create(project.Id, "job.queued", "{}", now));
+                context.ActivityEvents.Add(ActivityEvent.Create(project.Id, "JobQueued", now));
+                context.AgentRoleModels.Add(AgentRoleModel.Choose(project.Id, AgentRole.TechnicalLead, "qwen2.5-coder:14b", now));
+                context.InferenceLeases.Add(InferenceLease.Start(project.Id, AgentRole.TechnicalLead, "ref", null,
+                    "qwen2.5-coder:14b", now));
             }
 
             await context.SaveChangesAsync(Token);
@@ -233,24 +239,25 @@ public sealed class JobStoreTests(TestDatabase db) : IClassFixture<TestDatabase>
     [Fact]
     public async Task Activity_is_read_in_sequence_order_after_a_cursor()
     {
-        var project = Project.Create("Activity", "objective", DateTimeOffset.UtcNow);
+        var project = Project.Create(HexId.New(), "Activity", "objective", DateTimeOffset.UtcNow);
         await using (var context = await db.Contexts.CreateDbContextAsync(Token))
         {
             context.Projects.Add(project);
             for (var i = 0; i < 5; i++)
             {
-                context.ActivityEvents.Add(ActivityEvent.Create(project.Id, "e" + i, "{}", DateTimeOffset.UtcNow));
+                context.ActivityEvents.Add(ActivityEvent.Create(project.Id, "JobQueued", DateTimeOffset.UtcNow,
+                    new ActivityDetails(ReferenceId: "e" + i)));
             }
 
             await context.SaveChangesAsync(Token);
         }
 
         var reader = db.Get<Application.Activity.IActivityReader>();
-        var all = await reader.ReadAfterAsync(project.Id, 0, 100, Token);
-        var rest = await reader.ReadAfterAsync(project.Id, all[1].Sequence, 100, Token);
+        var all = await reader.ReadAfterAsync(project.Id, 0, 100, null, Token);
+        var rest = await reader.ReadAfterAsync(project.Id, all[1].Sequence, 100, null, Token);
 
-        Assert.Equal(["e0", "e1", "e2", "e3", "e4"], all.Select(e => e.Kind));
-        Assert.Equal(["e2", "e3", "e4"], rest.Select(e => e.Kind));
+        Assert.Equal(["e0", "e1", "e2", "e3", "e4"], all.Select(e => e.ReferenceId));
+        Assert.Equal(["e2", "e3", "e4"], rest.Select(e => e.ReferenceId));
         Assert.True(all.Zip(all.Skip(1)).All(pair => pair.First.Sequence < pair.Second.Sequence));
     }
 

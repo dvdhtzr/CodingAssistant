@@ -40,6 +40,13 @@ internal sealed class EfJobStore(IDbContextFactory<AppDbContext> contexts) : IJo
         await context.SaveChangesAsync(cancellation);
     }
 
+    public async Task<bool> HasUnfinishedAsync(ProjectId projectId, CancellationToken cancellation)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        return await context.Jobs.AnyAsync(j => j.ProjectId == projectId &&
+            (j.State == JobState.Queued || j.State == JobState.Admitted || j.State == JobState.Running), cancellation);
+    }
+
     public async Task<int> InterruptUnfinishedAsync(DateTimeOffset now, CancellationToken cancellation)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellation);
@@ -53,22 +60,5 @@ internal sealed class EfJobStore(IDbContextFactory<AppDbContext> contexts) : IJo
 
         await context.SaveChangesAsync(cancellation);
         return unfinished.Count;
-    }
-}
-
-/// <summary>Owner of reads from the <c>activity_events</c> table.</summary>
-internal sealed class EfActivityReader(IDbContextFactory<AppDbContext> contexts) : IActivityReader
-{
-    public const int MaxPage = 500;
-
-    public async Task<IReadOnlyList<ActivityEvent>> ReadAfterAsync(ProjectId projectId, long afterSequence, int limit,
-        CancellationToken cancellation)
-    {
-        await using var context = await contexts.CreateDbContextAsync(cancellation);
-        return await context.ActivityEvents.AsNoTracking()
-            .Where(e => e.ProjectId == projectId && e.Sequence > afterSequence)
-            .OrderBy(e => e.Sequence)
-            .Take(Math.Clamp(limit, 1, MaxPage))
-            .ToListAsync(cancellation);
     }
 }

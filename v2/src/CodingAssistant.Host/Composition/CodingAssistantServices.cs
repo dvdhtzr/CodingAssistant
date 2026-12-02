@@ -1,10 +1,13 @@
+using CodingAssistant.Application;
 using CodingAssistant.Application.Activity;
+using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Host.Activity;
 using CodingAssistant.Host.Configuration;
 using CodingAssistant.Host.Security;
 using CodingAssistant.Infrastructure;
 using CodingAssistant.Infrastructure.Persistence;
+using CodingAssistant.Infrastructure.Storage;
 using Microsoft.EntityFrameworkCore;
 
 namespace CodingAssistant.Host.Composition;
@@ -12,6 +15,21 @@ namespace CodingAssistant.Host.Composition;
 /// <summary>The composition root: every v2 service is registered here, once.</summary>
 public static class CodingAssistantServices
 {
+    /// <summary>
+    /// On Windows, an empty owner token means "use the DPAPI-protected token in the data directory",
+    /// created on first start (as in v1). Elsewhere the token must be configured explicitly.
+    /// </summary>
+    public static CodingAssistantOptions ResolveOwnerToken(this CodingAssistantOptions options)
+    {
+        if (string.IsNullOrEmpty(options.OwnerToken) && OperatingSystem.IsWindows() &&
+            !string.IsNullOrWhiteSpace(options.DataDirectory))
+        {
+            options.OwnerToken = WindowsOwnerTokenStore.GetOrCreate(options.DataDirectory);
+        }
+
+        return options;
+    }
+
     public static IServiceCollection AddCodingAssistant(this IServiceCollection services, CodingAssistantOptions options)
     {
         var ownerToken = new OwnerToken(options.OwnerToken);
@@ -19,12 +37,11 @@ public static class CodingAssistantServices
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton(ownerToken);
         services.AddSingleton(provider => new BrowserSessions(ownerToken.Key, provider.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<HttpActivityLedger>();
 
         services.AddInfrastructure(options.DataDirectory);
-
-        services.AddSingleton(new JobRunnerOptions());
-        services.AddSingleton<JobRunner>();
-        services.AddSingleton<IJobQueue>(provider => provider.GetRequiredService<JobRunner>());
+        services.AddApplication(options.Models, new InferenceSchedulerOptions { Capacity = options.InferenceCapacity },
+            new JobRunnerOptions());
         services.AddHostedService<JobRunnerService>();
 
         services.AddSingleton<IActivityNotifier, SignalRActivityNotifier>();
@@ -40,8 +57,9 @@ public static class CodingAssistantServices
     }
 
     /// <summary>
-    /// Prepares private storage, applies migrations and marks interrupted jobs. Runs before the
-    /// listener opens, so unsafe storage or a failed migration stops startup.
+    /// Prepares private storage, applies migrations, and marks jobs and inference leases left
+    /// unfinished by a previous process as Interrupted. Runs before the listener opens, so unsafe
+    /// storage or a failed migration stops startup.
     /// </summary>
     public static async Task InitializeCodingAssistantAsync(this WebApplication app, CancellationToken cancellation)
     {
@@ -54,6 +72,7 @@ public static class CodingAssistantServices
         }
 
         await app.Services.GetRequiredService<JobRunner>().RecoverAsync(cancellation);
+        await app.Services.GetRequiredService<InferenceGate>().RecoverAsync(cancellation);
     }
 }
 

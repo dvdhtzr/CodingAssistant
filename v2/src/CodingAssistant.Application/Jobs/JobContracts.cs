@@ -66,6 +66,9 @@ public interface IJobStore
     /// <summary>Persists a state change and, when given, its activity event atomically.</summary>
     Task SaveAsync(Job job, ActivityEvent? activity, CancellationToken cancellation);
 
+    /// <summary>True if the project has a Queued, Admitted or Running job.</summary>
+    Task<bool> HasUnfinishedAsync(ProjectId projectId, CancellationToken cancellation);
+
     /// <summary>Marks every Queued, Admitted or Running job Interrupted. Called once at startup.</summary>
     Task<int> InterruptUnfinishedAsync(DateTimeOffset now, CancellationToken cancellation);
 }

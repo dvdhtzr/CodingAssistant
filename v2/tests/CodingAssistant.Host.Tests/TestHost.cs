@@ -1,6 +1,10 @@
 using System.Collections.Concurrent;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
+using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Projects;
 using CodingAssistant.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Hosting;
@@ -23,14 +27,24 @@ public sealed class TestHost : WebApplicationFactory<Program>
     private readonly string _dataDirectory =
         Path.Combine(Path.GetTempPath(), "ca-v2-test-" + Guid.NewGuid().ToString("N"));
 
+    /// <summary>Models the fake local catalog reports as installed.</summary>
+    public static readonly string[] InstalledModels = ["qwen2.5-coder:14b", "qwen3-coder:30b", "small:3b"];
+
     public CapturedLogs Logs { get; } = new();
+
+    public BlockingJobHandler Blocking { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("CodingAssistant:OwnerToken", OwnerToken);
         builder.UseSetting("CodingAssistant:DataDirectory", _dataDirectory);
         builder.ConfigureLogging(logging => logging.AddProvider(Logs).SetMinimumLevel(LogLevel.Trace));
-        builder.ConfigureTestServices(services => services.AddSingleton<IJobHandler, EchoJobHandler>());
+        builder.ConfigureTestServices(services =>
+        {
+            services.AddSingleton<IJobHandler, EchoJobHandler>();
+            services.AddSingleton<IJobHandler>(Blocking);
+            services.AddSingleton<IModelCatalog>(new FixedCatalog(InstalledModels));
+        });
     }
 
     public HttpClient CreateAuthenticatedClient(string token = OwnerToken)
@@ -40,15 +54,16 @@ public sealed class TestHost : WebApplicationFactory<Program>
         return client;
     }
 
-    /// <summary>Inserts a project directly; the project API arrives in slice V1.</summary>
-    public async Task<Project> SeedProjectAsync()
+    /// <summary>Creates a project through the API.</summary>
+    public async Task<Project> SeedProjectAsync(string title = "Test project")
     {
-        var project = Project.Create("Test project", "Test objective", DateTimeOffset.UtcNow);
+        var response = await CreateAuthenticatedClient().PostAsJsonAsync("/api/projects",
+            new { requestId = HexId.New(), title, objective = "Test objective" });
+        response.EnsureSuccessStatusCode();
+        var id = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString();
         var contexts = Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
         await using var context = await contexts.CreateDbContextAsync();
-        context.Projects.Add(project);
-        await context.SaveChangesAsync();
-        return project;
+        return await context.Projects.AsNoTracking().SingleAsync(p => p.Id == new ProjectId(id!));
     }
 
     protected override void Dispose(bool disposing)
@@ -76,6 +91,38 @@ internal sealed class EchoJobHandler : IJobHandler
 }
 
 internal sealed record EchoPayload(bool Throw);
+
+/// <summary>Holds its job running until released, so tests can observe a busy project.</summary>
+public sealed class BlockingJobHandler : IJobHandler
+{
+    public const string Kind = "test.block";
+
+    private TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public TaskCompletionSource Started { get; private set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    string IJobHandler.Kind => Kind;
+
+    public async Task<JobOutcome> RunAsync(JobContext job, CancellationToken cancellation)
+    {
+        Started.TrySetResult();
+        await _release.Task.WaitAsync(cancellation);
+        return JobOutcome.Success;
+    }
+
+    public void Release()
+    {
+        _release.TrySetResult();
+        _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+}
+
+internal sealed class FixedCatalog(string[] installed) : IModelCatalog
+{
+    public Task<IReadOnlyList<string>> ListAsync(CancellationToken cancellation) =>
+        Task.FromResult<IReadOnlyList<string>>(installed);
+}
 
 /// <summary>Captures every log message and exception text written by the host.</summary>
 public sealed class CapturedLogs : ILoggerProvider

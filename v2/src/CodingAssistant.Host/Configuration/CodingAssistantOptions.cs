@@ -1,3 +1,6 @@
+using CodingAssistant.Application.Inference;
+using CodingAssistant.Domain.Inference;
+
 namespace CodingAssistant.Host.Configuration;
 
 /// <summary>
@@ -11,7 +14,10 @@ public sealed class CodingAssistantOptions
     /// <summary>v1 listens on 5098; v2 defaults to 5099 so both can run side by side.</summary>
     public const int DefaultPort = 5099;
 
-    /// <summary>64 lowercase hex characters. Never logged or returned.</summary>
+    /// <summary>
+    /// 64 lowercase hex characters. Never logged or returned. On Windows, leave it empty to use the
+    /// DPAPI-protected token in the data directory (created on first start).
+    /// </summary>
     public string OwnerToken { get; set; } = "";
 
     public int Port { get; set; } = DefaultPort;
@@ -19,6 +25,12 @@ public sealed class CodingAssistantOptions
     /// <summary>Private data directory. v2 never opens the v1 database.</summary>
     public string DataDirectory { get; set; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodingAssistant", "v2");
+
+    /// <summary>Default model per role; the owner can still choose per project.</summary>
+    public ModelDefaults Models { get; set; } = new();
+
+    /// <summary>Concurrent local inference requests, 1 to 4.</summary>
+    public int InferenceCapacity { get; set; } = 1;
 
     /// <summary>The only address the control plane may bind: IPv4 loopback.</summary>
     public string BindUrl => $"http://127.0.0.1:{Port}";
@@ -35,6 +47,19 @@ public sealed class CodingAssistantOptions
         if (Port is < 1024 or > 65535)
         {
             problems.Add("CodingAssistant:Port must be between 1024 and 65535.");
+        }
+
+        if (InferenceCapacity is < 1 or > 4)
+        {
+            problems.Add("CodingAssistant:InferenceCapacity must be between 1 and 4.");
+        }
+
+        foreach (var (role, model) in new[] { ("Interview", Models.Interview), ("Coder", Models.Coder), ("Reviewer", Models.Reviewer) })
+        {
+            if (!ModelName.IsValidLocal(model))
+            {
+                problems.Add($"CodingAssistant:Models:{role} is not a valid local model name.");
+            }
         }
 
         if (string.IsNullOrWhiteSpace(DataDirectory))

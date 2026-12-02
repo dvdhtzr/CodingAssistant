@@ -1,5 +1,8 @@
 using CodingAssistant.Application.Activity;
+using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
+using CodingAssistant.Application.Projects;
+using CodingAssistant.Infrastructure.Ollama;
 using CodingAssistant.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
@@ -16,7 +19,13 @@ public static class InfrastructureServices
         services.AddSingleton(database);
         services.AddDbContextFactory<AppDbContext>(options => Configure(options, database));
         services.AddSingleton<IJobStore, EfJobStore>();
-        services.AddSingleton<IActivityReader, EfActivityReader>();
+        services.AddSingleton<IProjectStore, EfProjectStore>();
+        services.AddSingleton<EfActivityStore>();
+        services.AddSingleton<IActivityReader>(provider => provider.GetRequiredService<EfActivityStore>());
+        services.AddSingleton<IActivityWriter>(provider => provider.GetRequiredService<EfActivityStore>());
+        services.AddSingleton<IRoleModelStore, EfRoleModelStore>();
+        services.AddSingleton<IInferenceLeaseStore, EfInferenceLeaseStore>();
+        services.AddSingleton<IModelCatalog>(new OllamaModelCatalog());
         return services;
     }
 

@@ -40,6 +40,10 @@ internal sealed class FakeJobStore : IJobStore
         return Task.CompletedTask;
     }
 
+    public Task<bool> HasUnfinishedAsync(ProjectId projectId, CancellationToken cancellation) =>
+        Task.FromResult(_jobs.Values.Any(j => j.ProjectId == projectId &&
+            j.State is JobState.Queued or JobState.Admitted or JobState.Running));
+
     public Task<int> InterruptUnfinishedAsync(DateTimeOffset now, CancellationToken cancellation)
     {
         var count = 0;

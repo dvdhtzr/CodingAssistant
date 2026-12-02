@@ -128,7 +128,15 @@ public sealed partial class JobRunner(
         {
             await foreach (var id in _queue.Reader.ReadAllAsync(stopping))
             {
-                await ProcessAsync(id, stopping);
+                try
+                {
+                    await ProcessAsync(id, stopping);
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException || !stopping.IsCancellationRequested)
+                {
+                    // For example, the job's project was deleted while it ran. Keep the worker alive.
+                    LogProcessFailed(exception, id.Value);
+                }
             }
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested)
@@ -275,9 +283,10 @@ public sealed partial class JobRunner(
 
     private ActivityEvent? Activity(Job job) =>
         job.ProjectId is { } project
-            ? ActivityEvent.Create(project, "job." + job.State.ToString().ToLowerInvariant(),
-                JsonSerializer.Serialize(new { jobId = job.Id.Value, kind = job.Kind, attempt = job.Attempt, errorCode = job.ErrorCode }),
-                clock.GetUtcNow())
+            ? ActivityEvent.Create(project, "Job" + job.State, clock.GetUtcNow(), new ActivityDetails(
+                ReferenceType: "Job",
+                ReferenceId: job.Id.Value,
+                PayloadJson: JsonSerializer.Serialize(new { kind = job.Kind, attempt = job.Attempt, errorCode = job.ErrorCode })))
             : null;
 
     private static JobContext Context(Job job) =>
@@ -288,6 +297,9 @@ public sealed partial class JobRunner(
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Job handler {Kind} failed for job {JobId}")]
     private partial void LogHandlerFailed(Exception exception, string kind, string jobId);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Job {JobId} could not be processed or saved")]
+    private partial void LogProcessFailed(Exception exception, string jobId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Activity notification failed for job {JobId}")]
     private partial void LogNotifyFailed(Exception exception, string jobId);

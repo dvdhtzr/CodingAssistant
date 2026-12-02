@@ -1,0 +1,98 @@
+using CodingAssistant.Application.Inference;
+using CodingAssistant.Domain.Activity;
+using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Inference;
+using CodingAssistant.Domain.Primitives;
+using Microsoft.EntityFrameworkCore;
+
+namespace CodingAssistant.Infrastructure.Persistence;
+
+/// <summary>Owner of the <c>agent_role_models</c> table.</summary>
+internal sealed class EfRoleModelStore(IDbContextFactory<AppDbContext> contexts) : IRoleModelStore
+{
+    public async Task<IReadOnlyList<AgentRoleModel>> ListAsync(ProjectId projectId, CancellationToken cancellation)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        return await context.AgentRoleModels.AsNoTracking().Where(m => m.ProjectId == projectId).ToListAsync(cancellation);
+    }
+
+    public async Task SetAsync(AgentRoleModel choice, CancellationToken cancellation)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        var existing = await context.AgentRoleModels
+            .SingleOrDefaultAsync(m => m.ProjectId == choice.ProjectId && m.Role == choice.Role, cancellation);
+        if (existing is not null)
+        {
+            context.AgentRoleModels.Remove(existing);
+        }
+
+        context.AgentRoleModels.Add(choice);
+        await context.SaveChangesAsync(cancellation);
+    }
+
+    public async Task ClearAsync(ProjectId projectId, AgentRole role, CancellationToken cancellation)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await context.AgentRoleModels.Where(m => m.ProjectId == projectId && m.Role == role).ExecuteDeleteAsync(cancellation);
+    }
+}
+
+/// <summary>Owner of the <c>inference_leases</c> table.</summary>
+internal sealed class EfInferenceLeaseStore(IDbContextFactory<AppDbContext> contexts) : IInferenceLeaseStore
+{
+    public const int MaxPage = 200;
+
+    public async Task StartAsync(InferenceLease lease, ActivityEvent activity, CancellationToken cancellation)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        context.InferenceLeases.Add(lease);
+        context.ActivityEvents.Add(activity);
+        await context.SaveChangesAsync(cancellation);
+    }
+
+    public async Task<bool> FinishAsync(InferenceLease lease, ActivityEvent activity, CancellationToken cancellation)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+        var updated = await context.InferenceLeases
+            .Where(l => l.Id == lease.Id && l.State == InferenceLeaseState.Active)
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(l => l.State, lease.State)
+                .SetProperty(l => l.FinishedUtc, lease.FinishedUtc), cancellation);
+        if (updated != 1)
+        {
+            return false; // Already finished or interrupted: record nothing.
+        }
+
+        context.ActivityEvents.Add(activity);
+        await context.SaveChangesAsync(cancellation);
+        await transaction.CommitAsync(cancellation);
+        return true;
+    }
+
+    public async Task<IReadOnlyList<InferenceLease>> ListAsync(ProjectId projectId, int limit, CancellationToken cancellation)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        return await context.InferenceLeases.AsNoTracking()
+            .Where(l => l.ProjectId == projectId)
+            .OrderByDescending(l => l.StartedUtc).ThenByDescending(l => l.Id)
+            .Take(Math.Clamp(limit, 1, MaxPage))
+            .ToListAsync(cancellation);
+    }
+
+    public async Task<IReadOnlyList<InferenceLease>> InterruptActiveAsync(DateTimeOffset now, CancellationToken cancellation)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        var active = await context.InferenceLeases.Where(l => l.State == InferenceLeaseState.Active).ToListAsync(cancellation);
+        foreach (var lease in active)
+        {
+            lease.Finish(InferenceLeaseState.Interrupted, now);
+            context.ActivityEvents.Add(ActivityEvent.Create(lease.ProjectId, "OllamaRequestInterrupted", now,
+                new ActivityDetails(ActivityActors.From(lease.Role), ReferenceType: "OllamaRequest",
+                    ReferenceId: lease.Id, SourceSha256: lease.SourceSha256, Model: lease.Model)));
+        }
+
+        await context.SaveChangesAsync(cancellation);
+        return active;
+    }
+}
