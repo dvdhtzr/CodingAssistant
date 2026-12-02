@@ -3,6 +3,7 @@
 Read README.md, docs/IMPLEMENTATION_PLAN.md, docs/SECURITY.md, docs/CURRENT_HANDOFF.md and docs/EXECUTION_PROMOTION_REQUIREMENTS.md before changing behavior.
 
 - For Autonomous Engineering Team work, also read [recovered architecture v1.0](docs/AET_ARCHITECTURE_V1.md), [original AET-0–AET-11 roadmap](docs/AET_ROADMAP.md), and [living progress tracker](docs/AET_PROGRESS.md). The original milestone definitions and 20 mandatory scenarios take precedence over conflicting chat summaries or older handoff labels. Update the tracker with exact commits, evidence, blockers and next action at each substantive checkpoint; do not redefine milestones without explicit owner approval.
+- The **v2 rewrite** lives in `v2/` (approved [ADR V2-001](v2/docs/ARCHITECTURE.md), progress in [v2/docs/SLICES.md](v2/docs/SLICES.md)). Read the ADR before changing anything under `v2/`; its architecture tests, warnings-as-errors and formatting rules are enforced by the build. v1 (everything outside `v2/`) remains the product until the owner authorizes cutover. A v1 behaviour change merged to `main` must be added to the "v1 changes to port" ledger in SLICES.md.
 - Local-first validation: give the owner exact Windows commands (normally `Test-CodingAssistant.ps1 -Full` plus targeted checks). Do not manually trigger or rerun GitHub Actions unnecessarily. Existing automatic triggers remain unchanged. No CI/model-free result substitutes for owner-host runtime qualification.
 - Do not merge into main without explicit owner authorization. Direction approval is not execution permission.
 

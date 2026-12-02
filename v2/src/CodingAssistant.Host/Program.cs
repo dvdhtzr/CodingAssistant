@@ -1,0 +1,47 @@
+using CodingAssistant.Host.Activity;
+using CodingAssistant.Host.Composition;
+using CodingAssistant.Host.Configuration;
+using CodingAssistant.Host.Endpoints;
+using CodingAssistant.Host.Errors;
+using CodingAssistant.Host.Security;
+using Microsoft.AspNetCore.Http.Connections;
+
+var builder = WebApplication.CreateBuilder(args);
+
+var options = builder.Configuration.GetSection(CodingAssistantOptions.Section).Get<CodingAssistantOptions>()
+    ?? new CodingAssistantOptions();
+var problems = options.Validate();
+if (problems.Count > 0)
+{
+    // Fail before opening any listener.
+    throw new InvalidOperationException(string.Join(Environment.NewLine, problems));
+}
+
+builder.WebHost.UseUrls(options.BindUrl);
+builder.WebHost.ConfigureKestrel(kestrel =>
+{
+    kestrel.Limits.MaxRequestBodySize = 16 * 1024;
+    kestrel.AddServerHeader = false;
+});
+
+// See docs/LOGGING.md. Request logs can contain raw URLs and query strings.
+builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.None);
+builder.Logging.AddFilter("Microsoft.EntityFrameworkCore.Database.Command", LogLevel.Warning);
+
+builder.Services.AddCodingAssistant(options);
+
+var app = builder.Build();
+await app.InitializeCodingAssistantAsync(CancellationToken.None);
+
+app.UseCodingAssistantSecurity();
+
+var api = app.MapGroup("/api").WithErrorMapping();
+app.MapSystemEndpoints(api);
+api.MapActivityEndpoints();
+app.MapHub<ActivityHub>(ActivityHub.Path, hub => hub.Transports = HttpTransportType.LongPolling);
+app.MapOpenApi("/api/openapi/{documentName}.json");
+
+await app.RunAsync();
+
+/// <summary>Entry point; public so integration tests can host the app.</summary>
+public partial class Program;

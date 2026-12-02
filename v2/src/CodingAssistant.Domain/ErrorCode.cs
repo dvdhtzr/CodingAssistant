@@ -1,0 +1,66 @@
+using System.Reflection;
+
+namespace CodingAssistant.Domain;
+
+/// <summary>How an error is reported to the caller. The Host maps each category to one HTTP status.</summary>
+public enum ErrorCategory
+{
+    /// <summary>The request is malformed or violates a rule the caller can fix (400).</summary>
+    Validation,
+
+    /// <summary>The addressed resource does not exist (404).</summary>
+    NotFound,
+
+    /// <summary>The request conflicts with current state, revision or a running operation (409).</summary>
+    Conflict,
+
+    /// <summary>A local dependency is unavailable: database, model, inference capacity, execution (503).</summary>
+    Unavailable,
+
+    /// <summary>A model or external tool returned output that failed validation (502).</summary>
+    Provider,
+
+    /// <summary>The caller cancelled the request (499).</summary>
+    Cancelled,
+
+    /// <summary>An unexpected failure; details are logged, never returned (500).</summary>
+    Internal,
+}
+
+/// <summary>
+/// The single catalogue of error codes. Every <see cref="DomainException"/> carries one of these;
+/// a test fails if a code is used without being declared here.
+/// </summary>
+public sealed record ErrorCode(string Code, ErrorCategory Category)
+{
+    public static readonly ErrorCode InvalidInput = new("INVALID_INPUT", ErrorCategory.Validation);
+    public static readonly ErrorCode InvalidId = new("INVALID_ID", ErrorCategory.Validation);
+    public static readonly ErrorCode NotFound = new("NOT_FOUND", ErrorCategory.NotFound);
+    public static readonly ErrorCode InvalidState = new("INVALID_STATE", ErrorCategory.Conflict);
+    public static readonly ErrorCode StaleRevision = new("STALE_REVISION", ErrorCategory.Conflict);
+    public static readonly ErrorCode IdempotencyConflict = new("IDEMPOTENCY_CONFLICT", ErrorCategory.Conflict);
+    public static readonly ErrorCode Busy = new("BUSY", ErrorCategory.Conflict);
+    public static readonly ErrorCode DatabaseUnavailable = new("DATABASE_UNAVAILABLE", ErrorCategory.Unavailable);
+    public static readonly ErrorCode PrivateDataUnavailable = new("PRIVATE_DATA_UNAVAILABLE", ErrorCategory.Unavailable);
+    public static readonly ErrorCode LocalModelUnavailable = new("LOCAL_MODEL_UNAVAILABLE", ErrorCategory.Unavailable);
+    public static readonly ErrorCode ModelNotInstalled = new("MODEL_NOT_INSTALLED", ErrorCategory.Unavailable);
+    public static readonly ErrorCode ExecutionUnavailable = new("EXECUTION_UNAVAILABLE", ErrorCategory.Unavailable);
+    public static readonly ErrorCode ModelOutputRejected = new("MODEL_OUTPUT_REJECTED", ErrorCategory.Provider);
+    public static readonly ErrorCode RequestCancelled = new("REQUEST_CANCELLED", ErrorCategory.Cancelled);
+    public static readonly ErrorCode InternalError = new("INTERNAL_ERROR", ErrorCategory.Internal);
+
+    /// <summary>Every declared code, for catalogue tests and API documentation.</summary>
+    public static IReadOnlyList<ErrorCode> All { get; } =
+        [.. typeof(ErrorCode)
+            .GetFields(BindingFlags.Public | BindingFlags.Static)
+            .Where(f => f.FieldType == typeof(ErrorCode))
+            .Select(f => (ErrorCode)f.GetValue(null)!)];
+
+    public override string ToString() => Code;
+}
+
+/// <summary>An expected, reportable failure carrying a catalogued <see cref="ErrorCode"/>.</summary>
+public sealed class DomainException(ErrorCode error) : Exception(error.Code)
+{
+    public ErrorCode Error { get; } = error;
+}

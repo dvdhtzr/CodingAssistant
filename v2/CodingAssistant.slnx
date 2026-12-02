@@ -1,0 +1,17 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/CodingAssistant.Agents/CodingAssistant.Agents.csproj" />
+    <Project Path="src/CodingAssistant.Application/CodingAssistant.Application.csproj" />
+    <Project Path="src/CodingAssistant.CodeAtlas/CodingAssistant.CodeAtlas.csproj" />
+    <Project Path="src/CodingAssistant.Domain/CodingAssistant.Domain.csproj" />
+    <Project Path="src/CodingAssistant.Host/CodingAssistant.Host.csproj" />
+    <Project Path="src/CodingAssistant.Infrastructure/CodingAssistant.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/CodingAssistant.Application.Tests/CodingAssistant.Application.Tests.csproj" />
+    <Project Path="tests/CodingAssistant.Architecture.Tests/CodingAssistant.Architecture.Tests.csproj" />
+    <Project Path="tests/CodingAssistant.Domain.Tests/CodingAssistant.Domain.Tests.csproj" />
+    <Project Path="tests/CodingAssistant.Host.Tests/CodingAssistant.Host.Tests.csproj" />
+    <Project Path="tests/CodingAssistant.Infrastructure.Tests/CodingAssistant.Infrastructure.Tests.csproj" />
+  </Folder>
+</Solution>

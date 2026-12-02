@@ -1,0 +1,270 @@
+using CodingAssistant.Domain.Activity;
+using CodingAssistant.Domain.Jobs;
+using CodingAssistant.Domain.Projects;
+using CodingAssistant.Infrastructure.Persistence;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace CodingAssistant.Infrastructure.Tests;
+
+/// <summary>A migrated database in a fresh private temporary directory.</summary>
+public sealed class TestDatabase : IAsyncLifetime
+{
+    private readonly ServiceProvider _services;
+
+    public TestDatabase()
+    {
+        Directory = Path.Combine(Path.GetTempPath(), "ca-v2-db-" + Guid.NewGuid().ToString("N"));
+        _services = new ServiceCollection().AddInfrastructure(Directory).BuildServiceProvider();
+    }
+
+    public string Directory { get; }
+
+    public SqliteDatabase Database => _services.GetRequiredService<SqliteDatabase>();
+
+    public IDbContextFactory<AppDbContext> Contexts => _services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+
+    public T Get<T>()
+        where T : notnull => _services.GetRequiredService<T>();
+
+    public async ValueTask InitializeAsync()
+    {
+        Database.EnsurePrivateStorage();
+        await using var context = await Contexts.CreateDbContextAsync();
+        await SqliteDatabase.MigrateAsync(context, CancellationToken.None);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _services.DisposeAsync();
+        SqliteConnection.ClearAllPools();
+        if (System.IO.Directory.Exists(Directory))
+        {
+            System.IO.Directory.Delete(Directory, recursive: true);
+        }
+    }
+}
+
+public sealed class StorageTests
+{
+    [Fact]
+    public async Task Storage_is_owner_private()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Unix permission bits; Windows ACLs are covered by the owner-host run.");
+            return;
+        }
+
+        await using var db = new TestDatabase();
+        await db.InitializeAsync();
+
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute,
+            File.GetUnixFileMode(db.Directory));
+        Assert.Equal(UnixFileMode.None,
+            File.GetUnixFileMode(db.Database.FilePath) & ~(UnixFileMode.UserRead | UnixFileMode.UserWrite));
+    }
+
+    [Fact]
+    public void Redirected_data_directory_is_refused()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Creating symbolic links needs extra rights on Windows.");
+            return;
+        }
+
+        var target = System.IO.Directory.CreateTempSubdirectory("ca-v2-target-").FullName;
+        var link = Path.Combine(Path.GetTempPath(), "ca-v2-link-" + Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateSymbolicLink(link, target);
+        try
+        {
+            Assert.Throws<InvalidOperationException>(() => new SqliteDatabase(link).EnsurePrivateStorage());
+        }
+        finally
+        {
+            System.IO.Directory.Delete(link);
+            System.IO.Directory.Delete(target);
+        }
+    }
+
+    [Fact]
+    public async Task Database_uses_its_own_v2_file()
+    {
+        await using var db = new TestDatabase();
+        await db.InitializeAsync();
+
+        Assert.Equal("codingassistant-v2.db", Path.GetFileName(db.Database.FilePath));
+        Assert.True(File.Exists(db.Database.FilePath));
+    }
+}
+
+public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
+{
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task All_migrations_are_applied()
+    {
+        await using var context = await db.Contexts.CreateDbContextAsync(Token);
+
+        Assert.Empty(await context.Database.GetPendingMigrationsAsync(Token));
+    }
+
+    [Fact]
+    public async Task Job_state_check_constraint_rejects_unknown_states()
+    {
+        await using var context = await db.Contexts.CreateDbContextAsync(Token);
+
+        var error = await Assert.ThrowsAsync<SqliteException>(() => context.Database.ExecuteSqlRawAsync("""
+            INSERT INTO jobs (id, kind, payload_json, state, attempt, max_attempts, created_utc, updated_utc)
+            VALUES ('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'k', '{{}}', 'Exploded', 0, 1, 'x', 'x')
+            """, Token));
+        Assert.Contains("CHECK", error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Foreign_keys_are_enforced()
+    {
+        await using var context = await db.Contexts.CreateDbContextAsync(Token);
+        context.ActivityEvents.Add(ActivityEvent.Create(Domain.Primitives.ProjectId.New(), "orphan", "{}", DateTimeOffset.UtcNow));
+
+        await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync(Token));
+    }
+
+    [Fact]
+    public void Every_reference_to_a_project_cascades_on_delete()
+    {
+        using var context = db.Contexts.CreateDbContext();
+        var projectReferences = context.Model.GetEntityTypes()
+            .SelectMany(entity => entity.GetForeignKeys())
+            .Where(key => key.PrincipalEntityType.ClrType == typeof(Project))
+            .ToList();
+
+        Assert.NotEmpty(projectReferences);
+        Assert.All(projectReferences, key => Assert.Equal(DeleteBehavior.Cascade, key.DeleteBehavior));
+    }
+
+    [Fact]
+    public async Task Deleting_a_project_leaves_no_rows_behind_and_keeps_other_projects()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var doomed = Project.Create("Doomed", "objective", now);
+        var kept = Project.Create("Kept", "objective", now);
+        await using (var context = await db.Contexts.CreateDbContextAsync(Token))
+        {
+            context.Projects.AddRange(doomed, kept);
+            foreach (var project in new[] { doomed, kept })
+            {
+                context.Jobs.Add(Job.Create("k", project.Id, "{}", null, 1, now));
+                context.ActivityEvents.Add(ActivityEvent.Create(project.Id, "job.queued", "{}", now));
+            }
+
+            await context.SaveChangesAsync(Token);
+        }
+
+        await using (var context = await db.Contexts.CreateDbContextAsync(Token))
+        {
+            await context.Projects.Where(p => p.Id == doomed.Id).ExecuteDeleteAsync(Token);
+        }
+
+        await using var check = await db.Contexts.CreateDbContextAsync(Token);
+        foreach (var table in ProjectScopedTables(check))
+        {
+            // Table names come from the EF model, not from input; the project ID is a parameter.
+            var count = "SELECT COUNT(*) AS \"Value\" FROM \"" + table + "\" WHERE project_id = {0}";
+            var orphans = await check.Database.SqlQueryRaw<int>(count, doomed.Id.Value).SingleAsync(Token);
+            var survivors = await check.Database.SqlQueryRaw<int>(count, kept.Id.Value).SingleAsync(Token);
+            Assert.True(orphans == 0, $"{table} kept rows of a deleted project");
+            Assert.True(survivors > 0, $"{table} lost rows of another project (or the test did not fill it)");
+        }
+    }
+
+    // Every table with a foreign key to projects; new modules are covered automatically.
+    private static IEnumerable<string> ProjectScopedTables(AppDbContext context) =>
+        context.Model.GetEntityTypes()
+            .Where(entity => entity.GetForeignKeys().Any(key => key.PrincipalEntityType.ClrType == typeof(Project)))
+            .Select(entity => entity.GetTableName()!);
+}
+
+public sealed class JobStoreTests(TestDatabase db) : IClassFixture<TestDatabase>
+{
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Job_round_trips_through_the_store()
+    {
+        var store = db.Get<Application.Jobs.IJobStore>();
+        var job = Job.Create("kind.a", null, """{"x":1}""", Domain.Primitives.Sha256Hex.Of("binding"), 2, DateTimeOffset.UtcNow);
+        await store.AddAsync(job, null, Token);
+
+        job.Admit(DateTimeOffset.UtcNow);
+        job.Start(DateTimeOffset.UtcNow);
+        await store.SaveAsync(job, null, Token);
+        var loaded = await store.FindAsync(job.Id, Token);
+
+        Assert.NotNull(loaded);
+        Assert.Equal(JobState.Running, loaded.State);
+        Assert.Equal(1, loaded.Attempt);
+        Assert.Equal(job.BindingSha256, loaded.BindingSha256);
+        Assert.Equal("""{"x":1}""", loaded.PayloadJson);
+    }
+
+    [Fact]
+    public async Task Restart_recovery_interrupts_only_unfinished_jobs()
+    {
+        var store = db.Get<Application.Jobs.IJobStore>();
+        var now = DateTimeOffset.UtcNow;
+        var queued = Job.Create("kind.b", null, "{}", null, 1, now);
+        var done = Job.Create("kind.b", null, "{}", null, 1, now);
+        done.Admit(now);
+        done.Start(now);
+        done.Succeed(now);
+        await store.AddAsync(queued, null, Token);
+        await store.AddAsync(done, null, Token);
+
+        await store.InterruptUnfinishedAsync(now, Token);
+
+        Assert.Equal(JobState.Interrupted, (await store.FindAsync(queued.Id, Token))!.State);
+        Assert.Equal(JobState.Succeeded, (await store.FindAsync(done.Id, Token))!.State);
+    }
+
+    [Fact]
+    public async Task Activity_is_read_in_sequence_order_after_a_cursor()
+    {
+        var project = Project.Create("Activity", "objective", DateTimeOffset.UtcNow);
+        await using (var context = await db.Contexts.CreateDbContextAsync(Token))
+        {
+            context.Projects.Add(project);
+            for (var i = 0; i < 5; i++)
+            {
+                context.ActivityEvents.Add(ActivityEvent.Create(project.Id, "e" + i, "{}", DateTimeOffset.UtcNow));
+            }
+
+            await context.SaveChangesAsync(Token);
+        }
+
+        var reader = db.Get<Application.Activity.IActivityReader>();
+        var all = await reader.ReadAfterAsync(project.Id, 0, 100, Token);
+        var rest = await reader.ReadAfterAsync(project.Id, all[1].Sequence, 100, Token);
+
+        Assert.Equal(["e0", "e1", "e2", "e3", "e4"], all.Select(e => e.Kind));
+        Assert.Equal(["e2", "e3", "e4"], rest.Select(e => e.Kind));
+        Assert.True(all.Zip(all.Skip(1)).All(pair => pair.First.Sequence < pair.Second.Sequence));
+    }
+
+    [Fact]
+    public void Timestamps_are_stored_as_sortable_utc_text()
+    {
+        var converter = new UtcTextConverter();
+        var local = new DateTimeOffset(2026, 12, 2, 9, 30, 0, TimeSpan.FromHours(-5));
+
+        var text = (string)converter.ConvertToProvider(local)!;
+        var back = (DateTimeOffset)converter.ConvertFromProvider(text)!;
+
+        Assert.Equal("2026-12-02T14:30:00.0000000Z", text);
+        Assert.Equal(local, back);
+        Assert.Equal(TimeSpan.Zero, back.Offset);
+    }
+}

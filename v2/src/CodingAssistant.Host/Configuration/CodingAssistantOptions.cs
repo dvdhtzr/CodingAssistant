@@ -1,0 +1,47 @@
+namespace CodingAssistant.Host.Configuration;
+
+/// <summary>
+/// Host settings, bound from the "CodingAssistant" configuration section
+/// (for example the environment variable <c>CodingAssistant__Port</c>).
+/// </summary>
+public sealed class CodingAssistantOptions
+{
+    public const string Section = "CodingAssistant";
+
+    /// <summary>v1 listens on 5098; v2 defaults to 5099 so both can run side by side.</summary>
+    public const int DefaultPort = 5099;
+
+    /// <summary>64 lowercase hex characters. Never logged or returned.</summary>
+    public string OwnerToken { get; set; } = "";
+
+    public int Port { get; set; } = DefaultPort;
+
+    /// <summary>Private data directory. v2 never opens the v1 database.</summary>
+    public string DataDirectory { get; set; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodingAssistant", "v2");
+
+    /// <summary>The only address the control plane may bind: IPv4 loopback.</summary>
+    public string BindUrl => $"http://127.0.0.1:{Port}";
+
+    /// <summary>Returns every configuration problem; an empty list means the settings are usable.</summary>
+    public IReadOnlyList<string> Validate()
+    {
+        var problems = new List<string>();
+        if (OwnerToken.Length != 64 || !OwnerToken.All(c => c is (>= '0' and <= '9') or (>= 'a' and <= 'f')))
+        {
+            problems.Add("CodingAssistant:OwnerToken must be 64 lowercase hex characters.");
+        }
+
+        if (Port is < 1024 or > 65535)
+        {
+            problems.Add("CodingAssistant:Port must be between 1024 and 65535.");
+        }
+
+        if (string.IsNullOrWhiteSpace(DataDirectory))
+        {
+            problems.Add("CodingAssistant:DataDirectory is required.");
+        }
+
+        return problems;
+    }
+}
