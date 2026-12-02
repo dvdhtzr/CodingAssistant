@@ -9,14 +9,14 @@ v2 lives in `v2/` on `main` (since 2026-12-02; started from `a42ea0b`). Design: 
 | V2 Discovery | Done | #257 | — | 226 tests; see "V2 summary" |
 | V3 Architecture & Planning | Done; owner-host green (2026-12-02) | #258 | — | 283 tests; see "V3 summary"; 36 of 124 endpoints ported or replaced |
 | V4 Delegation | Done; owner-host green (2026-12-02) | #259 | — | 301 tests; see "V4 summary"; 41 of 124 endpoints ported or replaced |
-| V5 Engineering & Code Atlas | Not started | | | |
+| V5 Engineering & Code Atlas | V5a done, owner-host green (2026-12-02); V5b, V5c not started | V5a: #260 | Code Atlas: 173 of 242 check sites | Split into three PRs; see "V5 plan" |
 | V6 Drafts & Previews | Not started | | | |
 | V7 Execution | Not started | | | Security-critical; negative tests first |
 | V8 Review, Repair, Collaboration | Blocked | | | Waits for #238–#243 to merge or close |
 | V9 Frontend | Not started | | | |
 | V10 Cutover | Not started | | | Owner authorization required |
 
-v1 smoke checks to port: Phase 2 acceptance 810, M2 control plane 443, Code Atlas 256 (total 1,509).
+v1 smoke checks to port: Phase 2 acceptance 810, M2 control plane 443, Code Atlas 256 (total 1,509). Ported so far: Code Atlas 173 of its 242 `Check` call sites (V5a; the rest need runs, imports, QA or the HTTP API).
 
 ## V0 checklist
 
@@ -135,6 +135,53 @@ v1 smoke checks to port: Phase 2 acceptance 810, M2 control plane 443, Code Atla
 - **Owner host (Windows, 2026-12-02):** 301 tests, 299 passed, 2 skipped (Unix permission bits; symbolic links need extra rights).
 
   A race test checks that two proposals for the same revision cannot both be saved. It still passes with the transaction removed, because the primary key catches the duplicate. The real host was probed with curl: 401 without a token, `409 PLAN_NOT_APPROVED` before a plan, the table is created, and no token appears in the log.
+
+## V5 plan
+
+V5 is about four to five times the size of earlier slices (roughly 9,000 lines of v1), so it lands as three PRs in dependency order:
+
+- **V5a, the Code Atlas library:** pure source projections with no database and no HTTP. Engineering runs need it, because completing a task writes an atlas snapshot.
+- **V5b, engineering runs:**
+  - the Software Engineer agent;
+  - runs and tasks, source revisions and lineage, and engineering messages;
+  - the atlas ledger and replay, path and drift on a run;
+  - the adaptive work plan;
+  - ZIP export, source readiness and cancel;
+  - the agent's read-only atlas inspection.
+- **V5c, repository imports:**
+  - GitHub archive download, persistence, imported-commit drift and the import file and path endpoints;
+  - the routine-repair scope and the up-front team authorization, both moved from V4. The up-front authorization is claimed by a run but bound into a collaboration (V8), so the binding step itself may move again then.
+- **Moved to V8:** `CodeAtlasEvidence` and the run's `atlas/evidence` endpoint, which are built from QA reviews and repair cycles.
+
+## V5a summary
+
+- **Ported into `CodingAssistant.CodeAtlas`:**
+  - the bounded C# syntax indexer, the Roslyn semantic indexer and project references;
+  - the JS/TS, Python, Java and HTML/markup indexers;
+  - graph diff and path tracing;
+  - architecture drift and imported-commit drift;
+  - GitHub archive parsing;
+  - the agent's read-only atlas tools and inspection gateway.
+- **Changes from v1:** the code is v1's apart from three changes:
+  - the namespace;
+  - v1's `StoreFailure` became catalogued `DomainException` codes (`ATLAS_ARCHIVE_*`, `ATLAS_IMPORT_DRIFT_INVALID` and `ATLAS_SNAPSHOT_CORRUPT`, plus existing ones);
+  - `AtlasImportedRepository.TaskId` became `ProjectId`.
+- **Still no execution:** nothing in the library loads projects, runs MSBuild, restores packages, executes source or reads disk.
+- **File budget:** the ECMA and Java indexers are split into partial-class files at member boundaries. One exception is listed in the budget test: `CodeAtlasEcmaIndexer.cs`, at most 545 lines, because it holds one 528-line `Enrich` method ported verbatim. It is to be refactored once these tests guard it.
+- **Smoke checks:** a new `CodingAssistant.CodeAtlas.Tests` project carries v1's checks in 18 tests, each one v1 script section with its `Check` calls unchanged. That is 173 of the script's 242 call sites; the other 69 exercise the ledger's SQLite writes, imports, QA tools or the HTTP API, and move with those features.
+  - A mutation check confirmed the tests catch changes: widening the path-trace hop limit fails the C# test, and accepting symlink archive entries fails the archive test.
+- **Owner host (Windows, 2026-12-02):** 319 tests, 317 passed, 2 skipped (Unix permission bits; symbolic links need extra rights).
+- **Tests:** 319, as follows:
+
+  | Project | Tests |
+  |---|---|
+  | Domain | 115 |
+  | Application | 53 |
+  | Agents | 44 |
+  | CodeAtlas | 18 (173 checks) |
+  | Infrastructure | 30 |
+  | Host | 49 (1 Windows-only skip) |
+  | Architecture | 10 |
 
 ## v1 changes to port
 

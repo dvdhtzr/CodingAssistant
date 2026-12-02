@@ -60,6 +60,16 @@ public sealed record ErrorCode(string Code, ErrorCategory Category)
     public static readonly ErrorCode PlanNotApproved = new("PLAN_NOT_APPROVED", ErrorCategory.Conflict);
     public static readonly ErrorCode StaleDelegationPolicy = new("STALE_DELEGATION_POLICY", ErrorCategory.Conflict);
     public static readonly ErrorCode DelegationNotAuthorized = new("DELEGATION_NOT_AUTHORIZED", ErrorCategory.Conflict);
+    public static readonly ErrorCode AtlasArchiveDuplicatePath = new("ATLAS_ARCHIVE_DUPLICATE_PATH", ErrorCategory.Validation);
+    public static readonly ErrorCode AtlasArchiveEntryInvalid = new("ATLAS_ARCHIVE_ENTRY_INVALID", ErrorCategory.Validation);
+    public static readonly ErrorCode AtlasArchiveEntryLimit = new("ATLAS_ARCHIVE_ENTRY_LIMIT", ErrorCategory.Validation);
+    public static readonly ErrorCode AtlasArchiveExpansionLimit = new("ATLAS_ARCHIVE_EXPANSION_LIMIT", ErrorCategory.Validation);
+    public static readonly ErrorCode AtlasArchivePathInvalid = new("ATLAS_ARCHIVE_PATH_INVALID", ErrorCategory.Validation);
+    public static readonly ErrorCode AtlasArchiveRootMismatch = new("ATLAS_ARCHIVE_ROOT_MISMATCH", ErrorCategory.Validation);
+    public static readonly ErrorCode AtlasArchiveSizeInvalid = new("ATLAS_ARCHIVE_SIZE_INVALID", ErrorCategory.Validation);
+    public static readonly ErrorCode AtlasArchiveSymlinkRejected = new("ATLAS_ARCHIVE_SYMLINK_REJECTED", ErrorCategory.Validation);
+    public static readonly ErrorCode AtlasImportDriftInvalid = new("ATLAS_IMPORT_DRIFT_INVALID", ErrorCategory.Validation);
+    public static readonly ErrorCode AtlasSnapshotCorrupt = new("ATLAS_SNAPSHOT_CORRUPT", ErrorCategory.Internal);
     public static readonly ErrorCode AgentCapabilityDenied = new("AGENT_CAPABILITY_DENIED", ErrorCategory.Conflict);
     public static readonly ErrorCode DatabaseUnavailable = new("DATABASE_UNAVAILABLE", ErrorCategory.Unavailable);
     public static readonly ErrorCode PrivateDataUnavailable = new("PRIVATE_DATA_UNAVAILABLE", ErrorCategory.Unavailable);

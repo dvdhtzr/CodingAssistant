@@ -62,7 +62,7 @@ Total: 124 endpoints. Unmapped: 0.
 | V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-runs/{runId}/atlas` |  | Not started |
 | V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-runs/{runId}/atlas-events` |  | Not started |
 | V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-runs/{runId}/atlas/drift` |  | Not started |
-| V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-runs/{runId}/atlas/evidence` |  | Not started |
+| V8 | Review, Repair, Collaboration | GET | `/api/tasks/{id}/engineering-runs/{runId}/atlas/evidence` |  | Not started (moved from V5: built from QA reviews and repair cycles) |
 | V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-runs/{runId}/atlas/path` |  | Not started |
 | V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-runs/{runId}/atlas/replay` |  | Not started |
 | V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-runs/{runId}/atlas/replay/{sequence:int}` |  | Not started |
