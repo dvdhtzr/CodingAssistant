@@ -129,7 +129,10 @@ public sealed class EfNativeEvaluationLedger(IDbContextFactory<AppDbContext> con
         await transaction.CommitAsync(cancellation);
     }
 
-    public async Task RecoverAsync(CancellationToken cancellation)
+    public Task RecoverAsync(CancellationToken cancellation) => RecoverAsync(contexts, clock, cancellation);
+
+    // Startup uses this recovery-only entry point without registering a review evidence provider.
+    public static async Task RecoverAsync(IDbContextFactory<AppDbContext> contexts, TimeProvider clock, CancellationToken cancellation)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
