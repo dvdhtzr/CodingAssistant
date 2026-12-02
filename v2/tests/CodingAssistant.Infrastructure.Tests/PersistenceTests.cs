@@ -183,7 +183,15 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
                 delegation.Propose(0, plan.PlanSha256, ["SendMessage"], now);
                 context.AddRange(delegation.Added);
                 var run = EngineeringRunState.Admit(planning, "qwen2.5-coder:14b", now);
-                run.StartTask(run.NextTask!.WorkItemId, now);
+                while (run.NextTask is { } task)
+                {
+                    run.StartTask(task.WorkItemId, now);
+                    run.CompleteTask(task.WorkItemId, new EngineeringChangeSet("Save cascade fixture source.",
+                        [new EngineeringFileChange("index.html", "Browser entry", "<!doctype html><html><body><h1>Notes</h1></body></html>")],
+                        []), now);
+                }
+
+                run.Finish(true, null, now);
                 context.AddRange(run.Added);
                 context.AddRange(run.Activity);
                 // Schema-only fixture: receipt references are filled without invoking any execution or adapter.
@@ -196,10 +204,19 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
                 nativeProposals.Add(project.Id, SeedNativeLedger(context, project.Id, run.Run.Id, plan.PlanSha256, now));
                 // Schema-only review fixture: populate both sides of the job/review relationship.
                 var reviewBinding = new LeadReviewBinding(run.Run.Id, plan.PlanSha256, plan.SpecificationSha256,
-                    plan.ArchitectureSha256, hash, hash, "qwen3.5:9b", hash);
+                    plan.ArchitectureSha256, run.SourceFingerprint(), hash, "qwen3.5:9b", hash);
                 var reviewJob = Job.Create("review.lead", project.Id, "{}", Sha256Hex.Parse(reviewBinding.Digest()), 1, now);
                 context.Jobs.Add(reviewJob);
-                context.LeadReviews.Add(LeadReviewRun.Admit(reviewJob, reviewBinding, now));
+                var leadReview = LeadReviewRun.Admit(reviewJob, reviewBinding, now);
+                var sourceFile = Assert.Single(run.Sources);
+                var assessment = new LeadFileAssessment("ChangesRequested", "Static cascade fixture assessment.",
+                    [new LeadFinding("Major", "Correctness", sourceFile.Path, 1, "<h1>Notes</h1>",
+                        "The heading needs review.", "Inspect the markup.", "Check the heading.")]);
+                LeadReviewFile[] reports = [new(sourceFile.Path, sourceFile.Sha256, HexId.New(), hash, assessment)];
+                leadReview.Complete(reports, run.Sources, now);
+                context.LeadReviews.Add(leadReview);
+                context.RepairProposals.Add(RepairProposal.Create(project.Id, leadReview, AgentRole.LeadSoftwareEngineer,
+                    run, EngineeringIssueProjection.Lead(leadReview.Id.Value, reports, true, true), now));
                 var import = Domain.Atlas.AtlasImport.Create(HexId.New(), project.Id,
                     new Domain.Atlas.GitHubCommit("example", "Project", new string('a', 40)), Sha256Hex.Of("rev").Value,
                     "SYNTAX_ONLY", 1, 0, "{}", now);

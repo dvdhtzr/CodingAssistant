@@ -116,11 +116,11 @@ Total: 124 endpoints. Unmapped: 0.
 | V8 | Repair | GET | `/api/tasks/{id}/repair-cycles/{cycleId}` |  | Not started |
 | V8 | Repair | POST | `/api/tasks/{id}/repair-cycles/{cycleId}/cancel` |  | Not started |
 | V8 | Repair | POST | `/api/tasks/{id}/repair-cycles/{cycleId}/resume-collaboration` |  | Not started |
-| V8 | Repair | POST | `/api/tasks/{id}/repair-proposals` |  | Not started |
-| V8 | Repair | GET | `/api/tasks/{id}/repair-proposals/latest` |  | Not started |
-| V8 | Repair | GET | `/api/tasks/{id}/repair-proposals/{proposalId}/triage` |  | Not started |
-| V8 | Repair | POST | `/api/tasks/{id}/repair-proposals/{proposalId}/triage` |  | Not started |
-| V8 | Review | GET | `/api/tasks/{id}/engineering-issues` |  | Not started |
+| V8 | Repair | POST | `/api/tasks/{id}/repair-proposals` | `POST /api/projects/{projectId}/repair-proposals` | Staged (exact review-bound findings and owner triage; local validation, delegated TL classification, repair/recheck integration pending) |
+| V8 | Repair | GET | `/api/tasks/{id}/repair-proposals/latest` | `GET /api/projects/{projectId}/repair-proposals/latest` | Staged (exact review-bound findings and owner triage; local validation, delegated TL classification, repair/recheck integration pending) |
+| V8 | Repair | GET | `/api/tasks/{id}/repair-proposals/{proposalId}/triage` | `GET /api/projects/{projectId}/repair-proposals/{proposalId}/triage` | Staged (exact review-bound findings and owner triage; local validation, delegated TL classification, repair/recheck integration pending) |
+| V8 | Repair | POST | `/api/tasks/{id}/repair-proposals/{proposalId}/triage` | `POST /api/projects/{projectId}/repair-proposals/{proposalId}/triage` | Staged (exact review-bound findings and owner triage; local validation, delegated TL classification, repair/recheck integration pending) |
+| V8 | Review | GET | `/api/tasks/{id}/engineering-issues` | `GET /api/projects/{projectId}/engineering-issues` | Staged (exact review-bound findings and owner triage; local validation, delegated TL classification, repair/recheck integration pending) |
 | V8 | Review | POST | `/api/tasks/{id}/engineering-issues/verify` |  | Not started |
 | V8 | Review | POST | `/api/tasks/{id}/lead-reviews` | `POST /api/projects/{projectId}/lead-reviews` | Staged (durable source/lease-bound lifecycle; owner validation, partial reports, Atlas consultations and collaboration integration pending) |
 | V8 | Review | GET | `/api/tasks/{id}/lead-reviews/latest` | `GET /api/projects/{projectId}/lead-reviews/latest` | Staged (durable source/lease-bound lifecycle; owner validation, partial reports, Atlas consultations and collaboration integration pending) |
