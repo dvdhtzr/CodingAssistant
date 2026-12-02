@@ -1,7 +1,6 @@
 using System.Text.Json;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Engineering;
-using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
@@ -32,8 +31,11 @@ public sealed record LeadReviewBinding(string RunId, string PlanSha256, string S
 public interface ISourceReviewFile
 {
     string Path { get; }
+
     string SourceSha256 { get; }
+
     string LeaseId { get; }
+
     string ResponseSha256 { get; }
 }
 
