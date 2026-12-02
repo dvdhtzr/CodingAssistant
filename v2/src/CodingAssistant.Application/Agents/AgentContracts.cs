@@ -1,0 +1,66 @@
+using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Discovery;
+using CodingAssistant.Domain.Primitives;
+
+namespace CodingAssistant.Application.Agents;
+
+/// <summary>What an agent call is for. Selects the response format and generation limits.</summary>
+public enum AgentPurpose
+{
+    Interview,
+    Specification,
+    Architecture,
+    TechnicalLead,
+    SoftwareEngineer,
+    QaEngineer,
+    LeadSoftwareEngineer,
+}
+
+public enum AgentSpeaker
+{
+    User,
+    Assistant,
+}
+
+/// <summary>One message in the conversation an agent receives. All of it is untrusted data.</summary>
+public sealed record AgentMessage(AgentSpeaker Speaker, string Text);
+
+/// <summary>
+/// One model round trip on behalf of a role. The host supplies every field; nothing here comes from a
+/// model. The policy is appended to the role's identity instructions. Agents never receive tools.
+/// </summary>
+public sealed record AgentCall(
+    ProjectId ProjectId,
+    AgentRole Role,
+    AgentPurpose Purpose,
+    string Model,
+    string ReferenceId,
+    string? SourceSha256,
+    string Policy,
+    IReadOnlyList<AgentMessage> Messages);
+
+/// <summary>
+/// Sends one <see cref="AgentCall"/> through the inference gate (capacity, lease, activity) to the
+/// local model and returns the raw response text. Callers validate the text.
+/// </summary>
+public interface IAgentInvoker
+{
+    Task<string> InvokeAsync(AgentCall call, CancellationToken cancellation);
+}
+
+/// <summary>Everything the Product Owner receives for one interview turn or specification draft.</summary>
+public sealed record ProductOwnerRequest(
+    ProjectId ProjectId,
+    string Model,
+    string Objective,
+    IReadOnlyList<InterviewMessage> Transcript,
+    string ReferenceId,
+    string? SkillInstructions = null);
+
+/// <summary>The Product Owner agent (implemented in the Agents project).</summary>
+public interface IProductOwner
+{
+    Task<InterviewReply> AskAsync(ProductOwnerRequest request, CancellationToken cancellation);
+
+    Task<string> DraftSpecificationAsync(ProductOwnerRequest request, CancellationToken cancellation);
+}

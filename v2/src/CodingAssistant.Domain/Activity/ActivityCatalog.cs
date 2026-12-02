@@ -100,6 +100,10 @@ public static class ActivityCatalog
 
     public static IReadOnlyCollection<string> All => Kinds.Keys;
 
+    /// <summary>Kinds that record one agent handing work to another (the v1 "agent handoffs" view).</summary>
+    public static IReadOnlyList<string> HandoffKinds { get; } =
+        ["SpecificationHandoff", "ArchitectureProposalSaved", "PlanProposed", "PlanApproved", "TaskAssignment"];
+
     public static bool IsKnown(string kind) => Kinds.ContainsKey(kind);
 
     public static ActivityCategory CategoryOf(string kind) =>

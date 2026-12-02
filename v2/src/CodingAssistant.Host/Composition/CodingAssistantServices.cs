@@ -1,3 +1,4 @@
+using CodingAssistant.Agents;
 using CodingAssistant.Application;
 using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Inference;
@@ -42,6 +43,7 @@ public static class CodingAssistantServices
         services.AddInfrastructure(options.DataDirectory);
         services.AddApplication(options.Models, new InferenceSchedulerOptions { Capacity = options.InferenceCapacity },
             new JobRunnerOptions());
+        services.AddAgents();
         services.AddHostedService<JobRunnerService>();
 
         services.AddSingleton<IActivityNotifier, SignalRActivityNotifier>();

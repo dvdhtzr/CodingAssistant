@@ -1,0 +1,183 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using CodingAssistant.Agents.ProductOwner;
+using CodingAssistant.Application.Agents;
+using CodingAssistant.Domain;
+using CodingAssistant.Domain.Inference;
+using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Logging;
+
+namespace CodingAssistant.Agents.Ollama;
+
+/// <summary>Creates the chat client used for one agent call.</summary>
+public interface IChatClientFactory
+{
+    IChatClient Create(string model, AgentPurpose purpose);
+}
+
+internal sealed class OllamaChatClientFactory(ILoggerFactory loggers, Func<HttpMessageHandler>? handlers = null)
+    : IChatClientFactory
+{
+    public IChatClient Create(string model, AgentPurpose purpose) =>
+        new OllamaChatClient(model, purpose, loggers.CreateLogger<OllamaChatClient>(), handlers?.Invoke());
+}
+
+/// <summary>
+/// A small, non-streaming <see cref="IChatClient"/> for Microsoft Agent Framework agents (ported from
+/// v1 <c>LocalMafChatClient</c>). The only transport is IPv4 loopback Ollama: no proxy, redirects,
+/// cookies, tools or cloud fallback. Capacity, leases and activity are handled by the inference gate,
+/// not here.
+/// </summary>
+public sealed partial class OllamaChatClient(string model, AgentPurpose purpose, ILogger<OllamaChatClient> logger,
+    HttpMessageHandler? handler = null) : IChatClient
+{
+    public static readonly Uri Endpoint = new("http://127.0.0.1:11434/");
+    private const int MaxMessages = 35;
+    private const int MaxMessageChars = 18_000;
+    private const int MaxTotalChars = 58_000;
+    private const int MaxResponseBytes = 130_000;
+
+    public async Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ModelName.Require(model);
+        if (options?.Tools is { Count: > 0 })
+        {
+            throw new DomainException(ErrorCode.InvalidInput); // Agents have no tools.
+        }
+
+        var body = JsonSerializer.Serialize(BuildRequest(Conversation(messages, options)));
+        using var client = new HttpClient(handler ?? new HttpClientHandler
+        {
+            UseProxy = false,
+            AllowAutoRedirect = false,
+            UseCookies = false,
+        }, disposeHandler: handler is null)
+        {
+            BaseAddress = Endpoint,
+            Timeout = TimeSpan.FromMinutes(8),
+            MaxResponseContentBufferSize = MaxResponseBytes,
+        };
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri("api/chat", UriKind.Relative))
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/json"),
+        };
+
+        string payload;
+        try
+        {
+            using var response = await client.SendAsync(request, cancellationToken);
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                throw new DomainException(ErrorCode.ModelNotInstalled);
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new DomainException(ErrorCode.LocalModelUnavailable);
+            }
+
+            payload = await response.Content.ReadAsStringAsync(cancellationToken);
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            throw new DomainException(ErrorCode.LocalModelUnavailable);
+        }
+
+        try
+        {
+            var answer = OllamaResponse.ReadAssistantContent(payload, purpose);
+            return new ChatResponse(new ChatMessage(ChatRole.Assistant, answer));
+        }
+        catch (JsonException)
+        {
+            LogRejected(purpose, "invalid-json-response", ErrorCode.ModelOutputRejected.Code);
+            throw new DomainException(ErrorCode.ModelOutputRejected);
+        }
+        catch (DomainException rejected)
+        {
+            // Metadata only: no prompt, answer, thinking or payload is logged.
+            LogRejected(purpose, OllamaResponse.SafeCompletionSummary(payload), rejected.Error.Code);
+            throw;
+        }
+    }
+
+    public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages,
+        ChatOptions? options = null, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("Streaming is not enabled for agents.");
+
+    public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+    public void Dispose()
+    {
+    }
+
+    /// <summary>Response format per purpose: the interview has a JSON schema; specifications are Markdown.</summary>
+    internal static object? ResponseFormat(AgentPurpose purpose) => purpose switch
+    {
+        AgentPurpose.Interview => ProductOwnerContracts.InterviewOutputSchema,
+        AgentPurpose.Specification => null,
+        _ => "json",
+    };
+
+    private static List<(string Role, string Content)> Conversation(IEnumerable<ChatMessage> messages, ChatOptions? options)
+    {
+        var history = messages.ToArray();
+        if (history.Length is < 1 or > MaxMessages ||
+            history.Any(m => m.Role.Value is not ("system" or "user" or "assistant")))
+        {
+            throw new DomainException(ErrorCode.InvalidInput);
+        }
+
+        var conversation = history.Select(m => (Role: m.Role.Value, Content: m.Text ?? "")).ToList();
+
+        // Agent Framework passes agent instructions in the options rather than as a system message.
+        if (!string.IsNullOrWhiteSpace(options?.Instructions) &&
+            !conversation.Any(m => m.Role == "system" && m.Content == options.Instructions))
+        {
+            conversation.Insert(0, ("system", options.Instructions));
+        }
+
+        if (!conversation.Any(m => m.Role == "system") || conversation.Any(m => m.Content.Length > MaxMessageChars) ||
+            conversation.Sum(m => m.Content.Length) > MaxTotalChars)
+        {
+            throw new DomainException(ErrorCode.InvalidInput);
+        }
+
+        return conversation;
+    }
+
+    private object BuildRequest(List<(string Role, string Content)> conversation) => new
+    {
+        model,
+        stream = false,
+        think = false,
+        format = ResponseFormat(purpose),
+        messages = conversation.Select(m => new { role = m.Role, content = m.Content }).ToArray(),
+        options = new
+        {
+            temperature = purpose == AgentPurpose.Architecture ? 0.15 : 0.2,
+            num_predict = purpose switch
+            {
+                AgentPurpose.Interview => 750,
+                AgentPurpose.Specification => 4800,
+                AgentPurpose.TechnicalLead => 3500,
+                AgentPurpose.SoftwareEngineer => 8000,
+                AgentPurpose.QaEngineer => 2200,
+                AgentPurpose.LeadSoftwareEngineer => 3500,
+                _ => 1800,
+            },
+            num_ctx = purpose switch
+            {
+                AgentPurpose.SoftwareEngineer or AgentPurpose.LeadSoftwareEngineer => 16384,
+                AgentPurpose.Specification => 12288,
+                _ => 8192,
+            },
+        },
+    };
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Ollama {Purpose} output rejected: {Summary} result={Code}")]
+    private partial void LogRejected(AgentPurpose purpose, string summary, string code);
+}

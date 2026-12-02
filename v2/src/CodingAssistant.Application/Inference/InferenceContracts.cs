@@ -27,18 +27,12 @@ public sealed class ModelDefaults
 }
 
 /// <summary>
-/// The model a project's roles inherit: the approved specification's model, else the interview's.
-/// Slice V2 (Discovery) provides the real implementation; until then nothing is inherited.
+/// The model a project's roles inherit: the latest specification's model, else the interview's
+/// (implemented by Discovery).
 /// </summary>
 public interface IInheritedModelSource
 {
     Task<(string? Interview, string? Inherited)> GetAsync(ProjectId projectId, CancellationToken cancellation);
-}
-
-internal sealed class NoInheritedModel : IInheritedModelSource
-{
-    public Task<(string? Interview, string? Inherited)> GetAsync(ProjectId projectId, CancellationToken cancellation) =>
-        Task.FromResult<(string?, string?)>((null, null));
 }
 
 /// <summary>Owner of the <c>agent_role_models</c> table.</summary>

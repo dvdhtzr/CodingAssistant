@@ -1,0 +1,239 @@
+using System.Collections.Concurrent;
+using CodingAssistant.Agents.Ollama;
+using CodingAssistant.Agents.ProductOwner;
+using CodingAssistant.Application.Activity;
+using CodingAssistant.Application.Agents;
+using CodingAssistant.Application.Inference;
+using CodingAssistant.Domain;
+using CodingAssistant.Domain.Activity;
+using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Discovery;
+using CodingAssistant.Domain.Inference;
+using CodingAssistant.Domain.Primitives;
+using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace CodingAssistant.Agents.Tests;
+
+/// <summary>Returns queued answers (or throws queued errors) and records each call.</summary>
+internal sealed class ScriptedInvoker(params object[] script) : IAgentInvoker
+{
+    private readonly Queue<object> _script = new(script);
+
+    public List<AgentCall> Calls { get; } = [];
+
+    public Task<string> InvokeAsync(AgentCall call, CancellationToken cancellation)
+    {
+        Calls.Add(call);
+        return _script.Dequeue() switch
+        {
+            string text => Task.FromResult(text),
+            ErrorCode code => Task.FromException<string>(new DomainException(code)),
+            _ => throw new InvalidOperationException(),
+        };
+    }
+}
+
+public sealed class ProductOwnerContractTests
+{
+    private static readonly ProductOwnerRequest Request =
+        new(ProjectId.New(), "qwen2.5-coder:14b", "Build notes", [], "interview:1");
+
+    private static readonly string Spec = "# Spec\n" + new string('x', 300);
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private static (ProductOwnerAgent Agent, ScriptedInvoker Invoker) Agent(params object[] script)
+    {
+        var invoker = new ScriptedInvoker(script);
+        return (new ProductOwnerAgent(new AgentPipeline(invoker, NullLogger<AgentPipeline>.Instance)), invoker);
+    }
+
+    [Fact]
+    public async Task Malformed_reply_gets_one_correction()
+    {
+        var (agent, invoker) = Agent("not json at all", """{"message":"Who are the users?","readyForSpecification":false}""");
+
+        var reply = await agent.AskAsync(Request, Token);
+
+        Assert.Equal("Who are the users?", reply.Message);
+        Assert.Equal(InterviewQuestionQuality.Correction, invoker.Calls[1].Messages[^1].Text);
+    }
+
+    [Fact]
+    public async Task Second_malformed_reply_is_rejected()
+    {
+        var (agent, _) = Agent("{}", "{}");
+
+        Assert.Equal(ErrorCode.ModelOutputRejected, (await Assert.ThrowsAsync<DomainException>(() => agent.AskAsync(Request, Token))).Error);
+    }
+
+    [Fact]
+    public async Task Repeating_an_answered_question_twice_falls_back_to_readiness()
+    {
+        var interview = new Interview(Request.ProjectId, null, [], []);
+        interview.CommitTurn(0, null, Request.Model, new InterviewReply("Which devices should the notes app support offline?", false),
+            DateTimeOffset.UtcNow);
+        interview.CommitTurn(1, "Phones", Request.Model, new InterviewReply("Anything else important about this?", false), DateTimeOffset.UtcNow);
+        const string repeat = """{"message":"Which devices should the notes app support offline?","readyForSpecification":false}""";
+        var (agent, _) = Agent(repeat, repeat);
+
+        var reply = await agent.AskAsync(Request with { Transcript = interview.Messages }, Token);
+
+        Assert.Equal(InterviewQuestionQuality.RepetitionFallback, reply);
+    }
+
+    [Fact]
+    public void Plain_question_is_accepted_but_never_claims_readiness() =>
+        Assert.False(ProductOwnerAgent.ParseInterviewReply("Who will use the notes app day to day?").ReadyForSpecification);
+
+    [Fact]
+    public void Fenced_json_with_options_is_parsed()
+    {
+        var reply = ProductOwnerAgent.ParseInterviewReply(
+            "```json\n{\"message\":\"Who is the audience?\",\"readyForSpecification\":false," +
+            "\"choice\":{\"kind\":\"multiple\",\"options\":[\"Personal use\",\"Small team\"]}}\n```");
+
+        Assert.Equal((ChoiceKind.Multiple, 2), (reply.Choice!.Kind, reply.Choice.Options.Count));
+    }
+
+    [Theory]
+    [InlineData("<thinking>Who?</thinking>")]
+    [InlineData("[\"Who?\"]")]
+    [InlineData("thinking about it... who?")]
+    public void Reasoning_or_code_like_text_is_rejected(string text) =>
+        Assert.Throws<DomainException>(() => ProductOwnerAgent.ParseInterviewReply(text));
+
+    [Fact]
+    public async Task Truncated_draft_gets_one_correction_and_the_request_ends_with_the_draft_instruction()
+    {
+        var (agent, invoker) = Agent(ErrorCode.ModelOutputTruncated, Spec);
+
+        var draft = await agent.DraftSpecificationAsync(Request, Token);
+
+        Assert.Equal(Spec.Trim(), draft);
+        Assert.Equal(ProductOwnerContracts.DraftRequest, invoker.Calls[0].Messages[^1].Text);
+        Assert.Equal(ProductOwnerContracts.DraftCorrection, invoker.Calls[1].Messages[^1].Text);
+        Assert.Equal(AgentPurpose.Specification, invoker.Calls[0].Purpose);
+    }
+
+    [Fact]
+    public async Task Thinking_only_draft_is_not_retried()
+    {
+        var (agent, invoker) = Agent(ErrorCode.ModelThinkingOnly, Spec);
+
+        await Assert.ThrowsAsync<DomainException>(() => agent.DraftSpecificationAsync(Request, Token));
+        Assert.Single(invoker.Calls);
+    }
+
+    [Fact]
+    public async Task Skill_instructions_follow_the_policy_as_advisory_context()
+    {
+        var (agent, invoker) = Agent("""{"message":"Who are the users?","readyForSpecification":false}""");
+
+        await agent.AskAsync(Request with { SkillInstructions = "SKILL TEXT" }, Token);
+
+        var policy = invoker.Calls[0].Policy;
+        Assert.StartsWith(ProductOwnerContracts.InterviewPolicy, policy);
+        Assert.EndsWith(ProductOwnerContracts.SkillContextHeader + "\nSKILL TEXT", policy);
+    }
+}
+
+public sealed class AgentInvokerTests
+{
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Call_runs_through_the_gate_with_identity_and_policy_and_no_tools()
+    {
+        var leases = new MemoryLeases();
+        var chat = new CapturingChatClient("an answer");
+        var invoker = new AgentInvoker(Gate(leases), new FixedFactory(chat));
+        var call = new AgentCall(ProjectId.New(), AgentRole.ProductOwner, AgentPurpose.Interview, "qwen2.5-coder:14b",
+            "interview:1", null, "THE POLICY", [new AgentMessage(AgentSpeaker.User, "objective")]);
+
+        var text = await invoker.InvokeAsync(call, Token);
+
+        Assert.Equal("an answer", text);
+        Assert.Contains("Role: Product Owner", chat.Instructions);
+        Assert.EndsWith("THE POLICY", chat.Instructions);
+        Assert.True(chat.Tools is null or { Count: 0 });
+        Assert.Equal(InferenceLeaseState.ResponseAccepted, Assert.Single(leases.States.Values));
+    }
+
+    [Fact]
+    public async Task Blank_answer_is_rejected_and_the_lease_stopped()
+    {
+        var leases = new MemoryLeases();
+        var invoker = new AgentInvoker(Gate(leases), new FixedFactory(new CapturingChatClient("  ")));
+        var call = new AgentCall(ProjectId.New(), AgentRole.ProductOwner, AgentPurpose.Interview, "qwen2.5-coder:14b",
+            "interview:1", null, "P", [new AgentMessage(AgentSpeaker.User, "objective")]);
+
+        await Assert.ThrowsAsync<DomainException>(() => invoker.InvokeAsync(call, Token));
+
+        Assert.Equal(InferenceLeaseState.Stopped, Assert.Single(leases.States.Values));
+    }
+
+    private static InferenceGate Gate(MemoryLeases leases) =>
+        new(new InferenceScheduler(new InferenceSchedulerOptions()), leases, new NullActivity(), new NullActivity(),
+            TimeProvider.System, NullLogger<InferenceGate>.Instance);
+
+    private sealed class FixedFactory(IChatClient client) : IChatClientFactory
+    {
+        public IChatClient Create(string model, AgentPurpose purpose) => client;
+    }
+
+    private sealed class CapturingChatClient(string answer) : IChatClient
+    {
+        public string? Instructions { get; private set; }
+
+        public IList<AITool>? Tools { get; private set; }
+
+        public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
+            CancellationToken cancellationToken = default)
+        {
+            Instructions = options?.Instructions ?? messages.FirstOrDefault(m => m.Role == ChatRole.System)?.Text;
+            Tools = options?.Tools;
+            return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, answer)));
+        }
+
+        public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages,
+            ChatOptions? options = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+        public void Dispose()
+        {
+        }
+    }
+
+    private sealed class MemoryLeases : IInferenceLeaseStore
+    {
+        public ConcurrentDictionary<string, InferenceLeaseState> States { get; } = new();
+
+        public Task StartAsync(InferenceLease lease, ActivityEvent activity, CancellationToken cancellation)
+        {
+            States[lease.Id] = lease.State;
+            return Task.CompletedTask;
+        }
+
+        public Task<bool> FinishAsync(InferenceLease lease, ActivityEvent activity, CancellationToken cancellation)
+        {
+            States[lease.Id] = lease.State;
+            return Task.FromResult(true);
+        }
+
+        public Task<IReadOnlyList<InferenceLease>> ListAsync(ProjectId projectId, int limit, CancellationToken cancellation) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<InferenceLease>> InterruptActiveAsync(DateTimeOffset now, CancellationToken cancellation) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class NullActivity : IActivityWriter, IActivityNotifier
+    {
+        public Task AppendAsync(ActivityEvent activity, CancellationToken cancellation) => Task.CompletedTask;
+
+        public Task NotifyAsync(ProjectId projectId, CancellationToken cancellation) => Task.CompletedTask;
+    }
+}

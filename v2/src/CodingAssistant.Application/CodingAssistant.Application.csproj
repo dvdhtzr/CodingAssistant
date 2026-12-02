@@ -9,4 +9,11 @@
   <ItemGroup>
     <InternalsVisibleTo Include="CodingAssistant.Application.Tests" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Fixed, repository-owned skill content; hashes are pinned in SkillCatalog. -->
+    <EmbeddedResource Include="Skills/requirements-discovery/SKILL.md" LogicalName="Skills.requirements-discovery.SKILL.md" />
+    <EmbeddedResource Include="Skills/architecture-tradeoffs/SKILL.md" LogicalName="Skills.architecture-tradeoffs.SKILL.md" />
+    <EmbeddedResource Include="Skills/static-web-verification/SKILL.md" LogicalName="Skills.static-web-verification.SKILL.md" />
+    <EmbeddedResource Include="Skills/static-web-verification/references/review-checklist.md" LogicalName="Skills.static-web-verification.references.review-checklist.md" />
+  </ItemGroup>
 </Project>

@@ -1,0 +1,108 @@
+using CodingAssistant.Application.Discovery;
+using CodingAssistant.Application.Skills;
+using CodingAssistant.Domain;
+using CodingAssistant.Domain.Activity;
+using CodingAssistant.Domain.Discovery;
+using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Domain.Skills;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+
+namespace CodingAssistant.Infrastructure.Persistence;
+
+/// <summary>Owner of <c>interview_sessions</c>, <c>interview_messages</c> and <c>specifications</c>.</summary>
+internal sealed class EfInterviewStore(IDbContextFactory<AppDbContext> contexts) : IInterviewStore
+{
+    public async Task<Interview> LoadAsync(ProjectId projectId, CancellationToken cancellation)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        context.ChangeTracker.QueryTrackingBehavior = QueryTrackingBehavior.NoTracking;
+        return await LoadAsync(context, projectId, cancellation);
+    }
+
+    public async Task<T> UpdateAsync<T>(ProjectId projectId,
+        Func<Interview, (T Result, IReadOnlyList<ActivityEvent> Activity)> change, CancellationToken cancellation)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+        var interview = await LoadAsync(context, projectId, cancellation);
+        var (result, activity) = change(interview);
+        context.AddRange(interview.Added);
+        context.ActivityEvents.AddRange(activity);
+        try
+        {
+            await context.SaveChangesAsync(cancellation);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new DomainException(ErrorCode.SpecificationConflict); // Approved or superseded concurrently.
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is SqliteException { SqliteErrorCode: 19 })
+        {
+            throw new DomainException(ErrorCode.StaleInterview); // Another turn or draft took the same slot.
+        }
+
+        await transaction.CommitAsync(cancellation);
+        return result;
+    }
+
+    private static async Task<Interview> LoadAsync(AppDbContext context, ProjectId projectId, CancellationToken cancellation)
+    {
+        var session = await context.InterviewSessions.SingleOrDefaultAsync(s => s.ProjectId == projectId, cancellation);
+        var messages = await context.InterviewMessages.Where(m => m.ProjectId == projectId).ToListAsync(cancellation);
+        var specifications = await context.Specifications.Where(s => s.ProjectId == projectId).ToListAsync(cancellation);
+        return new Interview(projectId, session, messages, specifications);
+    }
+}
+
+/// <summary>Owner of <c>skill_reviews</c> and <c>skill_uses</c>.</summary>
+internal sealed class EfSkillStore(IDbContextFactory<AppDbContext> contexts) : ISkillStore
+{
+    public async Task<IReadOnlyList<SkillReviewEvent>> ReviewsAsync(ProjectId projectId, CancellationToken cancellation)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        return await context.SkillReviews.AsNoTracking().Where(r => r.ProjectId == projectId)
+            .OrderBy(r => r.SkillName).ThenBy(r => r.Revision).ToListAsync(cancellation);
+    }
+
+    public Task<bool> TryAddReviewAsync(SkillReviewEvent review, CancellationToken cancellation) =>
+        TryInsertAsync(review, cancellation);
+
+    public async Task<IReadOnlyList<SkillUse>> UsesAsync(ProjectId projectId, CancellationToken cancellation)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        return await context.SkillUses.AsNoTracking().Where(u => u.ProjectId == projectId)
+            .OrderBy(u => u.CreatedUtc).ThenBy(u => u.RequestId).ToListAsync(cancellation);
+    }
+
+    public Task<bool> TryAdmitAsync(SkillUse use, CancellationToken cancellation) => TryInsertAsync(use, cancellation);
+
+    public async Task FinishAsync(SkillUse use, CancellationToken cancellation)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        var updated = await context.SkillUses
+            .Where(u => u.ProjectId == use.ProjectId && u.RequestId == use.RequestId && u.Status == SkillUseStatus.Admitted &&
+                u.ContextSha256 == use.ContextSha256 && u.Model == use.Model)
+            .ExecuteUpdateAsync(set => set.SetProperty(u => u.Status, use.Status).SetProperty(u => u.FinishedUtc, use.FinishedUtc),
+                cancellation);
+        if (updated != 1)
+        {
+            throw new DomainException(ErrorCode.InvalidState);
+        }
+    }
+
+    private async Task<bool> TryInsertAsync(object entity, CancellationToken cancellation)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        context.Add(entity);
+        try
+        {
+            await context.SaveChangesAsync(cancellation);
+            return true;
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is SqliteException { SqliteErrorCode: 19 })
+        {
+            return false;
+        }
+    }
+}

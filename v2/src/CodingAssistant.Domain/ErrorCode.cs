@@ -42,6 +42,16 @@ public sealed record ErrorCode(string Code, ErrorCategory Category)
     public static readonly ErrorCode StaleRevision = new("STALE_REVISION", ErrorCategory.Conflict);
     public static readonly ErrorCode IdempotencyConflict = new("IDEMPOTENCY_CONFLICT", ErrorCategory.Conflict);
     public static readonly ErrorCode Busy = new("BUSY", ErrorCategory.Conflict);
+    public static readonly ErrorCode StaleInterview = new("STALE_INTERVIEW", ErrorCategory.Conflict);
+    public static readonly ErrorCode SpecificationNotFound = new("SPECIFICATION_NOT_FOUND", ErrorCategory.NotFound);
+    public static readonly ErrorCode SpecificationConflict = new("SPECIFICATION_CONFLICT", ErrorCategory.Conflict);
+    public static readonly ErrorCode SpecificationNotApproved = new("SPECIFICATION_NOT_APPROVED", ErrorCategory.Conflict);
+    public static readonly ErrorCode StaleSkillReview = new("STALE_SKILL_REVIEW", ErrorCategory.Conflict);
+    public static readonly ErrorCode ApprovalMismatch = new("APPROVAL_MISMATCH", ErrorCategory.Conflict);
+    public static readonly ErrorCode SkillReviewLimit = new("SKILL_REVIEW_LIMIT", ErrorCategory.Conflict);
+    public static readonly ErrorCode SkillUseLimit = new("SKILL_USE_LIMIT", ErrorCategory.Conflict);
+    public static readonly ErrorCode SkillScopeDenied = new("SKILL_SCOPE_DENIED", ErrorCategory.Validation);
+    public static readonly ErrorCode AgentCapabilityDenied = new("AGENT_CAPABILITY_DENIED", ErrorCategory.Conflict);
     public static readonly ErrorCode DatabaseUnavailable = new("DATABASE_UNAVAILABLE", ErrorCategory.Unavailable);
     public static readonly ErrorCode PrivateDataUnavailable = new("PRIVATE_DATA_UNAVAILABLE", ErrorCategory.Unavailable);
     public static readonly ErrorCode LocalModelUnavailable = new("LOCAL_MODEL_UNAVAILABLE", ErrorCategory.Unavailable);
@@ -51,6 +61,9 @@ public sealed record ErrorCode(string Code, ErrorCategory Category)
     public static readonly ErrorCode InferenceLeaseInterrupted = new("INFERENCE_LEASE_INTERRUPTED", ErrorCategory.Unavailable);
     public static readonly ErrorCode ExecutionUnavailable = new("EXECUTION_UNAVAILABLE", ErrorCategory.Unavailable);
     public static readonly ErrorCode ModelOutputRejected = new("MODEL_OUTPUT_REJECTED", ErrorCategory.Provider);
+    public static readonly ErrorCode ModelOutputTruncated = new("MODEL_OUTPUT_TRUNCATED", ErrorCategory.Provider);
+    public static readonly ErrorCode ModelThinkingOnly = new("MODEL_THINKING_ONLY", ErrorCategory.Provider);
+    public static readonly ErrorCode SkillContentInvalid = new("SKILL_CONTENT_INVALID", ErrorCategory.Internal);
     public static readonly ErrorCode RequestCancelled = new("REQUEST_CANCELLED", ErrorCategory.Cancelled);
     public static readonly ErrorCode InternalError = new("INTERNAL_ERROR", ErrorCategory.Internal);
 
