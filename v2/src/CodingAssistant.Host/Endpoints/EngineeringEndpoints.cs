@@ -110,6 +110,10 @@ public static class EngineeringEndpoints
             Results.Ok(StaticWebSourcePreflight.Inspect(Snapshot(await engineering.GetAsync(ProjectId.Parse(projectId), runId,
                 cancellation)))));
 
+        api.MapGet(run + "/verification-scope", async (string projectId, string runId, IEngineeringVerificationReader reader,
+            CancellationToken cancellation) =>
+            Results.Ok(StaticWebVerificationScope.Preview(await reader.ReadAsync(ProjectId.Parse(projectId), runId, cancellation))));
+
         api.MapGet(run + "/atlas", async (string projectId, string runId, EngineeringService engineering,
             CancellationToken cancellation) =>
             Results.Ok(CodeAtlasIndexer.Index(runId,
