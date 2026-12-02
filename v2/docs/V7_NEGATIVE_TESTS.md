@@ -85,7 +85,7 @@ Mutation targets: remove request/pin/review identity comparison, current scope r
 
 ## Checkpoint V7d-1: binder pins and non-executable admission preview
 
-V7c-2 merged as #271 at `3f8bda5`. Tests first `af935da`, validators `fea268c`. Twenty new cases, expected 543 total, not observed.
+V7c-2 merged as #271 at `3f8bda5`. Tests first `af935da`, validators `fea268c`. Twenty new cases. Owner-host Windows (2026-12-02), checkpoint `129fc36` (PR #272): 543 total, 541 passed, 0 failed, 2 skipped, 12.494 s. Separate formatting/build output not supplied; mutation and runtime qualification outstanding.
 
 - Real fixture file pin reads deny missing, relative, directory, substituted, changed and mismatched files; exact 12-module and 43-file closures preserved. Bounded output reader tests exact limit, overflow and cancellation.
 - Historical identity guard rejects incomplete and duplicate groups, renamed cases, and reuse of each of the 23 historical attempt IDs. This is deliberately not full qualification policy or receipt-chain validation.
