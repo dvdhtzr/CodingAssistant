@@ -1,3 +1,4 @@
+using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Review;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
@@ -40,7 +41,7 @@ internal sealed class EfRepairProposalStore(IDbContextFactory<AppDbContext> cont
                 RequireBounded(reviews.Count);
                 foreach (var review in reviews)
                 {
-                    occurrences.AddRange(await OccurrencesAsync(context, review, role, review.Id == latest, cancellation));
+                    occurrences.AddRange(await OccurrencesAsync(context, review, role, review.Id == latest, source, cancellation));
                 }
             }
 
@@ -73,7 +74,7 @@ internal sealed class EfRepairProposalStore(IDbContextFactory<AppDbContext> cont
             var id = JobId.Parse(request.QaReviewId ?? request.LeadReviewId);
             var review = await EfLeadReviewStore.FindAsync(context, project, id, role, cancellation);
             var source = await EfEngineeringVerificationReader.ReadAsync(context, project, review.RunId, cancellation);
-            var occurrences = await RequireCurrentReviewAsync(context, review, role, cancellation);
+            var occurrences = await RequireCurrentReviewAsync(context, review, role, source, cancellation);
             var proposal = RepairProposal.Create(project, review, role, source.State, occurrences, now);
             var prior = await context.RepairProposals.SingleOrDefaultAsync(p => p.ProjectId == project && p.ReviewId == id, cancellation);
             if (prior is not null)
@@ -128,7 +129,7 @@ internal sealed class EfRepairProposalStore(IDbContextFactory<AppDbContext> cont
             return View(proposal, true);
         }, cancellation);
 
-    private static bool IsCurrentSource(CodingAssistant.Application.Engineering.VerificationSource source)
+    private static bool IsCurrentSource(VerificationSource source)
     {
         try
         {
@@ -142,22 +143,22 @@ internal sealed class EfRepairProposalStore(IDbContextFactory<AppDbContext> cont
     }
 
     private static async Task<IReadOnlyList<FindingOccurrence>> OccurrencesAsync(AppDbContext context, LeadReviewRun review,
-        AgentRole role, bool latest, CancellationToken cancellation)
+        AgentRole role, bool latest, VerificationSource source, CancellationToken cancellation)
     {
         if (role == AgentRole.LeadSoftwareEngineer)
         {
             var reports = review.Reports();
-            var current = await EfLeadReviewStore.CurrentAsync(context, review, role, reports, cancellation);
+            var current = await EfLeadReviewStore.CurrentAsync(context, review, role, reports, cancellation, source);
             return EngineeringIssueProjection.Lead(review.Id.Value, reports, current, latest);
         }
 
         var qaReports = review.QaReports();
-        var qaCurrent = await EfLeadReviewStore.CurrentAsync(context, review, role, qaReports, cancellation);
+        var qaCurrent = await EfLeadReviewStore.CurrentAsync(context, review, role, qaReports, cancellation, source);
         return EngineeringIssueProjection.Qa(review.Id.Value, qaReports, qaCurrent, latest);
     }
 
     private static async Task<IReadOnlyList<FindingOccurrence>> RequireCurrentReviewAsync(AppDbContext context,
-        LeadReviewRun review, AgentRole role, CancellationToken cancellation)
+        LeadReviewRun review, AgentRole role, VerificationSource source, CancellationToken cancellation)
     {
         var latest = await EfLeadReviewStore.ForRole(context, review.ProjectId, role)
             .OrderByDescending(r => r.CreatedUtc).ThenByDescending(r => r.Id).Select(r => r.Id).FirstOrDefaultAsync(cancellation);
@@ -166,7 +167,6 @@ internal sealed class EfRepairProposalStore(IDbContextFactory<AppDbContext> cont
             throw new DomainException(ErrorCode.InvalidState);
         }
 
-        var source = await EfEngineeringVerificationReader.ReadAsync(context, review.ProjectId, review.RunId, cancellation);
         if (!IsCurrentSource(source))
         {
             throw new DomainException(ErrorCode.SourceChanged);
@@ -175,17 +175,17 @@ internal sealed class EfRepairProposalStore(IDbContextFactory<AppDbContext> cont
         // Require exact accepted per-file receipts even for a review with no findings.
         if (role == AgentRole.LeadSoftwareEngineer)
         {
-            if (!await EfLeadReviewStore.CurrentAsync(context, review, role, review.Reports(), cancellation))
+            if (!await EfLeadReviewStore.CurrentAsync(context, review, role, review.Reports(), cancellation, source))
             {
                 throw new DomainException(ErrorCode.SourceChanged);
             }
         }
-        else if (!await EfLeadReviewStore.CurrentAsync(context, review, role, review.QaReports(), cancellation))
+        else if (!await EfLeadReviewStore.CurrentAsync(context, review, role, review.QaReports(), cancellation, source))
         {
             throw new DomainException(ErrorCode.SourceChanged);
         }
 
-        var occurrences = await OccurrencesAsync(context, review, role, true, cancellation);
+        var occurrences = await OccurrencesAsync(context, review, role, true, source, cancellation);
         if (occurrences.Count == 0)
         {
             throw new DomainException(ErrorCode.InvalidState);
