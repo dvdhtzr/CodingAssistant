@@ -111,8 +111,14 @@ public sealed class LeadReviewRun
             }), file);
         }
 
-        ReportsJson = JsonSerializer.Serialize(reports);
-        ReportsSha256 = Sha256Hex.Of(ReportsJson).Value;
+        var json = JsonSerializer.Serialize(reports);
+        if (json.Length > 800000)
+        {
+            throw new DomainException(Domain.ErrorCode.InvalidInput);
+        }
+
+        ReportsJson = json;
+        ReportsSha256 = Sha256Hex.Of(json).Value;
         State = LeadReviewState.Reviewed;
         UpdatedUtc = now;
     }
