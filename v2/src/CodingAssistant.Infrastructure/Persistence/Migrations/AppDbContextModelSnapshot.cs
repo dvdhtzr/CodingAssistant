@@ -110,6 +110,107 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CodingAssistant.Domain.Atlas.AtlasImport", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<string>("CommitSha")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("commit_sha");
+
+                    b.Property<string>("Coverage")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("coverage");
+
+                    b.Property<string>("CreatedUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_utc");
+
+                    b.Property<int>("ExcludedFiles")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("excluded_files");
+
+                    b.Property<int>("FileCount")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("file_count");
+
+                    b.Property<string>("GraphJson")
+                        .IsRequired()
+                        .HasMaxLength(12582912)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("graph_json");
+
+                    b.Property<string>("Owner")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("owner");
+
+                    b.Property<string>("ProjectId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("project_id");
+
+                    b.Property<string>("Repo")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("repo");
+
+                    b.Property<string>("SourceRevision")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("source_revision");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProjectId", "CreatedUtc");
+
+                    b.HasIndex("ProjectId", "Owner", "Repo", "CommitSha")
+                        .IsUnique();
+
+                    b.ToTable("atlas_imports", (string)null);
+                });
+
+            modelBuilder.Entity("CodingAssistant.Domain.Atlas.AtlasImportFile", b =>
+                {
+                    b.Property<string>("ImportId")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("import_id");
+
+                    b.Property<string>("Path")
+                        .HasMaxLength(240)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("path")
+                        .UseCollation("NOCASE");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("content");
+
+                    b.Property<string>("Sha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("sha256");
+
+                    b.HasKey("ImportId", "Path");
+
+                    b.ToTable("atlas_import_files", (string)null);
+                });
+
             modelBuilder.Entity("CodingAssistant.Domain.Delegation.DelegationPolicy", b =>
                 {
                     b.Property<string>("ProjectId")
@@ -1359,6 +1460,24 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                     b.HasOne("CodingAssistant.Domain.Projects.Project", null)
                         .WithMany()
                         .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CodingAssistant.Domain.Atlas.AtlasImport", b =>
+                {
+                    b.HasOne("CodingAssistant.Domain.Projects.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CodingAssistant.Domain.Atlas.AtlasImportFile", b =>
+                {
+                    b.HasOne("CodingAssistant.Domain.Atlas.AtlasImport", null)
+                        .WithMany()
+                        .HasForeignKey("ImportId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

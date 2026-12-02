@@ -55,6 +55,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<AtlasLedgerEntry> AtlasLedger => Set<AtlasLedgerEntry>();
 
+    public DbSet<Domain.Atlas.AtlasImport> AtlasImports => Set<Domain.Atlas.AtlasImport>();
+
+    public DbSet<Domain.Atlas.AtlasImportFile> AtlasImportFiles => Set<Domain.Atlas.AtlasImportFile>();
+
     public DbSet<EngineeringSourceWrite> EngineeringSourceWrites => Set<EngineeringSourceWrite>();
 
     public DbSet<EngineeringSourceProvenance> EngineeringSourceProvenance => Set<EngineeringSourceProvenance>();

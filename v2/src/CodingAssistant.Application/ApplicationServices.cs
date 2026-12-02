@@ -1,3 +1,4 @@
+using CodingAssistant.Application.Atlas;
 using CodingAssistant.Application.Delegation;
 using CodingAssistant.Application.Discovery;
 using CodingAssistant.Application.Engineering;
@@ -35,6 +36,7 @@ public static class ApplicationServices
         services.AddSingleton<PlanningService>();
         services.AddSingleton<DelegationService>();
         services.AddSingleton<EngineeringService>();
+        services.AddSingleton<AtlasImportService>();
         services.AddSingleton<IJobHandler, EngineeringRunHandler>();
         return services;
     }

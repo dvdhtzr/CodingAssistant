@@ -17,7 +17,7 @@ public sealed record AtlasArchiveContents(
 
 public static class CodeAtlasRepositoryArchive
 {
-    public const int MaxArchiveBytes = 16 * 1024 * 1024;
+    public const int MaxArchiveBytes = Domain.Atlas.AtlasImport.MaxArchiveBytes;
     public const int MaxSourceBytes = 10 * 1024 * 1024;
     public const int MaxFileBytes = 192 * 1024;
     public const int MaxIndexedFiles = 750;

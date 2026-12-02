@@ -47,15 +47,15 @@ Total: 124 endpoints. Unmapped: 0.
 | V4 | Delegation | GET | `/api/tasks/{id}/engineering-delegation` | `GET /api/projects/{projectId}/engineering-delegation` | Ported |
 | V4 | Delegation | POST | `/api/tasks/{id}/engineering-delegation/approve` | `POST /api/projects/{projectId}/engineering-delegation/approve` | Ported |
 | V4 | Delegation | GET | `/api/tasks/{id}/engineering-delegation/history` | `GET /api/projects/{projectId}/engineering-delegation/history` | Ported |
-| V4 | Delegation | POST | `/api/tasks/{id}/engineering-delegation/propose` | `POST /api/projects/{projectId}/engineering-delegation/propose` | Ported (the `routineRepair` scope moves to V5, where engineering runs exist) |
+| V4 | Delegation | POST | `/api/tasks/{id}/engineering-delegation/propose` | `POST /api/projects/{projectId}/engineering-delegation/propose` | Ported (the `routineRepair` scope moves to V8: it is validated against repair-cycle state and used only by collaboration, repair and root cause) |
 | V4 | Delegation | POST | `/api/tasks/{id}/engineering-delegation/revoke` | `POST /api/projects/{projectId}/engineering-delegation/revoke` | Ported |
-| V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/upfront-team-authorization` |  | Not started (moved from V4: recorded at plan approval and claimed by the engineering run it starts) |
-| V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/atlas-imports` |  | Not started |
-| V5 | Engineering & Code Atlas | POST | `/api/tasks/{id}/atlas-imports` |  | Not started |
-| V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/atlas-imports/drift` |  | Not started |
-| V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/atlas-imports/{importId}` |  | Not started |
-| V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/atlas-imports/{importId}/file` |  | Not started |
-| V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/atlas-imports/{importId}/path` |  | Not started |
+| V8 | Review, Repair, Collaboration | GET | `/api/tasks/{id}/upfront-team-authorization` |  | Not started (moved from V4 to V5, then to V8: it is bound into a delegation that immediately starts a collaboration, and its stop and recovery read collaborations) |
+| V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/atlas-imports` | `GET /api/projects/{projectId}/atlas-imports` | Ported (V5c) |
+| V5 | Engineering & Code Atlas | POST | `/api/tasks/{id}/atlas-imports` | `POST /api/projects/{projectId}/atlas-imports` | Ported (V5c) |
+| V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/atlas-imports/drift` | `GET /api/projects/{projectId}/atlas-imports/drift` | Ported (V5c) |
+| V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/atlas-imports/{importId}` | `GET /api/projects/{projectId}/atlas-imports/{importId}` | Ported (V5c) |
+| V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/atlas-imports/{importId}/file` | `GET /api/projects/{projectId}/atlas-imports/{importId}/file` | Ported (V5c) |
+| V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/atlas-imports/{importId}/path` | `GET /api/projects/{projectId}/atlas-imports/{importId}/path` | Ported (V5c) |
 | V5 | Engineering & Code Atlas | POST | `/api/tasks/{id}/engineering-runs` | `POST /api/projects/{projectId}/engineering-runs` | Ported (V5b-1; runs as a durable job; resume, adaptive work plans and up-front authorization follow in V5b-2/V5c) |
 | V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-runs/latest` | `GET /api/projects/{projectId}/engineering-runs/latest` | Ported (V5b-1) |
 | V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-runs/{runId}` | `GET /api/projects/{projectId}/engineering-runs/{runId}` | Ported (V5b-1; `job` is now `run`) |

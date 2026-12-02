@@ -39,6 +39,8 @@ public sealed class TestHost : WebApplicationFactory<Program>
 
     public ScriptedChat Chat { get; } = new();
 
+    public FixtureArchiveDownloader Archives { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("CodingAssistant:OwnerToken", OwnerToken);
@@ -50,6 +52,7 @@ public sealed class TestHost : WebApplicationFactory<Program>
             services.AddSingleton<IJobHandler>(Blocking);
             services.AddSingleton<IModelCatalog>(new FixedCatalog(InstalledModels));
             services.AddSingleton<IChatClientFactory>(Chat);
+            services.AddSingleton<Application.Atlas.IGitHubArchiveDownloader>(Archives);
         });
     }
 
@@ -249,5 +252,50 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
         public void Dispose()
         {
         }
+    }
+}
+
+/// <summary>
+/// Serves one fixture archive for any commit and records what was asked for (the v1 smoke test's
+/// <c>AtlasFixtureDownloader</c>). No network is used.
+/// </summary>
+public sealed class FixtureArchiveDownloader : Application.Atlas.IGitHubArchiveDownloader
+{
+    private int _downloads;
+
+    public int Downloads => _downloads;
+
+    public Domain.Atlas.GitHubCommit? Last { get; private set; }
+
+    /// <summary>The v1 fixture: three source files under a root folder, plus a dependency and an image that are excluded.</summary>
+    public static byte[] Archive { get; } = Build(
+        ("Sample-root/Sample/App.csproj", "<Project/>"),
+        ("Sample-root/Sample/Order.cs", "namespace Sample;\npublic class Order { public void Place() {} }"),
+        ("Sample-root/Sample/client.ts", "export const task = 7;"),
+        ("Sample-root/node_modules/dependency.js", "untrusted dependency"),
+        ("Sample-root/Assets/image.png", "not source"));
+
+    public Task<byte[]> DownloadAsync(Domain.Atlas.GitHubCommit commit, CancellationToken cancellation)
+    {
+        Interlocked.Increment(ref _downloads);
+        Last = commit;
+        return Task.FromResult(Archive);
+    }
+
+    private static byte[] Build(params (string Name, string Content)[] entries)
+    {
+        using var output = new MemoryStream();
+        using (var zip = new System.IO.Compression.ZipArchive(output, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var (name, content) in entries)
+            {
+                var entry = zip.CreateEntry(name);
+                entry.ExternalAttributes = 0x81A4 << 16; // A regular file (rw-r--r--), as in the v1 fixture.
+                using var writer = new StreamWriter(entry.Open());
+                writer.Write(content);
+            }
+        }
+
+        return output.ToArray();
     }
 }
