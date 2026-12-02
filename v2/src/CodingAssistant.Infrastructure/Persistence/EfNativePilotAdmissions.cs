@@ -81,10 +81,10 @@ public sealed partial class EfNativeEvaluationLedger
     private async Task<CapturedAdmission> ReadAdmissionAsync(AppDbContext context, NativeExecutionProposal proposal,
         NativeEvaluationReview review, string attemptId, INativePilotEvidenceReader pilotEvidence, CancellationToken cancellation)
     {
-        var current = await ReadCurrentAsync(context, review, cancellation);
-        proposal.RequireCurrent(review, current);
+        var snapshot = await CaptureTransportAsync(context, proposal, review, cancellation);
+        var current = snapshot.Identity;
         var evidence = await pilotEvidence.ReadAsync(context, proposal.Id, attemptId, cancellation);
-        if (evidence is null || !Sha256Hex.IsValid(evidence.HistoricalBindingSha256))
+        if (evidence is null || evidence.Snapshot != snapshot || !Sha256Hex.IsValid(evidence.HistoricalBindingSha256))
         {
             throw new DomainException(ErrorCode.PilotAdmissionNotCurrent);
         }
@@ -99,7 +99,7 @@ public sealed partial class EfNativeEvaluationLedger
             throw new DomainException(ErrorCode.PilotAdmissionNotCurrent);
         }
 
-        var assetCount = await context.EngineeringRunFiles.CountAsync(f => f.RunId == review.RunId, cancellation);
+        var assetCount = snapshot.AssetCount;
         var selection = new PilotTransportSelection(attemptId, current.AdmissionSha256, current.CandidateSha256,
             current.ArchiveSha256, historical.GetProperty("dispatchEvidenceSha256").GetString()!,
             build.GetProperty("policySha256").GetString()!, policy.GetProperty("adapterSha256").GetString()!,

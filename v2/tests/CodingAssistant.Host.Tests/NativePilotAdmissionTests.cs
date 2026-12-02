@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using CodingAssistant.Application.Execution;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Execution;
 using CodingAssistant.Domain.Primitives;
@@ -18,8 +19,11 @@ public sealed class NativePilotAdmissionTests(TestHost host) : IClassFixture<Tes
 
     private static string EvaluatorHash => EvaluationHash("synthetic evaluator");
 
-    private sealed class PilotLedgerEvidence(NativeEvaluationIdentity identity) : INativePilotEvidenceReader
+    private sealed class PilotLedgerEvidence(NativeTransportSnapshot snapshot) : INativePilotEvidenceReader
     {
+        private readonly NativeTransportSnapshot _original = snapshot;
+        private NativeEvaluationIdentity Identity => _original.Identity;
+        public NativeTransportSnapshot Snapshot { get; set; } = snapshot;
         public string Binding { get; set; } = EvaluationHash("historical inspector pins");
         public JsonObject History { get; } = CreateHistory();
         public string? TamperField { get; set; }
@@ -51,16 +55,16 @@ public sealed class NativePilotAdmissionTests(TestHost host) : IClassFixture<Tes
                 schemaVersion = 1,
                 status = "CANDIDATE_TRANSPORT_PREPARED_ONLY",
                 attemptId,
-                admissionSha256 = identity.AdmissionSha256,
-                candidateSha256 = identity.CandidateSha256,
-                archiveSha256 = identity.ArchiveSha256,
+                admissionSha256 = Identity.AdmissionSha256,
+                candidateSha256 = Identity.CandidateSha256,
+                archiveSha256 = Identity.ArchiveSha256,
                 completeEvidenceSha256 = History["dispatchEvidenceSha256"]!.GetValue<string>(),
                 policySha256 = build["policySha256"]!.GetValue<string>(),
                 adapterSha256 = build["policy"]!["adapterSha256"]!.GetValue<string>(),
-                evaluatorSha256 = identity.EvaluatorSha256,
+                evaluatorSha256 = Identity.EvaluatorSha256,
                 engineId = History["engineId"]!.GetValue<string>(),
-                sourceFingerprint = identity.SourceFingerprint,
-                assetCount = 1,
+                sourceFingerprint = Identity.SourceFingerprint,
+                assetCount = _original.AssetCount,
                 payloadSha256 = EvaluationHash("payload"),
                 transportSha256 = EvaluationHash("transport"),
                 transportBytes = 100,
@@ -74,7 +78,7 @@ public sealed class NativePilotAdmissionTests(TestHost host) : IClassFixture<Tes
             }
 
             return Task.FromResult<NativePilotEvidence?>(new NativePilotEvidence(Binding,
-                JsonSerializer.SerializeToElement(History), transport.ToJsonString()));
+                JsonSerializer.SerializeToElement(History), transport.ToJsonString(), Snapshot));
         }
     }
 
@@ -86,7 +90,8 @@ public sealed class NativePilotAdmissionTests(TestHost host) : IClassFixture<Tes
             identity.ReviewSha256, HexId.New(), Token);
         await ledger.AcknowledgeAsync(project, review.Id, "REVIEW EVALUATION " + identity.ReviewSha256, Token);
         var proposal = await ledger.ProposeAsync(project, review.Id, HexId.New(), Token);
-        return (project, run, lease, review, proposal, ledger, new PilotLedgerEvidence(identity));
+        var snapshot = await ledger.CaptureTransportAsync(project, proposal.Id, Token);
+        return (project, run, lease, review, proposal, ledger, new PilotLedgerEvidence(snapshot));
     }
 
     [Fact]
@@ -384,5 +389,33 @@ public sealed class NativePilotAdmissionTests(TestHost host) : IClassFixture<Tes
             await using var context = await factory.CreateDbContextAsync(Token);
             await context.SourceSmokeReceipts.Where(r => r.Id == receipt.Id).ExecuteDeleteAsync(Token);
         }
+    }
+
+    [Theory]
+    [InlineData("scope")]
+    [InlineData("criteria")]
+    [InlineData("contract")]
+    [InlineData("qualification")]
+    [InlineData("archive")]
+    [InlineData("authorization")]
+    public async Task Native_admission_requires_exact_transport_snapshot_inside_reservation_transaction(string field)
+    {
+        var (project, _, _, _, proposal, ledger, evidence) = await PilotLedgerAsync();
+        var original = evidence.Snapshot;
+        evidence.Snapshot = field switch
+        {
+            "scope" => original with { ScopeJson = original.ScopeJson + " " },
+            "criteria" => original with { CriteriaJson = original.CriteriaJson + " " },
+            "contract" => original with { ContractJson = original.ContractJson + " " },
+            "qualification" => original with { QualificationJson = original.QualificationJson + " " },
+            "archive" => original with { ArchiveBase64 = Convert.ToBase64String(new byte[] { 1, 2, 3 }) },
+            _ => original with { AuthorizationSha256 = EvaluationHash("substituted proposal authority") },
+        };
+        var attempt = HexId.New();
+        Assert.Equal(ErrorCode.PilotAdmissionNotCurrent, (await Assert.ThrowsAsync<DomainException>(() =>
+            ledger.PrepareAdmissionAsync(project, proposal.Id, HexId.New(), attempt, evidence, Token))).Error);
+        await using var context = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token);
+        Assert.False(await context.NativePilotAttempts.AnyAsync(a => a.AttemptId == attempt, Token));
+        Assert.False(await context.NativePilotAdmissions.AnyAsync(a => a.ProposalId == proposal.Id, Token));
     }
 }
