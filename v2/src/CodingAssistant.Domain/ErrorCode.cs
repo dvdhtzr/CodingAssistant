@@ -127,6 +127,8 @@ public sealed record ErrorCode(string Code, ErrorCategory Category)
     public static readonly ErrorCode EvaluationBinderResponseInvalid = new("EVALUATION_BINDER_RESPONSE_INVALID", ErrorCategory.Provider);
     public static readonly ErrorCode PilotReceiptSelectionInvalid = new("PILOT_RECEIPT_SELECTION_INVALID", ErrorCategory.Conflict);
     public static readonly ErrorCode PilotLocalWindowsOnly = new("PILOT_LOCAL_WINDOWS_ONLY", ErrorCategory.Unavailable);
+    public static readonly ErrorCode PilotJobOwnershipUnconfirmed = new("PILOT_JOB_OWNERSHIP_UNCONFIRMED", ErrorCategory.Unavailable);
+    public static readonly ErrorCode PilotJobIoUnconfirmed = new("PILOT_JOB_IO_UNCONFIRMED", ErrorCategory.Unavailable);
     public static readonly ErrorCode PilotDispatchBindingChanged = new("PILOT_DISPATCH_BINDING_CHANGED", ErrorCategory.Conflict);
     public static readonly ErrorCode PilotJobIoBindingChanged = new("PILOT_JOB_IO_BINDING_CHANGED", ErrorCategory.Conflict);
     public static readonly ErrorCode PilotHostResponseInvalid = new("PILOT_HOST_RESPONSE_INVALID", ErrorCategory.Provider);
