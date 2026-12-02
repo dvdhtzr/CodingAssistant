@@ -26,7 +26,7 @@ public sealed partial class NativePilotAdmissionTests
     // Test-only representation of an already committed possible-launch obligation.
     // No authorization, executable grant, process launch or cleanup observation occurs.
     private async Task<(ProjectId Project, NativePilotAdmission Admission, NativeDispatchObligation Obligation,
-        EfNativeEvaluationLedger Ledger)> SeedDispatchObligationAsync()
+        EfNativeEvaluationLedger Ledger)> SeedDispatchObligationAsync(bool commit = true)
     {
         var (project, _, _, _, proposal, ledger, evidence) = await PilotLedgerAsync();
         var admission = await ledger.PrepareAdmissionAsync(project, proposal.Id, HexId.New(), HexId.New(), evidence, Token);
@@ -34,9 +34,15 @@ public sealed partial class NativePilotAdmissionTests
         await using var transaction = await context.Database.BeginTransactionAsync(Token);
         var obligation = NativeDispatchObligation.Capture(admission, proposal,
             JsonSerializer.SerializeToElement(evidence.History), DateTimeOffset.UtcNow);
-        context.NativeDispatchObligations.Add(obligation);
-        await context.SaveChangesAsync(Token);
-        await transaction.CommitAsync(Token);
+        await EfNativeEvaluationLedger.PersistPossibleLaunchAsync(context, obligation, Token);
+        if (commit)
+        {
+            await transaction.CommitAsync(Token);
+        }
+        else
+        {
+            await transaction.RollbackAsync(Token);
+        }
         return (project, admission, obligation, ledger);
     }
 
@@ -67,6 +73,8 @@ public sealed partial class NativePilotAdmissionTests
             saved.RequireIntact();
             Assert.False(saved.ExecutionEnabled);
             Assert.False(saved.CleanupConfirmed);
+            Assert.True((await check.NativePilotAttempts.SingleAsync(a => a.AttemptId == admission.AttemptId, Token)).CleanupPending);
+            Assert.Contains(await ledger.ReadPendingDispatchObligationsAsync(Token), o => o.IdentitySha256 == saved.IdentitySha256);
             var other = await PilotLedgerAsync();
             Assert.Equal(ErrorCode.PilotNativeCleanupPending, (await Assert.ThrowsAsync<DomainException>(() =>
                 other.Ledger.PrepareAdmissionAsync(other.Project, other.Proposal.Id, HexId.New(), HexId.New(),
@@ -77,6 +85,8 @@ public sealed partial class NativePilotAdmissionTests
             // Test fixture disposal only. There is no production deletion or clearance method.
             await using var context = await factory.CreateDbContextAsync(Token);
             await context.NativeDispatchObligations.Where(o => o.AttemptId == obligation.AttemptId).ExecuteDeleteAsync(Token);
+            await context.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE native_pilot_attempts SET cleanup_pending = 0 WHERE attempt_id = {obligation.AttemptId}", Token);
         }
     }
 
@@ -105,6 +115,8 @@ public sealed partial class NativePilotAdmissionTests
         {
             await using var context = await factory.CreateDbContextAsync(Token);
             await context.NativeDispatchObligations.Where(o => o.AttemptId == obligation.AttemptId).ExecuteDeleteAsync(Token);
+            await context.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE native_pilot_attempts SET cleanup_pending = 0 WHERE attempt_id = {obligation.AttemptId}", Token);
         }
     }
 
@@ -136,6 +148,46 @@ public sealed partial class NativePilotAdmissionTests
         {
             await using var context = await factory.CreateDbContextAsync(Token);
             await context.NativeDispatchObligations.Where(o => o.AttemptId == obligation.AttemptId).ExecuteDeleteAsync(Token);
+            await context.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE native_pilot_attempts SET cleanup_pending = 0 WHERE attempt_id = {obligation.AttemptId}", Token);
+        }
+    }
+
+    [Fact]
+    public async Task Dispatch_possible_launch_and_cleanup_fence_roll_back_together()
+    {
+        var (_, admission, obligation, _) = await SeedDispatchObligationAsync(commit: false);
+        var factory = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        await using var context = await factory.CreateDbContextAsync(Token);
+        Assert.False(await context.NativeDispatchObligations.AnyAsync(o => o.AttemptId == obligation.AttemptId, Token));
+        Assert.False((await context.NativePilotAttempts.SingleAsync(a => a.AttemptId == admission.AttemptId, Token)).CleanupPending);
+        Assert.Equal(ErrorCode.PilotNativeRecoveryIdentityInvalid, (await Assert.ThrowsAsync<DomainException>(() =>
+            EfNativeEvaluationLedger.PersistPossibleLaunchAsync(context, obligation, Token))).Error);
+    }
+
+    [Fact]
+    public async Task Dispatch_revocation_interrupts_but_never_clears_possible_launch()
+    {
+        var (project, admission, obligation, ledger) = await SeedDispatchObligationAsync();
+        var factory = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        try
+        {
+            await ledger.RevokeProposalAsync(project, admission.ProposalId, Token);
+            await using var context = await factory.CreateDbContextAsync(Token);
+            var saved = await context.NativeDispatchObligations.SingleAsync(o => o.AttemptId == obligation.AttemptId, Token);
+            Assert.Equal(NativeDispatchObligationState.Interrupted, saved.State);
+            Assert.Equal(obligation.IdentitySha256, saved.IdentitySha256);
+            Assert.True((await context.NativePilotAttempts.SingleAsync(a => a.AttemptId == obligation.AttemptId, Token)).CleanupPending);
+            Assert.False(saved.CleanupConfirmed);
+            Assert.Equal(NativePilotAdmissionState.Revoked,
+                (await context.NativePilotAdmissions.SingleAsync(a => a.Id == admission.Id, Token)).State);
+        }
+        finally
+        {
+            await using var context = await factory.CreateDbContextAsync(Token);
+            await context.NativeDispatchObligations.Where(o => o.AttemptId == obligation.AttemptId).ExecuteDeleteAsync(Token);
+            await context.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE native_pilot_attempts SET cleanup_pending = 0 WHERE attempt_id = {obligation.AttemptId}", Token);
         }
     }
 }
