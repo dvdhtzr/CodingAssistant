@@ -164,5 +164,34 @@ public sealed class PilotInspectorBindingTests : IDisposable
         }
     }
 
+    [Fact]
+    public void Inspector_launch_is_fixed_shell_free_and_receipt_names_are_only_in_stdin()
+    {
+        var prepared = PilotInspectorBinding.Prepare(Pins(), _receipts);
+        var start = PilotHistoricalInspector.CreateStartInfo(prepared);
+        Assert.Equal(Path.Combine(_root.FullName, "node.exe"), start.FileName);
+        Assert.Equal(Path.GetDirectoryName(prepared.Script), start.WorkingDirectory);
+        Assert.Equal(new[] { prepared.Script, "--stdin" }, start.ArgumentList.ToArray());
+        Assert.False(start.UseShellExecute);
+        Assert.True(start.RedirectStandardInput);
+        Assert.True(start.RedirectStandardOutput);
+        Assert.True(start.RedirectStandardError);
+        Assert.Equal(Hash("node.exe"), start.Environment["CA_PILOT_NODE_SHA256"]);
+        Assert.Equal(Hash("docker.exe"), start.Environment["CA_EVALUATION_DOCKER_SHA256"]);
+        Assert.Equal(Path.Combine(_root.FullName, "docker.exe"), start.Environment["CA_EVALUATION_DOCKER_EXE"]);
+        Assert.DoesNotContain(start.Environment.Keys, name =>
+            name.StartsWith("NODE_", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task Pre_cancelled_inspection_never_starts_a_process()
+    {
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+        var prepared = PilotInspectorBinding.Prepare(Pins(), _receipts);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            PilotHistoricalInspector.InspectAsync(prepared, cancelled.Token));
+    }
+
     public void Dispose() => _root.Delete(true);
 }
