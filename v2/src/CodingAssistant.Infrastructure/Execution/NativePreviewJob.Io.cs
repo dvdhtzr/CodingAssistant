@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using CodingAssistant.Domain;
+using CodingAssistant.Infrastructure.Persistence;
 using Microsoft.Win32.SafeHandles;
 
 namespace CodingAssistant.Infrastructure.Execution;
@@ -41,10 +42,10 @@ internal sealed partial class NativePreviewJob
         }
     }
 
-    // Only these two closed factories can create an invocation. No arbitrary command/flags
+    // Only the three closed host-operation factories can create an invocation. No arbitrary command/flags
     // or generic process execution API is exposed even to the other infrastructure modules.
-    private sealed record ReadOnlyInvocation(string NodeExecutable, string Script, string Payload,
-        string Environment, Action VerifyFiles, int ResponseLimit, TimeSpan Deadline);
+    private sealed record HostInvocation(string NodeExecutable, string Script, string Payload,
+        string Environment, Action VerifyFiles, int ResponseLimit, TimeSpan Deadline, string? JobName = null);
 
     internal static Task<string> PreviewAsync(PilotTransportRequest request, CancellationToken cancellation)
     {
@@ -56,7 +57,7 @@ internal sealed partial class NativePreviewJob
 
         var inherited = new ProcessStartInfo(request.NodeExecutable).Environment;
         var environment = PilotPreviewEnvironment.Build(inherited, request.NodeSha256, request.DockerExecutable, request.DockerSha256);
-        return RunAsync(new ReadOnlyInvocation(request.NodeExecutable, request.Script, request.Payload,
+        return RunAsync(new HostInvocation(request.NodeExecutable, request.Script, request.Payload,
             environment, request.VerifyFiles, PilotTransportRequest.ResponseByteLimit, TimeSpan.FromSeconds(60)), cancellation);
     }
 
@@ -65,18 +66,47 @@ internal sealed partial class NativePreviewJob
     {
         cancellation.ThrowIfCancellationRequested();
         RequireDispatchAbsent(request);
+        RequireRecoveryAbsent(request);
         var inherited = new ProcessStartInfo(pins.NodeExecutable).Environment;
         var localAppData = System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData);
         var environment = PilotPreviewEnvironment.BuildCleanup(inherited, pins.NodeSha256, pins.DockerExecutable,
             pins.DockerSha256, localAppData);
-        var raw = await RunAsync(new ReadOnlyInvocation(pins.NodeExecutable, pins.Script, request.Payload,
+        var raw = await RunAsync(new HostInvocation(pins.NodeExecutable, pins.Script, request.Payload,
             environment, pins.VerifyFiles, NativeCleanupObservationRequest.ByteLimit, TimeSpan.FromSeconds(90)), cancellation);
         RequireDispatchAbsent(request);
+        RequireRecoveryAbsent(request);
         cancellation.ThrowIfCancellationRequested();
         return request.Validate(raw);
     }
 
-    private static async Task<string> RunAsync(ReadOnlyInvocation request, CancellationToken cancellation)
+    // The active bridge is cleanup-only and cannot supply a receipt. A durable terminal
+    // preflight under the caller's lease is mandatory even when invoking this transport directly.
+    internal static async Task<NativeActiveCleanupOutcome> RecoverCleanupAsync(EfNativeEvaluationLedger ledger,
+        NativeOwnerLease lease, NativeActiveCleanupRequest request, NativeActiveCleanupPins pins, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        var observation = request.ObservationRequest;
+        await ledger.RevalidateCleanupRequestAsync(lease, observation, cancellation);
+        RequireDispatchAbsent(observation);
+        RequireRecoveryAbsent(observation);
+        pins.VerifyFiles();
+        var observer = pins.Observer;
+        var inherited = new ProcessStartInfo(observer.NodeExecutable).Environment;
+        var localAppData = System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData);
+        var environment = PilotPreviewEnvironment.BuildCleanup(inherited, observer.NodeSha256, observer.DockerExecutable,
+            observer.DockerSha256, localAppData);
+        var raw = await RunAsync(new HostInvocation(observer.NodeExecutable, pins.Script, request.Payload,
+            environment, pins.VerifyFiles, NativeCleanupObservationRequest.ByteLimit, TimeSpan.FromSeconds(90), request.JobName),
+            cancellation);
+        RequireDispatchAbsent(observation);
+        RequireRecoveryAbsent(observation);
+        await ledger.RevalidateCleanupRequestAsync(lease, observation, cancellation);
+        pins.VerifyFiles();
+        cancellation.ThrowIfCancellationRequested();
+        return request.Validate(raw);
+    }
+
+    private static async Task<string> RunAsync(HostInvocation request, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
         request.VerifyFiles();
@@ -84,16 +114,16 @@ internal sealed partial class NativePreviewJob
         using var deadline = new CancellationTokenSource(request.Deadline);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, deadline.Token);
         var token = linked.Token;
-        var name = NewName();
+        var name = request.JobName ?? NewName();
         try
         {
             string raw;
-            using (var job = Create(name))
+            using (var job = CreateCore(name))
             {
                 raw = await job.InvokeAsync(request, payload, request.Environment, token);
             }
 
-            if (Exists(name))
+            if (ExistsCore(name))
             {
                 throw new DomainException(ErrorCode.PilotJobOwnershipUnconfirmed);
             }
@@ -111,7 +141,7 @@ internal sealed partial class NativePreviewJob
         }
     }
 
-    private async Task<string> InvokeAsync(ReadOnlyInvocation request, byte[] payload, string environment,
+    private async Task<string> InvokeAsync(HostInvocation request, byte[] payload, string environment,
         CancellationToken cancellation)
     {
         using var input = new PipePair(true);
