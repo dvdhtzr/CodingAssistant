@@ -42,10 +42,12 @@ internal sealed partial class EfRepairCycleStore(IDbContextFactory<AppDbContext>
             }
 
             var paths = request.Paths!.OrderBy(p => p, StringComparer.Ordinal).ToArray();
+            var strategy = request.Strategy ?? RepairStrategies.Primary;
             var latest = await LatestRunIdAsync(context, project, cancellation);
 
             // An exact replay of the current cycle returns it; it creates no second run or job.
-            if (await ReplayAsync(context, project, proposal.Id, paths, latest, cancellation) is { } replay)
+            if (await LatestStrategyAsync(context, latest, cancellation) == strategy &&
+                await ReplayAsync(context, project, proposal.Id, paths, latest, cancellation) is { } replay)
             {
                 return new RepairCycleAdmission(replay, false);
             }
@@ -74,7 +76,7 @@ internal sealed partial class EfRepairCycleStore(IDbContextFactory<AppDbContext>
                 throw new DomainException(ErrorCode.BuildBusy);
             }
 
-            var child = EngineeringRunState.AdmitRepair(parent, latest, parent.SourceFingerprint(), model, now);
+            var child = EngineeringRunState.AdmitRepair(parent, latest, parent.SourceFingerprint(), model, now, strategy);
             var snapshot = pinned.Snapshot;
             var binding = new RepairCycleBinding(project.Value, proposal.Id, proposal.SnapshotSha256, proposal.TriageSha256,
                 proposal.Revision, snapshot.ReviewId, snapshot.ReportsSha256, snapshot.ReviewBindingSha256, snapshot.Origin,
@@ -285,6 +287,10 @@ internal sealed partial class EfRepairCycleStore(IDbContextFactory<AppDbContext>
 
         return new PinnedEvidence(review, source, snapshot);
     }
+
+    private static async Task<string?> LatestStrategyAsync(AppDbContext context, string? latest, CancellationToken cancellation) =>
+        latest is null ? null : await context.EngineeringRuns.AsNoTracking().Where(r => r.Id == latest)
+            .Select(r => r.Strategy).SingleOrDefaultAsync(cancellation);
 
     private static async Task<JobId?> ReplayAsync(AppDbContext context, ProjectId project, string proposalId, string[] paths,
         string? latest, CancellationToken cancellation)

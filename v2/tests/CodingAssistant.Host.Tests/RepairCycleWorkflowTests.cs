@@ -507,6 +507,80 @@ public sealed partial class VerificationScopeTests
     }
 
     [Fact]
+    public async Task Lead_finding_is_repaired_rechecked_addressed_and_then_closed_by_the_owner()
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        await LeadWithFindingAsync(project, run, client, RepairLeadArchitectureFinding);
+        var classified = await ClassifiedProposalAsync(project, run, client);
+        var originalEngineer = host.Chat.EngineerReply;
+        var originalLead = host.Chat.LeadReply;
+        try
+        {
+            host.Chat.EngineerReply = ExcerptRemovedRepairReply;
+            var admitted = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
+            var cycleId = admitted.GetProperty("id").GetString()!;
+            await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycleId), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+
+            host.Chat.LeadReply = RecheckAddressedReply.Replace("{REVIEW}", classified.Snapshot.ReviewId, StringComparison.Ordinal);
+            var recheck = await RecheckToCompletionAsync(project, cycleId, client);
+            Assert.Equal("Addressed", Assert.Single(recheck.GetProperty("findings").EnumerateArray()).GetProperty("verdict").GetString());
+        }
+        finally
+        {
+            host.Chat.EngineerReply = originalEngineer;
+            host.Chat.LeadReply = originalLead;
+        }
+
+        // The recheck alone closes nothing. The owner closes the finding through the disposition ledger.
+        var issue = ArchitectureIssue(await IssuesPageAsync(project, run, client));
+        using var response = await client.PostAsJsonAsync(DispositionUrl(project, issue.Id),
+            DispositionBody(rationale: "Repaired and rechecked as addressed by the Lead."), Token);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var after = await client.GetFromJsonAsync<EngineeringIssuePage>(IssueUrl(project, run), Token);
+        Assert.Equal("Dispositioned", ArchitectureIssue(after!).State);
+    }
+
+    private static EngineeringIssue ArchitectureIssue(EngineeringIssuePage page) =>
+        page.Issues.Single(i => i.Issue.Finding.Origin == "LeadSoftwareEngineer" && i.Issue.Finding.Category == "Architecture").Issue;
+
+    private static EngineeringIssue CorrectnessIssue(EngineeringIssuePage page) =>
+        page.Issues.Single(i => i.Issue.Finding.Origin == "LeadSoftwareEngineer" && i.Issue.Finding.Category == "Correctness").Issue;
+
+    [Fact]
+    public async Task Recheck_of_one_finding_never_closes_a_second_finding_on_the_same_path()
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        await LeadWithFindingAsync(project, run, client, RepairLeadArchitectureFinding);
+        var classified = await ClassifiedProposalAsync(project, run, client);
+        var originalEngineer = host.Chat.EngineerReply;
+        var originalLead = host.Chat.LeadReply;
+        try
+        {
+            host.Chat.EngineerReply = ExcerptRemovedRepairReply;
+            var admitted = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
+            var cycleId = admitted.GetProperty("id").GetString()!;
+            await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycleId), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+
+            host.Chat.LeadReply = RecheckAddressedReply.Replace("{REVIEW}", classified.Snapshot.ReviewId, StringComparison.Ordinal);
+            _ = await RecheckToCompletionAsync(project, cycleId, client);
+        }
+        finally
+        {
+            host.Chat.EngineerReply = originalEngineer;
+            host.Chat.LeadReply = originalLead;
+        }
+
+        // Both findings sit on index.html. The recheck covered only the classified Architecture finding, so the
+        // Correctness finding on the same path must stay Open.
+        var page = await IssuesPageAsync(project, run, client);
+        Assert.Equal("Open", CorrectnessIssue(page).State);
+        Assert.Equal("Open", ArchitectureIssue(page).State);
+    }
+
+    [Fact]
     public async Task Recheck_addressed_verdict_never_closes_the_finding_without_owner_disposition()
     {
         var (project, run, _) = await SeedAsync();

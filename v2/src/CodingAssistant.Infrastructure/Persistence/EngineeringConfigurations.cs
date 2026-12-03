@@ -24,6 +24,7 @@ internal sealed class EngineeringRunConfiguration : IEntityTypeConfiguration<Eng
         // Concurrency token: an owner stop and a late save cannot both apply.
         entity.Property(r => r.Status).AsCheckedText(entity, "engineering_runs", "status").IsConcurrencyToken();
         entity.Property(r => r.Phase).HasMaxLength(120).HasColumnName("phase");
+        entity.Property(r => r.Strategy).HasMaxLength(16).HasDefaultValue("Primary").HasColumnName("strategy");
         entity.Property(r => r.ErrorCode).HasMaxLength(80).HasColumnName("error_code");
         entity.Property(r => r.JobId).HasConversion(Conversions.JobId).HasMaxLength(HexId.Length).HasColumnName("job_id");
         entity.Property(r => r.CreatedUtc).HasColumnName("created_utc");

@@ -27,8 +27,26 @@ public sealed class TestHost : WebApplicationFactory<Program>
 {
     public const string OwnerToken = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
-    private readonly string _dataDirectory =
-        Path.Combine(Path.GetTempPath(), "ca-v2-test-" + Guid.NewGuid().ToString("N"));
+    private readonly string _dataDirectory;
+    private readonly bool _retainDataDirectory;
+
+    public TestHost() : this(null, false)
+    {
+    }
+
+    /// <summary>Starts a host on a fresh data directory, or on an existing one to model a restart.</summary>
+    private TestHost(string? dataDirectory, bool retainDataDirectory)
+    {
+        _dataDirectory = dataDirectory ?? Path.Combine(Path.GetTempPath(), "ca-v2-test-" + Guid.NewGuid().ToString("N"));
+        _retainDataDirectory = retainDataDirectory;
+    }
+
+    /// <summary>Starts a host that can be reopened on the same data directory after the first one is disposed.</summary>
+    public static TestHost Open(string? dataDirectory = null, bool retainDataDirectory = false) =>
+        new(dataDirectory, retainDataDirectory);
+
+    /// <summary>The data directory this host uses. A later host on it sees this host's durable state.</summary>
+    public string DataDirectory => _dataDirectory;
 
     /// <summary>Models the fake local catalog reports as installed.</summary>
     public static readonly string[] InstalledModels = ["qwen2.5-coder:14b", "qwen3-coder:30b", "small:3b"];
@@ -80,7 +98,7 @@ public sealed class TestHost : WebApplicationFactory<Program>
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
-        if (disposing && Directory.Exists(_dataDirectory))
+        if (disposing && !_retainDataDirectory && Directory.Exists(_dataDirectory))
         {
             Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
             Directory.Delete(_dataDirectory, recursive: true);
@@ -217,8 +235,34 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
          "verificationNotes":["Open the page and add a note"]}
         """;
 
+    /// <summary>Per-call Software Engineer answers, used before <see cref="EngineerReply"/>. Each step may gate its own call.</summary>
+    public ConcurrentQueue<(string Reply, ReplyGate? Gate)> EngineerScript { get; } = new();
+
+    /// <summary>The Technical Lead answer; a test may replace it with a multi-task plan and must restore it.</summary>
+    public string PlanReply { get; set; } = Plan;
+
+    /// <summary>The Technical Lead answer to an operational work-plan reorganization call; null answers with <see cref="PlanReply"/>.</summary>
+    public string? TechnicalLeadReorganizationReply { get; set; }
+
     /// <summary>What the Software Engineer answers; a test may change it and must restore it.</summary>
     public string EngineerReply { get; set; } = Implementation;
+
+    /// <summary>The Software Engineer's valid reply for the second (static-web) task.</summary>
+    public const string AppReply = """
+        {"summary":"Adds the notes logic.","files":[{"path":"app.js","purpose":"Interactive application logic",
+         "content":"const notes = []; function addNote(text) { notes.push(text); }"}],
+         "verificationNotes":["Add a note and see it listed"]}
+        """;
+
+    /// <summary>A two-task plan: the second task depends on the first.</summary>
+    public const string TwoTaskPlan = """
+        {"summary":"Build the notes page, then its logic.",
+         "tasks":[{"id":"notes-page","title":"Notes page","description":"Write the page markup.","dependsOn":[],
+                   "acceptanceCriteria":["The page exists"]},
+                  {"id":"notes-logic","title":"Notes logic","description":"Write the note script.","dependsOn":["notes-page"],
+                   "acceptanceCriteria":["A note can be added"]}],
+         "testStrategy":["Open the page and add a note"],"risks":[]}
+        """;
 
     /// <summary>The draft model's default manifest: two static-web files.</summary>
     public const string Manifest = """
@@ -230,6 +274,9 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
 
     public string LeadReply { get; set; } = """{"disposition":"Approved","summary":"No static concerns were found.","findings":[]}""";
 
+    /// <summary>The Lead answer to a recheck, which asks for verdicts. Null means the Lead answers with <see cref="LeadReply"/>.</summary>
+    public string? LeadRecheckReply { get; set; }
+
     public string QaReply { get; set; } = """{"summary":"Static QA of saved notes source only.","findings":[],"manualChecks":["Open the page and create a note."],"implementationEvidence":[],"crossFileObservations":[]}""";
 
     public IChatClient Create(string model, AgentPurpose purpose) => purpose switch
@@ -237,12 +284,14 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
         AgentPurpose.DraftPlan => new Fixed(this, ManifestReplies.TryDequeue(out var reply) ? reply : Manifest),
         AgentPurpose.DraftFile => new Fixed(this, "<!doctype html><p>draft source</p>"),
         AgentPurpose.HtmlPreview => new Fixed(this, "<!DOCTYPE html><html><body><h1>Offline notes</h1></body></html>"),
-        AgentPurpose.SoftwareEngineer => new GatedFixed(this, EngineerReply, EngineerGate),
-        AgentPurpose.LeadSoftwareEngineer => new Fixed(this, LeadReply),
+        AgentPurpose.SoftwareEngineer => EngineerScript.TryDequeue(out var step)
+            ? new GatedFixed(this, step.Reply, step.Gate)
+            : new GatedFixed(this, EngineerReply, EngineerGate),
+        AgentPurpose.LeadSoftwareEngineer => new LeadRouted(this),
         AgentPurpose.QaEngineer => new Fixed(this, QaReply),
         AgentPurpose.Specification => new Fixed(this, "# Offline notes\n\n## Goal\n" + new string('x', 400)),
         AgentPurpose.Architecture => new Fixed(this, Recommendation),
-        AgentPurpose.TechnicalLead => new Fixed(this, Plan),
+        AgentPurpose.TechnicalLead => new TechnicalLeadRouted(this),
         _ => this,
     };
 
@@ -284,6 +333,51 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
             }
 
             return new ChatResponse(new ChatMessage(ChatRole.Assistant, answer));
+        }
+
+        public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages,
+            ChatOptions? options = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+        public void Dispose()
+        {
+        }
+    }
+
+    /// <summary>Answers a recheck (its instructions ask for verdicts) with <see cref="LeadRecheckReply"/>, and any other Lead call with <see cref="LeadReply"/>.</summary>
+    private sealed class TechnicalLeadRouted(ScriptedChat owner) : IChatClient
+    {
+        public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
+            CancellationToken cancellationToken = default)
+        {
+            var instructions = options?.Instructions ?? "";
+            owner.SystemPrompts.Enqueue(instructions);
+            var reorganization = instructions.Contains("operational work plan", StringComparison.Ordinal)
+                ? owner.TechnicalLeadReorganizationReply
+                : null;
+            return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, reorganization ?? owner.PlanReply)));
+        }
+
+        public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages,
+            ChatOptions? options = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+        public void Dispose()
+        {
+        }
+    }
+
+    private sealed class LeadRouted(ScriptedChat owner) : IChatClient
+    {
+        public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
+            CancellationToken cancellationToken = default)
+        {
+            var instructions = options?.Instructions ?? "";
+            owner.SystemPrompts.Enqueue(instructions);
+            var recheck = instructions.Contains("verdicts", StringComparison.Ordinal) ? owner.LeadRecheckReply : null;
+            return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, recheck ?? owner.LeadReply)));
         }
 
         public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages,

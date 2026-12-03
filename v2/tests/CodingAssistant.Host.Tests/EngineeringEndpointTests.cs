@@ -2,6 +2,9 @@ using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using CodingAssistant.Application.Engineering;
+using CodingAssistant.Application.Jobs;
+using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -89,6 +92,197 @@ public sealed class EngineeringEndpointTests(TestHost host) : IClassFixture<Test
         }
 
         Assert.Contains(host.Chat.SystemPrompts, p => p.Contains("You are the Software Engineer assigned ONE task", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Interrupted_engineering_run_is_not_run_again_and_its_late_reply_saves_nothing()
+    {
+        var (client, url, planSha) = await PlannedAsync();
+        var gate = new ScriptedChat.ReplyGate();
+        host.Chat.EngineerGate = gate;
+        var callsBefore = host.Chat.EngineerCalls;
+        try
+        {
+            var started = await client.PostAsJsonAsync(url + "/engineering-runs", new { planRevision = 1, planSha256 = planSha }, Token);
+            Assert.Equal(HttpStatusCode.Accepted, started.StatusCode);
+            var runId = (await started.Content.ReadFromJsonAsync<JsonElement>(Token)).GetProperty("run").GetProperty("id").GetString()!;
+            await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(20), Token);
+            Assert.Equal(callsBefore + 1, host.Chat.EngineerCalls);
+            var kindsBefore = (await client.GetFromJsonAsync<JsonElement>(url + "/engineering-messages", Token))
+                .GetProperty("messages").EnumerateArray().Select(m => m.GetProperty("kind").GetString()).ToArray();
+
+            // Startup recovery, in the same order the host runs it, while the engineer call is still in flight.
+            await host.Services.GetRequiredService<JobRunner>().RecoverAsync(Token);
+            await host.Services.GetRequiredService<EngineeringService>().RecoverAsync(Token);
+
+            // The answer that was in flight before the restart arrives now. It must not save anything.
+            gate.Release.TrySetResult();
+            JsonElement run = default;
+            for (var i = 0; i < 200; i++)
+            {
+                run = await client.GetFromJsonAsync<JsonElement>($"{url}/engineering-runs/{runId}", Token);
+                if (run.GetProperty("run").GetProperty("state").GetString() != "Running")
+                {
+                    break;
+                }
+
+                await Task.Delay(50, Token);
+            }
+
+            Assert.Equal("Interrupted", run.GetProperty("run").GetProperty("state").GetString());
+            Assert.Equal(callsBefore + 1, host.Chat.EngineerCalls); // No replay of the interrupted call.
+            Assert.Empty(run.GetProperty("files").EnumerateArray());
+            var kindsAfter = (await client.GetFromJsonAsync<JsonElement>(url + "/engineering-messages", Token))
+                .GetProperty("messages").EnumerateArray().Select(m => m.GetProperty("kind").GetString()).ToArray();
+            Assert.Equal(kindsBefore, kindsAfter);
+        }
+        finally
+        {
+            host.Chat.EngineerGate = null;
+        }
+    }
+
+    [Fact]
+    public async Task Resumed_run_carries_completed_work_and_does_not_run_it_again()
+    {
+        var gate = new ScriptedChat.ReplyGate();
+        host.Chat.PlanReply = ScriptedChat.TwoTaskPlan;
+        host.Chat.EngineerScript.Enqueue((ScriptedChat.Implementation, null));
+        host.Chat.EngineerScript.Enqueue((ScriptedChat.AppReply, gate));
+        var callsBefore = host.Chat.EngineerCalls;
+        try
+        {
+            var (client, url, planSha) = await PlannedAsync();
+            var started = await client.PostAsJsonAsync(url + "/engineering-runs", new { planRevision = 1, planSha256 = planSha }, Token);
+            Assert.Equal(HttpStatusCode.Accepted, started.StatusCode);
+            var runId = (await started.Content.ReadFromJsonAsync<JsonElement>(Token)).GetProperty("run").GetProperty("id").GetString()!;
+            await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(20), Token);
+            Assert.Equal(callsBefore + 2, host.Chat.EngineerCalls); // Task one is saved; task two is in flight.
+
+            // Startup recovery, then the in-flight answer for task two arrives late.
+            await host.Services.GetRequiredService<JobRunner>().RecoverAsync(Token);
+            await host.Services.GetRequiredService<EngineeringService>().RecoverAsync(Token);
+            gate.Release.TrySetResult();
+            var interrupted = await WaitForStopAsync(client, url, runId);
+            Assert.Equal("Interrupted", interrupted.GetProperty("run").GetProperty("state").GetString());
+            Assert.Equal(["index.html"], FilePaths(interrupted));
+
+            // The owner resumes. Task one is carried as saved; only task two is generated again.
+            host.Chat.EngineerScript.Enqueue((ScriptedChat.AppReply, null));
+            var resumed = await client.PostAsJsonAsync(url + "/engineering-runs",
+                new { planRevision = 1, planSha256 = planSha, resumeRunId = runId }, Token);
+            Assert.Equal(HttpStatusCode.Accepted, resumed.StatusCode);
+            var resumedId = (await resumed.Content.ReadFromJsonAsync<JsonElement>(Token)).GetProperty("run").GetProperty("id").GetString()!;
+            var finished = await WaitForStopAsync(client, url, resumedId);
+            Assert.Equal("Generated", finished.GetProperty("run").GetProperty("state").GetString());
+            Assert.Equal(callsBefore + 3, host.Chat.EngineerCalls);
+            Assert.Equal(["app.js", "index.html"], FilePaths(finished));
+
+            var messages = await client.GetFromJsonAsync<JsonElement>(url + "/engineering-messages", Token);
+            Assert.DoesNotContain(messages.GetProperty("messages").EnumerateArray(),
+                m => m.GetProperty("runId").GetString() == resumedId && m.GetProperty("workItemId").GetString() == "notes-page");
+        }
+        finally
+        {
+            host.Chat.EngineerScript.Clear();
+            host.Chat.EngineerGate = null;
+            host.Chat.PlanReply = ScriptedChat.Plan;
+        }
+    }
+
+    [Fact]
+    public async Task Engineering_messages_and_run_survive_a_restart_on_the_same_data_directory()
+    {
+        var first = TestHost.Open(retainDataDirectory: true);
+        var projectUrl = "";
+        var runId = "";
+        var messagesBefore = default(JsonElement);
+        try
+        {
+            var (client, url, version, sha) = await ApprovedAsync(first);
+            projectUrl = url;
+            await RecommendAndApproveAsync(client, url, version, sha, "technology-stack");
+            await RecommendAndApproveAsync(client, url, version, sha, "architecture-style");
+            var plan = await PlanAsync(client, url, version, sha);
+            var ended = await RunToEndAsync(client, url, plan.GetProperty("planSha256").GetString()!);
+            runId = ended.GetProperty("run").GetProperty("id").GetString()!;
+            messagesBefore = await client.GetFromJsonAsync<JsonElement>(url + "/engineering-messages", Token);
+        }
+        finally
+        {
+            first.Dispose();
+        }
+
+        using var second = TestHost.Open(first.DataDirectory);
+        using var restarted = second.CreateAuthenticatedClient();
+        var messagesAfter = await restarted.GetFromJsonAsync<JsonElement>(projectUrl + "/engineering-messages", Token);
+        var run = await restarted.GetFromJsonAsync<JsonElement>($"{projectUrl}/engineering-runs/{runId}", Token);
+
+        var before = DescribeMessages(messagesBefore);
+        Assert.NotEmpty(before);
+        Assert.Equal(before, DescribeMessages(messagesAfter));
+        Assert.Equal("Generated", run.GetProperty("run").GetProperty("state").GetString());
+        Assert.Equal(["index.html"], FilePaths(run));
+    }
+
+    private static string[] DescribeMessages(JsonElement messages) =>
+        messages.GetProperty("messages").EnumerateArray().Select(m =>
+            $"{m.GetProperty("sequence")}|{m.GetProperty("kind").GetString()}|{m.GetProperty("runId").GetString()}|{m.GetProperty("workItemId").GetString()}")
+            .ToArray();
+
+    private static string[] FilePaths(JsonElement run) =>
+        run.GetProperty("files").EnumerateArray().Select(f => f.GetProperty("path").GetString()!)
+            .OrderBy(p => p, StringComparer.Ordinal).ToArray();
+
+    private static async Task<JsonElement> WaitForStopAsync(HttpClient client, string url, string runId)
+    {
+        for (var i = 0; i < 200; i++)
+        {
+            var run = await client.GetFromJsonAsync<JsonElement>($"{url}/engineering-runs/{runId}", Token);
+            if (run.GetProperty("run").GetProperty("state").GetString() != "Running")
+            {
+                return run;
+            }
+
+            await Task.Delay(50, Token);
+        }
+
+        throw new TimeoutException("The engineering run did not stop.");
+    }
+
+    [Fact]
+    public async Task Resume_is_refused_while_the_run_is_still_running()
+    {
+        var gate = new ScriptedChat.ReplyGate();
+        host.Chat.EngineerGate = gate;
+        try
+        {
+            var (client, url, planSha) = await PlannedAsync();
+            var started = await client.PostAsJsonAsync(url + "/engineering-runs", new { planRevision = 1, planSha256 = planSha }, Token);
+            Assert.Equal(HttpStatusCode.Accepted, started.StatusCode);
+            var runId = (await started.Content.ReadFromJsonAsync<JsonElement>(Token)).GetProperty("run").GetProperty("id").GetString()!;
+            await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(20), Token);
+
+            await Refused(await client.PostAsJsonAsync(url + "/engineering-runs",
+                new { planRevision = 1, planSha256 = planSha, resumeRunId = runId }, Token), HttpStatusCode.Conflict, "RESUME_NOT_AVAILABLE");
+
+            gate.Release.TrySetResult();
+            var finished = await WaitForStopAsync(client, url, runId);
+            Assert.Equal("Generated", finished.GetProperty("run").GetProperty("state").GetString());
+        }
+        finally
+        {
+            host.Chat.EngineerGate = null;
+        }
+    }
+
+    [Fact]
+    public async Task Messages_for_an_unknown_project_are_not_returned()
+    {
+        using var client = host.CreateAuthenticatedClient();
+        var unknown = HexId.New();
+
+        await Refused(await client.GetAsync($"/api/projects/{unknown}/engineering-messages", Token), HttpStatusCode.NotFound, "NOT_FOUND");
     }
 
     [Fact]

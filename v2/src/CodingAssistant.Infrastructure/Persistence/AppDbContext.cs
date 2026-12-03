@@ -54,6 +54,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<IssueDisposition> IssueDispositions => Set<IssueDisposition>();
 
+    public DbSet<WorkPlanRevisionRow> WorkPlanRevisions => Set<WorkPlanRevisionRow>();
+
     public DbSet<EngineeringRunTask> EngineeringRunTasks => Set<EngineeringRunTask>();
 
     public DbSet<EngineeringRunEvent> EngineeringRunEvents => Set<EngineeringRunEvent>();
