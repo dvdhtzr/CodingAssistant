@@ -222,6 +222,9 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
                 var recheckJob = Job.Create("engineering.recheck", project.Id, "{}", Sha256Hex.Parse(hash), 1, now);
                 context.Jobs.AddRange(cycleJob, recheckJob);
                 context.RepairRechecks.Add(RepairRecheck.Create(recheckJob.Id, project.Id, cycleJob.Id, hash, now));
+                // Schema-only owner disposition fixture: one append-only revision for the issue.
+                context.IssueDispositions.Add(IssueDisposition.Create(project.Id,
+                    new IssueDispositionRecord("issue-fixture", 1, "Dispose", "Schema-only fixture.", "owner", hash), now));
                 var import = Domain.Atlas.AtlasImport.Create(HexId.New(), project.Id,
                     new Domain.Atlas.GitHubCommit("example", "Project", new string('a', 40)), Sha256Hex.Of("rev").Value,
                     "SYNTAX_ONLY", 1, 0, "{}", now);
