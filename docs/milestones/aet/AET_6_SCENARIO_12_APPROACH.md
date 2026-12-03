@@ -98,3 +98,8 @@ Seams added to the host tests only (no production change): `TestHost.Open(dataDi
 - Full host test project: 313 total, 0 failed.
 
 No red was produced for any of steps 1–3. The existing code satisfies them, and the new tests are characterization of that behaviour. Step 6 (refusing resume of a running run) is still not written.
+
+## 12. Step 6 result (2026-12-03)
+
+- `Resume_is_refused_while_the_run_is_still_running`: passes. Resume of a running run returns Conflict `RESUME_NOT_AVAILABLE`; the run then finishes Generated. The engineering endpoint tests pass (7 of 7).
+- Not written: the plan's "message read with an unknown project returns nothing" check. Unknown-project handling is an endpoint concern and is not covered here.

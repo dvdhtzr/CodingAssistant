@@ -250,6 +250,32 @@ public sealed class EngineeringEndpointTests(TestHost host) : IClassFixture<Test
     }
 
     [Fact]
+    public async Task Resume_is_refused_while_the_run_is_still_running()
+    {
+        var gate = new ScriptedChat.ReplyGate();
+        host.Chat.EngineerGate = gate;
+        try
+        {
+            var (client, url, planSha) = await PlannedAsync();
+            var started = await client.PostAsJsonAsync(url + "/engineering-runs", new { planRevision = 1, planSha256 = planSha }, Token);
+            Assert.Equal(HttpStatusCode.Accepted, started.StatusCode);
+            var runId = (await started.Content.ReadFromJsonAsync<JsonElement>(Token)).GetProperty("run").GetProperty("id").GetString()!;
+            await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(20), Token);
+
+            await Refused(await client.PostAsJsonAsync(url + "/engineering-runs",
+                new { planRevision = 1, planSha256 = planSha, resumeRunId = runId }, Token), HttpStatusCode.Conflict, "RESUME_NOT_AVAILABLE");
+
+            gate.Release.TrySetResult();
+            var finished = await WaitForStopAsync(client, url, runId);
+            Assert.Equal("Generated", finished.GetProperty("run").GetProperty("state").GetString());
+        }
+        finally
+        {
+            host.Chat.EngineerGate = null;
+        }
+    }
+
+    [Fact]
     public async Task Rejected_output_stops_the_run_safely_with_receipts_and_no_download()
     {
         var (client, url, planSha) = await PlannedAsync();
