@@ -55,6 +55,8 @@ public static class ApplicationServices
         services.AddSingleton<IJobHandler, LeadReviewHandler>();
         services.AddSingleton<IJobHandler, QaReviewHandler>();
         services.AddSingleton<IJobHandler, RepairCycleHandler>();
+        services.AddSingleton<RepairRecheckService>();
+        services.AddSingleton<IJobHandler, RepairRecheckHandler>();
         return services;
     }
 }
