@@ -126,3 +126,10 @@ Implementation not started; awaiting sign-off.
 Results: Agents 87/87 (2 new pass), Application 85/85 (2 new pass), Host work-plan 8/8, Host full 315 passed, 0 failed, 7 skipped, Domain 370/370, Infrastructure 118/118, Architecture 10/10, CodeAtlas 27/27.
 
 Not done: an HTTP route that triggers `ProposeAndApplyAsync` (the existing endpoint still takes a supplied reply), and any live-model check (AET-11). The host full run printed SQLite connection errors during teardown; the run passed, and I have not checked whether they predate this change.
+
+## 12. Proposal route (2026-12-03)
+
+- Red first: `POST /api/projects/{id}/work-plan/proposals` did not exist, so the three new host tests failed (delegation refusal, applied revision, malformed reply).
+- Implemented: the route takes the delegation policy, source and plan hashes, and the model comes from the host's `ModelDefaults.Interview`, which the Technical Lead inherits. It calls `ProposeAndApplyAsync` and reads back the view. The malformed-reply test exercises the retry through the route.
+- Results: Host 318 passed, 0 failed, 7 skipped (was 315); Application 85, Agents 87, Domain 370, Infrastructure 118, Architecture 10, CodeAtlas 27, all passing.
+- Still open: live-model behaviour (AET-11), and the plan's section 6 defaults, which you have not confirmed.

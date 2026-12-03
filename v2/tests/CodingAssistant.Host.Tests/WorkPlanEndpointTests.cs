@@ -12,6 +12,7 @@ public sealed class WorkPlanEndpointTests(TestHost host) : IClassFixture<TestHos
 
     private const string Reorganizations = "/work-plan/reorganizations";
 
+
     /// <summary>A project with an approved plan; returns its URL and plan hash.</summary>
     private async Task<(HttpClient Client, string Url, string PlanSha)> PlannedAsync()
     {
@@ -53,6 +54,77 @@ public sealed class WorkPlanEndpointTests(TestHost host) : IClassFixture<TestHos
     {
         Assert.False(response.IsSuccessStatusCode);
         Assert.Equal(code, await ProjectEndpointTests.ErrorOf(response));
+    }
+
+    private const string Proposals = "/work-plan/proposals";
+
+    private static object Proposal(JsonElement graph, string policySha) => new
+    {
+        policyRevision = 1,
+        policySha256 = policySha,
+        expectedSourceSha256 = graph.GetProperty("sourceSha256").GetString(),
+        expectedPlanSha256 = graph.GetProperty("planSha256").GetString(),
+    };
+
+    [Fact]
+    public async Task Technical_lead_proposal_without_a_schedule_work_delegation_is_refused_and_writes_nothing()
+    {
+        var (client, url, planSha) = await PlannedAsync();
+        var policy = await ApproveDelegationAsync(client, url, planSha, "SendMessage");
+        var before = await client.GetFromJsonAsync<JsonElement>(url + "/work-plan", Token);
+        host.Chat.TechnicalLeadReorganizationReply = SetPriorityReply(0, FirstPackageId(before));
+        try
+        {
+            await RefusedWith(await client.PostAsJsonAsync(url + Proposals, Proposal(before, policy), Token), "DELEGATION_NOT_AUTHORIZED");
+        }
+        finally
+        {
+            host.Chat.TechnicalLeadReorganizationReply = null;
+        }
+
+        var after = await client.GetFromJsonAsync<JsonElement>(url + "/work-plan", Token);
+        Assert.Equal(0, after.GetProperty("revision").GetInt32());
+    }
+
+    [Fact]
+    public async Task Technical_lead_proposal_is_applied_as_one_revision_and_read_back()
+    {
+        var (client, url, planSha) = await PlannedAsync();
+        var policy = await ApproveDelegationAsync(client, url, planSha, "ScheduleWork");
+        var before = await client.GetFromJsonAsync<JsonElement>(url + "/work-plan", Token);
+        host.Chat.TechnicalLeadReorganizationReply = SetPriorityReply(0, FirstPackageId(before));
+        try
+        {
+            var result = await Json(await client.PostAsJsonAsync(url + Proposals, Proposal(before, policy), Token));
+
+            Assert.Equal(1, result.GetProperty("revision").GetInt32());
+            var after = await client.GetFromJsonAsync<JsonElement>(url + "/work-plan", Token);
+            Assert.Equal(1, after.GetProperty("revision").GetInt32());
+        }
+        finally
+        {
+            host.Chat.TechnicalLeadReorganizationReply = null;
+        }
+    }
+
+    [Fact]
+    public async Task Technical_lead_reply_that_stays_malformed_is_refused_as_model_output_and_writes_nothing()
+    {
+        var (client, url, planSha) = await PlannedAsync();
+        var policy = await ApproveDelegationAsync(client, url, planSha, "ScheduleWork");
+        var before = await client.GetFromJsonAsync<JsonElement>(url + "/work-plan", Token);
+        host.Chat.TechnicalLeadReorganizationReply = "not json";
+        try
+        {
+            await RefusedWith(await client.PostAsJsonAsync(url + Proposals, Proposal(before, policy), Token), "MODEL_OUTPUT_REJECTED");
+        }
+        finally
+        {
+            host.Chat.TechnicalLeadReorganizationReply = null;
+        }
+
+        var after = await client.GetFromJsonAsync<JsonElement>(url + "/work-plan", Token);
+        Assert.Equal(0, after.GetProperty("revision").GetInt32());
     }
 
     [Fact]

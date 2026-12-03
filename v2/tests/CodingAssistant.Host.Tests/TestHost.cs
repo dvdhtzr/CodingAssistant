@@ -241,6 +241,9 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
     /// <summary>The Technical Lead answer; a test may replace it with a multi-task plan and must restore it.</summary>
     public string PlanReply { get; set; } = Plan;
 
+    /// <summary>The Technical Lead answer to an operational work-plan reorganization call; null answers with <see cref="PlanReply"/>.</summary>
+    public string? TechnicalLeadReorganizationReply { get; set; }
+
     /// <summary>What the Software Engineer answers; a test may change it and must restore it.</summary>
     public string EngineerReply { get; set; } = Implementation;
 
@@ -288,7 +291,7 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
         AgentPurpose.QaEngineer => new Fixed(this, QaReply),
         AgentPurpose.Specification => new Fixed(this, "# Offline notes\n\n## Goal\n" + new string('x', 400)),
         AgentPurpose.Architecture => new Fixed(this, Recommendation),
-        AgentPurpose.TechnicalLead => new Fixed(this, PlanReply),
+        AgentPurpose.TechnicalLead => new TechnicalLeadRouted(this),
         _ => this,
     };
 
@@ -343,6 +346,29 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
     }
 
     /// <summary>Answers a recheck (its instructions ask for verdicts) with <see cref="LeadRecheckReply"/>, and any other Lead call with <see cref="LeadReply"/>.</summary>
+    private sealed class TechnicalLeadRouted(ScriptedChat owner) : IChatClient
+    {
+        public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
+            CancellationToken cancellationToken = default)
+        {
+            var instructions = options?.Instructions ?? "";
+            owner.SystemPrompts.Enqueue(instructions);
+            var reorganization = instructions.Contains("operational work plan", StringComparison.Ordinal)
+                ? owner.TechnicalLeadReorganizationReply
+                : null;
+            return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, reorganization ?? owner.PlanReply)));
+        }
+
+        public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages,
+            ChatOptions? options = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+        public void Dispose()
+        {
+        }
+    }
+
     private sealed class LeadRouted(ScriptedChat owner) : IChatClient
     {
         public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
