@@ -91,6 +91,8 @@ public static class ActivityCatalog
         ["IssueStaticRecheckRecorded"] = (ActivityCategory.Engineering, "Independent finding recheck recorded; no functional tests executed"),
         ["RepairRequested"] = (ActivityCategory.Team, "Repair requested; no write authorization"),
         ["RepairFindingClassified"] = (ActivityCategory.Team, "Owner classified a repair finding; no write authorization"),
+        ["RepairStrategyChanged"] = (ActivityCategory.Team, "Repair changed to an alternate strategy within its approved scope; no write authorization"),
+        ["RepairEscalated"] = (ActivityCategory.Diagnostics, "Repair stopped without progress and escalated to the owner"),
         ["CompletionRequested"] = (ActivityCategory.Team, "Agent requested completion assessment"),
         ["JobQueued"] = (ActivityCategory.System, "Background job queued"),
         ["JobAdmitted"] = (ActivityCategory.System, "Background job admitted"),
