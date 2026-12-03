@@ -14,7 +14,9 @@ public sealed partial class EngineeringRunState
     public static EngineeringRunState Resume(EngineeringRunState previous, string? latestRunId, string model, DateTimeOffset now)
     {
         var source = previous.Run;
-        if (source.Status is not (EngineeringRunStatus.Failed or EngineeringRunStatus.Interrupted))
+        // A repair child is never resumed as ordinary generation: its repair authority is one exact admission.
+        if (source.Status is not (EngineeringRunStatus.Failed or EngineeringRunStatus.Interrupted) ||
+            IsStoppedRepairPhase(source.Phase) || source.Phase == RepairSourceGeneratedPhase)
         {
             throw new DomainException(ErrorCode.ResumeNotAvailable);
         }

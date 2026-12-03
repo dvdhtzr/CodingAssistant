@@ -584,3 +584,38 @@ PR #292 owner-authorized merge verified at `f0fb44f3e4c1c280e4867dd155c2d148232e
 ### Scoped repair guard — first implementation checkpoint
 
 Negative-first tests `032a011f`, pure guard `e16d5c36`: exact existing case-sensitive path scope, source fingerprint and content integrity, no new paths, no no-op replacements, existing change-set validation and total source bound. Six model-free cases; expected 856 total / 853 passed / 0 failed / 3 skipped. This is a pure guard only, not yet wired into persistence, source inheritance or repair admission. No route or schema changes. Next wire durable owner approval and exact lineage/lease-bound repair admission and save through existing engineering pipeline; independent rechecks remain required. No execution promotion. Owner local format/build/test required.
+
+Owner Windows validation of PR #294: 856 total / 853 passed / 0 failed / 3 skipped (32.843 s). Merged with explicit authorization at `29ab2360dfaa8f9daebed3a1acde0cceb4b524ce`. Standalone format/build and exact local HEAD not separately supplied. No schema change. Continue durable repair admission and inheritance.
+
+## V8 — durable owner-authorized scoped repair source generation (local validation green; PR pending)
+
+Implemented the first integrated repair vertical slice on `claude/eloquent-euler-98hff6`, building on the merged scoped-repair guard (PR #294) and the unmerged domain primitives. Scope is source generation only: the repair produces unverified, scoped source; nothing executes and no finding is closed.
+
+- **Admission** (`POST /api/projects/{projectId}/repair-cycles`): requires `ownerAuthorized: true`, the exact proposal and snapshot hash, and an exact subset (1–3) of the proposal's classified implementation-defect paths. Candidate paths alone grant nothing. Every finding must be classified first. The proposal must belong to the latest run, which must be idle. The reviewed parent is verified through a pinned path that does not require the parent to remain latest. The repair child run, its inheritance receipt, the durable job and the activity are created in one transaction. The job payload binding (proposal, triage, review evidence, parent source and lineage, plan/specification/architecture, paths, model and digest) is canonically hashed into the job's binding SHA-256. An exact replay of the current cycle returns it; it creates nothing new. A second active run is refused.
+- **Job** (`engineering.repair`, `RepairCycleHandler`): recaptures authority before inference (payload digest, job state, latest child, plan approval, inheritance, parent lineage, triage revision and pinned review evidence) and re-checks the model digest before and after the model call. Inference runs outside any transaction through the existing Software Engineer MAF/Ollama pipeline (`SoftwareRepairAgent`, same model, same `AgentPurpose.SoftwareEngineer`). Output is accepted only when `ScopedRepair` agrees; the host re-applies the same check.
+- **Save**: one transaction re-reads the child and requires the exact accepted lease for the repair reference (`engineering:{child}:repair:{proposalId}`), model, digest, parent source and response hash. It writes provenance, the source-write receipt and the Code Atlas ledger entry. Original file work-item attribution is preserved and unrelated files and the parent are untouched.
+- **Failure and interruption**: a failed repair's child is `RepairFailed`; an owner cancel or restart leaves `RepairInterrupted`. Neither is reviewable, resumable or a successful revision. Cancel records the owner stop before signalling the job. Restart interruption does not replay model work.
+- **Readback**: `GET /api/projects/{projectId}/repair-cycles/latest`, `GET …/repair-cycles/{cycleId}`, `POST …/repair-cycles/{cycleId}/cancel`. Views report `verified: false`, `executionEnabled: false`, `findingsState: "Open"`. `sourceWriteAuthorized` is true only while the repair is in flight.
+- **Schema**: none. Reuses `engineering_runs`, `jobs`, inheritance, source-write, provenance and lease tables. `dotnet ef migrations has-pending-model-changes` reports no changes.
+
+Changed shared behaviour, each covered by domain or host tests: `HasReviewableSource` excludes stopped repair phases; `Finish`/`Interrupt` record repair-specific phases; `Resume` refuses repair children; the verification reader refuses stopped repair children and requires a generated repair with at least one exact write; `CurrentAsync` gains an opt-in `pinnedParent` that relaxes only the latest-run requirement.
+
+Local validation observed on this machine (Windows, branch `claude/eloquent-euler-98hff6`, uncommitted at the time of writing):
+
+- Baseline before changes (commit `6180f7f`): 859 total, 846 passed, 0 failed, 13 skipped.
+- Red first: four new host tests failed with NotFound before the endpoint existed; domain tests failed to compile against the new contract.
+- Domain `RepairInheritanceTests`: 6 passed (including new negatives: wrong model or source lease, out-of-scope or unchanged replacement, failed and interrupted children not reviewable or resumable).
+- Host `RepairCycleWorkflowTests`: 4 passed (admission refusals, positive generation with immutable parent and exact provenance, out-of-scope output failing safely, exact replay and stale-parent refusal).
+- Full suite: 866 total, 853 passed, 0 failed, 13 skipped (29.065 s). The 13 skips are the existing owner-local native qualification tests that need an explicit Node path.
+- `dotnet format --verify-no-changes`: exit 0. `dotnet build`: succeeded with warnings treated as errors.
+- EF: `No changes have been made to the model since the last migration.`
+
+Not yet implemented or verified (explicit gaps, not claimed):
+
+- Independent Lead/QA rechecks of the original findings against the repair child. Findings remain Open.
+- Host-level tests for cancel-before-late-save, restart interruption without replay, cross-project rejection and a tampered binding (the domain interrupt phase and the cancel path are implemented, but not yet asserted end to end).
+- A host-level assertion of the Code Atlas ledger entry for a repair save.
+- Retry after a failed or cancelled repair from the same proposal is refused (`STALE_SOURCE_RUN`) because the failed child is now the latest run. A retry flow needs an owner-visible decision and is deliberately not implemented here.
+- `GET …/engineering-runs/{runId}/repair-progress`, the cycle list, and `…/resume-collaboration` remain not started. Delegated Technical Lead classification, adaptive planning, collaboration, root-cause investigation, convergence and live-model qualification remain not started.
+
+Endpoint parity after this slice: 85 fully ported; 26 staged; 13 not started (from 22 staged and 17 not started). V7 is unchanged (10 complete, 9 staged). V8 staged routes: 17; not started: 13. Execution, verification and cutover remain closed.

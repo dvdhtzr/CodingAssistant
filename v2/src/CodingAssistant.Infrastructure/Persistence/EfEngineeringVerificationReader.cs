@@ -47,7 +47,7 @@ internal sealed class EfEngineeringVerificationReader(IDbContextFactory<AppDbCon
             }
 
             var run = await context.EngineeringRuns.SingleOrDefaultAsync(r => r.Id == id && r.ProjectId == projectId, cancellation);
-            if (run is null || run.Status == EngineeringRunStatus.Running)
+            if (run is null || run.Status == EngineeringRunStatus.Running || EngineeringRunState.IsStoppedRepairPhase(run.Phase))
             {
                 return false;
             }
@@ -105,6 +105,14 @@ internal sealed class EfEngineeringVerificationReader(IDbContextFactory<AppDbCon
                 .OrderBy(w => w.Sequence).Take(4097 - totalWrites).ToListAsync(cancellation);
             totalWrites += writes.Count;
             if (totalWrites > 4096 || (writes.Count == 0 && inherited is null))
+            {
+                return false;
+            }
+
+            // A repair is a successful revision only once its scoped save with exact provenance has completed.
+            if (inherited?.Kind == SourceInheritanceKind.Repair &&
+                (run.Status != EngineeringRunStatus.Generated || run.Phase != EngineeringRunState.RepairSourceGeneratedPhase ||
+                    writes.Count == 0))
             {
                 return false;
             }

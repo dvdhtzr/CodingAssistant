@@ -26,6 +26,7 @@ public static class AgentServices
         services.AddSingleton<ISolutionArchitect, SolutionArchitectAgent>();
         services.AddSingleton<ITechnicalLead, TechnicalLeadAgent>();
         services.AddSingleton<ISoftwareEngineer, SoftwareEngineerAgent>();
+        services.AddSingleton<ISoftwareRepairer, SoftwareRepairAgent>();
         services.AddSingleton<ILeadSourceReviewer, LeadSourceReviewer>();
         services.AddSingleton<IQaSourceReviewer, QaSourceReviewer>();
         services.AddSingleton<IProjectDrafter, ProjectDraftAgent>();

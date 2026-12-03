@@ -1,0 +1,28 @@
+using CodingAssistant.Application.Review;
+using CodingAssistant.Domain.Primitives;
+
+namespace CodingAssistant.Host.Endpoints;
+
+public static class RepairCycleEndpoints
+{
+    public static RouteGroupBuilder MapRepairCycleEndpoints(this RouteGroupBuilder api)
+    {
+        const string cycles = "/projects/{projectId}/repair-cycles";
+        api.MapPost(cycles, async (string projectId, RepairCycleRequest request, RepairCycleService service,
+            CancellationToken cancellation) =>
+            Results.Ok(await service.AdmitAsync(ProjectId.Parse(projectId), request, cancellation)));
+
+        api.MapGet(cycles + "/latest", async (string projectId, RepairCycleService service, CancellationToken cancellation) =>
+            Results.Ok(new { cycle = await service.LatestAsync(ProjectId.Parse(projectId), cancellation) }));
+
+        api.MapGet(cycles + "/{cycleId}", async (string projectId, string cycleId, RepairCycleService service,
+            CancellationToken cancellation) =>
+            Results.Ok(await service.GetAsync(ProjectId.Parse(projectId), cycleId, cancellation)));
+
+        api.MapPost(cycles + "/{cycleId}/cancel", async (string projectId, string cycleId, RepairCycleService service,
+            CancellationToken cancellation) =>
+            Results.Ok(await service.CancelAsync(ProjectId.Parse(projectId), cycleId, cancellation)));
+
+        return api;
+    }
+}

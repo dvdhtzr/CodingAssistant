@@ -48,6 +48,7 @@ api.MapEngineeringEndpoints();
 api.MapLeadReviewEndpoints();
 api.MapQaReviewEndpoints();
 api.MapRepairProposalEndpoints();
+api.MapRepairCycleEndpoints();
 api.MapAtlasImportEndpoints();
 api.MapDraftEndpoints();
 api.MapTaskBuildEndpoints();
