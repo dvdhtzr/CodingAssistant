@@ -15,6 +15,9 @@ public sealed record WorkPlanPackage(string Id, int Priority, IReadOnlyList<stri
 /// </summary>
 public sealed class WorkPlanGraph
 {
+    /// <summary>The approved outline bound: at most seven dependencies per package, mandatory and optional together.</summary>
+    public const int MaxDependenciesPerPackage = 7;
+
     private readonly WorkPlanPackage[] _packages;
 
     private WorkPlanGraph(int revision, IReadOnlyList<WorkPlanPackage> packages)
@@ -95,6 +98,11 @@ public sealed class WorkPlanGraph
 
     private static WorkPlanPackage AddDependency(List<WorkPlanPackage> packages, WorkPlanPackage package, string dependsOnId)
     {
+        if (package.Dependencies.Count() >= MaxDependenciesPerPackage)
+        {
+            throw new DomainException(ErrorCode.InvalidInput);
+        }
+
         if (dependsOnId == package.Id || package.Dependencies.Contains(dependsOnId, StringComparer.Ordinal) ||
             packages.All(p => p.Id != dependsOnId))
         {

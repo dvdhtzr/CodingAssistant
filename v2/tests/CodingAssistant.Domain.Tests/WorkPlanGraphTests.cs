@@ -113,4 +113,32 @@ public sealed class WorkPlanGraphTests
 
         Assert.Equal(ErrorCode.InvalidInput.Code, error.Message);
     }
+
+    [Fact]
+    public void Completed_package_cannot_be_rescoped()
+    {
+        var completed = Approved().MarkCompleted("t1");
+
+        var error = Assert.Throws<DomainException>(() =>
+            completed.Reorganize([new NarrowScope("t1", ["index.html"])], baseRevision: completed.Revision));
+
+        Assert.Equal(ErrorCode.InvalidState.Code, error.Message);
+    }
+
+    [Fact]
+    public void Dependency_count_is_bounded_at_seven_per_package()
+    {
+        var independent = new[] { "t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8" }.Select(id => Task(id)).ToArray();
+        var graph = WorkPlanGraph.Initial(Outline([.. independent, Task("t9", "t1", "t2", "t3", "t4", "t5", "t6")]));
+
+        var seventh = graph.Reorganize([new AddOptionalDependency("t9", "t7")], baseRevision: graph.Revision);
+        Assert.Equal(7, seventh.Package("t9").Dependencies.Count());
+
+        var error = Assert.Throws<DomainException>(() =>
+            seventh.Reorganize([new AddOptionalDependency("t9", "t8")], baseRevision: seventh.Revision));
+
+        Assert.Equal(ErrorCode.InvalidInput.Code, error.Message);
+        Assert.Equal(7, seventh.Package("t9").Dependencies.Count());
+    }
+
 }
