@@ -25,6 +25,7 @@ public static class AgentServices
         services.AddSingleton<IProductOwner, ProductOwnerAgent>();
         services.AddSingleton<ISolutionArchitect, SolutionArchitectAgent>();
         services.AddSingleton<ITechnicalLead, TechnicalLeadAgent>();
+        services.AddSingleton<ITechnicalLeadReorganizer, TechnicalLeadReorganizationAgent>();
         services.AddSingleton<ISoftwareEngineer, SoftwareEngineerAgent>();
         services.AddSingleton<ISoftwareRepairer, SoftwareRepairAgent>();
         services.AddSingleton<IRepairRechecker, RepairRecheckAgent>();

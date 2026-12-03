@@ -36,14 +36,14 @@ public sealed class WorkPlanServiceTests
         "{\"kind\":\"SetPriority\",\"packageId\":\"" + packageId + "\",\"priority\":1}]}";
 
     private static (WorkPlanService Service, FakeWorkPlanStore Store, List<ActivityEvent> Activity, RecordingNotifier Notifier)
-        Build(DelegationState delegations, string? planSha = null, string? sourceSha = null)
+        Build(DelegationState delegations, string? planSha = null, string? sourceSha = null, FakeReorganizer? reorganizer = null)
     {
         var plan = delegations.Planning.LatestPlan!;
         var graph = WorkPlanGraph.Initial(plan.Outline);
         var store = new FakeWorkPlanStore(new WorkPlanSnapshot(graph, plan.PlanSha256, SourceSha, delegations));
         var activity = new RecordingActivityWriter();
         var notifier = new RecordingNotifier();
-        var service = new WorkPlanService(store, activity, notifier, TimeProvider.System);
+        var service = new WorkPlanService(store, reorganizer ?? new FakeReorganizer(_ => ""), activity, notifier, TimeProvider.System);
         return (service, store, activity.Events, notifier);
     }
 
@@ -66,6 +66,53 @@ public sealed class WorkPlanServiceTests
         Assert.Equal([graph], store.Appended);
         Assert.Equal(["WorkPlanRevised"], activity.Select(e => e.Kind));
         Assert.Single(notifier.Notified);
+    }
+
+    private sealed class FakeReorganizer(Func<WorkPlanGraph, string> reply) : ITechnicalLeadReorganizer
+    {
+        public List<TechnicalLeadReorganizationRequest> Requests { get; } = [];
+
+        public Task<string> ProposeAsync(TechnicalLeadReorganizationRequest request, CancellationToken cancellation)
+        {
+            Requests.Add(request);
+            return Task.FromResult(reply(request.Graph));
+        }
+    }
+
+    [Fact]
+    public async Task Proposal_without_a_schedule_work_delegation_never_reaches_the_model()
+    {
+        var delegations = new DelegationState(PlanningScenario.WithApprovedPlan(Now), []);
+        var policy = Approve(delegations, "SendMessage");
+        var reorganizer = new FakeReorganizer(_ => SetPriorityReply("notes-page"));
+        var (service, store, activity, notifier) = Build(delegations, reorganizer: reorganizer);
+
+        await Assert.ThrowsAsync<DomainException>(() => service.ProposeAndApplyAsync(delegations.ProjectId,
+            new ProposeWorkPlanRequest("qwen3-coder:30b", policy.Revision, policy.PolicySha256, SourceSha, policy.PlanSha256),
+            CancellationToken.None));
+
+        Assert.Empty(reorganizer.Requests);
+        Assert.Empty(store.Appended);
+        Assert.Empty(activity);
+        Assert.Empty(notifier.Notified);
+    }
+
+    [Fact]
+    public async Task Proposal_is_applied_as_one_revision_through_the_same_gates()
+    {
+        var delegations = WithScheduleWork();
+        var policy = delegations.Latest!;
+        var reorganizer = new FakeReorganizer(graph => SetPriorityReply(FirstPackageId(graph)));
+        var (service, store, activity, notifier) = Build(delegations, reorganizer: reorganizer);
+
+        var graph = await service.ProposeAndApplyAsync(delegations.ProjectId,
+            new ProposeWorkPlanRequest("qwen3-coder:30b", policy.Revision, policy.PolicySha256, SourceSha, policy.PlanSha256),
+            CancellationToken.None);
+
+        Assert.Equal(1, graph.Revision);
+        Assert.Single(reorganizer.Requests);
+        Assert.Equal([graph], store.Appended);
+        Assert.Equal(["WorkPlanRevised"], activity.Select(e => e.Kind));
     }
 
     [Fact]

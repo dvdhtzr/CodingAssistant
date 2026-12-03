@@ -15,6 +15,19 @@ public sealed record WorkPlanSnapshot(WorkPlanGraph Graph, string PlanSha256, st
 public sealed record ReorganizeWorkPlanRequest(string ReplyJson, int PolicyRevision, string PolicySha256,
     string ExpectedSourceSha256, string ExpectedPlanSha256);
 
+/// <summary>The Technical Lead that proposes a reorganization. It returns reply text only; the application validates and applies it.</summary>
+public interface ITechnicalLeadReorganizer
+{
+    Task<string> ProposeAsync(TechnicalLeadReorganizationRequest request, CancellationToken cancellation);
+}
+
+/// <summary>The host-supplied inputs for one Technical Lead reorganization call.</summary>
+public sealed record TechnicalLeadReorganizationRequest(ProjectId ProjectId, string Model, WorkPlanGraph Graph, string ReferenceId);
+
+/// <summary>A reorganization proposal under the delegation and binding it is checked against; no reply text yet.</summary>
+public sealed record ProposeWorkPlanRequest(string Model, int PolicyRevision, string PolicySha256, string ExpectedSourceSha256,
+    string ExpectedPlanSha256);
+
 /// <summary>Reads the current graph and appends one revision. Revision concurrency is enforced by the store.</summary>
 public interface IWorkPlanStore
 {
@@ -27,9 +40,36 @@ public interface IWorkPlanStore
 /// Applies a Technical Lead reorganization only under a current ScheduleWork delegation, against the exact approved
 /// plan and source. Every refusal happens before the append, so nothing is written. Takes no model dependency.
 /// </summary>
-public sealed class WorkPlanService(IWorkPlanStore store, IActivityWriter activity, IActivityNotifier notifier, TimeProvider clock)
+public sealed class WorkPlanService(IWorkPlanStore store, ITechnicalLeadReorganizer reorganizer, IActivityWriter activity,
+    IActivityNotifier notifier, TimeProvider clock)
 {
     public const string RevisedKind = "WorkPlanRevised";
+
+    /// <summary>
+    /// Asks the Technical Lead for a reorganization of the current graph, then applies it through the same gates as
+    /// <see cref="ReorganizeAsync"/>. The delegation, plan and source are checked before any model call.
+    /// </summary>
+    public async Task<WorkPlanGraph> ProposeAndApplyAsync(ProjectId project, ProposeWorkPlanRequest request, CancellationToken cancellation)
+    {
+        var snapshot = await store.CurrentAsync(project, cancellation);
+        snapshot.Delegations.Authorize(AgentRole.TechnicalLead, DelegatedOperation.ScheduleWork, request.PolicyRevision,
+            request.PolicySha256);
+        if (snapshot.PlanSha256 != request.ExpectedPlanSha256)
+        {
+            throw new DomainException(ErrorCode.StaleDelegationPolicy);
+        }
+
+        if (snapshot.SourceSha256 != request.ExpectedSourceSha256)
+        {
+            throw new DomainException(ErrorCode.SourceChanged);
+        }
+
+        var proposal = new TechnicalLeadReorganizationRequest(project, request.Model, snapshot.Graph,
+            "work-plan:" + snapshot.Graph.Revision);
+        var reply = await reorganizer.ProposeAsync(proposal, cancellation);
+        return await ReorganizeAsync(project, new ReorganizeWorkPlanRequest(reply, request.PolicyRevision,
+            request.PolicySha256, request.ExpectedSourceSha256, request.ExpectedPlanSha256), cancellation);
+    }
 
     public async Task<WorkPlanGraph> ReorganizeAsync(ProjectId project, ReorganizeWorkPlanRequest request,
         CancellationToken cancellation)
