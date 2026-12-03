@@ -177,6 +177,21 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
     ];
 
     private int _questions;
+    private int _engineerCalls;
+
+    /// <summary>Holds a Software Engineer answer in flight: the call signals <see cref="Entered"/> and waits for <see cref="Release"/>.</summary>
+    public sealed class ReplyGate
+    {
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    /// <summary>When set, Software Engineer calls wait on this gate before answering; a test must restore it to null.</summary>
+    public ReplyGate? EngineerGate { get; set; }
+
+    /// <summary>How many Software Engineer calls have started; a repair must never call the model twice.</summary>
+    public int EngineerCalls => Volatile.Read(ref _engineerCalls);
 
     public ConcurrentQueue<string> SystemPrompts { get; } = new();
 
@@ -222,7 +237,7 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
         AgentPurpose.DraftPlan => new Fixed(this, ManifestReplies.TryDequeue(out var reply) ? reply : Manifest),
         AgentPurpose.DraftFile => new Fixed(this, "<!doctype html><p>draft source</p>"),
         AgentPurpose.HtmlPreview => new Fixed(this, "<!DOCTYPE html><html><body><h1>Offline notes</h1></body></html>"),
-        AgentPurpose.SoftwareEngineer => new Fixed(this, EngineerReply),
+        AgentPurpose.SoftwareEngineer => new GatedFixed(this, EngineerReply, EngineerGate),
         AgentPurpose.LeadSoftwareEngineer => new Fixed(this, LeadReply),
         AgentPurpose.QaEngineer => new Fixed(this, QaReply),
         AgentPurpose.Specification => new Fixed(this, "# Offline notes\n\n## Goal\n" + new string('x', 400)),
@@ -252,6 +267,33 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
 
     public void Dispose()
     {
+    }
+
+    /// <summary>A gated answer ignores cancellation on purpose: it models a late model reply that arrives after a stop.</summary>
+    private sealed class GatedFixed(ScriptedChat owner, string answer, ReplyGate? gate) : IChatClient
+    {
+        public async Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
+            CancellationToken cancellationToken = default)
+        {
+            owner.SystemPrompts.Enqueue(options?.Instructions ?? "");
+            Interlocked.Increment(ref owner._engineerCalls);
+            if (gate is not null)
+            {
+                gate.Entered.TrySetResult();
+                await gate.Release.Task;
+            }
+
+            return new ChatResponse(new ChatMessage(ChatRole.Assistant, answer));
+        }
+
+        public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages,
+            ChatOptions? options = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+        public void Dispose()
+        {
+        }
     }
 
     private sealed class Fixed(ScriptedChat owner, string answer) : IChatClient

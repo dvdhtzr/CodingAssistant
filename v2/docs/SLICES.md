@@ -613,7 +613,7 @@ Local validation observed on this machine (Windows, branch `claude/eloquent-eule
 Not yet implemented or verified (explicit gaps, not claimed):
 
 - Independent Lead/QA rechecks of the original findings against the repair child. Findings remain Open.
-- Host-level tests for cancel-before-late-save, restart interruption without replay, cross-project rejection and a tampered binding (the domain interrupt phase and the cancel path are implemented, but not yet asserted end to end).
+- Follow-up (validated locally): host negatives now cover cancel-before-late-save, restart interruption without replay, cross-project refusal and a tampered binding. They pass against the existing behaviour; the scripted Software Engineer gained a gate so an answer can be held in flight. Full suite: 870 total, 857 passed, 0 failed, 13 skipped; format exit 0.
 - A host-level assertion of the Code Atlas ledger entry for a repair save.
 - Retry after a failed or cancelled repair from the same proposal is refused (`STALE_SOURCE_RUN`) because the failed child is now the latest run. A retry flow needs an owner-visible decision and is deliberately not implemented here.
 - `GET …/engineering-runs/{runId}/repair-progress`, the cycle list, and `…/resume-collaboration` remain not started. Delegated Technical Lead classification, adaptive planning, collaboration, root-cause investigation, convergence and live-model qualification remain not started.
