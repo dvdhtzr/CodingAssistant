@@ -11,6 +11,12 @@ public static class RepairProposalEndpoints
             RepairProposalService service, CancellationToken cancellation) =>
             Results.Ok(await service.IssuesAsync(ProjectId.Parse(projectId), runId, cancellation)));
 
+        api.MapPost("/projects/{projectId}/engineering-issues/{issueId}/disposition", async (string projectId, string issueId,
+            RecordIssueDispositionRequest request, IssueDispositionService service, CancellationToken cancellation) =>
+            Results.Ok(await service.DisposeAsync(ProjectId.Parse(projectId),
+                new IssueDispositionCommand(issueId, request.Rationale, request.ExpectedRevision, request.OwnerAuthorized),
+                cancellation)));
+
         const string proposals = "/projects/{projectId}/repair-proposals";
         api.MapPost(proposals, async (string projectId, CreateRepairProposalRequest request,
             RepairProposalService service, CancellationToken cancellation) =>

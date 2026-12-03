@@ -8,6 +8,9 @@ namespace CodingAssistant.Application.Review;
 /// <summary>An owner's request to disposition one shared issue. Rationale is free text; OwnerAuthorized is set by the host.</summary>
 public sealed record IssueDispositionCommand(string IssueId, string Rationale, int ExpectedRevision, bool OwnerAuthorized);
 
+/// <summary>The HTTP body for an owner disposition. The issue ID comes from the route.</summary>
+public sealed record RecordIssueDispositionRequest(string Rationale, int ExpectedRevision, bool OwnerAuthorized);
+
 /// <summary>Reads an issue and its disposition history, and appends one revision. Concurrency is enforced by the store.</summary>
 public interface IIssueDispositionStore
 {

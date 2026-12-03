@@ -56,9 +56,13 @@ internal sealed class EfRepairProposalStore(IDbContextFactory<AppDbContext> cont
                     new EngineeringIssueTriage(proposal.Id, proposal.ReviewId.Value, view.Current, d)));
             }
 
+            var dispositions = await context.IssueDispositions.AsNoTracking().Where(d => d.ProjectId == project)
+                .OrderBy(d => d.Revision).ToListAsync(cancellation);
             var issues = EngineeringIssueProjection.Group(project, runId, fingerprint, source.State.Run.PlanSha256, occurrences);
             return new EngineeringIssuePage(project.Value, runId, fingerprint, source.State.Run.PlanSha256, currentSource,
-                issues.Select(issue => new EngineeringIssueEntry(issue, triage.Where(t => t.Decision.IssueId == issue.Id).ToArray())).ToArray());
+                issues.Select(issue => new EngineeringIssueEntry(
+                    issue with { Dispositions = dispositions.Where(d => d.IssueId == issue.Id).Select(d => d.ToRecord()).ToArray() },
+                    triage.Where(t => t.Decision.IssueId == issue.Id).ToArray())).ToArray());
         }, cancellation);
 
     public Task<RepairProposalView> ProposeAsync(ProjectId project, CreateRepairProposalRequest request,
