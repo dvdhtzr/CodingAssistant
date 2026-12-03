@@ -222,6 +222,203 @@ public sealed partial class VerificationScopeTests
         }, Token);
     }
 
+    [Fact]
+    public async Task Owner_cancel_before_a_late_repair_reply_refuses_the_save_and_leaves_parent_and_child_unchanged()
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        var before = await ReadSourceAsync(project, run);
+        var classified = await ClassifiedProposalAsync(project, run, client);
+        var gate = new ScriptedChat.ReplyGate();
+        host.Chat.EngineerGate = gate;
+        var callsBefore = host.Chat.EngineerCalls;
+        try
+        {
+            var admitted = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
+            var cycleId = admitted.GetProperty("id").GetString()!;
+            var childRun = admitted.GetProperty("runId").GetString()!;
+            await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(20), Token);
+
+            // The owner stops the cycle while the model is still answering.
+            (await client.PostAsync(RepairUrl(project) + "/" + cycleId + "/cancel", null, Token)).EnsureSuccessStatusCode();
+            var afterCancel = await client.GetFromJsonAsync<JsonElement>(RepairUrl(project) + "/" + cycleId, Token);
+            Assert.Equal("RepairInterrupted", afterCancel.GetProperty("phase").GetString());
+            Assert.False(afterCancel.GetProperty("sourceWriteAuthorized").GetBoolean());
+
+            // The late reply arrives after the stop. It must not save, and it must not be replayed.
+            gate.Release.TrySetResult();
+            var finished = await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycleId), Token)
+                .WaitAsync(TimeSpan.FromSeconds(20), Token);
+            Assert.Equal(JobState.Cancelled, finished.State);
+            Assert.Equal(callsBefore + 1, host.Chat.EngineerCalls);
+
+            var cycle = await client.GetFromJsonAsync<JsonElement>(RepairUrl(project) + "/" + cycleId, Token);
+            Assert.NotEqual("Generated", cycle.GetProperty("runStatus").GetString());
+            var child = await ReadSourceAsync(project, childRun);
+            Assert.Null(child.LineageSha256);
+            Assert.Equal(before.State.SourceFingerprint(), child.State.SourceFingerprint());
+            Assert.False(child.State.HasReviewableSource);
+
+            await using var context = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token);
+            Assert.Equal(0, await context.EngineeringSourceWrites.CountAsync(w => w.RunId == childRun, Token));
+        }
+        finally
+        {
+            host.Chat.EngineerGate = null;
+            gate.Release.TrySetResult();
+        }
+
+        var parent = await ReadSourceAsync(project, run);
+        Assert.Equal(before.State.SourceFingerprint(), parent.State.SourceFingerprint());
+    }
+
+    [Fact]
+    public async Task Restart_interrupts_an_inflight_repair_and_a_late_reply_neither_replays_inference_nor_saves_source()
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        var before = await ReadSourceAsync(project, run);
+        var classified = await ClassifiedProposalAsync(project, run, client);
+        var gate = new ScriptedChat.ReplyGate();
+        host.Chat.EngineerGate = gate;
+        var callsBefore = host.Chat.EngineerCalls;
+        try
+        {
+            var admitted = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
+            var cycleId = admitted.GetProperty("id").GetString()!;
+            var childRun = admitted.GetProperty("runId").GetString()!;
+            var jobId = JobId.Parse(cycleId);
+            await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(20), Token);
+            Assert.Equal(callsBefore + 1, host.Chat.EngineerCalls);
+
+            // Startup recovery, in the same order the host runs it.
+            await host.Services.GetRequiredService<JobRunner>().RecoverAsync(Token);
+            await host.Services.GetRequiredService<EngineeringService>().RecoverAsync(Token);
+            await using (var context = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token))
+            {
+                Assert.Equal(JobState.Interrupted, (await context.Jobs.AsNoTracking().SingleAsync(j => j.Id == jobId, Token)).State);
+            }
+
+            // The answer that was in flight before the restart arrives now. It must be refused.
+            gate.Release.TrySetResult();
+            await WaitForCycleStoppedAsync(client, project, cycleId);
+
+            // No replay: the interrupted call was the only model call for this repair.
+            Assert.Equal(callsBefore + 1, host.Chat.EngineerCalls);
+            var cycle = await client.GetFromJsonAsync<JsonElement>(RepairUrl(project) + "/" + cycleId, Token);
+            Assert.NotEqual("Generated", cycle.GetProperty("runStatus").GetString());
+            Assert.NotEqual(JobState.Succeeded.ToString(), cycle.GetProperty("jobState").GetString());
+            var child = await ReadSourceAsync(project, childRun);
+            Assert.Null(child.LineageSha256);
+            Assert.Equal(before.State.SourceFingerprint(), child.State.SourceFingerprint());
+
+            await using var writes = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token);
+            Assert.Equal(0, await writes.EngineeringSourceWrites.CountAsync(w => w.RunId == childRun, Token));
+        }
+        finally
+        {
+            host.Chat.EngineerGate = null;
+            gate.Release.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task Repair_cycle_from_one_project_is_refused_by_another_project_and_leaves_the_owning_cycle_unchanged()
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        var classified = await ClassifiedProposalAsync(project, run, client);
+        var admitted = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
+        var cycleId = admitted.GetProperty("id").GetString()!;
+        await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycleId), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+
+        var (other, _, _) = await SeedAsync();
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(RepairUrl(other) + "/" + cycleId, Token)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync(RepairUrl(other) + "/" + cycleId + "/cancel", null, Token)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync(RepairUrl(other),
+            RepairRequest(classified, "index.html"), Token)).StatusCode);
+
+        var latest = await client.GetFromJsonAsync<JsonElement>(RepairUrl(other) + "/latest", Token);
+        Assert.Equal(JsonValueKind.Null, latest.GetProperty("cycle").ValueKind);
+
+        var owned = await client.GetFromJsonAsync<JsonElement>(RepairUrl(project) + "/" + cycleId, Token);
+        Assert.Equal("Generated", owned.GetProperty("runStatus").GetString());
+        Assert.Equal("Succeeded", owned.GetProperty("jobState").GetString());
+
+        await using var context = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token);
+        Assert.Equal(0, await context.Jobs.CountAsync(j => j.Kind == "engineering.repair" && j.ProjectId == other, Token));
+    }
+
+    [Fact]
+    public async Task Tampered_repair_binding_fails_the_save_and_leaves_source_unchanged()
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        var before = await ReadSourceAsync(project, run);
+        var classified = await ClassifiedProposalAsync(project, run, client);
+        var gate = new ScriptedChat.ReplyGate();
+        host.Chat.EngineerGate = gate;
+        try
+        {
+            var admitted = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
+            var cycleId = admitted.GetProperty("id").GetString()!;
+            var childRun = admitted.GetProperty("runId").GetString()!;
+            var jobId = JobId.Parse(cycleId);
+            await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(20), Token);
+
+            // Widen the stored authorization while the job is in flight; the recorded binding no longer matches it.
+            var factory = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+            await using (var context = await factory.CreateDbContextAsync(Token))
+            {
+                var stored = (await context.Jobs.AsNoTracking().SingleAsync(j => j.Id == jobId, Token)).PayloadJson;
+                var tampered = stored.Replace("index.html", "app.js", StringComparison.Ordinal);
+                Assert.NotEqual(stored, tampered);
+                await context.Jobs.Where(j => j.Id == jobId)
+                    .ExecuteUpdateAsync(s => s.SetProperty(j => j.PayloadJson, tampered), Token);
+            }
+
+            gate.Release.TrySetResult();
+            var finished = await host.Services.GetRequiredService<JobRunner>().WaitAsync(jobId, Token)
+                .WaitAsync(TimeSpan.FromSeconds(20), Token);
+            Assert.Equal(JobState.Failed, finished.State);
+
+            var cycle = await client.GetFromJsonAsync<JsonElement>(RepairUrl(project) + "/" + cycleId, Token);
+            Assert.Equal("Failed", cycle.GetProperty("runStatus").GetString());
+            Assert.Equal("SOURCE_CHANGED", cycle.GetProperty("errorCode").GetString());
+            var child = await ReadSourceAsync(project, childRun);
+            Assert.Null(child.LineageSha256);
+            Assert.Equal(before.State.SourceFingerprint(), child.State.SourceFingerprint());
+
+            await using var writes = await factory.CreateDbContextAsync(Token);
+            Assert.Equal(0, await writes.EngineeringSourceWrites.CountAsync(w => w.RunId == childRun, Token));
+        }
+        finally
+        {
+            host.Chat.EngineerGate = null;
+            gate.Release.TrySetResult();
+        }
+    }
+
+    private static async Task WaitForCycleStoppedAsync(HttpClient client, ProjectId project, string cycleId)
+    {
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(20);
+        while (true)
+        {
+            var cycle = await client.GetFromJsonAsync<JsonElement>(RepairUrl(project) + "/" + cycleId, Token);
+            if (cycle.GetProperty("runStatus").GetString() != "Running")
+            {
+                return;
+            }
+
+            if (DateTimeOffset.UtcNow > deadline)
+            {
+                throw new TimeoutException("The repair cycle did not stop after its reply was released.");
+            }
+
+            await Task.Delay(50, Token);
+        }
+    }
+
     private static string ReferenceFromChild(string childRun, string proposalId) =>
         "engineering:" + childRun + ":repair:" + proposalId;
 }
