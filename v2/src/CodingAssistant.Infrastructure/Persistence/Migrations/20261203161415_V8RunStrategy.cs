@@ -5,7 +5,7 @@
 namespace CodingAssistant.Infrastructure.Persistence.Migrations
 {
     /// <inheritdoc />
-    public partial class V10RunStrategy : Migration
+    public partial class V8RunStrategy : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)

@@ -10,8 +10,9 @@ internal sealed class WorkPlanRevisionConfiguration : IEntityTypeConfiguration<W
     public void Configure(EntityTypeBuilder<WorkPlanRevisionRow> entity)
     {
         entity.ToTable("work_plan_revisions", t => t.HasCheckConstraint("ck_work_plan_revisions_revision", "revision >= 1"));
-        entity.HasKey(r => new { r.ProjectId, r.Revision });
+        entity.HasKey(r => new { r.ProjectId, r.PlanSha256, r.Revision });
         entity.Property(r => r.ProjectId).HasConversion(Conversions.ProjectId).HasMaxLength(HexId.Length).HasColumnName("project_id");
+        entity.Property(r => r.PlanSha256).HasMaxLength(Sha256Hex.Length).HasColumnName("plan_sha256");
         entity.Property(r => r.Revision).ValueGeneratedNever().HasColumnName("revision");
         entity.Property(r => r.PackagesJson).HasColumnName("packages_json");
         entity.Property(r => r.CreatedUtc).HasColumnName("created_utc");

@@ -13,8 +13,9 @@ using Microsoft.EntityFrameworkCore;
 namespace CodingAssistant.Infrastructure.Persistence;
 
 /// <summary>
-/// Owner of <c>work_plan_revisions</c>. Revision 0 is not stored: it is the approved plan's initial graph, derived on
-/// read. Each reorganization appends one row, and a duplicate revision is refused as STALE_REVISION.
+/// Owner of <c>work_plan_revisions</c>. Every row belongs to one approved plan. Revision 0 is not stored: it is the
+/// approved plan's initial graph, derived on read. Each reorganization appends one row, and a duplicate revision is
+/// refused as STALE_REVISION. Rows of a superseded plan stay stored but are never read as the current graph.
 /// </summary>
 internal sealed class EfWorkPlanStore(IDbContextFactory<AppDbContext> contexts, IPlanningStore planning,
     IDelegationStore delegations, IEngineeringStore engineering, TimeProvider clock) : IWorkPlanStore
@@ -32,8 +33,7 @@ internal sealed class EfWorkPlanStore(IDbContextFactory<AppDbContext> contexts, 
             }
         }
 
-        var plan = (await planning.LoadAsync(project, cancellation)).LatestPlan
-            ?? throw new DomainException(ErrorCode.InvalidState);
+        var plan = await ApprovedPlanAsync(project, cancellation) ?? throw new DomainException(ErrorCode.InvalidState);
         var graph = await LatestGraphAsync(project, plan, cancellation);
         var run = await engineering.LatestAsync(project, cancellation);
         var source = run?.SourceFingerprint() ?? SourceFingerprints.OfAny([]);
@@ -41,11 +41,16 @@ internal sealed class EfWorkPlanStore(IDbContextFactory<AppDbContext> contexts, 
         return new WorkPlanSnapshot(graph, plan.PlanSha256, source, state);
     }
 
-    public async Task AppendAsync(ProjectId project, WorkPlanGraph graph, CancellationToken cancellation)
+    public async Task AppendAsync(ProjectId project, string planSha256, WorkPlanGraph graph, CancellationToken cancellation)
     {
+        if (await ApprovedPlanAsync(project, cancellation) is not { } plan || plan.PlanSha256 != planSha256)
+        {
+            throw new DomainException(ErrorCode.StaleImplementationPlan);
+        }
+
         await using var context = await contexts.CreateDbContextAsync(cancellation);
         var packages = JsonSerializer.Serialize(graph.Packages);
-        context.WorkPlanRevisions.Add(new WorkPlanRevisionRow(project, graph.Revision, packages, clock.GetUtcNow()));
+        context.WorkPlanRevisions.Add(new WorkPlanRevisionRow(project, planSha256, graph.Revision, packages, clock.GetUtcNow()));
         try
         {
             await context.SaveChangesAsync(cancellation);
@@ -60,7 +65,7 @@ internal sealed class EfWorkPlanStore(IDbContextFactory<AppDbContext> contexts, 
     {
         await using var context = await contexts.CreateDbContextAsync(cancellation);
         var latest = await context.WorkPlanRevisions.AsNoTracking()
-            .Where(r => r.ProjectId == project)
+            .Where(r => r.ProjectId == project && r.PlanSha256 == plan.PlanSha256)
             .OrderByDescending(r => r.Revision)
             .FirstOrDefaultAsync(cancellation);
         if (latest is null)
@@ -72,6 +77,12 @@ internal sealed class EfWorkPlanStore(IDbContextFactory<AppDbContext> contexts, 
             ?? throw new DomainException(ErrorCode.InvalidState);
         return WorkPlanGraph.Restore(latest.Revision, packages);
     }
+
+    /// <summary>The latest plan when it is approved; null while it is only proposed or when there is none.</summary>
+    private async Task<ImplementationPlan?> ApprovedPlanAsync(ProjectId project, CancellationToken cancellation) =>
+        (await planning.LoadAsync(project, cancellation)).LatestPlan is { Status: ImplementationPlanStatus.Approved } plan
+            ? plan
+            : null;
 
     private static bool IsDuplicateRevision(DbUpdateException error) =>
         error.InnerException is Microsoft.Data.Sqlite.SqliteException sqlite &&

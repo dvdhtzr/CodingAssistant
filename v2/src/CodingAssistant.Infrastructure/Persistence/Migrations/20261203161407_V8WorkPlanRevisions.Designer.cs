@@ -10,8 +10,8 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace CodingAssistant.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261203132508_V9WorkPlanRevisions")]
-    partial class V9WorkPlanRevisions
+    [Migration("20261203161407_V8WorkPlanRevisions")]
+    partial class V8WorkPlanRevisions
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -2809,6 +2809,11 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("project_id");
 
+                    b.Property<string>("PlanSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("plan_sha256");
+
                     b.Property<int>("Revision")
                         .HasColumnType("INTEGER")
                         .HasColumnName("revision");
@@ -2823,7 +2828,7 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("packages_json");
 
-                    b.HasKey("ProjectId", "Revision");
+                    b.HasKey("ProjectId", "PlanSha256", "Revision");
 
                     b.ToTable("work_plan_revisions", null, t =>
                         {

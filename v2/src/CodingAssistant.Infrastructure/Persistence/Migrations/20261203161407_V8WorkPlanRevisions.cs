@@ -5,7 +5,7 @@
 namespace CodingAssistant.Infrastructure.Persistence.Migrations
 {
     /// <inheritdoc />
-    public partial class V9WorkPlanRevisions : Migration
+    public partial class V8WorkPlanRevisions : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
@@ -15,13 +15,14 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                 columns: table => new
                 {
                     project_id = table.Column<string>(type: "TEXT", maxLength: 32, nullable: false),
+                    plan_sha256 = table.Column<string>(type: "TEXT", maxLength: 64, nullable: false),
                     revision = table.Column<int>(type: "INTEGER", nullable: false),
                     packages_json = table.Column<string>(type: "TEXT", nullable: false),
                     created_utc = table.Column<string>(type: "TEXT", nullable: false)
                 },
                 constraints: table =>
                 {
-                    table.PrimaryKey("PK_work_plan_revisions", x => new { x.project_id, x.revision });
+                    table.PrimaryKey("PK_work_plan_revisions", x => new { x.project_id, x.plan_sha256, x.revision });
                     table.CheckConstraint("ck_work_plan_revisions_revision", "revision >= 1");
                     table.ForeignKey(
                         name: "FK_work_plan_revisions_projects_project_id",

@@ -234,7 +234,7 @@ public sealed class WorkPlanServiceTests
 
         public Task<WorkPlanSnapshot> CurrentAsync(ProjectId project, CancellationToken cancellation) => Task.FromResult(Snapshot);
 
-        public Task AppendAsync(ProjectId project, WorkPlanGraph graph, CancellationToken cancellation)
+        public Task AppendAsync(ProjectId project, string planSha256, WorkPlanGraph graph, CancellationToken cancellation)
         {
             Appended.Add(graph);
             return Task.CompletedTask;

@@ -226,7 +226,7 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
                 context.IssueDispositions.Add(IssueDisposition.Create(project.Id,
                     new IssueDispositionRecord("issue-fixture", 1, "Dispose", "Schema-only fixture.", "owner", hash), now));
                 // Schema-only work plan fixture: one stored reorganization revision.
-                context.WorkPlanRevisions.Add(new WorkPlanRevisionRow(project.Id, 1, "[]", now));
+                context.WorkPlanRevisions.Add(new WorkPlanRevisionRow(project.Id, hash, 1, "[]", now));
                 var import = Domain.Atlas.AtlasImport.Create(HexId.New(), project.Id,
                     new Domain.Atlas.GitHubCommit("example", "Project", new string('a', 40)), Sha256Hex.Of("rev").Value,
                     "SYNTAX_ONLY", 1, 0, "{}", now);

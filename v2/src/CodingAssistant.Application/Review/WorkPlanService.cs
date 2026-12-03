@@ -28,12 +28,17 @@ public sealed record TechnicalLeadReorganizationRequest(ProjectId ProjectId, str
 public sealed record ProposeWorkPlanRequest(string Model, int PolicyRevision, string PolicySha256, string ExpectedSourceSha256,
     string ExpectedPlanSha256);
 
-/// <summary>Reads the current graph and appends one revision. Revision concurrency is enforced by the store.</summary>
+/// <summary>
+/// Reads the current graph of the approved plan and appends one revision to it. A graph belongs to exactly one approved
+/// plan: a newly approved plan starts again at revision 0. Revision concurrency is enforced by the store.
+/// </summary>
 public interface IWorkPlanStore
 {
+    /// <summary>The current graph of the latest plan, refused as INVALID_STATE unless that plan is approved.</summary>
     Task<WorkPlanSnapshot> CurrentAsync(ProjectId project, CancellationToken cancellation);
 
-    Task AppendAsync(ProjectId project, WorkPlanGraph graph, CancellationToken cancellation);
+    /// <summary>Appends a revision under the given plan, refused as STALE_IMPLEMENTATION_PLAN unless it is still the approved plan.</summary>
+    Task AppendAsync(ProjectId project, string planSha256, WorkPlanGraph graph, CancellationToken cancellation);
 }
 
 /// <summary>
@@ -90,7 +95,7 @@ public sealed class WorkPlanService(IWorkPlanStore store, ITechnicalLeadReorgani
         var reorganization = TechnicalLeadReorganization.Parse(snapshot.Graph, request.ReplyJson);
         var next = reorganization.Apply(snapshot.Graph);
 
-        await store.AppendAsync(project, next, cancellation);
+        await store.AppendAsync(project, snapshot.PlanSha256, next, cancellation);
         await activity.AppendAsync(ActivityEvent.Create(project, RevisedKind, clock.GetUtcNow()), cancellation);
         await notifier.NotifyAsync(project, CancellationToken.None);
         return next;
