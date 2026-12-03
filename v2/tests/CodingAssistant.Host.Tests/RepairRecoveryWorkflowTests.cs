@@ -154,6 +154,70 @@ public sealed partial class VerificationScopeTests
     }
 
     [Fact]
+    public async Task Repeated_no_progress_after_the_strategy_change_escalates_with_its_reason_in_the_readback()
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        await LeadWithFindingAsync(project, run, client);
+        var classified = await ClassifiedProposalAsync(project, run, client);
+        var reviews = host.Services.GetRequiredService<ILeadReviewStore>();
+        var jobs = host.Services.GetRequiredService<JobRunner>();
+
+        var originalEngineer = host.Chat.EngineerReply;
+        var originalLead = host.Chat.LeadReply;
+        var originalRecheck = host.Chat.LeadRecheckReply;
+        try
+        {
+            host.Chat.EngineerReply = ScopedRepairReply;
+            var first = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
+            var firstCycle = first.GetProperty("id").GetString()!;
+            var childRun = first.GetProperty("runId").GetString()!;
+            await jobs.WaitAsync(JobId.Parse(firstCycle), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+            host.Chat.LeadReply = RepairLeadFinding;
+            host.Chat.LeadRecheckReply = RecheckAddressedReply.Replace("{REVIEW}", classified.Snapshot.ReviewId, StringComparison.Ordinal);
+            await RecheckToCompletionAsync(project, firstCycle, client);
+
+            var childReview = await reviews.LatestAsync(project, Token);
+            Assert.Equal(childRun, childReview!.RunId);
+            await jobs.WaitAsync(JobId.Parse(childReview.Id), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+            var childProposal = await ProposeRepairAsync(project, client, new CreateRepairProposalRequest(null, childReview.Id));
+            var triaged = await client.PostAsJsonAsync(ProposalUrl(project) + "/" + childProposal.Id + "/triage",
+                ClassifyRequest(childProposal), Token);
+            triaged.EnsureSuccessStatusCode();
+            var childClassified = (await triaged.Content.ReadFromJsonAsync<RepairProposalView>(cancellationToken: Token))!;
+
+            // The first repair already wrote the scripted content, so the alternate repair needs its own content. It keeps
+            // the cited heading, so the excerpt gate reports the finding still present and the cycle makes no progress.
+            host.Chat.EngineerReply = """
+                {"summary":"Second repair of the notes listing.","files":[{"path":"index.html","purpose":"Browser entry point",
+                 "content":"<!doctype html><html><body><h1>Notes</h1><p>Second repair</p></body></html>"}],
+                 "verificationNotes":["Open the page and confirm the listing."]}
+                """;
+            var alternate = await AdmitRepairAsync(project, client, AlternateRepairRequest(childClassified, "index.html"));
+            var alternateCycle = alternate.GetProperty("id").GetString()!;
+            await jobs.WaitAsync(JobId.Parse(alternateCycle), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+            var alternateView = await client.GetFromJsonAsync<JsonElement>(RepairUrl(project) + "/" + alternateCycle, Token);
+            Assert.Null(alternateView.GetProperty("errorCode").GetString());
+            Assert.Equal("Succeeded", alternateView.GetProperty("jobState").GetString());
+            host.Chat.LeadRecheckReply = RecheckAddressedReply.Replace("{REVIEW}", childClassified.Snapshot.ReviewId, StringComparison.Ordinal);
+            await RecheckToCompletionAsync(project, alternateCycle, client);
+
+            var history = await client.GetFromJsonAsync<JsonElement>(RecoveryUrl(project, classified.Id), Token);
+            Assert.True(history.GetProperty("alternateStrategyUsed").GetBoolean());
+            Assert.Equal(["NoProgress", "NoProgress"], history.GetProperty("outcomes").EnumerateArray().Select(o => o.GetString()!));
+            var decision = history.GetProperty("decision");
+            Assert.Equal("Escalate", decision.GetProperty("action").GetString());
+            Assert.Equal("NoProgressAfterStrategyChange", decision.GetProperty("reason").GetString());
+        }
+        finally
+        {
+            host.Chat.EngineerReply = originalEngineer;
+            host.Chat.LeadReply = originalLead;
+            host.Chat.LeadRecheckReply = originalRecheck;
+        }
+    }
+
+    [Fact]
     public async Task Anonymous_recovery_readback_is_refused()
     {
         var (project, run, _) = await SeedAsync();

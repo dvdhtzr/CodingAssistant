@@ -132,4 +132,13 @@ Not done: an HTTP route that triggers `ProposeAndApplyAsync` (the existing endpo
 - Red first: `POST /api/projects/{id}/work-plan/proposals` did not exist, so the three new host tests failed (delegation refusal, applied revision, malformed reply).
 - Implemented: the route takes the delegation policy, source and plan hashes, and the model comes from the host's `ModelDefaults.Interview`, which the Technical Lead inherits. It calls `ProposeAndApplyAsync` and reads back the view. The malformed-reply test exercises the retry through the route.
 - Results: Host 318 passed, 0 failed, 7 skipped (was 315); Application 85, Agents 87, Domain 370, Infrastructure 118, Architecture 10, CodeAtlas 27, all passing.
-- Still open: live-model behaviour (AET-11), and the plan's section 6 defaults, which you have not confirmed.
+- Still open: live-model behaviour (AET-11) only.
+
+## 13. Owner defaults for section 6 (2026-12-03)
+
+Owner chose "your defaults", so the plan's own recommendations stand:
+1. Graph scope: the current plan shape only. Child packages (two to four under one approved item) stay out of scope.
+2. Suspension: the Technical Lead may suspend a package without owner confirmation, as the plan's operations describe.
+3. Revision storage: an append-only `work_plan_revisions` table, one row per revision, as the plan proposes.
+
+Scenario 7 is model-free complete. Its live Technical Lead behaviour is an AET-11 owner-host gate.
