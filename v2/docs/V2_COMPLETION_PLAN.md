@@ -2,6 +2,8 @@
 
 Status: **approved as the single working sequence, 2026-12-03.** Work follows this order. Anything outside it waits until the step it depends on is done, unless the owner reorders it.
 
+Active step: **Step 2, close V7.** Step 1 closed 2026-12-03.
+
 Scope: finish the v2 port (V7 to V10) and the AET acceptance gates that sit alongside it. v1 remains the product until the V10 cutover, and cutover needs the owner's explicit authorization.
 
 ## Current state (last recorded counts)
@@ -15,11 +17,12 @@ Scope: finish the v2 port (V7 to V10) and the AET acceptance gates that sit alon
 
 ## Sequence
 
-### Step 1. Land the open branch
+### Step 1. Land the open branch (closed 2026-12-03)
 - Review `feature/aet6-scenario7-workplan` and its commits since `a42ea0b`.
 - Verify locally (GitHub Actions is unavailable). There is no `tools\verify.ps1` in this repository, and `Test-CodingAssistant.ps1` is the v1 runner, so from `v2/` run: `dotnet format CodingAssistant.slnx --verify-no-changes`, `dotnet build CodingAssistant.slnx`, `dotnet test CodingAssistant.slnx`, and `dotnet ef migrations has-pending-model-changes --project src\CodingAssistant.Infrastructure --startup-project src\CodingAssistant.Infrastructure`.
 - Merge to `main` on the owner's authorization.
 - **Exit:** `main` contains the AET-6 work; the v2 test suite passes on `main`.
+- **Closed:** PR #300 merged by owner authorization at `7eac7d5`; `main`'s tree is identical to the branch tree the owner verified locally (format, build, full v2 suite, EF no pending changes). Review fixes and deferred gaps are recorded in `SLICES.md`.
 - **Estimate:** 1 session.
 
 ### Step 2. Close V7 (execution)
@@ -75,7 +78,7 @@ Scope: finish the v2 port (V7 to V10) and the AET acceptance gates that sit alon
 
 ## Open decisions for the owner
 
-1. Authorize the merge in step 1.
+1. ~~Authorize the merge in step 1.~~ Granted 2026-12-03 (#300).
 2. Confirm the scope of V8 in step 3, including which routes are AET milestone work.
 3. Define the V9 frontend scope in step 5.
 4. Confirm when owner-host time is available for steps 2 and 6.

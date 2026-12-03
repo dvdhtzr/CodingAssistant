@@ -12,7 +12,7 @@ v2 lives in `v2/` on `main` (since 2026-12-02; started from `a42ea0b`). Design: 
 | V5 Engineering & Code Atlas | Done; all four PRs owner-host green | V5a: #260; V5b-1: #261; V5b-2: #262; V5c: #263 | Code Atlas: 173 of 242 check sites unchanged, plus 30 import checks | Landed as four PRs; see "V5 plan" |
 | V6 Drafts & Previews | Done; both PRs merged, owner-host tests and V6b EF check green | V6a: #264; V6b: #265 | | 76 of 124 endpoints implemented or replaced |
 | V7 Execution | In progress: #266–#288 merged; all V7 routes mapped; integration/closeout pending | #266–#288 | | 10/19 fully complete, 9 staged. See dependency decision below. |
-| V8 Review, Repair, Collaboration | In progress: #290–#292 merged; findings and proposal workflow staged | #290–#292 | | 17/30 routes staged, 13 not started; V7 remains open |
+| V8 Review, Repair, Collaboration | In progress: #290–#292 merged; findings and proposal workflow staged | #290–#292, #300 | | 17/30 routes staged, 13 not started; V7 remains open |
 | V9 Frontend | Not started | | | |
 | V10 Cutover | Not started | | | Owner authorization required |
 
@@ -638,9 +638,9 @@ Endpoint parity after this slice: 85 fully ported; 26 staged; 13 not started (fr
 - Validation: domain policy 15 cases and state 11; application service 9; persistence 6; host endpoint 5. Full Domain, Application, Infrastructure, Architecture and Host suites green at the last green step; EF reports no pending model changes.
 - Not done: owner identity check, refusal reasons in responses, lookup across earlier runs, reopen route, recheck non-interaction host test, owner-host run.
 
-## AET-6 scenarios 7 and 9 — work plan, repair recovery, Scenario 2 severity (branch `feature/aet6-scenario7-workplan`; not merged)
+## AET-6 scenarios 7 and 9 — work plan, repair recovery, Scenario 2 severity (merged to `main` as PR #300 at `7eac7d5`)
 
-Twenty-six commits ahead of `main`, plus the pre-merge review fixes below. Merge awaits owner authorization (V2 completion plan step 1).
+Twenty-six commits ahead of `main`, plus the pre-merge review fixes below. Merged by owner authorization after the owner's local verification; this closes V2 completion plan step 1. Step 2 (close V7) is active.
 
 - **Scenario 7, operational work plan.** `WorkPlanGraph` (revisioned; mandatory dependencies fixed; at most seven dependencies per package), strict `TechnicalLeadReorganization` parsing, `WorkPlanService` under a current `ScheduleWork` delegation with exact plan and source binding. Routes: `GET /api/projects/{projectId}/work-plan` and `POST /api/projects/{projectId}/work-plan/proposals`. The proposal route calls the Technical Lead; a malformed reply is retried and then refused as `MODEL_OUTPUT_REJECTED`.
 - **Scenario 9, repair recovery.** Deterministic `RepairProgress` and `RepairRecovery` rules (continue, change strategy once, escalate; budget eight cycles). `RepairRecoveryService` runs after a completed recheck or Lead review; a strategy change starts the repaired child run's Lead review and then its proposal, and classification and admission stay with the owner. Readback: `GET /api/projects/{projectId}/repair-proposals/{proposalId}/recovery`. Engineering runs record their repair `strategy` (`Primary` or `Alternate`).
