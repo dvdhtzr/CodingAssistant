@@ -59,6 +59,7 @@ public static class ApplicationServices
         services.AddSingleton<IssueDispositionService>();
         services.AddSingleton<RepairRecoveryReadService>();
         services.AddSingleton<IAlternateRepairPreparer, AlternateRepairPreparer>();
+        services.AddSingleton(provider => new Lazy<LeadReviewService>(provider.GetRequiredService<LeadReviewService>));
         services.AddSingleton<RepairRecoveryService>();
         services.AddSingleton<WorkPlanService>();
         services.AddSingleton<IJobHandler, RepairRecheckHandler>();

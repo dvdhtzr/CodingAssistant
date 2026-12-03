@@ -9,7 +9,7 @@ namespace CodingAssistant.Application.Review;
 /// advances the chain one step, so repeated recovery never starts a second review or a second proposal. Classification
 /// and admission stay with the owner. A failed or cancelled child review is refused, so the owner must intervene.
 /// </summary>
-public sealed class AlternateRepairPreparer(ILeadReviewStore reviews, LeadReviewService leadReviews,
+public sealed class AlternateRepairPreparer(ILeadReviewStore reviews, Lazy<LeadReviewService> leadReviews,
     RepairProposalService proposals) : IAlternateRepairPreparer
 {
     public async Task<AlternateRepairPreparation> PrepareAsync(ProjectId project, string childRunId, string childSourceSha256,
@@ -18,7 +18,7 @@ public sealed class AlternateRepairPreparer(ILeadReviewStore reviews, LeadReview
         var review = await reviews.LatestAsync(project, cancellation);
         if (review is null || review.RunId != childRunId || review.SourceSha256 != childSourceSha256)
         {
-            var started = await leadReviews.StartAsync(project, new StartLeadReviewRequest(childRunId, childSourceSha256),
+            var started = await leadReviews.Value.StartAsync(project, new StartLeadReviewRequest(childRunId, childSourceSha256),
                 cancellation);
             return new AlternateRepairPreparation(AlternateRepairStage.ReviewStarted, started.Id);
         }

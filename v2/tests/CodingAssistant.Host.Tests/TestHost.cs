@@ -230,6 +230,9 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
 
     public string LeadReply { get; set; } = """{"disposition":"Approved","summary":"No static concerns were found.","findings":[]}""";
 
+    /// <summary>The Lead answer to a recheck, which asks for verdicts. Null means the Lead answers with <see cref="LeadReply"/>.</summary>
+    public string? LeadRecheckReply { get; set; }
+
     public string QaReply { get; set; } = """{"summary":"Static QA of saved notes source only.","findings":[],"manualChecks":["Open the page and create a note."],"implementationEvidence":[],"crossFileObservations":[]}""";
 
     public IChatClient Create(string model, AgentPurpose purpose) => purpose switch
@@ -238,7 +241,7 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
         AgentPurpose.DraftFile => new Fixed(this, "<!doctype html><p>draft source</p>"),
         AgentPurpose.HtmlPreview => new Fixed(this, "<!DOCTYPE html><html><body><h1>Offline notes</h1></body></html>"),
         AgentPurpose.SoftwareEngineer => new GatedFixed(this, EngineerReply, EngineerGate),
-        AgentPurpose.LeadSoftwareEngineer => new Fixed(this, LeadReply),
+        AgentPurpose.LeadSoftwareEngineer => new LeadRouted(this),
         AgentPurpose.QaEngineer => new Fixed(this, QaReply),
         AgentPurpose.Specification => new Fixed(this, "# Offline notes\n\n## Goal\n" + new string('x', 400)),
         AgentPurpose.Architecture => new Fixed(this, Recommendation),
@@ -284,6 +287,28 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
             }
 
             return new ChatResponse(new ChatMessage(ChatRole.Assistant, answer));
+        }
+
+        public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages,
+            ChatOptions? options = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+        public void Dispose()
+        {
+        }
+    }
+
+    /// <summary>Answers a recheck (its instructions ask for verdicts) with <see cref="LeadRecheckReply"/>, and any other Lead call with <see cref="LeadReply"/>.</summary>
+    private sealed class LeadRouted(ScriptedChat owner) : IChatClient
+    {
+        public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
+            CancellationToken cancellationToken = default)
+        {
+            var instructions = options?.Instructions ?? "";
+            owner.SystemPrompts.Enqueue(instructions);
+            var recheck = instructions.Contains("verdicts", StringComparison.Ordinal) ? owner.LeadRecheckReply : null;
+            return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, recheck ?? owner.LeadReply)));
         }
 
         public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages,
