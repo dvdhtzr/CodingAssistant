@@ -1,5 +1,7 @@
 using System.Net.Http.Json;
+using System.Net;
 using System.Text.Json;
+using CodingAssistant.Domain.Primitives;
 using static CodingAssistant.Host.Tests.PlanningEndpointTests;
 
 namespace CodingAssistant.Host.Tests;
@@ -129,5 +131,41 @@ public sealed class WorkPlanEndpointTests(TestHost host) : IClassFixture<TestHos
         await RefusedWith(response, "SOURCE_CHANGED");
         var after = await client.GetFromJsonAsync<JsonElement>(url + "/work-plan", Token);
         Assert.Equal(0, after.GetProperty("revision").GetInt32());
+    }
+
+    [Fact]
+    public async Task Anonymous_requests_to_the_work_plan_are_refused()
+    {
+        var (_, url, planSha) = await PlannedAsync();
+        using var anonymous = host.CreateClient();
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(url + "/work-plan", Token)).StatusCode);
+        var body = new { replyJson = "{}", policyRevision = 1, policySha256 = planSha, expectedSourceSha256 = planSha, expectedPlanSha256 = planSha };
+        var post = await anonymous.PostAsJsonAsync(url + Reorganizations, body, Token);
+        Assert.Equal(HttpStatusCode.Unauthorized, post.StatusCode);
+    }
+
+    [Fact]
+    public async Task Work_plan_of_a_project_that_does_not_exist_is_not_found()
+    {
+        using var client = host.CreateAuthenticatedClient();
+        var url = $"/api/projects/{new ProjectId(HexId.New())}";
+
+        await Refused(await client.GetAsync(url + "/work-plan", Token), HttpStatusCode.NotFound, "NOT_FOUND");
+        await Refused(await client.PostAsJsonAsync(url + Reorganizations,
+            new { replyJson = "{}", policyRevision = 1, policySha256 = "", expectedSourceSha256 = "", expectedPlanSha256 = "" },
+            Token), HttpStatusCode.NotFound, "NOT_FOUND");
+    }
+
+    [Fact]
+    public async Task Malformed_project_id_is_refused_as_invalid_input()
+    {
+        using var client = host.CreateAuthenticatedClient();
+
+        await Refused(await client.GetAsync("/api/projects/not-a-project/work-plan", Token),
+            HttpStatusCode.BadRequest, "INVALID_ID");
+        await Refused(await client.PostAsJsonAsync("/api/projects/not-a-project/work-plan/reorganizations",
+            new { replyJson = "{}", policyRevision = 1, policySha256 = "", expectedSourceSha256 = "", expectedPlanSha256 = "" },
+            Token), HttpStatusCode.BadRequest, "INVALID_ID");
     }
 }

@@ -24,6 +24,14 @@ internal sealed class EfWorkPlanStore(IDbContextFactory<AppDbContext> contexts, 
 
     public async Task<WorkPlanSnapshot> CurrentAsync(ProjectId project, CancellationToken cancellation)
     {
+        await using (var context = await contexts.CreateDbContextAsync(cancellation))
+        {
+            if (!await context.Projects.AnyAsync(p => p.Id == project, cancellation))
+            {
+                throw new DomainException(ErrorCode.NotFound);
+            }
+        }
+
         var plan = (await planning.LoadAsync(project, cancellation)).LatestPlan
             ?? throw new DomainException(ErrorCode.InvalidState);
         var graph = await LatestGraphAsync(project, plan, cancellation);
