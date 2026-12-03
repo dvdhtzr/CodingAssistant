@@ -1,0 +1,88 @@
+using System.Text.Json;
+using CodingAssistant.Application.Agents;
+using CodingAssistant.Application.Engineering;
+using CodingAssistant.Domain;
+using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Engineering;
+using CodingAssistant.Domain.Primitives;
+
+namespace CodingAssistant.Agents.Engineering;
+
+/// <summary>
+/// The Software Engineer performing one owner-authorized repair (same local model, same pipeline as generation). It
+/// may replace only the authorized existing files with complete corrected content. Output is checked against the exact
+/// authorization before it is accepted; the host re-applies the same check before any save.
+/// </summary>
+public sealed class SoftwareRepairAgent(AgentPipeline pipeline) : ISoftwareRepairer
+{
+    public const int MaxAttempts = 3;
+
+    public const string Policy = """
+        REPAIR SCOPE: Replace ONLY the authorized files named in the AUTHORIZED REPLACEMENT FILES message, each with its
+        complete corrected content. Do not add, remove or rename any file, and do not change any other path.
+        Address only the classified findings. Keep the approved specification, architecture and plan. Do not claim
+        that anything was tested, launched, deployed or verified. Respond with JSON only: summary, files (complete
+        replacements), verificationNotes.
+        """;
+
+    public Task<EngineeringResult> RepairAsync(SoftwareRepairRequest request, CancellationToken cancellation)
+    {
+        var contract = new AgentContract<EngineeringResult>("software-engineer.repair", MaxAttempts,
+            (text, _) => Task.FromResult(Evaluate(request, text)),
+            (error, _) => Task.FromResult<string?>(SoftwareEngineerContracts.Correction(SoftwareEngineerContracts.TransportReason(error))));
+        return pipeline.RunAsync(contract, new AgentCall(request.ProjectId, AgentRole.SoftwareEngineer,
+            AgentPurpose.SoftwareEngineer, request.Model, request.ReferenceId,
+            SourceFingerprints.OfAny(request.ExistingFiles), Policy, Messages(request)), cancellation);
+    }
+
+    private static AgentVerdict<EngineeringResult> Evaluate(SoftwareRepairRequest request, string text)
+    {
+        if (!SoftwareEngineerContracts.TryParse(text, out var result, out var problem))
+        {
+            return new AgentVerdict<EngineeringResult>.Retry(SoftwareEngineerContracts.Correction(problem));
+        }
+
+        try
+        {
+            ScopedRepair.Validate(request.ExistingFiles, SourceFingerprints.OfAny(request.ExistingFiles),
+                request.AuthorizedPaths, result!);
+        }
+        catch (DomainException)
+        {
+            // Only the authorized files, each actually changed; the correction never echoes the rejected text.
+            return new AgentVerdict<EngineeringResult>.Retry(SoftwareEngineerContracts.Correction(
+                "SCOPE: Replace only the authorized files, each with changed complete content."));
+        }
+
+        return new AgentVerdict<EngineeringResult>.Accept(new EngineeringResult(result!, Sha256Hex.Of(text).Value));
+    }
+
+    private static List<AgentMessage> Messages(SoftwareRepairRequest request)
+    {
+        var plan = request.Plan;
+        var authorized = request.ExistingFiles.Where(f => request.AuthorizedPaths.Contains(f.Path, StringComparer.Ordinal))
+            .Select(f => new { f.Path, f.Purpose, f.Sha256, f.Content });
+        var others = request.ExistingFiles.Where(f => !request.AuthorizedPaths.Contains(f.Path, StringComparer.Ordinal))
+            .Select(f => new { f.Path, f.Purpose, f.Sha256 });
+        return
+        [
+            User("PROJECT OBJECTIVE (data):\n" + request.Objective),
+            User("APPROVED PRODUCT SPECIFICATION (data):\n" + request.ApprovedSpecification),
+            User("EXACT ARCHITECTURE (data):\n" + JsonSerializer.Serialize(request.Architecture.ApprovedChoices) +
+                "\nArchitecture SHA: " + plan.ArchitectureSha256),
+            User("APPROVED TECHNICAL LEAD PLAN (data):\n" + JsonSerializer.Serialize(new
+            {
+                plan.Revision,
+                plan.PlanSha256,
+                plan.Outline.Summary,
+                tasks = plan.Outline.Tasks.Select(t => new { t.Id, t.Title, t.DependsOn, t.AcceptanceCriteria }),
+            })),
+            User("CLASSIFIED FINDINGS (data; literal static findings, not verified defects):\n" +
+                JsonSerializer.Serialize(request.Findings)),
+            User("AUTHORIZED REPLACEMENT FILES (data; replace only these):\n" + JsonSerializer.Serialize(authorized)),
+            User("OTHER SAVED FILES (data; must not change):\n" + JsonSerializer.Serialize(others)),
+        ];
+    }
+
+    private static AgentMessage User(string text) => new(AgentSpeaker.User, text);
+}

@@ -1,0 +1,23 @@
+using CodingAssistant.Domain.Engineering;
+using CodingAssistant.Domain.Primitives;
+
+namespace CodingAssistant.Domain.Review;
+
+/// <summary>
+/// Everything one owner-authorized repair is bound to, persisted as the durable job payload. Its canonical SHA-256 is
+/// the job's binding hash, so any later change to the proposal, triage, reviewed evidence, parent source, approved
+/// planning, authorized paths or model makes the stored repair non-authoritative.
+/// </summary>
+public sealed record RepairCycleBinding(string ProjectId, string ProposalId, string ProposalSha256, string TriageSha256,
+    int TriageRevision, string ReviewId, string ReviewReportsSha256, string ReviewBindingSha256, string Origin,
+    string ParentRunId, string ParentSourceSha256, string ParentLineageSha256, string ChildRunId, string PlanSha256,
+    string SpecificationSha256, string ArchitectureSha256, string[] AuthorizedPaths, string Model, string ModelDigest)
+{
+    /// <summary>The exact work identity of this repair's inference; a task identity can never collide with it.</summary>
+    public static string WorkItemIdFor(string proposalId) => EngineeringRunState.RepairWorkPrefix + proposalId;
+
+    public string Digest() => CanonicalJson.Hash(this).Value;
+}
+
+/// <summary>Payload of the durable repair job.</summary>
+public sealed record RepairCycleJob(RepairCycleBinding Binding);

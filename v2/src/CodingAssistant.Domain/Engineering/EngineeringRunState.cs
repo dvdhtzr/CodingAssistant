@@ -59,8 +59,12 @@ public sealed partial class EngineeringRunState
     /// <summary>Activity to save with the last change.</summary>
     public IReadOnlyList<ActivityEvent> Activity => _activity;
 
-    /// <summary>Source can be reviewed or downloaded once the run has stopped with at least one file.</summary>
-    public bool HasReviewableSource => _files.Count > 0 && Run.Status != EngineeringRunStatus.Running;
+    /// <summary>
+    /// Source can be reviewed or downloaded once the run has stopped with at least one file. A repair child that did
+    /// not complete a scoped save only carries its inherited parent source, so it is never reviewable.
+    /// </summary>
+    public bool HasReviewableSource => _files.Count > 0 && Run.Status != EngineeringRunStatus.Running &&
+        !IsStoppedRepairPhase(Run.Phase);
 
     /// <summary>Admits a new run for the current approved plan. The store enforces one running run per project.</summary>
     public static EngineeringRunState Admit(PlanningState planning, string model, DateTimeOffset now)
@@ -241,8 +245,9 @@ public sealed partial class EngineeringRunState
             SetRunningTasks(EngineeringTaskStatus.Failed);
         }
 
+        var failedPhase = Run.Phase == RepairPendingPhase ? RepairFailedPhase : "Failed";
         Run.Move(success ? EngineeringRunStatus.Generated : EngineeringRunStatus.Failed,
-            success ? "SourceOnlyGenerated" : "Failed", reason, now);
+            success ? "SourceOnlyGenerated" : failedPhase, reason, now);
         Record(success ? "EngineeringRunCompleted" : "EngineeringRunFailed",
             success ? "All planned tasks saved as unverified source, not executed"
                 : "Stopped safely: " + (reason ?? "GENERATION_FAILED"), now);
@@ -257,8 +262,9 @@ public sealed partial class EngineeringRunState
         }
 
         SetRunningTasks(EngineeringTaskStatus.Interrupted);
-        Run.Move(EngineeringRunStatus.Interrupted, restart ? "RestartInterrupted" : "Interrupted",
-            restart ? "PROCESS_INTERRUPTED" : "OWNER_CANCELLED", now);
+        var phase = Run.Phase == RepairPendingPhase ? RepairInterruptedPhase
+            : restart ? "RestartInterrupted" : "Interrupted";
+        Run.Move(EngineeringRunStatus.Interrupted, phase, restart ? "PROCESS_INTERRUPTED" : "OWNER_CANCELLED", now);
         Record("EngineeringRunInterrupted", restart
             ? "PROCESS_INTERRUPTED: app restarted while generation was active; completed source remains saved"
             : "Owner stopped unverified source generation", now);

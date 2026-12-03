@@ -111,10 +111,10 @@ Total: 124 endpoints. Unmapped: 0.
 | V8 | Collaboration | POST | `/api/tasks/{id}/collaboration/{jobId}/resume` |  | Not started |
 | V8 | Repair | GET | `/api/tasks/{id}/engineering-runs/{runId}/repair-progress` |  | Not started |
 | V8 | Repair | GET | `/api/tasks/{id}/repair-cycles` |  | Not started |
-| V8 | Repair | POST | `/api/tasks/{id}/repair-cycles` |  | Not started |
-| V8 | Repair | GET | `/api/tasks/{id}/repair-cycles/latest` |  | Not started |
-| V8 | Repair | GET | `/api/tasks/{id}/repair-cycles/{cycleId}` |  | Not started |
-| V8 | Repair | POST | `/api/tasks/{id}/repair-cycles/{cycleId}/cancel` |  | Not started |
+| V8 | Repair | POST | `/api/tasks/{id}/repair-cycles` | `POST /api/projects/{projectId}/repair-cycles` | Staged (owner-authorized scoped source repair admitted as a durable job and inherited child run; source saved only with exact accepted inference provenance; execution, independent recheck, collaboration and finding closure not implemented) |
+| V8 | Repair | GET | `/api/tasks/{id}/repair-cycles/latest` | `GET /api/projects/{projectId}/repair-cycles/latest` | Staged (repair cycle readback; findings stay Open; no verification or execution) |
+| V8 | Repair | GET | `/api/tasks/{id}/repair-cycles/{cycleId}` | `GET /api/projects/{projectId}/repair-cycles/{cycleId}` | Staged (repair cycle readback; findings stay Open; no verification or execution) |
+| V8 | Repair | POST | `/api/tasks/{id}/repair-cycles/{cycleId}/cancel` | `POST /api/projects/{projectId}/repair-cycles/{cycleId}/cancel` | Staged (owner stop recorded before the job is signalled; late model replies cannot save) |
 | V8 | Repair | POST | `/api/tasks/{id}/repair-cycles/{cycleId}/resume-collaboration` |  | Not started |
 | V8 | Repair | POST | `/api/tasks/{id}/repair-proposals` | `POST /api/projects/{projectId}/repair-proposals` | Staged (exact review-bound findings and owner triage; local validation, delegated TL classification, repair/recheck integration pending) |
 | V8 | Repair | GET | `/api/tasks/{id}/repair-proposals/latest` | `GET /api/projects/{projectId}/repair-proposals/latest` | Staged (exact review-bound findings and owner triage; local validation, delegated TL classification, repair/recheck integration pending) |

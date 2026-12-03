@@ -249,14 +249,18 @@ internal sealed class EfLeadReviewStore(IDbContextFactory<AppDbContext> contexts
     }
 
     internal static async Task<bool> CurrentAsync<T>(AppDbContext context, LeadReviewRun review, AgentRole role,
-        IReadOnlyList<T> reports, CancellationToken cancellation, VerificationSource? captured = null) where T : ISourceReviewFile
+        IReadOnlyList<T> reports, CancellationToken cancellation, VerificationSource? captured = null,
+        bool pinnedParent = false) where T : ISourceReviewFile
     {
         try
         {
+            // A pinned parent is the reviewed source of a repair whose own child is now the latest run. Only that one
+            // latest-run requirement is relaxed; the exact lineage, binding and leases are still required.
             var source = captured ?? await CaptureAsync(context, review.ProjectId, review.RunId, cancellation);
             source.State.RequireBinding();
             if (source.State.Run.ProjectId != review.ProjectId || source.State.Run.Id != review.RunId ||
-                !source.LatestSource || !source.State.HasReviewableSource || !Sha256Hex.IsValid(source.LineageSha256))
+                (!source.LatestSource && !pinnedParent) || !source.State.HasReviewableSource ||
+                !Sha256Hex.IsValid(source.LineageSha256))
             {
                 return false;
             }

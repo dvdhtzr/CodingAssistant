@@ -42,6 +42,7 @@ public static class ApplicationServices
         services.AddSingleton<LeadReviewService>();
         services.AddSingleton<QaReviewService>();
         services.AddSingleton<RepairProposalService>();
+        services.AddSingleton<RepairCycleService>();
         services.AddSingleton<SourceReviewJobRunner>();
         services.AddSingleton<AtlasImportService>();
         services.AddSingleton<DraftService>();
@@ -53,6 +54,7 @@ public static class ApplicationServices
         services.AddSingleton<IJobHandler, EngineeringRunHandler>();
         services.AddSingleton<IJobHandler, LeadReviewHandler>();
         services.AddSingleton<IJobHandler, QaReviewHandler>();
+        services.AddSingleton<IJobHandler, RepairCycleHandler>();
         return services;
     }
 }
