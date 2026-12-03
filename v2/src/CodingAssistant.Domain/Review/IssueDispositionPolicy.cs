@@ -10,7 +10,7 @@ public sealed record IssueDispositionDecision(bool Eligible, string? Refusal);
 
 /// <summary>
 /// Decides whether an owner may disposition an issue (AET-4, D1). Only a static architecture or maintainability
-/// finding raised by the Lead Software Engineer, at Minor or Advisory severity, is eligible. Everything else stays
+/// finding raised by the Lead Software Engineer is eligible, at any severity (owner decision, 2026-12-03). Everything else stays
 /// awaiting qualified verification. Model output has no input to this decision.
 /// </summary>
 public static class IssueDispositionPolicy
@@ -35,11 +35,6 @@ public static class IssueDispositionPolicy
         if (!isStaticLeadFinding)
         {
             return Refuse("NOT_STATIC");
-        }
-
-        if (finding.Severity is "Critical" or "Major")
-        {
-            return Refuse("SEVERITY_NOT_DISPOSITIONABLE");
         }
 
         return new IssueDispositionDecision(true, null);

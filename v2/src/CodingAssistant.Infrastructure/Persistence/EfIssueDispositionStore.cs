@@ -16,8 +16,21 @@ internal sealed class EfIssueDispositionStore(IDbContextFactory<AppDbContext> co
 
     public async Task<EngineeringIssue?> FindIssueAsync(ProjectId project, string issueId, CancellationToken cancellation)
     {
-        var page = await issues.IssuesAsync(project, null, cancellation);
-        return page.Issues.Select(entry => entry.Issue).SingleOrDefault(issue => issue.Id == issueId);
+        // A finding stays dispositionable from the run it came from, even after a repair has made a newer run current.
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        var runIds = await context.EngineeringRuns.AsNoTracking().Where(r => r.ProjectId == project)
+            .OrderByDescending(r => r.CreatedUtc).ThenByDescending(r => r.Id).Select(r => r.Id).ToListAsync(cancellation);
+        foreach (var runId in runIds)
+        {
+            var page = await issues.IssuesAsync(project, runId, cancellation);
+            var found = page.Issues.Select(entry => entry.Issue).SingleOrDefault(issue => issue.Id == issueId);
+            if (found is not null)
+            {
+                return found;
+            }
+        }
+
+        return null;
     }
 
     public async Task<IReadOnlyList<IssueDispositionRecord>> HistoryAsync(ProjectId project, string issueId,

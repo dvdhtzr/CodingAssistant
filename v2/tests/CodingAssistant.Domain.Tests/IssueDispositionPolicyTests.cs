@@ -51,12 +51,12 @@ public sealed class IssueDispositionPolicyTests
     [Theory]
     [InlineData("Critical")]
     [InlineData("Major")]
-    public void Critical_or_major_architecture_finding_is_refused(string severity)
+    public void Critical_or_major_architecture_finding_is_eligible_for_owner_disposition(string severity)
     {
         var decision = IssueDispositionPolicy.Evaluate(Issue("LeadSoftwareEngineer", severity, "Architecture"), Request());
 
-        Assert.False(decision.Eligible);
-        Assert.Equal("SEVERITY_NOT_DISPOSITIONABLE", decision.Refusal);
+        Assert.True(decision.Eligible);
+        Assert.Null(decision.Refusal);
     }
 
     [Theory]

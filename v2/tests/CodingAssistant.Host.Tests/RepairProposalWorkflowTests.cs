@@ -20,6 +20,13 @@ public sealed partial class VerificationScopeTests
           "resolution":"Inspect the listing logic.","verification":"Check rendering of a saved note."}]}
         """;
 
+    private const string RepairLeadArchitectureFinding = """
+        {"disposition":"ChangesRequested","summary":"Static architecture concern about the notes entry page.",
+         "findings":[{"severity":"Major","category":"Architecture","path":"index.html","line":1,
+          "evidence":"<h1>Notes</h1>","impact":"Listing logic is mixed into the page markup.",
+          "resolution":"Move listing logic out of the page.","verification":"Check the page renders saved notes."}]}
+        """;
+
     private const string RepairQaFinding = """
         {"summary":"Static QA concern about the notes entry page.",
          "findings":[{"severity":"Major","requirement":"The page lists saved notes",
@@ -33,12 +40,13 @@ public sealed partial class VerificationScopeTests
     private static string IssueUrl(ProjectId project, string? run = null) =>
         $"/api/projects/{project}/engineering-issues" + (run is null ? "" : "?runId=" + run);
 
-    private async Task<LeadReviewView> LeadWithFindingAsync(ProjectId project, string run, HttpClient client)
+    private async Task<LeadReviewView> LeadWithFindingAsync(ProjectId project, string run, HttpClient client,
+        string leadReply = RepairLeadFinding)
     {
         var original = host.Chat.LeadReply;
         try
         {
-            host.Chat.LeadReply = RepairLeadFinding;
+            host.Chat.LeadReply = leadReply;
             return await RunLeadAsync(project, run, client);
         }
         finally
