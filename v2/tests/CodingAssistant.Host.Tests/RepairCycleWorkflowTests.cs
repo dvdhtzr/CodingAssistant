@@ -419,6 +419,183 @@ public sealed partial class VerificationScopeTests
         }
     }
 
+    // Proposed recheck contract (not yet implemented): the Lead or QA role rechecks the original findings against the
+    // repaired child source. A model verdict never closes a finding; the deterministic evidence gate runs first.
+    private const string RecheckAddressedReply = """
+        {"verdicts":[{"reviewId":"{REVIEW}","findingIndex":0,"verdict":"Addressed","rationale":"The listing logic now renders saved notes."}]}
+        """;
+
+    private const string ExcerptRemovedRepairReply = """
+        {"summary":"Replaces the cited heading.","files":[{"path":"index.html","purpose":"Browser entry point",
+         "content":"<!doctype html><html><body><h2>Saved notes</h2><p>Repaired listing</p></body></html>"}],
+         "verificationNotes":["Open the page and confirm the listing."]}
+        """;
+
+    private async Task<JsonElement> RecheckToCompletionAsync(ProjectId project, string cycleId, HttpClient client)
+    {
+        var started = await client.PostAsJsonAsync(RecheckUrl(project, cycleId), new { ownerAuthorized = true }, Token);
+        Assert.Equal(HttpStatusCode.OK, started.StatusCode);
+        var recheckId = (await started.Content.ReadFromJsonAsync<JsonElement>(Token)).GetProperty("id").GetString()!;
+        await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(recheckId), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+        return await client.GetFromJsonAsync<JsonElement>(RecheckUrl(project, cycleId) + "/" + recheckId, Token);
+    }
+
+    private static string RecheckUrl(ProjectId project, string cycleId) => RepairUrl(project) + "/" + cycleId + "/recheck";
+
+    [Fact]
+    public async Task Recheck_refuses_without_owner_authorization_and_for_a_failed_repair()
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        var classified = await ClassifiedProposalAsync(project, run, client);
+
+        var original = host.Chat.EngineerReply;
+        try
+        {
+            host.Chat.EngineerReply = OutOfScopeRepairReply;
+            var failed = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
+            var failedId = failed.GetProperty("id").GetString()!;
+            await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(failedId), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(RecheckUrl(project, failedId),
+                new { ownerAuthorized = false }, Token)).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(RecheckUrl(project, failedId),
+                new { ownerAuthorized = true }, Token)).StatusCode);
+        }
+        finally
+        {
+            host.Chat.EngineerReply = original;
+        }
+    }
+
+    [Fact]
+    public async Task Recheck_keeps_a_finding_open_when_its_cited_excerpt_remains_even_if_the_model_says_addressed()
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        await LeadWithFindingAsync(project, run, client);
+        var classified = await ClassifiedProposalAsync(project, run, client);
+
+        var original = host.Chat.EngineerReply;
+        try
+        {
+            // ScopedRepairReply still contains the cited "<h1>Notes</h1>" excerpt.
+            host.Chat.EngineerReply = ScopedRepairReply;
+            var admitted = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
+            var cycleId = admitted.GetProperty("id").GetString()!;
+            await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycleId), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+
+            var original2 = host.Chat.LeadReply;
+            try
+            {
+                host.Chat.LeadReply = RecheckAddressedReply.Replace("{REVIEW}", classified.Snapshot.ReviewId, StringComparison.Ordinal);
+                var body = await RecheckToCompletionAsync(project, cycleId, client);
+                var finding = Assert.Single(body.GetProperty("findings").EnumerateArray());
+                Assert.Equal("ExcerptPresent", finding.GetProperty("gate").GetString());
+                Assert.Equal("NotAddressed", finding.GetProperty("verdict").GetString());
+                Assert.Equal("Open", finding.GetProperty("state").GetString());
+            }
+            finally
+            {
+                host.Chat.LeadReply = original2;
+            }
+        }
+        finally
+        {
+            host.Chat.EngineerReply = original;
+        }
+    }
+
+    [Fact]
+    public async Task Recheck_addressed_verdict_never_closes_the_finding_without_owner_disposition()
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        await LeadWithFindingAsync(project, run, client);
+        var classified = await ClassifiedProposalAsync(project, run, client);
+
+        var original = host.Chat.EngineerReply;
+        try
+        {
+            // The repair removes the cited excerpt, so the deterministic gate passes and the model is consulted.
+            host.Chat.EngineerReply = ExcerptRemovedRepairReply;
+            var admitted = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
+            var cycleId = admitted.GetProperty("id").GetString()!;
+            await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycleId), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+
+            var issuesBefore = await client.GetStringAsync(ProjectRoute(project) + "/engineering-issues?runId=" + run, Token);
+            var originalLead = host.Chat.LeadReply;
+            try
+            {
+                host.Chat.LeadReply = RecheckAddressedReply.Replace("{REVIEW}", classified.Snapshot.ReviewId, StringComparison.Ordinal);
+                var body = await RecheckToCompletionAsync(project, cycleId, client);
+                var finding = Assert.Single(body.GetProperty("findings").EnumerateArray());
+                Assert.Equal("Passed", finding.GetProperty("gate").GetString());
+                Assert.Equal("Addressed", finding.GetProperty("verdict").GetString());
+                Assert.Equal("Open", finding.GetProperty("state").GetString());
+            }
+            finally
+            {
+                host.Chat.LeadReply = originalLead;
+            }
+
+            // The recheck records nothing: the engineering-issues readback is byte-for-byte unchanged.
+            var issuesAfter = await client.GetStringAsync(ProjectRoute(project) + "/engineering-issues?runId=" + run, Token);
+            Assert.Equal(issuesBefore, issuesAfter);
+        }
+        finally
+        {
+            host.Chat.EngineerReply = original;
+        }
+    }
+
+    // Durable recheck contract (proposed, not yet implemented): admission returns a persisted recheck job; the verdicts
+    // survive readback by id and as latest; a second admission for the same cycle replays the same recheck.
+    [Fact]
+    public async Task Durable_recheck_persists_gated_verdicts_and_reads_back_by_id_and_latest()
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        var classified = await ClassifiedProposalAsync(project, run, client);
+        var original = host.Chat.EngineerReply;
+        var originalLead = host.Chat.LeadReply;
+        try
+        {
+            host.Chat.EngineerReply = ExcerptRemovedRepairReply;
+            var admitted = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
+            var cycleId = admitted.GetProperty("id").GetString()!;
+            await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycleId), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+
+            host.Chat.LeadReply = RecheckAddressedReply.Replace("{REVIEW}", classified.Snapshot.ReviewId, StringComparison.Ordinal);
+            var started = await client.PostAsJsonAsync(RecheckUrl(project, cycleId), new { ownerAuthorized = true }, Token);
+            Assert.Equal(HttpStatusCode.OK, started.StatusCode);
+            var recheck = await started.Content.ReadFromJsonAsync<JsonElement>(Token);
+            var recheckId = recheck.GetProperty("id").GetString()!;
+            await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(recheckId), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+
+            var byId = await client.GetFromJsonAsync<JsonElement>(RecheckUrl(project, cycleId) + "/" + recheckId, Token);
+            Assert.Equal("Succeeded", byId.GetProperty("state").GetString());
+            var finding = Assert.Single(byId.GetProperty("findings").EnumerateArray());
+            Assert.Equal("Passed", finding.GetProperty("gate").GetString());
+            Assert.Equal("Addressed", finding.GetProperty("verdict").GetString());
+            Assert.Equal("Open", finding.GetProperty("state").GetString());
+
+            var latest = await client.GetFromJsonAsync<JsonElement>(RecheckUrl(project, cycleId) + "/latest", Token);
+            Assert.Equal(recheckId, latest.GetProperty("id").GetString());
+
+            // An exact re-admission replays the same durable recheck rather than starting another model call.
+            var replay = await client.PostAsJsonAsync(RecheckUrl(project, cycleId), new { ownerAuthorized = true }, Token);
+            Assert.Equal(recheckId, (await replay.Content.ReadFromJsonAsync<JsonElement>(Token)).GetProperty("id").GetString());
+        }
+        finally
+        {
+            host.Chat.EngineerReply = original;
+            host.Chat.LeadReply = originalLead;
+        }
+    }
+
+    private static string ProjectRoute(ProjectId project) => $"/api/projects/{project}";
+
     private static string ReferenceFromChild(string childRun, string proposalId) =>
         "engineering:" + childRun + ":repair:" + proposalId;
 }

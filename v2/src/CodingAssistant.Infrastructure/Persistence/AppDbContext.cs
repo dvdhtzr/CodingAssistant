@@ -50,6 +50,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<LeadReviewRun> LeadReviews => Set<LeadReviewRun>();
 
     public DbSet<RepairProposal> RepairProposals => Set<RepairProposal>();
+    public DbSet<RepairRecheck> RepairRechecks => Set<RepairRecheck>();
 
     public DbSet<EngineeringRunTask> EngineeringRunTasks => Set<EngineeringRunTask>();
 

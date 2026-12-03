@@ -217,6 +217,11 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
                 context.LeadReviews.Add(leadReview);
                 context.RepairProposals.Add(RepairProposal.Create(project.Id, leadReview, AgentRole.LeadSoftwareEngineer,
                     run, EngineeringIssueProjection.Lead(leadReview.Id.Value, reports, true, true), now));
+                // Schema-only repair recheck fixture: a cycle job and its one durable recheck.
+                var cycleJob = Job.Create("engineering.repair", project.Id, "{}", Sha256Hex.Parse(hash), 1, now);
+                var recheckJob = Job.Create("engineering.recheck", project.Id, "{}", Sha256Hex.Parse(hash), 1, now);
+                context.Jobs.AddRange(cycleJob, recheckJob);
+                context.RepairRechecks.Add(RepairRecheck.Create(recheckJob.Id, project.Id, cycleJob.Id, hash, now));
                 var import = Domain.Atlas.AtlasImport.Create(HexId.New(), project.Id,
                     new Domain.Atlas.GitHubCommit("example", "Project", new string('a', 40)), Sha256Hex.Of("rev").Value,
                     "SYNTAX_ONLY", 1, 0, "{}", now);

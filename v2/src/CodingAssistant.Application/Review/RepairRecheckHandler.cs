@@ -1,0 +1,92 @@
+using CodingAssistant.Application.Activity;
+using CodingAssistant.Application.Inference;
+using CodingAssistant.Application.Jobs;
+using CodingAssistant.Domain;
+using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Engineering;
+using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Domain.Review;
+
+namespace CodingAssistant.Application.Review;
+
+/// <summary>
+/// Runs one admitted recheck as a durable job. Deterministic gating first; only gate-passing findings reach the origin's
+/// Lead or QA role, outside any transaction. Verdicts are written once; no verdict closes a finding.
+/// </summary>
+public sealed class RepairRecheckHandler(IRepairRecheckStore store, IRepairRechecker rechecker, RoleModelService roleModels,
+    IModelCatalog catalog, IActivityNotifier notifier, TimeProvider clock) : IJobHandler
+{
+    public const string JobKind = "engineering.recheck";
+
+    public string Kind => JobKind;
+
+    public async Task<JobOutcome> RunAsync(JobContext job, CancellationToken cancellation)
+    {
+        var project = job.ProjectId ?? throw new DomainException(ErrorCode.InvalidInput);
+        try
+        {
+            var work = await store.RequireWorkAsync(project, job.Id, job.BindingSha256, cancellation);
+            var findings = await VerdictsAsync(project, job.Id, work, cancellation);
+            await store.CompleteAsync(project, job.Id, job.BindingSha256, findings, clock.GetUtcNow(), cancellation);
+            await notifier.NotifyAsync(project, CancellationToken.None);
+            return JobOutcome.Success;
+        }
+        catch (DomainException error)
+        {
+            return JobOutcome.Failure(error.Error);
+        }
+    }
+
+    private async Task<IReadOnlyList<RepairRecheckFindingView>> VerdictsAsync(ProjectId project, JobId recheck,
+        RepairRecheckWork work, CancellationToken cancellation)
+    {
+        var gated = work.Findings.Select(f => (Finding: f,
+            Gate: RepairRecheckGate.Evaluate(f.Finding, work.Child.Sources, work.Binding.AuthorizedPaths))).ToArray();
+        var verdicts = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (origin, role) in new[] { ("LeadSoftwareEngineer", AgentRole.LeadSoftwareEngineer), ("QaEngineer", AgentRole.QaEngineer) })
+        {
+            var items = gated.Where(g => g.Gate == RepairRecheckGate.Passed && g.Finding.Finding.Origin == origin)
+                .Select(g => new RepairRecheckItem(g.Finding.ReviewId, g.Finding.FindingIndex, g.Finding.Finding.Path,
+                    g.Finding.Finding.Severity, g.Finding.Finding.Requirement, g.Finding.Finding.Evidence, g.Finding.Finding.Recommendation))
+                .ToArray();
+            if (items.Length == 0)
+            {
+                continue;
+            }
+
+            var model = await roleModels.ResolveAsync(project, role, cancellation);
+            if (!(await catalog.ListAsync(cancellation)).Contains(model, StringComparer.Ordinal))
+            {
+                throw new DomainException(ErrorCode.ModelNotInstalled);
+            }
+
+            var digest = await catalog.DigestAsync(model, cancellation);
+            if (!Sha256Hex.IsValid(digest))
+            {
+                throw new DomainException(ErrorCode.LocalModelUnavailable);
+            }
+
+            var reference = EngineeringRunState.ReferenceFor(work.Binding.ChildRunId, "recheck:" + recheck.Value + ":" + origin);
+            var answers = await rechecker.VerifyAsync(new RepairRecheckInput(project, role, model, digest!, reference,
+                work.Objective, items, work.Child.Sources), cancellation);
+            foreach (var answer in answers)
+            {
+                verdicts[Key(answer.ReviewId, answer.FindingIndex)] = answer.Verdict;
+            }
+        }
+
+        return gated.Select(g => new RepairRecheckFindingView(g.Finding.ReviewId, g.Finding.FindingIndex, g.Finding.Finding.Origin,
+            g.Finding.Finding.Path, g.Gate, VerdictFor(g.Gate, verdicts.GetValueOrDefault(Key(g.Finding.ReviewId, g.Finding.FindingIndex))),
+            "Open")).ToArray();
+    }
+
+    private static string VerdictFor(string gate, string? modelVerdict) => gate switch
+    {
+        RepairRecheckGate.Passed => modelVerdict ?? "UnableToDetermine",
+        RepairRecheckGate.OutOfScope => "NotChecked",
+        _ => "NotAddressed",
+    };
+
+    private static string Key(string reviewId, int index) =>
+        reviewId + "#" + index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+}

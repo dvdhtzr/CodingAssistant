@@ -619,3 +619,12 @@ Not yet implemented or verified (explicit gaps, not claimed):
 - `GET …/engineering-runs/{runId}/repair-progress`, the cycle list, and `…/resume-collaboration` remain not started. Delegated Technical Lead classification, adaptive planning, collaboration, root-cause investigation, convergence and live-model qualification remain not started.
 
 Endpoint parity after this slice: 85 fully ported; 26 staged; 13 not started (from 22 staged and 17 not started). V7 is unchanged (10 complete, 9 staged). V8 staged routes: 17; not started: 13. Execution, verification and cutover remain closed.
+
+## V8 — independent repair recheck (local validation green; committed 037e4c8, not yet merged)
+
+- Route: `POST /api/projects/{projectId}/repair-cycles/{cycleId}/recheck` (owner-authorized; succeeded repairs only).
+- Deterministic gate first (`RepairRecheckGate`): OutOfScope, ExcerptPresent, Missing, Passed. A cited excerpt still present is NotAddressed without a model call.
+- Passed findings go to the origin's role (Lead or QA) and must receive one verdict each: Addressed, NotAddressed or UnableToDetermine.
+- Verdicts are returned, not persisted. Every finding stays Open; the engineering-issues readback is unchanged by a recheck.
+- Deliberate deviation from the approved design: synchronous, not a durable job. Durable job, persistence and owner disposition are the next slice.
+- Validation: domain gate 4/4; recheck host 3/3; full v2 suite 877 total, 864 passed, 0 failed, 13 skipped; format exit 0.

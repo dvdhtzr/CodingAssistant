@@ -40,8 +40,16 @@ public sealed record RepairCycleAdmission(JobId Cycle, bool Created);
 public sealed record RepairCycleWork(RepairCycleBinding Binding, EngineeringRunState Child, string Objective,
     IReadOnlyList<EngineeringFinding> Findings);
 
+public sealed record RepairRecheckFinding(string ReviewId, int FindingIndex, EngineeringFinding Finding);
+
+public sealed record RepairRecheckWork(RepairCycleBinding Binding, EngineeringRunState Child, string Objective,
+    IReadOnlyList<RepairRecheckFinding> Findings);
+
 public interface IRepairCycleStore
 {
+    /// <summary>Recaptures a succeeded repair's exact evidence for a recheck. Nothing is written.</summary>
+    Task<RepairRecheckWork> RequireRecheckAsync(ProjectId project, JobId cycle, CancellationToken cancellation);
+
     // Admission, the repair child, its job and activity are created in one transaction.
     Task<RepairCycleAdmission> AdmitAsync(ProjectId project, RepairCycleRequest request, string model, string modelDigest,
         DateTimeOffset now, CancellationToken cancellation);

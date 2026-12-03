@@ -1,5 +1,9 @@
 # CodingAssistant — current project handoff
 
+## V8 — independent repair recheck (committed 037e4c8; not yet merged)
+
+Gate-first recheck of a repair's original findings; verdicts returned, nothing closed. Synchronous by deliberate choice, not a durable job. Next: durable recheck job with persistence and owner disposition, pending owner approval of the plan. Full record: [v2 SLICES](../v2/docs/SLICES.md) section "V8 — independent repair recheck".
+
 ## V8 — durable scoped repair source generation (merged: PR #295 at 848fce5, end-to-end negatives PR #296 at 07c9b8b)
 
 - **Where:** branch `claude/eloquent-euler-98hff6`, built on `6180f7f` (the three unvalidated repair-domain commits, now compiled and tested). Main at the last merge is `29ab236`. Full record: [v2 SLICES](../v2/docs/SLICES.md) section "V8 — durable owner-authorized scoped repair source generation".

@@ -1216,39 +1216,17 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                     b.ToTable("engineering_source_writes", (string)null);
                 });
 
-            modelBuilder.Entity("CodingAssistant.Domain.Inference.AgentRoleModel", b =>
+            modelBuilder.Entity("CodingAssistant.Domain.Execution.M1ControlPlan", b =>
                 {
                     b.Property<string>("ProjectId")
                         .HasMaxLength(32)
                         .HasColumnType("TEXT")
                         .HasColumnName("project_id");
 
-                    b.Property<string>("Role")
-                        .HasMaxLength(40)
-                        .HasColumnType("TEXT")
-                        .HasColumnName("role");
+                    b.Property<int>("Version")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("version");
 
-                    b.Property<string>("Model")
-                        .IsRequired()
-                        .HasMaxLength(160)
-                        .HasColumnType("TEXT")
-                        .HasColumnName("model");
-
-                    b.Property<string>("UpdatedUtc")
-                        .IsRequired()
-                        .HasColumnType("TEXT")
-                        .HasColumnName("updated_utc");
-
-                    b.HasKey("ProjectId", "Role");
-
-                    b.ToTable("agent_role_models", null, t =>
-                        {
-                            t.HasCheckConstraint("ck_agent_role_models_role", "role IN ('ProductOwner','SolutionArchitect','TechnicalLead','SoftwareEngineer','LeadSoftwareEngineer','QaEngineer')");
-                        });
-                });
-
-            modelBuilder.Entity("CodingAssistant.Domain.Execution.M1ControlPlan", b =>
-                {
                     b.Property<string>("ApprovedUtc")
                         .HasColumnType("TEXT")
                         .HasColumnName("approved_utc");
@@ -1264,11 +1242,6 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("plan_hash");
 
-                    b.Property<string>("ProjectId")
-                        .HasMaxLength(32)
-                        .HasColumnType("TEXT")
-                        .HasColumnName("project_id");
-
                     b.Property<string>("Status")
                         .IsConcurrencyToken()
                         .IsRequired()
@@ -1282,21 +1255,61 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("summary");
 
-                    b.Property<int>("Version")
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("version");
-
                     b.HasKey("ProjectId", "Version");
 
                     b.ToTable("m1_control_plans", null, t =>
                         {
-                            t.HasCheckConstraint("ck_m1_control_plans_version", "version > 0");
                             t.HasCheckConstraint("ck_m1_control_plans_status", "status IN ('Pending','Approved','Superseded')");
+
+                            t.HasCheckConstraint("ck_m1_control_plans_version", "version > 0");
+                        });
+                });
+
+            modelBuilder.Entity("CodingAssistant.Domain.Execution.M1RunEvent", b =>
+                {
+                    b.Property<string>("RunId")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("run_id");
+
+                    b.Property<long>("Sequence")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("sequence");
+
+                    b.Property<string>("CreatedUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_utc");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("state");
+
+                    b.HasKey("RunId", "Sequence");
+
+                    b.ToTable("m1_run_events", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_m1_run_events_sequence", "sequence > 0");
+
+                            t.HasCheckConstraint("ck_m1_run_events_state", "state IN ('AwaitingExecutionAuthorization','Previewed','Authorized','Starting','Running','Cancelling','Succeeded','Failed','Cancelled','RecoveryBlocked','Interrupted')");
                         });
                 });
 
             modelBuilder.Entity("CodingAssistant.Domain.Execution.M1RunIntent", b =>
                 {
+                    b.Property<string>("Id")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
                     b.Property<string>("CreatedUtc")
                         .IsRequired()
                         .HasColumnType("TEXT")
@@ -1311,11 +1324,6 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         .HasMaxLength(12000)
                         .HasColumnType("TEXT")
                         .HasColumnName("execution_json");
-
-                    b.Property<string>("Id")
-                        .HasMaxLength(32)
-                        .HasColumnType("TEXT")
-                        .HasColumnName("id");
 
                     b.Property<string>("PlanHash")
                         .IsRequired()
@@ -1363,119 +1371,21 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
 
                     b.ToTable("m1_run_intents", null, t =>
                         {
-                            t.HasCheckConstraint("ck_m1_run_intents_version", "plan_version > 0");
                             t.HasCheckConstraint("ck_m1_run_intents_preview", "(execution_hash IS NULL) = (execution_json IS NULL)");
+
                             t.HasCheckConstraint("ck_m1_run_intents_state", "state IN ('AwaitingExecutionAuthorization','Previewed','Authorized','Starting','Running','Cancelling','Succeeded','Failed','Cancelled','RecoveryBlocked','Interrupted')");
+
+                            t.HasCheckConstraint("ck_m1_run_intents_version", "plan_version > 0");
                         });
                 });
 
-            modelBuilder.Entity("CodingAssistant.Domain.Execution.M1RunEvent", b =>
-                {
-                    b.Property<string>("CreatedUtc")
-                        .IsRequired()
-                        .HasColumnType("TEXT")
-                        .HasColumnName("created_utc");
-
-                    b.Property<string>("Kind")
-                        .IsRequired()
-                        .HasMaxLength(60)
-                        .HasColumnType("TEXT")
-                        .HasColumnName("kind");
-
-                    b.Property<string>("RunId")
-                        .HasMaxLength(32)
-                        .HasColumnType("TEXT")
-                        .HasColumnName("run_id");
-
-                    b.Property<long>("Sequence")
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("sequence");
-
-                    b.Property<string>("State")
-                        .IsRequired()
-                        .HasMaxLength(40)
-                        .HasColumnType("TEXT")
-                        .HasColumnName("state");
-
-                    b.HasKey("RunId", "Sequence");
-
-                    b.ToTable("m1_run_events", null, t =>
-                        {
-                            t.HasCheckConstraint("ck_m1_run_events_sequence", "sequence > 0");
-                            t.HasCheckConstraint("ck_m1_run_events_state", "state IN ('AwaitingExecutionAuthorization','Previewed','Authorized','Starting','Running','Cancelling','Succeeded','Failed','Cancelled','RecoveryBlocked','Interrupted')");
-                        });
-                });
-
-            modelBuilder.Entity("CodingAssistant.Infrastructure.Persistence.NativeCleanupReceipt", b =>
+            modelBuilder.Entity("CodingAssistant.Domain.Execution.NativeDispatchObligation", b =>
                 {
                     b.Property<string>("AttemptId")
                         .HasMaxLength(32)
                         .HasColumnType("TEXT")
                         .HasColumnName("attempt_id");
 
-                    b.Property<string>("ContainerId")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("TEXT")
-                        .HasColumnName("container_id");
-
-                    b.Property<string>("IdentitySha256")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("TEXT")
-                        .HasColumnName("identity_sha256");
-
-                    b.Property<string>("JournalSha256")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("TEXT")
-                        .HasColumnName("journal_sha256");
-
-                    b.Property<string>("ObservationSha256")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("TEXT")
-                        .HasColumnName("observation_sha256");
-
-                    b.Property<string>("ObserverBindingSha256")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("TEXT")
-                        .HasColumnName("observer_binding_sha256");
-
-                    b.Property<string>("ReceiptSha256")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("TEXT")
-                        .HasColumnName("receipt_sha256");
-
-                    b.Property<string>("RecordedUtc")
-                        .IsRequired()
-                        .HasColumnType("TEXT")
-                        .HasColumnName("recorded_utc");
-
-                    b.Property<string>("RequestSha256")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("TEXT")
-                        .HasColumnName("request_sha256");
-
-                    b.Property<string>("ResponseJson")
-                        .IsRequired()
-                        .HasMaxLength(4096)
-                        .HasColumnType("TEXT")
-                        .HasColumnName("response_json");
-
-                    b.HasKey("AttemptId");
-
-                    b.HasIndex("ReceiptSha256")
-                        .IsUnique();
-
-                    b.ToTable("native_cleanup_receipts", (string)null);
-                });
-
-            modelBuilder.Entity("CodingAssistant.Domain.Execution.NativeDispatchObligation", b =>
-                {
                     b.Property<string>("AdmissionId")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -1487,11 +1397,6 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("TEXT")
                         .HasColumnName("archive_sha256");
-
-                    b.Property<string>("AttemptId")
-                        .HasMaxLength(32)
-                        .HasColumnType("TEXT")
-                        .HasColumnName("attempt_id");
 
                     b.Property<string>("AuthorizationSha256")
                         .IsRequired()
@@ -1602,21 +1507,22 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                     b.ToTable("native_dispatch_obligations", null, t =>
                         {
                             t.HasCheckConstraint("ck_native_dispatch_obligations_job", "job_name = ('Local\\CodingAssistant-Pilot-' || attempt_id)");
+
                             t.HasCheckConstraint("ck_native_dispatch_obligations_state", "state IN ('PossibleLaunch','Interrupted')");
                         });
                 });
 
             modelBuilder.Entity("CodingAssistant.Domain.Execution.NativeEvaluationReview", b =>
                 {
-                    b.Property<string>("CreatedUtc")
-                        .IsRequired()
-                        .HasColumnType("TEXT")
-                        .HasColumnName("created_utc");
-
                     b.Property<string>("Id")
                         .HasMaxLength(32)
                         .HasColumnType("TEXT")
                         .HasColumnName("id");
+
+                    b.Property<string>("CreatedUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_utc");
 
                     b.Property<string>("Identity")
                         .IsRequired()
@@ -1675,12 +1581,18 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                     b.ToTable("native_evaluation_reviews", null, t =>
                         {
                             t.HasCheckConstraint("ck_native_evaluation_reviews_identity_json", "length(identity_json) BETWEEN 2 AND 8192");
+
                             t.HasCheckConstraint("ck_native_evaluation_reviews_state", "state IN ('Previewed','Reviewed','Cancelled','Interrupted')");
                         });
                 });
 
             modelBuilder.Entity("CodingAssistant.Domain.Execution.NativeExecutionProposal", b =>
                 {
+                    b.Property<string>("Id")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
                     b.Property<string>("AuthorizationSha256")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -1691,11 +1603,6 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT")
                         .HasColumnName("created_utc");
-
-                    b.Property<string>("Id")
-                        .HasMaxLength(32)
-                        .HasColumnType("TEXT")
-                        .HasColumnName("id");
 
                     b.Property<string>("Identity")
                         .IsRequired()
@@ -1738,12 +1645,18 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                     b.ToTable("native_execution_proposals", null, t =>
                         {
                             t.HasCheckConstraint("ck_native_execution_proposals_identity_json", "length(identity_json) BETWEEN 2 AND 8192");
+
                             t.HasCheckConstraint("ck_native_execution_proposals_state", "state IN ('Proposed','Revoked','Interrupted')");
                         });
                 });
 
             modelBuilder.Entity("CodingAssistant.Domain.Execution.NativePilotAdmission", b =>
                 {
+                    b.Property<string>("Id")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
                     b.Property<string>("AttemptId")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -1778,11 +1691,6 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("TEXT")
                         .HasColumnName("historical_evidence_sha256");
-
-                    b.Property<string>("Id")
-                        .HasMaxLength(32)
-                        .HasColumnType("TEXT")
-                        .HasColumnName("id");
 
                     b.Property<string>("ProposalId")
                         .IsRequired()
@@ -1836,8 +1744,9 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
 
                     b.ToTable("native_pilot_admissions", null, t =>
                         {
-                            t.HasCheckConstraint("ck_native_pilot_admissions_transport_json", "length(transport_json) BETWEEN 2 AND 16000");
                             t.HasCheckConstraint("ck_native_pilot_admissions_state", "state IN ('Prepared','Revoked','Interrupted')");
+
+                            t.HasCheckConstraint("ck_native_pilot_admissions_transport_json", "length(transport_json) BETWEEN 2 AND 16000");
                         });
                 });
 
@@ -1862,12 +1771,18 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                     b.ToTable("native_pilot_attempts", null, t =>
                         {
                             t.HasCheckConstraint("ck_native_pilot_attempts_flags", "historical IN (0,1) AND cleanup_pending IN (0,1)");
+
                             t.HasCheckConstraint("ck_native_pilot_attempts_historical", "historical = 0 OR cleanup_pending = 0");
                         });
                 });
 
             modelBuilder.Entity("CodingAssistant.Domain.Execution.SourceSmokeReceipt", b =>
                 {
+                    b.Property<string>("Id")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
                     b.Property<string>("ArchiveSha256")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -1881,11 +1796,6 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                     b.Property<string>("FinishedUtc")
                         .HasColumnType("TEXT")
                         .HasColumnName("finished_utc");
-
-                    b.Property<string>("Id")
-                        .HasMaxLength(32)
-                        .HasColumnType("TEXT")
-                        .HasColumnName("id");
 
                     b.Property<string>("ImageId")
                         .IsRequired()
@@ -1970,25 +1880,59 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("RequestId")
-                        .IsUnique();
-
                     b.HasIndex("ProjectId")
                         .IsUnique()
                         .HasDatabaseName("ix_source_smoke_receipts_unresolved")
                         .HasFilter("cleanup_confirmed = 0");
 
-                    b.HasIndex("ProjectId", "RunId", "StartedUtc")
-                        .HasDatabaseName("ix_source_smoke_receipts_recent");
+                    b.HasIndex("RequestId")
+                        .IsUnique();
 
                     b.HasIndex("RunId");
 
+                    b.HasIndex("ProjectId", "RunId", "StartedUtc")
+                        .HasDatabaseName("ix_source_smoke_receipts_recent");
+
                     b.ToTable("source_smoke_receipts", null, t =>
                         {
-                            t.HasCheckConstraint("ck_source_smoke_receipts_files", "source_files BETWEEN 1 AND 100");
                             t.HasCheckConstraint("ck_source_smoke_receipts_cleanup", "cleanup_confirmed IN (0,1)");
+
+                            t.HasCheckConstraint("ck_source_smoke_receipts_files", "source_files BETWEEN 1 AND 100");
+
                             t.HasCheckConstraint("ck_source_smoke_receipts_lifecycle", "(state = 'Running' AND report_json IS NULL AND finished_utc IS NULL AND cleanup_confirmed = 0) OR (state = 'Recorded' AND report_json IS NOT NULL AND finished_utc IS NOT NULL) OR (state = 'Interrupted' AND report_json IS NULL AND finished_utc IS NOT NULL AND cleanup_confirmed = 0)");
+
                             t.HasCheckConstraint("ck_source_smoke_receipts_state", "state IN ('Running','Recorded','Interrupted')");
+                        });
+                });
+
+            modelBuilder.Entity("CodingAssistant.Domain.Inference.AgentRoleModel", b =>
+                {
+                    b.Property<string>("ProjectId")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("project_id");
+
+                    b.Property<string>("Role")
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("role");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("model");
+
+                    b.Property<string>("UpdatedUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("updated_utc");
+
+                    b.HasKey("ProjectId", "Role");
+
+                    b.ToTable("agent_role_models", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_agent_role_models_role", "role IN ('ProductOwner','SolutionArchitect','TechnicalLead','SoftwareEngineer','LeadSoftwareEngineer','QaEngineer')");
                         });
                 });
 
@@ -2520,6 +2464,67 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CodingAssistant.Domain.Review.RepairRecheck", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<string>("BindingSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("binding_sha256");
+
+                    b.Property<string>("CompletedUtc")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("completed_utc");
+
+                    b.Property<string>("CreatedUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_utc");
+
+                    b.Property<string>("CycleId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("cycle_id");
+
+                    b.Property<string>("ProjectId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("project_id");
+
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("revision");
+
+                    b.Property<string>("VerdictsJson")
+                        .HasMaxLength(200000)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("verdicts_json");
+
+                    b.Property<string>("VerdictsSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("verdicts_sha256");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CycleId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_repair_rechecks_cycle");
+
+                    b.HasIndex("ProjectId", "CreatedUtc")
+                        .HasDatabaseName("ix_repair_rechecks_project_created");
+
+                    b.ToTable("repair_rechecks", (string)null);
+                });
+
             modelBuilder.Entity("CodingAssistant.Domain.Skills.SkillReviewEvent", b =>
                 {
                     b.Property<string>("ProjectId")
@@ -2674,6 +2679,74 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_skill_uses_status", "status IN ('Admitted','ResponseReturned','CallFailed')");
                         });
+                });
+
+            modelBuilder.Entity("CodingAssistant.Infrastructure.Persistence.NativeCleanupReceipt", b =>
+                {
+                    b.Property<string>("AttemptId")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("attempt_id");
+
+                    b.Property<string>("ContainerId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("container_id");
+
+                    b.Property<string>("IdentitySha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("identity_sha256");
+
+                    b.Property<string>("JournalSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("journal_sha256");
+
+                    b.Property<string>("ObservationSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("observation_sha256");
+
+                    b.Property<string>("ObserverBindingSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("observer_binding_sha256");
+
+                    b.Property<string>("ReceiptSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("receipt_sha256");
+
+                    b.Property<string>("RecordedUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("recorded_utc");
+
+                    b.Property<string>("RequestSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("request_sha256");
+
+                    b.Property<string>("ResponseJson")
+                        .IsRequired()
+                        .HasMaxLength(4096)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("response_json");
+
+                    b.HasKey("AttemptId");
+
+                    b.HasIndex("ReceiptSha256")
+                        .IsUnique();
+
+                    b.ToTable("native_cleanup_receipts", (string)null);
                 });
 
             modelBuilder.Entity("CodingAssistant.Domain.Activity.ActivityEvent", b =>
@@ -2892,29 +2965,11 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("CodingAssistant.Domain.Inference.AgentRoleModel", b =>
-                {
-                    b.HasOne("CodingAssistant.Domain.Projects.Project", null)
-                        .WithMany()
-                        .HasForeignKey("ProjectId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
             modelBuilder.Entity("CodingAssistant.Domain.Execution.M1ControlPlan", b =>
                 {
                     b.HasOne("CodingAssistant.Domain.Projects.Project", null)
                         .WithMany()
                         .HasForeignKey("ProjectId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("CodingAssistant.Domain.Execution.M1RunIntent", b =>
-                {
-                    b.HasOne("CodingAssistant.Domain.Execution.M1ControlPlan", null)
-                        .WithMany()
-                        .HasForeignKey("ProjectId", "PlanVersion")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
@@ -2928,12 +2983,12 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("CodingAssistant.Infrastructure.Persistence.NativeCleanupReceipt", b =>
+            modelBuilder.Entity("CodingAssistant.Domain.Execution.M1RunIntent", b =>
                 {
-                    b.HasOne("CodingAssistant.Domain.Execution.NativeDispatchObligation", null)
+                    b.HasOne("CodingAssistant.Domain.Execution.M1ControlPlan", null)
                         .WithMany()
-                        .HasForeignKey("AttemptId")
-                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasForeignKey("ProjectId", "PlanVersion")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 
@@ -2996,6 +3051,15 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                     b.HasOne("CodingAssistant.Domain.Engineering.EngineeringRun", null)
                         .WithMany()
                         .HasForeignKey("RunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CodingAssistant.Domain.Inference.AgentRoleModel", b =>
+                {
+                    b.HasOne("CodingAssistant.Domain.Projects.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
@@ -3077,6 +3141,27 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("CodingAssistant.Domain.Review.RepairRecheck", b =>
+                {
+                    b.HasOne("CodingAssistant.Domain.Jobs.Job", null)
+                        .WithMany()
+                        .HasForeignKey("CycleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("CodingAssistant.Domain.Jobs.Job", null)
+                        .WithMany()
+                        .HasForeignKey("Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("CodingAssistant.Domain.Projects.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("CodingAssistant.Domain.Skills.SkillReviewEvent", b =>
                 {
                     b.HasOne("CodingAssistant.Domain.Projects.Project", null)
@@ -3092,6 +3177,15 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("ProjectId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CodingAssistant.Infrastructure.Persistence.NativeCleanupReceipt", b =>
+                {
+                    b.HasOne("CodingAssistant.Domain.Execution.NativeDispatchObligation", null)
+                        .WithMany()
+                        .HasForeignKey("AttemptId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 #pragma warning restore 612, 618
