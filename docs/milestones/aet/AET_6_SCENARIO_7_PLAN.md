@@ -142,3 +142,9 @@ Owner chose "your defaults", so the plan's own recommendations stand:
 3. Revision storage: an append-only `work_plan_revisions` table, one row per revision, as the plan proposes.
 
 Scenario 7 is model-free complete. Its live Technical Lead behaviour is an AET-11 owner-host gate.
+
+## Amendment: pre-merge review, 2026-12-03
+
+- The 7d route `POST /api/projects/{projectId}/work-plan/reorganizations` is removed by owner decision: it accepted reply text from the caller as if the Technical Lead had written it. Reorganizations come only from `POST …/work-plan/proposals`. Its host tests were moved to the proposal route.
+- The proposal model is no longer `ModelDefaults.Interview`. The endpoint resolves the project's installed Technical Lead model, and an uninstalled choice is refused with `MODEL_NOT_INSTALLED`.
+- Revisions belong to one approved plan: a plan that is only proposed is refused, and a newly approved plan starts again at revision 0.

@@ -8,7 +8,7 @@ Scope: finish the v2 port (V7 to V10) and the AET acceptance gates that sit alon
 
 - Endpoint parity: 85 fully ported, 26 staged, 13 not started (`v2/docs/SLICES.md`). Recount `v2/docs/PARITY.md` at the start of step 2.
 - V7: 10 of 19 complete, 9 staged. Execution adapter and lifecycle pending.
-- V8: 13 of 30 routes staged, 17 not started. Independent Lead/QA recheck is committed on `feature/aet6-scenario7-workplan`.
+- V8: 17 of 30 routes staged, 13 not started (recounted 2026-12-03; the earlier figures were swapped). The independent repair recheck (`037e4c8`) and AET-4 disposition are already on `main`.
 - V9: not started, scope undefined.
 - V10: not started, owner authorization required.
 - AET acceptance: scenarios 2, 7, 8, 9 and 12 have model-free evidence. Live-model runs are AET-11 owner-host gates.
@@ -17,7 +17,7 @@ Scope: finish the v2 port (V7 to V10) and the AET acceptance gates that sit alon
 
 ### Step 1. Land the open branch
 - Review `feature/aet6-scenario7-workplan` and its commits since `a42ea0b`.
-- Verify locally with `tools\verify.ps1` (GitHub Actions is unavailable).
+- Verify locally (GitHub Actions is unavailable). There is no `tools\verify.ps1` in this repository, and `Test-CodingAssistant.ps1` is the v1 runner, so from `v2/` run: `dotnet format CodingAssistant.slnx --verify-no-changes`, `dotnet build CodingAssistant.slnx`, `dotnet test CodingAssistant.slnx`, and `dotnet ef migrations has-pending-model-changes --project src\CodingAssistant.Infrastructure --startup-project src\CodingAssistant.Infrastructure`.
 - Merge to `main` on the owner's authorization.
 - **Exit:** `main` contains the AET-6 work; the v2 test suite passes on `main`.
 - **Estimate:** 1 session.
@@ -31,7 +31,8 @@ Scope: finish the v2 port (V7 to V10) and the AET acceptance gates that sit alon
 - **Estimate:** 4–6 sessions, plus owner-host time.
 
 ### Step 3. Close V8 (review, repair, collaboration)
-- Port the remaining 13 staged and 17 not-started routes.
+- Port the remaining 17 staged and 13 not-started routes.
+- Fix the repair-recovery gaps carried from the step 1 review (see `SLICES.md`, "AET-6 scenarios 7 and 9"): `UnableToDetermine` counted as resolved, new child-review findings ignored, failed or interrupted cycles never escalating, unchecked `NarrowScope` paths, and recovery failures inside review and recheck jobs.
 - Deliver collaboration, delegated Technical Lead classification, adaptive work plan, root-cause investigation and convergence to the scope the owner confirms in this step. Where a route belongs to AET milestone work rather than the v2 port, record that decision in `V2_COMPLETION_PLAN.md` and `DEVELOPMENT_PLAN_V2.md`.
 - **Exit:** every V8 route is complete or deferred by owner decision; V8 owner-host validation is green.
 - **Estimate:** 6–10 sessions.

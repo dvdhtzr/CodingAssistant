@@ -1,4 +1,3 @@
-using CodingAssistant.Domain.Review;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -6,6 +5,7 @@ using CodingAssistant.Application.Jobs;
 using CodingAssistant.Application.Review;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Domain.Review;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;

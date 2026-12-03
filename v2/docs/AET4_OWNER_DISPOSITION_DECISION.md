@@ -55,3 +55,7 @@ Owner question 1 (Critical and Major severity stay open) and question 3 (reopen 
 - Decide limits 1 to 3 in section 6, then amend this record.
 - Add the host negative for recheck non-interaction, and a reopen route if the owner wants one.
 - Amend `docs/DEVELOPMENT_PLAN_V2.md`'s "authoritative" wording per D2 in `docs/ROADMAP_ALIGNMENT.md`.
+
+## Amendment, 2026-12-03 (owner decision, AET-6 Scenario 2)
+
+The severity limit in item 1 is removed: a Lead Software Engineer finding in `Architecture` or `Maintainability` is eligible at any severity, and `SEVERITY_NOT_DISPOSITIONABLE` is no longer returned. A finding stays dispositionable from the run it came from after a repair makes a newer run current. Implemented in `f61b12e`; decision recorded in `f661206`.

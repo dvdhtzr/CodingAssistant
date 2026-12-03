@@ -12,7 +12,7 @@ v2 lives in `v2/` on `main` (since 2026-12-02; started from `a42ea0b`). Design: 
 | V5 Engineering & Code Atlas | Done; all four PRs owner-host green | V5a: #260; V5b-1: #261; V5b-2: #262; V5c: #263 | Code Atlas: 173 of 242 check sites unchanged, plus 30 import checks | Landed as four PRs; see "V5 plan" |
 | V6 Drafts & Previews | Done; both PRs merged, owner-host tests and V6b EF check green | V6a: #264; V6b: #265 | | 76 of 124 endpoints implemented or replaced |
 | V7 Execution | In progress: #266–#288 merged; all V7 routes mapped; integration/closeout pending | #266–#288 | | 10/19 fully complete, 9 staged. See dependency decision below. |
-| V8 Review, Repair, Collaboration | In progress: #290–#292 merged; findings and proposal workflow staged | #290–#292 | | 13/30 routes staged, 17 not started; V7 remains open |
+| V8 Review, Repair, Collaboration | In progress: #290–#292 merged; findings and proposal workflow staged | #290–#292 | | 17/30 routes staged, 13 not started; V7 remains open |
 | V9 Frontend | Not started | | | |
 | V10 Cutover | Not started | | | Owner authorization required |
 
@@ -620,7 +620,7 @@ Not yet implemented or verified (explicit gaps, not claimed):
 
 Endpoint parity after this slice: 85 fully ported; 26 staged; 13 not started (from 22 staged and 17 not started). V7 is unchanged (10 complete, 9 staged). V8 staged routes: 17; not started: 13. Execution, verification and cutover remain closed.
 
-## V8 — independent repair recheck (local validation green; committed 037e4c8, not yet merged)
+## V8 — independent repair recheck (local validation green; `037e4c8` is on `main`)
 
 - Route: `POST /api/projects/{projectId}/repair-cycles/{cycleId}/recheck` (owner-authorized; succeeded repairs only).
 - Deterministic gate first (`RepairRecheckGate`): OutOfScope, ExcerptPresent, Missing, Passed. A cited excerpt still present is NotAddressed without a model call.
@@ -629,11 +629,28 @@ Endpoint parity after this slice: 85 fully ported; 26 staged; 13 not started (fr
 - Deliberate deviation from the approved design: synchronous, not a durable job. Durable job, persistence and owner disposition are the next slice.
 - Validation: domain gate 4/4; recheck host 3/3; full v2 suite 877 total, 864 passed, 0 failed, 13 skipped; format exit 0.
 
-## AET-4 — owner disposition of static issues (local validation green; branch `feature/aet4-static-disposition`, not merged)
+## AET-4 — owner disposition of static issues (local validation green; merged to `main`)
 
 - Route: `POST /api/projects/{projectId}/engineering-issues/{issueId}/disposition` (owner-authorized flag in the body; see the decision record for its limits). Refusals: 400 `INVALID_INPUT`, 404 `NOT_FOUND`, 409 `STALE_REVISION`, with no write.
-- Eligible: Lead Software Engineer findings in `Architecture` or `Maintainability` at `Minor` or `Advisory`. Correctness, security, performance, testability and QA acceptance findings stay Open.
+- Eligible: Lead Software Engineer findings in `Architecture` or `Maintainability`. Originally `Minor` or `Advisory` only; widened to any severity by owner decision on 2026-12-03 (`f61b12e`, see the AET-6 section below). Correctness, security, performance, testability and QA acceptance findings stay Open.
 - Append-only ledger `issue_dispositions` (migration `V8IssueDispositions`). `EngineeringIssue.State` is derived from it; nothing else (recheck, repair, zero findings) closes an issue.
 - Decision record: `v2/docs/AET4_OWNER_DISPOSITION_DECISION.md`. Plan: `docs/milestones/aet/AET_4_DISPOSITION_PLAN.md`.
 - Validation: domain policy 15 cases and state 11; application service 9; persistence 6; host endpoint 5. Full Domain, Application, Infrastructure, Architecture and Host suites green at the last green step; EF reports no pending model changes.
 - Not done: owner identity check, refusal reasons in responses, lookup across earlier runs, reopen route, recheck non-interaction host test, owner-host run.
+
+## AET-6 scenarios 7 and 9 — work plan, repair recovery, Scenario 2 severity (branch `feature/aet6-scenario7-workplan`; not merged)
+
+Twenty-six commits ahead of `main`, plus the pre-merge review fixes below. Merge awaits owner authorization (V2 completion plan step 1).
+
+- **Scenario 7, operational work plan.** `WorkPlanGraph` (revisioned; mandatory dependencies fixed; at most seven dependencies per package), strict `TechnicalLeadReorganization` parsing, `WorkPlanService` under a current `ScheduleWork` delegation with exact plan and source binding. Routes: `GET /api/projects/{projectId}/work-plan` and `POST /api/projects/{projectId}/work-plan/proposals`. The proposal route calls the Technical Lead; a malformed reply is retried and then refused as `MODEL_OUTPUT_REJECTED`.
+- **Scenario 9, repair recovery.** Deterministic `RepairProgress` and `RepairRecovery` rules (continue, change strategy once, escalate; budget eight cycles). `RepairRecoveryService` runs after a completed recheck or Lead review; a strategy change starts the repaired child run's Lead review and then its proposal, and classification and admission stay with the owner. Readback: `GET /api/projects/{projectId}/repair-proposals/{proposalId}/recovery`. Engineering runs record their repair `strategy` (`Primary` or `Alternate`).
+- **Scenario 2.** Owner disposition of Lead findings at any severity, found from the run they came from even after a newer run is current.
+- **Schema.** `work_plan_revisions` (key: project, approved plan hash, revision) and `engineering_runs.strategy`. Migrations `V8WorkPlanRevisions` and `V8RunStrategy`; EF reports no pending model changes.
+- **Pre-merge review fixes (2026-12-03).**
+  1. The work plan is bound to the current approved plan. A plan that is only proposed is refused with `INVALID_STATE`; a newly approved plan starts a fresh graph at revision 0; an append under a superseded plan is refused with `STALE_IMPLEMENTATION_PLAN`.
+  2. The caller-supplied `POST …/work-plan/reorganizations` route is removed (owner decision). Reply text reaches `WorkPlanService` only from the Technical Lead call. `WorkPlanRevised` records actor `TechnicalLead`, origin `AgentProposal`, the model, the plan hash and the revision.
+  3. Proposals run on the project's installed Technical Lead model (`RoleModelService.InstalledAsync`, now shared with planning), resolved in the endpoint so `WorkPlanService` keeps no model dependency. An uninstalled choice is refused with `MODEL_NOT_INSTALLED` and nothing is written.
+  4. The unmerged migrations `V9WorkPlanRevisions` and `V10RunStrategy` were replaced by `V8WorkPlanRevisions` and `V8RunStrategy`, because V9 and V10 name the frontend and cutover slices.
+- **Known gaps, carried to V2 completion step 3.** Repair progress counts `UnableToDetermine` as resolved and does not see new findings from the child run's review, so the "new grounded blocking concern" rule cannot fire outside the domain tests; a failed or interrupted cycle never gets a recheck and is reported as in flight indefinitely; `NarrowScope` paths are not checked with `SourceRules.IsSafePath`; a non-domain exception during recovery fails a review or recheck job whose result is already saved. The work-plan proposal records no inference lease, as planning does not. Scenario 9 is recorded MF-partial.
+- **Validation (local Windows, before commit).** Full solution: 1026 total / 1013 passed / 0 failed / 13 skipped (the skips are the opt-in native qualification tests). `dotnet format --verify-no-changes` exit 0, after fixing import order in four test files (two of them, `EngineeringEndpointTests` and `RepairRecoveryWorkflowTests`, already failed the check on this branch). `dotnet build` succeeded with 0 warnings. EF: no pending model changes. The two moved Technical Lead model tests fail when the endpoint is mutated back to the Interview default. Owner-host rerun still required.
+- **Parity.** Unchanged: 85 full / 26 staged / 13 not started. The new routes are v2 additions with no v1 row.
