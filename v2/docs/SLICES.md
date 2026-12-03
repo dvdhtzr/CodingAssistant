@@ -587,7 +587,7 @@ Negative-first tests `032a011f`, pure guard `e16d5c36`: exact existing case-sens
 
 Owner Windows validation of PR #294: 856 total / 853 passed / 0 failed / 3 skipped (32.843 s). Merged with explicit authorization at `29ab2360dfaa8f9daebed3a1acde0cceb4b524ce`. Standalone format/build and exact local HEAD not separately supplied. No schema change. Continue durable repair admission and inheritance.
 
-## V8 — durable owner-authorized scoped repair source generation (local validation green; PR pending)
+## V8 — durable owner-authorized scoped repair source generation (owner-authorized merge; merged as PR #295 at 848fce5; negatives PR #296 at 07c9b8b)
 
 Implemented the first integrated repair vertical slice on `claude/eloquent-euler-98hff6`, building on the merged scoped-repair guard (PR #294) and the unmerged domain primitives. Scope is source generation only: the repair produces unverified, scoped source; nothing executes and no finding is closed.
 
