@@ -22,7 +22,6 @@ public sealed class PlanningService(
     ISolutionArchitect architect,
     ITechnicalLead technicalLead,
     RoleModelService roleModels,
-    IModelCatalog catalog,
     SkillService skills,
     IActivityNotifier notifier,
     TimeProvider clock)
@@ -50,7 +49,7 @@ public sealed class PlanningService(
         var state = await store.LoadAsync(projectId, cancellation);
         var specification = state.RequireApprovedSpecification(request.SpecificationVersion, request.SpecificationSha256);
         state.RequireDecisionRevision(request.Topic!, request.ExpectedRevision);
-        var model = await InstalledModelAsync(projectId, AgentRole.SolutionArchitect, cancellation);
+        var model = await roleModels.InstalledAsync(projectId, AgentRole.SolutionArchitect, cancellation);
 
         var recommendation = await skills.RunAsync(projectId, request.Skill, ArchitectureSkill, AgentRole.SolutionArchitect,
             "architecture-recommendation", () => CanonicalJson.Hash(new
@@ -126,7 +125,7 @@ public sealed class PlanningService(
         var state = await store.LoadAsync(projectId, cancellation);
         var binding = state.RequireBinding(request.SpecificationVersion, request.SpecificationSha256, request.ArchitectureSha256);
         state.RequirePlanRevision(request.ExpectedRevision);
-        var model = await InstalledModelAsync(projectId, AgentRole.TechnicalLead, cancellation);
+        var model = await roleModels.InstalledAsync(projectId, AgentRole.TechnicalLead, cancellation);
 
         var outline = await technicalLead.PlanAsync(new TechnicalLeadRequest(projectId, model, project.Objective,
             state.Specification!.Content, binding, $"plan:{request.ExpectedRevision + 1}"), cancellation);
@@ -163,13 +162,5 @@ public sealed class PlanningService(
         }, cancellation);
         await notifier.NotifyAsync(projectId, CancellationToken.None);
         return plan;
-    }
-
-    private async Task<string> InstalledModelAsync(ProjectId projectId, AgentRole role, CancellationToken cancellation)
-    {
-        var model = await roleModels.ResolveAsync(projectId, role, cancellation);
-        return (await catalog.ListAsync(cancellation)).Contains(model, StringComparer.Ordinal)
-            ? model
-            : throw new DomainException(ErrorCode.ModelNotInstalled);
     }
 }

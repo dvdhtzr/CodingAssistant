@@ -47,6 +47,18 @@ public sealed class RoleModelService(
         return selection.Model;
     }
 
+    /// <summary>
+    /// The model a role should use now, refused as MODEL_NOT_INSTALLED unless it is installed locally. Nothing is
+    /// pulled or substituted.
+    /// </summary>
+    public async Task<string> InstalledAsync(ProjectId projectId, AgentRole role, CancellationToken cancellation)
+    {
+        var model = await ResolveAsync(projectId, role, cancellation);
+        return (await catalog.ListAsync(cancellation)).Contains(model, StringComparer.Ordinal)
+            ? model
+            : throw new DomainException(ErrorCode.ModelNotInstalled);
+    }
+
     /// <summary>Saves (or, with a null model, clears) the owner's choice for one role.</summary>
     public async Task<RoleModelSelection> SetAsync(ProjectId projectId, string? role, string? model,
         CancellationToken cancellation)

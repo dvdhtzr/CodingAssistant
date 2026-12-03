@@ -1,7 +1,11 @@
-using System.Net.Http.Json;
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
+using CodingAssistant.Application.Inference;
+using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Primitives;
+using Microsoft.Extensions.DependencyInjection;
 using static CodingAssistant.Host.Tests.PlanningEndpointTests;
 
 namespace CodingAssistant.Host.Tests;
@@ -9,9 +13,6 @@ namespace CodingAssistant.Host.Tests;
 public sealed class WorkPlanEndpointTests(TestHost host) : IClassFixture<TestHost>
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
-
-    private const string Reorganizations = "/work-plan/reorganizations";
-
 
     /// <summary>A project with an approved plan; returns its URL and plan hash.</summary>
     private async Task<(HttpClient Client, string Url, string PlanSha)> PlannedAsync()
@@ -37,15 +38,6 @@ public sealed class WorkPlanEndpointTests(TestHost host) : IClassFixture<TestHos
     private static string SetPriorityReply(int baseRevision, string packageId) =>
         "{\"baseRevision\":" + baseRevision + ",\"rationale\":\"Run this package first.\",\"operations\":[" +
         "{\"kind\":\"SetPriority\",\"packageId\":\"" + packageId + "\",\"priority\":1}]}";
-
-    private static object Request(JsonElement graph, string policySha, string reply, string? sourceSha = null) => new
-    {
-        replyJson = reply,
-        policyRevision = 1,
-        policySha256 = policySha,
-        expectedSourceSha256 = sourceSha ?? graph.GetProperty("sourceSha256").GetString(),
-        expectedPlanSha256 = graph.GetProperty("planSha256").GetString(),
-    };
 
     private static string FirstPackageId(JsonElement graph) =>
         graph.GetProperty("packages").EnumerateArray().First().GetProperty("id").GetString()!;
@@ -127,63 +119,63 @@ public sealed class WorkPlanEndpointTests(TestHost host) : IClassFixture<TestHos
         Assert.Equal(0, after.GetProperty("revision").GetInt32());
     }
 
+    /// <summary>Runs one proposal with the scripted Technical Lead reply and clears the script afterwards.</summary>
+    private async Task<HttpResponseMessage> ProposeWithReplyAsync(HttpClient client, string url, object body, string reply)
+    {
+        host.Chat.TechnicalLeadReorganizationReply = reply;
+        try
+        {
+            return await client.PostAsJsonAsync(url + Proposals, body, Token);
+        }
+        finally
+        {
+            host.Chat.TechnicalLeadReorganizationReply = null;
+        }
+    }
+
     [Fact]
-    public async Task Authorized_reorganization_is_appended_read_back_and_recorded_in_activity()
+    public async Task Caller_supplied_reorganization_route_does_not_exist_and_writes_nothing()
     {
         var (client, url, planSha) = await PlannedAsync();
         var policy = await ApproveDelegationAsync(client, url, planSha, "ScheduleWork");
         var before = await client.GetFromJsonAsync<JsonElement>(url + "/work-plan", Token);
 
-        var result = await Json(await client.PostAsJsonAsync(url + Reorganizations,
-            Request(before, policy, SetPriorityReply(0, FirstPackageId(before))), Token));
-        var after = await client.GetFromJsonAsync<JsonElement>(url + "/work-plan", Token);
-        var activity = await client.GetFromJsonAsync<JsonElement>(url + "/activity", Token);
+        var response = await client.PostAsJsonAsync(url + "/work-plan/reorganizations", new
+        {
+            replyJson = SetPriorityReply(0, FirstPackageId(before)),
+            policyRevision = 1,
+            policySha256 = policy,
+            expectedSourceSha256 = before.GetProperty("sourceSha256").GetString(),
+            expectedPlanSha256 = before.GetProperty("planSha256").GetString(),
+        }, Token);
 
-        Assert.Equal(1, result.GetProperty("revision").GetInt32());
-        Assert.Equal(1, after.GetProperty("revision").GetInt32());
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var after = await client.GetFromJsonAsync<JsonElement>(url + "/work-plan", Token);
+        Assert.Equal(0, after.GetProperty("revision").GetInt32());
+    }
+
+    [Fact]
+    public async Task Technical_lead_proposal_is_recorded_in_activity()
+    {
+        var (client, url, planSha) = await PlannedAsync();
+        var policy = await ApproveDelegationAsync(client, url, planSha, "ScheduleWork");
+        var before = await client.GetFromJsonAsync<JsonElement>(url + "/work-plan", Token);
+
+        await Json(await ProposeWithReplyAsync(client, url, Proposal(before, policy), SetPriorityReply(0, FirstPackageId(before))));
+
+        var activity = await client.GetFromJsonAsync<JsonElement>(url + "/activity", Token);
         Assert.Contains("WorkPlanRevised", activity.GetProperty("events").EnumerateArray()
             .Select(e => e.GetProperty("kind").GetString()));
     }
 
     [Fact]
-    public async Task Reorganization_without_a_schedule_work_delegation_is_refused_and_writes_nothing()
-    {
-        var (client, url, planSha) = await PlannedAsync();
-        var policy = await ApproveDelegationAsync(client, url, planSha, "SendMessage");
-        var before = await client.GetFromJsonAsync<JsonElement>(url + "/work-plan", Token);
-
-        var response = await client.PostAsJsonAsync(url + Reorganizations,
-            Request(before, policy, SetPriorityReply(0, FirstPackageId(before))), Token);
-
-        await RefusedWith(response, "DELEGATION_NOT_AUTHORIZED");
-        var after = await client.GetFromJsonAsync<JsonElement>(url + "/work-plan", Token);
-        Assert.Equal(0, after.GetProperty("revision").GetInt32());
-    }
-
-    [Fact]
-    public async Task Malformed_reply_is_refused_as_model_output_and_writes_nothing()
+    public async Task Technical_lead_proposal_at_a_stale_base_revision_is_refused_and_writes_nothing()
     {
         var (client, url, planSha) = await PlannedAsync();
         var policy = await ApproveDelegationAsync(client, url, planSha, "ScheduleWork");
         var before = await client.GetFromJsonAsync<JsonElement>(url + "/work-plan", Token);
 
-        var response = await client.PostAsJsonAsync(url + Reorganizations,
-            Request(before, policy, "{\"baseRevision\":0,\"operations\":[{\"kind\":\"Suspend\""), Token);
-
-        await RefusedWith(response, "MODEL_OUTPUT_REJECTED");
-        var after = await client.GetFromJsonAsync<JsonElement>(url + "/work-plan", Token);
-        Assert.Equal(0, after.GetProperty("revision").GetInt32());
-    }
-
-    [Fact]
-    public async Task Stale_base_revision_is_refused_and_writes_nothing()
-    {
-        var (client, url, planSha) = await PlannedAsync();
-        var policy = await ApproveDelegationAsync(client, url, planSha, "ScheduleWork");
-        var before = await client.GetFromJsonAsync<JsonElement>(url + "/work-plan", Token);
-
-        var response = await client.PostAsJsonAsync(url + Reorganizations,
-            Request(before, policy, SetPriorityReply(7, FirstPackageId(before))), Token);
+        var response = await ProposeWithReplyAsync(client, url, Proposal(before, policy), SetPriorityReply(7, FirstPackageId(before)));
 
         await RefusedWith(response, "STALE_REVISION");
         var after = await client.GetFromJsonAsync<JsonElement>(url + "/work-plan", Token);
@@ -191,18 +183,62 @@ public sealed class WorkPlanEndpointTests(TestHost host) : IClassFixture<TestHos
     }
 
     [Fact]
-    public async Task Source_that_changed_since_the_binding_is_refused_and_writes_nothing()
+    public async Task Technical_lead_proposal_for_a_source_that_changed_is_refused_before_the_model_and_writes_nothing()
     {
         var (client, url, planSha) = await PlannedAsync();
         var policy = await ApproveDelegationAsync(client, url, planSha, "ScheduleWork");
         var before = await client.GetFromJsonAsync<JsonElement>(url + "/work-plan", Token);
+        var body = new
+        {
+            policyRevision = 1,
+            policySha256 = policy,
+            expectedSourceSha256 = new string('0', 64),
+            expectedPlanSha256 = before.GetProperty("planSha256").GetString(),
+        };
 
-        var response = await client.PostAsJsonAsync(url + Reorganizations,
-            Request(before, policy, SetPriorityReply(0, FirstPackageId(before)), sourceSha: new string('0', 64)), Token);
+        var response = await ProposeWithReplyAsync(client, url, body, SetPriorityReply(0, FirstPackageId(before)));
 
         await RefusedWith(response, "SOURCE_CHANGED");
         var after = await client.GetFromJsonAsync<JsonElement>(url + "/work-plan", Token);
         Assert.Equal(0, after.GetProperty("revision").GetInt32());
+    }
+
+    private static JsonElement[] RevisedEvents(JsonElement activity) =>
+        [.. activity.GetProperty("events").EnumerateArray().Where(e => e.GetProperty("kind").GetString() == "WorkPlanRevised")];
+
+    [Fact]
+    public async Task Technical_lead_proposal_runs_on_the_projects_chosen_technical_lead_model()
+    {
+        var (client, url, planSha) = await PlannedAsync();
+        await Json(await client.PutAsJsonAsync(url + "/agent-models/TechnicalLead", new { model = "small:3b" }, Token));
+        var policy = await ApproveDelegationAsync(client, url, planSha, "ScheduleWork");
+        var before = await client.GetFromJsonAsync<JsonElement>(url + "/work-plan", Token);
+
+        await Json(await ProposeWithReplyAsync(client, url, Proposal(before, policy), SetPriorityReply(0, FirstPackageId(before))));
+
+        var activity = await client.GetFromJsonAsync<JsonElement>(url + "/activity", Token);
+        var revised = Assert.Single(RevisedEvents(activity));
+        Assert.Equal("small:3b", revised.GetProperty("model").GetString());
+        Assert.Equal("TechnicalLead", revised.GetProperty("actor").GetString());
+    }
+
+    [Fact]
+    public async Task Technical_lead_proposal_with_an_uninstalled_technical_lead_model_is_refused_and_writes_nothing()
+    {
+        var (client, url, planSha) = await PlannedAsync();
+        var project = new ProjectId(url.Split('/')[^1]);
+        // The owner endpoint refuses an uninstalled choice, so store one directly, as if the model was removed later.
+        await host.Services.GetRequiredService<IRoleModelStore>().SetAsync(
+            AgentRoleModel.Choose(project, AgentRole.TechnicalLead, "absent:7b", DateTimeOffset.UtcNow), Token);
+        var policy = await ApproveDelegationAsync(client, url, planSha, "ScheduleWork");
+        var before = await client.GetFromJsonAsync<JsonElement>(url + "/work-plan", Token);
+
+        var response = await ProposeWithReplyAsync(client, url, Proposal(before, policy), SetPriorityReply(0, FirstPackageId(before)));
+
+        await Refused(response, HttpStatusCode.ServiceUnavailable, "MODEL_NOT_INSTALLED");
+        var after = await client.GetFromJsonAsync<JsonElement>(url + "/work-plan", Token);
+        Assert.Equal(0, after.GetProperty("revision").GetInt32());
+        Assert.Empty(RevisedEvents(await client.GetFromJsonAsync<JsonElement>(url + "/activity", Token)));
     }
 
     [Fact]
@@ -212,8 +248,8 @@ public sealed class WorkPlanEndpointTests(TestHost host) : IClassFixture<TestHos
         using var anonymous = host.CreateClient();
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(url + "/work-plan", Token)).StatusCode);
-        var body = new { replyJson = "{}", policyRevision = 1, policySha256 = planSha, expectedSourceSha256 = planSha, expectedPlanSha256 = planSha };
-        var post = await anonymous.PostAsJsonAsync(url + Reorganizations, body, Token);
+        var body = new { policyRevision = 1, policySha256 = planSha, expectedSourceSha256 = planSha, expectedPlanSha256 = planSha };
+        var post = await anonymous.PostAsJsonAsync(url + Proposals, body, Token);
         Assert.Equal(HttpStatusCode.Unauthorized, post.StatusCode);
     }
 
@@ -224,8 +260,8 @@ public sealed class WorkPlanEndpointTests(TestHost host) : IClassFixture<TestHos
         var url = $"/api/projects/{new ProjectId(HexId.New())}";
 
         await Refused(await client.GetAsync(url + "/work-plan", Token), HttpStatusCode.NotFound, "NOT_FOUND");
-        await Refused(await client.PostAsJsonAsync(url + Reorganizations,
-            new { replyJson = "{}", policyRevision = 1, policySha256 = "", expectedSourceSha256 = "", expectedPlanSha256 = "" },
+        await Refused(await client.PostAsJsonAsync(url + Proposals,
+            new { policyRevision = 1, policySha256 = "", expectedSourceSha256 = "", expectedPlanSha256 = "" },
             Token), HttpStatusCode.NotFound, "NOT_FOUND");
     }
 
@@ -236,8 +272,8 @@ public sealed class WorkPlanEndpointTests(TestHost host) : IClassFixture<TestHos
 
         await Refused(await client.GetAsync("/api/projects/not-a-project/work-plan", Token),
             HttpStatusCode.BadRequest, "INVALID_ID");
-        await Refused(await client.PostAsJsonAsync("/api/projects/not-a-project/work-plan/reorganizations",
-            new { replyJson = "{}", policyRevision = 1, policySha256 = "", expectedSourceSha256 = "", expectedPlanSha256 = "" },
+        await Refused(await client.PostAsJsonAsync("/api/projects/not-a-project" + Proposals,
+            new { policyRevision = 1, policySha256 = "", expectedSourceSha256 = "", expectedPlanSha256 = "" },
             Token), HttpStatusCode.BadRequest, "INVALID_ID");
     }
 }

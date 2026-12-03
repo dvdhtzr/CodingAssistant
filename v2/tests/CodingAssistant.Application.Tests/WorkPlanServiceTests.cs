@@ -1,3 +1,4 @@
+using System.Reflection;
 using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Review;
 using CodingAssistant.Domain;
@@ -7,7 +8,6 @@ using CodingAssistant.Domain.Delegation;
 using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Tests.Shared;
-using System.Reflection;
 
 namespace CodingAssistant.Application.Tests;
 
@@ -15,6 +15,7 @@ public sealed class WorkPlanServiceTests
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 3, 12, 0, 0, TimeSpan.Zero);
     private const string SourceSha = "source-sha-1";
+    private const string TechnicalLeadModel = "qwen3-coder:30b";
 
     private static DelegationPolicy Approve(DelegationState state, params string[] operations)
     {
@@ -88,7 +89,7 @@ public sealed class WorkPlanServiceTests
         var (service, store, activity, notifier) = Build(delegations, reorganizer: reorganizer);
 
         await Assert.ThrowsAsync<DomainException>(() => service.ProposeAndApplyAsync(delegations.ProjectId,
-            new ProposeWorkPlanRequest("qwen3-coder:30b", policy.Revision, policy.PolicySha256, SourceSha, policy.PlanSha256),
+            new ProposeWorkPlanRequest(TechnicalLeadModel, policy.Revision, policy.PolicySha256, SourceSha, policy.PlanSha256),
             CancellationToken.None));
 
         Assert.Empty(reorganizer.Requests);
@@ -106,13 +107,42 @@ public sealed class WorkPlanServiceTests
         var (service, store, activity, notifier) = Build(delegations, reorganizer: reorganizer);
 
         var graph = await service.ProposeAndApplyAsync(delegations.ProjectId,
-            new ProposeWorkPlanRequest("qwen3-coder:30b", policy.Revision, policy.PolicySha256, SourceSha, policy.PlanSha256),
+            new ProposeWorkPlanRequest(TechnicalLeadModel, policy.Revision, policy.PolicySha256, SourceSha, policy.PlanSha256),
             CancellationToken.None);
 
         Assert.Equal(1, graph.Revision);
         Assert.Single(reorganizer.Requests);
         Assert.Equal([graph], store.Appended);
         Assert.Equal(["WorkPlanRevised"], activity.Select(e => e.Kind));
+    }
+
+    [Fact]
+    public async Task Applied_proposal_is_recorded_as_the_technical_leads_proposal_with_its_model()
+    {
+        var delegations = WithScheduleWork();
+        var policy = delegations.Latest!;
+        var reorganizer = new FakeReorganizer(graph => SetPriorityReply(FirstPackageId(graph)));
+        var (service, _, activity, _) = Build(delegations, reorganizer: reorganizer);
+
+        await service.ProposeAndApplyAsync(delegations.ProjectId,
+            new ProposeWorkPlanRequest(TechnicalLeadModel, policy.Revision, policy.PolicySha256, SourceSha, policy.PlanSha256),
+            CancellationToken.None);
+
+        var revised = Assert.Single(activity);
+        Assert.Equal(ActivityActor.TechnicalLead, revised.Actor);
+        Assert.Equal(ActivityOrigin.AgentProposal, revised.Origin);
+        Assert.Equal(TechnicalLeadModel, revised.Model);
+        Assert.Equal(policy.PlanSha256, revised.ReferenceId);
+    }
+
+    [Fact]
+    public void Only_the_proposal_path_is_public_so_no_caller_can_supply_a_technical_lead_reply()
+    {
+        var reorganize = typeof(WorkPlanService).GetMethod(nameof(WorkPlanService.ReorganizeAsync),
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!;
+
+        Assert.False(reorganize.IsPublic);
+        Assert.False(typeof(ReorganizeWorkPlanRequest).IsPublic);
     }
 
     [Fact]
