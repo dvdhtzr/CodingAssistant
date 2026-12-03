@@ -2799,6 +2799,35 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                     b.ToTable("native_cleanup_receipts", (string)null);
                 });
 
+            modelBuilder.Entity("CodingAssistant.Infrastructure.Persistence.WorkPlanRevisionRow", b =>
+                {
+                    b.Property<string>("ProjectId")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("project_id");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("revision");
+
+                    b.Property<string>("CreatedUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_utc");
+
+                    b.Property<string>("PackagesJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("packages_json");
+
+                    b.HasKey("ProjectId", "Revision");
+
+                    b.ToTable("work_plan_revisions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_work_plan_revisions_revision", "revision >= 1");
+                        });
+                });
+
             modelBuilder.Entity("CodingAssistant.Domain.Activity.ActivityEvent", b =>
                 {
                     b.HasOne("CodingAssistant.Domain.Projects.Project", null)
@@ -3245,6 +3274,15 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("AttemptId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CodingAssistant.Infrastructure.Persistence.WorkPlanRevisionRow", b =>
+                {
+                    b.HasOne("CodingAssistant.Domain.Projects.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 #pragma warning restore 612, 618

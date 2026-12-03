@@ -31,6 +31,9 @@ public sealed class WorkPlanGraph
         new(0, [.. approved.Tasks.Select((task, index) =>
             new WorkPlanPackage(task.Id, index, task.DependsOn, [], null, false, false))]);
 
+    /// <summary>Rebuilds a stored revision. The packages are trusted only because they were appended through <see cref="Reorganize"/>.</summary>
+    public static WorkPlanGraph Restore(int revision, IReadOnlyList<WorkPlanPackage> packages) => new(revision, packages);
+
     public WorkPlanPackage Package(string id) =>
         _packages.SingleOrDefault(p => p.Id == id) ?? throw new DomainException(ErrorCode.NotFound);
 
