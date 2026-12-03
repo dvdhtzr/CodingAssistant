@@ -58,6 +58,8 @@ public static class ApplicationServices
         services.AddSingleton<RepairRecheckService>();
         services.AddSingleton<IssueDispositionService>();
         services.AddSingleton<RepairRecoveryReadService>();
+        services.AddSingleton<IAlternateRepairPreparer, AlternateRepairPreparer>();
+        services.AddSingleton<RepairRecoveryService>();
         services.AddSingleton<WorkPlanService>();
         services.AddSingleton<IJobHandler, RepairRecheckHandler>();
         return services;

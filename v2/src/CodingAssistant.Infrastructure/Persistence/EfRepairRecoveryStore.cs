@@ -54,7 +54,16 @@ internal sealed class EfRepairRecoveryStore(IDbContextFactory<AppDbContext> cont
         var childRuns = lineage.Select(c => c.ChildRunId).ToArray();
         var alternate = await context.EngineeringRuns.AnyAsync(r => childRuns.Contains(r.Id) &&
             r.Strategy == RepairStrategies.Alternate, cancellation);
-        return new RepairRecoveryHistory(outcomes, alternate, openPaths, inFlight);
+        // The newest cycle's child run is the repaired source the alternate-strategy review would start from.
+        string? latestRunId = null;
+        string? latestSha = null;
+        if (lineage.Count > 0)
+        {
+            latestRunId = lineage[^1].ChildRunId;
+            latestSha = (await EfEngineeringStore.LoadAsync(context, project, latestRunId, cancellation)).SourceFingerprint();
+        }
+
+        return new RepairRecoveryHistory(outcomes, alternate, openPaths, inFlight, latestRunId, latestSha);
     }
 
     private static async Task<IReadOnlyList<LineageCycle>> LineageAsync(AppDbContext context, ProjectId project, string rootRunId,

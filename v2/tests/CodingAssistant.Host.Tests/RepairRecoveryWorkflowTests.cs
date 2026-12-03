@@ -1,3 +1,4 @@
+using CodingAssistant.Domain.Review;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -147,5 +148,52 @@ public sealed partial class VerificationScopeTests
         using var anonymous = host.CreateClient();
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(RecoveryUrl(project, classified.Id), Token)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Recovery_after_no_progress_starts_one_child_lead_review_and_then_the_child_proposal()
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        await LeadWithFindingAsync(project, run, client);
+        var classified = await ClassifiedProposalAsync(project, run, client);
+        var recovery = host.Services.GetRequiredService<RepairRecoveryService>();
+        var reviews = host.Services.GetRequiredService<ILeadReviewStore>();
+        var proposals = host.Services.GetRequiredService<RepairProposalService>();
+        var jobs = host.Services.GetRequiredService<JobRunner>();
+
+        var originalEngineer = host.Chat.EngineerReply;
+        var originalLead = host.Chat.LeadReply;
+        try
+        {
+            host.Chat.EngineerReply = ScopedRepairReply;
+            var admitted = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
+            var cycleId = admitted.GetProperty("id").GetString()!;
+            var childRun = admitted.GetProperty("runId").GetString()!;
+            await jobs.WaitAsync(JobId.Parse(cycleId), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+            host.Chat.LeadReply = RecheckAddressedReply.Replace("{REVIEW}", classified.Snapshot.ReviewId, StringComparison.Ordinal);
+            await RecheckToCompletionAsync(project, cycleId, client);
+
+            host.Chat.LeadReply = RepairLeadFinding;
+            var first = await recovery.RecoverAsync(project, classified.Id, Token);
+            var review = await reviews.LatestAsync(project, Token);
+            Assert.Equal(RepairRecoveryAction.ChangeStrategy, first.Action);
+            Assert.Equal(childRun, review!.RunId);
+
+            await recovery.RecoverAsync(project, classified.Id, Token);
+            Assert.Equal(review.Id, (await reviews.LatestAsync(project, Token))!.Id);
+
+            await jobs.WaitAsync(JobId.Parse(review.Id), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+            await recovery.RecoverAsync(project, classified.Id, Token);
+            var child = await proposals.LatestAsync(project, Token);
+            Assert.Equal(childRun, child!.Snapshot.RunId);
+            Assert.Equal(review.Id, child.Snapshot.ReviewId);
+            Assert.Equal(review.Id, (await reviews.LatestAsync(project, Token))!.Id);
+        }
+        finally
+        {
+            host.Chat.EngineerReply = originalEngineer;
+            host.Chat.LeadReply = originalLead;
+        }
     }
 }
