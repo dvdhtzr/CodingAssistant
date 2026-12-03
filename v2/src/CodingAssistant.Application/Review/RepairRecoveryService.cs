@@ -8,7 +8,7 @@ namespace CodingAssistant.Application.Review;
 
 /// <summary>The repair history of one proposal, as the recovery rule needs it.</summary>
 public sealed record RepairRecoveryHistory(IReadOnlyList<RepairProgressOutcome> Outcomes, bool AlternateStrategyUsed,
-    IReadOnlyList<string> GroundedFindingPaths);
+    IReadOnlyList<string> GroundedFindingPaths, bool CycleInFlight = false);
 
 /// <summary>Reads a proposal's repair history. Nothing here decides or writes.</summary>
 public interface IRepairRecoveryStore

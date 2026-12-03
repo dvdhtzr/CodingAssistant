@@ -26,7 +26,7 @@ public sealed partial class EngineeringRunState
     /// <summary>Constructs a source-only repair child. The store must establish current proposal and lineage
     /// authority in the admitting transaction before invoking this method.</summary>
     public static EngineeringRunState AdmitRepair(EngineeringRunState parent, string? latestRunId,
-        string expectedSourceSha256, string model, DateTimeOffset now)
+        string expectedSourceSha256, string model, DateTimeOffset now, string strategy = "Primary")
     {
         parent.RequireBinding();
         var source = parent.Run;
@@ -46,7 +46,7 @@ public sealed partial class EngineeringRunState
         }
 
         var run = EngineeringRun.Create(source.ProjectId, source.PlanRevision, source.PlanSha256, source.SpecificationVersion,
-            source.SpecificationSha256, source.ArchitectureSha256, Inference.ModelName.Require(model), now, RepairPendingPhase);
+            source.SpecificationSha256, source.ArchitectureSha256, Inference.ModelName.Require(model), now, RepairPendingPhase, strategy);
         var state = new EngineeringRunState(parent.Planning, run, [], [], []);
         state._added.Add(run);
         foreach (var task in parent.Tasks)

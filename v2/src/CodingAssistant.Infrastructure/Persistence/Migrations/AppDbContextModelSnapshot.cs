@@ -930,6 +930,14 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("status");
 
+                    b.Property<string>("Strategy")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("Primary")
+                        .HasColumnName("strategy");
+
                     b.Property<string>("UpdatedUtc")
                         .IsRequired()
                         .HasColumnType("TEXT")

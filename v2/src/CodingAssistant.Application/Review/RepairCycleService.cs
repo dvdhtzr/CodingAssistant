@@ -15,7 +15,7 @@ namespace CodingAssistant.Application.Review;
 /// exact subset of its classified implementation-defect paths. Candidate paths alone never authorize a write.
 /// </summary>
 public sealed record RepairCycleRequest(string? ProposalId, string? ProposalSha256, IReadOnlyList<string>? Paths,
-    bool OwnerAuthorized);
+    bool OwnerAuthorized, string? Strategy = null);
 
 /// <summary>One repair cycle, read back from its durable job, its inherited source child run and its evidence.</summary>
 public sealed record RepairCycleView(string Id, string ProjectId, string RunId, string ParentRunId, string ProposalId,
@@ -81,6 +81,11 @@ public sealed class RepairCycleService(IRepairCycleStore store, EngineeringServi
 
         _ = HexId.Require(request.ProposalId);
         _ = Sha256Hex.Parse(request.ProposalSha256);
+        if (!RepairStrategies.IsKnown(request.Strategy ?? RepairStrategies.Primary))
+        {
+            throw new DomainException(ErrorCode.InvalidInput);
+        }
+
         var paths = request.Paths ?? [];
         if (paths.Count is < 1 or > MaxRepairFiles || paths.Distinct(StringComparer.Ordinal).Count() != paths.Count ||
             paths.Any(path => !SourceRules.IsSafePath(path)))

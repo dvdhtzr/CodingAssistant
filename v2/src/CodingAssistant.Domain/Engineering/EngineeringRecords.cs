@@ -58,6 +58,9 @@ public sealed class EngineeringRun
 
     public string Phase { get; private set; }
 
+    /// <summary>The repair strategy this run was admitted under; Primary for every non-repair run.</summary>
+    public string Strategy { get; private set; } = "Primary";
+
     public string? ErrorCode { get; private set; }
 
     /// <summary>The durable job executing this run, once enqueued.</summary>
@@ -68,7 +71,8 @@ public sealed class EngineeringRun
     public DateTimeOffset UpdatedUtc { get; private set; }
 
     internal static EngineeringRun Create(ProjectId projectId, int planRevision, string planSha256, int specificationVersion,
-        string specificationSha256, string architectureSha256, string model, DateTimeOffset now, string phase = "Queued") => new()
+        string specificationSha256, string architectureSha256, string model, DateTimeOffset now, string phase = "Queued",
+        string strategy = "Primary") => new()
         {
             Id = HexId.New(),
             ProjectId = projectId,
@@ -80,6 +84,7 @@ public sealed class EngineeringRun
             Model = model,
             Status = EngineeringRunStatus.Running,
             Phase = phase,
+            Strategy = strategy,
             CreatedUtc = now,
             UpdatedUtc = now,
         };
