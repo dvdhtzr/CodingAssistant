@@ -98,4 +98,6 @@ Scenario 2 stays open until you choose. Not done: the identity-boundary test (pl
 - Results: Domain 370/370, Application 85/85, Infrastructure 118/118, Host 319/319 (includes the chain test). `Recovery_after_no_progress_starts_one_child_lead_review_and_then_the_child_proposal` failed once in one full Host run, did not reproduce in that run or in three isolated runs, and its failure message was not captured.
 - Nothing is committed.
 
-Owner decision (2026-12-03): keep the rule as it is. Any Lead Architecture or Maintainability finding is closable by the owner at any severity, whether or not a repair addressed it. No narrowing to repair-addressed findings. Not done: the identity-boundary test (plan step 4).
+Owner decision (2026-12-03): keep the rule as it is. Any Lead Architecture or Maintainability finding is closable by the owner at any severity, whether or not a repair addressed it. No narrowing to repair-addressed findings.
+- Plan step 4 (identity boundary) is done: `Recheck_of_one_finding_never_closes_a_second_finding_on_the_same_path` passes on existing code. Two Lead findings on `index.html`; a recheck of the classified Architecture finding leaves the Correctness finding Open. No production change.
+- Host 320/320 with this test. Scenario 2's model-free chain is complete; live-model verification stays an AET-11 gate.
