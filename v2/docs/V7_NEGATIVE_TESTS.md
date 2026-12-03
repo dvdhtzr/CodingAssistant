@@ -45,7 +45,39 @@ In an isolated disposable checkout, verify that each intentionally removed guard
 | Closed start or terminal cancellation | Preview_and_authorization_bind_distinct_hash_and_start_remains_closed; Cancelled_authorization_cannot_be_reused |
 | Recovery cannot return to authorized/start | Recovery_requires_reconciliation_and_never_reauthorizes_consumed_state |
 
-These mutation checks are planned, not performed. Actual platform containment and evaluator qualification are separate.
+#### Results (performed 2026-12-03 against `main` at `f4a8d9f`)
+
+Performed in a disposable detached worktree. One guard was removed at a time, the named test or tests were run with `dotnet test --filter`, then the file was restored with `git checkout` and the same filter was re-run. Nothing was committed or pushed, and no host process, container, model or generated program was launched. Baseline before the checks, and full clean rerun of the restored tree afterwards: Domain 370/370, CodeAtlas 27/27, Host 322 total / 315 passed / 0 failed / 7 skipped (all exit 0).
+
+Exit codes: 2 means the test run had failures, 0 means clean. Every mutant below compiled. Two drafts that did not compile (an IDE0055 formatting error from a blank line, and a CS8604 nullability error) were replaced by equivalent compiling mutants and are not counted.
+
+| # | Guard | Exact mutation | Detecting test | Mutated result | Restored result |
+|---|---|---|---|---|---|
+| 1 | Task-build closed start | `TaskBuildService.StartAsync`: `throw new DomainException(ErrorCode.ExecutionUnavailable);` → `return;` | Owner_scope_and_forged_execution_flags_cannot_dispatch_or_create_inference | 1 failed, exit 2 (see note 1) | 1 passed, exit 0 |
+| 2a | Runtime registry execution flag | `RuntimeProfiles` static-web entry: `"QUALIFIED", false,` → `"QUALIFIED", true,` | Owner_authentication_does_not_enable_any_runtime_profile | 1 failed, `Assert.False() Failure`, exit 2 | 1 passed, exit 0 |
+| 2b | Runtime registry execution flag | `PlanningEndpoints`: `registryExecutionAvailable = false` → `true` | Owner_authentication_does_not_enable_any_runtime_profile | 1 failed, `Assert.False() Failure`, exit 2 | 1 passed, exit 0 |
+| 3a | Static asset resolution | `StaticWebSourcePreflight`: `UNRESOLVED_ASSET_REFERENCE` severity `"Error"` → `"Warning"` | External_escaping_or_missing_assets_cannot_pass_static_preflight | 4 of 5 cases failed, `Assert.Contains() Failure`, exit 2 (the missing-asset case is not on this path) | 5 passed, exit 0 |
+| 3b | Static asset resolution | `StaticWebSourcePreflight`: `if (!paths.ContainsKey(localPath))` → `if (localPath.Length == 0)` | External_escaping_or_missing_assets_cannot_pass_static_preflight | 1 of 5 cases failed (missing.js), `Assert.Equal() Failure`, exit 2 | 5 passed, exit 0 |
+| 3c | Non-promotion | `ProjectSourceReadiness`: `ExecutionAvailable` `false` → `true` | Even_clean_linked_source_is_neither_verified_nor_executable | 1 failed, `Assert.False() Failure`, exit 2 | 1 passed, exit 0 |
+| 3d | Non-promotion | `StaticWebSourcePreflight`: verification status → `"VERIFIED"` when there are no findings | Even_clean_linked_source_is_neither_verified_nor_executable | 1 failed, `Assert.Equal() Failure`, exit 2 | 1 passed, exit 0 |
+| 4a | Current approved control-plan binding | `M1RunIntent.Create`: drop `latest.Status != M1ControlPlanStatus.Approved` | Intent_requires_current_approved_plan_with_exact_project_version_and_hash | 1 failed, `Assert.Throws() Failure`, exit 2 | 1 passed, exit 0 |
+| 4b | Current approved control-plan binding | `M1RunIntent.RequireCurrent`: drop `latest.Status != M1ControlPlanStatus.Approved` | Supersession_revokes_existing_executable_approval | 1 failed, `Assert.Equal() Failure`, exit 2 | 1 passed, exit 0 |
+| 5a | Separate execution approval hash | `M1RunIntent.Authorize`: also accept `"APPROVE " + PlanHash` | Preview_and_authorization_bind_distinct_hash_and_start_remains_closed | 1 failed, `Assert.Throws() Failure`, exit 2 | 1 passed, exit 0 |
+| 5b | Separate execution approval hash | `M1ExecutablePlan.Validate`: drop `hash == intent.PlanHash` | All 27 M1IntentTests cases | **Survived**: 27 passed, exit 0 (see note 2) | 27 passed, exit 0 |
+| 6 | Exact current preview fingerprint | `M1RunIntent.RequireExactPreview`: condition → `false` | Changed_host_fingerprint_invalidates_approved_preview_even_with_recomputed_hash | 1 failed, `Assert.Throws() Failure`, exit 2 | 1 passed, exit 0 |
+| 7a | Fixed scope | `M1ExecutablePlan.Validate`: writable-files allowlist check → `false` | Rehashed_scope_escalation_is_rejected | 1 of 10 cases failed (writable_files), `Assert.Throws() Failure`, exit 2 | 10 passed, exit 0 |
+| 7b | Mandatory restrictions | `M1ExecutablePlan.Validate`: `!no_cloud` check → `false` | A_rehashed_removed_restriction_is_rejected | 1 of 2 cases failed (no_cloud), `Assert.Throws() Failure`, exit 2 | 2 passed, exit 0 |
+| 7c | Control binding | `M1ExecutablePlan.Validate`: `task_id` binding check → `false` | A_rehashed_foreign_control_binding_is_rejected | 1 of 4 cases failed (task_id), `Assert.Throws() Failure`, exit 2 | 4 passed, exit 0 |
+| 8a | Closed start | `M1RunIntent.Start`: return after the exact-preview check instead of throwing EXECUTION_UNAVAILABLE | Preview_and_authorization_bind_distinct_hash_and_start_remains_closed | 1 failed, `Assert.Throws() Failure`, exit 2 | 1 passed, exit 0 |
+| 8b | Terminal cancellation | `M1RunIntent.Prepare`: allowed states also include `Cancelled` | Cancelled_authorization_cannot_be_reused | 1 failed, `Assert.Throws() Failure`, exit 2 | 1 passed, exit 0 |
+| 9 | Recovery cannot return to start | `M1RunIntent.Transitions`: add `(RecoveryBlocked, Starting)` | Recovery_requires_reconciliation_and_never_reauthorizes_consumed_state | 3 of 3 cases failed, `Assert.False() Failure`, exit 2 | 3 passed, exit 0 |
+
+Notes:
+
+1. Mutant 1 is detected, but by a `System.Text.Json.JsonException` rather than an assertion. The shared `PlanningEndpointTests.Refused` helper parses the error envelope before comparing `(status, code)`, so the mutant's empty success response fails while parsing. The test still fails for every non-refusal. A response with a JSON body but no error envelope would also fail. Making `Refused` assert the status before parsing would turn this into an assertion failure. That is optional hardening, not done here.
+2. Mutant 5b survives because the clause cannot be reached; it is an equivalent mutant. `Validate` also requires `hash` to equal the canonical SHA-256 of the snake_case executable plan, while `PlanHash` is the SHA-256 of the PascalCase control-plan document. Both can hold only if those two different byte sequences collide. The separate-approval property is detected through `Authorize` (5a). The clause stays as defence in depth.
+
+All nine guards are detected by their recorded tests. Actual platform containment and evaluator qualification are separate and remain outstanding.
 
 ## Checkpoint V7a-2: durable M1 intent and authorization
 

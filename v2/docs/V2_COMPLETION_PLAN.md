@@ -30,6 +30,7 @@ Scope: finish the v2 port (V7 to V10) and the AET acceptance gates that sit alon
 - Evaluator, delivery and platform containment as specified in the V7d roadmap.
 - Owner-host Windows compatibility and negative qualification (V7d-4e).
 - Recount `PARITY.md` and update `SLICES.md`.
+- Progress 2026-12-03: the nine recorded M1 deliberate mutation checks were run, and all nine guards were detected (`V7_NEGATIVE_TESTS.md`, "Results"). One equivalent mutant survived, and one guard is detected by a parse exception rather than an assertion; both are noted there. Still open: the mutation targets recorded for V7c-2 through V7d-4, the M1 Linux route disposition, delivery evidence (depends on V8), and source-smoke and containment qualification (owner-host time).
 - **Exit:** V7 rows are complete or explicitly deferred by the owner with a reason; the V7 integration tests pass on `main`.
 - **Estimate:** 4–6 sessions, plus owner-host time.
 
