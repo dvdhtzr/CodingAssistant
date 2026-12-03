@@ -2283,6 +2283,56 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                     b.ToTable("projects", (string)null);
                 });
 
+            modelBuilder.Entity("CodingAssistant.Domain.Review.IssueDisposition", b =>
+                {
+                    b.Property<string>("ProjectId")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("project_id");
+
+                    b.Property<string>("IssueId")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("issue_id");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("revision");
+
+                    b.Property<string>("CreatedUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_utc");
+
+                    b.Property<string>("Decision")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("decision");
+
+                    b.Property<string>("OwnerId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("owner_id");
+
+                    b.Property<string>("Rationale")
+                        .IsRequired()
+                        .HasMaxLength(1600)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("rationale");
+
+                    b.Property<string>("ReferencesSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("references_sha256");
+
+                    b.HasKey("ProjectId", "IssueId", "Revision");
+
+                    b.ToTable("issue_dispositions", (string)null);
+                });
+
             modelBuilder.Entity("CodingAssistant.Domain.Review.LeadReviewRun", b =>
                 {
                     b.Property<string>("Id")
@@ -3091,6 +3141,15 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                 });
 
             modelBuilder.Entity("CodingAssistant.Domain.Planning.ImplementationPlan", b =>
+                {
+                    b.HasOne("CodingAssistant.Domain.Projects.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CodingAssistant.Domain.Review.IssueDisposition", b =>
                 {
                     b.HasOne("CodingAssistant.Domain.Projects.Project", null)
                         .WithMany()

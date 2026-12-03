@@ -628,3 +628,12 @@ Endpoint parity after this slice: 85 fully ported; 26 staged; 13 not started (fr
 - Verdicts are returned, not persisted. Every finding stays Open; the engineering-issues readback is unchanged by a recheck.
 - Deliberate deviation from the approved design: synchronous, not a durable job. Durable job, persistence and owner disposition are the next slice.
 - Validation: domain gate 4/4; recheck host 3/3; full v2 suite 877 total, 864 passed, 0 failed, 13 skipped; format exit 0.
+
+## AET-4 — owner disposition of static issues (local validation green; branch `feature/aet4-static-disposition`, not merged)
+
+- Route: `POST /api/projects/{projectId}/engineering-issues/{issueId}/disposition` (owner-authorized flag in the body; see the decision record for its limits). Refusals: 400 `INVALID_INPUT`, 404 `NOT_FOUND`, 409 `STALE_REVISION`, with no write.
+- Eligible: Lead Software Engineer findings in `Architecture` or `Maintainability` at `Minor` or `Advisory`. Correctness, security, performance, testability and QA acceptance findings stay Open.
+- Append-only ledger `issue_dispositions` (migration `V8IssueDispositions`). `EngineeringIssue.State` is derived from it; nothing else (recheck, repair, zero findings) closes an issue.
+- Decision record: `v2/docs/AET4_OWNER_DISPOSITION_DECISION.md`. Plan: `docs/milestones/aet/AET_4_DISPOSITION_PLAN.md`.
+- Validation: domain policy 15 cases and state 11; application service 9; persistence 6; host endpoint 5. Full Domain, Application, Infrastructure, Architecture and Host suites green at the last green step; EF reports no pending model changes.
+- Not done: owner identity check, refusal reasons in responses, lookup across earlier runs, reopen route, recheck non-interaction host test, owner-host run.

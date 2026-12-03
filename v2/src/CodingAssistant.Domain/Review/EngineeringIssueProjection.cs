@@ -24,12 +24,13 @@ public sealed record EngineeringFinding(string Origin, string Path, string FileS
 public sealed record EngineeringFindingReference(string ReviewId, string Path, int FindingIndex,
     string FileSha256, string LeaseId, string ResponseSha256, bool Current, bool LatestReview);
 
-public sealed record EngineeringIssue(string Id, EngineeringFinding Finding, IReadOnlyList<EngineeringFindingReference> References)
+public sealed record EngineeringIssue(string Id, EngineeringFinding Finding, IReadOnlyList<EngineeringFindingReference> References,
+    IReadOnlyList<IssueDispositionRecord>? Dispositions = null)
 {
     public bool LatestReview => References.Any(r => r.LatestReview && r.Current);
 
-    // Neither another review nor a proposed/classified repair constitutes independent resolution.
-    public string State => "Open";
+    // Only an owner disposition bound to the current references changes this. Reviews and repairs never do.
+    public string State => IssueDispositionState.Derive(this, Dispositions ?? []);
 
     public bool Verified => false;
 }
