@@ -40,8 +40,16 @@ public sealed record RepairCycleAdmission(JobId Cycle, bool Created);
 public sealed record RepairCycleWork(RepairCycleBinding Binding, EngineeringRunState Child, string Objective,
     IReadOnlyList<EngineeringFinding> Findings);
 
+public sealed record RepairRecheckFinding(string ReviewId, int FindingIndex, EngineeringFinding Finding);
+
+public sealed record RepairRecheckWork(RepairCycleBinding Binding, EngineeringRunState Child, string Objective,
+    IReadOnlyList<RepairRecheckFinding> Findings);
+
 public interface IRepairCycleStore
 {
+    /// <summary>Recaptures a succeeded repair's exact evidence for a recheck. Nothing is written.</summary>
+    Task<RepairRecheckWork> RequireRecheckAsync(ProjectId project, JobId cycle, CancellationToken cancellation);
+
     // Admission, the repair child, its job and activity are created in one transaction.
     Task<RepairCycleAdmission> AdmitAsync(ProjectId project, RepairCycleRequest request, string model, string modelDigest,
         DateTimeOffset now, CancellationToken cancellation);
@@ -60,7 +68,8 @@ public interface IRepairCycleStore
 }
 
 public sealed class RepairCycleService(IRepairCycleStore store, EngineeringService engineering, JobRunner jobs,
-    RoleModelService roleModels, IModelCatalog catalog, IActivityNotifier notifier, TimeProvider clock)
+    RoleModelService roleModels, IModelCatalog catalog, IActivityNotifier notifier, TimeProvider clock,
+    IRepairRechecker rechecker)
 {
     public const int MaxRepairFiles = 3;
 
@@ -101,6 +110,69 @@ public sealed class RepairCycleService(IRepairCycleStore store, EngineeringServi
         }
 
         return await store.GetAsync(project, admission.Cycle, cancellation);
+    }
+
+    /// <summary>
+    /// Rechecks the repair's original findings. A finding whose cited excerpt remains is NotAddressed without a model call;
+    /// the rest go to the origin's Lead or QA role. No verdict closes a finding: every finding stays Open.
+    /// </summary>
+    public async Task<RepairRecheckView> RecheckAsync(ProjectId project, string cycleId, RepairRecheckRequest request,
+        CancellationToken cancellation)
+    {
+        if (!request.OwnerAuthorized)
+        {
+            throw new DomainException(ErrorCode.InvalidInput);
+        }
+
+        var work = await store.RequireRecheckAsync(project, JobId.Parse(cycleId), cancellation);
+        var gated = work.Findings.Select(f => (Finding: f,
+            Gate: RepairRecheckGate.Evaluate(f.Finding, work.Child.Sources, work.Binding.AuthorizedPaths))).ToArray();
+        var verdicts = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (origin, role) in new[] { ("LeadSoftwareEngineer", AgentRole.LeadSoftwareEngineer), ("QaEngineer", AgentRole.QaEngineer) })
+        {
+            var items = gated.Where(g => g.Gate == RepairRecheckGate.Passed && g.Finding.Finding.Origin == origin)
+                .Select(g => new RepairRecheckItem(g.Finding.ReviewId, g.Finding.FindingIndex, g.Finding.Finding.Path,
+                    g.Finding.Finding.Severity, g.Finding.Finding.Requirement, g.Finding.Finding.Evidence, g.Finding.Finding.Recommendation))
+                .ToArray();
+            if (items.Length == 0)
+            {
+                continue;
+            }
+
+            var model = await roleModels.ResolveAsync(project, role, cancellation);
+            if (!(await catalog.ListAsync(cancellation)).Contains(model, StringComparer.Ordinal))
+            {
+                throw new DomainException(ErrorCode.ModelNotInstalled);
+            }
+
+            var digest = await catalog.DigestAsync(model, cancellation);
+            if (!Sha256Hex.IsValid(digest))
+            {
+                throw new DomainException(ErrorCode.LocalModelUnavailable);
+            }
+
+            var reference = EngineeringRunState.ReferenceFor(work.Binding.ChildRunId, "recheck:" + cycleId + ":" + origin);
+            var answers = await rechecker.VerifyAsync(new RepairRecheckInput(project, role, model, digest!, reference,
+                work.Objective, items, work.Child.Sources), cancellation);
+            foreach (var answer in answers)
+            {
+                verdicts[answer.ReviewId + "#" + answer.FindingIndex.ToString(System.Globalization.CultureInfo.InvariantCulture)] = answer.Verdict;
+            }
+        }
+
+        var findings = gated.Select(g =>
+        {
+            var key = g.Finding.ReviewId + "#" + g.Finding.FindingIndex.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var verdict = g.Gate switch
+            {
+                RepairRecheckGate.Passed => verdicts.GetValueOrDefault(key, "UnableToDetermine"),
+                RepairRecheckGate.OutOfScope => "NotChecked",
+                _ => "NotAddressed",
+            };
+            return new RepairRecheckFindingView(g.Finding.ReviewId, g.Finding.FindingIndex, g.Finding.Finding.Origin,
+                g.Finding.Finding.Path, g.Gate, verdict, "Open");
+        }).ToArray();
+        return new RepairRecheckView(cycleId, findings);
     }
 
     public Task<RepairCycleView?> LatestAsync(ProjectId project, CancellationToken cancellation) =>

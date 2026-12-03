@@ -20,7 +20,7 @@ namespace CodingAssistant.Infrastructure.Persistence;
 /// every read, plus an inherited child engineering run. Pinned evidence (the reviewed parent) is checked without
 /// requiring the parent to remain the latest run; the child is required to be latest while it runs.
 /// </summary>
-internal sealed class EfRepairCycleStore(IDbContextFactory<AppDbContext> contexts, IEngineeringStore engineering,
+internal sealed partial class EfRepairCycleStore(IDbContextFactory<AppDbContext> contexts, IEngineeringStore engineering,
     IAtlasLedger ledger) : IRepairCycleStore
 {
     private const int HistoryLimit = 200;
