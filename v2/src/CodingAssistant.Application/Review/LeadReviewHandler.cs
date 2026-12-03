@@ -9,14 +9,25 @@ using CodingAssistant.Domain.Review;
 
 namespace CodingAssistant.Application.Review;
 
-public sealed class LeadReviewHandler(SourceReviewJobRunner runner, ILeadSourceReviewer reviewer, ILeadReviewStore store) : IJobHandler
+public sealed class LeadReviewHandler(SourceReviewJobRunner runner, ILeadSourceReviewer reviewer, ILeadReviewStore store,
+    RepairRecoveryService recovery) : IJobHandler
 {
     public string Kind => LeadReviewService.JobKind;
 
-    public Task<JobOutcome> RunAsync(JobContext job, CancellationToken cancellation) =>
-        runner.RunAsync<LeadReviewCandidate>(job, AgentRole.LeadSoftwareEngineer,
+    public async Task<JobOutcome> RunAsync(JobContext job, CancellationToken cancellation)
+    {
+        var outcome = await runner.RunAsync<LeadReviewCandidate>(job, AgentRole.LeadSoftwareEngineer,
             async (request, _, token) => new LeadReviewCandidate(request.File.Path, request.File.Sha256,
                 await reviewer.ReviewAsync(request, token)), store.CompleteAsync, cancellation);
+        if (outcome.Error is null)
+        {
+            var project = job.ProjectId ?? throw new DomainException(ErrorCode.InvalidInput);
+            var review = await store.GetAsync(project, job.Id, cancellation);
+            await recovery.ReviewCompletedAsync(project, review.RunId, cancellation);
+        }
+
+        return outcome;
+    }
 
     public static string ReferenceFor(JobId id, string path, AgentRole role = AgentRole.LeadSoftwareEngineer) =>
         (role == AgentRole.QaEngineer ? "qa-review:" : "lead-review:") + id.Value + ":" + Sha256Hex.Of(path).Value;

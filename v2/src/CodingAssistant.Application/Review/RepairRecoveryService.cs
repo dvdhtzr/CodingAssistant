@@ -18,6 +18,9 @@ public sealed record RepairRecoveryHistory(IReadOnlyList<RepairProgressOutcome> 
 public interface IRepairRecoveryStore
 {
     Task<RepairRecoveryHistory> HistoryAsync(ProjectId project, string proposalId, CancellationToken cancellation);
+
+    /// <summary>The proposal whose repair cycle produced the given child run, or null when no repair cycle did.</summary>
+    Task<string?> OriginProposalAsync(ProjectId project, string childRunId, CancellationToken cancellation);
 }
 
 /// <summary>How far the alternate-strategy preparation of a child run has got. Each stage is reached only by the owner-free steps.</summary>
@@ -51,6 +54,7 @@ public sealed class RepairRecoveryService(IRepairRecoveryStore store, IAlternate
 {
     public const string StrategyChangedKind = "RepairStrategyChanged";
     public const string EscalatedKind = "RepairEscalated";
+    public const string RefusedKind = "RepairRecoveryRefused";
 
     public async Task<RepairRecoveryDecision> RecoverAsync(ProjectId project, string proposalId, CancellationToken cancellation)
     {
@@ -84,6 +88,34 @@ public sealed class RepairRecoveryService(IRepairRecoveryStore store, IAlternate
         }
 
         return decision;
+    }
+
+    /// <summary>
+    /// Recovers a proposal after an event that is already stored (a completed recheck or lead review). A refused recovery
+    /// is recorded instead of thrown, so the completed event keeps its result.
+    /// </summary>
+    public async Task RecoverAfterCompletionAsync(ProjectId project, string proposalId, CancellationToken cancellation)
+    {
+        try
+        {
+            _ = await RecoverAsync(project, proposalId, cancellation);
+        }
+        catch (DomainException)
+        {
+            await RecordAsync(project, RefusedKind, cancellation);
+        }
+    }
+
+    /// <summary>
+    /// Called once a lead review has completed. A run that no repair cycle produced has nothing to recover.
+    /// </summary>
+    public async Task ReviewCompletedAsync(ProjectId project, string childRunId, CancellationToken cancellation)
+    {
+        var origin = await store.OriginProposalAsync(project, childRunId, cancellation);
+        if (origin is not null)
+        {
+            await RecoverAfterCompletionAsync(project, origin, cancellation);
+        }
     }
 
     private async Task RecordAsync(ProjectId project, string kind, CancellationToken cancellation)

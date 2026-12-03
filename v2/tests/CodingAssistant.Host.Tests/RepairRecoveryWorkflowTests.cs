@@ -241,4 +241,45 @@ public sealed partial class VerificationScopeTests
             host.Chat.LeadReply = originalLead;
         }
     }
+
+    [Fact]
+    public async Task Completed_child_review_creates_the_child_proposal_without_a_manual_call()
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        await LeadWithFindingAsync(project, run, client);
+        var classified = await ClassifiedProposalAsync(project, run, client);
+        var reviews = host.Services.GetRequiredService<ILeadReviewStore>();
+        var proposals = host.Services.GetRequiredService<RepairProposalService>();
+        var jobs = host.Services.GetRequiredService<JobRunner>();
+
+        var originalEngineer = host.Chat.EngineerReply;
+        var originalLead = host.Chat.LeadReply;
+        var originalRecheck = host.Chat.LeadRecheckReply;
+        try
+        {
+            host.Chat.EngineerReply = ScopedRepairReply;
+            var admitted = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
+            var cycleId = admitted.GetProperty("id").GetString()!;
+            var childRun = admitted.GetProperty("runId").GetString()!;
+            await jobs.WaitAsync(JobId.Parse(cycleId), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+            host.Chat.LeadReply = RepairLeadFinding;
+            host.Chat.LeadRecheckReply = RecheckAddressedReply.Replace("{REVIEW}", classified.Snapshot.ReviewId, StringComparison.Ordinal);
+            await RecheckToCompletionAsync(project, cycleId, client);
+
+            var childReview = await reviews.LatestAsync(project, Token);
+            Assert.Equal(childRun, childReview!.RunId);
+            await jobs.WaitAsync(JobId.Parse(childReview.Id), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+
+            var child = await proposals.LatestAsync(project, Token);
+            Assert.Equal(childRun, child!.Snapshot.RunId);
+            Assert.Equal(childReview.Id, child.Snapshot.ReviewId);
+        }
+        finally
+        {
+            host.Chat.EngineerReply = originalEngineer;
+            host.Chat.LeadReply = originalLead;
+            host.Chat.LeadRecheckReply = originalRecheck;
+        }
+    }
 }

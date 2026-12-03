@@ -93,6 +93,7 @@ public static class ActivityCatalog
         ["RepairFindingClassified"] = (ActivityCategory.Team, "Owner classified a repair finding; no write authorization"),
         ["RepairStrategyChanged"] = (ActivityCategory.Team, "Repair changed to an alternate strategy within its approved scope; no write authorization"),
         ["RepairEscalated"] = (ActivityCategory.Diagnostics, "Repair stopped without progress and escalated to the owner"),
+        ["RepairRecoveryRefused"] = (ActivityCategory.Diagnostics, "Repair recovery was refused after a completed review or recheck; the owner must act"),
         ["CompletionRequested"] = (ActivityCategory.Team, "Agent requested completion assessment"),
         ["JobQueued"] = (ActivityCategory.System, "Background job queued"),
         ["JobAdmitted"] = (ActivityCategory.System, "Background job admitted"),

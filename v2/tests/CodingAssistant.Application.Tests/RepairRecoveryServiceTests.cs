@@ -23,9 +23,10 @@ public sealed class RepairRecoveryServiceTests
             LatestRunId: ChildRun, LatestSourceSha256: ChildSha);
 
     private static (RepairRecoveryService Service, RecordingPreparer Preparer, List<ActivityEvent> Activity, Notifier Notifier)
-        Build(RepairRecoveryHistory history, AlternateRepairStage stage = AlternateRepairStage.ReviewStarted)
+        Build(RepairRecoveryHistory history, AlternateRepairStage stage = AlternateRepairStage.ReviewStarted,
+            string? origin = Proposal)
     {
-        var store = new FakeStore(history);
+        var store = new FakeStore(history, origin);
         var preparer = new RecordingPreparer(stage);
         var activity = new List<ActivityEvent>();
         var notifier = new Notifier();
@@ -142,6 +143,41 @@ public sealed class RepairRecoveryServiceTests
     }
 
     [Fact]
+    public async Task Completed_child_review_recovers_the_origin_proposal_of_its_run()
+    {
+        var (service, preparer, _, _) = Build(NoProgressHistory());
+
+        await service.ReviewCompletedAsync(Project, ChildRun, Token);
+
+        var call = Assert.Single(preparer.Calls);
+        Assert.Equal(ChildRun, call.ChildRunId);
+    }
+
+    [Fact]
+    public async Task Completed_review_of_a_run_no_repair_cycle_produced_recovers_nothing()
+    {
+        var (service, preparer, activity, notifier) = Build(NoProgressHistory(), origin: null);
+
+        await service.ReviewCompletedAsync(Project, "unrelated-run", Token);
+
+        Assert.Empty(preparer.Calls);
+        Assert.Empty(activity);
+        Assert.Equal(0, notifier.Count);
+    }
+
+    [Fact]
+    public async Task Refused_recovery_after_a_child_review_is_recorded_and_not_thrown()
+    {
+        var (service, preparer, activity, notifier) = Build(NoProgressHistory(paths: []));
+
+        await service.ReviewCompletedAsync(Project, ChildRun, Token);
+
+        Assert.Empty(preparer.Calls);
+        Assert.Equal(["RepairRecoveryRefused"], activity.Select(e => e.Kind));
+        Assert.Equal(1, notifier.Count);
+    }
+
+    [Fact]
     public void Recovery_service_takes_no_model_or_agent_dependency()
     {
         var parameters = typeof(RepairRecoveryService).GetConstructors(BindingFlags.Public | BindingFlags.Instance)
@@ -152,10 +188,13 @@ public sealed class RepairRecoveryServiceTests
             (p.ParameterType.Namespace ?? "").Contains("Agents", StringComparison.Ordinal));
     }
 
-    private sealed class FakeStore(RepairRecoveryHistory history) : IRepairRecoveryStore
+    private sealed class FakeStore(RepairRecoveryHistory history, string? origin) : IRepairRecoveryStore
     {
         public Task<RepairRecoveryHistory> HistoryAsync(ProjectId project, string proposalId, CancellationToken cancellation) =>
             Task.FromResult(history);
+
+        public Task<string?> OriginProposalAsync(ProjectId project, string childRunId, CancellationToken cancellation) =>
+            Task.FromResult(origin);
     }
 
     private sealed class RecordingPreparer(AlternateRepairStage stage) : IAlternateRepairPreparer

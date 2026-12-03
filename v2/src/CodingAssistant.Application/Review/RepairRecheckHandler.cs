@@ -29,27 +29,12 @@ public sealed class RepairRecheckHandler(IRepairRecheckStore store, IRepairReche
             var findings = await VerdictsAsync(project, job.Id, work, cancellation);
             await store.CompleteAsync(project, job.Id, job.BindingSha256, findings, clock.GetUtcNow(), cancellation);
             await notifier.NotifyAsync(project, CancellationToken.None);
-            await RecoverAfterCompletionAsync(project, work.Binding.ProposalId, cancellation);
+            await recovery.RecoverAfterCompletionAsync(project, work.Binding.ProposalId, cancellation);
             return JobOutcome.Success;
         }
         catch (DomainException error)
         {
             return JobOutcome.Failure(error.Error);
-        }
-    }
-
-    /// <summary>
-    /// The recheck is already stored, so a refused recovery must not fail it. The refusal stays visible: the recovery
-    /// readback keeps its decision and the next recovery call repeats the refusal.
-    /// </summary>
-    private async Task RecoverAfterCompletionAsync(ProjectId project, string proposalId, CancellationToken cancellation)
-    {
-        try
-        {
-            _ = await recovery.RecoverAsync(project, proposalId, cancellation);
-        }
-        catch (DomainException)
-        {
         }
     }
 

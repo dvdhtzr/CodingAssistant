@@ -19,6 +19,15 @@ internal sealed class EfRepairRecoveryStore(IDbContextFactory<AppDbContext> cont
 
     private sealed record LineageCycle(JobId Id, string ChildRunId);
 
+    public async Task<string?> OriginProposalAsync(ProjectId project, string childRunId, CancellationToken cancellation)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        var jobs = await context.Jobs.AsNoTracking()
+            .Where(j => j.ProjectId == project && j.Kind == RepairCycleHandler.JobKind)
+            .OrderBy(j => j.CreatedUtc).ThenBy(j => j.Id).ToListAsync(cancellation);
+        return jobs.Select(Read).FirstOrDefault(b => b.ChildRunId == childRunId)?.ProposalId;
+    }
+
     public async Task<RepairRecoveryHistory> HistoryAsync(ProjectId project, string proposalId, CancellationToken cancellation)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellation);
