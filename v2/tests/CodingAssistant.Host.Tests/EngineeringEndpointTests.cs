@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using CodingAssistant.Application.Engineering;
+using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -273,6 +274,15 @@ public sealed class EngineeringEndpointTests(TestHost host) : IClassFixture<Test
         {
             host.Chat.EngineerGate = null;
         }
+    }
+
+    [Fact]
+    public async Task Messages_for_an_unknown_project_are_not_returned()
+    {
+        using var client = host.CreateAuthenticatedClient();
+        var unknown = HexId.New();
+
+        await Refused(await client.GetAsync($"/api/projects/{unknown}/engineering-messages", Token), HttpStatusCode.NotFound, "NOT_FOUND");
     }
 
     [Fact]

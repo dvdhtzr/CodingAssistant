@@ -103,3 +103,8 @@ No red was produced for any of steps 1–3. The existing code satisfies them, an
 
 - `Resume_is_refused_while_the_run_is_still_running`: passes. Resume of a running run returns Conflict `RESUME_NOT_AVAILABLE`; the run then finishes Generated. The engineering endpoint tests pass (7 of 7).
 - Not written: the plan's "message read with an unknown project returns nothing" check. Unknown-project handling is an endpoint concern and is not covered here.
+
+## 13. Unknown-project check (2026-12-03)
+
+- `Messages_for_an_unknown_project_are_not_returned`: passes. An unknown project returns 404 `NOT_FOUND` from the engineering messages endpoint, so no messages leak. The engineering endpoint tests pass (8 of 8).
+- All six plan steps are now covered: steps 1 and 3 are new tests, steps 2 and 6 are new tests, and steps 4 and 5 are existing tests.
