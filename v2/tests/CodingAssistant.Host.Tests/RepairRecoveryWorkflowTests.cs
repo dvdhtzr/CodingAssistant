@@ -282,4 +282,138 @@ public sealed partial class VerificationScopeTests
             host.Chat.LeadRecheckReply = originalRecheck;
         }
     }
+
+    private static readonly string[] ProductiveExcerpts = ["<h1>Notes</h1>", "<body>", "<html>", "<!doctype html>"];
+
+    private static string FindingsJson(IReadOnlyList<string> excerpts) => JsonSerializer.Serialize(new
+    {
+        disposition = "ChangesRequested",
+        summary = "Static concerns about the notes entry page.",
+        findings = excerpts.Select(excerpt => new
+        {
+            severity = "Major",
+            category = "Correctness",
+            path = "index.html",
+            line = 1,
+            evidence = excerpt,
+            impact = "The page may not list saved notes.",
+            resolution = "Inspect the listing logic.",
+            verification = "Check rendering of a saved note.",
+        }),
+    });
+
+    private static string RepairReplyJson(string content) => JsonSerializer.Serialize(new
+    {
+        summary = "Repairs the cited construct of the notes entry page.",
+        files = new[] { new { path = "index.html", purpose = "Browser entry point", content } },
+        verificationNotes = new[] { "Open the page and confirm the listing." },
+    });
+
+    private static string AddressedVerdictsJson(string reviewId, int count) => JsonSerializer.Serialize(new
+    {
+        verdicts = Enumerable.Range(0, count).Select(index => new
+        {
+            reviewId,
+            findingIndex = index,
+            verdict = "Addressed",
+            rationale = "The cited construct was removed from the repaired file.",
+        }),
+    });
+
+    private async Task<LeadReviewView> LeadWithFindingsAsync(ProjectId project, string run, HttpClient client, string reply)
+    {
+        var original = host.Chat.LeadReply;
+        try
+        {
+            host.Chat.LeadReply = reply;
+            return await RunLeadAsync(project, run, client);
+        }
+        finally
+        {
+            host.Chat.LeadReply = original;
+        }
+    }
+
+    private async Task<RepairProposalView> ClassifyAllAsync(ProjectId project, HttpClient client, RepairProposalView proposal, int count)
+    {
+        var current = proposal;
+        for (var index = 0; index < count; index++)
+        {
+            var request = new ClassifyRepairFindingRequest(current.ProposalSha256, current.Revision, "index.html", index,
+                "ImplementationDefect", "Inspect the exact cited source construct.");
+            using var response = await client.PostAsJsonAsync(ProposalUrl(project) + "/" + current.Id + "/triage", request, Token);
+            response.EnsureSuccessStatusCode();
+            current = (await response.Content.ReadFromJsonAsync<RepairProposalView>(cancellationToken: Token))!;
+        }
+
+        return current;
+    }
+
+    [Fact]
+    public async Task Productive_repair_proceeds_through_four_cycles_and_recovery_stays_on_continue()
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        var jobs = host.Services.GetRequiredService<JobRunner>();
+        string[] engineerReplies =
+        [
+            "<!doctype html><html><body></body></html>",
+            "<!doctype html><html></html>",
+            "<!doctype html><p>Saved notes</p>",
+            "<p>Saved notes</p>",
+        ];
+
+        var originalEngineer = host.Chat.EngineerReply;
+        var originalLead = host.Chat.LeadReply;
+        var originalRecheck = host.Chat.LeadRecheckReply;
+        try
+        {
+            var lead = await LeadWithFindingsAsync(project, run, client, FindingsJson(ProductiveExcerpts));
+            var original = await ClassifyAllAsync(project, client,
+                await ProposeRepairAsync(project, client, new CreateRepairProposalRequest(null, lead.Id)), ProductiveExcerpts.Length);
+
+            var proposal = original;
+            var parentRun = run;
+            var remaining = ProductiveExcerpts;
+            for (var cycle = 0; cycle < engineerReplies.Length; cycle++)
+            {
+                host.Chat.EngineerReply = RepairReplyJson(engineerReplies[cycle]);
+                var admitted = await AdmitRepairAsync(project, client, RepairRequest(proposal, "index.html"));
+                var cycleId = admitted.GetProperty("id").GetString()!;
+                var childRun = admitted.GetProperty("runId").GetString()!;
+                Assert.Equal(parentRun, admitted.GetProperty("parentRunId").GetString());
+                var finished = await jobs.WaitAsync(JobId.Parse(cycleId), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+                Assert.True(finished.State == JobState.Succeeded, $"cycle {cycle} ended {finished.State}");
+
+                host.Chat.LeadRecheckReply = AddressedVerdictsJson(proposal.Snapshot.ReviewId, 1);
+                await RecheckToCompletionAsync(project, cycleId, client);
+
+                var history = await client.GetFromJsonAsync<JsonElement>(RecoveryUrl(project, original.Id), Token);
+                Assert.Equal(cycle + 1, history.GetProperty("outcomes").GetArrayLength());
+                Assert.Equal("Continue", history.GetProperty("decision").GetProperty("action").GetString());
+
+                if (cycle == engineerReplies.Length - 1)
+                {
+                    break;
+                }
+
+                remaining = remaining[1..];
+                var next = await LeadWithFindingsAsync(project, childRun, client, FindingsJson(remaining));
+                proposal = await ClassifyAllAsync(project, client,
+                    await ProposeRepairAsync(project, client, new CreateRepairProposalRequest(null, next.Id)), remaining.Length);
+                parentRun = childRun;
+            }
+
+            var final = await client.GetFromJsonAsync<JsonElement>(RecoveryUrl(project, original.Id), Token);
+            Assert.Equal(engineerReplies.Length, final.GetProperty("outcomes").GetArrayLength());
+            Assert.All(final.GetProperty("outcomes").EnumerateArray(), outcome => Assert.Equal("Progress", outcome.GetString()));
+            Assert.False(final.GetProperty("alternateStrategyUsed").GetBoolean());
+        }
+        finally
+        {
+            host.Chat.EngineerReply = originalEngineer;
+            host.Chat.LeadReply = originalLead;
+            host.Chat.LeadRecheckReply = originalRecheck;
+        }
+    }
 }
