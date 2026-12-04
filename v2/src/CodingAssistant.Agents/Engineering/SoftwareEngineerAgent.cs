@@ -44,9 +44,10 @@ public sealed class SoftwareEngineerAgent(AgentPipeline pipeline, IAtlasInspecto
             MaxConsultations = inspector.MaximumPerTask,
         };
         var policy = SoftwareEngineerContracts.Policy + (inspectionAllowed ? "\n" + SoftwareEngineerContracts.AtlasInspectionPolicy : "");
+        var messages = Messages(request, pipeline.ObservesInitialEngineer, out var manifest);
         return pipeline.RunAsync(contract, new AgentCall(request.ProjectId, AgentRole.SoftwareEngineer, AgentPurpose.SoftwareEngineer,
             request.Model, request.ReferenceId, Domain.Engineering.SourceFingerprints.OfAny(request.ExistingFiles), policy,
-            Messages(request)), cancellation);
+            messages) { ContextManifest = manifest }, cancellation);
     }
 
     private async Task<AgentVerdict<EngineeringResult>> EvaluateAsync(SoftwareEngineerRequest request, string text, int attempt,
@@ -94,18 +95,20 @@ public sealed class SoftwareEngineerAgent(AgentPipeline pipeline, IAtlasInspecto
     }
 
     /// <summary>v1's message sequence for an initial-generation task.</summary>
-    private static List<AgentMessage> Messages(SoftwareEngineerRequest request)
+    private static List<AgentMessage> Messages(SoftwareEngineerRequest request, bool observe, out AgentContextManifest? manifest)
     {
         var plan = request.Plan;
         var launchPreparation = new[] { "launch", "testing", "deploy", "verification" }
             .Any(term => request.WorkItem.Title.Contains(term, StringComparison.OrdinalIgnoreCase));
-        var remaining = launchPreparation ? 1600 : 14000;
+        var totalBudget = launchPreparation ? 1600 : 14000;
+        var perFileLimit = launchPreparation ? 600 : 12000;
+        var remaining = totalBudget;
         var priorFiles = request.ExistingFiles
             .OrderBy(file => file.Path.Equals("index.html", StringComparison.OrdinalIgnoreCase) ? 0 : 1)
             .ThenBy(file => file.Path, StringComparer.OrdinalIgnoreCase)
             .Select(file =>
             {
-                var length = Math.Min(file.Content.Length, Math.Min(remaining, launchPreparation ? 600 : 12000));
+                var length = Math.Min(file.Content.Length, Math.Min(remaining, perFileLimit));
                 remaining -= length;
                 return new
                 {
@@ -158,6 +161,23 @@ public sealed class SoftwareEngineerAgent(AgentPipeline pipeline, IAtlasInspecto
                 "index.html unless actually modifying it. Output valid JSON " +
                 "with summary, 1-3 complete files, and verificationNotes. " +
                 "Document any checks that must later be performed independently."));
+        }
+
+        manifest = null;
+        if (observe)
+        {
+            List<string> categories = ["Objective", "ApprovedSpecification", "ApprovedArchitecture", "ApprovedPlan",
+                "AssignedTask", "IntegrationRequirement", "PriorSource"];
+            if (launchPreparation)
+            {
+                categories.Add("LaunchPreparation");
+            }
+
+            manifest = new AgentContextManifest(plan.PlanSha256, plan.SpecificationSha256, plan.ArchitectureSha256,
+                launchPreparation, perFileLimit, totalBudget, categories,
+                [.. priorFiles.Select(f => new AgentSourceExcerpt(f.Sha256, f.originalLength, f.content.Length,
+                    f.complete ? "Complete" : f.content.Length == Math.Min(f.originalLength, perFileLimit)
+                        ? "PerFileLimit" : "TotalBudget"))]);
         }
 
         return messages;
