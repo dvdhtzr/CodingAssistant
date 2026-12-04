@@ -15,13 +15,19 @@ namespace CodingAssistant.Agents;
 /// identity plus the call's policy as instructions, and no tools. The lease is completed when the
 /// transport returns a usable answer; validating that answer is the caller's job.
 /// </summary>
-public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients, IModelCatalog catalog) : IAgentInvoker
+public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients, IModelCatalog catalog,
+    OperationalTrace? observer = null) : IAgentInvoker
 {
     public async Task<string> InvokeAsync(AgentCall call, CancellationToken cancellation)
     {
         AgentCapabilities.Require(call.Role, AgentCapability.SendMessage);
         await using var session = await gate.BeginAsync(
             new InferenceRequest(call.ProjectId, call.Role, call.ReferenceId, call.SourceSha256, call.Model), cancellation);
+
+        if (observer is not null && call.Trace is { } trace)
+        {
+            await observer.RecordAsync(call, trace, OperationalTraceStage.LeaseLinked, session.Lease.Id);
+        }
 
         using var client = clients.Create(call.Model, call.Purpose);
         var identity = AgentRoster.Get(call.Role);
