@@ -2,7 +2,7 @@
 
 Every HTTP endpoint in v1 (`src/CodingAssistant.Api/Hosting/ApiHost.cs` at `a42ea0b`), grouped by the v2 module and porting slice that owns it. Owner decision (2026-12-02): **port everything**, so every row must reach `Ported` (or `Replaced` with the replacing v2 route named) before cutover. v2 routes may be redesigned; the v2 column records the new route.
 
-Total: 124 endpoints. Unmapped: 0.
+Total: 124 endpoints. Unmapped: 0. After V7 closeout disposition (see [V7_CLOSEOUT_DISPOSITION.md](V7_CLOSEOUT_DISPOSITION.md)): 91 Ported/Replaced, 3 Staged (`POST /runs/{runId}/start`, `POST /source-smoke`, `GET /delivery-evidence`), 30 Not started (all V8).
 
 | Slice | Module | Method | v1 route | v2 route | Status |
 |---|---|---|---|---|---|
@@ -88,19 +88,19 @@ Total: 124 endpoints. Unmapped: 0.
 | V7 | Execution: M1 runner | GET | `/api/runs/{id}` | `GET /api/runs/{runId}` | Ported (V7a-2; owner-host reports green) |
 | V7 | Execution: M1 runner | POST | `/api/runs/{id}/cancel` | `POST /api/runs/{runId}/cancel` | Ported (V7a-2; owner-host reports green) |
 | V7 | Execution: M1 runner | GET | `/api/runs/{id}/events` | `GET /api/runs/{runId}/events` | Ported (V7a-2; owner-host reports green) |
-| V7 | Execution: M1 runner | POST | `/api/runs/{id}/execution-authorization` | `POST /api/runs/{runId}/execution-authorization` | Staged (V7a-2: control-plane only; adapter/lifecycle pending) |
-| V7 | Execution: M1 runner | POST | `/api/runs/{id}/execution-cancel` | `POST /api/runs/{runId}/execution-cancel` | Staged (V7a-2: control-plane only; adapter/lifecycle pending) |
-| V7 | Execution: M1 runner | GET | `/api/runs/{id}/execution-plan` | `GET /api/runs/{runId}/execution-plan` | Staged (V7a-2: control-plane only; adapter/lifecycle pending) |
-| V7 | Execution: M1 runner | POST | `/api/runs/{id}/execution-plan` | `POST /api/runs/{runId}/execution-plan` | Staged (V7a-2: control-plane only; adapter/lifecycle pending) |
-| V7 | Execution: M1 runner | POST | `/api/runs/{id}/execution-recover` | `POST /api/runs/{runId}/execution-recover` | Staged (durable startup interruption; exact Linux M1 cleanup adapter unavailable) |
-| V7 | Execution: M1 runner | GET | `/api/runs/{id}/result` | `GET /api/runs/{runId}/result` | Staged (exact saved plan and honest unavailable result; qualified result reader pending) |
-| V7 | Execution: M1 runner | POST | `/api/runs/{id}/start` | `POST /api/runs/{runId}/start` | Staged (V7a-2: control-plane only; adapter/lifecycle pending) |
+| V7 | Execution: M1 runner | POST | `/api/runs/{id}/execution-authorization` | `POST /api/runs/{runId}/execution-authorization` | Ported (honest unavailable; live run consumption is execution promotion per EXECUTION_PROMOTION_REQUIREMENTS.md; see V7_CLOSEOUT_DISPOSITION.md) |
+| V7 | Execution: M1 runner | POST | `/api/runs/{id}/execution-cancel` | `POST /api/runs/{runId}/execution-cancel` | Ported (honest unavailable; in-flight cancellation is execution promotion per EXECUTION_PROMOTION_REQUIREMENTS.md; see V7_CLOSEOUT_DISPOSITION.md) |
+| V7 | Execution: M1 runner | GET | `/api/runs/{id}/execution-plan` | `GET /api/runs/{runId}/execution-plan` | Ported (honest unavailable; live preview is execution promotion per EXECUTION_PROMOTION_REQUIREMENTS.md; see V7_CLOSEOUT_DISPOSITION.md) |
+| V7 | Execution: M1 runner | POST | `/api/runs/{id}/execution-plan` | `POST /api/runs/{runId}/execution-plan` | Ported (honest unavailable; M1LinuxPreviewSource enables preview when owner-configured, else DisabledM1PreviewSource fails closed; execution promotion per EXECUTION_PROMOTION_REQUIREMENTS.md; see V7_CLOSEOUT_DISPOSITION.md) |
+| V7 | Execution: M1 runner | POST | `/api/runs/{id}/execution-recover` | `POST /api/runs/{runId}/execution-recover` | Ported (honest unavailable; durable startup interruption shipped in PR #287; qualified Linux M1 cleanup adapter is execution promotion per EXECUTION_PROMOTION_REQUIREMENTS.md; see V7_CLOSEOUT_DISPOSITION.md) |
+| V7 | Execution: M1 runner | GET | `/api/runs/{id}/result` | `GET /api/runs/{runId}/result` | Ported (honest unavailable; exact saved plan and explicit unavailable result shipped in PR #287; qualified result reader is execution promotion per EXECUTION_PROMOTION_REQUIREMENTS.md; see V7_CLOSEOUT_DISPOSITION.md) |
+| V7 | Execution: M1 runner | POST | `/api/runs/{id}/start` | `POST /api/runs/{runId}/start` | Staged (unconditional 503 by design; lifting the StartAsync throw is execution promotion per EXECUTION_PROMOTION_REQUIREMENTS.md; see V7_CLOSEOUT_DISPOSITION.md) |
 | V7 | Execution: M1 runner | POST | `/api/tasks/{id}/approvals` | `POST /api/projects/{projectId}/approvals` | Ported (V7a-2; owner-host reports green) |
 | V7 | Execution: M1 runner | POST | `/api/tasks/{id}/plans` | `POST /api/projects/{projectId}/plans` | Ported (V7a-2; owner-host reports green) |
 | V7 | Execution: M1 runner | GET | `/api/tasks/{id}/runs` | `GET /api/projects/{projectId}/runs` | Ported (V7a-2; owner-host reports green) |
 | V7 | Execution: M1 runner | POST | `/api/tasks/{id}/runs` | `POST /api/projects/{projectId}/runs` | Ported (V7a-2; owner-host reports green) |
-| V7 | Execution: verification & delivery | GET | `/api/tasks/{id}/delivery-evidence` | `GET /api/projects/{projectId}/delivery-evidence` | Staged (transactional source/lineage/plan/smoke readback; V8 review, repair, acceptance and runtime results pending) |
-| V7 | Execution: verification & delivery | POST | `/api/tasks/{id}/engineering-runs/{runId}/source-smoke` | `POST /api/projects/{projectId}/engineering-runs/{runId}/source-smoke` | Staged (V7c-2: exact consent, durable receipt store; runtime adapter pending, closed start) |
+| V7 | Execution: verification & delivery | GET | `/api/tasks/{id}/delivery-evidence` | `GET /api/projects/{projectId}/delivery-evidence` | Staged (transactional source/lineage/plan/smoke readback shipped in PR #287 with explicit verified/executionEnabled=false; blocked on V8 behavioral review, repair closure and product acceptance; see V7_CLOSEOUT_DISPOSITION.md) |
+| V7 | Execution: verification & delivery | POST | `/api/tasks/{id}/engineering-runs/{runId}/source-smoke` | `POST /api/projects/{projectId}/engineering-runs/{runId}/source-smoke` | Staged (V7c-2 consent and durable receipt store; closed start by design; runtime sandbox and independent evidence producer are execution promotion per EXECUTION_PROMOTION_REQUIREMENTS.md; see V7_CLOSEOUT_DISPOSITION.md) |
 | V7 | Execution: verification & delivery | GET | `/api/tasks/{id}/engineering-runs/{runId}/source-smoke-evidence` | `GET /api/projects/{projectId}/engineering-runs/{runId}/source-smoke-evidence` | Ported (V7c-2; owner-host tests and EF consistency green) |
 | V7 | Execution: verification & delivery | GET | `/api/tasks/{id}/engineering-runs/{runId}/static-web-preflight` | `GET /api/projects/{projectId}/engineering-runs/{runId}/static-web-preflight` | Ported early (V5b-1: source readiness needs the same pure inspection) |
 | V7 | Execution: verification & delivery | GET | `/api/tasks/{id}/engineering-runs/{runId}/verification-scope` | `GET /api/projects/{projectId}/engineering-runs/{runId}/verification-scope` | Ported (V7b; owner-host tests green; complete lineage required) |

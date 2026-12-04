@@ -654,3 +654,35 @@ Twenty-six commits ahead of `main`, plus the pre-merge review fixes below. Merge
 - **Known gaps, carried to V2 completion step 3.** Repair progress counts `UnableToDetermine` as resolved and does not see new findings from the child run's review, so the "new grounded blocking concern" rule cannot fire outside the domain tests; a failed or interrupted cycle never gets a recheck and is reported as in flight indefinitely; `NarrowScope` paths are not checked with `SourceRules.IsSafePath`; a non-domain exception during recovery fails a review or recheck job whose result is already saved. The work-plan proposal records no inference lease, as planning does not. Scenario 9 is recorded MF-partial.
 - **Validation (local Windows, before commit).** Full solution: 1026 total / 1013 passed / 0 failed / 13 skipped (the skips are the opt-in native qualification tests). `dotnet format --verify-no-changes` exit 0, after fixing import order in four test files (two of them, `EngineeringEndpointTests` and `RepairRecoveryWorkflowTests`, already failed the check on this branch). `dotnet build` succeeded with 0 warnings. EF: no pending model changes. The two moved Technical Lead model tests fail when the endpoint is mutated back to the Interview default. Owner-host rerun still required.
 - **Parity.** Unchanged: 85 full / 26 staged / 13 not started. The new routes are v2 additions with no v1 row.
+
+## V2 completion step 2 — V7 closeout disposition (pending owner authorization)
+
+Closes V2 completion plan step 2 against a disposition artifact rather than a new slice, per
+owner direction recorded in the "V7 closeout — fixed scope, no further numbered sub-slices"
+section above: V7 closeout is accepted on verified deliverables and explicit disposition of
+blockers, not test count, and dependencies V7 cannot complete are reported to the owner by
+exact route rather than silently relabelled.
+
+- **Artifact:** [V7_CLOSEOUT_DISPOSITION.md](V7_CLOSEOUT_DISPOSITION.md). Walks each of the
+  nine staged V7 rows, names the single blocker per row (ExecPromo per
+  [EXECUTION_PROMOTION_REQUIREMENTS.md](../../docs/EXECUTION_PROMOTION_REQUIREMENTS.md) or
+  V8Review), and assigns one disposition.
+- **Six Honest-closed rows** (both execution-plan endpoints, execution-authorization,
+  execution-cancel, execution-recover, result): code is complete; the fail-closed response
+  is the specified behaviour; blocker is execution promotion, not a V7 gap. Reclassified in
+  [PARITY.md](PARITY.md) to `Ported (honest unavailable; <named blocker>)`.
+- **Two execution-promotion rows** (`POST /runs/{runId}/start`, `POST source-smoke`) and
+  **one V8 row** (`GET /delivery-evidence`) remain `Staged` with the named blocker in the
+  notes column. No reclassification.
+- **Code change:** none in this step. The Linux M1.12 preview adapter landed separately
+  under `27e5600e` and is referenced in the honest-closed dispositions; the start throw
+  stays. No `executionEnabled` flag is flipped anywhere.
+- **Parity after step 2:** 91 Ported/Replaced, 3 Staged, 30 Not started (all V8) = 124. The
+  AET-6 Scenario 9 MF-partial note and the V2 completion step 3 known-gaps list above are
+  unchanged.
+- **Validation required before merge:** `dotnet format --verify-no-changes`, full owner-host
+  Windows suite (expected totals unchanged by documentation-only change), and
+  `dotnet ef migrations has-pending-model-changes` reports no pending changes.
+- **V2 completion plan:** step 2 closes on this artifact once owner-host validation and
+  explicit merge authorization land. Step 3 (carried AET-6 gaps and V8 continuation) remains
+  active and unchanged.
