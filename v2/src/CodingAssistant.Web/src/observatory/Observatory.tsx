@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ApiError, getJson, projectPath } from '../shared/api';
 import { eventRun, leaseRun, operationalTrace, providerMetadata, contextManifest, roleState, roles, sourceWriteReceipt, visibleEvents, type SourceWriteReceipt, type ActivityEvent, type Filters, type Project } from './observation';
 import { useObservations, type ObservationSnapshot } from './useObservations';
+import { findInvocations, implementationPointer, invocationGroups } from './debugger';
 
 const defaults: Filters = { role: '', category: '', search: '', run: '' };
 const clock = (utc: string | null) => utc ? new Date(utc).toLocaleTimeString() : 'Unavailable';
@@ -46,6 +47,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [selected, setSelected] = useState<ActivityEvent | null>(null);
   const [width, setWidth] = useState(2);
   const [collapsed, setCollapsed] = useState(false);
+  const [view, setView] = useState<'live' | 'debugger'>('live');
   const display = frozen ?? live;
   const stale = display.status !== 'Live' || frozen !== null;
   const runIds = useMemo(() => {
@@ -70,7 +72,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const scopedLeases = filters.run ? display.leases.filter(l => leaseRun(l) === filters.run) : display.leases;
   return <>
     <div className="statusline">
-      <nav aria-label="Observatory views"><button aria-current="page">Live</button><button disabled>Debugger · AO2</button><button disabled>Workflow · AO5</button></nav>
+      <nav aria-label="Observatory views"><button aria-current={view === 'live' ? 'page' : undefined} onClick={() => setView('live')}>Live</button><button aria-current={view === 'debugger' ? 'page' : undefined} onClick={() => setView('debugger')}>Debugger</button><button disabled>Workflow · AO5</button></nav>
       <span role="status" className={live.status === 'Live' ? 'live' : 'warning'}>{projectId ? live.status : 'No project selected'}</span>
       <span>Last readback: {clock(live.checkedUtc)}</span>
       <button disabled={!projectId} onClick={() => { setFrozen(frozen ? null : live); setPage(0); }}>
@@ -78,6 +80,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       </button>
       <span>{frozen ? 'Presentation frozen; engine unaffected' : 'Presentation live'}</span>
     </div>
+    {view === 'live' && <>
     <section className="agent-strip" aria-label="Six-agent status">
       {roles.map(([role, name]) => {
         const active = scopedLeases.filter(l => l.role === role && l.state === 'Active');
@@ -106,7 +109,9 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       <button onClick={() => { setFilters(defaults); setPage(0); }}>Clear filters</button>
     </div>
     {filters.run && <p className="notice">Run filter uses explicit persisted references only. Unlinked project observations are excluded.</p>}
+    </>}
     <div className={'panes width-' + width + (collapsed ? ' collapsed' : '')}>
+      {view === 'debugger' ? <DebuggerPanel snapshot={display} selected={selected} onSelect={event => { setSelected(event); setCollapsed(false); }} /> :
       <section className="feed" aria-label="Durable activity feed">
         <div className="panel-header"><h2>Activity</h2><span>{matches.length} matching / {display.feed.events.length} retained in view</span></div>
         <div className="pagebar">
@@ -123,7 +128,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
             <strong>{operationalTrace(event)?.stage ?? event.label}</strong><small>{event.kind} · {event.origin}</small>
           </button>)}
         </div>
-      </section>
+      </section>}
       <section className="inspector" aria-label="Event inspector">
         <div className="panel-header"><h2>Inspector</h2><button onClick={() => setCollapsed(v => !v)}>{collapsed ? 'Expand' : 'Collapse'}</button></div>
         {!collapsed && <>
@@ -134,8 +139,61 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
     </div>
     <footer><span>Cursor #{display.feed.cursor} · {display.feed.evicted} older events outside client window</span>
       <span>{scopedLeases.filter(l => l.state === 'Active').length} active leases observed · latest 200 lease snapshot</span>
-      <span>Local Ollama · No raw protocol or streaming in AO1</span></footer>
+      <span>Local Ollama · Operational metadata only · No streaming</span></footer>
   </>;
+}
+
+function DebuggerPanel({ snapshot, selected, onSelect }: {
+  snapshot: ObservationSnapshot; selected: ActivityEvent | null; onSelect: (event: ActivityEvent) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [page, setPage] = useState(0);
+  const [mode, setMode] = useState<'tree' | 'chronological'>('tree');
+  const groups = useMemo(() => invocationGroups(snapshot.feed.events, snapshot.links), [snapshot.feed.events, snapshot.links]);
+  const matches = useMemo(() => findInvocations(groups, query), [groups, query]);
+  const limit = 25;
+  const maxPage = Math.max(0, Math.ceil(matches.length / limit) - 1);
+  const currentPage = Math.min(page, maxPage);
+  const shown = matches.slice(currentPage * limit, (currentPage + 1) * limit);
+  const [focusId, setFocusId] = useState<string | null>(null);
+  const chosenId = focusId ?? (selected && operationalTrace(selected) ? selected.referenceId : null);
+  const focus = shown.find(group => group.id === chosenId) ?? shown[0];
+  const stepButton = (event: ActivityEvent) => {
+    const trace = operationalTrace(event)!;
+    return <button className={'debug-step ' + (selected?.sequence === event.sequence ? 'chosen' : '')}
+      key={event.sequence} onClick={() => onSelect(event)}>
+      <span>#{event.sequence} · {trace.stage}</span><small>Attempt {trace.attempt} · {clock(event.createdUtc)}</small>
+    </button>;
+  };
+  return <section className="feed" aria-label="Agent debugger">
+    <div className="panel-header"><h2>Agent Debugger</h2><span>{matches.length} observed invocations</span></div>
+    <p className="notice">Current retained activity window only. Missing or evicted evidence is unknown. No protected content.</p>
+    <div className="pagebar">
+      <label>Search invocations <input value={query} onChange={e => { setQuery(e.target.value); setPage(0); setFocusId(null); }}
+        placeholder="Invocation, work, model, stage or lease" /></label>
+      <button aria-pressed={mode === 'tree'} onClick={() => setMode('tree')}>Invocation tree</button>
+      <button aria-pressed={mode === 'chronological'} onClick={() => setMode('chronological')}>Chronological</button>
+    </div>
+    <div className="pagebar">
+      <button disabled={currentPage === 0} onClick={() => setPage(n => Math.max(0, n - 1))}>Newer invocations</button>
+      <span>Page {currentPage + 1} / {maxPage + 1}</span>
+      <button disabled={currentPage === maxPage} onClick={() => setPage(n => n + 1)}>Older invocations</button>
+    </div>
+    <div className="scroll debug-tree">
+      {!shown.length && <p className="notice">No matching invocation observations in this window.</p>}
+      {shown.map(group => <div className="debug-group" key={group.id}>
+        <button className={'debug-invocation ' + (focus?.id === group.id ? 'chosen' : '')}
+          aria-expanded={focus?.id === group.id} onClick={() => { setFocusId(group.id); onSelect(group.steps[0].event); }}>
+          <strong>{group.id}</strong><span>{group.workReference ?? 'Work reference unavailable or conflicting'}</span>
+          <small>{group.outcome} · {group.steps.length} observed steps · #{group.firstSequence}–#{group.lastSequence}</small>
+        </button>
+        {focus?.id === group.id && (mode === 'tree' ? group.rounds.map(round => <details key={round.round} open>
+          <summary>{round.round === 0 ? 'Invocation lifecycle' : 'Round ' + round.round} · {round.steps.length} observations</summary>
+          {round.steps.map(step => stepButton(step.event))}
+        </details>) : group.steps.map(step => stepButton(step.event)))}
+      </div>)}
+    </div>
+  </section>;
 }
 
 function EventDetail({ event, snapshot, projectId }: { event: ActivityEvent; snapshot: ObservationSnapshot; projectId: string }) {
@@ -161,6 +219,11 @@ function EventDetail({ event, snapshot, projectId }: { event: ActivityEvent; sna
       ['Linked lease ID', trace.leaseId], ['Host message count', trace.hostMessageCount == null ? null : String(trace.hostMessageCount)]] : []),
   ];
   return <div className="details"><h3>{event.label}</h3><dl>{fields.map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value ?? 'Unavailable'}</dd></div>)}</dl>
+    {trace && implementationPointer(trace.stage) && <section aria-label="Implementation reference">
+      <h3>Current implementation reference</h3>
+      <p className="notice">{implementationPointer(trace.stage)}</p>
+      <p className="notice">Current code reference only; running build revision is not established.</p>
+    </section>}
     {trace && <><h3>Retained invocation observations</h3>
       <p className="notice">Only recorded stages in the current client window. Missing stages are unknown; this is not a complete trace or a commit receipt.</p>
       <ol>{related.slice(-100).map(e => {
