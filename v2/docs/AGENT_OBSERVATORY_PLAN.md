@@ -4,7 +4,7 @@
 **Date:** 2026-12-04.
 **Baseline inspected:** main at `27e5600ea6bb36950d15d64106dd06b666031f89`.
 **Plan authority:** this is the single Observatory scope, milestone sequence, and completion ledger. It does not supersede the approved V2 completion sequence, existing AET architecture, security policies, or execution gates. If they conflict, stop and obtain the owner's decision.
-**Active Observatory milestone:** AO2 (initial operational trace and exact source receipt regression passed; prepared request manifest/provider metadata regression passed; semantic context provenance regression passed; dedicated retained-window debugger regression passed; persistent history next; G1 pending).
+**Active Observatory milestone:** AO2 (initial operational trace and exact source receipt regression passed; prepared request manifest/provider metadata regression passed; semantic context provenance regression passed; dedicated retained-window debugger regression passed; persistent history authored; validation and G1 pending).
 **Owner:** CodingAssistant project owner.
 
 ## 1. Purpose and product boundaries
@@ -237,7 +237,7 @@ All ten criteria retained; owner signs off on any exception.
 | Milestone | Status | Evidence / blocker |
 |---|---|---|
 | AO1 | Complete — owner-local acceptance passed; integrated | PR #305 merged `d0a6d4d2abf0fdda7efba257fd7fd919e8c1faf0`. Combined-main runtime qualification separate. |
-| AO2 | In progress — initial operational trace and exact source receipt regression passed; transport metadata regression passed; semantic context provenance regression passed; retained-window debugger regression passed | Persistent history next; proposed [G1 ADR](AGENT_OBSERVATORY_G1_ADR.md) awaiting explicit approval. |
+| AO2 | In progress — initial operational trace and exact source receipt regression passed; transport metadata regression passed; semantic context provenance regression passed; retained-window debugger regression passed; persistent history authored | Owner-local validation; proposed [G1 ADR](AGENT_OBSERVATORY_G1_ADR.md) awaiting explicit approval. |
 | AO3 | Not started | AO2; G2 and real-model qualification required. |
 | AO4 | Not started | AO3; stable V8 operation inventory required. |
 | AO5 | Not started | AO4. |
@@ -245,7 +245,7 @@ All ten criteria retained; owner signs off on any exception.
 
 At every checkpoint append date, milestone, exact commit/PR, acceptance cases observed (distinguish scripted, actual provider, owner-host), commands/results, remaining gaps and next action. Keep this ledger authoritative for AO; existing SLICES/PARITY remain authoritative for V2. Do not assert product/endpoint parity from AO.
 
-**Next action:** implement persistent investigation readback beyond the retained client window; review the proposed G1 ADR for explicit approval. Continue AO2 until full section 8 exit; no protected content paths before G1, native tools or streaming before G2, automatic execution promotion or V2 cutover. Historical baseline and subsequent evidence follow.
+**Next action:** qualify persistent investigation readback on Windows, then complete durable run/task linkage and runtime acceptance; review the proposed G1 ADR for explicit approval. Continue AO2 until full section 8 exit; no protected content paths before G1, native tools or streaming before G2, automatic execution promotion or V2 cutover. Historical baseline and subsequent evidence follow.
 
 ### G0 integration checkpoint — 2026-12-04
 
@@ -416,3 +416,7 @@ Implementation/test checkpoint `0811344b1cfaaf0663de147a7f3ecabb3dadcb31`. Enabl
 ### AO2 debugger regression PASS — 2026-12-04
 
 Owner reported AO2_DEBUGGER_REGRESSION_PASS from the consolidated fail-fast validation script targeting `795857f019e82b8e0df6a03858818879da7b20a1`. All format/build/backend regression, EF consistency, npm install/audits, frontend unit/build and expanded browser checks reached the final gate; individual counts, timings and final printed HEAD were not included. No actual provider or durable-history qualification inferred. G1 remains unapproved. Next: persistent operational investigation readback beyond the client window.
+
+### AO2 persistent operational history checkpoint — 2026-12-04
+
+Implementation/test checkpoint `43d260c5aa6db4fc462857e750e6c227534878c4`. Existing EfActivityStore owns bounded read-only history queries; no new table, duplicate event store, migration or destructive retention. Two opt-in authenticated project-scoped GET routes list persisted initial SE invocation identities (25 default, maximum 50; optional lowercase hex ID prefix) ordered by last observed sequence and inspect one exact invocation (100 default, maximum 200 rows), with validated numeric cursors, fixed sequence watermark and project existence. SQL aggregates by persisted reference ID, filters through the watermark before grouping, uses existing project/sequence index and keyset pagination; read page payload bounded by existing activity cap. Fixed watermark excludes later inserts but is not a database snapshot across deletions; missing/evicted/removed evidence unknown. History tab explicitly requests pages independent of live/frozen presentation, validates identities and cursors, reuses shared inspector and metadata decoders, clears selection on new history query or project change; no new polling or writes. Prefix search only for server-side history; richer model/work/stage search remains client-window only. Historical work reference can still be unavailable outside lease cache; exact source receipt available when explicit lease evidence exists in the inspected page. One new Host test exercises actual SQLite store, feature-off/auth, project isolation, stable watermark with intervening insert, list/detail pagination and invalid input. One new frontend unit test checks identity/cursor validation, expanded browser fixture inspects old event absent from live fixture. Remote source review only, Windows compile/regression and large-history performance qualification required. Persistence across actual host restart and actual >10,000 event workload, durable exact run/task correlation, richer tool/validation receipts, full SE runtime fixture and provider/browser evidence, retention/quota/security/overhead qualification remain outstanding. Existing activity append-only authority preserved, no protected capture or G2, G1 unapproved, no merge. AO2 not complete.
