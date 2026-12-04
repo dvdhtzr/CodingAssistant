@@ -47,6 +47,11 @@ api.MapPlanningEndpoints();
 api.MapDelegationEndpoints();
 api.MapWorkPlanEndpoints();
 api.MapEngineeringEndpoints();
+if (options.ObservatoryEnabled)
+{
+    api.MapObservatorySourceWrites();
+}
+
 api.MapLeadReviewEndpoints();
 api.MapQaReviewEndpoints();
 api.MapRepairProposalEndpoints();
