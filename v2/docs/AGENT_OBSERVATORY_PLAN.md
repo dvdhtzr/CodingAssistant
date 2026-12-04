@@ -4,7 +4,7 @@
 **Date:** 2026-12-04.
 **Baseline inspected:** main at `27e5600ea6bb36950d15d64106dd06b666031f89`.
 **Plan authority:** this is the single Observatory scope, milestone sequence, and completion ledger. It does not supersede the approved V2 completion sequence, existing AET architecture, security policies, or execution gates. If they conflict, stop and obtain the owner's decision.
-**Active Observatory milestone:** AO2 (initial operational SE trace authored; owner-local validation and G1 decision pending).
+**Active Observatory milestone:** AO2 (initial operational SE trace regression passed; authoritative source correlation next; G1 pending).
 **Owner:** CodingAssistant project owner.
 
 ## 1. Purpose and product boundaries
@@ -237,7 +237,7 @@ All ten criteria retained; owner signs off on any exception.
 | Milestone | Status | Evidence / blocker |
 |---|---|---|
 | AO1 | Complete — owner-local acceptance passed; integrated | PR #305 merged `d0a6d4d2abf0fdda7efba257fd7fd919e8c1faf0`. Combined-main runtime qualification separate. |
-| AO2 | In progress — initial operational SE invocation/round/lease and pipeline observations authored | Owner-local validation; proposed [G1 ADR](AGENT_OBSERVATORY_G1_ADR.md) awaiting explicit approval. |
+| AO2 | In progress — initial operational SE invocation/round/lease and pipeline observations regression passed | Source correlation next; proposed [G1 ADR](AGENT_OBSERVATORY_G1_ADR.md) awaiting explicit approval. |
 | AO3 | Not started | AO2; G2 and real-model qualification required. |
 | AO4 | Not started | AO3; stable V8 operation inventory required. |
 | AO5 | Not started | AO4. |
@@ -245,7 +245,7 @@ All ten criteria retained; owner signs off on any exception.
 
 At every checkpoint append date, milestone, exact commit/PR, acceptance cases observed (distinguish scripted, actual provider, owner-host), commands/results, remaining gaps and next action. Keep this ledger authoritative for AO; existing SLICES/PARITY remain authoritative for V2. Do not assert product/endpoint parity from AO.
 
-**Next action:** validate the initial AO2 Operational SE slice on Windows and review the proposed G1 ADR for explicit approval. Continue AO2 until full section 8 exit; no protected content paths before G1, native tools or streaming before G2, automatic execution promotion or V2 cutover. Historical baseline and subsequent evidence follow.
+**Next action:** implement explicit authoritative source persistence correlation for the initial SE operation and review the proposed G1 ADR for explicit approval. Continue AO2 until full section 8 exit; no protected content paths before G1, native tools or streaming before G2, automatic execution promotion or V2 cutover. Historical baseline and subsequent evidence follow.
 
 ### G0 integration checkpoint — 2026-12-04
 
@@ -368,3 +368,7 @@ Owner reported that format and build passed at `ea922142c58b174b447686ca12a211c6
 ### AO2 regression: existing V8 recovery fixture ordering — 2026-12-04
 
 Owner reported exact checkpoint `3f30c93c04fdd1ffb11f9ecbf59bfa2a63e4d425` full regression: 1,052 total, 1,037 passed, 14 skipped, one Host failure; Domain and all other assemblies passed. EF/frontend not reached. Diagnostic excerpt identifies VerificationScopeTests.Recovery_after_no_progress_starts_one_child_lead_review_and_then_the_child_proposal, INVALID_STATE from AlternateRepairPreparer.PrepareAsync line 33 (existing child review neither Running nor Reviewed), called at test line 256. The existing recheck handler automatically prepares a child review before returning; three fixtures assigned the recheck-shaped response to the ordinary LeadReply property instead of LeadRecheckReply, and the failing fixture changed LeadReply only after the recheck. This is a concrete fixture race consistent with the observed failure, not proof of the exact rejected child response from this log. Test-only correction `1d41877db06ef0a73539e3f05f14a968ee1a3ead` sets separate correct reply channels before the recheck, restores both afterwards, and waits for child job success in the two formerly early-returning tests. No production review guard, authorization, observer or execution changes. Main checked unchanged at AO1 merge before edit. Owner-local targeted recovery workflow and full regression required; prior AO1 intermittent Host failure remains unidentified. No merge or G1 enablement.
+
+### AO2 initial operational regression PASS — 2026-12-04
+
+Owner supplied verified HEAD `8c777fa2ae2a8f565aea8cca6d15e038442325ab`, RECOVERY_WORKFLOW_REGRESSION_PASS (142/142, 32.075 s), and AO2_INITIAL_OPERATIONAL_REGRESSION_PASS. Format passed; build succeeded in 7.7 s; all seven backend assemblies passed (1,052 total, 1,038 passed, 14 explained skips, zero failed, 43.896 s). EF build succeeded, no pending changes. Locked npm install and production/full audits reported zero vulnerabilities; frontend unit tests 7/7, TypeScript/Vite build and browser fixture 1/1 passed. npm reported blocked esbuild postinstall under existing allowScripts policy; build succeeded without relaxing it. Rollup removed two third-party SignalR PURE annotations; nonblocking. The fixture race correction is supported by targeted and full regression, not proof of absence of all timing faults. This is initial operational regression, not actual SE browser acceptance, AO2 performance qualification or full AO2 completion. No G1 authorization. Next: authoritative source persistence correlation.
