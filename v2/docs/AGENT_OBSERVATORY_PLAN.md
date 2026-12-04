@@ -4,7 +4,7 @@
 **Date:** 2026-12-04.
 **Baseline inspected:** main at `27e5600ea6bb36950d15d64106dd06b666031f89`.
 **Plan authority:** this is the single Observatory scope, milestone sequence, and completion ledger. It does not supersede the approved V2 completion sequence, existing AET architecture, security policies, or execution gates. If they conflict, stop and obtain the owner's decision.
-**Active Observatory milestone:** AO2 (initial operational SE trace regression passed; authoritative source correlation next; G1 pending).
+**Active Observatory milestone:** AO2 (initial operational SE trace regression passed; source receipt readback authored; local qualification and G1 pending).
 **Owner:** CodingAssistant project owner.
 
 ## 1. Purpose and product boundaries
@@ -237,7 +237,7 @@ All ten criteria retained; owner signs off on any exception.
 | Milestone | Status | Evidence / blocker |
 |---|---|---|
 | AO1 | Complete — owner-local acceptance passed; integrated | PR #305 merged `d0a6d4d2abf0fdda7efba257fd7fd919e8c1faf0`. Combined-main runtime qualification separate. |
-| AO2 | In progress — initial operational SE invocation/round/lease and pipeline observations regression passed | Source correlation next; proposed [G1 ADR](AGENT_OBSERVATORY_G1_ADR.md) awaiting explicit approval. |
+| AO2 | In progress — initial operational trace regression passed; exact source receipt readback authored | Owner-local qualification; proposed [G1 ADR](AGENT_OBSERVATORY_G1_ADR.md) awaiting explicit approval. |
 | AO3 | Not started | AO2; G2 and real-model qualification required. |
 | AO4 | Not started | AO3; stable V8 operation inventory required. |
 | AO5 | Not started | AO4. |
@@ -245,7 +245,7 @@ All ten criteria retained; owner signs off on any exception.
 
 At every checkpoint append date, milestone, exact commit/PR, acceptance cases observed (distinguish scripted, actual provider, owner-host), commands/results, remaining gaps and next action. Keep this ledger authoritative for AO; existing SLICES/PARITY remain authoritative for V2. Do not assert product/endpoint parity from AO.
 
-**Next action:** implement explicit authoritative source persistence correlation for the initial SE operation and review the proposed G1 ADR for explicit approval. Continue AO2 until full section 8 exit; no protected content paths before G1, native tools or streaming before G2, automatic execution promotion or V2 cutover. Historical baseline and subsequent evidence follow.
+**Next action:** qualify the exact source receipt readback on Windows; then continue operational SE trace and review the proposed G1 ADR for explicit approval. Continue AO2 until full section 8 exit; no protected content paths before G1, native tools or streaming before G2, automatic execution promotion or V2 cutover. Historical baseline and subsequent evidence follow.
 
 ### G0 integration checkpoint — 2026-12-04
 
@@ -372,3 +372,7 @@ Owner reported exact checkpoint `3f30c93c04fdd1ffb11f9ecbf59bfa2a63e4d425` full 
 ### AO2 initial operational regression PASS — 2026-12-04
 
 Owner supplied verified HEAD `8c777fa2ae2a8f565aea8cca6d15e038442325ab`, RECOVERY_WORKFLOW_REGRESSION_PASS (142/142, 32.075 s), and AO2_INITIAL_OPERATIONAL_REGRESSION_PASS. Format passed; build succeeded in 7.7 s; all seven backend assemblies passed (1,052 total, 1,038 passed, 14 explained skips, zero failed, 43.896 s). EF build succeeded, no pending changes. Locked npm install and production/full audits reported zero vulnerabilities; frontend unit tests 7/7, TypeScript/Vite build and browser fixture 1/1 passed. npm reported blocked esbuild postinstall under existing allowScripts policy; build succeeded without relaxing it. Rollup removed two third-party SignalR PURE annotations; nonblocking. The fixture race correction is supported by targeted and full regression, not proof of absence of all timing faults. This is initial operational regression, not actual SE browser acceptance, AO2 performance qualification or full AO2 completion. No G1 authorization. Next: authoritative source persistence correlation.
+
+### AO2 authoritative source receipt readback — 2026-12-04
+
+Test-first checkpoint `e75bc2afe2f50516723a3822e306648774c92a8c`; implementation/test checkpoint `712cdb5c1141159a457859803431ace7c1871075`. Add an opt-in, authenticated GET /api/projects/{projectId}/observatory/source-writes/{leaseId} that reads a single exact project-scoped existing engineering source-write/provenance pair with the inference owner's single accepted SE lease query, in one read transaction. It requires equal run, approved plan, before/after source hashes, model and exact work reference; validates digest/response/change hashes. No new writes, tables, historical synthesis, verification or execution authorization. Missing or unproven provenance is unavailable, not evidence of rejection or successful save. Source write sequence is a durable record identity, not a Git commit hash or proof of full lineage/independent verification. Returns bounded IDs and hashes, not file content. Existing source persistence remains authoritative. Inspector performs explicit user-requested readback of a round's unique recorded lease or directly selected SE lease, independent of frozen feed, no added polling. Project/lease change resets and aborts readback; validated DTO discards extra payload fields. One new Host case checks real SQLite receipt, disabled route, auth, cross-project, unknown/unproven leases; one new frontend unit case and extension to existing browser fixture test cover exact IDs, non-verified status, no content, explicit GET and project switch. Source reviewed remotely, not compiled/executed; owner-local format/build/full regression/EF and frontend validation required. No G1 approval; no protected capture, G2, new dependencies, migration or changes to engineering admission/persistence behavior. Actual model-free end-to-end SE trace with consultation/correction/source save, real provider metadata, actual context manifest, dedicated debugger, persistent history/retention and quantitative AO2 gates remain outstanding. No AO2 merge.
