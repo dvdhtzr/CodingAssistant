@@ -14,11 +14,11 @@ internal sealed class EfObservatorySourceWriteReader(IDbContextFactory<AppDbCont
         await using var context = await contexts.CreateDbContextAsync(cancellation);
         context.ChangeTracker.QueryTrackingBehavior = QueryTrackingBehavior.NoTracking;
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
-        var row = await (from proof in context.EngineeringSourceProvenance
-                         join run in context.EngineeringRuns on proof.RunId equals run.Id
-                         join write in context.EngineeringSourceWrites on proof.LeaseId equals write.LeaseId
-                         where run.ProjectId == project && proof.LeaseId == leaseId && write.RunId == run.Id
-                         select new { Proof = proof, Run = run, Write = write }).SingleOrDefaultAsync(cancellation);
+        var row = await (from provenance in context.EngineeringSourceProvenance
+                         join run in context.EngineeringRuns on provenance.RunId equals run.Id
+                         join sourceWrite in context.EngineeringSourceWrites on provenance.LeaseId equals sourceWrite.LeaseId
+                         where run.ProjectId == project && provenance.LeaseId == leaseId && sourceWrite.RunId == run.Id
+                         select new { Proof = provenance, Run = run, Write = sourceWrite }).SingleOrDefaultAsync(cancellation);
         if (row is null)
         {
             return null;
