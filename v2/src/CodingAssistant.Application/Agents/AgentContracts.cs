@@ -46,7 +46,14 @@ public sealed record AgentCall(
     string ReferenceId,
     string? SourceSha256,
     string Policy,
-    IReadOnlyList<AgentMessage> Messages);
+    IReadOnlyList<AgentMessage> Messages)
+{
+    /// <summary>Optional host-owned metadata correlation; never sent to the model.</summary>
+    public AgentTraceContext? Trace { get; init; }
+}
+
+/// <summary>Logical invocation and distinct round/correction attempt ordinals.</summary>
+public sealed record AgentTraceContext(string InvocationId, int Round, int Attempt);
 
 /// <summary>
 /// Sends one <see cref="AgentCall"/> through the inference gate (capacity, lease, activity) to the
