@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ApiError, getJson, projectPath } from '../shared/api';
-import { eventRun, leaseRun, operationalTrace, roleState, roles, sourceWriteReceipt, visibleEvents, type SourceWriteReceipt, type ActivityEvent, type Filters, type Project } from './observation';
+import { eventRun, leaseRun, operationalTrace, providerMetadata, roleState, roles, sourceWriteReceipt, visibleEvents, type SourceWriteReceipt, type ActivityEvent, type Filters, type Project } from './observation';
 import { useObservations, type ObservationSnapshot } from './useObservations';
 
 const defaults: Filters = { role: '', category: '', search: '', run: '' };
@@ -140,6 +140,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
 
 function EventDetail({ event, snapshot, projectId }: { event: ActivityEvent; snapshot: ObservationSnapshot; projectId: string }) {
   const trace = operationalTrace(event);
+  const provider = providerMetadata(event);
   const leaseId = trace?.leaseId ?? (event.referenceType === 'OllamaRequest' ? event.referenceId : null);
   const lease = leaseId ? snapshot.links.get(leaseId) : undefined;
   const related = trace ? snapshot.feed.events.filter(e => e.referenceId === event.referenceId && operationalTrace(e)) : [];
@@ -166,6 +167,20 @@ function EventDetail({ event, snapshot, projectId }: { event: ActivityEvent; sna
         return <li key={e.sequence}>#{e.sequence} · Round {fact.round} · Attempt {fact.attempt} · {fact.stage}</li>;
       })}</ol>
       {related.length > 100 && <p>Showing the latest 100 invocation observations.</p>}</>}
+    {provider && <section aria-label="Local provider metadata">
+      <h3>Actual prepared Ollama request</h3>
+      <p className="notice">Metadata from the serialized conversation. Delivery is unknown for a failed or cancelled request. Character counts are not token counts.</p>
+      <ol>{provider.messages.map((message, index) => <li key={index}>{message.role} · {message.characters} characters</li>)}</ol>
+      <dl>{[
+        ['Request bytes (UTF-8)', String(provider.requestBytes)], ['Transport outcome', provider.outcome],
+        ['HTTP status', provider.httpStatus], ['done', provider.completion?.done],
+        ['done_reason', provider.completion?.doneReason], ['prompt_eval_count', provider.completion?.promptEvalCount],
+        ['eval_count', provider.completion?.evalCount], ['total_duration (ns)', provider.completion?.totalDuration],
+        ['load_duration (ns)', provider.completion?.loadDuration], ['prompt_eval_duration (ns)', provider.completion?.promptEvalDuration],
+        ['eval_duration (ns)', provider.completion?.evalDuration],
+      ].map(([name, value]) => <div key={String(name)}><dt>{name}</dt><dd>{value == null ? 'Unavailable' : String(value)}</dd></div>)}</dl>
+      <p className="notice">Provider-reported metadata; unknown stop reasons are classified as other. Transport outcome is not contract validation.</p>
+    </section>}
     {receiptLease && <SourceReceipt key={projectId + ':' + receiptLease} projectId={projectId} leaseId={receiptLease} />}
     <p className="notice">Transport acceptance is not contract validation, source persistence or independent verification. Raw payload and protected content are not displayed.</p></div>;
 }
