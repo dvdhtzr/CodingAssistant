@@ -4,7 +4,7 @@
 **Date:** 2026-12-04.
 **Baseline inspected:** main at `27e5600ea6bb36950d15d64106dd06b666031f89`.
 **Plan authority:** this is the single Observatory scope, milestone sequence, and completion ledger. It does not supersede the approved V2 completion sequence, existing AET architecture, security policies, or execution gates. If they conflict, stop and obtain the owner's decision.
-**Active Observatory milestone:** AO1 (authorized G0 frontend exception; local acceptance pending).
+**Active Observatory milestone:** AO1 (authorized G0 frontend exception; quantitative qualification passed, final actual-provider browser correlation and closeout review pending).
 **Owner:** CodingAssistant project owner.
 
 ## 1. Purpose and product boundaries
@@ -236,7 +236,7 @@ All ten criteria retained; owner signs off on any exception.
 
 | Milestone | Status | Evidence / blocker |
 |---|---|---|
-| AO1 | In progress — implementation checkpoint, owner-local validation pending | G0; V2 sequence and concurrent work coordination. |
+| AO1 | In progress — all five quantitative budgets passed; final actual-provider browser correlation and closeout review pending | G0; V2 sequence and concurrent work coordination. |
 | AO2 | Not started | AO1; G1 required for content inspection. |
 | AO3 | Not started | AO2; G2 and real-model qualification required. |
 | AO4 | Not started | AO3; stable V8 operation inventory required. |
@@ -305,3 +305,19 @@ Owner follow-up build at `c095a9422807d96552af8cd636b0b7c35de2c434` exposed CS01
 Owner's actual Kestrel/SQLite/SignalR/Chromium run on `b217db50bf9e20dfa2922c629779af24fa08d965` produced a report: 100 visibility samples p95 24 ms, max 29 ms (limit 1000); exact 1000-event reconnect 82.099 ms (limit 5000); first 100 on 10k project 43.695 ms (limit 2000); 20 filter actions p95 14.054 ms (limit 500); independent windows true. Overhead failed: disabled median 419.3455 ms, enabled 677.8417 ms, +258.4962 ms (61.64%), permitted 100 ms. Overall failed. No threshold relaxation.
 
 Source inspection identifies a plausible cost amplifier: each hint drives three authenticated queries including leases/model metadata even for unrelated job transitions, and dirty hints immediately repeat. Corrected the client to a fixed 150 ms minimum between readback starts, with no trailing-debounce starvation; immediate initial readback and bounded reconnect behavior preserved. Provider events invalidate lease metadata; leases/models are also reconciled every five seconds and on subscription recovery. No durable event discarded or producer/authentication changes. Benchmark correction: both databases now receive matching 100-event, 1000-event and 10k project preloads, avoiding a mismatched storage baseline; same five paired 20-job workloads, same thresholds, report browser read request counts, wait for final durable cursor and Live outside workload timing before next pair. These changes are source-level, not yet measured. Other acceptance gaps unchanged. No merge or later milestone.
+
+### AO1 owner-local quantitative acceptance PASS — 2026-12-04
+
+Owner verified exact detached commit `d09b796228a2676905756d16c0996e3d43507d31` in dedicated Observatory worktree. `Test-Ao1Acceptance.ps1` completed successfully: format clean; .NET solution build 1.5 s; locked npm install 174 packages, both audits zero reported vulnerabilities; TypeScript/Vite production build 508 ms (non-fatal existing dependency annotation and blocked esbuild postinstall warnings; no bypass); pure tests 6/6; fixture browser regression 1/1 (5.458 s); owner-local real Kestrel/SQLite/SignalR/browser qualification 1/1 (32.567 s total). Marker `AO1_OPERATIONAL_QUANTITATIVE_PASS`; report passed=true and all five gates true.
+
+| Metric | Measured | Budget |
+| --- | ---: | ---: |
+| Commit-to-visible, 100 events p95 / max | 143 / 147 ms | p95 <=1000 ms |
+| Reconnect 1000 exact retained events | 227.3568 ms | <=5000 ms |
+| First 100 rows, 10k project | 43.8176 ms | <=2000 ms |
+| 20 filter actions p95 | 9.2143 ms | <=500 ms |
+| Paired model-free 20-job workload added median | 49.7391 ms | <=100 ms (greater of 5% and 100 ms) |
+
+Disabled five-run median 410.9857 ms (range 383.3555–446.8949); enabled median 460.7248 ms (range 398.3404–500.4418); added 12.10%, passes absolute floor. Matched preload true; browser readback requests 4,3,5,4,7 per enabled workload (includes final reconciliation outside workload timing). Independent windows true; exact retained IDs/order after reconnect asserted by qualification. Compared with earlier failed run, added median declined 80.76%; because the preload methodology also changed, do not attribute the entire difference solely to coalescing.
+
+All numerical AO1 budgets are qualified on this owner-local model-free run. Full earlier backend suite and EF consistency recorded separately, not rerun by this focused harness. Actual Product Owner API lifecycle previously passed; screenshot documented live initial workspace but actual provider event/lease identity in rendered browser still requires explicit confirmation under final optimized build. Full role coverage, later capture/native/streaming and general failure-mode/retention qualification not inferred. Next bounded action: final full solution regression and EF check, owner-local actual provider browser correlation (compare both exact persisted sequences and lease reference, refresh and second-window/close behavior), then review AO1 exit and shared-file integration against parallel work. Do not mark AO1 complete until exit evidence is recorded or owner explicitly decides disposition. No runtime edits, no merge or later milestone.
