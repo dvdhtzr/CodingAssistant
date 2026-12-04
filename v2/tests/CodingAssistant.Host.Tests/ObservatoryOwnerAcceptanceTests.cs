@@ -66,7 +66,6 @@ public sealed class ObservatoryOwnerAcceptanceTests
         start.ArgumentList.Add(report);
         using var process = Process.Start(start) ?? throw new InvalidOperationException("Node failed to start.");
         var stderr = process.StandardError.ReadToEndAsync(token);
-        var completed = false;
         try
         {
             while (await process.StandardOutput.ReadLineAsync(token) is { } line)
@@ -81,7 +80,6 @@ public sealed class ObservatoryOwnerAcceptanceTests
             var diagnostics = await stderr;
             Assert.True(process.ExitCode == 0, diagnostics);
             Assert.True(File.Exists(report), "Browser measurement report is missing.");
-            completed = true;
         }
         finally
         {
@@ -91,8 +89,6 @@ public sealed class ObservatoryOwnerAcceptanceTests
                 await process.WaitForExitAsync(CancellationToken.None);
             }
         }
-
-        Assert.True(completed);
     }
 
     private static async Task<object> Dispatch(JsonElement request, QualificationHost on, QualificationHost off,

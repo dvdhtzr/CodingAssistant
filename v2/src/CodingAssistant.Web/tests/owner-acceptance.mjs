@@ -16,7 +16,7 @@ async function command(action, extra = {}) {
 }
 
 const percentile = (samples, q) => [...samples].sort((a, b) => a - b)[Math.ceil(samples.length * q) - 1];
-const median = values => percentile(values, 0.5);
+const median = values => percentile(values, 0.5); // five samples per condition
 const result = { classification: 'MODEL_FREE_REAL_HOST_BROWSER_FIXTURE', limits: {
   liveP95Ms: 1000, catchupMs: 5000, first100Ms: 2000, interactionP95Ms: 500,
   overheadPercent: 5, overheadFloorMs: 100,
@@ -69,6 +69,21 @@ try {
   console.error('AO1 live visibility p95: ' + result.live.p95Ms + ' ms');
   await cursor(sequences.at(-1));
   assert.deepEqual(await ids(), [...sequences].reverse());
+
+  // A separate window/context must observe the same persisted history, without sharing
+  // browser session or presentation state. Close it before timing the reconnect.
+  const second = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
+  try {
+    const window2 = await second.newPage();
+    await window2.goto(base + '/observatory');
+    await window2.getByText('Live', { exact: true }).and(window2.getByRole('status')).waitFor({ timeout: 20_000 });
+    assert.deepEqual(await window2.locator('.event-seq').evaluateAll(rows => rows.map(row => Number(row.textContent.slice(1)))), [...sequences].reverse());
+    await window2.getByRole('button', { name: 'Pause display' }).click();
+    assert.equal(await page.getByRole('button', { name: 'Pause display' }).count(), 1);
+  } finally {
+    await second.close();
+  }
+  result.secondWindowIndependent = true;
 
   // Cut all browser networking, observe stale state, then fill the same project while offline.
   await context.setOffline(true);

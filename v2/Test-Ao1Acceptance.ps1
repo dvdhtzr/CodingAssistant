@@ -37,6 +37,9 @@ $prior = @{}
 try {
     Push-Location $web
     try {
+        Invoke-Checked npm.cmd @('ci')
+        Invoke-Checked npm.cmd @('audit', '--omit=dev')
+        Invoke-Checked npm.cmd @('audit')
         Invoke-Checked npm.cmd @('run', 'build')
         Invoke-Checked npm.cmd @('test')
         Invoke-Checked npm.cmd @('run', 'test:browser')
