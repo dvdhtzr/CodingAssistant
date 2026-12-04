@@ -54,6 +54,8 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
     private static readonly HashSet<ErrorCode> RetryableTransport =
         [ErrorCode.ModelOutputRejected, ErrorCode.ModelOutputTruncated, ErrorCode.ModelThinkingOnly];
 
+    internal bool ObservesInitialEngineer => observer is not null;
+
     public async Task<T> RunAsync<T>(AgentContract<T> contract, AgentCall call, CancellationToken cancellation)
     {
         // Only initial-generation SE is in AO2's first operational slice. Draft and repair
@@ -64,6 +66,15 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
             : null;
         var messages = call.Messages.ToList();
         var consultations = 0;
+        var manifest = trace is null ? null : call.ContextManifest;
+        void AppendCategory(string category)
+        {
+            if (manifest is not null)
+            {
+                manifest = manifest with { Categories = [.. manifest.Categories, category] };
+            }
+        }
+
         Task RecordAsync(OperationalTraceStage stage) => trace is null || observer is null
             ? Task.CompletedTask
             : observer.RecordAsync(call, trace, stage);
@@ -78,7 +89,7 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
                     trace = trace with { Round = trace.Round + 1, Attempt = attempt };
                 }
 
-                var roundCall = call with { Messages = [.. messages], Trace = trace };
+                var roundCall = call with { Messages = [.. messages], Trace = trace, ContextManifest = manifest };
                 if (trace is not null && observer is not null)
                 {
                     await observer.RecordAsync(roundCall, trace, OperationalTraceStage.RoundStarted);
@@ -101,6 +112,7 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
                     }
 
                     messages.Add(new AgentMessage(AgentSpeaker.User, recovery));
+                    AppendCategory("TransportCorrection");
                     await RecordAsync(OperationalTraceStage.CorrectionAppended);
                     continue;
                 }
@@ -113,6 +125,7 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
                     case AgentVerdict<T>.Retry retry:
                         LogRejected(contract.Name, attempt, "validation", ErrorCode.ModelOutputRejected.Code);
                         messages.Add(new AgentMessage(AgentSpeaker.User, retry.Correction));
+                        AppendCategory("ContractCorrection");
                         await RecordAsync(OperationalTraceStage.CorrectionAppended);
                         break;
                     case AgentVerdict<T>.Consult consult:
@@ -122,6 +135,7 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
                         }
 
                         messages.Add(new AgentMessage(AgentSpeaker.User, consult.HostResult));
+                        AppendCategory("AtlasConsultation");
                         await RecordAsync(OperationalTraceStage.ConsultationAppended);
                         attempt--; // A consultation is not a failed attempt.
                         break;
