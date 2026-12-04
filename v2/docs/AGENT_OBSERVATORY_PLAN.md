@@ -4,7 +4,7 @@
 **Date:** 2026-12-04.
 **Baseline inspected:** main at `27e5600ea6bb36950d15d64106dd06b666031f89`.
 **Plan authority:** this is the single Observatory scope, milestone sequence, and completion ledger. It does not supersede the approved V2 completion sequence, existing AET architecture, security policies, or execution gates. If they conflict, stop and obtain the owner's decision.
-**Active Observatory milestone:** AO2 (initial operational trace and exact source receipt regression passed; transmitted context and provider metadata next; G1 pending).
+**Active Observatory milestone:** AO2 (initial operational trace and exact source receipt regression passed; prepared request manifest/provider metadata authored; local validation and G1 pending).
 **Owner:** CodingAssistant project owner.
 
 ## 1. Purpose and product boundaries
@@ -237,7 +237,7 @@ All ten criteria retained; owner signs off on any exception.
 | Milestone | Status | Evidence / blocker |
 |---|---|---|
 | AO1 | Complete — owner-local acceptance passed; integrated | PR #305 merged `d0a6d4d2abf0fdda7efba257fd7fd919e8c1faf0`. Combined-main runtime qualification separate. |
-| AO2 | In progress — initial operational trace and exact source receipt regression passed | Context and provider metadata next; proposed [G1 ADR](AGENT_OBSERVATORY_G1_ADR.md) awaiting explicit approval. |
+| AO2 | In progress — initial operational trace and exact source receipt regression passed; transport metadata authored | Owner-local validation; proposed [G1 ADR](AGENT_OBSERVATORY_G1_ADR.md) awaiting explicit approval. |
 | AO3 | Not started | AO2; G2 and real-model qualification required. |
 | AO4 | Not started | AO3; stable V8 operation inventory required. |
 | AO5 | Not started | AO4. |
@@ -245,7 +245,7 @@ All ten criteria retained; owner signs off on any exception.
 
 At every checkpoint append date, milestone, exact commit/PR, acceptance cases observed (distinguish scripted, actual provider, owner-host), commands/results, remaining gaps and next action. Keep this ledger authoritative for AO; existing SLICES/PARITY remain authoritative for V2. Do not assert product/endpoint parity from AO.
 
-**Next action:** implement operational transmitted context manifest and provider metadata; review the proposed G1 ADR for explicit approval. Continue AO2 until full section 8 exit; no protected content paths before G1, native tools or streaming before G2, automatic execution promotion or V2 cutover. Historical baseline and subsequent evidence follow.
+**Next action:** qualify operational request manifest/provider metadata on Windows, then continue context provenance and debugger work; review the proposed G1 ADR for explicit approval. Continue AO2 until full section 8 exit; no protected content paths before G1, native tools or streaming before G2, automatic execution promotion or V2 cutover. Historical baseline and subsequent evidence follow.
 
 ### G0 integration checkpoint — 2026-12-04
 
@@ -384,3 +384,7 @@ Owner verified detached HEAD `e55dcb789c99c0299b70b219a6386dee61a1372a`. Formatt
 ### AO2 exact source receipt regression PASS — 2026-12-04
 
 Owner supplied exact verified detached HEAD `55be42fd3fed798b5079d3a313c3eee21affdb9a` and AO2_SOURCE_RECEIPT_REGRESSION_PASS. Format passed; build succeeded in 6.9 s; all seven backend assemblies passed (1,053 total, 1,039 passed, 14 explained skips, zero failed, 46.613 s). EF no pending model changes. Locked npm install, both audits zero reported vulnerabilities, frontend unit 8/8, TypeScript/Vite build, expanded browser fixture 1/1 passed. Existing esbuild blocked postinstall and third-party PURE annotation warnings nonblocking; no policy relaxation. Existing source provenance readback and isolation tests qualified; full actual SE trace and performance gates remain. G1 pending. Next: operational transmitted context and provider metadata.
+
+### AO2 actual prepared request manifest and provider metadata — 2026-12-04
+
+Implementation/test checkpoint `04116827cbaa63d36bf58e3d8ce782c8b10feefc`. For the existing opted-in initial SE invocation only, AgentInvoker attaches a per-call callback to the concrete OllamaChatClient and links the resulting ProviderObserved activity to the same invocation, round/attempt and admitted lease. The actual serialized nonstreaming conversation (including framework-added system instructions) supplies ordered role/UTF-16 character counts and UTF-8 request body byte count. No message text, body, response, thinking, credentials or arbitrary provider strings persisted. The existing transport records HTTP status and allowlisted host outcome on response success/rejection, HTTP error, request failure or cancellation; delivery unknown for unsuccessful requests, no provider observation for pre-serialization refusal or alternate test clients. Nullable provider-native done, done_reason, prompt_eval_count, eval_count and nanosecond durations are decoded with type/range validation; unknown reasons mapped to other, malformed/missing fields unavailable, zero distinct from null. Hardened existing rejection summary against arbitrary stop text and malformed numeric fields, without changing answer acceptance policy. Observer exceptions cannot replace transport result; observation time/saturation and possible missing events still require qualification. Existing activity kind, schemaVersion 1 optional provider field and payload cap retained; no migrations, new dependencies, provider options, native tools or streaming. UI shows only validated metadata and explicit transport vs validation distinction. Two new model-free AgentInvoker theory cases exercise real serialization through injected HTTP handler and compare manifest to request, success/truncation, exact lease, safe reason, nullable metrics and absence of content; one frontend parser case and extension to Chromium fixture. No actual Ollama invocation or local compilation performed by remote assistant. This is a prepared-wire manifest, not yet the complete semantic context-selection manifest (source/item categories, included/omitted/truncated segments, provenance, reasons and source pointers pending). Dedicated debugger, history, full SE model-free and actual-provider acceptance, retention and quantitative checks remain. Owner-local qualification at exact new HEAD required. G1 still unapproved; no protected capture, no merge, no change to engineering authority.
