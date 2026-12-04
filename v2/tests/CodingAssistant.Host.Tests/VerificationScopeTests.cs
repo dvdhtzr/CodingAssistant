@@ -1,4 +1,4 @@
-using System.IO.Compression;
+﻿using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
@@ -749,5 +749,38 @@ public sealed partial class VerificationScopeTests(TestHost host) : IClassFixtur
             }, Token), HttpStatusCode.ServiceUnavailable, "EXECUTION_UNAVAILABLE");
         var rows = await client.GetFromJsonAsync<JsonElement>(EvidenceUrl(project, run), Token);
         Assert.Empty(rows.EnumerateArray());
+    }
+
+    [Fact]
+    public async Task Write_with_wrong_before_source_cannot_produce_lineage_digest()
+    {
+        var (project, run, _) = await SeedAsync();
+        await using (var context = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token))
+        {
+            await context.EngineeringSourceWrites.Where(w => w.RunId == run)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(w => w.BeforeSourceSha256, new string('0', 64)), Token);
+        }
+
+        using var client = host.CreateAuthenticatedClient();
+        var scope = await client.GetFromJsonAsync<JsonElement>(Url(project, run), Token);
+        Assert.Equal("BLOCKED", Field(scope, "status"));
+        Assert.Contains(scope.GetProperty("blockers").EnumerateArray(), b => b.GetString() == "SOURCE_LINEAGE_INCOMPLETE");
+        Assert.Equal(JsonValueKind.Null, scope.GetProperty("reviewBindingSha256").ValueKind);
+    }
+
+    [Fact]
+    public async Task Write_without_provenance_record_cannot_produce_lineage_digest()
+    {
+        var (project, run, _) = await SeedAsync();
+        await using (var context = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token))
+        {
+            await context.EngineeringSourceProvenance.Where(p => p.RunId == run).ExecuteDeleteAsync(Token);
+        }
+
+        using var client = host.CreateAuthenticatedClient();
+        var scope = await client.GetFromJsonAsync<JsonElement>(Url(project, run), Token);
+        Assert.Equal("BLOCKED", Field(scope, "status"));
+        Assert.Contains(scope.GetProperty("blockers").EnumerateArray(), b => b.GetString() == "SOURCE_LINEAGE_INCOMPLETE");
+        Assert.Equal(JsonValueKind.Null, scope.GetProperty("reviewBindingSha256").ValueKind);
     }
 }

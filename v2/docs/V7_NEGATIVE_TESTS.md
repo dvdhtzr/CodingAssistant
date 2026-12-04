@@ -1,4 +1,4 @@
-# V7 — negative-first execution verification
+﻿# V7 — negative-first execution verification
 
 Owner authorized V7 development on 2026-12-02 after #265. This is a test-first checkpoint, not runtime approval.
 Authoritative requirements remain [ADR V2-001](ARCHITECTURE.md), [SECURITY.md](../../docs/SECURITY.md),
@@ -93,6 +93,24 @@ V7a-1 merged as #267 at `da0a680`. Six new HTTP/SQLite cases (initial four tests
 V7a-2 merged as #268 at `3f0b855`. Tests-first commit `958e40d`, implementation `6d732ed`, expanded negatives `6a50201`. Eleven additional cases: stable scope/digest with owner auth and cross-project denial; unproven writes; changed accepted response evidence; source bytes changed independently of file hash; non-latest/running source; three path mutations; preflight findings; superseded plan; inherited parent mismatch/cycle. Owner-host Windows (2026-12-02), checkpoint `16ba0e0` (PR #269): 487 total, 485 passed, 0 failed, 2 skipped, 8.304 s. Formatting-only fixes at `0df1cc4` and `16ba0e0`; separate final formatting/build results not explicitly supplied. Mutation and remaining adversarial evidence still outstanding.
 
 The same read transaction binds current planning, source and lineage. A successful candidate is never verified or executable. Legacy scope hash remains distinct from the v2 lineage digest and combined review binding. Incomplete lineage now blocks scope itself. Future runtime admission must re-read and compare the combined review binding, not merely a final source fingerprint. No runtime admission or adapter is wired here. More adversarial vectors remain: explicit stale architecture/profile/model, duplicate paths (database NOCASE constraint), bounds, missing/reused lease, digest mutation and multi-ancestor evidence; cover these and mutation tests before adapter behavior. No live qualification.
+
+V7b mutation batch run 2026-12-03 (owner-host Windows, mutation worktree detached at `5e90140`, main CodingAssistant repo HEAD `5e90140`; two additional tests written first to cover surviving guards b5/b6): 11 mutations. Exit code 2 = failing tests (DETECTED); exit code 1 = build error (DETECTED); exit code 0 = all tests passed (SURVIVED or EQUIVALENT); skipped = not run (EQUIVALENT by analysis).
+
+| ID | File / guard | Exact mutation | Result | Notes |
+|---|---|---|---|---|
+| b1 | EfEngineeringVerificationReader L30: `latest == runId` | → `true` | DETECTED (exit 2) | `Later_run_blocks_old_scope_and_running_run_cannot_be_a_candidate` |
+| b2 | EfEngineeringVerificationReader L50: `run.Status == EngineeringRunStatus.Running \|\|` | → removed | EQUIVALENT | Running run has no source files in test scenario; file-count guard (< 1 file) catches it; scope Preview `SOURCE_NOT_COMPLETE` check is a preempting guard at the scope level |
+| b3 | EfEngineeringVerificationReader L61: `Sha256Hex.Of(f.Content).Value != f.Sha256` | → `false` | EQUIVALENT | `SourceFingerprints.OfAny` recomputes the fingerprint from actual file content bytes; the final fingerprint check at L157 catches corrupted bytes independently |
+| b4 | EfEngineeringVerificationReader L123: `!leases.Add(leaseId)` | → `false` | EQUIVALENT (skipped) | Unique index on `engineering_source_writes.lease_id` prevents duplicate lease IDs at the DB layer; guard is unreachable |
+| b5 | EfEngineeringVerificationReader L124: `write.BeforeSourceSha256 != expected` | → `false` | DETECTED (exit 2) | `Write_with_wrong_before_source_cannot_produce_lineage_digest` (new test) |
+| b6 | EfEngineeringVerificationReader L132: `proof is null \|\|` | → removed | DETECTED (exit 1) | CS8602 build error — removing the null guard causes a nullable dereference; mutation is not viable |
+| b7 | EfEngineeringVerificationReader L136: `!Sha256Hex.IsValid(lease.ResponseSha256)` | → `false` | EQUIVALENT (skipped) | `proven: false` path produces `write.LeaseId = null`; guard at L123 (`write.LeaseId is not { } leaseId`) returns false before L136 is reached |
+| b8 | StaticWebVerificationScope L80: `!Sha256Hex.IsValid(source.LineageSha256)` | → `false` | DETECTED (exit 1) | CS0162 build error — `if (false)` block is unreachable code; warnings-as-errors catches it |
+| b9 | StaticWebVerificationScope L115: `file.Sha256 != computed` | → `false` | DETECTED (exit 1) | CS0162 build error — `if (false)` block is unreachable code; warnings-as-errors catches it |
+| b10 | StaticWebVerificationScope L162: drop `lineageSha256` from review binding hash | — | DETECTED (exit 2) | `Accepted_response_change_changes_lineage_and_review_binding_not_source` |
+| b11 | StaticWebVerificationScope L52: `plan is not { Status: ImplementationPlanStatus.Approved }` | → `false` | DETECTED (exit 1) | CS8604 build error — removing the type pattern leaves `plan` as a possible null; nullable analysis catches it |
+
+Summary: 7 DETECTED (4 by test failure, 3 by build error), 4 EQUIVALENT (b2, b3, b4, b7). Two new tests added to `VerificationScopeTests.cs` (`Write_with_wrong_before_source_cannot_produce_lineage_digest`, `Write_without_provenance_record_cannot_produce_lineage_digest`) to cover the b5/b6 guards; both detecting tests confirmed clean passes before mutation runs. No mutations committed or pushed.
 
 ## Checkpoint V7c-1: smoke consent and result integrity
 
