@@ -4,7 +4,7 @@
 **Date:** 2026-12-04.
 **Baseline inspected:** main at `27e5600ea6bb36950d15d64106dd06b666031f89`.
 **Plan authority:** this is the single Observatory scope, milestone sequence, and completion ledger. It does not supersede the approved V2 completion sequence, existing AET architecture, security policies, or execution gates. If they conflict, stop and obtain the owner's decision.
-**Active Observatory milestone:** AO2 (initial operational trace and exact source receipt regression passed; prepared request manifest/provider metadata regression passed; semantic context provenance authored; validation and G1 pending).
+**Active Observatory milestone:** AO2 (initial operational trace and exact source receipt regression passed; prepared request manifest/provider metadata regression passed; semantic context provenance regression passed; debugger next; G1 pending).
 **Owner:** CodingAssistant project owner.
 
 ## 1. Purpose and product boundaries
@@ -237,7 +237,7 @@ All ten criteria retained; owner signs off on any exception.
 | Milestone | Status | Evidence / blocker |
 |---|---|---|
 | AO1 | Complete — owner-local acceptance passed; integrated | PR #305 merged `d0a6d4d2abf0fdda7efba257fd7fd919e8c1faf0`. Combined-main runtime qualification separate. |
-| AO2 | In progress — initial operational trace and exact source receipt regression passed; transport metadata regression passed; semantic context provenance authored | Owner-local validation; proposed [G1 ADR](AGENT_OBSERVATORY_G1_ADR.md) awaiting explicit approval. |
+| AO2 | In progress — initial operational trace and exact source receipt regression passed; transport metadata regression passed; semantic context provenance regression passed | Dedicated debugger next; proposed [G1 ADR](AGENT_OBSERVATORY_G1_ADR.md) awaiting explicit approval. |
 | AO3 | Not started | AO2; G2 and real-model qualification required. |
 | AO4 | Not started | AO3; stable V8 operation inventory required. |
 | AO5 | Not started | AO4. |
@@ -245,7 +245,7 @@ All ten criteria retained; owner signs off on any exception.
 
 At every checkpoint append date, milestone, exact commit/PR, acceptance cases observed (distinguish scripted, actual provider, owner-host), commands/results, remaining gaps and next action. Keep this ledger authoritative for AO; existing SLICES/PARITY remain authoritative for V2. Do not assert product/endpoint parity from AO.
 
-**Next action:** qualify semantic context provenance on Windows, then continue dedicated debugger work; review the proposed G1 ADR for explicit approval. Continue AO2 until full section 8 exit; no protected content paths before G1, native tools or streaming before G2, automatic execution promotion or V2 cutover. Historical baseline and subsequent evidence follow.
+**Next action:** implement the dedicated operational debugger and persistent investigation readback; review the proposed G1 ADR for explicit approval. Continue AO2 until full section 8 exit; no protected content paths before G1, native tools or streaming before G2, automatic execution promotion or V2 cutover. Historical baseline and subsequent evidence follow.
 
 ### G0 integration checkpoint — 2026-12-04
 
@@ -404,3 +404,7 @@ Implementation/test checkpoint `e3eae70dc21ae83b33e86e126dfdf01ef7034727`. For o
 ### AO2 semantic context formatting correction — 2026-12-04
 
 Owner verified detached HEAD `7766acbc947bd7c8562dafe2549e2e2421e7b5cb`. Formatting failed at SoftwareEngineerAgent.cs line 50 on the inline context manifest initializer; build and subsequent validation commands were not reached. Commit `a1d9f63237c5692b3fc819110a9daa6a6cba7a80` expands the initializer to the established multiline style. No change to message selection, observation data, engineering authority or acceptance gates. Repeat consolidated owner-local qualification at the new exact head. G1 remains unapproved; AO2 open.
+
+### AO2 semantic context regression PASS — 2026-12-04
+
+Owner reported AO2_CONTEXT_MANIFEST_REGRESSION_PASS from the fail-fast validation script targeting `feb0f6b8125a94e4519279866213bd14c415585b`. Format/build/backend regression, EF consistency, locked install/audits, frontend unit/build and browser checks therefore reached the final gate. Individual counts/durations and final printed HEAD were not supplied; do not invent them. G1 remains unapproved. Next: dedicated operational debugger.
