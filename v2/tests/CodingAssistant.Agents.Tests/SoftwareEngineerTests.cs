@@ -91,6 +91,35 @@ public sealed class SoftwareEngineerTests
         Assert.Empty(activity.Events);
     }
 
+    [Fact]
+    public async Task Operational_trace_does_not_mark_a_terminal_rejection_as_accepted()
+    {
+        var (request, _) = Request();
+        var activity = new TraceActivity();
+        var observer = new OperationalTrace(activity, activity, TimeProvider.System, NullLogger<OperationalTrace>.Instance);
+        var invoker = new ScriptedInvoker("{\"summary\":\"invalid\"}", "{\"summary\":\"invalid\"}", "{\"summary\":\"invalid\"}");
+        var agent = new SoftwareEngineerAgent(new AgentPipeline(invoker, NullLogger<AgentPipeline>.Instance, observer),
+            new FakeInspector());
+
+        var error = await Assert.ThrowsAsync<DomainException>(() => agent.ImplementAsync(request, Token));
+
+        Assert.Equal(ErrorCode.ModelOutputRejected, error.Error);
+        Assert.Contains("InvocationStopped", activity.Events[^1].PayloadJson, StringComparison.Ordinal);
+        Assert.DoesNotContain(activity.Events, e => e.PayloadJson.Contains("CandidateAccepted", StringComparison.Ordinal));
+        Assert.Equal(3, invoker.Calls.Count);
+    }
+
+    [Fact]
+    public async Task Disabled_observer_keeps_original_call_contract()
+    {
+        var (request, _) = Request();
+        var invoker = new ScriptedInvoker(Valid);
+
+        await Agent(invoker).ImplementAsync(request, Token);
+
+        Assert.Null(Assert.Single(invoker.Calls).Trace);
+    }
+
     private sealed class TraceActivity : IActivityWriter, IActivityNotifier
     {
         public List<ActivityEvent> Events { get; } = [];
