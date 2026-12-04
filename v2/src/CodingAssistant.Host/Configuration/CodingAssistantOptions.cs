@@ -1,5 +1,6 @@
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Domain.Inference;
+using CodingAssistant.Infrastructure.Execution;
 
 namespace CodingAssistant.Host.Configuration;
 
@@ -31,6 +32,15 @@ public sealed class CodingAssistantOptions
 
     /// <summary>Concurrent local inference requests, 1 to 4.</summary>
     public int InferenceCapacity { get; set; } = 1;
+
+    /// <summary>
+    /// Optional Linux M1.12 rootless fixed-fixture adapter configuration.
+    /// When all six SHA-256 fields are present and valid, the adapter replaces
+    /// the disabled default and enables execution-plan preview and authorization.
+    /// Start and all other production gates remain closed until the owner separately
+    /// lifts them. Leave absent to keep the disabled default.
+    /// </summary>
+    public M1LinuxAdapterOptions? M1Linux { get; init; }
 
     /// <summary>The only address the control plane may bind: IPv4 loopback.</summary>
     public string BindUrl => $"http://127.0.0.1:{Port}";

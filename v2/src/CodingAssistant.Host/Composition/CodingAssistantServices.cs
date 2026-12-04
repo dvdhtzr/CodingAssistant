@@ -11,9 +11,11 @@ using CodingAssistant.Host.Activity;
 using CodingAssistant.Host.Configuration;
 using CodingAssistant.Host.Security;
 using CodingAssistant.Infrastructure;
+using CodingAssistant.Infrastructure.Execution;
 using CodingAssistant.Infrastructure.Persistence;
 using CodingAssistant.Infrastructure.Storage;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace CodingAssistant.Host.Composition;
 
@@ -49,6 +51,12 @@ public static class CodingAssistantServices
             new JobRunnerOptions());
         services.AddAgents();
         services.AddCodeAtlas();
+
+        if (options.M1Linux?.IsComplete() == true)
+        {
+            services.Replace(ServiceDescriptor.Singleton<IM1PreviewSource>(new M1LinuxPreviewSource(options.M1Linux)));
+        }
+
         services.AddHostedService<JobRunnerService>();
 
         services.AddSingleton<IActivityNotifier, SignalRActivityNotifier>();
