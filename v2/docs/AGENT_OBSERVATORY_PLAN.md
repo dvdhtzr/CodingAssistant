@@ -1,10 +1,10 @@
 # Agent Observatory — implementation plan
 
-**Status:** AO1 technically complete on the isolated Observatory branch; integration and AO2 progression await explicit owner authorization.
+**Status:** AO1 integrated with explicit owner authorization; AO2 operational tracing in progress; protected-content design awaits G1.
 **Date:** 2026-12-04.
 **Baseline inspected:** main at `27e5600ea6bb36950d15d64106dd06b666031f89`.
 **Plan authority:** this is the single Observatory scope, milestone sequence, and completion ledger. It does not supersede the approved V2 completion sequence, existing AET architecture, security policies, or execution gates. If they conflict, stop and obtain the owner's decision.
-**Active Observatory milestone:** AO1 technical closeout complete; integration authorization pending. AO2 not started.
+**Active Observatory milestone:** AO2 (initial operational SE trace authored; owner-local validation and G1 decision pending).
 **Owner:** CodingAssistant project owner.
 
 ## 1. Purpose and product boundaries
@@ -236,8 +236,8 @@ All ten criteria retained; owner signs off on any exception.
 
 | Milestone | Status | Evidence / blocker |
 |---|---|---|
-| AO1 | Technically complete — owner-local operational, quantitative, backend/EF and actual-provider browser correlation gates passed | PR #305 draft; integration and owner authorization pending. |
-| AO2 | Not started | AO1; G1 required for content inspection. |
+| AO1 | Complete — owner-local acceptance passed; integrated | PR #305 merged `d0a6d4d2abf0fdda7efba257fd7fd919e8c1faf0`. Combined-main runtime qualification separate. |
+| AO2 | In progress — initial operational SE invocation/round/lease and pipeline observations authored | Owner-local validation; proposed [G1 ADR](AGENT_OBSERVATORY_G1_ADR.md) awaiting explicit approval. |
 | AO3 | Not started | AO2; G2 and real-model qualification required. |
 | AO4 | Not started | AO3; stable V8 operation inventory required. |
 | AO5 | Not started | AO4. |
@@ -245,7 +245,7 @@ All ten criteria retained; owner signs off on any exception.
 
 At every checkpoint append date, milestone, exact commit/PR, acceptance cases observed (distinguish scripted, actual provider, owner-host), commands/results, remaining gaps and next action. Keep this ledger authoritative for AO; existing SLICES/PARITY remain authoritative for V2. Do not assert product/endpoint parity from AO.
 
-**Next action:** obtain owner confirmation of concurrent shared-file coordination and explicit AO1 integration authorization; recheck current main and PR state. AO2 requires separate progression authorization; G1 before protected content, G2 before native tools/streaming. No automatic execution promotion or V2 cutover. Historical baseline and subsequent evidence follow.
+**Next action:** validate the initial AO2 Operational SE slice on Windows and review the proposed G1 ADR for explicit approval. Continue AO2 until full section 8 exit; no protected content paths before G1, native tools or streaming before G2, automatic execution promotion or V2 cutover. Historical baseline and subsequent evidence follow.
 
 ### G0 integration checkpoint — 2026-12-04
 
@@ -345,3 +345,14 @@ Owner requested a script rather than manual identifier comparison. Validation-on
 - AO1 technical exit is satisfied on the isolated branch. Full role/operation trace coverage remains AO4 scope; explicit run correlation, latest-200 lease snapshot and temporary v2 launch link/manual DTO foundation are documented limitations. Existing V9 integration responsibility remains; no protected capture, native tools, streaming, execution enablement or V2 cutover authorized. Earlier transient Host failure did not recur but remains undiagnosed.
 - Integration inspection: current main `02c5f6611140647c19bc48bea409517bd7ca4f1b`, merge base `ead6fca245648b1e514c8a226f07a1b082d20cd8`; pre-closeout AO head 21 ahead/4 behind. The four main commits touch LeadReviewHandler.cs, RepairRecheckHandler.cs, WorkPlanGraph.cs and WorkPlanGraphTests.cs; none overlap the AO diff. GitHub reports #305 mergeable and draft; open PR search returned only #305. Since the optimized runtime checkpoint `d09b796228a2676905756d16c0996e3d43507d31`, only this roadmap and the owner-local live validation script changed. Unpushed work is not remotely observable. Recheck before any authorized integration; no merge/rebase or main mutation performed. No additional branch-local product regression indicated by this documentation-only closeout; integration validation against combined main remains separate.
 - Recommend owner-authorized integration of AO1, then separately authorized AO2 under section 8 and G1 requirements. AO2 not started; no gate relaxed. This is a documentation-only checkpoint.
+
+### AO1 integration / AO2 owner authorization — 2026-12-04
+
+Owner explicitly authorized merging #305 after current integration safety verification, updating this ledger, and proceeding with AO2 operational SE trace and G1 security design until owner-local validation or genuine authorization gate; explicit approval required before protected content. Verified exact qualified PR head `13e6a4637dbfcfd8b8ff4dc93f18f1645e804f34`, main `02c5f6611140647c19bc48bea409517bd7ca4f1b`, no changed-file overlap, only #305 open; rechecked main after removing draft status. Normal merge preserving both histories succeeded at `d0a6d4d2abf0fdda7efba257fd7fd919e8c1faf0`. Unpushed work remains unobservable; no rebase/force push or local worktree mutation. No manual CI trigger, combined-main regression not independently executed. New dedicated branch `feature/agent-observatory-ao2` from merge commit; original branch retained. Owner's AO2 authorization is bounded to Observatory work; no V8/V9 reorder, parity changes, capture enablement, native tools, streaming or execution promotion.
+
+### AO2 initial Operational SE vertical slice — 2026-12-04
+
+- Test-first checkpoint `ce1296b5d33e2c021382a01967b1a27b4771bcf5`; implementation/test checkpoint `6a23b18a8923bf508ceeb2b67033f081d85df3b5`. Scoped to initial-generation `software-engineer.implement` only. Explicit host-owned invocation UUID plus distinct round/attempt ordinals in AgentCall; optional OperationalTrace through existing Application activity writer/notifier. Records observed invocation/round start, exact admitted lease association, transport returned/rejected, correction/legacy consultation appended, candidate acceptance (not source commit), stopped/cancelled. No transport/prompt/retry/consultation/commit behavior or role capability change. No new schema or API; feature off by default, observer registered only when ObservatoryEnabled. Best-effort standalone observations do not participate in authoritative business transactions; write/hint failure is logged by ID/stage only and does not replace engineering outcomes. Each observation uses a one-second cancellation budget, not a hard real-time guarantee; latency, saturation and gap recovery still need measurement. No protected payload. Host-side message count is not provider usage or an exact transmitted context manifest.
+- Existing authenticated feed now recognizes only allowlisted versioned operational stage fields and displays exact invocation/round/attempt/lease association plus bounded retained invocation observations in the inspector; no raw payload display, no inferred trace completeness. UI remains read-only; dedicated Debugger view, explicit run/task/source commit correlation, actual context manifest, provider usage/stop details, detailed Atlas/validation outcomes, source pointers, searchable durable invocation history and independent optional retention remain outstanding. Current client window is not complete persistent history. No new frontend dependency.
+- Five added C# cases (consultation/correction/acceptance correlation, observer failure isolation, terminal rejection, disabled observer, exact admitted lease link) and one added frontend parser case authored. Not executed in this environment: .NET SDK absent, GitHub DNS prevents clone; remote source inspection only. Windows owner-local format/build/full regression/EF plus frontend typecheck/build/audits/unit/browser tests required; AO1 measured budgets not asserted for AO2. Follow with actual model-free SE host/browser fixture, real SE invocation and performance qualification per roadmap. Do not mark AO2 complete based on this initial slice. No new milestone suffix.
+- Proposed protected capture ADR at `v2/docs/AGENT_OBSERVATORY_G1_ADR.md` (commit `d5b8d2d497c884ad722db1006b154d39d49a7b52`): Windows CurrentUser DPAPI-protected key and AES-GCM encrypted sanitized payloads, owner-only per-project revision-bound consent and revocation, quotas/expiry, separate authorized content access, no plaintext fallback, no private thinking, negative canary/security tests. Pending explicit G1 approval; no protected store/endpoints/capture code implemented. G2 unapproved. Continue operational AO2 only after validation of current slice; no AO2 merge authorized.
