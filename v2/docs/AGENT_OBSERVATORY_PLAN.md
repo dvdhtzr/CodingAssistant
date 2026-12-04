@@ -4,7 +4,7 @@
 **Date:** 2026-12-04.
 **Baseline inspected:** main at `27e5600ea6bb36950d15d64106dd06b666031f89`.
 **Plan authority:** this is the single Observatory scope, milestone sequence, and completion ledger. It does not supersede the approved V2 completion sequence, existing AET architecture, security policies, or execution gates. If they conflict, stop and obtain the owner's decision.
-**Active Observatory milestone:** AO1 (authorized G0 frontend exception; quantitative qualification passed, final actual-provider browser correlation and closeout review pending).
+**Active Observatory milestone:** AO1 (authorized G0 frontend exception; quantitative and final backend qualification passed, exact actual-provider browser correlation and closeout review pending).
 **Owner:** CodingAssistant project owner.
 
 ## 1. Purpose and product boundaries
@@ -236,7 +236,7 @@ All ten criteria retained; owner signs off on any exception.
 
 | Milestone | Status | Evidence / blocker |
 |---|---|---|
-| AO1 | In progress — all five quantitative budgets passed; final actual-provider browser correlation and closeout review pending | G0; V2 sequence and concurrent work coordination. |
+| AO1 | In progress — all five quantitative budgets and final backend regression/EF passed; exact actual-provider browser correlation and closeout review pending | G0; V2 sequence and concurrent work coordination. |
 | AO2 | Not started | AO1; G1 required for content inspection. |
 | AO3 | Not started | AO2; G2 and real-model qualification required. |
 | AO4 | Not started | AO3; stable V8 operation inventory required. |
@@ -325,3 +325,11 @@ All numerical AO1 budgets are qualified on this owner-local model-free run. Full
 ### AO1 owner actual-provider browser observation — 2026-12-04
 
 Owner supplied rendered Observatory activity text for genuine ProductOwner inference: sequence #1 OllamaRequestStarted, HostObservation, displayed 2:42:19 PM; sequence #2 OllamaResponseAccepted, HostObservation, displayed 2:42:27 PM, label explicitly not source verification. Reverse chronological ordering and actor attribution confirmed in the rendered feed. This is actual provider browser evidence, distinct from model-free browser qualification. Exact matching lease/reference IDs in inspector versus terminal, final full solution test and migration outputs were not included in this report and remain unconfirmed. No inferred all-role coverage, no merge or subsequent milestone.
+
+### AO1 final owner-local backend qualification PASS — 2026-12-04
+
+- Owner reported initial full solution run at intended checkpoint `2aeb201564378240a0dcd2bffb37e410c78435f5`: 1,041 total, 1,026 passed, 1 failed (Host assembly), 14 skipped, 73.508 s. The failing test name/assertion was not supplied; cause remains undetermined. No runtime correction or acceptance threshold change was made. Isolated Host rerun on the verified checkout passed: 334 total, 326 passed, 0 failed, 8 skipped, 42.360 s.
+- Owner subsequently supplied explicit `AO1_FINAL_BACKEND_PASS` and exact detached HEAD `2aeb201564378240a0dcd2bffb37e410c78435f5` from the dedicated Observatory worktree. Final `dotnet test --solution CodingAssistant.slnx`: all seven assemblies passed; 1,041 total, 1,027 succeeded, 0 failed, 14 skipped, 46.933 s. The additional skip compared with the earlier 1,040-test baseline is the explicitly opt-in Observatory quantitative test, separately qualified on the unchanged implementation. The previous failure did not recur; no assertion about its root cause or absence of flakiness is made.
+- `dotnet ef migrations has-pending-model-changes --project src\\CodingAssistant.Infrastructure --startup-project src\\CodingAssistant.Infrastructure`: build succeeded, no changes since last migration. Earlier format/build/frontend and five quantitative gates remain applicable; the compare from `d09b796228a2676905756d16c0996e3d43507d31` to the verified HEAD changes only this roadmap.
+- Remote integration inspection before this qualification: main `02c5f6611140647c19bc48bea409517bd7ca4f1b`, merge base `ead6fca245648b1e514c8a226f07a1b082d20cd8`, Observatory 18 ahead/4 behind; no changed-file overlap in those main commits, PR #305 draft/unmerged. Recheck current state and coordinate unpushed work before any integration.
+- Remaining AO1 closeout: explicitly compare actual-provider event sequences and reference IDs in browser inspector with persisted API/lease evidence, confirm refresh and independent-window behavior as applicable, and review section 8 exit criteria with owner. Reuse existing evidence if available; no unnecessary repeated benchmark or provider run. No merge, AO2, G1, G2, or execution promotion authorized. This checkpoint is documentation only.
