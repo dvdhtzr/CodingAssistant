@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ApiError, getJson, projectPath } from '../shared/api';
-import { eventRun, leaseRun, operationalTrace, providerMetadata, roleState, roles, sourceWriteReceipt, visibleEvents, type SourceWriteReceipt, type ActivityEvent, type Filters, type Project } from './observation';
+import { eventRun, leaseRun, operationalTrace, providerMetadata, contextManifest, roleState, roles, sourceWriteReceipt, visibleEvents, type SourceWriteReceipt, type ActivityEvent, type Filters, type Project } from './observation';
 import { useObservations, type ObservationSnapshot } from './useObservations';
 
 const defaults: Filters = { role: '', category: '', search: '', run: '' };
@@ -141,6 +141,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
 function EventDetail({ event, snapshot, projectId }: { event: ActivityEvent; snapshot: ObservationSnapshot; projectId: string }) {
   const trace = operationalTrace(event);
   const provider = providerMetadata(event);
+  const context = contextManifest(event);
   const leaseId = trace?.leaseId ?? (event.referenceType === 'OllamaRequest' ? event.referenceId : null);
   const lease = leaseId ? snapshot.links.get(leaseId) : undefined;
   const related = trace ? snapshot.feed.events.filter(e => e.referenceId === event.referenceId && operationalTrace(e)) : [];
@@ -167,6 +168,21 @@ function EventDetail({ event, snapshot, projectId }: { event: ActivityEvent; sna
         return <li key={e.sequence}>#{e.sequence} · Round {fact.round} · Attempt {fact.attempt} · {fact.stage}</li>;
       })}</ol>
       {related.length > 100 && <p>Showing the latest 100 invocation observations.</p>}</>}
+    {context && <section aria-label="Semantic context manifest">
+      <h3>Host context selection</h3>
+      <p className="notice">Ordered host message categories before framework serialization. Source hashes identify saved files; paths and content are not captured. Character counts are not token counts.</p>
+      <ol>{context.categories.map((category, i) => <li key={i}>{category}</li>)}</ol>
+      <dl>{[
+        ['Plan SHA-256', context.planSha256], ['Specification SHA-256', context.specificationSha256],
+        ['Architecture SHA-256', context.architectureSha256], ['Selection profile', context.launchPreparation ? 'Launch preparation' : 'Standard implementation'],
+      ].map(([name, value]) => <div key={String(name)}><dt>{name}</dt><dd>{String(value)}</dd></div>)}</dl>
+      <p>Source budget: {context.totalBudget} characters total · {context.perFileLimit} per file</p>
+      <ol>{context.sourceFiles.map((file, i) => <li key={i}>
+        {file.includedCharacters === file.originalCharacters ? 'Included' : file.includedCharacters === 0 ? 'Content omitted' : 'Truncated'}
+        {' · ' + file.includedCharacters + ' / ' + file.originalCharacters + ' characters · ' + file.reason}
+        <p>{file.sha256}</p></li>)}</ol>
+      {context.sourceFiles.length === 0 && <p>No prior source files supplied.</p>}
+    </section>}
     {provider && <section aria-label="Local provider metadata">
       <h3>Actual prepared Ollama request</h3>
       <p className="notice">Metadata from the serialized conversation. Delivery is unknown for a failed or cancelled request. Character counts are not token counts.</p>
