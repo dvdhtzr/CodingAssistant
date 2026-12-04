@@ -1,10 +1,10 @@
 # Agent Observatory — implementation plan
 
-**Status:** owner-directed product scope, implementation pending explicit authorization. Documentation only.
+**Status:** AO1 technically complete on the isolated Observatory branch; integration and AO2 progression await explicit owner authorization.
 **Date:** 2026-12-04.
 **Baseline inspected:** main at `27e5600ea6bb36950d15d64106dd06b666031f89`.
 **Plan authority:** this is the single Observatory scope, milestone sequence, and completion ledger. It does not supersede the approved V2 completion sequence, existing AET architecture, security policies, or execution gates. If they conflict, stop and obtain the owner's decision.
-**Active Observatory milestone:** AO1 (authorized G0 frontend exception; quantitative and final backend qualification passed, exact actual-provider browser correlation and closeout review pending).
+**Active Observatory milestone:** AO1 technical closeout complete; integration authorization pending. AO2 not started.
 **Owner:** CodingAssistant project owner.
 
 ## 1. Purpose and product boundaries
@@ -236,7 +236,7 @@ All ten criteria retained; owner signs off on any exception.
 
 | Milestone | Status | Evidence / blocker |
 |---|---|---|
-| AO1 | In progress — all five quantitative budgets and final backend regression/EF passed; exact actual-provider browser correlation and closeout review pending | G0; V2 sequence and concurrent work coordination. |
+| AO1 | Technically complete — owner-local operational, quantitative, backend/EF and actual-provider browser correlation gates passed | PR #305 draft; integration and owner authorization pending. |
 | AO2 | Not started | AO1; G1 required for content inspection. |
 | AO3 | Not started | AO2; G2 and real-model qualification required. |
 | AO4 | Not started | AO3; stable V8 operation inventory required. |
@@ -245,7 +245,7 @@ All ten criteria retained; owner signs off on any exception.
 
 At every checkpoint append date, milestone, exact commit/PR, acceptance cases observed (distinguish scripted, actual provider, owner-host), commands/results, remaining gaps and next action. Keep this ledger authoritative for AO; existing SLICES/PARITY remain authoritative for V2. Do not assert product/endpoint parity from AO.
 
-**Next action:** review and explicitly authorize the documentation PR/merge, then separately agree G0 before starting AO1. No implementation, native tools, sensitive capture, execution, merge or cutover authorized by saving this plan. Baseline inspection was remote read-only; no application run, test, model qualification or verification of other local worktrees was performed for this document.
+**Next action:** obtain owner confirmation of concurrent shared-file coordination and explicit AO1 integration authorization; recheck current main and PR state. AO2 requires separate progression authorization; G1 before protected content, G2 before native tools/streaming. No automatic execution promotion or V2 cutover. Historical baseline and subsequent evidence follow.
 
 ### G0 integration checkpoint — 2026-12-04
 
@@ -337,3 +337,11 @@ Owner supplied rendered Observatory activity text for genuine ProductOwner infer
 ### AO1 actual-provider browser correlation automation — 2026-12-04
 
 Owner requested a script rather than manual identifier comparison. Validation-only commit `f7e50fb614ac633e38c0f147817f7d83c85333a3` adds opt-in `-VerifyBrowserCorrelation` to the existing isolated `Test-Ao1Live.ps1` script; existing interactive behavior remains the default. The script requests one actual Product Owner turn on the explicitly selected installed model, checks the exact persisted event pair and lease ID/state, then uses installed Playwright with real browser session bootstrap and no intercepted APIs to verify exact rendered sequence/kind/actor/reference/lease state, refresh integrity and independent browser context pause/close behavior. It uses a unique disposable data directory, loopback host and existing cleanup; no owner credential is passed to the browser automation. Owner-local run required; source reviewed remotely, not executed. No product runtime, C# tests, frontend build, budgets or authorization changes. On success it emits `AO1_ACTUAL_PROVIDER_BROWSER_CORRELATION_PASS`. Prior implementation qualification remains applicable; AO1 stays open pending this evidence and formal closeout. No merge or later milestone.
+
+### AO1 technical closeout — owner-local actual-provider browser correlation PASS — 2026-12-04
+
+- Owner supplied exact verified HEAD `38ce21d1c10d738bfb205d6ff0ddb82a191783f8` and marker `AO1_ACTUAL_PROVIDER_BROWSER_CORRELATION_PASS` from the opt-in isolated script. Actual local ProductOwner inference on qwen2.5-coder:14b: sequence 1 OllamaRequestStarted and sequence 2 OllamaResponseAccepted referenced the identical persisted lease ID; lease state ResponseAccepted, matching role/model; observed lease elapsed 8.450237 s. Browser inspector matched exact sequence, actor, event reference and persisted lease state on initial load, refresh and independent browser context; pause and closure of the second context did not affect the first. No private runtime IDs, paths, tokens or payloads copied to this ledger. Transport acceptance is not source verification.
+- Section 8 AO1 exit review: standalone workspace and optional launch link delivered under G0; actual runtime path and exact durable event identities qualified by the above run; independent contexts and refresh verified against actual provider records; exact 1,000-event reconnect and feature-off regression separately qualified by the model-free real-host/browser harness; role status honestly labels absence of active observed lease rather than inferring idle or completion; v1 not changed and all seven v2 backend assemblies passed (1,041 total, 1,027 passed, 14 explained skips, zero failed), EF no pending model changes. No existing UI redesign. All five measured budgets pass. Earlier manual actual browser observation and isolated workspace launch remain recorded. No claim of combined-main runtime qualification or comprehensive production workflow coverage.
+- AO1 technical exit is satisfied on the isolated branch. Full role/operation trace coverage remains AO4 scope; explicit run correlation, latest-200 lease snapshot and temporary v2 launch link/manual DTO foundation are documented limitations. Existing V9 integration responsibility remains; no protected capture, native tools, streaming, execution enablement or V2 cutover authorized. Earlier transient Host failure did not recur but remains undiagnosed.
+- Integration inspection: current main `02c5f6611140647c19bc48bea409517bd7ca4f1b`, merge base `ead6fca245648b1e514c8a226f07a1b082d20cd8`; pre-closeout AO head 21 ahead/4 behind. The four main commits touch LeadReviewHandler.cs, RepairRecheckHandler.cs, WorkPlanGraph.cs and WorkPlanGraphTests.cs; none overlap the AO diff. GitHub reports #305 mergeable and draft; open PR search returned only #305. Since the optimized runtime checkpoint `d09b796228a2676905756d16c0996e3d43507d31`, only this roadmap and the owner-local live validation script changed. Unpushed work is not remotely observable. Recheck before any authorized integration; no merge/rebase or main mutation performed. No additional branch-local product regression indicated by this documentation-only closeout; integration validation against combined main remains separate.
+- Recommend owner-authorized integration of AO1, then separately authorized AO2 under section 8 and G1 requirements. AO2 not started; no gate relaxed. This is a documentation-only checkpoint.
