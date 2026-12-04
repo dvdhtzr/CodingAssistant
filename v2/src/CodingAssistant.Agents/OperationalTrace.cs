@@ -1,4 +1,5 @@
 using System.Text.Json;
+using CodingAssistant.Agents.Ollama;
 using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Agents;
 using CodingAssistant.Domain.Activity;
@@ -12,6 +13,7 @@ public enum OperationalTraceStage
     InvocationStarted,
     RoundStarted,
     LeaseLinked,
+    ProviderObserved,
     TransportReturned,
     TransportRejected,
     CorrectionAppended,
@@ -28,7 +30,13 @@ public sealed partial class OperationalTrace(IActivityWriter activity, IActivity
     TimeProvider clock, ILogger<OperationalTrace> logger)
 {
     public async Task RecordAsync(AgentCall call, AgentTraceContext context, OperationalTraceStage stage,
-        string? leaseId = null)
+        string? leaseId = null) => RecordCoreAsync(call, context, stage, leaseId, null);
+
+    internal Task RecordProviderAsync(AgentCall call, AgentTraceContext context, string leaseId, OllamaRoundMetadata metadata) =>
+        RecordCoreAsync(call, context, OperationalTraceStage.ProviderObserved, leaseId, metadata);
+
+    private async Task RecordCoreAsync(AgentCall call, AgentTraceContext context, OperationalTraceStage stage,
+        string? leaseId, OllamaRoundMetadata? provider)
     {
         try
         {
@@ -42,7 +50,8 @@ public sealed partial class OperationalTrace(IActivityWriter activity, IActivity
                 attempt = context.Attempt,
                 leaseId,
                 hostMessageCount = stage == OperationalTraceStage.RoundStarted ? (int?)call.Messages.Count : null,
-            });
+                provider,
+            }, JsonSerializerOptions.Web);
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));
             await activity.AppendAsync(ActivityEvent.Create(call.ProjectId, "ObservatoryInvocationObserved",
                 clock.GetUtcNow(), new ActivityDetails(ActivityActors.From(call.Role),
