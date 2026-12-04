@@ -132,7 +132,11 @@ public sealed class ObservatoryOwnerAcceptanceTests
         // Bulk preload is exclusively test fixture setup; it is not a product event writer.
         var rows = Enumerable.Range(0, count).Select(_ => Fixture(project, "backlog")).ToArray();
         await using var db = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(token);
-        db.ActivityEvents.AddRange(rows);
+        foreach (var row in rows)
+        {
+            db.ActivityEvents.Add(row);
+        }
+
         await db.SaveChangesAsync(token);
         await host.Services.GetRequiredService<IActivityNotifier>().NotifyAsync(project, token);
         return [.. rows.Select(row => row.Sequence).Order()];

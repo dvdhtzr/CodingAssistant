@@ -35,6 +35,13 @@ $settings = @{
 }
 $prior = @{}
 try {
+    # Fail on C# formatting/compilation before repeating frontend dependency work.
+    Push-Location $v2
+    try {
+        Invoke-Checked dotnet @('format', 'CodingAssistant.slnx', '--verify-no-changes')
+        Invoke-Checked dotnet @('build', 'CodingAssistant.slnx')
+    } finally { Pop-Location }
+
     Push-Location $web
     try {
         Invoke-Checked npm.cmd @('ci')
@@ -47,8 +54,6 @@ try {
 
     Push-Location $v2
     try {
-        Invoke-Checked dotnet @('format', 'CodingAssistant.slnx', '--verify-no-changes')
-        Invoke-Checked dotnet @('build', 'CodingAssistant.slnx')
         foreach ($name in $settings.Keys) {
             $prior[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
             [Environment]::SetEnvironmentVariable($name, $settings[$name], 'Process')
