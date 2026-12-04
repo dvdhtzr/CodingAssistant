@@ -40,6 +40,25 @@ export function appendPage(feed: Feed, page: ActivityPage, limit = retainedLimit
 
 const engineeringReference = /^engineering:([a-f0-9]{32}):[^:]+$/;
 const runId = /^[a-f0-9]{32}$/;
+const traceStages = new Set(['InvocationStarted', 'RoundStarted', 'LeaseLinked', 'TransportReturned',
+  'TransportRejected', 'CorrectionAppended', 'ConsultationAppended', 'CandidateAccepted',
+  'InvocationStopped', 'InvocationCancelled']);
+export interface OperationalTraceDetail {
+  stage: string; round: number; attempt: number; leaseId: string | null; hostMessageCount: number | null;
+}
+export function operationalTrace(event: ActivityEvent): OperationalTraceDetail | null {
+  if (event.kind !== 'ObservatoryInvocationObserved' || event.referenceType !== 'ObservatoryInvocation' ||
+      event.actor !== 'SoftwareEngineer' || event.origin !== 'HostObservation' ||
+      !runId.test(event.referenceId ?? '') || !event.payload || typeof event.payload !== 'object') return null;
+  const p = event.payload as Record<string, unknown>;
+  const count = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+  if (p.schemaVersion !== 1 || typeof p.stage !== 'string' || !traceStages.has(p.stage) ||
+      !count(p.round) || !count(p.attempt) ||
+      !(p.leaseId === null || typeof p.leaseId === 'string' && runId.test(p.leaseId)) ||
+      !(p.hostMessageCount === null || count(p.hostMessageCount))) return null;
+  return { stage: p.stage, round: p.round, attempt: p.attempt, leaseId: p.leaseId,
+    hostMessageCount: p.hostMessageCount };
+}
 export function leaseRun(lease: Lease): string | null {
   return engineeringReference.exec(lease.referenceId)?.[1] ?? null;
 }
