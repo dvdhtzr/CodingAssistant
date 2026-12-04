@@ -26,8 +26,7 @@ internal sealed class EfObservatorySourceWriteReader(IDbContextFactory<AppDbCont
 
         var proof = row.Proof;
         var write = row.Write;
-        var accepted = await EfInferenceLeaseStore.AcceptedEngineeringAsync(context, project, row.Run.Id, cancellation);
-        var lease = accepted.SingleOrDefault(l => l.LeaseId == leaseId);
+        var lease = await EfInferenceLeaseStore.AcceptedEngineeringLeaseAsync(context, project, leaseId, cancellation);
         if (lease is null || proof.PlanSha256 != row.Run.PlanSha256 || proof.BeforeSourceSha256 != write.BeforeSourceSha256 ||
             proof.AfterSourceSha256 != write.AfterSourceSha256 || lease.SourceSha256 != write.BeforeSourceSha256 ||
             lease.Model != row.Run.Model || lease.ReferenceId != EngineeringRunState.ReferenceFor(row.Run.Id, proof.WorkItemId) ||
