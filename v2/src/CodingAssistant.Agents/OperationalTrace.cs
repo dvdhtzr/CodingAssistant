@@ -29,7 +29,7 @@ public enum OperationalTraceStage
 public sealed partial class OperationalTrace(IActivityWriter activity, IActivityNotifier notifier,
     TimeProvider clock, ILogger<OperationalTrace> logger)
 {
-    public async Task RecordAsync(AgentCall call, AgentTraceContext context, OperationalTraceStage stage,
+    public Task RecordAsync(AgentCall call, AgentTraceContext context, OperationalTraceStage stage,
         string? leaseId = null) => RecordCoreAsync(call, context, stage, leaseId, null);
 
     internal Task RecordProviderAsync(AgentCall call, AgentTraceContext context, string leaseId, OllamaRoundMetadata metadata) =>
