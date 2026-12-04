@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { getJson } from '../shared/api';
-import { eventRun, leaseRun, operationalTrace, roleState, roles, visibleEvents, type ActivityEvent, type Filters, type Project } from './observation';
+import { ApiError, getJson, projectPath } from '../shared/api';
+import { eventRun, leaseRun, operationalTrace, roleState, roles, sourceWriteReceipt, visibleEvents, type SourceWriteReceipt, type ActivityEvent, type Filters, type Project } from './observation';
 import { useObservations, type ObservationSnapshot } from './useObservations';
 
 const defaults: Filters = { role: '', category: '', search: '', run: '' };
@@ -128,7 +128,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         <div className="panel-header"><h2>Inspector</h2><button onClick={() => setCollapsed(v => !v)}>{collapsed ? 'Expand' : 'Collapse'}</button></div>
         {!collapsed && <>
           <label className="resize">Inspector width <input aria-label="Inspector width" type="range" min="1" max="4" value={width} onChange={e => setWidth(Number(e.target.value))}/></label>
-          <div className="scroll">{selected ? <EventDetail event={selected} snapshot={display} /> : <p className="notice">Select a recorded activity event to inspect its persisted metadata.</p>}</div>
+          <div className="scroll">{selected ? <EventDetail event={selected} snapshot={display} projectId={projectId} /> : <p className="notice">Select a recorded activity event to inspect its persisted metadata.</p>}</div>
         </>}
       </section>
     </div>
@@ -138,11 +138,14 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   </>;
 }
 
-function EventDetail({ event, snapshot }: { event: ActivityEvent; snapshot: ObservationSnapshot }) {
+function EventDetail({ event, snapshot, projectId }: { event: ActivityEvent; snapshot: ObservationSnapshot; projectId: string }) {
   const trace = operationalTrace(event);
   const leaseId = trace?.leaseId ?? (event.referenceType === 'OllamaRequest' ? event.referenceId : null);
   const lease = leaseId ? snapshot.links.get(leaseId) : undefined;
   const related = trace ? snapshot.feed.events.filter(e => e.referenceId === event.referenceId && operationalTrace(e)) : [];
+  const roundLinks = trace ? related.map(operationalTrace).filter(f => f?.stage === 'LeaseLinked' && f.round === trace.round && f.leaseId) : [];
+  const receiptLease = event.actor === 'SoftwareEngineer' && /^[a-f0-9]{32}$/.test(leaseId ?? '') ? leaseId
+    : roundLinks.length === 1 ? roundLinks[0]?.leaseId : null;
   const fields = [
     ['Sequence', String(event.sequence)], ['Kind', event.kind], ['Category', event.category],
     ['Origin', event.origin], ['Actor', event.actor], ['Recipient', event.toActor],
@@ -163,5 +166,43 @@ function EventDetail({ event, snapshot }: { event: ActivityEvent; snapshot: Obse
         return <li key={e.sequence}>#{e.sequence} · Round {fact.round} · Attempt {fact.attempt} · {fact.stage}</li>;
       })}</ol>
       {related.length > 100 && <p>Showing the latest 100 invocation observations.</p>}</>}
+    {receiptLease && <SourceReceipt key={projectId + ':' + receiptLease} projectId={projectId} leaseId={receiptLease} />}
     <p className="notice">Transport acceptance is not contract validation, source persistence or independent verification. Raw payload and protected content are not displayed.</p></div>;
+}
+
+function SourceReceipt({ projectId, leaseId }: { projectId: string; leaseId: string }) {
+  const [request, setRequest] = useState(0);
+  const [receipt, setReceipt] = useState<SourceWriteReceipt | null>(null);
+  const [status, setStatus] = useState('Not requested');
+  useEffect(() => {
+    if (!request) return;
+    const abort = new AbortController();
+    setReceipt(null);
+    setStatus('Reading current persisted evidence');
+    getJson<unknown>(projectPath(projectId) + '/observatory/source-writes/' + leaseId, abort.signal)
+      .then(value => {
+        if (abort.signal.aborted) return;
+        const parsed = sourceWriteReceipt(value, leaseId);
+        setReceipt(parsed);
+        setStatus(parsed ? 'Persisted source · not verified' : 'Invalid or unavailable receipt');
+      })
+      .catch(error => {
+        if (!abort.signal.aborted) setStatus(error instanceof ApiError && error.status === 404
+          ? 'No matching persisted provenance available at readback' : 'Source receipt readback unavailable');
+      });
+    return () => abort.abort();
+  }, [projectId, leaseId, request]);
+  return <section aria-label="Source persistence receipt">
+    <h3>Authoritative source persistence</h3>
+    <p className="notice">Explicit current database readback; independent of the frozen activity snapshot. Missing evidence is not proof of rejection or a successful save.</p>
+    <button onClick={() => setRequest(n => n + 1)}>Read persisted source receipt</button>
+    <p>{status}</p>
+    {receipt && <dl>{[
+      ['Source write sequence', String(receipt.sequence)], ['Receipt run ID', receipt.runId],
+      ['Work item ID', receipt.workItemId], ['Receipt lease ID', receipt.leaseId],
+      ['Approved plan SHA-256', receipt.planSha256], ['Before source SHA-256', receipt.beforeSourceSha256],
+      ['After source SHA-256', receipt.afterSourceSha256], ['Changes SHA-256', receipt.changesSha256],
+      ['Model digest', receipt.modelDigest], ['Response SHA-256', receipt.responseSha256],
+    ].map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>}
+  </section>;
 }
