@@ -4,7 +4,7 @@
 **Date:** 2026-12-04.
 **Baseline inspected:** main at `27e5600ea6bb36950d15d64106dd06b666031f89`.
 **Plan authority:** this is the single Observatory scope, milestone sequence, and completion ledger. It does not supersede the approved V2 completion sequence, existing AET architecture, security policies, or execution gates. If they conflict, stop and obtain the owner's decision.
-**Active Observatory milestone:** AO2 (initial operational trace and exact source receipt regression passed; prepared request manifest/provider metadata regression passed; semantic context provenance next; G1 pending).
+**Active Observatory milestone:** AO2 (initial operational trace and exact source receipt regression passed; prepared request manifest/provider metadata regression passed; semantic context provenance authored; validation and G1 pending).
 **Owner:** CodingAssistant project owner.
 
 ## 1. Purpose and product boundaries
@@ -237,7 +237,7 @@ All ten criteria retained; owner signs off on any exception.
 | Milestone | Status | Evidence / blocker |
 |---|---|---|
 | AO1 | Complete — owner-local acceptance passed; integrated | PR #305 merged `d0a6d4d2abf0fdda7efba257fd7fd919e8c1faf0`. Combined-main runtime qualification separate. |
-| AO2 | In progress — initial operational trace and exact source receipt regression passed; transport metadata regression passed | Semantic context provenance next; proposed [G1 ADR](AGENT_OBSERVATORY_G1_ADR.md) awaiting explicit approval. |
+| AO2 | In progress — initial operational trace and exact source receipt regression passed; transport metadata regression passed; semantic context provenance authored | Owner-local validation; proposed [G1 ADR](AGENT_OBSERVATORY_G1_ADR.md) awaiting explicit approval. |
 | AO3 | Not started | AO2; G2 and real-model qualification required. |
 | AO4 | Not started | AO3; stable V8 operation inventory required. |
 | AO5 | Not started | AO4. |
@@ -245,7 +245,7 @@ All ten criteria retained; owner signs off on any exception.
 
 At every checkpoint append date, milestone, exact commit/PR, acceptance cases observed (distinguish scripted, actual provider, owner-host), commands/results, remaining gaps and next action. Keep this ledger authoritative for AO; existing SLICES/PARITY remain authoritative for V2. Do not assert product/endpoint parity from AO.
 
-**Next action:** implement semantic context provenance and continue debugger work; review the proposed G1 ADR for explicit approval. Continue AO2 until full section 8 exit; no protected content paths before G1, native tools or streaming before G2, automatic execution promotion or V2 cutover. Historical baseline and subsequent evidence follow.
+**Next action:** qualify semantic context provenance on Windows, then continue dedicated debugger work; review the proposed G1 ADR for explicit approval. Continue AO2 until full section 8 exit; no protected content paths before G1, native tools or streaming before G2, automatic execution promotion or V2 cutover. Historical baseline and subsequent evidence follow.
 
 ### G0 integration checkpoint — 2026-12-04
 
@@ -396,3 +396,7 @@ Owner verified detached HEAD `e9c59060d52b5815bc84619e33e45dd8bd97886c`; formatt
 ### AO2 provider metadata regression PASS — 2026-12-04
 
 Owner reported exact HEAD `5b61b22982e7e9efe33eabc28666c6530b16c610` and AO2_PROVIDER_METADATA_REGRESSION_PASS. The fail-fast consolidated script reached the final marker; backend format/build/regression, EF consistency, locked npm install and audits therefore completed successfully, but their individual counts and output were not included in the supplied excerpt. Frontend unit tests 9/9, TypeScript/Vite build and expanded Chromium fixture 1/1 passed. Existing third-party PURE annotation warnings nonblocking. No actual Ollama SE qualification inferred from model-free transport tests. PR #308 remains draft, main inspected at `d0a6d4d2abf0fdda7efba257fd7fd919e8c1faf0`; no G1 approval. Next: semantic context provenance.
+
+### AO2 semantic context selection checkpoint — 2026-12-04
+
+Implementation/test checkpoint `e3eae70dc21ae83b33e86e126dfdf01ef7034727`. For observed initial-generation SE calls only, attach out-of-band semantic selection metadata constructed from the same ordered priorFiles projection as the actual prompt. Record approved plan/specification/architecture hashes, exact standard vs launch preparation profile, per-file and aggregate character limits, ordered host message categories, saved-file hash and original/included UTF-16 counts for each prior source entry (maximum 12); classify Complete, PerFileLimit or TotalBudget, including zero-character omitted content (file descriptor still sent). No file names, path/purpose, prompt text, source content, tool argument/result or correction text in records. Existing message content, order, policy, budget and authority unchanged. Pipeline appends semantic category only when a consultation or correction is actually appended; round snapshots preserve order and host message count. Persist on existing RoundStarted events with optional contextManifest field, separate from actual prepared provider request metadata. Feature off produces no manifest. Existing 4000-character activity cap retained. UI validates hashes, category sequence, limits and excerpt arithmetic before rendering; displays only metadata, with host selection vs provider serialization distinction. One new C# test compares manifest with actual serialized prior source message (per-file limit, aggregate limit and omitted content); existing trace and disabled-observer tests extended. One frontend parser case and expanded browser fixture. Remote source review only; local compilation and regression required. No schema/dependency changes, G1 protected capture, native tools, streaming or merge. Remaining AO2 work: durable searchable invocation history, dedicated debugger/tree and implementation pointers, richer tool/validation receipts, end-to-end SE fixture including terminal rejection, actual local provider evidence, retention/performance/security gates and G1 decision. This checkpoint is not AO2 completion.
