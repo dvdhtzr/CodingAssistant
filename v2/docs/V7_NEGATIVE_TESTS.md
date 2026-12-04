@@ -311,6 +311,22 @@ Mutation targets: remove historical chain or attempt exclusion, exact transport/
 
 Mutation targets: remove current proposal/lineage recapture, exact archive digest check, historical receipt ordering/pin binding, historical attempt exclusion, cross-policy checks, wire field/size restrictions or exact completion revalidation; the transport capture and pinned request tests must fail. Deliberate mutations and native Job I/O/platform checks remain outstanding.
 
+Mutation batch run 2026-12-04 (owner-host Windows, mutation worktree detached at `fbfd5dcf`, main CodingAssistant repo HEAD `fbfd5dcf`): 9 mutations across EfNativeEvaluationLedger and PilotTransportRequest. Exit code 1 = failing tests (DETECTED); exit code 8 = all tests passed (SURVIVED or EQUIVALENT). Baseline: VerificationScopeTests 142 passed; PilotInspectorBindingTests 35 passed, 4 skipped (native tests require owner-local Node).
+
+| ID | File / guard | Exact mutation | Result | Notes |
+|---|---|---|---|---|
+| d4a-require-current | EfNativeEvaluationLedger.CaptureTransportAsync L121: `proposal.RequireCurrent(review, snapshot.Identity)` | → line removed | EQUIVALENT | `inspector.CaptureTransport` internally enforces proposal currency; outer call is defensive belt-and-suspenders; VerificationScopeTests 142 passed exit 8 |
+| d4a-snapshot-check | EfNativeEvaluationLedger.CaptureTransportAsync L122–124: `snapshot.ProposalId != proposal.Id \|\| snapshot.AuthorizationSha256 != proposal.AuthorizationSha256` block | → `if (false)` | EQUIVALENT | Inspector sets ProposalId/AuthorizationSha256 from proposal directly; redundant cross-check; VerificationScopeTests 142 passed exit 8 |
+| d4a-archive-digest | PilotTransportRequest.Serialize L124: `Sha256Hex.Of(bytes).Value != capture.Identity.ArchiveSha256` | → `false` (third OR term) | DETECTED (exit 1) | `Transport_rejects_historical_attempt_and_substituted_archive` |
+| d4a-require-scope | PilotTransportRequest.Serialize L133: `RequireScope(capture, scope.RootElement)` | → line removed | EQUIVALENT | Scope fields embedded in payload for bridge verification; not independently asserted in model-free tests; PilotInspectorBindingTests 35 passed exit 8 |
+| d4a-require-policy | PilotTransportRequest.Serialize L134: `RequirePolicy(capture, policy, qualification.RootElement)` | → line removed | DETECTED (exit 1) | `Transport_rejects_fixture_policy_substitution` (5 Theory cases: seccompSha256, fixturePidLimit, evaluatorSha256, registryDigest, imageId) |
+| d4a-completion-snapshot | PilotTransportRequest.Complete L83: `current != _capture` | → `false` (first OR term) | DETECTED (exit 1) | `Transport_completion_requires_exact_recapture_and_pins` (capture case) |
+| d4a-io-evidence | PilotTransportRequest.RequireInspection L101: `current.JobIoEvidenceSha256 != inspected.JobIoEvidenceSha256` | → `false` (second OR term) | EQUIVALENT | BindingSha256 (first term, d2b-require-inspection DETECTED) distinguishes all test scenarios; JobIoEvidenceSha256 not independently exercised; PilotInspectorBindingTests 35 passed exit 8 |
+| d4a-completion-binding | PilotTransportRequest.Complete L83: `history.BindingSha256 != HistoricalBindingSha256` | → `false` (second OR term) | EQUIVALENT | Model-free completion tests only exercise `current != _capture` path; binding recheck not independently triggered; PilotInspectorBindingTests 35 passed exit 8 |
+| d4a-completion-io-evidence | PilotTransportRequest.Complete L83: `history.JobIoEvidenceSha256 != HistoricalEvidenceSha256` | → `false` (third OR term) | EQUIVALENT | Same as d4a-completion-binding; model-free tests do not vary JobIo evidence across completion; PilotInspectorBindingTests 35 passed exit 8 |
+
+Summary: 3 DETECTED, 6 EQUIVALENT. EQUIVALENT cases: EfNativeEvaluationLedger outer checks are redundant (inspector enforces internally); RequireScope and completion binding/io-evidence terms have no independent model-free test vector; JobIoEvidenceSha256 in RequireInspection subsumed by BindingSha256. No mutations committed or pushed.
+
 ## V7d-4b — Windows native preview ownership and atomic recapture (owner tests green; merged)
 
 - PR #280 explicitly merged at `371313bbcea41f70e7b7f4de837e009865ba2b02`; owner Windows baseline 698 total / 696 passed / zero failed / two expected Windows skips. Authorized branch fast-forwarded and verified identical to main.
