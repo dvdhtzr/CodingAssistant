@@ -152,6 +152,25 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
     await context.getByText('AtlasConsultation', { exact: true }).waitFor();
     await context.getByText('Truncated · 12000 / 13000 characters · PerFileLimit').waitFor();
     assert.equal(await context.getByText('private-canary').count(), 0);
+    await page.getByRole('button', { name: 'Debugger', exact: true }).click();
+    const debuggerPanel = page.getByRole('region', { name: 'Agent debugger' });
+    await debuggerPanel.getByRole('heading', { name: 'Agent Debugger' }).waitFor();
+    await debuggerPanel.getByText('Round 2 · 1 observations').waitFor();
+    await debuggerPanel.getByRole('button', { name: /#15 · ProviderObserved/ }).click();
+    await page.getByRole('region', { name: 'Local provider metadata' }).waitFor();
+    await page.getByRole('region', { name: 'Implementation reference' }).getByText(/OllamaChatClient.GetResponseAsync/).waitFor();
+    await debuggerPanel.getByRole('button', { name: 'Chronological', exact: true }).click();
+    assert.deepEqual(await debuggerPanel.locator('.debug-step span').allTextContents(),
+      ['#14 · LeaseLinked', '#15 · ProviderObserved', '#16 · RoundStarted']);
+    assert.equal(await debuggerPanel.locator('.debug-step.chosen span').textContent(), '#15 · ProviderObserved');
+    await debuggerPanel.getByRole('textbox', { name: 'Search invocations' }).fill('missing-invocation');
+    await debuggerPanel.getByText('No matching invocation observations in this window.').waitFor();
+    await debuggerPanel.getByRole('textbox', { name: 'Search invocations' }).fill(invocation);
+    await debuggerPanel.getByRole('button', { name: /#16 · RoundStarted/ }).click();
+    await page.getByRole('region', { name: 'Semantic context manifest' }).waitFor();
+    await page.getByRole('button', { name: 'Live', exact: true }).click();
+    await page.getByRole('region', { name: 'Semantic context manifest' }).waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight), true);
     await projectSelect.selectOption(other);
     await page.getByText('Degraded', { exact: true }).waitFor();
     assert.equal(await page.getByRole('region', { name: 'Source persistence receipt' }).count(), 0);
