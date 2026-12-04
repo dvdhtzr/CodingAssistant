@@ -55,7 +55,13 @@ internal sealed class EfActivityStore(IDbContextFactory<AppDbContext> contexts) 
         }
 
         var groups = query.GroupBy(e => e.ReferenceId)
-            .Select(g => new InvocationHistoryEntry(g.Key!, g.Min(e => e.Sequence), g.Max(e => e.Sequence), g.Count()));
+            .Select(g => new
+            {
+                InvocationId = g.Key!,
+                FirstSequence = g.Min(e => e.Sequence),
+                LastSequence = g.Max(e => e.Sequence),
+                ObservationCount = g.Count(),
+            });
         if (before is { } cursor)
         {
             groups = groups.Where(g => g.LastSequence < cursor);
@@ -63,7 +69,9 @@ internal sealed class EfActivityStore(IDbContextFactory<AppDbContext> contexts) 
 
         var take = Math.Clamp(limit, 1, 50);
         var rows = await groups.OrderByDescending(g => g.LastSequence).Take(take + 1).ToListAsync(cancellation);
-        return new InvocationHistoryPage(upper, rows.Take(take).ToArray(), rows.Count > take ? rows[take - 1].LastSequence : null);
+        return new InvocationHistoryPage(upper,
+            rows.Take(take).Select(row => new InvocationHistoryEntry(row.InvocationId, row.FirstSequence,
+                row.LastSequence, row.ObservationCount)).ToArray(), rows.Count > take ? rows[take - 1].LastSequence : null);
     }
 
     public async Task<IReadOnlyList<ActivityEvent>> ReadAsync(ProjectId project, string invocationId, long watermark,
