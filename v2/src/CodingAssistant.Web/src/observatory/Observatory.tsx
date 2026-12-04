@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { getJson } from '../shared/api';
-import { eventRun, leaseRun, roleState, roles, visibleEvents, type ActivityEvent, type Filters, type Project } from './observation';
+import { eventRun, leaseRun, operationalTrace, roleState, roles, visibleEvents, type ActivityEvent, type Filters, type Project } from './observation';
 import { useObservations, type ObservationSnapshot } from './useObservations';
 
 const defaults: Filters = { role: '', category: '', search: '', run: '' };
@@ -120,7 +120,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           {rows.map(event => <button className={'event ' + (selected?.sequence === event.sequence ? 'chosen' : '')} key={event.sequence} onClick={() => setSelected(event)}>
             <span className="event-seq">#{event.sequence}</span><time>{clock(event.createdUtc)}</time>
             <span className="event-actor">{event.actor}{event.toActor ? ' → ' + event.toActor : ''}</span>
-            <strong>{event.label}</strong><small>{event.kind} · {event.origin}</small>
+            <strong>{operationalTrace(event)?.stage ?? event.label}</strong><small>{event.kind} · {event.origin}</small>
           </button>)}
         </div>
       </section>
@@ -139,7 +139,10 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
 }
 
 function EventDetail({ event, snapshot }: { event: ActivityEvent; snapshot: ObservationSnapshot }) {
-  const lease = event.referenceType === 'OllamaRequest' && event.referenceId ? snapshot.links.get(event.referenceId) : undefined;
+  const trace = operationalTrace(event);
+  const leaseId = trace?.leaseId ?? (event.referenceType === 'OllamaRequest' ? event.referenceId : null);
+  const lease = leaseId ? snapshot.links.get(leaseId) : undefined;
+  const related = trace ? snapshot.feed.events.filter(e => e.referenceId === event.referenceId && operationalTrace(e)) : [];
   const fields = [
     ['Sequence', String(event.sequence)], ['Kind', event.kind], ['Category', event.category],
     ['Origin', event.origin], ['Actor', event.actor], ['Recipient', event.toActor],
@@ -148,7 +151,17 @@ function EventDetail({ event, snapshot }: { event: ActivityEvent; snapshot: Obse
     ['Explicit run ID', eventRun(event, snapshot.links)], ['Model', event.model], ['Source SHA-256', event.sourceSha256],
     ['Lease state (at readback)', lease?.state], ['Lease work reference', lease?.referenceId],
     ['Lease started UTC', lease?.startedUtc], ['Lease finished UTC', lease?.finishedUtc],
+    ...(trace ? [['Invocation ID', event.referenceId], ['Observed stage', trace.stage],
+      ['Model round', String(trace.round)], ['Correction attempt', String(trace.attempt)],
+      ['Linked lease ID', trace.leaseId], ['Host message count', trace.hostMessageCount == null ? null : String(trace.hostMessageCount)]] : []),
   ];
   return <div className="details"><h3>{event.label}</h3><dl>{fields.map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value ?? 'Unavailable'}</dd></div>)}</dl>
+    {trace && <><h3>Retained invocation observations</h3>
+      <p className="notice">Only recorded stages in the current client window. Missing stages are unknown; this is not a complete trace or a commit receipt.</p>
+      <ol>{related.slice(-100).map(e => {
+        const fact = operationalTrace(e)!;
+        return <li key={e.sequence}>#{e.sequence} · Round {fact.round} · Attempt {fact.attempt} · {fact.stage}</li>;
+      })}</ol>
+      {related.length > 100 && <p>Showing the latest 100 invocation observations.</p>}</>}
     <p className="notice">Transport acceptance is not contract validation, source persistence or independent verification. Raw payload and protected content are not displayed.</p></div>;
 }
