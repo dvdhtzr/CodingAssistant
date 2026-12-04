@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { historyPage, historyDetail } from '../src/observatory/history.ts';
 import { invocationGroups, findInvocations, implementationPointer } from '../src/observatory/debugger.ts';
 import { appendPage, emptyFeed, eventRun, operationalTrace, providerMetadata, contextManifest, leaseRun, roleState, sourceWriteReceipt, visibleEvents, type ActivityEvent, type Lease } from '../src/observatory/observation.ts';
 
@@ -155,4 +156,22 @@ test('debugger groups only explicit invocation evidence, preserves chronology an
   assert.equal(invocationGroups([...events, step(9, id, 'InvocationStopped', 3)], links)[0].outcome, 'Terminal outcome unknown');
   assert.equal(implementationPointer('private-canary'), null);
   assert.match(implementationPointer('ProviderObserved')!, /OllamaChatClient.GetResponseAsync/);
+});
+
+test('history pages enforce a stable watermark, unique invocation IDs and exact detail scope', () => {
+  const id = 'a'.repeat(32);
+  const row = { invocationId: id, firstSequence: 1, lastSequence: 3, observationCount: 2 };
+  const page = { watermark: 10, invocations: [row], nextBefore: 3 };
+  assert.deepEqual(historyPage(page, 10, null, 'a'), page);
+  assert.throws(() => historyPage(page, 11, null, 'a'));
+  assert.throws(() => historyPage(page, 10, 3, 'a'));
+  assert.throws(() => historyPage(page, 10, null, 'b'));
+  assert.throws(() => historyPage({ ...page, invocations: [row, row] }, 10, null, ''));
+  const observation = event(3, { kind: 'ObservatoryInvocationObserved', referenceType: 'ObservatoryInvocation',
+    referenceId: id, payload: { schemaVersion: 1, stage: 'CandidateAccepted', round: 1, attempt: 1, leaseId: null, hostMessageCount: null } });
+  const detail = { watermark: 10, events: [observation], nextAfter: null };
+  assert.deepEqual(historyDetail(detail, id, 10, 0), detail);
+  assert.throws(() => historyDetail(detail, 'b'.repeat(32), 10, 0));
+  assert.throws(() => historyDetail(detail, id, 10, 3));
+  assert.throws(() => historyDetail({ ...detail, nextAfter: 4 }, id, 10, 0));
 });
