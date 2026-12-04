@@ -6,6 +6,7 @@ using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Review;
+using Microsoft.Extensions.Logging;
 
 namespace CodingAssistant.Application.Review;
 
@@ -14,7 +15,8 @@ namespace CodingAssistant.Application.Review;
 /// Lead or QA role, outside any transaction. Verdicts are written once; no verdict closes a finding.
 /// </summary>
 public sealed class RepairRecheckHandler(IRepairRecheckStore store, IRepairRechecker rechecker, RoleModelService roleModels,
-    IModelCatalog catalog, IActivityNotifier notifier, RepairRecoveryService recovery, TimeProvider clock) : IJobHandler
+    IModelCatalog catalog, IActivityNotifier notifier, RepairRecoveryService recovery, TimeProvider clock,
+    ILogger<RepairRecheckHandler> logger) : IJobHandler
 {
     public const string JobKind = "engineering.recheck";
 
@@ -29,7 +31,15 @@ public sealed class RepairRecheckHandler(IRepairRecheckStore store, IRepairReche
             var findings = await VerdictsAsync(project, job.Id, work, cancellation);
             await store.CompleteAsync(project, job.Id, job.BindingSha256, findings, clock.GetUtcNow(), cancellation);
             await notifier.NotifyAsync(project, CancellationToken.None);
-            await recovery.RecoverAfterCompletionAsync(project, work.Binding.ProposalId, cancellation);
+            try
+            {
+                await recovery.RecoverAfterCompletionAsync(project, work.Binding.ProposalId, cancellation);
+            }
+            catch (Exception ex) when (ex is not DomainException and not OperationCanceledException)
+            {
+                logger.LogError(ex, "Repair recovery failed after recheck {JobId} completed; verdicts retained.", job.Id);
+            }
+
             return JobOutcome.Success;
         }
         catch (DomainException error)

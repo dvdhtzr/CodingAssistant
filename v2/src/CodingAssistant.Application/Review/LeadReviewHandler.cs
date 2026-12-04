@@ -6,11 +6,12 @@ using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Review;
+using Microsoft.Extensions.Logging;
 
 namespace CodingAssistant.Application.Review;
 
 public sealed class LeadReviewHandler(SourceReviewJobRunner runner, ILeadSourceReviewer reviewer, ILeadReviewStore store,
-    RepairRecoveryService recovery) : IJobHandler
+    RepairRecoveryService recovery, ILogger<LeadReviewHandler> logger) : IJobHandler
 {
     public string Kind => LeadReviewService.JobKind;
 
@@ -23,7 +24,14 @@ public sealed class LeadReviewHandler(SourceReviewJobRunner runner, ILeadSourceR
         {
             var project = job.ProjectId ?? throw new DomainException(ErrorCode.InvalidInput);
             var review = await store.GetAsync(project, job.Id, cancellation);
-            await recovery.ReviewCompletedAsync(project, review.RunId, cancellation);
+            try
+            {
+                await recovery.ReviewCompletedAsync(project, review.RunId, cancellation);
+            }
+            catch (Exception ex) when (ex is not DomainException and not OperationCanceledException)
+            {
+                logger.LogError(ex, "Repair recovery failed after lead review {JobId} completed; review result retained.", job.Id);
+            }
         }
 
         return outcome;
