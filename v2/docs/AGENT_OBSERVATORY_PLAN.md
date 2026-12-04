@@ -4,7 +4,7 @@
 **Date:** 2026-12-04.
 **Baseline inspected:** main at `27e5600ea6bb36950d15d64106dd06b666031f89`.
 **Plan authority:** this is the single Observatory scope, milestone sequence, and completion ledger. It does not supersede the approved V2 completion sequence, existing AET architecture, security policies, or execution gates. If they conflict, stop and obtain the owner's decision.
-**Active Observatory milestone:** AO2 (initial operational trace and exact source receipt regression passed; prepared request manifest/provider metadata authored; local validation and G1 pending).
+**Active Observatory milestone:** AO2 (initial operational trace and exact source receipt regression passed; prepared request manifest/provider metadata regression passed; semantic context provenance next; G1 pending).
 **Owner:** CodingAssistant project owner.
 
 ## 1. Purpose and product boundaries
@@ -237,7 +237,7 @@ All ten criteria retained; owner signs off on any exception.
 | Milestone | Status | Evidence / blocker |
 |---|---|---|
 | AO1 | Complete — owner-local acceptance passed; integrated | PR #305 merged `d0a6d4d2abf0fdda7efba257fd7fd919e8c1faf0`. Combined-main runtime qualification separate. |
-| AO2 | In progress — initial operational trace and exact source receipt regression passed; transport metadata authored | Owner-local validation; proposed [G1 ADR](AGENT_OBSERVATORY_G1_ADR.md) awaiting explicit approval. |
+| AO2 | In progress — initial operational trace and exact source receipt regression passed; transport metadata regression passed | Semantic context provenance next; proposed [G1 ADR](AGENT_OBSERVATORY_G1_ADR.md) awaiting explicit approval. |
 | AO3 | Not started | AO2; G2 and real-model qualification required. |
 | AO4 | Not started | AO3; stable V8 operation inventory required. |
 | AO5 | Not started | AO4. |
@@ -245,7 +245,7 @@ All ten criteria retained; owner signs off on any exception.
 
 At every checkpoint append date, milestone, exact commit/PR, acceptance cases observed (distinguish scripted, actual provider, owner-host), commands/results, remaining gaps and next action. Keep this ledger authoritative for AO; existing SLICES/PARITY remain authoritative for V2. Do not assert product/endpoint parity from AO.
 
-**Next action:** qualify operational request manifest/provider metadata on Windows, then continue context provenance and debugger work; review the proposed G1 ADR for explicit approval. Continue AO2 until full section 8 exit; no protected content paths before G1, native tools or streaming before G2, automatic execution promotion or V2 cutover. Historical baseline and subsequent evidence follow.
+**Next action:** implement semantic context provenance and continue debugger work; review the proposed G1 ADR for explicit approval. Continue AO2 until full section 8 exit; no protected content paths before G1, native tools or streaming before G2, automatic execution promotion or V2 cutover. Historical baseline and subsequent evidence follow.
 
 ### G0 integration checkpoint — 2026-12-04
 
@@ -392,3 +392,7 @@ Implementation/test checkpoint `04116827cbaa63d36bf58e3d8ce782c8b10feefc`. For t
 ### AO2 provider metadata compilation correction — 2026-12-04
 
 Owner verified detached HEAD `e9c59060d52b5815bc84619e33e45dd8bd97886c`; formatting passed, build failed on CS4014 in OperationalTrace.RecordAsync (line 33). The expression-bodied forwarding method retained an unnecessary async modifier, discarding the returned task. Commit `464a6d0653df2ac80f54c729867282756b3fadc9` removes that modifier so callers receive and await the actual RecordCoreAsync task, including its bounded write and notification. No fire-and-forget behavior, suppression of compiler diagnostics, capture expansion, or change to engineering authority. Tests, EF and frontend not reached; repeat qualification at the new exact head. G1 remains unapproved and AO2 open.
+
+### AO2 provider metadata regression PASS — 2026-12-04
+
+Owner reported exact HEAD `5b61b22982e7e9efe33eabc28666c6530b16c610` and AO2_PROVIDER_METADATA_REGRESSION_PASS. The fail-fast consolidated script reached the final marker; backend format/build/regression, EF consistency, locked npm install and audits therefore completed successfully, but their individual counts and output were not included in the supplied excerpt. Frontend unit tests 9/9, TypeScript/Vite build and expanded Chromium fixture 1/1 passed. Existing third-party PURE annotation warnings nonblocking. No actual Ollama SE qualification inferred from model-free transport tests. PR #308 remains draft, main inspected at `d0a6d4d2abf0fdda7efba257fd7fd919e8c1faf0`; no G1 approval. Next: semantic context provenance.
