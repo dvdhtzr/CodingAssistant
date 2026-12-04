@@ -340,6 +340,21 @@ Summary: 3 DETECTED, 6 EQUIVALENT. EQUIVALENT cases: EfNativeEvaluationLedger ou
 
 Mutation targets: remove environment override/allowlist/byte bounds, fail-fast pipe coordination, exact child-at-creation job/handle-list attributes, independent membership/empty checks, termination, post-preview recapture or in-transaction exact snapshot comparison. Model-free controls and opt-in native process tests are distinct; actual mutation execution and platform qualification remain pending.
 
+V7d-4b mutation batch run 2026-12-04 (mutation worktree detached at `4a4eb2d6`; CodingAssistant repo HEAD `4a4eb2d6`). Exit code 1 = test failure = DETECTED; exit 0 = all tests pass = EQUIVALENT/SURVIVED. All source files restored to baseline after each run.
+
+| ID | File / location | Mutation | Detecting test | Result |
+|---|---|---|---|---|
+| d4b-env-node-block | `PilotPreviewEnvironment.BuildCore` L40–45 | Remove NODE_/DOCKER_/OPENSSL_ override check | `Preview_environment_rejects_nonempty_overrides` (7 Theory cases) | DETECTED exit 1 (7 fail) |
+| d4b-encode-limit | `PilotPreviewIo.Encode` L15–18 | Remove byte-limit guard | `Preview_request_bound_is_measured_in_utf8_bytes` | DETECTED exit 1 (1 fail) |
+| d4b-drain-limit | `PilotPreviewIo.Drain` L35–37 | Remove overflow check | `Preview_pipe_reader_enforces_byte_limit_without_truncation` | DETECTED exit 1 (1 fail) |
+| d4b-decode-exit | `PilotPreviewIo.Decode` L46 | `exitCode != 0` → `false` | `Preview_rejects_nonzero_exit_or_unexpected_stderr` | DETECTED exit 1 (1 fail) |
+| d4b-decode-stderr | `PilotPreviewIo.Decode` L46 | `stderr.Length != 0` → `false` | `Preview_rejects_nonzero_exit_or_unexpected_stderr` | DETECTED exit 1 (1 fail) |
+| d4b-wait-fast | `PilotPreviewIo.WaitWorkersAsync` | Remove `await next` (swallow worker failure) | `Preview_worker_failure_is_observed_without_waiting_for_blocked_sibling` | DETECTED — test hangs (fail-fast never fires; blocked sibling never released without exception propagation) |
+| d4b-job-collision | `NativePreviewJob.Create` L44 | `error == 183` → `false` | `Native_preview_job_is_independently_observable_and_cannot_be_reopened_as_owner` | EQUIVALENT — `SetInformationJobObject` fails on the re-opened handle and throws `PilotJobOwnershipUnconfirmed`; secondary enforcement is sufficient |
+| d4b-snapshot-proposalid | `PilotNativePreviewCoordinator.PreparedEvidence.ReadAsync` L74–75 | `proposalId != snapshot.ProposalId \|\| attemptId != request.Selection.AttemptId` → `false` | `PilotInspectorBindingTests` | EQUIVALENT — admission pipeline enforces identity before `ReadAsync`; inner checks are redundant |
+
+5 DETECTED, 2 EQUIVALENT, 1 DETECTED (hang). All environment/byte-bound/fail-fast guards are live. Job-collision and snapshot-proposalid outer checks are caught by secondary enforcement.
+
 ## V7d-4c-1 — durable possible-launch identity and independent cleanup fence (owner tests and EF check green; merged)
 
 - PR #281 explicitly merged at `34c497cb2dfa03417a035bd1d4c43cde0a2c456d`; owner Windows baseline 728 total / 726 passed / zero failed / two skips, matching the opt-in native-controls expectation. Authorized branch fast-forwarded, verified identical to main.
