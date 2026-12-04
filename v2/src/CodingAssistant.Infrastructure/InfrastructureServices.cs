@@ -51,6 +51,7 @@ public static class InfrastructureServices
         services.AddSingleton<IWorkPlanStore, EfWorkPlanStore>();
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<IEngineeringVerificationReader, EfEngineeringVerificationReader>();
+        services.AddSingleton<IObservatorySourceWriteReader, EfObservatorySourceWriteReader>();
         services.AddSingleton<IAtlasImportStore, EfAtlasImportStore>();
         services.AddSingleton<IDraftStore, EfDraftStore>();
         services.AddSingleton<ITaskBuildStore, EfTaskBuildStore>();
