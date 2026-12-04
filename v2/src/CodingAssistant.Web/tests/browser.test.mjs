@@ -121,6 +121,22 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
     assert.equal(await receipt.locator('dl > div').filter({ has: page.getByText('Receipt lease ID', { exact: true }) }).locator('dd').textContent(), receiptLease);
     assert.equal(await receipt.getByText('private-canary').count(), 0);
     assert.equal(requests.filter(([method, path]) => method === 'GET' && path === receiptPath).length, 1);
+    events = [...events, { ...makeEvent(15, 'ObservatoryInvocationObserved', 'SoftwareEngineer', 'TEST FIXTURE provider metadata'),
+      referenceType: 'ObservatoryInvocation', referenceId: invocation,
+      payload: { schemaVersion: 1, stage: 'ProviderObserved', round: 1, attempt: 1, leaseId: receiptLease, hostMessageCount: null,
+        provider: { messages: [{ role: 'system', characters: 12, content: 'private-canary' }, { role: 'user', characters: 5 }],
+          requestBytes: 123, outcome: 'AnswerRejected', httpStatus: 200,
+          completion: { done: true, doneReason: 'length', promptEvalCount: 23, evalCount: 0, totalDuration: 9000,
+            loadDuration: null, promptEvalDuration: 0, evalDuration: null } } } }];
+    await page.getByRole('button', { name: /#15/ }).waitFor();
+    await page.getByRole('button', { name: /#15/ }).click();
+    const provider = page.getByRole('region', { name: 'Local provider metadata' });
+    await provider.getByText('system · 12 characters', { exact: true }).waitFor();
+    const providerField = name => provider.locator('dl > div').filter({ has: page.getByText(name, { exact: true }) }).locator('dd').textContent();
+    assert.equal(await providerField('done_reason'), 'length');
+    assert.equal(await providerField('eval_count'), '0');
+    assert.equal(await providerField('load_duration (ns)'), 'Unavailable');
+    assert.equal(await provider.getByText('private-canary').count(), 0);
     await projectSelect.selectOption(other);
     await page.getByText('Degraded', { exact: true }).waitFor();
     assert.equal(await page.getByRole('region', { name: 'Source persistence receipt' }).count(), 0);
