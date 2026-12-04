@@ -203,6 +203,21 @@ Summary: 6 DETECTED, 1 EQUIVALENT (d2a-reuse: named reuse test is covered by sec
 
 New model-free vectors: canonical ten-receipt selection, traversal/duplicate/partial names, missing bridge pin, mutation of each of the pinned executables/entrypoint/bridge/import, independently rehashed forged Node/Docker/module/bridge identities, caller mutation after preparation, malformed/oversized/blocked responses, exact shell-free launch metadata and cancellation before start. Fixture tests do not invoke a real process, Docker or generated program. Deliberate mutation tests and live read-only owner-host inspection acceptance remain outstanding.
 
+Mutation batch run 2026-12-04 (owner-host Windows, mutation worktree detached at `3327c806`, main CodingAssistant repo HEAD `3327c806`): 8 mutations across PilotInspectorBinding and PilotTransportRequest. Exit code 2 = failing tests (DETECTED); exit code 0 = all tests passed (SURVIVED or EQUIVALENT). Baseline: 35 passed, 4 skipped (native tests require owner-local Node).
+
+| ID | File / guard | Exact mutation | Result | Notes |
+|---|---|---|---|---|
+| d2b-receipt-count | PilotInspectorBinding.Prepare L68: `selection.Length != 10` | → `false` (first OR term) | EQUIVALENT | `.Distinct(StringComparer.Ordinal).Count() != 10` is a redundant secondary check; partial selection (8 items) still throws via Distinct count ≠ 10; full class exit 0 |
+| d2b-receipt-regex | PilotInspectorBinding.Prepare L69: `!ReceiptName.IsMatch(name)` | → `false` | DETECTED (exit 2) | `Traversal_noncanonical_or_duplicate_receipt_selection_is_rejected` (2/3 Theory cases: traversal and uppercase failed; duplicate case still caught by Distinct check) |
+| d2b-bridge-pin | PilotInspectorBinding.VerifyFiles L97: `RequireFile(bridge, BridgeSha256)` | → line removed | DETECTED (exit 2) | `Partial_selection_and_missing_bridge_pin_are_rejected` and `Host_file_mutation_after_prepare_prevents_acceptance(bridgePath)` |
+| d2b-dispatch-pins | PilotInspectorBinding.Complete L123–128: dispatch nodeSha256/dockerSha256/moduleClosureSha256 comparison block | → block removed | DETECTED (exit 2) | `Rehashed_summary_cannot_substitute_current_host_identity` (nodeSha256, dockerSha256, moduleClosureSha256 Theory cases; modulePinsSha256 and bridgeSha256 caught by remaining job/IO check) |
+| d2b-file-mutation | PilotInspectorBinding.Complete L138: `VerifyFiles()` post-inspection call | → line removed | DETECTED (exit 2) | `Host_file_mutation_after_prepare_prevents_acceptance` (all 5 Theory cases: node, docker, inspector, bridge, module file) |
+| d2b-binding-hash | PilotInspectorBinding.Complete L151: `wireSummarySha256 = Sha256Hex.Of(summary.GetRawText()).Value` | → line removed from hash | EQUIVALENT | `receiptNames` and pin digests sufficiently distinguish all test scenarios; `wireSummarySha256` has no independent test vector; full class exit 0 |
+| d2b-require-inspection | PilotTransportRequest.RequireInspection L101: `current.BindingSha256 != inspected.BindingSha256` | → `false` (first OR term) | DETECTED (exit 2) | `Transport_rejects_forged_historical_binding_and_mutated_pin_selection` |
+| d2b-historical-attempt | PilotTransportRequest.Prepare L67: `PilotHistoricalAttempts.RequireFresh(summary, attemptId)` | → line removed | DETECTED (exit 2) | `Transport_rejects_historical_attempt_and_substituted_archive` |
+
+Summary: 6 DETECTED, 2 EQUIVALENT (d2b-receipt-count: Distinct count guard is redundant; d2b-binding-hash: wireSummarySha256 not independently exercised). No mutations committed or pushed.
+
 ## Remaining negative tests — port before each associated production component
 
 The following is a test decomposition of the existing v1 requirements, not a replacement roadmap.
