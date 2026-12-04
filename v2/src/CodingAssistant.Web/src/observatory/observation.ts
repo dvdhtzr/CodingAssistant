@@ -40,7 +40,7 @@ export function appendPage(feed: Feed, page: ActivityPage, limit = retainedLimit
 
 const engineeringReference = /^engineering:([a-f0-9]{32}):[^:]+$/;
 const runId = /^[a-f0-9]{32}$/;
-const traceStages = new Set(['InvocationStarted', 'RoundStarted', 'LeaseLinked', 'TransportReturned',
+const traceStages = new Set(['InvocationStarted', 'RoundStarted', 'LeaseLinked', 'ProviderObserved', 'TransportReturned',
   'TransportRejected', 'CorrectionAppended', 'ConsultationAppended', 'CandidateAccepted',
   'InvocationStopped', 'InvocationCancelled']);
 export interface OperationalTraceDetail {
@@ -113,4 +113,48 @@ export function sourceWriteReceipt(value: unknown, expectedLease: string): Sourc
   return { sequence: v.sequence, runId: v.runId, workItemId: v.workItemId, leaseId: v.leaseId,
     planSha256: v.planSha256, beforeSourceSha256: v.beforeSourceSha256, afterSourceSha256: v.afterSourceSha256,
     changesSha256: v.changesSha256, modelDigest: v.modelDigest, responseSha256: v.responseSha256, status: v.status };
+}
+
+export interface ProviderCompletion {
+  done: boolean | null; doneReason: string | null;
+  promptEvalCount: number | null; evalCount: number | null;
+  totalDuration: number | null; loadDuration: number | null;
+  promptEvalDuration: number | null; evalDuration: number | null;
+}
+export interface ProviderMetadata {
+  messages: { role: string; characters: number }[];
+  requestBytes: number; outcome: string; httpStatus: number | null;
+  completion: ProviderCompletion | null;
+}
+export function providerMetadata(event: ActivityEvent): ProviderMetadata | null {
+  const trace = operationalTrace(event);
+  if (trace?.stage !== 'ProviderObserved' || !trace.leaseId) return null;
+  const p = (event.payload as Record<string, unknown>).provider;
+  if (!p || typeof p !== 'object') return null;
+  const v = p as Record<string, unknown>;
+  const count = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
+  const optionalCount = (n: unknown): n is number | null => n === null || count(n);
+  if (!Array.isArray(v.messages) || v.messages.length < 1 || v.messages.length > 36 ||
+      !count(v.requestBytes) || v.requestBytes === 0 ||
+      typeof v.outcome !== 'string' || !['AnswerReturned', 'AnswerRejected', 'HttpError', 'RequestFailed', 'Cancelled'].includes(v.outcome) ||
+      !(v.httpStatus === null || count(v.httpStatus) && v.httpStatus >= 100 && v.httpStatus <= 599)) return null;
+  const messages: ProviderMetadata['messages'] = [];
+  for (const row of v.messages) {
+    if (!row || typeof row !== 'object' || !['system', 'user', 'assistant'].includes(row.role) ||
+        !count(row.characters) || row.characters > 18_000) return null;
+    messages.push({ role: row.role, characters: row.characters });
+  }
+  if (!messages.some(m => m.role === 'system') || messages.reduce((sum, m) => sum + m.characters, 0) > 58_000) return null;
+  let completion: ProviderCompletion | null = null;
+  if (v.completion !== null) {
+    if (!v.completion || typeof v.completion !== 'object') return null;
+    const c = v.completion as Record<string, unknown>;
+    if (!(c.done === null || typeof c.done === 'boolean') ||
+        !(c.doneReason === null || typeof c.doneReason === 'string' && ['stop', 'length', 'load', 'unload', 'other'].includes(c.doneReason)) ||
+        !optionalCount(c.promptEvalCount) || !optionalCount(c.evalCount) || !optionalCount(c.totalDuration) ||
+        !optionalCount(c.loadDuration) || !optionalCount(c.promptEvalDuration) || !optionalCount(c.evalDuration)) return null;
+    completion = { done: c.done, doneReason: c.doneReason, promptEvalCount: c.promptEvalCount, evalCount: c.evalCount,
+      totalDuration: c.totalDuration, loadDuration: c.loadDuration, promptEvalDuration: c.promptEvalDuration, evalDuration: c.evalDuration };
+  }
+  return { messages, requestBytes: v.requestBytes, outcome: v.outcome, httpStatus: v.httpStatus, completion };
 }
