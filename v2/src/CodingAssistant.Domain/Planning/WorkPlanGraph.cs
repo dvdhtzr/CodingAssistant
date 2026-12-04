@@ -1,4 +1,5 @@
 using CodingAssistant.Domain;
+using CodingAssistant.Domain.Engineering;
 
 namespace CodingAssistant.Domain.Planning;
 
@@ -121,7 +122,7 @@ public sealed class WorkPlanGraph
     private static WorkPlanPackage Narrow(WorkPlanPackage package, IReadOnlyList<string> paths)
     {
         var distinct = paths.Distinct(StringComparer.Ordinal).ToArray();
-        if (distinct.Length == 0 || distinct.Any(string.IsNullOrWhiteSpace))
+        if (distinct.Length == 0 || distinct.Any(p => !SourceRules.IsSafePath(p)))
         {
             throw new DomainException(ErrorCode.InvalidInput);
         }

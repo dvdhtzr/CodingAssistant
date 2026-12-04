@@ -72,6 +72,21 @@ public sealed class WorkPlanGraphTests
         Assert.Equal(ErrorCode.InvalidInput.Code, error.Message);
     }
 
+    [Theory]
+    [InlineData("../escape.html")]
+    [InlineData("/absolute.html")]
+    [InlineData(".hidden.html")]
+    [InlineData("node_modules/a.html")]
+    [InlineData("a.exe")]
+    [InlineData("a/b/c/d/e.html")]
+    public void Narrow_scope_refuses_unsafe_paths(string path)
+    {
+        var error = Assert.Throws<DomainException>(() =>
+            Approved().Reorganize([new NarrowScope("t3", [path])], baseRevision: 0));
+
+        Assert.Equal(ErrorCode.InvalidInput.Code, error.Message);
+    }
+
     [Fact]
     public void Widening_a_narrowed_scope_is_refused()
     {
