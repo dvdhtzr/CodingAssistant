@@ -63,6 +63,11 @@ public sealed class SoftwareEngineerTests
         Assert.All(ids, id => Assert.Equal(ids[0].InvocationId, id.InvocationId));
         Assert.Equal([1, 2, 3], ids.Select(id => id.Round));
         Assert.Equal([1, 1, 2], ids.Select(id => id.Attempt));
+        var manifests = invoker.Calls.Select(call => call.ContextManifest!).ToArray();
+        Assert.Equal("AtlasConsultation", manifests[1].Categories[^1]);
+        Assert.Equal("ContractCorrection", manifests[2].Categories[^1]);
+        Assert.Equal(manifests[0].Categories.Count + 2, manifests[2].Categories.Count);
+        Assert.All(invoker.Calls, call => Assert.Equal(call.Messages.Count, call.ContextManifest!.Categories.Count));
         Assert.All(activity.Events, e =>
         {
             Assert.Equal(request.ProjectId, e.ProjectId);
@@ -74,6 +79,56 @@ public sealed class SoftwareEngineerTests
             "RoundStarted", "TransportReturned", "CorrectionAppended", "RoundStarted", "TransportReturned",
             "CandidateAccepted"], activity.Events.Select(e =>
                 System.Text.Json.JsonDocument.Parse(e.PayloadJson).RootElement.GetProperty("stage").GetString()));
+    }
+
+    [Fact]
+    public async Task Context_manifest_matches_actual_prior_source_excerpts_without_paths_or_text()
+    {
+        var (request, _) = Request();
+        static EngineeringSourceFile File(string path, int length) =>
+            new(path, "private-purpose", new string('x', length), Sha256Hex.Of(path).Value, "t", "2026");
+
+        request = request with
+        {
+            ExistingFiles = [File("z-private.js", 50), File("a-private.js", 3000), File("index.html", 13000)],
+        };
+        var activity = new TraceActivity();
+        var observer = new OperationalTrace(activity, activity, TimeProvider.System, NullLogger<OperationalTrace>.Instance);
+        var invoker = new ScriptedInvoker(Valid);
+        var agent = new SoftwareEngineerAgent(new AgentPipeline(invoker, NullLogger<AgentPipeline>.Instance, observer),
+            new FakeInspector());
+
+        await agent.ImplementAsync(request, Token);
+
+        var call = Assert.Single(invoker.Calls);
+        var manifest = call.ContextManifest!;
+        Assert.False(manifest.LaunchPreparation);
+        Assert.Equal(12000, manifest.PerFileLimit);
+        Assert.Equal(14000, manifest.TotalBudget);
+        Assert.Equal(request.Plan.PlanSha256, manifest.PlanSha256);
+        Assert.Equal(request.Plan.SpecificationSha256, manifest.SpecificationSha256);
+        Assert.Equal(request.Plan.ArchitectureSha256, manifest.ArchitectureSha256);
+        Assert.Equal(call.Messages.Count, manifest.Categories.Count);
+        Assert.Equal([12000, 2000, 0], manifest.SourceFiles.Select(file => file.IncludedCharacters));
+        Assert.Equal(["PerFileLimit", "TotalBudget", "TotalBudget"], manifest.SourceFiles.Select(file => file.Reason));
+        var prior = call.Messages[manifest.Categories.ToList().IndexOf("PriorSource")].Text;
+        using var actual = System.Text.Json.JsonDocument.Parse(prior[prior.IndexOf('\n')..]);
+        var files = actual.RootElement.EnumerateArray().ToArray();
+        Assert.Equal(manifest.SourceFiles.Count, files.Length);
+        for (var i = 0; i < files.Length; i++)
+        {
+            Assert.Equal(files[i].GetProperty("Sha256").GetString(), manifest.SourceFiles[i].Sha256);
+            Assert.Equal(files[i].GetProperty("originalLength").GetInt32(), manifest.SourceFiles[i].OriginalCharacters);
+            Assert.Equal(files[i].GetProperty("content").GetString()!.Length, manifest.SourceFiles[i].IncludedCharacters);
+        }
+
+        var round = Assert.Single(activity.Events, e => e.PayloadJson.Contains("RoundStarted", StringComparison.Ordinal));
+        Assert.DoesNotContain("private", round.PayloadJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("index.html", round.PayloadJson, StringComparison.Ordinal);
+        Assert.DoesNotContain(new string('x', 100), round.PayloadJson, StringComparison.Ordinal);
+        Assert.True(round.PayloadJson.Length <= ActivityEvent.MaxPayloadLength);
+        using var observed = System.Text.Json.JsonDocument.Parse(round.PayloadJson);
+        Assert.Equal(3, observed.RootElement.GetProperty("contextManifest").GetProperty("sourceFiles").GetArrayLength());
     }
 
     [Fact]
@@ -117,7 +172,9 @@ public sealed class SoftwareEngineerTests
 
         await Agent(invoker).ImplementAsync(request, Token);
 
-        Assert.Null(Assert.Single(invoker.Calls).Trace);
+        var call = Assert.Single(invoker.Calls);
+        Assert.Null(call.Trace);
+        Assert.Null(call.ContextManifest);
     }
 
     private sealed class TraceActivity : IActivityWriter, IActivityNotifier
