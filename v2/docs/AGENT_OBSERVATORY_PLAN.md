@@ -4,7 +4,7 @@
 **Date:** 2026-12-04.
 **Baseline inspected:** main at `27e5600ea6bb36950d15d64106dd06b666031f89`.
 **Plan authority:** this is the single Observatory scope, milestone sequence, and completion ledger. It does not supersede the approved V2 completion sequence, existing AET architecture, security policies, or execution gates. If they conflict, stop and obtain the owner's decision.
-**Active Observatory milestone:** AO2 (initial operational trace and exact source receipt regression passed; prepared request manifest/provider metadata regression passed; semantic context provenance regression passed; dedicated retained-window debugger authored; validation and G1 pending).
+**Active Observatory milestone:** AO2 (initial operational trace and exact source receipt regression passed; prepared request manifest/provider metadata regression passed; semantic context provenance regression passed; dedicated retained-window debugger regression passed; persistent history next; G1 pending).
 **Owner:** CodingAssistant project owner.
 
 ## 1. Purpose and product boundaries
@@ -237,7 +237,7 @@ All ten criteria retained; owner signs off on any exception.
 | Milestone | Status | Evidence / blocker |
 |---|---|---|
 | AO1 | Complete — owner-local acceptance passed; integrated | PR #305 merged `d0a6d4d2abf0fdda7efba257fd7fd919e8c1faf0`. Combined-main runtime qualification separate. |
-| AO2 | In progress — initial operational trace and exact source receipt regression passed; transport metadata regression passed; semantic context provenance regression passed; retained-window debugger authored | Owner-local validation; proposed [G1 ADR](AGENT_OBSERVATORY_G1_ADR.md) awaiting explicit approval. |
+| AO2 | In progress — initial operational trace and exact source receipt regression passed; transport metadata regression passed; semantic context provenance regression passed; retained-window debugger regression passed | Persistent history next; proposed [G1 ADR](AGENT_OBSERVATORY_G1_ADR.md) awaiting explicit approval. |
 | AO3 | Not started | AO2; G2 and real-model qualification required. |
 | AO4 | Not started | AO3; stable V8 operation inventory required. |
 | AO5 | Not started | AO4. |
@@ -245,7 +245,7 @@ All ten criteria retained; owner signs off on any exception.
 
 At every checkpoint append date, milestone, exact commit/PR, acceptance cases observed (distinguish scripted, actual provider, owner-host), commands/results, remaining gaps and next action. Keep this ledger authoritative for AO; existing SLICES/PARITY remain authoritative for V2. Do not assert product/endpoint parity from AO.
 
-**Next action:** qualify the dedicated operational debugger on Windows, then implement persistent investigation readback; review the proposed G1 ADR for explicit approval. Continue AO2 until full section 8 exit; no protected content paths before G1, native tools or streaming before G2, automatic execution promotion or V2 cutover. Historical baseline and subsequent evidence follow.
+**Next action:** implement persistent investigation readback beyond the retained client window; review the proposed G1 ADR for explicit approval. Continue AO2 until full section 8 exit; no protected content paths before G1, native tools or streaming before G2, automatic execution promotion or V2 cutover. Historical baseline and subsequent evidence follow.
 
 ### G0 integration checkpoint — 2026-12-04
 
@@ -412,3 +412,7 @@ Owner reported AO2_CONTEXT_MANIFEST_REGRESSION_PASS from the fail-fast validatio
 ### AO2 dedicated operational debugger checkpoint — 2026-12-04
 
 Implementation/test checkpoint `0811344b1cfaaf0663de147a7f3ecabb3dadcb31`. Enable independent Debugger tab in the existing Observatory workspace, with shared project, live/frozen snapshot, selected event, inspector width and collapse state. Use persisted invocation IDs and round ordinals, exact linked SE lease work references when available and nonconflicting, sequence-sorted steps, explicit terminal observations (candidate accepted is not source save), unknown/conflicting evidence labels, and no fabricated missing rounds. Page 25 invocations, expand one invocation at a time with round disclosure or chronological order; search ID, model, work reference, stage, lease or sequence in the retained window. Reuse existing validated context/provider metadata and explicit source-receipt GET inspector, no additional polling or write action. Current implementation references are fixed allowlisted repository-relative C# paths and methods, explicitly not historical build identity. Live view retained, Workflow remains unavailable. Project change resets investigation; shared selection survives view/mode changes. New frontend grouping test covers interleaved invocations, gaps, exact links, uncertain/conflicting terminals and allowlisted pointers; extended existing Chromium fixture covers navigation, search, chronology, shared selection, provider/context readback and desktop viewport. No backend behavior, schema, dependencies or authorization changes. Remote source review only; Windows regression required. Current 10,000-event client window is NOT full persistent history; server-side history/search beyond eviction, durable run/task linkage beyond lease cache, richer tool and validation receipts, complete SE fixture/actual local provider/browser acceptance, retention and AO2 quantitative/security gates remain outstanding. G1 unapproved; no protected content implementation, streaming, native tools or merge.
+
+### AO2 debugger regression PASS — 2026-12-04
+
+Owner reported AO2_DEBUGGER_REGRESSION_PASS from the consolidated fail-fast validation script targeting `795857f019e82b8e0df6a03858818879da7b20a1`. All format/build/backend regression, EF consistency, npm install/audits, frontend unit/build and expanded browser checks reached the final gate; individual counts, timings and final printed HEAD were not included. No actual provider or durable-history qualification inferred. G1 remains unapproved. Next: persistent operational investigation readback beyond the client window.
