@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CodingAssistant.Infrastructure.Persistence;
 
 /// <summary>Owner of the <c>activity_events</c> table.</summary>
-internal sealed class EfActivityStore(IDbContextFactory<AppDbContext> contexts) : IActivityReader, IActivityWriter
+internal sealed class EfActivityStore(IDbContextFactory<AppDbContext> contexts) : IActivityReader, IActivityWriter, IObservatoryHistoryReader
 {
     public const int MaxPage = 500;
 
@@ -41,4 +41,43 @@ internal sealed class EfActivityStore(IDbContextFactory<AppDbContext> contexts) 
             .Take(Math.Clamp(limit, 1, MaxPage))
             .ToListAsync(cancellation);
     }
+
+    public async Task<InvocationHistoryPage> ListAsync(ProjectId project, string? prefix, long? watermark,
+        long? before, int limit, CancellationToken cancellation)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        var query = Observations(context, project);
+        var upper = watermark ?? await query.MaxAsync(e => (long?)e.Sequence, cancellation) ?? 0;
+        query = query.Where(e => e.Sequence <= upper);
+        if (prefix is not null)
+        {
+            query = query.Where(e => e.ReferenceId!.StartsWith(prefix));
+        }
+
+        var groups = query.GroupBy(e => e.ReferenceId)
+            .Select(g => new InvocationHistoryEntry(g.Key!, g.Min(e => e.Sequence), g.Max(e => e.Sequence), g.Count()));
+        if (before is { } cursor)
+        {
+            groups = groups.Where(g => g.LastSequence < cursor);
+        }
+
+        var take = Math.Clamp(limit, 1, 50);
+        var rows = await groups.OrderByDescending(g => g.LastSequence).Take(take + 1).ToListAsync(cancellation);
+        return new InvocationHistoryPage(upper, rows.Take(take).ToArray(), rows.Count > take ? rows[take - 1].LastSequence : null);
+    }
+
+    public async Task<IReadOnlyList<ActivityEvent>> ReadAsync(ProjectId project, string invocationId, long watermark,
+        long after, int limit, CancellationToken cancellation)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        return await Observations(context, project)
+            .Where(e => e.ReferenceId == invocationId && e.Sequence > after && e.Sequence <= watermark)
+            .OrderBy(e => e.Sequence).Take(Math.Clamp(limit, 1, 201)).ToListAsync(cancellation);
+    }
+
+    private static IQueryable<ActivityEvent> Observations(AppDbContext context, ProjectId project) =>
+        context.ActivityEvents.AsNoTracking().Where(e => e.ProjectId == project &&
+            e.Kind == "ObservatoryInvocationObserved" && e.ReferenceType == "ObservatoryInvocation" &&
+            e.Origin == ActivityOrigin.HostObservation && e.Actor == ActivityActor.SoftwareEngineer &&
+            e.ReferenceId != null && e.ReferenceId.Length == HexId.Length);
 }
