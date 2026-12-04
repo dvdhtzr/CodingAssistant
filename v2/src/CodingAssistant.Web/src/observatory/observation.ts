@@ -85,3 +85,32 @@ export function roleState(role: string, leases: readonly Lease[], stale: boolean
   if (stale) return 'Stale';
   return leases.some(lease => lease.role === role && lease.state === 'Active') ? 'Active inference' : 'No active lease observed';
 }
+
+export interface SourceWriteReceipt {
+  sequence: number;
+  runId: string;
+  workItemId: string;
+  leaseId: string;
+  planSha256: string;
+  beforeSourceSha256: string;
+  afterSourceSha256: string;
+  changesSha256: string;
+  modelDigest: string;
+  responseSha256: string;
+  status: 'PersistedNotVerified';
+}
+
+export function sourceWriteReceipt(value: unknown, expectedLease: string): SourceWriteReceipt | null {
+  if (!value || typeof value !== 'object') return null;
+  const v = value as Record<string, unknown>;
+  const hash = (s: unknown): s is string => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s);
+  if (typeof v.sequence !== 'number' || !Number.isSafeInteger(v.sequence) || v.sequence <= 0 ||
+      typeof v.runId !== 'string' || !runId.test(v.runId) ||
+      typeof v.workItemId !== 'string' || !/^[a-zA-Z0-9_-]{1,48}$/.test(v.workItemId) ||
+      typeof v.leaseId !== 'string' || !runId.test(v.leaseId) || v.leaseId !== expectedLease ||
+      v.status !== 'PersistedNotVerified' || !hash(v.planSha256) || !hash(v.beforeSourceSha256) ||
+      !hash(v.afterSourceSha256) || !hash(v.changesSha256) || !hash(v.modelDigest) || !hash(v.responseSha256)) return null;
+  return { sequence: v.sequence, runId: v.runId, workItemId: v.workItemId, leaseId: v.leaseId,
+    planSha256: v.planSha256, beforeSourceSha256: v.beforeSourceSha256, afterSourceSha256: v.afterSourceSha256,
+    changesSha256: v.changesSha256, modelDigest: v.modelDigest, responseSha256: v.responseSha256, status: v.status };
+}
