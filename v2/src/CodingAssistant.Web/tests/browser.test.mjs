@@ -69,8 +69,8 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
     await page.getByRole('heading', { name: 'TEST FIXTURE source saved' }).waitFor();
     assert.equal(await page.locator('.agent-strip .agent').count(), 6);
     assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight), true);
-    await page.getByLabel('Run').selectOption(run);
-    await page.getByLabel('Actor').selectOption('SoftwareEngineer');
+    await page.getByRole('combobox', { name: 'Run', exact: true }).selectOption(run);
+    await page.getByRole('combobox', { name: 'Actor', exact: true }).selectOption('SoftwareEngineer');
     assert.equal(await page.locator('.event').count(), 1);
     await page.getByRole('button', { name: 'Clear filters' }).click();
     await page.getByRole('button', { name: 'Pause display' }).click();
@@ -84,9 +84,22 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
     await page.getByRole('button', { name: /#13/ }).waitFor();
     await page.reload();
     await page.getByRole('button', { name: /#13/ }).waitFor();
-    await page.getByLabel('Project', { exact: true }).selectOption(other);
+    await page.getByRole('button', { name: /#13/ }).click();
+    await page.getByRole('heading', { name: 'TEST FIXTURE later event' }).waitFor();
+    const projectSelect = page.getByRole('combobox', { name: 'Project', exact: true });
+    assert.equal(await projectSelect.inputValue(), project);
+    assert.equal(await page.getByRole('combobox', { name: 'Category', exact: true }).count(), 1);
+    const otherReadback = page.waitForResponse(response =>
+      new URL(response.url()).pathname === '/api/projects/' + other + '/activity' && response.ok());
+    await projectSelect.selectOption(other);
+    await otherReadback;
     await page.getByText('Degraded', { exact: true }).waitFor();
+    assert.equal(await projectSelect.inputValue(), other);
     assert.equal(await page.locator('.event').count(), 0);
+    assert.equal(await page.getByRole('heading', { name: 'TEST FIXTURE later event' }).count(), 0);
+    await projectSelect.selectOption(project);
+    await page.getByRole('button', { name: /#13/ }).waitFor();
+    assert.equal(await page.locator('.event').count(), 3);
     assert.deepEqual(unexpected, []);
     assert.ok(requests.every(([method, path]) => method === 'GET' || path === '/api/local-session' || path.startsWith('/api/activity-hub')));
   } finally {

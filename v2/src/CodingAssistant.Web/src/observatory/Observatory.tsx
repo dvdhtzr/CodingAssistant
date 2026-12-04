@@ -26,7 +26,7 @@ export function Observatory() {
   return <main className="workspace">
     <header className="topbar">
       <a href="/" className="brand">CodingAssistant v2</a><h1>Agent Observatory</h1>
-      <label>Project <select value={projectId} onChange={e => selectProject(e.target.value)}>
+      <label><span id="observatory-project-label">Project</span> <select aria-labelledby="observatory-project-label" value={projectId} onChange={e => selectProject(e.target.value)}>
         <option value="">Select project</option>
         {projects.map(project => <option key={project.id} value={project.id}>{project.title}</option>)}
       </select></label>
@@ -91,15 +91,15 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       })}
     </section>
     <div className="filters">
-      <label>Run <select value={filters.run} onChange={e => change('run', e.target.value)}>
+      <label><span id="observatory-run-label">Run</span> <select aria-labelledby="observatory-run-label" value={filters.run} onChange={e => change('run', e.target.value)}>
         <option value="">All project activity</option>
         {runIds.map(id => <option key={id} value={id}>{id}</option>)}
       </select></label>
-      <label>Actor <select value={filters.role} onChange={e => change('role', e.target.value)}>
+      <label><span id="observatory-actor-label">Actor</span> <select aria-labelledby="observatory-actor-label" value={filters.role} onChange={e => change('role', e.target.value)}>
         <option value="">All actors</option>{roles.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
         <option>Host</option><option value="HumanOwner">Human owner</option>
       </select></label>
-      <label>Category <select value={filters.category} onChange={e => change('category', e.target.value)}>
+      <label><span id="observatory-category-label">Category</span> <select aria-labelledby="observatory-category-label" value={filters.category} onChange={e => change('category', e.target.value)}>
         <option value="">All categories</option>{['Team','Engineering','Diagnostics','System'].map(c => <option key={c}>{c}</option>)}
       </select></label>
       <label>Search <input value={filters.search} onChange={e => change('search', e.target.value)} placeholder="Kind, ID, actor, label" /></label>
