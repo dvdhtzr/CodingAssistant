@@ -12,6 +12,8 @@ const root = fileURLToPath(new URL('../../CodingAssistant.Host/wwwroot/observato
 const project = 'a'.repeat(32);
 const other = 'b'.repeat(32);
 const run = 'c'.repeat(32);
+const receiptLease = 'd'.repeat(32);
+const invocation = 'e'.repeat(32);
 const makeEvent = (sequence, kind, actor, label) => ({
   sequence, kind, actor, label, category: 'Engineering', origin: 'HostObservation',
   toActor: null, referenceType: 'EngineeringRun', referenceId: run, referenceSequence: null,
@@ -52,6 +54,12 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
       if (path === '/api/local-session') return json({ sessionToken: 'a'.repeat(64), lifetimeSeconds: 3600 });
       if (path.startsWith('/api/activity-hub')) return route.fulfill({ status: 503 });
       if (path === '/api/projects' && url.searchParams.get('limit') === '100') return json([{ id: project, title: 'TEST FIXTURE — project A' }, { id: other, title: 'TEST FIXTURE — project B' }]);
+      if (path === '/api/projects/' + project + '/observatory/source-writes/' + receiptLease) {
+        const hash = 'f'.repeat(64);
+        return json({ sequence: 42, runId: run, workItemId: 'notes-page', leaseId: receiptLease,
+          planSha256: hash, beforeSourceSha256: hash, afterSourceSha256: hash, changesSha256: hash,
+          modelDigest: hash, responseSha256: hash, status: 'PersistedNotVerified', content: 'private-canary' });
+      }
       const match = /^\/api\/projects\/([a-f0-9]{32})\/(activity|inference-leases|agent-models)$/.exec(path);
       if (!match) { unexpected.push(path); return route.fulfill({ status: 404 }); }
       if (match[2] === 'activity') {
@@ -100,6 +108,22 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
     await projectSelect.selectOption(project);
     await page.getByRole('button', { name: /#13/ }).waitFor();
     assert.equal(await page.locator('.event').count(), 3);
+    events = [...events, { ...makeEvent(14, 'ObservatoryInvocationObserved', 'SoftwareEngineer', 'TEST FIXTURE lease link'),
+      referenceType: 'ObservatoryInvocation', referenceId: invocation,
+      payload: { schemaVersion: 1, stage: 'LeaseLinked', round: 1, attempt: 1, leaseId: receiptLease, hostMessageCount: null } }];
+    await page.getByRole('button', { name: /#14/ }).waitFor();
+    await page.getByRole('button', { name: /#14/ }).click();
+    const receiptPath = '/api/projects/' + project + '/observatory/source-writes/' + receiptLease;
+    assert.ok(!requests.some(([, path]) => path === receiptPath), 'receipt readback is explicit');
+    await page.getByRole('button', { name: 'Read persisted source receipt' }).click();
+    const receipt = page.getByRole('region', { name: 'Source persistence receipt' });
+    await receipt.getByText('Persisted source · not verified', { exact: true }).waitFor();
+    assert.equal(await receipt.locator('dl > div').filter({ has: page.getByText('Receipt lease ID', { exact: true }) }).locator('dd').textContent(), receiptLease);
+    assert.equal(await receipt.getByText('private-canary').count(), 0);
+    assert.equal(requests.filter(([method, path]) => method === 'GET' && path === receiptPath).length, 1);
+    await projectSelect.selectOption(other);
+    await page.getByText('Degraded', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('region', { name: 'Source persistence receipt' }).count(), 0);
     assert.deepEqual(unexpected, []);
     assert.ok(requests.every(([method, path]) => method === 'GET' || path === '/api/local-session' || path.startsWith('/api/activity-hub')));
   } finally {
