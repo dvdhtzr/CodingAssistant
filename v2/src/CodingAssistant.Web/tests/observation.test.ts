@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendPage, emptyFeed, eventRun, leaseRun, roleState, visibleEvents, type ActivityEvent, type Lease } from '../src/observatory/observation.ts';
+import { appendPage, emptyFeed, eventRun, operationalTrace, leaseRun, roleState, visibleEvents, type ActivityEvent, type Lease } from '../src/observatory/observation.ts';
 
 const event = (sequence: number, fields: Partial<ActivityEvent> = {}): ActivityEvent => ({
   sequence, kind: 'OllamaRequestStarted', category: 'Engineering', label: 'Local Ollama request started',
@@ -56,4 +56,18 @@ test('1,000-event catch-up and 10,000-event client window retain unique ordered 
   assert.equal(feed.evicted, 1000);
   assert.equal(new Set(feed.events.map(e => e.sequence)).size, 10_000);
   assert.equal(feed.cursor, 22_000);
+});
+
+test('operational trace displays only known metadata and rejects invalid stage or identity', () => {
+  const invocation = 'a'.repeat(32);
+  const trace = event(1, { kind: 'ObservatoryInvocationObserved', referenceType: 'ObservatoryInvocation',
+    referenceId: invocation, payload: { schemaVersion: 1, stage: 'LeaseLinked', round: 2, attempt: 1,
+      leaseId: 'b'.repeat(32), hostMessageCount: null, secret: 'must-not-display' } });
+  assert.deepEqual(operationalTrace(trace), { stage: 'LeaseLinked', round: 2, attempt: 1,
+    leaseId: 'b'.repeat(32), hostMessageCount: null });
+  assert.equal(operationalTrace({ ...trace, payload: { ...(trace.payload as object), stage: 'untrusted' } }), null);
+  assert.equal(operationalTrace({ ...trace, referenceId: 'untrusted' }), null);
+  assert.equal(operationalTrace({ ...trace, actor: 'ProductOwner' }), null);
+  assert.equal(operationalTrace({ ...trace, payload: { ...(trace.payload as object), leaseId: 'secret' } }), null);
+  assert.equal(operationalTrace({ ...trace, payload: { ...(trace.payload as object), attempt: '1' } }), null);
 });
