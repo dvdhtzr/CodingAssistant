@@ -30,6 +30,11 @@ public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients,
         }
 
         using var client = clients.Create(call.Model, call.Purpose);
+        if (observer is not null && call.Trace is { } providerTrace && client is OllamaChatClient ollama)
+        {
+            ollama.ObserveRound = metadata => observer.RecordProviderAsync(call, providerTrace, session.Lease.Id, metadata);
+        }
+
         var identity = AgentRoster.Get(call.Role);
         AIAgent agent = new ChatClientAgent(client,
             instructions: AgentRoster.Instructions(call.Role) + "\n" + call.Policy,
