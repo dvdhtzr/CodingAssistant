@@ -31,6 +31,8 @@ export function useObservations(projectId: string): ObservationSnapshot {
       current = { ...current, ...change };
       if (!abort.signal.aborted) setSnapshot(current);
     };
+    // A restored network should reconcile immediately rather than wait out the fallback interval.
+    window.addEventListener('online', signal);
     connection.on('ActivityAvailable', (id: string) => { if (id === projectId) signal(); });
     connection.onclose(() => { subscribed = false; publish({ status: 'Stale' }); signal(); });
 
@@ -91,6 +93,7 @@ export function useObservations(projectId: string): ObservationSnapshot {
     void run();
     return () => {
       abort.abort();
+      window.removeEventListener('online', signal);
       wake?.();
       void connection.stop().catch(() => undefined);
     };
