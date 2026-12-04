@@ -51,7 +51,7 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
       const json = value => route.fulfill({ json: value });
       if (path === '/api/local-session') return json({ sessionToken: 'a'.repeat(64), lifetimeSeconds: 3600 });
       if (path.startsWith('/api/activity-hub')) return route.fulfill({ status: 503 });
-      if (path === '/api/projects') return json([{ id: project, title: 'TEST FIXTURE — project A' }, { id: other, title: 'TEST FIXTURE — project B' }]);
+      if (path === '/api/projects' && url.searchParams.get('limit') === '100') return json([{ id: project, title: 'TEST FIXTURE — project A' }, { id: other, title: 'TEST FIXTURE — project B' }]);
       const match = /^\/api\/projects\/([a-f0-9]{32})\/(activity|inference-leases|agent-models)$/.exec(path);
       if (!match) { unexpected.push(path); return route.fulfill({ status: 404 }); }
       if (match[2] === 'activity') {

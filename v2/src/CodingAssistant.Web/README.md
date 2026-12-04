@@ -47,6 +47,8 @@ in-memory session, reads the durable history again, and never resumes execution.
 
 The browser test uses clearly labeled test-only intercepted API responses and a temporary local static server; it covers rendered DOM, project isolation, pause, filters and refresh. Its hub deliberately fails so it demonstrates degraded REST readback, not real SignalR delivery. Existing Host ActivityTests cover real hub behavior.
 
+For a disposable real-model acceptance run from v2, after building both projects, run `./Test-Ao1Live.ps1 -Model <exact-installed-tag>` (default port 5100). The script starts an isolated v2 host/database, opens Observatory, asks the owner before requesting one local Product Owner interview, reports only durable metadata and stops only its own host. No generated source execution or existing database modification. It does not qualify all AO1 gates.
+
 Owner-local acceptance: open second browser window while existing v2 source-only workflow
 is run via its existing authorized API; verify exact event sequences, run selection, refresh,
 disconnect/reconnect, filters and pause/return live; compare API readback and lease IDs.

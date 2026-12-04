@@ -16,7 +16,7 @@ export function Observatory() {
   useEffect(() => {
     const abort = new AbortController();
     setProjectError(false);
-    getJson<Project[]>('/api/projects?limit=200', abort.signal).then(list => {
+    getJson<Project[]>('/api/projects?limit=100', abort.signal).then(list => {
       if (abort.signal.aborted) return;
       setProjects(list);
       selectProject(previous => list.some(p => p.id === previous) ? previous : list[0]?.id ?? '');
@@ -31,7 +31,7 @@ export function Observatory() {
         {projects.map(project => <option key={project.id} value={project.id}>{project.title}</option>)}
       </select></label>
       <button onClick={() => setRefresh(n => n + 1)}>Refresh projects</button>
-      <span className="subtle">Operational · Read only</span>
+      <span className="subtle">Operational · Read only · latest 100 projects</span>
     </header>
     {projectError && <p role="alert">Project readback unavailable. Open through the Windows v2 host and retry. No operation was started.</p>}
     <ProjectWorkspace key={projectId} projectId={projectId} />

@@ -3,8 +3,8 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Domain.Agents;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
