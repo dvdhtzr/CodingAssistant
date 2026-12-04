@@ -1,0 +1,50 @@
+# V2 Web foundation — AO1
+
+This is the owner-approved narrow early V9 exception, not the Engineering Studio port.
+Build against the existing same-origin Windows v2 host. Uses the exact already-pinned v1
+frontend dependencies and lockfile as its initial dependency baseline; no new package versions.
+Do not use a Vite dev proxy for browser session bootstrap (origin security is intentional).
+
+From `v2/src/CodingAssistant.Web`, using Node 22 (with experimental type stripping):
+
+```powershell
+npm ci
+npm audit --omit=dev
+npm audit
+npm test
+npm run build
+```
+
+Then from `v2`:
+
+```powershell
+$env:CodingAssistant__ObservatoryEnabled = 'true'
+dotnet run --project src/CodingAssistant.Host
+```
+
+Open http://127.0.0.1:5099/observatory or the launcher at http://127.0.0.1:5099/.
+The existing v1 product at :5098 is unchanged. The v2 root is a temporary launcher,
+not a replacement Engineering Studio. With the flag absent/false, Observatory routes
+are not mapped. The shell contains no project data; API and SignalR retain existing
+authentication/CSP and browser-session checks. On non-Windows the existing browser
+bootstrap is unavailable; no bypass is introduced.
+
+AO1 uses existing project/activity/role-model/lease endpoints with hand-authored TypeScript
+DTOs matching current wire shapes (generated OpenAPI client remains V9 work). Only the
+session bootstrap POST and SignalR Watch subscription are used; no execution endpoints.
+All events are durable, read by project/cursor; one connection and serial readback loop,
+hint + five-second reconciliation, 200 events/page, 10,000 event browser window, 100 rows
+rendered/page. Global sequence gaps are not project data loss. The UI identifies older
+events outside its window, does not purge database history. Run selection uses exact
+EngineeringRun/EngineeringMessage or engineering lease references only; unlinked events
+are not guessed. Lease snapshots are bounded to the most recent 200; no claim that a role
+with no observed active lease is idle. Pause freezes presentation only. No raw capture,
+streaming, native tool use or inferred reasoning. Direct shell refresh bootstraps a fresh
+in-memory session, reads the durable history again, and never resumes execution.
+
+Owner-local acceptance: open second browser window while existing v2 source-only workflow
+is run via its existing authorized API; verify exact event sequences, run selection, refresh,
+disconnect/reconnect, filters and pause/return live; compare API readback and lease IDs.
+Run the existing v2 format/build/test/EF checks. Measure §9 targets on the Windows host;
+do not claim them passed from source inspection. A v2 Engineering Studio launch link remains
+a V9 integration dependency; current link is the explicit temporary v2 launcher.

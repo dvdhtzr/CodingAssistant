@@ -35,6 +35,7 @@ await app.InitializeCodingAssistantAsync(CancellationToken.None);
 
 app.UseCodingAssistantSecurity();
 app.UseHttpActivityLedger();
+app.MapObservatoryWorkspace(options);
 
 var api = app.MapGroup("/api").WithErrorMapping();
 app.MapSystemEndpoints(api);
