@@ -50,6 +50,9 @@ public sealed record AgentCall(
 {
     /// <summary>Optional host-owned metadata correlation; never sent to the model.</summary>
     public AgentTraceContext? Trace { get; init; }
+
+    /// <summary>Optional host-side selection evidence, not a model instruction.</summary>
+    public AgentContextManifest? ContextManifest { get; init; }
 }
 
 /// <summary>Logical invocation and distinct round/correction attempt ordinals.</summary>
