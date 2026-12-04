@@ -51,6 +51,7 @@ public sealed partial class OperationalTrace(IActivityWriter activity, IActivity
                 leaseId,
                 hostMessageCount = stage == OperationalTraceStage.RoundStarted ? (int?)call.Messages.Count : null,
                 provider,
+                contextManifest = stage == OperationalTraceStage.RoundStarted ? call.ContextManifest : null,
             }, JsonSerializerOptions.Web);
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));
             await activity.AppendAsync(ActivityEvent.Create(call.ProjectId, "ObservatoryInvocationObserved",
