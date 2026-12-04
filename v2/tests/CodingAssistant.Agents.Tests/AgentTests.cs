@@ -162,6 +162,35 @@ public sealed class AgentInvokerTests
     }
 
     [Fact]
+    public async Task Operational_round_links_to_the_exact_admitted_lease()
+    {
+        var leases = new MemoryLeases();
+        var observations = new NullActivity();
+        var observer = new OperationalTrace(observations, observations, TimeProvider.System,
+            NullLogger<OperationalTrace>.Instance);
+        var invoker = new AgentInvoker(Gate(leases), new FixedFactory(new CapturingChatClient("an answer")),
+            new DigestCatalog(), observer);
+        var trace = new AgentTraceContext(Guid.NewGuid().ToString("N"), 1, 1);
+        var call = new AgentCall(ProjectId.New(), AgentRole.SoftwareEngineer, AgentPurpose.SoftwareEngineer,
+            "qwen2.5-coder:14b", "fixture", null, "private policy", [new AgentMessage(AgentSpeaker.User, "private input")])
+        {
+            Trace = trace,
+        };
+
+        var answer = await invoker.InvokeAsync(call, Token);
+
+        Assert.Equal("an answer", answer);
+        var lease = Assert.Single(leases.States);
+        Assert.Equal(InferenceLeaseState.ResponseAccepted, lease.Value);
+        var observed = Assert.Single(observations.Events);
+        Assert.Equal(trace.InvocationId, observed.ReferenceId);
+        using var payload = System.Text.Json.JsonDocument.Parse(observed.PayloadJson);
+        Assert.Equal("LeaseLinked", payload.RootElement.GetProperty("stage").GetString());
+        Assert.Equal(lease.Key, payload.RootElement.GetProperty("leaseId").GetString());
+        Assert.DoesNotContain("private", observed.PayloadJson, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Blank_answer_is_rejected_and_the_lease_stopped()
     {
         var leases = new MemoryLeases();
@@ -242,7 +271,13 @@ public sealed class AgentInvokerTests
 
     private sealed class NullActivity : IActivityWriter, IActivityNotifier
     {
-        public Task AppendAsync(ActivityEvent activity, CancellationToken cancellation) => Task.CompletedTask;
+        public List<ActivityEvent> Events { get; } = [];
+
+        public Task AppendAsync(ActivityEvent activity, CancellationToken cancellation)
+        {
+            Events.Add(activity);
+            return Task.CompletedTask;
+        }
 
         public Task NotifyAsync(ProjectId projectId, CancellationToken cancellation) => Task.CompletedTask;
     }
