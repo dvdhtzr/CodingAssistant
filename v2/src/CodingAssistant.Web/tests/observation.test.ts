@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { invocationGroups, findInvocations, implementationPointer } from '../src/observatory/debugger.ts';
 import { appendPage, emptyFeed, eventRun, operationalTrace, providerMetadata, contextManifest, leaseRun, roleState, sourceWriteReceipt, visibleEvents, type ActivityEvent, type Lease } from '../src/observatory/observation.ts';
 
 const event = (sequence: number, fields: Partial<ActivityEvent> = {}): ActivityEvent => ({
@@ -128,4 +129,30 @@ test('semantic context manifest preserves source selection and rejects inconsist
   assert.equal(contextManifest(withManifest({ ...manifest, sourceFiles: [{ ...manifest.sourceFiles[0], includedCharacters: 1 }] })), null);
   assert.equal(contextManifest(withManifest({ ...manifest, sourceFiles: [{ ...manifest.sourceFiles[0], reason: 'Complete' }] })), null);
   assert.equal(contextManifest(withManifest({ ...manifest, planSha256: 'private-canary' })), null);
+});
+
+test('debugger groups only explicit invocation evidence, preserves chronology and avoids inferred outcomes', () => {
+  const id = 'a'.repeat(32);
+  const other = 'b'.repeat(32);
+  const leaseId = 'c'.repeat(32);
+  const run = 'd'.repeat(32);
+  const step = (sequence: number, invocation: string, stage: string, round: number, linked: string | null = null) =>
+    event(sequence, { kind: 'ObservatoryInvocationObserved', referenceType: 'ObservatoryInvocation', referenceId: invocation,
+      payload: { schemaVersion: 1, stage, round, attempt: round ? 1 : 0, leaseId: linked, hostMessageCount: null } });
+  const events = [step(1, id, 'InvocationStarted', 0), step(3, other, 'RoundStarted', 1),
+    step(5, id, 'LeaseLinked', 1, leaseId), event(6), step(8, id, 'CandidateAccepted', 3)];
+  const links = new Map([[leaseId, { ...lease, id: leaseId, referenceId: 'engineering:' + run + ':task' }]]);
+  const groups = invocationGroups(events, links);
+  assert.deepEqual(groups.map(g => g.id), [id, other]);
+  assert.deepEqual(groups[0].steps.map(s => s.event.sequence), [1, 5, 8]);
+  assert.deepEqual(groups[0].rounds.map(r => r.round), [0, 1, 3]);
+  assert.equal(groups[0].workReference, 'engineering:' + run + ':task');
+  assert.equal(groups[0].outcome, 'Candidate accepted · save not established');
+  assert.equal(groups[1].outcome, 'Terminal outcome unknown');
+  assert.equal(groups[1].workReference, null);
+  assert.deepEqual(findInvocations(groups, leaseId).map(g => g.id), [id]);
+  assert.deepEqual(findInvocations(groups, 'CandidateAccepted').map(g => g.id), [id]);
+  assert.equal(invocationGroups([...events, step(9, id, 'InvocationStopped', 3)], links)[0].outcome, 'Terminal outcome unknown');
+  assert.equal(implementationPointer('private-canary'), null);
+  assert.match(implementationPointer('ProviderObserved')!, /OllamaChatClient.GetResponseAsync/);
 });
