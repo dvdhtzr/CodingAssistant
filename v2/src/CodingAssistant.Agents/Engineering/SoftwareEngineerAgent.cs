@@ -47,7 +47,10 @@ public sealed class SoftwareEngineerAgent(AgentPipeline pipeline, IAtlasInspecto
         var messages = Messages(request, pipeline.ObservesInitialEngineer, out var manifest);
         return pipeline.RunAsync(contract, new AgentCall(request.ProjectId, AgentRole.SoftwareEngineer, AgentPurpose.SoftwareEngineer,
             request.Model, request.ReferenceId, Domain.Engineering.SourceFingerprints.OfAny(request.ExistingFiles), policy,
-            messages) { ContextManifest = manifest }, cancellation);
+            messages)
+        {
+            ContextManifest = manifest,
+        }, cancellation);
     }
 
     private async Task<AgentVerdict<EngineeringResult>> EvaluateAsync(SoftwareEngineerRequest request, string text, int attempt,
