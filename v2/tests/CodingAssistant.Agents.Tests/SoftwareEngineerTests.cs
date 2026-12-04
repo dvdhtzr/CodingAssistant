@@ -1,7 +1,9 @@
 using System.Security.Cryptography;
 using System.Text;
 using CodingAssistant.Agents.Engineering;
+using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Agents;
+using CodingAssistant.Domain.Activity;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Engineering;
@@ -42,6 +44,72 @@ public sealed class SoftwareEngineerTests
 
     private static SoftwareEngineerAgent Agent(ScriptedInvoker invoker) =>
         new(new AgentPipeline(invoker, NullLogger<AgentPipeline>.Instance), new FakeInspector());
+
+    [Fact]
+    public async Task Operational_trace_correlates_consultation_correction_and_acceptance_without_content()
+    {
+        var (request, receipts) = Request(withPrior: true);
+        var invoker = new ScriptedInvoker(Inspect, "{\"summary\":\"private-canary\"}", Valid);
+        var activity = new TraceActivity();
+        var observer = new OperationalTrace(activity, activity, TimeProvider.System, NullLogger<OperationalTrace>.Instance);
+        var agent = new SoftwareEngineerAgent(new AgentPipeline(invoker, NullLogger<AgentPipeline>.Instance, observer),
+            new FakeInspector());
+
+        var result = await agent.ImplementAsync(request, Token);
+
+        Assert.Equal(Sha256Hex.Of(Valid).Value, result.ResponseSha256);
+        Assert.Equal(2, receipts.Count);
+        var ids = invoker.Calls.Select(c => c.Trace!).ToArray();
+        Assert.All(ids, id => Assert.Equal(ids[0].InvocationId, id.InvocationId));
+        Assert.Equal([1, 2, 3], ids.Select(id => id.Round));
+        Assert.Equal([1, 1, 2], ids.Select(id => id.Attempt));
+        Assert.All(activity.Events, e =>
+        {
+            Assert.Equal(request.ProjectId, e.ProjectId);
+            Assert.Equal(ids[0].InvocationId, e.ReferenceId);
+            Assert.DoesNotContain("private-canary", e.PayloadJson, StringComparison.Ordinal);
+            Assert.DoesNotContain("Notes", e.PayloadJson, StringComparison.Ordinal);
+        });
+        Assert.Equal(["InvocationStarted", "RoundStarted", "TransportReturned", "ConsultationAppended",
+            "RoundStarted", "TransportReturned", "CorrectionAppended", "RoundStarted", "TransportReturned",
+            "CandidateAccepted"], activity.Events.Select(e =>
+                System.Text.Json.JsonDocument.Parse(e.PayloadJson).RootElement.GetProperty("stage").GetString()));
+    }
+
+    [Fact]
+    public async Task Operational_trace_failure_does_not_change_engineering_result()
+    {
+        var (request, _) = Request();
+        var activity = new TraceActivity { FailWrites = true };
+        var observer = new OperationalTrace(activity, activity, TimeProvider.System, NullLogger<OperationalTrace>.Instance);
+        var agent = new SoftwareEngineerAgent(new AgentPipeline(new ScriptedInvoker(Valid),
+            NullLogger<AgentPipeline>.Instance, observer), new FakeInspector());
+
+        var result = await agent.ImplementAsync(request, Token);
+
+        Assert.Equal(Sha256Hex.Of(Valid).Value, result.ResponseSha256);
+        Assert.Empty(activity.Events);
+    }
+
+    private sealed class TraceActivity : IActivityWriter, IActivityNotifier
+    {
+        public List<ActivityEvent> Events { get; } = [];
+
+        public bool FailWrites { get; init; }
+
+        public Task AppendAsync(ActivityEvent activity, CancellationToken cancellation)
+        {
+            if (FailWrites)
+            {
+                throw new InvalidOperationException("Synthetic observation failure.");
+            }
+
+            Events.Add(activity);
+            return Task.CompletedTask;
+        }
+
+        public Task NotifyAsync(ProjectId projectId, CancellationToken cancellation) => Task.CompletedTask;
+    }
 
     [Fact]
     public void Policies_are_v1_verbatim()
