@@ -179,25 +179,28 @@ export function contextManifest(event: ActivityEvent): ContextManifest | null {
       v.perFileLimit !== (v.launchPreparation ? 600 : 12000) || v.totalBudget !== (v.launchPreparation ? 1600 : 14000) ||
       !Array.isArray(v.categories) || v.categories.length !== trace.hostMessageCount ||
       !Array.isArray(v.sourceFiles) || v.sourceFiles.length > 12) return null;
+  const categories = v.categories;
+  const perFileLimit = v.launchPreparation ? 600 : 12000;
+  const totalBudget = v.launchPreparation ? 1600 : 14000;
   const initial = ['Objective', 'ApprovedSpecification', 'ApprovedArchitecture', 'ApprovedPlan',
     'AssignedTask', 'IntegrationRequirement', 'PriorSource'];
   if (v.launchPreparation) initial.push('LaunchPreparation');
-  if (v.categories.length < initial.length || v.categories.length > initial.length + 4 ||
-      !initial.every((category, i) => v.categories instanceof Array && v.categories[i] === category) ||
-      !v.categories.slice(initial.length).every(category => ['AtlasConsultation', 'ContractCorrection', 'TransportCorrection'].includes(category))) return null;
-  let remaining = v.totalBudget;
+  if (categories.length < initial.length || categories.length > initial.length + 4 ||
+      !initial.every((category, i) => categories[i] === category) ||
+      !categories.slice(initial.length).every(category => ['AtlasConsultation', 'ContractCorrection', 'TransportCorrection'].includes(category))) return null;
+  let remaining: number = totalBudget;
   const sourceFiles: ContextManifest['sourceFiles'] = [];
   for (const f of v.sourceFiles) {
     if (!f || typeof f !== 'object' || !hash(f.sha256) || !count(f.originalCharacters) ||
         f.originalCharacters > 16000 || !count(f.includedCharacters)) return null;
-    const included = Math.min(f.originalCharacters, v.perFileLimit, remaining);
+    const included = Math.min(f.originalCharacters, perFileLimit, remaining);
     const reason = included === f.originalCharacters ? 'Complete'
-      : included === Math.min(f.originalCharacters, v.perFileLimit) ? 'PerFileLimit' : 'TotalBudget';
+      : included === Math.min(f.originalCharacters, perFileLimit) ? 'PerFileLimit' : 'TotalBudget';
     if (f.includedCharacters !== included || f.reason !== reason) return null;
     remaining -= included;
     sourceFiles.push({ sha256: f.sha256, originalCharacters: f.originalCharacters, includedCharacters: included, reason });
   }
   return { planSha256: v.planSha256, specificationSha256: v.specificationSha256, architectureSha256: v.architectureSha256,
-    launchPreparation: v.launchPreparation, perFileLimit: v.perFileLimit, totalBudget: v.totalBudget,
-    categories: [...v.categories], sourceFiles };
+    launchPreparation: v.launchPreparation, perFileLimit, totalBudget,
+    categories: [...categories], sourceFiles };
 }
