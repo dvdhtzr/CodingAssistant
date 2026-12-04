@@ -122,6 +122,19 @@ V7b merged as #269 at `d4b9a0b`. Tests first `aed3cca`, pure parser/closed conse
 
 Mutation targets for this slice: remove isolation acknowledgement or combined review-binding comparison (Smoke_consent_requires_exact_scope_lineage_and_isolation_but_cannot_dispatch); allow missing cleanup, a promotion flag, contradictory check counts, or failed containment as functional failure (SourceSmokeResultTests). Mutations not run.
 
+Mutation batch run 2026-12-03 (owner-host Windows, mutation worktree detached at `15d942ba`, main CodingAssistant repo HEAD `15d942ba`): 6 mutations. Exit code 2 = failing tests (DETECTED); exit code 0 = all tests passed (SURVIVED or EQUIVALENT).
+
+| ID | File / guard | Exact mutation | Result | Notes |
+|---|---|---|---|---|
+| c1-isolation | SourceSmokeConsent L14: `!request.AcceptContainerOnlyBrowserSandbox` | → `false` | DETECTED (exit 2) | `Smoke_consent_requires_exact_scope_lineage_and_isolation_but_cannot_dispatch` |
+| c1-reviewbinding | SourceSmokeConsent L23: `request.ReviewBindingSha256 != scope.ReviewBindingSha256` | → `false` | DETECTED (exit 2) | `Smoke_consent_requires_exact_scope_lineage_and_isolation_but_cannot_dispatch` |
+| c1-promotion | SourceSmokeResult L107: `root.GetProperty("generatedArtifactVerified").GetBoolean()` | → `false` | DETECTED (exit 2) | `Forged_promotion_or_missing_cleanup_is_blocked` (4 cases) |
+| c1-cleanup | SourceSmokeResult L146: `!cleaned \|\|` | → removed | DETECTED (exit 2) | `Forged_promotion_or_missing_cleanup_is_blocked` and `Functional_failure_is_distinct_from_containment_failure` (5 cases) |
+| c1-containment | SourceSmokeResult L146: `!ContainmentChecks.All(key => checks[key])` | → `false` | DETECTED (exit 2) | `Functional_failure_is_distinct_from_containment_failure` |
+| c1-counts | SourceSmokeResult L130: `checks.Values.Count(v => v) != passed` | → `false` | EQUIVALENT | `SMOKE_PASS_NOT_VERIFIED` path: `passed == required` check at L153 catches discrepancy; `passed < 0` and `required != RequiredChecks.Length` catch other InlineData cases at L110 |
+
+Summary: 5 DETECTED, 1 EQUIVALENT (c1-counts). No new tests needed. No mutations committed or pushed.
+
 ## Checkpoint V7c-2: durable source smoke evidence
 
 V7c-1 merged as #270 at `e924dc6`. Initial eleven cases authored first at `7189c05`, store/domain at `db065ae`, schema at `9ed3e45`, additional exact binding and compact-report regression at `ed57c95`. Twelve new host cases. Owner-host Windows (2026-12-02), checkpoint `d3db18f` (PR #271): 523 total, 521 passed, 0 failed, 2 skipped, 11.071 s. EF command reported Build succeeded and `No changes have been made to the model since the last migration.` Separate formatting output not supplied; mutation and runtime qualification remain outstanding. Migration/snapshot manually authored; owner-host EF model consistency confirmed.
