@@ -13,6 +13,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using ActivityEvent = CodingAssistant.Domain.Activity.ActivityEvent;
 
 namespace CodingAssistant.Host.Tests;
 
