@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendPage, emptyFeed, eventRun, operationalTrace, leaseRun, roleState, visibleEvents, type ActivityEvent, type Lease } from '../src/observatory/observation.ts';
+import { appendPage, emptyFeed, eventRun, operationalTrace, leaseRun, roleState, sourceWriteReceipt, visibleEvents, type ActivityEvent, type Lease } from '../src/observatory/observation.ts';
 
 const event = (sequence: number, fields: Partial<ActivityEvent> = {}): ActivityEvent => ({
   sequence, kind: 'OllamaRequestStarted', category: 'Engineering', label: 'Local Ollama request started',
@@ -70,4 +70,17 @@ test('operational trace displays only known metadata and rejects invalid stage o
   assert.equal(operationalTrace({ ...trace, actor: 'ProductOwner' }), null);
   assert.equal(operationalTrace({ ...trace, payload: { ...(trace.payload as object), leaseId: 'secret' } }), null);
   assert.equal(operationalTrace({ ...trace, payload: { ...(trace.payload as object), attempt: '1' } }), null);
+});
+
+test('source-write readback requires exact lease, valid hashes and non-verified status', () => {
+  const leaseId = 'd'.repeat(32);
+  const hash = 'a'.repeat(64);
+  const receipt = { sequence: 7, runId: 'b'.repeat(32), workItemId: 'notes-page', leaseId,
+    planSha256: hash, beforeSourceSha256: hash, afterSourceSha256: hash, changesSha256: hash,
+    modelDigest: hash, responseSha256: hash, status: 'PersistedNotVerified' };
+  assert.deepEqual(sourceWriteReceipt({ ...receipt, content: 'private-canary' }, leaseId), receipt);
+  assert.equal(sourceWriteReceipt(receipt, 'c'.repeat(32)), null);
+  assert.equal(sourceWriteReceipt({ ...receipt, status: 'Verified' }, leaseId), null);
+  assert.equal(sourceWriteReceipt({ ...receipt, responseSha256: 'secret' }, leaseId), null);
+  assert.equal(sourceWriteReceipt({ ...receipt, sequence: 0 }, leaseId), null);
 });
