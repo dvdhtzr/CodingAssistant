@@ -100,18 +100,29 @@ public sealed class ObservatoryOwnerAcceptanceTests
         {
             case "append":
                 var row = Fixture(active, "live");
+                await off.Services.GetRequiredService<IActivityWriter>().AppendAsync(Fixture(disabled, "live"), token);
                 await on.Services.GetRequiredService<IActivityWriter>().AppendAsync(row, token);
                 var committedMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 await on.Services.GetRequiredService<IActivityNotifier>().NotifyAsync(active, token);
                 return new { row.Sequence, committedMs };
             case "backlog":
+                _ = await Seed(off, disabled, 1000, token);
                 return new { sequences = await Seed(on, active, 1000, token) };
             case "large":
+                var offProject = await NewProject(off, "AO1 TEST FIXTURE — 10,000", token);
+                _ = await Seed(off, offProject, 10_000, token);
                 var project = await NewProject(on, "AO1 TEST FIXTURE — 10,000", token);
                 return new { projectId = project.Value, sequences = await Seed(on, project, 10_000, token) };
             case "workload":
                 var enabled = request.GetProperty("enabled").GetBoolean();
-                return new { ms = await Workload(enabled ? on : off, enabled ? active : disabled, token) };
+                var workloadHost = enabled ? on : off;
+                var workloadProject = enabled ? active : disabled;
+                var ms = await Workload(workloadHost, workloadProject, token);
+                await using (var db = await workloadHost.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(token))
+                {
+                    var lastSequence = await db.ActivityEvents.Where(row => row.ProjectId == workloadProject).MaxAsync(row => row.Sequence, token);
+                    return new { ms, lastSequence };
+                }
             default:
                 throw new InvalidOperationException("Unrecognized fixture action.");
         }

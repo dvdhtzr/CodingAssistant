@@ -9,6 +9,10 @@ export interface ObservationSnapshot {
   projectId: string; feed: Feed; leases: Lease[]; links: ReadonlyMap<string, Lease>;
   models: RoleModel[]; status: ConnectionState; checkedUtc: string | null;
 }
+// Fixed minimum interval between reconciliation starts: bursts cannot postpone readback
+// indefinitely, and each durable event remains available by cursor.
+const readbackIntervalMs = 150;
+const metadataIntervalMs = 5000;
 const blank = (projectId: string): ObservationSnapshot => ({
   projectId, feed: emptyFeed(), leases: [], links: new Map(), models: [], status: 'Connecting', checkedUtc: null,
 });
@@ -25,6 +29,10 @@ export function useObservations(projectId: string): ObservationSnapshot {
     const connection = createActivityConnection();
     let subscribed = false;
     let dirty = true;
+    let nextReadback = 0;
+    let lastLeaseRead = -Infinity;
+    let lastModelRead = -Infinity;
+    let leaseRefreshRequired = true;
     let wake: (() => void) | undefined;
     const signal = () => { dirty = true; wake?.(); };
     const publish = (change: Partial<ObservationSnapshot>) => {
@@ -48,6 +56,21 @@ export function useObservations(projectId: string): ObservationSnapshot {
     async function run() {
       const path = projectPath(projectId);
       while (!abort.signal.aborted) {
+        const delay = nextReadback - performance.now();
+        if (delay > 0) {
+          await new Promise<void>(resolve => {
+            const timer = window.setTimeout(done, delay);
+            function done() {
+              window.clearTimeout(timer);
+              abort.signal.removeEventListener('abort', done);
+              resolve();
+            }
+            // Only disposal cancels the throttle; ordinary hints just set dirty.
+            abort.signal.addEventListener('abort', done, { once: true });
+          });
+        }
+        if (abort.signal.aborted) return;
+        nextReadback = performance.now() + readbackIntervalMs;
         dirty = false;
         try {
           if (!subscribed) {
@@ -57,6 +80,8 @@ export function useObservations(projectId: string): ObservationSnapshot {
               if (abort.signal.aborted) return;
               await connection.invoke('Watch', projectId);
               subscribed = true;
+              leaseRefreshRequired = true;
+              lastModelRead = -Infinity;
             } catch {
               subscribed = false;
             }
@@ -69,20 +94,35 @@ export function useObservations(projectId: string): ObservationSnapshot {
           for (let i = 0; i < 50 && !abort.signal.aborted; i++) {
             const page = await getJson<ActivityPage>(path + '/activity?after=' + feed.cursor + '&limit=' + pageSize, abort.signal);
             const next = appendPage(feed, page);
+            if (page.events.some(event => event.kind.startsWith('Ollama'))) leaseRefreshRequired = true;
             feed = next;
             if (i === 0 || i % 10 === 9) publish({ feed });
             if (page.events.length < pageSize) { complete = true; break; }
           }
           if (abort.signal.aborted) return;
-          const leases = (await getJson<{ leases: Lease[] }>(path + '/inference-leases?limit=200', abort.signal)).leases;
-          const models = (await getJson<{ agents: RoleModel[] }>(path + '/agent-models', abort.signal)).agents;
-          const links = new Map(current.links);
-          for (const lease of leases) { links.delete(lease.id); links.set(lease.id, lease); }
-          while (links.size > retainedLimit) links.delete(links.keys().next().value!);
+          // Ordinary job and team events do not invalidate model or inference metadata.
+          // Refresh leases on provider events immediately within the bounded readback;
+          // periodic reconciliation also recovers missed notifications and model changes.
+          let { leases, links, models } = current;
+          if (leaseRefreshRequired || performance.now() - lastLeaseRead >= metadataIntervalMs) {
+            leases = (await getJson<{ leases: Lease[] }>(path + '/inference-leases?limit=200', abort.signal)).leases;
+            const updated = new Map(links);
+            for (const lease of leases) { updated.delete(lease.id); updated.set(lease.id, lease); }
+            while (updated.size > retainedLimit) updated.delete(updated.keys().next().value!);
+            links = updated;
+            leaseRefreshRequired = false;
+            lastLeaseRead = performance.now();
+          }
+          if (performance.now() - lastModelRead >= metadataIntervalMs) {
+            models = (await getJson<{ agents: RoleModel[] }>(path + '/agent-models', abort.signal)).agents;
+            lastModelRead = performance.now();
+          }
           publish({ feed, leases, links, models, checkedUtc: new Date().toISOString(),
             status: !complete || dirty ? 'Catching up' : subscribed ? 'Live' : 'Degraded' });
           if (!complete) dirty = true;
         } catch {
+          leaseRefreshRequired = true;
+          lastModelRead = -Infinity;
           if (!abort.signal.aborted) publish({ status: 'Stale' });
           // Do not hot-loop on failure even if a burst of hints arrived.
           dirty = false;

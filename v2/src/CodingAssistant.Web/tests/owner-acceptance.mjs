@@ -127,16 +127,28 @@ try {
   await live();
   await cursor(backlog.at(-1));
   await command('workload', { enabled: false });
-  await command('workload', { enabled: true });
-  const off = [], on = [];
+  const warm = await command('workload', { enabled: true });
+  await cursor(warm.lastSequence);
+  await live();
+  const off = [], on = [], workloadRequests = [];
+  let readRequests = 0;
+  page.on('request', request => {
+    if (/\/api\/projects\/[^/]+\/(activity|inference-leases|agent-models)$/.test(new URL(request.url()).pathname)) readRequests++;
+  });
   for (let i = 0; i < 5; i++) {
     for (const enabled of i % 2 === 0 ? [false, true] : [true, false]) {
-      const { ms } = await command('workload', { enabled });
+      const before = readRequests;
+      const { ms, lastSequence } = await command('workload', { enabled });
       (enabled ? on : off).push(ms);
+      if (enabled) {
+        await cursor(lastSequence);
+        await live();
+        workloadRequests.push(readRequests - before);
+      }
     }
   }
   const allowed = Math.max(100, median(off) * .05);
-  result.overhead = { off, on, offMedianMs: median(off), onMedianMs: median(on), allowedMs: allowed,
+  result.overhead = { off, on, workloadRequests, matchedPreload: true, offMedianMs: median(off), onMedianMs: median(on), allowedMs: allowed,
     addedMs: median(on) - median(off) };
 
   result.gates = {
