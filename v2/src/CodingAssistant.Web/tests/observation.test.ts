@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendPage, emptyFeed, eventRun, operationalTrace, leaseRun, roleState, sourceWriteReceipt, visibleEvents, type ActivityEvent, type Lease } from '../src/observatory/observation.ts';
+import { appendPage, emptyFeed, eventRun, operationalTrace, providerMetadata, leaseRun, roleState, sourceWriteReceipt, visibleEvents, type ActivityEvent, type Lease } from '../src/observatory/observation.ts';
 
 const event = (sequence: number, fields: Partial<ActivityEvent> = {}): ActivityEvent => ({
   sequence, kind: 'OllamaRequestStarted', category: 'Engineering', label: 'Local Ollama request started',
@@ -83,4 +83,24 @@ test('source-write readback requires exact lease, valid hashes and non-verified 
   assert.equal(sourceWriteReceipt({ ...receipt, status: 'Verified' }, leaseId), null);
   assert.equal(sourceWriteReceipt({ ...receipt, responseSha256: 'secret' }, leaseId), null);
   assert.equal(sourceWriteReceipt({ ...receipt, sequence: 0 }, leaseId), null);
+});
+
+test('provider observation accepts only bounded serialized message metadata and actual nullable counters', () => {
+  const provider = { messages: [{ role: 'system', characters: 12 }, { role: 'user', characters: 0 }],
+    requestBytes: 123, outcome: 'AnswerRejected', httpStatus: 200,
+    completion: { done: true, doneReason: 'length', promptEvalCount: 23, evalCount: 0,
+      totalDuration: 9000, loadDuration: null, promptEvalDuration: 0, evalDuration: null } };
+  const payload = { schemaVersion: 1, stage: 'ProviderObserved', round: 1, attempt: 1, leaseId: 'b'.repeat(32),
+    hostMessageCount: null, provider };
+  const observation = event(1, { kind: 'ObservatoryInvocationObserved', referenceType: 'ObservatoryInvocation',
+    referenceId: 'a'.repeat(32), payload: { ...payload, provider: { ...provider, content: 'private-canary' } } });
+  assert.deepEqual(providerMetadata(observation), provider);
+  const withProvider = (p: unknown) => ({ ...observation, payload: { ...payload, provider: p } });
+  assert.equal(providerMetadata(withProvider({ ...provider, completion: { ...provider.completion, doneReason: 'secret' } })), null);
+  assert.equal(providerMetadata(withProvider({ ...provider, completion: { ...provider.completion, evalCount: -1 } })), null);
+  assert.equal(providerMetadata(withProvider({ ...provider, messages: [{ role: 'tool', characters: 1 }] })), null);
+  assert.equal(providerMetadata(withProvider({ ...provider, messages: Array(37).fill(provider.messages[0]) })), null);
+  assert.equal(providerMetadata({ ...observation, payload: { ...payload, leaseId: null } }), null);
+  const failed = { ...provider, outcome: 'RequestFailed', httpStatus: null, completion: null };
+  assert.deepEqual(providerMetadata(withProvider(failed)), failed);
 });
