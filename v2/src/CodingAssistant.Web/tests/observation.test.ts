@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendPage, emptyFeed, eventRun, operationalTrace, providerMetadata, leaseRun, roleState, sourceWriteReceipt, visibleEvents, type ActivityEvent, type Lease } from '../src/observatory/observation.ts';
+import { appendPage, emptyFeed, eventRun, operationalTrace, providerMetadata, contextManifest, leaseRun, roleState, sourceWriteReceipt, visibleEvents, type ActivityEvent, type Lease } from '../src/observatory/observation.ts';
 
 const event = (sequence: number, fields: Partial<ActivityEvent> = {}): ActivityEvent => ({
   sequence, kind: 'OllamaRequestStarted', category: 'Engineering', label: 'Local Ollama request started',
@@ -103,4 +103,29 @@ test('provider observation accepts only bounded serialized message metadata and 
   assert.equal(providerMetadata({ ...observation, payload: { ...payload, leaseId: null } }), null);
   const failed = { ...provider, outcome: 'RequestFailed', httpStatus: null, completion: null };
   assert.deepEqual(providerMetadata(withProvider(failed)), failed);
+});
+
+test('semantic context manifest preserves source selection and rejects inconsistent budgets or categories', () => {
+  const hash = 'a'.repeat(64);
+  const manifest = { planSha256: hash, specificationSha256: hash, architectureSha256: hash,
+    launchPreparation: false, perFileLimit: 12000, totalBudget: 14000,
+    categories: ['Objective', 'ApprovedSpecification', 'ApprovedArchitecture', 'ApprovedPlan', 'AssignedTask',
+      'IntegrationRequirement', 'PriorSource', 'AtlasConsultation'],
+    sourceFiles: [
+      { sha256: hash, originalCharacters: 13000, includedCharacters: 12000, reason: 'PerFileLimit' },
+      { sha256: hash, originalCharacters: 3000, includedCharacters: 2000, reason: 'TotalBudget' },
+      { sha256: hash, originalCharacters: 50, includedCharacters: 0, reason: 'TotalBudget' },
+    ] };
+  const payload = { schemaVersion: 1, stage: 'RoundStarted', round: 2, attempt: 1, leaseId: null,
+    hostMessageCount: 8, contextManifest: manifest };
+  const observation = event(1, { kind: 'ObservatoryInvocationObserved', referenceType: 'ObservatoryInvocation',
+    referenceId: 'b'.repeat(32), payload });
+  const withManifest = (value: unknown) => ({ ...observation, payload: { ...payload, contextManifest: value } });
+  assert.deepEqual(contextManifest(withManifest({ ...manifest, secret: 'private-canary',
+    sourceFiles: manifest.sourceFiles.map(f => ({ ...f, path: 'private-path', content: 'private-canary' })) })), manifest);
+  assert.equal(contextManifest(withManifest({ ...manifest, totalBudget: 15000 })), null);
+  assert.equal(contextManifest(withManifest({ ...manifest, categories: [...manifest.categories, 'unknown'] })), null);
+  assert.equal(contextManifest(withManifest({ ...manifest, sourceFiles: [{ ...manifest.sourceFiles[0], includedCharacters: 1 }] })), null);
+  assert.equal(contextManifest(withManifest({ ...manifest, sourceFiles: [{ ...manifest.sourceFiles[0], reason: 'Complete' }] })), null);
+  assert.equal(contextManifest(withManifest({ ...manifest, planSha256: 'private-canary' })), null);
 });
