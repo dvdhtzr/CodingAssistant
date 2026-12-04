@@ -13,6 +13,9 @@ npm audit --omit=dev
 npm audit
 npm test
 npm run build
+# If the pinned Playwright Chromium is not installed:
+npx playwright install chromium
+npm run test:browser
 ```
 
 Then from `v2`:
@@ -41,6 +44,8 @@ are not guessed. Lease snapshots are bounded to the most recent 200; no claim th
 with no observed active lease is idle. Pause freezes presentation only. No raw capture,
 streaming, native tool use or inferred reasoning. Direct shell refresh bootstraps a fresh
 in-memory session, reads the durable history again, and never resumes execution.
+
+The browser test uses clearly labeled test-only intercepted API responses and a temporary local static server; it covers rendered DOM, project isolation, pause, filters and refresh. Its hub deliberately fails so it demonstrates degraded REST readback, not real SignalR delivery. Existing Host ActivityTests cover real hub behavior.
 
 Owner-local acceptance: open second browser window while existing v2 source-only workflow
 is run via its existing authorized API; verify exact event sequences, run selection, refresh,

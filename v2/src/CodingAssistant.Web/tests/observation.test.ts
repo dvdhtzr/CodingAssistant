@@ -46,3 +46,14 @@ test('filters are presentation-only and do not change cursor or original events'
   assert.equal(feed.cursor, 3);
   assert.equal(feed.events.length, 2);
 });
+test('1,000-event catch-up and 10,000-event client window retain unique ordered IDs', () => {
+  let feed = emptyFeed();
+  for (let batch = 0; batch < 55; batch++) {
+    const events = Array.from({ length: 200 }, (_, i) => event(batch * 400 + i * 2 + 2));
+    feed = appendPage(feed, { events, nextAfter: events[199].sequence });
+  }
+  assert.equal(feed.events.length, 10_000);
+  assert.equal(feed.evicted, 1000);
+  assert.equal(new Set(feed.events.map(e => e.sequence)).size, 10_000);
+  assert.equal(feed.cursor, 22_000);
+});

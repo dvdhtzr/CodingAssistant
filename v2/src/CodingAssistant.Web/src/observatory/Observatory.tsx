@@ -5,6 +5,7 @@ import { useObservations, type ObservationSnapshot } from './useObservations';
 
 const defaults: Filters = { role: '', category: '', search: '', run: '' };
 const clock = (utc: string | null) => utc ? new Date(utc).toLocaleTimeString() : 'Unavailable';
+const ageAtReadback = (start: string, checked: string | null) => checked ? Math.max(0, Math.floor((Date.parse(checked) - Date.parse(start)) / 1000)) + 's at readback' : 'age unavailable';
 const pageSize = 100;
 
 export function Observatory() {
@@ -85,7 +86,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         return <button key={role} className={'agent ' + (filters.role === role ? 'chosen' : '')} onClick={() => change('role', filters.role === role ? '' : role)}>
           <strong>{name}</strong><span className={active.length && !stale ? 'live' : 'subtle'}>{state}</span>
           <span>{active.length ? active.map(l => l.model).join(', ') : display.models.find(m => m.role === role)?.model ?? 'Model unknown'}</span>
-          <small>{active.length ? active.length + ' active lease(s) at readback' : last?.label ?? 'No recorded event in view'}</small>
+          <small title={active.map(l => l.referenceId + ' · ' + l.id).join('; ') || last?.label}>{active.length ? active.length + ' active lease(s) · ' + ageAtReadback(active[0].startedUtc, display.checkedUtc) : last?.label ?? 'No recorded event in view'}</small>
         </button>;
       })}
     </section>
@@ -111,7 +112,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         <div className="pagebar">
           <button disabled={currentPage === 0} onClick={() => setPage(n => Math.max(0, n - 1))}>Newer</button>
           <span>Page {currentPage + 1} / {maxPage + 1}</span>
-          <button disabled={currentPage === maxPage} onClick={() => setPage(n => n + 1)}>Older</button>
+          <button disabled={currentPage === maxPage} onClick={() => { if (!frozen) setFrozen(live); setPage(n => n + 1); }}>Older</button>
           <button onClick={() => setPage(0)}>Latest</button>
         </div>
         <div className="scroll">

@@ -1,4 +1,9 @@
 using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using CodingAssistant.Application.Inference;
+using CodingAssistant.Domain.Agents;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.Hosting;
 
 namespace CodingAssistant.Host.Tests;
@@ -30,5 +35,33 @@ public sealed class ObservatoryWorkspaceTests(TestHost host) : IClassFixture<Tes
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/projects", Token)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,
             (await client.GetAsync("/observatory/assets/owner-token.dpapi", Token)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Existing_inference_gate_writes_durable_project_scoped_lifecycle_evidence()
+    {
+        var project = await host.SeedProjectAsync("Observatory fixture");
+        var other = await host.SeedProjectAsync("Other fixture");
+        var gate = host.Services.GetRequiredService<InferenceGate>();
+        var client = host.CreateAuthenticatedClient();
+        var path = $"/api/projects/{project.Id}/activity";
+        await using var session = await gate.BeginAsync(new InferenceRequest(
+            project.Id, AgentRole.SoftwareEngineer, "fixture-observation", null, "small:3b"), Token);
+
+        var started = await client.GetFromJsonAsync<JsonElement>(path, Token);
+        var start = started.GetProperty("events").EnumerateArray().Single(e =>
+            e.GetProperty("kind").GetString() == "OllamaRequestStarted");
+        Assert.Equal(session.Lease.Id, start.GetProperty("referenceId").GetString());
+
+        await session.CompleteAsync();
+        var after = started.GetProperty("nextAfter").GetInt64();
+        var page = await client.GetFromJsonAsync<JsonElement>($"{path}?after={after}", Token);
+        var terminal = page.GetProperty("events").EnumerateArray().Single(e =>
+            e.GetProperty("kind").GetString() == "OllamaResponseAccepted");
+        Assert.Equal(session.Lease.Id, terminal.GetProperty("referenceId").GetString());
+        Assert.True(terminal.GetProperty("sequence").GetInt64() > after);
+        var unrelated = await client.GetFromJsonAsync<JsonElement>($"/api/projects/{other.Id}/activity", Token);
+        Assert.DoesNotContain(unrelated.GetProperty("events").EnumerateArray(),
+            e => e.GetProperty("referenceId").GetString() == session.Lease.Id);
     }
 }
