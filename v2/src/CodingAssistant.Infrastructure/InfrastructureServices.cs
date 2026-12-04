@@ -33,6 +33,7 @@ public static class InfrastructureServices
         services.AddSingleton<IProjectStore, EfProjectStore>();
         services.AddSingleton<EfActivityStore>();
         services.AddSingleton<IActivityReader>(provider => provider.GetRequiredService<EfActivityStore>());
+        services.AddSingleton<IObservatoryHistoryReader>(provider => provider.GetRequiredService<EfActivityStore>());
         services.AddSingleton<IActivityWriter>(provider => provider.GetRequiredService<EfActivityStore>());
         services.AddSingleton<IRoleModelStore, EfRoleModelStore>();
         services.AddSingleton<IInferenceLeaseStore, EfInferenceLeaseStore>();
