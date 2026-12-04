@@ -183,6 +183,33 @@ public sealed partial class NativePilotAdmissionTests
             ledger.CaptureCleanupRequestAsync(lease, obligation.AttemptId, Token))).Error);
     }
 
+    [Fact]
+    public async Task Cleanup_preflight_rejects_possible_launch_when_no_live_admission_or_proposal_remains()
+    {
+        var (_, admission, obligation, ledger, _) = await SeedDispatchObligationAsync();
+        var factory = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        try
+        {
+            await using var context = await factory.CreateDbContextAsync(Token);
+            // Set CleanupPending so the follow-on identity check passes on its own.
+            await context.NativePilotAttempts
+                .Where(a => a.AttemptId == admission.AttemptId)
+                .ExecuteUpdateAsync(s => s.SetProperty(a => a.CleanupPending, true), Token);
+            // Remove the admission and proposal so guard #2 (admission state) and #3
+            // (proposal state) cannot fire, leaving only guard #1 (obligation state) to
+            // prevent cleanup recovery of a still-possible-launch obligation.
+            await context.NativePilotAdmissions.Where(a => a.Id == admission.Id).ExecuteDeleteAsync(Token);
+            await context.NativeExecutionProposals.Where(p => p.Id == obligation.ProposalId).ExecuteDeleteAsync(Token);
+            using var lease = await ledger.AcquireNativeOwnerLeaseAsync(Token);
+            Assert.Equal(ErrorCode.PilotNativeCleanupNotTerminal, (await Assert.ThrowsAsync<DomainException>(() =>
+                ledger.CaptureCleanupRequestAsync(lease, obligation.AttemptId, Token))).Error);
+        }
+        finally
+        {
+            await RemoveCleanupFixtureAsync(obligation.AttemptId);
+        }
+    }
+
     private async Task RemoveCleanupFixtureAsync(string attemptId)
     {
         var factory = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();

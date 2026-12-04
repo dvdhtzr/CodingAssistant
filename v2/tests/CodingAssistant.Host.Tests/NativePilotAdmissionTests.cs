@@ -117,6 +117,31 @@ public sealed partial class NativePilotAdmissionTests(TestHost host) : IClassFix
     }
 
     [Fact]
+    public async Task Native_admission_rejects_live_attempt_included_in_history_set()
+    {
+        var (project, _, _, _, proposal, ledger, evidence) = await PilotLedgerAsync();
+        var factory = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        // The first fixture history ID.  A prior test may have already written it as
+        // Historical = true; upsert it as a live (non-historical) reserved attempt so
+        // ExcludeHistoryAsync encounters a !Historical row and must throw.
+        // RequireFresh does not fire because the new admission's own attempt ID is fresh.
+        var fixtureId = 1.ToString("x32", System.Globalization.CultureInfo.InvariantCulture);
+        await using var setup = await factory.CreateDbContextAsync(Token);
+        await setup.Database.ExecuteSqlInterpolatedAsync(
+            $"INSERT INTO native_pilot_attempts (attempt_id, historical, cleanup_pending) VALUES ({fixtureId}, 0, 0) ON CONFLICT(attempt_id) DO UPDATE SET historical = 0", Token);
+        try
+        {
+            Assert.Equal(ErrorCode.PilotAdmissionAttemptReused, (await Assert.ThrowsAsync<DomainException>(() =>
+                ledger.PrepareAdmissionAsync(project, proposal.Id, HexId.New(), HexId.New(), evidence, Token))).Error);
+        }
+        finally
+        {
+            await setup.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE native_pilot_attempts SET historical = 1 WHERE attempt_id = {fixtureId}", Token);
+        }
+    }
+
+    [Fact]
     public async Task Native_admission_rejects_all_historical_ids_and_commits_no_reservation()
     {
         var (project, _, _, _, proposal, ledger, evidence) = await PilotLedgerAsync();

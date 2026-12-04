@@ -693,6 +693,24 @@ public sealed partial class VerificationScopeTests(TestHost host) : IClassFixtur
     }
 
     [Fact]
+    public async Task Confirmed_cleanup_does_not_block_a_fresh_reservation_for_the_same_project()
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        var scope = await client.GetFromJsonAsync<JsonElement>(Url(project, run), Token);
+        var admission = Admission(scope);
+        var store = host.Services.GetRequiredService<ISourceSmokeEvidenceStore>();
+        var item = (await store.ReserveAsync(project, run, admission, Token)).Receipt;
+        var observation = Observation(item, admission.Pins);
+        Assert.True(observation.CleanupConfirmed);
+        var recorded = await store.RecordAsync(project, item.Id, observation, Token);
+        Assert.True(recorded.CleanupConfirmed);
+        // A new admission after confirmed cleanup must not hit SmokeBusy.
+        var fresh = await store.ReserveAsync(project, run, Admission(scope), Token);
+        Assert.True(fresh.Created);
+    }
+
+    [Fact]
     public async Task Stale_scope_cannot_reserve_and_stale_completion_remains_historical()
     {
         var (project, run, lease) = await SeedAsync();

@@ -95,6 +95,24 @@ public sealed partial class NativePilotAdmissionTests
     }
 
     [Fact]
+    public async Task Dispatch_obligation_capture_rejects_non_proposed_state()
+    {
+        var (project, _, _, _, proposal, ledger, evidence) = await PilotLedgerAsync();
+        var admission = await ledger.PrepareAdmissionAsync(project, proposal.Id, HexId.New(), HexId.New(), evidence, Token);
+        var factory = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        await using var context = await factory.CreateDbContextAsync(Token);
+        // Move the proposal to Revoked without going through the domain flow so the
+        // obligation state stays at PossibleLaunch and we isolate the proposal-state guard.
+        await context.NativeExecutionProposals
+            .Where(p => p.Id == proposal.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.State, NativeEvaluationProposalState.Revoked), Token);
+        var revoked = await context.NativeExecutionProposals.SingleAsync(p => p.Id == proposal.Id, Token);
+        Assert.Equal(ErrorCode.PilotAdmissionNotCurrent, Assert.Throws<DomainException>(() =>
+            NativeDispatchObligation.Capture(admission, revoked,
+                JsonSerializer.SerializeToElement(evidence.History), DateTimeOffset.UtcNow)).Error);
+    }
+
+    [Fact]
     public async Task Dispatch_obligation_schema_rejects_duplicate_claim_and_cleanup_state()
     {
         var (_, _, obligation, _, _) = await SeedDispatchObligationAsync();
