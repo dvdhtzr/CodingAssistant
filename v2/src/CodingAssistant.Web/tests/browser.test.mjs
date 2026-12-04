@@ -137,6 +137,21 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
     assert.equal(await providerField('eval_count'), '0');
     assert.equal(await providerField('load_duration (ns)'), 'Unavailable');
     assert.equal(await provider.getByText('private-canary').count(), 0);
+    events = [...events, { ...makeEvent(16, 'ObservatoryInvocationObserved', 'SoftwareEngineer', 'TEST FIXTURE context manifest'),
+      referenceType: 'ObservatoryInvocation', referenceId: invocation,
+      payload: { schemaVersion: 1, stage: 'RoundStarted', round: 2, attempt: 1, leaseId: null, hostMessageCount: 8,
+        contextManifest: { planSha256: 'a'.repeat(64), specificationSha256: 'b'.repeat(64), architectureSha256: 'c'.repeat(64),
+          launchPreparation: false, perFileLimit: 12000, totalBudget: 14000,
+          categories: ['Objective', 'ApprovedSpecification', 'ApprovedArchitecture', 'ApprovedPlan', 'AssignedTask',
+            'IntegrationRequirement', 'PriorSource', 'AtlasConsultation'],
+          sourceFiles: [{ sha256: 'a'.repeat(64), originalCharacters: 13000, includedCharacters: 12000,
+            reason: 'PerFileLimit', path: 'private-canary' }] } } }];
+    await page.getByRole('button', { name: /#16/ }).waitFor();
+    await page.getByRole('button', { name: /#16/ }).click();
+    const context = page.getByRole('region', { name: 'Semantic context manifest' });
+    await context.getByText('AtlasConsultation', { exact: true }).waitFor();
+    await context.getByText('Truncated · 12000 / 13000 characters · PerFileLimit').waitFor();
+    assert.equal(await context.getByText('private-canary').count(), 0);
     await projectSelect.selectOption(other);
     await page.getByText('Degraded', { exact: true }).waitFor();
     assert.equal(await page.getByRole('region', { name: 'Source persistence receipt' }).count(), 0);
