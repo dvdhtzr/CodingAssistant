@@ -50,6 +50,11 @@ public static class CodingAssistantServices
         services.AddApplication(options.Models, new InferenceSchedulerOptions { Capacity = options.InferenceCapacity },
             new JobRunnerOptions());
         services.AddAgents();
+        if (options.ObservatoryEnabled)
+        {
+            services.AddSingleton<OperationalTrace>();
+        }
+
         services.AddCodeAtlas();
 
         if (options.M1Linux?.IsComplete() == true)
