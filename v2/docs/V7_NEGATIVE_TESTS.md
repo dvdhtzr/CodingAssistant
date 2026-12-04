@@ -157,6 +157,26 @@ V7c-2 merged as #271 at `3f8bda5`. Tests first `af935da`, validators `fea268c`. 
 
 Mutation targets: remove required pin key/content comparisons, output bounds, attempt reuse/duplicate/group checks, each transport field binding, consent binding or registry/adapter stop; corresponding EvaluationBinderTests and PilotAdmissionTests should fail. Deliberate mutations not run. No execution authority.
 
+Note: `d1-pin-content` and `d1-bounds` (EvaluationBinderPins) were already run in the V7d batch above (DETECTED). The remaining V7d-1 targets — PilotHistoricalAttempts, PilotTransportPreview and PilotConsentPreview — are covered below.
+
+Mutation batch run 2026-12-03 (owner-host Windows, mutation worktree detached at `1cf265a4`, main CodingAssistant repo HEAD `1cf265a4`): 11 mutations across PilotHistoricalAttempts, PilotTransportPreview and PilotConsentPreview. Exit code 2 = failing tests (DETECTED); exit code 0 = all tests passed (SURVIVED or EQUIVALENT).
+
+| ID | File / guard | Exact mutation | Result | Notes |
+|---|---|---|---|---|
+| d1a-history-reuse | PilotHistoricalAttempts: `ReadIds(evidence).Contains(attemptId)` | → `false` | DETECTED (exit 2) | `Every_historical_attempt_is_reserved_and_new_identity_is_preview_only` |
+| d1a-history-count | PilotHistoricalAttempts: `ids.Count != 23` | → `false` | EQUIVALENT | All test scenarios throw before reaching the count check: duplicate ID throws in `AddAttempt`; missing/renamed group throws in `AddGroup`; note that d1a-history-dup (DETECTED) depends on this guard catching the empty-set result |
+| d1a-history-dup | PilotHistoricalAttempts: `!ids.Add(id!)` | → `false` | DETECTED (exit 2) | `Every_historical_attempt_is_reserved_and_new_identity_is_preview_only` — with Add skipped the returned set is empty; `RequireFresh` never throws for any historical ID |
+| d1b-transport-attempt | PilotTransportPreview L58: `value.GetProperty("attemptId").GetString() != selection.AttemptId` | → `false` | DETECTED (exit 2) | `Transport_identity_cannot_be_substituted` (Theory, representative field) |
+| d1b-transport-promotion | PilotTransportPreview L72–73: `.Any(key => ... != JsonValueKind.False)` | → `false` | DETECTED (exit 2) | `Forged_transport_promotion_is_denied` |
+| d1b-transport-bounds | PilotTransportPreview L69: `transportBytes is < 1 or > 4194304` | → `false` | DETECTED (exit 2) | `Transport_requires_exact_fields_valid_bounds_and_no_duplicate_keys` |
+| d1b-transport-payload | PilotTransportPreview L70: `!Sha256Hex.IsValid(payloadSha256)` | → `false` | DETECTED (exit 2) | `Transport_requires_exact_fields_valid_bounds_and_no_duplicate_keys` |
+| d1c-consent-selection | PilotConsentPreview L35: `selection != transport.Selection` | → `false` | EQUIVALENT | Test always passes the same `selection` used to create `transport`; mismatch guard not exercised in test scenario |
+| d1c-consent-lineage | PilotConsentPreview L42–51: `binding` in CanonicalJson.Hash | drop `LineageSha256` from anonymous hash object | DETECTED (exit 2) | `Consent_is_exact_current_and_never_opens_either_gate` (`Assert.NotEqual` with changed lineage) |
+| d1c-consent-ack | PilotConsentPreview L62: `confirmation != "AUTHORIZE PILOT " + ConsentSha256` | → `false` | DETECTED (exit 2) | `Consent_is_exact_current_and_never_opens_either_gate` |
+| d1c-consent-adapter-stop | PilotConsentPreview L79: unconditional `throw EvaluationExecutionAdapterNotQualified` | → removed | DETECTED (exit 2) | `Consent_is_exact_current_and_never_opens_either_gate` |
+
+Summary: 9 DETECTED, 2 EQUIVALENT (d1a-history-count, d1c-consent-selection). No new tests needed. No mutations committed or pushed.
+
 ## Checkpoint V7d-2a: legacy qualification summary
 
 - V7d-2a (partial V7d-2): tests first (`fbe4816`), then pure Domain legacy-summary validator (`cb77edb`). Seventeen synthetic model-free test cases authored. Owner-host Windows (2026-12-02), reported for checkpoint `b3763f5`: 560 total, 558 passed, 0 failed, 2 skipped, 12.094 s. Separate HEAD, formatting/build and mutation-check output not supplied. No schema changes. No .NET SDK in continuation environment. Require complete job-I/O response schema, 23 distinct attempt identities, exact policy descriptor wire hashes and original/upgraded policy consistency, cross-stage pin consistency, five recomputed legacy sorted-key chain links (including complete/build/dispatch), fixed/interruption separation and explicit false promotion flags. The base digest binds raw receipts unavailable in the summary and cannot be independently recomputed here. No receipt selection/readback, pinned inspector transport, independent raw-receipt/archive inspection or current host pin comparison is wired. No production consent changes, persistence, schema, route, runtime or promotion. 85/124 complete mappings, six staged. PR #273 merged at `786e610` by explicit owner authorization. Next: finish historical inspector binding and proceed with deterministic source archives and approved-plan criteria/review binding. V8 remains blocked; no synthetic approval in production. Mutation and actual platform qualification remain outstanding.
