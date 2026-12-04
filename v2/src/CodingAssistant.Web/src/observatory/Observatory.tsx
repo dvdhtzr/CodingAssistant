@@ -1,0 +1,154 @@
+import { useEffect, useMemo, useState } from 'react';
+import { getJson } from '../shared/api';
+import { eventRun, leaseRun, roleState, roles, visibleEvents, type ActivityEvent, type Filters, type Project } from './observation';
+import { useObservations, type ObservationSnapshot } from './useObservations';
+
+const defaults: Filters = { role: '', category: '', search: '', run: '' };
+const clock = (utc: string | null) => utc ? new Date(utc).toLocaleTimeString() : 'Unavailable';
+const ageAtReadback = (start: string, checked: string | null) => checked ? Math.max(0, Math.floor((Date.parse(checked) - Date.parse(start)) / 1000)) + 's at readback' : 'age unavailable';
+const pageSize = 100;
+
+export function Observatory() {
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [projectId, selectProject] = useState('');
+  const [projectError, setProjectError] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    const abort = new AbortController();
+    setProjectError(false);
+    getJson<Project[]>('/api/projects?limit=100', abort.signal).then(list => {
+      if (abort.signal.aborted) return;
+      setProjects(list);
+      selectProject(previous => list.some(p => p.id === previous) ? previous : list[0]?.id ?? '');
+    }).catch(() => { if (!abort.signal.aborted) setProjectError(true); });
+    return () => abort.abort();
+  }, [refresh]);
+  return <main className="workspace">
+    <header className="topbar">
+      <a href="/" className="brand">CodingAssistant v2</a><h1>Agent Observatory</h1>
+      <label><span id="observatory-project-label">Project</span> <select aria-labelledby="observatory-project-label" value={projectId} onChange={e => selectProject(e.target.value)}>
+        <option value="">Select project</option>
+        {projects.map(project => <option key={project.id} value={project.id}>{project.title}</option>)}
+      </select></label>
+      <button onClick={() => setRefresh(n => n + 1)}>Refresh projects</button>
+      <span className="subtle">Operational · Read only · latest 100 projects</span>
+    </header>
+    {projectError && <p role="alert">Project readback unavailable. Open through the Windows v2 host and retry. No operation was started.</p>}
+    <ProjectWorkspace key={projectId} projectId={projectId} />
+  </main>;
+}
+
+function ProjectWorkspace({ projectId }: { projectId: string }) {
+  const live = useObservations(projectId);
+  const [frozen, setFrozen] = useState<ObservationSnapshot | null>(null);
+  const [filters, setFilters] = useState(defaults);
+  const [page, setPage] = useState(0);
+  const [selected, setSelected] = useState<ActivityEvent | null>(null);
+  const [width, setWidth] = useState(2);
+  const [collapsed, setCollapsed] = useState(false);
+  const display = frozen ?? live;
+  const stale = display.status !== 'Live' || frozen !== null;
+  const runIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const event of display.feed.events) {
+      const id = eventRun(event, display.links);
+      if (id) ids.add(id);
+    }
+    for (const lease of display.leases) {
+      const id = leaseRun(lease);
+      if (id) ids.add(id);
+    }
+    return [...ids];
+  }, [display.feed.events, display.links, display.leases]);
+  const matches = useMemo(() => visibleEvents(display.feed.events, filters, display.links),
+    [display.feed.events, filters, display.links]);
+  const maxPage = Math.max(0, Math.ceil(matches.length / pageSize) - 1);
+  const currentPage = Math.min(page, maxPage);
+  const end = matches.length - currentPage * pageSize;
+  const rows = matches.slice(Math.max(0, end - pageSize), end).reverse();
+  const change = (key: keyof Filters, value: string) => { setFilters(f => ({ ...f, [key]: value })); setPage(0); };
+  const scopedLeases = filters.run ? display.leases.filter(l => leaseRun(l) === filters.run) : display.leases;
+  return <>
+    <div className="statusline">
+      <nav aria-label="Observatory views"><button aria-current="page">Live</button><button disabled>Debugger · AO2</button><button disabled>Workflow · AO5</button></nav>
+      <span role="status" className={live.status === 'Live' ? 'live' : 'warning'}>{projectId ? live.status : 'No project selected'}</span>
+      <span>Last readback: {clock(live.checkedUtc)}</span>
+      <button disabled={!projectId} onClick={() => { setFrozen(frozen ? null : live); setPage(0); }}>
+        {frozen ? 'Return live' : 'Pause display'}
+      </button>
+      <span>{frozen ? 'Presentation frozen; engine unaffected' : 'Presentation live'}</span>
+    </div>
+    <section className="agent-strip" aria-label="Six-agent status">
+      {roles.map(([role, name]) => {
+        const active = scopedLeases.filter(l => l.role === role && l.state === 'Active');
+        const last = display.feed.events.findLast(e => e.actor === role && (!filters.run || eventRun(e, display.links) === filters.run));
+        const state = !projectId ? 'Unknown' : frozen ? 'Frozen snapshot' : roleState(role, scopedLeases, stale);
+        return <button key={role} className={'agent ' + (filters.role === role ? 'chosen' : '')} onClick={() => change('role', filters.role === role ? '' : role)}>
+          <strong>{name}</strong><span className={active.length && !stale ? 'live' : 'subtle'}>{state}</span>
+          <span>{active.length ? active.map(l => l.model).join(', ') : display.models.find(m => m.role === role)?.model ?? 'Model unknown'}</span>
+          <small title={active.map(l => l.referenceId + ' · ' + l.id).join('; ') || last?.label}>{active.length ? active.length + ' active lease(s) · ' + ageAtReadback(active[0].startedUtc, display.checkedUtc) : last?.label ?? 'No recorded event in view'}</small>
+        </button>;
+      })}
+    </section>
+    <div className="filters">
+      <label><span id="observatory-run-label">Run</span> <select aria-labelledby="observatory-run-label" value={filters.run} onChange={e => change('run', e.target.value)}>
+        <option value="">All project activity</option>
+        {runIds.map(id => <option key={id} value={id}>{id}</option>)}
+      </select></label>
+      <label><span id="observatory-actor-label">Actor</span> <select aria-labelledby="observatory-actor-label" value={filters.role} onChange={e => change('role', e.target.value)}>
+        <option value="">All actors</option>{roles.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+        <option>Host</option><option value="HumanOwner">Human owner</option>
+      </select></label>
+      <label><span id="observatory-category-label">Category</span> <select aria-labelledby="observatory-category-label" value={filters.category} onChange={e => change('category', e.target.value)}>
+        <option value="">All categories</option>{['Team','Engineering','Diagnostics','System'].map(c => <option key={c}>{c}</option>)}
+      </select></label>
+      <label>Search <input value={filters.search} onChange={e => change('search', e.target.value)} placeholder="Kind, ID, actor, label" /></label>
+      <button onClick={() => { setFilters(defaults); setPage(0); }}>Clear filters</button>
+    </div>
+    {filters.run && <p className="notice">Run filter uses explicit persisted references only. Unlinked project observations are excluded.</p>}
+    <div className={'panes width-' + width + (collapsed ? ' collapsed' : '')}>
+      <section className="feed" aria-label="Durable activity feed">
+        <div className="panel-header"><h2>Activity</h2><span>{matches.length} matching / {display.feed.events.length} retained in view</span></div>
+        <div className="pagebar">
+          <button disabled={currentPage === 0} onClick={() => setPage(n => Math.max(0, n - 1))}>Newer</button>
+          <span>Page {currentPage + 1} / {maxPage + 1}</span>
+          <button disabled={currentPage === maxPage} onClick={() => { if (!frozen) setFrozen(live); setPage(n => n + 1); }}>Older</button>
+          <button onClick={() => setPage(0)}>Latest</button>
+        </div>
+        <div className="scroll">
+          {!rows.length && <p className="notice">{projectId ? 'No matching recorded events. Agent activity may be idle, unknown or not yet observed.' : 'Choose a project to read recorded events.'}</p>}
+          {rows.map(event => <button className={'event ' + (selected?.sequence === event.sequence ? 'chosen' : '')} key={event.sequence} onClick={() => setSelected(event)}>
+            <span className="event-seq">#{event.sequence}</span><time>{clock(event.createdUtc)}</time>
+            <span className="event-actor">{event.actor}{event.toActor ? ' → ' + event.toActor : ''}</span>
+            <strong>{event.label}</strong><small>{event.kind} · {event.origin}</small>
+          </button>)}
+        </div>
+      </section>
+      <section className="inspector" aria-label="Event inspector">
+        <div className="panel-header"><h2>Inspector</h2><button onClick={() => setCollapsed(v => !v)}>{collapsed ? 'Expand' : 'Collapse'}</button></div>
+        {!collapsed && <>
+          <label className="resize">Inspector width <input aria-label="Inspector width" type="range" min="1" max="4" value={width} onChange={e => setWidth(Number(e.target.value))}/></label>
+          <div className="scroll">{selected ? <EventDetail event={selected} snapshot={display} /> : <p className="notice">Select a recorded activity event to inspect its persisted metadata.</p>}</div>
+        </>}
+      </section>
+    </div>
+    <footer><span>Cursor #{display.feed.cursor} · {display.feed.evicted} older events outside client window</span>
+      <span>{scopedLeases.filter(l => l.state === 'Active').length} active leases observed · latest 200 lease snapshot</span>
+      <span>Local Ollama · No raw protocol or streaming in AO1</span></footer>
+  </>;
+}
+
+function EventDetail({ event, snapshot }: { event: ActivityEvent; snapshot: ObservationSnapshot }) {
+  const lease = event.referenceType === 'OllamaRequest' && event.referenceId ? snapshot.links.get(event.referenceId) : undefined;
+  const fields = [
+    ['Sequence', String(event.sequence)], ['Kind', event.kind], ['Category', event.category],
+    ['Origin', event.origin], ['Actor', event.actor], ['Recipient', event.toActor],
+    ['Created UTC', event.createdUtc], ['Reference type', event.referenceType], ['Reference ID', event.referenceId],
+    ['Reference sequence', event.referenceSequence == null ? null : String(event.referenceSequence)],
+    ['Explicit run ID', eventRun(event, snapshot.links)], ['Model', event.model], ['Source SHA-256', event.sourceSha256],
+    ['Lease state (at readback)', lease?.state], ['Lease work reference', lease?.referenceId],
+    ['Lease started UTC', lease?.startedUtc], ['Lease finished UTC', lease?.finishedUtc],
+  ];
+  return <div className="details"><h3>{event.label}</h3><dl>{fields.map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value ?? 'Unavailable'}</dd></div>)}</dl>
+    <p className="notice">Transport acceptance is not contract validation, source persistence or independent verification. Raw payload and protected content are not displayed.</p></div>;
+}

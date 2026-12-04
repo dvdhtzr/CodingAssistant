@@ -1,0 +1,59 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { appendPage, emptyFeed, eventRun, leaseRun, roleState, visibleEvents, type ActivityEvent, type Lease } from '../src/observatory/observation.ts';
+
+const event = (sequence: number, fields: Partial<ActivityEvent> = {}): ActivityEvent => ({
+  sequence, kind: 'OllamaRequestStarted', category: 'Engineering', label: 'Local Ollama request started',
+  actor: 'SoftwareEngineer', origin: 'HostObservation', toActor: null, referenceType: 'OllamaRequest',
+  referenceId: 'lease-1', referenceSequence: null, sourceSha256: null, model: 'local:7b',
+  payload: {}, createdUtc: '2026-12-04T12:00:00Z', ...fields,
+});
+const lease: Lease = { id: 'lease-1', role: 'SoftwareEngineer', referenceId: 'engineering:' + 'a'.repeat(32) + ':task',
+  model: 'local:7b', state: 'Active', startedUtc: '2026-12-04T12:00:00Z', finishedUtc: null };
+
+test('ordered cursor readback tolerates global sequence gaps, rejects duplicate/regressing pages', () => {
+  const first = appendPage(emptyFeed(), { events: [event(2), event(8)], nextAfter: 8 });
+  const second = appendPage(first, { events: [event(13)], nextAfter: 13 });
+  assert.deepEqual(second.events.map(e => e.sequence), [2, 8, 13]);
+  assert.throws(() => appendPage(second, { events: [event(13)], nextAfter: 13 }));
+  assert.throws(() => appendPage(second, { events: [], nextAfter: 14 }));
+  assert.throws(() => appendPage(second, { events: [event(15), event(14)], nextAfter: 14 }));
+});
+test('bounded retained window, explicit eviction count, and immutable frozen presentation', () => {
+  const first = appendPage(emptyFeed(), { events: [event(1), event(2)], nextAfter: 2 }, 2);
+  const second = appendPage(first, { events: [event(4)], nextAfter: 4 }, 2);
+  assert.deepEqual(first.events.map(e => e.sequence), [1, 2]);
+  assert.deepEqual(second.events.map(e => e.sequence), [2, 4]);
+  assert.equal(second.evicted, 1);
+});
+test('only exact recorded run links are included; unrelated actor events are not inferred', () => {
+  const id = 'a'.repeat(32);
+  assert.equal(leaseRun(lease), id);
+  assert.equal(eventRun(event(1), new Map([[lease.id, lease]])), id);
+  assert.equal(eventRun(event(2, { referenceType: 'EngineeringMessage', referenceId: id }), new Map()), id);
+  assert.equal(eventRun(event(3, { referenceType: 'Job', referenceId: id }), new Map()), null);
+  assert.equal(eventRun(event(4), new Map()), null);
+});
+test('role status distinguishes transport acceptance, stale, and absence of observed activity', () => {
+  assert.equal(roleState('SoftwareEngineer', [lease], false), 'Active inference');
+  assert.equal(roleState('SoftwareEngineer', [lease], true), 'Stale');
+  assert.equal(roleState('QaEngineer', [lease], false), 'No active lease observed');
+  assert.equal(roleState('SoftwareEngineer', [{ ...lease, state: 'ResponseAccepted' }], false), 'No active lease observed');
+});
+test('filters are presentation-only and do not change cursor or original events', () => {
+  const feed = appendPage(emptyFeed(), { events: [event(1), event(3, { actor: 'Host', category: 'System' })], nextAfter: 3 });
+  assert.deepEqual(visibleEvents(feed.events, { role: 'SoftwareEngineer', category: '', search: 'ollama', run: '' }, new Map()).map(e => e.sequence), [1]);
+  assert.equal(feed.cursor, 3);
+  assert.equal(feed.events.length, 2);
+});
+test('1,000-event catch-up and 10,000-event client window retain unique ordered IDs', () => {
+  let feed = emptyFeed();
+  for (let batch = 0; batch < 55; batch++) {
+    const events = Array.from({ length: 200 }, (_, i) => event(batch * 400 + i * 2 + 2));
+    feed = appendPage(feed, { events, nextAfter: events[199].sequence });
+  }
+  assert.equal(feed.events.length, 10_000);
+  assert.equal(feed.evicted, 1000);
+  assert.equal(new Set(feed.events.map(e => e.sequence)).size, 10_000);
+  assert.equal(feed.cursor, 22_000);
+});

@@ -23,6 +23,9 @@ public sealed class CodingAssistantOptions
 
     public int Port { get; set; } = DefaultPort;
 
+    /// <summary>Opt-in, read-only v2 Observatory workspace. Does not affect engineering admission.</summary>
+    public bool ObservatoryEnabled { get; set; }
+
     /// <summary>Private data directory. v2 never opens the v1 database.</summary>
     public string DataDirectory { get; set; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodingAssistant", "v2");

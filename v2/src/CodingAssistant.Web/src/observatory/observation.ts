@@ -1,0 +1,68 @@
+export const roles = [
+  ['ProductOwner', 'Product Owner'], ['SolutionArchitect', 'Solution Architect'],
+  ['TechnicalLead', 'Technical Lead'], ['SoftwareEngineer', 'Software Engineer'],
+  ['LeadSoftwareEngineer', 'Lead Software Engineer'], ['QaEngineer', 'QA Engineer'],
+] as const;
+
+export interface Project { id: string; title: string }
+export interface RoleModel { role: string; model: string; source: string; overridden: boolean }
+export interface ActivityEvent {
+  sequence: number; kind: string; category: string; label: string; origin: string;
+  actor: string; toActor: string | null; referenceType: string | null; referenceId: string | null;
+  referenceSequence: number | null; sourceSha256: string | null; model: string | null;
+  payload: unknown; createdUtc: string;
+}
+export interface Lease {
+  id: string; role: string; referenceId: string; model: string; state: string;
+  startedUtc: string; finishedUtc: string | null;
+}
+export interface ActivityPage { events: ActivityEvent[]; nextAfter: number }
+export interface Feed { events: ActivityEvent[]; cursor: number; evicted: number }
+export interface Filters { role: string; category: string; search: string; run: string }
+
+export const pageSize = 200;
+export const retainedLimit = 10_000;
+export const emptyFeed = (): Feed => ({ events: [], cursor: 0, evicted: 0 });
+
+export function appendPage(feed: Feed, page: ActivityPage, limit = retainedLimit): Feed {
+  let cursor = feed.cursor;
+  if (!Array.isArray(page.events) || page.events.length > pageSize) throw new Error('Invalid activity page');
+  for (const event of page.events) {
+    if (!Number.isSafeInteger(event.sequence) || event.sequence <= cursor) throw new Error('Invalid activity order');
+    cursor = event.sequence;
+  }
+  if (page.nextAfter !== cursor) throw new Error('Invalid activity cursor');
+  if (!page.events.length) return feed;
+  const combined = [...feed.events, ...page.events];
+  const evicted = Math.max(0, combined.length - limit);
+  return { events: combined.slice(evicted), cursor, evicted: feed.evicted + evicted };
+}
+
+const engineeringReference = /^engineering:([a-f0-9]{32}):[^:]+$/;
+const runId = /^[a-f0-9]{32}$/;
+export function leaseRun(lease: Lease): string | null {
+  return engineeringReference.exec(lease.referenceId)?.[1] ?? null;
+}
+export function eventRun(event: ActivityEvent, leases: ReadonlyMap<string, Lease>): string | null {
+  const reference = event.referenceId ?? '';
+  if (['EngineeringRun', 'EngineeringMessage'].includes(event.referenceType ?? '') && runId.test(reference)) return reference;
+  if (event.referenceType === 'OllamaQueue') return engineeringReference.exec(reference)?.[1] ?? null;
+  if (event.referenceType === 'OllamaRequest') {
+    const lease = leases.get(reference);
+    return lease ? leaseRun(lease) : null;
+  }
+  return null;
+}
+export function visibleEvents(events: readonly ActivityEvent[], filters: Filters, leases: ReadonlyMap<string, Lease>) {
+  const search = filters.search.trim().toLowerCase();
+  return events.filter(event =>
+    (!filters.role || event.actor === filters.role || event.toActor === filters.role) &&
+    (!filters.category || event.category === filters.category) &&
+    (!filters.run || eventRun(event, leases) === filters.run) &&
+    (!search || [event.kind, event.label, event.actor, event.toActor, event.referenceId, event.model, String(event.sequence)]
+      .some(value => value?.toLowerCase().includes(search))));
+}
+export function roleState(role: string, leases: readonly Lease[], stale: boolean): string {
+  if (stale) return 'Stale';
+  return leases.some(lease => lease.role === role && lease.state === 'Active') ? 'Active inference' : 'No active lease observed';
+}
