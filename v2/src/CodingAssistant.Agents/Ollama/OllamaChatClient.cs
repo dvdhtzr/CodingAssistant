@@ -38,6 +38,9 @@ public sealed partial class OllamaChatClient(string model, AgentPurpose purpose,
     private const int MaxTotalChars = 58_000;
     private const int MaxResponseBytes = 130_000;
 
+    // Configured only on the per-call client by AgentInvoker for opted-in initial SE traces.
+    internal Func<OllamaRoundMetadata, Task>? ObserveRound { get; set; }
+
     public async Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
         CancellationToken cancellationToken = default)
     {
@@ -47,7 +50,8 @@ public sealed partial class OllamaChatClient(string model, AgentPurpose purpose,
             throw new DomainException(ErrorCode.InvalidInput); // Agents have no tools.
         }
 
-        var body = JsonSerializer.Serialize(BuildRequest(Conversation(messages, options)));
+        var conversation = Conversation(messages, options);
+        var body = JsonSerializer.Serialize(BuildRequest(conversation));
         using var client = new HttpClient(handler ?? new HttpClientHandler
         {
             UseProxy = false,
@@ -64,43 +68,76 @@ public sealed partial class OllamaChatClient(string model, AgentPurpose purpose,
             Content = new StringContent(body, Encoding.UTF8, "application/json"),
         };
 
-        string payload;
+        string? payload = null;
+        int? httpStatus = null;
+        var outcome = "RequestFailed";
         try
         {
-            using var response = await client.SendAsync(request, cancellationToken);
-            if (response.StatusCode == HttpStatusCode.NotFound)
+            try
             {
-                throw new DomainException(ErrorCode.ModelNotInstalled);
-            }
+                using var response = await client.SendAsync(request, cancellationToken);
+                httpStatus = (int)response.StatusCode;
+                if (response.StatusCode == HttpStatusCode.NotFound)
+                {
+                    outcome = "HttpError";
+                    throw new DomainException(ErrorCode.ModelNotInstalled);
+                }
 
-            if (!response.IsSuccessStatusCode)
+                if (!response.IsSuccessStatusCode)
+                {
+                    outcome = "HttpError";
+                    throw new DomainException(ErrorCode.LocalModelUnavailable);
+                }
+
+                payload = await response.Content.ReadAsStringAsync(cancellationToken);
+            }
+            catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 throw new DomainException(ErrorCode.LocalModelUnavailable);
             }
 
-            payload = await response.Content.ReadAsStringAsync(cancellationToken);
+            outcome = "AnswerRejected";
+            try
+            {
+                var answer = OllamaResponse.ReadAssistantContent(payload, purpose);
+                outcome = "AnswerReturned";
+                return new ChatResponse(new ChatMessage(ChatRole.Assistant, answer));
+            }
+            catch (JsonException)
+            {
+                LogRejected(purpose, "invalid-json-response", ErrorCode.ModelOutputRejected.Code);
+                throw new DomainException(ErrorCode.ModelOutputRejected);
+            }
+            catch (DomainException rejected)
+            {
+                // Metadata only: no prompt, answer, thinking or payload is logged.
+                LogRejected(purpose, OllamaResponse.SafeCompletionSummary(payload), rejected.Error.Code);
+                throw;
+            }
         }
-        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
+        catch (OperationCanceledException)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            throw new DomainException(ErrorCode.LocalModelUnavailable);
-        }
-
-        try
-        {
-            var answer = OllamaResponse.ReadAssistantContent(payload, purpose);
-            return new ChatResponse(new ChatMessage(ChatRole.Assistant, answer));
-        }
-        catch (JsonException)
-        {
-            LogRejected(purpose, "invalid-json-response", ErrorCode.ModelOutputRejected.Code);
-            throw new DomainException(ErrorCode.ModelOutputRejected);
-        }
-        catch (DomainException rejected)
-        {
-            // Metadata only: no prompt, answer, thinking or payload is logged.
-            LogRejected(purpose, OllamaResponse.SafeCompletionSummary(payload), rejected.Error.Code);
+            outcome = "Cancelled";
             throw;
+        }
+        finally
+        {
+            if (ObserveRound is { } observe)
+            {
+                try
+                {
+                    // Exact prepared HTTP message array, including Agent Framework's system instructions.
+                    // For request failures delivery is unknown; never claim provider receipt.
+                    await observe(new OllamaRoundMetadata(
+                        conversation.Select(m => new OllamaMessageMetadata(m.Role, m.Content.Length)).ToArray(),
+                        Encoding.UTF8.GetByteCount(body), outcome, httpStatus, OllamaCompletionMetadata.Read(payload)));
+                }
+                catch (Exception)
+                {
+                    // Observation cannot replace the transport result or exception.
+                }
+            }
         }
     }
 
