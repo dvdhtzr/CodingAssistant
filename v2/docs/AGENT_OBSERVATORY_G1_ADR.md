@@ -1,6 +1,6 @@
-# G1 — Protected Observatory capture ADR (proposed; not authorized)
+# G1 — Protected Observatory capture ADR (approved for implementation)
 
-**Status:** Proposed for explicit owner approval, 2026-12-04. No protected capture implementation or enablement authorized. Operational observation only. Applies to v2, not v1. Read alongside AGENT_OBSERVATORY_PLAN.md §§4–7, LOGGING.md and ARCHITECTURE.md.
+**Status:** Owner approved design as proposed on 2026-12-05. Implementation authorized; protected collection remains disabled pending security qualification and explicit per-project opt-in. Operational observation only until those gates pass. Applies to v2, not v1. Read alongside AGENT_OBSERVATORY_PLAN.md §§4–7, LOGGING.md and ARCHITECTURE.md.
 
 ## Decision requested
 
@@ -54,4 +54,4 @@ Owner-authenticated, same-origin loopback only; every capture read, recording po
 
 Plaintext private SQLite rejected: permissions do not protect copied database/backups or WAL. Generic raw request logging rejected: violates logging policy, leaks credentials, bypasses consent. Separate hosted telemetry rejected: local-only boundary and extra process. Full protocol capture by default rejected: unnecessary exposure. Separate private file store considered, but initial SQLite module keeps explicit project association, deletion and lifecycle enforcement in one infrastructure boundary.
 
-**Owner approval pending.** No protected data store, content endpoint, feature flag enabling content, or encryption implementation is added by this ADR. G1 must be explicitly approved before such work proceeds; G2 and AO2 acceptance remain independent.
+**Owner decision (2026-12-05):** “Approve the G1 Protected Observatory Capture ADR as proposed. Proceed with its implementation according to the authoritative roadmap. Keep protected content collection disabled until security qualification and explicit per-project opt-in. Continue until owner-local validation or a genuine authorization gate is required.” This approves the design, not collection, G2, AO3, merge or execution. The implementation must enforce the closed gate until security qualification and explicit per-project consent. G2 and full AO2 acceptance remain independent.
