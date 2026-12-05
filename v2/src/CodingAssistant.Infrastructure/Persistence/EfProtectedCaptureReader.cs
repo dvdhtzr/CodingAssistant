@@ -28,6 +28,12 @@ internal sealed class EfProtectedCaptureReader(IDbContextFactory<AppDbContext> c
             return false;
         }
 
+        var admitted = await AdmitAsync(project, invocationId, null, revision, cancellation);
+        if (admitted is null)
+        {
+            return false;
+        }
+
         await using var db = await contexts.CreateDbContextAsync(cancellation);
         await using var transaction = await db.Database.BeginTransactionAsync(cancellation);
         var policy = await CurrentAsync(db, project, revision, cancellation);
@@ -43,7 +49,8 @@ internal sealed class EfProtectedCaptureReader(IDbContextFactory<AppDbContext> c
             .Select(c => new CaptureIdentity(c.ProjectId, c.Id, c.InvocationId, c.Round, c.ConsultationOrdinal,
                 c.PolicyRevision, c.Level, c.Classification, c.CreatedUtc, c.ExpiresUtc,
                 c.Redacted, c.Truncated, c.PlaintextBytes)).ToListAsync(cancellation);
-        if (rows.Count == 0 || rows.Any(row => !row.IsCurrent(policy, clock.GetUtcNow(), true)))
+        if (!rows.Select(row => row.CaptureId).SequenceEqual(admitted) ||
+            rows.Any(row => !row.IsCurrent(policy, clock.GetUtcNow(), true)))
         {
             return false;
         }
@@ -58,6 +65,11 @@ internal sealed class EfProtectedCaptureReader(IDbContextFactory<AppDbContext> c
     {
         if (!OperatingSystem.IsWindows() || !HexId.IsValid(project.Value) || !HexId.IsValid(invocationId) ||
             !HexId.IsValid(captureId) || revision <= 0)
+        {
+            return false;
+        }
+
+        if (await AdmitAsync(project, invocationId, captureId, revision, cancellation) is null)
         {
             return false;
         }
@@ -111,6 +123,41 @@ internal sealed class EfProtectedCaptureReader(IDbContextFactory<AppDbContext> c
         {
             CryptographicOperations.ZeroMemory(key);
         }
+    }
+
+    // Commit an admission receipt BEFORE acquiring the delivery reservation. A crash,
+    // missing key or subsequent revoke can leave an admitted attempt without delivery,
+    // never a delivery without a durable receipt. Requery current scope in the second
+    // transaction; for lists require the same ordered bounded set of identifiers.
+    private async Task<string[]?> AdmitAsync(ProjectId project, string invocationId, string? captureId, long revision,
+        CancellationToken cancellation)
+    {
+        await using var db = await contexts.CreateDbContextAsync(cancellation);
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellation);
+        var policy = await CurrentAsync(db, project, revision, cancellation);
+        if (policy is null)
+        {
+            return null;
+        }
+
+        var query = CurrentRows(db, policy, invocationId, clock.GetUtcNow());
+        if (captureId is not null)
+        {
+            query = query.Where(row => row.Id == captureId);
+        }
+
+        var ids = await query.OrderBy(c => c.Round).ThenBy(c => c.Classification).ThenBy(c => c.Id)
+            .Take(MaxList + 1).Select(c => c.Id).ToArrayAsync(cancellation);
+        if (ids.Length == 0)
+        {
+            return null;
+        }
+
+        db.ActivityEvents.Add(ObservatoryAudit.Read(project, invocationId, captureId, revision,
+            Math.Min(ids.Length, MaxList), clock.GetUtcNow()));
+        await db.SaveChangesAsync(cancellation);
+        await transaction.CommitAsync(cancellation);
+        return ids;
     }
 
     private static async Task<RecordingPolicy?> CurrentAsync(AppDbContext db, ProjectId project, long revision,

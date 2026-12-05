@@ -17,7 +17,7 @@ internal static class ObservatoryRecordingEndpoints
             var policy = RecordingPolicy.Default(project);
             http.Response.Headers.CacheControl = "no-store";
             // Only isolated qualification composition can provide a reader.
-            // No production configuration switch or policy mutation exists.
+            // No production configuration switch or mutation service exists.
             var reader = http.RequestServices.GetService<IProtectedCaptureReader>();
             if (reader is not null && ObservatoryProtectedCaptureEndpoints.MayRead(http))
             {
@@ -29,6 +29,7 @@ internal static class ObservatoryRecordingEndpoints
                     level = policy.Level.ToString(),
                     protectedCaptureQualified = true,
                     protectedCaptureAvailable = policy.Level != RecordingLevel.Operational,
+                    policyControlAvailable = http.RequestServices.GetService<IRecordingPolicyControl>() is not null,
                     reason = policy.Level == RecordingLevel.Operational ? "NoCurrentConsent" : "QualificationOnly",
                 });
             }

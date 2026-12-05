@@ -23,7 +23,8 @@ internal sealed class EfObservatoryCaptureStore(IDbContextFactory<AppDbContext> 
     }
 
     internal async Task<RecordingPolicy> ChangePolicyAsync(ProjectId project, long expectedRevision,
-        RecordingLevel level, string? confirmation, bool qualified, CancellationToken cancellation)
+        RecordingLevel level, string? confirmation, bool qualified, CancellationToken cancellation,
+        Func<bool>? stillAuthorized = null)
     {
         await using var db = await contexts.CreateDbContextAsync(cancellation);
         // SQLite serializable write transaction: revision read and update share one writer reservation.
@@ -32,6 +33,10 @@ internal sealed class EfObservatoryCaptureStore(IDbContextFactory<AppDbContext> 
         var row = await db.ObservatoryPolicies.SingleOrDefaultAsync(p => p.ProjectId == project, cancellation);
         var current = row?.ToPolicy() ?? RecordingPolicy.Default(project);
         var next = current.Change(expectedRevision, level, confirmation, qualified);
+        if (stillAuthorized is not null && !stillAuthorized())
+        {
+            throw new DomainException(ErrorCode.InvalidState);
+        }
         if (row is null)
         {
             db.ObservatoryPolicies.Add(new ObservatoryPolicyRow(next));
@@ -41,7 +46,13 @@ internal sealed class EfObservatoryCaptureStore(IDbContextFactory<AppDbContext> 
             row.Apply(next);
         }
 
+        db.ActivityEvents.Add(ObservatoryAudit.Policy(current, next, clock.GetUtcNow()));
         await db.SaveChangesAsync(cancellation);
+        if (stillAuthorized is not null && !stillAuthorized())
+        {
+            throw new DomainException(ErrorCode.InvalidState);
+        }
+
         await transaction.CommitAsync(cancellation);
         return next;
     }
