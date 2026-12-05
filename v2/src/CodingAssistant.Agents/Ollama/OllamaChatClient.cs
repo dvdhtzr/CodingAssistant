@@ -41,6 +41,8 @@ public sealed partial class OllamaChatClient(string model, AgentPurpose purpose,
     // Configured only on the per-call client by AgentInvoker for opted-in initial SE traces.
     internal Func<OllamaRoundMetadata, Task>? ObserveRound { get; set; }
 
+    internal Func<string, string, string?, Task>? ObserveProtectedRound { get; set; }
+
     public async Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
         CancellationToken cancellationToken = default)
     {
@@ -69,6 +71,7 @@ public sealed partial class OllamaChatClient(string model, AgentPurpose purpose,
         };
 
         string? payload = null;
+        string? acceptedAnswer = null;
         int? httpStatus = null;
         var outcome = "RequestFailed";
         try
@@ -102,6 +105,7 @@ public sealed partial class OllamaChatClient(string model, AgentPurpose purpose,
             {
                 var answer = OllamaResponse.ReadAssistantContent(payload, purpose);
                 outcome = "AnswerReturned";
+                acceptedAnswer = answer;
                 return new ChatResponse(new ChatMessage(ChatRole.Assistant, answer));
             }
             catch (JsonException)
@@ -136,6 +140,22 @@ public sealed partial class OllamaChatClient(string model, AgentPurpose purpose,
                 catch (Exception)
                 {
                     // Observation cannot replace the transport result or exception.
+                }
+            }
+
+            // The actual serialized request and received body are used only by the
+            // separately admitted protected callback. No extra raw buffer or log.
+            if (ObserveProtectedRound is { } capture && payload is not null &&
+                outcome is ("AnswerReturned" or "AnswerRejected"))
+            {
+                try
+                {
+                    ObserveProtectedRound = null; // One shot for this admitted lease.
+                    await capture(body, payload, acceptedAnswer);
+                }
+                catch (Exception)
+                {
+                    // Optional capture must never replace inference or validation.
                 }
             }
         }
