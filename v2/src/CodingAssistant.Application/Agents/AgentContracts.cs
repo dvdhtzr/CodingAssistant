@@ -1,5 +1,6 @@
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Discovery;
+using CodingAssistant.Domain.Observatory;
 using CodingAssistant.Domain.Primitives;
 
 namespace CodingAssistant.Application.Agents;
@@ -74,6 +75,7 @@ public sealed class AgentObservationHealth
     private int _writesSuppressed;
     private int _hintsSuppressed;
     private int _captureSuppressed;
+    private RecordingPolicy? _capturePolicy;
 
     public bool WritesSuppressed => Volatile.Read(ref _writesSuppressed) != 0;
     public bool HintsSuppressed => Volatile.Read(ref _hintsSuppressed) != 0;
@@ -81,6 +83,12 @@ public sealed class AgentObservationHealth
     public bool CaptureSuppressed => Volatile.Read(ref _captureSuppressed) != 0;
 
     public void SuppressCapture() => Interlocked.Exchange(ref _captureSuppressed, 1);
+
+    /// <summary>First-round consent only; later opt-in must not record earlier context.</summary>
+    public bool MatchCapturePolicy(RecordingPolicy policy, int round) =>
+        round == 1
+            ? Interlocked.CompareExchange(ref _capturePolicy, policy, null) is null
+            : Volatile.Read(ref _capturePolicy) == policy;
 
     public bool SuppressWrites() => Interlocked.Exchange(ref _writesSuppressed, 1) == 0;
     public bool SuppressHints() => Interlocked.Exchange(ref _hintsSuppressed, 1) == 0;
