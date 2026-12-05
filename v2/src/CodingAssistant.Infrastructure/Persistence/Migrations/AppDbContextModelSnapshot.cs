@@ -2807,6 +2807,103 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                     b.ToTable("native_cleanup_receipts", (string)null);
                 });
 
+            modelBuilder.Entity("CodingAssistant.Infrastructure.Persistence.ObservatoryCaptureMetadataRow", b =>
+                {
+                    b.Property<string>("ProjectId")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("project_id");
+
+                    b.Property<string>("Id")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Classification")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("classification");
+
+                    b.Property<int?>("ConsultationOrdinal")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("consultation_ordinal");
+
+                    b.Property<string>("ContentExpiresUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("content_expires_utc");
+
+                    b.Property<string>("CreatedUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_utc");
+
+                    b.Property<string>("ExpiresUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("expires_utc");
+
+                    b.Property<string>("InvocationId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("invocation_id");
+
+                    b.Property<string>("Level")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("level");
+
+                    b.Property<int>("PlaintextBytes")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("plaintext_bytes");
+
+                    b.Property<long>("PolicyRevision")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("policy_revision");
+
+                    b.Property<bool>("Redacted")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("redacted");
+
+                    b.Property<int>("Round")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("round");
+
+                    b.Property<bool>("Truncated")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("truncated");
+
+                    b.HasKey("ProjectId", "Id");
+
+                    b.HasIndex("ExpiresUtc")
+                        .HasDatabaseName("ix_observatory_metadata_expiry");
+
+                    b.HasIndex("ProjectId", "InvocationId", "Round")
+                        .HasDatabaseName("ix_observatory_metadata_invocation");
+
+                    b.ToTable("observatory_capture_metadata", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_observatory_capture_metadata_classification", "classification IN ('Instructions','Context','Response','AtlasArguments','AtlasResult','ProviderRequest','ProviderResponse')");
+
+                            t.HasCheckConstraint("ck_observatory_capture_metadata_level", "level IN ('Operational','Detailed','FullProtocol')");
+
+                            t.HasCheckConstraint("ck_observatory_metadata_expiry", "expires_utc > content_expires_utc AND content_expires_utc > created_utc");
+
+                            t.HasCheckConstraint("ck_observatory_metadata_protocol", "classification NOT IN ('ProviderRequest','ProviderResponse') OR level = 'FullProtocol'");
+
+                            t.HasCheckConstraint("ck_observatory_metadata_revision", "policy_revision > 0 AND level <> 'Operational'");
+
+                            t.HasCheckConstraint("ck_observatory_metadata_round", "round BETWEEN 1 AND 5");
+
+                            t.HasCheckConstraint("ck_observatory_metadata_size", "plaintext_bytes BETWEEN 1 AND 2097152");
+
+                            t.HasCheckConstraint("ck_observatory_metadata_tool", "(classification IN ('AtlasArguments','AtlasResult') AND consultation_ordinal IS NOT NULL AND consultation_ordinal BETWEEN 1 AND 2) OR (classification NOT IN ('AtlasArguments','AtlasResult') AND consultation_ordinal IS NULL)");
+                        });
+                });
+
             modelBuilder.Entity("CodingAssistant.Infrastructure.Persistence.ObservatoryCaptureRow", b =>
                 {
                     b.Property<string>("ProjectId")
@@ -3432,6 +3529,15 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("AttemptId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CodingAssistant.Infrastructure.Persistence.ObservatoryCaptureMetadataRow", b =>
+                {
+                    b.HasOne("CodingAssistant.Domain.Projects.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 
