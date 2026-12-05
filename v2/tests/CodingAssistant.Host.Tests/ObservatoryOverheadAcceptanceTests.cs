@@ -45,7 +45,7 @@ public sealed class ObservatoryOverheadAcceptanceTests
             {
                 var result = await Workload(enabled, token);
                 Assert.Equal(baseline.SourceFingerprint, result.SourceFingerprint);
-                Assert.Equal(warm.ObservationCount, enabled ? result.ObservationCount : warm.ObservationCount);
+                Assert.Equal(enabled ? warm.ObservationCount : 0, result.ObservationCount);
                 (enabled ? on : off).Add(result.Milliseconds);
                 if (enabled)
                 {
