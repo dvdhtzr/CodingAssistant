@@ -34,6 +34,10 @@ try {
     Write-Host "AO2 paired SE observation overhead qualification | commit $head"
     Invoke-Checked dotnet @('format', 'CodingAssistant.slnx', '--verify-no-changes')
     Invoke-Checked dotnet @('build', 'CodingAssistant.slnx')
+    Invoke-Checked dotnet @('test', '--solution', 'CodingAssistant.slnx', '--no-build')
+    Invoke-Checked dotnet @('ef', 'migrations', 'has-pending-model-changes',
+        '--project', 'src\CodingAssistant.Infrastructure', '--startup-project', 'src\CodingAssistant.Infrastructure')
+    Write-Host 'AO2_BACKEND_REGRESSION_PASS' -ForegroundColor Green
 
     try {
         foreach ($name in $settings.Keys) {
@@ -50,13 +54,11 @@ try {
     if (!(Test-Path $report)) { throw 'Overhead qualification report missing.' }
     $result = Get-Content $report -Raw | ConvertFrom-Json
     if ($result.passed -ne $true -or $result.pairs -ne 5 -or
+        $result.logging -cne 'NORMAL_HOST_INFORMATION_NO_TEST_TRACE_CAPTURE' -or
         $result.equivalentSourceFingerprint -ne $true -or $result.addedMs -gt $result.allowedMs) {
         throw 'Paired SE overhead qualification not established.'
     }
     Get-Content $report -Raw
-    Invoke-Checked dotnet @('test', '--solution', 'CodingAssistant.slnx', '--no-build')
-    Invoke-Checked dotnet @('ef', 'migrations', 'has-pending-model-changes',
-        '--project', 'src\CodingAssistant.Infrastructure', '--startup-project', 'src\CodingAssistant.Infrastructure')
     Write-Host 'AO2_SE_OVERHEAD_PASS' -ForegroundColor Green
     Write-Host "Commit: $head"
 } finally {
