@@ -51,6 +51,7 @@ if (options.ObservatoryEnabled)
 {
     api.MapObservatorySourceWrites();
     api.MapObservatoryHistory();
+    api.MapObservatoryRecording();
 }
 
 api.MapLeadReviewEndpoints();
