@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Observatory;
 using CodingAssistant.Domain.Observatory;
 using CodingAssistant.Domain.Primitives;
@@ -116,6 +117,86 @@ public sealed class ObservatorySanitizerTests
             Assert.True(message.GetProperty("omitted").GetBoolean());
             Assert.Equal(JsonValueKind.Null, message.GetProperty("content").ValueKind);
         }
+    }
+
+    [Fact]
+    public void Detailed_prepared_refuses_unknown_long_token_split_across_roles_and_omissions()
+    {
+        var project = ProjectId.New();
+        var body = JsonSerializer.Serialize(new
+        {
+            messages = new[]
+            {
+                new { role = "system", content = new string('a', 24) },
+                new { role = "user", content = new string('c', 64) },
+                new { role = "user", content = new string('b', 24) },
+            },
+        });
+        foreach (var classification in new[] { CaptureClassification.Instructions, CaptureClassification.Context })
+        {
+            using var safe = CaptureSanitizer.DetailedPrepared(project, body, classification, []);
+            Assert.NotNull(safe);
+            Assert.True(safe.Redacted);
+            using var document = JsonDocument.Parse(safe.Bytes);
+            Assert.All(document.RootElement.GetProperty("messages").EnumerateArray(), message =>
+            {
+                Assert.True(message.GetProperty("omitted").GetBoolean());
+                Assert.Equal(JsonValueKind.Null, message.GetProperty("content").ValueKind);
+            });
+        }
+    }
+
+    [Theory]
+    [InlineData("MARKUP_STATIC_REFERENCES_ONLY")]
+    [InlineData("SYNTAX_ONLY")]
+    [InlineData("ECMA_STRUCTURE_ONLY+PYTHON_STRUCTURE_ONLY+MARKUP_STATIC_REFERENCES_ONLY")]
+    public void Atlas_result_retains_validated_host_metadata_without_false_joined_tokens(string coverage)
+    {
+        var project = ProjectId.New();
+        var revision = Sha256Hex.Of("fixture").Value;
+        var inspection = new AtlasInspection("atlas.find_symbols", revision, 0);
+        var actual = JsonSerializer.Serialize(new
+        {
+            Name = inspection.Name,
+            SourceRevision = revision,
+            Coverage = coverage,
+            ResultCount = 0,
+            Symbols = Array.Empty<object>(),
+            Relationships = Array.Empty<object>(),
+            SourceEvidence = (object?)null,
+        });
+        using var safe = CaptureSanitizer.AtlasResult(project, inspection, actual, []);
+        Assert.NotNull(safe);
+        Assert.True(safe.Redacted);
+        using var document = JsonDocument.Parse(safe.Bytes);
+        Assert.Equal(inspection.Name, document.RootElement.GetProperty("name").GetString());
+        Assert.Equal(coverage, document.RootElement.GetProperty("coverage").GetString());
+        Assert.Equal(0, document.RootElement.GetProperty("resultCount").GetInt32());
+        Assert.Empty(document.RootElement.GetProperty("symbols").EnumerateArray());
+        Assert.False(document.RootElement.TryGetProperty("sourceRevision", out _));
+        Assert.Null(CaptureSanitizer.AtlasResult(project, inspection, actual, [coverage]));
+        Assert.Null(CaptureSanitizer.AtlasResult(project, inspection with { ResultCount = 1 }, actual, []));
+        Assert.Null(CaptureSanitizer.AtlasResult(project, inspection,
+            actual.Replace(coverage, new string('x', 64), StringComparison.Ordinal), []));
+    }
+
+    [Fact]
+    public void Atlas_result_refuses_unsafe_actual_symbol_payload()
+    {
+        var project = ProjectId.New();
+        var revision = Sha256Hex.Of("fixture").Value;
+        var inspection = new AtlasInspection("atlas.find_symbols", revision, 1);
+        var actual = JsonSerializer.Serialize(new
+        {
+            Name = inspection.Name,
+            SourceRevision = revision,
+            Coverage = "MARKUP_STATIC_REFERENCES_ONLY",
+            ResultCount = 1,
+            Symbols = new[] { new { Name = "private-canary" } },
+            Relationships = Array.Empty<object>(),
+            SourceEvidence = (object?)null,
+        });
+        Assert.Null(CaptureSanitizer.AtlasResult(project, inspection, actual, ["private-canary"]));
     }
 
     [Fact]
