@@ -75,6 +75,7 @@ export function implementationPointer(stage: string): string | null {
     case 'InvocationStarted':
     case 'TransportReturned':
     case 'TransportRejected':
+    case 'ValidationRejected':
     case 'CorrectionAppended':
     case 'ConsultationAppended':
     case 'CandidateAccepted':
