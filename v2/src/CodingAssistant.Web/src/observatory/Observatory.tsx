@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ApiError, getJson, projectPath } from '../shared/api';
 import { eventRun, leaseRun, observedWorkBinding, workReference, operationalTrace, providerMetadata, contextManifest, decisionReceipt, roleState, roles, sourceWriteReceipt, visibleEvents, type SourceWriteReceipt, type ActivityEvent, type Filters, type Project } from './observation';
 import { useObservations, type ObservationSnapshot } from './useObservations';
+import { RecordingPanel } from './RecordingPanel';
 import { findInvocations, implementationPointer, invocationGroups } from './debugger';
 import { historyPage, historyDetail, type HistoryPage, type HistoryDetail } from './history';
 
@@ -48,7 +49,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [selected, setSelected] = useState<ActivityEvent | null>(null);
   const [width, setWidth] = useState(2);
   const [collapsed, setCollapsed] = useState(false);
-  const [view, setView] = useState<'live' | 'debugger' | 'history'>('live');
+  const [view, setView] = useState<'live' | 'debugger' | 'history' | 'recording'>('live');
   const [historical, setHistorical] = useState<{ event: ActivityEvent; events: ActivityEvent[] } | null>(null);
   const display = frozen ?? live;
   const stale = display.status !== 'Live' || frozen !== null;
@@ -74,7 +75,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const scopedLeases = filters.run ? display.leases.filter(l => leaseRun(l) === filters.run) : display.leases;
   return <>
     <div className="statusline">
-      <nav aria-label="Observatory views"><button aria-current={view === 'live' ? 'page' : undefined} onClick={() => setView('live')}>Live</button><button aria-current={view === 'debugger' ? 'page' : undefined} onClick={() => setView('debugger')}>Debugger</button><button aria-current={view === 'history' ? 'page' : undefined} onClick={() => { setHistorical(null); setView('history'); }}>History</button><button disabled>Workflow · AO5</button></nav>
+      <nav aria-label="Observatory views"><button aria-current={view === 'live' ? 'page' : undefined} onClick={() => setView('live')}>Live</button><button aria-current={view === 'debugger' ? 'page' : undefined} onClick={() => setView('debugger')}>Debugger</button><button aria-current={view === 'history' ? 'page' : undefined} onClick={() => { setHistorical(null); setView('history'); }}>History</button><button aria-current={view === 'recording' ? 'page' : undefined} onClick={() => setView('recording')}>Recording</button><button disabled>Workflow · AO5</button></nav>
       <span role="status" className={live.status === 'Live' ? 'live' : 'warning'}>{projectId ? live.status : 'No project selected'}</span>
       <span>Last readback: {clock(live.checkedUtc)}</span>
       <button disabled={!projectId} onClick={() => { setFrozen(frozen ? null : live); setPage(0); }}>
@@ -113,7 +114,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
     {filters.run && <p className="notice">Run filter uses explicit persisted references only. Unlinked project observations are excluded.</p>}
     </>}
     <div className={'panes width-' + width + (collapsed ? ' collapsed' : '')}>
-      {view === 'history' ? <HistoryPanel projectId={projectId} onSelect={setHistorical} /> : view === 'debugger' ? <DebuggerPanel snapshot={display} selected={selected} onSelect={event => { setSelected(event); setCollapsed(false); }} /> :
+      {view === 'recording' ? <RecordingPanel projectId={projectId} /> : view === 'history' ? <HistoryPanel projectId={projectId} onSelect={setHistorical} /> : view === 'debugger' ? <DebuggerPanel snapshot={display} selected={selected} onSelect={event => { setSelected(event); setCollapsed(false); }} /> :
       <section className="feed" aria-label="Durable activity feed">
         <div className="panel-header"><h2>Activity</h2><span>{matches.length} matching / {display.feed.events.length} retained in view</span></div>
         <div className="pagebar">
