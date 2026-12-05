@@ -74,6 +74,24 @@ public sealed class ObservatorySanitizerTests
     }
 
     [Fact]
+    public void Native_request_preserves_safe_actual_fields_without_inventing_defaults()
+    {
+        var project = ProjectId.New();
+        const string raw = """
+            {"model":"qwen2.5-coder:14b","stream":false,"think":false,"format":"json",
+             "messages":[{"role":"system","content":"Build the notes page."},{"role":"user","content":"Use a form."}],
+             "options":{"temperature":0.2,"num_predict":8000}}
+            """;
+        using var safe = CaptureSanitizer.Provider(project, project, CaptureClassification.ProviderRequest, raw, []);
+        Assert.NotNull(safe);
+        Assert.False(safe.Redacted);
+        using var document = JsonDocument.Parse(safe.Bytes);
+        Assert.Equal("Build the notes page.", document.RootElement.GetProperty("messages")[0].GetProperty("content").GetString());
+        Assert.Equal("Use a form.", document.RootElement.GetProperty("messages")[1].GetProperty("content").GetString());
+        Assert.False(document.RootElement.GetProperty("options").TryGetProperty("num_ctx", out _));
+    }
+
+    [Fact]
     public void Native_request_omits_all_bodies_when_secret_is_split_between_messages()
     {
         var project = ProjectId.New();
