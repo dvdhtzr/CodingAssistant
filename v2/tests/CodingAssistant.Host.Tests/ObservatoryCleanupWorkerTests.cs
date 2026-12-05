@@ -22,16 +22,14 @@ public sealed class ObservatoryCleanupWorkerTests
         var now = new DateTimeOffset(2026, 12, 5, 12, 0, 0, TimeSpan.Zero);
         var clock = new FixtureClock(now);
         var key = RandomNumberGenerator.GetBytes(32);
-        ProjectId first;
-        ProjectId second;
         string[] freshIds = [];
         var activityCount = 0;
         try
         {
             using (var seed = TestHost.Open(directory, retainDataDirectory: true))
             {
-                first = (await seed.SeedProjectAsync()).Id;
-                second = (await seed.SeedProjectAsync("Second project")).Id;
+                var first = (await seed.SeedProjectAsync()).Id;
+                var second = (await seed.SeedProjectAsync("Second project")).Id;
                 Assert.Null(seed.Services.GetService<IObservatoryRetention>());
                 Assert.DoesNotContain(seed.Services.GetServices<IHostedService>(), service => service is ObservatoryCleanupWorker);
                 var contexts = seed.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
@@ -158,7 +156,8 @@ public sealed class ObservatoryCleanupWorkerTests
         try
         {
             await retention.ThirdStarted.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellation);
-            await worker.StopAsync(cancellation);
+            // The third fixture operation holds until explicitly released, even if its
+            // cooperative budget expires. Shutdown must not create a fourth batch.
             Assert.Equal(3, retention.Calls);
             Assert.Equal(1, retention.MaxActive);
             Assert.True(retention.FirstCancelled);
@@ -167,7 +166,9 @@ public sealed class ObservatoryCleanupWorkerTests
         }
         finally
         {
-            await worker.StopAsync(cancellation);
+            var stopped = worker.StopAsync(cancellation);
+            retention.ReleaseThird.TrySetResult();
+            await stopped;
         }
 
         Assert.Equal(0, retention.Active);
@@ -215,6 +216,8 @@ public sealed class ObservatoryCleanupWorkerTests
     {
         public TaskCompletionSource ThirdStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        public TaskCompletionSource ReleaseThird { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public int Calls { get; private set; }
 
         public int Active { get; private set; }
@@ -248,7 +251,8 @@ public sealed class ObservatoryCleanupWorkerTests
                 }
 
                 ThirdStarted.TrySetResult();
-                await Task.Delay(Timeout.InfiniteTimeSpan, cancellation);
+                await ReleaseThird.Task;
+                cancellation.ThrowIfCancellationRequested();
                 return new DiagnosticCleanupResult(0, 0, false);
             }
             finally
