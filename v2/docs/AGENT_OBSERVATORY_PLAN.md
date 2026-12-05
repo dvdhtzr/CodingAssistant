@@ -1,10 +1,10 @@
 # Agent Observatory — implementation plan
 
-**Status:** AO1 integrated; AO2 implementation and owner-local acceptance complete; G1 accepted within documented limits. AO2 integration authorization and G2 decision pending. Protected availability defaults off; explicit key initialization and per-project consent required.
+**Status:** AO1 integrated; AO2 integrated after owner-local acceptance; G1 accepted within documented limits. G2 design proposed for explicit owner approval. Protected availability defaults off; explicit key initialization and per-project consent required.
 **Date:** 2026-12-04.
 **Baseline inspected:** main at `27e5600ea6bb36950d15d64106dd06b666031f89`.
 **Plan authority:** this is the single Observatory scope, milestone sequence, and completion ledger. It does not supersede the approved V2 completion sequence, existing AET architecture, security policies, or execution gates. If they conflict, stop and obtain the owner's decision.
-**Active Observatory milestone:** AO2 accepted at the owner-local production closeout gate; awaiting explicit merge authorization and preparation/approval of G2 before AO3 behavior changes.
+**Active Observatory milestone:** AO3 design only — AO2 integrated, G2 ADR proposed; no streaming/native behavior implementation until owner approval.
 **Owner:** CodingAssistant project owner.
 
 ## 1. Purpose and product boundaries
@@ -237,15 +237,15 @@ All ten criteria retained; owner signs off on any exception.
 | Milestone | Status | Evidence / blocker |
 |---|---|---|
 | AO1 | Complete — owner-local acceptance passed; integrated | PR #305 merged `d0a6d4d2abf0fdda7efba257fd7fd919e8c1faf0`. Combined-main runtime qualification separate. |
-| AO2 | Complete — owner-local integrated acceptance passed; not merged | Draft PR #308; exact qualified implementation `4d38a1bce2b54599dcc08e64fb40eeac354fef6a`; `AO2_PRODUCTION_CLOSEOUT_PASS`. G1 accepted within documented limits, default-off protected availability and explicit per-project consent. Integration authorization pending; deferred independent wrong-account DPAPI qualification required at G3. |
-| AO3 | Not started — G2 gate | AO2 owner-local acceptance complete; explicit integration authorization and reviewed/approved streaming/native tool ADR required before behavior changes. |
+| AO2 | Complete — owner-local acceptance passed; integrated | PR #308 merged `6fb05b739fe640e2d7187baa4883479f161de823`; exact qualified implementation `4d38a1bce2b54599dcc08e64fb40eeac354fef6a`; `AO2_PRODUCTION_CLOSEOUT_PASS`. G1 accepted within documented limits; protected availability defaults off; explicit key initialization and per-project consent. |
+| AO3 | G2 design proposed — not implemented | [G2 ADR](AGENT_OBSERVATORY_G2_ADR.md); explicit owner decision required before runtime changes. Real-model compatibility unqualified. |
 | AO4 | Not started | AO3; stable V8 operation inventory required. |
 | AO5 | Not started | AO4. |
 | AO6 | Not started | AO5; G3 release acceptance. |
 
 At every checkpoint append date, milestone, exact commit/PR, acceptance cases observed (distinguish scripted, actual provider, owner-host), commands/results, remaining gaps and next action. Keep this ledger authoritative for AO; existing SLICES/PARITY remain authoritative for V2. Do not assert product/endpoint parity from AO.
 
-**Next action:** obtain explicit owner authorization to integrate qualified AO2 PR #308 after reviewing main and shared-file safety, and prepare the G2 streaming/native-tool ADR for explicit owner approval. No G2 behavior implementation until approved, no automatic merge/release, real project consent, execution promotion or V2 cutover. Historical baseline and subsequent evidence follow.
+**Next action:** review and explicitly approve or revise [G2 streaming/native-tool ADR](AGENT_OBSERVATORY_G2_ADR.md). No G2 behavior implementation, model download, capability enablement, execution promotion, release or V2 cutover until separately authorized as applicable. Historical evidence follows.
 
 ### G0 integration checkpoint — 2026-12-04
 
@@ -688,3 +688,7 @@ Extend the three existing production lifecycle cases with direct admission probe
 Owner supplied `AO2_PRODUCTION_CLOSEOUT_PASS` for the requested guarded checkpoint `4d38a1bce2b54599dcc08e64fb40eeac354fef6a`. Independently verified draft PR #308 head matched that checkpoint; comparison against current main reported 262 ahead and zero behind before this documentation-only record. The fail-fast launcher requires format/build, full backend regression and EF model consistency, five paired model-free Operational runs with production protected availability enabled on the observed leg, exact source fingerprint and 23 observations, unchanged max(100 ms, 5%) median added-time gate, locked frontend install, both audits, unit/build/browser tests, and a real local FullProtocol SE run using actual production DI, explicit consent API, Kestrel/SQLite/Ollama/browser with exact capture correlation. Owner requested model qwen2.5-coder:14b. The marker attests the gates passed; final exact test counts, timings, benchmark samples/headroom, provider digest/rounds/omissions and live report were not supplied and are not inferred. Both prior failed performance reports and the earlier unidentified suite failure remain in the ledger. Retrieve existing metadata-only reports if desired for numerical evidence; no unchanged rerun requested. Prior nine-run direct callback cost characterization remains distinct from the single production-path live demonstration. No matched streaming performance claim.
 
 AO2 section 8 exit is accepted on accumulated qualified evidence, including deterministic consultation/correction/commit and terminal rejection, developer inspection/history/provider metadata, G1 security/retention and actual protected capture demonstration, and production closeout. G1 owner disposition remains binding: SQLite SQLITE_FULL accepted as disk-full evidence; physical-volume exhaustion and power loss not tested; independent different-Windows-account DPAPI test deferred to G3. No real owner project opted in, no production key initialized by this work, no unsupported platforms enabled. Explicit availability flag, key initialization and revision-bound project consent remain independent. No merge or release performed; PR #308 remains draft. This ledger update changes no runtime or tests. Next genuine gate: explicit owner integration authorization, then G2 ADR preparation/review and explicit approval before AO3 streaming/native tool implementation.
+
+### AO2 integration and G2 design boundary — 2026-12-05
+
+Owner explicitly authorized merge of PR #308 after integration safety verification, roadmap update and preparation of G2 ADR for approval; expressly withheld G2 behavior implementation authority. Exact qualified implementation `4d38a1bce2b54599dcc08e64fb40eeac354fef6a`; final head `091a99e48b62ebe9373dd1163229ae0587d919e8` was one docs-only child (three documentation files). Current main `d0a6d4d2abf0fdda7efba257fd7fd919e8c1faf0`, 263 ahead/zero behind, 121 changed files, only #308 open, no unresolved review threads or submitted reviews. Marked ready, rechecked unchanged main and expected head, normal two-parent merge succeeded `6fb05b739fe640e2d7187baa4883479f161de823`; independently confirmed closed/merged and merge tree identical to qualified PR head. No manual CI trigger, unpushed work inspection or independent combined-main runtime run. Original branch retained. New design branch `feature/agent-observatory-ao3` based exactly on merge, docs-only. G2 ADR reviews actual SE gateway and existing constraints, proposes bounded pilot, records streaming privacy tradeoff explicitly. No changes to runtime, flags, dependencies, schema, protected consent or actual model inventory. G2 remains unapproved; no later implementation/merge authority inferred.
