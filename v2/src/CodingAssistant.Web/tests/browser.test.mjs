@@ -47,6 +47,10 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
     let readbacks = 0;
     let qualifiedReadback = false;
     let revokedReadback = false;
+    let policyControls = false;
+    let policyRevision = 1;
+    let policyLevel = 'Detailed';
+    let policyWrites = 0;
     const capture = { captureId: '1'.repeat(32), invocationId: invocation, round: 1, consultationOrdinal: null,
       policyRevision: 1, level: 'Detailed', classification: 'Response', createdUtc: new Date(Date.now() - 1000).toISOString(),
       expiresUtc: new Date(Date.now() + 3600_000).toISOString(), redacted: false, truncated: false, plaintextBytes: 96 };
@@ -67,9 +71,19 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
           modelDigest: hash, responseSha256: hash, status: 'PersistedNotVerified', content: 'private-canary' });
       }
       if (path === '/api/projects/' + project + '/observatory/recording') {
-        assert.equal(request.method(), 'GET');
-        if (qualifiedReadback) return json({ projectId: project, revision: 1, level: 'Detailed',
-          protectedCaptureQualified: true, protectedCaptureAvailable: true, reason: 'QualificationOnly' });
+        if (request.method() === 'PUT') {
+          assert.equal(policyControls, true);
+          assert.equal(request.headers()['x-codingassistant-client'], 'observatory-recording');
+          assert.equal(request.headers().authorization, 'Bearer ' + 'a'.repeat(64));
+          const body = request.postDataJSON();
+          assert.deepEqual(body, { level: 'Operational', expectedRevision: 1, confirmation: 'RECORD ' + project + ' 1 Operational' });
+          policyWrites++;
+          policyRevision++;
+          policyLevel = body.level;
+        } else assert.equal(request.method(), 'GET');
+        if (qualifiedReadback) return json({ projectId: project, revision: policyRevision, level: policyLevel,
+          protectedCaptureQualified: true, protectedCaptureAvailable: policyLevel !== 'Operational',
+          policyControlAvailable: policyControls, reason: policyLevel === 'Operational' ? 'NoCurrentConsent' : 'QualificationOnly' });
         return json({ projectId: project, revision: 0, level: 'Operational',
           protectedCaptureQualified: false, protectedCaptureAvailable: false, reason: 'SecurityQualificationPending' });
       }
@@ -239,6 +253,22 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
     await protectedPanel.getByText('Protected content unavailable or consent changed. Read metadata again.', { exact: true }).waitFor();
     assert.equal(await protectedDetail.count(), 0);
     assert.equal(await protectedPanel.getByRole('button', { name: /Round 1 · Response/ }).count(), 0);
+    policyControls = true;
+    await page.getByRole('button', { name: 'Live', exact: true }).click();
+    await page.getByRole('button', { name: 'Recording', exact: true }).click();
+    const consent = page.getByRole('region', { name: 'Recording consent controls' });
+    await consent.getByLabel('New recording level').selectOption('Operational');
+    const confirm = consent.getByRole('button', { name: 'Confirm recording change' });
+    assert.equal(await confirm.isEnabled(), false);
+    await consent.getByLabel('Recording confirmation').fill('incorrect');
+    assert.equal(await confirm.isEnabled(), false);
+    assert.equal(policyWrites, 0);
+    await consent.getByLabel('Recording confirmation').fill('RECORD ' + project + ' 1 Operational');
+    await confirm.click();
+    await recording.getByText('Operational · No current protected consent', { exact: true }).waitFor();
+    assert.equal(policyWrites, 1);
+    assert.equal(await protectedPanel.count(), 0);
+    await consent.getByText('Explicit project consent · revision 2').waitFor();
     await page.getByRole('button', { name: 'History', exact: true }).click();
     const history = page.getByRole('region', { name: 'Persistent invocation history' });
     await history.getByRole('textbox', { name: 'Invocation ID prefix' }).fill('f');
@@ -261,7 +291,8 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
     await page.getByText('Degraded', { exact: true }).waitFor();
     assert.equal(await page.getByRole('region', { name: 'Source persistence receipt' }).count(), 0);
     assert.deepEqual(unexpected, []);
-    assert.ok(requests.every(([method, path]) => method === 'GET' || path === '/api/local-session' || path.startsWith('/api/activity-hub')));
+    assert.ok(requests.every(([method, path]) => method === 'GET' || path === '/api/local-session' || path.startsWith('/api/activity-hub') ||
+      (method === 'PUT' && path === '/api/projects/' + project + '/observatory/recording')));
   } finally {
     await browser?.close();
     await new Promise(resolve => server.close(resolve));
