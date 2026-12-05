@@ -290,7 +290,7 @@ function EventDetail({ event, snapshot, projectId }: { event: ActivityEvent; sna
   const related = trace ? snapshot.feed.events.filter(e => e.referenceId === event.referenceId && operationalTrace(e)) : [];
   const binding = observedWorkBinding(event);
   const group = trace ? invocationGroups(related.some(e => e.sequence === event.sequence) ? related : [...related, event], snapshot.links)[0] : undefined;
-  const consistent = binding && group?.workReference === workReference(binding) && group.jobId === binding.jobId;
+  const consistent = binding && group && group.workReference === workReference(binding) && group.jobId === binding.jobId ? binding : null;
   const roundLinks = trace ? related.map(operationalTrace).filter(f => f?.stage === 'LeaseLinked' && f.round === trace.round && f.leaseId) : [];
   const receiptLease = event.actor === 'SoftwareEngineer' && /^[a-f0-9]{32}$/.test(leaseId ?? '') ? leaseId
     : roundLinks.length === 1 ? roundLinks[0]?.leaseId : null;
@@ -299,9 +299,9 @@ function EventDetail({ event, snapshot, projectId }: { event: ActivityEvent; sna
     ['Origin', event.origin], ['Actor', event.actor], ['Recipient', event.toActor],
     ['Created UTC', event.createdUtc], ['Reference type', event.referenceType], ['Reference ID', event.referenceId],
     ['Reference sequence', event.referenceSequence == null ? null : String(event.referenceSequence)],
-    ['Explicit run ID', trace ? consistent ? binding.runId : null : eventRun(event, snapshot.links)],
-    ...(trace ? [['Assigned work item', consistent ? binding.workItemId : null],
-      ['Durable job ID', consistent ? binding.jobId : null],
+    ['Explicit run ID', trace ? consistent?.runId ?? null : eventRun(event, snapshot.links)],
+    ...(trace ? [['Assigned work item', consistent?.workItemId ?? null],
+      ['Durable job ID', consistent?.jobId ?? null],
       ['Observed work reference', group?.workReference]] : []),
     ['Model', event.model], ['Source SHA-256', event.sourceSha256],
     ['Lease state (at readback)', lease?.state], ['Lease work reference', lease?.referenceId],
