@@ -58,13 +58,29 @@ try {
   await history.getByRole('button', { name: new RegExp(expected.invocation) }).click();
   await history.getByRole('button', { name: new RegExp('#' + expected.sequence + ' · ProviderObserved') }).click();
   await verifyInspector();
+  let protectedReadback = false;
+  if (expected.protectedLevel && expected.protectedLevel !== 'Operational') {
+    assert.match(expected.captureId, /^[a-f0-9]{32}$/);
+    await page.getByRole('button', { name: 'Recording', exact: true }).click();
+    const panel = page.getByRole('region', { name: 'Protected content inspector' });
+    await panel.getByLabel('Exact invocation ID').fill(expected.invocation);
+    await panel.getByRole('button', { name: 'Read capture metadata' }).click();
+    await panel.getByRole('button').filter({ hasText: expected.captureId }).click();
+    const detail = page.getByRole('region', { name: 'Protected capture detail' });
+    await detail.locator('pre').waitFor();
+    // Compare the exact selected scope, but never serialize text to reports, screenshots or errors.
+    assert.equal(await detail.getByRole('heading').textContent(), 'Response · round ' + expected.round);
+    await detail.getByRole('button', { name: 'Close protected content' }).click();
+    assert.equal(await detail.count(), 0);
+    protectedReadback = true;
+  }
   // No runtime IDs, prompts, response text, screenshots, credentials or generated source in the report.
   await writeFile(report, JSON.stringify({
     passed: true, model: expected.model, digest: expected.digest,
     sourceOutcome: expected.state, terminal: expected.terminal,
     doneReason: expected.provider.completion.doneReason,
     promptEvalCount: expected.provider.completion.promptEvalCount, evalCount: expected.provider.completion.evalCount,
-    debuggerCorrelation: true, historyAfterRefreshCorrelation: true,
+    debuggerCorrelation: true, historyAfterRefreshCorrelation: true, protectedReadback,
   }, null, 2));
 } finally {
   await browser.close();
