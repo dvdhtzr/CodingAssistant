@@ -1,4 +1,4 @@
-import { operationalTrace, type ActivityEvent, type Lease, type OperationalTraceDetail } from './observation.ts';
+import { observedWorkBinding, workReference, operationalTrace, type ActivityEvent, type Lease, type OperationalTraceDetail } from './observation.ts';
 
 export interface ObservedStep {
   event: ActivityEvent;
@@ -7,6 +7,7 @@ export interface ObservedStep {
 export interface InvocationGroup {
   id: string;
   workReference: string | null;
+  jobId: string | null;
   model: string | null;
   firstSequence: number;
   lastSequence: number;
@@ -28,9 +29,17 @@ export function invocationGroups(events: readonly ActivityEvent[], leases: Reado
   return [...grouped].map(([id, steps]) => {
     steps.sort((a, b) => a.event.sequence - b.event.sequence);
     const work = new Set<string>();
+    const jobs = new Set<string>();
+    let conflict = false;
     const rounds = new Map<number, ObservedStep[]>();
     for (const step of steps) {
+      const binding = observedWorkBinding(step.event);
+      if (binding) {
+        work.add(workReference(binding));
+        jobs.add(binding.jobId);
+      }
       const lease = step.trace.leaseId ? leases.get(step.trace.leaseId) : undefined;
+      if (lease && binding && (lease.role !== 'SoftwareEngineer' || lease.referenceId !== workReference(binding))) conflict = true;
       if (lease?.role === 'SoftwareEngineer' && /^engineering:[a-f0-9]{32}:[a-zA-Z0-9_-]{1,48}$/.test(lease.referenceId))
         work.add(lease.referenceId);
       const list = rounds.get(step.trace.round) ?? [];
@@ -41,7 +50,8 @@ export function invocationGroups(events: readonly ActivityEvent[], leases: Reado
     const outcome = terminal.length !== 1 ? 'Terminal outcome unknown'
       : terminal[0].trace.stage === 'CandidateAccepted' ? 'Candidate accepted · save not established'
       : terminal[0].trace.stage === 'InvocationStopped' ? 'Invocation stopped' : 'Invocation cancelled';
-    return { id, workReference: work.size === 1 ? [...work][0] : null,
+    return { id, workReference: !conflict && work.size === 1 && jobs.size <= 1 ? [...work][0] : null,
+      jobId: !conflict && work.size === 1 && jobs.size === 1 ? [...jobs][0] : null,
       model: steps[0].event.model, firstSequence: steps[0].event.sequence,
       lastSequence: steps[steps.length - 1].event.sequence, steps,
       rounds: [...rounds].sort(([a], [b]) => a - b).map(([round, list]) => ({ round, steps: list })), outcome };
@@ -51,7 +61,7 @@ export function invocationGroups(events: readonly ActivityEvent[], leases: Reado
 export function findInvocations(groups: readonly InvocationGroup[], query: string): InvocationGroup[] {
   const search = query.trim().toLowerCase();
   if (!search) return [...groups];
-  return groups.filter(group => [group.id, group.workReference, group.model, group.outcome,
+  return groups.filter(group => [group.id, group.workReference, group.jobId, group.model, group.outcome,
     ...group.steps.flatMap(s => [String(s.event.sequence), s.trace.stage, s.trace.leaseId])]
     .some(value => value?.toLowerCase().includes(search)));
 }
