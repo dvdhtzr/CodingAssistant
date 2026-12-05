@@ -195,8 +195,11 @@ public sealed class ObservatoryProtectedTransportTests
                     }
                     else if (row.Classification == CaptureClassification.AtlasResult)
                     {
-                        actualAtlasResult = root.GetProperty("Name").GetString() == "atlas.find_symbols" &&
-                            root.GetProperty("ResultCount").GetInt32() == 0;
+                        Assert.True(root.TryGetProperty("name", out var tool), "Expected actual sanitized Atlas result, not an omission.");
+                        actualAtlasResult = tool.GetString() == "atlas.find_symbols" &&
+                            root.GetProperty("resultCount").GetInt32() == 0;
+                        Assert.Equal(JsonValueKind.Array, root.GetProperty("symbols").ValueKind);
+                        Assert.False(root.TryGetProperty("sourceRevision", out _));
                     }
                 }
                 finally
