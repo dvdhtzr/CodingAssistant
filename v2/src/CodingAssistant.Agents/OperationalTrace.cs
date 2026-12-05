@@ -3,6 +3,9 @@ using CodingAssistant.Agents.Ollama;
 using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Agents;
 using CodingAssistant.Domain.Activity;
+using CodingAssistant.Domain.Engineering;
+using CodingAssistant.Domain.Planning;
+using CodingAssistant.Domain.Primitives;
 using Microsoft.Extensions.Logging;
 
 namespace CodingAssistant.Agents;
@@ -51,6 +54,7 @@ public sealed partial class OperationalTrace(IActivityWriter activity, IActivity
                 leaseId,
                 hostMessageCount = stage == OperationalTraceStage.RoundStarted ? (int?)call.Messages.Count : null,
                 provider,
+                workBinding = ValidWorkBinding(call),
                 contextManifest = stage == OperationalTraceStage.RoundStarted ? call.ContextManifest : null,
             }, JsonSerializerOptions.Web);
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));
@@ -67,6 +71,12 @@ public sealed partial class OperationalTrace(IActivityWriter activity, IActivity
             LogObservationUnavailable(context.InvocationId, stage);
         }
     }
+
+    private static AgentWorkBinding? ValidWorkBinding(AgentCall call) =>
+        call.WorkBinding is { } binding && HexId.IsValid(binding.RunId) && HexId.IsValid(binding.JobId) &&
+        ImplementationOutline.IsTaskId(binding.WorkItemId) &&
+        call.ReferenceId == EngineeringRunState.ReferenceFor(binding.RunId, binding.WorkItemId)
+            ? binding : null;
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Optional invocation observation unavailable: {InvocationId} {Stage}")]
     private partial void LogObservationUnavailable(string invocationId, OperationalTraceStage stage);
