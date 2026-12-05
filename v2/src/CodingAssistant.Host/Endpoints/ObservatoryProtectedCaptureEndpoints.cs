@@ -63,6 +63,14 @@ internal static class ObservatoryProtectedCaptureEndpoints
                 var logger = http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("CodingAssistant.Observatory.ReadAudit");
                 logger.LogInformation("Protected capture delivery admitted: project {ProjectId}, invocation {InvocationId}, capture {CaptureId}, revision {Revision}, count {Count}",
                     projectId, invocationId, captureId, revision, count(value));
+                var now = http.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
+                if (!MayRead(http) || cancellation.IsCancellationRequested ||
+                    (value is ProtectedCaptureDetail detail && detail.Capture.ExpiresUtc <= now) ||
+                    (value is ProtectedCaptureList list && list.Captures.Any(capture => capture.ExpiresUtc <= now)))
+                {
+                    return false;
+                }
+
                 await http.Response.WriteAsJsonAsync(value, cancellationToken: cancellation);
                 return true;
             }, budget.Token))

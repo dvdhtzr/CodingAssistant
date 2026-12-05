@@ -162,6 +162,7 @@ public static partial class CaptureSanitizer
         }
 
         var texts = new List<string>();
+        string? includedModel = null;
         if (root.TryGetProperty("model", out var model))
         {
             if (model.ValueKind != JsonValueKind.String ||
@@ -170,7 +171,11 @@ public static partial class CaptureSanitizer
                 return false;
             }
 
-            texts.Add(model.GetString()!);
+            includedModel = model.GetString()!;
+            if (!SafeAssembly([includedModel], secrets))
+            {
+                return false;
+            }
         }
 
         var bodies = 0;
@@ -213,8 +218,8 @@ public static partial class CaptureSanitizer
 
         // The model is a separate validated field; its inclusion must not increase the
         // original message segment limit of 36.
-        return texts.Count == 0 || SafeAssembly([string.Concat(texts)], secrets) &&
-            (bodies == 0 || SafeAssembly(texts.Skip(texts.Count - bodies).ToArray(), secrets));
+        return (texts.Count == 0 || SafeAssembly(texts, secrets)) &&
+            (includedModel is null || SafeAssembly([includedModel + string.Concat(texts)], secrets));
     }
 
     private static bool ReadbackResponse(JsonElement root, IReadOnlyList<string> secrets)
