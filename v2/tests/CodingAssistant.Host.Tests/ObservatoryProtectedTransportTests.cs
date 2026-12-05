@@ -128,7 +128,11 @@ public sealed class ObservatoryProtectedTransportTests
             return;
         }
 
-        Assert.Equal(2, rows.Count(c => c.Classification == CaptureClassification.Response));
+        Assert.Equal(4, rows.Count(c => c.Classification == CaptureClassification.Response));
+        Assert.Equal(4, rows.Count(c => c.Classification == CaptureClassification.Instructions));
+        Assert.Equal(4, rows.Count(c => c.Classification == CaptureClassification.Context));
+        Assert.Single(rows, c => c.Classification == CaptureClassification.AtlasArguments && c.ConsultationOrdinal == 1);
+        Assert.Single(rows, c => c.Classification == CaptureClassification.AtlasResult && c.ConsultationOrdinal == 1);
         Assert.All(rows, row => Assert.Equal(level, row.Level));
         if (level == RecordingLevel.FullProtocol)
         {
@@ -144,6 +148,10 @@ public sealed class ObservatoryProtectedTransportTests
         try
         {
             var safeAnswers = new List<string>();
+            var usefulContext = false;
+            var omittedResponses = 0;
+            var omittedAtlasArguments = false;
+            var actualAtlasResult = false;
             foreach (var row in rows)
             {
                 var identity = row.Identity();
@@ -160,10 +168,35 @@ public sealed class ObservatoryProtectedTransportTests
                     var text = Encoding.UTF8.GetString(clear);
                     Assert.DoesNotContain("private-canary", text, StringComparison.Ordinal);
                     Assert.DoesNotContain(TestHost.OwnerToken, text, StringComparison.Ordinal);
+                    using var document = JsonDocument.Parse(clear);
+                    var root = document.RootElement;
                     if (row.Classification == CaptureClassification.Response)
                     {
-                        using var document = JsonDocument.Parse(clear);
-                        safeAnswers.Add(document.RootElement.GetProperty("segments")[0].GetString()!);
+                        if (root.TryGetProperty("segments", out var segments))
+                        {
+                            safeAnswers.Add(segments[0].GetString()!);
+                        }
+                        else
+                        {
+                            Assert.True(root.GetProperty("omitted").GetBoolean());
+                            Assert.True(row.Redacted);
+                            omittedResponses++;
+                        }
+                    }
+                    else if (row.Classification == CaptureClassification.Context && root.TryGetProperty("messages", out var messages))
+                    {
+                        usefulContext |= messages.EnumerateArray().Any(message =>
+                            !message.GetProperty("omitted").GetBoolean() &&
+                            (message.GetProperty("content").GetString() ?? "").StartsWith("PROJECT OBJECTIVE (data):", StringComparison.Ordinal));
+                    }
+                    else if (row.Classification == CaptureClassification.AtlasArguments)
+                    {
+                        omittedAtlasArguments = root.GetProperty("omitted").GetBoolean();
+                    }
+                    else if (row.Classification == CaptureClassification.AtlasResult)
+                    {
+                        actualAtlasResult = root.GetProperty("Name").GetString() == "atlas.find_symbols" &&
+                            root.GetProperty("ResultCount").GetInt32() == 0;
                     }
                 }
                 finally
@@ -174,6 +207,10 @@ public sealed class ObservatoryProtectedTransportTests
 
             Assert.Contains(ScriptedChat.Implementation.Trim(), safeAnswers);
             Assert.Contains(ScriptedChat.AppReply.Trim(), safeAnswers);
+            Assert.Equal(2, omittedResponses);
+            Assert.True(usefulContext);
+            Assert.True(omittedAtlasArguments);
+            Assert.True(actualAtlasResult);
         }
         finally
         {
