@@ -85,6 +85,10 @@ public sealed class NativeEngineerLoopTests
         await Assert.ThrowsAsync<DomainException>(() => noSource.RunAsync());
         Assert.Empty(noSource.Authority.Admitted);
         Assert.Equal(0, noSource.Inspector.Calls);
+        using var wrongSpec = new Fixture(true, Answer(Valid));
+        wrongSpec.Request = wrongSpec.Request with { ApprovedSpecification = "substituted" };
+        await Assert.ThrowsAsync<DomainException>(() => wrongSpec.RunAsync());
+        Assert.Empty(wrongSpec.Handler.Bodies);
         using var wrongDigest = new Fixture(true, Answer(Valid));
         await Assert.ThrowsAsync<DomainException>(() => wrongDigest.RunAsync(Sha256Hex.Of("wrong").Value));
         Assert.Empty(wrongDigest.Handler.Bodies);
@@ -129,7 +133,8 @@ public sealed class NativeEngineerLoopTests
             var file = new EngineeringSourceFile("index.html", "Entry", "<!doctype html>", Sha256Hex.Of("<!doctype html>").Value, "t", "2026");
             var runId = HexId.New();
             var binding = new AgentWorkBinding(runId, plan.Outline.Tasks[0].Id, HexId.New());
-            Request = new SoftwareEngineerRequest(plan.ProjectId, "qwen2.5-coder:14b", "Notes", "# Spec", plan, architecture,
+            Request = new SoftwareEngineerRequest(plan.ProjectId, "qwen2.5-coder:14b", "Notes",
+                "# Notes\n" + new string('s', 200), plan, architecture,
                 plan.Outline.Tasks[0], [file], EngineeringRunState.ReferenceFor(runId, binding.WorkItemId),
                 _ => throw new InvalidOperationException("Native path must not duplicate the legacy inspection receipt."),
                 (attempt, category) =>

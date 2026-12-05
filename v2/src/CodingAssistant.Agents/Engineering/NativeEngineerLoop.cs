@@ -3,6 +3,7 @@ using CodingAssistant.Agents.Ollama;
 using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Domain;
+using CodingAssistant.Domain.Discovery;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
@@ -123,6 +124,8 @@ internal sealed class NativeEngineerLoop(NativeEngineerRoundInvoker rounds, INat
             request.ReferenceId != EngineeringRunState.ReferenceFor(binding.RunId, binding.WorkItemId) ||
             request.Plan.ProjectId != request.ProjectId || request.Plan.Status != ImplementationPlanStatus.Approved ||
             !request.Architecture.Ready ||
+            Specification.ComputeHash(request.ProjectId, request.Plan.SpecificationVersion, request.ApprovedSpecification).Value !=
+                request.Plan.SpecificationSha256 ||
             request.Architecture.Sha256 != request.Plan.ArchitectureSha256 ||
             !request.Plan.Outline.Tasks.Any(item => item.Id == request.WorkItem.Id &&
                 CanonicalJson.Hash(item).Value == CanonicalJson.Hash(request.WorkItem).Value) ||
