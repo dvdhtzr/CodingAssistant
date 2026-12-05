@@ -41,7 +41,7 @@ export function appendPage(feed: Feed, page: ActivityPage, limit = retainedLimit
 const engineeringReference = /^engineering:([a-f0-9]{32}):[^:]+$/;
 const runId = /^[a-f0-9]{32}$/;
 const traceStages = new Set(['InvocationStarted', 'RoundStarted', 'LeaseLinked', 'ProviderObserved', 'TransportReturned',
-  'TransportRejected', 'CorrectionAppended', 'ConsultationAppended', 'CandidateAccepted',
+  'TransportRejected', 'ValidationRejected', 'CorrectionAppended', 'ConsultationAppended', 'CandidateAccepted',
   'InvocationStopped', 'InvocationCancelled']);
 export interface OperationalTraceDetail {
   stage: string; round: number; attempt: number; leaseId: string | null; hostMessageCount: number | null;
@@ -224,4 +224,61 @@ export function contextManifest(event: ActivityEvent): ContextManifest | null {
   return { planSha256: v.planSha256, specificationSha256: v.specificationSha256, architectureSha256: v.architectureSha256,
     launchPreparation: v.launchPreparation, perFileLimit, totalBudget,
     categories: [...categories], sourceFiles };
+}
+
+export interface DecisionReceipt {
+  phase: string; outcome: string; code: string | null; category: string | null;
+  tool: string | null; sourceRevision: string | null; resultCount: number | null;
+  consultationOrdinal: number | null; consultationLimit: number | null; willRetry: boolean | null;
+}
+const rejectionCategories = new Set(['EMPTY_RESPONSE', 'OUTPUT_TOO_LONG', 'ROOT_SHAPE', 'EXTRA_FIELDS',
+  'SUMMARY', 'FILES_COUNT', 'FILE_SHAPE', 'FILE_EXTRA_FIELDS', 'FILE_PATH', 'FILE_PURPOSE', 'FILE_CONTENT',
+  'VERIFICATION_NOTES', 'SOURCE_SYNTAX', 'SOURCE_CONTRACT', 'JSON_SYNTAX', 'STATIC_WEB_PATH',
+  'STATIC_WEB_ENTRY', 'OUTPUT_TRUNCATED', 'MODEL_THINKING_ONLY', 'EMPTY_OR_INVALID_RESPONSE']);
+const decisionCodes = new Set(['MODEL_OUTPUT_REJECTED', 'MODEL_OUTPUT_TRUNCATED', 'MODEL_THINKING_ONLY',
+  'ATLAS_TOOL_LIMIT', 'LOCAL_MODEL_UNAVAILABLE', 'MODEL_NOT_INSTALLED', 'INVALID_STATE', 'INVALID_INPUT', 'OTHER']);
+export function decisionReceipt(event: ActivityEvent): DecisionReceipt | null {
+  const trace = operationalTrace(event);
+  if (!trace) return null;
+  const raw = (event.payload as Record<string, unknown>).decision;
+  if (!raw || typeof raw !== 'object') return null;
+  const d = raw as Record<string, unknown>;
+  const allowed = (value: unknown, set: Set<string>): value is string | null =>
+    value === null || typeof value === 'string' && set.has(value);
+  const count = (value: unknown, min: number, max: number): value is number | null =>
+    value === null || typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
+  if (!allowed(d.code, decisionCodes) || !allowed(d.category, rejectionCategories) ||
+      !allowed(d.tool, new Set(['atlas.find_symbols', 'atlas.get_relationships', 'atlas.source_excerpt'])) ||
+      !(d.sourceRevision === null || typeof d.sourceRevision === 'string' && /^[a-f0-9]{64}$/.test(d.sourceRevision)) ||
+      !count(d.resultCount, 0, 16) || !count(d.consultationOrdinal, 1, 2) || !count(d.consultationLimit, 1, 2) ||
+      !(d.willRetry === null || typeof d.willRetry === 'boolean')) return null;
+  const atlas = trace.stage === 'ConsultationAppended';
+  if (atlas) {
+    if (d.phase !== 'Atlas' || d.outcome !== 'Completed' || d.code !== null || d.category !== null || d.willRetry !== null) return null;
+    const fields = [d.tool, d.sourceRevision, d.resultCount, d.consultationOrdinal, d.consultationLimit];
+    if (!fields.every(v => v === null) && (fields.some(v => v === null) || d.consultationOrdinal! > d.consultationLimit!)) return null;
+  } else {
+    if ([d.tool, d.sourceRevision, d.resultCount, d.consultationOrdinal, d.consultationLimit].some(v => v !== null)) return null;
+    switch (trace.stage) {
+      case 'ValidationRejected':
+        if (d.phase !== 'Validation' || d.outcome !== 'Rejected' || d.code !== 'MODEL_OUTPUT_REJECTED' || typeof d.willRetry !== 'boolean') return null;
+        break;
+      case 'TransportRejected':
+        if (d.phase !== 'Transport' || d.outcome !== 'Rejected' || d.code === null || d.category !== null || d.willRetry === true) return null;
+        break;
+      case 'CorrectionAppended':
+        if (!['Transport', 'Validation'].includes(String(d.phase)) || d.outcome !== 'CorrectionAppended' || d.code !== null || d.category !== null || d.willRetry !== true) return null;
+        break;
+      case 'CandidateAccepted':
+        if (d.phase !== 'Validation' || d.outcome !== 'Accepted' || d.code !== null || d.category !== null || d.willRetry !== null) return null;
+        break;
+      case 'InvocationStopped':
+        if (d.phase !== 'Invocation' || d.outcome !== 'Stopped' || d.code === null || d.category !== null || d.willRetry !== null) return null;
+        break;
+      default: return null;
+    }
+  }
+  return { phase: String(d.phase), outcome: String(d.outcome), code: d.code, category: d.category,
+    tool: d.tool, sourceRevision: d.sourceRevision, resultCount: d.resultCount,
+    consultationOrdinal: d.consultationOrdinal, consultationLimit: d.consultationLimit, willRetry: d.willRetry };
 }
