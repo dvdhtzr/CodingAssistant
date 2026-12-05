@@ -105,7 +105,7 @@ public static partial class CaptureSanitizer
             if (name is not ("atlas.find_symbols" or "atlas.get_relationships" or "atlas.source_excerpt") ||
                 inspection.ResultCount is < 0 or > 16 ||
                 !TryString(root, "Coverage", out var coverage) ||
-                coverage is not ("SYNTAX_ONLY" or "PARTIAL_SYNTAX" or "STATIC_SEMANTIC" or "PARTIAL_SEMANTIC") ||
+                !KnownAtlasCoverage(coverage) ||
                 !root.TryGetProperty("Symbols", out var symbols) || symbols.ValueKind != JsonValueKind.Array ||
                 !root.TryGetProperty("Relationships", out var relationships) || relationships.ValueKind != JsonValueKind.Array ||
                 !root.TryGetProperty("SourceEvidence", out var evidence) ||
@@ -125,13 +125,50 @@ public static partial class CaptureSanitizer
                 relationships,
                 sourceEvidence = evidence,
             };
+            // Coverage, operation and count are validated host metadata. Joining their
+            // decoded names to each other can manufacture a long token (for example
+            // atlas.find_symbols + MARKUP_STATIC_REFERENCES_ONLY + 0).
+            // Keep full secret-value scanning, but apply free-text heuristics to the
+            // actual symbol, relationship and source evidence payloads.
+            var payload = JsonSerializer.Serialize(new { symbols, relationships, sourceEvidence = evidence });
+            if (!SafeAssembly([payload], secrets))
+            {
+                return null;
+            }
+
             var json = JsonSerializer.Serialize(projection, JsonSerializerOptions.Web);
-            return SafeAssembly([json], secrets) ? Encode(projection, true) : null;
+            var combined = name + coverage + count.GetRawText() + payload;
+            var compact = Compact(combined);
+            if (secrets.Any(secret => json.Contains(secret, StringComparison.OrdinalIgnoreCase) ||
+                combined.Contains(secret.Normalize(NormalizationForm.FormKC), StringComparison.OrdinalIgnoreCase) ||
+                (Compact(secret) is { Length: > 0 } needle && compact.Contains(needle, StringComparison.OrdinalIgnoreCase))))
+            {
+                return null;
+            }
+
+            return Encode(projection, true);
         }
         catch (Exception error) when (error is JsonException or ArgumentException or InvalidOperationException or FormatException)
         {
             return null;
         }
+    }
+
+    private static bool KnownAtlasCoverage(string coverage)
+    {
+        if (coverage.Length is < 1 or > 200)
+        {
+            return false;
+        }
+
+        var parts = coverage.Split('+');
+        return parts.Length <= 5 && parts.Distinct(StringComparer.Ordinal).Count() == parts.Length &&
+            parts.All(part => part is "SYNTAX_ONLY" or "PARTIAL_SYNTAX" or "STATIC_SEMANTIC" or "PARTIAL_SEMANTIC" or
+                "MIXED_CSHARP_STATIC_ECMA_STRUCTURE" or "MIXED_PARTIAL_CSHARP_ECMA_STRUCTURE" or
+                "PARTIAL_ECMA_STRUCTURE" or "ECMA_STRUCTURE_ONLY" or
+                "PARTIAL_PYTHON_STRUCTURE" or "PYTHON_STRUCTURE_ONLY" or
+                "PARTIAL_JAVA_STRUCTURE" or "JAVA_STRUCTURE_ONLY" or
+                "PARTIAL_MARKUP_STATIC_REFERENCES" or "MARKUP_STATIC_REFERENCES_ONLY");
     }
 
     /// <summary>A safe encrypted marker, not content or a claim about why an arbitrary secret was detected.</summary>
