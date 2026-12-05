@@ -181,6 +181,30 @@ public sealed class ObservatorySanitizerTests
     }
 
     [Fact]
+    public void Atlas_result_preserves_safe_nonempty_observed_evidence()
+    {
+        var project = ProjectId.New();
+        var revision = Sha256Hex.Of("fixture").Value;
+        var inspection = new AtlasInspection("atlas.find_symbols", revision, 1);
+        var actual = JsonSerializer.Serialize(new
+        {
+            Name = inspection.Name,
+            SourceRevision = revision,
+            Coverage = "MARKUP_STATIC_REFERENCES_ONLY",
+            ResultCount = 1,
+            Symbols = new[] { new { Id = "file:abc123", Kind = "File", Name = "index.html", Path = "index.html", Line = 1 } },
+            Relationships = Array.Empty<object>(),
+            SourceEvidence = (object?)null,
+        });
+        using var safe = CaptureSanitizer.AtlasResult(project, inspection, actual, []);
+        Assert.NotNull(safe);
+        using var document = JsonDocument.Parse(safe.Bytes);
+        var symbol = document.RootElement.GetProperty("symbols")[0];
+        Assert.Equal("index.html", symbol.GetProperty("Name").GetString());
+        Assert.Equal("index.html", symbol.GetProperty("Path").GetString());
+    }
+
+    [Fact]
     public void Atlas_result_refuses_unsafe_actual_symbol_payload()
     {
         var project = ProjectId.New();
