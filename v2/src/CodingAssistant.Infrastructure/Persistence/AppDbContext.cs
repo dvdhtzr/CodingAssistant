@@ -108,6 +108,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<EngineeringSourceInheritance> EngineeringSourceInheritance => Set<EngineeringSourceInheritance>();
 
+    internal DbSet<ObservatoryPolicyRow> ObservatoryPolicies => Set<ObservatoryPolicyRow>();
+
+    internal DbSet<ObservatoryCaptureRow> ObservatoryCaptures => Set<ObservatoryCaptureRow>();
+
+    internal DbSet<ObservatoryCaptureMetadataRow> ObservatoryCaptureMetadata => Set<ObservatoryCaptureMetadataRow>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
 

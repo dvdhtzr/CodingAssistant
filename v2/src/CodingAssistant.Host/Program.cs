@@ -1,12 +1,38 @@
+using CodingAssistant.Application.Observatory;
 using CodingAssistant.Host.Activity;
 using CodingAssistant.Host.Composition;
 using CodingAssistant.Host.Configuration;
 using CodingAssistant.Host.Endpoints;
 using CodingAssistant.Host.Errors;
 using CodingAssistant.Host.Security;
+using CodingAssistant.Infrastructure;
 using Microsoft.AspNetCore.Http.Connections;
 
-var builder = WebApplication.CreateBuilder(args);
+var initializeObservatoryKey = args is ["--initialize-observatory-key"];
+var builder = WebApplication.CreateBuilder(initializeObservatoryKey ? [] : args);
+
+if (initializeObservatoryKey)
+{
+    // Explicit offline maintenance command, no listener, owner token creation or migration.
+    var settings = builder.Configuration.GetSection(CodingAssistantOptions.Section).Get<CodingAssistantOptions>()
+        ?? new CodingAssistantOptions();
+    if (!settings.ObservatoryEnabled || !settings.ObservatoryProtectedCaptureEnabled || !OperatingSystem.IsWindows())
+    {
+        throw new InvalidOperationException("Protected Observatory key initialization requires both workspace and protected capture availability on Windows.");
+    }
+
+    try
+    {
+        await InfrastructureServices.InitializeObservatoryKeyAsync(settings.DataDirectory, CancellationToken.None);
+        Console.WriteLine("Protected Observatory key initialized. No project consent changed.");
+        return;
+    }
+    catch (Exception)
+    {
+        // Do not print paths, key exceptions or SQL details.
+        throw new InvalidOperationException("Protected Observatory key initialization unavailable; no automatic replacement is permitted.");
+    }
+}
 
 var options = (builder.Configuration.GetSection(CodingAssistantOptions.Section).Get<CodingAssistantOptions>()
     ?? new CodingAssistantOptions()).ResolveOwnerToken();
@@ -47,6 +73,31 @@ api.MapPlanningEndpoints();
 api.MapDelegationEndpoints();
 api.MapWorkPlanEndpoints();
 api.MapEngineeringEndpoints();
+if (options.ObservatoryEnabled)
+{
+    api.MapObservatorySourceWrites();
+    api.MapObservatoryHistory();
+    api.MapObservatoryRecording();
+    // Production registration requires both explicit availability flags on Windows;
+    // individual protected operations still enforce current project consent.
+    if (app.Services.GetService<IProtectedCaptureReader>() is not null)
+    {
+        api.MapObservatoryProtectedCaptures();
+        if (app.Services.GetService<IObservatoryDiagnosticAccess>() is not null)
+        {
+            api.MapObservatoryDiagnosticAccess();
+        }
+        if (app.Services.GetService<IRecordingPolicyControl>() is not null)
+        {
+            api.MapObservatoryPolicyControl();
+            if (app.Services.GetService<IObservatoryRetention>() is not null)
+            {
+                api.MapObservatoryRetention();
+            }
+        }
+    }
+}
+
 api.MapLeadReviewEndpoints();
 api.MapQaReviewEndpoints();
 api.MapRepairProposalEndpoints();

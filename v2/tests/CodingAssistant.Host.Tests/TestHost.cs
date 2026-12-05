@@ -42,8 +42,9 @@ public sealed class TestHost : WebApplicationFactory<Program>
     }
 
     /// <summary>Starts a host that can be reopened on the same data directory after the first one is disposed.</summary>
-    public static TestHost Open(string? dataDirectory = null, bool retainDataDirectory = false) =>
-        new(dataDirectory, retainDataDirectory);
+    public static TestHost Open(string? dataDirectory = null, bool retainDataDirectory = false,
+        Action<IServiceCollection>? qualificationServices = null) =>
+        new(dataDirectory, retainDataDirectory) { QualificationServices = qualificationServices };
 
     /// <summary>The data directory this host uses. A later host on it sees this host's durable state.</summary>
     public string DataDirectory => _dataDirectory;
@@ -57,6 +58,16 @@ public sealed class TestHost : WebApplicationFactory<Program>
 
     public ScriptedChat Chat { get; } = new();
 
+    public bool ObservatoryEnabled { get; init; }
+
+    public bool ProtectedCaptureEnabled { get; init; }
+
+    public bool QualificationNormalLogging { get; init; }
+
+    public Func<ScriptedChat, ILoggerFactory, IChatClientFactory>? QualificationChatFactory { get; init; }
+
+    internal Action<IServiceCollection>? QualificationServices { get; init; }
+
     public FixtureArchiveDownloader Archives { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -65,14 +76,32 @@ public sealed class TestHost : WebApplicationFactory<Program>
         builder.UseSetting("CodingAssistant:Models:Reviewer", "qwen3-coder:30b");
         builder.UseSetting("CodingAssistant:Models:Qa", "small:3b");
         builder.UseSetting("CodingAssistant:DataDirectory", _dataDirectory);
-        builder.ConfigureLogging(logging => logging.AddProvider(Logs).SetMinimumLevel(LogLevel.Trace));
+        if (ObservatoryEnabled)
+        {
+            builder.UseSetting("CodingAssistant:ObservatoryEnabled", "true");
+        }
+
+        builder.UseSetting("CodingAssistant:ObservatoryProtectedCaptureEnabled", ProtectedCaptureEnabled ? "true" : "false");
+        builder.ConfigureLogging(logging =>
+        {
+            if (QualificationNormalLogging)
+            {
+                logging.SetMinimumLevel(LogLevel.Information);
+            }
+            else
+            {
+                logging.AddProvider(Logs).SetMinimumLevel(LogLevel.Trace);
+            }
+        });
         builder.ConfigureTestServices(services =>
         {
             services.AddSingleton<IJobHandler, EchoJobHandler>();
             services.AddSingleton<IJobHandler>(Blocking);
             services.AddSingleton<IModelCatalog>(new FixedCatalog(InstalledModels));
-            services.AddSingleton<IChatClientFactory>(Chat);
+            services.AddSingleton<IChatClientFactory>(provider =>
+                QualificationChatFactory?.Invoke(Chat, provider.GetRequiredService<ILoggerFactory>()) ?? Chat);
             services.AddSingleton<Application.Atlas.IGitHubArchiveDownloader>(Archives);
+            QualificationServices?.Invoke(services);
         });
     }
 

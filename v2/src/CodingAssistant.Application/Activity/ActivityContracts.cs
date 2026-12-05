@@ -20,6 +20,13 @@ public interface IActivityWriter
     Task AppendAsync(ActivityEvent activity, CancellationToken cancellation);
 }
 
+/// <summary>Optional bounded pair-write capability for adjacent Observatory observations.
+/// Both rows belong to the same invocation; implementations commit them atomically.</summary>
+public interface IObservatoryObservationPairWriter
+{
+    Task AppendPairAsync(ActivityEvent first, ActivityEvent second, CancellationToken cancellation);
+}
+
 /// <summary>
 /// Tells live clients that a project has new events. A hint only: clients then read
 /// <see cref="IActivityReader"/>, which is the source of truth.

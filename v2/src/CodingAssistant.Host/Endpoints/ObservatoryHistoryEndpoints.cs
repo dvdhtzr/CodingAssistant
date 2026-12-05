@@ -1,0 +1,48 @@
+using CodingAssistant.Application.Activity;
+using CodingAssistant.Application.Projects;
+using CodingAssistant.Domain;
+using CodingAssistant.Domain.Primitives;
+
+namespace CodingAssistant.Host.Endpoints;
+
+internal static class ObservatoryHistoryEndpoints
+{
+    public static void MapObservatoryHistory(this RouteGroupBuilder api)
+    {
+        api.MapGet("/projects/{projectId}/observatory/invocations", async (string projectId, string? prefix, long? watermark,
+            long? before, int? limit, IObservatoryHistoryReader reader, ProjectService projects, CancellationToken cancellation) =>
+        {
+            var project = ProjectId.Parse(projectId);
+            var take = limit ?? 25;
+            if (take is < 1 or > 50 || watermark is < 0 || before is <= 0 ||
+                (before is not null && (watermark is null || before > watermark)) ||
+                (prefix is not null && (prefix.Length is < 1 or > HexId.Length ||
+                    prefix.Any(c => c is not (>= '0' and <= '9') and not (>= 'a' and <= 'f')))))
+            {
+                throw new DomainException(ErrorCode.InvalidInput);
+            }
+
+            _ = await projects.GetAsync(project, cancellation);
+            return Results.Ok(await reader.ListAsync(project, prefix, watermark, before, take, cancellation));
+        });
+
+        api.MapGet("/projects/{projectId}/observatory/invocations/{invocationId}", async (string projectId,
+            string invocationId, long watermark, long? after, int? limit, IObservatoryHistoryReader reader,
+            ProjectService projects, CancellationToken cancellation) =>
+        {
+            var project = ProjectId.Parse(projectId);
+            _ = HexId.Require(invocationId);
+            var start = after ?? 0;
+            var take = limit ?? 100;
+            if (watermark < 0 || start < 0 || start > watermark || take is < 1 or > 200)
+            {
+                throw new DomainException(ErrorCode.InvalidInput);
+            }
+
+            _ = await projects.GetAsync(project, cancellation);
+            var rows = await reader.ReadAsync(project, invocationId, watermark, start, take + 1, cancellation);
+            var views = rows.Take(take).Select(ActivityEndpoints.ActivityEventView.From).ToList();
+            return Results.Ok(new { events = views, watermark, nextAfter = rows.Count > take ? views[^1].Sequence : (long?)null });
+        });
+    }
+}

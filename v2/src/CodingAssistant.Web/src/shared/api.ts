@@ -1,4 +1,5 @@
-// Reusable same-origin client. The only POST is the existing Windows browser-session bootstrap.
+// Reusable same-origin read client and Windows browser-session bootstrap.
+// The Observatory has a separate fixed-path, qualification-only consent mutation client.
 // No owner token, localStorage, cookies, query-string credentials or arbitrary external URL.
 export class ApiError extends Error {
   constructor(readonly status: number) { super('Request failed (' + status + ')'); }

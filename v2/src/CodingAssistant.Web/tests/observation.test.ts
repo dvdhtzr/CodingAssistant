@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendPage, emptyFeed, eventRun, leaseRun, roleState, visibleEvents, type ActivityEvent, type Lease } from '../src/observatory/observation.ts';
+import { protectedList, protectedDetail } from '../src/observatory/protectedCaptures.ts';
+import { historyPage, historyDetail } from '../src/observatory/history.ts';
+import { invocationGroups, findInvocations, implementationPointer } from '../src/observatory/debugger.ts';
+import { appendPage, emptyFeed, eventRun, observedWorkBinding, operationalTrace, providerMetadata, contextManifest, decisionReceipt, leaseRun, roleState, sourceWriteReceipt, visibleEvents, type ActivityEvent, type Lease } from '../src/observatory/observation.ts';
 
 const event = (sequence: number, fields: Partial<ActivityEvent> = {}): ActivityEvent => ({
   sequence, kind: 'OllamaRequestStarted', category: 'Engineering', label: 'Local Ollama request started',
@@ -56,4 +59,185 @@ test('1,000-event catch-up and 10,000-event client window retain unique ordered 
   assert.equal(feed.evicted, 1000);
   assert.equal(new Set(feed.events.map(e => e.sequence)).size, 10_000);
   assert.equal(feed.cursor, 22_000);
+});
+
+test('operational trace displays only known metadata and rejects invalid stage or identity', () => {
+  const invocation = 'a'.repeat(32);
+  const trace = event(1, { kind: 'ObservatoryInvocationObserved', referenceType: 'ObservatoryInvocation',
+    referenceId: invocation, payload: { schemaVersion: 1, stage: 'LeaseLinked', round: 2, attempt: 1,
+      leaseId: 'b'.repeat(32), hostMessageCount: null, secret: 'must-not-display' } });
+  assert.deepEqual(operationalTrace(trace), { stage: 'LeaseLinked', round: 2, attempt: 1,
+    leaseId: 'b'.repeat(32), hostMessageCount: null });
+  assert.equal(operationalTrace({ ...trace, payload: { ...(trace.payload as object), stage: 'untrusted' } }), null);
+  assert.equal(operationalTrace({ ...trace, referenceId: 'untrusted' }), null);
+  assert.equal(operationalTrace({ ...trace, actor: 'ProductOwner' }), null);
+  assert.equal(operationalTrace({ ...trace, payload: { ...(trace.payload as object), leaseId: 'secret' } }), null);
+  assert.equal(operationalTrace({ ...trace, payload: { ...(trace.payload as object), attempt: '1' } }), null);
+});
+
+test('source-write readback requires exact lease, valid hashes and non-verified status', () => {
+  const leaseId = 'd'.repeat(32);
+  const hash = 'a'.repeat(64);
+  const receipt = { sequence: 7, runId: 'b'.repeat(32), workItemId: 'notes-page', leaseId,
+    planSha256: hash, beforeSourceSha256: hash, afterSourceSha256: hash, changesSha256: hash,
+    modelDigest: hash, responseSha256: hash, status: 'PersistedNotVerified' };
+  assert.deepEqual(sourceWriteReceipt({ ...receipt, content: 'private-canary' }, leaseId), receipt);
+  assert.equal(sourceWriteReceipt(receipt, 'c'.repeat(32)), null);
+  assert.equal(sourceWriteReceipt({ ...receipt, status: 'Verified' }, leaseId), null);
+  assert.equal(sourceWriteReceipt({ ...receipt, responseSha256: 'secret' }, leaseId), null);
+  assert.equal(sourceWriteReceipt({ ...receipt, sequence: 0 }, leaseId), null);
+});
+
+test('provider observation accepts only bounded serialized message metadata and actual nullable counters', () => {
+  const provider = { messages: [{ role: 'system', characters: 12 }, { role: 'user', characters: 0 }],
+    requestBytes: 123, outcome: 'AnswerRejected', httpStatus: 200,
+    completion: { done: true, doneReason: 'length', promptEvalCount: 23, evalCount: 0,
+      totalDuration: 9000, loadDuration: null, promptEvalDuration: 0, evalDuration: null } };
+  const payload = { schemaVersion: 1, stage: 'ProviderObserved', round: 1, attempt: 1, leaseId: 'b'.repeat(32),
+    hostMessageCount: null, provider };
+  const observation = event(1, { kind: 'ObservatoryInvocationObserved', referenceType: 'ObservatoryInvocation',
+    referenceId: 'a'.repeat(32), payload: { ...payload, provider: { ...provider, content: 'private-canary' } } });
+  assert.deepEqual(providerMetadata(observation), provider);
+  const withProvider = (p: unknown) => ({ ...observation, payload: { ...payload, provider: p } });
+  assert.equal(providerMetadata(withProvider({ ...provider, completion: { ...provider.completion, doneReason: 'secret' } })), null);
+  assert.equal(providerMetadata(withProvider({ ...provider, completion: { ...provider.completion, evalCount: -1 } })), null);
+  assert.equal(providerMetadata(withProvider({ ...provider, messages: [{ role: 'tool', characters: 1 }] })), null);
+  assert.equal(providerMetadata(withProvider({ ...provider, messages: Array(37).fill(provider.messages[0]) })), null);
+  assert.equal(providerMetadata({ ...observation, payload: { ...payload, leaseId: null } }), null);
+  const failed = { ...provider, outcome: 'RequestFailed', httpStatus: null, completion: null };
+  assert.deepEqual(providerMetadata(withProvider(failed)), failed);
+});
+
+test('semantic context manifest preserves source selection and rejects inconsistent budgets or categories', () => {
+  const hash = 'a'.repeat(64);
+  const manifest = { planSha256: hash, specificationSha256: hash, architectureSha256: hash,
+    launchPreparation: false, perFileLimit: 12000, totalBudget: 14000,
+    categories: ['Objective', 'ApprovedSpecification', 'ApprovedArchitecture', 'ApprovedPlan', 'AssignedTask',
+      'IntegrationRequirement', 'PriorSource', 'AtlasConsultation'],
+    sourceFiles: [
+      { sha256: hash, originalCharacters: 13000, includedCharacters: 12000, reason: 'PerFileLimit' },
+      { sha256: hash, originalCharacters: 3000, includedCharacters: 2000, reason: 'TotalBudget' },
+      { sha256: hash, originalCharacters: 50, includedCharacters: 0, reason: 'TotalBudget' },
+    ] };
+  const payload = { schemaVersion: 1, stage: 'RoundStarted', round: 2, attempt: 1, leaseId: null,
+    hostMessageCount: 8, contextManifest: manifest };
+  const observation = event(1, { kind: 'ObservatoryInvocationObserved', referenceType: 'ObservatoryInvocation',
+    referenceId: 'b'.repeat(32), payload });
+  const withManifest = (value: unknown) => ({ ...observation, payload: { ...payload, contextManifest: value } });
+  assert.deepEqual(contextManifest(withManifest({ ...manifest, secret: 'private-canary',
+    sourceFiles: manifest.sourceFiles.map(f => ({ ...f, path: 'private-path', content: 'private-canary' })) })), manifest);
+  assert.equal(contextManifest(withManifest({ ...manifest, totalBudget: 15000 })), null);
+  assert.equal(contextManifest(withManifest({ ...manifest, categories: [...manifest.categories, 'unknown'] })), null);
+  assert.equal(contextManifest(withManifest({ ...manifest, sourceFiles: [{ ...manifest.sourceFiles[0], includedCharacters: 1 }] })), null);
+  assert.equal(contextManifest(withManifest({ ...manifest, sourceFiles: [{ ...manifest.sourceFiles[0], reason: 'Complete' }] })), null);
+  assert.equal(contextManifest(withManifest({ ...manifest, planSha256: 'private-canary' })), null);
+});
+
+test('debugger groups only explicit invocation evidence, preserves chronology and avoids inferred outcomes', () => {
+  const id = 'a'.repeat(32);
+  const other = 'b'.repeat(32);
+  const leaseId = 'c'.repeat(32);
+  const run = 'd'.repeat(32);
+  const step = (sequence: number, invocation: string, stage: string, round: number, linked: string | null = null) =>
+    event(sequence, { kind: 'ObservatoryInvocationObserved', referenceType: 'ObservatoryInvocation', referenceId: invocation,
+      payload: { schemaVersion: 1, stage, round, attempt: round ? 1 : 0, leaseId: linked, hostMessageCount: null } });
+  const events = [step(1, id, 'InvocationStarted', 0), step(3, other, 'RoundStarted', 1),
+    step(5, id, 'LeaseLinked', 1, leaseId), event(6), step(8, id, 'CandidateAccepted', 3)];
+  const links = new Map([[leaseId, { ...lease, id: leaseId, referenceId: 'engineering:' + run + ':task' }]]);
+  const groups = invocationGroups(events, links);
+  assert.deepEqual(groups.map(g => g.id), [id, other]);
+  assert.deepEqual(groups[0].steps.map(s => s.event.sequence), [1, 5, 8]);
+  assert.deepEqual(groups[0].rounds.map(r => r.round), [0, 1, 3]);
+  assert.equal(groups[0].workReference, 'engineering:' + run + ':task');
+  assert.equal(groups[0].outcome, 'Candidate accepted · save not established');
+  assert.equal(groups[1].outcome, 'Terminal outcome unknown');
+  assert.equal(groups[1].workReference, null);
+  assert.deepEqual(findInvocations(groups, leaseId).map(g => g.id), [id]);
+  assert.deepEqual(findInvocations(groups, 'CandidateAccepted').map(g => g.id), [id]);
+  assert.equal(invocationGroups([...events, step(9, id, 'InvocationStopped', 3)], links)[0].outcome, 'Terminal outcome unknown');
+  assert.equal(implementationPointer('private-canary'), null);
+  assert.match(implementationPointer('ProviderObserved')!, /OllamaChatClient.GetResponseAsync/);
+});
+
+test('history pages enforce a stable watermark, unique invocation IDs and exact detail scope', () => {
+  const id = 'a'.repeat(32);
+  const row = { invocationId: id, firstSequence: 1, lastSequence: 3, observationCount: 2 };
+  const page = { watermark: 10, invocations: [row], nextBefore: 3 };
+  assert.deepEqual(historyPage(page, 10, null, 'a'), page);
+  assert.throws(() => historyPage(page, 11, null, 'a'));
+  assert.throws(() => historyPage(page, 10, 3, 'a'));
+  assert.throws(() => historyPage(page, 10, null, 'b'));
+  assert.throws(() => historyPage({ ...page, invocations: [row, row] }, 10, null, ''));
+  const observation = event(3, { kind: 'ObservatoryInvocationObserved', referenceType: 'ObservatoryInvocation',
+    referenceId: id, payload: { schemaVersion: 1, stage: 'CandidateAccepted', round: 1, attempt: 1, leaseId: null, hostMessageCount: null } });
+  const detail = { watermark: 10, events: [observation], nextAfter: null };
+  assert.deepEqual(historyDetail(detail, id, 10, 0), detail);
+  assert.throws(() => historyDetail(detail, 'b'.repeat(32), 10, 0));
+  assert.throws(() => historyDetail(detail, id, 10, 3));
+  assert.throws(() => historyDetail({ ...detail, nextAfter: 4 }, id, 10, 0));
+});
+
+test('durable work identity survives missing lease cache and conflicting evidence is not linked', () => {
+  const id = 'a'.repeat(32);
+  const run = 'b'.repeat(32);
+  const job = 'c'.repeat(32);
+  const leaseId = 'd'.repeat(32);
+  const binding = { runId: run, jobId: job, workItemId: 'notes-page' };
+  const observation = event(1, { kind: 'ObservatoryInvocationObserved', referenceType: 'ObservatoryInvocation',
+    referenceId: id, payload: { schemaVersion: 1, stage: 'LeaseLinked', round: 1, attempt: 1,
+      leaseId, hostMessageCount: null, workBinding: { ...binding, path: 'private-canary' } } });
+  assert.deepEqual(observedWorkBinding(observation), binding);
+  assert.equal(eventRun(observation, new Map()), run);
+  const groups = invocationGroups([observation], new Map());
+  assert.equal(groups[0].workReference, 'engineering:' + run + ':notes-page');
+  assert.equal(groups[0].jobId, job);
+  assert.deepEqual(findInvocations(groups, job).map(group => group.id), [id]);
+  const conflict = new Map([[leaseId, { ...lease, id: leaseId }]]);
+  assert.equal(eventRun(observation, conflict), null);
+  assert.equal(invocationGroups([observation], conflict)[0].workReference, null);
+  const otherJob = { ...observation, sequence: 2, payload: { ...(observation.payload as object),
+    workBinding: { ...binding, jobId: 'e'.repeat(32) } } };
+  assert.equal(invocationGroups([observation, otherJob], new Map())[0].jobId, null);
+  assert.equal(observedWorkBinding({ ...observation, payload: { ...(observation.payload as object),
+    workBinding: { ...binding, workItemId: '../secret' } } }), null);
+});
+
+test('decision receipts distinguish Atlas completion, validation rejection and final stop without text', () => {
+  const base = { phase: 'Atlas', outcome: 'Completed', code: null, category: null, tool: 'atlas.find_symbols',
+    sourceRevision: 'a'.repeat(64), resultCount: 0, consultationOrdinal: 1, consultationLimit: 2, willRetry: null };
+  const make = (stage: string, decision: unknown) => event(1, { kind: 'ObservatoryInvocationObserved',
+    referenceType: 'ObservatoryInvocation', referenceId: 'b'.repeat(32),
+    payload: { schemaVersion: 1, stage, round: 1, attempt: 1, leaseId: null, hostMessageCount: null, decision } });
+  assert.deepEqual(decisionReceipt(make('ConsultationAppended', { ...base, argument: 'private-canary' })), base);
+  assert.equal(decisionReceipt(make('ConsultationAppended', { ...base, tool: 'private-canary' })), null);
+  assert.equal(decisionReceipt(make('ConsultationAppended', { ...base, consultationOrdinal: 2, consultationLimit: 1 })), null);
+  assert.equal(decisionReceipt(make('ConsultationAppended', { ...base, resultCount: -1 })), null);
+  const rejected = { phase: 'Validation', outcome: 'Rejected', code: 'MODEL_OUTPUT_REJECTED', category: 'JSON_SYNTAX',
+    tool: null, sourceRevision: null, resultCount: null, consultationOrdinal: null, consultationLimit: null, willRetry: false };
+  assert.deepEqual(decisionReceipt(make('ValidationRejected', rejected)), rejected);
+  assert.equal(decisionReceipt(make('CandidateAccepted', rejected)), null);
+  assert.equal(decisionReceipt(make('ValidationRejected', { ...rejected, category: 'private-canary' })), null);
+  assert.equal(decisionReceipt(make('InvocationStopped', { ...rejected, phase: 'Invocation', outcome: 'Stopped',
+    category: null, willRetry: null }))?.code, 'MODEL_OUTPUT_REJECTED');
+});
+
+test('protected DTOs require exact scope, consent revision, bounded metadata and explicit content identity', () => {
+  const projectId = 'a'.repeat(32), invocationId = 'b'.repeat(32);
+  const row = { captureId: 'c'.repeat(32), invocationId, round: 2, consultationOrdinal: null,
+    policyRevision: 3, level: 'Detailed', classification: 'Response', createdUtc: '2026-12-04T12:00:00Z',
+    expiresUtc: '2026-12-11T12:00:00Z', redacted: false, truncated: false, plaintextBytes: 100 };
+  const payload = { projectId, invocationId, policyRevision: 3, captures: [row], hasMore: false };
+  const list = protectedList(payload, projectId, invocationId, 3, 'Detailed');
+  assert.equal(list.captures[0].captureId, row.captureId);
+  assert.throws(() => protectedList({ ...payload, projectId: 'd'.repeat(32) }, projectId, invocationId, 3, 'Detailed'));
+  assert.throws(() => protectedList({ ...payload, policyRevision: 2 }, projectId, invocationId, 3, 'Detailed'));
+  assert.throws(() => protectedList({ ...payload, captures: [row, row] }, projectId, invocationId, 3, 'Detailed'));
+  assert.throws(() => protectedList({ ...payload, captures: [{ ...row, content: 'unexpected' }] }, projectId, invocationId, 3, 'Detailed'));
+  assert.throws(() => protectedList({ ...payload, captures: [{ ...row, plaintextBytes: 2 * 1024 * 1024 + 1 }] }, projectId, invocationId, 3, 'Detailed'));
+  assert.throws(() => protectedList({ ...payload, captures: [{ ...row, classification: 'ProviderRequest' }] }, projectId, invocationId, 3, 'Detailed'));
+  const selected = list.captures[0];
+  const content = { segments: ['<img src=x onerror=alert(1)>'] };
+  assert.match(protectedDetail({ projectId, capture: row, content }, projectId, selected), /<img/);
+  assert.throws(() => protectedDetail({ projectId, capture: { ...row, captureId: 'e'.repeat(32) }, content }, projectId, selected));
+  assert.throws(() => protectedDetail({ projectId, capture: row, content: { segments: ['x'.repeat(2 * 1024 * 1024)] } }, projectId, selected));
 });

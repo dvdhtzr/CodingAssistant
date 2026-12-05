@@ -42,13 +42,16 @@ public sealed partial class VerificationScopeTests
 
         var originalEngineer = host.Chat.EngineerReply;
         var originalLead = host.Chat.LeadReply;
+        var originalRecheck = host.Chat.LeadRecheckReply;
         try
         {
             host.Chat.EngineerReply = ScopedRepairReply;
             var admitted = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
             var cycleId = admitted.GetProperty("id").GetString()!;
             await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycleId), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
-            host.Chat.LeadReply = RecheckAddressedReply.Replace("{REVIEW}", classified.Snapshot.ReviewId, StringComparison.Ordinal);
+            // Recheck completion can enqueue the child review before this test regains control.
+            host.Chat.LeadReply = RepairLeadFinding;
+            host.Chat.LeadRecheckReply = RecheckAddressedReply.Replace("{REVIEW}", classified.Snapshot.ReviewId, StringComparison.Ordinal);
             await RecheckToCompletionAsync(project, cycleId, client);
 
             var history = await client.GetFromJsonAsync<JsonElement>(RecoveryUrl(project, classified.Id), Token);
@@ -56,11 +59,18 @@ public sealed partial class VerificationScopeTests
             Assert.Equal(["NoProgress"], history.GetProperty("outcomes").EnumerateArray().Select(o => o.GetString()!));
             Assert.False(history.GetProperty("alternateStrategyUsed").GetBoolean());
             Assert.Equal("ChangeStrategy", history.GetProperty("decision").GetProperty("action").GetString());
+
+            var childReview = await host.Services.GetRequiredService<ILeadReviewStore>().LatestAsync(project, Token);
+            Assert.NotNull(childReview);
+            var finished = await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(childReview.Id), Token)
+                .WaitAsync(TimeSpan.FromSeconds(20), Token);
+            Assert.Equal(JobState.Succeeded, finished.State);
         }
         finally
         {
             host.Chat.EngineerReply = originalEngineer;
             host.Chat.LeadReply = originalLead;
+            host.Chat.LeadRecheckReply = originalRecheck;
         }
     }
 
@@ -242,6 +252,7 @@ public sealed partial class VerificationScopeTests
 
         var originalEngineer = host.Chat.EngineerReply;
         var originalLead = host.Chat.LeadReply;
+        var originalRecheck = host.Chat.LeadRecheckReply;
         try
         {
             host.Chat.EngineerReply = ScopedRepairReply;
@@ -249,10 +260,11 @@ public sealed partial class VerificationScopeTests
             var cycleId = admitted.GetProperty("id").GetString()!;
             var childRun = admitted.GetProperty("runId").GetString()!;
             await jobs.WaitAsync(JobId.Parse(cycleId), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
-            host.Chat.LeadReply = RecheckAddressedReply.Replace("{REVIEW}", classified.Snapshot.ReviewId, StringComparison.Ordinal);
+            // Recheck completion can enqueue the child review before this test regains control.
+            host.Chat.LeadReply = RepairLeadFinding;
+            host.Chat.LeadRecheckReply = RecheckAddressedReply.Replace("{REVIEW}", classified.Snapshot.ReviewId, StringComparison.Ordinal);
             await RecheckToCompletionAsync(project, cycleId, client);
 
-            host.Chat.LeadReply = RepairLeadFinding;
             var first = await recovery.RecoverAsync(project, classified.Id, Token);
             var review = await reviews.LatestAsync(project, Token);
             Assert.Equal(RepairRecoveryAction.ChangeStrategy, first.Action);
@@ -272,6 +284,7 @@ public sealed partial class VerificationScopeTests
         {
             host.Chat.EngineerReply = originalEngineer;
             host.Chat.LeadReply = originalLead;
+            host.Chat.LeadRecheckReply = originalRecheck;
         }
     }
 
@@ -286,6 +299,7 @@ public sealed partial class VerificationScopeTests
 
         var originalEngineer = host.Chat.EngineerReply;
         var originalLead = host.Chat.LeadReply;
+        var originalRecheck = host.Chat.LeadRecheckReply;
         try
         {
             host.Chat.EngineerReply = ScopedRepairReply;
@@ -293,16 +307,22 @@ public sealed partial class VerificationScopeTests
             var cycleId = admitted.GetProperty("id").GetString()!;
             var childRun = admitted.GetProperty("runId").GetString()!;
             await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycleId), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
-            host.Chat.LeadReply = RecheckAddressedReply.Replace("{REVIEW}", classified.Snapshot.ReviewId, StringComparison.Ordinal);
+            // Recheck completion can enqueue the child review before this test regains control.
+            host.Chat.LeadReply = RepairLeadFinding;
+            host.Chat.LeadRecheckReply = RecheckAddressedReply.Replace("{REVIEW}", classified.Snapshot.ReviewId, StringComparison.Ordinal);
             await RecheckToCompletionAsync(project, cycleId, client);
 
             var review = await reviews.LatestAsync(project, Token);
             Assert.Equal(childRun, review!.RunId);
+            var finished = await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(review.Id), Token)
+                .WaitAsync(TimeSpan.FromSeconds(20), Token);
+            Assert.Equal(JobState.Succeeded, finished.State);
         }
         finally
         {
             host.Chat.EngineerReply = originalEngineer;
             host.Chat.LeadReply = originalLead;
+            host.Chat.LeadRecheckReply = originalRecheck;
         }
     }
 

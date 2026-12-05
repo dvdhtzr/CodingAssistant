@@ -58,6 +58,14 @@ internal sealed class EfInferenceLeaseStore(IDbContextFactory<AppDbContext> cont
             .ToListAsync(cancellation);
     }
 
+    internal static Task<AcceptedInference?> AcceptedEngineeringLeaseAsync(AppDbContext context, ProjectId projectId,
+        string leaseId, CancellationToken cancellation) =>
+        context.InferenceLeases.AsNoTracking()
+            .Where(l => l.ProjectId == projectId && l.Id == leaseId && l.Role == AgentRole.SoftwareEngineer &&
+                l.State == InferenceLeaseState.ResponseAccepted && l.ModelDigest != null && l.ResponseSha256 != null)
+            .Select(l => new AcceptedInference(l.Id, l.ReferenceId, l.Model, l.SourceSha256, l.ModelDigest!, l.ResponseSha256!))
+            .SingleOrDefaultAsync(cancellation);
+
     public const int MaxPage = 200;
 
     public async Task StartAsync(InferenceLease lease, ActivityEvent activity, CancellationToken cancellation)
