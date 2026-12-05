@@ -7,6 +7,7 @@ using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Execution;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
+using CodingAssistant.Application.Observatory;
 using CodingAssistant.Application.Planning;
 using CodingAssistant.Application.Projects;
 using CodingAssistant.Application.Review;
@@ -14,6 +15,7 @@ using CodingAssistant.Application.Skills;
 using CodingAssistant.Infrastructure.GitHub;
 using CodingAssistant.Infrastructure.Ollama;
 using CodingAssistant.Infrastructure.Persistence;
+using CodingAssistant.Infrastructure.Storage;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 using Microsoft.Extensions.DependencyInjection;
@@ -62,6 +64,67 @@ public static class InfrastructureServices
         services.AddSingleton<IHtmlArtifactStore, EfHtmlArtifactStore>();
         services.TryAddSingleton<IGitHubArchiveDownloader>(_ => new GitHubArchiveDownloader());
         return services;
+    }
+
+    /// <summary>Qualified Windows composition; the Host must independently gate availability.
+    /// No key generation or consent mutation during registration or startup.</summary>
+    public static IServiceCollection AddProtectedObservatory(this IServiceCollection services, Func<IReadOnlyList<string>> knownSecrets)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new PlatformNotSupportedException("Protected Observatory recording requires Windows.");
+        }
+
+        services.AddSingleton(provider => new WindowsObservatoryKeyStore(
+            provider.GetRequiredService<SqliteDatabase>().Directory, requireInitializationReceipt: true));
+        services.AddSingleton<IObservatoryKeyStatus>(provider => provider.GetRequiredService<WindowsObservatoryKeyStore>());
+        services.AddSingleton(provider => new EfObservatoryCaptureStore(provider.GetRequiredService<IDbContextFactory<AppDbContext>>(),
+            provider.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<CaptureAssociation>();
+        services.AddSingleton<IProtectedRoundCapture>(provider => new EfProtectedRoundCapture(
+            provider.GetRequiredService<IDbContextFactory<AppDbContext>>(), provider.GetRequiredService<EfObservatoryCaptureStore>(),
+            provider.GetRequiredService<CaptureAssociation>(), provider.GetRequiredService<WindowsObservatoryKeyStore>(),
+            provider.GetRequiredService<TimeProvider>(), knownSecrets));
+        services.AddSingleton(provider => new EfProtectedCaptureReader(
+            provider.GetRequiredService<IDbContextFactory<AppDbContext>>(), provider.GetRequiredService<EfObservatoryCaptureStore>(),
+            provider.GetRequiredService<WindowsObservatoryKeyStore>(), provider.GetRequiredService<TimeProvider>(), knownSecrets));
+        services.AddSingleton<IProtectedCaptureReader>(provider => provider.GetRequiredService<EfProtectedCaptureReader>());
+        services.AddSingleton<IObservatoryDiagnosticAccess>(provider => provider.GetRequiredService<EfProtectedCaptureReader>());
+        services.AddSingleton<IRecordingPolicyControl, EfRecordingPolicyControl>();
+        services.AddSingleton<IObservatoryRetention>(provider => new EfObservatoryRetention(
+            provider.GetRequiredService<IDbContextFactory<AppDbContext>>(), provider.GetRequiredService<TimeProvider>()));
+        return services;
+    }
+
+    /// <summary>Explicit offline one-time initialization for an already migrated private v2 database.
+    /// Refuse ambiguous existing history, existing key, or prior initialization receipt.</summary>
+    public static async Task InitializeObservatoryKeyAsync(string dataDirectory, CancellationToken cancellation)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new PlatformNotSupportedException("Protected Observatory recording requires Windows.");
+        }
+
+        var database = new SqliteDatabase(dataDirectory);
+        if (!File.Exists(database.FilePath))
+        {
+            throw new InvalidOperationException("An existing initialized v2 database is required.");
+        }
+
+        database.EnsurePrivateStorage();
+        var options = new DbContextOptionsBuilder<AppDbContext>();
+        Configure(options, database);
+        await using var db = new AppDbContext(options.Options);
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellation);
+        if (await db.ObservatoryPolicies.AnyAsync(cancellation) || await db.ObservatoryCaptures.AnyAsync(cancellation) ||
+            await db.ObservatoryCaptureMetadata.AnyAsync(cancellation))
+        {
+            throw new InvalidOperationException("Existing recording history prevents key initialization.");
+        }
+
+        cancellation.ThrowIfCancellationRequested();
+        new WindowsObservatoryKeyStore(database.Directory, requireInitializationReceipt: true).InitializeOnce();
+        await transaction.CommitAsync(cancellation);
     }
 
     internal static void Configure(DbContextOptionsBuilder options, SqliteDatabase database) =>

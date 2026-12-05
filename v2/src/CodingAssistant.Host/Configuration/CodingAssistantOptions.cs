@@ -26,6 +26,9 @@ public sealed class CodingAssistantOptions
     /// <summary>Opt-in, read-only v2 Observatory workspace. Does not affect engineering admission.</summary>
     public bool ObservatoryEnabled { get; set; }
 
+    /// <summary>Windows-only availability of qualified protected recording. Never grants project consent.</summary>
+    public bool ObservatoryProtectedCaptureEnabled { get; set; }
+
     /// <summary>Private data directory. v2 never opens the v1 database.</summary>
     public string DataDirectory { get; set; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodingAssistant", "v2");
@@ -60,6 +63,11 @@ public sealed class CodingAssistantOptions
         if (Port is < 1024 or > 65535)
         {
             problems.Add("CodingAssistant:Port must be between 1024 and 65535.");
+        }
+
+        if (ObservatoryProtectedCaptureEnabled && (!ObservatoryEnabled || !OperatingSystem.IsWindows()))
+        {
+            problems.Add("Protected Observatory recording requires the enabled workspace on Windows.");
         }
 
         if (InferenceCapacity is < 1 or > 4)

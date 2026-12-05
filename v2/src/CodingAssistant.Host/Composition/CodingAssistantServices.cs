@@ -53,6 +53,11 @@ public static class CodingAssistantServices
         if (options.ObservatoryEnabled)
         {
             services.AddSingleton<OperationalTrace>();
+            if (options.ObservatoryProtectedCaptureEnabled && OperatingSystem.IsWindows())
+            {
+                services.AddProtectedObservatory(() => [options.OwnerToken]);
+                services.AddHostedService<ObservatoryCleanupWorker>();
+            }
         }
 
         services.AddCodeAtlas();
