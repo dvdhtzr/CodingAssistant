@@ -15,7 +15,7 @@ internal sealed record OperationalDecision(string Phase, string Outcome, string?
             category is not null && EngineeringRunState.RejectionCategories.Contains(category) ? category : null,
             WillRetry: retry);
 
-    public static OperationalDecision Transport(ErrorCode error, bool retry) =>
+    public static OperationalDecision Transport(ErrorCode error, bool? retry) =>
         new("Transport", "Rejected", SafeCode(error), WillRetry: retry);
 
     public static OperationalDecision Consulted(AtlasInspection? inspection, int ordinal, int limit) =>
