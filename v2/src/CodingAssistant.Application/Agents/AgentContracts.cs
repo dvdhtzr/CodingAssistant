@@ -62,7 +62,24 @@ public sealed record AgentCall(
 public sealed record AgentWorkBinding(string RunId, string WorkItemId, string JobId);
 
 /// <summary>Logical invocation and distinct round/correction attempt ordinals.</summary>
-public sealed record AgentTraceContext(string InvocationId, int Round, int Attempt);
+public sealed record AgentTraceContext(string InvocationId, int Round, int Attempt)
+{
+    // A with-expression for a subsequent round shares the original invocation's health.
+    public AgentObservationHealth ObservationHealth { get; } = new();
+}
+
+/// <summary>Invocation-local optional observation health, never an inference or source authority.</summary>
+public sealed class AgentObservationHealth
+{
+    private int _writesSuppressed;
+    private int _hintsSuppressed;
+
+    public bool WritesSuppressed => Volatile.Read(ref _writesSuppressed) != 0;
+    public bool HintsSuppressed => Volatile.Read(ref _hintsSuppressed) != 0;
+
+    public bool SuppressWrites() => Interlocked.Exchange(ref _writesSuppressed, 1) == 0;
+    public bool SuppressHints() => Interlocked.Exchange(ref _hintsSuppressed, 1) == 0;
+}
 
 /// <summary>
 /// Sends one <see cref="AgentCall"/> through the inference gate (capacity, lease, activity) to the
