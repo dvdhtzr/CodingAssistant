@@ -58,6 +58,10 @@ public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients,
                                 {
                                     providerTrace.ObservationHealth.SuppressCapture();
                                 }
+                                else
+                                {
+                                    providerTrace.ObservationHealth.MarkCapturedRound(providerTrace.Round, session.Lease.Id, policy);
+                                }
                             }
                             catch (Exception)
                             {
