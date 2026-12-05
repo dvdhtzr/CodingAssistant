@@ -60,6 +60,11 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
           planSha256: hash, beforeSourceSha256: hash, afterSourceSha256: hash, changesSha256: hash,
           modelDigest: hash, responseSha256: hash, status: 'PersistedNotVerified', content: 'private-canary' });
       }
+      if (path === '/api/projects/' + project + '/observatory/recording') {
+        assert.equal(request.method(), 'GET');
+        return json({ projectId: project, revision: 0, level: 'Operational',
+          protectedCaptureQualified: false, protectedCaptureAvailable: false, reason: 'SecurityQualificationPending' });
+      }
       if (path === '/api/projects/' + project + '/observatory/invocations') {
         const old = 'f'.repeat(32);
         return json({ watermark: 16, invocations: [{ invocationId: old, firstSequence: 1, lastSequence: 1, observationCount: 1 }], nextBefore: null });
@@ -183,6 +188,10 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
     await page.getByRole('region', { name: 'Semantic context manifest' }).waitFor();
     await page.getByRole('button', { name: 'Live', exact: true }).click();
     await page.getByRole('region', { name: 'Semantic context manifest' }).waitFor();
+    await page.getByRole('button', { name: 'Recording', exact: true }).click();
+    const recording = page.getByRole('region', { name: 'Project recording policy' });
+    await recording.getByText('Operational · Protected capture locked', { exact: true }).waitFor();
+    assert.equal(await recording.getByRole('button').count(), 0);
     await page.getByRole('button', { name: 'History', exact: true }).click();
     const history = page.getByRole('region', { name: 'Persistent invocation history' });
     await history.getByRole('textbox', { name: 'Invocation ID prefix' }).fill('f');
