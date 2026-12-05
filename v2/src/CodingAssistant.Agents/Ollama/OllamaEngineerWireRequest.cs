@@ -28,6 +28,7 @@ internal static class OllamaEngineerWireRequest
         var characters = 0;
         var toolBytes = 0;
         var calls = 0;
+        var seenCalls = new HashSet<(string Name, string Argument)>();
         OllamaNativeCall? pending = null;
         foreach (var message in messages)
         {
@@ -58,7 +59,8 @@ internal static class OllamaEngineerWireRequest
             else if (message.Call is { } call)
             {
                 if (!nativeMode || message.Role != "assistant" || message.ToolName is not null ||
-                    !string.IsNullOrWhiteSpace(message.Content) || ++calls > 2)
+                    !string.IsNullOrWhiteSpace(message.Content) || ++calls > 2 ||
+                    !seenCalls.Add((call.Name, call.Argument)))
                 {
                     throw Invalid();
                 }

@@ -103,7 +103,7 @@ internal sealed class OllamaNativeRound(bool nativeAllowed)
         var answer = text.TrimStart().StartsWith('{')
             ? text.Trim()
             : OllamaResponse.StripClosedThinkingPrefix(text);
-        return new OllamaRoundResult(answer, null, completion, wireBytes, frames, text.Length);
+        return new OllamaRoundResult(answer, null, completion, wireBytes, frames, answer.Length);
     }
 
     private void ReadMessage(JsonElement message)

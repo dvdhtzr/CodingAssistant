@@ -103,10 +103,19 @@ public sealed class OllamaEngineerWireTests
         OllamaEngineerWireMessage[] history =
         [
             .. Initial, new("assistant", "", Call), new("tool", "result", ToolName: Call.Name),
-            new("assistant", "", Call), new("tool", "result", ToolName: Call.Name),
+            new("assistant", "", Call with { Argument = "other" }), new("tool", "result", ToolName: Call.Name),
         ];
         await Assert.ThrowsAsync<DomainException>(() =>
             new OllamaEngineerRoundTransport(handler).SendAsync(Model, history, true, true, true, Token));
+        Assert.Null(handler.Uri);
+        using var finalHandler = new Handler("""{"done":true,"done_reason":"stop","message":{"role":"assistant","content":"{}"}}""");
+        var final = await new OllamaEngineerRoundTransport(finalHandler).SendAsync(Model, history, true, true, false, Token);
+        Assert.Equal("{}", final.Answer);
+        using var body = JsonDocument.Parse(finalHandler.Body!);
+        Assert.False(body.RootElement.TryGetProperty("tools", out _));
+        history[4] = new("assistant", "", Call);
+        await Assert.ThrowsAsync<DomainException>(() =>
+            new OllamaEngineerRoundTransport(handler).SendAsync(Model, history, true, true, false, Token));
         Assert.Null(handler.Uri);
     }
 

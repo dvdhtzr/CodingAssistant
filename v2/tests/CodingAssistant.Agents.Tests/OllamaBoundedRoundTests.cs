@@ -119,6 +119,35 @@ public sealed class OllamaBoundedRoundTests
             OllamaBoundedRoundReader.ReadAsync(input, true, false, cancellation.Token));
     }
 
+    [Fact]
+    public async Task Mid_body_cancellation_never_returns_a_partial_round()
+    {
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        await using var stream = new WaitingStream(Encoding.UTF8.GetBytes(Frame(false, "partial") + "\n"));
+        var read = OllamaBoundedRoundReader.ReadAsync(stream, true, false, cancellation.Token);
+        await stream.Waiting.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+        cancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => read);
+    }
+
+    private sealed class WaitingStream(byte[] bytes) : MemoryStream(bytes)
+    {
+        internal TaskCompletionSource Waiting { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            var count = await base.ReadAsync(buffer, cancellationToken);
+            if (count != 0)
+            {
+                return count;
+            }
+
+            Waiting.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            return 0;
+        }
+    }
+
     private static string Frame(bool done, string content) => done
         ? JsonSerializer.Serialize(new { done, done_reason = "stop", message = new { role = "assistant", content } })
         : JsonSerializer.Serialize(new { done, message = new { role = "assistant", content } });
