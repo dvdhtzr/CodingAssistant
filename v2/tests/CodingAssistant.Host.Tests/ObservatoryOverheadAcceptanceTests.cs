@@ -139,7 +139,8 @@ public sealed class ObservatoryOverheadAcceptanceTests
 
     private sealed record Measurement(double Milliseconds, string SourceFingerprint, int ObservationCount);
 
-    internal sealed class FixtureChat(ScriptedChat setup, ILoggerFactory logs) : IChatClientFactory
+    internal sealed class FixtureChat(ScriptedChat setup, ILoggerFactory logs,
+        Func<int, CancellationToken, Task>? beforeResponse = null) : IChatClientFactory
     {
         private readonly ConcurrentQueue<string> _responses = new(new[]
         {
@@ -161,18 +162,24 @@ public sealed class ObservatoryOverheadAcceptanceTests
             }
 
             Assert.True(_responses.TryDequeue(out var response), "Unexpected extra SE model round.");
-            Interlocked.Increment(ref _calls);
-            return new OllamaChatClient(model, purpose, logs.CreateLogger<OllamaChatClient>(), new FixtureHandler(response!));
+            var ordinal = Interlocked.Increment(ref _calls);
+            return new OllamaChatClient(model, purpose, logs.CreateLogger<OllamaChatClient>(),
+                new FixtureHandler(response!, ordinal, beforeResponse));
         }
     }
 
-    private sealed class FixtureHandler(string response) : HttpMessageHandler
+    private sealed class FixtureHandler(string response, int ordinal, Func<int, CancellationToken, Task>? beforeResponse) : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             Assert.Equal(new Uri("http://127.0.0.1:11434/api/chat"), request.RequestUri);
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            if (beforeResponse is not null)
+            {
+                await beforeResponse(ordinal, cancellationToken);
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = JsonContent.Create(new
                 {
@@ -183,7 +190,7 @@ public sealed class ObservatoryOverheadAcceptanceTests
                     eval_count = 30,
                     total_duration = 9000,
                 }),
-            });
+            };
         }
     }
 }
