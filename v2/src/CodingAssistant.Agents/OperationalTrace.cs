@@ -45,19 +45,24 @@ public sealed partial class OperationalTrace(IActivityWriter activity, IActivity
     private async Task RecordCoreAsync(AgentCall call, AgentTraceContext context, OperationalTraceStage stage,
         string? leaseId, OllamaRoundMetadata? provider, OperationalDecision? decision)
     {
+        if (context.ObservationHealth.WritesSuppressed)
+        {
+            return;
+        }
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));
         try
         {
             var row = CreateEvent(call, context, stage, leaseId, provider, decision);
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));
             await activity.AppendAsync(row, timeout.Token);
-            await notifier.NotifyAsync(call.ProjectId, timeout.Token);
         }
         catch (Exception)
         {
-            // Do not log exception contents or fail the underlying operation. Missing observations
-            // remain missing; a consumer cannot infer a complete invocation from these rows alone.
-            LogObservationUnavailable(context.InvocationId, stage);
+            SuppressWrites(context, stage);
+            return;
         }
+
+        await NotifyAsync(call.ProjectId, context, stage, timeout.Token);
     }
 
     internal Task RecordInitialRoundAsync(AgentCall call, AgentCall roundCall, AgentTraceContext context) =>
@@ -73,6 +78,11 @@ public sealed partial class OperationalTrace(IActivityWriter activity, IActivity
         OperationalDecision? firstDecision, AgentCall secondCall, AgentTraceContext secondContext,
         OperationalTraceStage secondStage, OperationalDecision? secondDecision)
     {
+        if (firstContext.ObservationHealth.WritesSuppressed)
+        {
+            return;
+        }
+
         if (activity is not IObservatoryObservationPairWriter pairs)
         {
             await RecordCoreAsync(firstCall, firstContext, firstStage, null, null, firstDecision);
@@ -80,19 +90,50 @@ public sealed partial class OperationalTrace(IActivityWriter activity, IActivity
             return;
         }
 
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));
         try
         {
             var first = CreateEvent(firstCall, firstContext, firstStage, null, null, firstDecision);
             var second = CreateEvent(secondCall, secondContext, secondStage, null, null, secondDecision);
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));
             await pairs.AppendPairAsync(first, second, timeout.Token);
-            await notifier.NotifyAsync(firstCall.ProjectId, timeout.Token);
         }
         catch (Exception)
         {
-            // Optional pair failure is not retried: the commit may already have completed.
-            LogObservationUnavailable(firstContext.InvocationId, firstStage);
-            LogObservationUnavailable(secondContext.InvocationId, secondStage);
+            // No retry of an ambiguous commit. Future stages remain unknown.
+            SuppressWrites(firstContext, firstStage);
+            return;
+        }
+
+        await NotifyAsync(firstCall.ProjectId, firstContext, firstStage, timeout.Token);
+    }
+
+    private void SuppressWrites(AgentTraceContext context, OperationalTraceStage stage)
+    {
+        if (context.ObservationHealth.SuppressWrites())
+        {
+            LogObservationUnavailable(context.InvocationId, stage);
+        }
+    }
+
+    private async Task NotifyAsync(ProjectId project, AgentTraceContext context, OperationalTraceStage stage,
+        CancellationToken cancellation)
+    {
+        if (context.ObservationHealth.HintsSuppressed)
+        {
+            return;
+        }
+
+        try
+        {
+            await notifier.NotifyAsync(project, cancellation);
+        }
+        catch (Exception)
+        {
+            // Notification is only a hint. Committed rows are still readable through reconciliation.
+            if (context.ObservationHealth.SuppressHints())
+            {
+                LogHintsUnavailable(context.InvocationId, stage);
+            }
         }
     }
 
@@ -126,6 +167,9 @@ public sealed partial class OperationalTrace(IActivityWriter activity, IActivity
         call.ReferenceId == EngineeringRunState.ReferenceFor(binding.RunId, binding.WorkItemId)
             ? binding : null;
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Optional invocation observation unavailable: {InvocationId} {Stage}")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Optional invocation observation unavailable; subsequent writes suppressed: {InvocationId} {Stage}")]
     private partial void LogObservationUnavailable(string invocationId, OperationalTraceStage stage);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Optional invocation notification unavailable; subsequent hints suppressed: {InvocationId} {Stage}")]
+    private partial void LogHintsUnavailable(string invocationId, OperationalTraceStage stage);
 }
