@@ -48,6 +48,8 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
     let qualifiedReadback = false;
     let revokedReadback = false;
     let policyControls = false;
+    let productionPolicy = false;
+    let keyReady = true;
     let policyRevision = 1;
     let policyLevel = 'Detailed';
     let policyWrites = 0;
@@ -84,8 +86,9 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
           policyLevel = body.level;
         } else assert.equal(request.method(), 'GET');
         if (qualifiedReadback) return json({ projectId: project, revision: policyRevision, level: policyLevel,
-          protectedCaptureQualified: true, protectedCaptureAvailable: policyLevel !== 'Operational',
-          policyControlAvailable: policyControls, purgeAvailable: policyControls, diagnosticAccessAvailable: policyControls, reason: policyLevel === 'Operational' ? 'NoCurrentConsent' : 'QualificationOnly' });
+          protectedCaptureQualified: true, protectedCaptureAvailable: policyLevel !== 'Operational' && keyReady,
+          ...(productionPolicy ? { protectedKeyReady: keyReady } : {}),
+          policyControlAvailable: policyControls, purgeAvailable: policyControls, diagnosticAccessAvailable: policyControls, reason: policyLevel === 'Operational' ? 'NoCurrentConsent' : productionPolicy ? (keyReady ? 'CurrentConsent' : 'KeyUnavailable') : 'QualificationOnly' });
         return json({ projectId: project, revision: 0, level: 'Operational',
           protectedCaptureQualified: false, protectedCaptureAvailable: false, reason: 'SecurityQualificationPending' });
       }
@@ -283,6 +286,22 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
     assert.equal(await protectedDetail.count(), 0);
     assert.equal(await protectedPanel.getByRole('button', { name: /Round 1 · Response/ }).count(), 0);
     policyControls = true;
+    productionPolicy = true;
+    keyReady = false;
+    await page.getByRole('button', { name: 'Live', exact: true }).click();
+    await page.getByRole('button', { name: 'Recording', exact: true }).click();
+    await recording.getByText('Detailed · Key unavailable', { exact: true }).waitFor();
+    const unavailableConsent = page.getByRole('region', { name: 'Recording consent controls' });
+    await unavailableConsent.getByLabel('New recording level').selectOption('FullProtocol');
+    await unavailableConsent.getByLabel('Recording confirmation').fill('RECORD ' + project + ' 1 FullProtocol');
+    assert.equal(await unavailableConsent.getByRole('button', { name: 'Confirm recording change' }).isEnabled(), false);
+    await unavailableConsent.getByLabel('New recording level').selectOption('Operational');
+    await unavailableConsent.getByLabel('Recording confirmation').fill('RECORD ' + project + ' 1 Operational');
+    assert.equal(await unavailableConsent.getByRole('button', { name: 'Confirm recording change' }).isEnabled(), true);
+    assert.equal(policyWrites, 0);
+    keyReady = true;
+    await recording.getByRole('button', { name: 'Refresh recording policy' }).click();
+    await recording.getByText('Detailed · Current protected consent', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Live', exact: true }).click();
     await page.getByRole('button', { name: 'Recording', exact: true }).click();
     const inventoryPanel = page.getByRole('region', { name: 'Diagnostic inventory and export' });

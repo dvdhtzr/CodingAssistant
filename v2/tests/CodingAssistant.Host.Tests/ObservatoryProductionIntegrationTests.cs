@@ -134,6 +134,12 @@ public sealed class ObservatoryProductionIntegrationTests
         Assert.Equal(0, otherStatus.GetProperty("revision").GetInt64());
         if (expected == 0)
         {
+            File.Delete(keyPath);
+            Assert.True(File.Exists(receiptPath));
+            Assert.False(services.GetRequiredService<IObservatoryKeyStatus>().IsAvailable());
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                InfrastructureServices.InitializeObservatoryKeyAsync(host.DataDirectory, token));
+            Assert.False(File.Exists(keyPath));
             return;
         }
 

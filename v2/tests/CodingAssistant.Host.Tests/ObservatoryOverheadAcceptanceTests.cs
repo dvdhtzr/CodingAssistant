@@ -38,8 +38,9 @@ public sealed class ObservatoryOverheadAcceptanceTests
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(TimeSpan.FromMinutes(5));
         var token = timeout.Token;
+        var production = Environment.GetEnvironmentVariable("CA_AO2_PRODUCTION_OVERHEAD") == "1";
         var baseline = await Workload(false, token);
-        var warm = await Workload(true, token);
+        var warm = await Workload(true, token, production: production);
         Assert.Equal(baseline.SourceFingerprint, warm.SourceFingerprint);
         var off = new List<double>();
         var on = new List<double>();
@@ -48,7 +49,7 @@ public sealed class ObservatoryOverheadAcceptanceTests
         {
             foreach (var enabled in i % 2 == 0 ? new[] { false, true } : new[] { true, false })
             {
-                var result = await Workload(enabled, token);
+                var result = await Workload(enabled, token, production: enabled && production);
                 Assert.Equal(baseline.SourceFingerprint, result.SourceFingerprint);
                 Assert.Equal(enabled ? warm.ObservationCount : 0, result.ObservationCount);
                 (enabled ? on : off).Add(result.Milliseconds);
@@ -70,6 +71,7 @@ public sealed class ObservatoryOverheadAcceptanceTests
             classification = "MODEL_FREE_PAIRED_SE_REAL_PIPELINE_HTTP_FIXTURE",
             logging = "NORMAL_HOST_INFORMATION_NO_TEST_TRACE_CAPTURE",
             pairs = 5,
+            protectedProductionAvailability = production,
             roundsPerRun = 4,
             setupExcluded = true,
             browserConnected = false,
@@ -152,12 +154,13 @@ public sealed class ObservatoryOverheadAcceptanceTests
         }, new JsonSerializerOptions { WriteIndented = true }), token);
     }
 
-    private static async Task<Measurement> Workload(bool enabled, CancellationToken token, RecordingLevel? captureLevel = null)
+    private static async Task<Measurement> Workload(bool enabled, CancellationToken token, RecordingLevel? captureLevel = null, bool production = false)
     {
         FixtureChat? transport = null;
         using var host = new TestHost
         {
             ObservatoryEnabled = enabled,
+            ProtectedCaptureEnabled = production,
             QualificationNormalLogging = true,
             QualificationChatFactory = (setup, logs) => transport = new FixtureChat(setup, logs),
             QualificationServices = captureLevel is null ? null : services =>
@@ -229,7 +232,7 @@ public sealed class ObservatoryOverheadAcceptanceTests
         }
 
         var captures = 0;
-        if (captureLevel is not null)
+        if (captureLevel is not null || production)
         {
             captures = await db.ObservatoryCaptures.CountAsync(row => row.ProjectId == run.ProjectId, token);
             Assert.Equal(captureLevel switch

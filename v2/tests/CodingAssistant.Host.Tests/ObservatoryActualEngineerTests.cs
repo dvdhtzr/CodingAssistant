@@ -13,6 +13,7 @@ using CodingAssistant.Application.Jobs;
 using CodingAssistant.Application.Observatory;
 using CodingAssistant.Domain.Observatory;
 using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Infrastructure;
 using CodingAssistant.Infrastructure.Persistence;
 using CodingAssistant.Infrastructure.Storage;
 using Microsoft.AspNetCore.Hosting;
@@ -128,10 +129,61 @@ public sealed class ObservatoryActualEngineerTests
         Assert.True(targetMet, "Actual awaited protected capture callback cost exceeded the 10% target; inspect the safe report.");
     }
 
-    private static async Task<LiveMeasurement> RunLiveAsync(string hostRoot, string model, string web, string node,
-        string report, RecordingLevel? level, CancellationToken token)
+    [Fact]
+    public async Task Actual_production_composition_captures_only_after_explicit_consent_and_browser_reads_it()
     {
-        await using var host = new LiveHost(hostRoot, model, level);
+        if (Environment.GetEnvironmentVariable("CA_AO2_PRODUCTION_LIVE") != "1")
+        {
+            Assert.Skip("Explicit owner-local production composition qualification only.");
+        }
+
+        Assert.True(OperatingSystem.IsWindows());
+        var model = Required("CA_AO2_MODEL");
+        var web = Required("CA_AO2_WEB");
+        var node = Required("CA_AO2_NODE");
+        var report = Required("CA_AO2_REPORT");
+        var hostRoot = Path.GetFullPath(Path.Combine(web, "..", "CodingAssistant.Host"));
+        Assert.True(File.Exists(Path.Combine(hostRoot, "wwwroot", "observatory", "index.html")));
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromMinutes(30));
+        var token = timeout.Token;
+        var browserReport = report + ".browser.json";
+        try
+        {
+            var sample = await RunLiveAsync(hostRoot, model, web, node, browserReport, RecordingLevel.FullProtocol, token,
+                production: true);
+            await File.WriteAllTextAsync(report, JsonSerializer.Serialize(new
+            {
+                passed = true,
+                classification = "ACTUAL_LOCAL_SE_PRODUCTION_COMPOSITION",
+                model,
+                digest = sample.Digest,
+                sourceOutcome = sample.State,
+                terminal = sample.Terminal,
+                rounds = sample.Rounds,
+                consultations = sample.Consultations,
+                captureCount = sample.CaptureCount,
+                omittedCount = sample.OmittedCount,
+                promptTokens = sample.PromptTokens,
+                evalTokens = sample.EvalTokens,
+                wallMs = sample.WallMs,
+                explicitProjectConsent = true,
+                productionRegistration = true,
+                browserCorrelation = true,
+                captureOverheadMeasured = false,
+            }, new JsonSerializerOptions { WriteIndented = true }), token);
+        }
+        finally
+        {
+            File.Delete(browserReport);
+            File.Delete(browserReport + ".input.json");
+        }
+    }
+
+    private static async Task<LiveMeasurement> RunLiveAsync(string hostRoot, string model, string web, string node,
+        string report, RecordingLevel? level, CancellationToken token, bool production = false)
+    {
+        await using var host = new LiveHost(hostRoot, model, level, production);
         using var client = host.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", host.Owner);
         var status = await client.GetFromJsonAsync<JsonElement>("/api/status", token);
@@ -165,9 +217,33 @@ public sealed class ObservatoryActualEngineerTests
         if (level is RecordingLevel.Detailed or RecordingLevel.FullProtocol)
         {
             var store = new EfObservatoryCaptureStore(host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>(), TimeProvider.System);
-            new WindowsObservatoryKeyStore(host.DataDirectory).Create();
             var initial = await store.ReadPolicyAsync(projectId, token);
-            await store.ChangePolicyAsync(projectId, 0, level.Value, initial.ConfirmationFor(level.Value), true, token);
+            if (production)
+            {
+                Assert.Equal(RecordingPolicy.Default(projectId), initial);
+                Assert.False(host.Services.GetRequiredService<IObservatoryKeyStatus>().IsAvailable());
+                await InfrastructureServices.InitializeObservatoryKeyAsync(host.DataDirectory, token);
+                using var consent = host.CreateClient();
+                consent.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", host.Owner);
+                consent.DefaultRequestHeaders.Add("Origin", consent.BaseAddress!.GetLeftPart(UriPartial.Authority));
+                consent.DefaultRequestHeaders.Add("Sec-Fetch-Site", "same-origin");
+                consent.DefaultRequestHeaders.Add("X-CodingAssistant-Client", "observatory-recording");
+                using var response = await consent.PutAsJsonAsync(url + "/observatory/recording", new
+                {
+                    expectedRevision = 0,
+                    level = level.Value.ToString(),
+                    confirmation = initial.ConfirmationFor(level.Value),
+                }, token);
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+                var granted = await response.Content.ReadFromJsonAsync<JsonElement>(token);
+                Assert.Equal("CurrentConsent", granted.GetProperty("reason").GetString());
+                Assert.True(granted.GetProperty("protectedKeyReady").GetBoolean());
+            }
+            else
+            {
+                new WindowsObservatoryKeyStore(host.DataDirectory).Create();
+                await store.ChangePolicyAsync(projectId, 0, level.Value, initial.ConfirmationFor(level.Value), true, token);
+            }
         }
 
         var timer = Stopwatch.GetTimestamp();
@@ -365,6 +441,7 @@ public sealed class ObservatoryActualEngineerTests
         private readonly string _root;
         private readonly string _model;
         private readonly RecordingLevel? _level;
+        private readonly bool _production;
         private readonly string _data = Path.Combine(Path.GetTempPath(), "ca-v2-ao2-" + Guid.NewGuid().ToString("N"));
 
         public string Owner { get; } = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
@@ -373,11 +450,12 @@ public sealed class ObservatoryActualEngineerTests
 
         public TimedProtectedCapture? TimedCapture { get; private set; }
 
-        public LiveHost(string root, string model, RecordingLevel? level)
+        public LiveHost(string root, string model, RecordingLevel? level, bool production)
         {
             _root = root;
             _model = model;
             _level = level;
+            _production = production;
             UseKestrel(options => options.Listen(IPAddress.Loopback, 0));
         }
 
@@ -387,12 +465,13 @@ public sealed class ObservatoryActualEngineerTests
             builder.UseSetting("CodingAssistant:OwnerToken", Owner);
             builder.UseSetting("CodingAssistant:DataDirectory", _data);
             builder.UseSetting("CodingAssistant:ObservatoryEnabled", "true");
+            builder.UseSetting("CodingAssistant:ObservatoryProtectedCaptureEnabled", _production ? "true" : "false");
             builder.UseSetting("CodingAssistant:Models:Interview", _model);
             builder.UseSetting("CodingAssistant:Models:Coder", _model);
             builder.ConfigureServices(services =>
             {
                 services.AddSingleton<IChatClientFactory, QualificationChat>();
-                if (_level is not null)
+                if (_level is not null && !_production)
                 {
                     services.AddSingleton<IProtectedRoundCapture>(provider =>
                     {
