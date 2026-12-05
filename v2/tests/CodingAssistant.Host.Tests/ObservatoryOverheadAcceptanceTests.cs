@@ -139,7 +139,7 @@ public sealed class ObservatoryOverheadAcceptanceTests
 
     private sealed record Measurement(double Milliseconds, string SourceFingerprint, int ObservationCount);
 
-    private sealed class FixtureChat(ScriptedChat setup, ILoggerFactory logs) : IChatClientFactory
+    internal sealed class FixtureChat(ScriptedChat setup, ILoggerFactory logs) : IChatClientFactory
     {
         private readonly ConcurrentQueue<string> _responses = new(new[]
         {
