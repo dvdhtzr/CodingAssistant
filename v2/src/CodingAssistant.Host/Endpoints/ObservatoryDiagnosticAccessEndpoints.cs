@@ -63,8 +63,14 @@ internal static class ObservatoryDiagnosticAccessEndpoints
                         !revisionField.TryGetInt64(out var revision) || revision <= 0 ||
                         !root.TryGetProperty("mode", out var modeField) || modeField.ValueKind != JsonValueKind.String ||
                         !root.TryGetProperty("captureId", out var captureField) ||
-                        !root.TryGetProperty("confirmation", out var confirmationField) || confirmationField.ValueKind != JsonValueKind.String ||
-                        confirmationField.GetString() is not { Length: <= 160 } confirmation)
+                        !root.TryGetProperty("confirmation", out var confirmationField) || confirmationField.ValueKind != JsonValueKind.String)
+                    {
+                        http.Response.StatusCode = StatusCodes.Status400BadRequest;
+                        return;
+                    }
+
+                    var confirmation = confirmationField.GetString();
+                    if (confirmation is null || confirmation.Length > 160)
                     {
                         http.Response.StatusCode = StatusCodes.Status400BadRequest;
                         return;

@@ -17,6 +17,10 @@ internal sealed partial class EfProtectedCaptureReader(IDbContextFactory<AppDbCo
 {
     private const int MaxList = 50;
 
+    private IDbContextFactory<AppDbContext> InventoryContexts => contexts;
+
+    private TimeProvider InventoryClock => clock;
+
     public Task<RecordingPolicy> ReadPolicyAsync(ProjectId project, CancellationToken cancellation) =>
         store.ReadPolicyAsync(project, cancellation);
 

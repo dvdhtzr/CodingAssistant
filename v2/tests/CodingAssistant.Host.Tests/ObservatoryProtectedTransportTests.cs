@@ -66,6 +66,8 @@ public sealed class ObservatoryProtectedTransportTests
                         var keys = new WindowsObservatoryKeyStore(provider.GetRequiredService<SqliteDatabase>().Directory);
                         return new EfProtectedCaptureReader(contexts, store, keys, clock, () => readSecrets);
                     });
+                    services.AddSingleton<IObservatoryDiagnosticAccess>(provider =>
+                        (IObservatoryDiagnosticAccess)provider.GetRequiredService<IProtectedCaptureReader>());
                 }
             },
         };
@@ -390,9 +392,13 @@ public sealed class ObservatoryProtectedTransportTests
             await auditDb.Database.ExecuteSqlRawAsync("DROP TRIGGER fixture_read_audit_failure;", cancellation);
         }
 
+        await QualifyExportAsync(host, client, project, selected, rows, contexts, cancellation);
+
         // Newly known secrets must be rechecked even when ciphertext and original consent remain valid.
         updateSecrets([TestHost.OwnerToken, "private-canary", "Creates the notes page entry point."]);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(detail, cancellation)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync(
+            projectPath + "/invocations/" + selected.InvocationId + "/exports", ExportRequest(project, selected, true), cancellation)).StatusCode);
         updateSecrets([TestHost.OwnerToken, "private-canary"]);
 
         // Simulate expiry after decryption and during the second sanitizer pass. The
@@ -417,6 +423,7 @@ public sealed class ObservatoryProtectedTransportTests
             {
                 await using var db = await contexts.CreateDbContextAsync(cancellation);
                 db.ObservatoryCaptures.Add(new ObservatoryCaptureRow(expired, ObservatoryCaptureCipher.Encrypt(expired, clear, key)));
+                db.ObservatoryCaptureMetadata.Add(new ObservatoryCaptureMetadataRow(expired));
                 await db.SaveChangesAsync(cancellation);
             }
             finally
@@ -433,6 +440,29 @@ public sealed class ObservatoryProtectedTransportTests
         var currentList = await client.GetFromJsonAsync<JsonElement>(selectedPath + "?revision=1", cancellation);
         Assert.DoesNotContain(currentList.GetProperty("captures").EnumerateArray(),
             row => row.GetProperty("captureId").GetString() == expired.CaptureId);
+
+        var inventoryPath = projectPath + "/invocations/" + selected.InvocationId + "/inventory?revision=1";
+        var retainedInventory = await client.GetFromJsonAsync<DiagnosticInventory>(inventoryPath, cancellation);
+        Assert.NotNull(retainedInventory);
+        Assert.Contains(retainedInventory.Captures, entry => entry.Capture.CaptureId == expired.CaptureId);
+        _ = await new EfObservatoryRetention(contexts, TimeProvider.System).CleanupAsync(cancellation);
+        var afterCleanup = await client.GetFromJsonAsync<DiagnosticInventory>(inventoryPath, cancellation);
+        Assert.NotNull(afterCleanup);
+        Assert.Contains(afterCleanup.Captures, entry => entry.Capture.CaptureId == expired.CaptureId);
+        await using (var expiredDb = await contexts.CreateDbContextAsync(cancellation))
+        {
+            Assert.False(await expiredDb.ObservatoryCaptures.AnyAsync(row => row.Id == expired.CaptureId, cancellation));
+        }
+
+        var expiredExport = new
+        {
+            revision = 1,
+            mode = "Content",
+            captureId = expired.CaptureId,
+            confirmation = $"EXPORT {project.Value} {expired.InvocationId} 1 CONTENT {expired.CaptureId}",
+        };
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync(projectPath + "/invocations/" + expired.InvocationId + "/exports",
+            expiredExport, cancellation)).StatusCode);
 
         // A missing key must never be silently regenerated during readback.
         var keyPath = Path.Combine(host.DataDirectory, WindowsObservatoryKeyStore.FileName);
@@ -492,12 +522,115 @@ public sealed class ObservatoryProtectedTransportTests
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(selectedPath + "?revision=1", cancellation)).StatusCode);
         var intactPath = projectPath + "/invocations/" + intact.InvocationId + "/captures/" + intact.Id + "?revision=1";
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(intactPath, cancellation)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(inventoryPath, cancellation)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync(projectPath + "/invocations/" + intact.InvocationId + "/exports",
+            ExportRequest(project, intact, true), cancellation)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync(projectPath + "/invocations/" + intact.InvocationId + "/exports",
+            ExportRequest(project, intact, false), cancellation)).StatusCode);
         var revokedStatus = await client.GetFromJsonAsync<JsonElement>(projectPath + "/recording", cancellation);
         Assert.False(revokedStatus.GetProperty("protectedCaptureAvailable").GetBoolean());
         Assert.Equal("NoCurrentConsent", revokedStatus.GetProperty("reason").GetString());
         Assert.Contains(host.Logs.Entries, entry => entry.Contains("Protected capture delivery admitted", StringComparison.Ordinal));
         Assert.DoesNotContain(host.Logs.Entries, entry => entry.Contains("Creates the notes page entry point.", StringComparison.Ordinal));
         Assert.DoesNotContain(host.Logs.Entries, entry => entry.Contains("private-canary", StringComparison.Ordinal));
+    }
+
+    private static object ExportRequest(ProjectId project, ObservatoryCaptureRow row, bool content) => new
+    {
+        revision = row.PolicyRevision,
+        mode = content ? "Content" : "Metadata",
+        captureId = content ? row.Id : null,
+        confirmation = $"EXPORT {project.Value} {row.InvocationId} {row.PolicyRevision} " + (content ? $"CONTENT {row.Id}" : "METADATA"),
+    };
+
+    private static async Task QualifyExportAsync(TestHost host, HttpClient client, ProjectId project, ObservatoryCaptureRow selected,
+        List<ObservatoryCaptureRow> rows, IDbContextFactory<AppDbContext> contexts, CancellationToken cancellation)
+    {
+        var root = $"/api/projects/{project.Value}/observatory/invocations/{selected.InvocationId}";
+        var inventoryPath = root + "/inventory?revision=1";
+        var exportPath = root + "/exports";
+        client.DefaultRequestHeaders.Add("X-CodingAssistant-Client", "observatory-recording");
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(root + "/inventory?revision=2", cancellation)).StatusCode);
+        using var anonymous = host.CreateClient();
+        anonymous.BaseAddress = client.BaseAddress;
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsJsonAsync(exportPath, ExportRequest(project, selected, false), cancellation)).StatusCode);
+        using var wrong = host.CreateAuthenticatedClient();
+        wrong.BaseAddress = client.BaseAddress;
+        wrong.DefaultRequestHeaders.Add("Origin", "http://untrusted.invalid");
+        wrong.DefaultRequestHeaders.Add("Sec-Fetch-Site", "cross-site");
+        wrong.DefaultRequestHeaders.Add("X-CodingAssistant-Client", "observatory-recording");
+        Assert.Equal(HttpStatusCode.NotFound, (await wrong.PostAsJsonAsync(exportPath, ExportRequest(project, selected, true), cancellation)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync(exportPath.Replace(project.Value, HexId.New(), StringComparison.Ordinal),
+            ExportRequest(project, selected, true), cancellation)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync(exportPath, new
+        {
+            revision = 1, mode = "Content", captureId = selected.Id, confirmation = "incorrect",
+        }, cancellation)).StatusCode);
+        using var inventoryResponse = await client.GetAsync(inventoryPath, cancellation);
+        Assert.Equal(HttpStatusCode.OK, inventoryResponse.StatusCode);
+        Assert.True(inventoryResponse.Headers.CacheControl?.NoStore);
+        var inventory = await inventoryResponse.Content.ReadFromJsonAsync<DiagnosticInventory>(cancellation);
+        Assert.NotNull(inventory);
+        Assert.Equal(rows.Where(row => row.InvocationId == selected.InvocationId).Select(row => row.Id).Order(),
+            inventory.Captures.Select(entry => entry.Capture.CaptureId).Order());
+
+        using var metadataExport = await client.PostAsJsonAsync(exportPath, ExportRequest(project, selected, false), cancellation);
+        Assert.Equal(HttpStatusCode.OK, metadataExport.StatusCode);
+        Assert.Equal("attachment", metadataExport.Content.Headers.ContentDisposition?.DispositionType);
+        Assert.True(metadataExport.Headers.CacheControl?.NoStore);
+        var metadataText = await metadataExport.Content.ReadAsStringAsync(cancellation);
+        Assert.DoesNotContain("\"content\"", metadataText, StringComparison.Ordinal);
+        Assert.DoesNotContain("private-canary", metadataText, StringComparison.Ordinal);
+        using var metadataDocument = JsonDocument.Parse(metadataText);
+        Assert.Equal(inventory.Captures.Count, metadataDocument.RootElement.GetProperty("captures").GetArrayLength());
+
+        using var contentExport = await client.PostAsJsonAsync(exportPath, ExportRequest(project, selected, true), cancellation);
+        Assert.Equal(HttpStatusCode.OK, contentExport.StatusCode);
+        Assert.Equal("attachment", contentExport.Content.Headers.ContentDisposition?.DispositionType);
+        var contentText = await contentExport.Content.ReadAsStringAsync(cancellation);
+        Assert.DoesNotContain("private-canary", contentText, StringComparison.Ordinal);
+        Assert.DoesNotContain(TestHost.OwnerToken, contentText, StringComparison.Ordinal);
+        using var contentDocument = JsonDocument.Parse(contentText);
+        var key = new WindowsObservatoryKeyStore(host.DataDirectory).Open();
+        try
+        {
+            var clear = ObservatoryCaptureCipher.Decrypt(selected.Identity(), selected.Envelope(), key);
+            try
+            {
+                using var expected = JsonDocument.Parse(clear);
+                Assert.True(JsonElement.DeepEquals(expected.RootElement, contentDocument.RootElement.GetProperty("content")));
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(clear);
+            }
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(key);
+        }
+
+        await using var db = await contexts.CreateDbContextAsync(cancellation);
+        var audit = await db.ActivityEvents.AsNoTracking().Where(row => row.ProjectId == project &&
+            row.Kind == "ObservatoryProtectedExportAdmitted").ToListAsync(cancellation);
+        Assert.Equal(2, audit.Count);
+        Assert.All(audit, row =>
+        {
+            using var payload = JsonDocument.Parse(row.PayloadJson);
+            Assert.Equal(4, payload.RootElement.EnumerateObject().Count());
+            Assert.Equal(1, payload.RootElement.GetProperty("revision").GetInt64());
+            Assert.DoesNotContain("private-canary", row.PayloadJson, StringComparison.Ordinal);
+        });
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE TRIGGER fixture_export_audit_failure BEFORE INSERT ON activity_events
+            WHEN NEW.kind = 'ObservatoryProtectedExportAdmitted'
+            BEGIN SELECT RAISE(ABORT, 'fixture audit unavailable'); END;
+            """, cancellation);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync(exportPath, ExportRequest(project, selected, true), cancellation)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync(exportPath, ExportRequest(project, selected, false), cancellation)).StatusCode);
+        Assert.Equal(2, await db.ActivityEvents.CountAsync(row => row.ProjectId == project &&
+            row.Kind == "ObservatoryProtectedExportAdmitted", cancellation));
+        await db.Database.ExecuteSqlRawAsync("DROP TRIGGER fixture_export_audit_failure;", cancellation);
     }
 
     private sealed class ReadbackClock(DateTimeOffset now) : TimeProvider

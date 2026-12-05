@@ -52,6 +52,7 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
     let policyLevel = 'Detailed';
     let policyWrites = 0;
     let purgeWrites = 0;
+    let exportWrites = 0;
     const capture = { captureId: '1'.repeat(32), invocationId: invocation, round: 1, consultationOrdinal: null,
       policyRevision: 1, level: 'Detailed', classification: 'Response', createdUtc: new Date(Date.now() - 1000).toISOString(),
       expiresUtc: new Date(Date.now() + 3600_000).toISOString(), redacted: false, truncated: false, plaintextBytes: 96 };
@@ -84,7 +85,7 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
         } else assert.equal(request.method(), 'GET');
         if (qualifiedReadback) return json({ projectId: project, revision: policyRevision, level: policyLevel,
           protectedCaptureQualified: true, protectedCaptureAvailable: policyLevel !== 'Operational',
-          policyControlAvailable: policyControls, purgeAvailable: policyControls, reason: policyLevel === 'Operational' ? 'NoCurrentConsent' : 'QualificationOnly' });
+          policyControlAvailable: policyControls, purgeAvailable: policyControls, diagnosticAccessAvailable: policyControls, reason: policyLevel === 'Operational' ? 'NoCurrentConsent' : 'QualificationOnly' });
         return json({ projectId: project, revision: 0, level: 'Operational',
           protectedCaptureQualified: false, protectedCaptureAvailable: false, reason: 'SecurityQualificationPending' });
       }
@@ -96,6 +97,24 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
         purgeWrites++;
         policyRevision++;
         return json({ projectId: project, revision: policyRevision, contentRemoved: 1, metadataRemoved: 2, hasMore: false });
+      }
+      const invocationPath = '/api/projects/' + project + '/observatory/invocations/' + invocation;
+      if (path === invocationPath + '/inventory' || path === invocationPath + '/exports') {
+        assert.equal(policyControls, true);
+        assert.equal(policyLevel, 'Detailed');
+        const inventory = { projectId: project, invocationId: invocation, policyRevision: 1, hasMore: false,
+          captures: [{ capture, metadataExpiresUtc: new Date(Date.parse(capture.createdUtc) + 30 * 86400_000).toISOString() }] };
+        if (path.endsWith('/inventory')) {
+          assert.equal(request.method(), 'GET');
+          assert.equal(url.searchParams.get('revision'), '1');
+        } else {
+          assert.equal(request.method(), 'POST');
+          assert.equal(request.headers()['x-codingassistant-client'], 'observatory-recording');
+          assert.deepEqual(request.postDataJSON(), { revision: 1, mode: 'Metadata', captureId: null,
+            confirmation: 'EXPORT ' + project + ' ' + invocation + ' 1 METADATA' });
+          exportWrites++;
+        }
+        return json(inventory);
       }
       const capturePath = '/api/projects/' + project + '/observatory/invocations/' + invocation + '/captures';
       if (path === capturePath || path === capturePath + '/' + capture.captureId) {
@@ -266,6 +285,22 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
     policyControls = true;
     await page.getByRole('button', { name: 'Live', exact: true }).click();
     await page.getByRole('button', { name: 'Recording', exact: true }).click();
+    const inventoryPanel = page.getByRole('region', { name: 'Diagnostic inventory and export' });
+    await inventoryPanel.getByLabel('Inventory invocation ID').fill(invocation);
+    await inventoryPanel.getByRole('button', { name: 'Read retained inventory' }).click();
+    await inventoryPanel.getByText('Retained inventory readback.', { exact: true }).waitFor();
+    const downloadButton = inventoryPanel.getByRole('button', { name: 'Download confirmed JSON' });
+    assert.equal(await downloadButton.isEnabled(), false);
+    assert.equal(exportWrites, 0);
+    await inventoryPanel.getByLabel('Export confirmation').fill('EXPORT ' + project + ' ' + invocation + ' 1 METADATA');
+    const downloadEvent = page.waitForEvent('download');
+    await downloadButton.click();
+    const download = await downloadEvent;
+    assert.equal(download.suggestedFilename(), 'observatory-' + invocation + '-metadata.json');
+    const downloaded = JSON.parse(await readFile(await download.path(), 'utf8'));
+    assert.equal(downloaded.captures[0].capture.captureId, capture.captureId);
+    assert.equal(exportWrites, 1);
+    await download.delete();
     const consent = page.getByRole('region', { name: 'Recording consent controls' });
     await consent.getByLabel('New recording level').selectOption('Operational');
     const confirm = consent.getByRole('button', { name: 'Confirm recording change' });
@@ -278,6 +313,7 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
     await recording.getByText('Operational · No current protected consent', { exact: true }).waitFor();
     assert.equal(policyWrites, 1);
     assert.equal(await protectedPanel.count(), 0);
+    assert.equal(await inventoryPanel.count(), 0);
     await consent.getByText('Explicit project consent · revision 2').waitFor();
     const purge = page.getByRole('region', { name: 'Purge optional diagnostics' });
     const purgeButton = purge.getByRole('button', { name: 'Purge one batch' });
@@ -312,7 +348,8 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
     assert.deepEqual(unexpected, []);
     assert.ok(requests.every(([method, path]) => method === 'GET' || path === '/api/local-session' || path.startsWith('/api/activity-hub') ||
       (method === 'PUT' && path === '/api/projects/' + project + '/observatory/recording') ||
-      (method === 'POST' && path === '/api/projects/' + project + '/observatory/recording/purge')));
+      (method === 'POST' && path === '/api/projects/' + project + '/observatory/recording/purge') ||
+      (method === 'POST' && path === '/api/projects/' + project + '/observatory/invocations/' + invocation + '/exports')));
   } finally {
     await browser?.close();
     await new Promise(resolve => server.close(resolve));

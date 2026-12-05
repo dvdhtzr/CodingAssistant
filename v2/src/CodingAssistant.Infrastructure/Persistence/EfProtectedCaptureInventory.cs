@@ -34,7 +34,7 @@ internal sealed partial class EfProtectedCaptureReader
         }
 
         List<DiagnosticInventoryEntry> admitted;
-        await using (var db = await contexts.CreateDbContextAsync(cancellation))
+        await using (var db = await InventoryContexts.CreateDbContextAsync(cancellation))
         {
             await using var transaction = await db.Database.BeginTransactionAsync(cancellation);
             var policy = await CurrentAsync(db, project, revision, cancellation);
@@ -50,12 +50,12 @@ internal sealed partial class EfProtectedCaptureReader
             }
 
             db.ActivityEvents.Add(ObservatoryAudit.DiagnosticAccess(project, invocationId, null, revision,
-                Math.Min(admitted.Count, MaxList), export ? "MetadataExport" : "Inventory", export, clock.GetUtcNow()));
+                Math.Min(admitted.Count, MaxList), export ? "MetadataExport" : "Inventory", export, InventoryClock.GetUtcNow()));
             await db.SaveChangesAsync(cancellation);
             await transaction.CommitAsync(cancellation);
         }
 
-        await using var deliveryDb = await contexts.CreateDbContextAsync(cancellation);
+        await using var deliveryDb = await InventoryContexts.CreateDbContextAsync(cancellation);
         await using var reservation = await deliveryDb.Database.BeginTransactionAsync(cancellation);
         var current = await CurrentAsync(deliveryDb, project, revision, cancellation);
         if (current is null)
@@ -64,7 +64,7 @@ internal sealed partial class EfProtectedCaptureReader
         }
 
         var rows = await InventoryRowsAsync(deliveryDb, current, invocationId, cancellation);
-        if (!rows.SequenceEqual(admitted) || rows.Any(row => row.MetadataExpiresUtc <= clock.GetUtcNow()))
+        if (!rows.SequenceEqual(admitted) || rows.Any(row => row.MetadataExpiresUtc <= InventoryClock.GetUtcNow()))
         {
             return false;
         }
@@ -77,7 +77,7 @@ internal sealed partial class EfProtectedCaptureReader
     private async Task<List<DiagnosticInventoryEntry>> InventoryRowsAsync(AppDbContext db, RecordingPolicy policy,
         string invocationId, CancellationToken cancellation)
     {
-        var now = clock.GetUtcNow();
+        var now = InventoryClock.GetUtcNow();
         var rows = await db.ObservatoryCaptureMetadata.AsNoTracking().Where(row =>
             row.ProjectId == policy.ProjectId && row.InvocationId == invocationId &&
             row.PolicyRevision == policy.Revision && row.Level == policy.Level &&

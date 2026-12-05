@@ -50,6 +50,15 @@ public sealed class ObservatoryRecordingTests(TestHost host) : IClassFixture<Tes
             expectedRevision = 0,
             confirmation = $"PURGE {project.Id} 0",
         }, token)).StatusCode);
+        var invocationPath = $"/api/projects/{project.Id}/observatory/invocations/{HexId.New()}";
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(invocationPath + "/inventory?revision=1", token)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync(invocationPath + "/exports", new
+        {
+            revision = 1,
+            mode = "Metadata",
+            captureId = (string?)null,
+            confirmation = "not authorized",
+        }, token)).StatusCode);
         Assert.False(File.Exists(Path.Combine(host.DataDirectory, "observatory-capture-key.dpapi")));
     }
 }
