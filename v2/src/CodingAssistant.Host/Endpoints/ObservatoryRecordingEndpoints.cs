@@ -30,6 +30,8 @@ internal static class ObservatoryRecordingEndpoints
                     protectedCaptureQualified = true,
                     protectedCaptureAvailable = policy.Level != RecordingLevel.Operational,
                     policyControlAvailable = http.RequestServices.GetService<IRecordingPolicyControl>() is not null,
+                    purgeAvailable = http.RequestServices.GetService<IRecordingPolicyControl>() is not null &&
+                        http.RequestServices.GetService<IObservatoryRetention>() is not null,
                     reason = policy.Level == RecordingLevel.Operational ? "NoCurrentConsent" : "QualificationOnly",
                 });
             }

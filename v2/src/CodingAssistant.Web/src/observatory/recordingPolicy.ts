@@ -1,7 +1,7 @@
 import { ApiError, projectPath, sessionToken } from '../shared/api';
 
 export type RecordingLevel = 'Operational' | 'Detailed' | 'FullProtocol';
-export type QualifiedPolicy = { level: RecordingLevel; revision: number; canChange: boolean };
+export type QualifiedPolicy = { level: RecordingLevel; revision: number; canChange: boolean; canPurge: boolean };
 export type RecordingState = 'loading' | 'locked' | 'unavailable' | QualifiedPolicy;
 
 export function recordingState(raw: unknown, projectId: string): RecordingState {
@@ -14,11 +14,12 @@ export function recordingState(raw: unknown, projectId: string): RecordingState 
   if (value.protectedCaptureQualified !== true || typeof value.revision !== 'number' ||
       !Number.isSafeInteger(value.revision) || value.revision < 0) return 'unavailable';
   const canChange = value.policyControlAvailable === true;
+  const canPurge = canChange && value.purgeAvailable === true;
   if (value.level === 'Operational' && value.protectedCaptureAvailable === false && value.reason === 'NoCurrentConsent')
-    return { level: 'Operational', revision: value.revision, canChange };
+    return { level: 'Operational', revision: value.revision, canChange, canPurge };
   if (value.revision > 0 && (value.level === 'Detailed' || value.level === 'FullProtocol') &&
       value.protectedCaptureAvailable === true && value.reason === 'QualificationOnly')
-    return { level: value.level, revision: value.revision, canChange };
+    return { level: value.level, revision: value.revision, canChange, canPurge };
   return 'unavailable';
 }
 
@@ -44,4 +45,30 @@ export async function changeRecording(projectId: string, current: QualifiedPolic
   if (typeof next !== 'object' || !next.canChange || next.level !== level || next.revision !== current.revision + 1)
     throw new Error('Unconfirmed recording result');
   return next;
+}
+
+
+export function purgeConfirmation(projectId: string, revision: number): string {
+  return 'PURGE ' + projectId + ' ' + revision;
+}
+
+export async function purgeDiagnostics(projectId: string, current: QualifiedPolicy, confirmation: string,
+    signal: AbortSignal): Promise<{ next: QualifiedPolicy; contentRemoved: number; metadataRemoved: number; hasMore: boolean }> {
+  if (!current.canPurge || current.level !== 'Operational' || confirmation !== purgeConfirmation(projectId, current.revision))
+    throw new Error('Explicit purge confirmation required');
+  const token = await sessionToken();
+  const response = await fetch(projectPath(projectId) + '/observatory/recording/purge', {
+    method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json',
+      'X-CodingAssistant-Client': 'observatory-recording' },
+    credentials: 'omit', cache: 'no-store', signal,
+    body: JSON.stringify({ expectedRevision: current.revision, confirmation }),
+  });
+  if (!response.ok) throw new ApiError(response.status);
+  const result = await response.json();
+  if (!result || result.projectId !== projectId || result.revision !== current.revision + 1 ||
+      !Number.isInteger(result.contentRemoved) || result.contentRemoved < 0 || result.contentRemoved > 64 ||
+      !Number.isInteger(result.metadataRemoved) || result.metadataRemoved < 0 || result.metadataRemoved > 64 ||
+      typeof result.hasMore !== 'boolean') throw new Error('Unconfirmed purge result');
+  return { next: { ...current, revision: result.revision }, contentRemoved: result.contentRemoved,
+    metadataRemoved: result.metadataRemoved, hasMore: result.hasMore };
 }

@@ -60,6 +60,10 @@ if (options.ObservatoryEnabled)
         if (app.Services.GetService<IRecordingPolicyControl>() is not null)
         {
             api.MapObservatoryPolicyControl();
+            if (app.Services.GetService<IObservatoryRetention>() is not null)
+            {
+                api.MapObservatoryRetention();
+            }
         }
     }
 }

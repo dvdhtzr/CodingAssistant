@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { getJson, projectPath } from '../shared/api';
 import { ProtectedCaptureInspector } from './ProtectedCaptureInspector';
-import { changeRecording, confirmationFor, recordingState, type QualifiedPolicy, type RecordingLevel, type RecordingState } from './recordingPolicy';
+import { changeRecording, confirmationFor, purgeConfirmation, purgeDiagnostics, recordingState, type QualifiedPolicy, type RecordingLevel, type RecordingState } from './recordingPolicy';
 
 export function RecordingPanel({ projectId, initialInvocationId }: { projectId: string; initialInvocationId?: string }) {
   const [state, setState] = useState<RecordingState>('loading');
@@ -42,6 +42,30 @@ export function RecordingPanel({ projectId, initialInvocationId }: { projectId: 
     }
   }
 
+  async function purge(current: QualifiedPolicy, confirmation: string) {
+    if (pending.current) return;
+    const abort = new AbortController();
+    pending.current = abort;
+    setBusy(true);
+    setNotice('Submitting one bounded diagnostic purge.');
+    try {
+      const result = await purgeDiagnostics(projectId, current, confirmation, abort.signal);
+      if (!abort.signal.aborted) {
+        setState(result.next);
+        setNotice('Purged ' + result.contentRemoved + ' encrypted captures and ' + result.metadataRemoved +
+          ' optional metadata records. ' + (result.hasMore ? 'More remain; confirm the next revision explicitly.' : 'No optional captures remain.'));
+      }
+    } catch {
+      if (!abort.signal.aborted) {
+        setState('unavailable');
+        setNotice('Purge result not confirmed. Refresh current policy before another attempt.');
+      }
+    } finally {
+      if (pending.current === abort) pending.current = null;
+      if (!abort.signal.aborted) setBusy(false);
+    }
+  }
+
   return <section className="feed" aria-label="Project recording policy">
     <div className="panel-header"><h2>Recording policy</h2><span>{typeof state === 'object' && state.canChange ? 'Qualification only' : 'Read only'}</span></div>
     <div className="scroll">
@@ -56,6 +80,8 @@ export function RecordingPanel({ projectId, initialInvocationId }: { projectId: 
       {state === 'unavailable' && projectId && <button onClick={() => { setNotice(''); setRefresh(n => n + 1); }}>Refresh recording policy</button>}
       {typeof state === 'object' && state.canChange && <PolicyControls key={projectId + ':' + state.revision}
         projectId={projectId} current={state} busy={busy} onChange={change} />}
+      {typeof state === 'object' && state.canPurge && state.level === 'Operational' &&
+        <PurgeControls key={'purge:' + projectId + ':' + state.revision} projectId={projectId} current={state} busy={busy} onPurge={purge} />}
       {typeof state === 'object' && state.level !== 'Operational' && !busy &&
         <ProtectedCaptureInspector key={projectId + ':' + state.revision}
           projectId={projectId} revision={state.revision} level={state.level} initialInvocationId={initialInvocationId} />}
@@ -87,5 +113,26 @@ function PolicyControls({ projectId, current, busy, onChange }: {
     <button disabled={busy || phrase !== expected} onClick={() => {
       const confirmation = phrase; setPhrase(''); void onChange(current, level, confirmation);
     }}>Confirm recording change</button>
+  </section>;
+}
+
+
+function PurgeControls({ projectId, current, busy, onPurge }: {
+  projectId: string; current: QualifiedPolicy; busy: boolean;
+  onPurge: (current: QualifiedPolicy, confirmation: string) => Promise<void>;
+}) {
+  const [phrase, setPhrase] = useState('');
+  const expected = purgeConfirmation(projectId, current.revision);
+  return <section className="protected-inspector" aria-label="Purge optional diagnostics">
+    <h3>Permanent logical removal of optional diagnostics</h3>
+    <p className="notice">Each confirmation removes at most 64 encrypted captures and 64 optional metadata records
+      for this project only. Authoritative activity, engineering records and audit receipts are retained.
+      SQLite WAL, backups and filesystem remnants are not guaranteed erased. Revocation is required first.</p>
+    <code>{expected}</code>
+    <label>Purge confirmation <input autoComplete="off" spellCheck={false} maxLength={100} value={phrase}
+      disabled={busy} onChange={e => setPhrase(e.target.value)} /></label>
+    <button disabled={busy || phrase !== expected} onClick={() => {
+      const confirmation = phrase; setPhrase(''); void onPurge(current, confirmation);
+    }}>Purge one batch</button>
   </section>;
 }

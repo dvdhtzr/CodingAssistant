@@ -10,7 +10,7 @@ namespace CodingAssistant.Host.Endpoints;
 internal static class ObservatoryPolicyControlEndpoints
 {
     // The custom header forces a preflight on other origins; CORS is not enabled.
-    private static bool MayChange(HttpContext http) =>
+    internal static bool MayChange(HttpContext http) =>
         ObservatoryProtectedCaptureEndpoints.MayRead(http) &&
         http.Request.Headers["X-CodingAssistant-Client"] == "observatory-recording" &&
         http.Request.Headers["Sec-Fetch-Site"] == "same-origin" &&
@@ -92,6 +92,7 @@ internal static class ObservatoryPolicyControlEndpoints
                         protectedCaptureQualified = true,
                         protectedCaptureAvailable = policy.Level != RecordingLevel.Operational,
                         policyControlAvailable = true,
+                        purgeAvailable = http.RequestServices.GetService<IObservatoryRetention>() is not null,
                         reason = policy.Level == RecordingLevel.Operational ? "NoCurrentConsent" : "QualificationOnly",
                     });
                 }
