@@ -31,14 +31,14 @@ public static class CaptureLimits
     public const int ContentDays = 7;
 
     public static bool Allows(RecordingLevel level, CaptureClassification classification) =>
-        level is RecordingLevel.Detailed or RecordingLevel.FullProtocol &&
-        classification switch
+        (level is RecordingLevel.Detailed or RecordingLevel.FullProtocol) &&
+        (classification switch
         {
             CaptureClassification.Instructions or CaptureClassification.Context or CaptureClassification.Response or
                 CaptureClassification.AtlasArguments or CaptureClassification.AtlasResult => true,
             CaptureClassification.ProviderRequest or CaptureClassification.ProviderResponse => level == RecordingLevel.FullProtocol,
             _ => false,
-        };
+        });
 }
 
 /// <summary>Pure consent rules; callers must load and update the current policy atomically.</summary>
