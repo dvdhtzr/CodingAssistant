@@ -4,7 +4,7 @@
 **Date:** 2026-12-04.
 **Baseline inspected:** main at `27e5600ea6bb36950d15d64106dd06b666031f89`.
 **Plan authority:** this is the single Observatory scope, milestone sequence, and completion ledger. It does not supersede the approved V2 completion sequence, existing AET architecture, security policies, or execution gates. If they conflict, stop and obtain the owner's decision.
-**Active Observatory milestone:** AO2 (initial operational trace and exact source receipt regression passed; prepared request manifest/provider metadata regression passed; semantic context provenance regression passed; dedicated retained-window debugger regression passed; persistent history regression passed; durable work linkage next; G1 pending).
+**Active Observatory milestone:** AO2 (initial operational trace and exact source receipt regression passed; prepared request manifest/provider metadata regression passed; semantic context provenance regression passed; dedicated retained-window debugger regression passed; persistent history regression passed; durable work linkage and model-free SE lifecycle fixtures authored; validation and G1 pending).
 **Owner:** CodingAssistant project owner.
 
 ## 1. Purpose and product boundaries
@@ -237,7 +237,7 @@ All ten criteria retained; owner signs off on any exception.
 | Milestone | Status | Evidence / blocker |
 |---|---|---|
 | AO1 | Complete — owner-local acceptance passed; integrated | PR #305 merged `d0a6d4d2abf0fdda7efba257fd7fd919e8c1faf0`. Combined-main runtime qualification separate. |
-| AO2 | In progress — initial operational trace and exact source receipt regression passed; transport metadata regression passed; semantic context provenance regression passed; retained-window debugger regression passed; persistent history regression passed | Durable work linkage next; proposed [G1 ADR](AGENT_OBSERVATORY_G1_ADR.md) awaiting explicit approval. |
+| AO2 | In progress — initial operational trace and exact source receipt regression passed; transport metadata regression passed; semantic context provenance regression passed; retained-window debugger regression passed; persistent history regression passed; durable work linkage and lifecycle fixtures authored | Owner-local validation; proposed [G1 ADR](AGENT_OBSERVATORY_G1_ADR.md) awaiting explicit approval. |
 | AO3 | Not started | AO2; G2 and real-model qualification required. |
 | AO4 | Not started | AO3; stable V8 operation inventory required. |
 | AO5 | Not started | AO4. |
@@ -245,7 +245,7 @@ All ten criteria retained; owner signs off on any exception.
 
 At every checkpoint append date, milestone, exact commit/PR, acceptance cases observed (distinguish scripted, actual provider, owner-host), commands/results, remaining gaps and next action. Keep this ledger authoritative for AO; existing SLICES/PARITY remain authoritative for V2. Do not assert product/endpoint parity from AO.
 
-**Next action:** complete durable run/task linkage and runtime acceptance; review the proposed G1 ADR for explicit approval. Continue AO2 until full section 8 exit; no protected content paths before G1, native tools or streaming before G2, automatic execution promotion or V2 cutover. Historical baseline and subsequent evidence follow.
+**Next action:** qualify durable run/task/job linkage and model-free SE lifecycle fixtures on Windows, then complete detailed receipts, actual-provider acceptance and quantitative gates; review the proposed G1 ADR for explicit approval. Continue AO2 until full section 8 exit; no protected content paths before G1, native tools or streaming before G2, automatic execution promotion or V2 cutover. Historical baseline and subsequent evidence follow.
 
 ### G0 integration checkpoint — 2026-12-04
 
@@ -424,3 +424,9 @@ Implementation/test checkpoint `43d260c5aa6db4fc462857e750e6c227534878c4`. Exist
 ### AO2 persistent history regression PASS — 2026-12-04
 
 Owner reported AO2_HISTORY_REGRESSION_PASS from the consolidated fail-fast validation script targeting `57fb925dab5a719336d3dee1fed2259f38aef924`. All format/build/backend regression, EF consistency, locked install/audits, frontend unit/build and expanded browser checks reached the final gate. Counts, durations and final printed HEAD were not supplied. No restart or large-history quantitative qualification inferred. G1 remains unapproved. Next: durable run/task linkage and full SE runtime acceptance.
+
+### AO2 durable work identity and model-free SE lifecycle checkpoint — 2026-12-04
+
+Implementation/test checkpoint `4a32bd6be0d8615cb93cf0a5d68186f3a25e50e2`; main inspected at `d0a6d4d2abf0fdda7efba257fd7fd919e8c1faf0` (branch 0 behind). EngineeringRunHandler supplies the exact durable job ID from JobContext, run ID and approved task ID on the SE request as out-of-band WorkBinding. Initial SE forwards only when observer enabled. OperationalTrace validates lowercase hex run/job IDs, domain task ID and equality with EngineeringRunState.ReferenceFor before serializing the three IDs on every existing observation. Missing or invalid binding omitted (null); no model-facing input, source-save, job-admission or inference-gate change. Existing schemaVersion 1 remains backward compatible, no retroactive linkage fabricated. Live exact run filtering, debugger grouping/search and history inspector use persisted binding even with empty lease cache; where observed work/job identities or present leases disagree, grouped work linkage is unavailable. Historical rows written before this change still rely on existing explicit lease/source receipts where available. Server history search remains invocation-prefix only. Fixed implementation references remain current-reference only.
+
+Extended existing agent trace fixture to verify exact binding across rounds. Added a frontend unit case for cache-independent correlation and conflict/malformed-binding handling; expanded browser fixture to inspect durable run/task/job IDs on an older observation without lease cache. Added two real in-memory-host/SQLite engineering job test cases with actual pipeline, Atlas, inference gate, persistence, history and source receipt APIs; isolated test-only host starts with Observatory enabled. Scripted chat transport (no real model) drives successful first task followed by valid read-only atlas request, invalid response, correction, final accepted second-task candidate; asserts round/attempts, three distinct linked leases, exact job/run/task, source-write/provenance sequence and response hash, no receipt for consultation/rejected response, and no canary text in observation records. Second case rejects three attempts terminally, no accepted candidate, files, provenance, source writes or receipt. Source reviewed remotely, not compiled/executed. Owner-local regression required; this is not a real provider/browser integrated acceptance or complete detailed tool/validation receipt qualification. Remaining: richer structured tool/validation outcomes and exact pointers, actual local SE provider/browser acceptance, durable history restart/large-history measurements, retention/overhead/security gates, G1 decision and demonstration. No new dependencies or migration; no protected content, streaming, native tools, execution enablement or merge. AO2 remains open.
