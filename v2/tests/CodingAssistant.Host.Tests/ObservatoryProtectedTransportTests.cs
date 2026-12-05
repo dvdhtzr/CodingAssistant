@@ -564,7 +564,10 @@ public sealed class ObservatoryProtectedTransportTests
             ExportRequest(project, selected, true), cancellation)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync(exportPath, new
         {
-            revision = 1, mode = "Content", captureId = selected.Id, confirmation = "incorrect",
+            revision = 1,
+            mode = "Content",
+            captureId = selected.Id,
+            confirmation = "incorrect",
         }, cancellation)).StatusCode);
         using var inventoryResponse = await client.GetAsync(inventoryPath, cancellation);
         Assert.Equal(HttpStatusCode.OK, inventoryResponse.StatusCode);
