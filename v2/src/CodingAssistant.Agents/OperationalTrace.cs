@@ -47,26 +47,9 @@ public sealed partial class OperationalTrace(IActivityWriter activity, IActivity
     {
         try
         {
-            // No prompt, response, policy, tool argument/result, path or free-form failure text.
-            // Counts are host-side message counts, not actual provider token counts.
-            var payload = JsonSerializer.Serialize(new
-            {
-                schemaVersion = 1,
-                stage = stage.ToString(),
-                round = context.Round,
-                attempt = context.Attempt,
-                leaseId,
-                hostMessageCount = stage == OperationalTraceStage.RoundStarted ? (int?)call.Messages.Count : null,
-                provider,
-                decision,
-                workBinding = ValidWorkBinding(call),
-                contextManifest = stage == OperationalTraceStage.RoundStarted ? call.ContextManifest : null,
-            }, JsonSerializerOptions.Web);
+            var row = CreateEvent(call, context, stage, leaseId, provider, decision);
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));
-            await activity.AppendAsync(ActivityEvent.Create(call.ProjectId, "ObservatoryInvocationObserved",
-                clock.GetUtcNow(), new ActivityDetails(ActivityActors.From(call.Role),
-                    ReferenceType: "ObservatoryInvocation", ReferenceId: context.InvocationId,
-                    SourceSha256: call.SourceSha256, Model: call.Model, PayloadJson: payload)), timeout.Token);
+            await activity.AppendAsync(row, timeout.Token);
             await notifier.NotifyAsync(call.ProjectId, timeout.Token);
         }
         catch (Exception)
@@ -75,6 +58,66 @@ public sealed partial class OperationalTrace(IActivityWriter activity, IActivity
             // remain missing; a consumer cannot infer a complete invocation from these rows alone.
             LogObservationUnavailable(context.InvocationId, stage);
         }
+    }
+
+    internal Task RecordInitialRoundAsync(AgentCall call, AgentCall roundCall, AgentTraceContext context) =>
+        RecordPairAsync(call, context with { Round = 0, Attempt = 0 }, OperationalTraceStage.InvocationStarted, null,
+            roundCall, context, OperationalTraceStage.RoundStarted, null);
+
+    internal Task RecordValidationCorrectionAsync(AgentCall call, AgentTraceContext context, OperationalDecision rejection) =>
+        RecordPairAsync(call, context, OperationalTraceStage.ValidationRejected, rejection,
+            call, context, OperationalTraceStage.CorrectionAppended,
+            new OperationalDecision("Validation", "CorrectionAppended", WillRetry: true));
+
+    private async Task RecordPairAsync(AgentCall firstCall, AgentTraceContext firstContext, OperationalTraceStage firstStage,
+        OperationalDecision? firstDecision, AgentCall secondCall, AgentTraceContext secondContext,
+        OperationalTraceStage secondStage, OperationalDecision? secondDecision)
+    {
+        if (activity is not IObservatoryObservationPairWriter pairs)
+        {
+            await RecordCoreAsync(firstCall, firstContext, firstStage, null, null, firstDecision);
+            await RecordCoreAsync(secondCall, secondContext, secondStage, null, null, secondDecision);
+            return;
+        }
+
+        try
+        {
+            var first = CreateEvent(firstCall, firstContext, firstStage, null, null, firstDecision);
+            var second = CreateEvent(secondCall, secondContext, secondStage, null, null, secondDecision);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+            await pairs.AppendPairAsync(first, second, timeout.Token);
+            await notifier.NotifyAsync(firstCall.ProjectId, timeout.Token);
+        }
+        catch (Exception)
+        {
+            // Optional pair failure is not retried: the commit may already have completed.
+            LogObservationUnavailable(firstContext.InvocationId, firstStage);
+            LogObservationUnavailable(secondContext.InvocationId, secondStage);
+        }
+    }
+
+    private ActivityEvent CreateEvent(AgentCall call, AgentTraceContext context, OperationalTraceStage stage,
+        string? leaseId, OllamaRoundMetadata? provider, OperationalDecision? decision)
+    {
+        // No prompt, response, policy, tool argument/result, path or free-form failure text.
+        // Counts are host-side message counts, not actual provider token counts.
+        var payload = JsonSerializer.Serialize(new
+        {
+            schemaVersion = 1,
+            stage = stage.ToString(),
+            round = context.Round,
+            attempt = context.Attempt,
+            leaseId,
+            hostMessageCount = stage == OperationalTraceStage.RoundStarted ? (int?)call.Messages.Count : null,
+            provider,
+            decision,
+            workBinding = ValidWorkBinding(call),
+            contextManifest = stage == OperationalTraceStage.RoundStarted ? call.ContextManifest : null,
+        }, JsonSerializerOptions.Web);
+        return ActivityEvent.Create(call.ProjectId, "ObservatoryInvocationObserved",
+            clock.GetUtcNow(), new ActivityDetails(ActivityActors.From(call.Role),
+                ReferenceType: "ObservatoryInvocation", ReferenceId: context.InvocationId,
+                SourceSha256: call.SourceSha256, Model: call.Model, PayloadJson: payload));
     }
 
     private static AgentWorkBinding? ValidWorkBinding(AgentCall call) =>
