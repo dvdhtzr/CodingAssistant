@@ -96,8 +96,15 @@ public sealed class ObservatoryEngineeringTests
         Assert.All(leaseIds, id => Assert.True(HexId.IsValid(id)));
         var writes = await context.EngineeringSourceWrites.AsNoTracking().Where(w => w.RunId == runId).ToListAsync(Token);
         var provenance = await context.EngineeringSourceProvenance.AsNoTracking().Where(p => p.RunId == runId).ToListAsync(Token);
+        var rejected = traces.Where(row => row.GetProperty("payload").GetProperty("stage").GetString() == "ValidationRejected")
+            .Select(row => row.GetProperty("payload").GetProperty("decision")).ToArray();
+        Assert.Equal(terminalRejection ? 3 : 1, rejected.Length);
+        Assert.All(rejected, decision => Assert.Equal("JSON_SYNTAX", decision.GetProperty("category").GetString()));
+        Assert.Equal(!terminalRejection, rejected[^1].GetProperty("willRetry").GetBoolean());
+        Assert.Equal(terminalRejection ? 2 : 1, stages.Count(stage => stage == "CorrectionAppended"));
         if (terminalRejection)
         {
+            Assert.Equal("MODEL_OUTPUT_REJECTED", traces[^1].GetProperty("payload").GetProperty("decision").GetProperty("code").GetString());
             Assert.DoesNotContain("CandidateAccepted", stages);
             Assert.Empty(writes);
             Assert.Empty(provenance);
@@ -105,7 +112,14 @@ public sealed class ObservatoryEngineeringTests
         }
         else
         {
-            Assert.Contains("ConsultationAppended", stages);
+            var consultation = Assert.Single(traces, row => row.GetProperty("payload").GetProperty("stage").GetString() == "ConsultationAppended");
+            var decision = consultation.GetProperty("payload").GetProperty("decision");
+            Assert.Equal("atlas.find_symbols", decision.GetProperty("tool").GetString());
+            Assert.True(Sha256Hex.IsValid(decision.GetProperty("sourceRevision").GetString()));
+            Assert.Equal(0, decision.GetProperty("resultCount").GetInt32());
+            Assert.Equal(1, decision.GetProperty("consultationOrdinal").GetInt32());
+            Assert.Equal(2, decision.GetProperty("consultationLimit").GetInt32());
+            Assert.Equal("Accepted", traces[^1].GetProperty("payload").GetProperty("decision").GetProperty("outcome").GetString());
             Assert.Contains("CorrectionAppended", stages);
             Assert.Equal(2, writes.Count);
             Assert.Equal(2, provenance.Count);
