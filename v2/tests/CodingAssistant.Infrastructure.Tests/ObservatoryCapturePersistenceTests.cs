@@ -92,8 +92,8 @@ public sealed class ObservatoryCapturePersistenceTests
             var first = Identity(firstPolicy, clock.GetUtcNow(), bytes.Length);
             var competing = Identity(firstPolicy, clock.GetUtcNow(), bytes.Length);
             var results = await Task.WhenAll(
-                store.AppendAsync(first, ObservatoryCaptureCipher.Encrypt(first, bytes, key), true, Token),
-                store.AppendAsync(competing, ObservatoryCaptureCipher.Encrypt(competing, bytes, key), true, Token));
+                Task.Run(() => store.AppendAsync(first, ObservatoryCaptureCipher.Encrypt(first, bytes, key), true, Token), Token),
+                Task.Run(() => store.AppendAsync(competing, ObservatoryCaptureCipher.Encrypt(competing, bytes, key), true, Token), Token));
             Assert.Single(results, accepted => accepted);
             var accepted = results[0] ? first : competing;
             var second = Identity(otherPolicy, clock.GetUtcNow(), bytes.Length);
@@ -138,7 +138,7 @@ public sealed class ObservatoryCapturePersistenceTests
             }
         }
 
-        var outcomes = await Task.WhenAll(ChangeAsync(), ChangeAsync());
+        var outcomes = await Task.WhenAll(Task.Run(ChangeAsync, Token), Task.Run(ChangeAsync, Token));
         Assert.Single(outcomes, accepted => accepted);
         Assert.Equal(1, (await store.ReadPolicyAsync(project, Token)).Revision);
     }
