@@ -1,6 +1,6 @@
 # Protected Observatory key lifecycle and export limitations
 
-Status: G1 bounded qualification accepted by owner 2026-12-05. Production composition under integrated acceptance; availability remains default-off and consent remains per project.
+Status: G1 bounded qualification accepted by owner 2026-12-05. Production composition owner-local integrated acceptance passed; availability remains default-off and consent remains per project. PR integration requires separate authorization.
 
 - The capture key is a separate 32-byte random AES key wrapped with Windows CurrentUser DPAPI, in the existing owner-private data directory. The owner authentication token is separate. Linux/macOS protected capture remains disabled. An administrator or hostile process executing as the same Windows user is outside this confidentiality boundary.
 - Creation is explicit, non-overwriting and not part of readback or recovery. Missing, corrupted, inaccessible or wrong-user DPAPI material causes protected access to fail closed. Do not replace the key to recover old ciphertext; the original key is required. No automated rotation or key migration is implemented. Do not delete or rename a live key to simulate rotation.
