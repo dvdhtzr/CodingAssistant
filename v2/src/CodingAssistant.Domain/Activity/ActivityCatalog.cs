@@ -34,6 +34,7 @@ public static class ActivityCatalog
         ["EngineeringRunFailed"] = (ActivityCategory.Diagnostics, "Engineering run stopped safely"),
         ["EngineeringRunInterrupted"] = (ActivityCategory.Diagnostics, "Engineering run interrupted"),
         ["EngineerAtlasInspected"] = (ActivityCategory.Engineering, "Read-only Code Atlas inspection recorded"),
+        ["ObservatoryProtectedExportAdmitted"] = (ActivityCategory.System, "Protected diagnostic export admitted; delivery not attested"),
         ["ObservatoryProtectedPurge"] = (ActivityCategory.System, "Owner purged optional Observatory diagnostics"),
         ["ObservatoryRecordingPolicyChanged"] = (ActivityCategory.System, "Owner changed protected recording consent"),
         ["ObservatoryProtectedReadAdmitted"] = (ActivityCategory.System, "Protected read admitted; delivery not attested"),

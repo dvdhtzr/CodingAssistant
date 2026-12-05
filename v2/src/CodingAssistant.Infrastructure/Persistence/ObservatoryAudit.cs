@@ -36,6 +36,18 @@ internal static class ObservatoryAudit
                 operation = captureId is null ? "MetadataList" : "CaptureDetail",
             })));
 
+    internal static ActivityEvent DiagnosticAccess(ProjectId project, string invocationId, string? captureId,
+        long revision, int count, string operation, bool export, DateTimeOffset now) =>
+        ActivityEvent.Create(project, export ? "ObservatoryProtectedExportAdmitted" : ReadKind, now, new ActivityDetails(
+            Actor: ActivityActor.HumanOwner, ReferenceType: export ? "ObservatoryProtectedExport" : "ObservatoryProtectedRead",
+            ReferenceId: invocationId, PayloadJson: JsonSerializer.Serialize(new
+            {
+                captureId,
+                revision,
+                count,
+                operation,
+            })));
+
     internal static ActivityEvent Purge(ProjectId project, long previousRevision, long revision,
         DiagnosticCleanupResult removed, DateTimeOffset now) =>
         ActivityEvent.Create(project, "ObservatoryProtectedPurge", now, new ActivityDetails(

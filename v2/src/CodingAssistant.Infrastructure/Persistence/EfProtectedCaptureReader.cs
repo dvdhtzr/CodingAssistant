@@ -11,9 +11,9 @@ namespace CodingAssistant.Infrastructure.Persistence;
 /// <summary>Qualification-only read composition. No production registration, no key creation,
 /// no plaintext cache. The same SQLite writer reservation that serializes consent changes
 /// is held through bounded delivery, so a completed revoke cannot precede delivery.</summary>
-internal sealed class EfProtectedCaptureReader(IDbContextFactory<AppDbContext> contexts,
+internal sealed partial class EfProtectedCaptureReader(IDbContextFactory<AppDbContext> contexts,
     EfObservatoryCaptureStore store, WindowsObservatoryKeyStore keys, TimeProvider clock,
-    Func<IReadOnlyList<string>> knownSecrets) : IProtectedCaptureReader
+    Func<IReadOnlyList<string>> knownSecrets) : IProtectedCaptureReader, IObservatoryDiagnosticAccess
 {
     private const int MaxList = 50;
 
@@ -60,8 +60,12 @@ internal sealed class EfProtectedCaptureReader(IDbContextFactory<AppDbContext> c
             rows.Take(MaxList).Select(ProtectedCaptureMetadata.From).ToArray(), rows.Count > MaxList), cancellation);
     }
 
-    public async Task<bool> ReadAsync(ProjectId project, string invocationId, string captureId, long revision,
-        Func<ProtectedCaptureDetail, CancellationToken, Task<bool>> deliver, CancellationToken cancellation)
+    public Task<bool> ReadAsync(ProjectId project, string invocationId, string captureId, long revision,
+        Func<ProtectedCaptureDetail, CancellationToken, Task<bool>> deliver, CancellationToken cancellation) =>
+        ReadCoreAsync(project, invocationId, captureId, revision, false, deliver, cancellation);
+
+    private async Task<bool> ReadCoreAsync(ProjectId project, string invocationId, string captureId, long revision,
+        bool export, Func<ProtectedCaptureDetail, CancellationToken, Task<bool>> deliver, CancellationToken cancellation)
     {
         if (!OperatingSystem.IsWindows() || !HexId.IsValid(project.Value) || !HexId.IsValid(invocationId) ||
             !HexId.IsValid(captureId) || revision <= 0)
@@ -69,7 +73,7 @@ internal sealed class EfProtectedCaptureReader(IDbContextFactory<AppDbContext> c
             return false;
         }
 
-        if (await AdmitAsync(project, invocationId, captureId, revision, cancellation) is null)
+        if (await AdmitAsync(project, invocationId, captureId, revision, cancellation, export) is null)
         {
             return false;
         }
@@ -130,7 +134,7 @@ internal sealed class EfProtectedCaptureReader(IDbContextFactory<AppDbContext> c
     // never a delivery without a durable receipt. Requery current scope in the second
     // transaction; for lists require the same ordered bounded set of identifiers.
     private async Task<string[]?> AdmitAsync(ProjectId project, string invocationId, string? captureId, long revision,
-        CancellationToken cancellation)
+        CancellationToken cancellation, bool export = false)
     {
         await using var db = await contexts.CreateDbContextAsync(cancellation);
         await using var transaction = await db.Database.BeginTransactionAsync(cancellation);
@@ -153,8 +157,9 @@ internal sealed class EfProtectedCaptureReader(IDbContextFactory<AppDbContext> c
             return null;
         }
 
-        db.ActivityEvents.Add(ObservatoryAudit.Read(project, invocationId, captureId, revision,
-            Math.Min(ids.Length, MaxList), clock.GetUtcNow()));
+        db.ActivityEvents.Add(export
+            ? ObservatoryAudit.DiagnosticAccess(project, invocationId, captureId, revision, 1, "CaptureExport", true, clock.GetUtcNow())
+            : ObservatoryAudit.Read(project, invocationId, captureId, revision, Math.Min(ids.Length, MaxList), clock.GetUtcNow()));
         await db.SaveChangesAsync(cancellation);
         await transaction.CommitAsync(cancellation);
         return ids;
