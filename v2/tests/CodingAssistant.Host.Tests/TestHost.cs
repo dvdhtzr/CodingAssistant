@@ -59,6 +59,8 @@ public sealed class TestHost : WebApplicationFactory<Program>
 
     public bool ObservatoryEnabled { get; init; }
 
+    public Func<ScriptedChat, ILoggerFactory, IChatClientFactory>? QualificationChatFactory { get; init; }
+
     public FixtureArchiveDownloader Archives { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -78,7 +80,8 @@ public sealed class TestHost : WebApplicationFactory<Program>
             services.AddSingleton<IJobHandler, EchoJobHandler>();
             services.AddSingleton<IJobHandler>(Blocking);
             services.AddSingleton<IModelCatalog>(new FixedCatalog(InstalledModels));
-            services.AddSingleton<IChatClientFactory>(Chat);
+            services.AddSingleton<IChatClientFactory>(provider =>
+                QualificationChatFactory?.Invoke(Chat, provider.GetRequiredService<ILoggerFactory>()) ?? Chat);
             services.AddSingleton<Application.Atlas.IGitHubArchiveDownloader>(Archives);
         });
     }
