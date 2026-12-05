@@ -1,4 +1,5 @@
 using CodingAssistant.Application.Activity;
+using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Application.Projects;
 using CodingAssistant.Domain;
@@ -53,7 +54,7 @@ public sealed class EngineeringRunHandler(
                     return JobOutcome.Success;
                 }
 
-                await ImplementAsync(projectId, runId, objective, next.WorkItemId, cancellation);
+                await ImplementAsync(projectId, runId, objective, next.WorkItemId, job.Id, cancellation);
             }
         }
         catch (OperationCanceledException)
@@ -76,7 +77,7 @@ public sealed class EngineeringRunHandler(
     }
 
     private async Task ImplementAsync(ProjectId projectId, string runId, string objective, string workItemId,
-        CancellationToken cancellation)
+        JobId jobId, CancellationToken cancellation)
     {
         var state = await ChangeAsync(projectId, runId, s => s.StartTask(workItemId, clock.GetUtcNow()), cancellation);
         var plan = state.Planning.LatestPlan!;
@@ -86,7 +87,10 @@ public sealed class EngineeringRunHandler(
             inspection => ChangeAsync(projectId, runId, s => s.RecordAtlasInspection(workItemId, inspection.Name,
                 inspection.SourceRevision, inspection.ResultCount, clock.GetUtcNow()), cancellation),
             (attempt, category) => ChangeAsync(projectId, runId, s => s.RecordOutputRejection(workItemId, attempt, category,
-                clock.GetUtcNow()), cancellation));
+                clock.GetUtcNow()), cancellation))
+        {
+            WorkBinding = new AgentWorkBinding(runId, workItemId, jobId.Value),
+        };
         var result = await engineer.ImplementAsync(request, cancellation);
         cancellation.ThrowIfCancellationRequested();
         await store.UpdateAsync(projectId, runId, (s, sequence) =>
