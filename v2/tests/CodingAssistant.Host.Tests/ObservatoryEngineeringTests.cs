@@ -2,7 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using CodingAssistant.Application.Jobs;
-using CodingAssistant.Domain.Engineering;
+using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -91,7 +91,9 @@ public sealed class ObservatoryEngineeringTests
             rounds.Select(row => row.GetProperty("attempt").GetInt32()));
         var leaseIds = traces.Where(row => row.GetProperty("payload").GetProperty("stage").GetString() == "LeaseLinked")
             .Select(row => row.GetProperty("payload").GetProperty("leaseId").GetString()).ToArray();
+        Assert.Equal(3, leaseIds.Length);
         Assert.Equal(3, leaseIds.Distinct().Count());
+        Assert.All(leaseIds, id => Assert.True(HexId.IsValid(id)));
         var writes = await context.EngineeringSourceWrites.AsNoTracking().Where(w => w.RunId == runId).ToListAsync(Token);
         var provenance = await context.EngineeringSourceProvenance.AsNoTracking().Where(p => p.RunId == runId).ToListAsync(Token);
         if (terminalRejection)
@@ -106,6 +108,7 @@ public sealed class ObservatoryEngineeringTests
             Assert.Contains("ConsultationAppended", stages);
             Assert.Contains("CorrectionAppended", stages);
             Assert.Equal(2, writes.Count);
+            Assert.Equal(2, provenance.Count);
             var proof = Assert.Single(provenance, p => p.WorkItemId == chosenTask);
             Assert.Equal(leaseIds[^1], proof.LeaseId);
             var write = Assert.Single(writes, w => w.LeaseId == proof.LeaseId);
@@ -113,6 +116,7 @@ public sealed class ObservatoryEngineeringTests
             Assert.Equal(write.Sequence, receipt.GetProperty("sequence").GetInt64());
             Assert.Equal(write.AfterSourceSha256, receipt.GetProperty("afterSourceSha256").GetString());
             Assert.Equal("PersistedNotVerified", receipt.GetProperty("status").GetString());
+            Assert.Equal(Sha256Hex.Of(ScriptedChat.AppReply).Value, receipt.GetProperty("responseSha256").GetString());
             Assert.Contains(completed.GetProperty("events").EnumerateArray(), e => e.GetProperty("kind").GetString() == "EngineerAtlasInspected");
             Assert.Contains(completed.GetProperty("events").EnumerateArray(), e => e.GetProperty("kind").GetString() == "EngineerOutputRejected");
         }
