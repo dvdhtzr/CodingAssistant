@@ -53,7 +53,13 @@ public sealed record AgentCall(
 
     /// <summary>Optional host-side selection evidence, not a model instruction.</summary>
     public AgentContextManifest? ContextManifest { get; init; }
+
+    /// <summary>Host-owned engineering work identity, not an instruction or authority receipt.</summary>
+    public AgentWorkBinding? WorkBinding { get; init; }
 }
+
+/// <summary>Exact run, assigned task and durable job associated with an initial engineering invocation.</summary>
+public sealed record AgentWorkBinding(string RunId, string WorkItemId, string JobId);
 
 /// <summary>Logical invocation and distinct round/correction attempt ordinals.</summary>
 public sealed record AgentTraceContext(string InvocationId, int Round, int Attempt);
