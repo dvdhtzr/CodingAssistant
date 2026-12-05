@@ -73,9 +73,14 @@ public sealed class AgentObservationHealth
 {
     private int _writesSuppressed;
     private int _hintsSuppressed;
+    private int _captureSuppressed;
 
     public bool WritesSuppressed => Volatile.Read(ref _writesSuppressed) != 0;
     public bool HintsSuppressed => Volatile.Read(ref _hintsSuppressed) != 0;
+
+    public bool CaptureSuppressed => Volatile.Read(ref _captureSuppressed) != 0;
+
+    public void SuppressCapture() => Interlocked.Exchange(ref _captureSuppressed, 1);
 
     public bool SuppressWrites() => Interlocked.Exchange(ref _writesSuppressed, 1) == 0;
     public bool SuppressHints() => Interlocked.Exchange(ref _hintsSuppressed, 1) == 0;
