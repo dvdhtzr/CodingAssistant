@@ -1,9 +1,11 @@
 using System.Security.Cryptography;
 using System.Text;
 using CodingAssistant.Agents.Engineering;
+using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Domain;
+using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
@@ -42,6 +44,335 @@ public sealed class SoftwareEngineerTests
 
     private static SoftwareEngineerAgent Agent(ScriptedInvoker invoker) =>
         new(new AgentPipeline(invoker, NullLogger<AgentPipeline>.Instance), new FakeInspector());
+
+    [Fact]
+    public async Task Operational_trace_correlates_consultation_correction_and_acceptance_without_content()
+    {
+        var (request, receipts) = Request(withPrior: true);
+        var runId = HexId.New();
+        var jobId = HexId.New();
+        request = request with
+        {
+            ReferenceId = EngineeringRunState.ReferenceFor(runId, request.WorkItem.Id),
+            WorkBinding = new AgentWorkBinding(runId, request.WorkItem.Id, jobId),
+        };
+        var invoker = new ScriptedInvoker(Inspect, "{\"summary\":\"private-canary\"}", Valid);
+        var activity = new TraceActivity();
+        var observer = new OperationalTrace(activity, activity, TimeProvider.System, NullLogger<OperationalTrace>.Instance);
+        var agent = new SoftwareEngineerAgent(new AgentPipeline(invoker, NullLogger<AgentPipeline>.Instance, observer),
+            new FakeInspector());
+
+        var result = await agent.ImplementAsync(request, Token);
+
+        Assert.Equal(Sha256Hex.Of(Valid).Value, result.ResponseSha256);
+        Assert.Equal(2, receipts.Count);
+        var ids = invoker.Calls.Select(c => c.Trace!).ToArray();
+        Assert.All(ids, id => Assert.Equal(ids[0].InvocationId, id.InvocationId));
+        Assert.Equal([1, 2, 3], ids.Select(id => id.Round));
+        Assert.Equal([1, 1, 2], ids.Select(id => id.Attempt));
+        var manifests = invoker.Calls.Select(call => call.ContextManifest!).ToArray();
+        Assert.Equal("AtlasConsultation", manifests[1].Categories[^1]);
+        Assert.Equal("ContractCorrection", manifests[2].Categories[^1]);
+        Assert.Equal(manifests[0].Categories.Count + 2, manifests[2].Categories.Count);
+        Assert.All(invoker.Calls, call => Assert.Equal(call.Messages.Count, call.ContextManifest!.Categories.Count));
+        Assert.All(activity.Events, e =>
+        {
+            Assert.Equal(request.ProjectId, e.ProjectId);
+            Assert.Equal(ids[0].InvocationId, e.ReferenceId);
+            Assert.DoesNotContain("private-canary", e.PayloadJson, StringComparison.Ordinal);
+            Assert.DoesNotContain("Notes", e.PayloadJson, StringComparison.Ordinal);
+            using var json = System.Text.Json.JsonDocument.Parse(e.PayloadJson);
+            var binding = json.RootElement.GetProperty("workBinding");
+            Assert.Equal(runId, binding.GetProperty("runId").GetString());
+            Assert.Equal(jobId, binding.GetProperty("jobId").GetString());
+            Assert.Equal(request.WorkItem.Id, binding.GetProperty("workItemId").GetString());
+        });
+        Assert.Equal(["InvocationStarted", "RoundStarted", "TransportReturned", "ConsultationAppended",
+            "RoundStarted", "TransportReturned", "ValidationRejected", "CorrectionAppended", "RoundStarted", "TransportReturned",
+            "CandidateAccepted"], activity.Events.Select(e =>
+                System.Text.Json.JsonDocument.Parse(e.PayloadJson).RootElement.GetProperty("stage").GetString()));
+        using var atlas = System.Text.Json.JsonDocument.Parse(activity.Events.Single(e =>
+            e.PayloadJson.Contains("ConsultationAppended", StringComparison.Ordinal)).PayloadJson);
+        var decision = atlas.RootElement.GetProperty("decision");
+        Assert.Equal("atlas.find_symbols", decision.GetProperty("tool").GetString());
+        Assert.Equal(Sha256Hex.Of("rev").Value, decision.GetProperty("sourceRevision").GetString());
+        Assert.Equal(1, decision.GetProperty("resultCount").GetInt32());
+        Assert.Equal(1, decision.GetProperty("consultationOrdinal").GetInt32());
+        Assert.Equal(2, decision.GetProperty("consultationLimit").GetInt32());
+    }
+
+    [Fact]
+    public async Task Context_manifest_matches_actual_prior_source_excerpts_without_paths_or_text()
+    {
+        var (request, _) = Request();
+        static EngineeringSourceFile File(string path, int length) =>
+            new(path, "private-purpose", new string('x', length), Sha256Hex.Of(path).Value, "t", "2026");
+
+        request = request with
+        {
+            ExistingFiles = [File("z-private.js", 50), File("a-private.js", 3000), File("index.html", 13000)],
+        };
+        var activity = new TraceActivity();
+        var observer = new OperationalTrace(activity, activity, TimeProvider.System, NullLogger<OperationalTrace>.Instance);
+        var invoker = new ScriptedInvoker(Valid);
+        var agent = new SoftwareEngineerAgent(new AgentPipeline(invoker, NullLogger<AgentPipeline>.Instance, observer),
+            new FakeInspector());
+
+        await agent.ImplementAsync(request, Token);
+
+        var call = Assert.Single(invoker.Calls);
+        var manifest = call.ContextManifest!;
+        Assert.False(manifest.LaunchPreparation);
+        Assert.Equal(12000, manifest.PerFileLimit);
+        Assert.Equal(14000, manifest.TotalBudget);
+        Assert.Equal(request.Plan.PlanSha256, manifest.PlanSha256);
+        Assert.Equal(request.Plan.SpecificationSha256, manifest.SpecificationSha256);
+        Assert.Equal(request.Plan.ArchitectureSha256, manifest.ArchitectureSha256);
+        Assert.Equal(call.Messages.Count, manifest.Categories.Count);
+        Assert.Equal([12000, 2000, 0], manifest.SourceFiles.Select(file => file.IncludedCharacters));
+        Assert.Equal(["PerFileLimit", "TotalBudget", "TotalBudget"], manifest.SourceFiles.Select(file => file.Reason));
+        var prior = call.Messages[manifest.Categories.ToList().IndexOf("PriorSource")].Text;
+        using var actual = System.Text.Json.JsonDocument.Parse(prior[prior.IndexOf('\n')..]);
+        var files = actual.RootElement.EnumerateArray().ToArray();
+        Assert.Equal(manifest.SourceFiles.Count, files.Length);
+        for (var i = 0; i < files.Length; i++)
+        {
+            Assert.Equal(files[i].GetProperty("Sha256").GetString(), manifest.SourceFiles[i].Sha256);
+            Assert.Equal(files[i].GetProperty("originalLength").GetInt32(), manifest.SourceFiles[i].OriginalCharacters);
+            Assert.Equal(files[i].GetProperty("content").GetString()!.Length, manifest.SourceFiles[i].IncludedCharacters);
+        }
+
+        var round = Assert.Single(activity.Events, e => e.PayloadJson.Contains("RoundStarted", StringComparison.Ordinal));
+        Assert.DoesNotContain("private", round.PayloadJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("index.html", round.PayloadJson, StringComparison.Ordinal);
+        Assert.DoesNotContain(new string('x', 100), round.PayloadJson, StringComparison.Ordinal);
+        Assert.True(round.PayloadJson.Length <= ActivityEvent.MaxPayloadLength);
+        using var observed = System.Text.Json.JsonDocument.Parse(round.PayloadJson);
+        Assert.Equal(3, observed.RootElement.GetProperty("contextManifest").GetProperty("sourceFiles").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task Operational_trace_failure_does_not_change_engineering_result()
+    {
+        var (request, _) = Request();
+        var activity = new TraceActivity { FailWrites = true };
+        var observer = new OperationalTrace(activity, activity, TimeProvider.System, NullLogger<OperationalTrace>.Instance);
+        var agent = new SoftwareEngineerAgent(new AgentPipeline(new ScriptedInvoker(Valid),
+            NullLogger<AgentPipeline>.Instance, observer), new FakeInspector());
+
+        var result = await agent.ImplementAsync(request, Token);
+
+        Assert.Equal(Sha256Hex.Of(Valid).Value, result.ResponseSha256);
+        Assert.Empty(activity.Events);
+    }
+
+    [Fact]
+    public async Task Operational_trace_does_not_mark_a_terminal_rejection_as_accepted()
+    {
+        var (request, _) = Request();
+        var activity = new TraceActivity();
+        var observer = new OperationalTrace(activity, activity, TimeProvider.System, NullLogger<OperationalTrace>.Instance);
+        var invoker = new ScriptedInvoker("{\"summary\":\"invalid\"}", "{\"summary\":\"invalid\"}", "{\"summary\":\"invalid\"}");
+        var agent = new SoftwareEngineerAgent(new AgentPipeline(invoker, NullLogger<AgentPipeline>.Instance, observer),
+            new FakeInspector());
+
+        var error = await Assert.ThrowsAsync<DomainException>(() => agent.ImplementAsync(request, Token));
+
+        Assert.Equal(ErrorCode.ModelOutputRejected, error.Error);
+        Assert.Contains("InvocationStopped", activity.Events[^1].PayloadJson, StringComparison.Ordinal);
+        Assert.DoesNotContain(activity.Events, e => e.PayloadJson.Contains("CandidateAccepted", StringComparison.Ordinal));
+        Assert.Equal(3, invoker.Calls.Count);
+        Assert.Equal(2, activity.Events.Count(e => e.PayloadJson.Contains("\"stage\":\"CorrectionAppended\"", StringComparison.Ordinal)));
+        using var final = System.Text.Json.JsonDocument.Parse(activity.Events[^2].PayloadJson);
+        Assert.Equal("ValidationRejected", final.RootElement.GetProperty("stage").GetString());
+        Assert.False(final.RootElement.GetProperty("decision").GetProperty("willRetry").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Disabled_observer_keeps_original_call_contract()
+    {
+        var (request, _) = Request();
+        var invoker = new ScriptedInvoker(Valid);
+
+        await Agent(invoker).ImplementAsync(request, Token);
+
+        var call = Assert.Single(invoker.Calls);
+        Assert.Null(call.Trace);
+        Assert.Null(call.ContextManifest);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Optional_storage_failure_stops_observing_only_that_invocation(bool slow)
+    {
+        var (request, receipts) = Request(withPrior: true);
+        var activity = new FaultingObservationActivity { FailWrites = true, Slow = slow };
+        var observer = new OperationalTrace(activity, activity, TimeProvider.System, NullLogger<OperationalTrace>.Instance);
+        var invoker = new ScriptedInvoker(Inspect, "{\"summary\":\"invalid\"}", Valid);
+        var agent = new SoftwareEngineerAgent(new AgentPipeline(invoker, NullLogger<AgentPipeline>.Instance, observer),
+            new FakeInspector());
+
+        var result = await agent.ImplementAsync(request, Token).WaitAsync(TimeSpan.FromSeconds(5), Token);
+
+        Assert.Equal(Sha256Hex.Of(Valid).Value, result.ResponseSha256);
+        Assert.Equal(2, receipts.Count);
+        Assert.Equal(3, invoker.Calls.Count);
+        Assert.Equal(1, activity.WriteAttempts);
+        Assert.Equal(0, activity.HintAttempts);
+        Assert.Empty(activity.Events);
+        Assert.All(invoker.Calls, call => Assert.True(call.Trace!.ObservationHealth.WritesSuppressed));
+        if (slow)
+        {
+            Assert.True(activity.WriteCancelled);
+        }
+
+        activity.FailWrites = false;
+        var next = new ScriptedInvoker(Valid);
+        var nextAgent = new SoftwareEngineerAgent(new AgentPipeline(next, NullLogger<AgentPipeline>.Instance, observer),
+            new FakeInspector());
+        var accepted = await nextAgent.ImplementAsync(request, Token);
+
+        Assert.Equal(Sha256Hex.Of(Valid).Value, accepted.ResponseSha256);
+        Assert.False(Assert.Single(next.Calls).Trace!.ObservationHealth.WritesSuppressed);
+        Assert.Equal(4, activity.Events.Count);
+        Assert.Equal(3, activity.HintAttempts);
+    }
+
+    [Fact]
+    public async Task Optional_notification_failure_does_not_suppress_durable_observations()
+    {
+        var (request, _) = Request(withPrior: true);
+        var activity = new FaultingObservationActivity { FailHints = true, Slow = true };
+        var observer = new OperationalTrace(activity, activity, TimeProvider.System, NullLogger<OperationalTrace>.Instance);
+        var invoker = new ScriptedInvoker(Inspect, "{\"summary\":\"invalid\"}", Valid);
+        var agent = new SoftwareEngineerAgent(new AgentPipeline(invoker, NullLogger<AgentPipeline>.Instance, observer),
+            new FakeInspector());
+
+        var result = await agent.ImplementAsync(request, Token).WaitAsync(TimeSpan.FromSeconds(5), Token);
+
+        Assert.Equal(Sha256Hex.Of(Valid).Value, result.ResponseSha256);
+        Assert.Equal(11, activity.Events.Count);
+        Assert.Equal(9, activity.WriteAttempts);
+        Assert.Equal(1, activity.HintAttempts);
+        Assert.True(activity.HintCancelled);
+        Assert.All(invoker.Calls, call =>
+        {
+            var trace = Assert.IsType<AgentTraceContext>(call.Trace);
+            Assert.True(trace.ObservationHealth.HintsSuppressed);
+            Assert.False(trace.ObservationHealth.WritesSuppressed);
+        });
+    }
+
+    [Fact]
+    public async Task Optional_storage_failure_cannot_turn_terminal_rejection_into_acceptance()
+    {
+        var (request, receipts) = Request();
+        var activity = new FaultingObservationActivity { FailWrites = true };
+        var observer = new OperationalTrace(activity, activity, TimeProvider.System, NullLogger<OperationalTrace>.Instance);
+        var invoker = new ScriptedInvoker("invalid", "invalid", "invalid");
+        var agent = new SoftwareEngineerAgent(new AgentPipeline(invoker, NullLogger<AgentPipeline>.Instance, observer),
+            new FakeInspector());
+
+        var error = await Assert.ThrowsAsync<DomainException>(() => agent.ImplementAsync(request, Token));
+
+        Assert.Equal(ErrorCode.ModelOutputRejected, error.Error);
+        Assert.Equal(3, invoker.Calls.Count);
+        Assert.Equal(3, receipts.Count);
+        Assert.Equal(1, activity.WriteAttempts);
+        Assert.Empty(activity.Events);
+    }
+
+    private sealed class FaultingObservationActivity : IActivityWriter, IObservatoryObservationPairWriter, IActivityNotifier
+    {
+        public bool FailWrites { get; set; }
+
+        public bool FailHints { get; init; }
+
+        public bool Slow { get; init; }
+
+        public int WriteAttempts { get; private set; }
+
+        public int HintAttempts { get; private set; }
+
+        public bool WriteCancelled { get; private set; }
+
+        public bool HintCancelled { get; private set; }
+
+        public List<ActivityEvent> Events { get; } = [];
+
+        public Task AppendAsync(ActivityEvent activity, CancellationToken cancellation) =>
+            WriteAsync([activity], cancellation);
+
+        public Task AppendPairAsync(ActivityEvent first, ActivityEvent second, CancellationToken cancellation) =>
+            WriteAsync([first, second], cancellation);
+
+        private async Task WriteAsync(ActivityEvent[] rows, CancellationToken cancellation)
+        {
+            WriteAttempts++;
+            if (FailWrites)
+            {
+                if (Slow)
+                {
+                    try
+                    {
+                        await Task.Delay(Timeout.InfiniteTimeSpan, cancellation);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        WriteCancelled = true;
+                        throw;
+                    }
+                }
+
+                throw new IOException("Synthetic private-canary storage error.");
+            }
+
+            Events.AddRange(rows);
+        }
+
+        public async Task NotifyAsync(ProjectId projectId, CancellationToken cancellation)
+        {
+            HintAttempts++;
+            if (FailHints)
+            {
+                if (Slow)
+                {
+                    try
+                    {
+                        await Task.Delay(Timeout.InfiniteTimeSpan, cancellation);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        HintCancelled = true;
+                        throw;
+                    }
+                }
+
+                throw new IOException("Synthetic private-canary notification error.");
+            }
+        }
+    }
+
+    private sealed class TraceActivity : IActivityWriter, IActivityNotifier
+    {
+        public List<ActivityEvent> Events { get; } = [];
+
+        public bool FailWrites { get; init; }
+
+        public Task AppendAsync(ActivityEvent activity, CancellationToken cancellation)
+        {
+            if (FailWrites)
+            {
+                throw new InvalidOperationException("Synthetic observation failure.");
+            }
+
+            Events.Add(activity);
+            return Task.CompletedTask;
+        }
+
+        public Task NotifyAsync(ProjectId projectId, CancellationToken cancellation) => Task.CompletedTask;
+    }
 
     [Fact]
     public void Policies_are_v1_verbatim()

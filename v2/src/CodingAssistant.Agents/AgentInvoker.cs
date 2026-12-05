@@ -1,6 +1,7 @@
 using CodingAssistant.Agents.Ollama;
 using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Inference;
+using CodingAssistant.Application.Observatory;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Inference;
@@ -15,7 +16,8 @@ namespace CodingAssistant.Agents;
 /// identity plus the call's policy as instructions, and no tools. The lease is completed when the
 /// transport returns a usable answer; validating that answer is the caller's job.
 /// </summary>
-public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients, IModelCatalog catalog) : IAgentInvoker
+public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients, IModelCatalog catalog,
+    OperationalTrace? observer = null, IProtectedRoundCapture? protectedCapture = null) : IAgentInvoker
 {
     public async Task<string> InvokeAsync(AgentCall call, CancellationToken cancellation)
     {
@@ -23,7 +25,58 @@ public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients,
         await using var session = await gate.BeginAsync(
             new InferenceRequest(call.ProjectId, call.Role, call.ReferenceId, call.SourceSha256, call.Model), cancellation);
 
+        if (observer is not null && call.Trace is { } trace)
+        {
+            await observer.RecordAsync(call, trace, OperationalTraceStage.LeaseLinked, session.Lease.Id);
+        }
+
         using var client = clients.Create(call.Model, call.Purpose);
+        if (observer is not null && call.Trace is { } providerTrace && client is OllamaChatClient ollama)
+        {
+            ollama.ObserveRound = metadata => observer.RecordProviderAsync(call, providerTrace, session.Lease.Id, metadata);
+            if (protectedCapture is not null && !providerTrace.ObservationHealth.CaptureSuppressed)
+            {
+                try
+                {
+                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+                    timeout.CancelAfter(TimeSpan.FromSeconds(1));
+                    var policy = await protectedCapture.BeginAsync(call, session.Lease.Id, timeout.Token);
+                    if (policy is null || !providerTrace.ObservationHealth.MatchCapturePolicy(policy, providerTrace.Round))
+                    {
+                        providerTrace.ObservationHealth.SuppressCapture();
+                    }
+                    else
+                    {
+                        ollama.ObserveProtectedRound = async (requestBody, responseBody, answer) =>
+                        {
+                            try
+                            {
+                                using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+                                budget.CancelAfter(TimeSpan.FromSeconds(1));
+                                if (!await protectedCapture.RecordAsync(call, session.Lease.Id, policy,
+                                    requestBody, responseBody, answer, budget.Token))
+                                {
+                                    providerTrace.ObservationHealth.SuppressCapture();
+                                }
+                                else
+                                {
+                                    providerTrace.ObservationHealth.MarkCapturedRound(providerTrace.Round, session.Lease.Id, policy);
+                                }
+                            }
+                            catch (Exception)
+                            {
+                                providerTrace.ObservationHealth.SuppressCapture();
+                            }
+                        };
+                    }
+                }
+                catch (Exception)
+                {
+                    providerTrace.ObservationHealth.SuppressCapture();
+                }
+            }
+        }
+
         var identity = AgentRoster.Get(call.Role);
         AIAgent agent = new ChatClientAgent(client,
             instructions: AgentRoster.Instructions(call.Role) + "\n" + call.Policy,

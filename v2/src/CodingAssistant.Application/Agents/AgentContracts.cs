@@ -1,5 +1,6 @@
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Discovery;
+using CodingAssistant.Domain.Observatory;
 using CodingAssistant.Domain.Primitives;
 
 namespace CodingAssistant.Application.Agents;
@@ -46,7 +47,62 @@ public sealed record AgentCall(
     string ReferenceId,
     string? SourceSha256,
     string Policy,
-    IReadOnlyList<AgentMessage> Messages);
+    IReadOnlyList<AgentMessage> Messages)
+{
+    /// <summary>Optional host-owned metadata correlation; never sent to the model.</summary>
+    public AgentTraceContext? Trace { get; init; }
+
+    /// <summary>Optional host-side selection evidence, not a model instruction.</summary>
+    public AgentContextManifest? ContextManifest { get; init; }
+
+    /// <summary>Host-owned engineering work identity, not an instruction or authority receipt.</summary>
+    public AgentWorkBinding? WorkBinding { get; init; }
+}
+
+/// <summary>Exact run, assigned task and durable job associated with an initial engineering invocation.</summary>
+public sealed record AgentWorkBinding(string RunId, string WorkItemId, string JobId);
+
+/// <summary>Logical invocation and distinct round/correction attempt ordinals.</summary>
+public sealed record AgentTraceContext(string InvocationId, int Round, int Attempt)
+{
+    // A with-expression for a subsequent round shares the original invocation's health.
+    public AgentObservationHealth ObservationHealth { get; } = new();
+}
+
+/// <summary>Invocation-local optional observation health, never an inference or source authority.</summary>
+public sealed class AgentObservationHealth
+{
+    private int _writesSuppressed;
+    private int _hintsSuppressed;
+    private int _captureSuppressed;
+    private RecordingPolicy? _capturePolicy;
+    private CapturedRound? _lastCapturedRound;
+
+    public bool WritesSuppressed => Volatile.Read(ref _writesSuppressed) != 0;
+    public bool HintsSuppressed => Volatile.Read(ref _hintsSuppressed) != 0;
+
+    public bool CaptureSuppressed => Volatile.Read(ref _captureSuppressed) != 0;
+
+    public void SuppressCapture() => Interlocked.Exchange(ref _captureSuppressed, 1);
+
+    /// <summary>First-round consent only; later opt-in must not record earlier context.</summary>
+    public bool MatchCapturePolicy(RecordingPolicy policy, int round) =>
+        round == 1
+            ? Interlocked.CompareExchange(ref _capturePolicy, policy, null) is null
+            : Volatile.Read(ref _capturePolicy) == policy;
+
+    public sealed record CapturedRound(int Round, string LeaseId, RecordingPolicy Policy);
+
+    public void MarkCapturedRound(int round, string leaseId, RecordingPolicy policy) =>
+        Volatile.Write(ref _lastCapturedRound, new CapturedRound(round, leaseId, policy));
+
+    public CapturedRound? CaptureForRound(int round) =>
+        !CaptureSuppressed && Volatile.Read(ref _lastCapturedRound) is { } captured && captured.Round == round
+            ? captured : null;
+
+    public bool SuppressWrites() => Interlocked.Exchange(ref _writesSuppressed, 1) == 0;
+    public bool SuppressHints() => Interlocked.Exchange(ref _hintsSuppressed, 1) == 0;
+}
 
 /// <summary>
 /// Sends one <see cref="AgentCall"/> through the inference gate (capacity, lease, activity) to the

@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { getJson } from '../shared/api';
-import { eventRun, leaseRun, roleState, roles, visibleEvents, type ActivityEvent, type Filters, type Project } from './observation';
+import { ApiError, getJson, projectPath } from '../shared/api';
+import { eventRun, leaseRun, observedWorkBinding, workReference, operationalTrace, providerMetadata, contextManifest, decisionReceipt, roleState, roles, sourceWriteReceipt, visibleEvents, type SourceWriteReceipt, type ActivityEvent, type Filters, type Project } from './observation';
 import { useObservations, type ObservationSnapshot } from './useObservations';
+import { RecordingPanel } from './RecordingPanel';
+import { findInvocations, implementationPointer, invocationGroups } from './debugger';
+import { historyPage, historyDetail, type HistoryPage, type HistoryDetail } from './history';
 
 const defaults: Filters = { role: '', category: '', search: '', run: '' };
 const clock = (utc: string | null) => utc ? new Date(utc).toLocaleTimeString() : 'Unavailable';
@@ -46,6 +49,10 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [selected, setSelected] = useState<ActivityEvent | null>(null);
   const [width, setWidth] = useState(2);
   const [collapsed, setCollapsed] = useState(false);
+  const [view, setView] = useState<'live' | 'debugger' | 'history' | 'recording'>('live');
+  const [historical, setHistorical] = useState<{ event: ActivityEvent; events: ActivityEvent[] } | null>(null);
+  const recordingEvent = historical?.event ?? selected;
+  const recordingInvocation = recordingEvent?.referenceType === 'ObservatoryInvocation' ? recordingEvent.referenceId ?? undefined : undefined;
   const display = frozen ?? live;
   const stale = display.status !== 'Live' || frozen !== null;
   const runIds = useMemo(() => {
@@ -70,7 +77,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const scopedLeases = filters.run ? display.leases.filter(l => leaseRun(l) === filters.run) : display.leases;
   return <>
     <div className="statusline">
-      <nav aria-label="Observatory views"><button aria-current="page">Live</button><button disabled>Debugger · AO2</button><button disabled>Workflow · AO5</button></nav>
+      <nav aria-label="Observatory views"><button aria-current={view === 'live' ? 'page' : undefined} onClick={() => setView('live')}>Live</button><button aria-current={view === 'debugger' ? 'page' : undefined} onClick={() => setView('debugger')}>Debugger</button><button aria-current={view === 'history' ? 'page' : undefined} onClick={() => { setHistorical(null); setView('history'); }}>History</button><button aria-current={view === 'recording' ? 'page' : undefined} onClick={() => setView('recording')}>Recording</button><button disabled>Workflow · AO5</button></nav>
       <span role="status" className={live.status === 'Live' ? 'live' : 'warning'}>{projectId ? live.status : 'No project selected'}</span>
       <span>Last readback: {clock(live.checkedUtc)}</span>
       <button disabled={!projectId} onClick={() => { setFrozen(frozen ? null : live); setPage(0); }}>
@@ -78,6 +85,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       </button>
       <span>{frozen ? 'Presentation frozen; engine unaffected' : 'Presentation live'}</span>
     </div>
+    {view === 'live' && <>
     <section className="agent-strip" aria-label="Six-agent status">
       {roles.map(([role, name]) => {
         const active = scopedLeases.filter(l => l.role === role && l.state === 'Active');
@@ -106,7 +114,9 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       <button onClick={() => { setFilters(defaults); setPage(0); }}>Clear filters</button>
     </div>
     {filters.run && <p className="notice">Run filter uses explicit persisted references only. Unlinked project observations are excluded.</p>}
+    </>}
     <div className={'panes width-' + width + (collapsed ? ' collapsed' : '')}>
+      {view === 'recording' ? <RecordingPanel projectId={projectId} initialInvocationId={recordingInvocation} /> : view === 'history' ? <HistoryPanel projectId={projectId} onSelect={setHistorical} /> : view === 'debugger' ? <DebuggerPanel snapshot={display} selected={selected} onSelect={event => { setSelected(event); setCollapsed(false); }} /> :
       <section className="feed" aria-label="Durable activity feed">
         <div className="panel-header"><h2>Activity</h2><span>{matches.length} matching / {display.feed.events.length} retained in view</span></div>
         <div className="pagebar">
@@ -120,35 +130,280 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           {rows.map(event => <button className={'event ' + (selected?.sequence === event.sequence ? 'chosen' : '')} key={event.sequence} onClick={() => setSelected(event)}>
             <span className="event-seq">#{event.sequence}</span><time>{clock(event.createdUtc)}</time>
             <span className="event-actor">{event.actor}{event.toActor ? ' → ' + event.toActor : ''}</span>
-            <strong>{event.label}</strong><small>{event.kind} · {event.origin}</small>
+            <strong>{operationalTrace(event)?.stage ?? event.label}</strong><small>{event.kind} · {event.origin}</small>
           </button>)}
         </div>
-      </section>
+      </section>}
       <section className="inspector" aria-label="Event inspector">
         <div className="panel-header"><h2>Inspector</h2><button onClick={() => setCollapsed(v => !v)}>{collapsed ? 'Expand' : 'Collapse'}</button></div>
         {!collapsed && <>
           <label className="resize">Inspector width <input aria-label="Inspector width" type="range" min="1" max="4" value={width} onChange={e => setWidth(Number(e.target.value))}/></label>
-          <div className="scroll">{selected ? <EventDetail event={selected} snapshot={display} /> : <p className="notice">Select a recorded activity event to inspect its persisted metadata.</p>}</div>
+          <div className="scroll">{view === 'history' ? historical ?
+            <EventDetail event={historical.event} snapshot={{ ...display, feed: { ...display.feed, events: historical.events } }} projectId={projectId} />
+            : <p className="notice">Select a persisted history observation.</p> :
+            selected ? <EventDetail event={selected} snapshot={display} projectId={projectId} /> : <p className="notice">Select a recorded activity event to inspect its persisted metadata.</p>}</div>
         </>}
       </section>
     </div>
     <footer><span>Cursor #{display.feed.cursor} · {display.feed.evicted} older events outside client window</span>
       <span>{scopedLeases.filter(l => l.state === 'Active').length} active leases observed · latest 200 lease snapshot</span>
-      <span>Local Ollama · No raw protocol or streaming in AO1</span></footer>
+      <span>Local Ollama · Operational metadata only · No streaming</span></footer>
   </>;
 }
 
-function EventDetail({ event, snapshot }: { event: ActivityEvent; snapshot: ObservationSnapshot }) {
-  const lease = event.referenceType === 'OllamaRequest' && event.referenceId ? snapshot.links.get(event.referenceId) : undefined;
+function HistoryPanel({ projectId, onSelect }: {
+  projectId: string; onSelect: (selection: { event: ActivityEvent; events: ActivityEvent[] } | null) => void;
+}) {
+  const [prefix, setPrefix] = useState('');
+  const [request, setRequest] = useState<{ prefix: string; watermark: number | null; before: number | null } | null>(null);
+  const [page, setPage] = useState<HistoryPage | null>(null);
+  const [detailRequest, setDetailRequest] = useState<{ id: string; watermark: number; after: number } | null>(null);
+  const [detail, setDetail] = useState<HistoryDetail | null>(null);
+  const [status, setStatus] = useState('Request history to begin.');
+  const [detailStatus, setDetailStatus] = useState('');
+  useEffect(() => {
+    if (!request || !projectId) return;
+    const abort = new AbortController();
+    const params = new URLSearchParams({ limit: '25' });
+    if (request.prefix) params.set('prefix', request.prefix);
+    if (request.watermark !== null) params.set('watermark', String(request.watermark));
+    if (request.before !== null) params.set('before', String(request.before));
+    getJson<unknown>(projectPath(projectId) + '/observatory/invocations?' + params, abort.signal)
+      .then(raw => {
+        if (abort.signal.aborted) return;
+        const result = historyPage(raw, request.watermark, request.before, request.prefix);
+        setPage(result);
+        setStatus(result.invocations.length ? 'Persisted history readback' : 'No matching persisted invocations');
+      })
+      .catch(() => { if (!abort.signal.aborted) setStatus('History unavailable'); });
+    return () => abort.abort();
+  }, [projectId, request]);
+  useEffect(() => {
+    if (!detailRequest || !projectId) return;
+    const abort = new AbortController();
+    const params = new URLSearchParams({ watermark: String(detailRequest.watermark), after: String(detailRequest.after), limit: '100' });
+    getJson<unknown>(projectPath(projectId) + '/observatory/invocations/' + detailRequest.id + '?' + params, abort.signal)
+      .then(raw => {
+        if (abort.signal.aborted) return;
+        const result = historyDetail(raw, detailRequest.id, detailRequest.watermark, detailRequest.after);
+        setDetail(result);
+        setDetailStatus(result.events.length ? 'Persisted observations' : 'No persisted observations in this page');
+      })
+      .catch(() => { if (!abort.signal.aborted) setDetailStatus('Invocation readback unavailable'); });
+    return () => abort.abort();
+  }, [projectId, detailRequest]);
+  const load = (next: NonNullable<typeof request>) => {
+    setPage(null); setDetail(null); setDetailRequest(null); onSelect(null);
+    setStatus('Reading history'); setDetailStatus(''); setRequest(next);
+  };
+  const inspect = (id: string, watermark: number, after = 0) => {
+    setDetail(null); onSelect(null); setDetailStatus('Reading invocation');
+    setDetailRequest({ id, watermark, after });
+  };
+  return <section className="feed" aria-label="Persistent invocation history">
+    <div className="panel-header"><h2>Persistent invocation history</h2><span>Read only</span></div>
+    <p className="notice">Independent database readback, not the live or paused client window. Results are bounded to a fixed sequence watermark; missing observations are unknown.</p>
+    <div className="pagebar">
+      <label>Invocation ID prefix <input value={prefix} maxLength={32} onChange={e => setPrefix(e.target.value)} /></label>
+      <button disabled={!projectId || !/^[a-f0-9]{0,32}$/.test(prefix)} onClick={() => load({ prefix, watermark: null, before: null })}>Read history</button>
+      <button disabled={!page || page.nextBefore === null || !request} onClick={() => {
+        if (page && request && page.nextBefore !== null) load({ prefix: request.prefix, watermark: page.watermark, before: page.nextBefore });
+      }}>Older history</button>
+    </div>
+    <div className="scroll debug-tree">
+      <p className="notice" role="status">{status}{page ? ' · Through #' + page.watermark : ''}</p>
+      {page?.invocations.map(row => <button key={row.invocationId} className={'debug-invocation ' + (detailRequest?.id === row.invocationId ? 'chosen' : '')}
+        onClick={() => inspect(row.invocationId, page.watermark)}>
+        <strong>{row.invocationId}</strong><small>#{row.firstSequence}–#{row.lastSequence} · {row.observationCount} recorded observations</small>
+      </button>)}
+      {detailRequest && <section aria-label="Persisted invocation observations">
+        <h3>{detailRequest.id}</h3><p className="notice">{detailStatus}</p>
+        {detail?.events.map(event => <button className="debug-step" key={event.sequence} onClick={() => onSelect({ event, events: detail.events })}>
+          #{event.sequence} · {operationalTrace(event)?.stage} · Round {operationalTrace(event)?.round}
+        </button>)}
+        <button disabled={!detail || detail.nextAfter === null} onClick={() => {
+          if (detail && detail.nextAfter !== null) inspect(detailRequest.id, detailRequest.watermark, detail.nextAfter);
+        }}>Next observations</button>
+        <button onClick={() => inspect(detailRequest.id, detailRequest.watermark)}>First observations</button>
+      </section>}
+    </div>
+  </section>;
+}
+
+function DebuggerPanel({ snapshot, selected, onSelect }: {
+  snapshot: ObservationSnapshot; selected: ActivityEvent | null; onSelect: (event: ActivityEvent) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [page, setPage] = useState(0);
+  const [mode, setMode] = useState<'tree' | 'chronological'>('tree');
+  const groups = useMemo(() => invocationGroups(snapshot.feed.events, snapshot.links), [snapshot.feed.events, snapshot.links]);
+  const matches = useMemo(() => findInvocations(groups, query), [groups, query]);
+  const limit = 25;
+  const maxPage = Math.max(0, Math.ceil(matches.length / limit) - 1);
+  const currentPage = Math.min(page, maxPage);
+  const shown = matches.slice(currentPage * limit, (currentPage + 1) * limit);
+  const [focusId, setFocusId] = useState<string | null>(null);
+  const chosenId = focusId ?? (selected && operationalTrace(selected) ? selected.referenceId : null);
+  const focus = shown.find(group => group.id === chosenId) ?? shown[0];
+  const stepButton = (event: ActivityEvent) => {
+    const trace = operationalTrace(event)!;
+    return <button className={'debug-step ' + (selected?.sequence === event.sequence ? 'chosen' : '')}
+      key={event.sequence} onClick={() => onSelect(event)}>
+      <span>#{event.sequence} · {trace.stage}</span><small>Attempt {trace.attempt} · {clock(event.createdUtc)}</small>
+    </button>;
+  };
+  return <section className="feed" aria-label="Agent debugger">
+    <div className="panel-header"><h2>Agent Debugger</h2><span>{matches.length} observed invocations</span></div>
+    <p className="notice">Current retained activity window only. Missing or evicted evidence is unknown. No protected content.</p>
+    <div className="pagebar">
+      <label>Search invocations <input value={query} onChange={e => { setQuery(e.target.value); setPage(0); setFocusId(null); }}
+        placeholder="Invocation, work, job, model, stage or lease" /></label>
+      <button aria-pressed={mode === 'tree'} onClick={() => setMode('tree')}>Invocation tree</button>
+      <button aria-pressed={mode === 'chronological'} onClick={() => setMode('chronological')}>Chronological</button>
+    </div>
+    <div className="pagebar">
+      <button disabled={currentPage === 0} onClick={() => setPage(n => Math.max(0, n - 1))}>Newer invocations</button>
+      <span>Page {currentPage + 1} / {maxPage + 1}</span>
+      <button disabled={currentPage === maxPage} onClick={() => setPage(n => n + 1)}>Older invocations</button>
+    </div>
+    <div className="scroll debug-tree">
+      {!shown.length && <p className="notice">No matching invocation observations in this window.</p>}
+      {shown.map(group => <div className="debug-group" key={group.id}>
+        <button className={'debug-invocation ' + (focus?.id === group.id ? 'chosen' : '')}
+          aria-expanded={focus?.id === group.id} onClick={() => { setFocusId(group.id); onSelect(group.steps[0].event); }}>
+          <strong>{group.id}</strong><span>{group.workReference ?? 'Work reference unavailable or conflicting'}</span>
+          {group.jobId && <small>Job {group.jobId}</small>}
+          <small>{group.outcome} · {group.steps.length} observed steps · #{group.firstSequence}–#{group.lastSequence}</small>
+        </button>
+        {focus?.id === group.id && (mode === 'tree' ? group.rounds.map(round => <details key={round.round} open>
+          <summary>{round.round === 0 ? 'Invocation lifecycle' : 'Round ' + round.round} · {round.steps.length} observations</summary>
+          {round.steps.map(step => stepButton(step.event))}
+        </details>) : group.steps.map(step => stepButton(step.event)))}
+      </div>)}
+    </div>
+  </section>;
+}
+
+function EventDetail({ event, snapshot, projectId }: { event: ActivityEvent; snapshot: ObservationSnapshot; projectId: string }) {
+  const trace = operationalTrace(event);
+  const provider = providerMetadata(event);
+  const context = contextManifest(event);
+  const decision = decisionReceipt(event);
+  const leaseId = trace?.leaseId ?? (event.referenceType === 'OllamaRequest' ? event.referenceId : null);
+  const lease = leaseId ? snapshot.links.get(leaseId) : undefined;
+  const related = trace ? snapshot.feed.events.filter(e => e.referenceId === event.referenceId && operationalTrace(e)) : [];
+  const binding = observedWorkBinding(event);
+  const group = trace ? invocationGroups(related.some(e => e.sequence === event.sequence) ? related : [...related, event], snapshot.links)[0] : undefined;
+  const consistent = binding && group && group.workReference === workReference(binding) && group.jobId === binding.jobId ? binding : null;
+  const roundLinks = trace ? related.map(operationalTrace).filter(f => f?.stage === 'LeaseLinked' && f.round === trace.round && f.leaseId) : [];
+  const receiptLease = event.actor === 'SoftwareEngineer' && /^[a-f0-9]{32}$/.test(leaseId ?? '') ? leaseId
+    : roundLinks.length === 1 ? roundLinks[0]?.leaseId : null;
   const fields = [
     ['Sequence', String(event.sequence)], ['Kind', event.kind], ['Category', event.category],
     ['Origin', event.origin], ['Actor', event.actor], ['Recipient', event.toActor],
     ['Created UTC', event.createdUtc], ['Reference type', event.referenceType], ['Reference ID', event.referenceId],
     ['Reference sequence', event.referenceSequence == null ? null : String(event.referenceSequence)],
-    ['Explicit run ID', eventRun(event, snapshot.links)], ['Model', event.model], ['Source SHA-256', event.sourceSha256],
+    ['Explicit run ID', trace ? consistent?.runId ?? null : eventRun(event, snapshot.links)],
+    ...(trace ? [['Assigned work item', consistent?.workItemId ?? null],
+      ['Durable job ID', consistent?.jobId ?? null],
+      ['Observed work reference', group?.workReference]] : []),
+    ['Model', event.model], ['Source SHA-256', event.sourceSha256],
     ['Lease state (at readback)', lease?.state], ['Lease work reference', lease?.referenceId],
     ['Lease started UTC', lease?.startedUtc], ['Lease finished UTC', lease?.finishedUtc],
+    ...(trace ? [['Invocation ID', event.referenceId], ['Observed stage', trace.stage],
+      ['Model round', String(trace.round)], ['Correction attempt', String(trace.attempt)],
+      ['Linked lease ID', trace.leaseId], ['Host message count', trace.hostMessageCount == null ? null : String(trace.hostMessageCount)]] : []),
   ];
   return <div className="details"><h3>{event.label}</h3><dl>{fields.map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value ?? 'Unavailable'}</dd></div>)}</dl>
+    {trace && implementationPointer(trace.stage) && <section aria-label="Implementation reference">
+      <h3>Current implementation reference</h3>
+      <p className="notice">{implementationPointer(trace.stage)}</p>
+      <p className="notice">Current code reference only; running build revision is not established.</p>
+    </section>}
+    {trace && <><h3>Retained invocation observations</h3>
+      <p className="notice">Only recorded stages in the current inspected event window or history page. Missing stages are unknown; this is not a complete trace or a commit receipt.</p>
+      <ol>{related.slice(-100).map(e => {
+        const fact = operationalTrace(e)!;
+        return <li key={e.sequence}>#{e.sequence} · Round {fact.round} · Attempt {fact.attempt} · {fact.stage}</li>;
+      })}</ol>
+      {related.length > 100 && <p>Showing the latest 100 invocation observations.</p>}</>}
+    {decision && <section aria-label="Structured decision receipt">
+      <h3>Host decision</h3>
+      <dl>{[
+        ['Decision phase', decision.phase], ['Decision outcome', decision.outcome], ['Error code', decision.code],
+        ['Rejection category', decision.category], ['Atlas operation', decision.tool],
+        ['Atlas source revision', decision.sourceRevision], ['Atlas result count', decision.resultCount],
+        ['Consultation ordinal', decision.consultationOrdinal], ['Consultation limit', decision.consultationLimit],
+        ['Retry disposition', decision.willRetry === null ? null : decision.willRetry ? 'Correction appended or another attempt permitted' : 'No retry'],
+      ].map(([name, value]) => <div key={String(name)}><dt>{name}</dt><dd>{value == null ? 'Unavailable / not applicable' : String(value)}</dd></div>)}</dl>
+      <p className="notice">Host decision evidence only. Atlas arguments/results and rejected response text are not captured. Acceptance is not source persistence or verification.</p>
+    </section>}
+    {context && <section aria-label="Semantic context manifest">
+      <h3>Host context selection</h3>
+      <p className="notice">Ordered host message categories before framework serialization. Source hashes identify saved files; paths and content are not captured. Character counts are not token counts.</p>
+      <ol>{context.categories.map((category, i) => <li key={i}>{category}</li>)}</ol>
+      <dl>{[
+        ['Plan SHA-256', context.planSha256], ['Specification SHA-256', context.specificationSha256],
+        ['Architecture SHA-256', context.architectureSha256], ['Selection profile', context.launchPreparation ? 'Launch preparation' : 'Standard implementation'],
+      ].map(([name, value]) => <div key={String(name)}><dt>{name}</dt><dd>{String(value)}</dd></div>)}</dl>
+      <p>Source budget: {context.totalBudget} characters total · {context.perFileLimit} per file</p>
+      <ol>{context.sourceFiles.map((file, i) => <li key={i}>
+        {file.includedCharacters === file.originalCharacters ? 'Included' : file.includedCharacters === 0 ? 'Content omitted' : 'Truncated'}
+        {' · ' + file.includedCharacters + ' / ' + file.originalCharacters + ' characters · ' + file.reason}
+        <p>{file.sha256}</p></li>)}</ol>
+      {context.sourceFiles.length === 0 && <p>No prior source files supplied.</p>}
+    </section>}
+    {provider && <section aria-label="Local provider metadata">
+      <h3>Actual prepared Ollama request</h3>
+      <p className="notice">Metadata from the serialized conversation. Delivery is unknown for a failed or cancelled request. Character counts are not token counts.</p>
+      <ol>{provider.messages.map((message, index) => <li key={index}>{message.role} · {message.characters} characters</li>)}</ol>
+      <dl>{[
+        ['Request bytes (UTF-8)', String(provider.requestBytes)], ['Transport outcome', provider.outcome],
+        ['HTTP status', provider.httpStatus], ['done', provider.completion?.done],
+        ['done_reason', provider.completion?.doneReason], ['prompt_eval_count', provider.completion?.promptEvalCount],
+        ['eval_count', provider.completion?.evalCount], ['total_duration (ns)', provider.completion?.totalDuration],
+        ['load_duration (ns)', provider.completion?.loadDuration], ['prompt_eval_duration (ns)', provider.completion?.promptEvalDuration],
+        ['eval_duration (ns)', provider.completion?.evalDuration],
+      ].map(([name, value]) => <div key={String(name)}><dt>{name}</dt><dd>{value == null ? 'Unavailable' : String(value)}</dd></div>)}</dl>
+      <p className="notice">Provider-reported metadata; unknown stop reasons are classified as other. Transport outcome is not contract validation.</p>
+    </section>}
+    {receiptLease && <SourceReceipt key={projectId + ':' + receiptLease} projectId={projectId} leaseId={receiptLease} />}
     <p className="notice">Transport acceptance is not contract validation, source persistence or independent verification. Raw payload and protected content are not displayed.</p></div>;
+}
+
+function SourceReceipt({ projectId, leaseId }: { projectId: string; leaseId: string }) {
+  const [request, setRequest] = useState(0);
+  const [receipt, setReceipt] = useState<SourceWriteReceipt | null>(null);
+  const [status, setStatus] = useState('Not requested');
+  useEffect(() => {
+    if (!request) return;
+    const abort = new AbortController();
+    setReceipt(null);
+    setStatus('Reading current persisted evidence');
+    getJson<unknown>(projectPath(projectId) + '/observatory/source-writes/' + leaseId, abort.signal)
+      .then(value => {
+        if (abort.signal.aborted) return;
+        const parsed = sourceWriteReceipt(value, leaseId);
+        setReceipt(parsed);
+        setStatus(parsed ? 'Persisted source · not verified' : 'Invalid or unavailable receipt');
+      })
+      .catch(error => {
+        if (!abort.signal.aborted) setStatus(error instanceof ApiError && error.status === 404
+          ? 'No matching persisted provenance available at readback' : 'Source receipt readback unavailable');
+      });
+    return () => abort.abort();
+  }, [projectId, leaseId, request]);
+  return <section aria-label="Source persistence receipt">
+    <h3>Authoritative source persistence</h3>
+    <p className="notice">Explicit current database readback; independent of the frozen activity snapshot. Missing evidence is not proof of rejection or a successful save.</p>
+    <button onClick={() => setRequest(n => n + 1)}>Read persisted source receipt</button>
+    <p>{status}</p>
+    {receipt && <dl>{[
+      ['Source write sequence', String(receipt.sequence)], ['Receipt run ID', receipt.runId],
+      ['Work item ID', receipt.workItemId], ['Receipt lease ID', receipt.leaseId],
+      ['Approved plan SHA-256', receipt.planSha256], ['Before source SHA-256', receipt.beforeSourceSha256],
+      ['After source SHA-256', receipt.afterSourceSha256], ['Changes SHA-256', receipt.changesSha256],
+      ['Model digest', receipt.modelDigest], ['Response SHA-256', receipt.responseSha256],
+    ].map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>}
+  </section>;
 }

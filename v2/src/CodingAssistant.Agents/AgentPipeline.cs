@@ -1,5 +1,8 @@
 using CodingAssistant.Application.Agents;
+using CodingAssistant.Application.Engineering;
+using CodingAssistant.Application.Observatory;
 using CodingAssistant.Domain;
+using CodingAssistant.Domain.Agents;
 using Microsoft.Extensions.Logging;
 
 namespace CodingAssistant.Agents;
@@ -15,13 +18,21 @@ public abstract record AgentVerdict<T>
     public sealed record Accept(T Value) : AgentVerdict<T>;
 
     /// <summary>Ask again with this correction appended as a user message (never the rejected text).</summary>
-    public sealed record Retry(string Correction) : AgentVerdict<T>;
+    public sealed record Retry(string Correction) : AgentVerdict<T>
+    {
+        public string? RejectionCategory { get; init; }
+    }
 
     /// <summary>
     /// The model asked the host for read-only information; continue with this host result appended. A
     /// consultation does not use a correction attempt but is capped by <see cref="AgentContract{T}.MaxConsultations"/>.
     /// </summary>
-    public sealed record Consult(string HostResult) : AgentVerdict<T>;
+    public sealed record Consult(string HostResult) : AgentVerdict<T>
+    {
+        public AtlasInspection? Inspection { get; init; }
+
+        internal string? ActualResultJson { get; init; }
+    }
 }
 
 /// <summary>
@@ -47,56 +58,171 @@ public sealed record AgentContract<T>(
 /// Rejected text is never persisted or fed back. Running out of attempts is
 /// <see cref="ErrorCode.ModelOutputRejected"/>.
 /// </summary>
-public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPipeline> logger)
+public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPipeline> logger,
+    OperationalTrace? observer = null, IProtectedRoundCapture? protectedCapture = null)
 {
     private static readonly HashSet<ErrorCode> RetryableTransport =
         [ErrorCode.ModelOutputRejected, ErrorCode.ModelOutputTruncated, ErrorCode.ModelThinkingOnly];
 
+    internal bool ObservesInitialEngineer => observer is not null;
+
     public async Task<T> RunAsync<T>(AgentContract<T> contract, AgentCall call, CancellationToken cancellation)
     {
+        // Only initial-generation SE is in AO2's first operational slice. Draft and repair
+        // pipelines, and every other role, retain their existing behavior.
+        AgentTraceContext? trace = observer is not null && call.Role == AgentRole.SoftwareEngineer &&
+            call.Purpose == AgentPurpose.SoftwareEngineer && contract.Name == "software-engineer.implement"
+            ? new AgentTraceContext(Guid.NewGuid().ToString("N"), 0, 0)
+            : null;
         var messages = call.Messages.ToList();
         var consultations = 0;
-        for (var attempt = 1; attempt <= contract.MaxAttempts; attempt++)
+        var manifest = trace is null ? null : call.ContextManifest;
+        void AppendCategory(string category)
         {
-            string text;
-            try
+            if (manifest is not null)
             {
-                text = await invoker.InvokeAsync(call with { Messages = [.. messages] }, cancellation);
-            }
-            catch (DomainException rejected) when (RetryableTransport.Contains(rejected.Error))
-            {
-                LogRejected(contract.Name, attempt, "transport", rejected.Error.Code);
-                var recovery = await contract.OnTransportRejection(rejected.Error, attempt);
-                if (recovery is null || attempt == contract.MaxAttempts)
-                {
-                    throw;
-                }
-
-                messages.Add(new AgentMessage(AgentSpeaker.User, recovery));
-                continue;
-            }
-
-            switch (await contract.Evaluate(text, attempt))
-            {
-                case AgentVerdict<T>.Accept accepted:
-                    return accepted.Value;
-                case AgentVerdict<T>.Retry retry:
-                    LogRejected(contract.Name, attempt, "validation", ErrorCode.ModelOutputRejected.Code);
-                    messages.Add(new AgentMessage(AgentSpeaker.User, retry.Correction));
-                    break;
-                case AgentVerdict<T>.Consult consult:
-                    if (++consultations > contract.MaxConsultations)
-                    {
-                        throw new DomainException(ErrorCode.AtlasToolLimit);
-                    }
-
-                    messages.Add(new AgentMessage(AgentSpeaker.User, consult.HostResult));
-                    attempt--; // A consultation is not a failed attempt.
-                    break;
+                manifest = manifest with { Categories = [.. manifest.Categories, category] };
             }
         }
 
-        throw new DomainException(ErrorCode.ModelOutputRejected);
+        Task RecordAsync(OperationalTraceStage stage) => trace is null || observer is null
+            ? Task.CompletedTask
+            : observer.RecordAsync(call, trace, stage);
+
+        Task RecordDecisionAsync(OperationalTraceStage stage, OperationalDecision decision) => trace is null || observer is null
+            ? Task.CompletedTask
+            : observer.RecordDecisionAsync(call, trace, stage, decision);
+
+        if (contract.MaxAttempts < 1)
+        {
+            await RecordAsync(OperationalTraceStage.InvocationStarted);
+        }
+
+        try
+        {
+            for (var attempt = 1; attempt <= contract.MaxAttempts; attempt++)
+            {
+                if (trace is not null)
+                {
+                    trace = trace with { Round = trace.Round + 1, Attempt = attempt };
+                }
+
+                var roundCall = call with { Messages = [.. messages], Trace = trace, ContextManifest = manifest };
+                if (trace is not null && observer is not null)
+                {
+                    if (trace.Round == 1)
+                    {
+                        await observer.RecordInitialRoundAsync(call, roundCall, trace);
+                    }
+                    else
+                    {
+                        await observer.RecordAsync(roundCall, trace, OperationalTraceStage.RoundStarted);
+                    }
+                }
+
+                string text;
+                try
+                {
+                    text = await invoker.InvokeAsync(roundCall, cancellation);
+                    await RecordAsync(OperationalTraceStage.TransportReturned);
+                }
+                catch (DomainException rejected) when (RetryableTransport.Contains(rejected.Error))
+                {
+                    await RecordDecisionAsync(OperationalTraceStage.TransportRejected,
+                        OperationalDecision.Transport(rejected.Error, attempt == contract.MaxAttempts ? false : null));
+                    LogRejected(contract.Name, attempt, "transport", rejected.Error.Code);
+                    var recovery = await contract.OnTransportRejection(rejected.Error, attempt);
+                    if (recovery is null || attempt == contract.MaxAttempts)
+                    {
+                        throw;
+                    }
+
+                    messages.Add(new AgentMessage(AgentSpeaker.User, recovery));
+                    AppendCategory("TransportCorrection");
+                    await RecordDecisionAsync(OperationalTraceStage.CorrectionAppended,
+                        new OperationalDecision("Transport", "CorrectionAppended", WillRetry: true));
+                    continue;
+                }
+
+                switch (await contract.Evaluate(text, attempt))
+                {
+                    case AgentVerdict<T>.Accept accepted:
+                        await RecordDecisionAsync(OperationalTraceStage.CandidateAccepted,
+                            new OperationalDecision("Validation", "Accepted"));
+                        return accepted.Value;
+                    case AgentVerdict<T>.Retry retry:
+                        LogRejected(contract.Name, attempt, "validation", ErrorCode.ModelOutputRejected.Code);
+                        var willRetry = attempt < contract.MaxAttempts;
+                        var rejection = OperationalDecision.Rejected("Validation", retry.RejectionCategory, willRetry);
+                        if (willRetry)
+                        {
+                            messages.Add(new AgentMessage(AgentSpeaker.User, retry.Correction));
+                            AppendCategory("ContractCorrection");
+                            if (trace is not null && observer is not null)
+                            {
+                                await observer.RecordValidationCorrectionAsync(call, trace, rejection);
+                            }
+                        }
+                        else
+                        {
+                            await RecordDecisionAsync(OperationalTraceStage.ValidationRejected, rejection);
+                        }
+
+                        break;
+                    case AgentVerdict<T>.Consult consult:
+                        if (++consultations > contract.MaxConsultations)
+                        {
+                            throw new DomainException(ErrorCode.AtlasToolLimit);
+                        }
+
+                        messages.Add(new AgentMessage(AgentSpeaker.User, consult.HostResult));
+                        AppendCategory("AtlasConsultation");
+                        await RecordDecisionAsync(OperationalTraceStage.ConsultationAppended,
+                            OperationalDecision.Consulted(consult.Inspection, consultations, contract.MaxConsultations));
+                        if (protectedCapture is not null && trace is not null &&
+                            trace.ObservationHealth.CaptureForRound(trace.Round) is { } captured &&
+                            consult.Inspection is { } inspection && consult.ActualResultJson is { } resultJson)
+                        {
+                            try
+                            {
+                                using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+                                budget.CancelAfter(TimeSpan.FromSeconds(1));
+                                if (!await protectedCapture.RecordConsultationAsync(roundCall, captured.LeaseId, captured.Policy,
+                                    consultations, inspection, text, resultJson, budget.Token))
+                                {
+                                    trace.ObservationHealth.SuppressCapture();
+                                }
+                            }
+                            catch (Exception)
+                            {
+                                trace.ObservationHealth.SuppressCapture();
+                            }
+                        }
+
+                        attempt--; // A consultation is not a failed attempt.
+                        break;
+                }
+            }
+
+            throw new DomainException(ErrorCode.ModelOutputRejected);
+        }
+        catch (OperationCanceledException)
+        {
+            await RecordAsync(OperationalTraceStage.InvocationCancelled);
+            throw;
+        }
+        catch (DomainException stopped)
+        {
+            await RecordDecisionAsync(OperationalTraceStage.InvocationStopped,
+                new OperationalDecision("Invocation", "Stopped", OperationalDecision.SafeCode(stopped.Error)));
+            throw;
+        }
+        catch
+        {
+            await RecordDecisionAsync(OperationalTraceStage.InvocationStopped,
+                new OperationalDecision("Invocation", "Stopped", "OTHER"));
+            throw;
+        }
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Agent contract {Contract} attempt {Attempt} rejected in {Phase}: {Code}")]

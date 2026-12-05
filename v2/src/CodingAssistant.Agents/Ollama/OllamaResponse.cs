@@ -96,10 +96,12 @@ public static class OllamaResponse
             }
 
             var done = root.TryGetProperty("done_reason", out var reason) && reason.ValueKind == JsonValueKind.String
-                ? reason.GetString()
+                ? OllamaCompletionMetadata.SafeReason(reason.GetString())
                 : "missing";
-            var prompt = root.TryGetProperty("prompt_eval_count", out var p) && p.TryGetInt32(out var pc) ? pc : 0;
-            var generated = root.TryGetProperty("eval_count", out var e) && e.TryGetInt32(out var ec) ? ec : 0;
+            var prompt = root.TryGetProperty("prompt_eval_count", out var p) && p.ValueKind == JsonValueKind.Number &&
+                p.TryGetInt32(out var pc) ? pc : 0;
+            var generated = root.TryGetProperty("eval_count", out var e) && e.ValueKind == JsonValueKind.Number &&
+                e.TryGetInt32(out var ec) ? ec : 0;
             var chars = 0;
             var hasThinking = false;
             if (root.TryGetProperty("message", out var message) && message.ValueKind == JsonValueKind.Object)

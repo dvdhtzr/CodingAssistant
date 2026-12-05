@@ -1,3 +1,4 @@
+using CodingAssistant.Application.Agents;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Planning;
@@ -27,7 +28,10 @@ public sealed record SoftwareEngineerRequest(
     IReadOnlyList<EngineeringSourceFile> ExistingFiles,
     string ReferenceId,
     Func<AtlasInspection, Task> OnAtlasInspection,
-    Func<int, string, Task> OnOutputRejected);
+    Func<int, string, Task> OnOutputRejected)
+{
+    public AgentWorkBinding? WorkBinding { get; init; }
+}
 
 /// <summary>An accepted change set and the SHA-256 of the exact response text it came from (for provenance).</summary>
 public sealed record EngineeringResult(EngineeringChangeSet Changes, string ResponseSha256);

@@ -1,3 +1,4 @@
+using CodingAssistant.Application.Observatory;
 using CodingAssistant.Host.Activity;
 using CodingAssistant.Host.Composition;
 using CodingAssistant.Host.Configuration;
@@ -47,6 +48,22 @@ api.MapPlanningEndpoints();
 api.MapDelegationEndpoints();
 api.MapWorkPlanEndpoints();
 api.MapEngineeringEndpoints();
+if (options.ObservatoryEnabled)
+{
+    api.MapObservatorySourceWrites();
+    api.MapObservatoryHistory();
+    api.MapObservatoryRecording();
+    // Only an isolated qualification fixture registers this service. No configuration switch.
+    if (app.Services.GetService<IProtectedCaptureReader>() is not null)
+    {
+        api.MapObservatoryProtectedCaptures();
+        if (app.Services.GetService<IRecordingPolicyControl>() is not null)
+        {
+            api.MapObservatoryPolicyControl();
+        }
+    }
+}
+
 api.MapLeadReviewEndpoints();
 api.MapQaReviewEndpoints();
 api.MapRepairProposalEndpoints();

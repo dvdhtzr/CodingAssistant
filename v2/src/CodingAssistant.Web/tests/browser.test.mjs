@@ -12,6 +12,8 @@ const root = fileURLToPath(new URL('../../CodingAssistant.Host/wwwroot/observato
 const project = 'a'.repeat(32);
 const other = 'b'.repeat(32);
 const run = 'c'.repeat(32);
+const receiptLease = 'd'.repeat(32);
+const invocation = 'e'.repeat(32);
 const makeEvent = (sequence, kind, actor, label) => ({
   sequence, kind, actor, label, category: 'Engineering', origin: 'HostObservation',
   toActor: null, referenceType: 'EngineeringRun', referenceId: run, referenceSequence: null,
@@ -43,6 +45,16 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
     const requests = [];
     const unexpected = [];
     let readbacks = 0;
+    let qualifiedReadback = false;
+    let revokedReadback = false;
+    let policyControls = false;
+    let policyRevision = 1;
+    let policyLevel = 'Detailed';
+    let policyWrites = 0;
+    const capture = { captureId: '1'.repeat(32), invocationId: invocation, round: 1, consultationOrdinal: null,
+      policyRevision: 1, level: 'Detailed', classification: 'Response', createdUtc: new Date(Date.now() - 1000).toISOString(),
+      expiresUtc: new Date(Date.now() + 3600_000).toISOString(), redacted: false, truncated: false, plaintextBytes: 96 };
+    const protectedText = '<img src=x onerror=window.protectedExecuted=true>';
     await page.route('**/api/**', async route => {
       const request = route.request();
       const url = new URL(request.url());
@@ -52,6 +64,51 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
       if (path === '/api/local-session') return json({ sessionToken: 'a'.repeat(64), lifetimeSeconds: 3600 });
       if (path.startsWith('/api/activity-hub')) return route.fulfill({ status: 503 });
       if (path === '/api/projects' && url.searchParams.get('limit') === '100') return json([{ id: project, title: 'TEST FIXTURE — project A' }, { id: other, title: 'TEST FIXTURE — project B' }]);
+      if (path === '/api/projects/' + project + '/observatory/source-writes/' + receiptLease) {
+        const hash = 'f'.repeat(64);
+        return json({ sequence: 42, runId: run, workItemId: 'notes-page', leaseId: receiptLease,
+          planSha256: hash, beforeSourceSha256: hash, afterSourceSha256: hash, changesSha256: hash,
+          modelDigest: hash, responseSha256: hash, status: 'PersistedNotVerified', content: 'private-canary' });
+      }
+      if (path === '/api/projects/' + project + '/observatory/recording') {
+        if (request.method() === 'PUT') {
+          assert.equal(policyControls, true);
+          assert.equal(request.headers()['x-codingassistant-client'], 'observatory-recording');
+          assert.equal(request.headers().authorization, 'Bearer ' + 'a'.repeat(64));
+          const body = request.postDataJSON();
+          assert.deepEqual(body, { level: 'Operational', expectedRevision: 1, confirmation: 'RECORD ' + project + ' 1 Operational' });
+          policyWrites++;
+          policyRevision++;
+          policyLevel = body.level;
+        } else assert.equal(request.method(), 'GET');
+        if (qualifiedReadback) return json({ projectId: project, revision: policyRevision, level: policyLevel,
+          protectedCaptureQualified: true, protectedCaptureAvailable: policyLevel !== 'Operational',
+          policyControlAvailable: policyControls, reason: policyLevel === 'Operational' ? 'NoCurrentConsent' : 'QualificationOnly' });
+        return json({ projectId: project, revision: 0, level: 'Operational',
+          protectedCaptureQualified: false, protectedCaptureAvailable: false, reason: 'SecurityQualificationPending' });
+      }
+      const capturePath = '/api/projects/' + project + '/observatory/invocations/' + invocation + '/captures';
+      if (path === capturePath || path === capturePath + '/' + capture.captureId) {
+        assert.equal(request.method(), 'GET');
+        assert.equal(url.searchParams.get('revision'), '1');
+        assert.equal(request.headers().authorization, 'Bearer ' + 'a'.repeat(64));
+        if (!qualifiedReadback || revokedReadback) return route.fulfill({ status: 404 });
+        return path === capturePath ? json({ projectId: project, invocationId: invocation, policyRevision: 1, captures: [capture], hasMore: false }) :
+          json({ projectId: project, capture, content: { segments: [protectedText] } });
+      }
+      if (path === '/api/projects/' + project + '/observatory/invocations') {
+        const old = 'f'.repeat(32);
+        return json({ watermark: 16, invocations: [{ invocationId: old, firstSequence: 1, lastSequence: 1, observationCount: 1 }], nextBefore: null });
+      }
+      if (path === '/api/projects/' + project + '/observatory/invocations/' + 'f'.repeat(32)) {
+        return json({ watermark: 16, events: [{ ...makeEvent(1, 'ObservatoryInvocationObserved', 'SoftwareEngineer', 'TEST FIXTURE historic event'),
+          referenceType: 'ObservatoryInvocation', referenceId: 'f'.repeat(32),
+          payload: { schemaVersion: 1, stage: 'InvocationStopped', round: 1, attempt: 1, leaseId: null, hostMessageCount: null,
+            workBinding: { runId: run, workItemId: 'notes-page', jobId: '9'.repeat(32) },
+            decision: { phase: 'Invocation', outcome: 'Stopped', code: 'MODEL_OUTPUT_REJECTED', category: null,
+              tool: null, sourceRevision: null, resultCount: null, consultationOrdinal: null, consultationLimit: null,
+              willRetry: null, response: 'private-canary' } } }], nextAfter: null });
+      }
       const match = /^\/api\/projects\/([a-f0-9]{32})\/(activity|inference-leases|agent-models)$/.exec(path);
       if (!match) { unexpected.push(path); return route.fulfill({ status: 404 }); }
       if (match[2] === 'activity') {
@@ -100,8 +157,142 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
     await projectSelect.selectOption(project);
     await page.getByRole('button', { name: /#13/ }).waitFor();
     assert.equal(await page.locator('.event').count(), 3);
+    events = [...events, { ...makeEvent(14, 'ObservatoryInvocationObserved', 'SoftwareEngineer', 'TEST FIXTURE lease link'),
+      referenceType: 'ObservatoryInvocation', referenceId: invocation,
+      payload: { schemaVersion: 1, stage: 'LeaseLinked', round: 1, attempt: 1, leaseId: receiptLease, hostMessageCount: null } }];
+    await page.getByRole('button', { name: /#14/ }).waitFor();
+    await page.getByRole('button', { name: /#14/ }).click();
+    const receiptPath = '/api/projects/' + project + '/observatory/source-writes/' + receiptLease;
+    assert.ok(!requests.some(([, path]) => path === receiptPath), 'receipt readback is explicit');
+    await page.getByRole('button', { name: 'Read persisted source receipt' }).click();
+    const receipt = page.getByRole('region', { name: 'Source persistence receipt' });
+    await receipt.getByText('Persisted source · not verified', { exact: true }).waitFor();
+    assert.equal(await receipt.locator('dl > div').filter({ has: page.getByText('Receipt lease ID', { exact: true }) }).locator('dd').textContent(), receiptLease);
+    assert.equal(await receipt.getByText('private-canary').count(), 0);
+    assert.equal(requests.filter(([method, path]) => method === 'GET' && path === receiptPath).length, 1);
+    events = [...events, { ...makeEvent(15, 'ObservatoryInvocationObserved', 'SoftwareEngineer', 'TEST FIXTURE provider metadata'),
+      referenceType: 'ObservatoryInvocation', referenceId: invocation,
+      payload: { schemaVersion: 1, stage: 'ProviderObserved', round: 1, attempt: 1, leaseId: receiptLease, hostMessageCount: null,
+        provider: { messages: [{ role: 'system', characters: 12, content: 'private-canary' }, { role: 'user', characters: 5 }],
+          requestBytes: 123, outcome: 'AnswerRejected', httpStatus: 200,
+          completion: { done: true, doneReason: 'length', promptEvalCount: 23, evalCount: 0, totalDuration: 9000,
+            loadDuration: null, promptEvalDuration: 0, evalDuration: null } } } }];
+    await page.getByRole('button', { name: /#15/ }).waitFor();
+    await page.getByRole('button', { name: /#15/ }).click();
+    const provider = page.getByRole('region', { name: 'Local provider metadata' });
+    await provider.getByText('system · 12 characters', { exact: true }).waitFor();
+    const providerField = name => provider.locator('dl > div').filter({ has: page.getByText(name, { exact: true }) }).locator('dd').textContent();
+    assert.equal(await providerField('done_reason'), 'length');
+    assert.equal(await providerField('eval_count'), '0');
+    assert.equal(await providerField('load_duration (ns)'), 'Unavailable');
+    assert.equal(await provider.getByText('private-canary').count(), 0);
+    events = [...events, { ...makeEvent(16, 'ObservatoryInvocationObserved', 'SoftwareEngineer', 'TEST FIXTURE context manifest'),
+      referenceType: 'ObservatoryInvocation', referenceId: invocation,
+      payload: { schemaVersion: 1, stage: 'RoundStarted', round: 2, attempt: 1, leaseId: null, hostMessageCount: 8,
+        contextManifest: { planSha256: 'a'.repeat(64), specificationSha256: 'b'.repeat(64), architectureSha256: 'c'.repeat(64),
+          launchPreparation: false, perFileLimit: 12000, totalBudget: 14000,
+          categories: ['Objective', 'ApprovedSpecification', 'ApprovedArchitecture', 'ApprovedPlan', 'AssignedTask',
+            'IntegrationRequirement', 'PriorSource', 'AtlasConsultation'],
+          sourceFiles: [{ sha256: 'a'.repeat(64), originalCharacters: 13000, includedCharacters: 12000,
+            reason: 'PerFileLimit', path: 'private-canary' }] } } }];
+    await page.getByRole('button', { name: /#16/ }).waitFor();
+    await page.getByRole('button', { name: /#16/ }).click();
+    const context = page.getByRole('region', { name: 'Semantic context manifest' });
+    await context.getByText('AtlasConsultation', { exact: true }).waitFor();
+    await context.getByText('Truncated · 12000 / 13000 characters · PerFileLimit').waitFor();
+    assert.equal(await context.getByText('private-canary').count(), 0);
+    await page.getByRole('button', { name: 'Debugger', exact: true }).click();
+    const debuggerPanel = page.getByRole('region', { name: 'Agent debugger' });
+    await debuggerPanel.getByRole('heading', { name: 'Agent Debugger' }).waitFor();
+    await debuggerPanel.getByText('Round 2 · 1 observations').waitFor();
+    await debuggerPanel.getByRole('button', { name: /#15 · ProviderObserved/ }).click();
+    await page.getByRole('region', { name: 'Local provider metadata' }).waitFor();
+    await page.getByRole('region', { name: 'Implementation reference' }).getByText(/OllamaChatClient.GetResponseAsync/).waitFor();
+    await debuggerPanel.getByRole('button', { name: 'Chronological', exact: true }).click();
+    assert.deepEqual(await debuggerPanel.locator('.debug-step span').allTextContents(),
+      ['#14 · LeaseLinked', '#15 · ProviderObserved', '#16 · RoundStarted']);
+    assert.equal(await debuggerPanel.locator('.debug-step.chosen span').textContent(), '#15 · ProviderObserved');
+    await debuggerPanel.getByRole('textbox', { name: 'Search invocations' }).fill('missing-invocation');
+    await debuggerPanel.getByText('No matching invocation observations in this window.').waitFor();
+    await debuggerPanel.getByRole('textbox', { name: 'Search invocations' }).fill(invocation);
+    await debuggerPanel.getByRole('button', { name: /#16 · RoundStarted/ }).click();
+    await page.getByRole('region', { name: 'Semantic context manifest' }).waitFor();
+    await page.getByRole('button', { name: 'Live', exact: true }).click();
+    await page.getByRole('region', { name: 'Semantic context manifest' }).waitFor();
+    await page.getByRole('button', { name: 'Recording', exact: true }).click();
+    const recording = page.getByRole('region', { name: 'Project recording policy' });
+    await recording.getByText('Operational · Protected capture locked', { exact: true }).waitFor();
+    assert.equal(await recording.getByRole('button').count(), 0);
+    assert.equal(requests.filter(([, path]) => path.includes('/captures')).length, 0);
+    qualifiedReadback = true;
+    await page.getByRole('button', { name: 'Live', exact: true }).click();
+    await page.getByRole('button', { name: 'Recording', exact: true }).click();
+    const protectedPanel = page.getByRole('region', { name: 'Protected content inspector' });
+    await protectedPanel.getByRole('textbox', { name: 'Exact invocation ID' }).fill(invocation);
+    await protectedPanel.getByRole('button', { name: 'Read capture metadata' }).click();
+    await protectedPanel.getByRole('button', { name: /Round 1 · Response/ }).waitFor();
+    assert.equal(requests.filter(([, path]) => path.includes('/captures/')).length, 0);
+    await protectedPanel.getByRole('button', { name: /Round 1 · Response/ }).click();
+    const protectedDetail = protectedPanel.getByRole('region', { name: 'Protected capture detail' });
+    await protectedDetail.locator('pre').waitFor();
+    assert.ok((await protectedDetail.locator('pre').textContent()).includes(protectedText));
+    assert.equal(await protectedDetail.locator('img').count(), 0);
+    assert.equal(await page.evaluate(() => window.protectedExecuted), undefined);
+    await protectedDetail.getByRole('button', { name: 'Close protected content' }).click();
+    assert.equal(await protectedPanel.getByText(protectedText, { exact: false }).count(), 0);
+    await protectedPanel.getByRole('button', { name: /Round 1 · Response/ }).click();
+    await protectedDetail.waitFor();
+    await page.getByRole('button', { name: 'Live', exact: true }).click();
+    assert.equal(await protectedDetail.count(), 0);
+    await page.getByRole('button', { name: 'Recording', exact: true }).click();
+    await protectedPanel.getByRole('textbox', { name: 'Exact invocation ID' }).fill(invocation);
+    await protectedPanel.getByRole('button', { name: 'Read capture metadata' }).click();
+    await protectedPanel.getByRole('button', { name: /Round 1 · Response/ }).waitFor();
+    revokedReadback = true;
+    await protectedPanel.getByRole('button', { name: /Round 1 · Response/ }).click();
+    await protectedPanel.getByText('Protected content unavailable or consent changed. Read metadata again.', { exact: true }).waitFor();
+    assert.equal(await protectedDetail.count(), 0);
+    assert.equal(await protectedPanel.getByRole('button', { name: /Round 1 · Response/ }).count(), 0);
+    policyControls = true;
+    await page.getByRole('button', { name: 'Live', exact: true }).click();
+    await page.getByRole('button', { name: 'Recording', exact: true }).click();
+    const consent = page.getByRole('region', { name: 'Recording consent controls' });
+    await consent.getByLabel('New recording level').selectOption('Operational');
+    const confirm = consent.getByRole('button', { name: 'Confirm recording change' });
+    assert.equal(await confirm.isEnabled(), false);
+    await consent.getByLabel('Recording confirmation').fill('incorrect');
+    assert.equal(await confirm.isEnabled(), false);
+    assert.equal(policyWrites, 0);
+    await consent.getByLabel('Recording confirmation').fill('RECORD ' + project + ' 1 Operational');
+    await confirm.click();
+    await recording.getByText('Operational · No current protected consent', { exact: true }).waitFor();
+    assert.equal(policyWrites, 1);
+    assert.equal(await protectedPanel.count(), 0);
+    await consent.getByText('Explicit project consent · revision 2').waitFor();
+    await page.getByRole('button', { name: 'History', exact: true }).click();
+    const history = page.getByRole('region', { name: 'Persistent invocation history' });
+    await history.getByRole('textbox', { name: 'Invocation ID prefix' }).fill('f');
+    await history.getByRole('button', { name: 'Read history' }).click();
+    await history.getByRole('button', { name: /f{32}/ }).click();
+    await history.getByRole('button', { name: /#1 · InvocationStopped/ }).click();
+    await page.getByRole('heading', { name: 'TEST FIXTURE historic event' }).waitFor();
+    const inspector = page.getByRole('region', { name: 'Event inspector' });
+    const field = name => inspector.locator('dl > div').filter({ has: page.getByText(name, { exact: true }) }).locator('dd').textContent();
+    assert.equal(await field('Explicit run ID'), run);
+    assert.equal(await field('Assigned work item'), 'notes-page');
+    assert.equal(await field('Durable job ID'), '9'.repeat(32));
+    const receiptDecision = page.getByRole('region', { name: 'Structured decision receipt' });
+    await receiptDecision.getByText('MODEL_OUTPUT_REJECTED', { exact: true }).waitFor();
+    assert.equal(await receiptDecision.getByText('private-canary').count(), 0);
+    await page.getByRole('button', { name: 'Live', exact: true }).click();
+    await page.getByRole('region', { name: 'Semantic context manifest' }).waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight), true);
+    await projectSelect.selectOption(other);
+    await page.getByText('Degraded', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('region', { name: 'Source persistence receipt' }).count(), 0);
     assert.deepEqual(unexpected, []);
-    assert.ok(requests.every(([method, path]) => method === 'GET' || path === '/api/local-session' || path.startsWith('/api/activity-hub')));
+    assert.ok(requests.every(([method, path]) => method === 'GET' || path === '/api/local-session' || path.startsWith('/api/activity-hub') ||
+      (method === 'PUT' && path === '/api/projects/' + project + '/observatory/recording')));
   } finally {
     await browser?.close();
     await new Promise(resolve => server.close(resolve));

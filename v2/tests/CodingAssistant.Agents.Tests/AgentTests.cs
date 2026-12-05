@@ -162,6 +162,114 @@ public sealed class AgentInvokerTests
     }
 
     [Fact]
+    public async Task Operational_round_links_to_the_exact_admitted_lease()
+    {
+        var leases = new MemoryLeases();
+        var observations = new NullActivity();
+        var observer = new OperationalTrace(observations, observations, TimeProvider.System,
+            NullLogger<OperationalTrace>.Instance);
+        var invoker = new AgentInvoker(Gate(leases), new FixedFactory(new CapturingChatClient("an answer")),
+            new DigestCatalog(), observer);
+        var trace = new AgentTraceContext(Guid.NewGuid().ToString("N"), 1, 1);
+        var call = new AgentCall(ProjectId.New(), AgentRole.SoftwareEngineer, AgentPurpose.SoftwareEngineer,
+            "qwen2.5-coder:14b", "fixture", null, "private policy", [new AgentMessage(AgentSpeaker.User, "private input")])
+        {
+            Trace = trace,
+        };
+
+        var answer = await invoker.InvokeAsync(call, Token);
+
+        Assert.Equal("an answer", answer);
+        var lease = Assert.Single(leases.States);
+        Assert.Equal(InferenceLeaseState.ResponseAccepted, lease.Value);
+        var observed = Assert.Single(observations.Events);
+        Assert.Equal(trace.InvocationId, observed.ReferenceId);
+        using var payload = System.Text.Json.JsonDocument.Parse(observed.PayloadJson);
+        Assert.Equal("LeaseLinked", payload.RootElement.GetProperty("stage").GetString());
+        Assert.Equal(lease.Key, payload.RootElement.GetProperty("leaseId").GetString());
+        Assert.DoesNotContain("private", observed.PayloadJson, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Actual_transport_observation_matches_serialized_messages_and_provider_counters(bool rejected)
+    {
+        var leases = new MemoryLeases();
+        var observations = new NullActivity();
+        var observer = new OperationalTrace(observations, observations, TimeProvider.System,
+            NullLogger<OperationalTrace>.Instance);
+        var response = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            done = true,
+            done_reason = rejected ? "length" : "private-reason",
+            prompt_eval_count = 23,
+            eval_count = 5,
+            total_duration = 9000L,
+            load_duration = "private-malformed",
+            prompt_eval_duration = 0L,
+            eval_duration = -1L,
+            message = new { content = "private-answer", thinking = "private-thinking" },
+        });
+        using var handler = new OllamaChatClientTests.RecordingHandler(System.Net.HttpStatusCode.OK, response);
+        using var chat = new OllamaChatClient("qwen2.5-coder:14b", AgentPurpose.SoftwareEngineer,
+            NullLogger<OllamaChatClient>.Instance, handler);
+        var invoker = new AgentInvoker(Gate(leases), new FixedFactory(chat), new DigestCatalog(), observer);
+        var trace = new AgentTraceContext(Guid.NewGuid().ToString("N"), 1, 1);
+        var call = new AgentCall(ProjectId.New(), AgentRole.SoftwareEngineer, AgentPurpose.SoftwareEngineer,
+            "qwen2.5-coder:14b", "fixture", null, "private-policy", [new AgentMessage(AgentSpeaker.User, "private-input")])
+        {
+            Trace = trace,
+        };
+
+        if (rejected)
+        {
+            var error = await Assert.ThrowsAsync<DomainException>(() => invoker.InvokeAsync(call, Token));
+            Assert.Equal(ErrorCode.ModelOutputTruncated, error.Error);
+        }
+        else
+        {
+            Assert.Equal("private-answer", await invoker.InvokeAsync(call, Token));
+        }
+
+        var lease = Assert.Single(leases.States);
+        Assert.Equal(rejected ? InferenceLeaseState.Stopped : InferenceLeaseState.ResponseAccepted, lease.Value);
+        Assert.Equal(2, observations.Events.Count);
+        var observation = observations.Events[1];
+        Assert.Equal(trace.InvocationId, observation.ReferenceId);
+        Assert.DoesNotContain("private-", observation.PayloadJson, StringComparison.Ordinal);
+        Assert.True(observation.PayloadJson.Length <= ActivityEvent.MaxPayloadLength);
+        using var observed = System.Text.Json.JsonDocument.Parse(observation.PayloadJson);
+        using var wire = System.Text.Json.JsonDocument.Parse(handler.Body!);
+        var root = observed.RootElement;
+        Assert.Equal("ProviderObserved", root.GetProperty("stage").GetString());
+        Assert.Equal(lease.Key, root.GetProperty("leaseId").GetString());
+        var metadata = root.GetProperty("provider");
+        var sent = wire.RootElement.GetProperty("messages").EnumerateArray().ToArray();
+        var manifest = metadata.GetProperty("messages").EnumerateArray().ToArray();
+        Assert.Equal(sent.Length, manifest.Length);
+        Assert.Equal("system", manifest[0].GetProperty("role").GetString());
+        for (var i = 0; i < sent.Length; i++)
+        {
+            Assert.Equal(sent[i].GetProperty("role").GetString(), manifest[i].GetProperty("role").GetString());
+            Assert.Equal(sent[i].GetProperty("content").GetString()!.Length, manifest[i].GetProperty("characters").GetInt32());
+        }
+
+        Assert.Equal(System.Text.Encoding.UTF8.GetByteCount(handler.Body!), metadata.GetProperty("requestBytes").GetInt32());
+        Assert.Equal(rejected ? "AnswerRejected" : "AnswerReturned", metadata.GetProperty("outcome").GetString());
+        Assert.Equal(200, metadata.GetProperty("httpStatus").GetInt32());
+        var completion = metadata.GetProperty("completion");
+        Assert.True(completion.GetProperty("done").GetBoolean());
+        Assert.Equal(rejected ? "length" : "other", completion.GetProperty("doneReason").GetString());
+        Assert.Equal(23, completion.GetProperty("promptEvalCount").GetInt32());
+        Assert.Equal(5, completion.GetProperty("evalCount").GetInt32());
+        Assert.Equal(9000L, completion.GetProperty("totalDuration").GetInt64());
+        Assert.Equal(0L, completion.GetProperty("promptEvalDuration").GetInt64());
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, completion.GetProperty("loadDuration").ValueKind);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, completion.GetProperty("evalDuration").ValueKind);
+    }
+
+    [Fact]
     public async Task Blank_answer_is_rejected_and_the_lease_stopped()
     {
         var leases = new MemoryLeases();
@@ -242,7 +350,13 @@ public sealed class AgentInvokerTests
 
     private sealed class NullActivity : IActivityWriter, IActivityNotifier
     {
-        public Task AppendAsync(ActivityEvent activity, CancellationToken cancellation) => Task.CompletedTask;
+        public List<ActivityEvent> Events { get; } = [];
+
+        public Task AppendAsync(ActivityEvent activity, CancellationToken cancellation)
+        {
+            Events.Add(activity);
+            return Task.CompletedTask;
+        }
 
         public Task NotifyAsync(ProjectId projectId, CancellationToken cancellation) => Task.CompletedTask;
     }
