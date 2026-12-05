@@ -59,10 +59,31 @@ export function operationalTrace(event: ActivityEvent): OperationalTraceDetail |
   return { stage: p.stage, round: p.round, attempt: p.attempt, leaseId: p.leaseId,
     hostMessageCount: p.hostMessageCount };
 }
+export interface WorkBinding { runId: string; workItemId: string; jobId: string }
+export function observedWorkBinding(event: ActivityEvent): WorkBinding | null {
+  if (!operationalTrace(event)) return null;
+  const raw = (event.payload as Record<string, unknown>).workBinding;
+  if (!raw || typeof raw !== 'object') return null;
+  const value = raw as Record<string, unknown>;
+  if (typeof value.runId !== 'string' || !runId.test(value.runId) ||
+      typeof value.jobId !== 'string' || !runId.test(value.jobId) ||
+      typeof value.workItemId !== 'string' || value.workItemId.length < 2 || value.workItemId.length > 48 ||
+      !/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(value.workItemId)) return null;
+  return { runId: value.runId, workItemId: value.workItemId, jobId: value.jobId };
+}
+export function workReference(binding: WorkBinding): string {
+  return 'engineering:' + binding.runId + ':' + binding.workItemId;
+}
 export function leaseRun(lease: Lease): string | null {
   return engineeringReference.exec(lease.referenceId)?.[1] ?? null;
 }
 export function eventRun(event: ActivityEvent, leases: ReadonlyMap<string, Lease>): string | null {
+  const binding = observedWorkBinding(event);
+  if (binding) {
+    const trace = operationalTrace(event)!;
+    const lease = trace.leaseId ? leases.get(trace.leaseId) : undefined;
+    return lease && (lease.role !== 'SoftwareEngineer' || lease.referenceId !== workReference(binding)) ? null : binding.runId;
+  }
   const reference = event.referenceId ?? '';
   if (['EngineeringRun', 'EngineeringMessage'].includes(event.referenceType ?? '') && runId.test(reference)) return reference;
   if (event.referenceType === 'OllamaQueue') return engineeringReference.exec(reference)?.[1] ?? null;
