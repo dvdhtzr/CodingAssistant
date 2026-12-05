@@ -54,6 +54,9 @@ try {
         throw 'Paired SE overhead qualification not established.'
     }
     Get-Content $report -Raw
+    Invoke-Checked dotnet @('test', '--solution', 'CodingAssistant.slnx', '--no-build')
+    Invoke-Checked dotnet @('ef', 'migrations', 'has-pending-model-changes',
+        '--project', 'src\CodingAssistant.Infrastructure', '--startup-project', 'src\CodingAssistant.Infrastructure')
     Write-Host 'AO2_SE_OVERHEAD_PASS' -ForegroundColor Green
     Write-Host "Commit: $head"
 } finally {
