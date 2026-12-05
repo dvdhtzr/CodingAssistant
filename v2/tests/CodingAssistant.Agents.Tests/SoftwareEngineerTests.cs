@@ -88,9 +88,17 @@ public sealed class SoftwareEngineerTests
             Assert.Equal(request.WorkItem.Id, binding.GetProperty("workItemId").GetString());
         });
         Assert.Equal(["InvocationStarted", "RoundStarted", "TransportReturned", "ConsultationAppended",
-            "RoundStarted", "TransportReturned", "CorrectionAppended", "RoundStarted", "TransportReturned",
+            "RoundStarted", "TransportReturned", "ValidationRejected", "CorrectionAppended", "RoundStarted", "TransportReturned",
             "CandidateAccepted"], activity.Events.Select(e =>
                 System.Text.Json.JsonDocument.Parse(e.PayloadJson).RootElement.GetProperty("stage").GetString()));
+        using var atlas = System.Text.Json.JsonDocument.Parse(activity.Events.Single(e =>
+            e.PayloadJson.Contains("ConsultationAppended", StringComparison.Ordinal)).PayloadJson);
+        var decision = atlas.RootElement.GetProperty("decision");
+        Assert.Equal("atlas.find_symbols", decision.GetProperty("tool").GetString());
+        Assert.Equal(Sha256Hex.Of("rev").Value, decision.GetProperty("sourceRevision").GetString());
+        Assert.Equal(1, decision.GetProperty("resultCount").GetInt32());
+        Assert.Equal(1, decision.GetProperty("consultationOrdinal").GetInt32());
+        Assert.Equal(2, decision.GetProperty("consultationLimit").GetInt32());
     }
 
     [Fact]
@@ -174,6 +182,10 @@ public sealed class SoftwareEngineerTests
         Assert.Contains("InvocationStopped", activity.Events[^1].PayloadJson, StringComparison.Ordinal);
         Assert.DoesNotContain(activity.Events, e => e.PayloadJson.Contains("CandidateAccepted", StringComparison.Ordinal));
         Assert.Equal(3, invoker.Calls.Count);
+        Assert.Equal(2, activity.Events.Count(e => e.PayloadJson.Contains("\"stage\":\"CorrectionAppended\"", StringComparison.Ordinal)));
+        using var final = System.Text.Json.JsonDocument.Parse(activity.Events[^2].PayloadJson);
+        Assert.Equal("ValidationRejected", final.RootElement.GetProperty("stage").GetString());
+        Assert.False(final.RootElement.GetProperty("decision").GetProperty("willRetry").GetBoolean());
     }
 
     [Fact]
