@@ -43,6 +43,8 @@ public sealed class ObservatoryRecordingTests(TestHost host) : IClassFixture<Tes
         Assert.Equal(HttpStatusCode.MethodNotAllowed, attempted.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(
             $"/api/projects/{project.Id}/observatory/captures/{HexId.New()}", token)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(
+            $"/api/projects/{project.Id}/observatory/invocations/{HexId.New()}/captures?revision=1", token)).StatusCode);
         Assert.False(File.Exists(Path.Combine(host.DataDirectory, "observatory-capture-key.dpapi")));
     }
 }

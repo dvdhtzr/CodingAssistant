@@ -8,6 +8,7 @@ using CodingAssistant.Application.Jobs;
 using CodingAssistant.Application.Observatory;
 using CodingAssistant.Domain.Observatory;
 using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Host.Security;
 using CodingAssistant.Infrastructure.Persistence;
 using CodingAssistant.Infrastructure.Storage;
 using Microsoft.EntityFrameworkCore;
@@ -257,6 +258,7 @@ public sealed class ObservatoryProtectedTransportTests
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(url + "/observatory/invocations/" +
             rows[0].InvocationId + "/captures?revision=1", token)).StatusCode);
     }
+
     private static async Task QualifyReadbackAsync(TestHost host, ProjectId project, RecordingLevel level,
         List<ObservatoryCaptureRow> rows, string safeResponseId, Action<IReadOnlyList<string>> updateSecrets,
         CancellationToken cancellation)
@@ -330,6 +332,16 @@ public sealed class ObservatoryProtectedTransportTests
         using var invalid = host.CreateAuthenticatedClient(new string('f', 64));
         invalid.BaseAddress = client.BaseAddress;
         Assert.Equal(HttpStatusCode.Unauthorized, (await invalid.GetAsync(detail, cancellation)).StatusCode);
+        var sessions = host.Services.GetRequiredService<BrowserSessions>();
+        using var browser = host.CreateAuthenticatedClient(sessions.Issue());
+        browser.BaseAddress = client.BaseAddress;
+        browser.DefaultRequestHeaders.Add("Sec-Fetch-Site", "same-origin");
+        Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync(detail, cancellation)).StatusCode);
+        var expiredSessions = new BrowserSessions(host.Services.GetRequiredService<OwnerToken>().Key,
+            new ReadbackClock(DateTimeOffset.UtcNow.AddDays(-1)));
+        using var expiredBrowser = host.CreateAuthenticatedClient(expiredSessions.Issue());
+        expiredBrowser.BaseAddress = client.BaseAddress;
+        Assert.Equal(HttpStatusCode.Unauthorized, (await expiredBrowser.GetAsync(detail, cancellation)).StatusCode);
         using var wrongOrigin = host.CreateAuthenticatedClient();
         wrongOrigin.BaseAddress = client.BaseAddress;
         wrongOrigin.DefaultRequestHeaders.Add("Origin", "http://untrusted.invalid");
@@ -354,6 +366,17 @@ public sealed class ObservatoryProtectedTransportTests
         updateSecrets([TestHost.OwnerToken, "private-canary", "Creates the notes page entry point."]);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(detail, cancellation)).StatusCode);
         updateSecrets([TestHost.OwnerToken, "private-canary"]);
+
+        // Simulate expiry after decryption and during the second sanitizer pass. The
+        // delivery callback must not be invoked, even though initial admission succeeded.
+        var clock = new ReadbackClock(selected.CreatedUtc);
+        var expiringReader = new EfProtectedCaptureReader(contexts, store, keys, clock, () =>
+        {
+            clock.Now = selected.ExpiresUtc;
+            return [TestHost.OwnerToken, "private-canary"];
+        });
+        Assert.False(await expiringReader.ReadAsync(project, selected.InvocationId, selected.Id, 1,
+            (_, _) => throw new InvalidOperationException("Expired content reached delivery."), cancellation));
 
         // Independently construct an authenticated but already expired fixture envelope.
         var expiry = DateTimeOffset.UtcNow.AddMinutes(-1);
@@ -407,14 +430,52 @@ public sealed class ObservatoryProtectedTransportTests
 
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(detail, cancellation)).StatusCode);
         var policy = await store.ReadPolicyAsync(project, cancellation);
-        await store.ChangePolicyAsync(project, policy.Revision, RecordingLevel.Operational,
-            policy.ConfirmationFor(RecordingLevel.Operational), false, cancellation);
-        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(selectedPath + "?revision=1", cancellation)).StatusCode);
         var intact = rows.First(row => row.Id != selected.Id);
+        var reader = host.Services.GetRequiredService<IProtectedCaptureReader>();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var read = Task.Run(() => reader.ReadAsync(project, intact.InvocationId, intact.Id, 1, async (_, token) =>
+        {
+            entered.TrySetResult();
+            await release.Task.WaitAsync(token);
+            return true;
+        }, cancellation), cancellation);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellation);
+        var revokeStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var revoke = Task.Run(async () =>
+        {
+            revokeStarted.TrySetResult();
+            await store.ChangePolicyAsync(project, policy.Revision, RecordingLevel.Operational,
+                policy.ConfirmationFor(RecordingLevel.Operational), false, cancellation);
+        }, cancellation);
+        try
+        {
+            await revokeStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellation);
+            // A competing writer must not complete while the read delivery reservation is held.
+            Assert.NotSame(revoke, await Task.WhenAny(revoke, Task.Delay(100, cancellation)));
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        Assert.True(await read.WaitAsync(TimeSpan.FromSeconds(10), cancellation));
+        await revoke.WaitAsync(TimeSpan.FromSeconds(10), cancellation);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(selectedPath + "?revision=1", cancellation)).StatusCode);
         var intactPath = projectPath + "/invocations/" + intact.InvocationId + "/captures/" + intact.Id + "?revision=1";
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(intactPath, cancellation)).StatusCode);
+        var revokedStatus = await client.GetFromJsonAsync<JsonElement>(projectPath + "/recording", cancellation);
+        Assert.False(revokedStatus.GetProperty("protectedCaptureAvailable").GetBoolean());
+        Assert.Equal("NoCurrentConsent", revokedStatus.GetProperty("reason").GetString());
         Assert.Contains(host.Logs.Entries, entry => entry.Contains("Protected capture delivery admitted", StringComparison.Ordinal));
         Assert.DoesNotContain(host.Logs.Entries, entry => entry.Contains("Creates the notes page entry point.", StringComparison.Ordinal));
         Assert.DoesNotContain(host.Logs.Entries, entry => entry.Contains("private-canary", StringComparison.Ordinal));
+    }
+
+    private sealed class ReadbackClock(DateTimeOffset now) : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = now;
+
+        public override DateTimeOffset GetUtcNow() => Now;
     }
 }
