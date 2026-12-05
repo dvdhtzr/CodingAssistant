@@ -119,6 +119,7 @@ public sealed class ObservatoryOverheadAcceptanceTests
             .OrderBy(e => e.Sequence).ToListAsync(token);
         if (enabled)
         {
+            Assert.Equal(23, rows.Count);
             Assert.Equal(4, rows.Count(e => e.PayloadJson.Contains("\"stage\":\"ProviderObserved\"", StringComparison.Ordinal)));
             Assert.Equal(4, rows.Count(e => e.PayloadJson.Contains("\"stage\":\"LeaseLinked\"", StringComparison.Ordinal)));
             Assert.Equal(2, rows.Count(e => e.PayloadJson.Contains("\"stage\":\"CandidateAccepted\"", StringComparison.Ordinal)));
