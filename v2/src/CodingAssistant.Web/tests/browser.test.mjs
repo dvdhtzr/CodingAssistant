@@ -68,7 +68,10 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
         return json({ watermark: 16, events: [{ ...makeEvent(1, 'ObservatoryInvocationObserved', 'SoftwareEngineer', 'TEST FIXTURE historic event'),
           referenceType: 'ObservatoryInvocation', referenceId: 'f'.repeat(32),
           payload: { schemaVersion: 1, stage: 'InvocationStopped', round: 1, attempt: 1, leaseId: null, hostMessageCount: null,
-            workBinding: { runId: run, workItemId: 'notes-page', jobId: '9'.repeat(32) } } }], nextAfter: null });
+            workBinding: { runId: run, workItemId: 'notes-page', jobId: '9'.repeat(32) },
+            decision: { phase: 'Invocation', outcome: 'Stopped', code: 'MODEL_OUTPUT_REJECTED', category: null,
+              tool: null, sourceRevision: null, resultCount: null, consultationOrdinal: null, consultationLimit: null,
+              willRetry: null, response: 'private-canary' } } }], nextAfter: null });
       }
       const match = /^\/api\/projects\/([a-f0-9]{32})\/(activity|inference-leases|agent-models)$/.exec(path);
       if (!match) { unexpected.push(path); return route.fulfill({ status: 404 }); }
@@ -192,6 +195,9 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
     assert.equal(await field('Explicit run ID'), run);
     assert.equal(await field('Assigned work item'), 'notes-page');
     assert.equal(await field('Durable job ID'), '9'.repeat(32));
+    const receiptDecision = page.getByRole('region', { name: 'Structured decision receipt' });
+    await receiptDecision.getByText('MODEL_OUTPUT_REJECTED', { exact: true }).waitFor();
+    assert.equal(await receiptDecision.getByText('private-canary').count(), 0);
     await page.getByRole('button', { name: 'Live', exact: true }).click();
     await page.getByRole('region', { name: 'Semantic context manifest' }).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight), true);
