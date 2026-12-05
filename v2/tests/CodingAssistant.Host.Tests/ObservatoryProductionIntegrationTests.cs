@@ -1,8 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Application.Observatory;
+using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Engineering;
+using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Observatory;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Host.Activity;
@@ -48,13 +52,16 @@ public sealed class ObservatoryProductionIntegrationTests
         }
 
         var token = TestContext.Current.CancellationToken;
+        Func<int, CancellationToken, Task>? probeAdmission = null;
         using var host = new TestHost
         {
             ObservatoryEnabled = true,
             ProtectedCaptureEnabled = true,
             QualificationNormalLogging = true,
             QualificationChatFactory = (setup, logs) =>
-                new ObservatoryOverheadAcceptanceTests.FixtureChat(setup, logs, secret: TestHost.OwnerToken),
+                new ObservatoryOverheadAcceptanceTests.FixtureChat(setup, logs,
+                    (round, cancellation) => probeAdmission?.Invoke(round, cancellation) ?? Task.CompletedTask,
+                    secret: TestHost.OwnerToken),
         };
         host.Chat.PlanReply = ScriptedChat.TwoTaskPlan;
         var (client, url, version, sha) = await ApprovedAsync(host);
@@ -110,6 +117,59 @@ public sealed class ObservatoryProductionIntegrationTests
             Assert.True(consentStatus.GetProperty("protectedCaptureAvailable").GetBoolean());
         }
 
+        // Probe the same production admission port during a real active transport lease.
+        // These extra test-only reads are not part of the performance workload.
+        AgentCall? admittedCall = null;
+        string? admittedLease = null;
+        probeAdmission = async (round, cancellation) =>
+        {
+            if (round != 1)
+            {
+                return;
+            }
+
+            await using var probe = await contexts.CreateDbContextAsync(cancellation);
+            var lease = await probe.InferenceLeases.AsNoTracking().SingleAsync(row =>
+                row.ProjectId == project && row.Role == AgentRole.SoftwareEngineer &&
+                row.State == InferenceLeaseState.Active, cancellation);
+            var activeRun = await probe.EngineeringRuns.AsNoTracking().SingleAsync(row => row.ProjectId == project, cancellation);
+            var activeJob = activeRun.JobId ?? throw new InvalidOperationException("Missing engineering job.");
+            var tasks = await probe.EngineeringRunTasks.AsNoTracking().Where(row => row.RunId == activeRun.Id)
+                .ToListAsync(cancellation);
+            var workItem = tasks.Single(row => EngineeringRunState.ReferenceFor(activeRun.Id, row.WorkItemId) == lease.ReferenceId);
+            var binding = new AgentWorkBinding(activeRun.Id, workItem.WorkItemId, activeJob.Value);
+            var call = new AgentCall(project, AgentRole.SoftwareEngineer, AgentPurpose.SoftwareEngineer,
+                lease.Model, lease.ReferenceId, lease.SourceSha256, "", [])
+            {
+                Trace = new AgentTraceContext(HexId.New(), 1, 1),
+                WorkBinding = binding,
+            };
+            var capture = services.GetRequiredService<IProtectedRoundCapture>();
+            var admitted = await capture.BeginAsync(call, lease.Id, cancellation);
+            if (level == RecordingLevel.Operational)
+            {
+                Assert.Null(admitted);
+            }
+            else
+            {
+                Assert.NotNull(admitted);
+                Assert.Equal(level, admitted.Level);
+                Assert.Equal(1, admitted.Revision);
+            }
+
+            Assert.Null(await capture.BeginAsync(call with { ProjectId = other }, lease.Id, cancellation));
+            Assert.Null(await capture.BeginAsync(call, HexId.New(), cancellation));
+            Assert.Null(await capture.BeginAsync(call with { Model = "different:7b" }, lease.Id, cancellation));
+            Assert.Null(await capture.BeginAsync(call with { SourceSha256 = Sha256Hex.Of("different source").Value },
+                lease.Id, cancellation));
+            Assert.Null(await capture.BeginAsync(call with { WorkBinding = binding with { JobId = HexId.New() } },
+                lease.Id, cancellation));
+            Assert.Null(await capture.BeginAsync(call with { ReferenceId = "unrelated" }, lease.Id, cancellation));
+            Assert.Null(await capture.BeginAsync(call with { Trace = null }, lease.Id, cancellation));
+            admittedCall = call;
+            admittedLease = lease.Id;
+        };
+
         using var started = await client.PostAsJsonAsync(url + "/engineering-runs", new
         {
             planRevision = 1,
@@ -122,6 +182,9 @@ public sealed class ObservatoryProductionIntegrationTests
         await services.GetRequiredService<IJobQueue>().WaitAsync(job, token).WaitAsync(TimeSpan.FromSeconds(30), token);
         var completed = await client.GetFromJsonAsync<JsonElement>(url + "/engineering-runs/" + runId, token);
         Assert.Equal("Generated", completed.GetProperty("run").GetProperty("state").GetString());
+        Assert.NotNull(admittedCall);
+        Assert.NotNull(admittedLease);
+        Assert.Null(await services.GetRequiredService<IProtectedRoundCapture>().BeginAsync(admittedCall, admittedLease, token));
         Assert.Equal(2, await db.EngineeringSourceWrites.CountAsync(row => row.RunId == runId, token));
         Assert.Equal(23, await db.ActivityEvents.CountAsync(row => row.ProjectId == project &&
             row.Kind == "ObservatoryInvocationObserved", token));
