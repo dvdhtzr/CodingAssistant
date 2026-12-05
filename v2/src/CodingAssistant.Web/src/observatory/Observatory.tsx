@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ApiError, getJson, projectPath } from '../shared/api';
-import { eventRun, leaseRun, operationalTrace, providerMetadata, contextManifest, roleState, roles, sourceWriteReceipt, visibleEvents, type SourceWriteReceipt, type ActivityEvent, type Filters, type Project } from './observation';
+import { eventRun, leaseRun, observedWorkBinding, workReference, operationalTrace, providerMetadata, contextManifest, roleState, roles, sourceWriteReceipt, visibleEvents, type SourceWriteReceipt, type ActivityEvent, type Filters, type Project } from './observation';
 import { useObservations, type ObservationSnapshot } from './useObservations';
 import { findInvocations, implementationPointer, invocationGroups } from './debugger';
 import { historyPage, historyDetail, type HistoryPage, type HistoryDetail } from './history';
@@ -254,7 +254,7 @@ function DebuggerPanel({ snapshot, selected, onSelect }: {
     <p className="notice">Current retained activity window only. Missing or evicted evidence is unknown. No protected content.</p>
     <div className="pagebar">
       <label>Search invocations <input value={query} onChange={e => { setQuery(e.target.value); setPage(0); setFocusId(null); }}
-        placeholder="Invocation, work, model, stage or lease" /></label>
+        placeholder="Invocation, work, job, model, stage or lease" /></label>
       <button aria-pressed={mode === 'tree'} onClick={() => setMode('tree')}>Invocation tree</button>
       <button aria-pressed={mode === 'chronological'} onClick={() => setMode('chronological')}>Chronological</button>
     </div>
@@ -269,6 +269,7 @@ function DebuggerPanel({ snapshot, selected, onSelect }: {
         <button className={'debug-invocation ' + (focus?.id === group.id ? 'chosen' : '')}
           aria-expanded={focus?.id === group.id} onClick={() => { setFocusId(group.id); onSelect(group.steps[0].event); }}>
           <strong>{group.id}</strong><span>{group.workReference ?? 'Work reference unavailable or conflicting'}</span>
+          {group.jobId && <small>Job {group.jobId}</small>}
           <small>{group.outcome} · {group.steps.length} observed steps · #{group.firstSequence}–#{group.lastSequence}</small>
         </button>
         {focus?.id === group.id && (mode === 'tree' ? group.rounds.map(round => <details key={round.round} open>
@@ -287,6 +288,9 @@ function EventDetail({ event, snapshot, projectId }: { event: ActivityEvent; sna
   const leaseId = trace?.leaseId ?? (event.referenceType === 'OllamaRequest' ? event.referenceId : null);
   const lease = leaseId ? snapshot.links.get(leaseId) : undefined;
   const related = trace ? snapshot.feed.events.filter(e => e.referenceId === event.referenceId && operationalTrace(e)) : [];
+  const binding = observedWorkBinding(event);
+  const group = trace ? invocationGroups(related.some(e => e.sequence === event.sequence) ? related : [...related, event], snapshot.links)[0] : undefined;
+  const consistent = binding && group?.workReference === workReference(binding) && group.jobId === binding.jobId;
   const roundLinks = trace ? related.map(operationalTrace).filter(f => f?.stage === 'LeaseLinked' && f.round === trace.round && f.leaseId) : [];
   const receiptLease = event.actor === 'SoftwareEngineer' && /^[a-f0-9]{32}$/.test(leaseId ?? '') ? leaseId
     : roundLinks.length === 1 ? roundLinks[0]?.leaseId : null;
@@ -295,7 +299,11 @@ function EventDetail({ event, snapshot, projectId }: { event: ActivityEvent; sna
     ['Origin', event.origin], ['Actor', event.actor], ['Recipient', event.toActor],
     ['Created UTC', event.createdUtc], ['Reference type', event.referenceType], ['Reference ID', event.referenceId],
     ['Reference sequence', event.referenceSequence == null ? null : String(event.referenceSequence)],
-    ['Explicit run ID', eventRun(event, snapshot.links)], ['Model', event.model], ['Source SHA-256', event.sourceSha256],
+    ['Explicit run ID', trace ? consistent ? binding.runId : null : eventRun(event, snapshot.links)],
+    ...(trace ? [['Assigned work item', consistent ? binding.workItemId : null],
+      ['Durable job ID', consistent ? binding.jobId : null],
+      ['Observed work reference', group?.workReference]] : []),
+    ['Model', event.model], ['Source SHA-256', event.sourceSha256],
     ['Lease state (at readback)', lease?.state], ['Lease work reference', lease?.referenceId],
     ['Lease started UTC', lease?.startedUtc], ['Lease finished UTC', lease?.finishedUtc],
     ...(trace ? [['Invocation ID', event.referenceId], ['Observed stage', trace.stage],
