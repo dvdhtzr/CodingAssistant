@@ -155,16 +155,18 @@ public sealed class ObservatorySanitizerTests
         var project = ProjectId.New();
         var revision = Sha256Hex.Of("fixture").Value;
         var inspection = new AtlasInspection("atlas.find_symbols", revision, 0);
-        var actual = JsonSerializer.Serialize(new
+        string ResultWithCoverage(string value) => JsonSerializer.Serialize(new
         {
             Name = inspection.Name,
             SourceRevision = revision,
-            Coverage = coverage,
+            Coverage = value,
             ResultCount = 0,
             Symbols = Array.Empty<object>(),
             Relationships = Array.Empty<object>(),
             SourceEvidence = (object?)null,
         });
+
+        var actual = ResultWithCoverage(coverage);
         using var safe = CaptureSanitizer.AtlasResult(project, inspection, actual, []);
         Assert.NotNull(safe);
         Assert.True(safe.Redacted);
@@ -176,8 +178,13 @@ public sealed class ObservatorySanitizerTests
         Assert.False(document.RootElement.TryGetProperty("sourceRevision", out _));
         Assert.Null(CaptureSanitizer.AtlasResult(project, inspection, actual, [coverage]));
         Assert.Null(CaptureSanitizer.AtlasResult(project, inspection with { ResultCount = 1 }, actual, []));
-        Assert.Null(CaptureSanitizer.AtlasResult(project, inspection,
-            actual.Replace(coverage, new string('x', 64), StringComparison.Ordinal), []));
+        // Mutate the logical value before serialization; '+' may be JSON-escaped.
+        var invalidCoverage = new string('x', 64);
+        var invalid = ResultWithCoverage(invalidCoverage);
+        using var invalidDocument = JsonDocument.Parse(invalid);
+        Assert.Equal(invalidCoverage, invalidDocument.RootElement.GetProperty("Coverage").GetString());
+        Assert.NotEqual(actual, invalid);
+        Assert.Null(CaptureSanitizer.AtlasResult(project, inspection, invalid, []));
     }
 
     [Fact]
