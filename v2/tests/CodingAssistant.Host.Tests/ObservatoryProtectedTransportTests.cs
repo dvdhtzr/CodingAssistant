@@ -19,10 +19,13 @@ namespace CodingAssistant.Host.Tests;
 public sealed class ObservatoryProtectedTransportTests
 {
     [Theory]
-    [InlineData(RecordingLevel.Operational)]
-    [InlineData(RecordingLevel.Detailed)]
-    [InlineData(RecordingLevel.FullProtocol)]
-    public async Task Protected_transport_fixture_retains_only_sanitized_exact_rounds(RecordingLevel level)
+    [InlineData(RecordingLevel.Operational, "Normal")]
+    [InlineData(RecordingLevel.Detailed, "Normal")]
+    [InlineData(RecordingLevel.FullProtocol, "Normal")]
+    [InlineData(RecordingLevel.FullProtocol, "MissingKey")]
+    [InlineData(RecordingLevel.FullProtocol, "Revoke")]
+    [InlineData(RecordingLevel.Operational, "LateConsent")]
+    public async Task Protected_transport_fixture_retains_only_sanitized_exact_rounds(RecordingLevel level, string scenario)
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -31,10 +34,12 @@ public sealed class ObservatoryProtectedTransportTests
         }
 
         var token = TestContext.Current.CancellationToken;
+        Func<int, CancellationToken, Task>? changeConsent = null;
         using var host = new TestHost
         {
             ObservatoryEnabled = true,
-            QualificationChatFactory = (setup, logs) => new ObservatoryOverheadAcceptanceTests.FixtureChat(setup, logs),
+            QualificationChatFactory = (setup, logs) => new ObservatoryOverheadAcceptanceTests.FixtureChat(setup, logs,
+                (round, cancellation) => changeConsent?.Invoke(round, cancellation) ?? Task.CompletedTask),
             QualificationServices = services => services.AddSingleton<IProtectedRoundCapture>(provider =>
             {
                 var contexts = provider.GetRequiredService<IDbContextFactory<AppDbContext>>();
@@ -58,9 +63,41 @@ public sealed class ObservatoryProtectedTransportTests
         var keys = new WindowsObservatoryKeyStore(host.DataDirectory);
         if (level != RecordingLevel.Operational)
         {
-            keys.Create();
+            if (scenario != "MissingKey")
+            {
+                keys.Create();
+            }
+
             var initial = await store.ReadPolicyAsync(project, token);
             await store.ChangePolicyAsync(project, 0, level, initial.ConfirmationFor(level), true, token);
+        }
+
+        if (scenario == "Revoke")
+        {
+            changeConsent = async (round, cancellation) =>
+            {
+                if (round == 1)
+                {
+                    var current = await store.ReadPolicyAsync(project, cancellation);
+                    await store.ChangePolicyAsync(project, current.Revision, RecordingLevel.Operational,
+                        current.ConfirmationFor(RecordingLevel.Operational), false, cancellation);
+                }
+            };
+        }
+        else if (scenario == "LateConsent")
+        {
+            keys.Create();
+            changeConsent = async (round, cancellation) =>
+            {
+                // Second invocation's first request is already in flight. Its subsequent
+                // consultation/correction rounds must not capture earlier context.
+                if (round == 2)
+                {
+                    var current = await store.ReadPolicyAsync(project, cancellation);
+                    await store.ChangePolicyAsync(project, current.Revision, RecordingLevel.FullProtocol,
+                        current.ConfirmationFor(RecordingLevel.FullProtocol), true, cancellation);
+                }
+            };
         }
 
         using var started = await client.PostAsJsonAsync(url + "/engineering-runs", new
@@ -83,10 +120,11 @@ public sealed class ObservatoryProtectedTransportTests
         Assert.Equal(23, events.Count);
         Assert.All(events, row => Assert.DoesNotContain("private-canary", row.PayloadJson, StringComparison.Ordinal));
         Assert.DoesNotContain(host.Logs.Entries, entry => entry.Contains("private-canary", StringComparison.Ordinal));
-        if (level == RecordingLevel.Operational)
+        if (level == RecordingLevel.Operational || scenario != "Normal")
         {
             Assert.Empty(rows);
-            Assert.False(File.Exists(Path.Combine(host.DataDirectory, WindowsObservatoryKeyStore.FileName)));
+            Assert.Equal(scenario is "Revoke" or "LateConsent",
+                File.Exists(Path.Combine(host.DataDirectory, WindowsObservatoryKeyStore.FileName)));
             return;
         }
 
