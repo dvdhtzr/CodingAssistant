@@ -67,7 +67,8 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
       if (path === '/api/projects/' + project + '/observatory/invocations/' + 'f'.repeat(32)) {
         return json({ watermark: 16, events: [{ ...makeEvent(1, 'ObservatoryInvocationObserved', 'SoftwareEngineer', 'TEST FIXTURE historic event'),
           referenceType: 'ObservatoryInvocation', referenceId: 'f'.repeat(32),
-          payload: { schemaVersion: 1, stage: 'InvocationStopped', round: 1, attempt: 1, leaseId: null, hostMessageCount: null } }], nextAfter: null });
+          payload: { schemaVersion: 1, stage: 'InvocationStopped', round: 1, attempt: 1, leaseId: null, hostMessageCount: null,
+            workBinding: { runId: run, workItemId: 'notes-page', jobId: '9'.repeat(32) } } }], nextAfter: null });
       }
       const match = /^\/api\/projects\/([a-f0-9]{32})\/(activity|inference-leases|agent-models)$/.exec(path);
       if (!match) { unexpected.push(path); return route.fulfill({ status: 404 }); }
@@ -186,6 +187,11 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
     await history.getByRole('button', { name: /f{32}/ }).click();
     await history.getByRole('button', { name: /#1 · InvocationStopped/ }).click();
     await page.getByRole('heading', { name: 'TEST FIXTURE historic event' }).waitFor();
+    const inspector = page.getByRole('region', { name: 'Event inspector' });
+    const field = name => inspector.locator('dl > div').filter({ has: page.getByText(name, { exact: true }) }).locator('dd').textContent();
+    assert.equal(await field('Explicit run ID'), run);
+    assert.equal(await field('Assigned work item'), 'notes-page');
+    assert.equal(await field('Durable job ID'), '9'.repeat(32));
     await page.getByRole('button', { name: 'Live', exact: true }).click();
     await page.getByRole('region', { name: 'Semantic context manifest' }).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight), true);
