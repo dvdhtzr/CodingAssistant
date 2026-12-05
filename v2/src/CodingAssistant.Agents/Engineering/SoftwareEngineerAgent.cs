@@ -50,6 +50,7 @@ public sealed class SoftwareEngineerAgent(AgentPipeline pipeline, IAtlasInspecto
             messages)
         {
             ContextManifest = manifest,
+            WorkBinding = pipeline.ObservesInitialEngineer ? request.WorkBinding : null,
         }, cancellation);
     }
 
