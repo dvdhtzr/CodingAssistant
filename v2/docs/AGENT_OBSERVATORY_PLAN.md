@@ -4,7 +4,7 @@
 **Date:** 2026-12-04.
 **Baseline inspected:** main at `27e5600ea6bb36950d15d64106dd06b666031f89`.
 **Plan authority:** this is the single Observatory scope, milestone sequence, and completion ledger. It does not supersede the approved V2 completion sequence, existing AET architecture, security policies, or execution gates. If they conflict, stop and obtain the owner's decision.
-**Active Observatory milestone:** AO2 (initial operational trace and exact source receipt regression passed; prepared request manifest/provider metadata regression passed; semantic context provenance regression passed; dedicated retained-window debugger regression passed; persistent history regression passed; durable work linkage and model-free SE lifecycle regression passed; structured receipts regression passed; actual provider qualification next; G1 pending).
+**Active Observatory milestone:** AO2 (initial operational trace and exact source receipt regression passed; prepared request manifest/provider metadata regression passed; semantic context provenance regression passed; dedicated retained-window debugger regression passed; persistent history regression passed; durable work linkage and model-free SE lifecycle regression passed; structured receipts regression passed; actual provider acceptance harness authored; owner-local validation and G1 pending).
 **Owner:** CodingAssistant project owner.
 
 ## 1. Purpose and product boundaries
@@ -237,7 +237,7 @@ All ten criteria retained; owner signs off on any exception.
 | Milestone | Status | Evidence / blocker |
 |---|---|---|
 | AO1 | Complete — owner-local acceptance passed; integrated | PR #305 merged `d0a6d4d2abf0fdda7efba257fd7fd919e8c1faf0`. Combined-main runtime qualification separate. |
-| AO2 | In progress — initial operational trace and exact source receipt regression passed; transport metadata regression passed; semantic context provenance regression passed; retained-window debugger regression passed; persistent history regression passed; durable work linkage and lifecycle regression passed; structured receipts regression passed | Actual local provider qualification next; proposed [G1 ADR](AGENT_OBSERVATORY_G1_ADR.md) awaiting explicit approval. |
+| AO2 | In progress — initial operational trace and exact source receipt regression passed; transport metadata regression passed; semantic context provenance regression passed; retained-window debugger regression passed; persistent history regression passed; durable work linkage and lifecycle regression passed; structured receipts regression passed | Owner-local actual provider qualification; proposed [G1 ADR](AGENT_OBSERVATORY_G1_ADR.md) awaiting explicit approval. |
 | AO3 | Not started | AO2; G2 and real-model qualification required. |
 | AO4 | Not started | AO3; stable V8 operation inventory required. |
 | AO5 | Not started | AO4. |
@@ -245,7 +245,7 @@ All ten criteria retained; owner signs off on any exception.
 
 At every checkpoint append date, milestone, exact commit/PR, acceptance cases observed (distinguish scripted, actual provider, owner-host), commands/results, remaining gaps and next action. Keep this ledger authoritative for AO; existing SLICES/PARITY remain authoritative for V2. Do not assert product/endpoint parity from AO.
 
-**Next action:** complete actual-provider acceptance and quantitative gates; review the proposed G1 ADR for explicit approval. Continue AO2 until full section 8 exit; no protected content paths before G1, native tools or streaming before G2, automatic execution promotion or V2 cutover. Historical baseline and subsequent evidence follow.
+**Next action:** run the isolated actual SE provider/browser qualification, then complete restart, quantitative and retention gates; review the proposed G1 ADR for explicit approval. Continue AO2 until full section 8 exit; no protected content paths before G1, native tools or streaming before G2, automatic execution promotion or V2 cutover. Historical baseline and subsequent evidence follow.
 
 ### G0 integration checkpoint — 2026-12-04
 
@@ -442,3 +442,7 @@ Implementation/test checkpoint `515a30b2e9095d053ecd96234715c56d34b8f60a`. Initi
 ### AO2 structured decision receipts regression PASS — 2026-12-04
 
 Owner reported AO2_DECISION_RECEIPTS_REGRESSION_PASS from the consolidated fail-fast script targeting `221b74d51abae765d7b57f69ab69704adb43b0a5`. Format/build/backend regression, EF consistency, locked install/audits, frontend unit/build and browser fixture reached the final gate. Individual counts/timings and final printed HEAD not supplied. Structured consultation, validation, correction and terminal receipts qualified by model-free regression; actual local provider/browser, quantitative/retention qualification and G1 remain outstanding. Next: actual SE local provider acceptance.
+
+### AO2 actual local SE acceptance harness checkpoint — 2026-12-04
+
+Implementation checkpoint `0fb0d464b6b769837cbc981ee108013ee80bf58f`. New owner-only Test-Ao2Live.ps1 requires exact clean detached worktree and explicitly selected installed model. It validates format/build and locked frontend install/audits/unit/build/browser fixture, then invokes the opt-in ObservatoryActualEngineerTests class on Windows; default regression skips this case. Disposable real Kestrel loopback host and SQLite, random ephemeral owner token, existing security/session bootstrap, execution-disabled status, cleanup on disposal. Scripted discovery, architecture and plan setup only; actual Software Engineer uses the real OllamaChatClient with existing nonstreaming/no-native-tool path, real catalog/digest checks, agent pipeline, inference leases and source-only engineering job. No model pull, fallback, generated execution, protected capture or production data access. Actual test requires provider AnswerReturned, native stop reason stop, present prompt/eval token counts, accepted linked lease, stable model digest, and exact invocation/run/task/job identity. Source outcome and terminal stage reported separately: transport qualification is not a claim of successful source generation. Real Playwright browser, no API interception, verifies persisted event and provider manifest/metrics in Debugger and History after refresh, using normal local session bootstrap, no owner token passed to Node. Metadata-only report excludes runtime IDs and content; temporary correlation input deleted. This is an authored harness, not observed actual-provider evidence. Owner-local run required. Existing model-free lifecycle remains qualified. AO2 restart/large-history, quantitative/retention/security gates, G1 decision and demonstration remain open. No production changes, migration or dependency changes, no merge.
