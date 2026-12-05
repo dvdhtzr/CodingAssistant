@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using CodingAssistant.Application.Engineering;
 using CodingAssistant.Domain.Observatory;
 using CodingAssistant.Domain.Primitives;
 
@@ -87,6 +88,40 @@ public static partial class CaptureSanitizer
             return projection.Length == 0 ? null : Encode(new { messages = projection }, projection.Any(p => p.omitted));
         }
         catch (Exception error) when (error is JsonException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Exact host Atlas result projection. Its validated source digest already exists
+    /// in the consultation receipt; do not exempt arbitrary hash-shaped free text.</summary>
+    public static SanitizedCapture? AtlasResult(ProjectId project, AtlasInspection inspection,
+        string result, IReadOnlyList<string> secrets)
+    {
+        if (!HexId.IsValid(project.Value) || !Bounded(result) || !Sha256Hex.IsValid(inspection.SourceRevision))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(result, new JsonDocumentOptions { MaxDepth = 32 });
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || !UniqueFields(root) ||
+                !TryString(root, "Name", out var name) || name != inspection.Name ||
+                !TryString(root, "SourceRevision", out var revision) || revision != inspection.SourceRevision ||
+                !root.TryGetProperty("ResultCount", out var count) || count.GetInt32() != inspection.ResultCount)
+            {
+                return null;
+            }
+
+            var projection = root.EnumerateObject()
+                .Where(p => p.Name is "Name" or "Coverage" or "ResultCount" or "Symbols" or "Relationships" or "SourceEvidence")
+                .ToDictionary(p => p.Name, p => p.Value);
+            var json = JsonSerializer.Serialize(projection);
+            return SafeAssembly([json], secrets) ? Encode(projection, true) : null;
+        }
+        catch (Exception error) when (error is JsonException or ArgumentException or InvalidOperationException or FormatException)
         {
             return null;
         }
