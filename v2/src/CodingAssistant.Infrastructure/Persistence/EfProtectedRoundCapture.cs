@@ -13,7 +13,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CodingAssistant.Infrastructure.Persistence;
 
-/// <summary>Qualification-only composition of the G1 primitives. No production registration.
+/// <summary>Qualified bounded composition of the G1 primitives.
 /// No key creation, raw persistence, queue or access to other projects.</summary>
 internal sealed class EfProtectedRoundCapture(IDbContextFactory<AppDbContext> contexts,
     EfObservatoryCaptureStore store, CaptureAssociation association, WindowsObservatoryKeyStore keys,
@@ -21,13 +21,21 @@ internal sealed class EfProtectedRoundCapture(IDbContextFactory<AppDbContext> co
 {
     public async Task<RecordingPolicy?> BeginAsync(AgentCall call, string leaseId, CancellationToken cancellation)
     {
-        if (!OperatingSystem.IsWindows() || !await MatchesLeaseAsync(call, leaseId, cancellation))
+        if (!OperatingSystem.IsWindows() || !HasValidBinding(call, leaseId))
         {
             return null;
         }
 
-        var policy = await store.ReadPolicyAsync(call.ProjectId, cancellation);
-        return policy.Level is RecordingLevel.Detailed or RecordingLevel.FullProtocol ? policy : null;
+        // One snapshot of explicit positive consent and exact durable association.
+        // An absent/Operational policy cannot admit capture. No cache, no key access,
+        // no separate project/lease reads on the ordinary Operational path.
+        await using var db = await contexts.CreateDbContextAsync(cancellation);
+        var leases = MatchingLeases(db, call, leaseId, InferenceLeaseState.Active, null);
+        var row = await db.ObservatoryPolicies.AsNoTracking().SingleOrDefaultAsync(policy =>
+            policy.ProjectId == call.ProjectId && policy.Revision > 0 &&
+            (policy.Level == RecordingLevel.Detailed || policy.Level == RecordingLevel.FullProtocol) &&
+            db.Projects.Any(project => project.Id == policy.ProjectId) && leases.Any(), cancellation);
+        return row?.ToPolicy();
     }
 
     public async Task<bool> RecordAsync(AgentCall call, string leaseId, RecordingPolicy policy, string requestBody,
@@ -147,28 +155,33 @@ internal sealed class EfProtectedRoundCapture(IDbContextFactory<AppDbContext> co
     private async Task<bool> MatchesLeaseAsync(AgentCall call, string leaseId, CancellationToken cancellation,
         InferenceLeaseState requiredState = InferenceLeaseState.Active, string? responseSha = null)
     {
-        if (call.Role != AgentRole.SoftwareEngineer || call.Purpose != AgentPurpose.SoftwareEngineer ||
-            call.Trace is not { Round: >= 1 and <= 5 } trace || !HexId.IsValid(trace.InvocationId) ||
-            call.WorkBinding is not { } work || !HexId.IsValid(work.RunId) || !HexId.IsValid(work.JobId) ||
-            !ImplementationOutline.IsTaskId(work.WorkItemId) ||
-            call.ReferenceId != EngineeringRunState.ReferenceFor(work.RunId, work.WorkItemId) ||
-            !HexId.IsValid(leaseId))
+        if (!HasValidBinding(call, leaseId))
         {
             return false;
         }
 
         await using var db = await contexts.CreateDbContextAsync(cancellation);
-        var job = JobId.Parse(work.JobId);
-        if (!await db.EngineeringRuns.AnyAsync(run => run.Id == work.RunId && run.ProjectId == call.ProjectId &&
-            run.JobId == job, cancellation) ||
-            !await db.EngineeringRunTasks.AnyAsync(task => task.RunId == work.RunId && task.WorkItemId == work.WorkItemId, cancellation))
-        {
-            return false;
-        }
+        return await MatchingLeases(db, call, leaseId, requiredState, responseSha).AnyAsync(cancellation);
+    }
 
-        return await db.InferenceLeases.AnyAsync(lease => lease.Id == leaseId && lease.ProjectId == call.ProjectId &&
+    private static bool HasValidBinding(AgentCall call, string leaseId) =>
+        call.Role == AgentRole.SoftwareEngineer && call.Purpose == AgentPurpose.SoftwareEngineer &&
+        call.Trace is { Round: >= 1 and <= 5 } trace && HexId.IsValid(trace.InvocationId) &&
+        call.WorkBinding is { } work && HexId.IsValid(work.RunId) && HexId.IsValid(work.JobId) &&
+        ImplementationOutline.IsTaskId(work.WorkItemId) &&
+        call.ReferenceId == EngineeringRunState.ReferenceFor(work.RunId, work.WorkItemId) &&
+        HexId.IsValid(leaseId);
+
+    private static IQueryable<InferenceLease> MatchingLeases(AppDbContext db, AgentCall call, string leaseId,
+        InferenceLeaseState requiredState, string? responseSha)
+    {
+        var work = call.WorkBinding!;
+        var job = JobId.Parse(work.JobId);
+        return db.InferenceLeases.Where(lease => lease.Id == leaseId && lease.ProjectId == call.ProjectId &&
             lease.Role == call.Role && lease.ReferenceId == call.ReferenceId && lease.Model == call.Model &&
             lease.SourceSha256 == call.SourceSha256 && lease.State == requiredState &&
-            (responseSha == null || lease.ResponseSha256 == responseSha), cancellation);
+            (responseSha == null || lease.ResponseSha256 == responseSha) &&
+            db.EngineeringRuns.Any(run => run.Id == work.RunId && run.ProjectId == call.ProjectId && run.JobId == job) &&
+            db.EngineeringRunTasks.Any(task => task.RunId == work.RunId && task.WorkItemId == work.WorkItemId));
     }
 }
