@@ -74,6 +74,51 @@ public sealed class ObservatorySanitizerTests
     }
 
     [Fact]
+    public void Detailed_prepared_keeps_safe_message_positions_without_exempting_hash_shaped_text()
+    {
+        var project = ProjectId.New();
+        var body = JsonSerializer.Serialize(new
+        {
+            messages = new[]
+            {
+                new { role = "system", content = "Use the approved plan." },
+                new { role = "user", content = "Create a notes page." },
+                new { role = "user", content = new string('a', 64) },
+                new { role = "user", content = "Use a form." },
+            },
+        });
+        using var safe = CaptureSanitizer.DetailedPrepared(project, body, CaptureClassification.Context, []);
+        Assert.NotNull(safe);
+        Assert.True(safe.Redacted);
+        using var document = JsonDocument.Parse(safe.Bytes);
+        var messages = document.RootElement.GetProperty("messages");
+        Assert.Equal(1, messages[0].GetProperty("index").GetInt32());
+        Assert.Equal("Create a notes page.", messages[0].GetProperty("content").GetString());
+        Assert.True(messages[1].GetProperty("omitted").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, messages[1].GetProperty("content").ValueKind);
+        Assert.Equal("Use a form.", messages[2].GetProperty("content").GetString());
+    }
+
+    [Fact]
+    public void Detailed_prepared_refuses_known_secret_split_across_roles()
+    {
+        var project = ProjectId.New();
+        const string body = """
+            {"messages":[{"role":"system","content":"synthetic-"},{"role":"user","content":"canary"}]}
+            """;
+        foreach (var classification in new[] { CaptureClassification.Instructions, CaptureClassification.Context })
+        {
+            using var safe = CaptureSanitizer.DetailedPrepared(project, body, classification, ["synthetic-canary"]);
+            Assert.NotNull(safe);
+            Assert.True(safe.Redacted);
+            using var document = JsonDocument.Parse(safe.Bytes);
+            var message = document.RootElement.GetProperty("messages")[0];
+            Assert.True(message.GetProperty("omitted").GetBoolean());
+            Assert.Equal(JsonValueKind.Null, message.GetProperty("content").ValueKind);
+        }
+    }
+
+    [Fact]
     public void Native_request_preserves_safe_actual_fields_without_inventing_defaults()
     {
         var project = ProjectId.New();
