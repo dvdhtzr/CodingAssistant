@@ -109,6 +109,12 @@ public sealed class ObservatoryCapturePersistenceTests
             Assert.False(await store.AppendAsync(fresh, ObservatoryCaptureCipher.Encrypt(fresh, bytes, key), true, Token));
             await using var db = await database.Contexts.CreateDbContextAsync(Token);
             Assert.Equal(2, await db.ObservatoryCaptures.CountAsync(Token));
+            var removed = await new EfObservatoryRetention(database.Contexts, clock).CleanupAsync(Token);
+            Assert.Equal(2, removed.ContentRemoved);
+            Assert.Equal(0, removed.MetadataRemoved);
+            Assert.True(await store.AppendAsync(fresh, ObservatoryCaptureCipher.Encrypt(fresh, bytes, key), true, Token));
+            var another = Identity(firstPolicy, clock.GetUtcNow(), bytes.Length);
+            Assert.False(await store.AppendAsync(another, ObservatoryCaptureCipher.Encrypt(another, bytes, key), true, Token));
         }
         finally
         {

@@ -140,6 +140,13 @@ public sealed class ObservatoryPolicyControlTests
         Assert.Equal(2, current.Revision);
         Assert.Equal(RecordingLevel.FullProtocol, current.Level);
         Assert.Equal(2, await AuditCountAsync());
+        Assert.False((await owner.PostAsJsonAsync(path + "/purge", new
+        {
+            expectedRevision = 2,
+            confirmation = $"PURGE {project.Value} 2",
+        }, token)).IsSuccessStatusCode);
+        Assert.Equal(current, await store.ReadPolicyAsync(project, token));
+        Assert.Equal(2, await AuditCountAsync());
 
         // Revoke works without the key, and does not alter other projects or create captures.
         File.Delete(Path.Combine(host.DataDirectory, WindowsObservatoryKeyStore.FileName));
