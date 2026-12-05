@@ -19,6 +19,7 @@ public enum OperationalTraceStage
     ProviderObserved,
     TransportReturned,
     TransportRejected,
+    ValidationRejected,
     CorrectionAppended,
     ConsultationAppended,
     CandidateAccepted,
@@ -33,13 +34,16 @@ public sealed partial class OperationalTrace(IActivityWriter activity, IActivity
     TimeProvider clock, ILogger<OperationalTrace> logger)
 {
     public Task RecordAsync(AgentCall call, AgentTraceContext context, OperationalTraceStage stage,
-        string? leaseId = null) => RecordCoreAsync(call, context, stage, leaseId, null);
+        string? leaseId = null) => RecordCoreAsync(call, context, stage, leaseId, null, null);
 
     internal Task RecordProviderAsync(AgentCall call, AgentTraceContext context, string leaseId, OllamaRoundMetadata metadata) =>
-        RecordCoreAsync(call, context, OperationalTraceStage.ProviderObserved, leaseId, metadata);
+        RecordCoreAsync(call, context, OperationalTraceStage.ProviderObserved, leaseId, metadata, null);
+
+    internal Task RecordDecisionAsync(AgentCall call, AgentTraceContext context, OperationalTraceStage stage, OperationalDecision decision) =>
+        RecordCoreAsync(call, context, stage, null, null, decision);
 
     private async Task RecordCoreAsync(AgentCall call, AgentTraceContext context, OperationalTraceStage stage,
-        string? leaseId, OllamaRoundMetadata? provider)
+        string? leaseId, OllamaRoundMetadata? provider, OperationalDecision? decision)
     {
         try
         {
@@ -54,6 +58,7 @@ public sealed partial class OperationalTrace(IActivityWriter activity, IActivity
                 leaseId,
                 hostMessageCount = stage == OperationalTraceStage.RoundStarted ? (int?)call.Messages.Count : null,
                 provider,
+                decision,
                 workBinding = ValidWorkBinding(call),
                 contextManifest = stage == OperationalTraceStage.RoundStarted ? call.ContextManifest : null,
             }, JsonSerializerOptions.Web);
