@@ -59,6 +59,8 @@ public sealed class TestHost : WebApplicationFactory<Program>
 
     public bool ObservatoryEnabled { get; init; }
 
+    public bool QualificationNormalLogging { get; init; }
+
     public Func<ScriptedChat, ILoggerFactory, IChatClientFactory>? QualificationChatFactory { get; init; }
 
     public FixtureArchiveDownloader Archives { get; } = new();
@@ -74,7 +76,17 @@ public sealed class TestHost : WebApplicationFactory<Program>
             builder.UseSetting("CodingAssistant:ObservatoryEnabled", "true");
         }
 
-        builder.ConfigureLogging(logging => logging.AddProvider(Logs).SetMinimumLevel(LogLevel.Trace));
+        builder.ConfigureLogging(logging =>
+        {
+            if (QualificationNormalLogging)
+            {
+                logging.SetMinimumLevel(LogLevel.Information);
+            }
+            else
+            {
+                logging.AddProvider(Logs).SetMinimumLevel(LogLevel.Trace);
+            }
+        });
         builder.ConfigureTestServices(services =>
         {
             services.AddSingleton<IJobHandler, EchoJobHandler>();
