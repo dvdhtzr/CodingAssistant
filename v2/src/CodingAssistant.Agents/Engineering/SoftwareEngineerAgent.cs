@@ -72,7 +72,10 @@ public sealed class SoftwareEngineerAgent(AgentPipeline pipeline, IAtlasInspecto
                 inspections.Value++;
                 await request.OnAtlasInspection(inspection.Observation);
                 return new AgentVerdict<EngineeringResult>.Consult(
-                    SoftwareEngineerContracts.InspectionResult(inspections.Value, inspector.MaximumPerTask, inspection.ResultJson));
+                    SoftwareEngineerContracts.InspectionResult(inspections.Value, inspector.MaximumPerTask, inspection.ResultJson))
+                {
+                    Inspection = inspection.Observation,
+                };
             }
 
             reason = !SoftwareEngineerContracts.TryParse(text, out var result, out var problem) ? problem
@@ -94,8 +97,12 @@ public sealed class SoftwareEngineerAgent(AgentPipeline pipeline, IAtlasInspecto
         }
 
         // Only the allowlisted category is ever persisted; never the rejected text.
-        await request.OnOutputRejected(attempt, SoftwareEngineerContracts.Category(reason));
-        return new AgentVerdict<EngineeringResult>.Retry(SoftwareEngineerContracts.Correction(reason));
+        var category = SoftwareEngineerContracts.Category(reason);
+        await request.OnOutputRejected(attempt, category);
+        return new AgentVerdict<EngineeringResult>.Retry(SoftwareEngineerContracts.Correction(reason))
+        {
+            RejectionCategory = category,
+        };
     }
 
     /// <summary>v1's message sequence for an initial-generation task.</summary>
