@@ -89,7 +89,9 @@ internal sealed class EfObservatoryCaptureStore(IDbContextFactory<AppDbContext> 
 
         db.ObservatoryCaptures.Add(row);
         db.ObservatoryCaptureMetadata.Add(new ObservatoryCaptureMetadataRow(identity));
+        cancellation.ThrowIfCancellationRequested();
         await db.SaveChangesAsync(cancellation);
+        cancellation.ThrowIfCancellationRequested();
         await transaction.CommitAsync(cancellation);
         return true;
     }

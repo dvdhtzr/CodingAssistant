@@ -6,6 +6,7 @@ using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Projects;
 using CodingAssistant.Infrastructure.Persistence;
 using CodingAssistant.Infrastructure.Storage;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
 namespace CodingAssistant.Infrastructure.Tests;
@@ -211,6 +212,74 @@ public sealed class ObservatoryCapturePersistenceTests
         var outcomes = await Task.WhenAll(Task.Run(ChangeAsync, Token), Task.Run(ChangeAsync, Token));
         Assert.Single(outcomes, accepted => accepted);
         Assert.Equal(1, (await store.ReadPolicyAsync(project, Token)).Revision);
+    }
+
+    [Fact]
+    public async Task SQLite_page_exhaustion_and_cancelled_admission_leave_no_partial_capture()
+    {
+        await using var database = new TestDatabase();
+        await database.InitializeAsync();
+        var project = await AddProjectAsync(database);
+        var clock = new FixtureClock();
+        var normal = new EfObservatoryCaptureStore(database.Contexts, clock);
+        var policy = await ConsentAsync(normal, project);
+        var bytes = RandomNumberGenerator.GetBytes(CaptureLimits.MaxCaptureBytes);
+        var key = RandomNumberGenerator.GetBytes(32);
+        try
+        {
+            var identity = Identity(policy, clock.GetUtcNow(), bytes.Length);
+            var envelope = ObservatoryCaptureCipher.Encrypt(identity, bytes, key);
+            // Constrain only a dedicated connection to the disposable test database.
+            // SQLite itself reports SQLITE_FULL; no OS volume is filled.
+            await using (var connection = new SqliteConnection(new SqliteDatabase(database.Directory).ConnectionString))
+            {
+                await connection.OpenAsync(Token);
+                await using var command = connection.CreateCommand();
+                command.CommandText = "PRAGMA page_count;";
+                var pages = Convert.ToInt64(await command.ExecuteScalarAsync(Token));
+                command.CommandText = FormattableString.Invariant($"PRAGMA max_page_count={pages};");
+                Assert.Equal(pages, Convert.ToInt64(await command.ExecuteScalarAsync(Token)));
+                var limited = new EfObservatoryCaptureStore(new SharedConnectionContexts(connection), clock);
+                var failure = await Assert.ThrowsAnyAsync<Exception>(() => limited.AppendAsync(identity, envelope, true, Token));
+                Exception? cause = failure;
+                while (cause is not null && cause is not SqliteException)
+                {
+                    cause = cause.InnerException;
+                }
+
+                Assert.Equal(13, Assert.IsType<SqliteException>(cause).SqliteErrorCode);
+            }
+
+            using (var cancelled = new CancellationTokenSource())
+            {
+                cancelled.Cancel();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => normal.AppendAsync(identity, envelope, true, cancelled.Token));
+            }
+
+            await using (var db = await database.Contexts.CreateDbContextAsync(Token))
+            {
+                Assert.Empty(await db.ObservatoryCaptures.ToListAsync(Token));
+                Assert.Empty(await db.ObservatoryCaptureMetadata.ToListAsync(Token));
+                Assert.Single(await db.ActivityEvents.Where(row => row.Kind == "ObservatoryRecordingPolicyChanged").ToListAsync(Token));
+            }
+
+            // The normal connection can resume admission; neither a failed attempt nor a
+            // cancelled attempt reserves quota or mutates consent.
+            Assert.Equal(policy, await normal.ReadPolicyAsync(project, Token));
+            var fresh = Identity(policy, clock.GetUtcNow(), 4);
+            Assert.True(await normal.AppendAsync(fresh, ObservatoryCaptureCipher.Encrypt(fresh, bytes.AsSpan(0, 4), key), true, Token));
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(bytes);
+            CryptographicOperations.ZeroMemory(key);
+        }
+    }
+
+    private sealed class SharedConnectionContexts(SqliteConnection connection) : IDbContextFactory<AppDbContext>
+    {
+        public AppDbContext CreateDbContext() =>
+            new(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options);
     }
 
     private static async Task<ProjectId> AddProjectAsync(TestDatabase database)

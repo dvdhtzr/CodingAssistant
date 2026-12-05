@@ -24,6 +24,8 @@ public sealed class ObservatoryProtectedTransportTests
     [InlineData(RecordingLevel.Detailed, "Normal")]
     [InlineData(RecordingLevel.FullProtocol, "Normal")]
     [InlineData(RecordingLevel.FullProtocol, "MissingKey")]
+    [InlineData(RecordingLevel.FullProtocol, "StorageFailure")]
+    [InlineData(RecordingLevel.FullProtocol, "QuotaExhausted")]
     [InlineData(RecordingLevel.FullProtocol, "Revoke")]
     [InlineData(RecordingLevel.Operational, "LateConsent")]
     [InlineData(RecordingLevel.Detailed, "Readback")]
@@ -50,7 +52,9 @@ public sealed class ObservatoryProtectedTransportTests
                 {
                     var contexts = provider.GetRequiredService<IDbContextFactory<AppDbContext>>();
                     var clock = provider.GetRequiredService<TimeProvider>();
-                    var store = new EfObservatoryCaptureStore(contexts, clock);
+                    var store = scenario == "QuotaExhausted"
+                        ? new EfObservatoryCaptureStore(contexts, clock, projectByteLimit: 1)
+                        : new EfObservatoryCaptureStore(contexts, clock);
                     var association = new CaptureAssociation(provider.GetRequiredService<IObservatoryHistoryReader>());
                     var keys = new WindowsObservatoryKeyStore(provider.GetRequiredService<SqliteDatabase>().Directory);
                     return new EfProtectedRoundCapture(contexts, store, association, keys, clock,
@@ -92,7 +96,15 @@ public sealed class ObservatoryProtectedTransportTests
             await store.ChangePolicyAsync(project, 0, level, initial.ConfirmationFor(level), true, token);
         }
 
-        if (scenario == "Revoke")
+        if (scenario == "StorageFailure")
+        {
+            await using var faultDb = await contexts.CreateDbContextAsync(token);
+            await faultDb.Database.ExecuteSqlRawAsync("""
+                CREATE TRIGGER fixture_capture_failure BEFORE INSERT ON observatory_capture_metadata
+                BEGIN SELECT RAISE(ABORT, 'fixture storage unavailable'); END;
+                """, token);
+        }
+        else if (scenario == "Revoke")
         {
             changeConsent = async (round, cancellation) =>
             {
@@ -143,7 +155,8 @@ public sealed class ObservatoryProtectedTransportTests
         if (level == RecordingLevel.Operational || scenario is not ("Normal" or "Readback"))
         {
             Assert.Empty(rows);
-            Assert.Equal(scenario is "Revoke" or "LateConsent",
+            Assert.Empty(await db.ObservatoryCaptureMetadata.Where(c => c.ProjectId == project).ToListAsync(token));
+            Assert.Equal(scenario is "Revoke" or "LateConsent" or "StorageFailure" or "QuotaExhausted",
                 File.Exists(Path.Combine(host.DataDirectory, WindowsObservatoryKeyStore.FileName)));
             return;
         }
