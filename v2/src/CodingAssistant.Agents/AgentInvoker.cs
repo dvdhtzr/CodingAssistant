@@ -41,7 +41,11 @@ public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients,
                     using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
                     timeout.CancelAfter(TimeSpan.FromSeconds(1));
                     var policy = await protectedCapture.BeginAsync(call, session.Lease.Id, timeout.Token);
-                    if (policy is not null)
+                    if (policy is null || !providerTrace.ObservationHealth.MatchCapturePolicy(policy, providerTrace.Round))
+                    {
+                        providerTrace.ObservationHealth.SuppressCapture();
+                    }
+                    else
                     {
                         ollama.ObserveProtectedRound = async (requestBody, responseBody, answer) =>
                         {
