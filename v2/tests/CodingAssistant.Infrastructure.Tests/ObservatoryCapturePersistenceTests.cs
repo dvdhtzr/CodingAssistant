@@ -1,0 +1,172 @@
+using System.Security.Cryptography;
+using System.Text;
+using CodingAssistant.Domain;
+using CodingAssistant.Domain.Observatory;
+using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Domain.Projects;
+using CodingAssistant.Infrastructure.Persistence;
+using CodingAssistant.Infrastructure.Storage;
+using Microsoft.EntityFrameworkCore;
+
+namespace CodingAssistant.Infrastructure.Tests;
+
+public sealed class ObservatoryCapturePersistenceTests
+{
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Encrypted_rows_round_trip_and_revocation_denies_old_revision()
+    {
+        await using var database = new TestDatabase();
+        await database.InitializeAsync();
+        var project = await AddProjectAsync(database);
+        var other = await AddProjectAsync(database);
+        var clock = new FixtureClock();
+        var store = new EfObservatoryCaptureStore(database.Contexts, clock);
+        var current = await store.ReadPolicyAsync(project, Token);
+        Assert.Equal(RecordingLevel.Operational, current.Level);
+        Assert.Equal(0, current.Revision);
+        await Assert.ThrowsAsync<DomainException>(() => store.ChangePolicyAsync(project, 0, RecordingLevel.Detailed,
+            current.ConfirmationFor(RecordingLevel.Detailed), false, Token));
+        var policy = await store.ChangePolicyAsync(project, 0, RecordingLevel.Detailed,
+            current.ConfirmationFor(RecordingLevel.Detailed), true, Token);
+        var bytes = Encoding.UTF8.GetBytes("synthetic encrypted storage canary");
+        var key = RandomNumberGenerator.GetBytes(32);
+        try
+        {
+            var identity = Identity(policy, clock.GetUtcNow(), bytes.Length);
+            var envelope = ObservatoryCaptureCipher.Encrypt(identity, bytes, key);
+            Assert.False(await store.AppendAsync(identity, envelope, false, Token));
+            Assert.True(await store.AppendAsync(identity, envelope, true, Token));
+            var reopened = new EfObservatoryCaptureStore(database.Contexts, clock);
+            Assert.Equal(policy, await reopened.ReadPolicyAsync(project, Token));
+            Assert.Null(await reopened.ReadEnvelopeAsync(other, identity.CaptureId, true, Token));
+            Assert.Null(await reopened.ReadEnvelopeAsync(project, identity.CaptureId, false, Token));
+            var row = await reopened.ReadEnvelopeAsync(project, identity.CaptureId, true, Token);
+            Assert.NotNull(row);
+            Assert.Equal(identity, row.Identity());
+            Assert.False(row.Ciphertext.SequenceEqual(bytes));
+            var clear = ObservatoryCaptureCipher.Decrypt(row.Identity(), row.Envelope(), key);
+            try
+            {
+                Assert.Equal(bytes, clear);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(clear);
+            }
+
+            var revoked = await reopened.ChangePolicyAsync(project, 1, RecordingLevel.Operational,
+                policy.ConfirmationFor(RecordingLevel.Operational), false, Token);
+            Assert.Equal(2, revoked.Revision);
+            Assert.Null(await store.ReadEnvelopeAsync(project, identity.CaptureId, true, Token));
+            var stale = identity with { CaptureId = HexId.New() };
+            Assert.False(await store.AppendAsync(stale, ObservatoryCaptureCipher.Encrypt(stale, bytes, key), true, Token));
+            await using var db = await database.Contexts.CreateDbContextAsync(Token);
+            Assert.Equal(1, await db.ObservatoryCaptures.CountAsync(Token)); // Revocation is not purge.
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(bytes);
+            CryptographicOperations.ZeroMemory(key);
+        }
+    }
+
+    [Fact]
+    public async Task Quota_counts_retained_envelopes_and_expiry_denies_readback()
+    {
+        await using var database = new TestDatabase();
+        await database.InitializeAsync();
+        var project = await AddProjectAsync(database);
+        var other = await AddProjectAsync(database);
+        var clock = new FixtureClock();
+        // 4 content bytes + 28 authenticated envelope bytes per row. Small fixture limits
+        // exercise the same admission arithmetic without allocating hundreds of MiB.
+        var store = new EfObservatoryCaptureStore(database.Contexts, clock, 32, 64);
+        var firstPolicy = await ConsentAsync(store, project);
+        var otherPolicy = await ConsentAsync(store, other);
+        var key = RandomNumberGenerator.GetBytes(32);
+        byte[] bytes = [1, 2, 3, 4];
+        try
+        {
+            var first = Identity(firstPolicy, clock.GetUtcNow(), bytes.Length);
+            var competing = Identity(firstPolicy, clock.GetUtcNow(), bytes.Length);
+            var results = await Task.WhenAll(
+                store.AppendAsync(first, ObservatoryCaptureCipher.Encrypt(first, bytes, key), true, Token),
+                store.AppendAsync(competing, ObservatoryCaptureCipher.Encrypt(competing, bytes, key), true, Token));
+            Assert.Single(results, accepted => accepted);
+            var accepted = results[0] ? first : competing;
+            var second = Identity(otherPolicy, clock.GetUtcNow(), bytes.Length);
+            Assert.True(await store.AppendAsync(second, ObservatoryCaptureCipher.Encrypt(second, bytes, key), true, Token));
+            var thirdProject = await AddProjectAsync(database);
+            var thirdPolicy = await ConsentAsync(store, thirdProject);
+            var third = Identity(thirdPolicy, clock.GetUtcNow(), bytes.Length);
+            Assert.False(await store.AppendAsync(third, ObservatoryCaptureCipher.Encrypt(third, bytes, key), true, Token));
+            clock.Now = clock.Now.AddDays(7);
+            Assert.Null(await store.ReadEnvelopeAsync(project, accepted.CaptureId, true, Token));
+            Assert.Null(await store.ReadEnvelopeAsync(other, second.CaptureId, true, Token));
+            var fresh = Identity(thirdPolicy, clock.GetUtcNow(), bytes.Length);
+            Assert.False(await store.AppendAsync(fresh, ObservatoryCaptureCipher.Encrypt(fresh, bytes, key), true, Token));
+            await using var db = await database.Contexts.CreateDbContextAsync(Token);
+            Assert.Equal(2, await db.ObservatoryCaptures.CountAsync(Token));
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(key);
+        }
+    }
+
+    [Fact]
+    public async Task Concurrent_consent_updates_cannot_reuse_a_revision()
+    {
+        await using var database = new TestDatabase();
+        await database.InitializeAsync();
+        var project = await AddProjectAsync(database);
+        var store = new EfObservatoryCaptureStore(database.Contexts, new FixtureClock());
+        var current = await store.ReadPolicyAsync(project, Token);
+        async Task<bool> ChangeAsync()
+        {
+            try
+            {
+                await store.ChangePolicyAsync(project, 0, RecordingLevel.Detailed,
+                    current.ConfirmationFor(RecordingLevel.Detailed), true, Token);
+                return true;
+            }
+            catch (DomainException error) when (error.Error == ErrorCode.StaleRevision)
+            {
+                return false;
+            }
+        }
+
+        var outcomes = await Task.WhenAll(ChangeAsync(), ChangeAsync());
+        Assert.Single(outcomes, accepted => accepted);
+        Assert.Equal(1, (await store.ReadPolicyAsync(project, Token)).Revision);
+    }
+
+    private static async Task<ProjectId> AddProjectAsync(TestDatabase database)
+    {
+        var project = Project.Create(HexId.New(), "Protected fixture", "Synthetic objective", DateTimeOffset.UtcNow);
+        await using var db = await database.Contexts.CreateDbContextAsync(Token);
+        db.Projects.Add(project);
+        await db.SaveChangesAsync(Token);
+        return project.Id;
+    }
+
+    private static async Task<RecordingPolicy> ConsentAsync(EfObservatoryCaptureStore store, ProjectId project)
+    {
+        var policy = await store.ReadPolicyAsync(project, Token);
+        return await store.ChangePolicyAsync(project, policy.Revision, RecordingLevel.Detailed,
+            policy.ConfirmationFor(RecordingLevel.Detailed), true, Token);
+    }
+
+    private static CaptureIdentity Identity(RecordingPolicy policy, DateTimeOffset now, int bytes) =>
+        new(policy.ProjectId, HexId.New(), HexId.New(), 1, null, policy.Revision, policy.Level,
+            CaptureClassification.Context, now, now.AddDays(7), true, false, bytes);
+
+    private sealed class FixtureClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = new(2026, 12, 5, 12, 0, 0, TimeSpan.Zero);
+
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+}
