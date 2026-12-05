@@ -1,7 +1,7 @@
 import { ApiError, projectPath, sessionToken } from '../shared/api';
 
 export type RecordingLevel = 'Operational' | 'Detailed' | 'FullProtocol';
-export type QualifiedPolicy = { level: RecordingLevel; revision: number; canChange: boolean; canPurge: boolean; canAccessDiagnostics: boolean };
+export type QualifiedPolicy = { level: RecordingLevel; revision: number; canChange: boolean; canPurge: boolean; canAccessDiagnostics: boolean; keyReady?: boolean };
 export type RecordingState = 'loading' | 'locked' | 'unavailable' | QualifiedPolicy;
 
 export function recordingState(raw: unknown, projectId: string): RecordingState {
@@ -16,11 +16,14 @@ export function recordingState(raw: unknown, projectId: string): RecordingState 
   const canChange = value.policyControlAvailable === true;
   const canPurge = canChange && value.purgeAvailable === true;
   const canAccessDiagnostics = value.diagnosticAccessAvailable === true;
+  const readiness = typeof value.protectedKeyReady === 'boolean' ? { keyReady: value.protectedKeyReady } : {};
   if (value.level === 'Operational' && value.protectedCaptureAvailable === false && value.reason === 'NoCurrentConsent')
-    return { level: 'Operational', revision: value.revision, canChange, canPurge, canAccessDiagnostics };
+    return { level: 'Operational', revision: value.revision, canChange, canPurge, canAccessDiagnostics, ...readiness };
   if (value.revision > 0 && (value.level === 'Detailed' || value.level === 'FullProtocol') &&
-      value.protectedCaptureAvailable === true && value.reason === 'QualificationOnly')
-    return { level: value.level, revision: value.revision, canChange, canPurge, canAccessDiagnostics };
+      ((value.protectedCaptureAvailable === true && (value.reason === 'QualificationOnly' && value.protectedKeyReady === undefined ||
+        value.reason === 'CurrentConsent' && value.protectedKeyReady === true)) ||
+       (value.protectedCaptureAvailable === false && value.reason === 'KeyUnavailable' && value.protectedKeyReady === false)))
+    return { level: value.level, revision: value.revision, canChange, canPurge, canAccessDiagnostics, ...readiness };
   return 'unavailable';
 }
 

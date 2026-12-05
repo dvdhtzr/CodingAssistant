@@ -84,18 +84,7 @@ internal static class ObservatoryPolicyControlEndpoints
 
                     var policy = await control.ChangeAsync(ProjectId.Parse(projectId), expected, level.Value, phrase,
                         () => MayChange(http) && !budget.IsCancellationRequested, budget.Token);
-                    return Results.Ok(new
-                    {
-                        projectId = policy.ProjectId.Value,
-                        revision = policy.Revision,
-                        level = policy.Level.ToString(),
-                        protectedCaptureQualified = true,
-                        protectedCaptureAvailable = policy.Level != RecordingLevel.Operational,
-                        diagnosticAccessAvailable = http.RequestServices.GetService<IObservatoryDiagnosticAccess>() is not null,
-                        policyControlAvailable = true,
-                        purgeAvailable = http.RequestServices.GetService<IObservatoryRetention>() is not null,
-                        reason = policy.Level == RecordingLevel.Operational ? "NoCurrentConsent" : "QualificationOnly",
-                    });
+                    return Results.Ok(ObservatoryRecordingEndpoints.QualifiedStatus(http, policy));
                 }
                 finally
                 {

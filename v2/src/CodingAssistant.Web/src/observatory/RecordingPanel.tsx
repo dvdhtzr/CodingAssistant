@@ -68,17 +68,21 @@ export function RecordingPanel({ projectId, initialInvocationId }: { projectId: 
   }
 
   return <section className="feed" aria-label="Project recording policy">
-    <div className="panel-header"><h2>Recording policy</h2><span>{typeof state === 'object' && state.canChange ? 'Qualification only' : 'Read only'}</span></div>
+    <div className="panel-header"><h2>Recording policy</h2><span>{typeof state === 'object' && state.canChange ? (state.keyReady === undefined ? 'Qualification only' : 'Owner consent') : 'Read only'}</span></div>
     <div className="scroll">
       <p className="notice" role="status">{!projectId ? 'Choose a project' :
         state === 'locked' ? 'Operational · Protected capture locked' :
         state === 'loading' ? 'Reading policy' : state === 'unavailable' ? 'Recording status unavailable' :
         state.level === 'Operational' ? 'Operational · No current protected consent' :
-        state.level + ' · Qualification-only protected readback'}</p>
-      <p>Detailed and Full Protocol require security qualification and explicit project consent. Production collection remains locked in this build.</p>
+        state.level + (state.keyReady === undefined ? ' · Qualification-only protected readback' :
+          state.keyReady ? ' · Current protected consent' : ' · Key unavailable')}</p>
+      <p>Detailed and Full Protocol require Windows protected availability and explicit project consent. Operational is the default.</p>
       <p className="notice">Operational observations continue to contain metadata only.</p>
+      {typeof state === 'object' && state.keyReady === false && <p role="status" className="notice">
+        Protected key unavailable. Initial setup requires the separate offline Host key initialization command.
+        Do not replace a missing or corrupt previously initialized key. Revocation remains available.</p>}
       {notice && <p role="status" className="notice">{notice}</p>}
-      {state === 'unavailable' && projectId && <button onClick={() => { setNotice(''); setRefresh(n => n + 1); }}>Refresh recording policy</button>}
+      {(state === 'unavailable' || typeof state === 'object' && state.keyReady === false) && projectId && <button onClick={() => { setNotice(''); setRefresh(n => n + 1); }}>Refresh recording policy</button>}
       {typeof state === 'object' && state.canChange && <PolicyControls key={projectId + ':' + state.revision}
         projectId={projectId} current={state} busy={busy} onChange={change} />}
       {typeof state === 'object' && state.canPurge && state.level === 'Operational' &&
@@ -114,7 +118,7 @@ function PolicyControls({ projectId, current, busy, onChange }: {
     <code>{expected}</code>
     <label>Recording confirmation <input autoComplete="off" spellCheck={false} maxLength={100}
       value={phrase} disabled={busy} onChange={e => setPhrase(e.target.value)} /></label>
-    <button disabled={busy || phrase !== expected} onClick={() => {
+    <button disabled={busy || phrase !== expected || (level !== 'Operational' && current.keyReady === false)} onClick={() => {
       const confirmation = phrase; setPhrase(''); void onChange(current, level, confirmation);
     }}>Confirm recording change</button>
   </section>;

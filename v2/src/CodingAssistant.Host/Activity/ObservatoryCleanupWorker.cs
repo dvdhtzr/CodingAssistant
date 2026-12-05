@@ -2,8 +2,7 @@ using CodingAssistant.Application.Observatory;
 
 namespace CodingAssistant.Host.Activity;
 
-/// <summary>Optional lifecycle worker; never registered in normal production composition
-/// before G1 qualification. At most one bounded transaction per interval, no catch-up queue.
+/// <summary>Optional lifecycle worker; registered only for qualified protected availability or isolated tests. At most one bounded transaction per interval, no catch-up queue.
 /// A delay after completion prevents slow work from accumulating immediate follow-up ticks.</summary>
 internal sealed partial class ObservatoryCleanupWorker : BackgroundService
 {

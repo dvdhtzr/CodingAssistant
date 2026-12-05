@@ -98,7 +98,7 @@ export function ProtectedCaptureInspector({ projectId, revision, level, initialI
 
   return <section className="protected-inspector" aria-label="Protected content inspector">
     <h3>Protected content inspector</h3>
-    <p className="notice">Qualification only · sanitized stored projections, not raw provider traffic or source verification.
+    <p className="notice">Sanitized stored projections, not raw provider traffic or source verification.
       Content is read only on request, never cached in browser storage, and cleared when closed, hidden or after 30 seconds.
       Revocation denies subsequent reads; previously delivered text cannot be recalled.</p>
     <div className="pagebar">
