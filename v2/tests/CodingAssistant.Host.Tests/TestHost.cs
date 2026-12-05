@@ -63,6 +63,8 @@ public sealed class TestHost : WebApplicationFactory<Program>
 
     public Func<ScriptedChat, ILoggerFactory, IChatClientFactory>? QualificationChatFactory { get; init; }
 
+    internal Action<IServiceCollection>? QualificationServices { get; init; }
+
     public FixtureArchiveDownloader Archives { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -95,6 +97,7 @@ public sealed class TestHost : WebApplicationFactory<Program>
             services.AddSingleton<IChatClientFactory>(provider =>
                 QualificationChatFactory?.Invoke(Chat, provider.GetRequiredService<ILoggerFactory>()) ?? Chat);
             services.AddSingleton<Application.Atlas.IGitHubArchiveDownloader>(Archives);
+            QualificationServices?.Invoke(services);
         });
     }
 
