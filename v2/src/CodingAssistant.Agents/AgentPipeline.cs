@@ -1,5 +1,6 @@
 using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Engineering;
+using CodingAssistant.Application.Observatory;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Agents;
 using Microsoft.Extensions.Logging;
@@ -29,6 +30,8 @@ public abstract record AgentVerdict<T>
     public sealed record Consult(string HostResult) : AgentVerdict<T>
     {
         public AtlasInspection? Inspection { get; init; }
+
+        internal string? ActualResultJson { get; init; }
     }
 }
 
@@ -56,7 +59,7 @@ public sealed record AgentContract<T>(
 /// <see cref="ErrorCode.ModelOutputRejected"/>.
 /// </summary>
 public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPipeline> logger,
-    OperationalTrace? observer = null)
+    OperationalTrace? observer = null, IProtectedRoundCapture? protectedCapture = null)
 {
     private static readonly HashSet<ErrorCode> RetryableTransport =
         [ErrorCode.ModelOutputRejected, ErrorCode.ModelOutputTruncated, ErrorCode.ModelThinkingOnly];
@@ -176,6 +179,26 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
                         AppendCategory("AtlasConsultation");
                         await RecordDecisionAsync(OperationalTraceStage.ConsultationAppended,
                             OperationalDecision.Consulted(consult.Inspection, consultations, contract.MaxConsultations));
+                        if (protectedCapture is not null && trace is not null &&
+                            trace.ObservationHealth.CaptureForRound(trace.Round) is { } captured &&
+                            consult.Inspection is { } inspection && consult.ActualResultJson is { } resultJson)
+                        {
+                            try
+                            {
+                                using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+                                budget.CancelAfter(TimeSpan.FromSeconds(1));
+                                if (!await protectedCapture.RecordConsultationAsync(roundCall, captured.LeaseId, captured.Policy,
+                                    consultations, inspection, text, resultJson, budget.Token))
+                                {
+                                    trace.ObservationHealth.SuppressCapture();
+                                }
+                            }
+                            catch (Exception)
+                            {
+                                trace.ObservationHealth.SuppressCapture();
+                            }
+                        }
+
                         attempt--; // A consultation is not a failed attempt.
                         break;
                 }
