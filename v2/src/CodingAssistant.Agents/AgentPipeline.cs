@@ -1,4 +1,5 @@
 using CodingAssistant.Application.Agents;
+using CodingAssistant.Application.Engineering;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Agents;
 using Microsoft.Extensions.Logging;
@@ -16,13 +17,19 @@ public abstract record AgentVerdict<T>
     public sealed record Accept(T Value) : AgentVerdict<T>;
 
     /// <summary>Ask again with this correction appended as a user message (never the rejected text).</summary>
-    public sealed record Retry(string Correction) : AgentVerdict<T>;
+    public sealed record Retry(string Correction) : AgentVerdict<T>
+    {
+        public string? RejectionCategory { get; init; }
+    }
 
     /// <summary>
     /// The model asked the host for read-only information; continue with this host result appended. A
     /// consultation does not use a correction attempt but is capped by <see cref="AgentContract{T}.MaxConsultations"/>.
     /// </summary>
-    public sealed record Consult(string HostResult) : AgentVerdict<T>;
+    public sealed record Consult(string HostResult) : AgentVerdict<T>
+    {
+        public AtlasInspection? Inspection { get; init; }
+    }
 }
 
 /// <summary>
@@ -79,6 +86,10 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
             ? Task.CompletedTask
             : observer.RecordAsync(call, trace, stage);
 
+        Task RecordDecisionAsync(OperationalTraceStage stage, OperationalDecision decision) => trace is null || observer is null
+            ? Task.CompletedTask
+            : observer.RecordDecisionAsync(call, trace, stage, decision);
+
         await RecordAsync(OperationalTraceStage.InvocationStarted);
         try
         {
@@ -103,7 +114,8 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
                 }
                 catch (DomainException rejected) when (RetryableTransport.Contains(rejected.Error))
                 {
-                    await RecordAsync(OperationalTraceStage.TransportRejected);
+                    await RecordDecisionAsync(OperationalTraceStage.TransportRejected,
+                        OperationalDecision.Transport(rejected.Error, attempt < contract.MaxAttempts));
                     LogRejected(contract.Name, attempt, "transport", rejected.Error.Code);
                     var recovery = await contract.OnTransportRejection(rejected.Error, attempt);
                     if (recovery is null || attempt == contract.MaxAttempts)
@@ -113,20 +125,30 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
 
                     messages.Add(new AgentMessage(AgentSpeaker.User, recovery));
                     AppendCategory("TransportCorrection");
-                    await RecordAsync(OperationalTraceStage.CorrectionAppended);
+                    await RecordDecisionAsync(OperationalTraceStage.CorrectionAppended,
+                        new OperationalDecision("Transport", "CorrectionAppended", WillRetry: true));
                     continue;
                 }
 
                 switch (await contract.Evaluate(text, attempt))
                 {
                     case AgentVerdict<T>.Accept accepted:
-                        await RecordAsync(OperationalTraceStage.CandidateAccepted);
+                        await RecordDecisionAsync(OperationalTraceStage.CandidateAccepted,
+                            new OperationalDecision("Validation", "Accepted"));
                         return accepted.Value;
                     case AgentVerdict<T>.Retry retry:
                         LogRejected(contract.Name, attempt, "validation", ErrorCode.ModelOutputRejected.Code);
-                        messages.Add(new AgentMessage(AgentSpeaker.User, retry.Correction));
-                        AppendCategory("ContractCorrection");
-                        await RecordAsync(OperationalTraceStage.CorrectionAppended);
+                        var willRetry = attempt < contract.MaxAttempts;
+                        await RecordDecisionAsync(OperationalTraceStage.ValidationRejected,
+                            OperationalDecision.Rejected("Validation", retry.RejectionCategory, willRetry));
+                        if (willRetry)
+                        {
+                            messages.Add(new AgentMessage(AgentSpeaker.User, retry.Correction));
+                            AppendCategory("ContractCorrection");
+                            await RecordDecisionAsync(OperationalTraceStage.CorrectionAppended,
+                                new OperationalDecision("Validation", "CorrectionAppended", WillRetry: true));
+                        }
+
                         break;
                     case AgentVerdict<T>.Consult consult:
                         if (++consultations > contract.MaxConsultations)
@@ -136,7 +158,8 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
 
                         messages.Add(new AgentMessage(AgentSpeaker.User, consult.HostResult));
                         AppendCategory("AtlasConsultation");
-                        await RecordAsync(OperationalTraceStage.ConsultationAppended);
+                        await RecordDecisionAsync(OperationalTraceStage.ConsultationAppended,
+                            OperationalDecision.Consulted(consult.Inspection, consultations, contract.MaxConsultations));
                         attempt--; // A consultation is not a failed attempt.
                         break;
                 }
@@ -149,9 +172,16 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
             await RecordAsync(OperationalTraceStage.InvocationCancelled);
             throw;
         }
+        catch (DomainException stopped)
+        {
+            await RecordDecisionAsync(OperationalTraceStage.InvocationStopped,
+                new OperationalDecision("Invocation", "Stopped", OperationalDecision.SafeCode(stopped.Error)));
+            throw;
+        }
         catch
         {
-            await RecordAsync(OperationalTraceStage.InvocationStopped);
+            await RecordDecisionAsync(OperationalTraceStage.InvocationStopped,
+                new OperationalDecision("Invocation", "Stopped", "OTHER"));
             throw;
         }
     }
