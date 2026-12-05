@@ -6,12 +6,14 @@ using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Execution;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Jobs;
+using CodingAssistant.Domain.Observatory;
 using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Projects;
 using CodingAssistant.Domain.Review;
 using CodingAssistant.Domain.Skills;
 using CodingAssistant.Infrastructure.Persistence;
+using CodingAssistant.Infrastructure.Storage;
 using CodingAssistant.Tests.Shared;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -171,6 +173,13 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
             {
                 context.Jobs.Add(Job.Create("k", project.Id, "{}", null, 1, now));
                 context.ActivityEvents.Add(ActivityEvent.Create(project.Id, "JobQueued", now));
+                // Schema-only synthetic encrypted envelope; no production capture or consent.
+                var recording = RecordingPolicy.Restore(project.Id, 1, RecordingLevel.Detailed);
+                context.ObservatoryPolicies.Add(new ObservatoryPolicyRow(recording));
+                var capture = new CaptureIdentity(project.Id, HexId.New(), HexId.New(), 1, null, 1,
+                    recording.Level, CaptureClassification.Context, now, now.AddDays(7), false, false, 1);
+                context.ObservatoryCaptures.Add(new ObservatoryCaptureRow(capture,
+                    new ObservatoryEncryptedCapture(new byte[11].Append((byte)(project.Id == doomed.Id ? 1 : 2)).ToArray(), [1], new byte[16])));
                 context.AgentRoleModels.Add(AgentRoleModel.Choose(project.Id, AgentRole.TechnicalLead, "qwen2.5-coder:14b", now));
                 context.InferenceLeases.Add(InferenceLease.Start(project.Id, AgentRole.TechnicalLead, "ref", null,
                     "qwen2.5-coder:14b", now));
