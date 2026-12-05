@@ -3,30 +3,62 @@ using CodingAssistant.Application.Observatory;
 namespace CodingAssistant.Host.Activity;
 
 /// <summary>Optional lifecycle worker; never registered in normal production composition
-/// before G1 qualification. At most one bounded transaction per tick, no catch-up queue.</summary>
-internal sealed class ObservatoryCleanupWorker(IObservatoryRetention retention, ILogger<ObservatoryCleanupWorker> logger)
-    : BackgroundService
+/// before G1 qualification. At most one bounded transaction per interval, no catch-up queue.
+/// A delay after completion prevents slow work from accumulating immediate follow-up ticks.</summary>
+internal sealed partial class ObservatoryCleanupWorker : BackgroundService
 {
+    private readonly IObservatoryRetention _retention;
+    private readonly ILogger<ObservatoryCleanupWorker> _logger;
+    private readonly TimeSpan _interval;
+    private readonly TimeSpan _budget;
+
+    public ObservatoryCleanupWorker(IObservatoryRetention retention, ILogger<ObservatoryCleanupWorker> logger)
+        : this(retention, logger, TimeSpan.FromMinutes(1), TimeSpan.FromSeconds(5))
+    {
+    }
+
+    // Shorter timing only for deterministic isolated qualification; not configuration.
+    internal ObservatoryCleanupWorker(IObservatoryRetention retention, ILogger<ObservatoryCleanupWorker> logger,
+        TimeSpan interval, TimeSpan budget)
+    {
+        _retention = retention;
+        _logger = logger;
+        _interval = interval;
+        _budget = budget;
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
-        do
+        try
         {
-            using var budget = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-            budget.CancelAfter(TimeSpan.FromSeconds(5));
-            try
+            while (!stoppingToken.IsCancellationRequested)
             {
-                _ = await retention.CleanupAsync(budget.Token);
-            }
-            catch (Exception) when (!stoppingToken.IsCancellationRequested)
-            {
-                logger.LogWarning("Optional Observatory cleanup unavailable.");
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                return;
+                using (var budget = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken))
+                {
+                    budget.CancelAfter(_budget);
+                    try
+                    {
+                        _ = await _retention.CleanupAsync(budget.Token);
+                    }
+                    catch (Exception) when (!stoppingToken.IsCancellationRequested)
+                    {
+                        LogUnavailable();
+                    }
+                    catch (Exception) when (stoppingToken.IsCancellationRequested)
+                    {
+                        return;
+                    }
+                }
+
+                await Task.Delay(_interval, stoppingToken);
             }
         }
-        while (await timer.WaitForNextTickAsync(stoppingToken));
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // Normal host shutdown during the inter-batch delay.
+        }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Optional Observatory cleanup unavailable.")]
+    private partial void LogUnavailable();
 }
