@@ -57,6 +57,8 @@ public sealed class TestHost : WebApplicationFactory<Program>
 
     public ScriptedChat Chat { get; } = new();
 
+    public bool ObservatoryEnabled { get; init; }
+
     public FixtureArchiveDownloader Archives { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -65,6 +67,11 @@ public sealed class TestHost : WebApplicationFactory<Program>
         builder.UseSetting("CodingAssistant:Models:Reviewer", "qwen3-coder:30b");
         builder.UseSetting("CodingAssistant:Models:Qa", "small:3b");
         builder.UseSetting("CodingAssistant:DataDirectory", _dataDirectory);
+        if (ObservatoryEnabled)
+        {
+            builder.UseSetting("CodingAssistant:ObservatoryEnabled", "true");
+        }
+
         builder.ConfigureLogging(logging => logging.AddProvider(Logs).SetMinimumLevel(LogLevel.Trace));
         builder.ConfigureTestServices(services =>
         {
