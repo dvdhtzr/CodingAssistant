@@ -130,7 +130,8 @@ internal sealed class NativeEngineerLoop(NativeEngineerRoundInvoker rounds, INat
             request.Plan.Status != ImplementationPlanStatus.Approved || !request.Architecture.Ready ||
             request.Architecture.Sha256 != request.Plan.ArchitectureSha256 ||
             !request.Plan.Outline.Tasks.Contains(request.WorkItem) ||
-            request.ExistingFiles.Count > EngineeringLimits.MaxDistinctFiles)
+            request.ExistingFiles.Count > EngineeringLimits.MaxDistinctFiles ||
+            request.ExistingFiles.Any(file => Sha256Hex.Of(file.Content).Value != file.Sha256))
         {
             throw new DomainException(ErrorCode.InvalidInput);
         }

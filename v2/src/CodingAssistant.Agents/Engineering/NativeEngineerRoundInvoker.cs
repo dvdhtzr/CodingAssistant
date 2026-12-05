@@ -53,7 +53,8 @@ internal sealed class NativeEngineerRoundInvoker(InferenceGate gate, IModelCatal
         if (result.ToolCall is { } call)
         {
             var native = new NativeMafMessage(new OllamaEngineerWireMessage("assistant", "", call), session.Lease.Id);
-            if (!string.IsNullOrEmpty(reply.Text) || reply.Messages.Count != 1 || !native.Matches(reply.Messages[0]))
+            var messages = reply.Messages.ToArray();
+            if (!string.IsNullOrEmpty(reply.Text) || messages.Length != 1 || !native.Matches(messages[0]))
             {
                 throw new DomainException(ErrorCode.ModelOutputRejected);
             }
