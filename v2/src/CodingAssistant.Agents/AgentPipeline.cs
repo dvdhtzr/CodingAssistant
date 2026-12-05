@@ -90,7 +90,11 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
             ? Task.CompletedTask
             : observer.RecordDecisionAsync(call, trace, stage, decision);
 
-        await RecordAsync(OperationalTraceStage.InvocationStarted);
+        if (contract.MaxAttempts < 1)
+        {
+            await RecordAsync(OperationalTraceStage.InvocationStarted);
+        }
+
         try
         {
             for (var attempt = 1; attempt <= contract.MaxAttempts; attempt++)
@@ -103,7 +107,14 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
                 var roundCall = call with { Messages = [.. messages], Trace = trace, ContextManifest = manifest };
                 if (trace is not null && observer is not null)
                 {
-                    await observer.RecordAsync(roundCall, trace, OperationalTraceStage.RoundStarted);
+                    if (trace.Round == 1)
+                    {
+                        await observer.RecordInitialRoundAsync(call, roundCall, trace);
+                    }
+                    else
+                    {
+                        await observer.RecordAsync(roundCall, trace, OperationalTraceStage.RoundStarted);
+                    }
                 }
 
                 string text;
@@ -139,14 +150,19 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
                     case AgentVerdict<T>.Retry retry:
                         LogRejected(contract.Name, attempt, "validation", ErrorCode.ModelOutputRejected.Code);
                         var willRetry = attempt < contract.MaxAttempts;
-                        await RecordDecisionAsync(OperationalTraceStage.ValidationRejected,
-                            OperationalDecision.Rejected("Validation", retry.RejectionCategory, willRetry));
+                        var rejection = OperationalDecision.Rejected("Validation", retry.RejectionCategory, willRetry);
                         if (willRetry)
                         {
                             messages.Add(new AgentMessage(AgentSpeaker.User, retry.Correction));
                             AppendCategory("ContractCorrection");
-                            await RecordDecisionAsync(OperationalTraceStage.CorrectionAppended,
-                                new OperationalDecision("Validation", "CorrectionAppended", WillRetry: true));
+                            if (trace is not null && observer is not null)
+                            {
+                                await observer.RecordValidationCorrectionAsync(call, trace, rejection);
+                            }
+                        }
+                        else
+                        {
+                            await RecordDecisionAsync(OperationalTraceStage.ValidationRejected, rejection);
                         }
 
                         break;
