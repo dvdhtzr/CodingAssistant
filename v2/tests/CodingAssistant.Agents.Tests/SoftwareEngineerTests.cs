@@ -258,8 +258,9 @@ public sealed class SoftwareEngineerTests
         Assert.True(activity.HintCancelled);
         Assert.All(invoker.Calls, call =>
         {
-            Assert.True(call.Trace!.ObservationHealth.HintsSuppressed);
-            Assert.False(call.Trace.ObservationHealth.WritesSuppressed);
+            var trace = Assert.IsType<AgentTraceContext>(call.Trace);
+            Assert.True(trace.ObservationHealth.HintsSuppressed);
+            Assert.False(trace.ObservationHealth.WritesSuppressed);
         });
     }
 
