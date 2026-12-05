@@ -142,6 +142,23 @@ public sealed class InferenceSession : IAsyncDisposable
         }
     }
 
+    /// <summary>Complete one native tool-only provider round; deliberately no candidate response hash.</summary>
+    public async Task CompleteNativeToolAsync(string digestBefore, string digestAfter)
+    {
+        _cancellation.ThrowIfCancellationRequested();
+        if (Volatile.Read(ref _finished) != 0)
+        {
+            throw new DomainException(ErrorCode.InvalidState);
+        }
+
+        Lease.ObserveNativeTool(digestBefore, digestAfter);
+        if (Interlocked.Exchange(ref _finished, 1) != 0 ||
+            !await _gate.FinishAsync(Lease, InferenceLeaseState.ResponseAccepted, "OllamaNativeToolResponseAccepted"))
+        {
+            throw new DomainException(ErrorCode.InferenceLeaseInterrupted);
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
         try
