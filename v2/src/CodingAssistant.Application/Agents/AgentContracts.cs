@@ -76,6 +76,7 @@ public sealed class AgentObservationHealth
     private int _hintsSuppressed;
     private int _captureSuppressed;
     private RecordingPolicy? _capturePolicy;
+    private CapturedRound? _lastCapturedRound;
 
     public bool WritesSuppressed => Volatile.Read(ref _writesSuppressed) != 0;
     public bool HintsSuppressed => Volatile.Read(ref _hintsSuppressed) != 0;
@@ -89,6 +90,15 @@ public sealed class AgentObservationHealth
         round == 1
             ? Interlocked.CompareExchange(ref _capturePolicy, policy, null) is null
             : Volatile.Read(ref _capturePolicy) == policy;
+
+    public sealed record CapturedRound(int Round, string LeaseId, RecordingPolicy Policy);
+
+    public void MarkCapturedRound(int round, string leaseId, RecordingPolicy policy) =>
+        Volatile.Write(ref _lastCapturedRound, new CapturedRound(round, leaseId, policy));
+
+    public CapturedRound? CaptureForRound(int round) =>
+        !CaptureSuppressed && Volatile.Read(ref _lastCapturedRound) is { } captured && captured.Round == round
+            ? captured : null;
 
     public bool SuppressWrites() => Interlocked.Exchange(ref _writesSuppressed, 1) == 0;
     public bool SuppressHints() => Interlocked.Exchange(ref _hintsSuppressed, 1) == 0;
