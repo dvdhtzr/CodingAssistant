@@ -38,7 +38,7 @@ public static class SecurityMiddleware
         request.Path.StartsWithSegments("/api") &&
         !(request.Path == BootstrapPath && HttpMethods.IsPost(request.Method));
 
-    private static bool IsAuthenticated(HttpContext context)
+    internal static bool IsAuthenticated(HttpContext context)
     {
         var header = context.Request.Headers.Authorization.ToString();
         if (!header.StartsWith("Bearer ", StringComparison.Ordinal))

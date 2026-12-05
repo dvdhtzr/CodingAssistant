@@ -1,3 +1,4 @@
+using CodingAssistant.Application.Observatory;
 using CodingAssistant.Host.Activity;
 using CodingAssistant.Host.Composition;
 using CodingAssistant.Host.Configuration;
@@ -52,6 +53,11 @@ if (options.ObservatoryEnabled)
     api.MapObservatorySourceWrites();
     api.MapObservatoryHistory();
     api.MapObservatoryRecording();
+    // Only an isolated qualification fixture registers this service. No configuration switch.
+    if (app.Services.GetService<IProtectedCaptureReader>() is not null)
+    {
+        api.MapObservatoryProtectedCaptures();
+    }
 }
 
 api.MapLeadReviewEndpoints();
