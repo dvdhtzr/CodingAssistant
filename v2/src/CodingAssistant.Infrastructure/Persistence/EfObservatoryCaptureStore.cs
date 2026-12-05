@@ -37,6 +37,7 @@ internal sealed class EfObservatoryCaptureStore(IDbContextFactory<AppDbContext> 
         {
             throw new DomainException(ErrorCode.InvalidState);
         }
+
         if (row is null)
         {
             db.ObservatoryPolicies.Add(new ObservatoryPolicyRow(next));

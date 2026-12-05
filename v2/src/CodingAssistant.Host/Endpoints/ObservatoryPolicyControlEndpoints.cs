@@ -76,7 +76,8 @@ internal static class ObservatoryPolicyControlEndpoints
                         "FullProtocol" => RecordingLevel.FullProtocol,
                         _ => (RecordingLevel?)null,
                     };
-                    if (level is null || confirmation.GetString() is not { Length: <= 100 } phrase)
+                    var phrase = confirmation.GetString();
+                    if (level is null || phrase is null || phrase.Length > 100)
                     {
                         return Results.BadRequest();
                     }

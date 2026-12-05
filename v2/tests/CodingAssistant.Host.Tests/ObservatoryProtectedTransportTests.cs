@@ -362,6 +362,34 @@ public sealed class ObservatoryProtectedTransportTests
         await store.ChangePolicyAsync(other.Id, 0, level, otherPolicy.ConfirmationFor(level), true, cancellation);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(detail.Replace(project.Value, other.Id.Value, StringComparison.Ordinal), cancellation)).StatusCode);
 
+        // A receipt must exist before releasing content. Reject readback if the durable audit cannot be saved.
+        await using (var auditDb = await contexts.CreateDbContextAsync(cancellation))
+        {
+            var receipts = await auditDb.ActivityEvents.AsNoTracking().Where(row => row.ProjectId == project &&
+                row.Kind == "ObservatoryProtectedReadAdmitted").ToListAsync(cancellation);
+            Assert.Equal(rows.Count + rows.Select(row => row.InvocationId).Distinct().Count() + 1, receipts.Count);
+            Assert.All(receipts, receipt =>
+            {
+                Assert.DoesNotContain("private-canary", receipt.PayloadJson, StringComparison.Ordinal);
+                Assert.DoesNotContain("segments", receipt.PayloadJson, StringComparison.Ordinal);
+                using var payload = JsonDocument.Parse(receipt.PayloadJson);
+                Assert.Equal(4, payload.RootElement.EnumerateObject().Count());
+                Assert.Equal(1, payload.RootElement.GetProperty("revision").GetInt64());
+            });
+            await auditDb.Database.ExecuteSqlRawAsync("""
+                CREATE TRIGGER fixture_read_audit_failure BEFORE INSERT ON activity_events
+                WHEN NEW.kind = 'ObservatoryProtectedReadAdmitted'
+                BEGIN SELECT RAISE(ABORT, 'fixture audit unavailable'); END;
+                """, cancellation);
+        }
+
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(detail, cancellation)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(selectedPath + "?revision=1", cancellation)).StatusCode);
+        await using (var auditDb = await contexts.CreateDbContextAsync(cancellation))
+        {
+            await auditDb.Database.ExecuteSqlRawAsync("DROP TRIGGER fixture_read_audit_failure;", cancellation);
+        }
+
         // Newly known secrets must be rechecked even when ciphertext and original consent remain valid.
         updateSecrets([TestHost.OwnerToken, "private-canary", "Creates the notes page entry point."]);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(detail, cancellation)).StatusCode);
