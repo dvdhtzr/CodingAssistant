@@ -74,7 +74,7 @@ internal sealed class OllamaNativeRound(bool nativeAllowed)
 
             _completion = completion;
         }
-        catch (JsonException)
+        catch (Exception error) when (error is JsonException or InvalidOperationException)
         {
             throw Rejected();
         }
@@ -160,7 +160,9 @@ internal sealed class OllamaNativeRound(bool nativeAllowed)
         var call = calls[0];
         if (Encoding.UTF8.GetByteCount(call.GetRawText()) > MaximumCallBytes ||
             call.ValueKind != JsonValueKind.Object ||
-            call.EnumerateObject().Count() != 1 ||
+            call.EnumerateObject().Any(field => field.Name is not ("type" or "function")) ||
+            (call.TryGetProperty("type", out var type) &&
+                (type.ValueKind != JsonValueKind.String || type.GetString() != "function")) ||
             !call.TryGetProperty("function", out var function) ||
             function.ValueKind != JsonValueKind.Object ||
             !function.TryGetProperty("name", out var name) || name.ValueKind != JsonValueKind.String ||
@@ -186,12 +188,7 @@ internal sealed class OllamaNativeRound(bool nativeAllowed)
         }
 
         var operation = name.GetString()!;
-        var key = operation switch
-        {
-            "atlas_find_symbols" => "query",
-            "atlas_get_relationships" or "atlas_source_excerpt" => "symbolId",
-            _ => throw Rejected(),
-        };
+        var key = OllamaNativeToolContract.ArgumentName(operation) ?? throw Rejected();
         if (arguments.EnumerateObject().Count() != 1 || !arguments.TryGetProperty(key, out var argument) ||
             argument.ValueKind != JsonValueKind.String)
         {
