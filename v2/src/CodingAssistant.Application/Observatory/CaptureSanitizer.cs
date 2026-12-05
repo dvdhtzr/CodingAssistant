@@ -37,7 +37,7 @@ public static partial class CaptureSanitizer
     private const int MaxSecretChars = 4096;
 
     private static readonly Regex Suspicious = new(
-        @"(?i)(?:<\s*/?\s*think\b|\b(?:authorization|bearer|password|passwd|secret|api[_ -]?key|access[_ -]?token|refresh[_ -]?token|owner[_ -]?token|session[_ -]?token|private[_ -]?key|credentials?|thinking)\b\s*[""']?\s*[:=]|\bbearer\s+\S|-----BEGIN |\b(?:https?|file)://|\b[a-z]:[\\/]|\\\\|/(?:home|Users|root|etc|var|tmp)/|\b[a-z0-9_+/=-]{40,}\b|\\u[0-9a-f]{4})",
+        @"(?i)(?:<\s*/?\s*think\b|\b(?:authorization|bearer|password|passwd|secret|api[_ -]?key|access[_ -]?token|refresh[_ -]?token|owner[_ -]?token|session[_ -]?token|token|private[_ -]?key|credentials?|thinking|reasoning|headers?|cookies?|query[_ -]?string|stack[_ -]?trace)\b\s*[""']?\s*[:=]|\bbearer\s+\S|-----BEGIN |\b(?:https?|file)://|\b[a-z]:[\\/]|\\\\|/(?:home|Users|root|etc|var|tmp)/|\b[a-z0-9_+/=-]{40,}\b|\\u[0-9a-f]{4})",
         RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
     private static readonly HashSet<string> ForbiddenNames = new(StringComparer.OrdinalIgnoreCase)
@@ -89,29 +89,30 @@ public static partial class CaptureSanitizer
             // Assemble before scanning to catch secrets split across message boundaries.
             // A second normalized alphanumeric comparison detects punctuation/whitespace splits.
             var joined = string.Concat(segments);
-            var normalized = joined.Normalize(NormalizationForm.FormKC);
-            var compact = Compact(normalized);
-            if (UnsafeText(normalized) || knownSecrets.Any(secret =>
-                normalized.Contains(secret.Normalize(NormalizationForm.FormKC), StringComparison.OrdinalIgnoreCase) ||
-                (Compact(secret) is { Length: > 0 } needle && compact.Contains(needle, StringComparison.OrdinalIgnoreCase))))
+            if (!SafeCombined(joined, knownSecrets))
             {
                 return false;
             }
 
+            var decoded = new List<string>();
             foreach (var segment in segments)
             {
                 var trimmed = segment.AsSpan().TrimStart();
                 if (!trimmed.IsEmpty && trimmed[0] is '{' or '[')
                 {
                     using var json = JsonDocument.Parse(segment, new JsonDocumentOptions { MaxDepth = 32 });
-                    if (!SafeNested(json.RootElement, knownSecrets))
+                    if (!CollectNested(json.RootElement, decoded))
                     {
                         return false;
                     }
                 }
+                else
+                {
+                    decoded.Add(segment);
+                }
             }
 
-            return true;
+            return SafeCombined(string.Concat(decoded), knownSecrets);
         }
         catch (Exception error) when (error is ArgumentException or JsonException)
         {
@@ -119,7 +120,16 @@ public static partial class CaptureSanitizer
         }
     }
 
-    private static bool SafeNested(JsonElement element, IReadOnlyList<string> knownSecrets)
+    private static bool SafeCombined(string value, IReadOnlyList<string> knownSecrets)
+    {
+        var normalized = value.Normalize(NormalizationForm.FormKC);
+        var compact = Compact(normalized);
+        return !UnsafeText(normalized) && !knownSecrets.Any(secret =>
+            normalized.Contains(secret.Normalize(NormalizationForm.FormKC), StringComparison.OrdinalIgnoreCase) ||
+            (Compact(secret) is { Length: > 0 } needle && compact.Contains(needle, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    private static bool CollectNested(JsonElement element, List<string> decoded)
     {
         switch (element.ValueKind)
         {
@@ -128,7 +138,7 @@ public static partial class CaptureSanitizer
                 foreach (var property in element.EnumerateObject())
                 {
                     if (!names.Add(property.Name) || ForbiddenNames.Contains(Compact(property.Name)) ||
-                        !SafeNested(property.Value, knownSecrets))
+                        !SafeCombined(property.Name, []) || !CollectNested(property.Value, decoded))
                     {
                         return false;
                     }
@@ -136,11 +146,19 @@ public static partial class CaptureSanitizer
 
                 return true;
             case JsonValueKind.Array:
-                return element.EnumerateArray().All(item => SafeNested(item, knownSecrets));
+                return element.EnumerateArray().All(item => CollectNested(item, decoded));
             case JsonValueKind.String:
                 var text = element.GetString() ?? "";
-                return !UnsafeText(text) && !knownSecrets.Any(secret =>
-                    text.Contains(secret, StringComparison.OrdinalIgnoreCase));
+                if (!SafeCombined(text, []))
+                {
+                    return false;
+                }
+
+                decoded.Add(text);
+                return true;
+            case JsonValueKind.Number:
+                decoded.Add(element.GetRawText());
+                return true;
             default:
                 return true;
         }
