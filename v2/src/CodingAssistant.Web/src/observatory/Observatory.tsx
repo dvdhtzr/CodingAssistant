@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ApiError, getJson, projectPath } from '../shared/api';
-import { eventRun, leaseRun, observedWorkBinding, workReference, operationalTrace, providerMetadata, contextManifest, roleState, roles, sourceWriteReceipt, visibleEvents, type SourceWriteReceipt, type ActivityEvent, type Filters, type Project } from './observation';
+import { eventRun, leaseRun, observedWorkBinding, workReference, operationalTrace, providerMetadata, contextManifest, decisionReceipt, roleState, roles, sourceWriteReceipt, visibleEvents, type SourceWriteReceipt, type ActivityEvent, type Filters, type Project } from './observation';
 import { useObservations, type ObservationSnapshot } from './useObservations';
 import { findInvocations, implementationPointer, invocationGroups } from './debugger';
 import { historyPage, historyDetail, type HistoryPage, type HistoryDetail } from './history';
@@ -285,6 +285,7 @@ function EventDetail({ event, snapshot, projectId }: { event: ActivityEvent; sna
   const trace = operationalTrace(event);
   const provider = providerMetadata(event);
   const context = contextManifest(event);
+  const decision = decisionReceipt(event);
   const leaseId = trace?.leaseId ?? (event.referenceType === 'OllamaRequest' ? event.referenceId : null);
   const lease = leaseId ? snapshot.links.get(leaseId) : undefined;
   const related = trace ? snapshot.feed.events.filter(e => e.referenceId === event.referenceId && operationalTrace(e)) : [];
@@ -323,6 +324,17 @@ function EventDetail({ event, snapshot, projectId }: { event: ActivityEvent; sna
         return <li key={e.sequence}>#{e.sequence} · Round {fact.round} · Attempt {fact.attempt} · {fact.stage}</li>;
       })}</ol>
       {related.length > 100 && <p>Showing the latest 100 invocation observations.</p>}</>}
+    {decision && <section aria-label="Structured decision receipt">
+      <h3>Host decision</h3>
+      <dl>{[
+        ['Decision phase', decision.phase], ['Decision outcome', decision.outcome], ['Error code', decision.code],
+        ['Rejection category', decision.category], ['Atlas operation', decision.tool],
+        ['Atlas source revision', decision.sourceRevision], ['Atlas result count', decision.resultCount],
+        ['Consultation ordinal', decision.consultationOrdinal], ['Consultation limit', decision.consultationLimit],
+        ['Retry disposition', decision.willRetry === null ? null : decision.willRetry ? 'Correction appended or another attempt permitted' : 'No retry'],
+      ].map(([name, value]) => <div key={String(name)}><dt>{name}</dt><dd>{value == null ? 'Unavailable / not applicable' : String(value)}</dd></div>)}</dl>
+      <p className="notice">Host decision evidence only. Atlas arguments/results and rejected response text are not captured. Acceptance is not source persistence or verification.</p>
+    </section>}
     {context && <section aria-label="Semantic context manifest">
       <h3>Host context selection</h3>
       <p className="notice">Ordered host message categories before framework serialization. Source hashes identify saved files; paths and content are not captured. Character counts are not token counts.</p>
