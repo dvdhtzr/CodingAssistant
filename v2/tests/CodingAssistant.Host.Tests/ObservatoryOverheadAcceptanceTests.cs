@@ -247,13 +247,13 @@ public sealed class ObservatoryOverheadAcceptanceTests
     private sealed record Measurement(double Milliseconds, string SourceFingerprint, int ObservationCount, int CaptureCount);
 
     internal sealed class FixtureChat(ScriptedChat setup, ILoggerFactory logs,
-        Func<int, CancellationToken, Task>? beforeResponse = null) : IChatClientFactory
+        Func<int, CancellationToken, Task>? beforeResponse = null, string secret = "private-canary") : IChatClientFactory
     {
         private readonly ConcurrentQueue<string> _responses = new(new[]
         {
             ScriptedChat.Implementation,
-            """{"toolRequest":{"name":"atlas.find_symbols","argument":"private-canary"}}""",
-            "private-canary invalid response",
+            JsonSerializer.Serialize(new { toolRequest = new { name = "atlas.find_symbols", argument = secret } }),
+            secret + " invalid response",
             ScriptedChat.AppReply,
         });
         private int _calls;

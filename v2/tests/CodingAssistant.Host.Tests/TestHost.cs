@@ -60,6 +60,8 @@ public sealed class TestHost : WebApplicationFactory<Program>
 
     public bool ObservatoryEnabled { get; init; }
 
+    public bool ProtectedCaptureEnabled { get; init; }
+
     public bool QualificationNormalLogging { get; init; }
 
     public Func<ScriptedChat, ILoggerFactory, IChatClientFactory>? QualificationChatFactory { get; init; }
@@ -79,6 +81,7 @@ public sealed class TestHost : WebApplicationFactory<Program>
             builder.UseSetting("CodingAssistant:ObservatoryEnabled", "true");
         }
 
+        builder.UseSetting("CodingAssistant:ObservatoryProtectedCaptureEnabled", ProtectedCaptureEnabled ? "true" : "false");
         builder.ConfigureLogging(logging =>
         {
             if (QualificationNormalLogging)
