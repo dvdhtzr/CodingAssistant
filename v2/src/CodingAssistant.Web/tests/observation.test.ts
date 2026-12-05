@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { protectedList, protectedDetail } from '../src/observatory/protectedCaptures.ts';
 import { historyPage, historyDetail } from '../src/observatory/history.ts';
 import { invocationGroups, findInvocations, implementationPointer } from '../src/observatory/debugger.ts';
 import { appendPage, emptyFeed, eventRun, observedWorkBinding, operationalTrace, providerMetadata, contextManifest, decisionReceipt, leaseRun, roleState, sourceWriteReceipt, visibleEvents, type ActivityEvent, type Lease } from '../src/observatory/observation.ts';
@@ -218,4 +219,25 @@ test('decision receipts distinguish Atlas completion, validation rejection and f
   assert.equal(decisionReceipt(make('ValidationRejected', { ...rejected, category: 'private-canary' })), null);
   assert.equal(decisionReceipt(make('InvocationStopped', { ...rejected, phase: 'Invocation', outcome: 'Stopped',
     category: null, willRetry: null }))?.code, 'MODEL_OUTPUT_REJECTED');
+});
+
+test('protected DTOs require exact scope, consent revision, bounded metadata and explicit content identity', () => {
+  const projectId = 'a'.repeat(32), invocationId = 'b'.repeat(32);
+  const row = { captureId: 'c'.repeat(32), invocationId, round: 2, consultationOrdinal: null,
+    policyRevision: 3, level: 'Detailed', classification: 'Response', createdUtc: '2026-12-04T12:00:00Z',
+    expiresUtc: '2026-12-11T12:00:00Z', redacted: false, truncated: false, plaintextBytes: 100 };
+  const payload = { projectId, invocationId, policyRevision: 3, captures: [row], hasMore: false };
+  const list = protectedList(payload, projectId, invocationId, 3, 'Detailed');
+  assert.equal(list.captures[0].captureId, row.captureId);
+  assert.throws(() => protectedList({ ...payload, projectId: 'd'.repeat(32) }, projectId, invocationId, 3, 'Detailed'));
+  assert.throws(() => protectedList({ ...payload, policyRevision: 2 }, projectId, invocationId, 3, 'Detailed'));
+  assert.throws(() => protectedList({ ...payload, captures: [row, row] }, projectId, invocationId, 3, 'Detailed'));
+  assert.throws(() => protectedList({ ...payload, captures: [{ ...row, content: 'unexpected' }] }, projectId, invocationId, 3, 'Detailed'));
+  assert.throws(() => protectedList({ ...payload, captures: [{ ...row, plaintextBytes: 2 * 1024 * 1024 + 1 }] }, projectId, invocationId, 3, 'Detailed'));
+  assert.throws(() => protectedList({ ...payload, captures: [{ ...row, classification: 'ProviderRequest' }] }, projectId, invocationId, 3, 'Detailed'));
+  const selected = list.captures[0];
+  const content = { segments: ['<img src=x onerror=alert(1)>'] };
+  assert.match(protectedDetail({ projectId, capture: row, content }, projectId, selected), /<img/);
+  assert.throws(() => protectedDetail({ projectId, capture: { ...row, captureId: 'e'.repeat(32) }, content }, projectId, selected));
+  assert.throws(() => protectedDetail({ projectId, capture: row, content: { segments: ['x'.repeat(2 * 1024 * 1024)] } }, projectId, selected));
 });

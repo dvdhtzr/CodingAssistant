@@ -45,6 +45,12 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
     const requests = [];
     const unexpected = [];
     let readbacks = 0;
+    let qualifiedReadback = false;
+    let revokedReadback = false;
+    const capture = { captureId: '1'.repeat(32), invocationId: invocation, round: 1, consultationOrdinal: null,
+      policyRevision: 1, level: 'Detailed', classification: 'Response', createdUtc: new Date(Date.now() - 1000).toISOString(),
+      expiresUtc: new Date(Date.now() + 3600_000).toISOString(), redacted: false, truncated: false, plaintextBytes: 96 };
+    const protectedText = '<img src=x onerror=window.protectedExecuted=true>';
     await page.route('**/api/**', async route => {
       const request = route.request();
       const url = new URL(request.url());
@@ -62,8 +68,19 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
       }
       if (path === '/api/projects/' + project + '/observatory/recording') {
         assert.equal(request.method(), 'GET');
+        if (qualifiedReadback) return json({ projectId: project, revision: 1, level: 'Detailed',
+          protectedCaptureQualified: true, protectedCaptureAvailable: true, reason: 'QualificationOnly' });
         return json({ projectId: project, revision: 0, level: 'Operational',
           protectedCaptureQualified: false, protectedCaptureAvailable: false, reason: 'SecurityQualificationPending' });
+      }
+      const capturePath = '/api/projects/' + project + '/observatory/invocations/' + invocation + '/captures';
+      if (path === capturePath || path === capturePath + '/' + capture.captureId) {
+        assert.equal(request.method(), 'GET');
+        assert.equal(url.searchParams.get('revision'), '1');
+        assert.equal(request.headers().authorization, 'Bearer ' + 'a'.repeat(64));
+        if (!qualifiedReadback || revokedReadback) return route.fulfill({ status: 404 });
+        return path === capturePath ? json({ projectId: project, invocationId: invocation, policyRevision: 1, captures: [capture], hasMore: false }) :
+          json({ projectId: project, capture, content: { segments: [protectedText] } });
       }
       if (path === '/api/projects/' + project + '/observatory/invocations') {
         const old = 'f'.repeat(32);
@@ -192,6 +209,30 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
     const recording = page.getByRole('region', { name: 'Project recording policy' });
     await recording.getByText('Operational · Protected capture locked', { exact: true }).waitFor();
     assert.equal(await recording.getByRole('button').count(), 0);
+    assert.equal(requests.filter(([, path]) => path.includes('/captures')).length, 0);
+    qualifiedReadback = true;
+    await page.getByRole('button', { name: 'Live', exact: true }).click();
+    await page.getByRole('button', { name: 'Recording', exact: true }).click();
+    const protectedPanel = page.getByRole('region', { name: 'Protected content inspector' });
+    await protectedPanel.getByRole('textbox', { name: 'Exact invocation ID' }).fill(invocation);
+    await protectedPanel.getByRole('button', { name: 'Read capture metadata' }).click();
+    await protectedPanel.getByRole('button', { name: /Round 1 · Response/ }).waitFor();
+    assert.equal(requests.filter(([, path]) => path.includes('/captures/')).length, 0);
+    await protectedPanel.getByRole('button', { name: /Round 1 · Response/ }).click();
+    const protectedDetail = protectedPanel.getByRole('region', { name: 'Protected capture detail' });
+    await protectedDetail.locator('pre').getByText(protectedText, { exact: false }).waitFor();
+    assert.equal(await protectedDetail.locator('img').count(), 0);
+    assert.equal(await page.evaluate(() => window.protectedExecuted), undefined);
+    await protectedDetail.getByRole('button', { name: 'Close protected content' }).click();
+    assert.equal(await protectedPanel.getByText(protectedText, { exact: false }).count(), 0);
+    await protectedPanel.getByRole('button', { name: /Round 1 · Response/ }).click();
+    await protectedDetail.waitFor();
+    await protectedDetail.getByRole('button', { name: 'Close protected content' }).click();
+    revokedReadback = true;
+    await protectedPanel.getByRole('button', { name: /Round 1 · Response/ }).click();
+    await protectedPanel.getByText('Protected content unavailable or consent changed. Read metadata again.', { exact: true }).waitFor();
+    assert.equal(await protectedDetail.count(), 0);
+    assert.equal(await protectedPanel.getByRole('button', { name: /Round 1 · Response/ }).count(), 0);
     await page.getByRole('button', { name: 'History', exact: true }).click();
     const history = page.getByRole('region', { name: 'Persistent invocation history' });
     await history.getByRole('textbox', { name: 'Invocation ID prefix' }).fill('f');

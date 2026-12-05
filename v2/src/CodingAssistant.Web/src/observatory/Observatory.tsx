@@ -51,6 +51,8 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [collapsed, setCollapsed] = useState(false);
   const [view, setView] = useState<'live' | 'debugger' | 'history' | 'recording'>('live');
   const [historical, setHistorical] = useState<{ event: ActivityEvent; events: ActivityEvent[] } | null>(null);
+  const recordingEvent = historical?.event ?? selected;
+  const recordingInvocation = recordingEvent?.referenceType === 'ObservatoryInvocation' ? recordingEvent.referenceId ?? undefined : undefined;
   const display = frozen ?? live;
   const stale = display.status !== 'Live' || frozen !== null;
   const runIds = useMemo(() => {
@@ -114,7 +116,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
     {filters.run && <p className="notice">Run filter uses explicit persisted references only. Unlinked project observations are excluded.</p>}
     </>}
     <div className={'panes width-' + width + (collapsed ? ' collapsed' : '')}>
-      {view === 'recording' ? <RecordingPanel projectId={projectId} /> : view === 'history' ? <HistoryPanel projectId={projectId} onSelect={setHistorical} /> : view === 'debugger' ? <DebuggerPanel snapshot={display} selected={selected} onSelect={event => { setSelected(event); setCollapsed(false); }} /> :
+      {view === 'recording' ? <RecordingPanel projectId={projectId} initialInvocationId={recordingInvocation} /> : view === 'history' ? <HistoryPanel projectId={projectId} onSelect={setHistorical} /> : view === 'debugger' ? <DebuggerPanel snapshot={display} selected={selected} onSelect={event => { setSelected(event); setCollapsed(false); }} /> :
       <section className="feed" aria-label="Durable activity feed">
         <div className="panel-header"><h2>Activity</h2><span>{matches.length} matching / {display.feed.events.length} retained in view</span></div>
         <div className="pagebar">
