@@ -81,8 +81,7 @@ public sealed class ObservatoryCapturePersistenceTests
         var other = await AddProjectAsync(database);
         var clock = new FixtureClock();
         // 4 content bytes + 28 authenticated envelope bytes + two 512-byte metadata charges.
-        // Small fixture limits
-        // exercise the same admission arithmetic without allocating hundreds of MiB.
+        // Small fixture limits exercise the same admission arithmetic without allocating hundreds of MiB.
         var store = new EfObservatoryCaptureStore(database.Contexts, clock, 32, 2 * (32 + 2 * ObservatoryQuota.MetadataRowBytes));
         var firstPolicy = await ConsentAsync(store, project);
         var otherPolicy = await ConsentAsync(store, other);
@@ -110,6 +109,70 @@ public sealed class ObservatoryCapturePersistenceTests
             Assert.False(await store.AppendAsync(fresh, ObservatoryCaptureCipher.Encrypt(fresh, bytes, key), true, Token));
             await using var db = await database.Contexts.CreateDbContextAsync(Token);
             Assert.Equal(2, await db.ObservatoryCaptures.CountAsync(Token));
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(key);
+        }
+    }
+
+    [Fact]
+    public async Task Optional_metadata_survives_content_expiry_and_counts_until_bounded_cleanup()
+    {
+        await using var database = new TestDatabase();
+        await database.InitializeAsync();
+        var project = await AddProjectAsync(database);
+        var other = await AddProjectAsync(database);
+        var clock = new FixtureClock();
+        var store = new EfObservatoryCaptureStore(database.Contexts, clock, 100,
+            3 * (32 + 2 * ObservatoryQuota.MetadataRowBytes), 2 * ObservatoryQuota.MetadataRowBytes);
+        var policy = await ConsentAsync(store, project);
+        var otherPolicy = await ConsentAsync(store, other);
+        var key = RandomNumberGenerator.GetBytes(32);
+        byte[] bytes = [1, 2, 3, 4];
+        try
+        {
+            var first = Identity(policy, clock.GetUtcNow(), bytes.Length);
+            var second = Identity(otherPolicy, clock.GetUtcNow(), bytes.Length);
+            Assert.True(await store.AppendAsync(first, ObservatoryCaptureCipher.Encrypt(first, bytes, key), true, Token));
+            Assert.True(await store.AppendAsync(second, ObservatoryCaptureCipher.Encrypt(second, bytes, key), true, Token));
+            var extra = Identity(policy, clock.GetUtcNow(), bytes.Length);
+            Assert.False(await store.AppendAsync(extra, ObservatoryCaptureCipher.Encrypt(extra, bytes, key), true, Token));
+
+            clock.Now = clock.Now.AddDays(7);
+            Assert.Null(await store.ReadEnvelopeAsync(project, first.CaptureId, true, Token));
+            // Recreate the lifecycle store to model restart of bounded maintenance.
+            var retention = new EfObservatoryRetention(database.Contexts, clock, 1);
+            var one = await retention.CleanupAsync(Token);
+            Assert.Equal(1, one.ContentRemoved);
+            Assert.Equal(0, one.MetadataRemoved);
+            Assert.True(one.HasMore);
+            var two = await new EfObservatoryRetention(database.Contexts, clock, 1).CleanupAsync(Token);
+            Assert.Equal(1, two.ContentRemoved);
+            Assert.False(two.HasMore);
+            await using (var db = await database.Contexts.CreateDbContextAsync(Token))
+            {
+                Assert.Empty(await db.ObservatoryCaptures.ToListAsync(Token));
+                Assert.Equal(2, await db.ObservatoryCaptureMetadata.CountAsync(Token));
+                Assert.Equal(2, await db.ActivityEvents.CountAsync(e => e.Kind == "ObservatoryRecordingPolicyChanged", Token));
+            }
+
+            var fresh = Identity(policy, clock.GetUtcNow(), bytes.Length);
+            // Independent metadata still consumes project quota after body deletion.
+            Assert.False(await store.AppendAsync(fresh, ObservatoryCaptureCipher.Encrypt(fresh, bytes, key), true, Token));
+            clock.Now = clock.Now.AddDays(23);
+            Assert.Equal(1, (await retention.CleanupAsync(Token)).MetadataRemoved);
+            Assert.Equal(1, (await retention.CleanupAsync(Token)).MetadataRemoved);
+            var empty = await retention.CleanupAsync(Token);
+            Assert.Equal(0, empty.ContentRemoved);
+            Assert.Equal(0, empty.MetadataRemoved);
+            Assert.False(empty.HasMore);
+            fresh = Identity(policy, clock.GetUtcNow(), bytes.Length);
+            Assert.True(await store.AppendAsync(fresh, ObservatoryCaptureCipher.Encrypt(fresh, bytes, key), true, Token));
+            await using var remaining = await database.Contexts.CreateDbContextAsync(Token);
+            Assert.Equal(1, await remaining.ObservatoryCaptures.CountAsync(Token));
+            Assert.Equal(1, await remaining.ObservatoryCaptureMetadata.CountAsync(Token));
+            Assert.Equal(2, await remaining.ActivityEvents.CountAsync(e => e.Kind == "ObservatoryRecordingPolicyChanged", Token));
         }
         finally
         {

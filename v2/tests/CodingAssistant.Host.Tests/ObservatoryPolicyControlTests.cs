@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using CodingAssistant.Application.Observatory;
@@ -38,6 +39,9 @@ public sealed class ObservatoryPolicyControlTests
                         new WindowsObservatoryKeyStore(provider.GetRequiredService<SqliteDatabase>().Directory),
                         clock, () => [TestHost.OwnerToken]);
                 });
+                services.AddSingleton<IObservatoryRetention>(provider => new EfObservatoryRetention(
+                    provider.GetRequiredService<IDbContextFactory<AppDbContext>>(),
+                    provider.GetRequiredService<TimeProvider>(), 1));
                 services.AddSingleton<IRecordingPolicyControl>(provider =>
                 {
                     var contexts = provider.GetRequiredService<IDbContextFactory<AppDbContext>>();
@@ -60,6 +64,7 @@ public sealed class ObservatoryPolicyControlTests
         Configure(owner);
         var initial = await client.GetFromJsonAsync<JsonElement>(path, token);
         Assert.True(initial.GetProperty("policyControlAvailable").GetBoolean());
+        Assert.True(initial.GetProperty("purgeAvailable").GetBoolean());
         Assert.Equal(0, initial.GetProperty("revision").GetInt64());
         var enable = new { level = "Detailed", expectedRevision = 0, confirmation = $"RECORD {project.Value} 0 Detailed" };
 
@@ -161,6 +166,69 @@ public sealed class ObservatoryPolicyControlTests
             Assert.Equal(index + 1, payload.RootElement.GetProperty("revision").GetInt64());
             Assert.Equal(4, payload.RootElement.EnumerateObject().Count());
         }
+
+        // Seed historical fixture envelopes explicitly; the owner API never creates them.
+        // Another project has its own retained records and must remain untouched.
+        var key = RandomNumberGenerator.GetBytes(32);
+        try
+        {
+            var now = DateTimeOffset.UtcNow;
+            byte[] payload = [1];
+            foreach (var id in new[] { project, project, other })
+            {
+                var identity = new CaptureIdentity(id, HexId.New(), HexId.New(), 1, null, 1,
+                    RecordingLevel.Detailed, CaptureClassification.Response, now, now.AddDays(7), false, false, payload.Length);
+                db.ObservatoryCaptures.Add(new ObservatoryCaptureRow(identity, ObservatoryCaptureCipher.Encrypt(identity, payload, key)));
+                db.ObservatoryCaptureMetadata.Add(new ObservatoryCaptureMetadataRow(identity));
+            }
+
+            await db.SaveChangesAsync(token);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(key);
+        }
+
+        var purgePath = path + "/purge";
+        var request = new { expectedRevision = 3, confirmation = $"PURGE {project.Value} 3" };
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsJsonAsync(purgePath, request, token)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await wrongOrigin.PostAsJsonAsync(purgePath, request, token)).StatusCode);
+        Assert.False((await owner.PostAsJsonAsync(purgePath.Replace(project.Value, other.Value, StringComparison.Ordinal), request, token)).IsSuccessStatusCode);
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE TRIGGER fixture_purge_audit_failure BEFORE INSERT ON activity_events
+            WHEN NEW.kind = 'ObservatoryProtectedPurge'
+            BEGIN SELECT RAISE(ABORT, 'fixture audit unavailable'); END;
+            """, token);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await owner.PostAsJsonAsync(purgePath, request, token)).StatusCode);
+        Assert.Equal(3, (await store.ReadPolicyAsync(project, token)).Revision);
+        Assert.Equal(2, await db.ObservatoryCaptures.CountAsync(row => row.ProjectId == project, token));
+        Assert.Equal(2, await db.ObservatoryCaptureMetadata.CountAsync(row => row.ProjectId == project, token));
+        await db.Database.ExecuteSqlRawAsync("DROP TRIGGER fixture_purge_audit_failure;", token);
+
+        // A stale or replayed confirmation cannot silently delete another batch.
+        using var purged = await owner.PostAsJsonAsync(purgePath, request, token);
+        Assert.Equal(HttpStatusCode.OK, purged.StatusCode);
+        Assert.True(purged.Headers.CacheControl?.NoStore);
+        var result = await purged.Content.ReadFromJsonAsync<JsonElement>(token);
+        Assert.Equal(4, result.GetProperty("revision").GetInt64());
+        Assert.Equal(1, result.GetProperty("contentRemoved").GetInt32());
+        Assert.Equal(1, result.GetProperty("metadataRemoved").GetInt32());
+        Assert.True(result.GetProperty("hasMore").GetBoolean());
+        Assert.False((await owner.PostAsJsonAsync(purgePath, request, token)).IsSuccessStatusCode);
+        using var last = await owner.PostAsJsonAsync(purgePath, new
+        {
+            expectedRevision = 4,
+            confirmation = $"PURGE {project.Value} 4",
+        }, token);
+        Assert.Equal(HttpStatusCode.OK, last.StatusCode);
+        Assert.False((await last.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("hasMore").GetBoolean());
+        Assert.Equal(0, await db.ObservatoryCaptures.CountAsync(row => row.ProjectId == project, token));
+        Assert.Equal(0, await db.ObservatoryCaptureMetadata.CountAsync(row => row.ProjectId == project, token));
+        Assert.Equal(1, await db.ObservatoryCaptures.CountAsync(row => row.ProjectId == other, token));
+        Assert.Equal(1, await db.ObservatoryCaptureMetadata.CountAsync(row => row.ProjectId == other, token));
+        Assert.Equal(2, await db.ActivityEvents.CountAsync(row => row.ProjectId == project &&
+            row.Kind == "ObservatoryProtectedPurge", token));
+        Assert.Equal(5, await AuditCountAsync());
 
         Assert.DoesNotContain(host.Logs.Entries, entry => entry.Contains("private-canary", StringComparison.Ordinal));
         Assert.DoesNotContain(host.Logs.Entries, entry => entry.Contains(enable.confirmation, StringComparison.Ordinal));

@@ -51,6 +51,7 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
     let policyRevision = 1;
     let policyLevel = 'Detailed';
     let policyWrites = 0;
+    let purgeWrites = 0;
     const capture = { captureId: '1'.repeat(32), invocationId: invocation, round: 1, consultationOrdinal: null,
       policyRevision: 1, level: 'Detailed', classification: 'Response', createdUtc: new Date(Date.now() - 1000).toISOString(),
       expiresUtc: new Date(Date.now() + 3600_000).toISOString(), redacted: false, truncated: false, plaintextBytes: 96 };
@@ -83,9 +84,18 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
         } else assert.equal(request.method(), 'GET');
         if (qualifiedReadback) return json({ projectId: project, revision: policyRevision, level: policyLevel,
           protectedCaptureQualified: true, protectedCaptureAvailable: policyLevel !== 'Operational',
-          policyControlAvailable: policyControls, reason: policyLevel === 'Operational' ? 'NoCurrentConsent' : 'QualificationOnly' });
+          policyControlAvailable: policyControls, purgeAvailable: policyControls, reason: policyLevel === 'Operational' ? 'NoCurrentConsent' : 'QualificationOnly' });
         return json({ projectId: project, revision: 0, level: 'Operational',
           protectedCaptureQualified: false, protectedCaptureAvailable: false, reason: 'SecurityQualificationPending' });
+      }
+      if (path === '/api/projects/' + project + '/observatory/recording/purge') {
+        assert.equal(request.method(), 'POST');
+        assert.equal(policyLevel, 'Operational');
+        assert.deepEqual(request.postDataJSON(), { expectedRevision: 2, confirmation: 'PURGE ' + project + ' 2' });
+        assert.equal(request.headers()['x-codingassistant-client'], 'observatory-recording');
+        purgeWrites++;
+        policyRevision++;
+        return json({ projectId: project, revision: policyRevision, contentRemoved: 1, metadataRemoved: 2, hasMore: false });
       }
       const capturePath = '/api/projects/' + project + '/observatory/invocations/' + invocation + '/captures';
       if (path === capturePath || path === capturePath + '/' + capture.captureId) {
@@ -269,6 +279,15 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
     assert.equal(policyWrites, 1);
     assert.equal(await protectedPanel.count(), 0);
     await consent.getByText('Explicit project consent · revision 2').waitFor();
+    const purge = page.getByRole('region', { name: 'Purge optional diagnostics' });
+    const purgeButton = purge.getByRole('button', { name: 'Purge one batch' });
+    assert.equal(await purgeButton.isEnabled(), false);
+    assert.equal(purgeWrites, 0);
+    await purge.getByLabel('Purge confirmation').fill('PURGE ' + project + ' 2');
+    await purgeButton.click();
+    await recording.getByText(/Purged 1 encrypted captures and 2 optional metadata records/).waitFor();
+    assert.equal(purgeWrites, 1);
+    await consent.getByText('Explicit project consent · revision 3').waitFor();
     await page.getByRole('button', { name: 'History', exact: true }).click();
     const history = page.getByRole('region', { name: 'Persistent invocation history' });
     await history.getByRole('textbox', { name: 'Invocation ID prefix' }).fill('f');
@@ -292,7 +311,8 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
     assert.equal(await page.getByRole('region', { name: 'Source persistence receipt' }).count(), 0);
     assert.deepEqual(unexpected, []);
     assert.ok(requests.every(([method, path]) => method === 'GET' || path === '/api/local-session' || path.startsWith('/api/activity-hub') ||
-      (method === 'PUT' && path === '/api/projects/' + project + '/observatory/recording')));
+      (method === 'PUT' && path === '/api/projects/' + project + '/observatory/recording') ||
+      (method === 'POST' && path === '/api/projects/' + project + '/observatory/recording/purge')));
   } finally {
     await browser?.close();
     await new Promise(resolve => server.close(resolve));
