@@ -54,34 +54,19 @@ public static partial class CaptureSanitizer
             var denyAll = secrets.Any(secret =>
                 assembled.Contains(secret.Normalize(NormalizationForm.FormKC), StringComparison.OrdinalIgnoreCase) ||
                 (Compact(secret) is { Length: > 0 } needle && compact.Contains(needle, StringComparison.OrdinalIgnoreCase)));
-            // Mark every segment touched by a suspicious match, including matches spanning messages.
-            var unsafeParts = new bool[parts.Count];
-            var offset = 0;
-            var matches = Suspicious.Matches(assembled);
-            for (var i = 0; i < parts.Count; i++)
-            {
-                var end = offset + normalized[i].Length;
-                unsafeParts[i] = matches.Any(match => match.Index < end && match.Index + match.Length > offset);
-                offset = end;
-            }
+            // First reject unsafe complete messages. Do not extend an already-omitted
+            // hash-shaped token into a neighbouring natural-language message merely
+            // because the diagnostic scanner concatenated their contents.
+            var candidates = parts.Select((part, index) =>
+                (Index: index, part.Role, part.Text, Safe: !denyAll && SafeAssembly([part.Text], secrets))).ToArray();
 
-            var selected = new List<(int Index, string Role, string Text, bool Safe)>();
-            for (var i = 0; i < parts.Count; i++)
-            {
-                var part = parts[i];
-                if ((part.Role == "system") != (classification == CaptureClassification.Instructions))
-                {
-                    continue;
-                }
-
-                selected.Add((i, part.Role, part.Text,
-                    !denyAll && !unsafeParts[i] && SafeAssembly([part.Text], secrets)));
-            }
-
-            // Recheck the retained assembly after omissions. If removing segments creates ambiguity,
-            // suppress all selected bodies rather than emit a split credential.
-            var retained = selected.Where(p => p.Safe).Select(p => p.Text).ToArray();
+            // Recheck all surviving bodies together across both roles, including decoded
+            // nested values and newly adjacent segments. Unknown split tokens remain
+            // forbidden when both fragments would otherwise survive.
+            var retained = candidates.Where(p => p.Safe).Select(p => p.Text).ToArray();
             var safeTogether = retained.Length > 0 && SafeAssembly(retained, secrets);
+            var selected = candidates.Where(p =>
+                (p.Role == "system") == (classification == CaptureClassification.Instructions)).ToArray();
             var projection = selected.Select(p => p.Safe && safeTogether
                 ? new { index = p.Index, role = p.Role, content = (string?)p.Text, omitted = false }
                 : new { index = p.Index, role = p.Role, content = (string?)null, omitted = true }).ToArray();
@@ -115,10 +100,32 @@ public static partial class CaptureSanitizer
                 return null;
             }
 
-            var projection = root.EnumerateObject()
-                .Where(p => p.Name is "Name" or "Coverage" or "ResultCount" or "Symbols" or "Relationships" or "SourceEvidence")
-                .ToDictionary(p => p.Name, p => p.Value);
-            var json = JsonSerializer.Serialize(projection);
+            // Explicitly define the protected representation rather than relying on
+            // dictionary-key serializer conventions. Retain only actual observed fields.
+            if (name is not ("atlas.find_symbols" or "atlas.get_relationships" or "atlas.source_excerpt") ||
+                inspection.ResultCount is < 0 or > 16 ||
+                !TryString(root, "Coverage", out var coverage) ||
+                coverage is not ("SYNTAX_ONLY" or "PARTIAL_SYNTAX" or "STATIC_SEMANTIC" or "PARTIAL_SEMANTIC") ||
+                !root.TryGetProperty("Symbols", out var symbols) || symbols.ValueKind != JsonValueKind.Array ||
+                !root.TryGetProperty("Relationships", out var relationships) || relationships.ValueKind != JsonValueKind.Array ||
+                !root.TryGetProperty("SourceEvidence", out var evidence) ||
+                evidence.ValueKind is not (JsonValueKind.Object or JsonValueKind.Null) ||
+                symbols.GetArrayLength() + relationships.GetArrayLength() +
+                    (evidence.ValueKind == JsonValueKind.Null ? 0 : 1) != inspection.ResultCount)
+            {
+                return null;
+            }
+
+            var projection = new
+            {
+                name,
+                coverage,
+                resultCount = inspection.ResultCount,
+                symbols,
+                relationships,
+                sourceEvidence = evidence,
+            };
+            var json = JsonSerializer.Serialize(projection, JsonSerializerOptions.Web);
             return SafeAssembly([json], secrets) ? Encode(projection, true) : null;
         }
         catch (Exception error) when (error is JsonException or ArgumentException or InvalidOperationException or FormatException)
