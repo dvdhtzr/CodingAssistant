@@ -4,9 +4,14 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using CodingAssistant.Agents.Ollama;
+using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Agents;
+using CodingAssistant.Application.Observatory;
 using CodingAssistant.Application.Jobs;
+using CodingAssistant.Domain.Observatory;
+using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Infrastructure.Persistence;
+using CodingAssistant.Infrastructure.Storage;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
@@ -80,7 +85,74 @@ public sealed class ObservatoryOverheadAcceptanceTests
         Assert.True(passed, "Paired SE instrumentation exceeded the existing median overhead budget; inspect the report.");
     }
 
-    private static async Task<Measurement> Workload(bool enabled, CancellationToken token)
+    [Fact]
+    public async Task Protected_modes_measure_incremental_capture_cost_on_identical_workloads()
+    {
+        if (Environment.GetEnvironmentVariable("CA_AO2_CAPTURE_PERF") != "1")
+        {
+            Assert.Skip("Explicit owner-local protected capture performance characterization only.");
+        }
+
+        Assert.True(OperatingSystem.IsWindows());
+        var report = Environment.GetEnvironmentVariable("CA_AO2_CAPTURE_REPORT") ??
+            throw new InvalidOperationException("Missing capture performance report path.");
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromMinutes(10));
+        var token = timeout.Token;
+        RecordingLevel[] levels = [RecordingLevel.Operational, RecordingLevel.Detailed, RecordingLevel.FullProtocol];
+        var samples = levels.ToDictionary(level => level, _ => new List<Measurement>());
+        string? fingerprint = null;
+        foreach (var level in levels)
+        {
+            var warm = await Workload(true, token, level);
+            fingerprint ??= warm.SourceFingerprint;
+            Assert.Equal(fingerprint, warm.SourceFingerprint);
+        }
+
+        for (var index = 0; index < 5; index++)
+        {
+            for (var offset = 0; offset < levels.Length; offset++)
+            {
+                var level = levels[(index + offset) % levels.Length];
+                var sample = await Workload(true, token, level);
+                Assert.Equal(fingerprint, sample.SourceFingerprint);
+                samples[level].Add(sample);
+            }
+        }
+
+        var baseline = samples[RecordingLevel.Operational].Select(sample => sample.Milliseconds).Order().ElementAt(2);
+        var modes = levels.Select(level =>
+        {
+            var times = samples[level].Select(sample => sample.Milliseconds).ToArray();
+            var median = times.Order().ElementAt(2);
+            return new
+            {
+                level = level.ToString(),
+                samplesMs = times,
+                medianMs = median,
+                minMs = times.Min(),
+                maxMs = times.Max(),
+                addedMs = median - baseline,
+                addedPercent = 100 * (median - baseline) / baseline,
+                captureCounts = samples[level].Select(sample => sample.CaptureCount).ToArray(),
+                observationCounts = samples[level].Select(sample => sample.ObservationCount).ToArray(),
+            };
+        }).ToArray();
+        await File.WriteAllTextAsync(report, JsonSerializer.Serialize(new
+        {
+            classification = "MODEL_FREE_THREE_MODE_CAPTURE_COST_CHARACTERIZATION",
+            logging = "NORMAL_HOST_INFORMATION_NO_TEST_TRACE_CAPTURE",
+            runsPerMode = 5,
+            roundsPerRun = 4,
+            setupExcluded = true,
+            browserConnected = false,
+            equivalentSourceFingerprint = true,
+            realModelPerformanceQualified = false,
+            modes,
+        }, new JsonSerializerOptions { WriteIndented = true }), token);
+    }
+
+    private static async Task<Measurement> Workload(bool enabled, CancellationToken token, RecordingLevel? captureLevel = null)
     {
         FixtureChat? transport = null;
         using var host = new TestHost
@@ -88,6 +160,18 @@ public sealed class ObservatoryOverheadAcceptanceTests
             ObservatoryEnabled = enabled,
             QualificationNormalLogging = true,
             QualificationChatFactory = (setup, logs) => transport = new FixtureChat(setup, logs),
+            QualificationServices = captureLevel is null ? null : services =>
+            {
+                services.AddSingleton<IProtectedRoundCapture>(provider =>
+                {
+                    var contexts = provider.GetRequiredService<IDbContextFactory<AppDbContext>>();
+                    var clock = provider.GetRequiredService<TimeProvider>();
+                    return new EfProtectedRoundCapture(contexts, new EfObservatoryCaptureStore(contexts, clock),
+                        new CaptureAssociation(provider.GetRequiredService<IObservatoryHistoryReader>()),
+                        new WindowsObservatoryKeyStore(provider.GetRequiredService<SqliteDatabase>().Directory), clock,
+                        () => [TestHost.OwnerToken, "private-canary"]);
+                });
+            },
         };
         host.Chat.PlanReply = ScriptedChat.TwoTaskPlan;
         var (client, url, version, sha) = await ApprovedAsync(host);
@@ -95,6 +179,16 @@ public sealed class ObservatoryOverheadAcceptanceTests
         await RecommendAndApproveAsync(client, url, version, sha, "technology-stack");
         await RecommendAndApproveAsync(client, url, version, sha, "architecture-style");
         var plan = await PlanAsync(client, url, version, sha);
+        if (captureLevel is RecordingLevel.Detailed or RecordingLevel.FullProtocol)
+        {
+            var project = ProjectId.Parse(url.Split('/')[^1]);
+            var store = new EfObservatoryCaptureStore(host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>(), TimeProvider.System);
+            var keys = new WindowsObservatoryKeyStore(host.DataDirectory);
+            keys.Create();
+            var initial = await store.ReadPolicyAsync(project, token);
+            await store.ChangePolicyAsync(project, 0, captureLevel.Value, initial.ConfirmationFor(captureLevel.Value), true, token);
+        }
+
         var timer = Stopwatch.GetTimestamp();
         using var started = await client.PostAsJsonAsync(url + "/engineering-runs", new
         {
@@ -134,10 +228,23 @@ public sealed class ObservatoryOverheadAcceptanceTests
             Assert.Empty(rows);
         }
 
-        return new Measurement(milliseconds, writes[^1].AfterSourceSha256, rows.Count);
+        var captures = 0;
+        if (captureLevel is not null)
+        {
+            captures = await db.ObservatoryCaptures.CountAsync(row => row.ProjectId == run.ProjectId, token);
+            Assert.Equal(captureLevel switch
+            {
+                RecordingLevel.Detailed => 14,
+                RecordingLevel.FullProtocol => 22,
+                _ => 0,
+            }, captures);
+            Assert.Equal(captures, await db.ObservatoryCaptureMetadata.CountAsync(row => row.ProjectId == run.ProjectId, token));
+        }
+
+        return new Measurement(milliseconds, writes[^1].AfterSourceSha256, rows.Count, captures);
     }
 
-    private sealed record Measurement(double Milliseconds, string SourceFingerprint, int ObservationCount);
+    private sealed record Measurement(double Milliseconds, string SourceFingerprint, int ObservationCount, int CaptureCount);
 
     internal sealed class FixtureChat(ScriptedChat setup, ILoggerFactory logs,
         Func<int, CancellationToken, Task>? beforeResponse = null) : IChatClientFactory
