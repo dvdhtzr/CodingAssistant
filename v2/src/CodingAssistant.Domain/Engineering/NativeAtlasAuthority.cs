@@ -1,3 +1,4 @@
+using System.Text.Json;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
@@ -39,6 +40,31 @@ public sealed record NativeAtlasTurn(string LeaseId, int Round, int Ordinal, str
         {
             throw new DomainException(ErrorCode.InvalidInput);
         }
+    }
+
+    /// <summary>Exact safe native completion binding; compare this in the inference owner's query.
+    /// Never contains the argument, result, answer or provider body.</summary>
+    public string CompletionPayload(NativeEngineerScope scope)
+    {
+        scope.Validate();
+        Validate();
+        return JsonSerializer.Serialize(new
+        {
+            schemaVersion = 1,
+            scope.RunId,
+            jobId = scope.JobId.Value,
+            scope.WorkItemId,
+            scope.InvocationId,
+            Round,
+            Ordinal,
+            Operation,
+            scope.PlanRevision,
+            scope.PlanSha256,
+            scope.SpecificationVersion,
+            scope.SpecificationSha256,
+            scope.ArchitectureSha256,
+            scope.ModelDigest,
+        });
     }
 
     internal string Receipt(NativeEngineerScope scope)

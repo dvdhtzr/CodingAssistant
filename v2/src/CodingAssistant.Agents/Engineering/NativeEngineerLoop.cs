@@ -43,7 +43,7 @@ internal sealed class NativeEngineerLoop(NativeEngineerRoundInvoker rounds, INat
             {
                 token.ThrowIfCancellationRequested();
                 var advertise = request.ExistingFiles.Count > 0 && seen.Count < 2 && round < 5;
-                var received = await rounds.InvokeAsync(scope, policy, history, streaming, advertise, token);
+                var received = await rounds.InvokeAsync(scope, policy, history, streaming, advertise, round, seen.Count + 1, token);
                 if (received.Result.ToolCall is { } call)
                 {
                     if (!advertise || !seen.Add((call.Name, call.Argument)))
@@ -90,13 +90,7 @@ internal sealed class NativeEngineerLoop(NativeEngineerRoundInvoker rounds, INat
     private async Task<string> InspectAsync(NativeEngineerScope scope, OllamaNativeCall call, string lease,
         int round, int ordinal, int priorResultBytes, CancellationToken cancellation)
     {
-        var operation = call.Name switch
-        {
-            "atlas_find_symbols" => "atlas.find_symbols",
-            "atlas_get_relationships" => "atlas.get_relationships",
-            "atlas_source_excerpt" => "atlas.source_excerpt",
-            _ => throw OllamaNativeRound.Rejected(),
-        };
+        var operation = OllamaNativeToolContract.Operation(call.Name);
         var turn = new NativeAtlasTurn(lease, round, ordinal, operation);
         await rounds.RequireDigestAsync(scope, cancellation);
         var files = await authority.AdmitAtlasAsync(scope, turn, cancellation);
@@ -127,9 +121,11 @@ internal sealed class NativeEngineerLoop(NativeEngineerRoundInvoker rounds, INat
     {
         if (request.WorkBinding is not { } binding || binding.WorkItemId != request.WorkItem.Id ||
             request.ReferenceId != EngineeringRunState.ReferenceFor(binding.RunId, binding.WorkItemId) ||
-            request.Plan.Status != ImplementationPlanStatus.Approved || !request.Architecture.Ready ||
+            request.Plan.ProjectId != request.ProjectId || request.Plan.Status != ImplementationPlanStatus.Approved ||
+            !request.Architecture.Ready ||
             request.Architecture.Sha256 != request.Plan.ArchitectureSha256 ||
-            !request.Plan.Outline.Tasks.Contains(request.WorkItem) ||
+            !request.Plan.Outline.Tasks.Any(item => item.Id == request.WorkItem.Id &&
+                CanonicalJson.Hash(item).Value == CanonicalJson.Hash(request.WorkItem).Value) ||
             request.ExistingFiles.Count > EngineeringLimits.MaxDistinctFiles ||
             request.ExistingFiles.Any(file => Sha256Hex.Of(file.Content).Value != file.Sha256))
         {

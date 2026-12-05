@@ -129,7 +129,7 @@ public sealed class NativeEngineerLoopTests
             var file = new EngineeringSourceFile("index.html", "Entry", "<!doctype html>", Sha256Hex.Of("<!doctype html>").Value, "t", "2026");
             var runId = HexId.New();
             var binding = new AgentWorkBinding(runId, plan.Outline.Tasks[0].Id, HexId.New());
-            Request = new SoftwareEngineerRequest(ProjectId.New(), "qwen2.5-coder:14b", "Notes", "# Spec", plan, architecture,
+            Request = new SoftwareEngineerRequest(plan.ProjectId, "qwen2.5-coder:14b", "Notes", "# Spec", plan, architecture,
                 plan.Outline.Tasks[0], [file], EngineeringRunState.ReferenceFor(runId, binding.WorkItemId),
                 _ => throw new InvalidOperationException("Native path must not duplicate the legacy inspection receipt."),
                 (attempt, category) =>
@@ -206,6 +206,7 @@ public sealed class NativeEngineerLoopTests
             Assert.Equal("OllamaNativeToolResponseAccepted", lease.Event.Kind);
             Assert.Equal(scope.ModelDigest, lease.Lease.ModelDigest);
             Assert.Null(lease.Lease.ResponseSha256);
+            Assert.Equal(turn.CompletionPayload(scope), lease.Event.PayloadJson);
             Admitted.Add(turn);
             return Task.FromResult(files);
         }

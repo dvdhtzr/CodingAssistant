@@ -28,7 +28,8 @@ internal sealed class NativeEngineerRoundInvoker(InferenceGate gate, IModelCatal
     }
 
     internal async Task<NativeEngineerRound> InvokeAsync(NativeEngineerScope scope, string policy,
-        IReadOnlyList<NativeMafMessage> history, bool streaming, bool advertiseTools, CancellationToken cancellation)
+        IReadOnlyList<NativeMafMessage> history, bool streaming, bool advertiseTools, int round, int nextOrdinal,
+        CancellationToken cancellation)
     {
         scope.Validate();
         await authority.RequireCurrentAsync(scope, cancellation);
@@ -59,7 +60,8 @@ internal sealed class NativeEngineerRoundInvoker(InferenceGate gate, IModelCatal
                 throw new DomainException(ErrorCode.ModelOutputRejected);
             }
 
-            await session.CompleteNativeToolAsync(scope.ModelDigest, scope.ModelDigest);
+            var turn = new NativeAtlasTurn(session.Lease.Id, round, nextOrdinal, OllamaNativeToolContract.Operation(call.Name));
+            await session.CompleteNativeToolAsync(scope, turn, scope.ModelDigest, scope.ModelDigest);
         }
         else
         {

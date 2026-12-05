@@ -69,16 +69,20 @@ internal sealed class EfInferenceLeaseStore(IDbContextFactory<AppDbContext> cont
     /// <summary>Only the distinct accepted native-tool completion can support native Atlas admission.
     /// A legacy or final-answer lease is never enough, even if all other bindings match.</summary>
     internal static Task<bool> AcceptedNativeToolAsync(AppDbContext context, NativeEngineerScope scope,
-        string leaseId, CancellationToken cancellation) =>
-        context.InferenceLeases.AsNoTracking().AnyAsync(lease =>
-            lease.Id == leaseId && lease.ProjectId == scope.ProjectId && lease.Role == AgentRole.SoftwareEngineer &&
+        NativeAtlasTurn turn, CancellationToken cancellation)
+    {
+        var payload = turn.CompletionPayload(scope);
+        return context.InferenceLeases.AsNoTracking().AnyAsync(lease =>
+            lease.Id == turn.LeaseId && lease.ProjectId == scope.ProjectId && lease.Role == AgentRole.SoftwareEngineer &&
             lease.ReferenceId == scope.ReferenceId && lease.Model == scope.Model && lease.SourceSha256 == scope.SourceSha256 &&
             lease.State == InferenceLeaseState.ResponseAccepted && lease.ModelDigest == scope.ModelDigest &&
             lease.ResponseSha256 == null &&
             context.ActivityEvents.Any(e => e.ProjectId == scope.ProjectId && e.ReferenceType == "OllamaRequest" &&
                 e.ReferenceId == lease.Id && e.Kind == "OllamaNativeToolResponseAccepted" &&
-                e.Actor == ActivityActor.SoftwareEngineer && e.SourceSha256 == scope.SourceSha256 && e.Model == scope.Model),
+                e.Actor == ActivityActor.SoftwareEngineer && e.Origin == ActivityOrigin.HostObservation &&
+                e.SourceSha256 == scope.SourceSha256 && e.Model == scope.Model && e.PayloadJson == payload),
             cancellation);
+    }
 
     public const int MaxPage = 200;
 

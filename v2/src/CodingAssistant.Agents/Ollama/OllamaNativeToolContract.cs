@@ -13,6 +13,14 @@ internal static class OllamaNativeToolContract
         _ => null,
     };
 
+    internal static string Operation(string name) => name switch
+    {
+        "atlas_find_symbols" => "atlas.find_symbols",
+        "atlas_get_relationships" => "atlas.get_relationships",
+        "atlas_source_excerpt" => "atlas.source_excerpt",
+        _ => throw OllamaNativeRound.Rejected(),
+    };
+
     internal static object[] Definitions() =>
     [
         Definition("atlas_find_symbols", "Find up to 12 declared symbols in the admitted saved source.", "query"),

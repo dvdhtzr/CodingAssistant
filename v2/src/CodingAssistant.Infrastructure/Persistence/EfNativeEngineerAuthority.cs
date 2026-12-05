@@ -74,7 +74,7 @@ internal sealed class EfNativeEngineerAuthority(IDbContextFactory<AppDbContext> 
         CancellationToken cancellation)
     {
         turn.Validate();
-        if (!await EfInferenceLeaseStore.AcceptedNativeToolAsync(db, scope, turn.LeaseId, cancellation))
+        if (!await EfInferenceLeaseStore.AcceptedNativeToolAsync(db, scope, turn, cancellation))
         {
             throw new DomainException(ErrorCode.InvalidState);
         }

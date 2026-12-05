@@ -36,11 +36,11 @@ public sealed class NativeEngineerAuthorityTests(TestDatabase db) : IClassFixtur
         var inspection = new AtlasInspection(turn.Operation, scope.SourceSha256, 1);
         await Authority.CompleteAtlasAsync(scope, turn, inspection, Token);
         await Assert.ThrowsAsync<DomainException>(() => Authority.CompleteAtlasAsync(scope, turn, inspection, Token));
-        var second = await LeaseAsync(scope, native: true);
+        var second = await LeaseAsync(scope, native: true, round: 2, ordinal: 2, operation: "atlas.source_excerpt");
         var next = new NativeAtlasTurn(second.Id, 2, 2, "atlas.source_excerpt");
         await Authority.AdmitAtlasAsync(scope, next, Token);
         await Assert.ThrowsAsync<DomainException>(() => Authority.AdmitAtlasAsync(scope, next, Token));
-        var third = await LeaseAsync(scope, native: true);
+        var third = await LeaseAsync(scope, native: true, round: 3, ordinal: 2, operation: "atlas.get_relationships");
         await Assert.ThrowsAsync<DomainException>(() => Authority.AdmitAtlasAsync(scope,
             new NativeAtlasTurn(third.Id, 3, 2, "atlas.get_relationships"), Token));
         await Store.UpdateAsync(scope.ProjectId, scope.RunId, (state, _) =>
@@ -74,11 +74,15 @@ public sealed class NativeEngineerAuthorityTests(TestDatabase db) : IClassFixtur
             scope with { PlanSha256 = Sha256Hex.Of("different plan").Value },
             scope with { Model = "other:7b" },
             scope with { ModelDigest = Sha256Hex.Of("other model").Value },
+            scope with { InvocationId = HexId.New() },
         })
         {
             await Assert.ThrowsAsync<DomainException>(() => Authority.AdmitAtlasAsync(altered, turn, Token));
         }
 
+        await Assert.ThrowsAsync<DomainException>(() => Authority.AdmitAtlasAsync(scope, turn with { Round = 2 }, Token));
+        await Assert.ThrowsAsync<DomainException>(() => Authority.AdmitAtlasAsync(scope,
+            turn with { Operation = "atlas.source_excerpt" }, Token));
         var legacy = await LeaseAsync(scope, native: false);
         await Assert.ThrowsAsync<DomainException>(() => Authority.AdmitAtlasAsync(scope, turn with { LeaseId = legacy.Id }, Token));
         await Assert.ThrowsAsync<DomainException>(() => Authority.AdmitAtlasAsync(scope, turn with { LeaseId = HexId.New() }, Token));
@@ -131,7 +135,8 @@ public sealed class NativeEngineerAuthorityTests(TestDatabase db) : IClassFixtur
             state.Run.SpecificationSha256, state.Run.ArchitectureSha256, state.SourceFingerprint(), HexId.New());
     }
 
-    private async Task<InferenceLease> LeaseAsync(NativeEngineerScope scope, bool native)
+    private async Task<InferenceLease> LeaseAsync(NativeEngineerScope scope, bool native,
+        int round = 1, int ordinal = 1, string operation = "atlas.find_symbols")
     {
         var lease = InferenceLease.Start(scope.ProjectId, AgentRole.SoftwareEngineer, scope.ReferenceId,
             scope.SourceSha256, scope.Model, Now);
@@ -150,7 +155,8 @@ public sealed class NativeEngineerAuthorityTests(TestDatabase db) : IClassFixtur
 
         lease.Finish(InferenceLeaseState.ResponseAccepted, Now);
         Assert.True(await store.FinishAsync(lease, ActivityEvent.Create(scope.ProjectId,
-            native ? "OllamaNativeToolResponseAccepted" : "OllamaResponseAccepted", Now, details), Token));
+            native ? "OllamaNativeToolResponseAccepted" : "OllamaResponseAccepted", Now,
+            native ? details with { PayloadJson = new NativeAtlasTurn(lease.Id, round, ordinal, operation).CompletionPayload(scope) } : details), Token));
         return lease;
     }
 }
