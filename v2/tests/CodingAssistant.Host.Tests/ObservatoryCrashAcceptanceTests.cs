@@ -127,7 +127,8 @@ public sealed class ObservatoryCrashAcceptanceTests
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
-        start.ArgumentList.Add("--filter-class");
+        // Direct xUnit apphost uses the native runner CLI, not the dotnet test MTP CLI.
+        start.ArgumentList.Add("-class");
         start.ArgumentList.Add(typeof(ObservatoryCrashChildTests).FullName!);
         start.Environment["CA_AO2_CRASH_QUALIFY"] = "0";
         start.Environment["CA_AO2_CRASH_CHILD"] = "1";
@@ -144,7 +145,14 @@ public sealed class ObservatoryCrashAcceptanceTests
         {
             while (!File.Exists(marker))
             {
-                Assert.False(child.HasExited, "Crash fixture exited before reaching the transaction boundary.");
+                if (child.HasExited)
+                {
+                    var output = await stdout;
+                    var errors = await stderr;
+                    Assert.Fail($"Crash fixture exited before {boundary} boundary (exit {child.ExitCode}).\n" +
+                        $"Child stdout (tail): {Tail(output)}\nChild stderr (tail): {Tail(errors)}");
+                }
+
                 await Task.Delay(50, deadline.Token);
             }
 
@@ -168,6 +176,9 @@ public sealed class ObservatoryCrashAcceptanceTests
             _ = await stderr;
             File.Delete(marker);
         }
+
+        // The child accesses synthetic disposable fixture data only. Bound failure diagnostics.
+        static string Tail(string value) => value.Length <= 4000 ? value : value[^4000..];
     }
 }
 
