@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CodingAssistant.Infrastructure.Persistence;
 
 /// <summary>Owner of the <c>activity_events</c> table.</summary>
-internal sealed class EfActivityStore(IDbContextFactory<AppDbContext> contexts) : IActivityReader, IActivityWriter, IObservatoryHistoryReader
+internal sealed class EfActivityStore(IDbContextFactory<AppDbContext> contexts) : IActivityReader, IActivityWriter, IObservatoryHistoryReader, IObservatoryObservationPairWriter
 {
     public const int MaxPage = 500;
 
@@ -14,6 +14,21 @@ internal sealed class EfActivityStore(IDbContextFactory<AppDbContext> contexts) 
     {
         await using var context = await contexts.CreateDbContextAsync(cancellation);
         context.ActivityEvents.Add(activity);
+        await context.SaveChangesAsync(cancellation);
+    }
+
+    public async Task AppendPairAsync(ActivityEvent first, ActivityEvent second, CancellationToken cancellation)
+    {
+        if (first.Kind != "ObservatoryInvocationObserved" || second.Kind != first.Kind ||
+            first.ReferenceType != "ObservatoryInvocation" || second.ReferenceType != first.ReferenceType ||
+            first.ProjectId != second.ProjectId || first.ReferenceId is null || first.ReferenceId != second.ReferenceId ||
+            ReferenceEquals(first, second) || first.Sequence != 0 || second.Sequence != 0)
+        {
+            throw new ArgumentException("Expected two new observations of the same invocation.");
+        }
+
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        context.ActivityEvents.AddRange(first, second);
         await context.SaveChangesAsync(cancellation);
     }
 
