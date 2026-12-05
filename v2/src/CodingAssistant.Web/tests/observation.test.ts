@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { historyPage, historyDetail } from '../src/observatory/history.ts';
 import { invocationGroups, findInvocations, implementationPointer } from '../src/observatory/debugger.ts';
-import { appendPage, emptyFeed, eventRun, operationalTrace, providerMetadata, contextManifest, leaseRun, roleState, sourceWriteReceipt, visibleEvents, type ActivityEvent, type Lease } from '../src/observatory/observation.ts';
+import { appendPage, emptyFeed, eventRun, observedWorkBinding, operationalTrace, providerMetadata, contextManifest, leaseRun, roleState, sourceWriteReceipt, visibleEvents, type ActivityEvent, type Lease } from '../src/observatory/observation.ts';
 
 const event = (sequence: number, fields: Partial<ActivityEvent> = {}): ActivityEvent => ({
   sequence, kind: 'OllamaRequestStarted', category: 'Engineering', label: 'Local Ollama request started',
@@ -174,4 +174,29 @@ test('history pages enforce a stable watermark, unique invocation IDs and exact 
   assert.throws(() => historyDetail(detail, 'b'.repeat(32), 10, 0));
   assert.throws(() => historyDetail(detail, id, 10, 3));
   assert.throws(() => historyDetail({ ...detail, nextAfter: 4 }, id, 10, 0));
+});
+
+test('durable work identity survives missing lease cache and conflicting evidence is not linked', () => {
+  const id = 'a'.repeat(32);
+  const run = 'b'.repeat(32);
+  const job = 'c'.repeat(32);
+  const leaseId = 'd'.repeat(32);
+  const binding = { runId: run, jobId: job, workItemId: 'notes-page' };
+  const observation = event(1, { kind: 'ObservatoryInvocationObserved', referenceType: 'ObservatoryInvocation',
+    referenceId: id, payload: { schemaVersion: 1, stage: 'LeaseLinked', round: 1, attempt: 1,
+      leaseId, hostMessageCount: null, workBinding: { ...binding, path: 'private-canary' } } });
+  assert.deepEqual(observedWorkBinding(observation), binding);
+  assert.equal(eventRun(observation, new Map()), run);
+  const groups = invocationGroups([observation], new Map());
+  assert.equal(groups[0].workReference, 'engineering:' + run + ':notes-page');
+  assert.equal(groups[0].jobId, job);
+  assert.deepEqual(findInvocations(groups, job).map(group => group.id), [id]);
+  const conflict = new Map([[leaseId, { ...lease, id: leaseId }]]);
+  assert.equal(eventRun(observation, conflict), null);
+  assert.equal(invocationGroups([observation], conflict)[0].workReference, null);
+  const otherJob = { ...observation, sequence: 2, payload: { ...(observation.payload as object),
+    workBinding: { ...binding, jobId: 'e'.repeat(32) } } };
+  assert.equal(invocationGroups([observation, otherJob], new Map())[0].jobId, null);
+  assert.equal(observedWorkBinding({ ...observation, payload: { ...(observation.payload as object),
+    workBinding: { ...binding, workItemId: '../secret' } } }), null);
 });
