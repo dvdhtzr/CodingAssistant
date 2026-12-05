@@ -201,6 +201,158 @@ public sealed class SoftwareEngineerTests
         Assert.Null(call.ContextManifest);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Optional_storage_failure_stops_observing_only_that_invocation(bool slow)
+    {
+        var (request, receipts) = Request(withPrior: true);
+        var activity = new FaultingObservationActivity { FailWrites = true, Slow = slow };
+        var observer = new OperationalTrace(activity, activity, TimeProvider.System, NullLogger<OperationalTrace>.Instance);
+        var invoker = new ScriptedInvoker(Inspect, "{\"summary\":\"invalid\"}", Valid);
+        var agent = new SoftwareEngineerAgent(new AgentPipeline(invoker, NullLogger<AgentPipeline>.Instance, observer),
+            new FakeInspector());
+
+        var result = await agent.ImplementAsync(request, Token).WaitAsync(TimeSpan.FromSeconds(5), Token);
+
+        Assert.Equal(Sha256Hex.Of(Valid).Value, result.ResponseSha256);
+        Assert.Equal(2, receipts.Count);
+        Assert.Equal(3, invoker.Calls.Count);
+        Assert.Equal(1, activity.WriteAttempts);
+        Assert.Equal(0, activity.HintAttempts);
+        Assert.Empty(activity.Events);
+        Assert.All(invoker.Calls, call => Assert.True(call.Trace!.ObservationHealth.WritesSuppressed));
+        if (slow)
+        {
+            Assert.True(activity.WriteCancelled);
+        }
+
+        activity.FailWrites = false;
+        var next = new ScriptedInvoker(Valid);
+        var nextAgent = new SoftwareEngineerAgent(new AgentPipeline(next, NullLogger<AgentPipeline>.Instance, observer),
+            new FakeInspector());
+        var accepted = await nextAgent.ImplementAsync(request, Token);
+
+        Assert.Equal(Sha256Hex.Of(Valid).Value, accepted.ResponseSha256);
+        Assert.False(Assert.Single(next.Calls).Trace!.ObservationHealth.WritesSuppressed);
+        Assert.Equal(4, activity.Events.Count);
+        Assert.Equal(3, activity.HintAttempts);
+    }
+
+    [Fact]
+    public async Task Optional_notification_failure_does_not_suppress_durable_observations()
+    {
+        var (request, _) = Request(withPrior: true);
+        var activity = new FaultingObservationActivity { FailHints = true, Slow = true };
+        var observer = new OperationalTrace(activity, activity, TimeProvider.System, NullLogger<OperationalTrace>.Instance);
+        var invoker = new ScriptedInvoker(Inspect, "{\"summary\":\"invalid\"}", Valid);
+        var agent = new SoftwareEngineerAgent(new AgentPipeline(invoker, NullLogger<AgentPipeline>.Instance, observer),
+            new FakeInspector());
+
+        var result = await agent.ImplementAsync(request, Token).WaitAsync(TimeSpan.FromSeconds(5), Token);
+
+        Assert.Equal(Sha256Hex.Of(Valid).Value, result.ResponseSha256);
+        Assert.Equal(11, activity.Events.Count);
+        Assert.Equal(9, activity.WriteAttempts);
+        Assert.Equal(1, activity.HintAttempts);
+        Assert.True(activity.HintCancelled);
+        Assert.All(invoker.Calls, call =>
+        {
+            Assert.True(call.Trace!.ObservationHealth.HintsSuppressed);
+            Assert.False(call.Trace.ObservationHealth.WritesSuppressed);
+        });
+    }
+
+    [Fact]
+    public async Task Optional_storage_failure_cannot_turn_terminal_rejection_into_acceptance()
+    {
+        var (request, receipts) = Request();
+        var activity = new FaultingObservationActivity { FailWrites = true };
+        var observer = new OperationalTrace(activity, activity, TimeProvider.System, NullLogger<OperationalTrace>.Instance);
+        var invoker = new ScriptedInvoker("invalid", "invalid", "invalid");
+        var agent = new SoftwareEngineerAgent(new AgentPipeline(invoker, NullLogger<AgentPipeline>.Instance, observer),
+            new FakeInspector());
+
+        var error = await Assert.ThrowsAsync<DomainException>(() => agent.ImplementAsync(request, Token));
+
+        Assert.Equal(ErrorCode.ModelOutputRejected, error.Error);
+        Assert.Equal(3, invoker.Calls.Count);
+        Assert.Equal(3, receipts.Count);
+        Assert.Equal(1, activity.WriteAttempts);
+        Assert.Empty(activity.Events);
+    }
+
+    private sealed class FaultingObservationActivity : IActivityWriter, IObservatoryObservationPairWriter, IActivityNotifier
+    {
+        public bool FailWrites { get; set; }
+
+        public bool FailHints { get; init; }
+
+        public bool Slow { get; init; }
+
+        public int WriteAttempts { get; private set; }
+
+        public int HintAttempts { get; private set; }
+
+        public bool WriteCancelled { get; private set; }
+
+        public bool HintCancelled { get; private set; }
+
+        public List<ActivityEvent> Events { get; } = [];
+
+        public Task AppendAsync(ActivityEvent activity, CancellationToken cancellation) =>
+            WriteAsync([activity], cancellation);
+
+        public Task AppendPairAsync(ActivityEvent first, ActivityEvent second, CancellationToken cancellation) =>
+            WriteAsync([first, second], cancellation);
+
+        private async Task WriteAsync(ActivityEvent[] rows, CancellationToken cancellation)
+        {
+            WriteAttempts++;
+            if (FailWrites)
+            {
+                if (Slow)
+                {
+                    try
+                    {
+                        await Task.Delay(Timeout.InfiniteTimeSpan, cancellation);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        WriteCancelled = true;
+                        throw;
+                    }
+                }
+
+                throw new IOException("Synthetic private-canary storage error.");
+            }
+
+            Events.AddRange(rows);
+        }
+
+        public async Task NotifyAsync(ProjectId projectId, CancellationToken cancellation)
+        {
+            HintAttempts++;
+            if (FailHints)
+            {
+                if (Slow)
+                {
+                    try
+                    {
+                        await Task.Delay(Timeout.InfiniteTimeSpan, cancellation);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        HintCancelled = true;
+                        throw;
+                    }
+                }
+
+                throw new IOException("Synthetic private-canary notification error.");
+            }
+        }
+    }
+
     private sealed class TraceActivity : IActivityWriter, IActivityNotifier
     {
         public List<ActivityEvent> Events { get; } = [];
