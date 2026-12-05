@@ -49,6 +49,13 @@ public sealed class SoftwareEngineerTests
     public async Task Operational_trace_correlates_consultation_correction_and_acceptance_without_content()
     {
         var (request, receipts) = Request(withPrior: true);
+        var runId = HexId.New();
+        var jobId = HexId.New();
+        request = request with
+        {
+            ReferenceId = EngineeringRunState.ReferenceFor(runId, request.WorkItem.Id),
+            WorkBinding = new AgentWorkBinding(runId, request.WorkItem.Id, jobId),
+        };
         var invoker = new ScriptedInvoker(Inspect, "{\"summary\":\"private-canary\"}", Valid);
         var activity = new TraceActivity();
         var observer = new OperationalTrace(activity, activity, TimeProvider.System, NullLogger<OperationalTrace>.Instance);
@@ -74,6 +81,11 @@ public sealed class SoftwareEngineerTests
             Assert.Equal(ids[0].InvocationId, e.ReferenceId);
             Assert.DoesNotContain("private-canary", e.PayloadJson, StringComparison.Ordinal);
             Assert.DoesNotContain("Notes", e.PayloadJson, StringComparison.Ordinal);
+            using var json = System.Text.Json.JsonDocument.Parse(e.PayloadJson);
+            var binding = json.RootElement.GetProperty("workBinding");
+            Assert.Equal(runId, binding.GetProperty("runId").GetString());
+            Assert.Equal(jobId, binding.GetProperty("jobId").GetString());
+            Assert.Equal(request.WorkItem.Id, binding.GetProperty("workItemId").GetString());
         });
         Assert.Equal(["InvocationStarted", "RoundStarted", "TransportReturned", "ConsultationAppended",
             "RoundStarted", "TransportReturned", "CorrectionAppended", "RoundStarted", "TransportReturned",
