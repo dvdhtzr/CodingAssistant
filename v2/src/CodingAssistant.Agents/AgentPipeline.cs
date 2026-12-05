@@ -115,7 +115,7 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
                 catch (DomainException rejected) when (RetryableTransport.Contains(rejected.Error))
                 {
                     await RecordDecisionAsync(OperationalTraceStage.TransportRejected,
-                        OperationalDecision.Transport(rejected.Error, attempt < contract.MaxAttempts));
+                        OperationalDecision.Transport(rejected.Error, attempt == contract.MaxAttempts ? false : null));
                     LogRejected(contract.Name, attempt, "transport", rejected.Error.Code);
                     var recovery = await contract.OnTransportRejection(rejected.Error, attempt);
                     if (recovery is null || attempt == contract.MaxAttempts)
