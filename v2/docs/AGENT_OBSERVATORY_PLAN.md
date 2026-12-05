@@ -1,10 +1,10 @@
 # Agent Observatory — implementation plan
 
-**Status:** AO1 integrated; AO2 integrated after owner-local acceptance; G1 accepted within documented limits. G2 design proposed for explicit owner approval. Protected availability defaults off; explicit key initialization and per-project consent required.
+**Status:** AO1 integrated; AO2 integrated after owner-local acceptance; G1 accepted within documented limits. G2 approved for implementation; AO3 in progress. Protected availability defaults off; explicit key initialization and per-project consent required.
 **Date:** 2026-12-04.
 **Baseline inspected:** main at `27e5600ea6bb36950d15d64106dd06b666031f89`.
 **Plan authority:** this is the single Observatory scope, milestone sequence, and completion ledger. It does not supersede the approved V2 completion sequence, existing AET architecture, security policies, or execution gates. If they conflict, stop and obtain the owner's decision.
-**Active Observatory milestone:** AO3 design only — AO2 integrated, G2 ADR proposed; no streaming/native behavior implementation until owner approval.
+**Active Observatory milestone:** AO3 — G2 approved, bounded transport and protocol tests first; no real feature activation before exact qualification and explicit owner approval.
 **Owner:** CodingAssistant project owner.
 
 ## 1. Purpose and product boundaries
@@ -238,14 +238,14 @@ All ten criteria retained; owner signs off on any exception.
 |---|---|---|
 | AO1 | Complete — owner-local acceptance passed; integrated | PR #305 merged `d0a6d4d2abf0fdda7efba257fd7fd919e8c1faf0`. Combined-main runtime qualification separate. |
 | AO2 | Complete — owner-local acceptance passed; integrated | PR #308 merged `6fb05b739fe640e2d7187baa4883479f161de823`; exact qualified implementation `4d38a1bce2b54599dcc08e64fb40eeac354fef6a`; `AO2_PRODUCTION_CLOSEOUT_PASS`. G1 accepted within documented limits; protected availability defaults off; explicit key initialization and per-project consent. |
-| AO3 | G2 design proposed — not implemented | [G2 ADR](AGENT_OBSERVATORY_G2_ADR.md); explicit owner decision required before runtime changes. Real-model compatibility unqualified. |
+| AO3 | In progress — G2 approved | [G2 ADR](AGENT_OBSERVATORY_G2_ADR.md); model-free transport/loop, production integration and owner-local real-model qualification required. |
 | AO4 | Not started | AO3; stable V8 operation inventory required. |
 | AO5 | Not started | AO4. |
 | AO6 | Not started | AO5; G3 release acceptance. |
 
 At every checkpoint append date, milestone, exact commit/PR, acceptance cases observed (distinguish scripted, actual provider, owner-host), commands/results, remaining gaps and next action. Keep this ledger authoritative for AO; existing SLICES/PARITY remain authoritative for V2. Do not assert product/endpoint parity from AO.
 
-**Next action:** review and explicitly approve or revise [G2 streaming/native-tool ADR](AGENT_OBSERVATORY_G2_ADR.md). No G2 behavior implementation, model download, capability enablement, execution promotion, release or V2 cutover until separately authorized as applicable. Historical evidence follows.
+**Next action:** implement bounded transport/typed protocol fixtures and explicit SE tool loop according to G2; continue until owner-local validation or a genuine authorization gate. No model download, real mode activation, execution promotion, release or V2 cutover without separate authorization.
 
 ### G0 integration checkpoint — 2026-12-04
 
@@ -692,3 +692,7 @@ AO2 section 8 exit is accepted on accumulated qualified evidence, including dete
 ### AO2 integration and G2 design boundary — 2026-12-05
 
 Owner explicitly authorized merge of PR #308 after integration safety verification, roadmap update and preparation of G2 ADR for approval; expressly withheld G2 behavior implementation authority. Exact qualified implementation `4d38a1bce2b54599dcc08e64fb40eeac354fef6a`; final head `091a99e48b62ebe9373dd1163229ae0587d919e8` was one docs-only child (three documentation files). Current main `d0a6d4d2abf0fdda7efba257fd7fd919e8c1faf0`, 263 ahead/zero behind, 121 changed files, only #308 open, no unresolved review threads or submitted reviews. Marked ready, rechecked unchanged main and expected head, normal two-parent merge succeeded `6fb05b739fe640e2d7187baa4883479f161de823`; independently confirmed closed/merged and merge tree identical to qualified PR head. No manual CI trigger, unpushed work inspection or independent combined-main runtime run. Original branch retained. New design branch `feature/agent-observatory-ao3` based exactly on merge, docs-only. G2 ADR reviews actual SE gateway and existing constraints, proposes bounded pilot, records streaming privacy tradeoff explicitly. No changes to runtime, flags, dependencies, schema, protected consent or actual model inventory. G2 remains unapproved; no later implementation/merge authority inferred.
+
+### G2 approval — 2026-12-05
+
+Owner approved the exact proposed ADR at `1bdac8e8ce3b392ca674146cfdd8b55ac1d2300c`, including privacy interpretation and all resource limits, and authorized AO3 implementation to owner-local validation or genuine authorization boundary. No behavior activation or merge authorized. Preserve existing security, execution and role boundaries. Start with isolated bounded protocol parser/transport fixtures before changing any production composition.

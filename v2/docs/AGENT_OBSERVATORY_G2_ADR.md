@@ -1,6 +1,6 @@
 # G2 — Native tool calls and streamed local inference (AO3)
 
-**Status:** Proposed for explicit owner approval, 2026-12-05. **No G2 implementation or capability enablement authorized yet.**
+**Status:** Approved by owner, 2026-12-05, for implementation and owner-local qualification. Actual mode activation, model selection/qualification and merge remain separate gates.
 **Baseline:** AO2 integrated at `6fb05b739fe640e2d7187baa4883479f161de823` (PR #308, owner-reported AO2_PRODUCTION_CLOSEOUT_PASS).
 **Authority:** AGENT_OBSERVATORY_PLAN.md §§4–10 and D04/D05; AGENT_OBSERVATORY_G1_ADR.md; ARCHITECTURE.md §§3, 6.6–6.9; ../../docs/SECURITY.md, ../../docs/ARCHITECTURE_EXTENSION_A1.md, ../../docs/EXECUTION_PROMOTION_REQUIREMENTS.md, ../../docs/AET_ARCHITECTURE_V1.md. G2 is a narrowly scoped proposed amendment to V2-001 §6.6's transport prohibition, not a general capability grant. G1 and all existing execution, approval, delegation, source provenance, role separation and verification boundaries remain binding.
 
@@ -95,3 +95,5 @@ Initial candidate recommendation: first probe owner-selected already-installed q
 Rejected: globally enable MAF auto-invocation (hidden rounds/authority); generic tools or shell/FS/network/Git (execution boundary violation); simulate native calls via JSON-in-text (not native); raw partial stream to UI/log (split-secret exposure); replace MAF or create second service (architecture violation); fallback automatically mid-run (changes behavior/provenance); unbounded buffering/queues (latency/storage failure); declare AO3 complete with mocked model only.
 
 Owner decisions requested: approve this scoped exception to the current no-native transport guard, the proposed limits and exact qualification policy, and the live metadata/whole-round sanitized text tradeoff. Approval permits implementation until owner-local gate only; no real feature activation before successful qualification and explicit owner authorization. No broader G2 tool authority or generated execution. If any of the named architectural constraints conflict or cannot be implemented with the pinned packages, stop and document the blocker. Preserve six fixed milestones, no nested roadmap expansion. This ADR and roadmap are documentation only until approved.
+
+**Owner decision (2026-12-05):** “Approve the G2 Streaming and Native Tool Architecture ADR as proposed, including its streaming privacy interpretation and resource limits. Proceed with AO3 implementation according to the authoritative roadmap until owner-local validation or a genuine authorization gate is required. Preserve all existing security and execution boundaries.” No real project activation or model download authorized. Keep the proposed limits and explicit whole-round sanitization boundary.
