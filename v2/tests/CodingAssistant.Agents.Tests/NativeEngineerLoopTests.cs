@@ -35,7 +35,7 @@ public sealed class NativeEngineerLoopTests
         var result = await fixture.RunAsync();
         Assert.Equal(Sha256Hex.Of(Valid).Value, result.ResponseSha256);
         Assert.Equal(3, fixture.Handler.Bodies.Count);
-        Assert.Equal(1, fixture.Authority.Admitted.Count);
+        Assert.Single(fixture.Authority.Admitted);
         Assert.Equal(fixture.Authority.Admitted, fixture.Authority.Completed);
         Assert.Equal(1, fixture.Inspector.Calls);
         Assert.Single(fixture.Rejections);
