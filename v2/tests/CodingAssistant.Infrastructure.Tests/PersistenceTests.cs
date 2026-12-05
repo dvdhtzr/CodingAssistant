@@ -178,6 +178,7 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
                 context.ObservatoryPolicies.Add(new ObservatoryPolicyRow(recording));
                 var capture = new CaptureIdentity(project.Id, HexId.New(), HexId.New(), 1, null, 1,
                     recording.Level, CaptureClassification.Context, now, now.AddDays(7), false, false, 1);
+                context.ObservatoryCaptureMetadata.Add(new ObservatoryCaptureMetadataRow(capture));
                 context.ObservatoryCaptures.Add(new ObservatoryCaptureRow(capture,
                     new ObservatoryEncryptedCapture(new byte[11].Append((byte)(project.Id == doomed.Id ? 1 : 2)).ToArray(), [1], new byte[16])));
                 context.AgentRoleModels.Add(AgentRoleModel.Choose(project.Id, AgentRole.TechnicalLead, "qwen2.5-coder:14b", now));

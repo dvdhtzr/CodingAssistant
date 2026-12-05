@@ -80,9 +80,10 @@ public sealed class ObservatoryCapturePersistenceTests
         var project = await AddProjectAsync(database);
         var other = await AddProjectAsync(database);
         var clock = new FixtureClock();
-        // 4 content bytes + 28 authenticated envelope bytes per row. Small fixture limits
+        // 4 content bytes + 28 authenticated envelope bytes + two 512-byte metadata charges.
+        // Small fixture limits
         // exercise the same admission arithmetic without allocating hundreds of MiB.
-        var store = new EfObservatoryCaptureStore(database.Contexts, clock, 32, 64);
+        var store = new EfObservatoryCaptureStore(database.Contexts, clock, 32, 2 * (32 + 2 * ObservatoryQuota.MetadataRowBytes));
         var firstPolicy = await ConsentAsync(store, project);
         var otherPolicy = await ConsentAsync(store, other);
         var key = RandomNumberGenerator.GetBytes(32);

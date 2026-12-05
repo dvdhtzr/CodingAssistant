@@ -112,6 +112,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     internal DbSet<ObservatoryCaptureRow> ObservatoryCaptures => Set<ObservatoryCaptureRow>();
 
+    internal DbSet<ObservatoryCaptureMetadataRow> ObservatoryCaptureMetadata => Set<ObservatoryCaptureMetadataRow>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
 

@@ -10,11 +10,9 @@ namespace CodingAssistant.Infrastructure.Persistence;
 /// Qualification is a prerequisite, not a configuration setting. Caller must establish authorized
 /// association, sanitization and current qualification before using this in production.</summary>
 internal sealed class EfObservatoryCaptureStore(IDbContextFactory<AppDbContext> contexts, TimeProvider clock,
-    long projectByteLimit = CaptureLimits.ContentBytesPerProject, long globalByteLimit = CaptureLimits.GlobalDiagnosticBytes)
+    long projectByteLimit = CaptureLimits.ContentBytesPerProject, long globalByteLimit = CaptureLimits.GlobalDiagnosticBytes,
+    long metadataByteLimit = CaptureLimits.MetadataBytesPerProject)
 {
-    // Logical envelope accounting includes nonce and tag; this is not a physical SQLite file limit.
-    private const int EnvelopeOverhead = ObservatoryCaptureCipher.NonceBytes + ObservatoryCaptureCipher.TagBytes;
-
     internal async Task<RecordingPolicy> ReadPolicyAsync(ProjectId project, CancellationToken cancellation)
     {
         await using var db = await contexts.CreateDbContextAsync(cancellation);
@@ -68,7 +66,8 @@ internal sealed class EfObservatoryCaptureStore(IDbContextFactory<AppDbContext> 
 
         var row = new ObservatoryCaptureRow(identity, envelope);
         if (projectByteLimit is <= 0 or > CaptureLimits.ContentBytesPerProject ||
-            globalByteLimit is <= 0 or > CaptureLimits.GlobalDiagnosticBytes)
+            globalByteLimit is <= 0 or > CaptureLimits.GlobalDiagnosticBytes ||
+            metadataByteLimit is <= 0 or > CaptureLimits.MetadataBytesPerProject)
         {
             throw new InvalidOperationException("Invalid diagnostic storage limits.");
         }
@@ -81,18 +80,15 @@ internal sealed class EfObservatoryCaptureStore(IDbContextFactory<AppDbContext> 
             return false;
         }
 
-        // All retained encrypted rows count, including revoked and expired rows until deletion.
-        var projectBytes = await db.ObservatoryCaptures.Where(c => c.ProjectId == identity.ProjectId)
-            .SumAsync(c => (long)c.PlaintextBytes + EnvelopeOverhead, cancellation);
-        var globalBytes = await db.ObservatoryCaptures
-            .SumAsync(c => (long)c.PlaintextBytes + EnvelopeOverhead, cancellation);
-        var added = (long)identity.PlaintextBytes + EnvelopeOverhead;
-        if (added > projectByteLimit - projectBytes || added > globalByteLimit - globalBytes)
+        // Expired/revoked rows continue consuming quota until bounded cleanup/purge.
+        if (!await ObservatoryQuota.AllowsAsync(db, identity, projectByteLimit, globalByteLimit,
+            metadataByteLimit, cancellation))
         {
             return false;
         }
 
         db.ObservatoryCaptures.Add(row);
+        db.ObservatoryCaptureMetadata.Add(new ObservatoryCaptureMetadataRow(identity));
         await db.SaveChangesAsync(cancellation);
         await transaction.CommitAsync(cancellation);
         return true;

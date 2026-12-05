@@ -1,4 +1,5 @@
 using System.Text.Json;
+using CodingAssistant.Application.Observatory;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Observatory;
 using CodingAssistant.Domain.Primitives;
@@ -33,5 +34,18 @@ internal static class ObservatoryAudit
                 revision,
                 count,
                 operation = captureId is null ? "MetadataList" : "CaptureDetail",
+            })));
+
+    internal static ActivityEvent Purge(ProjectId project, long previousRevision, long revision,
+        DiagnosticCleanupResult removed, DateTimeOffset now) =>
+        ActivityEvent.Create(project, "ObservatoryProtectedPurge", now, new ActivityDetails(
+            Actor: ActivityActor.HumanOwner, ReferenceType: "ObservatoryRecordingPolicy", ReferenceId: project.Value,
+            PayloadJson: JsonSerializer.Serialize(new
+            {
+                previousRevision,
+                revision,
+                contentRemoved = removed.ContentRemoved,
+                metadataRemoved = removed.MetadataRemoved,
+                hasMore = removed.HasMore,
             })));
 }
