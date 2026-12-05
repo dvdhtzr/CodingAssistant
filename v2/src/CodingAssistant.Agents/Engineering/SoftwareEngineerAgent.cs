@@ -75,6 +75,7 @@ public sealed class SoftwareEngineerAgent(AgentPipeline pipeline, IAtlasInspecto
                     SoftwareEngineerContracts.InspectionResult(inspections.Value, inspector.MaximumPerTask, inspection.ResultJson))
                 {
                     Inspection = inspection.Observation,
+                    ActualResultJson = inspection.ResultJson,
                 };
             }
 
