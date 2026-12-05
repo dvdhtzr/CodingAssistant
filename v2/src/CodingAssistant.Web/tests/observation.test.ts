@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { historyPage, historyDetail } from '../src/observatory/history.ts';
 import { invocationGroups, findInvocations, implementationPointer } from '../src/observatory/debugger.ts';
-import { appendPage, emptyFeed, eventRun, observedWorkBinding, operationalTrace, providerMetadata, contextManifest, leaseRun, roleState, sourceWriteReceipt, visibleEvents, type ActivityEvent, type Lease } from '../src/observatory/observation.ts';
+import { appendPage, emptyFeed, eventRun, observedWorkBinding, operationalTrace, providerMetadata, contextManifest, decisionReceipt, leaseRun, roleState, sourceWriteReceipt, visibleEvents, type ActivityEvent, type Lease } from '../src/observatory/observation.ts';
 
 const event = (sequence: number, fields: Partial<ActivityEvent> = {}): ActivityEvent => ({
   sequence, kind: 'OllamaRequestStarted', category: 'Engineering', label: 'Local Ollama request started',
@@ -199,4 +199,23 @@ test('durable work identity survives missing lease cache and conflicting evidenc
   assert.equal(invocationGroups([observation, otherJob], new Map())[0].jobId, null);
   assert.equal(observedWorkBinding({ ...observation, payload: { ...(observation.payload as object),
     workBinding: { ...binding, workItemId: '../secret' } } }), null);
+});
+
+test('decision receipts distinguish Atlas completion, validation rejection and final stop without text', () => {
+  const base = { phase: 'Atlas', outcome: 'Completed', code: null, category: null, tool: 'atlas.find_symbols',
+    sourceRevision: 'a'.repeat(64), resultCount: 0, consultationOrdinal: 1, consultationLimit: 2, willRetry: null };
+  const make = (stage: string, decision: unknown) => event(1, { kind: 'ObservatoryInvocationObserved',
+    referenceType: 'ObservatoryInvocation', referenceId: 'b'.repeat(32),
+    payload: { schemaVersion: 1, stage, round: 1, attempt: 1, leaseId: null, hostMessageCount: null, decision } });
+  assert.deepEqual(decisionReceipt(make('ConsultationAppended', { ...base, argument: 'private-canary' })), base);
+  assert.equal(decisionReceipt(make('ConsultationAppended', { ...base, tool: 'private-canary' })), null);
+  assert.equal(decisionReceipt(make('ConsultationAppended', { ...base, consultationOrdinal: 2, consultationLimit: 1 })), null);
+  assert.equal(decisionReceipt(make('ConsultationAppended', { ...base, resultCount: -1 })), null);
+  const rejected = { phase: 'Validation', outcome: 'Rejected', code: 'MODEL_OUTPUT_REJECTED', category: 'JSON_SYNTAX',
+    tool: null, sourceRevision: null, resultCount: null, consultationOrdinal: null, consultationLimit: null, willRetry: false };
+  assert.deepEqual(decisionReceipt(make('ValidationRejected', rejected)), rejected);
+  assert.equal(decisionReceipt(make('CandidateAccepted', rejected)), null);
+  assert.equal(decisionReceipt(make('ValidationRejected', { ...rejected, category: 'private-canary' })), null);
+  assert.equal(decisionReceipt(make('InvocationStopped', { ...rejected, phase: 'Invocation', outcome: 'Stopped',
+    category: null, willRetry: null }))?.code, 'MODEL_OUTPUT_REJECTED');
 });
