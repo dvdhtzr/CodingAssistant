@@ -4,7 +4,7 @@
 **Date:** 2026-12-04.
 **Baseline inspected:** main at `27e5600ea6bb36950d15d64106dd06b666031f89`.
 **Plan authority:** this is the single Observatory scope, milestone sequence, and completion ledger. It does not supersede the approved V2 completion sequence, existing AET architecture, security policies, or execution gates. If they conflict, stop and obtain the owner's decision.
-**Active Observatory milestone:** AO2 (initial operational trace and exact source receipt regression passed; prepared request manifest/provider metadata regression passed; semantic context provenance regression passed; dedicated retained-window debugger regression passed; persistent history regression passed; durable work linkage and model-free SE lifecycle regression passed; structured receipts authored; validation and G1 pending).
+**Active Observatory milestone:** AO2 (initial operational trace and exact source receipt regression passed; prepared request manifest/provider metadata regression passed; semantic context provenance regression passed; dedicated retained-window debugger regression passed; persistent history regression passed; durable work linkage and model-free SE lifecycle regression passed; structured receipts regression passed; actual provider qualification next; G1 pending).
 **Owner:** CodingAssistant project owner.
 
 ## 1. Purpose and product boundaries
@@ -237,7 +237,7 @@ All ten criteria retained; owner signs off on any exception.
 | Milestone | Status | Evidence / blocker |
 |---|---|---|
 | AO1 | Complete — owner-local acceptance passed; integrated | PR #305 merged `d0a6d4d2abf0fdda7efba257fd7fd919e8c1faf0`. Combined-main runtime qualification separate. |
-| AO2 | In progress — initial operational trace and exact source receipt regression passed; transport metadata regression passed; semantic context provenance regression passed; retained-window debugger regression passed; persistent history regression passed; durable work linkage and lifecycle regression passed; structured receipts authored | Owner-local validation; proposed [G1 ADR](AGENT_OBSERVATORY_G1_ADR.md) awaiting explicit approval. |
+| AO2 | In progress — initial operational trace and exact source receipt regression passed; transport metadata regression passed; semantic context provenance regression passed; retained-window debugger regression passed; persistent history regression passed; durable work linkage and lifecycle regression passed; structured receipts regression passed | Actual local provider qualification next; proposed [G1 ADR](AGENT_OBSERVATORY_G1_ADR.md) awaiting explicit approval. |
 | AO3 | Not started | AO2; G2 and real-model qualification required. |
 | AO4 | Not started | AO3; stable V8 operation inventory required. |
 | AO5 | Not started | AO4. |
@@ -245,7 +245,7 @@ All ten criteria retained; owner signs off on any exception.
 
 At every checkpoint append date, milestone, exact commit/PR, acceptance cases observed (distinguish scripted, actual provider, owner-host), commands/results, remaining gaps and next action. Keep this ledger authoritative for AO; existing SLICES/PARITY remain authoritative for V2. Do not assert product/endpoint parity from AO.
 
-**Next action:** qualify structured decision receipts on Windows, then complete actual-provider acceptance and quantitative gates; review the proposed G1 ADR for explicit approval. Continue AO2 until full section 8 exit; no protected content paths before G1, native tools or streaming before G2, automatic execution promotion or V2 cutover. Historical baseline and subsequent evidence follow.
+**Next action:** complete actual-provider acceptance and quantitative gates; review the proposed G1 ADR for explicit approval. Continue AO2 until full section 8 exit; no protected content paths before G1, native tools or streaming before G2, automatic execution promotion or V2 cutover. Historical baseline and subsequent evidence follow.
 
 ### G0 integration checkpoint — 2026-12-04
 
@@ -438,3 +438,7 @@ Owner reported AO2_SE_LIFECYCLE_REGRESSION_PASS from the consolidated fail-fast 
 ### AO2 structured operational decision receipt checkpoint — 2026-12-04
 
 Implementation/test checkpoint `515a30b2e9095d053ecd96234715c56d34b8f60a`. Initial SE verdicts carry the host-validated Atlas inspection metadata and existing rejection category out of band. Existing operational observation rows record typed decision metadata (phase, outcome, bounded error code/category, allowed Atlas operation, source revision, result count, consultation ordinal/limit, retry disposition). New ValidationRejected stage distinguishes validation from transport rejection. CorrectionAppended now records only a correction actually appended for a subsequent attempt; the previously unused terminal-attempt append is omitted, with no change to transmitted messages, attempt limits, contract acceptance, inference authority or source persistence. Transport retry disposition unknown until recovery returns except at the attempt limit; correction append independently observed. CandidateAccepted is not source persistence or verification. Terminal domain errors use an allowlist with OTHER fallback. No tool argument/result content, prompt, rejected text or correction body stored; protected capture remains disabled. UI validates decision fields by stage, discards extra fields, shows metadata in the shared inspector and maps the new stage to the current pipeline source reference. Extended qualified agent and real Host/SQLite lifecycle fixtures to assert exact consultation receipts, JSON rejection category, retry counts, final rejection and terminal code; one new frontend unit case and expanded browser fixture inspect decision metadata and reject malformed/private fields. Remote source review only; local format/build/regression required. No migration or dependency changes. Remaining: actual local SE provider/browser acceptance, durable history restart and large-history measurements, retention/overhead/security gates and explicit G1 decision/demonstration. No streaming, native tools, execution enablement or merge. AO2 remains open.
+
+### AO2 structured decision receipts regression PASS — 2026-12-04
+
+Owner reported AO2_DECISION_RECEIPTS_REGRESSION_PASS from the consolidated fail-fast script targeting `221b74d51abae765d7b57f69ab69704adb43b0a5`. Format/build/backend regression, EF consistency, locked install/audits, frontend unit/build and browser fixture reached the final gate. Individual counts/timings and final printed HEAD not supplied. Structured consultation, validation, correction and terminal receipts qualified by model-free regression; actual local provider/browser, quantitative/retention qualification and G1 remain outstanding. Next: actual SE local provider acceptance.
