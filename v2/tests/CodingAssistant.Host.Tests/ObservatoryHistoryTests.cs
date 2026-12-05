@@ -15,6 +15,37 @@ public sealed class ObservatoryHistoryTests(TestHost host) : IClassFixture<TestH
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
+    public async Task Adjacent_observation_pair_preserves_order_and_refuses_cross_project_rows()
+    {
+        var project = await host.SeedProjectAsync();
+        var other = await host.SeedProjectAsync();
+        var invocation = HexId.New();
+        var writer = Assert.IsAssignableFrom<IObservatoryObservationPairWriter>(
+            host.Services.GetRequiredService<IActivityWriter>());
+        var reader = host.Services.GetRequiredService<IActivityReader>();
+        ActivityEvent Row(ProjectId id, string stage) => ActivityEvent.Create(id,
+            "ObservatoryInvocationObserved", DateTimeOffset.UtcNow,
+            new ActivityDetails(ActivityActor.SoftwareEngineer, ReferenceType: "ObservatoryInvocation",
+                ReferenceId: invocation, PayloadJson: JsonSerializer.Serialize(new { stage })));
+        var first = Row(project.Id, "InvocationStarted");
+        var second = Row(project.Id, "RoundStarted");
+        await writer.AppendPairAsync(first, second, Token);
+        Assert.True(first.Sequence > 0);
+        Assert.Equal(first.Sequence + 1, second.Sequence);
+        var rows = await reader.ReadKindsAsync(project.Id, ["ObservatoryInvocationObserved"], 100, Token);
+        Assert.Equal(new[] { first.Sequence, second.Sequence }, rows.Select(row => row.Sequence));
+        Assert.Equal(new[] { first.PayloadJson, second.PayloadJson }, rows.Select(row => row.PayloadJson));
+
+        var rejected = Row(project.Id, "ValidationRejected");
+        var mismatched = Row(other.Id, "CorrectionAppended");
+        await Assert.ThrowsAsync<ArgumentException>(() => writer.AppendPairAsync(rejected, mismatched, Token));
+        Assert.Equal(0, rejected.Sequence);
+        Assert.Equal(0, mismatched.Sequence);
+        Assert.Equal(2, (await reader.ReadKindsAsync(project.Id, ["ObservatoryInvocationObserved"], 100, Token)).Count);
+        Assert.Empty(await reader.ReadKindsAsync(other.Id, ["ObservatoryInvocationObserved"], 100, Token));
+    }
+
+    [Fact]
     public async Task History_reads_old_invocations_without_mixing_projects_or_moving_watermark()
     {
         var project = await host.SeedProjectAsync();
