@@ -17,7 +17,7 @@ const fail = (): never => { throw new Error('Invalid protected capture readback'
 const exact = (value: Record<string, unknown>, names: string[]) =>
   Object.keys(value).length === names.length && names.every(name => Object.hasOwn(value, name));
 
-function metadata(raw: unknown, invocationId: string, revision: number, level: ProtectedLevel): CaptureMetadata {
+export function metadata(raw: unknown, invocationId: string, revision: number, level: ProtectedLevel): CaptureMetadata {
   if (!object(raw) || !exact(raw, ['captureId', 'invocationId', 'round', 'consultationOrdinal', 'policyRevision',
     'level', 'classification', 'createdUtc', 'expiresUtc', 'redacted', 'truncated', 'plaintextBytes'])) return fail();
   const { captureId, round, consultationOrdinal, classification, createdUtc, expiresUtc, redacted, truncated, plaintextBytes } = raw;

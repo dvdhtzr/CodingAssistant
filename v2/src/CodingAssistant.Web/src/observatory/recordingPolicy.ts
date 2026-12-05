@@ -1,7 +1,7 @@
 import { ApiError, projectPath, sessionToken } from '../shared/api';
 
 export type RecordingLevel = 'Operational' | 'Detailed' | 'FullProtocol';
-export type QualifiedPolicy = { level: RecordingLevel; revision: number; canChange: boolean; canPurge: boolean };
+export type QualifiedPolicy = { level: RecordingLevel; revision: number; canChange: boolean; canPurge: boolean; canAccessDiagnostics: boolean };
 export type RecordingState = 'loading' | 'locked' | 'unavailable' | QualifiedPolicy;
 
 export function recordingState(raw: unknown, projectId: string): RecordingState {
@@ -15,11 +15,12 @@ export function recordingState(raw: unknown, projectId: string): RecordingState 
       !Number.isSafeInteger(value.revision) || value.revision < 0) return 'unavailable';
   const canChange = value.policyControlAvailable === true;
   const canPurge = canChange && value.purgeAvailable === true;
+  const canAccessDiagnostics = value.diagnosticAccessAvailable === true;
   if (value.level === 'Operational' && value.protectedCaptureAvailable === false && value.reason === 'NoCurrentConsent')
-    return { level: 'Operational', revision: value.revision, canChange, canPurge };
+    return { level: 'Operational', revision: value.revision, canChange, canPurge, canAccessDiagnostics };
   if (value.revision > 0 && (value.level === 'Detailed' || value.level === 'FullProtocol') &&
       value.protectedCaptureAvailable === true && value.reason === 'QualificationOnly')
-    return { level: value.level, revision: value.revision, canChange, canPurge };
+    return { level: value.level, revision: value.revision, canChange, canPurge, canAccessDiagnostics };
   return 'unavailable';
 }
 

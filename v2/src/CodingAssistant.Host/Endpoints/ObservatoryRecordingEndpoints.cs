@@ -29,6 +29,7 @@ internal static class ObservatoryRecordingEndpoints
                     level = policy.Level.ToString(),
                     protectedCaptureQualified = true,
                     protectedCaptureAvailable = policy.Level != RecordingLevel.Operational,
+                    diagnosticAccessAvailable = http.RequestServices.GetService<IObservatoryDiagnosticAccess>() is not null,
                     policyControlAvailable = http.RequestServices.GetService<IRecordingPolicyControl>() is not null,
                     purgeAvailable = http.RequestServices.GetService<IRecordingPolicyControl>() is not null &&
                         http.RequestServices.GetService<IObservatoryRetention>() is not null,

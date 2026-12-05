@@ -91,6 +91,7 @@ internal static class ObservatoryPolicyControlEndpoints
                         level = policy.Level.ToString(),
                         protectedCaptureQualified = true,
                         protectedCaptureAvailable = policy.Level != RecordingLevel.Operational,
+                        diagnosticAccessAvailable = http.RequestServices.GetService<IObservatoryDiagnosticAccess>() is not null,
                         policyControlAvailable = true,
                         purgeAvailable = http.RequestServices.GetService<IObservatoryRetention>() is not null,
                         reason = policy.Level == RecordingLevel.Operational ? "NoCurrentConsent" : "QualificationOnly",

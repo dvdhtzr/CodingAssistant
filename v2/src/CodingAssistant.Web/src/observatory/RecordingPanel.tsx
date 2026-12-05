@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { getJson, projectPath } from '../shared/api';
+import { DiagnosticExportPanel } from './DiagnosticExportPanel';
 import { ProtectedCaptureInspector } from './ProtectedCaptureInspector';
 import { changeRecording, confirmationFor, purgeConfirmation, purgeDiagnostics, recordingState, type QualifiedPolicy, type RecordingLevel, type RecordingState } from './recordingPolicy';
 
@@ -82,6 +83,9 @@ export function RecordingPanel({ projectId, initialInvocationId }: { projectId: 
         projectId={projectId} current={state} busy={busy} onChange={change} />}
       {typeof state === 'object' && state.canPurge && state.level === 'Operational' &&
         <PurgeControls key={'purge:' + projectId + ':' + state.revision} projectId={projectId} current={state} busy={busy} onPurge={purge} />}
+      {typeof state === 'object' && state.level !== 'Operational' && state.canAccessDiagnostics && !busy &&
+        <DiagnosticExportPanel key={'inventory:' + projectId + ':' + state.revision}
+          projectId={projectId} revision={state.revision} level={state.level} initialInvocationId={initialInvocationId} />}
       {typeof state === 'object' && state.level !== 'Operational' && !busy &&
         <ProtectedCaptureInspector key={projectId + ':' + state.revision}
           projectId={projectId} revision={state.revision} level={state.level} initialInvocationId={initialInvocationId} />}

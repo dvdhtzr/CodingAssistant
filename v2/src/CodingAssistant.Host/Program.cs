@@ -57,6 +57,10 @@ if (options.ObservatoryEnabled)
     if (app.Services.GetService<IProtectedCaptureReader>() is not null)
     {
         api.MapObservatoryProtectedCaptures();
+        if (app.Services.GetService<IObservatoryDiagnosticAccess>() is not null)
+        {
+            api.MapObservatoryDiagnosticAccess();
+        }
         if (app.Services.GetService<IRecordingPolicyControl>() is not null)
         {
             api.MapObservatoryPolicyControl();
