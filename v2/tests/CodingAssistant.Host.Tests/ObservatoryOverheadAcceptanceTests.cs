@@ -63,6 +63,7 @@ public sealed class ObservatoryOverheadAcceptanceTests
         {
             passed,
             classification = "MODEL_FREE_PAIRED_SE_REAL_PIPELINE_HTTP_FIXTURE",
+            logging = "NORMAL_HOST_INFORMATION_NO_TEST_TRACE_CAPTURE",
             pairs = 5,
             roundsPerRun = 4,
             setupExcluded = true,
@@ -85,6 +86,7 @@ public sealed class ObservatoryOverheadAcceptanceTests
         using var host = new TestHost
         {
             ObservatoryEnabled = enabled,
+            QualificationNormalLogging = true,
             QualificationChatFactory = (setup, logs) => transport = new FixtureChat(setup, logs),
         };
         host.Chat.PlanReply = ScriptedChat.TwoTaskPlan;
