@@ -31,7 +31,8 @@ function Invoke-Checked {
     $command = ">> $Executable $($Arguments -join ' ')"
     Write-Host $command
     Add-Content -LiteralPath $log -Value $command
-    $stage = $Arguments[0]
+    $raw = if ($Executable -ieq 'cmd.exe' -and $Arguments.Count -ge 2) { $Arguments[1] } else { $Arguments[0] }
+    $stage = $raw -replace '[^A-Za-z0-9_-]', '_'
     $stdout = "$log.$stage.stdout.txt"
     $stderr = "$log.$stage.stderr.txt"
     $process = Start-Process -FilePath $Executable -ArgumentList $Arguments -WorkingDirectory $v2 `
