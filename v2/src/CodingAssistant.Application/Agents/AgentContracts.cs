@@ -49,6 +49,12 @@ public sealed record AgentCall(
     string Policy,
     IReadOnlyList<AgentMessage> Messages)
 {
+    /// <summary>Host-owned guard for delegated review calls; never included in provider messages.</summary>
+    public Func<CancellationToken, Task>? RequireCurrentAsync { get; init; }
+
+    /// <summary>Optional exact provider digest for delegated work.</summary>
+    public string? ExpectedModelDigest { get; init; }
+
     /// <summary>Optional host-owned metadata correlation; never sent to the model.</summary>
     public AgentTraceContext? Trace { get; init; }
 

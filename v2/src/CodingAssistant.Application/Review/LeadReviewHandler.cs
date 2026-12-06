@@ -20,7 +20,7 @@ public sealed class LeadReviewHandler(SourceReviewJobRunner runner, ILeadSourceR
         var outcome = await runner.RunAsync<LeadReviewCandidate>(job, AgentRole.LeadSoftwareEngineer,
             async (request, _, token) => new LeadReviewCandidate(request.File.Path, request.File.Sha256,
                 await reviewer.ReviewAsync(request, token)), store.CompleteAsync, cancellation);
-        if (outcome.Error is null)
+        if (outcome.Error is null && job.Payload<LeadReviewBinding>().DelegatedOrigin is null)
         {
             var project = job.ProjectId ?? throw new DomainException(ErrorCode.InvalidInput);
             var review = await store.GetAsync(project, job.Id, cancellation);
@@ -67,6 +67,7 @@ public sealed class SourceReviewJobRunner(ILeadReviewStore store, IModelCatalog 
                 throw new DomainException(ErrorCode.InvalidState);
             }
 
+            var delegated = job.Payload<LeadReviewBinding>().DelegatedOrigin is not null;
             var work = await store.RequireWorkAsync(project, job.Id, job.BindingSha256, cancellation, role);
             var results = new List<T>();
             foreach (var file in work.Source.Sources.OrderBy(f => f.Path, StringComparer.Ordinal))
@@ -89,6 +90,22 @@ public sealed class SourceReviewJobRunner(ILeadReviewStore store, IModelCatalog 
                             throw new DomainException(ErrorCode.LocalModelUnavailable);
                         }
                     });
+                if (delegated)
+                {
+                    request = request with
+                    {
+                        ExpectedModelDigest = work.Review.ModelDigest,
+                        RequireCurrentAsync = async token =>
+                        {
+                            var current = await store.RequireWorkAsync(project, job.Id, job.BindingSha256, token, role);
+                            if (await catalog.DigestAsync(current.Review.Model, token) != current.Review.ModelDigest)
+                            {
+                                throw new DomainException(ErrorCode.LocalModelUnavailable);
+                            }
+                        },
+                    };
+                }
+
                 results.Add(await assess(request, work.Source.Run.Status, cancellation));
             }
 

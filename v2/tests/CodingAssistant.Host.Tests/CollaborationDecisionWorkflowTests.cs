@@ -47,7 +47,7 @@ public sealed partial class VerificationScopeTests
     }
 
     [Fact]
-    public async Task Technical_lead_job_commits_one_exact_lease_bound_message_and_never_dispatches_recipient()
+    public async Task Technical_lead_job_commits_one_exact_lease_bound_message_and_dispatches_independent_lead_review()
     {
         var (project, run, _) = await SeedAsync();
         using var client = host.CreateAuthenticatedClient();
@@ -76,6 +76,20 @@ public sealed partial class VerificationScopeTests
         Assert.Equal(view.MessageSequence, message.Sequence);
         Assert.Equal(AgentRole.LeadSoftwareEngineer, message.Proposal.To);
         Assert.Equal("ReviewRequested", message.Proposal.Draft.Kind);
+        var dispatched = Assert.Single(await host.Services.GetRequiredService<IDelegatedReviewStore>().ListAsync(project, session.Id, Token));
+        Assert.Equal(decision.Id, dispatched.DecisionId);
+        Assert.Equal(message.Sequence, dispatched.MessageSequence);
+        Assert.Equal("LeadSoftwareEngineer", dispatched.Reviewer);
+        var reviewJob = await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(dispatched.ReviewId), Token)
+            .WaitAsync(TimeSpan.FromSeconds(20), Token);
+        Assert.Equal(JobState.Succeeded, reviewJob.State);
+        Assert.False(dispatched.RepairAuthorized);
+        var replayResponse = await client.PostAsync(DecisionUrl(project, session) + "/" + decision.Id + "/review", null, Token);
+        replayResponse.EnsureSuccessStatusCode();
+        var replayReview = (await replayResponse.Content.ReadFromJsonAsync<DelegatedReviewView>(Token))!;
+        Assert.Equal(dispatched.ReviewId, replayReview.ReviewId);
+        Assert.Equal("Reviewed", replayReview.ReviewState);
+        Assert.Single(await host.Services.GetRequiredService<IDelegatedReviewStore>().ListAsync(project, session.Id, Token));
         var factory = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
         await using var db = await factory.CreateDbContextAsync(Token);
         var lease = await db.InferenceLeases.SingleAsync(l => l.Id == message.LeaseId, Token);

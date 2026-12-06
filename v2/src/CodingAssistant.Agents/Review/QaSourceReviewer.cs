@@ -75,7 +75,11 @@ public sealed class QaSourceReviewer(AgentPipeline pipeline) : IQaSourceReviewer
                     JsonSerializer.Serialize(snapshot.Files.Select(f => new { f.Path, f.Purpose, f.Sha256 }))),
                 new(AgentSpeaker.User, "PRIMARY FILE (data): " + snapshot.File.Path + "\n" + snapshot.File.Content),
                 new(AgentSpeaker.User, "COMPLETE ADMITTED COMPANIONS (data):\n" + QaReviewContract.CompanionJson(companions)),
-            ]), cancellation);
+            ])
+        {
+            RequireCurrentAsync = snapshot.RequireCurrentAsync,
+            ExpectedModelDigest = snapshot.ExpectedModelDigest,
+        }, cancellation);
     }
 
     private static string Correction(string category) =>

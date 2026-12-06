@@ -9,7 +9,11 @@ namespace CodingAssistant.Application.Review;
 public sealed record LeadReviewRequest(ProjectId ProjectId, string Model, string ReferenceId, string Objective,
     string ApprovedSpecification, ImplementationPlan Plan, ArchitectureBinding Architecture, string SourceSha256,
     EngineeringSourceFile File, IReadOnlyList<EngineeringSourceFile> Files,
-    Func<int, string, Task> OnRejected);
+    Func<int, string, Task> OnRejected)
+{
+    public Func<CancellationToken, Task>? RequireCurrentAsync { get; init; }
+    public string? ExpectedModelDigest { get; init; }
+}
 
 public sealed record LeadReviewResult(LeadFileAssessment Assessment, string ResponseSha256);
 
