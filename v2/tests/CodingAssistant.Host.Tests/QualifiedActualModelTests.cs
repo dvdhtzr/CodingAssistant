@@ -45,6 +45,10 @@ public sealed class QualifiedActualModelTests
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         deadline.CancelAfter(TimeSpan.FromMinutes(45));
         var token = deadline.Token;
+        var performanceLevel = Environment.GetEnvironmentVariable("CA_AO3_PERF_LEVEL");
+        Assert.True(performanceLevel is null or "Operational" or "FullProtocol");
+        Assert.True(performanceLevel is null || mode == "Combined");
+        var protectedRecording = performanceLevel != "Operational";
         var streaming = mode != "Native";
         var native = mode != "Streaming";
         var catalog = new OllamaModelCatalog();
@@ -60,6 +64,8 @@ public sealed class QualifiedActualModelTests
             ["serverVersion"] = version,
             ["mode"] = mode,
             ["stage"] = "Inventory",
+            ["performanceLevel"] = performanceLevel,
+            ["browserConnected"] = false,
             ["contractRevision"] = EngineerProtocolQualification.CurrentContractRevision,
             ["temperature"] = 0.2,
             ["numCtx"] = 16384,
@@ -137,16 +143,19 @@ public sealed class QualifiedActualModelTests
             var plan = await PlanAsync(client, url, specVersion, sha);
             using var role = await client.PutAsJsonAsync(url + "/agent-models/SoftwareEngineer", new { model }, token);
             role.EnsureSuccessStatusCode();
-            await InfrastructureServices.InitializeObservatoryKeyAsync(host.DataDirectory, token);
-            var store = configured.Services.GetRequiredService<EfObservatoryCaptureStore>();
-            var initial = await store.ReadPolicyAsync(project, token);
-            using var consent = await client.PutAsJsonAsync(url + "/observatory/recording", new
+            if (protectedRecording)
             {
-                expectedRevision = initial.Revision,
-                level = "FullProtocol",
-                confirmation = initial.ConfirmationFor(RecordingLevel.FullProtocol),
-            }, token);
-            Assert.Equal(HttpStatusCode.OK, consent.StatusCode);
+                await InfrastructureServices.InitializeObservatoryKeyAsync(host.DataDirectory, token);
+                var store = configured.Services.GetRequiredService<EfObservatoryCaptureStore>();
+                var initial = await store.ReadPolicyAsync(project, token);
+                using var consent = await client.PutAsJsonAsync(url + "/observatory/recording", new
+                {
+                    expectedRevision = initial.Revision,
+                    level = "FullProtocol",
+                    confirmation = initial.ConfirmationFor(RecordingLevel.FullProtocol),
+                }, token);
+                Assert.Equal(HttpStatusCode.OK, consent.StatusCode);
+            }
 
             facts["stage"] = "ActualEngineering";
             var timer = Stopwatch.GetTimestamp();
@@ -201,12 +210,14 @@ public sealed class QualifiedActualModelTests
             var leases = await db.InferenceLeases.AsNoTracking().Where(l => l.ProjectId == project && l.Role == AgentRole.SoftwareEngineer).ToListAsync(token);
             var proofs = await db.EngineeringSourceProvenance.AsNoTracking().Where(p => p.RunId == runId).ToListAsync(token);
             var writes = await db.EngineeringSourceWrites.AsNoTracking().Where(w => w.RunId == runId).ToListAsync(token);
-            var activity = await db.ActivityEvents.AsNoTracking().Where(e => e.ProjectId == project && e.Kind == "ObservatoryInvocationObserved").ToListAsync(token);
+            var activity = await db.ActivityEvents.AsNoTracking().Where(e => e.ProjectId == project && e.Kind == "ObservatoryInvocationObserved").OrderBy(e => e.Sequence).ToListAsync(token);
             var observations = activity.Select(e => JsonSerializer.Deserialize<JsonElement>(e.PayloadJson)).ToArray();
             var providers = observations.Where(e => e.GetProperty("stage").GetString() == "ProviderObserved").ToArray();
             var consultations = observations.Where(e => e.GetProperty("stage").GetString() == "ConsultationAppended").ToArray();
             var nativeCompleted = events.Count(e => e.Kind == EngineeringRunState.NativeAtlasCompleted);
             facts["sourceState"] = run.Status.ToString();
+            facts["sourceFingerprint"] = writes.OrderBy(w => w.Sequence).LastOrDefault()?.AfterSourceSha256;
+            facts["roundCount"] = providers.Length;
             facts["sourceWrites"] = writes.Count;
             facts["sourceProofs"] = proofs.Count;
             facts["nativeCompleted"] = nativeCompleted;
@@ -264,10 +275,18 @@ public sealed class QualifiedActualModelTests
             });
             Assert.Equal(0, host.Chat.EngineerCalls);
             Assert.NotEmpty(consultations);
-            Assert.True(safeAnswer && atlasResult, "Protected assembled answer and actual Atlas result required.");
+            if (protectedRecording)
+            {
+                Assert.True(safeAnswer && atlasResult, "Protected assembled answer and actual Atlas result required.");
+            }
+            else
+            {
+                Assert.Empty(captures);
+            }
             if (native)
             {
-                Assert.True(nativeCompleted > 0 && nativeCall && continuation, "Actual model-selected native call and continuation required.");
+                Assert.True(nativeCompleted > 0 && (!protectedRecording || nativeCall && continuation),
+                    "Actual model-selected native call and continuation required.");
                 Assert.Equal(nativeCompleted, events.Count(e => e.Kind == EngineeringRunState.NativeAtlasAdmitted));
                 Assert.Contains(providers, p => p.GetProperty("provider").GetProperty("outcome").GetString() == "NativeToolReturned");
             }

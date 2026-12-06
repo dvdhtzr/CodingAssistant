@@ -2,7 +2,7 @@
 
 Every HTTP endpoint in v1 (`src/CodingAssistant.Api/Hosting/ApiHost.cs` at `a42ea0b`), grouped by the v2 module and porting slice that owns it. Owner decision (2026-12-02): **port everything**, so every row must reach `Ported` (or `Replaced` with the replacing v2 route named) before cutover. v2 routes may be redesigned; the v2 column records the new route.
 
-Total: 124 endpoints. Unmapped: 0. After V7 closeout disposition (see [V7_CLOSEOUT_DISPOSITION.md](V7_CLOSEOUT_DISPOSITION.md)): 91 Ported/Replaced, 3 Staged (`POST /runs/{runId}/start`, `POST /source-smoke`, `GET /delivery-evidence`), 30 Not started (all V8).
+Total: 124 endpoints. Unmapped: 0. Historical V7 closeout classification (see [V7_CLOSEOUT_DISPOSITION.md](V7_CLOSEOUT_DISPOSITION.md)): 91 Ported/Replaced, 3 Staged (`POST /runs/{runId}/start`, `POST /source-smoke`, `GET /delivery-evidence`), 30 V8 rows then recorded as Not started. **V8 rows below are stale as implementation status:** main registers Lead/QA review, repair proposal/recovery/cycle and work-plan endpoint groups. Route-level mapping and behavioral acceptance must be audited during V8; do not treat historical Not started labels as current or count a registered route as accepted. See [coordinated roadmap](COORDINATED_ROADMAP.md).
 
 | Slice | Module | Method | v1 route | v2 route | Status |
 |---|---|---|---|---|---|

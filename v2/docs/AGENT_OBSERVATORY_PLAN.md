@@ -4,7 +4,7 @@
 **Date:** 2026-12-04.
 **Baseline inspected:** main at `27e5600ea6bb36950d15d64106dd06b666031f89`.
 **Plan authority:** this is the single Observatory scope, milestone sequence, and completion ledger. It does not supersede the approved V2 completion sequence, existing AET architecture, security policies, or execution gates. If they conflict, stop and obtain the owner's decision.
-**Active Observatory milestone:** AO3 — live observation qualified; protected completed-round and native consultation capture integrated, pending owner-local qualification.
+**Active Observatory milestone:** AO3 — Final Acceptance pending; qualification closeout recorded, Operational Acceptance owner-reported complete, PR #309 integrated.
 **Owner:** CodingAssistant project owner.
 
 ## 1. Purpose and product boundaries
@@ -238,14 +238,14 @@ All ten criteria retained; owner signs off on any exception.
 |---|---|---|
 | AO1 | Complete — owner-local acceptance passed; integrated | PR #305 merged `d0a6d4d2abf0fdda7efba257fd7fd919e8c1faf0`. Combined-main runtime qualification separate. |
 | AO2 | Complete — owner-local acceptance passed; integrated | PR #308 merged `6fb05b739fe640e2d7187baa4883479f161de823`; exact qualified implementation `4d38a1bce2b54599dcc08e64fb40eeac354fef6a`; `AO2_PRODUCTION_CLOSEOUT_PASS`. G1 accepted within documented limits; protected availability defaults off; explicit key initialization and per-project consent. |
-| AO3 | In progress — G2 approved | [G2 ADR](AGENT_OBSERVATORY_G2_ADR.md); model-free transport/loop, production integration and owner-local real-model qualification required. |
+| AO3 | Final Acceptance pending; integrated #309 | [G2 ADR](AGENT_OBSERVATORY_G2_ADR.md); model-free transport/loop, production integration and owner-local real-model qualification required. |
 | AO4 | Not started | AO3; stable V8 operation inventory required. |
 | AO5 | Not started | AO4. |
 | AO6 | Not started | AO5; G3 release acceptance. |
 
 At every checkpoint append date, milestone, exact commit/PR, acceptance cases observed (distinguish scripted, actual provider, owner-host), commands/results, remaining gaps and next action. Keep this ledger authoritative for AO; existing SLICES/PARITY remain authoritative for V2. Do not assert product/endpoint parity from AO.
 
-**Next action:** run Test-Ao3ProtectedProtocol.ps1 at exact checkpoint. After PASS, inventory explicitly selected already-installed model and perform real-mode qualification and consolidated performance/acceptance.
+**Next action:** AO3 Final Acceptance under the [coordinated roadmap](COORDINATED_ROADMAP.md). Reuse exact compatible qualification evidence; measure remaining performance, storage, security and regression gates.
 
 ### G0 integration checkpoint — 2026-12-04
 
@@ -809,3 +809,14 @@ Owner reported `AO3_QUALIFICATION_CLOSEOUT_PASS` following the requested checkpo
 ### AO3 Batch 1 exact evidence received — 2026-12-06
 
 Owner supplied closeout.json confirming commit f2a2eda9de418b0f1b8d7a5f70e24f3b1750a617, status Passed, exitCode=0, marker AO3_ACTUAL_NATIVE_PASS, error=null. Report SHA256 E11BF41AEF5080BD3532E2E3E5277536992FA09F713500F6021D37B367C483E6; historical matrix SHA256 1037254A8A38D5C4F1DF521B914D90B0895871F54FDAA0C04F75345D410A9542 (reported fingerprints, not independently recomputed from original reports). Exact qwen3.6:35b-a3b digest a7eb95c53bcf96b4bdd008d0fab4a5dac88047d9c1a7a9ab88ed453423fbd87c, Ollama 0.40.18, Native, contract revision 1, temperature 0.2, numCtx 16384, numPredict 8000, thinking=false. Actual probe wall 47970.7031 ms, 6 live updates, Generated, 2 source writes/proofs, 1 consultation and 1 native completion, 0 scripted engineer calls, 0 rejections, 17 captures, no terminal codes. Three nonstreaming provider rounds AnswerReturned / NativeToolReturned / AnswerReturned, HTTP 200, provider durations 36.0692422 / 3.9884704 / 5.8026254 s; continuation contains actual assistant and tool roles. All four readbacks true. Midstream and reader gap false as expected for Native-only; productionActivation=false, executionEnabled=false. Historical Native evidence remains unchanged with unknown historical exit. Batch 1 complete with exact supplied evidence; no further qualification sweep. Batch 2 remains active; no operational browser/recovery/budget acceptance inferred.
+
+
+### 2026-12-06 — AO3 integration and operational disposition
+
+Verified main resolves to `f0db0185d5d29b4dcf31b46da2fa1795d531e978`, merge PR #309. Owner reports `AO3_OPERATIONAL_ACCEPTANCE_PASS`; original operational report is not available in this inspection, so no exact operational test counts, commit or quantitative metrics are inferred. Qualification Closeout evidence is recorded above. Batch 3 Final Acceptance remains active and must satisfy §9 and G2 §7. No repeat qualification sweep, production activation, execution promotion, G3 waiver or AO4 authorization follows from integration. See [coordinated roadmap](COORDINATED_ROADMAP.md).
+
+### 2026-12-06 — AO3 final model-free evidence checkpoint
+
+Owner reported `AO3_FINAL_MODEL_FREE_EVIDENCE_PASS` for requested checkpoint `cd24f5b8fdc7d3dd12ba88d22c821d2a9bb8bdde` (PR #310). Branch tip independently verified before subsequent edits. The launcher requires format/build/full backend/EF, npm locked install/audits/unit/build/browser, five paired combined-mode model-free workloads within the unchanged budget, and the real-host/browser quantitative fixture. Original final-evidence.json and sample reports have not yet been supplied; do not infer counts, timings or exact local HEAD beyond the requested checkpoint. Model-free gate owner-reported complete. Remaining: comparable actual-model cost, evidence review (including retention/quotas and security evidence), and explicit merge approval. No new qualification sweep, production activation or execution.
+
+Actual-model comparison implementation: `Test-Ao3ActualPerformance.ps1` uses the existing disposable Combined SE fixture and previously qualified installed qwen3.5:9b digest / Ollama 0.40.18, no model substitution. Both arms use streaming/native and live metadata readback; only Operational versus explicit FullProtocol capture differs. Setup excluded; same fixture, provider options and required validated source/provenance outcomes. Fixed three alternating pairs; all reports retained, no replacement retries. Require identical ordered provider outcomes/round counts and per-round token counts within max(8 tokens, 20% of Operational) to avoid conflating different inference workloads. Source hashes are reported rather than claiming stochastic outputs are identical. Compare raw elapsed median percent and provider-duration-adjusted median percent (attribution only) against the unchanged 10% budget. Incompatible workloads are inconclusive, not PASS. Actual browser/UI costs are separate from this comparison; prior operational browser and current model-free host/browser gates supply distinct evidence. No runtime implementation changes. Windows format/build and targeted actual-model execution required; `AO3_ACTUAL_PERFORMANCE_PASS` is evidence, not final milestone acceptance. Review original reports and security/quota evidence before final marker or merge.
