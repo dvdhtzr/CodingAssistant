@@ -68,6 +68,12 @@ public sealed class QualifiedCaptureReplayPerformanceTests
             ["actualPairedLivePerformanceEstablished"] = false,
             ["rawWirePersisted"] = false,
             ["replayIsLiveInference"] = false,
+            ["acquisitionBuffersWireBeforeParser"] = true,
+            ["pairs"] = 5,
+            ["temperature"] = 0.2,
+            ["numCtx"] = 16384,
+            ["numPredict"] = 8000,
+            ["thinking"] = false,
             ["operationalSamples"] = off,
             ["fullProtocolSamples"] = on,
         };
@@ -140,6 +146,7 @@ public sealed class QualifiedCaptureReplayPerformanceTests
         Assert.Equal(0, replay.NativeCalls);
         Assert.Equal(acquired.ProviderMs, replay.ProviderMs);
         Assert.Equal(full ? acquired.Captures : 0, replay.Captures);
+        Assert.Equal(full ? acquired.VisibleAnswers : 0, replay.VisibleAnswers);
     }
 
     private static async Task<Sample> RunAsync(OllamaModelCatalog catalog, string commit, List<RecordedRound> transcript,
@@ -244,17 +251,33 @@ public sealed class QualifiedCaptureReplayPerformanceTests
         var providerMs = providers.Sum(p => p.GetProperty("completion").GetProperty("totalDuration").GetInt64() / 1_000_000.0);
         var rejected = observations.Any(e => e.GetProperty("stage").GetString() == "InvocationStopped" &&
             e.GetProperty("decision").GetProperty("code").GetString() == "MODEL_OUTPUT_REJECTED");
-        var captures = await db.ObservatoryCaptures.CountAsync(c => c.ProjectId == project, token);
-        Assert.Equal(captures, await db.ObservatoryCaptureMetadata.CountAsync(c => c.ProjectId == project, token));
+        var captures = await db.ObservatoryCaptures.AsNoTracking().Where(c => c.ProjectId == project).ToListAsync(token);
+        Assert.Equal(captures.Count, await db.ObservatoryCaptureMetadata.CountAsync(c => c.ProjectId == project, token));
+        client.DefaultRequestHeaders.Add("Origin", "http://127.0.0.1:12345");
+        client.DefaultRequestHeaders.Add("Sec-Fetch-Site", "same-origin");
+        client.DefaultRequestHeaders.Add("X-CodingAssistant-Client", "observatory-recording");
+        var visibleAnswers = 0;
+        foreach (var capture in captures)
+        {
+            using var response = await client.GetAsync(url + "/observatory/invocations/" + capture.InvocationId +
+                "/captures/" + capture.Id + "?revision=1", token);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.True(response.Headers.CacheControl?.NoStore);
+            var body = (await response.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("content");
+            if (capture.Classification == CaptureClassification.Response && body.TryGetProperty("segments", out _))
+            {
+                visibleAnswers++;
+            }
+        }
         Assert.Equal(Digest, await catalog.DigestAsync(Model, token));
         Assert.Equal(Version, await catalog.ReadAsync(token));
         return new Sample(elapsed, providerMs, run.Status.ToString(), rejected, providers.Length, writes.Count, proofs,
             writes.LastOrDefault()?.AfterSourceSha256, events.Count(e => e.Kind == "EngineerOutputRejected"),
-            events.Count(e => e.Kind == EngineeringRunState.NativeAtlasCompleted), captures);
+            events.Count(e => e.Kind == EngineeringRunState.NativeAtlasCompleted), captures.Count, visibleAnswers);
     }
 
     private sealed record Sample(double WallMs, double ProviderMs, string State, bool ModelRejected, int Rounds,
-        int Writes, int Proofs, string? SourceFingerprint, int Rejections, int NativeCalls, int Captures);
+        int Writes, int Proofs, string? SourceFingerprint, int Rejections, int NativeCalls, int Captures, int VisibleAnswers);
 
     private sealed record RecordedRound(string RequestFingerprint, byte[] Wire);
 
@@ -304,26 +327,23 @@ public sealed class QualifiedCaptureReplayPerformanceTests
                 Assert.Equal(HttpStatusCode.OK, response.StatusCode);
                 Assert.Equal("application/x-ndjson", response.Content.Headers.ContentType?.MediaType);
                 await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-                using var buffer = new MemoryStream();
-                var chunk = new byte[4096];
+                var buffer = new byte[MaximumWireBytes + 1];
                 try
                 {
+                    var length = 0;
                     int count;
-                    while ((count = await stream.ReadAsync(chunk.AsMemory(), cancellationToken)) != 0)
+                    while ((count = await stream.ReadAsync(buffer.AsMemory(length,
+                        Math.Min(4096, buffer.Length - length)), cancellationToken)) != 0)
                     {
-                        Assert.True(buffer.Length + count <= MaximumWireBytes, "Synthetic fixture wire exceeded the bound.");
-                        buffer.Write(chunk, 0, count);
+                        length += count;
+                        Assert.True(length <= MaximumWireBytes, "Synthetic fixture wire exceeded the bound.");
                     }
 
-                    bytes = buffer.ToArray();
+                    bytes = buffer.AsSpan(0, length).ToArray();
                 }
                 finally
                 {
-                    CryptographicOperations.ZeroMemory(chunk);
-                    if (buffer.TryGetBuffer(out var segment))
-                    {
-                        CryptographicOperations.ZeroMemory(segment.AsSpan());
-                    }
+                    CryptographicOperations.ZeroMemory(buffer);
                 }
 
                 transcript.Add(new RecordedRound(fingerprint, bytes));
