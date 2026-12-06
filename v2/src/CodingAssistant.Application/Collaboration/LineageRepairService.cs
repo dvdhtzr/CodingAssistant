@@ -14,7 +14,8 @@ public sealed record LineageRepairPreview(LineageRepairApproval Approval, string
 
 public sealed record LineageRepairView(LineageRepairApproval Approval, string ApprovalSha256, int Revision,
     DateTimeOffset ApprovedUtc, DateTimeOffset? RevokedUtc, IReadOnlyList<LineageAdmission> Admissions,
-    LineageConvergenceDecision? Convergence, bool Current, string? Refusal)
+    LineageConvergenceDecision? Convergence, bool Current, string? Refusal,
+    LineageCoordinationHandoff? CoordinationHandoff = null)
 {
     public bool CanAdmitFirstRepair => Current && Admissions.Count == 0 && Convergence?.State == "Ready";
     // The persisted budget does not by itself authorize a new child coordination epoch.
@@ -34,6 +35,7 @@ public interface ILineageRepairStore
     Task<LineageRepairView> RevokeAsync(ProjectId project, string id, ChangeCollaborationRequest request,
         CancellationToken cancellation);
     Task<IReadOnlyList<string>> ForSessionAsync(ProjectId project, string sessionId, CancellationToken cancellation);
+    Task<bool> HandoffAfterRecheckAsync(ProjectId project, JobId recheckId, string? bindingSha256, CancellationToken cancellation);
 }
 
 public sealed class LineageRepairService(ILineageRepairStore store, RepairCycleService cycles,
