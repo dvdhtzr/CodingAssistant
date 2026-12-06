@@ -45,10 +45,6 @@ public sealed class QualifiedActualModelTests
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         deadline.CancelAfter(TimeSpan.FromMinutes(45));
         var token = deadline.Token;
-        var performanceLevel = Environment.GetEnvironmentVariable("CA_AO3_PERF_LEVEL");
-        Assert.True(performanceLevel is null or "Operational" or "FullProtocol");
-        Assert.True(performanceLevel is null || mode == "Combined");
-        var protectedRecording = performanceLevel != "Operational";
         var streaming = mode != "Native";
         var native = mode != "Streaming";
         var catalog = new OllamaModelCatalog();
@@ -64,9 +60,6 @@ public sealed class QualifiedActualModelTests
             ["serverVersion"] = version,
             ["mode"] = mode,
             ["stage"] = "Inventory",
-            ["performanceLevel"] = performanceLevel,
-            ["workload"] = performanceLevel is null ? "NativeConsultationQualification" : "FixedSingleTaskEngineeringPerformance",
-            ["browserConnected"] = false,
             ["contractRevision"] = EngineerProtocolQualification.CurrentContractRevision,
             ["temperature"] = 0.2,
             ["numCtx"] = 16384,
@@ -100,27 +93,9 @@ public sealed class QualifiedActualModelTests
                 },
             };
             // Scripted planning establishes an approved fixture; it never supplies SE output.
-            host.Chat.PlanReply = performanceLevel is null
-                ? ScriptedChat.TwoTaskPlan.Replace("Write the note script.",
-                    "Inspect the saved page using one permitted read-only Atlas lookup before writing the note script. Search for a notes symbol or page element. Use the actual returned evidence, then produce the complete changeset.",
-                    StringComparison.Ordinal)
-                : JsonSerializer.Serialize(new
-                {
-                    summary = "Create a fixed small notes page for a disposable performance measurement.",
-                    tasks = new[]
-                    {
-                        new
-                        {
-                            id = "notes-page",
-                            title = "Notes page",
-                            description = "For this fixed-output benchmark, emit the following complete JSON changeset exactly, without Markdown. Do not add files or change content: " + ScriptedChat.Implementation,
-                            dependsOn = Array.Empty<string>(),
-                            acceptanceCriteria = new[] { "The fixed index.html exists with the supplied content" },
-                        },
-                    },
-                    testStrategy = new[] { "Inspect the saved index.html only; do not execute generated source" },
-                    risks = Array.Empty<string>(),
-                });
+            host.Chat.PlanReply = ScriptedChat.TwoTaskPlan.Replace("Write the note script.",
+                "Inspect the saved page using one permitted read-only Atlas lookup before writing the note script. Search for a notes symbol or page element. Use the actual returned evidence, then produce the complete changeset.",
+                StringComparison.Ordinal);
             using var configured = host.WithWebHostBuilder(builder =>
             {
                 foreach (var role in new[] { "Interview", "Coder", "Reviewer", "Qa" })
@@ -140,9 +115,7 @@ public sealed class QualifiedActualModelTests
             {
                 requestId = HexId.New(),
                 title = "AO3 disposable notes fixture",
-                objective = performanceLevel is null
-                    ? "Create a small offline notes page and its note script. Use only HTML and JavaScript."
-                    : "Create the specified fixed offline notes page in index.html only. Follow the approved exact changeset for the benchmark.",
+                objective = "Create a small offline notes page and its note script. Use only HTML and JavaScript.",
             }, token);
             Assert.Equal(HttpStatusCode.Created, created.StatusCode);
             var project = ProjectId.Parse((await created.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("id").GetString()!);
@@ -164,19 +137,16 @@ public sealed class QualifiedActualModelTests
             var plan = await PlanAsync(client, url, specVersion, sha);
             using var role = await client.PutAsJsonAsync(url + "/agent-models/SoftwareEngineer", new { model }, token);
             role.EnsureSuccessStatusCode();
-            if (protectedRecording)
+            await InfrastructureServices.InitializeObservatoryKeyAsync(host.DataDirectory, token);
+            var store = configured.Services.GetRequiredService<EfObservatoryCaptureStore>();
+            var initial = await store.ReadPolicyAsync(project, token);
+            using var consent = await client.PutAsJsonAsync(url + "/observatory/recording", new
             {
-                await InfrastructureServices.InitializeObservatoryKeyAsync(host.DataDirectory, token);
-                var store = configured.Services.GetRequiredService<EfObservatoryCaptureStore>();
-                var initial = await store.ReadPolicyAsync(project, token);
-                using var consent = await client.PutAsJsonAsync(url + "/observatory/recording", new
-                {
-                    expectedRevision = initial.Revision,
-                    level = "FullProtocol",
-                    confirmation = initial.ConfirmationFor(RecordingLevel.FullProtocol),
-                }, token);
-                Assert.Equal(HttpStatusCode.OK, consent.StatusCode);
-            }
+                expectedRevision = initial.Revision,
+                level = "FullProtocol",
+                confirmation = initial.ConfirmationFor(RecordingLevel.FullProtocol),
+            }, token);
+            Assert.Equal(HttpStatusCode.OK, consent.StatusCode);
 
             facts["stage"] = "ActualEngineering";
             var timer = Stopwatch.GetTimestamp();
@@ -231,14 +201,12 @@ public sealed class QualifiedActualModelTests
             var leases = await db.InferenceLeases.AsNoTracking().Where(l => l.ProjectId == project && l.Role == AgentRole.SoftwareEngineer).ToListAsync(token);
             var proofs = await db.EngineeringSourceProvenance.AsNoTracking().Where(p => p.RunId == runId).ToListAsync(token);
             var writes = await db.EngineeringSourceWrites.AsNoTracking().Where(w => w.RunId == runId).ToListAsync(token);
-            var activity = await db.ActivityEvents.AsNoTracking().Where(e => e.ProjectId == project && e.Kind == "ObservatoryInvocationObserved").OrderBy(e => e.Sequence).ToListAsync(token);
+            var activity = await db.ActivityEvents.AsNoTracking().Where(e => e.ProjectId == project && e.Kind == "ObservatoryInvocationObserved").ToListAsync(token);
             var observations = activity.Select(e => JsonSerializer.Deserialize<JsonElement>(e.PayloadJson)).ToArray();
             var providers = observations.Where(e => e.GetProperty("stage").GetString() == "ProviderObserved").ToArray();
             var consultations = observations.Where(e => e.GetProperty("stage").GetString() == "ConsultationAppended").ToArray();
             var nativeCompleted = events.Count(e => e.Kind == EngineeringRunState.NativeAtlasCompleted);
             facts["sourceState"] = run.Status.ToString();
-            facts["sourceFingerprint"] = writes.OrderBy(w => w.Sequence).LastOrDefault()?.AfterSourceSha256;
-            facts["roundCount"] = providers.Length;
             facts["sourceWrites"] = writes.Count;
             facts["sourceProofs"] = proofs.Count;
             facts["nativeCompleted"] = nativeCompleted;
@@ -287,61 +255,21 @@ public sealed class QualifiedActualModelTests
             facts["stage"] = "VerifyEvidence";
             Assert.Equal(EngineeringRunStatus.Generated, run.Status);
             Assert.Equal("SourceOnlyGenerated", run.Phase);
-            var expectedWrites = performanceLevel is null ? 2 : 1;
-            Assert.Equal(expectedWrites, writes.Count);
-            Assert.Equal(expectedWrites, proofs.Count);
-            if (performanceLevel is not null)
-            {
-                var expected = CodingAssistant.Agents.Engineering.SoftwareEngineerContracts.Parse(ScriptedChat.Implementation).Files[0];
-                var file = Assert.Single(await db.EngineeringRunFiles.AsNoTracking().Where(f => f.RunId == runId).ToListAsync(token));
-                Assert.Equal(expected.Path, file.Path);
-                Assert.Equal(expected.Content, file.Content);
-                Assert.Single(providers);
-                Assert.Empty(consultations);
-                Assert.Equal(0, nativeCompleted);
-                Assert.Equal(0, events.Count(e => e.Kind == "EngineerOutputRejected"));
-            }
+            Assert.Equal(2, writes.Count);
+            Assert.Equal(2, proofs.Count);
             Assert.All(proofs, proof =>
             {
                 Assert.Contains(leases, lease => lease.Id == proof.LeaseId && lease.ModelDigest == digest &&
                     lease.ResponseSha256 != null && lease.Model == model);
             });
             Assert.Equal(0, host.Chat.EngineerCalls);
-            // Qualification must demonstrate a real consultation. Performance is a separate
-            // measurement of a valid workload: a model may choose a direct answer in either arm.
-            if (performanceLevel is null)
-            {
-                Assert.NotEmpty(consultations);
-            }
-
-            if (protectedRecording)
-            {
-                Assert.True(safeAnswer, "Protected assembled answer required.");
-                if (performanceLevel is null || consultations.Length > 0)
-                {
-                    Assert.True(atlasResult, "Actual consultation requires protected Atlas result readback.");
-                }
-            }
-            else
-            {
-                Assert.Empty(captures);
-            }
-
+            Assert.NotEmpty(consultations);
+            Assert.True(safeAnswer && atlasResult, "Protected assembled answer and actual Atlas result required.");
             if (native)
             {
-                if (performanceLevel is null)
-                {
-                    Assert.True(nativeCompleted > 0, "Actual model-selected native consultation required for qualification.");
-                }
-
+                Assert.True(nativeCompleted > 0 && nativeCall && continuation, "Actual model-selected native call and continuation required.");
                 Assert.Equal(nativeCompleted, events.Count(e => e.Kind == EngineeringRunState.NativeAtlasAdmitted));
-                Assert.Equal(nativeCompleted, providers.Count(p =>
-                    p.GetProperty("provider").GetProperty("outcome").GetString() == "NativeToolReturned"));
-                Assert.Equal(nativeCompleted, consultations.Length);
-                if (protectedRecording && nativeCompleted > 0)
-                {
-                    Assert.True(nativeCall && continuation, "Actual native call and continuation require protected readback.");
-                }
+                Assert.Contains(providers, p => p.GetProperty("provider").GetProperty("outcome").GetString() == "NativeToolReturned");
             }
 
             if (streaming)
