@@ -4,10 +4,13 @@ using System.Text.Json;
 using CodingAssistant.Application.Collaboration;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Application.Review;
+using CodingAssistant.Domain;
 using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Domain.Review;
 using CodingAssistant.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -16,6 +19,10 @@ namespace CodingAssistant.Host.Tests;
 
 public sealed partial class VerificationScopeTests
 {
+    private const string LineageRepairReply = """
+        {"summary":"Corrects the notes listing entry point.","files":[{"path":"index.html","purpose":"Browser entry point","content":"<!doctype html><html><body><h1>Saved notes</h1><p>Repaired listing</p></body></html>"}],"verificationNotes":["Inspect listing of saved notes."]}
+        """;
+
     private static string LineageUrl(ProjectId project, CollaborationView session) =>
         CollaborationUrl(project) + "/" + session.Id + "/lineage-repair";
 
@@ -47,12 +54,18 @@ public sealed partial class VerificationScopeTests
         var authority = (await approved.Content.ReadFromJsonAsync<LineageRepairView>(Token))!;
         Assert.True(authority.CanAdmitFirstRepair);
         Assert.Empty(authority.Admissions);
-        var assignment = await DecisionRequestAsync(project, session);
+        var source = await ReadSourceAsync(project, run);
+        var task = source.State.Sources.Single(f => f.Path == "index.html").LastWorkItemId;
+        var factory = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        await using var db = await factory.CreateDbContextAsync(Token);
+        var assignment = await db.EngineeringMessages.Where(m => m.ProjectId == project && m.RunId == run &&
+            m.Kind == EngineeringMessageKind.TaskAssignment && m.WorkItemId == task).SingleAsync(Token);
         var original = host.Chat.DecisionReply;
         try
         {
             host.Chat.DecisionReply = """{"toAgent":"SoftwareEngineer","kind":"RepairRequested","summary":"Repair the classified entry point defect."}""";
-            var decision = await PostDecisionAsync(client, DecisionUrl(project, session), assignment);
+            var decision = await PostDecisionAsync(client, DecisionUrl(project, session),
+                new StartCollaborationDecisionRequest(HexId.New(), session.Revision, session.BindingSha256, assignment.Sequence));
             Assert.Equal(JobState.Succeeded, (await WaitDecisionAsync(decision)).State);
             return (session, authority, new DelegatedRepairRequest(request.AuthorizationId, authority.ApprovalSha256,
                 decision.Id, proposal.Id, proposal.ProposalSha256, proposal.TriageSha256, proposal.Revision, ["index.html"], true));
@@ -102,7 +115,7 @@ public sealed partial class VerificationScopeTests
         var originalRecheck = host.Chat.LineageRecheckReply;
         try
         {
-            host.Chat.EngineerReply = ScopedRepairReply;
+            host.Chat.EngineerReply = LineageRepairReply;
             host.Chat.LineageRecheckReply = JsonSerializer.Serialize(new
             {
                 verdict,
@@ -124,8 +137,9 @@ public sealed partial class VerificationScopeTests
             Assert.Equal(calls + 1, host.Chat.LineageRecheckCalls);
             var store = host.Services.GetRequiredService<ILineageRepairStore>();
             var read = await store.GetAsync(project, request.GrantId!, Token);
-            Assert.Equal(state, read.Convergence!.State);
-            Assert.Equal(budget - 1, read.Convergence.RemainingAdmissions);
+            var convergence = read.Convergence!;
+            Assert.Equal(state, convergence.State);
+            Assert.Equal(budget - 1, convergence.RemainingAdmissions);
             Assert.Equal(cycle.Id, Assert.Single(read.Admissions).JobId);
             Assert.False(read.CanAdmitFirstRepair);
             Assert.False(read.Verified);
@@ -139,7 +153,7 @@ public sealed partial class VerificationScopeTests
             var lease = await db.InferenceLeases.SingleAsync(l => l.Id == receipt.LeaseId, Token);
             Assert.Equal(AgentRole.LeadSoftwareEngineer, lease.Role);
             Assert.Equal(InferenceLeaseState.ResponseAccepted, lease.State);
-            Assert.Equal(read.Convergence.Current.SourceSha256, lease.SourceSha256);
+            Assert.Equal(convergence.Current.SourceSha256, lease.SourceSha256);
             Assert.Equal(Sha256Hex.Of(host.Chat.LineageRecheckReply).Value, lease.ResponseSha256);
             db.InferenceLeases.Remove(lease);
             await db.SaveChangesAsync(Token);
@@ -162,7 +176,7 @@ public sealed partial class VerificationScopeTests
         var (session, _, request) = await PrepareLineageRepairAsync(project, run, client, 8);
         var gate = new ScriptedChat.ReplyGate();
         var originalEngineer = host.Chat.EngineerReply;
-        host.Chat.EngineerReply = ScopedRepairReply;
+        host.Chat.EngineerReply = LineageRepairReply;
         host.Chat.LineageRecheckGate = gate;
         try
         {
@@ -183,14 +197,85 @@ public sealed partial class VerificationScopeTests
             Assert.Null(saved.Findings);
             var after = await store.GetAsync(project, request.GrantId!, Token);
             Assert.False(after.Current);
-            Assert.Equal(7, after.Convergence!.RemainingAdmissions);
-            Assert.Equal("Escalated", after.Convergence.State);
+            var convergence = after.Convergence!;
+            Assert.Equal(7, convergence.RemainingAdmissions);
+            Assert.Equal("Escalated", convergence.State);
         }
         finally
         {
             gate.Release.TrySetResult();
             host.Chat.LineageRecheckGate = null;
             host.Chat.EngineerReply = originalEngineer;
+        }
+    }
+
+    [Fact]
+    public async Task Revoked_lineage_refuses_late_source_commit_without_refunding_admission()
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        var (session, _, request) = await PrepareLineageRepairAsync(project, run, client, 8);
+        var before = await ReadSourceAsync(project, run);
+        var gate = new ScriptedChat.ReplyGate();
+        var original = host.Chat.EngineerReply;
+        host.Chat.EngineerReply = LineageRepairReply;
+        host.Chat.EngineerGate = gate;
+        try
+        {
+            var cycle = await AdmitLineageAsync(client, LineageUrl(project, session), request);
+            await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(20), Token);
+            var store = host.Services.GetRequiredService<IRepairCycleStore>();
+            var jobId = JobId.Parse(cycle.Id);
+            var work = await store.RequireWorkAsync(project, jobId, cycle.BindingSha256, Token);
+            var responseHash = Sha256Hex.Of("lineage commit boundary fixture").Value;
+            var lease = InferenceLease.Start(project, AgentRole.SoftwareEngineer,
+                EngineeringRunState.ReferenceFor(cycle.RunId, RepairCycleBinding.WorkItemIdFor(request.ProposalId!)),
+                work.Binding.ParentSourceSha256, work.Binding.Model, DateTimeOffset.UtcNow);
+            lease.Observe(new ResponseObservation(work.Binding.ModelDigest, work.Binding.ModelDigest, responseHash));
+            lease.Finish(InferenceLeaseState.ResponseAccepted, DateTimeOffset.UtcNow);
+            var factory = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+            await using (var db = await factory.CreateDbContextAsync(Token))
+            {
+                db.InferenceLeases.Add(lease);
+                await db.SaveChangesAsync(Token);
+            }
+
+            var authorities = host.Services.GetRequiredService<ILineageRepairStore>();
+            var current = await authorities.GetAsync(project, request.GrantId!, Token);
+            // Revoke without cancellation signalling to test the actual atomic write boundary.
+            await authorities.RevokeAsync(project, request.GrantId!,
+                new ChangeCollaborationRequest(current.Revision, current.ApprovalSha256, "REVOKE LINEAGE REPAIR " + current.ApprovalSha256), Token);
+            var running = await store.GetAsync(project, jobId, Token);
+            Assert.Equal("Running", running.RunStatus);
+            Assert.False(running.SourceWriteAuthorized);
+            var changes = new EngineeringChangeSet("Repair the notes listing.",
+                [new EngineeringFileChange("index.html", "Browser entry point", RepairedIndex)], []);
+            var refused = await Assert.ThrowsAsync<DomainException>(() =>
+                store.CompleteAsync(project, jobId, cycle.BindingSha256, changes, responseHash, DateTimeOffset.UtcNow, Token));
+            Assert.Equal(ErrorCode.DelegationNotAuthorized, refused.Error);
+            await using (var db = await factory.CreateDbContextAsync(Token))
+            {
+                Assert.Empty(await db.EngineeringSourceWrites.Where(w => w.RunId == cycle.RunId).ToListAsync(Token));
+                Assert.Empty(await db.AtlasLedger.Where(e => e.RunId == cycle.RunId).ToListAsync(Token));
+            }
+
+            gate.Release.TrySetResult();
+            var finished = await host.Services.GetRequiredService<JobRunner>().WaitAsync(jobId, Token)
+                .WaitAsync(TimeSpan.FromSeconds(20), Token);
+            Assert.Equal(JobState.Failed, finished.State);
+            var child = await ReadSourceAsync(project, cycle.RunId);
+            Assert.False(child.State.HasReviewableSource);
+            Assert.Equal(before.State.SourceFingerprint(), child.State.SourceFingerprint());
+            var after = await authorities.GetAsync(project, request.GrantId!, Token);
+            Assert.Single(after.Admissions);
+            Assert.Equal(7, after.Convergence!.RemainingAdmissions);
+            Assert.Null(await host.Services.GetRequiredService<IRepairRecheckStore>().LatestAsync(project, jobId, Token));
+        }
+        finally
+        {
+            gate.Release.TrySetResult();
+            host.Chat.EngineerGate = null;
+            host.Chat.EngineerReply = original;
         }
     }
 }
