@@ -10,11 +10,14 @@ public sealed record NativeEngineerScope(ProjectId ProjectId, string RunId, JobI
     string Model, string ModelDigest, int PlanRevision, string PlanSha256, int SpecificationVersion,
     string SpecificationSha256, string ArchitectureSha256, string SourceSha256, string InvocationId)
 {
+    public required EngineerProtocolQualification Qualification { get; init; }
+
     public string ReferenceId => EngineeringRunState.ReferenceFor(RunId, WorkItemId);
 
     public void Validate()
     {
-        if (!HexId.IsValid(ProjectId.Value) || !HexId.IsValid(RunId) || !HexId.IsValid(JobId.Value) ||
+        Qualification.Validate();
+        if (Qualification.Model != Model || Qualification.ModelDigest != ModelDigest || !HexId.IsValid(ProjectId.Value) || !HexId.IsValid(RunId) || !HexId.IsValid(JobId.Value) ||
             !ImplementationOutline.IsTaskId(WorkItemId) || !HexId.IsValid(InvocationId) ||
             !ModelName.IsValidLocal(Model) || !Sha256Hex.IsValid(ModelDigest) ||
             PlanRevision < 1 || SpecificationVersion < 1 || !Sha256Hex.IsValid(PlanSha256) ||
@@ -48,6 +51,11 @@ public sealed record NativeAtlasTurn(string LeaseId, int Round, int Ordinal, str
     {
         scope.Validate();
         Validate();
+        if (!scope.Qualification.NativeAtlas)
+        {
+            throw new DomainException(ErrorCode.InvalidState);
+        }
+
         return JsonSerializer.Serialize(new
         {
             schemaVersion = 1,
@@ -64,6 +72,7 @@ public sealed record NativeAtlasTurn(string LeaseId, int Round, int Ordinal, str
             scope.SpecificationSha256,
             scope.ArchitectureSha256,
             scope.ModelDigest,
+            scope.Qualification,
         });
     }
 

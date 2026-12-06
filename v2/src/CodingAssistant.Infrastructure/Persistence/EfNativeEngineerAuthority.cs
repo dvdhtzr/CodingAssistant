@@ -73,7 +73,6 @@ internal sealed class EfNativeEngineerAuthority(IDbContextFactory<AppDbContext> 
         {
             throw new DomainException(ErrorCode.InvalidState);
         }
-
     }
 
     private static async Task RequireLeaseAsync(AppDbContext db, NativeEngineerScope scope, NativeAtlasTurn turn,

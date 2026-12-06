@@ -36,7 +36,7 @@ public sealed partial class EngineeringRunState
         var invocationPrefix = taskPrefix + scope.InvocationId + ":";
         var prior = _events.Where(e => e.Kind == NativeAtlasAdmitted &&
             e.Detail.StartsWith(taskPrefix, StringComparison.Ordinal)).ToArray();
-        if (_files.Count == 0 || prior.Length >= 2 || turn.Ordinal != prior.Length + 1 ||
+        if (!scope.Qualification.NativeAtlas || _files.Count == 0 || prior.Length >= 2 || turn.Ordinal != prior.Length + 1 ||
             prior.Any(e => !e.Detail.StartsWith(invocationPrefix, StringComparison.Ordinal) ||
                 e.Detail.Contains(":" + turn.LeaseId + ":", StringComparison.Ordinal) ||
                 !_events.Any(completed => completed.Kind == NativeAtlasCompleted && completed.Detail == e.Detail)))

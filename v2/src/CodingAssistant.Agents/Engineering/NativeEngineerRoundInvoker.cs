@@ -4,7 +4,6 @@ using CodingAssistant.Application.Inference;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Engineering;
-using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Primitives;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
@@ -14,21 +13,14 @@ namespace CodingAssistant.Agents.Engineering;
 internal sealed record NativeEngineerRound(string LeaseId, OllamaRoundResult Result, EngineeringResult? Candidate, string? RejectionReason);
 
 /// <summary>Unregistered, explicitly bounded initial SE round path. One MAF RunAsync and one lease per real request.</summary>
-internal sealed class NativeEngineerRoundInvoker(InferenceGate gate, IModelCatalog catalog,
+internal sealed class NativeEngineerRoundInvoker(InferenceGate gate, IEngineerProtocolAdmission admission,
     INativeEngineerAuthority authority, OllamaEngineerRoundTransport transport)
 {
-    internal async Task RequireDigestAsync(NativeEngineerScope scope, CancellationToken cancellation)
-    {
-        if (await catalog.DigestAsync(scope.Model, cancellation) != scope.ModelDigest)
-        {
-            throw new DomainException(ErrorCode.LocalModelUnavailable);
-        }
-
-        cancellation.ThrowIfCancellationRequested();
-    }
+    internal Task RequireModeAsync(NativeEngineerScope scope, CancellationToken cancellation) =>
+        admission.RequireCurrentAsync(scope.Qualification, cancellation);
 
     internal async Task<NativeEngineerRound> InvokeAsync(NativeEngineerScope scope, string policy,
-        IReadOnlyList<NativeMafMessage> history, bool streaming, bool advertiseTools, int round, int nextOrdinal,
+        IReadOnlyList<NativeMafMessage> history, bool advertiseTools, int round, int nextOrdinal,
         Func<string, (EngineeringResult? Candidate, string Reason)> evaluate, CancellationToken cancellation)
     {
         scope.Validate();
@@ -37,10 +29,10 @@ internal sealed class NativeEngineerRoundInvoker(InferenceGate gate, IModelCatal
             scope.ReferenceId, scope.SourceSha256, scope.Model), cancellation);
         // Capacity wait is not a grant: recheck after the scheduler admits the lease.
         await authority.RequireCurrentAsync(scope, cancellation);
-        await RequireDigestAsync(scope, cancellation);
+        await RequireModeAsync(scope, cancellation);
         var instructions = AgentRoster.Instructions(AgentRole.SoftwareEngineer) + "\n" + policy;
         using var client = new NativeMafRoundClient(transport, scope.Model, instructions, history,
-            session.Lease.Id, streaming, advertiseTools);
+            session.Lease.Id, scope.Qualification.Streaming, scope.Qualification.NativeAtlas, advertiseTools);
         AIAgent agent = new ChatClientAgent(client, new ChatClientAgentOptions
         {
             Name = AgentRole.SoftwareEngineer.ToString(),
@@ -49,7 +41,7 @@ internal sealed class NativeEngineerRoundInvoker(InferenceGate gate, IModelCatal
         });
         var reply = await agent.RunAsync(history.Select(entry => entry.ToMessage()), cancellationToken: cancellation);
         var result = client.Result ?? throw new DomainException(ErrorCode.InvalidState);
-        await RequireDigestAsync(scope, cancellation);
+        await RequireModeAsync(scope, cancellation);
         await authority.RequireCurrentAsync(scope, cancellation);
         EngineeringResult? candidate = null;
         string? rejection = null;

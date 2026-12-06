@@ -35,6 +35,7 @@ public sealed record QualifiedEngineerCandidate(NativeEngineerScope Scope, strin
             Scope.SpecificationSha256,
             Scope.ArchitectureSha256,
             Scope.ModelDigest,
+            Scope.Qualification,
             ResponseSha256,
             ChangesSha256,
         });

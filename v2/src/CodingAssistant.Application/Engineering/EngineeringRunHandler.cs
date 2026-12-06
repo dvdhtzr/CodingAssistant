@@ -20,7 +20,10 @@ public sealed class EngineeringRunHandler(
     ISoftwareEngineer engineer,
     IAtlasLedger ledger,
     IActivityNotifier notifier,
-    TimeProvider clock) : IJobHandler
+    TimeProvider clock,
+    IEngineerProtocolAdmission? protocolAdmission = null,
+    IQualifiedInitialEngineer? qualifiedEngineer = null,
+    IQualifiedEngineerCommit? qualifiedCommit = null) : IJobHandler
 {
     public string Kind => EngineeringService.JobKind;
 
@@ -91,7 +94,36 @@ public sealed class EngineeringRunHandler(
         {
             WorkBinding = new AgentWorkBinding(runId, workItemId, jobId.Value),
         };
+        var mode = protocolAdmission is null ? null : await protocolAdmission.SelectAsync(request.Model, cancellation);
+        if (mode is not null)
+        {
+            if (qualifiedEngineer is null || qualifiedCommit is null)
+            {
+                throw new DomainException(ErrorCode.InvalidState);
+            }
+
+            var qualified = await qualifiedEngineer.ImplementAsync(request, mode, cancellation);
+            var candidate = qualified.QualifiedCandidate ?? throw new DomainException(ErrorCode.InvalidState);
+            if (candidate.Scope.ProjectId != projectId || candidate.Scope.RunId != runId ||
+                candidate.Scope.JobId != jobId || candidate.Scope.WorkItemId != workItemId ||
+                candidate.Scope.Qualification != mode)
+            {
+                throw new DomainException(ErrorCode.InvalidState);
+            }
+
+            await protocolAdmission!.RequireCurrentAsync(mode, cancellation);
+            cancellation.ThrowIfCancellationRequested();
+            await qualifiedCommit.CommitAsync(qualified, ledger, clock.GetUtcNow(), cancellation);
+            await notifier.NotifyAsync(projectId, CancellationToken.None);
+            return;
+        }
+
         var result = await engineer.ImplementAsync(request, cancellation);
+        if (result.QualifiedCandidate is not null)
+        {
+            throw new DomainException(ErrorCode.InvalidState);
+        }
+
         cancellation.ThrowIfCancellationRequested();
         await store.UpdateAsync(projectId, runId, (s, sequence) =>
         {
