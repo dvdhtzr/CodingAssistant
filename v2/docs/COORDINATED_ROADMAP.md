@@ -1,12 +1,12 @@
 # Coordinated V2 / Agent Observatory roadmap
 
-Owner-approved sequence, 2026-12-06. Verified integration baseline: `5b5b5c95a38377c903f024f49d9b554b86edd893` (PR #313). This is a navigation and status ledger, not a replacement for milestone definitions or security policy.
+Owner-approved sequence, 2026-12-06. Verified integration baseline: `7d24720ed81e9dca49c163d6dc932c4b19727cec` (PR #314). This is a navigation and status ledger, not a replacement for milestone definitions or security policy.
 
 | Order | Deliverable | State / exit |
 |---|---|---|
 | 1 | Reconcile integration baseline | Complete for sequence and integration; V8 route audit carried into V8 |
 | 2 | AO3 Final Acceptance | Accepted and merged #310 at e6eaebbd; explicit owner-approved controlled replay alternative |
-| 3 | V8 | Active on feature/v8-review-dispatch; #311 recovery, #312 persistence and #313 TL decisions merged; 30-route registration audit complete; complete collaboration, adaptive planning/root cause, bounded repair convergence and behavioral delivery evidence; behaviorally qualify all 30 routes |
+| 3 | V8 | Active on feature/v8-delegated-repair; #311 recovery, #312 persistence, #313 TL decisions and #314 independent review dispatch merged; 30-route registration audit complete; complete collaboration, adaptive planning/root cause, bounded repair convergence and behavioral delivery evidence; behaviorally qualify all 30 routes |
 | 4 | AO4 | Genuine six-role coverage after stable V8 contracts |
 | 5 | AET scenario acceptance | All 20 original scenarios accounted for with evidence boundaries |
 | 6 | AO5 | Workflow Explorer per Observatory plan |
@@ -17,7 +17,7 @@ Owner-approved sequence, 2026-12-06. Verified integration baseline: `5b5b5c95a38
 
 ## Baseline disposition
 
-V0–V6 complete per slice ledger. V7 formally disposed through #304; actual execution start and runtime source smoke remain blocked by execution promotion; verified delivery evidence remains blocked by V8 acceptance. V1 remains the product. V8 review/repair/recheck/work-plan/recovery changes integrated in #290–#300, #306, #307, #311, #312 and #313, not full V8 acceptance. V9 product frontend remains pending; G0 Observatory foundations are separate.
+V0–V6 complete per slice ledger. V7 formally disposed through #304; actual execution start and runtime source smoke remain blocked by execution promotion; verified delivery evidence remains blocked by V8 acceptance. V1 remains the product. V8 review/repair/recheck/work-plan/recovery changes integrated in #290–#300, #306, #307, #311, #312, #313 and #314, not full V8 acceptance. V9 product frontend remains pending; G0 Observatory foundations are separate.
 
 AO1 (#305) and AO2 (#308) integrated. AO3 qualification closeout has recorded native confirmation and historical Combined evidence in the Observatory ledger. Owner reports AO3_OPERATIONAL_ACCEPTANCE_PASS; original operational report is not available for this reconciliation, so no timings or exact local commit are inferred. PR #309 integration was verified before #310 and #311. AO3 final acceptance is accepted by review with the explicit G2 performance evidence disposition (see #310 and G2 ADR). Do not repeat the qualification sweep or operational gate solely because of this handoff.
 
@@ -38,4 +38,4 @@ All original exit criteria, authorization and execution restrictions survive thi
 V8 begins with the route/behavior audit and the existing four coherent deliverables: durable communications and delegated TL authority; bounded classification/root cause/adaptive planning; repair/recheck/convergence/recovery; truthful delivery evidence and behavioral acceptance. No new numbered milestones. Preserve local-only inference, Windows gates, V7 restricted routes, and no activation/cutover. Each subsequent PR needs separate merge authority.
 
 
-Current V8 work: #312 durable collaboration and #313 explicit TL decision jobs qualified and merged. Independent Lead/QA dispatch is implemented on the review-dispatch branch: only accepted structured ReviewRequested to the independent role triggers the existing review job; no repair/source-write/verification authority. Windows regression pending. Exact-parent owner repair grant contract added, not persisted or connected to write admission. Full delegated repair grant persistence, atomic admission/commit/revocation, classification, root cause/adaptive plan and convergence remain open. Do not treat persistence, a single decision or a static review as full V8 acceptance.
+Current V8 work: #314 independent Lead/QA dispatch and scoped repair grant contract owner-host qualified and merged. Durable exact-parent repair grants, explicit owner preview/approval/revocation and accepted-decision-bound repair admission/source-commit guards implemented on feature/v8-delegated-repair; generated EF migration and Windows regression pending. The owner selects an exact classified proposal and previously approved grant for continuation, no implicit repair dispatch or new ownerAuthorized flag. One cycle per grant, no refunds, no automatic renewal across child runs. Remaining delegated classification/root cause, adaptive planning, lineage-wide repair convergence and behavioral delivery acceptance remain open. Do not treat this batch as V8 completion.
