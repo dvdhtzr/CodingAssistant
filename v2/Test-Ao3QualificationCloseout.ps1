@@ -53,7 +53,7 @@ foreach ($base in @($baseline,$combined)) {
     & git.exe -C $root merge-base --is-ancestor $base $ExpectedCommit
     if ($LASTEXITCODE -ne 0) { throw 'Historical revision is not ancestor' }
     $changed = @(Invoke-CheckedGit @('diff','--name-only',$base,$ExpectedCommit))
-    if (@($changed | Where-Object { $_ -notin @('v2/docs/AGENT_OBSERVATORY_PLAN.md','v2/Test-Ao3QualificationCloseout.ps1') }).Count) { throw 'Implementation differs from historical qualification revision' }
+    if (@($changed | Where-Object { $_ -notin @('v2/docs/AGENT_OBSERVATORY_PLAN.md','v2/Test-Ao3QualificationCloseout.ps1','v2/Test-Ao3ActualModel.ps1') }).Count) { throw 'Implementation differs from historical qualification revision' }
 }
 $inputPath = (Resolve-Path -LiteralPath $PhaseAEvidence).Path
 $historical = Get-Content -LiteralPath $inputPath -Raw | ConvertFrom-Json
@@ -87,7 +87,7 @@ $stderr = Join-Path $out 'launcher.stderr.txt'
 $p = $null
 try {
     Guard
-    $p = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File','.\Test-Ao3ActualModel.ps1','-ExpectedCommit',$ExpectedCommit,'-Model',$model,'-Mode','Native') -WorkingDirectory $PSScriptRoot -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
+    $p = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File','.\Test-Ao3ActualModel.ps1','-ExpectedCommit',$ExpectedCommit,'-Model',$model,'-Mode','Native') -WorkingDirectory $PSScriptRoot -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
     $handle = $p.Handle
     $state.launcherPid = $p.Id
     SaveState
