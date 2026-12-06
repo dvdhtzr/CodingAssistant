@@ -10,7 +10,7 @@ using CodingAssistant.Tests.Shared;
 
 namespace CodingAssistant.Domain.Tests;
 
-public sealed class DelegatedRepairGrantTests
+public sealed partial class DelegatedRepairGrantTests
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 6, 12, 0, 0, TimeSpan.Zero);
 

@@ -198,8 +198,9 @@ internal sealed class EfRepairProposalStore(IDbContextFactory<AppDbContext> cont
         return occurrences;
     }
 
-    private static async Task RequireCurrentProposalAsync(AppDbContext context, RepairProposal proposal, CancellationToken cancellation)
+    internal static async Task RequireCurrentProposalAsync(AppDbContext context, RepairProposal proposal, CancellationToken cancellation)
     {
+        await EfDelegatedTriageStore.RequireReceiptsAsync(context, proposal, cancellation);
         var snapshot = proposal.Snapshot();
         var role = snapshot.Origin switch
         {
@@ -244,7 +245,7 @@ internal sealed class EfRepairProposalStore(IDbContextFactory<AppDbContext> cont
         }
     }
 
-    private static async Task<RepairProposal> FindAsync(AppDbContext context, ProjectId project, string proposalId,
+    internal static async Task<RepairProposal> FindAsync(AppDbContext context, ProjectId project, string proposalId,
         CancellationToken cancellation) =>
         await context.RepairProposals.SingleOrDefaultAsync(p => p.ProjectId == project && p.Id == proposalId, cancellation)
             ?? throw new DomainException(ErrorCode.NotFound);

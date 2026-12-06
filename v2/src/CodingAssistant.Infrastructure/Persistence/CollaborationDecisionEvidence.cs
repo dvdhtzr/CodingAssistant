@@ -97,6 +97,17 @@ internal static class CollaborationDecisionEvidence
             verification = "GENERATED_NOT_TESTED",
             authority = "Communication proposal only; no repair or execution authorization.",
         }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        var remediation = await DelegatedTriageEvidence.ForDecisionAsync(db, session, state, scope.WorkItemId,
+            reviews.Where(r => r.State == "CurrentStaticReview").Select(r => r.ReviewId!).ToArray(), cancellation);
+        if (remediation.Count > 0)
+        {
+            // Preserve the legacy evidence bytes when there is no delegated triage. New decisions bind the
+            // current triage and derived remediation plan, not merely the original review.
+            using var original = JsonDocument.Parse(evidence);
+            evidence = JsonSerializer.Serialize(new { assignmentEvidence = original.RootElement, remediation },
+                new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        }
+
         if (evidence.Length > 16000)
         {
             throw new DomainException(ErrorCode.ProjectSizeLimit);
