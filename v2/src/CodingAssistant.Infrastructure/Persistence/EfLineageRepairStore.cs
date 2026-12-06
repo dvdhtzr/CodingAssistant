@@ -69,6 +69,7 @@ internal sealed class EfLineageRepairStore(IDbContextFactory<AppDbContext> conte
             if (revision != row.Revision)
             {
                 Record(db, row, "DelegationRevoked");
+                await LineageCoordinationEpochStore.InterruptChildAsync(db, project, row.Id, null, clock.GetUtcNow(), cancellation);
                 await db.SaveChangesAsync(cancellation);
             }
 
@@ -79,8 +80,13 @@ internal sealed class EfLineageRepairStore(IDbContextFactory<AppDbContext> conte
     {
         await using var db = await contexts.CreateDbContextAsync(cancellation);
         return await db.LineageRepairAuthorizations.Where(a => a.ProjectId == project && a.RootSessionId == sessionId)
-            .Select(a => a.Id).ToListAsync(cancellation);
+            .Select(a => a.Id).Union(db.LineageCoordinationEpochs.Where(e => e.ProjectId == project && e.ChildSessionId == sessionId)
+                .Select(e => e.AuthorizationId)).ToListAsync(cancellation);
     }
+
+    public Task<bool> HandoffAfterRecheckAsync(ProjectId project, JobId recheckId, string? bindingSha256,
+        CancellationToken cancellation) => TransactionAsync(db => LineageCoordinationEpochStore.HandoffAfterRecheckAsync(
+            db, project, recheckId, bindingSha256, clock.GetUtcNow(), cancellation), cancellation);
 
     internal static async Task<LineageRepairAuthorization> FindAsync(AppDbContext db, ProjectId project, string id,
         CancellationToken cancellation) =>
@@ -127,6 +133,7 @@ internal sealed class EfLineageRepairStore(IDbContextFactory<AppDbContext> conte
         var approval = row.Approval();
         var admissions = row.Admissions();
         LineageConvergenceDecision? decision = null;
+        LineageCoordinationHandoff? handoff = null;
         string? refusal = null;
         var current = false;
         try
@@ -134,7 +141,12 @@ internal sealed class EfLineageRepairStore(IDbContextFactory<AppDbContext> conte
             decision = await LineageRepairEvidence.ReadAsync(db, row, cancellation);
             if (row.RevokedUtc is null)
             {
-                await LineageRepairEvidence.RequireRootAsync(db, row, cancellation);
+                handoff = await LineageCoordinationEpochStore.ReadCurrentAsync(db, row, decision, cancellation);
+                if (handoff is null)
+                {
+                    await LineageRepairEvidence.RequireRootAsync(db, row, cancellation);
+                }
+
                 current = true;
             }
         }
@@ -144,7 +156,7 @@ internal sealed class EfLineageRepairStore(IDbContextFactory<AppDbContext> conte
         }
 
         return new(approval, row.ApprovalSha256, row.Revision, row.ApprovedUtc, row.RevokedUtc,
-            admissions, decision, current, refusal);
+            admissions, decision, current, refusal, handoff);
     }
 
     private void Record(AppDbContext db, LineageRepairAuthorization row, string kind) =>
