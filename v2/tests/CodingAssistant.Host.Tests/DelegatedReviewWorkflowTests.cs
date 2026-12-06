@@ -46,6 +46,7 @@ public sealed partial class VerificationScopeTests
             else
             {
                 Assert.Empty(entries);
+                Assert.Equal("NotRequested", (await ReadDecisionAsync(client, DecisionUrl(project, session))).ReviewDispatchState);
                 using var denied = await client.PostAsync(DecisionUrl(project, session) + "/" + decision.Id + "/review", null, Token);
                 Assert.Equal(HttpStatusCode.BadRequest, denied.StatusCode);
             }

@@ -19,7 +19,7 @@ public sealed record CollaborationDecisionBinding(string SessionId, int SessionR
 
 public sealed record CollaborationDecisionView(string Id, string SessionId, int SessionRevision, string RequestId,
     long AssignmentSequence, string JobState, string? ErrorCode, long? MessageSequence,
-    DateTimeOffset CreatedUtc, DateTimeOffset UpdatedUtc)
+    DateTimeOffset CreatedUtc, DateTimeOffset UpdatedUtc, string ReviewDispatchState = "NotRequested", string? ReviewId = null)
 {
     public string Outcome => MessageSequence is not null ? "DecisionCommitted" :
         JobState == "Succeeded" ? "MissingDecisionEvidence" : JobState;

@@ -76,9 +76,9 @@ internal sealed class EfDelegatedReviewStore(IDbContextFactory<AppDbContext> con
         return result;
     }
 
-    private sealed record Entry(Job Job, DelegatedReviewOrigin Origin);
+    internal sealed record Entry(Job Job, DelegatedReviewOrigin Origin);
 
-    private static async Task<IReadOnlyList<Entry>> HistoryAsync(AppDbContext db, ProjectId project, string sessionId,
+    internal static async Task<IReadOnlyList<Entry>> HistoryAsync(AppDbContext db, ProjectId project, string sessionId,
         CancellationToken cancellation)
     {
         // Restrict the SQL query to payloads that contain this exact hex session ID. Parse and verify every match;

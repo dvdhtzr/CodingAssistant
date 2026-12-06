@@ -80,6 +80,8 @@ public sealed partial class VerificationScopeTests
         Assert.Equal(decision.Id, dispatched.DecisionId);
         Assert.Equal(message.Sequence, dispatched.MessageSequence);
         Assert.Equal("LeadSoftwareEngineer", dispatched.Reviewer);
+        Assert.Equal("ReviewAdmitted", view.ReviewDispatchState);
+        Assert.Equal(dispatched.ReviewId, view.ReviewId);
         var reviewJob = await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(dispatched.ReviewId), Token)
             .WaitAsync(TimeSpan.FromSeconds(20), Token);
         Assert.Equal(JobState.Succeeded, reviewJob.State);

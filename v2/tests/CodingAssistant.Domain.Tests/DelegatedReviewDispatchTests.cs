@@ -3,6 +3,7 @@ using CodingAssistant.Domain.Collaboration;
 using CodingAssistant.Domain.Delegation;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Domain.Review;
 using CodingAssistant.Tests.Shared;
 
 namespace CodingAssistant.Domain.Tests;
@@ -28,6 +29,26 @@ public sealed class DelegatedReviewDispatchTests
             binding.PlanSha256, binding.SourceSha256, binding.PolicyRevision, binding.PolicySha256, HexId.New());
         var proposal = AgentCommunication.Validate(scope, new CommunicationDraft(target.ToString(), kind, "Inspect the assigned source."));
         return (session, delegation, new CommunicationReceipt(1, proposal, 0, session.Id, session.Revision, HexId.New(), Now));
+    }
+
+    [Fact]
+    public void Manual_review_binding_preserves_the_previous_digest()
+    {
+        var hash = Sha256Hex.Of("fixture").Value;
+        var binding = new LeadReviewBinding(HexId.New(), hash, hash, hash, hash, hash, PlanningScenario.Model, hash);
+        var legacy = new
+        {
+            binding.RunId,
+            binding.PlanSha256,
+            binding.SpecificationSha256,
+            binding.ArchitectureSha256,
+            binding.SourceSha256,
+            binding.LineageSha256,
+            binding.Model,
+            binding.ModelDigest,
+        };
+        Assert.Equal(CanonicalJson.Hash(legacy).Value, binding.Digest());
+        Assert.Equal(CanonicalJson.Hash(new { role = "QaEngineer", binding = legacy }).Value, binding.Digest(AgentRole.QaEngineer));
     }
 
     [Theory]
