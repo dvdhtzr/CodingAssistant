@@ -77,6 +77,7 @@ if (options.ObservatoryEnabled)
 {
     api.MapObservatorySourceWrites();
     api.MapObservatoryHistory();
+    api.MapObservatoryLive();
     api.MapObservatoryRecording();
     // Production registration requires both explicit availability flags on Windows;
     // individual protected operations still enforce current project consent.

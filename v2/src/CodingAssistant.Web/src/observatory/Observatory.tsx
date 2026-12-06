@@ -115,6 +115,19 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
     </div>
     {filters.run && <p className="notice">Run filter uses explicit persisted references only. Unlinked project observations are excluded.</p>}
     </>}
+    {!frozen && (view === 'live' || view === 'debugger') && ((live.liveRounds?.length ?? 0) > 0 || live.liveUnavailable) &&
+      <section className="live-rounds" aria-label="Live local inference">
+        <h2>Live local inference</h2>
+        {live.liveUnavailable && <span className="warning">Live counters unavailable; engineering continues independently.</span>}
+        {(live.liveRounds ?? []).filter(round => !filters.run || round.runId === filters.run).map(round =>
+          <div key={round.leaseId} className="live-round">
+            <strong>{round.workItemId} · Round {round.round} · {round.streaming ? 'Streaming' : 'Nonstreaming'}</strong>
+            <span>{round.state === 'Receiving' ? 'Receiving provider data' : round.state === 'TransportReceived' ? 'Transport received · not source verification' : round.state}</span>
+            <span>{round.frames} frames · {round.wireBytes.toLocaleString()} bytes · {round.contentCharacters.toLocaleString()} content characters</span>
+            <small>{(round.elapsedMilliseconds / 1000).toFixed(1)}s at observation · offset {round.offset} · {round.coalesced} coalesced updates</small>
+          </div>)}
+        <small>Actual provider readback. Partial text withheld; counters are not tokens. No replay animation.</small>
+      </section>}
     <div className={'panes width-' + width + (collapsed ? ' collapsed' : '')}>
       {view === 'recording' ? <RecordingPanel projectId={projectId} initialInvocationId={recordingInvocation} /> : view === 'history' ? <HistoryPanel projectId={projectId} onSelect={setHistorical} /> : view === 'debugger' ? <DebuggerPanel snapshot={display} selected={selected} onSelect={event => { setSelected(event); setCollapsed(false); }} /> :
       <section className="feed" aria-label="Durable activity feed">
@@ -360,6 +373,8 @@ function EventDetail({ event, snapshot, projectId }: { event: ActivityEvent; sna
       <dl>{[
         ['Request bytes (UTF-8)', String(provider.requestBytes)], ['Transport outcome', provider.outcome],
         ['HTTP status', provider.httpStatus], ['done', provider.completion?.done],
+        ['Wire mode', provider.wire ? provider.wire.streaming ? 'Streaming' : 'Nonstreaming' : null],
+        ['Wire bytes', provider.wire?.bytes], ['Complete frames', provider.wire?.frames], ['Assembled answer characters', provider.wire?.answerCharacters],
         ['done_reason', provider.completion?.doneReason], ['prompt_eval_count', provider.completion?.promptEvalCount],
         ['eval_count', provider.completion?.evalCount], ['total_duration (ns)', provider.completion?.totalDuration],
         ['load_duration (ns)', provider.completion?.loadDuration], ['prompt_eval_duration (ns)', provider.completion?.promptEvalDuration],

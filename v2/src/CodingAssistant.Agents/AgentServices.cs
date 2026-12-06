@@ -16,6 +16,15 @@ namespace CodingAssistant.Agents;
 
 public static class AgentServices
 {
+    /// <summary>Registers the separate qualified initial-engineering path. Does not enable a mode.</summary>
+    public static IServiceCollection AddInitialEngineerProtocol(this IServiceCollection services)
+    {
+        services.TryAddSingleton<OllamaEngineerRoundTransport>();
+        services.AddSingleton<NativeEngineerRoundInvoker>();
+        services.AddSingleton<IQualifiedInitialEngineer, NativeEngineerLoop>();
+        return services;
+    }
+
     /// <summary>Registers the agent pipeline, the local Ollama transport and the agents.</summary>
     public static IServiceCollection AddAgents(this IServiceCollection services)
     {

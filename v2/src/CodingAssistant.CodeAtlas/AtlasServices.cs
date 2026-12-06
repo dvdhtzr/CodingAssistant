@@ -8,7 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace CodingAssistant.CodeAtlas;
 
 /// <summary>The v1 <c>AgentAtlasInspectionGateway</c> behind the Application contract.</summary>
-public sealed class AtlasInspector : IAtlasInspector
+public sealed class AtlasInspector : IAtlasInspector, INativeAtlasInspector
 {
     public int MaximumPerTask => AgentAtlasInspectionGateway.MaximumRequestsPerTask;
 
@@ -31,7 +31,15 @@ public sealed class AtlasInspector : IAtlasInspector
             return null;
         }
 
-        var result = AgentAtlasInspectionGateway.Execute(planSha256, files, request!);
+        return Inspect(request!.Name, request.Argument, planSha256, files, CancellationToken.None);
+    }
+
+    public AtlasInspectionReply Inspect(string operation, string argument, string planSha256,
+        IReadOnlyList<EngineeringSourceFile> files, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        var result = AgentAtlasInspectionGateway.Execute(planSha256, files, new AtlasInspectionRequest(operation, argument));
+        cancellation.ThrowIfCancellationRequested();
         return new AtlasInspectionReply(new AtlasInspection(result.Name, result.SourceRevision, result.ResultCount),
             JsonSerializer.Serialize(result));
     }
@@ -60,6 +68,14 @@ public sealed class AtlasImportBuilder : IAtlasImportBuilder
 
 public static class AtlasServices
 {
+    /// <summary>Same bounded saved-source gateway, exposed to the separately admitted initial engineer.</summary>
+    public static IServiceCollection AddInitialEngineerNativeAtlas(this IServiceCollection services)
+    {
+        services.AddSingleton<INativeAtlasInspector>(provider =>
+            (INativeAtlasInspector)provider.GetRequiredService<IAtlasInspector>());
+        return services;
+    }
+
     /// <summary>Registers the atlas ledger and the read-only inspector.</summary>
     public static IServiceCollection AddCodeAtlas(this IServiceCollection services)
     {

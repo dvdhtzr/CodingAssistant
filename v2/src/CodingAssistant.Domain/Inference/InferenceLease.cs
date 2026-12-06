@@ -79,6 +79,19 @@ public sealed class InferenceLease
         }
     }
 
+    /// <summary>Observe a tool-only response without a source response hash; it cannot prove a source write.</summary>
+    public void ObserveNativeTool(string digestBefore, string digestAfter)
+    {
+        if (Role != AgentRole.SoftwareEngineer || State != InferenceLeaseState.Active ||
+            ModelDigest is not null || ResponseSha256 is not null || !Sha256Hex.IsValid(digestBefore) ||
+            digestBefore != digestAfter)
+        {
+            throw new DomainException(ErrorCode.InvalidState);
+        }
+
+        ModelDigest = digestBefore;
+    }
+
     public static InferenceLease Start(ProjectId projectId, AgentRole role, string referenceId, string? sourceSha256,
         string model, DateTimeOffset now)
     {

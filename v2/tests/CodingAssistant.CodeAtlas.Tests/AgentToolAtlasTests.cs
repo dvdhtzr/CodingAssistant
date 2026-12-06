@@ -116,4 +116,29 @@ public sealed class AgentToolAtlasTests
             }
         }
     }
+
+    [Fact]
+    public void Typed_native_gateway_reuses_existing_bounded_saved_source_inspection()
+    {
+        var cancellation = TestContext.Current.CancellationToken;
+        var files = new[] { File("src/Widget.cs", "public class Widget { public void Save() {} }") };
+        var plan = new string('c', 64);
+        var inspector = new AtlasInspector();
+        var typed = inspector.Inspect("atlas.find_symbols", "Widget", plan, files, cancellation);
+        var legacy = inspector.TryInspect("""{"toolRequest":{"name":"atlas.find_symbols","argument":"Widget"}}""", plan, files);
+        Assert.Equal(legacy, typed);
+        var direct = AgentAtlasInspectionGateway.Execute(plan, files, new AtlasInspectionRequest("atlas.find_symbols", "Widget"));
+        var id = direct.Symbols.Single(symbol => symbol.Kind == "Class" && symbol.Name == "Widget").Id;
+        var relations = inspector.Inspect("atlas.get_relationships", id, plan, files, cancellation);
+        Assert.InRange(relations.Observation.ResultCount, 0, 16);
+        Assert.Equal(typed.Observation.SourceRevision, relations.Observation.SourceRevision);
+        var excerpt = inspector.Inspect("atlas.source_excerpt", id, plan, files, cancellation);
+        Assert.Equal(1, excerpt.Observation.ResultCount);
+        Assert.Equal(typed.Observation.SourceRevision, excerpt.Observation.SourceRevision);
+        Assert.Equal(0, inspector.Inspect("atlas.source_excerpt", "foreign", plan, files, cancellation).Observation.ResultCount);
+        Assert.Throws<DomainException>(() => inspector.Inspect("shell", "private", plan, files, cancellation));
+        using var stopped = new CancellationTokenSource();
+        stopped.Cancel();
+        Assert.ThrowsAny<OperationCanceledException>(() => inspector.Inspect("atlas.find_symbols", "Widget", plan, files, stopped.Token));
+    }
 }

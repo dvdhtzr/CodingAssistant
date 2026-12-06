@@ -2,6 +2,7 @@ using CodingAssistant.Application.Activity;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Primitives;
 using Microsoft.Extensions.Logging;
@@ -55,10 +56,10 @@ public sealed partial class InferenceGate(
         }
     }
 
-    internal async Task<bool> FinishAsync(InferenceLease lease, InferenceLeaseState state, string kind)
+    internal async Task<bool> FinishAsync(InferenceLease lease, InferenceLeaseState state, string kind, string payloadJson = "{}")
     {
         lease.Finish(state, clock.GetUtcNow());
-        var finished = await leases.FinishAsync(lease, Event(lease, kind), CancellationToken.None);
+        var finished = await leases.FinishAsync(lease, Event(lease, kind, payloadJson), CancellationToken.None);
         await NotifyAsync(lease.ProjectId);
         return finished;
     }
@@ -74,10 +75,10 @@ public sealed partial class InferenceGate(
         await NotifyAsync(request.ProjectId);
     }
 
-    private ActivityEvent Event(InferenceLease lease, string kind) =>
+    private ActivityEvent Event(InferenceLease lease, string kind, string payloadJson = "{}") =>
         ActivityEvent.Create(lease.ProjectId, kind, clock.GetUtcNow(), new ActivityDetails(
             ActivityActors.From(lease.Role), ReferenceType: "OllamaRequest", ReferenceId: lease.Id,
-            SourceSha256: lease.SourceSha256, Model: lease.Model));
+            SourceSha256: lease.SourceSha256, Model: lease.Model, PayloadJson: payloadJson));
 
     private async Task NotifyAsync(ProjectId project)
     {
@@ -137,6 +138,48 @@ public sealed class InferenceSession : IAsyncDisposable
         }
 
         if (!await _gate.FinishAsync(Lease, InferenceLeaseState.ResponseAccepted, "OllamaResponseAccepted"))
+        {
+            throw new DomainException(ErrorCode.InferenceLeaseInterrupted);
+        }
+    }
+
+    /// <summary>Complete one native tool-only provider round; deliberately no candidate response hash.</summary>
+    public async Task CompleteNativeToolAsync(NativeEngineerScope scope, NativeAtlasTurn turn, string digestBefore, string digestAfter)
+    {
+        _cancellation.ThrowIfCancellationRequested();
+        var payload = turn.CompletionPayload(scope);
+        if (Volatile.Read(ref _finished) != 0 || Lease.Id != turn.LeaseId ||
+            Lease.ProjectId != scope.ProjectId || Lease.ReferenceId != scope.ReferenceId ||
+            Lease.Role != AgentRole.SoftwareEngineer || Lease.Model != scope.Model || Lease.SourceSha256 != scope.SourceSha256 ||
+            digestBefore != scope.ModelDigest || digestAfter != scope.ModelDigest)
+        {
+            throw new DomainException(ErrorCode.InvalidState);
+        }
+
+        Lease.ObserveNativeTool(digestBefore, digestAfter);
+        if (Interlocked.Exchange(ref _finished, 1) != 0 ||
+            !await _gate.FinishAsync(Lease, InferenceLeaseState.ResponseAccepted, "OllamaNativeToolResponseAccepted", payload))
+        {
+            throw new DomainException(ErrorCode.InferenceLeaseInterrupted);
+        }
+    }
+
+    /// <summary>Only a validated new-mode candidate receives the exact source-producing response receipt.</summary>
+    public async Task CompleteQualifiedCandidateAsync(QualifiedEngineerCandidate candidate)
+    {
+        _cancellation.ThrowIfCancellationRequested();
+        var payload = candidate.CompletionPayload();
+        var scope = candidate.Scope;
+        if (Lease.Id != candidate.LeaseId || Lease.ProjectId != scope.ProjectId ||
+            Lease.Role != AgentRole.SoftwareEngineer || Lease.ReferenceId != scope.ReferenceId ||
+            Lease.Model != scope.Model || Lease.SourceSha256 != scope.SourceSha256 ||
+            Interlocked.Exchange(ref _finished, 1) != 0)
+        {
+            throw new DomainException(ErrorCode.InvalidState);
+        }
+
+        Lease.Observe(new ResponseObservation(scope.ModelDigest, scope.ModelDigest, candidate.ResponseSha256));
+        if (!await _gate.FinishAsync(Lease, InferenceLeaseState.ResponseAccepted, "OllamaResponseAccepted", payload))
         {
             throw new DomainException(ErrorCode.InferenceLeaseInterrupted);
         }

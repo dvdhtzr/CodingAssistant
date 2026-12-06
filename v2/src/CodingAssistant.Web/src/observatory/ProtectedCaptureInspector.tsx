@@ -99,6 +99,8 @@ export function ProtectedCaptureInspector({ projectId, revision, level, initialI
   return <section className="protected-inspector" aria-label="Protected content inspector">
     <h3>Protected content inspector</h3>
     <p className="notice">Sanitized stored projections, not raw provider traffic or source verification.
+      Qualified rounds show selected prepared fields and completed adapter answers, native calls and actual frame counts.
+      Partial streaming text and private reasoning are never recorded.
       Content is read only on request, never cached in browser storage, and cleared when closed, hidden or after 30 seconds.
       Revocation denies subsequent reads; previously delivered text cannot be recalled.</p>
     <div className="pagebar">

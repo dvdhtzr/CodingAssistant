@@ -57,6 +57,9 @@ public sealed record AgentCall(
 
     /// <summary>Host-owned engineering work identity, not an instruction or authority receipt.</summary>
     public AgentWorkBinding? WorkBinding { get; init; }
+
+    /// <summary>Host count of actual typed history when it cannot be represented as legacy AgentMessages.</summary>
+    public int? TypedHistoryMessageCount { get; init; }
 }
 
 /// <summary>Exact run, assigned task and durable job associated with an initial engineering invocation.</summary>

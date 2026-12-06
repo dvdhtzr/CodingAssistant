@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { liveRounds } from '../src/observatory/liveRounds.ts';
 import assert from 'node:assert/strict';
 import { protectedList, protectedDetail } from '../src/observatory/protectedCaptures.ts';
 import { historyPage, historyDetail } from '../src/observatory/history.ts';
@@ -240,4 +241,21 @@ test('protected DTOs require exact scope, consent revision, bounded metadata and
   assert.match(protectedDetail({ projectId, capture: row, content }, projectId, selected), /<img/);
   assert.throws(() => protectedDetail({ projectId, capture: { ...row, captureId: 'e'.repeat(32) }, content }, projectId, selected));
   assert.throws(() => protectedDetail({ projectId, capture: row, content: { segments: ['x'.repeat(2 * 1024 * 1024)] } }, projectId, selected));
+});
+
+
+test('live readback is fixed-size exact-project metadata only; foreign or malformed data rejected', () => {
+  const projectId = 'a'.repeat(32);
+  const sample = { projectId, invocationId: 'b'.repeat(32), leaseId: 'c'.repeat(32), runId: 'd'.repeat(32),
+    workItemId: 'notes-page', round: 1, streaming: true, offset: 4, coalesced: 2, wireBytes: 200,
+    frames: 3, contentCharacters: 42, elapsedMilliseconds: 1000, state: 'Receiving', content: 'private-canary' };
+  const rows = liveRounds({ rounds: [sample] }, projectId);
+  assert.equal(rows[0].frames, 3);
+  assert.equal('content' in rows[0], false);
+  assert.throws(() => liveRounds({ rounds: [sample] }, 'e'.repeat(32)));
+  assert.throws(() => liveRounds({ rounds: [sample, sample] }, projectId));
+  assert.throws(() => liveRounds({ rounds: Array(5).fill(sample) }, projectId));
+  assert.throws(() => liveRounds({ rounds: [{ ...sample, frames: 8193 }] }, projectId));
+  assert.throws(() => liveRounds({ rounds: [{ ...sample, coalesced: 5 }] }, projectId));
+  assert.throws(() => liveRounds({ rounds: [{ ...sample, state: '<script>' }] }, projectId));
 });

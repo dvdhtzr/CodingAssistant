@@ -5,6 +5,7 @@ using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Execution;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
+using CodingAssistant.Application.Observatory;
 using CodingAssistant.Application.Review;
 using CodingAssistant.CodeAtlas;
 using CodingAssistant.Host.Activity;
@@ -39,6 +40,12 @@ public static class CodingAssistantServices
 
     public static IServiceCollection AddCodingAssistant(this IServiceCollection services, CodingAssistantOptions options)
     {
+        // Defense in depth for direct composition callers: G2 qualification/activation is still closed.
+        if (options.InitialEngineerStreamingEnabled || options.InitialEngineerNativeAtlasEnabled)
+        {
+            throw new InvalidOperationException("Initial engineer protocol activation is not yet qualified for production.");
+        }
+
         var ownerToken = new OwnerToken(options.OwnerToken);
         services.AddSingleton(options);
         services.AddSingleton(TimeProvider.System);
@@ -53,6 +60,7 @@ public static class CodingAssistantServices
         if (options.ObservatoryEnabled)
         {
             services.AddSingleton<OperationalTrace>();
+            services.AddSingleton<LiveInferenceSnapshots>();
             if (options.ObservatoryProtectedCaptureEnabled && OperatingSystem.IsWindows())
             {
                 services.AddProtectedObservatory(() => [options.OwnerToken]);

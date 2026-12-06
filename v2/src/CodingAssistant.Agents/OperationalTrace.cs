@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using CodingAssistant.Agents.Ollama;
 using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Agents;
@@ -149,12 +150,19 @@ public sealed partial class OperationalTrace(IActivityWriter activity, IActivity
             round = context.Round,
             attempt = context.Attempt,
             leaseId,
-            hostMessageCount = stage == OperationalTraceStage.RoundStarted ? (int?)call.Messages.Count : null,
+            hostMessageCount = stage == OperationalTraceStage.RoundStarted ? call.TypedHistoryMessageCount ?? (int?)call.Messages.Count : null,
             provider,
             decision,
             workBinding = ValidWorkBinding(call),
             contextManifest = stage == OperationalTraceStage.RoundStarted ? call.ContextManifest : null,
         }, JsonSerializerOptions.Web);
+        if (call.TypedHistoryMessageCount is not null)
+        {
+            var qualified = JsonNode.Parse(payload)!.AsObject();
+            qualified["qualifiedProtocol"] = true;
+            payload = qualified.ToJsonString();
+        }
+
         return ActivityEvent.Create(call.ProjectId, "ObservatoryInvocationObserved",
             clock.GetUtcNow(), new ActivityDetails(ActivityActors.From(call.Role),
                 ReferenceType: "ObservatoryInvocation", ReferenceId: context.InvocationId,

@@ -79,17 +79,9 @@ public sealed class SoftwareEngineerAgent(AgentPipeline pipeline, IAtlasInspecto
                 };
             }
 
-            reason = !SoftwareEngineerContracts.TryParse(text, out var result, out var problem) ? problem
-                : request.Architecture.StaticWeb && result!.Files.Any(f =>
-                    Path.GetExtension(f.Path) is not (".html" or ".css" or ".js" or ".json" or ".md"))
-                    ? "STATIC_WEB_PATH: Use only HTML, CSS, JS, JSON or Markdown."
-                : request.Architecture.StaticWeb && rootEntryRequired &&
-                    !result!.Files.Any(f => f.Path.Equals("index.html", StringComparison.OrdinalIgnoreCase))
-                    ? "STATIC_WEB_ENTRY: The first task must create root index.html."
-                : "";
-            if (reason.Length == 0)
+            if (TryCandidate(request, text, rootEntryRequired, out var accepted, out reason))
             {
-                return new AgentVerdict<EngineeringResult>.Accept(new EngineeringResult(result!, Sha256Hex.Of(text).Value));
+                return new AgentVerdict<EngineeringResult>.Accept(accepted!);
             }
         }
         catch (DomainException error) when (error.Error == ErrorCode.ModelOutputRejected)
@@ -106,8 +98,23 @@ public sealed class SoftwareEngineerAgent(AgentPipeline pipeline, IAtlasInspecto
         };
     }
 
+    internal static bool TryCandidate(SoftwareEngineerRequest request, string text, bool rootEntryRequired,
+        out EngineeringResult? accepted, out string reason)
+    {
+        reason = !SoftwareEngineerContracts.TryParse(text, out var result, out var problem) ? problem
+            : request.Architecture.StaticWeb && result!.Files.Any(f =>
+                Path.GetExtension(f.Path) is not (".html" or ".css" or ".js" or ".json" or ".md"))
+                ? "STATIC_WEB_PATH: Use only HTML, CSS, JS, JSON or Markdown."
+                : request.Architecture.StaticWeb && rootEntryRequired &&
+                    !result!.Files.Any(f => f.Path.Equals("index.html", StringComparison.OrdinalIgnoreCase))
+                    ? "STATIC_WEB_ENTRY: The first task must create root index.html."
+                    : "";
+        accepted = reason.Length == 0 ? new EngineeringResult(result!, Sha256Hex.Of(text).Value) : null;
+        return accepted is not null;
+    }
+
     /// <summary>v1's message sequence for an initial-generation task.</summary>
-    private static List<AgentMessage> Messages(SoftwareEngineerRequest request, bool observe, out AgentContextManifest? manifest)
+    internal static List<AgentMessage> Messages(SoftwareEngineerRequest request, bool observe, out AgentContextManifest? manifest)
     {
         var plan = request.Plan;
         var launchPreparation = new[] { "launch", "testing", "deploy", "verification" }
