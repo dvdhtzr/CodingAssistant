@@ -6,6 +6,7 @@ using CodingAssistant.Application.Jobs;
 using CodingAssistant.Application.Review;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Collaboration;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Jobs;
@@ -101,6 +102,23 @@ public sealed partial class VerificationScopeTests
         }
     }
 
+    private static async Task<LineageRepairView> AwaitCoordinationHandoffAsync(ILineageRepairStore store,
+        ProjectId project, string authorityId)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(20));
+        while (true)
+        {
+            var view = await store.GetAsync(project, authorityId, timeout.Token);
+            if (view.CoordinationHandoff is not null)
+            {
+                return view;
+            }
+
+            await Task.Delay(25, timeout.Token);
+        }
+    }
+
     [Theory]
     [InlineData("Addressed", 8, "StaticConcernsAddressed")]
     [InlineData("NotAddressed", 8, "Ready")]
@@ -136,8 +154,39 @@ public sealed partial class VerificationScopeTests
             var receipt = Assert.IsType<LineageRecheckReceipt>(finding.Receipt);
             Assert.Equal(calls + 1, host.Chat.LineageRecheckCalls);
             var store = host.Services.GetRequiredService<ILineageRepairStore>();
-            var read = await store.GetAsync(project, request.GrantId!, Token);
+            var read = state == "Ready"
+                ? await AwaitCoordinationHandoffAsync(store, project, request.GrantId!)
+                : await store.GetAsync(project, request.GrantId!, Token);
             var convergence = read.Convergence!;
+            if (state == "Ready")
+            {
+                var handoff = Assert.IsType<LineageCoordinationHandoff>(read.CoordinationHandoff);
+                Assert.True(read.Current);
+                Assert.Equal(session.Id, handoff.PreviousSessionId);
+                Assert.Equal(session.Revision, handoff.PreviousSessionRevision);
+                Assert.Equal(convergence.Current, handoff.Child);
+                Assert.Equal(cycle.Id, handoff.RepairJobId);
+                Assert.Equal(recheck.Id, handoff.RecheckJobId);
+                Assert.Equal(budget - 1, handoff.RemainingAdmissions);
+                var sessions = host.Services.GetRequiredService<ICollaborationStore>();
+                var retired = await sessions.GetAsync(project, session.Id, Token);
+                Assert.Equal("Continued", retired.State);
+                Assert.Equal(session.Revision + 1, retired.Revision);
+                Assert.False(retired.Current);
+                var child = await sessions.GetAsync(project, handoff.ChildSessionId, Token);
+                Assert.True(child.Current);
+                Assert.Equal(1, child.Revision);
+                Assert.Equal(handoff.Child, child.Binding);
+                Assert.False(child.RepairAuthorized);
+                Assert.False(child.Verified);
+                var recheckJob = await jobs.WaitAsync(JobId.Parse(recheck.Id), Token);
+                Assert.False(await store.HandoffAfterRecheckAsync(project, JobId.Parse(recheck.Id), recheckJob.BindingSha256, Token));
+                Assert.Equal(handoff, (await store.GetAsync(project, request.GrantId!, Token)).CoordinationHandoff);
+            }
+            else
+            {
+                Assert.Null(read.CoordinationHandoff);
+            }
             Assert.Equal(state, convergence.State);
             Assert.Equal(budget - 1, convergence.RemainingAdmissions);
             Assert.Equal(cycle.Id, Assert.Single(read.Admissions).JobId);
@@ -160,6 +209,17 @@ public sealed partial class VerificationScopeTests
             var stale = await store.GetAsync(project, request.GrantId!, Token);
             Assert.False(stale.Current);
             Assert.Null(stale.Convergence);
+            if (read.CoordinationHandoff is { } committed)
+            {
+                var revoked = await store.RevokeAsync(project, request.GrantId!,
+                    new ChangeCollaborationRequest(read.Revision, read.ApprovalSha256,
+                        "REVOKE LINEAGE REPAIR " + read.ApprovalSha256), Token);
+                Assert.NotNull(revoked.RevokedUtc);
+                var sessions = host.Services.GetRequiredService<ICollaborationStore>();
+                var stopped = await sessions.GetAsync(project, committed.ChildSessionId, Token);
+                Assert.Equal("Interrupted", stopped.State);
+                Assert.False(stopped.Current);
+            }
         }
         finally
         {
