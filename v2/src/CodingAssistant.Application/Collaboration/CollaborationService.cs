@@ -1,6 +1,7 @@
 using CodingAssistant.Application.Activity;
 using CodingAssistant.Domain.Collaboration;
 using CodingAssistant.Domain.Primitives;
+using Microsoft.Extensions.Logging;
 
 namespace CodingAssistant.Application.Collaboration;
 
@@ -34,7 +35,7 @@ public interface ICollaborationStore
     Task RecoverAsync(CancellationToken cancellation);
 }
 
-public sealed class CollaborationService(ICollaborationStore store, IActivityNotifier notifier)
+public sealed class CollaborationService(ICollaborationStore store, IActivityNotifier notifier, ILogger<CollaborationService> logger)
 {
     public Task<CollaborationPreview> PreviewAsync(ProjectId project, string runId, CancellationToken cancellation) =>
         store.PreviewAsync(project, HexId.Require(runId), cancellation);
@@ -56,7 +57,15 @@ public sealed class CollaborationService(ICollaborationStore store, IActivityNot
 
     private async Task<CollaborationView> NotifyAsync(ProjectId project, CollaborationView view)
     {
-        await notifier.NotifyAsync(project, CancellationToken.None);
+        try
+        {
+            await notifier.NotifyAsync(project, CancellationToken.None);
+        }
+        catch (Exception error)
+        {
+            logger.LogWarning(error, "Collaboration notification failed after durable session {SessionId} committed.", view.Id);
+        }
+
         return view;
     }
 }

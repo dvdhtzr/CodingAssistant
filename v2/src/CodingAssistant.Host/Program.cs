@@ -71,6 +71,7 @@ api.MapActivityEndpoints();
 api.MapDiscoveryEndpoints();
 api.MapPlanningEndpoints();
 api.MapDelegationEndpoints();
+api.MapCollaborationEndpoints();
 api.MapWorkPlanEndpoints();
 api.MapEngineeringEndpoints();
 if (options.ObservatoryEnabled)
