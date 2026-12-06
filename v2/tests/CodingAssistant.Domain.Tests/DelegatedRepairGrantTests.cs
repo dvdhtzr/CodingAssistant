@@ -105,11 +105,25 @@ public sealed class DelegatedRepairGrantTests
             ["index.html"], PlanningScenario.Model, hash);
         var legacy = new
         {
-            binding.ProjectId, binding.ProposalId, binding.ProposalSha256, binding.TriageSha256,
-            binding.TriageRevision, binding.ReviewId, binding.ReviewReportsSha256, binding.ReviewBindingSha256,
-            binding.Origin, binding.ParentRunId, binding.ParentSourceSha256, binding.ParentLineageSha256,
-            binding.ChildRunId, binding.PlanSha256, binding.SpecificationSha256, binding.ArchitectureSha256,
-            binding.AuthorizedPaths, binding.Model, binding.ModelDigest,
+            binding.ProjectId,
+            binding.ProposalId,
+            binding.ProposalSha256,
+            binding.TriageSha256,
+            binding.TriageRevision,
+            binding.ReviewId,
+            binding.ReviewReportsSha256,
+            binding.ReviewBindingSha256,
+            binding.Origin,
+            binding.ParentRunId,
+            binding.ParentSourceSha256,
+            binding.ParentLineageSha256,
+            binding.ChildRunId,
+            binding.PlanSha256,
+            binding.SpecificationSha256,
+            binding.ArchitectureSha256,
+            binding.AuthorizedPaths,
+            binding.Model,
+            binding.ModelDigest,
         };
         Assert.Equal(CanonicalJson.Hash(legacy).Value, binding.Digest());
     }
