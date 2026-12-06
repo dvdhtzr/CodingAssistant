@@ -1,5 +1,6 @@
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Collaboration;
 using CodingAssistant.Domain.Delegation;
 using CodingAssistant.Domain.Discovery;
 using CodingAssistant.Domain.Engineering;
@@ -206,6 +207,18 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
                 context.AddRange(run.Activity);
                 // Schema-only fixture: receipt references are filled without invoking any execution or adapter.
                 var hash = Sha256Hex.Of("fixture binding").Value;
+                // Schema-only communication rows exercise project and session cascade without any real invocation.
+                var collaborationBinding = new CollaborationBinding(project.Id, run.Run.Id, plan.PlanSha256,
+                    run.SourceFingerprint(), hash, 1, hash);
+                var collaborationHash = collaborationBinding.Digest();
+                var session = CollaborationSession.Admit(HexId.New(), collaborationBinding, collaborationHash,
+                    "START " + collaborationHash, now);
+                context.CollaborationSessions.Add(session);
+                var communication = new CommunicationContext(project.Id, run.Run.Id, run.Tasks[0].WorkItemId, 1,
+                    AgentRole.SoftwareEngineer, plan.PlanSha256, run.SourceFingerprint(), 1, hash, HexId.New());
+                var submission = new CommunicationSubmission(session.Id, session.Revision, communication, HexId.New(),
+                    """{"toAgent":"TechnicalLead","kind":"Recommendation","summary":"Schema-only fixture."}""");
+                context.AgentCommunications.Add(CommunicationRow.Create(submission, submission.Parse(), 0, now));
                 var smokeScope = new Domain.Execution.SourceSmokeScopeBinding(project.Id, run.Run.Id, plan.PlanSha256,
                     hash, hash, hash, hash, 1);
                 var smokeAdmission = new Domain.Execution.SourceSmokeAdmission(HexId.New(), hash, hash, true,

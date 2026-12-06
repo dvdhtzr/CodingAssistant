@@ -1,5 +1,6 @@
 using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Atlas;
+using CodingAssistant.Application.Collaboration;
 using CodingAssistant.Application.Delegation;
 using CodingAssistant.Application.Discovery;
 using CodingAssistant.Application.Drafts;
@@ -44,6 +45,8 @@ public static class InfrastructureServices
         services.AddSingleton<ISkillStore, EfSkillStore>();
         services.AddSingleton<IPlanningStore, EfPlanningStore>();
         services.AddSingleton<IDelegationStore, EfDelegationStore>();
+        services.AddSingleton<ICollaborationStore, EfCollaborationStore>();
+        services.AddSingleton<IAgentCommunicationStore, EfAgentCommunicationStore>();
         services.AddSingleton<IEngineeringStore, EfEngineeringStore>();
         services.AddSingleton<ILeadReviewStore, EfLeadReviewStore>();
         services.AddSingleton<IRepairProposalStore, EfRepairProposalStore>();

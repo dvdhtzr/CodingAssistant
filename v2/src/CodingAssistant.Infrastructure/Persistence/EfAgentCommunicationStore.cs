@@ -1,0 +1,191 @@
+using CodingAssistant.Application.Collaboration;
+using CodingAssistant.Domain;
+using CodingAssistant.Domain.Activity;
+using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Collaboration;
+using CodingAssistant.Domain.Engineering;
+using CodingAssistant.Domain.Inference;
+using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Domain.Review;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+
+namespace CodingAssistant.Infrastructure.Persistence;
+
+/// <summary>Append-only communication publication. All binding and authority checks occur in the same transaction.</summary>
+internal sealed class EfAgentCommunicationStore(IDbContextFactory<AppDbContext> contexts, TimeProvider clock) : IAgentCommunicationStore
+{
+    public async Task<CommunicationReceipt> PublishAsync(CommunicationSubmission submission, CancellationToken cancellation)
+    {
+        var proposal = submission.Parse();
+        var scope = proposal.Context;
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+        var session = await EfCollaborationStore.FindAsync(context, scope.ProjectId, submission.SessionId, cancellation);
+        session.RequireAwaitingDecision(submission.SessionRevision);
+        var source = await EfEngineeringVerificationReader.ReadAsync(context, scope.ProjectId, scope.RunId, cancellation);
+        var delegation = await EfDelegationStore.LoadAsync(context, scope.ProjectId, cancellation);
+        session.RequireCurrent(CollaborationBinding.Capture(source.State, source.LineageSha256, source.LatestSource, delegation));
+        AgentCommunication.RequireCurrent(proposal, delegation, source.State, session.RunId);
+        if (!await context.EngineeringMessages.AnyAsync(m => m.ProjectId == scope.ProjectId &&
+            m.RunId == scope.RunId && m.WorkItemId == scope.WorkItemId && m.Sequence == scope.AssignmentSequence &&
+            m.Kind == EngineeringMessageKind.TaskAssignment && m.From == AgentRole.TechnicalLead &&
+            m.To == AgentRole.SoftwareEngineer && m.PlanSha256 == scope.PlanSha256 &&
+            m.PlanRevision == source.State.Run.PlanRevision && m.SpecificationVersion == source.State.Run.SpecificationVersion &&
+            m.SpecificationSha256 == source.State.Run.SpecificationSha256 &&
+            m.ArchitectureSha256 == source.State.Run.ArchitectureSha256, cancellation))
+        {
+            throw new DomainException(ErrorCode.InvalidInput);
+        }
+
+        var reference = CommunicationSubmission.ReferenceFor(submission.SessionId, submission.SessionRevision, scope);
+        var lease = await context.InferenceLeases.SingleOrDefaultAsync(l => l.ProjectId == scope.ProjectId &&
+            l.Id == submission.LeaseId, cancellation);
+        if (lease is null || lease.State != InferenceLeaseState.ResponseAccepted || lease.Role != scope.From ||
+            lease.ReferenceId != reference || lease.SourceSha256 != scope.SourceSha256 ||
+            !Sha256Hex.IsValid(lease.ModelDigest) || lease.ResponseSha256 != Sha256Hex.Of(submission.RawReply).Value ||
+            lease.StartedUtc < session.UpdatedUtc)
+        {
+            throw new DomainException(ErrorCode.InferenceLeaseInterrupted);
+        }
+
+        if (proposal.Draft.EvidenceSequence is long evidence &&
+            !await context.EngineeringMessages.AnyAsync(m => m.ProjectId == scope.ProjectId && m.RunId == scope.RunId &&
+                m.Sequence == evidence && m.PlanSha256 == scope.PlanSha256 && m.SourceSha256 == scope.SourceSha256, cancellation))
+        {
+            throw new DomainException(ErrorCode.InvalidInput);
+        }
+
+        if (proposal.Draft.Kind == "FindingChallenged")
+        {
+            await RequireChallengeAsync(context, proposal, source, cancellation);
+        }
+
+        var prior = await context.AgentCommunications.SingleOrDefaultAsync(r => r.ProjectId == scope.ProjectId &&
+            r.MessageId == scope.MessageId, cancellation);
+        if (prior is not null)
+        {
+            var receipt = prior.Receipt();
+            if (!AgentCommunication.IsExactReplay(proposal, receipt) || prior.SessionId != submission.SessionId ||
+                prior.SessionRevision != submission.SessionRevision || prior.LeaseId != submission.LeaseId)
+            {
+                throw new DomainException(ErrorCode.IdempotencyConflict);
+            }
+
+            await transaction.CommitAsync(cancellation);
+            return receipt;
+        }
+
+        if (await context.AgentCommunications.AnyAsync(r => r.LeaseId == submission.LeaseId, cancellation))
+        {
+            throw new DomainException(ErrorCode.IdempotencyConflict);
+        }
+
+        var parent = proposal.Draft.ReplyTo is long sequence
+            ? await context.AgentCommunications.SingleOrDefaultAsync(r => r.ProjectId == scope.ProjectId &&
+                r.SessionId == submission.SessionId && r.Sequence == sequence, cancellation)
+            : null;
+        var count = await context.AgentCommunications.CountAsync(r => r.ProjectId == scope.ProjectId &&
+            r.AssignmentSequence == scope.AssignmentSequence && r.SourceSha256 == scope.SourceSha256, cancellation);
+        var depth = AgentCommunication.NewDepth(proposal, count, parent?.Receipt());
+        var row = CommunicationRow.Create(submission, proposal, depth, clock.GetUtcNow());
+        context.AgentCommunications.Add(row);
+        try
+        {
+            await context.SaveChangesAsync(cancellation);
+            context.ActivityEvents.Add(ActivityEvent.Create(scope.ProjectId, proposal.Draft.Kind, clock.GetUtcNow(),
+                new ActivityDetails(ActivityActors.From(scope.From), ActivityActors.From(proposal.To),
+                    ReferenceType: "AgentCommunication", ReferenceId: scope.MessageId, ReferenceSequence: row.Sequence,
+                    SourceSha256: scope.SourceSha256, Model: lease.Model, Origin: ActivityOrigin.AgentProposal)));
+            await context.SaveChangesAsync(cancellation);
+        }
+        catch (DbUpdateException error) when (error.InnerException is SqliteException { SqliteExtendedErrorCode: 1555 or 2067 })
+        {
+            throw new DomainException(ErrorCode.IdempotencyConflict);
+        }
+
+        await transaction.CommitAsync(cancellation);
+        return row.Receipt();
+    }
+
+    public async Task<IReadOnlyList<CommunicationReceipt>> ListAsync(ProjectId project, long after, AgentRole? role,
+        string direction, CancellationToken cancellation)
+    {
+        if (after < 0 || direction is not ("all" or "inbox" or "outbox") ||
+            (role is null && direction != "all") || (role is { } actor && !Enum.IsDefined(actor)))
+        {
+            throw new DomainException(ErrorCode.InvalidInput);
+        }
+
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        _ = await EfProjectStore.FindAsync(context, project, cancellation) ?? throw new DomainException(ErrorCode.NotFound);
+        var query = context.AgentCommunications.AsNoTracking().Where(r => r.ProjectId == project && r.Sequence > after);
+        if (role is { } selected)
+        {
+            query = direction switch
+            {
+                "inbox" => query.Where(r => r.To == selected),
+                "outbox" => query.Where(r => r.From == selected),
+                _ => query.Where(r => r.From == selected || r.To == selected),
+            };
+        }
+
+        var rows = await query.OrderBy(r => r.Sequence).Take(200).ToListAsync(cancellation);
+        return rows.Select(r => r.Receipt()).ToArray();
+    }
+
+    private static async Task RequireChallengeAsync(AppDbContext context, CommunicationProposal proposal,
+        CodingAssistant.Application.Engineering.VerificationSource source, CancellationToken cancellation)
+    {
+        var scope = proposal.Context;
+        if (!source.State.Planning.Architecture.ApprovedChoices.Any(c => c.ProposalSha256 == proposal.Draft.ArchitectureChoiceSha256))
+        {
+            throw new DomainException(ErrorCode.InvalidInput);
+        }
+
+        foreach (var role in new[] { AgentRole.LeadSoftwareEngineer, AgentRole.QaEngineer })
+        {
+            if (proposal.To != AgentRole.TechnicalLead && proposal.To != role)
+            {
+                continue;
+            }
+
+            var review = await EfLeadReviewStore.ForRole(context, scope.ProjectId, role)
+                .OrderByDescending(r => r.CreatedUtc).ThenByDescending(r => r.Id).FirstOrDefaultAsync(cancellation);
+            if (review is not { State: LeadReviewState.Reviewed } || review.RunId != scope.RunId)
+            {
+                continue;
+            }
+
+            IReadOnlyList<FindingOccurrence> occurrences;
+            if (role == AgentRole.LeadSoftwareEngineer)
+            {
+                var reports = review.Reports();
+                if (!await EfLeadReviewStore.CurrentAsync(context, review, role, reports, cancellation, source))
+                {
+                    continue;
+                }
+
+                occurrences = EngineeringIssueProjection.Lead(review.Id.Value, reports, current: true, latest: true);
+            }
+            else
+            {
+                var reports = review.QaReports();
+                if (!await EfLeadReviewStore.CurrentAsync(context, review, role, reports, cancellation, source))
+                {
+                    continue;
+                }
+
+                occurrences = EngineeringIssueProjection.Qa(review.Id.Value, reports, current: true, latest: true);
+            }
+
+            if (occurrences.Any(o => o.Finding.Id(scope.ProjectId.Value, scope.RunId, scope.SourceSha256, scope.PlanSha256) ==
+                proposal.Draft.IssueId && source.State.Files.Any(f => f.Path == o.Finding.Path && f.WorkItemId == scope.WorkItemId)))
+            {
+                return;
+            }
+        }
+
+        throw new DomainException(ErrorCode.InvalidInput);
+    }
+}

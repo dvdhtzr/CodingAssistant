@@ -1,12 +1,12 @@
 # Coordinated V2 / Agent Observatory roadmap
 
-Owner-approved sequence, 2026-12-06. Inspected integration baseline: `f0db0185d5d29b4dcf31b46da2fa1795d531e978` (PR #309). This is a navigation and status ledger, not a replacement for milestone definitions or security policy.
+Owner-approved sequence, 2026-12-06. Verified integration baseline: `fc2e8a40c0002596fe0d547fa1711d1b291c7cb7` (PR #311). This is a navigation and status ledger, not a replacement for milestone definitions or security policy.
 
 | Order | Deliverable | State / exit |
 |---|---|---|
 | 1 | Reconcile integration baseline | Complete for sequence and integration; V8 route audit carried into V8 |
 | 2 | AO3 Final Acceptance | Accepted and merged #310 at e6eaebbd; explicit owner-approved controlled replay alternative |
-| 3 | V8 | Active on feature/v8-autonomous-workflow; 30-route registration audit complete; complete collaboration, adaptive planning/root cause, bounded repair convergence and behavioral delivery evidence; behaviorally qualify all 30 routes |
+| 3 | V8 | Active on feature/v8-collaboration; #311 recovery regression merged; 30-route registration audit complete; complete collaboration, adaptive planning/root cause, bounded repair convergence and behavioral delivery evidence; behaviorally qualify all 30 routes |
 | 4 | AO4 | Genuine six-role coverage after stable V8 contracts |
 | 5 | AET scenario acceptance | All 20 original scenarios accounted for with evidence boundaries |
 | 6 | AO5 | Workflow Explorer per Observatory plan |
@@ -17,9 +17,9 @@ Owner-approved sequence, 2026-12-06. Inspected integration baseline: `f0db0185d5
 
 ## Baseline disposition
 
-V0–V6 complete per slice ledger. V7 formally disposed through #304; actual execution start and runtime source smoke remain blocked by execution promotion; verified delivery evidence remains blocked by V8 acceptance. V1 remains the product. V8 review/repair/recheck/work-plan/recovery changes integrated in #290–#300, #306 and #307, not full V8 acceptance. V9 product frontend remains pending; G0 Observatory foundations are separate.
+V0–V6 complete per slice ledger. V7 formally disposed through #304; actual execution start and runtime source smoke remain blocked by execution promotion; verified delivery evidence remains blocked by V8 acceptance. V1 remains the product. V8 review/repair/recheck/work-plan/recovery changes integrated in #290–#300, #306, #307 and #311, not full V8 acceptance. V9 product frontend remains pending; G0 Observatory foundations are separate.
 
-AO1 (#305) and AO2 (#308) integrated. AO3 qualification closeout has recorded native confirmation and historical Combined evidence in the Observatory ledger. Owner reports AO3_OPERATIONAL_ACCEPTANCE_PASS; original operational report is not available for this reconciliation, so no timings or exact local commit are inferred. PR #309 integration is verified at the baseline above. AO3 final acceptance is accepted by review with the explicit G2 performance evidence disposition (see #310 and G2 ADR). Do not repeat the qualification sweep or operational gate solely because of this handoff.
+AO1 (#305) and AO2 (#308) integrated. AO3 qualification closeout has recorded native confirmation and historical Combined evidence in the Observatory ledger. Owner reports AO3_OPERATIONAL_ACCEPTANCE_PASS; original operational report is not available for this reconciliation, so no timings or exact local commit are inferred. PR #309 integration was verified before #310 and #311. AO3 final acceptance is accepted by review with the explicit G2 performance evidence disposition (see #310 and G2 ADR). Do not repeat the qualification sweep or operational gate solely because of this handoff.
 
 ## AO3 final gate (closed by review and owner disposition)
 
@@ -36,3 +36,6 @@ All original exit criteria, authorization and execution restrictions survive thi
 
 
 V8 begins with the route/behavior audit and the existing four coherent deliverables: durable communications and delegated TL authority; bounded classification/root cause/adaptive planning; repair/recheck/convergence/recovery; truthful delivery evidence and behavioral acceptance. No new numbered milestones. Preserve local-only inference, Windows gates, V7 restricted routes, and no activation/cutover. Each subsequent PR needs separate merge authority.
+
+
+Current V8 work: the durable collaboration session and receipt-bound inbox/outbox implementation is in the feature branch, awaiting generated EF migration and Windows model-free regression. Session readback explicitly has DispatchEnabled=false: genuine decision-agent orchestration, upfront repair authorization, delegated classification, root cause/adaptive plan and convergence remain open. Do not treat persistence qualification as V8 acceptance.
