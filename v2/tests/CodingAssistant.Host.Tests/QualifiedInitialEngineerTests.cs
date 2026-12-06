@@ -11,8 +11,8 @@ using CodingAssistant.CodeAtlas;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Primitives;
-using CodingAssistant.Host.Configuration;
 using CodingAssistant.Host.Composition;
+using CodingAssistant.Host.Configuration;
 using CodingAssistant.Infrastructure;
 using CodingAssistant.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -145,22 +145,22 @@ public sealed class QualifiedInitialEngineerTests
 
     private static TestHost FixtureHost(bool streaming, bool native, bool workspace, FixtureTransport transport,
         bool evidence = true, string version = "0.99.0") => new()
-    {
-        ObservatoryEnabled = workspace,
-        QualificationServices = services =>
         {
-            services.AddInitialEngineerProtocolPersistence();
-            services.AddInitialEngineerNativeAtlas();
-            services.AddInitialEngineerProtocol();
-            services.AddSingleton(new OllamaEngineerRoundTransport(transport));
-            services.AddSingleton<ILocalOllamaVersion>(new FixtureVersion(version));
-            services.AddSingleton<IEngineerProtocolAdmission>(provider => new EngineerProtocolAdmission(
-                streaming, native, true, evidence && (streaming || native) ? [new EngineerProtocolQualification(Model,
+            ObservatoryEnabled = workspace,
+            QualificationServices = services =>
+            {
+                services.AddInitialEngineerProtocolPersistence();
+                services.AddInitialEngineerNativeAtlas();
+                services.AddInitialEngineerProtocol();
+                services.AddSingleton(new OllamaEngineerRoundTransport(transport));
+                services.AddSingleton<ILocalOllamaVersion>(new FixtureVersion(version));
+                services.AddSingleton<IEngineerProtocolAdmission>(provider => new EngineerProtocolAdmission(
+                    streaming, native, true, evidence && (streaming || native) ? [new EngineerProtocolQualification(Model,
                     Sha256Hex.Of("digest:" + Model).Value, "0.99.0", streaming, native,
                     EngineerProtocolQualification.CurrentContractRevision, Sha256Hex.Of("synthetic fixture only").Value)] : [],
-                provider.GetRequiredService<IModelCatalog>(), provider.GetRequiredService<ILocalOllamaVersion>()));
-        },
-    };
+                    provider.GetRequiredService<IModelCatalog>(), provider.GetRequiredService<ILocalOllamaVersion>()));
+            },
+        };
 
     private static async Task<(ProjectId Project, string RunId)> RunAsync(TestHost host)
     {
