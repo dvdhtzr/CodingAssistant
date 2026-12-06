@@ -298,7 +298,8 @@ public sealed class NativeEngineerLoopTests
             IReadOnlyList<EngineeringSourceFile> files, CancellationToken cancellation)
         {
             OnInspect?.Invoke(cancellation);
-            if (SlowMs > 0) Thread.Sleep(SlowMs);
+            if (SlowMs > 0)
+                Thread.Sleep(SlowMs);
             Calls++;
             Assert.Single(files);
             return new AtlasInspectionReply(new AtlasInspection(operation, Sha256Hex.Of("source").Value, 0),
