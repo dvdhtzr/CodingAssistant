@@ -1,5 +1,9 @@
 # CodingAssistant — current project handoff
 
+## Current integration and next gate — 2026-12-06
+
+Verified main baseline `f0db0185d5d29b4dcf31b46da2fa1795d531e978` (#309). Follow the [coordinated V2/Observatory roadmap](../v2/docs/COORDINATED_ROADMAP.md). V7 formally disposed (#304); V8 partially integrated; AO1/AO2 integrated; AO3 qualification closed and operational acceptance owner-reported complete. AO3 Final Acceptance accepted with explicit controlled replay evidence substitution; #310 integration authorized. Next active gate V8 autonomous engineering workflow completion. No model sweep repetition, production activation, execution promotion or AO4 advancement. Earlier entries below are historical checkpoints, not current branch status.
+
 ## V8 — independent repair recheck (committed 037e4c8; not yet merged)
 
 Gate-first recheck of a repair's original findings; verdicts returned, nothing closed. Synchronous by deliberate choice, not a durable job. Next: durable recheck job with persistence and owner disposition, pending owner approval of the plan. Full record: [v2 SLICES](../v2/docs/SLICES.md) section "V8 — independent repair recheck".

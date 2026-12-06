@@ -11,9 +11,9 @@ v2 lives in `v2/` on `main` (since 2026-12-02; started from `a42ea0b`). Design: 
 | V4 Delegation | Done; owner-host green (2026-12-02) | #259 | — | 301 tests; see "V4 summary"; 41 of 124 endpoints ported or replaced |
 | V5 Engineering & Code Atlas | Done; all four PRs owner-host green | V5a: #260; V5b-1: #261; V5b-2: #262; V5c: #263 | Code Atlas: 173 of 242 check sites unchanged, plus 30 import checks | Landed as four PRs; see "V5 plan" |
 | V6 Drafts & Previews | Done; both PRs merged, owner-host tests and V6b EF check green | V6a: #264; V6b: #265 | | 76 of 124 endpoints implemented or replaced |
-| V7 Execution | In progress: #266–#288 merged; all V7 routes mapped; integration/closeout pending | #266–#288 | | 10/19 fully complete, 9 staged. See dependency decision below. |
-| V8 Review, Repair, Collaboration | In progress: #290–#292 merged; findings and proposal workflow staged | #290–#292, #300 | | 17/30 routes staged, 13 not started; V7 remains open |
-| V9 Frontend | Not started | | | |
+| V7 Execution | Formal disposition complete; three explicit blocked routes remain | #266–#288, #304 | | See [V7 disposition](V7_CLOSEOUT_DISPOSITION.md). |
+| V8 Review, Repair, Collaboration | In progress; review, repair, recheck, work-plan and recovery integrated | #290–#300, #306–#307 | | Active following AO3 final acceptance; route-level acceptance audit pending; see [coordinated roadmap](COORDINATED_ROADMAP.md). |
+| V9 Frontend | Product scope pending; separate G0 Observatory foundation integrated | | | |
 | V10 Cutover | Not started | | | Owner authorization required |
 
 v1 smoke checks to port: Phase 2 acceptance 810, M2 control plane 443, Code Atlas 256 (total 1,509). Ported so far: Code Atlas 173 of its 242 `Check` call sites carried unchanged (V5a), plus the 30 import checks (V5c) re-expressed against the v2 API. The remaining 39 exercise QA tools, the v1 ledger's SQLite internals or v1-only APIs; V5b's tests cover the v2 ledger, and the QA checks move with V8.

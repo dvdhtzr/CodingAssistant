@@ -2,16 +2,16 @@
 
 Status: **approved as the single working sequence, 2026-12-03.** Work follows this order. Anything outside it waits until the step it depends on is done, unless the owner reorders it.
 
-Active step: **Step 2, close V7.** Step 1 closed 2026-12-03.
+Active gate: **Step 3 — V8 review, repair and autonomous collaboration**, following AO3 final acceptance with the owner-approved evidence disposition (2026-12-06). Steps 1 and 2 are closed by disposition. V8 starts after #310 integration. See [coordinated roadmap](COORDINATED_ROADMAP.md).
 
 Scope: finish the v2 port (V7 to V10) and the AET acceptance gates that sit alongside it. v1 remains the product until the V10 cutover, and cutover needs the owner's explicit authorization.
 
 ## Current state (last recorded counts)
 
-- Endpoint parity: 85 fully ported, 26 staged, 13 not started (`v2/docs/SLICES.md`). Recount `v2/docs/PARITY.md` at the start of step 2.
-- V7: 10 of 19 complete, 9 staged. Execution adapter and lifecycle pending.
-- V8: 17 of 30 routes staged, 13 not started (recounted 2026-12-03; the earlier figures were swapped). The independent repair recheck (`037e4c8`) and AET-4 disposition are already on `main`.
-- V9: not started, scope undefined.
+- Endpoint parity: V7 disposition records 91 Ported/Replaced, 3 Staged and 30 V8 rows requiring reconciliation. These are historical classifications, not a current implementation count. Audit V8 rows against routes, contracts and evidence before reclassification.
+- V7: formal disposition closed via PR #304; three restricted routes remain blocked by execution promotion or V8 delivery evidence. See [disposition](V7_CLOSEOUT_DISPOSITION.md).
+- V8: substantial review, repair, recheck, disposition, work-plan and recovery code integrated through #290–#300, #306 and #307. Full route/behavioral acceptance remains open; historical counts are not current.
+- V9: product frontend not started, scope undefined; separately authorized Observatory frontend foundation is not V9 acceptance.
 - V10: not started, owner authorization required.
 - AET acceptance: scenarios 2, 7, 8, 9 and 12 have model-free evidence. Live-model runs are AET-11 owner-host gates.
 
@@ -25,7 +25,9 @@ Scope: finish the v2 port (V7 to V10) and the AET acceptance gates that sit alon
 - **Closed:** PR #300 merged by owner authorization at `7eac7d5`; `main`'s tree is identical to the branch tree the owner verified locally (format, build, full v2 suite, EF no pending changes). Review fixes and deferred gaps are recorded in `SLICES.md`.
 - **Estimate:** 1 session.
 
-### Step 2. Close V7 (execution)
+### Step 2. Close V7 (execution; formal disposition closed via #304)
+
+Historical work items below are retained for provenance. The three explicit blocked routes are tracked in the V7 disposition; do not reopen V7 or lift the gate implicitly.
 - Finish the 9 staged routes: execution adapter and lifecycle.
 - Evaluator, delivery and platform containment as specified in the V7d roadmap.
 - Owner-host Windows compatibility and negative qualification (V7d-4e).
@@ -35,8 +37,8 @@ Scope: finish the v2 port (V7 to V10) and the AET acceptance gates that sit alon
 - **Estimate:** 4–6 sessions, plus owner-host time.
 
 ### Step 3. Close V8 (review, repair, collaboration)
-- Port the remaining 17 staged and 13 not-started routes.
-- Fix the repair-recovery gaps carried from the step 1 review (see `SLICES.md`, "AET-6 scenarios 7 and 9"): `UnableToDetermine` counted as resolved, new child-review findings ignored, failed or interrupted cycles never escalating, unchecked `NarrowScope` paths, and recovery failures inside review and recheck jobs.
+- Reconcile the 30 V8 route rows against the current implementation and complete remaining contracts.
+- Fix the repair-recovery gaps carried from the step 1 review (see `SLICES.md`, "AET-6 scenarios 7 and 9"): `UnableToDetermine` counted as resolved, new child-review findings ignored, failed or interrupted cycles never escalating, unchecked `NarrowScope` paths (addressed by #306), and recovery failures inside review and recheck jobs (addressed by #307); verify rather than reimplement the latter two.
 - Deliver collaboration, delegated Technical Lead classification, adaptive work plan, root-cause investigation and convergence to the scope the owner confirms in this step. Where a route belongs to AET milestone work rather than the v2 port, record that decision in `V2_COMPLETION_PLAN.md` and `DEVELOPMENT_PLAN_V2.md`.
 - **Exit:** every V8 route is complete or deferred by owner decision; V8 owner-host validation is green.
 - **Estimate:** 6–10 sessions.
@@ -72,8 +74,8 @@ Scope: finish the v2 port (V7 to V10) and the AET acceptance gates that sit alon
 
 ## Rules for this plan
 
-- One step is active at a time. Work outside the active step waits.
-- Each step is test-first, with owner checkpoints as in `CLAUDE.md`.
+- One coordinated gate is active at a time. Follow the owner-approved [coordinated roadmap](COORDINATED_ROADMAP.md); original exit requirements remain binding.
+- Each step is test-first, with owner checkpoints as in `AGENTS.md`.
 - A step closes only with its exit condition met and recorded in `SLICES.md`.
 - Nothing merges to `main` or cuts over without the owner's explicit authorization.
 
@@ -82,4 +84,4 @@ Scope: finish the v2 port (V7 to V10) and the AET acceptance gates that sit alon
 1. ~~Authorize the merge in step 1.~~ Granted 2026-12-03 (#300).
 2. Confirm the scope of V8 in step 3, including which routes are AET milestone work.
 3. Define the V9 frontend scope in step 5.
-4. Confirm when owner-host time is available for steps 2 and 6.
+4. Owner-host time for remaining execution-promotion and AET-11 gates.
