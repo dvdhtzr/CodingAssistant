@@ -1,0 +1,72 @@
+using System.Text.Json;
+using CodingAssistant.Application.Collaboration;
+using CodingAssistant.Domain;
+using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Collaboration;
+using CodingAssistant.Domain.Inference;
+using CodingAssistant.Domain.Jobs;
+using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Domain.Review;
+using Microsoft.EntityFrameworkCore;
+
+namespace CodingAssistant.Infrastructure.Persistence;
+
+internal static class DelegatedReviewEvidence
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    // Historical manual payloads deserialize with a null origin and keep their original canonical digest.
+    internal static LeadReviewBinding ReadReviewBinding(Job job, AgentRole role)
+    {
+        var binding = JsonSerializer.Deserialize<LeadReviewBinding>(job.PayloadJson, Json)
+            ?? throw new DomainException(ErrorCode.SourceChanged);
+        if (binding.Digest(role) != job.BindingSha256 ||
+            (binding.DelegatedOrigin is { } origin && (origin.Reviewer != role ||
+                origin.Source.ProjectId != job.ProjectId || origin.Source.RunId != binding.RunId ||
+                origin.Source.SourceSha256 != binding.SourceSha256 || origin.Source.PlanSha256 != binding.PlanSha256 ||
+                origin.Source.LineageSha256 != binding.LineageSha256)))
+        {
+            throw new DomainException(ErrorCode.SourceChanged);
+        }
+
+        return binding;
+    }
+
+    internal static async Task<DelegatedReviewOrigin> CaptureAsync(AppDbContext db, ProjectId project,
+        string sessionId, JobId decisionId, CancellationToken cancellation)
+    {
+        var session = await EfCollaborationStore.FindAsync(db, project, sessionId, cancellation);
+        var job = await db.Jobs.SingleOrDefaultAsync(j => j.ProjectId == project && j.Id == decisionId &&
+            j.Kind == CollaborationDecisionService.JobKind, cancellation) ?? throw new DomainException(ErrorCode.NotFound);
+        if (job.State is not (JobState.Running or JobState.Succeeded) || job.Attempt != 1 || job.MaxAttempts != 1)
+        {
+            throw new DomainException(ErrorCode.InvalidState);
+        }
+
+        var decision = EfCollaborationDecisionStore.ReadBinding(job, project);
+        if (decision.SessionId != session.Id || decision.SessionRevision != session.Revision ||
+            decision.SessionBindingSha256 != session.BindingSha256)
+        {
+            throw new DomainException(ErrorCode.SourceChanged);
+        }
+
+        var row = await db.AgentCommunications.SingleOrDefaultAsync(r => r.ProjectId == project &&
+            r.SessionId == session.Id && r.MessageId == decision.Context.MessageId, cancellation)
+            ?? throw new DomainException(ErrorCode.NotFound);
+        var receipt = row.Receipt();
+        var reference = CommunicationSubmission.ReferenceFor(session.Id, session.Revision, decision.Context);
+        if (receipt.Proposal.Context != decision.Context || row.CreatedUtc < job.CreatedUtc ||
+            !await db.InferenceLeases.AnyAsync(l => l.ProjectId == project && l.Id == row.LeaseId &&
+                l.Role == AgentRole.TechnicalLead && l.ReferenceId == reference && l.State == InferenceLeaseState.ResponseAccepted &&
+                l.Model == decision.Model && l.ModelDigest == decision.ModelDigest &&
+                l.SourceSha256 == decision.Context.SourceSha256 && l.ResponseSha256 != null &&
+                l.StartedUtc >= job.CreatedUtc, cancellation))
+        {
+            throw new DomainException(ErrorCode.InferenceLeaseInterrupted);
+        }
+
+        var current = await EfCollaborationStore.CaptureAsync(db, project, session.RunId, cancellation);
+        var delegation = await EfDelegationStore.LoadAsync(db, project, cancellation);
+        return DelegatedReviewDispatch.Capture(session, current, delegation, decisionId.Value, receipt);
+    }
+}

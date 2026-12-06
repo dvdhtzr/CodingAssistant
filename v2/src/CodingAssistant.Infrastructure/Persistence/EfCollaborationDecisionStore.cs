@@ -182,7 +182,7 @@ internal sealed class EfCollaborationDecisionStore(IDbContextFactory<AppDbContex
         return rows.Select(row => new Entry(row, ReadBinding(row, project))).ToArray();
     }
 
-    private static CollaborationDecisionBinding ReadBinding(Job job, ProjectId project)
+    internal static CollaborationDecisionBinding ReadBinding(Job job, ProjectId project)
     {
         if (Sha256Hex.Of(job.PayloadJson).Value != job.BindingSha256)
         {

@@ -27,24 +27,31 @@ internal sealed class EfLeadReviewStore(IDbContextFactory<AppDbContext> contexts
                 throw new DomainException(ErrorCode.SourceChanged);
             }
 
-            if (await context.LeadReviews.AnyAsync(r => r.ProjectId == projectId && r.State == LeadReviewState.Running, cancellation))
-            {
-                throw new DomainException(ErrorCode.BuildBusy);
-            }
-
-            var job = Job.Create(SourceReviewRoles.JobKind(role), projectId,
-                JsonSerializer.Serialize(binding, new JsonSerializerOptions(JsonSerializerDefaults.Web)),
-                Sha256Hex.Parse(binding.Digest(role)), 1, now);
-            var review = LeadReviewRun.Admit(job, binding, now, role);
-            context.Jobs.Add(job);
-            context.LeadReviews.Add(review);
-            context.ActivityEvents.Add(ActivityEvent.Create(projectId, "JobQueued", now,
-                new ActivityDetails(ReferenceType: "Job", ReferenceId: job.Id.Value,
-                    PayloadJson: JsonSerializer.Serialize(new { kind = job.Kind, attempt = job.Attempt }))));
-            Activity(context, review, role, "ReviewAdmitted", now);
+            var review = await AddReviewAsync(context, projectId, binding, role, now, cancellation);
             await context.SaveChangesAsync(cancellation);
             return review;
         }, cancellation);
+
+    internal static async Task<LeadReviewRun> AddReviewAsync(AppDbContext context, ProjectId projectId,
+        LeadReviewBinding binding, AgentRole role, DateTimeOffset now, CancellationToken cancellation)
+    {
+        if (await context.LeadReviews.AnyAsync(r => r.ProjectId == projectId && r.State == LeadReviewState.Running, cancellation))
+        {
+            throw new DomainException(ErrorCode.BuildBusy);
+        }
+
+        var job = Job.Create(SourceReviewRoles.JobKind(role), projectId,
+            JsonSerializer.Serialize(binding, new JsonSerializerOptions(JsonSerializerDefaults.Web)),
+            Sha256Hex.Parse(binding.Digest(role)), 1, now);
+        var review = LeadReviewRun.Admit(job, binding, now, role);
+        context.Jobs.Add(job);
+        context.LeadReviews.Add(review);
+        context.ActivityEvents.Add(ActivityEvent.Create(projectId, "JobQueued", now,
+            new ActivityDetails(ReferenceType: "Job", ReferenceId: job.Id.Value,
+                PayloadJson: JsonSerializer.Serialize(new { kind = job.Kind, attempt = job.Attempt }))));
+        Activity(context, review, role, "ReviewAdmitted", now);
+        return review;
+    }
 
     public Task<LeadReviewView?> LatestAsync(ProjectId projectId, CancellationToken cancellation) =>
         LatestCoreAsync(projectId, AgentRole.LeadSoftwareEngineer, LeadViewAsync, cancellation);
@@ -192,7 +199,7 @@ internal sealed class EfLeadReviewStore(IDbContextFactory<AppDbContext> contexts
         return source;
     }
 
-    private static LeadReviewBinding Binding(VerificationSource source, string model, string digest) =>
+    internal static LeadReviewBinding Binding(VerificationSource source, string model, string digest) =>
         new(source.State.Run.Id, source.State.Run.PlanSha256, source.State.Run.SpecificationSha256,
             source.State.Run.ArchitectureSha256, source.State.SourceFingerprint(), source.LineageSha256!, model, digest);
 
@@ -207,7 +214,15 @@ internal sealed class EfLeadReviewStore(IDbContextFactory<AppDbContext> contexts
         }
 
         var source = await CaptureAsync(context, review.ProjectId, review.RunId, cancellation);
-        if (!review.Matches(Binding(source, review.Model, review.ModelDigest), role))
+        var persisted = DelegatedReviewEvidence.ReadReviewBinding(job, role);
+        if (persisted.DelegatedOrigin is { } origin &&
+            await DelegatedReviewEvidence.CaptureAsync(context, review.ProjectId, origin.SessionId,
+                JobId.Parse(origin.DecisionJobId), cancellation) != origin)
+        {
+            throw new DomainException(ErrorCode.SourceChanged);
+        }
+
+        if (!review.Matches(Binding(source, review.Model, review.ModelDigest) with { DelegatedOrigin = persisted.DelegatedOrigin }, role))
         {
             throw new DomainException(ErrorCode.SourceChanged);
         }
@@ -266,7 +281,8 @@ internal sealed class EfLeadReviewStore(IDbContextFactory<AppDbContext> contexts
             }
 
             var job = await context.Jobs.SingleAsync(j => j.Id == review.Id && j.ProjectId == review.ProjectId, cancellation);
-            var current = review.Matches(Binding(source, review.Model, review.ModelDigest), role) &&
+            var persisted = DelegatedReviewEvidence.ReadReviewBinding(job, role);
+            var current = review.Matches(Binding(source, review.Model, review.ModelDigest) with { DelegatedOrigin = persisted.DelegatedOrigin }, role) &&
                 job.Kind == SourceReviewRoles.JobKind(role) && job.BindingSha256 == review.BindingSha256;
             if (current && review.State == LeadReviewState.Reviewed)
             {

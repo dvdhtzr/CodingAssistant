@@ -95,7 +95,7 @@ public sealed class CollaborationDecisionService(ICollaborationDecisionStore sto
 
 public sealed class CollaborationDecisionHandler(ICollaborationDecisionStore store, ITechnicalLeadCommunication agent,
     IAgentCommunicationStore communications, RoleModelService models, IModelCatalog catalog, IActivityNotifier notifier,
-    ILogger<CollaborationDecisionHandler> logger) : IJobHandler
+    ILogger<CollaborationDecisionHandler> logger, Lazy<DelegatedReviewService> dispatch) : IJobHandler
 {
     public string Kind => CollaborationDecisionService.JobKind;
 
@@ -120,7 +120,8 @@ public sealed class CollaborationDecisionHandler(ICollaborationDecisionStore sto
         }, cancellation);
         cancellation.ThrowIfCancellationRequested();
         await RequireModelAsync(request, cancellation);
-        await communications.PublishDecisionAsync(job, submission, cancellation);
+        var receipt = await communications.PublishDecisionAsync(job, submission, cancellation);
+        await dispatch.Value.DispatchAfterDecisionAsync(job, receipt, cancellation);
         // The committed receipt is authoritative even if the host crashes before marking the job succeeded.
         try
         {
