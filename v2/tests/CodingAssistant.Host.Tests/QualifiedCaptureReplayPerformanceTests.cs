@@ -94,7 +94,7 @@ public sealed class QualifiedCaptureReplayPerformanceTests
             Assert.Equal(0, acquired.NativeCalls);
             Assert.True(acquired.State is "Generated" or "Failed");
             Assert.True(acquired.State == "Generated" || acquired.ModelRejected);
-            Assert.True(acquired.ProviderMs > 0);
+            Assert.True(acquired.ProviderMs > 0 && acquired.ProviderExcludingLoadMs > 0);
             facts["stage"] = "WarmReplay";
             Match(acquired, await RunAsync(catalog, commit, transcript, false, false, token), false);
             Match(acquired, await RunAsync(catalog, commit, transcript, false, true, token), true);
@@ -113,7 +113,7 @@ public sealed class QualifiedCaptureReplayPerformanceTests
             var enabled = on.Select(s => s.WallMs).Order().ElementAt(2);
             var added = enabled - baseline;
             // This is a modeled end-to-end percentage, NOT a measured paired live elapsed percentage.
-            var estimatedPercent = 100 * added / (baseline + acquired.ProviderMs);
+            var estimatedPercent = 100 * added / (baseline + acquired.ProviderExcludingLoadMs);
             facts["operationalMedianMs"] = baseline;
             facts["fullProtocolMedianMs"] = enabled;
             facts["addedReplayMs"] = added;
@@ -145,6 +145,7 @@ public sealed class QualifiedCaptureReplayPerformanceTests
         Assert.Equal(acquired.Rejections, replay.Rejections);
         Assert.Equal(0, replay.NativeCalls);
         Assert.Equal(acquired.ProviderMs, replay.ProviderMs);
+        Assert.Equal(acquired.ProviderExcludingLoadMs, replay.ProviderExcludingLoadMs);
         Assert.Equal(full ? acquired.Captures : 0, replay.Captures);
         Assert.Equal(full ? acquired.VisibleAnswers : 0, replay.VisibleAnswers);
     }
@@ -249,6 +250,8 @@ public sealed class QualifiedCaptureReplayPerformanceTests
             Assert.True(p.GetProperty("wire").GetProperty("streaming").GetBoolean());
         });
         var providerMs = providers.Sum(p => p.GetProperty("completion").GetProperty("totalDuration").GetInt64() / 1_000_000.0);
+        var loadMs = providers.Sum(p => p.GetProperty("completion").GetProperty("loadDuration").GetInt64() / 1_000_000.0);
+        Assert.InRange(loadMs, 0, providerMs);
         var rejected = observations.Any(e => e.GetProperty("stage").GetString() == "InvocationStopped" &&
             e.GetProperty("decision").GetProperty("code").GetString() == "MODEL_OUTPUT_REJECTED");
         var captures = await db.ObservatoryCaptures.AsNoTracking().Where(c => c.ProjectId == project).ToListAsync(token);
@@ -271,12 +274,12 @@ public sealed class QualifiedCaptureReplayPerformanceTests
         }
         Assert.Equal(Digest, await catalog.DigestAsync(Model, token));
         Assert.Equal(Version, await catalog.ReadAsync(token));
-        return new Sample(elapsed, providerMs, run.Status.ToString(), rejected, providers.Length, writes.Count, proofs,
+        return new Sample(elapsed, providerMs, providerMs - loadMs, run.Status.ToString(), rejected, providers.Length, writes.Count, proofs,
             writes.LastOrDefault()?.AfterSourceSha256, events.Count(e => e.Kind == "EngineerOutputRejected"),
             events.Count(e => e.Kind == EngineeringRunState.NativeAtlasCompleted), captures.Count, visibleAnswers);
     }
 
-    private sealed record Sample(double WallMs, double ProviderMs, string State, bool ModelRejected, int Rounds,
+    private sealed record Sample(double WallMs, double ProviderMs, double ProviderExcludingLoadMs, string State, bool ModelRejected, int Rounds,
         int Writes, int Proofs, string? SourceFingerprint, int Rejections, int NativeCalls, int Captures, int VisibleAnswers);
 
     private sealed record RecordedRound(string RequestFingerprint, byte[] Wire);
