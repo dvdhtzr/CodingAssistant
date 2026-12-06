@@ -1,0 +1,158 @@
+using System.Text.Json;
+using CodingAssistant.Application.Review;
+using CodingAssistant.Domain;
+using CodingAssistant.Domain.Activity;
+using CodingAssistant.Domain.Collaboration;
+using CodingAssistant.Domain.Jobs;
+using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Domain.Review;
+using Microsoft.EntityFrameworkCore;
+
+namespace CodingAssistant.Infrastructure.Persistence;
+
+/// <summary>Exact-child coordination only. The transaction must be owned by the caller.</summary>
+internal static class LineageCoordinationEpochStore
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    internal static async Task<bool> HandoffAfterRecheckAsync(AppDbContext db, ProjectId project, JobId recheckId,
+        string? bindingSha256, DateTimeOffset now, CancellationToken cancellation)
+    {
+        var recheck = await db.RepairRechecks.SingleOrDefaultAsync(r => r.ProjectId == project && r.Id == recheckId, cancellation)
+            ?? throw new DomainException(ErrorCode.NotFound);
+        var job = await db.Jobs.SingleOrDefaultAsync(j => j.ProjectId == project && j.Id == recheckId, cancellation)
+            ?? throw new DomainException(ErrorCode.NotFound);
+        if (job.Kind != RepairRecheckHandler.JobKind || job.State != JobState.Succeeded ||
+            job.BindingSha256 != bindingSha256 || recheck.BindingSha256 != bindingSha256 ||
+            Sha256Hex.Of(job.PayloadJson).Value != bindingSha256)
+        {
+            throw new DomainException(ErrorCode.SourceChanged);
+        }
+
+        var cycleJob = await db.Jobs.SingleOrDefaultAsync(j => j.ProjectId == project && j.Id == recheck.CycleId &&
+            j.Kind == RepairCycleHandler.JobKind, cancellation) ?? throw new DomainException(ErrorCode.NotFound);
+        var cycleBinding = JsonSerializer.Deserialize<RepairCycleJob>(cycleJob.PayloadJson, Json)?.Binding
+            ?? throw new DomainException(ErrorCode.SourceChanged);
+        if (cycleBinding.DelegatedOrigin is not { Lineage: not null } origin)
+        {
+            return false;
+        }
+
+        var authority = await EfLineageRepairStore.FindAsync(db, project, origin.GrantId, cancellation);
+        authority.RequireConsumed(cycleJob.Id.Value, cycleBinding);
+        var cycles = await LineageRepairEvidence.ReadCyclesAsync(db, authority, cancellation);
+        var approval = authority.Approval();
+        var convergence = LineageConvergence.Evaluate(approval.Scope, approval.Scope.Digest(), approval.InitialConcerns, cycles);
+        var last = cycles.LastOrDefault() ?? throw new DomainException(ErrorCode.SourceChanged);
+        if (last.JobId != cycleJob.Id.Value || last.RecheckJobId != recheckId.Value || last.RecheckBindingSha256 != bindingSha256)
+        {
+            throw new DomainException(ErrorCode.SourceChanged);
+        }
+
+        var existing = await db.LineageCoordinationEpochs.SingleOrDefaultAsync(e =>
+            e.AuthorizationId == authority.Id && e.Admission == last.Admission, cancellation);
+        if (existing is not null)
+        {
+            _ = await RequireCurrentAsync(db, authority, existing, last, convergence, cancellation);
+            return false;
+        }
+
+        if (convergence.State != "Ready" || convergence.RemainingAdmissions < 1)
+        {
+            return false;
+        }
+
+        // The existing admission gate still supports only the first repair; do not skip that gate or
+        // silently infer subsequent authority from a static recheck.
+        await LineageRepairEvidence.RequireRootAsync(db, authority, cancellation);
+        var previous = await EfCollaborationStore.FindAsync(db, project, authority.RootSessionId, cancellation);
+        var childBinding = await EfCollaborationStore.CaptureAsync(db, project, convergence.Current.RunId, cancellation);
+        if (await db.CollaborationSessions.CountAsync(s => s.ProjectId == project, cancellation) >= 200)
+        {
+            throw new DomainException(ErrorCode.ProjectSizeLimit);
+        }
+
+        var receipt = LineageCoordinationHandoff.Capture(authority, previous, HexId.New(), childBinding, last, convergence);
+        var child = previous.Continue(receipt, now <= previous.CreatedUtc ? previous.CreatedUtc.AddTicks(1) : now);
+        // Release the project's unique active-session index before inserting its successor, but commit both
+        // writes (and the receipt) in the same transaction. A failed insertion rolls back the retirement.
+        Record(db, previous, "CollaborationStopped", receipt.Digest(), child.CreatedUtc);
+        await db.SaveChangesAsync(cancellation);
+        db.CollaborationSessions.Add(child);
+        db.LineageCoordinationEpochs.Add(LineageCoordinationEpoch.Create(authority, receipt, child.CreatedUtc));
+        Record(db, child, "CollaborationStarted", receipt.Digest(), child.CreatedUtc);
+        await db.SaveChangesAsync(cancellation);
+        return true;
+    }
+
+    internal static async Task<LineageCoordinationHandoff?> ReadCurrentAsync(AppDbContext db,
+        LineageRepairAuthorization authority, LineageConvergenceDecision convergence, CancellationToken cancellation)
+    {
+        var rows = await db.LineageCoordinationEpochs.Where(e => e.AuthorizationId == authority.Id)
+            .OrderByDescending(e => e.Admission).Take(2).ToListAsync(cancellation);
+        if (rows.Count == 0)
+        {
+            return null;
+        }
+
+        // Only one transition is possible while the first-admission gate remains closed to further repairs.
+        if (rows.Count != 1)
+        {
+            throw new DomainException(ErrorCode.SourceChanged);
+        }
+
+        var cycles = await LineageRepairEvidence.ReadCyclesAsync(db, authority, cancellation);
+        var last = cycles.LastOrDefault() ?? throw new DomainException(ErrorCode.SourceChanged);
+        return await RequireCurrentAsync(db, authority, rows[0], last, convergence, cancellation);
+    }
+
+    private static async Task<LineageCoordinationHandoff> RequireCurrentAsync(AppDbContext db,
+        LineageRepairAuthorization authority, LineageCoordinationEpoch row, LineageCycleEvidence last,
+        LineageConvergenceDecision convergence, CancellationToken cancellation)
+    {
+        if (row.ProjectId != authority.ProjectId || row.AuthorizationId != authority.Id || row.Admission != last.Admission)
+        {
+            throw new DomainException(ErrorCode.SourceChanged);
+        }
+
+        var receipt = row.Receipt();
+        await LineageRepairEvidence.RequireHistoricalRootAsync(db, authority, receipt, cancellation);
+        var previous = await EfCollaborationStore.FindAsync(db, authority.ProjectId, receipt.PreviousSessionId, cancellation);
+        var child = await EfCollaborationStore.FindAsync(db, authority.ProjectId, receipt.ChildSessionId, cancellation);
+        child.RequireAwaitingDecision(1);
+        var current = await EfCollaborationStore.CaptureAsync(db, authority.ProjectId, child.RunId, cancellation);
+        child.RequireCurrent(current);
+        var reconstructed = LineageCoordinationHandoff.Reconstruct(authority, previous, child.Id, current, last, convergence);
+        if (reconstructed != receipt || child.CreatedUtc != row.CreatedUtc)
+        {
+            throw new DomainException(ErrorCode.SourceChanged);
+        }
+
+        return receipt;
+    }
+
+    internal static async Task InterruptChildAsync(AppDbContext db, ProjectId project, string? authorityId,
+        string? previousSessionId, DateTimeOffset now, CancellationToken cancellation)
+    {
+        var epochs = db.LineageCoordinationEpochs.Where(e => e.ProjectId == project);
+        epochs = authorityId is not null
+            ? epochs.Where(e => e.AuthorizationId == authorityId)
+            : epochs.Where(e => e.PreviousSessionId == previousSessionId);
+        var children = await epochs.Select(e => e.ChildSessionId).ToListAsync(cancellation);
+        foreach (var childId in children)
+        {
+            var child = await EfCollaborationStore.FindAsync(db, project, childId, cancellation);
+            if (child.State == CollaborationSessionState.AwaitingDecision)
+            {
+                child.Interrupt(now);
+                Record(db, child, "CollaborationStopped", null, now);
+            }
+        }
+    }
+
+    private static void Record(AppDbContext db, CollaborationSession session, string kind, string? receiptSha256,
+        DateTimeOffset now) => db.ActivityEvents.Add(ActivityEvent.Create(session.ProjectId, kind, now,
+        new ActivityDetails(ActivityActor.Host, ReferenceType: "CollaborationSession", ReferenceId: session.Id,
+            ReferenceSequence: session.Revision, SourceSha256: session.SourceSha256,
+            PayloadJson: JsonSerializer.Serialize(new { state = session.State.ToString(), dispatchEnabled = false, receiptSha256 }))));
+}
