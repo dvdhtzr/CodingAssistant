@@ -193,10 +193,11 @@ public sealed partial class QualifiedInitialEngineerTests
     }
 
     private static TestHost FixtureHost(bool streaming, bool native, bool workspace, FixtureTransport transport,
-        bool evidence = true, string version = "0.99.0", bool protectedCapture = false) => new()
+        bool evidence = true, string version = "0.99.0", bool protectedCapture = false, bool normalLogging = false) => new()
         {
             ObservatoryEnabled = workspace,
             ProtectedCaptureEnabled = protectedCapture,
+            QualificationNormalLogging = normalLogging,
             QualificationServices = services =>
             {
                 services.AddInitialEngineerProtocolPersistence();
@@ -234,7 +235,7 @@ public sealed partial class QualifiedInitialEngineerTests
         {
             using var transport = new FixtureTransport(true, Answer(ScriptedChat.Implementation),
                 NativeTool, Answer("private-canary invalid response"), Answer(ScriptedChat.AppReply));
-            using var host = FixtureHost(true, true, enabled, transport);
+            using var host = FixtureHost(true, true, enabled, transport, normalLogging: true);
             host.Chat.PlanReply = ScriptedChat.TwoTaskPlan;
             long started = 0;
             var (project, runId) = await RunAsync(host, _ =>
@@ -295,6 +296,7 @@ public sealed partial class QualifiedInitialEngineerTests
         {
             passed,
             classification = "AO3_MODEL_FREE_COMBINED_PAIRED_OPERATIONAL",
+            logging = "NORMAL_HOST_INFORMATION_NO_TEST_TRACE_CAPTURE",
             pairs = 5,
             roundsPerRun = 4,
             setupExcluded = true,
