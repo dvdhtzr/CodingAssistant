@@ -10,6 +10,7 @@ public enum CollaborationSessionState
     AwaitingDecision,
     Interrupted,
     Cancelled,
+    Continued,
 }
 
 /// <summary>Immutable, exact-source coordination scope. This is not repair or runtime authority.</summary>
@@ -78,7 +79,31 @@ public sealed class CollaborationSession
             throw new DomainException(ErrorCode.ApprovalMismatch);
         }
 
-        return new CollaborationSession
+        return Create(requestId, binding, now);
+    }
+
+    /// <summary>Retire the exact epoch and create its child only from store-reconstructed lineage evidence.</summary>
+    public CollaborationSession Continue(LineageCoordinationHandoff handoff, DateTimeOffset now)
+    {
+        RequireAwaitingDecision(handoff.PreviousSessionRevision);
+        RequireCurrent(handoff.Parent);
+        if (Id != handoff.PreviousSessionId || !HexId.IsValid(handoff.ChildSessionId) ||
+            handoff.ChildSessionId == Id || handoff.Child.ProjectId != ProjectId ||
+            handoff.Child.RunId == RunId || handoff.Child.PlanSha256 != PlanSha256 ||
+            handoff.Child.PolicyRevision != PolicyRevision || handoff.Child.PolicySha256 != PolicySha256 ||
+            !Sha256Hex.IsValid(handoff.Child.SourceSha256) || !Sha256Hex.IsValid(handoff.Child.LineageSha256) ||
+            handoff.Child.LineageSha256 == LineageSha256 || now < UpdatedUtc)
+        {
+            throw new DomainException(ErrorCode.SourceChanged);
+        }
+
+        var child = Create(handoff.ChildSessionId, handoff.Child, now);
+        Move(CollaborationSessionState.Continued, now);
+        return child;
+    }
+
+    private static CollaborationSession Create(string requestId, CollaborationBinding binding, DateTimeOffset now) =>
+        new()
         {
             Id = requestId,
             ProjectId = binding.ProjectId,
@@ -88,13 +113,12 @@ public sealed class CollaborationSession
             LineageSha256 = binding.LineageSha256,
             PolicyRevision = binding.PolicyRevision,
             PolicySha256 = binding.PolicySha256,
-            BindingSha256 = hash!,
+            BindingSha256 = binding.Digest(),
             Revision = 1,
             State = CollaborationSessionState.AwaitingDecision,
             CreatedUtc = now,
             UpdatedUtc = now,
         };
-    }
 
     public void RequireCurrent(CollaborationBinding current)
     {
