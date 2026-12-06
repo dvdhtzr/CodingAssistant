@@ -5,6 +5,7 @@ using System.Text.Json;
 using CodingAssistant.Agents;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Inference;
+using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain.Observatory;
 using CodingAssistant.Domain.Primitives;

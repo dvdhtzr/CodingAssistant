@@ -109,7 +109,7 @@ public sealed class NativeEngineerLoopTests
         using var fixture = new Fixture(true, Answer(Valid));
         fixture.Handler.BeforeReply = () => cts.Cancel();
         await Assert.ThrowsAsync<OperationCanceledException>(() => fixture.RunAsync(cancellation: cts.Token));
-        Assert.Empty(fixture.Leases.Finished.Where(pair => pair.Lease.State == InferenceLeaseState.ResponseAccepted));
+        Assert.DoesNotContain(fixture.Leases.Finished, pair => pair.Lease.State == InferenceLeaseState.ResponseAccepted);
     }
 
     [Fact]
