@@ -1,3 +1,4 @@
+using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Collaboration;
 using CodingAssistant.Domain.Primitives;
@@ -12,6 +13,9 @@ namespace CodingAssistant.Application.Collaboration;
 public interface IAgentCommunicationStore
 {
     Task<CommunicationReceipt> PublishAsync(CommunicationSubmission submission, CancellationToken cancellation);
+
+    /// <summary>Atomically rechecks the running decision job, its current evidence and pinned lease before publication.</summary>
+    Task<CommunicationReceipt> PublishDecisionAsync(JobContext job, CommunicationSubmission submission, CancellationToken cancellation);
 
     /// <summary>Read-only, project-scoped ordered cursor, at most 200 messages. No cross-project lookup.</summary>
     Task<IReadOnlyList<CommunicationReceipt>> ListAsync(ProjectId project, long after, AgentRole? role, string direction, CancellationToken cancellation);

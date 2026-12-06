@@ -19,6 +19,8 @@ public sealed record CollaborationView(string Id, int Revision, string State, Co
     bool Current, DateTimeOffset CreatedUtc, DateTimeOffset UpdatedUtc)
 {
     public bool DispatchEnabled => false;
+    // Explicit owner-triggered Technical Lead decision jobs are available; downstream automatic dispatch is not.
+    public bool DecisionJobsSupported => true;
     public bool RepairAuthorized => false;
     public bool ExecutionEnabled => false;
     public bool Verified => false;
@@ -35,7 +37,7 @@ public interface ICollaborationStore
     Task RecoverAsync(CancellationToken cancellation);
 }
 
-public sealed class CollaborationService(ICollaborationStore store, IActivityNotifier notifier, ILogger<CollaborationService> logger)
+public sealed class CollaborationService(ICollaborationStore store, IActivityNotifier notifier, ILogger<CollaborationService> logger, CollaborationDecisionService decisions)
 {
     public Task<CollaborationPreview> PreviewAsync(ProjectId project, string runId, CancellationToken cancellation) =>
         store.PreviewAsync(project, HexId.Require(runId), cancellation);
@@ -49,8 +51,12 @@ public sealed class CollaborationService(ICollaborationStore store, IActivityNot
     public async Task<CollaborationView> AdmitAsync(ProjectId project, StartCollaborationRequest request, CancellationToken cancellation) =>
         await NotifyAsync(project, await store.AdmitAsync(project, request, cancellation));
 
-    public async Task<CollaborationView> CancelAsync(ProjectId project, string id, ChangeCollaborationRequest request, CancellationToken cancellation) =>
-        await NotifyAsync(project, await store.CancelAsync(project, HexId.Require(id), request, cancellation));
+    public async Task<CollaborationView> CancelAsync(ProjectId project, string id, ChangeCollaborationRequest request, CancellationToken cancellation)
+    {
+        var view = await store.CancelAsync(project, HexId.Require(id), request, cancellation);
+        await decisions.StopPendingAsync(project, view.Id);
+        return await NotifyAsync(project, view);
+    }
 
     public async Task<CollaborationView> ResumeAsync(ProjectId project, string id, ChangeCollaborationRequest request, CancellationToken cancellation) =>
         await NotifyAsync(project, await store.ResumeAsync(project, HexId.Require(id), request, cancellation));

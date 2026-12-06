@@ -40,6 +40,8 @@ public static class ApplicationServices
         services.AddSingleton<PlanningService>();
         services.AddSingleton<DelegationService>();
         services.AddSingleton<CollaborationService>();
+        services.AddSingleton<CollaborationDecisionService>();
+        services.AddSingleton<IJobHandler, CollaborationDecisionHandler>();
         services.AddSingleton<EngineeringService>();
         services.AddSingleton<LeadReviewService>();
         services.AddSingleton<QaReviewService>();
