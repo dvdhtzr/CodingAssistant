@@ -91,15 +91,7 @@ internal sealed class EfEngineeringStore(IDbContextFactory<AppDbContext> context
 
         var next = (await context.AtlasLedger.Where(e => e.RunId == runId).MaxAsync(e => (int?)e.Sequence, cancellation) ?? 0) + 1;
         var (result, ledger) = change(state, next);
-        await SaveAsync(context, state, ledger, ErrorCode.InvalidState, cancellation);
-        if (ledger?.GraphJson is not null)
-        {
-            // Keep only the most recent graphs (v1: 64 frames); the change records themselves are permanent.
-            var oldest = ledger.Sequence - AtlasLedgerEntry.RetainedGraphs + 1;
-            await context.AtlasLedger.Where(e => e.RunId == runId && e.Sequence < oldest && e.GraphJson != null)
-                .ExecuteUpdateAsync(set => set.SetProperty(e => e.GraphJson, (string?)null), cancellation);
-        }
-
+        await SaveWithLedgerAsync(context, state, ledger, ErrorCode.InvalidState, cancellation);
         await transaction.CommitAsync(cancellation);
         return result;
     }
@@ -164,6 +156,19 @@ internal sealed class EfEngineeringStore(IDbContextFactory<AppDbContext> context
         await using var context = await contexts.CreateDbContextAsync(cancellation);
         return await context.AtlasLedger.AsNoTracking().SingleOrDefaultAsync(e => e.RunId == runId && e.Sequence == sequence,
             cancellation);
+    }
+
+    internal static async Task SaveWithLedgerAsync(AppDbContext context, EngineeringRunState state,
+        AtlasLedgerEntry? ledger, ErrorCode conflict, CancellationToken cancellation)
+    {
+        await SaveAsync(context, state, ledger, conflict, cancellation);
+        if (ledger?.GraphJson is not null)
+        {
+            // Keep only the most recent graphs (v1: 64 frames); the change records themselves are permanent.
+            var oldest = ledger.Sequence - AtlasLedgerEntry.RetainedGraphs + 1;
+            await context.AtlasLedger.Where(e => e.RunId == state.Run.Id && e.Sequence < oldest && e.GraphJson != null)
+                .ExecuteUpdateAsync(set => set.SetProperty(e => e.GraphJson, (string?)null), cancellation);
+        }
     }
 
     private static async Task SaveAsync(AppDbContext context, EngineeringRunState state, AtlasLedgerEntry? ledger,

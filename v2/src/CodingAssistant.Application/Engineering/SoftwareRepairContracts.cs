@@ -19,7 +19,11 @@ public sealed record SoftwareRepairRequest(
     IReadOnlyList<EngineeringSourceFile> ExistingFiles,
     IReadOnlyList<string> AuthorizedPaths,
     IReadOnlyList<EngineeringFinding> Findings,
-    string ReferenceId);
+    string ReferenceId)
+{
+    public Func<CancellationToken, Task>? RequireCurrentAsync { get; init; }
+    public string? ExpectedModelDigest { get; init; }
+}
 
 /// <summary>
 /// The Software Engineer repairing one authorized scope (implemented in the Agents project). Source text only; the

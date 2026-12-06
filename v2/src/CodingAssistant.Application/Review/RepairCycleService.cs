@@ -1,4 +1,5 @@
 using CodingAssistant.Application.Activity;
+using CodingAssistant.Application.Collaboration;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
@@ -20,10 +21,11 @@ public sealed record RepairCycleRequest(string? ProposalId, string? ProposalSha2
 /// <summary>One repair cycle, read back from its durable job, its inherited source child run and its evidence.</summary>
 public sealed record RepairCycleView(string Id, string ProjectId, string RunId, string ParentRunId, string ProposalId,
     string Model, IReadOnlyList<string> Paths, string ParentSourceSha256, string SourceSha256, string JobState,
-    string RunStatus, string Phase, string? ErrorCode, string BindingSha256, DateTimeOffset CreatedUtc, bool Current)
+    string RunStatus, string Phase, string? ErrorCode, string BindingSha256, DateTimeOffset CreatedUtc, bool Current, string? GrantId = null, bool DelegatedAuthorityCurrent = false)
 {
     /// <summary>Write authority exists only while the admitted repair is still in flight.</summary>
-    public bool SourceWriteAuthorized => RunStatus == EngineeringRunStatus.Running.ToString();
+    public bool SourceWriteAuthorized => RunStatus == EngineeringRunStatus.Running.ToString() &&
+        (GrantId is null || DelegatedAuthorityCurrent);
 
     /// <summary>A repair never closes its findings; only an independent recheck may (not yet implemented).</summary>
     public string FindingsState => "Open";
@@ -54,6 +56,9 @@ public interface IRepairCycleStore
     Task<RepairCycleAdmission> AdmitAsync(ProjectId project, RepairCycleRequest request, string model, string modelDigest,
         DateTimeOffset now, CancellationToken cancellation);
 
+    Task<RepairCycleAdmission> AdmitDelegatedAsync(ProjectId project, string sessionId, DelegatedRepairRequest request,
+        string model, string modelDigest, DateTimeOffset now, CancellationToken cancellation);
+
     Task<RepairCycleView?> LatestAsync(ProjectId project, CancellationToken cancellation);
 
     Task<RepairCycleView> GetAsync(ProjectId project, JobId cycle, CancellationToken cancellation);
@@ -79,6 +84,29 @@ public sealed class RepairCycleService(IRepairCycleStore store, EngineeringServi
             throw new DomainException(ErrorCode.InvalidInput);
         }
 
+        return await AdmitCoreAsync(project, request, null, null, cancellation);
+    }
+
+    public Task<RepairCycleView> AdmitDelegatedAsync(ProjectId project, string sessionId, DelegatedRepairRequest request,
+        CancellationToken cancellation)
+    {
+        _ = HexId.Require(sessionId);
+        _ = HexId.Require(request.GrantId);
+        _ = HexId.Require(request.DecisionId);
+        _ = Sha256Hex.Parse(request.GrantSha256);
+        _ = Sha256Hex.Parse(request.TriageSha256);
+        if (request.TriageRevision < 1)
+        {
+            throw new DomainException(ErrorCode.InvalidInput);
+        }
+
+        return AdmitCoreAsync(project, new RepairCycleRequest(request.ProposalId, request.ProposalSha256, request.Paths, false),
+            sessionId, request, cancellation);
+    }
+
+    private async Task<RepairCycleView> AdmitCoreAsync(ProjectId project, RepairCycleRequest request,
+        string? sessionId, DelegatedRepairRequest? delegated, CancellationToken cancellation)
+    {
         _ = HexId.Require(request.ProposalId);
         _ = Sha256Hex.Parse(request.ProposalSha256);
         if (!RepairStrategies.IsKnown(request.Strategy ?? RepairStrategies.Primary))
@@ -106,7 +134,9 @@ public sealed class RepairCycleService(IRepairCycleStore store, EngineeringServi
             throw new DomainException(ErrorCode.LocalModelUnavailable);
         }
 
-        var admission = await store.AdmitAsync(project, request, model, digest!, clock.GetUtcNow(), cancellation);
+        var admission = delegated is null
+            ? await store.AdmitAsync(project, request, model, digest!, clock.GetUtcNow(), cancellation)
+            : await store.AdmitDelegatedAsync(project, sessionId!, delegated, model, digest!, clock.GetUtcNow(), cancellation);
         if (admission.Created)
         {
             await jobs.SchedulePersistedAsync(admission.Cycle, CancellationToken.None);

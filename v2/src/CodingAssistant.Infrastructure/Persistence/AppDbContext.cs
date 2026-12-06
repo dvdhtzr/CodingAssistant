@@ -48,6 +48,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<CollaborationSession> CollaborationSessions => Set<CollaborationSession>();
 
+    public DbSet<DelegatedRepairAuthorization> DelegatedRepairAuthorizations => Set<DelegatedRepairAuthorization>();
+
     internal DbSet<CommunicationRow> AgentCommunications => Set<CommunicationRow>();
 
     public DbSet<EngineeringRun> EngineeringRuns => Set<EngineeringRun>();
