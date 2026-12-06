@@ -96,6 +96,7 @@ public sealed class QualifiedAo3BrowserTests
                 }
             });
             using var client = configured.CreateClient();
+            client.BaseAddress = new Uri("http://127.0.0.1:12345");
             client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", TestHost.OwnerToken);
             client.DefaultRequestHeaders.Add("Origin", "http://127.0.0.1:12345");
             client.DefaultRequestHeaders.Add("Sec-Fetch-Site", "same-origin");
@@ -104,16 +105,41 @@ public sealed class QualifiedAo3BrowserTests
             var status = await client.GetFromJsonAsync<JsonElement>("/api/status", token);
             Assert.False(status.GetProperty("executionEnabled").GetBoolean());
 
-            var (_, url, version2, sha) = await ApprovedAsync(host);
-            await RecommendAndApproveAsync(client, url, version2, sha, "technology-stack");
-            await RecommendAndApproveAsync(client, url, version2, sha, "architecture-style");
-            var plan = await PlanAsync(client, url, version2, sha);
+            // Create project and go through the full approval flow using configured's client.
+            using var created = await client.PostAsJsonAsync("/api/projects", new
+            {
+                requestId = HexId.New(),
+                title = "AO3 browser simulation fixture",
+                objective = "Create a small offline notes page and its note script. Use only HTML and JavaScript.",
+            }, token);
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+            var projectId = ProjectId.Parse((await created.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("id").GetString()!);
+            var url = "/api/projects/" + projectId.Value;
+
+            using var turn1 = await client.PostAsJsonAsync(url + "/interview/turns", new { expectedSequence = 0, model }, token);
+            turn1.EnsureSuccessStatusCode();
+            using var turn2 = await client.PostAsJsonAsync(url + "/interview/turns",
+                new { expectedSequence = 1, message = "Just me, on my laptop." }, token);
+            turn2.EnsureSuccessStatusCode();
+            using var draft = await client.PostAsJsonAsync(url + "/interview/specifications", new { expectedSequence = 3 }, token);
+            draft.EnsureSuccessStatusCode();
+            var spec = (await draft.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("specification");
+            var specVersion = spec.GetProperty("version").GetInt32();
+            var sha = spec.GetProperty("sha256").GetString()!;
+            using var approvedSpec = await client.PostAsJsonAsync(url + "/interview/approval",
+                new { version = specVersion, sha256 = sha }, token);
+            approvedSpec.EnsureSuccessStatusCode();
+
+            await RecommendAndApproveAsync(client, url, specVersion, sha, "technology-stack");
+            await RecommendAndApproveAsync(client, url, specVersion, sha, "architecture-style");
+            var plan = await PlanAsync(client, url, specVersion, sha);
+
             using var role2 = await client.PutAsJsonAsync(url + "/agent-models/SoftwareEngineer", new { model }, token);
             role2.EnsureSuccessStatusCode();
+
             await InfrastructureServices.InitializeObservatoryKeyAsync(host.DataDirectory, token);
-            var project = ProjectId.Parse(url.Split('/').Last());
             var store = configured.Services.GetRequiredService<EfObservatoryCaptureStore>();
-            var initial = await store.ReadPolicyAsync(project, token);
+            var initial = await store.ReadPolicyAsync(projectId, token);
             using var consent = await client.PutAsJsonAsync(url + "/observatory/recording", new
             {
                 expectedRevision = initial.Revision,
@@ -151,6 +177,7 @@ public sealed class QualifiedAo3BrowserTests
                         liveUpdates++;
                         liveOffsets[leaseId] = offset;
                     }
+
                     midstreamObserved |= row.GetProperty("state").GetString() == "Receiving" && row.GetProperty("frames").GetInt32() > 0;
                 }
 
@@ -172,7 +199,7 @@ public sealed class QualifiedAo3BrowserTests
             facts["disconnectSimulated"] = disconnectSimulated;
 
             var run = await db.EngineeringRuns.AsNoTracking().SingleAsync(r => r.Id == runId, token);
-            var captures = await db.ObservatoryCaptures.AsNoTracking().Where(c => c.ProjectId == project).ToListAsync(token);
+            var captures = await db.ObservatoryCaptures.AsNoTracking().Where(c => c.ProjectId == projectId).ToListAsync(token);
             var writes = await db.EngineeringSourceWrites.AsNoTracking().Where(w => w.RunId == runId).ToListAsync(token);
             facts["runState"] = run.Status.ToString();
             facts["sourceWrites"] = writes.Count;
