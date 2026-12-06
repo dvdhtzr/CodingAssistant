@@ -17,9 +17,21 @@ namespace CodingAssistant.Agents;
 /// transport returns a usable answer; validating that answer is the caller's job.
 /// </summary>
 public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients, IModelCatalog catalog,
-    OperationalTrace? observer = null, IProtectedRoundCapture? protectedCapture = null) : IAgentInvoker
+    OperationalTrace? observer = null, IProtectedRoundCapture? protectedCapture = null) : IAgentInvoker, IReceiptBoundAgentInvoker
 {
-    public async Task<string> InvokeAsync(AgentCall call, CancellationToken cancellation)
+    public async Task<string> InvokeAsync(AgentCall call, CancellationToken cancellation) =>
+        (await InvokeCoreAsync(call, null, cancellation)).Text;
+
+    public async Task<AcceptedAgentReply> InvokeBoundAsync(AgentCall call, string expectedModelDigest, CancellationToken cancellation)
+    {
+        _ = Domain.Primitives.Sha256Hex.Parse(expectedModelDigest);
+        var result = await InvokeCoreAsync(call, expectedModelDigest, cancellation);
+        return new(result.Text, result.LeaseId, result.ModelDigest!, result.ResponseSha256!);
+    }
+
+    private sealed record InvocationResult(string Text, string LeaseId, string? ModelDigest, string? ResponseSha256);
+
+    private async Task<InvocationResult> InvokeCoreAsync(AgentCall call, string? expectedModelDigest, CancellationToken cancellation)
     {
         AgentCapabilities.Require(call.Role, AgentCapability.SendMessage);
         await using var session = await gate.BeginAsync(
@@ -86,8 +98,14 @@ public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients,
             new ChatMessage(m.Speaker == AgentSpeaker.User ? ChatRole.User : ChatRole.Assistant, m.Text));
 
         // Source writes and independent Lead reviews require an observed model digest and response hash.
-        var observe = call.Purpose is AgentPurpose.SoftwareEngineer or AgentPurpose.LeadSoftwareEngineer or AgentPurpose.QaEngineer;
+        var observe = expectedModelDigest is not null ||
+            call.Purpose is AgentPurpose.SoftwareEngineer or AgentPurpose.LeadSoftwareEngineer or AgentPurpose.QaEngineer;
         var before = observe ? await catalog.DigestAsync(call.Model, cancellation) : null;
+        if (expectedModelDigest is not null && before != expectedModelDigest)
+        {
+            throw new DomainException(ErrorCode.LocalModelUnavailable);
+        }
+
         var reply = await agent.RunAsync(messages, cancellationToken: cancellation);
         if (string.IsNullOrWhiteSpace(reply.Text))
         {
@@ -96,9 +114,14 @@ public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients,
 
         var after = observe ? await catalog.DigestAsync(call.Model, cancellation) : null;
         cancellation.ThrowIfCancellationRequested();
+        if (expectedModelDigest is not null && after != expectedModelDigest)
+        {
+            throw new DomainException(ErrorCode.LocalModelUnavailable);
+        }
+
         await session.CompleteAsync(observe
             ? new ResponseObservation(before, after, Domain.Primitives.Sha256Hex.Of(reply.Text).Value)
             : null);
-        return reply.Text;
+        return new(reply.Text, session.Lease.Id, session.Lease.ModelDigest, session.Lease.ResponseSha256);
     }
 }

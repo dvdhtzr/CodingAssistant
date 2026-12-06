@@ -5,6 +5,7 @@ using CodingAssistant.Agents.Planning;
 using CodingAssistant.Agents.ProductOwner;
 using CodingAssistant.Agents.Review;
 using CodingAssistant.Application.Agents;
+using CodingAssistant.Application.Collaboration;
 using CodingAssistant.Application.Drafts;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Planning;
@@ -34,6 +35,7 @@ public static class AgentServices
         services.AddSingleton<IProductOwner, ProductOwnerAgent>();
         services.AddSingleton<ISolutionArchitect, SolutionArchitectAgent>();
         services.AddSingleton<ITechnicalLead, TechnicalLeadAgent>();
+        services.AddSingleton<ITechnicalLeadCommunication, TechnicalLeadCommunicationAgent>();
         services.AddSingleton<ITechnicalLeadReorganizer, TechnicalLeadReorganizationAgent>();
         services.AddSingleton<ISoftwareEngineer, SoftwareEngineerAgent>();
         services.AddSingleton<ISoftwareRepairer, SoftwareRepairAgent>();

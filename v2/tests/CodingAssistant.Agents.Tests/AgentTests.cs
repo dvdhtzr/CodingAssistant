@@ -1,12 +1,15 @@
 using System.Collections.Concurrent;
 using CodingAssistant.Agents.Ollama;
+using CodingAssistant.Agents.Planning;
 using CodingAssistant.Agents.ProductOwner;
 using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Agents;
+using CodingAssistant.Application.Collaboration;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Collaboration;
 using CodingAssistant.Domain.Discovery;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Primitives;
@@ -280,6 +283,37 @@ public sealed class AgentInvokerTests
         await Assert.ThrowsAsync<DomainException>(() => invoker.InvokeAsync(call, Token));
 
         Assert.Equal(InferenceLeaseState.Stopped, Assert.Single(leases.States.Values));
+    }
+
+    [Fact]
+    public async Task Technical_lead_communication_uses_exact_accepted_lease_and_pinned_digest()
+    {
+        const string model = "qwen2.5-coder:14b";
+        const string raw = """{"toAgent":"LeadSoftwareEngineer","kind":"ReviewRequested","summary":"Inspect current source."}""";
+        var leases = new MemoryLeases();
+        var chat = new CapturingChatClient(raw);
+        var invoker = new AgentInvoker(Gate(leases), new FixedFactory(chat), new DigestCatalog());
+        var agent = new TechnicalLeadCommunicationAgent(invoker);
+        var hash = Sha256Hex.Of("fixture").Value;
+        var scope = new CommunicationContext(ProjectId.New(), HexId.New(), "notes-page", 1, AgentRole.TechnicalLead,
+            hash, hash, 1, hash, HexId.New());
+        var request = new TechnicalLeadCommunicationRequest(HexId.New(), 1, scope, model,
+            Sha256Hex.Of("digest:" + model).Value, "{}");
+
+        var submission = await agent.ProposeAsync(request, Token);
+
+        Assert.Equal(scope, submission.Context);
+        Assert.Equal(raw, submission.RawReply);
+        Assert.Equal(AgentRole.LeadSoftwareEngineer, submission.Parse().To);
+        var accepted = Assert.Single(leases.States);
+        Assert.Equal(submission.LeaseId, accepted.Key);
+        Assert.Equal(InferenceLeaseState.ResponseAccepted, accepted.Value);
+        Assert.True(chat.Tools is null or { Count: 0 });
+
+        var refused = await Assert.ThrowsAsync<DomainException>(() =>
+            agent.ProposeAsync(request with { ModelDigest = Sha256Hex.Of("wrong model").Value }, Token));
+        Assert.Equal(ErrorCode.LocalModelUnavailable, refused.Error);
+        Assert.Contains(InferenceLeaseState.Stopped, leases.States.Values);
     }
 
     private static InferenceGate Gate(MemoryLeases leases) =>

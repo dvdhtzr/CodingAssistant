@@ -116,6 +116,15 @@ public interface IAgentInvoker
     Task<string> InvokeAsync(AgentCall call, CancellationToken cancellation);
 }
 
+/// <summary>Transport acceptance with an exact observed model digest and response hash. Not a validated decision.</summary>
+public sealed record AcceptedAgentReply(string Text, string LeaseId, string ModelDigest, string ResponseSha256);
+
+/// <summary>Host-only invocation requiring pinned provider identity and returning the exact durable lease.</summary>
+public interface IReceiptBoundAgentInvoker
+{
+    Task<AcceptedAgentReply> InvokeBoundAsync(AgentCall call, string expectedModelDigest, CancellationToken cancellation);
+}
+
 /// <summary>Everything the Product Owner receives for one interview turn or specification draft.</summary>
 public sealed record ProductOwnerRequest(
     ProjectId ProjectId,
