@@ -30,7 +30,9 @@ public static class AgentServices
     public static IServiceCollection AddAgents(this IServiceCollection services)
     {
         services.TryAddSingleton<IChatClientFactory, OllamaChatClientFactory>();
-        services.AddSingleton<IAgentInvoker, AgentInvoker>();
+        services.AddSingleton<AgentInvoker>();
+        services.AddSingleton<IAgentInvoker>(provider => provider.GetRequiredService<AgentInvoker>());
+        services.AddSingleton<IReceiptBoundAgentInvoker>(provider => provider.GetRequiredService<AgentInvoker>());
         services.AddSingleton<AgentPipeline>();
         services.AddSingleton<IProductOwner, ProductOwnerAgent>();
         services.AddSingleton<ISolutionArchitect, SolutionArchitectAgent>();

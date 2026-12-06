@@ -32,6 +32,14 @@ public static class CollaborationEndpoints
             CollaborationService service, CancellationToken cancellation) =>
             Results.Ok(await service.ResumeAsync(ProjectId.Parse(projectId), sessionId, request, cancellation)));
 
+        api.MapPost(root + "/{sessionId}/decisions", async (string projectId, string sessionId, StartCollaborationDecisionRequest request,
+            CollaborationDecisionService service, CancellationToken cancellation) =>
+            Results.Ok(await service.StartAsync(ProjectId.Parse(projectId), sessionId, request, cancellation)));
+
+        api.MapGet(root + "/{sessionId}/decisions", async (string projectId, string sessionId,
+            CollaborationDecisionService service, CancellationToken cancellation) =>
+            Results.Ok(new { decisions = await service.ListAsync(ProjectId.Parse(projectId), sessionId, cancellation) }));
+
         api.MapGet("/projects/{projectId}/agent-communications", async (string projectId, long? after, string? role,
             string? direction, IAgentCommunicationStore store, CancellationToken cancellation) =>
         {
