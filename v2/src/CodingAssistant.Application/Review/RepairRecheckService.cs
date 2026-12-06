@@ -16,7 +16,15 @@ public sealed class RepairRecheckService(IRepairRecheckStore store, JobRunner jo
             throw new DomainException(ErrorCode.InvalidInput);
         }
 
-        var admission = await store.AdmitAsync(project, JobId.Parse(cycleId), clock.GetUtcNow(), cancellation);
+        return await AdmitCoreAsync(project, JobId.Parse(cycleId), cancellation);
+    }
+
+    internal async Task AdmitAfterLineageRepairAsync(ProjectId project, JobId cycle, CancellationToken cancellation) =>
+        _ = await AdmitCoreAsync(project, cycle, cancellation);
+
+    private async Task<RepairRecheckJobView> AdmitCoreAsync(ProjectId project, JobId cycle, CancellationToken cancellation)
+    {
+        var admission = await store.AdmitAsync(project, cycle, clock.GetUtcNow(), cancellation);
         if (admission.Created)
         {
             await jobs.SchedulePersistedAsync(admission.Id, CancellationToken.None);

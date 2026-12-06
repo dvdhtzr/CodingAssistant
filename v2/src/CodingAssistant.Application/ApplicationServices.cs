@@ -43,6 +43,7 @@ public static class ApplicationServices
         services.AddSingleton<CollaborationDecisionService>();
         services.AddSingleton<DelegatedReviewService>();
         services.AddSingleton<DelegatedRepairService>();
+        services.AddSingleton<LineageRepairService>();
         services.AddSingleton<DelegatedTriageService>();
         services.AddSingleton<IJobHandler, DelegatedTriageHandler>();
         services.AddSingleton(provider => new Lazy<DelegatedReviewService>(provider.GetRequiredService<DelegatedReviewService>));
@@ -65,6 +66,8 @@ public static class ApplicationServices
         services.AddSingleton<IJobHandler, QaReviewHandler>();
         services.AddSingleton<IJobHandler, RepairCycleHandler>();
         services.AddSingleton<RepairRecheckService>();
+        services.AddSingleton<LineageRecheckExecutor>();
+        services.AddSingleton(provider => new Lazy<RepairRecheckService>(provider.GetRequiredService<RepairRecheckService>));
         services.AddSingleton<IssueDispositionService>();
         services.AddSingleton<RepairRecoveryReadService>();
         services.AddSingleton<IAlternateRepairPreparer, AlternateRepairPreparer>();

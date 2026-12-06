@@ -219,6 +219,12 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
                 var grantHash = grantBinding.Digest();
                 context.DelegatedRepairAuthorizations.Add(DelegatedRepairAuthorization.Approve(grantBinding, grantHash,
                     "AUTHORIZE REPAIR " + grantHash, now));
+                var lineageScope = new LineageRepairScope(grantBinding with { GrantId = HexId.New() }, 8);
+                var lineageApproval = new LineageRepairApproval(lineageScope, HexId.New(), hash, hash, 1,
+                    [new LineageConcern(hash, "index.html")]);
+                var lineageHash = lineageApproval.Digest();
+                context.LineageRepairAuthorizations.Add(LineageRepairAuthorization.Approve(lineageApproval, lineageHash,
+                    "AUTHORIZE LINEAGE REPAIR " + lineageHash, now));
                 var communication = new CommunicationContext(project.Id, run.Run.Id, run.Tasks[0].WorkItemId, 1,
                     AgentRole.SoftwareEngineer, plan.PlanSha256, run.SourceFingerprint(), 1, hash, HexId.New());
                 var submission = new CommunicationSubmission(session.Id, session.Revision, communication, HexId.New(),

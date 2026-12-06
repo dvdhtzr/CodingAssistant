@@ -389,6 +389,82 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CodingAssistant.Domain.Collaboration.LineageRepairAuthorization", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<string>("AdmissionsJson")
+                        .IsRequired()
+                        .HasMaxLength(8192)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("admissions_json");
+
+                    b.Property<string>("AdmissionsSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("admissions_sha256");
+
+                    b.Property<string>("ApprovalJson")
+                        .IsRequired()
+                        .HasMaxLength(65536)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("approval_json");
+
+                    b.Property<string>("ApprovalSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("approval_sha256");
+
+                    b.Property<string>("ApprovedUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("approved_utc");
+
+                    b.Property<string>("ProjectId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("project_id");
+
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("revision");
+
+                    b.Property<string>("RevokedUtc")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("revoked_utc");
+
+                    b.Property<string>("RootSessionId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("root_session_id");
+
+                    b.Property<int>("RootSessionRevision")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("root_session_revision");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProjectId", "ApprovedUtc");
+
+                    b.HasIndex("RootSessionId", "RootSessionRevision")
+                        .IsUnique();
+
+                    b.ToTable("lineage_repair_authorizations", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_lineage_repair_revision", "revision >= 1 AND revision <= 10 AND root_session_revision >= 1");
+
+                            t.HasCheckConstraint("ck_lineage_repair_size", "length(approval_json) <= 65536 AND length(admissions_json) <= 8192");
+                        });
+                });
+
             modelBuilder.Entity("CodingAssistant.Domain.Delegation.DelegationPolicy", b =>
                 {
                     b.Property<string>("ProjectId")
@@ -3422,6 +3498,21 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                     b.HasOne("CodingAssistant.Domain.Collaboration.CollaborationSession", null)
                         .WithMany()
                         .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CodingAssistant.Domain.Collaboration.LineageRepairAuthorization", b =>
+                {
+                    b.HasOne("CodingAssistant.Domain.Projects.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("CodingAssistant.Domain.Collaboration.CollaborationSession", null)
+                        .WithMany()
+                        .HasForeignKey("RootSessionId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

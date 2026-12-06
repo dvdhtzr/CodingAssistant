@@ -57,7 +57,55 @@ internal sealed partial class EfRepairCycleStore
             var latest = await LatestRunIdAsync(context, project, cancellation);
 
             DelegatedRepairAuthorization? grant = null;
-            if (delegated is not null)
+            LineageRepairAuthorization? lineage = null;
+            LineageConvergenceDecision? convergence = null;
+            if (delegated is { Lineage: true })
+            {
+                lineage = await EfLineageRepairStore.FindAsync(context, project, HexId.Require(delegated.GrantId), cancellation);
+                if (lineage.ApprovalSha256 != delegated.GrantSha256 || lineage.RootSessionId != sessionId ||
+                    proposal.TriageSha256 != delegated.TriageSha256 || proposal.Revision != delegated.TriageRevision)
+                {
+                    throw new DomainException(ErrorCode.ApprovalMismatch);
+                }
+
+                var approval = lineage.Approval();
+                var entries = lineage.Admissions();
+                if (entries.LastOrDefault() is { } consumed)
+                {
+                    var prior = await FindJobAsync(context, project, JobId.Parse(consumed.JobId), cancellation);
+                    var previous = Read(prior).Binding;
+                    if (previous.Digest() != consumed.BindingSha256 || prior.BindingSha256 != consumed.BindingSha256 ||
+                        previous.DelegatedOrigin?.Lineage?.AuthoritySha256 != lineage.ApprovalSha256)
+                    {
+                        throw new DomainException(ErrorCode.SourceChanged);
+                    }
+
+                    if (previous.DelegatedOrigin!.DecisionId == delegated.DecisionId && previous.ProposalId == proposal.Id &&
+                        previous.TriageSha256 == proposal.TriageSha256 && previous.AuthorizedPaths.SequenceEqual(paths, StringComparer.Ordinal))
+                    {
+                        return new RepairCycleAdmission(prior.Id, false);
+                    }
+
+                    // A fresh child coordination epoch must be explicitly connected to the lineage before another admission.
+                    throw new DomainException(ErrorCode.DelegationNotAuthorized);
+                }
+
+                await LineageRepairEvidence.RequireRootAsync(context, lineage, cancellation);
+                if (approval.ProposalId != proposal.Id || approval.ProposalSha256 != proposal.SnapshotSha256 ||
+                    approval.TriageSha256 != proposal.TriageSha256 || approval.TriageRevision != proposal.Revision)
+                {
+                    throw new DomainException(ErrorCode.SourceChanged);
+                }
+
+                convergence = await LineageRepairEvidence.ReadAsync(context, lineage, cancellation);
+                if (convergence.State != "Ready" || convergence.NextStrategy is null)
+                {
+                    throw new DomainException(ErrorCode.DelegationNotAuthorized);
+                }
+
+                strategy = convergence.NextStrategy;
+            }
+            else if (delegated is not null)
             {
                 grant = await EfDelegatedRepairGrantStore.FindAsync(context, project, sessionId!, HexId.Require(delegated.GrantId), cancellation);
                 if (grant.BindingSha256 != delegated.GrantSha256 || proposal.TriageSha256 != delegated.TriageSha256 ||
@@ -89,7 +137,7 @@ internal sealed partial class EfRepairCycleStore
             }
 
             // An exact replay of the current cycle returns it; it creates no second run or job.
-            if (grant is null && await LatestStrategyAsync(context, latest, cancellation) == strategy &&
+            if (delegated is null && await LatestStrategyAsync(context, latest, cancellation) == strategy &&
                 await ReplayAsync(context, project, proposal.Id, paths, latest, cancellation) is { } replay)
             {
                 return new RepairCycleAdmission(replay, false);
@@ -122,8 +170,17 @@ internal sealed partial class EfRepairCycleStore
             DelegatedRepairOrigin? delegatedOrigin = null;
             if (grant is not null)
             {
-                delegatedOrigin = await CaptureDelegatedAsync(context, grant, proposal, pinned, paths,
+                delegatedOrigin = await CaptureDelegatedAsync(context, grant.Binding(), proposal, pinned, paths,
                     JobId.Parse(delegated!.DecisionId!), beforeAdmission: true, cancellation);
+            }
+
+            if (lineage is not null)
+            {
+                delegatedOrigin = (await CaptureDelegatedAsync(context, lineage.Approval().Scope.Root, proposal, pinned, paths,
+                    JobId.Parse(delegated!.DecisionId!), beforeAdmission: true, cancellation)) with
+                {
+                    Lineage = new LineageRepairOrigin(lineage.ApprovalSha256, lineage.Admissions().Count + 1),
+                };
             }
 
             var child = EngineeringRunState.AdmitRepair(parent, latest, parent.SourceFingerprint(), model, now, strategy);
@@ -139,6 +196,11 @@ internal sealed partial class EfRepairCycleStore
                 grant.Consume(job.Id.Value, delegatedOrigin!.AdmissionSha256, now);
             }
 
+            if (lineage is not null)
+            {
+                lineage.Consume(convergence!, job.Id.Value, binding, strategy, delegatedOrigin!.SessionId, delegatedOrigin.SessionRevision);
+            }
+
             child.AttachJob(job.Id);
             context.Jobs.Add(job);
             context.AddRange(child.Added);
@@ -147,7 +209,7 @@ internal sealed partial class EfRepairCycleStore
                 new ActivityDetails(ReferenceType: "Job", ReferenceId: job.Id.Value,
                     PayloadJson: JsonSerializer.Serialize(new { kind = job.Kind, attempt = job.Attempt }))));
             context.ActivityEvents.Add(ActivityEvent.Create(project, "RepairRequested", now,
-                new ActivityDetails(grant is null ? ActivityActor.HumanOwner : ActivityActor.TechnicalLead,
+                new ActivityDetails(delegated is null ? ActivityActor.HumanOwner : ActivityActor.TechnicalLead,
                     ReferenceType: "RepairProposal", ReferenceId: proposal.Id,
                     SourceSha256: snapshot.SourceSha256)));
             try

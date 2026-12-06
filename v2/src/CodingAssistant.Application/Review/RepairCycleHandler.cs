@@ -16,7 +16,7 @@ namespace CodingAssistant.Application.Review;
 /// interrupted repair is recorded on its child run and is never replayed.
 /// </summary>
 public sealed class RepairCycleHandler(IRepairCycleStore store, ISoftwareRepairer repairer, IModelCatalog catalog,
-    IActivityNotifier notifier, TimeProvider clock, ILogger<RepairCycleHandler> logger) : IJobHandler
+    IActivityNotifier notifier, TimeProvider clock, ILogger<RepairCycleHandler> logger, Lazy<RepairRecheckService> rechecks) : IJobHandler
 {
     public const string JobKind = "engineering.repair";
 
@@ -77,6 +77,15 @@ public sealed class RepairCycleHandler(IRepairCycleStore store, ISoftwareRepaire
         {
             await StopAsync(project, job.Id, interrupted: false, ErrorCode.InternalError);
             throw;
+        }
+    }
+
+    public async Task AfterSucceededAsync(JobContext job, CancellationToken cancellation)
+    {
+        var binding = job.Payload<RepairCycleJob>().Binding;
+        if (binding.DelegatedOrigin?.Lineage is not null && job.ProjectId is { } project)
+        {
+            await rechecks.Value.AdmitAfterLineageRepairAsync(project, job.Id, cancellation);
         }
     }
 

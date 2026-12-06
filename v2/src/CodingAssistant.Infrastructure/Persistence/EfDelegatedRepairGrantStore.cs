@@ -45,6 +45,12 @@ internal sealed class EfDelegatedRepairGrantStore(IDbContextFactory<AppDbContext
                 throw new DomainException(ErrorCode.ProjectSizeLimit);
             }
 
+            if (await db.LineageRepairAuthorizations.AnyAsync(g => g.ProjectId == project && g.RootSessionId == sessionId &&
+                g.RootSessionRevision == binding.SessionRevision, cancellation))
+            {
+                throw new DomainException(ErrorCode.DelegationNotAuthorized);
+            }
+
             if (await db.DelegatedRepairAuthorizations.AnyAsync(g => g.SessionId == sessionId &&
                 g.SessionRevision == binding.SessionRevision, cancellation))
             {

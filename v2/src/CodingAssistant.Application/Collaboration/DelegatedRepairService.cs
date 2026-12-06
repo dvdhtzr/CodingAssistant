@@ -19,7 +19,7 @@ public sealed record DelegatedRepairGrantView(DelegatedRepairGrantBinding Bindin
 
 /// <summary>Names the exact committed decision and classified proposal; no ownerAuthorized shortcut.</summary>
 public sealed record DelegatedRepairRequest(string? GrantId, string? GrantSha256, string? DecisionId, string? ProposalId,
-    string? ProposalSha256, string? TriageSha256, int TriageRevision, IReadOnlyList<string>? Paths);
+    string? ProposalSha256, string? TriageSha256, int TriageRevision, IReadOnlyList<string>? Paths, bool Lineage = false);
 
 public interface IDelegatedRepairGrantStore
 {
@@ -59,7 +59,7 @@ public sealed class DelegatedRepairService(IDelegatedRepairGrantStore grants, Re
     }
 
     public Task<RepairCycleView> AdmitAsync(ProjectId project, string sessionId, DelegatedRepairRequest request,
-        CancellationToken cancellation) => cycles.AdmitDelegatedAsync(project, HexId.Require(sessionId), request, cancellation);
+        CancellationToken cancellation) => cycles.AdmitDelegatedAsync(project, HexId.Require(sessionId), request with { Lineage = false }, cancellation);
 
     internal async Task StopPendingAsync(ProjectId project, string sessionId)
     {

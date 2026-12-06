@@ -23,7 +23,10 @@ public sealed record RepairCycleBinding(string ProjectId, string ProposalId, str
 
 /// <summary>Exact durable owner grant and accepted decision that admitted a delegated repair.</summary>
 public sealed record DelegatedRepairOrigin(string GrantId, string GrantSha256, string SessionId, int SessionRevision,
-    string DecisionId, string AdmissionSha256);
+    string DecisionId, string AdmissionSha256,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] LineageRepairOrigin? Lineage = null);
+
+public sealed record LineageRepairOrigin(string AuthoritySha256, int Admission);
 
 /// <summary>Payload of the durable repair job.</summary>
 public sealed record RepairCycleJob(RepairCycleBinding Binding);
