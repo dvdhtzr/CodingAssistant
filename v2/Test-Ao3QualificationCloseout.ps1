@@ -13,15 +13,15 @@ $branch = 'feature/agent-observatory-ao3'
 $model = 'qwen3.6:35b-a3b'
 $digest = 'a7eb95c53bcf96b4bdd008d0fab4a5dac88047d9c1a7a9ab88ed453423fbd87c'
 $env:MSBUILDDISABLENODEREUSE = '1'
-function Git([string[]]$Arguments) {
-    $result = & git -C $root @Arguments
+function Invoke-CheckedGit([string[]]$Arguments) {
+    $result = & git.exe -C $root @Arguments
     if ($LASTEXITCODE -ne 0) { throw "Git failed: $Arguments" }
     $result
 }
 function Guard {
-    if ((Git @('rev-parse','HEAD')) -cne $ExpectedCommit) { throw 'HEAD mismatch' }
-    if ((Git @('branch','--show-current')) -cne $branch) { throw 'Branch mismatch' }
-    if (Git @('status','--porcelain')) { throw 'Dirty worktree' }
+    if ((Invoke-CheckedGit @('rev-parse','HEAD')) -cne $ExpectedCommit) { throw 'HEAD mismatch' }
+    if ((Invoke-CheckedGit @('branch','--show-current')) -cne $branch) { throw 'Branch mismatch' }
+    if (Invoke-CheckedGit @('status','--porcelain')) { throw 'Dirty worktree' }
     $version = Invoke-RestMethod 'http://127.0.0.1:11434/api/version' -TimeoutSec 5
     if ($version.version -ne '0.40.18') { throw 'Ollama version mismatch' }
     $tags = Invoke-RestMethod 'http://127.0.0.1:11434/api/tags' -TimeoutSec 5
@@ -45,14 +45,14 @@ function AssertEvidence($e, $commit, $tag, $mode, [bool]$pass) {
 }
 if ($env:OS -ne 'Windows_NT') { throw 'Owner Windows required' }
 if ([IO.Path]::GetFullPath($root) -ine (Join-Path $env:USERPROFILE 'source\repos\CodingAssistant-Observatory')) { throw 'Wrong worktree' }
-if ((Git @('remote','get-url','origin')) -notmatch '^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)dvdhtzr/CodingAssistant(?:\.git)?/?$') { throw 'Wrong origin' }
+if ((Invoke-CheckedGit @('remote','get-url','origin')) -notmatch '^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)dvdhtzr/CodingAssistant(?:\.git)?/?$') { throw 'Wrong origin' }
 Guard
 Write-Host "Repository: $root | Branch: $branch | HEAD: $ExpectedCommit | Directory: $PSScriptRoot"
 # Only explicitly reviewed documentation/harness changes are permitted since measured baseline.
 foreach ($base in @($baseline,$combined)) {
-    & git -C $root merge-base --is-ancestor $base $ExpectedCommit
+    & git.exe -C $root merge-base --is-ancestor $base $ExpectedCommit
     if ($LASTEXITCODE -ne 0) { throw 'Historical revision is not ancestor' }
-    $changed = @(Git @('diff','--name-only',$base,$ExpectedCommit))
+    $changed = @(Invoke-CheckedGit @('diff','--name-only',$base,$ExpectedCommit))
     if (@($changed | Where-Object { $_ -notin @('v2/docs/AGENT_OBSERVATORY_PLAN.md','v2/Test-Ao3QualificationCloseout.ps1') }).Count) { throw 'Implementation differs from historical qualification revision' }
 }
 $inputPath = (Resolve-Path -LiteralPath $PhaseAEvidence).Path
