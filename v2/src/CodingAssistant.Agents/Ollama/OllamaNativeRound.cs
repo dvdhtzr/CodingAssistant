@@ -160,11 +160,17 @@ internal sealed class OllamaNativeRound(bool nativeAllowed)
         }
 
         var call = calls[0];
+        // Ollama 0.40 emits an opaque provider id on every tool_call object. We accept it as bounded
+        // ASCII metadata (never echoed on write; the host uses a lease-derived identifier instead).
         if (Encoding.UTF8.GetByteCount(call.GetRawText()) > MaximumCallBytes ||
             call.ValueKind != JsonValueKind.Object ||
-            call.EnumerateObject().Any(field => field.Name is not ("type" or "function")) ||
+            call.EnumerateObject().Any(field => field.Name is not ("type" or "function" or "id")) ||
             (call.TryGetProperty("type", out var type) &&
                 (type.ValueKind != JsonValueKind.String || type.GetString() != "function")) ||
+            (call.TryGetProperty("id", out var providerId) &&
+                (providerId.ValueKind != JsonValueKind.String ||
+                    providerId.GetString() is not { Length: > 0 and <= 64 } idValue ||
+                    idValue.Any(c => c is not (>= '!' and <= '~')))) ||
             !call.TryGetProperty("function", out var function) ||
             function.ValueKind != JsonValueKind.Object ||
             !function.TryGetProperty("name", out var name) || name.ValueKind != JsonValueKind.String ||
@@ -231,4 +237,11 @@ internal sealed class OllamaNativeRound(bool nativeAllowed)
     }
 
     internal static DomainException Rejected() => new(ErrorCode.ModelOutputRejected);
+
+    // Ollama 0.40 attaches an opaque `id` to every tool_call. We accept it on read as bounded metadata
+    // (never echoed on write; the host carries a lease-derived identifier instead). An unbounded or
+    // non-ASCII identifier would smuggle untrusted bytes into otherwise-structured capture surfaces.
+    private static bool IsBoundedProviderId(string? value) =>
+        !string.IsNullOrEmpty(value) && value.Length <= 64 &&
+        value.All(c => c is >= '!' and <= '~');
 }

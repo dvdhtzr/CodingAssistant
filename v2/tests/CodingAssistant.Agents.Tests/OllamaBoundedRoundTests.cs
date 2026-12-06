@@ -82,6 +82,33 @@ public sealed class OllamaBoundedRoundTests
     }
 
     [Fact]
+    public async Task Ollama_provider_id_field_is_accepted_but_not_required()
+    {
+        // Real Ollama 0.40.18 shape: tool_calls[0] carries {"id":"call_...","function":{...}}.
+        var withId = """{"done":false,"message":{"role":"assistant","content":"","tool_calls":[{"id":"call_abc123","function":{"index":0,"name":"atlas_find_symbols","arguments":{"query":"util"}}}]}}""" +
+            "\n" + Frame(true, "");
+        var r = await Read(withId, nativeAllowed: true);
+        Assert.Null(r.Answer);
+        Assert.NotNull(r.ToolCall);
+        Assert.Equal("atlas_find_symbols", r.ToolCall!.Name);
+        Assert.Equal("util", r.ToolCall.Argument);
+
+        // Bare function-object (no id, no type) also accepted so our own echo serialization is valid input.
+        var bare = """{"done":false,"message":{"role":"assistant","content":"","tool_calls":[{"function":{"index":0,"name":"atlas_find_symbols","arguments":{"query":"util"}}}]}}""" +
+            "\n" + Frame(true, "");
+        Assert.NotNull((await Read(bare, nativeAllowed: true)).ToolCall);
+
+        // Malformed id is still rejected: empty, non-string, non-ASCII, too long, or unknown sibling fields.
+        await Reject("""{"done":true,"done_reason":"stop","message":{"role":"assistant","content":"","tool_calls":[{"id":"","function":{"name":"atlas_find_symbols","arguments":{"query":"a"}}}]}}""", true);
+        await Reject("""{"done":true,"done_reason":"stop","message":{"role":"assistant","content":"","tool_calls":[{"id":123,"function":{"name":"atlas_find_symbols","arguments":{"query":"a"}}}]}}""", true);
+        await Reject("""{"done":true,"done_reason":"stop","message":{"role":"assistant","content":"","tool_calls":[{"id":"call with space","function":{"name":"atlas_find_symbols","arguments":{"query":"a"}}}]}}""", true);
+        await Reject("""{"done":true,"done_reason":"stop","message":{"role":"assistant","content":"","tool_calls":[{"id":"call_1","role":"assistant","function":{"name":"atlas_find_symbols","arguments":{"query":"a"}}}]}}""", true);
+        var longId = new string('a', 65);
+        await Reject("{\"done\":true,\"done_reason\":\"stop\",\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"id\":\"" +
+            longId + "\",\"function\":{\"name\":\"atlas_find_symbols\",\"arguments\":{\"query\":\"a\"}}}]}}", true);
+    }
+
+    [Fact]
     public async Task Native_dialect_rejects_duplicates_multiple_calls_mixed_content_and_bad_arguments()
     {
         var call = Call("atlas_find_symbols", "query", "fixture", false);
