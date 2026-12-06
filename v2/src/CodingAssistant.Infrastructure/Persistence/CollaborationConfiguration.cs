@@ -58,6 +58,8 @@ internal sealed class CommunicationRowConfiguration : IEntityTypeConfiguration<C
         entity.Property(r => r.LeaseId).HasMaxLength(HexId.Length).HasColumnName("lease_id");
         entity.Property(r => r.AssignmentSequence).HasColumnName("assignment_sequence");
         entity.Property(r => r.SourceSha256).HasMaxLength(Sha256Hex.Length).HasColumnName("source_sha256");
+        entity.Property(r => r.From).AsCheckedText(entity, "agent_communications", "from_agent");
+        entity.Property(r => r.To).AsCheckedText(entity, "agent_communications", "to_agent");
         entity.Property(r => r.Depth).HasColumnName("depth");
         entity.Property(r => r.ProposalJson).HasMaxLength(16384).HasColumnName("proposal_json");
         entity.Property(r => r.ProposalSha256).HasMaxLength(Sha256Hex.Length).HasColumnName("proposal_sha256");

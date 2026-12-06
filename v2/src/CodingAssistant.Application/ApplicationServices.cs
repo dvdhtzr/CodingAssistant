@@ -1,4 +1,5 @@
 using CodingAssistant.Application.Atlas;
+using CodingAssistant.Application.Collaboration;
 using CodingAssistant.Application.Delegation;
 using CodingAssistant.Application.Discovery;
 using CodingAssistant.Application.Drafts;
@@ -38,6 +39,7 @@ public static class ApplicationServices
         services.AddSingleton<IInheritedModelSource, DiscoveryInheritedModels>();
         services.AddSingleton<PlanningService>();
         services.AddSingleton<DelegationService>();
+        services.AddSingleton<CollaborationService>();
         services.AddSingleton<EngineeringService>();
         services.AddSingleton<LeadReviewService>();
         services.AddSingleton<QaReviewService>();

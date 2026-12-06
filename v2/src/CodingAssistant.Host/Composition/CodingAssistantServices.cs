@@ -1,6 +1,7 @@
 using CodingAssistant.Agents;
 using CodingAssistant.Application;
 using CodingAssistant.Application.Activity;
+using CodingAssistant.Application.Collaboration;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Execution;
 using CodingAssistant.Application.Inference;
@@ -108,6 +109,7 @@ public static class CodingAssistantServices
         await app.Services.GetRequiredService<InferenceGate>().RecoverAsync(cancellation);
         await app.Services.GetRequiredService<EngineeringService>().RecoverAsync(cancellation);
         await app.Services.GetRequiredService<LeadReviewService>().RecoverAsync(cancellation);
+        await app.Services.GetRequiredService<ICollaborationStore>().RecoverAsync(cancellation);
         await app.Services.GetRequiredService<M1IntentService>().RecoverInterruptedAsync(cancellation);
         await app.Services.GetRequiredService<ISourceSmokeEvidenceStore>().RecoverAsync(cancellation);
         await EfNativeEvaluationLedger.RecoverAsync(contexts, app.Services.GetRequiredService<TimeProvider>(), cancellation);

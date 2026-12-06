@@ -1,3 +1,4 @@
+using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Collaboration;
 using CodingAssistant.Domain.Primitives;
 
@@ -13,5 +14,5 @@ public interface IAgentCommunicationStore
     Task<CommunicationReceipt> PublishAsync(CommunicationSubmission submission, CancellationToken cancellation);
 
     /// <summary>Read-only, project-scoped ordered cursor, at most 200 messages. No cross-project lookup.</summary>
-    Task<IReadOnlyList<CommunicationReceipt>> ListAsync(ProjectId project, long after, CancellationToken cancellation);
+    Task<IReadOnlyList<CommunicationReceipt>> ListAsync(ProjectId project, long after, AgentRole? role, string direction, CancellationToken cancellation);
 }
