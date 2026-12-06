@@ -58,6 +58,14 @@ internal static class LineageRepairEvidence
         CancellationToken cancellation)
     {
         var approval = row.Approval();
+        var evidence = await ReadCyclesAsync(db, row, cancellation);
+        return LineageConvergence.Evaluate(approval.Scope, approval.Scope.Digest(), approval.InitialConcerns, evidence);
+    }
+
+    internal static async Task<IReadOnlyList<LineageCycleEvidence>> ReadCyclesAsync(AppDbContext db,
+        LineageRepairAuthorization row, CancellationToken cancellation)
+    {
+        var approval = row.Approval();
         var scope = approval.Scope;
         var evidence = new List<LineageCycleEvidence>();
         var remaining = approval.InitialConcerns.ToDictionary(c => c.Id, StringComparer.Ordinal);
@@ -170,6 +178,6 @@ internal static class LineageRepairEvidence
                 admission.Strategy, cycle.State, child, recheckId, recheckBinding, verdictHash, recheckState, concerns));
         }
 
-        return LineageConvergence.Evaluate(scope, scope.Digest(), approval.InitialConcerns, evidence);
+        return evidence;
     }
 }
