@@ -65,7 +65,7 @@ public sealed class QualifiedActualModelTests
             ["mode"] = mode,
             ["stage"] = "Inventory",
             ["performanceLevel"] = performanceLevel,
-            ["workload"] = performanceLevel is null ? "NativeConsultationQualification" : "MatchedDirectEngineeringPerformance",
+            ["workload"] = performanceLevel is null ? "NativeConsultationQualification" : "FixedSingleTaskEngineeringPerformance",
             ["browserConnected"] = false,
             ["contractRevision"] = EngineerProtocolQualification.CurrentContractRevision,
             ["temperature"] = 0.2,
@@ -104,7 +104,23 @@ public sealed class QualifiedActualModelTests
                 ? ScriptedChat.TwoTaskPlan.Replace("Write the note script.",
                     "Inspect the saved page using one permitted read-only Atlas lookup before writing the note script. Search for a notes symbol or page element. Use the actual returned evidence, then produce the complete changeset.",
                     StringComparison.Ordinal)
-                : ScriptedChat.TwoTaskPlan;
+                : JsonSerializer.Serialize(new
+                {
+                    summary = "Create a fixed small notes page for a disposable performance measurement.",
+                    tasks = new[]
+                    {
+                        new
+                        {
+                            id = "notes-page",
+                            title = "Notes page",
+                            description = "For this fixed-output benchmark, emit the following complete JSON changeset exactly, without Markdown. Do not add files or change content: " + ScriptedChat.Implementation,
+                            dependsOn = Array.Empty<string>(),
+                            acceptanceCriteria = new[] { "The fixed index.html exists with the supplied content" },
+                        },
+                    },
+                    testStrategy = new[] { "Inspect the saved index.html only; do not execute generated source" },
+                    risks = Array.Empty<string>(),
+                });
             using var configured = host.WithWebHostBuilder(builder =>
             {
                 foreach (var role in new[] { "Interview", "Coder", "Reviewer", "Qa" })
@@ -124,7 +140,9 @@ public sealed class QualifiedActualModelTests
             {
                 requestId = HexId.New(),
                 title = "AO3 disposable notes fixture",
-                objective = "Create a small offline notes page and its note script. Use only HTML and JavaScript.",
+                objective = performanceLevel is null
+                    ? "Create a small offline notes page and its note script. Use only HTML and JavaScript."
+                    : "Create the specified fixed offline notes page in index.html only. Follow the approved exact changeset for the benchmark.",
             }, token);
             Assert.Equal(HttpStatusCode.Created, created.StatusCode);
             var project = ProjectId.Parse((await created.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("id").GetString()!);
@@ -269,8 +287,20 @@ public sealed class QualifiedActualModelTests
             facts["stage"] = "VerifyEvidence";
             Assert.Equal(EngineeringRunStatus.Generated, run.Status);
             Assert.Equal("SourceOnlyGenerated", run.Phase);
-            Assert.Equal(2, writes.Count);
-            Assert.Equal(2, proofs.Count);
+            var expectedWrites = performanceLevel is null ? 2 : 1;
+            Assert.Equal(expectedWrites, writes.Count);
+            Assert.Equal(expectedWrites, proofs.Count);
+            if (performanceLevel is not null)
+            {
+                var expected = CodingAssistant.Agents.Engineering.SoftwareEngineerContracts.Parse(ScriptedChat.Implementation).Files[0];
+                var file = Assert.Single(await db.EngineeringRunFiles.AsNoTracking().Where(f => f.RunId == runId).ToListAsync(token));
+                Assert.Equal(expected.Path, file.Path);
+                Assert.Equal(expected.Content, file.Content);
+                Assert.Single(providers);
+                Assert.Empty(consultations);
+                Assert.Equal(0, nativeCompleted);
+                Assert.Equal(0, events.Count(e => e.Kind == "EngineerOutputRejected"));
+            }
             Assert.All(proofs, proof =>
             {
                 Assert.Contains(leases, lease => lease.Id == proof.LeaseId && lease.ModelDigest == digest &&
