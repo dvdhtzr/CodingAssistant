@@ -23,7 +23,7 @@ using static CodingAssistant.Host.Tests.PlanningEndpointTests;
 namespace CodingAssistant.Host.Tests;
 
 /// <summary>Disposable model-free host composition. These synthetic qualifications cannot activate production.</summary>
-public sealed class QualifiedInitialEngineerTests
+public sealed partial class QualifiedInitialEngineerTests
 {
     private const string Model = "qwen2.5-coder:14b";
     private const string LegacyTool = """{"toolRequest":{"name":"atlas.find_symbols","argument":"private-canary"}}""";
@@ -193,9 +193,10 @@ public sealed class QualifiedInitialEngineerTests
     }
 
     private static TestHost FixtureHost(bool streaming, bool native, bool workspace, FixtureTransport transport,
-        bool evidence = true, string version = "0.99.0") => new()
+        bool evidence = true, string version = "0.99.0", bool protectedCapture = false) => new()
         {
             ObservatoryEnabled = workspace,
+            ProtectedCaptureEnabled = protectedCapture,
             QualificationServices = services =>
             {
                 services.AddInitialEngineerProtocolPersistence();
@@ -211,13 +212,20 @@ public sealed class QualifiedInitialEngineerTests
             },
         };
 
-    private static async Task<(ProjectId Project, string RunId)> RunAsync(TestHost host)
+    private static async Task<(ProjectId Project, string RunId)> RunAsync(TestHost host,
+        Func<ProjectId, Task>? beforeStart = null)
     {
         var (client, url, version, sha) = await ApprovedAsync(host);
         using var authenticated = client;
         await RecommendAndApproveAsync(client, url, version, sha, "technology-stack");
         await RecommendAndApproveAsync(client, url, version, sha, "architecture-style");
         var plan = await PlanAsync(client, url, version, sha);
+        var project = ProjectId.Parse(url.Split('/')[^1]);
+        if (beforeStart is not null)
+        {
+            await beforeStart(project);
+        }
+
         using var started = await client.PostAsJsonAsync(url + "/engineering-runs", new
         {
             planRevision = 1,
@@ -225,7 +233,6 @@ public sealed class QualifiedInitialEngineerTests
         }, Token);
         Assert.Equal(HttpStatusCode.Accepted, started.StatusCode);
         var runId = (await started.Content.ReadFromJsonAsync<JsonElement>(Token)).GetProperty("run").GetProperty("id").GetString()!;
-        var project = ProjectId.Parse(url.Split('/')[^1]);
         await using var db = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token);
         var run = await db.EngineeringRuns.AsNoTracking().SingleAsync(r => r.Id == runId, Token);
         await host.Services.GetRequiredService<IJobQueue>().WaitAsync(run.JobId!.Value, Token).WaitAsync(TimeSpan.FromSeconds(30), Token);
@@ -243,15 +250,48 @@ public sealed class QualifiedInitialEngineerTests
     {
         private readonly Queue<string> _replies = new(replies);
         internal List<string> Bodies { get; } = [];
+        internal Func<int, CancellationToken, Task>? DuringRead { get; set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Assert.Equal(new Uri("http://127.0.0.1:11434/api/chat"), request.RequestUri);
             Bodies.Add(await request.Content!.ReadAsStringAsync(cancellationToken));
+            var body = _replies.Dequeue();
+            if (DuringRead is { } callback)
+            {
+                var round = Bodies.Count;
+                var content = new StreamContent(new CallbackStream(Encoding.UTF8.GetBytes(body),
+                    cancellation => callback(round, cancellation)));
+                content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(streaming ? "application/x-ndjson" : "application/json");
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+            }
+
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
-                Content = new StringContent(_replies.Dequeue(), Encoding.UTF8, streaming ? "application/x-ndjson" : "application/json"),
+                Content = new StringContent(body, Encoding.UTF8, streaming ? "application/x-ndjson" : "application/json"),
             };
+        }
+    }
+
+    private sealed class CallbackStream(byte[] bytes, Func<CancellationToken, Task> callback) : MemoryStream(bytes)
+    {
+        private int _reads;
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (++_reads == 1)
+            {
+                var newline = Array.IndexOf(bytes, (byte)'\n');
+                var first = newline < 0 ? Math.Max(1, bytes.Length / 2) : newline + 1;
+                return await base.ReadAsync(buffer[..Math.Min(buffer.Length, first)], cancellationToken);
+            }
+
+            if (_reads == 2)
+            {
+                await callback(cancellationToken);
+            }
+
+            return await base.ReadAsync(buffer, cancellationToken);
         }
     }
 
