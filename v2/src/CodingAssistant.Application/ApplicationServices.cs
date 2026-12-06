@@ -43,6 +43,8 @@ public static class ApplicationServices
         services.AddSingleton<CollaborationDecisionService>();
         services.AddSingleton<DelegatedReviewService>();
         services.AddSingleton<DelegatedRepairService>();
+        services.AddSingleton<DelegatedTriageService>();
+        services.AddSingleton<IJobHandler, DelegatedTriageHandler>();
         services.AddSingleton(provider => new Lazy<DelegatedReviewService>(provider.GetRequiredService<DelegatedReviewService>));
         services.AddSingleton<IJobHandler, CollaborationDecisionHandler>();
         services.AddSingleton<EngineeringService>();

@@ -1,5 +1,7 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Collaboration;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
@@ -13,7 +15,8 @@ public sealed record RepairProposalSnapshot(string ProjectId, string ReviewId, s
     string ReviewBindingSha256, string ReportsSha256, string Model, string ModelDigest, IReadOnlyList<RepairFinding> Findings);
 
 public sealed record RepairTriageDecision(string IssueId, string Path, int FindingIndex, string Classification,
-    string Rationale, DateTimeOffset CreatedUtc);
+    string Rationale, DateTimeOffset CreatedUtc,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DelegatedTriageReceipt? Delegated = null);
 
 /// <summary>Immutable review-derived proposal and append-only owner triage. Neither authorizes a source write.</summary>
 public sealed class RepairProposal
@@ -128,11 +131,37 @@ public sealed class RepairProposal
             throw new DomainException(ErrorCode.InvalidState);
         }
 
+        for (var i = 0; i < decisions.Length; i++)
+        {
+            if (decisions[i].Delegated is { } receipt)
+            {
+                var decision = decisions[i];
+                receipt.RequireStored(this, decision, i, Sha256Hex.Of(JsonSerializer.Serialize(decisions.Take(i).ToArray())).Value);
+            }
+        }
+
         return decisions;
     }
 
     public RepairTriageDecision Classify(string? proposalSha256, int expectedRevision, string? path, int index,
-        string? classification, string? rationale, DateTimeOffset now)
+        string? classification, string? rationale, DateTimeOffset now) =>
+        ClassifyCore(proposalSha256, expectedRevision, path, index, classification, rationale, now, null);
+
+    public RepairTriageDecision ClassifyDelegated(DelegatedTriageProposal proposed, DelegatedTriageReceipt receipt, DateTimeOffset now)
+    {
+        receipt.Require(proposed);
+        var binding = proposed.Binding;
+        if (binding.ProposalId != Id || binding.TriageSha256 != TriageSha256 || binding.TriageRevision != Revision)
+        {
+            throw new DomainException(ErrorCode.StaleRevision);
+        }
+
+        return ClassifyCore(binding.ProposalSha256, binding.TriageRevision, binding.Finding.Path,
+            binding.Finding.FindingIndex, proposed.Draft.Classification, proposed.Draft.Rationale, now, receipt);
+    }
+
+    private RepairTriageDecision ClassifyCore(string? proposalSha256, int expectedRevision, string? path, int index,
+        string? classification, string? rationale, DateTimeOffset now, DelegatedTriageReceipt? delegated)
     {
         if (proposalSha256 != SnapshotSha256)
         {
@@ -150,7 +179,7 @@ public sealed class RepairProposal
         var decisions = Decisions();
         if (decisions.SingleOrDefault(d => d.Path == path && d.FindingIndex == index) is { } prior)
         {
-            return prior.Classification == classification && prior.Rationale == rationale!.Trim()
+            return prior.Classification == classification && prior.Rationale == rationale!.Trim() && prior.Delegated == delegated
                 ? prior : throw new DomainException(ErrorCode.IdempotencyConflict);
         }
 
@@ -166,7 +195,7 @@ public sealed class RepairProposal
         }
 
         var decision = new RepairTriageDecision(finding.IssueId, finding.Reference.Path, index,
-            classification, rationale!.Trim(), now);
+            classification, rationale!.Trim(), now, delegated);
         var json = JsonSerializer.Serialize(decisions.Append(decision).ToArray());
         if (json.Length > 400000)
         {
