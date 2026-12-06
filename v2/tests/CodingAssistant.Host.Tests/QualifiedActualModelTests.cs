@@ -65,6 +65,7 @@ public sealed class QualifiedActualModelTests
             ["mode"] = mode,
             ["stage"] = "Inventory",
             ["performanceLevel"] = performanceLevel,
+            ["workload"] = performanceLevel is null ? "NativeConsultationQualification" : "MatchedDirectEngineeringPerformance",
             ["browserConnected"] = false,
             ["contractRevision"] = EngineerProtocolQualification.CurrentContractRevision,
             ["temperature"] = 0.2,
@@ -99,9 +100,11 @@ public sealed class QualifiedActualModelTests
                 },
             };
             // Scripted planning establishes an approved fixture; it never supplies SE output.
-            host.Chat.PlanReply = ScriptedChat.TwoTaskPlan.Replace("Write the note script.",
-                "Inspect the saved page using one permitted read-only Atlas lookup before writing the note script. Search for a notes symbol or page element. Use the actual returned evidence, then produce the complete changeset.",
-                StringComparison.Ordinal);
+            host.Chat.PlanReply = performanceLevel is null
+                ? ScriptedChat.TwoTaskPlan.Replace("Write the note script.",
+                    "Inspect the saved page using one permitted read-only Atlas lookup before writing the note script. Search for a notes symbol or page element. Use the actual returned evidence, then produce the complete changeset.",
+                    StringComparison.Ordinal)
+                : ScriptedChat.TwoTaskPlan;
             using var configured = host.WithWebHostBuilder(builder =>
             {
                 foreach (var role in new[] { "Interview", "Coder", "Reviewer", "Qa" })
@@ -274,21 +277,41 @@ public sealed class QualifiedActualModelTests
                     lease.ResponseSha256 != null && lease.Model == model);
             });
             Assert.Equal(0, host.Chat.EngineerCalls);
-            Assert.NotEmpty(consultations);
+            // Qualification must demonstrate a real consultation. Performance is a separate
+            // measurement of a valid workload: a model may choose a direct answer in either arm.
+            if (performanceLevel is null)
+            {
+                Assert.NotEmpty(consultations);
+            }
+
             if (protectedRecording)
             {
-                Assert.True(safeAnswer && atlasResult, "Protected assembled answer and actual Atlas result required.");
+                Assert.True(safeAnswer, "Protected assembled answer required.");
+                if (performanceLevel is null || consultations.Length > 0)
+                {
+                    Assert.True(atlasResult, "Actual consultation requires protected Atlas result readback.");
+                }
             }
             else
             {
                 Assert.Empty(captures);
             }
+
             if (native)
             {
-                Assert.True(nativeCompleted > 0 && (!protectedRecording || nativeCall && continuation),
-                    "Actual model-selected native call and continuation required.");
+                if (performanceLevel is null)
+                {
+                    Assert.True(nativeCompleted > 0, "Actual model-selected native consultation required for qualification.");
+                }
+
                 Assert.Equal(nativeCompleted, events.Count(e => e.Kind == EngineeringRunState.NativeAtlasAdmitted));
-                Assert.Contains(providers, p => p.GetProperty("provider").GetProperty("outcome").GetString() == "NativeToolReturned");
+                Assert.Equal(nativeCompleted, providers.Count(p =>
+                    p.GetProperty("provider").GetProperty("outcome").GetString() == "NativeToolReturned"));
+                Assert.Equal(nativeCompleted, consultations.Length);
+                if (protectedRecording && nativeCompleted > 0)
+                {
+                    Assert.True(nativeCall && continuation, "Actual native call and continuation require protected readback.");
+                }
             }
 
             if (streaming)
