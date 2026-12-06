@@ -1,7 +1,9 @@
 using System.Text;
 using System.Text.Json;
 using CodingAssistant.Agents.Ollama;
+using CodingAssistant.Application.Observatory;
 using CodingAssistant.Domain;
+using CodingAssistant.Domain.Primitives;
 
 namespace CodingAssistant.Agents.Tests;
 
@@ -128,6 +130,45 @@ public sealed class OllamaBoundedRoundTests
         await stream.Waiting.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
         cancellation.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => read);
+    }
+
+    [Fact]
+    public async Task Actual_read_progress_is_visible_before_completion_without_partial_text()
+    {
+        var clock = new ProgressClock();
+        var snapshots = new LiveInferenceSnapshots(clock);
+        var project = ProjectId.New();
+        using var observed = snapshots.Begin(new LiveRoundIdentity(project, HexId.New(), HexId.New(), HexId.New(),
+            "notes-page", 1, true))!;
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        const string secret = "private-canary";
+        var payload = Encoding.UTF8.GetBytes(Frame(false, secret) + "\n");
+        await using var stream = new WaitingStream(payload);
+        var read = OllamaBoundedRoundReader.ReadAsync(stream, true, false, cancellation.Token, observed);
+        await stream.Waiting.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+        clock.Advance();
+        var mid = Assert.Single(snapshots.Read(project));
+        Assert.False(read.IsCompleted);
+        Assert.Equal("Receiving", mid.State);
+        Assert.Equal(payload.Length, mid.WireBytes);
+        Assert.Equal(1, mid.Frames);
+        Assert.Equal(secret.Length, mid.ContentCharacters);
+        Assert.DoesNotContain(secret, JsonSerializer.Serialize(mid), StringComparison.Ordinal);
+        Assert.Empty(snapshots.Read(ProjectId.New()));
+        cancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => read);
+        observed.Finish(LiveRoundState.Cancelled);
+        Assert.Equal("Cancelled", Assert.Single(snapshots.Read(project)).State);
+    }
+
+    private sealed class ProgressClock : TimeProvider
+    {
+        private long _timestamp;
+
+        public override long TimestampFrequency => 1000;
+        public override long GetTimestamp() => _timestamp;
+
+        internal void Advance() => _timestamp += 100;
     }
 
     private sealed class WaitingStream(byte[] bytes) : MemoryStream(bytes)

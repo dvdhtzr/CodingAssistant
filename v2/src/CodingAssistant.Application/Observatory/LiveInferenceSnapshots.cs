@@ -69,8 +69,20 @@ public sealed class LiveInferenceSnapshots(TimeProvider clock)
     {
         lock (_sync)
         {
-            Prune(clock.GetTimestamp());
-            return [.. _slots.OfType<Slot>().Where(s => s.Identity.ProjectId == project).Select(s => s.Published)];
+            var now = clock.GetTimestamp();
+            Prune(now);
+            var selected = _slots.OfType<Slot>().Where(s => s.Identity.ProjectId == project).ToArray();
+            foreach (var slot in selected)
+            {
+                // Flush a pending latest value even if the provider pauses after one frame.
+                if (slot.State == LiveRoundState.Receiving && slot.Offset > slot.Published.Offset &&
+                    clock.GetElapsedTime(slot.LastPublished, now) >= TimeSpan.FromMilliseconds(100))
+                {
+                    Publish(slot, now);
+                }
+            }
+
+            return [.. selected.Select(s => s.Published)];
         }
     }
 
@@ -103,16 +115,22 @@ public sealed class LiveInferenceSnapshots(TimeProvider clock)
             slot.Characters = characters;
             var now = clock.GetTimestamp();
             slot.State = state;
+            slot.LastUpdate = now;
             // A terminal replacement is not an active publication and must not be hidden by throttling.
             if (state == LiveRoundState.Receiving && clock.GetElapsedTime(slot.LastPublished, now) < TimeSpan.FromMilliseconds(100))
             {
-                slot.Coalesced++;
                 return;
             }
 
-            slot.LastPublished = now;
-            slot.Published = slot.Snapshot((long)clock.GetElapsedTime(slot.Start, now).TotalMilliseconds);
+            Publish(slot, now);
         }
+    }
+
+    private void Publish(Slot slot, long now)
+    {
+        slot.Coalesced += Math.Max(0, slot.Offset - slot.Published.Offset - 1);
+        slot.LastPublished = now;
+        slot.Published = slot.Snapshot((long)clock.GetElapsedTime(slot.Start, slot.LastUpdate).TotalMilliseconds);
     }
 
     internal sealed class Slot(LiveRoundIdentity identity, long start)
@@ -120,6 +138,7 @@ public sealed class LiveInferenceSnapshots(TimeProvider clock)
         internal LiveRoundIdentity Identity { get; } = identity;
         internal long Start { get; } = start;
         internal long LastPublished { get; set; } = start;
+        internal long LastUpdate { get; set; } = start;
         internal long Offset { get; set; }
         internal long Coalesced { get; set; }
         internal int Bytes { get; set; }

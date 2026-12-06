@@ -4,7 +4,7 @@
 **Date:** 2026-12-04.
 **Baseline inspected:** main at `27e5600ea6bb36950d15d64106dd06b666031f89`.
 **Plan authority:** this is the single Observatory scope, milestone sequence, and completion ledger. It does not supersede the approved V2 completion sequence, existing AET architecture, security policies, or execution gates. If they conflict, stop and obtain the owner's decision.
-**Active Observatory milestone:** AO3 — wire/MAF and native-loop/authority qualified; explicit mode admission and transactional exact candidate/source integration implemented, awaiting model-free integrated backend acceptance.
+**Active Observatory milestone:** AO3 — mode integration qualified; genuine bounded live observation and durable history integrated, awaiting owner-local regression and browser qualification.
 **Owner:** CodingAssistant project owner.
 
 ## 1. Purpose and product boundaries
@@ -245,7 +245,7 @@ All ten criteria retained; owner signs off on any exception.
 
 At every checkpoint append date, milestone, exact commit/PR, acceptance cases observed (distinguish scripted, actual provider, owner-host), commands/results, remaining gaps and next action. Keep this ledger authoritative for AO; existing SLICES/PARITY remain authoritative for V2. Do not assert product/endpoint parity from AO.
 
-**Next action:** run Test-Ao3ModeIntegration.ps1 at the exact checkpoint; after acceptance continue protected native capture and bounded live observations. Production flags remain locked until integrated qualification and explicit owner activation.
+**Next action:** run Test-Ao3LiveObservation.ps1 at exact checkpoint. After PASS, integrate G1 protected native request/response/result capture and readback. Actual-model/performance/activation gates remain closed.
 
 ### G0 integration checkpoint — 2026-12-04
 
@@ -740,3 +740,9 @@ Owner-local next checkpoint `Test-Ao3ModeIntegration.ps1 -ExpectedCommit <exact 
 ### AO3 mode integration PASS and bounded live observation — 2026-12-05
 
 Owner reported `AO3_MODE_INTEGRATION_PASS` at `38f8cd0bbd5e2ad6c223f63820b12ac72ffe89c5` after test-only whitespace/import correction (original checkpoint 9d21628a). Exact PR head verified. Format/build/full backend/EF passed; counts not supplied. Synthetic four-mode matrix, job-to-source provenance and activation denial qualified. No actual provider qualification inferred. Continue approved AO3 live/recording integration: four fixed transient slots, actual cumulative wire bytes/complete frames/content characters, monotone offset and coalesced count, active publication at most 10Hz, terminal replacement, 30s terminal expiry, project-scoped authenticated no-store read. No raw bodies, partial answer text, per-frame activity, queue, external IO, or browser-controlled inference. New implementation requires owner-local validation.
+
+### AO3 live observation checkpoint — 2026-12-05
+
+Mode integration PASS recorded above. Live readback integrates actual bounded wire reads (not simulated tokens) with four fixed global active/recent slots, 100ms minimum active publication interval, monotone per-round offset and skipped update count, read-side flush for a paused provider, immutable project-filtered snapshots and <=30s terminal readback expiry. Terminal explicitly describes transport receipt/rejection/cancellation, never validation or persistence. No provider text, tool args/results, private thinking, per-frame database rows, detached workers, queues or SignalR content. No additional provider reads. Workspace-disabled path does not register live observer. Existing authenticated no-store project endpoint and serial browser reconciliation loop deliver at most four metadata rows; 500ms periodic qualified-active/recent polling, clear on project change/hide/failure, no inference cancellation from reader. Durable observations use existing AO2 event family and invocation ID/round/attempt/lease association; actual provider request byte/message counts, typed roles, terminal metrics/wire counts and consultation decisions. Initial manifest preserved; later typed context manifests intentionally unavailable until protected protocol integration. Existing legacy event shape unchanged. UI displays true observed counters, elapsed at observation, explicit coalescing, no partial free text. Terminal slots may be evicted by new rounds before expiry, not guaranteed history.
+
+Fixtures: fixed slot saturation, duplicate active invocation, slow/repeated reader, stale handle, throttle/paused flush and terminal expiry; actual mid-body read gate with canary and cancellation; full real Host qualified mode matrix checks exact durable correlation, no observation with workspace disabled; endpoint authentication/no-store/cross-project/disabled availability; browser projected metadata/counter update/isolation. No actual model or protected native captures yet. No new dependencies/schema or execution authority. Production activation stays locked. Guarded `Test-Ao3LiveObservation.ps1 -ExpectedCommit <exact checkpoint>` runs format/build/full backend/EF plus locked npm ci, both audits, frontend unit/build and browser fixture. Required marker `AO3_LIVE_OBSERVATION_PASS`. No compilation/browser execution here; local qualification required. G1 whole-assembly protected native capture, exact first-round consent/revocation/key/privacy and export, actual local model probe, integrated performance/retention/latency/recovery qualification remain. No AO4.

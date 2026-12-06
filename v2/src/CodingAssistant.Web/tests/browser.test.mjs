@@ -45,6 +45,9 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
     const requests = [];
     const unexpected = [];
     let readbacks = 0;
+    let showLiveRounds = false;
+    let liveReads = 0;
+    let liveFrameCount = 3;
     let qualifiedReadback = false;
     let revokedReadback = false;
     let policyControls = false;
@@ -141,6 +144,15 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
               tool: null, sourceRevision: null, resultCount: null, consultationOrdinal: null, consultationLimit: null,
               willRetry: null, response: 'private-canary' } } }], nextAfter: null });
       }
+      if (path === '/api/projects/' + project + '/observatory/live-rounds') {
+        assert.equal(request.method(), 'GET');
+        assert.equal(request.headers().authorization, 'Bearer ' + 'a'.repeat(64));
+        liveReads++;
+        return json({ rounds: showLiveRounds ? [{ projectId: project, invocationId: invocation, leaseId: receiptLease,
+          runId: run, workItemId: 'notes-page', round: 1, streaming: true, offset: liveFrameCount, coalesced: 1,
+          wireBytes: liveFrameCount * 100, frames: liveFrameCount, contentCharacters: 42,
+          elapsedMilliseconds: 500, state: 'Receiving', content: 'private-live-canary' }] : [] });
+      }
       const match = /^\/api\/projects\/([a-f0-9]{32})\/(activity|inference-leases|agent-models)$/.exec(path);
       if (!match) { unexpected.push(path); return route.fulfill({ status: 404 }); }
       if (match[2] === 'activity') {
@@ -149,7 +161,9 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
         const rows = match[1] === project ? events.filter(e => e.sequence > after) : [];
         return json({ events: rows, nextAfter: rows.at(-1)?.sequence ?? after });
       }
-      return json(match[2] === 'inference-leases' ? { leases: [] } : { agents: [] });
+      return json(match[2] === 'inference-leases' ? { leases: showLiveRounds && match[1] === project ? [{
+        id: receiptLease, role: 'SoftwareEngineer', referenceId: 'engineering:' + run + ':notes-page', model: 'fixture:7b',
+        state: 'Active', startedUtc: new Date().toISOString(), finishedUtc: null }] : [] } : { agents: [] });
     });
     const url = 'http://127.0.0.1:' + server.address().port + '/observatory';
     await page.goto(url);
@@ -361,8 +375,22 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
     await page.getByRole('button', { name: 'Live', exact: true }).click();
     await page.getByRole('region', { name: 'Semantic context manifest' }).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight), true);
+    showLiveRounds = true;
+    events = [...events, { ...makeEvent(events.at(-1).sequence + 1, 'OllamaRequestStarted', 'SoftwareEngineer', 'Qualified fixture lease') },
+      { ...makeEvent(events.at(-1).sequence + 2, 'ObservatoryInvocationObserved', 'SoftwareEngineer', 'Qualified fixture round'),
+        referenceType: 'ObservatoryInvocation', referenceId: invocation,
+        payload: { schemaVersion: 1, stage: 'LeaseLinked', round: 1, attempt: 1, leaseId: receiptLease,
+          hostMessageCount: null, qualifiedProtocol: true, workBinding: { runId: run, workItemId: 'notes-page', jobId: '9'.repeat(32) } } }];
+    const livePanel = page.getByRole('region', { name: 'Live local inference' });
+    await livePanel.getByText(/3 frames/).waitFor();
+    liveFrameCount = 8;
+    await livePanel.getByText(/8 frames/).waitFor();
+    assert.ok(liveReads >= 2);
+    assert.equal(await livePanel.getByText('private-live-canary').count(), 0);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight), true);
     await projectSelect.selectOption(other);
     await page.getByText('Degraded', { exact: true }).waitFor();
+    assert.equal(await livePanel.count(), 0);
     assert.equal(await page.getByRole('region', { name: 'Source persistence receipt' }).count(), 0);
     assert.deepEqual(unexpected, []);
     assert.ok(requests.every(([method, path]) => method === 'GET' || path === '/api/local-session' || path.startsWith('/api/activity-hub') ||

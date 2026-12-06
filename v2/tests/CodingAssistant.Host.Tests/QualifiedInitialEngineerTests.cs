@@ -7,6 +7,7 @@ using CodingAssistant.Agents.Ollama;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
+using CodingAssistant.Application.Observatory;
 using CodingAssistant.CodeAtlas;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Engineering;
@@ -105,6 +106,29 @@ public sealed class QualifiedInitialEngineerTests
         var activity = await db.ActivityEvents.AsNoTracking().Where(e => e.ProjectId == project).ToListAsync(Token);
         Assert.All(activity, e => Assert.DoesNotContain("private-canary", e.PayloadJson, StringComparison.Ordinal));
         Assert.DoesNotContain(events, e => e.Detail.Contains("private-canary", StringComparison.Ordinal));
+        if (workspace && useQualified)
+        {
+            var observations = activity.Where(e => e.Kind == "ObservatoryInvocationObserved").Select(e =>
+                JsonSerializer.Deserialize<JsonElement>(e.PayloadJson)).ToArray();
+            Assert.Equal(4, observations.Count(e => e.GetProperty("stage").GetString() == "ProviderObserved"));
+            Assert.Equal(2, observations.Count(e => e.GetProperty("stage").GetString() == "CandidateAccepted"));
+            Assert.Single(observations, e => e.GetProperty("stage").GetString() == "ConsultationAppended");
+            var provider = observations.Where(e => e.GetProperty("stage").GetString() == "ProviderObserved").ToArray();
+            Assert.All(provider, row =>
+            {
+                Assert.True(row.GetProperty("qualifiedProtocol").GetBoolean());
+                Assert.Equal(streaming, row.GetProperty("provider").GetProperty("wire").GetProperty("streaming").GetBoolean());
+                Assert.Contains(leases, lease => lease.Id == row.GetProperty("leaseId").GetString());
+            });
+            Assert.Equal(native ? 1 : 0, provider.Count(e =>
+                e.GetProperty("provider").GetProperty("outcome").GetString() == "NativeToolReturned"));
+            Assert.Equal(4, host.Services.GetRequiredService<LiveInferenceSnapshots>().Read(project).Count);
+        }
+        else if (!workspace)
+        {
+            Assert.DoesNotContain(activity, e => e.Kind == "ObservatoryInvocationObserved");
+            Assert.Null(host.Services.GetService<LiveInferenceSnapshots>());
+        }
     }
 
     [Theory]
@@ -127,6 +151,31 @@ public sealed class QualifiedInitialEngineerTests
         Assert.Equal(scenario == "terminal" ? 3 : 0, transport.Bodies.Count);
         Assert.Empty(await db.InferenceLeases.Where(l => l.ProjectId == project &&
             l.Role == AgentRole.SoftwareEngineer && l.ResponseSha256 != null).ToListAsync(Token));
+    }
+
+    [Fact]
+    public async Task Live_endpoint_is_authenticated_project_scoped_and_no_store()
+    {
+        using var host = new TestHost { ObservatoryEnabled = true };
+        var first = await host.SeedProjectAsync("Live A");
+        var second = await host.SeedProjectAsync("Live B");
+        var snapshots = host.Services.GetRequiredService<LiveInferenceSnapshots>();
+        using var round = snapshots.Begin(new LiveRoundIdentity(first.Id, HexId.New(), HexId.New(), HexId.New(),
+            "notes-page", 1, true))!;
+        var path = "/api/projects/" + first.Id.Value + "/observatory/live-rounds";
+        using var anonymous = host.CreateClient();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(path, Token)).StatusCode);
+        using var client = host.CreateAuthenticatedClient();
+        using var response = await client.GetAsync(path, Token);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(Token);
+        Assert.Equal(first.Id.Value, Assert.Single(body.GetProperty("rounds").EnumerateArray()).GetProperty("projectId").GetString());
+        var other = await client.GetFromJsonAsync<JsonElement>("/api/projects/" + second.Id.Value + "/observatory/live-rounds", Token);
+        Assert.Empty(other.GetProperty("rounds").EnumerateArray());
+        using var disabled = new TestHost();
+        using var disabledClient = disabled.CreateAuthenticatedClient();
+        Assert.Equal(HttpStatusCode.NotFound, (await disabledClient.GetAsync(path, Token)).StatusCode);
     }
 
     [Fact]
