@@ -223,8 +223,10 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
                 var lineageApproval = new LineageRepairApproval(lineageScope, HexId.New(), hash, hash, 1,
                     [new LineageConcern(hash, "index.html")]);
                 var lineageHash = lineageApproval.Digest();
-                context.LineageRepairAuthorizations.Add(LineageRepairAuthorization.Approve(lineageApproval, lineageHash,
-                    "AUTHORIZE LINEAGE REPAIR " + lineageHash, now));
+                var lineageAuthority = LineageRepairAuthorization.Approve(lineageApproval, lineageHash,
+                    "AUTHORIZE LINEAGE REPAIR " + lineageHash, now);
+                context.LineageRepairAuthorizations.Add(lineageAuthority);
+                SeedCoordinationEpoch(context, run, session, lineageAuthority, now);
                 var communication = new CommunicationContext(project.Id, run.Run.Id, run.Tasks[0].WorkItemId, 1,
                     AgentRole.SoftwareEngineer, plan.PlanSha256, run.SourceFingerprint(), 1, hash, HexId.New());
                 var submission = new CommunicationSubmission(session.Id, session.Revision, communication, HexId.New(),
@@ -311,6 +313,36 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
             Assert.True(orphans == 0, $"{table} kept rows of a deleted project");
             Assert.True(survivors > 0, $"{table} lost rows of another project (or the test did not fill it)");
         }
+    }
+
+    private static void SeedCoordinationEpoch(AppDbContext context, EngineeringRunState run, CollaborationSession session,
+        LineageRepairAuthorization authority, DateTimeOffset now)
+    {
+        // Schema-only child and receipt; the production transition independently checks successful job/source evidence.
+        var approval = authority.Approval();
+        var parent = session.Binding();
+        var hash = Sha256Hex.Of("coordination epoch fixture").Value;
+        var child = EngineeringRunState.AdmitRepair(run, run.Run.Id, run.SourceFingerprint(),
+            "qwen2.5-coder:14b", now.AddTicks(1), RepairStrategies.Primary);
+        context.AddRange(child.Added);
+        context.AddRange(child.Activity);
+        var origin = new DelegatedRepairOrigin(authority.Id, approval.Scope.Root.Digest(), session.Id,
+            session.Revision, HexId.New(), hash, new LineageRepairOrigin(authority.ApprovalSha256, 1));
+        var binding = new RepairCycleBinding(parent.ProjectId.Value, approval.ProposalId, approval.ProposalSha256,
+            approval.TriageSha256, approval.TriageRevision, HexId.New(), hash, hash, "LeadSoftwareEngineer",
+            parent.RunId, parent.SourceSha256, parent.LineageSha256, child.Run.Id, parent.PlanSha256,
+            child.Run.SpecificationSha256, child.Run.ArchitectureSha256, ["index.html"], "qwen2.5-coder:14b", hash, origin);
+        var jobId = HexId.New();
+        authority.Consume(LineageConvergence.Evaluate(approval.Scope, approval.Scope.Digest(), approval.InitialConcerns, []),
+            jobId, binding, RepairStrategies.Primary, session.Id, session.Revision);
+        var childBinding = parent with { RunId = child.Run.Id, LineageSha256 = hash };
+        var cycle = new LineageCycleEvidence(1, jobId, approval.Scope.Digest(), binding, binding.Digest(),
+            RepairStrategies.Primary, JobState.Succeeded, childBinding, HexId.New(), hash, hash,
+            JobState.Succeeded, approval.InitialConcerns);
+        var convergence = LineageConvergence.Evaluate(approval.Scope, approval.Scope.Digest(), approval.InitialConcerns, [cycle]);
+        var receipt = LineageCoordinationHandoff.Capture(authority, session, HexId.New(), childBinding, cycle, convergence);
+        context.CollaborationSessions.Add(session.Continue(receipt, now.AddTicks(2)));
+        context.LineageCoordinationEpochs.Add(LineageCoordinationEpoch.Create(authority, receipt, now.AddTicks(2)));
     }
 
     private static string SeedNativeLedger(AppDbContext context, ProjectId projectId, string runId, string planSha256,
