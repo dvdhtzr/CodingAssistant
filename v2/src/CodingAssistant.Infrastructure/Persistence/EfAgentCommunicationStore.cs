@@ -1,4 +1,5 @@
 using CodingAssistant.Application.Collaboration;
+using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Agents;
@@ -15,12 +16,30 @@ namespace CodingAssistant.Infrastructure.Persistence;
 /// <summary>Append-only communication publication. All binding and authority checks occur in the same transaction.</summary>
 internal sealed class EfAgentCommunicationStore(IDbContextFactory<AppDbContext> contexts, TimeProvider clock) : IAgentCommunicationStore
 {
-    public async Task<CommunicationReceipt> PublishAsync(CommunicationSubmission submission, CancellationToken cancellation)
+    public Task<CommunicationReceipt> PublishAsync(CommunicationSubmission submission, CancellationToken cancellation) =>
+        PublishCoreAsync(null, submission, cancellation);
+
+    public Task<CommunicationReceipt> PublishDecisionAsync(JobContext job, CommunicationSubmission submission,
+        CancellationToken cancellation) => PublishCoreAsync(job, submission, cancellation);
+
+    private async Task<CommunicationReceipt> PublishCoreAsync(JobContext? job, CommunicationSubmission submission,
+        CancellationToken cancellation)
     {
         var proposal = submission.Parse();
         var scope = proposal.Context;
         await using var context = await contexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+        TechnicalLeadCommunicationRequest? decision = null;
+        if (job is not null)
+        {
+            decision = await EfCollaborationDecisionStore.RequireCurrentAsync(context, job, running: true, cancellation);
+            if (decision.SessionId != submission.SessionId || decision.SessionRevision != submission.SessionRevision ||
+                decision.Context != scope)
+            {
+                throw new DomainException(ErrorCode.SourceChanged);
+            }
+        }
+
         var session = await EfCollaborationStore.FindAsync(context, scope.ProjectId, submission.SessionId, cancellation);
         session.RequireAwaitingDecision(submission.SessionRevision);
         var source = await EfEngineeringVerificationReader.ReadAsync(context, scope.ProjectId, scope.RunId, cancellation);
@@ -44,7 +63,8 @@ internal sealed class EfAgentCommunicationStore(IDbContextFactory<AppDbContext> 
         if (lease is null || lease.State != InferenceLeaseState.ResponseAccepted || lease.Role != scope.From ||
             lease.ReferenceId != reference || lease.SourceSha256 != scope.SourceSha256 ||
             !Sha256Hex.IsValid(lease.ModelDigest) || lease.ResponseSha256 != Sha256Hex.Of(submission.RawReply).Value ||
-            lease.StartedUtc < session.UpdatedUtc)
+            lease.StartedUtc < session.UpdatedUtc ||
+            (decision is not null && (lease.Model != decision.Model || lease.ModelDigest != decision.ModelDigest)))
         {
             throw new DomainException(ErrorCode.InferenceLeaseInterrupted);
         }

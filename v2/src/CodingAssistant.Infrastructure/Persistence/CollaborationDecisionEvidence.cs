@@ -1,0 +1,115 @@
+using System.Text.Json;
+using CodingAssistant.Domain;
+using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Collaboration;
+using CodingAssistant.Domain.Delegation;
+using CodingAssistant.Domain.Engineering;
+using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Domain.Review;
+using Microsoft.EntityFrameworkCore;
+
+namespace CodingAssistant.Infrastructure.Persistence;
+
+/// <summary>Builds bounded, deterministic evidence from the current approved task, exact source inventory
+/// and independently accepted review receipts. Incomplete or stale reviews never become accepted findings.</summary>
+internal static class CollaborationDecisionEvidence
+{
+    internal sealed record Capture(CommunicationContext Context, string EvidenceJson);
+
+    public static async Task<Capture> CaptureAsync(AppDbContext db, CollaborationSession session, long assignmentSequence,
+        string messageId, CancellationToken cancellation)
+    {
+        var project = session.ProjectId;
+        var source = await EfEngineeringVerificationReader.ReadAsync(db, project, session.RunId, cancellation);
+        var state = source.State;
+        var delegation = await EfDelegationStore.LoadAsync(db, project, cancellation);
+        session.RequireCurrent(CollaborationBinding.Capture(state, source.LineageSha256, source.LatestSource, delegation));
+        delegation.Authorize(AgentRole.TechnicalLead, DelegatedOperation.ScheduleWork, session.PolicyRevision, session.PolicySha256);
+        var assignment = await db.EngineeringMessages.SingleOrDefaultAsync(m => m.ProjectId == project &&
+            m.RunId == session.RunId && m.Sequence == assignmentSequence && m.Kind == EngineeringMessageKind.TaskAssignment &&
+            m.From == AgentRole.TechnicalLead && m.To == AgentRole.SoftwareEngineer && m.PlanSha256 == session.PlanSha256 &&
+            m.PlanRevision == state.Run.PlanRevision && m.SpecificationVersion == state.Run.SpecificationVersion &&
+            m.SpecificationSha256 == state.Run.SpecificationSha256 && m.ArchitectureSha256 == state.Run.ArchitectureSha256,
+            cancellation) ?? throw new DomainException(ErrorCode.InvalidInput);
+        var task = state.Planning.RequireCurrentApprovedPlan().Outline.Tasks.SingleOrDefault(t => t.Id == assignment.WorkItemId)
+            ?? throw new DomainException(ErrorCode.InvalidInput);
+        if (!state.Tasks.Any(t => t.WorkItemId == task.Id && t.Status == EngineeringTaskStatus.Completed))
+        {
+            throw new DomainException(ErrorCode.InvalidState);
+        }
+
+        var scope = new CommunicationContext(project, session.RunId, assignment.WorkItemId, assignment.Sequence,
+            AgentRole.TechnicalLead, session.PlanSha256, session.SourceSha256, session.PolicyRevision,
+            session.PolicySha256, messageId);
+        _ = AgentCommunication.Validate(scope, new CommunicationDraft("LeadSoftwareEngineer", "ReviewRequested", "Scope check."));
+
+        var reviews = new List<ReviewEvidence>();
+        foreach (var role in new[] { AgentRole.LeadSoftwareEngineer, AgentRole.QaEngineer })
+        {
+            var review = await EfLeadReviewStore.ForRole(db, project, role).OrderByDescending(r => r.CreatedUtc)
+                .ThenByDescending(r => r.Id).FirstOrDefaultAsync(cancellation);
+            if (review is null)
+            {
+                reviews.Add(new(role.ToString(), null, "Missing", null, 0, []));
+                continue;
+            }
+
+            IReadOnlyList<FindingOccurrence> findings = [];
+            var current = false;
+            if (review.RunId == session.RunId && review.State == LeadReviewState.Reviewed)
+            {
+                if (role == AgentRole.LeadSoftwareEngineer)
+                {
+                    var reports = review.Reports();
+                    current = await EfLeadReviewStore.CurrentAsync(db, review, role, reports, cancellation, source);
+                    if (current)
+                    {
+                        findings = EngineeringIssueProjection.Lead(review.Id.Value, reports, current: true, latest: true);
+                    }
+                }
+                else
+                {
+                    var reports = review.QaReports();
+                    current = await EfLeadReviewStore.CurrentAsync(db, review, role, reports, cancellation, source);
+                    if (current)
+                    {
+                        findings = EngineeringIssueProjection.Qa(review.Id.Value, reports, current: true, latest: true);
+                    }
+                }
+            }
+
+            var selected = findings.OrderBy(f => f.Finding.Severity == "Critical" ? 0 : f.Finding.Severity == "Major" ? 1 : 2)
+                .ThenBy(f => f.Finding.Path, StringComparer.Ordinal).ThenBy(f => f.Reference.FindingIndex)
+                .Take(4).Select(f => new FindingEvidence(f.Finding.Path, f.Finding.Severity, f.Finding.Category,
+                    Limit(f.Finding.Requirement, 220), Limit(f.Finding.Evidence, 220), Limit(f.Finding.Recommendation, 220))).ToArray();
+            reviews.Add(new(role.ToString(), review.Id.Value, current ? "CurrentStaticReview" : "NotCurrentOrIncomplete",
+                review.ReportsSha256, findings.Count, selected));
+        }
+
+        var evidence = JsonSerializer.Serialize(new
+        {
+            scope.WorkItemId,
+            task.Title,
+            task.Description,
+            task.AcceptanceCriteria,
+            source = state.Sources.OrderBy(f => f.Path, StringComparer.Ordinal).Select(f => new { f.Path, f.Sha256, f.LastWorkItemId }),
+            reviews,
+            verification = "GENERATED_NOT_TESTED",
+            authority = "Communication proposal only; no repair or execution authorization.",
+        }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        if (evidence.Length > 16000)
+        {
+            throw new DomainException(ErrorCode.ProjectSizeLimit);
+        }
+
+        return new(scope, evidence);
+    }
+
+    private static string Limit(string value, int max) => value.Length <= max ? value : value[..max];
+
+    private sealed record ReviewEvidence(string Role, string? ReviewId, string State, string? ReportsSha256,
+        int FindingCount, IReadOnlyList<FindingEvidence> SelectedFindings);
+
+    private sealed record FindingEvidence(string Path, string Severity, string Category, string Requirement,
+        string Evidence, string Recommendation);
+}
