@@ -1,6 +1,7 @@
 using System.Text.Json;
 using CodingAssistant.Application.Review;
 using CodingAssistant.Domain;
+using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Review;
@@ -17,7 +18,7 @@ internal sealed class EfRepairRecoveryStore(IDbContextFactory<AppDbContext> cont
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    private sealed record LineageCycle(JobId Id, string ChildRunId);
+    private sealed record LineageCycle(Job Job, RepairCycleBinding Binding);
 
     public async Task<string?> OriginProposalAsync(ProjectId project, string childRunId, CancellationToken cancellation)
     {
@@ -35,44 +36,201 @@ internal sealed class EfRepairRecoveryStore(IDbContextFactory<AppDbContext> cont
         var proposal = await context.RepairProposals.SingleOrDefaultAsync(p => p.ProjectId == project && p.Id == proposalId,
             cancellation) ?? throw new DomainException(ErrorCode.NotFound);
 
-        var defects = proposal.Decisions().Where(d => d.Classification == "ImplementationDefect").ToArray();
-        var previous = defects.Select(d => new RepairCycleFinding(d.Path, Grounded: true, Blocking: true)).ToArray();
-        var openPaths = defects.Select(d => d.Path).Distinct(StringComparer.Ordinal).ToArray();
+        var previous = ClassifiedBlocking(proposal);
         var outcomes = new List<RepairProgressOutcome>();
         var inFlight = false;
+        RepairRecoveryStop? stopped = null;
 
         var lineage = await LineageAsync(context, project, proposal.RunId, cancellation);
         foreach (var cycle in lineage)
         {
-            var recheck = await context.RepairRechecks.Where(r => r.CycleId == cycle.Id)
-                .OrderByDescending(r => r.CreatedUtc).FirstOrDefaultAsync(cancellation);
-            if (recheck?.VerdictsJson is null)
+            var binding = cycle.Binding;
+            if (binding.ProjectId != project.Value || binding.Digest() != cycle.Job.BindingSha256)
+            {
+                throw new DomainException(ErrorCode.SourceChanged);
+            }
+
+            var cycleProposal = await context.RepairProposals.SingleOrDefaultAsync(p =>
+                p.ProjectId == project && p.Id == binding.ProposalId, cancellation)
+                ?? throw new DomainException(ErrorCode.NotFound);
+            if (cycleProposal.RunId != binding.ParentRunId || cycleProposal.SnapshotSha256 != binding.ProposalSha256 ||
+                cycleProposal.TriageSha256 != binding.TriageSha256 || cycleProposal.Revision != binding.TriageRevision)
+            {
+                throw new DomainException(ErrorCode.SourceChanged);
+            }
+
+            // A failed, interrupted or owner-cancelled job requires explicit intervention,
+            // not an automatic alternate repair or an indefinitely "in flight" status.
+            if (IsStopped(cycle.Job.State))
+            {
+                outcomes.Add(RepairProgressOutcome.NoProgress);
+                stopped = new(RepairEscalationReason.RepairCycleUnsuccessful, cycle.Job.State.ToString());
+                break;
+            }
+
+            var recheck = await context.RepairRechecks.SingleOrDefaultAsync(r =>
+                r.ProjectId == project && r.CycleId == cycle.Job.Id, cancellation);
+            if (recheck is null)
             {
                 inFlight = true;
                 break;
             }
 
-            var verdicts = JsonSerializer.Deserialize<List<RepairRecheckFindingView>>(recheck.VerdictsJson, Json) ?? [];
-            var open = verdicts.Where(v => v.Verdict == "NotAddressed").ToArray();
-            var current = open.Select(v => new RepairCycleFinding(v.Path, Grounded: true, Blocking: true)).ToArray();
-            outcomes.Add(RepairProgress.Evaluate(previous, current));
+            var recheckJob = await context.Jobs.SingleAsync(j => j.ProjectId == project &&
+                j.Id == recheck.Id && j.Kind == RepairRecheckHandler.JobKind, cancellation);
+            if (recheckJob.BindingSha256 != recheck.BindingSha256 ||
+                Sha256Hex.Of(recheckJob.PayloadJson).Value != recheck.BindingSha256 ||
+                JsonSerializer.Deserialize<RepairRecheckJob>(recheckJob.PayloadJson, Json) is not { } recheckBinding ||
+                recheckBinding.CycleId != cycle.Job.Id.Value || recheckBinding.CycleBindingSha256 != binding.Digest())
+            {
+                throw new DomainException(ErrorCode.SourceChanged);
+            }
+
+            if (recheck.VerdictsJson is null)
+            {
+                if (IsStopped(recheckJob.State) || recheckJob.State == JobState.Succeeded)
+                {
+                    outcomes.Add(RepairProgressOutcome.NoProgress);
+                    stopped = new(RepairEscalationReason.RepairRecheckUnsuccessful, recheckJob.State.ToString());
+                }
+                else
+                {
+                    inFlight = true;
+                }
+
+                break;
+            }
+
+            if (cycle.Job.State != JobState.Succeeded ||
+                Sha256Hex.Of(recheck.VerdictsJson).Value != recheck.VerdictsSha256)
+            {
+                throw new DomainException(ErrorCode.SourceChanged);
+            }
+
+            var snapshot = cycleProposal.Snapshot();
+            var verdicts = JsonSerializer.Deserialize<List<RepairRecheckFindingView>>(recheck.VerdictsJson, Json)
+                ?? throw new DomainException(ErrorCode.InvalidState);
+            if (verdicts.Count != snapshot.Findings.Count ||
+                verdicts.Select(v => (v.ReviewId, v.Path, v.FindingIndex, v.Origin)).Distinct().Count() != verdicts.Count ||
+                verdicts.Any(v => !snapshot.Findings.Any(f => Matches(f, v))))
+            {
+                throw new DomainException(ErrorCode.SourceChanged);
+            }
+
+            // Only an exact Addressed verdict passing the deterministic excerpt gate
+            // removes a concern from progress accounting. This never closes an issue.
+            var current = new Dictionary<string, EngineeringFinding>(previous, StringComparer.Ordinal);
+            foreach (var finding in ClassifiedBlocking(cycleProposal))
+            {
+                var matching = snapshot.Findings.Where(f => ConcernKey(f.Finding) == finding.Key).ToArray();
+                if (matching.All(f => verdicts.Any(v => Matches(f, v) &&
+                    v.Gate == RepairRecheckGate.Passed && v.Verdict == "Addressed")))
+                {
+                    current.Remove(finding.Key);
+                }
+                else
+                {
+                    current[finding.Key] = finding.Value;
+                }
+            }
+
+            // A later exact-source Lead/QA review can reveal a new blocking concern,
+            // even on the same file. It informs progress, never repair admission.
+            foreach (var finding in await ChildConcernsAsync(context, project, binding.ChildRunId, cancellation))
+            {
+                current[ConcernKey(finding)] = finding;
+            }
+
+            outcomes.Add(RepairProgress.Evaluate(
+                previous.Keys.Select(k => new RepairCycleFinding(k, Grounded: true, Blocking: true)).ToArray(),
+                current.Keys.Select(k => new RepairCycleFinding(k, Grounded: true, Blocking: true)).ToArray()));
             previous = current;
-            openPaths = open.Select(v => v.Path).Distinct(StringComparer.Ordinal).ToArray();
         }
 
-        var childRuns = lineage.Select(c => c.ChildRunId).ToArray();
-        var alternate = await context.EngineeringRuns.AnyAsync(r => childRuns.Contains(r.Id) &&
+        var childRuns = lineage.Select(c => c.Binding.ChildRunId).ToArray();
+        var alternate = await context.EngineeringRuns.AnyAsync(r => r.ProjectId == project && childRuns.Contains(r.Id) &&
             r.Strategy == RepairStrategies.Alternate, cancellation);
-        // The newest cycle's child run is the repaired source the alternate-strategy review would start from.
         string? latestRunId = null;
         string? latestSha = null;
         if (lineage.Count > 0)
         {
-            latestRunId = lineage[^1].ChildRunId;
+            latestRunId = lineage[^1].Binding.ChildRunId;
             latestSha = (await EfEngineeringStore.LoadAsync(context, project, latestRunId, cancellation)).SourceFingerprint();
         }
 
-        return new RepairRecoveryHistory(outcomes, alternate, openPaths, inFlight, latestRunId, latestSha);
+        var openPaths = previous.Values.Select(f => f.Path).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        return new RepairRecoveryHistory(outcomes, alternate, openPaths, inFlight, latestRunId, latestSha, stopped);
+    }
+
+    private static bool IsStopped(JobState state) => state is JobState.Failed or JobState.Interrupted or JobState.Cancelled;
+
+    private static bool Matches(RepairFinding finding, RepairRecheckFindingView verdict) =>
+        finding.Reference.ReviewId == verdict.ReviewId && finding.Reference.Path == verdict.Path &&
+        finding.Reference.FindingIndex == verdict.FindingIndex && finding.Finding.Origin == verdict.Origin;
+
+    private static bool IsBlocking(EngineeringFinding finding) =>
+        finding.Severity is "Critical" or "Major" && !string.IsNullOrWhiteSpace(finding.SourceExcerpt);
+
+    // Evidence identity is stable across child source hashes and review IDs; line shifts
+    // alone do not manufacture a new concern. Changed requirement or evidence is conservative.
+    private static string ConcernKey(EngineeringFinding finding) => CanonicalJson.Hash(new
+    {
+        finding.Origin,
+        finding.Path,
+        finding.Category,
+        finding.CriterionId,
+        finding.Requirement,
+        finding.SourceExcerpt,
+    }).Value;
+
+    private static Dictionary<string, EngineeringFinding> ClassifiedBlocking(RepairProposal proposal)
+    {
+        var snapshot = proposal.Snapshot();
+        var defects = proposal.Decisions().Where(d => d.Classification == "ImplementationDefect").ToArray();
+        return snapshot.Findings.Where(f => IsBlocking(f.Finding) && defects.Any(d =>
+                d.IssueId == f.IssueId && d.Path == f.Reference.Path && d.FindingIndex == f.Reference.FindingIndex))
+            .Select(f => f.Finding).DistinctBy(ConcernKey).ToDictionary(ConcernKey, StringComparer.Ordinal);
+    }
+
+    private static async Task<IReadOnlyList<EngineeringFinding>> ChildConcernsAsync(AppDbContext context,
+        ProjectId project, string childRunId, CancellationToken cancellation)
+    {
+        var findings = new List<EngineeringFinding>();
+        foreach (var role in new[] { AgentRole.LeadSoftwareEngineer, AgentRole.QaEngineer })
+        {
+            var review = await EfLeadReviewStore.ForRole(context, project, role).Where(r => r.RunId == childRunId)
+                .OrderByDescending(r => r.CreatedUtc).ThenByDescending(r => r.Id).FirstOrDefaultAsync(cancellation);
+            if (review is not { State: LeadReviewState.Reviewed })
+            {
+                continue;
+            }
+
+            IReadOnlyList<FindingOccurrence> occurrences;
+            if (role == AgentRole.LeadSoftwareEngineer)
+            {
+                var reports = review.Reports();
+                if (!await EfLeadReviewStore.CurrentAsync(context, review, role, reports, cancellation, pinnedParent: true))
+                {
+                    throw new DomainException(ErrorCode.SourceChanged);
+                }
+
+                occurrences = EngineeringIssueProjection.Lead(review.Id.Value, reports, current: true, latest: true);
+            }
+            else
+            {
+                var reports = review.QaReports();
+                if (!await EfLeadReviewStore.CurrentAsync(context, review, role, reports, cancellation, pinnedParent: true))
+                {
+                    throw new DomainException(ErrorCode.SourceChanged);
+                }
+
+                occurrences = EngineeringIssueProjection.Qa(review.Id.Value, reports, current: true, latest: true);
+            }
+
+            findings.AddRange(occurrences.Select(o => o.Finding).Where(IsBlocking));
+        }
+
+        return findings;
     }
 
     private static async Task<IReadOnlyList<LineageCycle>> LineageAsync(AppDbContext context, ProjectId project, string rootRunId,
@@ -88,12 +246,12 @@ internal sealed class EfRepairRecoveryStore(IDbContextFactory<AppDbContext> cont
         while (frontier.Count > 0 && found.Count < RepairRecovery.Budget)
         {
             var next = bindings
-                .Where(b => frontier.Contains(b.Binding.ParentRunId) && found.All(f => f.Id != b.Job.Id))
-                .Select(b => new LineageCycle(b.Job.Id, b.Binding.ChildRunId))
+                .Where(b => frontier.Contains(b.Binding.ParentRunId) && found.All(f => f.Job.Id != b.Job.Id))
+                .Select(b => new LineageCycle(b.Job, b.Binding))
                 .Take(RepairRecovery.Budget - found.Count)
                 .ToList();
             found.AddRange(next);
-            frontier = next.Select(c => c.ChildRunId).ToHashSet(StringComparer.Ordinal);
+            frontier = next.Select(c => c.Binding.ChildRunId).ToHashSet(StringComparer.Ordinal);
         }
 
         return found;

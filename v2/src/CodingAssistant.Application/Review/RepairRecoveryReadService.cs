@@ -13,12 +13,11 @@ public sealed class RepairRecoveryReadService(IRepairRecoveryStore store)
     public async Task<RepairRecoveryReadback> ReadAsync(ProjectId project, string proposalId, CancellationToken cancellation)
     {
         var history = await store.HistoryAsync(project, proposalId, cancellation);
-        var decision = history.CycleInFlight
-            ? new RepairRecoveryDecision(RepairRecoveryAction.Continue, RepairEscalationReason.None)
-            : RepairRecovery.Decide(history.Outcomes, history.AlternateStrategyUsed);
-        return new RepairRecoveryReadback(history.Outcomes, history.AlternateStrategyUsed, history.GroundedFindingPaths, decision);
+        return new RepairRecoveryReadback(history.Outcomes, history.AlternateStrategyUsed, history.GroundedFindingPaths,
+            history.Decide(), history.CycleInFlight, history.Stopped);
     }
 }
 
 public sealed record RepairRecoveryReadback(IReadOnlyList<RepairProgressOutcome> Outcomes, bool AlternateStrategyUsed,
-    IReadOnlyList<string> GroundedFindingPaths, RepairRecoveryDecision Decision);
+    IReadOnlyList<string> GroundedFindingPaths, RepairRecoveryDecision Decision, bool CycleInFlight = false,
+    RepairRecoveryStop? Stopped = null);

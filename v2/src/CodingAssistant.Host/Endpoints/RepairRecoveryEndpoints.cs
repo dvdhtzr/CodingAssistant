@@ -16,6 +16,8 @@ public static class RepairRecoveryEndpoints
                 outcomes = readback.Outcomes.Select(o => o.ToString()),
                 alternateStrategyUsed = readback.AlternateStrategyUsed,
                 groundedFindingPaths = readback.GroundedFindingPaths,
+                cycleInFlight = readback.CycleInFlight,
+                stopped = readback.Stopped is { } stop ? new { reason = stop.Reason.ToString(), jobState = stop.JobState } : null,
                 decision = new { action = readback.Decision.Action.ToString(), reason = readback.Decision.Reason.ToString() },
             });
         });
