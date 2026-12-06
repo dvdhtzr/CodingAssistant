@@ -70,6 +70,10 @@ public static class AgentCommunication
         }
 
         delegation.Authorize(context.From, DelegatedOperation.SendMessage, context.PolicyRevision, context.PolicySha256);
+        if (delegation.CurrentPlan?.PlanSha256 != context.PlanSha256)
+        {
+            throw new DomainException(ErrorCode.StaleImplementationPlan);
+        }
     }
 
     /// <summary>Exact replay is permitted only after current authority is rechecked; changed content conflicts.
