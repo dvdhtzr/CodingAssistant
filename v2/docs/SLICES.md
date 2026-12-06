@@ -12,7 +12,7 @@ v2 lives in `v2/` on `main` (since 2026-12-02; started from `a42ea0b`). Design: 
 | V5 Engineering & Code Atlas | Done; all four PRs owner-host green | V5a: #260; V5b-1: #261; V5b-2: #262; V5c: #263 | Code Atlas: 173 of 242 check sites unchanged, plus 30 import checks | Landed as four PRs; see "V5 plan" |
 | V6 Drafts & Previews | Done; both PRs merged, owner-host tests and V6b EF check green | V6a: #264; V6b: #265 | | 76 of 124 endpoints implemented or replaced |
 | V7 Execution | Formal disposition complete; three explicit blocked routes remain | #266–#288, #304 | | See [V7 disposition](V7_CLOSEOUT_DISPOSITION.md). |
-| V8 Review, Repair, Collaboration | In progress; review, repair, recheck, work-plan and recovery integrated | #290–#300, #306–#307 | | Route-level acceptance audit pending; see [coordinated roadmap](COORDINATED_ROADMAP.md). |
+| V8 Review, Repair, Collaboration | In progress; review, repair, recheck, work-plan and recovery integrated | #290–#300, #306–#307 | | Active following AO3 final acceptance; route-level acceptance audit pending; see [coordinated roadmap](COORDINATED_ROADMAP.md). |
 | V9 Frontend | Product scope pending; separate G0 Observatory foundation integrated | | | |
 | V10 Cutover | Not started | | | Owner authorization required |
 

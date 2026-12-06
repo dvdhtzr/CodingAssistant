@@ -4,9 +4,9 @@ Owner-approved sequence, 2026-12-06. Inspected integration baseline: `f0db0185d5
 
 | Order | Deliverable | State / exit |
 |---|---|---|
-| 1 | Reconcile integration baseline | In progress; preserve historical counts until route-level audit |
-| 2 | AO3 Final Acceptance | Active; G2 and Observatory §9 quantitative, retention, isolation and regression gates |
-| 3 | V8 | Complete collaboration, adaptive planning/root cause, bounded repair convergence and behavioral delivery evidence; audit all 30 routes |
+| 1 | Reconcile integration baseline | Complete for sequence and integration; V8 route audit carried into V8 |
+| 2 | AO3 Final Acceptance | Accepted with explicit owner-approved controlled replay alternative; #310 integration authorized |
+| 3 | V8 | Active after #310 integration; complete collaboration, adaptive planning/root cause, bounded repair convergence and behavioral delivery evidence; audit all 30 routes |
 | 4 | AO4 | Genuine six-role coverage after stable V8 contracts |
 | 5 | AET scenario acceptance | All 20 original scenarios accounted for with evidence boundaries |
 | 6 | AO5 | Workflow Explorer per Observatory plan |
@@ -19,11 +19,11 @@ Owner-approved sequence, 2026-12-06. Inspected integration baseline: `f0db0185d5
 
 V0–V6 complete per slice ledger. V7 formally disposed through #304; actual execution start and runtime source smoke remain blocked by execution promotion; verified delivery evidence remains blocked by V8 acceptance. V1 remains the product. V8 review/repair/recheck/work-plan/recovery changes integrated in #290–#300, #306 and #307, not full V8 acceptance. V9 product frontend remains pending; G0 Observatory foundations are separate.
 
-AO1 (#305) and AO2 (#308) integrated. AO3 qualification closeout has recorded native confirmation and historical Combined evidence in the Observatory ledger. Owner reports AO3_OPERATIONAL_ACCEPTANCE_PASS; original operational report is not available for this reconciliation, so no timings or exact local commit are inferred. PR #309 integration is verified at the baseline above. AO3_FINAL_ACCEPTANCE_PASS is outstanding. Do not repeat the qualification sweep or operational gate solely because of this handoff.
+AO1 (#305) and AO2 (#308) integrated. AO3 qualification closeout has recorded native confirmation and historical Combined evidence in the Observatory ledger. Owner reports AO3_OPERATIONAL_ACCEPTANCE_PASS; original operational report is not available for this reconciliation, so no timings or exact local commit are inferred. PR #309 integration is verified at the baseline above. AO3 final acceptance is accepted by review with the explicit G2 performance evidence disposition (see #310 and G2 ADR). Do not repeat the qualification sweep or operational gate solely because of this handoff.
 
-## AO3 final gate
+## AO3 final gate (closed by review and owner disposition)
 
-Reuse compatible evidence. Required remaining work: paired model-free and comparable actual-model performance, live/reconnect and viewport budgets, retention/resource quotas, security negatives, complete backend and EF regression, locked frontend install/audits/tests/build/browser and a reviewable evidence ledger. Preserve G2 thresholds, exact model/provider identities, and G1 deferred wrong-account DPAPI gate for G3. No production activation, generated execution, model pull or automatic substitution. An incomplete report cannot become a PASS marker.
+Historical required evidence: paired model-free and comparable actual-model performance, live/reconnect and viewport budgets, retention/resource quotas, security negatives, complete backend and EF regression, locked frontend install/audits/tests/build/browser and a reviewable evidence ledger. Preserve G2 thresholds, exact model/provider identities, and G1 deferred wrong-account DPAPI gate for G3. No production activation, generated execution, model pull or automatic substitution. An incomplete report cannot become a PASS marker.
 
 ## Authority
 
@@ -33,3 +33,6 @@ Reuse compatible evidence. Required remaining work: paired model-free and compar
 - [Security](../../docs/SECURITY.md), [execution promotion](../../docs/EXECUTION_PROMOTION_REQUIREMENTS.md), [development plan](../../docs/DEVELOPMENT_PLAN_V2.md)
 
 All original exit criteria, authorization and execution restrictions survive this sequencing decision. No subsequent milestone starts merely because a PR was merged. Local Windows qualification and explicit merge approval remain required.
+
+
+V8 begins with the route/behavior audit and the existing four coherent deliverables: durable communications and delegated TL authority; bounded classification/root cause/adaptive planning; repair/recheck/convergence/recovery; truthful delivery evidence and behavioral acceptance. No new numbered milestones. Preserve local-only inference, Windows gates, V7 restricted routes, and no activation/cutover. Each subsequent PR needs separate merge authority.

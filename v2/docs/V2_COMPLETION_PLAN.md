@@ -2,7 +2,7 @@
 
 Status: **approved as the single working sequence, 2026-12-03.** Work follows this order. Anything outside it waits until the step it depends on is done, unless the owner reorders it.
 
-Active gate: **AO3 Final Acceptance**, following the owner-approved coordinated sequence (2026-12-06). Steps 1 and 2 are closed by disposition; Step 3 resumes after AO3 final acceptance. See [coordinated roadmap](COORDINATED_ROADMAP.md).
+Active gate: **Step 3 — V8 review, repair and autonomous collaboration**, following AO3 final acceptance with the owner-approved evidence disposition (2026-12-06). Steps 1 and 2 are closed by disposition. V8 starts after #310 integration. See [coordinated roadmap](COORDINATED_ROADMAP.md).
 
 Scope: finish the v2 port (V7 to V10) and the AET acceptance gates that sit alongside it. v1 remains the product until the V10 cutover, and cutover needs the owner's explicit authorization.
 
