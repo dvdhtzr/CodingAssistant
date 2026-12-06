@@ -210,7 +210,7 @@ public sealed class QualifiedActualModelTests
             var leases = await db.InferenceLeases.AsNoTracking().Where(l => l.ProjectId == project && l.Role == AgentRole.SoftwareEngineer).ToListAsync(token);
             var proofs = await db.EngineeringSourceProvenance.AsNoTracking().Where(p => p.RunId == runId).ToListAsync(token);
             var writes = await db.EngineeringSourceWrites.AsNoTracking().Where(w => w.RunId == runId).ToListAsync(token);
-            var activity = await db.ActivityEvents.AsNoTracking().Where(e => e.ProjectId == project && e.Kind == "ObservatoryInvocationObserved").ToListAsync(token);
+            var activity = await db.ActivityEvents.AsNoTracking().Where(e => e.ProjectId == project && e.Kind == "ObservatoryInvocationObserved").OrderBy(e => e.Sequence).ToListAsync(token);
             var observations = activity.Select(e => JsonSerializer.Deserialize<JsonElement>(e.PayloadJson)).ToArray();
             var providers = observations.Where(e => e.GetProperty("stage").GetString() == "ProviderObserved").ToArray();
             var consultations = observations.Where(e => e.GetProperty("stage").GetString() == "ConsultationAppended").ToArray();
