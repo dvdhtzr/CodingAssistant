@@ -5,8 +5,8 @@ Owner-approved sequence, 2026-12-06. Inspected integration baseline: `f0db0185d5
 | Order | Deliverable | State / exit |
 |---|---|---|
 | 1 | Reconcile integration baseline | Complete for sequence and integration; V8 route audit carried into V8 |
-| 2 | AO3 Final Acceptance | Accepted with explicit owner-approved controlled replay alternative; #310 integration authorized |
-| 3 | V8 | Active after #310 integration; complete collaboration, adaptive planning/root cause, bounded repair convergence and behavioral delivery evidence; audit all 30 routes |
+| 2 | AO3 Final Acceptance | Accepted and merged #310 at e6eaebbd; explicit owner-approved controlled replay alternative |
+| 3 | V8 | Active on feature/v8-autonomous-workflow; 30-route registration audit complete; complete collaboration, adaptive planning/root cause, bounded repair convergence and behavioral delivery evidence; behaviorally qualify all 30 routes |
 | 4 | AO4 | Genuine six-role coverage after stable V8 contracts |
 | 5 | AET scenario acceptance | All 20 original scenarios accounted for with evidence boundaries |
 | 6 | AO5 | Workflow Explorer per Observatory plan |

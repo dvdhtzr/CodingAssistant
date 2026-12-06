@@ -12,7 +12,7 @@ v2 lives in `v2/` on `main` (since 2026-12-02; started from `a42ea0b`). Design: 
 | V5 Engineering & Code Atlas | Done; all four PRs owner-host green | V5a: #260; V5b-1: #261; V5b-2: #262; V5c: #263 | Code Atlas: 173 of 242 check sites unchanged, plus 30 import checks | Landed as four PRs; see "V5 plan" |
 | V6 Drafts & Previews | Done; both PRs merged, owner-host tests and V6b EF check green | V6a: #264; V6b: #265 | | 76 of 124 endpoints implemented or replaced |
 | V7 Execution | Formal disposition complete; three explicit blocked routes remain | #266–#288, #304 | | See [V7 disposition](V7_CLOSEOUT_DISPOSITION.md). |
-| V8 Review, Repair, Collaboration | In progress; review, repair, recheck, work-plan and recovery integrated | #290–#300, #306–#307 | | Active following AO3 final acceptance; route-level acceptance audit pending; see [coordinated roadmap](COORDINATED_ROADMAP.md). |
+| V8 Review, Repair, Collaboration | In progress; review, repair, recheck, work-plan and recovery integrated | #290–#300, #306–#307 | | Active following AO3 final acceptance; 30-route registration audit complete; behavioral acceptance pending; see [coordinated roadmap](COORDINATED_ROADMAP.md). |
 | V9 Frontend | Product scope pending; separate G0 Observatory foundation integrated | | | |
 | V10 Cutover | Not started | | | Owner authorization required |
 
@@ -686,3 +686,22 @@ exact route rather than silently relabelled.
 - **V2 completion plan:** step 2 closes on this artifact once owner-host validation and
   explicit merge authorization land. Step 3 (carried AET-6 gaps and V8 continuation) remains
   active and unchanged.
+
+
+## V8 autonomous workflow continuation — initial recovery and route audit (2026-12-06)
+
+Base main e6eaebbd4a89ee520a22adaa9c36f148b85012cf (#310), verified merge tree identical to accepted PR head. Branch feature/v8-autonomous-workflow. All 30 legacy V8 endpoints reconciled against current registered groups: 17 direct, 6 partial related replacements, 7 absent; no behavioral acceptance reclassification. See PARITY.md. Existing engineering messages/delegation/work plan are building blocks, not full collaboration lifecycle. Preserve exact source, task, authority, cancellation and provenance boundaries. No production activation or AO4, no generated execution, no new milestone.
+
+First implementation fixes the three carried repair-recovery accounting defects in one coherent change: exact passing Addressed rechecks remove only matching grounded blocking concerns; UnableToDetermine/NotChecked/NotAddressed remain unresolved. Stable evidence keys distinguish concerns on the same file, and latest exact-source Lead/QA reviews contribute grounded blocking concerns, not new write authority. Validate cycle/recheck hashes, proposal identity and recheck verdict identity before trusting progress. Failed/interrupted/cancelled cycle or unsuccessful recheck without committed verdicts reports NoProgress and an explicit escalation/stop state; no automatic retry or new source authorization. Retain committed recheck evidence even while completion callback runs; existing #307 post-commit non-domain exception isolation remains. A successful cycle without recheck is awaiting independent evidence, not closed. Readback adds cycleInFlight and stopped metadata; stop escalation is readback/decision evidence, not a new autonomous dispatch loop. No schema/dependency change.
+
+Added host regressions for uncertain verdict, same-path new concern, failed recheck and stopped repairs (failed/cancelled/restart interruption), retaining productive four-cycle and repeat-no-progress tests. Remote source inspection only; Windows format/build/full model-free backend and EF validation required. No model runs. Remaining V8 deliverables: durable cross-role communications and delegated collaboration admission/stop/resume; classification/root-cause/adaptive plan; complete convergence and authorization-wide budget enforcement (including failure/cancellation and child QA lifecycle), exact multi-file recheck identity review, scoped run progress and cycle inventory; truthful delivery/Atlas evidence and behavioral route acceptance. Verify #306 and #307 guards rather than reimplement them. Review order is existing V8 scope, not extra milestones. No PR merge without new explicit authorization.
+
+
+### V8 recovery validation correction
+
+Owner full suite at f79016a0 reported 1243 total, 1213 passed, 3 failed, 27 skipped (format and build passed; EF stage not reached). Focused VerificationScopeTests reproduced the same three HTTP 409 failures in alternate-cycle admission readback, repeated no-progress escalation, and productive four-cycle progression. New uncertain-verdict, new same-path concern and failed recheck tests passed, as did failed/cancelled/interrupted repair tests. Source inspection identifies the historical child-review path: CurrentAsync called without captured source invokes CaptureAsync, which rejects non-latest runs before pinnedParent can apply. Commit c0bef5d0 explicitly captures the historical child's exact source and ancestry via EfEngineeringVerificationReader, then supplies it to the existing pinned-parent CurrentAsync contract. No global latest-source guard is relaxed; project/run identity, review binding, lineage, fingerprint and accepted lease checks retained. Recovery readback test helper now includes HTTP error body on assertion failure. Windows regression and EF consistency remain required. No inference or production activation.
+
+
+### V8 recovery regression accepted on owner host
+
+Owner reported `V8_RECOVERY_REGRESSION_PASS` for requested exact checkpoint `f4989c5ef87553a1ede1ed53ac0431ac133338c2`, remote head verified before recording. The supplied guarded command requires clean Observatory worktree, expected branch/commit, format, build, complete backend suite and EF pending-model check all successful. Individual final counts/timings not supplied; do not reuse earlier failed-run counts as final results. No actual-model runs required. Initial recovery regression batch is qualified, PR #311 still requires separate explicit merge authorization. Further collaboration work may proceed on a separate descendant branch without changing the validated implementation under review. V8 overall remains open; preserve execution and authorization gates.

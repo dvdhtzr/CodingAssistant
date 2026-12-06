@@ -12,7 +12,14 @@ namespace CodingAssistant.Application.Review;
 /// </summary>
 public sealed record RepairRecoveryHistory(IReadOnlyList<RepairProgressOutcome> Outcomes, bool AlternateStrategyUsed,
     IReadOnlyList<string> GroundedFindingPaths, bool CycleInFlight = false, string? LatestRunId = null,
-    string? LatestSourceSha256 = null);
+    string? LatestSourceSha256 = null, RepairRecoveryStop? Stopped = null)
+{
+    public RepairRecoveryDecision Decide() => Stopped is not null
+        ? new(RepairRecoveryAction.Escalate, Stopped.Reason)
+        : CycleInFlight
+            ? new(RepairRecoveryAction.Continue, RepairEscalationReason.None)
+            : RepairRecovery.Decide(Outcomes, AlternateStrategyUsed);
+}
 
 /// <summary>Reads a proposal's repair history. Nothing here decides or writes.</summary>
 public interface IRepairRecoveryStore
@@ -59,7 +66,7 @@ public sealed class RepairRecoveryService(IRepairRecoveryStore store, IAlternate
     public async Task<RepairRecoveryDecision> RecoverAsync(ProjectId project, string proposalId, CancellationToken cancellation)
     {
         var history = await store.HistoryAsync(project, proposalId, cancellation);
-        var decision = RepairRecovery.Decide(history.Outcomes, history.AlternateStrategyUsed);
+        var decision = history.Decide();
         switch (decision.Action)
         {
             case RepairRecoveryAction.ChangeStrategy:

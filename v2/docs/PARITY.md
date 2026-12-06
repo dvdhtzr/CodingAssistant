@@ -2,7 +2,7 @@
 
 Every HTTP endpoint in v1 (`src/CodingAssistant.Api/Hosting/ApiHost.cs` at `a42ea0b`), grouped by the v2 module and porting slice that owns it. Owner decision (2026-12-02): **port everything**, so every row must reach `Ported` (or `Replaced` with the replacing v2 route named) before cutover. v2 routes may be redesigned; the v2 column records the new route.
 
-Total: 124 endpoints. Unmapped: 0. Historical V7 closeout classification (see [V7_CLOSEOUT_DISPOSITION.md](V7_CLOSEOUT_DISPOSITION.md)): 91 Ported/Replaced, 3 Staged (`POST /runs/{runId}/start`, `POST /source-smoke`, `GET /delivery-evidence`), 30 V8 rows then recorded as Not started. **V8 rows below are stale as implementation status:** main registers Lead/QA review, repair proposal/recovery/cycle and work-plan endpoint groups. Route-level mapping and behavioral acceptance must be audited during V8; do not treat historical Not started labels as current or count a registered route as accepted. See [coordinated roadmap](COORDINATED_ROADMAP.md).
+Total: 124 endpoints. Unmapped: 0. Historical V7 closeout classification (see [V7_CLOSEOUT_DISPOSITION.md](V7_CLOSEOUT_DISPOSITION.md)): 91 Ported/Replaced, 3 Staged (`POST /runs/{runId}/start`, `POST /source-smoke`, `GET /delivery-evidence`), 30 V8 rows then recorded as Not started. **V8 route registration audit (2026-12-06, main at e6eaebbd):** 17 direct registered counterparts, 6 related but partial replacements, 7 missing full counterparts. The 23 mapped/partial rows are Staged, not accepted; the seven missing rows remain Not started. Registration and source inspection are not behavioral qualification. Keep the historical V7 tally distinct; no V8 route is reclassified Ported/Replaced by this audit. See [coordinated roadmap](COORDINATED_ROADMAP.md).
 
 | Slice | Module | Method | v1 route | v2 route | Status |
 |---|---|---|---|---|---|
@@ -20,7 +20,7 @@ Total: 124 endpoints. Unmapped: 0. Historical V7 closeout classification (see [V
 | V1 | Projects & Activity | POST | `/api/tasks` | `POST /api/projects` | Ported (idempotent per request ID) |
 | V1 | Projects & Activity | DELETE | `/api/tasks/{id}` | `DELETE /api/projects/{projectId}` | Ported (refused while a job is unfinished; cascade delete) |
 | V1 | Projects & Activity | GET | `/api/tasks/{id}` | `GET /api/projects/{projectId}` | Ported (the M1 plan part of the v1 view moves to V7) |
-| V8 | Collaboration | GET | `/api/tasks/{id}/agent-communications` |  | Not started (moved from V1: written only by collaboration) |
+| V8 | Collaboration | GET | `/api/tasks/{id}/agent-communications` | `GET /api/projects/{projectId}/engineering-messages` | Staged (Partial — engineering messages exist; cross-role durable communication, recipient/correlation and lifecycle contract missing) |
 | V2 | Discovery & Skills | GET | `/api/tasks/{id}/agent-handoffs` | `GET /api/projects/{projectId}/handoffs` | Replaced (view over handoff activity events; later slices add their handoff kinds) |
 | V1 | Projects & Activity | GET | `/api/tasks/{id}/engineering-activity` | `GET /api/projects/{projectId}/activity` | Replaced (typed events, v1 kinds and labels, `category` filter) |
 | V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-messages` | `GET /api/projects/{projectId}/engineering-messages` | Ported (V5b-1) |
@@ -35,7 +35,7 @@ Total: 124 endpoints. Unmapped: 0. Historical V7 closeout classification (see [V
 | V2 | Discovery & Skills | GET | `/api/tasks/{id}/skill-uses` | `GET /api/projects/{projectId}/skill-uses` | Ported (one table for every role's skill uses) |
 | V3 | Architecture & Planning | GET | `/api/runtime-profiles` | `GET /api/runtime-profiles` | Ported |
 | V3 | Architecture & Planning | GET | `/api/runtime-profiles/{id}` | `GET /api/runtime-profiles/{id}` | Ported |
-| V8 | Review, Repair, Collaboration | GET | `/api/tasks/{id}/adaptive-work-plan` |  | Not started (moved from V3 to V5, then to V8: v1 has no production writer; its revision is a Technical Lead collaboration action, and #238-#243 may change it) |
+| V8 | Review, Repair, Collaboration | GET | `/api/tasks/{id}/adaptive-work-plan` | `GET /api/projects/{projectId}/work-plan; POST /api/projects/{projectId}/work-plan/proposals` | Staged (Partial — revisioned graph and TL proposals; collaboration-bound adaptive decisions and root cause remain) |
 | V3 | Architecture & Planning | GET | `/api/tasks/{id}/architecture-decisions` | `GET /api/projects/{projectId}/architecture-decisions` | Ported |
 | V3 | Architecture & Planning | POST | `/api/tasks/{id}/architecture-decisions` | `POST /api/projects/{projectId}/architecture-decisions` | Ported |
 | V3 | Architecture & Planning | POST | `/api/tasks/{id}/architecture-decisions/recommend` | `POST /api/projects/{projectId}/architecture-decisions/recommend` | Ported (invalid model content is `MODEL_OUTPUT_REJECTED`, not `INVALID_INPUT`) |
@@ -49,7 +49,7 @@ Total: 124 endpoints. Unmapped: 0. Historical V7 closeout classification (see [V
 | V4 | Delegation | GET | `/api/tasks/{id}/engineering-delegation/history` | `GET /api/projects/{projectId}/engineering-delegation/history` | Ported |
 | V4 | Delegation | POST | `/api/tasks/{id}/engineering-delegation/propose` | `POST /api/projects/{projectId}/engineering-delegation/propose` | Ported (the `routineRepair` scope moves to V8: it is validated against repair-cycle state and used only by collaboration, repair and root cause) |
 | V4 | Delegation | POST | `/api/tasks/{id}/engineering-delegation/revoke` | `POST /api/projects/{projectId}/engineering-delegation/revoke` | Ported |
-| V8 | Review, Repair, Collaboration | GET | `/api/tasks/{id}/upfront-team-authorization` |  | Not started (moved from V4 to V5, then to V8: it is bound into a delegation that immediately starts a collaboration, and its stop and recovery read collaborations) |
+| V8 | Review, Repair, Collaboration | GET | `/api/tasks/{id}/upfront-team-authorization` | `GET /api/projects/{projectId}/engineering-delegation` | Staged (Partial — delegation exists; no upfront collaboration admission/stop/recovery binding) |
 | V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/atlas-imports` | `GET /api/projects/{projectId}/atlas-imports` | Ported (V5c) |
 | V5 | Engineering & Code Atlas | POST | `/api/tasks/{id}/atlas-imports` | `POST /api/projects/{projectId}/atlas-imports` | Ported (V5c) |
 | V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/atlas-imports/drift` | `GET /api/projects/{projectId}/atlas-imports/drift` | Ported (V5c) |
@@ -62,7 +62,7 @@ Total: 124 endpoints. Unmapped: 0. Historical V7 closeout classification (see [V
 | V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-runs/{runId}/atlas` | `GET /api/projects/{projectId}/engineering-runs/{runId}/atlas` | Ported (V5b-1) |
 | V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-runs/{runId}/atlas-events` | `GET /api/projects/{projectId}/engineering-runs/{runId}/atlas-events` | Ported (V5b-1) |
 | V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-runs/{runId}/atlas/drift` | `GET /api/projects/{projectId}/engineering-runs/{runId}/atlas/drift` | Ported (V5b-1) |
-| V8 | Review, Repair, Collaboration | GET | `/api/tasks/{id}/engineering-runs/{runId}/atlas/evidence` |  | Not started (moved from V5: built from QA reviews and repair cycles) |
+| V8 | Review, Repair, Collaboration | GET | `/api/tasks/{id}/engineering-runs/{runId}/atlas/evidence` | `GET /api/projects/{projectId}/engineering-runs/{runId}/verification-scope; GET /api/projects/{projectId}/engineering-runs/{runId}/atlas` | Staged (Partial — source/Atlas readback exists; consolidated Lead/QA/repair Atlas evidence missing) |
 | V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-runs/{runId}/atlas/path` | `GET /api/projects/{projectId}/engineering-runs/{runId}/atlas/path` | Ported (V5b-1) |
 | V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-runs/{runId}/atlas/replay` | `GET /api/projects/{projectId}/engineering-runs/{runId}/atlas/replay` | Ported (V5b-1) |
 | V5 | Engineering & Code Atlas | GET | `/api/tasks/{id}/engineering-runs/{runId}/atlas/replay/{sequence:int}` | `GET /api/projects/{projectId}/engineering-runs/{runId}/atlas/replay/{sequence}` | Ported (V5b-1) |
@@ -104,31 +104,31 @@ Total: 124 endpoints. Unmapped: 0. Historical V7 closeout classification (see [V
 | V7 | Execution: verification & delivery | GET | `/api/tasks/{id}/engineering-runs/{runId}/source-smoke-evidence` | `GET /api/projects/{projectId}/engineering-runs/{runId}/source-smoke-evidence` | Ported (V7c-2; owner-host tests and EF consistency green) |
 | V7 | Execution: verification & delivery | GET | `/api/tasks/{id}/engineering-runs/{runId}/static-web-preflight` | `GET /api/projects/{projectId}/engineering-runs/{runId}/static-web-preflight` | Ported early (V5b-1: source readiness needs the same pure inspection) |
 | V7 | Execution: verification & delivery | GET | `/api/tasks/{id}/engineering-runs/{runId}/verification-scope` | `GET /api/projects/{projectId}/engineering-runs/{runId}/verification-scope` | Ported (V7b; owner-host tests green; complete lineage required) |
-| V8 | Collaboration | POST | `/api/tasks/{id}/collaboration` |  | Not started |
-| V8 | Collaboration | GET | `/api/tasks/{id}/collaboration/latest` |  | Not started |
-| V8 | Collaboration | GET | `/api/tasks/{id}/collaboration/preview` |  | Not started |
-| V8 | Collaboration | POST | `/api/tasks/{id}/collaboration/{jobId}/cancel` |  | Not started |
-| V8 | Collaboration | POST | `/api/tasks/{id}/collaboration/{jobId}/resume` |  | Not started |
-| V8 | Repair | GET | `/api/tasks/{id}/engineering-runs/{runId}/repair-progress` |  | Not started |
-| V8 | Repair | GET | `/api/tasks/{id}/repair-cycles` |  | Not started |
-| V8 | Repair | POST | `/api/tasks/{id}/repair-cycles` | `POST /api/projects/{projectId}/repair-cycles` | Staged (owner-authorized scoped source repair admitted as a durable job and inherited child run; source saved only with exact accepted inference provenance; execution, independent recheck, collaboration and finding closure not implemented) |
-| V8 | Repair | GET | `/api/tasks/{id}/repair-cycles/latest` | `GET /api/projects/{projectId}/repair-cycles/latest` | Staged (repair cycle readback; findings stay Open; no verification or execution) |
-| V8 | Repair | GET | `/api/tasks/{id}/repair-cycles/{cycleId}` | `GET /api/projects/{projectId}/repair-cycles/{cycleId}` | Staged (repair cycle readback; findings stay Open; no verification or execution) |
-| V8 | Repair | POST | `/api/tasks/{id}/repair-cycles/{cycleId}/cancel` | `POST /api/projects/{projectId}/repair-cycles/{cycleId}/cancel` | Staged (owner stop recorded before the job is signalled; late model replies cannot save) |
-| V8 | Repair | POST | `/api/tasks/{id}/repair-cycles/{cycleId}/resume-collaboration` |  | Not started |
-| V8 | Repair | POST | `/api/tasks/{id}/repair-proposals` | `POST /api/projects/{projectId}/repair-proposals` | Staged (exact review-bound findings and owner triage; local validation, delegated TL classification, repair/recheck integration pending) |
-| V8 | Repair | GET | `/api/tasks/{id}/repair-proposals/latest` | `GET /api/projects/{projectId}/repair-proposals/latest` | Staged (exact review-bound findings and owner triage; local validation, delegated TL classification, repair/recheck integration pending) |
-| V8 | Repair | GET | `/api/tasks/{id}/repair-proposals/{proposalId}/triage` | `GET /api/projects/{projectId}/repair-proposals/{proposalId}/triage` | Staged (exact review-bound findings and owner triage; local validation, delegated TL classification, repair/recheck integration pending) |
-| V8 | Repair | POST | `/api/tasks/{id}/repair-proposals/{proposalId}/triage` | `POST /api/projects/{projectId}/repair-proposals/{proposalId}/triage` | Staged (exact review-bound findings and owner triage; local validation, delegated TL classification, repair/recheck integration pending) |
-| V8 | Review | GET | `/api/tasks/{id}/engineering-issues` | `GET /api/projects/{projectId}/engineering-issues` | Staged (exact review-bound findings and owner triage; local validation, delegated TL classification, repair/recheck integration pending) |
-| V8 | Review | POST | `/api/tasks/{id}/engineering-issues/verify` |  | Not started |
-| V8 | Review | POST | `/api/tasks/{id}/lead-reviews` | `POST /api/projects/{projectId}/lead-reviews` | Staged (durable source/lease-bound lifecycle; owner validation, partial reports, Atlas consultations and collaboration integration pending) |
-| V8 | Review | GET | `/api/tasks/{id}/lead-reviews/latest` | `GET /api/projects/{projectId}/lead-reviews/latest` | Staged (durable source/lease-bound lifecycle; owner validation, partial reports, Atlas consultations and collaboration integration pending) |
-| V8 | Review | GET | `/api/tasks/{id}/lead-reviews/{reviewId}` | `GET /api/projects/{projectId}/lead-reviews/{reviewId}` | Staged (durable source/lease-bound lifecycle; owner validation, partial reports, Atlas consultations and collaboration integration pending) |
-| V8 | Review | POST | `/api/tasks/{id}/lead-reviews/{reviewId}/cancel` | `POST /api/projects/{projectId}/lead-reviews/{reviewId}/cancel` | Staged (durable source/lease-bound lifecycle; owner validation, partial reports, Atlas consultations and collaboration integration pending) |
-| V8 | Review | POST | `/api/tasks/{id}/qa-reviews` | `POST /api/projects/{projectId}/qa-reviews` | Staged (shared role-isolated durable workflow; owner validation, incremental reports, Atlas, skills and collaboration parity pending) |
-| V8 | Review | GET | `/api/tasks/{id}/qa-reviews/latest` | `GET /api/projects/{projectId}/qa-reviews/latest` | Staged (shared role-isolated durable workflow; owner validation, incremental reports, Atlas, skills and collaboration parity pending) |
-| V8 | Review | GET | `/api/tasks/{id}/qa-reviews/{reviewId}` | `GET /api/projects/{projectId}/qa-reviews/{reviewId}` | Staged (shared role-isolated durable workflow; owner validation, incremental reports, Atlas, skills and collaboration parity pending) |
-| V8 | Review | POST | `/api/tasks/{id}/qa-reviews/{reviewId}/cancel` | `POST /api/projects/{projectId}/qa-reviews/{reviewId}/cancel` | Staged (shared role-isolated durable workflow; owner validation, incremental reports, Atlas, skills and collaboration parity pending) |
+| V8 | Collaboration | POST | `/api/tasks/{id}/collaboration` |  | Not started (no equivalent full v2 lifecycle route registered) |
+| V8 | Collaboration | GET | `/api/tasks/{id}/collaboration/latest` |  | Not started (no equivalent full v2 lifecycle route registered) |
+| V8 | Collaboration | GET | `/api/tasks/{id}/collaboration/preview` |  | Not started (no equivalent full v2 lifecycle route registered) |
+| V8 | Collaboration | POST | `/api/tasks/{id}/collaboration/{jobId}/cancel` |  | Not started (no equivalent full v2 lifecycle route registered) |
+| V8 | Collaboration | POST | `/api/tasks/{id}/collaboration/{jobId}/resume` |  | Not started (no equivalent full v2 lifecycle route registered) |
+| V8 | Repair | GET | `/api/tasks/{id}/engineering-runs/{runId}/repair-progress` | `GET /api/projects/{projectId}/repair-proposals/{proposalId}/recovery` | Staged (Partial — proposal recovery readback exists; run-scoped lineage and full convergence acceptance pending) |
+| V8 | Repair | GET | `/api/tasks/{id}/repair-cycles` |  | Not started (no equivalent full v2 lifecycle route registered) |
+| V8 | Repair | POST | `/api/tasks/{id}/repair-cycles` | `POST /api/projects/{projectId}/repair-cycles` | Staged (Owner-authorized scoped repair, durable provenance and independent recheck integrated; autonomous continuation and behavioral acceptance pending) |
+| V8 | Repair | GET | `/api/tasks/{id}/repair-cycles/latest` | `GET /api/projects/{projectId}/repair-cycles/latest` | Staged (Owner-authorized scoped repair, durable provenance and independent recheck integrated; autonomous continuation and behavioral acceptance pending) |
+| V8 | Repair | GET | `/api/tasks/{id}/repair-cycles/{cycleId}` | `GET /api/projects/{projectId}/repair-cycles/{cycleId}` | Staged (Owner-authorized scoped repair, durable provenance and independent recheck integrated; autonomous continuation and behavioral acceptance pending) |
+| V8 | Repair | POST | `/api/tasks/{id}/repair-cycles/{cycleId}/cancel` | `POST /api/projects/{projectId}/repair-cycles/{cycleId}/cancel` | Staged (Owner-authorized scoped repair, durable provenance and independent recheck integrated; autonomous continuation and behavioral acceptance pending) |
+| V8 | Repair | POST | `/api/tasks/{id}/repair-cycles/{cycleId}/resume-collaboration` |  | Not started (no equivalent full v2 lifecycle route registered) |
+| V8 | Repair | POST | `/api/tasks/{id}/repair-proposals` | `POST /api/projects/{projectId}/repair-proposals` | Staged (Immutable review-bound proposal and owner triage integrated; delegated TL classification and collaboration pending) |
+| V8 | Repair | GET | `/api/tasks/{id}/repair-proposals/latest` | `GET /api/projects/{projectId}/repair-proposals/latest` | Staged (Immutable review-bound proposal and owner triage integrated; delegated TL classification and collaboration pending) |
+| V8 | Repair | GET | `/api/tasks/{id}/repair-proposals/{proposalId}/triage` | `GET /api/projects/{projectId}/repair-proposals/{proposalId}/triage` | Staged (Immutable review-bound proposal and owner triage integrated; delegated TL classification and collaboration pending) |
+| V8 | Repair | POST | `/api/tasks/{id}/repair-proposals/{proposalId}/triage` | `POST /api/projects/{projectId}/repair-proposals/{proposalId}/triage` | Staged (Immutable review-bound proposal and owner triage integrated; delegated TL classification and collaboration pending) |
+| V8 | Review | GET | `/api/tasks/{id}/engineering-issues` | `GET /api/projects/{projectId}/engineering-issues` | Staged (Role-bound findings and owner dispositions integrated; source-only, full V8 acceptance pending) |
+| V8 | Review | POST | `/api/tasks/{id}/engineering-issues/verify` | `POST /api/projects/{projectId}/engineering-issues/{issueId}/disposition; POST /api/projects/{projectId}/repair-cycles/{cycleId}/recheck` | Staged (Partial — independent recheck and owner disposition exist; no runtime verification claim or full behavioral parity) |
+| V8 | Review | POST | `/api/tasks/{id}/lead-reviews` | `POST /api/projects/{projectId}/lead-reviews` | Staged (Durable exact-source role-bound workflow integrated; full collaboration and behavioral acceptance pending) |
+| V8 | Review | GET | `/api/tasks/{id}/lead-reviews/latest` | `GET /api/projects/{projectId}/lead-reviews/latest` | Staged (Durable exact-source role-bound workflow integrated; full collaboration and behavioral acceptance pending) |
+| V8 | Review | GET | `/api/tasks/{id}/lead-reviews/{reviewId}` | `GET /api/projects/{projectId}/lead-reviews/{reviewId}` | Staged (Durable exact-source role-bound workflow integrated; full collaboration and behavioral acceptance pending) |
+| V8 | Review | POST | `/api/tasks/{id}/lead-reviews/{reviewId}/cancel` | `POST /api/projects/{projectId}/lead-reviews/{reviewId}/cancel` | Staged (Durable exact-source role-bound workflow integrated; full collaboration and behavioral acceptance pending) |
+| V8 | Review | POST | `/api/tasks/{id}/qa-reviews` | `POST /api/projects/{projectId}/qa-reviews` | Staged (Durable exact-source role-bound workflow integrated; full collaboration and behavioral acceptance pending) |
+| V8 | Review | GET | `/api/tasks/{id}/qa-reviews/latest` | `GET /api/projects/{projectId}/qa-reviews/latest` | Staged (Durable exact-source role-bound workflow integrated; full collaboration and behavioral acceptance pending) |
+| V8 | Review | GET | `/api/tasks/{id}/qa-reviews/{reviewId}` | `GET /api/projects/{projectId}/qa-reviews/{reviewId}` | Staged (Durable exact-source role-bound workflow integrated; full collaboration and behavioral acceptance pending) |
+| V8 | Review | POST | `/api/tasks/{id}/qa-reviews/{reviewId}/cancel` | `POST /api/projects/{projectId}/qa-reviews/{reviewId}/cancel` | Staged (Durable exact-source role-bound workflow integrated; full collaboration and behavioral acceptance pending) |
 
 Pilot execution (`pilot_*` tables, Windows Docker job, native cleanup) and evaluation authorization have no direct HTTP routes in v1; they are reached through the execution and verification flows above and are ported in **V7**.

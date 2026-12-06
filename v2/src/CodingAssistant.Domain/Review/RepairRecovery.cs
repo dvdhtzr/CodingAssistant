@@ -21,9 +21,14 @@ public enum RepairEscalationReason
     None,
     NoProgressAfterStrategyChange,
     BudgetExhausted,
+    RepairCycleUnsuccessful,
+    RepairRecheckUnsuccessful,
 }
 
 public sealed record RepairRecoveryDecision(RepairRecoveryAction Action, RepairEscalationReason Reason);
+
+/// <summary>A stopped durable job cannot silently count as an active repair or grant a retry.</summary>
+public sealed record RepairRecoveryStop(RepairEscalationReason Reason, string JobState);
 
 /// <summary>
 /// Deterministic progress rule for one repair cycle. A cycle makes progress only when the count of grounded blocking

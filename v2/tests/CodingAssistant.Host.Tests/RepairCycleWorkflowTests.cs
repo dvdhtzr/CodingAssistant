@@ -173,6 +173,9 @@ public sealed partial class VerificationScopeTests
             Assert.Equal("Failed", cycle.GetProperty("runStatus").GetString());
             Assert.Equal("RepairFailed", cycle.GetProperty("phase").GetString());
 
+            var history = await client.GetFromJsonAsync<JsonElement>(RecoveryUrl(project, classified.Id), Token);
+            AssertStoppedRecovery(history, "RepairCycleUnsuccessful", "Failed");
+
             // Unchanged inherited source is never a successful repair or reviewable revision.
             var child = await ReadSourceAsync(project, childRun);
             Assert.Null(child.LineageSha256);
@@ -252,6 +255,9 @@ public sealed partial class VerificationScopeTests
             Assert.Equal(JobState.Cancelled, finished.State);
             Assert.Equal(callsBefore + 1, host.Chat.EngineerCalls);
 
+            var history = await client.GetFromJsonAsync<JsonElement>(RecoveryUrl(project, classified.Id), Token);
+            AssertStoppedRecovery(history, "RepairCycleUnsuccessful", "Cancelled");
+
             var cycle = await client.GetFromJsonAsync<JsonElement>(RepairUrl(project) + "/" + cycleId, Token);
             Assert.NotEqual("Generated", cycle.GetProperty("runStatus").GetString());
             var child = await ReadSourceAsync(project, childRun);
@@ -308,6 +314,8 @@ public sealed partial class VerificationScopeTests
             var cycle = await client.GetFromJsonAsync<JsonElement>(RepairUrl(project) + "/" + cycleId, Token);
             Assert.NotEqual("Generated", cycle.GetProperty("runStatus").GetString());
             Assert.NotEqual(JobState.Succeeded.ToString(), cycle.GetProperty("jobState").GetString());
+            var history = await client.GetFromJsonAsync<JsonElement>(RecoveryUrl(project, classified.Id), Token);
+            AssertStoppedRecovery(history, "RepairCycleUnsuccessful", "Interrupted");
             var child = await ReadSourceAsync(project, childRun);
             Assert.Null(child.LineageSha256);
             Assert.Equal(before.State.SourceFingerprint(), child.State.SourceFingerprint());
