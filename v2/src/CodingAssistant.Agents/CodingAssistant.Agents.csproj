@@ -7,5 +7,6 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="CodingAssistant.Agents.Tests" />
+    <InternalsVisibleTo Include="CodingAssistant.Host.Tests" />
   </ItemGroup>
 </Project>

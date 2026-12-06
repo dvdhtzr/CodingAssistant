@@ -45,7 +45,12 @@ public sealed class NativeEngineerLoopTests
         Assert.Equal("OllamaNativeToolResponseAccepted", native.Event.Kind);
         Assert.Equal(Digest, native.Lease.ModelDigest);
         Assert.Null(native.Lease.ResponseSha256);
+        Assert.Null(fixture.Leases.Finished[1].Lease.ResponseSha256);
         Assert.Equal(result.ResponseSha256, fixture.Leases.Finished[2].Lease.ResponseSha256);
+        var proof = Assert.IsType<QualifiedEngineerCandidate>(result.QualifiedCandidate);
+        Assert.Equal(fixture.Leases.Finished[2].Lease.Id, proof.LeaseId);
+        Assert.Equal(proof.CompletionPayload(), fixture.Leases.Finished[2].Event.PayloadJson);
+        Assert.Equal(CanonicalJson.Hash(ChangeSetRules.Validate(result.Changes)).Value, proof.ChangesSha256);
         Assert.Equal(native.Lease.Id, fixture.Authority.Admitted[0].LeaseId);
         Assert.Equal(0, fixture.Scheduler.Snapshot().Active);
         using var body = JsonDocument.Parse(fixture.Handler.Bodies[1]);
@@ -149,8 +154,12 @@ public sealed class NativeEngineerLoopTests
             var activity = new Activity();
             var gate = new InferenceGate(Scheduler, Leases, activity, activity, TimeProvider.System,
                 NullLogger<InferenceGate>.Instance);
-            Loop = new NativeEngineerLoop(new NativeEngineerRoundInvoker(gate, new AgentInvokerTests.DigestCatalog(),
-                Authority, new OllamaEngineerRoundTransport(Handler)), Authority, Inspector);
+            Qualification = new EngineerProtocolQualification(Request.Model, Digest, "0.99.0", streaming, true,
+                EngineerProtocolQualification.CurrentContractRevision, Sha256Hex.Of("fixture only").Value);
+            var admission = new EngineerProtocolAdmission(streaming, true, true, [Qualification],
+                new AgentInvokerTests.DigestCatalog(), new FixtureVersion());
+            Loop = new NativeEngineerLoop(new NativeEngineerRoundInvoker(gate, admission,
+                Authority, new OllamaEngineerRoundTransport(Handler)), Authority, Inspector, Inspector);
         }
 
         internal bool Streaming { get; }
@@ -162,8 +171,10 @@ public sealed class NativeEngineerLoopTests
         internal SoftwareEngineerRequest Request { get; set; }
         internal List<string> Rejections { get; } = [];
         private NativeEngineerLoop Loop { get; }
+        private EngineerProtocolQualification Qualification { get; }
 
-        internal Task<EngineeringResult> RunAsync(string? digest = null) => Loop.RunAsync(Request, digest ?? Digest, Streaming, Token);
+        internal Task<EngineeringResult> RunAsync(string? digest = null) => Loop.ImplementAsync(Request,
+            Qualification with { ModelDigest = digest ?? Digest }, Token);
 
         public void Dispose() => Handler.Dispose();
     }
@@ -231,10 +242,19 @@ public sealed class NativeEngineerLoopTests
         }
     }
 
-    private sealed class Inspector : INativeAtlasInspector
+    private sealed class FixtureVersion : ILocalOllamaVersion
+    {
+        public Task<string?> ReadAsync(CancellationToken cancellation) => Task.FromResult<string?>("0.99.0");
+    }
+
+    private sealed class Inspector : INativeAtlasInspector, IAtlasInspector
     {
         internal int Calls { get; private set; }
         internal bool Oversize { get; set; }
+        public int MaximumPerTask => 2;
+        public bool IsRequest(string text) => throw new InvalidOperationException("Native-only fixture.");
+        public AtlasInspectionReply? TryInspect(string text, string planSha256, IReadOnlyList<EngineeringSourceFile> files) =>
+            throw new InvalidOperationException("Native-only fixture.");
 
         public AtlasInspectionReply Inspect(string operation, string argument, string planSha256,
             IReadOnlyList<EngineeringSourceFile> files, CancellationToken cancellation)

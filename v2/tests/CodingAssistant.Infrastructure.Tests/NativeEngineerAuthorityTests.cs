@@ -132,7 +132,11 @@ public sealed class NativeEngineerAuthorityTests(TestDatabase db) : IClassFixtur
         }, Token);
         return new NativeEngineerScope(project.Id, state.Run.Id, job.Id, "note-storage", state.Run.Model,
             Sha256Hex.Of("digest").Value, state.Run.PlanRevision, state.Run.PlanSha256, state.Run.SpecificationVersion,
-            state.Run.SpecificationSha256, state.Run.ArchitectureSha256, state.SourceFingerprint(), HexId.New());
+            state.Run.SpecificationSha256, state.Run.ArchitectureSha256, state.SourceFingerprint(), HexId.New())
+        {
+            Qualification = new EngineerProtocolQualification(state.Run.Model, Sha256Hex.Of("digest").Value, "0.99.0", true, true,
+                EngineerProtocolQualification.CurrentContractRevision, Sha256Hex.Of("fixture only").Value),
+        };
     }
 
     private async Task<InferenceLease> LeaseAsync(NativeEngineerScope scope, bool native,

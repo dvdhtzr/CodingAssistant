@@ -68,6 +68,14 @@ public sealed class AtlasImportBuilder : IAtlasImportBuilder
 
 public static class AtlasServices
 {
+    /// <summary>Same bounded saved-source gateway, exposed to the separately admitted initial engineer.</summary>
+    public static IServiceCollection AddInitialEngineerNativeAtlas(this IServiceCollection services)
+    {
+        services.AddSingleton<INativeAtlasInspector>(provider =>
+            (INativeAtlasInspector)provider.GetRequiredService<IAtlasInspector>());
+        return services;
+    }
+
     /// <summary>Registers the atlas ledger and the read-only inspector.</summary>
     public static IServiceCollection AddCodeAtlas(this IServiceCollection services)
     {

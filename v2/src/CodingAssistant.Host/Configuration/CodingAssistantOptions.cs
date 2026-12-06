@@ -29,6 +29,11 @@ public sealed class CodingAssistantOptions
     /// <summary>Windows-only availability of qualified protected recording. Never grants project consent.</summary>
     public bool ObservatoryProtectedCaptureEnabled { get; set; }
 
+    /// <summary>Separate initial-engineer protocol opt-ins; neither is implied by the Observatory.</summary>
+    public bool InitialEngineerStreamingEnabled { get; set; }
+
+    public bool InitialEngineerNativeAtlasEnabled { get; set; }
+
     /// <summary>Private data directory. v2 never opens the v1 database.</summary>
     public string DataDirectory { get; set; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodingAssistant", "v2");
@@ -68,6 +73,13 @@ public sealed class CodingAssistantOptions
         if (ObservatoryProtectedCaptureEnabled && (!ObservatoryEnabled || !OperatingSystem.IsWindows()))
         {
             problems.Add("Protected Observatory recording requires the enabled workspace on Windows.");
+        }
+
+        if (InitialEngineerStreamingEnabled || InitialEngineerNativeAtlasEnabled)
+        {
+            // Until G2 integrated acceptance and explicit owner activation authorization,
+            // configuration alone must not activate this path on real projects.
+            problems.Add("Initial engineer protocol activation is not yet qualified for production.");
         }
 
         if (InferenceCapacity is < 1 or > 4)

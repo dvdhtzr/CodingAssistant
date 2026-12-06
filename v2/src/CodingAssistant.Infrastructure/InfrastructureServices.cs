@@ -66,6 +66,16 @@ public static class InfrastructureServices
         return services;
     }
 
+    /// <summary>Registers initial-engineering protocol authority only; no model qualification or activation.</summary>
+    public static IServiceCollection AddInitialEngineerProtocolPersistence(this IServiceCollection services)
+    {
+        services.AddSingleton<INativeEngineerAuthority, EfNativeEngineerAuthority>();
+        services.AddSingleton<IQualifiedEngineerCommit>(provider =>
+            (IQualifiedEngineerCommit)provider.GetRequiredService<IEngineeringStore>());
+        services.TryAddSingleton<ILocalOllamaVersion, OllamaModelCatalog>();
+        return services;
+    }
+
     /// <summary>Qualified Windows composition; the Host must independently gate availability.
     /// No key generation or consent mutation during registration or startup.</summary>
     public static IServiceCollection AddProtectedObservatory(this IServiceCollection services, Func<IReadOnlyList<string>> knownSecrets)

@@ -1,6 +1,8 @@
 using System.Net;
 using System.Text.Json;
 using CodingAssistant.Application.Inference;
+using CodingAssistant.Application.Engineering;
+using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Inference;
 
@@ -11,7 +13,7 @@ namespace CodingAssistant.Infrastructure.Ollama;
 /// <c>LocalOllamaModelCatalog</c>). Fixed IPv4 loopback address; no proxy, redirects,
 /// cookies or cloud fallback. Cloud-proxied tags and entries without a local size are ignored.
 /// </summary>
-internal sealed class OllamaModelCatalog(HttpMessageHandler? handler = null) : IModelCatalog
+internal sealed class OllamaModelCatalog(HttpMessageHandler? handler = null) : IModelCatalog, ILocalOllamaVersion
 {
     public static readonly Uri Endpoint = new("http://127.0.0.1:11434/");
     private const int MaxResponseBytes = 200_000;
@@ -112,7 +114,32 @@ internal sealed class OllamaModelCatalog(HttpMessageHandler? handler = null) : I
         }
     }
 
-    private async Task<string> ReadTagsAsync(CancellationToken cancellation)
+    public async Task<string?> ReadAsync(CancellationToken cancellation)
+    {
+        try
+        {
+            var json = await ReadLocalAsync("api/version", 4096, cancellation);
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || root.EnumerateObject().Count() != 1 ||
+                !root.TryGetProperty("version", out var version) || version.ValueKind != JsonValueKind.String)
+            {
+                return null;
+            }
+
+            return EngineerProtocolQualification.IsVersion(version.GetString()) ? version.GetString() : null;
+        }
+        catch (Exception error) when (error is DomainException or JsonException)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            return null;
+        }
+    }
+
+    private Task<string> ReadTagsAsync(CancellationToken cancellation) =>
+        ReadLocalAsync("api/tags", MaxResponseBytes, cancellation);
+
+    private async Task<string> ReadLocalAsync(string path, int maximumBytes, CancellationToken cancellation)
     {
         using var client = new HttpClient(handler ?? new HttpClientHandler
         {
@@ -123,11 +150,11 @@ internal sealed class OllamaModelCatalog(HttpMessageHandler? handler = null) : I
         {
             BaseAddress = Endpoint,
             Timeout = TimeSpan.FromSeconds(5),
-            MaxResponseContentBufferSize = MaxResponseBytes,
+            MaxResponseContentBufferSize = maximumBytes,
         };
         try
         {
-            using var response = await client.GetAsync(new Uri("api/tags", UriKind.Relative), cancellation);
+            using var response = await client.GetAsync(new Uri(path, UriKind.Relative), cancellation);
             return response.StatusCode == HttpStatusCode.OK
                 ? await response.Content.ReadAsStringAsync(cancellation)
                 : throw new DomainException(ErrorCode.LocalModelUnavailable);
