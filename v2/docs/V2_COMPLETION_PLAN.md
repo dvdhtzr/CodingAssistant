@@ -2,7 +2,7 @@
 
 Status: **approved as the single working sequence, 2026-12-03.** Work follows this order. Anything outside it waits until the step it depends on is done, unless the owner reorders it.
 
-Active gate: **Step 3 — V8 review, repair and autonomous collaboration**, following AO3 final acceptance with the owner-approved evidence disposition (2026-12-06). Steps 1 and 2 are closed by disposition. PR #310 merged at `e6eaebbd`; V8 is active on `feature/v8-autonomous-workflow`. See [coordinated roadmap](COORDINATED_ROADMAP.md).
+Active gate: **Step 3 — V8 review, repair and autonomous collaboration**, following AO3 final acceptance with the owner-approved evidence disposition (2026-12-06). Steps 1 and 2 are closed by disposition. PR #310 merged at `e6eaebbd`; PR #311 merged at `fc2e8a40` following Windows recovery regression. V8 is active on `feature/v8-collaboration`. See [coordinated roadmap](COORDINATED_ROADMAP.md).
 
 Scope: finish the v2 port (V7 to V10) and the AET acceptance gates that sit alongside it. v1 remains the product until the V10 cutover, and cutover needs the owner's explicit authorization.
 
@@ -38,7 +38,7 @@ Historical work items below are retained for provenance. The three explicit bloc
 
 ### Step 3. Close V8 (review, repair, collaboration)
 - Registration audit complete: 17 direct, 6 partial related, 7 missing full counterparts; behavioral acceptance and remaining contracts pending.
-- Fix the repair-recovery gaps carried from the step 1 review (see `SLICES.md`, "AET-6 scenarios 7 and 9"): `UnableToDetermine` counted as resolved, new child-review findings ignored, failed or interrupted cycles never escalating, unchecked `NarrowScope` paths (addressed by #306), and recovery failures inside review and recheck jobs (addressed by #307); verify rather than reimplement the latter two.
+- Initial three recovery accounting corrections qualified and merged #311. Retain regression and verify the repair-recovery gaps carried from the step 1 review (see `SLICES.md`, "AET-6 scenarios 7 and 9"): `UnableToDetermine` counted as resolved, new child-review findings ignored, failed or interrupted cycles never escalating, unchecked `NarrowScope` paths (addressed by #306), and recovery failures inside review and recheck jobs (addressed by #307); verify rather than reimplement the latter two.
 - Deliver collaboration, delegated Technical Lead classification, adaptive work plan, root-cause investigation and convergence to the scope the owner confirms in this step. Where a route belongs to AET milestone work rather than the v2 port, record that decision in `V2_COMPLETION_PLAN.md` and `DEVELOPMENT_PLAN_V2.md`.
 - **Exit:** every V8 route is complete or deferred by owner decision; V8 owner-host validation is green.
 - **Estimate:** 6–10 sessions.
@@ -85,3 +85,6 @@ Historical work items below are retained for provenance. The three explicit bloc
 2. Confirm the scope of V8 in step 3, including which routes are AET milestone work.
 3. Define the V9 frontend scope in step 5.
 4. Owner-host time for remaining execution-promotion and AET-11 gates.
+
+
+V8 collaboration branch implements exact-source owner-approved session admission/preview/cancel/explicit resume and durable accepted-inference-bound messages, awaiting generated migration and Windows verification. No automatic dispatch or delegated repair grant is introduced by this batch. Remaining lifecycle, TL decision invocation and repair authority work continues within the same V8 milestone.
