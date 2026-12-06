@@ -1,5 +1,7 @@
 # AET mandatory acceptance scenarios — evidence audit
 
+2026-12-06: this remains a historical v1 evidence audit, not a current v2 pass. The coordinated sequence places current scenario-level reconciliation after AO3 final acceptance, V8 completion and AO4. Preserve all original twenty scenarios and evidence boundaries; see [coordinated roadmap](../v2/docs/COORDINATED_ROADMAP.md).
+
 This maps each of the 20 mandatory acceptance scenarios in the
 [original roadmap](AET_ROADMAP.md) to the current implementation and a
 reproducible **model-free** test, with an honest outcome and evidence
