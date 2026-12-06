@@ -321,7 +321,10 @@ public sealed class QualifiedCaptureReplayPerformanceTests
                     UseProxy = false,
                     AllowAutoRedirect = false,
                     UseCookies = false,
-                }) { Timeout = Timeout.InfiniteTimeSpan };
+                })
+                {
+                    Timeout = Timeout.InfiniteTimeSpan,
+                };
                 using var outbound = new HttpRequestMessage(HttpMethod.Post, request.RequestUri)
                 {
                     Content = new StringContent(body, Encoding.UTF8, "application/json"),
