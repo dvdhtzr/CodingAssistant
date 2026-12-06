@@ -155,6 +155,43 @@ public sealed partial class VerificationScopeTests
         }
     }
 
+    [Fact]
+    public async Task Owner_grant_revocation_stops_associated_job_without_refunding_authority()
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        var (session, _, request) = await PrepareDelegatedRepairAsync(project, run, client);
+        var gate = new ScriptedChat.ReplyGate();
+        var original = host.Chat.EngineerReply;
+        host.Chat.EngineerReply = ScopedRepairReply;
+        host.Chat.EngineerGate = gate;
+        try
+        {
+            var cycle = await StartDelegatedRepairAsync(project, session, request, client);
+            await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(20), Token);
+            var grant = await ReadGrantAsync(project, session);
+            using var revoked = await client.PostAsJsonAsync(GrantUrl(project, session) + "/" + grant.Binding.GrantId + "/revoke",
+                RevokeGrant(grant), Token);
+            revoked.EnsureSuccessStatusCode();
+            var stopped = (await revoked.Content.ReadFromJsonAsync<DelegatedRepairGrantView>(Token))!;
+            Assert.Equal("Revoked", stopped.State);
+            Assert.Equal(cycle.Id, stopped.ConsumedJobId);
+            Assert.False(stopped.CanAdmit);
+            gate.Release.TrySetResult();
+            var finished = await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycle.Id), Token)
+                .WaitAsync(TimeSpan.FromSeconds(20), Token);
+            Assert.Equal(JobState.Cancelled, finished.State);
+            Assert.False((await ReadSourceAsync(project, cycle.RunId)).State.HasReviewableSource);
+            Assert.Equal(cycle.Id, (await StartDelegatedRepairAsync(project, session, request, client)).Id);
+        }
+        finally
+        {
+            gate.Release.TrySetResult();
+            host.Chat.EngineerGate = null;
+            host.Chat.EngineerReply = original;
+        }
+    }
+
     [Theory]
     [InlineData("grant")]
     [InlineData("policy")]

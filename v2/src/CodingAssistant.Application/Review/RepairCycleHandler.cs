@@ -6,6 +6,7 @@ using CodingAssistant.Domain;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Review;
+using Microsoft.Extensions.Logging;
 
 namespace CodingAssistant.Application.Review;
 
@@ -15,7 +16,7 @@ namespace CodingAssistant.Application.Review;
 /// interrupted repair is recorded on its child run and is never replayed.
 /// </summary>
 public sealed class RepairCycleHandler(IRepairCycleStore store, ISoftwareRepairer repairer, IModelCatalog catalog,
-    IActivityNotifier notifier, TimeProvider clock) : IJobHandler
+    IActivityNotifier notifier, TimeProvider clock, ILogger<RepairCycleHandler> logger) : IJobHandler
 {
     public const string JobKind = "engineering.repair";
 
@@ -51,7 +52,15 @@ public sealed class RepairCycleHandler(IRepairCycleStore store, ISoftwareRepaire
             await RequireModelAsync(work.Binding, cancellation);
             await store.CompleteAsync(project, job.Id, job.BindingSha256, result.Changes, result.ResponseSha256,
                 clock.GetUtcNow(), cancellation);
-            await notifier.NotifyAsync(project, CancellationToken.None);
+            try
+            {
+                await notifier.NotifyAsync(project, CancellationToken.None);
+            }
+            catch (Exception error)
+            {
+                logger.LogWarning(error, "Repair notification failed after durable source commit for job {JobId}.", job.Id);
+            }
+
             return JobOutcome.Success;
         }
         catch (OperationCanceledException)

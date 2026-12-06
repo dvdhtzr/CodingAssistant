@@ -9,7 +9,7 @@ namespace CodingAssistant.Domain.Collaboration;
 /// <summary>
 /// One proposed, exact-parent repair grant. An owner may authorize a subset of existing paths in advance,
 /// but neither an approval nor a Technical Lead message alone is a source-write admission.
-/// This immutable contract is not yet persisted or connected to repair admission.
+/// The durable store must verify the corresponding authorization and accepted decision before any admission.
 /// </summary>
 public sealed record DelegatedRepairGrantBinding(string GrantId, string SessionId, int SessionRevision,
     string SessionBindingSha256, CollaborationBinding Source, IReadOnlyList<string> AllowedPaths)
@@ -100,6 +100,7 @@ public sealed record DelegatedRepairGrantBinding(string GrantId, string SessionI
             grantSha256 = approvedSha256,
             decisionSequence = decision.Sequence,
             decisionLeaseId = decision.LeaseId,
+            decisionProposalSha256 = CanonicalJson.Hash(decision.Proposal).Value,
             proposalSha256 = proposal.SnapshotSha256,
             proposal.TriageSha256,
             triageRevision = proposal.Revision,

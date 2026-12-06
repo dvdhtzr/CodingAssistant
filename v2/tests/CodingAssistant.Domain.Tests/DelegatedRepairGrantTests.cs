@@ -97,6 +97,24 @@ public sealed class DelegatedRepairGrantTests
     }
 
     [Fact]
+    public void Manual_repair_binding_preserves_legacy_canonical_digest()
+    {
+        var hash = Sha256Hex.Of("fixture").Value;
+        var binding = new RepairCycleBinding(HexId.New(), HexId.New(), hash, hash, 1, HexId.New(), hash, hash,
+            "LeadSoftwareEngineer", HexId.New(), hash, hash, HexId.New(), hash, hash, hash,
+            ["index.html"], PlanningScenario.Model, hash);
+        var legacy = new
+        {
+            binding.ProjectId, binding.ProposalId, binding.ProposalSha256, binding.TriageSha256,
+            binding.TriageRevision, binding.ReviewId, binding.ReviewReportsSha256, binding.ReviewBindingSha256,
+            binding.Origin, binding.ParentRunId, binding.ParentSourceSha256, binding.ParentLineageSha256,
+            binding.ChildRunId, binding.PlanSha256, binding.SpecificationSha256, binding.ArchitectureSha256,
+            binding.AuthorizedPaths, binding.Model, binding.ModelDigest,
+        };
+        Assert.Equal(CanonicalJson.Hash(legacy).Value, binding.Digest());
+    }
+
+    [Fact]
     public void Durable_grant_consumes_once_and_revocation_invalidates_consumed_authority()
     {
         var (source, session, policy) = Ready();
