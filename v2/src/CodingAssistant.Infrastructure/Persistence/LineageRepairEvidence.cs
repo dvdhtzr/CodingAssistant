@@ -1,7 +1,9 @@
 using System.Text.Json;
 using CodingAssistant.Application.Review;
 using CodingAssistant.Domain;
+using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Collaboration;
+using CodingAssistant.Domain.Delegation;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
@@ -15,18 +17,54 @@ internal static class LineageRepairEvidence
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    internal static async Task RequireRootAsync(AppDbContext db, LineageRepairAuthorization row, CancellationToken cancellation)
+    internal static Task RequireRootAsync(AppDbContext db, LineageRepairAuthorization row, CancellationToken cancellation) =>
+        RequireRootCoreAsync(db, row, null, cancellation);
+
+    // Historical approval remains pinned to the original epoch and exact source. Only a separately
+    // reconstructed persisted handoff can account for retiring that epoch; it grants no write permission.
+    internal static Task RequireHistoricalRootAsync(AppDbContext db, LineageRepairAuthorization row,
+        LineageCoordinationHandoff handoff, CancellationToken cancellation) =>
+        RequireRootCoreAsync(db, row, handoff, cancellation);
+
+    private static async Task RequireRootCoreAsync(AppDbContext db, LineageRepairAuthorization row,
+        LineageCoordinationHandoff? handoff, CancellationToken cancellation)
     {
         row.RequireActive();
         var approval = row.Approval();
         var scope = approval.Scope.Root;
         var session = await EfCollaborationStore.FindAsync(db, row.ProjectId, row.RootSessionId, cancellation);
-        session.RequireAwaitingDecision(row.RootSessionRevision);
+        if (handoff is null)
+        {
+            session.RequireAwaitingDecision(row.RootSessionRevision);
+        }
         var source = await EfEngineeringVerificationReader.ReadAsync(db, row.ProjectId, scope.Source.RunId, cancellation);
         var delegation = await EfDelegationStore.LoadAsync(db, row.ProjectId, cancellation);
         // Historical root is allowed only when the exact ledger child is still latest.
         var current = CollaborationBinding.Capture(source.State, source.LineageSha256, true, delegation);
-        var binding = DelegatedRepairGrantBinding.Preview(row.Id, session, current, delegation, source.State, scope.AllowedPaths);
+        DelegatedRepairGrantBinding binding;
+        if (handoff is null)
+        {
+            binding = DelegatedRepairGrantBinding.Preview(row.Id, session, current, delegation, source.State, scope.AllowedPaths);
+        }
+        else
+        {
+            if (handoff.AuthorizationSha256 != row.ApprovalSha256 || handoff.PreviousSessionId != row.RootSessionId ||
+                handoff.PreviousSessionRevision != row.RootSessionRevision || handoff.Parent != scope.Source ||
+                session.State != CollaborationSessionState.Continued || session.Revision != row.RootSessionRevision + 1)
+            {
+                throw new DomainException(ErrorCode.SourceChanged);
+            }
+
+            session.RequireCurrent(current);
+            delegation.Authorize(AgentRole.TechnicalLead, DelegatedOperation.RequestRepair, current.PolicyRevision, current.PolicySha256);
+            delegation.Authorize(AgentRole.SoftwareEngineer, DelegatedOperation.WriteSource, current.PolicyRevision, current.PolicySha256);
+            if (scope.AllowedPaths.Any(path => !source.State.Sources.Any(file => file.Path == path)))
+            {
+                throw new DomainException(ErrorCode.SourceChanged);
+            }
+
+            binding = new(row.Id, session.Id, row.RootSessionRevision, session.BindingSha256, current, scope.AllowedPaths);
+        }
         if (binding.Digest() != scope.Digest())
         {
             throw new DomainException(ErrorCode.SourceChanged);
