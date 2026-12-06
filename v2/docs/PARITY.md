@@ -134,3 +134,8 @@ Total: 124 endpoints. Unmapped: 0. Historical V7 closeout classification (see [V
 | V8 | Review | POST | `/api/tasks/{id}/qa-reviews/{reviewId}/cancel` | `POST /api/projects/{projectId}/qa-reviews/{reviewId}/cancel` | Staged (Durable exact-source role-bound workflow integrated; full collaboration and behavioral acceptance pending) |
 
 Pilot execution (`pilot_*` tables, Windows Docker job, native cleanup) and evaluation authorization have no direct HTTP routes in v1; they are reached through the execution and verification flows above and are ported in **V7**.
+
+
+### V8 exact-child coordination handoff — implementation pending Windows qualification
+
+Committed the first exact-child coordination handoff: successful receipt-validated independent recheck, current lineage source and remaining budget/concerns authorize the host to atomically retire the previous epoch as Continued and create its child session and hashed append-only receipt. Historical owner approval and the old write/admission guards remain separate. Current readback reconstructs the original root, persisted cycle/recheck, and active child; revocation or cancellation invalidates current coordination. Startup interrupts active child sessions without automatic inference replay. Domain, host, and project-cascade regression cases added, not yet executed. Generate and publish the EF migration (new receipt table and expanded session-state check) using `v2/Test-V8ExactChildCoordination.ps1`, then require `V8_EXACT_CHILD_HANDOFF_PASS`. Fresh independent review dispatch, operational investigation, subsequent autonomous admission and multi-cycle behavioral acceptance are not implemented by this batch. V8 remains open; no AO4, execution activation, cutover or main merge authorized.
