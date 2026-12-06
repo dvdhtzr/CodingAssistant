@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { HubConnectionState } from '@microsoft/signalr';
+import { liveRounds, type LiveRound } from './liveRounds';
 import { getJson, projectPath } from '../shared/api';
 import { createActivityConnection } from '../shared/activityConnection';
 import { appendPage, emptyFeed, pageSize, retainedLimit, type ActivityPage, type Feed, type Lease, type RoleModel } from './observation';
@@ -8,6 +9,7 @@ export type ConnectionState = 'Connecting' | 'Catching up' | 'Live' | 'Degraded'
 export interface ObservationSnapshot {
   projectId: string; feed: Feed; leases: Lease[]; links: ReadonlyMap<string, Lease>;
   models: RoleModel[]; status: ConnectionState; checkedUtc: string | null;
+  liveRounds?: LiveRound[]; liveUnavailable?: boolean;
 }
 // Fixed minimum interval between reconciliation starts: bursts cannot postpone readback
 // indefinitely, and each durable event remains available by cursor.
@@ -34,6 +36,7 @@ export function useObservations(projectId: string): ObservationSnapshot {
     let lastModelRead = -Infinity;
     let leaseRefreshRequired = true;
     let wake: (() => void) | undefined;
+    let pollLive = false;
     const signal = () => { dirty = true; wake?.(); };
     const publish = (change: Partial<ObservationSnapshot>) => {
       current = { ...current, ...change };
@@ -41,13 +44,18 @@ export function useObservations(projectId: string): ObservationSnapshot {
     };
     // A restored network should reconcile immediately rather than wait out the fallback interval.
     window.addEventListener('online', signal);
+    const visibility = () => {
+      if (document.hidden) { pollLive = false; publish({ liveRounds: [], liveUnavailable: false }); }
+      signal();
+    };
+    document.addEventListener('visibilitychange', visibility);
     connection.on('ActivityAvailable', (id: string) => { if (id === projectId) signal(); });
-    connection.onclose(() => { subscribed = false; publish({ status: 'Stale' }); signal(); });
+    connection.onclose(() => { subscribed = false; publish({ status: 'Stale', liveRounds: [] }); signal(); });
 
     async function wait() {
       if (dirty || abort.signal.aborted) return;
       await new Promise<void>(resolve => {
-        const timer = window.setTimeout(done, 5000);
+        const timer = window.setTimeout(done, pollLive ? 500 : 5000);
         function done() { window.clearTimeout(timer); wake = undefined; resolve(); }
         wake = done;
       });
@@ -117,13 +125,31 @@ export function useObservations(projectId: string): ObservationSnapshot {
             models = (await getJson<{ agents: RoleModel[] }>(path + '/agent-models', abort.signal)).agents;
             lastModelRead = performance.now();
           }
-          publish({ feed, leases, links, models, checkedUtc: new Date().toISOString(),
+          // Reuse this serial project reader. Only qualified active leases or recent
+          // terminal snapshots trigger the additional bounded readback; legacy does not.
+          const qualifiedLeases = new Set(feed.events.filter(event =>
+            event.kind === 'ObservatoryInvocationObserved' && event.payload && typeof event.payload === 'object' &&
+            (event.payload as Record<string, unknown>).qualifiedProtocol === true &&
+            (event.payload as Record<string, unknown>).stage === 'LeaseLinked')
+            .map(event => (event.payload as Record<string, unknown>).leaseId));
+          const eligible = leases.some(lease => lease.state === 'Active' && lease.role === 'SoftwareEngineer' && qualifiedLeases.has(lease.id));
+          let rounds: LiveRound[] = [];
+          let liveUnavailable = false;
+          if (!document.hidden && (eligible || pollLive || (current.liveRounds?.length ?? 0) > 0)) {
+            try {
+              rounds = liveRounds(await getJson<unknown>(path + '/observatory/live-rounds', abort.signal), projectId);
+            } catch { liveUnavailable = true; }
+          }
+          if (abort.signal.aborted) return;
+          if (document.hidden) rounds = [];
+          pollLive = !document.hidden && (eligible || rounds.length > 0);
+          publish({ feed, leases, links, models, liveRounds: rounds, liveUnavailable, checkedUtc: new Date().toISOString(),
             status: !complete || dirty ? 'Catching up' : subscribed ? 'Live' : 'Degraded' });
           if (!complete) dirty = true;
         } catch {
           leaseRefreshRequired = true;
           lastModelRead = -Infinity;
-          if (!abort.signal.aborted) publish({ status: 'Stale' });
+          if (!abort.signal.aborted) publish({ status: 'Stale', liveRounds: [], liveUnavailable: true });
           // Do not hot-loop on failure even if a burst of hints arrived.
           dirty = false;
         }
@@ -134,6 +160,7 @@ export function useObservations(projectId: string): ObservationSnapshot {
     return () => {
       abort.abort();
       window.removeEventListener('online', signal);
+      document.removeEventListener('visibilitychange', visibility);
       wake?.();
       void connection.stop().catch(() => undefined);
     };

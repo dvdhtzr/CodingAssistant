@@ -146,6 +146,7 @@ export interface ProviderMetadata {
   messages: { role: string; characters: number }[];
   requestBytes: number; outcome: string; httpStatus: number | null;
   completion: ProviderCompletion | null;
+  wire?: { streaming: boolean; bytes: number; frames: number; answerCharacters: number };
 }
 export function providerMetadata(event: ActivityEvent): ProviderMetadata | null {
   const trace = operationalTrace(event);
@@ -157,11 +158,11 @@ export function providerMetadata(event: ActivityEvent): ProviderMetadata | null 
   const optionalCount = (n: unknown): n is number | null => n === null || count(n);
   if (!Array.isArray(v.messages) || v.messages.length < 1 || v.messages.length > 36 ||
       !count(v.requestBytes) || v.requestBytes === 0 ||
-      typeof v.outcome !== 'string' || !['AnswerReturned', 'AnswerRejected', 'HttpError', 'RequestFailed', 'Cancelled'].includes(v.outcome) ||
+      typeof v.outcome !== 'string' || !['AnswerReturned', 'NativeToolReturned', 'AnswerRejected', 'HttpError', 'RequestFailed', 'Cancelled'].includes(v.outcome) ||
       !(v.httpStatus === null || count(v.httpStatus) && v.httpStatus >= 100 && v.httpStatus <= 599)) return null;
   const messages: ProviderMetadata['messages'] = [];
   for (const row of v.messages) {
-    if (!row || typeof row !== 'object' || !['system', 'user', 'assistant'].includes(row.role) ||
+    if (!row || typeof row !== 'object' || !['system', 'user', 'assistant', ...((event.payload as Record<string, unknown>).qualifiedProtocol === true ? ['tool'] : [])].includes(row.role) ||
         !count(row.characters) || row.characters > 18_000) return null;
     messages.push({ role: row.role, characters: row.characters });
   }
@@ -177,7 +178,15 @@ export function providerMetadata(event: ActivityEvent): ProviderMetadata | null 
     completion = { done: c.done, doneReason: c.doneReason, promptEvalCount: c.promptEvalCount, evalCount: c.evalCount,
       totalDuration: c.totalDuration, loadDuration: c.loadDuration, promptEvalDuration: c.promptEvalDuration, evalDuration: c.evalDuration };
   }
-  return { messages, requestBytes: v.requestBytes, outcome: v.outcome, httpStatus: v.httpStatus, completion };
+  let wire: ProviderMetadata['wire'];
+  if (v.wire !== undefined) {
+    if ((event.payload as Record<string, unknown>).qualifiedProtocol !== true || !v.wire || typeof v.wire !== 'object') return null;
+    const w = v.wire as Record<string, unknown>;
+    if (typeof w.streaming !== 'boolean' || !count(w.bytes) || w.bytes > 2 * 1024 * 1024 ||
+        !count(w.frames) || w.frames > 8192 || !count(w.answerCharacters) || w.answerCharacters > 130_000) return null;
+    wire = { streaming: w.streaming, bytes: w.bytes, frames: w.frames, answerCharacters: w.answerCharacters };
+  }
+  return { messages, requestBytes: v.requestBytes, outcome: v.outcome, httpStatus: v.httpStatus, completion, ...(wire ? { wire } : {}) };
 }
 
 export interface ContextManifest {

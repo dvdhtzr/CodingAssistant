@@ -33,7 +33,7 @@ internal sealed class NativeEngineerLoop(NativeEngineerRoundInvoker rounds, INat
         var rootEntryRequired = request.Plan.Outline.Tasks[0].Id == request.WorkItem.Id;
         var initialMessages = SoftwareEngineerAgent.Messages(request, observer is not null, out var manifest);
         var history = initialMessages.Select(message => new NativeMafMessage(new OllamaEngineerWireMessage(
-                message.Speaker == AgentSpeaker.User ? "user" : "assistant", message.Text))).ToList();
+            message.Speaker == AgentSpeaker.User ? "user" : "assistant", message.Text))).ToList();
         var policy = SoftwareEngineerContracts.Policy + (nativeMode ? "\n" + NativePolicy
             : request.ExistingFiles.Count > 0 ? "\n" + SoftwareEngineerContracts.AtlasInspectionPolicy : "");
         var seen = new HashSet<(string Name, string Argument)>();

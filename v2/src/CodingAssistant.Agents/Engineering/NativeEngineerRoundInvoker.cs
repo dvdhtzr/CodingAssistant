@@ -55,13 +55,16 @@ internal sealed class NativeEngineerRoundInvoker(InferenceGate gate, IEngineerPr
         try
         {
             reply = await agent.RunAsync(history.Select(entry => entry.ToMessage()), cancellationToken: cancellation);
+            if (client.Result is not null)
+            {
+                observation?.Finish(LiveRoundState.TransportReceived);
+            }
         }
         catch (OperationCanceledException)
         {
             observation?.Finish(LiveRoundState.Cancelled);
             throw;
         }
-
         finally
         {
             if (observer is not null && observationCall?.Trace is { } providerTrace && client.Metadata is { } metadata)
@@ -71,7 +74,6 @@ internal sealed class NativeEngineerRoundInvoker(InferenceGate gate, IEngineerPr
         }
 
         var result = client.Result ?? throw new DomainException(ErrorCode.InvalidState);
-        observation?.Finish(LiveRoundState.TransportReceived);
         if (observer is not null && observationCall?.Trace is { } returnedTrace)
         {
             await observer.RecordAsync(observationCall, returnedTrace, OperationalTraceStage.TransportReturned);
