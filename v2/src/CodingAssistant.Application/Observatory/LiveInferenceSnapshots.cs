@@ -29,6 +29,19 @@ public sealed class LiveInferenceSnapshots(TimeProvider clock)
 
     public Round? Begin(LiveRoundIdentity identity)
     {
+        try
+        {
+            return BeginCore(identity);
+        }
+        catch (Exception)
+        {
+            // Optional live observation is never a condition of engineering authority.
+            return null;
+        }
+    }
+
+    private Round? BeginCore(LiveRoundIdentity identity)
+    {
         if (!HexId.IsValid(identity.ProjectId.Value) || !HexId.IsValid(identity.InvocationId) ||
             !HexId.IsValid(identity.LeaseId) || !HexId.IsValid(identity.RunId) ||
             !ImplementationOutline.IsTaskId(identity.WorkItemId) || identity.Round is < 1 or > 5)
@@ -165,8 +178,17 @@ public sealed class LiveInferenceSnapshots(TimeProvider clock)
             _slot = slot;
         }
 
-        public void Progress(int bytes, int frames, int characters) =>
-            _owner.Update(_slot, bytes, frames, characters, LiveRoundState.Receiving);
+        public void Progress(int bytes, int frames, int characters)
+        {
+            try
+            {
+                _owner.Update(_slot, bytes, frames, characters, LiveRoundState.Receiving);
+            }
+            catch (Exception)
+            {
+                RemoveFailedSlot();
+            }
+        }
 
         public void Finish(LiveRoundState state)
         {
@@ -175,9 +197,30 @@ public sealed class LiveInferenceSnapshots(TimeProvider clock)
                 return;
             }
 
+            try
+            {
+                lock (_owner._sync)
+                {
+                    _owner.Update(_slot, _slot.Bytes, _slot.Frames, _slot.Characters, state);
+                }
+            }
+            catch (Exception)
+            {
+                RemoveFailedSlot();
+            }
+        }
+
+        private void RemoveFailedSlot()
+        {
             lock (_owner._sync)
             {
-                _owner.Update(_slot, _slot.Bytes, _slot.Frames, _slot.Characters, state);
+                for (var i = 0; i < Capacity; i++)
+                {
+                    if (ReferenceEquals(_owner._slots[i], _slot))
+                    {
+                        _owner._slots[i] = null;
+                    }
+                }
             }
         }
 

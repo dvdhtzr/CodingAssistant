@@ -26,7 +26,7 @@ function Invoke-Checked {
     $command = ">> $Executable $($Arguments -join ' ')"
     Write-Host $command
     Add-Content -LiteralPath $log -Value $command
-    $stage = if ($Executable -eq 'cmd.exe') { ($Arguments[3..($Arguments.Count - 1)] -join '-') } else { $Arguments[0] }
+    $stage = if ($Executable -eq 'cmd.exe') { ('npm-' + (($Arguments[3..($Arguments.Count - 1)] -join '-') -replace '[^a-zA-Z0-9_-]', '-')) } else { $Arguments[0] }
     $stdout = "$log.$stage.stdout.txt"
     $stderr = "$log.$stage.stderr.txt"
     $process = Start-Process -FilePath $Executable -ArgumentList $Arguments -WorkingDirectory (Get-Location).Path `
@@ -56,7 +56,7 @@ function Invoke-Checked {
 
 Push-Location $v2
 try {
-    Write-Host "AO3 native loop and durable authority | commit $head"
+    Write-Host "AO3 bounded live observation | commit $head"
     Invoke-Checked dotnet @('format', 'CodingAssistant.slnx', '--verify-no-changes')
     Invoke-Checked dotnet @('build', 'CodingAssistant.slnx')
     Invoke-Checked dotnet @('test', '--solution', 'CodingAssistant.slnx', '--no-build', '--output', 'Detailed', '--no-progress', '--no-ansi')

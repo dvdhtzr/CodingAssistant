@@ -149,7 +149,7 @@ export function useObservations(projectId: string): ObservationSnapshot {
         } catch {
           leaseRefreshRequired = true;
           lastModelRead = -Infinity;
-          if (!abort.signal.aborted) publish({ status: 'Stale', liveRounds: [], liveUnavailable: true });
+          if (!abort.signal.aborted) publish({ status: 'Stale', liveRounds: [], liveUnavailable: pollLive || (current.liveRounds?.length ?? 0) > 0 });
           // Do not hot-loop on failure even if a burst of hints arrived.
           dirty = false;
         }
