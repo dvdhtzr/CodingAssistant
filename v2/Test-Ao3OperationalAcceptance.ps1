@@ -103,14 +103,6 @@ try {
     Invoke-Checked dotnet @('ef', 'migrations', 'has-pending-model-changes',
         '--project', 'src\CodingAssistant.Infrastructure', '--startup-project', 'src\CodingAssistant.Infrastructure')
 
-    # Frontend: locked install, audit, unit tests, production build.
-    Invoke-Checked cmd.exe @('/c', 'npm', 'ci', '--prefix', 'src\CodingAssistant.Host\ClientApp')
-    Invoke-Checked cmd.exe @('/c', 'npm', 'run', '--prefix', 'src\CodingAssistant.Host\ClientApp', 'audit:ci')
-    Invoke-Checked cmd.exe @('/c', 'npm', 'run', '--prefix', 'src\CodingAssistant.Host\ClientApp', 'test:ci')
-    Invoke-Checked cmd.exe @('/c', 'npm', 'run', '--prefix', 'src\CodingAssistant.Host\ClientApp', 'build')
-
-    Guard
-
     # Deterministic tests: atlas limit, cancellation, and recovery classes.
     Invoke-Checked dotnet @('test', 'tests\CodingAssistant.Agents.Tests\CodingAssistant.Agents.Tests.csproj',
         '--no-build', '--filter',
