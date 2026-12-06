@@ -1,5 +1,7 @@
 # AET progress — living tracker
 
+2026-12-06 integration note: verified main at `f0db0185d5d29b4dcf31b46da2fa1795d531e978`. V2 review, scoped repair, recheck, work-plan and recovery are integrated; this does not establish closure of original AET milestones or live-model scenarios. Follow [coordinated roadmap](../v2/docs/COORDINATED_ROADMAP.md): AO3 final gate, V8 completion, AO4, then scenario-level acceptance against the original twenty scenarios. Historical v1 evidence below is not silently promoted to v2 acceptance.
+
 Checkpoint: 2026-11-28. Integration baseline inspected: `0b1ef0d4c9691098801f580c4a4feaf0af2bc7ec` (PR #225 merge). This is a status snapshot, not a new roadmap. The [original roadmap](AET_ROADMAP.md) defines the scope; [architecture](AET_ARCHITECTURE_V1.md) defines the approved design. Historical owner reports are not independently reproduced by the GitHub connector.
 
 ## Milestones
