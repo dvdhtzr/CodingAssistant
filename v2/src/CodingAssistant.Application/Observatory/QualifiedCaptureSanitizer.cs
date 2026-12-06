@@ -78,7 +78,7 @@ public static partial class CaptureSanitizer
 
             var format = root.TryGetProperty("format", out var selectedFormat);
             if (format && (selectedFormat.ValueKind != JsonValueKind.String || selectedFormat.GetString() != "json" ||
-                names.Count != 0 || parts.Any(p => p.Call is not null || p.Role == "tool")))
+                !round.Streaming || names.Count != 0 || parts.Any(p => p.Call is not null || p.Role == "tool")))
             {
                 return null;
             }
@@ -216,7 +216,7 @@ public static partial class CaptureSanitizer
         (round.Streaming || round.Frames == 1 && round.WireBytes <= 130_000) &&
         round.AnswerCharacters is >= 0 and <= 130_000 &&
         (round.Call is { } call
-            ? round.Answer is null && round.AnswerCharacters == 0 && NativeArgumentName(call.Name) == call.ArgumentName &&
+            ? round.Answer is null && round.AnswerCharacters == 0 && NativeArgumentName(call.Name) is { } argumentName && argumentName == call.ArgumentName &&
                 ValidNativeArgument(call.Argument) && call.ProviderIndex is null or 0
             : !string.IsNullOrWhiteSpace(round.Answer) && round.Answer.Length == round.AnswerCharacters &&
                 Encoding.UTF8.GetByteCount(round.Answer) <= 130_000);

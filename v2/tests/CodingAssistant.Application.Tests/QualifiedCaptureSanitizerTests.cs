@@ -51,7 +51,7 @@ public sealed class QualifiedCaptureSanitizerTests
     {
         var project = ProjectId.New();
         var unsafeRequest = Request.Replace("Add a save button.", "private-", StringComparison.Ordinal)
-            .Replace("\"notes\"","\"canary\"", StringComparison.Ordinal);
+            .Replace("\"notes\"", "\"canary\"", StringComparison.Ordinal);
         var round = Answer("Safe answer.") with { RequestBody = unsafeRequest };
         using var safe = CaptureSanitizer.QualifiedRequest(project, round, CaptureClassification.ProviderRequest, ["private-canary"]);
         Assert.NotNull(safe);
