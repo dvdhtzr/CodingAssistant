@@ -36,8 +36,17 @@ function Invoke-Checked {
     $stdout = "$log.$stage.stdout.txt"
     $stderr = "$log.$stage.stderr.txt"
     $process = Start-Process -FilePath $Executable -ArgumentList $Arguments -WorkingDirectory (Get-Location).Path `
-        -NoNewWindow -Wait -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
-    $exitCode = $process.ExitCode
+        -NoNewWindow -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+    try {
+        # Retain the exact process handle; do not wait for compiler-server descendants.
+        $handle = $process.Handle
+        Write-Host "Stage: $stage | PID $($process.Id) | stdout: $stdout"
+        $process.WaitForExit()
+        $exitCode = $process.ExitCode
+        if ($null -eq $exitCode) { throw "Missing process exit code: $stage" }
+    } finally {
+        $process.Dispose()
+    }
     foreach ($file in @($stdout, $stderr)) {
         Add-Content -LiteralPath $log -Value "Output: $file"
         Get-Content -LiteralPath $file | Add-Content -LiteralPath $log
