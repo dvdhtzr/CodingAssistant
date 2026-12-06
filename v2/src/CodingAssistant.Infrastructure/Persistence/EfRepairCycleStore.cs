@@ -175,6 +175,7 @@ internal sealed partial class EfRepairCycleStore(IDbContextFactory<AppDbContext>
     /// </summary>
     private static async Task<PinnedEvidence> PinnedAsync(AppDbContext context, RepairProposal proposal, CancellationToken cancellation)
     {
+        await EfDelegatedTriageStore.RequireReceiptsAsync(context, proposal, cancellation);
         var snapshot = proposal.Snapshot();
         var role = snapshot.Origin switch
         {

@@ -200,6 +200,7 @@ internal sealed class EfRepairProposalStore(IDbContextFactory<AppDbContext> cont
 
     internal static async Task RequireCurrentProposalAsync(AppDbContext context, RepairProposal proposal, CancellationToken cancellation)
     {
+        await EfDelegatedTriageStore.RequireReceiptsAsync(context, proposal, cancellation);
         var snapshot = proposal.Snapshot();
         var role = snapshot.Origin switch
         {

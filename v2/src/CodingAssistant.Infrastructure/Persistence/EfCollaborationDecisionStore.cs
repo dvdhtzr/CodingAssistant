@@ -55,7 +55,9 @@ internal sealed class EfCollaborationDecisionStore(IDbContextFactory<AppDbContex
             throw new DomainException(ErrorCode.ProjectSizeLimit);
         }
 
-        if (history.Any(entry => entry.Job.State is JobState.Queued or JobState.Admitted or JobState.Running))
+        if (history.Any(entry => entry.Job.State is JobState.Queued or JobState.Admitted or JobState.Running) ||
+            await db.Jobs.AnyAsync(j => j.ProjectId == project && j.Kind == DelegatedTriageService.JobKind &&
+                (j.State == JobState.Queued || j.State == JobState.Admitted || j.State == JobState.Running), cancellation))
         {
             throw new DomainException(ErrorCode.BuildBusy);
         }
