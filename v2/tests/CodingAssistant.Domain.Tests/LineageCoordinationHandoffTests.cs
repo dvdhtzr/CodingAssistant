@@ -29,6 +29,26 @@ public sealed partial class DelegatedRepairGrantTests
     }
 
     [Fact]
+    public void Retired_epoch_cannot_be_reused_and_historical_receipt_can_be_reconstructed()
+    {
+        var (authority, previous, cycle, convergence) = HandoffFixture();
+        var receipt = LineageCoordinationHandoff.Capture(authority, previous, HexId.New(),
+            cycle.Child!, cycle, convergence);
+        var child = previous.Continue(receipt, Now.AddSeconds(1));
+        Assert.Equal(CollaborationSessionState.Continued, previous.State);
+        Assert.Equal(receipt.PreviousSessionRevision + 1, previous.Revision);
+        Assert.Equal(CollaborationSessionState.AwaitingDecision, child.State);
+        Assert.Equal(1, child.Revision);
+        Assert.Equal(receipt.Child, child.Binding());
+        Assert.Equal(receipt, LineageCoordinationHandoff.Reconstruct(authority, previous, child.Id,
+            child.Binding(), cycle, convergence));
+        Assert.Throws<DomainException>(() => previous.Continue(receipt, Now.AddSeconds(2)));
+        child.Interrupt(Now.AddSeconds(2));
+        Assert.Throws<DomainException>(() => child.RequireAwaitingDecision(1));
+        Assert.Single(authority.Admissions());
+    }
+
+    [Fact]
     public void Child_coordination_handoff_refuses_wrong_child_failed_recheck_stale_epoch_and_revocation()
     {
         var (authorization, session, cycle, convergence) = HandoffFixture();
