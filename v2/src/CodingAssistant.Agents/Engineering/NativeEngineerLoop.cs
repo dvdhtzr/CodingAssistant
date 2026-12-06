@@ -15,7 +15,7 @@ namespace CodingAssistant.Agents.Engineering;
 /// <summary>Explicit initial-generation loop for each separately qualified protocol combination.</summary>
 internal sealed class NativeEngineerLoop(NativeEngineerRoundInvoker rounds, INativeEngineerAuthority authority,
     INativeAtlasInspector inspector, IAtlasInspector legacyInspector, OperationalTrace? observer = null,
-    IProtectedRoundCapture? protectedCapture = null) : IQualifiedInitialEngineer
+    IProtectedRoundCapture? protectedCapture = null, TimeSpan atlasLookupTimeout = default) : IQualifiedInitialEngineer
 {
     private const string NativePolicy = """
         OPTIONAL NATIVE READ-ONLY CODE ATLAS: Use only the native functions advertised for this round.
@@ -144,7 +144,7 @@ internal sealed class NativeEngineerLoop(NativeEngineerRoundInvoker rounds, INat
                     await rounds.RequireModeAsync(scope, token);
                     await authority.RequireCurrentAsync(scope, token);
                     using var lookup = CancellationTokenSource.CreateLinkedTokenSource(token);
-                    lookup.CancelAfter(TimeSpan.FromSeconds(5));
+                    lookup.CancelAfter(atlasLookupTimeout == default ? TimeSpan.FromSeconds(5) : atlasLookupTimeout);
                     AtlasInspectionReply? consultation = null;
                     try
                     {
@@ -253,7 +253,7 @@ internal sealed class NativeEngineerLoop(NativeEngineerRoundInvoker rounds, INat
         }
 
         using var lookup = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        lookup.CancelAfter(TimeSpan.FromSeconds(5));
+        lookup.CancelAfter(atlasLookupTimeout == default ? TimeSpan.FromSeconds(5) : atlasLookupTimeout);
         var result = inspector.Inspect(operation, call.Argument, scope.PlanSha256, files, lookup.Token);
         lookup.Token.ThrowIfCancellationRequested();
         var bytes = Encoding.UTF8.GetByteCount(result.ResultJson);

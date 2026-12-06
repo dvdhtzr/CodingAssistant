@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using CodingAssistant.Agents.Engineering;
 using CodingAssistant.Agents.Ollama;
 using CodingAssistant.Application.Activity;
@@ -83,6 +84,35 @@ public sealed class NativeEngineerLoopTests
     }
 
     [Fact]
+    public async Task Noncooperative_atlas_timeout_produces_local_model_unavailable()
+    {
+        using var fixture = new Fixture(true, TimeSpan.FromMilliseconds(10), Tool("notes"), Answer(Valid));
+        fixture.Inspector.SlowMs = 100;
+        var ex = await Assert.ThrowsAsync<DomainException>(() => fixture.RunAsync());
+        Assert.Equal(ErrorCode.LocalModelUnavailable, ex.Error);
+        Assert.Equal(1, fixture.Inspector.Calls);
+    }
+
+    [Fact]
+    public async Task Outer_cancellation_during_atlas_inspection_propagates_as_cancelled()
+    {
+        using var fixture = new Fixture(true, Tool("notes"), Answer(Valid));
+        using var cts = new CancellationTokenSource();
+        fixture.Inspector.OnInspect = _ => cts.Cancel();
+        await Assert.ThrowsAsync<OperationCanceledException>(() => fixture.RunAsync(cancellation: cts.Token));
+    }
+
+    [Fact]
+    public async Task Outer_cancellation_mid_round_propagates_as_cancelled_no_source_write()
+    {
+        using var cts = new CancellationTokenSource();
+        using var fixture = new Fixture(true, Answer(Valid));
+        fixture.Handler.BeforeReply = () => cts.Cancel();
+        await Assert.ThrowsAsync<OperationCanceledException>(() => fixture.RunAsync(cancellation: cts.Token));
+        Assert.Empty(fixture.Leases.Finished.Where(pair => pair.Lease.State == InferenceLeaseState.ResponseAccepted));
+    }
+
+    [Fact]
     public async Task Missing_source_digest_mismatch_and_terminal_rejection_fail_closed()
     {
         using var noSource = new Fixture(true, Tool("notes"));
@@ -124,7 +154,9 @@ public sealed class NativeEngineerLoopTests
 
     private sealed class Fixture : IDisposable
     {
-        internal Fixture(bool streaming, params string[] replies)
+        internal Fixture(bool streaming, params string[] replies) : this(streaming, default, replies) { }
+
+        internal Fixture(bool streaming, TimeSpan atlasLookupTimeout, params string[] replies)
         {
             Handler = new Handler(streaming, replies);
             Streaming = streaming;
@@ -159,7 +191,8 @@ public sealed class NativeEngineerLoopTests
             var admission = new EngineerProtocolAdmission(streaming, true, true, [Qualification],
                 new AgentInvokerTests.DigestCatalog(), new FixtureVersion());
             Loop = new NativeEngineerLoop(new NativeEngineerRoundInvoker(gate, admission,
-                Authority, new OllamaEngineerRoundTransport(Handler)), Authority, Inspector, Inspector);
+                Authority, new OllamaEngineerRoundTransport(Handler)), Authority, Inspector, Inspector,
+                atlasLookupTimeout: atlasLookupTimeout);
         }
 
         internal bool Streaming { get; }
@@ -173,8 +206,8 @@ public sealed class NativeEngineerLoopTests
         private NativeEngineerLoop Loop { get; }
         private EngineerProtocolQualification Qualification { get; }
 
-        internal Task<EngineeringResult> RunAsync(string? digest = null) => Loop.ImplementAsync(Request,
-            Qualification with { ModelDigest = digest ?? Digest }, Token);
+        internal Task<EngineeringResult> RunAsync(string? digest = null, CancellationToken? cancellation = null) =>
+            Loop.ImplementAsync(Request, Qualification with { ModelDigest = digest ?? Digest }, cancellation ?? Token);
 
         public void Dispose() => Handler.Dispose();
     }
@@ -183,10 +216,13 @@ public sealed class NativeEngineerLoopTests
     {
         private readonly Queue<string> _replies = new(replies);
         internal List<string> Bodies { get; } = [];
+        internal Action? BeforeReply { get; set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Bodies.Add(await request.Content!.ReadAsStringAsync(cancellationToken));
+            BeforeReply?.Invoke();
+            await Task.Delay(1, cancellationToken);
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(_replies.Dequeue(), Encoding.UTF8, streaming ? "application/x-ndjson" : "application/json"),
@@ -251,6 +287,8 @@ public sealed class NativeEngineerLoopTests
     {
         internal int Calls { get; private set; }
         internal bool Oversize { get; set; }
+        internal int SlowMs { get; set; }
+        internal Action<CancellationToken>? OnInspect { get; set; }
         public int MaximumPerTask => 2;
         public bool IsRequest(string text) => throw new InvalidOperationException("Native-only fixture.");
         public AtlasInspectionReply? TryInspect(string text, string planSha256, IReadOnlyList<EngineeringSourceFile> files) =>
@@ -259,6 +297,8 @@ public sealed class NativeEngineerLoopTests
         public AtlasInspectionReply Inspect(string operation, string argument, string planSha256,
             IReadOnlyList<EngineeringSourceFile> files, CancellationToken cancellation)
         {
+            OnInspect?.Invoke(cancellation);
+            if (SlowMs > 0) Thread.Sleep(SlowMs);
             Calls++;
             Assert.Single(files);
             return new AtlasInspectionReply(new AtlasInspection(operation, Sha256Hex.Of("source").Value, 0),
