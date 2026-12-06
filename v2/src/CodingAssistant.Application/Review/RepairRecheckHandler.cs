@@ -1,4 +1,5 @@
 using CodingAssistant.Application.Activity;
+using CodingAssistant.Application.Collaboration;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
@@ -16,7 +17,7 @@ namespace CodingAssistant.Application.Review;
 /// </summary>
 public sealed class RepairRecheckHandler(IRepairRecheckStore store, IRepairRechecker rechecker, RoleModelService roleModels,
     IModelCatalog catalog, IActivityNotifier notifier, RepairRecoveryService recovery, TimeProvider clock,
-    ILogger<RepairRecheckHandler> logger, LineageRecheckExecutor lineage) : IJobHandler
+    ILogger<RepairRecheckHandler> logger, LineageRecheckExecutor lineage, ILineageRepairStore lineageStore) : IJobHandler
 {
     public const string JobKind = "engineering.recheck";
 
@@ -55,6 +56,15 @@ public sealed class RepairRecheckHandler(IRepairRecheckStore store, IRepairReche
         catch (DomainException error)
         {
             return JobOutcome.Failure(error.Error);
+        }
+    }
+
+    public async Task AfterSucceededAsync(JobContext job, CancellationToken cancellation)
+    {
+        var project = job.ProjectId ?? throw new DomainException(ErrorCode.InvalidInput);
+        if (await lineageStore.HandoffAfterRecheckAsync(project, job.Id, job.BindingSha256, cancellation))
+        {
+            await notifier.NotifyAsync(project, CancellationToken.None);
         }
     }
 
