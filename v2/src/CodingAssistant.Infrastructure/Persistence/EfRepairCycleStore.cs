@@ -1,10 +1,12 @@
 using System.Text.Json;
 using CodingAssistant.Application.Activity;
+using CodingAssistant.Application.Collaboration;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Review;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Collaboration;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Jobs;
@@ -30,7 +32,24 @@ internal sealed partial class EfRepairCycleStore(IDbContextFactory<AppDbContext>
     private sealed record PinnedEvidence(LeadReviewRun Review, VerificationSource Source, RepairProposalSnapshot Snapshot);
 
     public Task<RepairCycleAdmission> AdmitAsync(ProjectId project, RepairCycleRequest request, string model, string modelDigest,
-        DateTimeOffset now, CancellationToken cancellation) =>
+        DateTimeOffset now, CancellationToken cancellation)
+    {
+        if (!request.OwnerAuthorized)
+        {
+            throw new DomainException(ErrorCode.InvalidInput);
+        }
+
+        return AdmitCoreAsync(project, request, null, null, model, modelDigest, now, cancellation);
+    }
+
+    public Task<RepairCycleAdmission> AdmitDelegatedAsync(ProjectId project, string sessionId, DelegatedRepairRequest request,
+        string model, string modelDigest, DateTimeOffset now, CancellationToken cancellation) =>
+        AdmitCoreAsync(project, new RepairCycleRequest(request.ProposalId, request.ProposalSha256, request.Paths, false),
+            sessionId, request, model, modelDigest, now, cancellation);
+
+    private Task<RepairCycleAdmission> AdmitCoreAsync(ProjectId project, RepairCycleRequest request,
+        string? sessionId, DelegatedRepairRequest? delegated, string model, string modelDigest, DateTimeOffset now,
+        CancellationToken cancellation) =>
         TransactionAsync(async context =>
         {
             _ = await EfProjectStore.FindAsync(context, project, cancellation) ?? throw new DomainException(ErrorCode.NotFound);
@@ -45,8 +64,40 @@ internal sealed partial class EfRepairCycleStore(IDbContextFactory<AppDbContext>
             var strategy = request.Strategy ?? RepairStrategies.Primary;
             var latest = await LatestRunIdAsync(context, project, cancellation);
 
+            DelegatedRepairAuthorization? grant = null;
+            if (delegated is not null)
+            {
+                grant = await EfDelegatedRepairGrantStore.FindAsync(context, project, sessionId!, HexId.Require(delegated.GrantId), cancellation);
+                if (grant.BindingSha256 != delegated.GrantSha256 || proposal.TriageSha256 != delegated.TriageSha256 ||
+                    proposal.Revision != delegated.TriageRevision)
+                {
+                    throw new DomainException(ErrorCode.ApprovalMismatch);
+                }
+
+                _ = grant.Binding();
+                // Consumed grants are history, never a second write admission, even after a failed attempt.
+                if (grant.ConsumedJobId is { } previous)
+                {
+                    var prior = await FindJobAsync(context, project, JobId.Parse(previous), cancellation);
+                    var priorBinding = Read(prior).Binding;
+                    if (priorBinding.Digest() != prior.BindingSha256 ||
+                        priorBinding.DelegatedOrigin is not { } origin || origin.GrantId != grant.Id ||
+                        origin.GrantSha256 != grant.BindingSha256 || origin.SessionId != sessionId ||
+                        origin.DecisionId != delegated.DecisionId || origin.AdmissionSha256 != grant.AdmissionSha256 ||
+                        priorBinding.ProposalId != proposal.Id || priorBinding.TriageSha256 != proposal.TriageSha256 ||
+                        !priorBinding.AuthorizedPaths.SequenceEqual(paths, StringComparer.Ordinal))
+                    {
+                        throw new DomainException(ErrorCode.IdempotencyConflict);
+                    }
+
+                    return new RepairCycleAdmission(prior.Id, false);
+                }
+
+                grant.RequireUnused();
+            }
+
             // An exact replay of the current cycle returns it; it creates no second run or job.
-            if (await LatestStrategyAsync(context, latest, cancellation) == strategy &&
+            if (grant is null && await LatestStrategyAsync(context, latest, cancellation) == strategy &&
                 await ReplayAsync(context, project, proposal.Id, paths, latest, cancellation) is { } replay)
             {
                 return new RepairCycleAdmission(replay, false);
@@ -76,14 +127,26 @@ internal sealed partial class EfRepairCycleStore(IDbContextFactory<AppDbContext>
                 throw new DomainException(ErrorCode.BuildBusy);
             }
 
+            DelegatedRepairOrigin? delegatedOrigin = null;
+            if (grant is not null)
+            {
+                delegatedOrigin = await CaptureDelegatedAsync(context, grant, proposal, pinned, paths,
+                    JobId.Parse(delegated!.DecisionId!), beforeAdmission: true, cancellation);
+            }
+
             var child = EngineeringRunState.AdmitRepair(parent, latest, parent.SourceFingerprint(), model, now, strategy);
             var snapshot = pinned.Snapshot;
             var binding = new RepairCycleBinding(project.Value, proposal.Id, proposal.SnapshotSha256, proposal.TriageSha256,
                 proposal.Revision, snapshot.ReviewId, snapshot.ReportsSha256, snapshot.ReviewBindingSha256, snapshot.Origin,
                 parent.Run.Id, parent.SourceFingerprint(), snapshot.LineageSha256, child.Run.Id, parent.Run.PlanSha256,
-                parent.Run.SpecificationSha256, parent.Run.ArchitectureSha256, paths, model, modelDigest);
+                parent.Run.SpecificationSha256, parent.Run.ArchitectureSha256, paths, model, modelDigest, delegatedOrigin);
             var job = Job.Create(RepairCycleHandler.JobKind, project, JsonSerializer.Serialize(new RepairCycleJob(binding), Json),
                 Sha256Hex.Parse(binding.Digest()), 1, now);
+            if (grant is not null)
+            {
+                grant.Consume(job.Id.Value, delegatedOrigin!.AdmissionSha256, now);
+            }
+
             child.AttachJob(job.Id);
             context.Jobs.Add(job);
             context.AddRange(child.Added);
@@ -92,7 +155,8 @@ internal sealed partial class EfRepairCycleStore(IDbContextFactory<AppDbContext>
                 new ActivityDetails(ReferenceType: "Job", ReferenceId: job.Id.Value,
                     PayloadJson: JsonSerializer.Serialize(new { kind = job.Kind, attempt = job.Attempt }))));
             context.ActivityEvents.Add(ActivityEvent.Create(project, "RepairRequested", now,
-                new ActivityDetails(ActivityActor.HumanOwner, ReferenceType: "RepairProposal", ReferenceId: proposal.Id,
+                new ActivityDetails(grant is null ? ActivityActor.HumanOwner : ActivityActor.TechnicalLead,
+                    ReferenceType: "RepairProposal", ReferenceId: proposal.Id,
                     SourceSha256: snapshot.SourceSha256)));
             try
             {
@@ -125,18 +189,22 @@ internal sealed partial class EfRepairCycleStore(IDbContextFactory<AppDbContext>
     public async Task CompleteAsync(ProjectId project, JobId cycle, string? binding, EngineeringChangeSet changes,
         string responseSha256, DateTimeOffset now, CancellationToken cancellation)
     {
-        var work = await RequireWorkAsync(project, cycle, binding, cancellation);
-        var stored = work.Binding;
-        var workItem = RepairCycleBinding.WorkItemIdFor(stored.ProposalId);
-        var lease = await AcceptedLeaseAsync(project, EngineeringRunState.ReferenceFor(stored.ChildRunId, workItem), work,
-            responseSha256, cancellation);
-
-        // The save re-reads the child inside its own transaction; a cancellation recorded since then makes it refuse.
-        await engineering.UpdateAsync(project, stored.ChildRunId, (state, sequence) =>
+        // Recapture the job, inherited child, pinned proposal, accepted lease and revocable grant in the
+        // same transaction as the source/provenance/Atlas save. No authorization read/write gap.
+        await TransactionAsync(async context =>
         {
-            var (before, after) = state.CompleteRepair(workItem, stored.ParentSourceSha256, stored.AuthorizedPaths, changes,
-                lease, now);
-            return (true, ledger.Next(stored.ChildRunId, sequence, workItem, before, after, now));
+            var work = await RequireAsync(context, project, cycle, binding, cancellation);
+            var stored = work.Binding;
+            var workItem = RepairCycleBinding.WorkItemIdFor(stored.ProposalId);
+            var lease = await AcceptedLeaseAsync(context, project, EngineeringRunState.ReferenceFor(stored.ChildRunId, workItem),
+                work, responseSha256, cancellation);
+            var sequence = (await context.AtlasLedger.Where(e => e.RunId == stored.ChildRunId)
+                .MaxAsync(e => (int?)e.Sequence, cancellation) ?? 0) + 1;
+            var (before, after) = work.Child.CompleteRepair(workItem, stored.ParentSourceSha256, stored.AuthorizedPaths,
+                changes, lease, now);
+            var entry = ledger.Next(stored.ChildRunId, sequence, workItem, before, after, now);
+            await EfEngineeringStore.SaveWithLedgerAsync(context, work.Child, entry, ErrorCode.InvalidState, cancellation);
+            return true;
         }, cancellation);
     }
 
@@ -223,6 +291,17 @@ internal sealed partial class EfRepairCycleStore(IDbContextFactory<AppDbContext>
             throw new DomainException(ErrorCode.SourceChanged);
         }
 
+        if (stored.DelegatedOrigin is { } origin)
+        {
+            var grant = await EfDelegatedRepairGrantStore.FindAsync(context, project, origin.SessionId, origin.GrantId, cancellation);
+            grant.RequireConsumed(cycle.Value, origin.AdmissionSha256);
+            if (await CaptureDelegatedAsync(context, grant, proposal, pinned, stored.AuthorizedPaths,
+                JobId.Parse(origin.DecisionId), beforeAdmission: false, cancellation) != origin)
+            {
+                throw new DomainException(ErrorCode.SourceChanged);
+            }
+        }
+
         var findings = pinned.Snapshot.Findings
             .Where(f => stored.AuthorizedPaths.Contains(f.Reference.Path, StringComparer.Ordinal))
             .Select(f => f.Finding).ToArray();
@@ -305,7 +384,7 @@ internal sealed partial class EfRepairCycleStore(IDbContextFactory<AppDbContext>
         foreach (var job in jobs.Where(j => j.State is JobState.Queued or JobState.Admitted or JobState.Running or JobState.Succeeded))
         {
             var binding = Read(job).Binding;
-            if (binding.ProposalId == proposalId && binding.ChildRunId == latest &&
+            if (binding.DelegatedOrigin is null && binding.ProposalId == proposalId && binding.ChildRunId == latest &&
                 binding.AuthorizedPaths.SequenceEqual(paths, StringComparer.Ordinal))
             {
                 return job.Id;
@@ -320,12 +399,10 @@ internal sealed partial class EfRepairCycleStore(IDbContextFactory<AppDbContext>
             .OrderByDescending(r => r.CreatedUtc).ThenByDescending(r => r.Id).Select(r => r.Id).FirstOrDefaultAsync(cancellation);
 
     /// <summary>The one accepted Software Engineer lease that proves this exact repair response (read-only).</summary>
-    private async Task<AcceptedInference> AcceptedLeaseAsync(ProjectId project, string reference, RepairCycleWork work,
+    private static async Task<AcceptedInference> AcceptedLeaseAsync(AppDbContext context, ProjectId project, string reference, RepairCycleWork work,
         string responseSha256, CancellationToken cancellation)
     {
         var stored = work.Binding;
-        await using var context = await contexts.CreateDbContextAsync(cancellation);
-        context.ChangeTracker.QueryTrackingBehavior = QueryTrackingBehavior.NoTracking;
         var leases = await context.InferenceLeases.Where(l => l.ProjectId == project && l.Role == AgentRole.SoftwareEngineer &&
             l.ReferenceId == reference && l.Model == stored.Model && l.ModelDigest == stored.ModelDigest &&
             l.SourceSha256 == stored.ParentSourceSha256 && l.ResponseSha256 == responseSha256 &&
@@ -352,10 +429,25 @@ internal sealed partial class EfRepairCycleStore(IDbContextFactory<AppDbContext>
         var stored = Read(job).Binding;
         var child = await EfEngineeringStore.LoadAsync(context, project, stored.ChildRunId, cancellation);
         var latest = await LatestRunIdAsync(context, project, cancellation);
+        var delegatedCurrent = false;
+        if (stored.DelegatedOrigin is not null && child.Run.Status == EngineeringRunStatus.Running)
+        {
+            try
+            {
+                // RequireAsync accepts running jobs only. Queued/admitted work has no current write authority.
+                _ = await RequireAsync(context, project, job.Id, job.BindingSha256, cancellation);
+                delegatedCurrent = true;
+            }
+            catch (DomainException)
+            {
+                // Historical status remains readable after revocation or stale authority.
+            }
+        }
+
         return new RepairCycleView(job.Id.Value, project.Value, child.Run.Id, stored.ParentRunId, stored.ProposalId, stored.Model,
             stored.AuthorizedPaths, stored.ParentSourceSha256, child.SourceFingerprint(), job.State.ToString(),
             child.Run.Status.ToString(), child.Run.Phase, child.Run.ErrorCode, job.BindingSha256 ?? "", job.CreatedUtc,
-            latest == child.Run.Id);
+            latest == child.Run.Id, stored.DelegatedOrigin?.GrantId, delegatedCurrent);
     }
 
     private static async Task<Job> FindJobAsync(AppDbContext context, ProjectId project, JobId cycle, CancellationToken cancellation) =>

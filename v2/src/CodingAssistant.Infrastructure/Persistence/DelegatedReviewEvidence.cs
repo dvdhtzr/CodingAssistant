@@ -36,6 +36,17 @@ internal static class DelegatedReviewEvidence
         string sessionId, JobId decisionId, CancellationToken cancellation)
     {
         var session = await EfCollaborationStore.FindAsync(db, project, sessionId, cancellation);
+        var (_, receipt) = await ReadDecisionAsync(db, session, decisionId, cancellation);
+        var current = await EfCollaborationStore.CaptureAsync(db, project, session.RunId, cancellation);
+        var delegation = await EfDelegationStore.LoadAsync(db, project, cancellation);
+        return DelegatedReviewDispatch.Capture(session, current, delegation, decisionId.Value, receipt);
+    }
+
+    // Shared exact accepted decision evidence. Does not by itself authorize a review or repair.
+    internal static async Task<(CollaborationDecisionBinding Binding, CommunicationReceipt Receipt)> ReadDecisionAsync(
+        AppDbContext db, CollaborationSession session, JobId decisionId, CancellationToken cancellation)
+    {
+        var project = session.ProjectId;
         var job = await db.Jobs.SingleOrDefaultAsync(j => j.ProjectId == project && j.Id == decisionId &&
             j.Kind == CollaborationDecisionService.JobKind, cancellation) ?? throw new DomainException(ErrorCode.NotFound);
         if (job.State is not (JobState.Running or JobState.Succeeded) || job.Attempt != 1 || job.MaxAttempts != 1)
@@ -65,8 +76,6 @@ internal static class DelegatedReviewEvidence
             throw new DomainException(ErrorCode.InferenceLeaseInterrupted);
         }
 
-        var current = await EfCollaborationStore.CaptureAsync(db, project, session.RunId, cancellation);
-        var delegation = await EfDelegationStore.LoadAsync(db, project, cancellation);
-        return DelegatedReviewDispatch.Capture(session, current, delegation, decisionId.Value, receipt);
+        return (decision, receipt);
     }
 }

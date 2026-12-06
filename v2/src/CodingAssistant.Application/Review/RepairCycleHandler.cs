@@ -32,6 +32,19 @@ public sealed class RepairCycleHandler(IRepairCycleStore store, ISoftwareRepaire
                 work.Child.Planning.Specification!.Content, work.Child.Planning.LatestPlan!, work.Child.Planning.Architecture,
                 work.Child.Sources, work.Binding.AuthorizedPaths, work.Findings,
                 EngineeringRunState.ReferenceFor(work.Binding.ChildRunId, RepairCycleBinding.WorkItemIdFor(work.Binding.ProposalId)));
+            if (work.Binding.DelegatedOrigin is not null)
+            {
+                request = request with
+                {
+                    ExpectedModelDigest = work.Binding.ModelDigest,
+                    RequireCurrentAsync = async token =>
+                    {
+                        var current = await store.RequireWorkAsync(project, job.Id, job.BindingSha256, token);
+                        await RequireModelAsync(current.Binding, token);
+                    },
+                };
+            }
+
             var result = await repairer.RepairAsync(request, cancellation);
 
             cancellation.ThrowIfCancellationRequested();

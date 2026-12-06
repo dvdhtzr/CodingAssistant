@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Primitives;
 
@@ -11,13 +12,18 @@ namespace CodingAssistant.Domain.Review;
 public sealed record RepairCycleBinding(string ProjectId, string ProposalId, string ProposalSha256, string TriageSha256,
     int TriageRevision, string ReviewId, string ReviewReportsSha256, string ReviewBindingSha256, string Origin,
     string ParentRunId, string ParentSourceSha256, string ParentLineageSha256, string ChildRunId, string PlanSha256,
-    string SpecificationSha256, string ArchitectureSha256, string[] AuthorizedPaths, string Model, string ModelDigest)
+    string SpecificationSha256, string ArchitectureSha256, string[] AuthorizedPaths, string Model, string ModelDigest,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DelegatedRepairOrigin? DelegatedOrigin = null)
 {
     /// <summary>The exact work identity of this repair's inference; a task identity can never collide with it.</summary>
     public static string WorkItemIdFor(string proposalId) => EngineeringRunState.RepairWorkPrefix + proposalId;
 
     public string Digest() => CanonicalJson.Hash(this).Value;
 }
+
+/// <summary>Exact durable owner grant and accepted decision that admitted a delegated repair.</summary>
+public sealed record DelegatedRepairOrigin(string GrantId, string GrantSha256, string SessionId, int SessionRevision,
+    string DecisionId, string AdmissionSha256);
 
 /// <summary>Payload of the durable repair job.</summary>
 public sealed record RepairCycleJob(RepairCycleBinding Binding);

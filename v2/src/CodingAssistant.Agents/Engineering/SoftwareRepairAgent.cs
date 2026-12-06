@@ -32,7 +32,11 @@ public sealed class SoftwareRepairAgent(AgentPipeline pipeline) : ISoftwareRepai
             (error, _) => Task.FromResult<string?>(SoftwareEngineerContracts.Correction(SoftwareEngineerContracts.TransportReason(error))));
         return pipeline.RunAsync(contract, new AgentCall(request.ProjectId, AgentRole.SoftwareEngineer,
             AgentPurpose.SoftwareEngineer, request.Model, request.ReferenceId,
-            SourceFingerprints.OfAny(request.ExistingFiles), Policy, Messages(request)), cancellation);
+            SourceFingerprints.OfAny(request.ExistingFiles), Policy, Messages(request))
+        {
+            RequireCurrentAsync = request.RequireCurrentAsync,
+            ExpectedModelDigest = request.ExpectedModelDigest,
+        }, cancellation);
     }
 
     private static AgentVerdict<EngineeringResult> Evaluate(SoftwareRepairRequest request, string text)

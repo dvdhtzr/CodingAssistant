@@ -33,7 +33,10 @@ public sealed class RepairRecheckHandler(IRepairRecheckStore store, IRepairReche
             await notifier.NotifyAsync(project, CancellationToken.None);
             try
             {
-                await recovery.RecoverAfterCompletionAsync(project, work.Binding.ProposalId, cancellation);
+                if (work.Binding.DelegatedOrigin is null)
+                {
+                    await recovery.RecoverAfterCompletionAsync(project, work.Binding.ProposalId, cancellation);
+                }
             }
             catch (Exception ex) when (ex is not DomainException and not OperationCanceledException)
             {
