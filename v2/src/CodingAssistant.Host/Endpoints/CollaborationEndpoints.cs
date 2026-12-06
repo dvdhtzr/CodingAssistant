@@ -76,6 +76,10 @@ public static class CollaborationEndpoints
             DelegatedTriageService service, CancellationToken cancellation) =>
             Results.Ok(new { classifications = await service.ListAsync(ProjectId.Parse(projectId), sessionId, cancellation) }));
 
+        api.MapGet(root + "/{sessionId}/adaptive-work-plan", async (string projectId, string sessionId, string proposalId,
+            DelegatedTriageService service, CancellationToken cancellation) =>
+            Results.Ok(await service.PlanAsync(ProjectId.Parse(projectId), sessionId, proposalId, cancellation)));
+
         api.MapGet("/projects/{projectId}/agent-communications", async (string projectId, long? after, string? role,
             string? direction, IAgentCommunicationStore store, CancellationToken cancellation) =>
         {

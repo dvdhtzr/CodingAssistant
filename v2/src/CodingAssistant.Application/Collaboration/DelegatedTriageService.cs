@@ -26,8 +26,11 @@ public sealed record DelegatedTriageView(string Id, string RequestId, string Pro
     public bool PlanChangeAuthorized => false;
 }
 
+public sealed record AdaptiveRemediationView(AdaptiveRemediationPlan Plan, string BindingSha256);
+
 public interface IDelegatedTriageStore
 {
+    Task<AdaptiveRemediationView> PlanAsync(ProjectId project, string sessionId, string proposalId, CancellationToken cancellation);
     Task<CollaborationDecisionAdmission> AdmitAsync(ProjectId project, string sessionId, StartDelegatedTriageRequest request,
         string model, string digest, CancellationToken cancellation);
     Task<DelegatedTriageWork> RequireAsync(JobContext job, bool running, CancellationToken cancellation);
@@ -74,6 +77,9 @@ public sealed class DelegatedTriageService(IDelegatedTriageStore store, RoleMode
 
     public Task<IReadOnlyList<DelegatedTriageView>> ListAsync(ProjectId project, string sessionId, CancellationToken cancellation) =>
         store.ListAsync(project, HexId.Require(sessionId), cancellation);
+
+    public Task<AdaptiveRemediationView> PlanAsync(ProjectId project, string sessionId, string proposalId,
+        CancellationToken cancellation) => store.PlanAsync(project, HexId.Require(sessionId), HexId.Require(proposalId), cancellation);
 
     internal async Task StopPendingAsync(ProjectId project, string sessionId)
     {

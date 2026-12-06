@@ -135,6 +135,19 @@ internal sealed class EfDelegatedTriageStore(IDbContextFactory<AppDbContext> con
             return result;
         }, cancellation);
 
+    public Task<AdaptiveRemediationView> PlanAsync(ProjectId project, string sessionId, string proposalId,
+        CancellationToken cancellation) => TransactionAsync(async db =>
+        {
+            var session = await EfCollaborationStore.FindAsync(db, project, sessionId, cancellation);
+            var proposal = await EfRepairProposalStore.FindAsync(db, project, proposalId, cancellation);
+            await EfRepairProposalStore.RequireCurrentProposalAsync(db, proposal, cancellation);
+            var source = await EfEngineeringVerificationReader.ReadAsync(db, project, session.RunId, cancellation);
+            var delegation = await EfDelegationStore.LoadAsync(db, project, cancellation);
+            var current = CollaborationBinding.Capture(source.State, source.LineageSha256, source.LatestSource, delegation);
+            var plan = AdaptiveRemediationPlan.Build(session, current, source.State, proposal);
+            return new AdaptiveRemediationView(plan, plan.Digest());
+        }, cancellation);
+
     public async Task<IReadOnlyList<JobId>> PendingAsync(ProjectId project, string sessionId, CancellationToken cancellation)
     {
         await using var db = await contexts.CreateDbContextAsync(cancellation);

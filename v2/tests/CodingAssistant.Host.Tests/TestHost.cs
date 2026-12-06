@@ -226,6 +226,11 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
     private int _questions;
     private int _engineerCalls;
     private int _decisionCalls;
+    private int _triageCalls;
+
+    public int TriageCalls => Volatile.Read(ref _triageCalls);
+    public ReplyGate? TriageGate { get; set; }
+    public string TriageReply { get; set; } = """{"classification":"ImplementationDefect","rationale":"The cited listing logic needs a scoped correction.","rootCauseHypothesis":"The entry point may omit persisted notes."}""";
 
     public int DecisionCalls => Volatile.Read(ref _decisionCalls);
     public ReplyGate? DecisionGate { get; set; }
@@ -398,6 +403,18 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
                 }
 
                 return new ChatResponse(new ChatMessage(ChatRole.Assistant, owner.DecisionReply));
+            }
+
+            if (instructions.Contains("Classify the exact independent review finding as Technical Lead.", StringComparison.Ordinal))
+            {
+                Interlocked.Increment(ref owner._triageCalls);
+                if (owner.TriageGate is { } triageGate)
+                {
+                    triageGate.Entered.TrySetResult();
+                    await triageGate.Release.Task;
+                }
+
+                return new ChatResponse(new ChatMessage(ChatRole.Assistant, owner.TriageReply));
             }
 
             var reorganization = instructions.Contains("operational work plan", StringComparison.Ordinal)

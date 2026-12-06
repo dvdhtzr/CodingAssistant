@@ -49,6 +49,15 @@ internal sealed partial class EfRepairCycleStore
             }
         }
 
+        if (proposal.Decisions().Any(d => d.Delegated is not null))
+        {
+            var plan = AdaptiveRemediationPlan.Build(session, current, pinned.Source.State, proposal);
+            if (paths.Any(path => !plan.RepairCandidatePaths.Contains(path, StringComparer.Ordinal)))
+            {
+                throw new DomainException(ErrorCode.InvalidState);
+            }
+        }
+
         // Reconstruct the admission digest for the same consumed job at completion; the actual
         // consumed/unrevoked state is independently verified by RequireConsumed in RequireAsync.
         var admission = binding.RequireAdmission(grant.BindingSha256, 0, session, current, delegation,
