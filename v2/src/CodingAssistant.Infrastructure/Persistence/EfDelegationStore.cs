@@ -49,7 +49,7 @@ internal sealed class EfDelegationStore(IDbContextFactory<AppDbContext> contexts
         return result;
     }
 
-    private static async Task<DelegationState> LoadAsync(AppDbContext context, ProjectId projectId, CancellationToken cancellation)
+    internal static async Task<DelegationState> LoadAsync(AppDbContext context, ProjectId projectId, CancellationToken cancellation)
     {
         var planning = await EfPlanningStore.LoadAsync(context, projectId, cancellation);
         var policies = await context.DelegationPolicies.Where(p => p.ProjectId == projectId).ToListAsync(cancellation);

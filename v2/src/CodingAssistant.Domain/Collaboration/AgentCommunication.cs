@@ -17,7 +17,8 @@ public sealed record CommunicationDraft(string ToAgent, string Kind, string Summ
 public sealed record CommunicationProposal(CommunicationContext Context, AgentRole To, CommunicationDraft Draft);
 
 /// <summary>One previously committed communication, supplied by the durable store for reply/idempotency checks.</summary>
-public sealed record CommunicationReceipt(long Sequence, CommunicationProposal Proposal, int Depth);
+public sealed record CommunicationReceipt(long Sequence, CommunicationProposal Proposal, int Depth,
+    string? SessionId = null, int SessionRevision = 0, string? LeaseId = null, DateTimeOffset? CreatedUtc = null);
 
 public static class AgentCommunication
 {
