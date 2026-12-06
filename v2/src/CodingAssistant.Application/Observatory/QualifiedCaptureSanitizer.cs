@@ -209,7 +209,7 @@ public static partial class CaptureSanitizer
         return Encode(fields, true);
     }
 
-    internal static bool QualifiedBounds(QualifiedRoundContent round) =>
+    public static bool QualifiedBounds(QualifiedRoundContent round) =>
         (long)Encoding.UTF8.GetByteCount(round.RequestBody) + Encoding.UTF8.GetByteCount(round.Answer ?? "") +
             Encoding.UTF8.GetByteCount(round.Call?.Argument ?? "") <= 256 * 1024 &&
         round.WireBytes is > 0 and <= 2 * 1024 * 1024 && round.Frames is >= 1 and <= 8192 &&

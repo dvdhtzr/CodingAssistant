@@ -2,6 +2,7 @@ using System.Text;
 using CodingAssistant.Agents.Ollama;
 using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Engineering;
+using CodingAssistant.Application.Observatory;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Discovery;
@@ -13,7 +14,8 @@ namespace CodingAssistant.Agents.Engineering;
 
 /// <summary>Explicit initial-generation loop for each separately qualified protocol combination.</summary>
 internal sealed class NativeEngineerLoop(NativeEngineerRoundInvoker rounds, INativeEngineerAuthority authority,
-    INativeAtlasInspector inspector, IAtlasInspector legacyInspector, OperationalTrace? observer = null) : IQualifiedInitialEngineer
+    INativeAtlasInspector inspector, IAtlasInspector legacyInspector, OperationalTrace? observer = null,
+    IProtectedRoundCapture? protectedCapture = null) : IQualifiedInitialEngineer
 {
     private const string NativePolicy = """
         OPTIONAL NATIVE READ-ONLY CODE ATLAS: Use only the native functions advertised for this round.
@@ -126,6 +128,8 @@ internal sealed class NativeEngineerLoop(NativeEngineerRoundInvoker rounds, INat
                     history.Add(new NativeMafMessage(new OllamaEngineerWireMessage("assistant", "", call), received.LeaseId));
                     history.Add(new NativeMafMessage(new OllamaEngineerWireMessage("tool", result, ToolName: call.Name), received.LeaseId));
                     await ObserveAsync(OperationalTraceStage.ConsultationAppended, OperationalDecision.Consulted(inspected.Observation, seen.Count, 2));
+                    await QualifiedRoundRecording.ConsultationAsync(protectedCapture, currentCall, scope, received.LeaseId,
+                        seen.Count, inspected, call, null, token);
                     continue;
                 }
 
@@ -167,6 +171,8 @@ internal sealed class NativeEngineerLoop(NativeEngineerRoundInvoker rounds, INat
                         history.Add(new NativeMafMessage(new OllamaEngineerWireMessage("user",
                             SoftwareEngineerContracts.InspectionResult(++legacyConsultations, 2, consultation.ResultJson))));
                         await ObserveAsync(OperationalTraceStage.ConsultationAppended, OperationalDecision.Consulted(consultation.Observation, legacyConsultations, 2));
+                        await QualifiedRoundRecording.ConsultationAsync(protectedCapture, currentCall, scope, received.LeaseId,
+                            legacyConsultations, consultation, null, received.Result.Answer, token);
                         continue;
                     }
 

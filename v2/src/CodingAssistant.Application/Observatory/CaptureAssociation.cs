@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CodingAssistant.Application.Activity;
+using CodingAssistant.Application.Engineering;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Observatory;
 using CodingAssistant.Domain.Primitives;
@@ -17,7 +18,8 @@ public sealed class CaptureAssociation(IObservatoryHistoryReader history)
     private const int MaxRows = 200;
 
     public async Task<CaptureRoundEvidence?> ResolveAsync(CaptureIdentity identity, string leaseId,
-        CancellationToken cancellation)
+        CancellationToken cancellation, bool requireQualified = false, string? expectedProviderOutcome = null,
+        AtlasInspection? expectedInspection = null)
     {
         identity.Validate();
         if (!HexId.IsValid(leaseId))
@@ -95,6 +97,13 @@ public sealed class CaptureAssociation(IObservatoryHistoryReader history)
                         return null;
                     }
 
+                    if (expectedInspection is not null && (decision.GetProperty("tool").GetString() != expectedInspection.Name ||
+                        decision.GetProperty("sourceRevision").GetString() != expectedInspection.SourceRevision ||
+                        decision.GetProperty("resultCount").GetInt32() != expectedInspection.ResultCount))
+                    {
+                        return null;
+                    }
+
                     ordinal = decision.GetProperty("consultationOrdinal").GetInt32();
                 }
 
@@ -104,7 +113,8 @@ public sealed class CaptureAssociation(IObservatoryHistoryReader history)
             var starts = stages.Where(s => s.Stage == "RoundStarted").ToArray();
             var leases = stages.Where(s => s.Stage == "LeaseLinked").ToArray();
             var providers = stages.Where(s => s.Stage == "ProviderObserved").ToArray();
-            if (starts.Length != 1 || leases.Length != 1 || providers.Length != 1)
+            if (starts.Length != 1 || leases.Length != 1 || providers.Length != 1 ||
+                (requireQualified && qualifiedRound != true))
             {
                 return null;
             }
@@ -117,6 +127,7 @@ public sealed class CaptureAssociation(IObservatoryHistoryReader history)
                 stages.Any(s => s.Attempt != start.Attempt || s.Row.Model != start.Row.Model ||
                     s.Row.SourceSha256 != start.Row.SourceSha256) ||
                 providerStage.Status is not (>= 200 and <= 299) ||
+                (expectedProviderOutcome is not null && providerStage.Outcome != expectedProviderOutcome) ||
                 (providerStage.Outcome is not ("AnswerReturned" or "AnswerRejected") &&
                     !(qualifiedRound == true && providerStage.Outcome == "NativeToolReturned")))
             {

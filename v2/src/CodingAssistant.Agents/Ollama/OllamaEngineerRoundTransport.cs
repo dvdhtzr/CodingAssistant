@@ -11,7 +11,8 @@ internal sealed class OllamaEngineerRoundTransport(HttpMessageHandler? handler =
 {
     internal async Task<OllamaRoundResult> SendAsync(string model, IReadOnlyList<OllamaEngineerWireMessage> messages,
         bool streaming, bool nativeMode, bool advertiseTools, CancellationToken cancellation,
-        LiveInferenceSnapshots.Round? observation = null, Action<OllamaRoundMetadata>? observeMetadata = null)
+        LiveInferenceSnapshots.Round? observation = null, Action<OllamaRoundMetadata>? observeMetadata = null,
+        Action<string>? completedRequest = null)
     {
         cancellation.ThrowIfCancellationRequested();
         var body = OllamaEngineerWireRequest.Build(model, messages, streaming, nativeMode, advertiseTools);
@@ -61,6 +62,21 @@ internal sealed class OllamaEngineerRoundTransport(HttpMessageHandler? handler =
             await using var stream = await response.Content.ReadAsStreamAsync(deadline.Token);
             result = await OllamaBoundedRoundReader.ReadAsync(stream, streaming, advertiseTools, deadline.Token, observation);
             outcome = result.ToolCall is null ? "AnswerReturned" : "NativeToolReturned";
+            if (completedRequest is not null &&
+                (long)Encoding.UTF8.GetByteCount(body) + Encoding.UTF8.GetByteCount(result.Answer ?? "") +
+                    Encoding.UTF8.GetByteCount(result.ToolCall?.Argument ?? "") <= 256 * 1024)
+            {
+                try
+                {
+                    // Same already-prepared body reference; no second raw buffer or raw NDJSON capture.
+                    completedRequest(body);
+                }
+                catch (Exception)
+                {
+                    // Optional recording cannot change the inference outcome.
+                }
+            }
+
             return result;
         }
         catch (Exception error) when (error is HttpRequestException or IOException or OperationCanceledException)

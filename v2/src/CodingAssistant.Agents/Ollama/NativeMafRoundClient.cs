@@ -48,9 +48,12 @@ internal sealed record NativeMafMessage(OllamaEngineerWireMessage Wire, string? 
 /// Verifies that MAF actually passed the exact host-approved typed conversation before serialization.</summary>
 internal sealed class NativeMafRoundClient(OllamaEngineerRoundTransport transport, string model, string instructions,
     IReadOnlyList<NativeMafMessage> history, string hostCallId, bool streaming, bool nativeMode, bool advertiseTools, LiveInferenceSnapshots.Round? observation = null,
-    bool observeMetadata = false) : IChatClient
+    bool observeMetadata = false, bool capturePreparedRequest = false) : IChatClient
 {
     private int _sent;
+    private string? _preparedRequest;
+
+    internal string? TakePreparedRequest() => Interlocked.Exchange(ref _preparedRequest, null);
     internal OllamaRoundResult? Result { get; private set; }
     internal OllamaRoundMetadata? Metadata { get; private set; }
 
@@ -80,7 +83,8 @@ internal sealed class NativeMafRoundClient(OllamaEngineerRoundTransport transpor
 
         OllamaEngineerWireMessage[] wire = [new("system", instructions), .. history.Select(entry => entry.Wire)];
         var result = await transport.SendAsync(model, wire, streaming, nativeMode, advertiseTools, cancellationToken, observation,
-            observeMetadata ? metadata => Metadata = metadata : null);
+            observeMetadata ? metadata => Metadata = metadata : null,
+            capturePreparedRequest ? body => _preparedRequest = body : null);
         Result = result;
         var message = result.ToolCall is { } call
             ? new ChatMessage(ChatRole.Assistant, [new FunctionCallContent(hostCallId, call.Name,
@@ -97,5 +101,6 @@ internal sealed class NativeMafRoundClient(OllamaEngineerRoundTransport transpor
 
     public void Dispose()
     {
+        _ = TakePreparedRequest();
     }
 }

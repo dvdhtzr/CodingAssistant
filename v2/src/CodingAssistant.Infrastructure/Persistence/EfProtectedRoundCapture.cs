@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.Json;
 using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Observatory;
@@ -151,6 +152,175 @@ internal sealed class EfProtectedRoundCapture(IDbContextFactory<AppDbContext> co
                 true, cancellation);
         }
     }
+
+    public async Task<bool> RecordQualifiedAsync(AgentCall call, NativeEngineerScope scope, string leaseId,
+        RecordingPolicy policy, QualifiedRoundContent content, CancellationToken cancellation)
+    {
+        if (!QualifiedBinding(call, scope, leaseId) || content.Streaming != scope.Qualification.Streaming ||
+            (content.Call is not null && !scope.Qualification.NativeAtlas) || !CaptureSanitizer.QualifiedBounds(content) ||
+            policy.ProjectId != scope.ProjectId || policy != await store.ReadPolicyAsync(scope.ProjectId, cancellation) ||
+            !await MatchesLeaseAsync(call, leaseId, cancellation))
+        {
+            return false;
+        }
+
+        await using (var db = await contexts.CreateDbContextAsync(cancellation))
+        {
+            var state = await EfEngineeringStore.LoadAsync(db, scope.ProjectId, scope.RunId, cancellation);
+            await EfNativeEngineerAuthority.RequireCurrentJobAsync(db, state, scope, cancellation);
+        }
+
+        var now = clock.GetUtcNow();
+        var trace = call.Trace!;
+        var check = new CaptureIdentity(scope.ProjectId, HexId.New(), trace.InvocationId, trace.Round, null,
+            policy.Revision, policy.Level, CaptureClassification.Response, now, now.AddDays(CaptureLimits.ContentDays),
+            false, false, 1);
+        if (await association.ResolveAsync(check, leaseId, cancellation, requireQualified: true,
+            expectedProviderOutcome: content.Call is null ? "AnswerReturned" : "NativeToolReturned") is null)
+        {
+            return false;
+        }
+
+        var secrets = knownSecrets();
+        var key = keys.Open();
+        try
+        {
+            if (policy.Level == RecordingLevel.FullProtocol &&
+                (!await SaveAsync(CaptureClassification.ProviderRequest, CaptureSanitizer.QualifiedRequest(scope.ProjectId,
+                    content, CaptureClassification.ProviderRequest, secrets)) ||
+                 !await SaveAsync(CaptureClassification.ProviderResponse, CaptureSanitizer.QualifiedResponse(scope.ProjectId, content, secrets))))
+            {
+                return false;
+            }
+
+            return await SaveAsync(CaptureClassification.Instructions, CaptureSanitizer.QualifiedRequest(scope.ProjectId,
+                    content, CaptureClassification.Instructions, secrets)) &&
+                await SaveAsync(CaptureClassification.Context, CaptureSanitizer.QualifiedRequest(scope.ProjectId,
+                    content, CaptureClassification.Context, secrets)) &&
+                await SaveAsync(CaptureClassification.Response, content.Answer is { } answer
+                    ? CaptureSanitizer.Text(scope.ProjectId, scope.ProjectId, CaptureClassification.Response, [answer], secrets) : null);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(key);
+        }
+
+        Task<bool> SaveAsync(CaptureClassification classification, SanitizedCapture? safe) =>
+            SaveQualifiedProjectionAsync(check with { CaptureId = HexId.New(), Classification = classification },
+                safe, key, secrets, cancellation);
+    }
+
+    public async Task<bool> RecordQualifiedConsultationAsync(AgentCall call, NativeEngineerScope scope, string leaseId,
+        RecordingPolicy policy, int ordinal, AtlasInspection inspection, QualifiedNativeCall? nativeCall,
+        string? legacyRequest, string result, CancellationToken cancellation)
+    {
+        if (!QualifiedBinding(call, scope, leaseId) || scope.Qualification.NativeAtlas != (nativeCall is not null) ||
+            (nativeCall is null) == (legacyRequest is null) || ordinal is < 1 or > 2 ||
+            policy.ProjectId != scope.ProjectId || policy != await store.ReadPolicyAsync(scope.ProjectId, cancellation) ||
+            !await MatchesLeaseAsync(call, leaseId, cancellation, InferenceLeaseState.ResponseAccepted))
+        {
+            return false;
+        }
+
+        var trace = call.Trace!;
+        await using (var db = await contexts.CreateDbContextAsync(cancellation))
+        {
+            var state = await EfEngineeringStore.LoadAsync(db, scope.ProjectId, scope.RunId, cancellation);
+            await EfNativeEngineerAuthority.RequireCurrentJobAsync(db, state, scope, cancellation);
+            if (nativeCall is { } native)
+            {
+                var operation = native.Name switch
+                {
+                    "atlas_find_symbols" => "atlas.find_symbols",
+                    "atlas_get_relationships" => "atlas.get_relationships",
+                    "atlas_source_excerpt" => "atlas.source_excerpt",
+                    _ => "",
+                };
+                if (operation != inspection.Name ||
+                    native.ArgumentName != (operation == "atlas.find_symbols" ? "query" : "symbolId") ||
+                    string.IsNullOrWhiteSpace(native.Argument) || native.Argument.Length > 80 ||
+                    native.Argument.Any(char.IsControl) || native.ProviderIndex is not (null or 0))
+                {
+                    return false;
+                }
+
+                var turn = new NativeAtlasTurn(leaseId, trace.Round, ordinal, operation);
+                if (!await EfInferenceLeaseStore.AcceptedNativeToolAsync(db, scope, turn, cancellation) ||
+                    !state.HasCompletedNativeAtlas(scope, turn))
+                {
+                    return false;
+                }
+            }
+            else if (!await db.InferenceLeases.AnyAsync(lease => lease.Id == leaseId && lease.ResponseSha256 == null,
+                cancellation))
+            {
+                return false;
+            }
+        }
+
+        var now = clock.GetUtcNow();
+        var check = new CaptureIdentity(scope.ProjectId, HexId.New(), trace.InvocationId, trace.Round, ordinal,
+            policy.Revision, policy.Level, CaptureClassification.AtlasArguments, now, now.AddDays(CaptureLimits.ContentDays),
+            false, false, 1);
+        if (await association.ResolveAsync(check, leaseId, cancellation, requireQualified: true,
+            expectedProviderOutcome: nativeCall is null ? "AnswerReturned" : "NativeToolReturned",
+            expectedInspection: inspection) is null)
+        {
+            return false;
+        }
+
+        var secrets = knownSecrets();
+        var request = nativeCall is null ? legacyRequest! : JsonSerializer.Serialize(new
+        {
+            name = nativeCall.Name,
+            arguments = new Dictionary<string, string> { [nativeCall.ArgumentName] = nativeCall.Argument },
+            providerIndex = nativeCall.ProviderIndex,
+        });
+        var key = keys.Open();
+        try
+        {
+            return await SaveQualifiedProjectionAsync(check, CaptureSanitizer.Text(scope.ProjectId, scope.ProjectId,
+                CaptureClassification.AtlasArguments, [request], secrets), key, secrets, cancellation) &&
+                await SaveQualifiedProjectionAsync(check with { CaptureId = HexId.New(), Classification = CaptureClassification.AtlasResult },
+                    CaptureSanitizer.AtlasResult(scope.ProjectId, inspection, result, secrets), key, secrets, cancellation);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(key);
+        }
+    }
+
+    private async Task<bool> SaveQualifiedProjectionAsync(CaptureIdentity template, SanitizedCapture? content,
+        byte[] key, IReadOnlyList<string> secrets, CancellationToken cancellation)
+    {
+        using (content)
+        using (var omitted = CaptureSanitizer.Omitted())
+        {
+            var safe = content ?? omitted;
+            var identity = template with { PlaintextBytes = safe.Bytes.Length, Redacted = safe.Redacted };
+            using var decoded = JsonDocument.Parse(safe.Bytes);
+            if (!CaptureSanitizer.SafeReadback(identity, decoded.RootElement, secrets))
+            {
+                safe = omitted;
+                identity = template with { PlaintextBytes = safe.Bytes.Length, Redacted = true };
+                using var marker = JsonDocument.Parse(safe.Bytes);
+                if (!CaptureSanitizer.SafeReadback(identity, marker.RootElement, secrets))
+                {
+                    return false;
+                }
+            }
+
+            cancellation.ThrowIfCancellationRequested();
+            return await store.AppendAsync(identity, ObservatoryCaptureCipher.Encrypt(identity, safe.Bytes.Span, key),
+                true, cancellation);
+        }
+    }
+
+    private static bool QualifiedBinding(AgentCall call, NativeEngineerScope scope, string leaseId) =>
+        OperatingSystem.IsWindows() && HasValidBinding(call, leaseId) && call.TypedHistoryMessageCount is > 0 &&
+        call.ProjectId == scope.ProjectId && call.Model == scope.Model && call.ReferenceId == scope.ReferenceId &&
+        call.SourceSha256 == scope.SourceSha256 && call.Trace!.InvocationId == scope.InvocationId &&
+        call.WorkBinding == new AgentWorkBinding(scope.RunId, scope.WorkItemId, scope.JobId.Value);
 
     private async Task<bool> MatchesLeaseAsync(AgentCall call, string leaseId, CancellationToken cancellation,
         InferenceLeaseState requiredState = InferenceLeaseState.Active, string? responseSha = null)

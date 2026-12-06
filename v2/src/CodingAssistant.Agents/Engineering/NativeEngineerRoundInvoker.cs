@@ -17,7 +17,7 @@ internal sealed record NativeEngineerRound(string LeaseId, OllamaRoundResult Res
 /// <summary>Unregistered, explicitly bounded initial SE round path. One MAF RunAsync and one lease per real request.</summary>
 internal sealed class NativeEngineerRoundInvoker(InferenceGate gate, IEngineerProtocolAdmission admission,
     INativeEngineerAuthority authority, OllamaEngineerRoundTransport transport, LiveInferenceSnapshots? live = null,
-    OperationalTrace? observer = null)
+    OperationalTrace? observer = null, IProtectedRoundCapture? protectedCapture = null)
 {
     internal Task RequireModeAsync(NativeEngineerScope scope, CancellationToken cancellation) =>
         admission.RequireCurrentAsync(scope.Qualification, cancellation);
@@ -41,10 +41,12 @@ internal sealed class NativeEngineerRoundInvoker(InferenceGate gate, IEngineerPr
         await RequireModeAsync(scope, cancellation);
         using var observation = live?.Begin(new LiveRoundIdentity(scope.ProjectId, scope.InvocationId, session.Lease.Id,
             scope.RunId, scope.WorkItemId, round, scope.Qualification.Streaming));
+        var recordingPolicy = await QualifiedRoundRecording.BeginAsync(observer is null ? null : protectedCapture,
+            observationCall, session.Lease.Id, cancellation);
         var instructions = AgentRoster.Instructions(AgentRole.SoftwareEngineer) + "\n" + policy;
         using var client = new NativeMafRoundClient(transport, scope.Model, instructions, history,
             session.Lease.Id, scope.Qualification.Streaming, scope.Qualification.NativeAtlas, advertiseTools, observation,
-            observer is not null && observationCall?.Trace is not null);
+            observer is not null && observationCall?.Trace is not null, recordingPolicy is not null);
         AIAgent agent = new ChatClientAgent(client, new ChatClientAgentOptions
         {
             Name = AgentRole.SoftwareEngineer.ToString(),
@@ -63,6 +65,12 @@ internal sealed class NativeEngineerRoundInvoker(InferenceGate gate, IEngineerPr
         catch (OperationCanceledException)
         {
             observation?.Finish(LiveRoundState.Cancelled);
+            observationCall?.Trace?.ObservationHealth.SuppressCapture();
+            throw;
+        }
+        catch
+        {
+            observationCall?.Trace?.ObservationHealth.SuppressCapture();
             throw;
         }
         finally
@@ -81,6 +89,9 @@ internal sealed class NativeEngineerRoundInvoker(InferenceGate gate, IEngineerPr
 
         await RequireModeAsync(scope, cancellation);
         await authority.RequireCurrentAsync(scope, cancellation);
+        await QualifiedRoundRecording.RecordAsync(protectedCapture, observationCall, scope, session.Lease.Id,
+            recordingPolicy, client.TakePreparedRequest(), result, cancellation);
+        cancellation.ThrowIfCancellationRequested();
         EngineeringResult? candidate = null;
         string? rejection = null;
         if (result.ToolCall is { } call)
