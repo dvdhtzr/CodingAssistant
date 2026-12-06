@@ -275,15 +275,20 @@ public sealed partial class QualifiedInitialEngineerTests
 
     private sealed class CallbackStream(byte[] bytes, Func<CancellationToken, Task> callback) : MemoryStream(bytes)
     {
+        private readonly int _firstReadLength = FirstReadLength(bytes);
         private int _reads;
+
+        private static int FirstReadLength(byte[] payload)
+        {
+            var newline = Array.IndexOf(payload, (byte)'\n');
+            return newline < 0 ? Math.Max(1, payload.Length / 2) : newline + 1;
+        }
 
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
             if (++_reads == 1)
             {
-                var newline = Array.IndexOf(bytes, (byte)'\n');
-                var first = newline < 0 ? Math.Max(1, bytes.Length / 2) : newline + 1;
-                return await base.ReadAsync(buffer[..Math.Min(buffer.Length, first)], cancellationToken);
+                return await base.ReadAsync(buffer[..Math.Min(buffer.Length, _firstReadLength)], cancellationToken);
             }
 
             if (_reads == 2)
