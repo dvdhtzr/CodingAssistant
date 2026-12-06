@@ -97,6 +97,42 @@ public sealed class DelegatedRepairGrantTests
     }
 
     [Fact]
+    public void Durable_grant_consumes_once_and_revocation_invalidates_consumed_authority()
+    {
+        var (source, session, policy) = Ready();
+        var binding = DelegatedRepairGrantBinding.Preview(HexId.New(), session, session.Binding(), policy, source, ["index.html"]);
+        var hash = binding.Digest();
+        var grant = DelegatedRepairAuthorization.Approve(binding, hash, "AUTHORIZE REPAIR " + hash, Now);
+        Assert.Equal(hash, grant.Binding().Digest());
+        grant.RequireUnused();
+        var job = HexId.New();
+        var admission = Sha256Hex.Of("exact admission").Value;
+        grant.Consume(job, admission, Now.AddSeconds(1));
+        grant.RequireConsumed(job, admission);
+        Assert.Equal(2, grant.Revision);
+        Assert.Throws<DomainException>(() => grant.Consume(HexId.New(), admission, Now.AddSeconds(2)));
+        Assert.Throws<DomainException>(() => grant.RequireConsumed(job, Sha256Hex.Of("wrong").Value));
+        Assert.Throws<DomainException>(() => grant.Revoke(1, hash, "REVOKE REPAIR " + hash, Now.AddSeconds(2)));
+        grant.Revoke(2, hash, "REVOKE REPAIR " + hash, Now.AddSeconds(2));
+        Assert.Equal(3, grant.Revision);
+        Assert.Equal(job, grant.ConsumedJobId);
+        Assert.Throws<DomainException>(() => grant.RequireConsumed(job, admission));
+        Assert.Throws<DomainException>(grant.RequireUnused);
+    }
+
+    [Fact]
+    public void Revoked_unused_grant_cannot_be_consumed()
+    {
+        var (source, session, policy) = Ready();
+        var binding = DelegatedRepairGrantBinding.Preview(HexId.New(), session, session.Binding(), policy, source, ["index.html"]);
+        var hash = binding.Digest();
+        var grant = DelegatedRepairAuthorization.Approve(binding, hash, "AUTHORIZE REPAIR " + hash, Now);
+        grant.Revoke(1, hash, "REVOKE REPAIR " + hash, Now.AddSeconds(1));
+        Assert.Null(grant.ConsumedJobId);
+        Assert.Throws<DomainException>(() => grant.Consume(HexId.New(), Sha256Hex.Of("admission").Value, Now.AddSeconds(2)));
+    }
+
+    [Fact]
     public void Review_only_delegation_cannot_preview_repair_grant()
     {
         var (source, session, policy) = Ready(repair: false);
