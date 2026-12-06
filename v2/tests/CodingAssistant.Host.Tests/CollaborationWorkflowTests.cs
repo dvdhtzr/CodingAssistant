@@ -123,6 +123,28 @@ public sealed partial class VerificationScopeTests
         Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(url + "/resume", SessionChange(cancelled, "RESUME"), Token)).StatusCode);
     }
 
+    [Fact]
+    public async Task Collaboration_refuses_tampered_delegation_operations_without_a_new_approval_digest()
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        var session = await StartCollaborationAsync(client, project, run);
+        var factory = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        await using (var db = await factory.CreateDbContextAsync(Token))
+        {
+            await db.DelegationPolicies.Where(p => p.ProjectId == project).ExecuteUpdateAsync(setters =>
+                setters.SetProperty(p => p.OperationsJson,
+                    "[\"ReviewAcceptance\",\"ReviewCode\",\"ScheduleWork\",\"SendMessage\",\"WriteSource\"]"), Token);
+        }
+
+        var url = CollaborationUrl(project);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.GetAsync(url + "/preview?runId=" + run, Token)).StatusCode);
+        Assert.False((await client.GetFromJsonAsync<CollaborationView>(url + "/" + session.Id, Token))!.Current);
+        var response = await client.PostAsJsonAsync(url + "/" + session.Id + "/cancel", SessionChange(session, "CANCEL"), Token);
+        response.EnsureSuccessStatusCode();
+        Assert.Equal("Cancelled", (await response.Content.ReadFromJsonAsync<CollaborationView>(Token))!.State);
+    }
+
     private async Task<CommunicationSubmission> CreateCommunicationAsync(ProjectId project, string run, CollaborationView session,
         string raw, AgentRole from = AgentRole.SoftwareEngineer, string? messageId = null)
     {

@@ -29,7 +29,7 @@ public sealed record CollaborationBinding(ProjectId ProjectId, string RunId, str
         }
 
         if (delegation.ProjectId != source.Run.ProjectId || delegation.CurrentPlan?.PlanSha256 != source.Run.PlanSha256 ||
-            delegation.Latest is not { } policy)
+            delegation.Latest is not { } policy || !policy.HasValidBinding())
         {
             throw new DomainException(ErrorCode.DelegationNotAuthorized);
         }

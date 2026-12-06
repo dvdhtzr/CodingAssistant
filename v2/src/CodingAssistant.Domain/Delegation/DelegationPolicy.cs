@@ -97,18 +97,8 @@ public sealed class DelegationPolicy
     internal static DelegationPolicy Propose(ProjectId projectId, int revision, ImplementationPlan plan,
         IReadOnlyList<string> operations, DateTimeOffset now)
     {
-        var hash = CanonicalJson.Hash(new
-        {
-            schemaVersion = SchemaVersion,
-            projectId = projectId.Value,
-            revision,
-            planRevision = plan.Revision,
-            planSha256 = plan.PlanSha256,
-            specificationVersion = plan.SpecificationVersion,
-            specificationSha256 = plan.SpecificationSha256,
-            architectureSha256 = plan.ArchitectureSha256,
-            operations,
-        });
+        var hash = BindingDigest(projectId, revision, plan.Revision, plan.PlanSha256,
+            plan.SpecificationVersion, plan.SpecificationSha256, plan.ArchitectureSha256, operations);
         return new DelegationPolicy
         {
             ProjectId = projectId,
@@ -119,11 +109,44 @@ public sealed class DelegationPolicy
             SpecificationSha256 = plan.SpecificationSha256,
             ArchitectureSha256 = plan.ArchitectureSha256,
             OperationsJson = JsonSerializer.Serialize(operations),
-            PolicySha256 = hash.Value,
+            PolicySha256 = hash,
             Status = DelegationStatus.Proposed,
             CreatedUtc = now,
         };
     }
+
+    /// <summary>Reconstructs the original approval digest from persisted immutable fields.</summary>
+    public bool HasValidBinding()
+    {
+        try
+        {
+            var operations = JsonSerializer.Deserialize<string[]>(OperationsJson);
+            return operations is { Length: >= 1 and <= 6 } &&
+                operations.All(op => Enum.GetNames<DelegatedOperation>().Contains(op, StringComparer.Ordinal)) &&
+                operations.SequenceEqual(operations.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)) &&
+                PolicySha256 == BindingDigest(ProjectId, Revision, PlanRevision, PlanSha256, SpecificationVersion,
+                    SpecificationSha256, ArchitectureSha256, operations);
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static string BindingDigest(ProjectId project, int revision, int planRevision, string planSha256,
+        int specificationVersion, string specificationSha256, string architectureSha256, IReadOnlyList<string> operations) =>
+        CanonicalJson.Hash(new
+        {
+            schemaVersion = SchemaVersion,
+            projectId = project.Value,
+            revision,
+            planRevision,
+            planSha256,
+            specificationVersion,
+            specificationSha256,
+            architectureSha256,
+            operations,
+        }).Value;
 
     internal void Approve(DateTimeOffset now)
     {
