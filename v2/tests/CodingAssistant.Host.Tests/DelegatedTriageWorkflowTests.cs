@@ -154,6 +154,31 @@ public sealed partial class VerificationScopeTests
     }
 
     [Fact]
+    public async Task Missing_accepted_classification_lease_invalidates_adaptive_authority()
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        var (session, proposal, request) = await PrepareTriageAsync(project, run, client);
+        var view = await PostTriageAsync(client, TriageUrl(project, session), request);
+        Assert.Equal(JobState.Succeeded, (await WaitTriageAsync(view)).State);
+        var saved = (await client.GetFromJsonAsync<RepairProposalView>(ProposalUrl(project) + "/" + proposal.Id + "/triage", Token))!;
+        var receipt = Assert.Single(saved.Decisions).Delegated!;
+        var factory = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        await using (var db = await factory.CreateDbContextAsync(Token))
+        {
+            var lease = await db.InferenceLeases.SingleAsync(l => l.Id == receipt.LeaseId, Token);
+            db.InferenceLeases.Remove(lease);
+            await db.SaveChangesAsync(Token);
+        }
+
+        var stale = (await client.GetFromJsonAsync<RepairProposalView>(ProposalUrl(project) + "/" + proposal.Id + "/triage", Token))!;
+        Assert.False(stale.Current);
+        Assert.Empty(stale.CandidatePaths);
+        using var denied = await client.GetAsync(AdaptiveUrl(project, session, proposal.Id), Token);
+        Assert.Equal(HttpStatusCode.Conflict, denied.StatusCode);
+    }
+
+    [Fact]
     public async Task Invalid_triage_reply_is_rejected_once_without_mutation()
     {
         var (project, run, _) = await SeedAsync();

@@ -18,7 +18,7 @@ public sealed record RepairTriageDecision(string IssueId, string Path, int Findi
     string Rationale, DateTimeOffset CreatedUtc,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DelegatedTriageReceipt? Delegated = null);
 
-/// <summary>Immutable review-derived proposal and append-only owner triage. Neither authorizes a source write.</summary>
+/// <summary>Immutable review-derived proposal and append-only owner or receipt-bound delegated triage. Neither authorizes a source write.</summary>
 public sealed class RepairProposal
 {
     private RepairProposal()
@@ -156,6 +156,9 @@ public sealed class RepairProposal
             throw new DomainException(ErrorCode.StaleRevision);
         }
 
+        receipt.RequireStored(this, new RepairTriageDecision(binding.IssueId, binding.Finding.Path,
+            binding.Finding.FindingIndex, proposed.Draft.Classification, proposed.Draft.Rationale, now, receipt),
+            Revision, TriageSha256);
         return ClassifyCore(binding.ProposalSha256, binding.TriageRevision, binding.Finding.Path,
             binding.Finding.FindingIndex, proposed.Draft.Classification, proposed.Draft.Rationale, now, receipt);
     }

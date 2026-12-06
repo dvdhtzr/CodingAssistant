@@ -46,7 +46,7 @@ public sealed record AdaptiveRemediationPlan(string SessionId, int SessionRevisi
             .Select(d => d.Path).ToHashSet(StringComparer.Ordinal);
         var candidates = complete
             ? proposal.CandidatePaths().Where(path => !blocked.Contains(path)).ToArray()
-            : [];
+            : Array.Empty<string>();
         var actions = new List<RemediationAction>();
         foreach (var finding in snapshot.Findings.OrderBy(f => SeverityOrder(f.Finding.Severity))
             .ThenBy(f => f.Reference.Path, StringComparer.Ordinal).ThenBy(f => f.Reference.FindingIndex))
@@ -67,8 +67,13 @@ public sealed record AdaptiveRemediationPlan(string SessionId, int SessionRevisi
                 "NonBlockingImprovement" => ("Disposition", "HumanOwner", "NeedsOwnerDisposition"),
                 _ => throw new DomainException(ErrorCode.InvalidState),
             };
-            var actionId = CanonicalJson.Hash(new { proposalId = proposal.Id, finding.Reference.Path,
-                finding.Reference.FindingIndex, kind }).Value;
+            var actionId = CanonicalJson.Hash(new
+            {
+                proposalId = proposal.Id,
+                finding.Reference.Path,
+                finding.Reference.FindingIndex,
+                kind,
+            }).Value;
             actions.Add(new(actionId, kind, role, path, file.LastWorkItemId, finding.IssueId,
                 finding.Reference.FindingIndex, finding.Finding.Severity, [], receipt?.RootCauseHypothesis,
                 receipt?.JobId, receipt?.LeaseId, state));
@@ -81,8 +86,16 @@ public sealed record AdaptiveRemediationPlan(string SessionId, int SessionRevisi
             }
         }
 
+        // Every repair depends on outstanding classification across the proposal and on unresolved
+        // evidence/owner decisions for its own path. These are proposed dependencies, never completion claims.
+        var final = actions.Select(action => action.Kind != "ScopedRepair" ? action : action with
+        {
+            DependsOn = actions.Where(other => other.Kind == "ClassifyFinding" ||
+                (other.Path == action.Path && other.Kind is "InvestigateEvidence" or "ClarifySpecification" or "ProposePlanChange"))
+                .Select(other => other.Id).ToArray(),
+        }).ToArray();
         return new(session.Id, session.Revision, current, proposal.Id, proposal.SnapshotSha256,
-            proposal.TriageSha256, proposal.Revision, actions.ToArray(), candidates);
+            proposal.TriageSha256, proposal.Revision, final, candidates);
     }
 
     private static int SeverityOrder(string severity) => severity switch
