@@ -47,10 +47,12 @@ internal sealed record NativeMafMessage(OllamaEngineerWireMessage Wire, string? 
 /// <summary>One admitted MAF call, with no callable functions or automatic dispatch.
 /// Verifies that MAF actually passed the exact host-approved typed conversation before serialization.</summary>
 internal sealed class NativeMafRoundClient(OllamaEngineerRoundTransport transport, string model, string instructions,
-    IReadOnlyList<NativeMafMessage> history, string hostCallId, bool streaming, bool nativeMode, bool advertiseTools, LiveInferenceSnapshots.Round? observation = null) : IChatClient
+    IReadOnlyList<NativeMafMessage> history, string hostCallId, bool streaming, bool nativeMode, bool advertiseTools, LiveInferenceSnapshots.Round? observation = null,
+    bool observeMetadata = false) : IChatClient
 {
     private int _sent;
     internal OllamaRoundResult? Result { get; private set; }
+    internal OllamaRoundMetadata? Metadata { get; private set; }
 
     public async Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
         CancellationToken cancellationToken = default)
@@ -77,7 +79,8 @@ internal sealed class NativeMafRoundClient(OllamaEngineerRoundTransport transpor
         }
 
         OllamaEngineerWireMessage[] wire = [new("system", instructions), .. history.Select(entry => entry.Wire)];
-        var result = await transport.SendAsync(model, wire, streaming, nativeMode, advertiseTools, cancellationToken, observation);
+        var result = await transport.SendAsync(model, wire, streaming, nativeMode, advertiseTools, cancellationToken, observation,
+            observeMetadata ? metadata => Metadata = metadata : null);
         Result = result;
         var message = result.ToolCall is { } call
             ? new ChatMessage(ChatRole.Assistant, [new FunctionCallContent(hostCallId, call.Name,

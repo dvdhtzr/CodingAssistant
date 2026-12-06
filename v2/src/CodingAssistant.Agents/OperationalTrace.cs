@@ -149,7 +149,7 @@ public sealed partial class OperationalTrace(IActivityWriter activity, IActivity
             round = context.Round,
             attempt = context.Attempt,
             leaseId,
-            hostMessageCount = stage == OperationalTraceStage.RoundStarted ? (int?)call.Messages.Count : null,
+            hostMessageCount = stage == OperationalTraceStage.RoundStarted ? call.TypedHistoryMessageCount ?? (int?)call.Messages.Count : null,
             provider,
             decision,
             workBinding = ValidWorkBinding(call),

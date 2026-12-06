@@ -1,11 +1,18 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace CodingAssistant.Agents.Ollama;
 
 internal sealed record OllamaMessageMetadata(string Role, int Characters);
 
 internal sealed record OllamaRoundMetadata(IReadOnlyList<OllamaMessageMetadata> Messages, int RequestBytes,
-    string Outcome, int? HttpStatus, OllamaCompletionMetadata? Completion);
+    string Outcome, int? HttpStatus, OllamaCompletionMetadata? Completion)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public OllamaWireMetadata? Wire { get; init; }
+}
+
+internal sealed record OllamaWireMetadata(bool Streaming, int Bytes, int Frames, int AnswerCharacters);
 
 internal sealed record OllamaCompletionMetadata(bool? Done, string? DoneReason, int? PromptEvalCount, int? EvalCount,
     long? TotalDuration, long? LoadDuration, long? PromptEvalDuration, long? EvalDuration)

@@ -1,4 +1,5 @@
 using CodingAssistant.Agents.Ollama;
+using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Observatory;
@@ -15,19 +16,26 @@ internal sealed record NativeEngineerRound(string LeaseId, OllamaRoundResult Res
 
 /// <summary>Unregistered, explicitly bounded initial SE round path. One MAF RunAsync and one lease per real request.</summary>
 internal sealed class NativeEngineerRoundInvoker(InferenceGate gate, IEngineerProtocolAdmission admission,
-    INativeEngineerAuthority authority, OllamaEngineerRoundTransport transport, LiveInferenceSnapshots? live = null)
+    INativeEngineerAuthority authority, OllamaEngineerRoundTransport transport, LiveInferenceSnapshots? live = null,
+    OperationalTrace? observer = null)
 {
     internal Task RequireModeAsync(NativeEngineerScope scope, CancellationToken cancellation) =>
         admission.RequireCurrentAsync(scope.Qualification, cancellation);
 
     internal async Task<NativeEngineerRound> InvokeAsync(NativeEngineerScope scope, string policy,
         IReadOnlyList<NativeMafMessage> history, bool advertiseTools, int round, int nextOrdinal,
-        Func<string, (EngineeringResult? Candidate, string Reason)> evaluate, CancellationToken cancellation)
+        Func<string, (EngineeringResult? Candidate, string Reason)> evaluate, CancellationToken cancellation,
+        AgentCall? observationCall = null)
     {
         scope.Validate();
         await authority.RequireCurrentAsync(scope, cancellation);
         await using var session = await gate.BeginAsync(new InferenceRequest(scope.ProjectId, AgentRole.SoftwareEngineer,
             scope.ReferenceId, scope.SourceSha256, scope.Model), cancellation);
+        if (observer is not null && observationCall?.Trace is { } trace)
+        {
+            await observer.RecordAsync(observationCall, trace, OperationalTraceStage.LeaseLinked, session.Lease.Id);
+        }
+
         // Capacity wait is not a grant: recheck after the scheduler admits the lease.
         await authority.RequireCurrentAsync(scope, cancellation);
         await RequireModeAsync(scope, cancellation);
@@ -35,7 +43,8 @@ internal sealed class NativeEngineerRoundInvoker(InferenceGate gate, IEngineerPr
             scope.RunId, scope.WorkItemId, round, scope.Qualification.Streaming));
         var instructions = AgentRoster.Instructions(AgentRole.SoftwareEngineer) + "\n" + policy;
         using var client = new NativeMafRoundClient(transport, scope.Model, instructions, history,
-            session.Lease.Id, scope.Qualification.Streaming, scope.Qualification.NativeAtlas, advertiseTools, observation);
+            session.Lease.Id, scope.Qualification.Streaming, scope.Qualification.NativeAtlas, advertiseTools, observation,
+            observer is not null && observationCall?.Trace is not null);
         AIAgent agent = new ChatClientAgent(client, new ChatClientAgentOptions
         {
             Name = AgentRole.SoftwareEngineer.ToString(),
@@ -53,8 +62,21 @@ internal sealed class NativeEngineerRoundInvoker(InferenceGate gate, IEngineerPr
             throw;
         }
 
+        finally
+        {
+            if (observer is not null && observationCall?.Trace is { } providerTrace && client.Metadata is { } metadata)
+            {
+                await observer.RecordProviderAsync(observationCall, providerTrace, session.Lease.Id, metadata);
+            }
+        }
+
         var result = client.Result ?? throw new DomainException(ErrorCode.InvalidState);
         observation?.Finish(LiveRoundState.TransportReceived);
+        if (observer is not null && observationCall?.Trace is { } returnedTrace)
+        {
+            await observer.RecordAsync(observationCall, returnedTrace, OperationalTraceStage.TransportReturned);
+        }
+
         await RequireModeAsync(scope, cancellation);
         await authority.RequireCurrentAsync(scope, cancellation);
         EngineeringResult? candidate = null;

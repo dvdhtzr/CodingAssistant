@@ -1,3 +1,4 @@
+using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
 
 namespace CodingAssistant.Application.Observatory;
@@ -30,7 +31,7 @@ public sealed class LiveInferenceSnapshots(TimeProvider clock)
     {
         if (!HexId.IsValid(identity.ProjectId.Value) || !HexId.IsValid(identity.InvocationId) ||
             !HexId.IsValid(identity.LeaseId) || !HexId.IsValid(identity.RunId) ||
-            !CodingAssistant.Domain.Planning.ImplementationOutline.IsTaskId(identity.WorkItemId) || identity.Round is < 1 or > 5)
+            !ImplementationOutline.IsTaskId(identity.WorkItemId) || identity.Round is < 1 or > 5)
         {
             return null;
         }
@@ -39,8 +40,8 @@ public sealed class LiveInferenceSnapshots(TimeProvider clock)
         {
             var now = clock.GetTimestamp();
             Prune(now);
-            if (_slots.Any(s => s?.Identity.LeaseId == identity.LeaseId ||
-                s?.Identity.InvocationId == identity.InvocationId && s.State == LiveRoundState.Receiving))
+            if (_slots.Any(s => s is not null && (s.Identity.LeaseId == identity.LeaseId ||
+                s.Identity.InvocationId == identity.InvocationId && s.State == LiveRoundState.Receiving)))
             {
                 return null;
             }
