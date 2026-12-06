@@ -153,10 +153,24 @@ internal sealed partial class EfRepairCycleStore(IDbContextFactory<AppDbContext>
 
         if (stored.DelegatedOrigin is { } origin)
         {
-            var grant = await EfDelegatedRepairGrantStore.FindAsync(context, project, origin.SessionId, origin.GrantId, cancellation);
-            grant.RequireConsumed(cycle.Value, origin.AdmissionSha256);
-            if (await CaptureDelegatedAsync(context, grant, proposal, pinned, stored.AuthorizedPaths,
-                JobId.Parse(origin.DecisionId), beforeAdmission: false, cancellation) != origin)
+            DelegatedRepairGrantBinding grantBinding;
+            if (origin.Lineage is not null)
+            {
+                var lineage = await EfLineageRepairStore.FindAsync(context, project, origin.GrantId, cancellation);
+                lineage.RequireConsumed(cycle.Value, stored);
+                await LineageRepairEvidence.RequireRootAsync(context, lineage, cancellation);
+                grantBinding = lineage.Approval().Scope.Root;
+            }
+            else
+            {
+                var grant = await EfDelegatedRepairGrantStore.FindAsync(context, project, origin.SessionId, origin.GrantId, cancellation);
+                grant.RequireConsumed(cycle.Value, origin.AdmissionSha256);
+                grantBinding = grant.Binding();
+            }
+
+            var recaptured = await CaptureDelegatedAsync(context, grantBinding, proposal, pinned, stored.AuthorizedPaths,
+                JobId.Parse(origin.DecisionId), beforeAdmission: false, cancellation);
+            if ((recaptured with { Lineage = origin.Lineage }) != origin)
             {
                 throw new DomainException(ErrorCode.SourceChanged);
             }

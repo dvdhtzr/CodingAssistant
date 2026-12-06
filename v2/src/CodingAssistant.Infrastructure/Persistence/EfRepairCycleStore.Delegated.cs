@@ -11,13 +11,12 @@ namespace CodingAssistant.Infrastructure.Persistence;
 internal sealed partial class EfRepairCycleStore
 {
     private static async Task<DelegatedRepairOrigin> CaptureDelegatedAsync(AppDbContext db,
-        DelegatedRepairAuthorization grant, RepairProposal proposal, PinnedEvidence pinned, string[] paths,
+        DelegatedRepairGrantBinding binding, RepairProposal proposal, PinnedEvidence pinned, string[] paths,
         JobId decisionId, bool beforeAdmission, CancellationToken cancellation)
     {
-        var binding = grant.Binding();
-        var session = await EfCollaborationStore.FindAsync(db, grant.ProjectId, grant.SessionId, cancellation);
-        session.RequireAwaitingDecision(grant.SessionRevision);
-        var delegation = await EfDelegationStore.LoadAsync(db, grant.ProjectId, cancellation);
+        var session = await EfCollaborationStore.FindAsync(db, binding.Source.ProjectId, binding.SessionId, cancellation);
+        session.RequireAwaitingDecision(binding.SessionRevision);
+        var delegation = await EfDelegationStore.LoadAsync(db, binding.Source.ProjectId, cancellation);
         // After admission the exact inherited child is latest. RequireAsync already proves that
         // child identity, inherited fingerprint and parent lineage before reaching this pinned-parent path.
         var current = CollaborationBinding.Capture(pinned.Source.State, pinned.Source.LineageSha256,
@@ -25,12 +24,12 @@ internal sealed partial class EfRepairCycleStore
         session.RequireCurrent(current);
         var (decision, receipt) = await DelegatedReviewEvidence.ReadDecisionAsync(db, session, decisionId, cancellation);
         var reviewer = Enum.Parse<AgentRole>(pinned.Snapshot.Origin);
-        var latestReview = await EfLeadReviewStore.ForRole(db, grant.ProjectId, reviewer)
+        var latestReview = await EfLeadReviewStore.ForRole(db, binding.Source.ProjectId, reviewer)
             .OrderByDescending(r => r.CreatedUtc).ThenByDescending(r => r.Id).FirstOrDefaultAsync(cancellation);
         if (latestReview?.Id != pinned.Review.Id || receipt.CreatedUtc < pinned.Review.UpdatedUtc ||
-            !await db.Jobs.AnyAsync(j => j.Id == pinned.Review.Id && j.ProjectId == grant.ProjectId &&
+            !await db.Jobs.AnyAsync(j => j.Id == pinned.Review.Id && j.ProjectId == binding.Source.ProjectId &&
                 j.Kind == SourceReviewRoles.JobKind(reviewer) && j.State == JobState.Succeeded, cancellation) ||
-            !await db.Jobs.AnyAsync(j => j.Id == decisionId && j.ProjectId == grant.ProjectId &&
+            !await db.Jobs.AnyAsync(j => j.Id == decisionId && j.ProjectId == binding.Source.ProjectId &&
                 j.State == JobState.Succeeded, cancellation) ||
             paths.Any(path => !pinned.Source.State.Sources.Any(f => f.Path == path &&
                 f.LastWorkItemId == decision.Context.WorkItemId)))
@@ -60,8 +59,8 @@ internal sealed partial class EfRepairCycleStore
 
         // Reconstruct the admission digest for the same consumed job at completion; the actual
         // consumed/unrevoked state is independently verified by RequireConsumed in RequireAsync.
-        var admission = binding.RequireAdmission(grant.BindingSha256, 0, session, current, delegation,
+        var admission = binding.RequireAdmission(binding.Digest(), 0, session, current, delegation,
             pinned.Source.State, receipt, proposal, paths);
-        return new(grant.Id, grant.BindingSha256, grant.SessionId, grant.SessionRevision, decisionId.Value, admission);
+        return new(binding.GrantId, binding.Digest(), binding.SessionId, binding.SessionRevision, decisionId.Value, admission);
     }
 }
