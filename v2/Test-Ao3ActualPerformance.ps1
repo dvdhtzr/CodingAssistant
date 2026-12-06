@@ -35,7 +35,7 @@ $out = Join-Path $OutputDirectory ($ExpectedCommit.Substring(0,12)+'-'+[Guid]::N
 New-Item -ItemType Directory -Path $out -Force | Out-Null
 $state = [ordered]@{
     commit=$ExpectedCommit; branch=$branch; model=$model; digest=$digest; serverVersion='0.40.18'
-    status='Running'; marker=$null; error=$null; stages=@(); samples=@(); comparisons=@()
+    status='Running'; marker=$null; error=$null; stages=@(); samples=@(); comparisons=@(); preloads=@()
     budgetPercent=10; productionActivation=$false; executionEnabled=$false
 }
 function SaveState { $state | ConvertTo-Json -Depth 40 | Set-Content -LiteralPath (Join-Path $out 'actual-performance.json') -Encoding UTF8 }
@@ -65,6 +65,14 @@ function RunStage([string]$Name,[string[]]$Arguments) {
 function Sample([int]$Pair,[string]$Level) {
     Guard
     $name = "pair-$Pair-$Level"
+    # Load the same already-installed model before timing either arm. No prompt or generated response.
+    $preload = Invoke-RestMethod 'http://127.0.0.1:11434/api/generate' -Method Post `
+        -ContentType 'application/json' -Body (@{model=$model; stream=$false} | ConvertTo-Json -Compress) -TimeoutSec 180
+    if ($preload.done -ne $true -or $preload.model -cne $model -or
+        ![string]::IsNullOrEmpty($preload.response)) { throw "Unexpected preload response for $name" }
+    $state.preloads += [ordered]@{sample=$name; totalDuration=$preload.total_duration; loadDuration=$preload.load_duration}
+    SaveState
+    Guard
     $report = Join-Path $out ($name+'.json')
     $settings = @{
         CA_AO3_ACTUAL='1'; CA_AO3_MODEL=$model; CA_AO3_MODE='Combined'
@@ -88,13 +96,17 @@ function Sample([int]$Pair,[string]$Level) {
     $r = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
     if ($r.passed -ne $true -or $r.commit -cne $ExpectedCommit -or $r.model -cne $model -or
         $r.digest -cne $digest -or $r.serverVersion -cne '0.40.18' -or $r.mode -cne 'Combined' -or
-        $r.performanceLevel -cne $Level -or $r.productionActivation -ne $false -or $r.executionEnabled -ne $false -or
+        $r.performanceLevel -cne $Level -or $r.workload -cne 'MatchedDirectEngineeringPerformance' -or $r.productionActivation -ne $false -or $r.executionEnabled -ne $false -or
         $r.sourceWrites -ne 2 -or $r.sourceProofs -ne 2 -or $r.scriptedEngineerCalls -ne 0 -or
         $r.temperature -ne 0.2 -or $r.numCtx -ne 16384 -or $r.numPredict -ne 8000 -or $r.thinking -ne $false -or
         $r.wallMs -le 0 -or $r.roundCount -ne @($r.providers).Count) { throw "Invalid sample $name" }
     if ($Level -eq 'Operational' -and $r.captures -ne 0) { throw 'Operational capture violation' }
-    if ($Level -eq 'FullProtocol' -and ($r.captures -le 0 -or $r.safeAnswerReadback -ne $true -or
-        $r.nativeCallReadback -ne $true -or $r.nativeContinuationReadback -ne $true -or $r.atlasResultReadback -ne $true)) { throw 'FullProtocol evidence missing' }
+    if ($Level -eq 'FullProtocol') {
+        if ($r.captures -le 0 -or $r.safeAnswerReadback -ne $true) { throw 'FullProtocol answer evidence missing' }
+        if ($r.nativeCompleted -gt 0 -and ($r.nativeCallReadback -ne $true -or
+            $r.nativeContinuationReadback -ne $true -or $r.atlasResultReadback -ne $true)) { throw 'FullProtocol native evidence missing' }
+    }
+    if ($r.nativeCompleted -ne $r.consultations -or $r.nativeCompleted -ne @($r.providers | Where-Object { $_.outcome -ceq 'NativeToolReturned' }).Count) { throw 'Native round evidence inconsistent' }
     Guard
     return $r
 }
@@ -103,7 +115,7 @@ function ComparePair($a,$b,[int]$pair) {
     $br = @($b.providers)
     $asig = ($ar | ForEach-Object { $_.outcome }) -join ','
     $bsig = ($br | ForEach-Object { $_.outcome }) -join ','
-    $sameRounds = $ar.Count -eq $br.Count -and $asig -ceq $bsig
+    $sameRounds = $ar.Count -eq $br.Count -and $asig -ceq $bsig -and $a.nativeCompleted -eq $b.nativeCompleted -and $a.rejections -eq $b.rejections
     $complete = $true
     $similar = $sameRounds
     $providerA=0.0; $providerB=0.0
