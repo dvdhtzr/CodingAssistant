@@ -306,6 +306,89 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CodingAssistant.Domain.Collaboration.DelegatedRepairAuthorization", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<string>("AdmissionSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("admission_sha256");
+
+                    b.Property<string>("ApprovedUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("approved_utc");
+
+                    b.Property<string>("BindingJson")
+                        .IsRequired()
+                        .HasMaxLength(8192)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("binding_json");
+
+                    b.Property<string>("BindingSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("binding_sha256");
+
+                    b.Property<string>("ConsumedJobId")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("consumed_job_id");
+
+                    b.Property<string>("ConsumedUtc")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("consumed_utc");
+
+                    b.Property<string>("ProjectId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("project_id");
+
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("revision");
+
+                    b.Property<string>("RevokedUtc")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("revoked_utc");
+
+                    b.Property<string>("SessionId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("session_id");
+
+                    b.Property<int>("SessionRevision")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("session_revision");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ConsumedJobId")
+                        .IsUnique();
+
+                    b.HasIndex("SessionId", "SessionRevision")
+                        .IsUnique();
+
+                    b.HasIndex("ProjectId", "SessionId", "ApprovedUtc");
+
+                    b.ToTable("delegated_repair_authorizations", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_delegated_repair_binding", "length(binding_json) <= 8192");
+
+                            t.HasCheckConstraint("ck_delegated_repair_consumption", "(consumed_job_id IS NULL AND consumed_utc IS NULL AND admission_sha256 IS NULL) OR (consumed_job_id IS NOT NULL AND consumed_utc IS NOT NULL AND admission_sha256 IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_delegated_repair_revision", "revision >= 1 AND revision <= 3 AND session_revision >= 1");
+                        });
+                });
+
             modelBuilder.Entity("CodingAssistant.Domain.Delegation.DelegationPolicy", b =>
                 {
                     b.Property<string>("ProjectId")
@@ -3324,6 +3407,21 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                     b.HasOne("CodingAssistant.Domain.Engineering.EngineeringRun", null)
                         .WithMany()
                         .HasForeignKey("RunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CodingAssistant.Domain.Collaboration.DelegatedRepairAuthorization", b =>
+                {
+                    b.HasOne("CodingAssistant.Domain.Projects.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("CodingAssistant.Domain.Collaboration.CollaborationSession", null)
+                        .WithMany()
+                        .HasForeignKey("SessionId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
