@@ -29,6 +29,11 @@ internal sealed class EfAgentCommunicationStore(IDbContextFactory<AppDbContext> 
         var scope = proposal.Context;
         await using var context = await contexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+        if (job is null && scope.From == AgentRole.TechnicalLead)
+        {
+            throw new DomainException(ErrorCode.InvalidState);
+        }
+
         TechnicalLeadCommunicationRequest? decision = null;
         if (job is not null)
         {

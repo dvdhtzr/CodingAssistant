@@ -110,7 +110,14 @@ public sealed class CollaborationDecisionHandler(ICollaborationDecisionStore sto
     {
         var request = await store.RequireAsync(job, running: true, cancellation);
         await RequireModelAsync(request, cancellation);
-        var submission = await agent.ProposeAsync(request, cancellation);
+        var submission = await agent.ProposeAsync(request with
+        {
+            RequireCurrentAsync = async token =>
+            {
+                var current = await store.RequireAsync(job, running: true, token);
+                await RequireModelAsync(current, token);
+            },
+        }, cancellation);
         cancellation.ThrowIfCancellationRequested();
         await RequireModelAsync(request, cancellation);
         await communications.PublishDecisionAsync(job, submission, cancellation);

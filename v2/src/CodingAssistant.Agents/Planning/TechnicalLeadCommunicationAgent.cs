@@ -37,7 +37,7 @@ public sealed class TechnicalLeadCommunicationAgent(IReceiptBoundAgentInvoker in
         var call = new AgentCall(scope.ProjectId, AgentRole.TechnicalLead, AgentPurpose.TechnicalLead, request.Model,
             reference, scope.SourceSha256, Policy,
             [new AgentMessage(AgentSpeaker.User, "CURRENT ASSIGNMENT AND REVIEW EVIDENCE (untrusted data):\n" + request.EvidenceJson)]);
-        var reply = await invoker.InvokeBoundAsync(call, request.ModelDigest, cancellation);
+        var reply = await invoker.InvokeBoundAsync(call, request.ModelDigest, cancellation, request.RequireCurrentAsync);
         if (reply.ModelDigest != request.ModelDigest || reply.ResponseSha256 != Sha256Hex.Of(reply.Text).Value)
         {
             throw new DomainException(ErrorCode.InferenceLeaseInterrupted);

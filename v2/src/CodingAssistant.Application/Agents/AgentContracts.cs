@@ -122,7 +122,8 @@ public sealed record AcceptedAgentReply(string Text, string LeaseId, string Mode
 /// <summary>Host-only invocation requiring pinned provider identity and returning the exact durable lease.</summary>
 public interface IReceiptBoundAgentInvoker
 {
-    Task<AcceptedAgentReply> InvokeBoundAsync(AgentCall call, string expectedModelDigest, CancellationToken cancellation);
+    Task<AcceptedAgentReply> InvokeBoundAsync(AgentCall call, string expectedModelDigest, CancellationToken cancellation,
+        Func<CancellationToken, Task>? requireCurrent = null);
 }
 
 /// <summary>Everything the Product Owner receives for one interview turn or specification draft.</summary>

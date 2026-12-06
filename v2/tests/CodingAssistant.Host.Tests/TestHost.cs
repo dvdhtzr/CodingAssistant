@@ -225,6 +225,11 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
 
     private int _questions;
     private int _engineerCalls;
+    private int _decisionCalls;
+
+    public int DecisionCalls => Volatile.Read(ref _decisionCalls);
+    public ReplyGate? DecisionGate { get; set; }
+    public string DecisionReply { get; set; } = """{"toAgent":"LeadSoftwareEngineer","kind":"ReviewRequested","summary":"Inspect the saved source independently."}""";
 
     /// <summary>Holds a Software Engineer answer in flight: the call signals <see cref="Entered"/> and waits for <see cref="Release"/>.</summary>
     public sealed class ReplyGate
@@ -377,15 +382,27 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
     /// <summary>Answers a recheck (its instructions ask for verdicts) with <see cref="LeadRecheckReply"/>, and any other Lead call with <see cref="LeadReply"/>.</summary>
     private sealed class TechnicalLeadRouted(ScriptedChat owner) : IChatClient
     {
-        public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
+        public async Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
             CancellationToken cancellationToken = default)
         {
             var instructions = options?.Instructions ?? "";
             owner.SystemPrompts.Enqueue(instructions);
+            if (instructions.Contains("Coordinate the exact assigned work as Technical Lead.", StringComparison.Ordinal))
+            {
+                Interlocked.Increment(ref owner._decisionCalls);
+                if (owner.DecisionGate is { } gate)
+                {
+                    gate.Entered.TrySetResult();
+                    await gate.Release.Task;
+                }
+
+                return new ChatResponse(new ChatMessage(ChatRole.Assistant, owner.DecisionReply));
+            }
+
             var reorganization = instructions.Contains("operational work plan", StringComparison.Ordinal)
                 ? owner.TechnicalLeadReorganizationReply
                 : null;
-            return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, reorganization ?? owner.PlanReply)));
+            return new ChatResponse(new ChatMessage(ChatRole.Assistant, reorganization ?? owner.PlanReply));
         }
 
         public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages,

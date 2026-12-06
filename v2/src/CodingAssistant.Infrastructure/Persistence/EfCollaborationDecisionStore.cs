@@ -135,8 +135,14 @@ internal sealed class EfCollaborationDecisionStore(IDbContextFactory<AppDbContex
             if (message is not null)
             {
                 var receipt = message.Receipt();
+                var reference = CommunicationSubmission.ReferenceFor(sessionId, binding.SessionRevision, binding.Context);
                 if (receipt.Proposal.Context != binding.Context || receipt.SessionId != sessionId ||
-                    receipt.SessionRevision != binding.SessionRevision)
+                    receipt.SessionRevision != binding.SessionRevision ||
+                    !await db.InferenceLeases.AnyAsync(lease => lease.ProjectId == project && lease.Id == message.LeaseId &&
+                        lease.Role == AgentRole.TechnicalLead && lease.ReferenceId == reference &&
+                        lease.Model == binding.Model && lease.ModelDigest == binding.ModelDigest &&
+                        lease.SourceSha256 == binding.Context.SourceSha256 && lease.ResponseSha256 != null &&
+                        lease.State == InferenceLeaseState.ResponseAccepted && lease.StartedUtc >= entry.Job.CreatedUtc, cancellation))
                 {
                     throw new DomainException(ErrorCode.SourceChanged);
                 }

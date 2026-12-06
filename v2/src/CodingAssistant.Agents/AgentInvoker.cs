@@ -22,16 +22,18 @@ public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients,
     public async Task<string> InvokeAsync(AgentCall call, CancellationToken cancellation) =>
         (await InvokeCoreAsync(call, null, cancellation)).Text;
 
-    public async Task<AcceptedAgentReply> InvokeBoundAsync(AgentCall call, string expectedModelDigest, CancellationToken cancellation)
+    public async Task<AcceptedAgentReply> InvokeBoundAsync(AgentCall call, string expectedModelDigest, CancellationToken cancellation,
+        Func<CancellationToken, Task>? requireCurrent = null)
     {
         _ = Domain.Primitives.Sha256Hex.Parse(expectedModelDigest);
-        var result = await InvokeCoreAsync(call, expectedModelDigest, cancellation);
+        var result = await InvokeCoreAsync(call, expectedModelDigest, cancellation, requireCurrent);
         return new(result.Text, result.LeaseId, result.ModelDigest!, result.ResponseSha256!);
     }
 
     private sealed record InvocationResult(string Text, string LeaseId, string? ModelDigest, string? ResponseSha256);
 
-    private async Task<InvocationResult> InvokeCoreAsync(AgentCall call, string? expectedModelDigest, CancellationToken cancellation)
+    private async Task<InvocationResult> InvokeCoreAsync(AgentCall call, string? expectedModelDigest, CancellationToken cancellation,
+        Func<CancellationToken, Task>? requireCurrent = null)
     {
         AgentCapabilities.Require(call.Role, AgentCapability.SendMessage);
         await using var session = await gate.BeginAsync(
@@ -106,6 +108,12 @@ public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients,
             throw new DomainException(ErrorCode.LocalModelUnavailable);
         }
 
+        if (requireCurrent is not null)
+        {
+            await requireCurrent(cancellation);
+        }
+
+        cancellation.ThrowIfCancellationRequested();
         var reply = await agent.RunAsync(messages, cancellationToken: cancellation);
         if (string.IsNullOrWhiteSpace(reply.Text))
         {
