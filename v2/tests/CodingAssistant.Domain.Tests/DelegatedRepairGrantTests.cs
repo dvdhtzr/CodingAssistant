@@ -1,0 +1,121 @@
+using System.Text.Json;
+using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Collaboration;
+using CodingAssistant.Domain.Delegation;
+using CodingAssistant.Domain.Engineering;
+using CodingAssistant.Domain.Jobs;
+using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Domain.Review;
+using CodingAssistant.Tests.Shared;
+
+namespace CodingAssistant.Domain.Tests;
+
+public sealed class DelegatedRepairGrantTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 6, 12, 0, 0, TimeSpan.Zero);
+
+    private static (EngineeringRunState Source, CollaborationSession Session, DelegationState Policy) Ready(bool repair = true)
+    {
+        var planning = PlanningScenario.WithApprovedPlan(Now);
+        var run = EngineeringRunState.Admit(planning, PlanningScenario.Model, Now);
+        run.StartTask("notes-page", Now);
+        run.CompleteTask("notes-page", new("Create the approved notes page.",
+            [new("index.html", "Browser entry point", "<!doctype html><p>old</p>")], []), Now);
+        run.StartTask("note-storage", Now);
+        run.CompleteTask("note-storage", new("Create the approved notes storage.",
+            [new("app.js", "Storage logic", "let x = 1;")], []), Now);
+        run.Finish(true, null, Now);
+        var policy = new DelegationState(planning, []);
+        var operations = new List<string> { "SendMessage", "ScheduleWork", "ReviewCode", "ReviewAcceptance" };
+        if (repair)
+        {
+            operations.AddRange(["RequestRepair", "WriteSource"]);
+        }
+
+        var revision = policy.Propose(0, run.Run.PlanSha256, operations, Now);
+        policy.Approve(revision.Revision, revision.PolicySha256, "APPROVE " + revision.PolicySha256, Now);
+        var binding = CollaborationBinding.Capture(run, Sha256Hex.Of("fixture lineage").Value, true, policy);
+        return (run, CollaborationSession.Admit(HexId.New(), binding, binding.Digest(), "START " + binding.Digest(), Now), policy);
+    }
+
+    private static RepairProposal Proposal(EngineeringRunState source, CollaborationSession session, bool classify)
+    {
+        var binding = new LeadReviewBinding(source.Run.Id, source.Run.PlanSha256, source.Run.SpecificationSha256,
+            source.Run.ArchitectureSha256, source.SourceFingerprint(), session.LineageSha256, PlanningScenario.Model,
+            Sha256Hex.Of("fixture reviewer").Value);
+        var job = Job.Create("review.lead", source.Run.ProjectId, JsonSerializer.Serialize(binding), Sha256Hex.Parse(binding.Digest()), 1, Now);
+        var review = LeadReviewRun.Admit(job, binding, Now);
+        var reports = source.Sources.Select(file => new LeadReviewFile(file.Path, file.Sha256, HexId.New(),
+            Sha256Hex.Of(file.Path).Value, file.Path == "index.html"
+                ? new LeadFileAssessment("ChangesRequested", "Static review reports a concern.", [
+                    new LeadFinding("Major", "Correctness", file.Path, 1, "<p>old</p>", "The notes output is incorrect.",
+                        "Replace the stale output.", "Inspect the resulting page."),
+                ])
+                : new LeadFileAssessment("Approved", "No static concern was identified.", []))).ToArray();
+        review.Complete(reports, source.Sources, Now);
+        var occurrences = EngineeringIssueProjection.Lead(review.Id.Value, reports, true, true);
+        var proposal = RepairProposal.Create(source.Run.ProjectId, review, AgentRole.LeadSoftwareEngineer, source, occurrences, Now);
+        if (classify)
+        {
+            proposal.Classify(proposal.SnapshotSha256, 0, "index.html", 0, "ImplementationDefect",
+                "Grounded implementation defect.", Now);
+        }
+
+        return proposal;
+    }
+
+    private static CommunicationReceipt Request(CollaborationSession session, string kind = "RepairRequested")
+    {
+        var scope = new CommunicationContext(session.ProjectId, session.RunId, "notes-page", 1, AgentRole.TechnicalLead,
+            session.PlanSha256, session.SourceSha256, session.PolicyRevision, session.PolicySha256, HexId.New());
+        return new CommunicationReceipt(1, AgentCommunication.Validate(scope,
+            new CommunicationDraft("SoftwareEngineer", kind, "Repair only the owner-approved paths.")),
+            0, session.Id, session.Revision, HexId.New(), Now);
+    }
+
+    [Fact]
+    public void Grant_is_exact_parent_one_cycle_and_requires_grounded_classified_scope()
+    {
+        var (source, session, policy) = Ready();
+        var grant = DelegatedRepairGrantBinding.Preview(HexId.New(), session, session.Binding(), policy, source, ["index.html"]);
+        var hash = grant.Digest();
+        Assert.Equal(1, grant.MaxCycles);
+        grant.RequireApproval(hash, "AUTHORIZE REPAIR " + hash);
+        Assert.Throws<DomainException>(() => grant.RequireApproval(hash, "START " + hash));
+        var proposal = Proposal(source, session, classify: true);
+        var decision = Request(session);
+        Assert.True(Sha256Hex.IsValid(grant.RequireAdmission(hash, 0, session, session.Binding(), policy, source,
+            decision, proposal, ["index.html"])));
+        Assert.Throws<DomainException>(() => grant.RequireAdmission(hash, 1, session, session.Binding(), policy, source,
+            decision, proposal, ["index.html"]));
+        Assert.Throws<DomainException>(() => grant.RequireAdmission(hash, 0, session, session.Binding(), policy, source,
+            decision, proposal, ["app.js"]));
+        Assert.Throws<DomainException>(() => grant.RequireAdmission(hash, 0, session, session.Binding(), policy, source,
+            Request(session, "Recommendation"), proposal, ["index.html"]));
+        Assert.Throws<DomainException>(() => grant.RequireAdmission(hash, 0, session, session.Binding(), policy, source,
+            decision, Proposal(source, session, classify: false), ["index.html"]));
+    }
+
+    [Fact]
+    public void Review_only_delegation_cannot_preview_repair_grant()
+    {
+        var (source, session, policy) = Ready(repair: false);
+        Assert.Equal(ErrorCode.DelegationNotAuthorized, Assert.Throws<DomainException>(() =>
+            DelegatedRepairGrantBinding.Preview(HexId.New(), session, session.Binding(), policy, source, ["index.html"])).Error);
+    }
+
+    [Fact]
+    public void Revocation_and_path_expansion_refuse_repair_authority()
+    {
+        var (source, session, policy) = Ready();
+        Assert.Throws<DomainException>(() =>
+            DelegatedRepairGrantBinding.Preview(HexId.New(), session, session.Binding(), policy, source, ["new.js"]));
+        Assert.Throws<DomainException>(() =>
+            DelegatedRepairGrantBinding.Preview(HexId.New(), session, session.Binding(), policy, source, ["INDEX.html"]));
+        var grant = DelegatedRepairGrantBinding.Preview(HexId.New(), session, session.Binding(), policy, source, ["index.html"]);
+        var proposal = Proposal(source, session, classify: true);
+        policy.Revoke(session.PolicyRevision, session.PolicySha256, "REVOKE " + session.PolicySha256);
+        Assert.Throws<DomainException>(() => grant.RequireAdmission(grant.Digest(), 0, session, session.Binding(), policy, source,
+            Request(session), proposal, ["index.html"]));
+    }
+}

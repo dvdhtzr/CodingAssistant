@@ -18,8 +18,9 @@ public sealed record CollaborationPreview(CollaborationBinding Binding, string B
 public sealed record CollaborationView(string Id, int Revision, string State, CollaborationBinding Binding, string BindingSha256,
     bool Current, DateTimeOffset CreatedUtc, DateTimeOffset UpdatedUtc)
 {
-    public bool DispatchEnabled => false;
-    // Explicit owner-triggered Technical Lead decision jobs are available; downstream automatic dispatch is not.
+    // Only a current session can dispatch a review after an accepted structured Technical Lead decision.
+    public bool DispatchEnabled => Current;
+    // Session creation itself never invokes an agent.
     public bool DecisionJobsSupported => true;
     public bool IndependentReviewDispatchSupported => true;
     public bool RepairAuthorized => false;

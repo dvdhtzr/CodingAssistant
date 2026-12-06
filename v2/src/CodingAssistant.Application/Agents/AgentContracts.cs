@@ -50,6 +50,7 @@ public sealed record AgentCall(
     IReadOnlyList<AgentMessage> Messages)
 {
     /// <summary>Host-owned guard for delegated review calls; never included in provider messages.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
     public Func<CancellationToken, Task>? RequireCurrentAsync { get; init; }
 
     /// <summary>Optional exact provider digest for delegated work.</summary>
