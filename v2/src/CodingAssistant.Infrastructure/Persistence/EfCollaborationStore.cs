@@ -80,6 +80,7 @@ internal sealed class EfCollaborationStore(IDbContextFactory<AppDbContext> conte
             if (session.Revision != revision)
             {
                 Record(context, session, "CollaborationStopped", ActivityActor.HumanOwner);
+                await LineageCoordinationEpochStore.InterruptChildAsync(context, project, null, session.Id, clock.GetUtcNow(), cancellation);
                 await SaveAsync(context, cancellation);
             }
 
