@@ -212,6 +212,105 @@ public sealed partial class QualifiedInitialEngineerTests
             },
         };
 
+    [Fact]
+    public async Task Paired_combined_mode_workloads_measure_observation_overhead()
+    {
+        if (Environment.GetEnvironmentVariable("CA_AO3_PAIRED") != "1")
+        {
+            Assert.Skip("Explicit owner-local AO3 paired model-free qualification only.");
+            return;
+        }
+
+        Assert.True(OperatingSystem.IsWindows());
+        var report = Environment.GetEnvironmentVariable("CA_AO3_PAIRED_REPORT") ??
+            throw new InvalidOperationException("Missing AO3 paired report path.");
+        var off = new List<double>();
+        var on = new List<double>();
+        var counts = new List<int>();
+        string? fingerprint = null;
+        int? expectedCount = null;
+
+        async Task<double> Measure(bool enabled, bool record)
+        {
+            using var transport = new FixtureTransport(true, Answer(ScriptedChat.Implementation),
+                NativeTool, Answer("private-canary invalid response"), Answer(ScriptedChat.AppReply));
+            using var host = FixtureHost(true, true, enabled, transport);
+            host.Chat.PlanReply = ScriptedChat.TwoTaskPlan;
+            long started = 0;
+            var (project, runId) = await RunAsync(host, _ =>
+            {
+                started = System.Diagnostics.Stopwatch.GetTimestamp();
+                return Task.CompletedTask;
+            });
+            var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            await using var db = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token);
+            var run = await db.EngineeringRuns.AsNoTracking().SingleAsync(r => r.Id == runId, Token);
+            Assert.Equal(EngineeringRunStatus.Generated, run.Status);
+            Assert.Equal("SourceOnlyGenerated", run.Phase);
+            Assert.Equal(4, transport.Bodies.Count);
+            Assert.Equal(0, host.Chat.EngineerCalls);
+            var writes = await db.EngineeringSourceWrites.AsNoTracking().Where(w => w.RunId == runId)
+                .OrderBy(w => w.Sequence).ToListAsync(Token);
+            Assert.Equal(2, writes.Count);
+            Assert.Equal(2, await db.EngineeringSourceProvenance.CountAsync(p => p.RunId == runId, Token));
+            fingerprint ??= writes[^1].AfterSourceSha256;
+            Assert.Equal(fingerprint, writes[^1].AfterSourceSha256);
+            var observed = await db.ActivityEvents.AsNoTracking().CountAsync(e =>
+                e.ProjectId == project && e.Kind == "ObservatoryInvocationObserved", Token);
+            if (enabled)
+            {
+                Assert.True(observed > 0);
+                expectedCount ??= observed;
+                Assert.Equal(expectedCount.Value, observed);
+                if (record)
+                {
+                    counts.Add(observed);
+                }
+            }
+            else
+            {
+                Assert.Equal(0, observed);
+            }
+
+            Assert.Equal(0, await db.ObservatoryCaptures.CountAsync(c => c.ProjectId == project, Token));
+            return elapsed;
+        }
+
+        _ = await Measure(false, false);
+        _ = await Measure(true, false);
+        for (var i = 0; i < 5; i++)
+        {
+            foreach (var enabled in i % 2 == 0 ? new[] { false, true } : new[] { true, false })
+            {
+                (enabled ? on : off).Add(await Measure(enabled, true));
+            }
+        }
+
+        var offMedian = off.Order().ElementAt(2);
+        var onMedian = on.Order().ElementAt(2);
+        var allowed = Math.Max(100, offMedian * .05);
+        var added = onMedian - offMedian;
+        var passed = added <= allowed;
+        await File.WriteAllTextAsync(report, JsonSerializer.Serialize(new
+        {
+            passed,
+            classification = "AO3_MODEL_FREE_COMBINED_PAIRED_OPERATIONAL",
+            pairs = 5,
+            roundsPerRun = 4,
+            setupExcluded = true,
+            browserConnected = false,
+            equivalentSourceFingerprint = true,
+            offSamplesMs = off,
+            onSamplesMs = on,
+            offMedianMs = offMedian,
+            onMedianMs = onMedian,
+            addedMs = added,
+            allowedMs = allowed,
+            observationCounts = counts,
+        }, new JsonSerializerOptions { WriteIndented = true }), Token);
+        Assert.True(passed, "AO3 combined-mode observation exceeded the unchanged median overhead budget.");
+    }
+
     private static async Task<(ProjectId Project, string RunId)> RunAsync(TestHost host,
         Func<ProjectId, Task>? beforeStart = null)
     {
