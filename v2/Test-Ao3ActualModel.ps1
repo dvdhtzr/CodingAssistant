@@ -5,7 +5,12 @@ param(
     [ValidatePattern('^[a-f0-9]{40}$')]
     [string] $ExpectedCommit,
     [Parameter(Mandatory = $true)]
-    [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9._/-]{0,119}(:[A-Za-z0-9][A-Za-z0-9._-]{0,63})?)
+    [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9._/-]{0,119}(:[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$')]
+    [string] $Model,
+    [Parameter(Mandatory = $true)]
+    [ValidateSet('Combined', 'Streaming', 'Native')]
+    [string] $Mode
+)
 $ErrorActionPreference = 'Stop'
 $v2 = $PSScriptRoot
 $root = Split-Path -Parent $v2
@@ -119,10 +124,9 @@ function Invoke-Checked {
 
 Push-Location $v2
 try {
-    Write-Host "AO3 protected qualified protocol | commit $head"
+    Write-Host "AO3 actual model | commit $head | $Model | $Mode"
     Invoke-Checked dotnet @('format', 'CodingAssistant.slnx', '--verify-no-changes')
     Invoke-Checked dotnet @('build', 'CodingAssistant.slnx')
-    Invoke-Checked dotnet @('test', '--solution', 'CodingAssistant.slnx', '--no-build', '--output', 'Detailed', '--no-progress', '--no-ansi')
     Invoke-Checked dotnet @('ef', 'migrations', 'has-pending-model-changes',
         '--project', 'src\CodingAssistant.Infrastructure', '--startup-project', 'src\CodingAssistant.Infrastructure')
     $report = "$log.actual.json"

@@ -111,7 +111,7 @@ public sealed class QualifiedActualModelTests
             client.DefaultRequestHeaders.Add("X-CodingAssistant-Client", "observatory-recording");
             var status = await client.GetFromJsonAsync<JsonElement>("/api/status", token);
             Assert.False(status.GetProperty("executionEnabled").GetBoolean());
-            var created = await client.PostAsJsonAsync("/api/projects", new
+            using var created = await client.PostAsJsonAsync("/api/projects", new
             {
                 requestId = HexId.New(),
                 title = "AO3 disposable notes fixture",
