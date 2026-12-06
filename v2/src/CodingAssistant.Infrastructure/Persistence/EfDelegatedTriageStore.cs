@@ -171,6 +171,13 @@ internal sealed class EfDelegatedTriageStore(IDbContextFactory<AppDbContext> con
         var job = await db.Jobs.SingleOrDefaultAsync(j => j.Id == jobId && j.ProjectId == proposal.ProjectId &&
             j.Kind == DelegatedTriageService.JobKind, cancellation) ?? throw new DomainException(ErrorCode.SourceChanged);
         var binding = Read(job, proposal.ProjectId);
+        var session = await EfCollaborationStore.FindAsync(db, proposal.ProjectId, receipt.Binding.SessionId, cancellation);
+        if (session.Binding() != receipt.Binding.Source || session.BindingSha256 != receipt.Binding.SessionBindingSha256 ||
+            session.Revision < receipt.Binding.SessionRevision)
+        {
+            throw new DomainException(ErrorCode.SourceChanged);
+        }
+
         // A committed decision survives a crash before the runner records Succeeded. It is not re-executed.
         if (job.Attempt != 1 || binding.Binding != receipt.Binding || binding.Model != receipt.Model ||
             binding.ModelDigest != receipt.ModelDigest ||

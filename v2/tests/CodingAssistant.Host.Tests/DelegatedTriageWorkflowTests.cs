@@ -83,8 +83,8 @@ public sealed partial class VerificationScopeTests
         Assert.NotEqual(before.BindingSha256, after.BindingSha256);
         Assert.Equal(after.Plan.Digest(), after.BindingSha256);
         Assert.Equal(["index.html"], after.Plan.RepairCandidatePaths);
-        var repair = Assert.Single(after.Plan.Actions.Where(a => a.Kind == "ScopedRepair"));
-        var recheck = Assert.Single(after.Plan.Actions.Where(a => a.Kind == "IndependentRecheck"));
+        var repair = Assert.Single(after.Plan.Actions, a => a.Kind == "ScopedRepair");
+        var recheck = Assert.Single(after.Plan.Actions, a => a.Kind == "IndependentRecheck");
         Assert.Equal([repair.Id], recheck.DependsOn);
         Assert.Equal(receipt.RootCauseHypothesis, repair.RootCauseHypothesis);
         Assert.False(after.Plan.ApprovedPlanChanged);

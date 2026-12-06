@@ -51,11 +51,26 @@ public sealed partial class VerificationScopeTests
     }
 
     private async Task<(CollaborationView Session, DelegatedRepairGrantView Grant, DelegatedRepairRequest Request)>
-        PrepareDelegatedRepairAsync(ProjectId project, string run, HttpClient client)
+        PrepareDelegatedRepairAsync(ProjectId project, string run, HttpClient client, bool delegatedTriage = false)
     {
         var session = await StartCollaborationAsync(client, project, run, repair: true);
         var grant = await ApproveGrantAsync(project, session, client);
-        var classified = await ClassifiedProposalAsync(project, run, client);
+        RepairProposalView classified;
+        if (delegatedTriage)
+        {
+            var review = await LeadWithFindingAsync(project, run, client);
+            var proposal = await ProposeRepairAsync(project, client, new CreateRepairProposalRequest(null, review.Id));
+            var triage = await PostTriageAsync(client, TriageUrl(project, session),
+                new StartDelegatedTriageRequest(HexId.New(), session.Revision, session.BindingSha256, proposal.Id,
+                    proposal.ProposalSha256, proposal.TriageSha256, proposal.Revision, "index.html", 0));
+            Assert.Equal(JobState.Succeeded, (await WaitTriageAsync(triage)).State);
+            classified = (await client.GetFromJsonAsync<RepairProposalView>(ProposalUrl(project) + "/" + proposal.Id + "/triage", Token))!;
+            Assert.NotNull(Assert.Single(classified.Decisions).Delegated);
+        }
+        else
+        {
+            classified = await ClassifiedProposalAsync(project, run, client);
+        }
         var source = await ReadSourceAsync(project, run);
         var task = source.State.Sources.Single(f => f.Path == "index.html").LastWorkItemId;
         var factory = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
@@ -106,12 +121,14 @@ public sealed partial class VerificationScopeTests
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
     }
 
-    [Fact]
-    public async Task Delegated_repair_consumes_grant_once_and_commits_exact_child_without_manual_owner_flag()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Delegated_repair_consumes_grant_once_and_commits_exact_child_without_manual_owner_flag(bool delegatedTriage)
     {
         var (project, run, _) = await SeedAsync();
         using var client = host.CreateAuthenticatedClient();
-        var (session, grant, request) = await PrepareDelegatedRepairAsync(project, run, client);
+        var (session, grant, request) = await PrepareDelegatedRepairAsync(project, run, client, delegatedTriage);
         var before = await ReadSourceAsync(project, run);
         var original = host.Chat.EngineerReply;
         try

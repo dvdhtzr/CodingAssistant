@@ -14,6 +14,35 @@ internal static class DelegatedTriageEvidence
     internal sealed record Captured(DelegatedTriageBinding Binding, RepairProposal Proposal, EngineeringRunState Source,
         string EvidenceJson);
 
+    internal sealed record DecisionPlan(string ProposalId, string TriageSha256, string PlanDigest,
+        int ActionCount, IReadOnlyList<string> CandidatePaths, IReadOnlyList<RemediationAction> Actions);
+
+    internal static async Task<IReadOnlyList<DecisionPlan>> ForDecisionAsync(AppDbContext db, CollaborationSession session,
+        EngineeringRunState source, string workItemId, IReadOnlyList<string> currentReviewIds, CancellationToken cancellation)
+    {
+        var plans = new List<DecisionPlan>();
+        foreach (var id in currentReviewIds)
+        {
+            var reviewId = JobId.Parse(id);
+            var proposal = await db.RepairProposals.SingleOrDefaultAsync(p => p.ProjectId == session.ProjectId &&
+                p.ReviewId == reviewId, cancellation);
+            if (proposal is null || !proposal.Decisions().Any(d => d.Delegated is not null))
+            {
+                continue;
+            }
+
+            await EfRepairProposalStore.RequireCurrentProposalAsync(db, proposal, cancellation);
+            var plan = AdaptiveRemediationPlan.Build(session, session.Binding(), source, proposal);
+            var actions = plan.Actions.Where(a => a.WorkItemId == workItemId).ToArray();
+            var candidates = plan.RepairCandidatePaths.Where(path => source.Sources.Any(f =>
+                f.Path == path && f.LastWorkItemId == workItemId)).ToArray();
+            plans.Add(new(proposal.Id, proposal.TriageSha256, plan.Digest(), actions.Length, candidates,
+                actions.Take(4).ToArray()));
+        }
+
+        return plans;
+    }
+
     internal static async Task<Captured> CaptureAsync(AppDbContext db, CollaborationSession session, string requestId,
         string proposalId, string path, int index, CancellationToken cancellation)
     {

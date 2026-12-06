@@ -49,6 +49,31 @@ public sealed partial class DelegatedRepairGrantTests
     }
 
     [Fact]
+    public void Delegated_triage_receipt_is_append_only_and_adaptive_readback_remains_advisory()
+    {
+        var (source, session, policy) = Ready();
+        var proposal = Proposal(source, session, classify: false);
+        var before = AdaptiveRemediationPlan.Build(session, session.Binding(), source, proposal);
+        Assert.Empty(before.RepairCandidatePaths);
+        var binding = DelegatedTriageBinding.Capture(HexId.New(), session, session.Binding(), policy, source,
+            proposal, "index.html", 0);
+        const string raw = """{"classification":"NeedsVerification","rationale":"Inspect the exact static evidence.","rootCauseHypothesis":"The apparent defect may be a false positive."}""";
+        var classified = DelegatedTriageReply.Parse(binding, proposal, source, raw);
+        var receipt = DelegatedTriageReceipt.Create(classified, HexId.New(), HexId.New(), "qwen2.5-coder:14b",
+            Sha256Hex.Of("model").Value, Sha256Hex.Of(raw).Value);
+        proposal.ClassifyDelegated(classified, receipt, Now);
+        Assert.Equal(receipt, Assert.Single(proposal.Decisions()).Delegated);
+        Assert.Throws<DomainException>(() => proposal.ClassifyDelegated(classified, receipt, Now));
+        var plan = AdaptiveRemediationPlan.Build(session, session.Binding(), source, proposal);
+        Assert.NotEqual(before.Digest(), plan.Digest());
+        Assert.Equal("InvestigateEvidence", Assert.Single(plan.Actions).Kind);
+        Assert.Empty(plan.RepairCandidatePaths);
+        Assert.False(plan.ApprovedPlanChanged);
+        Assert.False(plan.SourceWriteAuthorized);
+        Assert.False(plan.Verified);
+    }
+
+    [Fact]
     public void Delegated_triage_refuses_changed_revision_and_stopped_session()
     {
         var (source, session, policy) = Ready();
