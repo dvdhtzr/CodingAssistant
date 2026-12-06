@@ -28,6 +28,10 @@ internal sealed partial class EfRepairCycleStore
         var latestReview = await EfLeadReviewStore.ForRole(db, grant.ProjectId, reviewer)
             .OrderByDescending(r => r.CreatedUtc).ThenByDescending(r => r.Id).FirstOrDefaultAsync(cancellation);
         if (latestReview?.Id != pinned.Review.Id || receipt.CreatedUtc < pinned.Review.UpdatedUtc ||
+            !await db.Jobs.AnyAsync(j => j.Id == pinned.Review.Id && j.ProjectId == grant.ProjectId &&
+                j.Kind == SourceReviewRoles.JobKind(reviewer) && j.State == JobState.Succeeded, cancellation) ||
+            !await db.Jobs.AnyAsync(j => j.Id == decisionId && j.ProjectId == grant.ProjectId &&
+                j.State == JobState.Succeeded, cancellation) ||
             paths.Any(path => !pinned.Source.State.Sources.Any(f => f.Path == path &&
                 f.LastWorkItemId == decision.Context.WorkItemId)))
         {

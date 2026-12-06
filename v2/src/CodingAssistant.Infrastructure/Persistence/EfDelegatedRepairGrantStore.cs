@@ -39,6 +39,12 @@ internal sealed class EfDelegatedRepairGrantStore(IDbContextFactory<AppDbContext
                 return View(existing, existing.ConsumedJobId is null && existing.RevokedUtc is null);
             }
 
+            if (await db.DelegatedRepairAuthorizations.CountAsync(g => g.ProjectId == project &&
+                g.SessionId == sessionId, cancellation) >= CollaborationDecisionService.MaxDecisionsPerSession)
+            {
+                throw new DomainException(ErrorCode.ProjectSizeLimit);
+            }
+
             if (await db.DelegatedRepairAuthorizations.AnyAsync(g => g.SessionId == sessionId &&
                 g.SessionRevision == binding.SessionRevision, cancellation))
             {

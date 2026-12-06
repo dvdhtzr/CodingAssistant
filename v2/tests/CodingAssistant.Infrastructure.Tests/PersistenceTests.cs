@@ -214,6 +214,11 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
                 var session = CollaborationSession.Admit(HexId.New(), collaborationBinding, collaborationHash,
                     "START " + collaborationHash, now);
                 context.CollaborationSessions.Add(session);
+                var grantBinding = new DelegatedRepairGrantBinding(HexId.New(), session.Id, session.Revision,
+                    session.BindingSha256, collaborationBinding, ["index.html"]);
+                var grantHash = grantBinding.Digest();
+                context.DelegatedRepairAuthorizations.Add(DelegatedRepairAuthorization.Approve(grantBinding, grantHash,
+                    "AUTHORIZE REPAIR " + grantHash, now));
                 var communication = new CommunicationContext(project.Id, run.Run.Id, run.Tasks[0].WorkItemId, 1,
                     AgentRole.SoftwareEngineer, plan.PlanSha256, run.SourceFingerprint(), 1, hash, HexId.New());
                 var submission = new CommunicationSubmission(session.Id, session.Revision, communication, HexId.New(),

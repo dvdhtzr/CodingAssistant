@@ -60,7 +60,14 @@ internal sealed partial class EfRepairCycleStore(IDbContextFactory<AppDbContext>
                 throw new DomainException(ErrorCode.ApprovalMismatch);
             }
 
-            var paths = request.Paths!.OrderBy(p => p, StringComparer.Ordinal).ToArray();
+            if (request.Paths is not { Count: >= 1 and <= RepairCycleService.MaxRepairFiles } requestedPaths ||
+                requestedPaths.Distinct(StringComparer.Ordinal).Count() != requestedPaths.Count ||
+                requestedPaths.Any(path => !SourceRules.IsSafePath(path)))
+            {
+                throw new DomainException(ErrorCode.InvalidInput);
+            }
+
+            var paths = requestedPaths.OrderBy(p => p, StringComparer.Ordinal).ToArray();
             var strategy = request.Strategy ?? RepairStrategies.Primary;
             var latest = await LatestRunIdAsync(context, project, cancellation);
 
@@ -427,6 +434,11 @@ internal sealed partial class EfRepairCycleStore(IDbContextFactory<AppDbContext>
     private static async Task<RepairCycleView> ViewAsync(AppDbContext context, ProjectId project, Job job, CancellationToken cancellation)
     {
         var stored = Read(job).Binding;
+        if (stored.Digest() != job.BindingSha256 || stored.ProjectId != project.Value)
+        {
+            throw new DomainException(ErrorCode.SourceChanged);
+        }
+
         var child = await EfEngineeringStore.LoadAsync(context, project, stored.ChildRunId, cancellation);
         var latest = await LatestRunIdAsync(context, project, cancellation);
         var delegatedCurrent = false;
