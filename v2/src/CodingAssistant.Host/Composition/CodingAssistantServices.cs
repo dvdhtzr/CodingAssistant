@@ -39,6 +39,12 @@ public static class CodingAssistantServices
 
     public static IServiceCollection AddCodingAssistant(this IServiceCollection services, CodingAssistantOptions options)
     {
+        // Defense in depth for direct composition callers: G2 qualification/activation is still closed.
+        if (options.InitialEngineerStreamingEnabled || options.InitialEngineerNativeAtlasEnabled)
+        {
+            throw new InvalidOperationException("Initial engineer protocol activation is not yet qualified for production.");
+        }
+
         var ownerToken = new OwnerToken(options.OwnerToken);
         services.AddSingleton(options);
         services.AddSingleton(TimeProvider.System);

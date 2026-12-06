@@ -17,7 +17,8 @@ public sealed record NativeEngineerScope(ProjectId ProjectId, string RunId, JobI
     public void Validate()
     {
         Qualification.Validate();
-        if (Qualification.Model != Model || Qualification.ModelDigest != ModelDigest || !HexId.IsValid(ProjectId.Value) || !HexId.IsValid(RunId) || !HexId.IsValid(JobId.Value) ||
+        if (Qualification.Model != Model || Qualification.ModelDigest != ModelDigest ||
+            !HexId.IsValid(ProjectId.Value) || !HexId.IsValid(RunId) || !HexId.IsValid(JobId.Value) ||
             !ImplementationOutline.IsTaskId(WorkItemId) || !HexId.IsValid(InvocationId) ||
             !ModelName.IsValidLocal(Model) || !Sha256Hex.IsValid(ModelDigest) ||
             PlanRevision < 1 || SpecificationVersion < 1 || !Sha256Hex.IsValid(PlanSha256) ||

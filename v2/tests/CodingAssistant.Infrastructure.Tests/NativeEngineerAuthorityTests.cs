@@ -94,6 +94,96 @@ public sealed class NativeEngineerAuthorityTests(TestDatabase db) : IClassFixtur
         Assert.Equal(legacy.Id, Assert.Single(eligible).LeaseId);
     }
 
+    [Fact]
+    public async Task Qualified_commit_uses_exact_validated_candidate_not_an_alternative_lease_or_changeset()
+    {
+        var scope = await SeedAsync();
+        var native = await LeaseAsync(scope, native: true);
+        var turn = new NativeAtlasTurn(native.Id, 1, 1, "atlas.find_symbols");
+        await Authority.AdmitAtlasAsync(scope, turn, Token);
+        var result = await CandidateAsync(scope);
+        var proof = result.QualifiedCandidate!;
+        var commit = (IQualifiedEngineerCommit)Store;
+        var ledger = new NoGraphLedger();
+        // An incomplete lookup cannot be skipped by even an otherwise exact candidate.
+        await Assert.ThrowsAsync<DomainException>(() => commit.CommitAsync(result, ledger, Now, Token));
+        await Authority.CompleteAtlasAsync(scope, turn, new AtlasInspection(turn.Operation, scope.SourceSha256, 1), Token);
+        var legacy = await LeaseAsync(scope, native: false);
+        await Assert.ThrowsAsync<DomainException>(() => commit.CommitAsync(result with
+        {
+            QualifiedCandidate = proof with { LeaseId = legacy.Id },
+        }, ledger, Now, Token));
+        await Assert.ThrowsAsync<DomainException>(() => commit.CommitAsync(result with
+        {
+            QualifiedCandidate = proof with { LeaseId = native.Id },
+        }, ledger, Now, Token));
+        await Assert.ThrowsAsync<DomainException>(() => commit.CommitAsync(result with
+        {
+            QualifiedCandidate = proof with { Scope = scope with { InvocationId = HexId.New() } },
+        }, ledger, Now, Token));
+        await Assert.ThrowsAsync<DomainException>(() => commit.CommitAsync(result with
+        {
+            Changes = result.Changes with { Summary = "Substituted otherwise valid changeset." },
+        }, ledger, Now, Token));
+        await using (var before = await db.Contexts.CreateDbContextAsync(Token))
+        {
+            Assert.Single(await before.EngineeringSourceWrites.Where(w => w.RunId == scope.RunId).ToListAsync(Token));
+            Assert.Empty(await before.EngineeringSourceProvenance.Where(p => p.RunId == scope.RunId).ToListAsync(Token));
+        }
+
+        await commit.CommitAsync(result, ledger, Now, Token);
+        await Assert.ThrowsAsync<DomainException>(() => commit.CommitAsync(result, ledger, Now, Token));
+        await using var after = await db.Contexts.CreateDbContextAsync(Token);
+        var provenance = await after.EngineeringSourceProvenance.SingleAsync(p => p.RunId == scope.RunId, Token);
+        Assert.Equal(proof.LeaseId, provenance.LeaseId);
+        Assert.Equal(2, await after.EngineeringSourceWrites.CountAsync(w => w.RunId == scope.RunId, Token));
+        Assert.Equal(2, await after.EngineeringRunFiles.CountAsync(f => f.RunId == scope.RunId, Token));
+    }
+
+    [Fact]
+    public async Task Qualified_candidate_cannot_commit_after_job_is_cancelled()
+    {
+        var scope = await SeedAsync();
+        var result = await CandidateAsync(scope);
+        await using (var context = await db.Contexts.CreateDbContextAsync(Token))
+        {
+            var job = await context.Jobs.SingleAsync(j => j.Id == scope.JobId, Token);
+            job.Cancel(Now);
+            await context.SaveChangesAsync(Token);
+        }
+
+        await Assert.ThrowsAsync<DomainException>(() =>
+            ((IQualifiedEngineerCommit)Store).CommitAsync(result, new NoGraphLedger(), Now, Token));
+        await using var check = await db.Contexts.CreateDbContextAsync(Token);
+        Assert.Single(await check.EngineeringSourceWrites.Where(w => w.RunId == scope.RunId).ToListAsync(Token));
+        Assert.Empty(await check.EngineeringSourceProvenance.Where(p => p.RunId == scope.RunId).ToListAsync(Token));
+    }
+
+    private async Task<EngineeringResult> CandidateAsync(NativeEngineerScope scope)
+    {
+        var lease = InferenceLease.Start(scope.ProjectId, AgentRole.SoftwareEngineer, scope.ReferenceId,
+            scope.SourceSha256, scope.Model, Now);
+        var changes = ChangeSetRules.Validate(new EngineeringChangeSet("Adds a browser storage helper.",
+            [new EngineeringFileChange("app.js", "Browser storage helper", "const storage = [];")], []));
+        var response = Sha256Hex.Of("candidate").Value;
+        var proof = new QualifiedEngineerCandidate(scope, lease.Id, 2, response, CanonicalJson.Hash(changes).Value);
+        var details = new ActivityDetails(ActivityActor.SoftwareEngineer, ReferenceType: "OllamaRequest",
+            ReferenceId: lease.Id, SourceSha256: scope.SourceSha256, Model: scope.Model);
+        var store = db.Get<IInferenceLeaseStore>();
+        await store.StartAsync(lease, ActivityEvent.Create(scope.ProjectId, "OllamaRequestStarted", Now, details), Token);
+        lease.Observe(new ResponseObservation(scope.ModelDigest, scope.ModelDigest, response));
+        lease.Finish(InferenceLeaseState.ResponseAccepted, Now);
+        Assert.True(await store.FinishAsync(lease, ActivityEvent.Create(scope.ProjectId, "OllamaResponseAccepted", Now,
+            details with { PayloadJson = proof.CompletionPayload() }), Token));
+        return new EngineeringResult(changes, response) { QualifiedCandidate = proof };
+    }
+
+    private sealed class NoGraphLedger : IAtlasLedger
+    {
+        public AtlasLedgerEntry? Next(string runId, int sequence, string workItemId, IReadOnlyList<EngineeringSourceFile> before,
+            IReadOnlyList<EngineeringSourceFile> after, DateTimeOffset now) => null;
+    }
+
     private async Task<NativeEngineerScope> SeedAsync()
     {
         var project = Project.Create(HexId.New(), "Native", "objective", Now);

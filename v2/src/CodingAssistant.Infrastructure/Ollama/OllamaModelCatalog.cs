@@ -1,9 +1,9 @@
 using System.Net;
 using System.Text.Json;
-using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Engineering;
-using CodingAssistant.Domain.Engineering;
+using CodingAssistant.Application.Inference;
 using CodingAssistant.Domain;
+using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Inference;
 
 namespace CodingAssistant.Infrastructure.Ollama;

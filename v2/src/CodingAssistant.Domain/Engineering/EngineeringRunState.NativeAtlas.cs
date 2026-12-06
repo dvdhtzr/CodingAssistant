@@ -27,6 +27,25 @@ public sealed partial class EngineeringRunState
         }
     }
 
+    /// <summary>A candidate cannot bypass unfinished, foreign or later native calls on the current task.</summary>
+    public void RequireQualifiedCandidate(QualifiedEngineerCandidate candidate)
+    {
+        candidate.Validate();
+        var scope = candidate.Scope;
+        RequireNativeEngineer(scope);
+        var prefix = scope.WorkItemId + ":";
+        var invocation = prefix + scope.InvocationId + ":";
+        var prior = _events.Where(e => e.Kind == NativeAtlasAdmitted &&
+            e.Detail.StartsWith(prefix, StringComparison.Ordinal)).ToArray();
+        if ((!scope.Qualification.NativeAtlas && prior.Length != 0) ||
+            prior.Any(e => !e.Detail.StartsWith(invocation, StringComparison.Ordinal) ||
+                !int.TryParse(e.Detail.Split(':')[2], out var round) || round >= candidate.Round ||
+                _events.Count(completed => completed.Kind == NativeAtlasCompleted && completed.Detail == e.Detail) != 1))
+        {
+            throw new DomainException(ErrorCode.InvalidState);
+        }
+    }
+
     /// <summary>Burn the exact dispatch receipt before a read-only lookup. No replay of an admitted call.</summary>
     public void AdmitNativeAtlas(NativeEngineerScope scope, NativeAtlasTurn turn, DateTimeOffset now)
     {

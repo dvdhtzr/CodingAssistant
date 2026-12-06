@@ -69,6 +69,7 @@ internal sealed class EfEngineeringStore(IDbContextFactory<AppDbContext> context
         }, async (db, state, token) =>
         {
             await EfNativeEngineerAuthority.RequireCurrentJobAsync(db, state, scope, token);
+            state.RequireQualifiedCandidate(candidate);
             if (!await EfInferenceLeaseStore.AcceptedQualifiedCandidateAsync(db, candidate, token))
             {
                 throw new DomainException(ErrorCode.InvalidState);
