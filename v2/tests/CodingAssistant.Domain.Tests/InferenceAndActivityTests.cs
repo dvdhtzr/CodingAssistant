@@ -90,7 +90,7 @@ public sealed class ActivityCatalogTests
     [Fact]
     public void Catalog_carries_the_v1_kinds_and_the_job_kinds()
     {
-        Assert.Equal(90, ActivityCatalog.All.Count);
+        Assert.Equal(93, ActivityCatalog.All.Count);
         Assert.Equal(ActivityCategory.System, ActivityCatalog.CategoryOf("ObservatoryRecordingPolicyChanged"));
         Assert.Equal(ActivityCategory.System, ActivityCatalog.CategoryOf("ObservatoryProtectedReadAdmitted"));
         Assert.Equal(ActivityCategory.Diagnostics, ActivityCatalog.CategoryOf("ObservatoryInvocationObserved"));
@@ -102,6 +102,17 @@ public sealed class ActivityCatalogTests
         Assert.Equal(ActivityCategory.Engineering, ActivityCatalog.CategoryOf("OllamaRequestStarted"));
         Assert.Equal("Waiting for local inference capacity", ActivityCatalog.LabelOf("OllamaRequestQueued"));
         Assert.All(Enum.GetValues<Jobs.JobState>(), state => Assert.True(ActivityCatalog.IsKnown("Job" + state)));
+    }
+
+    [Theory]
+    [InlineData("EngineerNativeAtlasAdmitted", "Native read-only Atlas call admitted; result pending")]
+    [InlineData("EngineerNativeAtlasCompleted", "Native read-only Atlas result recorded")]
+    [InlineData("OllamaNativeToolResponseAccepted", "Native tool request accepted by transport; not a source candidate")]
+    public void Native_round_kinds_have_exact_host_owned_labels(string kind, string label)
+    {
+        Assert.True(ActivityCatalog.IsKnown(kind));
+        Assert.Equal(ActivityCategory.Engineering, ActivityCatalog.CategoryOf(kind));
+        Assert.Equal(label, ActivityCatalog.LabelOf(kind));
     }
 
     [Fact]
