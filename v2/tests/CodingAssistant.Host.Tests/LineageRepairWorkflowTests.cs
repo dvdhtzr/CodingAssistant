@@ -1,0 +1,196 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using CodingAssistant.Application.Collaboration;
+using CodingAssistant.Application.Jobs;
+using CodingAssistant.Application.Review;
+using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Inference;
+using CodingAssistant.Domain.Jobs;
+using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace CodingAssistant.Host.Tests;
+
+public sealed partial class VerificationScopeTests
+{
+    private static string LineageUrl(ProjectId project, CollaborationView session) =>
+        CollaborationUrl(project) + "/" + session.Id + "/lineage-repair";
+
+    private async Task<(CollaborationView Session, LineageRepairView Authority, DelegatedRepairRequest Request)>
+        PrepareLineageRepairAsync(ProjectId project, string run, HttpClient client, int budget)
+    {
+        var session = await StartCollaborationAsync(client, project, run, repair: true);
+        var proposal = await ClassifiedProposalAsync(project, run, client);
+        var request = new LineageRepairRequest(HexId.New(), proposal.Id, proposal.ProposalSha256,
+            proposal.TriageSha256, proposal.Revision, ["index.html"], budget);
+        var url = LineageUrl(project, session);
+        using var previewResponse = await client.PostAsJsonAsync(url + "/preview", request, Token);
+        previewResponse.EnsureSuccessStatusCode();
+        var preview = (await previewResponse.Content.ReadFromJsonAsync<LineageRepairPreview>(Token))!;
+        Assert.Equal(preview.Approval.Digest(), preview.ApprovalSha256);
+        using var wrong = await client.PostAsJsonAsync(url, request with
+        {
+            ApprovalSha256 = preview.ApprovalSha256,
+            Confirmation = "AUTHORIZE REPAIR " + preview.ApprovalSha256,
+        }, Token);
+        Assert.Equal(HttpStatusCode.Conflict, wrong.StatusCode);
+        var approval = request with
+        {
+            ApprovalSha256 = preview.ApprovalSha256,
+            Confirmation = "AUTHORIZE LINEAGE REPAIR " + preview.ApprovalSha256,
+        };
+        using var approved = await client.PostAsJsonAsync(url, approval, Token);
+        approved.EnsureSuccessStatusCode();
+        var authority = (await approved.Content.ReadFromJsonAsync<LineageRepairView>(Token))!;
+        Assert.True(authority.CanAdmitFirstRepair);
+        Assert.Empty(authority.Admissions);
+        var assignment = await DecisionRequestAsync(project, session);
+        var original = host.Chat.DecisionReply;
+        try
+        {
+            host.Chat.DecisionReply = """{"toAgent":"SoftwareEngineer","kind":"RepairRequested","summary":"Repair the classified entry point defect."}""";
+            var decision = await PostDecisionAsync(client, DecisionUrl(project, session), assignment);
+            Assert.Equal(JobState.Succeeded, (await WaitDecisionAsync(decision)).State);
+            return (session, authority, new DelegatedRepairRequest(request.AuthorizationId, authority.ApprovalSha256,
+                decision.Id, proposal.Id, proposal.ProposalSha256, proposal.TriageSha256, proposal.Revision, ["index.html"], true));
+        }
+        finally
+        {
+            host.Chat.DecisionReply = original;
+        }
+    }
+
+    private static async Task<RepairCycleView> AdmitLineageAsync(HttpClient client, string url, DelegatedRepairRequest request)
+    {
+        using var response = await client.PostAsJsonAsync(url + "/admit", request, Token);
+        var body = await response.Content.ReadAsStringAsync(Token);
+        Assert.True(response.IsSuccessStatusCode, $"Lineage admission failed ({(int)response.StatusCode}): {body}");
+        return JsonSerializer.Deserialize<RepairCycleView>(body, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+    }
+
+    private async Task<RepairRecheckJobView> AwaitLineageRecheckAsync(ProjectId project, string cycle)
+    {
+        var store = host.Services.GetRequiredService<IRepairRecheckStore>();
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(20));
+        while (true)
+        {
+            var recheck = await store.LatestAsync(project, JobId.Parse(cycle), timeout.Token);
+            if (recheck is not null)
+            {
+                return recheck;
+            }
+
+            await Task.Delay(25, timeout.Token);
+        }
+    }
+
+    [Theory]
+    [InlineData("Addressed", 8, "StaticConcernsAddressed")]
+    [InlineData("NotAddressed", 8, "Ready")]
+    [InlineData("NotAddressed", 1, "Escalated")]
+    public async Task Lineage_repair_consumes_once_and_automatically_rechecks_exact_child(string verdict, int budget, string state)
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        var (session, _, request) = await PrepareLineageRepairAsync(project, run, client, budget);
+        var url = LineageUrl(project, session);
+        var originalEngineer = host.Chat.EngineerReply;
+        var originalRecheck = host.Chat.LineageRecheckReply;
+        try
+        {
+            host.Chat.EngineerReply = ScopedRepairReply;
+            host.Chat.LineageRecheckReply = JsonSerializer.Serialize(new
+            {
+                verdict,
+                rationale = "The independent static recheck considered the saved repaired source.",
+            });
+            var calls = host.Chat.LineageRecheckCalls;
+            var cycle = await AdmitLineageAsync(client, url, request);
+            var jobs = host.Services.GetRequiredService<JobRunner>();
+            Assert.Equal(JobState.Succeeded, (await jobs.WaitAsync(JobId.Parse(cycle.Id), Token)
+                .WaitAsync(TimeSpan.FromSeconds(20), Token)).State);
+            var recheck = await AwaitLineageRecheckAsync(project, cycle.Id);
+            Assert.Equal(JobState.Succeeded, (await jobs.WaitAsync(JobId.Parse(recheck.Id), Token)
+                .WaitAsync(TimeSpan.FromSeconds(20), Token)).State);
+            var saved = await host.Services.GetRequiredService<IRepairRecheckStore>().GetAsync(project, JobId.Parse(recheck.Id), Token);
+            var finding = Assert.Single(saved.Findings!);
+            Assert.Equal(verdict, finding.Verdict);
+            Assert.Equal("Open", finding.State);
+            var receipt = Assert.IsType<LineageRecheckReceipt>(finding.Receipt);
+            Assert.Equal(calls + 1, host.Chat.LineageRecheckCalls);
+            var store = host.Services.GetRequiredService<ILineageRepairStore>();
+            var read = await store.GetAsync(project, request.GrantId!, Token);
+            Assert.Equal(state, read.Convergence!.State);
+            Assert.Equal(budget - 1, read.Convergence.RemainingAdmissions);
+            Assert.Equal(cycle.Id, Assert.Single(read.Admissions).JobId);
+            Assert.False(read.CanAdmitFirstRepair);
+            Assert.False(read.Verified);
+            Assert.False(read.AutomaticContinuationEnabled);
+            Assert.Equal(cycle.Id, (await AdmitLineageAsync(client, url, request)).Id);
+            using var denied = await client.PostAsJsonAsync(url + "/admit", request with { DecisionId = HexId.New() }, Token);
+            Assert.Equal(HttpStatusCode.Conflict, denied.StatusCode);
+
+            var factory = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+            await using var db = await factory.CreateDbContextAsync(Token);
+            var lease = await db.InferenceLeases.SingleAsync(l => l.Id == receipt.LeaseId, Token);
+            Assert.Equal(AgentRole.LeadSoftwareEngineer, lease.Role);
+            Assert.Equal(InferenceLeaseState.ResponseAccepted, lease.State);
+            Assert.Equal(read.Convergence.Current.SourceSha256, lease.SourceSha256);
+            Assert.Equal(Sha256Hex.Of(host.Chat.LineageRecheckReply).Value, lease.ResponseSha256);
+            db.InferenceLeases.Remove(lease);
+            await db.SaveChangesAsync(Token);
+            var stale = await store.GetAsync(project, request.GrantId!, Token);
+            Assert.False(stale.Current);
+            Assert.Null(stale.Convergence);
+        }
+        finally
+        {
+            host.Chat.EngineerReply = originalEngineer;
+            host.Chat.LineageRecheckReply = originalRecheck;
+        }
+    }
+
+    [Fact]
+    public async Task Revoked_lineage_rejects_late_recheck_without_refund_or_continuation()
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        var (session, _, request) = await PrepareLineageRepairAsync(project, run, client, 8);
+        var gate = new ScriptedChat.ReplyGate();
+        var originalEngineer = host.Chat.EngineerReply;
+        host.Chat.EngineerReply = ScopedRepairReply;
+        host.Chat.LineageRecheckGate = gate;
+        try
+        {
+            var cycle = await AdmitLineageAsync(client, LineageUrl(project, session), request);
+            await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(20), Token);
+            var recheck = await AwaitLineageRecheckAsync(project, cycle.Id);
+            var store = host.Services.GetRequiredService<ILineageRepairStore>();
+            var current = await store.GetAsync(project, request.GrantId!, Token);
+            var revoked = await store.RevokeAsync(project, request.GrantId!,
+                new ChangeCollaborationRequest(current.Revision, current.ApprovalSha256, "REVOKE LINEAGE REPAIR " + current.ApprovalSha256), Token);
+            Assert.NotNull(revoked.RevokedUtc);
+            Assert.Single(revoked.Admissions);
+            gate.Release.TrySetResult();
+            var completed = await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(recheck.Id), Token)
+                .WaitAsync(TimeSpan.FromSeconds(20), Token);
+            Assert.Equal(JobState.Failed, completed.State);
+            var saved = await host.Services.GetRequiredService<IRepairRecheckStore>().GetAsync(project, JobId.Parse(recheck.Id), Token);
+            Assert.Null(saved.Findings);
+            var after = await store.GetAsync(project, request.GrantId!, Token);
+            Assert.False(after.Current);
+            Assert.Equal(7, after.Convergence!.RemainingAdmissions);
+            Assert.Equal("Escalated", after.Convergence.State);
+        }
+        finally
+        {
+            gate.Release.TrySetResult();
+            host.Chat.LineageRecheckGate = null;
+            host.Chat.EngineerReply = originalEngineer;
+        }
+    }
+}

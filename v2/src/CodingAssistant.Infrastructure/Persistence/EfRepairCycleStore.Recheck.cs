@@ -21,6 +21,9 @@ internal sealed partial class EfRepairCycleStore
     public Task<RepairRecheckWork> RequireRecheckAsync(ProjectId project, JobId cycle, CancellationToken cancellation) =>
         TransactionAsync(context => RequireRecheckInTransactionAsync(context, project, cycle, cancellation), cancellation);
 
+    internal static async Task RequirePinnedProposalAsync(AppDbContext context, RepairProposal proposal,
+        CancellationToken cancellation) => _ = await PinnedAsync(context, proposal, cancellation);
+
     internal static async Task<RepairRecheckWork> RequireRecheckInTransactionAsync(AppDbContext context, ProjectId project,
         JobId cycle, CancellationToken cancellation)
     {

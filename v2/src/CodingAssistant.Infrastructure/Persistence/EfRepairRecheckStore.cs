@@ -59,6 +59,7 @@ internal sealed class EfRepairRecheckStore(IDbContextFactory<AppDbContext> conte
         CancellationToken cancellation)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
         var row = await context.RepairRechecks.AsNoTracking()
             .SingleOrDefaultAsync(r => r.Id == recheck && r.ProjectId == project, cancellation)
             ?? throw new DomainException(ErrorCode.NotFound);
@@ -70,6 +71,7 @@ internal sealed class EfRepairRecheckStore(IDbContextFactory<AppDbContext> conte
 
         var work = await EfRepairCycleStore.RequireRecheckInTransactionAsync(context, project, row.CycleId, cancellation);
         RequireBinding(job, row, work);
+        await transaction.CommitAsync(cancellation);
         return work;
     }
 
@@ -126,7 +128,7 @@ internal sealed class EfRepairRecheckStore(IDbContextFactory<AppDbContext> conte
     {
         var payload = JsonSerializer.Deserialize<RepairRecheckJob>(job.PayloadJson, Json);
         var lineage = work.Binding.DelegatedOrigin?.Lineage is not null;
-        if (job.Kind != RepairRecheckHandler.JobKind || job.ProjectId != row.ProjectId || job.Attempt != 1 ||
+        if (job.Kind != RepairRecheckHandler.JobKind || job.ProjectId != row.ProjectId || (lineage && job.Attempt != 1) ||
             job.BindingSha256 != row.BindingSha256 || Sha256Hex.Of(job.PayloadJson).Value != job.BindingSha256 ||
             payload is null || payload.CycleId != row.CycleId.Value || payload.CycleBindingSha256 != work.Binding.Digest() ||
             payload.ChildSourceSha256 != (lineage ? work.Child.SourceFingerprint() : null) ||
@@ -149,7 +151,6 @@ internal sealed class EfRepairRecheckStore(IDbContextFactory<AppDbContext> conte
         {
             throw new DomainException(ErrorCode.StaleRevision);
         }
-
     }
 
     private static async Task<RepairRecheckJobView> ViewAsync(AppDbContext context, RepairRecheck row, CancellationToken cancellation)

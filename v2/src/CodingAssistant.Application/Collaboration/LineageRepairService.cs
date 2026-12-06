@@ -1,3 +1,4 @@
+using CodingAssistant.Application.Jobs;
 using CodingAssistant.Application.Review;
 using CodingAssistant.Domain.Collaboration;
 using CodingAssistant.Domain.Primitives;
@@ -15,6 +16,9 @@ public sealed record LineageRepairView(LineageRepairApproval Approval, string Ap
     DateTimeOffset ApprovedUtc, DateTimeOffset? RevokedUtc, IReadOnlyList<LineageAdmission> Admissions,
     LineageConvergenceDecision? Convergence, bool Current, string? Refusal)
 {
+    public bool CanAdmitFirstRepair => Current && Admissions.Count == 0 && Convergence?.State == "Ready";
+    // The persisted budget does not by itself authorize a new child coordination epoch.
+    public bool AutomaticContinuationEnabled => false;
     public bool SourceWriteAuthorized => false;
     public bool Verified => false;
     public bool ExecutionEnabled => false;
@@ -33,7 +37,7 @@ public interface ILineageRepairStore
 }
 
 public sealed class LineageRepairService(ILineageRepairStore store, RepairCycleService cycles,
-    ILogger<LineageRepairService> logger)
+    IRepairRecheckStore rechecks, JobRunner jobs, ILogger<LineageRepairService> logger)
 {
     public Task<LineageRepairPreview> PreviewAsync(ProjectId project, string sessionId, LineageRepairRequest request,
         CancellationToken cancellation) => store.PreviewAsync(project, HexId.Require(sessionId), request, cancellation);
@@ -81,7 +85,11 @@ public sealed class LineageRepairService(ILineageRepairStore store, RepairCycleS
             {
                 await cycles.CancelAsync(project, admission.JobId, CancellationToken.None);
             }
-            // A recheck is read-only. Its own commit guard independently rejects revoked authority.
+            var recheck = await rechecks.LatestAsync(project, JobId.Parse(admission.JobId), CancellationToken.None);
+            if (recheck is { State: "Queued" or "Admitted" or "Running" })
+            {
+                await jobs.CancelAsync(JobId.Parse(recheck.Id), CancellationToken.None);
+            }
         }
         catch (Exception error)
         {

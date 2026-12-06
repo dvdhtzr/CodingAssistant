@@ -227,6 +227,11 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
     private int _engineerCalls;
     private int _decisionCalls;
     private int _triageCalls;
+    private int _lineageRecheckCalls;
+
+    public int LineageRecheckCalls => Volatile.Read(ref _lineageRecheckCalls);
+    public ReplyGate? LineageRecheckGate { get; set; }
+    public string LineageRecheckReply { get; set; } = """{"verdict":"Addressed","rationale":"The repaired source no longer contains the cited concern."}""";
 
     public int TriageCalls => Volatile.Read(ref _triageCalls);
     public ReplyGate? TriageGate { get; set; }
@@ -444,6 +449,18 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
             {
                 gate.Entered.TrySetResult();
                 await gate.Release.Task;
+            }
+
+            if (instructions.Contains("LINEAGE RECHECK:", StringComparison.Ordinal))
+            {
+                Interlocked.Increment(ref owner._lineageRecheckCalls);
+                if (owner.LineageRecheckGate is { } recheckGate)
+                {
+                    recheckGate.Entered.TrySetResult();
+                    await recheckGate.Release.Task;
+                }
+
+                return new ChatResponse(new ChatMessage(ChatRole.Assistant, owner.LineageRecheckReply));
             }
 
             var recheck = instructions.Contains("verdicts", StringComparison.Ordinal) ? owner.LeadRecheckReply : null;

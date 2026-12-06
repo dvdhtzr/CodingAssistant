@@ -138,6 +138,12 @@ public sealed class LineageRepairAuthorization
         if (current.State != "Ready" || current.ConsumedAdmissions != prior.Count ||
             current.RemainingAdmissions != approval.Scope.MaxAdmissions - prior.Count ||
             current.RemainingAdmissions < 1 || current.NextStrategy != strategy ||
+            current.Current.ProjectId != ProjectId || current.Current.PlanSha256 != approval.Scope.Root.Source.PlanSha256 ||
+            current.Current.PolicyRevision != approval.Scope.Root.Source.PolicyRevision ||
+            current.Current.PolicySha256 != approval.Scope.Root.Source.PolicySha256 ||
+            (prior.Count == 0 && (current.Current != approval.Scope.Root.Source || binding.ProposalId != approval.ProposalId ||
+                binding.ProposalSha256 != approval.ProposalSha256 || binding.TriageSha256 != approval.TriageSha256 ||
+                binding.TriageRevision != approval.TriageRevision)) ||
             binding.ProjectId != ProjectId.Value || binding.ParentRunId != current.Current.RunId ||
             binding.ParentSourceSha256 != current.Current.SourceSha256 ||
             binding.ParentLineageSha256 != current.Current.LineageSha256 || binding.PlanSha256 != current.Current.PlanSha256 ||

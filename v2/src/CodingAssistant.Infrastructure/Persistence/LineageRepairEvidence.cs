@@ -2,6 +2,7 @@ using System.Text.Json;
 using CodingAssistant.Application.Review;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Collaboration;
+using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Review;
@@ -79,7 +80,11 @@ internal static class LineageRepairEvidence
 
             var run = await db.EngineeringRuns.SingleOrDefaultAsync(r => r.Id == binding.ChildRunId &&
                 r.ProjectId == row.ProjectId, cancellation) ?? throw new DomainException(ErrorCode.SourceChanged);
-            if (run.JobId != cycle.Id || run.Strategy != admission.Strategy)
+            var inheritance = await db.EngineeringSourceInheritance.SingleOrDefaultAsync(i => i.RunId == run.Id, cancellation);
+            if (run.JobId != cycle.Id || run.Strategy != admission.Strategy || run.PlanSha256 != binding.PlanSha256 ||
+                run.SpecificationSha256 != binding.SpecificationSha256 || run.ArchitectureSha256 != binding.ArchitectureSha256 ||
+                run.Model != binding.Model || inheritance is not { Kind: SourceInheritanceKind.Repair } ||
+                inheritance.ParentRunId != binding.ParentRunId || inheritance.SourceSha256 != binding.ParentSourceSha256)
             {
                 throw new DomainException(ErrorCode.SourceChanged);
             }
@@ -135,7 +140,7 @@ internal static class LineageRepairEvidence
                             throw new DomainException(ErrorCode.SourceChanged);
                         }
 
-                        await EfDelegatedTriageStore.RequireReceiptsAsync(db, proposal, cancellation);
+                        await EfRepairCycleStore.RequirePinnedProposalAsync(db, proposal, cancellation);
                         var findings = JsonSerializer.Deserialize<List<RepairRecheckFindingView>>(recheck.VerdictsJson, Json)
                             ?? throw new DomainException(ErrorCode.SourceChanged);
                         await LineageRecheckEvidence.ValidateStoredAsync(db, job, binding, source.State.Sources,

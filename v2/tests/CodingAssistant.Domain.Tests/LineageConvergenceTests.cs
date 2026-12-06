@@ -60,6 +60,32 @@ public sealed partial class DelegatedRepairGrantTests
     }
 
     [Fact]
+    public void Durable_lineage_ledger_counts_admissions_and_revocation_never_refunds()
+    {
+        var scope = LineageScope(2);
+        var concerns = new[] { Concern("a"), Concern("b") };
+        var cycle = Cycle(scope, scope.Root.Source, 1, RepairStrategies.Primary, concerns[1..]);
+        var approval = new LineageRepairApproval(scope, cycle.Binding.ProposalId, cycle.Binding.ProposalSha256,
+            cycle.Binding.TriageSha256, cycle.Binding.TriageRevision, concerns);
+        var hash = approval.Digest();
+        var authorization = LineageRepairAuthorization.Approve(approval, hash, "AUTHORIZE LINEAGE REPAIR " + hash, Now);
+        var origin = new DelegatedRepairOrigin(scope.Root.GrantId, scope.Root.Digest(), scope.Root.SessionId,
+            scope.Root.SessionRevision, HexId.New(), Sha256Hex.Of("admission").Value, new LineageRepairOrigin(hash, 1));
+        var binding = cycle.Binding with { DelegatedOrigin = origin };
+        var ready = LineageConvergence.Evaluate(scope, scope.Digest(), concerns, []);
+        authorization.Consume(ready, cycle.JobId, binding, cycle.Strategy, scope.Root.SessionId, scope.Root.SessionRevision);
+        authorization.RequireConsumed(cycle.JobId, binding);
+        Assert.Equal(2, authorization.Revision);
+        Assert.Equal(cycle.JobId, Assert.Single(authorization.Admissions()).JobId);
+        Assert.Throws<DomainException>(() => authorization.Consume(ready, HexId.New(), binding, cycle.Strategy,
+            scope.Root.SessionId, scope.Root.SessionRevision));
+        authorization.Revoke(2, hash, "REVOKE LINEAGE REPAIR " + hash, Now.AddSeconds(1));
+        Assert.Equal(3, authorization.Revision);
+        Assert.Single(authorization.Admissions());
+        Assert.Throws<DomainException>(() => authorization.RequireConsumed(cycle.JobId, binding));
+    }
+
+    [Fact]
     public void Lineage_allows_one_alternate_strategy_then_escalates_without_progress()
     {
         var scope = LineageScope(8);
