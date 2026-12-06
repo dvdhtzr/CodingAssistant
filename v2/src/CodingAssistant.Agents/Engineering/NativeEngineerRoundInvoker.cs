@@ -1,6 +1,7 @@
 using CodingAssistant.Agents.Ollama;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Inference;
+using CodingAssistant.Application.Observatory;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Engineering;
@@ -14,7 +15,7 @@ internal sealed record NativeEngineerRound(string LeaseId, OllamaRoundResult Res
 
 /// <summary>Unregistered, explicitly bounded initial SE round path. One MAF RunAsync and one lease per real request.</summary>
 internal sealed class NativeEngineerRoundInvoker(InferenceGate gate, IEngineerProtocolAdmission admission,
-    INativeEngineerAuthority authority, OllamaEngineerRoundTransport transport)
+    INativeEngineerAuthority authority, OllamaEngineerRoundTransport transport, LiveInferenceSnapshots? live = null)
 {
     internal Task RequireModeAsync(NativeEngineerScope scope, CancellationToken cancellation) =>
         admission.RequireCurrentAsync(scope.Qualification, cancellation);
@@ -30,17 +31,30 @@ internal sealed class NativeEngineerRoundInvoker(InferenceGate gate, IEngineerPr
         // Capacity wait is not a grant: recheck after the scheduler admits the lease.
         await authority.RequireCurrentAsync(scope, cancellation);
         await RequireModeAsync(scope, cancellation);
+        using var observation = live?.Begin(new LiveRoundIdentity(scope.ProjectId, scope.InvocationId, session.Lease.Id,
+            scope.RunId, scope.WorkItemId, round, scope.Qualification.Streaming));
         var instructions = AgentRoster.Instructions(AgentRole.SoftwareEngineer) + "\n" + policy;
         using var client = new NativeMafRoundClient(transport, scope.Model, instructions, history,
-            session.Lease.Id, scope.Qualification.Streaming, scope.Qualification.NativeAtlas, advertiseTools);
+            session.Lease.Id, scope.Qualification.Streaming, scope.Qualification.NativeAtlas, advertiseTools, observation);
         AIAgent agent = new ChatClientAgent(client, new ChatClientAgentOptions
         {
             Name = AgentRole.SoftwareEngineer.ToString(),
             ChatOptions = new ChatOptions { Instructions = instructions },
             UseProvidedChatClientAsIs = true,
         });
-        var reply = await agent.RunAsync(history.Select(entry => entry.ToMessage()), cancellationToken: cancellation);
+        AgentResponse reply;
+        try
+        {
+            reply = await agent.RunAsync(history.Select(entry => entry.ToMessage()), cancellationToken: cancellation);
+        }
+        catch (OperationCanceledException)
+        {
+            observation?.Finish(LiveRoundState.Cancelled);
+            throw;
+        }
+
         var result = client.Result ?? throw new DomainException(ErrorCode.InvalidState);
+        observation?.Finish(LiveRoundState.TransportReceived);
         await RequireModeAsync(scope, cancellation);
         await authority.RequireCurrentAsync(scope, cancellation);
         EngineeringResult? candidate = null;

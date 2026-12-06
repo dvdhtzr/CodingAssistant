@@ -5,6 +5,7 @@ using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Execution;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
+using CodingAssistant.Application.Observatory;
 using CodingAssistant.Application.Review;
 using CodingAssistant.CodeAtlas;
 using CodingAssistant.Host.Activity;
@@ -59,6 +60,7 @@ public static class CodingAssistantServices
         if (options.ObservatoryEnabled)
         {
             services.AddSingleton<OperationalTrace>();
+            services.AddSingleton<LiveInferenceSnapshots>();
             if (options.ObservatoryProtectedCaptureEnabled && OperatingSystem.IsWindows())
             {
                 services.AddProtectedObservatory(() => [options.OwnerToken]);

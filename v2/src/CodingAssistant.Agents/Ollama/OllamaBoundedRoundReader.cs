@@ -1,4 +1,5 @@
 using System.Text;
+using CodingAssistant.Application.Observatory;
 using CodingAssistant.Domain;
 
 namespace CodingAssistant.Agents.Ollama;
@@ -13,7 +14,7 @@ internal static class OllamaBoundedRoundReader
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
     internal static async Task<OllamaRoundResult> ReadAsync(Stream stream, bool streaming, bool nativeAllowed,
-        CancellationToken cancellation)
+        CancellationToken cancellation, LiveInferenceSnapshots.Round? observation = null)
     {
         var round = new OllamaNativeRound(nativeAllowed);
         var limit = streaming ? MaximumFrameBytes : OllamaNativeRound.MaximumAnswerBytes;
@@ -62,6 +63,8 @@ internal static class OllamaBoundedRoundReader
 
                     frame[length++] = value;
                 }
+
+                observation?.Progress(bytes, frames, round.ContentCharacters);
             }
 
             if (length != 0)
@@ -70,7 +73,9 @@ internal static class OllamaBoundedRoundReader
             }
 
             cancellation.ThrowIfCancellationRequested();
-            return round.Finish(bytes, frames);
+            var result = round.Finish(bytes, frames);
+            observation?.Progress(bytes, frames, round.ContentCharacters);
+            return result;
         }
         catch (DecoderFallbackException)
         {

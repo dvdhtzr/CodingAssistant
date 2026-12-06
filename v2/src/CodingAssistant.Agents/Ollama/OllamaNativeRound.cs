@@ -23,6 +23,8 @@ internal sealed class OllamaNativeRound(bool nativeAllowed)
 
     internal bool Done => _completion is not null;
 
+    internal int ContentCharacters => _answer.Length;
+
     internal void Accept(string payload)
     {
         if (Done)

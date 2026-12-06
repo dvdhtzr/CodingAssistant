@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using CodingAssistant.Application.Observatory;
 using CodingAssistant.Domain;
 
 namespace CodingAssistant.Agents.Ollama;
@@ -9,7 +10,8 @@ namespace CodingAssistant.Agents.Ollama;
 internal sealed class OllamaEngineerRoundTransport(HttpMessageHandler? handler = null)
 {
     internal async Task<OllamaRoundResult> SendAsync(string model, IReadOnlyList<OllamaEngineerWireMessage> messages,
-        bool streaming, bool nativeMode, bool advertiseTools, CancellationToken cancellation)
+        bool streaming, bool nativeMode, bool advertiseTools, CancellationToken cancellation,
+        LiveInferenceSnapshots.Round? observation = null)
     {
         cancellation.ThrowIfCancellationRequested();
         var body = OllamaEngineerWireRequest.Build(model, messages, streaming, nativeMode, advertiseTools);
@@ -51,7 +53,7 @@ internal sealed class OllamaEngineerRoundTransport(HttpMessageHandler? handler =
             }
 
             await using var stream = await response.Content.ReadAsStreamAsync(deadline.Token);
-            return await OllamaBoundedRoundReader.ReadAsync(stream, streaming, advertiseTools, deadline.Token);
+            return await OllamaBoundedRoundReader.ReadAsync(stream, streaming, advertiseTools, deadline.Token, observation);
         }
         catch (Exception error) when (error is HttpRequestException or IOException or OperationCanceledException)
         {
