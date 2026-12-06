@@ -10,6 +10,7 @@ using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Domain.Review;
 using CodingAssistant.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
