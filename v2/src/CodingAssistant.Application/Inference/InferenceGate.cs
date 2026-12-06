@@ -164,6 +164,27 @@ public sealed class InferenceSession : IAsyncDisposable
         }
     }
 
+    /// <summary>Only a validated new-mode candidate receives the exact source-producing response receipt.</summary>
+    public async Task CompleteQualifiedCandidateAsync(QualifiedEngineerCandidate candidate)
+    {
+        _cancellation.ThrowIfCancellationRequested();
+        var payload = candidate.CompletionPayload();
+        var scope = candidate.Scope;
+        if (Lease.Id != candidate.LeaseId || Lease.ProjectId != scope.ProjectId ||
+            Lease.Role != AgentRole.SoftwareEngineer || Lease.ReferenceId != scope.ReferenceId ||
+            Lease.Model != scope.Model || Lease.SourceSha256 != scope.SourceSha256 ||
+            Interlocked.Exchange(ref _finished, 1) != 0)
+        {
+            throw new DomainException(ErrorCode.InvalidState);
+        }
+
+        Lease.Observe(new ResponseObservation(scope.ModelDigest, scope.ModelDigest, candidate.ResponseSha256));
+        if (!await _gate.FinishAsync(Lease, InferenceLeaseState.ResponseAccepted, "OllamaResponseAccepted", payload))
+        {
+            throw new DomainException(ErrorCode.InferenceLeaseInterrupted);
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
         try

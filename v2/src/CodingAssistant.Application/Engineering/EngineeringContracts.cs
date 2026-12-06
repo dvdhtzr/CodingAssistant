@@ -34,7 +34,10 @@ public sealed record SoftwareEngineerRequest(
 }
 
 /// <summary>An accepted change set and the SHA-256 of the exact response text it came from (for provenance).</summary>
-public sealed record EngineeringResult(EngineeringChangeSet Changes, string ResponseSha256);
+public sealed record EngineeringResult(EngineeringChangeSet Changes, string ResponseSha256)
+{
+    public QualifiedEngineerCandidate? QualifiedCandidate { get; init; }
+}
 
 /// <summary>The Software Engineer agent (implemented in the Agents project). Source text only; no tools.</summary>
 public interface ISoftwareEngineer

@@ -168,10 +168,18 @@ public sealed partial class EngineeringRunState
     /// atlas ledger written in the same transaction.
     /// </summary>
     public (IReadOnlyList<EngineeringSourceFile> Before, IReadOnlyList<EngineeringSourceFile> After) CompleteTask(
-        string workItemId, EngineeringChangeSet changes, DateTimeOffset now, string? responseSha256 = null)
+        string workItemId, EngineeringChangeSet changes, DateTimeOffset now, string? responseSha256 = null,
+        string? exactLeaseId = null)
     {
         var safe = ChangeSetRules.Validate(changes);
         var task = RequireRunningTask(workItemId);
+        if (exactLeaseId is not null && !_inferences.Any(i => i.LeaseId == exactLeaseId &&
+            i.ReferenceId == ReferenceFor(Run.Id, workItemId) && i.Model == Run.Model &&
+            i.SourceSha256 == SourceFingerprint() && i.ResponseSha256 == responseSha256))
+        {
+            throw new DomainException(ErrorCode.InvalidState);
+        }
+
         var sizes = _files.ToDictionary(f => f.Path, f => f.Content.Length, StringComparer.OrdinalIgnoreCase);
         foreach (var file in safe.Files)
         {
@@ -201,7 +209,7 @@ public sealed partial class EngineeringRunState
         }
 
         _files.Sort((a, b) => string.CompareOrdinal(a.Path, b.Path));
-        RecordWrite(workItemId, safe, beforeSource, responseSha256, now);
+        RecordWrite(workItemId, safe, beforeSource, responseSha256, now, exactLeaseId);
         task.Status = EngineeringTaskStatus.Completed;
         task.Summary = safe.Summary;
         task.CompletedUtc = now;
@@ -283,12 +291,14 @@ public sealed partial class EngineeringRunState
     /// Records the save; binds it to the accepted inference that produced it when the lease proves it: same run and
     /// task, same model, the source the model saw, and the exact accepted response (v1 source provenance).
     /// </summary>
-    private void RecordWrite(string workItemId, EngineeringChangeSet changes, string before, string? responseSha256, DateTimeOffset now)
+    private void RecordWrite(string workItemId, EngineeringChangeSet changes, string before, string? responseSha256, DateTimeOffset now,
+        string? exactLeaseId = null)
     {
         var after = SourceFingerprint();
         var reference = ReferenceFor(Run.Id, workItemId);
         var lease = responseSha256 is null ? null : _inferences.LastOrDefault(i => i.ReferenceId == reference &&
-            i.Model == Run.Model && i.SourceSha256 == before && i.ResponseSha256 == responseSha256);
+            i.Model == Run.Model && i.SourceSha256 == before && i.ResponseSha256 == responseSha256 &&
+            (exactLeaseId is null || i.LeaseId == exactLeaseId));
         if (lease is not null)
         {
             _added.Add(EngineeringSourceProvenance.Record(lease.LeaseId, Run, workItemId, before, after,

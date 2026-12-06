@@ -84,6 +84,23 @@ internal sealed class EfInferenceLeaseStore(IDbContextFactory<AppDbContext> cont
             cancellation);
     }
 
+    internal static Task<bool> AcceptedQualifiedCandidateAsync(AppDbContext context, QualifiedEngineerCandidate candidate,
+        CancellationToken cancellation)
+    {
+        var scope = candidate.Scope;
+        var payload = candidate.CompletionPayload();
+        return context.InferenceLeases.AsNoTracking().AnyAsync(lease =>
+            lease.Id == candidate.LeaseId && lease.ProjectId == scope.ProjectId && lease.Role == AgentRole.SoftwareEngineer &&
+            lease.ReferenceId == scope.ReferenceId && lease.Model == scope.Model && lease.SourceSha256 == scope.SourceSha256 &&
+            lease.State == InferenceLeaseState.ResponseAccepted && lease.ModelDigest == scope.ModelDigest &&
+            lease.ResponseSha256 == candidate.ResponseSha256 &&
+            context.ActivityEvents.Any(e => e.ProjectId == scope.ProjectId && e.ReferenceType == "OllamaRequest" &&
+                e.ReferenceId == lease.Id && e.Kind == "OllamaResponseAccepted" &&
+                e.Actor == ActivityActor.SoftwareEngineer && e.Origin == ActivityOrigin.HostObservation &&
+                e.SourceSha256 == scope.SourceSha256 && e.Model == scope.Model && e.PayloadJson == payload),
+            cancellation);
+    }
+
     public const int MaxPage = 200;
 
     public async Task StartAsync(InferenceLease lease, ActivityEvent activity, CancellationToken cancellation)

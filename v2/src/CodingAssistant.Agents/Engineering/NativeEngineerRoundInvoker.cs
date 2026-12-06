@@ -11,7 +11,7 @@ using Microsoft.Extensions.AI;
 
 namespace CodingAssistant.Agents.Engineering;
 
-internal sealed record NativeEngineerRound(string LeaseId, OllamaRoundResult Result);
+internal sealed record NativeEngineerRound(string LeaseId, OllamaRoundResult Result, EngineeringResult? Candidate, string? RejectionReason);
 
 /// <summary>Unregistered, explicitly bounded initial SE round path. One MAF RunAsync and one lease per real request.</summary>
 internal sealed class NativeEngineerRoundInvoker(InferenceGate gate, IModelCatalog catalog,
@@ -29,7 +29,7 @@ internal sealed class NativeEngineerRoundInvoker(InferenceGate gate, IModelCatal
 
     internal async Task<NativeEngineerRound> InvokeAsync(NativeEngineerScope scope, string policy,
         IReadOnlyList<NativeMafMessage> history, bool streaming, bool advertiseTools, int round, int nextOrdinal,
-        CancellationToken cancellation)
+        Func<string, (EngineeringResult? Candidate, string Reason)> evaluate, CancellationToken cancellation)
     {
         scope.Validate();
         await authority.RequireCurrentAsync(scope, cancellation);
@@ -51,6 +51,8 @@ internal sealed class NativeEngineerRoundInvoker(InferenceGate gate, IModelCatal
         var result = client.Result ?? throw new DomainException(ErrorCode.InvalidState);
         await RequireDigestAsync(scope, cancellation);
         await authority.RequireCurrentAsync(scope, cancellation);
+        EngineeringResult? candidate = null;
+        string? rejection = null;
         if (result.ToolCall is { } call)
         {
             var native = new NativeMafMessage(new OllamaEngineerWireMessage("assistant", "", call), session.Lease.Id);
@@ -72,11 +74,27 @@ internal sealed class NativeEngineerRoundInvoker(InferenceGate gate, IModelCatal
             }
 
             cancellation.ThrowIfCancellationRequested();
-            await session.CompleteAsync(new ResponseObservation(scope.ModelDigest, scope.ModelDigest,
-                Sha256Hex.Of(result.Answer).Value));
+            (candidate, rejection) = evaluate(result.Answer);
+            if (candidate is not null)
+            {
+                var proof = new QualifiedEngineerCandidate(scope, session.Lease.Id, round,
+                    Sha256Hex.Of(result.Answer).Value, CanonicalJson.Hash(ChangeSetRules.Validate(candidate.Changes)).Value);
+                if (candidate.ResponseSha256 != proof.ResponseSha256)
+                {
+                    throw new DomainException(ErrorCode.InvalidState);
+                }
+
+                await session.CompleteQualifiedCandidateAsync(proof);
+                candidate = candidate with { QualifiedCandidate = proof };
+            }
+            else
+            {
+                // Invalid final text and legacy text consultations are not source candidates.
+                await session.CompleteAsync();
+            }
         }
 
         // Disposal releases the scheduler slot before a tool lookup or continuation.
-        return new NativeEngineerRound(session.Lease.Id, result);
+        return new NativeEngineerRound(session.Lease.Id, result, candidate, rejection);
     }
 }

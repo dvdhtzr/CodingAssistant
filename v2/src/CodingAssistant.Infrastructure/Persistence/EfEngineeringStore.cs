@@ -13,7 +13,7 @@ namespace CodingAssistant.Infrastructure.Persistence;
 /// comes from the Planning module's own query on the same transaction, so every source save is checked against
 /// the approvals in force when it commits.
 /// </summary>
-internal sealed class EfEngineeringStore(IDbContextFactory<AppDbContext> contexts) : IEngineeringStore
+internal sealed class EfEngineeringStore(IDbContextFactory<AppDbContext> contexts) : IEngineeringStore, IQualifiedEngineerCommit
 {
     public async Task<EngineeringRunState> LoadAsync(ProjectId projectId, string runId, CancellationToken cancellation)
     {
@@ -45,12 +45,49 @@ internal sealed class EfEngineeringStore(IDbContextFactory<AppDbContext> context
         return state;
     }
 
-    public async Task<T> UpdateAsync<T>(ProjectId projectId, string runId,
-        Func<EngineeringRunState, int, (T Result, AtlasLedgerEntry? Ledger)> change, CancellationToken cancellation)
+    public Task<T> UpdateAsync<T>(ProjectId projectId, string runId,
+        Func<EngineeringRunState, int, (T Result, AtlasLedgerEntry? Ledger)> change, CancellationToken cancellation) =>
+        UpdateCoreAsync(projectId, runId, change, null, cancellation);
+
+    public async Task CommitAsync(EngineeringResult result, IAtlasLedger ledger, DateTimeOffset now,
+        CancellationToken cancellation)
+    {
+        var candidate = result.QualifiedCandidate ?? throw new DomainException(ErrorCode.InvalidState);
+        candidate.Validate();
+        var scope = candidate.Scope;
+        if (result.ResponseSha256 != candidate.ResponseSha256 ||
+            CanonicalJson.Hash(ChangeSetRules.Validate(result.Changes)).Value != candidate.ChangesSha256)
+        {
+            throw new DomainException(ErrorCode.InvalidState);
+        }
+
+        await UpdateCoreAsync(scope.ProjectId, scope.RunId, (state, sequence) =>
+        {
+            var (before, after) = state.CompleteTask(scope.WorkItemId, result.Changes, now,
+                candidate.ResponseSha256, candidate.LeaseId);
+            return (true, ledger.Next(scope.RunId, sequence, scope.WorkItemId, before, after, now));
+        }, async (db, state, token) =>
+        {
+            await EfNativeEngineerAuthority.RequireCurrentJobAsync(db, state, scope, token);
+            if (!await EfInferenceLeaseStore.AcceptedQualifiedCandidateAsync(db, candidate, token))
+            {
+                throw new DomainException(ErrorCode.InvalidState);
+            }
+        }, cancellation);
+    }
+
+    private async Task<T> UpdateCoreAsync<T>(ProjectId projectId, string runId,
+        Func<EngineeringRunState, int, (T Result, AtlasLedgerEntry? Ledger)> change,
+        Func<AppDbContext, EngineeringRunState, CancellationToken, Task>? requireCurrent, CancellationToken cancellation)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
         var state = await LoadAsync(context, projectId, runId, cancellation);
+        if (requireCurrent is not null)
+        {
+            await requireCurrent(context, state, cancellation);
+        }
+
         var next = (await context.AtlasLedger.Where(e => e.RunId == runId).MaxAsync(e => (int?)e.Sequence, cancellation) ?? 0) + 1;
         var (result, ledger) = change(state, next);
         await SaveAsync(context, state, ledger, ErrorCode.InvalidState, cancellation);

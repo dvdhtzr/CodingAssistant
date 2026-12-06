@@ -23,3 +23,9 @@ public interface INativeAtlasInspector
     AtlasInspectionReply Inspect(string operation, string argument, string planSha256,
         IReadOnlyList<EngineeringSourceFile> files, CancellationToken cancellation);
 }
+
+/// <summary>Source save for a qualified mode: exact validated candidate and current authority in the save transaction.</summary>
+public interface IQualifiedEngineerCommit
+{
+    Task CommitAsync(EngineeringResult result, IAtlasLedger ledger, DateTimeOffset now, CancellationToken cancellation);
+}

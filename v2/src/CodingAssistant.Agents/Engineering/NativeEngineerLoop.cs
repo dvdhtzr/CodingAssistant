@@ -44,7 +44,12 @@ internal sealed class NativeEngineerLoop(NativeEngineerRoundInvoker rounds, INat
             {
                 token.ThrowIfCancellationRequested();
                 var advertise = request.ExistingFiles.Count > 0 && seen.Count < 2 && round < 5;
-                var received = await rounds.InvokeAsync(scope, policy, history, streaming, advertise, round, seen.Count + 1, token);
+                var received = await rounds.InvokeAsync(scope, policy, history, streaming, advertise, round, seen.Count + 1,
+                    text =>
+                    {
+                        SoftwareEngineerAgent.TryCandidate(request, text, rootEntryRequired, out var candidate, out var reason);
+                        return (candidate, reason);
+                    }, token);
                 if (received.Result.ToolCall is { } call)
                 {
                     if (!advertise || !seen.Add((call.Name, call.Argument)))
@@ -60,17 +65,17 @@ internal sealed class NativeEngineerLoop(NativeEngineerRoundInvoker rounds, INat
                     continue;
                 }
 
-                var text = received.Result.Answer ?? throw OllamaNativeRound.Rejected();
-                if (SoftwareEngineerAgent.TryCandidate(request, text, rootEntryRequired, out var accepted, out var reason))
+                if (received.Candidate is { } accepted)
                 {
                     await rounds.RequireDigestAsync(scope, token);
                     await authority.RequireCurrentAsync(scope, token);
                     token.ThrowIfCancellationRequested();
-                    return accepted!;
+                    return accepted;
                 }
 
                 // Only invalid final candidates consume correction attempts. A malformed or denied
                 // native transport/tool request stops rather than being retried as a tool.
+                var reason = received.RejectionReason ?? throw OllamaNativeRound.Rejected();
                 await request.OnOutputRejected(attempt, SoftwareEngineerContracts.Category(reason));
                 if (attempt++ == SoftwareEngineerAgent.MaxAttempts)
                 {

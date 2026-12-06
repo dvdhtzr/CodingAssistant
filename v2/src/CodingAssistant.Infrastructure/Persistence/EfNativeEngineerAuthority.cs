@@ -55,6 +55,13 @@ internal sealed class EfNativeEngineerAuthority(IDbContextFactory<AppDbContext> 
     {
         scope.Validate();
         var state = await EfEngineeringStore.LoadAsync(db, scope.ProjectId, scope.RunId, cancellation);
+        await RequireCurrentJobAsync(db, state, scope, cancellation);
+        return state;
+    }
+
+    internal static async Task RequireCurrentJobAsync(AppDbContext db, EngineeringRunState state, NativeEngineerScope scope,
+        CancellationToken cancellation)
+    {
         state.RequireNativeEngineer(scope);
         var job = await db.Jobs.AsNoTracking().SingleOrDefaultAsync(j => j.Id == scope.JobId &&
             j.ProjectId == scope.ProjectId && j.Kind == EngineeringService.JobKind &&
@@ -67,7 +74,6 @@ internal sealed class EfNativeEngineerAuthority(IDbContextFactory<AppDbContext> 
             throw new DomainException(ErrorCode.InvalidState);
         }
 
-        return state;
     }
 
     private static async Task RequireLeaseAsync(AppDbContext db, NativeEngineerScope scope, NativeAtlasTurn turn,
