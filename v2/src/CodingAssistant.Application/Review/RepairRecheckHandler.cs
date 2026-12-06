@@ -16,7 +16,7 @@ namespace CodingAssistant.Application.Review;
 /// </summary>
 public sealed class RepairRecheckHandler(IRepairRecheckStore store, IRepairRechecker rechecker, RoleModelService roleModels,
     IModelCatalog catalog, IActivityNotifier notifier, RepairRecoveryService recovery, TimeProvider clock,
-    ILogger<RepairRecheckHandler> logger) : IJobHandler
+    ILogger<RepairRecheckHandler> logger, LineageRecheckExecutor lineage) : IJobHandler
 {
     public const string JobKind = "engineering.recheck";
 
@@ -28,8 +28,15 @@ public sealed class RepairRecheckHandler(IRepairRecheckStore store, IRepairReche
         try
         {
             var work = await store.RequireWorkAsync(project, job.Id, job.BindingSha256, cancellation);
-            var findings = await VerdictsAsync(project, job.Id, work, cancellation);
-            await store.CompleteAsync(project, job.Id, job.BindingSha256, findings, clock.GetUtcNow(), cancellation);
+            if (work.Binding.DelegatedOrigin?.Lineage is not null)
+            {
+                await lineage.RunAsync(job, work, cancellation);
+            }
+            else
+            {
+                var findings = await VerdictsAsync(project, job.Id, work, cancellation);
+                await store.CompleteAsync(project, job.Id, job.BindingSha256, findings, clock.GetUtcNow(), cancellation);
+            }
             await notifier.NotifyAsync(project, CancellationToken.None);
             try
             {

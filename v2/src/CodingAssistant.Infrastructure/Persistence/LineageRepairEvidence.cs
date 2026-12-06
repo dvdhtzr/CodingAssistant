@@ -70,8 +70,8 @@ internal static class LineageRepairEvidence
             var origin = binding.DelegatedOrigin;
             if (cycle.BindingSha256 != admission.BindingSha256 || binding.Digest() != admission.BindingSha256 ||
                 binding.ParentRunId != admission.ParentRunId || binding.ChildRunId != admission.ChildRunId ||
-                origin?.GrantId != row.Id || origin.Lineage?.AuthoritySha256 != row.ApprovalSha256 ||
-                origin.Lineage.Admission != admission.Number || origin.SessionId != admission.SessionId ||
+                origin is not { Lineage: { } lineageOrigin } || origin.GrantId != row.Id || lineageOrigin.AuthoritySha256 != row.ApprovalSha256 ||
+                lineageOrigin.Admission != admission.Number || origin.SessionId != admission.SessionId ||
                 origin.SessionRevision != admission.SessionRevision)
             {
                 throw new DomainException(ErrorCode.SourceChanged);
@@ -115,7 +115,8 @@ internal static class LineageRepairEvidence
                     recheckBinding = job.BindingSha256;
                     if (job.BindingSha256 != recheck.BindingSha256 || Sha256Hex.Of(job.PayloadJson).Value != job.BindingSha256 ||
                         JsonSerializer.Deserialize<RepairRecheckJob>(job.PayloadJson, Json) is not { } payload ||
-                        payload.CycleId != cycle.Id.Value || payload.CycleBindingSha256 != binding.Digest())
+                        payload.CycleId != cycle.Id.Value || payload.CycleBindingSha256 != binding.Digest() ||
+                        payload.ChildSourceSha256 != child.SourceSha256 || payload.ChildLineageSha256 != child.LineageSha256)
                     {
                         throw new DomainException(ErrorCode.SourceChanged);
                     }

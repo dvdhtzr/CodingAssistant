@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CodingAssistant.Infrastructure.Persistence;
 
-internal sealed class EfRepairRecheckStore(IDbContextFactory<AppDbContext> contexts, IRepairCycleStore cycles) : IRepairRecheckStore
+internal sealed class EfRepairRecheckStore(IDbContextFactory<AppDbContext> contexts) : IRepairRecheckStore
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -16,12 +16,13 @@ internal sealed class EfRepairRecheckStore(IDbContextFactory<AppDbContext> conte
         CancellationToken cancellation)
     {
         // The cycle must be a succeeded, current repair; its exact binding is captured in the recheck's payload.
-        var work = await cycles.RequireRecheckAsync(project, cycle, cancellation);
-        var payload = JsonSerializer.Serialize(new RepairRecheckJob(cycle.Value, work.Binding.Digest()), Json);
-        var binding = Sha256Hex.Of(payload);
-
         await using var context = await contexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+        var work = await EfRepairCycleStore.RequireRecheckInTransactionAsync(context, project, cycle, cancellation);
+        var lineage = work.Binding.DelegatedOrigin?.Lineage is not null;
+        var payload = JsonSerializer.Serialize(new RepairRecheckJob(cycle.Value, work.Binding.Digest(),
+            lineage ? work.Child.SourceFingerprint() : null, lineage ? work.LineageSha256 : null), Json);
+        var binding = Sha256Hex.Of(payload);
         var existing = await context.RepairRechecks.AsNoTracking()
             .SingleOrDefaultAsync(r => r.CycleId == cycle && r.ProjectId == project, cancellation);
         if (existing is not null)
@@ -67,7 +68,9 @@ internal sealed class EfRepairRecheckStore(IDbContextFactory<AppDbContext> conte
             throw new DomainException(ErrorCode.InvalidState);
         }
 
-        return await cycles.RequireRecheckAsync(project, row.CycleId, cancellation);
+        var work = await EfRepairCycleStore.RequireRecheckInTransactionAsync(context, project, row.CycleId, cancellation);
+        RequireBinding(job, row, work);
+        return work;
     }
 
     public async Task CompleteAsync(ProjectId project, JobId recheck, string? binding, IReadOnlyList<RepairRecheckFindingView> findings,
@@ -83,6 +86,59 @@ internal sealed class EfRepairRecheckStore(IDbContextFactory<AppDbContext> conte
             throw new DomainException(ErrorCode.InvalidState);
         }
 
+        var work = await EfRepairCycleStore.RequireRecheckInTransactionAsync(context, project, row.CycleId, cancellation);
+        RequireBinding(job, row, work);
+        if (work.Binding.DelegatedOrigin?.Lineage is not null)
+        {
+            throw new DomainException(ErrorCode.InvalidState);
+        }
+
+        await SaveAsync(context, row, findings, now, cancellation);
+        await transaction.CommitAsync(cancellation);
+    }
+
+    public async Task CompleteLineageAsync(ProjectId project, JobId recheck, string? binding,
+        IReadOnlyList<LineageRecheckSubmission> submissions, DateTimeOffset now, CancellationToken cancellation)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+        var row = await context.RepairRechecks.SingleOrDefaultAsync(r => r.Id == recheck && r.ProjectId == project, cancellation)
+            ?? throw new DomainException(ErrorCode.NotFound);
+        var job = await context.Jobs.SingleAsync(j => j.Id == recheck && j.ProjectId == project, cancellation);
+        if (job.State != JobState.Running || binding is null || job.BindingSha256 != binding || row.VerdictsJson is not null)
+        {
+            throw new DomainException(ErrorCode.InvalidState);
+        }
+
+        var work = await EfRepairCycleStore.RequireRecheckInTransactionAsync(context, project, row.CycleId, cancellation);
+        RequireBinding(job, row, work);
+        if (work.Binding.DelegatedOrigin?.Lineage is null)
+        {
+            throw new DomainException(ErrorCode.InvalidState);
+        }
+
+        var findings = await LineageRecheckEvidence.BuildAsync(context, job, work, submissions, cancellation);
+        await SaveAsync(context, row, findings, now, cancellation);
+        await transaction.CommitAsync(cancellation);
+    }
+
+    private static void RequireBinding(Job job, RepairRecheck row, RepairRecheckWork work)
+    {
+        var payload = JsonSerializer.Deserialize<RepairRecheckJob>(job.PayloadJson, Json);
+        var lineage = work.Binding.DelegatedOrigin?.Lineage is not null;
+        if (job.Kind != RepairRecheckHandler.JobKind || job.ProjectId != row.ProjectId || job.Attempt != 1 ||
+            job.BindingSha256 != row.BindingSha256 || Sha256Hex.Of(job.PayloadJson).Value != job.BindingSha256 ||
+            payload is null || payload.CycleId != row.CycleId.Value || payload.CycleBindingSha256 != work.Binding.Digest() ||
+            payload.ChildSourceSha256 != (lineage ? work.Child.SourceFingerprint() : null) ||
+            payload.ChildLineageSha256 != (lineage ? work.LineageSha256 : null))
+        {
+            throw new DomainException(ErrorCode.SourceChanged);
+        }
+    }
+
+    private static async Task SaveAsync(AppDbContext context, RepairRecheck row, IReadOnlyList<RepairRecheckFindingView> findings,
+        DateTimeOffset now, CancellationToken cancellation)
+    {
         var verdictsJson = JsonSerializer.Serialize(findings, Json);
         row.Complete(verdictsJson, Sha256Hex.Of(verdictsJson).Value, now);
         try
@@ -94,7 +150,6 @@ internal sealed class EfRepairRecheckStore(IDbContextFactory<AppDbContext> conte
             throw new DomainException(ErrorCode.StaleRevision);
         }
 
-        await transaction.CommitAsync(cancellation);
     }
 
     private static async Task<RepairRecheckJobView> ViewAsync(AppDbContext context, RepairRecheck row, CancellationToken cancellation)

@@ -66,6 +66,8 @@ public static class ApplicationServices
         services.AddSingleton<IJobHandler, QaReviewHandler>();
         services.AddSingleton<IJobHandler, RepairCycleHandler>();
         services.AddSingleton<RepairRecheckService>();
+        services.AddSingleton<LineageRecheckExecutor>();
+        services.AddSingleton(provider => new Lazy<RepairRecheckService>(provider.GetRequiredService<RepairRecheckService>));
         services.AddSingleton<IssueDispositionService>();
         services.AddSingleton<RepairRecoveryReadService>();
         services.AddSingleton<IAlternateRepairPreparer, AlternateRepairPreparer>();

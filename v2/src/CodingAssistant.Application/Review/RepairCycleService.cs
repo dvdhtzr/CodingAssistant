@@ -45,7 +45,7 @@ public sealed record RepairCycleWork(RepairCycleBinding Binding, EngineeringRunS
 public sealed record RepairRecheckFinding(string ReviewId, int FindingIndex, EngineeringFinding Finding);
 
 public sealed record RepairRecheckWork(RepairCycleBinding Binding, EngineeringRunState Child, string Objective,
-    IReadOnlyList<RepairRecheckFinding> Findings);
+    IReadOnlyList<RepairRecheckFinding> Findings, string? LineageSha256 = null);
 
 public interface IRepairCycleStore
 {

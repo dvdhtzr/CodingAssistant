@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Primitives;
@@ -22,12 +23,15 @@ public interface IRepairRechecker
 public sealed record RepairRecheckRequest(bool OwnerAuthorized);
 
 public sealed record RepairRecheckFindingView(string ReviewId, int FindingIndex, string Origin, string Path, string Gate,
-    string Verdict, string State);
+    string Verdict, string State,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] LineageRecheckReceipt? Receipt = null);
 
 /// <summary>Recheck verdicts for one repair. Returned to the owner only: nothing here closes a finding.</summary>
 
 /// <summary>The durable recheck job's payload: which cycle, and the exact cycle binding it was admitted against.</summary>
-public sealed record RepairRecheckJob(string CycleId, string CycleBindingSha256);
+public sealed record RepairRecheckJob(string CycleId, string CycleBindingSha256,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ChildSourceSha256 = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ChildLineageSha256 = null);
 
 /// <summary>A durable recheck read back by id or as latest. Findings are null until the recheck has completed.</summary>
 public sealed record RepairRecheckJobView(string Id, string CycleId, string State, DateTimeOffset CreatedUtc,
@@ -46,6 +50,9 @@ public interface IRepairRecheckStore
     Task<RepairRecheckWork> RequireWorkAsync(ProjectId project, JobId recheck, string? binding, CancellationToken cancellation);
 
     /// <summary>Writes the verdicts once, while the recheck job is still running with its exact binding.</summary>
+    Task CompleteLineageAsync(ProjectId project, JobId recheck, string? binding,
+        IReadOnlyList<LineageRecheckSubmission> submissions, DateTimeOffset now, CancellationToken cancellation);
+
     Task CompleteAsync(ProjectId project, JobId recheck, string? binding, IReadOnlyList<RepairRecheckFindingView> findings,
         DateTimeOffset now, CancellationToken cancellation);
 }

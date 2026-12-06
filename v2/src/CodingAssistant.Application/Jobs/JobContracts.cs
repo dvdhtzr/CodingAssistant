@@ -39,6 +39,9 @@ public interface IJobHandler
     Task<ErrorCode?> AdmitAsync(JobContext job, CancellationToken cancellation) => Task.FromResult<ErrorCode?>(null);
 
     Task<JobOutcome> RunAsync(JobContext job, CancellationToken cancellation);
+
+    /// <summary>Runs after durable success, outside transition locks; failure cannot rewrite the completed job.</summary>
+    Task AfterSucceededAsync(JobContext job, CancellationToken cancellation) => Task.CompletedTask;
 }
 
 /// <summary>Enqueues, cancels, resumes and awaits jobs. Implemented by <see cref="JobRunner"/>.</summary>

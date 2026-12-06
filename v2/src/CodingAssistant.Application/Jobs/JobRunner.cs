@@ -200,6 +200,17 @@ public sealed partial class JobRunner(
         {
             await _queue.Writer.WriteAsync(job.Id, CancellationToken.None); // Retry.
         }
+        else if (job.State == JobState.Succeeded && !stopping.IsCancellationRequested)
+        {
+            try
+            {
+                await _handlers[job.Kind].AfterSucceededAsync(Context(job), stopping);
+            }
+            catch (Exception error)
+            {
+                LogProcessFailed(error, job.Id.Value); // The committed result remains authoritative.
+            }
+        }
     }
 
     // Loads a queued job and registers its cancellation under the transition lock.

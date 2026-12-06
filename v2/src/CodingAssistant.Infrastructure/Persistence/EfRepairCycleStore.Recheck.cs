@@ -19,45 +19,60 @@ namespace CodingAssistant.Infrastructure.Persistence;
 internal sealed partial class EfRepairCycleStore
 {
     public Task<RepairRecheckWork> RequireRecheckAsync(ProjectId project, JobId cycle, CancellationToken cancellation) =>
-        TransactionAsync(async context =>
+        TransactionAsync(context => RequireRecheckInTransactionAsync(context, project, cycle, cancellation), cancellation);
+
+    internal static async Task<RepairRecheckWork> RequireRecheckInTransactionAsync(AppDbContext context, ProjectId project,
+        JobId cycle, CancellationToken cancellation)
+    {
+        var job = await FindJobAsync(context, project, cycle, cancellation);
+        if (job.State != JobState.Succeeded)
         {
-            var job = await FindJobAsync(context, project, cycle, cancellation);
-            if (job.State != JobState.Succeeded)
-            {
-                throw new DomainException(ErrorCode.InvalidState);
-            }
+            throw new DomainException(ErrorCode.InvalidState);
+        }
 
-            var stored = Read(job).Binding;
-            if (stored.Digest() != job.BindingSha256 || stored.ProjectId != project.Value)
+        var stored = Read(job).Binding;
+        if (stored.Digest() != job.BindingSha256 || stored.ProjectId != project.Value)
+        {
+            throw new DomainException(ErrorCode.SourceChanged);
+        }
+
+        var child = await EfEngineeringStore.LoadAsync(context, project, stored.ChildRunId, cancellation);
+        if (child.Run.JobId != cycle || child.Run.Status != EngineeringRunStatus.Generated ||
+            child.Run.Phase != EngineeringRunState.RepairSourceGeneratedPhase)
+        {
+            throw new DomainException(ErrorCode.InvalidState);
+        }
+
+        if (await LatestRunIdAsync(context, project, cancellation) != child.Run.Id)
+        {
+            throw new DomainException(ErrorCode.StaleSourceRun);
+        }
+
+        var lineage = await EfEngineeringVerificationReader.ReadAsync(context, project, child.Run.Id, cancellation);
+        if (lineage.LineageSha256 is null)
+        {
+            throw new DomainException(ErrorCode.SourceChanged);
+        }
+
+        var proposal = await context.RepairProposals.AsNoTracking().SingleOrDefaultAsync(p => p.ProjectId == project &&
+            p.Id == stored.ProposalId, cancellation) ?? throw new DomainException(ErrorCode.NotFound);
+        if (stored.DelegatedOrigin is { Lineage: not null } origin)
+        {
+            var authority = await EfLineageRepairStore.FindAsync(context, project, origin.GrantId, cancellation);
+            authority.RequireConsumed(cycle.Value, stored);
+            await LineageRepairEvidence.RequireRootAsync(context, authority, cancellation);
+            if (proposal.SnapshotSha256 != stored.ProposalSha256 || proposal.TriageSha256 != stored.TriageSha256 ||
+                proposal.Revision != stored.TriageRevision)
             {
                 throw new DomainException(ErrorCode.SourceChanged);
             }
+        }
 
-            var child = await EfEngineeringStore.LoadAsync(context, project, stored.ChildRunId, cancellation);
-            if (child.Run.JobId != cycle || child.Run.Status != EngineeringRunStatus.Generated ||
-                child.Run.Phase != EngineeringRunState.RepairSourceGeneratedPhase)
-            {
-                throw new DomainException(ErrorCode.InvalidState);
-            }
-
-            if (await LatestRunIdAsync(context, project, cancellation) != child.Run.Id)
-            {
-                throw new DomainException(ErrorCode.StaleSourceRun);
-            }
-
-            var lineage = await EfEngineeringVerificationReader.ReadAsync(context, project, child.Run.Id, cancellation);
-            if (lineage.LineageSha256 is null)
-            {
-                throw new DomainException(ErrorCode.SourceChanged);
-            }
-
-            var proposal = await context.RepairProposals.AsNoTracking().SingleOrDefaultAsync(p => p.ProjectId == project &&
-                p.Id == stored.ProposalId, cancellation) ?? throw new DomainException(ErrorCode.NotFound);
-            var pinned = await PinnedAsync(context, proposal, cancellation);
-            var findings = pinned.Snapshot.Findings
-                .Select(f => new RepairRecheckFinding(f.Reference.ReviewId, f.Reference.FindingIndex, f.Finding))
-                .ToArray();
-            var projectRow = await EfProjectStore.FindAsync(context, project, cancellation) ?? throw new DomainException(ErrorCode.NotFound);
-            return new RepairRecheckWork(stored, child, projectRow.Objective, findings);
-        }, cancellation);
+        var pinned = await PinnedAsync(context, proposal, cancellation);
+        var findings = pinned.Snapshot.Findings
+            .Select(f => new RepairRecheckFinding(f.Reference.ReviewId, f.Reference.FindingIndex, f.Finding))
+            .ToArray();
+        var projectRow = await EfProjectStore.FindAsync(context, project, cancellation) ?? throw new DomainException(ErrorCode.NotFound);
+        return new RepairRecheckWork(stored, child, projectRow.Objective, findings, lineage.LineageSha256);
+    }
 }
