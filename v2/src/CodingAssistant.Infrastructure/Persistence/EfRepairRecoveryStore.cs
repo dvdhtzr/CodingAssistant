@@ -173,7 +173,7 @@ internal sealed class EfRepairRecoveryStore(IDbContextFactory<AppDbContext> cont
 
     // Evidence identity is stable across child source hashes and review IDs; line shifts
     // alone do not manufacture a new concern. Changed requirement or evidence is conservative.
-    private static string ConcernKey(EngineeringFinding finding) => CanonicalJson.Hash(new
+    internal static string ConcernKey(EngineeringFinding finding) => CanonicalJson.Hash(new
     {
         finding.Origin,
         finding.Path,
@@ -183,7 +183,7 @@ internal sealed class EfRepairRecoveryStore(IDbContextFactory<AppDbContext> cont
         finding.SourceExcerpt,
     }).Value;
 
-    private static Dictionary<string, EngineeringFinding> ClassifiedBlocking(RepairProposal proposal)
+    internal static Dictionary<string, EngineeringFinding> ClassifiedBlocking(RepairProposal proposal)
     {
         var snapshot = proposal.Snapshot();
         var defects = proposal.Decisions().Where(d => d.Classification == "ImplementationDefect").ToArray();
