@@ -18,9 +18,11 @@ public sealed record CollaborationPreview(CollaborationBinding Binding, string B
 public sealed record CollaborationView(string Id, int Revision, string State, CollaborationBinding Binding, string BindingSha256,
     bool Current, DateTimeOffset CreatedUtc, DateTimeOffset UpdatedUtc)
 {
-    public bool DispatchEnabled => false;
-    // Explicit owner-triggered Technical Lead decision jobs are available; downstream automatic dispatch is not.
+    // Only a current session can dispatch a review after an accepted structured Technical Lead decision.
+    public bool DispatchEnabled => Current;
+    // Session creation itself never invokes an agent.
     public bool DecisionJobsSupported => true;
+    public bool IndependentReviewDispatchSupported => true;
     public bool RepairAuthorized => false;
     public bool ExecutionEnabled => false;
     public bool Verified => false;
@@ -37,7 +39,7 @@ public interface ICollaborationStore
     Task RecoverAsync(CancellationToken cancellation);
 }
 
-public sealed class CollaborationService(ICollaborationStore store, IActivityNotifier notifier, ILogger<CollaborationService> logger, CollaborationDecisionService decisions)
+public sealed class CollaborationService(ICollaborationStore store, IActivityNotifier notifier, ILogger<CollaborationService> logger, CollaborationDecisionService decisions, DelegatedReviewService dispatch)
 {
     public Task<CollaborationPreview> PreviewAsync(ProjectId project, string runId, CancellationToken cancellation) =>
         store.PreviewAsync(project, HexId.Require(runId), cancellation);
@@ -55,6 +57,7 @@ public sealed class CollaborationService(ICollaborationStore store, IActivityNot
     {
         var view = await store.CancelAsync(project, HexId.Require(id), request, cancellation);
         await decisions.StopPendingAsync(project, view.Id);
+        await dispatch.StopPendingAsync(project, view.Id);
         return await NotifyAsync(project, view);
     }
 

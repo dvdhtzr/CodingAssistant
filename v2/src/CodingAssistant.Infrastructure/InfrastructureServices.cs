@@ -47,6 +47,7 @@ public static class InfrastructureServices
         services.AddSingleton<IDelegationStore, EfDelegationStore>();
         services.AddSingleton<ICollaborationStore, EfCollaborationStore>();
         services.AddSingleton<ICollaborationDecisionStore, EfCollaborationDecisionStore>();
+        services.AddSingleton<IDelegatedReviewStore, EfDelegatedReviewStore>();
         services.AddSingleton<IAgentCommunicationStore, EfAgentCommunicationStore>();
         services.AddSingleton<IEngineeringStore, EfEngineeringStore>();
         services.AddSingleton<ILeadReviewStore, EfLeadReviewStore>();

@@ -229,6 +229,7 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
 
     public int DecisionCalls => Volatile.Read(ref _decisionCalls);
     public ReplyGate? DecisionGate { get; set; }
+    public ReplyGate? DelegatedReviewGate { get; set; }
     public string DecisionReply { get; set; } = """{"toAgent":"LeadSoftwareEngineer","kind":"ReviewRequested","summary":"Inspect the saved source independently."}""";
 
     /// <summary>Holds a Software Engineer answer in flight: the call signals <see cref="Entered"/> and waits for <see cref="Release"/>.</summary>
@@ -417,13 +418,19 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
 
     private sealed class LeadRouted(ScriptedChat owner) : IChatClient
     {
-        public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
+        public async Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
             CancellationToken cancellationToken = default)
         {
             var instructions = options?.Instructions ?? "";
             owner.SystemPrompts.Enqueue(instructions);
+            if (owner.DelegatedReviewGate is { } gate)
+            {
+                gate.Entered.TrySetResult();
+                await gate.Release.Task;
+            }
+
             var recheck = instructions.Contains("verdicts", StringComparison.Ordinal) ? owner.LeadRecheckReply : null;
-            return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, recheck ?? owner.LeadReply)));
+            return new ChatResponse(new ChatMessage(ChatRole.Assistant, recheck ?? owner.LeadReply));
         }
 
         public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages,

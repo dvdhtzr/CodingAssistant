@@ -127,11 +127,14 @@ internal sealed class EfCollaborationDecisionStore(IDbContextFactory<AppDbContex
         _ = await EfCollaborationStore.FindAsync(db, project, sessionId, cancellation);
         var history = (await HistoryAsync(db, project, cancellation)).Where(entry => entry.Binding.SessionId == sessionId);
         var views = new List<CollaborationDecisionView>();
+        var dispatched = await EfDelegatedReviewStore.HistoryAsync(db, project, sessionId, cancellation);
         foreach (var entry in history)
         {
             var binding = entry.Binding;
             var message = await db.AgentCommunications.SingleOrDefaultAsync(row => row.ProjectId == project &&
                 row.MessageId == binding.Context.MessageId, cancellation);
+            var dispatchState = "NotRequested";
+            string? reviewId = null;
             if (message is not null)
             {
                 var receipt = message.Receipt();
@@ -146,11 +149,29 @@ internal sealed class EfCollaborationDecisionStore(IDbContextFactory<AppDbContex
                 {
                     throw new DomainException(ErrorCode.SourceChanged);
                 }
+
+                if (DelegatedReviewDispatch.Target(receipt.Proposal) is { } target)
+                {
+                    dispatchState = "NotAdmitted";
+                    var linked = dispatched.SingleOrDefault(r => r.Origin.DecisionJobId == entry.Job.Id.Value);
+                    if (linked is not null)
+                    {
+                        if (linked.Origin.MessageSequence != receipt.Sequence || linked.Origin.MessageId != binding.Context.MessageId ||
+                            linked.Origin.Reviewer != target || linked.Origin.LeaseId != message.LeaseId ||
+                            linked.Origin.ProposalSha256 != message.ProposalSha256)
+                        {
+                            throw new DomainException(ErrorCode.SourceChanged);
+                        }
+
+                        dispatchState = "ReviewAdmitted";
+                        reviewId = linked.Job.Id.Value;
+                    }
+                }
             }
 
             views.Add(new(entry.Job.Id.Value, sessionId, binding.SessionRevision, binding.Context.MessageId,
                 binding.Context.AssignmentSequence, entry.Job.State.ToString(), entry.Job.ErrorCode,
-                message?.Sequence, entry.Job.CreatedUtc, entry.Job.UpdatedUtc));
+                message?.Sequence, entry.Job.CreatedUtc, entry.Job.UpdatedUtc, dispatchState, reviewId));
         }
 
         await transaction.CommitAsync(cancellation);
@@ -182,7 +203,7 @@ internal sealed class EfCollaborationDecisionStore(IDbContextFactory<AppDbContex
         return rows.Select(row => new Entry(row, ReadBinding(row, project))).ToArray();
     }
 
-    private static CollaborationDecisionBinding ReadBinding(Job job, ProjectId project)
+    internal static CollaborationDecisionBinding ReadBinding(Job job, ProjectId project)
     {
         if (Sha256Hex.Of(job.PayloadJson).Value != job.BindingSha256)
         {

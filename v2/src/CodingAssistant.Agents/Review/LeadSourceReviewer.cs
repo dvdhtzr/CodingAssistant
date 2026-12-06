@@ -62,7 +62,11 @@ public sealed class LeadSourceReviewer(AgentPipeline pipeline) : ILeadSourceRevi
 
         return pipeline.RunAsync(contract, new AgentCall(request.ProjectId, AgentRole.LeadSoftwareEngineer,
             AgentPurpose.LeadSoftwareEngineer, request.Model, request.ReferenceId, request.SourceSha256,
-            Policy, Messages(request)), cancellation);
+            Policy, Messages(request))
+        {
+            RequireCurrentAsync = request.RequireCurrentAsync,
+            ExpectedModelDigest = request.ExpectedModelDigest,
+        }, cancellation);
     }
 
     internal static void RequireSnapshot(LeadReviewRequest request)

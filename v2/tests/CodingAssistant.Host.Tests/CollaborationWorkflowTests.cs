@@ -74,7 +74,8 @@ public sealed partial class VerificationScopeTests
         var session = (await started.Content.ReadFromJsonAsync<CollaborationView>(Token))!;
         Assert.True(session.Current);
         Assert.Equal("AwaitingDecision", session.State);
-        Assert.False(session.DispatchEnabled);
+        Assert.True(session.DispatchEnabled);
+        Assert.True(session.IndependentReviewDispatchSupported);
         Assert.True(session.DecisionJobsSupported);
         Assert.False(session.RepairAuthorized);
         Assert.False(session.ExecutionEnabled);

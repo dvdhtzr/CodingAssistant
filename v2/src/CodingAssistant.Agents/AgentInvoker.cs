@@ -20,7 +20,7 @@ public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients,
     OperationalTrace? observer = null, IProtectedRoundCapture? protectedCapture = null) : IAgentInvoker, IReceiptBoundAgentInvoker
 {
     public async Task<string> InvokeAsync(AgentCall call, CancellationToken cancellation) =>
-        (await InvokeCoreAsync(call, null, cancellation)).Text;
+        (await InvokeCoreAsync(call, call.ExpectedModelDigest, cancellation, call.RequireCurrentAsync)).Text;
 
     public async Task<AcceptedAgentReply> InvokeBoundAsync(AgentCall call, string expectedModelDigest, CancellationToken cancellation,
         Func<CancellationToken, Task>? requireCurrent = null)
