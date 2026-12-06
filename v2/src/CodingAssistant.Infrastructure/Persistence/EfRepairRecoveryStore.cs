@@ -196,6 +196,10 @@ internal sealed class EfRepairRecoveryStore(IDbContextFactory<AppDbContext> cont
         ProjectId project, string childRunId, CancellationToken cancellation)
     {
         var findings = new List<EngineeringFinding>();
+        // Historical children are no longer the latest source after another repair is admitted.
+        // Capture their exact persisted lineage explicitly, as the pinned-parent repair gate does.
+        // CurrentAsync still checks the binding, source fingerprint, provenance and accepted leases.
+        var source = await EfEngineeringVerificationReader.ReadAsync(context, project, childRunId, cancellation);
         foreach (var role in new[] { AgentRole.LeadSoftwareEngineer, AgentRole.QaEngineer })
         {
             var review = await EfLeadReviewStore.ForRole(context, project, role).Where(r => r.RunId == childRunId)
@@ -209,7 +213,7 @@ internal sealed class EfRepairRecoveryStore(IDbContextFactory<AppDbContext> cont
             if (role == AgentRole.LeadSoftwareEngineer)
             {
                 var reports = review.Reports();
-                if (!await EfLeadReviewStore.CurrentAsync(context, review, role, reports, cancellation, pinnedParent: true))
+                if (!await EfLeadReviewStore.CurrentAsync(context, review, role, reports, cancellation, source, pinnedParent: true))
                 {
                     throw new DomainException(ErrorCode.SourceChanged);
                 }
@@ -219,7 +223,7 @@ internal sealed class EfRepairRecoveryStore(IDbContextFactory<AppDbContext> cont
             else
             {
                 var reports = review.QaReports();
-                if (!await EfLeadReviewStore.CurrentAsync(context, review, role, reports, cancellation, pinnedParent: true))
+                if (!await EfLeadReviewStore.CurrentAsync(context, review, role, reports, cancellation, source, pinnedParent: true))
                 {
                     throw new DomainException(ErrorCode.SourceChanged);
                 }
