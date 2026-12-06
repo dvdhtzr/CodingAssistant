@@ -1,0 +1,213 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using CodingAssistant.Agents;
+using CodingAssistant.Agents.Ollama;
+using CodingAssistant.Application.Engineering;
+using CodingAssistant.Application.Inference;
+using CodingAssistant.Application.Jobs;
+using CodingAssistant.CodeAtlas;
+using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Engineering;
+using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Host.Configuration;
+using CodingAssistant.Host.Composition;
+using CodingAssistant.Infrastructure;
+using CodingAssistant.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using static CodingAssistant.Host.Tests.PlanningEndpointTests;
+
+namespace CodingAssistant.Host.Tests;
+
+/// <summary>Disposable model-free host composition. These synthetic qualifications cannot activate production.</summary>
+public sealed class QualifiedInitialEngineerTests
+{
+    private const string Model = "qwen2.5-coder:14b";
+    private const string LegacyTool = """{"toolRequest":{"name":"atlas.find_symbols","argument":"private-canary"}}""";
+    private const string NativeTool = """{"done":true,"done_reason":"stop","message":{"role":"assistant","content":"","tool_calls":[{"function":{"index":0,"name":"atlas_find_symbols","arguments":{"query":"private-canary"}}}]}}""";
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
+    public async Task Mode_matrix_keeps_source_and_provenance_equivalent_without_observer_authority(bool streaming, bool native, bool workspace)
+    {
+        var useQualified = streaming || native;
+        using var transport = new FixtureTransport(streaming,
+            Answer(ScriptedChat.Implementation), native ? NativeTool : Answer(LegacyTool),
+            Answer("private-canary invalid response"), Answer(ScriptedChat.AppReply));
+        using var host = FixtureHost(streaming, native, workspace, transport);
+        host.Chat.PlanReply = ScriptedChat.TwoTaskPlan;
+        host.Chat.EngineerScript.Enqueue((ScriptedChat.Implementation, null));
+        host.Chat.EngineerScript.Enqueue((LegacyTool, null));
+        host.Chat.EngineerScript.Enqueue(("private-canary invalid response", null));
+        host.Chat.EngineerScript.Enqueue((ScriptedChat.AppReply, null));
+        var (project, runId) = await RunAsync(host);
+        await using var db = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token);
+        var state = await db.EngineeringRuns.AsNoTracking().SingleAsync(r => r.Id == runId, Token);
+        Assert.Equal(EngineeringRunStatus.Generated, state.Status);
+        Assert.Equal("SourceOnlyGenerated", state.Phase);
+        var files = await db.EngineeringRunFiles.AsNoTracking().Where(f => f.RunId == runId).OrderBy(f => f.Path).ToListAsync(Token);
+        Assert.Equal(["app.js", "index.html"], files.Select(f => f.Path));
+        var expectedFirst = CodingAssistant.Agents.Engineering.SoftwareEngineerContracts.Parse(ScriptedChat.Implementation).Files[0];
+        var expectedLast = CodingAssistant.Agents.Engineering.SoftwareEngineerContracts.Parse(ScriptedChat.AppReply).Files[0];
+        Assert.Equal(expectedLast.Content, files[0].Content);
+        Assert.Equal(expectedFirst.Content, files[1].Content);
+        var writes = await db.EngineeringSourceWrites.AsNoTracking().Where(w => w.RunId == runId).ToListAsync(Token);
+        var proofs = await db.EngineeringSourceProvenance.AsNoTracking().Where(p => p.RunId == runId).ToListAsync(Token);
+        Assert.Equal(2, writes.Count);
+        Assert.Equal(2, proofs.Count);
+        var last = Assert.Single(proofs, p => p.WorkItemId == "notes-logic");
+        var leases = await db.InferenceLeases.AsNoTracking().Where(l => l.ProjectId == project && l.Role == AgentRole.SoftwareEngineer).ToListAsync(Token);
+        Assert.Equal(4, leases.Count);
+        Assert.Equal(Sha256Hex.Of(ScriptedChat.AppReply).Value, Assert.Single(leases, l => l.Id == last.LeaseId).ResponseSha256);
+        Assert.Equal(useQualified ? 4 : 0, transport.Bodies.Count);
+        Assert.Equal(useQualified ? 0 : 4, host.Chat.EngineerCalls);
+        var events = await db.EngineeringRunEvents.AsNoTracking().Where(e => e.RunId == runId).ToListAsync(Token);
+        Assert.Single(events, e => e.Kind == "EngineerAtlasInspected");
+        Assert.Single(events, e => e.Kind == "EngineerOutputRejected");
+        Assert.Equal(native ? 1 : 0, events.Count(e => e.Kind == EngineeringRunState.NativeAtlasAdmitted));
+        Assert.Equal(native ? 1 : 0, events.Count(e => e.Kind == EngineeringRunState.NativeAtlasCompleted));
+        if (useQualified)
+        {
+            Assert.Equal(2, leases.Count(l => l.ResponseSha256 is not null));
+            Assert.All(writes, write => Assert.Contains(proofs, proof => proof.LeaseId == write.LeaseId));
+            for (var i = 0; i < transport.Bodies.Count; i++)
+            {
+                using var body = JsonDocument.Parse(transport.Bodies[i]);
+                Assert.Equal(streaming, body.RootElement.GetProperty("stream").GetBoolean());
+                Assert.Equal(!native, body.RootElement.TryGetProperty("format", out _));
+                Assert.Equal(native && i != 0, body.RootElement.TryGetProperty("tools", out _));
+            }
+
+            using var continuation = JsonDocument.Parse(transport.Bodies[2]);
+            var history = continuation.RootElement.GetProperty("messages");
+            var final = history[history.GetArrayLength() - 1];
+            Assert.Equal(native ? "tool" : "user", final.GetProperty("role").GetString());
+            if (native)
+            {
+                Assert.Equal("atlas_find_symbols", final.GetProperty("tool_name").GetString());
+            }
+            else
+            {
+                Assert.StartsWith("HOST CODE ATLAS READ-ONLY RESULT", final.GetProperty("content").GetString(), StringComparison.Ordinal);
+            }
+        }
+
+        var activity = await db.ActivityEvents.AsNoTracking().Where(e => e.ProjectId == project).ToListAsync(Token);
+        Assert.All(activity, e => Assert.DoesNotContain("private-canary", e.PayloadJson, StringComparison.Ordinal));
+        Assert.DoesNotContain(events, e => e.Detail.Contains("private-canary", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("no-evidence")]
+    [InlineData("version")]
+    [InlineData("terminal")]
+    public async Task Missing_qualification_or_terminal_failure_never_falls_back_or_commits(string scenario)
+    {
+        using var transport = new FixtureTransport(true, Answer("{}"), Answer("{}"), Answer("{}"));
+        using var host = FixtureHost(true, true, false, transport, scenario != "no-evidence",
+            scenario == "version" ? "0.99.1" : "0.99.0");
+        var (project, runId) = await RunAsync(host);
+        await using var db = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token);
+        var run = await db.EngineeringRuns.AsNoTracking().SingleAsync(r => r.Id == runId, Token);
+        Assert.Equal(EngineeringRunStatus.Failed, run.Status);
+        Assert.Empty(await db.EngineeringSourceWrites.Where(w => w.RunId == runId).ToListAsync(Token));
+        Assert.Empty(await db.EngineeringSourceProvenance.Where(p => p.RunId == runId).ToListAsync(Token));
+        Assert.Empty(await db.EngineeringRunFiles.Where(f => f.RunId == runId).ToListAsync(Token));
+        Assert.Equal(0, host.Chat.EngineerCalls);
+        Assert.Equal(scenario == "terminal" ? 3 : 0, transport.Bodies.Count);
+        Assert.Empty(await db.InferenceLeases.Where(l => l.ProjectId == project &&
+            l.Role == AgentRole.SoftwareEngineer && l.ResponseSha256 != null).ToListAsync(Token));
+    }
+
+    [Fact]
+    public void Production_switches_remain_closed_until_integrated_qualification_and_activation()
+    {
+        var options = new CodingAssistantOptions { OwnerToken = TestHost.OwnerToken };
+        Assert.Empty(options.Validate());
+        foreach (var (streaming, native) in new[] { (true, false), (false, true), (true, true) })
+        {
+            options.InitialEngineerStreamingEnabled = streaming;
+            options.InitialEngineerNativeAtlasEnabled = native;
+            Assert.Contains(options.Validate(), problem => problem.Contains("not yet qualified", StringComparison.Ordinal));
+            Assert.Throws<InvalidOperationException>(() => new ServiceCollection().AddCodingAssistant(options));
+        }
+    }
+
+    private static TestHost FixtureHost(bool streaming, bool native, bool workspace, FixtureTransport transport,
+        bool evidence = true, string version = "0.99.0") => new()
+    {
+        ObservatoryEnabled = workspace,
+        QualificationServices = services =>
+        {
+            services.AddInitialEngineerProtocolPersistence();
+            services.AddInitialEngineerNativeAtlas();
+            services.AddInitialEngineerProtocol();
+            services.AddSingleton(new OllamaEngineerRoundTransport(transport));
+            services.AddSingleton<ILocalOllamaVersion>(new FixtureVersion(version));
+            services.AddSingleton<IEngineerProtocolAdmission>(provider => new EngineerProtocolAdmission(
+                streaming, native, true, evidence && (streaming || native) ? [new EngineerProtocolQualification(Model,
+                    Sha256Hex.Of("digest:" + Model).Value, "0.99.0", streaming, native,
+                    EngineerProtocolQualification.CurrentContractRevision, Sha256Hex.Of("synthetic fixture only").Value)] : [],
+                provider.GetRequiredService<IModelCatalog>(), provider.GetRequiredService<ILocalOllamaVersion>()));
+        },
+    };
+
+    private static async Task<(ProjectId Project, string RunId)> RunAsync(TestHost host)
+    {
+        var (client, url, version, sha) = await ApprovedAsync(host);
+        using var authenticated = client;
+        await RecommendAndApproveAsync(client, url, version, sha, "technology-stack");
+        await RecommendAndApproveAsync(client, url, version, sha, "architecture-style");
+        var plan = await PlanAsync(client, url, version, sha);
+        using var started = await client.PostAsJsonAsync(url + "/engineering-runs", new
+        {
+            planRevision = 1,
+            planSha256 = plan.GetProperty("planSha256").GetString(),
+        }, Token);
+        Assert.Equal(HttpStatusCode.Accepted, started.StatusCode);
+        var runId = (await started.Content.ReadFromJsonAsync<JsonElement>(Token)).GetProperty("run").GetProperty("id").GetString()!;
+        var project = ProjectId.Parse(url.Split('/')[^1]);
+        await using var db = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token);
+        var run = await db.EngineeringRuns.AsNoTracking().SingleAsync(r => r.Id == runId, Token);
+        await host.Services.GetRequiredService<IJobQueue>().WaitAsync(run.JobId!.Value, Token).WaitAsync(TimeSpan.FromSeconds(30), Token);
+        return (project, runId);
+    }
+
+    private static string Answer(string text) => JsonSerializer.Serialize(new
+    {
+        done = true,
+        done_reason = "stop",
+        message = new { role = "assistant", content = text },
+    });
+
+    private sealed class FixtureTransport(bool streaming, params string[] replies) : HttpMessageHandler
+    {
+        private readonly Queue<string> _replies = new(replies);
+        internal List<string> Bodies { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Assert.Equal(new Uri("http://127.0.0.1:11434/api/chat"), request.RequestUri);
+            Bodies.Add(await request.Content!.ReadAsStringAsync(cancellationToken));
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(_replies.Dequeue(), Encoding.UTF8, streaming ? "application/x-ndjson" : "application/json"),
+            };
+        }
+    }
+
+    private sealed class FixtureVersion(string version) : ILocalOllamaVersion
+    {
+        public Task<string?> ReadAsync(CancellationToken cancellation) => Task.FromResult<string?>(version);
+    }
+}
