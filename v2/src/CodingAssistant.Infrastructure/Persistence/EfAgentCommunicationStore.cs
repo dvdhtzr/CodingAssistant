@@ -39,7 +39,7 @@ internal sealed class EfAgentCommunicationStore(IDbContextFactory<AppDbContext> 
         {
             decision = await EfCollaborationDecisionStore.RequireCurrentAsync(context, job, running: true, cancellation);
             if (decision.SessionId != submission.SessionId || decision.SessionRevision != submission.SessionRevision ||
-                decision.Context != scope)
+                decision.Context != scope || proposal.Draft.ReplyTo is not null || proposal.Draft.EvidenceSequence is not null)
             {
                 throw new DomainException(ErrorCode.SourceChanged);
             }
@@ -62,13 +62,15 @@ internal sealed class EfAgentCommunicationStore(IDbContextFactory<AppDbContext> 
             throw new DomainException(ErrorCode.InvalidInput);
         }
 
+        var decisionCreatedUtc = job is null ? session.UpdatedUtc : await context.Jobs.Where(j => j.Id == job.Id &&
+            j.ProjectId == scope.ProjectId).Select(j => j.CreatedUtc).SingleAsync(cancellation);
         var reference = CommunicationSubmission.ReferenceFor(submission.SessionId, submission.SessionRevision, scope);
         var lease = await context.InferenceLeases.SingleOrDefaultAsync(l => l.ProjectId == scope.ProjectId &&
             l.Id == submission.LeaseId, cancellation);
         if (lease is null || lease.State != InferenceLeaseState.ResponseAccepted || lease.Role != scope.From ||
             lease.ReferenceId != reference || lease.SourceSha256 != scope.SourceSha256 ||
             !Sha256Hex.IsValid(lease.ModelDigest) || lease.ResponseSha256 != Sha256Hex.Of(submission.RawReply).Value ||
-            lease.StartedUtc < session.UpdatedUtc ||
+            lease.StartedUtc < session.UpdatedUtc || lease.StartedUtc < decisionCreatedUtc ||
             (decision is not null && (lease.Model != decision.Model || lease.ModelDigest != decision.ModelDigest)))
         {
             throw new DomainException(ErrorCode.InferenceLeaseInterrupted);

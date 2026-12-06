@@ -75,6 +75,7 @@ public sealed partial class VerificationScopeTests
         Assert.True(session.Current);
         Assert.Equal("AwaitingDecision", session.State);
         Assert.False(session.DispatchEnabled);
+        Assert.True(session.DecisionJobsSupported);
         Assert.False(session.RepairAuthorized);
         Assert.False(session.ExecutionEnabled);
         Assert.False(session.Verified);

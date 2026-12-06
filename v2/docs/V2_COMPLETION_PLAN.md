@@ -2,7 +2,7 @@
 
 Status: **approved as the single working sequence, 2026-12-03.** Work follows this order. Anything outside it waits until the step it depends on is done, unless the owner reorders it.
 
-Active gate: **Step 3 — V8 review, repair and autonomous collaboration**, following AO3 final acceptance with the owner-approved evidence disposition (2026-12-06). Steps 1 and 2 are closed by disposition. PR #310 merged at `e6eaebbd`; PR #311 merged at `fc2e8a40` following Windows recovery regression. V8 is active on `feature/v8-collaboration`. See [coordinated roadmap](COORDINATED_ROADMAP.md).
+Active gate: **Step 3 — V8 review, repair and autonomous collaboration**, following AO3 final acceptance with the owner-approved evidence disposition (2026-12-06). Steps 1 and 2 are closed by disposition. PR #310 merged at `e6eaebbd`; PR #311 merged at `fc2e8a40` following Windows recovery regression. PR #312 merged at `49a9b804`; V8 is active on `feature/v8-collaboration-orchestration`. See [coordinated roadmap](COORDINATED_ROADMAP.md).
 
 Scope: finish the v2 port (V7 to V10) and the AET acceptance gates that sit alongside it. v1 remains the product until the V10 cutover, and cutover needs the owner's explicit authorization.
 
@@ -87,4 +87,4 @@ Historical work items below are retained for provenance. The three explicit bloc
 4. Owner-host time for remaining execution-promotion and AET-11 gates.
 
 
-V8 collaboration branch implements exact-source owner-approved session admission/preview/cancel/explicit resume and durable accepted-inference-bound messages, awaiting generated migration and Windows verification. No automatic dispatch or delegated repair grant is introduced by this batch. Remaining lifecycle, TL decision invocation and repair authority work continues within the same V8 milestone.
+V8 collaboration persistence (#312) is owner-host qualified and merged. Explicit bounded Technical Lead decision jobs now invoke the existing local MAF/Ollama path, bind assignment/review evidence and publish validated messages using exact lease receipts. Windows model-free regression pending; no new schema change. No automatic downstream dispatch or delegated repair grant. Remaining autonomous orchestration, repair authority, root cause/adaptive plan and convergence work continues within the same V8 milestone.

@@ -19,6 +19,8 @@ public sealed record CollaborationView(string Id, int Revision, string State, Co
     bool Current, DateTimeOffset CreatedUtc, DateTimeOffset UpdatedUtc)
 {
     public bool DispatchEnabled => false;
+    // Explicit owner-triggered Technical Lead decision jobs are available; downstream automatic dispatch is not.
+    public bool DecisionJobsSupported => true;
     public bool RepairAuthorized => false;
     public bool ExecutionEnabled => false;
     public bool Verified => false;
