@@ -43,8 +43,10 @@ public static partial class CaptureSanitizer
                     segments.EnumerateArray().All(s => s.ValueKind == JsonValueKind.String) &&
                     SafeAssembly(segments.EnumerateArray().Select(s => s.GetString()!).ToArray(), secrets),
                 CaptureClassification.AtlasResult => ReadbackAtlas(root, secrets),
-                CaptureClassification.ProviderRequest => ReadbackRequest(root, secrets),
-                CaptureClassification.ProviderResponse => ReadbackResponse(root, secrets),
+                CaptureClassification.ProviderRequest => root.TryGetProperty("projection", out _)
+                    ? ReadbackQualifiedRequest(root, identity, secrets) : ReadbackRequest(root, secrets),
+                CaptureClassification.ProviderResponse => root.TryGetProperty("projection", out _)
+                    ? ReadbackQualifiedResponse(root, identity, secrets) : ReadbackResponse(root, secrets),
                 _ => false,
             };
         }
@@ -95,7 +97,9 @@ public static partial class CaptureSanitizer
 
     private static bool ReadbackDetailed(JsonElement root, CaptureIdentity identity, IReadOnlyList<string> secrets)
     {
-        if (!Fields(root, "messages") || !root.TryGetProperty("messages", out var messages) ||
+        var qualified = root.TryGetProperty("qualifiedProtocol", out var mode);
+        if ((qualified && mode.ValueKind != JsonValueKind.True) ||
+            !Fields(root, qualified ? ["messages", "qualifiedProtocol"] : ["messages"]) || !root.TryGetProperty("messages", out var messages) ||
             messages.ValueKind != JsonValueKind.Array || messages.GetArrayLength() is < 1 or > MaxSegments)
         {
             return false;
@@ -108,7 +112,7 @@ public static partial class CaptureSanitizer
             if (!Fields(message, "index", "role", "content", "omitted") ||
                 !message.TryGetProperty("index", out var index) || !index.TryGetInt32(out var ordinal) ||
                 ordinal <= previous || ordinal >= MaxSegments ||
-                !TryString(message, "role", out var role) || role is not ("system" or "user" or "assistant") ||
+                !TryString(message, "role", out var role) || (role is not ("system" or "user" or "assistant") && !(qualified && role == "tool")) ||
                 (role == "system") != (identity.Classification == CaptureClassification.Instructions) ||
                 !message.TryGetProperty("omitted", out var omitted) || !message.TryGetProperty("content", out var content))
             {

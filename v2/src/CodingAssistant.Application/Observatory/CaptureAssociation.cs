@@ -35,6 +35,7 @@ public sealed class CaptureAssociation(IObservatoryHistoryReader history)
         {
             var stages = new List<(ActivityEvent Row, string Stage, int Attempt, string? Lease, string? Outcome, int? Status, int? Ordinal)>();
             long previous = 0;
+            bool? qualifiedRound = null;
             foreach (var row in rows)
             {
                 if (row.Sequence <= previous || row.ProjectId != identity.ProjectId ||
@@ -59,6 +60,13 @@ public sealed class CaptureAssociation(IObservatoryHistoryReader history)
                 }
 
                 var stage = payload.GetProperty("stage").GetString() ?? "";
+                var qualified = payload.TryGetProperty("qualifiedProtocol", out var mode) && mode.ValueKind == JsonValueKind.True;
+                if (qualifiedRound is { } expected && expected != qualified)
+                {
+                    return null;
+                }
+
+                qualifiedRound = qualified;
                 var attempt = payload.GetProperty("attempt").GetInt32();
                 if (attempt is < 1 or > 3)
                 {
@@ -109,7 +117,8 @@ public sealed class CaptureAssociation(IObservatoryHistoryReader history)
                 stages.Any(s => s.Attempt != start.Attempt || s.Row.Model != start.Row.Model ||
                     s.Row.SourceSha256 != start.Row.SourceSha256) ||
                 providerStage.Status is not (>= 200 and <= 299) ||
-                providerStage.Outcome is not ("AnswerReturned" or "AnswerRejected"))
+                (providerStage.Outcome is not ("AnswerReturned" or "AnswerRejected") &&
+                    !(qualifiedRound == true && providerStage.Outcome == "NativeToolReturned")))
             {
                 return null;
             }
@@ -120,7 +129,7 @@ public sealed class CaptureAssociation(IObservatoryHistoryReader history)
                 var consultations = stages.Where(s => s.Stage == "ConsultationAppended").ToArray();
                 if (consultations.Length != 1 || consultations[0].Ordinal != requested ||
                     consultations[0].Row.Sequence <= providerStage.Row.Sequence ||
-                    providerStage.Outcome != "AnswerReturned")
+                    (providerStage.Outcome != "AnswerReturned" && !(qualifiedRound == true && providerStage.Outcome == "NativeToolReturned")))
                 {
                     return null;
                 }

@@ -161,7 +161,10 @@ public static partial class CaptureSanitizer
 
     public static SanitizedCapture? QualifiedResponse(ProjectId project, QualifiedRoundContent round, IReadOnlyList<string> secrets)
     {
-        if (!HexId.IsValid(project.Value) || !QualifiedBounds(round) || !ValidSecrets(secrets))
+        if (!HexId.IsValid(project.Value) || !QualifiedBounds(round) || !ValidSecrets(secrets) ||
+            round.PromptEvalCount is < 0 || round.EvalCount is < 0 ||
+            new[] { round.TotalDuration, round.LoadDuration, round.PromptEvalDuration, round.EvalDuration }
+                .Any(value => value is < 0 or > 9_007_199_254_740_991L))
         {
             return null;
         }
@@ -198,10 +201,15 @@ public static partial class CaptureSanitizer
             fields["assembledAnswer"] = SafeAssembly([round.Answer!], secrets) ? round.Answer : null;
         }
 
+        if (!KnownValuesSafe(JsonSerializer.Serialize(fields), secrets))
+        {
+            return null;
+        }
+
         return Encode(fields, true);
     }
 
-    private static bool QualifiedBounds(QualifiedRoundContent round) =>
+    internal static bool QualifiedBounds(QualifiedRoundContent round) =>
         (long)Encoding.UTF8.GetByteCount(round.RequestBody) + Encoding.UTF8.GetByteCount(round.Answer ?? "") +
             Encoding.UTF8.GetByteCount(round.Call?.Argument ?? "") <= 256 * 1024 &&
         round.WireBytes is > 0 and <= 2 * 1024 * 1024 && round.Frames is >= 1 and <= 8192 &&
@@ -261,14 +269,12 @@ public static partial class CaptureSanitizer
 
         if (row.TryGetProperty("tool_calls", out var calls))
         {
-            if (role != "assistant" || content.Length != 0 || !ReadQualifiedCall(calls, out var name, out var argument))
+            if (role != "assistant" || content.Length != 0 || !ReadQualifiedCall(calls, out _, out var argument))
             {
                 return false;
             }
 
-            message = new(role, content, name, calls, argument);
-            // tool_name belongs only to actual tool-result messages, never assistant calls.
-            message = message with { ToolName = null };
+            message = new(role, content, null, calls, argument);
             return true;
         }
 

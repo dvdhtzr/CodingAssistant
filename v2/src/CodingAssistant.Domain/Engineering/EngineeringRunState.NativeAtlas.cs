@@ -72,6 +72,15 @@ public sealed partial class EngineeringRunState
         Record(NativeAtlasAdmitted, detail, now);
     }
 
+    /// <summary>Read-only proof that the exact native call was admitted and completed, not permission to replay it.</summary>
+    public bool HasCompletedNativeAtlas(NativeEngineerScope scope, NativeAtlasTurn turn)
+    {
+        RequireNativeEngineer(scope);
+        var detail = turn.Receipt(scope);
+        return _events.Count(e => e.Kind == NativeAtlasAdmitted && e.Detail == detail) == 1 &&
+            _events.Count(e => e.Kind == NativeAtlasCompleted && e.Detail == detail) == 1;
+    }
+
     /// <summary>Recheck the same scope, record the bounded result metadata, and close the exact admission.</summary>
     public void CompleteNativeAtlas(NativeEngineerScope scope, NativeAtlasTurn turn,
         string sourceRevision, int resultCount, DateTimeOffset now)
