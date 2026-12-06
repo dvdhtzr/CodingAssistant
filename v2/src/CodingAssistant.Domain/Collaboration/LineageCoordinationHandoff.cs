@@ -15,12 +15,33 @@ public sealed record LineageCoordinationHandoff(
 
     public static LineageCoordinationHandoff Capture(LineageRepairAuthorization authority,
         CollaborationSession previous, string childSessionId, CollaborationBinding child,
-        LineageCycleEvidence evidence, LineageConvergenceDecision convergence)
+        LineageCycleEvidence evidence, LineageConvergenceDecision convergence) =>
+        Build(authority, previous, childSessionId, child, evidence, convergence, retired: false);
+
+    /// <summary>Reconstructs an existing receipt without reviving the retired coordination epoch.</summary>
+    public static LineageCoordinationHandoff Reconstruct(LineageRepairAuthorization authority,
+        CollaborationSession previous, string childSessionId, CollaborationBinding child,
+        LineageCycleEvidence evidence, LineageConvergenceDecision convergence) =>
+        Build(authority, previous, childSessionId, child, evidence, convergence, retired: true);
+
+    private static LineageCoordinationHandoff Build(LineageRepairAuthorization authority,
+        CollaborationSession previous, string childSessionId, CollaborationBinding child,
+        LineageCycleEvidence evidence, LineageConvergenceDecision convergence, bool retired)
     {
         authority.RequireActive();
         var approval = authority.Approval();
         var last = authority.Admissions().LastOrDefault() ?? throw new DomainException(ErrorCode.InvalidState);
-        previous.RequireAwaitingDecision(last.SessionRevision);
+        if (retired)
+        {
+            if (previous.State != CollaborationSessionState.Continued || previous.Revision != last.SessionRevision + 1)
+            {
+                throw new DomainException(ErrorCode.StaleRevision);
+            }
+        }
+        else
+        {
+            previous.RequireAwaitingDecision(last.SessionRevision);
+        }
         var parent = previous.Binding();
         previous.RequireCurrent(parent);
         if (previous.Id != last.SessionId || previous.ProjectId != authority.ProjectId ||
@@ -35,6 +56,7 @@ public sealed record LineageCoordinationHandoff(
             evidence.Binding.ParentRunId != parent.RunId || evidence.Binding.ParentSourceSha256 != parent.SourceSha256 ||
             evidence.Binding.ParentLineageSha256 != parent.LineageSha256 ||
             evidence.Binding.ChildRunId != child.RunId || last.ChildRunId != child.RunId ||
+            evidence.Binding.ProjectId != parent.ProjectId.Value || evidence.Binding.PlanSha256 != parent.PlanSha256 ||
             child.ProjectId != parent.ProjectId || child.PlanSha256 != parent.PlanSha256 ||
             child.PolicyRevision != parent.PolicyRevision || child.PolicySha256 != parent.PolicySha256 ||
             !Sha256Hex.IsValid(child.SourceSha256) || !Sha256Hex.IsValid(child.LineageSha256) ||
@@ -48,7 +70,7 @@ public sealed record LineageCoordinationHandoff(
             throw new DomainException(ErrorCode.DelegationNotAuthorized);
         }
 
-        return new(authority.ApprovalSha256, last.Number, previous.Id, previous.Revision,
+        return new(authority.ApprovalSha256, last.Number, previous.Id, last.SessionRevision,
             childSessionId, parent, child, last.JobId, last.BindingSha256, evidence.RecheckJobId!,
             evidence.RecheckBindingSha256!, evidence.RecheckVerdictsSha256!,
             evidence.Binding.SpecificationSha256, evidence.Binding.ArchitectureSha256,
