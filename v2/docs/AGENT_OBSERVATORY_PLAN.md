@@ -774,3 +774,30 @@ Owner-local qualification at `Test-Ao3ActualModel.ps1 -ExpectedCommit a815383140
 Streaming-only (`-Mode Streaming`) and Native-only (`-Mode Native`) qualification against the same model and fixture do not yet pass the shared `Assert.NotEmpty(consultations)` gate. In Streaming mode with `format=json` forced and no tools advertised, qwen3.5:9b never voluntarily emits the legacy text `{"toolRequest":...}` object and goes directly to a valid final changeset (2 writes, 2 proofs, 0 consultations, 0 rejections). In Native-only mode (non-streaming + advertised tools without JSON format) it also chooses direct final text for both tasks (first succeeds, second is rejected and the run ends as `Failed` with 1 write/1 proof, 0 consultations). Both are model-level inspection-insistence issues against the shared TwoTaskPlan fixture, not transport or parser regressions; the identical architecture passes Combined because the combination of streaming without JSON format plus advertised tools is the one configuration where this model preferentially routes through its tool pathway. No fixture tuning or prompt sharpening was committed here: those are a separate decision that redefines Streaming/Native qualification criteria and belongs to a follow-up with explicit owner direction. qwen2.5-coder family remains out-of-scope for native AO3 under current Ollama regardless of mode.
 
 Not yet demonstrated: real browser-driven observation of this run, cancellation/recovery exercise, cooperative lookup budget stress, quantitative performance characterization, Streaming and Native mode acceptance against any installed model, final consolidated AO3 acceptance. Production flags remain explicitly closed; no merge, no AO4, no execution promotion, no model download, no automatic model switching. The parser fix is a strict host-read-side relaxation accompanied by a dedicated regression; no legacy transport path, admission policy, consent surface, protected capture classification, schema, dependency or configuration value was altered. Capture at this commit: `a8153831 fix(ao3): accept Ollama 0.40 provider id on native tool_call` on local branch `feature/agent-observatory-ao3` (remote `origin/feature/agent-observatory-ao3` still at `a7439d6d`, no push performed here).
+
+
+### AO3 Phase A completion and consolidated remaining work — 2026-12-06
+
+Owner supplied completed 10/10 empirical matrix at `9434296383254773f9ca9bed74599564917be588`, Ollama 0.40.18, contract revision 1, temperature 0.2, numCtx 16384, numPredict 8000, thinking false. No stop reason. All ten reports retain productionActivation=false, executionEnabled=false and scriptedEngineerCalls=0.
+
+| Model | Mode | Qualification | Consultations/native completed | Writes/proofs | Wall ms | Launcher exit |
+|---|---|---|---|---|---:|---|
+| qwen3-coder:30b | Streaming | Fail | 0/0 | 2/2 | 61718.58 | 2 (historical) |
+| qwen3-coder:30b | Native | Fail | 0/0 | 1/1 | 33308.73 | 2 (historical) |
+| qwen3.6:35b-a3b | Streaming | Fail | 0/0 | 2/2 | 50361.64 | unknown |
+| qwen3.6:35b-a3b | Native | PASS evidence | 2/2 | 2/2 | 86088.33 | unknown |
+| qwen3.8:27b | Streaming | PASS | 2/0 | 2/2 | 167778.54 | 0 |
+| qwen3.8:27b | Native | Fail | 2/2 | 1/1 | 203089.26 | 1 |
+| gemma4:26b | Streaming | PASS | 1/0 | 2/2 | 41880.34 | 0 |
+| gemma4:26b | Native | Fail | 0/0 | 2/2 | 19057.88 | 1 |
+| qwen3:30b | Streaming | Fail | 0/0 | 2/2 | 30912.90 | 1 |
+| qwen3:30b | Native | Fail | 0/0 | 1/1 | 85835.93 | 1 |
+
+Native historical PASS marker and report were reconciled locally; original exit remains null, report SHA256 9e1e00e5f9bdb6d41274c11b4be0954396189ab5327f15718753cf1dabf093c7. Archived original state retained by owner. GitHub comparison confirms a815383140cd5eacb6d15df762b60367dd076911 -> 9434296383254773f9ca9bed74599564917be588 is one commit modifying only this plan (12 added lines). Combined evidence remains applicable to identical implementation; original commit identity retained. Streaming primary gemma4:26b, alternate qwen3.8:27b; Native candidate qwen3.6:35b-a3b; Combined qwen3.5:9b. These are qualification profiles only, not production defaults. Existing fixture demonstrably passes Streaming; no Phase B redesign or assertion weakening.
+
+Owner approved exactly three remaining acceptance batches, sequentially:
+1. **AO3 Qualification Closeout:** preserve Phase A matrix, validate exact historical reports and fingerprints, record revision compatibility, one targeted Native confirmation with verified exit and marker, preserve failures without automatic retry. No full sweep or redundant Combined/Streaming inference. Proposed marker AO3_QUALIFICATION_CLOSEOUT_PASS.
+2. **AO3 Operational Acceptance:** actual provider browser observation with exact source/lease/round/tool/protected readback correlation, cancellation, restart/recovery, cooperative and noncooperative lookup limits, disconnect, isolation and consent. One consolidated owner-local launcher; marker AO3_OPERATIONAL_ACCEPTANCE_PASS.
+3. **AO3 Final Acceptance:** section 9 quantitative targets unchanged, paired model-free and comparable actual-model measurements, retention/quotas/reconnect, security negatives, full backend/EF/frontend/audits/browser regression, exact evidence ledger and review readiness. One consolidated owner-local launcher; marker AO3_FINAL_ACCEPTANCE_PASS. Separate explicit merge and activation decisions; G3 deferred wrong-account DPAPI remains deferred as previously authorized, not silently waived.
+
+No runtime, fixture, prompt, configuration, dependency or schema change in this documentation checkpoint. No inference performed remotely. Batch 1 active; later batches are not complete. No AO4 or production activation or generated-code execution.
