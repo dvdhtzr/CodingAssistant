@@ -80,6 +80,26 @@ public static class CollaborationEndpoints
             DelegatedTriageService service, CancellationToken cancellation) =>
             Results.Ok(await service.PlanAsync(ProjectId.Parse(projectId), sessionId, proposalId, cancellation)));
 
+        api.MapPost(root + "/{sessionId}/lineage-repair/preview", async (string projectId, string sessionId,
+            LineageRepairRequest request, LineageRepairService service, CancellationToken cancellation) =>
+            Results.Ok(await service.PreviewAsync(ProjectId.Parse(projectId), sessionId, request, cancellation)));
+
+        api.MapPost(root + "/{sessionId}/lineage-repair", async (string projectId, string sessionId,
+            LineageRepairRequest request, LineageRepairService service, CancellationToken cancellation) =>
+            Results.Ok(await service.ApproveAsync(ProjectId.Parse(projectId), sessionId, request, cancellation)));
+
+        api.MapPost(root + "/{sessionId}/lineage-repair/admit", async (string projectId, string sessionId,
+            DelegatedRepairRequest request, LineageRepairService service, CancellationToken cancellation) =>
+            Results.Ok(await service.AdmitAsync(ProjectId.Parse(projectId), sessionId, request, cancellation)));
+
+        api.MapGet(root + "/lineage-repair/{authorizationId}", async (string projectId, string authorizationId,
+            LineageRepairService service, CancellationToken cancellation) =>
+            Results.Ok(await service.GetAsync(ProjectId.Parse(projectId), authorizationId, cancellation)));
+
+        api.MapPost(root + "/lineage-repair/{authorizationId}/revoke", async (string projectId, string authorizationId,
+            ChangeCollaborationRequest request, LineageRepairService service, CancellationToken cancellation) =>
+            Results.Ok(await service.RevokeAsync(ProjectId.Parse(projectId), authorizationId, request, cancellation)));
+
         api.MapGet("/projects/{projectId}/agent-communications", async (string projectId, long? after, string? role,
             string? direction, IAgentCommunicationStore store, CancellationToken cancellation) =>
         {

@@ -39,7 +39,7 @@ public interface ICollaborationStore
     Task RecoverAsync(CancellationToken cancellation);
 }
 
-public sealed class CollaborationService(ICollaborationStore store, IActivityNotifier notifier, ILogger<CollaborationService> logger, CollaborationDecisionService decisions, DelegatedReviewService dispatch, DelegatedRepairService repair, DelegatedTriageService triage)
+public sealed class CollaborationService(ICollaborationStore store, IActivityNotifier notifier, ILogger<CollaborationService> logger, CollaborationDecisionService decisions, DelegatedReviewService dispatch, DelegatedRepairService repair, DelegatedTriageService triage, LineageRepairService lineage)
 {
     public Task<CollaborationPreview> PreviewAsync(ProjectId project, string runId, CancellationToken cancellation) =>
         store.PreviewAsync(project, HexId.Require(runId), cancellation);
@@ -60,6 +60,7 @@ public sealed class CollaborationService(ICollaborationStore store, IActivityNot
         await dispatch.StopPendingAsync(project, view.Id);
         await repair.StopPendingAsync(project, view.Id);
         await triage.StopPendingAsync(project, view.Id);
+        await lineage.StopPendingAsync(project, view.Id);
         return await NotifyAsync(project, view);
     }
 
