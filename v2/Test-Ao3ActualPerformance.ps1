@@ -67,7 +67,7 @@ function Sample([int]$Pair,[string]$Level) {
     $name = "pair-$Pair-$Level"
     # Load the same already-installed model before timing either arm. No prompt or generated response.
     $preload = Invoke-RestMethod 'http://127.0.0.1:11434/api/generate' -Method Post `
-        -ContentType 'application/json' -Body (@{model=$model; stream=$false} | ConvertTo-Json -Compress) -TimeoutSec 180
+        -ContentType 'application/json' -Body (@{model=$model; stream=$false; think=$false; options=@{num_ctx=16384; num_predict=8000; temperature=0.2}} | ConvertTo-Json -Compress) -TimeoutSec 180
     if ($preload.done -ne $true -or $preload.model -cne $model -or
         ![string]::IsNullOrEmpty($preload.response)) { throw "Unexpected preload response for $name" }
     $state.preloads += [ordered]@{sample=$name; totalDuration=$preload.total_duration; loadDuration=$preload.load_duration}
@@ -96,8 +96,10 @@ function Sample([int]$Pair,[string]$Level) {
     $r = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
     if ($r.passed -ne $true -or $r.commit -cne $ExpectedCommit -or $r.model -cne $model -or
         $r.digest -cne $digest -or $r.serverVersion -cne '0.40.18' -or $r.mode -cne 'Combined' -or
-        $r.performanceLevel -cne $Level -or $r.workload -cne 'MatchedDirectEngineeringPerformance' -or $r.productionActivation -ne $false -or $r.executionEnabled -ne $false -or
-        $r.sourceWrites -ne 2 -or $r.sourceProofs -ne 2 -or $r.scriptedEngineerCalls -ne 0 -or
+        $r.performanceLevel -cne $Level -or $r.workload -cne 'FixedSingleTaskEngineeringPerformance' -or $r.productionActivation -ne $false -or $r.executionEnabled -ne $false -or
+        $r.sourceWrites -ne 1 -or $r.sourceProofs -ne 1 -or $r.scriptedEngineerCalls -ne 0 -or
+        $r.sourceState -cne 'Generated' -or $r.roundCount -ne 1 -or $r.nativeCompleted -ne 0 -or
+        $r.consultations -ne 0 -or $r.rejections -ne 0 -or [string]::IsNullOrWhiteSpace($r.sourceFingerprint) -or
         $r.temperature -ne 0.2 -or $r.numCtx -ne 16384 -or $r.numPredict -ne 8000 -or $r.thinking -ne $false -or
         $r.wallMs -le 0 -or $r.roundCount -ne @($r.providers).Count) { throw "Invalid sample $name" }
     if ($Level -eq 'Operational' -and $r.captures -ne 0) { throw 'Operational capture violation' }
@@ -141,7 +143,7 @@ function ComparePair($a,$b,[int]$pair) {
     $adjusted = $null
     if ($complete) { $adjusted = 100.0*(($b.wallMs-$providerB)-($a.wallMs-$providerA))/$a.wallMs }
     return [ordered]@{
-        pair=$pair; comparable=($sameRounds -and $complete -and $similar)
+        pair=$pair; comparable=($sameRounds -and $complete -and $similar -and $a.sourceFingerprint -ceq $b.sourceFingerprint)
         operationalRounds=$asig; fullProtocolRounds=$bsig; sameSourceFingerprint=($a.sourceFingerprint -ceq $b.sourceFingerprint)
         operationalWallMs=$a.wallMs; fullProtocolWallMs=$b.wallMs
         operationalProviderMs=$providerA; fullProtocolProviderMs=$providerB
