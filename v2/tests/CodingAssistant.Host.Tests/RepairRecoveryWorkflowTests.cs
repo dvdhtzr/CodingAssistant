@@ -367,6 +367,124 @@ public sealed partial class VerificationScopeTests
         }
     }
 
+    [Fact]
+    public async Task Unable_to_determine_keeps_the_original_blocking_concern_unresolved()
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        var classified = await ClassifiedProposalAsync(project, run, client);
+        var originalEngineer = host.Chat.EngineerReply;
+        var originalLead = host.Chat.LeadReply;
+        var originalRecheck = host.Chat.LeadRecheckReply;
+        try
+        {
+            host.Chat.EngineerReply = ExcerptRemovedRepairReply;
+            var admitted = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
+            var cycleId = admitted.GetProperty("id").GetString()!;
+            await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycleId), Token)
+                .WaitAsync(TimeSpan.FromSeconds(20), Token);
+            host.Chat.LeadReply = """
+                {"disposition":"Approved","summary":"Static review found no additional concern.","findings":[]}
+                """;
+            host.Chat.LeadRecheckReply = RecheckAddressedReply.Replace("{REVIEW}", classified.Snapshot.ReviewId,
+                StringComparison.Ordinal).Replace("Addressed", "UnableToDetermine", StringComparison.Ordinal);
+            var recheck = await RecheckToCompletionAsync(project, cycleId, client);
+            var finding = Assert.Single(recheck.GetProperty("findings").EnumerateArray());
+            Assert.Equal("Passed", finding.GetProperty("gate").GetString());
+            Assert.Equal("UnableToDetermine", finding.GetProperty("verdict").GetString());
+            Assert.Equal("Open", finding.GetProperty("state").GetString());
+
+            var history = await client.GetFromJsonAsync<JsonElement>(RecoveryUrl(project, classified.Id), Token);
+            Assert.Equal(["NoProgress"], history.GetProperty("outcomes").EnumerateArray().Select(o => o.GetString()!));
+            Assert.Equal(["index.html"], history.GetProperty("groundedFindingPaths").EnumerateArray().Select(p => p.GetString()!));
+            Assert.Equal("ChangeStrategy", history.GetProperty("decision").GetProperty("action").GetString());
+        }
+        finally
+        {
+            host.Chat.EngineerReply = originalEngineer;
+            host.Chat.LeadReply = originalLead;
+            host.Chat.LeadRecheckReply = originalRecheck;
+        }
+    }
+
+    [Fact]
+    public async Task New_grounded_child_review_concern_on_the_same_path_prevents_progress()
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        var classified = await ClassifiedProposalAsync(project, run, client);
+        var originalEngineer = host.Chat.EngineerReply;
+        var originalRecheck = host.Chat.LeadRecheckReply;
+        try
+        {
+            host.Chat.EngineerReply = ExcerptRemovedRepairReply;
+            var admitted = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
+            var cycleId = admitted.GetProperty("id").GetString()!;
+            var childRun = admitted.GetProperty("runId").GetString()!;
+            await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycleId), Token)
+                .WaitAsync(TimeSpan.FromSeconds(20), Token);
+            host.Chat.LeadRecheckReply = RecheckAddressedReply.Replace("{REVIEW}", classified.Snapshot.ReviewId,
+                StringComparison.Ordinal);
+            await RecheckToCompletionAsync(project, cycleId, client);
+
+            var before = await client.GetFromJsonAsync<JsonElement>(RecoveryUrl(project, classified.Id), Token);
+            Assert.Equal(["Progress"], before.GetProperty("outcomes").EnumerateArray().Select(o => o.GetString()!));
+            Assert.Empty(before.GetProperty("groundedFindingPaths").EnumerateArray());
+
+            await LeadWithFindingsAsync(project, childRun, client, FindingsJson(["<h2>Saved notes</h2>"]));
+            var after = await client.GetFromJsonAsync<JsonElement>(RecoveryUrl(project, classified.Id), Token);
+            Assert.Equal(["NoProgress"], after.GetProperty("outcomes").EnumerateArray().Select(o => o.GetString()!));
+            Assert.Equal(["index.html"], after.GetProperty("groundedFindingPaths").EnumerateArray().Select(p => p.GetString()!));
+            Assert.Equal("ChangeStrategy", after.GetProperty("decision").GetProperty("action").GetString());
+        }
+        finally
+        {
+            host.Chat.EngineerReply = originalEngineer;
+            host.Chat.LeadRecheckReply = originalRecheck;
+        }
+    }
+
+    [Fact]
+    public async Task Failed_recheck_is_not_reported_as_an_inflight_cycle()
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        var classified = await ClassifiedProposalAsync(project, run, client);
+        var originalEngineer = host.Chat.EngineerReply;
+        var originalRecheck = host.Chat.LeadRecheckReply;
+        try
+        {
+            host.Chat.EngineerReply = ExcerptRemovedRepairReply;
+            var admitted = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
+            var cycleId = admitted.GetProperty("id").GetString()!;
+            await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycleId), Token)
+                .WaitAsync(TimeSpan.FromSeconds(20), Token);
+            host.Chat.LeadRecheckReply = "invalid recheck response";
+            var recheck = await RecheckToCompletionAsync(project, cycleId, client);
+            Assert.Equal("Failed", recheck.GetProperty("state").GetString());
+            Assert.Equal(JsonValueKind.Null, recheck.GetProperty("findings").ValueKind);
+
+            var history = await client.GetFromJsonAsync<JsonElement>(RecoveryUrl(project, classified.Id), Token);
+            AssertStoppedRecovery(history, "RepairRecheckUnsuccessful", "Failed");
+        }
+        finally
+        {
+            host.Chat.EngineerReply = originalEngineer;
+            host.Chat.LeadRecheckReply = originalRecheck;
+        }
+    }
+
+    private static void AssertStoppedRecovery(JsonElement history, string reason, string state)
+    {
+        Assert.False(history.GetProperty("cycleInFlight").GetBoolean());
+        Assert.Equal(["NoProgress"], history.GetProperty("outcomes").EnumerateArray().Select(o => o.GetString()!));
+        Assert.Equal(["index.html"], history.GetProperty("groundedFindingPaths").EnumerateArray().Select(p => p.GetString()!));
+        Assert.Equal("Escalate", history.GetProperty("decision").GetProperty("action").GetString());
+        Assert.Equal(reason, history.GetProperty("decision").GetProperty("reason").GetString());
+        Assert.Equal(reason, history.GetProperty("stopped").GetProperty("reason").GetString());
+        Assert.Equal(state, history.GetProperty("stopped").GetProperty("jobState").GetString());
+    }
+
     private static readonly string[] ProductiveExcerpts = ["<h1>Notes</h1>", "<body>", "<html>", "<!doctype html>"];
 
     private static string FindingsJson(IReadOnlyList<string> excerpts) => JsonSerializer.Serialize(new
