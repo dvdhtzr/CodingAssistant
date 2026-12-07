@@ -7,6 +7,7 @@ using CodingAssistant.Domain;
 using CodingAssistant.Domain.Execution;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Infrastructure.Execution;
 using CodingAssistant.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;

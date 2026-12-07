@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CodingAssistant.Application.Execution;
+using CodingAssistant.Application.Inference;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Inference;
