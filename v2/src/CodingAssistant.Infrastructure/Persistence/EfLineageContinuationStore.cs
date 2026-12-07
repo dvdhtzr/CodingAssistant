@@ -47,7 +47,7 @@ internal sealed class EfLineageContinuationStore(IDbContextFactory<AppDbContext>
 
         var proposal = await EfRepairProposalStore.FindAsync(db, project, triage.Binding.ProposalId, cancellation);
         await EfDelegatedTriageStore.RequireReceiptsAsync(db, proposal, cancellation);
-        if (!proposal.Decisions().Any(d => d.Delegated?.JobId == predecessor.Value && d.Delegated.Binding == triage.Binding))
+        if (!proposal.Decisions().Any(d => d.Delegated is { } receipt && receipt.JobId == predecessor.Value && receipt.Binding == triage.Binding))
         {
             throw new DomainException(ErrorCode.SourceChanged);
         }
