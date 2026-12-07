@@ -96,14 +96,9 @@ public sealed class TestHost : WebApplicationFactory<Program>
         });
         builder.ConfigureTestServices(services =>
         {
-            services.AddSingleton(new ModelDefaults
-            {
-                Interview = "qwen2.5-coder:14b",
-                Coder = "qwen2.5-coder:14b",
-                Reviewer = "qwen3-coder:30b",
-                Qa = "small:3b",
-                AllowFixtureProjectChoices = true,
-            });
+            // Preserve explicit model overrides used by existing actual-model qualification hosts.
+            var fixtureDefaults = (ModelDefaults)services.Last(d => d.ServiceType == typeof(ModelDefaults)).ImplementationInstance!;
+            fixtureDefaults.AllowFixtureProjectChoices = true;
             services.AddSingleton<IJobHandler, EchoJobHandler>();
             services.AddSingleton<IJobHandler>(Blocking);
             services.AddSingleton<IModelCatalog>(new FixedCatalog(InstalledModels));
