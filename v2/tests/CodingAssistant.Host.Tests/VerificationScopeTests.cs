@@ -66,7 +66,9 @@ public sealed partial class VerificationScopeTests(TestHost host) : IClassFixtur
                 firstLease = lease.Id;
             }
 
-            var additions = (extraFiles ?? []).Skip(ordinal * 2).Take(2).ToArray();
+            var additions = separateAssignments
+                ? ordinal == 0 ? Array.Empty<EngineeringFileChange>() : (extraFiles ?? []).ToArray()
+                : (extraFiles ?? []).Skip(ordinal * 2).Take(2).ToArray();
             await store.UpdateAsync(project.Id, admitted.Run.Id, (state, _) =>
             {
                 state.StartTask(item.Id, now);
