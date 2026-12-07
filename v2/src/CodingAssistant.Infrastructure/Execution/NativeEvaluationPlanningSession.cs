@@ -56,6 +56,7 @@ internal sealed class NativeEvaluationPlanningSession : IDisposable
             var driverEvidence = await NativeDriverQualification.InspectUnderLeaseAsync(db, lease, inspection, pins,
                 historical.Binding.Driver.EvaluatorSha256, cancellation);
             var driver = BehavioralDriverEvidenceSource.Bind(driverEvidence, pins);
+            db.ChangeTracker.Clear();
             NativeEvaluationPlanningInput captured;
             await using (var transaction = await db.Database.BeginTransactionAsync(cancellation))
             {
@@ -70,6 +71,23 @@ internal sealed class NativeEvaluationPlanningSession : IDisposable
             var request = NativeEvaluationBinderRequest.Prepare(pins, captured);
             var raw = await NativePreviewJob.EvaluatePlanAsync(request, cancellation);
             using var json = JsonDocument.Parse(raw);
+            // The two independently pinned metadata calls must identify the exact same fixture.
+            var qualification = json.RootElement.GetProperty("qualification");
+            var inspectionWire = JsonSerializer.Serialize(new
+            {
+                status = "TRUSTED_FIXTURE_BINDING_INSPECTED",
+                qualification,
+                executionEnabled = false,
+                runtimeQualified = false,
+                generatedArtifactVerified = false,
+            });
+            var binderDriver = NativeDriverQualification.Parse(inspectionWire, pins.ReceiptName, pins.ReceiptSha256,
+                driverEvidence.EvaluatorSha256, driverEvidence.DriverSha256);
+            if (binderDriver != driverEvidence)
+            {
+                throw new DomainException(ErrorCode.EvaluationBinderProvenanceInvalid);
+            }
+
             var reader = new SessionEvidence(lease, request, behavioral, defaults, planning, pins.ReceiptName,
                 project, runId, reviewId, json.RootElement.Clone(), projector, driver, inspection);
             NativeEvaluationIdentity identity;
