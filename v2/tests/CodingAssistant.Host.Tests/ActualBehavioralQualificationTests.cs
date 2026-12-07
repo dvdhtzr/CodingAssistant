@@ -175,11 +175,12 @@ public sealed partial class VerificationScopeTests
 
             var deliveryReader = services.GetRequiredService<IDeliveryEvidenceReader>();
             var before = await deliveryReader.ReadAsync(project, token);
-            Assert.NotNull(before.AcceptancePreparation?.NativePlan);
-            Assert.Equal(staged.Id, before.AcceptancePreparation.NativePlan.ReviewId);
-            Assert.True(before.AcceptancePreparation.NativePlan.MatchesCurrentSavedSource);
-            Assert.False(before.AcceptancePreparation.NativePlanRevalidated);
-            Assert.False(before.AcceptancePreparation.ProductAcceptanceAvailable);
+            var preparation = Assert.IsType<DeliveryAcceptancePreparation>(before.AcceptancePreparation);
+            var nativePlan = Assert.IsType<DeliveryNativePlan>(preparation.NativePlan);
+            Assert.Equal(staged.Id, nativePlan.ReviewId);
+            Assert.True(nativePlan.MatchesCurrentSavedSource);
+            Assert.False(preparation.NativePlanRevalidated);
+            Assert.False(preparation.ProductAcceptanceAvailable);
 
             // Revocation must invalidate a previously captured native preview inside its next ledger transaction.
             await behavioral.RevokeAsync(project, positive.Id, "REVOKE BEHAVIOR " + positive.BindingSha256, token);
