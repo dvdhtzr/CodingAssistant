@@ -87,3 +87,21 @@ internal sealed record NativeQualificationExecutionReceipt(string Version, strin
         RecordedUtc,
     }).Value;
 }
+
+// Never reconstruct a launch capability from a persisted or rehearsal receipt.
+// The trusted owner coordinator retains this one-use in-memory capability after commit.
+internal sealed class NativeQualificationDispatchClaim(NativeQualificationExecutionReceipt receipt,
+    CodingAssistant.Domain.Execution.NativeDispatchObligation obligation)
+{
+    private int _consumed;
+    internal NativeQualificationExecutionReceipt Receipt { get; } = receipt;
+    internal CodingAssistant.Domain.Execution.NativeDispatchObligation Obligation { get; } = obligation;
+
+    internal void Consume()
+    {
+        if (Interlocked.Exchange(ref _consumed, 1) != 0)
+        {
+            throw new DomainException(ErrorCode.PilotAdmissionAttemptReused);
+        }
+    }
+}

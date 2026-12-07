@@ -16,7 +16,7 @@ public sealed partial class EfNativeEvaluationLedger
 
     // Host-private, one-use, exact owner authorization and possible-launch claim.
     // This is distinct from rehearsal; no caller-supplied receipt or arbitrary command.
-    internal async Task<(NativeQualificationExecutionReceipt Receipt, NativeDispatchObligation Obligation)> CommitQualificationExecutionAsync(
+    internal async Task<NativeQualificationDispatchClaim> CommitQualificationExecutionAsync(
         NativeOwnerLease lease, ProjectId project, NativeQualificationExecutionPlan expected, string? confirmation,
         NativeQualificationLaunchPins pins, PilotNativePreviewCoordinator.PreparedEvidence pilot, CancellationToken cancellation)
     {
@@ -59,7 +59,7 @@ public sealed partial class EfNativeEvaluationLedger
 
         await VerifyCommittedPossibleLaunchAsync(lease, obligation, cancellation);
         await VerifyQualificationExecutionAsync(lease, expected, receipt, obligation, pins, pilot, cancellation);
-        return (receipt, obligation);
+        return new NativeQualificationDispatchClaim(receipt, obligation);
     }
 
     // Reconstruct current source/coverage and prepared admission again immediately before

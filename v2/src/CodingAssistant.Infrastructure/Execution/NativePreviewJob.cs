@@ -16,6 +16,8 @@ internal sealed partial class NativePreviewJob : IDisposable
         RegexOptions.CultureInvariant);
     private static readonly Regex RecoveryNamePattern = new(@"\ALocal\\CodingAssistant-PilotRecovery-[a-f0-9]{32}\z",
         RegexOptions.CultureInvariant);
+    private static readonly Regex DispatchNamePattern = new(@"\ALocal\\CodingAssistant-Pilot-[a-f0-9]{32}\z",
+        RegexOptions.CultureInvariant);
     private readonly SafeFileHandle _handle;
     private readonly string _name;
     private bool _started;
@@ -87,7 +89,7 @@ internal sealed partial class NativePreviewJob : IDisposable
             throw new DomainException(ErrorCode.PilotLocalWindowsOnly);
         }
 
-        if (!IsName(name) && !RecoveryNamePattern.IsMatch(name))
+        if (!IsName(name) && !RecoveryNamePattern.IsMatch(name) && !DispatchNamePattern.IsMatch(name))
         {
             throw new DomainException(ErrorCode.PilotJobOwnershipUnconfirmed);
         }

@@ -45,7 +45,8 @@ internal sealed partial class NativePreviewJob
     // Only the closed host-operation factories can create an invocation. No arbitrary command/flags
     // or generic process execution API is exposed even to the other infrastructure modules.
     private sealed record HostInvocation(string NodeExecutable, string Script, string Payload,
-        string Environment, Action VerifyFiles, int ResponseLimit, TimeSpan Deadline, string? JobName = null);
+        string Environment, Action VerifyFiles, int ResponseLimit, TimeSpan Deadline, string? JobName = null,
+        QualificationPipeHandoff? Handoff = null);
 
     // Same suspended-process ownership and bounded pipes as the existing fixed preview.
     // This bridge queries local Docker metadata only; never dispatches generated source.
@@ -182,7 +183,9 @@ internal sealed partial class NativePreviewJob
                 return true;
             });
             var exit = Worker(() => WaitExit(started, cancellation));
-            Task[] workers = [stdout, stderr, write, exit];
+            Task[] workers = request.Handoff is null
+                ? [stdout, stderr, write, exit]
+                : [stdout, stderr, write, exit, request.Handoff.SendAsync(started, this, cancellation)];
             all = Task.WhenAll(workers);
             await PilotPreviewIo.WaitWorkersAsync(workers, cancellation);
             await all;

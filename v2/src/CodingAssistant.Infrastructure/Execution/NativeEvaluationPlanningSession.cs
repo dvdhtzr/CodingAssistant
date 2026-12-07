@@ -201,6 +201,83 @@ internal sealed class NativeEvaluationPlanningSession : IDisposable
         await _ledger.VerifyQualificationClaimReceiptAsync(_lease, preview, receipt, pins, cancellation);
     }
 
+    // Owner-local only. Not registered as a product service, endpoint or tool.
+    private async Task<(NativeQualificationLaunchPins Pins, PilotNativePreviewCoordinator.PreparedEvidence Pilot)>
+        CaptureQualificationLaunchAsync(string proposalId, string attemptId, string inspectorSha256, string bridgeSha256,
+            IReadOnlyList<string> receiptNames, IReadOnlyDictionary<string, string> cleanupPins, string launchBridgeSha256,
+            CancellationToken cancellation)
+    {
+        await _ledger.RequireNativeOwnerLeaseAsync(_lease, cancellation);
+        var pilot = _request.PreparePilotInspector(inspectorSha256, bridgeSha256, receiptNames);
+        var pins = new NativeQualificationLaunchPins(
+            new NativeQualificationPins(_request, pilot, _request.PrepareQualificationCleanupPins(cleanupPins)), launchBridgeSha256);
+        var reader = await PilotNativePreviewCoordinator.CapturePreparedEvidenceAsync(_ledger, _lease, _project,
+            proposalId, attemptId, pilot, _request.ReceiptName, cancellation);
+        pins.VerifyFiles();
+        return (pins, reader);
+    }
+
+    internal async Task<NativeQualificationExecutionPlan> PrepareExecutionQualificationPlanAsync(string proposalId,
+        string admissionId, string attemptId, NativeQualificationExpectedOutcome expectedOutcome, string inspectorSha256,
+        string bridgeSha256, IReadOnlyList<string> receiptNames, IReadOnlyDictionary<string, string> cleanupPins,
+        string launchBridgeSha256, CancellationToken cancellation)
+    {
+        var (pins, pilot) = await CaptureQualificationLaunchAsync(proposalId, attemptId, inspectorSha256, bridgeSha256,
+            receiptNames, cleanupPins, launchBridgeSha256, cancellation);
+        var preflight = await _ledger.ReadQualificationPlanAsync(_lease, _project, proposalId, admissionId,
+            expectedOutcome, pins.Preflight, pilot, cancellation);
+        return new NativeQualificationExecutionPlan(preflight, pins.BindingSha256, pilot.Request.PayloadSha256);
+    }
+
+    internal async Task ProbeQualificationOwnerAsync(string inspectorSha256, string bridgeSha256,
+        IReadOnlyList<string> receiptNames, IReadOnlyDictionary<string, string> cleanupPins, string launchBridgeSha256,
+        CancellationToken cancellation)
+    {
+        await _ledger.RequireNativeOwnerLeaseAsync(_lease, cancellation);
+        var pilot = _request.PreparePilotInspector(inspectorSha256, bridgeSha256, receiptNames);
+        var pins = new NativeQualificationLaunchPins(
+            new NativeQualificationPins(_request, pilot, _request.PrepareQualificationCleanupPins(cleanupPins)), launchBridgeSha256);
+        await NativePreviewJob.ProbeQualificationOwnerAsync(pins, cancellation);
+    }
+
+    // The exact executable consent must come from the human owner. Tests never call
+    // this path with matching consent; no fixture or environment switch grants launch.
+    internal async Task<NativeQualificationExecutionResult> ExecuteQualificationAsync(NativeQualificationExecutionPlan expected,
+        string? confirmation, string inspectorSha256, string bridgeSha256, IReadOnlyList<string> receiptNames,
+        IReadOnlyDictionary<string, string> cleanupPins, string launchBridgeSha256, CancellationToken cancellation)
+    {
+        var preflight = expected.Preflight;
+        var (pins, pilot) = await CaptureQualificationLaunchAsync(preflight.ProposalId, preflight.AttemptId,
+            inspectorSha256, bridgeSha256, receiptNames, cleanupPins, launchBridgeSha256, cancellation);
+        NativeCleanupObservationCoordinator.RequirePrivateJournalRoot();
+        var claim = await _ledger.CommitQualificationExecutionAsync(_lease, _project, expected, confirmation,
+            pins, pilot, cancellation);
+        NativeQualificationObservation observation;
+        try
+        {
+            observation = await NativePreviewJob.DispatchQualificationAsync(_ledger, _lease, expected, claim,
+                pins, pilot, cancellation);
+        }
+        finally
+        {
+            // A failed/cancelled dispatch is terminal, never replayed. Do not erase
+            // cleanup debt. Startup recovery handles interruption during claim commit.
+            await _ledger.RevokeProposalAsync(_project, preflight.ProposalId, CancellationToken.None);
+        }
+
+        var request = await _ledger.CaptureCleanupRequestAsync(_lease, preflight.AttemptId, cancellation);
+        var observerPins = pins.Preflight.Cleanup.Observer;
+        var independent = await NativeCleanupObservationCoordinator.ObserveAsync(_ledger, _lease, preflight.AttemptId,
+            observerPins, cancellation);
+        var receipt = await _ledger.CommitCleanupConfirmationAsync(_lease, request, independent, observerPins, cancellation);
+        if (receipt.JournalSha256 != observation.JournalSha256)
+        {
+            throw new DomainException(ErrorCode.PilotNativeCleanupResponseInvalid);
+        }
+
+        return new NativeQualificationExecutionResult(claim.Receipt, observation, receipt.ReceiptSha256);
+    }
+
     internal async Task RevokeProposalAsync(string proposalId, CancellationToken cancellation)
     {
         await _ledger.RequireNativeOwnerLeaseAsync(_lease, cancellation);
