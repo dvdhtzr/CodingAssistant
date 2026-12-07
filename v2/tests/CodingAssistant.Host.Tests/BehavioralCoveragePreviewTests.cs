@@ -97,6 +97,9 @@ public sealed partial class VerificationScopeTests
         Assert.True(exact.StaticSequencesMatch);
         Assert.True(Sha256Hex.IsValid(exact.PreviewSha256));
         Assert.Equal(exact.PreviewSha256, (await PreviewAsync(request)).PreviewSha256);
+        Assert.True(Sha256Hex.IsValid(exact.PlanSha256));
+        Assert.True(Sha256Hex.IsValid(exact.SpecificationSha256));
+        Assert.True(Sha256Hex.IsValid(exact.ArchitectureSha256));
         Assert.False(exact.MappingApproved);
         Assert.False(exact.DriverQualified);
         Assert.False(exact.CoverageAuthorized);
@@ -117,6 +120,16 @@ public sealed partial class VerificationScopeTests
         Assert.NotEqual(exact.PreviewSha256, changed.PreviewSha256);
         Assert.Equal("SequenceMismatch", changed.Criteria.Single(c => c.CriterionId == "history:1").Cases[0].Status);
 
+        Assert.Equal(operations, changed.Criteria.Single(c => c.CriterionId == "history:1").Cases[0].ProposedOperations);
+        var wrongTarget = original.Operations!.ToArray();
+        wrongTarget[5] = Op("ClickExactButton", "10");
+        obligations[4] = history with { Cases = [original with { Operations = wrongTarget }] };
+        Assert.False((await PreviewAsync(request with { Obligations = obligations })).StaticSequencesMatch);
+        var reordered = original.Operations!.ToArray();
+        (reordered[3], reordered[4]) = (reordered[4], reordered[3]);
+        obligations[4] = history with { Cases = [original with { Operations = reordered }] };
+        Assert.False((await PreviewAsync(request with { Obligations = obligations })).StaticSequencesMatch);
+
         obligations[4] = history with { Cases = [original with { Operations = null }] };
         var missing = await PreviewAsync(request with { Obligations = obligations });
         Assert.False(missing.StaticSequencesMatch);
@@ -134,6 +147,29 @@ public sealed partial class VerificationScopeTests
         var other = await host.SeedProjectAsync();
         using var crossProject = await client.PostAsJsonAsync($"/api/projects/{other.Id}/behavioral-coverage/preview", request, Token);
         Assert.Equal(HttpStatusCode.NotFound, crossProject.StatusCode);
+    }
+
+    [Fact]
+    public async Task Even_exact_sequences_cannot_approve_an_unrelated_prose_requirement()
+    {
+        var (project, run, _) = await SeedAsync(outline: UncoveredCalculatorOutline);
+        var source = await ReadSourceAsync(project, run);
+        var review = new BehavioralReviewRequest(run, source.State.SourceFingerprint(), source.LineageSha256,
+            [new("export:1", EvaluationCases)]);
+        var obligations = EvaluationCases.Select((name, i) =>
+            new BehavioralCaseObligations(name, ExpectedAssertionOperations[i])).ToArray();
+        var service = host.Services.GetRequiredService<BehavioralCoveragePreviewService>();
+        var preview = await service.PreviewAsync(project, new(review, [new("export:1", obligations)]), Token);
+        Assert.True(preview.StaticSequencesMatch);
+        Assert.Contains("CSV", Assert.Single(preview.Criteria).CriterionText, StringComparison.Ordinal);
+        Assert.False(preview.MappingApproved);
+        Assert.False(preview.CoverageAuthorized);
+
+        var unsupported = await service.PreviewAsync(project,
+            new(review, [new("export:1", EvaluationCases.Select(name => new BehavioralCaseObligations(name, null)).ToArray())]), Token);
+        Assert.False(unsupported.StaticSequencesMatch);
+        Assert.All(Assert.Single(unsupported.Criteria).Cases, c => Assert.Equal("UnsupportedOrMissing", c.Status));
+        Assert.False(unsupported.CoverageAuthorized);
     }
 
     private async Task<(ProjectId Project, string Run, BehavioralContractInput Input, BehavioralCoveragePreviewRequest Request)> CoverageFixtureAsync()
