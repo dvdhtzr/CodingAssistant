@@ -41,6 +41,22 @@ public sealed partial class VerificationScopeTests
             ["Export downloads a CSV file containing the exact history with correctly escaped fields."])],
         ["Require an independent CSV download and content check."], []);
 
+    private sealed record QualificationJobEvidence(string JobState, string? ErrorCode, string ReviewState, bool Current,
+        IReadOnlyList<BehavioralCriterionReceipt> Receipts);
+
+    [Fact]
+    public void Actual_behavior_report_serializes_distinct_job_and_review_states()
+    {
+        var facts = new Dictionary<string, object?>
+        {
+            ["lastJob"] = new QualificationJobEvidence("Succeeded", null, "CoverageRefused", true, []),
+        };
+        using var document = JsonDocument.Parse(JsonSerializer.Serialize(facts));
+        var job = document.RootElement.GetProperty("lastJob");
+        Assert.Equal("Succeeded", job.GetProperty("JobState").GetString());
+        Assert.Equal("CoverageRefused", job.GetProperty("ReviewState").GetString());
+    }
+
     [Fact]
     public async Task Actual_local_QA_and_pinned_binder_qualify_semantic_coverage_without_execution()
     {
@@ -73,8 +89,19 @@ public sealed partial class VerificationScopeTests
         deadline.CancelAfter(TimeSpan.FromMinutes(90));
         var token = deadline.Token;
         var timer = Stopwatch.StartNew();
+        async Task SaveEvidenceAsync()
+        {
+            facts["elapsedMs"] = timer.ElapsedMilliseconds;
+            var temporary = report + ".tmp";
+            await File.WriteAllTextAsync(temporary, JsonSerializer.Serialize(facts, new JsonSerializerOptions { WriteIndented = true }),
+                CancellationToken.None);
+            File.Move(temporary, report, overwrite: true);
+        }
+
+        var failed = false;
         try
         {
+            await SaveEvidenceAsync();
             var installed = await catalog.ListAsync(token);
             var digest = await catalog.DigestAsync(defaults.Qa, token);
             var server = await catalog.ReadAsync(token);
@@ -106,9 +133,13 @@ public sealed partial class VerificationScopeTests
             {
                 var source = await reader.ReadAsync(project, run, token);
                 var started = await behavioral.StartAsync(project, new(run, source.State.SourceFingerprint(), source.LineageSha256, mappings), token);
+                facts["lastAdmittedJobId"] = started.Id;
+                await SaveEvidenceAsync();
                 var finished = await jobs.WaitAsync(JobId.Parse(started.Id), token);
                 var review = await behavioral.GetAsync(project, started.Id, token);
-                facts["lastJob"] = new { state = finished.State.ToString(), finished.ErrorCode, review.State, review.Current, review.Receipts };
+                facts["lastJob"] = new QualificationJobEvidence(finished.State.ToString(), finished.ErrorCode,
+                    review.State, review.Current, review.Receipts);
+                await SaveEvidenceAsync();
                 Assert.Equal(JobState.Succeeded, finished.State);
                 Assert.True(review.Current);
                 Assert.Equal(defaults.Qa, review.Binding.Model);
@@ -120,9 +151,11 @@ public sealed partial class VerificationScopeTests
             }
 
             facts["stage"] = "NegativeSemanticControl";
+            await SaveEvidenceAsync();
             var (negativeProject, negativeRun, _) = await fixture.SeedAsync(outline: UncoveredCalculatorOutline);
             var negative = await ReviewAsync(negativeProject, negativeRun, [new("export:1", EvaluationCases)]);
             facts["negative"] = new { negative.State, negative.Binding.EvaluatorSha256, negative.Receipts };
+            await SaveEvidenceAsync();
             Assert.Equal("CoverageRefused", negative.State);
             Assert.NotEqual("Addressed", Assert.Single(negative.Receipts).Verdict);
             var store = services.GetRequiredService<IBehavioralReviewStore>();
@@ -130,17 +163,20 @@ public sealed partial class VerificationScopeTests
                 store.RequireReviewedContractAsync(negativeProject, negativeRun, JobId.Parse(negative.Id), token));
 
             facts["stage"] = "PositiveSemanticControl";
+            await SaveEvidenceAsync();
             var (project, run, _) = await fixture.SeedAsync(outline: QualifiedCalculatorOutline);
             var mappings = EvaluationCases.Select((name, index) =>
                 new BehavioralMapping(index < 4 ? $"arithmetic:{index + 1}" : $"history:{index - 3}", [name])).ToArray();
             var positive = await ReviewAsync(project, run, mappings);
             facts["positive"] = new { positive.State, positive.Binding.EvaluatorSha256, positive.Receipts };
+            await SaveEvidenceAsync();
             Assert.Equal("Reviewed", positive.State);
             Assert.All(positive.Receipts, item => Assert.Equal("Addressed", item.Verdict));
             Assert.Equal(8, positive.Receipts.Count + negative.Receipts.Count);
             Assert.Equal(digest, await catalog.DigestAsync(defaults.Qa, token));
 
             facts["stage"] = "PinnedBinder";
+            await SaveEvidenceAsync();
             string Hash(string path) => Sha256Hex.Of(File.ReadAllBytes(path)).Value;
             var receiptName = Required("CA_V8_RECEIPT_NAME");
             var pins = new NativeEvaluationBinderPins(root, Required("CA_V8_NODE"), Required("CA_V8_NODE_SHA256"),
@@ -180,6 +216,7 @@ public sealed partial class VerificationScopeTests
                 generatedSourceExecuted = false,
             };
 
+            await SaveEvidenceAsync();
             var deliveryReader = services.GetRequiredService<IDeliveryEvidenceReader>();
             var before = await deliveryReader.ReadAsync(project, token);
             var preparation = Assert.IsType<DeliveryAcceptancePreparation>(before.AcceptancePreparation);
@@ -203,11 +240,28 @@ public sealed partial class VerificationScopeTests
             facts["stage"] = "Complete";
             facts["passed"] = true;
         }
+        catch (Exception error)
+        {
+            failed = true;
+            facts["failureType"] = error.GetType().FullName;
+            if (error is DomainException domain)
+            {
+                facts["failureCode"] = domain.Error.Code;
+            }
+
+            throw;
+        }
         finally
         {
-            facts["elapsedMs"] = timer.ElapsedMilliseconds;
-            await File.WriteAllTextAsync(report, JsonSerializer.Serialize(facts, new JsonSerializerOptions { WriteIndented = true }),
-                CancellationToken.None);
+            try
+            {
+                await SaveEvidenceAsync();
+            }
+            catch (Exception reportError) when (failed)
+            {
+                // Never replace the original qualification exception with a report-writing failure.
+                Console.Error.WriteLine("Qualification evidence write failed: " + reportError.GetType().Name);
+            }
         }
     }
 
