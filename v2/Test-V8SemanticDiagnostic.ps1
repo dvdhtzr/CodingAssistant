@@ -67,7 +67,7 @@ try {
     $evidence = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
     if ($evidence.completed -ne $true -or $evidence.commit -cne $ExpectedCommit -or
         $evidence.classification -cne 'SYNTHETIC_FIXTURE_DIAGNOSTIC_ONLY' -or
-        $evidence.model -cne 'qwen3.6:35b-a3b' -or @($evidence.results).Count -ne 6 -or
+        $evidence.model -cne 'qwen3.6:35b-a3b' -or $evidence.evidenceMode -cne 'MappedSourceExcerpts' -or @($evidence.results).Count -ne 14 -or
         $evidence.executionEnabled -ne $false -or $evidence.qualificationPassed -ne $false) { throw 'Incomplete diagnostic evidence' }
     Guard
     Write-Host 'V8_SEMANTIC_DIAGNOSTIC_COMPLETE (NOT qualification)' -ForegroundColor Cyan
