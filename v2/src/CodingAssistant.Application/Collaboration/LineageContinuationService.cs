@@ -14,6 +14,13 @@ public sealed record LineageContinuationIntent(string AuthorizationId, string Au
     public string RequestId() => Digest()[..HexId.Length];
 }
 
+public sealed record LineageContinuationView(string State, string? Reason, string? IntentSha256, string? DecisionId)
+{
+    public bool SourceWriteAuthorized => false;
+    public bool Verified => false;
+    public bool ExecutionEnabled => false;
+}
+
 public interface ILineageContinuationStore
 {
     Task<LineageContinuationIntent?> PrepareAsync(ProjectId project, JobId predecessor, CancellationToken cancellation);
