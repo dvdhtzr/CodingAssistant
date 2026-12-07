@@ -113,6 +113,25 @@ internal sealed class EfBehavioralReviewStore(IDbContextFactory<AppDbContext> co
         TransactionAsync(async db => await ViewAsync(db, inspector, defaults, project,
             await FindAsync(db, project, id, cancellation), cancellation), cancellation);
 
+    public Task<ReviewedBehavioralContract> RequireReviewedContractAsync(ProjectId project, string runId, JobId id,
+        CancellationToken cancellation) =>
+        TransactionAsync(db => RequireReviewedContractAsync(db, inspector, defaults, project, runId, id, cancellation), cancellation);
+
+    internal static async Task<ReviewedBehavioralContract> RequireReviewedContractAsync(AppDbContext db,
+        IBehavioralContractInspector inspector, ModelDefaults defaults, ProjectId project, string runId, JobId id,
+        CancellationToken cancellation)
+    {
+        var job = await FindAsync(db, project, id, cancellation);
+        var view = await ViewAsync(db, inspector, defaults, project, job, cancellation);
+        if (!view.Current || view.State != "Reviewed" || view.Binding.Request.RunId != runId)
+        {
+            throw new DomainException(ErrorCode.BehavioralContractReviewRequired);
+        }
+
+        var input = await RecaptureAsync(db, inspector, project, job, cancellation);
+        return new(id.Value, project.Value, runId, input.ContractSha256, input.EvaluatorSha256, input.Contract);
+    }
+
     public Task RevokeAsync(ProjectId project, JobId id, string? confirmation, CancellationToken cancellation) =>
         TransactionAsync(async db =>
         {
