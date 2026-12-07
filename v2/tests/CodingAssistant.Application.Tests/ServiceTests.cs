@@ -95,7 +95,7 @@ public sealed class RoleModelServiceTests
 {
     private readonly FakeProjectStore _projects = new();
     private readonly FakeRoleModelStore _choices = new();
-    private readonly ModelDefaults _defaults = new() { Interview = "qwen2.5-coder:14b", Coder = "coder:7b", Reviewer = "reviewer:30b" };
+    private readonly ModelDefaults _defaults = new() { Interview = "qwen2.5-coder:14b", Coder = "coder:7b", Reviewer = "reviewer:30b", AllowFixtureProjectChoices = true };
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 

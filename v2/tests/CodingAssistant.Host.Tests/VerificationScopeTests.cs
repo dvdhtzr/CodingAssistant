@@ -28,13 +28,26 @@ public sealed partial class VerificationScopeTests(TestHost host) : IClassFixtur
     private static string Field(JsonElement value, string name) => value.GetProperty(name).GetString()!;
 
     private async Task<(ProjectId Project, string Run, string Lease)> SeedAsync(bool proven = true, string html = "<!doctype html><html><body><h1>Notes</h1></body></html>",
-        IReadOnlyList<EngineeringFileChange>? extraFiles = null, bool separateAssignments = false)
+        IReadOnlyList<EngineeringFileChange>? extraFiles = null, bool separateAssignments = false,
+        ImplementationOutline? outline = null, string? sourceModel = null)
     {
         var project = await host.SeedProjectAsync();
         var now = DateTimeOffset.UtcNow;
         var interview = PlanningScenario.ApprovedInterview(project.Id, now);
         var planning = new PlanningState(project.Id, interview.ApprovedSpecification, [], []);
-        PlanningScenario.ApprovedPlan(planning, now);
+        if (outline is null)
+        {
+            PlanningScenario.ApprovedPlan(planning, now);
+        }
+        else
+        {
+            PlanningScenario.Approved(planning, now);
+            var spec = planning.Specification!;
+            var plan = planning.ProposePlan(0, spec.Version, spec.Sha256, planning.Architecture.Sha256, PlanningScenario.Model, outline, now);
+            planning.ApprovePlan(plan.Revision, plan.PlanSha256, "APPROVE " + plan.PlanSha256, now);
+        }
+
+        var engineerModel = sourceModel ?? PlanningScenario.Model;
         var factory = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
         await using (var context = await factory.CreateDbContextAsync(Token))
         {
@@ -45,14 +58,14 @@ public sealed partial class VerificationScopeTests(TestHost host) : IClassFixtur
 
         var store = host.Services.GetRequiredService<Application.Engineering.IEngineeringStore>();
         var admitted = await store.AdmitAsync(project.Id, a => Task.FromResult(
-            EngineeringRunState.Admit(a.Planning, PlanningScenario.Model, now)), Token);
+            EngineeringRunState.Admit(a.Planning, engineerModel, now)), Token);
         string firstLease = "";
         foreach (var (item, ordinal) in planning.LatestPlan!.Outline.Tasks.Select((item, ordinal) => (item, ordinal)))
         {
             var snapshot = await store.LoadAsync(project.Id, admitted.Run.Id, Token);
             var response = Sha256Hex.Of("response:" + item.Id).Value;
             var lease = InferenceLease.Start(project.Id, AgentRole.SoftwareEngineer,
-                EngineeringRunState.ReferenceFor(admitted.Run.Id, item.Id), snapshot.SourceFingerprint(), PlanningScenario.Model, now);
+                EngineeringRunState.ReferenceFor(admitted.Run.Id, item.Id), snapshot.SourceFingerprint(), engineerModel, now);
             lease.Observe(new ResponseObservation(Sha256Hex.Of("model").Value, Sha256Hex.Of("model").Value, response));
             lease.Finish(InferenceLeaseState.ResponseAccepted, now);
             await using (var context = await factory.CreateDbContextAsync(Token))

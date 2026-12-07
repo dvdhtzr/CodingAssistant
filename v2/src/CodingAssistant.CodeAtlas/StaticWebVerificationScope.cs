@@ -72,7 +72,9 @@ public static class StaticWebVerificationScope
             problems.Add("NOT_STATIC_WEB_PROFILE");
         }
 
-        if (plan is not null && plan.Model != run.Model)
+        // Plan.Model identifies the Technical Lead, not the Software Engineer.
+        // The exact SE model is bound by saved source provenance and the scope digest.
+        if (!Domain.Inference.ModelName.IsValidLocal(run.Model))
         {
             problems.Add("MODEL_BINDING_CHANGED");
         }

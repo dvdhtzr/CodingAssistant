@@ -73,6 +73,8 @@ public static class InfrastructureServices
         services.AddSingleton<ISourceSmokeEvidenceStore, EfSourceSmokeEvidenceStore>();
         services.AddSingleton<IDeliveryEvidenceReader, EfDeliveryEvidenceReader>();
         services.AddSingleton<IRunReviewEvidenceReader, EfRunReviewEvidenceReader>();
+        services.AddSingleton<IIssueVerificationStore, EfIssueVerificationStore>();
+        services.AddSingleton<IBehavioralReviewStore, EfBehavioralReviewStore>();
         services.AddSingleton<ITeamAuthorizationEvidenceReader, EfTeamAuthorizationEvidenceReader>();
         services.AddSingleton<IAdaptiveWorkPlanEvidenceReader, EfAdaptiveWorkPlanEvidenceReader>();
         services.AddSingleton<IHtmlArtifactStore, EfHtmlArtifactStore>();

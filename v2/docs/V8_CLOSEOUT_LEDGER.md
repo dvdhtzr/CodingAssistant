@@ -1,4 +1,4 @@
-# V8 closeout ledger — local qualification pending
+# V8 closeout ledger — route qualification recorded
 
 ## Qualified integration baseline
 
@@ -6,7 +6,7 @@ PR #322 merged at `382e81511db14dfc41d76654a220dbf62eeda907`. See [combined evid
 
 ## Route dispositions
 
-All 30 historical V8 endpoints remain in scope. 24 existing bounded v2 counterparts have owner-qualified integration evidence; record their replacement contracts, not unrestricted legacy behavioral equivalence. The following five dedicated routes are implemented on feature/v8-closeout and are Staged pending exact Windows qualification. The final issue-verification row remains Staged, not retired.
+All 30 historical V8 endpoints remain in scope. 24 existing bounded v2 counterparts have owner-qualified integration evidence; record their replacement contracts, not unrestricted legacy behavioral equivalence. The following five dedicated routes were implemented on feature/v8-closeout and qualified by owner V8_CLOSEOUT_PASS before merge #323. The final issue-verification row remains Staged, not retired.
 
 | v1 route suffix (project/task prefix omitted) | v2 replacement/contract | Status |
 |---|---|---|
@@ -16,12 +16,12 @@ All 30 historical V8 endpoints remain in scope. 24 existing bounded v2 counterpa
 | POST/GET latest repair proposals, GET/POST triage (4) | Immutable review proposal, exact classification receipts, owner/delegated triage | Qualified bounded replacements |
 | GET engineering-issues | Project/run exact issue occurrence history, dispositions, no silent closure | Qualified bounded replacement |
 | POST/GET list/GET latest/GET id/POST cancel repair cycles (5) | Owner and scoped lineage admission, independent recheck, provenance, serial convergence, bounded history | Qualified bounded replacements |
-| GET adaptive-work-plan | New project transactional readback of approved-plan revisioned operational graph, source/session, current proposal remediation plans and refusals. Existing graph proposal and session-bound remediation routes remain. Does not mutate approved outline or imply that every graph revision automatically controls lineage dispatch. | Staged |
-| GET upfront-team-authorization | New aggregate of current approved plan/policy, active or most recent session and bounded references to single-use/lineage approvals with consumption, scope and revocation. Separate explicit owner approvals; no combined plan-and-repair approval or automatic start. | Staged |
-| GET engineering-runs/{runId}/atlas/evidence | New one-transaction exact source, historical issue references and ancestral repair progress, graph built from captured files; join by exact file path/hash. Unverified static evidence, no execution. | Staged |
-| GET engineering-runs/{runId}/repair-progress | New ancestor traversal through requested saved run; validates exact persisted job bindings/inheritance, reconstructs only the requested lineage admission prefix; conventional contiguous bounded histories use existing advisory recovery rule. Discontinuous/mixed/unproven history cannot claim convergence. Historical prefix budget is at that boundary, not newly available authority. | Staged |
-| POST repair-cycles/{cycleId}/resume-collaboration | New explicit owner-confirmed session admission after an ordinary succeeded, latest generated repair with exact provenance; idempotent; no inference dispatch. Lineage repair refuses shortcut; use existing exact-child continuation or stopped-session recovery. No budget refund. | Staged |
-| POST engineering-issues/verify | Existing cycle-bound independent recheck and exact owner disposition support static evidence. Arbitrary issue-to-candidate independent verification outside a scoped repair still has no full equivalent. Do not declare replaced without explicit owner decision or an implementation. | Staged |
+| GET adaptive-work-plan | New project transactional readback of approved-plan revisioned operational graph, source/session, current proposal remediation plans and refusals. Existing graph proposal and session-bound remediation routes remain. Does not mutate approved outline or imply that every graph revision automatically controls lineage dispatch. | Qualified bounded replacement (#323) |
+| GET upfront-team-authorization | New aggregate of current approved plan/policy, active or most recent session and bounded references to single-use/lineage approvals with consumption, scope and revocation. Separate explicit owner approvals; no combined plan-and-repair approval or automatic start. | Qualified bounded replacement (#323) |
+| GET engineering-runs/{runId}/atlas/evidence | New one-transaction exact source, historical issue references and ancestral repair progress, graph built from captured files; join by exact file path/hash. Unverified static evidence, no execution. | Qualified bounded replacement (#323) |
+| GET engineering-runs/{runId}/repair-progress | New ancestor traversal through requested saved run; validates exact persisted job bindings/inheritance, reconstructs only the requested lineage admission prefix; conventional contiguous bounded histories use existing advisory recovery rule. Discontinuous/mixed/unproven history cannot claim convergence. Historical prefix budget is at that boundary, not newly available authority. | Qualified bounded replacement (#323) |
+| POST repair-cycles/{cycleId}/resume-collaboration | New explicit owner-confirmed session admission after an ordinary succeeded, latest generated repair with exact provenance; idempotent; no inference dispatch. Lineage repair refuses shortcut; use existing exact-child continuation or stopped-session recovery. No budget refund. | Qualified bounded replacement (#323) |
+| POST engineering-issues/verify | Existing cycle-bound independent recheck and exact owner disposition support static evidence. Arbitrary issue-to-candidate independent verification outside a scoped repair still has no full equivalent. Do not declare replaced without explicit owner decision or an implementation. | Staged — standalone implementation pending qualification |
 
 No automatic issue closure. No combined plan/repair consent, runtime execution or new model selector. Existing owner-authorized graph reorganization remains separate; serial autonomous lineage coordination does not alter the approved implementation outline. The five new routes are bounded redesigned counterparts, not a restoration of every legacy workflow.
 
@@ -34,3 +34,8 @@ The V7 closeout disposition and V7/V8 dependency decision explicitly require a g
 ## Qualification
 
 Run `v2/Test-V8Closeout.ps1 -ExpectedCommit <exact head>` from the owner Windows Observatory worktree. It requires clean exact branch and remote commit, format/build, repeated restart/authority gates, focused historical prefix/Atlas/aggregate/resume/delivery tests, full model-free backend suite, EF consistency and frontend unit/build/browser regression. The marker V8_CLOSEOUT_PASS is qualification of this PR's route and delivery-readback changes, not automatic formal milestone closure. No schema change, no feature-branch CI, no merge without explicit owner authorization. No V8 sub-milestone numbers, AO4 deferred, V1 remains product.
+
+
+## V8 behavioral acceptance — qualification pending
+
+Owner reported `V8_CLOSEOUT_PASS` for exact PR #323 head `b772e6ca13d5d9ba2e6554f3f7a39916bcca5a98`. Explicitly authorized merge `651eec41c417ce6d03b1daae37bc0e5beefbcfc9`; comparison against qualified head shows zero differing files. Numerical totals were not separately supplied. The five bounded route replacements are now qualified (29/30 V8; 120/124 overall). Active branch `feature/v8-behavioral-acceptance` implements the last standalone issue-to-candidate route, durable independent QA behavioral-contract reviews, fixed owner-local roster and delivery readiness. See `v2/docs/V8_BEHAVIORAL_ACCEPTANCE.md` for scope and blockers. Run `v2/Test-V8BehavioralAcceptance.ps1` against the exact candidate commit on owner Windows. Model-free qualification is not actual-model acceptance. V8 stays active pending local qualification, real QA semantic evidence, trusted native binder integration, qualified runtime results and product acceptance; no execution promotion, AO4 or cutover authorized.

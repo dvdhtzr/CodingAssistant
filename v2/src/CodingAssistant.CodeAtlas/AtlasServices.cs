@@ -83,6 +83,7 @@ public static class AtlasServices
         services.AddSingleton<IAtlasInspector, AtlasInspector>();
         services.AddSingleton<IAtlasImportBuilder, AtlasImportBuilder>();
         services.AddSingleton<ISourceSmokeScopeInspector, SourceSmokeScopeInspector>();
+        services.AddSingleton<IBehavioralContractInspector, BehavioralContractInspector>();
         return services;
     }
 }

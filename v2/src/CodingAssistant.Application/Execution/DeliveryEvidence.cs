@@ -27,7 +27,8 @@ public sealed record DeliveryEvidence(string ProjectId, string? RunId, string? S
     IReadOnlyList<DeliverySmoke> Smoke, IReadOnlyList<ArchitectureChoice> Decisions,
     IReadOnlyList<string> RequiredVerification, IReadOnlyList<string> PlannedRisks,
     DeliveryVerification Verification, IReadOnlyList<DeliveryArtifact> Artifacts,
-    IReadOnlyList<DeliveryIndependentReview>? IndependentReviews = null, DeliveryLineage? RepairLineage = null)
+    IReadOnlyList<DeliveryIndependentReview>? IndependentReviews = null, DeliveryLineage? RepairLineage = null,
+    BehavioralReviewView? BehavioralReview = null)
 {
     // V8 must supply exact independent review and acceptance evidence. A qualified
     // fixture or a source-smoke receipt alone cannot move this frontier.

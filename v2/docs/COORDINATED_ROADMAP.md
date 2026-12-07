@@ -1,12 +1,12 @@
 # Coordinated V2 / Agent Observatory roadmap
 
-Owner-approved sequence, 2026-12-06. Verified integration baseline: `382e81511db14dfc41d76654a220dbf62eeda907` (PR #322). This is a navigation and status ledger, not a replacement for milestone definitions or security policy.
+Owner-approved sequence, 2026-12-06. Verified integration baseline: `651eec41c417ce6d03b1daae37bc0e5beefbcfc9` (PR #323). This is a navigation and status ledger, not a replacement for milestone definitions or security policy.
 
 | Order | Deliverable | State / exit |
 |---|---|---|
 | 1 | Reconcile integration baseline | Complete for sequence and integration; V8 route audit carried into V8 |
 | 2 | AO3 Final Acceptance | Accepted and merged #310 at e6eaebbd; explicit owner-approved controlled replay alternative |
-| 3 | V8 | Active on feature/v8-closeout; #311–#322 qualified and merged; 24 bounded route replacements qualified, five staged counterparts added, issue verification and behavioral-contract/product acceptance remain open; [closeout ledger](V8_CLOSEOUT_LEDGER.md) |
+| 3 | V8 | Active on feature/v8-behavioral-acceptance; #311–#323 qualified and merged; 29 bounded replacements qualified, standalone verification/behavioral review/fixed roster/delivery readiness implemented pending owner Windows qualification; actual semantic and native/product acceptance open |
 | 4 | AO4 | Genuine six-role coverage after stable V8 contracts |
 | 5 | AET scenario acceptance | All 20 original scenarios accounted for with evidence boundaries |
 | 6 | AO5 | Workflow Explorer per Observatory plan |
@@ -73,3 +73,8 @@ PR #321 qualified by owner-reported V8_OPERATIONAL_CONVERGENCE_PASS at `4f06f4af
 ### V8 closeout route reconciliation — owner Windows qualification pending
 
 PR #322 explicitly merged at `382e81511db14dfc41d76654a220dbf62eeda907`; combined backend qualification at `9ad5e6fc027450d8d7f8ec8ea80b134a060880ba` and frontend-only V8_FRONTEND_ACCEPTANCE_PASS at `b95dfd42479c93c17b49399232dd4a38ff4282b2`. Intervening two frontend files only, exact head-to-merge tree equality confirmed. Final numerical pass counts not supplied. See V8_INTEGRATED_ACCEPTANCE.md for split acceptance provenance. Active branch `feature/v8-closeout` records the 24 qualified bounded route replacements and adds five staged exact counterparts: project aggregate adaptive work graph/remediation, team authorization references, exact-run Atlas/review overlay, historical repair progress prefix, and explicit completed ordinary repair coordination admission (no lineage replay or budget refund). Same-source unresolved Major/Critical issues remain delivery blockers after a clean replacement review. No schema changes or execution/product acceptance promotion. See `v2/docs/V8_CLOSEOUT_LEDGER.md` for all 30 V8 rows, exact scope differences, outstanding issue-to-candidate verification, behavioral-contract review producer, roster and product acceptance requirements, and required explicit owner decisions; V8 remains active, AO4 deferred. No original route retired by assumption. Run `v2/Test-V8Closeout.ps1` on exact pinned owner Windows branch; V8_CLOSEOUT_PASS qualifies this branch's changes, not formal closure by itself. No numbered sub-milestones.
+
+
+## V8 behavioral acceptance — qualification pending
+
+Owner reported `V8_CLOSEOUT_PASS` for exact PR #323 head `b772e6ca13d5d9ba2e6554f3f7a39916bcca5a98`. Explicitly authorized merge `651eec41c417ce6d03b1daae37bc0e5beefbcfc9`; comparison against qualified head shows zero differing files. Numerical totals were not separately supplied. The five bounded route replacements are now qualified (29/30 V8; 120/124 overall). Active branch `feature/v8-behavioral-acceptance` implements the last standalone issue-to-candidate route, durable independent QA behavioral-contract reviews, fixed owner-local roster and delivery readiness. See `v2/docs/V8_BEHAVIORAL_ACCEPTANCE.md` for scope and blockers. Run `v2/Test-V8BehavioralAcceptance.ps1` against the exact candidate commit on owner Windows. Model-free qualification is not actual-model acceptance. V8 stays active pending local qualification, real QA semantic evidence, trusted native binder integration, qualified runtime results and product acceptance; no execution promotion, AO4 or cutover authorized.

@@ -73,6 +73,7 @@ public sealed class TestHost : WebApplicationFactory<Program>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("CodingAssistant:OwnerToken", OwnerToken);
+        builder.UseSetting("CodingAssistant:Models:Interview", "qwen2.5-coder:14b");
         builder.UseSetting("CodingAssistant:Models:Reviewer", "qwen3-coder:30b");
         builder.UseSetting("CodingAssistant:Models:Qa", "small:3b");
         builder.UseSetting("CodingAssistant:DataDirectory", _dataDirectory);
@@ -95,6 +96,9 @@ public sealed class TestHost : WebApplicationFactory<Program>
         });
         builder.ConfigureTestServices(services =>
         {
+            // Preserve explicit model overrides used by existing actual-model qualification hosts.
+            var fixtureDefaults = (ModelDefaults)services.Last(d => d.ServiceType == typeof(ModelDefaults)).ImplementationInstance!;
+            fixtureDefaults.AllowFixtureProjectChoices = true;
             services.AddSingleton<IJobHandler, EchoJobHandler>();
             services.AddSingleton<IJobHandler>(Blocking);
             services.AddSingleton<IModelCatalog>(new FixedCatalog(InstalledModels));
@@ -319,6 +323,10 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
 
     public Dictionary<string, string> LeadFileReplies { get; } = new(StringComparer.Ordinal);
 
+    public string BehavioralReviewReply { get; set; } = """
+        {"verdict":"UnableToDetermine","rationale":"The trusted evaluator does not establish coverage of this criterion."}
+        """;
+
     public string LeadReply { get; set; } = """{"disposition":"Approved","summary":"No static concerns were found.","findings":[]}""";
 
     /// <summary>The Lead answer to a recheck, which asks for verdicts. Null means the Lead answers with <see cref="LeadReply"/>.</summary>
@@ -447,6 +455,11 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
         {
             var instructions = options?.Instructions ?? "";
             owner.SystemPrompts.Enqueue(instructions);
+            if (instructions.Contains("BEHAVIORAL CONTRACT REVIEW:", StringComparison.Ordinal))
+            {
+                return new ChatResponse(new ChatMessage(ChatRole.Assistant, owner.BehavioralReviewReply));
+            }
+
             if (instructions.Contains("LINEAGE RECHECK:", StringComparison.Ordinal))
             {
                 Interlocked.Increment(ref owner._lineageRecheckCalls);

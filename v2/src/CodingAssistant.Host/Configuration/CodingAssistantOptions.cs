@@ -38,7 +38,7 @@ public sealed class CodingAssistantOptions
     public string DataDirectory { get; set; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodingAssistant", "v2");
 
-    /// <summary>Default model per role; the owner can still choose per project.</summary>
+    /// <summary>Owner-local fixed model roster; project selection writes are refused.</summary>
     public ModelDefaults Models { get; set; } = new();
 
     /// <summary>Concurrent local inference requests, 1 to 4.</summary>

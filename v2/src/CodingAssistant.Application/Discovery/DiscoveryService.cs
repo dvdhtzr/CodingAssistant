@@ -57,6 +57,11 @@ public sealed class DiscoveryService(
         var interview = await interviews.LoadAsync(projectId, cancellation);
         var model = interview.PrepareTurn(request.ExpectedSequence, request.Message, request.Model, defaults.Interview);
 
+        if (!defaults.AllowFixtureProjectChoices && model != defaults.Interview)
+        {
+            throw new DomainException(ErrorCode.InvalidState);
+        }
+
         InterviewReply reply;
         if (interview.NextTurnIsFinalAnswer)
         {
@@ -89,6 +94,11 @@ public sealed class DiscoveryService(
         var project = await projects.GetAsync(projectId, cancellation);
         var interview = await interviews.LoadAsync(projectId, cancellation);
         var model = interview.PrepareDraft(request.ExpectedSequence, request.Model);
+        if (!defaults.AllowFixtureProjectChoices && model != defaults.Interview)
+        {
+            throw new DomainException(ErrorCode.InvalidState);
+        }
+
         await RequireInstalledAsync(model, cancellation);
 
         var content = await WithSkillAsync(projectId, request.Skill, "specification-draft", request.ExpectedSequence,
