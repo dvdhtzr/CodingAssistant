@@ -41,10 +41,27 @@ public sealed partial class JobRunner(
     /// <summary>Marks unfinished jobs from a previous process as Interrupted. Call before serving requests.</summary>
     public async Task RecoverAsync(CancellationToken cancellation)
     {
-        var count = await store.InterruptUnfinishedAsync(clock.GetUtcNow(), cancellation);
-        if (count > 0)
+        await _transitions.WaitAsync(cancellation);
+        try
         {
-            LogRecovered(count);
+            var count = await store.InterruptUnfinishedAsync(clock.GetUtcNow(), cancellation);
+            if (count > 0)
+            {
+                LogRecovered(count);
+            }
+
+            // Recovery is authoritative even if a previous worker still has an in-memory job.
+            foreach (var id in _waiters.Keys)
+            {
+                if (await store.FindAsync(id, cancellation) is { State: JobState.Interrupted } interrupted)
+                {
+                    Complete(interrupted);
+                }
+            }
+        }
+        finally
+        {
+            _transitions.Release();
         }
     }
 
@@ -117,6 +134,13 @@ public sealed partial class JobRunner(
         try
         {
             var job = await store.FindAsync(id, cancellation) ?? throw new DomainException(ErrorCode.NotFound);
+            // An interrupted attempt may still be unwinding in this process. Do not let its
+            // stale outcome race with an explicitly resumed attempt of the same job.
+            if (_running.ContainsKey(id))
+            {
+                throw new DomainException(ErrorCode.InvalidState);
+            }
+
             job.Resume(clock.GetUtcNow());
             await PersistAsync(job);
         }
@@ -133,7 +157,7 @@ public sealed partial class JobRunner(
         // Register before reading, so a completion between the read and the wait is not missed.
         var waiter = _waiters.GetOrAdd(id, _ => new(TaskCreationOptions.RunContinuationsAsynchronously));
         var current = await store.FindAsync(id, cancellation) ?? throw new DomainException(ErrorCode.NotFound);
-        if (current.IsTerminal)
+        if (current.IsTerminal || current.State == JobState.Interrupted)
         {
             Complete(current);
         }
@@ -195,7 +219,11 @@ public sealed partial class JobRunner(
             job.Fail(ErrorCode.InternalError, retryable: false, clock.GetUtcNow());
         }
 
-        await TransitionAsync(() => _running.TryRemove(id, out _), job);
+        if (!await PublishOutcomeAsync(job))
+        {
+            return; // Recovery or another durable stop superseded this worker. No retry or successor.
+        }
+
         if (job.State == JobState.Queued)
         {
             await _queue.Writer.WriteAsync(job.Id, CancellationToken.None); // Retry.
@@ -243,12 +271,10 @@ public sealed partial class JobRunner(
             return;
         }
 
-        await TransitionAsync(() =>
+        if (!await TryStartAsync(job, cancellation))
         {
-            cancellation.ThrowIfCancellationRequested();
-            job.Admit(clock.GetUtcNow());
-            job.Start(clock.GetUtcNow());
-        }, job);
+            return;
+        }
 
         var outcome = await handler.RunAsync(Context(job), cancellation);
         if (outcome.Error is null)
@@ -261,26 +287,12 @@ public sealed partial class JobRunner(
         }
     }
 
-    private async Task TransitionAsync(Action change, Job job)
-    {
-        await _transitions.WaitAsync(CancellationToken.None);
-        try
-        {
-            change();
-            await PersistAsync(job);
-        }
-        finally
-        {
-            _transitions.Release();
-        }
-    }
-
     // State changes are persisted even during shutdown, so they must not use the stopping token.
     private async Task PersistAsync(Job job)
     {
         await store.SaveAsync(job, Activity(job), CancellationToken.None);
         await NotifyAsync(job);
-        if (job.IsTerminal)
+        if (job.IsTerminal || job.State == JobState.Interrupted)
         {
             Complete(job);
         }

@@ -166,6 +166,58 @@ public sealed class JobRunnerTests
         Assert.Equal(JobState.Interrupted, (await fixture.Store.FindAsync(running.Id, Token))!.State);
     }
 
+    [Theory]
+    [InlineData("Success")]
+    [InlineData("Failure")]
+    [InlineData("Retry")]
+    public async Task Recovery_fences_late_worker_outcomes_and_explicit_resume_until_attempt_drains(string response)
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var handler = new TestHandler
+        {
+            MaxAttempts = 3,
+            Run = async (_, _) =>
+            {
+                // Simulate a provider that returns even after the durable attempt is interrupted.
+                await release.Task;
+                return response switch
+                {
+                    "Success" => JobOutcome.Success,
+                    "Failure" => JobOutcome.Failure(ErrorCode.LocalModelUnavailable),
+                    _ => JobOutcome.Failure(ErrorCode.LocalModelUnavailable, retryable: true),
+                };
+            },
+        };
+        await using var fixture = new RunnerFixture(handler).Start();
+        try
+        {
+            var id = await fixture.Runner.EnqueueAsync(TestHandler.DefaultKind, ProjectId.New(), new { }, null, Token);
+            await handler.Started.Task.WaitAsync(Timeout, Token);
+            var waiting = fixture.Runner.WaitAsync(id, Token);
+            await fixture.Runner.RecoverAsync(Token);
+            var interrupted = await waiting.WaitAsync(Timeout, Token);
+            Assert.Equal(JobState.Interrupted, interrupted.State);
+            Assert.Equal(1, interrupted.Attempt);
+            Assert.Equal(JobState.Interrupted, (await fixture.Runner.WaitAsync(id, Token).WaitAsync(Timeout, Token)).State);
+            await Assert.ThrowsAsync<DomainException>(() => fixture.Runner.ResumeAsync(id, Token));
+
+            release.TrySetResult();
+            // Wait for the real worker to drain, not just for the already interrupted job to be readable.
+            await fixture.StopAsync();
+            var persisted = (await fixture.Store.FindAsync(id, Token))!;
+            Assert.Equal(JobState.Interrupted, persisted.State);
+            Assert.Equal(interrupted.UpdatedUtc, persisted.UpdatedUtc);
+            Assert.Equal(interrupted.ErrorCode, persisted.ErrorCode);
+            Assert.Equal(1, persisted.Attempt);
+            Assert.Equal(1, handler.Runs);
+            Assert.Equal(["JobQueued", "JobRunning"], fixture.Store.Activity.Select(a => a.Kind));
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+    }
+
     [Fact]
     public async Task Unexpected_handler_exception_fails_the_job_with_internal_error()
     {

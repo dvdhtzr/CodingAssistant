@@ -317,6 +317,8 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
     /// <summary>Manifest replies to use before falling back to <see cref="Manifest"/> (a test may queue malformed ones).</summary>
     public ConcurrentQueue<string> ManifestReplies { get; } = new();
 
+    public Dictionary<string, string> LeadFileReplies { get; } = new(StringComparer.Ordinal);
+
     public string LeadReply { get; set; } = """{"disposition":"Approved","summary":"No static concerns were found.","findings":[]}""";
 
     /// <summary>The Lead answer to a recheck, which asks for verdicts. Null means the Lead answers with <see cref="LeadReply"/>.</summary>
@@ -496,7 +498,9 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
             }
 
             var recheck = instructions.Contains("verdicts", StringComparison.Ordinal) ? owner.LeadRecheckReply : null;
-            return new ChatResponse(new ChatMessage(ChatRole.Assistant, recheck ?? owner.LeadReply));
+            var assigned = owner.LeadFileReplies.FirstOrDefault(pair => messages.Any(message =>
+                message.Text?.StartsWith("ASSIGNED FILE (data): " + pair.Key + "\n", StringComparison.Ordinal) == true));
+            return new ChatResponse(new ChatMessage(ChatRole.Assistant, recheck ?? assigned.Value ?? owner.LeadReply));
         }
 
         public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages,

@@ -34,6 +34,7 @@ export function Observatory() {
         {projects.map(project => <option key={project.id} value={project.id}>{project.title}</option>)}
       </select></label>
       <button onClick={() => setRefresh(n => n + 1)}>Refresh projects</button>
+      <a href="/observatory?workspace=coordination#coordination">Repair coordination</a>
       <span className="subtle">Operational · Read only · latest 100 projects</span>
     </header>
     {projectError && <p role="alert">Project readback unavailable. Open through the Windows v2 host and retry. No operation was started.</p>}

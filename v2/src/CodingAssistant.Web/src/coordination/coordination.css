@@ -1,0 +1,6 @@
+.coordination-panel { padding: 1rem 1.5rem; max-width: 70rem; overflow: auto; }
+.coordination-panel fieldset { border: 1px solid #617083; margin: 1rem 0; padding: 1rem; }
+.coordination-panel code { overflow-wrap: anywhere; }
+.coordination-choice { display: block; margin: .7rem 0; }
+.coordination-choice input:not([type="checkbox"]) { display: block; width: 100%; max-width: 52rem; }
+.coordination-panel section { margin: 1rem 0; }

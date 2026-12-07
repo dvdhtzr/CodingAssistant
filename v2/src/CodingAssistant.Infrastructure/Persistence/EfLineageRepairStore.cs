@@ -79,6 +79,7 @@ internal sealed class EfLineageRepairStore(IDbContextFactory<AppDbContext> conte
     public async Task<IReadOnlyList<string>> ForSessionAsync(ProjectId project, string sessionId, CancellationToken cancellation)
     {
         await using var db = await contexts.CreateDbContextAsync(cancellation);
+        _ = await EfCollaborationStore.FindAsync(db, project, sessionId, cancellation);
         return await db.LineageRepairAuthorizations.Where(a => a.ProjectId == project && a.RootSessionId == sessionId)
             .Select(a => a.Id).Union(db.LineageCoordinationEpochs.Where(e => e.ProjectId == project && e.ChildSessionId == sessionId)
                 .Select(e => e.AuthorizationId)).ToListAsync(cancellation);
