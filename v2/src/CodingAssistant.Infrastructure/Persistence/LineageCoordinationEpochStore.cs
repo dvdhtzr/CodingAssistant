@@ -49,6 +49,9 @@ internal static class LineageCoordinationEpochStore
             throw new DomainException(ErrorCode.SourceChanged);
         }
 
+        var priorEpochs = await db.LineageCoordinationEpochs.Where(e => e.AuthorizationId == authority.Id)
+            .OrderBy(e => e.Admission).Take(9).ToListAsync(cancellation);
+        await RequireChainAsync(db, authority, priorEpochs, cycles, cancellation);
         var existing = await db.LineageCoordinationEpochs.SingleOrDefaultAsync(e =>
             e.AuthorizationId == authority.Id && e.Admission == last.Admission, cancellation);
         if (existing is not null)
