@@ -343,7 +343,7 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
             ? new GatedFixed(this, step.Reply, step.Gate)
             : new GatedFixed(this, EngineerReply, EngineerGate),
         AgentPurpose.LeadSoftwareEngineer => new LeadRouted(this),
-        AgentPurpose.QaEngineer => new QaRouted(this),
+        AgentPurpose.QaEngineer or AgentPurpose.BehavioralContractReview => new QaRouted(this),
         AgentPurpose.Specification => new Fixed(this, "# Offline notes\n\n## Goal\n" + new string('x', 400)),
         AgentPurpose.Architecture => new Fixed(this, Recommendation),
         AgentPurpose.TechnicalLead => new TechnicalLeadRouted(this),
