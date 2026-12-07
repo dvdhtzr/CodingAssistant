@@ -1,4 +1,5 @@
 using CodingAssistant.Application.Activity;
+using CodingAssistant.Application.Collaboration;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
@@ -11,7 +12,7 @@ using Microsoft.Extensions.Logging;
 namespace CodingAssistant.Application.Review;
 
 public sealed class LeadReviewHandler(SourceReviewJobRunner runner, ILeadSourceReviewer reviewer, ILeadReviewStore store,
-    RepairRecoveryService recovery, ILogger<LeadReviewHandler> logger) : IJobHandler
+    RepairRecoveryService recovery, ILogger<LeadReviewHandler> logger, Lazy<LineageChildReviewService> childReviews) : IJobHandler
 {
     public string Kind => LeadReviewService.JobKind;
 
@@ -20,7 +21,7 @@ public sealed class LeadReviewHandler(SourceReviewJobRunner runner, ILeadSourceR
         var outcome = await runner.RunAsync<LeadReviewCandidate>(job, AgentRole.LeadSoftwareEngineer,
             async (request, _, token) => new LeadReviewCandidate(request.File.Path, request.File.Sha256,
                 await reviewer.ReviewAsync(request, token)), store.CompleteAsync, cancellation);
-        if (outcome.Error is null && job.Payload<LeadReviewBinding>().DelegatedOrigin is null)
+        if (outcome.Error is null && job.Payload<LeadReviewBinding>() is { DelegatedOrigin: null, LineageOrigin: null })
         {
             var project = job.ProjectId ?? throw new DomainException(ErrorCode.InvalidInput);
             var review = await store.GetAsync(project, job.Id, cancellation);
@@ -35,6 +36,14 @@ public sealed class LeadReviewHandler(SourceReviewJobRunner runner, ILeadSourceR
         }
 
         return outcome;
+    }
+
+    public async Task AfterSucceededAsync(JobContext job, CancellationToken cancellation)
+    {
+        if (job.Payload<LeadReviewBinding>().LineageOrigin is not null && job.ProjectId is { } project)
+        {
+            await childReviews.Value.AdvanceAsync(project, job.Id, AgentRole.QaEngineer, cancellation);
+        }
     }
 
     public static string ReferenceFor(JobId id, string path, AgentRole role = AgentRole.LeadSoftwareEngineer) =>
@@ -67,7 +76,7 @@ public sealed class SourceReviewJobRunner(ILeadReviewStore store, IModelCatalog 
                 throw new DomainException(ErrorCode.InvalidState);
             }
 
-            var delegated = job.Payload<LeadReviewBinding>().DelegatedOrigin is not null;
+            var delegated = job.Payload<LeadReviewBinding>() is { DelegatedOrigin: not null } or { LineageOrigin: not null };
             var work = await store.RequireWorkAsync(project, job.Id, job.BindingSha256, cancellation, role);
             var results = new List<T>();
             foreach (var file in work.Source.Sources.OrderBy(f => f.Path, StringComparer.Ordinal))
