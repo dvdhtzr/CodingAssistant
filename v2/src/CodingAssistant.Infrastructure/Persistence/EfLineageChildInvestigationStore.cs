@@ -18,7 +18,6 @@ internal sealed class EfLineageChildInvestigationStore(IDbContextFactory<AppDbCo
     : ILineageChildInvestigationStore
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-
     public async Task<LineageChildInvestigationRequest?> PrepareNextAsync(ProjectId project, JobId predecessor,
         CancellationToken cancellation)
     {
@@ -136,8 +135,14 @@ internal sealed class EfLineageChildInvestigationStore(IDbContextFactory<AppDbCo
                 d.Path == f.Reference.Path && d.FindingIndex == f.Reference.FindingIndex));
             if (finding is not null)
             {
-                var requestId = CanonicalJson.Hash(new { sessionId = session.Id, proposalId = proposal.Id, proposal.Revision,
-                    finding.Reference.Path, finding.Reference.FindingIndex }).Value[..HexId.Length];
+                var requestId = CanonicalJson.Hash(new
+                {
+                    sessionId = session.Id,
+                    proposalId = proposal.Id,
+                    proposal.Revision,
+                    finding.Reference.Path,
+                    finding.Reference.FindingIndex,
+                }).Value[..HexId.Length];
                 return new(session.Id, new(requestId, session.Revision, session.BindingSha256, proposal.Id,
                     proposal.SnapshotSha256, proposal.TriageSha256, proposal.Revision,
                     finding.Reference.Path, finding.Reference.FindingIndex));
@@ -251,8 +256,13 @@ internal sealed class EfLineageChildInvestigationStore(IDbContextFactory<AppDbCo
             handoff.RemainingAdmissions,
             approvedPaths = authority.Approval().Scope.Root.AllowedPaths,
             remainingStaticConcerns = convergence.OpenConcerns.Take(16).ToArray(),
-            sourceComparison = new { path, beforeSha256 = before?.Sha256, afterSha256 = after.Sha256,
-                changed = before?.Sha256 != after.Sha256 },
+            sourceComparison = new
+            {
+                path,
+                beforeSha256 = before?.Sha256,
+                afterSha256 = after.Sha256,
+                changed = before?.Sha256 != after.Sha256,
+            },
             independentReviews = pair.Entries.Select((entry, index) => new
             {
                 role = entry.Origin.Reviewer.ToString(),
@@ -275,7 +285,6 @@ internal sealed class EfLineageChildInvestigationStore(IDbContextFactory<AppDbCo
     }
 
     private static string Limit(string value) => value.Length <= 200 ? value : value[..200];
-
     private static LineageChildInvestigationView Empty(string state, string? reason) => new(state, reason, 0, 0, [], []);
 
     private sealed record Pair(CollaborationSession Session, EngineeringRunState Source,
