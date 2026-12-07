@@ -96,6 +96,11 @@ internal sealed class EfLineageRepairStore(IDbContextFactory<AppDbContext> conte
     private static async Task<LineageRepairApproval> CaptureAsync(AppDbContext db, ProjectId project, string sessionId,
         LineageRepairRequest request, CancellationToken cancellation)
     {
+        if (await db.LineageCoordinationEpochs.AnyAsync(e => e.ProjectId == project && e.ChildSessionId == sessionId, cancellation))
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+
         var session = await EfCollaborationStore.FindAsync(db, project, sessionId, cancellation);
         var source = await EfEngineeringVerificationReader.ReadAsync(db, project, session.RunId, cancellation);
         var delegation = await EfDelegationStore.LoadAsync(db, project, cancellation);
