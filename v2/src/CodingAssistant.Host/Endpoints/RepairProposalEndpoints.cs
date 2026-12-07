@@ -11,6 +11,14 @@ public static class RepairProposalEndpoints
             RepairProposalService service, CancellationToken cancellation) =>
             Results.Ok(await service.IssuesAsync(ProjectId.Parse(projectId), runId, cancellation)));
 
+        api.MapPost("/projects/{projectId}/engineering-issues/verify", async (string projectId, VerifyIssueRequest request,
+            IssueVerificationService service, CancellationToken cancellation) =>
+            Results.Ok(await service.StartAsync(ProjectId.Parse(projectId), request, cancellation)));
+
+        api.MapGet("/projects/{projectId}/engineering-issues/verifications/{id}", async (string projectId, string id,
+            IssueVerificationService service, CancellationToken cancellation) =>
+            Results.Ok(await service.GetAsync(ProjectId.Parse(projectId), id, cancellation)));
+
         api.MapPost("/projects/{projectId}/engineering-issues/{issueId}/disposition", async (string projectId, string issueId,
             RecordIssueDispositionRequest request, IssueDispositionService service, CancellationToken cancellation) =>
             Results.Ok(await service.DisposeAsync(ProjectId.Parse(projectId),
