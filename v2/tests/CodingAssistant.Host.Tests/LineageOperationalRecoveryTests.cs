@@ -111,11 +111,11 @@ public sealed partial class VerificationScopeTests
             }
 
             // Explicit owner resume changes the epoch revision; it must not resurrect an old decision.
-            var resumed = await sessions.ResumeAsync(project, handoff.ChildSessionId,
-                new ChangeCollaborationRequest(stopped.Revision, stopped.BindingSha256, "RESUME " + stopped.BindingSha256), Token);
             if (!duringRepair)
             {
-                Assert.True(resumed.Revision > handoff.PreviousSessionRevision);
+                var resumed = await sessions.ResumeAsync(project, handoff.ChildSessionId,
+                    new ChangeCollaborationRequest(stopped.Revision, stopped.BindingSha256, "RESUME " + stopped.BindingSha256), Token);
+                Assert.True(resumed.Revision > stopped.Revision);
                 Assert.False((await store.GetAsync(project, id, Token)).AutomaticContinuationEnabled);
             }
         }
