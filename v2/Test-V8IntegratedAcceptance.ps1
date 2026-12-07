@@ -77,9 +77,12 @@ try {
     $web = Join-Path $v2 'src\CodingAssistant.Web'
     $node = (Get-Command node.exe -ErrorAction Stop).Source
     $npm = (Get-Command npm.cmd -ErrorAction Stop).Source
-    RunStage 'frontend-install' @('/d','/s','/c',"`"`"$npm`" ci --no-audit --no-fund`"") $env:ComSpec $web
-    RunStage 'frontend-unit' @('/d','/s','/c',"`"`"$npm`" test`"") $env:ComSpec $web
-    RunStage 'frontend-build' @('/d','/s','/c',"`"`"$npm`" run build`"") $env:ComSpec $web
+    $npmCli = Join-Path (Split-Path -Parent $npm) 'node_modules\npm\bin\npm-cli.js'
+    if (!(Test-Path -LiteralPath $npmCli)) { throw "npm CLI not found: $npmCli" }
+    $quotedCli = '"' + $npmCli + '"'
+    RunStage 'frontend-install' @($quotedCli,'ci','--no-audit','--no-fund') $node $web
+    RunStage 'frontend-unit' @($quotedCli,'test') $node $web
+    RunStage 'frontend-build' @($quotedCli,'run','build') $node $web
     RunStage 'frontend-browser' @('--test','--test-concurrency=1','tests/browser.test.mjs','tests/coordination.browser.test.mjs') $node $web
     Guard
     $state.status = 'Passed'
