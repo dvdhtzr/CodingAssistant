@@ -8,7 +8,7 @@ export type Preview = {
   approvalSha256: string;
   approval: {
     proposalId: string; proposalSha256: string; triageSha256: string; triageRevision: number;
-    scope: { root: { grantId: string; sessionId: string; allowedPaths: string[]; source: { projectId: string; runId: string; sourceSha256: string } };
+    scope: { root: { grantId: string; sessionId: string; allowedPaths: string[]; source: { projectId: string | { value: string }; runId: string; sourceSha256: string } };
       maxAdmissions: number; allowInScopeAdditionalConcerns?: boolean };
   };
 };
@@ -26,7 +26,7 @@ export function requirePreview(project: string, session: string, request: Lineag
   const approval = value?.approval;
   const root = approval?.scope?.root;
   if (!validHash(value?.approvalSha256) || root?.grantId !== request.authorizationId ||
-      root.sessionId !== session || root.source?.projectId !== project ||
+      root.sessionId !== session || (typeof root.source?.projectId === 'string' ? root.source.projectId : root.source?.projectId?.value) !== project ||
       approval.proposalId !== request.proposalId || approval.proposalSha256 !== request.proposalSha256 ||
       approval.triageSha256 !== request.triageSha256 || approval.triageRevision !== request.triageRevision ||
       approval.scope.maxAdmissions !== request.maxAdmissions ||
