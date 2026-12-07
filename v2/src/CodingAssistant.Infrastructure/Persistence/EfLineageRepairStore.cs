@@ -135,6 +135,7 @@ internal sealed class EfLineageRepairStore(IDbContextFactory<AppDbContext> conte
         LineageConvergenceDecision? decision = null;
         LineageCoordinationHandoff? handoff = null;
         IReadOnlyList<LineageChildReviewView>? childReviews = null;
+        LineageChildInvestigationView? investigation = null;
         string? refusal = null;
         var current = false;
         try
@@ -151,6 +152,7 @@ internal sealed class EfLineageRepairStore(IDbContextFactory<AppDbContext> conte
                 if (handoff is not null)
                 {
                     childReviews = await EfLineageChildReviewStore.ViewsAsync(db, row.ProjectId, handoff.ChildSessionId, cancellation);
+                    investigation = await EfLineageChildInvestigationStore.ViewAsync(db, row, handoff, childReviews, cancellation);
                 }
 
                 current = true;
@@ -162,7 +164,7 @@ internal sealed class EfLineageRepairStore(IDbContextFactory<AppDbContext> conte
         }
 
         return new(approval, row.ApprovalSha256, row.Revision, row.ApprovedUtc, row.RevokedUtc,
-            admissions, decision, current, refusal, handoff, childReviews);
+            admissions, decision, current, refusal, handoff, childReviews, investigation);
     }
 
     private void Record(AppDbContext db, LineageRepairAuthorization row, string kind) =>
