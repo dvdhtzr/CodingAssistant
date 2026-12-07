@@ -97,6 +97,17 @@ try {
     if ($exit -ne 0) { throw "Actual qualification failed: exit $exit" }
     if (!(Test-Path -LiteralPath $report)) { throw 'Actual report missing: skipped test cannot qualify' }
     $evidence = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
+    $observations = @($evidence.observations)
+    $invalidObservations = @($observations | Where-Object {
+        $_.modelDigest -cne $evidence.modelDigest -or
+        $_.leaseId -cnotmatch '^[a-f0-9]{32}$' -or
+        $_.responseSha256 -cnotmatch '^[a-f0-9]{64}$' -or
+        $_.verdict -cnotin @('Addressed','NotAddressed','UnableToDetermine') -or
+        [string]::IsNullOrWhiteSpace($_.criterionText)
+    })
+    $matchCount = @($observations | Where-Object { $_.staticStatus -ceq 'ExactSequenceMatch' }).Count
+    $mismatchCount = @($observations | Where-Object { $_.staticStatus -ceq 'SequenceMismatch' }).Count
+    $unsupportedCount = @($observations | Where-Object { $_.staticStatus -ceq 'UnsupportedOrMissing' }).Count
     if ($evidence.passed -ne $true -or $evidence.commit -cne $ExpectedCommit -or
         $evidence.stage -cne 'Complete' -or $evidence.model -cne 'qwen3.6:35b-a3b' -or
         $evidence.authority.version -cne 'behavioral-coverage-authority-v1' -or
@@ -106,70 +117,20 @@ try {
         @($evidence.positiveOriginal.criteria).Count -ne 7 -or
         @($evidence.positiveResolved.criteria).Count -ne 7 -or
         $evidence.negative.staticRejected -ne $true -or $evidence.negative.authorityRejected -ne $true -or
-        $evidence.diagnosticCount -ne 14 -or @($evidence.observations).Count -ne 14 -or
-        $evidence.modelDigest -cnotmatch '^[a-f0-9]{64}
-        @($evidence.observations | Where-Object { $_.staticStatus -ceq 'ExactSequenceMatch' }).Count -ne 10 -or
-        @($evidence.observations | Where-Object { $_.staticStatus -in @('SequenceMismatch','UnsupportedOrMissing') }).Count -ne 4 -or
+        $evidence.diagnosticCount -ne 14 -or $observations.Count -ne 14 -or
+        $evidence.modelDigest -cnotmatch '^[a-f0-9]{64}$' -or
+        @($observations | Select-Object -ExpandProperty criterionId -Unique).Count -ne 14 -or
+        @($observations | Select-Object -ExpandProperty leaseId -Unique).Count -ne 14 -or
+        $invalidObservations.Count -ne 0 -or
+        $matchCount -ne 10 -or $mismatchCount -ne 3 -or $unsupportedCount -ne 1 -or
         $evidence.native.revokedMappingBlocked -ne $true -or
         $evidence.executionEnabled -ne $false -or $evidence.runtimeQualified -ne $false -or $evidence.productAccepted -ne $false -or
-        $evidence.native.generatedSourceExecuted -ne $false) { throw 'Incomplete or mismatched revised actual qualification evidence' }
+        $evidence.native.generatedSourceExecuted -ne $false) {
+        throw 'Incomplete or mismatched revised actual qualification evidence'
+    }
     if (!(Select-String -LiteralPath $stdout -Pattern '^\s*passed .*\.Actual_QA_and_pinned_binder_qualify_versioned_coverage_without_execution\s+\(' -Quiet)) {
         throw 'Missing explicit integrated actual test pass'
     }
-    Guard
-    Write-Host 'V8_ACTUAL_COVERAGE_PASS' -ForegroundColor Green
-} catch {
-    Write-Host 'V8_ACTUAL_COVERAGE_FAIL' -ForegroundColor Red
-    throw
-} finally {
-    foreach ($key in $previous.Keys) { [Environment]::SetEnvironmentVariable($key,$previous[$key],'Process') }
-    Pop-Location
-    Write-Host "Evidence directory: $out"
-}
- -or
-        @($evidence.observations | Select-Object -ExpandProperty criterionId -Unique).Count -ne 14 -or
-        @($evidence.observations | Select-Object -ExpandProperty leaseId -Unique).Count -ne 14 -or
-        @($evidence.observations | Where-Object { $_.modelDigest -cne $evidence.modelDigest -or
-            $_.leaseId -cnotmatch '^[a-f0-9]{32}
-        @($evidence.observations | Where-Object { $_.staticStatus -ceq 'ExactSequenceMatch' }).Count -ne 10 -or
-        @($evidence.observations | Where-Object { $_.staticStatus -in @('SequenceMismatch','UnsupportedOrMissing') }).Count -ne 4 -or
-        $evidence.native.revokedMappingBlocked -ne $true -or
-        $evidence.executionEnabled -ne $false -or $evidence.runtimeQualified -ne $false -or $evidence.productAccepted -ne $false -or
-        $evidence.native.generatedSourceExecuted -ne $false) { throw 'Incomplete or mismatched revised actual qualification evidence' }
-    Guard
-    Write-Host 'V8_ACTUAL_COVERAGE_PASS' -ForegroundColor Green
-} catch {
-    Write-Host 'V8_ACTUAL_COVERAGE_FAIL' -ForegroundColor Red
-    throw
-} finally {
-    foreach ($key in $previous.Keys) { [Environment]::SetEnvironmentVariable($key,$previous[$key],'Process') }
-    Pop-Location
-    Write-Host "Evidence directory: $out"
-}
- -or $_.responseSha256 -cnotmatch '^[a-f0-9]{64}
-        @($evidence.observations | Where-Object { $_.staticStatus -ceq 'ExactSequenceMatch' }).Count -ne 10 -or
-        @($evidence.observations | Where-Object { $_.staticStatus -in @('SequenceMismatch','UnsupportedOrMissing') }).Count -ne 4 -or
-        $evidence.native.revokedMappingBlocked -ne $true -or
-        $evidence.executionEnabled -ne $false -or $evidence.runtimeQualified -ne $false -or $evidence.productAccepted -ne $false -or
-        $evidence.native.generatedSourceExecuted -ne $false) { throw 'Incomplete or mismatched revised actual qualification evidence' }
-    Guard
-    Write-Host 'V8_ACTUAL_COVERAGE_PASS' -ForegroundColor Green
-} catch {
-    Write-Host 'V8_ACTUAL_COVERAGE_FAIL' -ForegroundColor Red
-    throw
-} finally {
-    foreach ($key in $previous.Keys) { [Environment]::SetEnvironmentVariable($key,$previous[$key],'Process') }
-    Pop-Location
-    Write-Host "Evidence directory: $out"
-}
- -or
-            $_.verdict -cnotin @('Addressed','NotAddressed','UnableToDetermine') -or
-            [string]::IsNullOrWhiteSpace($_.criterionText) }).Count -ne 0 -or
-        @($evidence.observations | Where-Object { $_.staticStatus -ceq 'ExactSequenceMatch' }).Count -ne 10 -or
-        @($evidence.observations | Where-Object { $_.staticStatus -in @('SequenceMismatch','UnsupportedOrMissing') }).Count -ne 4 -or
-        $evidence.native.revokedMappingBlocked -ne $true -or
-        $evidence.executionEnabled -ne $false -or $evidence.runtimeQualified -ne $false -or $evidence.productAccepted -ne $false -or
-        $evidence.native.generatedSourceExecuted -ne $false) { throw 'Incomplete or mismatched revised actual qualification evidence' }
     Guard
     Write-Host 'V8_ACTUAL_COVERAGE_PASS' -ForegroundColor Green
 } catch {
