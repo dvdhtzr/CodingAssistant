@@ -1,8 +1,6 @@
-using System.Net.Http.Json;
 using CodingAssistant.Application.Collaboration;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Application.Review;
-using CodingAssistant.Domain;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Collaboration;
 using CodingAssistant.Domain.Inference;
