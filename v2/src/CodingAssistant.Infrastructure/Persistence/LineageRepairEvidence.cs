@@ -149,10 +149,9 @@ internal static class LineageRepairEvidence
                 throw new DomainException(ErrorCode.SourceChanged);
             }
 
-            if (admission.Number > 1)
-            {
-                await LineageContinuationHistory.RequireAsync(db, row, admission, binding, evidence, cancellation);
-            }
+            var continuation = admission.Number > 1
+                ? await LineageContinuationHistory.RequireAsync(db, row, admission, binding, evidence, cancellation)
+                : null;
 
             var run = await db.EngineeringRuns.SingleOrDefaultAsync(r => r.Id == binding.ChildRunId &&
                 r.ProjectId == row.ProjectId, cancellation) ?? throw new DomainException(ErrorCode.SourceChanged);
@@ -221,6 +220,18 @@ internal static class LineageRepairEvidence
                             ?? throw new DomainException(ErrorCode.SourceChanged);
                         await LineageRecheckEvidence.ValidateStoredAsync(db, job, binding, source.State.Sources,
                             proposal, findings, cancellation);
+                        // An opted-in new concern becomes outstanding only from a successfully reconstructed
+                        // continuation and recheck. Findings from non-selected work stay open, never disappear.
+                        foreach (var additional in continuation?.AdditionalConcerns ?? [])
+                        {
+                            if (!scope.AllowInScopeAdditionalConcerns ||
+                                !scope.Root.AllowedPaths.Contains(additional.Path, StringComparer.Ordinal) ||
+                                !remaining.TryAdd(additional.Id, additional))
+                            {
+                                throw new DomainException(ErrorCode.SourceChanged);
+                            }
+                        }
+
                         foreach (var concern in EfRepairRecoveryStore.ClassifiedBlocking(proposal))
                         {
                             var matching = proposal.Snapshot().Findings.Where(f => EfRepairRecoveryStore.ConcernKey(f.Finding) == concern.Key);

@@ -1,3 +1,4 @@
+using CodingAssistant.Application.Collaboration;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Collaboration;
 using CodingAssistant.Domain.Jobs;
@@ -11,7 +12,7 @@ internal sealed partial class EfLineageChildInvestigationStore
 {
     internal static async Task<string> HistoricalInvestigationHashAsync(AppDbContext db,
         LineageRepairAuthorization authority, LineageCoordinationHandoff handoff,
-        LineageConvergenceDecision convergence, string assignmentSourceSha256, CancellationToken cancellation)
+        LineageConvergenceDecision convergence, string assignmentSourceSha256, LineageContinuationIntent intent, CancellationToken cancellation)
     {
         var pair = await CapturePairAsync(db, authority.ProjectId, handoff, cancellation, pinnedParent: true, historical: true)
             ?? throw new DomainException(ErrorCode.SourceChanged);
@@ -35,6 +36,23 @@ internal sealed partial class EfLineageChildInvestigationStore
                     throw new DomainException(ErrorCode.SourceChanged);
                 }
             }
+        }
+
+        var actions = plans.SelectMany(p => p.Actions).ToArray();
+        if (actions.Any(a => a.Kind is "InvestigateEvidence" or "ClarifySpecification" or "ProposePlanChange"))
+        {
+            throw new DomainException(ErrorCode.SourceChanged);
+        }
+
+        var candidatePaths = plans.SelectMany(p => p.RepairCandidatePaths).Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal).ToArray();
+        var selection = await LineageWorkSelectionEvidence.SelectAsync(db, authority, convergence, pair.Source, plans,
+            candidatePaths, cancellation);
+        if (selection is null || selection.ProposalId != intent.ProposalId || selection.WorkItemId != intent.WorkItemId ||
+            !selection.Paths.SequenceEqual(intent.Paths, StringComparer.Ordinal) ||
+            !selection.AdditionalConcerns.SequenceEqual(intent.AdditionalConcerns ?? []))
+        {
+            throw new DomainException(ErrorCode.SourceChanged);
         }
 
         return CanonicalJson.Hash(new

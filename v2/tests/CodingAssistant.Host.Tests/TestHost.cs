@@ -333,7 +333,7 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
             ? new GatedFixed(this, step.Reply, step.Gate)
             : new GatedFixed(this, EngineerReply, EngineerGate),
         AgentPurpose.LeadSoftwareEngineer => new LeadRouted(this),
-        AgentPurpose.QaEngineer => new Fixed(this, QaReply),
+        AgentPurpose.QaEngineer => new QaRouted(this),
         AgentPurpose.Specification => new Fixed(this, "# Offline notes\n\n## Goal\n" + new string('x', 400)),
         AgentPurpose.Architecture => new Fixed(this, Recommendation),
         AgentPurpose.TechnicalLead => new TechnicalLeadRouted(this),
@@ -426,6 +426,38 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
                 ? owner.TechnicalLeadReorganizationReply
                 : null;
             return new ChatResponse(new ChatMessage(ChatRole.Assistant, reorganization ?? owner.PlanReply));
+        }
+
+        public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages,
+            ChatOptions? options = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+        public void Dispose()
+        {
+        }
+    }
+
+    private sealed class QaRouted(ScriptedChat owner) : IChatClient
+    {
+        public async Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
+            CancellationToken cancellationToken = default)
+        {
+            var instructions = options?.Instructions ?? "";
+            owner.SystemPrompts.Enqueue(instructions);
+            if (instructions.Contains("LINEAGE RECHECK:", StringComparison.Ordinal))
+            {
+                Interlocked.Increment(ref owner._lineageRecheckCalls);
+                if (owner.LineageRecheckGate is { } gate)
+                {
+                    gate.Entered.TrySetResult();
+                    await gate.Release.Task;
+                }
+
+                return new ChatResponse(new ChatMessage(ChatRole.Assistant, owner.LineageRecheckReply));
+            }
+
+            return new ChatResponse(new ChatMessage(ChatRole.Assistant, owner.QaReply));
         }
 
         public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages,

@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using CodingAssistant.Domain.Delegation;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Jobs;
@@ -9,17 +10,18 @@ namespace CodingAssistant.Domain.Collaboration;
 /// <summary>Separate explicit owner authority for a bounded linear repair lineage, not an extension of a one-use grant.
 /// No existing authorization can silently acquire this budget. The persistence layer must prove owner approval,
 /// accepted receipts, and the exact current child before admitting or committing work.</summary>
-public sealed record LineageRepairScope(DelegatedRepairGrantBinding Root, int MaxAdmissions)
+public sealed record LineageRepairScope(DelegatedRepairGrantBinding Root, int MaxAdmissions,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool AllowInScopeAdditionalConcerns = false)
 {
     public static LineageRepairScope Preview(string id, CollaborationSession session, CollaborationBinding current,
-        DelegationState delegation, EngineeringRunState source, IReadOnlyList<string> paths, int maxAdmissions)
+        DelegationState delegation, EngineeringRunState source, IReadOnlyList<string> paths, int maxAdmissions, bool allowInScopeAdditionalConcerns = false)
     {
         if (maxAdmissions is < 1 or > RepairRecovery.Budget)
         {
             throw new DomainException(ErrorCode.InvalidInput);
         }
 
-        return new(DelegatedRepairGrantBinding.Preview(id, session, current, delegation, source, paths), maxAdmissions);
+        return new(DelegatedRepairGrantBinding.Preview(id, session, current, delegation, source, paths), maxAdmissions, allowInScopeAdditionalConcerns);
     }
 
     public string Digest() => CanonicalJson.Hash(this).Value;
