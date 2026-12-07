@@ -32,7 +32,9 @@ public sealed class BehavioralContractInspector : IBehavioralContractInspector
             throw new DomainException(ErrorCode.EvaluationContractNotCurrent);
         }
 
-        var evaluator = Sha256Hex.Of(bytes).Value;
+        // Match the pinned Node binder's LF-normalized UTF-8 evaluator identity on Windows and Linux.
+        var evaluatorSource = Encoding.UTF8.GetString(bytes).Replace("\r\n", "\n", StringComparison.Ordinal);
+        var evaluator = Sha256Hex.Of(evaluatorSource).Value;
         var criteria = input.Criteria.Select(c =>
         {
             var mapping = request.Mappings.SingleOrDefault(m => m.CriterionId == c.Id)
@@ -48,6 +50,6 @@ public sealed class BehavioralContractInspector : IBehavioralContractInspector
             mappings = criteria.Select(c => new { criterionId = c.Id, criterionText = c.Text, cases = c.Cases }),
         });
         var hash = EvaluationReviewBinding.ContractIdentity(input, evaluator, contract);
-        return new(input.BindingSha256, hash, evaluator, criteria, Encoding.UTF8.GetString(bytes));
+        return new(input.BindingSha256, hash, evaluator, criteria, evaluatorSource);
     }
 }
