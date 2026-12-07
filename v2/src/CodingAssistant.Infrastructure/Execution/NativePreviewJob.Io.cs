@@ -162,6 +162,7 @@ internal sealed partial class NativePreviewJob
         using var output = new PipePair(false);
         using var error = new PipePair(false);
         SafeFileHandle? child = null;
+        using var handoffCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         Task? all = null;
         try
         {
@@ -185,7 +186,7 @@ internal sealed partial class NativePreviewJob
             var exit = Worker(() => WaitExit(started, cancellation));
             Task[] workers = request.Handoff is null
                 ? [stdout, stderr, write, exit]
-                : [stdout, stderr, write, exit, request.Handoff.SendAsync(started, this, cancellation)];
+                : [stdout, stderr, write, exit, request.Handoff.SendAsync(started, this, handoffCancellation.Token)];
             all = Task.WhenAll(workers);
             await PilotPreviewIo.WaitWorkersAsync(workers, cancellation);
             await all;
@@ -197,6 +198,7 @@ internal sealed partial class NativePreviewJob
         }
         catch
         {
+            handoffCancellation.Cancel();
             // A terminated job is not proof of Docker/container cleanup. Never return a response
             // from this branch. Closing the owner handle remains the kill-on-close fallback.
             try

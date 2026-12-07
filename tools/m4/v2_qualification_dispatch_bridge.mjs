@@ -44,16 +44,17 @@ function readConnection(){
 
 function receiveOwnerEnvelope(name){
   return new Promise((resolve,reject)=>{
-    let complete=false,total=0,expected=null;
+    let settled=false,received=false,total=0,expected=null;
     const chunks=[];
     const socket=net.createConnection({path:'\\\\.\\pipe\\'+name});
-    const stop=()=>{if(!complete){complete=true;socket.destroy();reject(Error('QUALIFICATION_OWNER_HANDOFF_FAILED'));}};
+    const stop=()=>{if(!settled){settled=true;socket.destroy();reject(Error('QUALIFICATION_OWNER_HANDOFF_FAILED'));}};
     socket.setTimeout(60000,stop);
     socket.on('error',stop);
     socket.on('close',stop);
     socket.on('end',stop);
     socket.on('data',chunk=>{
-      if(complete)return;
+      if(settled)return;
+      if(received){stop();return;}
       total+=chunk.length;
       if(total>MAX_HANDOFF+4){stop();return;}
       chunks.push(chunk);
@@ -67,9 +68,12 @@ function receiveOwnerEnvelope(name){
       try{
         const bytes=Buffer.concat(chunks,total);
         const value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(4)));
-        complete=true;
+        received=true;
         // Acknowledge complete bounded delivery before entering the dispatch lifecycle.
-        socket.end(Buffer.from([1]),()=>resolve(value));
+        socket.write(Buffer.from([1]),error=>{
+          if(error){stop();return;}
+          if(!settled){settled=true;socket.end();resolve(value);}
+        });
       }catch{stop();}
     });
   });

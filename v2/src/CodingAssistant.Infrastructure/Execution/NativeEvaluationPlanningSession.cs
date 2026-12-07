@@ -238,6 +238,7 @@ internal sealed class NativeEvaluationPlanningSession : IDisposable
         var pins = new NativeQualificationLaunchPins(
             new NativeQualificationPins(_request, pilot, _request.PrepareQualificationCleanupPins(cleanupPins)), launchBridgeSha256);
         await NativePreviewJob.ProbeQualificationOwnerAsync(pins, cancellation);
+        await NativePreviewJob.ProbeQualificationForeignClientRefusedAsync(pins, cancellation);
     }
 
     // The exact executable consent must come from the human owner. Tests never call

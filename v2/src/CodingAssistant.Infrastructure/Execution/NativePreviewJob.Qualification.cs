@@ -38,12 +38,13 @@ internal sealed partial class NativePreviewJob
             }
 
             _verify = verify;
-            var name = "CodingAssistant-Qualification-" + HexId.New();
-            _pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
+            PipeName = "CodingAssistant-Qualification-" + HexId.New();
+            _pipe = new NamedPipeServerStream(PipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
                 PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-            ConnectionPayload = JsonSerializer.Serialize(new { operation = "connect-qualification-owner", pipeName = name });
+            ConnectionPayload = JsonSerializer.Serialize(new { operation = "connect-qualification-owner", pipeName = PipeName });
         }
 
+        internal string PipeName { get; }
         internal string ConnectionPayload { get; }
 
         internal async Task SendAsync(SafeFileHandle child, NativePreviewJob owner, CancellationToken cancellation)
@@ -139,6 +140,43 @@ internal sealed partial class NativePreviewJob
         {
             throw new DomainException(ErrorCode.PilotTransportResponseInvalid);
         }
+    }
+
+    // Model-free negative control. Occupy the private pipe from the host itself before
+    // starting the probe child. The exact client-PID check must refuse even this same-user
+    // connection without releasing the challenge bytes.
+    internal static async Task ProbeQualificationForeignClientRefusedAsync(NativeQualificationLaunchPins pins,
+        CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        pins.VerifyFiles();
+        var released = false;
+        using var handoff = new QualificationPipeHandoff(JsonSerializer.Serialize(new
+        {
+            operation = "probe-qualification-owner",
+            challenge = Sha256Hex.Of(HexId.New()).Value,
+        }), token =>
+        {
+            token.ThrowIfCancellationRequested();
+            released = true;
+            return Task.CompletedTask;
+        });
+        using var foreign = new NamedPipeClientStream(".", handoff.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+        await foreign.ConnectAsync(cancellation);
+        var owner = pins.Preflight;
+        try
+        {
+            _ = await RunAsync(new HostInvocation(owner.NodeExecutable, pins.Script, handoff.ConnectionPayload,
+                QualificationEnvironment(pins), pins.VerifyFiles, PilotTransportRequest.ResponseByteLimit,
+                TimeSpan.FromSeconds(60), Handoff: handoff), cancellation);
+        }
+        catch (DomainException error) when (error.Error == ErrorCode.PilotJobOwnershipUnconfirmed && !released)
+        {
+            // The verification callback was never entered; no owner bytes were released.
+            return;
+        }
+
+        throw new DomainException(ErrorCode.PilotJobOwnershipUnconfirmed);
     }
 
     // This is the sole actual qualification dispatch factory. A rehearsal receipt is a
