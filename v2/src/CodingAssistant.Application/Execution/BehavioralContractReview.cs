@@ -21,7 +21,7 @@ public sealed record BehavioralReviewBinding(BehavioralReviewRequest Request, st
 public sealed record BehavioralReviewWork(BehavioralReviewBinding Binding, BehavioralContractInput Input);
 public sealed record BehavioralCriterionReceipt(string CriterionId, string Verdict, string LeaseId,
     string ResponseSha256, string RationaleSha256);
-public sealed record BehavioralReviewView(string Id, string JobState, string State, bool Current,
+public sealed record BehavioralReviewView(string Id, string JobState, string State, bool Current, string BindingSha256,
     BehavioralReviewBinding Binding, IReadOnlyList<BehavioralCriterionReceipt> Receipts, string? ErrorCode)
 {
     public bool ExecutionEnabled => false;
