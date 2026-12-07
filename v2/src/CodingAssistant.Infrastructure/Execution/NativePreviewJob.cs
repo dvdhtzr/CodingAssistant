@@ -16,6 +16,8 @@ internal sealed partial class NativePreviewJob : IDisposable
         RegexOptions.CultureInvariant);
     private static readonly Regex RecoveryNamePattern = new(@"\ALocal\\CodingAssistant-PilotRecovery-[a-f0-9]{32}\z",
         RegexOptions.CultureInvariant);
+    private static readonly Regex DispatchNamePattern = new(@"\ALocal\\CodingAssistant-Pilot-[a-f0-9]{32}\z",
+        RegexOptions.CultureInvariant);
     private readonly SafeFileHandle _handle;
     private readonly string _name;
     private bool _started;
@@ -87,7 +89,7 @@ internal sealed partial class NativePreviewJob : IDisposable
             throw new DomainException(ErrorCode.PilotLocalWindowsOnly);
         }
 
-        if (!IsName(name) && !RecoveryNamePattern.IsMatch(name))
+        if (!IsName(name) && !RecoveryNamePattern.IsMatch(name) && !DispatchNamePattern.IsMatch(name))
         {
             throw new DomainException(ErrorCode.PilotJobOwnershipUnconfirmed);
         }
@@ -256,8 +258,13 @@ internal sealed partial class NativePreviewJob : IDisposable
             };
             var command = new StringBuilder($"\"{request.NodeExecutable}\" \"{request.Script}\" --stdin");
             cancellation.ThrowIfCancellationRequested();
+            // A hidden console can still acquire a Windows console-host process after
+            // resume. The owner-pipe bridge needs no console at all: its three standard
+            // handles are explicitly inherited pipes. DETACHED_PROCESS does NOT break
+            // Job Object association; never use CREATE_BREAKAWAY_FROM_JOB.
+            var consoleMode = request.Handoff is null ? CreateNoWindow : DetachedProcess;
             if (!CreateProcessW(request.NodeExecutable, command, IntPtr.Zero, IntPtr.Zero, true,
-                    ExtendedStartup | CreateNoWindow | CreateSuspended | UnicodeEnvironment, block,
+                    ExtendedStartup | consoleMode | CreateSuspended | UnicodeEnvironment, block,
                     Path.GetDirectoryName(request.Script), ref startup, out var process))
             {
                 throw new DomainException(ErrorCode.PilotJobOwnershipUnconfirmed);

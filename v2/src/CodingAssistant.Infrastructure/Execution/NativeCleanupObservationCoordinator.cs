@@ -72,7 +72,7 @@ internal static class NativeCleanupObservationCoordinator
         return observed;
     }
 
-    private static void RequirePrivateJournalRoot()
+    internal static void RequirePrivateJournalRoot()
     {
         try
         {

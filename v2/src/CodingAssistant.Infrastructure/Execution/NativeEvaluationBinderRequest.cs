@@ -34,6 +34,30 @@ internal sealed class NativeEvaluationBinderRequest
     internal string Script => Path.Combine(_pins.RepositoryRoot, BridgePath);
     internal string Payload => Input.Payload;
     internal string ReceiptName => _pins.ReceiptName;
+    internal string RepositoryRoot => _pins.RepositoryRoot;
+    internal string PinBindingSha256 => CanonicalJson.Hash(_pins).Value;
+
+    internal NativeActiveCleanupPins PrepareQualificationCleanupPins(IReadOnlyDictionary<string, string> additionalPins)
+    {
+        VerifyFiles();
+        var required = NativeCleanupObservationPins.RequiredFiles.Except(EvaluationBinderPins.PilotFiles, StringComparer.Ordinal)
+            .Append(NativeActiveCleanupRequest.ScriptPath).ToArray();
+        var snapshot = new Dictionary<string, string>(additionalPins, StringComparer.Ordinal);
+        if (snapshot.Count != required.Length || !snapshot.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(required))
+        {
+            throw new DomainException(ErrorCode.PilotHostFilePinsRequired);
+        }
+
+        var observerPins = new Dictionary<string, string>(_pins.ModulePins, StringComparer.Ordinal);
+        foreach (var name in required.Where(name => name != NativeActiveCleanupRequest.ScriptPath))
+        {
+            observerPins.Add(name, snapshot[name]);
+        }
+
+        var observer = NativeCleanupObservationPins.Prepare(_pins.RepositoryRoot, NodeExecutable, NodeSha256,
+            DockerExecutable, DockerSha256, observerPins);
+        return NativeActiveCleanupPins.Prepare(observer, snapshot[NativeActiveCleanupRequest.ScriptPath]);
+    }
 
     // Derive the pilot inspection from the immutable binder pin snapshot. No second root,
     // executable, module closure or trusted fixture selection may be substituted.

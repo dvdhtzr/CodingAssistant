@@ -9,6 +9,7 @@ internal sealed partial class NativePreviewJob
     private const uint KillOnClose = 0x2000;
     private const uint ExtendedStartup = 0x80000;
     private const uint CreateNoWindow = 0x08000000;
+    private const uint DetachedProcess = 0x00000008;
     private const uint CreateSuspended = 0x4;
     private const uint UnicodeEnvironment = 0x400;
     private const uint UseStdHandles = 0x100;

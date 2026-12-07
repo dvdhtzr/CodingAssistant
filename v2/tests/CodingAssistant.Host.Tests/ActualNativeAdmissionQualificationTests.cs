@@ -19,7 +19,11 @@ public sealed partial class VerificationScopeTests
     [Fact]
     public async Task Actual_pinned_native_admission_reuses_coverage_session_lease_and_remains_closed()
     {
-        if (Environment.GetEnvironmentVariable("CA_V8_NATIVE_ADMISSION_QUALIFICATION") != "1")
+        if (Environment.GetEnvironmentVariable("CA_V8_NATIVE_ADMISSION_QUALIFICATION") != "1" &&
+            Environment.GetEnvironmentVariable("CA_V8_QUALIFICATION_PREFLIGHT") != "1" &&
+            Environment.GetEnvironmentVariable("CA_V8_QUALIFICATION_CLAIM") != "1" &&
+            Environment.GetEnvironmentVariable("CA_V8_QUALIFICATION_ADAPTER") != "1" &&
+            Environment.GetEnvironmentVariable("CA_V8_QUALIFICATION_PIPE_PROBE") != "1")
         {
             Assert.Skip("Explicit Windows metadata-only native admission qualification.");
             return;
@@ -67,6 +71,34 @@ public sealed partial class VerificationScopeTests
         try
         {
             await SaveAsync();
+            if (Environment.GetEnvironmentVariable("CA_V8_QUALIFICATION_PIPE_PROBE") == "1")
+            {
+                // Diagnostic-only: same real pinned bridge and native process boundary,
+                // without constructing a TestHost, performing inference or invoking Docker.
+                facts["classification"] = "OWNER_LOCAL_PIPE_PROBE_NO_CANDIDATE_LAUNCH";
+                facts["stage"] = "PipePositive";
+                await SaveAsync();
+                var binder = NativeEvaluationBinderRequest.PrepareInspection(pins);
+                var pilot = binder.PreparePilotInspector(inspectorHash, bridgeHash, receipts);
+                var probeCleanupPins = NativeCleanupObservationPins.RequiredFiles.Except(EvaluationBinderPins.PilotFiles, StringComparer.Ordinal)
+                    .Append(NativeActiveCleanupRequest.ScriptPath).ToDictionary(name => name, name => Hash(Path.Combine(root, name)),
+                        StringComparer.Ordinal);
+                var launch = new NativeQualificationLaunchPins(
+                    new NativeQualificationPins(binder, pilot, binder.PrepareQualificationCleanupPins(probeCleanupPins)),
+                    Hash(Path.Combine(root, NativeQualificationLaunchPins.ScriptPath)));
+                await NativePreviewJob.ProbeQualificationOwnerAsync(launch, Token);
+                facts["ownerPipeProbePassed"] = true;
+                facts["stage"] = "PipeForeignClient";
+                await SaveAsync();
+                await NativePreviewJob.ProbeQualificationForeignClientRefusedAsync(launch, Token);
+                facts["foreignClientRefused"] = true;
+                facts["generatedSourceExecuted"] = false;
+                facts["actualConsentSupplied"] = false;
+                facts["stage"] = "Complete";
+                facts["passed"] = true;
+                return;
+            }
+
             Environment.SetEnvironmentVariable(BehavioralDriverEvidenceSource.PinsVariable, JsonSerializer.Serialize(pins, wire));
             using var local = new TestHost();
             var services = local.Services;
@@ -122,12 +154,184 @@ public sealed partial class VerificationScopeTests
                 admission.Id, attempt, "AUTHORIZE PILOT " + admission.ConsentSha256, inspectorHash, bridgeHash, receipts, Token));
             Assert.Equal(ErrorCode.EvaluationRuntimeUnqualified, blocked.Error);
             facts["closedAuthorization"] = blocked.Error.Code;
+            var claim = Environment.GetEnvironmentVariable("CA_V8_QUALIFICATION_CLAIM") == "1";
+            var adapter = Environment.GetEnvironmentVariable("CA_V8_QUALIFICATION_ADAPTER") == "1";
+            var preflight = Environment.GetEnvironmentVariable("CA_V8_QUALIFICATION_PREFLIGHT") == "1" || claim || adapter;
+            NativeQualificationPlan? qualificationPlan = null;
+            IReadOnlyDictionary<string, string>? qualificationCleanupPins = null;
+            if (preflight)
+            {
+                facts["stage"] = "ExactQualificationPreflight";
+                await SaveAsync();
+                var cleanupPins = NativeCleanupObservationPins.RequiredFiles.Except(EvaluationBinderPins.PilotFiles, StringComparer.Ordinal)
+                    .Append(NativeActiveCleanupRequest.ScriptPath).ToDictionary(name => name, name => Hash(Path.Combine(root, name)),
+                        StringComparer.Ordinal);
+                var plan = await session.PrepareQualificationPlanAsync(proposal.Id, admission.Id, attempt,
+                    NativeQualificationExpectedOutcome.ChecksPassedNotVerified, inspectorHash, bridgeHash, receipts, cleanupPins, Token);
+                Assert.Equal(authority.AuthoritySha256, plan.Identity.CoverageAuthoritySha256);
+                Assert.Equal(admission.ConsentSha256, plan.ConsentSha256);
+                Assert.Equal(admission.TransportSha256, plan.TransportSha256);
+                Assert.True(Sha256Hex.IsValid(plan.PlanSha256));
+                Assert.True(Sha256Hex.IsValid(plan.RecoveryIdentitySha256));
+                Assert.False(plan.AdapterLaunchAvailable);
+                Assert.False(plan.ExecutionEnabled);
+                Assert.False(plan.RuntimeQualified);
+                Assert.False(plan.ProductAccepted);
+                var mismatch = plan with { ExpectedOutcome = NativeQualificationExpectedOutcome.TestsFailed };
+                Assert.NotEqual(plan.PlanSha256, mismatch.PlanSha256);
+                Assert.Throws<DomainException>(() => plan.RequireExact(mismatch, plan.Confirmation));
+                Assert.Equal(ErrorCode.PilotAdmissionConfirmationRequired, (await Assert.ThrowsAsync<DomainException>(() =>
+                    session.ValidateQualificationConfirmationClosedAsync(plan, "AUTHORIZE PILOT " + admission.ConsentSha256,
+                        inspectorHash, bridgeHash, receipts, cleanupPins, Token))).Error);
+                Assert.Equal(ErrorCode.EvaluationExecutionAdapterNotQualified, (await Assert.ThrowsAsync<DomainException>(() =>
+                    session.ValidateQualificationConfirmationClosedAsync(plan, plan.Confirmation,
+                        inspectorHash, bridgeHash, receipts, cleanupPins, Token))).Error);
+                var wrongCleanup = new Dictionary<string, string>(cleanupPins, StringComparer.Ordinal);
+                wrongCleanup[NativeActiveCleanupRequest.ScriptPath] = new string('0', 64);
+                await Assert.ThrowsAsync<DomainException>(() => session.PrepareQualificationPlanAsync(proposal.Id, admission.Id,
+                    attempt, plan.ExpectedOutcome, inspectorHash, bridgeHash, receipts, wrongCleanup, Token));
+                qualificationPlan = plan;
+                qualificationCleanupPins = cleanupPins;
+                facts["preflight"] = plan;
+                facts["confirmationStillClosed"] = true;
+                facts["classification"] = "OWNER_LOCAL_QUALIFICATION_PREFLIGHT_NO_LAUNCH";
+                await SaveAsync();
+            }
+
+            if (adapter && qualificationPlan is not null && qualificationCleanupPins is not null)
+            {
+                facts["stage"] = "OwnerPipeAndExecutableConsent";
+                await SaveAsync();
+                var launchHash = Hash(Path.Combine(root, NativeQualificationLaunchPins.ScriptPath));
+                var executable = await session.PrepareExecutionQualificationPlanAsync(proposal.Id, admission.Id, attempt,
+                    qualificationPlan.ExpectedOutcome, inspectorHash, bridgeHash, receipts, qualificationCleanupPins,
+                    launchHash, Token);
+                Assert.Equal(qualificationPlan, executable.Preflight);
+                Assert.True(Sha256Hex.IsValid(executable.ExecutionPlanSha256));
+                Assert.True(Sha256Hex.IsValid(executable.LaunchBindingSha256));
+                Assert.True(Sha256Hex.IsValid(executable.TransportRequestSha256));
+                Assert.False(executable.ProductionExecutionEnabled);
+                Assert.False(executable.RuntimeQualified);
+                Assert.False(executable.ProductAccepted);
+                Assert.NotEqual(qualificationPlan.Confirmation, executable.Confirmation);
+                await Assert.ThrowsAsync<DomainException>(() => session.ProbeQualificationOwnerAsync(inspectorHash, bridgeHash,
+                    receipts, qualificationCleanupPins, new string('0', 64), Token));
+                await session.ProbeQualificationOwnerAsync(inspectorHash, bridgeHash, receipts, qualificationCleanupPins,
+                    launchHash, Token);
+
+                // Neither prior confirmation is an executable authorization. Never provide
+                // executable.Confirmation to the execution method in this test.
+                foreach (var forbidden in new[] { qualificationPlan.Confirmation,
+                    new NativeQualificationClaimPreview(qualificationPlan).Confirmation, "AUTHORIZE PILOT " + admission.ConsentSha256 })
+                {
+                    var refused = await Assert.ThrowsAsync<DomainException>(() => session.ExecuteQualificationAsync(executable,
+                        forbidden, inspectorHash, bridgeHash, receipts, qualificationCleanupPins, launchHash, Token));
+                    Assert.Equal(ErrorCode.PilotAdmissionConfirmationRequired, refused.Error);
+                }
+
+                var changed = executable with { LaunchBindingSha256 = new string('0', 64) };
+                var stale = await Assert.ThrowsAsync<DomainException>(() => session.ExecuteQualificationAsync(changed,
+                    qualificationPlan.Confirmation, inspectorHash, bridgeHash, receipts, qualificationCleanupPins, launchHash, Token));
+                Assert.Equal(ErrorCode.PilotAdmissionNotCurrent, stale.Error);
+                await using (var beforeDispatch = await contexts.CreateDbContextAsync(Token))
+                {
+                    Assert.Empty(await beforeDispatch.NativeDispatchObligations.ToListAsync(Token));
+                    Assert.Empty(await beforeDispatch.NativeCleanupReceipts.ToListAsync(Token));
+                    Assert.False(await beforeDispatch.ActivityEvents.AnyAsync(e => e.ReferenceType == "NativeQualificationExecution", Token));
+                    Assert.False((await beforeDispatch.NativePilotAttempts.SingleAsync(a => a.AttemptId == attempt, Token)).CleanupPending);
+                }
+
+                VerifyQualificationObservationControls(executable);
+                facts["classification"] = "OWNER_LOCAL_QUALIFICATION_ADAPTER_NO_CANDIDATE_LAUNCH";
+                facts["executionPlan"] = executable;
+                facts["ownerPipeProbePassed"] = true;
+                facts["foreignClientRefused"] = true;
+                facts["priorConsentRefused"] = true;
+                facts["changedPlanRefused"] = true;
+                facts["observationControlsPassed"] = true;
+                facts["actualConsentSupplied"] = false;
+                await SaveAsync();
+            }
+
+            if (claim && qualificationPlan is not null && qualificationCleanupPins is not null)
+            {
+                facts["stage"] = "DurableClaimRehearsal";
+                await SaveAsync();
+                var preview = new NativeQualificationClaimPreview(qualificationPlan);
+                await Assert.ThrowsAsync<DomainException>(() => session.RehearseQualificationClaimAsync(preview,
+                    qualificationPlan.Confirmation, inspectorHash, bridgeHash, receipts, qualificationCleanupPins, Token));
+                var altered = new NativeQualificationClaimPreview(qualificationPlan with
+                {
+                    ExpectedOutcome = NativeQualificationExpectedOutcome.TestsFailed,
+                });
+                await Assert.ThrowsAsync<DomainException>(() => session.RehearseQualificationClaimAsync(altered,
+                    preview.Confirmation, inspectorHash, bridgeHash, receipts, qualificationCleanupPins, Token));
+                await using (var before = await contexts.CreateDbContextAsync(Token))
+                {
+                    Assert.Empty(await before.NativeDispatchObligations.ToListAsync(Token));
+                    Assert.False((await before.NativePilotAttempts.SingleAsync(a => a.AttemptId == attempt, Token)).CleanupPending);
+                    Assert.False(await before.ActivityEvents.AnyAsync(e => e.ReferenceType == "NativeQualificationClaimRehearsal", Token));
+                }
+
+                // This database is disposable and no bridge is launched. The rehearsal consumes
+                // its attempt and intentionally does not manufacture a cleanup receipt.
+                var receipt = await session.RehearseQualificationClaimAsync(preview, preview.Confirmation,
+                    inspectorHash, bridgeHash, receipts, qualificationCleanupPins, Token);
+                Assert.Equal(preview.ClaimSha256, receipt.ClaimSha256);
+                Assert.Equal(qualificationPlan.RecoveryIdentitySha256, receipt.RecoveryIdentitySha256);
+                Assert.False(receipt.ExecutionEnabled);
+                await session.VerifyQualificationClaimReceiptAsync(preview, receipt, inspectorHash, bridgeHash, receipts,
+                    qualificationCleanupPins, Token);
+                await Assert.ThrowsAsync<DomainException>(() => session.RehearseQualificationClaimAsync(preview,
+                    preview.Confirmation, inspectorHash, bridgeHash, receipts, qualificationCleanupPins, Token));
+                await Assert.ThrowsAsync<DomainException>(() => session.VerifyQualificationClaimReceiptAsync(preview,
+                    receipt with { ClaimSha256 = new string('0', 64) }, inspectorHash, bridgeHash, receipts,
+                    qualificationCleanupPins, Token));
+                await session.RevokeProposalAsync(proposal.Id, Token);
+                await Assert.ThrowsAsync<DomainException>(() => session.VerifyQualificationClaimReceiptAsync(preview,
+                    receipt, inspectorHash, bridgeHash, receipts, qualificationCleanupPins, Token));
+                await using var after = await contexts.CreateDbContextAsync(Token);
+                var durable = Assert.Single(await after.NativeDispatchObligations.ToListAsync(Token));
+                Assert.Equal(qualificationPlan.RecoveryIdentitySha256, durable.IdentitySha256);
+                Assert.Equal(NativeDispatchObligationState.Interrupted, durable.State);
+                Assert.True((await after.NativePilotAttempts.SingleAsync(a => a.AttemptId == attempt, Token)).CleanupPending);
+                Assert.Empty(await after.NativeCleanupReceipts.ToListAsync(Token));
+                Assert.Equal(1, await after.ActivityEvents.CountAsync(e => e.ReferenceType == "NativeQualificationClaimRehearsal", Token));
+                facts["classification"] = "DISPOSABLE_QUALIFICATION_CLAIM_REHEARSAL_NO_LAUNCH";
+                facts["claimReceipt"] = receipt;
+                facts["replayBlocked"] = true;
+                facts["revokedClaimBlocked"] = true;
+                facts["cleanupDebtRetained"] = true;
+                facts["generatedSourceExecuted"] = false;
+                facts["dispatchObligationCount"] = 1;
+                facts["stage"] = "Complete";
+                facts["passed"] = true;
+                return;
+            }
+
             facts["stage"] = "Revocation";
             await SaveAsync();
             var mappingStore = services.GetRequiredService<IBehavioralMappingStore>();
             await mappingStore.RevokeAsync(project, mapping.Id, "REVOKE COVERAGE MAPPING " + mapping.Id, Token);
             await Assert.ThrowsAsync<DomainException>(() => session.AuthorizeAdmissionClosedAsync(proposal.Id,
                 admission.Id, attempt, "AUTHORIZE PILOT " + admission.ConsentSha256, inspectorHash, bridgeHash, receipts, Token));
+            if (qualificationPlan is not null && qualificationCleanupPins is not null)
+            {
+                var revoked = await Assert.ThrowsAsync<DomainException>(() => session.ValidateQualificationConfirmationClosedAsync(
+                    qualificationPlan, qualificationPlan.Confirmation, inspectorHash, bridgeHash, receipts,
+                    qualificationCleanupPins, Token));
+                Assert.NotEqual(ErrorCode.EvaluationExecutionAdapterNotQualified, revoked.Error);
+                facts["revokedQualificationBlocked"] = true;
+            }
+
+            if (adapter && qualificationPlan is not null && qualificationCleanupPins is not null)
+            {
+                await Assert.ThrowsAsync<DomainException>(() => session.PrepareExecutionQualificationPlanAsync(proposal.Id,
+                    admission.Id, attempt, qualificationPlan.ExpectedOutcome, inspectorHash, bridgeHash, receipts,
+                    qualificationCleanupPins, Hash(Path.Combine(root, NativeQualificationLaunchPins.ScriptPath)), Token));
+                facts["revokedExecutablePlanRefused"] = true;
+            }
+
             await session.RevokeProposalAsync(proposal.Id, Token);
             await using var db = await contexts.CreateDbContextAsync(Token);
             var saved = await db.NativePilotAdmissions.SingleAsync(a => a.Id == admission.Id, Token);
@@ -151,6 +355,11 @@ public sealed partial class VerificationScopeTests
             if (error is DomainException domain)
             {
                 facts["failureCode"] = domain.Error.Code;
+                if (domain.Data["QualificationOwnershipPredicate"] is string predicate)
+                {
+                    facts["ownershipPredicate"] = predicate;
+                    facts["ownershipDetail"] = domain.Data["QualificationOwnershipDetail"];
+                }
             }
 
             throw;

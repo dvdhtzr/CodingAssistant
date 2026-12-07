@@ -45,7 +45,8 @@ internal sealed partial class NativePreviewJob
     // Only the closed host-operation factories can create an invocation. No arbitrary command/flags
     // or generic process execution API is exposed even to the other infrastructure modules.
     private sealed record HostInvocation(string NodeExecutable, string Script, string Payload,
-        string Environment, Action VerifyFiles, int ResponseLimit, TimeSpan Deadline, string? JobName = null);
+        string Environment, Action VerifyFiles, int ResponseLimit, TimeSpan Deadline, string? JobName = null,
+        QualificationPipeHandoff? Handoff = null);
 
     // Same suspended-process ownership and bounded pipes as the existing fixed preview.
     // This bridge queries local Docker metadata only; never dispatches generated source.
@@ -161,6 +162,7 @@ internal sealed partial class NativePreviewJob
         using var output = new PipePair(false);
         using var error = new PipePair(false);
         SafeFileHandle? child = null;
+        using var handoffCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         Task? all = null;
         try
         {
@@ -182,7 +184,9 @@ internal sealed partial class NativePreviewJob
                 return true;
             });
             var exit = Worker(() => WaitExit(started, cancellation));
-            Task[] workers = [stdout, stderr, write, exit];
+            Task[] workers = request.Handoff is null
+                ? [stdout, stderr, write, exit]
+                : [stdout, stderr, write, exit, request.Handoff.SendAsync(started, this, handoffCancellation.Token)];
             all = Task.WhenAll(workers);
             await PilotPreviewIo.WaitWorkersAsync(workers, cancellation);
             await all;
@@ -194,6 +198,7 @@ internal sealed partial class NativePreviewJob
         }
         catch
         {
+            handoffCancellation.Cancel();
             // A terminated job is not proof of Docker/container cleanup. Never return a response
             // from this branch. Closing the owner handle remains the kill-on-close fallback.
             try
