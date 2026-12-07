@@ -67,9 +67,20 @@ internal sealed class EfCollaborationDecisionStore(IDbContextFactory<AppDbContex
             throw new DomainException(ErrorCode.IdempotencyConflict);
         }
 
-        var captured = await CollaborationDecisionEvidence.CaptureAsync(db, session, request.AssignmentSequence, id, cancellation);
+        var continuation = await EfLineageContinuationStore.CaptureAsync(db, session, cancellation);
+        if (continuation?.RequestId() != id)
+        {
+            continuation = null;
+        }
+        else if (continuation.AssignmentSequence != request.AssignmentSequence || history.Any(e =>
+            e.Binding.SessionId == sessionId && e.Binding.Continuation is not null))
+        {
+            throw new DomainException(ErrorCode.IdempotencyConflict);
+        }
+
+        var captured = await CollaborationDecisionEvidence.CaptureAsync(db, session, request.AssignmentSequence, id, cancellation, continuation);
         var binding = new CollaborationDecisionBinding(session.Id, session.Revision, session.BindingSha256,
-            captured.Context, ModelName.Require(model), Sha256Hex.Parse(digest).Value, Sha256Hex.Of(captured.EvidenceJson).Value);
+            captured.Context, ModelName.Require(model), Sha256Hex.Parse(digest).Value, Sha256Hex.Of(captured.EvidenceJson).Value, continuation);
         var payload = JsonSerializer.Serialize(binding, Json);
         var now = clock.GetUtcNow();
         var job = Job.Create(CollaborationDecisionService.JobKind, project, payload, Sha256Hex.Of(payload), 1, now);
@@ -112,8 +123,13 @@ internal sealed class EfCollaborationDecisionStore(IDbContextFactory<AppDbContex
             throw new DomainException(ErrorCode.SourceChanged);
         }
 
+        if (binding.Continuation is { } intent)
+        {
+            await EfLineageContinuationStore.RequireAsync(db, session, intent, cancellation);
+        }
+
         var captured = await CollaborationDecisionEvidence.CaptureAsync(db, session, binding.Context.AssignmentSequence,
-            binding.Context.MessageId, cancellation);
+            binding.Context.MessageId, cancellation, binding.Continuation);
         if (captured.Context != binding.Context || Sha256Hex.Of(captured.EvidenceJson).Value != binding.EvidenceSha256)
         {
             throw new DomainException(ErrorCode.SourceChanged);
