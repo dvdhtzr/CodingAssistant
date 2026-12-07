@@ -62,7 +62,7 @@ internal sealed partial class EfRepairCycleStore
             if (delegated is { Lineage: true })
             {
                 lineage = await EfLineageRepairStore.FindAsync(context, project, HexId.Require(delegated.GrantId), cancellation);
-                if (lineage.ApprovalSha256 != delegated.GrantSha256 || lineage.RootSessionId != sessionId ||
+                if (lineage.ApprovalSha256 != delegated.GrantSha256 ||
                     proposal.TriageSha256 != delegated.TriageSha256 || proposal.Revision != delegated.TriageRevision)
                 {
                     throw new DomainException(ErrorCode.ApprovalMismatch);
@@ -70,7 +70,8 @@ internal sealed partial class EfRepairCycleStore
 
                 var approval = lineage.Approval();
                 var entries = lineage.Admissions();
-                if (entries.LastOrDefault() is { } consumed)
+                // Exact historical replay returns the same job, never refunds or reuses a budget slot.
+                foreach (var consumed in entries.Where(e => e.SessionId == sessionId))
                 {
                     var prior = await FindJobAsync(context, project, JobId.Parse(consumed.JobId), cancellation);
                     var previous = Read(prior).Binding;
@@ -86,21 +87,46 @@ internal sealed partial class EfRepairCycleStore
                         return new RepairCycleAdmission(prior.Id, false);
                     }
 
-                    // A fresh child coordination epoch must be explicitly connected to the lineage before another admission.
                     throw new DomainException(ErrorCode.DelegationNotAuthorized);
                 }
 
                 await LineageRepairEvidence.RequireRootAsync(context, lineage, cancellation);
-                if (approval.ProposalId != proposal.Id || approval.ProposalSha256 != proposal.SnapshotSha256 ||
-                    approval.TriageSha256 != proposal.TriageSha256 || approval.TriageRevision != proposal.Revision)
-                {
-                    throw new DomainException(ErrorCode.SourceChanged);
-                }
-
                 convergence = await LineageRepairEvidence.ReadAsync(context, lineage, cancellation);
-                if (convergence.State != "Ready" || convergence.NextStrategy is null)
+                if (convergence.State != "Ready" || convergence.NextStrategy is null || convergence.RemainingAdmissions < 1)
                 {
                     throw new DomainException(ErrorCode.DelegationNotAuthorized);
+                }
+
+                if (entries.Count == 0)
+                {
+                    if (lineage.RootSessionId != sessionId || approval.ProposalId != proposal.Id ||
+                        approval.ProposalSha256 != proposal.SnapshotSha256 || approval.TriageSha256 != proposal.TriageSha256 ||
+                        approval.TriageRevision != proposal.Revision)
+                    {
+                        throw new DomainException(ErrorCode.SourceChanged);
+                    }
+                }
+                else
+                {
+                    var handoff = await LineageCoordinationEpochStore.ReadCurrentAsync(context, lineage, convergence, cancellation);
+                    if (handoff is null || handoff.ChildSessionId != sessionId)
+                    {
+                        throw new DomainException(ErrorCode.DelegationNotAuthorized);
+                    }
+
+                    var session = await EfCollaborationStore.FindAsync(context, project, sessionId!, cancellation);
+                    var (decision, _) = await DelegatedReviewEvidence.ReadDecisionAsync(context, session,
+                        JobId.Parse(delegated.DecisionId), cancellation);
+                    if (decision.Continuation is not { } intent || intent.AuthorizationId != lineage.Id ||
+                        intent.AuthorizationSha256 != lineage.ApprovalSha256 || intent.Admission != entries.Count + 1 ||
+                        intent.ProposalId != proposal.Id || intent.ProposalSha256 != proposal.SnapshotSha256 ||
+                        intent.TriageSha256 != proposal.TriageSha256 || intent.TriageRevision != proposal.Revision ||
+                        intent.Strategy != convergence.NextStrategy || !intent.Paths.SequenceEqual(paths, StringComparer.Ordinal))
+                    {
+                        throw new DomainException(ErrorCode.DelegationNotAuthorized);
+                    }
+
+                    await EfLineageContinuationStore.RequireAsync(context, session, intent, cancellation);
                 }
 
                 strategy = convergence.NextStrategy;
@@ -176,7 +202,8 @@ internal sealed partial class EfRepairCycleStore
 
             if (lineage is not null)
             {
-                delegatedOrigin = (await CaptureDelegatedAsync(context, lineage.Approval().Scope.Root, proposal, pinned, paths,
+                var lineageBinding = await LineageGrantAsync(context, lineage, sessionId!, pinned.Source, cancellation);
+                delegatedOrigin = (await CaptureDelegatedAsync(context, lineageBinding, proposal, pinned, paths,
                     JobId.Parse(delegated!.DecisionId!), beforeAdmission: true, cancellation)) with
                 {
                     Lineage = new LineageRepairOrigin(lineage.ApprovalSha256, lineage.Admissions().Count + 1),

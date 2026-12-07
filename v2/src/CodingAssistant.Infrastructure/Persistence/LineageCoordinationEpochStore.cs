@@ -49,6 +49,9 @@ internal static class LineageCoordinationEpochStore
             throw new DomainException(ErrorCode.SourceChanged);
         }
 
+        var priorEpochs = await db.LineageCoordinationEpochs.Where(e => e.AuthorizationId == authority.Id)
+            .OrderBy(e => e.Admission).Take(9).ToListAsync(cancellation);
+        await RequireChainAsync(db, authority, priorEpochs, cycles, cancellation);
         var existing = await db.LineageCoordinationEpochs.SingleOrDefaultAsync(e =>
             e.AuthorizationId == authority.Id && e.Admission == last.Admission, cancellation);
         if (existing is not null)
@@ -62,10 +65,8 @@ internal static class LineageCoordinationEpochStore
             return false;
         }
 
-        // The existing admission gate still supports only the first repair; do not skip that gate or
-        // silently infer subsequent authority from a static recheck.
         await LineageRepairEvidence.RequireRootAsync(db, authority, cancellation);
-        var previous = await EfCollaborationStore.FindAsync(db, project, authority.RootSessionId, cancellation);
+        var previous = await EfCollaborationStore.FindAsync(db, project, authority.Admissions()[^1].SessionId, cancellation);
         var childBinding = await EfCollaborationStore.CaptureAsync(db, project, convergence.Current.RunId, cancellation);
         if (await db.CollaborationSessions.CountAsync(s => s.ProjectId == project, cancellation) >= 200)
         {
@@ -89,21 +90,20 @@ internal static class LineageCoordinationEpochStore
         LineageRepairAuthorization authority, LineageConvergenceDecision convergence, CancellationToken cancellation)
     {
         var rows = await db.LineageCoordinationEpochs.Where(e => e.AuthorizationId == authority.Id)
-            .OrderByDescending(e => e.Admission).Take(2).ToListAsync(cancellation);
+            .OrderBy(e => e.Admission).Take(9).ToListAsync(cancellation);
         if (rows.Count == 0)
         {
             return null;
         }
 
-        // Only one transition is possible while the first-admission gate remains closed to further repairs.
-        if (rows.Count != 1)
+        var cycles = await LineageRepairEvidence.ReadCyclesAsync(db, authority, cancellation);
+        await RequireChainAsync(db, authority, rows, cycles, cancellation);
+        if (convergence.State != "Ready" || rows[^1].Admission != cycles.Count)
         {
-            throw new DomainException(ErrorCode.SourceChanged);
+            return null;
         }
 
-        var cycles = await LineageRepairEvidence.ReadCyclesAsync(db, authority, cancellation);
-        var last = cycles.LastOrDefault() ?? throw new DomainException(ErrorCode.SourceChanged);
-        return await RequireCurrentAsync(db, authority, rows[0], last, convergence, cancellation);
+        return await RequireCurrentAsync(db, authority, rows[^1], cycles[^1], convergence, cancellation);
     }
 
     private static async Task<LineageCoordinationHandoff> RequireCurrentAsync(AppDbContext db,
@@ -116,7 +116,7 @@ internal static class LineageCoordinationEpochStore
         }
 
         var receipt = row.Receipt();
-        await LineageRepairEvidence.RequireHistoricalRootAsync(db, authority, receipt, cancellation);
+        await LineageRepairEvidence.RequireRootAsync(db, authority, cancellation);
         var previous = await EfCollaborationStore.FindAsync(db, authority.ProjectId, receipt.PreviousSessionId, cancellation);
         var child = await EfCollaborationStore.FindAsync(db, authority.ProjectId, receipt.ChildSessionId, cancellation);
         child.RequireAwaitingDecision(1);
@@ -131,13 +131,63 @@ internal static class LineageCoordinationEpochStore
         return receipt;
     }
 
+    internal static async Task RequireChainAsync(AppDbContext db, LineageRepairAuthorization authority,
+        IReadOnlyList<LineageCoordinationEpoch> rows, IReadOnlyList<LineageCycleEvidence> cycles, CancellationToken cancellation)
+    {
+        var approval = authority.Approval();
+        if (rows.Count > cycles.Count || rows.Count > 8)
+        {
+            throw new DomainException(ErrorCode.SourceChanged);
+        }
+
+        var previousId = authority.RootSessionId;
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var row = rows[i];
+            var receipt = row.Receipt();
+            if (row.ProjectId != authority.ProjectId || row.AuthorizationId != authority.Id || row.Admission != i + 1 ||
+                receipt.PreviousSessionId != previousId || authority.Admissions()[i].SessionId != previousId ||
+                (i + 1 < cycles.Count && authority.Admissions()[i + 1].SessionId != receipt.ChildSessionId))
+            {
+                throw new DomainException(ErrorCode.SourceChanged);
+            }
+
+            var previous = await EfCollaborationStore.FindAsync(db, authority.ProjectId, previousId, cancellation);
+            var child = await EfCollaborationStore.FindAsync(db, authority.ProjectId, receipt.ChildSessionId, cancellation);
+            child.RequireCurrent(receipt.Child);
+            var prefix = LineageConvergence.Evaluate(approval.Scope, approval.Scope.Digest(), approval.InitialConcerns,
+                cycles.Take(i + 1).ToArray());
+            if (LineageCoordinationHandoff.Reconstruct(authority, previous, child.Id, child.Binding(), cycles[i], prefix) != receipt ||
+                child.CreatedUtc != row.CreatedUtc || (i + 1 < rows.Count && child.State != CollaborationSessionState.Continued))
+            {
+                throw new DomainException(ErrorCode.SourceChanged);
+            }
+
+            previousId = child.Id;
+        }
+
+        if (cycles.Count > rows.Count + 1)
+        {
+            throw new DomainException(ErrorCode.SourceChanged);
+        }
+    }
+
     internal static async Task InterruptChildAsync(AppDbContext db, ProjectId project, string? authorityId,
         string? previousSessionId, DateTimeOffset now, CancellationToken cancellation)
     {
         var epochs = db.LineageCoordinationEpochs.Where(e => e.ProjectId == project);
-        epochs = authorityId is not null
-            ? epochs.Where(e => e.AuthorizationId == authorityId)
-            : epochs.Where(e => e.PreviousSessionId == previousSessionId);
+        if (authorityId is null)
+        {
+            authorityId = await epochs.Where(e => e.PreviousSessionId == previousSessionId || e.ChildSessionId == previousSessionId)
+                .Select(e => e.AuthorizationId).FirstOrDefaultAsync(cancellation);
+        }
+
+        if (authorityId is null)
+        {
+            return;
+        }
+
+        epochs = epochs.Where(e => e.AuthorizationId == authorityId);
         var children = await epochs.Select(e => e.ChildSessionId).ToListAsync(cancellation);
         foreach (var childId in children)
         {

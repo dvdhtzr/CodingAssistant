@@ -51,8 +51,9 @@ internal sealed class EfAgentCommunicationStore(IDbContextFactory<AppDbContext> 
         var delegation = await EfDelegationStore.LoadAsync(context, scope.ProjectId, cancellation);
         session.RequireCurrent(CollaborationBinding.Capture(source.State, source.LineageSha256, source.LatestSource, delegation));
         AgentCommunication.RequireCurrent(proposal, delegation, source.State, session.RunId);
+        var assignmentRun = job?.Payload<CollaborationDecisionBinding>().Continuation?.AssignmentRunId ?? scope.RunId;
         if (!await context.EngineeringMessages.AnyAsync(m => m.ProjectId == scope.ProjectId &&
-            m.RunId == scope.RunId && m.WorkItemId == scope.WorkItemId && m.Sequence == scope.AssignmentSequence &&
+            m.RunId == assignmentRun && m.WorkItemId == scope.WorkItemId && m.Sequence == scope.AssignmentSequence &&
             m.Kind == EngineeringMessageKind.TaskAssignment && m.From == AgentRole.TechnicalLead &&
             m.To == AgentRole.SoftwareEngineer && m.PlanSha256 == scope.PlanSha256 &&
             m.PlanRevision == source.State.Run.PlanRevision && m.SpecificationVersion == source.State.Run.SpecificationVersion &&

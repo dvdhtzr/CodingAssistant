@@ -72,6 +72,17 @@ internal sealed partial class EfRepairCycleStore
         }
 
         var pinned = await PinnedAsync(context, proposal, cancellation);
+        if (stored.DelegatedOrigin is { Lineage: { Admission: > 1 } } continuation)
+        {
+            var authority = await EfLineageRepairStore.FindAsync(context, project, continuation.GrantId, cancellation);
+            var grant = await LineageGrantAsync(context, authority, continuation.SessionId, pinned.Source, cancellation);
+            var recaptured = await CaptureDelegatedAsync(context, grant, proposal, pinned, stored.AuthorizedPaths,
+                JobId.Parse(continuation.DecisionId), beforeAdmission: false, cancellation);
+            if ((recaptured with { Lineage = continuation.Lineage }) != continuation)
+            {
+                throw new DomainException(ErrorCode.SourceChanged);
+            }
+        }
         var findings = pinned.Snapshot.Findings
             .Select(f => new RepairRecheckFinding(f.Reference.ReviewId, f.Reference.FindingIndex, f.Finding))
             .ToArray();

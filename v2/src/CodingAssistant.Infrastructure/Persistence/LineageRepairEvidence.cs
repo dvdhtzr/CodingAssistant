@@ -17,8 +17,33 @@ internal static class LineageRepairEvidence
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    internal static Task RequireRootAsync(AppDbContext db, LineageRepairAuthorization row, CancellationToken cancellation) =>
-        RequireRootCoreAsync(db, row, null, cancellation);
+    internal static async Task RequireRootAsync(AppDbContext db, LineageRepairAuthorization row, CancellationToken cancellation)
+    {
+        var epochs = await db.LineageCoordinationEpochs.Where(e => e.AuthorizationId == row.Id && e.ProjectId == row.ProjectId)
+            .OrderBy(e => e.Admission).ToListAsync(cancellation);
+        await RequireRootCoreAsync(db, row, epochs.FirstOrDefault()?.Receipt(), cancellation);
+        if (epochs.Count > 0)
+        {
+            var entries = row.Admissions();
+            var active = epochs[^1].Receipt();
+            if (epochs.Count > 8 || active.Admission != epochs.Count || entries.Count < active.Admission ||
+                entries.Count > active.Admission + 1 || (entries.Count == active.Admission + 1 &&
+                    entries[^1].SessionId != active.ChildSessionId))
+            {
+                throw new DomainException(ErrorCode.SourceChanged);
+            }
+
+            var session = await EfCollaborationStore.FindAsync(db, row.ProjectId, active.ChildSessionId, cancellation);
+            session.RequireAwaitingDecision(1);
+            var source = await EfEngineeringVerificationReader.ReadAsync(db, row.ProjectId, active.Child.RunId, cancellation);
+            var delegation = await EfDelegationStore.LoadAsync(db, row.ProjectId, cancellation);
+            session.RequireCurrent(CollaborationBinding.Capture(source.State, source.LineageSha256, true, delegation));
+            if (session.Binding() != active.Child)
+            {
+                throw new DomainException(ErrorCode.SourceChanged);
+            }
+        }
+    }
 
     // Historical approval remains pinned to the original epoch and exact source. Only a separately
     // reconstructed persisted handoff can account for retiring that epoch; it grants no write permission.
@@ -122,6 +147,11 @@ internal static class LineageRepairEvidence
                 origin.SessionRevision != admission.SessionRevision)
             {
                 throw new DomainException(ErrorCode.SourceChanged);
+            }
+
+            if (admission.Number > 1)
+            {
+                await LineageContinuationHistory.RequireAsync(db, row, admission, binding, evidence, cancellation);
             }
 
             var run = await db.EngineeringRuns.SingleOrDefaultAsync(r => r.Id == binding.ChildRunId &&

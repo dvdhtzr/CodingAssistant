@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
@@ -15,7 +16,8 @@ public sealed record StartCollaborationDecisionRequest(string? RequestId, int Ex
 
 /// <summary>Durable job payload contains only identity and hashes. Evidence is reconstructed on every admission.</summary>
 public sealed record CollaborationDecisionBinding(string SessionId, int SessionRevision, string SessionBindingSha256,
-    CommunicationContext Context, string Model, string ModelDigest, string EvidenceSha256);
+    CommunicationContext Context, string Model, string ModelDigest, string EvidenceSha256,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] LineageContinuationIntent? Continuation = null);
 
 public sealed record CollaborationDecisionView(string Id, string SessionId, int SessionRevision, string RequestId,
     long AssignmentSequence, string JobState, string? ErrorCode, long? MessageSequence,
@@ -95,7 +97,7 @@ public sealed class CollaborationDecisionService(ICollaborationDecisionStore sto
 
 public sealed class CollaborationDecisionHandler(ICollaborationDecisionStore store, ITechnicalLeadCommunication agent,
     IAgentCommunicationStore communications, RoleModelService models, IModelCatalog catalog, IActivityNotifier notifier,
-    ILogger<CollaborationDecisionHandler> logger, Lazy<DelegatedReviewService> dispatch) : IJobHandler
+    ILogger<CollaborationDecisionHandler> logger, Lazy<DelegatedReviewService> dispatch, Lazy<LineageContinuationService> continuation) : IJobHandler
 {
     public string Kind => CollaborationDecisionService.JobKind;
 
@@ -121,7 +123,10 @@ public sealed class CollaborationDecisionHandler(ICollaborationDecisionStore sto
         cancellation.ThrowIfCancellationRequested();
         await RequireModelAsync(request, cancellation);
         var receipt = await communications.PublishDecisionAsync(job, submission, cancellation);
-        await dispatch.Value.DispatchAfterDecisionAsync(job, receipt, cancellation);
+        if (job.Payload<CollaborationDecisionBinding>().Continuation is null)
+        {
+            await dispatch.Value.DispatchAfterDecisionAsync(job, receipt, cancellation);
+        }
         // The committed receipt is authoritative even if the host crashes before marking the job succeeded.
         try
         {
@@ -133,6 +138,14 @@ public sealed class CollaborationDecisionHandler(ICollaborationDecisionStore sto
         }
 
         return JobOutcome.Success;
+    }
+
+    public async Task AfterSucceededAsync(JobContext job, CancellationToken cancellation)
+    {
+        if (job.Payload<CollaborationDecisionBinding>().Continuation is { } intent && job.ProjectId is { } project)
+        {
+            await continuation.Value.AdmitAfterDecisionAsync(project, job.Id, intent.SessionId, cancellation);
+        }
     }
 
     private async Task RequireModelAsync(TechnicalLeadCommunicationRequest request, CancellationToken cancellation)

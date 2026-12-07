@@ -153,14 +153,15 @@ internal sealed partial class EfLineageChildInvestigationStore(IDbContextFactory
     }
 
     internal static async Task<LineageChildInvestigationView> ViewAsync(AppDbContext db, LineageRepairAuthorization authority,
-        LineageCoordinationHandoff handoff, IReadOnlyList<LineageChildReviewView> reviews, CancellationToken cancellation)
+        LineageCoordinationHandoff handoff, IReadOnlyList<LineageChildReviewView> reviews, CancellationToken cancellation,
+        bool pinnedParent = false)
     {
         if (reviews.Any(r => r.JobState is "Failed" or "Cancelled" or "Interrupted"))
         {
             return Empty("ReviewUnsuccessful", "FreshIndependentReviewUnsuccessful");
         }
 
-        var pair = await CapturePairAsync(db, authority.ProjectId, handoff, cancellation);
+        var pair = await CapturePairAsync(db, authority.ProjectId, handoff, cancellation, pinnedParent);
         if (pair is null)
         {
             return Empty("AwaitingFreshReviews", null);
@@ -221,7 +222,7 @@ internal sealed partial class EfLineageChildInvestigationStore(IDbContextFactory
         IReadOnlyList<IReadOnlyList<FindingOccurrence>> Findings);
 
     private static async Task<Pair?> CapturePairAsync(AppDbContext db, ProjectId project, LineageCoordinationHandoff handoff,
-        CancellationToken cancellation)
+        CancellationToken cancellation, bool pinnedParent = false, bool historical = false)
     {
         var entries = await EfLineageChildReviewStore.HistoryAsync(db, project, handoff.ChildSessionId, cancellation);
         if (entries.Count != 2 || entries.Any(e => e.Job.State != JobState.Succeeded))
@@ -245,7 +246,7 @@ internal sealed partial class EfLineageChildInvestigationStore(IDbContextFactory
             var review = await EfLeadReviewStore.FindAsync(db, project, entry.Job.Id, role, cancellation);
             var latest = await EfLeadReviewStore.ForRole(db, project, role).OrderByDescending(r => r.CreatedUtc)
                 .ThenByDescending(r => r.Id).Select(r => r.Id).FirstOrDefaultAsync(cancellation);
-            if (latest != review.Id || review.State != LeadReviewState.Reviewed)
+            if ((!historical && latest != review.Id) || review.State != LeadReviewState.Reviewed)
             {
                 throw new DomainException(ErrorCode.SourceChanged);
             }
@@ -253,7 +254,7 @@ internal sealed partial class EfLineageChildInvestigationStore(IDbContextFactory
             if (role == AgentRole.LeadSoftwareEngineer)
             {
                 var reports = review.Reports();
-                if (!await EfLeadReviewStore.CurrentAsync(db, review, role, reports, cancellation, source))
+                if (!await EfLeadReviewStore.CurrentAsync(db, review, role, reports, cancellation, source, pinnedParent))
                 {
                     throw new DomainException(ErrorCode.SourceChanged);
                 }
@@ -263,7 +264,7 @@ internal sealed partial class EfLineageChildInvestigationStore(IDbContextFactory
             else
             {
                 var reports = review.QaReports();
-                if (!await EfLeadReviewStore.CurrentAsync(db, review, role, reports, cancellation, source))
+                if (!await EfLeadReviewStore.CurrentAsync(db, review, role, reports, cancellation, source, pinnedParent))
                 {
                     throw new DomainException(ErrorCode.SourceChanged);
                 }

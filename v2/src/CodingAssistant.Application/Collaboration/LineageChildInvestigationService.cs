@@ -21,7 +21,8 @@ public interface ILineageChildInvestigationStore
 
 /// <summary>Sequential, bounded finding investigation after both fresh reviews are committed.
 /// A failed or interrupted predecessor does not advance, and no plan or source is modified.</summary>
-public sealed class LineageChildInvestigationService(ILineageChildInvestigationStore store, DelegatedTriageService triage)
+public sealed class LineageChildInvestigationService(ILineageChildInvestigationStore store, DelegatedTriageService triage,
+    Lazy<LineageContinuationService> continuation)
 {
     internal async Task AdvanceAsync(ProjectId project, JobId predecessor, CancellationToken cancellation)
     {
@@ -29,6 +30,10 @@ public sealed class LineageChildInvestigationService(ILineageChildInvestigationS
         if (next is not null)
         {
             _ = await triage.StartAsync(project, next.SessionId, next.Request, cancellation);
+        }
+        else
+        {
+            await continuation.Value.AdvanceAsync(project, predecessor, cancellation);
         }
     }
 }

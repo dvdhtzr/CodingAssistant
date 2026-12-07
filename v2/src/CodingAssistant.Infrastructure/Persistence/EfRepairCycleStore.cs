@@ -159,7 +159,7 @@ internal sealed partial class EfRepairCycleStore(IDbContextFactory<AppDbContext>
                 var lineage = await EfLineageRepairStore.FindAsync(context, project, origin.GrantId, cancellation);
                 lineage.RequireConsumed(cycle.Value, stored);
                 await LineageRepairEvidence.RequireRootAsync(context, lineage, cancellation);
-                grantBinding = lineage.Approval().Scope.Root;
+                grantBinding = await LineageGrantAsync(context, lineage, origin.SessionId, pinned.Source, cancellation);
             }
             else
             {

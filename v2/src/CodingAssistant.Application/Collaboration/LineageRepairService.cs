@@ -16,11 +16,11 @@ public sealed record LineageRepairView(LineageRepairApproval Approval, string Ap
     DateTimeOffset ApprovedUtc, DateTimeOffset? RevokedUtc, IReadOnlyList<LineageAdmission> Admissions,
     LineageConvergenceDecision? Convergence, bool Current, string? Refusal,
     LineageCoordinationHandoff? CoordinationHandoff = null, IReadOnlyList<LineageChildReviewView>? ChildReviews = null,
-    LineageChildInvestigationView? ChildInvestigation = null)
+    LineageChildInvestigationView? ChildInvestigation = null, LineageContinuationView? Continuation = null)
 {
     public bool CanAdmitFirstRepair => Current && Admissions.Count == 0 && Convergence?.State == "Ready";
-    // The persisted budget does not by itself authorize a new child coordination epoch.
-    public bool AutomaticContinuationEnabled => false;
+    // This reports a currently eligible coordination operation, not source-write permission.
+    public bool AutomaticContinuationEnabled => Current && Continuation?.State is "Eligible" or "DecisionInFlight" or "DecisionAccepted";
     public bool SourceWriteAuthorized => false;
     public bool Verified => false;
     public bool ExecutionEnabled => false;
