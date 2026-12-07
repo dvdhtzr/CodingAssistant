@@ -137,7 +137,7 @@ internal sealed class EfCollaborationStore(IDbContextFactory<AppDbContext> conte
         }
     }
 
-    private static async Task<CollaborationView> ReadViewAsync(AppDbContext context, CollaborationSession session,
+    internal static async Task<CollaborationView> ReadViewAsync(AppDbContext context, CollaborationSession session,
         CancellationToken cancellation)
     {
         var current = false;
