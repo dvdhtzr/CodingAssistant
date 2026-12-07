@@ -83,6 +83,7 @@ public static class ApplicationServices
         services.AddSingleton<IJobHandler, RepairRecheckHandler>();
         services.AddSingleton<IssueVerificationService>();
         services.AddSingleton<BehavioralReviewService>();
+        services.AddSingleton<BehavioralCoveragePreviewService>();
         services.AddSingleton<IJobHandler, BehavioralReviewHandler>();
         services.AddSingleton<IJobHandler, IssueVerificationHandler>();
         return services;
