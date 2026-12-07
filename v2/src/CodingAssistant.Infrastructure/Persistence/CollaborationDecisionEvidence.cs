@@ -1,4 +1,5 @@
 using System.Text.Json;
+using CodingAssistant.Application.Collaboration;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Collaboration;
@@ -17,7 +18,7 @@ internal static class CollaborationDecisionEvidence
     internal sealed record Capture(CommunicationContext Context, string EvidenceJson);
 
     public static async Task<Capture> CaptureAsync(AppDbContext db, CollaborationSession session, long assignmentSequence,
-        string messageId, CancellationToken cancellation)
+        string messageId, CancellationToken cancellation, LineageContinuationIntent? continuation = null)
     {
         var project = session.ProjectId;
         var source = await EfEngineeringVerificationReader.ReadAsync(db, project, session.RunId, cancellation);
@@ -26,7 +27,7 @@ internal static class CollaborationDecisionEvidence
         session.RequireCurrent(CollaborationBinding.Capture(state, source.LineageSha256, source.LatestSource, delegation));
         delegation.Authorize(AgentRole.TechnicalLead, DelegatedOperation.ScheduleWork, session.PolicyRevision, session.PolicySha256);
         var assignment = await db.EngineeringMessages.SingleOrDefaultAsync(m => m.ProjectId == project &&
-            m.RunId == session.RunId && m.Sequence == assignmentSequence && m.Kind == EngineeringMessageKind.TaskAssignment &&
+            m.RunId == (continuation == null ? session.RunId : continuation.AssignmentRunId) && m.Sequence == assignmentSequence && m.Kind == EngineeringMessageKind.TaskAssignment &&
             m.From == AgentRole.TechnicalLead && m.To == AgentRole.SoftwareEngineer && m.PlanSha256 == session.PlanSha256 &&
             m.PlanRevision == state.Run.PlanRevision && m.SpecificationVersion == state.Run.SpecificationVersion &&
             m.SpecificationSha256 == state.Run.SpecificationSha256 && m.ArchitectureSha256 == state.Run.ArchitectureSha256,
@@ -105,6 +106,15 @@ internal static class CollaborationDecisionEvidence
             // current triage and derived remediation plan, not merely the original review.
             using var original = JsonDocument.Parse(evidence);
             evidence = JsonSerializer.Serialize(new { assignmentEvidence = original.RootElement, remediation },
+                new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        }
+
+        if (continuation is not null)
+        {
+            using var original = JsonDocument.Parse(evidence);
+            evidence = JsonSerializer.Serialize(new { assignmentEvidence = original.RootElement, continuation,
+                instruction = "Consider the exact bounded repair assignment; only RepairRequested to SoftwareEngineer can advance it. " +
+                    "Escalate instead if evidence is insufficient. Do not change the approved plan or expand paths." },
                 new JsonSerializerOptions(JsonSerializerDefaults.Web));
         }
 
