@@ -1,4 +1,5 @@
 using CodingAssistant.Application.Execution;
+using CodingAssistant.Application.Inference;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Planning;
@@ -10,7 +11,7 @@ namespace CodingAssistant.Infrastructure.Persistence;
 /// <summary>One transaction for current planning, latest source, lineage and smoke evidence.
 /// Independent review and lineage evidence is reconstructed here; runtime and product acceptance remain explicit blockers.</summary>
 internal sealed class EfDeliveryEvidenceReader(IDbContextFactory<AppDbContext> contexts,
-    ISourceSmokeScopeInspector inspector) : IDeliveryEvidenceReader
+    ISourceSmokeScopeInspector inspector, IBehavioralContractInspector behavioralInspector, ModelDefaults defaults) : IDeliveryEvidenceReader
 {
     public async Task<DeliveryEvidence> ReadAsync(ProjectId projectId, CancellationToken cancellation)
     {
@@ -127,6 +128,27 @@ internal sealed class EfDeliveryEvidenceReader(IDbContextFactory<AppDbContext> c
             blockers.Add("REPAIR_LINEAGE_UNPROVEN");
         }
 
+        BehavioralReviewView? behavioral = null;
+        if (current && latest is not null)
+        {
+            try
+            {
+                behavioral = await EfBehavioralReviewStore.LatestAsync(context, behavioralInspector, defaults, projectId,
+                    latest, cancellation);
+            }
+            catch (DomainException)
+            {
+                blockers.Add("BEHAVIORAL_REVIEW_EVIDENCE_UNPROVEN");
+            }
+        }
+
+        if (behavioral is not { Current: true, State: "Reviewed" })
+        {
+            blockers.Add("BEHAVIORAL_CONTRACT_REVIEW_REQUIRED");
+        }
+
+        // Reaching this stage is readiness for a future qualified verification, not permission to run it.
+        var awaitingVerification = complete && blockers.Count == 0 && behavioral is { Current: true, State: "Reviewed" };
         blockers.Add("QUALIFIED_VERIFICATION_REQUIRED");
         blockers.Add("PRODUCT_ACCEPTANCE_REQUIRED");
         var scope = source is null ? null : inspector.Inspect(source);
@@ -145,7 +167,9 @@ internal sealed class EfDeliveryEvidenceReader(IDbContextFactory<AppDbContext> c
         var verification = new DeliveryVerification(current ? staticStatus : "NOT_CURRENT", "NOT_VERIFIED",
             "NOT_VERIFIED", profileId, profile?.QualificationStatus ?? "NO_QUALIFIED_PROFILE",
             profile?.RequiredIndependentTests ?? [], state?.HasReviewableSource == true && lineage is not null
-                ? "SOURCE_GENERATED" : "NOT_STARTED");
+                ? awaitingVerification && !blockers.Contains("SOURCE_SMOKE_CLEANUP_PENDING", StringComparer.Ordinal)
+                    ? "AWAIT_QUALIFIED_VERIFICATION" : "SOURCE_GENERATED"
+                : "NOT_STARTED");
         var artifacts = state?.Sources.Select(f => new DeliveryArtifact(f.Path, f.Sha256)).ToArray() ?? [];
         var evidence = new DeliveryEvidence(projectId.Value, latest,
             state is { HasReviewableSource: true } && lineage is not null ? state.SourceFingerprint() : null,
@@ -153,7 +177,7 @@ internal sealed class EfDeliveryEvidenceReader(IDbContextFactory<AppDbContext> c
             state?.Run.SpecificationSha256 ?? plan?.SpecificationSha256,
             state?.Run.ArchitectureSha256 ?? plan?.ArchitectureSha256,
             current, complete, blockers.Distinct(StringComparer.Ordinal).ToArray(), work, smoke, choices,
-            outline?.TestStrategy ?? [], outline?.Risks ?? [], verification, artifacts, reviews, repair);
+            outline?.TestStrategy ?? [], outline?.Risks ?? [], verification, artifacts, reviews, repair, behavioral);
         await transaction.CommitAsync(cancellation);
         return evidence;
     }
