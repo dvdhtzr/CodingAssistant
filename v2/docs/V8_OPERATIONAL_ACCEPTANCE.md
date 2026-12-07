@@ -18,3 +18,8 @@ Use Test-V8OperationalRegression.ps1 -ExpectedCommit <exact head> first; expect 
 ## Remaining boundaries
 
 Even if both gates pass, no production native session enrollment, generated-source runtime verification or product acceptance is established. Production owner configuration and independently qualified execution adapter require separate authorization under EXECUTION_PROMOTION_REQUIREMENTS.md; no execution promotion requested or granted here. Actual runtime receipt, exact cleanup evidence and independent Product Owner acceptance of the verified artifact remain required for full delivery. V8 stays active; AO4 deferred, no V1 cutover, no protected capture change. No migration, no feature branch CI. No merge without separate owner authorization.
+
+
+## Qualification diagnostic correction
+
+Owner regression advanced to the actual-model gate at f36733910d946e937f574f8929ebf79039408e85. Actual qualification failed in 52.809 seconds: System.Text.Json rejected the anonymous diagnostic object containing both state and State during final report serialization, masking any earlier test failure. No JSON report was produced. Both fixture project creations appear in the log; individual QA verdicts and binder acceptance are unproven. Corrected with a typed JobState/ReviewState evidence record, model-free serialization regression, atomic stage checkpoints and preservation of the original exception if reporting fails. No production changes. Retain previous model-free regression evidence; locally verify format/build, the new focused reporting regression and actual qualification on the corrected exact head.
