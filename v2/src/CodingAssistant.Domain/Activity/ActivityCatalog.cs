@@ -96,6 +96,8 @@ public static class ActivityCatalog
         ["RootCauseRefinementProposed"] = (ActivityCategory.Team, "Revised root cause proposal recorded; source unchanged"),
         ["RootCauseRefinementReviewed"] = (ActivityCategory.Team, "Independent assessment of revised diagnosis recorded"),
         ["RootCauseRefinementStopped"] = (ActivityCategory.Diagnostics, "Bounded root cause refinement stopped; source unchanged"),
+        ["BehavioralCriterionReviewed"] = (ActivityCategory.Engineering, "Independent behavioral criterion coverage assessed; not tested"),
+        ["BehavioralReviewRevoked"] = (ActivityCategory.Engineering, "Owner revoked behavioral contract review"),
         ["IssueStaticRecheckRecorded"] = (ActivityCategory.Engineering, "Independent finding recheck recorded; no functional tests executed"),
         ["RepairRequested"] = (ActivityCategory.Team, "Repair requested; no write authorization"),
         ["RepairFindingClassified"] = (ActivityCategory.Team, "Owner classified a repair finding; no write authorization"),
