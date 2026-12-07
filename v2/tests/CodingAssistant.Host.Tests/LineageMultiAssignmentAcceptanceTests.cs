@@ -35,7 +35,9 @@ public sealed partial class VerificationScopeTests
             Assert.Equal(2, authority.Approval.InitialConcerns.Count);
             var before = await ReadSourceAsync(project, run);
             var pageTask = before.State.Sources.Single(f => f.Path == "index.html").LastWorkItemId;
-            var storageTask = before.State.Sources.Single(f => f.Path == "app.js").LastWorkItemId;
+            var originalStorage = before.State.Sources.Single(f => f.Path == "app.js");
+            var storageTask = originalStorage.LastWorkItemId;
+            Assert.Equal(originalScript + "\n", originalStorage.Content);
             Assert.NotEqual(pageTask, storageTask);
 
             host.Chat.LeadReply = originalLead;
@@ -63,7 +65,9 @@ public sealed partial class VerificationScopeTests
             Assert.Equal(["app.js"], intent.Paths);
             Assert.Null(intent.AdditionalConcerns);
             var firstSource = await ReadSourceAsync(project, first.RunId);
-            Assert.Equal(originalScript, firstSource.State.Sources.Single(f => f.Path == "app.js").Content);
+            var inheritedStorage = firstSource.State.Sources.Single(f => f.Path == "app.js");
+            Assert.Equal(originalStorage.Content, inheritedStorage.Content);
+            Assert.Equal(originalStorage.Sha256, inheritedStorage.Sha256);
 
             host.Chat.EngineerReply = JsonSerializer.Serialize(new
             {
@@ -77,7 +81,9 @@ public sealed partial class VerificationScopeTests
             Assert.Equal(1, terminal.Convergence!.RemainingAdmissions);
             Assert.Equal(calls + 2, host.Chat.EngineerCalls);
             var final = await ReadSourceAsync(project, terminal.Admissions[^1].ChildRunId);
-            Assert.Equal(fixedScript, final.State.Sources.Single(f => f.Path == "app.js").Content);
+            var repairedStorage = final.State.Sources.Single(f => f.Path == "app.js");
+            Assert.Equal(fixedScript + "\n", repairedStorage.Content);
+            Assert.Equal(Sha256Hex.Of(fixedScript + "\n").Value, repairedStorage.Sha256);
             Assert.Equal(firstSource.State.Sources.Single(f => f.Path == "index.html").Sha256,
                 final.State.Sources.Single(f => f.Path == "index.html").Sha256);
             var history = await client.GetFromJsonAsync<JsonElement>($"/api/projects/{project}/repair-cycles", Token);
