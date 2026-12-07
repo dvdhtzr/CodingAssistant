@@ -48,7 +48,8 @@ internal static class DelegatedReviewEvidence
 
     // Shared exact accepted decision evidence. Does not by itself authorize a review or repair.
     internal static async Task<(CollaborationDecisionBinding Binding, CommunicationReceipt Receipt)> ReadDecisionAsync(
-        AppDbContext db, CollaborationSession session, JobId decisionId, CancellationToken cancellation)
+        AppDbContext db, CollaborationSession session, JobId decisionId, CancellationToken cancellation,
+        int? historicalRevision = null)
     {
         var project = session.ProjectId;
         var job = await db.Jobs.SingleOrDefaultAsync(j => j.ProjectId == project && j.Id == decisionId &&
@@ -59,7 +60,8 @@ internal static class DelegatedReviewEvidence
         }
 
         var decision = EfCollaborationDecisionStore.ReadBinding(job, project);
-        if (decision.SessionId != session.Id || decision.SessionRevision != session.Revision ||
+        var revision = historicalRevision ?? session.Revision;
+        if (revision > session.Revision || decision.SessionId != session.Id || decision.SessionRevision != revision ||
             decision.SessionBindingSha256 != session.BindingSha256)
         {
             throw new DomainException(ErrorCode.SourceChanged);
@@ -69,8 +71,8 @@ internal static class DelegatedReviewEvidence
             r.SessionId == session.Id && r.MessageId == decision.Context.MessageId, cancellation)
             ?? throw new DomainException(ErrorCode.NotFound);
         var receipt = row.Receipt();
-        var reference = CommunicationSubmission.ReferenceFor(session.Id, session.Revision, decision.Context);
-        if (receipt.Proposal.Context != decision.Context || row.CreatedUtc < job.CreatedUtc ||
+        var reference = CommunicationSubmission.ReferenceFor(session.Id, revision, decision.Context);
+        if (receipt.Proposal.Context != decision.Context || receipt.SessionRevision != revision || row.CreatedUtc < job.CreatedUtc ||
             !await db.InferenceLeases.AnyAsync(l => l.ProjectId == project && l.Id == row.LeaseId &&
                 l.Role == AgentRole.TechnicalLead && l.ReferenceId == reference && l.State == InferenceLeaseState.ResponseAccepted &&
                 l.Model == decision.Model && l.ModelDigest == decision.ModelDigest &&
