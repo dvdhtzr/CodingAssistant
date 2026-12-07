@@ -18,8 +18,9 @@ internal sealed class EfTeamAuthorizationEvidenceReader(IDbContextFactory<AppDbC
         var delegation = await EfDelegationStore.LoadAsync(db, project, cancellation);
         var latest = delegation.Latest;
         var policy = latest is null ? null : new TeamPolicyEvidence(latest.Revision, latest.PolicySha256, latest.PlanSha256,
-            delegation.EffectiveStatus(latest), latest.Operations.Select(o => o.ToString()).ToArray(),
-            delegation.IsCurrent(latest), latest.ApprovedUtc);
+            latest.HasValidBinding() ? delegation.EffectiveStatus(latest) : "INVALID_BINDING",
+            latest.Operations.Select(o => o.ToString()).ToArray(),
+            latest.HasValidBinding() && delegation.IsCurrent(latest), latest.ApprovedUtc);
         var session = await db.CollaborationSessions.Where(s => s.ProjectId == project)
             .OrderByDescending(s => s.State == CollaborationSessionState.AwaitingDecision)
             .ThenByDescending(s => s.CreatedUtc).ThenByDescending(s => s.Id).FirstOrDefaultAsync(cancellation);
