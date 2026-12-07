@@ -1,8 +1,11 @@
 using System.Text.Json;
 using CodingAssistant.Application.Collaboration;
+using CodingAssistant.Application.Review;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Collaboration;
+using CodingAssistant.Domain.Engineering;
+using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -22,39 +25,75 @@ internal sealed class EfCollaborationStore(IDbContextFactory<AppDbContext> conte
         }, cancellation);
 
     public Task<CollaborationView> AdmitAsync(ProjectId project, StartCollaborationRequest request, CancellationToken cancellation) =>
-        TransactionAsync(async context =>
+        TransactionAsync(context => AdmitCoreAsync(context, project, request, cancellation), cancellation);
+
+    public Task<CollaborationView> AdmitAfterRepairAsync(ProjectId project, JobId cycleId, StartCollaborationRequest request,
+        CancellationToken cancellation) => TransactionAsync(async context =>
         {
-            var id = HexId.Require(request.RequestId);
-            var binding = await CaptureAsync(context, project, HexId.Require(request.RunId), cancellation);
-            var session = CollaborationSession.Admit(id, binding, request.BindingSha256, request.Confirmation, clock.GetUtcNow());
-            var existing = await context.CollaborationSessions.SingleOrDefaultAsync(r => r.Id == id, cancellation);
-            if (existing is not null)
+            var job = await context.Jobs.SingleOrDefaultAsync(j => j.ProjectId == project && j.Id == cycleId &&
+                j.Kind == RepairCycleHandler.JobKind, cancellation) ?? throw new DomainException(ErrorCode.NotFound);
+            var binding = JsonSerializer.Deserialize<RepairCycleJob>(job.PayloadJson, new JsonSerializerOptions(JsonSerializerDefaults.Web))?.Binding
+                ?? throw new DomainException(ErrorCode.SourceChanged);
+            if (job.State != JobState.Succeeded || binding.ProjectId != project.Value ||
+                binding.Digest() != job.BindingSha256 || binding.ChildRunId != request.RunId)
             {
-                if (existing.ProjectId != project)
-                {
-                    throw new DomainException(ErrorCode.NotFound);
-                }
-
-                if (existing.BindingSha256 != session.BindingSha256)
-                {
-                    throw new DomainException(ErrorCode.IdempotencyConflict);
-                }
-
-                existing.RequireCurrent(binding);
-                return View(existing, existing.State == CollaborationSessionState.AwaitingDecision);
+                throw new DomainException(ErrorCode.SourceChanged);
             }
 
-            await RequireNoActiveAsync(context, project, cancellation);
-            if (await context.CollaborationSessions.CountAsync(r => r.ProjectId == project, cancellation) >= HistoryLimit)
+            // A consumed lineage has its own exact-child continuation and owner stop/recovery semantics.
+            // This route must not create a competing root authorization or restart that lineage.
+            if (binding.DelegatedOrigin?.Lineage is not null)
             {
-                throw new DomainException(ErrorCode.ProjectSizeLimit);
+                throw new DomainException(ErrorCode.DelegationNotAuthorized);
             }
 
-            context.CollaborationSessions.Add(session);
-            Record(context, session, "CollaborationStarted", ActivityActor.HumanOwner);
-            await SaveAsync(context, cancellation);
-            return View(session, true);
+            var child = await EfEngineeringVerificationReader.ReadAsync(context, project, binding.ChildRunId, cancellation);
+            var inheritance = await context.EngineeringSourceInheritance.SingleOrDefaultAsync(i => i.RunId == binding.ChildRunId, cancellation);
+            if (child.State.Run.JobId != cycleId || child.State.Run.Phase != EngineeringRunState.RepairSourceGeneratedPhase ||
+                inheritance is not { Kind: SourceInheritanceKind.Repair } || inheritance.ParentRunId != binding.ParentRunId ||
+                inheritance.SourceSha256 != binding.ParentSourceSha256)
+            {
+                throw new DomainException(ErrorCode.SourceChanged);
+            }
+
+            // Ordinary session admission recaptures the current generated source and exact owner confirmation.
+            return await AdmitCoreAsync(context, project, request, cancellation);
         }, cancellation);
+
+    private async Task<CollaborationView> AdmitCoreAsync(AppDbContext context, ProjectId project, StartCollaborationRequest request,
+        CancellationToken cancellation)
+    {
+        var id = HexId.Require(request.RequestId);
+        var binding = await CaptureAsync(context, project, HexId.Require(request.RunId), cancellation);
+        var session = CollaborationSession.Admit(id, binding, request.BindingSha256, request.Confirmation, clock.GetUtcNow());
+        var existing = await context.CollaborationSessions.SingleOrDefaultAsync(r => r.Id == id, cancellation);
+        if (existing is not null)
+        {
+            if (existing.ProjectId != project)
+            {
+                throw new DomainException(ErrorCode.NotFound);
+            }
+
+            if (existing.BindingSha256 != session.BindingSha256)
+            {
+                throw new DomainException(ErrorCode.IdempotencyConflict);
+            }
+
+            existing.RequireCurrent(binding);
+            return View(existing, existing.State == CollaborationSessionState.AwaitingDecision);
+        }
+
+        await RequireNoActiveAsync(context, project, cancellation);
+        if (await context.CollaborationSessions.CountAsync(r => r.ProjectId == project, cancellation) >= HistoryLimit)
+        {
+            throw new DomainException(ErrorCode.ProjectSizeLimit);
+        }
+
+        context.CollaborationSessions.Add(session);
+        Record(context, session, "CollaborationStarted", ActivityActor.HumanOwner);
+        await SaveAsync(context, cancellation);
+        return View(session, true);
+    }
 
     public Task<CollaborationView?> LatestAsync(ProjectId project, CancellationToken cancellation) =>
         TransactionAsync<CollaborationView?>(async context =>
