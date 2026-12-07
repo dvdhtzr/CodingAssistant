@@ -25,9 +25,10 @@ public sealed record BehavioralCriterionObligations(string CriterionId, IReadOnl
 public sealed record BehavioralCoveragePreviewRequest(BehavioralReviewRequest? Review,
     IReadOnlyList<BehavioralCriterionObligations>? Obligations);
 public sealed record BehavioralCaseMatch(string CaseName, string Status, string? ObligationsSha256,
-    IReadOnlyList<string> DriverRequirements);
+    IReadOnlyList<BehavioralAssertionOperation>? ProposedOperations, IReadOnlyList<string> DriverRequirements);
 public sealed record BehavioralCriterionMatch(string CriterionId, string CriterionText, IReadOnlyList<BehavioralCaseMatch> Cases);
 public sealed record BehavioralCoveragePreview(string ProjectId, string RunId, string SourceSha256, string LineageSha256,
+    string PlanSha256, string SpecificationSha256, string ArchitectureSha256,
     string InputSha256, string ContractSha256, BehavioralAssertionProjection Projection,
     IReadOnlyList<BehavioralCriterionMatch> Criteria, string PreviewSha256)
 {
@@ -85,7 +86,8 @@ public sealed class BehavioralCoveragePreviewService(IEngineeringVerificationRea
                 var actual = projection.Cases.Single(c => c.Name == name);
                 var operations = cases.Single(c => c.CaseName == name).Operations;
                 if (operations is not null && (operations.Count > 64 || operations.Any(o => o is null ||
-                    o.Kind is null || o.Kind.Length > 64 || o.Target is null || o.Target.Length > 64 ||
+                    o.Kind is null || o.Kind.Length is < 1 or > 64 || o.Kind.Any(char.IsControl) ||
+                    o.Target is null || o.Target.Length is < 1 or > 64 || o.Target.Any(char.IsControl) ||
                     o.Value is null || o.Value.Length > 256 || o.Value.Any(char.IsControl))))
                 {
                     throw new DomainException(ErrorCode.EvaluationContractCoverageInvalid);
@@ -94,15 +96,17 @@ public sealed class BehavioralCoveragePreviewService(IEngineeringVerificationRea
                 var status = operations is null || operations.Count == 0 ? "UnsupportedOrMissing" :
                     operations.SequenceEqual(actual.Steps.Select(s => s.Operation)) ? "ExactSequenceMatch" : "SequenceMismatch";
                 return new BehavioralCaseMatch(name, status, operations is null ? null : CanonicalJson.Hash(operations).Value,
-                    actual.DriverRequirements);
+                    operations?.ToArray(), actual.DriverRequirements);
             }).ToArray());
         }).ToArray();
 
         var hash = CanonicalJson.Hash(new
         {
-            project = project.Value, run, sourceHash, lineage, input.InputSha256, input.ContractSha256,
+            project = project.Value, run, sourceHash, lineage, source.State.Run.PlanSha256,
+            source.State.Run.SpecificationSha256, source.State.Run.ArchitectureSha256, input.InputSha256, input.ContractSha256,
             projection = projection.ProjectionSha256, criteria = matches,
         }).Value;
-        return new(project.Value, run, sourceHash, lineage, input.InputSha256, input.ContractSha256, projection, matches, hash);
+        return new(project.Value, run, sourceHash, lineage, source.State.Run.PlanSha256, source.State.Run.SpecificationSha256,
+            source.State.Run.ArchitectureSha256, input.InputSha256, input.ContractSha256, projection, matches, hash);
     }
 }
