@@ -80,7 +80,11 @@ internal sealed class EfRunReviewEvidenceReader(IDbContextFactory<AppDbContext> 
             if (jobs.Count > 0)
             {
                 var last = Read(jobs[^1]);
-                if (last.DelegatedOrigin is { Lineage: { } origin } delegated)
+                if (last.ChildRunId != runId)
+                {
+                    refusal = "INHERITED_HISTORY_ONLY";
+                }
+                else if (last.DelegatedOrigin is { Lineage: { } origin } delegated)
                 {
                     var authority = await EfLineageRepairStore.FindAsync(db, project, delegated.GrantId, cancellation);
                     authorizationId = authority.Id;
@@ -97,7 +101,9 @@ internal sealed class EfRunReviewEvidenceReader(IDbContextFactory<AppDbContext> 
                         refusal = "AUTHORIZATION_REVOKED";
                     }
                 }
-                else if (jobs.All(j => Read(j).DelegatedOrigin?.Lineage is null))
+                else if (jobs.Count <= RepairRecovery.Budget &&
+                    jobs.All(j => Read(j).DelegatedOrigin?.Lineage is null) &&
+                    jobs.Zip(jobs.Skip(1)).All(pair => Read(pair.First).ChildRunId == Read(pair.Second).ParentRunId))
                 {
                     advisory = await EfRepairRecoveryStore.ExactHistoryAsync(db, project, jobs, cancellation);
                 }
