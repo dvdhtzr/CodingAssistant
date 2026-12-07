@@ -73,6 +73,7 @@ public sealed class TestHost : WebApplicationFactory<Program>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("CodingAssistant:OwnerToken", OwnerToken);
+        builder.UseSetting("CodingAssistant:Models:Interview", "qwen2.5-coder:14b");
         builder.UseSetting("CodingAssistant:Models:Reviewer", "qwen3-coder:30b");
         builder.UseSetting("CodingAssistant:Models:Qa", "small:3b");
         builder.UseSetting("CodingAssistant:DataDirectory", _dataDirectory);
@@ -95,6 +96,14 @@ public sealed class TestHost : WebApplicationFactory<Program>
         });
         builder.ConfigureTestServices(services =>
         {
+            services.AddSingleton(new ModelDefaults
+            {
+                Interview = "qwen2.5-coder:14b",
+                Coder = "qwen2.5-coder:14b",
+                Reviewer = "qwen3-coder:30b",
+                Qa = "small:3b",
+                AllowFixtureProjectChoices = true,
+            });
             services.AddSingleton<IJobHandler, EchoJobHandler>();
             services.AddSingleton<IJobHandler>(Blocking);
             services.AddSingleton<IModelCatalog>(new FixedCatalog(InstalledModels));
