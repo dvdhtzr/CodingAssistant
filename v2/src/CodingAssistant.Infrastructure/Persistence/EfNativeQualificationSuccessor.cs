@@ -42,7 +42,7 @@ public sealed partial class EfNativeEvaluationLedger
 
         var now = clock.GetUtcNow();
         var review = NativeEvaluationReview.StageSuccessor(identity, plan.Binding.Generation, now);
-        var receipt = new SuccessorReceipt(plan.Binding, plan.PlanSha256, review.Id, Sha256Hex.Of(confirmation).Value);
+        var receipt = new SuccessorReceipt(plan.Binding, plan.PlanSha256, review.Id, Sha256Hex.Of(confirmation!).Value);
         db.NativeEvaluationReviews.Add(review);
         db.ActivityEvents.Add(ActivityEvent.Create(review.ProjectId, SuccessorKind, now,
             new ActivityDetails(ActivityActor.HumanOwner, ReferenceType: SuccessorReference, ReferenceId: review.Id,
@@ -118,7 +118,7 @@ public sealed partial class EfNativeEvaluationLedger
 
     // Reconstruct the terminal predecessor on every successor review/proposal/transport
     // transition. The original review hash and all original records remain intact.
-    private static async Task<NativeQualificationSuccessorBinding> ReadPredecessorAsync(AppDbContext db,
+    internal static async Task<NativeQualificationSuccessorBinding> ReadPredecessorAsync(AppDbContext db,
         NativeEvaluationIdentity identity, string predecessorId, CancellationToken cancellation)
     {
         var project = ProjectId.Parse(identity.ProjectId);

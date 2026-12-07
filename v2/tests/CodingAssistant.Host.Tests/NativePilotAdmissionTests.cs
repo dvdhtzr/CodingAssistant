@@ -94,6 +94,84 @@ public sealed partial class NativePilotAdmissionTests(TestHost host) : IClassFix
         return (project, run, lease, review, proposal, ledger, new PilotLedgerEvidence(snapshot));
     }
 
+    [Theory]
+    [InlineData("revoked")]
+    [InlineData("prepared")]
+    [InlineData("interrupted")]
+    [InlineData("cleanup-pending")]
+    [InlineData("historical")]
+    [InlineData("claim")]
+    [InlineData("foreign")]
+    public async Task Successor_predecessor_requires_exact_revoked_unlaunched_reservation(string state)
+    {
+        var (project, _, _, review, proposal, ledger, evidence) = await PilotLedgerAsync();
+        var attempt = HexId.New();
+        var admission = await ledger.PrepareAdmissionAsync(project, proposal.Id, HexId.New(), attempt, evidence, Token);
+        if (state == "interrupted")
+        {
+            await ledger.RecoverAsync(Token);
+        }
+        else if (state != "prepared")
+        {
+            await ledger.RevokeProposalAsync(project, proposal.Id, Token);
+        }
+
+        var contexts = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        await using var db = await contexts.CreateDbContextAsync(Token);
+        if (state == "cleanup-pending")
+        {
+            await db.NativePilotAttempts.Where(a => a.AttemptId == attempt)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(a => a.CleanupPending, true), Token);
+        }
+        else if (state == "historical")
+        {
+            await db.NativePilotAttempts.Where(a => a.AttemptId == attempt)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(a => a.Historical, true), Token);
+        }
+        else if (state == "claim")
+        {
+            db.ActivityEvents.Add(CodingAssistant.Domain.Activity.ActivityEvent.Create(project,
+                "NativeQualificationClaimRehearsed", DateTimeOffset.UtcNow,
+                new CodingAssistant.Domain.Activity.ActivityDetails(ReferenceType: "NativeQualificationClaimRehearsal",
+                    ReferenceId: attempt)));
+            await db.SaveChangesAsync(Token);
+        }
+
+        try
+        {
+            if (state == "revoked")
+            {
+                var result = await EfNativeEvaluationLedger.ReadPredecessorAsync(db, review.Identity, review.Id, Token);
+                Assert.Equal(attempt, result.PredecessorAttemptId);
+                Assert.Equal(admission.Id, result.PredecessorAdmissionId);
+                Assert.Equal(proposal.Id, result.PredecessorProposalId);
+                Assert.Equal(review.IdentitySha256, result.IdentitySha256);
+                Assert.NotEqual(review.RequestId, result.Generation);
+                Assert.Equal(result, await EfNativeEvaluationLedger.ReadPredecessorAsync(db, review.Identity, review.Id, Token));
+            }
+            else
+            {
+                var identity = state == "foreign" ? review.Identity with { ProjectId = HexId.New() } : review.Identity;
+                await Assert.ThrowsAsync<DomainException>(() => EfNativeEvaluationLedger.ReadPredecessorAsync(db, identity, review.Id, Token));
+            }
+
+            Assert.False(await db.ActivityEvents.AnyAsync(e => e.ReferenceType == "NativeQualificationSuccessor" && e.ProjectId == project, Token));
+        }
+        finally
+        {
+            if (state == "cleanup-pending")
+            {
+                await db.NativePilotAttempts.Where(a => a.AttemptId == attempt)
+                    .ExecuteUpdateAsync(setters => setters.SetProperty(a => a.CleanupPending, false), Token);
+            }
+
+            if (state == "prepared")
+            {
+                await ledger.RevokeProposalAsync(project, proposal.Id, Token);
+            }
+        }
+    }
+
     [Fact]
     public async Task Native_admission_persists_exact_retry_and_never_authorizes()
     {

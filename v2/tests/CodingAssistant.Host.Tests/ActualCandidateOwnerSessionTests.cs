@@ -47,8 +47,11 @@ public sealed partial class VerificationScopeTests
         Assert.Equal(workspace, Path.GetDirectoryName(coverageFile));
         PrivateDataDirectory.ValidateFile(coverageFile);
         var scenario = Required("CA_V8_OWNER_SCENARIO");
-        Assert.Contains(scenario, new[] { "readiness", "positive", "negative-history-persistence" });
-        var live = scenario != "readiness";
+        Assert.Contains(scenario, new[] { "readiness", "recovery-readiness", "positive", "positive-successor", "negative-history-persistence" });
+        var recovery = scenario is "recovery-readiness" or "positive-successor";
+        var live = scenario is not ("readiness" or "recovery-readiness");
+        var candidateScenario = recovery ? "positive" : scenario;
+        var successorConfirmation = Environment.GetEnvironmentVariable("CA_V8_SUCCESSOR_CONFIRMATION");
         var reviewConfirmation = Environment.GetEnvironmentVariable("CA_V8_NATIVE_REVIEW_CONFIRMATION");
         var consentFile = report + ".owner-consent";
         Assert.False(File.Exists(consentFile));
@@ -243,7 +246,7 @@ public sealed partial class VerificationScopeTests
                 });
             }
 
-            var target = live ? Assert.Single(verified, v => v.Package.Scenario == scenario) : verified[0];
+            var target = live || recovery ? Assert.Single(verified, v => v.Package.Scenario == candidateScenario) : verified[0];
             var selected = target.Package;
             var inspectorHash = selected.AdditionalPins.GetProperty("inspector").GetString()!;
             var bridgeHash = selected.AdditionalPins.GetProperty("transportBridge").GetString()!;
@@ -258,14 +261,77 @@ public sealed partial class VerificationScopeTests
             // Fixed owner pipe probe, no source handoff, no proposal/attempt.
             await ownerSession.ProbeQualificationOwnerAsync(inspectorHash, bridgeHash, receipts, cleanupPins, launchHash, token);
             facts["ownerPipeProbePassed"] = true;
+            NativeQualificationSuccessorPlan? successor = null;
+            if (recovery)
+            {
+                Assert.False(target.Available);
+                var cancelledFile = Path.GetFullPath(Required("CA_V8_CANCELLED_OWNER_REPORT"));
+                Assert.Equal(workspace, Path.GetDirectoryName(cancelledFile));
+                PrivateDataDirectory.ValidateFile(cancelledFile);
+                using var cancelledDoc = JsonDocument.Parse(await File.ReadAllBytesAsync(cancelledFile, token));
+                var cancelled = cancelledDoc.RootElement;
+                Assert.Equal("8836ef4807e0f933a17f1b1316ae064eaab9d148", cancelled.GetProperty("commit").GetString());
+                Assert.Equal("OWNER_LOCAL_ACTUAL_CANDIDATE_QUALIFICATION_SESSION", cancelled.GetProperty("classification").GetString());
+                Assert.Equal("positive", cancelled.GetProperty("scenario").GetString());
+                Assert.Equal("OwnerCancelled", cancelled.GetProperty("stage").GetString());
+                Assert.True(cancelled.GetProperty("executionPlanPrepared").GetBoolean());
+                Assert.False(cancelled.GetProperty("generatedSourceExecuted").GetBoolean());
+                Assert.False(cancelled.GetProperty("actualConsentSupplied").GetBoolean());
+                var retired = cancelled.GetProperty("executionPlan").Deserialize<NativeQualificationExecutionPlan>(CandidatePreparationJson)!;
+                Assert.Equal(target.Identity, retired.Preflight.Identity);
+                facts["stage"] = "ReadOnlySuccessorEligibility";
+                await SaveAsync();
+                successor = await ownerSession.PreviewSuccessorAsync(inspectorHash, bridgeHash, receipts, token);
+                Assert.Equal(successor, await ownerSession.PreviewSuccessorAsync(inspectorHash, bridgeHash, receipts, token));
+                Assert.Equal(retired.Preflight.ProposalId, successor.Binding.PredecessorProposalId);
+                Assert.Equal(retired.Preflight.AdmissionId, successor.Binding.PredecessorAdmissionId);
+                Assert.Equal(retired.Preflight.AttemptId, successor.Binding.PredecessorAttemptId);
+                Assert.Equal(retired.Preflight.AuthorizationSha256, successor.Binding.PredecessorAuthorizationSha256);
+                Assert.Equal(retired.Preflight.ConsentSha256, successor.Binding.PredecessorConsentSha256);
+                Assert.Equal(retired.Preflight.DescriptorSha256, successor.Binding.PredecessorDescriptorSha256);
+                Assert.Equal(retired.Preflight.TransportSha256, successor.Binding.PredecessorTransportSha256);
+                // Wrong or stale approval cannot stage any successor. The valid phrase
+                // is deliberately never passed in recovery-readiness.
+                var denied = await Assert.ThrowsAsync<DomainException>(() => ownerSession.StageSuccessorAsync(successor,
+                    retired.Confirmation, inspectorHash, bridgeHash, receipts, token));
+                Assert.Equal(ErrorCode.ApprovalMismatch, denied.Error);
+                facts["successorPlan"] = successor;
+                facts["successorReviewConfirmation"] = successor.ReviewConfirmation(target.Identity);
+                facts["retiredExecutionPlanSha256"] = retired.ExecutionPlanSha256;
+                facts["wrongSuccessorConfirmationRefused"] = true;
+                await SaveAsync();
+            }
+
             if (!live)
             {
-                Assert.All(verified, v => Assert.True(v.Available, "An exact candidate identity has already been used."));
                 await using (var db = await contexts.CreateDbContextAsync(token))
                 {
-                    Assert.Empty(await db.NativeEvaluationReviews.ToListAsync(token));
-                    Assert.Empty(await db.NativeExecutionProposals.ToListAsync(token));
-                    Assert.Empty(await db.NativePilotAdmissions.ToListAsync(token));
+                    if (recovery)
+                    {
+                        Assert.NotNull(successor);
+                        Assert.True(Assert.Single(verified, v => v.Package.Scenario == "negative-history-persistence").Available);
+                        var binding = successor.Binding;
+                        var originalReview = Assert.Single(await db.NativeEvaluationReviews.ToListAsync(token));
+                        Assert.Equal(binding.PredecessorReviewId, originalReview.Id);
+                        var originalProposal = Assert.Single(await db.NativeExecutionProposals.ToListAsync(token));
+                        Assert.Equal(binding.PredecessorProposalId, originalProposal.Id);
+                        Assert.Equal(NativeEvaluationProposalState.Revoked, originalProposal.State);
+                        var originalAdmission = Assert.Single(await db.NativePilotAdmissions.ToListAsync(token));
+                        Assert.Equal(binding.PredecessorAdmissionId, originalAdmission.Id);
+                        Assert.Equal(NativePilotAdmissionState.Revoked, originalAdmission.State);
+                        var permanent = await db.NativePilotAttempts.SingleAsync(a => a.AttemptId == binding.PredecessorAttemptId, token);
+                        Assert.False(permanent.Historical);
+                        Assert.False(permanent.CleanupPending);
+                        Assert.False(await db.ActivityEvents.AnyAsync(e => e.ReferenceType == "NativeQualificationSuccessor", token));
+                    }
+                    else
+                    {
+                        Assert.All(verified, v => Assert.True(v.Available, "An exact candidate identity has already been used."));
+                        Assert.Empty(await db.NativeEvaluationReviews.ToListAsync(token));
+                        Assert.Empty(await db.NativeExecutionProposals.ToListAsync(token));
+                        Assert.Empty(await db.NativePilotAdmissions.ToListAsync(token));
+                    }
+
                     Assert.Empty(await db.NativeDispatchObligations.ToListAsync(token));
                     Assert.Empty(await db.NativeCleanupReceipts.ToListAsync(token));
                     Assert.False(await db.ActivityEvents.AnyAsync(e => e.ReferenceType == "NativeQualificationExecution", token));
@@ -295,14 +361,31 @@ public sealed partial class VerificationScopeTests
             Assert.False(ready.GetProperty("generatedSourceExecuted").GetBoolean());
             var readyCandidate = Assert.Single(ready.GetProperty("candidates").EnumerateArray(),
                 row => row.GetProperty("scenario").GetString() == scenario);
-            Assert.True(readyCandidate.GetProperty("available").GetBoolean());
             Assert.Equal(selected.PackageSha256, readyCandidate.GetProperty("packageSha256").GetString());
             Assert.Equal(target.Identity, readyCandidate.GetProperty("nativeIdentity").Deserialize<NativeEvaluationIdentity>(CandidatePreparationJson));
-            Assert.True(target.Available, "This exact candidate identity already has a native review; never replace or replay it.");
-            Assert.Equal("REVIEW EVALUATION " + ownerSession.Identity.ReviewSha256, reviewConfirmation);
             facts["stage"] = "ExactNativeReview";
             await SaveAsync();
-            var staged = await ownerSession.StageAsync(target.Identity.ReviewSha256, HexId.New(), token);
+            NativeEvaluationReview staged;
+            if (recovery)
+            {
+                Assert.NotNull(successor);
+                Assert.Equal("recovery-readiness", ready.GetProperty("scenario").GetString());
+                Assert.False(readyCandidate.GetProperty("available").GetBoolean());
+                Assert.Equal(successor, ready.GetProperty("successorPlan").Deserialize<NativeQualificationSuccessorPlan>(CandidatePreparationJson));
+                Assert.Equal(successor.Confirmation, successorConfirmation);
+                Assert.Equal(successor.ReviewConfirmation(target.Identity), reviewConfirmation);
+                staged = await ownerSession.StageSuccessorAsync(successor, successorConfirmation, inspectorHash, bridgeHash, receipts, token);
+                Assert.True(staged.IsSuccessor());
+                Assert.NotEqual(successor.Binding.PredecessorReviewId, staged.Id);
+                Assert.Equal(reviewConfirmation, staged.ReviewConfirmation());
+            }
+            else
+            {
+                Assert.True(readyCandidate.GetProperty("available").GetBoolean());
+                Assert.True(target.Available, "This exact candidate identity already has a native review; never replace or replay it.");
+                Assert.Equal("REVIEW EVALUATION " + ownerSession.Identity.ReviewSha256, reviewConfirmation);
+                staged = await ownerSession.StageAsync(target.Identity.ReviewSha256, HexId.New(), token);
+            }
             await ownerSession.AcknowledgeAsync(staged.Id, reviewConfirmation!, token);
             var proposal = await ownerSession.ProposeAsync(staged.Id, HexId.New(), token);
             try
@@ -313,7 +396,14 @@ public sealed partial class VerificationScopeTests
                 var attempt = HexId.New();
                 var admission = await ownerSession.PrepareAdmissionAsync(proposal.Id, HexId.New(), attempt,
                     inspectorHash, bridgeHash, receipts, token);
-                var expected = scenario == "positive" ? NativeQualificationExpectedOutcome.ChecksPassedNotVerified :
+                if (successor is not null)
+                {
+                    Assert.NotEqual(successor.Binding.PredecessorProposalId, proposal.Id);
+                    Assert.NotEqual(successor.Binding.PredecessorAdmissionId, admission.Id);
+                    Assert.NotEqual(successor.Binding.PredecessorAttemptId, attempt);
+                }
+
+                var expected = candidateScenario == "positive" ? NativeQualificationExpectedOutcome.ChecksPassedNotVerified :
                     NativeQualificationExpectedOutcome.TestsFailed;
                 Assert.Equal(expected.ToString(), selected.ExpectedOutcome);
                 var plan = await ownerSession.PrepareExecutionQualificationPlanAsync(proposal.Id, admission.Id, attempt,
@@ -321,6 +411,11 @@ public sealed partial class VerificationScopeTests
                 Assert.Equal(target.Identity, plan.Preflight.Identity);
                 Assert.Equal(selected.ArchiveSha256, plan.Preflight.Identity.ArchiveSha256);
                 Assert.Equal(expected, plan.Preflight.ExpectedOutcome);
+                if (successor is not null)
+                {
+                    Assert.NotEqual(facts["retiredExecutionPlanSha256"], plan.ExecutionPlanSha256);
+                    facts["successorReviewId"] = staged.Id;
+                }
                 Assert.False(plan.ProductionExecutionEnabled);
                 Assert.True(Sha256Hex.IsValid(plan.ExecutionPlanSha256));
                 var recaptured = await ownerSession.PrepareExecutionQualificationPlanAsync(proposal.Id, admission.Id, attempt,
@@ -340,12 +435,12 @@ public sealed partial class VerificationScopeTests
                 facts["executionPlanPrepared"] = true;
                 facts["executionPlan"] = plan;
                 facts["candidateExpectedOutcome"] = selected.ExpectedOutcome;
+                using var approvalDeadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+                approvalDeadline.CancelAfter(TimeSpan.FromMinutes(20));
                 facts["authorizationDeadlineUtc"] = DateTimeOffset.UtcNow.AddMinutes(20);
                 await SaveAsync();
                 string? confirmation = null;
-                using (var approvalDeadline = CancellationTokenSource.CreateLinkedTokenSource(token))
                 {
-                    approvalDeadline.CancelAfter(TimeSpan.FromMinutes(20));
                     try
                     {
                         while (!File.Exists(consentFile))
@@ -356,6 +451,7 @@ public sealed partial class VerificationScopeTests
                         PrivateDataDirectory.ValidateFile(consentFile);
                         Assert.InRange(new FileInfo(consentFile).Length, 1L, 512L);
                         confirmation = await File.ReadAllTextAsync(consentFile, approvalDeadline.Token);
+                        approvalDeadline.Token.ThrowIfCancellationRequested();
                         File.Delete(consentFile);
                     }
                     catch (OperationCanceledException) when (!token.IsCancellationRequested)
@@ -375,6 +471,7 @@ public sealed partial class VerificationScopeTests
                 Assert.Equal(selected.ModelDigest, await catalog.DigestAsync(selected.Model, token));
                 Assert.Equal(selected.QaModelDigest, await catalog.DigestAsync(selected.QaModel, token));
                 Assert.Equal(selected.ServerVersion, await catalog.ReadAsync(token));
+                approvalDeadline.Token.ThrowIfCancellationRequested();
                 Assert.Equal(plan.Confirmation, confirmation);
                 facts["actualConsentSupplied"] = true;
                 facts["stage"] = "AuthorizedQualificationAttempt";

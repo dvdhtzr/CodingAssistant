@@ -4,8 +4,9 @@ param(
     [Parameter(Mandatory=$true)][ValidatePattern('^[a-f0-9]{40}$')][string]$ExpectedCommit,
     [Parameter(Mandatory=$true)][string]$PreparationReport,
     [Parameter(Mandatory=$true)][string]$CoverageReport,
-    [ValidateSet('readiness','positive','negative-history-persistence')][string]$Scenario = 'readiness',
-    [string]$ReadinessReport
+    [ValidateSet('readiness','recovery-readiness','positive','positive-successor','negative-history-persistence')][string]$Scenario = 'readiness',
+    [string]$ReadinessReport,
+    [string]$CancellationReport
 )
 $ErrorActionPreference = 'Stop'
 $v2 = $PSScriptRoot
@@ -54,8 +55,23 @@ if ($coverage.commit -cne 'd91fefe09171355edf3527adf61e7d5d410cbc0a' -or
     $coverage.nativePreviewCount -ne 2 -or $coverage.generatedSourceExecuted -ne $false -or
     $coverage.actualConsentSupplied -ne $false) { throw 'Exact successful coverage report required' }
 $reviewConfirmation = ''
+$successorConfirmation = ''
 $readyFile = ''
-if ($Scenario -cne 'readiness') {
+$cancelledFile = ''
+$recovery = $Scenario -cin @('recovery-readiness','positive-successor')
+$readinessOnly = $Scenario -cin @('readiness','recovery-readiness')
+$candidateScenario = if ($recovery) { 'positive' } else { $Scenario }
+if ($recovery) {
+    if (!$CancellationReport) { throw 'Original cancelled owner session report required' }
+    $cancelledFile = (Get-Item -LiteralPath $CancellationReport).FullName
+    if ((Split-Path -Parent $cancelledFile) -cne $workspace) { throw 'Wrong cancellation workspace' }
+    $cancelled = Get-Content -LiteralPath $cancelledFile -Raw | ConvertFrom-Json
+    if ($cancelled.commit -cne '8836ef4807e0f933a17f1b1316ae064eaab9d148' -or
+        $cancelled.stage -cne 'OwnerCancelled' -or $cancelled.scenario -cne 'positive' -or
+        $cancelled.actualConsentSupplied -ne $false -or $cancelled.generatedSourceExecuted -ne $false -or
+        $cancelled.executionPlanPrepared -ne $true) { throw 'Original cancellation report mismatch' }
+}
+if (!$readinessOnly) {
     if (!$ReadinessReport) { throw 'Live mode requires the successful same-commit readiness report' }
     $readyFile = (Get-Item -LiteralPath $ReadinessReport).FullName
     if ((Split-Path -Parent $readyFile) -cne $workspace) { throw 'Wrong readiness workspace' }
@@ -66,14 +82,29 @@ if ($Scenario -cne 'readiness') {
         $ready.actualConsentSupplied -ne $false -or $ready.generatedSourceExecuted -ne $false) {
         throw 'Readiness evidence incomplete or stale'
     }
-    $selected = @($coverage.candidates | Where-Object { $_.scenario -ceq $Scenario })
+    $selected = @($coverage.candidates | Where-Object { $_.scenario -ceq $candidateScenario })
     if ($selected.Count -ne 1) { throw 'Exact scenario required' }
     Write-Host "Candidate: $Scenario | Archive: $($selected[0].nativeIdentity.archiveSha256)"
     Write-Host 'The live session will reserve one exact attempt. Cancellation, timeout or restart retires it; do not restart or rerun to obtain new consent.'
     Write-Host 'This is native planning approval only. Actual execution requires a separate exact plan confirmation later.'
-    Write-Host $selected[0].nativeReviewConfirmation
+    $expectedReview = $selected[0].nativeReviewConfirmation
+    if ($recovery) {
+        if ($ready.scenario -cne 'recovery-readiness' -or $ready.wrongSuccessorConfirmationRefused -ne $true -or
+            $ready.successorPlan.executionEnabled -ne $false -or
+            $ready.successorPlan.binding.predecessorAttemptId -cne $cancelled.executionPlan.preflight.attemptId) {
+            throw 'Exact successor readiness evidence required'
+        }
+        Write-Host 'Successor eligibility plan (no execution authority):'
+        $ready.successorPlan | ConvertTo-Json -Depth 20 | Write-Host
+        $expectedSuccessor = $ready.successorPlan.confirmation
+        Write-Host $expectedSuccessor -ForegroundColor Cyan
+        $successorConfirmation = Read-Host 'Type the exact APPROVE QUALIFICATION SUCCESSOR phrase (or CANCEL)'
+        if ($successorConfirmation -cne $expectedSuccessor) { throw 'Successor not approved; no attempt created' }
+        $expectedReview = $ready.successorReviewConfirmation
+    }
+    Write-Host $expectedReview -ForegroundColor Cyan
     $reviewConfirmation = Read-Host 'Type the exact native review confirmation (or CANCEL)'
-    if ($reviewConfirmation -cne $selected[0].nativeReviewConfirmation) { throw 'Native review not approved; no attempt created' }
+    if ($reviewConfirmation -cne $expectedReview) { throw 'Native review not approved; no attempt created' }
 }
 $report = Join-Path $workspace ('owner-session-'+[Guid]::NewGuid().ToString('N')+'.json')
 $consentFile = $report+'.owner-consent'
@@ -87,6 +118,8 @@ $values = @{
     CA_V8_OWNER_SCENARIO = $Scenario
     CA_V8_NATIVE_REVIEW_CONFIRMATION = $reviewConfirmation
     CA_V8_OWNER_READINESS_REPORT = $readyFile
+    CA_V8_CANCELLED_OWNER_REPORT = $cancelledFile
+    CA_V8_SUCCESSOR_CONFIRMATION = $successorConfirmation
 }
 $previous = @{}
 Write-Host "Repository: $root | Branch: $branch | Commit: $ExpectedCommit"
@@ -97,7 +130,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Format failed' }
     & dotnet.exe build CodingAssistant.slnx
     if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
-    if ($Scenario -ceq 'readiness') {
+    if ($readinessOnly) {
         & dotnet.exe test --solution CodingAssistant.slnx --no-build --no-progress --no-ansi |
             Tee-Object -FilePath ($report+'.backend.txt')
         if ($LASTEXITCODE -ne 0) { throw 'Backend regression failed' }
@@ -123,7 +156,7 @@ try {
             try { $status = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json } catch { continue }
             if ($null -eq $status) { continue }
             if (!$prompted -and $status.stage -ceq 'AwaitingExactOwnerAuthorization') {
-                if ($Scenario -ceq 'readiness') { throw 'Readiness must never stage a live plan' }
+                if ($readinessOnly) { throw 'Readiness must never stage a live plan' }
                 $prompted = $true
                 $plan = $status.executionPlan
                 if ($plan.version -cne 'windows-static-web-generated-qualification-execution-v1' -or
@@ -138,12 +171,25 @@ try {
                 Write-Host "Private plan report: $report"
                 Write-Host "Authorization deadline UTC: $($status.authorizationDeadlineUtc)"
                 Write-Host 'Do not restart the host. Review the exact plan before deciding. Production execution remains disabled.'
-                $typed = Read-Host 'Type the exact AUTHORIZE QUALIFICATION RUN phrase, or CANCEL'
-                if ($typed -cne $plan.confirmation) { $typed = 'CANCEL' }
-                if ($p.HasExited) { throw 'Owner session ended; never replay this plan' }
-                if (Test-Path -LiteralPath $consentFile) { throw 'Unexpected consent file; no authorization sent' }
-                [IO.File]::WriteAllText($consentFile+'.tmp',$typed,[Text.UTF8Encoding]::new($false))
-                [IO.File]::Move($consentFile+'.tmp',$consentFile)
+                $expires = [DateTimeOffset]::Parse($status.authorizationDeadlineUtc.ToString())
+                while (!$p.HasExited -and [DateTimeOffset]::UtcNow -lt $expires) {
+                    Write-Host ''
+                    Write-Host 'EXECUTION AUTHORIZATION — not Git commit or native review phrase:' -ForegroundColor Cyan
+                    Write-Host $plan.confirmation -ForegroundColor Cyan
+                    $typed = Read-Host 'Paste the complete phrase above, or type CANCEL to retire the attempt'
+                    if ($p.HasExited -or [DateTimeOffset]::UtcNow -ge $expires) {
+                        Write-Host 'Authorization window expired; nothing submitted.' -ForegroundColor Yellow
+                        break
+                    }
+                    if ($typed -cne 'CANCEL' -and $typed -cne $plan.confirmation) {
+                        Write-Host 'Phrase mismatch. Nothing submitted; retry within the original deadline, or explicitly CANCEL.' -ForegroundColor Yellow
+                        continue
+                    }
+                    if (Test-Path -LiteralPath $consentFile) { throw 'Unexpected consent file; no authorization sent' }
+                    [IO.File]::WriteAllText($consentFile+'.tmp',$typed,[Text.UTF8Encoding]::new($false))
+                    [IO.File]::Move($consentFile+'.tmp',$consentFile)
+                    break
+                }
             }
             if ([Math]::Floor($timer.Elapsed.TotalSeconds) % 30 -lt 2) {
                 Write-Host "Owner session elapsed $([Math]::Round($timer.Elapsed.TotalSeconds))s | Stage: $($status.stage)"
@@ -174,13 +220,26 @@ try {
     }
     if (Test-Path -LiteralPath (Join-Path $journal 'active')) { throw 'Active journal appeared; do not rerun' }
     Guard
-    if ($Scenario -ceq 'readiness') {
+    if ($readinessOnly) {
         if ($result.readinessOnly -ne $true -or $result.actualConsentSupplied -ne $false -or
-            $result.generatedSourceExecuted -ne $false -or $result.executionPlanPrepared -ne $false -or
-            @($result.candidates | Where-Object { $_.available -ne $true }).Count -ne 0) {
-            throw 'Readiness consumed an identity or admitted execution'
+            $result.generatedSourceExecuted -ne $false -or $result.executionPlanPrepared -ne $false) {
+            throw 'Readiness admitted execution'
         }
-        Write-Host 'V8_ACTUAL_CANDIDATE_OWNER_READINESS_PASS' -ForegroundColor Green
+        if ($recovery) {
+            if ($result.wrongSuccessorConfirmationRefused -ne $true -or
+                $result.successorPlan.executionEnabled -ne $false -or
+                $result.successorPlan.binding.predecessorAttemptId -cne $cancelled.executionPlan.preflight.attemptId -or
+                @($result.candidates | Where-Object { $_.scenario -ceq 'negative-history-persistence' -and $_.available -eq $true }).Count -ne 1) {
+                throw 'Incomplete successor eligibility or negative candidate changed'
+            }
+            Write-Host 'Exact successor plan (review only; no admission created):' -ForegroundColor Cyan
+            $result.successorPlan | ConvertTo-Json -Depth 20 | Write-Host
+            Write-Host $result.successorReviewConfirmation
+            Write-Host 'V8_ACTUAL_CANDIDATE_SUCCESSOR_READINESS_PASS' -ForegroundColor Green
+        } else {
+            if (@($result.candidates | Where-Object { $_.available -ne $true }).Count -ne 0) { throw 'Readiness consumed an identity' }
+            Write-Host 'V8_ACTUAL_CANDIDATE_OWNER_READINESS_PASS' -ForegroundColor Green
+        }
     } else {
         if (!$prompted -or $result.readinessOnly -ne $false -or $result.actualConsentSupplied -ne $true -or
             $result.generatedSourceExecuted -ne $true -or $result.executionPlanPrepared -ne $true -or
