@@ -222,7 +222,7 @@ internal sealed partial class EfLineageChildInvestigationStore(IDbContextFactory
         IReadOnlyList<IReadOnlyList<FindingOccurrence>> Findings);
 
     private static async Task<Pair?> CapturePairAsync(AppDbContext db, ProjectId project, LineageCoordinationHandoff handoff,
-        CancellationToken cancellation, bool pinnedParent = false)
+        CancellationToken cancellation, bool pinnedParent = false, bool historical = false)
     {
         var entries = await EfLineageChildReviewStore.HistoryAsync(db, project, handoff.ChildSessionId, cancellation);
         if (entries.Count != 2 || entries.Any(e => e.Job.State != JobState.Succeeded))
@@ -246,7 +246,7 @@ internal sealed partial class EfLineageChildInvestigationStore(IDbContextFactory
             var review = await EfLeadReviewStore.FindAsync(db, project, entry.Job.Id, role, cancellation);
             var latest = await EfLeadReviewStore.ForRole(db, project, role).OrderByDescending(r => r.CreatedUtc)
                 .ThenByDescending(r => r.Id).Select(r => r.Id).FirstOrDefaultAsync(cancellation);
-            if (latest != review.Id || review.State != LeadReviewState.Reviewed)
+            if ((!historical && latest != review.Id) || review.State != LeadReviewState.Reviewed)
             {
                 throw new DomainException(ErrorCode.SourceChanged);
             }
