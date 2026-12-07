@@ -63,6 +63,7 @@ public sealed partial class VerificationScopeTests
             File.Move(report + ".tmp", report, overwrite: true);
         }
 
+        var failed = false;
         try
         {
             await SaveAsync();
@@ -128,6 +129,7 @@ public sealed partial class VerificationScopeTests
                 observations.Add(new
                 {
                     criterionId = original.CriterionId,
+                    criterionText = proposal.Preview.Criteria.Single(c => c.CriterionId == original.CriterionId).CriterionText,
                     staticStatus = "ExactSequenceMatch",
                     original.Verdict,
                     original.LeaseId,
@@ -179,6 +181,7 @@ public sealed partial class VerificationScopeTests
             observations.Add(new
             {
                 criterionId = "diagnostic:csv",
+                criterionText = UncoveredCalculatorOutline.Tasks[0].AcceptanceCriteria[0],
                 staticStatus = "UnsupportedOrMissing",
                 csvReceipt.Verdict,
                 csvReceipt.LeaseId,
@@ -258,6 +261,7 @@ public sealed partial class VerificationScopeTests
         }
         catch (Exception error)
         {
+            failed = true;
             facts["failureType"] = error.GetType().FullName;
             if (error is DomainException domain)
             {
@@ -269,7 +273,14 @@ public sealed partial class VerificationScopeTests
         finally
         {
             Environment.SetEnvironmentVariable(BehavioralDriverEvidenceSource.PinsVariable, previous);
-            await SaveAsync();
+            try
+            {
+                await SaveAsync();
+            }
+            catch (Exception error) when (failed)
+            {
+                Console.Error.WriteLine("Qualification report write failed: " + error.GetType().Name);
+            }
         }
     }
 
@@ -344,6 +355,7 @@ public sealed partial class VerificationScopeTests
             observations.Add(new
             {
                 criterionId = "diagnostic:" + ids[i],
+                criterionText = criterion.Text,
                 staticStatus = status,
                 verdict.Verdict,
                 reply.LeaseId,

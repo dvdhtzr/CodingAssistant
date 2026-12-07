@@ -91,6 +91,16 @@ try {
     RunStage 'semantic-evidence-focused' @('test','--project','tests/CodingAssistant.Host.Tests','--no-build','--filter','Semantic_review_preserves_exact_evaluator_and_indexes_each_mapped_case','--output','Detailed','--no-progress','--no-ansi')
     RunStage 'behavioral-review-focused' @('test','--project','tests/CodingAssistant.Host.Tests','--no-build','--filter','Behavioral_review_requires_real_role_receipts_for_exact_evaluator_and_never_authorizes_execution','--output','Detailed','--no-progress','--no-ansi')
     RunStage 'fixed-roster-focused' @('test','--project','tests/CodingAssistant.Host.Tests','--no-build','--filter','Production_roster_ignores_project_selection_and_fails_closed_for_missing_models','--output','Detailed','--no-progress','--no-ansi')
+    foreach ($filter in @(
+        'Versioned_coverage_seal_is_recaptured_at_every_native_transition',
+        'Legacy_favorable_review_cannot_be_sealed_or_supply_versioned_authority',
+        'Advisory_preserves_original_verdicts_and_requires_each_exact_owner_decision'
+    )) {
+        RunStage $filter @('test','--project','tests/CodingAssistant.Host.Tests','--no-build','--filter',$filter,'--output','Detailed','--no-progress','--no-ansi')
+        if (!(Select-String -LiteralPath (Join-Path $out ($filter+'.stdout.txt')) -Pattern ('^\s*passed .*\.'+[regex]::Escape($filter)+'(?:\s*\(|\()') -Quiet)) {
+            throw "Missing explicit coverage test pass: $filter"
+        }
+    }
     RunStage 'backend' @('test','--solution','CodingAssistant.slnx','--no-build','--output','Detailed','--no-progress','--no-ansi')
     RunStage 'ef' @('ef','migrations','has-pending-model-changes','--project','src\CodingAssistant.Infrastructure','--startup-project','src\CodingAssistant.Infrastructure','--no-build')
     $web = Join-Path $v2 'src\CodingAssistant.Web'
