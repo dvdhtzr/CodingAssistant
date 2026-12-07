@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using CodingAssistant.Application.Execution;
 using CodingAssistant.Domain;
@@ -63,6 +64,17 @@ internal sealed class NativeEvaluationBinderRequest
             "CodingAssistant", "qualifications", pins.ReceiptName));
         request.VerifyFiles();
         _ = PilotPreviewIo.Encode(request.Payload);
+        using var document = JsonDocument.Parse(request.Payload);
+        var payload = document.RootElement;
+        if (payload.ValueKind != JsonValueKind.Object || payload.EnumerateObject().Count() != 6 ||
+            !payload.TryGetProperty("operation", out var operation) || operation.ValueKind != JsonValueKind.String ||
+            operation.GetString() != "prepare-admission" ||
+            !payload.TryGetProperty("receiptName", out var receipt) || receipt.ValueKind != JsonValueKind.String ||
+            receipt.GetString() != pins.ReceiptName)
+        {
+            throw new DomainException(ErrorCode.EvaluationBinderProvenanceInvalid);
+        }
+
         return request;
     }
 
