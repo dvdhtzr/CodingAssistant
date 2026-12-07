@@ -141,6 +141,11 @@ internal static class LineageRepairEvidence
                 throw new DomainException(ErrorCode.SourceChanged);
             }
 
+            if (admission.Number > 1)
+            {
+                await LineageContinuationHistory.RequireAsync(db, row, admission, binding, evidence, cancellation);
+            }
+
             var run = await db.EngineeringRuns.SingleOrDefaultAsync(r => r.Id == binding.ChildRunId &&
                 r.ProjectId == row.ProjectId, cancellation) ?? throw new DomainException(ErrorCode.SourceChanged);
             var inheritance = await db.EngineeringSourceInheritance.SingleOrDefaultAsync(i => i.RunId == run.Id, cancellation);
