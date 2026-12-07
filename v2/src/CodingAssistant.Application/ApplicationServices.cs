@@ -81,6 +81,8 @@ public static class ApplicationServices
         services.AddSingleton<RepairRecoveryService>();
         services.AddSingleton<WorkPlanService>();
         services.AddSingleton<IJobHandler, RepairRecheckHandler>();
+        services.AddSingleton<IssueVerificationService>();
+        services.AddSingleton<IJobHandler, IssueVerificationHandler>();
         return services;
     }
 }
