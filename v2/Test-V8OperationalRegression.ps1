@@ -86,6 +86,8 @@ try {
         RunStage $filter @('test','--project','tests/CodingAssistant.Host.Tests','--no-build','--filter',$filter,'--output','Detailed','--no-progress','--no-ansi')
     }
     RunStage 'issue-verification-focused' @('test','--project','tests/CodingAssistant.Host.Tests','--no-build','--filter','Standalone_issue_verification_pins_original_occurrence_and_current_candidate_without_closing_issue','--output','Detailed','--no-progress','--no-ansi')
+    RunStage 'behavioral-transport-focused' @('test','--project','tests/CodingAssistant.Agents.Tests','--no-build','--filter','Behavioral_review_uses_exact_verdict_schema_without_changing_generic_QA','--output','Detailed','--no-progress','--no-ansi')
+    RunStage 'behavioral-verdict-diagnostics' @('test','--project','tests/CodingAssistant.Host.Tests','--no-build','--filter','Behavioral_verdict_diagnostics_do_not_accept_invalid_answers','--output','Detailed','--no-progress','--no-ansi')
     RunStage 'behavioral-review-focused' @('test','--project','tests/CodingAssistant.Host.Tests','--no-build','--filter','Behavioral_review_requires_real_role_receipts_for_exact_evaluator_and_never_authorizes_execution','--output','Detailed','--no-progress','--no-ansi')
     RunStage 'fixed-roster-focused' @('test','--project','tests/CodingAssistant.Host.Tests','--no-build','--filter','Production_roster_ignores_project_selection_and_fails_closed_for_missing_models','--output','Detailed','--no-progress','--no-ansi')
     RunStage 'backend' @('test','--solution','CodingAssistant.slnx','--no-build','--output','Detailed','--no-progress','--no-ansi')
