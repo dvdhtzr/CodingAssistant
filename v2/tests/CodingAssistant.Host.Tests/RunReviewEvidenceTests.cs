@@ -1,6 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using CodingAssistant.Application.Collaboration;
+using CodingAssistant.Application.Jobs;
+using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -10,6 +13,51 @@ namespace CodingAssistant.Host.Tests;
 
 public sealed partial class VerificationScopeTests
 {
+    [Fact]
+    public async Task Completed_ordinary_repair_can_start_exact_new_coordination_but_never_replays_inference()
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        await ApproveCollaborationPolicyAsync(client, project, run, repair: true);
+        var classified = await ClassifiedProposalAsync(project, run, client);
+        var original = host.Chat.EngineerReply;
+        try
+        {
+            host.Chat.EngineerReply = ScopedRepairReply;
+            var admitted = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
+            var cycleId = Field(admitted, "id");
+            var childRun = Field(admitted, "runId");
+            var done = await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycleId), Token)
+                .WaitAsync(TimeSpan.FromSeconds(20), Token);
+            Assert.Equal(JobState.Succeeded, done.State);
+            var calls = host.Chat.EngineerCalls;
+            var preview = await PreviewCollaborationAsync(client, project, childRun);
+            var request = new StartCollaborationRequest(HexId.New(), childRun, preview.BindingSha256, "START " + preview.BindingSha256);
+            var url = RepairUrl(project) + "/" + cycleId + "/resume-collaboration";
+            Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(url, request with { RunId = run }, Token)).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(url, request with { Confirmation = "START incorrect" }, Token)).StatusCode);
+            var response = await client.PostAsJsonAsync(url, request, Token);
+            response.EnsureSuccessStatusCode();
+            var session = (await response.Content.ReadFromJsonAsync<CollaborationView>(Token))!;
+            Assert.Equal(childRun, session.Binding.RunId);
+            Assert.True(session.Current);
+            Assert.False(session.RepairAuthorized);
+            Assert.False(session.ExecutionEnabled);
+            var replay = await client.PostAsJsonAsync(url, request, Token);
+            replay.EnsureSuccessStatusCode();
+            Assert.Equal(session, await replay.Content.ReadFromJsonAsync<CollaborationView>(Token));
+            Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(url, request with { RequestId = HexId.New() }, Token)).StatusCode);
+            Assert.Equal(calls, host.Chat.EngineerCalls);
+            var other = await host.SeedProjectAsync();
+            Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync(
+                RepairUrl(other.Id) + "/" + cycleId + "/resume-collaboration", request, Token)).StatusCode);
+        }
+        finally
+        {
+            host.Chat.EngineerReply = original;
+        }
+    }
+
     [Fact]
     public async Task Atlas_review_overlay_and_repair_progress_are_exact_run_owner_readbacks_not_authority()
     {
