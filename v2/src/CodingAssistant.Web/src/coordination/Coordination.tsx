@@ -22,7 +22,7 @@ export function Coordination() {
   }, []);
   return <main className="workspace">
     <header className="topbar"><a href="/observatory" className="brand">Agent Observatory</a><h1>Repair coordination</h1>
-      <label>Project <select value={project} onChange={e => setProject(e.target.value)}>
+      <label><span id="coordination-project-label">Project</span> <select aria-labelledby="coordination-project-label" value={project} onChange={e => setProject(e.target.value)}>
         <option value="">Select project</option>{projects.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}
       </select></label>
     </header>
