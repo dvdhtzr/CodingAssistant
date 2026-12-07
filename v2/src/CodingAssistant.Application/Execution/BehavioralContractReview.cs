@@ -146,7 +146,7 @@ public sealed partial class BehavioralReviewHandler(IBehavioralReviewStore store
             }
             catch (DomainException error)
             {
-                LogCriterionFailure(job.Id.Value, replies.Count + 1, "Transport", error.Error.Code, null, 0);
+                LogCriterionFailure(job.Id.Value, replies.Count + 1, "Transport", error.Error.Code, "NoAcceptedReply", null, 0);
                 throw;
             }
 
@@ -157,7 +157,7 @@ public sealed partial class BehavioralReviewHandler(IBehavioralReviewStore store
             catch (DomainException error)
             {
                 LogCriterionFailure(job.Id.Value, replies.Count + 1, "VerdictContract", error.Error.Code,
-                    reply.LeaseId, reply.Text.Length);
+                    DescribeRejectedVerdict(reply.Text), reply.LeaseId, reply.Text.Length);
                 throw;
             }
 
@@ -169,6 +169,44 @@ public sealed partial class BehavioralReviewHandler(IBehavioralReviewStore store
         return JobOutcome.Success;
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Behavioral review {JobId} criterion ordinal {Ordinal} rejected at {Stage}: {Code}; lease={LeaseId}; answerChars={AnswerChars}")]
-    private partial void LogCriterionFailure(string jobId, int ordinal, string stage, string code, string? leaseId, int answerChars);
+    // Diagnostic only: do not normalize or accept an invalid answer, and never log its contents.
+    internal static string DescribeRejectedVerdict(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw) || raw.Length > 2048)
+        {
+            return "AnswerSize";
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(raw, new JsonDocumentOptions { MaxDepth = 3 });
+            var value = document.RootElement;
+            if (value.ValueKind != JsonValueKind.Object || value.EnumerateObject().Count() != 2 ||
+                !value.TryGetProperty("verdict", out var verdict) || !value.TryGetProperty("rationale", out var rationale))
+            {
+                return "ObjectFields";
+            }
+
+            if (verdict.ValueKind != JsonValueKind.String ||
+                verdict.GetString() is not ("Addressed" or "NotAddressed" or "UnableToDetermine"))
+            {
+                return "VerdictEnum";
+            }
+
+            if (rationale.ValueKind != JsonValueKind.String || !LineageRecheckProtocol.ValidRationale(rationale.GetString()))
+            {
+                return "RationaleContract";
+            }
+
+            return "OtherContractViolation";
+        }
+        catch (JsonException)
+        {
+            return "InvalidJson";
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Behavioral review {JobId} criterion ordinal {Ordinal} rejected at {Stage}: {Code}; detail={Detail}; lease={LeaseId}; answerChars={AnswerChars}")]
+    private partial void LogCriterionFailure(string jobId, int ordinal, string stage, string code, string detail,
+        string? leaseId, int answerChars);
 }
