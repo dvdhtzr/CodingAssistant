@@ -59,6 +59,35 @@ public sealed class NativeEvaluationReview
         return new NativeEvaluationReview(current, requestId, now);
     }
 
+    // The original identity remains unchanged. The distinct versioned generation
+    // occupies a different unique hash, and infrastructure requires its durable
+    // successor receipt before every transition. No executable authority here.
+    public static NativeEvaluationReview StageSuccessor(NativeEvaluationIdentity current, string generation, DateTimeOffset now)
+    {
+        var review = Stage(current, generation, now);
+        if (!Sha256Hex.IsValid(current.CoverageAuthoritySha256))
+        {
+            throw new DomainException(ErrorCode.BehavioralContractReviewRequired);
+        }
+
+        review.IdentitySha256 = SuccessorIdentityHash(current, generation);
+        return review;
+    }
+
+    public static string SuccessorIdentityHash(NativeEvaluationIdentity identity, string generation) =>
+        CanonicalJson.Hash(new
+        {
+            Version = "native-evaluation-successor-review-v1",
+            Identity = identity,
+            Generation = HexId.Require(generation),
+        }).Value;
+
+    public bool IsSuccessor() => IdentitySha256 == SuccessorIdentityHash(Identity, RequestId);
+
+    public string ReviewConfirmation() => IsSuccessor()
+        ? "REVIEW SUCCESSOR EVALUATION " + IdentitySha256
+        : "REVIEW EVALUATION " + Identity.ReviewSha256;
+
     public bool Matches(NativeEvaluationIdentity? current, string requestId) =>
         Identity == current && RequestId == requestId && StoredIdentityMatches();
 
@@ -70,7 +99,7 @@ public sealed class NativeEvaluationReview
         }
 
         RequireCurrent(current);
-        if (confirmation != "REVIEW EVALUATION " + Identity.ReviewSha256)
+        if (confirmation != ReviewConfirmation())
         {
             throw new DomainException(ErrorCode.EvaluationPlanConfirmationRequired);
         }
@@ -100,7 +129,7 @@ public sealed class NativeEvaluationReview
 
     private bool StoredIdentityMatches() =>
         Identity is not null && Identity.ProjectId == ProjectId.Value && Identity.RunId == RunId &&
-        IdentitySha256 == CanonicalJson.Hash(Identity).Value;
+        (IdentitySha256 == CanonicalJson.Hash(Identity).Value || IsSuccessor());
 
     public void Cancel(DateTimeOffset now)
     {

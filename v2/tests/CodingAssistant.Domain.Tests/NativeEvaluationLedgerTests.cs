@@ -167,6 +167,25 @@ public sealed class NativeEvaluationLedgerTests
             proposal.AuthorizeClosed(review, identity, "AUTHORIZE EVALUATION " + proposal.AuthorizationSha256)).Error);
     }
 
+    [Fact]
+    public void Successor_review_has_distinct_generation_and_requires_new_review_confirmation()
+    {
+        var identity = Identity() with { CoverageAuthoritySha256 = Hash("sealed coverage") };
+        var original = Reviewed(identity);
+        var successor = NativeEvaluationReview.StageSuccessor(identity, Id(8), Now);
+        Assert.Equal(identity, successor.Identity);
+        Assert.NotEqual(original.IdentitySha256, successor.IdentitySha256);
+        Assert.True(successor.IsSuccessor());
+        Assert.False(original.IsSuccessor());
+        Assert.Throws<DomainException>(() => successor.Acknowledge(identity, original.ReviewConfirmation(), Now));
+        successor.Acknowledge(identity, successor.ReviewConfirmation(), Now);
+        var proposal = NativeExecutionProposal.Propose(successor, identity, Id(9), Now);
+        Assert.False(proposal.ExecutionEnabled);
+        Assert.Throws<DomainException>(() => NativeEvaluationReview.StageSuccessor(Identity(), Id(8), Now));
+        Assert.NotEqual(successor.IdentitySha256, NativeEvaluationReview.SuccessorIdentityHash(identity, Id(10)));
+        Assert.Throws<DomainException>(() => NativeExecutionProposal.Propose(successor, identity with { SourceFingerprint = Hash("changed") }, Id(11), Now));
+    }
+
     private static NativeEvaluationIdentity Change(NativeEvaluationIdentity identity, string field) => field switch
     {
         "project" => identity with { ProjectId = Id(10) },
