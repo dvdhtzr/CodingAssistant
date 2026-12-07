@@ -33,6 +33,15 @@ public sealed partial class VerificationScopeTests
             var (session, authority, request) = await PrepareLineageRepairAsync(project, run, client, 3,
                 RepairLeadFinding, approvedPaths: ["index.html", "app.js"]);
             Assert.Equal(2, authority.Approval.InitialConcerns.Count);
+            var adaptive = await client.GetFromJsonAsync<JsonElement>($"/api/projects/{project}/adaptive-work-plan", Token);
+            Assert.Equal(run, Field(adaptive, "runId"));
+            Assert.Equal(session.Binding.PlanSha256, Field(adaptive, "planSha256"));
+            Assert.Equal(0, adaptive.GetProperty("operationalGraph").GetProperty("revision").GetInt32());
+            var planReference = Assert.Single(adaptive.GetProperty("remediationPlans").EnumerateArray());
+            Assert.Equal(request.ProposalId, Field(planReference, "proposalId"));
+            Assert.Equal(JsonValueKind.Object, planReference.GetProperty("remediation").ValueKind);
+            Assert.False(adaptive.GetProperty("approvedPlanChanged").GetBoolean());
+            Assert.False(adaptive.GetProperty("sourceWriteAuthorized").GetBoolean());
             var before = await ReadSourceAsync(project, run);
             var pageTask = before.State.Sources.Single(f => f.Path == "index.html").LastWorkItemId;
             var originalStorage = before.State.Sources.Single(f => f.Path == "app.js");
