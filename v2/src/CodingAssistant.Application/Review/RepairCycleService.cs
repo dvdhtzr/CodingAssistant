@@ -59,6 +59,8 @@ public interface IRepairCycleStore
     Task<RepairCycleAdmission> AdmitDelegatedAsync(ProjectId project, string sessionId, DelegatedRepairRequest request,
         string model, string modelDigest, DateTimeOffset now, CancellationToken cancellation);
 
+    Task<IReadOnlyList<RepairCycleView>> ListAsync(ProjectId project, CancellationToken cancellation);
+
     Task<RepairCycleView?> LatestAsync(ProjectId project, CancellationToken cancellation);
 
     Task<RepairCycleView> GetAsync(ProjectId project, JobId cycle, CancellationToken cancellation);
@@ -145,6 +147,9 @@ public sealed class RepairCycleService(IRepairCycleStore store, EngineeringServi
 
         return await store.GetAsync(project, admission.Cycle, cancellation);
     }
+
+    public Task<IReadOnlyList<RepairCycleView>> ListAsync(ProjectId project, CancellationToken cancellation) =>
+        store.ListAsync(project, cancellation);
 
     public Task<RepairCycleView?> LatestAsync(ProjectId project, CancellationToken cancellation) =>
         store.LatestAsync(project, cancellation);
