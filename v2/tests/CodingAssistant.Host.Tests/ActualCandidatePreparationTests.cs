@@ -364,9 +364,29 @@ public sealed partial class VerificationScopeTests
         // Hash explicit properties rather than recursively serializing this computed property.
         public string PackageSha256 => CanonicalJson.Hash(new
         {
-            Version, Commit, Scenario, ExpectedOutcome, ProjectId, RunId, Model, ModelDigest, QaModel, QaModelDigest,
-            ServerVersion, Specification, Outline, Scope, ArchiveSha256, ArchiveBindingSha256, Provenance, SourceFiles,
-            MappingRequest, Mapping, BinderPins, HistoricalReceiptNames, AdditionalPins,
+            Version,
+            Commit,
+            Scenario,
+            ExpectedOutcome,
+            ProjectId,
+            RunId,
+            Model,
+            ModelDigest,
+            QaModel,
+            QaModelDigest,
+            ServerVersion,
+            Specification,
+            Outline,
+            Scope,
+            ArchiveSha256,
+            ArchiveBindingSha256,
+            Provenance,
+            SourceFiles,
+            MappingRequest,
+            Mapping,
+            BinderPins,
+            HistoricalReceiptNames,
+            AdditionalPins,
         }).Value;
         public bool ExecutionEnabled => false;
         public bool MappingApproved => false;
