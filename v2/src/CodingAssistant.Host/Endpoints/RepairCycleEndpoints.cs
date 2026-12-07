@@ -1,3 +1,4 @@
+using CodingAssistant.Application.Collaboration;
 using CodingAssistant.Application.Review;
 using CodingAssistant.Domain.Primitives;
 
@@ -35,6 +36,10 @@ public static class RepairCycleEndpoints
         api.MapGet(cycles + "/{cycleId}/recheck/{recheckId}", async (string projectId, string recheckId, RepairRecheckService service,
             CancellationToken cancellation) =>
             Results.Ok(await service.GetAsync(ProjectId.Parse(projectId), recheckId, cancellation)));
+
+        api.MapPost(cycles + "/{cycleId}/resume-collaboration", async (string projectId, string cycleId,
+            StartCollaborationRequest request, CollaborationService service, CancellationToken cancellation) =>
+            Results.Ok(await service.AdmitAfterRepairAsync(ProjectId.Parse(projectId), cycleId, request, cancellation)));
 
         api.MapPost(cycles + "/{cycleId}/cancel", async (string projectId, string cycleId, RepairCycleService service,
             CancellationToken cancellation) =>
