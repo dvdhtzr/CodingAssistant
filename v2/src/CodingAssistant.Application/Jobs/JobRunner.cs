@@ -41,10 +41,27 @@ public sealed partial class JobRunner(
     /// <summary>Marks unfinished jobs from a previous process as Interrupted. Call before serving requests.</summary>
     public async Task RecoverAsync(CancellationToken cancellation)
     {
-        var count = await store.InterruptUnfinishedAsync(clock.GetUtcNow(), cancellation);
-        if (count > 0)
+        await _transitions.WaitAsync(cancellation);
+        try
         {
-            LogRecovered(count);
+            var count = await store.InterruptUnfinishedAsync(clock.GetUtcNow(), cancellation);
+            if (count > 0)
+            {
+                LogRecovered(count);
+            }
+
+            // Recovery is authoritative even if a previous worker still has an in-memory job.
+            foreach (var id in _waiters.Keys)
+            {
+                if (await store.FindAsync(id, cancellation) is { State: JobState.Interrupted } interrupted)
+                {
+                    Complete(interrupted);
+                }
+            }
+        }
+        finally
+        {
+            _transitions.Release();
         }
     }
 
@@ -117,6 +134,13 @@ public sealed partial class JobRunner(
         try
         {
             var job = await store.FindAsync(id, cancellation) ?? throw new DomainException(ErrorCode.NotFound);
+            // An interrupted attempt may still be unwinding in this process. Do not let its
+            // stale outcome race with an explicitly resumed attempt of the same job.
+            if (_running.ContainsKey(id))
+            {
+                throw new DomainException(ErrorCode.InvalidState);
+            }
+
             job.Resume(clock.GetUtcNow());
             await PersistAsync(job);
         }
@@ -133,7 +157,7 @@ public sealed partial class JobRunner(
         // Register before reading, so a completion between the read and the wait is not missed.
         var waiter = _waiters.GetOrAdd(id, _ => new(TaskCreationOptions.RunContinuationsAsynchronously));
         var current = await store.FindAsync(id, cancellation) ?? throw new DomainException(ErrorCode.NotFound);
-        if (current.IsTerminal)
+        if (current.IsTerminal || current.State == JobState.Interrupted)
         {
             Complete(current);
         }
@@ -195,7 +219,11 @@ public sealed partial class JobRunner(
             job.Fail(ErrorCode.InternalError, retryable: false, clock.GetUtcNow());
         }
 
-        await TransitionAsync(() => _running.TryRemove(id, out _), job);
+        if (!await PublishOutcomeAsync(job))
+        {
+            return; // Recovery or another durable stop superseded this worker. No retry or successor.
+        }
+
         if (job.State == JobState.Queued)
         {
             await _queue.Writer.WriteAsync(job.Id, CancellationToken.None); // Retry.
@@ -243,12 +271,10 @@ public sealed partial class JobRunner(
             return;
         }
 
-        await TransitionAsync(() =>
+        if (!await TryStartAsync(job, cancellation))
         {
-            cancellation.ThrowIfCancellationRequested();
-            job.Admit(clock.GetUtcNow());
-            job.Start(clock.GetUtcNow());
-        }, job);
+            return;
+        }
 
         var outcome = await handler.RunAsync(Context(job), cancellation);
         if (outcome.Error is null)
@@ -261,13 +287,57 @@ public sealed partial class JobRunner(
         }
     }
 
-    private async Task TransitionAsync(Action change, Job job)
+    private async Task<bool> TryStartAsync(Job job, CancellationToken cancellation)
     {
         await _transitions.WaitAsync(CancellationToken.None);
         try
         {
-            change();
+            var current = await store.FindAsync(job.Id, CancellationToken.None);
+            if (current is not { State: JobState.Queued } || current.Attempt != job.Attempt)
+            {
+                return false;
+            }
+
+            cancellation.ThrowIfCancellationRequested();
+            job.Admit(clock.GetUtcNow());
+            job.Start(clock.GetUtcNow());
             await PersistAsync(job);
+            return true;
+        }
+        finally
+        {
+            _transitions.Release();
+        }
+    }
+
+    private async Task<bool> PublishOutcomeAsync(Job job)
+    {
+        await _transitions.WaitAsync(CancellationToken.None);
+        try
+        {
+            _running.TryRemove(job.Id, out _);
+            var current = await store.FindAsync(job.Id, CancellationToken.None);
+            if (current is null)
+            {
+                return false;
+            }
+
+            if (current.IsTerminal || current.State == JobState.Interrupted)
+            {
+                Complete(current);
+                return false;
+            }
+
+            // The claim/start/outcome transitions and recovery share this lock. Never publish
+            // a result over a stopped attempt or a different durable attempt.
+            if (current.Attempt != job.Attempt ||
+                current.State is not (JobState.Queued or JobState.Running))
+            {
+                return false;
+            }
+
+            await PersistAsync(job);
+            return true;
         }
         finally
         {
@@ -280,7 +350,7 @@ public sealed partial class JobRunner(
     {
         await store.SaveAsync(job, Activity(job), CancellationToken.None);
         await NotifyAsync(job);
-        if (job.IsTerminal)
+        if (job.IsTerminal || job.State == JobState.Interrupted)
         {
             Complete(job);
         }
