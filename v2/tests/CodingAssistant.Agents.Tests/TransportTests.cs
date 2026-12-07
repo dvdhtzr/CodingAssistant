@@ -23,6 +23,14 @@ public sealed class OllamaResponseTests
     }
 
     [Fact]
+    public void Truncated_behavioral_verdict_is_rejected_even_if_json_is_complete()
+    {
+        const string json = """{"verdict":"Addressed","rationale":"The assertion covers the exact criterion."}""";
+        Assert.Equal(ErrorCode.ModelOutputTruncated, Assert.Throws<DomainException>(() =>
+            OllamaResponse.ReadAssistantContent(Payload(json, "length"), AgentPurpose.BehavioralContractReview)).Error);
+    }
+
+    [Fact]
     public void Thinking_without_an_answer_is_reported_as_thinking_only()
     {
         var error = Assert.Throws<DomainException>(() =>
