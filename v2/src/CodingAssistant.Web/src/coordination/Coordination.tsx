@@ -50,7 +50,7 @@ function AuthorizationWorkspace({ project }: { project: string }) {
   useEffect(() => {
     const abort = new AbortController();
     setLoaded(false);
-    setSession(null); setProposal(null); setExisting([]); setDelivery(null); setPaths([]);
+    setSession(null); setProposal(null); setExisting([]); setDelivery(null); setPaths([]); setBudget(1); setAdditional(false);
     setPrepared(null); setConfirmation('');
     Promise.all([
       getJson<{ session: Session | null }>(root + '/collaboration/latest', abort.signal),
