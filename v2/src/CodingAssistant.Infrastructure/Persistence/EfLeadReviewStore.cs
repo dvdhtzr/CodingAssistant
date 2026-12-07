@@ -224,6 +224,11 @@ internal sealed class EfLeadReviewStore(IDbContextFactory<AppDbContext> contexts
 
         if (persisted.LineageOrigin is { } lineage)
         {
+            if (job.Attempt != 1 || job.MaxAttempts != 1)
+            {
+                throw new DomainException(ErrorCode.InvalidState);
+            }
+
             await EfLineageChildReviewStore.RequireAsync(context, lineage, cancellation);
         }
 
