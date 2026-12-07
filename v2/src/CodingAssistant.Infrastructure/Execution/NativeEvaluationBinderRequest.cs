@@ -33,6 +33,24 @@ internal sealed class NativeEvaluationBinderRequest
     internal string DockerSha256 => _pins.DockerSha256;
     internal string Script => Path.Combine(_pins.RepositoryRoot, BridgePath);
     internal string Payload => Input.Payload;
+    internal string ReceiptName => _pins.ReceiptName;
+
+    // Derive the pilot inspection from the immutable binder pin snapshot. No second root,
+    // executable, module closure or trusted fixture selection may be substituted.
+    internal PilotInspectorBinding PreparePilotInspector(string inspectorSha256, string bridgeSha256,
+        IReadOnlyList<string> receiptNames)
+    {
+        VerifyFiles();
+        var prepared = PilotInspectorBinding.Prepare(new PilotInspectorPins(_pins.RepositoryRoot,
+            NodeExecutable, NodeSha256, DockerExecutable, DockerSha256, inspectorSha256, bridgeSha256,
+            _pins.ModulePins), receiptNames);
+        if (prepared.ReceiptNames.Contains(ReceiptName, StringComparer.Ordinal))
+        {
+            throw new DomainException(ErrorCode.PilotReceiptSelectionInvalid);
+        }
+
+        return prepared;
+    }
 
     internal static NativeEvaluationBinderRequest Prepare(NativeEvaluationBinderPins pins, NativeEvaluationPlanningInput input) =>
         PrepareCore(pins, input, inspection: false);

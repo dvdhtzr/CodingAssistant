@@ -16,15 +16,17 @@ internal sealed class NativeEvaluationPlanningSession : IDisposable
 {
     private readonly NativeOwnerLease _lease;
     private readonly EfNativeEvaluationLedger _ledger;
+    private readonly NativeEvaluationBinderRequest _request;
     private readonly ProjectId _project;
     private readonly string _runId;
     private readonly string _behavioralReviewId;
 
     private NativeEvaluationPlanningSession(NativeOwnerLease lease, EfNativeEvaluationLedger ledger,
-        NativeEvaluationIdentity identity)
+        NativeEvaluationIdentity identity, NativeEvaluationBinderRequest request)
     {
         _lease = lease;
         _ledger = ledger;
+        _request = request;
         Identity = identity;
         _project = new ProjectId(identity.ProjectId);
         _runId = identity.RunId;
@@ -103,7 +105,7 @@ internal sealed class NativeEvaluationPlanningSession : IDisposable
             }
 
             var ledger = new EfNativeEvaluationLedger(contexts, reader, inspector, clock);
-            return new(lease, ledger, identity);
+            return new(lease, ledger, identity, request);
         }
         catch
         {
@@ -126,6 +128,48 @@ internal sealed class NativeEvaluationPlanningSession : IDisposable
 
     internal Task AuthorizeClosedAsync(string proposalId, string confirmation, CancellationToken cancellation) =>
         _ledger.AuthorizeClosedAsync(_project, proposalId, confirmation, cancellation);
+
+    // Preparation is read-only with respect to Docker and the generated artifact. The only
+    // durable writes are the existing prepared admission and single-use attempt reservation.
+    // Keep the planning session's exclusive owner lease; never reacquire it recursively.
+    internal async Task<NativePilotAdmission> PrepareAdmissionAsync(string proposalId, string requestId, string attemptId,
+        string inspectorSha256, string bridgeSha256, IReadOnlyList<string> receiptNames, CancellationToken cancellation)
+    {
+        _ = HexId.Require(requestId);
+        var reader = await CaptureAdmissionEvidenceAsync(proposalId, attemptId, inspectorSha256, bridgeSha256,
+            receiptNames, cancellation);
+        return await _ledger.PrepareAdmissionAsync(_project, proposalId, requestId, attemptId, reader, cancellation);
+    }
+
+    internal async Task AuthorizeAdmissionClosedAsync(string proposalId, string admissionId, string attemptId,
+        string? confirmation, string inspectorSha256, string bridgeSha256, IReadOnlyList<string> receiptNames,
+        CancellationToken cancellation)
+    {
+        _ = HexId.Require(admissionId);
+        var reader = await CaptureAdmissionEvidenceAsync(proposalId, attemptId, inspectorSha256, bridgeSha256,
+            receiptNames, cancellation);
+        await _ledger.AuthorizeAdmissionClosedAsync(_project, admissionId, confirmation, reader, cancellation);
+    }
+
+    internal async Task RevokeProposalAsync(string proposalId, CancellationToken cancellation)
+    {
+        await _ledger.RequireNativeOwnerLeaseAsync(_lease, cancellation);
+        await _ledger.RevokeProposalAsync(_project, proposalId, cancellation);
+    }
+
+    private async Task<INativePilotEvidenceReader> CaptureAdmissionEvidenceAsync(string proposalId, string attemptId,
+        string inspectorSha256, string bridgeSha256, IReadOnlyList<string> receiptNames, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        _ = HexId.Require(proposalId);
+        _ = HexId.Require(attemptId);
+        await _ledger.RequireNativeOwnerLeaseAsync(_lease, cancellation);
+        var pins = _request.PreparePilotInspector(inspectorSha256, bridgeSha256, receiptNames);
+        var reader = await PilotNativePreviewCoordinator.CapturePreparedEvidenceAsync(_ledger, _lease, _project,
+            proposalId, attemptId, pins, _request.ReceiptName, cancellation);
+        _request.VerifyFiles();
+        return reader;
+    }
 
     public void Dispose() => _lease.Dispose();
 
