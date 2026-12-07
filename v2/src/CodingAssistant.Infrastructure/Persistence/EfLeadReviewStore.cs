@@ -295,7 +295,14 @@ internal sealed class EfLeadReviewStore(IDbContextFactory<AppDbContext> contexts
             var persisted = DelegatedReviewEvidence.ReadReviewBinding(job, role);
             if (persisted.LineageOrigin is { } lineage)
             {
-                await EfLineageChildReviewStore.RequireAsync(context, lineage, cancellation);
+                if (pinnedParent)
+                {
+                    await EfLineageChildReviewStore.RequireHistoricalAsync(context, lineage, cancellation);
+                }
+                else
+                {
+                    await EfLineageChildReviewStore.RequireAsync(context, lineage, cancellation);
+                }
             }
 
             var current = review.Matches(Binding(source, review.Model, review.ModelDigest) with
