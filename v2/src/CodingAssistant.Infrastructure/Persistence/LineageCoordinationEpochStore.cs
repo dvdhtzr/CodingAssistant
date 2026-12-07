@@ -143,7 +143,8 @@ internal static class LineageCoordinationEpochStore
             var row = rows[i];
             var receipt = row.Receipt();
             if (row.ProjectId != authority.ProjectId || row.AuthorizationId != authority.Id || row.Admission != i + 1 ||
-                receipt.PreviousSessionId != previousId)
+                receipt.PreviousSessionId != previousId || authority.Admissions()[i].SessionId != previousId ||
+                (i + 1 < cycles.Count && authority.Admissions()[i + 1].SessionId != receipt.ChildSessionId))
             {
                 throw new DomainException(ErrorCode.SourceChanged);
             }
@@ -172,9 +173,18 @@ internal static class LineageCoordinationEpochStore
         string? previousSessionId, DateTimeOffset now, CancellationToken cancellation)
     {
         var epochs = db.LineageCoordinationEpochs.Where(e => e.ProjectId == project);
-        epochs = authorityId is not null
-            ? epochs.Where(e => e.AuthorizationId == authorityId)
-            : epochs.Where(e => e.PreviousSessionId == previousSessionId);
+        if (authorityId is null)
+        {
+            authorityId = await epochs.Where(e => e.PreviousSessionId == previousSessionId || e.ChildSessionId == previousSessionId)
+                .Select(e => e.AuthorizationId).FirstOrDefaultAsync(cancellation);
+        }
+
+        if (authorityId is null)
+        {
+            return;
+        }
+
+        epochs = epochs.Where(e => e.AuthorizationId == authorityId);
         var children = await epochs.Select(e => e.ChildSessionId).ToListAsync(cancellation);
         foreach (var childId in children)
         {
