@@ -54,6 +54,13 @@ internal sealed partial class EfRepairCycleStore
             throw new DomainException(ErrorCode.SourceChanged);
         }
 
+        var childEpoch = await db.LineageCoordinationEpochs.AnyAsync(e => e.ProjectId == binding.Source.ProjectId &&
+            e.ChildSessionId == session.Id && e.AuthorizationId == binding.GrantId, cancellation);
+        if (childEpoch != (decision.Continuation is not null))
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+
         if (decision.Continuation is { } intent)
         {
             if (intent.AuthorizationId != binding.GrantId || intent.SessionId != session.Id ||
