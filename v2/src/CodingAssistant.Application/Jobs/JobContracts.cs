@@ -55,7 +55,7 @@ public interface IJobQueue
     /// <summary>Requeues an interrupted job. Only for an explicit owner action; never automatic.</summary>
     Task ResumeAsync(JobId id, CancellationToken cancellation);
 
-    /// <summary>Completes when the job reaches a terminal state. No polling.</summary>
+    /// <summary>Completes when the current attempt reaches a terminal or interrupted state. No polling.</summary>
     Task<Job> WaitAsync(JobId id, CancellationToken cancellation);
 }
 
