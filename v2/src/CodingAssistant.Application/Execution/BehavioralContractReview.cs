@@ -16,7 +16,7 @@ public sealed record BehavioralReviewRequest(string? RunId, string? SourceSha256
     IReadOnlyList<BehavioralMapping>? Mappings);
 public sealed record BehavioralCriterion(string Id, string Text, IReadOnlyList<string> Cases);
 public sealed record BehavioralContractInput(string InputSha256, string ContractSha256, string EvaluatorSha256,
-    IReadOnlyList<BehavioralCriterion> Criteria, string EvaluatorSource);
+    IReadOnlyList<BehavioralCriterion> Criteria, string EvaluatorSource, JsonElement Contract);
 public sealed record BehavioralReviewBinding(BehavioralReviewRequest Request, string InputSha256, string ContractSha256,
     string EvaluatorSha256, string Model, string ModelDigest);
 public sealed record BehavioralReviewWork(BehavioralReviewBinding Binding, BehavioralContractInput Input);
@@ -35,6 +35,9 @@ public interface IBehavioralContractInspector
     BehavioralContractInput Capture(VerificationSource source, BehavioralReviewRequest request);
 }
 
+public sealed record ReviewedBehavioralContract(string ReviewId, string ProjectId, string RunId, string ContractSha256,
+    string EvaluatorSha256, JsonElement Contract);
+
 public interface IBehavioralReviewStore
 {
     Task<(JobId Id, bool Created)> AdmitAsync(ProjectId project, BehavioralReviewRequest request, string model, string digest,
@@ -44,6 +47,8 @@ public interface IBehavioralReviewStore
         CancellationToken cancellation);
     Task<BehavioralReviewView> GetAsync(ProjectId project, JobId id, CancellationToken cancellation);
     Task RevokeAsync(ProjectId project, JobId id, string? confirmation, CancellationToken cancellation);
+    Task<ReviewedBehavioralContract> RequireReviewedContractAsync(ProjectId project, string runId, JobId id,
+        CancellationToken cancellation);
 }
 
 public sealed class BehavioralReviewService(IBehavioralReviewStore store, ModelDefaults defaults, IModelCatalog catalog, JobRunner jobs)
