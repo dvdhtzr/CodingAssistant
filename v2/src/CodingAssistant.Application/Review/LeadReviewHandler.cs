@@ -50,7 +50,8 @@ public sealed class LeadReviewHandler(SourceReviewJobRunner runner, ILeadSourceR
         (role == AgentRole.QaEngineer ? "qa-review:" : "lead-review:") + id.Value + ":" + Sha256Hex.Of(path).Value;
 }
 
-public sealed class QaReviewHandler(SourceReviewJobRunner runner, IQaSourceReviewer reviewer, ILeadReviewStore store) : IJobHandler
+public sealed class QaReviewHandler(SourceReviewJobRunner runner, IQaSourceReviewer reviewer, ILeadReviewStore store,
+    Lazy<LineageChildInvestigationService> investigation) : IJobHandler
 {
     public string Kind => QaReviewService.JobKind;
 
@@ -58,6 +59,14 @@ public sealed class QaReviewHandler(SourceReviewJobRunner runner, IQaSourceRevie
         runner.RunAsync<QaReviewCandidate>(job, AgentRole.QaEngineer,
             async (request, status, token) => new QaReviewCandidate(request.File.Path, request.File.Sha256,
                 await reviewer.ReviewAsync(new QaReviewRequest(request, status), token)), store.CompleteQaAsync, cancellation);
+
+    public async Task AfterSucceededAsync(JobContext job, CancellationToken cancellation)
+    {
+        if (job.Payload<LeadReviewBinding>().LineageOrigin is not null && job.ProjectId is { } project)
+        {
+            await investigation.Value.AdvanceAsync(project, job.Id, cancellation);
+        }
+    }
 }
 
 /// <summary>Shared exact-source workflow; each role supplies its own assessment and completion contract.</summary>
