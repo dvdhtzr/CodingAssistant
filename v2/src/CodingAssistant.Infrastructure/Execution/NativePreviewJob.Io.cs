@@ -42,7 +42,7 @@ internal sealed partial class NativePreviewJob
         }
     }
 
-    // Only the three closed host-operation factories can create an invocation. No arbitrary command/flags
+    // Only the closed host-operation factories can create an invocation. No arbitrary command/flags
     // or generic process execution API is exposed even to the other infrastructure modules.
     private sealed record HostInvocation(string NodeExecutable, string Script, string Payload,
         string Environment, Action VerifyFiles, int ResponseLimit, TimeSpan Deadline, string? JobName = null);
