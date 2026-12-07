@@ -28,7 +28,7 @@ public sealed partial class VerificationScopeTests(TestHost host) : IClassFixtur
     private static string Field(JsonElement value, string name) => value.GetProperty(name).GetString()!;
 
     private async Task<(ProjectId Project, string Run, string Lease)> SeedAsync(bool proven = true, string html = "<!doctype html><html><body><h1>Notes</h1></body></html>",
-        IReadOnlyList<EngineeringFileChange>? extraFiles = null)
+        IReadOnlyList<EngineeringFileChange>? extraFiles = null, bool separateAssignments = false)
     {
         var project = await host.SeedProjectAsync();
         var now = DateTimeOffset.UtcNow;
@@ -71,8 +71,8 @@ public sealed partial class VerificationScopeTests(TestHost host) : IClassFixtur
             {
                 state.StartTask(item.Id, now);
                 state.CompleteTask(item.Id, new EngineeringChangeSet("Save exact fixture source.",
-                    [new EngineeringFileChange("index.html", "Browser entry",
-                        html), .. additions], []), now, proven ? response : null);
+                    separateAssignments && ordinal > 0 ? additions :
+                        [new EngineeringFileChange("index.html", "Browser entry", html), .. additions], []), now, proven ? response : null);
                 return (true, (AtlasLedgerEntry?)null);
             }, Token);
         }
