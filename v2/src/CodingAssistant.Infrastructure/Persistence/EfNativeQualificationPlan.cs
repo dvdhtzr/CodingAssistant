@@ -30,6 +30,24 @@ public sealed partial class EfNativeEvaluationLedger
         await using var context = await AdmissionContexts.CreateDbContextAsync(cancellation);
         lease.RequireFor(context);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+        var captured = await CaptureQualificationPlanAsync(context, lease, project, proposalId, admissionId,
+            expectedOutcome, pins, pilotEvidence, cancellation);
+        await transaction.CommitAsync(cancellation);
+        return captured.Plan;
+    }
+
+    private async Task<(NativeQualificationPlan Plan, NativeDispatchObligation Recovery)> CaptureQualificationPlanAsync(
+        AppDbContext context, NativeOwnerLease lease, ProjectId project, string proposalId, string admissionId,
+        NativeQualificationExpectedOutcome expectedOutcome, NativeQualificationPins pins,
+        INativePilotEvidenceReader pilotEvidence, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        lease.RequireFor(context);
+        if (context.Database.CurrentTransaction is null || !Enum.IsDefined(expectedOutcome))
+        {
+            throw new DomainException(ErrorCode.InvalidInput);
+        }
+
         pins.VerifyFiles();
         var (proposal, review) = await FindProposalAsync(context, project, proposalId, cancellation);
         var admission = await context.NativePilotAdmissions.SingleOrDefaultAsync(a => a.Id == admissionId &&
@@ -83,7 +101,6 @@ public sealed partial class EfNativeEvaluationLedger
         pins.VerifyFiles();
         lease.RequireFor(context);
         cancellation.ThrowIfCancellationRequested();
-        await transaction.CommitAsync(cancellation);
-        return plan;
+        return (plan, recovery);
     }
 }

@@ -20,7 +20,8 @@ public sealed partial class VerificationScopeTests
     public async Task Actual_pinned_native_admission_reuses_coverage_session_lease_and_remains_closed()
     {
         if (Environment.GetEnvironmentVariable("CA_V8_NATIVE_ADMISSION_QUALIFICATION") != "1" &&
-            Environment.GetEnvironmentVariable("CA_V8_QUALIFICATION_PREFLIGHT") != "1")
+            Environment.GetEnvironmentVariable("CA_V8_QUALIFICATION_PREFLIGHT") != "1" &&
+            Environment.GetEnvironmentVariable("CA_V8_QUALIFICATION_CLAIM") != "1")
         {
             Assert.Skip("Explicit Windows metadata-only native admission qualification.");
             return;
@@ -123,7 +124,8 @@ public sealed partial class VerificationScopeTests
                 admission.Id, attempt, "AUTHORIZE PILOT " + admission.ConsentSha256, inspectorHash, bridgeHash, receipts, Token));
             Assert.Equal(ErrorCode.EvaluationRuntimeUnqualified, blocked.Error);
             facts["closedAuthorization"] = blocked.Error.Code;
-            var preflight = Environment.GetEnvironmentVariable("CA_V8_QUALIFICATION_PREFLIGHT") == "1";
+            var claim = Environment.GetEnvironmentVariable("CA_V8_QUALIFICATION_CLAIM") == "1";
+            var preflight = Environment.GetEnvironmentVariable("CA_V8_QUALIFICATION_PREFLIGHT") == "1" || claim;
             NativeQualificationPlan? qualificationPlan = null;
             IReadOnlyDictionary<string, string>? qualificationCleanupPins = null;
             if (preflight)
@@ -163,6 +165,62 @@ public sealed partial class VerificationScopeTests
                 facts["confirmationStillClosed"] = true;
                 facts["classification"] = "OWNER_LOCAL_QUALIFICATION_PREFLIGHT_NO_LAUNCH";
                 await SaveAsync();
+            }
+
+            if (claim && qualificationPlan is not null && qualificationCleanupPins is not null)
+            {
+                facts["stage"] = "DurableClaimRehearsal";
+                await SaveAsync();
+                var preview = new NativeQualificationClaimPreview(qualificationPlan);
+                await Assert.ThrowsAsync<DomainException>(() => session.RehearseQualificationClaimAsync(preview,
+                    qualificationPlan.Confirmation, inspectorHash, bridgeHash, receipts, qualificationCleanupPins, Token));
+                var altered = new NativeQualificationClaimPreview(qualificationPlan with
+                {
+                    ExpectedOutcome = NativeQualificationExpectedOutcome.TestsFailed,
+                });
+                await Assert.ThrowsAsync<DomainException>(() => session.RehearseQualificationClaimAsync(altered,
+                    preview.Confirmation, inspectorHash, bridgeHash, receipts, qualificationCleanupPins, Token));
+                await using (var before = await contexts.CreateDbContextAsync(Token))
+                {
+                    Assert.Empty(await before.NativeDispatchObligations.ToListAsync(Token));
+                    Assert.False((await before.NativePilotAttempts.SingleAsync(a => a.AttemptId == attempt, Token)).CleanupPending);
+                    Assert.False(await before.ActivityEvents.AnyAsync(e => e.ReferenceType == "NativeQualificationClaimRehearsal", Token));
+                }
+
+                // This database is disposable and no bridge is launched. The rehearsal consumes
+                // its attempt and intentionally does not manufacture a cleanup receipt.
+                var receipt = await session.RehearseQualificationClaimAsync(preview, preview.Confirmation,
+                    inspectorHash, bridgeHash, receipts, qualificationCleanupPins, Token);
+                Assert.Equal(preview.ClaimSha256, receipt.ClaimSha256);
+                Assert.Equal(qualificationPlan.RecoveryIdentitySha256, receipt.RecoveryIdentitySha256);
+                Assert.False(receipt.ExecutionEnabled);
+                await session.VerifyQualificationClaimReceiptAsync(preview, receipt, inspectorHash, bridgeHash, receipts,
+                    qualificationCleanupPins, Token);
+                await Assert.ThrowsAsync<DomainException>(() => session.RehearseQualificationClaimAsync(preview,
+                    preview.Confirmation, inspectorHash, bridgeHash, receipts, qualificationCleanupPins, Token));
+                await Assert.ThrowsAsync<DomainException>(() => session.VerifyQualificationClaimReceiptAsync(preview,
+                    receipt with { ClaimSha256 = new string('0', 64) }, inspectorHash, bridgeHash, receipts,
+                    qualificationCleanupPins, Token));
+                await session.RevokeProposalAsync(proposal.Id, Token);
+                await Assert.ThrowsAsync<DomainException>(() => session.VerifyQualificationClaimReceiptAsync(preview,
+                    receipt, inspectorHash, bridgeHash, receipts, qualificationCleanupPins, Token));
+                await using var after = await contexts.CreateDbContextAsync(Token);
+                var durable = Assert.Single(await after.NativeDispatchObligations.ToListAsync(Token));
+                Assert.Equal(qualificationPlan.RecoveryIdentitySha256, durable.IdentitySha256);
+                Assert.Equal(NativeDispatchObligationState.Interrupted, durable.State);
+                Assert.True((await after.NativePilotAttempts.SingleAsync(a => a.AttemptId == attempt, Token)).CleanupPending);
+                Assert.Empty(await after.NativeCleanupReceipts.ToListAsync(Token));
+                Assert.Equal(1, await after.ActivityEvents.CountAsync(e => e.ReferenceType == "NativeQualificationClaimRehearsal", Token));
+                facts["classification"] = "DISPOSABLE_QUALIFICATION_CLAIM_REHEARSAL_NO_LAUNCH";
+                facts["claimReceipt"] = receipt;
+                facts["replayBlocked"] = true;
+                facts["revokedClaimBlocked"] = true;
+                facts["cleanupDebtRetained"] = true;
+                facts["generatedSourceExecuted"] = false;
+                facts["dispatchObligationCount"] = 1;
+                facts["stage"] = "Complete";
+                facts["passed"] = true;
+                return;
             }
 
             facts["stage"] = "Revocation";

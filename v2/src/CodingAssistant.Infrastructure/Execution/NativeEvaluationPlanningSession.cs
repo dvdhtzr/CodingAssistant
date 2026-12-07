@@ -177,6 +177,30 @@ internal sealed class NativeEvaluationPlanningSession : IDisposable
         throw new DomainException(ErrorCode.EvaluationExecutionAdapterNotQualified);
     }
 
+    // Only the disposable qualification test calls this rehearsal seam. It consumes an
+    // attempt and deliberately leaves cleanup debt in that disposable database; no launch.
+    internal async Task<NativeQualificationClaimReceipt> RehearseQualificationClaimAsync(NativeQualificationClaimPreview preview,
+        string? confirmation, string inspectorSha256, string bridgeSha256, IReadOnlyList<string> receiptNames,
+        IReadOnlyDictionary<string, string> cleanupPins, CancellationToken cancellation)
+    {
+        await _ledger.RequireNativeOwnerLeaseAsync(_lease, cancellation);
+        var pilot = _request.PreparePilotInspector(inspectorSha256, bridgeSha256, receiptNames);
+        var pins = new NativeQualificationPins(_request, pilot, _request.PrepareQualificationCleanupPins(cleanupPins));
+        var reader = await PilotNativePreviewCoordinator.CapturePreparedEvidenceAsync(_ledger, _lease, _project,
+            preview.Plan.ProposalId, preview.Plan.AttemptId, pilot, _request.ReceiptName, cancellation);
+        return await _ledger.RehearseQualificationClaimAsync(_lease, _project, preview, confirmation, pins, reader, cancellation);
+    }
+
+    internal async Task VerifyQualificationClaimReceiptAsync(NativeQualificationClaimPreview preview,
+        NativeQualificationClaimReceipt receipt, string inspectorSha256, string bridgeSha256,
+        IReadOnlyList<string> receiptNames, IReadOnlyDictionary<string, string> cleanupPins, CancellationToken cancellation)
+    {
+        await _ledger.RequireNativeOwnerLeaseAsync(_lease, cancellation);
+        var pilot = _request.PreparePilotInspector(inspectorSha256, bridgeSha256, receiptNames);
+        var pins = new NativeQualificationPins(_request, pilot, _request.PrepareQualificationCleanupPins(cleanupPins));
+        await _ledger.VerifyQualificationClaimReceiptAsync(_lease, preview, receipt, pins, cancellation);
+    }
+
     internal async Task RevokeProposalAsync(string proposalId, CancellationToken cancellation)
     {
         await _ledger.RequireNativeOwnerLeaseAsync(_lease, cancellation);
