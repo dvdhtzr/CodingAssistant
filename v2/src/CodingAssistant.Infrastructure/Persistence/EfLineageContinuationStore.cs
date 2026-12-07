@@ -99,7 +99,7 @@ internal sealed class EfLineageContinuationStore(IDbContextFactory<AppDbContext>
         var intent = await CaptureAsync(db, session, cancellation);
         if (intent is null)
         {
-            return new("Escalated", "SingleExactProposalAndAssignmentRequired", null, null);
+            return new("Escalated", "OutstandingConcernsOrScopeCannotBeReconciled", null, null);
         }
 
         var rows = await db.Jobs.Where(j => j.ProjectId == session.ProjectId &&
