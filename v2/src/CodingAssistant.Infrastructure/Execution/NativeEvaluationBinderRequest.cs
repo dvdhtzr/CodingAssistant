@@ -34,7 +34,21 @@ internal sealed class NativeEvaluationBinderRequest
     internal string Script => Path.Combine(_pins.RepositoryRoot, BridgePath);
     internal string Payload => Input.Payload;
 
-    internal static NativeEvaluationBinderRequest Prepare(NativeEvaluationBinderPins pins, NativeEvaluationPlanningInput input)
+    internal static NativeEvaluationBinderRequest Prepare(NativeEvaluationBinderPins pins, NativeEvaluationPlanningInput input) =>
+        PrepareCore(pins, input, inspection: false);
+
+    internal static NativeEvaluationBinderRequest PrepareInspection(NativeEvaluationBinderPins pins)
+    {
+        var payload = JsonSerializer.Serialize(new
+        {
+            operation = "inspect-receipt",
+            receiptName = pins.ReceiptName,
+        });
+        return PrepareCore(pins, new NativeEvaluationPlanningInput(Sha256Hex.Of(payload).Value, payload), inspection: true);
+    }
+
+    private static NativeEvaluationBinderRequest PrepareCore(NativeEvaluationBinderPins pins,
+        NativeEvaluationPlanningInput input, bool inspection)
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -66,9 +80,9 @@ internal sealed class NativeEvaluationBinderRequest
         _ = PilotPreviewIo.Encode(request.Payload);
         using var document = JsonDocument.Parse(request.Payload);
         var payload = document.RootElement;
-        if (payload.ValueKind != JsonValueKind.Object || payload.EnumerateObject().Count() != 6 ||
+        if (payload.ValueKind != JsonValueKind.Object || payload.EnumerateObject().Count() != (inspection ? 2 : 6) ||
             !payload.TryGetProperty("operation", out var operation) || operation.ValueKind != JsonValueKind.String ||
-            operation.GetString() != "prepare-admission" ||
+            operation.GetString() != (inspection ? "inspect-receipt" : "prepare-admission") ||
             !payload.TryGetProperty("receiptName", out var receipt) || receipt.ValueKind != JsonValueKind.String ||
             receipt.GetString() != pins.ReceiptName)
         {
