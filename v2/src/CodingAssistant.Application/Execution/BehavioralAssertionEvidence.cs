@@ -102,9 +102,17 @@ public sealed class BehavioralCoveragePreviewService(IEngineeringVerificationRea
 
         var hash = CanonicalJson.Hash(new
         {
-            project = project.Value, run, sourceHash, lineage, source.State.Run.PlanSha256,
-            source.State.Run.SpecificationSha256, source.State.Run.ArchitectureSha256, input.InputSha256, input.ContractSha256,
-            projection = projection.ProjectionSha256, criteria = matches,
+            project = project.Value,
+            run,
+            sourceHash,
+            lineage,
+            source.State.Run.PlanSha256,
+            source.State.Run.SpecificationSha256,
+            source.State.Run.ArchitectureSha256,
+            input.InputSha256,
+            input.ContractSha256,
+            projection = projection.ProjectionSha256,
+            criteria = matches,
         }).Value;
         return new(project.Value, run, sourceHash, lineage, source.State.Run.PlanSha256, source.State.Run.SpecificationSha256,
             source.State.Run.ArchitectureSha256, input.InputSha256, input.ContractSha256, projection, matches, hash);
