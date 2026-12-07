@@ -44,6 +44,17 @@ public sealed partial class VerificationScopeTests
     private sealed record QualificationJobEvidence(string JobState, string? ErrorCode, string ReviewState, bool Current,
         IReadOnlyList<BehavioralCriterionReceipt> Receipts);
 
+    [Theory]
+    [InlineData("not json", "InvalidJson")]
+    [InlineData("""{"verdict":"PASS","rationale":"The assertion covers the criterion."}""", "VerdictEnum")]
+    [InlineData("""{"verdict":"Addressed","rationale":"short"}""", "RationaleContract")]
+    [InlineData("""{"verdict":"Addressed","rationale":"The assertion covers the criterion.","extra":true}""", "ObjectFields")]
+    public void Behavioral_verdict_diagnostics_do_not_accept_invalid_answers(string answer, string expected)
+    {
+        Assert.Equal(expected, BehavioralReviewHandler.DescribeRejectedVerdict(answer));
+        Assert.Throws<DomainException>(() => CodingAssistant.Application.Review.LineageRecheckProtocol.Parse(answer));
+    }
+
     [Fact]
     public void Actual_behavior_report_serializes_distinct_job_and_review_states()
     {
