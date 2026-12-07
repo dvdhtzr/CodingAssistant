@@ -28,6 +28,11 @@ internal static class NativeDriverQualification
         NativeEvaluationBinderPins pins, string expectedEvaluatorSha256, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new DomainException(ErrorCode.PilotLocalWindowsOnly);
+        }
+
         if (context.Database.CurrentTransaction is not null)
         {
             throw new DomainException(ErrorCode.EvaluationBinderProvenanceInvalid);

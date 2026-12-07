@@ -73,8 +73,11 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Format failed' }
     & dotnet.exe build CodingAssistant.slnx
     if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
-    & dotnet.exe test --project tests/CodingAssistant.Host.Tests --no-build --filter Driver_receipt_wire_requires_exact_binding_and_never_authorizes --output Detailed --no-progress --no-ansi
-    if ($LASTEXITCODE -ne 0) { throw 'Driver wire regression failed' }
+    $wireLog = Join-Path $out 'wire-regression.txt'
+    & dotnet.exe test --project tests/CodingAssistant.Host.Tests --no-build --filter Driver_receipt_wire_requires_exact_binding_and_never_authorizes --output Detailed --no-progress --no-ansi | Tee-Object -FilePath $wireLog | Out-Host
+    if ($LASTEXITCODE -ne 0 -or !(Select-String -LiteralPath $wireLog -Pattern '^\s*passed .*\.Driver_receipt_wire_requires_exact_binding_and_never_authorizes\s+\(' -Quiet)) {
+        throw 'Driver wire regression failed or was not explicitly passed'
+    }
     foreach ($key in $values.Keys) {
         $previous[$key] = [Environment]::GetEnvironmentVariable($key,'Process')
         [Environment]::SetEnvironmentVariable($key,$values[$key],'Process')
@@ -93,7 +96,7 @@ try {
     foreach ($file in @($stdout,$stderr)) {
         Get-Content -LiteralPath $file -Tail 35 | Write-Host
         if ($exit -ne 0) {
-            Select-String -LiteralPath $file -Pattern 'Behavioral review .* criterion ordinal .* rejected', 'Ollama .* output rejected', 'Assert\.', 'Expected:', 'Actual:' | ForEach-Object { Write-Host $_.ToString() }
+            Select-String -LiteralPath $file -Pattern 'DomainException', 'Assert\.', 'Expected:', 'Actual:' | ForEach-Object { Write-Host $_.ToString() }
         }
     }
     if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Raw | Write-Host }
