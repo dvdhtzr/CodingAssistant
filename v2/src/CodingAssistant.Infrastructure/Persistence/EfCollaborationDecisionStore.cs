@@ -238,6 +238,17 @@ internal sealed class EfCollaborationDecisionStore(IDbContextFactory<AppDbContex
             throw new DomainException(ErrorCode.SourceChanged);
         }
 
+        if (binding.Continuation is { } intent && (intent.SessionId != binding.SessionId ||
+            intent.SessionRevision != binding.SessionRevision || intent.SessionBindingSha256 != binding.SessionBindingSha256 ||
+            intent.AssignmentSequence != binding.Context.AssignmentSequence || intent.WorkItemId != binding.Context.WorkItemId ||
+            intent.RequestId() != binding.Context.MessageId || intent.Admission is < 2 or > 8 ||
+            !HexId.IsValid(intent.AuthorizationId) || !HexId.IsValid(intent.AssignmentRunId) ||
+            !Sha256Hex.IsValid(intent.AuthorizationSha256) || !Sha256Hex.IsValid(intent.HandoffSha256) ||
+            !Sha256Hex.IsValid(intent.InvestigationSha256) || intent.Paths is not { Count: >= 1 and <= 3 }))
+        {
+            throw new DomainException(ErrorCode.SourceChanged);
+        }
+
         return binding;
     }
 }
