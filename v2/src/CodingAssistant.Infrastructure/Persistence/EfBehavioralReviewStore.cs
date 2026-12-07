@@ -10,14 +10,16 @@ using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Review;
+using CodingAssistant.Infrastructure.Execution;
 using Microsoft.EntityFrameworkCore;
 
 namespace CodingAssistant.Infrastructure.Persistence;
 
 /// <summary>Exact semantic review receipts; no model text, evaluator code or criterion text is saved in activity.
 /// A successful job plus complete accepted QA leases is required. Revocation is append-only.</summary>
-internal sealed class EfBehavioralReviewStore(IDbContextFactory<AppDbContext> contexts,
-    IBehavioralContractInspector inspector, ModelDefaults defaults, TimeProvider clock) : IBehavioralReviewStore
+internal sealed partial class EfBehavioralReviewStore(IDbContextFactory<AppDbContext> contexts,
+    IBehavioralContractInspector inspector, ModelDefaults defaults, TimeProvider clock,
+    IBehavioralAssertionProjector projector, IBehavioralDriverEvidenceSource drivers) : IBehavioralReviewStore, IBehavioralAdvisoryStore
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private const string ReceiptKind = "BehavioralCriterionReviewed";
@@ -73,13 +75,11 @@ internal sealed class EfBehavioralReviewStore(IDbContextFactory<AppDbContext> co
         }, cancellation);
 
     public Task<BehavioralReviewWork> RequireAsync(ProjectId project, JobId id, string? hash, CancellationToken cancellation) =>
-        TransactionAsync(async db => await RequireRunningAsync(db, project, await FindAsync(db, project, id, cancellation),
-            hash, cancellation), cancellation);
+        ForReviewJobAsync(project, id, (db, job, _) => RequireRunningAsync(db, project, job, hash, cancellation), cancellation);
 
     public Task CompleteAsync(ProjectId project, JobId id, string? hash, IReadOnlyList<AcceptedAgentReply> replies,
-        CancellationToken cancellation) => TransactionAsync(async db =>
+        CancellationToken cancellation) => ForReviewJobAsync(project, id, async (db, job, _) =>
         {
-            var job = await FindAsync(db, project, id, cancellation);
             var work = await RequireRunningAsync(db, project, job, hash, cancellation);
             if (replies.Count != work.Input.Criteria.Count ||
                 replies.Select(r => r.LeaseId).Distinct(StringComparer.Ordinal).Count() != replies.Count)
@@ -196,6 +196,7 @@ internal sealed class EfBehavioralReviewStore(IDbContextFactory<AppDbContext> co
                     var saved = rows.Select(row =>
                     {
                         if (row.Actor != ActivityActor.QaEngineer || row.Model != binding.Model ||
+                            row.Origin != ActivityOrigin.HostObservation || row.CreatedUtc < job.CreatedUtc ||
                             row.SourceSha256 != binding.Request.SourceSha256)
                         {
                             throw new DomainException(ErrorCode.SourceChanged);
@@ -229,7 +230,7 @@ internal sealed class EfBehavioralReviewStore(IDbContextFactory<AppDbContext> co
                     current = true;
                 }
             }
-            catch (DomainException)
+            catch (Exception exception) when (exception is DomainException or JsonException)
             {
                 state = "NotCurrent";
             }
@@ -288,10 +289,19 @@ internal sealed class EfBehavioralReviewStore(IDbContextFactory<AppDbContext> co
         }
     }
 
-    private static BehavioralReviewBinding Read(Job job) =>
-        job.BindingSha256 == Sha256Hex.Of(job.PayloadJson).Value
+    private static BehavioralReviewBinding Read(Job job)
+    {
+        var binding = job.BindingSha256 == Sha256Hex.Of(job.PayloadJson).Value
             ? JsonSerializer.Deserialize<BehavioralReviewBinding>(job.PayloadJson, Json) ?? throw new DomainException(ErrorCode.SourceChanged)
             : throw new DomainException(ErrorCode.SourceChanged);
+        if (job.Kind == BehavioralAdvisoryHandler.JobKind ? !Sha256Hex.IsValid(binding.MappingApprovalId) :
+            job.Kind != BehavioralReviewHandler.JobKind || binding.MappingApprovalId is not null)
+        {
+            throw new DomainException(ErrorCode.SourceChanged);
+        }
+
+        return binding;
+    }
 
     private static IQueryable<ActivityEvent> Events(AppDbContext db, ProjectId project, JobId id, string kind) =>
         db.ActivityEvents.Where(e => e.ProjectId == project && e.Kind == kind && e.ReferenceType == ReferenceType && e.ReferenceId == id.Value);

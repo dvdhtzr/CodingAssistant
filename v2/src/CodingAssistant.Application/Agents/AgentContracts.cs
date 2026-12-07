@@ -24,6 +24,9 @@ public enum AgentPurpose
 
     /// <summary>A static HTML preview page.</summary>
     HtmlPreview,
+
+    /// <summary>Independent assessment of evaluator coverage, not source review or execution.</summary>
+    BehavioralContractReview,
 }
 
 public enum AgentSpeaker

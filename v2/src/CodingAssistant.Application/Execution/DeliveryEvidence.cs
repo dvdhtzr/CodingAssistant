@@ -21,6 +21,18 @@ public sealed record DeliveryLineage(string AuthorizationId, string ApprovalSha2
 public sealed record DeliveryRepair(string JobId, string ParentRunId, string ChildRunId, string BindingSha256,
     string Strategy, string JobState, string? RecheckJobId, string? RecheckState, string? RecheckVerdictsSha256);
 
+public sealed record DeliveryNativePlan(string ReviewId, string ReviewState, string ReviewSha256,
+    string? ProposalId, string? ProposalState, bool MatchesCurrentSavedSource);
+
+/// <summary>Planning history only; fresh host evidence and qualified runtime results are separate requirements.</summary>
+public sealed record DeliveryAcceptancePreparation(DeliveryNativePlan? NativePlan, bool NativeCleanupPending,
+    IReadOnlyList<string> RequiredEvidence)
+{
+    public bool NativePlanRevalidated => false;
+    public bool RuntimeResultsAccepted => false;
+    public bool ProductAcceptanceAvailable => false;
+}
+
 public sealed record DeliveryEvidence(string ProjectId, string? RunId, string? SourceSha256, string? LineageSha256,
     string? PlanSha256, string? SpecificationSha256, string? ArchitectureSha256, bool CurrentSource,
     bool ImplementationComplete, IReadOnlyList<string> Blockers, IReadOnlyList<DeliveryWork> Work,
@@ -28,7 +40,8 @@ public sealed record DeliveryEvidence(string ProjectId, string? RunId, string? S
     IReadOnlyList<string> RequiredVerification, IReadOnlyList<string> PlannedRisks,
     DeliveryVerification Verification, IReadOnlyList<DeliveryArtifact> Artifacts,
     IReadOnlyList<DeliveryIndependentReview>? IndependentReviews = null, DeliveryLineage? RepairLineage = null,
-    BehavioralReviewView? BehavioralReview = null)
+    BehavioralReviewView? BehavioralReview = null, DeliveryAcceptancePreparation? AcceptancePreparation = null,
+    BehavioralCoverageReadback? BehavioralCoverage = null)
 {
     // V8 must supply exact independent review and acceptance evidence. A qualified
     // fixture or a source-smoke receipt alone cannot move this frontier.

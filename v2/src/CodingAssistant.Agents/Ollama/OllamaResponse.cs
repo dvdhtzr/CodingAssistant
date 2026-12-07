@@ -46,7 +46,7 @@ public static class OllamaResponse
 
         // Engineering answers are JSON, and real source can contain a literal "<think>" string, so a
         // JSON-looking answer is never treated as hidden reasoning.
-        if (purpose is AgentPurpose.SoftwareEngineer or AgentPurpose.LeadSoftwareEngineer or AgentPurpose.QaEngineer &&
+        if (purpose is AgentPurpose.SoftwareEngineer or AgentPurpose.LeadSoftwareEngineer or AgentPurpose.QaEngineer or AgentPurpose.BehavioralContractReview &&
             finalText.TrimStart().StartsWith('{'))
         {
             return finalText.Trim();
@@ -124,5 +124,5 @@ public static class OllamaResponse
 
     private static bool IsLongForm(AgentPurpose purpose) =>
         purpose is AgentPurpose.Specification or AgentPurpose.SoftwareEngineer or
-            AgentPurpose.LeadSoftwareEngineer or AgentPurpose.QaEngineer;
+            AgentPurpose.LeadSoftwareEngineer or AgentPurpose.QaEngineer or AgentPurpose.BehavioralContractReview;
 }

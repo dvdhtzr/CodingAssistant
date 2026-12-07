@@ -42,10 +42,23 @@ internal sealed partial class NativePreviewJob
         }
     }
 
-    // Only the three closed host-operation factories can create an invocation. No arbitrary command/flags
+    // Only the closed host-operation factories can create an invocation. No arbitrary command/flags
     // or generic process execution API is exposed even to the other infrastructure modules.
     private sealed record HostInvocation(string NodeExecutable, string Script, string Payload,
         string Environment, Action VerifyFiles, int ResponseLimit, TimeSpan Deadline, string? JobName = null);
+
+    // Same suspended-process ownership and bounded pipes as the existing fixed preview.
+    // This bridge queries local Docker metadata only; never dispatches generated source.
+    internal static Task<string> EvaluatePlanAsync(NativeEvaluationBinderRequest request, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        var inherited = new ProcessStartInfo(request.NodeExecutable).Environment;
+        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var environment = PilotPreviewEnvironment.BuildCleanup(inherited, request.NodeSha256, request.DockerExecutable,
+            request.DockerSha256, localAppData);
+        return RunAsync(new HostInvocation(request.NodeExecutable, request.Script, request.Payload,
+            environment, request.VerifyFiles, PilotTransportRequest.ResponseByteLimit, TimeSpan.FromSeconds(60)), cancellation);
+    }
 
     internal static Task<string> PreviewAsync(PilotTransportRequest request, CancellationToken cancellation)
     {

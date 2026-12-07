@@ -136,6 +136,43 @@ public static class EngineeringEndpoints
             Results.Ok(CodeAtlasIndexer.Index(runId,
                 (await engineering.GetAsync(ProjectId.Parse(projectId), runId, cancellation)).Sources)));
 
+        api.MapPost("/projects/{projectId}/behavioral-coverage/preview", async (string projectId, BehavioralCoveragePreviewRequest request,
+            BehavioralCoveragePreviewService service, CancellationToken cancellation) =>
+            Results.Ok(await service.PreviewAsync(ProjectId.Parse(projectId), request, cancellation)));
+
+        api.MapPost("/projects/{projectId}/behavioral-coverage/mapping-proposal", async (string projectId,
+            BehavioralCoveragePreviewRequest request, IBehavioralMappingStore store, CancellationToken cancellation) =>
+            Results.Ok(await store.PrepareAsync(ProjectId.Parse(projectId), request, cancellation)));
+
+        api.MapPost("/projects/{projectId}/behavioral-coverage/mappings", async (string projectId,
+            BehavioralMappingApprovalRequest request, IBehavioralMappingStore store, CancellationToken cancellation) =>
+            Results.Ok(await store.ApproveAsync(ProjectId.Parse(projectId), request, cancellation)));
+
+        api.MapGet("/projects/{projectId}/behavioral-coverage/mappings/{mappingId}", async (string projectId, string mappingId,
+            IBehavioralMappingStore store, CancellationToken cancellation) =>
+            Results.Ok(await store.GetAsync(ProjectId.Parse(projectId), mappingId, cancellation)));
+
+        api.MapPost("/projects/{projectId}/behavioral-coverage/mappings/{mappingId}/revoke", async (string projectId, string mappingId,
+            RevokeBehavioralReviewRequest request, IBehavioralMappingStore store, CancellationToken cancellation) =>
+            Results.Ok(await store.RevokeAsync(ProjectId.Parse(projectId), mappingId, request.Confirmation, cancellation)));
+
+        api.MapPost("/projects/{projectId}/behavioral-coverage/mappings/{mappingId}/advisory", async (string projectId, string mappingId,
+            BehavioralAdvisoryService service, CancellationToken cancellation) =>
+            Results.Ok(await service.StartAsync(ProjectId.Parse(projectId), mappingId, cancellation)));
+
+        api.MapPost("/projects/{projectId}/behavioral-coverage/advisory/{reviewId}/seal", async (string projectId, string reviewId,
+            BehavioralAdvisoryService service, CancellationToken cancellation) =>
+            Results.Ok(await service.SealAsync(ProjectId.Parse(projectId), reviewId, cancellation)));
+
+        api.MapGet("/projects/{projectId}/behavioral-coverage/advisory/{reviewId}", async (string projectId, string reviewId,
+            BehavioralAdvisoryService service, CancellationToken cancellation) =>
+            Results.Ok(await service.GetAsync(ProjectId.Parse(projectId), reviewId, cancellation)));
+
+        api.MapPost("/projects/{projectId}/behavioral-coverage/advisory/{reviewId}/discrepancies/{discrepancySha256}/resolve",
+            async (string projectId, string reviewId, string discrepancySha256, ResolveBehavioralDiscrepancyRequest request,
+                BehavioralAdvisoryService service, CancellationToken cancellation) =>
+                Results.Ok(await service.ResolveAsync(ProjectId.Parse(projectId), reviewId, discrepancySha256, request.Confirmation, cancellation)));
+
         api.MapPost("/projects/{projectId}/behavioral-reviews", async (string projectId, BehavioralReviewRequest request,
             BehavioralReviewService service, CancellationToken cancellation) =>
             Results.Ok(await service.StartAsync(ProjectId.Parse(projectId), request, cancellation)));

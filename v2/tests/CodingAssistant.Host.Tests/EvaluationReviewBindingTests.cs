@@ -47,8 +47,9 @@ public sealed partial class VerificationScopeTests
             EvaluationReviewBinding.ContractIdentity(input, EvaluatorHash, JsonSerializer.SerializeToElement(contract)),
             JsonSerializer.SerializeToElement(contract));
 
-    private static JsonObject Preview(EvaluationPlanningInput input, JsonObject contract)
+    private static JsonObject Preview(EvaluationPlanningInput input, JsonObject contract, string? evaluator = null)
     {
+        evaluator ??= EvaluatorHash;
         var scope = input.Scope;
         var candidate = new
         {
@@ -65,7 +66,7 @@ public sealed partial class VerificationScopeTests
             scopeSha256 = scope.ScopeSha256,
             archiveSha256 = input.Archive.ArchiveSha256,
             evaluatorVersion = "calculation-journal-v1",
-            evaluatorSha256 = EvaluatorHash,
+            evaluatorSha256 = evaluator,
             checks = EvaluationCases,
             files = scope.Files.Select(f => new { path = f.Path, sha256 = f.Sha256, utf8Bytes = f.Utf8Bytes }),
         };
@@ -83,7 +84,7 @@ public sealed partial class VerificationScopeTests
             archiveSha256 = input.Archive.ArchiveSha256,
             model = scope.Model,
             contractId = "calculation-journal-v1",
-            evaluatorSha256 = EvaluatorHash,
+            evaluatorSha256 = evaluator,
             qualification = new
             {
                 receiptSha256 = EvaluationHash("synthetic receipt"),
@@ -92,7 +93,7 @@ public sealed partial class VerificationScopeTests
                 registryDigest = "mcr.microsoft.com/playwright@sha256:" + EvaluationHash("registry"),
                 seccompSha256 = EvaluationHash("seccomp"),
                 fixturePidLimit = 256,
-                evaluatorSha256 = EvaluatorHash,
+                evaluatorSha256 = evaluator,
                 driverSha256 = EvaluationHash("driver"),
                 guestSha256 = EvaluationHash("guest"),
                 hostProvenanceEstablished = false,

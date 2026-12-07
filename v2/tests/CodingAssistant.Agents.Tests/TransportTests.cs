@@ -23,6 +23,14 @@ public sealed class OllamaResponseTests
     }
 
     [Fact]
+    public void Truncated_behavioral_verdict_is_rejected_even_if_json_is_complete()
+    {
+        const string json = """{"verdict":"Addressed","rationale":"The assertion covers the exact criterion."}""";
+        Assert.Equal(ErrorCode.ModelOutputTruncated, Assert.Throws<DomainException>(() =>
+            OllamaResponse.ReadAssistantContent(Payload(json, "length"), AgentPurpose.BehavioralContractReview)).Error);
+    }
+
+    [Fact]
     public void Thinking_without_an_answer_is_reported_as_thinking_only()
     {
         var error = Assert.Throws<DomainException>(() =>
@@ -83,6 +91,36 @@ public sealed class OllamaChatClientTests
         Assert.Equal(750, root.GetProperty("options").GetProperty("num_predict").GetInt32());
         var first = root.GetProperty("messages")[0];
         Assert.Equal(("system", "SYSTEM POLICY"), (first.GetProperty("role").GetString(), first.GetProperty("content").GetString()));
+    }
+
+    [Fact]
+    public async Task Behavioral_review_uses_exact_verdict_schema_without_changing_generic_QA()
+    {
+        const string answer = """{"verdict":"Addressed","rationale":"The assertion covers the exact criterion."}""";
+        var (client, handler) = Client(AgentPurpose.BehavioralContractReview, content: answer);
+        var response = await client.GetResponseAsync([new ChatMessage(ChatRole.User, "criterion and evaluator")],
+            new ChatOptions { Instructions = "SYSTEM POLICY" }, Token);
+        Assert.Equal(answer, response.Text);
+        using var body = JsonDocument.Parse(handler.Body!);
+        var root = body.RootElement;
+        var schema = root.GetProperty("format");
+        Assert.Equal("object", schema.GetProperty("type").GetString());
+        Assert.False(schema.GetProperty("additionalProperties").GetBoolean());
+        Assert.Equal(new[] { "verdict", "rationale" }, schema.GetProperty("required").EnumerateArray().Select(v => v.GetString()));
+        var properties = schema.GetProperty("properties");
+        Assert.Equal(new[] { "Addressed", "NotAddressed", "UnableToDetermine" },
+            properties.GetProperty("verdict").GetProperty("enum").EnumerateArray().Select(v => v.GetString()));
+        Assert.Equal(12, properties.GetProperty("rationale").GetProperty("minLength").GetInt32());
+        Assert.Equal(500, properties.GetProperty("rationale").GetProperty("maxLength").GetInt32());
+        Assert.Equal(0.0, root.GetProperty("options").GetProperty("temperature").GetDouble());
+        Assert.Equal(768, root.GetProperty("options").GetProperty("num_predict").GetInt32());
+        Assert.False(root.GetProperty("think").GetBoolean());
+
+        var (qa, qaHandler) = Client(AgentPurpose.QaEngineer);
+        await qa.GetResponseAsync([new ChatMessage(ChatRole.User, "source")], new ChatOptions { Instructions = "QA" }, Token);
+        using var generic = JsonDocument.Parse(qaHandler.Body!);
+        Assert.Equal("json", generic.RootElement.GetProperty("format").GetString());
+        Assert.Equal(2200, generic.RootElement.GetProperty("options").GetProperty("num_predict").GetInt32());
     }
 
     [Fact]

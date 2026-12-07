@@ -2,6 +2,7 @@ using System.Text.Json;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Execution;
 using CodingAssistant.Domain.Execution;
+using CodingAssistant.Domain.Primitives;
 
 namespace CodingAssistant.CodeAtlas;
 
@@ -31,6 +32,22 @@ public sealed class NativeEvaluationInspector : INativeEvaluationInspector
         var input = EvaluationPlanningInput.Capture(source, scope.ReviewBindingSha256!);
         var receipt = new BehavioralReviewEvidence(evidence.ReviewId, evidence.ProjectId, evidence.State,
             evidence.EvaluatorSha256, evidence.ContractSha256, evidence.Contract);
-        return (input, EvaluationReviewBinding.Prepare(input, receipt, evidence.Preview).Identity);
+        var identity = EvaluationReviewBinding.Prepare(input, receipt, evidence.Preview).Identity;
+        if (evidence.CoverageAuthoritySha256 is { } authority)
+        {
+            identity = identity with
+            {
+                CoverageAuthoritySha256 = authority,
+                ReviewSha256 = CanonicalJson.Hash(new
+                {
+                    Version = "evaluation-review-coverage-v1",
+                    identity.ReviewSha256,
+                    CoverageAuthoritySha256 = authority,
+                }).Value,
+            };
+            identity.RequireValid();
+        }
+
+        return (input, identity);
     }
 }

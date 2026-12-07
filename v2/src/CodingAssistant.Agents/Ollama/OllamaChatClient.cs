@@ -175,8 +175,21 @@ public sealed partial class OllamaChatClient(string model, AgentPurpose purpose,
     internal static object? ResponseFormat(AgentPurpose purpose) => purpose switch
     {
         AgentPurpose.Interview => ProductOwnerContracts.InterviewOutputSchema,
+        AgentPurpose.BehavioralContractReview => BehavioralVerdictSchema,
         AgentPurpose.Specification or AgentPurpose.DraftFile or AgentPurpose.HtmlPreview => null,
         _ => "json",
+    };
+
+    private static readonly object BehavioralVerdictSchema = new
+    {
+        type = "object",
+        properties = new
+        {
+            verdict = new { type = "string", @enum = new[] { "Addressed", "NotAddressed", "UnableToDetermine" } },
+            rationale = new { type = "string", minLength = 12, maxLength = 500 },
+        },
+        required = new[] { "verdict", "rationale" },
+        additionalProperties = false,
     };
 
     private static List<(string Role, string Content)> Conversation(IEnumerable<ChatMessage> messages, ChatOptions? options)
@@ -219,6 +232,7 @@ public sealed partial class OllamaChatClient(string model, AgentPurpose purpose,
             {
                 AgentPurpose.Architecture or AgentPurpose.DraftPlan or AgentPurpose.DraftFile => 0.15,
                 AgentPurpose.HtmlPreview => 0.1,
+                AgentPurpose.BehavioralContractReview => 0.0,
                 _ => 0.2,
             },
             num_predict = purpose switch
@@ -228,6 +242,7 @@ public sealed partial class OllamaChatClient(string model, AgentPurpose purpose,
                 AgentPurpose.TechnicalLead => 3500,
                 AgentPurpose.SoftwareEngineer => 8000,
                 AgentPurpose.QaEngineer => 2200,
+                AgentPurpose.BehavioralContractReview => 768,
                 AgentPurpose.LeadSoftwareEngineer => 3500,
                 AgentPurpose.DraftPlan => 1000,
                 AgentPurpose.DraftFile => 3000,
