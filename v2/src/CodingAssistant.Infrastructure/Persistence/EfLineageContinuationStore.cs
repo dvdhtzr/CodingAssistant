@@ -183,25 +183,6 @@ internal sealed class EfLineageContinuationStore(IDbContextFactory<AppDbContext>
             return null;
         }
 
-        // The existing recheck protocol handles exactly one review proposal. Fail closed unless one freshly
-        // classified proposal covers every still-open stable concern, with no competing repair action in
-        // the other report. Do not silently replace a concern merely because its excerpt or wording changed.
-        var paths = convergence.OpenConcerns.Select(c => c.Path).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
-        var selected = investigation.Plans.Where(p => p.Plan.Actions.Any(a => a.Kind == "ScopedRepair")).ToArray();
-        if (selected.Length != 1 || paths.Length == 0 || !investigation.RepairCandidatePaths.SequenceEqual(paths, StringComparer.Ordinal))
-        {
-            return null;
-        }
-
-        var plan = selected[0];
-        var proposal = await EfRepairProposalStore.FindAsync(db, session.ProjectId, plan.Plan.ProposalId, cancellation);
-        var concerns = EfRepairRecoveryStore.ClassifiedBlocking(proposal);
-        if (!concerns.Keys.Order(StringComparer.Ordinal).SequenceEqual(convergence.OpenConcerns.Select(c => c.Id).Order(StringComparer.Ordinal),
-            StringComparer.Ordinal) || !plan.Plan.RepairCandidatePaths.SequenceEqual(paths, StringComparer.Ordinal))
-        {
-            return null;
-        }
-
         var source = await EfEngineeringVerificationReader.ReadAsync(db, session.ProjectId, session.RunId, cancellation);
         if ((!source.LatestSource && !pinnedParent) || !source.State.HasReviewableSource ||
             source.LineageSha256 != session.LineageSha256 || source.State.SourceFingerprint() != session.SourceSha256)
@@ -209,16 +190,23 @@ internal sealed class EfLineageContinuationStore(IDbContextFactory<AppDbContext>
             throw new DomainException(ErrorCode.SourceChanged);
         }
 
-        var workItems = source.State.Sources.Where(f => paths.Contains(f.Path, StringComparer.Ordinal))
-            .Select(f => f.LastWorkItemId).Distinct(StringComparer.Ordinal).ToArray();
-        if (workItems.Length != 1 || !source.State.Tasks.Any(t => t.WorkItemId == workItems[0] && t.Status == EngineeringTaskStatus.Completed))
+        var plans = investigation.Plans.Select(p => p.Plan).ToArray();
+        var selection = await LineageWorkSelectionEvidence.SelectAsync(db, authority, convergence, source.State, plans,
+            investigation.RepairCandidatePaths, cancellation);
+        if (selection is null)
+        {
+            return null;
+        }
+
+        var proposal = await EfRepairProposalStore.FindAsync(db, session.ProjectId, selection.ProposalId, cancellation);
+        if (!source.State.Tasks.Any(t => t.WorkItemId == selection.WorkItemId && t.Status == EngineeringTaskStatus.Completed))
         {
             return null;
         }
 
         var rootRun = approval.Scope.Root.Source.RunId;
         var assignment = await db.EngineeringMessages.Where(m => m.ProjectId == session.ProjectId && m.RunId == rootRun &&
-            m.WorkItemId == workItems[0] && m.Kind == EngineeringMessageKind.TaskAssignment && m.From == AgentRole.TechnicalLead &&
+            m.WorkItemId == selection.WorkItemId && m.Kind == EngineeringMessageKind.TaskAssignment && m.From == AgentRole.TechnicalLead &&
             m.To == AgentRole.SoftwareEngineer && m.PlanSha256 == session.PlanSha256 &&
             m.PlanRevision == source.State.Run.PlanRevision && m.SpecificationVersion == source.State.Run.SpecificationVersion &&
             m.SpecificationSha256 == source.State.Run.SpecificationSha256 && m.ArchitectureSha256 == source.State.Run.ArchitectureSha256)
@@ -240,6 +228,7 @@ internal sealed class EfLineageContinuationStore(IDbContextFactory<AppDbContext>
         }).Value;
         return new(authority.Id, authority.ApprovalSha256, epoch.Admission + 1, handoff.Digest(), session.Id, session.Revision,
             session.BindingSha256, proposal.Id, proposal.SnapshotSha256, proposal.TriageSha256, proposal.Revision,
-            investigationHash, rootRun, assignment.Sequence, assignment.WorkItemId, convergence.NextStrategy, paths);
+            investigationHash, rootRun, assignment.Sequence, assignment.WorkItemId, convergence.NextStrategy, selection.Paths,
+            selection.AdditionalConcerns.Count == 0 ? null : selection.AdditionalConcerns);
     }
 }
