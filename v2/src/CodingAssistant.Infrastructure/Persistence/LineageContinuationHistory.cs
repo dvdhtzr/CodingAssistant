@@ -14,7 +14,7 @@ namespace CodingAssistant.Infrastructure.Persistence;
 /// both independent reviews, all classification receipts, and the original assignment and epoch binding.</summary>
 internal static class LineageContinuationHistory
 {
-    internal static async Task RequireAsync(AppDbContext db, LineageRepairAuthorization authority,
+    internal static async Task<LineageContinuationIntent> RequireAsync(AppDbContext db, LineageRepairAuthorization authority,
         LineageAdmission admission, RepairCycleBinding binding, IReadOnlyList<LineageCycleEvidence> preceding,
         CancellationToken cancellation)
     {
@@ -60,7 +60,7 @@ internal static class LineageContinuationHistory
             m.SpecificationSha256 == binding.SpecificationSha256 && m.ArchitectureSha256 == binding.ArchitectureSha256,
             cancellation) ?? throw new DomainException(ErrorCode.SourceChanged);
         var hash = await EfLineageChildInvestigationStore.HistoricalInvestigationHashAsync(db, authority, handoff, prior,
-            assignment.SourceSha256, cancellation);
+            assignment.SourceSha256, intent, cancellation);
         if (hash != intent.InvestigationSha256)
         {
             throw new DomainException(ErrorCode.SourceChanged);
@@ -83,5 +83,7 @@ internal static class LineageContinuationHistory
         {
             throw new DomainException(ErrorCode.SourceChanged);
         }
+
+        return intent;
     }
 }
