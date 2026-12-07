@@ -204,12 +204,12 @@ public sealed partial class VerificationScopeTests
                 var stale = await Assert.ThrowsAsync<DomainException>(() => session.ExecuteQualificationAsync(changed,
                     qualificationPlan.Confirmation, inspectorHash, bridgeHash, receipts, qualificationCleanupPins, launchHash, Token));
                 Assert.Equal(ErrorCode.PilotAdmissionNotCurrent, stale.Error);
-                await using (var db = await contexts.CreateDbContextAsync(Token))
+                await using (var beforeDispatch = await contexts.CreateDbContextAsync(Token))
                 {
-                    Assert.Empty(await db.NativeDispatchObligations.ToListAsync(Token));
-                    Assert.Empty(await db.NativeCleanupReceipts.ToListAsync(Token));
-                    Assert.False(await db.ActivityEvents.AnyAsync(e => e.ReferenceType == "NativeQualificationExecution", Token));
-                    Assert.False((await db.NativePilotAttempts.SingleAsync(a => a.AttemptId == attempt, Token)).CleanupPending);
+                    Assert.Empty(await beforeDispatch.NativeDispatchObligations.ToListAsync(Token));
+                    Assert.Empty(await beforeDispatch.NativeCleanupReceipts.ToListAsync(Token));
+                    Assert.False(await beforeDispatch.ActivityEvents.AnyAsync(e => e.ReferenceType == "NativeQualificationExecution", Token));
+                    Assert.False((await beforeDispatch.NativePilotAttempts.SingleAsync(a => a.AttemptId == attempt, Token)).CleanupPending);
                 }
 
                 VerifyQualificationObservationControls(executable);
