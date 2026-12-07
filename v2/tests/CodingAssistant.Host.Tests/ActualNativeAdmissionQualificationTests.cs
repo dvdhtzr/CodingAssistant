@@ -1,0 +1,171 @@
+using System.Diagnostics;
+using System.Text.Json;
+using CodingAssistant.Application.Execution;
+using CodingAssistant.Application.Inference;
+using CodingAssistant.Application.Jobs;
+using CodingAssistant.Domain;
+using CodingAssistant.Domain.Execution;
+using CodingAssistant.Domain.Jobs;
+using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Infrastructure.Execution;
+using CodingAssistant.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace CodingAssistant.Host.Tests;
+
+public sealed partial class VerificationScopeTests
+{
+    [Fact]
+    public async Task Actual_pinned_native_admission_reuses_coverage_session_lease_and_remains_closed()
+    {
+        if (Environment.GetEnvironmentVariable("CA_V8_NATIVE_ADMISSION_QUALIFICATION") != "1")
+        {
+            Assert.Skip("Explicit Windows metadata-only native admission qualification.");
+            return;
+        }
+
+        Assert.True(OperatingSystem.IsWindows());
+        string Required(string key) => Environment.GetEnvironmentVariable(key) is { Length: > 0 } value
+            ? value : throw new InvalidOperationException("Missing qualification input: " + key);
+        var root = Required("CA_V8_REPO");
+        var report = Required("CA_V8_REPORT");
+        var receipts = Required("CODINGASSISTANT_TEST_PILOT_RECEIPTS").Split(';');
+        Assert.Equal(10, receipts.Length);
+        Assert.Equal(10, receipts.Distinct(StringComparer.Ordinal).Count());
+        string Hash(string file) => Sha256Hex.Of(File.ReadAllBytes(file)).Value;
+        var pins = new NativeEvaluationBinderPins(root, Required("CA_V8_NODE"), Required("CA_V8_NODE_SHA256"),
+            Required("CA_V8_DOCKER"), Required("CA_V8_DOCKER_SHA256"),
+            EvaluationBinderPins.PilotFiles.ToDictionary(name => name, name => Hash(Path.Combine(root, name)), StringComparer.Ordinal),
+            Required("CA_V8_RECEIPT_NAME"), Required("CA_V8_RECEIPT_SHA256"));
+        var inspectorHash = Hash(Path.Combine(root, PilotInspectorBinding.InspectorPath));
+        var bridgeHash = Hash(Path.Combine(root, PilotInspectorBinding.BridgePath));
+        var previous = Environment.GetEnvironmentVariable(BehavioralDriverEvidenceSource.PinsVariable);
+        var timer = Stopwatch.StartNew();
+        var wire = new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true };
+        var facts = new Dictionary<string, object?>
+        {
+            ["passed"] = false,
+            ["commit"] = Required("CA_V8_COMMIT"),
+            ["classification"] = "OWNER_LOCAL_METADATA_ONLY_NATIVE_ADMISSION",
+            ["stage"] = "Setup",
+            ["trustedReceiptName"] = pins.ReceiptName,
+            ["historicalReceiptNames"] = receipts,
+            ["actualInferenceRequested"] = false,
+            ["executionEnabled"] = false,
+            ["runtimeQualified"] = false,
+            ["productAccepted"] = false,
+        };
+        async Task SaveAsync()
+        {
+            facts["elapsedMs"] = timer.ElapsedMilliseconds;
+            await File.WriteAllTextAsync(report + ".tmp", JsonSerializer.Serialize(facts, wire), CancellationToken.None);
+            File.Move(report + ".tmp", report, overwrite: true);
+        }
+
+        var failed = false;
+        try
+        {
+            await SaveAsync();
+            Environment.SetEnvironmentVariable(BehavioralDriverEvidenceSource.PinsVariable, JsonSerializer.Serialize(pins, wire));
+            using var local = new TestHost();
+            var services = local.Services;
+            var (project, run, mapping) = await ApprovedAdvisoryFixtureAsync(local);
+            // Scripted QA is explicit here. Actual QA and the versioned authority were independently
+            // qualified by PR #325; this test qualifies only the new real metadata transport seam.
+            local.Chat.BehavioralReviewReply = AdvisoryReply("Addressed");
+            var advisory = services.GetRequiredService<BehavioralAdvisoryService>();
+            var start = await advisory.StartAsync(project, mapping.Id, Token);
+            var completed = await services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(start.Id), Token)
+                .WaitAsync(TimeSpan.FromMinutes(10), Token);
+            Assert.Equal(JobState.Succeeded, completed.State);
+            Assert.Equal(7, local.Chat.BehavioralReviewCalls);
+            var authority = await advisory.SealAsync(project, start.Id, Token);
+            facts["authoritySha256"] = authority.AuthoritySha256;
+            facts["stage"] = "PinnedPlanning";
+            await SaveAsync();
+            var contexts = services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+            using var session = await NativeEvaluationPlanningSession.OpenAsync(contexts,
+                services.GetRequiredService<IBehavioralContractInspector>(), services.GetRequiredService<ModelDefaults>(),
+                services.GetRequiredService<INativeEvaluationPlanning>(), services.GetRequiredService<INativeEvaluationInspector>(),
+                TimeProvider.System, project, run, start.Id, pins,
+                services.GetRequiredService<IBehavioralAssertionProjector>(), Token);
+            Assert.Equal(authority.AuthoritySha256, session.Identity.CoverageAuthoritySha256);
+            var staged = await session.StageAsync(session.Identity.ReviewSha256, HexId.New(), Token);
+            await session.AcknowledgeAsync(staged.Id, "REVIEW EVALUATION " + session.Identity.ReviewSha256, Token);
+            var proposal = await session.ProposeAsync(staged.Id, HexId.New(), Token);
+            var requestId = HexId.New();
+            var attempt = HexId.New();
+            facts["stage"] = "PinnedTransport";
+            await SaveAsync();
+            await Assert.ThrowsAsync<DomainException>(() => session.PrepareAdmissionAsync(proposal.Id, requestId, attempt,
+                inspectorHash, bridgeHash, receipts[..9], Token));
+            await Assert.ThrowsAsync<DomainException>(() => session.PrepareAdmissionAsync(proposal.Id, requestId, attempt,
+                new string('0', 64), bridgeHash, receipts, Token));
+            await Assert.ThrowsAsync<DomainException>(() => session.PrepareAdmissionAsync(proposal.Id, requestId, attempt,
+                inspectorHash, bridgeHash, [pins.ReceiptName, .. receipts.Skip(1)], Token));
+            var admission = await session.PrepareAdmissionAsync(proposal.Id, requestId, attempt, inspectorHash, bridgeHash, receipts, Token);
+            Assert.Equal(NativePilotAdmissionState.Prepared, admission.State);
+            Assert.Equal(attempt, admission.AttemptId);
+            Assert.False(admission.ExecutionEnabled);
+            Assert.False(admission.RuntimeQualified);
+            facts["admissionId"] = admission.Id;
+            facts["consentSha256"] = admission.ConsentSha256;
+            facts["transportSha256"] = admission.TransportSha256;
+            facts["historicalBindingSha256"] = admission.HistoricalBindingSha256;
+            facts["historicalEvidenceSha256"] = admission.HistoricalEvidenceSha256;
+            facts["stage"] = "ExactReplayAndClosedAuthorization";
+            await SaveAsync();
+            var replay = await session.PrepareAdmissionAsync(proposal.Id, requestId, attempt, inspectorHash, bridgeHash, receipts, Token);
+            Assert.Equal(admission.Id, replay.Id);
+            var blocked = await Assert.ThrowsAsync<DomainException>(() => session.AuthorizeAdmissionClosedAsync(proposal.Id,
+                admission.Id, attempt, "AUTHORIZE PILOT " + admission.ConsentSha256, inspectorHash, bridgeHash, receipts, Token));
+            Assert.Equal(ErrorCode.EvaluationRuntimeUnqualified, blocked.Error);
+            facts["closedAuthorization"] = blocked.Error.Code;
+            facts["stage"] = "Revocation";
+            await SaveAsync();
+            var mappingStore = services.GetRequiredService<IBehavioralMappingStore>();
+            await mappingStore.RevokeAsync(project, mapping.Id, "REVOKE COVERAGE MAPPING " + mapping.Id, Token);
+            await Assert.ThrowsAsync<DomainException>(() => session.AuthorizeAdmissionClosedAsync(proposal.Id,
+                admission.Id, attempt, "AUTHORIZE PILOT " + admission.ConsentSha256, inspectorHash, bridgeHash, receipts, Token));
+            await session.RevokeProposalAsync(proposal.Id, Token);
+            await using var db = await contexts.CreateDbContextAsync(Token);
+            var saved = await db.NativePilotAdmissions.SingleAsync(a => a.Id == admission.Id, Token);
+            Assert.Equal(NativePilotAdmissionState.Revoked, saved.State);
+            var reserved = await db.NativePilotAttempts.SingleAsync(a => a.AttemptId == attempt, Token);
+            Assert.False(reserved.Historical);
+            Assert.False(reserved.CleanupPending);
+            Assert.Empty(await db.NativeDispatchObligations.ToListAsync(Token));
+            Assert.Empty(await db.NativeCleanupReceipts.ToListAsync(Token));
+            facts["revokedMappingBlocked"] = true;
+            facts["admissionState"] = saved.State.ToString();
+            facts["generatedSourceExecuted"] = false;
+            facts["dispatchObligationCount"] = 0;
+            facts["stage"] = "Complete";
+            facts["passed"] = true;
+        }
+        catch (Exception error)
+        {
+            failed = true;
+            facts["failureType"] = error.GetType().FullName;
+            if (error is DomainException domain)
+            {
+                facts["failureCode"] = domain.Error.Code;
+            }
+
+            throw;
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(BehavioralDriverEvidenceSource.PinsVariable, previous);
+            try
+            {
+                await SaveAsync();
+            }
+            catch (Exception error) when (failed)
+            {
+                Console.Error.WriteLine("Qualification report write failed: " + error.GetType().Name);
+            }
+        }
+    }
+}
