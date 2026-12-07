@@ -3,6 +3,7 @@ using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
+using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Review;
@@ -16,7 +17,7 @@ namespace CodingAssistant.Application.Review;
 /// interrupted repair is recorded on its child run and is never replayed.
 /// </summary>
 public sealed class RepairCycleHandler(IRepairCycleStore store, ISoftwareRepairer repairer, IModelCatalog catalog,
-    IActivityNotifier notifier, TimeProvider clock, ILogger<RepairCycleHandler> logger, Lazy<RepairRecheckService> rechecks) : IJobHandler
+    IActivityNotifier notifier, TimeProvider clock, ILogger<RepairCycleHandler> logger, Lazy<RepairRecheckService> rechecks, RoleModelService roleModels) : IJobHandler
 {
     public const string JobKind = "engineering.repair";
 
@@ -28,7 +29,7 @@ public sealed class RepairCycleHandler(IRepairCycleStore store, ISoftwareRepaire
         try
         {
             var work = await store.RequireWorkAsync(project, job.Id, job.BindingSha256, cancellation);
-            await RequireModelAsync(work.Binding, cancellation);
+            await RequireModelAsync(project, work.Binding, cancellation);
             var request = new SoftwareRepairRequest(project, work.Binding.Model, work.Objective,
                 work.Child.Planning.Specification!.Content, work.Child.Planning.LatestPlan!, work.Child.Planning.Architecture,
                 work.Child.Sources, work.Binding.AuthorizedPaths, work.Findings,
@@ -41,7 +42,7 @@ public sealed class RepairCycleHandler(IRepairCycleStore store, ISoftwareRepaire
                     RequireCurrentAsync = async token =>
                     {
                         var current = await store.RequireWorkAsync(project, job.Id, job.BindingSha256, token);
-                        await RequireModelAsync(current.Binding, token);
+                        await RequireModelAsync(project, current.Binding, token);
                     },
                 };
             }
@@ -49,7 +50,7 @@ public sealed class RepairCycleHandler(IRepairCycleStore store, ISoftwareRepaire
             var result = await repairer.RepairAsync(request, cancellation);
 
             cancellation.ThrowIfCancellationRequested();
-            await RequireModelAsync(work.Binding, cancellation);
+            await RequireModelAsync(project, work.Binding, cancellation);
             await store.CompleteAsync(project, job.Id, job.BindingSha256, result.Changes, result.ResponseSha256,
                 clock.GetUtcNow(), cancellation);
             try
@@ -89,9 +90,11 @@ public sealed class RepairCycleHandler(IRepairCycleStore store, ISoftwareRepaire
         }
     }
 
-    private async Task RequireModelAsync(RepairCycleBinding binding, CancellationToken cancellation)
+    private async Task RequireModelAsync(ProjectId project, RepairCycleBinding binding, CancellationToken cancellation)
     {
-        if (await catalog.DigestAsync(binding.Model, cancellation) != binding.ModelDigest)
+        if (await catalog.DigestAsync(binding.Model, cancellation) != binding.ModelDigest ||
+            (binding.DelegatedOrigin?.Lineage is { Admission: > 1 } &&
+                await roleModels.InstalledAsync(project, AgentRole.SoftwareEngineer, cancellation) != binding.Model))
         {
             throw new DomainException(ErrorCode.LocalModelUnavailable);
         }
