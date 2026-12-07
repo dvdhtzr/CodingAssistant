@@ -45,6 +45,8 @@ public static class ApplicationServices
         services.AddSingleton<DelegatedRepairService>();
         services.AddSingleton<LineageRepairService>();
         services.AddSingleton<LineageChildReviewService>();
+        services.AddSingleton<LineageChildInvestigationService>();
+        services.AddSingleton(provider => new Lazy<LineageChildInvestigationService>(provider.GetRequiredService<LineageChildInvestigationService>));
         services.AddSingleton(provider => new Lazy<LineageChildReviewService>(provider.GetRequiredService<LineageChildReviewService>));
         services.AddSingleton<DelegatedTriageService>();
         services.AddSingleton<IJobHandler, DelegatedTriageHandler>();
