@@ -173,6 +173,14 @@ public sealed partial class VerificationScopeTests
                 session.Identity.ReviewSha256, session.Identity.AdmissionSha256, session.Identity.EvaluatorSha256,
                 executionEnabled = false, generatedSourceExecuted = false };
 
+            var deliveryReader = services.GetRequiredService<IDeliveryEvidenceReader>();
+            var before = await deliveryReader.ReadAsync(project, token);
+            Assert.NotNull(before.AcceptancePreparation?.NativePlan);
+            Assert.Equal(staged.Id, before.AcceptancePreparation.NativePlan.ReviewId);
+            Assert.True(before.AcceptancePreparation.NativePlan.MatchesCurrentSavedSource);
+            Assert.False(before.AcceptancePreparation.NativePlanRevalidated);
+            Assert.False(before.AcceptancePreparation.ProductAcceptanceAvailable);
+
             // Revocation must invalidate a previously captured native preview inside its next ledger transaction.
             await behavioral.RevokeAsync(project, positive.Id, "REVOKE BEHAVIOR " + positive.BindingSha256, token);
             await Assert.ThrowsAsync<DomainException>(() => session.CaptureTransportAsync(proposal.Id, token));
@@ -183,6 +191,7 @@ public sealed partial class VerificationScopeTests
             Assert.False(delivery.Verified);
             Assert.False(delivery.DeliveryAllowed);
             Assert.False(delivery.ProductAccepted);
+            Assert.False(delivery.AcceptancePreparation!.NativePlan!.MatchesCurrentSavedSource);
             facts["stage"] = "Complete";
             facts["passed"] = true;
         }
