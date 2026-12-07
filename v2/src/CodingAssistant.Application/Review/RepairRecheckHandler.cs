@@ -65,8 +65,14 @@ public sealed class RepairRecheckHandler(IRepairRecheckStore store, IRepairReche
         var project = job.ProjectId ?? throw new DomainException(ErrorCode.InvalidInput);
         if (await lineageStore.HandoffAfterRecheckAsync(project, job.Id, job.BindingSha256, cancellation))
         {
-            await notifier.NotifyAsync(project, CancellationToken.None);
-            await childReviews.Value.AdvanceAsync(project, job.Id, AgentRole.LeadSoftwareEngineer, cancellation);
+            try
+            {
+                await childReviews.Value.AdvanceAsync(project, job.Id, AgentRole.LeadSoftwareEngineer, cancellation);
+            }
+            finally
+            {
+                await notifier.NotifyAsync(project, CancellationToken.None);
+            }
         }
     }
 
