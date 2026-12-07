@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Inference;
@@ -20,7 +21,8 @@ public sealed record BehavioralCriterion(string Id, string Text, IReadOnlyList<s
 public sealed record BehavioralContractInput(string InputSha256, string ContractSha256, string EvaluatorSha256,
     IReadOnlyList<BehavioralCriterion> Criteria, string EvaluatorSource, JsonElement Contract);
 public sealed record BehavioralReviewBinding(BehavioralReviewRequest Request, string InputSha256, string ContractSha256,
-    string EvaluatorSha256, string Model, string ModelDigest);
+    string EvaluatorSha256, string Model, string ModelDigest,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? MappingApprovalId = null);
 public sealed record BehavioralReviewWork(BehavioralReviewBinding Binding, BehavioralContractInput Input);
 public sealed record BehavioralCriterionReceipt(string CriterionId, string Verdict, string LeaseId,
     string ResponseSha256, string RationaleSha256);

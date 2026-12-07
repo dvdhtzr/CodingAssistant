@@ -99,6 +99,7 @@ public static class ActivityCatalog
         ["BehavioralCriterionReviewed"] = (ActivityCategory.Engineering, "Independent behavioral criterion coverage assessed; not tested"),
         ["BehavioralMappingApproved"] = (ActivityCategory.Engineering, "Owner approved exact typed behavioral mapping; not tested"),
         ["BehavioralMappingCriterionBound"] = (ActivityCategory.Engineering, "Exact static criterion match bound to owner mapping"),
+        ["BehavioralDiscrepancyResolved"] = (ActivityCategory.Engineering, "Owner accepted exact static evidence despite QA disagreement; not tested"),
         ["BehavioralMappingRevoked"] = (ActivityCategory.Engineering, "Owner revoked typed behavioral mapping"),
         ["BehavioralReviewRevoked"] = (ActivityCategory.Engineering, "Owner revoked behavioral contract review"),
         ["IssueStaticRecheckRecorded"] = (ActivityCategory.Engineering, "Independent finding recheck recorded; no functional tests executed"),

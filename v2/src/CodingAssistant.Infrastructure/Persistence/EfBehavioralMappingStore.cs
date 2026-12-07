@@ -110,7 +110,7 @@ internal sealed class EfBehavioralMappingStore(IDbContextFactory<AppDbContext> c
                 return saved;
             }
 
-            var current = await ReconstructAsync(db, project, saved, driver.Binding, cancellation);
+            var current = await ReconstructAsync(db, project, saved, driver.Binding, inspector, projector, cancellation);
             driver.RequireFor(db);
             await transaction.CommitAsync(cancellation);
             return saved with { Current = true, Preview = current.Preview };
@@ -143,8 +143,28 @@ internal sealed class EfBehavioralMappingStore(IDbContextFactory<AppDbContext> c
         return saved with { State = "Revoked", Current = false, Preview = null };
     }
 
-    private async Task<BehavioralMappingProposal> ReconstructAsync(AppDbContext db, ProjectId project,
-        BehavioralMappingApprovalView saved, BehavioralDriverBinding driver, CancellationToken cancellation)
+    internal static async Task<BehavioralMappingApprovalView> RequireCurrentAsync(AppDbContext db, ProjectId project,
+        string id, BehavioralDriverBinding driver, IBehavioralContractInspector inspector,
+        IBehavioralAssertionProjector projector, CancellationToken cancellation)
+    {
+        if (db.Database.CurrentTransaction is null)
+        {
+            throw new DomainException(ErrorCode.InvalidState);
+        }
+
+        var saved = await ReadAsync(db, project, id, cancellation) ?? throw new DomainException(ErrorCode.NotFound);
+        if (saved.State != "Approved")
+        {
+            throw new DomainException(ErrorCode.ApprovalMismatch);
+        }
+
+        var current = await ReconstructAsync(db, project, saved, driver, inspector, projector, cancellation);
+        return saved with { Current = true, Preview = current.Preview };
+    }
+
+    private static async Task<BehavioralMappingProposal> ReconstructAsync(AppDbContext db, ProjectId project,
+        BehavioralMappingApprovalView saved, BehavioralDriverBinding driver, IBehavioralContractInspector inspector,
+        IBehavioralAssertionProjector projector, CancellationToken cancellation)
     {
         var binding = saved.Binding;
         var review = new BehavioralReviewRequest(binding.RunId, binding.SourceSha256, binding.LineageSha256,
@@ -209,7 +229,7 @@ internal sealed class EfBehavioralMappingStore(IDbContextFactory<AppDbContext> c
         db.ActivityEvents.Add(ActivityEvent.Create(project, kind, now, new ActivityDetails(ActivityActor.HumanOwner,
             ReferenceType: ReferenceType, ReferenceId: id, SourceSha256: source, PayloadJson: JsonSerializer.Serialize(payload, Json))));
 
-    private static async Task<BehavioralMappingApprovalView?> ReadAsync(AppDbContext db, ProjectId project, string id,
+    internal static async Task<BehavioralMappingApprovalView?> ReadAsync(AppDbContext db, ProjectId project, string id,
         CancellationToken cancellation)
     {
         var rows = await db.ActivityEvents.AsNoTracking().Where(e => e.ProjectId == project && e.ReferenceType == ReferenceType &&

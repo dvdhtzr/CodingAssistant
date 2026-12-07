@@ -84,7 +84,10 @@ public static class ApplicationServices
         services.AddSingleton<IssueVerificationService>();
         services.AddSingleton<BehavioralReviewService>();
         services.AddSingleton<BehavioralCoveragePreviewService>();
-        services.AddSingleton<IJobHandler, BehavioralReviewHandler>();
+        services.AddSingleton<BehavioralReviewHandler>();
+        services.AddSingleton<IJobHandler>(provider => provider.GetRequiredService<BehavioralReviewHandler>());
+        services.AddSingleton<BehavioralAdvisoryService>();
+        services.AddSingleton<IJobHandler, BehavioralAdvisoryHandler>();
         services.AddSingleton<IJobHandler, IssueVerificationHandler>();
         return services;
     }
