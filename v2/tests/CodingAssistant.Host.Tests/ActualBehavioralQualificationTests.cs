@@ -73,12 +73,12 @@ public sealed partial class VerificationScopeTests
             Assert.EndsWith(input.EvaluatorSource, evidence, StringComparison.Ordinal);
             Assert.Contains(JsonSerializer.Serialize(criterion), evidence, StringComparison.Ordinal);
             var name = Assert.Single(criterion.Cases);
-            var line = Assert.Single(Enumerable.Range(0, lines.Length).Where(i =>
-                lines[i].TrimStart().StartsWith($"checks.{name}=await runCase('{name}',", StringComparison.Ordinal)));
+            var line = Assert.Single(Enumerable.Range(0, lines.Length), i =>
+                lines[i].TrimStart().StartsWith($"checks.{name}=await runCase('{name}',", StringComparison.Ordinal));
             Assert.Contains($"{name}: line {line + 1}", evidence, StringComparison.Ordinal);
         }
 
-        var compound = Assert.Single(input.Criteria.Where(c => c.Id == "history:1"));
+        var compound = Assert.Single(input.Criteria, c => c.Id == "history:1");
         var broken = input.EvaluatorSource.Replace("checks.back_and_history_recall=", "checks.unrecognized=", StringComparison.Ordinal);
         Assert.Throws<DomainException>(() => BehavioralReviewHandler.CreateEvidence(compound, broken));
     }
