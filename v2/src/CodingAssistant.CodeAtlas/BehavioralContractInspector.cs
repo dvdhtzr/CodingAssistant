@@ -50,6 +50,6 @@ public sealed class BehavioralContractInspector : IBehavioralContractInspector
             mappings = criteria.Select(c => new { criterionId = c.Id, criterionText = c.Text, cases = c.Cases }),
         });
         var hash = EvaluationReviewBinding.ContractIdentity(input, evaluator, contract);
-        return new(input.BindingSha256, hash, evaluator, criteria, evaluatorSource);
+        return new(input.BindingSha256, hash, evaluator, criteria, evaluatorSource, contract);
     }
 }
