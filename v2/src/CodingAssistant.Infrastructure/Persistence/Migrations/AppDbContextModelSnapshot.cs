@@ -302,7 +302,7 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_collaboration_sessions_revision", "revision >= 1");
 
-                            t.HasCheckConstraint("ck_collaboration_sessions_state", "state IN ('AwaitingDecision','Interrupted','Cancelled')");
+                            t.HasCheckConstraint("ck_collaboration_sessions_state", "state IN ('AwaitingDecision','Interrupted','Cancelled','Continued')");
                         });
                 });
 
@@ -3101,6 +3101,70 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CodingAssistant.Infrastructure.Persistence.LineageCoordinationEpoch", b =>
+                {
+                    b.Property<string>("AuthorizationId")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("authorization_id");
+
+                    b.Property<int>("Admission")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("admission");
+
+                    b.Property<string>("ChildSessionId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("child_session_id");
+
+                    b.Property<string>("CreatedUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_utc");
+
+                    b.Property<string>("PreviousSessionId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("previous_session_id");
+
+                    b.Property<string>("ProjectId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("project_id");
+
+                    b.Property<string>("ReceiptJson")
+                        .IsRequired()
+                        .HasMaxLength(8192)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("receipt_json");
+
+                    b.Property<string>("ReceiptSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("receipt_sha256");
+
+                    b.HasKey("AuthorizationId", "Admission");
+
+                    b.HasIndex("ChildSessionId")
+                        .IsUnique();
+
+                    b.HasIndex("PreviousSessionId")
+                        .IsUnique();
+
+                    b.HasIndex("ProjectId");
+
+                    b.ToTable("lineage_coordination_epochs", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_lineage_epoch_admission", "admission >= 1 AND admission <= 8");
+
+                            t.HasCheckConstraint("ck_lineage_epoch_size", "length(receipt_json) <= 8192");
+                        });
+                });
+
             modelBuilder.Entity("CodingAssistant.Infrastructure.Persistence.NativeCleanupReceipt", b =>
                 {
                     b.Property<string>("AttemptId")
@@ -3941,6 +4005,27 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                     b.HasOne("CodingAssistant.Domain.Collaboration.CollaborationSession", null)
                         .WithMany()
                         .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CodingAssistant.Infrastructure.Persistence.LineageCoordinationEpoch", b =>
+                {
+                    b.HasOne("CodingAssistant.Domain.Collaboration.LineageRepairAuthorization", null)
+                        .WithMany()
+                        .HasForeignKey("AuthorizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("CodingAssistant.Domain.Collaboration.CollaborationSession", null)
+                        .WithMany()
+                        .HasForeignKey("ChildSessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("CodingAssistant.Domain.Collaboration.CollaborationSession", null)
+                        .WithMany()
+                        .HasForeignKey("PreviousSessionId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

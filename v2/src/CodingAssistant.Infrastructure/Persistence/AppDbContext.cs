@@ -52,6 +52,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<LineageRepairAuthorization> LineageRepairAuthorizations => Set<LineageRepairAuthorization>();
 
+    internal DbSet<LineageCoordinationEpoch> LineageCoordinationEpochs => Set<LineageCoordinationEpoch>();
+
     internal DbSet<CommunicationRow> AgentCommunications => Set<CommunicationRow>();
 
     public DbSet<EngineeringRun> EngineeringRuns => Set<EngineeringRun>();
