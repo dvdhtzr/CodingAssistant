@@ -179,6 +179,7 @@ internal sealed partial class EfBehavioralReviewStore
                 row.Origin != ActivityOrigin.HostObservation || row.SourceSha256 != mapping.Binding.SourceSha256 ||
                 row.Model is not null || row.CreatedUtc < job.CreatedUtc || stored.Discrepancy is null ||
                 stored.Decision != AcceptMatched || stored.DecisionSha256 != DecisionHash(stored.Discrepancy) ||
+                row.PayloadJson != JsonSerializer.Serialize(stored, Json) ||
                 !seen.Add(stored.Discrepancy.DiscrepancySha256))
             {
                 throw new DomainException(ErrorCode.SourceChanged);

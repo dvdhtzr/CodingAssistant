@@ -75,6 +75,7 @@ try {
         'Advisory_preserves_original_verdicts_and_requires_each_exact_owner_decision',
         'Advisory_failure_and_false_favorable_QA_cannot_override_missing_static_evidence',
         'Late_advisory_reply_after_mapping_revocation_never_commits_authority',
+        'Delayed_discrepancy_decision_cannot_override_mapping_revocation',
         'All_addressed_advisory_still_refuses_legacy_native_authority_and_stale_mapping',
         'Owner_mapping_approval_is_exact_durable_revocable_and_never_coverage_authority',
         'Delayed_mapping_approval_cannot_override_concurrent_revocation'

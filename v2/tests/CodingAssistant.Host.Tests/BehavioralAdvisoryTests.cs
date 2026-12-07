@@ -102,7 +102,7 @@ public sealed partial class VerificationScopeTests
                 accepted.EnsureSuccessStatusCode();
                 var one = (await accepted.Content.ReadFromJsonAsync<BehavioralAdvisoryView>(Token))!;
                 Assert.Equal("DiscrepancyPending", one.State);
-                Assert.Single(one.Criteria.Where(c => c.OwnerDecision is not null));
+                Assert.Single(one.Criteria, c => c.OwnerDecision is not null);
                 Assert.Equal(pending.Criteria.Select(c => c.OriginalReceipt), one.Criteria.Select(c => c.OriginalReceipt));
                 var other = await local.SeedProjectAsync();
                 using var cross = await client.GetAsync($"/api/projects/{other.Id}/behavioral-coverage/advisory/{id}", Token);
@@ -117,7 +117,7 @@ public sealed partial class VerificationScopeTests
                 var service = reopened.Services.GetRequiredService<BehavioralAdvisoryService>();
                 var historical = await service.GetAsync(project, id, Token);
                 Assert.Equal("DiscrepancyPending", historical.State);
-                Assert.Single(historical.Criteria.Where(c => c.OwnerDecision is not null));
+                Assert.Single(historical.Criteria, c => c.OwnerDecision is not null);
                 var second = discrepancies[1];
                 var resolved = await service.ResolveAsync(project, id, second.DiscrepancySha256, second.Confirmation, Token);
                 Assert.True(resolved.ReadyForCoverageIntegration);
@@ -231,6 +231,49 @@ public sealed partial class VerificationScopeTests
         await using var db = await local.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token);
         Assert.Empty(await db.ActivityEvents.Where(e => e.ReferenceId == admission.Id &&
             (e.Kind == "BehavioralCriterionReviewed" || e.Kind == "BehavioralDiscrepancyResolved")).ToListAsync(Token));
+    }
+
+    [Fact]
+    public async Task Delayed_discrepancy_decision_cannot_override_mapping_revocation()
+    {
+        var driver = new MappingDriverFixture();
+        using var local = new TestHost
+        {
+            QualificationServices = services => services.AddSingleton<IBehavioralDriverEvidenceSource>(driver),
+        };
+        var (project, _, mapping) = await ApprovedAdvisoryFixtureAsync(local);
+        var service = local.Services.GetRequiredService<BehavioralAdvisoryService>();
+        local.Chat.BehavioralReviewReply = AdvisoryReply("NotAddressed");
+        var admission = await service.StartAsync(project, mapping.Id, Token);
+        Assert.Equal(JobState.Succeeded, (await WaitAdvisoryAsync(local, admission.Id)).State);
+        var pending = await service.GetAsync(project, admission.Id, Token);
+        var discrepancy = pending.Criteria[0].Discrepancy!;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        driver.BeforeReturn = async cancellation =>
+        {
+            entered.TrySetResult();
+            await release.Task.WaitAsync(cancellation);
+        };
+        var decision = service.ResolveAsync(project, admission.Id, discrepancy.DiscrepancySha256, discrepancy.Confirmation, Token);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
+            var mappings = local.Services.GetRequiredService<IBehavioralMappingStore>();
+            await mappings.RevokeAsync(project, mapping.Id, "REVOKE COVERAGE MAPPING " + mapping.Id, Token);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        await Assert.ThrowsAsync<DomainException>(() => decision);
+        Assert.False((await service.GetAsync(project, admission.Id, Token)).ReadyForCoverageIntegration);
+        await using var db = await local.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token);
+        Assert.Empty(await db.ActivityEvents.Where(e => e.ReferenceId == admission.Id &&
+            e.Kind == "BehavioralDiscrepancyResolved").ToListAsync(Token));
+        Assert.Equal(7, await db.ActivityEvents.CountAsync(e => e.ReferenceId == admission.Id &&
+            e.Kind == "BehavioralCriterionReviewed", Token));
     }
 
     [Fact]

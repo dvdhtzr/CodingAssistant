@@ -196,6 +196,7 @@ internal sealed partial class EfBehavioralReviewStore(IDbContextFactory<AppDbCon
                     var saved = rows.Select(row =>
                     {
                         if (row.Actor != ActivityActor.QaEngineer || row.Model != binding.Model ||
+                            row.Origin != ActivityOrigin.HostObservation || row.CreatedUtc < job.CreatedUtc ||
                             row.SourceSha256 != binding.Request.SourceSha256)
                         {
                             throw new DomainException(ErrorCode.SourceChanged);
@@ -229,7 +230,7 @@ internal sealed partial class EfBehavioralReviewStore(IDbContextFactory<AppDbCon
                     current = true;
                 }
             }
-            catch (DomainException)
+            catch (Exception exception) when (exception is DomainException or JsonException)
             {
                 state = "NotCurrent";
             }
