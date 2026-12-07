@@ -48,6 +48,9 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Formatting failed' }
     & dotnet.exe build CodingAssistant.slnx
     if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+    & dotnet.exe test --project tests/CodingAssistant.Host.Tests --no-build --filter Typed_assertion_projection_preserves_exact_actions_values_and_order --output Detailed --no-progress --no-ansi
+    if ($LASTEXITCODE -ne 0) { throw 'Deterministic assertion projection failed' }
+    Write-Host 'V8_ASSERTION_PROJECTION_PASS' -ForegroundColor Green
     foreach ($key in $values.Keys) {
         $previous[$key] = [Environment]::GetEnvironmentVariable($key,'Process')
         [Environment]::SetEnvironmentVariable($key,$values[$key],'Process')
@@ -70,7 +73,7 @@ try {
     $evidence = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
     if ($evidence.completed -ne $true -or $evidence.commit -cne $ExpectedCommit -or
         $evidence.classification -cne 'SYNTHETIC_FIXTURE_DIAGNOSTIC_ONLY' -or
-        $evidence.model -cne $DiagnosticModel -or $evidence.evidenceMode -cne 'MappedSourceExcerpts' -or @($evidence.results).Count -ne 14 -or
+        $evidence.model -cne $DiagnosticModel -or $evidence.evidenceMode -cne 'TypedAssertionProjection' -or @($evidence.results).Count -ne 14 -or
         $evidence.executionEnabled -ne $false -or $evidence.qualificationPassed -ne $false) { throw 'Incomplete diagnostic evidence' }
     Guard
     $positive = @($evidence.results | Where-Object { $_.expectedVerdict -ceq 'Addressed' })
