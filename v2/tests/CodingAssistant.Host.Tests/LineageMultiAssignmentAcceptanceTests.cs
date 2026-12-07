@@ -120,6 +120,10 @@ public sealed partial class VerificationScopeTests
             Assert.Equal(2, reference.GetProperty("consumedAdmissions").GetInt32());
             Assert.Equal(3, reference.GetProperty("maxAdmissions").GetInt32());
             Assert.False(approval.GetProperty("sourceWriteAuthorized").GetBoolean());
+            var nextSession = new StartCollaborationRequest(HexId.New(), final.State.Run.Id, new string('a', 64), "START " + new string('a', 64));
+            using var competing = await client.PostAsJsonAsync(RepairUrl(project) + "/" + terminal.Admissions[^1].JobId +
+                "/resume-collaboration", nextSession, Token);
+            Assert.Equal(System.Net.HttpStatusCode.Conflict, competing.StatusCode);
             var delivery = await client.GetFromJsonAsync<JsonElement>(DeliveryUrl(project), Token);
             var lineage = delivery.GetProperty("repairLineage");
             Assert.Equal("StaticConcernsAddressed", Field(lineage, "state"));
