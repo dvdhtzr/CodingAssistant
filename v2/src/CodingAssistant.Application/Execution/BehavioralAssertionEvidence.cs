@@ -50,11 +50,18 @@ public sealed class BehavioralCoveragePreviewService(IEngineeringVerificationRea
     public async Task<BehavioralCoveragePreview> PreviewAsync(ProjectId project, BehavioralCoveragePreviewRequest request,
         CancellationToken cancellation)
     {
+        var run = HexId.Require(request.Review?.RunId);
+        var source = await reader.ReadAsync(project, run, cancellation);
+        return Capture(project, source, request, inspector, projector);
+    }
+
+    public static BehavioralCoveragePreview Capture(ProjectId project, VerificationSource source,
+        BehavioralCoveragePreviewRequest request, IBehavioralContractInspector inspector, IBehavioralAssertionProjector projector)
+    {
         var review = request.Review ?? throw new DomainException(ErrorCode.InvalidInput);
         var run = HexId.Require(review.RunId);
         var sourceHash = Sha256Hex.Parse(review.SourceSha256).Value;
         var lineage = Sha256Hex.Parse(review.LineageSha256).Value;
-        var source = await reader.ReadAsync(project, run, cancellation);
         var input = inspector.Capture(source, review);
         var projection = projector.Project(input.EvaluatorSource);
         if (projection.EvaluatorSha256 != input.EvaluatorSha256)

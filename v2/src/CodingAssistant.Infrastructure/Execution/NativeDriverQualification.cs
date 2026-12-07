@@ -40,6 +40,20 @@ internal static class NativeDriverQualification
 
         using var lease = NativeOwnerLease.AcquireFor(context);
         var request = NativeEvaluationBinderRequest.PrepareInspection(pins);
+        return await InspectUnderLeaseAsync(context, lease, request, pins, expectedEvaluatorSha256, cancellation);
+    }
+
+    internal static async Task<NativeDriverQualificationEvidence> InspectUnderLeaseAsync(AppDbContext context,
+        NativeOwnerLease lease, NativeEvaluationBinderRequest request, NativeEvaluationBinderPins pins,
+        string expectedEvaluatorSha256, CancellationToken cancellation)
+    {
+        lease.RequireFor(context);
+        if (context.Database.CurrentTransaction is not null)
+        {
+            throw new DomainException(ErrorCode.EvaluationBinderProvenanceInvalid);
+        }
+
+        request.VerifyFiles();
         var expectedDriver = SourceDigest(pins.RepositoryRoot, "tools/m4/windows_aet8_pipe_driver.mjs");
         var evaluator = SourceDigest(pins.RepositoryRoot, "tools/m4/calculation_journal_contract.mjs");
         if (evaluator != expectedEvaluatorSha256)

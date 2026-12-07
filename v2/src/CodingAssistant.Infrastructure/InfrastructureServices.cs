@@ -13,6 +13,7 @@ using CodingAssistant.Application.Planning;
 using CodingAssistant.Application.Projects;
 using CodingAssistant.Application.Review;
 using CodingAssistant.Application.Skills;
+using CodingAssistant.Infrastructure.Execution;
 using CodingAssistant.Infrastructure.GitHub;
 using CodingAssistant.Infrastructure.Ollama;
 using CodingAssistant.Infrastructure.Persistence;
@@ -75,6 +76,8 @@ public static class InfrastructureServices
         services.AddSingleton<IRunReviewEvidenceReader, EfRunReviewEvidenceReader>();
         services.AddSingleton<IIssueVerificationStore, EfIssueVerificationStore>();
         services.AddSingleton<IBehavioralReviewStore, EfBehavioralReviewStore>();
+        services.TryAddSingleton<IBehavioralDriverEvidenceSource, BehavioralDriverEvidenceSource>();
+        services.AddSingleton<IBehavioralMappingStore, EfBehavioralMappingStore>();
         services.AddSingleton<ITeamAuthorizationEvidenceReader, EfTeamAuthorizationEvidenceReader>();
         services.AddSingleton<IAdaptiveWorkPlanEvidenceReader, EfAdaptiveWorkPlanEvidenceReader>();
         services.AddSingleton<IHtmlArtifactStore, EfHtmlArtifactStore>();
