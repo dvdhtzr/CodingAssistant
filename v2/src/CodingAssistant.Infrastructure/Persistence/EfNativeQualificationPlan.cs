@@ -1,4 +1,3 @@
-using System.Text.Json;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Execution;
 using CodingAssistant.Domain.Planning;
@@ -18,9 +17,14 @@ public sealed partial class EfNativeEvaluationLedger
     {
         cancellation.ThrowIfCancellationRequested();
         _ = HexId.Require(admissionId);
-        if (!OperatingSystem.IsWindows() || !Enum.IsDefined(expectedOutcome))
+        if (!OperatingSystem.IsWindows())
         {
             throw new DomainException(ErrorCode.PilotLocalWindowsOnly);
+        }
+
+        if (!Enum.IsDefined(expectedOutcome))
+        {
+            throw new DomainException(ErrorCode.InvalidInput);
         }
 
         await using var context = await AdmissionContexts.CreateDbContextAsync(cancellation);
@@ -54,9 +58,13 @@ public sealed partial class EfNativeEvaluationLedger
 
         var policy = captured.HistoricalSummary.GetProperty("buildQualification").GetProperty("policy");
         var registryDigest = policy.GetProperty("registryDigest").GetString()!;
+        // The historical registry describes its pin as an image digest, not a named
+        // registry manifest reference. Require the exact local image or manifest digest;
+        // the current pinned policy independently binds BOTH values in the plan.
         if (profile.ToolchainImageDigest is null || profile.EvaluatorImageDigest is null ||
-            registryDigest != "mcr.microsoft.com/playwright@" + profile.ToolchainImageDigest ||
-            profile.ToolchainImageDigest != profile.EvaluatorImageDigest)
+            profile.ToolchainImageDigest != profile.EvaluatorImageDigest ||
+            (policy.GetProperty("imageId").GetString() != profile.ToolchainImageDigest &&
+                registryDigest != "mcr.microsoft.com/playwright@" + profile.ToolchainImageDigest))
         {
             throw new DomainException(ErrorCode.EvaluationRuntimeUnqualified);
         }

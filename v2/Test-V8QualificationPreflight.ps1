@@ -173,88 +173,14 @@ try {
     if ($evidence.passed -ne $true -or $evidence.commit -cne $ExpectedCommit -or
         $evidence.stage -cne 'Complete' -or $evidence.classification -cne 'OWNER_LOCAL_QUALIFICATION_PREFLIGHT_NO_LAUNCH' -or
         $evidence.preflight.version -cne 'windows-static-web-generated-qualification-preflight-v1' -or
-        $evidence.preflight.planSha256 -cnotmatch '^[a-f0-9]{64} -or $evidence.revokedMappingBlocked -ne $true -or
-        $evidence.closedAuthorization -cne 'EVALUATION_RUNTIME_UNQUALIFIED' -or
-        $evidence.authoritySha256 -cnotmatch '^[a-f0-9]{64}$' -or
-        $evidence.consentSha256 -cnotmatch '^[a-f0-9]{64}$' -or
-        $evidence.transportSha256 -cnotmatch '^[a-f0-9]{64}$' -or
-        $evidence.historicalBindingSha256 -cnotmatch '^[a-f0-9]{64}$' -or
-        $evidence.historicalEvidenceSha256 -cnotmatch '^[a-f0-9]{64}$' -or
-        $evidence.dispatchObligationCount -ne 0 -or $evidence.actualInferenceRequested -ne $false -or
-        $evidence.executionEnabled -ne $false -or $evidence.runtimeQualified -ne $false -or
-        $evidence.productAccepted -ne $false -or $evidence.generatedSourceExecuted -ne $false) {
-        throw 'Incomplete or mismatched native admission evidence'
-    }
-    if (!(Select-String -LiteralPath $stdout -Pattern '^\s*passed .*\.Actual_pinned_native_admission_reuses_coverage_session_lease_and_remains_closed\s+\(' -Quiet)) {
-        throw 'Missing explicit native admission test pass'
-    }
-    if (Test-Path -LiteralPath (Join-Path $journal 'active')) { throw 'Active journal appeared; no qualification marker' }
-    Guard
-    Write-Host 'V8_QUALIFICATION_PREFLIGHT_PASS' -ForegroundColor Green
-} catch {
-    Write-Host 'V8_QUALIFICATION_PREFLIGHT_FAIL' -ForegroundColor Red
-    throw
-} finally {
-    foreach ($key in $previous.Keys) { [Environment]::SetEnvironmentVariable($key,$previous[$key],'Process') }
-    Pop-Location
-    Write-Host "Evidence directory: $out"
-}
- -or
-        $evidence.preflight.recoveryIdentitySha256 -cnotmatch '^[a-f0-9]{64} -or $evidence.revokedMappingBlocked -ne $true -or
-        $evidence.closedAuthorization -cne 'EVALUATION_RUNTIME_UNQUALIFIED' -or
-        $evidence.authoritySha256 -cnotmatch '^[a-f0-9]{64}$' -or
-        $evidence.consentSha256 -cnotmatch '^[a-f0-9]{64}$' -or
-        $evidence.transportSha256 -cnotmatch '^[a-f0-9]{64}$' -or
-        $evidence.historicalBindingSha256 -cnotmatch '^[a-f0-9]{64}$' -or
-        $evidence.historicalEvidenceSha256 -cnotmatch '^[a-f0-9]{64}$' -or
-        $evidence.dispatchObligationCount -ne 0 -or $evidence.actualInferenceRequested -ne $false -or
-        $evidence.executionEnabled -ne $false -or $evidence.runtimeQualified -ne $false -or
-        $evidence.productAccepted -ne $false -or $evidence.generatedSourceExecuted -ne $false) {
-        throw 'Incomplete or mismatched native admission evidence'
-    }
-    if (!(Select-String -LiteralPath $stdout -Pattern '^\s*passed .*\.Actual_pinned_native_admission_reuses_coverage_session_lease_and_remains_closed\s+\(' -Quiet)) {
-        throw 'Missing explicit native admission test pass'
-    }
-    if (Test-Path -LiteralPath (Join-Path $journal 'active')) { throw 'Active journal appeared; no qualification marker' }
-    Guard
-    Write-Host 'V8_QUALIFICATION_PREFLIGHT_PASS' -ForegroundColor Green
-} catch {
-    Write-Host 'V8_QUALIFICATION_PREFLIGHT_FAIL' -ForegroundColor Red
-    throw
-} finally {
-    foreach ($key in $previous.Keys) { [Environment]::SetEnvironmentVariable($key,$previous[$key],'Process') }
-    Pop-Location
-    Write-Host "Evidence directory: $out"
-}
- -or
-        $evidence.preflight.hostBindingSha256 -cnotmatch '^[a-f0-9]{64} -or $evidence.revokedMappingBlocked -ne $true -or
-        $evidence.closedAuthorization -cne 'EVALUATION_RUNTIME_UNQUALIFIED' -or
-        $evidence.authoritySha256 -cnotmatch '^[a-f0-9]{64}$' -or
-        $evidence.consentSha256 -cnotmatch '^[a-f0-9]{64}$' -or
-        $evidence.transportSha256 -cnotmatch '^[a-f0-9]{64}$' -or
-        $evidence.historicalBindingSha256 -cnotmatch '^[a-f0-9]{64}$' -or
-        $evidence.historicalEvidenceSha256 -cnotmatch '^[a-f0-9]{64}$' -or
-        $evidence.dispatchObligationCount -ne 0 -or $evidence.actualInferenceRequested -ne $false -or
-        $evidence.executionEnabled -ne $false -or $evidence.runtimeQualified -ne $false -or
-        $evidence.productAccepted -ne $false -or $evidence.generatedSourceExecuted -ne $false) {
-        throw 'Incomplete or mismatched native admission evidence'
-    }
-    if (!(Select-String -LiteralPath $stdout -Pattern '^\s*passed .*\.Actual_pinned_native_admission_reuses_coverage_session_lease_and_remains_closed\s+\(' -Quiet)) {
-        throw 'Missing explicit native admission test pass'
-    }
-    if (Test-Path -LiteralPath (Join-Path $journal 'active')) { throw 'Active journal appeared; no qualification marker' }
-    Guard
-    Write-Host 'V8_QUALIFICATION_PREFLIGHT_PASS' -ForegroundColor Green
-} catch {
-    Write-Host 'V8_QUALIFICATION_PREFLIGHT_FAIL' -ForegroundColor Red
-    throw
-} finally {
-    foreach ($key in $previous.Keys) { [Environment]::SetEnvironmentVariable($key,$previous[$key],'Process') }
-    Pop-Location
-    Write-Host "Evidence directory: $out"
-}
- -or
-        $evidence.preflight.adapterLaunchAvailable -ne $false -or $evidence.confirmationStillClosed -ne $true -or
+        $evidence.preflight.planSha256 -cnotmatch '^[a-f0-9]{64}$' -or
+        $evidence.preflight.recoveryIdentitySha256 -cnotmatch '^[a-f0-9]{64}$' -or
+        $evidence.preflight.hostBindingSha256 -cnotmatch '^[a-f0-9]{64}$' -or
+        $evidence.preflight.identity.coverageAuthoritySha256 -cne $evidence.authoritySha256 -or
+        $evidence.preflight.consentSha256 -cne $evidence.consentSha256 -or
+        $evidence.preflight.transportSha256 -cne $evidence.transportSha256 -or
+        $evidence.preflight.adapterLaunchAvailable -ne $false -or
+        $evidence.confirmationStillClosed -ne $true -or $evidence.revokedQualificationBlocked -ne $true -or
         $evidence.admissionState -cne 'Revoked' -or $evidence.revokedMappingBlocked -ne $true -or
         $evidence.closedAuthorization -cne 'EVALUATION_RUNTIME_UNQUALIFIED' -or
         $evidence.authoritySha256 -cnotmatch '^[a-f0-9]{64}$' -or

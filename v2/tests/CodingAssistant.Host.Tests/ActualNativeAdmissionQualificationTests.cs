@@ -124,6 +124,8 @@ public sealed partial class VerificationScopeTests
             Assert.Equal(ErrorCode.EvaluationRuntimeUnqualified, blocked.Error);
             facts["closedAuthorization"] = blocked.Error.Code;
             var preflight = Environment.GetEnvironmentVariable("CA_V8_QUALIFICATION_PREFLIGHT") == "1";
+            NativeQualificationPlan? qualificationPlan = null;
+            IReadOnlyDictionary<string, string>? qualificationCleanupPins = null;
             if (preflight)
             {
                 facts["stage"] = "ExactQualificationPreflight";
@@ -155,6 +157,8 @@ public sealed partial class VerificationScopeTests
                 wrongCleanup[NativeActiveCleanupRequest.ScriptPath] = new string('0', 64);
                 await Assert.ThrowsAsync<DomainException>(() => session.PrepareQualificationPlanAsync(proposal.Id, admission.Id,
                     attempt, plan.ExpectedOutcome, inspectorHash, bridgeHash, receipts, wrongCleanup, Token));
+                qualificationPlan = plan;
+                qualificationCleanupPins = cleanupPins;
                 facts["preflight"] = plan;
                 facts["confirmationStillClosed"] = true;
                 facts["classification"] = "OWNER_LOCAL_QUALIFICATION_PREFLIGHT_NO_LAUNCH";
@@ -167,6 +171,15 @@ public sealed partial class VerificationScopeTests
             await mappingStore.RevokeAsync(project, mapping.Id, "REVOKE COVERAGE MAPPING " + mapping.Id, Token);
             await Assert.ThrowsAsync<DomainException>(() => session.AuthorizeAdmissionClosedAsync(proposal.Id,
                 admission.Id, attempt, "AUTHORIZE PILOT " + admission.ConsentSha256, inspectorHash, bridgeHash, receipts, Token));
+            if (qualificationPlan is not null && qualificationCleanupPins is not null)
+            {
+                var revoked = await Assert.ThrowsAsync<DomainException>(() => session.ValidateQualificationConfirmationClosedAsync(
+                    qualificationPlan, qualificationPlan.Confirmation, inspectorHash, bridgeHash, receipts,
+                    qualificationCleanupPins, Token));
+                Assert.NotEqual(ErrorCode.EvaluationExecutionAdapterNotQualified, revoked.Error);
+                facts["revokedQualificationBlocked"] = true;
+            }
+
             await session.RevokeProposalAsync(proposal.Id, Token);
             await using var db = await contexts.CreateDbContextAsync(Token);
             var saved = await db.NativePilotAdmissions.SingleAsync(a => a.Id == admission.Id, Token);
