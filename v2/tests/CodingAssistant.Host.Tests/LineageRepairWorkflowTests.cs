@@ -29,7 +29,7 @@ public sealed partial class VerificationScopeTests
 
     private async Task<(CollaborationView Session, LineageRepairView Authority, DelegatedRepairRequest Request)>
         PrepareLineageRepairAsync(ProjectId project, string run, HttpClient client, int budget,
-            string? leadReply = null, bool allowAdditionalConcerns = false)
+            string? leadReply = null, bool allowAdditionalConcerns = false, IReadOnlyList<string>? approvedPaths = null)
     {
         var session = await StartCollaborationAsync(client, project, run, repair: true);
         RepairProposalView proposal;
@@ -51,7 +51,7 @@ public sealed partial class VerificationScopeTests
             }
         }
         var request = new LineageRepairRequest(HexId.New(), proposal.Id, proposal.ProposalSha256,
-            proposal.TriageSha256, proposal.Revision, ["index.html"], budget, AllowInScopeAdditionalConcerns: allowAdditionalConcerns);
+            proposal.TriageSha256, proposal.Revision, approvedPaths ?? ["index.html"], budget, AllowInScopeAdditionalConcerns: allowAdditionalConcerns);
         var url = LineageUrl(project, session);
         using var previewResponse = await client.PostAsJsonAsync(url + "/preview", request, Token);
         previewResponse.EnsureSuccessStatusCode();
