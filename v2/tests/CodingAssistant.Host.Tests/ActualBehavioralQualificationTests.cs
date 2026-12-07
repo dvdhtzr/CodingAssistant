@@ -169,9 +169,16 @@ public sealed partial class VerificationScopeTests
             Assert.False(proposal.Verified);
             await Assert.ThrowsAsync<DomainException>(() =>
                 session.AuthorizeClosedAsync(proposal.Id, "AUTHORIZE EVALUATION " + proposal.AuthorizationSha256, token));
-            facts["native"] = new { reviewState = acknowledged.State.ToString(), proposalState = proposal.State.ToString(),
-                session.Identity.ReviewSha256, session.Identity.AdmissionSha256, session.Identity.EvaluatorSha256,
-                executionEnabled = false, generatedSourceExecuted = false };
+            facts["native"] = new
+            {
+                reviewState = acknowledged.State.ToString(),
+                proposalState = proposal.State.ToString(),
+                session.Identity.ReviewSha256,
+                session.Identity.AdmissionSha256,
+                session.Identity.EvaluatorSha256,
+                executionEnabled = false,
+                generatedSourceExecuted = false,
+            };
 
             var deliveryReader = services.GetRequiredService<IDeliveryEvidenceReader>();
             var before = await deliveryReader.ReadAsync(project, token);
