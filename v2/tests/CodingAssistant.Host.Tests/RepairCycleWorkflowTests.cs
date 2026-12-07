@@ -104,26 +104,47 @@ public sealed partial class VerificationScopeTests
         var classified = await ClassifiedProposalAsync(project, run, client);
 
         var originalReply = host.Chat.EngineerReply;
-        host.Chat.EngineerReply = ScopedRepairReply;
-        var admitted = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
-        var cycleId = admitted.GetProperty("id").GetString()!;
-        var childRun = admitted.GetProperty("runId").GetString()!;
-        Assert.Equal(run, admitted.GetProperty("parentRunId").GetString());
-        Assert.False(admitted.GetProperty("verified").GetBoolean());
-        Assert.True(admitted.GetProperty("sourceWriteAuthorized").GetBoolean());
-        Assert.False(admitted.GetProperty("executionEnabled").GetBoolean());
-        Assert.Equal("Open", admitted.GetProperty("findingsState").GetString());
+        var gate = new ScriptedChat.ReplyGate();
+        string cycleId;
+        string childRun;
+        try
+        {
+            host.Chat.EngineerReply = ScopedRepairReply;
+            host.Chat.EngineerGate = gate;
+            var admitted = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
+            cycleId = admitted.GetProperty("id").GetString()!;
+            childRun = admitted.GetProperty("runId").GetString()!;
+            await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(20), Token);
+            Assert.Equal(run, admitted.GetProperty("parentRunId").GetString());
+            Assert.False(admitted.GetProperty("verified").GetBoolean());
+            Assert.True(admitted.GetProperty("sourceWriteAuthorized").GetBoolean());
+            Assert.False(admitted.GetProperty("executionEnabled").GetBoolean());
+            Assert.Equal("Open", admitted.GetProperty("findingsState").GetString());
 
-        var finished = await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycleId), Token)
-            .WaitAsync(TimeSpan.FromSeconds(20), Token);
-        host.Chat.EngineerReply = originalReply;
-        Assert.Equal(JobState.Succeeded, finished.State);
+            var active = await client.GetFromJsonAsync<JsonElement>(RepairUrl(project) + "/" + cycleId, Token);
+            Assert.Equal("Running", active.GetProperty("jobState").GetString());
+            Assert.Equal("Running", active.GetProperty("runStatus").GetString());
+            Assert.True(active.GetProperty("sourceWriteAuthorized").GetBoolean());
+
+            gate.Release.TrySetResult();
+            var finished = await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycleId), Token)
+                .WaitAsync(TimeSpan.FromSeconds(20), Token);
+            Assert.Equal(JobState.Succeeded, finished.State);
+        }
+        finally
+        {
+            host.Chat.EngineerGate = null;
+            gate.Release.TrySetResult();
+            host.Chat.EngineerReply = originalReply;
+        }
 
         var cycle = (await client.GetFromJsonAsync<JsonElement>(RepairUrl(project) + "/" + cycleId, Token));
         Assert.Equal("Generated", cycle.GetProperty("runStatus").GetString());
         Assert.Equal("RepairSourceGenerated", cycle.GetProperty("phase").GetString());
         Assert.True(cycle.GetProperty("current").GetBoolean());
         Assert.False(cycle.GetProperty("verified").GetBoolean());
+        Assert.False(cycle.GetProperty("sourceWriteAuthorized").GetBoolean());
+        Assert.False(cycle.GetProperty("executionEnabled").GetBoolean());
 
         var child = await ReadSourceAsync(project, childRun);
         // Saved source is normalized to end with a newline by SourceRules, exactly as ordinary generation saves it.
