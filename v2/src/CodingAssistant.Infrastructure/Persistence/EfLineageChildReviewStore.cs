@@ -90,8 +90,48 @@ internal sealed class EfLineageChildReviewStore(IDbContextFactory<AppDbContext> 
         await RequirePredecessorAsync(db, origin, cancellation);
     }
 
-    private static async Task RequirePredecessorAsync(AppDbContext db, LineageChildReviewOrigin origin,
+    // Historical review provenance is not live authority. Reconstruct the exact epoch and its successful
+    // predecessor without requiring that the reviewed parent remain latest or the epoch remain active.
+    // The outer lineage reader independently validates the complete preceding repair/recheck chain.
+    internal static async Task RequireHistoricalAsync(AppDbContext db, LineageChildReviewOrigin origin,
         CancellationToken cancellation)
+    {
+        var epoch = await FindEpochAsync(db, origin.Source.ProjectId, origin, cancellation);
+        var authority = await EfLineageRepairStore.FindAsync(db, epoch.ProjectId, epoch.AuthorizationId, cancellation);
+        var admissions = authority.Admissions();
+        var handoff = epoch.Receipt();
+        var session = await EfCollaborationStore.FindAsync(db, epoch.ProjectId, epoch.ChildSessionId, cancellation);
+        session.RequireCurrent(handoff.Child);
+        if (origin.Admission < 1 || origin.Admission > admissions.Count ||
+            origin.AuthorizationSha256 != authority.ApprovalSha256 || origin.HandoffSha256 != handoff.Digest() ||
+            handoff.AuthorizationSha256 != authority.ApprovalSha256 || handoff.Child != origin.Source ||
+            handoff.ChildSessionId != session.Id || origin.SessionRevision != 1 || session.CreatedUtc != epoch.CreatedUtc ||
+            handoff.RepairJobId != admissions[origin.Admission - 1].JobId ||
+            handoff.RepairBindingSha256 != admissions[origin.Admission - 1].BindingSha256 ||
+            handoff.Child.RunId != admissions[origin.Admission - 1].ChildRunId ||
+            (origin.Reviewer == AgentRole.LeadSoftwareEngineer &&
+                (origin.PredecessorJobId != handoff.RecheckJobId || origin.PredecessorBindingSha256 != handoff.RecheckBindingSha256)))
+        {
+            throw new DomainException(ErrorCode.SourceChanged);
+        }
+
+        var recheckId = JobId.Parse(handoff.RecheckJobId);
+        var recheck = await db.RepairRechecks.SingleOrDefaultAsync(e => e.ProjectId == epoch.ProjectId &&
+            e.Id == recheckId, cancellation);
+        if (recheck is null || recheck.CycleId.Value != handoff.RepairJobId ||
+            recheck.BindingSha256 != handoff.RecheckBindingSha256 || recheck.VerdictsSha256 != handoff.RecheckVerdictsSha256 ||
+            recheck.VerdictsJson is null || Sha256Hex.Of(recheck.VerdictsJson).Value != handoff.RecheckVerdictsSha256 ||
+            !await db.Jobs.AnyAsync(j => j.ProjectId == epoch.ProjectId && j.Id == recheckId &&
+                j.State == JobState.Succeeded && j.BindingSha256 == handoff.RecheckBindingSha256, cancellation))
+        {
+            throw new DomainException(ErrorCode.SourceChanged);
+        }
+
+        await RequirePredecessorAsync(db, origin, cancellation, historical: true);
+    }
+
+    private static async Task RequirePredecessorAsync(AppDbContext db, LineageChildReviewOrigin origin,
+        CancellationToken cancellation, bool historical = false)
     {
         var priorId = JobId.Parse(origin.PredecessorJobId);
         var prior = await db.Jobs.SingleOrDefaultAsync(j => j.ProjectId == origin.Source.ProjectId && j.Id == priorId,
@@ -124,8 +164,10 @@ internal sealed class EfLineageChildReviewStore(IDbContextFactory<AppDbContext> 
         }
 
         var review = await EfLeadReviewStore.FindAsync(db, origin.Source.ProjectId, prior.Id, leadRole, cancellation);
+        var source = historical ? await EfEngineeringVerificationReader.ReadAsync(db, origin.Source.ProjectId,
+            origin.Source.RunId, cancellation) : null;
         if (review.State != LeadReviewState.Reviewed ||
-            !await EfLeadReviewStore.CurrentAsync(db, review, leadRole, review.Reports(), cancellation))
+            !await EfLeadReviewStore.CurrentAsync(db, review, leadRole, review.Reports(), cancellation, source, pinnedParent: historical))
         {
             throw new DomainException(ErrorCode.SourceChanged);
         }
