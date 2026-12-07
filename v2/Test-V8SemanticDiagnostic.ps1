@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][ValidatePattern('^[a-f0-9]{40}$')][string]$ExpectedCommit,
-    [Parameter(Mandatory=$true)][switch]$CaptureFixtureRationales
+    [Parameter(Mandatory=$true)][switch]$CaptureFixtureRationales,
+    [ValidateSet('qwen3.6:35b-a3b','qwen3.5:9b','qwen2.5-coder:14b')][string]$DiagnosticModel = 'qwen3.6:35b-a3b'
 )
 $ErrorActionPreference = 'Stop'
 $v2 = $PSScriptRoot
@@ -32,11 +33,13 @@ New-Item -ItemType Directory -Path $out -Force | Out-Null
 $report = Join-Path $out 'semantic-diagnostic.json'
 $values = @{
     CA_V8_SEMANTIC_DIAGNOSTIC = '1'
+    CA_V8_SEMANTIC_MODEL = $DiagnosticModel
     CA_V8_SEMANTIC_REPORT = $report
     CA_V8_COMMIT = $ExpectedCommit
 }
 $previous = @{}
 Write-Host "Repository: $root | Branch: $branch | Commit: $ExpectedCommit"
+Write-Host "Diagnostic model: $DiagnosticModel (no production roster change)"
 Write-Host 'Only synthetic fixture criteria and final QA rationales are recorded. No protected project capture or qualification.'
 Write-Host "Evidence directory: $out"
 Push-Location $v2
@@ -67,9 +70,14 @@ try {
     $evidence = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
     if ($evidence.completed -ne $true -or $evidence.commit -cne $ExpectedCommit -or
         $evidence.classification -cne 'SYNTHETIC_FIXTURE_DIAGNOSTIC_ONLY' -or
-        $evidence.model -cne 'qwen3.6:35b-a3b' -or $evidence.evidenceMode -cne 'MappedSourceExcerpts' -or @($evidence.results).Count -ne 14 -or
+        $evidence.model -cne $DiagnosticModel -or $evidence.evidenceMode -cne 'MappedSourceExcerpts' -or @($evidence.results).Count -ne 14 -or
         $evidence.executionEnabled -ne $false -or $evidence.qualificationPassed -ne $false) { throw 'Incomplete diagnostic evidence' }
     Guard
+    $positive = @($evidence.results | Where-Object { $_.expectedVerdict -ceq 'Addressed' })
+    $negative = @($evidence.results | Where-Object { $_.expectedVerdict -ceq 'NotAddressed' })
+    $positiveCorrect = @($positive | Where-Object { $_.matchesExpected -eq $true }).Count
+    $negativeCorrect = @($negative | Where-Object { $_.matchesExpected -eq $true }).Count
+    Write-Host "Model: $DiagnosticModel | Positive: $positiveCorrect/$($positive.Count) | Negative: $negativeCorrect/$($negative.Count)"
     Write-Host 'V8_SEMANTIC_DIAGNOSTIC_COMPLETE (NOT qualification)' -ForegroundColor Cyan
 } finally {
     foreach ($key in $previous.Keys) { [Environment]::SetEnvironmentVariable($key,$previous[$key],'Process') }
