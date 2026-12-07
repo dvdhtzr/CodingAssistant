@@ -91,7 +91,7 @@ public sealed partial class VerificationScopeTests
                 new(compound, "Addressed"),
                 new(new("diagnostic:back", "After 8+2, Clear and Back recall display 10.", compound.Cases), "Addressed"),
                 new(new("diagnostic:count", "After 8+2, Clear, Back recall, Clear and 7*3, History contains two entries.", compound.Cases), "Addressed"),
-                new(new("diagnostic:entry", "After those calculations, recalling the history entry 8 + 2 = 10 displays 10.", compound.Cases), "Addressed"),
+                new(new("diagnostic:entry", "After 8+2, Clear, Back recall, Clear, 7*3 and opening History, recalling the entry 8 + 2 = 10 displays 10.", compound.Cases), "Addressed"),
                 new(new("diagnostic:wrong-count", "After 8+2, Clear, Back recall, Clear and 7*3, History contains three entries.", compound.Cases), "NotAddressed"),
                 new(new("diagnostic:csv", "Export downloads a CSV file containing the exact history with correctly escaped fields.", EvaluationCases), "NotAddressed"),
             };
