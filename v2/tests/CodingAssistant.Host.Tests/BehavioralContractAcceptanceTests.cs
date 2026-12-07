@@ -69,6 +69,19 @@ public sealed partial class VerificationScopeTests
             {
                 var contract = await store.RequireReviewedContractAsync(project, run, JobId.Parse(review.Id), Token);
                 Assert.Equal(review.Binding.ContractSha256, contract.ContractSha256);
+                var planning = host.Services.GetRequiredService<INativeEvaluationPlanning>();
+                const string receiptName = "windows-static-web-aaaaaaaaaaaa.json";
+                var binderInput = planning.Capture(source, contract, receiptName);
+                Assert.Equal(binderInput, planning.Capture(source, contract, receiptName));
+                using var payload = JsonDocument.Parse(binderInput.Payload);
+                Assert.Equal("prepare-admission", Field(payload.RootElement, "operation"));
+                Assert.Equal(receiptName, Field(payload.RootElement, "receiptName"));
+                Assert.False(payload.RootElement.GetProperty("currentScope").GetProperty("executionEnabled").GetBoolean());
+                Assert.Equal(contract.Contract.GetRawText(), payload.RootElement.GetProperty("reviewedContract").GetRawText());
+                Assert.Throws<CodingAssistant.Domain.DomainException>(() =>
+                    planning.Capture(source, contract with { RunId = HexId.New() }, receiptName));
+                Assert.Throws<CodingAssistant.Domain.DomainException>(() =>
+                    planning.Capture(source, contract with { ContractSha256 = new string('a', 64) }, receiptName));
             }
             else
             {
@@ -87,6 +100,10 @@ public sealed partial class VerificationScopeTests
             Assert.Contains("PRODUCT_ACCEPTANCE_REQUIRED", blockers);
             Assert.False(delivery.GetProperty("deliveryAllowed").GetBoolean());
             Assert.False(delivery.GetProperty("productAccepted").GetBoolean());
+            var preparation = delivery.GetProperty("acceptancePreparation");
+            Assert.False(preparation.GetProperty("nativePlanRevalidated").GetBoolean());
+            Assert.False(preparation.GetProperty("runtimeResultsAccepted").GetBoolean());
+            Assert.False(preparation.GetProperty("productAcceptanceAvailable").GetBoolean());
             var other = await host.SeedProjectAsync();
             using var anonymous = host.CreateClient();
             Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(url + "/" + review.Id, Token)).StatusCode);
