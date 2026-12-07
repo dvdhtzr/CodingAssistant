@@ -88,6 +88,51 @@ internal sealed class EfLineageContinuationStore(IDbContextFactory<AppDbContext>
             intent.ProposalSha256, intent.TriageSha256, intent.TriageRevision, intent.Paths, true);
     }
 
+    internal static async Task<LineageContinuationView> ViewAsync(AppDbContext db, CollaborationSession session,
+        LineageChildInvestigationView investigation, CancellationToken cancellation)
+    {
+        if (investigation.State != "ScopedRepairCandidate")
+        {
+            return new(investigation.State, investigation.Reason, null, null);
+        }
+
+        var intent = await CaptureAsync(db, session, cancellation);
+        if (intent is null)
+        {
+            return new("Escalated", "SingleExactProposalAndAssignmentRequired", null, null);
+        }
+
+        var rows = await db.Jobs.Where(j => j.ProjectId == session.ProjectId &&
+            j.Kind == CollaborationDecisionService.JobKind && j.PayloadJson.Contains(session.Id)).ToListAsync(cancellation);
+        var matches = rows.Select(j => (Job: j, Binding: EfCollaborationDecisionStore.ReadBinding(j, session.ProjectId)))
+            .Where(e => e.Binding.SessionId == session.Id && e.Binding.Continuation is not null).ToArray();
+        if (matches.Length == 0)
+        {
+            return new("Eligible", null, intent.Digest(), null);
+        }
+
+        if (matches.Length != 1 || matches[0].Binding.Continuation!.Digest() != intent.Digest())
+        {
+            throw new DomainException(ErrorCode.SourceChanged);
+        }
+
+        var job = matches[0].Job;
+        if (job.State is JobState.Queued or JobState.Admitted or JobState.Running)
+        {
+            return new("DecisionInFlight", null, intent.Digest(), job.Id.Value);
+        }
+
+        if (job.State != JobState.Succeeded)
+        {
+            return new("Escalated", job.ErrorCode ?? job.State.ToString(), intent.Digest(), job.Id.Value);
+        }
+
+        var (_, receipt) = await DelegatedReviewEvidence.ReadDecisionAsync(db, session, job.Id, cancellation);
+        return receipt.Proposal.To == AgentRole.SoftwareEngineer && receipt.Proposal.Draft.Kind == "RepairRequested"
+            ? new("DecisionAccepted", null, intent.Digest(), job.Id.Value)
+            : new("Escalated", "TechnicalLeadDeclinedRepair", intent.Digest(), job.Id.Value);
+    }
+
     internal static async Task RequireAsync(AppDbContext db, CollaborationSession session, LineageContinuationIntent intent,
         CancellationToken cancellation, bool pinnedParent = false)
     {
