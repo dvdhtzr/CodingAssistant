@@ -24,6 +24,24 @@ public sealed record AdaptiveRemediationPlan(string SessionId, int SessionRevisi
         EngineeringRunState source, RepairProposal proposal)
     {
         session.RequireAwaitingDecision(session.Revision);
+        return BuildCore(session, current, source, proposal, session.Revision);
+    }
+
+    /// <summary>Reconstructs historical plan evidence only, never a new actionable plan.</summary>
+    public static AdaptiveRemediationPlan Reconstruct(CollaborationSession session, CollaborationBinding current,
+        EngineeringRunState source, RepairProposal proposal, int recordedRevision)
+    {
+        if (recordedRevision < 1 || recordedRevision > session.Revision)
+        {
+            throw new DomainException(ErrorCode.StaleRevision);
+        }
+
+        return BuildCore(session, current, source, proposal, recordedRevision);
+    }
+
+    private static AdaptiveRemediationPlan BuildCore(CollaborationSession session, CollaborationBinding current,
+        EngineeringRunState source, RepairProposal proposal, int revision)
+    {
         session.RequireCurrent(current);
         source.RequireBinding();
         var snapshot = proposal.Snapshot();
@@ -94,7 +112,7 @@ public sealed record AdaptiveRemediationPlan(string SessionId, int SessionRevisi
                 (other.Path == action.Path && other.Kind is "InvestigateEvidence" or "ClarifySpecification" or "ProposePlanChange"))
                 .Select(other => other.Id).ToArray(),
         }).ToArray();
-        return new(session.Id, session.Revision, current, proposal.Id, proposal.SnapshotSha256,
+        return new(session.Id, revision, current, proposal.Id, proposal.SnapshotSha256,
             proposal.TriageSha256, proposal.Revision, final, candidates);
     }
 
