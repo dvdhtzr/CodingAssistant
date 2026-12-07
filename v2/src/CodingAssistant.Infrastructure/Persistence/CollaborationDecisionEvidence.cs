@@ -113,9 +113,13 @@ internal static class CollaborationDecisionEvidence
         if (continuation is not null)
         {
             using var original = JsonDocument.Parse(evidence);
-            evidence = JsonSerializer.Serialize(new { assignmentEvidence = original.RootElement, continuation,
+            evidence = JsonSerializer.Serialize(new
+            {
+                assignmentEvidence = original.RootElement,
+                continuation,
                 instruction = "Consider the exact bounded repair assignment; only RepairRequested to SoftwareEngineer can advance it. " +
-                    "Escalate instead if evidence is insufficient. Do not change the approved plan or expand paths." },
+                    "Escalate instead if evidence is insufficient. Do not change the approved plan or expand paths."
+            },
                 new JsonSerializerOptions(JsonSerializerDefaults.Web));
         }
 
