@@ -86,22 +86,24 @@ public sealed partial class VerificationScopeTests
             var compound = Assert.Single(input.Criteria, c => c.Id == "history:1");
             facts["evaluatorSha256"] = input.EvaluatorSha256;
             facts["policySha256"] = Sha256Hex.Of(BehavioralReviewHandler.Policy).Value;
-            var cases = new SemanticDiagnosticCase[]
+            facts["evidenceMode"] = "MappedSourceExcerpts";
+            var cases = input.Criteria.Select(c => new SemanticDiagnosticCase(c, "Addressed")).Concat(new SemanticDiagnosticCase[]
             {
-                new(compound, "Addressed"),
                 new(new("diagnostic:back", "After 8+2, Clear and Back recall display 10.", compound.Cases), "Addressed"),
                 new(new("diagnostic:count", "After 8+2, Clear, Back recall, Clear and 7*3, History contains two entries.", compound.Cases), "Addressed"),
                 new(new("diagnostic:entry", "After 8+2, Clear, Back recall, Clear, 7*3 and opening History, recalling the entry 8 + 2 = 10 displays 10.", compound.Cases), "Addressed"),
                 new(new("diagnostic:wrong-count", "After 8+2, Clear, Back recall, Clear and 7*3, History contains three entries.", compound.Cases), "NotAddressed"),
+                new(new("diagnostic:wrong-button-label", "After 8+2 and Clear, the Back recall button has accessible name 10.", compound.Cases), "NotAddressed"),
+                new(new("diagnostic:wrong-result", "After 8+2, Clear and Back recall, the calculator output display is 11.", compound.Cases), "NotAddressed"),
                 new(new("diagnostic:csv", "Export downloads a CSV file containing the exact history with correctly escaped fields.", EvaluationCases), "NotAddressed"),
-            };
+            }).ToArray();
 
             var invoker = services.GetRequiredService<IReceiptBoundAgentInvoker>();
             foreach (var item in cases)
             {
                 facts["currentCriterion"] = item.Criterion.Id;
                 await SaveAsync();
-                var evidence = BehavioralReviewHandler.CreateEvidence(item.Criterion, input.EvaluatorSource);
+                var evidence = FocusedSemanticEvidence(item.Criterion, input.EvaluatorSource);
                 var reference = "behavioral-diagnostic:" + CanonicalJson.Hash(new { run, item.Criterion.Id }).Value;
                 var call = new AgentCall(project, AgentRole.QaEngineer, AgentPurpose.BehavioralContractReview, defaults.Qa,
                     reference, source.State.SourceFingerprint(), BehavioralReviewHandler.Policy,
@@ -116,6 +118,7 @@ public sealed partial class VerificationScopeTests
                         criterionId = item.Criterion.Id,
                         criterion = item.Criterion.Text,
                         expectedVerdict = item.ExpectedVerdict,
+                        evidenceSha256 = Sha256Hex.Of(evidence).Value,
                         verdict = verdict.Verdict,
                         rationale = verdict.Rationale,
                         matchesExpected = verdict.Verdict == item.ExpectedVerdict,
