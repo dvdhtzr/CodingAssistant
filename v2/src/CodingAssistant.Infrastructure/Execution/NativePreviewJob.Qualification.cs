@@ -140,7 +140,24 @@ internal sealed partial class NativePreviewJob
 
             if (!members.SequenceEqual(new[] { checked((int)pid) }))
             {
-                throw Refused("ExactJobMembers", $"expected={pid}; actual={string.Join(",", members)}");
+                // Names are diagnostics only. Never whitelist a name or tolerate an
+                // extra member, even if it appears to be a Windows console host.
+                var identities = string.Join(",", members.Select(DescribeMember));
+                throw Refused("ExactJobMembers", $"expected={pid}; actual={string.Join(",", members)}; images={identities}");
+            }
+        }
+
+        private static string DescribeMember(int pid)
+        {
+            try
+            {
+                using var process = Process.GetProcessById(pid);
+                return $"{pid}:{process.ProcessName}";
+            }
+            catch (Exception error) when (error is ArgumentException or InvalidOperationException or
+                System.ComponentModel.Win32Exception or NotSupportedException)
+            {
+                return $"{pid}:unavailable";
             }
         }
 
