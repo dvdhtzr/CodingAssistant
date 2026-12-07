@@ -51,6 +51,9 @@ public sealed class LineageRepairService(ILineageRepairStore store, RepairCycleS
     public Task<LineageRepairView> GetAsync(ProjectId project, string id, CancellationToken cancellation) =>
         store.GetAsync(project, HexId.Require(id), cancellation);
 
+    public Task<IReadOnlyList<string>> ForSessionAsync(ProjectId project, string sessionId, CancellationToken cancellation) =>
+        store.ForSessionAsync(project, HexId.Require(sessionId), cancellation);
+
     public async Task<LineageRepairView> RevokeAsync(ProjectId project, string id, ChangeCollaborationRequest request,
         CancellationToken cancellation)
     {
