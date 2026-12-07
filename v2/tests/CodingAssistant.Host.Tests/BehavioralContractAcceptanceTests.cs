@@ -64,6 +64,18 @@ public sealed partial class VerificationScopeTests
             Assert.False(review.RuntimeQualified);
             Assert.False(review.Verified);
 
+            var store = host.Services.GetRequiredService<IBehavioralReviewStore>();
+            if (expected == "Reviewed")
+            {
+                var contract = await store.RequireReviewedContractAsync(project, run, JobId.Parse(review.Id), Token);
+                Assert.Equal(review.Binding.ContractSha256, contract.ContractSha256);
+            }
+            else
+            {
+                await Assert.ThrowsAsync<CodingAssistant.Domain.DomainException>(() =>
+                    store.RequireReviewedContractAsync(project, run, JobId.Parse(review.Id), Token));
+            }
+
             _ = await RunLeadAsync(project, run, client);
             _ = await RunQaAsync(project, run, client);
             var delivery = await client.GetFromJsonAsync<JsonElement>(DeliveryUrl(project), Token);
@@ -91,6 +103,8 @@ public sealed partial class VerificationScopeTests
             var damaged = (await client.GetFromJsonAsync<BehavioralReviewView>(url + "/" + review.Id, Token))!;
             Assert.False(damaged.Current);
             Assert.Empty(damaged.Receipts);
+            await Assert.ThrowsAsync<CodingAssistant.Domain.DomainException>(() =>
+                store.RequireReviewedContractAsync(project, run, JobId.Parse(review.Id), Token));
             using var revoked = await client.PostAsJsonAsync(url + "/" + review.Id + "/revoke",
                 new { confirmation = "REVOKE BEHAVIOR " + review.BindingSha256 }, Token);
             revoked.EnsureSuccessStatusCode();
