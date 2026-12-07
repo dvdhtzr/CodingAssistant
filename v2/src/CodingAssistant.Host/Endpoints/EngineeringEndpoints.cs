@@ -136,6 +136,18 @@ public static class EngineeringEndpoints
             Results.Ok(CodeAtlasIndexer.Index(runId,
                 (await engineering.GetAsync(ProjectId.Parse(projectId), runId, cancellation)).Sources)));
 
+        api.MapPost("/projects/{projectId}/behavioral-reviews", async (string projectId, BehavioralReviewRequest request,
+            BehavioralReviewService service, CancellationToken cancellation) =>
+            Results.Ok(await service.StartAsync(ProjectId.Parse(projectId), request, cancellation)));
+
+        api.MapGet("/projects/{projectId}/behavioral-reviews/{reviewId}", async (string projectId, string reviewId,
+            BehavioralReviewService service, CancellationToken cancellation) =>
+            Results.Ok(await service.GetAsync(ProjectId.Parse(projectId), reviewId, cancellation)));
+
+        api.MapPost("/projects/{projectId}/behavioral-reviews/{reviewId}/revoke", async (string projectId, string reviewId,
+            RevokeBehavioralReviewRequest request, BehavioralReviewService service, CancellationToken cancellation) =>
+            Results.Ok(await service.RevokeAsync(ProjectId.Parse(projectId), reviewId, request.Confirmation, cancellation)));
+
         api.MapGet(run + "/repair-progress", async (string projectId, string runId, IRunReviewEvidenceReader reader,
             CancellationToken cancellation) =>
             Results.Ok((await reader.ReadAsync(ProjectId.Parse(projectId), runId, cancellation)).RepairProgress));
@@ -213,3 +225,5 @@ public static class EngineeringEndpoints
         return output.ToArray();
     }
 }
+
+public sealed record RevokeBehavioralReviewRequest(string? Confirmation);
