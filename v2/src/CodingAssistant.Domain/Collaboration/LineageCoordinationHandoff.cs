@@ -30,7 +30,13 @@ public sealed record LineageCoordinationHandoff(
     {
         authority.RequireActive();
         var approval = authority.Approval();
-        var last = authority.Admissions().LastOrDefault() ?? throw new DomainException(ErrorCode.InvalidState);
+        var entries = authority.Admissions();
+        if (evidence.Admission < 1 || evidence.Admission > entries.Count || (!retired && evidence.Admission != entries.Count))
+        {
+            throw new DomainException(ErrorCode.SourceChanged);
+        }
+
+        var last = entries[evidence.Admission - 1];
         if (retired)
         {
             if (previous.State != CollaborationSessionState.Continued || previous.Revision != last.SessionRevision + 1)
