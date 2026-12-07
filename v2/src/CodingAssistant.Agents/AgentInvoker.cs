@@ -36,6 +36,11 @@ public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients,
         Func<CancellationToken, Task>? requireCurrent = null)
     {
         AgentCapabilities.Require(call.Role, AgentCapability.SendMessage);
+        if (call.Purpose == AgentPurpose.BehavioralContractReview && call.Role != AgentRole.QaEngineer)
+        {
+            throw new DomainException(ErrorCode.AgentCapabilityDenied);
+        }
+
         await using var session = await gate.BeginAsync(
             new InferenceRequest(call.ProjectId, call.Role, call.ReferenceId, call.SourceSha256, call.Model), cancellation);
 
@@ -101,7 +106,7 @@ public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients,
 
         // Source writes and independent Lead reviews require an observed model digest and response hash.
         var observe = expectedModelDigest is not null ||
-            call.Purpose is AgentPurpose.SoftwareEngineer or AgentPurpose.LeadSoftwareEngineer or AgentPurpose.QaEngineer;
+            call.Purpose is AgentPurpose.SoftwareEngineer or AgentPurpose.LeadSoftwareEngineer or AgentPurpose.QaEngineer or AgentPurpose.BehavioralContractReview;
         var before = observe ? await catalog.DigestAsync(call.Model, cancellation) : null;
         if (expectedModelDigest is not null && before != expectedModelDigest)
         {
