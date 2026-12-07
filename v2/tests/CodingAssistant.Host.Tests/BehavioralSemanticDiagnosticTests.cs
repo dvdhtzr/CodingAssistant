@@ -89,7 +89,7 @@ public sealed partial class VerificationScopeTests
             var compound = Assert.Single(input.Criteria, c => c.Id == "history:1");
             facts["evaluatorSha256"] = input.EvaluatorSha256;
             facts["policySha256"] = Sha256Hex.Of(BehavioralReviewHandler.Policy).Value;
-            facts["evidenceMode"] = "MappedSourceExcerpts";
+            facts["evidenceMode"] = "TypedAssertionProjection";
             var cases = input.Criteria.Select(c => new SemanticDiagnosticCase(c, "Addressed")).Concat(new SemanticDiagnosticCase[]
             {
                 new(new("diagnostic:back", "After 8+2, Clear and Back recall display 10.", compound.Cases), "Addressed"),
@@ -106,7 +106,7 @@ public sealed partial class VerificationScopeTests
             {
                 facts["currentCriterion"] = item.Criterion.Id;
                 await SaveAsync();
-                var evidence = FocusedSemanticEvidence(item.Criterion, input.EvaluatorSource);
+                var evidence = StructuredSemanticEvidence(item.Criterion, input.EvaluatorSource);
                 var reference = "behavioral-diagnostic:" + CanonicalJson.Hash(new { run, item.Criterion.Id }).Value;
                 var call = new AgentCall(project, AgentRole.QaEngineer, AgentPurpose.BehavioralContractReview, diagnosticModel,
                     reference, source.State.SourceFingerprint(), BehavioralReviewHandler.Policy,
