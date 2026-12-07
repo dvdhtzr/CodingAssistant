@@ -72,6 +72,10 @@ try {
     $env:MSBUILDDISABLENODEREUSE = '1'
     RunStage 'format' @('format','CodingAssistant.slnx','--verify-no-changes')
     RunStage 'build' @('build','CodingAssistant.slnx')
+    RunStage 'recovery-runner-focused' @('test','--project','tests/CodingAssistant.Application.Tests','--no-build','--filter','Recovery_fences_late_worker_outcomes_and_explicit_resume_until_attempt_drains','--output','Detailed','--no-progress','--no-ansi')
+    for ($attempt = 1; $attempt -le 5; $attempt++) {
+        RunStage ("recovery-host-focused-" + $attempt) @('test','--project','tests/CodingAssistant.Host.Tests','--no-build','--filter','Restart_interrupts_an_inflight_repair_and_a_late_reply_neither_replays_inference_nor_saves_source','--output','Detailed','--no-progress','--no-ansi')
+    }
     RunStage 'backend' @('test','--solution','CodingAssistant.slnx','--no-build','--output','Detailed','--no-progress','--no-ansi')
     RunStage 'ef' @('ef','migrations','has-pending-model-changes','--project','src\CodingAssistant.Infrastructure','--startup-project','src\CodingAssistant.Infrastructure','--no-build')
     $web = Join-Path $v2 'src\CodingAssistant.Web'
