@@ -81,6 +81,9 @@ function AuthorizationWorkspace({ project }: { project: string }) {
     };
     try {
       const value = await previewLineage(project, session.id, request, new AbortController().signal);
+      if (value.approval.scope.root.source.runId !== session.binding.runId ||
+          value.approval.scope.root.source.sourceSha256 !== session.binding.sourceSha256)
+        throw new Error('Preview source changed');
       setPrepared({ request, preview: value });
     } catch { setMessage('Preview refused or unavailable. No approval was submitted.'); }
     finally { setBusy(false); }
