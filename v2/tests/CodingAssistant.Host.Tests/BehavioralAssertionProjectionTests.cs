@@ -15,7 +15,7 @@ public sealed partial class VerificationScopeTests
         var input = host.Services.GetRequiredService<IBehavioralContractInspector>().Capture(source,
             new(run, source.State.SourceFingerprint(), source.LineageSha256, mappings));
         var projected = EvaluationCases.Select(name => ProjectAssertions(name, input.EvaluatorSource)).ToArray();
-        Assert.Equal(new[] { 6, 4, 4, 13, 13, 7, 8 }, projected.Select(c => c.Steps.Count));
+        Assert.Equal(new[] { 6, 4, 4, 14, 14, 8, 9 }, projected.Select(c => c.Steps.Count));
         var mouse = projected[0];
         Assert.True(ContainsExactSequence(mouse,
             ("RequireDisplayEquals", "p", "0"), ("ClickExactButton", "p", "2"),
