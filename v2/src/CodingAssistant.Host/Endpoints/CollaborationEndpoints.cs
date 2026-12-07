@@ -84,6 +84,10 @@ public static class CollaborationEndpoints
             LineageRepairRequest request, LineageRepairService service, CancellationToken cancellation) =>
             Results.Ok(await service.PreviewAsync(ProjectId.Parse(projectId), sessionId, request, cancellation)));
 
+        api.MapGet(root + "/{sessionId}/lineage-repair", async (string projectId, string sessionId,
+            LineageRepairService service, CancellationToken cancellation) =>
+            Results.Ok(new { authorizationIds = await service.ForSessionAsync(ProjectId.Parse(projectId), sessionId, cancellation) }));
+
         api.MapPost(root + "/{sessionId}/lineage-repair", async (string projectId, string sessionId,
             LineageRepairRequest request, LineageRepairService service, CancellationToken cancellation) =>
             Results.Ok(await service.ApproveAsync(ProjectId.Parse(projectId), sessionId, request, cancellation)));
