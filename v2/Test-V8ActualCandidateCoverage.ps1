@@ -71,7 +71,7 @@ foreach ($scenario in @('positive','negative-history-persistence')) {
     }
     Write-Host $package.mapping.confirmation
 }
-if (@($MappingConfirmations).Count -eq 0) {
+if (!$MappingConfirmations -or @($MappingConfirmations).Count -eq 0) {
     Write-Host 'Review both private JSON packages as text before approving. These are mapping approvals only, not authorization to run generated source.'
     $MappingConfirmations = @(
         (Read-Host 'Type the exact positive mapping confirmation'),
