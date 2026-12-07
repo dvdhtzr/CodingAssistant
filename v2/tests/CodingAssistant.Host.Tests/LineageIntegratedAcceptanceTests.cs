@@ -102,6 +102,11 @@ public sealed partial class VerificationScopeTests
                 $"/api/projects/{other.Id}/collaboration/{sessionId}/lineage-repair", Token)).StatusCode);
             var factory = reopened.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
             await using var db = await factory.CreateDbContextAsync(Token);
+            var history = await restarted.GetFromJsonAsync<JsonElement>($"/api/projects/{project}/repair-cycles", Token);
+            Assert.Equal(jobId.Value, Field(Assert.Single(history.GetProperty("cycles").EnumerateArray()), "id"));
+            Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync($"/api/projects/{project}/repair-cycles", Token)).StatusCode);
+            var unrelated = await restarted.GetFromJsonAsync<JsonElement>($"/api/projects/{other.Id}/repair-cycles", Token);
+            Assert.Empty(unrelated.GetProperty("cycles").EnumerateArray());
             Assert.Equal(2, await db.EngineeringRuns.CountAsync(r => r.ProjectId == project, Token));
             Assert.Empty(await db.EngineeringSourceWrites.Where(w => w.RunId == childRun).ToListAsync(Token));
             Assert.True(await db.EngineeringRuns.AnyAsync(r => r.Id == rootRun && r.ProjectId == project, Token));
