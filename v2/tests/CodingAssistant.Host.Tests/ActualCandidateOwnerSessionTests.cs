@@ -337,6 +337,15 @@ public sealed partial class VerificationScopeTests
                     Assert.False(await db.ActivityEvents.AnyAsync(e => e.ReferenceType == "NativeQualificationExecution", token));
                 }
 
+                if (recovery)
+                {
+                    facts["stage"] = "DisposableSuccessorLifecycle";
+                    await SaveAsync();
+                    await ValidateDisposableSuccessorLifecycleAsync(selected.BinderPins, inspectorHash, bridgeHash,
+                        receipts, cleanupPins, launchHash, token);
+                    facts["disposableSuccessorLifecyclePassed"] = true;
+                }
+
                 facts["stage"] = "Complete";
                 facts["passed"] = true;
                 return;
@@ -413,7 +422,7 @@ public sealed partial class VerificationScopeTests
                 Assert.Equal(expected, plan.Preflight.ExpectedOutcome);
                 if (successor is not null)
                 {
-                    Assert.NotEqual(facts["retiredExecutionPlanSha256"], plan.ExecutionPlanSha256);
+                    Assert.NotEqual((string)facts["retiredExecutionPlanSha256"]!, plan.ExecutionPlanSha256);
                     facts["successorReviewId"] = staged.Id;
                 }
                 Assert.False(plan.ProductionExecutionEnabled);
@@ -529,6 +538,97 @@ public sealed partial class VerificationScopeTests
             Environment.SetEnvironmentVariable(BehavioralDriverEvidenceSource.PinsVariable, previous);
             await SaveAsync();
         }
+    }
+
+    // Matching scripted approvals are permitted ONLY on this disposable fixture.
+    // Neither of the retained actual candidate identities is staged or acknowledged.
+    private static async Task ValidateDisposableSuccessorLifecycleAsync(NativeEvaluationBinderPins binderPins,
+        string inspectorHash, string bridgeHash, IReadOnlyList<string> receipts,
+        IReadOnlyDictionary<string, string> cleanupPins, string launchHash, CancellationToken token)
+    {
+        using var fixture = new TestHost();
+        var services = fixture.Services;
+        var (project, run, mapping) = await ApprovedAdvisoryFixtureAsync(fixture);
+        fixture.Chat.BehavioralReviewReply = AdvisoryReply("Addressed");
+        var advisory = services.GetRequiredService<BehavioralAdvisoryService>();
+        var started = await advisory.StartAsync(project, mapping.Id, token);
+        var completed = await services.GetRequiredService<CodingAssistant.Application.Jobs.JobRunner>()
+            .WaitAsync(JobId.Parse(started.Id), token);
+        Assert.Equal(CodingAssistant.Domain.Jobs.JobState.Succeeded, completed.State);
+        var authority = await advisory.SealAsync(project, started.Id, token);
+        var contexts = services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        string successorProposalId;
+        string successorAdmissionId;
+        string predecessorAttempt;
+        string successorAttempt;
+        using (var session = await NativeEvaluationPlanningSession.OpenAsync(contexts,
+            services.GetRequiredService<IBehavioralContractInspector>(), services.GetRequiredService<ModelDefaults>(),
+            services.GetRequiredService<INativeEvaluationPlanning>(), services.GetRequiredService<INativeEvaluationInspector>(),
+            TimeProvider.System, project, run, started.Id, binderPins,
+            services.GetRequiredService<IBehavioralAssertionProjector>(), token))
+        {
+            Assert.Equal(authority.AuthoritySha256, session.Identity.CoverageAuthoritySha256);
+            var original = await session.StageAsync(session.Identity.ReviewSha256, HexId.New(), token);
+            await session.AcknowledgeAsync(original.Id, original.ReviewConfirmation(), token);
+            var proposal = await session.ProposeAsync(original.Id, HexId.New(), token);
+            predecessorAttempt = HexId.New();
+            var admission = await session.PrepareAdmissionAsync(proposal.Id, HexId.New(), predecessorAttempt,
+                inspectorHash, bridgeHash, receipts, token);
+            var oldPlan = await session.PrepareExecutionQualificationPlanAsync(proposal.Id, admission.Id, predecessorAttempt,
+                NativeQualificationExpectedOutcome.ChecksPassedNotVerified, inspectorHash, bridgeHash, receipts, cleanupPins, launchHash, token);
+            await Assert.ThrowsAsync<DomainException>(() => session.PreviewSuccessorAsync(inspectorHash, bridgeHash, receipts, token));
+            await session.RevokeProposalAsync(proposal.Id, token);
+            var eligibility = await session.PreviewSuccessorAsync(inspectorHash, bridgeHash, receipts, token);
+            Assert.Equal(admission.Id, eligibility.Binding.PredecessorAdmissionId);
+            await Assert.ThrowsAsync<DomainException>(() => session.StageSuccessorAsync(eligibility,
+                oldPlan.Confirmation, inspectorHash, bridgeHash, receipts, token));
+
+            var successor = await session.StageSuccessorAsync(eligibility, eligibility.Confirmation, inspectorHash, bridgeHash, receipts, token);
+            Assert.NotEqual(original.Id, successor.Id);
+            Assert.Equal(original.Identity, successor.Identity);
+            await Assert.ThrowsAsync<DomainException>(() => session.StageSuccessorAsync(eligibility,
+                eligibility.Confirmation, inspectorHash, bridgeHash, receipts, token));
+            await Assert.ThrowsAsync<DomainException>(() => session.StageAsync(session.Identity.ReviewSha256, HexId.New(), token));
+            await Assert.ThrowsAsync<DomainException>(() => session.AcknowledgeAsync(successor.Id, original.ReviewConfirmation(), token));
+            await session.AcknowledgeAsync(successor.Id, eligibility.ReviewConfirmation(session.Identity), token);
+            var newProposal = await session.ProposeAsync(successor.Id, HexId.New(), token);
+            successorProposalId = newProposal.Id;
+            Assert.NotEqual(proposal.Id, newProposal.Id);
+            await Assert.ThrowsAsync<DomainException>(() => session.PrepareAdmissionAsync(newProposal.Id, HexId.New(), predecessorAttempt,
+                inspectorHash, bridgeHash, receipts, token));
+            successorAttempt = HexId.New();
+            var newAdmission = await session.PrepareAdmissionAsync(newProposal.Id, HexId.New(), successorAttempt,
+                inspectorHash, bridgeHash, receipts, token);
+            successorAdmissionId = newAdmission.Id;
+            Assert.NotEqual(admission.Id, newAdmission.Id);
+            var newPlan = await session.PrepareExecutionQualificationPlanAsync(newProposal.Id, newAdmission.Id, successorAttempt,
+                oldPlan.Preflight.ExpectedOutcome, inspectorHash, bridgeHash, receipts, cleanupPins, launchHash, token);
+            Assert.NotEqual(oldPlan.ExecutionPlanSha256, newPlan.ExecutionPlanSha256);
+            Assert.Equal(oldPlan.Preflight.Identity, newPlan.Preflight.Identity);
+            Assert.Throws<DomainException>(() => newPlan.RequireExact(newPlan, oldPlan.Confirmation));
+            Assert.Equal(newPlan, await session.PrepareExecutionQualificationPlanAsync(newProposal.Id, newAdmission.Id, successorAttempt,
+                oldPlan.Preflight.ExpectedOutcome, inspectorHash, bridgeHash, receipts, cleanupPins, launchHash, token));
+            await using var db = await contexts.CreateDbContextAsync(token);
+            var approval = Assert.Single(await db.ActivityEvents.AsNoTracking().Where(e => e.ReferenceType == "NativeQualificationSuccessor").ToListAsync(token));
+            Assert.Equal(successor.Id, approval.ReferenceId);
+            Assert.Empty(await db.NativeDispatchObligations.ToListAsync(token));
+            Assert.False(await db.ActivityEvents.AnyAsync(e => e.ReferenceType == "NativeQualificationExecution", token));
+            // Tamper only this fixture: a generation hash alone is not authorization.
+            await db.ActivityEvents.Where(e => e.Sequence == approval.Sequence).ExecuteDeleteAsync(token);
+            await Assert.ThrowsAsync<DomainException>(() => session.PrepareExecutionQualificationPlanAsync(newProposal.Id,
+                newAdmission.Id, successorAttempt, oldPlan.Preflight.ExpectedOutcome, inspectorHash, bridgeHash, receipts, cleanupPins, launchHash, token));
+        }
+
+        await EfNativeEvaluationLedger.RecoverAsync(contexts, TimeProvider.System, token);
+        await using var recovered = await contexts.CreateDbContextAsync(token);
+        Assert.Equal(NativeEvaluationProposalState.Interrupted,
+            (await recovered.NativeExecutionProposals.SingleAsync(p => p.Id == successorProposalId, token)).State);
+        Assert.Equal(NativePilotAdmissionState.Interrupted,
+            (await recovered.NativePilotAdmissions.SingleAsync(a => a.Id == successorAdmissionId, token)).State);
+        Assert.False((await recovered.NativePilotAttempts.SingleAsync(a => a.AttemptId == predecessorAttempt, token)).CleanupPending);
+        Assert.False((await recovered.NativePilotAttempts.SingleAsync(a => a.AttemptId == successorAttempt, token)).CleanupPending);
+        Assert.Empty(await recovered.NativeDispatchObligations.ToListAsync(token));
+        Assert.Empty(await recovered.NativeCleanupReceipts.ToListAsync(token));
     }
 
     private sealed class QualificationNoInferenceFactory : IChatClientFactory

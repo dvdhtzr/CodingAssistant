@@ -90,6 +90,7 @@ if (!$readinessOnly) {
     $expectedReview = $selected[0].nativeReviewConfirmation
     if ($recovery) {
         if ($ready.scenario -cne 'recovery-readiness' -or $ready.wrongSuccessorConfirmationRefused -ne $true -or
+            $ready.disposableSuccessorLifecyclePassed -ne $true -or
             $ready.successorPlan.executionEnabled -ne $false -or
             $ready.successorPlan.binding.predecessorAttemptId -cne $cancelled.executionPlan.preflight.attemptId) {
             throw 'Exact successor readiness evidence required'
@@ -227,6 +228,7 @@ try {
         }
         if ($recovery) {
             if ($result.wrongSuccessorConfirmationRefused -ne $true -or
+                $result.disposableSuccessorLifecyclePassed -ne $true -or
                 $result.successorPlan.executionEnabled -ne $false -or
                 $result.successorPlan.binding.predecessorAttemptId -cne $cancelled.executionPlan.preflight.attemptId -or
                 @($result.candidates | Where-Object { $_.scenario -ceq 'negative-history-persistence' -and $_.available -eq $true }).Count -ne 1) {

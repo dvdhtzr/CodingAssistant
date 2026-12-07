@@ -165,7 +165,7 @@ public sealed partial class EfNativeEvaluationLedger
             admission.HistoricalEvidenceSha256, engine, NativeQualificationSuccessorPlan.GenerationFor(identity, original.Id));
     }
 
-    private static async Task RequireSuccessorReceiptAsync(AppDbContext db, NativeEvaluationReview review,
+    internal static async Task RequireSuccessorReceiptAsync(AppDbContext db, NativeEvaluationReview review,
         NativeEvaluationIdentity current, CancellationToken cancellation)
     {
         if (!review.IsSuccessor())
