@@ -34,6 +34,7 @@ internal sealed class NativeEvaluationBinderRequest
     internal string Script => Path.Combine(_pins.RepositoryRoot, BridgePath);
     internal string Payload => Input.Payload;
     internal string ReceiptName => _pins.ReceiptName;
+    internal string RepositoryRoot => _pins.RepositoryRoot;
     internal string PinBindingSha256 => CanonicalJson.Hash(_pins).Value;
 
     internal NativeActiveCleanupPins PrepareQualificationCleanupPins(IReadOnlyDictionary<string, string> additionalPins)

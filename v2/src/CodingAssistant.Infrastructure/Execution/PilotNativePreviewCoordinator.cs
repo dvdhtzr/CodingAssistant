@@ -33,7 +33,7 @@ internal static class PilotNativePreviewCoordinator
 
     // A future qualified owner must retain the same lease through fresh evidence capture,
     // claim commit, launch and cleanup. This method only reconstructs read-only evidence.
-    internal static async Task<INativePilotEvidenceReader> CapturePreparedEvidenceAsync(EfNativeEvaluationLedger ledger,
+    internal static async Task<PreparedEvidence> CapturePreparedEvidenceAsync(EfNativeEvaluationLedger ledger,
         NativeOwnerLease lease, ProjectId projectId, string proposalId, string attemptId, PilotInspectorBinding pins,
         string trustedReceiptName, CancellationToken cancellation)
     {
@@ -63,9 +63,14 @@ internal static class PilotNativePreviewCoordinator
 
     // No subprocess, network or nested database context is invoked by the evidence reader.
     // This reader is exact to one prepared proposal/attempt; the ledger does not accept a stale snapshot.
-    private sealed class PreparedEvidence(NativeOwnerLease lease, PilotTransportRequest request, NativeTransportSnapshot snapshot,
+    internal sealed class PreparedEvidence(NativeOwnerLease lease, PilotTransportRequest request, NativeTransportSnapshot snapshot,
         PilotHistoricalInspection history, PilotTransportPreview preview) : INativePilotEvidenceReader
     {
+        internal PilotTransportRequest Request => request;
+        internal NativeTransportSnapshot Snapshot => snapshot;
+        internal PilotHistoricalInspection History => history;
+        internal PilotTransportPreview Preview => preview;
+
         public Task<NativePilotEvidence?> ReadAsync(AppDbContext context, string proposalId, string attemptId,
             CancellationToken cancellation)
         {

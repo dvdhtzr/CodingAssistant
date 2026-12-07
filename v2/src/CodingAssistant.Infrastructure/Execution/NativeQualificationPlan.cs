@@ -100,6 +100,13 @@ internal sealed class NativeQualificationPins
         VerifyFiles();
     }
 
+    internal string RepositoryRoot => _binder.RepositoryRoot;
+    internal string NodeExecutable => _binder.NodeExecutable;
+    internal string NodeSha256 => _binder.NodeSha256;
+    internal string DockerExecutable => _binder.DockerExecutable;
+    internal string DockerSha256 => _binder.DockerSha256;
+    internal NativeActiveCleanupPins Cleanup => _cleanup;
+
     internal string BindingSha256 => CanonicalJson.Hash(new
     {
         Version = NativeQualificationPlan.PlanVersion,
