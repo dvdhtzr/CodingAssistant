@@ -61,7 +61,7 @@ internal static class DelegatedReviewEvidence
 
         var decision = EfCollaborationDecisionStore.ReadBinding(job, project);
         var revision = historicalRevision ?? session.Revision;
-        if (revision > session.Revision || decision.SessionId != session.Id || decision.SessionRevision != revision ||
+        if (revision < 1 || revision > session.Revision || decision.SessionId != session.Id || decision.SessionRevision != revision ||
             decision.SessionBindingSha256 != session.BindingSha256)
         {
             throw new DomainException(ErrorCode.SourceChanged);
