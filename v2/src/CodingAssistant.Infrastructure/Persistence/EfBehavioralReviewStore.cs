@@ -215,7 +215,7 @@ internal sealed class EfBehavioralReviewStore(IDbContextFactory<AppDbContext> co
             }
         }
 
-        return new(job.Id.Value, job.State.ToString(), state, current, binding, receipts, job.ErrorCode);
+        return new(job.Id.Value, job.State.ToString(), state, current, job.BindingSha256!, binding, receipts, job.ErrorCode);
     }
 
     private async Task<BehavioralReviewWork> RequireRunningAsync(AppDbContext db, ProjectId project, Job job, string? hash,
