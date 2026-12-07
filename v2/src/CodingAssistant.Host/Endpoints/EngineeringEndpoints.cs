@@ -136,6 +136,10 @@ public static class EngineeringEndpoints
             Results.Ok(CodeAtlasIndexer.Index(runId,
                 (await engineering.GetAsync(ProjectId.Parse(projectId), runId, cancellation)).Sources)));
 
+        api.MapPost("/projects/{projectId}/behavioral-coverage/preview", async (string projectId, BehavioralCoveragePreviewRequest request,
+            BehavioralCoveragePreviewService service, CancellationToken cancellation) =>
+            Results.Ok(await service.PreviewAsync(ProjectId.Parse(projectId), request, cancellation)));
+
         api.MapPost("/projects/{projectId}/behavioral-reviews", async (string projectId, BehavioralReviewRequest request,
             BehavioralReviewService service, CancellationToken cancellation) =>
             Results.Ok(await service.StartAsync(ProjectId.Parse(projectId), request, cancellation)));
