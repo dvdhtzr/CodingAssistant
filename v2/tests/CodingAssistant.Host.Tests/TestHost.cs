@@ -323,6 +323,11 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
 
     public Dictionary<string, string> LeadFileReplies { get; } = new(StringComparer.Ordinal);
 
+    private int _behavioralReviewCalls;
+    public int BehavioralReviewCalls => Volatile.Read(ref _behavioralReviewCalls);
+    public ReplyGate? BehavioralReviewGate { get; set; }
+    public ConcurrentQueue<string> BehavioralReviewReplies { get; } = new();
+
     public string BehavioralReviewReply { get; set; } = """
         {"verdict":"UnableToDetermine","rationale":"The trusted evaluator does not establish coverage of this criterion."}
         """;
@@ -457,7 +462,15 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
             owner.SystemPrompts.Enqueue(instructions);
             if (instructions.Contains("BEHAVIORAL CONTRACT REVIEW:", StringComparison.Ordinal))
             {
-                return new ChatResponse(new ChatMessage(ChatRole.Assistant, owner.BehavioralReviewReply));
+                Interlocked.Increment(ref owner._behavioralReviewCalls);
+                if (owner.BehavioralReviewGate is { } behavioralGate)
+                {
+                    behavioralGate.Entered.TrySetResult();
+                    await behavioralGate.Release.Task;
+                }
+
+                return new ChatResponse(new ChatMessage(ChatRole.Assistant,
+                    owner.BehavioralReviewReplies.TryDequeue(out var behavioralReply) ? behavioralReply : owner.BehavioralReviewReply));
             }
 
             if (instructions.Contains("LINEAGE RECHECK:", StringComparison.Ordinal))
