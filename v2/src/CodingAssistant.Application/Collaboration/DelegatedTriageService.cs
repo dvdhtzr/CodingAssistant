@@ -98,7 +98,8 @@ public sealed class DelegatedTriageService(IDelegatedTriageStore store, RoleMode
 }
 
 public sealed class DelegatedTriageHandler(IDelegatedTriageStore store, IReceiptBoundAgentInvoker invoker,
-    RoleModelService models, IModelCatalog catalog, IActivityNotifier notifier, ILogger<DelegatedTriageHandler> logger) : IJobHandler
+    RoleModelService models, IModelCatalog catalog, IActivityNotifier notifier, ILogger<DelegatedTriageHandler> logger,
+    Lazy<LineageChildInvestigationService> investigation) : IJobHandler
 {
     public string Kind => DelegatedTriageService.JobKind;
 
@@ -140,6 +141,14 @@ public sealed class DelegatedTriageHandler(IDelegatedTriageStore store, IReceipt
         }
 
         return JobOutcome.Success;
+    }
+
+    public async Task AfterSucceededAsync(JobContext job, CancellationToken cancellation)
+    {
+        if (job.ProjectId is { } project)
+        {
+            await investigation.Value.AdvanceAsync(project, job.Id, cancellation);
+        }
     }
 
     private async Task<DelegatedTriageWork> RequireAsync(JobContext job, bool running, CancellationToken cancellation)

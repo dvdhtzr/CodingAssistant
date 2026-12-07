@@ -50,6 +50,8 @@ public static class InfrastructureServices
         services.AddSingleton<IDelegatedReviewStore, EfDelegatedReviewStore>();
         services.AddSingleton<IDelegatedRepairGrantStore, EfDelegatedRepairGrantStore>();
         services.AddSingleton<ILineageRepairStore, EfLineageRepairStore>();
+        services.AddSingleton<ILineageChildReviewStore, EfLineageChildReviewStore>();
+        services.AddSingleton<ILineageChildInvestigationStore, EfLineageChildInvestigationStore>();
         services.AddSingleton<IDelegatedTriageStore, EfDelegatedTriageStore>();
         services.AddSingleton<IAgentCommunicationStore, EfAgentCommunicationStore>();
         services.AddSingleton<IEngineeringStore, EfEngineeringStore>();

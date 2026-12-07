@@ -1,4 +1,5 @@
 using CodingAssistant.Application.Activity;
+using CodingAssistant.Application.Collaboration;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
@@ -11,7 +12,7 @@ using Microsoft.Extensions.Logging;
 namespace CodingAssistant.Application.Review;
 
 public sealed class LeadReviewHandler(SourceReviewJobRunner runner, ILeadSourceReviewer reviewer, ILeadReviewStore store,
-    RepairRecoveryService recovery, ILogger<LeadReviewHandler> logger) : IJobHandler
+    RepairRecoveryService recovery, ILogger<LeadReviewHandler> logger, Lazy<LineageChildReviewService> childReviews) : IJobHandler
 {
     public string Kind => LeadReviewService.JobKind;
 
@@ -20,7 +21,7 @@ public sealed class LeadReviewHandler(SourceReviewJobRunner runner, ILeadSourceR
         var outcome = await runner.RunAsync<LeadReviewCandidate>(job, AgentRole.LeadSoftwareEngineer,
             async (request, _, token) => new LeadReviewCandidate(request.File.Path, request.File.Sha256,
                 await reviewer.ReviewAsync(request, token)), store.CompleteAsync, cancellation);
-        if (outcome.Error is null && job.Payload<LeadReviewBinding>().DelegatedOrigin is null)
+        if (outcome.Error is null && job.Payload<LeadReviewBinding>() is { DelegatedOrigin: null, LineageOrigin: null })
         {
             var project = job.ProjectId ?? throw new DomainException(ErrorCode.InvalidInput);
             var review = await store.GetAsync(project, job.Id, cancellation);
@@ -37,11 +38,20 @@ public sealed class LeadReviewHandler(SourceReviewJobRunner runner, ILeadSourceR
         return outcome;
     }
 
+    public async Task AfterSucceededAsync(JobContext job, CancellationToken cancellation)
+    {
+        if (job.Payload<LeadReviewBinding>().LineageOrigin is not null && job.ProjectId is { } project)
+        {
+            await childReviews.Value.AdvanceAsync(project, job.Id, AgentRole.QaEngineer, cancellation);
+        }
+    }
+
     public static string ReferenceFor(JobId id, string path, AgentRole role = AgentRole.LeadSoftwareEngineer) =>
         (role == AgentRole.QaEngineer ? "qa-review:" : "lead-review:") + id.Value + ":" + Sha256Hex.Of(path).Value;
 }
 
-public sealed class QaReviewHandler(SourceReviewJobRunner runner, IQaSourceReviewer reviewer, ILeadReviewStore store) : IJobHandler
+public sealed class QaReviewHandler(SourceReviewJobRunner runner, IQaSourceReviewer reviewer, ILeadReviewStore store,
+    Lazy<LineageChildInvestigationService> investigation) : IJobHandler
 {
     public string Kind => QaReviewService.JobKind;
 
@@ -49,10 +59,19 @@ public sealed class QaReviewHandler(SourceReviewJobRunner runner, IQaSourceRevie
         runner.RunAsync<QaReviewCandidate>(job, AgentRole.QaEngineer,
             async (request, status, token) => new QaReviewCandidate(request.File.Path, request.File.Sha256,
                 await reviewer.ReviewAsync(new QaReviewRequest(request, status), token)), store.CompleteQaAsync, cancellation);
+
+    public async Task AfterSucceededAsync(JobContext job, CancellationToken cancellation)
+    {
+        if (job.Payload<LeadReviewBinding>().LineageOrigin is not null && job.ProjectId is { } project)
+        {
+            await investigation.Value.AdvanceAsync(project, job.Id, cancellation);
+        }
+    }
 }
 
 /// <summary>Shared exact-source workflow; each role supplies its own assessment and completion contract.</summary>
-public sealed class SourceReviewJobRunner(ILeadReviewStore store, IModelCatalog catalog, IActivityNotifier notifier, TimeProvider clock)
+public sealed class SourceReviewJobRunner(ILeadReviewStore store, IModelCatalog catalog, IActivityNotifier notifier, TimeProvider clock,
+    RoleModelService roleModels)
 {
     public async Task<JobOutcome> RunAsync<T>(JobContext job, AgentRole role,
         Func<LeadReviewRequest, EngineeringRunStatus, CancellationToken, Task<T>> assess,
@@ -67,17 +86,15 @@ public sealed class SourceReviewJobRunner(ILeadReviewStore store, IModelCatalog 
                 throw new DomainException(ErrorCode.InvalidState);
             }
 
-            var delegated = job.Payload<LeadReviewBinding>().DelegatedOrigin is not null;
+            var binding = job.Payload<LeadReviewBinding>();
+            var delegated = binding.DelegatedOrigin is not null || binding.LineageOrigin is not null;
             var work = await store.RequireWorkAsync(project, job.Id, job.BindingSha256, cancellation, role);
             var results = new List<T>();
             foreach (var file in work.Source.Sources.OrderBy(f => f.Path, StringComparer.Ordinal))
             {
                 cancellation.ThrowIfCancellationRequested();
                 work = await store.RequireWorkAsync(project, job.Id, job.BindingSha256, cancellation, role);
-                if (await catalog.DigestAsync(work.Review.Model, cancellation) != work.Review.ModelDigest)
-                {
-                    throw new DomainException(ErrorCode.LocalModelUnavailable);
-                }
+                await RequireModelAsync(project, role, work.Review, binding.LineageOrigin is not null, cancellation);
 
                 var request = new LeadReviewRequest(project, work.Review.Model, LeadReviewHandler.ReferenceFor(job.Id, file.Path, role),
                     work.Objective, work.Source.Planning.Specification!.Content, work.Source.Planning.LatestPlan!,
@@ -85,10 +102,7 @@ public sealed class SourceReviewJobRunner(ILeadReviewStore store, IModelCatalog 
                     async (_, _) =>
                     {
                         _ = await store.RequireWorkAsync(project, job.Id, job.BindingSha256, cancellation, role);
-                        if (await catalog.DigestAsync(work.Review.Model, cancellation) != work.Review.ModelDigest)
-                        {
-                            throw new DomainException(ErrorCode.LocalModelUnavailable);
-                        }
+                        await RequireModelAsync(project, role, work.Review, binding.LineageOrigin is not null, cancellation);
                     });
                 if (delegated)
                 {
@@ -98,10 +112,7 @@ public sealed class SourceReviewJobRunner(ILeadReviewStore store, IModelCatalog 
                         RequireCurrentAsync = async token =>
                         {
                             var current = await store.RequireWorkAsync(project, job.Id, job.BindingSha256, token, role);
-                            if (await catalog.DigestAsync(current.Review.Model, token) != current.Review.ModelDigest)
-                            {
-                                throw new DomainException(ErrorCode.LocalModelUnavailable);
-                            }
+                            await RequireModelAsync(project, role, current.Review, binding.LineageOrigin is not null, token);
                         },
                     };
                 }
@@ -110,10 +121,7 @@ public sealed class SourceReviewJobRunner(ILeadReviewStore store, IModelCatalog 
             }
 
             cancellation.ThrowIfCancellationRequested();
-            if (await catalog.DigestAsync(work.Review.Model, cancellation) != work.Review.ModelDigest)
-            {
-                throw new DomainException(ErrorCode.LocalModelUnavailable);
-            }
+            await RequireModelAsync(project, role, work.Review, binding.LineageOrigin is not null, cancellation);
 
             await complete(project, job.Id, job.BindingSha256, results, clock.GetUtcNow(), cancellation);
             await notifier.NotifyAsync(project, CancellationToken.None);
@@ -133,6 +141,16 @@ public sealed class SourceReviewJobRunner(ILeadReviewStore store, IModelCatalog 
         {
             await StopAsync(project, job.Id, role, LeadReviewState.Failed, ErrorCode.InternalError);
             throw;
+        }
+    }
+
+    private async Task RequireModelAsync(ProjectId project, AgentRole role, LeadReviewRun review, bool lineage,
+        CancellationToken cancellation)
+    {
+        if (await catalog.DigestAsync(review.Model, cancellation) != review.ModelDigest ||
+            (lineage && await roleModels.InstalledAsync(project, role, cancellation) != review.Model))
+        {
+            throw new DomainException(ErrorCode.LocalModelUnavailable);
         }
     }
 

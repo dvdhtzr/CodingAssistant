@@ -182,6 +182,13 @@ public sealed partial class VerificationScopeTests
                 var recheckJob = await jobs.WaitAsync(JobId.Parse(recheck.Id), Token);
                 Assert.False(await store.HandoffAfterRecheckAsync(project, JobId.Parse(recheck.Id), recheckJob.BindingSha256, Token));
                 Assert.Equal(handoff, (await store.GetAsync(project, request.GrantId!, Token)).CoordinationHandoff);
+                var investigated = await AwaitChildInvestigationAsync(store, project, request.GrantId!, "StaticReviewsNoFindings");
+                Assert.Equal(2, investigated.ChildReviews!.Count);
+                Assert.All(investigated.ChildReviews, review =>
+                {
+                    Assert.Equal("Succeeded", review.JobState);
+                    Assert.Equal("Reviewed", review.ReviewState);
+                });
             }
             else
             {

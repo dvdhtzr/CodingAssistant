@@ -87,6 +87,14 @@ internal static class DelegatedTriageEvidence
             verification = "GENERATED_NOT_TESTED",
             investigation = "Only static evidence. No executed checks or established root cause.",
         }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        var lineageInvestigation = await EfLineageChildInvestigationStore.EvidenceAsync(db, session, proposal, path, cancellation);
+        if (lineageInvestigation is not null)
+        {
+            using var original = JsonDocument.Parse(evidence);
+            evidence = JsonSerializer.Serialize(new { findingEvidence = original.RootElement, lineageInvestigation },
+                new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        }
+
         if (evidence.Length > 24000)
         {
             throw new DomainException(ErrorCode.ProjectSizeLimit);
