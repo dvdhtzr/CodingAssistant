@@ -7,6 +7,7 @@ using CodingAssistant.Domain.Collaboration;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Domain.Review;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
