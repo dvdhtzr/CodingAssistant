@@ -8,7 +8,7 @@ namespace CodingAssistant.Application.Collaboration;
 
 public sealed record LineageRepairRequest(string? AuthorizationId, string? ProposalId, string? ProposalSha256,
     string? TriageSha256, int TriageRevision, IReadOnlyList<string>? Paths, int MaxAdmissions,
-    string? ApprovalSha256 = null, string? Confirmation = null);
+    string? ApprovalSha256 = null, string? Confirmation = null, bool AllowInScopeAdditionalConcerns = false);
 
 public sealed record LineageRepairPreview(LineageRepairApproval Approval, string ApprovalSha256);
 
