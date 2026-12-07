@@ -106,7 +106,7 @@ internal sealed class EfLineageRepairStore(IDbContextFactory<AppDbContext> conte
         var delegation = await EfDelegationStore.LoadAsync(db, project, cancellation);
         var current = CollaborationBinding.Capture(source.State, source.LineageSha256, source.LatestSource, delegation);
         var scope = LineageRepairScope.Preview(HexId.Require(request.AuthorizationId), session, current, delegation, source.State,
-            request.Paths ?? [], request.MaxAdmissions);
+            request.Paths ?? [], request.MaxAdmissions, request.AllowInScopeAdditionalConcerns);
         var proposal = await EfRepairProposalStore.FindAsync(db, project, HexId.Require(request.ProposalId), cancellation);
         await EfRepairProposalStore.RequireCurrentProposalAsync(db, proposal, cancellation);
         if (proposal.RunId != current.RunId || proposal.SnapshotSha256 != request.ProposalSha256 ||
