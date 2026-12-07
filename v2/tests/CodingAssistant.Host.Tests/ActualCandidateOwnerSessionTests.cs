@@ -2,23 +2,18 @@ using System.Diagnostics;
 using System.Text.Json;
 using CodingAssistant.Agents.Ollama;
 using CodingAssistant.Application.Agents;
-using Microsoft.Extensions.AI;
 using CodingAssistant.Application.Execution;
 using CodingAssistant.Application.Inference;
-using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
-using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Execution;
-using CodingAssistant.Domain.Inference;
-using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Infrastructure.Execution;
 using CodingAssistant.Infrastructure.Ollama;
 using CodingAssistant.Infrastructure.Persistence;
 using CodingAssistant.Infrastructure.Storage;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 
 namespace CodingAssistant.Host.Tests;
 
@@ -266,11 +261,43 @@ public sealed partial class VerificationScopeTests
             if (!live)
             {
                 Assert.All(verified, v => Assert.True(v.Available, "An exact candidate identity has already been used."));
+                await using (var db = await contexts.CreateDbContextAsync(token))
+                {
+                    Assert.Empty(await db.NativeEvaluationReviews.ToListAsync(token));
+                    Assert.Empty(await db.NativeExecutionProposals.ToListAsync(token));
+                    Assert.Empty(await db.NativePilotAdmissions.ToListAsync(token));
+                    Assert.Empty(await db.NativeDispatchObligations.ToListAsync(token));
+                    Assert.Empty(await db.NativeCleanupReceipts.ToListAsync(token));
+                    Assert.False(await db.ActivityEvents.AnyAsync(e => e.ReferenceType == "NativeQualificationExecution", token));
+                }
+
                 facts["stage"] = "Complete";
                 facts["passed"] = true;
                 return;
             }
 
+            // Local readiness is a prerequisite, not authority: require the same
+            // implementation commit and exact candidate identity, then recapture the
+            // complete durable evidence again in this live session.
+            var readinessFile = Path.GetFullPath(Required("CA_V8_OWNER_READINESS_REPORT"));
+            Assert.Equal(workspace, Path.GetDirectoryName(readinessFile));
+            PrivateDataDirectory.ValidateFile(readinessFile);
+            using var readinessDoc = JsonDocument.Parse(await File.ReadAllBytesAsync(readinessFile, token));
+            var ready = readinessDoc.RootElement;
+            Assert.Equal(Required("CA_V8_COMMIT"), ready.GetProperty("commit").GetString());
+            Assert.Equal("OWNER_LOCAL_ACTUAL_CANDIDATE_QUALIFICATION_SESSION", ready.GetProperty("classification").GetString());
+            Assert.Equal("Complete", ready.GetProperty("stage").GetString());
+            Assert.True(ready.GetProperty("passed").GetBoolean());
+            Assert.True(ready.GetProperty("readinessOnly").GetBoolean());
+            Assert.True(ready.GetProperty("ownerPipeProbePassed").GetBoolean());
+            Assert.False(ready.GetProperty("executionPlanPrepared").GetBoolean());
+            Assert.False(ready.GetProperty("actualConsentSupplied").GetBoolean());
+            Assert.False(ready.GetProperty("generatedSourceExecuted").GetBoolean());
+            var readyCandidate = Assert.Single(ready.GetProperty("candidates").EnumerateArray(),
+                row => row.GetProperty("scenario").GetString() == scenario);
+            Assert.True(readyCandidate.GetProperty("available").GetBoolean());
+            Assert.Equal(selected.PackageSha256, readyCandidate.GetProperty("packageSha256").GetString());
+            Assert.Equal(target.Identity, readyCandidate.GetProperty("nativeIdentity").Deserialize<NativeEvaluationIdentity>(CandidatePreparationJson));
             Assert.True(target.Available, "This exact candidate identity already has a native review; never replace or replay it.");
             Assert.Equal("REVIEW EVALUATION " + ownerSession.Identity.ReviewSha256, reviewConfirmation);
             facts["stage"] = "ExactNativeReview";

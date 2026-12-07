@@ -4,7 +4,8 @@ param(
     [Parameter(Mandatory=$true)][ValidatePattern('^[a-f0-9]{40}$')][string]$ExpectedCommit,
     [Parameter(Mandatory=$true)][string]$PreparationReport,
     [Parameter(Mandatory=$true)][string]$CoverageReport,
-    [ValidateSet('readiness','positive','negative-history-persistence')][string]$Scenario = 'readiness'
+    [ValidateSet('readiness','positive','negative-history-persistence')][string]$Scenario = 'readiness',
+    [string]$ReadinessReport
 )
 $ErrorActionPreference = 'Stop'
 $v2 = $PSScriptRoot
@@ -53,7 +54,18 @@ if ($coverage.commit -cne 'd91fefe09171355edf3527adf61e7d5d410cbc0a' -or
     $coverage.nativePreviewCount -ne 2 -or $coverage.generatedSourceExecuted -ne $false -or
     $coverage.actualConsentSupplied -ne $false) { throw 'Exact successful coverage report required' }
 $reviewConfirmation = ''
+$readyFile = ''
 if ($Scenario -cne 'readiness') {
+    if (!$ReadinessReport) { throw 'Live mode requires the successful same-commit readiness report' }
+    $readyFile = (Get-Item -LiteralPath $ReadinessReport).FullName
+    if ((Split-Path -Parent $readyFile) -cne $workspace) { throw 'Wrong readiness workspace' }
+    $ready = Get-Content -LiteralPath $readyFile -Raw | ConvertFrom-Json
+    if ($ready.commit -cne $ExpectedCommit -or $ready.passed -ne $true -or
+        $ready.stage -cne 'Complete' -or $ready.readinessOnly -ne $true -or
+        $ready.ownerPipeProbePassed -ne $true -or $ready.executionPlanPrepared -ne $false -or
+        $ready.actualConsentSupplied -ne $false -or $ready.generatedSourceExecuted -ne $false) {
+        throw 'Readiness evidence incomplete or stale'
+    }
     $selected = @($coverage.candidates | Where-Object { $_.scenario -ceq $Scenario })
     if ($selected.Count -ne 1) { throw 'Exact scenario required' }
     Write-Host "Candidate: $Scenario | Archive: $($selected[0].nativeIdentity.archiveSha256)"
@@ -74,6 +86,7 @@ $values = @{
     CA_V8_REPORT = $report
     CA_V8_OWNER_SCENARIO = $Scenario
     CA_V8_NATIVE_REVIEW_CONFIRMATION = $reviewConfirmation
+    CA_V8_OWNER_READINESS_REPORT = $readyFile
 }
 $previous = @{}
 Write-Host "Repository: $root | Branch: $branch | Commit: $ExpectedCommit"
