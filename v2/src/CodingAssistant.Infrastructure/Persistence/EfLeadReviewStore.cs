@@ -233,7 +233,7 @@ internal sealed class EfLeadReviewStore(IDbContextFactory<AppDbContext> contexts
         }
 
         if (!review.Matches(Binding(source, review.Model, review.ModelDigest) with
-            { DelegatedOrigin = persisted.DelegatedOrigin, LineageOrigin = persisted.LineageOrigin }, role))
+        { DelegatedOrigin = persisted.DelegatedOrigin, LineageOrigin = persisted.LineageOrigin }, role))
         {
             throw new DomainException(ErrorCode.SourceChanged);
         }
@@ -299,7 +299,7 @@ internal sealed class EfLeadReviewStore(IDbContextFactory<AppDbContext> contexts
             }
 
             var current = review.Matches(Binding(source, review.Model, review.ModelDigest) with
-                { DelegatedOrigin = persisted.DelegatedOrigin, LineageOrigin = persisted.LineageOrigin }, role) &&
+            { DelegatedOrigin = persisted.DelegatedOrigin, LineageOrigin = persisted.LineageOrigin }, role) &&
                 job.Kind == SourceReviewRoles.JobKind(role) && job.BindingSha256 == review.BindingSha256;
             if (current && review.State == LeadReviewState.Reviewed)
             {
