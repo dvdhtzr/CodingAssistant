@@ -54,7 +54,7 @@ function AuthorizationWorkspace({ project }: { project: string }) {
     setPrepared(null); setConfirmation('');
     Promise.all([
       getJson<{ session: Session | null }>(root + '/collaboration/latest', abort.signal),
-      getJson<{ proposal: Proposal | null }>(root + '/repair-proposals/latest', abort.signal),
+      getJson<{ snapshot: Proposal | null }>(root + '/repair-proposals/latest', abort.signal),
       getJson<Delivery>(root + '/delivery-evidence', abort.signal),
     ]).then(async ([s, p, d]) => {
       const ids = s.session ? (await getJson<{ authorizationIds: string[] }>(
@@ -62,7 +62,7 @@ function AuthorizationWorkspace({ project }: { project: string }) {
       const statuses = await Promise.all(ids.filter(validId).map(id =>
         getJson<LineageStatus>(root + '/collaboration/lineage-repair/' + id, abort.signal)));
       if (abort.signal.aborted) return;
-      setSession(s.session); setProposal(p.proposal); setDelivery(d); setExisting(statuses);
+      setSession(s.session); setProposal(p.snapshot); setDelivery(d); setExisting(statuses);
       setLoaded(true);
     }).catch(() => { if (!abort.signal.aborted) setMessage('Readback unavailable. Refresh before attempting an approval.'); });
     return () => abort.abort();
