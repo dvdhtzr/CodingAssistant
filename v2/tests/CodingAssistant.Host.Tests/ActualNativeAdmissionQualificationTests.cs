@@ -22,7 +22,8 @@ public sealed partial class VerificationScopeTests
         if (Environment.GetEnvironmentVariable("CA_V8_NATIVE_ADMISSION_QUALIFICATION") != "1" &&
             Environment.GetEnvironmentVariable("CA_V8_QUALIFICATION_PREFLIGHT") != "1" &&
             Environment.GetEnvironmentVariable("CA_V8_QUALIFICATION_CLAIM") != "1" &&
-            Environment.GetEnvironmentVariable("CA_V8_QUALIFICATION_ADAPTER") != "1")
+            Environment.GetEnvironmentVariable("CA_V8_QUALIFICATION_ADAPTER") != "1" &&
+            Environment.GetEnvironmentVariable("CA_V8_QUALIFICATION_PIPE_PROBE") != "1")
         {
             Assert.Skip("Explicit Windows metadata-only native admission qualification.");
             return;
@@ -70,6 +71,34 @@ public sealed partial class VerificationScopeTests
         try
         {
             await SaveAsync();
+            if (Environment.GetEnvironmentVariable("CA_V8_QUALIFICATION_PIPE_PROBE") == "1")
+            {
+                // Diagnostic-only: same real pinned bridge and native process boundary,
+                // without constructing a TestHost, performing inference or invoking Docker.
+                facts["classification"] = "OWNER_LOCAL_PIPE_PROBE_NO_CANDIDATE_LAUNCH";
+                facts["stage"] = "PipePositive";
+                await SaveAsync();
+                var binder = NativeEvaluationBinderRequest.PrepareInspection(pins);
+                var pilot = binder.PreparePilotInspector(inspectorHash, bridgeHash, receipts);
+                var probeCleanupPins = NativeCleanupObservationPins.RequiredFiles.Except(EvaluationBinderPins.PilotFiles, StringComparer.Ordinal)
+                    .Append(NativeActiveCleanupRequest.ScriptPath).ToDictionary(name => name, name => Hash(Path.Combine(root, name)),
+                        StringComparer.Ordinal);
+                var launch = new NativeQualificationLaunchPins(
+                    new NativeQualificationPins(binder, pilot, binder.PrepareQualificationCleanupPins(probeCleanupPins)),
+                    Hash(Path.Combine(root, NativeQualificationLaunchPins.ScriptPath)));
+                await NativePreviewJob.ProbeQualificationOwnerAsync(launch, Token);
+                facts["ownerPipeProbePassed"] = true;
+                facts["stage"] = "PipeForeignClient";
+                await SaveAsync();
+                await NativePreviewJob.ProbeQualificationForeignClientRefusedAsync(launch, Token);
+                facts["foreignClientRefused"] = true;
+                facts["generatedSourceExecuted"] = false;
+                facts["actualConsentSupplied"] = false;
+                facts["stage"] = "Complete";
+                facts["passed"] = true;
+                return;
+            }
+
             Environment.SetEnvironmentVariable(BehavioralDriverEvidenceSource.PinsVariable, JsonSerializer.Serialize(pins, wire));
             using var local = new TestHost();
             var services = local.Services;
@@ -326,6 +355,11 @@ public sealed partial class VerificationScopeTests
             if (error is DomainException domain)
             {
                 facts["failureCode"] = domain.Error.Code;
+                if (domain.Data["QualificationOwnershipPredicate"] is string predicate)
+                {
+                    facts["ownershipPredicate"] = predicate;
+                    facts["ownershipDetail"] = domain.Data["QualificationOwnershipDetail"];
+                }
             }
 
             throw;

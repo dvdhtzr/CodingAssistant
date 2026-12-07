@@ -4,6 +4,7 @@ param(
     [Parameter(Mandatory=$true)][ValidatePattern('^[a-f0-9]{40}$')][string]$ExpectedCommit,
     [ValidatePattern('^windows-static-web-[a-f0-9]{12}\.json$')][string]$TrustedReceiptName,
     [string]$ReceiptNames = $env:CODINGASSISTANT_TEST_PILOT_RECEIPTS,
+    [switch]$PipeProbeOnly,
     [string]$OutputDirectory = (Join-Path $env:LOCALAPPDATA 'CodingAssistant-V8-QualificationAdapter')
 )
 $ErrorActionPreference = 'Stop'
@@ -129,6 +130,10 @@ $values = @{
     CA_V8_RECEIPT_NAME = $TrustedReceiptName
     CA_V8_RECEIPT_SHA256 = (Get-FileHash -LiteralPath $receipt.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
 }
+if ($PipeProbeOnly) {
+    $values.Remove('CA_V8_QUALIFICATION_ADAPTER')
+    $values['CA_V8_QUALIFICATION_PIPE_PROBE'] = '1'
+}
 $previous = @{}
 Write-Host "Repository: $root | Branch: $branch | Commit: $ExpectedCommit"
 Write-Host "Scripted QA; actual metadata only | Selected receipt: $TrustedReceiptName"
@@ -141,14 +146,17 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Qualification bridge static controls failed' }
     & dotnet.exe format CodingAssistant.slnx --verify-no-changes
     if ($LASTEXITCODE -ne 0) { throw 'Format failed' }
-    & dotnet.exe build CodingAssistant.slnx
+    & dotnet.exe build CodingAssistant.slnx 2>&1 |
+        Tee-Object -FilePath (Join-Path $out 'build.txt')
     if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
-    Write-Host 'Backend regression (model-free)'
+    if (!$PipeProbeOnly) {
+        Write-Host 'Backend regression (model-free)'
     & dotnet.exe test --solution CodingAssistant.slnx --no-build --no-progress --no-ansi |
         Tee-Object -FilePath (Join-Path $out 'backend.txt')
     if ($LASTEXITCODE -ne 0) { throw 'Backend regression failed' }
     & dotnet.exe ef migrations has-pending-model-changes --project src/CodingAssistant.Infrastructure --startup-project src/CodingAssistant.Infrastructure --no-build
-    if ($LASTEXITCODE -ne 0) { throw 'EF consistency failed' }
+        if ($LASTEXITCODE -ne 0) { throw 'EF consistency failed' }
+    }
     foreach ($key in $values.Keys) {
         $previous[$key] = [Environment]::GetEnvironmentVariable($key,'Process')
         [Environment]::SetEnvironmentVariable($key,$values[$key],'Process')
@@ -174,6 +182,22 @@ try {
     if ($exit -ne 0) { throw "Actual qualification failed: exit $exit" }
     if (!(Test-Path -LiteralPath $report)) { throw 'Actual report missing: skipped test cannot qualify' }
     $evidence = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
+    if ($PipeProbeOnly) {
+        if ($evidence.commit -cne $ExpectedCommit -or $evidence.passed -ne $true -or
+            $evidence.stage -cne 'Complete' -or $evidence.classification -cne 'OWNER_LOCAL_PIPE_PROBE_NO_CANDIDATE_LAUNCH' -or
+            $evidence.ownerPipeProbePassed -ne $true -or $evidence.foreignClientRefused -ne $true -or
+            $evidence.generatedSourceExecuted -ne $false -or $evidence.actualConsentSupplied -ne $false -or
+            $evidence.executionEnabled -ne $false -or $evidence.runtimeQualified -ne $false -or $evidence.productAccepted -ne $false) {
+            throw 'Incomplete pipe-probe-only evidence'
+        }
+        if (!(Select-String -LiteralPath $stdout -Pattern '^\s*passed .*\.Actual_pinned_native_admission_reuses_coverage_session_lease_and_remains_closed\s+\(' -Quiet)) {
+            throw 'Missing explicit pipe probe test pass'
+        }
+        if (Test-Path -LiteralPath (Join-Path $journal 'active')) { throw 'Active journal appeared' }
+        Guard
+        Write-Host 'V8_QUALIFICATION_PIPE_PROBE_PASS' -ForegroundColor Green
+        return
+    }
     if ($evidence.passed -ne $true -or $evidence.commit -cne $ExpectedCommit -or
         $evidence.stage -cne 'Complete' -or $evidence.classification -cne 'OWNER_LOCAL_QUALIFICATION_ADAPTER_NO_CANDIDATE_LAUNCH' -or
         $evidence.preflight.version -cne 'windows-static-web-generated-qualification-preflight-v1' -or
@@ -215,7 +239,13 @@ try {
     Guard
     Write-Host 'V8_QUALIFICATION_ADAPTER_PASS' -ForegroundColor Green
 } catch {
-    Write-Host 'V8_QUALIFICATION_ADAPTER_FAIL' -ForegroundColor Red
+    if ($PipeProbeOnly) { Write-Host 'V8_QUALIFICATION_PIPE_PROBE_FAIL' -ForegroundColor Red }
+    else { Write-Host 'V8_QUALIFICATION_ADAPTER_FAIL' -ForegroundColor Red }
+    if (Test-Path -LiteralPath $report) {
+        Get-Content -LiteralPath $report -Raw | ConvertFrom-Json |
+            Select-Object commit,passed,stage,failureType,failureCode,ownershipPredicate,ownershipDetail,elapsedMs |
+            Format-List | Out-Host
+    }
     throw
 } finally {
     foreach ($key in $previous.Keys) { [Environment]::SetEnvironmentVariable($key,$previous[$key],'Process') }

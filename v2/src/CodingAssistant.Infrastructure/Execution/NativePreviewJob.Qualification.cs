@@ -83,23 +83,64 @@ internal sealed partial class NativePreviewJob
 
         private void RequireExactClient(SafeFileHandle child, NativePreviewJob owner)
         {
-            var pid = GetProcessId(child);
-            if (pid == 0 || !GetNamedPipeClientProcessId(_pipe.SafePipeHandle, out var client))
+            // Keep each native predicate independently observable without changing the
+            // authorization boundary. No candidate bytes, paths or consent are logged.
+            DomainException Refused(string predicate, string detail)
             {
-                throw new DomainException(ErrorCode.PilotJobOwnershipUnconfirmed);
+                var error = new DomainException(ErrorCode.PilotJobOwnershipUnconfirmed);
+                error.Data["QualificationOwnershipPredicate"] = predicate;
+                error.Data["QualificationOwnershipDetail"] = detail;
+                return error;
+            }
+
+            var pid = GetProcessId(child);
+            if (pid == 0)
+            {
+                throw Refused("GetProcessId", $"win32={Marshal.GetLastWin32Error()}");
+            }
+
+            if (!GetNamedPipeClientProcessId(_pipe.SafePipeHandle, out var client))
+            {
+                throw Refused("GetNamedPipeClientProcessId", $"win32={Marshal.GetLastWin32Error()}");
             }
 
             if (client != pid)
             {
                 ForeignClientRefused = true;
-                throw new DomainException(ErrorCode.PilotJobOwnershipUnconfirmed);
+                throw Refused("ExactClientPid", $"expected={pid}; actual={client}");
             }
 
-            if (WaitForSingleObject(child, 0) != 258 ||
-                !IsProcessInJob(child, owner._handle, out var member) || !member ||
-                !owner.Members().SequenceEqual(new[] { checked((int)pid) }))
+            var wait = WaitForSingleObject(child, 0);
+            if (wait != 258)
             {
-                throw new DomainException(ErrorCode.PilotJobOwnershipUnconfirmed);
+                var waitError = Marshal.GetLastWin32Error();
+                var exitKnown = GetExitCodeProcess(child, out var exit);
+                throw Refused("ChildLiveness", $"wait={wait}; win32={waitError}; exitKnown={exitKnown}; exit={exit}");
+            }
+
+            if (!IsProcessInJob(child, owner._handle, out var member))
+            {
+                throw Refused("IsProcessInJob", $"win32={Marshal.GetLastWin32Error()}");
+            }
+
+            if (!member)
+            {
+                throw Refused("JobMembership", $"child={pid}; member=false");
+            }
+
+            int[] members;
+            try
+            {
+                members = owner.Members();
+            }
+            catch (DomainException)
+            {
+                throw Refused("JobMemberEnumeration", "Could not confirm exact member list");
+            }
+
+            if (!members.SequenceEqual(new[] { checked((int)pid) }))
+            {
+                throw Refused("ExactJobMembers", $"expected={pid}; actual={string.Join(",", members)}");
             }
         }
 
