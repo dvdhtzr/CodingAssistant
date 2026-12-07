@@ -80,6 +80,12 @@ public sealed partial class VerificationScopeTests
             Assert.Equal(fixedScript, final.State.Sources.Single(f => f.Path == "app.js").Content);
             Assert.Equal(firstSource.State.Sources.Single(f => f.Path == "index.html").Sha256,
                 final.State.Sources.Single(f => f.Path == "index.html").Sha256);
+            var history = await client.GetFromJsonAsync<JsonElement>($"/api/projects/{project}/repair-cycles", Token);
+            var rows = history.GetProperty("cycles").EnumerateArray().ToArray();
+            Assert.Equal(2, rows.Length);
+            Assert.Equal(terminal.Admissions[^1].JobId, Field(rows[0], "id"));
+            Assert.Equal(first.Id, Field(rows[1], "id"));
+            Assert.All(rows, row => Assert.False(row.GetProperty("verified").GetBoolean()));
             var delivery = await client.GetFromJsonAsync<JsonElement>(DeliveryUrl(project), Token);
             var lineage = delivery.GetProperty("repairLineage");
             Assert.Equal("StaticConcernsAddressed", Field(lineage, "state"));
