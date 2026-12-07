@@ -1,18 +1,9 @@
-using System.Diagnostics;
 using System.Text.Json;
 using CodingAssistant.Agents.Ollama;
-using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Execution;
-using CodingAssistant.Application.Inference;
-using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
-using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
-using CodingAssistant.Infrastructure.Execution;
-using CodingAssistant.Infrastructure.Ollama;
-using CodingAssistant.Infrastructure.Persistence;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -85,7 +76,14 @@ public sealed partial class VerificationScopeTests
     {
         var facts = new Dictionary<string, object?>
         {
-            ["lastJob"] = new { JobState = "Succeeded", ErrorCode = (string?)null, ReviewState = "CoverageRefused", Current = true, Receipts = Array.Empty<BehavioralCriterionReceipt>() },
+            ["lastJob"] = new
+            {
+                JobState = "Succeeded",
+                ErrorCode = (string?)null,
+                ReviewState = "CoverageRefused",
+                Current = true,
+                Receipts = Array.Empty<BehavioralCriterionReceipt>(),
+            },
         };
         using var document = JsonDocument.Parse(JsonSerializer.Serialize(facts));
         var job = document.RootElement.GetProperty("lastJob");

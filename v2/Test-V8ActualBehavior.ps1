@@ -1,9 +1,9 @@
-# Explicit owner Windows qualification. Actual local QA and read-only pinned binder; no generated execution.
+# Revised versioned coverage qualification. Original all-Addressed test is retired, not a pass.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][ValidatePattern('^[a-f0-9]{40}$')][string]$ExpectedCommit,
     [ValidatePattern('^windows-static-web-[a-f0-9]{12}\.json$')][string]$TrustedReceiptName,
-    [string]$OutputDirectory = (Join-Path $env:LOCALAPPDATA 'CodingAssistant-V8-ActualBehavior')
+    [string]$OutputDirectory = (Join-Path $env:LOCALAPPDATA 'CodingAssistant-V8-ActualCoverage')
 )
 $ErrorActionPreference = 'Stop'
 $v2 = $PSScriptRoot
@@ -50,9 +50,9 @@ $OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
 if ($OutputDirectory.StartsWith($root+'\',[StringComparison]::OrdinalIgnoreCase) -or $OutputDirectory -ieq $root) { throw 'Evidence must be outside repository' }
 $out = Join-Path $OutputDirectory ($ExpectedCommit.Substring(0,12)+'-'+[Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $out -Force | Out-Null
-$report = Join-Path $out 'actual-behavior.json'
+$report = Join-Path $out 'actual-coverage.json'
 $values = @{
-    CA_V8_ACTUAL_BEHAVIOR = '1'
+    CA_V8_ACTUAL_COVERAGE = '1'
     CA_V8_REPO = $root
     CA_V8_REPORT = $report
     CA_V8_COMMIT = $ExpectedCommit
@@ -78,7 +78,7 @@ try {
     $stdout = Join-Path $out 'actual.stdout.txt'
     $stderr = Join-Path $out 'actual.stderr.txt'
     $args = @('test','--project','tests/CodingAssistant.Host.Tests','--no-build','--filter',
-        'Actual_local_QA_and_pinned_binder_qualify_semantic_coverage_without_execution','--output','Detailed','--no-progress','--no-ansi')
+        'Actual_QA_and_pinned_binder_qualify_versioned_coverage_without_execution','--output','Detailed','--no-progress','--no-ansi')
     $p = Start-Process -FilePath dotnet.exe -ArgumentList $args -WorkingDirectory $v2 -NoNewWindow -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
     $timer = [Diagnostics.Stopwatch]::StartNew()
     try {
@@ -98,14 +98,23 @@ try {
     $evidence = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
     if ($evidence.passed -ne $true -or $evidence.commit -cne $ExpectedCommit -or
         $evidence.stage -cne 'Complete' -or $evidence.model -cne 'qwen3.6:35b-a3b' -or
-        $evidence.positive.State -cne 'Reviewed' -or $evidence.negative.State -cne 'CoverageRefused' -or
-        @($evidence.positive.Receipts).Count -ne 7 -or @($evidence.negative.Receipts).Count -ne 1 -or
+        $evidence.authority.version -cne 'behavioral-coverage-authority-v1' -or
+        $evidence.authority.authoritySha256 -cnotmatch '^[a-f0-9]{64}$' -or
+        $evidence.native.coverageAuthoritySha256 -cne $evidence.authority.authoritySha256 -or
+        $evidence.positiveResolved.state -cne 'AdvisoryResolved' -or
+        @($evidence.positiveOriginal.criteria).Count -ne 7 -or
+        @($evidence.positiveResolved.criteria).Count -ne 7 -or
+        $evidence.negative.staticRejected -ne $true -or $evidence.negative.authorityRejected -ne $true -or
+        $evidence.diagnosticCount -ne 14 -or @($evidence.observations).Count -ne 14 -or
+        @($evidence.observations | Where-Object { $_.staticStatus -ceq 'ExactSequenceMatch' }).Count -ne 10 -or
+        @($evidence.observations | Where-Object { $_.staticStatus -in @('SequenceMismatch','UnsupportedOrMissing') }).Count -ne 4 -or
+        $evidence.native.revokedMappingBlocked -ne $true -or
         $evidence.executionEnabled -ne $false -or $evidence.runtimeQualified -ne $false -or $evidence.productAccepted -ne $false -or
-        $evidence.native.generatedSourceExecuted -ne $false) { throw 'Incomplete or mismatched actual qualification evidence' }
+        $evidence.native.generatedSourceExecuted -ne $false) { throw 'Incomplete or mismatched revised actual qualification evidence' }
     Guard
-    Write-Host 'V8_ACTUAL_BEHAVIOR_PASS' -ForegroundColor Green
+    Write-Host 'V8_ACTUAL_COVERAGE_PASS' -ForegroundColor Green
 } catch {
-    Write-Host 'V8_ACTUAL_BEHAVIOR_FAIL' -ForegroundColor Red
+    Write-Host 'V8_ACTUAL_COVERAGE_FAIL' -ForegroundColor Red
     throw
 } finally {
     foreach ($key in $previous.Keys) { [Environment]::SetEnvironmentVariable($key,$previous[$key],'Process') }
