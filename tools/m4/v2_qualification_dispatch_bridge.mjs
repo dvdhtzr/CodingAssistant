@@ -88,7 +88,8 @@ async function dispatchOwnerEnvelope(envelope){
     Buffer.byteLength(envelope.descriptor)>16000)fail('QUALIFICATION_OWNER_ENVELOPE_INVALID');
   const request=JSON.parse(envelope.request),reserved=JSON.parse(envelope.descriptor);
   if(!exact(request,['operation','trustedReceiptName','receiptNames','currentScope','criteria','reviewedContract','archiveBase64','selection'])||
-    request.operation!=='prepare-candidate-transport'||!receiptName.test(request.trustedReceiptName??'')||
+    request.operation!=='prepare-candidate-transport'||typeof request.trustedReceiptName!=='string'||
+    !receiptName.test(request.trustedReceiptName)||
     !Array.isArray(request.receiptNames)||request.receiptNames.length!==7||
     new Set([request.trustedReceiptName,...request.receiptNames]).size!==8||
     !request.receiptNames.every(x=>typeof x==='string'&&receiptName.test(x))||

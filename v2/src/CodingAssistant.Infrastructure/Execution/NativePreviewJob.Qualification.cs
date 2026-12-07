@@ -46,6 +46,7 @@ internal sealed partial class NativePreviewJob
 
         internal string PipeName { get; }
         internal string ConnectionPayload { get; }
+        internal bool ForeignClientRefused { get; private set; }
 
         internal async Task SendAsync(SafeFileHandle child, NativePreviewJob owner, CancellationToken cancellation)
         {
@@ -83,8 +84,18 @@ internal sealed partial class NativePreviewJob
         private void RequireExactClient(SafeFileHandle child, NativePreviewJob owner)
         {
             var pid = GetProcessId(child);
-            if (pid == 0 || !GetNamedPipeClientProcessId(_pipe.SafePipeHandle, out var client) || client != pid ||
-                WaitForSingleObject(child, 0) != 258 ||
+            if (pid == 0 || !GetNamedPipeClientProcessId(_pipe.SafePipeHandle, out var client))
+            {
+                throw new DomainException(ErrorCode.PilotJobOwnershipUnconfirmed);
+            }
+
+            if (client != pid)
+            {
+                ForeignClientRefused = true;
+                throw new DomainException(ErrorCode.PilotJobOwnershipUnconfirmed);
+            }
+
+            if (WaitForSingleObject(child, 0) != 258 ||
                 !IsProcessInJob(child, owner._handle, out var member) || !member ||
                 !owner.Members().SequenceEqual(new[] { checked((int)pid) }))
             {
@@ -170,7 +181,7 @@ internal sealed partial class NativePreviewJob
                 QualificationEnvironment(pins), pins.VerifyFiles, PilotTransportRequest.ResponseByteLimit,
                 TimeSpan.FromSeconds(60), Handoff: handoff), cancellation);
         }
-        catch (DomainException error) when (error.Error == ErrorCode.PilotJobOwnershipUnconfirmed && !released)
+        catch (DomainException error) when (error.Error == ErrorCode.PilotJobOwnershipUnconfirmed && handoff.ForeignClientRefused && !released)
         {
             // The verification callback was never entered; no owner bytes were released.
             return;
