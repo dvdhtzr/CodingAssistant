@@ -17,7 +17,8 @@ namespace CodingAssistant.Application.Review;
 /// </summary>
 public sealed class RepairRecheckHandler(IRepairRecheckStore store, IRepairRechecker rechecker, RoleModelService roleModels,
     IModelCatalog catalog, IActivityNotifier notifier, RepairRecoveryService recovery, TimeProvider clock,
-    ILogger<RepairRecheckHandler> logger, LineageRecheckExecutor lineage, ILineageRepairStore lineageStore) : IJobHandler
+    ILogger<RepairRecheckHandler> logger, LineageRecheckExecutor lineage, ILineageRepairStore lineageStore,
+    Lazy<LineageChildReviewService> childReviews) : IJobHandler
 {
     public const string JobKind = "engineering.recheck";
 
@@ -65,6 +66,7 @@ public sealed class RepairRecheckHandler(IRepairRecheckStore store, IRepairReche
         if (await lineageStore.HandoffAfterRecheckAsync(project, job.Id, job.BindingSha256, cancellation))
         {
             await notifier.NotifyAsync(project, CancellationToken.None);
+            await childReviews.Value.AdvanceAsync(project, job.Id, AgentRole.LeadSoftwareEngineer, cancellation);
         }
     }
 
