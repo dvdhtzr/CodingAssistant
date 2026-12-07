@@ -24,7 +24,11 @@ internal static class DelegatedReviewEvidence
             (binding.DelegatedOrigin is { } origin && (origin.Reviewer != role ||
                 origin.Source.ProjectId != job.ProjectId || origin.Source.RunId != binding.RunId ||
                 origin.Source.SourceSha256 != binding.SourceSha256 || origin.Source.PlanSha256 != binding.PlanSha256 ||
-                origin.Source.LineageSha256 != binding.LineageSha256)))
+                origin.Source.LineageSha256 != binding.LineageSha256)) ||
+            (binding.LineageOrigin is { } lineage && (binding.DelegatedOrigin is not null || lineage.Reviewer != role ||
+                lineage.Source.ProjectId != job.ProjectId || lineage.Source.RunId != binding.RunId ||
+                lineage.Source.SourceSha256 != binding.SourceSha256 || lineage.Source.PlanSha256 != binding.PlanSha256 ||
+                lineage.Source.LineageSha256 != binding.LineageSha256)))
         {
             throw new DomainException(ErrorCode.SourceChanged);
         }
