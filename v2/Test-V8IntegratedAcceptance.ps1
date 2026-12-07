@@ -76,6 +76,7 @@ try {
     for ($attempt = 1; $attempt -le 5; $attempt++) {
         RunStage ("recovery-host-focused-" + $attempt) @('test','--project','tests/CodingAssistant.Host.Tests','--no-build','--filter','Restart_interrupts_an_inflight_repair_and_a_late_reply_neither_replays_inference_nor_saves_source','--output','Detailed','--no-progress','--no-ansi')
     }
+    RunStage 'repair-authority-focused' @('test','--project','tests/CodingAssistant.Host.Tests','--no-build','--filter','Owner_authorized_repair_generates_exact_scoped_source_from_parent_and_keeps_parent_immutable','--output','Detailed','--no-progress','--no-ansi')
     RunStage 'backend' @('test','--solution','CodingAssistant.slnx','--no-build','--output','Detailed','--no-progress','--no-ansi')
     RunStage 'ef' @('ef','migrations','has-pending-model-changes','--project','src\CodingAssistant.Infrastructure','--startup-project','src\CodingAssistant.Infrastructure','--no-build')
     $web = Join-Path $v2 'src\CodingAssistant.Web'
