@@ -1,0 +1,415 @@
+using System.Diagnostics;
+using System.Text.Json;
+using CodingAssistant.Agents.Ollama;
+using CodingAssistant.Application.Agents;
+using Microsoft.Extensions.AI;
+using CodingAssistant.Application.Execution;
+using CodingAssistant.Application.Inference;
+using CodingAssistant.Application.Jobs;
+using CodingAssistant.Domain;
+using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Execution;
+using CodingAssistant.Domain.Inference;
+using CodingAssistant.Domain.Jobs;
+using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Infrastructure.Execution;
+using CodingAssistant.Infrastructure.Ollama;
+using CodingAssistant.Infrastructure.Persistence;
+using CodingAssistant.Infrastructure.Storage;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+namespace CodingAssistant.Host.Tests;
+
+public sealed partial class VerificationScopeTests
+{
+    private const string AcceptedActualCoverageCommit = "d91fefe09171355edf3527adf61e7d5d410cbc0a";
+
+    [Fact]
+    public async Task Actual_candidate_owner_session_revalidates_and_prepares_exact_plan()
+    {
+        if (Environment.GetEnvironmentVariable("CA_V8_ACTUAL_CANDIDATE_OWNER_SESSION") != "1")
+        {
+            Assert.Skip("Explicit owner-local qualification readiness or live owner session.");
+            return;
+        }
+
+        Assert.True(OperatingSystem.IsWindows());
+        string Required(string key) => Environment.GetEnvironmentVariable(key) is { Length: > 0 } value
+            ? value : throw new InvalidOperationException("Missing qualification input: " + key);
+        var original = Path.GetFullPath(Required("CA_V8_PREPARATION_REPORT"));
+        var workspace = Path.Combine(Path.GetDirectoryName(original)!, "private-candidates");
+        var hostDirectory = Path.Combine(workspace, "host");
+        Assert.True(Directory.Exists(workspace) && Directory.Exists(hostDirectory));
+        PrivateDataDirectory.Ensure(workspace);
+        PrivateDataDirectory.Ensure(hostDirectory);
+        var report = Path.GetFullPath(Required("CA_V8_REPORT"));
+        Assert.Equal(workspace, Path.GetDirectoryName(report));
+        Assert.False(File.Exists(report));
+        Assert.False(File.Exists(report + ".tmp"));
+        var coverageFile = Path.GetFullPath(Required("CA_V8_COVERAGE_REPORT"));
+        Assert.Equal(workspace, Path.GetDirectoryName(coverageFile));
+        PrivateDataDirectory.ValidateFile(coverageFile);
+        var scenario = Required("CA_V8_OWNER_SCENARIO");
+        Assert.Contains(scenario, new[] { "readiness", "positive", "negative-history-persistence" });
+        var live = scenario != "readiness";
+        var reviewConfirmation = Environment.GetEnvironmentVariable("CA_V8_NATIVE_REVIEW_CONFIRMATION");
+        var consentFile = report + ".owner-consent";
+        Assert.False(File.Exists(consentFile));
+        var defaults = new ModelDefaults();
+        var catalog = new OllamaModelCatalog();
+        var previous = Environment.GetEnvironmentVariable(BehavioralDriverEvidenceSource.PinsVariable);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        deadline.CancelAfter(TimeSpan.FromMinutes(90));
+        var token = deadline.Token;
+        var timer = Stopwatch.StartNew();
+        var results = new List<object>();
+        var facts = new Dictionary<string, object?>
+        {
+            ["passed"] = false,
+            ["classification"] = "OWNER_LOCAL_ACTUAL_CANDIDATE_QUALIFICATION_SESSION",
+            ["commit"] = Required("CA_V8_COMMIT"),
+            ["preparationCommit"] = AcceptedCandidatePreparationCommit,
+            ["coverageCommit"] = AcceptedActualCoverageCommit,
+            ["scenario"] = scenario,
+            ["readinessOnly"] = !live,
+            ["stage"] = "Readback",
+            ["candidates"] = results,
+            ["generatedSourceExecuted"] = false,
+            ["sourceRegenerated"] = false,
+            ["executionPlanPrepared"] = false,
+            ["actualConsentSupplied"] = false,
+            ["executionEnabled"] = false,
+            ["runtimeQualified"] = false,
+            ["productAccepted"] = false,
+        };
+        async Task SaveAsync()
+        {
+            facts["elapsedMs"] = timer.ElapsedMilliseconds;
+            await File.WriteAllTextAsync(report + ".tmp", JsonSerializer.Serialize(facts, CandidatePreparationJson), CancellationToken.None);
+            File.Move(report + ".tmp", report, overwrite: true);
+            PrivateDataDirectory.ValidateFile(report);
+        }
+
+        try
+        {
+            await SaveAsync();
+            using var originalDocument = JsonDocument.Parse(await File.ReadAllBytesAsync(original, token));
+            var header = originalDocument.RootElement;
+            Assert.Equal(AcceptedCandidatePreparationCommit, header.GetProperty("commit").GetString());
+            Assert.Equal("OWNER_LOCAL_ACTUAL_SOURCE_PREPARATION_NO_EXECUTION", header.GetProperty("classification").GetString());
+            Assert.Equal(CandidatePreparationVersion, header.GetProperty("version").GetString());
+            Assert.True(header.GetProperty("passed").GetBoolean());
+            Assert.Equal("Complete", header.GetProperty("stage").GetString());
+            Assert.True(header.GetProperty("restartReadbackPassed").GetBoolean());
+            Assert.False(header.GetProperty("generatedSourceExecuted").GetBoolean());
+            Assert.False(header.GetProperty("actualConsentSupplied").GetBoolean());
+            Assert.False(header.GetProperty("coverageApproved").GetBoolean());
+            Assert.Equal(workspace, header.GetProperty("workspace").GetString());
+            var summaries = header.GetProperty("candidates").Deserialize<ActualCandidateSummary[]>(CandidatePreparationJson)!;
+            Assert.Equal(2, summaries.Length);
+            Assert.Equal(new[] { "negative-history-persistence", "positive" },
+                summaries.Select(s => s.Scenario).Order(StringComparer.Ordinal));
+            Assert.Equal(2, summaries.Select(s => s.ProjectId).Distinct().Count());
+            Assert.Equal(2, summaries.Select(s => s.RunId).Distinct().Count());
+            Assert.Equal(2, summaries.Select(s => s.SourceSha256).Distinct().Count());
+            var packages = new List<ActualCandidateReviewPackage>();
+            foreach (var summary in summaries)
+            {
+                Assert.Equal(summary.Scenario + ".review.json", summary.ReviewFile);
+                var file = Path.Combine(workspace, summary.ReviewFile);
+                Assert.True(File.Exists(file));
+                PrivateDataDirectory.ValidateFile(file);
+                var bytes = await File.ReadAllBytesAsync(file, token);
+                Assert.InRange(bytes.Length, 1, 2 * 1024 * 1024);
+                Assert.Equal(summary.ReviewFileSha256, Sha256Hex.Of(bytes).Value);
+                var package = JsonSerializer.Deserialize<ActualCandidateReviewPackage>(bytes, CandidatePreparationJson)!;
+                Assert.Equal(summary.PackageSha256, package.PackageSha256);
+                Assert.Equal(AcceptedCandidatePreparationCommit, package.Commit);
+                Assert.Equal(CandidatePreparationVersion, package.Version);
+                Assert.Equal(summary.Scenario, package.Scenario);
+                Assert.Equal(summary.ProjectId, package.ProjectId);
+                Assert.Equal(summary.RunId, package.RunId);
+                Assert.Equal(summary.ExpectedOutcome, package.ExpectedOutcome);
+                Assert.Equal(summary.SourceSha256, package.Scope.SourceFingerprint);
+                Assert.Equal(summary.LineageSha256, package.Scope.LineageSha256);
+                Assert.Equal(summary.ArchiveSha256, package.ArchiveSha256);
+                Assert.Equal(summary.MappingApprovalSha256, package.Mapping.ApprovalSha256);
+                Assert.Equal(defaults.Coder, package.Model);
+                Assert.Equal(defaults.Qa, package.QaModel);
+                Assert.Equal(Path.GetFullPath(Required("CA_V8_REPO")), package.BinderPins.RepositoryRoot);
+                packages.Add(package);
+            }
+
+            Assert.Equal(2, packages.Select(p => p.Mapping.Confirmation).Distinct().Count());
+            var first = packages[0];
+            Assert.Equal(first.ModelDigest, packages[1].ModelDigest);
+            Assert.Equal(first.QaModelDigest, packages[1].QaModelDigest);
+            Assert.Equal(first.ServerVersion, packages[1].ServerVersion);
+            Assert.Equal(CanonicalJson.Hash(first.BinderPins), CanonicalJson.Hash(packages[1].BinderPins));
+            Assert.Equal(first.HistoricalReceiptNames, packages[1].HistoricalReceiptNames);
+            Assert.Equal(first.ModelDigest, await catalog.DigestAsync(defaults.Coder, token));
+            Assert.Equal(first.QaModelDigest, await catalog.DigestAsync(defaults.Qa, token));
+            Assert.Equal(first.ServerVersion, await catalog.ReadAsync(token));
+            Environment.SetEnvironmentVariable(BehavioralDriverEvidenceSource.PinsVariable,
+                JsonSerializer.Serialize(first.BinderPins, CandidatePreparationJson));
+            void Register(IServiceCollection services)
+            {
+                services.AddSingleton(defaults);
+                services.AddSingleton<IModelCatalog>(catalog);
+                // No inference of any kind is admitted in the owner session.
+                services.AddSingleton<IChatClientFactory>(provider =>
+                    new QualificationNoInferenceFactory());
+            }
+
+            using var local = TestHost.Open(hostDirectory, retainDataDirectory: true, qualificationServices: Register);
+            var services = local.Services;
+            var contexts = services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+            async Task RequireNoPendingDispatchAsync()
+            {
+                await using var db = await contexts.CreateDbContextAsync(token);
+                Assert.False(await db.NativePilotAdmissions.AnyAsync(a => a.State == NativePilotAdmissionState.Prepared, token));
+                Assert.False(await db.NativeExecutionProposals.AnyAsync(p => p.State == NativeEvaluationProposalState.Proposed, token));
+                Assert.False(await db.NativePilotAttempts.AnyAsync(a => a.CleanupPending, token));
+                Assert.False(await db.SourceSmokeReceipts.AnyAsync(r => !r.CleanupConfirmed, token));
+            }
+
+            await RequireNoPendingDispatchAsync();
+            // Validate both original packages against the authoritative retained DB
+            // before any native review or attempt reservation.
+            foreach (var package in packages)
+            {
+                var current = await CaptureActualCandidateAsync(services, package.Scenario, ProjectId.Parse(package.ProjectId),
+                    package.RunId, package.Commit, package.Model, package.ModelDigest, package.QaModel, package.QaModelDigest,
+                    package.ServerVersion, package.BinderPins, package.HistoricalReceiptNames.ToArray(), token);
+                Assert.Equal(package.PackageSha256, current.PackageSha256);
+            }
+
+            using var coverageDoc = JsonDocument.Parse(await File.ReadAllBytesAsync(coverageFile, token));
+            var coverage = coverageDoc.RootElement;
+            Assert.Equal(AcceptedActualCoverageCommit, coverage.GetProperty("commit").GetString());
+            Assert.Equal(AcceptedCandidatePreparationCommit, coverage.GetProperty("preparationCommit").GetString());
+            Assert.Equal("OWNER_LOCAL_ACTUAL_CANDIDATE_COVERAGE_NO_EXECUTION", coverage.GetProperty("classification").GetString());
+            Assert.Equal("Complete", coverage.GetProperty("stage").GetString());
+            Assert.True(coverage.GetProperty("passed").GetBoolean());
+            Assert.Equal(0, coverage.GetProperty("pendingDiscrepancies").GetInt32());
+            Assert.Equal(2, coverage.GetProperty("nativePreviewCount").GetInt32());
+            Assert.False(coverage.GetProperty("generatedSourceExecuted").GetBoolean());
+            Assert.False(coverage.GetProperty("actualConsentSupplied").GetBoolean());
+            var coverageRows = coverage.GetProperty("candidates").EnumerateArray().ToArray();
+            Assert.Equal(2, coverageRows.Length);
+
+            var advisory = services.GetRequiredService<BehavioralAdvisoryService>();
+            async Task<NativeEvaluationPlanningSession> OpenAsync(ActualCandidateReviewPackage package, string reviewId) =>
+                await NativeEvaluationPlanningSession.OpenAsync(contexts,
+                    services.GetRequiredService<IBehavioralContractInspector>(), defaults,
+                    services.GetRequiredService<INativeEvaluationPlanning>(), services.GetRequiredService<INativeEvaluationInspector>(),
+                    TimeProvider.System, ProjectId.Parse(package.ProjectId), package.RunId, reviewId, package.BinderPins,
+                    services.GetRequiredService<IBehavioralAssertionProjector>(), token);
+
+            // Read back both sealed authorities and native identities. The local report is
+            // only a comparison target, never authority. Do not call SealAsync or start QA.
+            var verified = new List<(ActualCandidateReviewPackage Package, string AdvisoryId, NativeEvaluationIdentity Identity, bool Available)>();
+            foreach (var package in packages)
+            {
+                facts["stage"] = package.Scenario + ":CurrentNativeIdentity";
+                await SaveAsync();
+                var row = Assert.Single(coverageRows, c => c.GetProperty("scenario").GetString() == package.Scenario);
+                Assert.Equal(package.ProjectId, row.GetProperty("projectId").GetString());
+                Assert.Equal(package.RunId, row.GetProperty("runId").GetString());
+                Assert.Equal(package.PackageSha256, row.GetProperty("packageSha256").GetString());
+                Assert.Equal(0, row.GetProperty("pending").GetInt32());
+                var savedReview = row.GetProperty("review").Deserialize<BehavioralAdvisoryView>(CandidatePreparationJson)!;
+                var savedAuthority = row.GetProperty("authority").Deserialize<BehavioralCoverageAuthority>(CandidatePreparationJson)!;
+                var savedIdentity = row.GetProperty("nativeIdentity").Deserialize<NativeEvaluationIdentity>(CandidatePreparationJson)!;
+                var project = ProjectId.Parse(package.ProjectId);
+                var currentReview = await advisory.GetAsync(project, savedReview.Id, token);
+                Assert.True(currentReview.ReadyForCoverageIntegration);
+                Assert.Equal(CanonicalJson.Hash(savedReview), CanonicalJson.Hash(currentReview));
+                Assert.Equal(package.Mapping.ApprovalSha256, currentReview.MappingApprovalId);
+                Assert.Equal(package.QaModelDigest, currentReview.ModelDigest);
+                using var session = await OpenAsync(package, currentReview.Id);
+                Assert.Equal(savedIdentity, session.Identity);
+                Assert.Equal(savedAuthority.AuthoritySha256, session.Identity.CoverageAuthoritySha256);
+                Assert.Equal(package.ArchiveSha256, session.Identity.ArchiveSha256);
+                Assert.Equal(package.ArchiveBindingSha256, session.Identity.ArchiveBindingSha256);
+                var identityHash = CanonicalJson.Hash(session.Identity).Value;
+                await using var db = await contexts.CreateDbContextAsync(token);
+                var available = !await db.NativeEvaluationReviews.AnyAsync(r => r.IdentitySha256 == identityHash, token);
+                verified.Add((package, currentReview.Id, session.Identity, available));
+                results.Add(new
+                {
+                    package.Scenario,
+                    package.PackageSha256,
+                    NativeIdentity = session.Identity,
+                    Available = available,
+                    NativeReviewConfirmation = "REVIEW EVALUATION " + session.Identity.ReviewSha256,
+                });
+            }
+
+            var target = live ? Assert.Single(verified, v => v.Package.Scenario == scenario) : verified[0];
+            var selected = target.Package;
+            var inspectorHash = selected.AdditionalPins.GetProperty("inspector").GetString()!;
+            var bridgeHash = selected.AdditionalPins.GetProperty("transportBridge").GetString()!;
+            var launchHash = selected.AdditionalPins.GetProperty("launchBridge").GetString()!;
+            var cleanupPins = selected.AdditionalPins.GetProperty("cleanup").Deserialize<Dictionary<string, string>>(CandidatePreparationJson)!;
+            var receipts = selected.HistoricalReceiptNames;
+            NativeCleanupObservationCoordinator.RequirePrivateJournalRoot();
+            using var ownerSession = await OpenAsync(selected, target.AdvisoryId);
+            Assert.Equal(target.Identity, ownerSession.Identity);
+            facts["stage"] = "OwnerPipeReadiness";
+            await SaveAsync();
+            // Fixed owner pipe probe, no source handoff, no proposal/attempt.
+            await ownerSession.ProbeQualificationOwnerAsync(inspectorHash, bridgeHash, receipts, cleanupPins, launchHash, token);
+            facts["ownerPipeProbePassed"] = true;
+            if (!live)
+            {
+                Assert.All(verified, v => Assert.True(v.Available, "An exact candidate identity has already been used."));
+                facts["stage"] = "Complete";
+                facts["passed"] = true;
+                return;
+            }
+
+            Assert.True(target.Available, "This exact candidate identity already has a native review; never replace or replay it.");
+            Assert.Equal("REVIEW EVALUATION " + ownerSession.Identity.ReviewSha256, reviewConfirmation);
+            facts["stage"] = "ExactNativeReview";
+            await SaveAsync();
+            var staged = await ownerSession.StageAsync(target.Identity.ReviewSha256, HexId.New(), token);
+            await ownerSession.AcknowledgeAsync(staged.Id, reviewConfirmation!, token);
+            var proposal = await ownerSession.ProposeAsync(staged.Id, HexId.New(), token);
+            try
+            {
+                facts["stage"] = "ExactAttemptPreparation";
+                facts["proposalId"] = proposal.Id;
+                await SaveAsync();
+                var attempt = HexId.New();
+                var admission = await ownerSession.PrepareAdmissionAsync(proposal.Id, HexId.New(), attempt,
+                    inspectorHash, bridgeHash, receipts, token);
+                var expected = scenario == "positive" ? NativeQualificationExpectedOutcome.ChecksPassedNotVerified :
+                    NativeQualificationExpectedOutcome.TestsFailed;
+                Assert.Equal(expected.ToString(), selected.ExpectedOutcome);
+                var plan = await ownerSession.PrepareExecutionQualificationPlanAsync(proposal.Id, admission.Id, attempt,
+                    expected, inspectorHash, bridgeHash, receipts, cleanupPins, launchHash, token);
+                Assert.Equal(target.Identity, plan.Preflight.Identity);
+                Assert.Equal(selected.ArchiveSha256, plan.Preflight.Identity.ArchiveSha256);
+                Assert.Equal(expected, plan.Preflight.ExpectedOutcome);
+                Assert.False(plan.ProductionExecutionEnabled);
+                Assert.True(Sha256Hex.IsValid(plan.ExecutionPlanSha256));
+                var recaptured = await ownerSession.PrepareExecutionQualificationPlanAsync(proposal.Id, admission.Id, attempt,
+                    expected, inspectorHash, bridgeHash, receipts, cleanupPins, launchHash, token);
+                Assert.Equal(plan, recaptured);
+                await using (var db = await contexts.CreateDbContextAsync(token))
+                {
+                    Assert.False(await db.NativeDispatchObligations.AnyAsync(o => o.AttemptId == attempt, token));
+                    Assert.False((await db.NativePilotAttempts.SingleAsync(a => a.AttemptId == attempt, token)).CleanupPending);
+                }
+
+                // The local owner reviews the plan while this very session owns the
+                // lease. Never read executable confirmation from env or from the plan.
+                // A bounded, private, one-shot file transports the human's separate
+                // exact confirmation; cancellation/timeout retires this attempt.
+                facts["stage"] = "AwaitingExactOwnerAuthorization";
+                facts["executionPlanPrepared"] = true;
+                facts["executionPlan"] = plan;
+                facts["candidateExpectedOutcome"] = selected.ExpectedOutcome;
+                facts["authorizationDeadlineUtc"] = DateTimeOffset.UtcNow.AddMinutes(20);
+                await SaveAsync();
+                string? confirmation = null;
+                using (var approvalDeadline = CancellationTokenSource.CreateLinkedTokenSource(token))
+                {
+                    approvalDeadline.CancelAfter(TimeSpan.FromMinutes(20));
+                    try
+                    {
+                        while (!File.Exists(consentFile))
+                        {
+                            await Task.Delay(500, approvalDeadline.Token);
+                        }
+
+                        PrivateDataDirectory.ValidateFile(consentFile);
+                        Assert.InRange(new FileInfo(consentFile).Length, 1L, 512L);
+                        confirmation = await File.ReadAllTextAsync(consentFile, approvalDeadline.Token);
+                        File.Delete(consentFile);
+                    }
+                    catch (OperationCanceledException) when (!token.IsCancellationRequested)
+                    {
+                        facts["stage"] = "AuthorizationTimedOut";
+                        return;
+                    }
+                }
+
+                if (confirmation == "CANCEL")
+                {
+                    facts["stage"] = "OwnerCancelled";
+                    return;
+                }
+
+                // Recheck actual provider inventory immediately before the exact claim.
+                Assert.Equal(selected.ModelDigest, await catalog.DigestAsync(selected.Model, token));
+                Assert.Equal(selected.QaModelDigest, await catalog.DigestAsync(selected.QaModel, token));
+                Assert.Equal(selected.ServerVersion, await catalog.ReadAsync(token));
+                Assert.Equal(plan.Confirmation, confirmation);
+                facts["actualConsentSupplied"] = true;
+                facts["stage"] = "AuthorizedQualificationAttempt";
+                // Once dispatch is possible, never report execution=false just because
+                // observation failed. The durable claim and cleanup fence are authority.
+                facts["generatedSourceExecuted"] = null;
+                await SaveAsync();
+                var result = await ownerSession.ExecuteQualificationAsync(plan, confirmation, inspectorHash,
+                    bridgeHash, receipts, cleanupPins, launchHash, token);
+                facts["executionResult"] = result;
+                facts["generatedSourceExecuted"] = result.Observation.Completed > 0;
+                facts["stage"] = "IndependentCleanupReadback";
+                await SaveAsync();
+                await using (var db = await contexts.CreateDbContextAsync(token))
+                {
+                    var cleanup = await db.NativeCleanupReceipts.AsNoTracking().SingleAsync(r => r.AttemptId == attempt, token);
+                    Assert.Equal(result.CleanupReceiptSha256, cleanup.ReceiptSha256);
+                    Assert.False((await db.NativePilotAttempts.SingleAsync(a => a.AttemptId == attempt, token)).CleanupPending);
+                }
+
+                Assert.True(result.ExpectedOutcomeObserved);
+                Assert.Equal(7, result.Observation.Completed);
+                if (scenario == "negative-history-persistence")
+                {
+                    // The deliberately missing persistence is the specific negative,
+                    // not just any failure. Check the fixed independent observations.
+                    using var observation = JsonDocument.Parse(result.Observation.ResponseJson);
+                    var cases = observation.RootElement.GetProperty("result").GetProperty("observations").GetProperty("cases");
+                    Assert.False(cases.GetProperty("history_survives_page_reload").GetBoolean());
+                    Assert.False(cases.GetProperty("history_survives_browser_restart").GetBoolean());
+                    Assert.Equal(5, result.Observation.Passed);
+                }
+
+                facts["stage"] = "Complete";
+                facts["passed"] = true;
+            }
+            finally
+            {
+                // Revocation is idempotent and never removes a possible-launch debt.
+                await ownerSession.RevokeProposalAsync(proposal.Id, CancellationToken.None);
+            }
+        }
+        catch (Exception error)
+        {
+            facts["failureType"] = error.GetType().FullName;
+            if (error is DomainException domain)
+            {
+                facts["failureCode"] = domain.Error.Code;
+            }
+
+            throw;
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(BehavioralDriverEvidenceSource.PinsVariable, previous);
+            await SaveAsync();
+        }
+    }
+
+    private sealed class QualificationNoInferenceFactory : IChatClientFactory
+    {
+        public IChatClient Create(string model, AgentPurpose purpose) =>
+            throw new InvalidOperationException("Inference is not admitted in the native qualification owner session.");
+    }
+}

@@ -270,12 +270,14 @@ internal sealed class NativeEvaluationPlanningSession : IDisposable
         var observerPins = pins.Preflight.Cleanup.Observer;
         var independent = await NativeCleanupObservationCoordinator.ObserveAsync(_ledger, _lease, preflight.AttemptId,
             observerPins, cancellation);
-        var receipt = await _ledger.CommitCleanupConfirmationAsync(_lease, request, independent, observerPins, cancellation);
-        if (receipt.JournalSha256 != observation.JournalSha256)
+        // Disagreement must leave the durable cleanup fence intact. Do not persist a
+        // terminal receipt before comparing the independently observed journal.
+        if (independent.JournalSha256 != observation.JournalSha256)
         {
             throw new DomainException(ErrorCode.PilotNativeCleanupResponseInvalid);
         }
 
+        var receipt = await _ledger.CommitCleanupConfirmationAsync(_lease, request, independent, observerPins, cancellation);
         return new NativeQualificationExecutionResult(claim.Receipt, observation, receipt.ReceiptSha256);
     }
 

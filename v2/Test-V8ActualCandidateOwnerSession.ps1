@@ -1,0 +1,192 @@
+# Non-consuming readiness by default. Live mode requires two separate exact owner inputs.
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory=$true)][ValidatePattern('^[a-f0-9]{40}$')][string]$ExpectedCommit,
+    [Parameter(Mandatory=$true)][string]$PreparationReport,
+    [Parameter(Mandatory=$true)][string]$CoverageReport,
+    [ValidateSet('readiness','positive','negative-history-persistence')][string]$Scenario = 'readiness'
+)
+$ErrorActionPreference = 'Stop'
+$v2 = $PSScriptRoot
+$root = Split-Path -Parent $v2
+$branch = 'feature/v8-actual-candidate-qualification'
+$accepted = '31dca3efe64310d042d7903be1bba31d714e0237'
+function Git([string[]]$Arguments) {
+    $result = & git.exe -C $root @Arguments
+    if ($LASTEXITCODE -ne 0) { throw "Git failed: $Arguments" }
+    $result
+}
+function Guard {
+    if ((Git @('rev-parse','HEAD')) -cne $ExpectedCommit) { throw 'HEAD mismatch' }
+    if ((Git @('branch','--show-current')) -cne $branch) { throw 'Branch mismatch' }
+    if (Git @('status','--porcelain','--untracked-files=all')) { throw 'Dirty worktree' }
+}
+if ($env:OS -ne 'Windows_NT') { throw 'Owner Windows required' }
+if ([IO.Path]::GetFullPath($root) -ine (Join-Path $env:USERPROFILE 'source\repos\CodingAssistant-Observatory')) { throw 'Wrong worktree' }
+if ((Git @('remote','get-url','origin')) -notmatch '^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)dvdhtzr/CodingAssistant(?:\.git)?/?$') { throw 'Wrong origin' }
+Guard
+Git @('fetch','origin',$branch) | Out-Host
+if ((Git @('rev-parse','FETCH_HEAD')) -cne $ExpectedCommit) { throw 'Remote branch mismatch' }
+$optIns = @(Get-ChildItem Env: | Where-Object { $_.Name -match '^CA_' -and $_.Value -eq '1' })
+if ($optIns.Count -gt 0 -or (Test-Path Env:CA_BEHAVIORAL_DRIVER_PINS_JSON)) { throw 'Unset existing qualification opt-ins' }
+$journal = Join-Path $env:LOCALAPPDATA 'CodingAssistant\pilot-attempts'
+if (!(Test-Path -LiteralPath $journal -PathType Container) -or
+    (Test-Path -LiteralPath (Join-Path $journal 'active'))) { throw 'Journal unavailable or active; do not modify it' }
+$original = (Get-Item -LiteralPath $PreparationReport).FullName
+$evidenceRoot = Join-Path $env:LOCALAPPDATA 'CodingAssistant-V8-ActualCandidatePreparation'
+if (!$original.StartsWith($evidenceRoot+'\',[StringComparison]::OrdinalIgnoreCase) -or
+    [IO.Path]::GetFileName($original) -cne 'candidate-preparation.json') { throw 'Wrong preparation report' }
+$header = Get-Content -LiteralPath $original -Raw | ConvertFrom-Json
+$workspace = Join-Path (Split-Path -Parent $original) 'private-candidates'
+if ($header.commit -cne $accepted -or $header.passed -ne $true -or $header.stage -cne 'Complete' -or
+    $header.classification -cne 'OWNER_LOCAL_ACTUAL_SOURCE_PREPARATION_NO_EXECUTION' -or
+    $header.restartReadbackPassed -ne $true -or $header.workspace -cne $workspace -or
+    $header.generatedSourceExecuted -ne $false -or $header.actualConsentSupplied -ne $false -or
+    @($header.candidates).Count -ne 2) { throw 'Incomplete original preparation evidence' }
+if (!(Test-Path -LiteralPath (Join-Path $workspace 'host') -PathType Container)) { throw 'Retained database missing' }
+$coverageFile = (Get-Item -LiteralPath $CoverageReport).FullName
+if ((Split-Path -Parent $coverageFile) -cne $workspace) { throw 'Coverage report must belong to the original retained workspace' }
+$coverage = Get-Content -LiteralPath $coverageFile -Raw | ConvertFrom-Json
+if ($coverage.commit -cne 'd91fefe09171355edf3527adf61e7d5d410cbc0a' -or
+    $coverage.preparationCommit -cne $accepted -or $coverage.passed -ne $true -or
+    $coverage.stage -cne 'Complete' -or $coverage.pendingDiscrepancies -ne 0 -or
+    $coverage.nativePreviewCount -ne 2 -or $coverage.generatedSourceExecuted -ne $false -or
+    $coverage.actualConsentSupplied -ne $false) { throw 'Exact successful coverage report required' }
+$reviewConfirmation = ''
+if ($Scenario -cne 'readiness') {
+    $selected = @($coverage.candidates | Where-Object { $_.scenario -ceq $Scenario })
+    if ($selected.Count -ne 1) { throw 'Exact scenario required' }
+    Write-Host "Candidate: $Scenario | Archive: $($selected[0].nativeIdentity.archiveSha256)"
+    Write-Host 'The live session will reserve one exact attempt. Cancellation, timeout or restart retires it; do not restart or rerun to obtain new consent.'
+    Write-Host 'This is native planning approval only. Actual execution requires a separate exact plan confirmation later.'
+    Write-Host $selected[0].nativeReviewConfirmation
+    $reviewConfirmation = Read-Host 'Type the exact native review confirmation (or CANCEL)'
+    if ($reviewConfirmation -cne $selected[0].nativeReviewConfirmation) { throw 'Native review not approved; no attempt created' }
+}
+$report = Join-Path $workspace ('owner-session-'+[Guid]::NewGuid().ToString('N')+'.json')
+$consentFile = $report+'.owner-consent'
+$values = @{
+    CA_V8_ACTUAL_CANDIDATE_OWNER_SESSION = '1'
+    CA_V8_COMMIT = $ExpectedCommit
+    CA_V8_REPO = $root
+    CA_V8_PREPARATION_REPORT = $original
+    CA_V8_COVERAGE_REPORT = $coverageFile
+    CA_V8_REPORT = $report
+    CA_V8_OWNER_SCENARIO = $Scenario
+    CA_V8_NATIVE_REVIEW_CONFIRMATION = $reviewConfirmation
+}
+$previous = @{}
+Write-Host "Repository: $root | Branch: $branch | Commit: $ExpectedCommit"
+Write-Host "Owner session mode: $Scenario | Retained workspace: $workspace"
+Push-Location $v2
+try {
+    & dotnet.exe format CodingAssistant.slnx --verify-no-changes
+    if ($LASTEXITCODE -ne 0) { throw 'Format failed' }
+    & dotnet.exe build CodingAssistant.slnx
+    if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+    if ($Scenario -ceq 'readiness') {
+        & dotnet.exe test --solution CodingAssistant.slnx --no-build --no-progress --no-ansi |
+            Tee-Object -FilePath ($report+'.backend.txt')
+        if ($LASTEXITCODE -ne 0) { throw 'Backend regression failed' }
+        & dotnet.exe ef migrations has-pending-model-changes --project src/CodingAssistant.Infrastructure --startup-project src/CodingAssistant.Infrastructure --no-build
+        if ($LASTEXITCODE -ne 0) { throw 'EF consistency failed' }
+    }
+    foreach ($key in $values.Keys) {
+        $previous[$key] = [Environment]::GetEnvironmentVariable($key,'Process')
+        [Environment]::SetEnvironmentVariable($key,$values[$key],'Process')
+    }
+    $stdout = $report+'.stdout.txt'
+    $stderr = $report+'.stderr.txt'
+    $testArgs = @('test','--project','tests/CodingAssistant.Host.Tests','--no-build','--filter',
+        'Actual_candidate_owner_session_revalidates_and_prepares_exact_plan','--output','Detailed','--no-progress','--no-ansi')
+    $p = Start-Process -FilePath dotnet.exe -ArgumentList $testArgs -WorkingDirectory $v2 -NoNewWindow -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    $prompted = $false
+    try {
+        $handle = $p.Handle
+        while (!$p.WaitForExit(2000)) {
+            if (!(Test-Path -LiteralPath $report)) { continue }
+            $status = $null
+            try { $status = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json } catch { continue }
+            if ($null -eq $status) { continue }
+            if (!$prompted -and $status.stage -ceq 'AwaitingExactOwnerAuthorization') {
+                if ($Scenario -ceq 'readiness') { throw 'Readiness must never stage a live plan' }
+                $prompted = $true
+                $plan = $status.executionPlan
+                if ($plan.version -cne 'windows-static-web-generated-qualification-execution-v1' -or
+                    $plan.preflight.identity.archiveSha256 -cne $selected[0].nativeIdentity.archiveSha256 -or
+                    $plan.executionPlanSha256 -cnotmatch '^[a-f0-9]{64}$' -or
+                    $plan.productionExecutionEnabled -ne $false -or
+                    $plan.confirmation -cne ('AUTHORIZE QUALIFICATION RUN '+$plan.version+' '+$plan.executionPlanSha256)) {
+                    throw 'Unexpected plan; no consent sent'
+                }
+                Write-Host 'Exact live qualification plan (metadata only):' -ForegroundColor Cyan
+                $plan | ConvertTo-Json -Depth 20 | Write-Host
+                Write-Host "Private plan report: $report"
+                Write-Host "Authorization deadline UTC: $($status.authorizationDeadlineUtc)"
+                Write-Host 'Do not restart the host. Review the exact plan before deciding. Production execution remains disabled.'
+                $typed = Read-Host 'Type the exact AUTHORIZE QUALIFICATION RUN phrase, or CANCEL'
+                if ($typed -cne $plan.confirmation) { $typed = 'CANCEL' }
+                if ($p.HasExited) { throw 'Owner session ended; never replay this plan' }
+                if (Test-Path -LiteralPath $consentFile) { throw 'Unexpected consent file; no authorization sent' }
+                [IO.File]::WriteAllText($consentFile+'.tmp',$typed,[Text.UTF8Encoding]::new($false))
+                [IO.File]::Move($consentFile+'.tmp',$consentFile)
+            }
+            if ([Math]::Floor($timer.Elapsed.TotalSeconds) % 30 -lt 2) {
+                Write-Host "Owner session elapsed $([Math]::Round($timer.Elapsed.TotalSeconds))s | Stage: $($status.stage)"
+            }
+        }
+        $exit = $p.ExitCode
+    } finally { $p.Dispose() }
+    if ($exit -ne 0) {
+        foreach ($file in @($stdout,$stderr)) { Get-Content -LiteralPath $file -TotalCount 35 | Write-Host }
+        throw "Owner session failed: exit $exit"
+    }
+    if (!(Test-Path -LiteralPath $report)) { throw 'Missing owner session report' }
+    $result = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
+    if ($result.commit -cne $ExpectedCommit -or $result.preparationCommit -cne $accepted -or
+        $result.coverageCommit -cne 'd91fefe09171355edf3527adf61e7d5d410cbc0a' -or
+        $result.classification -cne 'OWNER_LOCAL_ACTUAL_CANDIDATE_QUALIFICATION_SESSION' -or
+        $result.scenario -cne $Scenario -or $result.sourceRegenerated -ne $false -or
+        $result.executionEnabled -ne $false -or $result.runtimeQualified -ne $false -or
+        $result.productAccepted -ne $false) { throw 'Owner session identity or closed policy mismatch' }
+    if ($result.stage -cin @('OwnerCancelled','AuthorizationTimedOut')) {
+        Write-Host "Owner session retired without authorization: $($result.stage). Do not replay." -ForegroundColor Yellow
+        return
+    }
+    if ($result.passed -ne $true -or $result.stage -cne 'Complete' -or
+        $result.ownerPipeProbePassed -ne $true -or @($result.candidates).Count -ne 2) { throw 'Incomplete owner session evidence' }
+    if (!(Select-String -LiteralPath $stdout -Pattern '^\s*passed .*\.Actual_candidate_owner_session_revalidates_and_prepares_exact_plan\s+\(' -Quiet)) {
+        throw 'Missing explicit test pass'
+    }
+    if (Test-Path -LiteralPath (Join-Path $journal 'active')) { throw 'Active journal appeared; do not rerun' }
+    Guard
+    if ($Scenario -ceq 'readiness') {
+        if ($result.readinessOnly -ne $true -or $result.actualConsentSupplied -ne $false -or
+            $result.generatedSourceExecuted -ne $false -or $result.executionPlanPrepared -ne $false -or
+            @($result.candidates | Where-Object { $_.available -ne $true }).Count -ne 0) {
+            throw 'Readiness consumed an identity or admitted execution'
+        }
+        Write-Host 'V8_ACTUAL_CANDIDATE_OWNER_READINESS_PASS' -ForegroundColor Green
+    } else {
+        if (!$prompted -or $result.readinessOnly -ne $false -or $result.actualConsentSupplied -ne $true -or
+            $result.generatedSourceExecuted -ne $true -or $result.executionPlanPrepared -ne $true -or
+            $result.executionResult.expectedOutcomeObserved -ne $true -or
+            $result.executionResult.cleanupReceiptSha256 -cnotmatch '^[a-f0-9]{64}$') {
+            throw 'Missing actual qualification or independent cleanup evidence'
+        }
+        Write-Host 'V8_ACTUAL_CANDIDATE_RUNTIME_ATTEMPT_PASS' -ForegroundColor Green
+    }
+} catch {
+    Write-Host 'V8_ACTUAL_CANDIDATE_OWNER_SESSION_FAIL' -ForegroundColor Red
+    if (Test-Path -LiteralPath $report) {
+        Get-Content -LiteralPath $report -Raw | ConvertFrom-Json |
+            Select-Object commit,passed,stage,failureType,failureCode,actualConsentSupplied,generatedSourceExecuted,elapsedMs |
+            Format-List | Out-Host
+    }
+    throw
+} finally {
+    foreach ($key in $previous.Keys) { [Environment]::SetEnvironmentVariable($key,$previous[$key],'Process') }
+    Pop-Location
+    Write-Host "Private owner session report: $report"
+}
