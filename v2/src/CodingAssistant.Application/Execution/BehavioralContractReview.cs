@@ -3,6 +3,7 @@ using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
+using CodingAssistant.Application.Review;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Inference;
