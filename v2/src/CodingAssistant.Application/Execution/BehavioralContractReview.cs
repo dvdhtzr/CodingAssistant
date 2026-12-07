@@ -9,6 +9,7 @@ using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Review;
+using Microsoft.Extensions.Logging;
 
 namespace CodingAssistant.Application.Execution;
 
@@ -92,8 +93,8 @@ public sealed class BehavioralReviewService(IBehavioralReviewStore store, ModelD
     }
 }
 
-public sealed class BehavioralReviewHandler(IBehavioralReviewStore store, ModelDefaults defaults, IModelCatalog catalog,
-    IReceiptBoundAgentInvoker invoker) : IJobHandler
+public sealed partial class BehavioralReviewHandler(IBehavioralReviewStore store, ModelDefaults defaults, IModelCatalog catalog,
+    IReceiptBoundAgentInvoker invoker, ILogger<BehavioralReviewHandler> logger) : IJobHandler
 {
     public const string JobKind = "review.behavioral-contract";
     public string Kind => JobKind;
@@ -106,6 +107,8 @@ public sealed class BehavioralReviewHandler(IBehavioralReviewStore store, ModelD
         Return one JSON object with exactly two keys: verdict and rationale.
         Choose exactly one verdict: Addressed (complete coverage), NotAddressed (missing coverage),
         or UnableToDetermine (insufficient evidence to decide). Explain coverage or gaps in 12 to 500 characters.
+        The rationale must be one short single-line string with no control characters. No extra keys, Markdown or commentary.
+        Evaluate only the mapped assertions for this criterion, not the application or unrelated evaluator cases.
         Do not choose a verdict because of its position in this instruction.
         No code generation, source changes, execution, testing, approval or delivery claims.
         """;
@@ -133,11 +136,31 @@ public sealed class BehavioralReviewHandler(IBehavioralReviewStore store, ModelD
         {
             await RequireCurrent(cancellation);
             var evidence = JsonSerializer.Serialize(new { criterion, evaluator = work.Input.EvaluatorSource });
-            var call = new AgentCall(project, AgentRole.QaEngineer, AgentPurpose.QaEngineer, binding.Model,
+            var call = new AgentCall(project, AgentRole.QaEngineer, AgentPurpose.BehavioralContractReview, binding.Model,
                 Reference(job.Id, job.BindingSha256!, criterion.Id), binding.Request.SourceSha256,
                 Policy, [new AgentMessage(AgentSpeaker.User, evidence)]);
-            var reply = await invoker.InvokeBoundAsync(call, binding.ModelDigest, cancellation, RequireCurrent);
-            _ = LineageRecheckProtocol.Parse(reply.Text);
+            AcceptedAgentReply reply;
+            try
+            {
+                reply = await invoker.InvokeBoundAsync(call, binding.ModelDigest, cancellation, RequireCurrent);
+            }
+            catch (DomainException error)
+            {
+                LogCriterionFailure(job.Id.Value, replies.Count + 1, "Transport", error.Error.Code, null, 0);
+                throw;
+            }
+
+            try
+            {
+                _ = LineageRecheckProtocol.Parse(reply.Text);
+            }
+            catch (DomainException error)
+            {
+                LogCriterionFailure(job.Id.Value, replies.Count + 1, "VerdictContract", error.Error.Code,
+                    reply.LeaseId, reply.Text.Length);
+                throw;
+            }
+
             replies.Add(reply);
         }
 
@@ -145,4 +168,7 @@ public sealed class BehavioralReviewHandler(IBehavioralReviewStore store, ModelD
         await store.CompleteAsync(project, job.Id, job.BindingSha256, replies, cancellation);
         return JobOutcome.Success;
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Behavioral review {JobId} criterion ordinal {Ordinal} rejected at {Stage}: {Code}; lease={LeaseId}; answerChars={AnswerChars}")]
+    private partial void LogCriterionFailure(string jobId, int ordinal, string stage, string code, string? leaseId, int answerChars);
 }
