@@ -76,7 +76,7 @@ public static class InfrastructureServices
         services.AddSingleton<IRunReviewEvidenceReader, EfRunReviewEvidenceReader>();
         services.AddSingleton<IIssueVerificationStore, EfIssueVerificationStore>();
         services.AddSingleton<IBehavioralReviewStore, EfBehavioralReviewStore>();
-        services.TryAddSingleton<IBehavioralDriverEvidenceSource, BehavioralDriverEvidenceSource>();
+        services.TryAddSingleton<IBehavioralDriverEvidenceSource>(_ => new BehavioralDriverEvidenceSource());
         services.AddSingleton<IBehavioralMappingStore, EfBehavioralMappingStore>();
         services.AddSingleton<ITeamAuthorizationEvidenceReader, EfTeamAuthorizationEvidenceReader>();
         services.AddSingleton<IAdaptiveWorkPlanEvidenceReader, EfAdaptiveWorkPlanEvidenceReader>();
