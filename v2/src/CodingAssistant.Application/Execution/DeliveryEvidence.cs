@@ -10,12 +10,24 @@ public sealed record DeliverySmoke(string Id, string RunId, string SourceSha256,
 public sealed record DeliveryVerification(string StaticReviewStatus, string BuildStatus, string FunctionalStatus,
     string? RuntimeProfileId, string RuntimeQualificationStatus, IReadOnlyList<string> MandatoryRuntimeChecks,
     string Stage);
+public sealed record DeliveryIndependentReview(string Role, string ReviewId, string RunId, string SourceSha256,
+    string LineageSha256, string BindingSha256, string? ReportsSha256, string Model, string ModelDigest,
+    string State, bool Current, int Findings, int BlockingFindings, int AcceptedReports);
+
+public sealed record DeliveryLineage(string AuthorizationId, string ApprovalSha256, string State,
+    int ConsumedAdmissions, int RemainingAdmissions, int OpenConcerns, bool Current, string? Reason,
+    IReadOnlyList<DeliveryRepair> Repairs);
+
+public sealed record DeliveryRepair(string JobId, string ParentRunId, string ChildRunId, string BindingSha256,
+    string Strategy, string JobState, string? RecheckJobId, string? RecheckState, string? RecheckVerdictsSha256);
+
 public sealed record DeliveryEvidence(string ProjectId, string? RunId, string? SourceSha256, string? LineageSha256,
     string? PlanSha256, string? SpecificationSha256, string? ArchitectureSha256, bool CurrentSource,
     bool ImplementationComplete, IReadOnlyList<string> Blockers, IReadOnlyList<DeliveryWork> Work,
     IReadOnlyList<DeliverySmoke> Smoke, IReadOnlyList<ArchitectureChoice> Decisions,
     IReadOnlyList<string> RequiredVerification, IReadOnlyList<string> PlannedRisks,
-    DeliveryVerification Verification, IReadOnlyList<DeliveryArtifact> Artifacts)
+    DeliveryVerification Verification, IReadOnlyList<DeliveryArtifact> Artifacts,
+    IReadOnlyList<DeliveryIndependentReview>? IndependentReviews = null, DeliveryLineage? RepairLineage = null)
 {
     // V8 must supply exact independent review and acceptance evidence. A qualified
     // fixture or a source-smoke receipt alone cannot move this frontier.
