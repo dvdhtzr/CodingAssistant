@@ -72,6 +72,7 @@ public static class InfrastructureServices
         services.AddSingleton<IM1IntentStore, EfM1IntentStore>();
         services.AddSingleton<ISourceSmokeEvidenceStore, EfSourceSmokeEvidenceStore>();
         services.AddSingleton<IDeliveryEvidenceReader, EfDeliveryEvidenceReader>();
+        services.AddSingleton<IRunReviewEvidenceReader, EfRunReviewEvidenceReader>();
         services.AddSingleton<IHtmlArtifactStore, EfHtmlArtifactStore>();
         services.TryAddSingleton<IGitHubArchiveDownloader>(_ => new GitHubArchiveDownloader());
         return services;
