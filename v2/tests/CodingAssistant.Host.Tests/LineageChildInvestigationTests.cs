@@ -153,6 +153,17 @@ public sealed partial class VerificationScopeTests
             }
 
             Assert.Equal(handoff.Child.SourceSha256, (await ReadSourceAsync(project, cycle.RunId)).State.SourceFingerprint());
+            if (expected == "ScopedRepairCandidate")
+            {
+                var qaLease = Assert.Single(qaView.Reports).LeaseId;
+                var accepted = await db.InferenceLeases.SingleAsync(l => l.Id == qaLease, Token);
+                db.InferenceLeases.Remove(accepted);
+                await db.SaveChangesAsync(Token);
+                var damaged = await store.GetAsync(project, request.GrantId!, Token);
+                Assert.False(damaged.Current);
+                Assert.Null(damaged.ChildInvestigation);
+                Assert.NotNull(damaged.Refusal);
+            }
         }
         finally
         {
@@ -161,6 +172,43 @@ public sealed partial class VerificationScopeTests
             host.Chat.LeadReply = originalLead;
             host.Chat.QaReply = originalQa;
             host.Chat.TriageReply = originalTriage;
+        }
+    }
+
+    [Fact]
+    public async Task Fresh_child_lead_failure_does_not_dispatch_qa_or_investigation()
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        var (session, _, request) = await PrepareLineageRepairAsync(project, run, client, 8);
+        var originalEngineer = host.Chat.EngineerReply;
+        var originalRecheck = host.Chat.LineageRecheckReply;
+        var originalLead = host.Chat.LeadReply;
+        try
+        {
+            host.Chat.EngineerReply = LineageRepairReply;
+            host.Chat.LineageRecheckReply = ResidualLineageRecheck;
+            host.Chat.LeadReply = """{"disposition":"Verified","summary":"Invalid reviewer response.","findings":[]}""";
+            var calls = host.Chat.TriageCalls;
+            var cycle = await AdmitLineageAsync(client, LineageUrl(project, session), request);
+            var store = host.Services.GetRequiredService<ILineageRepairStore>();
+            var stopped = await AwaitChildInvestigationAsync(store, project, request.GrantId!, "ReviewUnsuccessful");
+            var review = Assert.Single(stopped.ChildReviews!);
+            Assert.Equal("LeadSoftwareEngineer", review.Role);
+            Assert.Equal("Failed", review.JobState);
+            Assert.Equal(calls, host.Chat.TriageCalls);
+            Assert.Single(stopped.Admissions);
+            Assert.Empty(stopped.ChildInvestigation!.RepairCandidatePaths);
+            var factory = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+            await using var db = await factory.CreateDbContextAsync(Token);
+            Assert.Empty(await db.RepairProposals.Where(p => p.ProjectId == project && p.RunId == cycle.RunId).ToListAsync(Token));
+            Assert.Equal(2, await db.EngineeringRuns.CountAsync(r => r.ProjectId == project, Token));
+        }
+        finally
+        {
+            host.Chat.EngineerReply = originalEngineer;
+            host.Chat.LineageRecheckReply = originalRecheck;
+            host.Chat.LeadReply = originalLead;
         }
     }
 
