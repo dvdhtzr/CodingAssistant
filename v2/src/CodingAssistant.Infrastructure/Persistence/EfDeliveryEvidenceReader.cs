@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CodingAssistant.Infrastructure.Persistence;
 
 /// <summary>One transaction for current planning, latest source, lineage and smoke evidence.
-/// V8-owned independent review, repair and product acceptance remain explicit blockers.</summary>
+/// Independent review and lineage evidence is reconstructed here; runtime and product acceptance remain explicit blockers.</summary>
 internal sealed class EfDeliveryEvidenceReader(IDbContextFactory<AppDbContext> contexts,
     ISourceSmokeScopeInspector inspector) : IDeliveryEvidenceReader
 {
@@ -73,7 +73,36 @@ internal sealed class EfDeliveryEvidenceReader(IDbContextFactory<AppDbContext> c
             blockers.Add("IMPLEMENTATION_INCOMPLETE");
         }
 
-        blockers.Add("INDEPENDENT_REVIEWS_REQUIRED");
+        var reviews = await DeliveryReviewEvidence.ReviewsAsync(context, projectId, source, current, cancellation);
+        var staticStatus = "INCOMPLETE";
+        if (reviews.Count != 2 || reviews.Any(r => !r.Current))
+        {
+            blockers.Add("INDEPENDENT_REVIEWS_REQUIRED");
+        }
+        else if (reviews.Any(r => r.BlockingFindings > 0))
+        {
+            blockers.Add("INDEPENDENT_REVIEW_CONCERNS");
+            staticStatus = "STATIC_CONCERNS";
+        }
+        else
+        {
+            staticStatus = "NO_STATIC_BLOCKING_CONCERNS";
+        }
+
+        DeliveryLineage? repair = null;
+        try
+        {
+            repair = await DeliveryReviewEvidence.LineageAsync(context, projectId, source, current, cancellation);
+            if (repair is not null && (!repair.Current || repair.State != "StaticConcernsAddressed"))
+            {
+                blockers.Add("REPAIR_LINEAGE_NOT_CONVERGED");
+            }
+        }
+        catch (DomainException)
+        {
+            blockers.Add("REPAIR_LINEAGE_UNPROVEN");
+        }
+
         blockers.Add("QUALIFIED_VERIFICATION_REQUIRED");
         blockers.Add("PRODUCT_ACCEPTANCE_REQUIRED");
         var scope = source is null ? null : inspector.Inspect(source);
@@ -89,7 +118,7 @@ internal sealed class EfDeliveryEvidenceReader(IDbContextFactory<AppDbContext> c
         var choices = planning.Architecture.ApprovedChoices;
         var profileId = choices.SingleOrDefault(c => c.Topic == "technology-stack")?.RuntimeProfileId;
         var profile = RuntimeProfiles.Find(profileId);
-        var verification = new DeliveryVerification(current ? "INCOMPLETE" : "NOT_CURRENT", "NOT_VERIFIED",
+        var verification = new DeliveryVerification(current ? staticStatus : "NOT_CURRENT", "NOT_VERIFIED",
             "NOT_VERIFIED", profileId, profile?.QualificationStatus ?? "NO_QUALIFIED_PROFILE",
             profile?.RequiredIndependentTests ?? [], state?.HasReviewableSource == true && lineage is not null
                 ? "SOURCE_GENERATED" : "NOT_STARTED");
@@ -100,7 +129,7 @@ internal sealed class EfDeliveryEvidenceReader(IDbContextFactory<AppDbContext> c
             state?.Run.SpecificationSha256 ?? plan?.SpecificationSha256,
             state?.Run.ArchitectureSha256 ?? plan?.ArchitectureSha256,
             current, complete, blockers.Distinct(StringComparer.Ordinal).ToArray(), work, smoke, choices,
-            outline?.TestStrategy ?? [], outline?.Risks ?? [], verification, artifacts);
+            outline?.TestStrategy ?? [], outline?.Risks ?? [], verification, artifacts, reviews, repair);
         await transaction.CommitAsync(cancellation);
         return evidence;
     }
