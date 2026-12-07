@@ -139,15 +139,21 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Format failed' }
     & dotnet.exe build CodingAssistant.slnx
     if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+    Write-Host 'Backend regression (model-free)'
+    & dotnet.exe test --solution CodingAssistant.slnx --no-build --no-progress --no-ansi |
+        Tee-Object -FilePath (Join-Path $out 'backend.txt')
+    if ($LASTEXITCODE -ne 0) { throw 'Backend regression failed' }
+    & dotnet.exe ef migrations has-pending-model-changes --project src/CodingAssistant.Infrastructure --startup-project src/CodingAssistant.Infrastructure --no-build
+    if ($LASTEXITCODE -ne 0) { throw 'EF consistency failed' }
     foreach ($key in $values.Keys) {
         $previous[$key] = [Environment]::GetEnvironmentVariable($key,'Process')
         [Environment]::SetEnvironmentVariable($key,$values[$key],'Process')
     }
     $stdout = Join-Path $out 'actual.stdout.txt'
     $stderr = Join-Path $out 'actual.stderr.txt'
-    $args = @('test','--project','tests/CodingAssistant.Host.Tests','--no-build','--filter',
+    $testArgs = @('test','--project','tests/CodingAssistant.Host.Tests','--no-build','--filter',
         'Actual_pinned_native_admission_reuses_coverage_session_lease_and_remains_closed','--output','Detailed','--no-progress','--no-ansi')
-    $p = Start-Process -FilePath dotnet.exe -ArgumentList $args -WorkingDirectory $v2 -NoNewWindow -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+    $p = Start-Process -FilePath dotnet.exe -ArgumentList $testArgs -WorkingDirectory $v2 -NoNewWindow -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
     $timer = [Diagnostics.Stopwatch]::StartNew()
     try {
         $handle = $p.Handle

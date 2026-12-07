@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using CodingAssistant.Application.Execution;
 using CodingAssistant.Application.Inference;
+using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Execution;
 using CodingAssistant.Domain.Jobs;
@@ -62,6 +63,7 @@ public sealed partial class VerificationScopeTests
             File.Move(report + ".tmp", report, overwrite: true);
         }
 
+        var failed = false;
         try
         {
             await SaveAsync();
@@ -74,7 +76,10 @@ public sealed partial class VerificationScopeTests
             local.Chat.BehavioralReviewReply = AdvisoryReply("Addressed");
             var advisory = services.GetRequiredService<BehavioralAdvisoryService>();
             var start = await advisory.StartAsync(project, mapping.Id, Token);
-            Assert.Equal(JobState.Succeeded, (await WaitAdvisoryAsync(local, start.Id)).State);
+            var completed = await services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(start.Id), Token)
+                .WaitAsync(TimeSpan.FromMinutes(10), Token);
+            Assert.Equal(JobState.Succeeded, completed.State);
+            Assert.Equal(7, local.Chat.BehavioralReviewCalls);
             var authority = await advisory.SealAsync(project, start.Id, Token);
             facts["authoritySha256"] = authority.AuthoritySha256;
             facts["stage"] = "PinnedPlanning";
@@ -141,6 +146,7 @@ public sealed partial class VerificationScopeTests
         }
         catch (Exception error)
         {
+            failed = true;
             facts["failureType"] = error.GetType().FullName;
             if (error is DomainException domain)
             {
@@ -152,7 +158,14 @@ public sealed partial class VerificationScopeTests
         finally
         {
             Environment.SetEnvironmentVariable(BehavioralDriverEvidenceSource.PinsVariable, previous);
-            await SaveAsync();
+            try
+            {
+                await SaveAsync();
+            }
+            catch (Exception error) when (failed)
+            {
+                Console.Error.WriteLine("Qualification report write failed: " + error.GetType().Name);
+            }
         }
     }
 }
