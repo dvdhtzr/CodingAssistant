@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+using CodingAssistant.Domain.Collaboration;
 using CodingAssistant.Domain.Primitives;
 
 namespace CodingAssistant.Application.Collaboration;
@@ -8,7 +10,8 @@ public sealed record LineageContinuationIntent(string AuthorizationId, string Au
     string HandoffSha256, string SessionId, int SessionRevision, string SessionBindingSha256,
     string ProposalId, string ProposalSha256, string TriageSha256, int TriageRevision,
     string InvestigationSha256, string AssignmentRunId, long AssignmentSequence, string WorkItemId,
-    string Strategy, IReadOnlyList<string> Paths)
+    string Strategy, IReadOnlyList<string> Paths,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<LineageConcern>? AdditionalConcerns = null)
 {
     public string Digest() => CanonicalJson.Hash(this).Value;
     public string RequestId() => Digest()[..HexId.Length];
