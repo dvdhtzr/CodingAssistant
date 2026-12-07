@@ -3,7 +3,6 @@ using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Primitives;
-using CodingAssistant.Domain.Review;
 
 namespace CodingAssistant.Application.Collaboration;
 
