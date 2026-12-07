@@ -269,7 +269,7 @@ public sealed partial class VerificationScopeTests
     {
         public IChatClient Create(string model, CodingAssistant.Application.Agents.AgentPurpose purpose)
         {
-            if (model != qaModel || purpose != CodingAssistant.Application.Agents.AgentPurpose.QaEngineer)
+            if (model != qaModel || purpose != CodingAssistant.Application.Agents.AgentPurpose.BehavioralContractReview)
             {
                 throw new InvalidOperationException("Unexpected actual inference role or model.");
             }
