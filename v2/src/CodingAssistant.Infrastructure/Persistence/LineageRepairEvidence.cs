@@ -24,7 +24,15 @@ internal static class LineageRepairEvidence
         await RequireRootCoreAsync(db, row, epochs.FirstOrDefault()?.Receipt(), cancellation);
         if (epochs.Count > 0)
         {
+            var entries = row.Admissions();
             var active = epochs[^1].Receipt();
+            if (epochs.Count > 8 || active.Admission != epochs.Count || entries.Count < active.Admission ||
+                entries.Count > active.Admission + 1 || (entries.Count == active.Admission + 1 &&
+                    entries[^1].SessionId != active.ChildSessionId))
+            {
+                throw new DomainException(ErrorCode.SourceChanged);
+            }
+
             var session = await EfCollaborationStore.FindAsync(db, row.ProjectId, active.ChildSessionId, cancellation);
             session.RequireAwaitingDecision(1);
             var source = await EfEngineeringVerificationReader.ReadAsync(db, row.ProjectId, active.Child.RunId, cancellation);
