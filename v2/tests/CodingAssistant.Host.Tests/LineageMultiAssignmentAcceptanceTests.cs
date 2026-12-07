@@ -92,6 +92,25 @@ public sealed partial class VerificationScopeTests
             Assert.Equal(terminal.Admissions[^1].JobId, Field(rows[0], "id"));
             Assert.Equal(first.Id, Field(rows[1], "id"));
             Assert.All(rows, row => Assert.False(row.GetProperty("verified").GetBoolean()));
+            var progress = await client.GetFromJsonAsync<JsonElement>(
+                $"/api/projects/{project}/engineering-runs/{first.RunId}/repair-progress", Token);
+            Assert.Equal(first.RunId, Field(progress, "runId"));
+            Assert.False(progress.GetProperty("currentSource").GetBoolean());
+            Assert.Equal(first.Id, Field(Assert.Single(progress.GetProperty("attempts").EnumerateArray()), "jobId"));
+            Assert.Equal(1, progress.GetProperty("convergence").GetProperty("consumedAdmissions").GetInt32());
+            Assert.False(progress.GetProperty("sourceWriteAuthorized").GetBoolean());
+            var finalProgress = await client.GetFromJsonAsync<JsonElement>(
+                $"/api/projects/{project}/engineering-runs/{final.State.Run.Id}/repair-progress", Token);
+            Assert.Equal(2, finalProgress.GetProperty("attempts").GetArrayLength());
+            Assert.Equal("StaticConcernsAddressed", Field(finalProgress.GetProperty("convergence"), "state"));
+            Assert.False(finalProgress.GetProperty("verified").GetBoolean());
+            var team = await client.GetFromJsonAsync<JsonElement>($"/api/projects/{project}/upfront-team-authorization", Token);
+            var approval = team.GetProperty("authorization");
+            var reference = Assert.Single(approval.GetProperty("authorizations").EnumerateArray());
+            Assert.Equal(authority.ApprovalSha256, Field(reference, "bindingSha256"));
+            Assert.Equal(2, reference.GetProperty("consumedAdmissions").GetInt32());
+            Assert.Equal(3, reference.GetProperty("maxAdmissions").GetInt32());
+            Assert.False(approval.GetProperty("sourceWriteAuthorized").GetBoolean());
             var delivery = await client.GetFromJsonAsync<JsonElement>(DeliveryUrl(project), Token);
             var lineage = delivery.GetProperty("repairLineage");
             Assert.Equal("StaticConcernsAddressed", Field(lineage, "state"));
