@@ -17,15 +17,17 @@ public interface IModelCatalog
 }
 
 /// <summary>
-/// Default model per role, from configuration (ADR V2-001 §6.9). The values are only the
-/// pre-selected defaults; the owner may choose any installed model per project.
+/// Fixed owner-local roster. Historical project choices are retained as history, not effective authority.
 /// </summary>
 public sealed class ModelDefaults
 {
-    /// <summary>Interview model, also inherited by the Solution Architect and Technical Lead.</summary>
-    public string Interview { get; set; } = "qwen2.5-coder:14b";
+    /// <summary>Product Owner, Solution Architect and Technical Lead.</summary>
+    public string Interview { get; set; } = "qwen3.5:9b";
 
-    /// <summary>Software Engineer and QA Engineer.</summary>
+    // Internal fixture seam; not bindable from owner HTTP or normal configuration.
+    internal bool AllowFixtureProjectChoices { get; set; }
+
+    /// <summary>Software Engineer.</summary>
     public string Coder { get; set; } = "qwen2.5-coder:14b";
 
     /// <summary>Owner-configured Lead Software Engineer model for new independent reviews.</summary>
