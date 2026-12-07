@@ -58,6 +58,22 @@ public sealed partial class VerificationScopeTests
     }
 
     [Fact]
+    public async Task Delivery_does_not_erase_open_same_source_concerns_after_a_clean_replacement_review()
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        var earlier = await LeadWithFindingAsync(project, run, client);
+        var later = await RunLeadAsync(project, run, client);
+        Assert.NotEqual(earlier.Id, later.Id);
+        _ = await RunQaAsync(project, run, client);
+        var evidence = await client.GetFromJsonAsync<JsonElement>(DeliveryUrl(project), Token);
+        Assert.Contains("UNRESOLVED_STATIC_ISSUES", evidence.GetProperty("blockers").EnumerateArray().Select(b => b.GetString()));
+        Assert.Equal("STATIC_CONCERNS", Field(evidence.GetProperty("verification"), "staticReviewStatus"));
+        Assert.False(evidence.GetProperty("verified").GetBoolean());
+        Assert.False(evidence.GetProperty("deliveryAllowed").GetBoolean());
+    }
+
+    [Fact]
     public async Task Delivery_evidence_rechecks_lineage_instead_of_promoting_saved_source()
     {
         var (project, _, lease) = await SeedAsync();

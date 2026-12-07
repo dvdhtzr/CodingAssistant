@@ -32,6 +32,7 @@ public interface ICollaborationStore
 {
     Task<CollaborationPreview> PreviewAsync(ProjectId project, string runId, CancellationToken cancellation);
     Task<CollaborationView> AdmitAsync(ProjectId project, StartCollaborationRequest request, CancellationToken cancellation);
+    Task<CollaborationView> AdmitAfterRepairAsync(ProjectId project, JobId cycleId, StartCollaborationRequest request, CancellationToken cancellation);
     Task<CollaborationView?> LatestAsync(ProjectId project, CancellationToken cancellation);
     Task<CollaborationView> GetAsync(ProjectId project, string id, CancellationToken cancellation);
     Task<CollaborationView> CancelAsync(ProjectId project, string id, ChangeCollaborationRequest request, CancellationToken cancellation);
@@ -52,6 +53,10 @@ public sealed class CollaborationService(ICollaborationStore store, IActivityNot
 
     public async Task<CollaborationView> AdmitAsync(ProjectId project, StartCollaborationRequest request, CancellationToken cancellation) =>
         await NotifyAsync(project, await store.AdmitAsync(project, request, cancellation));
+
+    public async Task<CollaborationView> AdmitAfterRepairAsync(ProjectId project, string cycleId, StartCollaborationRequest request,
+        CancellationToken cancellation) =>
+        await NotifyAsync(project, await store.AdmitAfterRepairAsync(project, JobId.Parse(cycleId), request, cancellation));
 
     public async Task<CollaborationView> CancelAsync(ProjectId project, string id, ChangeCollaborationRequest request, CancellationToken cancellation)
     {

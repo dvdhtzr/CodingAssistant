@@ -89,6 +89,30 @@ internal sealed class EfDeliveryEvidenceReader(IDbContextFactory<AppDbContext> c
             staticStatus = "NO_STATIC_BLOCKING_CONCERNS";
         }
 
+        // A clean replacement report does not erase earlier unresolved same-source concerns.
+        // Disposition is the existing exact-reference owner ledger, not a model's assertion of closure.
+        if (current && state is not null)
+        {
+            try
+            {
+                var issues = await EfRepairProposalStore.IssuesForRunAsync(context, projectId, state.Run.Id, cancellation);
+                if (issues.Issues.Any(entry => entry.Issue.State == "Open" &&
+                    entry.Issue.Finding.Severity is "Major" or "Critical"))
+                {
+                    blockers.Add("UNRESOLVED_STATIC_ISSUES");
+                    if (staticStatus == "NO_STATIC_BLOCKING_CONCERNS")
+                    {
+                        staticStatus = "STATIC_CONCERNS";
+                    }
+                }
+            }
+            catch (DomainException)
+            {
+                blockers.Add("STATIC_ISSUE_HISTORY_UNPROVEN");
+                staticStatus = "INCOMPLETE";
+            }
+        }
+
         DeliveryLineage? repair = null;
         try
         {

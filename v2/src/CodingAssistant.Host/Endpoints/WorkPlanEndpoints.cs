@@ -1,3 +1,4 @@
+using CodingAssistant.Application.Collaboration;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Review;
 using CodingAssistant.Domain.Agents;
@@ -10,6 +11,10 @@ public static class WorkPlanEndpoints
 {
     public static RouteGroupBuilder MapWorkPlanEndpoints(this RouteGroupBuilder api)
     {
+        api.MapGet("/projects/{projectId}/adaptive-work-plan", async (string projectId, IAdaptiveWorkPlanEvidenceReader reader,
+            CancellationToken cancellation) =>
+            Results.Ok(await reader.ReadAsync(ProjectId.Parse(projectId), cancellation)));
+
         api.MapGet("/projects/{projectId}/work-plan", async (string projectId, IWorkPlanStore store,
             CancellationToken cancellation) =>
             Results.Ok(WorkPlanView.From(await store.CurrentAsync(ProjectId.Parse(projectId), cancellation))));

@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Execution;
+using CodingAssistant.Application.Review;
 using CodingAssistant.CodeAtlas;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Primitives;
@@ -134,6 +135,30 @@ public static class EngineeringEndpoints
             CancellationToken cancellation) =>
             Results.Ok(CodeAtlasIndexer.Index(runId,
                 (await engineering.GetAsync(ProjectId.Parse(projectId), runId, cancellation)).Sources)));
+
+        api.MapGet(run + "/repair-progress", async (string projectId, string runId, IRunReviewEvidenceReader reader,
+            CancellationToken cancellation) =>
+            Results.Ok((await reader.ReadAsync(ProjectId.Parse(projectId), runId, cancellation)).RepairProgress));
+
+        api.MapGet(run + "/atlas/evidence", async (string projectId, string runId, IRunReviewEvidenceReader reader,
+            CancellationToken cancellation) =>
+        {
+            var evidence = await reader.ReadAsync(ProjectId.Parse(projectId), runId, cancellation);
+            var graph = CodeAtlasIndexer.Index(runId, evidence.Source.State.Sources);
+            return Results.Ok(new
+            {
+                runId,
+                evidence.Issues.SourceSha256,
+                evidence.Source.LineageSha256,
+                evidence.Issues.CurrentSource,
+                graph,
+                evidence.Issues,
+                evidence.RepairProgress,
+                verificationStatus = "NOT_TESTED",
+                verified = false,
+                executionEnabled = false,
+            });
+        });
 
         api.MapGet(run + "/atlas/path", async (string projectId, string runId, string from, string to, int? maxHops,
             EngineeringService engineering, CancellationToken cancellation) =>

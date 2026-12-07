@@ -26,44 +26,50 @@ internal sealed class EfRepairProposalStore(IDbContextFactory<AppDbContext> cont
                 return new EngineeringIssuePage(project.Value, null, null, null, false, []);
             }
 
-            var source = await EfEngineeringVerificationReader.ReadAsync(context, project, runId, cancellation);
-            var fingerprint = source.State.SourceFingerprint();
-            var currentSource = IsCurrentSource(source);
-            var occurrences = new List<FindingOccurrence>();
-            foreach (var role in new[] { AgentRole.LeadSoftwareEngineer, AgentRole.QaEngineer })
-            {
-                var roleReviews = EfLeadReviewStore.ForRole(context, project, role);
-                var latest = await roleReviews.OrderByDescending(r => r.CreatedUtc).ThenByDescending(r => r.Id)
-                    .Select(r => r.Id).FirstOrDefaultAsync(cancellation);
-                var reviews = await roleReviews.Where(r => r.RunId == runId && r.State == LeadReviewState.Reviewed &&
-                    r.SourceSha256 == fingerprint && r.PlanSha256 == source.State.Run.PlanSha256)
-                    .OrderBy(r => r.CreatedUtc).ThenBy(r => r.Id).Take(HistoryLimit + 1).ToListAsync(cancellation);
-                RequireBounded(reviews.Count);
-                foreach (var review in reviews)
-                {
-                    occurrences.AddRange(await OccurrencesAsync(context, review, role, review.Id == latest, source, cancellation));
-                }
-            }
-
-            var proposals = await context.RepairProposals.Where(p => p.ProjectId == project && p.RunId == runId)
-                .OrderBy(p => p.CreatedUtc).ThenBy(p => p.Id).Take(HistoryLimit + 1).ToListAsync(cancellation);
-            RequireBounded(proposals.Count);
-            var triage = new List<EngineeringIssueTriage>();
-            foreach (var proposal in proposals)
-            {
-                var view = await ViewAsync(context, proposal, cancellation);
-                triage.AddRange(view.Decisions.Select(d =>
-                    new EngineeringIssueTriage(proposal.Id, proposal.ReviewId.Value, view.Current, d)));
-            }
-
-            var dispositions = await context.IssueDispositions.AsNoTracking().Where(d => d.ProjectId == project)
-                .OrderBy(d => d.Revision).ToListAsync(cancellation);
-            var issues = EngineeringIssueProjection.Group(project, runId, fingerprint, source.State.Run.PlanSha256, occurrences);
-            return new EngineeringIssuePage(project.Value, runId, fingerprint, source.State.Run.PlanSha256, currentSource,
-                issues.Select(issue => new EngineeringIssueEntry(
-                    issue with { Dispositions = dispositions.Where(d => d.IssueId == issue.Id).Select(d => d.ToRecord()).ToArray() },
-                    triage.Where(t => t.Decision.IssueId == issue.Id).ToArray())).ToArray());
+            return await IssuesForRunAsync(context, project, runId, cancellation);
         }, cancellation);
+
+    internal static async Task<EngineeringIssuePage> IssuesForRunAsync(AppDbContext context, ProjectId project,
+        string runId, CancellationToken cancellation)
+    {
+        var source = await EfEngineeringVerificationReader.ReadAsync(context, project, runId, cancellation);
+        var fingerprint = source.State.SourceFingerprint();
+        var currentSource = IsCurrentSource(source);
+        var occurrences = new List<FindingOccurrence>();
+        foreach (var role in new[] { AgentRole.LeadSoftwareEngineer, AgentRole.QaEngineer })
+        {
+            var roleReviews = EfLeadReviewStore.ForRole(context, project, role);
+            var latest = await roleReviews.OrderByDescending(r => r.CreatedUtc).ThenByDescending(r => r.Id)
+                .Select(r => r.Id).FirstOrDefaultAsync(cancellation);
+            var reviews = await roleReviews.Where(r => r.RunId == runId && r.State == LeadReviewState.Reviewed &&
+                r.SourceSha256 == fingerprint && r.PlanSha256 == source.State.Run.PlanSha256)
+                .OrderBy(r => r.CreatedUtc).ThenBy(r => r.Id).Take(HistoryLimit + 1).ToListAsync(cancellation);
+            RequireBounded(reviews.Count);
+            foreach (var review in reviews)
+            {
+                occurrences.AddRange(await OccurrencesAsync(context, review, role, review.Id == latest, source, cancellation));
+            }
+        }
+
+        var proposals = await context.RepairProposals.Where(p => p.ProjectId == project && p.RunId == runId)
+            .OrderBy(p => p.CreatedUtc).ThenBy(p => p.Id).Take(HistoryLimit + 1).ToListAsync(cancellation);
+        RequireBounded(proposals.Count);
+        var triage = new List<EngineeringIssueTriage>();
+        foreach (var proposal in proposals)
+        {
+            var view = await ViewAsync(context, proposal, cancellation);
+            triage.AddRange(view.Decisions.Select(d =>
+                new EngineeringIssueTriage(proposal.Id, proposal.ReviewId.Value, view.Current, d)));
+        }
+
+        var dispositions = await context.IssueDispositions.AsNoTracking().Where(d => d.ProjectId == project)
+            .OrderBy(d => d.Revision).ToListAsync(cancellation);
+        var issues = EngineeringIssueProjection.Group(project, runId, fingerprint, source.State.Run.PlanSha256, occurrences);
+        return new EngineeringIssuePage(project.Value, runId, fingerprint, source.State.Run.PlanSha256, currentSource,
+            issues.Select(issue => new EngineeringIssueEntry(
+                issue with { Dispositions = dispositions.Where(d => d.IssueId == issue.Id).Select(d => d.ToRecord()).ToArray() },
+                triage.Where(t => t.Decision.IssueId == issue.Id).ToArray())).ToArray());
+    }
 
     public Task<RepairProposalView> ProposeAsync(ProjectId project, CreateRepairProposalRequest request,
         DateTimeOffset now, CancellationToken cancellation) =>

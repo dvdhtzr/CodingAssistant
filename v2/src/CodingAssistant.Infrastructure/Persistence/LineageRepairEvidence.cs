@@ -126,13 +126,19 @@ internal static class LineageRepairEvidence
     }
 
     internal static async Task<IReadOnlyList<LineageCycleEvidence>> ReadCyclesAsync(AppDbContext db,
-        LineageRepairAuthorization row, CancellationToken cancellation)
+        LineageRepairAuthorization row, CancellationToken cancellation, int? throughAdmission = null)
     {
         var approval = row.Approval();
         var scope = approval.Scope;
         var evidence = new List<LineageCycleEvidence>();
         var remaining = approval.InitialConcerns.ToDictionary(c => c.Id, StringComparer.Ordinal);
-        foreach (var admission in row.Admissions())
+        var admissions = row.Admissions();
+        if (throughAdmission is { } limit && (limit < 1 || limit > admissions.Count))
+        {
+            throw new DomainException(ErrorCode.SourceChanged);
+        }
+
+        foreach (var admission in admissions.Take(throughAdmission ?? admissions.Count))
         {
             var cycle = await db.Jobs.SingleOrDefaultAsync(j => j.Id == JobId.Parse(admission.JobId) &&
                 j.ProjectId == row.ProjectId && j.Kind == RepairCycleHandler.JobKind, cancellation)

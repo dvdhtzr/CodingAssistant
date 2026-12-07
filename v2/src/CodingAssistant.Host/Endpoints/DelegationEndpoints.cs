@@ -1,3 +1,4 @@
+using CodingAssistant.Application.Collaboration;
 using CodingAssistant.Application.Delegation;
 using CodingAssistant.Domain.Delegation;
 using CodingAssistant.Domain.Primitives;
@@ -25,6 +26,10 @@ public static class DelegationEndpoints
             var state = await delegation.ReadAsync(ProjectId.Parse(projectId), cancellation);
             return Results.Ok(new { policy = state.Latest is { } latest ? PolicyView.From(state, latest) : null });
         });
+
+        api.MapGet("/projects/{projectId}/upfront-team-authorization", async (string projectId,
+            ITeamAuthorizationEvidenceReader reader, CancellationToken cancellation) =>
+            Results.Ok(new { authorization = await reader.ReadAsync(ProjectId.Parse(projectId), cancellation) }));
 
         api.MapGet("/projects/{projectId}/engineering-delegation/history", async (string projectId,
             DelegationService delegation, CancellationToken cancellation) =>

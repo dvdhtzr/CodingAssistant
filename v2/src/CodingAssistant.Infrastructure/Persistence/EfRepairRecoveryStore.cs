@@ -36,12 +36,31 @@ internal sealed class EfRepairRecoveryStore(IDbContextFactory<AppDbContext> cont
         var proposal = await context.RepairProposals.SingleOrDefaultAsync(p => p.ProjectId == project && p.Id == proposalId,
             cancellation) ?? throw new DomainException(ErrorCode.NotFound);
 
+        var lineage = await LineageAsync(context, project, proposal.RunId, cancellation);
+        return await EvaluateAsync(context, project, proposal, lineage, cancellation);
+    }
+
+    internal static async Task<RepairRecoveryHistory> ExactHistoryAsync(AppDbContext context, ProjectId project,
+        IReadOnlyList<Job> jobs, CancellationToken cancellation)
+    {
+        if (jobs.Count == 0)
+        {
+            return new([], false, []);
+        }
+
+        var lineage = jobs.Select(job => new LineageCycle(job, Read(job))).ToArray();
+        var proposal = await EfRepairProposalStore.FindAsync(context, project, lineage[0].Binding.ProposalId, cancellation);
+        return await EvaluateAsync(context, project, proposal, lineage, cancellation);
+    }
+
+    private static async Task<RepairRecoveryHistory> EvaluateAsync(AppDbContext context, ProjectId project,
+        RepairProposal proposal, IReadOnlyList<LineageCycle> lineage, CancellationToken cancellation)
+    {
         var previous = ClassifiedBlocking(proposal);
         var outcomes = new List<RepairProgressOutcome>();
         var inFlight = false;
         RepairRecoveryStop? stopped = null;
 
-        var lineage = await LineageAsync(context, project, proposal.RunId, cancellation);
         foreach (var cycle in lineage)
         {
             var binding = cycle.Binding;
