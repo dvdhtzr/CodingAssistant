@@ -1,0 +1,208 @@
+using System.Diagnostics;
+using System.Text.Json;
+using CodingAssistant.Agents.Ollama;
+using CodingAssistant.Application.Execution;
+using CodingAssistant.Application.Inference;
+using CodingAssistant.Application.Jobs;
+using CodingAssistant.Domain;
+using CodingAssistant.Domain.Jobs;
+using CodingAssistant.Domain.Planning;
+using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Infrastructure.Execution;
+using CodingAssistant.Infrastructure.Ollama;
+using CodingAssistant.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.AI;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+namespace CodingAssistant.Host.Tests;
+
+public sealed partial class VerificationScopeTests
+{
+    // These criteria describe actual assertions in the reviewed evaluator, not generic calculator functionality.
+    private static readonly ImplementationOutline QualifiedCalculatorOutline = new("Evaluate the specified Calculation Journal behaviors.",
+        [
+            new ImplementationWorkItem("arithmetic", "Arithmetic", "Support the specified calculator interactions.", [],
+                ["Starting at 0, mouse buttons 2, Add, 3 and Equals display 5.",
+                 "Starting at 0, keyboard input 12.5/2 followed by Enter displays 6.25.",
+                 "Keyboard input 0.1+0.2 followed by Enter displays 0.3.",
+                 "Typing 19 then Backspace displays 1; typing 2 displays 12. Clear resets, 9/0 displays Cannot divide by zero, and Clear then 6/2 displays 3."]),
+            new ImplementationWorkItem("history", "Calculation history", "Support the specified history interactions.", ["arithmetic"],
+                ["After 8+2, Clear and Back recall display 10; after Clear and 7*3, History contains two entries and recalling 8 + 2 = 10 displays 10.",
+                 "After 2+3 displays 5, reload the page; History contains one entry and recalling 2 + 3 = 5 displays 5.",
+                 "After 2+3 displays 5, restart the browser with the same private profile; History contains one entry and recalling 2 + 3 = 5 displays 5."]),
+        ],
+        ["Use the independent fixed Calculation Journal evaluator."], []);
+
+    private static readonly ImplementationOutline UncoveredCalculatorOutline = new("Evaluate a deliberately uncovered calculator export requirement.",
+        [new ImplementationWorkItem("export", "CSV export", "Download the calculation history as a CSV file.", [],
+            ["Export downloads a CSV file containing the exact history with correctly escaped fields."])],
+        ["Require an independent CSV download and content check."], []);
+
+    [Fact]
+    public async Task Actual_local_QA_and_pinned_binder_qualify_semantic_coverage_without_execution()
+    {
+        if (Environment.GetEnvironmentVariable("CA_V8_ACTUAL_BEHAVIOR") != "1")
+        {
+            Assert.Skip("Explicit owner-local semantic and binder qualification only.");
+            return;
+        }
+
+        Assert.True(OperatingSystem.IsWindows());
+        string Required(string key) => Environment.GetEnvironmentVariable(key) is { Length: > 0 } value
+            ? value : throw new InvalidOperationException("Missing qualification input: " + key);
+        var root = Required("CA_V8_REPO");
+        var report = Required("CA_V8_REPORT");
+        var commit = Required("CA_V8_COMMIT");
+        var defaults = new ModelDefaults();
+        var catalog = new OllamaModelCatalog();
+        var facts = new Dictionary<string, object?>
+        {
+            ["passed"] = false,
+            ["classification"] = "OWNER_LOCAL_SEMANTIC_AND_READ_ONLY_BINDER",
+            ["commit"] = commit,
+            ["model"] = defaults.Qa,
+            ["stage"] = "Inventory",
+            ["executionEnabled"] = false,
+            ["runtimeQualified"] = false,
+            ["productAccepted"] = false,
+        };
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        deadline.CancelAfter(TimeSpan.FromMinutes(90));
+        var token = deadline.Token;
+        var timer = Stopwatch.StartNew();
+        try
+        {
+            var installed = await catalog.ListAsync(token);
+            var digest = await catalog.DigestAsync(defaults.Qa, token);
+            var server = await catalog.ReadAsync(token);
+            facts["modelDigest"] = digest;
+            facts["serverVersion"] = server;
+            facts["rosterInstalled"] = new[] { defaults.Interview, defaults.Coder, defaults.Qa }
+                .Distinct(StringComparer.Ordinal).ToDictionary(m => m, m => installed.Contains(m));
+            Assert.Contains(defaults.Qa, installed);
+            Assert.True(Sha256Hex.IsValid(digest));
+            Assert.False(string.IsNullOrWhiteSpace(server));
+
+            using var actual = new TestHost
+            {
+                QualificationNormalLogging = true,
+                QualificationChatFactory = (_, loggers) => new ActualQaFactory(loggers, defaults.Qa),
+                QualificationServices = services =>
+                {
+                    services.AddSingleton(defaults);
+                    services.AddSingleton<IModelCatalog>(catalog);
+                },
+            };
+            // Only source/plan fixture seeding is synthetic. Every behavioral reply is from actual loopback Ollama.
+            var fixture = new VerificationScopeTests(actual);
+            var services = actual.Services;
+            var behavioral = services.GetRequiredService<BehavioralReviewService>();
+            var reader = services.GetRequiredService<IEngineeringVerificationReader>();
+            var jobs = services.GetRequiredService<JobRunner>();
+            async Task<BehavioralReviewView> ReviewAsync(ProjectId project, string run, IReadOnlyList<BehavioralMapping> mappings)
+            {
+                var source = await reader.ReadAsync(project, run, token);
+                var started = await behavioral.StartAsync(project, new(run, source.State.SourceFingerprint(), source.LineageSha256, mappings), token);
+                var finished = await jobs.WaitAsync(JobId.Parse(started.Id), token);
+                var review = await behavioral.GetAsync(project, started.Id, token);
+                facts["lastJob"] = new { state = finished.State.ToString(), finished.ErrorCode, review.State, review.Current, review.Receipts };
+                Assert.Equal(JobState.Succeeded, finished.State);
+                Assert.True(review.Current);
+                Assert.Equal(defaults.Qa, review.Binding.Model);
+                Assert.Equal(digest, review.Binding.ModelDigest);
+                Assert.False(review.ExecutionEnabled);
+                Assert.False(review.Verified);
+                Assert.Equal(mappings.Count, review.Receipts.Count);
+                return review;
+            }
+
+            facts["stage"] = "NegativeSemanticControl";
+            var (negativeProject, negativeRun, _) = await fixture.SeedAsync(outline: UncoveredCalculatorOutline);
+            var negative = await ReviewAsync(negativeProject, negativeRun, [new("export:1", EvaluationCases)]);
+            facts["negative"] = new { negative.State, negative.Binding.EvaluatorSha256, negative.Receipts };
+            Assert.Equal("CoverageRefused", negative.State);
+            Assert.NotEqual("Addressed", Assert.Single(negative.Receipts).Verdict);
+            var store = services.GetRequiredService<IBehavioralReviewStore>();
+            await Assert.ThrowsAsync<DomainException>(() =>
+                store.RequireReviewedContractAsync(negativeProject, negativeRun, JobId.Parse(negative.Id), token));
+
+            facts["stage"] = "PositiveSemanticControl";
+            var (project, run, _) = await fixture.SeedAsync(outline: QualifiedCalculatorOutline);
+            var mappings = EvaluationCases.Select((name, index) =>
+                new BehavioralMapping(index < 4 ? $"arithmetic:{index + 1}" : $"history:{index - 3}", [name])).ToArray();
+            var positive = await ReviewAsync(project, run, mappings);
+            facts["positive"] = new { positive.State, positive.Binding.EvaluatorSha256, positive.Receipts };
+            Assert.Equal("Reviewed", positive.State);
+            Assert.All(positive.Receipts, item => Assert.Equal("Addressed", item.Verdict));
+            Assert.Equal(8, positive.Receipts.Count + negative.Receipts.Count);
+            Assert.Equal(digest, await catalog.DigestAsync(defaults.Qa, token));
+
+            facts["stage"] = "PinnedBinder";
+            string Hash(string path) => Sha256Hex.Of(File.ReadAllBytes(path)).Value;
+            var receiptName = Required("CA_V8_RECEIPT_NAME");
+            var pins = new NativeEvaluationBinderPins(root, Required("CA_V8_NODE"), Required("CA_V8_NODE_SHA256"),
+                Required("CA_V8_DOCKER"), Required("CA_V8_DOCKER_SHA256"),
+                EvaluationBinderPins.PilotFiles.ToDictionary(name => name, name => Hash(Path.Combine(root, name)), StringComparer.Ordinal),
+                receiptName, Required("CA_V8_RECEIPT_SHA256"));
+            var contexts = services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+            var inspector = services.GetRequiredService<INativeEvaluationInspector>();
+            var planning = services.GetRequiredService<INativeEvaluationPlanning>();
+            var contractInspector = services.GetRequiredService<IBehavioralContractInspector>();
+            using var session = await NativeEvaluationPlanningSession.OpenAsync(contexts, contractInspector, defaults,
+                planning, inspector, TimeProvider.System, project, run, positive.Id, pins, token);
+            Assert.Equal(positive.Binding.EvaluatorSha256, session.Identity.EvaluatorSha256);
+            Assert.Equal(positive.Binding.ContractSha256, session.Identity.ContractSha256);
+            var requestId = HexId.New();
+            var staged = await session.StageAsync(session.Identity.ReviewSha256, requestId, token);
+            Assert.Equal(staged.Id, (await session.StageAsync(session.Identity.ReviewSha256, requestId, token)).Id);
+            await Assert.ThrowsAsync<DomainException>(() => session.AcknowledgeAsync(staged.Id, "REVIEW EVALUATION wrong", token));
+            var acknowledged = await session.AcknowledgeAsync(staged.Id, "REVIEW EVALUATION " + session.Identity.ReviewSha256, token);
+            Assert.Equal("Reviewed", acknowledged.State.ToString());
+            var proposal = await session.ProposeAsync(staged.Id, HexId.New(), token);
+            var transport = await session.CaptureTransportAsync(proposal.Id, token);
+            Assert.Equal(session.Identity, transport.Identity);
+            Assert.False(proposal.ExecutionEnabled);
+            Assert.False(proposal.RuntimeQualified);
+            Assert.False(proposal.Verified);
+            await Assert.ThrowsAsync<DomainException>(() =>
+                session.AuthorizeClosedAsync(proposal.Id, "AUTHORIZE EVALUATION " + proposal.AuthorizationSha256, token));
+            facts["native"] = new { reviewState = acknowledged.State.ToString(), proposalState = proposal.State.ToString(),
+                session.Identity.ReviewSha256, session.Identity.AdmissionSha256, session.Identity.EvaluatorSha256,
+                executionEnabled = false, generatedSourceExecuted = false };
+
+            // Revocation must invalidate a previously captured native preview inside its next ledger transaction.
+            await behavioral.RevokeAsync(project, positive.Id, "REVOKE BEHAVIOR " + positive.BindingSha256, token);
+            await Assert.ThrowsAsync<DomainException>(() => session.CaptureTransportAsync(proposal.Id, token));
+            await using var db = await contexts.CreateDbContextAsync(token);
+            Assert.Empty(await db.NativePilotAdmissions.ToListAsync(token));
+            Assert.Empty(await db.NativeDispatchObligations.ToListAsync(token));
+            var delivery = await services.GetRequiredService<IDeliveryEvidenceReader>().ReadAsync(project, token);
+            Assert.False(delivery.Verified);
+            Assert.False(delivery.DeliveryAllowed);
+            Assert.False(delivery.ProductAccepted);
+            facts["stage"] = "Complete";
+            facts["passed"] = true;
+        }
+        finally
+        {
+            facts["elapsedMs"] = timer.ElapsedMilliseconds;
+            await File.WriteAllTextAsync(report, JsonSerializer.Serialize(facts, new JsonSerializerOptions { WriteIndented = true }),
+                CancellationToken.None);
+        }
+    }
+
+    private sealed class ActualQaFactory(ILoggerFactory logs, string qaModel) : IChatClientFactory
+    {
+        public IChatClient Create(string model, CodingAssistant.Application.Agents.AgentPurpose purpose)
+        {
+            if (model != qaModel || purpose != CodingAssistant.Application.Agents.AgentPurpose.QaEngineer)
+            {
+                throw new InvalidOperationException("Unexpected actual inference role or model.");
+            }
+
+            return new OllamaChatClient(model, purpose, logs.CreateLogger<OllamaChatClient>());
+        }
+    }
+}
