@@ -88,6 +88,9 @@ try {
     } finally { $p.Dispose() }
     foreach ($file in @($stdout,$stderr)) {
         Get-Content -LiteralPath $file -Tail 35 | Write-Host
+        if ($exit -ne 0) {
+            Select-String -LiteralPath $file -Pattern 'Behavioral review .* criterion ordinal .* rejected', 'Ollama .* output rejected', 'Assert\.', 'Expected:', 'Actual:' | ForEach-Object { Write-Host $_.ToString() }
+        }
     }
     if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Raw | Write-Host }
     if ($exit -ne 0) { throw "Actual qualification failed: exit $exit" }
