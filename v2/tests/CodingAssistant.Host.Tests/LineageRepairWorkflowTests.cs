@@ -28,12 +28,30 @@ public sealed partial class VerificationScopeTests
         CollaborationUrl(project) + "/" + session.Id + "/lineage-repair";
 
     private async Task<(CollaborationView Session, LineageRepairView Authority, DelegatedRepairRequest Request)>
-        PrepareLineageRepairAsync(ProjectId project, string run, HttpClient client, int budget)
+        PrepareLineageRepairAsync(ProjectId project, string run, HttpClient client, int budget,
+            string? leadReply = null, bool allowAdditionalConcerns = false)
     {
         var session = await StartCollaborationAsync(client, project, run, repair: true);
-        var proposal = await ClassifiedProposalAsync(project, run, client);
+        RepairProposalView proposal;
+        if (leadReply is null)
+        {
+            proposal = await ClassifiedProposalAsync(project, run, client);
+        }
+        else
+        {
+            var lead = await LeadWithFindingAsync(project, run, client, leadReply);
+            proposal = await ProposeRepairAsync(project, client, new CreateRepairProposalRequest(null, lead.Id));
+            foreach (var finding in proposal.Snapshot.Findings)
+            {
+                using var classified = await client.PostAsJsonAsync(ProposalUrl(project) + "/" + proposal.Id + "/triage",
+                    new ClassifyRepairFindingRequest(proposal.ProposalSha256, proposal.Revision, finding.Reference.Path,
+                        finding.Reference.FindingIndex, "ImplementationDefect", "Inspect the exact cited source construct."), Token);
+                classified.EnsureSuccessStatusCode();
+                proposal = (await classified.Content.ReadFromJsonAsync<RepairProposalView>(Token))!;
+            }
+        }
         var request = new LineageRepairRequest(HexId.New(), proposal.Id, proposal.ProposalSha256,
-            proposal.TriageSha256, proposal.Revision, ["index.html"], budget);
+            proposal.TriageSha256, proposal.Revision, ["index.html"], budget, AllowInScopeAdditionalConcerns: allowAdditionalConcerns);
         var url = LineageUrl(project, session);
         using var previewResponse = await client.PostAsJsonAsync(url + "/preview", request, Token);
         previewResponse.EnsureSuccessStatusCode();
