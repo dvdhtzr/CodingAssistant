@@ -26,8 +26,9 @@ internal static class CollaborationDecisionEvidence
         var delegation = await EfDelegationStore.LoadAsync(db, project, cancellation);
         session.RequireCurrent(CollaborationBinding.Capture(state, source.LineageSha256, source.LatestSource, delegation));
         delegation.Authorize(AgentRole.TechnicalLead, DelegatedOperation.ScheduleWork, session.PolicyRevision, session.PolicySha256);
+        var assignmentRun = continuation?.AssignmentRunId ?? session.RunId;
         var assignment = await db.EngineeringMessages.SingleOrDefaultAsync(m => m.ProjectId == project &&
-            m.RunId == (continuation == null ? session.RunId : continuation.AssignmentRunId) && m.Sequence == assignmentSequence && m.Kind == EngineeringMessageKind.TaskAssignment &&
+            m.RunId == assignmentRun && m.Sequence == assignmentSequence && m.Kind == EngineeringMessageKind.TaskAssignment &&
             m.From == AgentRole.TechnicalLead && m.To == AgentRole.SoftwareEngineer && m.PlanSha256 == session.PlanSha256 &&
             m.PlanRevision == state.Run.PlanRevision && m.SpecificationVersion == state.Run.SpecificationVersion &&
             m.SpecificationSha256 == state.Run.SpecificationSha256 && m.ArchitectureSha256 == state.Run.ArchitectureSha256,
