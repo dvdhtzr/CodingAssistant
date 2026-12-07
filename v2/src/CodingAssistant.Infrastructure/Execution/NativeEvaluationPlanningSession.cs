@@ -36,7 +36,7 @@ internal sealed class NativeEvaluationPlanningSession : IDisposable
     internal static async Task<NativeEvaluationPlanningSession> OpenAsync(IDbContextFactory<AppDbContext> contexts,
         IBehavioralContractInspector behavioral, ModelDefaults defaults, INativeEvaluationPlanning planning,
         INativeEvaluationInspector inspector, TimeProvider clock, ProjectId project, string runId, string reviewId,
-        NativeEvaluationBinderPins pins, CancellationToken cancellation)
+        NativeEvaluationBinderPins pins, IBehavioralAssertionProjector projector, CancellationToken cancellation)
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -50,12 +50,18 @@ internal sealed class NativeEvaluationPlanningSession : IDisposable
         var lease = NativeOwnerLease.AcquireFor(db);
         try
         {
+            var historical = await EfBehavioralReviewStore.RequireAdvisoryMappingAsync(db, project, runId,
+                JobId.Parse(reviewId), cancellation);
+            var inspection = NativeEvaluationBinderRequest.PrepareInspection(pins);
+            var driverEvidence = await NativeDriverQualification.InspectUnderLeaseAsync(db, lease, inspection, pins,
+                historical.Binding.Driver.EvaluatorSha256, cancellation);
+            var driver = BehavioralDriverEvidenceSource.Bind(driverEvidence, pins);
             NativeEvaluationPlanningInput captured;
             await using (var transaction = await db.Database.BeginTransactionAsync(cancellation))
             {
                 var source = await EfEngineeringVerificationReader.ReadAsync(db, project, runId, cancellation);
-                var contract = await EfBehavioralReviewStore.RequireReviewedContractAsync(db, behavioral, defaults,
-                    project, runId, JobId.Parse(reviewId), cancellation);
+                var contract = await EfBehavioralReviewStore.RequireCoverageContractAsync(db, behavioral, projector, defaults,
+                    project, runId, JobId.Parse(reviewId), driver, cancellation);
                 captured = planning.Capture(source, contract, pins.ReceiptName);
                 await transaction.CommitAsync(cancellation);
             }
@@ -65,7 +71,7 @@ internal sealed class NativeEvaluationPlanningSession : IDisposable
             var raw = await NativePreviewJob.EvaluatePlanAsync(request, cancellation);
             using var json = JsonDocument.Parse(raw);
             var reader = new SessionEvidence(lease, request, behavioral, defaults, planning, pins.ReceiptName,
-                project, runId, reviewId, json.RootElement.Clone());
+                project, runId, reviewId, json.RootElement.Clone(), projector, driver, inspection);
             NativeEvaluationIdentity identity;
             await using (var fresh = await contexts.CreateDbContextAsync(cancellation))
             await using (var transaction = await fresh.Database.BeginTransactionAsync(cancellation))
@@ -107,7 +113,8 @@ internal sealed class NativeEvaluationPlanningSession : IDisposable
 
     private sealed class SessionEvidence(NativeOwnerLease lease, NativeEvaluationBinderRequest request,
         IBehavioralContractInspector behavioral, ModelDefaults defaults, INativeEvaluationPlanning planning,
-        string receiptName, ProjectId project, string runId, string reviewId, JsonElement preview) : INativeEvaluationEvidenceReader
+        string receiptName, ProjectId project, string runId, string reviewId, JsonElement preview,
+        IBehavioralAssertionProjector projector, BehavioralDriverBinding driver, NativeEvaluationBinderRequest inspection) : INativeEvaluationEvidenceReader
     {
         public async Task<NativeEvaluationEvidence?> ReadAsync(AppDbContext context, ProjectId projectId,
             string requestedRunId, string behavioralReviewId, CancellationToken cancellation)
@@ -121,8 +128,9 @@ internal sealed class NativeEvaluationPlanningSession : IDisposable
             }
 
             request.VerifyFiles();
-            var contract = await EfBehavioralReviewStore.RequireReviewedContractAsync(context, behavioral, defaults,
-                project, runId, JobId.Parse(reviewId), cancellation);
+            inspection.VerifyFiles();
+            var contract = await EfBehavioralReviewStore.RequireCoverageContractAsync(context, behavioral, projector, defaults,
+                project, runId, JobId.Parse(reviewId), driver, cancellation);
             var source = await EfEngineeringVerificationReader.ReadAsync(context, project, runId, cancellation);
             var current = planning.Capture(source, contract, receiptName);
             if (current != request.Input)
@@ -130,8 +138,10 @@ internal sealed class NativeEvaluationPlanningSession : IDisposable
                 throw new DomainException(ErrorCode.SourceScopeChanged);
             }
 
+            inspection.VerifyFiles();
+            request.VerifyFiles();
             return new(contract.ReviewId, contract.ProjectId, "Reviewed", contract.EvaluatorSha256,
-                contract.ContractSha256, contract.Contract, preview);
+                contract.ContractSha256, contract.Contract, preview, contract.CoverageAuthoritySha256);
         }
     }
 }

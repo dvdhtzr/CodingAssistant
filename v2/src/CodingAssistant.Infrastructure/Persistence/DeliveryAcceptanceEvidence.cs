@@ -10,7 +10,7 @@ namespace CodingAssistant.Infrastructure.Persistence;
 internal static class DeliveryAcceptanceEvidence
 {
     internal static async Task<DeliveryAcceptancePreparation> ReadAsync(AppDbContext db, ProjectId project,
-        VerificationSource? source, bool current, BehavioralReviewView? behavioral, CancellationToken cancellation)
+        VerificationSource? source, bool current, BehavioralCoverageReadback? coverage, CancellationToken cancellation)
     {
         DeliveryNativePlan? plan = null;
         if (source is not null)
@@ -25,10 +25,11 @@ internal static class DeliveryAcceptanceEvidence
                 {
                     identity.RequireValid();
                     var proposal = await db.NativeExecutionProposals.SingleOrDefaultAsync(p => p.ReviewId == review.Id, cancellation);
-                    var matches = current && behavioral is { State: "Reviewed", Current: true } &&
-                        identity.BehavioralReviewId == behavioral.Id &&
-                        identity.ContractSha256 == behavioral.Binding.ContractSha256 &&
-                        identity.EvaluatorSha256 == behavioral.Binding.EvaluatorSha256 &&
+                    var matches = current && coverage is { MatchesCurrentSavedEvidence: true } &&
+                        identity.BehavioralReviewId == coverage.Authority.AdvisoryReviewId &&
+                        identity.CoverageAuthoritySha256 == coverage.Authority.AuthoritySha256 &&
+                        identity.ContractSha256 == coverage.Authority.ContractSha256 &&
+                        identity.EvaluatorSha256 == coverage.Authority.EvaluatorSha256 &&
                         identity.ProjectId == project.Value && identity.RunId == run.Id &&
                         identity.SourceFingerprint == source.State.SourceFingerprint() &&
                         identity.LineageSha256 == source.LineageSha256 &&

@@ -93,9 +93,8 @@ public sealed partial class VerificationScopeTests
             _ = await RunQaAsync(project, run, client);
             var delivery = await client.GetFromJsonAsync<JsonElement>(DeliveryUrl(project), Token);
             var blockers = delivery.GetProperty("blockers").EnumerateArray().Select(v => v.GetString()).ToArray();
-            Assert.Equal(expected == "Reviewed" ? "AWAIT_QUALIFIED_VERIFICATION" : "SOURCE_GENERATED",
-                Field(delivery.GetProperty("verification"), "stage"));
-            Assert.Equal(expected != "Reviewed", blockers.Contains("BEHAVIORAL_CONTRACT_REVIEW_REQUIRED"));
+            Assert.Equal("SOURCE_GENERATED", Field(delivery.GetProperty("verification"), "stage"));
+            Assert.Contains("BEHAVIORAL_CONTRACT_REVIEW_REQUIRED", blockers);
             Assert.Contains("QUALIFIED_VERIFICATION_REQUIRED", blockers);
             Assert.Contains("PRODUCT_ACCEPTANCE_REQUIRED", blockers);
             Assert.False(delivery.GetProperty("deliveryAllowed").GetBoolean());

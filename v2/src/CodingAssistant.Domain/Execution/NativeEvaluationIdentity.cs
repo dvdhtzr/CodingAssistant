@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
 
@@ -13,7 +14,8 @@ public sealed record NativeEvaluationIdentity(
     string ArchitectureSha256, string Model, string SourceFingerprint, string ScopeSha256, string LineageSha256,
     string ArchiveSha256, string ArchiveBindingSha256, string CriteriaSha256, string InputSha256,
     string ReviewSha256, string AdmissionSha256, string CandidateSha256, string ContractSha256,
-    string EvaluatorSha256, string ProfileSha256)
+    string EvaluatorSha256, string ProfileSha256,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CoverageAuthoritySha256 = null)
 {
     public static string CurrentProfileSha256() =>
         CanonicalJson.Hash(RuntimeProfiles.Find("static-web") ??
@@ -26,7 +28,7 @@ public sealed record NativeEvaluationIdentity(
             !new[] { PlanSha256, SpecificationSha256, ArchitectureSha256, SourceFingerprint, ScopeSha256,
                 LineageSha256, ArchiveSha256, ArchiveBindingSha256, CriteriaSha256, InputSha256, ReviewSha256,
                 AdmissionSha256, CandidateSha256, ContractSha256, EvaluatorSha256, ProfileSha256 }.All(Sha256Hex.IsValid) ||
-            ProfileSha256 != CurrentProfileSha256())
+            ProfileSha256 != CurrentProfileSha256() || (CoverageAuthoritySha256 is not null && !Sha256Hex.IsValid(CoverageAuthoritySha256)))
         {
             throw new DomainException(ErrorCode.SourceScopeChanged);
         }

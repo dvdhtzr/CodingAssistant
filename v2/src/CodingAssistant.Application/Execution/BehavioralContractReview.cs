@@ -40,7 +40,8 @@ public interface IBehavioralContractInspector
 }
 
 public sealed record ReviewedBehavioralContract(string ReviewId, string ProjectId, string RunId, string ContractSha256,
-    string EvaluatorSha256, JsonElement Contract);
+    string EvaluatorSha256, JsonElement Contract,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CoverageAuthoritySha256 = null);
 
 public interface IBehavioralReviewStore
 {

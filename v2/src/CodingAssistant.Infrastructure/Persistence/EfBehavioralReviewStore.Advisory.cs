@@ -90,7 +90,7 @@ internal sealed partial class EfBehavioralReviewStore
             return await WithMappingAsync(project, snapshot.MappingApprovalId, async (db, mapping) =>
             {
                 var job = await FindAdvisoryAsync(db, project, id, cancellation);
-                return await AdvisoryViewAsync(db, project, job, mapping, cancellation);
+                return await AdvisoryViewAsync(db, project, job, mapping, inspector, defaults, cancellation);
             }, cancellation);
         }
         catch (DomainException)
@@ -113,7 +113,7 @@ internal sealed partial class EfBehavioralReviewStore
         return await WithMappingAsync(project, mappingId, async (db, mapping) =>
         {
             var job = await FindAdvisoryAsync(db, project, id, cancellation);
-            var current = await AdvisoryViewAsync(db, project, job, mapping, cancellation);
+            var current = await AdvisoryViewAsync(db, project, job, mapping, inspector, defaults, cancellation);
             var criterion = current.Criteria.SingleOrDefault(c => c.Discrepancy?.DiscrepancySha256 == discrepancySha256);
             if (!current.Current || criterion?.Discrepancy is not { } discrepancy)
             {
@@ -129,12 +129,13 @@ internal sealed partial class EfBehavioralReviewStore
                 await db.SaveChangesAsync(cancellation);
             }
 
-            return await AdvisoryViewAsync(db, project, job, mapping, cancellation);
+            return await AdvisoryViewAsync(db, project, job, mapping, inspector, defaults, cancellation);
         }, cancellation);
     }
 
-    private async Task<BehavioralAdvisoryView> AdvisoryViewAsync(AppDbContext db, ProjectId project, Job job,
-        BehavioralMappingApprovalView mapping, CancellationToken cancellation)
+    private static async Task<BehavioralAdvisoryView> AdvisoryViewAsync(AppDbContext db, ProjectId project, Job job,
+        BehavioralMappingApprovalView mapping, IBehavioralContractInspector inspector, ModelDefaults defaults,
+        CancellationToken cancellation)
     {
         var binding = Read(job);
         RequireMappingBinding(binding, mapping);

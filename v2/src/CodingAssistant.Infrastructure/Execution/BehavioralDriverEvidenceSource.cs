@@ -49,15 +49,7 @@ internal sealed class BehavioralDriverEvidenceSource : IBehavioralDriverEvidence
             var request = NativeEvaluationBinderRequest.PrepareInspection(pins);
             var evidence = await NativeDriverQualification.InspectUnderLeaseAsync(context, lease, request, pins,
                 evaluatorSha256, cancellation);
-            var hash = CanonicalJson.Hash(new
-            {
-                evidence,
-                pins.NodeSha256,
-                pins.DockerSha256,
-                pins.ModulePins,
-            }).Value;
-            var binding = new BehavioralDriverBinding(evidence.Version, evidence.EvaluatorSha256, hash,
-                evidence.HistoricallyQualifiedCapabilities);
+            var binding = Bind(evidence, pins);
             return new BehavioralDriverSnapshot(binding, db =>
             {
                 lease.RequireFor(db);
@@ -74,6 +66,18 @@ internal sealed class BehavioralDriverEvidenceSource : IBehavioralDriverEvidence
             lease.Dispose();
             throw;
         }
+    }
+
+    internal static BehavioralDriverBinding Bind(NativeDriverQualificationEvidence evidence, NativeEvaluationBinderPins pins)
+    {
+        var hash = CanonicalJson.Hash(new
+        {
+            evidence,
+            pins.NodeSha256,
+            pins.DockerSha256,
+            pins.ModulePins,
+        }).Value;
+        return new(evidence.Version, evidence.EvaluatorSha256, hash, evidence.HistoricallyQualifiedCapabilities);
     }
 
     private static NativeEvaluationBinderPins ReadPins(string configuration)

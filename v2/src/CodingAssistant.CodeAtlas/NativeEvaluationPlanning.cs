@@ -36,6 +36,7 @@ public sealed class NativeEvaluationPlanning : INativeEvaluationPlanning
             contract.ReviewId,
             contract.ContractSha256,
             contract.EvaluatorSha256,
+            contract.CoverageAuthoritySha256,
             payloadSha256 = Sha256Hex.Of(payload).Value,
         }).Value, payload);
     }

@@ -42,8 +42,43 @@ public sealed record BehavioralAdvisoryView(string Id, string MappingApprovalId,
 
 public sealed record ResolveBehavioralDiscrepancyRequest(string? Confirmation);
 
+public sealed record BehavioralCoverageAuthority(string Version, string ProjectId, string RunId, string MappingApprovalId,
+    string AdvisoryReviewId, string AdvisoryBindingSha256, string SourceSha256, string LineageSha256,
+    string ContractSha256, string EvaluatorSha256, string DriverEvidenceSha256, string CriteriaEvidenceSha256,
+    int CriterionCount)
+{
+    public string AuthoritySha256 => CanonicalJson.Hash(new
+    {
+        Version,
+        ProjectId,
+        RunId,
+        MappingApprovalId,
+        AdvisoryReviewId,
+        AdvisoryBindingSha256,
+        SourceSha256,
+        LineageSha256,
+        ContractSha256,
+        EvaluatorSha256,
+        DriverEvidenceSha256,
+        CriteriaEvidenceSha256,
+        CriterionCount,
+    }).Value;
+    public bool ExecutionEnabled => false;
+    public bool RuntimeQualified => false;
+    public bool ProductAccepted => false;
+}
+
+public sealed record BehavioralCoverageReadback(BehavioralCoverageAuthority Authority, bool MatchesCurrentSavedEvidence,
+    bool DriverRevalidated)
+{
+    public bool ExecutionEnabled => false;
+    public bool RuntimeQualified => false;
+    public bool ProductAccepted => false;
+}
+
 public interface IBehavioralAdvisoryStore
 {
+    Task<BehavioralCoverageAuthority> SealAsync(ProjectId project, JobId id, CancellationToken cancellation);
     Task<(JobId Id, bool Created)> AdmitAdvisoryAsync(ProjectId project, string mappingId, string model, string digest,
         CancellationToken cancellation);
     Task<BehavioralAdvisoryView> GetAdvisoryAsync(ProjectId project, JobId id, CancellationToken cancellation);
@@ -77,6 +112,9 @@ public sealed class BehavioralAdvisoryService(IBehavioralAdvisoryStore store, Mo
 
         return new(admission.Id.Value, mappingId, admission.Created);
     }
+
+    public Task<BehavioralCoverageAuthority> SealAsync(ProjectId project, string id, CancellationToken cancellation) =>
+        store.SealAsync(project, JobId.Parse(id), cancellation);
 
     public Task<BehavioralAdvisoryView> GetAsync(ProjectId project, string id, CancellationToken cancellation) =>
         store.GetAdvisoryAsync(project, JobId.Parse(id), cancellation);

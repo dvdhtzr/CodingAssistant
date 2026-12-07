@@ -227,7 +227,7 @@ public sealed partial class VerificationScopeTests
             var planning = services.GetRequiredService<INativeEvaluationPlanning>();
             var contractInspector = services.GetRequiredService<IBehavioralContractInspector>();
             using var session = await NativeEvaluationPlanningSession.OpenAsync(contexts, contractInspector, defaults,
-                planning, inspector, TimeProvider.System, project, run, positive.Id, pins, token);
+                planning, inspector, TimeProvider.System, project, run, positive.Id, pins, services.GetRequiredService<IBehavioralAssertionProjector>(), token);
             Assert.Equal(positive.Binding.EvaluatorSha256, session.Identity.EvaluatorSha256);
             Assert.Equal(positive.Binding.ContractSha256, session.Identity.ContractSha256);
             var requestId = HexId.New();
