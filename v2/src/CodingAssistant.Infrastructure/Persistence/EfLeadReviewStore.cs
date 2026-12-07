@@ -222,7 +222,13 @@ internal sealed class EfLeadReviewStore(IDbContextFactory<AppDbContext> contexts
             throw new DomainException(ErrorCode.SourceChanged);
         }
 
-        if (!review.Matches(Binding(source, review.Model, review.ModelDigest) with { DelegatedOrigin = persisted.DelegatedOrigin }, role))
+        if (persisted.LineageOrigin is { } lineage)
+        {
+            await EfLineageChildReviewStore.RequireAsync(context, lineage, cancellation);
+        }
+
+        if (!review.Matches(Binding(source, review.Model, review.ModelDigest) with
+            { DelegatedOrigin = persisted.DelegatedOrigin, LineageOrigin = persisted.LineageOrigin }, role))
         {
             throw new DomainException(ErrorCode.SourceChanged);
         }
@@ -282,7 +288,13 @@ internal sealed class EfLeadReviewStore(IDbContextFactory<AppDbContext> contexts
 
             var job = await context.Jobs.SingleAsync(j => j.Id == review.Id && j.ProjectId == review.ProjectId, cancellation);
             var persisted = DelegatedReviewEvidence.ReadReviewBinding(job, role);
-            var current = review.Matches(Binding(source, review.Model, review.ModelDigest) with { DelegatedOrigin = persisted.DelegatedOrigin }, role) &&
+            if (persisted.LineageOrigin is { } lineage)
+            {
+                await EfLineageChildReviewStore.RequireAsync(context, lineage, cancellation);
+            }
+
+            var current = review.Matches(Binding(source, review.Model, review.ModelDigest) with
+                { DelegatedOrigin = persisted.DelegatedOrigin, LineageOrigin = persisted.LineageOrigin }, role) &&
                 job.Kind == SourceReviewRoles.JobKind(role) && job.BindingSha256 == review.BindingSha256;
             if (current && review.State == LeadReviewState.Reviewed)
             {
