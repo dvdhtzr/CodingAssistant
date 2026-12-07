@@ -328,6 +328,10 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
 
     public Dictionary<string, string> LeadFileReplies { get; } = new(StringComparer.Ordinal);
 
+    public string BehavioralReviewReply { get; set; } = """
+        {"verdict":"UnableToDetermine","rationale":"The trusted evaluator does not establish coverage of this criterion."}
+        """;
+
     public string LeadReply { get; set; } = """{"disposition":"Approved","summary":"No static concerns were found.","findings":[]}""";
 
     /// <summary>The Lead answer to a recheck, which asks for verdicts. Null means the Lead answers with <see cref="LeadReply"/>.</summary>
@@ -456,6 +460,11 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
         {
             var instructions = options?.Instructions ?? "";
             owner.SystemPrompts.Enqueue(instructions);
+            if (instructions.Contains("BEHAVIORAL CONTRACT REVIEW:", StringComparison.Ordinal))
+            {
+                return new ChatResponse(new ChatMessage(ChatRole.Assistant, owner.BehavioralReviewReply));
+            }
+
             if (instructions.Contains("LINEAGE RECHECK:", StringComparison.Ordinal))
             {
                 Interlocked.Increment(ref owner._lineageRecheckCalls);
