@@ -19,7 +19,9 @@ public sealed partial class VerificationScopeTests
         internal string Evidence { get; set; } = Sha256Hex.Of("fixture driver evidence").Value;
         internal bool RestartQualified { get; set; } = true;
 
-        public Task<BehavioralDriverSnapshot> CaptureAsync(AppDbContext context, string evaluatorSha256, CancellationToken cancellation)
+        internal Func<CancellationToken, Task>? BeforeReturn { get; set; }
+
+        public async Task<BehavioralDriverSnapshot> CaptureAsync(AppDbContext context, string evaluatorSha256, CancellationToken cancellation)
         {
             cancellation.ThrowIfCancellationRequested();
             if (!Available)
@@ -29,13 +31,18 @@ public sealed partial class VerificationScopeTests
 
             var binding = new BehavioralDriverBinding("trusted-calculation-driver-binding-v1", evaluatorSha256, Evidence,
                 RestartQualified ? ["FreshIsolatedSession", "NewBrowserProcessSamePrivateProfile"] : ["FreshIsolatedSession"]);
-            return Task.FromResult(new BehavioralDriverSnapshot(binding, _ =>
+            if (BeforeReturn is { } pause)
+            {
+                await pause(cancellation);
+            }
+
+            return new BehavioralDriverSnapshot(binding, _ =>
             {
                 if (!Available || Evidence != binding.EvidenceSha256)
                 {
                     throw new DomainException(ErrorCode.EvaluationBinderProvenanceInvalid);
                 }
-            }, () => { }));
+            }, () => { });
         }
     }
 
@@ -91,6 +98,9 @@ public sealed partial class VerificationScopeTests
                 Assert.False(saved.ProductAccepted);
                 Assert.Equal(proposal.Preview.PreviewSha256, saved.Preview!.PreviewSha256);
                 Assert.Equal(7, saved.Criteria.Count);
+                var readback = await client.GetFromJsonAsync<BehavioralMappingApprovalView>(url + "/mappings/" + id, Token);
+                Assert.True(readback!.MappingApproved);
+                Assert.Equal(saved.Preview!.PreviewSha256, readback.Preview!.PreviewSha256);
                 var rows = await db.ActivityEvents.Where(e => e.ReferenceId == id).ToListAsync(Token);
                 Assert.Equal(8, rows.Count);
                 Assert.All(rows, row => Assert.DoesNotContain("After 8+2", row.PayloadJson, StringComparison.Ordinal));
@@ -133,6 +143,42 @@ public sealed partial class VerificationScopeTests
                 Directory.Delete(directory, recursive: true);
             }
         }
+    }
+
+    [Fact]
+    public async Task Delayed_mapping_approval_cannot_override_concurrent_revocation()
+    {
+        var driver = new MappingDriverFixture();
+        using var local = new TestHost
+        {
+            QualificationServices = services => services.AddSingleton<IBehavioralDriverEvidenceSource>(driver),
+        };
+        var fixture = new VerificationScopeTests(local);
+        var (project, _, _, request) = await fixture.CoverageFixtureAsync();
+        var store = local.Services.GetRequiredService<IBehavioralMappingStore>();
+        var proposal = await store.PrepareAsync(project, request, Token);
+        var approval = new BehavioralMappingApprovalRequest(request, proposal.Confirmation);
+        var saved = await store.ApproveAsync(project, approval, Token);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        driver.BeforeReturn = async cancellation =>
+        {
+            started.TrySetResult();
+            await release.Task.WaitAsync(cancellation);
+        };
+        var pending = store.ApproveAsync(project, approval, Token);
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
+            Assert.Equal("Revoked", (await store.RevokeAsync(project, saved.Id, "REVOKE COVERAGE MAPPING " + saved.Id, Token)).State);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        await Assert.ThrowsAsync<DomainException>(() => pending);
+        Assert.Equal("Revoked", (await store.GetAsync(project, saved.Id, Token)).State);
     }
 
     [Fact]

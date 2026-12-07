@@ -75,6 +75,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
     $checks = @(
         'Owner_mapping_approval_is_exact_durable_revocable_and_never_coverage_authority',
+        'Delayed_mapping_approval_cannot_override_concurrent_revocation',
         'Mapping_approval_refuses_mutation_missing_obligations_stale_source_and_tampered_receipts',
         'Unsupported_CSV_mapping_cannot_be_approved_by_static_evidence',
         'Typed_coverage_preview_is_exact_project_scoped_read_only_and_never_authorizes'
