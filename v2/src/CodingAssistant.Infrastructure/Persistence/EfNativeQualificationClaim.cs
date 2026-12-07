@@ -73,6 +73,13 @@ public sealed partial class EfNativeEvaluationLedger
         lease.RequireFor(context);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
         pins.VerifyFiles();
+        var database = context.Database.GetDbConnection().DataSource;
+        var hostBinding = CanonicalJson.Hash(new { pins.BindingSha256, DatabasePath = Path.GetFullPath(database) }).Value;
+        if (hostBinding != preview.Plan.HostBindingSha256)
+        {
+            throw new DomainException(ErrorCode.PilotNativeRecoveryIdentityInvalid);
+        }
+
         var attemptId = preview.Plan.AttemptId;
         var project = new ProjectId(preview.Plan.Identity.ProjectId);
         var rows = await context.ActivityEvents.AsNoTracking().Where(e => e.ReferenceType == QualificationClaimReference &&
@@ -97,7 +104,12 @@ public sealed partial class EfNativeEvaluationLedger
             !await context.NativePilotAttempts.AnyAsync(a => a.AttemptId == attemptId && !a.Historical &&
                 a.CleanupPending, cancellation) ||
             !await context.NativePilotAdmissions.AnyAsync(a => a.Id == obligation.AdmissionId &&
-                a.AttemptId == attemptId && a.State == NativePilotAdmissionState.Prepared, cancellation))
+                a.AttemptId == attemptId && a.ProposalId == obligation.ProposalId &&
+                a.ConsentSha256 == obligation.ConsentSha256 && a.TransportSha256 == obligation.TransportSha256 &&
+                a.DescriptorSha256 == obligation.DescriptorSha256 && a.State == NativePilotAdmissionState.Prepared, cancellation) ||
+            !await context.NativeExecutionProposals.AnyAsync(p => p.Id == obligation.ProposalId &&
+                p.AuthorizationSha256 == obligation.AuthorizationSha256 && p.State == NativeEvaluationProposalState.Proposed,
+                cancellation))
         {
             throw new DomainException(ErrorCode.PilotNativeRecoveryIdentityInvalid);
         }
