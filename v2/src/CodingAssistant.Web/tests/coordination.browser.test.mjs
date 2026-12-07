@@ -99,8 +99,13 @@ test('lineage approval is explicit, scope-bound, default denied and isolated fro
     assert.equal(writes, 1);
     await page.getByRole('button', { name: 'Refresh durable state' }).click();
     await page.getByText('0 consumed / 3 admissions. Additional in-scope concerns: Explicitly approved.').waitFor();
-    await page.getByLabel('Project', { exact: true }).selectOption(other);
+    const selector = page.getByRole('combobox', { name: 'Project', exact: true });
+    assert.equal(await selector.inputValue(), project);
+    await selector.selectOption(other);
+    await page.getByText('Run: None · INCOMPLETE', { exact: true }).waitFor();
     await page.getByText('A current coordination session and fully classified current proposal are required.', { exact: false }).waitFor();
+    assert.equal(await selector.inputValue(), other);
+    assert.equal(await page.getByRole('heading', { name: 'Authorization ' + saved.approval.scope.root.grantId, exact: true }).count(), 0);
     assert.equal(await page.getByRole('button', { name: 'Approve lineage authorization' }).count(), 0);
     assert.equal(writes, 1);
     assert.deepEqual(unexpected, []);
