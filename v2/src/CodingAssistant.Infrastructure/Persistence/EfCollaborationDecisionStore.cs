@@ -68,7 +68,7 @@ internal sealed class EfCollaborationDecisionStore(IDbContextFactory<AppDbContex
         }
 
         var continuation = await EfLineageContinuationStore.CaptureAsync(db, session, cancellation);
-        if (continuation?.RequestId() != id)
+        if (continuation is null || continuation.RequestId() != id)
         {
             continuation = null;
         }
