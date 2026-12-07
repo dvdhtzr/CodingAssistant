@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using CodingAssistant.Agents.Ollama;
+using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Execution;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
@@ -27,7 +28,7 @@ public sealed partial class VerificationScopeTests
                 ["Starting at 0, mouse buttons 2, Add, 3 and Equals display 5.",
                  "Starting at 0, keyboard input 12.5/2 followed by Enter displays 6.25.",
                  "Keyboard input 0.1+0.2 followed by Enter displays 0.3.",
-                 "Typing 19 then Backspace displays 1; typing 2 displays 12. Clear resets, 9/0 displays Cannot divide by zero, and Clear then 6/2 displays 3."]),
+                 "Typing 19 then Backspace displays 1; typing 2 displays 12. After Clear, 9/0 displays Cannot divide by zero; Clear displays 0 and 6/2 displays 3."]),
             new ImplementationWorkItem("history", "Calculation history", "Support the specified history interactions.", ["arithmetic"],
                 ["After 8+2, Clear and Back recall display 10; after Clear and 7*3, History contains two entries and recalling 8 + 2 = 10 displays 10.",
                  "After 2+3 displays 5, reload the page; History contains one entry and recalling 2 + 3 = 5 displays 5.",
