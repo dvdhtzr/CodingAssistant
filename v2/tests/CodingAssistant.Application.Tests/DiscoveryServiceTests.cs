@@ -123,7 +123,7 @@ public sealed class DiscoveryServiceTests
 
     private DiscoveryService Service(params string[] installed) =>
         new(new ProjectService(_projects, new FakeJobStore(), TimeProvider.System), _interviews, _owner,
-            new FakeCatalog(installed.Length == 0 ? [Model] : installed), new ModelDefaults { Interview = Model }, Skills(),
+            new FakeCatalog(installed.Length == 0 ? [Model] : installed), new ModelDefaults { Interview = Model, AllowFixtureProjectChoices = true }, Skills(),
             _notifier, TimeProvider.System);
 
     private async Task<Interview> AnsweredAsync(int answers)
