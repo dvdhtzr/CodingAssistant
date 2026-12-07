@@ -1,0 +1,82 @@
+using System.Collections.ObjectModel;
+using System.Text.RegularExpressions;
+using CodingAssistant.Application.Execution;
+using CodingAssistant.Domain;
+using CodingAssistant.Domain.Primitives;
+
+namespace CodingAssistant.Infrastructure.Execution;
+
+// Owner-local configuration only. The pin set must be supplied explicitly; never accepted over HTTP.
+internal sealed record NativeEvaluationBinderPins(string RepositoryRoot, string NodeExecutable, string NodeSha256,
+    string DockerExecutable, string DockerSha256, IReadOnlyDictionary<string, string> ModulePins,
+    string ReceiptName, string ReceiptSha256);
+
+internal sealed class NativeEvaluationBinderRequest
+{
+    private const string BridgePath = "tools/m4/static_web_evaluation_host_bridge.mjs";
+    private static readonly Regex ReceiptPattern = new(@"\Awindows-static-web-[0-9a-f]{12}\.json\z", RegexOptions.CultureInvariant);
+    private readonly NativeEvaluationBinderPins _pins;
+    private readonly string _receiptFile;
+
+    private NativeEvaluationBinderRequest(NativeEvaluationBinderPins pins, NativeEvaluationPlanningInput input, string receiptFile)
+    {
+        _pins = pins;
+        _receiptFile = receiptFile;
+        Input = input;
+    }
+
+    internal NativeEvaluationPlanningInput Input { get; }
+    internal string NodeExecutable => _pins.NodeExecutable;
+    internal string NodeSha256 => _pins.NodeSha256;
+    internal string DockerExecutable => _pins.DockerExecutable;
+    internal string DockerSha256 => _pins.DockerSha256;
+    internal string Script => Path.Combine(_pins.RepositoryRoot, BridgePath);
+    internal string Payload => Input.Payload;
+
+    internal static NativeEvaluationBinderRequest Prepare(NativeEvaluationBinderPins pins, NativeEvaluationPlanningInput input)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new DomainException(ErrorCode.PilotLocalWindowsOnly);
+        }
+
+        if (!Path.IsPathFullyQualified(pins.RepositoryRoot) || !ReceiptPattern.IsMatch(pins.ReceiptName) ||
+            !Sha256Hex.IsValid(input.BindingSha256))
+        {
+            throw new DomainException(ErrorCode.EvaluationBinderProvenanceInvalid);
+        }
+
+        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (!Path.IsPathFullyQualified(localAppData))
+        {
+            throw new DomainException(ErrorCode.EvaluationBinderProvenanceInvalid);
+        }
+
+        var snapshot = pins with
+        {
+            RepositoryRoot = Path.GetFullPath(pins.RepositoryRoot),
+            NodeExecutable = EvaluationBinderPins.RequireFile(pins.NodeExecutable, pins.NodeSha256),
+            DockerExecutable = EvaluationBinderPins.RequireFile(pins.DockerExecutable, pins.DockerSha256),
+            ModulePins = new ReadOnlyDictionary<string, string>(new Dictionary<string, string>(pins.ModulePins, StringComparer.Ordinal)),
+        };
+        var request = new NativeEvaluationBinderRequest(snapshot, input, Path.Combine(localAppData,
+            "CodingAssistant", "qualifications", pins.ReceiptName));
+        request.VerifyFiles();
+        _ = PilotPreviewIo.Encode(request.Payload);
+        return request;
+    }
+
+    internal void VerifyFiles()
+    {
+        EvaluationBinderPins.RequireClosure(_pins.RepositoryRoot, _pins.ModulePins, EvaluationBinderPins.PilotFiles);
+        var node = EvaluationBinderPins.RequireFile(NodeExecutable, NodeSha256);
+        var docker = EvaluationBinderPins.RequireFile(DockerExecutable, DockerSha256);
+        _ = EvaluationBinderPins.RequireFile(_receiptFile, _pins.ReceiptSha256);
+        if (!string.Equals(Path.GetFileName(node), "node.exe", StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(Path.GetFileName(docker), "docker.exe", StringComparison.OrdinalIgnoreCase) ||
+            new FileInfo(_receiptFile).Length is < 2 or > 65536)
+        {
+            throw new DomainException(ErrorCode.EvaluationBinderProvenanceInvalid);
+        }
+    }
+}
