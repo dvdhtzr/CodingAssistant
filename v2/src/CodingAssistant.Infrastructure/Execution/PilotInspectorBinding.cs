@@ -54,6 +54,7 @@ internal sealed class PilotInspectorBinding
     }
 
     internal string Payload { get; }
+    internal string PinBindingSha256 => CanonicalJson.Hash(new { Pins = _pins, ReceiptNames = _receipts }).Value;
     internal IReadOnlyList<string> ReceiptNames => Array.AsReadOnly(_receipts);
     internal string TransportScript => Path.Combine(_pins.RepositoryRoot, PilotTransportRequest.ScriptPath);
     internal string NodeExecutable => _pins.NodeExecutable;

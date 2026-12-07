@@ -19,7 +19,8 @@ public sealed partial class VerificationScopeTests
     [Fact]
     public async Task Actual_pinned_native_admission_reuses_coverage_session_lease_and_remains_closed()
     {
-        if (Environment.GetEnvironmentVariable("CA_V8_NATIVE_ADMISSION_QUALIFICATION") != "1")
+        if (Environment.GetEnvironmentVariable("CA_V8_NATIVE_ADMISSION_QUALIFICATION") != "1" &&
+            Environment.GetEnvironmentVariable("CA_V8_QUALIFICATION_PREFLIGHT") != "1")
         {
             Assert.Skip("Explicit Windows metadata-only native admission qualification.");
             return;
@@ -122,6 +123,44 @@ public sealed partial class VerificationScopeTests
                 admission.Id, attempt, "AUTHORIZE PILOT " + admission.ConsentSha256, inspectorHash, bridgeHash, receipts, Token));
             Assert.Equal(ErrorCode.EvaluationRuntimeUnqualified, blocked.Error);
             facts["closedAuthorization"] = blocked.Error.Code;
+            var preflight = Environment.GetEnvironmentVariable("CA_V8_QUALIFICATION_PREFLIGHT") == "1";
+            if (preflight)
+            {
+                facts["stage"] = "ExactQualificationPreflight";
+                await SaveAsync();
+                var cleanupPins = NativeCleanupObservationPins.RequiredFiles.Except(EvaluationBinderPins.PilotFiles, StringComparer.Ordinal)
+                    .Append(NativeActiveCleanupRequest.ScriptPath).ToDictionary(name => name, name => Hash(Path.Combine(root, name)),
+                        StringComparer.Ordinal);
+                var plan = await session.PrepareQualificationPlanAsync(proposal.Id, admission.Id, attempt,
+                    NativeQualificationExpectedOutcome.ChecksPassedNotVerified, inspectorHash, bridgeHash, receipts, cleanupPins, Token);
+                Assert.Equal(authority.AuthoritySha256, plan.Identity.CoverageAuthoritySha256);
+                Assert.Equal(admission.ConsentSha256, plan.ConsentSha256);
+                Assert.Equal(admission.TransportSha256, plan.TransportSha256);
+                Assert.True(Sha256Hex.IsValid(plan.PlanSha256));
+                Assert.True(Sha256Hex.IsValid(plan.RecoveryIdentitySha256));
+                Assert.False(plan.AdapterLaunchAvailable);
+                Assert.False(plan.ExecutionEnabled);
+                Assert.False(plan.RuntimeQualified);
+                Assert.False(plan.ProductAccepted);
+                var mismatch = plan with { ExpectedOutcome = NativeQualificationExpectedOutcome.TestsFailed };
+                Assert.NotEqual(plan.PlanSha256, mismatch.PlanSha256);
+                Assert.Throws<DomainException>(() => plan.RequireExact(mismatch, plan.Confirmation));
+                Assert.Equal(ErrorCode.PilotAdmissionConfirmationRequired, (await Assert.ThrowsAsync<DomainException>(() =>
+                    session.ValidateQualificationConfirmationClosedAsync(plan, "AUTHORIZE PILOT " + admission.ConsentSha256,
+                        inspectorHash, bridgeHash, receipts, cleanupPins, Token))).Error);
+                Assert.Equal(ErrorCode.EvaluationExecutionAdapterNotQualified, (await Assert.ThrowsAsync<DomainException>(() =>
+                    session.ValidateQualificationConfirmationClosedAsync(plan, plan.Confirmation,
+                        inspectorHash, bridgeHash, receipts, cleanupPins, Token))).Error);
+                var wrongCleanup = new Dictionary<string, string>(cleanupPins, StringComparer.Ordinal);
+                wrongCleanup[NativeActiveCleanupRequest.ScriptPath] = new string('0', 64);
+                await Assert.ThrowsAsync<DomainException>(() => session.PrepareQualificationPlanAsync(proposal.Id, admission.Id,
+                    attempt, plan.ExpectedOutcome, inspectorHash, bridgeHash, receipts, wrongCleanup, Token));
+                facts["preflight"] = plan;
+                facts["confirmationStillClosed"] = true;
+                facts["classification"] = "OWNER_LOCAL_QUALIFICATION_PREFLIGHT_NO_LAUNCH";
+                await SaveAsync();
+            }
+
             facts["stage"] = "Revocation";
             await SaveAsync();
             var mappingStore = services.GetRequiredService<IBehavioralMappingStore>();

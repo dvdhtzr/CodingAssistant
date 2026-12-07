@@ -151,6 +151,32 @@ internal sealed class NativeEvaluationPlanningSession : IDisposable
         await _ledger.AuthorizeAdmissionClosedAsync(_project, admissionId, confirmation, reader, cancellation);
     }
 
+    internal async Task<NativeQualificationPlan> PrepareQualificationPlanAsync(string proposalId, string admissionId,
+        string attemptId, NativeQualificationExpectedOutcome expectedOutcome, string inspectorSha256, string bridgeSha256,
+        IReadOnlyList<string> receiptNames, IReadOnlyDictionary<string, string> cleanupPins, CancellationToken cancellation)
+    {
+        _ = HexId.Require(admissionId);
+        await _ledger.RequireNativeOwnerLeaseAsync(_lease, cancellation);
+        var pilot = _request.PreparePilotInspector(inspectorSha256, bridgeSha256, receiptNames);
+        var pins = new NativeQualificationPins(_request, pilot, _request.PrepareQualificationCleanupPins(cleanupPins));
+        var reader = await PilotNativePreviewCoordinator.CapturePreparedEvidenceAsync(_ledger, _lease, _project,
+            proposalId, attemptId, pilot, _request.ReceiptName, cancellation);
+        return await _ledger.ReadQualificationPlanAsync(_lease, _project, proposalId, admissionId, expectedOutcome,
+            pins, reader, cancellation);
+    }
+
+    internal async Task ValidateQualificationConfirmationClosedAsync(NativeQualificationPlan expected, string? confirmation,
+        string inspectorSha256, string bridgeSha256, IReadOnlyList<string> receiptNames,
+        IReadOnlyDictionary<string, string> cleanupPins, CancellationToken cancellation)
+    {
+        var current = await PrepareQualificationPlanAsync(expected.ProposalId, expected.AdmissionId, expected.AttemptId,
+            expected.ExpectedOutcome, inspectorSha256, bridgeSha256, receiptNames, cleanupPins, cancellation);
+        expected.RequireExact(current, confirmation);
+        // Exact confirmation is necessary but not sufficient. The separately pinned executable
+        // qualification adapter and durable grant/claim consumption have not been qualified.
+        throw new DomainException(ErrorCode.EvaluationExecutionAdapterNotQualified);
+    }
+
     internal async Task RevokeProposalAsync(string proposalId, CancellationToken cancellation)
     {
         await _ledger.RequireNativeOwnerLeaseAsync(_lease, cancellation);
