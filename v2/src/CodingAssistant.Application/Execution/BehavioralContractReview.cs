@@ -5,6 +5,7 @@ using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Review;
 
@@ -45,14 +46,19 @@ public interface IBehavioralReviewStore
     Task RevokeAsync(ProjectId project, JobId id, string? confirmation, CancellationToken cancellation);
 }
 
-public sealed class BehavioralReviewService(IBehavioralReviewStore store, RoleModelService models, IModelCatalog catalog, JobRunner jobs)
+public sealed class BehavioralReviewService(IBehavioralReviewStore store, ModelDefaults defaults, IModelCatalog catalog, JobRunner jobs)
 {
     public async Task<BehavioralReviewView> StartAsync(ProjectId project, BehavioralReviewRequest request, CancellationToken cancellation)
     {
         _ = HexId.Require(request.RunId);
         _ = Sha256Hex.Parse(request.SourceSha256);
         _ = Sha256Hex.Parse(request.LineageSha256);
-        var model = await models.InstalledAsync(project, AgentRole.QaEngineer, cancellation);
+        var model = ModelName.Require(defaults.Qa);
+        if (!(await catalog.ListAsync(cancellation)).Contains(model, StringComparer.Ordinal))
+        {
+            throw new DomainException(ErrorCode.ModelNotInstalled);
+        }
+
         var digest = await catalog.DigestAsync(model, cancellation);
         if (!Sha256Hex.IsValid(digest))
         {
@@ -80,7 +86,7 @@ public sealed class BehavioralReviewService(IBehavioralReviewStore store, RoleMo
     }
 }
 
-public sealed class BehavioralReviewHandler(IBehavioralReviewStore store, RoleModelService models, IModelCatalog catalog,
+public sealed class BehavioralReviewHandler(IBehavioralReviewStore store, ModelDefaults defaults, IModelCatalog catalog,
     IReceiptBoundAgentInvoker invoker) : IJobHandler
 {
     public const string JobKind = "review.behavioral-contract";
@@ -107,7 +113,7 @@ public sealed class BehavioralReviewHandler(IBehavioralReviewStore store, RoleMo
         async Task RequireCurrent(CancellationToken token)
         {
             _ = await store.RequireAsync(project, job.Id, job.BindingSha256, token);
-            if (await models.InstalledAsync(project, AgentRole.QaEngineer, token) != binding.Model ||
+            if (defaults.Qa != binding.Model || !(await catalog.ListAsync(token)).Contains(binding.Model, StringComparer.Ordinal) ||
                 await catalog.DigestAsync(binding.Model, token) != binding.ModelDigest)
             {
                 throw new DomainException(ErrorCode.LocalModelUnavailable);
