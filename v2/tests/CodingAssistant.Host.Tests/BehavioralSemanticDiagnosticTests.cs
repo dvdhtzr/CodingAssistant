@@ -33,6 +33,9 @@ public sealed partial class VerificationScopeTests
         var commit = Environment.GetEnvironmentVariable("CA_V8_COMMIT")
             ?? throw new InvalidOperationException("Commit missing.");
         var defaults = new ModelDefaults();
+        // Only this disposable diagnostic invocation can select another fixed-roster model.
+        var diagnosticModel = Environment.GetEnvironmentVariable("CA_V8_SEMANTIC_MODEL") ?? defaults.Qa;
+        Assert.Contains(diagnosticModel, new[] { defaults.Qa, defaults.Interview, defaults.Coder });
         var catalog = new OllamaModelCatalog();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
         timeout.CancelAfter(TimeSpan.FromMinutes(20));
@@ -44,7 +47,7 @@ public sealed partial class VerificationScopeTests
             ["classification"] = "SYNTHETIC_FIXTURE_DIAGNOSTIC_ONLY",
             ["completed"] = false,
             ["commit"] = commit,
-            ["model"] = defaults.Qa,
+            ["model"] = diagnosticModel,
             ["executionEnabled"] = false,
             ["qualificationPassed"] = false,
             ["results"] = results,
@@ -60,14 +63,14 @@ public sealed partial class VerificationScopeTests
         try
         {
             await SaveAsync();
-            Assert.Contains(defaults.Qa, await catalog.ListAsync(token));
-            var digest = await catalog.DigestAsync(defaults.Qa, token);
+            Assert.Contains(diagnosticModel, await catalog.ListAsync(token));
+            var digest = await catalog.DigestAsync(diagnosticModel, token);
             Assert.True(Sha256Hex.IsValid(digest));
             facts["modelDigest"] = digest;
             facts["serverVersion"] = await catalog.ReadAsync(token);
             using var actual = new TestHost
             {
-                QualificationChatFactory = (_, loggers) => new ActualQaFactory(loggers, defaults.Qa),
+                QualificationChatFactory = (_, loggers) => new ActualQaFactory(loggers, diagnosticModel),
                 QualificationServices = services =>
                 {
                     services.AddSingleton(defaults);
@@ -105,7 +108,7 @@ public sealed partial class VerificationScopeTests
                 await SaveAsync();
                 var evidence = FocusedSemanticEvidence(item.Criterion, input.EvaluatorSource);
                 var reference = "behavioral-diagnostic:" + CanonicalJson.Hash(new { run, item.Criterion.Id }).Value;
-                var call = new AgentCall(project, AgentRole.QaEngineer, AgentPurpose.BehavioralContractReview, defaults.Qa,
+                var call = new AgentCall(project, AgentRole.QaEngineer, AgentPurpose.BehavioralContractReview, diagnosticModel,
                     reference, source.State.SourceFingerprint(), BehavioralReviewHandler.Policy,
                     [new AgentMessage(AgentSpeaker.User, evidence)]);
                 var round = Stopwatch.StartNew();
@@ -142,7 +145,7 @@ public sealed partial class VerificationScopeTests
                 }
 
                 await SaveAsync();
-                Assert.Equal(digest, await catalog.DigestAsync(defaults.Qa, token));
+                Assert.Equal(digest, await catalog.DigestAsync(diagnosticModel, token));
             }
 
             facts["completed"] = true;
