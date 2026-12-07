@@ -74,12 +74,39 @@ public sealed partial class DelegatedRepairGrantTests
             id, completed.Child!, completed, next));
     }
 
+    [Fact]
+    public void Multiple_epochs_preserve_historical_receipts_and_original_budget()
+    {
+        var (authority, root, first, ready) = HandoffFixture(3);
+        var firstReceipt = LineageCoordinationHandoff.Capture(authority, root, HexId.New(), first.Child!, first, ready);
+        var child = root.Continue(firstReceipt, Now.AddSeconds(1));
+        var approval = authority.Approval();
+        var second = Cycle(approval.Scope, ready.Current, 2, RepairStrategies.Primary, ready.OpenConcerns);
+        var scope = new DelegatedRepairGrantBinding(authority.Id, child.Id, child.Revision, child.BindingSha256,
+            child.Binding(), approval.Scope.Root.AllowedPaths);
+        var origin = new DelegatedRepairOrigin(authority.Id, scope.Digest(), child.Id, child.Revision, HexId.New(),
+            Sha256Hex.Of("second admission").Value, new LineageRepairOrigin(authority.ApprovalSha256, 2));
+        var binding = second.Binding with { DelegatedOrigin = origin };
+        second = second with { Binding = binding, BindingSha256 = binding.Digest() };
+        authority.Consume(ready, second.JobId, binding, second.Strategy, child.Id, child.Revision);
+        var next = LineageConvergence.Evaluate(approval.Scope, approval.Scope.Digest(), approval.InitialConcerns, [first, second]);
+        Assert.Equal(RepairStrategies.Alternate, next.NextStrategy);
+        Assert.Equal(1, next.RemainingAdmissions);
+        var secondReceipt = LineageCoordinationHandoff.Capture(authority, child, HexId.New(), second.Child!, second, next);
+        var grandchild = child.Continue(secondReceipt, Now.AddSeconds(2));
+        Assert.Equal(firstReceipt, LineageCoordinationHandoff.Reconstruct(authority, root, child.Id, child.Binding(), first, ready));
+        Assert.Equal(secondReceipt, LineageCoordinationHandoff.Reconstruct(authority, child, grandchild.Id, grandchild.Binding(), second, next));
+        Assert.Equal(2, authority.Admissions().Count);
+        Assert.Equal(3, authority.Revision);
+        Assert.Throws<DomainException>(() => LineageCoordinationHandoff.Capture(authority, root, HexId.New(), first.Child!, first, ready));
+    }
+
     private static (LineageRepairAuthorization, CollaborationSession, LineageCycleEvidence,
-        LineageConvergenceDecision) HandoffFixture()
+        LineageConvergenceDecision) HandoffFixture(int budget = 2)
     {
         var (source, session, policy) = Ready();
         var scope = LineageRepairScope.Preview(HexId.New(), session, session.Binding(), policy,
-            source, ["index.html"], 2);
+            source, ["index.html"], budget);
         var concerns = new[] { Concern("a"), Concern("b") };
         var cycle = Cycle(scope, scope.Root.Source, 1, RepairStrategies.Primary, concerns[1..]);
         var approval = new LineageRepairApproval(scope, cycle.Binding.ProposalId, cycle.Binding.ProposalSha256,
