@@ -12,6 +12,9 @@ public static class RepairCycleEndpoints
             CancellationToken cancellation) =>
             Results.Ok(await service.AdmitAsync(ProjectId.Parse(projectId), request, cancellation)));
 
+        api.MapGet(cycles, async (string projectId, RepairCycleService service, CancellationToken cancellation) =>
+            Results.Ok(new { cycles = await service.ListAsync(ProjectId.Parse(projectId), cancellation) }));
+
         api.MapGet(cycles + "/latest", async (string projectId, RepairCycleService service, CancellationToken cancellation) =>
             Results.Ok(new { cycle = await service.LatestAsync(ProjectId.Parse(projectId), cancellation) }));
 
