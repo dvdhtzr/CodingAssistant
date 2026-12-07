@@ -23,6 +23,18 @@ public sealed class RoleModelService(
     public async Task<IReadOnlyList<RoleModelSelection>> ReadAsync(ProjectId projectId, CancellationToken cancellation)
     {
         await RequireProjectAsync(projectId, cancellation);
+        if (!defaults.AllowFixtureProjectChoices)
+        {
+            return Enum.GetValues<AgentRole>().Select(role => new RoleModelSelection(role,
+                role switch
+                {
+                    AgentRole.SoftwareEngineer => defaults.Coder,
+                    AgentRole.QaEngineer => defaults.Qa,
+                    AgentRole.LeadSoftwareEngineer => defaults.Reviewer,
+                    _ => defaults.Interview,
+                }, false, "Fixed owner-local roster")).ToArray();
+        }
+
         var (interview, inherited) = await InheritedAsync(projectId, cancellation);
         var chosen = (await choices.ListAsync(projectId, cancellation)).ToDictionary(c => c.Role);
         var selections = new List<RoleModelSelection>
@@ -65,6 +77,11 @@ public sealed class RoleModelService(
     {
         var agentRole = ParseConfigurableRole(role);
         await RequireProjectAsync(projectId, cancellation);
+        if (!defaults.AllowFixtureProjectChoices)
+        {
+            throw new DomainException(ErrorCode.InvalidState);
+        }
+
         if (model is null)
         {
             await choices.ClearAsync(projectId, agentRole, cancellation);
