@@ -38,13 +38,23 @@ $evidenceRoot = Join-Path $env:LOCALAPPDATA 'CodingAssistant-V8-ActualCandidateP
 if (!$original.StartsWith($evidenceRoot+'\',[StringComparison]::OrdinalIgnoreCase) -or
     [IO.Path]::GetFileName($original) -cne 'candidate-preparation.json') { throw 'Wrong preparation report' }
 $header = Get-Content -LiteralPath $original -Raw | ConvertFrom-Json
+$replacement = $header.PSObject.Properties['cohort'] -and $header.cohort -ceq 'actual-calculation-journal-replacement-v1'
+if ($replacement) {
+    $accepted = $ExpectedCommit
+    if ($header.sourceBuildPreflightPassed -ne $true -or $header.originalEvidenceReadbackPassed -ne $true) { throw 'Replacement source preflight required' }
+}
+$hostDirectory = if ($replacement) {
+    Join-Path $evidenceRoot '31dca3efe643-70a416d1c10a48f78a50f9931496b9fb\private-candidates\host'
+} else {
+    Join-Path (Join-Path (Split-Path -Parent $original) 'private-candidates') 'host'
+}
 $workspace = Join-Path (Split-Path -Parent $original) 'private-candidates'
 if ($header.commit -cne $accepted -or $header.passed -ne $true -or $header.stage -cne 'Complete' -or
     $header.classification -cne 'OWNER_LOCAL_ACTUAL_SOURCE_PREPARATION_NO_EXECUTION' -or
     $header.restartReadbackPassed -ne $true -or $header.workspace -cne $workspace -or
     $header.generatedSourceExecuted -ne $false -or $header.actualConsentSupplied -ne $false -or
     @($header.candidates).Count -ne 2) { throw 'Incomplete original preparation evidence' }
-if (!(Test-Path -LiteralPath (Join-Path $workspace 'host') -PathType Container)) { throw 'Retained database missing' }
+if (!(Test-Path -LiteralPath $hostDirectory -PathType Container)) { throw 'Retained database missing' }
 $expected = @()
 foreach ($scenario in @('positive','negative-history-persistence')) {
     $matchesForScenario = @($header.candidates | Where-Object { $_.scenario -ceq $scenario })
@@ -91,6 +101,7 @@ foreach ($decision in $DiscrepancyConfirmations) {
 $report = Join-Path $workspace ('coverage-review-'+[Guid]::NewGuid().ToString('N')+'.json')
 $values = @{
     CA_V8_ACTUAL_CANDIDATE_COVERAGE = '1'
+    CA_V8_REPLACEMENT_COHORT = $(if ($replacement) { '1' } else { '0' })
     CA_V8_COMMIT = $ExpectedCommit
     CA_V8_REPO = $root
     CA_V8_PREPARATION_REPORT = $original

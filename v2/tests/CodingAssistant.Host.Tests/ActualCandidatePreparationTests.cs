@@ -54,7 +54,9 @@ public sealed partial class VerificationScopeTests
         var workspace = Path.Combine(Path.GetDirectoryName(report)!, "private-candidates");
         Assert.False(Directory.Exists(workspace), "A fresh retained workspace is required; never overwrite prior evidence.");
         PrivateDataDirectory.Ensure(workspace);
-        var hostDirectory = Path.Combine(workspace, "host");
+        var replacement = IsReplacementCohort;
+        Assert.True(replacement, "The original cohort is retired; use replacement preparation.");
+        var hostDirectory = CohortHostDirectory(workspace, replacement);
         var defaults = new ModelDefaults();
         var catalog = new OllamaModelCatalog();
         var receipts = Required("CODINGASSISTANT_TEST_PILOT_RECEIPTS").Split(';');
@@ -77,6 +79,9 @@ public sealed partial class VerificationScopeTests
             ["commit"] = commit,
             ["classification"] = "OWNER_LOCAL_ACTUAL_SOURCE_PREPARATION_NO_EXECUTION",
             ["version"] = CandidatePreparationVersion,
+            ["cohort"] = ReplacementCohort,
+            ["originalDispositionSha256"] = OriginalDisposition,
+            ["originalCleanupReceiptSha256"] = OriginalCleanup,
             ["stage"] = "Inventory",
             ["workspace"] = workspace,
             ["model"] = defaults.Coder,
@@ -111,6 +116,10 @@ public sealed partial class VerificationScopeTests
         try
         {
             await SaveAsync();
+            facts["stage"] = "OriginalEvidenceReadback";
+            await SaveAsync();
+            await RequireReplacementHistoryAsync(workspace, commit, false, token);
+            facts["originalEvidenceReadbackPassed"] = true;
             var inventory = await catalog.ListAsync(token);
             Assert.Contains(defaults.Coder, inventory);
             Assert.Contains(defaults.Qa, inventory);
@@ -159,6 +168,9 @@ public sealed partial class VerificationScopeTests
                     Assert.False(File.Exists(path));
                     await File.WriteAllTextAsync(path, JsonSerializer.Serialize(package, CandidatePreparationJson), token);
                     PrivateDataDirectory.ValidateFile(path);
+                    facts["stage"] = scenario + ":FrozenBuildPreflight";
+                    await SaveAsync();
+                    await RequireSourcePreflightAsync(package, path, token);
                     candidates.Add(new ActualCandidateSummary(scenario, project.Value, started.Run.Id, package.ExpectedOutcome,
                         package.Scope.SourceFingerprint!, package.Scope.LineageSha256!, package.ArchiveSha256,
                         package.Provenance.Count, package.Mapping.ApprovalSha256, name, Hash(path), package.PackageSha256));
@@ -186,10 +198,14 @@ public sealed partial class VerificationScopeTests
 
                 await using var db = await reopened.Services.GetRequiredService<IDbContextFactory<AppDbContext>>()
                     .CreateDbContextAsync(token);
-                Assert.Empty(await db.NativePilotAdmissions.ToListAsync(token));
-                Assert.Empty(await db.NativeDispatchObligations.ToListAsync(token));
-                Assert.Empty(await db.NativeCleanupReceipts.ToListAsync(token));
-                Assert.False(await db.ActivityEvents.AnyAsync(e => e.Kind == "BehavioralMappingApproved", token));
+                Assert.Equal(3, await db.NativePilotAdmissions.CountAsync(token));
+                Assert.Equal(2, await db.NativeDispatchObligations.CountAsync(token));
+                Assert.Single(await db.NativeCleanupReceipts.ToListAsync(token));
+                foreach (var candidate in candidates)
+                {
+                    var project = ProjectId.Parse(candidate.ProjectId);
+                    Assert.False(await db.ActivityEvents.AnyAsync(e => e.ProjectId == project && e.Kind == "BehavioralMappingApproved", token));
+                }
             }
 
             Assert.Equal(2, candidates.Count);
@@ -200,6 +216,8 @@ public sealed partial class VerificationScopeTests
             Assert.Equal(digest, await catalog.DigestAsync(defaults.Coder, token));
             Assert.Equal(qaDigest, await catalog.DigestAsync(defaults.Qa, token));
             Assert.Equal(version, await catalog.ReadAsync(token));
+            await RequireReplacementHistoryAsync(workspace, commit, false, token);
+            facts["sourceBuildPreflightPassed"] = true;
             facts["restartReadbackPassed"] = true;
             facts["stage"] = "Complete";
             facts["passed"] = true;
@@ -234,7 +252,7 @@ public sealed partial class VerificationScopeTests
             ? "This is a deliberately nonconforming qualification control: implement arithmetic and in-session history normally, but intentionally keep history in memory only, with no persistence across reload or restart. The unmodified acceptance criteria remain the independent oracle; do not claim that those two criteria pass."
             : "Implement all arithmetic and history requirements including persistence across page reload and a new browser process using browser localStorage.";
         var specification = "# Calculation Journal — static-web qualification\n\n" +
-            "Build a small offline calculator. Root index.html, local linked JavaScript and optional local CSS only. No external resources, requests, dependencies, eval, dynamic code execution, service workers, inline scripts or tests embedded in the application. " +
+            "Build a small offline calculator in TWO separate complete files: index.html and app.js (optional styles.css). In index.html use a classic external script tag with src=\"app.js\" and defer; no text inside the script tag. No HTML onclick or other on* attributes, style attributes, self-closing tags, unquoted attributes, inline JavaScript, external resources, requests, dependencies, eval, Function, dynamic code execution, service workers or tests embedded in the application. Use linked CSS or a style element without imports, URLs or escapes. Use only allowed simple HTML elements, quoted attributes and balanced explicit tags. " +
             "Use exactly one output element with id display, initially 0. Use native button elements with exact accessible names 2, 3, Add, Equals, Clear, Back recall, History; provide the other digit and arithmetic controls as needed. " +
             "Keyboard handles digits, decimal point, +, -, *, /, Enter and Backspace without requiring focus on a specific input. Round decimal results sensibly, display Cannot divide by zero exactly, and Clear returns to 0 without deleting history. " +
             "History opens one section with aria-label Calculation history; use one li per successful calculation and one native button with exact text such as 8 + 2 = 10. Recalling history displays its saved result without adding a calculation. Back recall after Clear retrieves the last successful calculation. " +
@@ -255,7 +273,9 @@ public sealed partial class VerificationScopeTests
         {
             Tasks = QualifiedCalculatorOutline.Tasks.Select(t => t with
             {
-                Description = t.Description + " " + control,
+                Description = t.Description + " " + control + (t.Id == "arithmetic"
+                    ? " REQUIRED: return both complete index.html and app.js in the files array. Link app.js in index.html; no inline script, style attribute or inline event handler. Implement arithmetic without eval or Function. Mouse Equals and keyboard Enter must invoke the same calculation logic. Use output id display."
+                    : " Extend the existing linked app.js and index.html only as needed. Preserve all arithmetic and keyboard behavior. Keep the separate classic JavaScript asset linked. Implement the history container and recall buttons, including clear/back recall and the specified persistence policy. Do not collapse files into a single HTML file or use eval or inline handlers."),
             }).ToArray(),
         };
         var plan = planning.ProposePlan(0, spec.Version, spec.Sha256, planning.Architecture.Sha256, model, outline, now);

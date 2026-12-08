@@ -4,9 +4,11 @@ param(
     [Parameter(Mandatory=$true)][ValidatePattern('^[a-f0-9]{40}$')][string]$ExpectedCommit,
     [ValidatePattern('^windows-static-web-[a-f0-9]{12}\.json$')][string]$TrustedReceiptName,
     [string]$ReceiptNames = $env:CODINGASSISTANT_TEST_PILOT_RECEIPTS,
-    [string]$OutputDirectory = (Join-Path $env:LOCALAPPDATA 'CodingAssistant-V8-ActualCandidatePreparation')
+    [string]$OutputDirectory = (Join-Path $env:LOCALAPPDATA 'CodingAssistant-V8-ActualCandidatePreparation'),
+    [switch]$Replacement
 )
 $ErrorActionPreference = 'Stop'
+if (!$Replacement) { throw 'Original cohort is retired; use -Replacement' }
 $v2 = $PSScriptRoot
 $root = Split-Path -Parent $v2
 $branch = 'feature/v8-actual-candidate-qualification'
@@ -118,6 +120,7 @@ New-Item -ItemType Directory -Path $out -Force | Out-Null
 $report = Join-Path $out 'candidate-preparation.json'
 $values = @{
     CA_V8_ACTUAL_CANDIDATE_PREPARATION = '1'
+    CA_V8_REPLACEMENT_COHORT = '1'
     CODINGASSISTANT_TEST_PILOT_RECEIPTS = $ReceiptNames
     CA_V8_REPO = $root
     CA_V8_REPORT = $report
@@ -184,6 +187,8 @@ try {
         $evidence.stage -cne 'Complete' -or $evidence.version -cne 'actual-calculation-journal-source-preparation-v1' -or
         $evidence.modelDigest -cnotmatch '^[a-f0-9]{64}$' -or $evidence.qaModelDigest -cnotmatch '^[a-f0-9]{64}$' -or
         $evidence.restartReadbackPassed -ne $true -or $evidence.fixturePlanning -ne $true -or
+        $evidence.cohort -cne 'actual-calculation-journal-replacement-v1' -or
+        $evidence.sourceBuildPreflightPassed -ne $true -or $evidence.originalEvidenceReadbackPassed -ne $true -or
         $evidence.actualInferenceRequested -ne $true -or $evidence.generatedSourceExecuted -ne $false -or
         $evidence.coverageApproved -ne $false -or $evidence.executionPlanPrepared -ne $false -or
         $evidence.actualConsentSupplied -ne $false -or $evidence.executionEnabled -ne $false -or
@@ -220,7 +225,7 @@ try {
     }
     if (Test-Path -LiteralPath (Join-Path $journal 'active')) { throw 'Active journal appeared' }
     Guard
-    Write-Host 'V8_ACTUAL_CANDIDATE_PREPARATION_PASS' -ForegroundColor Green
+    Write-Host 'V8_REPLACEMENT_CANDIDATE_PREPARATION_PASS' -ForegroundColor Green
     Write-Host 'Review the private JSON packages as text only. Do not open generated source in a browser.'
 } catch {
     Write-Host 'V8_ACTUAL_CANDIDATE_PREPARATION_FAIL' -ForegroundColor Red

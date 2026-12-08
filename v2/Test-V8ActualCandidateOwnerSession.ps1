@@ -40,17 +40,28 @@ $evidenceRoot = Join-Path $env:LOCALAPPDATA 'CodingAssistant-V8-ActualCandidateP
 if (!$original.StartsWith($evidenceRoot+'\',[StringComparison]::OrdinalIgnoreCase) -or
     [IO.Path]::GetFileName($original) -cne 'candidate-preparation.json') { throw 'Wrong preparation report' }
 $header = Get-Content -LiteralPath $original -Raw | ConvertFrom-Json
+$replacement = $header.PSObject.Properties['cohort'] -and $header.cohort -ceq 'actual-calculation-journal-replacement-v1'
+if ($replacement) {
+    $accepted = $ExpectedCommit
+    if ($header.sourceBuildPreflightPassed -ne $true -or $header.originalEvidenceReadbackPassed -ne $true) { throw 'Replacement source preflight required' }
+}
+$hostDirectory = if ($replacement) {
+    Join-Path $evidenceRoot '31dca3efe643-70a416d1c10a48f78a50f9931496b9fb\private-candidates\host'
+} else {
+    Join-Path (Join-Path (Split-Path -Parent $original) 'private-candidates') 'host'
+}
 $workspace = Join-Path (Split-Path -Parent $original) 'private-candidates'
 if ($header.commit -cne $accepted -or $header.passed -ne $true -or $header.stage -cne 'Complete' -or
     $header.classification -cne 'OWNER_LOCAL_ACTUAL_SOURCE_PREPARATION_NO_EXECUTION' -or
     $header.restartReadbackPassed -ne $true -or $header.workspace -cne $workspace -or
     $header.generatedSourceExecuted -ne $false -or $header.actualConsentSupplied -ne $false -or
     @($header.candidates).Count -ne 2) { throw 'Incomplete original preparation evidence' }
-if (!(Test-Path -LiteralPath (Join-Path $workspace 'host') -PathType Container)) { throw 'Retained database missing' }
+if (!(Test-Path -LiteralPath $hostDirectory -PathType Container)) { throw 'Retained database missing' }
 $coverageFile = (Get-Item -LiteralPath $CoverageReport).FullName
 if ((Split-Path -Parent $coverageFile) -cne $workspace) { throw 'Coverage report must belong to the original retained workspace' }
 $coverage = Get-Content -LiteralPath $coverageFile -Raw | ConvertFrom-Json
-if ($coverage.commit -cne 'd91fefe09171355edf3527adf61e7d5d410cbc0a' -or
+$acceptedCoverage = if ($replacement) { $ExpectedCommit } else { 'd91fefe09171355edf3527adf61e7d5d410cbc0a' }
+if ($coverage.commit -cne $acceptedCoverage -or
     $coverage.preparationCommit -cne $accepted -or $coverage.passed -ne $true -or
     $coverage.stage -cne 'Complete' -or $coverage.pendingDiscrepancies -ne 0 -or
     $coverage.nativePreviewCount -ne 2 -or $coverage.generatedSourceExecuted -ne $false -or
@@ -64,6 +75,19 @@ $postRecovery = $Scenario -cin @('post-recovery-readiness','post-recovery-positi
 $readinessOnly = $Scenario -cin @('readiness','recovery-readiness','post-recovery-readiness')
 $candidateScenario = if ($recovery -or $postRecovery) { 'positive' } else { $Scenario }
 $postRecoveryConfirmation = ''
+$positiveReport = ''
+if ($replacement) {
+    if ($recovery -or $postRecovery) { throw 'Replacement cohort uses fresh native identities only' }
+    if ($Scenario -ceq 'negative-history-persistence') {
+        $positive = @(Get-ChildItem -LiteralPath $workspace -Filter 'owner-session-*.json' -File | Where-Object {
+            $row = Get-Content -LiteralPath $_.FullName -Raw | ConvertFrom-Json
+            $row.commit -ceq $ExpectedCommit -and $row.scenario -ceq 'positive' -and
+            $row.passed -eq $true -and $row.stage -ceq 'Complete' -and $row.cohort -ceq 'actual-calculation-journal-replacement-v1'
+        })
+        if ($positive.Count -ne 1) { throw 'Successful replacement positive qualification required before negative' }
+        $positiveReport = $positive[0].FullName
+    }
+}
 $failedFile = ''
 if ($postRecovery) {
     if (!$FailedReport) { throw 'Original authorized failure report required' }
@@ -153,6 +177,7 @@ $report = Join-Path $workspace ('owner-session-'+[Guid]::NewGuid().ToString('N')
 $consentFile = $report+'.owner-consent'
 $values = @{
     CA_V8_ACTUAL_CANDIDATE_OWNER_SESSION = '1'
+    CA_V8_REPLACEMENT_COHORT = $(if ($replacement) { '1' } else { '0' })
     CA_V8_COMMIT = $ExpectedCommit
     CA_V8_REPO = $root
     CA_V8_PREPARATION_REPORT = $original
@@ -165,6 +190,7 @@ $values = @{
     CA_V8_SUCCESSOR_CONFIRMATION = $successorConfirmation
     CA_V8_FAILED_OWNER_REPORT = $failedFile
     CA_V8_POST_RECOVERY_CONFIRMATION = $postRecoveryConfirmation
+    CA_V8_REPLACEMENT_POSITIVE_REPORT = $positiveReport
 }
 $previous = @{}
 Write-Host "Repository: $root | Branch: $branch | Commit: $ExpectedCommit"

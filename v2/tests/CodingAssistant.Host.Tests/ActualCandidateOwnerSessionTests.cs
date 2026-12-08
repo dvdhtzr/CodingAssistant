@@ -57,7 +57,9 @@ public sealed partial class VerificationScopeTests
             ? value : throw new InvalidOperationException("Missing qualification input: " + key);
         var original = Path.GetFullPath(Required("CA_V8_PREPARATION_REPORT"));
         var workspace = Path.Combine(Path.GetDirectoryName(original)!, "private-candidates");
-        var hostDirectory = Path.Combine(workspace, "host");
+        var replacement = IsReplacementCohort;
+        var preparationCommit = replacement ? Required("CA_V8_COMMIT") : AcceptedCandidatePreparationCommit;
+        var hostDirectory = CohortHostDirectory(workspace, replacement);
         Assert.True(Directory.Exists(workspace) && Directory.Exists(hostDirectory));
         PrivateDataDirectory.Ensure(workspace);
         PrivateDataDirectory.Ensure(hostDirectory);
@@ -75,6 +77,8 @@ public sealed partial class VerificationScopeTests
         var postRecovery = scenario is "post-recovery-readiness" or "post-recovery-positive";
         var live = scenario is not ("readiness" or "recovery-readiness" or "post-recovery-readiness");
         var candidateScenario = OwnerCandidateScenario(scenario);
+        Assert.False(replacement && (recovery || postRecovery));
+        var coverageCommit = replacement ? preparationCommit : AcceptedActualCoverageCommit;
         var successorConfirmation = Environment.GetEnvironmentVariable("CA_V8_SUCCESSOR_CONFIRMATION");
         var reviewConfirmation = Environment.GetEnvironmentVariable("CA_V8_NATIVE_REVIEW_CONFIRMATION");
         var consentFile = report + ".owner-consent";
@@ -92,8 +96,8 @@ public sealed partial class VerificationScopeTests
             ["passed"] = false,
             ["classification"] = "OWNER_LOCAL_ACTUAL_CANDIDATE_QUALIFICATION_SESSION",
             ["commit"] = Required("CA_V8_COMMIT"),
-            ["preparationCommit"] = AcceptedCandidatePreparationCommit,
-            ["coverageCommit"] = AcceptedActualCoverageCommit,
+            ["preparationCommit"] = preparationCommit,
+            ["coverageCommit"] = coverageCommit,
             ["scenario"] = scenario,
             ["readinessOnly"] = !live,
             ["stage"] = "Readback",
@@ -119,9 +123,15 @@ public sealed partial class VerificationScopeTests
             await SaveAsync();
             using var originalDocument = JsonDocument.Parse(await File.ReadAllBytesAsync(original, token));
             var header = originalDocument.RootElement;
-            Assert.Equal(AcceptedCandidatePreparationCommit, header.GetProperty("commit").GetString());
+            Assert.Equal(preparationCommit, header.GetProperty("commit").GetString());
             Assert.Equal("OWNER_LOCAL_ACTUAL_SOURCE_PREPARATION_NO_EXECUTION", header.GetProperty("classification").GetString());
             Assert.Equal(CandidatePreparationVersion, header.GetProperty("version").GetString());
+            if (replacement)
+            {
+                Assert.Equal(ReplacementCohort, header.GetProperty("cohort").GetString());
+                Assert.True(header.GetProperty("sourceBuildPreflightPassed").GetBoolean());
+                Assert.True(header.GetProperty("originalEvidenceReadbackPassed").GetBoolean());
+            }
             Assert.True(header.GetProperty("passed").GetBoolean());
             Assert.Equal("Complete", header.GetProperty("stage").GetString());
             Assert.True(header.GetProperty("restartReadbackPassed").GetBoolean());
@@ -148,7 +158,7 @@ public sealed partial class VerificationScopeTests
                 Assert.Equal(summary.ReviewFileSha256, Sha256Hex.Of(bytes).Value);
                 var package = JsonSerializer.Deserialize<ActualCandidateReviewPackage>(bytes, CandidatePreparationJson)!;
                 Assert.Equal(summary.PackageSha256, package.PackageSha256);
-                Assert.Equal(AcceptedCandidatePreparationCommit, package.Commit);
+                Assert.Equal(preparationCommit, package.Commit);
                 Assert.Equal(CandidatePreparationVersion, package.Version);
                 Assert.Equal(summary.Scenario, package.Scenario);
                 Assert.Equal(summary.ProjectId, package.ProjectId);
@@ -161,6 +171,11 @@ public sealed partial class VerificationScopeTests
                 Assert.Equal(defaults.Coder, package.Model);
                 Assert.Equal(defaults.Qa, package.QaModel);
                 Assert.Equal(Path.GetFullPath(Required("CA_V8_REPO")), package.BinderPins.RepositoryRoot);
+                if (replacement)
+                {
+                    await RequireSourcePreflightAsync(package, file, token);
+                }
+
                 packages.Add(package);
             }
 
@@ -183,6 +198,13 @@ public sealed partial class VerificationScopeTests
                 // No inference of any kind is admitted in the owner session.
                 services.AddSingleton<IChatClientFactory>(provider =>
                     new QualificationNoInferenceFactory());
+            }
+
+            if (replacement)
+            {
+                await RequireReplacementHistoryAsync(workspace, preparationCommit, scenario == "negative-history-persistence", token);
+                facts["cohort"] = ReplacementCohort;
+                facts["originalEvidenceReadbackPassed"] = true;
             }
 
             using var local = TestHost.Open(hostDirectory, retainDataDirectory: true, qualificationServices: Register);
@@ -224,8 +246,13 @@ public sealed partial class VerificationScopeTests
 
             using var coverageDoc = JsonDocument.Parse(await File.ReadAllBytesAsync(coverageFile, token));
             var coverage = coverageDoc.RootElement;
-            Assert.Equal(AcceptedActualCoverageCommit, coverage.GetProperty("commit").GetString());
-            Assert.Equal(AcceptedCandidatePreparationCommit, coverage.GetProperty("preparationCommit").GetString());
+            Assert.Equal(coverageCommit, coverage.GetProperty("commit").GetString());
+            if (replacement)
+            {
+                Assert.Equal(ReplacementCohort, coverage.GetProperty("cohort").GetString());
+                Assert.True(coverage.GetProperty("originalEvidenceReadbackPassed").GetBoolean());
+            }
+            Assert.Equal(preparationCommit, coverage.GetProperty("preparationCommit").GetString());
             Assert.Equal("OWNER_LOCAL_ACTUAL_CANDIDATE_COVERAGE_NO_EXECUTION", coverage.GetProperty("classification").GetString());
             Assert.Equal("Complete", coverage.GetProperty("stage").GetString());
             Assert.True(coverage.GetProperty("passed").GetBoolean());
@@ -423,14 +450,14 @@ public sealed partial class VerificationScopeTests
                     else
                     {
                         Assert.All(verified, v => Assert.True(v.Available, "An exact candidate identity has already been used."));
-                        Assert.Empty(await db.NativeEvaluationReviews.ToListAsync(token));
-                        Assert.Empty(await db.NativeExecutionProposals.ToListAsync(token));
-                        Assert.Empty(await db.NativePilotAdmissions.ToListAsync(token));
+                        Assert.Equal(replacement ? 3 : 0, await db.NativeEvaluationReviews.CountAsync(token));
+                        Assert.Equal(replacement ? 3 : 0, await db.NativeExecutionProposals.CountAsync(token));
+                        Assert.Equal(replacement ? 3 : 0, await db.NativePilotAdmissions.CountAsync(token));
                     }
 
-                    Assert.Empty(await db.NativeDispatchObligations.ToListAsync(token));
-                    Assert.Empty(await db.NativeCleanupReceipts.ToListAsync(token));
-                    Assert.False(await db.ActivityEvents.AnyAsync(e => e.ReferenceType == "NativeQualificationExecution", token));
+                    Assert.Equal(replacement ? 2 : 0, await db.NativeDispatchObligations.CountAsync(token));
+                    Assert.Equal(replacement ? 1 : 0, await db.NativeCleanupReceipts.CountAsync(token));
+                    Assert.Equal(replacement ? 2 : 0, await db.ActivityEvents.CountAsync(e => e.ReferenceType == "NativeQualificationExecution", token));
                 }
 
                 if (recovery)
@@ -460,6 +487,11 @@ public sealed partial class VerificationScopeTests
             Assert.Equal("Complete", ready.GetProperty("stage").GetString());
             Assert.True(ready.GetProperty("passed").GetBoolean());
             Assert.True(ready.GetProperty("readinessOnly").GetBoolean());
+            if (replacement)
+            {
+                Assert.Equal(ReplacementCohort, ready.GetProperty("cohort").GetString());
+                Assert.True(ready.GetProperty("originalEvidenceReadbackPassed").GetBoolean());
+            }
             Assert.True(ready.GetProperty("ownerPipeProbePassed").GetBoolean());
             Assert.False(ready.GetProperty("executionPlanPrepared").GetBoolean());
             Assert.False(ready.GetProperty("actualConsentSupplied").GetBoolean());

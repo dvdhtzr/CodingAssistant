@@ -39,7 +39,9 @@ public sealed partial class VerificationScopeTests
             ? value : throw new InvalidOperationException("Missing qualification input: " + key);
         var original = Path.GetFullPath(Required("CA_V8_PREPARATION_REPORT"));
         var workspace = Path.Combine(Path.GetDirectoryName(original)!, "private-candidates");
-        var hostDirectory = Path.Combine(workspace, "host");
+        var replacement = IsReplacementCohort;
+        var preparationCommit = replacement ? Required("CA_V8_COMMIT") : AcceptedCandidatePreparationCommit;
+        var hostDirectory = CohortHostDirectory(workspace, replacement);
         Assert.True(Directory.Exists(workspace) && Directory.Exists(hostDirectory));
         PrivateDataDirectory.Ensure(workspace);
         PrivateDataDirectory.Ensure(hostDirectory);
@@ -72,7 +74,7 @@ public sealed partial class VerificationScopeTests
             ["passed"] = false,
             ["classification"] = "OWNER_LOCAL_ACTUAL_CANDIDATE_COVERAGE_NO_EXECUTION",
             ["commit"] = Required("CA_V8_COMMIT"),
-            ["preparationCommit"] = AcceptedCandidatePreparationCommit,
+            ["preparationCommit"] = preparationCommit,
             ["stage"] = "Readback",
             ["candidates"] = results,
             ["generatedSourceExecuted"] = false,
@@ -96,9 +98,15 @@ public sealed partial class VerificationScopeTests
             await SaveAsync();
             using var originalDocument = JsonDocument.Parse(await File.ReadAllBytesAsync(original, token));
             var header = originalDocument.RootElement;
-            Assert.Equal(AcceptedCandidatePreparationCommit, header.GetProperty("commit").GetString());
+            Assert.Equal(preparationCommit, header.GetProperty("commit").GetString());
             Assert.Equal("OWNER_LOCAL_ACTUAL_SOURCE_PREPARATION_NO_EXECUTION", header.GetProperty("classification").GetString());
             Assert.Equal(CandidatePreparationVersion, header.GetProperty("version").GetString());
+            if (replacement)
+            {
+                Assert.Equal(ReplacementCohort, header.GetProperty("cohort").GetString());
+                Assert.True(header.GetProperty("sourceBuildPreflightPassed").GetBoolean());
+                Assert.True(header.GetProperty("originalEvidenceReadbackPassed").GetBoolean());
+            }
             Assert.True(header.GetProperty("passed").GetBoolean());
             Assert.Equal("Complete", header.GetProperty("stage").GetString());
             Assert.True(header.GetProperty("restartReadbackPassed").GetBoolean());
@@ -125,7 +133,7 @@ public sealed partial class VerificationScopeTests
                 Assert.Equal(summary.ReviewFileSha256, Sha256Hex.Of(bytes).Value);
                 var package = JsonSerializer.Deserialize<ActualCandidateReviewPackage>(bytes, CandidatePreparationJson)!;
                 Assert.Equal(summary.PackageSha256, package.PackageSha256);
-                Assert.Equal(AcceptedCandidatePreparationCommit, package.Commit);
+                Assert.Equal(preparationCommit, package.Commit);
                 Assert.Equal(CandidatePreparationVersion, package.Version);
                 Assert.Equal(summary.Scenario, package.Scenario);
                 Assert.Equal(summary.ProjectId, package.ProjectId);
@@ -139,6 +147,11 @@ public sealed partial class VerificationScopeTests
                 Assert.Equal(defaults.Qa, package.QaModel);
                 Assert.Equal(Path.GetFullPath(Required("CA_V8_REPO")), package.BinderPins.RepositoryRoot);
                 Assert.Contains(package.Mapping.Confirmation, mappingConfirmations);
+                if (replacement)
+                {
+                    await RequireSourcePreflightAsync(package, file, token);
+                }
+
                 packages.Add(package);
             }
 
@@ -163,15 +176,23 @@ public sealed partial class VerificationScopeTests
                     new ActualQaFactory(provider.GetRequiredService<ILoggerFactory>(), defaults.Qa));
             }
 
+            if (replacement)
+            {
+                await RequireReplacementHistoryAsync(workspace, preparationCommit, false, token);
+                facts["cohort"] = ReplacementCohort;
+                facts["originalEvidenceReadbackPassed"] = true;
+            }
+
             using var local = TestHost.Open(hostDirectory, retainDataDirectory: true, qualificationServices: Register);
             var services = local.Services;
             var contexts = services.GetRequiredService<IDbContextFactory<AppDbContext>>();
             async Task RequireNoDispatchAsync()
             {
                 await using var db = await contexts.CreateDbContextAsync(token);
-                Assert.Empty(await db.NativePilotAdmissions.ToListAsync(token));
-                Assert.Empty(await db.NativeDispatchObligations.ToListAsync(token));
-                Assert.Empty(await db.NativeCleanupReceipts.ToListAsync(token));
+                Assert.Equal(replacement ? 3 : 0, await db.NativePilotAdmissions.CountAsync(token));
+                Assert.Equal(replacement ? 2 : 0, await db.NativeDispatchObligations.CountAsync(token));
+                Assert.Equal(replacement ? 1 : 0, await db.NativeCleanupReceipts.CountAsync(token));
+                Assert.False(await db.NativePilotAttempts.AnyAsync(a => a.CleanupPending, token));
             }
 
             await RequireNoDispatchAsync();
