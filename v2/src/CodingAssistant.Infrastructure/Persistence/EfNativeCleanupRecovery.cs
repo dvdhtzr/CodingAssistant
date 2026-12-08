@@ -48,7 +48,8 @@ public sealed partial class EfNativeEvaluationLedger
 
         var attempt = await context.NativePilotAttempts.AsNoTracking().SingleOrDefaultAsync(a => a.AttemptId == attemptId, cancellation);
         var receipt = await context.NativeCleanupReceipts.AsNoTracking().SingleOrDefaultAsync(r => r.AttemptId == attemptId, cancellation);
-        if (attempt is null || attempt.Historical || (receipt is null && !attempt.CleanupPending) ||
+        if (await context.NativeMissingJournalDispositions.AnyAsync(r => r.AttemptId == attemptId, cancellation) ||
+            attempt is null || attempt.Historical || (receipt is null && !attempt.CleanupPending) ||
             (receipt is not null && (!allowConfirmed || attempt.CleanupPending)))
         {
             throw new DomainException(ErrorCode.PilotNativeRecoveryIdentityInvalid);

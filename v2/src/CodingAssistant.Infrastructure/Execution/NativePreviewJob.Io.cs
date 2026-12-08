@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using CodingAssistant.Domain;
+using CodingAssistant.Domain.Execution;
 using CodingAssistant.Infrastructure.Persistence;
 using Microsoft.Win32.SafeHandles;
 
@@ -91,6 +92,27 @@ internal sealed partial class NativePreviewJob
         RequireRecoveryAbsent(request);
         cancellation.ThrowIfCancellationRequested();
         return request.Validate(raw);
+    }
+
+    internal static async Task<string> ObserveMissingJournalAsync(NativeDispatchObligation obligation,
+        NativeMissingJournalPins pins, CancellationToken cancellation)
+    {
+        var request = NativeCleanupObservationRequest.Create(obligation);
+        NativeCleanupObservationCoordinator.RequirePrivateJournalRoot();
+        RequireDispatchAbsent(request);
+        RequireRecoveryAbsent(request);
+        pins.VerifyFiles();
+        var observer = pins.Observer;
+        var inherited = new ProcessStartInfo(observer.NodeExecutable).Environment;
+        var environment = PilotPreviewEnvironment.BuildCleanup(inherited, observer.NodeSha256, observer.DockerExecutable,
+            observer.DockerSha256, Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+        var raw = await RunAsync(new HostInvocation(observer.NodeExecutable, pins.Script, NativeMissingJournalRequest.Payload(obligation),
+            environment, pins.VerifyFiles, NativeCleanupObservationRequest.ByteLimit, TimeSpan.FromSeconds(90)), cancellation);
+        RequireDispatchAbsent(request);
+        RequireRecoveryAbsent(request);
+        NativeCleanupObservationCoordinator.RequirePrivateJournalRoot();
+        NativeMissingJournalRequest.Validate(obligation, raw);
+        return raw;
     }
 
     // The active bridge is cleanup-only and cannot supply a receipt. A durable terminal

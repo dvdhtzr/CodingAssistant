@@ -1,6 +1,6 @@
 # V8 — Post-authorization missing-journal recovery (proposed)
 
-Status: Proposed; explicit owner approval required before implementation that can discharge a fence or permit a new attempt.
+Status: Approved by the owner on 2026-12-07 for implementation and regression qualification. This is not live disposition or execution consent.
 
 The positive successor was authorized at 03916a05bae91b8486f02b3c4fa121abb730f298, then failed with PILOT_TRANSPORT_RESPONSE_INVALID before a result was recorded. Owner reports no active journal, exact archive or labeled containers. The full disposable transport probe subsequently passed at df6248686077661b446e56f0ea5bcfd6dfddb579. These facts do not establish that the old attempt never ran. The existing cleanup receipt requires an exact archived journal and actual container identity. The previous pre-launch successor ADR explicitly excludes any authorization or dispatch obligation. Neither can be reused for this incident.
 
