@@ -32,7 +32,9 @@ public sealed class SoftwareRepairAgent(AgentPipeline pipeline) : ISoftwareRepai
             (error, _) => Task.FromResult<string?>(SoftwareEngineerContracts.Correction(SoftwareEngineerContracts.TransportReason(error))));
         return pipeline.RunAsync(contract, new AgentCall(request.ProjectId, AgentRole.SoftwareEngineer,
             AgentPurpose.SoftwareEngineer, request.Model, request.ReferenceId,
-            SourceFingerprints.OfAny(request.ExistingFiles), Policy, Messages(request))
+            SourceFingerprints.OfAny(request.ExistingFiles), Policy + (request.Architecture.StaticWeb
+                ? "\nPreserve all prior required behavior. Every replacement must contain the complete actual implementation; no omitted logic or placeholder comments. When repairing multiple files, keep their interfaces consistent."
+                : ""), Messages(request))
         {
             RequireCurrentAsync = request.RequireCurrentAsync,
             ExpectedModelDigest = request.ExpectedModelDigest,
@@ -56,6 +58,11 @@ public sealed class SoftwareRepairAgent(AgentPipeline pipeline) : ISoftwareRepai
             // Only the authorized files, each actually changed; the correction never echoes the rejected text.
             return new AgentVerdict<EngineeringResult>.Retry(SoftwareEngineerContracts.Correction(
                 "SCOPE: Replace only the authorized files, each with changed complete content."));
+        }
+
+        if (request.Architecture.StaticWeb && !CompleteSourceGuard.Accepts(result!))
+        {
+            return new AgentVerdict<EngineeringResult>.Retry(SoftwareEngineerContracts.Correction(CompleteSourceGuard.Correction));
         }
 
         return new AgentVerdict<EngineeringResult>.Accept(new EngineeringResult(result!, Sha256Hex.Of(text).Value));

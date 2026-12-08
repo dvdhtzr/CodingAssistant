@@ -115,6 +115,12 @@ public sealed class SoftwareEngineerAgent(AgentPipeline pipeline, IAtlasInspecto
             reason = StaticWebTaskAssetContract.Correction;
         }
 
+        if (reason.Length == 0 && request.Architecture.StaticWeb && StaticWebTaskAssetContract.Enabled(request.Plan.Outline) &&
+            !CompleteSourceGuard.Accepts(result!))
+        {
+            reason = CompleteSourceGuard.Correction;
+        }
+
         accepted = reason.Length == 0 ? new EngineeringResult(result!, Sha256Hex.Of(text).Value) : null;
         return accepted is not null;
     }
@@ -169,7 +175,7 @@ public sealed class SoftwareEngineerAgent(AgentPipeline pipeline, IAtlasInspecto
                         : "Preserve the existing root index.html; update it if "
                             + "needed to connect this assigned task.")
                     + (StaticWebTaskAssetContract.Enabled(plan.Outline)
-                        ? " APPROVED LINKED-APP CONTRACT: Every task must leave root index.html linked to app.js; every new asset must be included as a complete file in the same response. Exact paths and case must match. Return two or three files when necessary, rather than omitting a linked asset. No inline scripts or external assets."
+                        ? " APPROVED LINKED-APP CONTRACT: Every task must leave root index.html linked to app.js; every new asset must be included as a complete file in the same response. Exact paths and case must match. Return two or three files when necessary, rather than omitting a linked asset. No inline scripts or external assets. Preserve every earlier acceptance criterion. Never substitute comments for prior logic; return complete source, including unchanged implementation."
                         : "")
                 : "Follow the exact selected technology runtime profile. "
                     + "Do not silently substitute another language or framework."),

@@ -139,6 +139,31 @@ public sealed class EngineeringRunTests
         Assert.Equal(accepted, StaticWebTaskAssetContract.Accepts([], Changes(("index.html", markup), ("app.js", "let x=1;"))));
     }
 
+    [Theory]
+    [InlineData("// Existing arithmetic logic remains unchanged", false)]
+    [InlineData("// Existing logic for other buttons", false)]
+    [InlineData("// Existing keyboard handling logic remains unchanged", false)]
+    [InlineData("/* Previous implementation omitted */", false)]
+    [InlineData("let result = 2 + 3;", true)]
+    public void Complete_source_guard_detects_explicit_omissions(string script, bool expected)
+    {
+        Assert.Equal(expected, CompleteSourceGuard.Accepts(Changes(("app.js", script))));
+    }
+
+    [Fact]
+    public void Linked_app_task_cannot_replace_saved_implementation_with_placeholder()
+    {
+        var state = EngineeringRunState.Admit(Planned(linkedApp: true), PlanningScenario.Model, Now);
+        state.StartTask("task-1", Now);
+        state.CompleteTask("task-1", Changes(("index.html", "<script src=\"app.js\"></script>"), ("app.js", "let result = 2 + 3;")), Now);
+        state.StartTask("task-2", Now);
+        var before = state.SourceFingerprint();
+        Assert.Equal(ErrorCode.StaticValidationFailed, ErrorOf(() => state.CompleteTask("task-2",
+            Changes(("app.js", "// Existing arithmetic logic remains unchanged")), Now)));
+        Assert.Equal(before, state.SourceFingerprint());
+        Assert.Equal(EngineeringTaskStatus.Running, state.Tasks[1].Status);
+    }
+
     [Fact]
     public void Project_size_limits_are_enforced_before_saving()
     {
