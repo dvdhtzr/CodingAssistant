@@ -139,5 +139,4 @@ public sealed class RepairRecheckHandler(IRepairRecheckStore store, IRepairReche
         RepairRecheckGate.OutOfScope => "NotChecked",
         _ => "NotAddressed",
     };
-
 }

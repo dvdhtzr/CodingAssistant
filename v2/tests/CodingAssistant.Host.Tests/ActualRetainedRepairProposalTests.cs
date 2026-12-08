@@ -42,6 +42,7 @@ public sealed partial class VerificationScopeTests
             return;
         }
 
+        var triagePreview = Environment.GetEnvironmentVariable("CA_V8_RETAINED_REPAIR_TRIAGE_PREVIEW") == "1";
         Assert.True(OperatingSystem.IsWindows());
         var commit = Environment.GetEnvironmentVariable("CA_V8_COMMIT");
         Assert.Matches("^[a-f0-9]{40}$", commit!);
@@ -71,7 +72,7 @@ public sealed partial class VerificationScopeTests
             ["executionEnabled"] = false,
             ["runtimeQualified"] = false,
             ["productAccepted"] = false,
-            ["proposedPaths"] = new[] { "index.html" },
+            ["proposedPaths"] = triagePreview ? new[] { "app.js", "index.html" } : new[] { "index.html" },
         };
         async Task SaveAsync()
         {
@@ -161,6 +162,7 @@ public sealed partial class VerificationScopeTests
                 var review = await lead.LatestAsync(project, token);
                 if (review is null)
                 {
+                    Assert.False(triagePreview, "Retained review must already exist; no new inference in triage preview.");
                     facts["reviewInferenceRequested"] = true;
                     await SaveAsync();
                     review = await lead.StartAsync(project, new StartLeadReviewRequest(RetainedRepairRun, target.SourceFingerprint), token);
@@ -198,7 +200,9 @@ public sealed partial class VerificationScopeTests
                 var proposals = services.GetRequiredService<RepairProposalService>();
                 facts["stage"] = "ExactRepairProposal";
                 await SaveAsync();
-                var proposal = await proposals.ProposeAsync(project, new CreateRepairProposalRequest(null, review.Id), token);
+                var proposal = triagePreview
+                    ? await proposals.GetAsync(project, RetainedProposalId, token)
+                    : await proposals.ProposeAsync(project, new CreateRepairProposalRequest(null, review.Id), token);
                 Assert.True(proposal.Current);
                 Assert.Equal(review.Id, proposal.Snapshot.ReviewId);
                 Assert.Equal(RetainedRepairRun, proposal.Snapshot.RunId);
@@ -215,6 +219,13 @@ public sealed partial class VerificationScopeTests
                 facts["matchingStaticFindingReferences"] = matching;
                 facts["ownerTriageRequired"] = true;
                 facts["exactRepairAuthorizationRequired"] = true;
+                if (triagePreview)
+                {
+                    var preview = PreviewRetainedTriage(proposal, target, commit!, defaults.Coder, digest!, defaults.Reviewer, reviewerDigest!);
+                    facts["triagePreview"] = preview;
+                    facts["reviewInferenceRequested"] = false;
+                }
+
                 await SaveAsync();
 
                 facts["stage"] = "PostReviewReadback";
@@ -236,7 +247,7 @@ public sealed partial class VerificationScopeTests
             Assert.Equal(qaDigest, await catalog.DigestAsync(defaults.Qa, token));
             Assert.Equal(reviewerDigest, await catalog.DigestAsync(defaults.Reviewer, token));
             Assert.Equal(server, await catalog.ReadAsync(token));
-            facts["stage"] = "AwaitingOwnerTriageAndRepairAuthorization";
+            facts["stage"] = triagePreview ? "AwaitingExactTwoFileAuthorization" : "AwaitingOwnerTriageAndRepairAuthorization";
             facts["passed"] = true;
         }
         catch (Exception error)
