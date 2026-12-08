@@ -190,7 +190,8 @@ public sealed partial class VerificationScopeTests
 
         NativeCleanupObservationCoordinator.RequirePrivateJournalRoot();
         var journal = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodingAssistant", "pilot-attempts");
-        Assert.False(Directory.EnumerateFileSystemEntries(journal).Any(p => string.Equals(Path.GetFileName(p), "active", StringComparison.OrdinalIgnoreCase)));
+        Assert.DoesNotContain(Directory.EnumerateFileSystemEntries(journal),
+            p => string.Equals(Path.GetFileName(p), "active", StringComparison.OrdinalIgnoreCase));
         foreach (var receipt in archived)
         {
             Assert.True(Directory.Exists(Path.Combine(journal, "attempt-" + receipt.AttemptId)));
