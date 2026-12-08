@@ -86,7 +86,15 @@ async function dispatchOwnerEnvelope(envelope){
     typeof envelope.request!=='string'||Buffer.byteLength(envelope.request)>=3*1024*1024||
     sha(envelope.request)!==envelope.requestSha256||typeof envelope.descriptor!=='string'||
     Buffer.byteLength(envelope.descriptor)>16000)fail('QUALIFICATION_OWNER_ENVELOPE_INVALID');
-  const request=JSON.parse(envelope.request),reserved=JSON.parse(envelope.descriptor);
+  const {transport,policy,root,engineId,docker,env}=prepareOwnerTransport(envelope.request,envelope.descriptor);
+  const result=await executeTransport({transport,policy,root,engineId,docker,
+    attach:(id,source,token)=>pinnedAttach(id,source,env,token)});
+  return {executionPlanSha256:envelope.executionPlanSha256,claimReceiptSha256:envelope.claimReceiptSha256,result};
+}
+
+// Identical read-only reconstruction for probe and dispatch; no lifecycle call here.
+function prepareOwnerTransport(requestJson,descriptorJson){
+  const request=JSON.parse(requestJson),reserved=JSON.parse(descriptorJson);
   if(!exact(request,['operation','trustedReceiptName','receiptNames','currentScope','criteria','reviewedContract','archiveBase64','selection'])||
     request.operation!=='prepare-candidate-transport'||typeof request.trustedReceiptName!=='string'||
     !receiptName.test(request.trustedReceiptName)||
@@ -110,13 +118,22 @@ async function dispatchOwnerEnvelope(envelope){
   const transport=prepareReviewedCandidateTransport(inputs,
     {working,negatives,interruptions,boundary,build,dispatch,pinnedInterruptions,imageMetadata,engineId,root},request.selection,pins);
   const bundle=buildQualifiedCandidateBundle(),policy=preparePilotPolicy(imageMetadata,bundle.adapterSha256,bundle.evaluatorSha256);
-  if(!equal(transport.descriptor,reserved)||JSON.stringify(transport.descriptor)!==envelope.descriptor||
+  if(!equal(transport.descriptor,reserved)||JSON.stringify(transport.descriptor)!==descriptorJson||
     engineId!==reserved.engineId||policy.policySha256!==reserved.policySha256||
     host.engine()!==engineId||host.list('label='+label)!==''||readPilotAttempt(root)!==null)
     fail('CANDIDATE_DISPATCH_BINDING_CHANGED');
-  const result=await executeTransport({transport,policy,root,engineId,docker,
-    attach:(id,source,token)=>pinnedAttach(id,source,env,token)});
-  return {executionPlanSha256:envelope.executionPlanSha256,claimReceiptSha256:envelope.claimReceiptSha256,result};
+  return {transport,policy,root,engineId,docker,env};
+}
+
+function probeOwnerTransport(envelope){
+  if(!exact(envelope,['operation','requestSha256','request','descriptor'])||
+    envelope.operation!=='probe-qualification-transport'||!digest(envelope.requestSha256)||
+    typeof envelope.request!=='string'||Buffer.byteLength(envelope.request)>=3*1024*1024||
+    sha(envelope.request)!==envelope.requestSha256||typeof envelope.descriptor!=='string'||
+    Buffer.byteLength(envelope.descriptor)>16000)fail('QUALIFICATION_OWNER_ENVELOPE_INVALID');
+  prepareOwnerTransport(envelope.request,envelope.descriptor);
+  return {status:'QUALIFICATION_TRANSPORT_PROBED',requestSha256:envelope.requestSha256,
+    descriptorSha256:sha(envelope.descriptor),executionEnabled:false};
 }
 
 // BEGIN FROZEN LIFECYCLE COPY
@@ -287,6 +304,10 @@ async function main(args){
     const envelope=await receiveOwnerEnvelope(readConnection());
     if(exact(envelope,['operation','challenge'])&&envelope.operation==='probe-qualification-owner'&&digest(envelope.challenge)){
       console.log(JSON.stringify({status:'QUALIFICATION_OWNER_HANDOFF_PROBED',challenge:envelope.challenge,executionEnabled:false}));
+      return 0;
+    }
+    if(envelope?.operation==='probe-qualification-transport'){
+      console.log(JSON.stringify(probeOwnerTransport(envelope)));
       return 0;
     }
     const observed=await dispatchOwnerEnvelope(envelope);

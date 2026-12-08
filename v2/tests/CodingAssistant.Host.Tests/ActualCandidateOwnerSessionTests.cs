@@ -550,6 +550,13 @@ public sealed partial class VerificationScopeTests
             if (error is DomainException domain)
             {
                 facts["failureCode"] = domain.Error.Code;
+                foreach (var key in new[] { "TransportExitCode", "TransportStdoutBytes", "TransportStderrBytes", "TransportBlockedReason" })
+                {
+                    if (domain.Data[key] is { } detail)
+                    {
+                        facts[key] = detail;
+                    }
+                }
             }
 
             throw;

@@ -45,7 +45,17 @@ internal static class PilotPreviewIo
     {
         if (exitCode != 0 || stderr.Length != 0 || stdout.Length is < 2 or > PilotTransportRequest.ResponseByteLimit)
         {
-            throw new DomainException(ErrorCode.PilotTransportResponseInvalid);
+            var error = new DomainException(ErrorCode.PilotTransportResponseInvalid);
+            error.Data["TransportExitCode"] = exitCode;
+            error.Data["TransportStdoutBytes"] = stdout.Length;
+            error.Data["TransportStderrBytes"] = stderr.Length;
+            var reason = BlockedReason(exitCode, stdout, stderr);
+            if (reason is not null)
+            {
+                error.Data["TransportBlockedReason"] = reason;
+            }
+
+            throw error;
         }
 
         try
@@ -61,6 +71,41 @@ internal static class PilotPreviewIo
         catch (Exception exception) when (exception is JsonException or DecoderFallbackException)
         {
             throw new DomainException(ErrorCode.PilotTransportResponseInvalid);
+        }
+    }
+
+    // Diagnostic only: a rejected response stays rejected. Never expose arbitrary stdout,
+    // stderr, candidate text, paths or exception messages in activity or reports.
+    private static string? BlockedReason(int exitCode, byte[] stdout, byte[] stderr)
+    {
+        if (exitCode != 2 || stderr.Length != 0 || stdout.Length is < 2 or > PilotTransportRequest.ResponseByteLimit)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(Utf8.GetString(stdout), new JsonDocumentOptions { MaxDepth = 2 });
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || root.EnumerateObject().Count() != 5 ||
+                !root.TryGetProperty("status", out var status) || status.ValueKind != JsonValueKind.String ||
+                status.GetString() != "BLOCKED" ||
+                !root.TryGetProperty("reason", out var value) || value.ValueKind != JsonValueKind.String ||
+                !new[] { "executionEnabled", "runtimeQualified", "generatedArtifactVerified" }.All(key =>
+                    root.TryGetProperty(key, out var flag) && flag.ValueKind == JsonValueKind.False))
+            {
+                return null;
+            }
+
+            var reason = value.GetString();
+            return reason is { Length: >= 3 and <= 90 } &&
+                reason.All(c => c is >= 'A' and <= 'Z' or '_') &&
+                new[] { "QUALIFICATION_", "CANDIDATE_", "PILOT_", "EVALUATION_" }.Any(prefix =>
+                    reason.StartsWith(prefix, StringComparison.Ordinal)) ? reason : null;
+        }
+        catch (Exception exception) when (exception is JsonException or DecoderFallbackException)
+        {
+            return null;
         }
     }
 

@@ -275,6 +275,7 @@ internal sealed class NativeEvaluationPlanningSession : IDisposable
             receiptNames, cleanupPins, launchBridgeSha256, cancellation);
         var preflight = await _ledger.ReadQualificationPlanAsync(_lease, _project, proposalId, admissionId,
             expectedOutcome, pins.Preflight, pilot, cancellation);
+        await NativePreviewJob.ProbeQualificationTransportAsync(_ledger, _lease, pins, pilot, cancellation);
         return new NativeQualificationExecutionPlan(preflight, pins.BindingSha256, pilot.Request.PayloadSha256);
     }
 

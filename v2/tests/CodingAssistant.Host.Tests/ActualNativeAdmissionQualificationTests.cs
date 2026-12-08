@@ -206,6 +206,7 @@ public sealed partial class VerificationScopeTests
                 var executable = await session.PrepareExecutionQualificationPlanAsync(proposal.Id, admission.Id, attempt,
                     qualificationPlan.ExpectedOutcome, inspectorHash, bridgeHash, receipts, qualificationCleanupPins,
                     launchHash, Token);
+                facts["fullTransportProbePassed"] = true;
                 Assert.Equal(qualificationPlan, executable.Preflight);
                 Assert.True(Sha256Hex.IsValid(executable.ExecutionPlanSha256));
                 Assert.True(Sha256Hex.IsValid(executable.LaunchBindingSha256));
@@ -355,6 +356,13 @@ public sealed partial class VerificationScopeTests
             if (error is DomainException domain)
             {
                 facts["failureCode"] = domain.Error.Code;
+                foreach (var key in new[] { "TransportExitCode", "TransportStdoutBytes", "TransportStderrBytes", "TransportBlockedReason" })
+                {
+                    if (domain.Data[key] is { } detail)
+                    {
+                        facts[key] = detail;
+                    }
+                }
                 if (domain.Data["QualificationOwnershipPredicate"] is string predicate)
                 {
                     facts["ownershipPredicate"] = predicate;

@@ -84,6 +84,33 @@ public sealed class PilotPreviewOwnershipTests
     }
 
     [Fact]
+    public void Preview_retains_only_closed_bounded_failure_diagnostics()
+    {
+        const string blocked = """{"status":"BLOCKED","reason":"PILOT_DISPATCH_PIN_CHANGED","executionEnabled":false,"runtimeQualified":false,"generatedArtifactVerified":false}""";
+        var bytes = Encoding.UTF8.GetBytes(blocked);
+        var rejected = Assert.Throws<DomainException>(() => PilotPreviewIo.Decode(2, bytes, []));
+        Assert.Equal(ErrorCode.PilotTransportResponseInvalid, rejected.Error);
+        Assert.Equal(2, rejected.Data["TransportExitCode"]);
+        Assert.Equal(bytes.Length, rejected.Data["TransportStdoutBytes"]);
+        Assert.Equal(0, rejected.Data["TransportStderrBytes"]);
+        Assert.Equal("PILOT_DISPATCH_PIN_CHANGED", rejected.Data["TransportBlockedReason"]);
+
+        foreach (var invalid in new[]
+        {
+            blocked.Replace("PILOT_DISPATCH_PIN_CHANGED", "C:/private/candidate.txt", StringComparison.Ordinal),
+            blocked.Replace("false", "true", StringComparison.Ordinal),
+            blocked.Replace("\"status\"", "\"unknown\"", StringComparison.Ordinal),
+        })
+        {
+            var error = Assert.Throws<DomainException>(() => PilotPreviewIo.Decode(2, Encoding.UTF8.GetBytes(invalid), []));
+            Assert.Null(error.Data["TransportBlockedReason"]);
+        }
+
+        Assert.Null(Assert.Throws<DomainException>(() => PilotPreviewIo.Decode(2, bytes, [1]))
+            .Data["TransportBlockedReason"]);
+    }
+
+    [Fact]
     public void Preview_rejects_invalid_utf8_or_nonobject_and_preserves_exact_json()
     {
         Assert.Throws<DomainException>(() => PilotPreviewIo.Decode(0, [0xff], []));
