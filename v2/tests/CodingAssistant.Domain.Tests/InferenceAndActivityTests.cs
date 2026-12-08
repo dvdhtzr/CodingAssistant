@@ -90,7 +90,8 @@ public sealed class ActivityCatalogTests
     [Fact]
     public void Catalog_carries_the_v1_kinds_and_the_job_kinds()
     {
-        Assert.Equal(103, ActivityCatalog.All.Count);
+        Assert.Equal(104, ActivityCatalog.All.Count);
+        Assert.Equal(ActivityCategory.Engineering, ActivityCatalog.CategoryOf("BoundedSourceDiagnosticRecorded"));
         Assert.Equal(ActivityCategory.System, ActivityCatalog.CategoryOf("ObservatoryRecordingPolicyChanged"));
         Assert.Equal(ActivityCategory.System, ActivityCatalog.CategoryOf("ObservatoryProtectedReadAdmitted"));
         Assert.Equal(ActivityCategory.Diagnostics, ActivityCatalog.CategoryOf("ObservatoryInvocationObserved"));
