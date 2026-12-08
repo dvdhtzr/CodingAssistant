@@ -3,6 +3,7 @@ using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Review;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Engineering;
+using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Review;
 using Microsoft.EntityFrameworkCore;
@@ -140,7 +141,8 @@ internal sealed class EfEngineeringVerificationReader(IDbContextFactory<AppDbCon
                     }
                     if (binding?.StagedProtocol is not null)
                     {
-                        if (binding.Digest() != job.BindingSha256 || binding.StagedProtocol != StagedRepairProtocol.Version ||
+                        if (job.State != JobState.Succeeded || job.Attempt != 1 || job.MaxAttempts != 1 ||
+                            binding.Digest() != job.BindingSha256 || binding.StagedProtocol != StagedRepairProtocol.Version ||
                             binding.DelegatedOrigin is not null || binding.ProjectId != projectId.Value || binding.ChildRunId != id ||
                             binding.ParentRunId != inherited.ParentRunId || binding.ParentSourceSha256 != expected ||
                             binding.PlanSha256 != run.PlanSha256 || binding.SpecificationSha256 != run.SpecificationSha256 ||

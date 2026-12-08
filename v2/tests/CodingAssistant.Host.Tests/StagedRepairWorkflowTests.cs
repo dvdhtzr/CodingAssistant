@@ -1,8 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Application.Review;
+using CodingAssistant.Domain;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
@@ -33,10 +35,14 @@ public sealed partial class VerificationScopeTests
         """;
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Staged_repair_keeps_first_stage_private_and_commits_all_or_none(bool succeeds)
+    [InlineData("success")]
+    [InlineData("reject")]
+    [InlineData("rollback")]
+    [InlineData("cancel")]
+    [InlineData("restart")]
+    public async Task Staged_repair_keeps_first_stage_private_and_commits_all_or_none(string control)
     {
+        var succeeds = control == "success";
         var (project, run, _) = await SeedAsync(
             html: "<!doctype html><html><body><h1>Notes</h1><script src=\"app.js\"></script></body></html>",
             extraFiles: [new EngineeringFileChange("app.js", "Script logic", "let old = 1;")]);
@@ -74,8 +80,8 @@ public sealed partial class VerificationScopeTests
         var gate = new ScriptedChat.ReplyGate();
         var calls = host.Chat.EngineerCalls;
         host.Chat.EngineerScript.Enqueue((StagedHtmlReply, null));
-        host.Chat.EngineerScript.Enqueue((succeeds ? StagedJsReply : "invalid", gate));
-        if (!succeeds)
+        host.Chat.EngineerScript.Enqueue((control == "reject" ? "invalid" : StagedJsReply, gate));
+        if (control == "reject")
         {
             host.Chat.EngineerScript.Enqueue(("invalid", null));
             host.Chat.EngineerScript.Enqueue(("invalid", null));
@@ -84,6 +90,7 @@ public sealed partial class VerificationScopeTests
         var contexts = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
         string child;
         string cycle;
+        var triggerInstalled = false;
         try
         {
             var admitted = await AdmitRepairAsync(project, client, request);
@@ -100,16 +107,55 @@ public sealed partial class VerificationScopeTests
                 Assert.False(await db.EngineeringSourceProvenance.AnyAsync(proof => proof.RunId == child, Token));
             }
 
+            var runner = host.Services.GetRequiredService<JobRunner>();
+            if (control == "rollback")
+            {
+                await using var db = await contexts.CreateDbContextAsync(Token);
+                // Inject a storage failure on the second write receipt, after source and first receipt
+                // have been sent to SQLite but before the transaction commits.
+                await db.Database.ExecuteSqlRawAsync("""
+                    CREATE TRIGGER staged_test_abort_second_write BEFORE INSERT ON engineering_source_writes
+                    WHEN (SELECT COUNT(*) FROM engineering_source_writes WHERE run_id = NEW.run_id) = 1
+                    BEGIN SELECT RAISE(ABORT, 'scripted second receipt failure'); END;
+                    """, Token);
+                triggerInstalled = true;
+            }
+            else if (control == "cancel")
+            {
+                (await client.PostAsync(RepairUrl(project) + "/" + cycle + "/cancel", null, Token)).EnsureSuccessStatusCode();
+            }
+            else if (control == "restart")
+            {
+                await runner.RecoverAsync(Token);
+                await host.Services.GetRequiredService<EngineeringService>().RecoverAsync(Token);
+                await Assert.ThrowsAsync<DomainException>(() => runner.ResumeAsync(JobId.Parse(cycle), Token));
+            }
+
             gate.Release.TrySetResult();
-            var job = await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycle), Token)
-                .WaitAsync(TimeSpan.FromSeconds(20), Token);
-            Assert.Equal(succeeds ? JobState.Succeeded : JobState.Failed, job.State);
-            Assert.Equal(succeeds ? 2 : 4, host.Chat.EngineerCalls - calls);
+            var job = await runner.WaitAsync(JobId.Parse(cycle), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+            Assert.Equal(control switch
+            {
+                "success" => JobState.Succeeded,
+                "cancel" => JobState.Cancelled,
+                "restart" => JobState.Interrupted,
+                _ => JobState.Failed,
+            }, job.State);
+            if (control == "restart")
+            {
+                await WaitForCycleStoppedAsync(client, project, cycle);
+            }
+
+            Assert.Equal(control == "reject" ? 4 : 2, host.Chat.EngineerCalls - calls);
         }
         finally
         {
             gate.Release.TrySetResult();
             host.Chat.EngineerScript.Clear();
+            if (triggerInstalled)
+            {
+                await using var db = await contexts.CreateDbContextAsync(Token);
+                await db.Database.ExecuteSqlRawAsync("DROP TRIGGER staged_test_abort_second_write;", Token);
+            }
         }
 
         var final = await ReadSourceAsync(project, child);
@@ -121,6 +167,7 @@ public sealed partial class VerificationScopeTests
         var proofs = await check.EngineeringSourceProvenance.AsNoTracking().Where(proof => proof.RunId == child).ToListAsync(Token);
         Assert.Equal(succeeds ? 2 : 0, writes.Count);
         Assert.Equal(succeeds ? 2 : 0, proofs.Count);
+        Assert.Equal(succeeds ? 1 : 0, await check.AtlasLedger.CountAsync(entry => entry.RunId == child, Token));
         if (!succeeds)
         {
             Assert.Equal(parent.State.SourceFingerprint(), final.State.SourceFingerprint());

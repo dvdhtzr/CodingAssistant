@@ -142,3 +142,6 @@ The current initial-generation agent prefers one focused complete file per task.
 ## Next gate
 
 Record exact missing references and inventory of all three retained generations. Validate the new source-only contract independently before any new model inference. A fresh generation or scoped repair needs its own planning authority; runtime authorization remains separate. PR #328 remains open.
+
+### V8 staged repair foundation (December 8, 2026)
+Owner authorized bounded staged engineering repair design/implementation, not live repair or production execution. See V8_STAGED_REPAIR_ADR.md (v2/docs). S1–S2 implementation and model-free tests committed: explicit version/triage opt-in, 2–3 file ordered in-memory staging, per-file exact source-bound inference receipts, one atomic save, projection replay lineage, independent recheck integration and no interrupted repair replay. S3 local full regression/EF + exact failed-history readback pending via Test-V8StagedRepairFoundation.ps1. S4 successor decision/admission and live staged qualification not implemented/authorized; failed retained child remains terminal/latest, its original consent consumed. S5 downstream behavior and runtime qualification pending. No frozen checker changes, new model requests or execution authority.

@@ -184,7 +184,7 @@ internal sealed partial class EfRepairCycleStore(IDbContextFactory<AppDbContext>
         if (stored.StagedProtocol is not null)
         {
             if (stored.StagedProtocol != StagedRepairProtocol.Version || stored.DelegatedOrigin is not null ||
-                child.Run.Strategy != RepairStrategies.Primary)
+                child.Run.Strategy != RepairStrategies.Primary || job.Attempt != 1 || job.MaxAttempts != 1)
             {
                 throw new DomainException(ErrorCode.InvalidState);
             }

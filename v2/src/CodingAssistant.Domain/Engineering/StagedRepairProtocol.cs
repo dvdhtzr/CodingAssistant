@@ -66,7 +66,10 @@ public static class StagedRepairProtocol
     public static void RequireComplete(IReadOnlyList<EngineeringSourceFile> original, IReadOnlyList<EngineeringFileChange> replacements)
     {
         var combined = new EngineeringChangeSet("Complete staged repair", replacements, []);
-        if (!CompleteSourceGuard.Accepts(combined) || !StaticWebTaskAssetContract.Accepts(original, combined))
+        var byPath = replacements.ToDictionary(file => file.Path, StringComparer.Ordinal);
+        var complete = new EngineeringChangeSet("Complete projected source", original.Select(file =>
+            byPath.TryGetValue(file.Path, out var replacement) ? replacement : new EngineeringFileChange(file.Path, file.Purpose, file.Content)).ToArray(), []);
+        if (!CompleteSourceGuard.Accepts(complete) || !StaticWebTaskAssetContract.Accepts(original, combined))
         {
             throw new DomainException(ErrorCode.StaticValidationFailed);
         }
