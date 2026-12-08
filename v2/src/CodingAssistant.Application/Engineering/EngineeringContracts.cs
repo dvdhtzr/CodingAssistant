@@ -67,7 +67,7 @@ public interface IEngineeringStore
 
     /// <summary>Saves a newly admitted run. A second running run for the project is BUILD_BUSY.</summary>
     Task<EngineeringRunState> AdmitAsync(ProjectId projectId, Func<EngineeringAdmission, Task<EngineeringRunState>> admit,
-        CancellationToken cancellation);
+        CancellationToken cancellation, BoundedGenerationAdmission? boundedAdmission = null);
 
     /// <summary>
     /// Loads the run, applies <paramref name="change"/>, and saves it with its activity and, when returned, one
@@ -93,7 +93,9 @@ public interface IEngineeringStore
 }
 
 /// <summary>Payload of the durable engineering-run job.</summary>
-public sealed record EngineeringRunJob(string ProjectId, string RunId);
+public sealed record EngineeringRunJob(string ProjectId, string RunId,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? BoundedAdmissionSha256 = null);
 
 /// <summary>A host-executed atlas lookup: the receipt to record and the result to return to the model.</summary>
 public sealed record AtlasInspectionReply(AtlasInspection Observation, string ResultJson);
