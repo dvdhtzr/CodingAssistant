@@ -361,7 +361,8 @@ public sealed partial class VerificationScopeTests
     }
 
     private static async Task<(ProjectId Project, ImplementationPlan Plan)> CreateActualCandidatePlanAsync(
-        IServiceProvider services, string scenario, string model, CancellationToken cancellation, IReadOnlyList<string>? priorHints = null)
+        IServiceProvider services, string scenario, string model, CancellationToken cancellation, IReadOnlyList<string>? priorHints = null,
+        string? boundedRequestId = null)
     {
         var negative = scenario switch
         {
@@ -372,7 +373,7 @@ public sealed partial class VerificationScopeTests
         var control = negative
             ? "This is a deliberately nonconforming qualification control: implement arithmetic and in-session history normally, but intentionally keep history in memory only, with no persistence across reload or restart. The unmodified acceptance criteria remain the independent oracle; do not claim that those two criteria pass."
             : "Implement all arithmetic and history requirements including persistence across page reload and a new browser process using browser localStorage.";
-        var specification = ReplacementSpecificationPrefix +
+        var specification = (boundedRequestId is null ? ReplacementSpecificationPrefix : BoundedSpecificationPrefix) +
             "Build a small offline calculator in TWO separate complete files: index.html and app.js (optional styles.css). In index.html use a classic external script tag with src=\"app.js\" and defer; no text inside the script tag. No HTML onclick or other on* attributes, style attributes, self-closing tags, unquoted attributes, inline JavaScript, external resources, requests, dependencies, eval, Function, dynamic code execution, service workers or tests embedded in the application. Use linked CSS or a style element without imports, URLs or escapes. Use only allowed simple HTML elements, quoted attributes and balanced explicit tags. " +
             "Use exactly one output element with id display, initially 0. Use native button elements with exact accessible names 2, 3, Add, Equals, Clear, Back recall, History; provide the other digit and arithmetic controls as needed. " +
             "Keyboard handles digits, decimal point, +, -, *, /, Enter and Backspace without requiring focus on a specific input. Round decimal results sensibly, display Cannot divide by zero exactly, and Clear returns to 0 without deleting history. " +
@@ -382,7 +383,7 @@ public sealed partial class VerificationScopeTests
                 : "") + "\n\nIndependent acceptance criteria:\n" +
             string.Join("\n", QualifiedCalculatorOutline.Tasks.SelectMany(t => t.AcceptanceCriteria).Select(c => "- " + c));
         var project = await services.GetRequiredService<ProjectService>().CreateAsync(new CreateProjectRequest(
-            HexId.New(), "V8 qualification — " + scenario, "Produce source only for independent Calculation Journal qualification. " + control), cancellation);
+            boundedRequestId ?? HexId.New(), "V8 qualification — " + scenario, "Produce source only for independent Calculation Journal qualification. " + control), cancellation);
         var now = DateTimeOffset.UtcNow;
         var interview = new Interview(project.Id, null, [], []);
         interview.CommitTurn(0, null, model, new InterviewReply("What is the intended scope of this qualification project?", false), now);
@@ -394,6 +395,8 @@ public sealed partial class VerificationScopeTests
         PlanningScenario.Approved(planning, now);
         var outline = QualifiedCalculatorOutline with
         {
+            TestStrategy = boundedRequestId is null ? QualifiedCalculatorOutline.TestStrategy :
+                [.. QualifiedCalculatorOutline.TestStrategy, StaticWebTaskAssetContract.PlanMarker],
             Tasks = QualifiedCalculatorOutline.Tasks.Select(t => t with
             {
                 Description = t.Description + " " + control + (t.Id == "arithmetic"
@@ -413,7 +416,8 @@ public sealed partial class VerificationScopeTests
     private static async Task<ActualCandidateReviewPackage> CaptureActualCandidateAsync(IServiceProvider services,
         string scenario, ProjectId project, string runId, string commit, string model, string digest, string qaModel,
         string qaDigest, string version, NativeEvaluationBinderPins pins, string[] receipts, CancellationToken cancellation,
-        bool allowScopeRejection = false)
+        bool allowScopeRejection = false,
+        Func<VerificationSource, StaticWebVerificationScopePreview, CancellationToken, Task>? sourceDiagnosticGate = null)
     {
         var contexts = services.GetRequiredService<IDbContextFactory<AppDbContext>>();
         VerificationSource source;
@@ -426,6 +430,8 @@ public sealed partial class VerificationScopeTests
             source = await EfEngineeringVerificationReader.ReadAsync(db, project, runId, cancellation);
             scope = StaticWebVerificationScope.Preview(source);
             Assert.False(scope.ExecutionEnabled);
+            var bounded = source.State.Planning.Specification!.Content.StartsWith(BoundedSpecificationPrefix, StringComparison.Ordinal);
+            Assert.Equal(bounded, sourceDiagnosticGate is not null);
             if (!allowScopeRejection || !IsSourceOnlyScopeRejection(scope.Status, scope.Blockers))
             {
                 Assert.True(scope.Status == "SCOPE_CANDIDATE", "Scope blockers: " + string.Join(", ", scope.Blockers));
@@ -439,7 +445,8 @@ public sealed partial class VerificationScopeTests
             Assert.False(await db.EngineeringSourceInheritance.AnyAsync(i => i.RunId == runId, cancellation));
             if (allowScopeRejection)
             {
-                Assert.StartsWith(ReplacementSpecificationPrefix, source.State.Planning.Specification!.Content, StringComparison.Ordinal);
+                Assert.StartsWith(bounded ? BoundedSpecificationPrefix : ReplacementSpecificationPrefix,
+                    source.State.Planning.Specification!.Content, StringComparison.Ordinal);
                 var outline = source.State.Planning.LatestPlan!.Outline;
                 Assert.Equal(QualifiedCalculatorOutline.Tasks.Select(t => t.Id), outline.Tasks.Select(t => t.Id));
                 Assert.Equal(QualifiedCalculatorOutline.Tasks.SelectMany(t => t.AcceptanceCriteria), outline.Tasks.SelectMany(t => t.AcceptanceCriteria));
@@ -494,6 +501,11 @@ public sealed partial class VerificationScopeTests
             Assert.Equal(scope.SourceFingerprint, sourceFingerprint);
             archive = StaticWebSourceArchive.Build(source, scope.ReviewBindingSha256!);
             await transaction.CommitAsync(cancellation);
+        }
+
+        if (sourceDiagnosticGate is not null)
+        {
+            await sourceDiagnosticGate(source, scope, cancellation);
         }
 
         var mappings = EvaluationCases.Select((name, index) =>
