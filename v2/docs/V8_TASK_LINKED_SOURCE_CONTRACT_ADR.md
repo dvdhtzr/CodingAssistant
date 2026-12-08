@@ -19,3 +19,5 @@ The current initial-generation agent prefers one focused complete file per task.
 ## Next gate
 
 Record exact missing references and inventory of all three retained generations. Validate the new source-only contract independently before any new model inference. A fresh generation or scoped repair needs its own planning authority; runtime authorization remains separate. PR #328 remains open.
+
+The model-free launcher `Test-V8TaskLinkedSourceContract.ps1` checks the exact exhausted owner report and all three private package hashes, prints a bounded literal reference inventory, then runs format/build/backend/EF checks. Its root-path indicator is only a diagnostic, not an independent proof of source validity. Agent regression verifies a missing asset yields the fixed rejection category and the corrected two-file response is accepted within the existing attempt limit. No new generation is started.

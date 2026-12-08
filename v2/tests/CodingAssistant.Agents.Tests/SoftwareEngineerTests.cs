@@ -26,10 +26,10 @@ public sealed class SoftwareEngineerTests
 
     private static readonly EngineeringSourceFile Prior = new("index.html", "Entry", "<!doctype html>", Sha256Hex.Of("x").Value, "t", "2026");
 
-    private static (SoftwareEngineerRequest Request, List<string> Receipts) Request(bool staticWeb = true, bool withPrior = false)
+    private static (SoftwareEngineerRequest Request, List<string> Receipts) Request(bool staticWeb = true, bool withPrior = false, bool linkedApp = false)
     {
         var receipts = new List<string>();
-        var plan = TestPlan.Approved();
+        var plan = TestPlan.Approved(linkedApp);
         var architecture = new ArchitectureBinding(ArchitectureReadinessStatus.Ready, plan.ArchitectureSha256, [],
         [
             new("technology-stack", 1, Sha256Hex.Of("a").Value, "s", "Static", "b", "t", staticWeb ? "static-web" : null),
@@ -44,6 +44,30 @@ public sealed class SoftwareEngineerTests
 
     private static SoftwareEngineerAgent Agent(ScriptedInvoker invoker) =>
         new(new AgentPipeline(invoker, NullLogger<AgentPipeline>.Instance), new FakeInspector());
+
+    [Fact]
+    public async Task Approved_linked_app_retries_a_missing_asset_before_accepting_the_complete_changeset()
+    {
+        var (request, receipts) = Request(linkedApp: true);
+        const string missing = """
+            {"summary":"Creates a linked entry page.","files":[{"path":"index.html","purpose":"Browser entry point",
+             "content":"<!doctype html><script src=\"app.js\"></script>"}],"verificationNotes":[]}
+            """;
+        const string complete = """
+            {"summary":"Creates a complete linked app.","files":[{"path":"index.html","purpose":"Browser entry point",
+             "content":"<!doctype html><script src=\"app.js\"></script>"},{"path":"app.js","purpose":"Browser script",
+             "content":"let x = 1;"}],"verificationNotes":[]}
+            """;
+        var invoker = new ScriptedInvoker(missing, complete);
+        var accepted = await Agent(invoker).ImplementAsync(request, Token);
+
+        Assert.Equal(Sha256Hex.Of(complete).Value, accepted.ResponseSha256);
+        Assert.Equal(["reject 1 STATIC_WEB_ASSET_LINKS"], receipts);
+        Assert.Equal(2, invoker.Calls.Count);
+        Assert.Contains(invoker.Calls[0].Messages, message => message.Text.Contains("APPROVED LINKED-APP CONTRACT", StringComparison.Ordinal));
+        Assert.Contains(invoker.Calls[1].Messages, message => message.Text.Contains(StaticWebTaskAssetContract.RejectionCategory, StringComparison.Ordinal));
+        Assert.Equal(["index.html", "app.js"], accepted.Changes.Files.Select(file => file.Path));
+    }
 
     [Fact]
     public async Task Operational_trace_correlates_consultation_correction_and_acceptance_without_content()
@@ -470,7 +494,7 @@ public sealed class SoftwareEngineerTests
 /// <summary>An approved one-task plan, built through the planning rules.</summary>
 internal static class TestPlan
 {
-    public static ImplementationPlan Approved()
+    public static ImplementationPlan Approved(bool linkedApp = false)
     {
         var projectId = ProjectId.New();
         var interview = new Domain.Discovery.Interview(projectId, null, [], []);
@@ -491,7 +515,7 @@ internal static class TestPlan
         var plan = state.ProposePlan(0, draft.Version, draft.Sha256, state.Architecture.Sha256, "qwen2.5-coder:14b",
             new ImplementationOutline("Build the notes page as one small slice first.",
                 [new ImplementationWorkItem("notes-page", "Notes page", "Write the page markup and script.", [], ["Notes are listed"])],
-                ["Open the page"], []), now);
+                linkedApp ? [StaticWebTaskAssetContract.PlanMarker] : ["Open the page"], []), now);
         return state.ApprovePlan(1, plan.PlanSha256, "APPROVE " + plan.PlanSha256, now);
     }
 }
