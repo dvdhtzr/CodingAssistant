@@ -176,8 +176,11 @@ internal sealed partial class EfRepairCycleStore(IDbContextFactory<AppDbContext>
             }
         }
 
+        var decisions = proposal.Decisions();
         var findings = pinned.Snapshot.Findings
-            .Where(f => stored.AuthorizedPaths.Contains(f.Reference.Path, StringComparer.Ordinal))
+            .Where(f => stored.AuthorizedPaths.Contains(f.Reference.Path, StringComparer.Ordinal) &&
+                decisions.Any(d => d.IssueId == f.IssueId && d.Path == f.Reference.Path &&
+                    d.FindingIndex == f.Reference.FindingIndex && d.Classification == "ImplementationDefect"))
             .Select(f => f.Finding).ToArray();
         var projectRow = await EfProjectStore.FindAsync(context, project, cancellation) ?? throw new DomainException(ErrorCode.NotFound);
         return new RepairCycleWork(stored, child, projectRow.Objective, findings);

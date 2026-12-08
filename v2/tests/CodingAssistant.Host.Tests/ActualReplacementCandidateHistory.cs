@@ -250,9 +250,12 @@ public sealed partial class VerificationScopeTests
 
     // Only the trusted, fixed parser is executed. Candidate content stays JSON data.
     // Distinguish well-formed source rejection from invalid input or transport failure.
-    private static async Task<CandidatePreflightResult> InspectSourcePreflightAsync(ActualCandidateReviewPackage package, string file, CancellationToken token)
+    private static Task<CandidatePreflightResult> InspectSourcePreflightAsync(ActualCandidateReviewPackage package, string file, CancellationToken token) =>
+        InspectSourcePreflightAsync(package.BinderPins, package.Scope.SourceFingerprint!, file, token);
+
+    private static async Task<CandidatePreflightResult> InspectSourcePreflightAsync(NativeEvaluationBinderPins pins, string sourceSha256,
+        string file, CancellationToken token)
     {
-        var pins = package.BinderPins;
         const string frozen = "tools/m4/static_web_candidate_build.mjs";
         const string scriptName = "tools/m4/v2_candidate_source_preflight.mjs";
         var script = Path.Combine(pins.RepositoryRoot, scriptName);
@@ -277,7 +280,7 @@ public sealed partial class VerificationScopeTests
         info.ArgumentList.Add(script);
         info.ArgumentList.Add(file);
         info.ArgumentList.Add(fileHash);
-        info.ArgumentList.Add(package.Scope.SourceFingerprint!);
+        info.ArgumentList.Add(sourceSha256);
         using var process = Process.Start(info) ?? throw new InvalidOperationException("Source preflight did not start.");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
@@ -293,7 +296,7 @@ public sealed partial class VerificationScopeTests
             using var result = JsonDocument.Parse(raw);
             var value = result.RootElement;
             Assert.Equal("SOURCE_ONLY_BUILD_PREFLIGHT", value.GetProperty("classification").GetString());
-            Assert.Equal(package.Scope.SourceFingerprint, value.GetProperty("sourceSha256").GetString());
+            Assert.Equal(sourceSha256, value.GetProperty("sourceSha256").GetString());
             Assert.Equal(fileHash, value.GetProperty("reviewFileSha256").GetString());
             Assert.False(value.GetProperty("generatedSourceExecuted").GetBoolean());
             Assert.False(value.GetProperty("executionEnabled").GetBoolean());

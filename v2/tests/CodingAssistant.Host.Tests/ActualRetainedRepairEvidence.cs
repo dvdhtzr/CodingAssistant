@@ -15,7 +15,7 @@ namespace CodingAssistant.Host.Tests;
 public sealed partial class VerificationScopeTests
 {
     private static async Task<CandidateScopeRejection> RequireRetainedRepairTargetAsync(IServiceProvider services,
-        JsonElement header, string model, string digest, CancellationToken token)
+        JsonElement header, string model, string digest, CancellationToken token, bool afterRepair = false)
     {
         var workspace = Path.Combine(Path.GetDirectoryName(ExhaustedReport)!, "private-candidates");
         Assert.Equal(workspace, header.GetProperty("workspace").GetString());
@@ -46,7 +46,8 @@ public sealed partial class VerificationScopeTests
             Assert.Equal(row.GetProperty("reviewFileSha256").GetString(), Sha256Hex.Of(bytes).Value);
             var current = await EfEngineeringVerificationReader.ReadAsync(db, project, run, token);
             current.State.RequireBinding();
-            Assert.True(current.LatestSource);
+            var historicalParent = afterRepair && i == 2;
+            Assert.Equal(!historicalParent, current.LatestSource);
             Assert.True(current.State.HasReviewableSource);
             Assert.True(Sha256Hex.IsValid(current.LineageSha256));
             Assert.Equal(EngineeringRunStatus.Generated, current.State.Run.Status);
@@ -58,9 +59,9 @@ public sealed partial class VerificationScopeTests
             Assert.Equal(QualifiedCalculatorOutline.Tasks.Select(task => task.Id), outline.Tasks.Select(task => task.Id));
             Assert.Equal(QualifiedCalculatorOutline.Tasks.SelectMany(task => task.AcceptanceCriteria),
                 outline.Tasks.SelectMany(task => task.AcceptanceCriteria));
-            Assert.Equal(1, await db.EngineeringRuns.CountAsync(item => item.ProjectId == project, token));
+            Assert.Equal(historicalParent ? 2 : 1, await db.EngineeringRuns.CountAsync(item => item.ProjectId == project, token));
             Assert.False(await db.EngineeringSourceInheritance.AnyAsync(item => item.RunId == run, token));
-            Assert.False(await db.Jobs.AnyAsync(item => item.ProjectId == project && item.Kind == "engineering.repair", token));
+            Assert.Equal(historicalParent ? 1 : 0, await db.Jobs.CountAsync(item => item.ProjectId == project && item.Kind == "engineering.repair", token));
             Assert.False(await db.ActivityEvents.AnyAsync(item => item.ProjectId == project && item.Kind == "BehavioralMappingApproved", token));
             var jobId = current.State.Run.JobId ?? throw new InvalidOperationException("Missing initial engineering job.");
             var job = await db.Jobs.AsNoTracking().SingleAsync(item => item.Id == jobId, token);
@@ -101,7 +102,9 @@ public sealed partial class VerificationScopeTests
             }
 
             Assert.Equal(current.State.SourceFingerprint(), row.GetProperty("sourceFingerprint").GetString());
-            Assert.Equal(CanonicalJson.Hash(savedScope), CanonicalJson.Hash(StaticWebVerificationScope.Preview(current)));
+            // Compare the historical snapshot under its original latest-source condition.
+            // This reconstruction is evidence only, never a current scope or permission.
+            Assert.Equal(CanonicalJson.Hash(savedScope), CanonicalJson.Hash(StaticWebVerificationScope.Preview(current with { LatestSource = true })));
             Assert.Equal(CanonicalJson.Hash(files.OrderBy(file => file.Path, StringComparer.Ordinal).ToArray()),
                 CanonicalJson.Hash(current.State.Sources.OrderBy(file => file.Path, StringComparer.Ordinal).ToArray()));
             var writes = await db.EngineeringSourceWrites.AsNoTracking().Where(write => write.RunId == run)
