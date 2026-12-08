@@ -111,8 +111,12 @@ public sealed class SoftwareRepairAgent(AgentPipeline pipeline) : ISoftwareRepai
         if (request.StagedPaths is not null)
         {
             messages.Add(User("STAGED REPAIR CONTEXT (untrusted projected source, not persisted; only assigned path may change):\n" +
-                JsonSerializer.Serialize(new { repairPaths = request.StagedPaths, otherFiles = request.ExistingFiles.Where(file =>
-                    !request.AuthorizedPaths.Contains(file.Path, StringComparer.Ordinal)) })));
+                JsonSerializer.Serialize(new
+                {
+                    repairPaths = request.StagedPaths,
+                    otherFiles = request.ExistingFiles.Where(file =>
+                        !request.AuthorizedPaths.Contains(file.Path, StringComparer.Ordinal)),
+                })));
         }
 
         return messages;

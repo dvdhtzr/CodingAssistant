@@ -47,10 +47,25 @@ public sealed class StagedRepairTests
             ["app.js", "index.html"], PlanningScenario.Model, Digest);
         var legacy = CanonicalJson.Hash(new
         {
-            binding.ProjectId, binding.ProposalId, binding.ProposalSha256, binding.TriageSha256, binding.TriageRevision,
-            binding.ReviewId, binding.ReviewReportsSha256, binding.ReviewBindingSha256, binding.Origin, binding.ParentRunId,
-            binding.ParentSourceSha256, binding.ParentLineageSha256, binding.ChildRunId, binding.PlanSha256,
-            binding.SpecificationSha256, binding.ArchitectureSha256, binding.AuthorizedPaths, binding.Model, binding.ModelDigest,
+            binding.ProjectId,
+            binding.ProposalId,
+            binding.ProposalSha256,
+            binding.TriageSha256,
+            binding.TriageRevision,
+            binding.ReviewId,
+            binding.ReviewReportsSha256,
+            binding.ReviewBindingSha256,
+            binding.Origin,
+            binding.ParentRunId,
+            binding.ParentSourceSha256,
+            binding.ParentLineageSha256,
+            binding.ChildRunId,
+            binding.PlanSha256,
+            binding.SpecificationSha256,
+            binding.ArchitectureSha256,
+            binding.AuthorizedPaths,
+            binding.Model,
+            binding.ModelDigest,
         }).Value;
         Assert.Equal(legacy, binding.Digest());
         Assert.NotEqual(legacy, (binding with { StagedProtocol = StagedRepairProtocol.Version }).Digest());
@@ -124,10 +139,13 @@ public sealed class StagedRepairTests
             case "missing-asset":
                 var html = Change("index.html", "<!doctype html><script src=\"missing.js\"></script>");
                 stages[0] = stages[0] with { Reply = stages[0].Reply with { Changes = html } };
-                stages[1] = stages[1] with { Lease = stages[1].Lease with
+                stages[1] = stages[1] with
                 {
-                    SourceSha256 = SourceFingerprints.Of(StagedRepairProtocol.Project(child.Sources, "index.html", html).Projected),
-                } };
+                    Lease = stages[1].Lease with
+                    {
+                        SourceSha256 = SourceFingerprints.Of(StagedRepairProtocol.Project(child.Sources, "index.html", html).Projected),
+                    },
+                };
                 break;
             case "interrupted":
                 child.Interrupt(restart: true, Now);
