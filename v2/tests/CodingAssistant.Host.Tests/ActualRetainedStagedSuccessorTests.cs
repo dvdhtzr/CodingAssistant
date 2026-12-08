@@ -1,6 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
-using CodingAssistant.Application.Agents;
+using CodingAssistant.Agents.Ollama;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Application.Review;
@@ -46,6 +46,8 @@ public sealed partial class VerificationScopeTests
         await RequireReplacementHistoryAsync(workspace, commit, false, token);
         PrivateDataDirectory.ValidateFile(FailedRetainedReport);
         PrivateDataDirectory.ValidateFile(ExhaustedReport);
+        Assert.InRange(new FileInfo(FailedRetainedReport).Length, 1L, 2097152L);
+        Assert.InRange(new FileInfo(ExhaustedReport).Length, 1L, 2097152L);
         var failedBytes = await File.ReadAllBytesAsync(FailedRetainedReport, token);
         var exhaustedBytes = await File.ReadAllBytesAsync(ExhaustedReport, token);
         using var failedDocument = JsonDocument.Parse(failedBytes);
@@ -135,7 +137,7 @@ public sealed partial class VerificationScopeTests
         Assert.True(OperatingSystem.IsWindows());
         var commit = Environment.GetEnvironmentVariable("CA_V8_COMMIT")!;
         Assert.Matches("^[a-f0-9]{40}$", commit);
-        var phase = Environment.GetEnvironmentVariable("CA_V8_STAGED_SUCCESSOR_PHASE");
+        var phase = Environment.GetEnvironmentVariable("CA_V8_STAGED_SUCCESSOR_PHASE")!;
         Assert.Contains(phase, new[] { "Prepare", "Repair" });
         var report = Path.GetFullPath(Environment.GetEnvironmentVariable("CA_V8_REPORT")!);
         var workspace = Path.GetDirectoryName(report)!;
@@ -183,6 +185,7 @@ public sealed partial class VerificationScopeTests
 
             var priorPath = Path.GetFullPath(Environment.GetEnvironmentVariable("CA_V8_STAGED_SUCCESSOR_PREVIEW")!);
             PrivateDataDirectory.ValidateFile(priorPath);
+            Assert.InRange(new FileInfo(priorPath).Length, 1L, 2097152L);
             var priorBytes = await File.ReadAllBytesAsync(priorPath, token);
             using var prior = JsonDocument.Parse(priorBytes);
             var previous = prior.RootElement;
@@ -192,6 +195,8 @@ public sealed partial class VerificationScopeTests
             Assert.True(previous.GetProperty("passed").GetBoolean());
             Assert.False(previous.GetProperty("repairAuthorized").GetBoolean());
             Assert.False(previous.GetProperty("repairAdmitted").GetBoolean());
+            Assert.False(previous.GetProperty("repairRecheckAdmitted").GetBoolean());
+            Assert.False(previous.GetProperty("generatedSourceExecuted").GetBoolean());
             Assert.False(previous.GetProperty("executionEnabled").GetBoolean());
             Assert.Equal(preview.Digest(), Field(previous, "previewSha256"));
             Assert.Equal(preview.Digest(), CanonicalJson.Hash(previous.GetProperty("preview")).Value);
