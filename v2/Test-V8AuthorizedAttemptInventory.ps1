@@ -23,13 +23,20 @@ if ((Git @('rev-parse','FETCH_HEAD')) -cne $ExpectedCommit) { throw 'Remote bran
 $report = (Get-Item -LiteralPath $FailedReport).FullName
 if (Get-ChildItem Env: | Where-Object { $_.Name -match '^CA_' -and $_.Value -eq '1' }) { throw 'Unset existing qualification opt-ins' }
 $old = $env:CA_V8_FAILED_OWNER_REPORT
+$oldOutput = $env:CA_V8_INVENTORY_REPORT
+$output = Join-Path (Split-Path -Parent $report) ('authorized-attempt-inventory-'+[Guid]::NewGuid().ToString('N')+'.json')
 $env:CA_V8_FAILED_OWNER_REPORT = $report
+$env:CA_V8_INVENTORY_REPORT = $output
 Write-Host "Repository: $root | Branch: $branch | Commit: $ExpectedCommit"
 Push-Location $v2
 try {
     & dotnet.exe test --project tests/CodingAssistant.Host.Tests --filter Actual_authorized_attempt_has_read_only_recovery_inventory --output Detailed --no-progress --no-ansi
     if ($LASTEXITCODE -ne 0) { throw 'Read-only inventory failed' }
+    if (!(Test-Path -LiteralPath $output -PathType Leaf)) { throw 'Inventory output missing; skipped test cannot qualify' }
+    Get-Content -LiteralPath $output -Raw | Write-Host
+    Write-Host "Inventory report: $output"
 } finally {
     Pop-Location
     $env:CA_V8_FAILED_OWNER_REPORT = $old
+    $env:CA_V8_INVENTORY_REPORT = $oldOutput
 }

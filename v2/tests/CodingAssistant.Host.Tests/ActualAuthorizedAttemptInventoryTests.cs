@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed partial class VerificationScopeTests
+public sealed class ActualAuthorizedAttemptInventoryTests
 {
     // Diagnostic only. No TestHost startup, migration, recovery, inference, launch,
     // authorization, cleanup confirmation or changes to the retained database.
@@ -25,7 +25,7 @@ public sealed partial class VerificationScopeTests
         }
 
         Assert.True(OperatingSystem.IsWindows());
-        var token = Token;
+        var token = TestContext.Current.CancellationToken;
         var report = Path.GetFullPath(input);
         var workspace = Path.GetDirectoryName(report)!;
         var preparation = Path.GetDirectoryName(workspace)!;
@@ -46,7 +46,7 @@ public sealed partial class VerificationScopeTests
         Assert.False(evidence.GetProperty("passed").GetBoolean());
         Assert.Equal(JsonValueKind.Null, evidence.GetProperty("generatedSourceExecuted").ValueKind);
         var planJson = evidence.GetProperty("executionPlan");
-        var plan = planJson.Deserialize<NativeQualificationExecutionPlan>(CandidatePreparationJson)!;
+        var plan = planJson.Deserialize<NativeQualificationExecutionPlan>(new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
         Assert.Equal(plan.ExecutionPlanSha256, planJson.GetProperty("executionPlanSha256").GetString());
         var preflight = plan.Preflight;
         Assert.Equal("fc81eb7c429586f9663fd0e8f63a5f94", preflight.AttemptId);
@@ -133,7 +133,12 @@ public sealed partial class VerificationScopeTests
             executionEnabled = false,
         };
         // Only bounded identity and state metadata, never raw candidate source or consent.
-        Console.WriteLine("V8_AUTHORIZED_ATTEMPT_INVENTORY " + JsonSerializer.Serialize(inventory));
         await transaction.RollbackAsync(token);
+        var output = Path.GetFullPath(Environment.GetEnvironmentVariable("CA_V8_INVENTORY_REPORT")!);
+        Assert.Equal(workspace, Path.GetDirectoryName(output));
+        Assert.StartsWith("authorized-attempt-inventory-", Path.GetFileName(output), StringComparison.Ordinal);
+        Assert.EndsWith(".json", output, StringComparison.Ordinal);
+        await using var destination = new FileStream(output, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        await JsonSerializer.SerializeAsync(destination, inventory, new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true }, token);
     }
 }
