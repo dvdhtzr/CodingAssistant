@@ -3,6 +3,7 @@
 param(
     [Parameter(Mandatory=$true)][ValidatePattern('^[a-f0-9]{40}$')][string]$ExpectedCommit,
     [Parameter(Mandatory=$true)][ValidatePattern('^AUTHORIZE RETAINED TWO-FILE REPAIR [a-f0-9]{64}$')][string]$Confirmation
+)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $branch = 'feature/v8-actual-candidate-qualification'
@@ -24,7 +25,7 @@ if ((Git @('rev-parse','FETCH_HEAD')) -cne $ExpectedCommit) { throw 'Remote bran
 if (@(Get-ChildItem Env: | Where-Object { $_.Name -match '^CA_' -and $_.Value -eq '1' }).Count -ne 0 -or
     (Test-Path Env:CA_BEHAVIORAL_DRIVER_PINS_JSON)) { throw 'Clear existing qualification opt-ins first' }
 $base = Join-Path $env:LOCALAPPDATA 'CodingAssistant-V8-RetainedRepair'
-$matches = @(
+$matchingReports = @(
     Get-ChildItem -LiteralPath $base -Recurse -File -Filter 'repair-proposal.json' |
         ForEach-Object {
             $item = Get-Content -LiteralPath $_.FullName -Raw | ConvertFrom-Json
@@ -33,14 +34,14 @@ $matches = @(
                 $item.triagePreview.confirmation -ceq $Confirmation) { $_.FullName }
         }
 )
-if ($matches.Count -ne 1) { throw 'Exactly one validated matching triage report required; do not regenerate it' }
+if ($matchingReports.Count -ne 1) { throw 'Exactly one validated matching triage report required; do not regenerate it' }
 $out = Join-Path $base ($ExpectedCommit.Substring(0,12)+'-'+[Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $out -Force | Out-Null
 $report = Join-Path (Join-Path $out 'private-repair') 'repair-result.json'
 $values = @{
     CA_V8_RETAINED_TWO_FILE_REPAIR = '1'
     CA_V8_RETAINED_REPAIR_CONFIRMATION = $Confirmation
-    CA_V8_RETAINED_TRIAGE_REPORT = $matches[0]
+    CA_V8_RETAINED_TRIAGE_REPORT = $matchingReports[0]
     CA_V8_REPORT = $report
     CA_V8_COMMIT = $ExpectedCommit
 }
