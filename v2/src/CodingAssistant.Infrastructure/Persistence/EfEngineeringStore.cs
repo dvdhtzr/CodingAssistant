@@ -54,6 +54,7 @@ internal sealed class EfEngineeringStore(IDbContextFactory<AppDbContext> context
                 grant.ProjectId != projectId.Value || grant.PlanSha256 != state.Run.PlanSha256 || grant.Model != state.Run.Model ||
                 grant.Scenario is not ("positive" or "negative-history-persistence") ||
                 !HexId.IsValid(grant.RequestId) || !Sha256Hex.IsValid(grant.DraftSha256) || !Sha256Hex.IsValid(grant.CommissionBindingSha256) ||
+                grant.RequestId != Sha256Hex.Of(grant.DraftSha256 + ":" + grant.Scenario).Value[..32] ||
                 await context.ActivityEvents.AnyAsync(row => row.ProjectId == projectId && row.Kind == "BoundedGenerationAdmitted", cancellation))
             {
                 throw new DomainException(ErrorCode.InvalidState);
