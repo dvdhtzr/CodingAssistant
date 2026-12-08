@@ -272,44 +272,7 @@ try {
                 $result.missingJournalPlan.binding.authorization.attemptId -cne $failed.executionPlan.preflight.attemptId -or
                 $result.missingJournalPlan.historicalExecutionKnown -ne $false -or
                 $result.missingJournalPlan.executionEnabled -ne $false -or
-                $result.missingJournalPlan.planSha256 -cnotmatch '^[a-f0-9]{64} -ne $true -or
-                $result.disposableSuccessorLifecyclePassed -ne $true -or
-                $result.successorPlan.executionEnabled -ne $false -or
-                $result.successorPlan.binding.predecessorAttemptId -cne $cancelled.executionPlan.preflight.attemptId -or
-                @($result.candidates | Where-Object { $_.scenario -ceq 'negative-history-persistence' -and $_.available -eq $true }).Count -ne 1) {
-                throw 'Incomplete successor eligibility or negative candidate changed'
-            }
-            Write-Host 'Exact successor plan (review only; no admission created):' -ForegroundColor Cyan
-            $result.successorPlan | ConvertTo-Json -Depth 20 | Write-Host
-            Write-Host $result.successorReviewConfirmation
-            Write-Host 'V8_ACTUAL_CANDIDATE_SUCCESSOR_READINESS_PASS' -ForegroundColor Green
-        } else {
-            if (@($result.candidates | Where-Object { $_.available -ne $true }).Count -ne 0) { throw 'Readiness consumed an identity' }
-            Write-Host 'V8_ACTUAL_CANDIDATE_OWNER_READINESS_PASS' -ForegroundColor Green
-        }
-    } else {
-        if (!$prompted -or $result.readinessOnly -ne $false -or $result.actualConsentSupplied -ne $true -or
-            $result.generatedSourceExecuted -ne $true -or $result.executionPlanPrepared -ne $true -or
-            $result.executionResult.expectedOutcomeObserved -ne $true -or
-            $result.executionResult.cleanupReceiptSha256 -cnotmatch '^[a-f0-9]{64}$') {
-            throw 'Missing actual qualification or independent cleanup evidence'
-        }
-        if ($postRecovery -and $result.missingJournalDispositionSha256 -cnotmatch '^[a-f0-9]{64}
-    }
-} catch {
-    Write-Host 'V8_ACTUAL_CANDIDATE_OWNER_SESSION_FAIL' -ForegroundColor Red
-    if (Test-Path -LiteralPath $report) {
-        Get-Content -LiteralPath $report -Raw | ConvertFrom-Json |
-            Select-Object commit,passed,stage,failureType,failureCode,TransportExitCode,TransportStdoutBytes,TransportStderrBytes,TransportBlockedReason,actualConsentSupplied,generatedSourceExecuted,elapsedMs |
-            Format-List | Out-Host
-    }
-    throw
-} finally {
-    foreach ($key in $previous.Keys) { [Environment]::SetEnvironmentVariable($key,$previous[$key],'Process') }
-    Pop-Location
-    Write-Host "Private owner session report: $report"
-}
- -or
+                $result.missingJournalPlan.planSha256 -cnotmatch '^[a-f0-9]{64}$' -or
                 @($result.candidates | Where-Object { $_.scenario -ceq 'negative-history-persistence' -and $_.available -eq $true }).Count -ne 1) {
                 throw 'Incomplete missing-journal recovery qualification'
             }
@@ -337,83 +300,7 @@ try {
             $result.executionResult.cleanupReceiptSha256 -cnotmatch '^[a-f0-9]{64}$') {
             throw 'Missing actual qualification or independent cleanup evidence'
         }
-        Write-Host 'V8_ACTUAL_CANDIDATE_RUNTIME_ATTEMPT_PASS' -ForegroundColor Green
-    }
-} catch {
-    Write-Host 'V8_ACTUAL_CANDIDATE_OWNER_SESSION_FAIL' -ForegroundColor Red
-    if (Test-Path -LiteralPath $report) {
-        Get-Content -LiteralPath $report -Raw | ConvertFrom-Json |
-            Select-Object commit,passed,stage,failureType,failureCode,TransportExitCode,TransportStdoutBytes,TransportStderrBytes,TransportBlockedReason,actualConsentSupplied,generatedSourceExecuted,elapsedMs |
-            Format-List | Out-Host
-    }
-    throw
-} finally {
-    foreach ($key in $previous.Keys) { [Environment]::SetEnvironmentVariable($key,$previous[$key],'Process') }
-    Pop-Location
-    Write-Host "Private owner session report: $report"
-}
-) {
-            throw 'Missing durable recovery disposition evidence'
-        }
-        Write-Host 'V8_ACTUAL_CANDIDATE_RUNTIME_ATTEMPT_PASS' -ForegroundColor Green
-    }
-} catch {
-    Write-Host 'V8_ACTUAL_CANDIDATE_OWNER_SESSION_FAIL' -ForegroundColor Red
-    if (Test-Path -LiteralPath $report) {
-        Get-Content -LiteralPath $report -Raw | ConvertFrom-Json |
-            Select-Object commit,passed,stage,failureType,failureCode,TransportExitCode,TransportStdoutBytes,TransportStderrBytes,TransportBlockedReason,actualConsentSupplied,generatedSourceExecuted,elapsedMs |
-            Format-List | Out-Host
-    }
-    throw
-} finally {
-    foreach ($key in $previous.Keys) { [Environment]::SetEnvironmentVariable($key,$previous[$key],'Process') }
-    Pop-Location
-    Write-Host "Private owner session report: $report"
-}
- -or
-                @($result.candidates | Where-Object { $_.scenario -ceq 'negative-history-persistence' -and $_.available -eq $true }).Count -ne 1) {
-                throw 'Incomplete missing-journal recovery qualification'
-            }
-            Write-Host 'V8_POST_AUTHORIZATION_RECOVERY_READINESS_PASS' -ForegroundColor Green
-        } elseif ($recovery) {
-            if ($result.wrongSuccessorConfirmationRefused -ne $true -or
-                $result.disposableSuccessorLifecyclePassed -ne $true -or
-                $result.successorPlan.executionEnabled -ne $false -or
-                $result.successorPlan.binding.predecessorAttemptId -cne $cancelled.executionPlan.preflight.attemptId -or
-                @($result.candidates | Where-Object { $_.scenario -ceq 'negative-history-persistence' -and $_.available -eq $true }).Count -ne 1) {
-                throw 'Incomplete successor eligibility or negative candidate changed'
-            }
-            Write-Host 'Exact successor plan (review only; no admission created):' -ForegroundColor Cyan
-            $result.successorPlan | ConvertTo-Json -Depth 20 | Write-Host
-            Write-Host $result.successorReviewConfirmation
-            Write-Host 'V8_ACTUAL_CANDIDATE_SUCCESSOR_READINESS_PASS' -ForegroundColor Green
-        } else {
-            if (@($result.candidates | Where-Object { $_.available -ne $true }).Count -ne 0) { throw 'Readiness consumed an identity' }
-            Write-Host 'V8_ACTUAL_CANDIDATE_OWNER_READINESS_PASS' -ForegroundColor Green
-        }
-    } else {
-        if (!$prompted -or $result.readinessOnly -ne $false -or $result.actualConsentSupplied -ne $true -or
-            $result.generatedSourceExecuted -ne $true -or $result.executionPlanPrepared -ne $true -or
-            $result.executionResult.expectedOutcomeObserved -ne $true -or
-            $result.executionResult.cleanupReceiptSha256 -cnotmatch '^[a-f0-9]{64}$') {
-            throw 'Missing actual qualification or independent cleanup evidence'
-        }
-        if ($postRecovery -and $result.missingJournalDispositionSha256 -cnotmatch '^[a-f0-9]{64}
-    }
-} catch {
-    Write-Host 'V8_ACTUAL_CANDIDATE_OWNER_SESSION_FAIL' -ForegroundColor Red
-    if (Test-Path -LiteralPath $report) {
-        Get-Content -LiteralPath $report -Raw | ConvertFrom-Json |
-            Select-Object commit,passed,stage,failureType,failureCode,TransportExitCode,TransportStdoutBytes,TransportStderrBytes,TransportBlockedReason,actualConsentSupplied,generatedSourceExecuted,elapsedMs |
-            Format-List | Out-Host
-    }
-    throw
-} finally {
-    foreach ($key in $previous.Keys) { [Environment]::SetEnvironmentVariable($key,$previous[$key],'Process') }
-    Pop-Location
-    Write-Host "Private owner session report: $report"
-}
-) {
+        if ($postRecovery -and $result.missingJournalDispositionSha256 -cnotmatch '^[a-f0-9]{64}$') {
             throw 'Missing durable recovery disposition evidence'
         }
         Write-Host 'V8_ACTUAL_CANDIDATE_RUNTIME_ATTEMPT_PASS' -ForegroundColor Green
