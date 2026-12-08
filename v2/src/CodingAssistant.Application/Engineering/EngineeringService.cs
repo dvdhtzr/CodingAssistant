@@ -26,7 +26,7 @@ public sealed class EngineeringService(
     public const string JobKind = "engineering.run";
 
     public async Task<EngineeringRunState> StartAsync(ProjectId projectId, StartEngineeringRunRequest request,
-        CancellationToken cancellation)
+        CancellationToken cancellation, BoundedGenerationAdmission? boundedAdmission = null)
     {
         if (request.PlanRevision < 1 || !Sha256Hex.IsValid(request.PlanSha256))
         {
@@ -56,9 +56,9 @@ public sealed class EngineeringService(
             return request.ResumeRunId is { } resume
                 ? EngineeringRunState.Resume(await admission.LoadRunAsync(resume), admission.LatestRunId, model, clock.GetUtcNow())
                 : EngineeringRunState.Admit(admission.Planning, model, clock.GetUtcNow());
-        }, cancellation);
+        }, cancellation, boundedAdmission);
         var runId = admitted.Run.Id;
-        var jobId = await jobs.EnqueueAsync(JobKind, projectId, new EngineeringRunJob(projectId.Value, runId),
+        var jobId = await jobs.EnqueueAsync(JobKind, projectId, new EngineeringRunJob(projectId.Value, runId, boundedAdmission?.Digest()),
             Sha256Hex.Parse(admitted.Run.PlanSha256), cancellation);
         await store.UpdateAsync(projectId, runId, (state, _) =>
         {
