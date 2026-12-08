@@ -31,7 +31,7 @@ public sealed class SoftwareRepairAgent(AgentPipeline pipeline) : ISoftwareRepai
             (text, _) => Task.FromResult(Evaluate(request, text)),
             (error, _) => Task.FromResult<string?>(Correction(error == ErrorCode.ModelOutputTruncated
                 ? "OUTPUT_TRUNCATED: Use concise complete replacements within the output budget."
-                : SoftwareEngineerContracts.TransportReason(error))));
+                : SoftwareEngineerContracts.TransportReason(error), request.StagedPaths is not null)));
         return pipeline.RunAsync(contract, new AgentCall(request.ProjectId, AgentRole.SoftwareEngineer,
             AgentPurpose.SoftwareEngineer, request.Model, request.ReferenceId,
             SourceFingerprints.OfAny(request.ExistingFiles), Policy + (request.Architecture.StaticWeb
@@ -49,7 +49,7 @@ public sealed class SoftwareRepairAgent(AgentPipeline pipeline) : ISoftwareRepai
     {
         if (!SoftwareEngineerContracts.TryParse(text, out var result, out var problem))
         {
-            return Reject(problem);
+            return Reject(request, problem);
         }
 
         try
@@ -60,24 +60,26 @@ public sealed class SoftwareRepairAgent(AgentPipeline pipeline) : ISoftwareRepai
         catch (DomainException)
         {
             // Only the authorized files, each actually changed; the correction never echoes the rejected text.
-            return Reject("REPAIR_SCOPE: Replace only authorized existing paths, with changed complete content and within size limits.");
+            return Reject(request, "REPAIR_SCOPE: Replace only authorized existing paths, with changed complete content and within size limits.");
         }
 
         if (request.Architecture.StaticWeb && !CompleteSourceGuard.Accepts(result!))
         {
-            return Reject(CompleteSourceGuard.Correction);
+            return Reject(request, CompleteSourceGuard.Correction);
         }
 
         return new AgentVerdict<EngineeringResult>.Accept(new EngineeringResult(result!, Sha256Hex.Of(text).Value));
     }
 
-    private static AgentVerdict<EngineeringResult>.Retry Reject(string reason) =>
-        new(Correction(reason)) { RejectionCategory = SoftwareEngineerContracts.Category(reason) };
+    private static AgentVerdict<EngineeringResult>.Retry Reject(SoftwareRepairRequest request, string reason) =>
+        new(Correction(reason, request.StagedPaths is not null)) { RejectionCategory = SoftwareEngineerContracts.Category(reason) };
 
-    internal static string Correction(string reason) =>
+    internal static string Correction(string reason, bool staged = false) =>
         "The previous repair response FAILED validation. Reason: " + reason +
         "\nReturn one complete JSON object with summary, files (path, purpose, content), and verificationNotes. " +
-        "Use only the exact authorized existing paths. Include every changed file necessary to address all classified defects. " +
+        (staged
+            ? "Return exactly one complete replacement for the assigned path. Address its relevant defects; other paths have separate stages. "
+            : "Use only the exact authorized existing paths. Include every changed file necessary to address all classified defects. ") +
         "Do not omit required fixes, add paths, or replace working functionality with placeholders. " +
         "Keep implementation concise while retaining complete source and cross-file consistency. Do not claim tests were run.";
 
@@ -109,7 +111,8 @@ public sealed class SoftwareRepairAgent(AgentPipeline pipeline) : ISoftwareRepai
         if (request.StagedPaths is not null)
         {
             messages.Add(User("STAGED REPAIR CONTEXT (untrusted projected source, not persisted; only assigned path may change):\n" +
-                JsonSerializer.Serialize(new { repairPaths = request.StagedPaths, files = request.ExistingFiles })));
+                JsonSerializer.Serialize(new { repairPaths = request.StagedPaths, otherFiles = request.ExistingFiles.Where(file =>
+                    !request.AuthorizedPaths.Contains(file.Path, StringComparer.Ordinal)) })));
         }
 
         return messages;

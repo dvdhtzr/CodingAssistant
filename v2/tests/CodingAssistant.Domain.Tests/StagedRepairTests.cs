@@ -1,5 +1,6 @@
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Domain.Review;
 using CodingAssistant.Tests.Shared;
 
 namespace CodingAssistant.Domain.Tests;
@@ -35,6 +36,25 @@ public sealed class StagedRepairTests
 
         return (parent, child, proposal, [Stage(1, "index.html", html, child.SourceFingerprint()),
             Stage(2, "app.js", js, SourceFingerprints.Of(afterHtml))]);
+    }
+
+    [Fact]
+    public void Staged_protocol_is_explicit_in_the_binding_and_legacy_digest_is_unchanged()
+    {
+        var hash = Sha256Hex.Of("fixture").Value;
+        var binding = new RepairCycleBinding("project", "proposal", hash, hash, 2, "review", hash, hash,
+            "LeadSoftwareEngineer", "parent", hash, hash, "child", hash, hash, hash,
+            ["app.js", "index.html"], PlanningScenario.Model, Digest);
+        var legacy = CanonicalJson.Hash(new
+        {
+            binding.ProjectId, binding.ProposalId, binding.ProposalSha256, binding.TriageSha256, binding.TriageRevision,
+            binding.ReviewId, binding.ReviewReportsSha256, binding.ReviewBindingSha256, binding.Origin, binding.ParentRunId,
+            binding.ParentSourceSha256, binding.ParentLineageSha256, binding.ChildRunId, binding.PlanSha256,
+            binding.SpecificationSha256, binding.ArchitectureSha256, binding.AuthorizedPaths, binding.Model, binding.ModelDigest,
+        }).Value;
+        Assert.Equal(legacy, binding.Digest());
+        Assert.NotEqual(legacy, (binding with { StagedProtocol = StagedRepairProtocol.Version }).Digest());
+        Assert.Equal(new[] { "index.html", "app.js", "styles.css" }, StagedRepairProtocol.OrderedPaths(["styles.css", "app.js", "index.html"]));
     }
 
     [Fact]
