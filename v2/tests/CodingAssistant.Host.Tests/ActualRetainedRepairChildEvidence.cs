@@ -130,9 +130,15 @@ public sealed partial class VerificationScopeTests
     }
 
     private static async Task RequireRetainedRepairRecheckAsync(IServiceProvider services, RetainedRepairChildEvidence evidence,
+        RepairProposalView proposal, RepairRecheckJobView recheck, string reviewer, string digest, CancellationToken token) =>
+        await RequireRetainedRepairRecheckAsync(services, evidence.Binding, evidence.CycleId, evidence.ChildRunId,
+            evidence.SourceFiles, evidence.RepairReceipt.AfterSourceSha256, proposal, recheck, reviewer, digest, token);
+
+    private static async Task RequireRetainedRepairRecheckAsync(IServiceProvider services, RepairCycleBinding binding,
+        string cycleId, string childRunId, IReadOnlyList<EngineeringSourceFile> sourceFiles, string childSource,
         RepairProposalView proposal, RepairRecheckJobView recheck, string reviewer, string digest, CancellationToken token)
     {
-        Assert.Equal(evidence.CycleId, recheck.CycleId);
+        Assert.Equal(cycleId, recheck.CycleId);
         Assert.Equal("Succeeded", recheck.State);
         Assert.NotNull(recheck.Findings);
         var findings = recheck.Findings!;
@@ -142,7 +148,7 @@ public sealed partial class VerificationScopeTests
         {
             var result = Assert.Single(findings, f => f.ReviewId == RetainedReviewId && f.Path == decision.Path && f.FindingIndex == decision.FindingIndex);
             var original = Assert.Single(proposal.Snapshot.Findings, f => f.IssueId == decision.IssueId);
-            Assert.Equal(RepairRecheckGate.Evaluate(original.Finding, evidence.SourceFiles, evidence.Binding.AuthorizedPaths), result.Gate);
+            Assert.Equal(RepairRecheckGate.Evaluate(original.Finding, sourceFiles, binding.AuthorizedPaths), result.Gate);
             Assert.Equal("Open", result.State);
             if (decision.Classification == "ImplementationDefect")
             {
@@ -167,20 +173,20 @@ public sealed partial class VerificationScopeTests
         Assert.Equal(CanonicalJson.Hash(findings), CanonicalJson.Hash(
             JsonSerializer.Deserialize<RepairRecheckFindingView[]>(row.VerdictsJson!, CandidatePreparationJson)));
         var payload = JsonSerializer.Deserialize<RepairRecheckJob>(job.PayloadJson, CandidatePreparationJson)!;
-        Assert.Equal(evidence.CycleId, payload.CycleId);
-        Assert.Equal(evidence.Binding.Digest(), payload.CycleBindingSha256);
+        Assert.Equal(cycleId, payload.CycleId);
+        Assert.Equal(binding.Digest(), payload.CycleBindingSha256);
         Assert.Equal(1, await db.RepairRechecks.CountAsync(item => item.ProjectId == project, token));
         var batches = findings.Where(f => f.Gate == RepairRecheckGate.Passed).Select(f => f.Path).Distinct(StringComparer.Ordinal).ToArray();
         Assert.Equal(2, batches.Length);
         foreach (var path in batches)
         {
-            var reference = EngineeringRunState.ReferenceFor(evidence.ChildRunId, "recheck:" + recheck.Id + ":LeadSoftwareEngineer:" + Sha256Hex.Of(path).Value);
+            var reference = EngineeringRunState.ReferenceFor(childRunId, "recheck:" + recheck.Id + ":LeadSoftwareEngineer:" + Sha256Hex.Of(path).Value);
             var lease = await db.InferenceLeases.AsNoTracking().SingleAsync(item => item.ProjectId == project &&
                 item.ReferenceId == reference && item.State == InferenceLeaseState.ResponseAccepted, token);
             Assert.Equal(AgentRole.LeadSoftwareEngineer, lease.Role);
             Assert.Equal(reviewer, lease.Model);
             Assert.Equal(digest, lease.ModelDigest);
-            Assert.Equal(evidence.RepairReceipt.AfterSourceSha256, lease.SourceSha256);
+            Assert.Equal(childSource, lease.SourceSha256);
             Assert.True(Sha256Hex.IsValid(lease.ResponseSha256));
         }
     }

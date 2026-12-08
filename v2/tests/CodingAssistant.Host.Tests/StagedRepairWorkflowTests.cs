@@ -6,6 +6,7 @@ using CodingAssistant.Application.Jobs;
 using CodingAssistant.Application.Review;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Engineering;
+using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Review;
@@ -40,9 +41,13 @@ public sealed partial class VerificationScopeTests
     [InlineData("rollback")]
     [InlineData("cancel")]
     [InlineData("restart")]
+    [InlineData("successor")]
+    [InlineData("successor-reject")]
     public async Task Staged_repair_keeps_first_stage_private_and_commits_all_or_none(string control)
     {
-        var succeeds = control == "success";
+        var successor = control.StartsWith("successor", StringComparison.Ordinal);
+        var succeeds = control is "success" or "successor";
+        var rejected = control is "reject" or "successor-reject";
         var (project, run, _) = await SeedAsync(
             html: "<!doctype html><html><body><h1>Notes</h1><script src=\"app.js\"></script></body></html>",
             extraFiles: [new EngineeringFileChange("app.js", "Script logic", "let old = 1;")]);
@@ -77,17 +82,56 @@ public sealed partial class VerificationScopeTests
         using var unauthorized = await client.PostAsJsonAsync(RepairUrl(project), request with { OwnerAuthorized = false }, Token);
         Assert.Equal(HttpStatusCode.BadRequest, unauthorized.StatusCode);
 
+        var contexts = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        string? failedChild = null;
+        StagedRepairSuccessor? origin = null;
+        if (successor)
+        {
+            var beforeCalls = host.Chat.EngineerCalls;
+            for (var i = 0; i < 3; i++)
+            {
+                host.Chat.EngineerScript.Enqueue(("invalid", null));
+            }
+
+            var failed = await AdmitRepairAsync(project, client, RepairRequest(proposal, "app.js", "index.html"));
+            var failedCycle = JobId.Parse(Field(failed, "id"));
+            failedChild = Field(failed, "runId");
+            var failedJob = await host.Services.GetRequiredService<JobRunner>().WaitAsync(failedCycle, Token)
+                .WaitAsync(TimeSpan.FromSeconds(20), Token);
+            Assert.Equal(JobState.Failed, failedJob.State);
+            Assert.Equal("MODEL_OUTPUT_REJECTED", failedJob.ErrorCode);
+            Assert.Equal(3, host.Chat.EngineerCalls - beforeCalls);
+
+            await using (var db = await contexts.CreateDbContextAsync(Token))
+            {
+                origin = (await EfRepairCycleStore.CaptureStagedSuccessorAsync(db, project, failedCycle, Token)).Origin;
+            }
+
+            using var ordinary = await client.PostAsJsonAsync(RepairUrl(project), request, Token);
+            Assert.Equal(HttpStatusCode.Conflict, ordinary.StatusCode);
+            request = request with
+            {
+                FailedCycleId = failedCycle.Value,
+                SuccessorConfirmation = origin.Confirmation(),
+            };
+            using var wrong = await client.PostAsJsonAsync(RepairUrl(project), request with
+            {
+                SuccessorConfirmation = "AUTHORIZE STAGED REPAIR SUCCESSOR " + new string('0', 64),
+            }, Token);
+            Assert.Equal(HttpStatusCode.Conflict, wrong.StatusCode);
+            Assert.Equal(3, host.Chat.EngineerCalls - beforeCalls);
+        }
+
         var gate = new ScriptedChat.ReplyGate();
         var calls = host.Chat.EngineerCalls;
         host.Chat.EngineerScript.Enqueue((StagedHtmlReply, null));
-        host.Chat.EngineerScript.Enqueue((control == "reject" ? "invalid" : StagedJsReply, gate));
-        if (control == "reject")
+        host.Chat.EngineerScript.Enqueue((rejected ? "invalid" : StagedJsReply, gate));
+        if (rejected)
         {
             host.Chat.EngineerScript.Enqueue(("invalid", null));
             host.Chat.EngineerScript.Enqueue(("invalid", null));
         }
 
-        var contexts = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
         string child;
         string cycle;
         var triggerInstalled = false;
@@ -135,7 +179,7 @@ public sealed partial class VerificationScopeTests
             var job = await runner.WaitAsync(JobId.Parse(cycle), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
             Assert.Equal(control switch
             {
-                "success" => JobState.Succeeded,
+                "success" or "successor" => JobState.Succeeded,
                 "cancel" => JobState.Cancelled,
                 "restart" => JobState.Interrupted,
                 _ => JobState.Failed,
@@ -145,7 +189,7 @@ public sealed partial class VerificationScopeTests
                 await WaitForCycleStoppedAsync(client, project, cycle);
             }
 
-            Assert.Equal(control == "reject" ? 4 : 2, host.Chat.EngineerCalls - calls);
+            Assert.Equal(rejected ? 4 : 2, host.Chat.EngineerCalls - calls);
         }
         finally
         {
@@ -168,6 +212,19 @@ public sealed partial class VerificationScopeTests
         Assert.Equal(succeeds ? 2 : 0, writes.Count);
         Assert.Equal(succeeds ? 2 : 0, proofs.Count);
         Assert.Equal(succeeds ? 1 : 0, await check.AtlasLedger.CountAsync(entry => entry.RunId == child, Token));
+        if (successor)
+        {
+            var old = await ReadSourceAsync(project, failedChild!);
+            Assert.Equal(EngineeringRunStatus.Failed, old.State.Run.Status);
+            Assert.Equal(parent.State.SourceFingerprint(), old.State.SourceFingerprint());
+            Assert.Null(old.LineageSha256);
+            Assert.False(await check.EngineeringSourceWrites.AnyAsync(write => write.RunId == failedChild, Token));
+            var recaptured = await EfRepairCycleStore.CaptureStagedSuccessorAsync(check, project, JobId.Parse(origin!.FailedCycleId), Token);
+            Assert.Equal(origin, recaptured.Origin);
+            using var consumed = await client.PostAsJsonAsync(RepairUrl(project), request, Token);
+            Assert.Equal(HttpStatusCode.Conflict, consumed.StatusCode);
+        }
+
         if (!succeeds)
         {
             Assert.Equal(parent.State.SourceFingerprint(), final.State.SourceFingerprint());
@@ -184,8 +241,11 @@ public sealed partial class VerificationScopeTests
         Assert.Equal(final.State.SourceFingerprint(), writes[1].AfterSourceSha256);
         Assert.Equal(StagedRepairProtocol.WorkItem(proposal.Id, 1), proofs.Single(proof => proof.LeaseId == writes[0].LeaseId).WorkItemId);
         Assert.Equal(StagedRepairProtocol.WorkItem(proposal.Id, 2), proofs.Single(proof => proof.LeaseId == writes[1].LeaseId).WorkItemId);
-        var replayed = await AdmitRepairAsync(project, client, request);
-        Assert.Equal(cycle, Field(replayed, "id"));
+        if (!successor)
+        {
+            var replayed = await AdmitRepairAsync(project, client, request);
+            Assert.Equal(cycle, Field(replayed, "id"));
+        }
         Assert.Equal(2, host.Chat.EngineerCalls - calls);
         using var wrongProtocol = await client.PostAsJsonAsync(RepairUrl(project), request with { StagedProtocol = null }, Token);
         Assert.Equal(HttpStatusCode.Conflict, wrongProtocol.StatusCode);
@@ -206,6 +266,19 @@ public sealed partial class VerificationScopeTests
         finally
         {
             host.Chat.LeadRecheckReply = oldLead;
+        }
+
+        if (successor)
+        {
+            var prefix = "engineering:" + failedChild + ":";
+            var historical = await check.InferenceLeases.AsNoTracking().FirstAsync(row =>
+                row.ProjectId == project && row.ReferenceId.StartsWith(prefix), Token);
+            await check.InferenceLeases.Where(row => row.Id == historical.Id).ExecuteUpdateAsync(
+                set => set.SetProperty(row => row.ResponseSha256, Sha256Hex.Of("tampered failed receipt").Value), Token);
+            Assert.Null((await ReadSourceAsync(project, child)).LineageSha256);
+            await check.InferenceLeases.Where(row => row.Id == historical.Id).ExecuteUpdateAsync(
+                set => set.SetProperty(row => row.ResponseSha256, historical.ResponseSha256), Token);
+            Assert.Equal(final.LineageSha256, (await ReadSourceAsync(project, child)).LineageSha256);
         }
 
         // Changing a staged receipt's exact replacement digest invalidates the child on readback.

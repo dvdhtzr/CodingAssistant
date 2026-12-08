@@ -15,18 +15,18 @@ namespace CodingAssistant.Host.Tests;
 public sealed partial class VerificationScopeTests
 {
     private static async Task<CandidateScopeRejection> RequireRetainedRepairTargetAsync(IServiceProvider services,
-        JsonElement header, string model, string digest, CancellationToken token, bool afterRepair = false)
+        JsonElement header, string model, string digest, CancellationToken token, bool afterRepair = false, int repairCount = 1)
     {
         var contexts = services.GetRequiredService<IDbContextFactory<AppDbContext>>();
         await using var db = await contexts.CreateDbContextAsync(token);
         await using var transaction = await db.Database.BeginTransactionAsync(token);
-        var target = await ReadRetainedRepairTargetAsync(db, header, model, digest, token, afterRepair);
+        var target = await ReadRetainedRepairTargetAsync(db, header, model, digest, token, afterRepair, repairCount);
         await transaction.CommitAsync(token);
         return target;
     }
 
     private static async Task<CandidateScopeRejection> ReadRetainedRepairTargetAsync(AppDbContext db,
-        JsonElement header, string model, string digest, CancellationToken token, bool afterRepair)
+        JsonElement header, string model, string digest, CancellationToken token, bool afterRepair, int repairCount = 1)
     {
         var workspace = Path.Combine(Path.GetDirectoryName(ExhaustedReport)!, "private-candidates");
         Assert.Equal(workspace, header.GetProperty("workspace").GetString());
@@ -67,9 +67,9 @@ public sealed partial class VerificationScopeTests
             Assert.Equal(QualifiedCalculatorOutline.Tasks.Select(task => task.Id), outline.Tasks.Select(task => task.Id));
             Assert.Equal(QualifiedCalculatorOutline.Tasks.SelectMany(task => task.AcceptanceCriteria),
                 outline.Tasks.SelectMany(task => task.AcceptanceCriteria));
-            Assert.Equal(historicalParent ? 2 : 1, await db.EngineeringRuns.CountAsync(item => item.ProjectId == project, token));
+            Assert.Equal(historicalParent ? 1 + repairCount : 1, await db.EngineeringRuns.CountAsync(item => item.ProjectId == project, token));
             Assert.False(await db.EngineeringSourceInheritance.AnyAsync(item => item.RunId == run, token));
-            Assert.Equal(historicalParent ? 1 : 0, await db.Jobs.CountAsync(item => item.ProjectId == project && item.Kind == "engineering.repair", token));
+            Assert.Equal(historicalParent ? repairCount : 0, await db.Jobs.CountAsync(item => item.ProjectId == project && item.Kind == "engineering.repair", token));
             Assert.False(await db.ActivityEvents.AnyAsync(item => item.ProjectId == project && item.Kind == "BehavioralMappingApproved", token));
             var jobId = current.State.Run.JobId ?? throw new InvalidOperationException("Missing initial engineering job.");
             var job = await db.Jobs.AsNoTracking().SingleAsync(item => item.Id == jobId, token);
