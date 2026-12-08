@@ -396,7 +396,7 @@ public sealed partial class VerificationScopeTests
         var outline = QualifiedCalculatorOutline with
         {
             TestStrategy = boundedRequestId is null ? QualifiedCalculatorOutline.TestStrategy :
-                [.. QualifiedCalculatorOutline.TestStrategy, StaticWebTaskAssetContract.PlanMarker],
+                [.. QualifiedCalculatorOutline.TestStrategy, StaticWebTaskAssetContract.PlanMarker, BoundedSourceDiagnostic.Marker],
             Tasks = QualifiedCalculatorOutline.Tasks.Select(t => t with
             {
                 Description = t.Description + " " + control + (t.Id == "arithmetic"
