@@ -216,6 +216,11 @@ internal sealed partial class EfRepairCycleStore
             }
 
             var parent = await EfEngineeringStore.LoadAsync(context, project, proposal.RunId, cancellation);
+            if (parent.Planning.Specification?.Content.StartsWith(CodingAssistant.Application.Engineering.BoundedSourceDiagnostic.SpecificationPrefix, StringComparison.Ordinal) == true)
+            {
+                throw new DomainException(ErrorCode.InvalidState);
+            }
+
             if (parent.Run.Status == EngineeringRunStatus.Running)
             {
                 throw new DomainException(ErrorCode.BuildBusy);
