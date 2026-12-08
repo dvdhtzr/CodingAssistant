@@ -4,6 +4,7 @@ param(
     [Parameter(Mandatory=$true)][ValidatePattern('^[a-f0-9]{40}$')][string]$ExpectedCommit,
     [ValidateSet('Prepare','Coverage','Readiness','Positive','Negative')][string]$Phase = 'Prepare',
     [string]$PreparationReport,
+    [string]$ResumeReport,
     [string[]]$MappingConfirmations,
     [string[]]$DiscrepancyConfirmations = @()
 )
@@ -45,7 +46,12 @@ if ($Phase -ceq 'Prepare') {
     if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant() -cne $positive[0].reviewFileSha256) { throw 'Original package hash mismatch' }
     $package = Read-Evidence $file
     if (@($package.historicalReceiptNames).Count -ne 10) { throw 'Original ordered receipt selection missing' }
-    & (Join-Path $PSScriptRoot 'Test-V8ActualCandidatePreparation.ps1') -ExpectedCommit $ExpectedCommit -Replacement `
+    if (!$ResumeReport) {
+        $retainedFailure = Join-Path $evidenceRoot '575d44ca9191-c040d008bba344bd8c1b761243063a6e\candidate-preparation.json'
+        if (Test-Path -LiteralPath $retainedFailure -PathType Leaf) { $ResumeReport = $retainedFailure }
+        else { throw 'Exact retained failed-generation report required; do not regenerate the first positive run' }
+    }
+    & (Join-Path $PSScriptRoot 'Test-V8ActualCandidatePreparation.ps1') -ExpectedCommit $ExpectedCommit -Replacement -ResumeReport $ResumeReport `
         -TrustedReceiptName $package.binderPins.receiptName -ReceiptNames ($package.historicalReceiptNames -join ';')
     return
 }

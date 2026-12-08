@@ -143,6 +143,10 @@ public sealed partial class VerificationScopeTests
             facts["modelDigest"] = digest;
             facts["qaModelDigest"] = qaDigest;
             facts["serverVersion"] = version;
+            var resumed = await ReadReplacementResumeAsync(defaults.Coder, digest!, defaults.Qa, qaDigest!, version!, token);
+            facts["resumedFromReportSha256"] = resumed?.ReportSha256;
+            facts["resumedSourceRun"] = resumed?.RunId;
+            facts["resumedSourceRevalidated"] = false;
             Environment.SetEnvironmentVariable(BehavioralDriverEvidenceSource.PinsVariable,
                 JsonSerializer.Serialize(pins, CandidatePreparationJson));
 
@@ -157,27 +161,86 @@ public sealed partial class VerificationScopeTests
                     for (var generation = 1; generation <= 3; generation++)
                     {
                         facts["generation"] = generation;
-                        facts["stage"] = scenario + ":Planning";
-                        await SaveAsync();
-                        var (project, plan) = await CreateActualCandidatePlanAsync(services, scenario, defaults.Coder, token, priorHints);
-                        facts["activeProject"] = project.Value;
-                        facts["stage"] = scenario + ":ActualEngineering";
-                        facts["actualInferenceRequested"] = true;
-                        await SaveAsync();
-                        var started = await services.GetRequiredService<EngineeringService>().StartAsync(project,
-                            new StartEngineeringRunRequest(plan.Revision, plan.PlanSha256), token);
-                        facts["activeRun"] = started.Run.Id;
-                        await SaveAsync();
-                        var jobId = started.Run.JobId ?? throw new InvalidOperationException("Engineering job was not attached.");
-                        var completed = await services.GetRequiredService<JobRunner>().WaitAsync(jobId, token);
-                        facts["lastJobState"] = completed.State.ToString();
-                        facts["lastJobError"] = completed.ErrorCode;
-                        await SaveAsync();
-                        Assert.Equal(JobState.Succeeded, completed.State);
+                        ProjectId project;
+                        string runId;
+                        var reuse = scenario == "positive" && generation == 1 && resumed is not null;
+                        if (reuse)
+                        {
+                            project = ProjectId.Parse(resumed!.ProjectId);
+                            runId = resumed.RunId;
+                            facts["activeProject"] = project.Value;
+                            facts["activeRun"] = runId;
+                            facts["stage"] = scenario + ":RetainedSourceReadback";
+                            await SaveAsync();
+                        }
+                        else
+                        {
+                            facts["stage"] = scenario + ":Planning";
+                            await SaveAsync();
+                            var planned = await CreateActualCandidatePlanAsync(services, scenario, defaults.Coder, token, priorHints);
+                            project = planned.Project;
+                            facts["activeProject"] = project.Value;
+                            facts["stage"] = scenario + ":ActualEngineering";
+                            facts["actualInferenceRequested"] = true;
+                            await SaveAsync();
+                            var started = await services.GetRequiredService<EngineeringService>().StartAsync(project,
+                                new StartEngineeringRunRequest(planned.Plan.Revision, planned.Plan.PlanSha256), token);
+                            runId = started.Run.Id;
+                            facts["activeRun"] = runId;
+                            await SaveAsync();
+                            var jobId = started.Run.JobId ?? throw new InvalidOperationException("Engineering job was not attached.");
+                            var completed = await services.GetRequiredService<JobRunner>().WaitAsync(jobId, token);
+                            facts["lastJobState"] = completed.State.ToString();
+                            facts["lastJobError"] = completed.ErrorCode;
+                            await SaveAsync();
+                            Assert.Equal(JobState.Succeeded, completed.State);
+                        }
+
                         facts["stage"] = scenario + ":SourceProvenanceAndMapping";
                         await SaveAsync();
-                        var package = await CaptureActualCandidateAsync(services, scenario, project, started.Run.Id,
-                            commit, defaults.Coder, digest!, defaults.Qa, qaDigest!, version!, pins, receipts, token);
+                        ActualCandidateReviewPackage package;
+                        try
+                        {
+                            package = await CaptureActualCandidateAsync(services, scenario, project, runId,
+                                commit, defaults.Coder, digest!, defaults.Qa, qaDigest!, version!, pins, receipts, token,
+                                allowScopeRejection: true);
+                            if (reuse)
+                            {
+                                facts["resumedSourceRevalidated"] = true;
+                            }
+                        }
+                        catch (CandidateScopeRejectedException rejection)
+                        {
+                            // The source, exact current plan, job and full write lineage have
+                            // already been validated; only source compatibility is rejected.
+                            var nameOfRejection = scenario + ".generation-" + generation + ".scope-rejected.json";
+                            var pathOfRejection = Path.Combine(workspace, nameOfRejection);
+                            Assert.False(File.Exists(pathOfRejection));
+                            await File.WriteAllTextAsync(pathOfRejection, JsonSerializer.Serialize(rejection.Evidence, CandidatePreparationJson), token);
+                            PrivateDataDirectory.ValidateFile(pathOfRejection);
+                            rejected.Add(new
+                            {
+                                Scenario = scenario,
+                                Generation = generation,
+                                ProjectId = project.Value,
+                                RunId = runId,
+                                rejection.Evidence.SourceFingerprint,
+                                Hints = rejection.Evidence.Hints,
+                                ReviewFile = nameOfRejection,
+                                ReviewFileSha256 = Hash(pathOfRejection),
+                            });
+                            priorHints = rejection.Evidence.Hints;
+                            facts["lastScopeBlockers"] = rejection.Evidence.Scope.Blockers;
+                            facts["lastSourcePreflightFindings"] = rejection.Evidence.FindingCodes;
+                            if (reuse)
+                            {
+                                facts["resumedSourceRevalidated"] = true;
+                            }
+
+                            await SaveAsync();
+                            continue;
+                        }
+
                         // Source is written only as inert JSON text to an owner-private directory,
                         // not as runnable HTML/JS or extracted files. The durable DB is the authority.
                         var name = scenario + ".review.json";
@@ -196,7 +259,7 @@ public sealed partial class VerificationScopeTests
                                 Scenario = scenario,
                                 Generation = generation,
                                 ProjectId = project.Value,
-                                RunId = started.Run.Id,
+                                RunId = runId,
                                 package.Scope.SourceFingerprint,
                                 package.ArchiveSha256,
                                 package.PackageSha256,
@@ -211,7 +274,7 @@ public sealed partial class VerificationScopeTests
 
                         var accepted = Path.Combine(workspace, name);
                         File.Copy(path, accepted, overwrite: false);
-                        candidates.Add(new ActualCandidateSummary(scenario, project.Value, started.Run.Id, package.ExpectedOutcome,
+                        candidates.Add(new ActualCandidateSummary(scenario, project.Value, runId, package.ExpectedOutcome,
                             package.Scope.SourceFingerprint!, package.Scope.LineageSha256!, package.ArchiveSha256,
                             package.Provenance.Count, package.Mapping.ApprovalSha256, name, Hash(accepted), package.PackageSha256));
                         await SaveAsync();
@@ -269,6 +332,9 @@ public sealed partial class VerificationScopeTests
         catch (Exception error)
         {
             facts["failureType"] = error.GetType().FullName;
+            facts["failureSourceFrames"] = new StackTrace(error, true).GetFrames()
+                .Where(frame => frame.GetFileName() is { } name && Path.GetFileName(name).StartsWith("Actual", StringComparison.Ordinal))
+                .Take(8).Select(frame => new { File = Path.GetFileName(frame.GetFileName()), Line = frame.GetFileLineNumber() }).ToArray();
             if (error is DomainException domain)
             {
                 facts["failureCode"] = domain.Error.Code;
@@ -335,7 +401,8 @@ public sealed partial class VerificationScopeTests
 
     private static async Task<ActualCandidateReviewPackage> CaptureActualCandidateAsync(IServiceProvider services,
         string scenario, ProjectId project, string runId, string commit, string model, string digest, string qaModel,
-        string qaDigest, string version, NativeEvaluationBinderPins pins, string[] receipts, CancellationToken cancellation)
+        string qaDigest, string version, NativeEvaluationBinderPins pins, string[] receipts, CancellationToken cancellation,
+        bool allowScopeRejection = false)
     {
         var contexts = services.GetRequiredService<IDbContextFactory<AppDbContext>>();
         VerificationSource source;
@@ -347,14 +414,31 @@ public sealed partial class VerificationScopeTests
         {
             source = await EfEngineeringVerificationReader.ReadAsync(db, project, runId, cancellation);
             scope = StaticWebVerificationScope.Preview(source);
-            Assert.Equal("SCOPE_CANDIDATE", scope.Status);
-            Assert.Empty(scope.Blockers);
             Assert.False(scope.ExecutionEnabled);
+            if (!allowScopeRejection || !IsSourceOnlyScopeRejection(scope.Status, scope.Blockers))
+            {
+                Assert.True(scope.Status == "SCOPE_CANDIDATE", "Scope blockers: " + string.Join(", ", scope.Blockers));
+                Assert.Empty(scope.Blockers);
+            }
+
+            Assert.True(Sha256Hex.IsValid(source.LineageSha256));
             Assert.Equal(model, source.State.Run.Model);
             Assert.Equal(EngineeringRunStatus.Generated, source.State.Run.Status);
             Assert.Equal(2, source.State.Tasks.Count);
             Assert.False(await db.EngineeringSourceInheritance.AnyAsync(i => i.RunId == runId, cancellation));
-            archive = StaticWebSourceArchive.Build(source, scope.ReviewBindingSha256!);
+            if (allowScopeRejection)
+            {
+                Assert.StartsWith(ReplacementSpecificationPrefix, source.State.Planning.Specification!.Content, StringComparison.Ordinal);
+                var outline = source.State.Planning.LatestPlan!.Outline;
+                Assert.Equal(QualifiedCalculatorOutline.Tasks.Select(t => t.Id), outline.Tasks.Select(t => t.Id));
+                Assert.Equal(QualifiedCalculatorOutline.Tasks.SelectMany(t => t.AcceptanceCriteria), outline.Tasks.SelectMany(t => t.AcceptanceCriteria));
+                var jobId = source.State.Run.JobId ?? throw new InvalidOperationException("Missing retained job.");
+                var job = await db.Jobs.AsNoTracking().SingleAsync(j => j.Id == jobId, cancellation);
+                Assert.Equal<ProjectId?>(project, job.ProjectId);
+                Assert.Equal(JobState.Succeeded, job.State);
+                Assert.False(await db.ActivityEvents.AnyAsync(e => e.ProjectId == project && e.Kind == "BehavioralMappingApproved", cancellation));
+            }
+
             var writes = await db.EngineeringSourceWrites.AsNoTracking().Where(w => w.RunId == runId)
                 .OrderBy(w => w.Sequence).ToListAsync(cancellation);
             Assert.Equal(source.State.Tasks.Count, writes.Count);
@@ -382,7 +466,22 @@ public sealed partial class VerificationScopeTests
 
             Assert.Equal(writes.Count, provenance.Select(p => p.LeaseId).Distinct().Count());
             Assert.Equal(SourceFingerprints.OfAny([]), provenance[0].BeforeSourceSha256);
-            Assert.Equal(scope.SourceFingerprint, provenance[^1].AfterSourceSha256);
+            var sourceFingerprint = SourceFingerprints.Of(source.State.Sources);
+            Assert.Equal(sourceFingerprint, provenance[^1].AfterSourceSha256);
+            if (scope.Status != "SCOPE_CANDIDATE")
+            {
+                Assert.True(allowScopeRejection && IsSourceOnlyScopeRejection(scope.Status, scope.Blockers));
+                var findings = StaticWebSourcePreflight.Inspect(new SourceSnapshot(
+                    new SourceSnapshotRun(runId, source.State.Run.Status.ToString()), source.State.Sources));
+                var codes = findings.Findings.Select(finding => finding.Code).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+                var hints = scope.Blockers.Concat(codes).Distinct(StringComparer.Ordinal).ToArray();
+                await transaction.CommitAsync(cancellation);
+                throw new CandidateScopeRejectedException(new CandidateScopeRejection(project.Value, runId, sourceFingerprint,
+                    scope, codes, hints, provenance, source.State.Sources));
+            }
+
+            Assert.Equal(scope.SourceFingerprint, sourceFingerprint);
+            archive = StaticWebSourceArchive.Build(source, scope.ReviewBindingSha256!);
             await transaction.CommitAsync(cancellation);
         }
 

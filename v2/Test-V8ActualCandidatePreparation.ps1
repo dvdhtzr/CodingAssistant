@@ -5,7 +5,8 @@ param(
     [ValidatePattern('^windows-static-web-[a-f0-9]{12}\.json$')][string]$TrustedReceiptName,
     [string]$ReceiptNames = $env:CODINGASSISTANT_TEST_PILOT_RECEIPTS,
     [string]$OutputDirectory = (Join-Path $env:LOCALAPPDATA 'CodingAssistant-V8-ActualCandidatePreparation'),
-    [switch]$Replacement
+    [switch]$Replacement,
+    [string]$ResumeReport
 )
 $ErrorActionPreference = 'Stop'
 if (!$Replacement) { throw 'Original cohort is retired; use -Replacement' }
@@ -121,6 +122,7 @@ $report = Join-Path $out 'candidate-preparation.json'
 $values = @{
     CA_V8_ACTUAL_CANDIDATE_PREPARATION = '1'
     CA_V8_REPLACEMENT_COHORT = '1'
+    CA_V8_REPLACEMENT_RESUME_REPORT = $ResumeReport
     CODINGASSISTANT_TEST_PILOT_RECEIPTS = $ReceiptNames
     CA_V8_REPO = $root
     CA_V8_REPORT = $report
@@ -176,7 +178,8 @@ try {
     if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Raw | Write-Host }
     if ($exit -ne 0) {
         foreach ($file in @($stdout,$stderr)) {
-            Get-Content -LiteralPath $file -TotalCount 30 | Write-Host
+            Select-String -LiteralPath $file -Pattern 'Assert\.|Expected:|Actual:|failed .*Actual_local_engineer|ActualCandidatePreparationTests\.cs:line|Test run summary' -Context 1,3 |
+                Select-Object -First 25 | Out-Host
         }
         throw "Actual source preparation failed: exit $exit"
     }
@@ -231,7 +234,7 @@ try {
     Write-Host 'V8_ACTUAL_CANDIDATE_PREPARATION_FAIL' -ForegroundColor Red
     if (Test-Path -LiteralPath $report) {
         Get-Content -LiteralPath $report -Raw | ConvertFrom-Json |
-            Select-Object commit,passed,stage,failureType,failureCode,lastJobState,lastJobError,elapsedMs |
+            Select-Object commit,passed,stage,failureType,failureCode,lastJobState,lastJobError,lastScopeBlockers,lastSourcePreflightFindings,resumedSourceRun,resumedSourceRevalidated,failureSourceFrames,elapsedMs |
             Format-List | Out-Host
     }
     throw
