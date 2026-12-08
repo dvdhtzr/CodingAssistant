@@ -59,8 +59,9 @@ public sealed partial class EfNativeEvaluationLedger
         }
 
         await RequireSuccessorReceiptAsync(db, review, identity, cancellation);
-        var row = await db.ActivityEvents.AsNoTracking().SingleAsync(e => e.ReferenceType == QualificationExecutionReference &&
-            e.ReferenceId == obligation.AttemptId, cancellation);
+        var row = await db.ActivityEvents.AsNoTracking().SingleOrDefaultAsync(e => e.ReferenceType == QualificationExecutionReference &&
+            e.ReferenceId == obligation.AttemptId, cancellation)
+            ?? throw new DomainException(ErrorCode.PilotNativeRecoveryIdentityInvalid);
         var receipt = NativeQualificationExecutionReceipt.Create(failed, row.CreatedUtc);
         if (row.Kind != QualificationExecutionKind || row.ProjectId != project || row.Actor != ActivityActor.HumanOwner ||
             row.Origin != ActivityOrigin.HostObservation || row.SourceSha256 != identity.SourceFingerprint ||

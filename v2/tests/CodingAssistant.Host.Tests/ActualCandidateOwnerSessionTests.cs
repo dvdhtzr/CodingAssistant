@@ -28,6 +28,8 @@ public sealed partial class VerificationScopeTests
     [Theory]
     [InlineData("positive", "positive")]
     [InlineData("positive-successor", "positive")]
+    [InlineData("post-recovery-readiness", "positive")]
+    [InlineData("post-recovery-positive", "positive")]
     [InlineData("negative-history-persistence", "negative-history-persistence")]
     public void Owner_session_mode_selects_the_retained_readiness_candidate(string mode, string expected)
     {
@@ -39,7 +41,7 @@ public sealed partial class VerificationScopeTests
     }
 
     private static string OwnerCandidateScenario(string scenario) =>
-        scenario is "recovery-readiness" or "positive-successor" ? "positive" : scenario;
+        scenario is "recovery-readiness" or "positive-successor" or "post-recovery-readiness" or "post-recovery-positive" ? "positive" : scenario;
 
     [Fact]
     public async Task Actual_candidate_owner_session_revalidates_and_prepares_exact_plan()
@@ -67,9 +69,11 @@ public sealed partial class VerificationScopeTests
         Assert.Equal(workspace, Path.GetDirectoryName(coverageFile));
         PrivateDataDirectory.ValidateFile(coverageFile);
         var scenario = Required("CA_V8_OWNER_SCENARIO");
-        Assert.Contains(scenario, new[] { "readiness", "recovery-readiness", "positive", "positive-successor", "negative-history-persistence" });
+        Assert.Contains(scenario, new[] { "readiness", "recovery-readiness", "positive", "positive-successor",
+            "negative-history-persistence", "post-recovery-readiness", "post-recovery-positive" });
         var recovery = scenario is "recovery-readiness" or "positive-successor";
-        var live = scenario is not ("readiness" or "recovery-readiness");
+        var postRecovery = scenario is "post-recovery-readiness" or "post-recovery-positive";
+        var live = scenario is not ("readiness" or "recovery-readiness" or "post-recovery-readiness");
         var candidateScenario = OwnerCandidateScenario(scenario);
         var successorConfirmation = Environment.GetEnvironmentVariable("CA_V8_SUCCESSOR_CONFIRMATION");
         var reviewConfirmation = Environment.GetEnvironmentVariable("CA_V8_NATIVE_REVIEW_CONFIRMATION");
@@ -189,7 +193,15 @@ public sealed partial class VerificationScopeTests
                 await using var db = await contexts.CreateDbContextAsync(token);
                 Assert.False(await db.NativePilotAdmissions.AnyAsync(a => a.State == NativePilotAdmissionState.Prepared, token));
                 Assert.False(await db.NativeExecutionProposals.AnyAsync(p => p.State == NativeEvaluationProposalState.Proposed, token));
-                Assert.False(await db.NativePilotAttempts.AnyAsync(a => a.CleanupPending, token));
+                if (postRecovery)
+                {
+                    var pending = Assert.Single(await db.NativePilotAttempts.AsNoTracking().Where(a => a.CleanupPending).ToListAsync(token));
+                    Assert.Equal("fc81eb7c429586f9663fd0e8f63a5f94", pending.AttemptId);
+                }
+                else
+                {
+                    Assert.False(await db.NativePilotAttempts.AnyAsync(a => a.CleanupPending, token));
+                }
                 Assert.False(await db.SourceSmokeReceipts.AnyAsync(r => !r.CleanupConfirmed, token));
             }
 
@@ -201,7 +213,13 @@ public sealed partial class VerificationScopeTests
                 var current = await CaptureActualCandidateAsync(services, package.Scenario, ProjectId.Parse(package.ProjectId),
                     package.RunId, package.Commit, package.Model, package.ModelDigest, package.QaModel, package.QaModelDigest,
                     package.ServerVersion, package.BinderPins, package.HistoricalReceiptNames.ToArray(), token);
-                Assert.Equal(package.PackageSha256, current.PackageSha256);
+                // Original package remains immutable. Requalify only the separately
+                // versioned launch bridge, never the historical or source evidence.
+                Assert.Equal(package.AdditionalPins.GetProperty("inspector").GetString(), current.AdditionalPins.GetProperty("inspector").GetString());
+                Assert.Equal(package.AdditionalPins.GetProperty("transportBridge").GetString(), current.AdditionalPins.GetProperty("transportBridge").GetString());
+                Assert.Equal(CanonicalJson.Hash(package.AdditionalPins.GetProperty("cleanup")), CanonicalJson.Hash(current.AdditionalPins.GetProperty("cleanup")));
+                Assert.True(Sha256Hex.IsValid(package.AdditionalPins.GetProperty("launchBridge").GetString()));
+                Assert.Equal(package.PackageSha256, (current with { AdditionalPins = package.AdditionalPins }).PackageSha256);
             }
 
             using var coverageDoc = JsonDocument.Parse(await File.ReadAllBytesAsync(coverageFile, token));
@@ -266,11 +284,15 @@ public sealed partial class VerificationScopeTests
                 });
             }
 
-            var target = live || recovery ? Assert.Single(verified, v => v.Package.Scenario == candidateScenario) : verified[0];
+            var target = live || recovery || postRecovery ? Assert.Single(verified, v => v.Package.Scenario == candidateScenario) : verified[0];
             var selected = target.Package;
             var inspectorHash = selected.AdditionalPins.GetProperty("inspector").GetString()!;
             var bridgeHash = selected.AdditionalPins.GetProperty("transportBridge").GetString()!;
-            var launchHash = selected.AdditionalPins.GetProperty("launchBridge").GetString()!;
+            var launchHash = Sha256Hex.Of(File.ReadAllBytes(Path.Combine(selected.BinderPins.RepositoryRoot, NativeQualificationLaunchPins.ScriptPath))).Value;
+            var missingObserverHash = Sha256Hex.Of(File.ReadAllBytes(Path.Combine(selected.BinderPins.RepositoryRoot, NativeMissingJournalPins.ScriptPath))).Value;
+            facts["currentLaunchBridgeSha256"] = launchHash;
+            facts["originalLaunchBridgeSha256"] = selected.AdditionalPins.GetProperty("launchBridge").GetString();
+            facts["missingJournalObserverSha256"] = missingObserverHash;
             var cleanupPins = selected.AdditionalPins.GetProperty("cleanup").Deserialize<Dictionary<string, string>>(CandidatePreparationJson)!;
             var receipts = selected.HistoricalReceiptNames;
             NativeCleanupObservationCoordinator.RequirePrivateJournalRoot();
@@ -282,6 +304,56 @@ public sealed partial class VerificationScopeTests
             await ownerSession.ProbeQualificationOwnerAsync(inspectorHash, bridgeHash, receipts, cleanupPins, launchHash, token);
             facts["ownerPipeProbePassed"] = true;
             NativeQualificationSuccessorPlan? successor = null;
+            NativeMissingJournalPlan? missingPlan = null;
+            NativeQualificationExecutionPlan? failedPlan = null;
+            if (postRecovery)
+            {
+                Assert.False(target.Available);
+                Assert.True(Assert.Single(verified, v => v.Package.Scenario == "negative-history-persistence").Available);
+                var failedFile = Path.GetFullPath(Required("CA_V8_FAILED_OWNER_REPORT"));
+                Assert.Equal(workspace, Path.GetDirectoryName(failedFile));
+                PrivateDataDirectory.ValidateFile(failedFile);
+                using var failure = JsonDocument.Parse(await File.ReadAllBytesAsync(failedFile, token));
+                var failed = failure.RootElement;
+                Assert.Equal("03916a05bae91b8486f02b3c4fa121abb730f298", failed.GetProperty("commit").GetString());
+                Assert.Equal("positive-successor", failed.GetProperty("scenario").GetString());
+                Assert.Equal("AuthorizedQualificationAttempt", failed.GetProperty("stage").GetString());
+                Assert.Equal("PILOT_TRANSPORT_RESPONSE_INVALID", failed.GetProperty("failureCode").GetString());
+                Assert.True(failed.GetProperty("actualConsentSupplied").GetBoolean());
+                Assert.False(failed.GetProperty("passed").GetBoolean());
+                Assert.Equal(JsonValueKind.Null, failed.GetProperty("generatedSourceExecuted").ValueKind);
+                failedPlan = failed.GetProperty("executionPlan").Deserialize<NativeQualificationExecutionPlan>(CandidatePreparationJson)!;
+                Assert.Equal("fc81eb7c429586f9663fd0e8f63a5f94", failedPlan.Preflight.AttemptId);
+                Assert.Equal(failed.GetProperty("executionPlan").GetProperty("executionPlanSha256").GetString(), failedPlan.ExecutionPlanSha256);
+                Assert.Equal(target.Identity, failedPlan.Preflight.Identity);
+                facts["stage"] = "MissingJournalRecoveryPreview";
+                await SaveAsync();
+                missingPlan = await ownerSession.PreviewMissingJournalAsync(failedPlan, inspectorHash, bridgeHash,
+                    receipts, cleanupPins, missingObserverHash, token);
+                facts["missingJournalPlan"] = missingPlan;
+                facts["retiredExecutionPlanSha256"] = failedPlan.ExecutionPlanSha256;
+                await SaveAsync();
+                if (!live)
+                {
+                    facts["stage"] = "DisposableMissingJournalRecovery";
+                    await SaveAsync();
+                    await ValidateDisposableMissingJournalRecoveryAsync(selected.BinderPins, inspectorHash, bridgeHash,
+                        receipts, cleanupPins, launchHash, missingObserverHash, token);
+                    facts["disposableMissingJournalRecoveryPassed"] = true;
+                    await using var db = await contexts.CreateDbContextAsync(token);
+                    Assert.Equal(2, await db.NativeEvaluationReviews.CountAsync(token));
+                    Assert.Equal(2, await db.NativeExecutionProposals.CountAsync(token));
+                    Assert.Equal(2, await db.NativePilotAdmissions.CountAsync(token));
+                    Assert.Single(await db.NativeDispatchObligations.ToListAsync(token));
+                    Assert.Single(await db.NativePilotAttempts.Where(a => a.CleanupPending).ToListAsync(token));
+                    Assert.Empty(await db.NativeMissingJournalDispositions.ToListAsync(token));
+                    Assert.Empty(await db.NativeCleanupReceipts.ToListAsync(token));
+                    facts["stage"] = "Complete";
+                    facts["passed"] = true;
+                    return;
+                }
+            }
+
             if (recovery)
             {
                 Assert.False(target.Available);
@@ -396,7 +468,32 @@ public sealed partial class VerificationScopeTests
             facts["stage"] = "ExactNativeReview";
             await SaveAsync();
             NativeEvaluationReview staged;
-            if (recovery)
+            if (postRecovery)
+            {
+                Assert.NotNull(missingPlan);
+                Assert.NotNull(failedPlan);
+                Assert.Equal("post-recovery-readiness", ready.GetProperty("scenario").GetString());
+                Assert.True(ready.GetProperty("disposableMissingJournalRecoveryPassed").GetBoolean());
+                Assert.Equal(launchHash, ready.GetProperty("currentLaunchBridgeSha256").GetString());
+                Assert.Equal(missingObserverHash, ready.GetProperty("missingJournalObserverSha256").GetString());
+                Assert.Equal(missingPlan, ready.GetProperty("missingJournalPlan").Deserialize<NativeMissingJournalPlan>(CandidatePreparationJson));
+                var recoveryConfirmation = Required("CA_V8_POST_RECOVERY_CONFIRMATION");
+                Assert.Equal(missingPlan.Confirmation, recoveryConfirmation);
+                staged = await ownerSession.CommitMissingJournalAndReviewAsync(failedPlan, missingPlan, recoveryConfirmation,
+                    inspectorHash, bridgeHash, receipts, cleanupPins, missingObserverHash, token);
+                Assert.True(staged.IsSuccessor());
+                Assert.Equal(NativeEvaluationReviewState.Reviewed, staged.State);
+                facts["postRecoveryReviewId"] = staged.Id;
+                await using var db = await contexts.CreateDbContextAsync(token);
+                var disposition = await db.NativeMissingJournalDispositions.AsNoTracking().SingleAsync(token);
+                Assert.Equal(missingPlan.PlanSha256, disposition.PlanSha256);
+                Assert.False((await db.NativePilotAttempts.SingleAsync(a => a.AttemptId == failedPlan.Preflight.AttemptId, token)).CleanupPending);
+                Assert.Empty(await db.NativeCleanupReceipts.ToListAsync(token));
+                facts["missingJournalDispositionSha256"] = disposition.ReceiptSha256;
+                facts["stage"] = "MissingJournalDispositionCommitted";
+                await SaveAsync();
+            }
+            else if (recovery)
             {
                 Assert.NotNull(successor);
                 Assert.Equal("recovery-readiness", ready.GetProperty("scenario").GetString());
@@ -416,7 +513,10 @@ public sealed partial class VerificationScopeTests
                 Assert.Equal("REVIEW EVALUATION " + ownerSession.Identity.ReviewSha256, reviewConfirmation);
                 staged = await ownerSession.StageAsync(target.Identity.ReviewSha256, HexId.New(), token);
             }
-            await ownerSession.AcknowledgeAsync(staged.Id, reviewConfirmation!, token);
+            if (!postRecovery)
+            {
+                await ownerSession.AcknowledgeAsync(staged.Id, reviewConfirmation!, token);
+            }
             var proposal = await ownerSession.ProposeAsync(staged.Id, HexId.New(), token);
             try
             {
@@ -431,6 +531,15 @@ public sealed partial class VerificationScopeTests
                     Assert.NotEqual(successor.Binding.PredecessorProposalId, proposal.Id);
                     Assert.NotEqual(successor.Binding.PredecessorAdmissionId, admission.Id);
                     Assert.NotEqual(successor.Binding.PredecessorAttemptId, attempt);
+                }
+
+                if (postRecovery)
+                {
+                    Assert.NotNull(failedPlan);
+                    Assert.NotEqual(failedPlan.Preflight.ProposalId, proposal.Id);
+                    Assert.NotEqual(failedPlan.Preflight.AdmissionId, admission.Id);
+                    Assert.NotEqual(failedPlan.Preflight.AttemptId, attempt);
+                    Assert.NotEqual(missingPlan!.Binding.Original.PredecessorAttemptId, attempt);
                 }
 
                 var expected = candidateScenario == "positive" ? NativeQualificationExpectedOutcome.ChecksPassedNotVerified :
