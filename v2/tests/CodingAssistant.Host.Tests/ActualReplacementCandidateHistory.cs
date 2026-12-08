@@ -28,11 +28,61 @@ public sealed partial class VerificationScopeTests
     private static string CohortHostDirectory(string workspace, bool replacement) =>
         Path.Combine(replacement ? OriginalWorkspace : workspace, "host");
 
+    private const string ReplacementSpecificationPrefix = "# Calculation Journal — static-web qualification\n\nReplacement cohort: " + ReplacementCohort + "\n\n";
+
+    private static void RequireReplacementHeader(JsonElement header, string commit)
+    {
+        Assert.Equal(commit, header.GetProperty("commit").GetString());
+        Assert.Equal(ReplacementCohort, header.GetProperty("cohort").GetString());
+        Assert.Equal(OriginalDisposition, header.GetProperty("originalDispositionSha256").GetString());
+        Assert.Equal(OriginalCleanup, header.GetProperty("originalCleanupReceiptSha256").GetString());
+        Assert.True(header.GetProperty("sourceBuildPreflightPassed").GetBoolean());
+        Assert.True(header.GetProperty("originalEvidenceReadbackPassed").GetBoolean());
+    }
+
+    private static void RequireReplacementPackagePlan(ActualCandidateReviewPackage package)
+    {
+        Assert.StartsWith(ReplacementSpecificationPrefix, package.Specification, StringComparison.Ordinal);
+        Assert.Equal(QualifiedCalculatorOutline.Tasks.Select(t => t.Id), package.Outline.Tasks.Select(t => t.Id));
+        Assert.Equal(QualifiedCalculatorOutline.Tasks.SelectMany(t => t.AcceptanceCriteria),
+            package.Outline.Tasks.SelectMany(t => t.AcceptanceCriteria));
+    }
+
+    [Theory]
+    [InlineData("valid", true)]
+    [InlineData("wrong-commit", false)]
+    [InlineData("wrong-cohort", false)]
+    [InlineData("wrong-disposition", false)]
+    [InlineData("wrong-cleanup", false)]
+    [InlineData("no-preflight", false)]
+    [InlineData("no-history-readback", false)]
+    public void Replacement_header_requires_exact_commit_cohort_and_original_evidence(string control, bool accepted)
+    {
+        var commit = new string('a', 40);
+        var header = JsonSerializer.SerializeToElement(new
+        {
+            commit = control == "wrong-commit" ? new string('b', 40) : commit,
+            cohort = control == "wrong-cohort" ? "original" : ReplacementCohort,
+            originalDispositionSha256 = control == "wrong-disposition" ? new string('0', 64) : OriginalDisposition,
+            originalCleanupReceiptSha256 = control == "wrong-cleanup" ? new string('0', 64) : OriginalCleanup,
+            sourceBuildPreflightPassed = control != "no-preflight",
+            originalEvidenceReadbackPassed = control != "no-history-readback",
+        });
+        if (accepted)
+        {
+            RequireReplacementHeader(header, commit);
+        }
+        else
+        {
+            Assert.NotNull(Record.Exception(() => RequireReplacementHeader(header, commit)));
+        }
+    }
+
     // Inspect the existing retained database BEFORE opening a host that runs startup recovery.
     // No cloning, reset, migration, deletion, new lease file, or synthetic receipt.
     private static async Task RequireReplacementHistoryAsync(string workspace, string commit, bool afterPositive, CancellationToken token)
     {
-        Assert.NotEqual(OriginalWorkspace, workspace);
+        Assert.False(string.Equals(Path.GetFullPath(workspace), Path.GetFullPath(OriginalWorkspace), StringComparison.OrdinalIgnoreCase));
         Assert.Matches("^[a-f0-9]{40}$", commit);
         var storage = new SqliteDatabase(CohortHostDirectory(workspace, true));
         Assert.True(File.Exists(storage.FilePath));

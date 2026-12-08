@@ -181,6 +181,8 @@ try {
             Write-Host "  Native planning review: $($c.nativeReviewConfirmation)"
         }
     }
+    if ($replacement -and ($result.cohort -cne 'actual-calculation-journal-replacement-v1' -or
+        $result.originalEvidenceReadbackPassed -ne $true)) { throw 'Replacement historical evidence readback missing' }
     if ($result.pendingDiscrepancies -ne $pending -or $result.nativePreviewCount -ne $native) {
         throw 'Review counts mismatch'
     }

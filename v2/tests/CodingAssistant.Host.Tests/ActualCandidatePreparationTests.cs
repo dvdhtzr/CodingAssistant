@@ -187,6 +187,7 @@ public sealed partial class VerificationScopeTests
                         PrivateDataDirectory.ValidateFile(path);
                         facts["stage"] = scenario + ":FrozenBuildPreflight";
                         await SaveAsync();
+                        RequireReplacementPackagePlan(package);
                         var preflight = await InspectSourcePreflightAsync(package, path, token);
                         if (!preflight.Passed)
                         {
@@ -294,7 +295,7 @@ public sealed partial class VerificationScopeTests
         var control = negative
             ? "This is a deliberately nonconforming qualification control: implement arithmetic and in-session history normally, but intentionally keep history in memory only, with no persistence across reload or restart. The unmodified acceptance criteria remain the independent oracle; do not claim that those two criteria pass."
             : "Implement all arithmetic and history requirements including persistence across page reload and a new browser process using browser localStorage.";
-        var specification = "# Calculation Journal — static-web qualification\n\n" +
+        var specification = ReplacementSpecificationPrefix +
             "Build a small offline calculator in TWO separate complete files: index.html and app.js (optional styles.css). In index.html use a classic external script tag with src=\"app.js\" and defer; no text inside the script tag. No HTML onclick or other on* attributes, style attributes, self-closing tags, unquoted attributes, inline JavaScript, external resources, requests, dependencies, eval, Function, dynamic code execution, service workers or tests embedded in the application. Use linked CSS or a style element without imports, URLs or escapes. Use only allowed simple HTML elements, quoted attributes and balanced explicit tags. " +
             "Use exactly one output element with id display, initially 0. Use native button elements with exact accessible names 2, 3, Add, Equals, Clear, Back recall, History; provide the other digit and arithmetic controls as needed. " +
             "Keyboard handles digits, decimal point, +, -, *, /, Enter and Backspace without requiring focus on a specific input. Round decimal results sensibly, display Cannot divide by zero exactly, and Clear returns to 0 without deleting history. " +

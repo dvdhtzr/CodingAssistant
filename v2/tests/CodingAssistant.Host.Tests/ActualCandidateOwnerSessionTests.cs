@@ -128,9 +128,7 @@ public sealed partial class VerificationScopeTests
             Assert.Equal(CandidatePreparationVersion, header.GetProperty("version").GetString());
             if (replacement)
             {
-                Assert.Equal(ReplacementCohort, header.GetProperty("cohort").GetString());
-                Assert.True(header.GetProperty("sourceBuildPreflightPassed").GetBoolean());
-                Assert.True(header.GetProperty("originalEvidenceReadbackPassed").GetBoolean());
+                RequireReplacementHeader(header, preparationCommit);
             }
             Assert.True(header.GetProperty("passed").GetBoolean());
             Assert.Equal("Complete", header.GetProperty("stage").GetString());
@@ -173,6 +171,7 @@ public sealed partial class VerificationScopeTests
                 Assert.Equal(Path.GetFullPath(Required("CA_V8_REPO")), package.BinderPins.RepositoryRoot);
                 if (replacement)
                 {
+                    RequireReplacementPackagePlan(package);
                     await RequireSourcePreflightAsync(package, file, token);
                 }
 
