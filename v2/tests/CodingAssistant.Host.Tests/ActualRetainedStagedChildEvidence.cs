@@ -23,16 +23,25 @@ public sealed partial class VerificationScopeTests
     private static async Task<RetainedStagedChildEvidence> CaptureRetainedStagedChildAsync(IServiceProvider services,
         RepairCycleView cycle, CandidateScopeRejection target, StagedRepairSuccessor origin, CancellationToken token)
     {
-        var project = ProjectId.Parse(RetainedRepairProject);
-        var cycleId = JobId.Parse(cycle.Id);
         var contexts = services.GetRequiredService<IDbContextFactory<AppDbContext>>();
         await using var db = await contexts.CreateDbContextAsync(token);
         await using var transaction = await db.Database.BeginTransactionAsync(token);
+        var evidence = await CaptureRetainedStagedChildAsync(db, cycle.Id, cycle.RunId, cycle.BindingSha256, target, origin, token);
+        await transaction.CommitAsync(token);
+        return evidence;
+    }
+
+    private static async Task<RetainedStagedChildEvidence> CaptureRetainedStagedChildAsync(AppDbContext db,
+        string cycle, string childRunId, string bindingSha256, CandidateScopeRejection target,
+        StagedRepairSuccessor origin, CancellationToken token)
+    {
+        var project = ProjectId.Parse(RetainedRepairProject);
+        var cycleId = JobId.Parse(cycle);
         var work = await EfRepairCycleStore.RequireRecheckInTransactionAsync(db, project, cycleId, token);
         var binding = work.Binding;
         Assert.Equal(origin, binding.Successor);
         Assert.Equal(StagedRepairProtocol.Version, binding.StagedProtocol);
-        Assert.Equal(cycle.BindingSha256, binding.Digest());
+        Assert.Equal(bindingSha256, binding.Digest());
         Assert.Equal(RetainedRepairRun, binding.ParentRunId);
         Assert.Equal(RetainedParentSource, binding.ParentSourceSha256);
         Assert.Equal(RetainedParentLineage, binding.ParentLineageSha256);
@@ -40,14 +49,14 @@ public sealed partial class VerificationScopeTests
         Assert.Equal(RetainedProposalHash, binding.ProposalSha256);
         Assert.Equal(RetainedReviewId, binding.ReviewId);
         Assert.Equal(9, binding.TriageRevision);
-        Assert.Equal(cycle.RunId, binding.ChildRunId);
-        Assert.NotEqual(origin.FailedChildRunId, cycle.RunId);
+        Assert.Equal(childRunId, binding.ChildRunId);
+        Assert.NotEqual(origin.FailedChildRunId, childRunId);
         Assert.Equal(new[] { "app.js", "index.html" }, binding.AuthorizedPaths);
         var job = await db.Jobs.AsNoTracking().SingleAsync(row => row.Id == cycleId, token);
         Assert.Equal(JobState.Succeeded, job.State);
         Assert.Equal(1, job.Attempt);
         Assert.Equal(1, job.MaxAttempts);
-        var source = await EfEngineeringVerificationReader.ReadAsync(db, project, cycle.RunId, token);
+        var source = await EfEngineeringVerificationReader.ReadAsync(db, project, childRunId, token);
         Assert.True(source.LatestSource);
         Assert.Equal(work.LineageSha256, source.LineageSha256);
         Assert.True(Sha256Hex.IsValid(source.LineageSha256));
@@ -56,20 +65,20 @@ public sealed partial class VerificationScopeTests
         Assert.Equal(EngineeringRunState.RepairSourceGeneratedPhase, source.State.Run.Phase);
         Assert.Equal(2, source.State.Tasks.Count);
         Assert.All(source.State.Tasks, task => Assert.Equal(EngineeringTaskStatus.Completed, task.Status));
-        var inherited = await db.EngineeringSourceInheritance.AsNoTracking().SingleAsync(row => row.RunId == cycle.RunId, token);
+        var inherited = await db.EngineeringSourceInheritance.AsNoTracking().SingleAsync(row => row.RunId == childRunId, token);
         Assert.Equal(SourceInheritanceKind.Repair, inherited.Kind);
         Assert.Equal(RetainedRepairRun, inherited.ParentRunId);
         Assert.Equal(RetainedParentSource, inherited.SourceSha256);
         Assert.Equal(3, await db.EngineeringRuns.CountAsync(row => row.ProjectId == project, token));
         Assert.Equal(2, await db.Jobs.CountAsync(row => row.ProjectId == project && row.Kind == "engineering.repair", token));
-        Assert.Equal(1, await db.AtlasLedger.CountAsync(row => row.RunId == cycle.RunId, token));
+        Assert.Equal(1, await db.AtlasLedger.CountAsync(row => row.RunId == childRunId, token));
         Assert.False(await db.ActivityEvents.AnyAsync(row => row.ProjectId == project && row.Kind == "BehavioralMappingApproved", token));
         var files = source.State.Sources.OrderBy(file => file.Path, StringComparer.Ordinal).ToArray();
         Assert.Equal(binding.AuthorizedPaths, files.Select(file => file.Path));
-        var writes = await db.EngineeringSourceWrites.AsNoTracking().Where(row => row.RunId == cycle.RunId)
+        var writes = await db.EngineeringSourceWrites.AsNoTracking().Where(row => row.RunId == childRunId)
             .OrderBy(row => row.Sequence).ToListAsync(token);
         Assert.Equal(2, writes.Count);
-        Assert.Equal(2, await db.EngineeringSourceProvenance.CountAsync(row => row.RunId == cycle.RunId, token));
+        Assert.Equal(2, await db.EngineeringSourceProvenance.CountAsync(row => row.RunId == childRunId, token));
         var paths = StagedRepairProtocol.OrderedPaths(binding.AuthorizedPaths);
         var receipts = new List<ActualCandidateSourceReceipt>();
         IReadOnlyList<EngineeringSourceFile> projected = target.SourceFiles;
@@ -81,14 +90,14 @@ public sealed partial class VerificationScopeTests
             Assert.NotEqual(Assert.Single(target.SourceFiles, old => old.Path == file.Path).Sha256, file.Sha256);
             var workItem = StagedRepairProtocol.WorkItem(binding.ProposalId, i + 1);
             var proof = await db.EngineeringSourceProvenance.AsNoTracking().SingleAsync(
-                row => row.RunId == cycle.RunId && row.LeaseId == write.LeaseId, token);
+                row => row.RunId == childRunId && row.LeaseId == write.LeaseId, token);
             var lease = await db.InferenceLeases.AsNoTracking().SingleAsync(
                 row => row.ProjectId == project && row.Id == write.LeaseId, token);
             Assert.Equal(AgentRole.SoftwareEngineer, lease.Role);
             Assert.Equal(InferenceLeaseState.ResponseAccepted, lease.State);
             Assert.Equal(binding.Model, lease.Model);
             Assert.Equal(binding.ModelDigest, lease.ModelDigest);
-            Assert.Equal(EngineeringRunState.ReferenceFor(cycle.RunId, workItem), lease.ReferenceId);
+            Assert.Equal(EngineeringRunState.ReferenceFor(childRunId, workItem), lease.ReferenceId);
             Assert.Equal(workItem, proof.WorkItemId);
             Assert.Equal(binding.PlanSha256, proof.PlanSha256);
             Assert.Equal(SourceFingerprints.Of(projected), write.BeforeSourceSha256);
@@ -110,8 +119,7 @@ public sealed partial class VerificationScopeTests
         Assert.Equal(source.State.SourceFingerprint(), SourceFingerprints.Of(projected));
         var scope = StaticWebVerificationScope.Preview(source);
         Assert.False(scope.ExecutionEnabled);
-        await transaction.CommitAsync(token);
-        return new RetainedStagedChildEvidence(binding, cycle.Id, cycle.RunId, scope, files, target.Provenance, receipts);
+        return new RetainedStagedChildEvidence(binding, cycle, childRunId, scope, files, target.Provenance, receipts);
     }
 
     private static async Task<CandidatePreflightResult> PreflightRetainedStagedChildAsync(RetainedStagedChildEvidence evidence,
