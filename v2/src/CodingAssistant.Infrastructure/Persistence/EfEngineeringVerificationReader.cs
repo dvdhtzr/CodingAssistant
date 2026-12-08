@@ -129,13 +129,24 @@ internal sealed class EfEngineeringVerificationReader(IDbContextFactory<AppDbCon
                     j.Kind == RepairCycleHandler.JobKind, cancellation);
                 if (job is not null)
                 {
-                    var binding = JsonSerializer.Deserialize<RepairCycleJob>(job.PayloadJson, new JsonSerializerOptions(JsonSerializerDefaults.Web))?.Binding;
+                    RepairCycleBinding? binding;
+                    try
+                    {
+                        binding = JsonSerializer.Deserialize<RepairCycleJob>(job.PayloadJson, new JsonSerializerOptions(JsonSerializerDefaults.Web))?.Binding;
+                    }
+                    catch (JsonException)
+                    {
+                        return false;
+                    }
                     if (binding?.StagedProtocol is not null)
                     {
                         if (binding.Digest() != job.BindingSha256 || binding.StagedProtocol != StagedRepairProtocol.Version ||
                             binding.DelegatedOrigin is not null || binding.ProjectId != projectId.Value || binding.ChildRunId != id ||
                             binding.ParentRunId != inherited.ParentRunId || binding.ParentSourceSha256 != expected ||
-                            binding.PlanSha256 != run.PlanSha256 || binding.Model != run.Model ||
+                            binding.PlanSha256 != run.PlanSha256 || binding.SpecificationSha256 != run.SpecificationSha256 ||
+                            binding.ArchitectureSha256 != run.ArchitectureSha256 || binding.Model != run.Model ||
+                            binding.ParentLineageSha256 != CanonicalJson.Hash(evidence.Take(evidence.Count - 1).ToList()).Value ||
+                            !HexId.IsValid(binding.ProposalId) || !Sha256Hex.IsValid(binding.ModelDigest) ||
                             writes.Count != binding.AuthorizedPaths.Length || writes.Count is < 2 or > 3 || inheritedFiles is null)
                         {
                             return false;

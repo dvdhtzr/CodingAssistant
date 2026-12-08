@@ -13,6 +13,8 @@ public static class StagedRepairCoordinator
         SoftwareRepairRequest request, RepairCycleBinding binding, CancellationToken cancellation)
     {
         if (binding.StagedProtocol != StagedRepairProtocol.Version || binding.DelegatedOrigin is not null ||
+            request.ProjectId.Value != binding.ProjectId || request.Model != binding.Model ||
+            request.Plan.PlanSha256 != binding.PlanSha256 || request.Architecture.Sha256 != binding.ArchitectureSha256 ||
             request.RequireCurrentAsync is null || request.ExpectedModelDigest != binding.ModelDigest ||
             SourceFingerprints.Of(request.ExistingFiles) != binding.ParentSourceSha256 ||
             !request.AuthorizedPaths.SequenceEqual(binding.AuthorizedPaths, StringComparer.Ordinal))

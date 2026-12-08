@@ -22,7 +22,7 @@ public sealed record RepairCycleRequest(string? ProposalId, string? ProposalSha2
 /// <summary>One repair cycle, read back from its durable job, its inherited source child run and its evidence.</summary>
 public sealed record RepairCycleView(string Id, string ProjectId, string RunId, string ParentRunId, string ProposalId,
     string Model, IReadOnlyList<string> Paths, string ParentSourceSha256, string SourceSha256, string JobState,
-    string RunStatus, string Phase, string? ErrorCode, string BindingSha256, DateTimeOffset CreatedUtc, bool Current, string? GrantId = null, bool DelegatedAuthorityCurrent = false)
+    string RunStatus, string Phase, string? ErrorCode, string BindingSha256, DateTimeOffset CreatedUtc, bool Current, string? GrantId = null, bool DelegatedAuthorityCurrent = false, string? StagedProtocol = null)
 {
     /// <summary>Write authority exists only while the admitted repair is still in flight.</summary>
     public bool SourceWriteAuthorized => RunStatus == EngineeringRunStatus.Running.ToString() &&

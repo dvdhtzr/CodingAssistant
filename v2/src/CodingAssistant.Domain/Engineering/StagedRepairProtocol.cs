@@ -26,6 +26,11 @@ public static class StagedRepairProtocol
         if (!staticWeb || paths.Count is < 2 or > 3 || paths.Distinct(StringComparer.Ordinal).Count() != paths.Count ||
             paths.Any(path => !SourceRules.IsSafePath(path) || ChangeSetRules.IsReserved(path) ||
                 !source.Any(file => file.Path == path)) ||
+            source.Count is < 2 or > EngineeringLimits.MaxDistinctFiles ||
+            source.Select(file => file.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count() != source.Count ||
+            source.Any(file => !SourceRules.IsSafePath(file.Path) || ChangeSetRules.IsReserved(file.Path) ||
+                Sha256Hex.Of(file.Content).Value != file.Sha256 ||
+                Path.GetExtension(file.Path) is not (".html" or ".js" or ".css" or ".json")) ||
             !source.Any(file => file.Path == "index.html") || !source.Any(file => file.Path == "app.js") ||
             source.Sum(file => (long)file.Content.Length) > MaxProjectedCharacters)
         {

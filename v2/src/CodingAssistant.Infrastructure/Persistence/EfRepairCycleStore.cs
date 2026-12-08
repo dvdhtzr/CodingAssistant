@@ -351,7 +351,7 @@ internal sealed partial class EfRepairCycleStore(IDbContextFactory<AppDbContext>
         return new RepairCycleView(job.Id.Value, project.Value, child.Run.Id, stored.ParentRunId, stored.ProposalId, stored.Model,
             stored.AuthorizedPaths, stored.ParentSourceSha256, child.SourceFingerprint(), job.State.ToString(),
             child.Run.Status.ToString(), child.Run.Phase, child.Run.ErrorCode, job.BindingSha256 ?? "", job.CreatedUtc,
-            latest == child.Run.Id, stored.DelegatedOrigin?.GrantId, delegatedCurrent);
+            latest == child.Run.Id, stored.DelegatedOrigin?.GrantId, delegatedCurrent, stored.StagedProtocol);
     }
 
     private static async Task<Job> FindJobAsync(AppDbContext context, ProjectId project, JobId cycle, CancellationToken cancellation) =>

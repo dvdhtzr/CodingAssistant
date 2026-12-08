@@ -141,6 +141,13 @@ public sealed partial class JobRunner(
                 throw new DomainException(ErrorCode.InvalidState);
             }
 
+            // A repair has one admitted attempt. A restart never replays its inference,
+            // including staged work whose intermediate source existed only in memory.
+            if (job.Kind == "engineering.repair")
+            {
+                throw new DomainException(ErrorCode.InvalidState);
+            }
+
             job.Resume(clock.GetUtcNow());
             await PersistAsync(job);
         }
