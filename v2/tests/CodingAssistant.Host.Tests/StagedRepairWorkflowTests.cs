@@ -247,7 +247,23 @@ public sealed partial class VerificationScopeTests
         }
         Assert.Equal(2, host.Chat.EngineerCalls - calls);
         using var wrongProtocol = await client.PostAsJsonAsync(RepairUrl(project), request with { StagedProtocol = null }, Token);
-        Assert.Equal(HttpStatusCode.Conflict, wrongProtocol.StatusCode);
+        Assert.Equal(successor ? HttpStatusCode.BadRequest : HttpStatusCode.Conflict, wrongProtocol.StatusCode);
+        if (successor)
+        {
+            // Removing only the protocol leaves an invalid successor envelope. Removing the whole
+            // envelope is a valid ordinary request, but cannot replay a consumed successor.
+            using var ordinaryReplay = await client.PostAsJsonAsync(RepairUrl(project), request with
+            {
+                StagedProtocol = null,
+                FailedCycleId = null,
+                SuccessorConfirmation = null,
+            }, Token);
+            Assert.Equal(HttpStatusCode.Conflict, ordinaryReplay.StatusCode);
+            Assert.Equal(2, await check.Jobs.CountAsync(row => row.ProjectId == project &&
+                row.Kind == "engineering.repair", Token));
+            Assert.Equal(3, await check.EngineeringRuns.CountAsync(row => row.ProjectId == project, Token));
+            Assert.Equal(2, host.Chat.EngineerCalls - calls);
+        }
 
         var oldLead = host.Chat.LeadRecheckReply;
         try
