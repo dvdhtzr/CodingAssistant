@@ -76,7 +76,8 @@ public sealed partial class VerificationScopeTests
     public async Task Bounded_generation_admission_requires_grant_and_consumes_exact_project_once()
     {
         const string model = "qwen2.5-coder:14b";
-        var request = HexId.New();
+        var draft = new string('b', 64);
+        var request = Sha256Hex.Of(draft + ":positive").Value[..32];
         var planned = await CreateActualCandidatePlanAsync(host.Services, "positive", model, Token, boundedRequestId: request);
         var store = host.Services.GetRequiredService<IEngineeringStore>();
         Task<EngineeringRunState> Admit(EngineeringAdmission admission) =>
