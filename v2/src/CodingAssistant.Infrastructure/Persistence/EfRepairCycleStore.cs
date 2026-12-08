@@ -190,6 +190,7 @@ internal sealed partial class EfRepairCycleStore(IDbContextFactory<AppDbContext>
             }
 
             StagedRepairProtocol.RequireEligible(child.Sources, stored.AuthorizedPaths, child.Planning.Architecture.StaticWeb);
+            await RequireStagedSuccessorAsync(context, project, stored, cancellation);
         }
 
         var decisions = proposal.Decisions();
@@ -281,7 +282,7 @@ internal sealed partial class EfRepairCycleStore(IDbContextFactory<AppDbContext>
             if (binding.DelegatedOrigin is null && binding.ProposalId == proposalId && binding.ChildRunId == latest &&
                 binding.AuthorizedPaths.SequenceEqual(paths, StringComparer.Ordinal))
             {
-                if (binding.Digest() != job.BindingSha256 || binding.StagedProtocol != stagedProtocol)
+                if (binding.Digest() != job.BindingSha256 || binding.StagedProtocol != stagedProtocol || binding.Successor is not null)
                 {
                     throw new DomainException(ErrorCode.IdempotencyConflict);
                 }

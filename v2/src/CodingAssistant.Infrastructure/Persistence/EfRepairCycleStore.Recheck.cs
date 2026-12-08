@@ -78,6 +78,7 @@ internal sealed partial class EfRepairCycleStore
             throw new DomainException(ErrorCode.SourceChanged);
         }
 
+        await RequireStagedSuccessorAsync(context, project, stored, cancellation);
         var pinned = await PinnedAsync(context, proposal, cancellation);
         if (stored.DelegatedOrigin is { Lineage: { Admission: > 1 } } continuation)
         {

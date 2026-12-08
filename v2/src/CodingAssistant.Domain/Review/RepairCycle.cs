@@ -14,7 +14,8 @@ public sealed record RepairCycleBinding(string ProjectId, string ProposalId, str
     string ParentRunId, string ParentSourceSha256, string ParentLineageSha256, string ChildRunId, string PlanSha256,
     string SpecificationSha256, string ArchitectureSha256, string[] AuthorizedPaths, string Model, string ModelDigest,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DelegatedRepairOrigin? DelegatedOrigin = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StagedProtocol = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StagedProtocol = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StagedRepairSuccessor? Successor = null)
 {
     /// <summary>The exact work identity of this repair's inference; a task identity can never collide with it.</summary>
     public static string WorkItemIdFor(string proposalId) => EngineeringRunState.RepairWorkPrefix + proposalId;
@@ -28,6 +29,15 @@ public sealed record DelegatedRepairOrigin(string GrantId, string GrantSha256, s
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] LineageRepairOrigin? Lineage = null);
 
 public sealed record LineageRepairOrigin(string AuthoritySha256, int Admission);
+
+/// <summary>One new authorization tied to a terminal, zero-write ordinary repair; never a replay grant.</summary>
+public sealed record StagedRepairSuccessor(string FailedCycleId, string FailedChildRunId, string FailedBindingSha256,
+    string FailedEvidenceSha256)
+{
+    public string Digest() => CanonicalJson.Hash(new { protocol = "staged-repair-successor-v1", evidence = this }).Value;
+
+    public string Confirmation() => "AUTHORIZE STAGED REPAIR SUCCESSOR " + Digest();
+}
 
 /// <summary>Payload of the durable repair job.</summary>
 public sealed record RepairCycleJob(RepairCycleBinding Binding);

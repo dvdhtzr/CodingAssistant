@@ -17,7 +17,8 @@ namespace CodingAssistant.Application.Review;
 /// </summary>
 public sealed record RepairCycleRequest(string? ProposalId, string? ProposalSha256, IReadOnlyList<string>? Paths,
     bool OwnerAuthorized, string? Strategy = null, string? StagedProtocol = null,
-    string? TriageSha256 = null, int? TriageRevision = null);
+    string? TriageSha256 = null, int? TriageRevision = null,
+    string? FailedCycleId = null, string? SuccessorConfirmation = null);
 
 /// <summary>One repair cycle, read back from its durable job, its inherited source child run and its evidence.</summary>
 public sealed record RepairCycleView(string Id, string ProjectId, string RunId, string ParentRunId, string ProposalId,
@@ -130,6 +131,13 @@ public sealed class RepairCycleService(IRepairCycleStore store, EngineeringServi
         if (request.StagedProtocol is not null && (request.StagedProtocol != StagedRepairProtocol.Version ||
             delegated is not null || !request.OwnerAuthorized || request.Strategy is not (null or RepairStrategies.Primary) ||
             paths.Count < 2 || !Sha256Hex.IsValid(request.TriageSha256) || request.TriageRevision is not > 0))
+        {
+            throw new DomainException(ErrorCode.InvalidInput);
+        }
+
+        if ((request.FailedCycleId is null) != (request.SuccessorConfirmation is null) ||
+            (request.FailedCycleId is not null && (request.StagedProtocol != StagedRepairProtocol.Version ||
+                !HexId.IsValid(request.FailedCycleId) || request.SuccessorConfirmation is not { Length: 98 })))
         {
             throw new DomainException(ErrorCode.InvalidInput);
         }

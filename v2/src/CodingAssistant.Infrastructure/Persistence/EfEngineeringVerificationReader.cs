@@ -154,6 +154,15 @@ internal sealed class EfEngineeringVerificationReader(IDbContextFactory<AppDbCon
                             return false;
                         }
 
+                        try
+                        {
+                            await EfRepairCycleStore.RequireStagedSuccessorAsync(context, projectId, binding, cancellation);
+                        }
+                        catch (DomainException)
+                        {
+                            return false;
+                        }
+
                         staged = binding;
                     }
                 }
