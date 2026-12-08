@@ -31,7 +31,10 @@ internal sealed class EfEngineeringVerificationReader(IDbContextFactory<AppDbCon
         var latest = await context.EngineeringRuns.Where(r => r.ProjectId == projectId)
             .OrderByDescending(r => r.CreatedUtc).ThenByDescending(r => r.Id).Select(r => r.Id).FirstOrDefaultAsync(cancellation);
         var digest = await CaptureDigestAsync(context, projectId, runId, cancellation);
-        return new VerificationSource(state, latest == runId, digest);
+        var source = new VerificationSource(state, latest == runId, digest);
+        return BoundedSourceDiagnostic.Required(source)
+            ? source with { SourceDiagnosticCurrent = await EfBoundedSourceDiagnosticEvidence.IsCurrentAsync(context, projectId, source, cancellation) }
+            : source;
     }
 
     private static async Task<string?> CaptureDigestAsync(AppDbContext context, ProjectId projectId, string runId,
