@@ -42,16 +42,21 @@ export function inspectSourcePackage(pkg,expectedSource){
     catch(error){if(error instanceof SyntaxError)return false;throw error;}
   });
   const hasJavaScriptAsset=[...manifest.keys()].some(name=>name.endsWith('.js'));
-  // Hints only, not a substitute for the frozen parser. Never echo candidate text.
-  const html=manifest.get('index.html')??'';
+  // Additional source-plan checks, not a security boundary or proof of behavior.
+  // Reject direct lexical uses of prohibited dynamic code tokens conservatively.
+  const requiredAppAsset=manifest.has('app.js');
+  const prohibitedDynamicCode=[...manifest].some(([name,content])=>name.endsWith('.js')&&/\b(?:eval|Function)\b/.test(content));
   const hints=[];
+  if(!requiredAppAsset)hints.push('REQUIRED_APP_JS_MISSING');
+  if(prohibitedDynamicCode)hints.push('PROHIBITED_DYNAMIC_CODE_TOKEN');
   if(!hasJavaScriptAsset)hints.push('NO_SEPARATE_JAVASCRIPT_ASSET');
   if(!build.local_assets_linked)hints.push('RESTRICTED_MARKUP_OR_ASSET_CONTRACT_REJECTED');
   if(!build.javascript_syntax)hints.push('CLASSIC_JAVASCRIPT_SYNTAX_REJECTED');
   return {classification:'SOURCE_ONLY_BUILD_PREFLIGHT',sourceSha256:fingerprint,
     files:manifest.size,hasJavaScriptAsset,rootEntryPresent:manifest.has('index.html'),
     javascriptSyntax:build.javascript_syntax,localAssetsLinked:build.local_assets_linked,
-    passed:build.javascript_syntax&&build.local_assets_linked,
+    requiredAppAsset,prohibitedDynamicCode,
+    passed:build.javascript_syntax&&build.local_assets_linked&&requiredAppAsset&&!prohibitedDynamicCode,
     hints,generatedSourceExecuted:false,executionEnabled:false,runtimeQualified:false,productAccepted:false};
 }
 

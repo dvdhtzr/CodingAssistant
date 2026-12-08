@@ -34,6 +34,14 @@ for(const rows of [
 const syntax=inspect([['index.html',linked],['app.js','return 1;']]);
 assert.equal(syntax.javascriptSyntax,false);
 assert.equal(syntax.localAssetsLinked,true);
+const dynamic=inspect([['index.html',linked],['app.js','const x=eval("1+1");']]);
+assert.equal(dynamic.localAssetsLinked,true);
+assert.equal(dynamic.prohibitedDynamicCode,true);
+assert.equal(dynamic.passed,false);
+const missingApp=inspect([['index.html',html('<script src="other.js"></script>')],['other.js','const x=1;']]);
+assert.equal(missingApp.localAssetsLinked,true);
+assert.equal(missingApp.requiredAppAsset,false);
+assert.equal(missingApp.passed,false);
 const tampered=fixture([['index.html',linked],['app.js','const x=1;']]);
 tampered.sourceFiles[1].content='const x=2;';
 assert.throws(()=>inspectSourcePackage(tampered,tampered.scope.sourceFingerprint));

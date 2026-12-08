@@ -281,11 +281,13 @@ try {
     if (!(Test-Path -LiteralPath $report)) { throw 'Missing owner session report' }
     $result = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
     if ($result.commit -cne $ExpectedCommit -or $result.preparationCommit -cne $accepted -or
-        $result.coverageCommit -cne 'd91fefe09171355edf3527adf61e7d5d410cbc0a' -or
+        $result.coverageCommit -cne $acceptedCoverage -or
         $result.classification -cne 'OWNER_LOCAL_ACTUAL_CANDIDATE_QUALIFICATION_SESSION' -or
         $result.scenario -cne $Scenario -or $result.sourceRegenerated -ne $false -or
         $result.executionEnabled -ne $false -or $result.runtimeQualified -ne $false -or
         $result.productAccepted -ne $false) { throw 'Owner session identity or closed policy mismatch' }
+    if ($replacement -and ($result.cohort -cne 'actual-calculation-journal-replacement-v1' -or
+        $result.originalEvidenceReadbackPassed -ne $true)) { throw 'Replacement historical evidence readback missing' }
     if ($result.stage -cin @('OwnerCancelled','AuthorizationTimedOut')) {
         Write-Host "Owner session retired without authorization: $($result.stage). Do not replay." -ForegroundColor Yellow
         return
@@ -326,7 +328,8 @@ try {
             Write-Host 'V8_ACTUAL_CANDIDATE_SUCCESSOR_READINESS_PASS' -ForegroundColor Green
         } else {
             if (@($result.candidates | Where-Object { $_.available -ne $true }).Count -ne 0) { throw 'Readiness consumed an identity' }
-            Write-Host 'V8_ACTUAL_CANDIDATE_OWNER_READINESS_PASS' -ForegroundColor Green
+            if ($replacement) { Write-Host 'V8_REPLACEMENT_CANDIDATE_OWNER_READINESS_PASS' -ForegroundColor Green }
+            else { Write-Host 'V8_ACTUAL_CANDIDATE_OWNER_READINESS_PASS' -ForegroundColor Green }
         }
     } else {
         if (!$prompted -or $result.readinessOnly -ne $false -or $result.actualConsentSupplied -ne $true -or
@@ -338,7 +341,8 @@ try {
         if ($postRecovery -and $result.missingJournalDispositionSha256 -cnotmatch '^[a-f0-9]{64}$') {
             throw 'Missing durable recovery disposition evidence'
         }
-        Write-Host 'V8_ACTUAL_CANDIDATE_RUNTIME_ATTEMPT_PASS' -ForegroundColor Green
+        if ($replacement) { Write-Host 'V8_REPLACEMENT_CANDIDATE_RUNTIME_ATTEMPT_PASS' -ForegroundColor Green }
+        else { Write-Host 'V8_ACTUAL_CANDIDATE_RUNTIME_ATTEMPT_PASS' -ForegroundColor Green }
     }
 } catch {
     Write-Host 'V8_ACTUAL_CANDIDATE_OWNER_SESSION_FAIL' -ForegroundColor Red

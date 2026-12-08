@@ -73,6 +73,7 @@ public sealed partial class VerificationScopeTests
         var token = deadline.Token;
         var timer = Stopwatch.StartNew();
         var candidates = new List<ActualCandidateSummary>();
+        var rejected = new List<object>();
         var facts = new Dictionary<string, object?>
         {
             ["passed"] = false,
@@ -87,6 +88,7 @@ public sealed partial class VerificationScopeTests
             ["model"] = defaults.Coder,
             ["qaModel"] = defaults.Qa,
             ["candidates"] = candidates,
+            ["preflightRejectedGenerations"] = rejected,
             ["fixturePlanning"] = true,
             ["actualInferenceRequested"] = false,
             ["generatedSourceExecuted"] = false,
@@ -120,6 +122,10 @@ public sealed partial class VerificationScopeTests
             await SaveAsync();
             await RequireReplacementHistoryAsync(workspace, commit, false, token);
             facts["originalEvidenceReadbackPassed"] = true;
+            var originalPackage = JsonSerializer.Deserialize<ActualCandidateReviewPackage>(
+                await File.ReadAllBytesAsync(Path.Combine(OriginalWorkspace, "positive.review.json"), token), CandidatePreparationJson)!;
+            Assert.Equal(CanonicalJson.Hash(originalPackage.BinderPins), CanonicalJson.Hash(pins));
+            Assert.Equal(originalPackage.HistoricalReceiptNames, receipts);
             var inventory = await catalog.ListAsync(token);
             Assert.Contains(defaults.Coder, inventory);
             Assert.Contains(defaults.Qa, inventory);
@@ -129,6 +135,11 @@ public sealed partial class VerificationScopeTests
             Assert.True(Sha256Hex.IsValid(digest));
             Assert.True(Sha256Hex.IsValid(qaDigest));
             Assert.True(EngineerProtocolQualification.IsVersion(version));
+            Assert.Equal(originalPackage.Model, defaults.Coder);
+            Assert.Equal(originalPackage.ModelDigest, digest);
+            Assert.Equal(originalPackage.QaModel, defaults.Qa);
+            Assert.Equal(originalPackage.QaModelDigest, qaDigest);
+            Assert.Equal(originalPackage.ServerVersion, version);
             facts["modelDigest"] = digest;
             facts["qaModelDigest"] = qaDigest;
             facts["serverVersion"] = version;
@@ -140,41 +151,73 @@ public sealed partial class VerificationScopeTests
                 var services = local.Services;
                 foreach (var scenario in new[] { "positive", "negative-history-persistence" })
                 {
-                    facts["stage"] = scenario + ":Planning";
-                    await SaveAsync();
-                    var (project, plan) = await CreateActualCandidatePlanAsync(services, scenario, defaults.Coder, token);
-                    facts["activeProject"] = project.Value;
-                    facts["stage"] = scenario + ":ActualEngineering";
-                    facts["actualInferenceRequested"] = true;
-                    await SaveAsync();
-                    var started = await services.GetRequiredService<EngineeringService>().StartAsync(project,
-                        new StartEngineeringRunRequest(plan.Revision, plan.PlanSha256), token);
-                    facts["activeRun"] = started.Run.Id;
-                    await SaveAsync();
-                    var jobId = started.Run.JobId ?? throw new InvalidOperationException("Engineering job was not attached.");
-                    var completed = await services.GetRequiredService<JobRunner>().WaitAsync(jobId, token);
-                    facts["lastJobState"] = completed.State.ToString();
-                    facts["lastJobError"] = completed.ErrorCode;
-                    await SaveAsync();
-                    Assert.Equal(JobState.Succeeded, completed.State);
-                    facts["stage"] = scenario + ":SourceProvenanceAndMapping";
-                    await SaveAsync();
-                    var package = await CaptureActualCandidateAsync(services, scenario, project, started.Run.Id,
-                        commit, defaults.Coder, digest!, defaults.Qa, qaDigest!, version!, pins, receipts, token);
-                    // Source is written only as inert JSON text to an owner-private directory,
-                    // not as runnable HTML/JS or extracted files. The durable DB is the authority.
-                    var name = scenario + ".review.json";
-                    var path = Path.Combine(workspace, name);
-                    Assert.False(File.Exists(path));
-                    await File.WriteAllTextAsync(path, JsonSerializer.Serialize(package, CandidatePreparationJson), token);
-                    PrivateDataDirectory.ValidateFile(path);
-                    facts["stage"] = scenario + ":FrozenBuildPreflight";
-                    await SaveAsync();
-                    await RequireSourcePreflightAsync(package, path, token);
-                    candidates.Add(new ActualCandidateSummary(scenario, project.Value, started.Run.Id, package.ExpectedOutcome,
-                        package.Scope.SourceFingerprint!, package.Scope.LineageSha256!, package.ArchiveSha256,
-                        package.Provenance.Count, package.Mapping.ApprovalSha256, name, Hash(path), package.PackageSha256));
-                    await SaveAsync();
+                    string[] priorHints = [];
+                    // At most three independently commissioned source-only runs.
+                    // Only a well-formed build-contract rejection admits another run.
+                    for (var generation = 1; generation <= 3; generation++)
+                    {
+                        facts["generation"] = generation;
+                        facts["stage"] = scenario + ":Planning";
+                        await SaveAsync();
+                        var (project, plan) = await CreateActualCandidatePlanAsync(services, scenario, defaults.Coder, token, priorHints);
+                        facts["activeProject"] = project.Value;
+                        facts["stage"] = scenario + ":ActualEngineering";
+                        facts["actualInferenceRequested"] = true;
+                        await SaveAsync();
+                        var started = await services.GetRequiredService<EngineeringService>().StartAsync(project,
+                            new StartEngineeringRunRequest(plan.Revision, plan.PlanSha256), token);
+                        facts["activeRun"] = started.Run.Id;
+                        await SaveAsync();
+                        var jobId = started.Run.JobId ?? throw new InvalidOperationException("Engineering job was not attached.");
+                        var completed = await services.GetRequiredService<JobRunner>().WaitAsync(jobId, token);
+                        facts["lastJobState"] = completed.State.ToString();
+                        facts["lastJobError"] = completed.ErrorCode;
+                        await SaveAsync();
+                        Assert.Equal(JobState.Succeeded, completed.State);
+                        facts["stage"] = scenario + ":SourceProvenanceAndMapping";
+                        await SaveAsync();
+                        var package = await CaptureActualCandidateAsync(services, scenario, project, started.Run.Id,
+                            commit, defaults.Coder, digest!, defaults.Qa, qaDigest!, version!, pins, receipts, token);
+                        // Source is written only as inert JSON text to an owner-private directory,
+                        // not as runnable HTML/JS or extracted files. The durable DB is the authority.
+                        var name = scenario + ".review.json";
+                        var path = Path.Combine(workspace, scenario + ".generation-" + generation + ".review.json");
+                        Assert.False(File.Exists(path));
+                        await File.WriteAllTextAsync(path, JsonSerializer.Serialize(package, CandidatePreparationJson), token);
+                        PrivateDataDirectory.ValidateFile(path);
+                        facts["stage"] = scenario + ":FrozenBuildPreflight";
+                        await SaveAsync();
+                        var preflight = await InspectSourcePreflightAsync(package, path, token);
+                        if (!preflight.Passed)
+                        {
+                            rejected.Add(new
+                            {
+                                Scenario = scenario,
+                                Generation = generation,
+                                ProjectId = project.Value,
+                                RunId = started.Run.Id,
+                                package.Scope.SourceFingerprint,
+                                package.ArchiveSha256,
+                                package.PackageSha256,
+                                ReviewFile = Path.GetFileName(path),
+                                ReviewFileSha256 = Hash(path),
+                                preflight.Hints,
+                            });
+                            priorHints = preflight.Hints;
+                            await SaveAsync();
+                            continue;
+                        }
+
+                        var accepted = Path.Combine(workspace, name);
+                        File.Copy(path, accepted, overwrite: false);
+                        candidates.Add(new ActualCandidateSummary(scenario, project.Value, started.Run.Id, package.ExpectedOutcome,
+                            package.Scope.SourceFingerprint!, package.Scope.LineageSha256!, package.ArchiveSha256,
+                            package.Provenance.Count, package.Mapping.ApprovalSha256, name, Hash(accepted), package.PackageSha256));
+                        await SaveAsync();
+                        break;
+                    }
+
+                    Assert.Single(candidates, candidate => candidate.Scenario == scenario);
                 }
             }
 
@@ -240,7 +283,7 @@ public sealed partial class VerificationScopeTests
     }
 
     private static async Task<(ProjectId Project, ImplementationPlan Plan)> CreateActualCandidatePlanAsync(
-        IServiceProvider services, string scenario, string model, CancellationToken cancellation)
+        IServiceProvider services, string scenario, string model, CancellationToken cancellation, IReadOnlyList<string>? priorHints = null)
     {
         var negative = scenario switch
         {
@@ -256,7 +299,9 @@ public sealed partial class VerificationScopeTests
             "Use exactly one output element with id display, initially 0. Use native button elements with exact accessible names 2, 3, Add, Equals, Clear, Back recall, History; provide the other digit and arithmetic controls as needed. " +
             "Keyboard handles digits, decimal point, +, -, *, /, Enter and Backspace without requiring focus on a specific input. Round decimal results sensibly, display Cannot divide by zero exactly, and Clear returns to 0 without deleting history. " +
             "History opens one section with aria-label Calculation history; use one li per successful calculation and one native button with exact text such as 8 + 2 = 10. Recalling history displays its saved result without adding a calculation. Back recall after Clear retrieves the last successful calculation. " +
-            control + "\n\nIndependent acceptance criteria:\n" +
+            control + (priorHints is { Count: > 0 }
+                ? " Prior independently rejected source-only generation had these build-contract diagnostics: " + string.Join(", ", priorHints) + ". Correct them in this fresh run."
+                : "") + "\n\nIndependent acceptance criteria:\n" +
             string.Join("\n", QualifiedCalculatorOutline.Tasks.SelectMany(t => t.AcceptanceCriteria).Select(c => "- " + c));
         var project = await services.GetRequiredService<ProjectService>().CreateAsync(new CreateProjectRequest(
             HexId.New(), "V8 qualification — " + scenario, "Produce source only for independent Calculation Journal qualification. " + control), cancellation);

@@ -192,7 +192,8 @@ try {
     if ($pending -gt 0) {
         Write-Host 'V8_ACTUAL_CANDIDATE_QA_REVIEW_PENDING' -ForegroundColor Yellow
     } elseif ($native -eq 2) {
-        Write-Host 'V8_ACTUAL_CANDIDATE_COVERAGE_PASS' -ForegroundColor Green
+        if ($replacement) { Write-Host 'V8_REPLACEMENT_CANDIDATE_COVERAGE_PASS' -ForegroundColor Green }
+        else { Write-Host 'V8_ACTUAL_CANDIDATE_COVERAGE_PASS' -ForegroundColor Green }
     } else { throw 'Incomplete native planning previews' }
 } catch {
     Write-Host 'V8_ACTUAL_CANDIDATE_COVERAGE_FAIL' -ForegroundColor Red

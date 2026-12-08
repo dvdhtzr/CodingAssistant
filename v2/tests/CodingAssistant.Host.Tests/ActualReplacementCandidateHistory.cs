@@ -59,6 +59,14 @@ public sealed partial class VerificationScopeTests
         var old = Assert.Single(obligations, o => o.AttemptId == InterruptedAttempt);
         var recoveredPlan = disposition.RequireIntact(old);
         Assert.False(recoveredPlan.HistoricalExecutionKnown);
+        var retiredAuthorization = await db.ActivityEvents.AsNoTracking().SingleAsync(e =>
+            e.ReferenceType == "NativeQualificationExecution" && e.ReferenceId == InterruptedAttempt, token);
+        Assert.Equal("NativeQualificationExecutionAuthorized", retiredAuthorization.Kind);
+        Assert.Equal(ActivityActor.HumanOwner, retiredAuthorization.Actor);
+        Assert.Equal(ActivityOrigin.HostObservation, retiredAuthorization.Origin);
+        Assert.Equal(recoveredPlan.Binding.Identity.ProjectId, retiredAuthorization.ProjectId.Value);
+        Assert.Equal(recoveredPlan.Binding.Identity.SourceFingerprint, retiredAuthorization.SourceSha256);
+        Assert.Equal(JsonSerializer.Serialize(recoveredPlan.Binding.Authorization, new JsonSerializerOptions(JsonSerializerDefaults.Web)), retiredAuthorization.PayloadJson);
         Assert.Equal(OriginalCleanup, Assert.Single(archived, r => r.AttemptId == OriginalAttempt).ReceiptSha256);
         Assert.Equal(afterPositive ? 3 : 2, obligations.Count);
         Assert.Equal(afterPositive ? 2 : 1, archived.Count);
@@ -81,8 +89,11 @@ public sealed partial class VerificationScopeTests
         }
 
         var originalReport = Path.Combine(OriginalWorkspace, "owner-session-3e5d9df16e69404b9db37fc02d0fae5b.json");
-        await RequireCompletedAttemptAsync(db, originalReport, OriginalAttempt, "08d67400f9f268403d8a2839315e7c77859b738d",
+        var originalPlan = await RequireCompletedAttemptAsync(db, originalReport, OriginalAttempt, "08d67400f9f268403d8a2839315e7c77859b738d",
             "post-recovery-positive", NativeQualificationExpectedOutcome.ChecksPassedNotVerified, "BUILD_FAILED", token);
+        Assert.Equal("f4f43d8d6e69b95584de47d4719ddc87076accf784a15ef32847ae6c210b7f30", originalPlan.ExecutionPlanSha256);
+        Assert.Equal("5b4a90e120c7dc7581b97a176dce6e0bc5c8abb8fa2ccaafadd4306dfaff597c",
+            Assert.Single(archived, r => r.AttemptId == OriginalAttempt).JournalSha256);
 
         // Preserve and independently reconstruct BOTH original source identities, not merely their report filenames.
         var preparation = Path.Combine(Path.GetDirectoryName(OriginalWorkspace)!, "candidate-preparation.json");
@@ -96,7 +107,14 @@ public sealed partial class VerificationScopeTests
             Assert.Equal(summary.Scenario + ".review.json", summary.ReviewFile);
             var file = Path.Combine(OriginalWorkspace, summary.ReviewFile);
             PrivateDataDirectory.ValidateFile(file);
-            Assert.Equal(summary.ReviewFileSha256, Sha256Hex.Of(await File.ReadAllBytesAsync(file, token)).Value);
+            var bytes = await File.ReadAllBytesAsync(file, token);
+            Assert.Equal(summary.ReviewFileSha256, Sha256Hex.Of(bytes).Value);
+            var package = JsonSerializer.Deserialize<ActualCandidateReviewPackage>(bytes, CandidatePreparationJson)!;
+            Assert.Equal(summary.PackageSha256, package.PackageSha256);
+            Assert.Equal(summary.ProjectId, package.ProjectId);
+            Assert.Equal(summary.RunId, package.RunId);
+            Assert.Equal(summary.SourceSha256, package.Scope.SourceFingerprint);
+            Assert.Equal(summary.ArchiveSha256, package.ArchiveSha256);
             var source = await EfEngineeringVerificationReader.ReadAsync(db, ProjectId.Parse(summary.ProjectId), summary.RunId, token);
             var scope = StaticWebVerificationScope.Preview(source);
             Assert.Equal(summary.SourceSha256, scope.SourceFingerprint);
@@ -171,8 +189,17 @@ public sealed partial class VerificationScopeTests
         return plan;
     }
 
-    // Only the trusted, fixed parser is executed. Candidate content stays JSON data.
     private static async Task RequireSourcePreflightAsync(ActualCandidateReviewPackage package, string file, CancellationToken token)
+    {
+        var result = await InspectSourcePreflightAsync(package, file, token);
+        Assert.True(result.Passed, "Candidate rejected by frozen source build contract.");
+    }
+
+    private sealed record CandidatePreflightResult(bool Passed, string[] Hints);
+
+    // Only the trusted, fixed parser is executed. Candidate content stays JSON data.
+    // Distinguish well-formed source rejection from invalid input or transport failure.
+    private static async Task<CandidatePreflightResult> InspectSourcePreflightAsync(ActualCandidateReviewPackage package, string file, CancellationToken token)
     {
         var pins = package.BinderPins;
         const string frozen = "tools/m4/static_web_candidate_build.mjs";
@@ -205,6 +232,7 @@ public sealed partial class VerificationScopeTests
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
         var stdout = process.StandardOutput.ReadToEndAsync(timeout.Token);
         var stderr = process.StandardError.ReadToEndAsync(timeout.Token);
+        CandidatePreflightResult observed;
         try
         {
             await process.WaitForExitAsync(timeout.Token);
@@ -218,8 +246,18 @@ public sealed partial class VerificationScopeTests
             Assert.Equal(fileHash, value.GetProperty("reviewFileSha256").GetString());
             Assert.False(value.GetProperty("generatedSourceExecuted").GetBoolean());
             Assert.False(value.GetProperty("executionEnabled").GetBoolean());
-            Assert.True(value.GetProperty("passed").GetBoolean(), "Candidate rejected by frozen source build contract.");
-            Assert.Equal(0, process.ExitCode);
+            var passed = value.GetProperty("passed").GetBoolean();
+            Assert.Equal(value.GetProperty("javascriptSyntax").GetBoolean() && value.GetProperty("localAssetsLinked").GetBoolean() &&
+                value.GetProperty("requiredAppAsset").GetBoolean() && !value.GetProperty("prohibitedDynamicCode").GetBoolean(), passed);
+            Assert.Equal(passed ? 0 : 2, process.ExitCode);
+            var hints = value.GetProperty("hints").Deserialize<string[]>(CandidatePreparationJson)!;
+            Assert.InRange(hints.Length, 0, 5);
+            Assert.All(hints, hint => Assert.Contains(hint, new[]
+            {
+                "REQUIRED_APP_JS_MISSING", "PROHIBITED_DYNAMIC_CODE_TOKEN", "NO_SEPARATE_JAVASCRIPT_ASSET",
+                "RESTRICTED_MARKUP_OR_ASSET_CONTRACT_REJECTED", "CLASSIC_JAVASCRIPT_SYNTAX_REJECTED",
+            }));
+            observed = new CandidatePreflightResult(passed, hints);
         }
         finally
         {
@@ -234,5 +272,6 @@ public sealed partial class VerificationScopeTests
         EvaluationBinderPins.RequireFile(pins.NodeExecutable, pins.NodeSha256);
         EvaluationBinderPins.RequireFile(Path.Combine(pins.RepositoryRoot, frozen), pins.ModulePins[frozen]);
         Assert.Equal(fileHash, Sha256Hex.Of(await File.ReadAllBytesAsync(file, token)).Value);
+        return observed;
     }
 }
