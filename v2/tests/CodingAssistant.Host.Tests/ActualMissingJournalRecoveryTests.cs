@@ -18,7 +18,8 @@ public sealed partial class VerificationScopeTests
     // or a launch capability. Rehearsal does not dispatch generated source.
     private static async Task ValidateDisposableMissingJournalRecoveryAsync(NativeEvaluationBinderPins binderPins,
         string inspectorHash, string bridgeHash, IReadOnlyList<string> receipts,
-        IReadOnlyDictionary<string, string> cleanupPins, string launchHash, string observerHash, CancellationToken token)
+        IReadOnlyDictionary<string, string> cleanupPins, string launchHash, string observerHash,
+        Func<string, Task> checkpoint, CancellationToken token)
     {
         using var fixture = new TestHost();
         var services = fixture.Services;
@@ -39,6 +40,7 @@ public sealed partial class VerificationScopeTests
             TimeProvider.System, project, run, started.Id, binderPins,
             services.GetRequiredService<IBehavioralAssertionProjector>(), token))
         {
+            await checkpoint("OriginalPlanning");
             var original = await session.StageAsync(session.Identity.ReviewSha256, HexId.New(), token);
             await session.AcknowledgeAsync(original.Id, original.ReviewConfirmation(), token);
             var originalProposal = await session.ProposeAsync(original.Id, HexId.New(), token);
@@ -52,8 +54,10 @@ public sealed partial class VerificationScopeTests
             interruptedAttempt = HexId.New();
             var admission = await session.PrepareAdmissionAsync(proposal.Id, HexId.New(), interruptedAttempt,
                 inspectorHash, bridgeHash, receipts, token);
+            await checkpoint("FailedSuccessorFullTransportProbe");
             var failed = await session.PrepareExecutionQualificationPlanAsync(proposal.Id, admission.Id, interruptedAttempt,
                 NativeQualificationExpectedOutcome.ChecksPassedNotVerified, inspectorHash, bridgeHash, receipts, cleanupPins, launchHash, token);
+            await checkpoint("DisposableClaimRehearsal");
             var rehearsal = new NativeQualificationClaimPreview(failed.Preflight);
             await session.RehearseQualificationClaimAsync(rehearsal, rehearsal.Confirmation,
                 inspectorHash, bridgeHash, receipts, cleanupPins, token);
@@ -77,6 +81,7 @@ public sealed partial class VerificationScopeTests
                 Assert.Throws<DomainException>(() => NativeOwnerLease.AcquireFor(db));
             }
 
+            await checkpoint("MissingJournalObservationAndNegativeControls");
             var plan = await session.PreviewMissingJournalAsync(failed, inspectorHash, bridgeHash, receipts, cleanupPins, observerHash, token);
             Assert.False(plan.ExecutionEnabled);
             Assert.False(plan.HistoricalExecutionKnown);
@@ -96,6 +101,7 @@ public sealed partial class VerificationScopeTests
                 Assert.True((await db.NativePilotAttempts.SingleAsync(a => a.AttemptId == interruptedAttempt, token)).CleanupPending);
             }
 
+            await checkpoint("AtomicDispositionAndReview");
             var fresh = await session.CommitMissingJournalAndReviewAsync(failed, plan, plan.Confirmation,
                 inspectorHash, bridgeHash, receipts, cleanupPins, observerHash, token);
             freshReview = fresh.Id;
@@ -109,10 +115,12 @@ public sealed partial class VerificationScopeTests
                 inspectorHash, bridgeHash, receipts, token));
             freshAttempt = HexId.New();
             var newAdmission = await session.PrepareAdmissionAsync(newProposal.Id, HexId.New(), freshAttempt, inspectorHash, bridgeHash, receipts, token);
+            await checkpoint("FreshGenerationFullTransportProbe");
             var newPlan = await session.PrepareExecutionQualificationPlanAsync(newProposal.Id, newAdmission.Id, freshAttempt,
                 failed.Preflight.ExpectedOutcome, inspectorHash, bridgeHash, receipts, cleanupPins, launchHash, token);
             Assert.NotEqual(failed.ExecutionPlanSha256, newPlan.ExecutionPlanSha256);
             Assert.Equal(failed.Preflight.Identity, newPlan.Preflight.Identity);
+            await checkpoint("StaleConsentAndTamperControls");
             await Assert.ThrowsAsync<DomainException>(() => session.ExecuteQualificationAsync(newPlan, failed.Confirmation,
                 inspectorHash, bridgeHash, receipts, cleanupPins, launchHash, token));
             await using (var db = await contexts.CreateDbContextAsync(token))
@@ -131,6 +139,7 @@ public sealed partial class VerificationScopeTests
             await session.RevokeProposalAsync(newProposal.Id, token);
         }
 
+        await checkpoint("RestartReadback");
         await EfNativeEvaluationLedger.RecoverAsync(contexts, TimeProvider.System, token);
         await using var reopened = await contexts.CreateDbContextAsync(token);
         var saved = await reopened.NativeMissingJournalDispositions.SingleAsync(token);

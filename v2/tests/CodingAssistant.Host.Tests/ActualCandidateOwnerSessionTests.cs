@@ -338,7 +338,11 @@ public sealed partial class VerificationScopeTests
                     facts["stage"] = "DisposableMissingJournalRecovery";
                     await SaveAsync();
                     await ValidateDisposableMissingJournalRecoveryAsync(selected.BinderPins, inspectorHash, bridgeHash,
-                        receipts, cleanupPins, launchHash, missingObserverHash, token);
+                        receipts, cleanupPins, launchHash, missingObserverHash, async checkpoint =>
+                        {
+                            facts["disposableRecoveryCheckpoint"] = checkpoint;
+                            await SaveAsync();
+                        }, token);
                     facts["disposableMissingJournalRecoveryPassed"] = true;
                     await using var db = await contexts.CreateDbContextAsync(token);
                     Assert.Equal(2, await db.NativeEvaluationReviews.CountAsync(token));

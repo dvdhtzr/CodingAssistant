@@ -74,6 +74,15 @@ internal sealed partial class NativePreviewJob
                 {
                     throw new DomainException(ErrorCode.PilotJobIoUnconfirmed);
                 }
+
+                // Keep the server alive until the child has completed its ACK write
+                // and accepted our final byte. The child owns the successful close.
+                RequireExactClient(child, owner);
+                await _pipe.WriteAsync(new byte[] { 2 }.AsMemory(), cancellation);
+                if (await _pipe.ReadAsync(acknowledgement.AsMemory(), cancellation) != 0)
+                {
+                    throw new DomainException(ErrorCode.PilotJobIoUnconfirmed);
+                }
             }
             finally
             {
