@@ -54,6 +54,13 @@ internal sealed partial class EfRepairCycleStore
 
             var paths = requestedPaths.OrderBy(p => p, StringComparer.Ordinal).ToArray();
             var strategy = request.Strategy ?? RepairStrategies.Primary;
+            if (request.StagedProtocol is not null && (request.StagedProtocol != StagedRepairProtocol.Version ||
+                delegated is not null || !request.OwnerAuthorized || strategy != RepairStrategies.Primary || paths.Length < 2 ||
+                request.TriageSha256 != proposal.TriageSha256 || request.TriageRevision != proposal.Revision))
+            {
+                throw new DomainException(ErrorCode.ApprovalMismatch);
+            }
+
             var latest = await LatestRunIdAsync(context, project, cancellation);
 
             DelegatedRepairAuthorization? grant = null;
@@ -164,7 +171,7 @@ internal sealed partial class EfRepairCycleStore
 
             // An exact replay of the current cycle returns it; it creates no second run or job.
             if (delegated is null && await LatestStrategyAsync(context, latest, cancellation) == strategy &&
-                await ReplayAsync(context, project, proposal.Id, paths, latest, cancellation) is { } replay)
+                await ReplayAsync(context, project, proposal.Id, paths, latest, request.StagedProtocol, cancellation) is { } replay)
             {
                 return new RepairCycleAdmission(replay, false);
             }
@@ -193,6 +200,11 @@ internal sealed partial class EfRepairCycleStore
                 throw new DomainException(ErrorCode.BuildBusy);
             }
 
+            if (request.StagedProtocol is not null)
+            {
+                StagedRepairProtocol.RequireEligible(parent.Sources, paths, parent.Planning.Architecture.StaticWeb);
+            }
+
             DelegatedRepairOrigin? delegatedOrigin = null;
             if (grant is not null)
             {
@@ -215,7 +227,7 @@ internal sealed partial class EfRepairCycleStore
             var binding = new RepairCycleBinding(project.Value, proposal.Id, proposal.SnapshotSha256, proposal.TriageSha256,
                 proposal.Revision, snapshot.ReviewId, snapshot.ReportsSha256, snapshot.ReviewBindingSha256, snapshot.Origin,
                 parent.Run.Id, parent.SourceFingerprint(), snapshot.LineageSha256, child.Run.Id, parent.Run.PlanSha256,
-                parent.Run.SpecificationSha256, parent.Run.ArchitectureSha256, paths, model, modelDigest, delegatedOrigin);
+                parent.Run.SpecificationSha256, parent.Run.ArchitectureSha256, paths, model, modelDigest, delegatedOrigin, request.StagedProtocol);
             var job = Job.Create(RepairCycleHandler.JobKind, project, JsonSerializer.Serialize(new RepairCycleJob(binding), Json),
                 Sha256Hex.Parse(binding.Digest()), 1, now);
             if (grant is not null)

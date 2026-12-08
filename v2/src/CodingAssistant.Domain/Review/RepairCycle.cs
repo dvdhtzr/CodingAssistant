@@ -13,7 +13,8 @@ public sealed record RepairCycleBinding(string ProjectId, string ProposalId, str
     int TriageRevision, string ReviewId, string ReviewReportsSha256, string ReviewBindingSha256, string Origin,
     string ParentRunId, string ParentSourceSha256, string ParentLineageSha256, string ChildRunId, string PlanSha256,
     string SpecificationSha256, string ArchitectureSha256, string[] AuthorizedPaths, string Model, string ModelDigest,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DelegatedRepairOrigin? DelegatedOrigin = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DelegatedRepairOrigin? DelegatedOrigin = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StagedProtocol = null)
 {
     /// <summary>The exact work identity of this repair's inference; a task identity can never collide with it.</summary>
     public static string WorkItemIdFor(string proposalId) => EngineeringRunState.RepairWorkPrefix + proposalId;

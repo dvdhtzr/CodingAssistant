@@ -34,7 +34,7 @@ public sealed class RepairCycleHandler(IRepairCycleStore store, ISoftwareRepaire
                 work.Child.Planning.Specification!.Content, work.Child.Planning.LatestPlan!, work.Child.Planning.Architecture,
                 work.Child.Sources, work.Binding.AuthorizedPaths, work.Findings,
                 EngineeringRunState.ReferenceFor(work.Binding.ChildRunId, RepairCycleBinding.WorkItemIdFor(work.Binding.ProposalId)));
-            if (work.Binding.DelegatedOrigin is not null)
+            if (work.Binding.DelegatedOrigin is not null || work.Binding.StagedProtocol is not null)
             {
                 request = request with
                 {
@@ -47,12 +47,21 @@ public sealed class RepairCycleHandler(IRepairCycleStore store, ISoftwareRepaire
                 };
             }
 
-            var result = await repairer.RepairAsync(request, cancellation);
-
-            cancellation.ThrowIfCancellationRequested();
-            await RequireModelAsync(project, work.Binding, cancellation);
-            await store.CompleteAsync(project, job.Id, job.BindingSha256, result.Changes, result.ResponseSha256,
-                clock.GetUtcNow(), cancellation);
+            if (work.Binding.StagedProtocol is not null)
+            {
+                var stages = await StagedRepairCoordinator.GenerateAsync(repairer, request, work.Binding, cancellation);
+                cancellation.ThrowIfCancellationRequested();
+                await RequireModelAsync(project, work.Binding, cancellation);
+                await store.CompleteStagedAsync(project, job.Id, job.BindingSha256, stages, clock.GetUtcNow(), cancellation);
+            }
+            else
+            {
+                var result = await repairer.RepairAsync(request, cancellation);
+                cancellation.ThrowIfCancellationRequested();
+                await RequireModelAsync(project, work.Binding, cancellation);
+                await store.CompleteAsync(project, job.Id, job.BindingSha256, result.Changes, result.ResponseSha256,
+                    clock.GetUtcNow(), cancellation);
+            }
             try
             {
                 await notifier.NotifyAsync(project, CancellationToken.None);

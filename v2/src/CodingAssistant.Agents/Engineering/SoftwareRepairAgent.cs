@@ -36,6 +36,8 @@ public sealed class SoftwareRepairAgent(AgentPipeline pipeline) : ISoftwareRepai
             AgentPurpose.SoftwareEngineer, request.Model, request.ReferenceId,
             SourceFingerprints.OfAny(request.ExistingFiles), Policy + (request.Architecture.StaticWeb
                 ? "\nPreserve all prior required behavior. Every replacement must contain the complete actual implementation; no omitted logic or placeholder comments. When repairing multiple files, keep their interfaces consistent."
+                : "") + (request.StagedPaths is not null
+                ? "\nSTAGED REPAIR: Return exactly the ONE assigned replacement file. All other authorized paths are handled in separate stages. Read the full projected context and keep interfaces compatible. No partial source is saved."
                 : ""), Messages(request))
         {
             RequireCurrentAsync = request.RequireCurrentAsync,
@@ -86,7 +88,7 @@ public sealed class SoftwareRepairAgent(AgentPipeline pipeline) : ISoftwareRepai
             .Select(f => new { f.Path, f.Purpose, f.Sha256, f.Content });
         var others = request.ExistingFiles.Where(f => !request.AuthorizedPaths.Contains(f.Path, StringComparer.Ordinal))
             .Select(f => new { f.Path, f.Purpose, f.Sha256 });
-        return
+        List<AgentMessage> messages =
         [
             User("PROJECT OBJECTIVE (data):\n" + request.Objective),
             User("APPROVED PRODUCT SPECIFICATION (data):\n" + request.ApprovedSpecification),
@@ -104,6 +106,13 @@ public sealed class SoftwareRepairAgent(AgentPipeline pipeline) : ISoftwareRepai
             User("AUTHORIZED REPLACEMENT FILES (data; replace only these):\n" + JsonSerializer.Serialize(authorized)),
             User("OTHER SAVED FILES (data; must not change):\n" + JsonSerializer.Serialize(others)),
         ];
+        if (request.StagedPaths is not null)
+        {
+            messages.Add(User("STAGED REPAIR CONTEXT (untrusted projected source, not persisted; only assigned path may change):\n" +
+                JsonSerializer.Serialize(new { repairPaths = request.StagedPaths, files = request.ExistingFiles })));
+        }
+
+        return messages;
     }
 
     private static AgentMessage User(string text) => new(AgentSpeaker.User, text);

@@ -23,6 +23,7 @@ public sealed record SoftwareRepairRequest(
 {
     public Func<CancellationToken, Task>? RequireCurrentAsync { get; init; }
     public string? ExpectedModelDigest { get; init; }
+    public string[]? StagedPaths { get; init; }
 }
 
 /// <summary>
