@@ -97,6 +97,7 @@ public static class ActivityCatalog
         ["RootCauseRefinementReviewed"] = (ActivityCategory.Team, "Independent assessment of revised diagnosis recorded"),
         ["RootCauseRefinementStopped"] = (ActivityCategory.Diagnostics, "Bounded root cause refinement stopped; source unchanged"),
         ["BehavioralCriterionReviewed"] = (ActivityCategory.Engineering, "Independent behavioral criterion coverage assessed; not tested"),
+        ["BoundedGenerationAdmitted"] = (ActivityCategory.Engineering, "Bounded source-only generation admitted"),
         ["BoundedSourceDiagnosticRecorded"] = (ActivityCategory.Engineering, "Exact source diagnostic recorded; not behaviorally tested"),
         ["BehavioralMappingApproved"] = (ActivityCategory.Engineering, "Owner approved exact typed behavioral mapping; not tested"),
         ["BehavioralMappingCriterionBound"] = (ActivityCategory.Engineering, "Exact static criterion match bound to owner mapping"),
