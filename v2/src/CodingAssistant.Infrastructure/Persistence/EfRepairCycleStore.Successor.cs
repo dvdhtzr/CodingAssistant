@@ -109,11 +109,11 @@ internal sealed partial class EfRepairCycleStore
 
         var prior = await CaptureStagedSuccessorAsync(context, project, JobId.Parse(origin.FailedCycleId), cancellation);
         if (prior.Origin != origin || (binding with
-            {
-                ChildRunId = origin.FailedChildRunId,
-                StagedProtocol = null,
-                Successor = null,
-            }).Digest() != prior.Binding.Digest())
+        {
+            ChildRunId = origin.FailedChildRunId,
+            StagedProtocol = null,
+            Successor = null,
+        }).Digest() != prior.Binding.Digest())
         {
             throw new DomainException(ErrorCode.SourceChanged);
         }
