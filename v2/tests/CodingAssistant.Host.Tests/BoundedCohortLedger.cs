@@ -1,4 +1,5 @@
 using System.Text.Json;
+using CodingAssistant.Application.Engineering;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Infrastructure.Storage;
 
@@ -6,7 +7,7 @@ namespace CodingAssistant.Host.Tests;
 
 public sealed partial class VerificationScopeTests
 {
-    private const string BoundedSpecificationPrefix = "# Calculation Journal — static-web qualification\n\nBounded cohort: v8-source-diagnostic-v1\n\n";
+    private const string BoundedSpecificationPrefix = BoundedSourceDiagnostic.SpecificationPrefix;
     private const string BoundedDraftHash = "9ee711be1e5880367efde5ff3f258f69770bfadb1e4819e03e2547cbd009f031";
     private static readonly string[] BoundedScenarios = ["positive", "negative-history-persistence"];
 
@@ -34,8 +35,7 @@ public sealed partial class VerificationScopeTests
     {
         internal string DirectoryPath { get; } = directory;
 
-        internal bool Consumed => File.Exists(Path.Combine(DirectoryPath, "commission.claim")) ||
-            System.IO.Directory.Exists(Path.Combine(DirectoryPath, "commission.claim"));
+        internal bool Consumed => Directory.Exists(DirectoryPath) && Directory.EnumerateFileSystemEntries(DirectoryPath).Any();
 
         internal void Claim(BoundedCommissionBinding binding, string confirmation)
         {
@@ -45,6 +45,11 @@ public sealed partial class VerificationScopeTests
             }
 
             PrivateDataDirectory.Ensure(DirectoryPath);
+            if (Consumed)
+            {
+                throw new IOException("Cohort authority already consumed.");
+            }
+
             WriteOnce("commission.claim", new { Binding = binding, Confirmation = confirmation });
         }
 
@@ -61,6 +66,18 @@ public sealed partial class VerificationScopeTests
             }
 
             var request = binding.RequestId(scenario);
+            if (scenario == "negative-history-persistence")
+            {
+                var positive = Path.Combine(DirectoryPath, "positive.admission");
+                PrivateDataDirectory.ValidateFile(positive);
+                using var admitted = JsonDocument.Parse(File.ReadAllBytes(positive));
+                if (admitted.RootElement.GetProperty("bindingSha256").GetString() != binding.Digest() ||
+                    admitted.RootElement.GetProperty("projectId").GetString() == project)
+                {
+                    throw new InvalidOperationException("Distinct sequential scenario identities required.");
+                }
+            }
+
             WriteOnce(scenario + ".admission", new
             {
                 BindingSha256 = binding.Digest(),
@@ -125,6 +142,7 @@ public sealed partial class VerificationScopeTests
             Assert.Throws<InvalidOperationException>(() => reopened.Reserve(binding with { Commit = new string('0', 40) },
                 "negative-history-persistence", HexId.New(), plan));
             Assert.Throws<InvalidOperationException>(() => reopened.Reserve(binding, "other", project, plan));
+            Assert.Throws<InvalidOperationException>(() => reopened.Reserve(binding, "negative-history-persistence", project, plan));
             reopened.Reserve(binding, "negative-history-persistence", HexId.New(), plan);
             Assert.Throws<IOException>(() => reopened.Reserve(binding, "negative-history-persistence", HexId.New(), plan));
             // A crash after file creation but before writing a valid claim is still terminal.
