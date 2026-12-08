@@ -29,7 +29,9 @@ public sealed class SoftwareRepairAgent(AgentPipeline pipeline) : ISoftwareRepai
     {
         var contract = new AgentContract<EngineeringResult>("software-engineer.repair", MaxAttempts,
             (text, _) => Task.FromResult(Evaluate(request, text)),
-            (error, _) => Task.FromResult<string?>(SoftwareEngineerContracts.Correction(SoftwareEngineerContracts.TransportReason(error))));
+            (error, _) => Task.FromResult<string?>(Correction(error == ErrorCode.ModelOutputTruncated
+                ? "OUTPUT_TRUNCATED: Use concise complete replacements within the output budget."
+                : SoftwareEngineerContracts.TransportReason(error))));
         return pipeline.RunAsync(contract, new AgentCall(request.ProjectId, AgentRole.SoftwareEngineer,
             AgentPurpose.SoftwareEngineer, request.Model, request.ReferenceId,
             SourceFingerprints.OfAny(request.ExistingFiles), Policy + (request.Architecture.StaticWeb
@@ -45,7 +47,7 @@ public sealed class SoftwareRepairAgent(AgentPipeline pipeline) : ISoftwareRepai
     {
         if (!SoftwareEngineerContracts.TryParse(text, out var result, out var problem))
         {
-            return new AgentVerdict<EngineeringResult>.Retry(SoftwareEngineerContracts.Correction(problem));
+            return Reject(problem);
         }
 
         try
@@ -56,17 +58,26 @@ public sealed class SoftwareRepairAgent(AgentPipeline pipeline) : ISoftwareRepai
         catch (DomainException)
         {
             // Only the authorized files, each actually changed; the correction never echoes the rejected text.
-            return new AgentVerdict<EngineeringResult>.Retry(SoftwareEngineerContracts.Correction(
-                "SCOPE: Replace only the authorized files, each with changed complete content."));
+            return Reject("REPAIR_SCOPE: Replace only authorized existing paths, with changed complete content and within size limits.");
         }
 
         if (request.Architecture.StaticWeb && !CompleteSourceGuard.Accepts(result!))
         {
-            return new AgentVerdict<EngineeringResult>.Retry(SoftwareEngineerContracts.Correction(CompleteSourceGuard.Correction));
+            return Reject(CompleteSourceGuard.Correction);
         }
 
         return new AgentVerdict<EngineeringResult>.Accept(new EngineeringResult(result!, Sha256Hex.Of(text).Value));
     }
+
+    private static AgentVerdict<EngineeringResult>.Retry Reject(string reason) =>
+        new(Correction(reason)) { RejectionCategory = SoftwareEngineerContracts.Category(reason) };
+
+    internal static string Correction(string reason) =>
+        "The previous repair response FAILED validation. Reason: " + reason +
+        "\nReturn one complete JSON object with summary, files (path, purpose, content), and verificationNotes. " +
+        "Use only the exact authorized existing paths. Include every changed file necessary to address all classified defects. " +
+        "Do not omit required fixes, add paths, or replace working functionality with placeholders. " +
+        "Keep implementation concise while retaining complete source and cross-file consistency. Do not claim tests were run.";
 
     private static List<AgentMessage> Messages(SoftwareRepairRequest request)
     {

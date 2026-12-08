@@ -399,6 +399,27 @@ public sealed class SoftwareEngineerTests
     }
 
     [Fact]
+    public async Task Repair_retry_preserves_required_scope_and_does_not_echo_rejected_content()
+    {
+        var (request, _) = Request();
+        var original = "<!doctype html><title>Old</title>\n";
+        var prior = new EngineeringSourceFile("index.html", "Browser entry point", original, Sha256Hex.Of(original).Value, "notes-page", "2026");
+        var repair = new SoftwareRepairRequest(request.ProjectId, request.Model, request.Objective, request.ApprovedSpecification,
+            request.Plan, request.Architecture, [prior], ["index.html"], [], request.ReferenceId);
+        var invoker = new ScriptedInvoker("private-canary-invalid-json", Valid);
+        var agent = new SoftwareRepairAgent(new AgentPipeline(invoker, NullLogger<AgentPipeline>.Instance));
+
+        var result = await agent.RepairAsync(repair, Token);
+
+        Assert.Equal("index.html", Assert.Single(result.Changes.Files).Path);
+        var correction = invoker.Calls[1].Messages[^1].Text;
+        Assert.Contains("JSON_SYNTAX", correction, StringComparison.Ordinal);
+        Assert.Contains("every changed file necessary", correction, StringComparison.Ordinal);
+        Assert.DoesNotContain("return fewer files", correction, StringComparison.Ordinal);
+        Assert.DoesNotContain("private-canary", correction, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Policies_are_v1_verbatim()
     {
         static string Hash(string text) =>

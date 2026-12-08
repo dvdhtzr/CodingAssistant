@@ -94,7 +94,7 @@ public sealed partial class VerificationScopeTests
             facts["authorizationBindingSha256"] = hash;
             facts["validatedTriageCommit"] = ValidatedTriageCommit;
             facts["validatedTriageReportSha256"] = Sha256Hex.Of(previewBytes).Value;
-            facts["authorization"] = expected;
+            facts["authorization"] = expected.Clone();
             await SaveAsync();
 
             await RequireReplacementHistoryAsync(workspace, commit, false, token);
@@ -259,6 +259,19 @@ public sealed partial class VerificationScopeTests
         {
             await SaveAsync();
         }
+    }
+
+    [Fact]
+    public void Retained_repair_authorization_report_survives_document_disposal()
+    {
+        var facts = new Dictionary<string, object?>();
+        using (var document = JsonDocument.Parse("""{"bindingSha256":"example"}"""))
+        {
+            facts["authorization"] = document.RootElement.Clone();
+        }
+
+        using var serialized = JsonDocument.Parse(JsonSerializer.Serialize(facts, CandidatePreparationJson));
+        Assert.Equal("example", serialized.RootElement.GetProperty("authorization").GetProperty("bindingSha256").GetString());
     }
 
     private sealed class RetainedTwoFileRepairFactory(ILoggerFactory logs, ModelDefaults defaults) : IChatClientFactory

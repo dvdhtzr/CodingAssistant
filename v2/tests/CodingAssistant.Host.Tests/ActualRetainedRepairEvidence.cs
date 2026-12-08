@@ -17,15 +17,23 @@ public sealed partial class VerificationScopeTests
     private static async Task<CandidateScopeRejection> RequireRetainedRepairTargetAsync(IServiceProvider services,
         JsonElement header, string model, string digest, CancellationToken token, bool afterRepair = false)
     {
+        var contexts = services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        await using var db = await contexts.CreateDbContextAsync(token);
+        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        var target = await ReadRetainedRepairTargetAsync(db, header, model, digest, token, afterRepair);
+        await transaction.CommitAsync(token);
+        return target;
+    }
+
+    private static async Task<CandidateScopeRejection> ReadRetainedRepairTargetAsync(AppDbContext db,
+        JsonElement header, string model, string digest, CancellationToken token, bool afterRepair)
+    {
         var workspace = Path.Combine(Path.GetDirectoryName(ExhaustedReport)!, "private-candidates");
         Assert.Equal(workspace, header.GetProperty("workspace").GetString());
         var rows = header.GetProperty("preflightRejectedGenerations").EnumerateArray().ToArray();
         Assert.Equal(3, rows.Length);
         var projects = new[] { "8eb149644db8c5d44d34a5208faecf92", "bf383d93e6106055d60edbb8353f8d2a", RetainedRepairProject };
         var runs = new[] { "ce27232f260cc4abe0f8608ab823bbd8", "e449aca682906050804a856769ab3291", RetainedRepairRun };
-        var contexts = services.GetRequiredService<IDbContextFactory<AppDbContext>>();
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
         CandidateScopeRejection? target = null;
         for (var i = 0; i < rows.Length; i++)
         {
@@ -142,7 +150,6 @@ public sealed partial class VerificationScopeTests
             Assert.Equal(current.State.SourceFingerprint(), fingerprint);
         }
 
-        await transaction.CommitAsync(token);
         return target ?? throw new InvalidOperationException("Exact third generation was not recovered.");
     }
 }
