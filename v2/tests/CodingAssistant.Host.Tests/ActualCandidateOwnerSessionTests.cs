@@ -21,6 +21,26 @@ public sealed partial class VerificationScopeTests
 {
     private const string AcceptedActualCoverageCommit = "d91fefe09171355edf3527adf61e7d5d410cbc0a";
 
+    private static JsonElement SelectOwnerReadinessCandidate(JsonElement readiness, string candidateScenario) =>
+        Assert.Single(readiness.GetProperty("candidates").EnumerateArray(),
+            row => row.GetProperty("scenario").GetString() == candidateScenario);
+
+    [Theory]
+    [InlineData("positive", "positive")]
+    [InlineData("positive-successor", "positive")]
+    [InlineData("negative-history-persistence", "negative-history-persistence")]
+    public void Owner_session_mode_selects_the_retained_readiness_candidate(string mode, string expected)
+    {
+        using var readiness = JsonDocument.Parse("""
+            {"candidates":[{"scenario":"positive","available":false},{"scenario":"negative-history-persistence","available":true}]}
+            """);
+        var candidate = SelectOwnerReadinessCandidate(readiness.RootElement, OwnerCandidateScenario(mode));
+        Assert.Equal(expected, candidate.GetProperty("scenario").GetString());
+    }
+
+    private static string OwnerCandidateScenario(string scenario) =>
+        scenario is "recovery-readiness" or "positive-successor" ? "positive" : scenario;
+
     [Fact]
     public async Task Actual_candidate_owner_session_revalidates_and_prepares_exact_plan()
     {
@@ -50,7 +70,7 @@ public sealed partial class VerificationScopeTests
         Assert.Contains(scenario, new[] { "readiness", "recovery-readiness", "positive", "positive-successor", "negative-history-persistence" });
         var recovery = scenario is "recovery-readiness" or "positive-successor";
         var live = scenario is not ("readiness" or "recovery-readiness");
-        var candidateScenario = recovery ? "positive" : scenario;
+        var candidateScenario = OwnerCandidateScenario(scenario);
         var successorConfirmation = Environment.GetEnvironmentVariable("CA_V8_SUCCESSOR_CONFIRMATION");
         var reviewConfirmation = Environment.GetEnvironmentVariable("CA_V8_NATIVE_REVIEW_CONFIRMATION");
         var consentFile = report + ".owner-consent";
@@ -368,8 +388,9 @@ public sealed partial class VerificationScopeTests
             Assert.False(ready.GetProperty("executionPlanPrepared").GetBoolean());
             Assert.False(ready.GetProperty("actualConsentSupplied").GetBoolean());
             Assert.False(ready.GetProperty("generatedSourceExecuted").GetBoolean());
-            var readyCandidate = Assert.Single(ready.GetProperty("candidates").EnumerateArray(),
-                row => row.GetProperty("scenario").GetString() == scenario);
+            facts["stage"] = "SameCommitReadinessReadback";
+            await SaveAsync();
+            var readyCandidate = SelectOwnerReadinessCandidate(ready, candidateScenario);
             Assert.Equal(selected.PackageSha256, readyCandidate.GetProperty("packageSha256").GetString());
             Assert.Equal(target.Identity, readyCandidate.GetProperty("nativeIdentity").Deserialize<NativeEvaluationIdentity>(CandidatePreparationJson));
             facts["stage"] = "ExactNativeReview";
