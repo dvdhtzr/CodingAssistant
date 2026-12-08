@@ -28,6 +28,13 @@ public static class BoundedSourceDiagnostic
             task.AcceptanceCriteria.Select((criterion, index) => new { Id = task.Id + ":" + (index + 1), Text = criterion })).ToArray()).Value;
 }
 
+/// <summary>Internal owner-local grant; not an HTTP request field or execution grant.</summary>
+public sealed record BoundedGenerationAdmission(string CommissionBindingSha256, string DraftSha256, string Scenario,
+    string RequestId, string ProjectId, string PlanSha256, string Model)
+{
+    public string Digest() => CanonicalJson.Hash(this).Value;
+}
+
 public sealed record BoundedSourceDiagnosticReceipt(string Version, string ProjectId, string RunId,
     string SourceSha256, string LineageSha256, string PlanSha256, string SpecificationSha256,
     string ArchitectureSha256, string CriteriaSha256, string CommissionBindingSha256, string DiagnosticSha256,
