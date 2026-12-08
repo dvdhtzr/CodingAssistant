@@ -146,6 +146,7 @@ public sealed partial class VerificationScopeTests
             var resumed = await ReadReplacementResumeAsync(defaults.Coder, digest!, defaults.Qa, qaDigest!, version!, token);
             facts["resumedFromReportSha256"] = resumed?.ReportSha256;
             facts["resumedSourceRun"] = resumed?.RunId;
+            facts["resumedGeneration"] = resumed?.Generation;
             facts["resumedSourceRevalidated"] = false;
             Environment.SetEnvironmentVariable(BehavioralDriverEvidenceSource.PinsVariable,
                 JsonSerializer.Serialize(pins, CandidatePreparationJson));
@@ -153,17 +154,25 @@ public sealed partial class VerificationScopeTests
             using (var local = TestHost.Open(hostDirectory, retainDataDirectory: true, qualificationServices: Register))
             {
                 var services = local.Services;
+                Assert.NotNull(resumed);
+                facts["stage"] = "PriorRejectedGenerationReadback";
+                await SaveAsync();
+                var resumedHints = await RevalidatePriorRejectedGenerationsAsync(services, resumed, workspace,
+                    defaults.Coder, digest!, defaults.Qa, qaDigest!, version!, pins, receipts, rejected, token);
+                facts["priorRejectedGenerationsRevalidated"] = true;
+                await SaveAsync();
                 foreach (var scenario in new[] { "positive", "negative-history-persistence" })
                 {
-                    string[] priorHints = [];
-                    // At most three independently commissioned source-only runs.
+                    var firstGeneration = scenario == "positive" ? resumed.Generation : 1;
+                    string[] priorHints = scenario == "positive" ? resumedHints : [];
+                    // Count all prior rejected generations against the original budget.
                     // Only a well-formed build-contract rejection admits another run.
-                    for (var generation = 1; generation <= 3; generation++)
+                    for (var generation = firstGeneration; generation <= 3; generation++)
                     {
                         facts["generation"] = generation;
                         ProjectId project;
                         string runId;
-                        var reuse = scenario == "positive" && generation == 1 && resumed is not null;
+                        var reuse = scenario == "positive" && generation == resumed.Generation;
                         if (reuse)
                         {
                             project = ProjectId.Parse(resumed!.ProjectId);
@@ -281,6 +290,8 @@ public sealed partial class VerificationScopeTests
                         break;
                     }
 
+                    facts["stage"] = scenario + ":GenerationBudgetCheck";
+                    await SaveAsync();
                     Assert.Single(candidates, candidate => candidate.Scenario == scenario);
                 }
             }

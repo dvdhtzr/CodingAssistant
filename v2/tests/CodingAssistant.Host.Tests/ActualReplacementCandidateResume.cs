@@ -2,13 +2,21 @@ using System.Text.Json;
 using CodingAssistant.CodeAtlas;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Infrastructure.Execution;
 using CodingAssistant.Infrastructure.Storage;
 
 namespace CodingAssistant.Host.Tests;
 
 public sealed partial class VerificationScopeTests
 {
-    private sealed record ReplacementResume(string ProjectId, string RunId, string ReportSha256);
+    private const string ResumePreparationCommit = "575d44ca9191e708e69b8a3c44b78afe335ca1d4";
+
+    private sealed record PriorRejectedGeneration(string Scenario, int Generation, string ProjectId, string RunId,
+        string SourceFingerprint, string ArchiveSha256, string PackageSha256, string ReviewFile,
+        string ReviewFileSha256, string[] Hints);
+
+    private sealed record ReplacementResume(string ProjectId, string RunId, int Generation, string ReportSha256,
+        string Workspace, PriorRejectedGeneration[] Rejected);
 
     private static async Task<ReplacementResume?> ReadReplacementResumeAsync(string model, string digest, string qaModel,
         string qaDigest, string version, CancellationToken token)
@@ -27,7 +35,7 @@ public sealed partial class VerificationScopeTests
         var bytes = await File.ReadAllBytesAsync(expected, token);
         using var doc = JsonDocument.Parse(bytes);
         var row = doc.RootElement;
-        Assert.Equal("575d44ca9191e708e69b8a3c44b78afe335ca1d4", row.GetProperty("commit").GetString());
+        Assert.Equal(ResumePreparationCommit, row.GetProperty("commit").GetString());
         Assert.Equal(ReplacementCohort, row.GetProperty("cohort").GetString());
         Assert.Equal("OWNER_LOCAL_ACTUAL_SOURCE_PREPARATION_NO_EXECUTION", row.GetProperty("classification").GetString());
         Assert.Equal(CandidatePreparationVersion, row.GetProperty("version").GetString());
@@ -41,9 +49,11 @@ public sealed partial class VerificationScopeTests
         Assert.Equal("positive:SourceProvenanceAndMapping", row.GetProperty("stage").GetString());
         Assert.Equal("Xunit.Sdk.EqualException", row.GetProperty("failureType").GetString());
         Assert.Equal("Succeeded", row.GetProperty("lastJobState").GetString());
-        Assert.Equal(1, row.GetProperty("generation").GetInt32());
+        var generation = row.GetProperty("generation").GetInt32();
         Assert.Empty(row.GetProperty("candidates").EnumerateArray());
-        Assert.Empty(row.GetProperty("preflightRejectedGenerations").EnumerateArray());
+        var rejected = row.GetProperty("preflightRejectedGenerations").Deserialize<PriorRejectedGeneration[]>(CandidatePreparationJson)!;
+        RequireResumeSequence(generation, rejected.Select(item => item.Generation));
+        Assert.All(rejected, item => Assert.Equal("positive", item.Scenario));
         foreach (var flag in new[] { "generatedSourceExecuted", "coverageApproved", "executionPlanPrepared",
             "actualConsentSupplied", "executionEnabled", "runtimeQualified", "productAccepted" })
         {
@@ -57,7 +67,75 @@ public sealed partial class VerificationScopeTests
         Assert.Equal(version, row.GetProperty("serverVersion").GetString());
         var project = HexId.Require(row.GetProperty("activeProject").GetString()!);
         var run = HexId.Require(row.GetProperty("activeRun").GetString()!);
-        return new ReplacementResume(project, run, Sha256Hex.Of(bytes).Value);
+        Assert.Equal(rejected.Length + 1, rejected.Select(item => HexId.Require(item.ProjectId)).Append(project).Distinct().Count());
+        Assert.Equal(rejected.Length + 1, rejected.Select(item => HexId.Require(item.RunId)).Append(run).Distinct().Count());
+        var workspace = Path.Combine(Path.GetDirectoryName(expected)!, "private-candidates");
+        return new ReplacementResume(project, run, generation, Sha256Hex.Of(bytes).Value, workspace, rejected);
+    }
+
+    private static void RequireResumeSequence(int generation, IEnumerable<int> rejected)
+    {
+        Assert.InRange(generation, 1, 3);
+        Assert.Equal(Enumerable.Range(1, generation - 1), rejected);
+    }
+
+    [Theory]
+    [InlineData(1, new int[0], true)]
+    [InlineData(2, new[] { 1 }, true)]
+    [InlineData(3, new[] { 1, 2 }, true)]
+    [InlineData(2, new int[0], false)]
+    [InlineData(3, new[] { 1, 1 }, false)]
+    [InlineData(3, new[] { 2, 1 }, false)]
+    [InlineData(4, new[] { 1, 2, 3 }, false)]
+    public void Replacement_resume_preserves_the_original_generation_budget(int generation, int[] rejected, bool expected)
+    {
+        if (expected)
+        {
+            RequireResumeSequence(generation, rejected);
+        }
+        else
+        {
+            Assert.NotNull(Record.Exception(() => RequireResumeSequence(generation, rejected)));
+        }
+    }
+
+    private static async Task<string[]> RevalidatePriorRejectedGenerationsAsync(IServiceProvider services, ReplacementResume resume,
+        string workspace, string model, string digest, string qaModel, string qaDigest, string version,
+        NativeEvaluationBinderPins pins, string[] receipts, List<object> rejected, CancellationToken token)
+    {
+        string[] lastHints = [];
+        foreach (var prior in resume.Rejected)
+        {
+            Assert.Equal("positive.generation-" + prior.Generation + ".review.json", prior.ReviewFile);
+            var path = Path.Combine(resume.Workspace, prior.ReviewFile);
+            PrivateDataDirectory.ValidateFile(path);
+            Assert.InRange(new FileInfo(path).Length, 1L, 2097152L);
+            var bytes = await File.ReadAllBytesAsync(path, token);
+            Assert.Equal(prior.ReviewFileSha256, Sha256Hex.Of(bytes).Value);
+            var saved = JsonSerializer.Deserialize<ActualCandidateReviewPackage>(bytes, CandidatePreparationJson)!;
+            Assert.Equal(ResumePreparationCommit, saved.Commit);
+            Assert.Equal(prior.ProjectId, saved.ProjectId);
+            Assert.Equal(prior.RunId, saved.RunId);
+            Assert.Equal(prior.SourceFingerprint, saved.Scope.SourceFingerprint);
+            Assert.Equal(prior.ArchiveSha256, saved.ArchiveSha256);
+            Assert.Equal(prior.PackageSha256, saved.PackageSha256);
+            RequireReplacementPackagePlan(saved);
+            Assert.Contains("Implement all arithmetic and history requirements including persistence across page reload", saved.Specification, StringComparison.Ordinal);
+            var current = await CaptureActualCandidateAsync(services, "positive", ProjectId.Parse(prior.ProjectId), prior.RunId,
+                ResumePreparationCommit, model, digest, qaModel, qaDigest, version, pins, receipts, token, allowScopeRejection: true);
+            Assert.Equal(saved.PackageSha256, current.PackageSha256);
+            var preflight = await InspectSourcePreflightAsync(current, path, token);
+            Assert.False(preflight.Passed);
+            Assert.Equal(prior.Hints, preflight.Hints);
+            var retained = Path.Combine(workspace, prior.ReviewFile);
+            File.Copy(path, retained, overwrite: false);
+            PrivateDataDirectory.ValidateFile(retained);
+            Assert.Equal(prior.ReviewFileSha256, Sha256Hex.Of(await File.ReadAllBytesAsync(retained, token)).Value);
+            rejected.Add(prior);
+            lastHints = preflight.Hints;
+        }
+
+        return lastHints;
     }
 
     private static bool IsSourceOnlyScopeRejection(string status, IReadOnlyList<string> blockers) =>
