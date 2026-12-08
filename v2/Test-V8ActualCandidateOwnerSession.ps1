@@ -4,9 +4,10 @@ param(
     [Parameter(Mandatory=$true)][ValidatePattern('^[a-f0-9]{40}$')][string]$ExpectedCommit,
     [Parameter(Mandatory=$true)][string]$PreparationReport,
     [Parameter(Mandatory=$true)][string]$CoverageReport,
-    [ValidateSet('readiness','recovery-readiness','positive','positive-successor','negative-history-persistence')][string]$Scenario = 'readiness',
+    [ValidateSet('readiness','recovery-readiness','positive','positive-successor','negative-history-persistence','post-recovery-readiness','post-recovery-positive')][string]$Scenario = 'readiness',
     [string]$ReadinessReport,
-    [string]$CancellationReport
+    [string]$CancellationReport,
+    [string]$FailedReport
 )
 $ErrorActionPreference = 'Stop'
 $v2 = $PSScriptRoot
@@ -59,8 +60,23 @@ $successorConfirmation = ''
 $readyFile = ''
 $cancelledFile = ''
 $recovery = $Scenario -cin @('recovery-readiness','positive-successor')
-$readinessOnly = $Scenario -cin @('readiness','recovery-readiness')
-$candidateScenario = if ($recovery) { 'positive' } else { $Scenario }
+$postRecovery = $Scenario -cin @('post-recovery-readiness','post-recovery-positive')
+$readinessOnly = $Scenario -cin @('readiness','recovery-readiness','post-recovery-readiness')
+$candidateScenario = if ($recovery -or $postRecovery) { 'positive' } else { $Scenario }
+$postRecoveryConfirmation = ''
+$failedFile = ''
+if ($postRecovery) {
+    if (!$FailedReport) { throw 'Original authorized failure report required' }
+    $failedFile = (Get-Item -LiteralPath $FailedReport).FullName
+    if ((Split-Path -Parent $failedFile) -cne $workspace) { throw 'Wrong failed report workspace' }
+    $failed = Get-Content -LiteralPath $failedFile -Raw | ConvertFrom-Json
+    if ($failed.commit -cne '03916a05bae91b8486f02b3c4fa121abb730f298' -or
+        $failed.scenario -cne 'positive-successor' -or $failed.stage -cne 'AuthorizedQualificationAttempt' -or
+        $failed.failureCode -cne 'PILOT_TRANSPORT_RESPONSE_INVALID' -or $failed.actualConsentSupplied -ne $true -or
+        $null -ne $failed.generatedSourceExecuted -or $failed.executionPlan.preflight.attemptId -cne 'fc81eb7c429586f9663fd0e8f63a5f94') {
+        throw 'Exact failed authorized attempt required'
+    }
+}
 if ($recovery) {
     if (!$CancellationReport) { throw 'Original cancelled owner session report required' }
     $cancelledFile = (Get-Item -LiteralPath $CancellationReport).FullName
@@ -103,9 +119,26 @@ if (!$readinessOnly) {
         if ($successorConfirmation -cne $expectedSuccessor) { throw 'Successor not approved; no attempt created' }
         $expectedReview = $ready.successorReviewConfirmation
     }
-    Write-Host $expectedReview -ForegroundColor Cyan
-    $reviewConfirmation = Read-Host 'Type the exact native review confirmation (or CANCEL)'
-    if ($reviewConfirmation -cne $expectedReview) { throw 'Native review not approved; no attempt created' }
+    if ($postRecovery) {
+        if ($ready.scenario -cne 'post-recovery-readiness' -or $ready.disposableMissingJournalRecoveryPassed -ne $true -or
+            $ready.missingJournalPlan.binding.authorization.attemptId -cne $failed.executionPlan.preflight.attemptId -or
+            $ready.missingJournalPlan.binding.authorization.executionPlanSha256 -cne $failed.executionPlan.executionPlanSha256 -or
+            $ready.missingJournalPlan.historicalExecutionKnown -ne $false -or $ready.missingJournalPlan.executionEnabled -ne $false -or
+            $ready.currentLaunchBridgeSha256 -cne (Get-FileHash -LiteralPath (Join-Path $root 'tools/m4/v2_qualification_dispatch_bridge.mjs')).Hash.ToLowerInvariant() -or
+            $ready.missingJournalObserverSha256 -cne (Get-FileHash -LiteralPath (Join-Path $root 'tools/m4/v2_missing_journal_observation_bridge.mjs')).Hash.ToLowerInvariant()) {
+            throw 'Exact same-commit recovery qualification required'
+        }
+        Write-Host 'Recovery disposition and fresh native review (no execution authority):' -ForegroundColor Cyan
+        $ready.missingJournalPlan | ConvertTo-Json -Depth 25 | Write-Host
+        Write-Host 'Historical execution remains UNKNOWN. Approving retires the old attempt permanently and approves one new review of the same source.'
+        Write-Host $ready.missingJournalPlan.confirmation -ForegroundColor Cyan
+        $postRecoveryConfirmation = Read-Host 'Paste the exact combined recovery/review phrase (or CANCEL)'
+        if ($postRecoveryConfirmation -cne $ready.missingJournalPlan.confirmation) { throw 'Recovery not approved; no disposition or review created' }
+    } else {
+        Write-Host $expectedReview -ForegroundColor Cyan
+        $reviewConfirmation = Read-Host 'Type the exact native review confirmation (or CANCEL)'
+        if ($reviewConfirmation -cne $expectedReview) { throw 'Native review not approved; no attempt created' }
+    }
 }
 $report = Join-Path $workspace ('owner-session-'+[Guid]::NewGuid().ToString('N')+'.json')
 $consentFile = $report+'.owner-consent'
@@ -121,12 +154,20 @@ $values = @{
     CA_V8_OWNER_READINESS_REPORT = $readyFile
     CA_V8_CANCELLED_OWNER_REPORT = $cancelledFile
     CA_V8_SUCCESSOR_CONFIRMATION = $successorConfirmation
+    CA_V8_FAILED_OWNER_REPORT = $failedFile
+    CA_V8_POST_RECOVERY_CONFIRMATION = $postRecoveryConfirmation
 }
 $previous = @{}
 Write-Host "Repository: $root | Branch: $branch | Commit: $ExpectedCommit"
 Write-Host "Owner session mode: $Scenario | Retained workspace: $workspace"
 Push-Location $v2
 try {
+    if ($Scenario -ceq 'post-recovery-readiness') {
+        & node.exe (Join-Path $root 'tests/m4/test_m4_v2_missing_journal_observation.mjs')
+        if ($LASTEXITCODE -ne 0) { throw 'Missing-journal observer controls failed' }
+        & node.exe (Join-Path $root 'tests/m4/test_m4_v2_qualification_bridge.mjs')
+        if ($LASTEXITCODE -ne 0) { throw 'Qualification bridge controls failed' }
+    }
     & dotnet.exe format CodingAssistant.slnx --verify-no-changes
     if ($LASTEXITCODE -ne 0) { throw 'Format failed' }
     & dotnet.exe build CodingAssistant.slnx
@@ -175,7 +216,7 @@ try {
                 $expires = [DateTimeOffset]::Parse($status.authorizationDeadlineUtc.ToString())
                 while (!$p.HasExited -and [DateTimeOffset]::UtcNow -lt $expires) {
                     Write-Host ''
-                    Write-Host 'EXECUTION AUTHORIZATION — not Git commit or native review phrase:' -ForegroundColor Cyan
+                    Write-Host 'EXECUTION AUTHORIZATION - not Git commit or native review phrase:' -ForegroundColor Cyan
                     Write-Host $plan.confirmation -ForegroundColor Cyan
                     $typed = Read-Host 'Paste the complete phrase above, or type CANCEL to retire the attempt'
                     if ($p.HasExited -or [DateTimeOffset]::UtcNow -ge $expires) {
@@ -226,7 +267,54 @@ try {
             $result.generatedSourceExecuted -ne $false -or $result.executionPlanPrepared -ne $false) {
             throw 'Readiness admitted execution'
         }
-        if ($recovery) {
+        if ($postRecovery) {
+            if ($result.disposableMissingJournalRecoveryPassed -ne $true -or
+                $result.missingJournalPlan.binding.authorization.attemptId -cne $failed.executionPlan.preflight.attemptId -or
+                $result.missingJournalPlan.historicalExecutionKnown -ne $false -or
+                $result.missingJournalPlan.executionEnabled -ne $false -or
+                $result.missingJournalPlan.planSha256 -cnotmatch '^[a-f0-9]{64} -ne $true -or
+                $result.disposableSuccessorLifecyclePassed -ne $true -or
+                $result.successorPlan.executionEnabled -ne $false -or
+                $result.successorPlan.binding.predecessorAttemptId -cne $cancelled.executionPlan.preflight.attemptId -or
+                @($result.candidates | Where-Object { $_.scenario -ceq 'negative-history-persistence' -and $_.available -eq $true }).Count -ne 1) {
+                throw 'Incomplete successor eligibility or negative candidate changed'
+            }
+            Write-Host 'Exact successor plan (review only; no admission created):' -ForegroundColor Cyan
+            $result.successorPlan | ConvertTo-Json -Depth 20 | Write-Host
+            Write-Host $result.successorReviewConfirmation
+            Write-Host 'V8_ACTUAL_CANDIDATE_SUCCESSOR_READINESS_PASS' -ForegroundColor Green
+        } else {
+            if (@($result.candidates | Where-Object { $_.available -ne $true }).Count -ne 0) { throw 'Readiness consumed an identity' }
+            Write-Host 'V8_ACTUAL_CANDIDATE_OWNER_READINESS_PASS' -ForegroundColor Green
+        }
+    } else {
+        if (!$prompted -or $result.readinessOnly -ne $false -or $result.actualConsentSupplied -ne $true -or
+            $result.generatedSourceExecuted -ne $true -or $result.executionPlanPrepared -ne $true -or
+            $result.executionResult.expectedOutcomeObserved -ne $true -or
+            $result.executionResult.cleanupReceiptSha256 -cnotmatch '^[a-f0-9]{64}$') {
+            throw 'Missing actual qualification or independent cleanup evidence'
+        }
+        if ($postRecovery -and $result.missingJournalDispositionSha256 -cnotmatch '^[a-f0-9]{64}
+    }
+} catch {
+    Write-Host 'V8_ACTUAL_CANDIDATE_OWNER_SESSION_FAIL' -ForegroundColor Red
+    if (Test-Path -LiteralPath $report) {
+        Get-Content -LiteralPath $report -Raw | ConvertFrom-Json |
+            Select-Object commit,passed,stage,failureType,failureCode,TransportExitCode,TransportStdoutBytes,TransportStderrBytes,TransportBlockedReason,actualConsentSupplied,generatedSourceExecuted,elapsedMs |
+            Format-List | Out-Host
+    }
+    throw
+} finally {
+    foreach ($key in $previous.Keys) { [Environment]::SetEnvironmentVariable($key,$previous[$key],'Process') }
+    Pop-Location
+    Write-Host "Private owner session report: $report"
+}
+ -or
+                @($result.candidates | Where-Object { $_.scenario -ceq 'negative-history-persistence' -and $_.available -eq $true }).Count -ne 1) {
+                throw 'Incomplete missing-journal recovery qualification'
+            }
+            Write-Host 'V8_POST_AUTHORIZATION_RECOVERY_READINESS_PASS' -ForegroundColor Green
+        } elseif ($recovery) {
             if ($result.wrongSuccessorConfirmationRefused -ne $true -or
                 $result.disposableSuccessorLifecyclePassed -ne $true -or
                 $result.successorPlan.executionEnabled -ne $false -or
@@ -255,7 +343,86 @@ try {
     Write-Host 'V8_ACTUAL_CANDIDATE_OWNER_SESSION_FAIL' -ForegroundColor Red
     if (Test-Path -LiteralPath $report) {
         Get-Content -LiteralPath $report -Raw | ConvertFrom-Json |
-            Select-Object commit,passed,stage,failureType,failureCode,actualConsentSupplied,generatedSourceExecuted,elapsedMs |
+            Select-Object commit,passed,stage,failureType,failureCode,TransportExitCode,TransportStdoutBytes,TransportStderrBytes,TransportBlockedReason,actualConsentSupplied,generatedSourceExecuted,elapsedMs |
+            Format-List | Out-Host
+    }
+    throw
+} finally {
+    foreach ($key in $previous.Keys) { [Environment]::SetEnvironmentVariable($key,$previous[$key],'Process') }
+    Pop-Location
+    Write-Host "Private owner session report: $report"
+}
+) {
+            throw 'Missing durable recovery disposition evidence'
+        }
+        Write-Host 'V8_ACTUAL_CANDIDATE_RUNTIME_ATTEMPT_PASS' -ForegroundColor Green
+    }
+} catch {
+    Write-Host 'V8_ACTUAL_CANDIDATE_OWNER_SESSION_FAIL' -ForegroundColor Red
+    if (Test-Path -LiteralPath $report) {
+        Get-Content -LiteralPath $report -Raw | ConvertFrom-Json |
+            Select-Object commit,passed,stage,failureType,failureCode,TransportExitCode,TransportStdoutBytes,TransportStderrBytes,TransportBlockedReason,actualConsentSupplied,generatedSourceExecuted,elapsedMs |
+            Format-List | Out-Host
+    }
+    throw
+} finally {
+    foreach ($key in $previous.Keys) { [Environment]::SetEnvironmentVariable($key,$previous[$key],'Process') }
+    Pop-Location
+    Write-Host "Private owner session report: $report"
+}
+ -or
+                @($result.candidates | Where-Object { $_.scenario -ceq 'negative-history-persistence' -and $_.available -eq $true }).Count -ne 1) {
+                throw 'Incomplete missing-journal recovery qualification'
+            }
+            Write-Host 'V8_POST_AUTHORIZATION_RECOVERY_READINESS_PASS' -ForegroundColor Green
+        } elseif ($recovery) {
+            if ($result.wrongSuccessorConfirmationRefused -ne $true -or
+                $result.disposableSuccessorLifecyclePassed -ne $true -or
+                $result.successorPlan.executionEnabled -ne $false -or
+                $result.successorPlan.binding.predecessorAttemptId -cne $cancelled.executionPlan.preflight.attemptId -or
+                @($result.candidates | Where-Object { $_.scenario -ceq 'negative-history-persistence' -and $_.available -eq $true }).Count -ne 1) {
+                throw 'Incomplete successor eligibility or negative candidate changed'
+            }
+            Write-Host 'Exact successor plan (review only; no admission created):' -ForegroundColor Cyan
+            $result.successorPlan | ConvertTo-Json -Depth 20 | Write-Host
+            Write-Host $result.successorReviewConfirmation
+            Write-Host 'V8_ACTUAL_CANDIDATE_SUCCESSOR_READINESS_PASS' -ForegroundColor Green
+        } else {
+            if (@($result.candidates | Where-Object { $_.available -ne $true }).Count -ne 0) { throw 'Readiness consumed an identity' }
+            Write-Host 'V8_ACTUAL_CANDIDATE_OWNER_READINESS_PASS' -ForegroundColor Green
+        }
+    } else {
+        if (!$prompted -or $result.readinessOnly -ne $false -or $result.actualConsentSupplied -ne $true -or
+            $result.generatedSourceExecuted -ne $true -or $result.executionPlanPrepared -ne $true -or
+            $result.executionResult.expectedOutcomeObserved -ne $true -or
+            $result.executionResult.cleanupReceiptSha256 -cnotmatch '^[a-f0-9]{64}$') {
+            throw 'Missing actual qualification or independent cleanup evidence'
+        }
+        if ($postRecovery -and $result.missingJournalDispositionSha256 -cnotmatch '^[a-f0-9]{64}
+    }
+} catch {
+    Write-Host 'V8_ACTUAL_CANDIDATE_OWNER_SESSION_FAIL' -ForegroundColor Red
+    if (Test-Path -LiteralPath $report) {
+        Get-Content -LiteralPath $report -Raw | ConvertFrom-Json |
+            Select-Object commit,passed,stage,failureType,failureCode,TransportExitCode,TransportStdoutBytes,TransportStderrBytes,TransportBlockedReason,actualConsentSupplied,generatedSourceExecuted,elapsedMs |
+            Format-List | Out-Host
+    }
+    throw
+} finally {
+    foreach ($key in $previous.Keys) { [Environment]::SetEnvironmentVariable($key,$previous[$key],'Process') }
+    Pop-Location
+    Write-Host "Private owner session report: $report"
+}
+) {
+            throw 'Missing durable recovery disposition evidence'
+        }
+        Write-Host 'V8_ACTUAL_CANDIDATE_RUNTIME_ATTEMPT_PASS' -ForegroundColor Green
+    }
+} catch {
+    Write-Host 'V8_ACTUAL_CANDIDATE_OWNER_SESSION_FAIL' -ForegroundColor Red
+    if (Test-Path -LiteralPath $report) {
+        Get-Content -LiteralPath $report -Raw | ConvertFrom-Json |
+            Select-Object commit,passed,stage,failureType,failureCode,TransportExitCode,TransportStdoutBytes,TransportStderrBytes,TransportBlockedReason,actualConsentSupplied,generatedSourceExecuted,elapsedMs |
             Format-List | Out-Host
     }
     throw
