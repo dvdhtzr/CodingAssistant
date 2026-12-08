@@ -77,8 +77,19 @@ public sealed partial class VerificationScopeTests
             PrivateDataDirectory.Ensure(DirectoryPath);
             var file = Path.Combine(DirectoryPath, name);
             PrivateDataDirectory.ValidateFile(file);
-            using (var stream = new FileStream(file, FileMode.CreateNew, FileAccess.Write, FileShare.None,
-                4096, FileOptions.WriteThrough))
+            var options = new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew,
+                Access = FileAccess.Write,
+                Share = FileShare.None,
+                Options = FileOptions.WriteThrough,
+            };
+            if (!OperatingSystem.IsWindows())
+            {
+                options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            }
+
+            using (var stream = new FileStream(file, options))
             {
                 var bytes = CanonicalJson.Serialize(value);
                 stream.Write(bytes);
@@ -119,8 +130,10 @@ public sealed partial class VerificationScopeTests
             // A crash after file creation but before writing a valid claim is still terminal.
             var tornDirectory = Path.Combine(directory, "torn");
             PrivateDataDirectory.Ensure(tornDirectory);
-            using (File.Create(Path.Combine(tornDirectory, "commission.claim")))
+            File.WriteAllBytes(Path.Combine(tornDirectory, "commission.claim"), []);
+            if (!OperatingSystem.IsWindows())
             {
+                File.SetUnixFileMode(Path.Combine(tornDirectory, "commission.claim"), UnixFileMode.UserRead | UnixFileMode.UserWrite);
             }
 
             var torn = new BoundedCommissionLedger(tornDirectory);
