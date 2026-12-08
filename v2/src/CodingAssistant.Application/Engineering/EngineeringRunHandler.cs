@@ -32,7 +32,7 @@ public sealed class EngineeringRunHandler(
         var payload = job.Payload<EngineeringRunJob>();
         var state = await store.LoadAsync(ProjectId.Parse(payload.ProjectId), payload.RunId, cancellation);
         if (state.Planning.Specification?.Content.StartsWith(BoundedSourceDiagnostic.SpecificationPrefix, StringComparison.Ordinal) == true &&
-            (job.Attempt != 1 || !Sha256Hex.IsValid(payload.BoundedAdmissionSha256)))
+            (job.Attempt != 0 || !Sha256Hex.IsValid(payload.BoundedAdmissionSha256)))
         {
             return ErrorCode.InvalidState;
         }
