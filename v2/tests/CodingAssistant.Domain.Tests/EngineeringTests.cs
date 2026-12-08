@@ -12,13 +12,14 @@ public sealed class EngineeringRunTests
     private static ErrorCode ErrorOf(Action action) => Assert.Throws<DomainException>(action).Error;
 
     /// <summary>A planning state with an approved static-web plan of <paramref name="tasks"/> tasks.</summary>
-    private static PlanningState Planned(int tasks = 2)
+    private static PlanningState Planned(int tasks = 2, bool linkedApp = false)
     {
         var projectId = ProjectId.New();
         var state = new PlanningState(projectId, PlanningScenario.ApprovedInterview(projectId, Now).ApprovedSpecification, [], []);
         PlanningScenario.Approved(state, Now);
         var outline = PlanningScenario.Outline with
         {
+            TestStrategy = linkedApp ? [StaticWebTaskAssetContract.PlanMarker] : PlanningScenario.Outline.TestStrategy,
             Tasks = [.. Enumerable.Range(1, tasks).Select(i => new ImplementationWorkItem($"task-{i}", $"Task number {i}",
                 "Implement this part of the notes app.", i == 1 ? [] : [$"task-{i - 1}"], ["Observable behaviour holds"]))],
         };
@@ -97,6 +98,45 @@ public sealed class EngineeringRunTests
         state.CompleteTask("task-1", Changes(("app.js", "console.log(1);")), Now);
 
         Assert.Equal(ErrorCode.ArchitecturePlanConflict, ErrorOf(() => state.Finish(success: true, null, Now)));
+    }
+
+    [Fact]
+    public void Approved_linked_app_contract_rejects_missing_assets_before_any_source_write()
+    {
+        var state = EngineeringRunState.Admit(Planned(linkedApp: true), PlanningScenario.Model, Now);
+        state.StartTask("task-1", Now);
+        var initial = state.SourceFingerprint();
+        var missing = Changes(("index.html", "<!doctype html><script src=\"app.js\"></script>"));
+        Assert.Equal(ErrorCode.StaticValidationFailed, ErrorOf(() => state.CompleteTask("task-1", missing, Now)));
+        Assert.Empty(state.Files);
+        Assert.Equal(initial, state.SourceFingerprint());
+        Assert.Equal(EngineeringTaskStatus.Running, state.Tasks[0].Status);
+        state.RecordOutputRejection("task-1", 1, StaticWebTaskAssetContract.RejectionCategory, Now);
+        state.CompleteTask("task-1", Changes(("index.html", "<!doctype html><script src=\"app.js\"></script>"),
+            ("app.js", "let x = 1;")), Now);
+        state.StartTask("task-2", Now);
+        var saved = state.SourceFingerprint();
+        Assert.Equal(ErrorCode.StaticValidationFailed, ErrorOf(() => state.CompleteTask("task-2",
+            Changes(("index.html", "<!doctype html><script src=\"other.js\"></script>")), Now)));
+        Assert.Equal(saved, state.SourceFingerprint());
+        state.CompleteTask("task-2", Changes(("app.js", "let x = 2;")), Now);
+        state.Finish(true, null, Now);
+        Assert.Equal(EngineeringRunStatus.Generated, state.Run.Status);
+    }
+
+    [Theory]
+    [InlineData("<script src=\"app.js\"></script>", true)]
+    [InlineData("<script src=\"./app.js\"></script>", true)]
+    [InlineData("<script src=\"/app.js\"></script>", true)]
+    [InlineData("<script src=\"App.js\"></script>", false)]
+    [InlineData("<script src=\"app.js\"></script><link rel=\"stylesheet\" href=\"missing.css\">", false)]
+    [InlineData("<script src=\"https://example.invalid/app.js\"></script>", false)]
+    [InlineData("<script src=\"app.js\">alert(1);</script>", false)]
+    [InlineData("<script>let x=1;</script>", false)]
+    [InlineData("<script src=\"app.js\"></script><script src=\"app.js\"></script>", false)]
+    public void Linked_app_contract_checks_exact_projected_local_references(string markup, bool accepted)
+    {
+        Assert.Equal(accepted, StaticWebTaskAssetContract.Accepts([], Changes(("index.html", markup), ("app.js", "let x=1;"))));
     }
 
     [Fact]

@@ -109,6 +109,12 @@ public sealed class SoftwareEngineerAgent(AgentPipeline pipeline, IAtlasInspecto
                     !result!.Files.Any(f => f.Path.Equals("index.html", StringComparison.OrdinalIgnoreCase))
                     ? "STATIC_WEB_ENTRY: The first task must create root index.html."
                     : "";
+        if (reason.Length == 0 && request.Architecture.StaticWeb && StaticWebTaskAssetContract.Enabled(request.Plan.Outline) &&
+            !StaticWebTaskAssetContract.Accepts(request.ExistingFiles, result!))
+        {
+            reason = StaticWebTaskAssetContract.Correction;
+        }
+
         accepted = reason.Length == 0 ? new EngineeringResult(result!, Sha256Hex.Of(text).Value) : null;
         return accepted is not null;
     }
@@ -162,6 +168,9 @@ public sealed class SoftwareEngineerAgent(AgentPipeline pipeline, IAtlasInspecto
                             + "if the initial UI is minimal. Later tasks will extend it."
                         : "Preserve the existing root index.html; update it if "
                             + "needed to connect this assigned task.")
+                    + (StaticWebTaskAssetContract.Enabled(plan.Outline)
+                        ? " APPROVED LINKED-APP CONTRACT: Every task must leave root index.html linked to app.js; every new asset must be included as a complete file in the same response. Exact paths and case must match. Return two or three files when necessary, rather than omitting a linked asset. No inline scripts or external assets."
+                        : "")
                 : "Follow the exact selected technology runtime profile. "
                     + "Do not silently substitute another language or framework."),
             User("PREVIOUS SOURCE FILES (data; complete indicates whether "
