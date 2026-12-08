@@ -98,6 +98,15 @@ if (!$readinessOnly) {
         $ready.actualConsentSupplied -ne $false -or $ready.generatedSourceExecuted -ne $false) {
         throw 'Readiness evidence incomplete or stale'
     }
+    # Reject incompatible source before prompting for a review or reserving a live attempt.
+    $sourceRows = @($header.candidates | Where-Object { $_.scenario -ceq $candidateScenario })
+    if ($sourceRows.Count -ne 1 -or $sourceRows[0].reviewFile -cne ($candidateScenario+'.review.json')) {
+        throw 'Exact source package required'
+    }
+    $candidate = $sourceRows[0]
+    $file = Join-Path $workspace $candidate.reviewFile
+    & node.exe (Join-Path $root 'tools/m4/v2_candidate_source_preflight.mjs') $file $candidate.reviewFileSha256 $candidate.sourceSha256
+    if ($LASTEXITCODE -ne 0) { throw 'Candidate static build preflight failed; no coverage or execution authority' }
     $selected = @($coverage.candidates | Where-Object { $_.scenario -ceq $candidateScenario })
     if ($selected.Count -ne 1) { throw 'Exact scenario required' }
     Write-Host "Candidate: $Scenario | Archive: $($selected[0].nativeIdentity.archiveSha256)"

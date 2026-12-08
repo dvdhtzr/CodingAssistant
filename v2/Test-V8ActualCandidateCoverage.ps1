@@ -55,6 +55,8 @@ foreach ($scenario in @('positive','negative-history-persistence')) {
     if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant() -cne $candidate.reviewFileSha256) {
         throw 'Original review file hash mismatch'
     }
+    & node.exe (Join-Path $root 'tools/m4/v2_candidate_source_preflight.mjs') $file $candidate.reviewFileSha256 $candidate.sourceSha256
+    if ($LASTEXITCODE -ne 0) { throw 'Candidate static build preflight failed; no coverage or execution authority' }
     $package = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
     if ($package.packageSha256 -cne $candidate.packageSha256 -or
         $package.mapping.approvalSha256 -cne $candidate.mappingApprovalSha256 -or

@@ -135,6 +135,8 @@ Write-Host "Actual local Software Engineer source generation; no generated execu
 Write-Host "Evidence directory: $out"
 Push-Location $v2
 try {
+    & $node (Join-Path $root 'tests/m4/test_m4_v2_candidate_source_preflight.mjs')
+    if ($LASTEXITCODE -ne 0) { throw 'Source preflight controls failed' }
     & dotnet.exe format CodingAssistant.slnx --verify-no-changes
     if ($LASTEXITCODE -ne 0) { throw 'Format failed' }
     & dotnet.exe build CodingAssistant.slnx 2>&1 |
@@ -205,6 +207,8 @@ try {
         if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() -cne $c.reviewFileSha256) {
             throw 'Candidate review package hash mismatch'
         }
+        & $node (Join-Path $root 'tools/m4/v2_candidate_source_preflight.mjs') $path $c.reviewFileSha256 $c.sourceSha256
+        if ($LASTEXITCODE -ne 0) { throw 'Candidate static build preflight failed; retain inert source evidence' }
     }
     foreach ($field in @('projectId','runId','sourceSha256','archiveSha256','mappingApprovalSha256')) {
         if (@($evidence.candidates | ForEach-Object { $_.$field } | Select-Object -Unique).Count -ne 2) {
