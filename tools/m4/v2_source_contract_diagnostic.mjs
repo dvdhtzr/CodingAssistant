@@ -140,6 +140,10 @@ export function prepareCohort(report,reportSha256,implementationCommit){
     receipts.some((r,i)=>r.sequence!==13+i||!digest(r.beforeSourceSha256)||!digest(r.afterSourceSha256)||
       !digest(r.responseSha256)||!digest(r.changesSha256)||i>0&&r.beforeSourceSha256!==receipts[i-1].afterSourceSha256)||
     receipts[1].afterSourceSha256!==child.binding.parentSourceSha256||receipts[3].afterSourceSha256!==expectedSource)invalid();
+  if(child.binding.model!=='qwen2.5-coder:14b'||child.binding.modelDigest!=='9ec8897f747e246e970bc5cfdda85d22f1123dc2e3d34978a010a75968716849'||
+    report.preview?.reviewer!=='qwen3.5:9b'||report.preview.reviewerDigest!=='56671c2ab9385f9cfcb404638e32cd62d88e3501d44822208363c010179a3c90'||
+    report.preview.qa!=='qwen3.6:35b-a3b'||report.preview.qaDigest!=='a7eb95c53bcf96b4bdd008d0fab4a5dac88047d9c1a7a9ab88ed453423fbd87c'||
+    report.preview.serverVersion!=='0.40.18')invalid();
   const diagnostic=diagnoseSourcePackage(child,expectedSource);
   if(diagnostic.disposition!=='SOURCE_CONTRACT_VIOLATIONS')invalid();
   const plan={version:'v8-new-bounded-source-cohort-draft-v1',implementationCommit,diagnosticVersion:version,
@@ -147,6 +151,9 @@ export function prepareCohort(report,reportSha256,implementationCommit){
       lineageSha256:expectedLineage,consumedSuccessorPreviewSha256:expectedConsent,
       disposition:diagnostic.disposition,diagnosticSha256:sha(JSON.stringify(diagnostic))},
     criteria:all.map(id=>({id,text:criteria[id]})),
+    proposedModelPins:{coder:child.binding.model,coderDigest:child.binding.modelDigest,
+      reviewer:report.preview.reviewer,reviewerDigest:report.preview.reviewerDigest,
+      qa:report.preview.qa,qaDigest:report.preview.qaDigest,serverVersion:report.preview.serverVersion},
     scenarios:[{id:'positive',maximumInitialGenerations:1,expectedRuntimeOutcome:'ChecksPassedNotVerified'},
       {id:'negative-history-persistence',maximumInitialGenerations:1,expectedRuntimeOutcome:'TestsFailed',
         deliberateFailureCriteria:['history:2','history:3']}],
