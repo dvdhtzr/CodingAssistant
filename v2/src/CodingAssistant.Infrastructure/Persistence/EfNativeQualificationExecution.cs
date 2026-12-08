@@ -100,6 +100,7 @@ public sealed partial class EfNativeEvaluationLedger
             throw new DomainException(ErrorCode.PilotAdmissionNotCurrent);
         }
 
+        await RequireNativeCleanupEvidenceExceptAsync(context, obligation.AttemptId, cancellation);
         var row = rows[0];
         var reconstructed = NativeQualificationExecutionReceipt.Create(plan, row.CreatedUtc);
         if (receipt != reconstructed || row.ProjectId != project || row.Kind != QualificationExecutionKind ||

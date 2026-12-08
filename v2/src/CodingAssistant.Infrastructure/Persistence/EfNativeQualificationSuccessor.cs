@@ -186,6 +186,21 @@ public sealed partial class EfNativeEvaluationLedger
         }
 
         var row = rows[0];
+        if (row.ProjectId != review.ProjectId || row.Kind != SuccessorKind || row.Actor != ActivityActor.HumanOwner ||
+            row.Origin != ActivityOrigin.HostObservation || row.SourceSha256 != current.SourceFingerprint ||
+            row.Model is not null || row.ToActor is not null || row.ReferenceSequence is not null)
+        {
+            throw new DomainException(ErrorCode.PilotAdmissionNotCurrent);
+        }
+
+        using var payload = JsonDocument.Parse(row.PayloadJson);
+        if (payload.RootElement.TryGetProperty("version", out var version) &&
+            version.GetString() == NativeMissingJournalPlan.Version)
+        {
+            await RequirePostRecoveryReviewReceiptAsync(db, review, current, row, cancellation);
+            return;
+        }
+
         var receipt = JsonSerializer.Deserialize<SuccessorReceipt>(row.PayloadJson, QualificationClaimJson)
             ?? throw new DomainException(ErrorCode.PilotAdmissionNotCurrent);
         var binding = await ReadPredecessorAsync(db, current, receipt.Binding.PredecessorReviewId, cancellation);

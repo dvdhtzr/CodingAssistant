@@ -145,6 +145,34 @@ internal sealed class NativeEvaluationPlanningSession : IDisposable
         return await _ledger.StageSuccessorAsync(_lease, Identity, history, expected, confirmation, cancellation);
     }
 
+    internal async Task<NativeMissingJournalPlan> PreviewMissingJournalAsync(NativeQualificationExecutionPlan failed,
+        string inspectorSha256, string bridgeSha256, IReadOnlyList<string> receipts,
+        IReadOnlyDictionary<string, string> cleanupPins, string observerHash, CancellationToken cancellation)
+    {
+        var historicalPins = _request.PreparePilotInspector(inspectorSha256, bridgeSha256, receipts);
+        var history = await PilotHistoricalInspector.InspectAsync(historicalPins, cancellation);
+        var pins = new NativeMissingJournalPins(_request.PrepareQualificationCleanupPins(cleanupPins).Observer,
+            _request.RepositoryRoot, observerHash);
+        var result = await _ledger.PreviewMissingJournalAsync(_lease, Identity, failed, history, pins, cancellation);
+        historicalPins.VerifyFiles();
+        pins.VerifyFiles();
+        return result;
+    }
+
+    internal async Task<NativeEvaluationReview> CommitMissingJournalAndReviewAsync(NativeQualificationExecutionPlan failed,
+        NativeMissingJournalPlan expected, string? confirmation, string inspectorSha256, string bridgeSha256,
+        IReadOnlyList<string> receipts, IReadOnlyDictionary<string, string> cleanupPins, string observerHash,
+        CancellationToken cancellation)
+    {
+        var historicalPins = _request.PreparePilotInspector(inspectorSha256, bridgeSha256, receipts);
+        var history = await PilotHistoricalInspector.InspectAsync(historicalPins, cancellation);
+        var pins = new NativeMissingJournalPins(_request.PrepareQualificationCleanupPins(cleanupPins).Observer,
+            _request.RepositoryRoot, observerHash);
+        historicalPins.VerifyFiles();
+        return await _ledger.CommitMissingJournalAndReviewAsync(_lease, Identity, failed, history, pins, expected,
+            confirmation, cancellation);
+    }
+
     private static void RequirePrelaunchAbsence(NativeQualificationSuccessorPlan plan)
     {
         NativeCleanupObservationCoordinator.RequirePrivateJournalRoot();
