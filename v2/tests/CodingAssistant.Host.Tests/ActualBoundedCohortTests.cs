@@ -314,7 +314,9 @@ public sealed partial class VerificationScopeTests
                     facts["actualInferenceRequested"] = true;
                     await SaveAsync();
                     var started = await services.GetRequiredService<EngineeringService>().StartAsync(planned.Project,
-                        new StartEngineeringRunRequest(planned.Plan.Revision, planned.Plan.PlanSha256), token);
+                        new StartEngineeringRunRequest(planned.Plan.Revision, planned.Plan.PlanSha256), token,
+                        new BoundedGenerationAdmission(binding.Digest(), binding.DraftSha256, scenario, requestId,
+                            planned.Project.Value, planned.Plan.PlanSha256, model));
                     var jobId = started.Run.JobId ?? throw new InvalidOperationException("Engineering job not attached.");
                     ledger.WriteOnce(scenario + ".run", new { ProjectId = planned.Project.Value, RunId = started.Run.Id, JobId = jobId.Value });
                     var job = await services.GetRequiredService<JobRunner>().WaitAsync(jobId, token);
