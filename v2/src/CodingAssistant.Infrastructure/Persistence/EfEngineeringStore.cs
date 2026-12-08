@@ -171,6 +171,31 @@ internal sealed class EfEngineeringStore(IDbContextFactory<AppDbContext> context
         }
     }
 
+    internal static async Task SaveStagedWithLedgerAsync(AppDbContext context, EngineeringRunState state,
+        AtlasLedgerEntry? ledger, CancellationToken cancellation)
+    {
+        // Caller owns the transaction. Insert write receipts in projection order so the generated sequence
+        // cannot be reordered by EF's command batching. Nothing is externally visible before commit.
+        if (context.Database.CurrentTransaction is null)
+        {
+            throw new DomainException(ErrorCode.InvalidState);
+        }
+
+        context.AddRange(state.Added.Where(item => item is not EngineeringSourceWrite));
+        context.ActivityEvents.AddRange(state.Activity);
+        if (ledger is not null)
+        {
+            context.AtlasLedger.Add(ledger);
+        }
+
+        await context.SaveChangesAsync(cancellation);
+        foreach (var write in state.Added.OfType<EngineeringSourceWrite>())
+        {
+            context.Add(write);
+            await context.SaveChangesAsync(cancellation);
+        }
+    }
+
     private static async Task SaveAsync(AppDbContext context, EngineeringRunState state, AtlasLedgerEntry? ledger,
         ErrorCode conflict, CancellationToken cancellation)
     {

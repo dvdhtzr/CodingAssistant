@@ -1,7 +1,10 @@
+using System.Text.Json;
 using CodingAssistant.Application.Engineering;
+using CodingAssistant.Application.Review;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Domain.Review;
 using Microsoft.EntityFrameworkCore;
 
 namespace CodingAssistant.Infrastructure.Persistence;
@@ -64,6 +67,7 @@ internal sealed class EfEngineeringVerificationReader(IDbContextFactory<AppDbCon
             }
 
             var expected = SourceFingerprints.OfAny([]);
+            EngineeringSourceFile[]? inheritedFiles = null;
             var inherited = await context.EngineeringSourceInheritance.SingleOrDefaultAsync(i => i.RunId == id, cancellation);
             if (inherited is not null)
             {
@@ -84,6 +88,7 @@ internal sealed class EfEngineeringVerificationReader(IDbContextFactory<AppDbCon
                 }
 
                 expected = inherited.SourceSha256;
+                inheritedFiles = parentFiles.Select(file => file.AsSource()).ToArray();
             }
 
             evidence.Add(CanonicalJson.Hash(new
@@ -117,7 +122,46 @@ internal sealed class EfEngineeringVerificationReader(IDbContextFactory<AppDbCon
                 return false;
             }
 
+            RepairCycleBinding? staged = null;
+            if (inherited?.Kind == SourceInheritanceKind.Repair && run.JobId is { } cycle)
+            {
+                var job = await context.Jobs.SingleOrDefaultAsync(j => j.Id == cycle && j.ProjectId == projectId &&
+                    j.Kind == RepairCycleHandler.JobKind, cancellation);
+                if (job is not null)
+                {
+                    var binding = JsonSerializer.Deserialize<RepairCycleJob>(job.PayloadJson, new JsonSerializerOptions(JsonSerializerDefaults.Web))?.Binding;
+                    if (binding?.StagedProtocol is not null)
+                    {
+                        if (binding.Digest() != job.BindingSha256 || binding.StagedProtocol != StagedRepairProtocol.Version ||
+                            binding.DelegatedOrigin is not null || binding.ProjectId != projectId.Value || binding.ChildRunId != id ||
+                            binding.ParentRunId != inherited.ParentRunId || binding.ParentSourceSha256 != expected ||
+                            binding.PlanSha256 != run.PlanSha256 || binding.Model != run.Model ||
+                            writes.Count != binding.AuthorizedPaths.Length || writes.Count is < 2 or > 3 || inheritedFiles is null)
+                        {
+                            return false;
+                        }
+
+                        staged = binding;
+                    }
+                }
+            }
+
             var accepted = await EfInferenceLeaseStore.AcceptedEngineeringAsync(context, projectId, id, cancellation);
+            var stageIndex = 0;
+            IReadOnlyList<EngineeringSourceFile> projection = inheritedFiles ?? [];
+            if (staged is not null)
+            {
+                try
+                {
+                    StagedRepairProtocol.RequireEligible(projection, staged.AuthorizedPaths, true);
+                }
+                catch (DomainException)
+                {
+                    return false;
+                }
+
+                evidence.Add(staged.Digest());
+            }
             foreach (var write in writes)
             {
                 if (write.LeaseId is not { } leaseId || !leases.Add(leaseId) ||
@@ -138,6 +182,40 @@ internal sealed class EfEngineeringVerificationReader(IDbContextFactory<AppDbCon
                     return false;
                 }
 
+                if (staged is not null)
+                {
+                    var path = StagedRepairProtocol.OrderedPaths(staged.AuthorizedPaths)[stageIndex];
+                    var replacement = files.SingleOrDefault(file => file.Path == path);
+                    if (replacement is null || proof.WorkItemId != StagedRepairProtocol.WorkItem(staged.ProposalId, stageIndex + 1) ||
+                        lease.ModelDigest != staged.ModelDigest || SourceFingerprints.Of(projection) != expected)
+                    {
+                        return false;
+                    }
+
+                    var change = new EngineeringFileChange(path, replacement.Purpose, replacement.Content);
+                    try
+                    {
+                        var next = StagedRepairProtocol.Project(projection, path,
+                            new EngineeringChangeSet("Read back staged replacement", [change], []));
+                        if (StagedRepairProtocol.ChangeDigest(next.Changes.Files.Single()) != proof.ChangesSha256 ||
+                            SourceFingerprints.Of(next.Projected) != write.AfterSourceSha256)
+                        {
+                            return false;
+                        }
+
+                        projection = next.Projected;
+                        stageIndex++;
+                    }
+                    catch (DomainException)
+                    {
+                        return false;
+                    }
+                }
+                else if (inherited?.Kind == SourceInheritanceKind.Repair && proof.WorkItemId.Count(ch => ch == ':') > 1)
+                {
+                    return false; // Staged receipts are never valid as legacy single-response repair evidence.
+                }
+
                 evidence.Add(CanonicalJson.Hash(new
                 {
                     write.Sequence,
@@ -152,6 +230,25 @@ internal sealed class EfEngineeringVerificationReader(IDbContextFactory<AppDbCon
                     lease.ResponseSha256,
                 }).Value);
                 expected = write.AfterSourceSha256;
+            }
+
+            if (staged is not null)
+            {
+                try
+                {
+                    StagedRepairProtocol.RequireComplete(inheritedFiles!, files.Where(file => staged.AuthorizedPaths.Contains(file.Path, StringComparer.Ordinal))
+                        .Select(file => new EngineeringFileChange(file.Path, file.Purpose, file.Content)).ToArray());
+                    if (stageIndex != writes.Count || SourceFingerprints.Of(projection) != SourceFingerprints.Of(files) ||
+                        !projection.Select(file => (file.Path, file.Purpose, file.Sha256)).OrderBy(file => file.Path, StringComparer.Ordinal)
+                            .SequenceEqual(files.Select(file => (file.Path, file.Purpose, file.Sha256)).OrderBy(file => file.Path, StringComparer.Ordinal)))
+                    {
+                        return false;
+                    }
+                }
+                catch (DomainException)
+                {
+                    return false;
+                }
             }
 
             return expected == SourceFingerprints.OfAny(files);
