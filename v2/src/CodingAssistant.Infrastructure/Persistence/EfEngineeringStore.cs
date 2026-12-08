@@ -1,5 +1,6 @@
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Domain;
+using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
@@ -32,7 +33,7 @@ internal sealed class EfEngineeringStore(IDbContextFactory<AppDbContext> context
     }
 
     public async Task<EngineeringRunState> AdmitAsync(ProjectId projectId, Func<EngineeringAdmission, Task<EngineeringRunState>> admit,
-        CancellationToken cancellation)
+        CancellationToken cancellation, BoundedGenerationAdmission? boundedAdmission = null)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
@@ -40,6 +41,30 @@ internal sealed class EfEngineeringStore(IDbContextFactory<AppDbContext> context
             .OrderByDescending(r => r.CreatedUtc).ThenByDescending(r => r.Id).Select(r => r.Id).FirstOrDefaultAsync(cancellation);
         var state = await admit(new EngineeringAdmission(await EfPlanningStore.LoadAsync(context, projectId, cancellation), latest,
             runId => LoadAsync(context, projectId, runId, cancellation)));
+        var bounded = state.Planning.Specification?.Content.StartsWith(BoundedSourceDiagnostic.SpecificationPrefix, StringComparison.Ordinal) == true;
+        if (bounded != (boundedAdmission is not null))
+        {
+            throw new DomainException(ErrorCode.InvalidState);
+        }
+
+        if (boundedAdmission is { } grant)
+        {
+            var project = await EfProjectStore.FindAsync(context, projectId, cancellation);
+            if (latest is not null || project is null || project.RequestId != grant.RequestId ||
+                grant.ProjectId != projectId.Value || grant.PlanSha256 != state.Run.PlanSha256 || grant.Model != state.Run.Model ||
+                grant.Scenario is not ("positive" or "negative-history-persistence") ||
+                !HexId.IsValid(grant.RequestId) || !Sha256Hex.IsValid(grant.DraftSha256) || !Sha256Hex.IsValid(grant.CommissionBindingSha256) ||
+                await context.ActivityEvents.AnyAsync(row => row.ProjectId == projectId && row.Kind == "BoundedGenerationAdmitted", cancellation))
+            {
+                throw new DomainException(ErrorCode.InvalidState);
+            }
+
+            context.ActivityEvents.Add(ActivityEvent.Create(projectId, "BoundedGenerationAdmitted", DateTimeOffset.UtcNow,
+                new ActivityDetails(ReferenceType: "BoundedGeneration", ReferenceId: state.Run.Id,
+                    PayloadJson: System.Text.Json.JsonSerializer.Serialize(new { Grant = grant, RunId = state.Run.Id },
+                        new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)))));
+        }
+
         await SaveAsync(context, state, null, ErrorCode.BuildBusy, cancellation); // A second running run is BUILD_BUSY.
         await transaction.CommitAsync(cancellation);
         return state;
