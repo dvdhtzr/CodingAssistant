@@ -335,7 +335,16 @@ public sealed partial class VerificationScopeTests
                         var (result, exit) = await RunBoundedDiagnosticAsync(pins, "diagnose", file, scope.SourceFingerprint!, cancellation);
                         ledger.WriteOnce(scenario + ".diagnostic.json", result);
                         RequireBoundedPins(binding, pins);
-                        RequireCleanBoundedDiagnostic(result, exit, scope.SourceFingerprint!, BoundedHash(file));
+                        var packageHash = BoundedHash(file);
+                        RequireCleanBoundedDiagnostic(result, exit, scope.SourceFingerprint!, packageHash);
+                        var receipt = new BoundedSourceDiagnosticReceipt(BoundedSourceDiagnostic.Version, planned.Project.Value,
+                            source.State.Run.Id, scope.SourceFingerprint!, scope.LineageSha256!, scope.PlanSha256,
+                            scope.SpecificationSha256, scope.ArchitectureSha256, BoundedSourceDiagnostic.CriteriaSha256(source),
+                            binding.Digest(), binding.DiagnosticSha256, packageHash, CanonicalJson.Hash(result).Value,
+                            Field(result, "disposition"));
+                        await using var db = await contexts.CreateDbContextAsync(cancellation);
+                        await EfBoundedSourceDiagnosticEvidence.RecordAsync(db, planned.Project, receipt, cancellation);
+                        ledger.WriteOnce(scenario + ".diagnostic-receipt.json", receipt);
                     }
 
                     ActualCandidateReviewPackage candidate;
