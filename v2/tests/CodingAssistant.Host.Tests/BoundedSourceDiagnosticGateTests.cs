@@ -1,6 +1,7 @@
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Execution;
 using CodingAssistant.Domain;
+using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -69,5 +70,31 @@ public sealed partial class VerificationScopeTests
         var tampered = await ReadSourceAsync(project, run);
         Assert.False(tampered.SourceDiagnosticCurrent);
         Assert.Throws<DomainException>(() => inspector.Capture(tampered, review));
+    }
+
+    [Fact]
+    public async Task Bounded_generation_admission_requires_grant_and_consumes_exact_project_once()
+    {
+        const string model = "qwen2.5-coder:14b";
+        var request = HexId.New();
+        var planned = await CreateActualCandidatePlanAsync(host.Services, "positive", model, Token, boundedRequestId: request);
+        var store = host.Services.GetRequiredService<IEngineeringStore>();
+        Task<EngineeringRunState> Admit(EngineeringAdmission admission) =>
+            Task.FromResult(EngineeringRunState.Admit(admission.Planning, model, DateTimeOffset.UtcNow));
+        var grant = new BoundedGenerationAdmission(new string('a', 64), new string('b', 64), "positive",
+            request, planned.Project.Value, planned.Plan.PlanSha256, model);
+
+        await Assert.ThrowsAsync<DomainException>(() => store.AdmitAsync(planned.Project, Admit, Token));
+        await Assert.ThrowsAsync<DomainException>(() => store.AdmitAsync(planned.Project, Admit, Token,
+            grant with { RequestId = HexId.New() }));
+        var admitted = await store.AdmitAsync(planned.Project, Admit, Token, grant);
+        Assert.Equal(planned.Project, admitted.Run.ProjectId);
+        await Assert.ThrowsAsync<DomainException>(() => store.AdmitAsync(planned.Project, Admit, Token, grant));
+        var contexts = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        await using var db = await contexts.CreateDbContextAsync(Token);
+        Assert.Equal(1, await db.EngineeringRuns.CountAsync(row => row.ProjectId == planned.Project, Token));
+        Assert.Equal(1, await db.ActivityEvents.CountAsync(row => row.ProjectId == planned.Project &&
+            row.Kind == "BoundedGenerationAdmitted", Token));
+        Assert.False(await db.InferenceLeases.AnyAsync(row => row.ProjectId == planned.Project, Token));
     }
 }
