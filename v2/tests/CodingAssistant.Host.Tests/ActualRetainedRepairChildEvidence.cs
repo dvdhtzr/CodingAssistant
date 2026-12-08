@@ -138,6 +138,16 @@ public sealed partial class VerificationScopeTests
         string cycleId, string childRunId, IReadOnlyList<EngineeringSourceFile> sourceFiles, string childSource,
         RepairProposalView proposal, RepairRecheckJobView recheck, string reviewer, string digest, CancellationToken token)
     {
+        var contexts = services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        await using var db = await contexts.CreateDbContextAsync(token);
+        await RequireRetainedRepairRecheckAsync(db, binding, cycleId, childRunId, sourceFiles, childSource,
+            proposal, recheck, reviewer, digest, token);
+    }
+
+    private static async Task RequireRetainedRepairRecheckAsync(AppDbContext db, RepairCycleBinding binding,
+        string cycleId, string childRunId, IReadOnlyList<EngineeringSourceFile> sourceFiles, string childSource,
+        RepairProposalView proposal, RepairRecheckJobView recheck, string reviewer, string digest, CancellationToken token)
+    {
         Assert.Equal(cycleId, recheck.CycleId);
         Assert.Equal("Succeeded", recheck.State);
         Assert.NotNull(recheck.Findings);
@@ -157,10 +167,8 @@ public sealed partial class VerificationScopeTests
             }
         }
 
-        var contexts = services.GetRequiredService<IDbContextFactory<AppDbContext>>();
         var project = ProjectId.Parse(RetainedRepairProject);
         var id = JobId.Parse(recheck.Id);
-        await using var db = await contexts.CreateDbContextAsync(token);
         var row = await db.RepairRechecks.AsNoTracking().SingleAsync(item => item.Id == id && item.ProjectId == project, token);
         var job = await db.Jobs.AsNoTracking().SingleAsync(item => item.Id == id, token);
         Assert.Equal(JobState.Succeeded, job.State);
