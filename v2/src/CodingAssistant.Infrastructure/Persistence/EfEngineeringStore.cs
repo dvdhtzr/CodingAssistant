@@ -48,7 +48,7 @@ internal sealed class EfEngineeringStore(IDbContextFactory<AppDbContext> context
             BoundedSourceDiagnostic.PreparationSpecificationPrefix, StringComparison.Ordinal) == true;
         var contractAwarePlan = state.Planning.LatestPlan?.Outline.TestStrategy.Contains(
             BoundedSourceDiagnostic.PreparationMarker, StringComparer.Ordinal) == true;
-        if ((contractAwareSpecification || contractAwarePlan) &&
+        if ((contractAwareSpecification || contractAwarePlan || boundedAdmission?.DraftSha256 == BoundedSourceDiagnostic.ContractAwareDraftSha256) &&
             (!contractAwareSpecification || !contractAwarePlan || contractAwareGate is null || boundedAdmission is null))
         {
             throw new DomainException(ErrorCode.InvalidState);
