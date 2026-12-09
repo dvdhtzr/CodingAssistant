@@ -25,6 +25,8 @@ public sealed partial class VerificationScopeTests
 {
     private static readonly string[] D7ValidationStages = ["format", "build", "contract-aware-preparation",
         "contract-aware-commissioning", "backend", "ef", "owner-read-only-commissioning-preparation"];
+    private static readonly string[] D9ValidationStages = ["format", "build", "contract-aware-preparation",
+        "contract-aware-commissioning", "environmental-successor", "backend", "ef", "owner-read-only-successor-preparation"];
 
     private static void RequireModelFreeValidation(JsonElement validation, string commit, string marker, string[] stages)
     {
@@ -139,16 +141,20 @@ public sealed partial class VerificationScopeTests
     [Fact]
     public async Task Actual_contract_aware_commissioning_preparation_or_commission()
     {
-        if (Environment.GetEnvironmentVariable("CA_V8_D7_ADAPTER") != "1")
+        var d7 = Environment.GetEnvironmentVariable("CA_V8_D7_ADAPTER") == "1";
+        var d9 = Environment.GetEnvironmentVariable("CA_V8_D9_ADAPTER") == "1";
+        if (!d7 && !d9)
         {
-            Assert.Skip("Explicit owner-local D7 adapter; no inference in the model-free suite.");
+            Assert.Skip("Explicit owner-local commissioning adapter; no inference in the model-free suite.");
             return;
         }
+
+        Assert.False(d7 && d9, "D7 and D9 opt-ins are mutually exclusive.");
 
         Assert.True(OperatingSystem.IsWindows());
         string Required(string key) => Environment.GetEnvironmentVariable(key) is { Length: > 0 } value
             ? value : throw new InvalidOperationException("Missing D7 input: " + key);
-        var phase = Required("CA_V8_D7_PHASE");
+        var phase = Required(d9 ? "CA_V8_D9_PHASE" : "CA_V8_D7_PHASE");
         Assert.Contains(phase, new[] { "Prepare", "Commission" });
         var commit = Required("CA_V8_COMMIT");
         Assert.Matches("^[a-f0-9]{40}$", commit);
@@ -161,15 +167,19 @@ public sealed partial class VerificationScopeTests
         var d5 = Path.GetFullPath(Required("CA_V8_D5_EVIDENCE"));
         var d6Validation = Path.GetFullPath(Required("CA_V8_D6_EVIDENCE"));
         var d6Review = Path.GetFullPath(Required("CA_V8_D6_REVIEW"));
-        var ledgerPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        var priorLedgerPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "CodingAssistant-V8-ContractAwareCohort", ContractAwareDraftId);
+        var ledgerPath = d9 ? D9LedgerPath(priorLedgerPath) : priorLedgerPath;
+        var failurePath = d9 ? Path.GetFullPath(Required("CA_V8_D8_REPORT")) : string.Empty;
+        var d7ValidationPath = d9 ? Path.GetFullPath(Required("CA_V8_D7_EVIDENCE")) : string.Empty;
+        var d7PreviewPath = d9 ? Path.GetFullPath(Required("CA_V8_D7_PREVIEW")) : string.Empty;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);
         deadline.CancelAfter(phase == "Prepare" ? TimeSpan.FromMinutes(10) : TimeSpan.FromMinutes(90));
         var token = deadline.Token;
         var facts = new Dictionary<string, object?>
         {
             ["commit"] = commit,
-            ["version"] = D7Version,
+            ["version"] = d9 ? D9Version : D7Version,
             ["phase"] = phase,
             ["stage"] = "HistoricalRecapture",
             ["passed"] = false,
@@ -183,6 +193,8 @@ public sealed partial class VerificationScopeTests
             ["runtimeQualified"] = false,
             ["productAccepted"] = false,
             ["generationAdmissionEnabled"] = false,
+            ["environmentalPreflightPassed"] = false,
+            ["zeroPriorAdmissionsReadbackPassed"] = false,
         };
         async Task SaveAsync()
         {
@@ -195,9 +207,19 @@ public sealed partial class VerificationScopeTests
         {
             await SaveAsync();
             Assert.False(Directory.Exists(ledgerPath) && Directory.EnumerateFileSystemEntries(ledgerPath).Any(),
-                "D7 authority already consumed; no replay or restart continuation.");
-            var (binding, prior, pins, receipts, original, launchBridgeHash) = await ReconstructD7BindingAsync(
-                workspace, commit, draft, repair, d5, d6Validation, d6Review, token);
+                "Commissioning authority already consumed; no replay or restart continuation.");
+            var (originalBinding, prior, pins, receipts, original, launchBridgeHash) = await ReconstructD7BindingAsync(
+                workspace, d9 ? D8Commit : commit, draft, repair, d5, d6Validation, d6Review, token);
+            var successor = d9 ? await ReconstructD9Async(commit, originalBinding, priorLedgerPath, failurePath,
+                d7ValidationPath, d7PreviewPath, token) : null;
+            var binding = successor?.Effective() ?? originalBinding;
+            var authorityDigest = successor?.Digest() ?? binding.Digest();
+            var confirmation = successor?.Confirmation() ?? binding.Confirmation();
+            if (successor is not null)
+            {
+                facts["zeroPriorAdmissionsReadbackPassed"] = true;
+                facts["zeroPriorEvidence"] = successor.ZeroEvidence;
+            }
             void RequirePins() => RequireD7Pins(prior, pins, original, launchBridgeHash);
             async Task RequireHistoricalInputsAsync()
             {
@@ -211,48 +233,18 @@ public sealed partial class VerificationScopeTests
                 Assert.Equal(prior.DraftFileSha256, BoundedHash(draft));
                 Assert.Equal(prior.RepairReportSha256, BoundedHash(repair));
                 RequirePins();
+                if (successor is not null)
+                {
+                    await RequireD9HistoricalFilesAsync(successor, priorLedgerPath, failurePath, d7ValidationPath, d7PreviewPath, token);
+                }
             }
 
-            facts["binding"] = binding;
-            facts["bindingSha256"] = binding.Digest();
-            facts["confirmation"] = binding.Confirmation();
+            facts["binding"] = successor is null ? (object)binding : successor;
+            facts["bindingSha256"] = authorityDigest;
+            facts["confirmation"] = confirmation;
             facts["historicalEvidenceReadbackPassed"] = true;
             facts["contractReviewPassed"] = true;
             await RequireHistoricalInputsAsync();
-            if (phase == "Prepare")
-            {
-                Assert.False(Directory.Exists(ledgerPath) && Directory.EnumerateFileSystemEntries(ledgerPath).Any());
-                facts["stage"] = "AwaitingExactD7CommissioningAuthorization";
-                facts["passed"] = true;
-                return;
-            }
-
-            // The preparation report is not an authorization. Only the independently
-            // reconstructed exact D7 binding, its model-free acceptance and a separate
-            // explicit owner confirmation can consume this fixed draft's single claim.
-            var validationPath = Path.GetFullPath(Required("CA_V8_D7_EVIDENCE"));
-            var previewPath = Path.GetFullPath(Required("CA_V8_D7_PREVIEW"));
-            var validationHash = BoundedHash(validationPath);
-            var previewHash = BoundedHash(previewPath);
-            var validation = await ReadValidationAsync(validationPath, token);
-            RequireModelFreeValidation(validation, commit, "V8_CONTRACT_AWARE_COMMISSIONING_PASS", D7ValidationStages);
-            Assert.Equal(Path.GetFullPath(Field(validation, "privateReview")), previewPath);
-            Assert.Equal(binding.Digest(), Field(validation, "bindingSha256"));
-            var preview = await ReadBoundedJsonAsync(previewPath, token);
-            RequirePrivatePreparation(preview, commit, D7Version, "AwaitingExactD7CommissioningAuthorization");
-            Assert.Equal("Prepare", Field(preview, "phase"));
-            Assert.Equal(binding.Digest(), Field(preview, "bindingSha256"));
-            Assert.Equal(binding.Confirmation(), Field(preview, "confirmation"));
-            Assert.Equal(binding.Confirmation(), Required("CA_V8_D7_CONFIRMATION"));
-            Assert.Equal(validationHash, BoundedHash(validationPath));
-            Assert.Equal(previewHash, BoundedHash(previewPath));
-            var ledger = new D7CommissionLedger(ledgerPath, binding);
-            ledger.Claim(preview.GetProperty("binding"), Field(preview, "bindingSha256"), Required("CA_V8_D7_CONFIRMATION"));
-            facts["cohortCommissioned"] = true;
-            facts["generationAdmissionEnabled"] = true;
-            ledger.WriteOnce("validated-preview.json", new { ValidationSha256 = validationHash, PreviewSha256 = previewHash });
-            facts["stage"] = "ModelPins";
-            await SaveAsync();
             var defaults = new ModelDefaults();
             var catalog = new OllamaModelCatalog();
             var model = Field(binding.Preparation.ModelPins, "coder");
@@ -262,6 +254,9 @@ public sealed partial class VerificationScopeTests
             var server = Field(binding.Preparation.ModelPins, "serverVersion");
             async Task RequireModelsAsync()
             {
+                // Metadata-only GETs against the fixed loopback catalog; no chat client,
+                // generation endpoint, model load, job dispatch or host mutation.
+                Assert.Equal(server, await catalog.ReadAsync(token));
                 Assert.Equal(model, defaults.Coder);
                 Assert.Equal(qa, defaults.Qa);
                 Assert.Equal(Field(binding.Preparation.ModelPins, "reviewer"), defaults.Reviewer);
@@ -271,6 +266,83 @@ public sealed partial class VerificationScopeTests
                 Assert.Equal(server, await catalog.ReadAsync(token));
             }
 
+            async Task PreflightAsync()
+            {
+                await RequireHistoricalInputsAsync();
+                if (successor is not null)
+                {
+                    var recaptured = await ReadD9ZeroAsync(successor.Prior, token);
+                    Assert.Equal(CanonicalJson.Hash(successor.ZeroEvidence), CanonicalJson.Hash(recaptured));
+                }
+
+                await RequireModelsAsync();
+            }
+
+            facts["stage"] = "EnvironmentalPreflight";
+            await SaveAsync();
+            await PreflightAsync();
+            facts["environmentalPreflightPassed"] = true;
+            if (phase == "Prepare")
+            {
+                Assert.False(Directory.Exists(ledgerPath) && Directory.EnumerateFileSystemEntries(ledgerPath).Any());
+                facts["stage"] = d9 ? "AwaitingExactD9SuccessorCommissioningAuthorization" : "AwaitingExactD7CommissioningAuthorization";
+                facts["passed"] = true;
+                return;
+            }
+
+            // Preparation is not authorization. D9 never reuses the consumed D8
+            // confirmation; its own model-free validation, preview, exact confirmation
+            // and freshly repeated environmental readback must precede the durable claim.
+            var validationPath = Path.GetFullPath(Required(d9 ? "CA_V8_D9_EVIDENCE" : "CA_V8_D7_EVIDENCE"));
+            var previewPath = Path.GetFullPath(Required(d9 ? "CA_V8_D9_PREVIEW" : "CA_V8_D7_PREVIEW"));
+            var validationHash = BoundedHash(validationPath);
+            var previewHash = BoundedHash(previewPath);
+            var validation = await ReadValidationAsync(validationPath, token);
+            RequireModelFreeValidation(validation, commit,
+                d9 ? "V8_ENVIRONMENTAL_SUCCESSOR_PASS" : "V8_CONTRACT_AWARE_COMMISSIONING_PASS",
+                d9 ? D9ValidationStages : D7ValidationStages);
+            Assert.Equal(Path.GetFullPath(Field(validation, "privateReview")), previewPath);
+            Assert.Equal(authorityDigest, Field(validation, "bindingSha256"));
+            var preview = await ReadBoundedJsonAsync(previewPath, token);
+            RequirePrivatePreparation(preview, commit, d9 ? D9Version : D7Version,
+                d9 ? "AwaitingExactD9SuccessorCommissioningAuthorization" : "AwaitingExactD7CommissioningAuthorization");
+            Assert.Equal("Prepare", Field(preview, "phase"));
+            Assert.Equal(authorityDigest, Field(preview, "bindingSha256"));
+            Assert.Equal(confirmation, Field(preview, "confirmation"));
+            var suppliedConfirmation = Required(d9 ? "CA_V8_D9_CONFIRMATION" : "CA_V8_D7_CONFIRMATION");
+            Assert.Equal(confirmation, suppliedConfirmation);
+            Assert.True(preview.GetProperty("environmentalPreflightPassed").GetBoolean());
+            if (d9)
+            {
+                Assert.True(preview.GetProperty("zeroPriorAdmissionsReadbackPassed").GetBoolean());
+            }
+
+            async Task FinalPreflightAsync()
+            {
+                Assert.Equal(validationHash, BoundedHash(validationPath));
+                Assert.Equal(previewHash, BoundedHash(previewPath));
+                await PreflightAsync();
+                Assert.Equal(validationHash, BoundedHash(validationPath));
+                Assert.Equal(previewHash, BoundedHash(previewPath));
+            }
+
+            var ledger = new D7CommissionLedger(ledgerPath, binding, successor);
+            if (successor is null)
+            {
+                await FinalPreflightAsync();
+                ledger.Claim(preview.GetProperty("binding"), Field(preview, "bindingSha256"), suppliedConfirmation);
+            }
+            else
+            {
+                await ledger.ClaimSuccessorAsync(preview.GetProperty("binding"), Field(preview, "bindingSha256"),
+                    suppliedConfirmation, FinalPreflightAsync, token);
+            }
+
+            facts["cohortCommissioned"] = true;
+            facts["generationAdmissionEnabled"] = true;
+            ledger.WriteOnce("validated-preview.json", new { ValidationSha256 = validationHash, PreviewSha256 = previewHash });
+            facts["stage"] = "ClaimConsumed";
+            await SaveAsync();
             await RequireModelsAsync();
             void Register(IServiceCollection services)
             {
@@ -302,7 +374,7 @@ public sealed partial class VerificationScopeTests
                         Assert.False(await db.Projects.AnyAsync(p => p.RequestId == requestId, token));
                     }
 
-                    RequirePins();
+                    await RequireHistoricalInputsAsync();
                     await RequireModelsAsync();
                     var planned = await CreateActualCandidatePlanAsync(services, scenario, model, token,
                         boundedRequestId: requestId, contractAware: true);
@@ -345,7 +417,7 @@ public sealed partial class VerificationScopeTests
                         var receipt = new BoundedSourceDiagnosticReceipt(BoundedSourceDiagnostic.Version, planned.Project.Value,
                             source.State.Run.Id, scope.SourceFingerprint!, scope.LineageSha256!, scope.PlanSha256,
                             scope.SpecificationSha256, scope.ArchitectureSha256, BoundedSourceDiagnostic.CriteriaSha256(source),
-                            binding.Digest(), binding.Preparation.DiagnosticSha256, packageHash, CanonicalJson.Hash(result).Value,
+                            authorityDigest, binding.Preparation.DiagnosticSha256, packageHash, CanonicalJson.Hash(result).Value,
                             Field(result, "disposition"));
                         await using var db = await contexts.CreateDbContextAsync(cancellation);
                         await EfBoundedSourceDiagnosticEvidence.RecordAsync(db, planned.Project, receipt, cancellation);
@@ -384,8 +456,8 @@ public sealed partial class VerificationScopeTests
             Assert.Equal(validationHash, BoundedHash(validationPath));
             Assert.Equal(previewHash, BoundedHash(previewPath));
             await RequireModelsAsync();
-            ledger.WriteOnce("complete.json", new { BindingSha256 = binding.Digest(), Candidates = candidates });
-            facts["stage"] = "CompleteD7SourceOnlyCohort";
+            ledger.WriteOnce("complete.json", new { BindingSha256 = authorityDigest, Candidates = candidates });
+            facts["stage"] = d9 ? "CompleteD9SourceOnlyCohort" : "CompleteD7SourceOnlyCohort";
             facts["passed"] = true;
         }
         catch (Exception error)
