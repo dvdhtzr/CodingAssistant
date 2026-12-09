@@ -12,6 +12,7 @@ public static class TaskSourceContract
     public const string Prefix = "Task source contract: ";
     public const string RejectionCategory = "TASK_SOURCE_CONTRACT";
     private const string Version = "v1";
+    private const int MaxRules = 16;
     private static readonly TimeSpan Timeout = TimeSpan.FromMilliseconds(250);
     private static readonly Regex Name = new("^[a-z][a-z0-9-]{0,31}$", RegexOptions.CultureInvariant, Timeout);
     private static readonly Regex Token = new(
@@ -124,15 +125,17 @@ public static class TaskSourceContract
         return rules.Where(rule => rule.Ordinal <= ordinal).ToArray();
     }
 
-    // Each declaration is one bounded existing TestStrategy entry, not a new mutable or model-controlled channel.
+    // Declarations occupy bounded existing TestStrategy entries (one declaration per line),
+    // not a new mutable or model-controlled channel.
     // v1|task-id|criterion-ordinal|relative-html-path|native-tag|id/aria-label/text|literal
     private static IReadOnlyList<Rule> Parse(ImplementationOutline outline)
     {
         var result = new List<Rule>();
-        foreach (var entry in outline.TestStrategy.Where(entry => entry.StartsWith(Prefix, StringComparison.Ordinal)))
+        foreach (var entry in outline.TestStrategy.SelectMany(entry => entry.Split('\n'))
+            .Where(entry => entry.StartsWith(Prefix, StringComparison.Ordinal)))
         {
             var parts = entry[Prefix.Length..].Split('|');
-            if (parts.Length != 7 || parts[0] != Version ||
+            if (result.Count >= MaxRules || parts.Length != 7 || parts[0] != Version ||
                 !int.TryParse(parts[2], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var criterion) ||
                 parts[2] != criterion.ToString(System.Globalization.CultureInfo.InvariantCulture) ||
                 !SourceRules.IsSafePath(parts[3]) || !parts[3].EndsWith(".html", StringComparison.Ordinal) ||
@@ -251,9 +254,11 @@ public static class TaskSourceContract
     private static bool TryAttributes(string source, bool isVoid, out Dictionary<string, string> attributes)
     {
         attributes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        if (isVoid && source.TrimEnd().EndsWith('/'))
+        var trimmed = source.TrimEnd();
+        if (isVoid && trimmed.EndsWith('/') && (trimmed.Length == 1 ||
+            char.IsWhiteSpace(trimmed[^2]) || trimmed[^2] is '\'' or '"'))
         {
-            source = source.TrimEnd()[..^1];
+            source = trimmed[..^1];
         }
 
         var at = 0;
