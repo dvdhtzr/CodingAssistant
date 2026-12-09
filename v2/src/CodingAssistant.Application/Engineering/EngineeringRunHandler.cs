@@ -37,6 +37,15 @@ public sealed class EngineeringRunHandler(
             return ErrorCode.InvalidState;
         }
 
+        var contractAware = state.Planning.Specification?.Content.StartsWith(
+            BoundedSourceDiagnostic.PreparationSpecificationPrefix, StringComparison.Ordinal) == true ||
+            state.Planning.LatestPlan?.Outline.TestStrategy.Contains(BoundedSourceDiagnostic.PreparationMarker, StringComparer.Ordinal) == true;
+        if (contractAware && (job.Attempt != 0 || state.Run.Status != EngineeringRunStatus.Running ||
+            !await store.AdmitContractAwareJobAsync(ProjectId.Parse(payload.ProjectId), job.Id, payload, cancellation)))
+        {
+            return ErrorCode.InvalidState;
+        }
+
         return state.Run.Status == EngineeringRunStatus.Running ? null : ErrorCode.InvalidState;
     }
 
