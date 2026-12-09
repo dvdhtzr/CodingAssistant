@@ -4,7 +4,6 @@ using CodingAssistant.Application.Inference;
 using CodingAssistant.CodeAtlas;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Agents;
-using CodingAssistant.Domain.Discovery;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Jobs;
@@ -16,7 +15,6 @@ using CodingAssistant.Infrastructure.Persistence;
 using CodingAssistant.Infrastructure.Storage;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
@@ -25,7 +23,7 @@ public sealed partial class VerificationScopeTests
     private const string D10Accepted = "49205c9233cfb7689c9e9c67000c51ea5cfdc01c";
     private const string D11Version = "v8-corrective-qualification-d11-v1";
     private const string D9Consumed = "bd0d527a1eda66a79709eaeb888e4effc65b2f454dedb23f812a963ad5f6cd41";
-    private static readonly string D11Draft = Sha256Hex.Of(D11Version + ":" + ContractAwareDraftId).Value;
+    private static string D11Draft => Sha256Hex.Of(D11Version + ":" + ContractAwareDraftId).Value;
 
     private static ContractAwareScenario ReviewD11Scenario(string scenario, string model)
     {
@@ -33,12 +31,15 @@ public sealed partial class VerificationScopeTests
         var outline = old.Outline with
         {
             TestStrategy = [.. old.Outline.TestStrategy, EngineeringSourceQuality.PlanMarker,
+                "Task source contract: v2|arithmetic|1|index.html|button|literal-name|2\n" +
                 "Task source contract: v2|arithmetic|1|index.html|button|literal-name|Add\n" +
-                "Task source contract: v2|arithmetic|1|index.html|button|literal-name|Equals\n" +
-                "Task source contract: v2|history|1|index.html|button|literal-name|Clear\n" +
-                "Task source contract: v2|history|1|index.html|button|literal-name|Back"],
+                "Task source contract: v2|arithmetic|1|index.html|button|literal-name|3\n" +
+                "Task source contract: v2|arithmetic|1|index.html|button|literal-name|Equals",
+                "Task source contract: v2|arithmetic|4|index.html|button|literal-name|Clear\n" +
+                "Task source contract: v2|history|1|index.html|button|literal-name|Back recall\n" +
+                "Task source contract: v2|history|1|index.html|button|literal-name|History"],
         };
-        TaskSourceContract.ValidatePlan(outline);
+        outline = ImplementationOutline.Validate(outline);
         var templateId = ProjectId.Parse(Sha256Hex.Of(D11Draft + ":template:" + scenario).Value[..32]);
         var plan = BuildCandidatePlanning(templateId, model, old.Specification, outline, DateTimeOffset.UnixEpoch).Plan;
         return old with
@@ -108,7 +109,7 @@ public sealed partial class VerificationScopeTests
             Assert.NotEqual(old.RequestId, scenario.RequestId);
             Assert.NotEqual(old.TemplateProjectId, scenario.TemplateProjectId);
             Assert.Contains(EngineeringSourceQuality.PlanMarker, scenario.Outline.TestStrategy);
-            Assert.Contains("named 'Back'", TaskSourceContract.Describe(scenario.Outline, "history", true));
+            Assert.Contains("named 'Back recall'", TaskSourceContract.Describe(scenario.Outline, "history", true));
             Assert.Equal(scenario.TemplatePlanSha256, ReviewD11Scenario(scenario.Scenario, model).TemplatePlanSha256);
         }
 
