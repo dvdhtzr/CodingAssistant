@@ -1,6 +1,7 @@
 using System.Text.Json;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Execution;
+using CodingAssistant.CodeAtlas;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Engineering;
@@ -33,6 +34,8 @@ public sealed partial class VerificationScopeTests
 
     private sealed record D7HostSlot(string BindingSha256, string AdmissionSha256, string ProjectId, string RunId);
 
+    private sealed record D7JobSlot(string BindingSha256, string AdmissionSha256, string ProjectId, string RunId, string JobId);
+
     private sealed record D7Completion(string BindingSha256, string Scenario, string ProjectId, string RunId,
         string SourceSha256, string LineageSha256, string ReviewSha256, string DiagnosticSha256,
         string DiagnosticReceiptSha256, string SourcePackageSha256, string CandidatePackageSha256,
@@ -45,6 +48,8 @@ public sealed partial class VerificationScopeTests
     {
         private readonly BoundedCommissionLedger writer = new(directory);
         private readonly Dictionary<string, ActualCandidateReviewPackage> completed = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, D7Completion> completionBindings = new(StringComparer.Ordinal);
+        private string? claimFileSha256;
         private bool claimedHere;
         private IServiceProvider? services;
 
@@ -86,6 +91,7 @@ public sealed partial class VerificationScopeTests
             }
 
             writer.WriteOnce("commission.claim", new { Binding = binding, Confirmation = confirmation });
+            claimFileSha256 = BoundedHash(Path.Combine(DirectoryPath, "commission.claim"));
             claimedHere = true;
             RequireClaim();
         }
@@ -119,7 +125,8 @@ public sealed partial class VerificationScopeTests
             }
 
             var claim = Read("commission.claim");
-            if (CanonicalJson.Hash(claim.GetProperty("binding")).Value != binding.Digest() ||
+            if (BoundedHash(Path.Combine(DirectoryPath, "commission.claim")) != claimFileSha256 ||
+                CanonicalJson.Hash(claim.GetProperty("binding")).Value != binding.Digest() ||
                 Field(claim, "confirmation") != binding.Confirmation())
             {
                 throw new InvalidOperationException("D7 durable claim changed.");
@@ -205,6 +212,34 @@ public sealed partial class VerificationScopeTests
                 grant.Digest(), grant.ProjectId, state.Run.Id));
         }
 
+        public async Task RequireAndConsumeJobAsync(AppDbContext context, EngineeringRunState state, BoundedGenerationAdmission grant,
+            JobId jobId, CancellationToken cancellation)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            RequireClaim();
+            var slot = RequirePlan(grant.Scenario, grant.RequestId, state.Planning.RequireCurrentApprovedPlan());
+            if (context.Database.CurrentTransaction is null || Grant(slot) != grant ||
+                state.Planning.Specification!.Content != Scenario(grant.Scenario).Specification ||
+                CanonicalJson.Hash(Read(grant.Scenario + ".admission")) != CanonicalJson.Hash(slot) ||
+                CanonicalJson.Hash(Read(grant.Scenario + ".host-admission")) != CanonicalJson.Hash(
+                    new D7HostSlot(binding.Digest(), grant.Digest(), grant.ProjectId, state.Run.Id)))
+            {
+                throw new DomainException(ErrorCode.InvalidState);
+            }
+
+            if (grant.Scenario == "negative-history-persistence")
+            {
+                RequireCompletionFiles("positive");
+                await RequireCandidateAsync(context, completed["positive"], cancellation);
+                RequireCompletionFiles("positive");
+            }
+
+            cancellation.ThrowIfCancellationRequested();
+            RequireClaim();
+            writer.WriteOnce(grant.Scenario + ".dispatch", new D7JobSlot(binding.Digest(), grant.Digest(),
+                grant.ProjectId, state.Run.Id, jobId.Value));
+        }
+
         internal async Task CompleteAsync(ActualCandidateReviewPackage candidate, CancellationToken cancellation)
         {
             RequireClaim();
@@ -219,9 +254,10 @@ public sealed partial class VerificationScopeTests
             await RequireCandidateAsync(db, candidate, cancellation);
             var completion = Completion(candidate);
             writer.WriteOnce(candidate.Scenario + ".complete.json", completion);
-            completed.Add(candidate.Scenario, candidate);
-            RequireCompletionFiles(candidate.Scenario);
             await transaction.CommitAsync(cancellation);
+            completed.Add(candidate.Scenario, candidate);
+            completionBindings.Add(candidate.Scenario, completion);
+            RequireCompletionFiles(candidate.Scenario);
         }
 
         private D7Completion Completion(ActualCandidateReviewPackage candidate)
@@ -239,7 +275,8 @@ public sealed partial class VerificationScopeTests
         private void RequireCompletionFiles(string scenario)
         {
             if (!completed.TryGetValue(scenario, out var candidate) ||
-                CanonicalJson.Hash(Read(scenario + ".complete.json")) != CanonicalJson.Hash(Completion(candidate)) ||
+                !completionBindings.TryGetValue(scenario, out var original) || Completion(candidate) != original ||
+                CanonicalJson.Hash(Read(scenario + ".complete.json")) != CanonicalJson.Hash(original) ||
                 CanonicalJson.Hash(Read(scenario + ".review.json")) != CanonicalJson.Hash(candidate))
             {
                 throw new InvalidOperationException("Exact completed D7 candidate evidence required.");
@@ -279,6 +316,9 @@ public sealed partial class VerificationScopeTests
             Assert.Empty(scope.Blockers);
             Assert.False(scope.ExecutionEnabled);
             Assert.Equal(CanonicalJson.Hash(candidate.Scope), CanonicalJson.Hash(scope));
+            var archive = StaticWebSourceArchive.Build(source, scope.ReviewBindingSha256!);
+            Assert.Equal(archive.ArchiveSha256, candidate.ArchiveSha256);
+            Assert.Equal(archive.BindingSha256, candidate.ArchiveBindingSha256);
             Assert.Equal(CanonicalJson.Hash(candidate.SourceFiles), CanonicalJson.Hash(source.State.Sources.OrderBy(f => f.Path, StringComparer.Ordinal).ToArray()));
             var sourcePackage = Read(scenario + ".source.json");
             Assert.Equal(CanonicalJson.Hash(scope), CanonicalJson.Hash(sourcePackage.GetProperty("scope")));
@@ -317,6 +357,8 @@ public sealed partial class VerificationScopeTests
             Assert.Equal(project.Value, Field(run, "projectId"));
             Assert.Equal(candidate.RunId, Field(run, "runId"));
             Assert.Equal(jobId.Value, Field(run, "jobId"));
+            Assert.Equal(CanonicalJson.Hash(new D7JobSlot(binding.Digest(), grant.Digest(), project.Value, candidate.RunId, jobId.Value)),
+                CanonicalJson.Hash(Read(scenario + ".dispatch")));
             Assert.Equal("Succeeded", Field(Read(scenario + ".job-result"), "state"));
             Assert.Equal(1, await db.EngineeringRuns.CountAsync(row => row.ProjectId == project, cancellation));
             Assert.False(await db.EngineeringSourceInheritance.AnyAsync(row => row.RunId == candidate.RunId, cancellation));
@@ -357,7 +399,14 @@ public sealed partial class VerificationScopeTests
 
             Assert.Equal(scope.SourceFingerprint, before);
             var provider = services ?? throw new InvalidOperationException("D7 host not attached.");
-            var mapping = BehavioralCoveragePreviewService.Capture(project, source, candidate.MappingRequest,
+            var mappings = EvaluationCases.Select((name, index) =>
+                new BehavioralMapping(index < 4 ? $"arithmetic:{index + 1}" : $"history:{index - 3}", [name])).ToArray();
+            var request = new BehavioralCoveragePreviewRequest(
+                new BehavioralReviewRequest(candidate.RunId, scope.SourceFingerprint!, scope.LineageSha256, mappings),
+                mappings.Select((item, index) => new BehavioralCriterionObligations(item.CriterionId,
+                    [new(item.Cases[0], ExpectedAssertionOperations[index])])).ToArray());
+            Assert.Equal(CanonicalJson.Hash(request), CanonicalJson.Hash(candidate.MappingRequest));
+            var mapping = BehavioralCoveragePreviewService.Capture(project, source, request,
                 provider.GetRequiredService<IBehavioralContractInspector>(), provider.GetRequiredService<IBehavioralAssertionProjector>());
             Assert.True(mapping.StaticSequencesMatch);
             Assert.False(mapping.CoverageAuthorized);
@@ -366,6 +415,15 @@ public sealed partial class VerificationScopeTests
             Assert.Equal(scope.SourceFingerprint, candidate.Mapping.Binding.SourceSha256);
             Assert.Equal(scope.LineageSha256, candidate.Mapping.Binding.LineageSha256);
             Assert.Equal(slot.PlanSha256, candidate.Mapping.Binding.PlanSha256);
+            Assert.Equal(candidate.ProjectId, candidate.Mapping.Binding.ProjectId);
+            Assert.Equal(candidate.RunId, candidate.Mapping.Binding.RunId);
+            Assert.Equal(scope.SpecificationSha256, candidate.Mapping.Binding.SpecificationSha256);
+            Assert.Equal(scope.ArchitectureSha256, candidate.Mapping.Binding.ArchitectureSha256);
+            Assert.Equal(mapping.PreviewSha256, candidate.Mapping.Binding.PreviewSha256);
+            Assert.Equal(mapping.Projection.ProjectionSha256, candidate.Mapping.Binding.ProjectionSha256);
+            Assert.Equal(mapping.ContractSha256, candidate.Mapping.Binding.ContractSha256);
+            Assert.Equal(7, candidate.Mapping.Binding.CriterionCount);
+            Assert.Equal(CanonicalJson.Hash(candidate.Mapping.Criteria).Value, candidate.Mapping.Binding.CriteriaSha256);
             Assert.False(candidate.Mapping.CoverageAuthorized);
         }
     }
