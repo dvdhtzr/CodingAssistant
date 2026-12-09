@@ -227,8 +227,17 @@ public sealed partial class VerificationScopeTests
             Assert.Equal(write.AfterSourceSha256, proof.AfterSourceSha256);
             Assert.True(Sha256Hex.IsValid(proof.ChangesSha256));
             Assert.True(Sha256Hex.IsValid(lease.ResponseSha256));
-            chain.Add(new { write.Sequence, write.LeaseId, write.BeforeSourceSha256, write.AfterSourceSha256,
-                proof.WorkItemId, proof.ChangesSha256, lease.ResponseSha256, lease.ModelDigest });
+            chain.Add(new
+            {
+                write.Sequence,
+                write.LeaseId,
+                write.BeforeSourceSha256,
+                write.AfterSourceSha256,
+                proof.WorkItemId,
+                proof.ChangesSha256,
+                lease.ResponseSha256,
+                lease.ModelDigest
+            });
         }
 
         var digest = CanonicalJson.Hash(new { Scope = scope, Chain = chain }).Value;
