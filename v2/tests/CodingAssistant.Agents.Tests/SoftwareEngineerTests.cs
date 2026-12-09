@@ -73,8 +73,18 @@ public sealed class SoftwareEngineerTests
     public async Task Task_source_contract_corrects_rejected_markup_within_existing_attempt_budget()
     {
         var (request, receipts) = Request(taskContract: TestPlan.TaskMarkupDeclaration);
+        var runId = HexId.New();
+        request = request with
+        {
+            ReferenceId = EngineeringRunState.ReferenceFor(runId, request.WorkItem.Id),
+            WorkBinding = new AgentWorkBinding(runId, request.WorkItem.Id, HexId.New()),
+        };
         var invoker = new ScriptedInvoker(TestPlan.TaskMarkupRejectedReply, TestPlan.TaskMarkupReply);
-        var accepted = await Agent(invoker).ImplementAsync(request, Token);
+        var activity = new TraceActivity();
+        var observer = new OperationalTrace(activity, activity, TimeProvider.System, NullLogger<OperationalTrace>.Instance);
+        var agent = new SoftwareEngineerAgent(new AgentPipeline(invoker, NullLogger<AgentPipeline>.Instance, observer),
+            new FakeInspector());
+        var accepted = await agent.ImplementAsync(request, Token);
 
         Assert.Equal(Sha256Hex.Of(TestPlan.TaskMarkupReply).Value, accepted.ResponseSha256);
         Assert.Equal(["reject 1 TASK_SOURCE_CONTRACT"], receipts);
@@ -85,6 +95,16 @@ public sealed class SoftwareEngineerTests
         Assert.Contains("TASK_SOURCE_CONTRACT:", invoker.Calls[1].Messages[^1].Text, StringComparison.Ordinal);
         Assert.Contains("<output>", invoker.Calls[1].Messages[^1].Text, StringComparison.Ordinal);
         Assert.DoesNotContain("private-rejected-canary", invoker.Calls[1].Messages[^1].Text, StringComparison.Ordinal);
+        using var rejection = System.Text.Json.JsonDocument.Parse(activity.Events.Single(e =>
+            e.PayloadJson.Contains("ValidationRejected", StringComparison.Ordinal)).PayloadJson);
+        var decision = rejection.RootElement.GetProperty("decision");
+        Assert.Equal(TaskSourceContract.RejectionCategory, decision.GetProperty("category").GetString());
+        Assert.True(decision.GetProperty("willRetry").GetBoolean());
+        Assert.All(activity.Events, item =>
+        {
+            Assert.DoesNotContain("private-rejected-canary", item.PayloadJson, StringComparison.Ordinal);
+            Assert.DoesNotContain("requires exactly one literal", item.PayloadJson, StringComparison.Ordinal);
+        });
     }
 
     [Fact]
