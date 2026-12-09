@@ -132,6 +132,26 @@ public sealed class EngineeringRunTests
     }
 
     [Fact]
+    public void Task_source_contract_can_express_the_two_D4_literal_markup_requirements_without_product_specific_code()
+    {
+        // Synthetic source only; neither the retained D4 project nor its approval is reopened.
+        var declarations = TaskSourceContract.Prefix + "v1|task-1|1|index.html|output|id|display\n" +
+            TaskSourceContract.Prefix + "v1|task-2|1|index.html|section|aria-label|Calculation history";
+        var state = EngineeringRunState.Admit(Planned(taskContracts: [declarations]), PlanningScenario.Model, Now);
+        state.StartTask("task-1", Now);
+        Assert.Equal(ErrorCode.StaticValidationFailed, ErrorOf(() =>
+            state.CompleteTask("task-1", Changes(("index.html", """<div id="display">0</div>""")), Now)));
+        state.CompleteTask("task-1", Changes(("index.html", """<output id="display">0</output>""")), Now);
+        state.StartTask("task-2", Now);
+        Assert.Equal(ErrorCode.StaticValidationFailed, ErrorOf(() =>
+            state.CompleteTask("task-2", Changes(("app.js", "let entries = [];")), Now)));
+        state.CompleteTask("task-2", Changes(("index.html",
+            """<output id="display">0</output><section aria-label="Calculation history"></section>""")), Now);
+        state.Finish(true, null, Now);
+        Assert.Equal(EngineeringRunStatus.Generated, state.Run.Status);
+    }
+
+    [Fact]
     public void Task_source_contract_literal_text_is_not_a_browser_accessible_name_claim()
     {
         var outline = Planned(taskContracts: [TaskSourceContract.Prefix + "v1|task-1|1|index.html|button|text|Save notes"])
