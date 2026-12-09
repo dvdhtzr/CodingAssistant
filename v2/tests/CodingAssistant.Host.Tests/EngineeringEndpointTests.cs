@@ -287,7 +287,7 @@ public sealed class EngineeringEndpointTests(TestHost host) : IClassFixture<Test
     public async Task Task_source_contract_host_independently_refuses_an_agent_that_bypasses_validation()
     {
         using var isolated = TestHost.Open(qualificationServices: services =>
-            services.AddSingleton<ISoftwareEngineer, BypassingEngineer>());
+            services.AddSingleton<ISoftwareEngineer>(new BypassingEngineer()));
         isolated.Chat.PlanReply = TaskMarkupPlan();
         var (client, url, version, sha) = await ApprovedAsync(isolated);
         await RecommendAndApproveAsync(client, url, version, sha, "technology-stack");
