@@ -49,8 +49,8 @@ public sealed partial class VerificationScopeTests
         Assert.Equal(ConsumedRetainedAuthorization, Field(failedReport, "authorizationBindingSha256"));
         Assert.Equal(ConsumedRetainedAuthorization, CanonicalJson.Hash(failedReport.GetProperty("authorization").GetProperty("binding")).Value);
         var repairRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodingAssistant-V8-RetainedRepair");
-        var previous = Assert.Single(Directory.EnumerateFiles(repairRoot, "staged-successor.json", SearchOption.AllDirectories)
-            .Where(file => Sha256Hex.Of(File.ReadAllBytes(file)).Value == Field(report, "previewReportSha256")));
+        var previous = Assert.Single(Directory.EnumerateFiles(repairRoot, "staged-successor.json", SearchOption.AllDirectories),
+            file => Sha256Hex.Of(File.ReadAllBytes(file)).Value == Field(report, "previewReportSha256"));
         var originalPreview = await ReadBoundedJsonAsync(previous, token);
         Assert.Equal("Prepare", Field(originalPreview, "phase"));
         Assert.Equal("AwaitingExactSuccessorAuthorization", Field(originalPreview, "stage"));
