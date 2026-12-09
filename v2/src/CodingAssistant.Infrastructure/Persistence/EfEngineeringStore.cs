@@ -41,6 +41,14 @@ internal sealed class EfEngineeringStore(IDbContextFactory<AppDbContext> context
             .OrderByDescending(r => r.CreatedUtc).ThenByDescending(r => r.Id).Select(r => r.Id).FirstOrDefaultAsync(cancellation);
         var state = await admit(new EngineeringAdmission(await EfPlanningStore.LoadAsync(context, projectId, cancellation), latest,
             runId => LoadAsync(context, projectId, runId, cancellation)));
+        // D6 preparation is not a generation authorization. A later independently reviewed
+        // commissioning adapter must replace this refusal with an exact, durable admission path.
+        if (state.Planning.Specification?.Content.StartsWith(BoundedSourceDiagnostic.PreparationSpecificationPrefix, StringComparison.Ordinal) == true ||
+            state.Planning.LatestPlan?.Outline.TestStrategy.Contains(BoundedSourceDiagnostic.PreparationMarker, StringComparer.Ordinal) == true)
+        {
+            throw new DomainException(ErrorCode.InvalidState);
+        }
+
         var bounded = state.Planning.Specification?.Content.StartsWith(BoundedSourceDiagnostic.SpecificationPrefix, StringComparison.Ordinal) == true;
         if (bounded != (boundedAdmission is not null))
         {
