@@ -252,19 +252,7 @@ public sealed partial class VerificationScopeTests
             var qa = Field(binding.Preparation.ModelPins, "qa");
             var qaDigest = Field(binding.Preparation.ModelPins, "qaDigest");
             var server = Field(binding.Preparation.ModelPins, "serverVersion");
-            async Task RequireModelsAsync()
-            {
-                // Metadata-only GETs against the fixed loopback catalog; no chat client,
-                // generation endpoint, model load, job dispatch or host mutation.
-                Assert.Equal(server, await catalog.ReadAsync(token));
-                Assert.Equal(model, defaults.Coder);
-                Assert.Equal(qa, defaults.Qa);
-                Assert.Equal(Field(binding.Preparation.ModelPins, "reviewer"), defaults.Reviewer);
-                Assert.Equal(digest, await catalog.DigestAsync(model, token));
-                Assert.Equal(qaDigest, await catalog.DigestAsync(qa, token));
-                Assert.Equal(Field(binding.Preparation.ModelPins, "reviewerDigest"), await catalog.DigestAsync(defaults.Reviewer, token));
-                Assert.Equal(server, await catalog.ReadAsync(token));
-            }
+            Task RequireModelsAsync() => RequireCommissioningModelsAsync(binding.Preparation.ModelPins, defaults, catalog, token);
 
             async Task PreflightAsync()
             {
@@ -374,7 +362,12 @@ public sealed partial class VerificationScopeTests
                         Assert.False(await db.Projects.AnyAsync(p => p.RequestId == requestId, token));
                     }
 
-                    await RequireHistoricalInputsAsync();
+                    RequirePins();
+                    if (successor is not null)
+                    {
+                        await RequireD9HistoricalFilesAsync(successor, priorLedgerPath, failurePath, d7ValidationPath, d7PreviewPath, token);
+                    }
+
                     await RequireModelsAsync();
                     var planned = await CreateActualCandidatePlanAsync(services, scenario, model, token,
                         boundedRequestId: requestId, contractAware: true);
