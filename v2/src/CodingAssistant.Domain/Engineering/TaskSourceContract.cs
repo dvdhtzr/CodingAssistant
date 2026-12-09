@@ -132,8 +132,13 @@ public static class TaskSourceContract
     {
         var result = new List<Rule>();
         foreach (var entry in outline.TestStrategy.SelectMany(entry => entry.Split('\n'))
-            .Where(entry => entry.StartsWith(Prefix, StringComparison.Ordinal)))
+            .Where(entry => entry.TrimStart().StartsWith("Task source contract:", StringComparison.OrdinalIgnoreCase)))
         {
+            if (!entry.StartsWith(Prefix, StringComparison.Ordinal))
+            {
+                throw new DomainException(ErrorCode.ModelOutputRejected);
+            }
+
             var parts = entry[Prefix.Length..].Split('|');
             if (result.Count >= MaxRules || parts.Length != 7 || parts[0] != Version ||
                 !int.TryParse(parts[2], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var criterion) ||
