@@ -1,5 +1,6 @@
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Domain.Engineering;
+using CodingAssistant.Domain.Primitives;
 
 namespace CodingAssistant.Infrastructure.Persistence;
 
@@ -13,4 +14,7 @@ internal interface IContractAwareAdmissionGate
 {
     Task RequireAndConsumeAsync(AppDbContext context, EngineeringRunState state, BoundedGenerationAdmission grant,
         CancellationToken cancellation);
+
+    Task RequireAndConsumeJobAsync(AppDbContext context, EngineeringRunState state, BoundedGenerationAdmission grant,
+        JobId jobId, CancellationToken cancellation);
 }
