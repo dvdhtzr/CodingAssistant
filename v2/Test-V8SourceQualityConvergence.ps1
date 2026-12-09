@@ -38,7 +38,8 @@ $allowed = @(
     'v2/src/CodingAssistant.Agents/Engineering/SoftwareRepairAgent.cs',
     'v2/tests/CodingAssistant.Domain.Tests/EngineeringTests.cs',
     'v2/tests/CodingAssistant.Agents.Tests/SoftwareEngineerTests.cs',
-    'v2/tests/CodingAssistant.Host.Tests/LineageAutonomousConvergenceTests.cs'
+    'v2/tests/CodingAssistant.Host.Tests/LineageAutonomousConvergenceTests.cs',
+    'v2/tests/CodingAssistant.Host.Tests/D10RetainedDiagnosticTests.cs'
 )
 $changed = @(Git @('diff','--name-only',$baseline,$ExpectedCommit))
 $unexpected = @($changed | Where-Object { $_ -cnotin $allowed })
@@ -108,7 +109,7 @@ function RunStage([string]$Name,[string[]]$Arguments,[string]$Executable = 'dotn
         SaveState
         foreach ($file in @($stdout,$stderr)) {
             if (Test-Path -LiteralPath $file) {
-                if ($Name -ne 'retained-diagnostic') { Get-Content -LiteralPath $file -Tail 25 | Write-Host }
+                Get-Content -LiteralPath $file -Tail 25 | Write-Host
                 if ($row.exitCode -ne $ExpectedExit) {
                     Select-String -LiteralPath $file -Pattern '^\s*failed ', 'Assert\.', 'error [A-Z]+[0-9]+:', 'error WHITESPACE:', 'Exception:' -Context 0,6 |
                         Select-Object -First 20 | ForEach-Object { Write-Host $_.ToString() }
@@ -129,15 +130,28 @@ Write-Host "Evidence directory: $out"
 SaveState
 try {
     $env:MSBUILDDISABLENODEREUSE = '1'
-    RunStage 'retained-diagnostic' @(('"' + $diagnosticScript + '"'),'diagnose',('"' + $source + '"'),$before['positive.source.json'],$diagnostic.sourceSha256) 'node.exe' $root 2
-    $reproduced = ReadJson (Join-Path $out 'retained-diagnostic.stdout.txt')
-    if (($reproduced | ConvertTo-Json -Depth 50 -Compress) -cne ($diagnostic | ConvertTo-Json -Depth 50 -Compress)) {
-        throw 'Frozen D9 diagnostic did not reproduce exactly'
-    }
-    $state.retainedD9ReadbackPassed = $true
-    SaveState
     RunStage 'format' @('format','CodingAssistant.slnx','--verify-no-changes')
     RunStage 'build' @('build','CodingAssistant.slnx')
+    # Use the same pinned Node runner and canonical JSON equality as the original D9 host.
+    # Never compare PowerShell's reserialized JSON strings or ignore any diagnostic field.
+    $readbackEnvironment = @{
+        CA_V8_D10_RETAINED_READBACK = '1'
+        CA_V8_REPO = $root
+        CA_V8_D10_REPRODUCED = (Join-Path $out 'retained-diagnostic-reproduced.json')
+    }
+    try {
+        foreach ($key in $readbackEnvironment.Keys) { [Environment]::SetEnvironmentVariable($key,$readbackEnvironment[$key],'Process') }
+        RunStage 'retained-diagnostic' @('test','--project','tests/CodingAssistant.Host.Tests','--no-build','--filter','D10_retained_diagnostic','--output','Detailed','--no-progress','--no-ansi')
+    } finally {
+        foreach ($key in $readbackEnvironment.Keys) { [Environment]::SetEnvironmentVariable($key,$null,'Process') }
+    }
+    RequirePassed 'retained-diagnostic' 'D10_retained_diagnostic_comparison_preserves_all_values_and_array_order'
+    RequirePassed 'retained-diagnostic' 'D10_retained_diagnostic_reproduces_with_original_pins_and_canonical_json'
+    $reproducedPath = $readbackEnvironment.CA_V8_D10_REPRODUCED
+    if (!(Test-Path -LiteralPath $reproducedPath -PathType Leaf)) { throw 'Missing reproduced diagnostic artifact' }
+    $state['reproducedDiagnosticSha256'] = Hash $reproducedPath
+    $state.retainedD9ReadbackPassed = $true
+    SaveState
     RunStage 'source-quality-domain' @('test','--project','tests/CodingAssistant.Domain.Tests','--no-build','--filter','Source_quality','--output','Detailed','--no-progress','--no-ansi')
     foreach ($test in @('Source_quality_rejects_cross_task_dynamic_evaluation_before_any_write','Source_quality_literal_button_contract_is_conservative','Source_quality_repair_checks_all_completed_tasks_and_entire_projection','Source_quality_rejects_replacement_from_truncated_prior_context')) {
         RequirePassed 'source-quality-domain' $test
