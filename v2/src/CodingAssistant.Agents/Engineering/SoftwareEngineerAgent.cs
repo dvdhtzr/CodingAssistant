@@ -123,10 +123,8 @@ public sealed class SoftwareEngineerAgent(AgentPipeline pipeline, IAtlasInspecto
 
         if (reason.Length == 0)
         {
-            reason = TaskSourceContract.Rejection(request.Plan.Outline, request.WorkItem.Id,
-                request.Architecture.StaticWeb, request.ExistingFiles, result!) ??
-                EngineeringSourceQuality.InitialRejection(request.Plan.Outline, request.WorkItem.Id,
-                    request.Architecture.StaticWeb, request.ExistingFiles, result!) ?? "";
+            reason = EngineeringSourceQuality.InitialRejection(request.Plan.Outline, request.WorkItem.Id,
+                request.Architecture.StaticWeb, request.ExistingFiles, result!) ?? "";
         }
 
         accepted = reason.Length == 0 ? new EngineeringResult(result!, Sha256Hex.Of(text).Value) : null;
@@ -168,13 +166,15 @@ public sealed class SoftwareEngineerAgent(AgentPipeline pipeline, IAtlasInspecto
             User("APPROVED PRODUCT SPECIFICATION (data):\n" + request.ApprovedSpecification),
             User("EXACT ARCHITECTURE (data):\n" + JsonSerializer.Serialize(request.Architecture.ApprovedChoices) +
                 "\nArchitecture SHA: " + plan.ArchitectureSha256),
-            User("APPROVED TECHNICAL LEAD PLAN (data):\n" + JsonSerializer.Serialize(new
-            {
-                plan.Revision,
-                plan.PlanSha256,
-                plan.Outline.Summary,
-                tasks = plan.Outline.Tasks.Select(t => new { t.Id, t.Title, t.DependsOn, t.AcceptanceCriteria }),
-            }) + (quality ? "\nApproved complete plan and test strategy (data):\n" + JsonSerializer.Serialize(plan.Outline) : "")),
+            User("APPROVED TECHNICAL LEAD PLAN (data):\n" + (quality
+                ? JsonSerializer.Serialize(new { plan.Revision, plan.PlanSha256, plan.Outline })
+                : JsonSerializer.Serialize(new
+                {
+                    plan.Revision,
+                    plan.PlanSha256,
+                    plan.Outline.Summary,
+                    tasks = plan.Outline.Tasks.Select(t => new { t.Id, t.Title, t.DependsOn, t.AcceptanceCriteria }),
+                }))),
             User("ASSIGNED TASK (data):\n" + JsonSerializer.Serialize(request.WorkItem)),
             User(request.Architecture.StaticWeb
                 ? "STATIC WEB INTEGRATION REQUIREMENT: Final source must contain "
