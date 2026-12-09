@@ -221,7 +221,7 @@ public sealed partial class VerificationScopeTests
     {
         var advisory = services.GetRequiredService<BehavioralAdvisoryService>();
         var project = ProjectId.Parse(package.ProjectId);
-        var discrepancy = Assert.Single(original.Criteria.Where(item => item.Discrepancy is not null)).Discrepancy!;
+        var discrepancy = Assert.Single(original.Criteria, item => item.Discrepancy is not null).Discrepancy!;
         var resolved = await advisory.ResolveAsync(project, original.Id, discrepancy.DiscrepancySha256, confirmation, token);
         RequireD11ResolvedQa(original, resolved);
         var authority = await advisory.SealAsync(project, original.Id, token);
