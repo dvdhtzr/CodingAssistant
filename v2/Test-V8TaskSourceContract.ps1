@@ -106,6 +106,7 @@ try {
             'Task_source_contract_rejects_spoofed_ambiguous_or_inactive_markup',
             'Task_source_contract_invalid_or_unknown_declarations_cannot_be_approved',
             'Task_source_contract_duplicate_declarations_are_refused',
+            'Task_source_contract_can_express_the_two_D4_literal_markup_requirements_without_product_specific_code',
             'Task_source_contract_literal_text_is_not_a_browser_accessible_name_claim'
         )
         'task-contract-agents' = @(
