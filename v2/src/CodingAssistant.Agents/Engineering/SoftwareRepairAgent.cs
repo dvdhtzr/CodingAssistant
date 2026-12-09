@@ -68,6 +68,13 @@ public sealed class SoftwareRepairAgent(AgentPipeline pipeline) : ISoftwareRepai
             return Reject(request, CompleteSourceGuard.Correction);
         }
 
+        if (request.StagedPaths is null &&
+            EngineeringSourceQuality.RepairRejection(request.Plan.Outline, request.Architecture.StaticWeb,
+                request.ExistingFiles, result!) is { } qualityRejection)
+        {
+            return Reject(request, qualityRejection);
+        }
+
         return new AgentVerdict<EngineeringResult>.Accept(new EngineeringResult(result!, Sha256Hex.Of(text).Value));
     }
 
@@ -86,6 +93,7 @@ public sealed class SoftwareRepairAgent(AgentPipeline pipeline) : ISoftwareRepai
     private static List<AgentMessage> Messages(SoftwareRepairRequest request)
     {
         var plan = request.Plan;
+        var quality = EngineeringSourceQuality.Enabled(plan.Outline, request.Architecture.StaticWeb);
         var authorized = request.ExistingFiles.Where(f => request.AuthorizedPaths.Contains(f.Path, StringComparer.Ordinal))
             .Select(f => new { f.Path, f.Purpose, f.Sha256, f.Content });
         var others = request.ExistingFiles.Where(f => !request.AuthorizedPaths.Contains(f.Path, StringComparer.Ordinal))
@@ -102,7 +110,8 @@ public sealed class SoftwareRepairAgent(AgentPipeline pipeline) : ISoftwareRepai
                 plan.PlanSha256,
                 plan.Outline.Summary,
                 tasks = plan.Outline.Tasks.Select(t => new { t.Id, t.Title, t.DependsOn, t.AcceptanceCriteria }),
-            })),
+            }) + (quality ? "\nApproved complete plan and test strategy (data):\n" + JsonSerializer.Serialize(plan.Outline) +
+                EngineeringSourceQuality.Guidance : "")),
             User("CLASSIFIED FINDINGS (data; literal static findings, not verified defects):\n" +
                 JsonSerializer.Serialize(request.Findings)),
             User("AUTHORIZED REPLACEMENT FILES (data; replace only these):\n" + JsonSerializer.Serialize(authorized)),
