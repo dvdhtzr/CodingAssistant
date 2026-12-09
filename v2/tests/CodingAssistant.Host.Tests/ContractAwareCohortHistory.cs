@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CodingAssistant.Application.Engineering;
+using CodingAssistant.CodeAtlas;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Engineering;
@@ -44,7 +45,7 @@ public sealed partial class VerificationScopeTests
         var names = new[] { "commission.claim", "positive.admission", "positive.run", "positive.job-result",
             "positive.source.json", "positive.diagnostic.json" };
         Assert.Equal(names.Order(StringComparer.Ordinal),
-            Directory.EnumerateFileSystemEntries(directory).Select(file => Path.GetFileName(file)).Order(StringComparer.Ordinal));
+            Directory.EnumerateFileSystemEntries(directory).Select(file => Path.GetFileName(file)!).Order(StringComparer.Ordinal));
         foreach (var name in names)
         {
             PrivateDataDirectory.ValidateFile(Path.Combine(directory, name));
@@ -119,7 +120,7 @@ public sealed partial class VerificationScopeTests
         Assert.False(scope.ExecutionEnabled);
         Assert.False(source.SourceDiagnosticCurrent);
         Assert.Equal(EngineeringRunStatus.Generated, source.State.Run.Status);
-        Assert.Equal(jobId, source.State.Run.JobId);
+        Assert.Equal<JobId?>(jobId, source.State.Run.JobId);
         Assert.Equal(CanonicalJson.Hash(package.GetProperty("sourceFiles")),
             CanonicalJson.Hash(source.State.Sources.OrderBy(file => file.Path, StringComparer.Ordinal).ToArray()));
         var projectRow = await db.Projects.AsNoTracking().SingleAsync(row => row.Id == project, token);
