@@ -73,7 +73,7 @@ public sealed partial class VerificationScopeTests
     // commissioning confirmation. The stable draft identity does not rotate with commits or paths.
     private sealed record ContractAwarePreparationBinding(string Version, string DraftId, string Commit,
         string PriorDraftSha256, string ConsumedBindingSha256, string HistoricalEvidenceSha256,
-        string PriorLedgerSha256, string PriorSourceSha256, string PriorPackageSha256,
+        string PriorLedgerSha256, string D5EvidenceSha256, string PriorSourceSha256, string PriorPackageSha256,
         string DiagnosticSha256, string PreflightSha256, string BinderPinsSha256, JsonElement ModelPins,
         ContractAwareScenario[] Scenarios, int MaximumInitialGenerationsPerScenario,
         int MaximumModelAttemptsPerTask, int MaximumActualGenerations, int MaximumRepairAdmissions)
@@ -82,9 +82,9 @@ public sealed partial class VerificationScopeTests
     }
 
     private static ContractAwarePreparationBinding CreateContractAwareBinding(string commit, BoundedCommissionBinding prior,
-        string ledgerHash, string binderPinsHash) =>
+        string ledgerHash, string binderPinsHash, string d5EvidenceHash) =>
         new(ContractAwareVersion, ContractAwareDraftId, commit, BoundedDraftHash, prior.Digest(), prior.HistoricalEvidenceSha256,
-            ledgerHash, FailedBoundedSource, FailedBoundedPackage, prior.DiagnosticSha256, prior.PreflightSha256,
+            ledgerHash, d5EvidenceHash, FailedBoundedSource, FailedBoundedPackage, prior.DiagnosticSha256, prior.PreflightSha256,
             binderPinsHash, prior.ModelPins.Clone(), BoundedScenarios.Select(ReviewContractAwareScenario).ToArray(), 1, 3, 2, 0);
 
     private static void RequireExactContractAwareReview(ContractAwarePreparationBinding expected, JsonElement supplied, string digest)
@@ -122,7 +122,7 @@ public sealed partial class VerificationScopeTests
         var hash = new string('a', 64);
         var prior = new BoundedCommissionBinding("test", new string('b', 40), BoundedDraftHash, hash, hash, hash,
             hash, hash, hash, hash, JsonSerializer.SerializeToElement(new { Coder = "fixture" }), HexId.New(), HexId.New());
-        var binding = CreateContractAwareBinding(new string('c', 40), prior, hash, hash);
+        var binding = CreateContractAwareBinding(new string('c', 40), prior, hash, hash, hash);
         JsonElement Element(ContractAwarePreparationBinding value) => JsonSerializer.SerializeToElement(value, CandidatePreparationJson);
         RequireExactContractAwareReview(binding, Element(binding), binding.Digest());
         foreach (var altered in new[]
@@ -130,6 +130,10 @@ public sealed partial class VerificationScopeTests
             binding with { DraftId = BoundedDraftHash },
             binding with { Commit = prior.Commit },
             binding with { ConsumedBindingSha256 = hash },
+            binding with { D5EvidenceSha256 = new string('f', 64) },
+            binding with { PriorLedgerSha256 = new string('f', 64) },
+            binding with { BinderPinsSha256 = new string('f', 64) },
+            binding with { ModelPins = JsonSerializer.SerializeToElement(new { Coder = "other" }) },
             binding with { MaximumModelAttemptsPerTask = 4 },
             binding with { MaximumActualGenerations = 3 },
             binding with { MaximumRepairAdmissions = 1 },
