@@ -12,6 +12,14 @@ public static class BoundedSourceDiagnostic
     public const string Version = "calculation-journal-source-diagnostic-v1";
     public static readonly string ContractAwareDraftSha256 = Sha256Hex.Of(
         "v8-contract-aware-d6-v1:9ee711be1e5880367efde5ff3f258f69770bfadb1e4819e03e2547cbd009f031").Value;
+    public static string CorrectiveDraftSha256 => Sha256Hex.Of("v8-corrective-qualification-d11-v1:" + ContractAwareDraftSha256).Value;
+
+    public static bool CorrectiveProfile(EngineeringRunState state) =>
+        state.Planning.Specification?.Content.StartsWith(PreparationSpecificationPrefix, StringComparison.Ordinal) == true &&
+        state.Planning.LatestPlan?.Outline.TestStrategy.Contains(PreparationMarker, StringComparer.Ordinal) == true &&
+        state.Planning.Architecture.StaticWeb &&
+        state.Planning.LatestPlan?.Outline.TestStrategy.Contains(EngineeringSourceQuality.PlanMarker, StringComparer.Ordinal) == true;
+
     public const string PreparationMarker = "Qualification preparation: v8-contract-aware-d6-v1; no generation authority";
     public const string PreparationSpecificationPrefix = SpecificationPrefix + "Contract-aware D6 preparation only. No generation authority.\n\n";
 

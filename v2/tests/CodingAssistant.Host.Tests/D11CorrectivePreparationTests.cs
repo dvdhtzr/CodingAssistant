@@ -23,7 +23,7 @@ public sealed partial class VerificationScopeTests
     private const string D10Accepted = "49205c9233cfb7689c9e9c67000c51ea5cfdc01c";
     private const string D11Version = "v8-corrective-qualification-d11-v1";
     private const string D9Consumed = "bd0d527a1eda66a79709eaeb888e4effc65b2f454dedb23f812a963ad5f6cd41";
-    private static string D11Draft => Sha256Hex.Of(D11Version + ":" + ContractAwareDraftId).Value;
+    private static string D11Draft => BoundedSourceDiagnostic.CorrectiveDraftSha256;
 
     private static ContractAwareScenario ReviewD11Scenario(string scenario, string model)
     {

@@ -75,6 +75,11 @@ internal static class EfBoundedSourceDiagnosticEvidence
             return true;
         }
 
+        if (BoundedSourceDiagnostic.CorrectiveProfile(source.State))
+        {
+            return await EfCorrectiveQualificationEvidence.HasFinalAdmissionAsync(db, project, source, receipt, cancellation);
+        }
+
         var runId = source.State.Run.Id;
         var admissions = await db.ActivityEvents.AsNoTracking().Where(row => row.ProjectId == project &&
             row.Kind == "BoundedGenerationAdmitted" && row.ReferenceType == "BoundedGeneration")

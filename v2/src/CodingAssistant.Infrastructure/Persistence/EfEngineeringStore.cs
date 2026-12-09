@@ -48,7 +48,8 @@ internal sealed class EfEngineeringStore(IDbContextFactory<AppDbContext> context
             BoundedSourceDiagnostic.PreparationSpecificationPrefix, StringComparison.Ordinal) == true;
         var contractAwarePlan = state.Planning.LatestPlan?.Outline.TestStrategy.Contains(
             BoundedSourceDiagnostic.PreparationMarker, StringComparer.Ordinal) == true;
-        if ((contractAwareSpecification || contractAwarePlan || boundedAdmission?.DraftSha256 == BoundedSourceDiagnostic.ContractAwareDraftSha256) &&
+        if ((contractAwareSpecification || contractAwarePlan || boundedAdmission?.DraftSha256 == BoundedSourceDiagnostic.ContractAwareDraftSha256 ||
+            boundedAdmission?.DraftSha256 == BoundedSourceDiagnostic.CorrectiveDraftSha256) &&
             (!contractAwareSpecification || !contractAwarePlan || contractAwareGate is null || boundedAdmission is null))
         {
             throw new DomainException(ErrorCode.InvalidState);
@@ -75,6 +76,13 @@ internal sealed class EfEngineeringStore(IDbContextFactory<AppDbContext> context
 
             if (contractAwareSpecification)
             {
+                var corrective = BoundedSourceDiagnostic.CorrectiveProfile(state);
+                if (grant.DraftSha256 != (corrective ? BoundedSourceDiagnostic.CorrectiveDraftSha256 : BoundedSourceDiagnostic.ContractAwareDraftSha256) ||
+                    (corrective && contractAwareGate is not ICorrectiveQualificationAdmissionGate))
+                {
+                    throw new DomainException(ErrorCode.InvalidState);
+                }
+
                 // Called inside the admission transaction, before any run or activity write.
                 // A failed or torn external claim/slot must never become a retry.
                 await contractAwareGate!.RequireAndConsumeAsync(context, state, grant, cancellation);
@@ -115,7 +123,9 @@ internal sealed class EfEngineeringStore(IDbContextFactory<AppDbContext> context
         var json = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
         var evidence = System.Text.Json.JsonSerializer.Deserialize<ContractAwareAdmissionEvidence>(rows[0].PayloadJson!, json);
         if (evidence?.Grant is not { } grant || evidence.RunId != payload.RunId ||
-            grant.DraftSha256 != BoundedSourceDiagnostic.ContractAwareDraftSha256 ||
+            grant.DraftSha256 != (BoundedSourceDiagnostic.CorrectiveProfile(state)
+                ? BoundedSourceDiagnostic.CorrectiveDraftSha256 : BoundedSourceDiagnostic.ContractAwareDraftSha256) ||
+            (BoundedSourceDiagnostic.CorrectiveProfile(state) && contractAwareGate is not ICorrectiveQualificationAdmissionGate) ||
             grant.ProjectId != projectId.Value || grant.Digest() != payload.BoundedAdmissionSha256 ||
             grant.PlanSha256 != state.Run.PlanSha256 || grant.Model != state.Run.Model)
         {

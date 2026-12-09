@@ -22,7 +22,7 @@ namespace CodingAssistant.Infrastructure.Persistence;
 /// requiring the parent to remain the latest run; the child is required to be latest while it runs.
 /// </summary>
 internal sealed partial class EfRepairCycleStore(IDbContextFactory<AppDbContext> contexts, IEngineeringStore engineering,
-    IAtlasLedger ledger) : IRepairCycleStore
+    IAtlasLedger ledger, ICorrectiveQualificationAdmissionGate? correctiveGate = null) : IRepairCycleStore
 {
     private const int HistoryLimit = 200;
 
@@ -92,7 +92,7 @@ internal sealed partial class EfRepairCycleStore(IDbContextFactory<AppDbContext>
         }, cancellation);
     }
 
-    private static async Task<RepairCycleWork> RequireAsync(AppDbContext context, ProjectId project, JobId cycle, string? binding,
+    private async Task<RepairCycleWork> RequireAsync(AppDbContext context, ProjectId project, JobId cycle, string? binding,
         CancellationToken cancellation)
     {
         var job = await FindJobAsync(context, project, cycle, cancellation);
@@ -191,6 +191,17 @@ internal sealed partial class EfRepairCycleStore(IDbContextFactory<AppDbContext>
 
             StagedRepairProtocol.RequireEligible(child.Sources, stored.AuthorizedPaths, child.Planning.Architecture.StaticWeb);
             await RequireStagedSuccessorAsync(context, project, stored, cancellation);
+        }
+
+        if (child.Planning.Specification?.Content.StartsWith(BoundedSourceDiagnostic.SpecificationPrefix, StringComparison.Ordinal) == true)
+        {
+            if (!BoundedSourceDiagnostic.CorrectiveProfile(child) || correctiveGate is null ||
+                stored.DelegatedOrigin?.Lineage is null || stored.StagedProtocol is not null || stored.Successor is not null)
+            {
+                throw new DomainException(ErrorCode.InvalidState);
+            }
+
+            await correctiveGate.RequireCurrentRepairAsync(context, child, stored, cycle, cancellation);
         }
 
         var decisions = proposal.Decisions();
@@ -324,7 +335,7 @@ internal sealed partial class EfRepairCycleStore(IDbContextFactory<AppDbContext>
         return Read(await FindJobAsync(context, project, cycle, cancellation)).Binding.ChildRunId;
     }
 
-    private static async Task<RepairCycleView> ViewAsync(AppDbContext context, ProjectId project, Job job, CancellationToken cancellation)
+    private async Task<RepairCycleView> ViewAsync(AppDbContext context, ProjectId project, Job job, CancellationToken cancellation)
     {
         var stored = Read(job).Binding;
         if (stored.Digest() != job.BindingSha256 || stored.ProjectId != project.Value)

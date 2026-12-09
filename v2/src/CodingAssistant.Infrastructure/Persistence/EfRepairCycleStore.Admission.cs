@@ -216,7 +216,10 @@ internal sealed partial class EfRepairCycleStore
             }
 
             var parent = await EfEngineeringStore.LoadAsync(context, project, proposal.RunId, cancellation);
-            if (parent.Planning.Specification?.Content.StartsWith(CodingAssistant.Application.Engineering.BoundedSourceDiagnostic.SpecificationPrefix, StringComparison.Ordinal) == true)
+            var bounded = parent.Planning.Specification?.Content.StartsWith(CodingAssistant.Application.Engineering.BoundedSourceDiagnostic.SpecificationPrefix, StringComparison.Ordinal) == true;
+            if (bounded && (!CodingAssistant.Application.Engineering.BoundedSourceDiagnostic.CorrectiveProfile(parent) ||
+                correctiveGate is null || lineage is null || delegated is not { Lineage: true } ||
+                request.StagedProtocol is not null || successor is not null))
             {
                 throw new DomainException(ErrorCode.InvalidState);
             }
@@ -263,6 +266,11 @@ internal sealed partial class EfRepairCycleStore
             }
             var job = Job.Create(RepairCycleHandler.JobKind, project, JsonSerializer.Serialize(new RepairCycleJob(binding), Json),
                 Sha256Hex.Parse(binding.Digest()), 1, now);
+            if (bounded)
+            {
+                await correctiveGate!.RequireAndConsumeRepairAsync(context, parent, lineage!, binding, job.Id, cancellation);
+            }
+
             if (grant is not null)
             {
                 grant.Consume(job.Id.Value, delegatedOrigin!.AdmissionSha256, now);

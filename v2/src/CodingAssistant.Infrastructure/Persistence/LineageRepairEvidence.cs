@@ -178,7 +178,10 @@ internal static class LineageRepairEvidence
             IReadOnlyList<LineageConcern>? concerns = null;
             if (cycle.State == JobState.Succeeded)
             {
-                var source = await EfEngineeringVerificationReader.ReadAsync(db, row.ProjectId, run.Id, cancellation);
+                // Avoid a diagnostic/lineage dependency cycle: this read reconstructs source provenance,
+                // not diagnostic eligibility. The final diagnostic reader independently checks this chain.
+                var source = await EfEngineeringVerificationReader.ReadAsync(db, row.ProjectId, run.Id, cancellation,
+                    includeSourceDiagnostic: false);
                 if (source.LineageSha256 is null || !source.State.HasReviewableSource)
                 {
                     throw new DomainException(ErrorCode.SourceChanged);
