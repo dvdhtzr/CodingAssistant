@@ -400,10 +400,13 @@ public sealed partial class VerificationScopeTests
             }
             else if (control == "mapping")
             {
-                candidate = candidate with { Mapping = candidate.Mapping with
+                candidate = candidate with
                 {
-                    Binding = candidate.Mapping.Binding with { PlanSha256 = new string('f', 64) },
-                } };
+                    Mapping = candidate.Mapping with
+                    {
+                        Binding = candidate.Mapping.Binding with { PlanSha256 = new string('f', 64) },
+                    },
+                };
             }
 
             ledger.WriteOnce("positive.review.json", candidate);
