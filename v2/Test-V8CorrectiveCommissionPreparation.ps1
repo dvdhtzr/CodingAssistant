@@ -234,7 +234,16 @@ try {
     if ($commission.commit -cne $ExpectedCommit -or $commission.stage -cne 'AwaitingExactLiveCommissionEntryPointAndAuthorization' -or
         $commission.passed -ne $true -or $commission.roleMetadataPinned -ne $true -or $commission.scriptedControlsOnly -ne $true -or
         $commission.binding.acceptedFrozenValidationSha256 -cne $frozenHash -or $commission.binding.acceptedFrozenReviewSha256 -cne $frozenReviewHash -or
-        $commission.binding.refreshedScopedReviewSha256 -cne (Hash $report) -or $commission.bindingSha256 -cnotmatch '^[a-f0-9]{64}
+        $commission.binding.refreshedScopedReviewSha256 -cne (Hash $report) -or $commission.bindingSha256 -cnotmatch '^[a-f0-9]{64}$') { throw 'Incomplete or mismatched commissioning preparation' }
+    foreach ($flag in @('actualInferenceRequested','cohortCommissioned','generatedSourceExecuted','executionEnabled','coverageApproved','runtimeQualified','productAccepted','generationAdmissionEnabled','correctiveAdmissionEnabled')) {
+        if ($commission.$flag -ne $false) { throw "Unsafe commissioning flag: $flag" }
+    }
+    if ((Hash $D11FrozenEvidence) -cne $frozenHash -or (Hash $frozenReview) -cne $frozenReviewHash -or
+        (Hash $D11ScopedEvidence) -cne $scopedHash -or (Hash $scopedReview) -cne $scopedReviewHash -or
+        (Hash $D11PreparationEvidence) -cne $preparationHash -or (Hash $preparationReview) -cne $preparationReviewHash) { throw 'Historical validation evidence changed' }
+    $state['frozenDiagnosticControlsPassed'] = $true
+    $state['rolePinControlsPassed'] = $true
+    $state['scriptedOrchestrationAndMappingControlsPassed'] = $true
     $state['controlDirectory'] = $controlDirectory
     $state['bindingSha256'] = $commission.bindingSha256
     $state['privateReview'] = $commissionReport
@@ -250,42 +259,6 @@ try {
 } catch {
     $state.status = 'Failed'
     $state.marker = 'V8_D11_COMMISSION_PREPARATION_FAIL'
-    $state.error = $_.Exception.Message
-    SaveState
-    Write-Host $state.marker -ForegroundColor Red
-    if (Test-Path -LiteralPath $report) {
-        Read-Json $report | Select-Object commit,stage,failureType,failureMessage | Format-List
-        Write-Host "Private review: $report"
-    }
-    throw
-} finally {
-    [Environment]::SetEnvironmentVariable('MSBUILDDISABLENODEREUSE',$oldReuse,'Process')
-    Write-Host "Evidence directory: $out"
-}
-) { throw 'Incomplete or mismatched commissioning preparation' }
-    foreach ($flag in @('actualInferenceRequested','cohortCommissioned','generatedSourceExecuted','executionEnabled','coverageApproved','runtimeQualified','productAccepted','generationAdmissionEnabled','correctiveAdmissionEnabled')) {
-        if ($commission.$flag -ne $false) { throw "Unsafe commissioning flag: $flag" }
-    }
-    if ((Hash $D11FrozenEvidence) -cne $frozenHash -or (Hash $frozenReview) -cne $frozenReviewHash -or
-        (Hash $D11ScopedEvidence) -cne $scopedHash -or (Hash $scopedReview) -cne $scopedReviewHash -or
-        (Hash $D11PreparationEvidence) -cne $preparationHash -or (Hash $preparationReview) -cne $preparationReviewHash) { throw 'Historical validation evidence changed' }
-    $state['frozenDiagnosticControlsPassed'] = $true
-    $state['rolePinControlsPassed'] = $true
-    $state['scriptedOrchestrationAndMappingControlsPassed'] = $true
-    $state['controlDirectory'] = $controlDirectory
-    $state['bindingSha256'] = $data.bindingSha256
-    $state['privateReview'] = $report
-    Guard
-    $state.status = 'Passed'
-    $state.marker = 'V8_D11_FROZEN_CONTROLS_PASS'
-    SaveState
-    Write-Host $state.marker -ForegroundColor Green
-    Write-Host "Private review: $report"
-    Write-Host "Review binding SHA256: $($data.bindingSha256)"
-    Write-Host 'Scripted fixture evidence only; no actual-model commissioning or runtime execution authorized.'
-} catch {
-    $state.status = 'Failed'
-    $state.marker = 'V8_D11_FROZEN_CONTROLS_FAIL'
     $state.error = $_.Exception.Message
     SaveState
     Write-Host $state.marker -ForegroundColor Red
