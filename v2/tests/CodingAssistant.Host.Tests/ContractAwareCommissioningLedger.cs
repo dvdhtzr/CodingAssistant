@@ -44,7 +44,7 @@ public sealed partial class VerificationScopeTests
     // This gate is installed only by the explicitly opted-in owner-local commissioning host.
     // A reopened instance can read evidence but cannot resume a consumed commission, even if
     // the original process died before any project, job, host slot or inference was created.
-    private sealed class D7CommissionLedger(string directory, D7CommissionBinding binding) : IContractAwareAdmissionGate
+    private sealed class D7CommissionLedger(string directory, D7CommissionBinding binding, D9SuccessorBinding? successor = null) : IContractAwareAdmissionGate
     {
         private readonly BoundedCommissionLedger writer = new(directory);
         private readonly Dictionary<string, ActualCandidateReviewPackage> completed = new(StringComparer.Ordinal);
@@ -56,6 +56,10 @@ public sealed partial class VerificationScopeTests
         internal string DirectoryPath => writer.DirectoryPath;
 
         internal bool Consumed => writer.Consumed;
+
+        internal string AuthorityDigest => successor?.Digest() ?? binding.Digest();
+
+        private string AuthorityConfirmation => successor?.Confirmation() ?? binding.Confirmation();
 
         internal void AttachServices(IServiceProvider provider)
         {
@@ -69,6 +73,42 @@ public sealed partial class VerificationScopeTests
 
         internal void Claim(JsonElement supplied, string digest, string confirmation)
         {
+            if (successor is not null)
+            {
+                throw new InvalidOperationException("D9 requires environmental preflight and exact successor authorization.");
+            }
+
+            ClaimCore(supplied, digest, confirmation);
+        }
+
+        internal async Task ClaimSuccessorAsync(JsonElement supplied, string digest, string confirmation,
+            Func<Task> preflight, CancellationToken cancellation)
+        {
+            var reviewed = successor ?? throw new InvalidOperationException("D9 successor binding required.");
+            RequireD9Binding(reviewed, binding);
+            if (Consumed)
+            {
+                throw new IOException("D9 successor already consumed; no replay.");
+            }
+
+            RequireAuthority(supplied, digest, confirmation);
+            cancellation.ThrowIfCancellationRequested();
+            await preflight();
+            cancellation.ThrowIfCancellationRequested();
+            ClaimCore(supplied, digest, confirmation);
+        }
+
+        private void RequireAuthority(JsonElement supplied, string digest, string confirmation)
+        {
+            if (digest != AuthorityDigest || CanonicalJson.Hash(supplied).Value != digest ||
+                confirmation != AuthorityConfirmation)
+            {
+                throw new InvalidOperationException("Exact independently reconstructed commissioning confirmation required.");
+            }
+        }
+
+        private void ClaimCore(JsonElement supplied, string digest, string confirmation)
+        {
             if (binding.Version != D7Version || binding.Preparation.Version != ContractAwareVersion ||
                 binding.Preparation.Commit != D6ValidatedCommit || binding.Preparation.DraftId != ContractAwareDraftId ||
                 binding.Preparation.DraftId != BoundedSourceDiagnostic.ContractAwareDraftSha256 ||
@@ -77,20 +117,26 @@ public sealed partial class VerificationScopeTests
                 binding.Preparation.MaximumActualGenerations != 2 ||
                 binding.Preparation.MaximumModelAttemptsPerTask != 3 ||
                 binding.Preparation.MaximumRepairAdmissions != 0 ||
-                !Sha256Hex.IsValid(binding.PreparationReportSha256) || !Sha256Hex.IsValid(binding.PreparationValidationSha256) ||
-                digest != binding.Digest() || CanonicalJson.Hash(supplied).Value != digest ||
-                confirmation != binding.Confirmation())
+                !Sha256Hex.IsValid(binding.PreparationReportSha256) || !Sha256Hex.IsValid(binding.PreparationValidationSha256))
             {
                 throw new InvalidOperationException("Exact independently reconstructed D7 confirmation required.");
             }
 
+            RequireAuthority(supplied, digest, confirmation);
             PrivateDataDirectory.Ensure(DirectoryPath);
             if (Consumed)
             {
                 throw new IOException("D7 authority already consumed; no replay.");
             }
 
-            writer.WriteOnce("commission.claim", new { Binding = binding, Confirmation = confirmation });
+            if (successor is null)
+            {
+                writer.WriteOnce("commission.claim", new { Binding = binding, Confirmation = confirmation });
+            }
+            else
+            {
+                writer.WriteOnce("commission.claim", new { Binding = successor, Confirmation = confirmation });
+            }
             claimFileSha256 = BoundedHash(Path.Combine(DirectoryPath, "commission.claim"));
             claimedHere = true;
             RequireClaim();
@@ -126,8 +172,8 @@ public sealed partial class VerificationScopeTests
 
             var claim = Read("commission.claim");
             if (BoundedHash(Path.Combine(DirectoryPath, "commission.claim")) != claimFileSha256 ||
-                CanonicalJson.Hash(claim.GetProperty("binding")).Value != binding.Digest() ||
-                Field(claim, "confirmation") != binding.Confirmation())
+                CanonicalJson.Hash(claim.GetProperty("binding")).Value != AuthorityDigest ||
+                Field(claim, "confirmation") != AuthorityConfirmation)
             {
                 throw new InvalidOperationException("D7 durable claim changed.");
             }
@@ -154,7 +200,7 @@ public sealed partial class VerificationScopeTests
                 throw new InvalidOperationException("D7 live approved plan does not match independent review.");
             }
 
-            return new D7ScenarioSlot(binding.Digest(), scenario, requestId, plan.ProjectId.Value, plan.PlanSha256, model, 1);
+            return new D7ScenarioSlot(AuthorityDigest, scenario, requestId, plan.ProjectId.Value, plan.PlanSha256, model, 1);
         }
 
         private static BoundedGenerationAdmission Grant(D7ScenarioSlot slot) => new(slot.BindingSha256,
@@ -208,7 +254,7 @@ public sealed partial class VerificationScopeTests
             RequireClaim();
             // The filesystem slot is consumed before the DB admission commits. Even a
             // rollback or interruption between these two operations does not refund it.
-            writer.WriteOnce(grant.Scenario + ".host-admission", new D7HostSlot(binding.Digest(),
+            writer.WriteOnce(grant.Scenario + ".host-admission", new D7HostSlot(AuthorityDigest,
                 grant.Digest(), grant.ProjectId, state.Run.Id));
         }
 
@@ -222,7 +268,7 @@ public sealed partial class VerificationScopeTests
                 state.Planning.Specification!.Content != Scenario(grant.Scenario).Specification ||
                 CanonicalJson.Hash(Read(grant.Scenario + ".admission")) != CanonicalJson.Hash(slot) ||
                 CanonicalJson.Hash(Read(grant.Scenario + ".host-admission")) != CanonicalJson.Hash(
-                    new D7HostSlot(binding.Digest(), grant.Digest(), grant.ProjectId, state.Run.Id)))
+                    new D7HostSlot(AuthorityDigest, grant.Digest(), grant.ProjectId, state.Run.Id)))
             {
                 throw new DomainException(ErrorCode.InvalidState);
             }
@@ -236,7 +282,7 @@ public sealed partial class VerificationScopeTests
 
             cancellation.ThrowIfCancellationRequested();
             RequireClaim();
-            writer.WriteOnce(grant.Scenario + ".dispatch", new D7JobSlot(binding.Digest(), grant.Digest(),
+            writer.WriteOnce(grant.Scenario + ".dispatch", new D7JobSlot(AuthorityDigest, grant.Digest(),
                 grant.ProjectId, state.Run.Id, jobId.Value));
         }
 
@@ -263,7 +309,7 @@ public sealed partial class VerificationScopeTests
         private D7Completion Completion(ActualCandidateReviewPackage candidate)
         {
             var scenario = candidate.Scenario;
-            return new D7Completion(binding.Digest(), scenario, candidate.ProjectId, candidate.RunId,
+            return new D7Completion(AuthorityDigest, scenario, candidate.ProjectId, candidate.RunId,
                 candidate.Scope.SourceFingerprint!, candidate.Scope.LineageSha256!,
                 BoundedHash(Path.Combine(DirectoryPath, scenario + ".review.json")),
                 BoundedHash(Path.Combine(DirectoryPath, scenario + ".diagnostic.json")),
@@ -292,7 +338,7 @@ public sealed partial class VerificationScopeTests
             var slot = RequirePlan(scenario, review.RequestId, source.State.Planning.RequireCurrentApprovedPlan());
             var grant = Grant(slot);
             Assert.Equal(CanonicalJson.Hash(slot), CanonicalJson.Hash(Read(scenario + ".admission")));
-            Assert.Equal(CanonicalJson.Hash(new D7HostSlot(binding.Digest(), grant.Digest(), project.Value, candidate.RunId)),
+            Assert.Equal(CanonicalJson.Hash(new D7HostSlot(AuthorityDigest, grant.Digest(), project.Value, candidate.RunId)),
                 CanonicalJson.Hash(Read(scenario + ".host-admission")));
             Assert.Equal(binding.Commit, candidate.Commit);
             Assert.Equal(review.ExpectedOutcome, candidate.ExpectedOutcome);
@@ -330,7 +376,7 @@ public sealed partial class VerificationScopeTests
             RequireCleanBoundedDiagnostic(result, 0, scope.SourceFingerprint!, packageHash);
             var receipt = Read(scenario + ".diagnostic-receipt.json").Deserialize<BoundedSourceDiagnosticReceipt>(CandidatePreparationJson)!;
             Assert.True(receipt.Matches(project, source));
-            Assert.Equal(binding.Digest(), receipt.CommissionBindingSha256);
+            Assert.Equal(AuthorityDigest, receipt.CommissionBindingSha256);
             Assert.Equal(binding.Preparation.DiagnosticSha256, receipt.DiagnosticSha256);
             Assert.Equal(packageHash, receipt.PackageSha256);
             Assert.Equal(CanonicalJson.Hash(result).Value, receipt.ResultSha256);
@@ -357,7 +403,7 @@ public sealed partial class VerificationScopeTests
             Assert.Equal(project.Value, Field(run, "projectId"));
             Assert.Equal(candidate.RunId, Field(run, "runId"));
             Assert.Equal(jobId.Value, Field(run, "jobId"));
-            Assert.Equal(CanonicalJson.Hash(new D7JobSlot(binding.Digest(), grant.Digest(), project.Value, candidate.RunId, jobId.Value)),
+            Assert.Equal(CanonicalJson.Hash(new D7JobSlot(AuthorityDigest, grant.Digest(), project.Value, candidate.RunId, jobId.Value)),
                 CanonicalJson.Hash(Read(scenario + ".dispatch")));
             Assert.Equal("Succeeded", Field(Read(scenario + ".job-result"), "state"));
             Assert.Equal(1, await db.EngineeringRuns.CountAsync(row => row.ProjectId == project, cancellation));
