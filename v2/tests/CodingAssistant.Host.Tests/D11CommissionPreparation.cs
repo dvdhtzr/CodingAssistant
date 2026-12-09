@@ -6,6 +6,7 @@ using CodingAssistant.Application.Review;
 using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Execution;
+using CodingAssistant.Application.Inference;
 using CodingAssistant.CodeAtlas;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Agents;
@@ -13,7 +14,9 @@ using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Infrastructure.Ollama;
 using CodingAssistant.Infrastructure.Persistence;
+using CodingAssistant.Infrastructure.Storage;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -412,5 +415,144 @@ public sealed partial class VerificationScopeTests
 
             await Task.Delay(100, cancellation);
         }
+    }
+
+    private sealed record D11CommissionPreparationBinding(string Version, string Commit, D11ScopedBinding Scoped,
+        string AcceptedFrozenValidationSha256, string AcceptedFrozenReviewSha256, string RefreshedScopedReviewSha256,
+        string ScriptedControlEvidenceSha256, D11RolePin[] RolePins, string ServerVersion, string CorrectivePolicy)
+    {
+        public string Digest() => CanonicalJson.Hash(this).Value;
+    }
+
+    [Fact]
+    public async Task D11_owner_read_only_commission_preparation()
+    {
+        if (Environment.GetEnvironmentVariable("CA_V8_D11_COMMISSION_PREPARE") != "1")
+        {
+            Assert.Skip("Explicit owner-local metadata and evidence preparation only.");
+            return;
+        }
+
+        Assert.True(OperatingSystem.IsWindows());
+        string Required(string key) => Environment.GetEnvironmentVariable(key) is { Length: > 0 } value
+            ? value : throw new InvalidOperationException("Missing D11 commission preparation input: " + key);
+        var commit = Required("CA_V8_COMMIT");
+        Assert.Matches("^[a-f0-9]{40}$", commit);
+        var frozenPath = Path.GetFullPath(Required("CA_V8_D11_FROZEN_EVIDENCE"));
+        var frozenHash = BoundedHash(frozenPath);
+        var frozen = await ReadValidationAsync(frozenPath, Token);
+        RequireModelFreeValidation(frozen, D11FrozenAcceptedCommit, "V8_D11_FROZEN_CONTROLS_PASS",
+            ["format", "build", "scoped-adapter", "backend", "ef", "owner-read-only-scoped-preparation", "frozen-diagnostic-controls"]);
+        Assert.True(frozen.GetProperty("frozenDiagnosticControlsPassed").GetBoolean());
+        var frozenReviewPath = Path.GetFullPath(Field(frozen, "privateReview"));
+        var frozenReviewHash = BoundedHash(frozenReviewPath);
+        var frozenReview = await ReadBoundedJsonAsync(frozenReviewPath, Token);
+        var accepted = frozenReview.GetProperty("binding").Deserialize<D11ScopedBinding>(CandidatePreparationJson)!;
+        Assert.Equal(D11FrozenAcceptedCommit, accepted.Commit);
+        Assert.Equal(accepted.Digest(), Field(frozen, "bindingSha256"));
+        Assert.Equal(accepted.Digest(), CanonicalJson.Hash(frozenReview.GetProperty("binding")).Value);
+
+        var refreshedPath = Path.GetFullPath(Required("CA_V8_D11_REFRESHED_SCOPED"));
+        var refreshedHash = BoundedHash(refreshedPath);
+        var refreshed = await ReadBoundedJsonAsync(refreshedPath, Token);
+        var scoped = refreshed.GetProperty("binding").Deserialize<D11ScopedBinding>(CandidatePreparationJson)!;
+        Assert.Equal(commit, scoped.Commit);
+        Assert.Equal(scoped.Digest(), CanonicalJson.Hash(refreshed.GetProperty("binding")).Value);
+        Assert.Equal(scoped.Digest(), Field(refreshed, "bindingSha256"));
+        Assert.Equal(accepted.Preparation.Digest(), scoped.Preparation.Digest());
+        Assert.Equal(accepted.PreparationReportSha256, scoped.PreparationReportSha256);
+        Assert.Equal(accepted.PreparationValidationSha256, scoped.PreparationValidationSha256);
+        foreach (var evidence in new[] { frozenReview, refreshed })
+        {
+            Assert.True(evidence.GetProperty("passed").GetBoolean());
+            Assert.True(evidence.GetProperty("historicalEvidenceReadbackPassed").GetBoolean());
+            Assert.True(evidence.GetProperty("environmentalPreflightPassed").GetBoolean());
+            foreach (var flag in new[] { "cohortCommissioned", "actualInferenceRequested", "generatedSourceExecuted",
+                "executionEnabled", "coverageApproved", "runtimeQualified", "productAccepted", "generationAdmissionEnabled",
+                "correctiveAdmissionEnabled" })
+            {
+                Assert.False(evidence.GetProperty(flag).GetBoolean());
+            }
+        }
+
+        var controlRoot = Path.GetFullPath(Required("CA_V8_D11_CONTROL_DIRECTORY"));
+        var evidenceFiles = new List<object>();
+        foreach (var control in new[] { "clean", "corrected", "tampered-files", "tampered-database" })
+        {
+            var directory = Path.Combine(controlRoot, control);
+            var positive = await ReadBoundedJsonAsync(Path.Combine(directory, "positive.review-package.json"), Token);
+            Assert.Equal("positive", Field(positive, "scenario"));
+            Assert.Equal(control == "corrected" ? 2 : 1, positive.GetProperty("revisions").GetArrayLength());
+            Assert.False(positive.GetProperty("mappingApproved").GetBoolean());
+            Assert.False(positive.GetProperty("executionEnabled").GetBoolean());
+            Assert.Equal(7, positive.GetProperty("mapping").GetProperty("criteria").GetArrayLength());
+            if (control is "clean" or "corrected")
+            {
+                var negative = await ReadBoundedJsonAsync(Path.Combine(directory, "negative-history-persistence.review-package.json"), Token);
+                Assert.Equal("negative-history-persistence", Field(negative, "scenario"));
+                Assert.Equal("TestsFailed", Field(negative, "expectedOutcome"));
+                Assert.Equal(new[] { "history:2", "history:3" }, negative.GetProperty("deliberateFailureCriteria")
+                    .EnumerateArray().Select(item => item.GetString()));
+                Assert.NotEqual(Field(positive, "projectId"), Field(negative, "projectId"));
+                Assert.False(negative.GetProperty("mappingApproved").GetBoolean());
+                Assert.False(negative.GetProperty("executionEnabled").GetBoolean());
+            }
+            else
+            {
+                Assert.False(File.Exists(Path.Combine(directory, "negative-history-persistence.host-admission")));
+                Assert.False(File.Exists(Path.Combine(directory, "negative-history-persistence.review-package.json")));
+            }
+
+            foreach (var file in Directory.EnumerateFiles(directory).Order(StringComparer.Ordinal))
+            {
+                PrivateDataDirectory.ValidateFile(file);
+                evidenceFiles.Add(new { Control = control, Name = Path.GetFileName(file), Sha256 = BoundedHash(file) });
+            }
+        }
+
+        var defaults = new ModelDefaults();
+        var catalog = new OllamaModelCatalog();
+        var pins = scoped.Preparation.ModelPins;
+        await RequireCommissioningModelsAsync(pins, defaults, catalog, Token);
+        // The existing fixed roster uses the interview model for the Technical Lead.
+        // Bind that role explicitly; never silently substitute a different installed tag.
+        Assert.Equal(defaults.Reviewer, defaults.Interview);
+        var technicalLeadDigest = await catalog.DigestAsync(defaults.Interview, Token);
+        Assert.Equal(Field(pins, "reviewerDigest"), technicalLeadDigest);
+        var roles = D11RolePins(pins, defaults.Interview, technicalLeadDigest!);
+        Assert.Equal(Field(pins, "serverVersion"), await catalog.ReadAsync(Token));
+        var realLedger = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "CodingAssistant-V8-CorrectiveCohort", D11Draft);
+        Assert.False(Directory.Exists(realLedger) && Directory.EnumerateFileSystemEntries(realLedger).Any());
+        Assert.Equal(frozenHash, BoundedHash(frozenPath));
+        Assert.Equal(frozenReviewHash, BoundedHash(frozenReviewPath));
+        Assert.Equal(refreshedHash, BoundedHash(refreshedPath));
+        var binding = new D11CommissionPreparationBinding("v8-d11-commission-preparation-v1", commit, scoped,
+            frozenHash, frozenReviewHash, refreshedHash, CanonicalJson.Hash(evidenceFiles).Value, roles,
+            Field(pins, "serverVersion"),
+            "One initial generation per scenario. Positive only: exact violation paths, independent Lead review, delegated Technical Lead triage, two existing lineage child admissions maximum, no scope expansion, independent recheck and fresh final diagnostic. Negative: zero repairs. Require separate mapping and runtime approvals.");
+        var report = Path.GetFullPath(Required("CA_V8_D11_COMMISSION_REPORT"));
+        Assert.False(Directory.Exists(Path.GetDirectoryName(report)!));
+        PrivateDataDirectory.Ensure(Path.GetDirectoryName(report)!);
+        await using var output = new FileStream(report, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        await JsonSerializer.SerializeAsync(output, new
+        {
+            commit,
+            stage = "AwaitingExactLiveCommissionEntryPointAndAuthorization",
+            passed = true,
+            binding,
+            bindingSha256 = binding.Digest(),
+            roleMetadataPinned = true,
+            scriptedControlsOnly = true,
+            actualInferenceRequested = false,
+            cohortCommissioned = false,
+            generatedSourceExecuted = false,
+            executionEnabled = false,
+            coverageApproved = false,
+            runtimeQualified = false,
+            productAccepted = false,
+            generationAdmissionEnabled = false,
+            correctiveAdmissionEnabled = false,
+        }, CandidatePreparationJson, Token);
     }
 }
