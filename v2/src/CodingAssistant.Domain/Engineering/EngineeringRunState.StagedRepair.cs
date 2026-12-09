@@ -50,7 +50,13 @@ public sealed partial class EngineeringRunState
         }
 
         Planning.Architecture.ValidatePlannedFiles([.. _files.Select(file => file.Path)]);
-        StagedRepairProtocol.RequireComplete(before, prepared.Select(stage => stage.Change).ToArray());
+        var replacements = prepared.Select(stage => stage.Change).ToArray();
+        StagedRepairProtocol.RequireComplete(before, replacements);
+        if (EngineeringSourceQuality.RepairRejection(Planning.RequireCurrentApprovedPlan().Outline,
+            Planning.Architecture.StaticWeb, before, new EngineeringChangeSet("Complete staged repair", replacements, [])) is not null)
+        {
+            throw new DomainException(ErrorCode.StaticValidationFailed);
+        }
 
         foreach (var stage in prepared)
         {
