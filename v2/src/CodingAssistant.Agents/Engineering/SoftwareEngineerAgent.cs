@@ -121,6 +121,12 @@ public sealed class SoftwareEngineerAgent(AgentPipeline pipeline, IAtlasInspecto
             reason = CompleteSourceGuard.Correction;
         }
 
+        if (reason.Length == 0)
+        {
+            reason = TaskSourceContract.Rejection(request.Plan.Outline, request.WorkItem.Id,
+                request.Architecture.StaticWeb, request.ExistingFiles, result!) ?? "";
+        }
+
         accepted = reason.Length == 0 ? new EngineeringResult(result!, Sha256Hex.Of(text).Value) : null;
         return accepted is not null;
     }
@@ -152,6 +158,7 @@ public sealed class SoftwareEngineerAgent(AgentPipeline pipeline, IAtlasInspecto
                 };
             }).ToArray();
         var rootEntryRequired = plan.Outline.Tasks.ToList().FindIndex(t => t.Id == request.WorkItem.Id) == 0;
+        var taskContract = TaskSourceContract.Describe(plan.Outline, request.WorkItem.Id, request.Architecture.StaticWeb);
         List<AgentMessage> messages =
         [
             User("PROJECT OBJECTIVE (data):\n" + request.Objective),
@@ -176,7 +183,7 @@ public sealed class SoftwareEngineerAgent(AgentPipeline pipeline, IAtlasInspecto
                             + "needed to connect this assigned task.")
                     + (StaticWebTaskAssetContract.Enabled(plan.Outline)
                         ? " APPROVED LINKED-APP CONTRACT: Every task must leave root index.html linked to app.js; every new asset must be included as a complete file in the same response. Exact paths and case must match. Return two or three files when necessary, rather than omitting a linked asset. No inline scripts or external assets. Preserve every earlier acceptance criterion. Never substitute comments for prior logic; return complete source, including unchanged implementation."
-                        : "")
+                        : "") + taskContract
                 : "Follow the exact selected technology runtime profile. "
                     + "Do not silently substitute another language or framework."),
             User("PREVIOUS SOURCE FILES (data; complete indicates whether "
