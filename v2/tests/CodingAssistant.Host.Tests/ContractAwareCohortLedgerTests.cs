@@ -29,7 +29,7 @@ public sealed partial class VerificationScopeTests
                 throw new InvalidOperationException("Exact D6 confirmation required.");
             }
 
-            PrivateDataDirectory.Ensure(directory);
+            PrivateDataDirectory.Ensure(writer.DirectoryPath);
             if (Consumed)
             {
                 throw new IOException("D6 authority already consumed.");
@@ -40,7 +40,7 @@ public sealed partial class VerificationScopeTests
 
         public void Reserve(ContractAwarePreparationBinding binding, string scenario, string requestId, ImplementationPlan plan)
         {
-            var claim = Path.Combine(directory, "commission.claim");
+            var claim = Path.Combine(writer.DirectoryPath, "commission.claim");
             PrivateDataDirectory.ValidateFile(claim);
             using var document = JsonDocument.Parse(File.ReadAllBytes(claim));
             RequireExactContractAwareReview(binding, document.RootElement.GetProperty("binding"), binding.Digest());
@@ -75,7 +75,7 @@ public sealed partial class VerificationScopeTests
             // provenance and mapping proposal before it can reach this method for the negative.
             if (scenario == "negative-history-persistence")
             {
-                var positive = Path.Combine(directory, "positive.admission");
+                var positive = Path.Combine(writer.DirectoryPath, "positive.admission");
                 if (!File.Exists(positive))
                 {
                     throw new InvalidOperationException("Positive admission required first.");
