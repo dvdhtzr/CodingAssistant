@@ -63,6 +63,43 @@ public sealed class NativeEngineerLoopTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Task_source_contract_native_candidate_correction_uses_existing_attempt_and_lease_budget(bool streaming)
+    {
+        using var fixture = new Fixture(streaming,
+            [Answer(TestPlan.TaskMarkupRejectedReply), Answer(TestPlan.TaskMarkupReply)], TestPlan.TaskMarkupDeclaration);
+        var result = await fixture.RunAsync();
+
+        Assert.Equal(Sha256Hex.Of(TestPlan.TaskMarkupReply).Value, result.ResponseSha256);
+        Assert.Equal(["1:TASK_SOURCE_CONTRACT"], fixture.Rejections);
+        Assert.Equal(2, fixture.Handler.Bodies.Count);
+        Assert.Contains("APPROVED TASK SOURCE CONTRACT v1", fixture.Handler.Bodies[0], StringComparison.Ordinal);
+        Assert.Contains("TASK_SOURCE_CONTRACT", fixture.Handler.Bodies[1], StringComparison.Ordinal);
+        Assert.DoesNotContain("private-rejected-canary", fixture.Handler.Bodies[1], StringComparison.Ordinal);
+        Assert.Empty(fixture.Authority.Admitted);
+        Assert.Null(fixture.Leases.Finished[0].Lease.ResponseSha256);
+        Assert.Equal(result.ResponseSha256, fixture.Leases.Finished[1].Lease.ResponseSha256);
+        Assert.Equal(0, fixture.Scheduler.Snapshot().Active);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Task_source_contract_native_exhaustion_does_not_accept_or_replay_a_candidate(bool streaming)
+    {
+        using var fixture = new Fixture(streaming,
+            [Answer(TestPlan.TaskMarkupRejectedReply), Answer(TestPlan.TaskMarkupRejectedReply),
+                Answer(TestPlan.TaskMarkupRejectedReply)], TestPlan.TaskMarkupDeclaration);
+        var error = await Assert.ThrowsAsync<DomainException>(() => fixture.RunAsync());
+        Assert.Equal(ErrorCode.ModelOutputRejected, error.Error);
+        Assert.Equal(["1:TASK_SOURCE_CONTRACT", "2:TASK_SOURCE_CONTRACT", "3:TASK_SOURCE_CONTRACT"], fixture.Rejections);
+        Assert.Equal(3, fixture.Handler.Bodies.Count);
+        Assert.All(fixture.Leases.Finished, pair => Assert.Null(pair.Lease.ResponseSha256));
+        Assert.Equal(0, fixture.Scheduler.Snapshot().Active);
+    }
+
+    [Theory]
     [InlineData("deny-before")]
     [InlineData("stale-after")]
     [InlineData("duplicate")]
@@ -157,11 +194,17 @@ public sealed class NativeEngineerLoopTests
         internal Fixture(bool streaming, params string[] replies) : this(streaming, default, replies) { }
 
         internal Fixture(bool streaming, TimeSpan atlasLookupTimeout, params string[] replies)
+            : this(streaming, atlasLookupTimeout, replies, null) { }
+
+        internal Fixture(bool streaming, string[] replies, string taskContract)
+            : this(streaming, default, replies, taskContract) { }
+
+        private Fixture(bool streaming, TimeSpan atlasLookupTimeout, string[] replies, string? taskContract)
         {
             Handler = new Handler(streaming, replies);
             Streaming = streaming;
             Scheduler = new InferenceScheduler(new InferenceSchedulerOptions());
-            var plan = TestPlan.Approved();
+            var plan = TestPlan.Approved(taskContract: taskContract);
             var architecture = new ArchitectureBinding(ArchitectureReadinessStatus.Ready, plan.ArchitectureSha256, [],
             [
                 new("technology-stack", 1, Sha256Hex.Of("a").Value, "s", "Static", "b", "t", "static-web"),
