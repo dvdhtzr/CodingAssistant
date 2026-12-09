@@ -124,7 +124,9 @@ public sealed class SoftwareEngineerAgent(AgentPipeline pipeline, IAtlasInspecto
         if (reason.Length == 0)
         {
             reason = TaskSourceContract.Rejection(request.Plan.Outline, request.WorkItem.Id,
-                request.Architecture.StaticWeb, request.ExistingFiles, result!) ?? "";
+                request.Architecture.StaticWeb, request.ExistingFiles, result!) ??
+                EngineeringSourceQuality.InitialRejection(request.Plan.Outline, request.WorkItem.Id,
+                    request.Architecture.StaticWeb, request.ExistingFiles, result!) ?? "";
         }
 
         accepted = reason.Length == 0 ? new EngineeringResult(result!, Sha256Hex.Of(text).Value) : null;
@@ -137,8 +139,9 @@ public sealed class SoftwareEngineerAgent(AgentPipeline pipeline, IAtlasInspecto
         var plan = request.Plan;
         var launchPreparation = new[] { "launch", "testing", "deploy", "verification" }
             .Any(term => request.WorkItem.Title.Contains(term, StringComparison.OrdinalIgnoreCase));
-        var totalBudget = launchPreparation ? 1600 : 14000;
-        var perFileLimit = launchPreparation ? 600 : 12000;
+        var quality = EngineeringSourceQuality.Enabled(request.Plan.Outline, request.Architecture.StaticWeb);
+        var totalBudget = launchPreparation && !quality ? 1600 : EngineeringSourceQuality.TotalPriorCharacters;
+        var perFileLimit = launchPreparation && !quality ? 600 : EngineeringSourceQuality.PerFilePriorCharacters;
         var remaining = totalBudget;
         var priorFiles = request.ExistingFiles
             .OrderBy(file => file.Path.Equals("index.html", StringComparison.OrdinalIgnoreCase) ? 0 : 1)
@@ -171,7 +174,7 @@ public sealed class SoftwareEngineerAgent(AgentPipeline pipeline, IAtlasInspecto
                 plan.PlanSha256,
                 plan.Outline.Summary,
                 tasks = plan.Outline.Tasks.Select(t => new { t.Id, t.Title, t.DependsOn, t.AcceptanceCriteria }),
-            })),
+            }) + (quality ? "\nApproved complete plan and test strategy (data):\n" + JsonSerializer.Serialize(plan.Outline) : "")),
             User("ASSIGNED TASK (data):\n" + JsonSerializer.Serialize(request.WorkItem)),
             User(request.Architecture.StaticWeb
                 ? "STATIC WEB INTEGRATION REQUIREMENT: Final source must contain "
@@ -183,7 +186,7 @@ public sealed class SoftwareEngineerAgent(AgentPipeline pipeline, IAtlasInspecto
                             + "needed to connect this assigned task.")
                     + (StaticWebTaskAssetContract.Enabled(plan.Outline)
                         ? " APPROVED LINKED-APP CONTRACT: Every task must leave root index.html linked to app.js; every new asset must be included as a complete file in the same response. Exact paths and case must match. Return two or three files when necessary, rather than omitting a linked asset. No inline scripts or external assets. Preserve every earlier acceptance criterion. Never substitute comments for prior logic; return complete source, including unchanged implementation."
-                        : "") + taskContract
+                        : "") + taskContract + (quality ? EngineeringSourceQuality.Guidance : "")
                 : "Follow the exact selected technology runtime profile. "
                     + "Do not silently substitute another language or framework."),
             User("PREVIOUS SOURCE FILES (data; complete indicates whether "
@@ -201,7 +204,8 @@ public sealed class SoftwareEngineerAgent(AgentPipeline pipeline, IAtlasInspecto
                 "the accepted requirements; do not repeat a large existing " +
                 "index.html unless actually modifying it. Output valid JSON " +
                 "with summary, 1-3 complete files, and verificationNotes. " +
-                "Document any checks that must later be performed independently."));
+                "Document any checks that must later be performed independently." +
+                (quality ? " Do not substitute documentation for implementation required by the assigned acceptance criteria." : "")));
         }
 
         manifest = null;
