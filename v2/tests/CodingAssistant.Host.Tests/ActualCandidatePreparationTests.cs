@@ -392,13 +392,16 @@ public sealed partial class VerificationScopeTests
                 ? " Prior independently rejected source-only generation had these build-contract diagnostics: " + string.Join(", ", priorHints) + ". Correct them in this fresh run."
                 : "") + "\n\nIndependent acceptance criteria:\n" +
             string.Join("\n", QualifiedCalculatorOutline.Tasks.SelectMany(t => t.AcceptanceCriteria).Select(c => "- " + c));
+        // Keep the complete scenario control in the specification. D6 task descriptions
+        // repeat only its bounded policy; the historical fixture text stays unchanged.
+        var taskControl = contractAware && negative ? ContractAwareNegativeTaskControl : control;
         var outline = QualifiedCalculatorOutline with
         {
             TestStrategy = !bounded ? QualifiedCalculatorOutline.TestStrategy :
                 [.. QualifiedCalculatorOutline.TestStrategy, StaticWebTaskAssetContract.PlanMarker, BoundedSourceDiagnostic.Marker],
             Tasks = QualifiedCalculatorOutline.Tasks.Select(t => t with
             {
-                Description = t.Description + " " + control + (t.Id == "arithmetic"
+                Description = t.Description + " " + taskControl + (t.Id == "arithmetic"
                     ? " REQUIRED: return both complete index.html and app.js in the files array. Link app.js in index.html; no inline script, style attribute or inline event handler. Implement arithmetic without eval or Function. Mouse Equals and keyboard Enter must invoke the same calculation logic. Use output id display."
                     : " Extend the existing linked app.js and index.html only as needed. Preserve all arithmetic and keyboard behavior. Keep the separate classic JavaScript asset linked. Implement the history container and recall buttons, including clear/back recall and the specified persistence policy. Do not collapse files into a single HTML file or use eval or inline handlers."),
             }).ToArray(),
