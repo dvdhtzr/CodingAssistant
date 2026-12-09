@@ -246,4 +246,90 @@ public sealed partial class VerificationScopeTests
         Assert.Empty(await after.EngineeringRuns.ToListAsync(Token));
         Assert.Empty(await after.InferenceLeases.ToListAsync(Token));
     }
+
+    [Fact]
+    public async Task Environmental_successor_historical_ledger_refuses_extra_and_tampered_evidence()
+    {
+        var successor = D9FixtureBinding();
+        var prior = successor.Prior;
+        var directory = Path.Combine(Path.GetTempPath(), "ca-d9-history-" + HexId.New());
+        try
+        {
+            var writer = new BoundedCommissionLedger(directory);
+            writer.WriteOnce("commission.claim", new { Binding = prior, Confirmation = prior.Confirmation() });
+            writer.WriteOnce("validated-preview.json", new
+            {
+                ValidationSha256 = successor.D7ValidationSha256,
+                PreviewSha256 = successor.D7PreviewSha256,
+            });
+            var original = await ReadD8LedgerAsync(directory, prior, successor.D7ValidationSha256, successor.D7PreviewSha256, Token);
+            Assert.True(Sha256Hex.IsValid(original));
+            await Assert.ThrowsAnyAsync<Exception>(() => ReadD8LedgerAsync(directory, prior,
+                new string('a', 64), successor.D7PreviewSha256, Token));
+            var extra = Path.Combine(directory, "positive.admission");
+            writer.WriteOnce("positive.admission", new { });
+            Assert.NotNull(await Record.ExceptionAsync(() => ReadD8LedgerAsync(directory, prior,
+                successor.D7ValidationSha256, successor.D7PreviewSha256, Token)));
+            File.Delete(extra);
+            Assert.Equal(original, await ReadD8LedgerAsync(directory, prior, successor.D7ValidationSha256, successor.D7PreviewSha256, Token));
+            File.AppendAllText(Path.Combine(directory, "commission.claim"), " ");
+            Assert.NotEqual(original, await ReadD8LedgerAsync(directory, prior, successor.D7ValidationSha256, successor.D7PreviewSha256, Token));
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("valid")]
+    [InlineData("wrong-frame")]
+    [InlineData("wrong-type")]
+    [InlineData("inference")]
+    [InlineData("execution")]
+    [InlineData("not-consumed")]
+    [InlineData("wrong-binding")]
+    [InlineData("wrong-stage")]
+    public void Environmental_successor_historical_failure_requires_exact_pre_inference_version_check(string control)
+    {
+        var prior = D9FixtureBinding().Prior;
+        var report = JsonSerializer.SerializeToElement(new
+        {
+            commit = D8Commit,
+            version = D7Version,
+            phase = "Commission",
+            stage = control == "wrong-stage" ? "ClaimConsumed" : "ModelPins",
+            bindingSha256 = control == "wrong-binding" ? new string('a', 64) : prior.Digest(),
+            binding = prior,
+            confirmation = prior.Confirmation(),
+            historicalEvidenceReadbackPassed = true,
+            contractReviewPassed = true,
+            cohortCommissioned = control != "not-consumed",
+            generationAdmissionEnabled = true,
+            passed = false,
+            actualInferenceRequested = control == "inference",
+            generatedSourceExecuted = control == "execution",
+            executionEnabled = false,
+            coverageApproved = false,
+            runtimeQualified = false,
+            productAccepted = false,
+            failureType = control == "wrong-type" ? "System.IO.IOException" : "Xunit.Sdk.EqualException",
+            failureSourceFrames = new[]
+            {
+                new { file = "ActualContractAwareCommissioningTests.cs", line = control == "wrong-frame" ? 270 : 271 },
+            },
+        }, CandidatePreparationJson);
+        if (control == "valid")
+        {
+            RequireD8Failure(report, prior);
+        }
+        else
+        {
+            Assert.NotNull(Record.Exception(() => RequireD8Failure(report, prior)));
+        }
+    }
+
 }
