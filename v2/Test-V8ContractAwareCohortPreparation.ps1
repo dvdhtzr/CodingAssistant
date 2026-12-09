@@ -141,7 +141,8 @@ try {
         'Contract_aware_preparation_preserves_oracle_and_uses_distinct_stable_identities',
         'Contract_aware_preparation_binding_refuses_tampered_review_and_old_identity',
         'Contract_aware_preparation_admission_is_closed_even_with_fabricated_grant',
-        'Contract_aware_preparation_slots_refuse_wrong_identity_order_and_replay'
+        'Contract_aware_preparation_slots_refuse_wrong_identity_order_and_replay',
+        'Contract_aware_preparation_requires_complete_model_free_D5_evidence'
     )
     foreach ($test in $required) {
         if (!(Select-String -LiteralPath (Join-Path $out 'contract-aware-preparation.stdout.txt') -Pattern ('^\s*passed .*\.'+[regex]::Escape($test)+'(?:\s*\(|\()') -Quiet)) {
@@ -183,8 +184,8 @@ try {
         if ($data.$flag -ne $false) { throw "Unsafe or incomplete D6 flag: $flag" }
     }
     if ((Hash $D5Evidence) -cne $d5Hash -or (Hash $DraftReport) -cne $draftFileHash -or (Hash $RepairReport) -cne $repairHash) { throw 'Historical input changed' }
-    $state.bindingSha256 = $data.bindingSha256
-    $state.privateReview = $report
+    $state['bindingSha256'] = $data.bindingSha256
+    $state['privateReview'] = $report
     Guard
     $state.status = 'Passed'
     $state.marker = 'V8_CONTRACT_AWARE_PREPARATION_PASS'
