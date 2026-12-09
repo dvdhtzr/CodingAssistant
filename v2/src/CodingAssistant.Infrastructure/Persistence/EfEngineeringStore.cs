@@ -91,6 +91,53 @@ internal sealed class EfEngineeringStore(IDbContextFactory<AppDbContext> context
         return state;
     }
 
+    public async Task<bool> AdmitContractAwareJobAsync(ProjectId projectId, JobId jobId, EngineeringRunJob payload,
+        CancellationToken cancellation)
+    {
+        if (contractAwareGate is null)
+        {
+            return false;
+        }
+
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+        var state = await LoadAsync(context, projectId, payload.RunId, cancellation);
+        var rows = await context.ActivityEvents.AsNoTracking().Where(row => row.ProjectId == projectId &&
+            row.Kind == "BoundedGenerationAdmitted" && row.ReferenceType == "BoundedGeneration").Take(2).ToArrayAsync(cancellation);
+        if (rows.Length != 1 || rows[0].Actor != ActivityActor.Host || rows[0].Origin != ActivityOrigin.HostObservation ||
+            rows[0].ReferenceId != payload.RunId || state.Run.Status != EngineeringRunStatus.Running ||
+            state.Planning.Specification?.Content.StartsWith(BoundedSourceDiagnostic.PreparationSpecificationPrefix, StringComparison.Ordinal) != true ||
+            state.Planning.LatestPlan?.Outline.TestStrategy.Contains(BoundedSourceDiagnostic.PreparationMarker, StringComparer.Ordinal) != true)
+        {
+            return false;
+        }
+
+        var json = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
+        var evidence = System.Text.Json.JsonSerializer.Deserialize<ContractAwareAdmissionEvidence>(rows[0].PayloadJson!, json);
+        if (evidence?.Grant is not { } grant || evidence.RunId != payload.RunId ||
+            grant.DraftSha256 != BoundedSourceDiagnostic.ContractAwareDraftSha256 ||
+            grant.ProjectId != projectId.Value || grant.Digest() != payload.BoundedAdmissionSha256 ||
+            grant.PlanSha256 != state.Run.PlanSha256 || grant.Model != state.Run.Model)
+        {
+            return false;
+        }
+
+        var job = await context.Jobs.AsNoTracking().SingleOrDefaultAsync(row => row.Id == jobId && row.ProjectId == projectId, cancellation);
+        if (job is null || job.Kind != EngineeringService.JobKind || job.Attempt != 0 ||
+            System.Text.Json.JsonSerializer.Deserialize<EngineeringRunJob>(job.PayloadJson, json) != payload ||
+            (state.Run.JobId is { } attached && attached != jobId) ||
+            await context.Jobs.CountAsync(row => row.ProjectId == projectId && row.Kind == EngineeringService.JobKind, cancellation) != 1)
+        {
+            return false;
+        }
+
+        await contractAwareGate.RequireAndConsumeJobAsync(context, state, grant, jobId, cancellation);
+        await transaction.CommitAsync(cancellation);
+        return true;
+    }
+
+    private sealed record ContractAwareAdmissionEvidence(BoundedGenerationAdmission Grant, string RunId);
+
     public Task<T> UpdateAsync<T>(ProjectId projectId, string runId,
         Func<EngineeringRunState, int, (T Result, AtlasLedgerEntry? Ledger)> change, CancellationToken cancellation) =>
         UpdateCoreAsync(projectId, runId, change, null, cancellation);
