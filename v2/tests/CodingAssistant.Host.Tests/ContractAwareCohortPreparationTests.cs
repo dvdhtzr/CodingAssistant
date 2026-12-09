@@ -31,13 +31,14 @@ public sealed partial class VerificationScopeTests
     };
 
     private sealed record ContractAwareScenario(string Scenario, string RequestId, string ExpectedOutcome,
-        string[] DeliberateFailureCriteria, string Specification, ImplementationOutline Outline)
+        string[] DeliberateFailureCriteria, string Specification, ImplementationOutline Outline,
+        string TemplateProjectId, string TemplateSpecificationSha256, string TemplateArchitectureSha256, string TemplatePlanSha256)
     {
         public string SpecificationContentSha256 => Sha256Hex.Of(Specification).Value;
         public string OutlineSha256 => CanonicalJson.Hash(Outline).Value;
     }
 
-    private static ContractAwareScenario ReviewContractAwareScenario(string scenario)
+    private static ContractAwareScenario ReviewContractAwareScenario(string scenario, string model = "qwen2.5-coder:14b")
     {
         var prior = ActualCandidatePlanningInputs(scenario, null, bounded: true);
         var fresh = ActualCandidatePlanningInputs(scenario, null, bounded: true, contractAware: true);
@@ -64,9 +65,12 @@ public sealed partial class VerificationScopeTests
         Assert.Contains("<output>", second);
         Assert.Contains("<section>", second);
         var negative = scenario == "negative-history-persistence";
+        var templateId = ProjectId.Parse(Sha256Hex.Of(ContractAwareDraftId + ":template:" + scenario).Value[..32]);
+        var template = BuildCandidatePlanning(templateId, model, fresh.Specification, fresh.Outline, DateTimeOffset.UnixEpoch).Plan;
         return new ContractAwareScenario(scenario, Sha256Hex.Of(ContractAwareDraftId + ":" + scenario).Value[..32],
             negative ? "TestsFailed" : "ChecksPassedNotVerified", negative ? ["history:2", "history:3"] : [],
-            fresh.Specification, fresh.Outline);
+            fresh.Specification, fresh.Outline, templateId.Value, template.SpecificationSha256, template.ArchitectureSha256,
+            template.PlanSha256);
     }
 
     // This binding is preparation evidence, deliberately not a BoundedGenerationAdmission or
@@ -85,7 +89,7 @@ public sealed partial class VerificationScopeTests
         string ledgerHash, string binderPinsHash, string d5EvidenceHash) =>
         new(ContractAwareVersion, ContractAwareDraftId, commit, BoundedDraftHash, prior.Digest(), prior.HistoricalEvidenceSha256,
             ledgerHash, d5EvidenceHash, FailedBoundedSource, FailedBoundedPackage, prior.DiagnosticSha256, prior.PreflightSha256,
-            binderPinsHash, prior.ModelPins.Clone(), BoundedScenarios.Select(ReviewContractAwareScenario).ToArray(), 1, 3, 2, 0);
+            binderPinsHash, prior.ModelPins.Clone(), BoundedScenarios.Select(scenario => ReviewContractAwareScenario(scenario, Field(prior.ModelPins, "coder"))).ToArray(), 1, 3, 2, 0);
 
     private static void RequireExactContractAwareReview(ContractAwarePreparationBinding expected, JsonElement supplied, string digest)
     {
@@ -106,6 +110,10 @@ public sealed partial class VerificationScopeTests
         Assert.NotEqual(Sha256Hex.Of(BoundedDraftHash + ":negative-history-persistence").Value[..32], negative.RequestId);
         Assert.NotEqual(positive.SpecificationContentSha256, negative.SpecificationContentSha256);
         Assert.NotEqual(positive.OutlineSha256, negative.OutlineSha256);
+        Assert.NotEqual(positive.TemplateProjectId, negative.TemplateProjectId);
+        Assert.NotEqual(positive.RequestId, positive.TemplateProjectId);
+        Assert.NotEqual(positive.TemplatePlanSha256, negative.TemplatePlanSha256);
+        Assert.Equal(positive.TemplatePlanSha256, ReviewContractAwareScenario("positive").TemplatePlanSha256);
         Assert.Equal(positive.RequestId, ReviewContractAwareScenario("positive").RequestId);
         Assert.Equal(positive.Outline.TestStrategy, negative.Outline.TestStrategy);
         Assert.Equal(positive.Outline.Tasks.SelectMany(t => t.AcceptanceCriteria), negative.Outline.Tasks.SelectMany(t => t.AcceptanceCriteria));
@@ -121,7 +129,7 @@ public sealed partial class VerificationScopeTests
     {
         var hash = new string('a', 64);
         var prior = new BoundedCommissionBinding("test", new string('b', 40), BoundedDraftHash, hash, hash, hash,
-            hash, hash, hash, hash, JsonSerializer.SerializeToElement(new { Coder = "fixture" }), HexId.New(), HexId.New());
+            hash, hash, hash, hash, JsonSerializer.SerializeToElement(new { coder = "qwen2.5-coder:14b" }), HexId.New(), HexId.New());
         var binding = CreateContractAwareBinding(new string('c', 40), prior, hash, hash, hash);
         JsonElement Element(ContractAwarePreparationBinding value) => JsonSerializer.SerializeToElement(value, CandidatePreparationJson);
         RequireExactContractAwareReview(binding, Element(binding), binding.Digest());
@@ -161,6 +169,8 @@ public sealed partial class VerificationScopeTests
         Assert.Equal(review.OutlineSha256, CanonicalJson.Hash(planned.Plan.Outline).Value);
         Assert.Equal(Specification.ComputeHash(planned.Project, planned.Plan.SpecificationVersion, review.Specification).Value,
             planned.Plan.SpecificationSha256);
+        Assert.Equal(BuildCandidatePlanning(planned.Project, model, review.Specification, review.Outline,
+            DateTimeOffset.UnixEpoch).Plan.PlanSha256, planned.Plan.PlanSha256);
         var store = host.Services.GetRequiredService<IEngineeringStore>();
         Task<EngineeringRunState> Admit(EngineeringAdmission admission) =>
             Task.FromResult(EngineeringRunState.Admit(admission.Planning, model, DateTimeOffset.UtcNow));
