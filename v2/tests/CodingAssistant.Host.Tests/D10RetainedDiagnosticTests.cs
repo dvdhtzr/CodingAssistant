@@ -41,6 +41,10 @@ public sealed partial class VerificationScopeTests
         var sourcePath = Path.Combine(ledger, "positive.source.json");
         var diagnosticPath = Path.Combine(ledger, "positive.diagnostic.json");
         var output = Path.GetFullPath(Required("CA_V8_D10_REPRODUCED"));
+        var validationRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "CodingAssistant-V8-SourceQualityConvergence");
+        Assert.Equal(validationRoot, Path.GetDirectoryName(Path.GetDirectoryName(output)));
+        Assert.Equal("retained-diagnostic-reproduced.json", Path.GetFileName(output));
         var claim = await ReadBoundedJsonAsync(claimPath, Token);
         const string authority = "bd0d527a1eda66a79709eaeb888e4effc65b2f454dedb23f812a963ad5f6cd41";
         var binding = claim.GetProperty("binding");
@@ -53,6 +57,14 @@ public sealed partial class VerificationScopeTests
         Assert.Equal(Path.GetFullPath(Required("CA_V8_REPO")), pins.RepositoryRoot);
         void RequirePins()
         {
+            var binderHash = CanonicalJson.Hash(new
+            {
+                Pins = pins,
+                original.AdditionalPins,
+                CurrentLaunchBridgeSha256 = BoundedHash(Path.Combine(pins.RepositoryRoot, NativeQualificationLaunchPins.ScriptPath)),
+                Receipts = original.HistoricalReceiptNames,
+            }).Value;
+            Assert.Equal(Field(preparation, "binderPinsSha256"), binderHash);
             EvaluationBinderPins.RequireFile(pins.NodeExecutable, pins.NodeSha256);
             EvaluationBinderPins.RequireFile(Path.Combine(pins.RepositoryRoot, BoundedDiagnosticScript), Field(preparation, "diagnosticSha256"));
             EvaluationBinderPins.RequireFile(Path.Combine(pins.RepositoryRoot, BoundedPreflightScript), Field(preparation, "preflightSha256"));
