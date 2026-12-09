@@ -46,6 +46,25 @@ public sealed class SoftwareEngineerTests
         new(new AgentPipeline(invoker, NullLogger<AgentPipeline>.Instance), new FakeInspector());
 
     [Fact]
+    public async Task Source_quality_delivers_approved_contract_and_corrects_dynamic_evaluation()
+    {
+        var (request, receipts) = Request(taskContract: EngineeringSourceQuality.PlanMarker);
+        const string rejected = """
+            {"summary":"Creates the notes page.","files":[{"path":"index.html","purpose":"Entry","content":"<!doctype html><title>Notes</title>"},{"path":"app.js","purpose":"Script","content":"let secret = eval('private-rejected-canary');"}],"verificationNotes":[]}
+            """;
+        var invoker = new ScriptedInvoker(rejected, Valid);
+        var accepted = await Agent(invoker).ImplementAsync(request, Token);
+
+        Assert.Equal(Sha256Hex.Of(Valid).Value, accepted.ResponseSha256);
+        Assert.Equal(["reject 1 TASK_SOURCE_CONTRACT"], receipts);
+        Assert.Equal(2, invoker.Calls.Count);
+        Assert.Contains(invoker.Calls[0].Messages, message => message.Text.Contains(EngineeringSourceQuality.PlanMarker, StringComparison.Ordinal));
+        Assert.Contains(invoker.Calls[0].Messages, message => message.Text.Contains("APPROVED SOURCE QUALITY", StringComparison.Ordinal));
+        Assert.Contains("TASK_SOURCE_CONTRACT:", invoker.Calls[1].Messages[^1].Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("private-rejected-canary", invoker.Calls[1].Messages[^1].Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Approved_linked_app_retries_a_missing_asset_before_accepting_the_complete_changeset()
     {
         var (request, receipts) = Request(linkedApp: true);
