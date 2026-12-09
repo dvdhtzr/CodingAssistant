@@ -162,8 +162,9 @@ public sealed partial class VerificationScopeTests
     public async Task Contract_aware_preparation_admission_is_closed_even_with_fabricated_grant(string scenario)
     {
         const string model = "qwen2.5-coder:14b";
+        using var isolated = TestHost.Open();
         var review = ReviewContractAwareScenario(scenario);
-        var planned = await CreateActualCandidatePlanAsync(host.Services, scenario, model, Token,
+        var planned = await CreateActualCandidatePlanAsync(isolated.Services, scenario, model, Token,
             boundedRequestId: review.RequestId, contractAware: true);
         Assert.Equal(ImplementationPlanStatus.Approved, planned.Plan.Status);
         Assert.Equal(review.OutlineSha256, CanonicalJson.Hash(planned.Plan.Outline).Value);
@@ -171,7 +172,7 @@ public sealed partial class VerificationScopeTests
             planned.Plan.SpecificationSha256);
         Assert.Equal(BuildCandidatePlanning(planned.Project, model, review.Specification, review.Outline,
             DateTimeOffset.UnixEpoch).Plan.PlanSha256, planned.Plan.PlanSha256);
-        var store = host.Services.GetRequiredService<IEngineeringStore>();
+        var store = isolated.Services.GetRequiredService<IEngineeringStore>();
         Task<EngineeringRunState> Admit(EngineeringAdmission admission) =>
             Task.FromResult(EngineeringRunState.Admit(admission.Planning, model, DateTimeOffset.UtcNow));
         var grant = new BoundedGenerationAdmission(new string('a', 64), ContractAwareDraftId, scenario,
@@ -180,7 +181,7 @@ public sealed partial class VerificationScopeTests
         await Assert.ThrowsAsync<DomainException>(() => store.AdmitAsync(planned.Project, Admit, Token, grant));
         await Assert.ThrowsAsync<DomainException>(() => store.AdmitAsync(planned.Project, Admit, Token,
             grant with { DraftSha256 = BoundedDraftHash, CommissionBindingSha256 = FailedBoundedBinding }));
-        var contexts = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        var contexts = isolated.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
         await using var db = await contexts.CreateDbContextAsync(Token);
         Assert.False(await db.EngineeringRuns.AnyAsync(row => row.ProjectId == planned.Project, Token));
         Assert.False(await db.InferenceLeases.AnyAsync(row => row.ProjectId == planned.Project, Token));
