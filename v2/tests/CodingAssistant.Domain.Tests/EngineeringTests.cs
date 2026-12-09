@@ -164,6 +164,76 @@ public sealed class EngineeringRunTests
     }
 
     [Fact]
+    public void Source_quality_rejects_cross_task_dynamic_evaluation_before_any_write()
+    {
+        var state = EngineeringRunState.Admit(Planned(taskContracts:
+            [EngineeringSourceQuality.PlanMarker, FirstMarkupContract, SecondMarkupContract]), PlanningScenario.Model, Now);
+        state.StartTask("task-1", Now);
+        state.CompleteTask("task-1", Changes(("index.html", FirstMarkup), ("app.js", "let value = 1;")), Now);
+        state.StartTask("task-2", Now);
+        var before = state.SourceFingerprint();
+        var adds = state.Added.Count;
+        Assert.Equal(ErrorCode.StaticValidationFailed, ErrorOf(() => state.CompleteTask("task-2",
+            Changes(("index.html", BothMarkup), ("app.js", "let value = eval('1');")), Now)));
+        Assert.Equal(before, state.SourceFingerprint());
+        Assert.Equal(adds, state.Added.Count);
+        Assert.Equal(EngineeringTaskStatus.Running, state.Tasks[1].Status);
+        state.CompleteTask("task-2", Changes(("index.html", BothMarkup), ("app.js", "let value = 2;")), Now);
+        state.Finish(true, null, Now);
+        Assert.Equal(EngineeringRunStatus.Generated, state.Run.Status);
+    }
+
+    [Theory]
+    [InlineData("<button>Save notes</button>", true)]
+    [InlineData("<button aria-label=\"Save notes\">Save</button>", true)]
+    [InlineData("<button aria-label=\"Other\">Save notes</button>", false)]
+    [InlineData("<button disabled>Save notes</button>", false)]
+    [InlineData("<div inert><button>Save notes</button></div>", false)]
+    [InlineData("<button>Save notes</button><button>Save notes</button>", false)]
+    [InlineData("<button aria-labelledby=\"other\">Save notes</button>", false)]
+    [InlineData("<button><span>Save notes</span></button>", false)]
+    public void Source_quality_literal_button_contract_is_conservative(string markup, bool accepted)
+    {
+        var declaration = TaskSourceContract.Prefix + "v2|task-1|1|index.html|button|literal-name|Save notes";
+        var outline = Planned(taskContracts: [EngineeringSourceQuality.PlanMarker, declaration]).LatestPlan!.Outline;
+        Assert.Equal(accepted, TaskSourceContract.Rejection(outline, "task-1", true, [],
+            ChangeSetRules.Validate(Changes(("index.html", markup)))) is null);
+        Assert.Equal(ErrorCode.ModelOutputRejected, ErrorOf(() => Planned(taskContracts: [declaration])));
+    }
+
+    [Fact]
+    public void Source_quality_repair_checks_all_completed_tasks_and_entire_projection()
+    {
+        var outline = Planned(taskContracts:
+            [EngineeringSourceQuality.PlanMarker, FirstMarkupContract, SecondMarkupContract]).LatestPlan!.Outline;
+        var existing = new EngineeringSourceFile[]
+        {
+            new("index.html", "Entry", BothMarkup, Sha256Hex.Of(BothMarkup).Value, "task-2", "2026"),
+            new("app.js", "Logic", "let value = 1;", Sha256Hex.Of("let value = 1;").Value, "task-1", "2026"),
+        };
+        Assert.NotNull(EngineeringSourceQuality.RepairRejection(outline, true, existing,
+            Changes(("index.html", "<section aria-label=\"Saved notes\"></section>"))));
+        Assert.NotNull(EngineeringSourceQuality.RepairRejection(outline, true, existing,
+            Changes(("app.js", "let value = Function('return 1')();"))));
+        Assert.Null(EngineeringSourceQuality.RepairRejection(outline, true, existing,
+            Changes(("app.js", "let value = 2;"))));
+        Assert.Null(EngineeringSourceQuality.RepairRejection(Planned().LatestPlan!.Outline, true, existing,
+            Changes(("app.js", "let value = eval('1');"))));
+    }
+
+    [Fact]
+    public void Source_quality_rejects_replacement_from_truncated_prior_context()
+    {
+        var outline = Planned(taskContracts: [EngineeringSourceQuality.PlanMarker]).LatestPlan!.Outline;
+        var content = new string('x', EngineeringSourceQuality.PerFilePriorCharacters + 1);
+        EngineeringSourceFile[] prior = [new("index.html", "Entry", content, Sha256Hex.Of(content).Value, "task-1", "2026")];
+        Assert.NotNull(EngineeringSourceQuality.InitialRejection(outline, "task-2", true, prior,
+            Changes(("index.html", FirstMarkup))));
+        Assert.Null(EngineeringSourceQuality.InitialRejection(outline, "task-2", true, prior,
+            Changes(("app.js", "let value = 2;"))));
+    }
+
+    [Fact]
     public void Admission_binds_the_approved_plan_and_queues_its_tasks_in_order()
     {
         var planning = Planned(3);
