@@ -192,8 +192,10 @@ public sealed partial class VerificationScopeTests
     }
 
     private static async Task<D11CandidatePackage> CaptureD11CandidateAsync(IServiceProvider services,
-        D11ScopedBinding binding, ContractAwareScenario scenario, ProjectId project, string runId, CancellationToken token)
+        D11ScopedBinding binding, ContractAwareScenario scenario, ProjectId project, string runId, CancellationToken token,
+        string? commissionDigest = null, BehavioralDriverBinding? expectedDriver = null)
     {
+        var authority = commissionDigest ?? binding.Digest();
         var contexts = services.GetRequiredService<IDbContextFactory<AppDbContext>>();
         var model = Field(binding.Preparation.ModelPins, "coder");
         var digest = Field(binding.Preparation.ModelPins, "coderDigest");
@@ -212,7 +214,7 @@ public sealed partial class VerificationScopeTests
             Assert.Equal(scenario.Specification, source.State.Planning.Specification!.Content);
             Assert.Equal(scenario.OutlineSha256, CanonicalJson.Hash(source.State.Planning.LatestPlan!.Outline).Value);
             var (grant, root) = await EfCorrectiveQualificationEvidence.RequireInitialAsync(db, project, source.State, token);
-            Assert.Equal(binding.Digest(), grant.CommissionBindingSha256);
+            Assert.Equal(authority, grant.CommissionBindingSha256);
             Assert.Equal(scenario.Scenario, grant.Scenario);
             Assert.Equal(scenario.RequestId, grant.RequestId);
 
@@ -222,7 +224,7 @@ public sealed partial class VerificationScopeTests
             var receipt = JsonSerializer.Deserialize<BoundedSourceDiagnosticReceipt>(row.PayloadJson!, CandidatePreparationJson)!;
             Assert.True(receipt.Matches(project, source));
             Assert.Equal(binding.Preparation.DiagnosticSha256, receipt.DiagnosticSha256);
-            Assert.Equal(binding.Digest(), receipt.CommissionBindingSha256);
+            Assert.Equal(authority, receipt.CommissionBindingSha256);
 
             var revisions = new List<D11SourceRevision>();
             var cursor = runId;
@@ -300,6 +302,10 @@ public sealed partial class VerificationScopeTests
         var mapping = await store.PrepareAsync(project, request, token);
         Assert.True(mapping.Preview.StaticSequencesMatch);
         Assert.Equal(7, mapping.Criteria.Count);
+        if (expectedDriver is not null)
+        {
+            Assert.Equal(CanonicalJson.Hash(expectedDriver), CanonicalJson.Hash(mapping.Binding.Driver));
+        }
         Assert.False(mapping.CoverageAuthorized);
         Assert.False(mapping.Preview.MappingApproved);
         Assert.Equal(runId, mapping.Binding.RunId);
@@ -311,7 +317,7 @@ public sealed partial class VerificationScopeTests
         Assert.Equal(first.Receipt.Digest(), second.Receipt.Digest());
         Assert.Equal(CanonicalJson.Hash(first.Revisions), CanonicalJson.Hash(second.Revisions));
         Assert.Equal(first.Archive.ArchiveSha256, second.Archive.ArchiveSha256);
-        return new("v8-d11-final-source-review-v1", binding.Digest(), scenario.Scenario, scenario.ExpectedOutcome,
+        return new("v8-d11-final-source-review-v1", authority, scenario.Scenario, scenario.ExpectedOutcome,
             scenario.DeliberateFailureCriteria, project.Value, first.Root, runId, first.Scope,
             first.Archive.ArchiveSha256, first.Archive.BindingSha256, first.Receipt.Digest(),
             first.Revisions, first.Files, request, mapping);

@@ -45,7 +45,8 @@ public sealed partial class VerificationScopeTests
 
     // No owner-facing Commission entrypoint in this slice. The disposable test host is the only
     // registration; the production host and historical ledgers cannot supply these capabilities.
-    private sealed class D11ScopedLedger(string directory, D11ScopedBinding binding, bool requireReviewPackage = false) : ICorrectiveQualificationAdmissionGate
+    private sealed class D11ScopedLedger(string directory, D11ScopedBinding binding, bool requireReviewPackage = false,
+        D11LiveBinding? live = null) : ICorrectiveQualificationAdmissionGate
     {
         private readonly BoundedCommissionLedger writer = new(directory);
         private string? claimHash;
@@ -53,7 +54,8 @@ public sealed partial class VerificationScopeTests
         private string? positiveReviewHash;
         private readonly Dictionary<string, string> diagnosticHashes = new(StringComparer.Ordinal);
 
-        private string Digest => binding.Digest();
+        private string Digest => live?.Digest() ?? binding.Digest();
+        private string Confirmation => live?.Confirmation() ?? binding.Confirmation();
 
         internal void Claim(JsonElement supplied, string digest, string confirmation)
         {
@@ -66,7 +68,7 @@ public sealed partial class VerificationScopeTests
                 !preparation.ProposedPaths.SequenceEqual(EfCorrectiveQualificationEvidence.AllowedPaths, StringComparer.Ordinal) ||
                 !Sha256Hex.IsValid(binding.PreparationReportSha256) || !Sha256Hex.IsValid(binding.PreparationValidationSha256) ||
                 !HexCommit(binding.Commit) || digest != Digest || CanonicalJson.Hash(supplied).Value != Digest ||
-                confirmation != binding.Confirmation() ||
+                confirmation != Confirmation || (live is not null && live.Scoped.Digest() != binding.Digest()) ||
                 CanonicalJson.Hash(preparation.Scenarios) != CanonicalJson.Hash(BoundedScenarios.Select(scenario =>
                     ReviewD11Scenario(scenario, Field(preparation.ModelPins, "coder"))).ToArray()))
             {
@@ -79,7 +81,7 @@ public sealed partial class VerificationScopeTests
                 throw new IOException("D11 authority already consumed.");
             }
 
-            writer.WriteOnce("commission.claim", new { Binding = binding, Confirmation = confirmation });
+            writer.WriteOnce("commission.claim", new { Binding = live is null ? (object)binding : live, Confirmation = confirmation });
             claimHash = BoundedHash(Path.Combine(directory, "commission.claim"));
             RequireClaim();
         }
@@ -109,7 +111,7 @@ public sealed partial class VerificationScopeTests
             }
 
             var claim = Read("commission.claim");
-            if (CanonicalJson.Hash(claim.GetProperty("binding")).Value != Digest || Field(claim, "confirmation") != binding.Confirmation())
+            if (CanonicalJson.Hash(claim.GetProperty("binding")).Value != Digest || Field(claim, "confirmation") != Confirmation)
             {
                 throw new InvalidOperationException("D11 claim changed.");
             }
@@ -134,6 +136,7 @@ public sealed partial class VerificationScopeTests
                 !File.Exists(Path.Combine(directory, "negative-history-persistence.complete.json")))
             {
                 RequireCompletionFiles();
+                RequirePositiveReview();
                 var grant = Read("negative-history-persistence.admission").Deserialize<BoundedGenerationAdmission>(CandidatePreparationJson);
                 if (grant is not null && grant.ProjectId == call.ProjectId.Value && grant.CommissionBindingSha256 == Digest &&
                     File.Exists(Path.Combine(directory, "negative-history-persistence.dispatch")) &&
@@ -505,6 +508,17 @@ public sealed partial class VerificationScopeTests
             {
                 throw new DomainException(ErrorCode.SourceChanged);
             }
+            if (exit == 2 && Field(result, "disposition") == "SOURCE_CONTRACT_VIOLATIONS" &&
+                Field(result, "version") == BoundedSourceDiagnostic.Version &&
+                Field(result, "classification") == "SOURCE_ONLY_CONTRACT_DIAGNOSTIC" &&
+                Field(result, "sourceSha256") == scope.SourceFingerprint && Field(result, "packageSha256") == packageHash &&
+                result.GetProperty("buildPreflight").GetProperty("passed").GetBoolean() &&
+                new[] { "generatedSourceExecuted", "executionEnabled", "runtimeQualified", "productAccepted", "coverageApproved" }
+                    .All(flag => result.GetProperty(flag).ValueKind == JsonValueKind.False))
+            {
+                throw new D11CorrectiveRequiredException();
+            }
+
             RequireCleanBoundedDiagnostic(result, exit, scope.SourceFingerprint!, packageHash);
             var receipt = new BoundedSourceDiagnosticReceipt(BoundedSourceDiagnostic.Version, project.Value, runId,
                 scope.SourceFingerprint!, scope.LineageSha256!, scope.PlanSha256, scope.SpecificationSha256,
@@ -624,11 +638,11 @@ public sealed partial class VerificationScopeTests
     }
 
     private static async Task<(ProjectId Project, ImplementationPlan Plan)> CreateD11PlanAsync(IServiceProvider services,
-        ContractAwareScenario scenario, CancellationToken cancellation)
+        ContractAwareScenario scenario, CancellationToken cancellation, string model = D7FixtureModel)
     {
         var project = await services.GetRequiredService<ProjectService>().CreateAsync(new CreateProjectRequest(
             scenario.RequestId, "D11 qualification " + scenario.Scenario, "Source only; independent qualification."), cancellation);
-        var (interview, planning, plan) = BuildCandidatePlanning(project.Id, D7FixtureModel,
+        var (interview, planning, plan) = BuildCandidatePlanning(project.Id, model,
             scenario.Specification, scenario.Outline, DateTimeOffset.UtcNow);
         await using var db = await services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(cancellation);
         db.AddRange(interview.Added);
@@ -861,14 +875,46 @@ public sealed partial class VerificationScopeTests
             ? value : throw new InvalidOperationException("Missing D11 scoped preparation input: " + key);
         var commit = Required("CA_V8_COMMIT");
         Assert.Matches("^[a-f0-9]{40}$", commit);
-        var validationPath = Path.GetFullPath(Required("CA_V8_D11_PREPARATION_EVIDENCE"));
+        var binding = await ReadD11ScopedBindingAsync(commit, Required("CA_V8_D11_PREPARATION_EVIDENCE"),
+            Required("CA_V8_REPO"), Token);
+        var report = Path.GetFullPath(Required("CA_V8_REPORT"));
+        Assert.False(Directory.Exists(Path.GetDirectoryName(report)!));
+        PrivateDataDirectory.Ensure(Path.GetDirectoryName(report)!);
+        await using var output = new FileStream(report, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        await JsonSerializer.SerializeAsync(output, new
+        {
+            commit,
+            version = D11Version,
+            phase = "Prepare",
+            stage = "AwaitingSeparateCommissioningImplementationAndAuthorization",
+            passed = true,
+            binding,
+            bindingSha256 = binding.Digest(),
+            historicalEvidenceReadbackPassed = true,
+            environmentalPreflightPassed = true,
+            cohortCommissioned = false,
+            actualInferenceRequested = false,
+            generatedSourceExecuted = false,
+            executionEnabled = false,
+            coverageApproved = false,
+            runtimeQualified = false,
+            productAccepted = false,
+            generationAdmissionEnabled = false,
+            correctiveAdmissionEnabled = false,
+        }, CandidatePreparationJson, Token);
+    }
+
+    private static async Task<D11ScopedBinding> ReadD11ScopedBindingAsync(string commit, string validationInput,
+        string repository, CancellationToken cancellation, bool requireUnconsumed = true)
+    {
+        var validationPath = Path.GetFullPath(validationInput);
         var validationHash = BoundedHash(validationPath);
-        var validation = await ReadValidationAsync(validationPath, Token);
+        var validation = await ReadValidationAsync(validationPath, cancellation);
         RequireModelFreeValidation(validation, D11PreparedCommit, "V8_D11_PREPARATION_FOUNDATION_PASS",
             ["format", "build", "corrective-preparation", "backend", "ef", "owner-read-only-corrective-preparation"]);
         var reviewPath = Path.GetFullPath(Field(validation, "privateReview"));
         var reviewHash = BoundedHash(reviewPath);
-        var review = await ReadBoundedJsonAsync(reviewPath, Token);
+        var review = await ReadBoundedJsonAsync(reviewPath, cancellation);
         Assert.Equal(D11PreparedCommit, Field(review, "commit"));
         Assert.Equal(D11Version, Field(review, "version"));
         Assert.Equal("Prepare", Field(review, "phase"));
@@ -928,19 +974,19 @@ public sealed partial class VerificationScopeTests
         }
 
         RequireHistoricalHashes();
-        var historical = (await ReadBoundedJsonAsync(Path.Combine(d9, "commission.claim"), Token)).GetProperty("binding");
+        var historical = (await ReadBoundedJsonAsync(Path.Combine(d9, "commission.claim"), cancellation)).GetProperty("binding");
         Assert.Equal(D9Consumed, CanonicalJson.Hash(historical).Value);
         Assert.Equal(CanonicalJson.Hash(preparation.ModelPins), CanonicalJson.Hash(historical.GetProperty("effectiveModelPins")));
         var prior = historical.GetProperty("prior").Deserialize<D7CommissionBinding>(CandidatePreparationJson)!;
         var effective = prior with { Preparation = prior.Preparation with { ModelPins = preparation.ModelPins } };
-        var package = await ReadBoundedJsonAsync(Path.Combine(d9, "positive.source.json"), Token);
-        var admission = await ReadBoundedJsonAsync(Path.Combine(d9, "positive.admission"), Token);
-        var run = await ReadBoundedJsonAsync(Path.Combine(d9, "positive.run"), Token);
-        Assert.Equal(preparation.D9ReadbackSha256, await ReadD11HistoricalRunAsync(package, effective, admission, run, Token));
-        var original = (await ReadBoundedJsonAsync(Path.Combine(OriginalWorkspace, "positive.review.json"), Token))
+        var package = await ReadBoundedJsonAsync(Path.Combine(d9, "positive.source.json"), cancellation);
+        var admission = await ReadBoundedJsonAsync(Path.Combine(d9, "positive.admission"), cancellation);
+        var run = await ReadBoundedJsonAsync(Path.Combine(d9, "positive.run"), cancellation);
+        Assert.Equal(preparation.D9ReadbackSha256, await ReadD11HistoricalRunAsync(package, effective, admission, run, cancellation));
+        var original = (await ReadBoundedJsonAsync(Path.Combine(OriginalWorkspace, "positive.review.json"), cancellation))
             .Deserialize<ActualCandidateReviewPackage>(CandidatePreparationJson)!;
         var pins = original.BinderPins;
-        Assert.Equal(Path.GetFullPath(Required("CA_V8_REPO")), pins.RepositoryRoot);
+        Assert.Equal(Path.GetFullPath(repository), pins.RepositoryRoot);
         Assert.Equal(preparation.BinderPinsSha256, CanonicalJson.Hash(new
         {
             Pins = pins,
@@ -952,35 +998,13 @@ public sealed partial class VerificationScopeTests
         EvaluationBinderPins.RequireFile(Path.Combine(pins.RepositoryRoot, BoundedDiagnosticScript), preparation.DiagnosticSha256);
         EvaluationBinderPins.RequireFile(Path.Combine(pins.RepositoryRoot, BoundedPreflightScript), preparation.PreflightSha256);
         EvaluationBinderPins.RequireFile(Path.Combine(pins.RepositoryRoot, BoundedFrozenBuild), pins.ModulePins[BoundedFrozenBuild]);
-        await RequireCommissioningModelsAsync(preparation.ModelPins, new ModelDefaults(), new OllamaModelCatalog(), Token);
+        await RequireCommissioningModelsAsync(preparation.ModelPins, new ModelDefaults(), new OllamaModelCatalog(), cancellation);
         RequireHistoricalHashes();
         var privateLedger = Path.Combine(localRoot, "CodingAssistant-V8-CorrectiveCohort", D11Draft);
-        Assert.False(Directory.Exists(privateLedger) && Directory.EnumerateFileSystemEntries(privateLedger).Any());
-        var binding = new D11ScopedBinding(commit, preparation, reviewHash, validationHash);
-        var report = Path.GetFullPath(Required("CA_V8_REPORT"));
-        Assert.False(Directory.Exists(Path.GetDirectoryName(report)!));
-        PrivateDataDirectory.Ensure(Path.GetDirectoryName(report)!);
-        await using var output = new FileStream(report, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-        await JsonSerializer.SerializeAsync(output, new
+        if (requireUnconsumed)
         {
-            commit,
-            version = D11Version,
-            phase = "Prepare",
-            stage = "AwaitingSeparateCommissioningImplementationAndAuthorization",
-            passed = true,
-            binding,
-            bindingSha256 = binding.Digest(),
-            historicalEvidenceReadbackPassed = true,
-            environmentalPreflightPassed = true,
-            cohortCommissioned = false,
-            actualInferenceRequested = false,
-            generatedSourceExecuted = false,
-            executionEnabled = false,
-            coverageApproved = false,
-            runtimeQualified = false,
-            productAccepted = false,
-            generationAdmissionEnabled = false,
-            correctiveAdmissionEnabled = false,
-        }, CandidatePreparationJson, Token);
+            Assert.False(Directory.Exists(privateLedger) && Directory.EnumerateFileSystemEntries(privateLedger).Any());
+        }
+        return new D11ScopedBinding(commit, preparation, reviewHash, validationHash);
     }
 }
