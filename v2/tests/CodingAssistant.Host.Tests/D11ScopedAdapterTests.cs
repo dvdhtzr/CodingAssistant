@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Collaboration;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Inference;
@@ -110,6 +111,58 @@ public sealed partial class VerificationScopeTests
             {
                 throw new InvalidOperationException("D11 claim changed.");
             }
+        }
+
+        internal Task RequireActiveCallAsync(AgentCall call, CancellationToken cancellation)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            RequireClaim();
+            var positivePath = Path.Combine(directory, "positive.admission");
+            if (completion is null && File.Exists(positivePath))
+            {
+                var grant = Read("positive.admission").Deserialize<BoundedGenerationAdmission>(CandidatePreparationJson);
+                if (grant is not null && grant.ProjectId == call.ProjectId.Value && grant.CommissionBindingSha256 == Digest &&
+                    File.Exists(Path.Combine(directory, "positive.dispatch")))
+                {
+                    return Task.CompletedTask;
+                }
+            }
+
+            if (completion is not null && File.Exists(Path.Combine(directory, "negative-history-persistence.admission")) &&
+                !File.Exists(Path.Combine(directory, "negative-history-persistence.complete.json")))
+            {
+                RequireCompletionFiles();
+                var grant = Read("negative-history-persistence.admission").Deserialize<BoundedGenerationAdmission>(CandidatePreparationJson);
+                if (grant is not null && grant.ProjectId == call.ProjectId.Value && grant.CommissionBindingSha256 == Digest &&
+                    File.Exists(Path.Combine(directory, "negative-history-persistence.dispatch")) &&
+                    call.Role == CodingAssistant.Domain.Agents.AgentRole.SoftwareEngineer)
+                {
+                    return Task.CompletedTask;
+                }
+            }
+
+            throw new DomainException(ErrorCode.InvalidState);
+        }
+
+        internal void RecordReviewPackage(D11CandidatePackage package)
+        {
+            RequireClaim();
+            if (package.CommissionSha256 != Digest || package.ExecutionEnabled || package.MappingApproved ||
+                package.Mapping.Binding.RunId != package.FinalRunId || package.Mapping.CoverageAuthorized)
+            {
+                throw new DomainException(ErrorCode.InvalidState);
+            }
+
+            var prefix = package.Scenario + "." + HexId.Require(package.FinalRunId);
+            var receipt = Read(prefix + ".diagnostic-receipt.json").Deserialize<BoundedSourceDiagnosticReceipt>(CandidatePreparationJson)!;
+            if (receipt.Digest() != package.DiagnosticReceiptSha256 || receipt.ProjectId != package.ProjectId ||
+                receipt.SourceSha256 != package.Scope.SourceFingerprint || receipt.LineageSha256 != package.Scope.LineageSha256 ||
+                BoundedHash(Path.Combine(directory, prefix + ".source.json")) != receipt.PackageSha256)
+            {
+                throw new DomainException(ErrorCode.SourceChanged);
+            }
+
+            writer.WriteOnce(package.Scenario + ".review-package.json", package);
         }
 
         private ContractAwareScenario Scenario(string scenario) =>

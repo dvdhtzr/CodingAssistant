@@ -1,12 +1,16 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using CodingAssistant.Agents;
+using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Collaboration;
+using CodingAssistant.Application.Execution;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Application.Review;
 using CodingAssistant.CodeAtlas;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Infrastructure.Execution;
 using CodingAssistant.Infrastructure.Persistence;
 using CodingAssistant.Infrastructure.Storage;
 using Microsoft.EntityFrameworkCore;
@@ -92,10 +96,19 @@ public sealed partial class VerificationScopeTests
         Assert.False(Directory.Exists(directory));
         PrivateDataDirectory.Ensure(directory);
         var ledger = new D11ScopedLedger(directory, binding);
+        var mappingControl = Environment.GetEnvironmentVariable("CA_V8_D11_MAPPING_CONTROL") == "1";
         using var local = TestHost.Open(qualificationServices: services =>
         {
             services.AddSingleton<IContractAwareAdmissionGate>(ledger);
             services.AddSingleton<ICorrectiveQualificationAdmissionGate>(ledger);
+            if (mappingControl)
+            {
+                var pins = D11RolePins(binding.Preparation.ModelPins, D7FixtureModel, Field(binding.Preparation.ModelPins, "coderDigest"));
+                services.AddSingleton(provider => new D11PinnedInvoker(provider.GetRequiredService<AgentInvoker>(), pins, ledger.RequireActiveCallAsync));
+                services.AddSingleton<IAgentInvoker>(provider => provider.GetRequiredService<D11PinnedInvoker>());
+                services.AddSingleton<IReceiptBoundAgentInvoker>(provider => provider.GetRequiredService<D11PinnedInvoker>());
+                services.AddSingleton<IBehavioralDriverEvidenceSource>(new MappingDriverFixture());
+            }
         });
         var workflow = new VerificationScopeTests(local);
         var positive = binding.Preparation.Scenarios[0];
@@ -121,6 +134,11 @@ public sealed partial class VerificationScopeTests
         var root = await GenerateAsync(first.Project, first.Plan, ledger.Reserve(positive.Scenario, positive.RequestId, first.Plan),
             control == "corrected");
         var finalRun = root;
+        if (mappingControl)
+        {
+            Assert.NotNull(await Record.ExceptionAsync(() => CaptureD11CandidateAsync(local.Services, binding, positive, first.Project, root, Token)));
+        }
+
         Assert.Throws<InvalidOperationException>(() => ledger.Reserve(negative.Scenario, negative.RequestId, second.Plan));
         if (control == "corrected")
         {
@@ -183,6 +201,21 @@ public sealed partial class VerificationScopeTests
             Assert.False(StaticWebVerificationScope.Preview(source).ExecutionEnabled);
         }
 
+        if (mappingControl)
+        {
+            var package = await CaptureD11CandidateAsync(local.Services, binding, positive, first.Project, finalRun, Token);
+            Assert.Equal(root, package.RootRunId);
+            Assert.Equal(finalRun, package.FinalRunId);
+            Assert.Equal(control == "corrected" ? 2 : 1, package.Revisions.Count);
+            Assert.Equal(control == "corrected" ? 3 : 2, package.Revisions.Sum(item => item.Receipts.Count));
+            if (control == "corrected")
+            {
+                Assert.NotNull(await Record.ExceptionAsync(() => CaptureD11CandidateAsync(local.Services, binding, positive, first.Project, root, Token)));
+            }
+
+            ledger.RecordReviewPackage(package);
+        }
+
         var diagnosticPath = Path.Combine(directory, "positive." + finalRun + ".diagnostic.json");
         var diagnostic = await ReadBoundedJsonAsync(diagnosticPath, Token);
         Assert.Equal("NO_KNOWN_SOURCE_CONTRACT_VIOLATIONS", Field(diagnostic, "disposition"));
@@ -222,6 +255,15 @@ public sealed partial class VerificationScopeTests
                     Assert.True(source.SourceDiagnosticCurrent);
                     Assert.False(StaticWebVerificationScope.Preview(source).ExecutionEnabled);
                     Assert.False(await db.Jobs.AnyAsync(row => row.ProjectId == second.Project && row.Kind == RepairCycleHandler.JobKind, Token));
+                }
+
+                if (mappingControl)
+                {
+                    var package = await CaptureD11CandidateAsync(local.Services, binding, negative, second.Project, negativeRun, Token);
+                    Assert.Equal(negativeRun, package.RootRunId);
+                    Assert.Single(package.Revisions);
+                    Assert.Equal(new[] { "history:2", "history:3" }, package.DeliberateFailureCriteria);
+                    ledger.RecordReviewPackage(package);
                 }
 
                 Assert.True(File.Exists(Path.Combine(directory, "negative-history-persistence.complete.json")));
