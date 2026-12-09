@@ -163,9 +163,10 @@ public sealed partial class VerificationScopeTests
         {
             cancellationToken.ThrowIfCancellationRequested();
             Assert.Equal(HttpMethod.Get, request.Method);
-            Assert.Equal("127.0.0.1", request.RequestUri!.Host);
-            Assert.Equal(11434, request.RequestUri.Port);
-            var path = request.RequestUri.AbsolutePath;
+            var uri = request.RequestUri ?? throw new InvalidOperationException("Missing metadata URI.");
+            Assert.Equal("127.0.0.1", uri.Host);
+            Assert.Equal(11434, uri.Port);
+            var path = uri.AbsolutePath;
             Paths.Add(path);
             var json = path switch
             {
