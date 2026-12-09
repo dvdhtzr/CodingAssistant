@@ -200,10 +200,8 @@ public sealed partial class EngineeringRunState
             throw new DomainException(ErrorCode.StaticValidationFailed);
         }
 
-        if (TaskSourceContract.Rejection(Planning.RequireCurrentApprovedPlan().Outline, workItemId,
-            Planning.Architecture.StaticWeb, before, safe) is not null ||
-            EngineeringSourceQuality.InitialRejection(Planning.RequireCurrentApprovedPlan().Outline, workItemId,
-                Planning.Architecture.StaticWeb, before, safe) is not null)
+        if (EngineeringSourceQuality.InitialRejection(Planning.RequireCurrentApprovedPlan().Outline, workItemId,
+            Planning.Architecture.StaticWeb, before, safe) is not null)
         {
             throw new DomainException(ErrorCode.StaticValidationFailed);
         }
