@@ -201,21 +201,21 @@ public sealed partial class VerificationScopeTests
             writer.WriteOnce(grant.Scenario + ".dispatch", new D7JobSlot(Digest, grant.Digest(), grant.ProjectId, state.Run.Id, jobId.Value));
         }
 
-        private async Task<(BoundedGenerationAdmission Grant, string Root)> RequirePositiveRootAsync(AppDbContext db,
-            EngineeringRunState state, CancellationToken cancellation, bool allowCompleted = false)
+        private async Task<(BoundedGenerationAdmission Grant, string Root)> RequireRootAsync(AppDbContext db,
+            EngineeringRunState state, string scenario, CancellationToken cancellation)
         {
             var (grant, root) = await EfCorrectiveQualificationEvidence.RequireInitialAsync(db, state.Run.ProjectId, state, cancellation);
             RequireSlot(state, grant);
-            if (grant.Scenario != "positive" || (!allowCompleted && completion is not null))
+            if (grant.Scenario != scenario)
             {
                 throw new DomainException(ErrorCode.DelegationNotAuthorized);
             }
 
             var original = await db.EngineeringRuns.AsNoTracking().SingleAsync(row => row.Id == root &&
                 row.ProjectId == state.Run.ProjectId, cancellation);
-            if (CanonicalJson.Hash(Read("positive.host-admission")) !=
+            if (CanonicalJson.Hash(Read(scenario + ".host-admission")) !=
                 CanonicalJson.Hash(new D7HostSlot(Digest, grant.Digest(), grant.ProjectId, root)) ||
-                CanonicalJson.Hash(Read("positive.dispatch")) !=
+                CanonicalJson.Hash(Read(scenario + ".dispatch")) !=
                 CanonicalJson.Hash(new D7JobSlot(Digest, grant.Digest(), grant.ProjectId, root, original.JobId!.Value.Value)))
             {
                 throw new DomainException(ErrorCode.InvalidState);
@@ -235,6 +235,17 @@ public sealed partial class VerificationScopeTests
             }
 
             return (grant, root);
+        }
+
+        private Task<(BoundedGenerationAdmission Grant, string Root)> RequirePositiveRootAsync(AppDbContext db,
+            EngineeringRunState state, CancellationToken cancellation, bool allowCompleted = false)
+        {
+            if (!allowCompleted && completion is not null)
+            {
+                throw new DomainException(ErrorCode.DelegationNotAuthorized);
+            }
+
+            return RequireRootAsync(db, state, "positive", cancellation);
         }
 
         private D11RepairSlot RepairSlot(LineageRepairAuthorization authority, RepairCycleBinding repair, JobId job)
@@ -326,10 +337,7 @@ public sealed partial class VerificationScopeTests
             }
         }
 
-        // Only the frozen diagnostic runner may produce a completion in the actual adapter.
-        // No negative reservation is possible from a successful generation or fabricated completion file alone.
-        internal async Task CompletePositiveAsync(AppDbContext db, ProjectId project, string runId,
-            ActualCandidateReviewPackage original, CancellationToken cancellation)
+        private NativeEvaluationBinderPins RequireDiagnosticPins(ActualCandidateReviewPackage original)
         {
             RequireClaim();
             var pins = original.BinderPins;
@@ -345,21 +353,29 @@ public sealed partial class VerificationScopeTests
                 throw new DomainException(ErrorCode.SourceChanged);
             }
 
-            var source = await EfEngineeringVerificationReader.ReadAsync(db, project, runId, cancellation);
-            var (grant, _) = await RequirePositiveRootAsync(db, source.State, cancellation);
-            var scope = StaticWebVerificationScope.Preview(source);
-            if (completion is not null || scope.Status != "SCOPE_CANDIDATE" || scope.ExecutionEnabled ||
-                !source.LatestSource || !Sha256Hex.IsValid(scope.SourceFingerprint) || !Sha256Hex.IsValid(scope.LineageSha256))
-            {
-                throw new DomainException(ErrorCode.InvalidState);
-            }
-
-            await RequireRepairFilesAsync(db, project, cancellation);
             EvaluationBinderPins.RequireFile(pins.NodeExecutable, pins.NodeSha256);
             EvaluationBinderPins.RequireFile(Path.Combine(pins.RepositoryRoot, BoundedDiagnosticScript), binding.Preparation.DiagnosticSha256);
             EvaluationBinderPins.RequireFile(Path.Combine(pins.RepositoryRoot, BoundedPreflightScript), binding.Preparation.PreflightSha256);
             EvaluationBinderPins.RequireFile(Path.Combine(pins.RepositoryRoot, BoundedFrozenBuild), pins.ModulePins[BoundedFrozenBuild]);
-            var prefix = "positive." + HexId.Require(runId);
+            return pins;
+        }
+
+        // The same independently pinned source-only diagnostic is required on both exact final
+        // candidates. A rejected root package stays on disk; a later child uses its own identity.
+        private async Task<BoundedSourceDiagnosticReceipt> DiagnoseAsync(AppDbContext db, ProjectId project,
+            VerificationSource source, BoundedGenerationAdmission grant, ActualCandidateReviewPackage original,
+            CancellationToken cancellation)
+        {
+            var pins = RequireDiagnosticPins(original);
+            var scope = StaticWebVerificationScope.Preview(source);
+            if (scope.Status != "SCOPE_CANDIDATE" || scope.ExecutionEnabled || !source.LatestSource ||
+                !Sha256Hex.IsValid(scope.SourceFingerprint) || !Sha256Hex.IsValid(scope.LineageSha256))
+            {
+                throw new DomainException(ErrorCode.InvalidState);
+            }
+
+            var runId = source.State.Run.Id;
+            var prefix = grant.Scenario + "." + HexId.Require(runId);
             writer.WriteOnce(prefix + ".source.json", new
             {
                 Scope = scope,
@@ -369,9 +385,7 @@ public sealed partial class VerificationScopeTests
             var packageHash = BoundedHash(path);
             var (result, exit) = await RunBoundedDiagnosticAsync(pins, "diagnose", path, scope.SourceFingerprint!, cancellation);
             writer.WriteOnce(prefix + ".diagnostic.json", result);
-            EvaluationBinderPins.RequireFile(pins.NodeExecutable, pins.NodeSha256);
-            EvaluationBinderPins.RequireFile(Path.Combine(pins.RepositoryRoot, BoundedDiagnosticScript), binding.Preparation.DiagnosticSha256);
-            EvaluationBinderPins.RequireFile(Path.Combine(pins.RepositoryRoot, BoundedPreflightScript), binding.Preparation.PreflightSha256);
+            _ = RequireDiagnosticPins(original);
             if (BoundedHash(path) != packageHash)
             {
                 throw new DomainException(ErrorCode.SourceChanged);
@@ -383,7 +397,19 @@ public sealed partial class VerificationScopeTests
                 binding.Preparation.DiagnosticSha256, packageHash, CanonicalJson.Hash(result).Value, Field(result, "disposition"));
             await EfBoundedSourceDiagnosticEvidence.RecordAsync(db, project, receipt, cancellation);
             writer.WriteOnce(prefix + ".diagnostic-receipt.json", receipt);
-            completion = new(project.Value, runId, receipt.Digest(), packageHash,
+            return receipt;
+        }
+
+        // No negative reservation is possible from a successful generation or fabricated completion file alone.
+        internal async Task CompletePositiveAsync(AppDbContext db, ProjectId project, string runId,
+            ActualCandidateReviewPackage original, CancellationToken cancellation)
+        {
+            var source = await EfEngineeringVerificationReader.ReadAsync(db, project, runId, cancellation);
+            var (grant, _) = await RequirePositiveRootAsync(db, source.State, cancellation);
+            await RequireRepairFilesAsync(db, project, cancellation);
+            var receipt = await DiagnoseAsync(db, project, source, grant, original, cancellation);
+            var prefix = "positive." + HexId.Require(runId);
+            completion = new(project.Value, runId, receipt.Digest(), receipt.PackageSha256,
                 BoundedHash(Path.Combine(directory, prefix + ".diagnostic.json")));
             try
             {
@@ -395,6 +421,35 @@ public sealed partial class VerificationScopeTests
                 completion = null;
                 throw;
             }
+        }
+
+        internal async Task CompleteNegativeAsync(AppDbContext db, ProjectId project, string runId,
+            ActualCandidateReviewPackage original, CancellationToken cancellation)
+        {
+            await RequirePositiveAsync(db, cancellation);
+            var source = await EfEngineeringVerificationReader.ReadAsync(db, project, runId, cancellation);
+            var (grant, root) = await RequireRootAsync(db, source.State, "negative-history-persistence", cancellation);
+            if (root != runId || project.Value == completion!.ProjectId ||
+                await db.Jobs.AnyAsync(row => row.ProjectId == project && row.Kind == RepairCycleHandler.JobKind, cancellation))
+            {
+                throw new DomainException(ErrorCode.DelegationNotAuthorized);
+            }
+
+            var receipt = await DiagnoseAsync(db, project, source, grant, original, cancellation);
+            var reread = await EfEngineeringVerificationReader.ReadAsync(db, project, runId, cancellation);
+            if (!reread.SourceDiagnosticCurrent || !receipt.Matches(project, reread))
+            {
+                throw new DomainException(ErrorCode.EvaluationContractNotCurrent);
+            }
+
+            await RequirePositiveAsync(db, cancellation);
+            writer.WriteOnce("negative-history-persistence.complete.json", new
+            {
+                ProjectId = project.Value,
+                RunId = runId,
+                ReceiptSha256 = receipt.Digest(),
+                receipt.PackageSha256,
+            });
         }
 
         private void RequireCompletionFiles()
