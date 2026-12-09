@@ -360,10 +360,14 @@ public sealed partial class VerificationScopeTests
         }
     }
 
-    private static async Task<(ProjectId Project, ImplementationPlan Plan)> CreateActualCandidatePlanAsync(
-        IServiceProvider services, string scenario, string model, CancellationToken cancellation, IReadOnlyList<string>? priorHints = null,
-        string? boundedRequestId = null)
+    private static (string Specification, string Control, ImplementationOutline Outline) ActualCandidatePlanningInputs(
+        string scenario, IReadOnlyList<string>? priorHints, bool bounded, bool contractAware = false)
     {
+        if (contractAware && (!bounded || priorHints is { Count: > 0 }))
+        {
+            throw new InvalidOperationException("D6 requires fresh bounded planning without historical correction hints.");
+        }
+
         var negative = scenario switch
         {
             "positive" => false,
@@ -373,7 +377,8 @@ public sealed partial class VerificationScopeTests
         var control = negative
             ? "This is a deliberately nonconforming qualification control: implement arithmetic and in-session history normally, but intentionally keep history in memory only, with no persistence across reload or restart. The unmodified acceptance criteria remain the independent oracle; do not claim that those two criteria pass."
             : "Implement all arithmetic and history requirements including persistence across page reload and a new browser process using browser localStorage.";
-        var specification = (boundedRequestId is null ? ReplacementSpecificationPrefix : BoundedSpecificationPrefix) +
+        var specification = (contractAware ? BoundedSourceDiagnostic.PreparationSpecificationPrefix :
+            bounded ? BoundedSpecificationPrefix : ReplacementSpecificationPrefix) +
             "Build a small offline calculator in TWO separate complete files: index.html and app.js (optional styles.css). In index.html use a classic external script tag with src=\"app.js\" and defer; no text inside the script tag. No HTML onclick or other on* attributes, style attributes, self-closing tags, unquoted attributes, inline JavaScript, external resources, requests, dependencies, eval, Function, dynamic code execution, service workers or tests embedded in the application. Use linked CSS or a style element without imports, URLs or escapes. Use only allowed simple HTML elements, quoted attributes and balanced explicit tags. " +
             "Use exactly one output element with id display, initially 0. Use native button elements with exact accessible names 2, 3, Add, Equals, Clear, Back recall, History; provide the other digit and arithmetic controls as needed. " +
             "Keyboard handles digits, decimal point, +, -, *, /, Enter and Backspace without requiring focus on a specific input. Round decimal results sensibly, display Cannot divide by zero exactly, and Clear returns to 0 without deleting history. " +
@@ -382,6 +387,31 @@ public sealed partial class VerificationScopeTests
                 ? " Prior independently rejected source-only generation had these build-contract diagnostics: " + string.Join(", ", priorHints) + ". Correct them in this fresh run."
                 : "") + "\n\nIndependent acceptance criteria:\n" +
             string.Join("\n", QualifiedCalculatorOutline.Tasks.SelectMany(t => t.AcceptanceCriteria).Select(c => "- " + c));
+        var outline = QualifiedCalculatorOutline with
+        {
+            TestStrategy = !bounded ? QualifiedCalculatorOutline.TestStrategy :
+                [.. QualifiedCalculatorOutline.TestStrategy, StaticWebTaskAssetContract.PlanMarker, BoundedSourceDiagnostic.Marker],
+            Tasks = QualifiedCalculatorOutline.Tasks.Select(t => t with
+            {
+                Description = t.Description + " " + control + (t.Id == "arithmetic"
+                    ? " REQUIRED: return both complete index.html and app.js in the files array. Link app.js in index.html; no inline script, style attribute or inline event handler. Implement arithmetic without eval or Function. Mouse Equals and keyboard Enter must invoke the same calculation logic. Use output id display."
+                    : " Extend the existing linked app.js and index.html only as needed. Preserve all arithmetic and keyboard behavior. Keep the separate classic JavaScript asset linked. Implement the history container and recall buttons, including clear/back recall and the specified persistence policy. Do not collapse files into a single HTML file or use eval or inline handlers."),
+            }).ToArray(),
+        };
+        if (contractAware)
+        {
+            outline = ContractAwareOutline(outline);
+        }
+
+        return (specification, control, ImplementationOutline.Validate(outline));
+    }
+
+    private static async Task<(ProjectId Project, ImplementationPlan Plan)> CreateActualCandidatePlanAsync(
+        IServiceProvider services, string scenario, string model, CancellationToken cancellation, IReadOnlyList<string>? priorHints = null,
+        string? boundedRequestId = null, bool contractAware = false)
+    {
+        var (specification, control, outline) = ActualCandidatePlanningInputs(scenario, priorHints,
+            boundedRequestId is not null, contractAware);
         var project = await services.GetRequiredService<ProjectService>().CreateAsync(new CreateProjectRequest(
             boundedRequestId ?? HexId.New(), "V8 qualification — " + scenario, "Produce source only for independent Calculation Journal qualification. " + control), cancellation);
         var now = DateTimeOffset.UtcNow;
@@ -393,17 +423,6 @@ public sealed partial class VerificationScopeTests
         interview.Approve(spec.Version, spec.Sha256, now);
         var planning = new PlanningState(project.Id, interview.ApprovedSpecification, [], []);
         PlanningScenario.Approved(planning, now);
-        var outline = QualifiedCalculatorOutline with
-        {
-            TestStrategy = boundedRequestId is null ? QualifiedCalculatorOutline.TestStrategy :
-                [.. QualifiedCalculatorOutline.TestStrategy, StaticWebTaskAssetContract.PlanMarker, BoundedSourceDiagnostic.Marker],
-            Tasks = QualifiedCalculatorOutline.Tasks.Select(t => t with
-            {
-                Description = t.Description + " " + control + (t.Id == "arithmetic"
-                    ? " REQUIRED: return both complete index.html and app.js in the files array. Link app.js in index.html; no inline script, style attribute or inline event handler. Implement arithmetic without eval or Function. Mouse Equals and keyboard Enter must invoke the same calculation logic. Use output id display."
-                    : " Extend the existing linked app.js and index.html only as needed. Preserve all arithmetic and keyboard behavior. Keep the separate classic JavaScript asset linked. Implement the history container and recall buttons, including clear/back recall and the specified persistence policy. Do not collapse files into a single HTML file or use eval or inline handlers."),
-            }).ToArray(),
-        };
         var plan = planning.ProposePlan(0, spec.Version, spec.Sha256, planning.Architecture.Sha256, model, outline, now);
         planning.ApprovePlan(plan.Revision, plan.PlanSha256, "APPROVE " + plan.PlanSha256, now);
         await using var db = await services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(cancellation);
