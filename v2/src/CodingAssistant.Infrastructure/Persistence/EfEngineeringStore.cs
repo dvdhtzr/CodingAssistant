@@ -14,7 +14,8 @@ namespace CodingAssistant.Infrastructure.Persistence;
 /// comes from the Planning module's own query on the same transaction, so every source save is checked against
 /// the approvals in force when it commits.
 /// </summary>
-internal sealed class EfEngineeringStore(IDbContextFactory<AppDbContext> contexts) : IEngineeringStore, IQualifiedEngineerCommit
+internal sealed class EfEngineeringStore(IDbContextFactory<AppDbContext> contexts,
+    IContractAwareAdmissionGate? contractAwareGate = null) : IEngineeringStore, IQualifiedEngineerCommit
 {
     public async Task<EngineeringRunState> LoadAsync(ProjectId projectId, string runId, CancellationToken cancellation)
     {
@@ -41,10 +42,14 @@ internal sealed class EfEngineeringStore(IDbContextFactory<AppDbContext> context
             .OrderByDescending(r => r.CreatedUtc).ThenByDescending(r => r.Id).Select(r => r.Id).FirstOrDefaultAsync(cancellation);
         var state = await admit(new EngineeringAdmission(await EfPlanningStore.LoadAsync(context, projectId, cancellation), latest,
             runId => LoadAsync(context, projectId, runId, cancellation)));
-        // D6 preparation is not a generation authorization. A later independently reviewed
-        // commissioning adapter must replace this refusal with an exact, durable admission path.
-        if (state.Planning.Specification?.Content.StartsWith(BoundedSourceDiagnostic.PreparationSpecificationPrefix, StringComparison.Ordinal) == true ||
-            state.Planning.LatestPlan?.Outline.TestStrategy.Contains(BoundedSourceDiagnostic.PreparationMarker, StringComparer.Ordinal) == true)
+        // Preparation markers alone are never authority. Both markers and a separately
+        // installed owner-local gate are required for this narrowly scoped admission.
+        var contractAwareSpecification = state.Planning.Specification?.Content.StartsWith(
+            BoundedSourceDiagnostic.PreparationSpecificationPrefix, StringComparison.Ordinal) == true;
+        var contractAwarePlan = state.Planning.LatestPlan?.Outline.TestStrategy.Contains(
+            BoundedSourceDiagnostic.PreparationMarker, StringComparer.Ordinal) == true;
+        if ((contractAwareSpecification || contractAwarePlan) &&
+            (!contractAwareSpecification || !contractAwarePlan || contractAwareGate is null || boundedAdmission is null))
         {
             throw new DomainException(ErrorCode.InvalidState);
         }
@@ -66,6 +71,13 @@ internal sealed class EfEngineeringStore(IDbContextFactory<AppDbContext> context
                 await context.ActivityEvents.AnyAsync(row => row.ProjectId == projectId && row.Kind == "BoundedGenerationAdmitted", cancellation))
             {
                 throw new DomainException(ErrorCode.InvalidState);
+            }
+
+            if (contractAwareSpecification)
+            {
+                // Called inside the admission transaction, before any run or activity write.
+                // A failed or torn external claim/slot must never become a retry.
+                await contractAwareGate!.RequireAndConsumeAsync(context, state, grant, cancellation);
             }
 
             context.ActivityEvents.Add(ActivityEvent.Create(projectId, "BoundedGenerationAdmitted", DateTimeOffset.UtcNow,
