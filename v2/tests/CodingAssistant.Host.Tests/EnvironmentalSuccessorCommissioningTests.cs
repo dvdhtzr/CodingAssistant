@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using CodingAssistant.Application.Inference;
 using CodingAssistant.CodeAtlas;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Primitives;
@@ -27,7 +28,7 @@ public sealed partial class VerificationScopeTests
         var hash = new string('d', 64);
         return new D9SuccessorBinding(D9Version, new string('e', 40), prior, hash, hash, hash, hash,
             new D9ZeroEvidence(prior.Preparation.Scenarios.Select(item => item.RequestId).ToArray(), 0, 0, 0, 0, 0),
-            D8ServerVersion, D9ServerVersion, D9ModelPins(prior.Preparation.ModelPins));
+            D8ServerVersion, D9ServerVersion, 1, D9ModelPins(prior.Preparation.ModelPins));
     }
 
     private static JsonElement D9Element(D9SuccessorBinding binding) =>
@@ -52,6 +53,7 @@ public sealed partial class VerificationScopeTests
         Assert.Equal(2, effective.MaximumActualGenerations);
         Assert.Equal(3, effective.MaximumModelAttemptsPerTask);
         Assert.Equal(0, effective.MaximumRepairAdmissions);
+        Assert.Equal(1, successor.MaximumSuccessorAttempts);
         Assert.NotEqual(successor.Prior.Digest(), successor.Digest());
         Assert.NotEqual(successor.Prior.Confirmation(), successor.Confirmation());
         Assert.Equal(D9LedgerPath(Path.Combine("root", "old")), D9LedgerPath(Path.Combine("root", "another")));
@@ -81,6 +83,7 @@ public sealed partial class VerificationScopeTests
             Assert.Throws<InvalidOperationException>(() => ledger.Claim(D7Element(effective), effective.Digest(), effective.Confirmation()));
             foreach (var changed in new[]
             {
+                successor with { MaximumSuccessorAttempts = 2 },
                 successor with { PreviousServerVersion = D9ServerVersion },
                 successor with { SuccessorServerVersion = "0.40.22" },
                 successor with { FailedReportSha256 = new string('a', 64) },
