@@ -46,6 +46,18 @@ public sealed partial class VerificationScopeTests
     private static void ClaimD7Fixture(D7CommissionLedger ledger, D7CommissionBinding binding) =>
         ledger.Claim(D7Element(binding), binding.Digest(), binding.Confirmation());
 
+    private static Task ClaimCommissioningFixtureAsync(D7CommissionLedger ledger, D7CommissionBinding binding,
+        D9SuccessorBinding? successor)
+    {
+        if (successor is not null)
+        {
+            return ClaimD9FixtureAsync(ledger, successor);
+        }
+
+        ClaimD7Fixture(ledger, binding);
+        return Task.CompletedTask;
+    }
+
     [Fact]
     public void Contract_aware_commissioning_claim_refuses_stale_tampered_torn_and_replayed_authority()
     {
@@ -98,12 +110,15 @@ public sealed partial class VerificationScopeTests
         }
     }
 
-    [Fact]
-    public async Task Contract_aware_commissioning_host_requires_exact_live_plan_reservation_and_single_admission()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Contract_aware_commissioning_host_requires_exact_live_plan_reservation_and_single_admission(bool useSuccessor)
     {
-        var binding = D7FixtureBinding();
+        var successor = useSuccessor ? D9FixtureBinding() : null;
+        var binding = successor?.Effective() ?? D7FixtureBinding();
         var directory = Path.Combine(Path.GetTempPath(), "ca-d7-" + HexId.New());
-        var ledger = new D7CommissionLedger(directory, binding);
+        var ledger = new D7CommissionLedger(directory, binding, successor);
         try
         {
             using var local = TestHost.Open(qualificationServices: services => services.AddSingleton<IContractAwareAdmissionGate>(ledger));
@@ -117,17 +132,22 @@ public sealed partial class VerificationScopeTests
             var store = local.Services.GetRequiredService<IEngineeringStore>();
             Task<EngineeringRunState> Admit(EngineeringAdmission admission) =>
                 Task.FromResult(EngineeringRunState.Admit(admission.Planning, D7FixtureModel, DateTimeOffset.UtcNow));
-            var fabricated = new BoundedGenerationAdmission(binding.Digest(), ContractAwareDraftId, positive.Scenario,
+            var fabricated = new BoundedGenerationAdmission(ledger.AuthorityDigest, ContractAwareDraftId, positive.Scenario,
                 positive.RequestId, first.Project.Value, first.Plan.PlanSha256, D7FixtureModel);
             await Assert.ThrowsAsync<DomainException>(() => store.AdmitAsync(first.Project, Admit, Token));
             Assert.NotNull(await Record.ExceptionAsync(() => store.AdmitAsync(first.Project, Admit, Token, fabricated)));
-            ClaimD7Fixture(ledger, binding);
+            await ClaimCommissioningFixtureAsync(ledger, binding, successor);
             Assert.NotNull(await Record.ExceptionAsync(() => store.AdmitAsync(first.Project, Admit, Token, fabricated)));
             Assert.Throws<InvalidOperationException>(() => ledger.Reserve(negative.Scenario, negative.RequestId, second.Plan));
             Assert.Throws<InvalidOperationException>(() => ledger.Reserve(positive.Scenario, HexId.New(), first.Plan));
             Assert.Throws<InvalidOperationException>(() => ledger.Reserve(positive.Scenario, positive.RequestId, second.Plan));
             var grant = ledger.Reserve(positive.Scenario, positive.RequestId, first.Plan);
             Assert.Equal(fabricated, grant);
+            if (successor is not null)
+            {
+                Assert.NotNull(await Record.ExceptionAsync(() => store.AdmitAsync(first.Project, Admit, Token,
+                    grant with { CommissionBindingSha256 = successor.Prior.Digest() })));
+            }
             Assert.Throws<IOException>(() => ledger.Reserve(positive.Scenario, positive.RequestId, first.Plan));
             foreach (var wrong in new[]
             {
@@ -179,18 +199,21 @@ public sealed partial class VerificationScopeTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Contract_aware_commissioning_exhaustion_and_interruption_are_terminal(bool interrupt)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Contract_aware_commissioning_exhaustion_and_interruption_are_terminal(bool interrupt, bool useSuccessor)
     {
-        var binding = D7FixtureBinding();
+        var successor = useSuccessor ? D9FixtureBinding() : null;
+        var binding = successor?.Effective() ?? D7FixtureBinding();
         var directory = Path.Combine(Path.GetTempPath(), "ca-d7-" + HexId.New());
-        var ledger = new D7CommissionLedger(directory, binding);
+        var ledger = new D7CommissionLedger(directory, binding, successor);
         try
         {
             using var local = TestHost.Open(qualificationServices: services => services.AddSingleton<IContractAwareAdmissionGate>(ledger));
             ledger.AttachServices(local.Services);
-            ClaimD7Fixture(ledger, binding);
+            await ClaimCommissioningFixtureAsync(ledger, binding, successor);
             var positive = binding.Preparation.Scenarios[0];
             var negative = binding.Preparation.Scenarios[1];
             var first = await CreateActualCandidatePlanAsync(local.Services, positive.Scenario, D7FixtureModel, Token,
@@ -231,7 +254,8 @@ public sealed partial class VerificationScopeTests
             await service.RecoverAsync(Token);
             Assert.Equal(interrupt ? 1 : 3, local.Chat.EngineerCalls);
             Assert.Throws<InvalidOperationException>(() => ledger.Reserve(negative.Scenario, negative.RequestId, second.Plan));
-            Assert.Throws<IOException>(() => ClaimD7Fixture(new D7CommissionLedger(directory, binding), binding));
+            await Assert.ThrowsAsync<IOException>(() => ClaimCommissioningFixtureAsync(
+                new D7CommissionLedger(directory, binding, successor), binding, successor));
             await Assert.ThrowsAsync<DomainException>(() => service.StartAsync(first.Project,
                 new StartEngineeringRunRequest(first.Plan.Revision, first.Plan.PlanSha256, started.Run.Id), Token, grant));
             await using var db = await local.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token);
@@ -309,7 +333,7 @@ public sealed partial class VerificationScopeTests
         ledger.WriteOnce(scenario.Scenario + ".diagnostic.json", diagnostic);
         var receipt = new BoundedSourceDiagnosticReceipt(BoundedSourceDiagnostic.Version, project.Value, runId,
             scope.SourceFingerprint!, scope.LineageSha256!, scope.PlanSha256, scope.SpecificationSha256, scope.ArchitectureSha256,
-            BoundedSourceDiagnostic.CriteriaSha256(source), binding.Digest(), binding.Preparation.DiagnosticSha256,
+            BoundedSourceDiagnostic.CriteriaSha256(source), ledger.AuthorityDigest, binding.Preparation.DiagnosticSha256,
             packageHash, CanonicalJson.Hash(diagnostic).Value, "NO_KNOWN_SOURCE_CONTRACT_VIOLATIONS");
         await EfBoundedSourceDiagnosticEvidence.RecordAsync(db, project, receipt, token);
         ledger.WriteOnce(scenario.Scenario + ".diagnostic-receipt.json", receipt);
@@ -343,17 +367,24 @@ public sealed partial class VerificationScopeTests
     }
 
     [Theory]
-    [InlineData("valid")]
-    [InlineData("diagnostic")]
-    [InlineData("provenance")]
-    [InlineData("mapping")]
-    [InlineData("files-after-completion")]
-    [InlineData("database-after-completion")]
-    public async Task Contract_aware_commissioning_positive_gate_requires_diagnostic_provenance_and_mapping(string control)
+    [InlineData("valid", false)]
+    [InlineData("valid", true)]
+    [InlineData("diagnostic", false)]
+    [InlineData("diagnostic", true)]
+    [InlineData("provenance", false)]
+    [InlineData("provenance", true)]
+    [InlineData("mapping", false)]
+    [InlineData("mapping", true)]
+    [InlineData("files-after-completion", false)]
+    [InlineData("files-after-completion", true)]
+    [InlineData("database-after-completion", false)]
+    [InlineData("database-after-completion", true)]
+    public async Task Contract_aware_commissioning_positive_gate_requires_diagnostic_provenance_and_mapping(string control, bool useSuccessor)
     {
-        var binding = D7FixtureBinding();
+        var successor = useSuccessor ? D9FixtureBinding() : null;
+        var binding = successor?.Effective() ?? D7FixtureBinding();
         var directory = Path.Combine(Path.GetTempPath(), "ca-d7-" + HexId.New());
-        var ledger = new D7CommissionLedger(directory, binding);
+        var ledger = new D7CommissionLedger(directory, binding, successor);
         try
         {
             using var local = TestHost.Open(qualificationServices: services =>
@@ -362,7 +393,7 @@ public sealed partial class VerificationScopeTests
                 services.AddSingleton<IBehavioralDriverEvidenceSource>(new MappingDriverFixture());
             });
             ledger.AttachServices(local.Services);
-            ClaimD7Fixture(ledger, binding);
+            await ClaimCommissioningFixtureAsync(ledger, binding, successor);
             var positive = binding.Preparation.Scenarios[0];
             var negative = binding.Preparation.Scenarios[1];
             var first = await CreateActualCandidatePlanAsync(local.Services, positive.Scenario, D7FixtureModel, Token,
