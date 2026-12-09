@@ -1,9 +1,11 @@
 using System.Text.Json;
 using CodingAssistant.Agents;
 using CodingAssistant.Application.Agents;
+using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Execution;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
+using CodingAssistant.CodeAtlas;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Inference;
@@ -82,6 +84,11 @@ public sealed partial class VerificationScopeTests
 
         Assert.Equal(names.Order(StringComparer.Ordinal), Directory.EnumerateFileSystemEntries(directory)
             .Select(file => Path.GetFileName(file)!).Order(StringComparer.Ordinal));
+        foreach (var name in names)
+        {
+            PrivateDataDirectory.ValidateFile(Path.Combine(directory, name));
+        }
+
         return CanonicalJson.Hash(names.Order(StringComparer.Ordinal).Select(name => new
         {
             Name = name,
@@ -105,6 +112,9 @@ public sealed partial class VerificationScopeTests
         Assert.Equal(D11Draft, binding.Scoped.Preparation.DraftId);
         Assert.Equal(1, binding.Scoped.Preparation.MaximumInitialGenerationsPerScenario);
         Assert.Equal(0, binding.Scoped.Preparation.MaximumNegativeCorrectiveAdmissions);
+        var reconstructed = await ReadD11ScopedBindingAsync(D11AcceptedCommission,
+            D11Required("CA_V8_D11_PREPARATION_EVIDENCE"), D11Required("CA_V8_REPO"), token, requireUnconsumed: false);
+        Assert.Equal(binding.Scoped.Digest(), reconstructed.Digest());
 
         var validatedPreview = await Read("validated-preview.json");
         var previewPath = Path.GetFullPath(D11Required("CA_V8_D11_RETAINED_PREVIEW_VALIDATION"));
@@ -328,6 +338,10 @@ public sealed partial class VerificationScopeTests
             Assert.Equal(input.LedgerSha256, D11CoverageLedgerSnapshot(D11LiveLedgerPath()));
             Assert.Equal(input.CommissionValidationSha256, BoundedHash(D11Required("CA_V8_D11_RETAINED_COMMISSION_VALIDATION")));
             Assert.Equal(input.PreviewValidationSha256, BoundedHash(D11Required("CA_V8_D11_RETAINED_PREVIEW_VALIDATION")));
+            var commission = await ReadValidationAsync(D11Required("CA_V8_D11_RETAINED_COMMISSION_VALIDATION"), cancellation);
+            var preview = await ReadValidationAsync(D11Required("CA_V8_D11_RETAINED_PREVIEW_VALIDATION"), cancellation);
+            Assert.Equal(input.CommissionReportSha256, BoundedHash(Field(commission, "privateReview")));
+            Assert.Equal(input.PreviewReportSha256, BoundedHash(Field(preview, "privateReview")));
             await RequireCommissioningModelsAsync(input.Binding.Scoped.Preparation.ModelPins, defaults, catalog, cancellation);
             Assert.Equal(input.Binding.ServerVersion, await catalog.ReadAsync(cancellation));
             Assert.Equal(qa.Digest, await catalog.DigestAsync(qa.Model, cancellation));
@@ -346,6 +360,7 @@ public sealed partial class VerificationScopeTests
         var hostDirectory = D11LiveLedgerPath() + "-host";
         var storage = new SqliteDatabase(hostDirectory);
         var results = new List<object>();
+        var approvedCount = 0;
         var actualQaRequested = false;
         var stage = "Readback";
         var passed = false;
@@ -371,7 +386,7 @@ public sealed partial class VerificationScopeTests
             {
                 services.AddSingleton(defaults);
                 services.AddSingleton<IModelCatalog>(catalog);
-                services.AddSingleton<IChatClientFactory, QualificationNoInferenceFactory>();
+                services.AddSingleton<IChatClientFactory>(_ => new QualificationNoInferenceFactory());
             }))
             {
                 await RequireD11RetainedCandidatesAsync(inspection.Services, input, token);
@@ -415,6 +430,7 @@ public sealed partial class VerificationScopeTests
             Assert.True(acceptedReport.GetProperty("passed").GetBoolean());
             Assert.False(acceptedReport.GetProperty("actualQaRequested").GetBoolean());
             var active = (D11CandidatePackage?)null;
+            IDbContextFactory<AppDbContext>? activeContexts = null;
             void Register(IServiceCollection services)
             {
                 services.AddSingleton(defaults);
@@ -427,7 +443,16 @@ public sealed partial class VerificationScopeTests
                         var candidate = active;
                         if (candidate is null || call.ProjectId.Value != candidate.ProjectId ||
                             call.SourceSha256 != candidate.Scope.SourceFingerprint || call.Policy != BehavioralReviewHandler.Policy ||
-                            call.RequireCurrentAsync is not null || !call.ReferenceId.StartsWith("behavioral-review:", StringComparison.Ordinal))
+                            activeContexts is null || !call.ReferenceId.StartsWith("behavioral-review:", StringComparison.Ordinal))
+                        {
+                            throw new DomainException(ErrorCode.InvalidState);
+                        }
+
+                        await using var db = await activeContexts.CreateDbContextAsync(cancellation);
+                        var admitted = await db.Jobs.AsNoTracking().SingleAsync(row => row.ProjectId == call.ProjectId &&
+                            row.Kind == BehavioralAdvisoryHandler.JobKind, cancellation);
+                        if (admitted.BindingSha256 is null || !candidate.Mapping.Criteria.Any(criterion =>
+                            call.ReferenceId == BehavioralReviewHandler.Reference(admitted.Id, admitted.BindingSha256, criterion.CriterionId)))
                         {
                             throw new DomainException(ErrorCode.InvalidState);
                         }
@@ -452,6 +477,7 @@ public sealed partial class VerificationScopeTests
             var mappings = services.GetRequiredService<IBehavioralMappingStore>();
             var advisory = services.GetRequiredService<BehavioralAdvisoryService>();
             var contexts = services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+            activeContexts = contexts;
             foreach (var package in input.Packages)
             {
                 var project = ProjectId.Parse(package.ProjectId);
@@ -462,6 +488,7 @@ public sealed partial class VerificationScopeTests
                 Assert.True(approved.MappingApproved);
                 Assert.Equal(package.Mapping.ApprovalSha256, approved.Id);
                 writer.WriteOnce(package.Scenario + ".mapping.json", approved);
+                approvedCount++;
                 stage = package.Scenario + ":IndependentQA";
                 active = package;
                 actualQaRequested = true;
@@ -517,7 +544,8 @@ public sealed partial class VerificationScopeTests
                 commissionSha256 = D11ConsumedCommission,
                 input.LedgerSha256,
                 actualQaRequested,
-                mappingApproved = phase == "Review" && passed,
+                mappingApproved = approvedCount == 2,
+                mappingApprovalCount = approvedCount,
                 sourceRegenerated = false,
                 generatedSourceExecuted = false,
                 executionEnabled = false,
