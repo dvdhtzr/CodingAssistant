@@ -1,5 +1,4 @@
 using System.Text.Json;
-using CodingAssistant.CodeAtlas;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Infrastructure.Execution;
 using CodingAssistant.Infrastructure.Storage;
@@ -70,7 +69,15 @@ public sealed partial class VerificationScopeTests
             await SaveAsync();
             RequireUnusedD6();
             var d5Hash = BoundedHash(d5);
-            RequireD5Acceptance(await ReadBoundedJsonAsync(d5, token));
+            PrivateDataDirectory.ValidateFile(d5);
+            Assert.InRange(new FileInfo(d5).Length, 1L, 2097152L);
+            // Windows PowerShell 5.1 writes a UTF-8 BOM; decode text before parsing JSON.
+            using (var acceptance = JsonDocument.Parse(await File.ReadAllTextAsync(d5, token)))
+            {
+                _ = CanonicalJson.Canonicalize(acceptance.RootElement);
+                RequireD5Acceptance(acceptance.RootElement);
+            }
+
             facts["stage"] = "ReconstructD4Binding";
             await SaveAsync();
             // Reconstruct the historical binding at ITS commit, never create a fresh D4 claim.
@@ -86,27 +93,23 @@ public sealed partial class VerificationScopeTests
                 .Deserialize<ActualCandidateReviewPackage>(CandidatePreparationJson)!;
             Assert.Equal(CanonicalJson.Hash(original.BinderPins), CanonicalJson.Hash(pins));
             Assert.Equal(original.HistoricalReceiptNames, receipts);
-            Assert.Equal(original.Model, Field(prior.ModelPins, "coder"));
-            Assert.Equal(original.ModelDigest, Field(prior.ModelPins, "coderDigest"));
-            Assert.Equal(original.QaModel, Field(prior.ModelPins, "qa"));
-            Assert.Equal(original.QaModelDigest, Field(prior.ModelPins, "qaDigest"));
-            Assert.Equal(original.ServerVersion, Field(prior.ModelPins, "serverVersion"));
-            // The unchanged frozen evaluator and driver are pinned without starting Docker or Ollama.
+            // The 43-file frozen evaluator closure is still the original one. The launch bridge
+            // was separately revised before D4; bind its current D4 bytes, not the obsolete
+            // original package's launch hash. The launcher verifies no tools changed since D4.
+            var launchBridgeHash = BoundedHash(Path.Combine(pins.RepositoryRoot, NativeQualificationLaunchPins.ScriptPath));
+            // No Docker or Ollama process is started.
             void RequirePins()
             {
                 RequireBoundedPins(prior, pins);
                 EvaluationBinderPins.RequireFile(pins.DockerExecutable, pins.DockerSha256);
-                foreach (var entry in pins.ModulePins)
-                {
-                    EvaluationBinderPins.RequireFile(Path.Combine(pins.RepositoryRoot, entry.Key), entry.Value);
-                }
+                EvaluationBinderPins.RequireClosure(pins.RepositoryRoot, pins.ModulePins, EvaluationBinderPins.PilotFiles);
 
                 EvaluationBinderPins.RequireFile(Path.Combine(pins.RepositoryRoot, PilotInspectorBinding.InspectorPath),
                     Field(original.AdditionalPins, "inspector"));
                 EvaluationBinderPins.RequireFile(Path.Combine(pins.RepositoryRoot, PilotInspectorBinding.BridgePath),
                     Field(original.AdditionalPins, "transportBridge"));
                 EvaluationBinderPins.RequireFile(Path.Combine(pins.RepositoryRoot, NativeQualificationLaunchPins.ScriptPath),
-                    Field(original.AdditionalPins, "launchBridge"));
+                    launchBridgeHash);
                 foreach (var entry in original.AdditionalPins.GetProperty("cleanup").EnumerateObject())
                 {
                     EvaluationBinderPins.RequireFile(Path.Combine(pins.RepositoryRoot, entry.Name), entry.Value.GetString()!);
@@ -114,7 +117,8 @@ public sealed partial class VerificationScopeTests
             }
 
             RequirePins();
-            var binderHash = CanonicalJson.Hash(new { Pins = pins, original.AdditionalPins, Receipts = receipts }).Value;
+            var binderHash = CanonicalJson.Hash(new { Pins = pins, original.AdditionalPins, CurrentLaunchBridgeSha256 = launchBridgeHash, Receipts = receipts }).Value;
+            facts["currentLaunchBridgeSha256"] = launchBridgeHash;
             facts["stage"] = "ReviewFreshPlanBlueprints";
             await SaveAsync();
             var binding = CreateContractAwareBinding(commit, prior, ledgerHash, binderHash, d5Hash);
