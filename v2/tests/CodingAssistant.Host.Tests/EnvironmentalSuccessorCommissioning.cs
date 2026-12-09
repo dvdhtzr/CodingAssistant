@@ -1,4 +1,5 @@
 using System.Text.Json;
+using CodingAssistant.Application.Inference;
 using CodingAssistant.CodeAtlas;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Primitives;
@@ -24,7 +25,7 @@ public sealed partial class VerificationScopeTests
     private sealed record D9SuccessorBinding(string Version, string Commit, D7CommissionBinding Prior,
         string PriorLedgerSha256, string FailedReportSha256, string D7ValidationSha256, string D7PreviewSha256,
         D9ZeroEvidence ZeroEvidence, string PreviousServerVersion, string SuccessorServerVersion,
-        JsonElement EffectiveModelPins)
+        int MaximumSuccessorAttempts, JsonElement EffectiveModelPins)
     {
         public string Digest() => CanonicalJson.Hash(this).Value;
 
@@ -59,6 +60,7 @@ public sealed partial class VerificationScopeTests
     private static void RequireD9Binding(D9SuccessorBinding successor, D7CommissionBinding effective)
     {
         Assert.Equal(D9Version, successor.Version);
+        Assert.Equal(1, successor.MaximumSuccessorAttempts);
         Assert.Matches("^[a-f0-9]{40}$", successor.Commit);
         Assert.Equal(D8Commit, successor.Prior.Commit);
         Assert.Equal(D7Version, successor.Prior.Version);
@@ -101,7 +103,7 @@ public sealed partial class VerificationScopeTests
         Assert.True(Directory.Exists(directory), "Consumed D8 ledger must already exist.");
         PrivateDataDirectory.Ensure(directory);
         var names = new[] { "commission.claim", "validated-preview.json" };
-        Assert.Equal(names, Directory.EnumerateFileSystemEntries(directory).Select(Path.GetFileName)
+        Assert.Equal(names, Directory.EnumerateFileSystemEntries(directory).Select(file => Path.GetFileName(file)!)
             .Order(StringComparer.Ordinal));
         string Digest() => CanonicalJson.Hash(names.Select(name => new
         {
@@ -115,7 +117,7 @@ public sealed partial class VerificationScopeTests
         var validated = await ReadBoundedJsonAsync(Path.Combine(directory, names[1]), token);
         Assert.Equal(validationHash, Field(validated, "validationSha256"));
         Assert.Equal(previewHash, Field(validated, "previewSha256"));
-        Assert.Equal(names, Directory.EnumerateFileSystemEntries(directory).Select(Path.GetFileName)
+        Assert.Equal(names, Directory.EnumerateFileSystemEntries(directory).Select(file => Path.GetFileName(file)!)
             .Order(StringComparer.Ordinal));
         Assert.Equal(hash, Digest());
         return hash;
@@ -215,7 +217,7 @@ public sealed partial class VerificationScopeTests
         Assert.Equal(previewHash, BoundedHash(previewPath));
         Assert.Equal(failureHash, BoundedHash(failurePath));
         var binding = new D9SuccessorBinding(D9Version, commit, prior, ledgerHash, failureHash, validationHash,
-            previewHash, zero, D8ServerVersion, D9ServerVersion, D9ModelPins(prior.Preparation.ModelPins));
+            previewHash, zero, D8ServerVersion, D9ServerVersion, 1, D9ModelPins(prior.Preparation.ModelPins));
         RequireD9Binding(binding, binding.Effective());
         return binding;
     }
