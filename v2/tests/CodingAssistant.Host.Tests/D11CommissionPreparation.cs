@@ -1,4 +1,8 @@
+using System.Net.Http.Json;
 using System.Text.Json;
+using CodingAssistant.Application.Collaboration;
+using CodingAssistant.Application.Jobs;
+using CodingAssistant.Application.Review;
 using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Execution;
@@ -7,6 +11,7 @@ using CodingAssistant.Domain;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Inference;
+using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -307,5 +312,105 @@ public sealed partial class VerificationScopeTests
             scenario.DeliberateFailureCriteria, project.Value, first.Root, runId, first.Scope,
             first.Archive.ArchiveSha256, first.Archive.BindingSha256, first.Receipt.Digest(),
             first.Revisions, first.Files, request, mapping);
+    }
+
+    // The same orchestration can be called with scripted or receipt-bound local agents. It
+    // never manufactures findings or classifications and cannot approve outside the exact
+    // diagnostic-derived paths and the already consumed commission's two-child envelope.
+    // An actual commissioning entrypoint must explicitly authorize this derivation policy.
+    private async Task<string> D11ConvergePositiveAsync(D11ScopedLedger ledger, ProjectId project,
+        string root, CancellationToken cancellation)
+    {
+        var services = host.Services;
+        var contexts = services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        string[] paths;
+        await using (var db = await contexts.CreateDbContextAsync(cancellation))
+        {
+            paths = await ledger.RequireCorrectivePathsAsync(db, project, root, cancellation);
+        }
+
+        using var client = host.CreateAuthenticatedClient();
+        var session = await StartCollaborationAsync(client, project, root, repair: true);
+        var jobs = services.GetRequiredService<JobRunner>();
+        using var admitted = await client.PostAsJsonAsync(LeadUrl(project), await LeadRequestAsync(project, root), cancellation);
+        admitted.EnsureSuccessStatusCode();
+        var lead = (await admitted.Content.ReadFromJsonAsync<LeadReviewView>(cancellationToken: cancellation))!;
+        Assert.Equal(JobState.Succeeded, (await jobs.WaitAsync(JobId.Parse(lead.Id), cancellation)).State);
+        var proposal = await ProposeRepairAsync(project, client, new CreateRepairProposalRequest(null, lead.Id));
+        var findings = proposal.Snapshot.Findings;
+        if (findings.Count == 0 || !findings.Select(item => item.Reference.Path).Distinct(StringComparer.Ordinal)
+                .Order(StringComparer.Ordinal).SequenceEqual(paths, StringComparer.Ordinal))
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+
+        foreach (var finding in findings)
+        {
+            var triage = await PostTriageAsync(client, TriageUrl(project, session), new StartDelegatedTriageRequest(
+                HexId.New(), session.Revision, session.BindingSha256, proposal.Id, proposal.ProposalSha256,
+                proposal.TriageSha256, proposal.Revision, finding.Reference.Path, finding.Reference.FindingIndex));
+            Assert.Equal(JobState.Succeeded, (await jobs.WaitAsync(JobId.Parse(triage.Id), cancellation)).State);
+            proposal = (await client.GetFromJsonAsync<RepairProposalView>(
+                ProposalUrl(project) + "/" + proposal.Id + "/triage", cancellation))!;
+        }
+
+        if (proposal.Decisions.Count != findings.Count || proposal.Decisions.Any(item =>
+            item.Classification != "ImplementationDefect" || item.Delegated is null) ||
+            !proposal.CandidatePaths.Order(StringComparer.Ordinal).SequenceEqual(paths, StringComparer.Ordinal))
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+
+        // No additional concerns or scope expansion can be authorized by this envelope.
+        var request = new LineageRepairRequest(HexId.New(), proposal.Id, proposal.ProposalSha256,
+            proposal.TriageSha256, proposal.Revision, paths, 2);
+        var lineages = services.GetRequiredService<ILineageRepairStore>();
+        var preview = await lineages.PreviewAsync(project, session.Id, request, cancellation);
+        Assert.Equal(preview.Approval.Digest(), preview.ApprovalSha256);
+        var authority = await lineages.ApproveAsync(project, session.Id, request with
+        {
+            ApprovalSha256 = preview.ApprovalSha256,
+            Confirmation = "AUTHORIZE LINEAGE REPAIR " + preview.ApprovalSha256,
+        }, cancellation);
+        Assert.True(authority.CanAdmitFirstRepair);
+        Assert.Empty(authority.Admissions);
+        long assignment;
+        await using (var db = await contexts.CreateDbContextAsync(cancellation))
+        {
+            var source = await EfEngineeringVerificationReader.ReadAsync(db, project, root, cancellation);
+            var task = source.State.Sources.Single(file => file.Path == paths[0]).LastWorkItemId;
+            assignment = (await db.EngineeringMessages.SingleAsync(item => item.ProjectId == project &&
+                item.RunId == root && item.Kind == EngineeringMessageKind.TaskAssignment && item.WorkItemId == task, cancellation)).Sequence;
+        }
+
+        var decision = await PostDecisionAsync(client, DecisionUrl(project, session),
+            new StartCollaborationDecisionRequest(HexId.New(), session.Revision, session.BindingSha256, assignment));
+        Assert.Equal(JobState.Succeeded, (await jobs.WaitAsync(JobId.Parse(decision.Id), cancellation)).State);
+        var cycle = await AdmitLineageAsync(client, LineageUrl(project, session), new DelegatedRepairRequest(
+            request.AuthorizationId, authority.ApprovalSha256, decision.Id, proposal.Id, proposal.ProposalSha256,
+            proposal.TriageSha256, proposal.Revision, paths, true));
+        Assert.Equal(JobState.Succeeded, (await jobs.WaitAsync(JobId.Parse(cycle.Id), cancellation)).State);
+
+        // Existing lineage controller alone may admit the exact second child. A failed or
+        // declined continuation, revoked authority, exhausted budget, or ambiguous state is
+        // terminal; the caller must not regenerate, reopen the grant or admit the negative.
+        while (true)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var view = await lineages.GetAsync(project, request.AuthorizationId!, cancellation);
+            if (!view.Current || view.Refusal is not null || view.RevokedUtc is not null ||
+                view.Convergence?.State == "Escalated" || view.Continuation?.State == "Escalated" ||
+                view.Admissions.Count > 2)
+            {
+                throw new DomainException(ErrorCode.DelegationNotAuthorized);
+            }
+
+            if (view.Convergence?.State == "StaticConcernsAddressed" && view.Admissions.Count is 1 or 2)
+            {
+                return view.Admissions[^1].ChildRunId;
+            }
+
+            await Task.Delay(100, cancellation);
+        }
     }
 }

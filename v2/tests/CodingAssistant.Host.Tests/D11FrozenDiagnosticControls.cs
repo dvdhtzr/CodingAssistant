@@ -95,8 +95,8 @@ public sealed partial class VerificationScopeTests
         var directory = Path.Combine(Path.GetFullPath(Required("CA_V8_D11_CONTROL_DIRECTORY")), control);
         Assert.False(Directory.Exists(directory));
         PrivateDataDirectory.Ensure(directory);
-        var ledger = new D11ScopedLedger(directory, binding);
         var mappingControl = Environment.GetEnvironmentVariable("CA_V8_D11_MAPPING_CONTROL") == "1";
+        var ledger = new D11ScopedLedger(directory, binding, requireReviewPackage: mappingControl);
         using var local = TestHost.Open(qualificationServices: services =>
         {
             services.AddSingleton<IContractAwareAdmissionGate>(ledger);
@@ -160,7 +160,6 @@ public sealed partial class VerificationScopeTests
             local.Chat.LeadFileReplies["app.js"] = local.Chat.LeadReply;
             var finding = RepairLeadFinding.Replace("<h1>Notes</h1>", ">1</output>", StringComparison.Ordinal)
                 .Replace("notes entry page", "calculator initial display", StringComparison.Ordinal);
-            var (session, authority, request) = await workflow.PrepareLineageRepairAsync(first.Project, root, client, 2, finding);
             var source = await workflow.ReadSourceAsync(first.Project, root);
             var html = source.State.Sources.Single(file => file.Path == "index.html");
             local.Chat.EngineerReply = JsonSerializer.Serialize(new
@@ -180,15 +179,33 @@ public sealed partial class VerificationScopeTests
             local.Chat.LineageRecheckReply = """
                 {"verdict":"Addressed","rationale":"The exact cited initial display literal is now zero; the required native output remains."}
                 """;
-            var cycle = await AdmitLineageAsync(client, LineageUrl(first.Project, session), request);
-            Assert.Equal(JobState.Succeeded, (await jobs.WaitAsync(JobId.Parse(cycle.Id), Token)).State);
-            var lineages = local.Services.GetRequiredService<ILineageRepairStore>();
-            var final = await AwaitLineageStateAsync(lineages, first.Project, request.GrantId!,
-                view => view.Convergence?.State == "StaticConcernsAddressed");
-            Assert.Equal(authority.ApprovalSha256, final.ApprovalSha256);
-            finalRun = Assert.Single(final.Admissions).ChildRunId;
+            if (mappingControl)
+            {
+                local.Chat.LeadFileReplies["index.html"] = finding;
+                local.Chat.TriageReply = """
+                    {"classification":"ImplementationDefect","rationale":"The native output literal is not zero.","rootCauseHypothesis":"Incorrect initial display markup."}
+                    """;
+                local.Chat.DecisionReply = """
+                    {"toAgent":"SoftwareEngineer","kind":"RepairRequested","summary":"Correct the exact classified initial display defect."}
+                    """;
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+                timeout.CancelAfter(TimeSpan.FromMinutes(3));
+                finalRun = await workflow.D11ConvergePositiveAsync(ledger, first.Project, root, timeout.Token);
+            }
+            else
+            {
+                var (session, authority, request) = await workflow.PrepareLineageRepairAsync(first.Project, root, client, 2, finding);
+                var cycle = await AdmitLineageAsync(client, LineageUrl(first.Project, session), request);
+                Assert.Equal(JobState.Succeeded, (await jobs.WaitAsync(JobId.Parse(cycle.Id), Token)).State);
+                var lineages = local.Services.GetRequiredService<ILineageRepairStore>();
+                var final = await AwaitLineageStateAsync(lineages, first.Project, request.GrantId!,
+                    view => view.Convergence?.State == "StaticConcernsAddressed");
+                Assert.Equal(authority.ApprovalSha256, final.ApprovalSha256);
+                finalRun = Assert.Single(final.Admissions).ChildRunId;
+                Assert.Equal(cycle.RunId, finalRun);
+            }
+
             Assert.NotEqual(root, finalRun);
-            Assert.Equal(cycle.RunId, finalRun);
             Assert.Equal(rejectedHash, BoundedHash(rejectedPath));
             Assert.Throws<InvalidOperationException>(() => ledger.Reserve(negative.Scenario, negative.RequestId, second.Plan));
         }

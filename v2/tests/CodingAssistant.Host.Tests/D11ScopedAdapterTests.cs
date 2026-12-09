@@ -45,11 +45,13 @@ public sealed partial class VerificationScopeTests
 
     // No owner-facing Commission entrypoint in this slice. The disposable test host is the only
     // registration; the production host and historical ledgers cannot supply these capabilities.
-    private sealed class D11ScopedLedger(string directory, D11ScopedBinding binding) : ICorrectiveQualificationAdmissionGate
+    private sealed class D11ScopedLedger(string directory, D11ScopedBinding binding, bool requireReviewPackage = false) : ICorrectiveQualificationAdmissionGate
     {
         private readonly BoundedCommissionLedger writer = new(directory);
         private string? claimHash;
         private D11PositiveCompletion? completion;
+        private string? positiveReviewHash;
+        private readonly Dictionary<string, string> diagnosticHashes = new(StringComparer.Ordinal);
 
         private string Digest => binding.Digest();
 
@@ -144,6 +146,52 @@ public sealed partial class VerificationScopeTests
             throw new DomainException(ErrorCode.InvalidState);
         }
 
+        internal async Task<string[]> RequireCorrectivePathsAsync(AppDbContext db, ProjectId project, string runId,
+            CancellationToken cancellation)
+        {
+            var source = await EfEngineeringVerificationReader.ReadAsync(db, project, runId, cancellation);
+            var (grant, root) = await RequirePositiveRootAsync(db, source.State, cancellation);
+            var scope = StaticWebVerificationScope.Preview(source);
+            if (root != runId || source.SourceDiagnosticCurrent || !source.LatestSource || scope.Status != "SCOPE_CANDIDATE")
+            {
+                throw new DomainException(ErrorCode.InvalidState);
+            }
+
+            var prefix = "positive." + HexId.Require(runId);
+            var package = Read(prefix + ".source.json");
+            var diagnostic = Read(prefix + ".diagnostic.json");
+            if (!diagnosticHashes.TryGetValue(runId, out var observed) ||
+                observed != BoundedHash(Path.Combine(directory, prefix + ".diagnostic.json")) ||
+                grant.Scenario != "positive" || Field(diagnostic, "version") != BoundedSourceDiagnostic.Version ||
+                Field(diagnostic, "disposition") != "SOURCE_CONTRACT_VIOLATIONS" ||
+                Field(diagnostic, "sourceSha256") != scope.SourceFingerprint ||
+                Field(diagnostic, "packageSha256") != BoundedHash(Path.Combine(directory, prefix + ".source.json")) ||
+                CanonicalJson.Hash(package.GetProperty("scope")) != CanonicalJson.Hash(scope) ||
+                CanonicalJson.Hash(package.GetProperty("sourceFiles")) !=
+                CanonicalJson.Hash(source.State.Sources.OrderBy(file => file.Path, StringComparer.Ordinal).ToArray()))
+            {
+                throw new DomainException(ErrorCode.SourceChanged);
+            }
+
+            var findings = diagnostic.GetProperty("findings").EnumerateArray().ToArray();
+            if (findings.Length == 0 || findings.Any(item => Field(item, "severity") != "violation" ||
+                !binding.Preparation.ProposedPaths.Contains(Field(item, "file"), StringComparer.Ordinal)))
+            {
+                throw new DomainException(ErrorCode.DelegationNotAuthorized);
+            }
+
+            return findings.Select(item => Field(item, "file")).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        }
+
+        private void RequirePositiveReview()
+        {
+            if (requireReviewPackage && (positiveReviewHash is null ||
+                BoundedHash(Path.Combine(directory, "positive.review-package.json")) != positiveReviewHash))
+            {
+                throw new InvalidOperationException("D11 exact positive review package is required.");
+            }
+        }
+
         internal void RecordReviewPackage(D11CandidatePackage package)
         {
             RequireClaim();
@@ -162,7 +210,17 @@ public sealed partial class VerificationScopeTests
                 throw new DomainException(ErrorCode.SourceChanged);
             }
 
-            writer.WriteOnce(package.Scenario + ".review-package.json", package);
+            if (CanonicalJson.Hash(Read(prefix + ".diagnostic.json")).Value != receipt.ResultSha256)
+            {
+                throw new DomainException(ErrorCode.SourceChanged);
+            }
+
+            var name = package.Scenario + ".review-package.json";
+            writer.WriteOnce(name, package);
+            if (package.Scenario == "positive")
+            {
+                positiveReviewHash = BoundedHash(Path.Combine(directory, name));
+            }
         }
 
         private ContractAwareScenario Scenario(string scenario) =>
@@ -193,6 +251,7 @@ public sealed partial class VerificationScopeTests
             if (scenario != "positive")
             {
                 RequireCompletionFiles();
+                RequirePositiveReview();
                 if (completion!.ProjectId == grant.ProjectId)
                 {
                     throw new InvalidOperationException("Distinct D11 projects required.");
@@ -227,6 +286,7 @@ public sealed partial class VerificationScopeTests
 
             if (grant.Scenario != "positive")
             {
+                RequirePositiveReview();
                 await RequirePositiveAsync(context, cancellation);
             }
 
@@ -247,6 +307,7 @@ public sealed partial class VerificationScopeTests
 
             if (grant.Scenario != "positive")
             {
+                RequirePositiveReview();
                 await RequirePositiveAsync(context, cancellation);
             }
 
@@ -438,6 +499,7 @@ public sealed partial class VerificationScopeTests
             var packageHash = BoundedHash(path);
             var (result, exit) = await RunBoundedDiagnosticAsync(pins, "diagnose", path, scope.SourceFingerprint!, cancellation);
             writer.WriteOnce(prefix + ".diagnostic.json", result);
+            diagnosticHashes.Add(runId, BoundedHash(Path.Combine(directory, prefix + ".diagnostic.json")));
             _ = RequireDiagnosticPins(original);
             if (BoundedHash(path) != packageHash)
             {
@@ -479,6 +541,7 @@ public sealed partial class VerificationScopeTests
         internal async Task CompleteNegativeAsync(AppDbContext db, ProjectId project, string runId,
             ActualCandidateReviewPackage original, CancellationToken cancellation)
         {
+            RequirePositiveReview();
             await RequirePositiveAsync(db, cancellation);
             var source = await EfEngineeringVerificationReader.ReadAsync(db, project, runId, cancellation);
             var (grant, root) = await RequireRootAsync(db, source.State, "negative-history-persistence", cancellation);
