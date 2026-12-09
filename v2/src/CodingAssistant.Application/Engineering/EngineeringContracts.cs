@@ -69,6 +69,11 @@ public interface IEngineeringStore
     Task<EngineeringRunState> AdmitAsync(ProjectId projectId, Func<EngineeringAdmission, Task<EngineeringRunState>> admit,
         CancellationToken cancellation, BoundedGenerationAdmission? boundedAdmission = null);
 
+    // Preparation-only profiles fail closed unless the owner-local durable gate validates
+    // the exact admitted job before the worker requests any inference.
+    Task<bool> AdmitContractAwareJobAsync(ProjectId projectId, JobId jobId, EngineeringRunJob payload,
+        CancellationToken cancellation) => Task.FromResult(false);
+
     /// <summary>
     /// Loads the run, applies <paramref name="change"/>, and saves it with its activity and, when returned, one
     /// atlas ledger entry. The change receives the next ledger sequence.
