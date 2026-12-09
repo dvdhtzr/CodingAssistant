@@ -19,6 +19,7 @@ public sealed partial class EngineeringRunState
         "FILE_EXTRA_FIELDS", "FILE_PATH", "FILE_PURPOSE", "FILE_CONTENT", "VERIFICATION_NOTES", "SOURCE_SYNTAX",
         "SOURCE_CONTRACT", "JSON_SYNTAX", "STATIC_WEB_PATH", "STATIC_WEB_ENTRY", "OUTPUT_TRUNCATED",
         "MODEL_THINKING_ONLY", "EMPTY_OR_INVALID_RESPONSE", StaticWebTaskAssetContract.RejectionCategory, CompleteSourceGuard.RejectionCategory, "REPAIR_SCOPE",
+        TaskSourceContract.RejectionCategory,
     };
 
     private readonly List<EngineeringRunTask> _tasks;
@@ -195,6 +196,12 @@ public sealed partial class EngineeringRunState
         var before = Sources;
         if (Planning.Architecture.StaticWeb && StaticWebTaskAssetContract.Enabled(Planning.RequireCurrentApprovedPlan().Outline) &&
             (!StaticWebTaskAssetContract.Accepts(before, safe) || !CompleteSourceGuard.Accepts(safe)))
+        {
+            throw new DomainException(ErrorCode.StaticValidationFailed);
+        }
+
+        if (TaskSourceContract.Rejection(Planning.RequireCurrentApprovedPlan().Outline, workItemId,
+            Planning.Architecture.StaticWeb, before, safe) is not null)
         {
             throw new DomainException(ErrorCode.StaticValidationFailed);
         }
