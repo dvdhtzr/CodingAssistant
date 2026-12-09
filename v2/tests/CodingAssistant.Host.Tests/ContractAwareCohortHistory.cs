@@ -39,6 +39,43 @@ public sealed partial class VerificationScopeTests
         Assert.All(stages, stage => Assert.Equal(0, stage.GetProperty("exitCode").GetInt32()));
     }
 
+    [Theory]
+    [InlineData("valid")]
+    [InlineData("commit")]
+    [InlineData("marker")]
+    [InlineData("inference")]
+    [InlineData("stage")]
+    [InlineData("exit")]
+    public void Contract_aware_preparation_requires_complete_model_free_D5_evidence(string control)
+    {
+        var stages = new[] { "format", "build", "task-contract-domain", "task-contract-agents", "task-contract-host",
+            "backend", "ef", "frontend-install", "frontend-unit", "frontend-build", "frontend-browser" };
+        var evidence = JsonSerializer.SerializeToElement(new
+        {
+            commit = control == "commit" ? D4FailedCommit : D5ValidatedCommit,
+            status = "Passed",
+            marker = control == "marker" ? "WRONG" : "V8_TASK_SOURCE_CONTRACT_PASS",
+            mode = "ModelFree",
+            actualInferenceRequested = control == "inference",
+            cohortCommissioned = false,
+            generatedSourceExecuted = false,
+            executionEnabled = false,
+            schemaChange = false,
+            runtimeQualified = false,
+            productAccepted = false,
+            stages = stages.Where(stage => control != "stage" || stage != "ef")
+                .Select(stage => new { name = stage, exitCode = control == "exit" && stage == "build" ? 1 : 0 }).ToArray(),
+        });
+        if (control == "valid")
+        {
+            RequireD5Acceptance(evidence);
+        }
+        else
+        {
+            Assert.NotNull(Record.Exception(() => RequireD5Acceptance(evidence)));
+        }
+    }
+
     private static async Task<string> ReadFailedBoundedLedgerAsync(string directory, BoundedCommissionBinding prior,
         NativeEvaluationBinderPins pins, CancellationToken token)
     {
