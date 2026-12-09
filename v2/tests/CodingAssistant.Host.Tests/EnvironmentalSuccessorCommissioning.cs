@@ -3,6 +3,7 @@ using CodingAssistant.CodeAtlas;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Infrastructure.Execution;
+using CodingAssistant.Infrastructure.Ollama;
 using CodingAssistant.Infrastructure.Persistence;
 using CodingAssistant.Infrastructure.Storage;
 using Microsoft.Data.Sqlite;
@@ -75,12 +76,29 @@ public sealed partial class VerificationScopeTests
         RequireD9Zero(successor.Prior, successor.ZeroEvidence);
     }
 
+    private static async Task RequireCommissioningModelsAsync(JsonElement pins, ModelDefaults defaults,
+        OllamaModelCatalog catalog, CancellationToken token)
+    {
+        // Metadata-only GETs against the fixed loopback catalog. No chat client,
+        // generation endpoint, model load, job dispatch or host mutation.
+        var server = Field(pins, "serverVersion");
+        Assert.Equal(server, await catalog.ReadAsync(token));
+        Assert.Equal(Field(pins, "coder"), defaults.Coder);
+        Assert.Equal(Field(pins, "qa"), defaults.Qa);
+        Assert.Equal(Field(pins, "reviewer"), defaults.Reviewer);
+        Assert.Equal(Field(pins, "coderDigest"), await catalog.DigestAsync(defaults.Coder, token));
+        Assert.Equal(Field(pins, "qaDigest"), await catalog.DigestAsync(defaults.Qa, token));
+        Assert.Equal(Field(pins, "reviewerDigest"), await catalog.DigestAsync(defaults.Reviewer, token));
+        Assert.Equal(server, await catalog.ReadAsync(token));
+    }
+
     private static string D9LedgerPath(string priorLedgerPath) =>
         Path.Combine(Path.GetDirectoryName(priorLedgerPath)!, ContractAwareDraftId + "-d9-successor");
 
     private static async Task<string> ReadD8LedgerAsync(string directory, D7CommissionBinding prior,
         string validationHash, string previewHash, CancellationToken token)
     {
+        Assert.True(Directory.Exists(directory), "Consumed D8 ledger must already exist.");
         PrivateDataDirectory.Ensure(directory);
         var names = new[] { "commission.claim", "validated-preview.json" };
         Assert.Equal(names, Directory.EnumerateFileSystemEntries(directory).Select(Path.GetFileName)
@@ -148,7 +166,8 @@ public sealed partial class VerificationScopeTests
                 (projects.Any(project => project.Id == row.ProjectId) || (row.PayloadJson != null &&
                 (row.PayloadJson.Contains(digest) || row.PayloadJson.Contains(first) || row.PayloadJson.Contains(second)))), token),
             await db.Jobs.CountAsync(row => projects.Any(project => project.Id == row.ProjectId) ||
-                row.PayloadJson.Contains(digest) || row.PayloadJson.Contains(first) || row.PayloadJson.Contains(second), token),
+                (row.PayloadJson != null && (row.PayloadJson.Contains(digest) || row.PayloadJson.Contains(first) ||
+                row.PayloadJson.Contains(second))), token),
             await db.InferenceLeases.CountAsync(row => projects.Any(project => project.Id == row.ProjectId), token));
         RequireD9Zero(prior, evidence);
         return evidence;
