@@ -97,7 +97,9 @@ public sealed partial class EngineeringRunState
         var before = Sources;
         var beforeSource = SourceFingerprint();
         var safe = ScopedRepair.Validate(before, expectedSourceSha256, authorizedPaths, changes);
-        if (Planning.Architecture.StaticWeb && !CompleteSourceGuard.Accepts(safe))
+        if ((Planning.Architecture.StaticWeb && !CompleteSourceGuard.Accepts(safe)) ||
+            EngineeringSourceQuality.RepairRejection(Planning.RequireCurrentApprovedPlan().Outline,
+                Planning.Architecture.StaticWeb, before, safe) is not null)
         {
             throw new DomainException(ErrorCode.StaticValidationFailed);
         }
