@@ -193,7 +193,7 @@ public sealed partial class VerificationScopeTests
 
     private static async Task<D11CandidatePackage> CaptureD11CandidateAsync(IServiceProvider services,
         D11ScopedBinding binding, ContractAwareScenario scenario, ProjectId project, string runId, CancellationToken token,
-        string? commissionDigest = null, BehavioralDriverBinding? expectedDriver = null)
+        string? commissionDigest = null, BehavioralDriverBinding? expectedDriver = null, bool requireExistingMapping = false)
     {
         var authority = commissionDigest ?? binding.Digest();
         var contexts = services.GetRequiredService<IDbContextFactory<AppDbContext>>();
@@ -283,7 +283,8 @@ public sealed partial class VerificationScopeTests
             revisions.Reverse();
             Assert.Equal(revisions.SelectMany(item => item.Receipts).Count(),
                 revisions.SelectMany(item => item.Receipts).Select(item => item.LeaseId).Distinct(StringComparer.Ordinal).Count());
-            Assert.False(await db.ActivityEvents.AnyAsync(item => item.ProjectId == project && item.Kind == "BehavioralMappingApproved", token));
+            Assert.Equal(requireExistingMapping ? 1 : 0, await db.ActivityEvents.CountAsync(item =>
+                item.ProjectId == project && item.Kind == "BehavioralMappingApproved", token));
             Assert.False(await db.NativePilotAdmissions.AnyAsync(token));
             Assert.False(await db.NativeDispatchObligations.AnyAsync(token));
             var archive = StaticWebSourceArchive.Build(source, scope.ReviewBindingSha256!);
