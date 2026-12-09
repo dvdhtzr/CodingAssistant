@@ -22,6 +22,7 @@ public sealed partial class VerificationScopeTests
     // Independent qualification fixture, not generic engineer policy. The native output is first
     // required by arithmetic:1; the native history container first by history:1. Both controls
     // have these requirements; the negative control differs only in persistence behavior.
+    private const string ContractAwareNegativeTaskControl = "Negative control: normal arithmetic and in-session history; memory only, no persistence across reload or restart. Do not claim persistence passes.";
     private const string DisplayContract = "Task source contract: v1|arithmetic|1|index.html|output|id|display";
     private const string HistoryContract = "Task source contract: v1|history|1|index.html|section|aria-label|Calculation history";
 
@@ -45,7 +46,14 @@ public sealed partial class VerificationScopeTests
         Assert.Equal(prior.Specification, BoundedSpecificationPrefix +
             fresh.Specification[BoundedSourceDiagnostic.PreparationSpecificationPrefix.Length..]);
         Assert.Equal(prior.Control, fresh.Control);
-        Assert.Equal(CanonicalJson.Hash(prior.Outline.Tasks), CanonicalJson.Hash(fresh.Outline.Tasks));
+        var expectedTasks = scenario == "negative-history-persistence"
+            ? prior.Outline.Tasks.Select(task => task with
+            {
+                Description = task.Description.Replace(prior.Control, ContractAwareNegativeTaskControl, StringComparison.Ordinal),
+            }).ToArray()
+            : prior.Outline.Tasks.ToArray();
+        Assert.Equal(CanonicalJson.Hash(expectedTasks), CanonicalJson.Hash(fresh.Outline.Tasks));
+        Assert.All(fresh.Outline.Tasks, task => Assert.InRange(task.Description.Length, 12, 600));
         Assert.Equal(prior.Outline.Summary, fresh.Outline.Summary);
         Assert.Equal(prior.Outline.Risks, fresh.Outline.Risks);
         Assert.Equal(prior.Outline.TestStrategy, fresh.Outline.TestStrategy.Take(prior.Outline.TestStrategy.Count));
@@ -121,6 +129,12 @@ public sealed partial class VerificationScopeTests
         Assert.Empty(positive.DeliberateFailureCriteria);
         Assert.Equal("TestsFailed", negative.ExpectedOutcome);
         Assert.Equal(new[] { "history:2", "history:3" }, negative.DeliberateFailureCriteria);
+        Assert.Contains("intentionally keep history in memory only, with no persistence across reload or restart", negative.Specification);
+        Assert.All(negative.Outline.Tasks, task =>
+        {
+            Assert.Contains(ContractAwareNegativeTaskControl, task.Description);
+            Assert.InRange(task.Description.Length, 12, 600);
+        });
         Assert.Throws<InvalidOperationException>(() => ReviewContractAwareScenario("unknown"));
     }
 
