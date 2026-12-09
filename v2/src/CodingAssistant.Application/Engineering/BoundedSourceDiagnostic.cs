@@ -10,6 +10,8 @@ public static class BoundedSourceDiagnostic
     public const string Marker = "Source prequalification: calculation-journal-source-diagnostic-v1";
     public const string SpecificationPrefix = "# Calculation Journal — static-web qualification\n\nBounded cohort: v8-source-diagnostic-v1\n\n";
     public const string Version = "calculation-journal-source-diagnostic-v1";
+    public static readonly string ContractAwareDraftSha256 = Sha256Hex.Of(
+        "v8-contract-aware-d6-v1:9ee711be1e5880367efde5ff3f258f69770bfadb1e4819e03e2547cbd009f031").Value;
     public const string PreparationMarker = "Qualification preparation: v8-contract-aware-d6-v1; no generation authority";
     public const string PreparationSpecificationPrefix = SpecificationPrefix + "Contract-aware D6 preparation only. No generation authority.\n\n";
 
