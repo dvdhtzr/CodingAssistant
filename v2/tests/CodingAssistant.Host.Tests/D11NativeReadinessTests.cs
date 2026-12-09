@@ -332,6 +332,13 @@ public sealed partial class VerificationScopeTests
             NativeCleanupObservationCoordinator.RequirePrivateJournalRoot();
             var copy = Path.Combine(workspace, "disposable-snapshot");
             var databaseHash = await CopyD11CoverageSnapshotAsync(copy, token);
+            stage = "HistoricalAttemptExclusionReadback";
+            var pilotPins = NativeEvaluationBinderRequest.PrepareInspection(retained.Original.BinderPins)
+                .PreparePilotInspector(inspectorHash, bridgeHash, receipts);
+            var historical = await PilotHistoricalInspector.InspectAsync(pilotPins, token);
+            PilotQualificationEvidence.Validate(historical.Summary);
+            var historicalAttempts = PilotHistoricalAttempts.ReadIds(historical.Summary);
+            var disposableAttempts = new HashSet<string>(StringComparer.Ordinal);
             stage = "DisposableExactNativePlanPreparation";
             using (var snapshot = TestHost.Open(copy, qualificationServices: Register))
             {
@@ -352,6 +359,8 @@ public sealed partial class VerificationScopeTests
                     Assert.Equal(NativeEvaluationReviewState.Reviewed, reviewed.State);
                     var proposal = await session.ProposeAsync(reviewed.Id, HexId.New(), token);
                     var attempt = HexId.New();
+                    Assert.DoesNotContain(attempt, historicalAttempts);
+                    Assert.True(disposableAttempts.Add(attempt));
                     var expected = candidate.Scenario == "positive" ? NativeQualificationExpectedOutcome.ChecksPassedNotVerified :
                         NativeQualificationExpectedOutcome.TestsFailed;
                     Assert.Equal(candidate.ExpectedOutcome, expected.ToString());
@@ -401,7 +410,16 @@ public sealed partial class VerificationScopeTests
                 Assert.Equal(2, await final.NativeEvaluationReviews.CountAsync(token));
                 Assert.Equal(2, await final.NativeExecutionProposals.CountAsync(token));
                 Assert.Equal(2, await final.NativePilotAdmissions.CountAsync(token));
-                Assert.Equal(2, await final.NativePilotAttempts.CountAsync(token));
+                stage = "DisposableAttemptLedgerReadback";
+                var attempts = await final.NativePilotAttempts.AsNoTracking().ToArrayAsync(token);
+                Assert.Equal(2, disposableAttempts.Count);
+                Assert.Equal(historicalAttempts.Order(StringComparer.Ordinal),
+                    attempts.Where(row => row.Historical).Select(row => row.AttemptId).Order(StringComparer.Ordinal));
+                Assert.Equal(disposableAttempts.Order(StringComparer.Ordinal),
+                    attempts.Where(row => !row.Historical).Select(row => row.AttemptId).Order(StringComparer.Ordinal));
+                Assert.Equal(disposableAttempts.Order(StringComparer.Ordinal),
+                    (await final.NativePilotAdmissions.AsNoTracking().Select(row => row.AttemptId).ToArrayAsync(token)).Order(StringComparer.Ordinal));
+                Assert.Equal(historicalAttempts.Count + disposableAttempts.Count, attempts.Length);
                 Assert.False(await final.NativeExecutionProposals.AnyAsync(row => row.State != NativeEvaluationProposalState.Revoked, token));
                 Assert.False(await final.NativePilotAdmissions.AnyAsync(row => row.State != NativePilotAdmissionState.Revoked, token));
                 Assert.False(await final.NativePilotAttempts.AnyAsync(row => row.CleanupPending, token));
