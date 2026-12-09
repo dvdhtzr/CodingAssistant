@@ -190,6 +190,126 @@ public sealed class EngineeringEndpointTests(TestHost host) : IClassFixture<Test
         }
     }
 
+    private const string TaskMarkupFirst = """
+        {"summary":"Creates the notes status output.","files":[{"path":"index.html","purpose":"Browser entry point",
+          "content":"<!doctype html><output id=\"status\">Ready</output>"}],"verificationNotes":[]}
+        """;
+    private const string TaskMarkupRegression = """
+        {"summary":"Adds the saved notes section.","files":[{"path":"index.html","purpose":"Browser entry point",
+          "content":"<!doctype html><section aria-label=\"Saved notes\">private-rejected-canary</section>"}],"verificationNotes":[]}
+        """;
+    private const string TaskMarkupBoth = """
+        {"summary":"Extends the existing notes page.","files":[{"path":"index.html","purpose":"Browser entry point",
+          "content":"<!doctype html><output id=\"status\">Ready</output><section aria-label=\"Saved notes\"></section>"}],"verificationNotes":[]}
+        """;
+
+    private static string TaskMarkupPlan() => ScriptedChat.TwoTaskPlan.Replace("\"Open the page and add a note\"",
+        "\"Task source contract: v1|notes-page|1|index.html|output|id|status\", " +
+        "\"Task source contract: v1|notes-logic|1|index.html|section|aria-label|Saved notes\"", StringComparison.Ordinal);
+
+    [Fact]
+    public async Task Task_source_contract_host_only_persists_corrected_source_and_accepted_provenance()
+    {
+        host.Chat.PlanReply = TaskMarkupPlan();
+        host.Chat.EngineerScript.Enqueue((ScriptedChat.Implementation, null));
+        host.Chat.EngineerScript.Enqueue((TaskMarkupFirst, null));
+        host.Chat.EngineerScript.Enqueue((TaskMarkupRegression, null));
+        host.Chat.EngineerScript.Enqueue((TaskMarkupBoth, null));
+        var callsBefore = host.Chat.EngineerCalls;
+        try
+        {
+            var (client, url, planSha) = await PlannedAsync();
+            var run = await RunToEndAsync(client, url, planSha);
+            Assert.Equal("Generated", run.GetProperty("run").GetProperty("state").GetString());
+            Assert.Equal(callsBefore + 4, host.Chat.EngineerCalls);
+            var runId = run.GetProperty("run").GetProperty("id").GetString()!;
+            var rejects = run.GetProperty("events").EnumerateArray()
+                .Where(item => item.GetProperty("kind").GetString() == "EngineerOutputRejected").ToArray();
+            Assert.Equal(2, rejects.Length);
+            Assert.All(rejects, item => Assert.Contains("TASK_SOURCE_CONTRACT",
+                item.GetProperty("detail").GetString()!, StringComparison.Ordinal));
+            Assert.DoesNotContain("private-rejected-canary", run.GetRawText(), StringComparison.Ordinal);
+            var ledger = await client.GetFromJsonAsync<JsonElement>($"{url}/engineering-runs/{runId}/atlas-events", Token);
+            Assert.Equal(2, ledger.GetProperty("events").GetArrayLength());
+            await using var db = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token);
+            Assert.Equal(2, await db.EngineeringSourceProvenance.CountAsync(item => item.RunId == runId, Token));
+        }
+        finally
+        {
+            host.Chat.EngineerScript.Clear();
+            host.Chat.PlanReply = ScriptedChat.Plan;
+        }
+    }
+
+    [Fact]
+    public async Task Task_source_contract_host_exhaustion_preserves_completed_source_and_does_not_replay()
+    {
+        host.Chat.PlanReply = TaskMarkupPlan();
+        host.Chat.EngineerScript.Enqueue((TaskMarkupFirst, null));
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            host.Chat.EngineerScript.Enqueue((TaskMarkupRegression, null));
+        }
+
+        var callsBefore = host.Chat.EngineerCalls;
+        try
+        {
+            var (client, url, planSha) = await PlannedAsync();
+            var run = await RunToEndAsync(client, url, planSha);
+            var id = run.GetProperty("run").GetProperty("id").GetString()!;
+            Assert.Equal("Failed", run.GetProperty("run").GetProperty("state").GetString());
+            Assert.Equal("MODEL_OUTPUT_REJECTED", run.GetProperty("run").GetProperty("errorCode").GetString());
+            Assert.Equal(callsBefore + 4, host.Chat.EngineerCalls);
+            Assert.Equal(["Completed", "Failed"], run.GetProperty("tasks").EnumerateArray()
+                .Select(task => task.GetProperty("state").GetString()));
+            Assert.Equal(3, run.GetProperty("events").EnumerateArray()
+                .Count(item => item.GetProperty("kind").GetString() == "EngineerOutputRejected"));
+            var priorFiles = run.GetProperty("files").GetRawText();
+            var ledger = await client.GetFromJsonAsync<JsonElement>($"{url}/engineering-runs/{id}/atlas-events", Token);
+            Assert.Single(ledger.GetProperty("events").EnumerateArray());
+            await using var db = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token);
+            Assert.Single(await db.EngineeringSourceProvenance.Where(item => item.RunId == id).ToListAsync(Token));
+
+            await host.Services.GetRequiredService<JobRunner>().RecoverAsync(Token);
+            await host.Services.GetRequiredService<EngineeringService>().RecoverAsync(Token);
+            var after = await client.GetFromJsonAsync<JsonElement>($"{url}/engineering-runs/{id}", Token);
+            Assert.Equal(priorFiles, after.GetProperty("files").GetRawText());
+            Assert.Equal(callsBefore + 4, host.Chat.EngineerCalls);
+        }
+        finally
+        {
+            host.Chat.EngineerScript.Clear();
+            host.Chat.PlanReply = ScriptedChat.Plan;
+        }
+    }
+
+    [Fact]
+    public async Task Task_source_contract_host_independently_refuses_an_agent_that_bypasses_validation()
+    {
+        using var isolated = TestHost.Open(qualificationServices: services =>
+            services.AddSingleton<ISoftwareEngineer, BypassingEngineer>());
+        isolated.Chat.PlanReply = TaskMarkupPlan();
+        var (client, url, version, sha) = await ApprovedAsync(isolated);
+        await RecommendAndApproveAsync(client, url, version, sha, "technology-stack");
+        await RecommendAndApproveAsync(client, url, version, sha, "architecture-style");
+        var plan = await PlanAsync(client, url, version, sha);
+        var result = await RunToEndAsync(client, url, plan.GetProperty("planSha256").GetString()!);
+        var id = result.GetProperty("run").GetProperty("id").GetString()!;
+        Assert.Equal("Failed", result.GetProperty("run").GetProperty("state").GetString());
+        Assert.Equal("STATIC_VALIDATION_FAILED", result.GetProperty("run").GetProperty("errorCode").GetString());
+        Assert.Empty(result.GetProperty("files").EnumerateArray());
+        await using var db = await isolated.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token);
+        Assert.False(await db.EngineeringSourceProvenance.AnyAsync(item => item.RunId == id, Token));
+    }
+
+    private sealed class BypassingEngineer : ISoftwareEngineer
+    {
+        public Task<EngineeringResult> ImplementAsync(SoftwareEngineerRequest request, CancellationToken cancellation) =>
+            Task.FromResult(new EngineeringResult(new CodingAssistant.Domain.Engineering.EngineeringChangeSet(
+                "Returns otherwise well formed source.", [new("index.html", "Browser entry point", "<div>Missing required markup</div>")],
+                []), Sha256Hex.Of("untrusted test candidate").Value));
+    }
+
     [Fact]
     public async Task Engineering_messages_and_run_survive_a_restart_on_the_same_data_directory()
     {
