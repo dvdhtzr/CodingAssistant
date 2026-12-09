@@ -96,6 +96,7 @@ public sealed partial class VerificationScopeTests
     public async Task Contract_aware_preparation_slots_refuse_wrong_identity_order_and_replay()
     {
         const string model = "qwen2.5-coder:14b";
+        using var isolated = TestHost.Open();
         var hash = new string('a', 64);
         var prior = new BoundedCommissionBinding("test", new string('b', 40), BoundedDraftHash, hash, hash, hash,
             hash, hash, hash, hash, JsonSerializer.SerializeToElement(new { coder = model }), HexId.New(), HexId.New());
@@ -104,9 +105,9 @@ public sealed partial class VerificationScopeTests
         var confirmation = ContractAwareCommissionLedger.Confirmation(binding);
         var positive = binding.Scenarios[0];
         var negative = binding.Scenarios[1];
-        var first = await CreateActualCandidatePlanAsync(host.Services, positive.Scenario, model, Token,
+        var first = await CreateActualCandidatePlanAsync(isolated.Services, positive.Scenario, model, Token,
             boundedRequestId: positive.RequestId, contractAware: true);
-        var second = await CreateActualCandidatePlanAsync(host.Services, negative.Scenario, model, Token,
+        var second = await CreateActualCandidatePlanAsync(isolated.Services, negative.Scenario, model, Token,
             boundedRequestId: negative.RequestId, contractAware: true);
         var directory = Path.Combine(Path.GetTempPath(), "ca-d6-" + HexId.New());
         PrivateDataDirectory.Ensure(directory);
