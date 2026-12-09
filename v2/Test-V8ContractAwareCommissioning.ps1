@@ -207,32 +207,7 @@ try {
     if ($data.commit -cne $ExpectedCommit -or $data.version -cne 'v8-contract-aware-d7-source-only-v1' -or
         $data.phase -cne 'Prepare' -or $data.stage -cne 'AwaitingExactD7CommissioningAuthorization' -or $data.passed -ne $true -or
         $data.historicalEvidenceReadbackPassed -ne $true -or $data.contractReviewPassed -ne $true -or
-        $data.bindingSha256 -cnotmatch '^[a-f0-9]{64} = $data.bindingSha256
-    $state['privateReview'] = $report
-    Guard
-    $state.status = 'Passed'
-    $state.marker = 'V8_CONTRACT_AWARE_COMMISSIONING_PASS'
-    SaveState
-    Write-Host $state.marker -ForegroundColor Green
-    Write-Host "Private review: $report"
-    Write-Host "Review binding SHA256: $($data.bindingSha256)"
-    Write-Host 'Generation admission: DISABLED; this is NOT a commissioning authorization.'
-} catch {
-    $state.status = 'Failed'
-    $state.marker = 'V8_CONTRACT_AWARE_COMMISSIONING_FAIL'
-    $state.error = $_.Exception.Message
-    SaveState
-    Write-Host $state.marker -ForegroundColor Red
-    if (Test-Path -LiteralPath $report) {
-        Read-Json $report | Select-Object commit,stage,failureType,failureMessage | Format-List
-        Write-Host "Private review: $report"
-    }
-    throw
-} finally {
-    [Environment]::SetEnvironmentVariable('MSBUILDDISABLENODEREUSE',$oldReuse,'Process')
-    Write-Host "Evidence directory: $out"
-}
- -or $data.binding.preparation.d5EvidenceSha256 -cne $d5Hash -or
+        $data.bindingSha256 -cnotmatch '^[a-f0-9]{64}$' -or $data.binding.preparation.d5EvidenceSha256 -cne $d5Hash -or
         $data.binding.preparationReportSha256 -cne $d6ReviewHash -or $data.binding.preparationValidationSha256 -cne $d6Hash -or
         $data.binding.preparation.priorDraftSha256 -cne $draftHash -or
         $data.binding.preparation.consumedBindingSha256 -cne '950e8777f99f8ef45063ba141e72d7ae4a2f18e02f1b23f532fe39cf1f245945' -or
@@ -248,7 +223,7 @@ try {
     $state['privateReview'] = $report
     Guard
     $state.status = 'Passed'
-    $state.marker = 'V8_CONTRACT_AWARE_PREPARATION_PASS'
+    $state.marker = 'V8_CONTRACT_AWARE_COMMISSIONING_PASS'
     SaveState
     Write-Host $state.marker -ForegroundColor Green
     Write-Host "Private review: $report"
@@ -256,7 +231,7 @@ try {
     Write-Host 'Generation admission: DISABLED; this is NOT a commissioning authorization.'
 } catch {
     $state.status = 'Failed'
-    $state.marker = 'V8_CONTRACT_AWARE_PREPARATION_FAIL'
+    $state.marker = 'V8_CONTRACT_AWARE_COMMISSIONING_FAIL'
     $state.error = $_.Exception.Message
     SaveState
     Write-Host $state.marker -ForegroundColor Red
