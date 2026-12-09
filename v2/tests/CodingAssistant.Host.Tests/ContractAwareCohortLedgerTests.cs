@@ -1,5 +1,4 @@
 using System.Text.Json;
-using CodingAssistant.Domain.Discovery;
 using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Infrastructure.Storage;
@@ -51,21 +50,12 @@ public sealed partial class VerificationScopeTests
 
             var review = binding.Scenarios.SingleOrDefault(item => item.Scenario == scenario)
                 ?? throw new InvalidOperationException("Unknown D6 scenario.");
+            var expected = BuildCandidatePlanning(plan.ProjectId, Field(binding.ModelPins, "coder"),
+                review.Specification, review.Outline, DateTimeOffset.UnixEpoch).Plan;
             if (requestId != review.RequestId || plan.Status != ImplementationPlanStatus.Approved ||
-                plan.Model != Field(binding.ModelPins, "coder") || plan.Revision != 1 || plan.SpecificationVersion != 1 ||
-                plan.SpecificationSha256 != Specification.ComputeHash(plan.ProjectId, plan.SpecificationVersion, review.Specification).Value ||
-                CanonicalJson.Hash(plan.Outline).Value != review.OutlineSha256 ||
-                plan.PlanSha256 != CanonicalJson.Hash(new
-                {
-                    schemaVersion = ImplementationPlan.SchemaVersion,
-                    projectId = plan.ProjectId.Value,
-                    revision = plan.Revision,
-                    specificationVersion = plan.SpecificationVersion,
-                    specificationSha256 = plan.SpecificationSha256,
-                    architectureSha256 = plan.ArchitectureSha256,
-                    model = plan.Model,
-                    outline = plan.Outline,
-                }).Value)
+                plan.Model != expected.Model || plan.Revision != expected.Revision || plan.SpecificationVersion != expected.SpecificationVersion ||
+                plan.SpecificationSha256 != expected.SpecificationSha256 || plan.ArchitectureSha256 != expected.ArchitectureSha256 ||
+                CanonicalJson.Hash(plan.Outline).Value != review.OutlineSha256 || plan.PlanSha256 != expected.PlanSha256)
             {
                 throw new InvalidOperationException("Plan or scenario does not match the D6 review.");
             }
