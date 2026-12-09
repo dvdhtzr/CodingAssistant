@@ -36,7 +36,9 @@ public static class TaskSourceContract
 
     private sealed record Rule(int Ordinal, string Task, int Criterion, string Path, string Tag, string Selector, string Value)
     {
-        public string Hint => $"{Task} criterion {Criterion}: {Path} requires exactly one literal <{Tag}> with {Selector} equal to '{Value}'.";
+        public string Hint => Selector == "literal-name"
+            ? $"{Task} criterion {Criterion}: {Path} requires exactly one enabled literal <{Tag}> named '{Value}' by aria-label or direct text."
+            : $"{Task} criterion {Criterion}: {Path} requires exactly one literal <{Tag}> with {Selector} equal to '{Value}'.";
     }
 
     private sealed class Element(string tag, Dictionary<string, string> attributes, bool inactive)
@@ -54,7 +56,9 @@ public static class TaskSourceContract
     public static string Describe(ImplementationOutline outline, string taskId, bool staticWeb)
     {
         var rules = Active(outline, taskId, staticWeb);
-        return rules.Count == 0 ? "" : " APPROVED TASK SOURCE CONTRACT v1 (literal source only; preserve earlier tasks): "
+        return rules.Count == 0 ? "" : (rules.Any(rule => rule.Selector == "literal-name")
+            ? " APPROVED TASK SOURCE CONTRACT v2 (literal source only; preserve earlier tasks): "
+            : " APPROVED TASK SOURCE CONTRACT v1 (literal source only; preserve earlier tasks): ")
             + string.Join(" ", rules.Select(rule => rule.Hint));
     }
 
@@ -97,15 +101,30 @@ public static class TaskSourceContract
             }
 
             if (rows.Count(row => !row.Inactive && row.Tag == rule.Tag &&
-                (rule.Selector == "text"
-                    ? !row.Nested && row.Text.ToString().Trim() == rule.Value
-                    : row.Attributes.TryGetValue(rule.Selector, out var value) && value == rule.Value)) != 1)
+                (rule.Selector switch
+                {
+                    "text" => !row.Nested && row.Text.ToString().Trim() == rule.Value,
+                    "literal-name" => LiteralName(row) == rule.Value,
+                    _ => row.Attributes.TryGetValue(rule.Selector, out var value) && value == rule.Value,
+                })) != 1)
             {
                 return RejectionCategory + ": " + rule.Hint + " Preserve all earlier approved constraints.";
             }
         }
 
         return null;
+    }
+
+    private static string? LiteralName(Element element)
+    {
+        if (element.Attributes.ContainsKey("disabled") || element.Attributes.ContainsKey("aria-labelledby"))
+        {
+            return null;
+        }
+
+        var name = element.Attributes.TryGetValue("aria-label", out var label) ? label
+            : element.Nested ? null : element.Text.ToString().Trim();
+        return name is not null && !name.Contains('&') ? name : null;
     }
 
     private static IReadOnlyList<Rule> Active(ImplementationOutline outline, string taskId, bool staticWeb)
@@ -128,6 +147,7 @@ public static class TaskSourceContract
     // Declarations occupy bounded existing TestStrategy entries (one declaration per line),
     // not a new mutable or model-controlled channel.
     // v1|task-id|criterion-ordinal|relative-html-path|native-tag|id/aria-label/text|literal
+    // v2|task-id|criterion-ordinal|relative-html-path|button|literal-name|literal (quality opt-in only)
     private static IReadOnlyList<Rule> Parse(ImplementationOutline outline)
     {
         var result = new List<Rule>();
@@ -140,12 +160,15 @@ public static class TaskSourceContract
             }
 
             var parts = entry[Prefix.Length..].Split('|');
-            if (result.Count >= MaxRules || parts.Length != 7 || parts[0] != Version ||
+            if (result.Count >= MaxRules || parts.Length != 7 ||
+                (parts[0] == Version ? parts[5] is not ("id" or "aria-label" or "text")
+                    : parts[0] != "v2" || parts[4] != "button" || parts[5] != "literal-name" ||
+                        !outline.TestStrategy.Contains(EngineeringSourceQuality.PlanMarker, StringComparer.Ordinal)) ||
                 !int.TryParse(parts[2], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var criterion) ||
                 parts[2] != criterion.ToString(System.Globalization.CultureInfo.InvariantCulture) ||
                 !SourceRules.IsSafePath(parts[3]) || !parts[3].EndsWith(".html", StringComparison.Ordinal) ||
                 !Name.IsMatch(parts[4]) || Raw.Contains(parts[4]) || Inactive.Contains(parts[4]) ||
-                parts[5] is not ("id" or "aria-label" or "text") || parts[6].Length is < 1 or > 80 ||
+                parts[6].Length is < 1 or > 80 ||
                 parts[6].Any(c => c < ' ' || c > '~' || c is '<' or '>' or '&' or '\'' or '"' or '\x60') ||
                 parts[6] != parts[6].Trim())
             {
