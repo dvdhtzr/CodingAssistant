@@ -206,9 +206,25 @@ public sealed partial class VerificationScopeTests
         {
             await using var db = await inspector.Services.GetRequiredService<IDbContextFactory<AppDbContext>>()
                 .CreateDbContextAsync(cancellation);
-            var observation = await NativeDriverQualification.InspectAsync(db, pins,
-                original.Mapping.Binding.Driver.EvaluatorSha256, cancellation);
-            driver = BehavioralDriverEvidenceSource.Bind(observation, pins);
+            try
+            {
+                var observation = await NativeDriverQualification.InspectAsync(db, pins,
+                    original.Mapping.Binding.Driver.EvaluatorSha256, cancellation);
+                driver = BehavioralDriverEvidenceSource.Bind(observation, pins);
+            }
+            catch (DomainException error) when (error.Error == ErrorCode.PilotTransportResponseInvalid)
+            {
+                // The pinned transport already filters the BLOCKED reason to a bounded
+                // allowlisted category. Never print raw child stdout, stderr or source.
+                var exitCode = error.Data["TransportExitCode"] is int code ? code.ToString() : "unavailable";
+                var stdoutBytes = error.Data["TransportStdoutBytes"] is int stdout ? stdout.ToString() : "unavailable";
+                var stderrBytes = error.Data["TransportStderrBytes"] is int stderr ? stderr.ToString() : "unavailable";
+                var reason = error.Data["TransportBlockedReason"] as string ?? "unavailable";
+                throw new InvalidOperationException(
+                    $"D11 real-driver inspection refused: PILOT_TRANSPORT_RESPONSE_INVALID; exit={exitCode}; stdoutBytes={stdoutBytes}; stderrBytes={stderrBytes}; blockedReason={reason}.",
+                    error);
+            }
+
             Assert.Equal(CanonicalJson.Hash(original.Mapping.Binding.Driver), CanonicalJson.Hash(driver));
             Assert.False(await db.InferenceLeases.AnyAsync(cancellation));
             Assert.False(await db.NativePilotAdmissions.AnyAsync(cancellation));
