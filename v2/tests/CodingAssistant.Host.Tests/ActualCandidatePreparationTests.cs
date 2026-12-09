@@ -377,8 +377,13 @@ public sealed partial class VerificationScopeTests
         var control = negative
             ? "This is a deliberately nonconforming qualification control: implement arithmetic and in-session history normally, but intentionally keep history in memory only, with no persistence across reload or restart. The unmodified acceptance criteria remain the independent oracle; do not claim that those two criteria pass."
             : "Implement all arithmetic and history requirements including persistence across page reload and a new browser process using browser localStorage.";
-        var specification = (contractAware ? BoundedSourceDiagnostic.PreparationSpecificationPrefix :
-            bounded ? BoundedSpecificationPrefix : ReplacementSpecificationPrefix) +
+        var prefix = bounded ? BoundedSpecificationPrefix : ReplacementSpecificationPrefix;
+        if (contractAware)
+        {
+            prefix = BoundedSourceDiagnostic.PreparationSpecificationPrefix;
+        }
+
+        var specification = prefix +
             "Build a small offline calculator in TWO separate complete files: index.html and app.js (optional styles.css). In index.html use a classic external script tag with src=\"app.js\" and defer; no text inside the script tag. No HTML onclick or other on* attributes, style attributes, self-closing tags, unquoted attributes, inline JavaScript, external resources, requests, dependencies, eval, Function, dynamic code execution, service workers or tests embedded in the application. Use linked CSS or a style element without imports, URLs or escapes. Use only allowed simple HTML elements, quoted attributes and balanced explicit tags. " +
             "Use exactly one output element with id display, initially 0. Use native button elements with exact accessible names 2, 3, Add, Equals, Clear, Back recall, History; provide the other digit and arithmetic controls as needed. " +
             "Keyboard handles digits, decimal point, +, -, *, /, Enter and Backspace without requiring focus on a specific input. Round decimal results sensibly, display Cannot divide by zero exactly, and Clear returns to 0 without deleting history. " +
@@ -403,7 +408,7 @@ public sealed partial class VerificationScopeTests
             outline = ContractAwareOutline(outline);
         }
 
-        return (specification, control, ImplementationOutline.Validate(outline));
+        return (specification, control, contractAware ? ImplementationOutline.Validate(outline) : outline);
     }
 
     private static async Task<(ProjectId Project, ImplementationPlan Plan)> CreateActualCandidatePlanAsync(
@@ -414,22 +419,28 @@ public sealed partial class VerificationScopeTests
             boundedRequestId is not null, contractAware);
         var project = await services.GetRequiredService<ProjectService>().CreateAsync(new CreateProjectRequest(
             boundedRequestId ?? HexId.New(), "V8 qualification — " + scenario, "Produce source only for independent Calculation Journal qualification. " + control), cancellation);
-        var now = DateTimeOffset.UtcNow;
-        var interview = new Interview(project.Id, null, [], []);
-        interview.CommitTurn(0, null, model, new InterviewReply("What is the intended scope of this qualification project?", false), now);
-        interview.CommitTurn(1, "An offline Calculation Journal static-web source-only qualification fixture.", model,
-            new InterviewReply("The independently authored specification will define the exact requirements.", false), now);
-        var spec = interview.CommitDraft(3, model, specification, now);
-        interview.Approve(spec.Version, spec.Sha256, now);
-        var planning = new PlanningState(project.Id, interview.ApprovedSpecification, [], []);
-        PlanningScenario.Approved(planning, now);
-        var plan = planning.ProposePlan(0, spec.Version, spec.Sha256, planning.Architecture.Sha256, model, outline, now);
-        planning.ApprovePlan(plan.Revision, plan.PlanSha256, "APPROVE " + plan.PlanSha256, now);
+        var (interview, planning, plan) = BuildCandidatePlanning(project.Id, model, specification, outline, DateTimeOffset.UtcNow);
         await using var db = await services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(cancellation);
         db.AddRange(interview.Added);
         db.AddRange(planning.Added);
         await db.SaveChangesAsync(cancellation);
         return (project.Id, plan);
+    }
+
+    private static (Interview Interview, PlanningState Planning, ImplementationPlan Plan) BuildCandidatePlanning(
+        ProjectId project, string model, string specification, ImplementationOutline outline, DateTimeOffset now)
+    {
+        var interview = new Interview(project, null, [], []);
+        interview.CommitTurn(0, null, model, new InterviewReply("What is the intended scope of this qualification project?", false), now);
+        interview.CommitTurn(1, "An offline Calculation Journal static-web source-only qualification fixture.", model,
+            new InterviewReply("The independently authored specification will define the exact requirements.", false), now);
+        var spec = interview.CommitDraft(3, model, specification, now);
+        interview.Approve(spec.Version, spec.Sha256, now);
+        var planning = new PlanningState(project, interview.ApprovedSpecification, [], []);
+        PlanningScenario.Approved(planning, now);
+        var plan = planning.ProposePlan(0, spec.Version, spec.Sha256, planning.Architecture.Sha256, model, outline, now);
+        planning.ApprovePlan(plan.Revision, plan.PlanSha256, "APPROVE " + plan.PlanSha256, now);
+        return (interview, planning, plan);
     }
 
     private static async Task<ActualCandidateReviewPackage> CaptureActualCandidateAsync(IServiceProvider services,
