@@ -1,0 +1,474 @@
+using System.Text.Json;
+using CodingAssistant.Application.Engineering;
+using CodingAssistant.Application.Jobs;
+using CodingAssistant.Application.Projects;
+using CodingAssistant.Domain;
+using CodingAssistant.Domain.Collaboration;
+using CodingAssistant.Domain.Engineering;
+using CodingAssistant.Domain.Jobs;
+using CodingAssistant.Domain.Planning;
+using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Domain.Review;
+using CodingAssistant.Infrastructure.Execution;
+using CodingAssistant.Infrastructure.Persistence;
+using CodingAssistant.Infrastructure.Storage;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace CodingAssistant.Host.Tests;
+
+public sealed partial class VerificationScopeTests
+{
+    private const string D11PreparedCommit = "efb8445b331f9c93b58f21aeaa52b98dc466bf6d";
+
+    private sealed record D11ScopedBinding(string Commit, D11Preparation Preparation,
+        string PreparationReportSha256, string PreparationValidationSha256)
+    {
+        public string Digest() => CanonicalJson.Hash(this).Value;
+
+        public string Confirmation() => "AUTHORIZE V8 D11 SCOPED SOURCE ONLY " + Digest();
+    }
+
+    private sealed record D11RepairSlot(string AuthoritySha256, string GrantSha256, int Number,
+        string ProjectId, string JobId, string BindingSha256, string ParentRunId, string ChildRunId);
+
+    private sealed record D11PositiveCompletion(string ProjectId, string RunId, string ReceiptSha256,
+        string PackageSha256, string DiagnosticFileSha256);
+
+    // No owner-facing Commission entrypoint in this slice. The disposable test host is the only
+    // registration; the production host and historical ledgers cannot supply these capabilities.
+    private sealed class D11ScopedLedger(string directory, D11ScopedBinding binding) : ICorrectiveQualificationAdmissionGate
+    {
+        private readonly BoundedCommissionLedger writer = new(directory);
+        private string? claimHash;
+        private D11PositiveCompletion? completion;
+
+        private string Digest => binding.Digest();
+
+        internal void Claim(JsonElement supplied, string digest, string confirmation)
+        {
+            var preparation = binding.Preparation;
+            if (preparation.Version != D11Version || preparation.DraftId != D11Draft ||
+                preparation.Commit != D11PreparedCommit || preparation.D10Commit != D10Accepted ||
+                preparation.ConsumedD9Binding != D9Consumed || preparation.MaximumInitialGenerationsPerScenario != 1 ||
+                preparation.MaximumModelAttemptsPerTask != 3 || preparation.MaximumPositiveCorrectiveAdmissions != 2 ||
+                preparation.MaximumNegativeCorrectiveAdmissions != 0 ||
+                !preparation.ProposedPaths.SequenceEqual(EfCorrectiveQualificationEvidence.AllowedPaths, StringComparer.Ordinal) ||
+                !Sha256Hex.IsValid(binding.PreparationReportSha256) || !Sha256Hex.IsValid(binding.PreparationValidationSha256) ||
+                !HexCommit(binding.Commit) || digest != Digest || CanonicalJson.Hash(supplied).Value != Digest ||
+                confirmation != binding.Confirmation() ||
+                CanonicalJson.Hash(preparation.Scenarios) != CanonicalJson.Hash(BoundedScenarios.Select(scenario =>
+                    ReviewD11Scenario(scenario, Field(preparation.ModelPins, "coder"))).ToArray()))
+            {
+                throw new InvalidOperationException("D11 exact scoped binding required.");
+            }
+
+            PrivateDataDirectory.Ensure(directory);
+            if (writer.Consumed)
+            {
+                throw new IOException("D11 authority already consumed.");
+            }
+
+            writer.WriteOnce("commission.claim", new { Binding = binding, Confirmation = confirmation });
+            claimHash = BoundedHash(Path.Combine(directory, "commission.claim"));
+            RequireClaim();
+        }
+
+        private static bool HexCommit(string value) => value.Length == 40 &&
+            value.All(ch => ch is >= '0' and <= '9' or >= 'a' and <= 'f');
+
+        private JsonElement Read(string name)
+        {
+            var path = Path.Combine(directory, name);
+            PrivateDataDirectory.ValidateFile(path);
+            if (new FileInfo(path).Length is < 1 or > 16777216)
+            {
+                throw new InvalidOperationException("Missing, torn or oversized D11 slot.");
+            }
+
+            using var document = JsonDocument.Parse(File.ReadAllBytes(path));
+            _ = CanonicalJson.Canonicalize(document.RootElement);
+            return document.RootElement.Clone();
+        }
+
+        private void RequireClaim()
+        {
+            if (claimHash is null || BoundedHash(Path.Combine(directory, "commission.claim")) != claimHash)
+            {
+                throw new InvalidOperationException("D11 claim is not current in this session.");
+            }
+
+            var claim = Read("commission.claim");
+            if (CanonicalJson.Hash(claim.GetProperty("binding")).Value != Digest || Field(claim, "confirmation") != binding.Confirmation())
+            {
+                throw new InvalidOperationException("D11 claim changed.");
+            }
+        }
+
+        private ContractAwareScenario Scenario(string scenario) =>
+            binding.Preparation.Scenarios.Single(item => item.Scenario == scenario);
+
+        private BoundedGenerationAdmission Grant(string scenario, string requestId, ImplementationPlan plan)
+        {
+            var reviewed = Scenario(scenario);
+            var model = Field(binding.Preparation.ModelPins, "coder");
+            var expected = BuildCandidatePlanning(plan.ProjectId, model, reviewed.Specification, reviewed.Outline,
+                DateTimeOffset.UnixEpoch).Plan;
+            if (requestId != reviewed.RequestId || plan.ProjectId.Value == reviewed.TemplateProjectId ||
+                plan.Status != ImplementationPlanStatus.Approved || plan.Model != model ||
+                plan.Revision != expected.Revision || plan.SpecificationVersion != expected.SpecificationVersion ||
+                plan.SpecificationSha256 != expected.SpecificationSha256 || plan.ArchitectureSha256 != expected.ArchitectureSha256 ||
+                plan.PlanSha256 != expected.PlanSha256 || CanonicalJson.Hash(plan.Outline).Value != reviewed.OutlineSha256)
+            {
+                throw new InvalidOperationException("D11 live plan differs from review.");
+            }
+
+            return new(Digest, D11Draft, scenario, requestId, plan.ProjectId.Value, plan.PlanSha256, model);
+        }
+
+        internal BoundedGenerationAdmission Reserve(string scenario, string requestId, ImplementationPlan plan)
+        {
+            RequireClaim();
+            var grant = Grant(scenario, requestId, plan);
+            if (scenario != "positive")
+            {
+                RequireCompletionFiles();
+                if (completion!.ProjectId == grant.ProjectId)
+                {
+                    throw new InvalidOperationException("Distinct D11 projects required.");
+                }
+            }
+
+            writer.WriteOnce(scenario + ".admission", grant);
+            return grant;
+        }
+
+        private void RequireSlot(EngineeringRunState state, BoundedGenerationAdmission grant)
+        {
+            RequireClaim();
+            if (!BoundedSourceDiagnostic.CorrectiveProfile(state) ||
+                Grant(grant.Scenario, grant.RequestId, state.Planning.RequireCurrentApprovedPlan()) != grant ||
+                state.Planning.Specification!.Content != Scenario(grant.Scenario).Specification ||
+                state.Run.PlanSha256 != grant.PlanSha256 || state.Run.Model != grant.Model ||
+                CanonicalJson.Hash(Read(grant.Scenario + ".admission")) != CanonicalJson.Hash(grant))
+            {
+                throw new DomainException(ErrorCode.InvalidState);
+            }
+        }
+
+        public async Task RequireAndConsumeAsync(AppDbContext context, EngineeringRunState state, BoundedGenerationAdmission grant,
+            CancellationToken cancellation)
+        {
+            RequireSlot(state, grant);
+            if (context.Database.CurrentTransaction is null)
+            {
+                throw new DomainException(ErrorCode.InvalidState);
+            }
+
+            if (grant.Scenario != "positive")
+            {
+                await RequirePositiveAsync(context, cancellation);
+            }
+
+            cancellation.ThrowIfCancellationRequested();
+            writer.WriteOnce(grant.Scenario + ".host-admission", new D7HostSlot(Digest, grant.Digest(), grant.ProjectId, state.Run.Id));
+        }
+
+        public async Task RequireAndConsumeJobAsync(AppDbContext context, EngineeringRunState state, BoundedGenerationAdmission grant,
+            JobId jobId, CancellationToken cancellation)
+        {
+            RequireSlot(state, grant);
+            if (context.Database.CurrentTransaction is null ||
+                CanonicalJson.Hash(Read(grant.Scenario + ".host-admission")) !=
+                CanonicalJson.Hash(new D7HostSlot(Digest, grant.Digest(), grant.ProjectId, state.Run.Id)))
+            {
+                throw new DomainException(ErrorCode.InvalidState);
+            }
+
+            if (grant.Scenario != "positive")
+            {
+                await RequirePositiveAsync(context, cancellation);
+            }
+
+            cancellation.ThrowIfCancellationRequested();
+            writer.WriteOnce(grant.Scenario + ".dispatch", new D7JobSlot(Digest, grant.Digest(), grant.ProjectId, state.Run.Id, jobId.Value));
+        }
+
+        private async Task<(BoundedGenerationAdmission Grant, string Root)> RequirePositiveRootAsync(AppDbContext db,
+            EngineeringRunState state, CancellationToken cancellation)
+        {
+            var (grant, root) = await EfCorrectiveQualificationEvidence.RequireInitialAsync(db, state.Run.ProjectId, state, cancellation);
+            RequireSlot(state, grant);
+            if (grant.Scenario != "positive" || completion is not null)
+            {
+                throw new DomainException(ErrorCode.DelegationNotAuthorized);
+            }
+
+            var original = await db.EngineeringRuns.AsNoTracking().SingleAsync(row => row.Id == root &&
+                row.ProjectId == state.Run.ProjectId, cancellation);
+            if (CanonicalJson.Hash(Read("positive.host-admission")) !=
+                CanonicalJson.Hash(new D7HostSlot(Digest, grant.Digest(), grant.ProjectId, root)) ||
+                CanonicalJson.Hash(Read("positive.dispatch")) !=
+                CanonicalJson.Hash(new D7JobSlot(Digest, grant.Digest(), grant.ProjectId, root, original.JobId!.Value.Value)))
+            {
+                throw new DomainException(ErrorCode.InvalidState);
+            }
+
+            return (grant, root);
+        }
+
+        private D11RepairSlot RepairSlot(LineageRepairAuthorization authority, RepairCycleBinding repair, JobId job)
+        {
+            var origin = repair.DelegatedOrigin;
+            if (origin?.Lineage is not { } lineage || lineage.Admission is < 1 or > 2 ||
+                origin.GrantId != authority.Id || lineage.AuthoritySha256 != authority.ApprovalSha256 ||
+                repair.Model != Field(binding.Preparation.ModelPins, "coder") ||
+                repair.ModelDigest != Field(binding.Preparation.ModelPins, "coderDigest") ||
+                repair.StagedProtocol is not null || repair.Successor is not null ||
+                repair.AuthorizedPaths.Length == 0 || repair.AuthorizedPaths.Any(path =>
+                    !binding.Preparation.ProposedPaths.Contains(path, StringComparer.Ordinal)))
+            {
+                throw new DomainException(ErrorCode.DelegationNotAuthorized);
+            }
+
+            return new(Digest, authority.ApprovalSha256, lineage.Admission, repair.ProjectId, job.Value,
+                repair.Digest(), repair.ParentRunId, repair.ChildRunId);
+        }
+
+        public async Task RequireAndConsumeRepairAsync(AppDbContext context, EngineeringRunState parent,
+            LineageRepairAuthorization authority, RepairCycleBinding repair, JobId jobId, CancellationToken cancellation)
+        {
+            var (grant, root) = await RequirePositiveRootAsync(context, parent, cancellation);
+            EfCorrectiveQualificationEvidence.RequireScope(authority, grant, root, parent.Run.PlanSha256);
+            var slot = RepairSlot(authority, repair, jobId);
+            var entries = authority.Admissions();
+            if (context.Database.CurrentTransaction is null || slot.ProjectId != grant.ProjectId ||
+                repair.ParentRunId != parent.Run.Id || repair.ParentSourceSha256 != parent.SourceFingerprint() ||
+                repair.PlanSha256 != grant.PlanSha256 || slot.Number != entries.Count + 1 ||
+                await context.Jobs.CountAsync(row => row.ProjectId == parent.Run.ProjectId &&
+                    row.Kind == RepairCycleHandler.JobKind, cancellation) != entries.Count)
+            {
+                throw new DomainException(ErrorCode.DelegationNotAuthorized);
+            }
+
+            if (entries.Count != 0)
+            {
+                var prior = entries[^1];
+                var previous = Read("positive.repair-" + prior.Number);
+                if (Field(previous, "grantSha256") != authority.ApprovalSha256 ||
+                    Field(previous, "bindingSha256") != prior.BindingSha256 ||
+                    Field(previous, "childRunId") != parent.Run.Id || Field(previous, "jobId") != prior.JobId)
+                {
+                    throw new DomainException(ErrorCode.DelegationNotAuthorized);
+                }
+            }
+
+            cancellation.ThrowIfCancellationRequested();
+            writer.WriteOnce("positive.repair-" + slot.Number, slot);
+        }
+
+        public async Task RequireCurrentRepairAsync(AppDbContext context, EngineeringRunState child,
+            RepairCycleBinding repair, JobId jobId, CancellationToken cancellation)
+        {
+            var (grant, root) = await RequirePositiveRootAsync(context, child, cancellation);
+            var authority = await EfLineageRepairStore.FindAsync(context, child.Run.ProjectId,
+                repair.DelegatedOrigin!.GrantId, cancellation);
+            EfCorrectiveQualificationEvidence.RequireScope(authority, grant, root, child.Run.PlanSha256);
+            authority.RequireConsumed(jobId.Value, repair);
+            var slot = RepairSlot(authority, repair, jobId);
+            if (context.Database.CurrentTransaction is null || slot.ProjectId != grant.ProjectId ||
+                slot.ChildRunId != child.Run.Id || CanonicalJson.Hash(Read("positive.repair-" + slot.Number)) != CanonicalJson.Hash(slot))
+            {
+                throw new DomainException(ErrorCode.DelegationNotAuthorized);
+            }
+        }
+
+        // Only the frozen diagnostic runner may produce a completion in the actual adapter.
+        // No negative reservation is possible from a successful generation or fabricated completion file alone.
+        internal async Task CompletePositiveAsync(AppDbContext db, ProjectId project, string runId,
+            NativeEvaluationBinderPins pins, CancellationToken cancellation)
+        {
+            RequireClaim();
+            var source = await EfEngineeringVerificationReader.ReadAsync(db, project, runId, cancellation);
+            var (grant, _) = await RequirePositiveRootAsync(db, source.State, cancellation);
+            var scope = StaticWebVerificationScope.Preview(source);
+            if (completion is not null || scope.Status != "SCOPE_CANDIDATE" || scope.ExecutionEnabled ||
+                !source.LatestSource || !Sha256Hex.IsValid(scope.SourceFingerprint) || !Sha256Hex.IsValid(scope.LineageSha256))
+            {
+                throw new DomainException(ErrorCode.InvalidState);
+            }
+
+            EvaluationBinderPins.RequireFile(pins.NodeExecutable, pins.NodeSha256);
+            EvaluationBinderPins.RequireFile(Path.Combine(pins.RepositoryRoot, BoundedDiagnosticScript), binding.Preparation.DiagnosticSha256);
+            EvaluationBinderPins.RequireFile(Path.Combine(pins.RepositoryRoot, BoundedPreflightScript), binding.Preparation.PreflightSha256);
+            EvaluationBinderPins.RequireFile(Path.Combine(pins.RepositoryRoot, BoundedFrozenBuild), pins.ModulePins[BoundedFrozenBuild]);
+            writer.WriteOnce("positive.source.json", new
+            {
+                Scope = scope,
+                SourceFiles = source.State.Sources.OrderBy(file => file.Path, StringComparer.Ordinal).ToArray(),
+            });
+            var path = Path.Combine(directory, "positive.source.json");
+            var packageHash = BoundedHash(path);
+            var (result, exit) = await RunBoundedDiagnosticAsync(pins, "diagnose", path, scope.SourceFingerprint!, cancellation);
+            writer.WriteOnce("positive.diagnostic.json", result);
+            RequireCleanBoundedDiagnostic(result, exit, scope.SourceFingerprint!, packageHash);
+            var receipt = new BoundedSourceDiagnosticReceipt(BoundedSourceDiagnostic.Version, project.Value, runId,
+                scope.SourceFingerprint!, scope.LineageSha256!, scope.PlanSha256, scope.SpecificationSha256,
+                scope.ArchitectureSha256, BoundedSourceDiagnostic.CriteriaSha256(source), grant.CommissionBindingSha256,
+                binding.Preparation.DiagnosticSha256, packageHash, CanonicalJson.Hash(result).Value, Field(result, "disposition"));
+            await EfBoundedSourceDiagnosticEvidence.RecordAsync(db, project, receipt, cancellation);
+            writer.WriteOnce("positive.diagnostic-receipt.json", receipt);
+            completion = new(project.Value, runId, receipt.Digest(), packageHash,
+                BoundedHash(Path.Combine(directory, "positive.diagnostic.json")));
+            writer.WriteOnce("positive.complete.json", completion);
+            await RequirePositiveAsync(db, cancellation);
+        }
+
+        private void RequireCompletionFiles()
+        {
+            RequireClaim();
+            if (completion is null || CanonicalJson.Hash(Read("positive.complete.json")) != CanonicalJson.Hash(completion) ||
+                BoundedHash(Path.Combine(directory, "positive.source.json")) != completion.PackageSha256 ||
+                BoundedHash(Path.Combine(directory, "positive.diagnostic.json")) != completion.DiagnosticFileSha256 ||
+                CanonicalJson.Hash(Read("positive.diagnostic-receipt.json")).Value != completion.ReceiptSha256)
+            {
+                throw new InvalidOperationException("D11 exact positive completion is not current.");
+            }
+        }
+
+        private async Task RequirePositiveAsync(AppDbContext db, CancellationToken cancellation)
+        {
+            RequireCompletionFiles();
+            var project = ProjectId.Parse(completion!.ProjectId);
+            var source = await EfEngineeringVerificationReader.ReadAsync(db, project, completion.RunId, cancellation);
+            var scope = StaticWebVerificationScope.Preview(source);
+            var package = Read("positive.source.json");
+            var receipt = Read("positive.diagnostic-receipt.json").Deserialize<BoundedSourceDiagnosticReceipt>(CandidatePreparationJson)!;
+            if (!source.LatestSource || !source.SourceDiagnosticCurrent || scope.ExecutionEnabled ||
+                !receipt.Matches(project, source) || receipt.CommissionBindingSha256 != Digest ||
+                CanonicalJson.Hash(package.GetProperty("scope")) != CanonicalJson.Hash(scope) ||
+                CanonicalJson.Hash(package.GetProperty("sourceFiles")) !=
+                CanonicalJson.Hash(source.State.Sources.OrderBy(file => file.Path, StringComparer.Ordinal).ToArray()))
+            {
+                throw new DomainException(ErrorCode.EvaluationContractNotCurrent);
+            }
+
+            var row = await db.ActivityEvents.AsNoTracking().SingleAsync(item => item.ProjectId == project &&
+                item.Kind == "BoundedSourceDiagnosticRecorded" && item.ReferenceId == completion.RunId + ":" + receipt.Digest(), cancellation);
+            using var stored = JsonDocument.Parse(row.PayloadJson!);
+            if (CanonicalJson.Hash(stored.RootElement).Value != completion.ReceiptSha256)
+            {
+                throw new DomainException(ErrorCode.EvaluationContractNotCurrent);
+            }
+
+            RequireCompletionFiles();
+        }
+    }
+
+    private static D11ScopedBinding D11FixtureBinding()
+    {
+        var hash = new string('a', 64);
+        var pins = D7FixtureBinding().Preparation.ModelPins;
+        var preparation = new D11Preparation(D11Version, D11Draft, D11PreparedCommit, D10Accepted,
+            hash, D9Consumed, hash, hash, hash, hash, hash, hash, hash, pins,
+            BoundedScenarios.Select(scenario => ReviewD11Scenario(scenario, D7FixtureModel)).ToArray(),
+            1, 3, 2, 0, ["app.js", "index.html", "styles.css"]);
+        return new(new string('b', 40), preparation, hash, hash);
+    }
+
+    private static async Task<(ProjectId Project, ImplementationPlan Plan)> CreateD11PlanAsync(IServiceProvider services,
+        ContractAwareScenario scenario, CancellationToken cancellation)
+    {
+        var project = await services.GetRequiredService<ProjectService>().CreateAsync(new CreateProjectRequest(
+            scenario.RequestId, "D11 qualification " + scenario.Scenario, "Source only; independent qualification."), cancellation);
+        var (interview, planning, plan) = BuildCandidatePlanning(project.Id, D7FixtureModel,
+            scenario.Specification, scenario.Outline, DateTimeOffset.UtcNow);
+        await using var db = await services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(cancellation);
+        db.AddRange(interview.Added);
+        db.AddRange(planning.Added);
+        await db.SaveChangesAsync(cancellation);
+        return (project.Id, plan);
+    }
+
+    [Fact]
+    public void D11_scoped_claim_refuses_tampering_and_replay()
+    {
+        var binding = D11FixtureBinding();
+        var directory = Path.Combine(Path.GetTempPath(), "ca-d11-" + HexId.New());
+        PrivateDataDirectory.Ensure(directory);
+        try
+        {
+            var ledger = new D11ScopedLedger(directory, binding);
+            var supplied = JsonSerializer.SerializeToElement(binding, CandidatePreparationJson);
+            Assert.Throws<InvalidOperationException>(() => ledger.Claim(supplied, binding.Digest(), "wrong"));
+            var changed = binding with { Preparation = binding.Preparation with { MaximumPositiveCorrectiveAdmissions = 3 } };
+            Assert.Throws<InvalidOperationException>(() => ledger.Claim(JsonSerializer.SerializeToElement(changed, CandidatePreparationJson),
+                changed.Digest(), changed.Confirmation()));
+            ledger.Claim(supplied, binding.Digest(), binding.Confirmation());
+            Assert.Throws<IOException>(() => new D11ScopedLedger(directory, binding).Claim(supplied, binding.Digest(), binding.Confirmation()));
+            var scenario = binding.Preparation.Scenarios[0];
+            var plan = BuildCandidatePlanning(ProjectId.Parse(HexId.New()), D7FixtureModel, scenario.Specification,
+                scenario.Outline, DateTimeOffset.UnixEpoch).Plan;
+            File.AppendAllText(Path.Combine(directory, "commission.claim"), " ");
+            Assert.Throws<InvalidOperationException>(() => ledger.Reserve(scenario.Scenario, scenario.RequestId, plan));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task D11_scoped_initial_dispatch_is_exact_and_negative_waits_for_positive()
+    {
+        var binding = D11FixtureBinding();
+        var directory = Path.Combine(Path.GetTempPath(), "ca-d11-" + HexId.New());
+        var ledger = new D11ScopedLedger(directory, binding);
+        try
+        {
+            using var local = TestHost.Open(qualificationServices: services =>
+            {
+                services.AddSingleton<IContractAwareAdmissionGate>(ledger);
+                services.AddSingleton<ICorrectiveQualificationAdmissionGate>(ledger);
+            });
+            var positive = binding.Preparation.Scenarios[0];
+            var negative = binding.Preparation.Scenarios[1];
+            var first = await CreateD11PlanAsync(local.Services, positive, Token);
+            var second = await CreateD11PlanAsync(local.Services, negative, Token);
+            Assert.NotEqual(first.Project, second.Project);
+            var service = local.Services.GetRequiredService<EngineeringService>();
+            var request = new StartEngineeringRunRequest(first.Plan.Revision, first.Plan.PlanSha256);
+            await Assert.ThrowsAsync<DomainException>(() => service.StartAsync(first.Project, request, Token));
+            ledger.Claim(JsonSerializer.SerializeToElement(binding, CandidatePreparationJson), binding.Digest(), binding.Confirmation());
+            Assert.Throws<InvalidOperationException>(() => ledger.Reserve(negative.Scenario, negative.RequestId, second.Plan));
+            Assert.Throws<InvalidOperationException>(() => ledger.Reserve(positive.Scenario, positive.RequestId, second.Plan));
+            var grant = ledger.Reserve(positive.Scenario, positive.RequestId, first.Plan);
+            await Assert.ThrowsAsync<DomainException>(() => service.StartAsync(first.Project, request, Token,
+                grant with { DraftSha256 = ContractAwareDraftId }));
+            local.Chat.EngineerScript.Enqueue((D7FixtureReply(false), null));
+            local.Chat.EngineerScript.Enqueue((D7FixtureReply(true), null));
+            var run = await service.StartAsync(first.Project, request, Token, grant);
+            var job = await local.Services.GetRequiredService<JobRunner>().WaitAsync(run.Run.JobId!.Value, Token);
+            Assert.Equal(JobState.Succeeded, job.State);
+            Assert.Equal(2, local.Chat.EngineerCalls);
+            Assert.True(File.Exists(Path.Combine(directory, "positive.dispatch")));
+            Assert.Throws<IOException>(() => ledger.Reserve(positive.Scenario, positive.RequestId, first.Plan));
+            Assert.Throws<InvalidOperationException>(() => ledger.Reserve(negative.Scenario, negative.RequestId, second.Plan));
+            await using var db = await local.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token);
+            var source = await EfEngineeringVerificationReader.ReadAsync(db, first.Project, run.Run.Id, Token);
+            Assert.True(Sha256Hex.IsValid(source.LineageSha256));
+            Assert.False(source.SourceDiagnosticCurrent);
+            Assert.False(StaticWebVerificationScope.Preview(source).ExecutionEnabled);
+            Assert.False(await db.EngineeringRuns.AnyAsync(row => row.ProjectId == second.Project, Token));
+            Assert.Empty(await db.NativePilotAdmissions.ToListAsync(Token));
+            Assert.Empty(await db.NativeDispatchObligations.ToListAsync(Token));
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+}
