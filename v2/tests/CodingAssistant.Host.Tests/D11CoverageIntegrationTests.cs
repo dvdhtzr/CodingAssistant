@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CodingAssistant.Agents.Ollama;
+using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Execution;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Domain;
