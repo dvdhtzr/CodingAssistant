@@ -1,6 +1,7 @@
 using System.Text.Json;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Domain;
+using CodingAssistant.Domain.Discovery;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
@@ -32,7 +33,7 @@ public sealed partial class VerificationScopeTests
     private sealed record ContractAwareScenario(string Scenario, string RequestId, string ExpectedOutcome,
         string[] DeliberateFailureCriteria, string Specification, ImplementationOutline Outline)
     {
-        public string SpecificationSha256 => Sha256Hex.Of(Specification).Value;
+        public string SpecificationContentSha256 => Sha256Hex.Of(Specification).Value;
         public string OutlineSha256 => CanonicalJson.Hash(Outline).Value;
     }
 
@@ -103,7 +104,7 @@ public sealed partial class VerificationScopeTests
         Assert.NotEqual(positive.RequestId, negative.RequestId);
         Assert.NotEqual(Sha256Hex.Of(BoundedDraftHash + ":positive").Value[..32], positive.RequestId);
         Assert.NotEqual(Sha256Hex.Of(BoundedDraftHash + ":negative-history-persistence").Value[..32], negative.RequestId);
-        Assert.NotEqual(positive.SpecificationSha256, negative.SpecificationSha256);
+        Assert.NotEqual(positive.SpecificationContentSha256, negative.SpecificationContentSha256);
         Assert.NotEqual(positive.OutlineSha256, negative.OutlineSha256);
         Assert.Equal(positive.RequestId, ReviewContractAwareScenario("positive").RequestId);
         Assert.Equal(positive.Outline.TestStrategy, negative.Outline.TestStrategy);
@@ -154,7 +155,8 @@ public sealed partial class VerificationScopeTests
             boundedRequestId: review.RequestId, contractAware: true);
         Assert.Equal(ImplementationPlanStatus.Approved, planned.Plan.Status);
         Assert.Equal(review.OutlineSha256, CanonicalJson.Hash(planned.Plan.Outline).Value);
-        Assert.Equal(review.SpecificationSha256, planned.Plan.SpecificationSha256);
+        Assert.Equal(Specification.ComputeHash(planned.Project, planned.Plan.SpecificationVersion, review.Specification).Value,
+            planned.Plan.SpecificationSha256);
         var store = host.Services.GetRequiredService<IEngineeringStore>();
         Task<EngineeringRunState> Admit(EngineeringAdmission admission) =>
             Task.FromResult(EngineeringRunState.Admit(admission.Planning, model, DateTimeOffset.UtcNow));
