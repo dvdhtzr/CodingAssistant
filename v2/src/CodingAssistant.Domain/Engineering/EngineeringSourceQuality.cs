@@ -30,9 +30,10 @@ public static class EngineeringSourceQuality
     public static string? InitialRejection(ImplementationOutline outline, string taskId, bool staticWeb,
         IReadOnlyList<EngineeringSourceFile> existing, EngineeringChangeSet changes)
     {
-        if (!Enabled(outline, staticWeb))
+        var taskRejection = TaskSourceContract.Rejection(outline, taskId, staticWeb, existing, changes);
+        if (taskRejection is not null || !Enabled(outline, staticWeb))
         {
-            return null;
+            return taskRejection;
         }
 
         var remaining = TotalPriorCharacters;
@@ -48,8 +49,7 @@ public static class EngineeringSourceQuality
             }
         }
 
-        return TaskSourceContract.Rejection(outline, taskId, staticWeb, existing, changes) ??
-            ProjectedRejection(existing, changes);
+        return ProjectedRejection(existing, changes);
     }
 
     /// <summary>Check completed-task obligations on the entire exact repaired projection. For staged work
