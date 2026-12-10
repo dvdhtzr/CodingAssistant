@@ -193,7 +193,7 @@ public static partial class CodeAtlasEcmaIndexer
         // Only quoted attributes on literal start tags. Never assert absence
         // from this projection: runtime markup, HTML recovery and scripts can
         // create additional elements.
-        var source = Regex.Replace(file.Content, @"<!--[\s\S]*?(?:-->|$)|<(script|style)\b[^>]*>[\s\S]*?</\1\s*>",
+        var source = Regex.Replace(file.Content, @"<!--[\s\S]*?(?:-->|$)|<(script|style|textarea|template)\b[^>]*>[\s\S]*?</\1\s*>",
             match => string.Concat(match.Value.Select(c => c is '\r' or '\n' ? c : ' ')),
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
         var tags = Regex.Matches(source, @"<([A-Za-z][A-Za-z0-9:-]*)\b(?:[^<>""']|""[^""]*""|'[^']*')*>",
@@ -211,11 +211,16 @@ public static partial class CodeAtlasEcmaIndexer
             }
 
             prior = tag.Index;
-            var attrs = Regex.Matches(tag.Value, @"(?:\s)(id|aria-label)\s*=\s*(?:""([^""]*)""|'([^']*)')",
+            var attrs = Regex.Matches(tag.Value, @"([A-Za-z][A-Za-z0-9:-]*)\s*=\s*(?:""([^""]*)""|'([^']*)')",
                 RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
             foreach (Match attr in attrs)
             {
                 var name = attr.Groups[1].Value.ToLowerInvariant();
+                if (name is not ("id" or "aria-label"))
+                {
+                    continue;
+                }
+
                 var value = attr.Groups[2].Success ? attr.Groups[2].Value : attr.Groups[3].Value;
                 if (value.Length is > 0 and <= 240)
                 {
