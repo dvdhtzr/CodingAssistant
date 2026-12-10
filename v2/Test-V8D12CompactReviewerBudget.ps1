@@ -45,7 +45,7 @@ $allowed = @(
     'v2/Test-V8D12CompactReviewerBudget.ps1',
     'v2/docs/V8_D12_4_STRUCTURED_CAUSAL_REASONING_ADR.md'
 )
-$changed = @(Git @('diff','--name-only',$benchmarkCommit,$ExpectedCommit))
+$changed = @(Git @('diff','--name-only',$feasibilityCommit,$ExpectedCommit))
 if (@($changed | Where-Object { $_ -cnotin $allowed }).Count -or
     @($allowed | Where-Object { $_ -cnotin $changed }).Count) { throw 'Unexpected D12.4E2 compact delta' }
 if (Get-ChildItem Env: | Where-Object { $_.Name -match '^CA_|^NODE_|^OPENSSL_(CONF|MODULES)$' }) {
