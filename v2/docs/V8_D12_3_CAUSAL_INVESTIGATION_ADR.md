@@ -10,7 +10,8 @@ owner reported provider wire pass at 2e913e6dfb52884bbbfd056ebd7765afff229ffe;
 owner reported exact prompt pass at 4e480a0934e01c87bd2610fc5afe64253855c327;
 owner reported receipt-bound dispatch pass at 8aa95d6791966fabf86aa6918f4c4f552e4b3065;
 owner reported cohort preflight pass at d66e90c23fbc76dcee6c29bbb2be6ea0d908c2e3;
-eleventh model-free cohort orchestration increment pending owner validation.
+owner reported cohort orchestration pass at fa66b7d407ed989551e1652861c23614201b00c2;
+twelfth owner entry and authorization preview increment pending owner validation.
 Baseline: 472eb025f74a8a59ebd35f7c6dc4775615bbe356 (D12.2C).
 Successor branch: feature/v8-d12-3-causal-investigation.
 
@@ -340,6 +341,41 @@ evidence boundary through dispatch. Separate exact owner authorization
 is required. Independent semantic adjudication and production collaboration
 remain outstanding. No atomic filesystem/database transaction or
 protection against malicious same-account processes is asserted.
+
+## Exact owner entry and actual authorization preview
+
+Reconstruct the accepted orchestration report, preparation, prompt
+manifest and historical inputs from retained hashes. Bind the current
+commit, prior orchestration validation/report hashes and historical
+input manifest into a distinct owner-entry digest. Check the exact
+Ollama server and model pins using metadata requests. Copy the historical
+database into a new owner-private directory and verify the baseline lease
+set and absence of queued/admitted/running jobs, repair authorizations
+and pending native cleanup. The qualification host has a no-inference
+factory; preview mode does not call the cohort coordinator or create the
+fixed claim root.
+
+The validation launcher parse-checks the separate actual launcher and
+requires V8_D12_CAUSAL_OWNER_ENTRY_PASS before presenting the exact
+confirmation. The actual launcher requires that accepted validation,
+the identical entry digest, exact owner-supplied confirmation, clean
+pinned repository and absent fixed claim root. It rebuilds the isolated
+host and checks all pinned evidence and model metadata before and
+during dispatch. Only the private adapter uses a real loopback client
+for the pinned model and purpose; the host's generic factory remains
+blocked. Before dispatch, retain the isolated database path and intent;
+after consuming the fixed-root claim, write an immutable owner-entry
+link to the validated authorization. The successful terminal status
+requires independent semantic adjudication. A failure preserves the
+root, intent, leases and receipts, without replay or source changes.
+
+Actual authorization must be separately supplied after local validation.
+The preview is model-free and the live path is not yet qualified against
+an actual model. No inference, generated-source execution, repair or
+production promotion is requested by this increment. Historical input
+hash checks do not constitute a cross-store atomic transaction or
+defense against a malicious same-account process. A separate readback
+and semantic adjudication stage remains required.
 
 ## Limitations and remaining gates
 
