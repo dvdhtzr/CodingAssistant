@@ -1,7 +1,8 @@
 # D12.4 — Structured causal reasoning and adaptive investigation convergence
 
 Status: owner reported foundation PASS at 72d8556a3b22ac120c74c9099e400459dbc7128c;
-D12.4B structured review contract pending owner validation.
+owner reported D12.4B structured review contract PASS at 7c1917a7b067739a7cefc92550b5ac971b2f9293;
+D12.4C independent adjudication pending owner validation.
 Baseline: 6f3e23b9a91d6052572dae090728cb06bd39205d.
 Successor branch: feature/v8-d12-4-structured-causal-reasoning.
 
@@ -130,3 +131,51 @@ frozen regression checks.
 Expected marker: V8_D12_STRUCTURED_CAUSAL_REVIEW_CONTRACT_PASS.
 No model call, provider wiring, new claim, repair, generated application
 execution or production promotion is introduced.
+
+## D12.4C independent semantic adjudication boundary
+
+Reconstruct the original structured review from exact source, evaluator and
+raw response. Bind the author and adjudicator identities (host-supplied,
+distinct reviewer IDs, pinned model hashes), exact response and review
+digests, full source and evaluator, graph, structural findings, and
+deduplicated exact source lines in a canonical assignment. Each obligation
+has a stable snapshot/target/aspect identity and a separate hash of the
+actual claim text. Edges retain their own identities, with distinct cause,
+effect and condition obligations; node classification and explanation and
+counterevidence scope and remaining uncertainty are separate assessments.
+Do not collapse edge-specific corrections into node-level diagnostics.
+
+Build a canonical offline prompt and strict verdict schema, and independently
+reconstruct and verify assignment, prompt and claim hashes during readback.
+The eventual host envelope must communicate the prompt digest separately
+from the hashed prompt. Reject same reviewer ID, stale bindings, duplicate
+verdicts, out-of-scope evidence and extra authority properties. Missing
+verdicts and contradicted, insufficient or unresolved claims produce explicit
+corrective obligations. Structural blockers survive independent agreement.
+All-supported verdicts report independent agreement only; no semantic
+sufficiency or execution authority is granted. Identity strings and model
+hashes do not themselves authenticate actors, prove independence or certify
+natural-language correctness. Durable authenticated adjudicator receipts,
+admission, and semantic quality evaluation remain later gates.
+
+Generic controls include a structurally complete but misleading explanation,
+independent synthetic rejection of unconditional downstream execution and
+overbroad counterevidence, missing verdicts, stale prompts and claims,
+changed response, same actor and forbidden authority. Frozen owner source
+controls preserve all original D12.3 readbacks and use a clearly synthetic
+structured review and verdicts for conditional reachability. No historical
+reply is rewritten, upgraded or commissioned. Synthetic agreement tests
+exercise binding behavior, not independent model competence.
+
+Offline bounds: 896 obligations and one MiB each for prompt and response;
+these are fail-closed serialization ceilings, not measured model context
+or output limits. D12.4D must use receipt-bound exact identities and retain
+edge/aspect obligations during bounded adaptive correction. D12.4E must
+qualify feasible prompt/token budgets and reviewer comparison before any
+actual inference authorization. No provider call, model substitution,
+generated source execution, repair or production promotion is introduced.
+
+The owner launcher binds the accepted D12.4B validation and D12.4A/readback
+hashes. Equivalent accepted D12.4B reports may be selected deterministically
+by latest timestamp/path; conflicting bindings require an explicit report.
+Expected marker: V8_D12_INDEPENDENT_CAUSAL_ADJUDICATION_PASS.
