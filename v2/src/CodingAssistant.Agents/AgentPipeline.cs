@@ -154,6 +154,10 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
                         LogRejected(contract.Name, attempt, "validation", ErrorCode.ModelOutputRejected.Code);
                         var willRetry = attempt < contract.MaxAttempts;
                         var rejection = OperationalDecision.Rejected("Validation", retry.RejectionCategory, willRetry);
+                        if (contract.Name == "software-engineer.repair")
+                        {
+                            LogRepairRejection(attempt, rejection.Category ?? "UNCLASSIFIED", willRetry);
+                        }
                         if (willRetry)
                         {
                             messages.Add(new AgentMessage(AgentSpeaker.User, retry.Correction));
@@ -227,4 +231,7 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Agent contract {Contract} attempt {Attempt} rejected in {Phase}: {Code}")]
     private partial void LogRejected(string contract, int attempt, string phase, string code);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Repair validation attempt {Attempt}: category {Category}; will retry {WillRetry}")]
+    private partial void LogRepairRejection(int attempt, string category, bool willRetry);
 }

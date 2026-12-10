@@ -27,6 +27,9 @@ public enum AgentPurpose
 
     /// <summary>Independent assessment of evaluator coverage, not source review or execution.</summary>
     BehavioralContractReview,
+
+    /// <summary>Bounded selection of host-generated causal evidence; not semantic adjudication.</summary>
+    CausalEvidenceSelection,
 }
 
 public enum AgentSpeaker

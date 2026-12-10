@@ -32,7 +32,7 @@ public sealed partial class EfNativeEvaluationLedger(IDbContextFactory<AppDbCont
         var existing = await context.NativeEvaluationReviews.SingleOrDefaultAsync(r => r.RequestId == requestId, cancellation);
         if (existing is not null)
         {
-            if (!existing.Matches(current, requestId))
+            if (existing.IsSuccessor() || !existing.Matches(current, requestId))
             {
                 throw new DomainException(ErrorCode.IdempotencyConflict);
             }
@@ -118,6 +118,7 @@ public sealed partial class EfNativeEvaluationLedger(IDbContextFactory<AppDbCont
         var (source, receipt) = await ReadEvidenceAsync(context, review.ProjectId, review.RunId,
             review.Identity.BehavioralReviewId, cancellation);
         var snapshot = inspector.CaptureTransport(source, receipt, review, proposal);
+        await RequireSuccessorReceiptAsync(context, review, snapshot.Identity, cancellation);
         proposal.RequireCurrent(review, snapshot.Identity);
         if (snapshot.ProposalId != proposal.Id || snapshot.AuthorizationSha256 != proposal.AuthorizationSha256)
         {
@@ -230,9 +231,13 @@ public sealed partial class EfNativeEvaluationLedger(IDbContextFactory<AppDbCont
         return (proposal, await FindReviewAsync(context, projectId, proposal.ReviewId, cancellation));
     }
 
-    private Task<NativeEvaluationIdentity> ReadCurrentAsync(AppDbContext context, NativeEvaluationReview review,
-        CancellationToken cancellation) =>
-        ReadCurrentAsync(context, review.ProjectId, review.RunId, review.Identity.BehavioralReviewId, cancellation);
+    private async Task<NativeEvaluationIdentity> ReadCurrentAsync(AppDbContext context, NativeEvaluationReview review,
+        CancellationToken cancellation)
+    {
+        var current = await ReadCurrentAsync(context, review.ProjectId, review.RunId, review.Identity.BehavioralReviewId, cancellation);
+        await RequireSuccessorReceiptAsync(context, review, current, cancellation);
+        return current;
+    }
 
     private async Task<NativeEvaluationIdentity> ReadCurrentAsync(AppDbContext context, ProjectId projectId, string runId,
         string behavioralReviewId, CancellationToken cancellation)

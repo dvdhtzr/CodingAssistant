@@ -42,39 +42,58 @@ function readConnection(){
   return value.pipeName;
 }
 
+// Three-way bounded handshake: the owner must keep its pipe open until the
+// child's acknowledgement has completed and the child receives the final byte.
+// Merely reading ACK and closing the server races the Node write callback on Windows.
 function receiveOwnerEnvelope(name){
   return new Promise((resolve,reject)=>{
-    let settled=false,received=false,total=0,expected=null;
+    let settled=false,received=false,ackWritten=false,ownerConfirmed=false,total=0,expected=null,value;
     const chunks=[];
     const socket=net.createConnection({path:'\\\\.\\pipe\\'+name});
-    const stop=()=>{if(!settled){settled=true;socket.destroy();reject(Error('QUALIFICATION_OWNER_HANDOFF_FAILED'));}};
-    socket.setTimeout(60000,stop);
-    socket.on('error',stop);
-    socket.on('close',stop);
-    socket.on('end',stop);
+    const stop=code=>{
+      if(!settled){settled=true;socket.destroy();reject(Error(code));}
+    };
+    const finish=()=>{
+      if(!settled&&ackWritten&&ownerConfirmed){
+        settled=true;
+        socket.destroy();
+        resolve(value);
+      }
+    };
+    socket.setTimeout(60000,()=>stop('QUALIFICATION_OWNER_HANDOFF_TIMEOUT'));
+    socket.on('error',()=>stop('QUALIFICATION_OWNER_HANDOFF_IO_FAILED'));
+    socket.on('close',()=>stop('QUALIFICATION_OWNER_HANDOFF_PREMATURE_CLOSE'));
+    socket.on('end',()=>stop('QUALIFICATION_OWNER_HANDOFF_PREMATURE_END'));
     socket.on('data',chunk=>{
       if(settled)return;
-      if(received){stop();return;}
+      if(received){
+        if(ownerConfirmed||chunk.length!==1||chunk[0]!==2){
+          stop('QUALIFICATION_OWNER_HANDOFF_CONFIRMATION_INVALID');return;
+        }
+        ownerConfirmed=true;
+        finish();
+        return;
+      }
       total+=chunk.length;
-      if(total>MAX_HANDOFF+4){stop();return;}
+      if(total>MAX_HANDOFF+4){stop('QUALIFICATION_OWNER_HANDOFF_FRAME_INVALID');return;}
       chunks.push(chunk);
       if(expected===null&&total>=4){
-        const head=Buffer.concat(chunks, total);
+        const head=Buffer.concat(chunks,total);
         expected=head.readUInt32BE(0);
-        if(expected<2||expected>MAX_HANDOFF){stop();return;}
+        if(expected<2||expected>MAX_HANDOFF){stop('QUALIFICATION_OWNER_HANDOFF_FRAME_INVALID');return;}
       }
       if(expected===null||total<expected+4)return;
-      if(total!==expected+4){stop();return;}
+      if(total!==expected+4){stop('QUALIFICATION_OWNER_HANDOFF_FRAME_INVALID');return;}
       try{
         const bytes=Buffer.concat(chunks,total);
-        const value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(4)));
+        value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(4)));
         received=true;
-        // Acknowledge complete bounded delivery before entering the dispatch lifecycle.
         socket.write(Buffer.from([1]),error=>{
-          if(error){stop();return;}
-          if(!settled){settled=true;socket.end();resolve(value);}
+          if(error){stop('QUALIFICATION_OWNER_HANDOFF_ACK_FAILED');return;}
+          ackWritten=true;
+          finish();
         });
-      }catch{stop();}
+      }catch{stop('QUALIFICATION_OWNER_HANDOFF_PAYLOAD_INVALID');}
     });
   });
 }
@@ -86,7 +105,15 @@ async function dispatchOwnerEnvelope(envelope){
     typeof envelope.request!=='string'||Buffer.byteLength(envelope.request)>=3*1024*1024||
     sha(envelope.request)!==envelope.requestSha256||typeof envelope.descriptor!=='string'||
     Buffer.byteLength(envelope.descriptor)>16000)fail('QUALIFICATION_OWNER_ENVELOPE_INVALID');
-  const request=JSON.parse(envelope.request),reserved=JSON.parse(envelope.descriptor);
+  const {transport,policy,root,engineId,docker,env}=prepareOwnerTransport(envelope.request,envelope.descriptor);
+  const result=await executeTransport({transport,policy,root,engineId,docker,
+    attach:(id,source,token)=>pinnedAttach(id,source,env,token)});
+  return {executionPlanSha256:envelope.executionPlanSha256,claimReceiptSha256:envelope.claimReceiptSha256,result};
+}
+
+// Identical read-only reconstruction for probe and dispatch; no lifecycle call here.
+function prepareOwnerTransport(requestJson,descriptorJson){
+  const request=JSON.parse(requestJson),reserved=JSON.parse(descriptorJson);
   if(!exact(request,['operation','trustedReceiptName','receiptNames','currentScope','criteria','reviewedContract','archiveBase64','selection'])||
     request.operation!=='prepare-candidate-transport'||typeof request.trustedReceiptName!=='string'||
     !receiptName.test(request.trustedReceiptName)||
@@ -110,13 +137,22 @@ async function dispatchOwnerEnvelope(envelope){
   const transport=prepareReviewedCandidateTransport(inputs,
     {working,negatives,interruptions,boundary,build,dispatch,pinnedInterruptions,imageMetadata,engineId,root},request.selection,pins);
   const bundle=buildQualifiedCandidateBundle(),policy=preparePilotPolicy(imageMetadata,bundle.adapterSha256,bundle.evaluatorSha256);
-  if(!equal(transport.descriptor,reserved)||JSON.stringify(transport.descriptor)!==envelope.descriptor||
+  if(!equal(transport.descriptor,reserved)||JSON.stringify(transport.descriptor)!==descriptorJson||
     engineId!==reserved.engineId||policy.policySha256!==reserved.policySha256||
     host.engine()!==engineId||host.list('label='+label)!==''||readPilotAttempt(root)!==null)
     fail('CANDIDATE_DISPATCH_BINDING_CHANGED');
-  const result=await executeTransport({transport,policy,root,engineId,docker,
-    attach:(id,source,token)=>pinnedAttach(id,source,env,token)});
-  return {executionPlanSha256:envelope.executionPlanSha256,claimReceiptSha256:envelope.claimReceiptSha256,result};
+  return {transport,policy,root,engineId,docker,env};
+}
+
+function probeOwnerTransport(envelope){
+  if(!exact(envelope,['operation','requestSha256','request','descriptor'])||
+    envelope.operation!=='probe-qualification-transport'||!digest(envelope.requestSha256)||
+    typeof envelope.request!=='string'||Buffer.byteLength(envelope.request)>=3*1024*1024||
+    sha(envelope.request)!==envelope.requestSha256||typeof envelope.descriptor!=='string'||
+    Buffer.byteLength(envelope.descriptor)>16000)fail('QUALIFICATION_OWNER_ENVELOPE_INVALID');
+  prepareOwnerTransport(envelope.request,envelope.descriptor);
+  return {status:'QUALIFICATION_TRANSPORT_PROBED',requestSha256:envelope.requestSha256,
+    descriptorSha256:sha(envelope.descriptor),executionEnabled:false};
 }
 
 // BEGIN FROZEN LIFECYCLE COPY
@@ -287,6 +323,10 @@ async function main(args){
     const envelope=await receiveOwnerEnvelope(readConnection());
     if(exact(envelope,['operation','challenge'])&&envelope.operation==='probe-qualification-owner'&&digest(envelope.challenge)){
       console.log(JSON.stringify({status:'QUALIFICATION_OWNER_HANDOFF_PROBED',challenge:envelope.challenge,executionEnabled:false}));
+      return 0;
+    }
+    if(envelope?.operation==='probe-qualification-transport'){
+      console.log(JSON.stringify(probeOwnerTransport(envelope)));
       return 0;
     }
     const observed=await dispatchOwnerEnvelope(envelope);

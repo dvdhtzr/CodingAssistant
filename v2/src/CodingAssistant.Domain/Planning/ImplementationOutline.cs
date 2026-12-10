@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using CodingAssistant.Domain.Engineering;
 
 namespace CodingAssistant.Domain.Planning;
 
@@ -46,8 +47,10 @@ public sealed partial record ImplementationOutline(
                 [.. item.DependsOn], [.. item.AcceptanceCriteria.Select(c => Text(c, 8, 260))]));
         }
 
-        return new ImplementationOutline(Text(outline.Summary, 20, 1800), tasks,
+        var safe = new ImplementationOutline(Text(outline.Summary, 20, 1800), tasks,
             [.. outline.TestStrategy.Select(s => Text(s, 8, 300))], [.. outline.Risks.Select(r => Text(r, 8, 300))]);
+        TaskSourceContract.ValidatePlan(safe);
+        return safe;
     }
 
     public static bool IsTaskId(string? id) => id is { Length: >= 2 and <= 48 } && TaskIdPattern().IsMatch(id);

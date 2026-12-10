@@ -12,7 +12,7 @@ namespace CodingAssistant.Infrastructure.Execution;
 /// <summary>Explicit owner-local planning session, not registered as an HTTP service or execution adapter.
 /// A fresh pinned binder invocation is required to open a session; the preview is never imported from HTTP,
 /// persisted as an attestation, or reused across host restarts. Every ledger transition recaptures current evidence.</summary>
-internal sealed class NativeEvaluationPlanningSession : IDisposable
+internal sealed partial class NativeEvaluationPlanningSession : IDisposable
 {
     private readonly NativeOwnerLease _lease;
     private readonly EfNativeEvaluationLedger _ledger;
@@ -226,6 +226,7 @@ internal sealed class NativeEvaluationPlanningSession : IDisposable
             receiptNames, cleanupPins, launchBridgeSha256, cancellation);
         var preflight = await _ledger.ReadQualificationPlanAsync(_lease, _project, proposalId, admissionId,
             expectedOutcome, pins.Preflight, pilot, cancellation);
+        await NativePreviewJob.ProbeQualificationTransportAsync(_ledger, _lease, pins, pilot, cancellation);
         return new NativeQualificationExecutionPlan(preflight, pins.BindingSha256, pilot.Request.PayloadSha256);
     }
 
@@ -270,12 +271,14 @@ internal sealed class NativeEvaluationPlanningSession : IDisposable
         var observerPins = pins.Preflight.Cleanup.Observer;
         var independent = await NativeCleanupObservationCoordinator.ObserveAsync(_ledger, _lease, preflight.AttemptId,
             observerPins, cancellation);
-        var receipt = await _ledger.CommitCleanupConfirmationAsync(_lease, request, independent, observerPins, cancellation);
-        if (receipt.JournalSha256 != observation.JournalSha256)
+        // Disagreement must leave the durable cleanup fence intact. Do not persist a
+        // terminal receipt before comparing the independently observed journal.
+        if (independent.JournalSha256 != observation.JournalSha256)
         {
             throw new DomainException(ErrorCode.PilotNativeCleanupResponseInvalid);
         }
 
+        var receipt = await _ledger.CommitCleanupConfirmationAsync(_lease, request, independent, observerPins, cancellation);
         return new NativeQualificationExecutionResult(claim.Receipt, observation, receipt.ReceiptSha256);
     }
 

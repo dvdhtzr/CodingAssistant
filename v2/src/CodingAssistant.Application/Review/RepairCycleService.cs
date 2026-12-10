@@ -16,12 +16,14 @@ namespace CodingAssistant.Application.Review;
 /// exact subset of its classified implementation-defect paths. Candidate paths alone never authorize a write.
 /// </summary>
 public sealed record RepairCycleRequest(string? ProposalId, string? ProposalSha256, IReadOnlyList<string>? Paths,
-    bool OwnerAuthorized, string? Strategy = null);
+    bool OwnerAuthorized, string? Strategy = null, string? StagedProtocol = null,
+    string? TriageSha256 = null, int? TriageRevision = null,
+    string? FailedCycleId = null, string? SuccessorConfirmation = null);
 
 /// <summary>One repair cycle, read back from its durable job, its inherited source child run and its evidence.</summary>
 public sealed record RepairCycleView(string Id, string ProjectId, string RunId, string ParentRunId, string ProposalId,
     string Model, IReadOnlyList<string> Paths, string ParentSourceSha256, string SourceSha256, string JobState,
-    string RunStatus, string Phase, string? ErrorCode, string BindingSha256, DateTimeOffset CreatedUtc, bool Current, string? GrantId = null, bool DelegatedAuthorityCurrent = false)
+    string RunStatus, string Phase, string? ErrorCode, string BindingSha256, DateTimeOffset CreatedUtc, bool Current, string? GrantId = null, bool DelegatedAuthorityCurrent = false, string? StagedProtocol = null)
 {
     /// <summary>Write authority exists only while the admitted repair is still in flight.</summary>
     public bool SourceWriteAuthorized => RunStatus == EngineeringRunStatus.Running.ToString() &&
@@ -68,6 +70,9 @@ public interface IRepairCycleStore
     Task<RepairCycleWork> RequireWorkAsync(ProjectId project, JobId cycle, string? binding, CancellationToken cancellation);
 
     Task CompleteAsync(ProjectId project, JobId cycle, string? binding, EngineeringChangeSet changes, string responseSha256,
+        DateTimeOffset now, CancellationToken cancellation);
+
+    Task CompleteStagedAsync(ProjectId project, JobId cycle, string? binding, IReadOnlyList<StagedRepairReply> stages,
         DateTimeOffset now, CancellationToken cancellation);
 
     Task StopAsync(ProjectId project, JobId cycle, bool interrupted, ErrorCode error, DateTimeOffset now,
@@ -119,6 +124,20 @@ public sealed class RepairCycleService(IRepairCycleStore store, EngineeringServi
         var paths = request.Paths ?? [];
         if (paths.Count is < 1 or > MaxRepairFiles || paths.Distinct(StringComparer.Ordinal).Count() != paths.Count ||
             paths.Any(path => !SourceRules.IsSafePath(path)))
+        {
+            throw new DomainException(ErrorCode.InvalidInput);
+        }
+
+        if (request.StagedProtocol is not null && (request.StagedProtocol != StagedRepairProtocol.Version ||
+            delegated is not null || !request.OwnerAuthorized || request.Strategy is not (null or RepairStrategies.Primary) ||
+            paths.Count < 2 || !Sha256Hex.IsValid(request.TriageSha256) || request.TriageRevision is not > 0))
+        {
+            throw new DomainException(ErrorCode.InvalidInput);
+        }
+
+        if ((request.FailedCycleId is null) != (request.SuccessorConfirmation is null) ||
+            (request.FailedCycleId is not null && (request.StagedProtocol != StagedRepairProtocol.Version ||
+                !HexId.IsValid(request.FailedCycleId) || request.SuccessorConfirmation is not { Length: 98 })))
         {
             throw new DomainException(ErrorCode.InvalidInput);
         }

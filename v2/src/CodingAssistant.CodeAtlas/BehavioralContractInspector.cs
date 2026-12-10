@@ -12,6 +12,7 @@ public sealed class BehavioralContractInspector : IBehavioralContractInspector
 {
     public BehavioralContractInput Capture(VerificationSource source, BehavioralReviewRequest request)
     {
+        BoundedSourceDiagnostic.RequireCurrent(source);
         var scope = StaticWebVerificationScope.Preview(source);
         var input = EvaluationPlanningInput.Capture(source, scope.ReviewBindingSha256!);
         if (request.RunId != scope.EngineeringRunId || request.SourceSha256 != scope.SourceFingerprint ||

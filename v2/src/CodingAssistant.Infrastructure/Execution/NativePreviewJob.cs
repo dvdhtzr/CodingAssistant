@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using CodingAssistant.Domain;
+using CodingAssistant.Domain.Execution;
 using CodingAssistant.Domain.Primitives;
 using Microsoft.Win32.SafeHandles;
 
@@ -155,6 +156,22 @@ internal sealed partial class NativePreviewJob : IDisposable
     internal static void RequireRecoveryAbsent(NativeCleanupObservationRequest request)
     {
         if (ExistsCore(NativeActiveCleanupRequest.Create(request).JobName))
+        {
+            throw new DomainException(ErrorCode.PilotJobOwnershipUnconfirmed);
+        }
+    }
+
+    // Absence only, never recovery or a launch. Exact names are derived from
+    // the permanent predecessor reservation, not caller-provided process names.
+    internal static void RequirePrelaunchJobsAbsent(string attemptId)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new DomainException(ErrorCode.PilotLocalWindowsOnly);
+        }
+
+        if (ExistsCore(NativeDispatchObligation.JobNameFor(attemptId)) ||
+            ExistsCore(@"Local\CodingAssistant-PilotRecovery-" + HexId.Require(attemptId)))
         {
             throw new DomainException(ErrorCode.PilotJobOwnershipUnconfirmed);
         }

@@ -12,13 +12,14 @@ public sealed class EngineeringRunTests
     private static ErrorCode ErrorOf(Action action) => Assert.Throws<DomainException>(action).Error;
 
     /// <summary>A planning state with an approved static-web plan of <paramref name="tasks"/> tasks.</summary>
-    private static PlanningState Planned(int tasks = 2)
+    private static PlanningState Planned(int tasks = 2, bool linkedApp = false, IReadOnlyList<string>? taskContracts = null)
     {
         var projectId = ProjectId.New();
         var state = new PlanningState(projectId, PlanningScenario.ApprovedInterview(projectId, Now).ApprovedSpecification, [], []);
         PlanningScenario.Approved(state, Now);
         var outline = PlanningScenario.Outline with
         {
+            TestStrategy = taskContracts ?? (linkedApp ? [StaticWebTaskAssetContract.PlanMarker] : PlanningScenario.Outline.TestStrategy),
             Tasks = [.. Enumerable.Range(1, tasks).Select(i => new ImplementationWorkItem($"task-{i}", $"Task number {i}",
                 "Implement this part of the notes app.", i == 1 ? [] : [$"task-{i - 1}"], ["Observable behaviour holds"]))],
         };
@@ -36,6 +37,200 @@ public sealed class EngineeringRunTests
         var state = EngineeringRunState.Admit(Planned(tasks), PlanningScenario.Model, Now);
         state.StartTask("task-1", Now);
         return state;
+    }
+
+    private const string FirstMarkupContract = TaskSourceContract.Prefix + "v1|task-1|1|index.html|output|id|status";
+    private const string SecondMarkupContract = TaskSourceContract.Prefix + "v1|task-2|1|index.html|section|aria-label|Saved notes";
+    private const string FirstMarkup = """<!doctype html><output id="status">Ready</output>""";
+    private const string BothMarkup = """<!doctype html><output id="status">Ready</output><section aria-label="Saved notes"></section>""";
+
+    [Fact]
+    public void Task_source_contract_rechecks_current_and_completed_tasks_before_any_source_write()
+    {
+        var state = EngineeringRunState.Admit(Planned(taskContracts: [FirstMarkupContract, SecondMarkupContract]),
+            PlanningScenario.Model, Now);
+        state.StartTask("task-1", Now);
+        var empty = state.SourceFingerprint();
+        var initialAdds = state.Added.Count;
+        Assert.Equal(ErrorCode.StaticValidationFailed, ErrorOf(() =>
+            state.CompleteTask("task-1", Changes(("index.html", """<!doctype html><div id="status">Ready</div>""")), Now)));
+        Assert.Equal(empty, state.SourceFingerprint());
+        Assert.Equal(initialAdds, state.Added.Count);
+        Assert.Empty(state.Files);
+
+        // Task two is not required prematurely. Its later save cannot remove task one's native output.
+        state.CompleteTask("task-1", Changes(("index.html", FirstMarkup)), Now);
+        state.StartTask("task-2", Now);
+        var first = state.SourceFingerprint();
+        var prior = Assert.Single(state.Sources);
+        var before = state.Added.Count;
+        Assert.Equal(ErrorCode.StaticValidationFailed, ErrorOf(() =>
+            state.CompleteTask("task-2", Changes(("index.html", """<!doctype html><section aria-label="Saved notes"></section>""")), Now)));
+        Assert.Equal(first, state.SourceFingerprint());
+        Assert.Equal(prior, Assert.Single(state.Sources));
+        Assert.Equal(before, state.Added.Count);
+        Assert.Equal(EngineeringTaskStatus.Running, state.Tasks[1].Status);
+
+        state.RecordOutputRejection("task-2", 1, TaskSourceContract.RejectionCategory, Now);
+        state.CompleteTask("task-2", Changes(("INDEX.html", BothMarkup)), Now);
+        Assert.Equal("index.html", Assert.Single(state.Sources).Path);
+        state.Finish(true, null, Now);
+        Assert.Equal(EngineeringRunStatus.Generated, state.Run.Status);
+    }
+
+    [Fact]
+    public void Task_source_contract_uses_projected_full_source_and_preserves_unchanged_files()
+    {
+        var state = EngineeringRunState.Admit(Planned(taskContracts: [FirstMarkupContract]), PlanningScenario.Model, Now);
+        state.StartTask("task-1", Now);
+        state.CompleteTask("task-1", Changes(("index.html", FirstMarkup)), Now);
+        var original = Assert.Single(state.Sources);
+        state.StartTask("task-2", Now);
+        state.CompleteTask("task-2", Changes(("app.js", "let value = 1;")), Now);
+        Assert.Equal(original, state.Sources.Single(file => file.Path == "index.html"));
+    }
+
+    [Theory]
+    [InlineData("""<!doctype html><!-- <output id="status">Ready</output> -->""")]
+    [InlineData("""<!doctype html><script>const s = '<output id="status">Ready</output>';</script>""")]
+    [InlineData("""<!doctype html><textarea><output id="status">Ready</output></textarea>""")]
+    [InlineData("""<!doctype html><template><output id="status">Ready</output></template>""")]
+    [InlineData("""<!doctype html><svg><output id="status">Ready</output></svg>""")]
+    [InlineData("""<!doctype html><div hidden><output id="status">Ready</output></div>""")]
+    [InlineData("""<!doctype html><output id="status">Ready</output><output id="status">Again</output>""")]
+    [InlineData("""<!doctype html><output id="status" id="other">Ready</output>""")]
+    [InlineData("""<!doctype html><div><output id="status">Ready</div></output>""")]
+    [InlineData("""<!doctype html><output id="Status">Ready</output>""")]
+    public void Task_source_contract_rejects_spoofed_ambiguous_or_inactive_markup(string html)
+    {
+        var outline = Planned(taskContracts: [FirstMarkupContract]).LatestPlan!.Outline;
+        var rejection = TaskSourceContract.Rejection(outline, "task-1", true, [],
+            ChangeSetRules.Validate(Changes(("index.html", html))));
+        Assert.NotNull(rejection);
+        Assert.StartsWith(TaskSourceContract.RejectionCategory + ":", rejection, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("v2|task-1|1|index.html|output|id|status")]
+    [InlineData("v1|task-3|1|index.html|output|id|status")]
+    [InlineData("v1|task-1|2|index.html|output|id|status")]
+    [InlineData("v1|task-1|01|index.html|output|id|status")]
+    [InlineData("v1|task-1|1|../index.html|output|id|status")]
+    [InlineData("v1|task-1|1|index.html|script|id|status")]
+    [InlineData("v1|task-1|1|index.html|output|onclick|status")]
+    public void Task_source_contract_invalid_or_unknown_declarations_cannot_be_approved(string declaration)
+    {
+        Assert.Equal(ErrorCode.ModelOutputRejected, ErrorOf(() =>
+            Planned(taskContracts: [TaskSourceContract.Prefix + declaration])));
+    }
+
+    [Fact]
+    public void Task_source_contract_duplicate_declarations_are_refused()
+    {
+        Assert.Equal(ErrorCode.ModelOutputRejected, ErrorOf(() =>
+            Planned(taskContracts: [FirstMarkupContract, FirstMarkupContract])));
+    }
+
+    [Fact]
+    public void Task_source_contract_can_express_the_two_D4_literal_markup_requirements_without_product_specific_code()
+    {
+        // Synthetic source only; neither the retained D4 project nor its approval is reopened.
+        var declarations = TaskSourceContract.Prefix + "v1|task-1|1|index.html|output|id|display\n" +
+            TaskSourceContract.Prefix + "v1|task-2|1|index.html|section|aria-label|Calculation history";
+        var state = EngineeringRunState.Admit(Planned(taskContracts: [declarations]), PlanningScenario.Model, Now);
+        state.StartTask("task-1", Now);
+        Assert.Equal(ErrorCode.StaticValidationFailed, ErrorOf(() =>
+            state.CompleteTask("task-1", Changes(("index.html", """<div id="display">0</div>""")), Now)));
+        state.CompleteTask("task-1", Changes(("index.html", """<output id="display">0</output>""")), Now);
+        state.StartTask("task-2", Now);
+        Assert.Equal(ErrorCode.StaticValidationFailed, ErrorOf(() =>
+            state.CompleteTask("task-2", Changes(("app.js", "let entries = [];")), Now)));
+        state.CompleteTask("task-2", Changes(("index.html",
+            """<output id="display">0</output><section aria-label="Calculation history"></section>""")), Now);
+        state.Finish(true, null, Now);
+        Assert.Equal(EngineeringRunStatus.Generated, state.Run.Status);
+    }
+
+    [Fact]
+    public void Task_source_contract_literal_text_is_not_a_browser_accessible_name_claim()
+    {
+        var outline = Planned(taskContracts: [TaskSourceContract.Prefix + "v1|task-1|1|index.html|button|text|Save notes"])
+            .LatestPlan!.Outline;
+        Assert.Null(TaskSourceContract.Rejection(outline, "task-1", true, [],
+            ChangeSetRules.Validate(Changes(("index.html", "<button>Save notes</button>")))));
+        Assert.NotNull(TaskSourceContract.Rejection(outline, "task-1", true, [],
+            ChangeSetRules.Validate(Changes(("index.html", "<button><span>Save notes</span></button>")))));
+        Assert.Equal(ErrorCode.InvalidInput, ErrorOf(() => TaskSourceContract.Describe(outline, "task-1", false)));
+    }
+
+    [Fact]
+    public void Source_quality_rejects_cross_task_dynamic_evaluation_before_any_write()
+    {
+        var state = EngineeringRunState.Admit(Planned(taskContracts:
+            [EngineeringSourceQuality.PlanMarker, FirstMarkupContract, SecondMarkupContract]), PlanningScenario.Model, Now);
+        state.StartTask("task-1", Now);
+        state.CompleteTask("task-1", Changes(("index.html", FirstMarkup), ("app.js", "let value = 1;")), Now);
+        state.StartTask("task-2", Now);
+        var before = state.SourceFingerprint();
+        var adds = state.Added.Count;
+        Assert.Equal(ErrorCode.StaticValidationFailed, ErrorOf(() => state.CompleteTask("task-2",
+            Changes(("index.html", BothMarkup), ("app.js", "let value = eval('1');")), Now)));
+        Assert.Equal(before, state.SourceFingerprint());
+        Assert.Equal(adds, state.Added.Count);
+        Assert.Equal(EngineeringTaskStatus.Running, state.Tasks[1].Status);
+        state.CompleteTask("task-2", Changes(("index.html", BothMarkup), ("app.js", "let value = 2;")), Now);
+        state.Finish(true, null, Now);
+        Assert.Equal(EngineeringRunStatus.Generated, state.Run.Status);
+    }
+
+    [Theory]
+    [InlineData("<button>Save notes</button>", true)]
+    [InlineData("<button aria-label=\"Save notes\">Save</button>", true)]
+    [InlineData("<button aria-label=\"Other\">Save notes</button>", false)]
+    [InlineData("<button disabled>Save notes</button>", false)]
+    [InlineData("<div inert><button>Save notes</button></div>", false)]
+    [InlineData("<button>Save notes</button><button>Save notes</button>", false)]
+    [InlineData("<button aria-labelledby=\"other\">Save notes</button>", false)]
+    [InlineData("<button><span>Save notes</span></button>", false)]
+    public void Source_quality_literal_button_contract_is_conservative(string markup, bool accepted)
+    {
+        var declaration = TaskSourceContract.Prefix + "v2|task-1|1|index.html|button|literal-name|Save notes";
+        var outline = Planned(taskContracts: [EngineeringSourceQuality.PlanMarker, declaration]).LatestPlan!.Outline;
+        Assert.Equal(accepted, TaskSourceContract.Rejection(outline, "task-1", true, [],
+            ChangeSetRules.Validate(Changes(("index.html", markup)))) is null);
+        Assert.Equal(ErrorCode.ModelOutputRejected, ErrorOf(() => Planned(taskContracts: [declaration])));
+    }
+
+    [Fact]
+    public void Source_quality_repair_checks_all_completed_tasks_and_entire_projection()
+    {
+        var outline = Planned(taskContracts:
+            [EngineeringSourceQuality.PlanMarker, FirstMarkupContract, SecondMarkupContract]).LatestPlan!.Outline;
+        var existing = new EngineeringSourceFile[]
+        {
+            new("index.html", "Entry", BothMarkup, Sha256Hex.Of(BothMarkup).Value, "task-2", "2026"),
+            new("app.js", "Logic", "let value = 1;", Sha256Hex.Of("let value = 1;").Value, "task-1", "2026"),
+        };
+        Assert.NotNull(EngineeringSourceQuality.RepairRejection(outline, true, existing,
+            Changes(("index.html", "<section aria-label=\"Saved notes\"></section>"))));
+        Assert.NotNull(EngineeringSourceQuality.RepairRejection(outline, true, existing,
+            Changes(("app.js", "let value = Function('return 1')();"))));
+        Assert.Null(EngineeringSourceQuality.RepairRejection(outline, true, existing,
+            Changes(("app.js", "let value = 2;"))));
+        Assert.Null(EngineeringSourceQuality.RepairRejection(Planned().LatestPlan!.Outline, true, existing,
+            Changes(("app.js", "let value = eval('1');"))));
+    }
+
+    [Fact]
+    public void Source_quality_rejects_replacement_from_truncated_prior_context()
+    {
+        var outline = Planned(taskContracts: [EngineeringSourceQuality.PlanMarker]).LatestPlan!.Outline;
+        var content = new string('x', EngineeringSourceQuality.PerFilePriorCharacters + 1);
+        EngineeringSourceFile[] prior = [new("index.html", "Entry", content, Sha256Hex.Of(content).Value, "task-1", "2026")];
+        Assert.NotNull(EngineeringSourceQuality.InitialRejection(outline, "task-2", true, prior,
+            Changes(("index.html", FirstMarkup))));
+        Assert.Null(EngineeringSourceQuality.InitialRejection(outline, "task-2", true, prior,
+            Changes(("app.js", "let value = 2;"))));
     }
 
     [Fact]
@@ -97,6 +292,70 @@ public sealed class EngineeringRunTests
         state.CompleteTask("task-1", Changes(("app.js", "console.log(1);")), Now);
 
         Assert.Equal(ErrorCode.ArchitecturePlanConflict, ErrorOf(() => state.Finish(success: true, null, Now)));
+    }
+
+    [Fact]
+    public void Approved_linked_app_contract_rejects_missing_assets_before_any_source_write()
+    {
+        var state = EngineeringRunState.Admit(Planned(linkedApp: true), PlanningScenario.Model, Now);
+        state.StartTask("task-1", Now);
+        var initial = state.SourceFingerprint();
+        var missing = Changes(("index.html", "<!doctype html><script src=\"app.js\"></script>"));
+        Assert.Equal(ErrorCode.StaticValidationFailed, ErrorOf(() => state.CompleteTask("task-1", missing, Now)));
+        Assert.Empty(state.Files);
+        Assert.Equal(initial, state.SourceFingerprint());
+        Assert.Equal(EngineeringTaskStatus.Running, state.Tasks[0].Status);
+        state.RecordOutputRejection("task-1", 1, StaticWebTaskAssetContract.RejectionCategory, Now);
+        state.CompleteTask("task-1", Changes(("index.html", "<!doctype html><script src=\"app.js\"></script>"),
+            ("app.js", "let x = 1;")), Now);
+        state.StartTask("task-2", Now);
+        var saved = state.SourceFingerprint();
+        Assert.Equal(ErrorCode.StaticValidationFailed, ErrorOf(() => state.CompleteTask("task-2",
+            Changes(("index.html", "<!doctype html><script src=\"other.js\"></script>")), Now)));
+        Assert.Equal(saved, state.SourceFingerprint());
+        state.CompleteTask("task-2", Changes(("app.js", "let x = 2;")), Now);
+        state.Finish(true, null, Now);
+        Assert.Equal(EngineeringRunStatus.Generated, state.Run.Status);
+    }
+
+    [Theory]
+    [InlineData("<script src=\"app.js\"></script>", true)]
+    [InlineData("<script src=\"./app.js\"></script>", true)]
+    [InlineData("<script src=\"/app.js\"></script>", true)]
+    [InlineData("<script src=\"App.js\"></script>", false)]
+    [InlineData("<script src=\"app.js\"></script><link rel=\"stylesheet\" href=\"missing.css\">", false)]
+    [InlineData("<script src=\"https://example.invalid/app.js\"></script>", false)]
+    [InlineData("<script src=\"app.js\">alert(1);</script>", false)]
+    [InlineData("<script>let x=1;</script>", false)]
+    [InlineData("<script src=\"app.js\"></script><script src=\"app.js\"></script>", false)]
+    public void Linked_app_contract_checks_exact_projected_local_references(string markup, bool accepted)
+    {
+        Assert.Equal(accepted, StaticWebTaskAssetContract.Accepts([], Changes(("index.html", markup), ("app.js", "let x=1;"))));
+    }
+
+    [Theory]
+    [InlineData("// Existing arithmetic logic remains unchanged", false)]
+    [InlineData("// Existing logic for other buttons", false)]
+    [InlineData("// Existing keyboard handling logic remains unchanged", false)]
+    [InlineData("/* Previous implementation omitted */", false)]
+    [InlineData("let result = 2 + 3;", true)]
+    public void Complete_source_guard_detects_explicit_omissions(string script, bool expected)
+    {
+        Assert.Equal(expected, CompleteSourceGuard.Accepts(Changes(("app.js", script))));
+    }
+
+    [Fact]
+    public void Linked_app_task_cannot_replace_saved_implementation_with_placeholder()
+    {
+        var state = EngineeringRunState.Admit(Planned(linkedApp: true), PlanningScenario.Model, Now);
+        state.StartTask("task-1", Now);
+        state.CompleteTask("task-1", Changes(("index.html", "<script src=\"app.js\"></script>"), ("app.js", "let result = 2 + 3;")), Now);
+        state.StartTask("task-2", Now);
+        var before = state.SourceFingerprint();
+        Assert.Equal(ErrorCode.StaticValidationFailed, ErrorOf(() => state.CompleteTask("task-2",
+            Changes(("app.js", "// Existing arithmetic logic remains unchanged")), Now)));
+        Assert.Equal(before, state.SourceFingerprint());
+        Assert.Equal(EngineeringTaskStatus.Running, state.Tasks[1].Status);
     }
 
     [Fact]

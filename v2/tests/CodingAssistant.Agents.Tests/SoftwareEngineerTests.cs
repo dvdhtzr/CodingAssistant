@@ -26,10 +26,10 @@ public sealed class SoftwareEngineerTests
 
     private static readonly EngineeringSourceFile Prior = new("index.html", "Entry", "<!doctype html>", Sha256Hex.Of("x").Value, "t", "2026");
 
-    private static (SoftwareEngineerRequest Request, List<string> Receipts) Request(bool staticWeb = true, bool withPrior = false)
+    private static (SoftwareEngineerRequest Request, List<string> Receipts) Request(bool staticWeb = true, bool withPrior = false, bool linkedApp = false, string? taskContract = null)
     {
         var receipts = new List<string>();
-        var plan = TestPlan.Approved();
+        var plan = TestPlan.Approved(linkedApp, taskContract);
         var architecture = new ArchitectureBinding(ArchitectureReadinessStatus.Ready, plan.ArchitectureSha256, [],
         [
             new("technology-stack", 1, Sha256Hex.Of("a").Value, "s", "Static", "b", "t", staticWeb ? "static-web" : null),
@@ -44,6 +44,101 @@ public sealed class SoftwareEngineerTests
 
     private static SoftwareEngineerAgent Agent(ScriptedInvoker invoker) =>
         new(new AgentPipeline(invoker, NullLogger<AgentPipeline>.Instance), new FakeInspector());
+
+    [Fact]
+    public async Task Source_quality_delivers_approved_contract_and_corrects_dynamic_evaluation()
+    {
+        var (request, receipts) = Request(taskContract: EngineeringSourceQuality.PlanMarker);
+        const string rejected = """
+            {"summary":"Creates the notes page.","files":[{"path":"index.html","purpose":"Entry","content":"<!doctype html><title>Notes</title>"},{"path":"app.js","purpose":"Script","content":"let secret = eval('private-rejected-canary');"}],"verificationNotes":[]}
+            """;
+        var invoker = new ScriptedInvoker(rejected, Valid);
+        var accepted = await Agent(invoker).ImplementAsync(request, Token);
+
+        Assert.Equal(Sha256Hex.Of(Valid).Value, accepted.ResponseSha256);
+        Assert.Equal(["reject 1 TASK_SOURCE_CONTRACT"], receipts);
+        Assert.Equal(2, invoker.Calls.Count);
+        Assert.Contains(invoker.Calls[0].Messages, message => message.Text.Contains(EngineeringSourceQuality.PlanMarker, StringComparison.Ordinal));
+        Assert.Contains(invoker.Calls[0].Messages, message => message.Text.Contains("APPROVED SOURCE QUALITY", StringComparison.Ordinal));
+        Assert.Contains("TASK_SOURCE_CONTRACT:", invoker.Calls[1].Messages[^1].Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("private-rejected-canary", invoker.Calls[1].Messages[^1].Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Approved_linked_app_retries_a_missing_asset_before_accepting_the_complete_changeset()
+    {
+        var (request, receipts) = Request(linkedApp: true);
+        const string missing = """
+            {"summary":"Creates a linked entry page.","files":[{"path":"index.html","purpose":"Browser entry point",
+             "content":"<!doctype html><script src=\"app.js\"></script>"}],"verificationNotes":[]}
+            """;
+        const string complete = """
+            {"summary":"Creates a complete linked app.","files":[{"path":"index.html","purpose":"Browser entry point",
+             "content":"<!doctype html><script src=\"app.js\"></script>"},{"path":"app.js","purpose":"Browser script",
+             "content":"let x = 1;"}],"verificationNotes":[]}
+            """;
+        var invoker = new ScriptedInvoker(missing, complete);
+        var accepted = await Agent(invoker).ImplementAsync(request, Token);
+
+        Assert.Equal(Sha256Hex.Of(complete).Value, accepted.ResponseSha256);
+        Assert.Equal(["reject 1 STATIC_WEB_ASSET_LINKS"], receipts);
+        Assert.Equal(2, invoker.Calls.Count);
+        Assert.Contains(invoker.Calls[0].Messages, message => message.Text.Contains("APPROVED LINKED-APP CONTRACT", StringComparison.Ordinal));
+        Assert.Contains(invoker.Calls[1].Messages, message => message.Text.Contains(StaticWebTaskAssetContract.RejectionCategory, StringComparison.Ordinal));
+        Assert.Equal(["index.html", "app.js"], accepted.Changes.Files.Select(file => file.Path));
+    }
+
+    [Fact]
+    public async Task Task_source_contract_corrects_rejected_markup_within_existing_attempt_budget()
+    {
+        var (request, receipts) = Request(taskContract: TestPlan.TaskMarkupDeclaration);
+        var runId = HexId.New();
+        request = request with
+        {
+            ReferenceId = EngineeringRunState.ReferenceFor(runId, request.WorkItem.Id),
+            WorkBinding = new AgentWorkBinding(runId, request.WorkItem.Id, HexId.New()),
+        };
+        var invoker = new ScriptedInvoker(TestPlan.TaskMarkupRejectedReply, TestPlan.TaskMarkupReply);
+        var activity = new TraceActivity();
+        var observer = new OperationalTrace(activity, activity, TimeProvider.System, NullLogger<OperationalTrace>.Instance);
+        var agent = new SoftwareEngineerAgent(new AgentPipeline(invoker, NullLogger<AgentPipeline>.Instance, observer),
+            new FakeInspector());
+        var accepted = await agent.ImplementAsync(request, Token);
+
+        Assert.Equal(Sha256Hex.Of(TestPlan.TaskMarkupReply).Value, accepted.ResponseSha256);
+        Assert.Equal(["reject 1 TASK_SOURCE_CONTRACT"], receipts);
+        Assert.Equal(2, invoker.Calls.Count);
+        Assert.Contains(invoker.Calls[0].Messages, message =>
+            message.Text.Contains("APPROVED TASK SOURCE CONTRACT v1", StringComparison.Ordinal) &&
+            message.Text.Contains("notes-page criterion 1", StringComparison.Ordinal));
+        Assert.Contains("TASK_SOURCE_CONTRACT:", invoker.Calls[1].Messages[^1].Text, StringComparison.Ordinal);
+        Assert.Contains("<output>", invoker.Calls[1].Messages[^1].Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("private-rejected-canary", invoker.Calls[1].Messages[^1].Text, StringComparison.Ordinal);
+        using var rejection = System.Text.Json.JsonDocument.Parse(activity.Events.Single(e =>
+            e.PayloadJson.Contains("ValidationRejected", StringComparison.Ordinal)).PayloadJson);
+        var decision = rejection.RootElement.GetProperty("decision");
+        Assert.Equal(TaskSourceContract.RejectionCategory, decision.GetProperty("category").GetString());
+        Assert.True(decision.GetProperty("willRetry").GetBoolean());
+        Assert.All(activity.Events, item =>
+        {
+            Assert.DoesNotContain("private-rejected-canary", item.PayloadJson, StringComparison.Ordinal);
+            Assert.DoesNotContain("requires exactly one literal", item.PayloadJson, StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
+    public async Task Task_source_contract_exhaustion_never_creates_a_fourth_attempt()
+    {
+        var (request, receipts) = Request(taskContract: TestPlan.TaskMarkupDeclaration);
+        var invoker = new ScriptedInvoker(TestPlan.TaskMarkupRejectedReply, TestPlan.TaskMarkupRejectedReply,
+            TestPlan.TaskMarkupRejectedReply);
+        var error = await Assert.ThrowsAsync<DomainException>(() => Agent(invoker).ImplementAsync(request, Token));
+        Assert.Equal(ErrorCode.ModelOutputRejected, error.Error);
+        Assert.Equal(["reject 1 TASK_SOURCE_CONTRACT", "reject 2 TASK_SOURCE_CONTRACT", "reject 3 TASK_SOURCE_CONTRACT"], receipts);
+        Assert.Equal(3, invoker.Calls.Count);
+        Assert.All(invoker.Calls.Skip(1), call =>
+            Assert.DoesNotContain("private-rejected-canary", call.Messages[^1].Text, StringComparison.Ordinal));
+    }
 
     [Fact]
     public async Task Operational_trace_correlates_consultation_correction_and_acceptance_without_content()
@@ -374,6 +469,36 @@ public sealed class SoftwareEngineerTests
         public Task NotifyAsync(ProjectId projectId, CancellationToken cancellation) => Task.CompletedTask;
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Repair_retry_preserves_required_scope_and_does_not_echo_rejected_content(bool staged)
+    {
+        var (request, _) = Request();
+        var original = "<!doctype html><title>Old</title>\n";
+        var prior = new EngineeringSourceFile("index.html", "Browser entry point", original, Sha256Hex.Of(original).Value, "notes-page", "2026");
+        var repair = new SoftwareRepairRequest(request.ProjectId, request.Model, request.Objective, request.ApprovedSpecification,
+            request.Plan, request.Architecture, [prior], ["index.html"], [], request.ReferenceId)
+        {
+            StagedPaths = staged ? ["index.html", "app.js"] : null,
+        };
+        var invoker = new ScriptedInvoker("private-canary-invalid-json", Valid);
+        var agent = new SoftwareRepairAgent(new AgentPipeline(invoker, NullLogger<AgentPipeline>.Instance));
+
+        var result = await agent.RepairAsync(repair, Token);
+
+        Assert.Equal("index.html", Assert.Single(result.Changes.Files).Path);
+        var correction = invoker.Calls[1].Messages[^1].Text;
+        Assert.Contains("JSON_SYNTAX", correction, StringComparison.Ordinal);
+        Assert.Contains(staged ? "exactly one complete replacement" : "every changed file necessary", correction, StringComparison.Ordinal);
+        if (staged)
+        {
+            Assert.DoesNotContain("every changed file necessary", correction, StringComparison.Ordinal);
+        }
+        Assert.DoesNotContain("return fewer files", correction, StringComparison.Ordinal);
+        Assert.DoesNotContain("private-canary", correction, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Policies_are_v1_verbatim()
     {
@@ -470,7 +595,17 @@ public sealed class SoftwareEngineerTests
 /// <summary>An approved one-task plan, built through the planning rules.</summary>
 internal static class TestPlan
 {
-    public static ImplementationPlan Approved()
+    internal const string TaskMarkupDeclaration = TaskSourceContract.Prefix + "v1|notes-page|1|index.html|output|id|status";
+    internal const string TaskMarkupReply = """
+        {"summary":"Creates the notes page entry point.","files":[{"path":"index.html","purpose":"Browser entry point",
+         "content":"<!doctype html><title>Notes</title><output id=\"status\">Ready</output>"}],"verificationNotes":[]}
+        """;
+    internal const string TaskMarkupRejectedReply = """
+        {"summary":"Creates the notes page entry point.","files":[{"path":"index.html","purpose":"Browser entry point",
+         "content":"<!doctype html><title>Notes</title><div id=\"status\">private-rejected-canary</div>"}],"verificationNotes":[]}
+        """;
+
+    public static ImplementationPlan Approved(bool linkedApp = false, string? taskContract = null)
     {
         var projectId = ProjectId.New();
         var interview = new Domain.Discovery.Interview(projectId, null, [], []);
@@ -491,7 +626,7 @@ internal static class TestPlan
         var plan = state.ProposePlan(0, draft.Version, draft.Sha256, state.Architecture.Sha256, "qwen2.5-coder:14b",
             new ImplementationOutline("Build the notes page as one small slice first.",
                 [new ImplementationWorkItem("notes-page", "Notes page", "Write the page markup and script.", [], ["Notes are listed"])],
-                ["Open the page"], []), now);
+                linkedApp ? [StaticWebTaskAssetContract.PlanMarker] : taskContract is not null ? [taskContract] : ["Open the page"], []), now);
         return state.ApprovePlan(1, plan.PlanSha256, "APPROVE " + plan.PlanSha256, now);
     }
 }

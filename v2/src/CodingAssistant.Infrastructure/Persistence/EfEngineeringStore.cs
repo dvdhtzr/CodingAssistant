@@ -1,5 +1,6 @@
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Domain;
+using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
@@ -13,7 +14,8 @@ namespace CodingAssistant.Infrastructure.Persistence;
 /// comes from the Planning module's own query on the same transaction, so every source save is checked against
 /// the approvals in force when it commits.
 /// </summary>
-internal sealed class EfEngineeringStore(IDbContextFactory<AppDbContext> contexts) : IEngineeringStore, IQualifiedEngineerCommit
+internal sealed class EfEngineeringStore(IDbContextFactory<AppDbContext> contexts,
+    IContractAwareAdmissionGate? contractAwareGate = null) : IEngineeringStore, IQualifiedEngineerCommit
 {
     public async Task<EngineeringRunState> LoadAsync(ProjectId projectId, string runId, CancellationToken cancellation)
     {
@@ -32,7 +34,7 @@ internal sealed class EfEngineeringStore(IDbContextFactory<AppDbContext> context
     }
 
     public async Task<EngineeringRunState> AdmitAsync(ProjectId projectId, Func<EngineeringAdmission, Task<EngineeringRunState>> admit,
-        CancellationToken cancellation)
+        CancellationToken cancellation, BoundedGenerationAdmission? boundedAdmission = null)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
@@ -40,10 +42,111 @@ internal sealed class EfEngineeringStore(IDbContextFactory<AppDbContext> context
             .OrderByDescending(r => r.CreatedUtc).ThenByDescending(r => r.Id).Select(r => r.Id).FirstOrDefaultAsync(cancellation);
         var state = await admit(new EngineeringAdmission(await EfPlanningStore.LoadAsync(context, projectId, cancellation), latest,
             runId => LoadAsync(context, projectId, runId, cancellation)));
+        // Preparation markers alone are never authority. Both markers and a separately
+        // installed owner-local gate are required for this narrowly scoped admission.
+        var contractAwareSpecification = state.Planning.Specification?.Content.StartsWith(
+            BoundedSourceDiagnostic.PreparationSpecificationPrefix, StringComparison.Ordinal) == true;
+        var contractAwarePlan = state.Planning.LatestPlan?.Outline.TestStrategy.Contains(
+            BoundedSourceDiagnostic.PreparationMarker, StringComparer.Ordinal) == true;
+        if ((contractAwareSpecification || contractAwarePlan || boundedAdmission?.DraftSha256 == BoundedSourceDiagnostic.ContractAwareDraftSha256 ||
+            boundedAdmission?.DraftSha256 == BoundedSourceDiagnostic.CorrectiveDraftSha256) &&
+            (!contractAwareSpecification || !contractAwarePlan || contractAwareGate is null || boundedAdmission is null))
+        {
+            throw new DomainException(ErrorCode.InvalidState);
+        }
+
+        var bounded = state.Planning.Specification?.Content.StartsWith(BoundedSourceDiagnostic.SpecificationPrefix, StringComparison.Ordinal) == true;
+        if (bounded != (boundedAdmission is not null))
+        {
+            throw new DomainException(ErrorCode.InvalidState);
+        }
+
+        if (boundedAdmission is { } grant)
+        {
+            var project = await EfProjectStore.FindAsync(context, projectId, cancellation);
+            if (latest is not null || project is null || project.RequestId != grant.RequestId ||
+                grant.ProjectId != projectId.Value || grant.PlanSha256 != state.Run.PlanSha256 || grant.Model != state.Run.Model ||
+                grant.Scenario is not ("positive" or "negative-history-persistence") ||
+                !HexId.IsValid(grant.RequestId) || !Sha256Hex.IsValid(grant.DraftSha256) || !Sha256Hex.IsValid(grant.CommissionBindingSha256) ||
+                grant.RequestId != Sha256Hex.Of(grant.DraftSha256 + ":" + grant.Scenario).Value[..32] ||
+                await context.ActivityEvents.AnyAsync(row => row.ProjectId == projectId && row.Kind == "BoundedGenerationAdmitted", cancellation))
+            {
+                throw new DomainException(ErrorCode.InvalidState);
+            }
+
+            if (contractAwareSpecification)
+            {
+                var corrective = BoundedSourceDiagnostic.CorrectiveProfile(state);
+                if (grant.DraftSha256 != (corrective ? BoundedSourceDiagnostic.CorrectiveDraftSha256 : BoundedSourceDiagnostic.ContractAwareDraftSha256) ||
+                    (corrective && contractAwareGate is not ICorrectiveQualificationAdmissionGate))
+                {
+                    throw new DomainException(ErrorCode.InvalidState);
+                }
+
+                // Called inside the admission transaction, before any run or activity write.
+                // A failed or torn external claim/slot must never become a retry.
+                await contractAwareGate!.RequireAndConsumeAsync(context, state, grant, cancellation);
+            }
+
+            context.ActivityEvents.Add(ActivityEvent.Create(projectId, "BoundedGenerationAdmitted", DateTimeOffset.UtcNow,
+                new ActivityDetails(ReferenceType: "BoundedGeneration", ReferenceId: state.Run.Id,
+                    PayloadJson: System.Text.Json.JsonSerializer.Serialize(new { Grant = grant, RunId = state.Run.Id },
+                        new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)))));
+        }
+
         await SaveAsync(context, state, null, ErrorCode.BuildBusy, cancellation); // A second running run is BUILD_BUSY.
         await transaction.CommitAsync(cancellation);
         return state;
     }
+
+    public async Task<bool> AdmitContractAwareJobAsync(ProjectId projectId, JobId jobId, EngineeringRunJob payload,
+        CancellationToken cancellation)
+    {
+        if (contractAwareGate is null)
+        {
+            return false;
+        }
+
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+        var state = await LoadAsync(context, projectId, payload.RunId, cancellation);
+        var rows = await context.ActivityEvents.AsNoTracking().Where(row => row.ProjectId == projectId &&
+            row.Kind == "BoundedGenerationAdmitted" && row.ReferenceType == "BoundedGeneration").Take(2).ToArrayAsync(cancellation);
+        if (rows.Length != 1 || rows[0].Actor != ActivityActor.Host || rows[0].Origin != ActivityOrigin.HostObservation ||
+            rows[0].ReferenceId != payload.RunId || state.Run.Status != EngineeringRunStatus.Running ||
+            state.Planning.Specification?.Content.StartsWith(BoundedSourceDiagnostic.PreparationSpecificationPrefix, StringComparison.Ordinal) != true ||
+            state.Planning.LatestPlan?.Outline.TestStrategy.Contains(BoundedSourceDiagnostic.PreparationMarker, StringComparer.Ordinal) != true)
+        {
+            return false;
+        }
+
+        var json = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
+        var evidence = System.Text.Json.JsonSerializer.Deserialize<ContractAwareAdmissionEvidence>(rows[0].PayloadJson!, json);
+        if (evidence?.Grant is not { } grant || evidence.RunId != payload.RunId ||
+            grant.DraftSha256 != (BoundedSourceDiagnostic.CorrectiveProfile(state)
+                ? BoundedSourceDiagnostic.CorrectiveDraftSha256 : BoundedSourceDiagnostic.ContractAwareDraftSha256) ||
+            (BoundedSourceDiagnostic.CorrectiveProfile(state) && contractAwareGate is not ICorrectiveQualificationAdmissionGate) ||
+            grant.ProjectId != projectId.Value || grant.Digest() != payload.BoundedAdmissionSha256 ||
+            grant.PlanSha256 != state.Run.PlanSha256 || grant.Model != state.Run.Model)
+        {
+            return false;
+        }
+
+        var job = await context.Jobs.AsNoTracking().SingleOrDefaultAsync(row => row.Id == jobId && row.ProjectId == projectId, cancellation);
+        if (job is null || job.Kind != EngineeringService.JobKind || job.Attempt != 0 ||
+            System.Text.Json.JsonSerializer.Deserialize<EngineeringRunJob>(job.PayloadJson, json) != payload ||
+            (state.Run.JobId is { } attached && attached != jobId) ||
+            await context.Jobs.CountAsync(row => row.ProjectId == projectId && row.Kind == EngineeringService.JobKind, cancellation) != 1)
+        {
+            return false;
+        }
+
+        await contractAwareGate.RequireAndConsumeJobAsync(context, state, grant, jobId, cancellation);
+        await transaction.CommitAsync(cancellation);
+        return true;
+    }
+
+    private sealed record ContractAwareAdmissionEvidence(BoundedGenerationAdmission Grant, string RunId);
 
     public Task<T> UpdateAsync<T>(ProjectId projectId, string runId,
         Func<EngineeringRunState, int, (T Result, AtlasLedgerEntry? Ledger)> change, CancellationToken cancellation) =>
@@ -168,6 +271,31 @@ internal sealed class EfEngineeringStore(IDbContextFactory<AppDbContext> context
             var oldest = ledger.Sequence - AtlasLedgerEntry.RetainedGraphs + 1;
             await context.AtlasLedger.Where(e => e.RunId == state.Run.Id && e.Sequence < oldest && e.GraphJson != null)
                 .ExecuteUpdateAsync(set => set.SetProperty(e => e.GraphJson, (string?)null), cancellation);
+        }
+    }
+
+    internal static async Task SaveStagedWithLedgerAsync(AppDbContext context, EngineeringRunState state,
+        AtlasLedgerEntry? ledger, CancellationToken cancellation)
+    {
+        // Caller owns the transaction. Insert write receipts in projection order so the generated sequence
+        // cannot be reordered by EF's command batching. Nothing is externally visible before commit.
+        if (context.Database.CurrentTransaction is null)
+        {
+            throw new DomainException(ErrorCode.InvalidState);
+        }
+
+        context.AddRange(state.Added.Where(item => item is not EngineeringSourceWrite));
+        context.ActivityEvents.AddRange(state.Activity);
+        if (ledger is not null)
+        {
+            context.AtlasLedger.Add(ledger);
+        }
+
+        await context.SaveChangesAsync(cancellation);
+        foreach (var write in state.Added.OfType<EngineeringSourceWrite>())
+        {
+            context.Add(write);
+            await context.SaveChangesAsync(cancellation);
         }
     }
 

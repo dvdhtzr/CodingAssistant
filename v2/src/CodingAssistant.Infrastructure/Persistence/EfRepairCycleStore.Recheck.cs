@@ -71,6 +71,14 @@ internal sealed partial class EfRepairCycleStore
             }
         }
 
+        if (stored.StagedProtocol is not null && (stored.StagedProtocol != StagedRepairProtocol.Version ||
+            stored.DelegatedOrigin is not null || proposal.SnapshotSha256 != stored.ProposalSha256 ||
+            proposal.TriageSha256 != stored.TriageSha256 || proposal.Revision != stored.TriageRevision))
+        {
+            throw new DomainException(ErrorCode.SourceChanged);
+        }
+
+        await RequireStagedSuccessorAsync(context, project, stored, cancellation);
         var pinned = await PinnedAsync(context, proposal, cancellation);
         if (stored.DelegatedOrigin is { Lineage: { Admission: > 1 } } continuation)
         {

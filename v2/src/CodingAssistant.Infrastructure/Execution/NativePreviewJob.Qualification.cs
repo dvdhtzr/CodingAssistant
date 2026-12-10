@@ -74,6 +74,15 @@ internal sealed partial class NativePreviewJob
                 {
                     throw new DomainException(ErrorCode.PilotJobIoUnconfirmed);
                 }
+
+                // Keep the server alive until the child has completed its ACK write
+                // and accepted our final byte. The child owns the successful close.
+                RequireExactClient(child, owner);
+                await _pipe.WriteAsync(new byte[] { 2 }.AsMemory(), cancellation);
+                if (await _pipe.ReadAsync(acknowledgement.AsMemory(), cancellation) != 0)
+                {
+                    throw new DomainException(ErrorCode.PilotJobIoUnconfirmed);
+                }
             }
             finally
             {
@@ -246,6 +255,47 @@ internal sealed partial class NativePreviewJob
         }
 
         throw new DomainException(ErrorCode.PilotJobOwnershipUnconfirmed);
+    }
+
+    // Full read-only reconstruction through the exact dispatch bridge before executable
+    // consent. No claim, launch operation, cleanup mutation or candidate execution.
+    internal static async Task ProbeQualificationTransportAsync(EfNativeEvaluationLedger ledger, NativeOwnerLease lease,
+        NativeQualificationLaunchPins pins, PilotNativePreviewCoordinator.PreparedEvidence pilot, CancellationToken cancellation)
+    {
+        await ledger.RequireNativeOwnerLeaseAsync(lease, cancellation);
+        pins.VerifyFiles();
+        pilot.Request.VerifyFiles();
+        var envelope = JsonSerializer.Serialize(new
+        {
+            operation = "probe-qualification-transport",
+            requestSha256 = pilot.Request.PayloadSha256,
+            request = pilot.Request.Payload,
+            descriptor = pilot.Preview.DescriptorJson,
+        });
+        using var handoff = new QualificationPipeHandoff(envelope, async token =>
+        {
+            await ledger.RequireNativeOwnerLeaseAsync(lease, token);
+            pins.VerifyFiles();
+            pilot.Request.VerifyFiles();
+        });
+        var owner = pins.Preflight;
+        var raw = await RunAsync(new HostInvocation(owner.NodeExecutable, pins.Script, handoff.ConnectionPayload,
+            QualificationEnvironment(pins), pins.VerifyFiles, PilotTransportRequest.ResponseByteLimit,
+            TimeSpan.FromSeconds(120), Handoff: handoff), cancellation);
+        using var json = JsonDocument.Parse(raw);
+        var response = json.RootElement;
+        if (response.EnumerateObject().Count() != 4 ||
+            response.GetProperty("status").GetString() != "QUALIFICATION_TRANSPORT_PROBED" ||
+            response.GetProperty("requestSha256").GetString() != pilot.Request.PayloadSha256 ||
+            response.GetProperty("descriptorSha256").GetString() != pilot.Preview.DescriptorSha256 ||
+            response.GetProperty("executionEnabled").ValueKind != JsonValueKind.False)
+        {
+            throw new DomainException(ErrorCode.PilotTransportResponseInvalid);
+        }
+
+        await ledger.RequireNativeOwnerLeaseAsync(lease, cancellation);
+        pins.VerifyFiles();
+        pilot.Request.VerifyFiles();
     }
 
     // This is the sole actual qualification dispatch factory. A rehearsal receipt is a

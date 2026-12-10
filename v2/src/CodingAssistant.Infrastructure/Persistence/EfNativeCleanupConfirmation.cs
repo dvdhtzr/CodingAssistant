@@ -69,23 +69,47 @@ public sealed partial class EfNativeEvaluationLedger
     }
 
     // Never infer cleanup from a cleared flag alone or from the existence of an unvalidated receipt.
-    private static async Task RequireNativeCleanupClearAsync(AppDbContext context, CancellationToken cancellation)
+    private static Task RequireNativeCleanupClearAsync(AppDbContext context, CancellationToken cancellation) =>
+        RequireNativeCleanupEvidenceExceptAsync(context, null, cancellation);
+
+    private static async Task RequireNativeCleanupEvidenceExceptAsync(AppDbContext context, string? exactPossibleLaunch,
+        CancellationToken cancellation)
     {
-        if (await context.NativePilotAttempts.AnyAsync(a => a.CleanupPending, cancellation))
+        if (await context.NativePilotAttempts.AnyAsync(a => a.CleanupPending && a.AttemptId != exactPossibleLaunch, cancellation))
         {
             throw new DomainException(ErrorCode.PilotNativeCleanupPending);
         }
 
         var obligations = await context.NativeDispatchObligations.AsNoTracking().ToListAsync(cancellation);
         var receipts = await context.NativeCleanupReceipts.AsNoTracking().ToDictionaryAsync(r => r.AttemptId, cancellation);
+        var dispositions = await context.NativeMissingJournalDispositions.AsNoTracking().ToDictionaryAsync(r => r.AttemptId, cancellation);
+        var excluded = 0;
         foreach (var obligation in obligations)
         {
-            if (!receipts.TryGetValue(obligation.AttemptId, out var receipt))
+            if (obligation.AttemptId == exactPossibleLaunch)
             {
-                throw new DomainException(ErrorCode.PilotNativeCleanupPending);
+                obligation.RequireIntact();
+                if (obligation.State != NativeDispatchObligationState.PossibleLaunch ||
+                    receipts.ContainsKey(obligation.AttemptId) || dispositions.ContainsKey(obligation.AttemptId) ||
+                    !await context.NativePilotAttempts.AnyAsync(a => a.AttemptId == obligation.AttemptId &&
+                        !a.Historical && a.CleanupPending, cancellation))
+                {
+                    throw new DomainException(ErrorCode.PilotNativeRecoveryIdentityInvalid);
+                }
+
+                excluded++;
+                continue;
             }
 
-            receipt.RequireIntact(obligation);
+            var archived = receipts.TryGetValue(obligation.AttemptId, out var receipt);
+            var missing = dispositions.TryGetValue(obligation.AttemptId, out var disposition);
+            if (archived == missing)
+            {
+                throw new DomainException(archived ? ErrorCode.PilotNativeRecoveryIdentityInvalid : ErrorCode.PilotNativeCleanupPending);
+            }
+
+            receipt?.RequireIntact(obligation);
+            disposition?.RequireIntact(obligation);
             if (!await context.NativePilotAttempts.AnyAsync(a => a.AttemptId == obligation.AttemptId &&
                 !a.Historical && !a.CleanupPending, cancellation))
             {
@@ -93,7 +117,8 @@ public sealed partial class EfNativeEvaluationLedger
             }
         }
 
-        if (receipts.Count != obligations.Count)
+        if (receipts.Count + dispositions.Count + excluded != obligations.Count ||
+            (exactPossibleLaunch is not null && excluded != 1))
         {
             throw new DomainException(ErrorCode.PilotNativeRecoveryIdentityInvalid);
         }

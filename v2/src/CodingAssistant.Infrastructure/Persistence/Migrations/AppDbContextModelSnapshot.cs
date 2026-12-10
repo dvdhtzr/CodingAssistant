@@ -3233,6 +3233,62 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                     b.ToTable("native_cleanup_receipts", (string)null);
                 });
 
+            modelBuilder.Entity("CodingAssistant.Infrastructure.Persistence.NativeMissingJournalDisposition", b =>
+                {
+                    b.Property<string>("AttemptId")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("attempt_id");
+
+                    b.Property<string>("BindingJson")
+                        .IsRequired()
+                        .HasMaxLength(16384)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("binding_json");
+
+                    b.Property<string>("ConfirmationSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("confirmation_sha256");
+
+                    b.Property<string>("ObservationJson")
+                        .IsRequired()
+                        .HasMaxLength(4096)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("observation_json");
+
+                    b.Property<string>("ObserverBindingSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("observer_binding_sha256");
+
+                    b.Property<string>("PlanSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("plan_sha256");
+
+                    b.Property<string>("ReceiptSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("receipt_sha256");
+
+                    b.Property<string>("RecordedUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("recorded_utc");
+
+                    b.HasKey("AttemptId");
+
+                    b.HasIndex("ReceiptSha256")
+                        .IsUnique();
+
+                    b.ToTable("native_missing_journal_dispositions", (string)null);
+                });
+
             modelBuilder.Entity("CodingAssistant.Infrastructure.Persistence.ObservatoryCaptureMetadataRow", b =>
                 {
                     b.Property<string>("ProjectId")
@@ -4031,6 +4087,15 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                 });
 
             modelBuilder.Entity("CodingAssistant.Infrastructure.Persistence.NativeCleanupReceipt", b =>
+                {
+                    b.HasOne("CodingAssistant.Domain.Execution.NativeDispatchObligation", null)
+                        .WithMany()
+                        .HasForeignKey("AttemptId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CodingAssistant.Infrastructure.Persistence.NativeMissingJournalDisposition", b =>
                 {
                     b.HasOne("CodingAssistant.Domain.Execution.NativeDispatchObligation", null)
                         .WithMany()

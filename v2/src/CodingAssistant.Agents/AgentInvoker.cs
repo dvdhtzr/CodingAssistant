@@ -35,6 +35,13 @@ public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients,
     private async Task<InvocationResult> InvokeCoreAsync(AgentCall call, string? expectedModelDigest, CancellationToken cancellation,
         Func<CancellationToken, Task>? requireCurrent = null)
     {
+        // The causal wire contract is qualified separately. No generic agent
+        // entry point may dispatch it before the owner admission adapter exists.
+        if (call.Purpose == AgentPurpose.CausalEvidenceSelection)
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+
         AgentCapabilities.Require(call.Role, AgentCapability.SendMessage);
         if (call.Purpose == AgentPurpose.BehavioralContractReview && call.Role != AgentRole.QaEngineer)
         {

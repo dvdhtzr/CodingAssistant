@@ -24,6 +24,7 @@ internal static class DeliveryAcceptanceEvidence
                 try
                 {
                     identity.RequireValid();
+                    await EfNativeEvaluationLedger.RequireSuccessorReceiptAsync(db, review, identity, cancellation);
                     var proposal = await db.NativeExecutionProposals.SingleOrDefaultAsync(p => p.ReviewId == review.Id, cancellation);
                     var matches = current && coverage is { MatchesCurrentSavedEvidence: true } &&
                         identity.BehavioralReviewId == coverage.Authority.AdvisoryReviewId &&

@@ -216,6 +216,11 @@ test('decision receipts distinguish Atlas completion, validation rejection and f
   const rejected = { phase: 'Validation', outcome: 'Rejected', code: 'MODEL_OUTPUT_REJECTED', category: 'JSON_SYNTAX',
     tool: null, sourceRevision: null, resultCount: null, consultationOrdinal: null, consultationLimit: null, willRetry: false };
   assert.deepEqual(decisionReceipt(make('ValidationRejected', rejected)), rejected);
+  for (const category of ['STATIC_WEB_ASSET_LINKS', 'INCOMPLETE_SOURCE_PLACEHOLDER', 'TASK_SOURCE_CONTRACT']) {
+    const contract = { ...rejected, category, willRetry: true };
+    assert.deepEqual(decisionReceipt(make('ValidationRejected', contract)), contract);
+    assert.equal(decisionReceipt(make('ValidationRejected', { ...contract, category: `${category}: private-canary` })), null);
+  }
   assert.equal(decisionReceipt(make('CandidateAccepted', rejected)), null);
   assert.equal(decisionReceipt(make('ValidationRejected', { ...rejected, category: 'private-canary' })), null);
   assert.equal(decisionReceipt(make('InvocationStopped', { ...rejected, phase: 'Invocation', outcome: 'Stopped',

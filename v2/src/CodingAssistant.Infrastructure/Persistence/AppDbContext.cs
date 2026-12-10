@@ -109,6 +109,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     internal DbSet<NativeCleanupReceipt> NativeCleanupReceipts => Set<NativeCleanupReceipt>();
 
+    internal DbSet<NativeMissingJournalDisposition> NativeMissingJournalDispositions => Set<NativeMissingJournalDisposition>();
+
     public DbSet<Domain.Atlas.AtlasImport> AtlasImports => Set<Domain.Atlas.AtlasImport>();
 
     public DbSet<Domain.Atlas.AtlasImportFile> AtlasImportFiles => Set<Domain.Atlas.AtlasImportFile>();

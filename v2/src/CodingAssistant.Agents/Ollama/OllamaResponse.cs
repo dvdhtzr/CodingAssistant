@@ -36,12 +36,26 @@ public static class OllamaResponse
             throw new DomainException(ErrorCode.ModelOutputRejected);
         }
 
+        if (purpose == AgentPurpose.CausalEvidenceSelection &&
+            (!response.TryGetProperty("done", out var done) || done.ValueKind != JsonValueKind.True ||
+                !response.TryGetProperty("done_reason", out var completed) || completed.ValueKind != JsonValueKind.String ||
+                completed.GetString() != "stop" || message.TryGetProperty("tool_calls", out _)))
+        {
+            throw new DomainException(ErrorCode.ModelOutputRejected);
+        }
+
         var finalText = content.GetString() ?? "";
         if (string.IsNullOrWhiteSpace(finalText))
         {
             var hasThinking = message.TryGetProperty("thinking", out var thinking) &&
                 thinking.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(thinking.GetString());
             throw new DomainException(hasThinking ? ErrorCode.ModelThinkingOnly : ErrorCode.ModelOutputRejected);
+        }
+
+        if (purpose == AgentPurpose.CausalEvidenceSelection)
+        {
+            // Keep the exact answer for the independent assignment-bound parser.
+            return finalText;
         }
 
         // Engineering answers are JSON, and real source can contain a literal "<think>" string, so a
@@ -124,5 +138,6 @@ public static class OllamaResponse
 
     private static bool IsLongForm(AgentPurpose purpose) =>
         purpose is AgentPurpose.Specification or AgentPurpose.SoftwareEngineer or
-            AgentPurpose.LeadSoftwareEngineer or AgentPurpose.QaEngineer or AgentPurpose.BehavioralContractReview;
+            AgentPurpose.LeadSoftwareEngineer or AgentPurpose.QaEngineer or AgentPurpose.BehavioralContractReview or
+            AgentPurpose.CausalEvidenceSelection;
 }

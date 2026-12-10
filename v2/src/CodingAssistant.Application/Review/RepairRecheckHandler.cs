@@ -81,7 +81,7 @@ public sealed class RepairRecheckHandler(IRepairRecheckStore store, IRepairReche
     {
         var gated = work.Findings.Select(f => (Finding: f,
             Gate: RepairRecheckGate.Evaluate(f.Finding, work.Child.Sources, work.Binding.AuthorizedPaths))).ToArray();
-        var verdicts = new Dictionary<string, string>(StringComparer.Ordinal);
+        var verdicts = new Dictionary<(string ReviewId, string Path, int Index), string>();
         foreach (var (origin, role) in new[] { ("LeadSoftwareEngineer", AgentRole.LeadSoftwareEngineer), ("QaEngineer", AgentRole.QaEngineer) })
         {
             var items = gated.Where(g => g.Gate == RepairRecheckGate.Passed && g.Finding.Finding.Origin == origin)
@@ -105,17 +105,31 @@ public sealed class RepairRecheckHandler(IRepairRecheckStore store, IRepairReche
                 throw new DomainException(ErrorCode.LocalModelUnavailable);
             }
 
-            var reference = EngineeringRunState.ReferenceFor(work.Binding.ChildRunId, "recheck:" + recheck.Value + ":" + origin);
-            var answers = await rechecker.VerifyAsync(new RepairRecheckInput(project, role, model, digest!, reference,
-                work.Objective, items, work.Child.Sources), cancellation);
-            foreach (var answer in answers)
+            // Finding indices are per file, not per review. Partition multi-file work
+            // so the existing wire protocol never receives ambiguous identities.
+            var groups = items.GroupBy(item => item.Path, StringComparer.Ordinal).ToArray();
+            foreach (var group in groups)
             {
-                verdicts[Key(answer.ReviewId, answer.FindingIndex)] = answer.Verdict;
+                var batch = group.ToArray();
+                var reference = EngineeringRunState.ReferenceFor(work.Binding.ChildRunId, "recheck:" + recheck.Value + ":" + origin +
+                    (groups.Length == 1 ? "" : ":" + Sha256Hex.Of(group.Key).Value));
+                var answers = await rechecker.VerifyAsync(new RepairRecheckInput(project, role, model, digest!, reference,
+                    work.Objective, batch, work.Child.Sources), cancellation);
+                if (answers.Count != batch.Length || answers.Select(answer => (answer.ReviewId, answer.FindingIndex)).Distinct().Count() != batch.Length ||
+                    answers.Any(answer => !batch.Any(item => item.ReviewId == answer.ReviewId && item.FindingIndex == answer.FindingIndex)))
+                {
+                    throw new DomainException(ErrorCode.ModelOutputRejected);
+                }
+
+                foreach (var answer in answers)
+                {
+                    verdicts.Add((answer.ReviewId, group.Key, answer.FindingIndex), answer.Verdict);
+                }
             }
         }
 
         return gated.Select(g => new RepairRecheckFindingView(g.Finding.ReviewId, g.Finding.FindingIndex, g.Finding.Finding.Origin,
-            g.Finding.Finding.Path, g.Gate, VerdictFor(g.Gate, verdicts.GetValueOrDefault(Key(g.Finding.ReviewId, g.Finding.FindingIndex))),
+            g.Finding.Finding.Path, g.Gate, VerdictFor(g.Gate, verdicts.GetValueOrDefault((g.Finding.ReviewId, g.Finding.Finding.Path, g.Finding.FindingIndex))),
             "Open")).ToArray();
     }
 
@@ -125,7 +139,4 @@ public sealed class RepairRecheckHandler(IRepairRecheckStore store, IRepairReche
         RepairRecheckGate.OutOfScope => "NotChecked",
         _ => "NotAddressed",
     };
-
-    private static string Key(string reviewId, int index) =>
-        reviewId + "#" + index.ToString(System.Globalization.CultureInfo.InvariantCulture);
 }

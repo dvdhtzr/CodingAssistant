@@ -2,10 +2,12 @@ using System.Text.Json;
 using CodingAssistant.Application.Collaboration;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Application.Review;
+using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Review;
 using CodingAssistant.Infrastructure.Persistence;
+using CodingAssistant.Tests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -45,15 +47,21 @@ public sealed partial class VerificationScopeTests
     }
 
     [Theory]
-    [InlineData("Addressed", "StaticConcernsAddressed")]
-    [InlineData("NotAddressed", "Escalated")]
-    [InlineData("Decline", "Ready")]
-    [InlineData("Malformed", "Ready")]
-    [InlineData("Revoke", "Escalated")]
+    [InlineData("Addressed", "StaticConcernsAddressed", false)]
+    [InlineData("NotAddressed", "Escalated", false)]
+    [InlineData("Decline", "Ready", false)]
+    [InlineData("Malformed", "Ready", false)]
+    [InlineData("Revoke", "Escalated", false)]
+    [InlineData("Addressed", "StaticConcernsAddressed", true)]
+    [InlineData("NotAddressed", "Escalated", true)]
     public async Task Bounded_lineage_automatically_coordinates_and_admits_an_exact_second_repair_or_stops(
-        string outcome, string terminal)
+        string outcome, string terminal, bool quality)
     {
-        var (project, run, _) = await SeedAsync();
+        var outline = quality ? PlanningScenario.Outline with
+        {
+            TestStrategy = [.. PlanningScenario.Outline.TestStrategy, EngineeringSourceQuality.PlanMarker],
+        } : null;
+        var (project, run, _) = await SeedAsync(outline: outline);
         using var client = host.CreateAuthenticatedClient();
         var (session, authority, request) = await PrepareLineageRepairAsync(project, run, client, 8);
         var originalEngineer = host.Chat.EngineerReply;

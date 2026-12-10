@@ -5,12 +5,15 @@ param(
     [ValidatePattern('^windows-static-web-[a-f0-9]{12}\.json$')][string]$TrustedReceiptName,
     [string]$ReceiptNames = $env:CODINGASSISTANT_TEST_PILOT_RECEIPTS,
     [switch]$PipeProbeOnly,
+    [switch]$TransportProbeOnly,
     [string]$OutputDirectory = (Join-Path $env:LOCALAPPDATA 'CodingAssistant-V8-QualificationAdapter')
 )
 $ErrorActionPreference = 'Stop'
 $v2 = $PSScriptRoot
 $root = Split-Path -Parent $v2
 $branch = 'feature/v8-qualification-adapter'
+if ($TransportProbeOnly) { $branch = 'feature/v8-actual-candidate-qualification' }
+if ($TransportProbeOnly -and $PipeProbeOnly) { throw 'Choose one probe mode' }
 function Git([string[]]$Arguments) {
     $result = & git.exe -C $root @Arguments
     if ($LASTEXITCODE -ne 0) { throw "Git failed: $Arguments" }
@@ -149,7 +152,7 @@ try {
     & dotnet.exe build CodingAssistant.slnx 2>&1 |
         Tee-Object -FilePath (Join-Path $out 'build.txt')
     if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
-    if (!$PipeProbeOnly) {
+    if (!$PipeProbeOnly -and !$TransportProbeOnly) {
         Write-Host 'Backend regression (model-free)'
     & dotnet.exe test --solution CodingAssistant.slnx --no-build --no-progress --no-ansi |
         Tee-Object -FilePath (Join-Path $out 'backend.txt')
@@ -219,6 +222,7 @@ try {
         $evidence.ownerPipeProbePassed -ne $true -or $evidence.foreignClientRefused -ne $true -or
         $evidence.priorConsentRefused -ne $true -or $evidence.changedPlanRefused -ne $true -or
         $evidence.revokedExecutablePlanRefused -ne $true -or $evidence.observationControlsPassed -ne $true -or
+        $evidence.fullTransportProbePassed -ne $true -or
         $evidence.actualConsentSupplied -ne $false -or
         $evidence.admissionState -cne 'Revoked' -or $evidence.revokedMappingBlocked -ne $true -or
         $evidence.closedAuthorization -cne 'EVALUATION_RUNTIME_UNQUALIFIED' -or
@@ -237,13 +241,18 @@ try {
     }
     if (Test-Path -LiteralPath (Join-Path $journal 'active')) { throw 'Active journal appeared; no qualification marker' }
     Guard
-    Write-Host 'V8_QUALIFICATION_ADAPTER_PASS' -ForegroundColor Green
+    if ($TransportProbeOnly) {
+        Write-Host 'V8_QUALIFICATION_TRANSPORT_PROBE_PASS' -ForegroundColor Green
+    } else {
+        Write-Host 'V8_QUALIFICATION_ADAPTER_PASS' -ForegroundColor Green
+    }
 } catch {
     if ($PipeProbeOnly) { Write-Host 'V8_QUALIFICATION_PIPE_PROBE_FAIL' -ForegroundColor Red }
+    elseif ($TransportProbeOnly) { Write-Host 'V8_QUALIFICATION_TRANSPORT_PROBE_FAIL' -ForegroundColor Red }
     else { Write-Host 'V8_QUALIFICATION_ADAPTER_FAIL' -ForegroundColor Red }
     if (Test-Path -LiteralPath $report) {
         Get-Content -LiteralPath $report -Raw | ConvertFrom-Json |
-            Select-Object commit,passed,stage,failureType,failureCode,ownershipPredicate,ownershipDetail,elapsedMs |
+            Select-Object commit,passed,stage,failureType,failureCode,ownershipPredicate,ownershipDetail,TransportExitCode,TransportStdoutBytes,TransportStderrBytes,TransportBlockedReason,elapsedMs |
             Format-List | Out-Host
     }
     throw

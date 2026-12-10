@@ -95,6 +95,19 @@ internal sealed class EfRepairRecheckStore(IDbContextFactory<AppDbContext> conte
             throw new DomainException(ErrorCode.InvalidState);
         }
 
+        if (findings.Count != work.Findings.Count ||
+            findings.Select(f => (f.ReviewId, f.Path, f.FindingIndex)).Distinct().Count() != findings.Count ||
+            work.Findings.Any(expected => !findings.Any(actual => actual.ReviewId == expected.ReviewId &&
+                actual.Path == expected.Finding.Path && actual.FindingIndex == expected.FindingIndex &&
+                actual.Origin == expected.Finding.Origin &&
+                actual.Gate == RepairRecheckGate.Evaluate(expected.Finding, work.Child.Sources, work.Binding.AuthorizedPaths) &&
+                actual.State == "Open" && actual.Receipt is null &&
+                (actual.Gate == RepairRecheckGate.Passed ? actual.Verdict is "Addressed" or "NotAddressed" or "UnableToDetermine" :
+                    actual.Gate == RepairRecheckGate.OutOfScope ? actual.Verdict == "NotChecked" : actual.Verdict == "NotAddressed"))))
+        {
+            throw new DomainException(ErrorCode.SourceChanged);
+        }
+
         await SaveAsync(context, row, findings, now, cancellation);
         await transaction.CommitAsync(cancellation);
     }

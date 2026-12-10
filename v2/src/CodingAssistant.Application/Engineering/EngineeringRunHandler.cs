@@ -31,6 +31,21 @@ public sealed class EngineeringRunHandler(
     {
         var payload = job.Payload<EngineeringRunJob>();
         var state = await store.LoadAsync(ProjectId.Parse(payload.ProjectId), payload.RunId, cancellation);
+        if (state.Planning.Specification?.Content.StartsWith(BoundedSourceDiagnostic.SpecificationPrefix, StringComparison.Ordinal) == true &&
+            (job.Attempt != 0 || !Sha256Hex.IsValid(payload.BoundedAdmissionSha256)))
+        {
+            return ErrorCode.InvalidState;
+        }
+
+        var contractAware = state.Planning.Specification?.Content.StartsWith(
+            BoundedSourceDiagnostic.PreparationSpecificationPrefix, StringComparison.Ordinal) == true ||
+            state.Planning.LatestPlan?.Outline.TestStrategy.Contains(BoundedSourceDiagnostic.PreparationMarker, StringComparer.Ordinal) == true;
+        if (contractAware && (job.Attempt != 0 || state.Run.Status != EngineeringRunStatus.Running ||
+            !await store.AdmitContractAwareJobAsync(ProjectId.Parse(payload.ProjectId), job.Id, payload, cancellation)))
+        {
+            return ErrorCode.InvalidState;
+        }
+
         return state.Run.Status == EngineeringRunStatus.Running ? null : ErrorCode.InvalidState;
     }
 

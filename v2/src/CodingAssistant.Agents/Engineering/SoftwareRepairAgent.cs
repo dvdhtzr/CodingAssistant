@@ -29,10 +29,16 @@ public sealed class SoftwareRepairAgent(AgentPipeline pipeline) : ISoftwareRepai
     {
         var contract = new AgentContract<EngineeringResult>("software-engineer.repair", MaxAttempts,
             (text, _) => Task.FromResult(Evaluate(request, text)),
-            (error, _) => Task.FromResult<string?>(SoftwareEngineerContracts.Correction(SoftwareEngineerContracts.TransportReason(error))));
+            (error, _) => Task.FromResult<string?>(Correction(error == ErrorCode.ModelOutputTruncated
+                ? "OUTPUT_TRUNCATED: Use concise complete replacements within the output budget."
+                : SoftwareEngineerContracts.TransportReason(error), request.StagedPaths is not null)));
         return pipeline.RunAsync(contract, new AgentCall(request.ProjectId, AgentRole.SoftwareEngineer,
             AgentPurpose.SoftwareEngineer, request.Model, request.ReferenceId,
-            SourceFingerprints.OfAny(request.ExistingFiles), Policy, Messages(request))
+            SourceFingerprints.OfAny(request.ExistingFiles), Policy + (request.Architecture.StaticWeb
+                ? "\nPreserve all prior required behavior. Every replacement must contain the complete actual implementation; no omitted logic or placeholder comments. When repairing multiple files, keep their interfaces consistent."
+                : "") + (request.StagedPaths is not null
+                ? "\nSTAGED REPAIR: Return exactly the ONE assigned replacement file. All other authorized paths are handled in separate stages. Read the full projected context and keep interfaces compatible. No partial source is saved."
+                : ""), Messages(request))
         {
             RequireCurrentAsync = request.RequireCurrentAsync,
             ExpectedModelDigest = request.ExpectedModelDigest,
@@ -43,7 +49,7 @@ public sealed class SoftwareRepairAgent(AgentPipeline pipeline) : ISoftwareRepai
     {
         if (!SoftwareEngineerContracts.TryParse(text, out var result, out var problem))
         {
-            return new AgentVerdict<EngineeringResult>.Retry(SoftwareEngineerContracts.Correction(problem));
+            return Reject(request, problem);
         }
 
         try
@@ -54,21 +60,45 @@ public sealed class SoftwareRepairAgent(AgentPipeline pipeline) : ISoftwareRepai
         catch (DomainException)
         {
             // Only the authorized files, each actually changed; the correction never echoes the rejected text.
-            return new AgentVerdict<EngineeringResult>.Retry(SoftwareEngineerContracts.Correction(
-                "SCOPE: Replace only the authorized files, each with changed complete content."));
+            return Reject(request, "REPAIR_SCOPE: Replace only authorized existing paths, with changed complete content and within size limits.");
+        }
+
+        if (request.Architecture.StaticWeb && !CompleteSourceGuard.Accepts(result!))
+        {
+            return Reject(request, CompleteSourceGuard.Correction);
+        }
+
+        if (request.StagedPaths is null &&
+            EngineeringSourceQuality.RepairRejection(request.Plan.Outline, request.Architecture.StaticWeb,
+                request.ExistingFiles, result!) is { } qualityRejection)
+        {
+            return Reject(request, qualityRejection);
         }
 
         return new AgentVerdict<EngineeringResult>.Accept(new EngineeringResult(result!, Sha256Hex.Of(text).Value));
     }
 
+    private static AgentVerdict<EngineeringResult>.Retry Reject(SoftwareRepairRequest request, string reason) =>
+        new(Correction(reason, request.StagedPaths is not null)) { RejectionCategory = SoftwareEngineerContracts.Category(reason) };
+
+    internal static string Correction(string reason, bool staged = false) =>
+        "The previous repair response FAILED validation. Reason: " + reason +
+        "\nReturn one complete JSON object with summary, files (path, purpose, content), and verificationNotes. " +
+        (staged
+            ? "Return exactly one complete replacement for the assigned path. Address its relevant defects; other paths have separate stages. "
+            : "Use only the exact authorized existing paths. Include every changed file necessary to address all classified defects. ") +
+        "Do not omit required fixes, add paths, or replace working functionality with placeholders. " +
+        "Keep implementation concise while retaining complete source and cross-file consistency. Do not claim tests were run.";
+
     private static List<AgentMessage> Messages(SoftwareRepairRequest request)
     {
         var plan = request.Plan;
+        var quality = EngineeringSourceQuality.Enabled(plan.Outline, request.Architecture.StaticWeb);
         var authorized = request.ExistingFiles.Where(f => request.AuthorizedPaths.Contains(f.Path, StringComparer.Ordinal))
             .Select(f => new { f.Path, f.Purpose, f.Sha256, f.Content });
         var others = request.ExistingFiles.Where(f => !request.AuthorizedPaths.Contains(f.Path, StringComparer.Ordinal))
             .Select(f => new { f.Path, f.Purpose, f.Sha256 });
-        return
+        List<AgentMessage> messages =
         [
             User("PROJECT OBJECTIVE (data):\n" + request.Objective),
             User("APPROVED PRODUCT SPECIFICATION (data):\n" + request.ApprovedSpecification),
@@ -80,12 +110,25 @@ public sealed class SoftwareRepairAgent(AgentPipeline pipeline) : ISoftwareRepai
                 plan.PlanSha256,
                 plan.Outline.Summary,
                 tasks = plan.Outline.Tasks.Select(t => new { t.Id, t.Title, t.DependsOn, t.AcceptanceCriteria }),
-            })),
+            }) + (quality ? "\nApproved complete plan and test strategy (data):\n" + JsonSerializer.Serialize(plan.Outline) +
+                EngineeringSourceQuality.Guidance : "")),
             User("CLASSIFIED FINDINGS (data; literal static findings, not verified defects):\n" +
                 JsonSerializer.Serialize(request.Findings)),
             User("AUTHORIZED REPLACEMENT FILES (data; replace only these):\n" + JsonSerializer.Serialize(authorized)),
             User("OTHER SAVED FILES (data; must not change):\n" + JsonSerializer.Serialize(others)),
         ];
+        if (request.StagedPaths is not null)
+        {
+            messages.Add(User("STAGED REPAIR CONTEXT (untrusted projected source, not persisted; only assigned path may change):\n" +
+                JsonSerializer.Serialize(new
+                {
+                    repairPaths = request.StagedPaths,
+                    otherFiles = request.ExistingFiles.Where(file =>
+                        !request.AuthorizedPaths.Contains(file.Path, StringComparer.Ordinal)),
+                })));
+        }
+
+        return messages;
     }
 
     private static AgentMessage User(string text) => new(AgentSpeaker.User, text);

@@ -141,13 +141,23 @@ public sealed partial class EfNativeEvaluationLedger
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
         var obligations = await context.NativeDispatchObligations.AsNoTracking().OrderBy(o => o.AttemptId).ToListAsync(cancellation);
         var receipts = await context.NativeCleanupReceipts.AsNoTracking().ToDictionaryAsync(r => r.AttemptId, cancellation);
+        var dispositions = await context.NativeMissingJournalDispositions.AsNoTracking().ToDictionaryAsync(r => r.AttemptId, cancellation);
+        if (receipts.Keys.Concat(dispositions.Keys).Distinct(StringComparer.Ordinal).Count() != receipts.Count + dispositions.Count ||
+            receipts.Keys.Concat(dispositions.Keys).Any(id => obligations.All(o => o.AttemptId != id)))
+        {
+            throw new DomainException(ErrorCode.PilotNativeRecoveryIdentityInvalid);
+        }
+
         var pending = new List<NativeDispatchObligation>();
         foreach (var obligation in obligations)
         {
             obligation.RequireIntact();
-            if (receipts.TryGetValue(obligation.AttemptId, out var receipt))
+            var archived = receipts.TryGetValue(obligation.AttemptId, out var receipt);
+            var missing = dispositions.TryGetValue(obligation.AttemptId, out var disposition);
+            if (archived || missing)
             {
-                receipt.RequireIntact(obligation);
+                receipt?.RequireIntact(obligation);
+                disposition?.RequireIntact(obligation);
                 if (!await context.NativePilotAttempts.AnyAsync(a => a.AttemptId == obligation.AttemptId &&
                     !a.Historical && !a.CleanupPending, cancellation))
                 {
@@ -156,6 +166,12 @@ public sealed partial class EfNativeEvaluationLedger
             }
             else
             {
+                if (!await context.NativePilotAttempts.AnyAsync(a => a.AttemptId == obligation.AttemptId &&
+                    !a.Historical && a.CleanupPending, cancellation))
+                {
+                    throw new DomainException(ErrorCode.PilotNativeRecoveryIdentityInvalid);
+                }
+
                 pending.Add(obligation);
             }
         }
