@@ -1,10 +1,11 @@
-# D12.3 owner-local, model-free cohort preflight (local inventory GET only).
+# D12.3 owner-local, model-free cohort orchestration (local inventory GET only).
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][ValidatePattern('^[a-f0-9]{40}$')][string]$ExpectedCommit,
     [string]$AcceptedReadback,
     [string]$AcceptedPreparation,
-    [string]$AcceptedDispatch
+    [string]$AcceptedDispatch,
+    [string]$AcceptedCohortPreflight
 )
 $ErrorActionPreference = 'Stop'
 $v2 = $PSScriptRoot
@@ -52,7 +53,8 @@ $allowed = @(
     'v2/tests/CodingAssistant.Host.Tests/D12CausalPersistentReceiptTests.cs',
     'v2/tests/CodingAssistant.Host.Tests/D12CausalOwnerPreparationTests.cs',
     'v2/tests/CodingAssistant.Host.Tests/D12CausalDispatchTests.cs',
-    'v2/tests/CodingAssistant.Host.Tests/D12CausalCohortPreflightTests.cs'
+    'v2/tests/CodingAssistant.Host.Tests/D12CausalCohortPreflightTests.cs',
+    'v2/tests/CodingAssistant.Host.Tests/D12CausalCohortOrchestrationTests.cs'
 )
 $changed = @(Git @('diff','--name-only',$baseline,$ExpectedCommit))
 if (@($changed | Where-Object { $_ -cnotin $allowed }).Count -or
@@ -147,13 +149,33 @@ if ($dispatch.commit -cne '8aa95d6791966fabf86aa6918f4c4f552e4b3065' -or $dispat
     (Hash $dispatch.privatePromptManifest) -cne $dispatch.promptManifestSha256 -or
     $dispatch.preparationSha256 -cne $prior.preparationSha256) { throw 'Invalid accepted dispatch evidence' }
 $inputs += @($AcceptedDispatch,$dispatch.privatePreparation,$dispatch.privatePromptManifest)
+if (!$AcceptedCohortPreflight) {
+    $cohortMatches = @(Get-ChildItem -LiteralPath (Join-Path $env:LOCALAPPDATA 'CodingAssistant-V8-D12CausalInvestigation') -Filter 'd12-3-cohort-preflight-validation.json' -Recurse -File |
+        Where-Object {
+            $candidate = ReadJson $_.FullName
+            $candidate.commit -ceq 'd66e90c23fbc76dcee6c29bbb2be6ea0d908c2e3' -and $candidate.status -ceq 'Passed' -and
+                $candidate.marker -ceq 'V8_D12_CAUSAL_COHORT_PREFLIGHT_PASS'
+        })
+    if ($cohortMatches.Count -ne 1) { throw 'Expected one accepted cohort preflight; supply -AcceptedCohortPreflight if ambiguous' }
+    $AcceptedCohortPreflight = $cohortMatches[0].FullName
+}
+$priorCohort = ReadJson $AcceptedCohortPreflight
+if ($priorCohort.commit -cne 'd66e90c23fbc76dcee6c29bbb2be6ea0d908c2e3' -or
+    $priorCohort.status -cne 'Passed' -or $priorCohort.marker -cne 'V8_D12_CAUSAL_COHORT_PREFLIGHT_PASS' -or
+    (Hash $priorCohort.privateCohortPreflight) -cne $priorCohort.cohortPreflightSha256) { throw 'Invalid accepted cohort preflight' }
+$priorCohortReport = ReadJson $priorCohort.privateCohortPreflight
+if ($priorCohortReport.bindingSha256 -cne $priorCohort.cohortBindingSha256 -or
+    $priorCohortReport.binding.dispatchValidationSha256 -cne (Hash $AcceptedDispatch) -or
+    $priorCohortReport.binding.preparationSha256 -cne $dispatch.preparationSha256 -or
+    $priorCohortReport.binding.promptManifestSha256 -cne $dispatch.promptManifestSha256) { throw 'Accepted cohort evidence mismatch' }
+$inputs += @($AcceptedCohortPreflight,$priorCohort.privateCohortPreflight)
 $before = @{}
 foreach ($path in $inputs) { $before[$path] = Hash $path }
 $out = Join-Path (Join-Path $env:LOCALAPPDATA 'CodingAssistant-V8-D12CausalInvestigation') ($ExpectedCommit.Substring(0,12)+'-'+[Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $out | Out-Null
 $state = [ordered]@{commit=$ExpectedCommit; branch=$branch; repository=$root; status='Running'; marker=$null; error=$null; stages=@(); retainedHashes=$before; actualInferenceRequested=$false; generatedSourceExecuted=$false; repairAuthorized=$false; executionEnabled=$false; runtimeQualified=$false; productAccepted=$false}
 function SaveState {
-    $state | ConvertTo-Json -Depth 15 | Set-Content -LiteralPath (Join-Path $out 'd12-3-cohort-preflight-validation.json') -Encoding UTF8
+    $state | ConvertTo-Json -Depth 15 | Set-Content -LiteralPath (Join-Path $out 'd12-3-cohort-orchestration-validation.json') -Encoding UTF8
 }
 function RunStage([string]$Name,[string[]]$Arguments) {
     $stdout = Join-Path $out ($Name+'.stdout.txt')
@@ -212,6 +234,8 @@ try {
     if (!(Select-String -LiteralPath (Join-Path $out 'causal-receipt-bound-dispatch.stdout.txt') -Pattern '^\s*passed .*\.D12_3_causal_receipt_bound_dispatch_controls(?:\s*\(|\()' -Quiet)) { throw 'Missing causal receipt-bound dispatch controls pass' }
     RunStage 'causal-cohort-claim' @('test','--project','tests/CodingAssistant.Host.Tests','--no-build','--filter','D12_3_causal_cohort_claim_controls','--output','Detailed','--no-progress','--no-ansi')
     if (!(Select-String -LiteralPath (Join-Path $out 'causal-cohort-claim.stdout.txt') -Pattern '^\s*passed .*\.D12_3_causal_cohort_claim_controls(?:\s*\(|\()' -Quiet)) { throw 'Missing causal cohort claim controls pass' }
+    RunStage 'causal-cohort-orchestration' @('test','--project','tests/CodingAssistant.Host.Tests','--no-build','--filter','D12_3_causal_cohort_orchestration_controls','--output','Detailed','--no-progress','--no-ansi')
+    if (!(Select-String -LiteralPath (Join-Path $out 'causal-cohort-orchestration.stdout.txt') -Pattern '^\s*passed .*\.D12_3_causal_cohort_orchestration_controls(?:\s*\(|\()' -Quiet)) { throw 'Missing causal cohort orchestration controls pass' }
     RunStage 'causal-fixed-identity' @('test','--project','tests/CodingAssistant.Host.Tests','--no-build','--filter','D12_3_fixed_commission_identity_controls','--output','Detailed','--no-progress','--no-ansi')
     if (!(Select-String -LiteralPath (Join-Path $out 'causal-fixed-identity.stdout.txt') -Pattern '^\s*passed .*\.D12_3_fixed_commission_identity_controls(?:\s*\(|\()' -Quiet)) { throw 'Missing fixed identity pass' }
     $preparation = Join-Path (Join-Path $out 'private-review') 'causal-preparation.json'
@@ -304,6 +328,13 @@ try {
     foreach ($flag in @('authorizationReady','authorizationConsumed','actualInferenceRequested','generatedSourceExecuted','repairAuthorized','executionEnabled','runtimeQualified','productAccepted')) {
         if ($cohortReport.$flag -ne $false) { throw "Unexpected cohort preflight flag: $flag" }
     }
+    foreach ($property in @('historicalLiveSha256','dispatchValidationSha256','preparationSha256','promptManifestSha256','databaseSha256','model','modelDigest','serverVersion','maximumRounds')) {
+        if ($cohortReport.binding.$property -cne $priorCohortReport.binding.$property) { throw "Cohort binding changed: $property" }
+    }
+    if (($cohortReport.binding.slots | ConvertTo-Json -Depth 10 -Compress) -cne ($priorCohortReport.binding.slots | ConvertTo-Json -Depth 10 -Compress)) {
+        throw 'Accepted cohort slots changed'
+    }
+    $state['acceptedCohortPreflightSha256'] = $before[$AcceptedCohortPreflight]
     $state['privateCohortPreflight'] = $cohort
     $state['cohortPreflightSha256'] = Hash $cohort
     $state['cohortBindingSha256'] = $cohortReport.bindingSha256
@@ -321,13 +352,13 @@ try {
     }
     Guard
     $state.status = 'Passed'
-    $state.marker = 'V8_D12_CAUSAL_COHORT_PREFLIGHT_PASS'
+    $state.marker = 'V8_D12_CAUSAL_COHORT_ORCHESTRATION_PASS'
     SaveState
     Write-Host $state.marker -ForegroundColor Green
 } catch {
     $state.status = 'Failed'
     $state.error = $_.Exception.Message
-    $state.marker = 'V8_D12_CAUSAL_COHORT_PREFLIGHT_FAIL'
+    $state.marker = 'V8_D12_CAUSAL_COHORT_ORCHESTRATION_FAIL'
     SaveState
     Write-Host $state.marker -ForegroundColor Red
     throw
