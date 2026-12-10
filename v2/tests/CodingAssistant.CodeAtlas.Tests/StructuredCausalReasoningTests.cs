@@ -173,7 +173,7 @@ public sealed class StructuredCausalReasoningTests
         Assert.False(omitted.StructuredCoverageComplete);
         Assert.Contains(omitted.Findings, f => f.Issue == "MissingEffect");
         Assert.Contains(omitted.Findings, f => f.Issue == "UnresolvedCounterevidence");
-        var wrong = Check(Reply(nodes.Select(n => n.Classification == "ConditionalDefectCandidate"
+        var wrong = Check(Reply(nodes.Select(n => n.classification == "ConditionalDefectCandidate"
             ? n with { classification = "PrimaryDefectCandidate" } : n), edges, counters));
         Assert.Contains(wrong.Findings, f => f.Issue == "IncorrectClassification");
         var unconditional = Check(Reply(nodes, edges.Select(e => e with { condition = "Always executes." }), counters));
