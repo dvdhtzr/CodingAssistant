@@ -3,7 +3,7 @@ using CodingAssistant.Agents.Ollama;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
-using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Execution;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Review;
@@ -40,6 +40,43 @@ public sealed partial class VerificationScopeTests
             Name = name,
             Sha256 = BoundedHash(Path.Combine(directory, name)),
         }).ToArray()).Value;
+    }
+
+    [Fact]
+    public void D12_failure_projection_refuses_invalid_cases_and_binds_exact_source()
+    {
+        var files = new[]
+        {
+            new EngineeringSourceFile("app.js", "Script", "// inert fixture", Sha256Hex.Of("// inert fixture").Value, HexId.New(), "fixture"),
+            new EngineeringSourceFile("index.html", "Entry", "<html></html>", Sha256Hex.Of("<html></html>").Value, HexId.New(), "fixture"),
+        };
+        var hash = new string('a', 64);
+        var identity = new NativeEvaluationIdentity(HexId.New(), HexId.New(), HexId.New(), hash, hash, hash,
+            "fixture", SourceFingerprints.Of(files), hash, hash, hash, hash, hash, hash, hash, hash, hash,
+            hash, hash, NativeEvaluationIdentity.CurrentProfileSha256(), hash);
+        var attempt = HexId.New();
+        var observations = new Dictionary<string, bool>(StringComparer.Ordinal)
+        {
+            ["mouse_2_plus_3_equals_5"] = true,
+            ["keyboard_12_5_divided_by_2"] = true,
+            ["decimal_0_1_plus_0_2"] = true,
+            ["backspace_and_divide_by_zero"] = true,
+            ["back_and_history_recall"] = true,
+            ["history_survives_page_reload"] = false,
+            ["history_survives_browser_restart"] = false,
+        };
+        RuntimeFailureInvestigation Prepare() => RuntimeFailureInvestigation.Prepare(identity, attempt,
+            hash, hash, hash, hash, hash, JsonSerializer.SerializeToElement(observations), files);
+        var projected = Prepare();
+        Assert.Equal(new[] { "history:2", "history:3" }, projected.FailedCriteria.Select(item => item.CriterionId));
+        Assert.Equal(projected.Digest(), Prepare().Digest());
+        Assert.Equal(2, projected.MaximumCorrectiveChildren);
+        Assert.False(projected.RepairAuthorized || projected.ExecutionEnabled || projected.Verified);
+        observations["history_survives_page_reload"] = true;
+        observations["history_survives_browser_restart"] = true;
+        Assert.Throws<DomainException>(() => Prepare());
+        observations.Remove("history_survives_browser_restart");
+        Assert.Throws<DomainException>(() => Prepare());
     }
 
     [Fact]
@@ -219,7 +256,7 @@ public sealed partial class VerificationScopeTests
             }))
             {
                 var services = snapshot.Services;
-                _ = await RequireD11NativeReadinessAsync(services, defaults, input, token, requireUnusedNativeLedger: false);
+                _ = await RequireD11NativeReadinessAsync(services, defaults, input, token, reconciledAttempt: D12FailedAttempt);
                 var contexts = services.GetRequiredService<IDbContextFactory<AppDbContext>>();
                 await using var db = await contexts.CreateDbContextAsync(token);
                 var review = await db.NativeEvaluationReviews.AsNoTracking().SingleAsync(token);

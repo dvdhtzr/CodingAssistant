@@ -31,6 +31,7 @@ $allowed = @(
     'v2/docs/COORDINATED_ROADMAP.md',
     'v2/Test-V8D12RuntimeFailure.ps1',
     'v2/tests/CodingAssistant.Host.Tests/D11NativeReadinessTests.cs',
+    'v2/tests/CodingAssistant.Host.Tests/D11CommissionPreparation.cs',
     'v2/tests/CodingAssistant.Host.Tests/D12RuntimeFailureTests.cs',
     'v2/src/CodingAssistant.Domain/Review/RuntimeFailureInvestigation.cs'
 )

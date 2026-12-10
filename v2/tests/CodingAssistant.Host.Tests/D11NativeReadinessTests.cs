@@ -208,7 +208,7 @@ public sealed partial class VerificationScopeTests
             input.Retained.Original.BinderPins, services.GetRequiredService<IBehavioralAssertionProjector>(), token);
 
     private static async Task<int> RequireD11NativeReadinessAsync(IServiceProvider services, ModelDefaults defaults,
-        D11NativePreparationInput input, CancellationToken token, bool requireUnusedNativeLedger = true)
+        D11NativePreparationInput input, CancellationToken token, string? reconciledAttempt = null)
     {
         var retained = input.Retained;
         var contexts = services.GetRequiredService<IDbContextFactory<AppDbContext>>();
@@ -218,7 +218,7 @@ public sealed partial class VerificationScopeTests
             var project = ProjectId.Parse(package.ProjectId);
             var scenario = retained.Binding.Scoped.Preparation.Scenarios.Single(item => item.Scenario == package.Scenario);
             var current = await CaptureD11CandidateAsync(services, retained.Binding.Scoped, scenario, project, package.FinalRunId,
-                token, D11ConsumedCommission, retained.Binding.Driver, requireExistingMapping: true);
+                token, D11ConsumedCommission, retained.Binding.Driver, requireExistingMapping: true, reconciledAttempt: reconciledAttempt);
             Assert.Equal(CanonicalJson.Hash(package), CanonicalJson.Hash(current));
             var candidate = input.Candidates.Single(item => item.Scenario == package.Scenario);
             var readback = await advisory.GetAsync(project, candidate.Review.Id, token);
@@ -247,7 +247,7 @@ public sealed partial class VerificationScopeTests
 
         await using var countDb = await contexts.CreateDbContextAsync(token);
         var leases = await countDb.InferenceLeases.CountAsync(token);
-        if (requireUnusedNativeLedger)
+        if (reconciledAttempt is null)
         {
             await RequireD11IntegrationClosedAsync(services, retained, leases, token);
         }

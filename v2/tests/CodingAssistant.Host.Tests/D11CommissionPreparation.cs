@@ -193,7 +193,8 @@ public sealed partial class VerificationScopeTests
 
     private static async Task<D11CandidatePackage> CaptureD11CandidateAsync(IServiceProvider services,
         D11ScopedBinding binding, ContractAwareScenario scenario, ProjectId project, string runId, CancellationToken token,
-        string? commissionDigest = null, BehavioralDriverBinding? expectedDriver = null, bool requireExistingMapping = false)
+        string? commissionDigest = null, BehavioralDriverBinding? expectedDriver = null, bool requireExistingMapping = false,
+        string? reconciledAttempt = null)
     {
         var authority = commissionDigest ?? binding.Digest();
         var contexts = services.GetRequiredService<IDbContextFactory<AppDbContext>>();
@@ -285,8 +286,25 @@ public sealed partial class VerificationScopeTests
                 revisions.SelectMany(item => item.Receipts).Select(item => item.LeaseId).Distinct(StringComparer.Ordinal).Count());
             Assert.Equal(requireExistingMapping ? 1 : 0, await db.ActivityEvents.CountAsync(item =>
                 item.ProjectId == project && item.Kind == "BehavioralMappingApproved", token));
-            Assert.False(await db.NativePilotAdmissions.AnyAsync(token));
-            Assert.False(await db.NativeDispatchObligations.AnyAsync(token));
+            if (reconciledAttempt is null)
+            {
+                Assert.False(await db.NativePilotAdmissions.AnyAsync(token));
+                Assert.False(await db.NativeDispatchObligations.AnyAsync(token));
+            }
+            else
+            {
+                // Post-execution D12 readback only: accept exactly the reconciled
+                // retired attempt, never an arbitrary outstanding native ledger.
+                var retired = await db.NativePilotAdmissions.AsNoTracking().SingleAsync(token);
+                Assert.Equal(reconciledAttempt, retired.AttemptId);
+                Assert.Equal(NativePilotAdmissionState.Revoked, retired.State);
+                var obligation = await db.NativeDispatchObligations.AsNoTracking().SingleAsync(token);
+                Assert.Equal(reconciledAttempt, obligation.AttemptId);
+                Assert.Equal(NativeDispatchObligationState.Interrupted, obligation.State);
+                var cleanup = await db.NativeCleanupReceipts.AsNoTracking().SingleAsync(token);
+                cleanup.RequireIntact(obligation);
+                Assert.False(await db.NativePilotAttempts.AnyAsync(row => row.CleanupPending, token));
+            }
             var archive = StaticWebSourceArchive.Build(source, scope.ReviewBindingSha256!);
             await transaction.CommitAsync(token);
             return (scope, root, receipt, revisions.ToArray(), source.State.Sources.OrderBy(file => file.Path, StringComparer.Ordinal).ToArray(), archive);
