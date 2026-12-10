@@ -4,7 +4,8 @@ Status: owner reported foundation PASS at 72d8556a3b22ac120c74c9099e400459dbc712
 owner reported D12.4B structured review contract PASS at 7c1917a7b067739a7cefc92550b5ac971b2f9293;
 owner reported D12.4C independent adjudication PASS at 20ad00847a5cead31994f36500ce8878f41056b3;
 owner reported D12.4D durable adaptive investigation PASS at e52ef070ecfbba38fbc6efa40d83977f3a5bf69a;
-D12.4E1 blind reviewer benchmark pending owner validation.
+owner reported D12.4E1 reviewer benchmark PASS at e70e08a8540f2fe70c4ef414993b21b8797a16f6;
+D12.4E2 metadata-only reviewer feasibility pending owner validation.
 Baseline: 6f3e23b9a91d6052572dae090728cb06bd39205d.
 Successor branch: feature/v8-d12-4-structured-causal-reasoning.
 
@@ -277,3 +278,51 @@ The launcher pins accepted D12.4D and predecessor validations and historical
 files, reruns all previous controls, and produces a new private manifest
 with labelsOwnerApproved and modelTokenBudgetQualified both false.
 Expected marker: V8_D12_REVIEWER_BENCHMARK_PASS.
+
+## D12.4E2 installed reviewer feasibility screening
+
+Pin the accepted E1 manifest and every predecessor validation, frozen
+readback, actual report, database and historical ledger. Reconstruct
+the exact paired review cases and label hashes against the retained
+source and evaluator. Recompute E1 fixture prompt sizes, then construct
+the exact adjudication prompt for each eligible installed model digest
+with a common reviewer identity. Record per-case prompt digests, prompt
+and schema byte counts, example full-verdict output size and estimated
+combined context requirements. The example uses all assigned evidence
+IDs and a fixed 160-character rationale per verdict; it is not an upper
+bound on actual output. The screening heuristic assumes two UTF-8 bytes
+per token and reserves 4096 reasoning tokens and 1024 framing tokens.
+This is a deliberately provisional estimate, not a tokenizer measurement,
+validated model allocation or guarantee against truncation. Record
+unknown or exceeded advertised context separately from estimated fit.
+
+Query only localhost Ollama version, installed tags, show metadata and
+running-model metadata. Exclude remote/cloud entries and entries without
+confirmed completion metadata from screening; no model pull, chat,
+generate, embedding, unload or model substitution. Recheck exact tag
+name/digest/size inventory and server version after screening. Capture
+current free and total host memory and optional NVIDIA VRAM inventory
+as point-in-time observations, not a validated capacity budget.
+Read the historical reviewer name and digest from the pinned D12.3
+actual report; do not silently substitute a changed tag or alternative
+model. An absent historical pin or no eligible model is a screening
+finding, not a qualified candidate.
+
+Do not select a stronger reviewer automatically. A metadata-only pass
+does not prove that even the baseline can handle complete prompts
+within memory and context budgets. Model fit, exact token counts,
+truncation, output validity, latency, resource use, rationale quality
+and adaptive convergence require additional qualification. The historical
+selection purpose used a 32768-token context and 12288 output ceiling;
+do not inherit those settings as a validated adjudication budget.
+If screening shows excessive context requirements, reduce duplication
+or design bounded, source-complete review batches without dropping
+obligations, then requalify. Label approval remains separate.
+
+The launcher produces immutable run-specific inventory and budget
+evidence, prints the historical pin availability and estimated maximum
+per-model requirements, and runs prior controls plus independent
+benchmark reconstruction. Expected marker:
+V8_D12_REVIEWER_FEASIBILITY_PASS. All new inference and execution flags
+remain false. E3 exact owner admission/dispatch and independent readback
+must be implemented and validated before any actual comparison request.
