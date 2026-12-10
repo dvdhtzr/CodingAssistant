@@ -90,11 +90,16 @@ public static class AdaptiveInvestigationConvergence
         }
 
         var snapshot = StructuredCausalReasoning.Capture(context, assertions, binding.CriterionId);
+        var catalog = CausalEvidenceCatalog.Capture(context);
+        var ids = snapshot.Nodes.Concat(snapshot.Counterevidence).SelectMany(n => n.EvidenceIds)
+            .ToHashSet(StringComparer.Ordinal);
         var message = Encoding.UTF8.GetString(CanonicalJson.Serialize(new
         {
             bindingSha256 = binding.Digest(),
             round = state.Rounds.Count + 1,
             snapshot,
+            stateSha256 = state.Digest(),
+            evidence = catalog.References.Where(r => ids.Contains(r.Id)).ToArray(),
             context,
             assertions,
             previousReview = priorReview,
