@@ -235,6 +235,84 @@ public sealed class CausalInvestigationTests
             context, "main.js", "page.html", "unknown"));
     }
 
+
+    [Fact]
+    public void D12_3_requirement_forwarding_traces_bind_specific_events_and_markup()
+    {
+        var script = """
+            const controls = document.querySelectorAll('button');
+            let stage = '';
+            controls.forEach(control => {
+                control.addEventListener('click', () => {
+                    const value = control.textContent;
+                    route(value);
+                });
+            });
+            document.addEventListener('keydown', (event) => {
+                const key = event.key;
+                route(key);
+            });
+            function route(value) {
+                if (value === 'Finish') {
+                    finish();
+                    return;
+                }
+            }
+            function finish() {
+                if (stage === '') {
+                    return;
+                }
+                stage = '';
+                save();
+            }
+            function save() {
+                const item = `${stage}`;
+            }
+            """;
+        var markup = """
+            <button aria-label="Activate">Activate</button>
+            <button aria-label="Finish">Finish</button>
+            <script src="main.js"></script>
+            """;
+        var assertions = new BehavioralAssertionProjection("fixture", Sha256Hex.Of("fixture evaluator").Value,
+            [new("workflow", 1, 5,
+                [new(new("ClickExactButton", "p", "Activate"), 2),
+                 new(new("ClickExactButton", "p", "Finish"), 3),
+                 new(new("KeyboardPress", "p", "Finish"), 4)],
+                [])]);
+        IReadOnlyList<CausalObservation> Project(string js, string html)
+        {
+            var context = Context(File("main.js", js), File("page.html", html));
+            return CausalInvestigationProjection.Project(context, CausalEvidenceCatalog.Capture(context), assertions);
+        }
+
+        var result = Project(script, markup);
+        Assert.Contains(result, o => o.Kind == "RequirementClickForwardingTrace" && o.Subject == "Activate");
+        Assert.Contains(result, o => o.Kind == "RequirementClickForwardingTrace" && o.Subject == "Finish");
+        Assert.Contains(result, o => o.Kind == "RequirementKeyboardForwardingTrace" && o.Subject == "Finish");
+        Assert.Contains(result, o => o.Kind == "GuardPrecedesDownstreamReadCandidate" && o.Subject == "stage");
+        var source = Context(File("main.js", script), File("page.html", markup));
+        var catalog = CausalEvidenceCatalog.Capture(source);
+        var trace = Assert.Single(result.Where(o => o.Kind == "RequirementClickForwardingTrace" && o.Subject == "Activate"));
+        var lines = catalog.References.Where(r => trace.EvidenceIds.Contains(r.Id)).Select(r => r.Text).ToArray();
+        Assert.Contains(lines, line => line.Contains("querySelectorAll", StringComparison.Ordinal));
+        Assert.Contains(lines, line => line.Contains("textContent", StringComparison.Ordinal));
+        Assert.Contains(lines, line => line.Contains("route(value)", StringComparison.Ordinal));
+        Assert.Contains(lines, line => line.Contains("aria-label", StringComparison.Ordinal));
+        Assert.Contains(lines, line => line.Contains("script src", StringComparison.Ordinal));
+
+        Assert.DoesNotContain(Project(script, markup.Replace(">Activate<", ">Other<", StringComparison.Ordinal)),
+            o => o.Kind == "RequirementClickForwardingTrace" && o.Subject == "Activate");
+        Assert.DoesNotContain(Project(script, markup.Replace("main.js", "other.js", StringComparison.Ordinal)),
+            o => o.Kind == "RequirementClickForwardingTrace");
+        Assert.DoesNotContain(Project(script.Replace("route(value);", "route(other);", StringComparison.Ordinal), markup),
+            o => o.Kind == "RequirementClickForwardingTrace");
+        Assert.DoesNotContain(Project(script.Replace("route(key);", "route(other);", StringComparison.Ordinal), markup),
+            o => o.Kind == "RequirementKeyboardForwardingTrace");
+        Assert.DoesNotContain(Project(script.Replace("let stage = '';", "let stage = 'ready';", StringComparison.Ordinal), markup),
+            o => o.Kind == "GuardPrecedesDownstreamReadCandidate");
+    }
+
     [Fact]
     public void D12_3_retained_packet_reproduces_frozen_causal_candidates()
     {
@@ -268,6 +346,15 @@ public sealed class CausalInvestigationTests
         var observations = CausalInvestigationProjection.Project(context, catalog, assertions);
         Assert.Contains(observations, o => o.Kind == "RequiredSwitchCaseWithoutLiteralTransitionObserved" &&
             o.CriterionId == "arithmetic:1" && o.Subject == "operator:Add");
+        Assert.Contains(observations, o => o.Kind == "RequirementClickForwardingTrace" &&
+            o.CriterionId == "arithmetic:1" && o.Subject == "Add");
+        Assert.Contains(observations, o => o.Kind == "RequirementClickForwardingTrace" &&
+            o.CriterionId == "arithmetic:1" && o.Subject == "Equals");
+        Assert.Contains(observations, o => o.Kind == "RequirementKeyboardForwardingTrace" &&
+            o.CriterionId == "arithmetic:2" && o.Subject == "Enter");
+        Assert.Contains(observations, o => o.Kind == "GuardPrecedesDownstreamReadCandidate" &&
+            o.CriterionId == "arithmetic:1" && o.Subject == "operator");
+
         foreach (var criterion in context.FailedCriteria)
         {
             Assert.Contains(observations, o => o.Kind == "GuardWithOnlyEmptyDirectWritesObserved" &&
