@@ -1,4 +1,4 @@
-# D12.3 owner-local, model-free persistent causal receipt validation.
+# D12.3 owner-local, model-free owner causal preparation.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][ValidatePattern('^[a-f0-9]{40}$')][string]$ExpectedCommit,
@@ -40,7 +40,8 @@ $allowed = @(
     'v2/src/CodingAssistant.CodeAtlas/CodeAtlasEcmaIndexer.Lexer.cs',
     'v2/tests/CodingAssistant.CodeAtlas.Tests/CausalInvestigationTests.cs',
     'v2/tests/CodingAssistant.Host.Tests/D12CausalCommissioningTests.cs',
-    'v2/tests/CodingAssistant.Host.Tests/D12CausalPersistentReceiptTests.cs'
+    'v2/tests/CodingAssistant.Host.Tests/D12CausalPersistentReceiptTests.cs',
+    'v2/tests/CodingAssistant.Host.Tests/D12CausalOwnerPreparationTests.cs'
 )
 $changed = @(Git @('diff','--name-only',$baseline,$ExpectedCommit))
 if (@($changed | Where-Object { $_ -cnotin $allowed }).Count -or
@@ -77,14 +78,30 @@ if ((Hash $validation.privateReview) -cne $validation.reportSha256 -or
 foreach ($flag in @('actualInferenceRequested','generatedSourceExecuted','repairAuthorized','executionEnabled','runtimeQualified','productAccepted')) {
     if ($report.$flag -ne $false) { throw "Unexpected historical authority flag: $flag" }
 }
-$inputs = @($AcceptedReadback,$validation.privateReview,$validation.reviewPacket)
+$actualMatches = @(Get-ChildItem -LiteralPath $readbackRoot -Filter 'd12-host-bound-recovery-validation.json' -Recurse -File |
+    Where-Object { (Hash $_.FullName) -ceq $report.actualValidationSha256 })
+if ($actualMatches.Count -ne 1) { throw 'Expected one exact consumed actual validation' }
+$actualValidationPath = $actualMatches[0].FullName
+$actual = ReadJson $actualValidationPath
+if ($actual.commit -cne 'e6700a2fa4ed634539aa11a831f4f83b1715880c' -or
+    $actual.status -cne 'Passed' -or $actual.marker -cne 'V8_D12_CONTINUATION_INVESTIGATION_REVIEW_REQUIRED' -or
+    $actual.liveSha256 -cne $validation.liveSha256 -or $actual.reportSha256 -cne $report.actualReportSha256 -or
+    (Hash $actual.privateReview) -cne $report.actualReportSha256) { throw 'Consumed actual continuation mismatch' }
+$database = Join-Path (Split-Path -Parent $actual.privateReview) 'continuation-private-host\codingassistant-v2.db'
+if ((Hash $database) -cne $report.actualDatabaseSha256 -or
+    (Test-Path -LiteralPath ($database+'-wal')) -or (Test-Path -LiteralPath ($database+'-shm'))) {
+    throw 'Consumed actual database mismatch or active sidecar'
+}
+$fixedDirectory = Join-Path (Join-Path $env:LOCALAPPDATA 'CodingAssistant-V8-D12CausalCommission') $validation.liveSha256
+if (Test-Path -LiteralPath $fixedDirectory) { throw 'Existing causal commission directory; no replay' }
+$inputs = @($AcceptedReadback,$validation.privateReview,$validation.reviewPacket,$actualValidationPath,$actual.privateReview,$database)
 $before = @{}
 foreach ($path in $inputs) { $before[$path] = Hash $path }
 $out = Join-Path (Join-Path $env:LOCALAPPDATA 'CodingAssistant-V8-D12CausalInvestigation') ($ExpectedCommit.Substring(0,12)+'-'+[Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $out | Out-Null
 $state = [ordered]@{commit=$ExpectedCommit; branch=$branch; repository=$root; status='Running'; marker=$null; error=$null; stages=@(); retainedHashes=$before; actualInferenceRequested=$false; generatedSourceExecuted=$false; repairAuthorized=$false; executionEnabled=$false; runtimeQualified=$false; productAccepted=$false}
 function SaveState {
-    $state | ConvertTo-Json -Depth 15 | Set-Content -LiteralPath (Join-Path $out 'd12-3-persistent-receipt-validation.json') -Encoding UTF8
+    $state | ConvertTo-Json -Depth 15 | Set-Content -LiteralPath (Join-Path $out 'd12-3-owner-preparation-validation.json') -Encoding UTF8
 }
 function RunStage([string]$Name,[string[]]$Arguments) {
     $stdout = Join-Path $out ($Name+'.stdout.txt')
@@ -134,18 +151,53 @@ try {
     if (!(Select-String -LiteralPath (Join-Path $out 'causal-commission-controls.stdout.txt') -Pattern '^\s*passed .*\.D12_3_causal_commission_controls(?:\s*\(|\()' -Quiet)) { throw 'Missing causal commission controls pass' }
     RunStage 'causal-persistent-receipt' @('test','--project','tests/CodingAssistant.Host.Tests','--no-build','--filter','D12_3_causal_persistent_receipt_controls','--output','Detailed','--no-progress','--no-ansi')
     if (!(Select-String -LiteralPath (Join-Path $out 'causal-persistent-receipt.stdout.txt') -Pattern '^\s*passed .*\.D12_3_causal_persistent_receipt_controls(?:\s*\(|\()' -Quiet)) { throw 'Missing causal persistent receipt controls pass' }
+    RunStage 'causal-fixed-identity' @('test','--project','tests/CodingAssistant.Host.Tests','--no-build','--filter','D12_3_fixed_commission_identity_controls','--output','Detailed','--no-progress','--no-ansi')
+    if (!(Select-String -LiteralPath (Join-Path $out 'causal-fixed-identity.stdout.txt') -Pattern '^\s*passed .*\.D12_3_fixed_commission_identity_controls(?:\s*\(|\()' -Quiet)) { throw 'Missing fixed identity pass' }
+    $preparation = Join-Path (Join-Path $out 'private-review') 'causal-preparation.json'
+    $values = @{
+        CA_V8_D12_3_PREP_PACKET = $validation.reviewPacket
+        CA_V8_D12_3_PREP_VALIDATION = $AcceptedReadback
+        CA_V8_D12_3_PREP_REPORT = $validation.privateReview
+        CA_V8_D12_3_PREP_ACTUAL_REPORT = $actual.privateReview
+        CA_V8_D12_3_PREP_DATABASE = $database
+        CA_V8_D12_3_PREP_OUTPUT = $preparation
+    }
+    try {
+        foreach ($key in $values.Keys) { [Environment]::SetEnvironmentVariable($key,$values[$key],'Process') }
+        RunStage 'causal-owner-preparation' @('test','--project','tests/CodingAssistant.Host.Tests','--no-build','--filter','D12_3_owner_causal_preparation','--output','Detailed','--no-progress','--no-ansi')
+    } finally {
+        foreach ($key in $values.Keys) { [Environment]::SetEnvironmentVariable($key,$null,'Process') }
+    }
+    if (!(Select-String -LiteralPath (Join-Path $out 'causal-owner-preparation.stdout.txt') -Pattern '^\s*passed .*\.D12_3_owner_causal_preparation(?:\s*\(|\()' -Quiet) -or
+        !(Test-Path -LiteralPath $preparation -PathType Leaf)) { throw 'Missing exact owner preparation evidence' }
+    $prepared = ReadJson $preparation
+    if ($prepared.stage -cne 'ModelFreeCausalPreparation' -or $prepared.historicalLiveSha256 -cne $validation.liveSha256 -or
+        $prepared.historicalReadbackSha256 -cne $before[$AcceptedReadback] -or
+        $prepared.historicalPacketSha256 -cne $validation.reviewPacketSha256 -or
+        $prepared.actualDatabaseSha256 -cne $report.actualDatabaseSha256 -or
+        $prepared.plans.Count -ne 7 -or $prepared.maximumRounds -ne 21 -or
+        $prepared.fixedDirectory -ine $fixedDirectory -or (Test-Path -LiteralPath $fixedDirectory)) {
+        throw 'Owner causal preparation binding mismatch'
+    }
+    foreach ($flag in @('authorizationReady','authorizationConsumed','actualInferenceRequested','generatedSourceExecuted','repairAuthorized','executionEnabled','runtimeQualified','productAccepted')) {
+        if ($prepared.$flag -ne $false) { throw "Unexpected preparation flag: $flag" }
+    }
+    $state['privatePreparation'] = $preparation
+    $state['preparationSha256'] = Hash $preparation
+    $state['fixedCommissionDirectory'] = $fixedDirectory
+    $state['maximumRounds'] = $prepared.maximumRounds
     foreach ($path in $inputs) {
         if ((Hash $path) -cne $before[$path]) { throw 'Historical evidence changed' }
     }
     Guard
     $state.status = 'Passed'
-    $state.marker = 'V8_D12_CAUSAL_PERSISTENT_RECEIPT_PASS'
+    $state.marker = 'V8_D12_CAUSAL_OWNER_PREPARATION_PASS'
     SaveState
     Write-Host $state.marker -ForegroundColor Green
 } catch {
     $state.status = 'Failed'
     $state.error = $_.Exception.Message
-    $state.marker = 'V8_D12_CAUSAL_PERSISTENT_RECEIPT_FAIL'
+    $state.marker = 'V8_D12_CAUSAL_OWNER_PREPARATION_FAIL'
     SaveState
     Write-Host $state.marker -ForegroundColor Red
     throw
