@@ -62,6 +62,17 @@ public sealed partial class VerificationScopeTests
             RequireBaseline(db);
         }
 
+        internal void RequireUnusedReference(D12CausalCommissionBinding binding, string reference)
+        {
+            RequireBaseline(binding);
+            using var db = contexts.CreateDbContext();
+            var project = ProjectId.Parse(binding.Project);
+            if (db.InferenceLeases.Any(l => l.ProjectId == project && l.ReferenceId == reference))
+            {
+                throw new DomainException(ErrorCode.DelegationNotAuthorized);
+            }
+        }
+
         internal InferenceLease Read(string id)
         {
             using var db = contexts.CreateDbContext();
