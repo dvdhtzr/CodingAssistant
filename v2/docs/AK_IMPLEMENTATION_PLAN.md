@@ -18,7 +18,7 @@ Status meanings: **implemented** = source committed, not necessarily compiled; *
 | AK1.1 | Bounded source projection, exact provenance, cosine ranking and local embedding wire | Implemented, untested |
 | AK1.2 | Durable owner-approved, project-scoped source versions, current authority, index receipts and revocation | Source approval, store, index receipts, publication and additive migration implemented; local verification pending |
 | AK1.3 | Index/search application workflow using existing inference capacity, strict model pins, cancellation and atomic publication | Index and explicitly selected current-index retrieval implemented; local verification pending |
-| AK1.4 | Authenticated source registration/list/revoke/index/search UI/API and readable citations | Pending |
+| AK1.4 | Authenticated source registration/list/revoke/index/search UI/API and readable citations | API implemented; UI active |
 | AK1.5 | Solution Architect uses explicitly selected knowledge in existing recommendation flow; verify exact source and query bindings, independent metadata readback | Pending |
 | AK1.6 | One consolidated AK1 feature acceptance run | Pending |
 | AK2.1 | Inventory existing native tool contracts; define local server identity/transport and allowed read-only capabilities | Pending AK1 |
@@ -77,3 +77,7 @@ Index publication commit 3e40e359d89d25f5e3accf82dca6e96b1e49af68. Added additiv
 ## AK1.3 retrieval checkpoint
 
 Baseline feb67f7465b59ee20a1c96fd98dd36a8af208ac8. Implemented exact selected-source query preview/confirmation; pinned single-model local query embedding via existing capacity/lease path; project-scoped transactional current index and accepted receipt reconstruction before/after inference; bounded ranking and full source/version/index/chunk citation readback. Explicit read-only search may be repeated by owner request; each invocation uses a new host-generated query lease, no automatic retry. Source list includes index state/hash, never content or vectors. Search itself is not authority to invoke another agent. No UI/API yet; next owner API and SA integration. No compilation or model calls.
+
+## AK1.4 API checkpoint
+
+Retrieval commit 733a5a83883e368db92a439c82dc13c36ee2d7c9. Added authenticated project knowledge API: source preview/approve/list/revoke, index preview/start and search preview/results. Source model pins are observed from the installed catalog; no pull or fallback. API availability opt-in via CodingAssistant:KnowledgeEnabled (default false); exact confirmations remain mandatory. No changes to global HTTP request limit, browser session policy or execution gates. Next UI and architect path. No build/tests or actual model requests here.

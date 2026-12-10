@@ -1,0 +1,109 @@
+using CodingAssistant.Application.Inference;
+using CodingAssistant.Application.Knowledge;
+using CodingAssistant.Application.Projects;
+using CodingAssistant.Domain;
+using CodingAssistant.Domain.Inference;
+using CodingAssistant.Domain.Knowledge;
+using CodingAssistant.Domain.Primitives;
+
+namespace CodingAssistant.Host.Endpoints;
+
+/// <summary>Owner-authenticated, explicitly admitted local project knowledge. No arbitrary file or URL access.</summary>
+public static class KnowledgeEndpoints
+{
+    public sealed record SourceRequest(string SourceId, int ExpectedVersion, string? PreviousApprovalSha256,
+        string Title, string Text, string Model, string? ModelDigest, string? Confirmation);
+    public sealed record SourcePreview(KnowledgeSourcePreview Preview, string ModelDigest);
+    public sealed record IndexRequest(string SourceId, int Version, string ApprovalSha256, string RequestId,
+        string? Confirmation);
+    public sealed record RevokeRequest(string SourceId, int Version, string ApprovalSha256, string? Confirmation);
+
+    public static RouteGroupBuilder MapKnowledgeEndpoints(this RouteGroupBuilder api)
+    {
+        var group = api.MapGroup("/projects/{projectId}/knowledge");
+        group.MapGet("/sources", async (string projectId, IKnowledgeSourceStore sources, CancellationToken cancellation) =>
+            Results.Ok(await sources.ListAsync(ProjectId.Parse(projectId), cancellation)));
+
+        group.MapPost("/sources/preview", async (string projectId, SourceRequest request, ProjectService projects,
+            IModelCatalog models, CancellationToken cancellation) =>
+        {
+            var id = ProjectId.Parse(projectId);
+            _ = await projects.GetAsync(id, cancellation);
+            var digest = await RequireInstalledAsync(models, request.Model, cancellation);
+            var draft = Draft(id, request, digest);
+            return Results.Ok(new SourcePreview(KnowledgeSourceApproval.Preview(draft), digest));
+        });
+
+        group.MapPost("/sources/approve", async (string projectId, SourceRequest request, IKnowledgeSourceStore sources,
+            IModelCatalog models, CancellationToken cancellation) =>
+        {
+            var id = ProjectId.Parse(projectId);
+            var digest = await RequireInstalledAsync(models, request.Model, cancellation);
+            if (digest != request.ModelDigest)
+            {
+                throw new DomainException(ErrorCode.LocalModelUnavailable);
+            }
+
+            return Results.Ok(await sources.ApproveAsync(Draft(id, request, digest), request.Confirmation, cancellation));
+        });
+
+        group.MapPost("/sources/revoke-preview", async (string projectId, RevokeRequest request,
+            IKnowledgeSourceStore sources, CancellationToken cancellation) =>
+        {
+            var id = ProjectId.Parse(projectId);
+            _ = await sources.RequireCurrentAsync(id, request.SourceId, request.Version, request.ApprovalSha256, cancellation);
+            return Results.Ok(new { confirmation = KnowledgeSourceApproval.RevocationConfirmation(id, request.SourceId,
+                request.Version, request.ApprovalSha256) });
+        });
+
+        group.MapPost("/sources/revoke", async (string projectId, RevokeRequest request,
+            IKnowledgeSourceStore sources, CancellationToken cancellation) =>
+        {
+            await sources.RevokeAsync(ProjectId.Parse(projectId), request.SourceId, request.Version,
+                request.ApprovalSha256, request.Confirmation, cancellation);
+            return Results.NoContent();
+        });
+
+        group.MapPost("/index/preview", async (string projectId, IndexRequest request,
+            IKnowledgeSourceStore sources, CancellationToken cancellation) =>
+        {
+            var source = await sources.RequireCurrentAsync(ProjectId.Parse(projectId), request.SourceId, request.Version,
+                request.ApprovalSha256, cancellation);
+            if (source.IndexState != KnowledgeIndexState.None)
+            {
+                throw new DomainException(ErrorCode.InvalidState);
+            }
+
+            return Results.Ok(new { confirmation = KnowledgeIndexProtocol.Confirmation(source, request.RequestId) });
+        });
+
+        group.MapPost("/index", async (string projectId, IndexRequest request, KnowledgeIndexService indexing,
+            CancellationToken cancellation) =>
+        {
+            await indexing.IndexAsync(new KnowledgeIndexRequest(ProjectId.Parse(projectId), request.SourceId, request.Version,
+                request.ApprovalSha256, request.RequestId, request.Confirmation), cancellation);
+            return Results.NoContent();
+        });
+
+        group.MapPost("/search/preview", async (string projectId, KnowledgeSearchRequest request,
+            KnowledgeRetrievalService retrieval, CancellationToken cancellation) =>
+            Results.Ok(await retrieval.PreviewAsync(ProjectId.Parse(projectId), request, cancellation)));
+
+        group.MapPost("/search", async (string projectId, KnowledgeSearchRequest request,
+            KnowledgeRetrievalService retrieval, CancellationToken cancellation) =>
+            Results.Ok(await retrieval.SearchAsync(ProjectId.Parse(projectId), request, cancellation)));
+
+        return api;
+    }
+
+    private static KnowledgeSourceDraft Draft(ProjectId projectId, SourceRequest request, string digest) =>
+        new(projectId, request.SourceId, request.ExpectedVersion, request.PreviousApprovalSha256,
+            request.Title, request.Text, request.Model, digest);
+
+    private static async Task<string> RequireInstalledAsync(IModelCatalog models, string model, CancellationToken cancellation)
+    {
+        _ = ModelName.Require(model);
+        var digest = await models.DigestAsync(model, cancellation);
+        return Sha256Hex.IsValid(digest) ? digest! : throw new DomainException(ErrorCode.LocalModelUnavailable);
+    }
+}

@@ -66,6 +66,11 @@ app.MapObservatoryWorkspace(options);
 var api = app.MapGroup("/api").WithErrorMapping();
 app.MapSystemEndpoints(api);
 api.MapProjectEndpoints();
+if (options.KnowledgeEnabled)
+{
+    api.MapKnowledgeEndpoints();
+}
+
 api.MapInferenceEndpoints();
 api.MapActivityEndpoints();
 api.MapDiscoveryEndpoints();

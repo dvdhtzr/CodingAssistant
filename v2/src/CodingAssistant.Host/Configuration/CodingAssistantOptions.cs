@@ -26,6 +26,9 @@ public sealed class CodingAssistantOptions
     /// <summary>Opt-in, read-only v2 Observatory workspace. Does not affect engineering admission.</summary>
     public bool ObservatoryEnabled { get; set; }
 
+    /// <summary>Explicit availability of the owner-local AK1 workspace; never grants source or inference consent.</summary>
+    public bool KnowledgeEnabled { get; set; }
+
     /// <summary>Windows-only availability of qualified protected recording. Never grants project consent.</summary>
     public bool ObservatoryProtectedCaptureEnabled { get; set; }
 
