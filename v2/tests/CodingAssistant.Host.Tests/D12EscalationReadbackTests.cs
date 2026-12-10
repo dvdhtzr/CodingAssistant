@@ -540,6 +540,13 @@ public sealed partial class VerificationScopeTests
         Assert.Equal(binding.FailureValidationSha256, BoundedHash(failurePath));
         Assert.Equal(binding.FailureReportSha256, BoundedHash(Field(failure, "privateReview")));
         Assert.Equal(binding.FailureEvidenceSha256, BoundedHash(Path.Combine(D12FailureDirectory(), "runtime-failure.json")));
+        if (Environment.GetEnvironmentVariable("CA_V8_D12C_RECOVERY") == "1")
+        {
+            await PrepareD12CRecoveryAsync(commit, workspace, reportPath, binding, investigation, evidence,
+                ledgerHash, databaseHash, classified, token);
+            return;
+        }
+
         if (Environment.GetEnvironmentVariable("CA_V8_D12_2B_SUCCESSOR_PREPARE") == "1")
         {
             await PrepareD12SuccessorAsync(commit, workspace, reportPath, binding, investigation, evidence,
