@@ -6,7 +6,8 @@ owner reported D12.4C independent adjudication PASS at 20ad00847a5cead31994f3650
 owner reported D12.4D durable adaptive investigation PASS at e52ef070ecfbba38fbc6efa40d83977f3a5bf69a;
 owner reported D12.4E1 reviewer benchmark PASS at e70e08a8540f2fe70c4ef414993b21b8797a16f6;
 owner reported D12.4E2 reviewer feasibility PASS at f5ff7860b8ee05bea0e05f0d7719e2a1ea9f7f93;
-D12.4E2 compact prompt comparison pending owner validation.
+owner reported D12.4E2 compact reviewer budget PASS at 25f6f9607c8ce66d1832e76f918cbe1c8ceb5b64;
+D12.4E2 alias transport comparison pending owner validation.
 Baseline: 6f3e23b9a91d6052572dae090728cb06bd39205d.
 Successor branch: feature/v8-d12-4-structured-causal-reasoning.
 
@@ -369,3 +370,36 @@ resource feasibility must be reviewed before authorizing comparison.
 Expected marker: V8_D12_COMPACT_REVIEWER_BUDGET_PASS.
 E3 owner dispatch, independent readback and actual authorization remain
 unimplemented by this increment. No inference, repair or execution.
+
+## D12.4E2 follow-up — assignment-scoped alias transport
+
+The accepted compact comparison reported a peak prompt reduction from
+71993 to 62967 bytes and estimated context from 51747 to 47234 tokens
+(8.72 percent combined reduction). This still exceeds the previous
+32768-token selection configuration. These estimates are not measured
+token counts.
+
+Introduce a separate explicit alias-v2 wire format. Retain the complete
+source and evaluator, graph candidate metadata, all claim text, original
+review evidence choices, permitted evidence and structural diagnostics.
+Deterministically map original target, obligation and evidence identities
+to distinct assignment-scoped T, O and E identifiers. Keep the canonical
+assignment and claim hashes at the host. Bind the alias map and exact
+prompt to the full assignment digest; retain both assignment and prompt
+digests in the wire reply. Do not replace identity-like text inside source
+or claim prose. The host reconstructs the alias map and expands only typed
+identity fields, restoring the original claim hash from the exact assigned
+obligation. The shared strict validator still enforces disposition, rationale,
+uniqueness and permitted evidence. Retain the original wire reply hash,
+not the expanded representation hash. Never accept model-supplied alias
+maps, unknown IDs, duplicate verdicts or another format's prompt digest.
+Legacy and compact-v1 defaults and all retained evidence remain unchanged.
+
+Measure both prompt and full-verdict output estimates with the same
+rationale-size heuristic, without contacting Ollama. Reproduce both
+previous per-model/per-case budget tables exactly before accepting the
+new comparison; require all obligations and strictly smaller input/output
+estimates per case. Do not infer token capacity or semantic competence
+from these estimates. No actual inference or model substitution is
+authorized, and adaptive author prompts and live dispatch are unchanged.
+Expected marker: V8_D12_ALIASED_REVIEWER_BUDGET_PASS.
