@@ -58,7 +58,11 @@ public sealed record InvestigationFindingAssessment(string IssueId, string Origi
     InvestigationFindingDisposition Disposition, string ContextSha256, string IndependentReceiptSha256,
     IReadOnlyList<string> CriterionIds, IReadOnlyList<InvestigationCitation> Citations, string Rationale);
 
-public sealed record InvestigationCriterionAssessment(string CriterionId, IReadOnlyList<string> SupportingIssueIds,
+public sealed record InvestigationCriterionCausalAssessment(string CriterionId, string ContextSha256,
+    string IndependentReceiptSha256, InvestigationFindingDisposition Disposition, IReadOnlyList<string> SupportingIssueIds,
+    IReadOnlyList<InvestigationCitation> Citations, string CausalPath, string CounterEvidence, string RequiredVerification);
+
+public sealed record InvestigationCriterionAssessment(InvestigationCriterionCausalAssessment CausalAssessment,
     bool EvidenceSufficientForPlanning);
 
 public sealed record InvestigationAdjudication(IReadOnlyList<InvestigationFindingAssessment> Findings,
@@ -74,13 +78,16 @@ public sealed record InvestigationAdjudication(IReadOnlyList<InvestigationFindin
     // inference lease before admitting an assessment. This projection does not verify a lease.
     public static InvestigationAdjudication Create(InvestigationEvidenceContext context,
         IReadOnlyDictionary<string, string> originalClassifications,
-        IReadOnlyList<InvestigationFindingAssessment> assessments)
+        IReadOnlyList<InvestigationFindingAssessment> assessments,
+        IReadOnlyList<InvestigationCriterionCausalAssessment> causalAssessments)
     {
         var criteria = context.FailedCriteria.Select(item => item.CriterionId).ToHashSet(StringComparer.Ordinal);
         var files = context.Files.ToDictionary(file => file.Path, StringComparer.Ordinal);
         if (originalClassifications.Count == 0 || assessments.Count != originalClassifications.Count ||
             !assessments.Select(item => item.IssueId).ToHashSet(StringComparer.Ordinal).SetEquals(originalClassifications.Keys) ||
-            assessments.Select(item => item.IssueId).Distinct(StringComparer.Ordinal).Count() != assessments.Count)
+            assessments.Select(item => item.IssueId).Distinct(StringComparer.Ordinal).Count() != assessments.Count ||
+            causalAssessments.Count != criteria.Count ||
+            !causalAssessments.Select(item => item.CriterionId).ToHashSet(StringComparer.Ordinal).SetEquals(criteria))
         {
             throw new DomainException(ErrorCode.InvalidInput);
         }
@@ -103,7 +110,17 @@ public sealed record InvestigationAdjudication(IReadOnlyList<InvestigationFindin
                 throw new DomainException(ErrorCode.InvalidInput);
             }
 
-            foreach (var citation in assessment.Citations)
+            RequireCitations(assessment.Citations);
+        }
+
+        void RequireCitations(IReadOnlyList<InvestigationCitation> citations)
+        {
+            if (citations.Count > 16)
+            {
+                throw new DomainException(ErrorCode.InvalidInput);
+            }
+
+            foreach (var citation in citations)
             {
                 if (!files.TryGetValue(citation.Path, out var file) || citation.FileSha256 != file.Sha256 ||
                     string.IsNullOrWhiteSpace(citation.Excerpt) || citation.Excerpt.Length > 2048)
@@ -123,10 +140,27 @@ public sealed record InvestigationAdjudication(IReadOnlyList<InvestigationFindin
         var ordered = assessments.OrderBy(item => item.IssueId, StringComparer.Ordinal).ToArray();
         var coverage = context.FailedCriteria.Select(criterion =>
         {
-            var supporting = ordered.Where(item => item.Disposition == InvestigationFindingDisposition.SourceSupportedForPlanning &&
-                item.CriterionIds.Contains(criterion.CriterionId, StringComparer.Ordinal))
-                .Select(item => item.IssueId).ToArray();
-            return new InvestigationCriterionAssessment(criterion.CriterionId, supporting, supporting.Length > 0);
+            var causal = causalAssessments.Single(item => item.CriterionId == criterion.CriterionId);
+            if (causal.ContextSha256 != context.Digest() ||
+                !Sha256Hex.IsValid(causal.IndependentReceiptSha256) ||
+                !Enum.IsDefined(causal.Disposition) ||
+                string.IsNullOrWhiteSpace(causal.CausalPath) || causal.CausalPath.Length > 4096 ||
+                string.IsNullOrWhiteSpace(causal.CounterEvidence) || causal.CounterEvidence.Length > 4096 ||
+                string.IsNullOrWhiteSpace(causal.RequiredVerification) || causal.RequiredVerification.Length > 4096 ||
+                causal.SupportingIssueIds.Distinct(StringComparer.Ordinal).Count() != causal.SupportingIssueIds.Count ||
+                causal.SupportingIssueIds.Any(id => !ordered.Any(item => item.IssueId == id &&
+                    item.Disposition == InvestigationFindingDisposition.SourceSupportedForPlanning &&
+                    item.CriterionIds.Contains(criterion.CriterionId, StringComparer.Ordinal))) ||
+                (causal.Disposition == InvestigationFindingDisposition.SourceSupportedForPlanning && causal.Citations.Count == 0))
+            {
+                throw new DomainException(ErrorCode.InvalidInput);
+            }
+
+            RequireCitations(causal.Citations);
+            // A new source-supported hypothesis may explain a criterion without promoting
+            // any historical finding. A separate criterion review is always mandatory.
+            return new InvestigationCriterionAssessment(causal,
+                causal.Disposition == InvestigationFindingDisposition.SourceSupportedForPlanning);
         }).ToArray();
         return new(ordered, coverage);
     }
