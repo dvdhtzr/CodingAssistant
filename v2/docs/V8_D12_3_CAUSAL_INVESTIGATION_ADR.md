@@ -1,6 +1,7 @@
 # D12.3 — Deterministic evidence-grounded causal investigation
 
-Status: approved scope; first model-free implementation increment pending owner validation.
+Status: owner reported foundation pass at 9b47ec66fa78506d0d0c51a0d6e5452015e94d56;
+second model-free independent readback increment pending owner validation.
 Baseline: 472eb025f74a8a59ebd35f7c6dc4775615bbe356 (D12.2C).
 Successor branch: feature/v8-d12-3-causal-investigation.
 
@@ -55,6 +56,31 @@ report and packet hashes; runs formatting, build, static CodeAtlas tests and
 the previous model-free host-bound control; rechecks input hashes and worktree.
 It does not run a browser, execute retained candidate source, contact Ollama,
 modify prior ledgers, commission repairs, or approve coverage.
+
+## Independent readback increment
+
+Reconstruct the entire bounded corrective sequence from the retained source,
+trusted assertion projection and raw host-recorded responses. Bind each
+response digest, assignment digest and receipt identity; reject stale,
+out-of-order, duplicate-receipt, post-terminal and over-budget rounds.
+Independently reparse the raw response and recompute omissions rather than
+trusting a caller-provided check. A complete selection only queues semantic
+review. Exhaustion remains unresolved. Every returned observation includes
+exact host-generated source references and is classified as lexical hypothesis
+or literal linked declaration, never runtime verification.
+
+For a claim of missing literal markup, require a matching exact ID lookup,
+literal script link and declaration in the specific linked markup path.
+An unlinked file, unknown ID or unsupported syntax is not proof of absence.
+The regression verifies the three retained DOM IDs and all seven criteria.
+The owner harness requires the new readback controls and emits
+V8_D12_CAUSAL_INDEPENDENT_READBACK_PASS; prior reports are unchanged.
+
+Receipt identities here must come from a trusted host record. This offline
+service does not authenticate a lease, create receipts, dispatch inference,
+persist a ledger or enforce uniqueness across separate sessions. The tests
+use synthetic responses, not historical actual responses as new admissions.
+Independent semantic sufficiency remains a separate gate.
 
 ## Limitations and remaining gates
 
