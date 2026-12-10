@@ -516,7 +516,7 @@ public sealed class StructuredCausalReasoningTests
             var compactReply = legacyReply.Replace(legacy.Prompt.Digest(), compact.Prompt.Digest(), StringComparison.Ordinal);
             var compactScore = CausalReviewerBenchmark.Score(test, context, assertions, reviewer, compactReply, compact: true);
             Assert.Equal("LabelsMatched", compactScore.Status);
-            Assert.Equal(correct.Outcomes, compactScore.Outcomes);
+            Assert.Equal(correct.Outcomes.ToArray(), compactScore.Outcomes.ToArray());
             Assert.Equal(Sha256Hex.Of(compactReply).Value, compactScore.ResponseSha256);
             Assert.False(compactScore.SemanticSufficiencyEstablished);
             Assert.Equal("ProtocolRejected", CausalReviewerBenchmark.Score(test, context, assertions, reviewer, legacyReply, compact: true).Status);
