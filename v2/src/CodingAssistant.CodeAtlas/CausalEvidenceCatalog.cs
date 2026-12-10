@@ -34,7 +34,11 @@ public sealed class CausalEvidenceCatalog
     public IReadOnlyList<string> Diagnostics { get; }
     public string Digest() => CanonicalJson.Hash(new
     {
-        ContextSha256, AtlasRevision, References, Facts, Diagnostics,
+        ContextSha256,
+        AtlasRevision,
+        References,
+        Facts,
+        Diagnostics,
     }).Value;
 
     public static CausalEvidenceCatalog Capture(InvestigationEvidenceContext context)
