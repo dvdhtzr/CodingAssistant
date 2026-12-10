@@ -1,4 +1,5 @@
 using System.Text.Json;
+using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Execution;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Primitives;
@@ -38,18 +39,7 @@ public static class CausalInvestigationProtocol
 
     // This is the schema for a future separately authorized local-model call.
     // Parsing independently enforces all constraints even if a provider ignores it.
-    public static object ResponseSchema => new
-    {
-        type = "object",
-        properties = new
-        {
-            decision = new { type = "string", @enum = new[] { "ReviewCandidates", "Unresolved" } },
-            selectedIds = new { type = "array", items = new { type = "string", pattern = "^[a-f0-9]{64}$" }, maxItems = 128, uniqueItems = true },
-            consideredCounterevidenceIds = new { type = "array", items = new { type = "string", pattern = "^[a-f0-9]{64}$" }, maxItems = 128, uniqueItems = true },
-        },
-        required = new[] { "decision", "selectedIds", "consideredCounterevidenceIds" },
-        additionalProperties = false,
-    };
+    public static object ResponseSchema => CausalSelectionContract.ResponseSchema;
 
     public static CausalInvestigationAssignment Assign(CausalEvidenceCatalog catalog, string criterionId,
         IReadOnlyList<CausalObservation> observations, int round, string assertionProjectionSha256)
