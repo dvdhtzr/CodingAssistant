@@ -6,7 +6,7 @@ namespace CodingAssistant.CodeAtlas;
 public static partial class CodeAtlasEcmaIndexer
 {
     private sealed record Token(string Text, int Line, int Depth,
-        string? Literal = null);
+        string? Literal = null, string? Spelling = null);
     private const string LiteralToken = "#literal";
     private static readonly string[] LocalModuleExtensions =
         [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"];
@@ -108,7 +108,8 @@ public static partial class CodeAtlasEcmaIndexer
                 var literal = closed && !escaped && quote != (char)96 &&
                     length is > 0 and <= 240
                     ? source.Substring(begin, length) : null;
-                tokens.Add(new(LiteralToken, literalLine, depth, literal));
+                tokens.Add(new(LiteralToken, literalLine, depth, literal,
+                    closed ? source[(begin - 1)..i] : null));
                 if (tokens.Count >= MaximumTokensPerFile)
                 {
                     Partial("TOKEN_LIMIT");
