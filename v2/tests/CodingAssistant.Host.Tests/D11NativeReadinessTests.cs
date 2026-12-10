@@ -208,7 +208,7 @@ public sealed partial class VerificationScopeTests
             input.Retained.Original.BinderPins, services.GetRequiredService<IBehavioralAssertionProjector>(), token);
 
     private static async Task<int> RequireD11NativeReadinessAsync(IServiceProvider services, ModelDefaults defaults,
-        D11NativePreparationInput input, CancellationToken token)
+        D11NativePreparationInput input, CancellationToken token, bool requireUnusedNativeLedger = true)
     {
         var retained = input.Retained;
         var contexts = services.GetRequiredService<IDbContextFactory<AppDbContext>>();
@@ -247,7 +247,11 @@ public sealed partial class VerificationScopeTests
 
         await using var countDb = await contexts.CreateDbContextAsync(token);
         var leases = await countDb.InferenceLeases.CountAsync(token);
-        await RequireD11IntegrationClosedAsync(services, retained, leases, token);
+        if (requireUnusedNativeLedger)
+        {
+            await RequireD11IntegrationClosedAsync(services, retained, leases, token);
+        }
+
         Assert.Equal(2, await countDb.ActivityEvents.CountAsync(row => row.Kind == "BehavioralCoverageSealed", token));
         Assert.Equal(2, await countDb.ActivityEvents.CountAsync(row => row.Kind == "BehavioralDiscrepancyResolved", token));
         return leases;
