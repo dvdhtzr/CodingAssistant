@@ -280,13 +280,14 @@ try {
         if ($LASTEXITCODE -ne 0) { $gpu = @() }
     }
     $inventoryPath = Join-Path $out 'reviewer-inventory.json'
-    [ordered]@{
+    $inventory = [ordered]@{
         stage='ReadOnlyLocalInventory'; benchmarkManifestSha256=$pinned[$manifest]
         endpoint=$uri; serverVersion=$version; historicalModel=$historical.model; historicalModelDigest=$historical.modelDigest
         models=$models; runningModels=$running
         totalMemoryKiB=[long]$computer.TotalVisibleMemorySize; freeMemoryKiB=[long]$computer.FreePhysicalMemory
         nvidiaGpuNameTotalFreeMiB=$gpu; actualInferenceRequested=$false; modelLoadedByThisScript=$false
-    } | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $inventoryPath -Encoding UTF8
+    }
+    [IO.File]::WriteAllText($inventoryPath, ($inventory | ConvertTo-Json -Depth 12), (New-Object System.Text.UTF8Encoding($false)))
     $inventoryHash = Hash $inventoryPath
     $budgetDirectory = Join-Path $out 'budget-private'
     $env:CA_V8_D12_4_FROZEN_READBACK = $ReadbackValidation
@@ -318,6 +319,8 @@ try {
     $state['reviewerInventorySha256'] = $inventoryHash
     $state['reviewerBudget'] = $budgetPath
     $state['reviewerBudgetSha256'] = Hash $budgetPath
+    $state['historicalReviewerPresent'] = @($models | Where-Object { $_.historicalNameMatch -and $_.historicalDigestMatch }).Count -eq 1
+    $state['screenedModelCount'] = @($budget.models | Where-Object { $null -ne $_ }).Count
     $state['caseCount'] = $benchmark.caseCount
     $state['labelledClaims'] = $benchmark.labelledClaims
     $state['labelsOwnerApproved'] = $false
@@ -336,6 +339,7 @@ try {
     SaveState
     Write-Host "Benchmark cases: $($state.caseCount); labelled claims: $($state.labelledClaims)"
     Write-Host "Historical reviewer: $($historical.model) | $($historical.modelDigest)"
+    Write-Host "Historical reviewer exact pin installed: $($state.historicalReviewerPresent)"
     Write-Host "Ollama server: $version"
     Write-Host "Inventory: $inventoryPath"
     Write-Host "Budget: $budgetPath"
