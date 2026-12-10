@@ -195,7 +195,23 @@ public static class IndependentCausalAdjudication
         CausalReviewIdentity author, CausalReviewIdentity adjudicator, string rawAdjudication)
     {
         var assignment = Prepare(context, assertions, criterionId, rawReview, author, adjudicator);
-        var prompt = BuildPrompt(assignment);
+        return ReadResponse(assignment, BuildPrompt(assignment), rawAdjudication);
+    }
+
+    // Explicit successor format. The original prompt and readback contract
+    // are unchanged. Never accept a caller-provided prompt digest or mode
+    // selected by the model.
+    public static CausalAdjudicationResult ReviewCompact(InvestigationEvidenceContext context,
+        BehavioralAssertionProjection assertions, string criterionId, string rawReview,
+        CausalReviewIdentity author, CausalReviewIdentity adjudicator, string rawAdjudication)
+    {
+        var assignment = Prepare(context, assertions, criterionId, rawReview, author, adjudicator);
+        return ReadResponse(assignment, CompactCausalAdjudicationPrompt.Build(assignment), rawAdjudication);
+    }
+
+    private static CausalAdjudicationResult ReadResponse(CausalAdjudicationAssignment assignment,
+        CausalAdjudicationPrompt prompt, string rawAdjudication)
+    {
         if (Encoding.UTF8.GetByteCount(rawAdjudication) > MaximumResponseBytes ||
             Sha256Hex.Of(rawAdjudication).Value == assignment.ResponseSha256)
         {
