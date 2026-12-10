@@ -1,4 +1,4 @@
-# D12.3 owner-local, model-free causal provider wire validation.
+# D12.3 owner-local, model-free exact causal prompt validation.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][ValidatePattern('^[a-f0-9]{40}$')][string]$ExpectedCommit,
@@ -41,6 +41,7 @@ $allowed = @(
     'v2/src/CodingAssistant.Agents/Ollama/OllamaResponse.cs',
     'v2/tests/CodingAssistant.Agents.Tests/CausalSelectionWireTests.cs',
     'v2/src/CodingAssistant.CodeAtlas/CausalEvidenceCatalog.cs',
+    'v2/src/CodingAssistant.CodeAtlas/CausalInvestigationPrompt.cs',
     'v2/src/CodingAssistant.CodeAtlas/CausalInvestigationProjection.cs',
     'v2/src/CodingAssistant.CodeAtlas/CausalInvestigationProtocol.cs',
     'v2/src/CodingAssistant.CodeAtlas/CodeAtlasEcmaIndexer.Causal.cs',
@@ -132,7 +133,7 @@ $out = Join-Path (Join-Path $env:LOCALAPPDATA 'CodingAssistant-V8-D12CausalInves
 New-Item -ItemType Directory -Path $out | Out-Null
 $state = [ordered]@{commit=$ExpectedCommit; branch=$branch; repository=$root; status='Running'; marker=$null; error=$null; stages=@(); retainedHashes=$before; actualInferenceRequested=$false; generatedSourceExecuted=$false; repairAuthorized=$false; executionEnabled=$false; runtimeQualified=$false; productAccepted=$false}
 function SaveState {
-    $state | ConvertTo-Json -Depth 15 | Set-Content -LiteralPath (Join-Path $out 'd12-3-provider-wire-validation.json') -Encoding UTF8
+    $state | ConvertTo-Json -Depth 15 | Set-Content -LiteralPath (Join-Path $out 'd12-3-prompt-validation.json') -Encoding UTF8
 }
 function RunStage([string]$Name,[string[]]$Arguments) {
     $stdout = Join-Path $out ($Name+'.stdout.txt')
@@ -173,7 +174,7 @@ try {
     } finally {
         Remove-Item Env:CA_V8_D12_3_FROZEN_PACKET -ErrorAction SilentlyContinue
     }
-    foreach ($test in @('D12_3_catalog_and_projection_bind_exact_source_and_generic_state','D12_3_selection_rejects_invented_evidence_and_bounds_correction','D12_3_retained_packet_reproduces_frozen_causal_candidates','D12_3_independent_readback_reconstructs_rounds_and_rejects_replay','D12_3_requirement_forwarding_traces_bind_specific_events_and_markup')) {
+    foreach ($test in @('D12_3_catalog_and_projection_bind_exact_source_and_generic_state','D12_3_selection_rejects_invented_evidence_and_bounds_correction','D12_3_retained_packet_reproduces_frozen_causal_candidates','D12_3_independent_readback_reconstructs_rounds_and_rejects_replay','D12_3_requirement_forwarding_traces_bind_specific_events_and_markup','D12_3_causal_prompt_binds_complete_source_and_recomputed_corrections')) {
         if (!(Select-String -LiteralPath (Join-Path $out 'causal-fixture.stdout.txt') -Pattern ('^\s*passed .*\.'+[regex]::Escape($test)+'(?:\s*\(|\()') -Quiet)) { throw "Missing explicit passing test: $test" }
     }
     RunStage 'causal-provider-wire' @('test','--project','tests/CodingAssistant.Agents.Tests','--no-build','--output','Detailed','--no-progress','--no-ansi')
@@ -190,7 +191,9 @@ try {
     RunStage 'causal-fixed-identity' @('test','--project','tests/CodingAssistant.Host.Tests','--no-build','--filter','D12_3_fixed_commission_identity_controls','--output','Detailed','--no-progress','--no-ansi')
     if (!(Select-String -LiteralPath (Join-Path $out 'causal-fixed-identity.stdout.txt') -Pattern '^\s*passed .*\.D12_3_fixed_commission_identity_controls(?:\s*\(|\()' -Quiet)) { throw 'Missing fixed identity pass' }
     $preparation = Join-Path (Join-Path $out 'private-review') 'causal-preparation.json'
+    $promptManifest = Join-Path (Join-Path $out 'private-review') 'causal-prompt-manifest.json'
     $values = @{
+        CA_V8_D12_3_PROMPT_OUTPUT = $promptManifest
         CA_V8_D12_3_PREP_PACKET = $validation.reviewPacket
         CA_V8_D12_3_PREP_VALIDATION = $AcceptedReadback
         CA_V8_D12_3_PREP_REPORT = $validation.privateReview
@@ -221,6 +224,53 @@ try {
     if ((Hash $preparation) -cne $prior.preparationSha256 -or $prepared.schemaSha256 -cne $priorPrepared.schemaSha256) {
         throw 'Provider integration changed the accepted preparation or schema binding'
     }
+    $prompts = ReadJson $promptManifest
+    if ($prompts.stage -cne 'ModelFreeCausalPromptManifest' -or
+        $prompts.preparationSha256 -cne $prior.preparationSha256 -or $prompts.schemaSha256 -cne $prepared.schemaSha256 -or
+        $prompts.plans.Count -ne 7 -or $prompts.maximumRounds -ne 21) { throw 'Prompt manifest binding mismatch' }
+    foreach ($flag in @('authorizationReady','authorizationConsumed','actualInferenceRequested','generatedSourceExecuted','repairAuthorized','executionEnabled')) {
+        if ($prompts.$flag -ne $false) { throw "Unexpected prompt manifest flag: $flag" }
+    }
+    foreach ($plan in $prompts.plans) {
+        $match = @($prepared.plans | Where-Object { $_.binding.criterionId -ceq $plan.criterionId })
+        if ($match.Count -ne 1 -or $match[0].bindingSha256 -cne $plan.bindingSha256 -or
+            $plan.rounds.Count -ne 3 -or $plan.rounds[0].assignmentSha256 -cne $match[0].initialAssignmentSha256) {
+            throw 'Prompt criterion binding mismatch'
+        }
+        foreach ($round in $plan.rounds) {
+            if ($round.promptSha256 -cnotmatch '^[a-f0-9]{64}
+    $state['schemaSha256'] = $prepared.schemaSha256
+    $state['privatePreparation'] = $preparation
+    $state['preparationSha256'] = Hash $preparation
+    $state['fixedCommissionDirectory'] = $fixedDirectory
+    $state['maximumRounds'] = $prepared.maximumRounds
+    foreach ($path in $inputs) {
+        if ((Hash $path) -cne $before[$path]) { throw 'Historical evidence changed' }
+    }
+    Guard
+    $state.status = 'Passed'
+    $state.marker = 'V8_D12_CAUSAL_PROMPT_PASS'
+    SaveState
+    Write-Host $state.marker -ForegroundColor Green
+} catch {
+    $state.status = 'Failed'
+    $state.error = $_.Exception.Message
+    $state.marker = 'V8_D12_CAUSAL_PROMPT_FAIL'
+    SaveState
+    Write-Host $state.marker -ForegroundColor Red
+    throw
+} finally {
+    [Environment]::SetEnvironmentVariable('MSBUILDDISABLENODEREUSE',$oldReuse,'Process')
+    Write-Host "Evidence directory: $out"
+}
+ -or $round.totalUtf8Bytes -lt 1 -or
+                $round.totalUtf8Bytes -gt 42000 -or $round.messageCount -lt 1 -or $round.messageCount -gt 24) {
+                throw 'Prompt budget or digest mismatch'
+            }
+        }
+    }
+    $state['privatePromptManifest'] = $promptManifest
+    $state['promptManifestSha256'] = Hash $promptManifest
     $state['acceptedPreparationSha256'] = $prior.preparationSha256
     $state['schemaSha256'] = $prepared.schemaSha256
     $state['privatePreparation'] = $preparation
@@ -232,13 +282,13 @@ try {
     }
     Guard
     $state.status = 'Passed'
-    $state.marker = 'V8_D12_CAUSAL_PROVIDER_WIRE_PASS'
+    $state.marker = 'V8_D12_CAUSAL_PROMPT_PASS'
     SaveState
     Write-Host $state.marker -ForegroundColor Green
 } catch {
     $state.status = 'Failed'
     $state.error = $_.Exception.Message
-    $state.marker = 'V8_D12_CAUSAL_PROVIDER_WIRE_FAIL'
+    $state.marker = 'V8_D12_CAUSAL_PROMPT_FAIL'
     SaveState
     Write-Host $state.marker -ForegroundColor Red
     throw
