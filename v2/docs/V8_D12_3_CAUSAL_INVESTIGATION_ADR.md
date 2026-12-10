@@ -5,7 +5,8 @@ owner reported independent readback pass at b4a2734181630eb416dd4d534971be0b5485
 owner reported requirement tracing pass at 64f9b336e1b0d8d41b17296bfd1f02894bb05933;
 owner reported causal commission controls pass at b06d687dfbf7fc0283896e19eccc52618341b3e5;
 owner reported persistent receipt pass at 69dcf4614943fa580b1f9c1165b261f65c5e5b01;
-sixth model-free owner preparation increment pending owner validation.
+owner reported owner preparation pass at 3e12ecaad94c04b9c835712f2ed4b060ca2b7174;
+seventh model-free provider wire increment pending owner validation.
 Baseline: 472eb025f74a8a59ebd35f7c6dc4775615bbe356 (D12.2C).
 Successor branch: feature/v8-d12-3-causal-investigation.
 
@@ -193,6 +194,34 @@ schema, verify the current model/server, reconstruct the preparation,
 protect the fixed root and consume separate explicit authorization before
 any inference. This does not yet integrate production collaboration jobs
 or resolve semantic sufficiency. No generated application is executed.
+
+## Schema-constrained provider wire increment
+
+Relocate the exact selection schema to the shared Application layer so
+CodeAtlas and Agents use one definition without introducing a new project
+dependency. Append a distinct causal evidence selection purpose, leaving
+the old purpose values and generic D12.2C wire format unchanged. Use only
+the existing loopback HTTP transport, non-streaming, thinking disabled,
+no tools, zero temperature and bounded generation (12,288 output tokens,
+32,768 context tokens). These are provisional ceilings for the bounded
+selection schema, not a measured local-model capacity recommendation.
+Reject incomplete, non-stop and tool-bearing replies; retain exact response
+text for independent assignment-bound parsing. A transport-accepted answer
+is not a schema or semantic acceptance.
+
+The generic AgentInvoker rejects this purpose before lease admission,
+including its receipt-bound entry point, until a separately qualified
+owner-only dispatch path exists. No HTTP route, job scheduling, inference
+admission or production execution is enabled by this change. Fake HTTP
+handler controls verify request and response shape; the owner harness also
+runs Agents and Architecture tests and requires byte-identical reproduction
+of the previous accepted owner preparation, including the schema digest.
+Expected marker: V8_D12_CAUSAL_PROVIDER_WIRE_PASS.
+
+Exact evidence prompt construction, prompt budget validation, current
+model/server preflight, owner-specific dispatch and independent semantic
+adjudication remain to be implemented and validated. No actual-model
+authorization is requested by this model-free increment.
 
 ## Limitations and remaining gates
 
