@@ -154,9 +154,17 @@ public sealed class KnowledgeEndpointTests
         Assert.Equal(version, await catalog.ReadAsync(token));
         await File.WriteAllTextAsync(report, JsonSerializer.Serialize(new
         {
-            passed = true, commit, embedding, embeddingDigest, architect, architectDigest, version,
+            passed = true,
+            commit,
+            embedding,
+            embeddingDigest,
+            architect,
+            architectDigest,
+            version,
             classification = "ACTUAL_LOCAL_AK1_API_AND_SEMANTIC_CITATION",
-            result, executionEnabled = false, generatedSourceExecuted = false,
+            result,
+            executionEnabled = false,
+            generatedSourceExecuted = false,
         }, new JsonSerializerOptions { WriteIndented = true }), token);
     }
 
@@ -204,15 +212,23 @@ public sealed class KnowledgeEndpointTests
         KnowledgeSourceSelection[] architectSources = hostile is null ? selections : [first, distractor, hostile];
         var architecture = new
         {
-            specificationVersion = spec.Version, specificationSha256 = spec.Sha256,
-            topic = "technology-stack", expectedRevision = 0, query = Query, sources = architectSources,
+            specificationVersion = spec.Version,
+            specificationSha256 = spec.Sha256,
+            topic = "technology-stack",
+            expectedRevision = 0,
+            query = Query,
+            sources = architectSources,
         };
         var architecturePreview = await PostAsync(client, knowledge + "/architecture/preview", architecture, cancellation);
         Assert.Equal(architect, architecturePreview.GetProperty("architectModel").GetString());
         var decision = await PostAsync(client, knowledge + "/architecture/recommend", new
         {
-            architecture.specificationVersion, architecture.specificationSha256, architecture.topic,
-            architecture.expectedRevision, architecture.query, architecture.sources,
+            architecture.specificationVersion,
+            architecture.specificationSha256,
+            architecture.topic,
+            architecture.expectedRevision,
+            architecture.query,
+            architecture.sources,
             confirmation = architecturePreview.GetProperty("confirmation").GetString(),
         }, cancellation);
         Assert.Equal("Proposed", decision.GetProperty("status").GetString());
@@ -227,7 +243,7 @@ public sealed class KnowledgeEndpointTests
         }
 
         var usage = await client.GetFromJsonAsync<JsonElement>(knowledge + "/architecture/usage/" + proposalHash, cancellation);
-        var contextEvent = Assert.Single(usage.EnumerateArray().Where(e => e.GetProperty("kind").GetString() == "KnowledgeArchitectureContextUsed"));
+        var contextEvent = Assert.Single(usage.EnumerateArray(), e => e.GetProperty("kind").GetString() == "KnowledgeArchitectureContextUsed");
         var citations = usage.EnumerateArray().Where(e => e.GetProperty("kind").GetString() == "KnowledgeArchitectureCitation").ToArray();
         Assert.Contains(citations, e => e.GetProperty("payload").GetProperty("SourceId").GetString() == first.SourceId &&
             e.GetProperty("payload").GetProperty("citationId").GetString() == "K1");
@@ -237,7 +253,10 @@ public sealed class KnowledgeEndpointTests
         var revoke = await PostAsync(client, knowledge + "/sources/revoke-preview", first, cancellation);
         var revoked = await client.PostAsJsonAsync(knowledge + "/sources/revoke", new
         {
-            first.SourceId, first.Version, first.ApprovalSha256, confirmation = revoke.GetProperty("confirmation").GetString(),
+            first.SourceId,
+            first.Version,
+            first.ApprovalSha256,
+            confirmation = revoke.GetProperty("confirmation").GetString(),
         }, cancellation);
         Assert.Equal(HttpStatusCode.NoContent, revoked.StatusCode);
         var beforeStale = await LeaseCountAsync(client, root, cancellation);
@@ -250,8 +269,13 @@ public sealed class KnowledgeEndpointTests
         Assert.False(status.GetProperty("executionEnabled").GetBoolean());
         return JsonSerializer.SerializeToElement(new
         {
-            projectId = project.Id.Value, proposalHash, queryLease, architectReceipt = contextEvent.GetProperty("payload"),
-            sourceId = first.SourceId, citations = citations.Select(e => e.GetProperty("payload")), executionEnabled = false,
+            projectId = project.Id.Value,
+            proposalHash,
+            queryLease,
+            architectReceipt = contextEvent.GetProperty("payload"),
+            sourceId = first.SourceId,
+            citations = citations.Select(e => e.GetProperty("payload")),
+            executionEnabled = false,
         });
     }
 
@@ -263,7 +287,11 @@ public sealed class KnowledgeEndpointTests
         var prepared = await PostAsync(client, path + "/sources/preview", draft, cancellation);
         var approval = await PostAsync(client, path + "/sources/approve", new
         {
-            sourceId, draft.expectedVersion, title, text, model,
+            sourceId,
+            draft.expectedVersion,
+            title,
+            text,
+            model,
             modelDigest = prepared.GetProperty("modelDigest").GetString(),
             confirmation = prepared.GetProperty("preview").GetProperty("confirmation").GetString(),
         }, cancellation);
@@ -273,7 +301,10 @@ public sealed class KnowledgeEndpointTests
         var index = await PostAsync(client, path + "/index/preview", new { selection.SourceId, selection.Version, selection.ApprovalSha256, requestId }, cancellation);
         var indexed = await client.PostAsJsonAsync(path + "/index", new
         {
-            selection.SourceId, selection.Version, selection.ApprovalSha256, requestId,
+            selection.SourceId,
+            selection.Version,
+            selection.ApprovalSha256,
+            requestId,
             confirmation = index.GetProperty("confirmation").GetString(),
         }, cancellation);
         Assert.Equal(HttpStatusCode.NoContent, indexed.StatusCode);

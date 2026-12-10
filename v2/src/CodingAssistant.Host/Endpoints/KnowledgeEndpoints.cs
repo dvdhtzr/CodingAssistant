@@ -53,8 +53,11 @@ public static class KnowledgeEndpoints
         {
             var id = ProjectId.Parse(projectId);
             _ = await sources.RequireCurrentAsync(id, request.SourceId, request.Version, request.ApprovalSha256, cancellation);
-            return Results.Ok(new { confirmation = KnowledgeSourceApproval.RevocationConfirmation(id, request.SourceId,
-                request.Version, request.ApprovalSha256) });
+            return Results.Ok(new
+            {
+                confirmation = KnowledgeSourceApproval.RevocationConfirmation(id, request.SourceId,
+                request.Version, request.ApprovalSha256)
+            });
         });
 
         group.MapPost("/sources/revoke", async (string projectId, RevokeRequest request,

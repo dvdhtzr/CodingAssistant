@@ -77,8 +77,15 @@ public sealed class KnowledgeArchitectureService(ProjectService projects, IPlann
             protocol = "codingassistant-knowledge-architecture-context-v1",
             preview.Confirmation,
             search.QueryLeaseId,
-            citations = search.Citations.Select(c => new { c.SourceId, c.Version, c.ApprovalSha256, c.IndexSha256,
-                c.Offset, c.TextSha256 }),
+            citations = search.Citations.Select(c => new
+            {
+                c.SourceId,
+                c.Version,
+                c.ApprovalSha256,
+                c.IndexSha256,
+                c.Offset,
+                c.TextSha256
+            }),
         }).Value;
         var reply = await architect.RecommendAsync(new KnowledgeArchitectCall(
             new SolutionArchitectRequest(projectId, preview.ArchitectModel, request.Topic, project.Objective,
@@ -113,8 +120,16 @@ public sealed class KnowledgeArchitectureService(ProjectService projects, IPlann
                 events.Add(ActivityEvent.Create(projectId, "KnowledgeArchitectureCitation", now, new ActivityDetails(
                     ActivityActor.SolutionArchitect, ReferenceType: "ArchitectureDecision",
                     ReferenceId: saved.ProposalSha256, SourceSha256: citation.SourceSha256, Model: preview.ArchitectModel,
-                    PayloadJson: JsonSerializer.Serialize(new { citationId = "K" + (index + 1), citation.SourceId, citation.Version, citation.ApprovalSha256,
-                        citation.IndexSha256, citation.Offset, citation.TextSha256 }))));
+                    PayloadJson: JsonSerializer.Serialize(new
+                    {
+                        citationId = "K" + (index + 1),
+                        citation.SourceId,
+                        citation.Version,
+                        citation.ApprovalSha256,
+                        citation.IndexSha256,
+                        citation.Offset,
+                        citation.TextSha256
+                    }))));
             }
 
             return (saved, (IReadOnlyList<ActivityEvent>)events);
