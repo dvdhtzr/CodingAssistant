@@ -3,7 +3,8 @@
 Status: owner reported foundation PASS at 72d8556a3b22ac120c74c9099e400459dbc7128c;
 owner reported D12.4B structured review contract PASS at 7c1917a7b067739a7cefc92550b5ac971b2f9293;
 owner reported D12.4C independent adjudication PASS at 20ad00847a5cead31994f36500ce8878f41056b3;
-D12.4D durable adaptive fixture qualification pending owner validation.
+owner reported D12.4D durable adaptive investigation PASS at e52ef070ecfbba38fbc6efa40d83977f3a5bf69a;
+D12.4E1 blind reviewer benchmark pending owner validation.
 Baseline: 6f3e23b9a91d6052572dae090728cb06bd39205d.
 Successor branch: feature/v8-d12-4-structured-causal-reasoning.
 
@@ -231,3 +232,48 @@ fixed-root non-replay and exact authorization boundary before any live
 inference. The current fixture accepts no actual authorization and
 does not contact Ollama. No generated application execution, source
 repair, semantic sufficiency or production promotion is enabled.
+
+## D12.4E1 frozen benchmark and private scoring
+
+Separate E into E1 benchmark, E2 owner-local candidate inventory and
+prompt-budget feasibility, and E3 exact owner-specific admission/dispatch
+and independent readback qualification. F remains separately authorized.
+
+Build deterministic positive/negative synthetic review pairs from the
+unchanged context and evaluator. The pairs hold graph identities and
+structural metadata constant while varying explanation text. Score only
+predeclared labels for candidate classification scope, causal direction,
+runtime overclaim and literal declaration counterevidence. These are narrow
+source-based controls, not comprehensive semantic ground truth. In particular,
+classification-scope cases test overclaiming candidate status rather than
+all possible classification errors. The original D12.3 replies remain
+selection-only and are never rewritten or used as gold verdicts.
+Unlabelled obligations are still required for complete output but do not
+contribute to label accuracy. Criteria without suitable controls are
+explicitly listed rather than silently represented as benchmarked.
+
+Bind every label to the exact claim hash, obligation and historical packet;
+keep labels and case digest outside the model prompt. Score missing verdicts,
+malformed responses and stale bindings as failures. Report incorrect
+acceptance of a negative claim separately from overall label matches.
+Labels are predeclared synthetic controls and require owner-independent
+review before any actual comparison. A model can choose the expected
+disposition with an inadequate explanation: this score does not certify
+rationale quality, runtime truth, or semantic sufficiency. Independent
+rationale review remains necessary.
+
+The private manifest contains case/claim identities, label rationales,
+synthetic prompt byte counts and required verdict counts, not raw historical
+source or model payloads. Reconstruct exact cases from the retained packet.
+Byte counts are not measured tokenizer counts or validated generation budgets.
+No model is selected, downloaded, contacted, substituted or qualified here.
+E2 must compare explicitly pinned installed reviewer candidates against
+the historical baseline under comparable budgets, latency and memory
+constraints. E3 must qualify fresh bounded owner admission, durable receipts
+and independent readback, including interruption and non-replay controls.
+Actual inference remains a separate authorization decision.
+
+The launcher pins accepted D12.4D and predecessor validations and historical
+files, reruns all previous controls, and produces a new private manifest
+with labelsOwnerApproved and modelTokenBudgetQualified both false.
+Expected marker: V8_D12_REVIEWER_BENCHMARK_PASS.
