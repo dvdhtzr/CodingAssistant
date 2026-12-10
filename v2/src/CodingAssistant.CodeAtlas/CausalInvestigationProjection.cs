@@ -103,6 +103,21 @@ public static class CausalInvestigationProjection
                             {
                                 Add("GuardWithOnlyEmptyDirectWritesObserved", criterion.CriterionId, name,
                                     new[] { dispatch, guard }.Concat(writes));
+                                foreach (var @case in same.Where(f => f.Kind == "SwitchLiteralCaseSyntax" &&
+                                    f.Scope == guard.Scope && f.Subject == name &&
+                                    steps.Take(i).Any(s => s.Kind == "ClickExactButton" && s.Value == f.Value) &&
+                                    !same.Any(d => d.Kind == "DispatchLiteralCandidate" &&
+                                        d.Scope == dispatch.Scope && d.Subject == f.Value)))
+                                {
+                                    var fallback = same.Where(f => f.Kind == "CompoundWriteSyntax" &&
+                                        f.Scope == dispatch.Scope && f.Depth == 0).ToArray();
+                                    if (fallback.Length > 0)
+                                    {
+                                        Add("RequiredSwitchCaseWithoutLiteralTransitionObserved",
+                                            criterion.CriterionId, name + ":" + @case.Value,
+                                            new[] { dispatch, guard, @case }.Concat(writes).Concat(fallback));
+                                    }
+                                }
                             }
                         }
                     }
