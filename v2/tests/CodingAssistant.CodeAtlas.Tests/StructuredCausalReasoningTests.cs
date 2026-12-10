@@ -198,4 +198,119 @@ public sealed class StructuredCausalReasoningTests
         }), edges, counters)));
         Assert.Throws<DomainException>(() => Check("{\"decision\":\"ReviewCandidates\",\"selectedIds\":[],\"consideredCounterevidenceIds\":[]}"));
     }
+
+    [Fact]
+    public void D12_4_independent_adjudication_identifies_semantic_failures_beyond_structure()
+    {
+        var context = Context("buffer += value;");
+        var assertions = Assertions();
+        const string criterion = "workflow:1";
+        var graph = StructuredCausalReasoning.Capture(context, assertions, criterion);
+        var nodes = graph.Nodes.Select(n => new
+        {
+            observationSha256 = n.ObservationSha256,
+            classification = n.Classification,
+            disposition = "SupportedHypothesis",
+            explanation = "This is a source hypothesis.",
+            evidenceIds = n.EvidenceIds,
+        }).ToArray();
+        var edges = graph.Edges.Select(e => new
+        {
+            edgeSha256 = StructuredCausalReviewProtocol.EdgeId(e),
+            causeObservationSha256 = e.CauseObservationSha256,
+            effectObservationSha256 = e.EffectObservationSha256,
+            relationship = e.Relationship,
+            condition = e.Condition,
+            disposition = "SupportedHypothesis",
+            causeExplanation = "The early return always permits the downstream call.",
+            effectExplanation = "The downstream read already executed.",
+            evidenceIds = e.SharedEvidenceIds,
+        }).ToArray();
+        var counters = graph.Counterevidence.Select(n => new
+        {
+            observationSha256 = n.ObservationSha256,
+            disposition = "RefutesMissingLiteralDeclarationOnly",
+            explanation = "The declaration proves that lookup always succeeds.",
+            remainingUncertainty = "None.",
+            evidenceIds = n.EvidenceIds,
+        }).ToArray();
+        string Reply(object relationships) => System.Text.Json.JsonSerializer.Serialize(new
+        {
+            snapshotSha256 = graph.Digest(),
+            nodes,
+            relationships,
+            counterevidence = counters,
+        });
+        var raw = Reply(edges);
+        Assert.True(StructuredCausalReviewProtocol.Review(context, assertions, criterion, raw).ReadyForIndependentAdjudication);
+        var author = new CausalReviewIdentity("fixture-author", Sha256Hex.Of("author-model").Value);
+        var adjudicator = new CausalReviewIdentity("fixture-adjudicator", Sha256Hex.Of("adjudicator-model").Value);
+        CausalAdjudicationAssignment Prepare(string response) =>
+            IndependentCausalAdjudication.Prepare(context, assertions, criterion, response, author, adjudicator);
+        CausalAdjudicationResult Read(string response, string adjudication) =>
+            IndependentCausalAdjudication.Review(context, assertions, criterion, response, author, adjudicator, adjudication);
+
+        var assignment = Prepare(raw);
+        Assert.Equal(Sha256Hex.Of(raw).Value, assignment.ResponseSha256);
+        Assert.Equal(assignment.Digest(), Prepare(raw).Digest());
+        Assert.True(assignment.StructuralReviewReady);
+        Assert.Equal(context.Digest(), assignment.Context.Digest());
+        Assert.Contains(assignment.Obligations, o => o.Claim.Contains("already executed", StringComparison.Ordinal));
+        var guardEdge = Assert.Single(graph.Edges, e => e.Relationship == "MayBlockDownstreamRead");
+        var guardEdgeId = StructuredCausalReviewProtocol.EdgeId(guardEdge);
+        var rejected = Assert.Single(assignment.Obligations, o => o.TargetSha256 == guardEdgeId && o.Aspect == "EffectExplanation");
+        var counter = Assert.Single(assignment.Obligations, o => o.Aspect == "CounterevidenceScope");
+        var verdicts = assignment.Obligations.Select(o => new
+        {
+            obligationSha256 = o.ObligationSha256,
+            claimSha256 = o.ClaimSha256,
+            disposition = o.ObligationSha256 == rejected.ObligationSha256 || o.ObligationSha256 == counter.ObligationSha256
+                ? "Contradicted" : "SupportedWithLimitations",
+            rationale = o.ObligationSha256 == rejected.ObligationSha256
+                ? "The earlier return can prevent the downstream read; execution is not established."
+                : o.ObligationSha256 == counter.ObligationSha256
+                    ? "A literal markup declaration does not prove that a live lookup succeeds."
+                    : "Synthetic verdict for binding controls only.",
+            evidenceIds = o.EvidenceIds,
+        }).ToArray();
+        string Adjudication(CausalAdjudicationAssignment assigned, object items) =>
+            System.Text.Json.JsonSerializer.Serialize(new { assignmentSha256 = assigned.Digest(), verdicts = items });
+        var response = Adjudication(assignment, verdicts);
+        var result = Read(raw, response);
+        Assert.Equal("SemanticCorrectionRequired", result.Status);
+        Assert.Equal(2, result.Corrections.Count);
+        Assert.Contains(result.Corrections, c => c.TargetSha256 == guardEdgeId && c.Aspect == "EffectExplanation");
+        Assert.Contains(result.Corrections, c => c.TargetSha256 == counter.TargetSha256 && c.Aspect == "CounterevidenceScope");
+        Assert.False(result.SemanticSufficiencyEstablished);
+        Assert.False(result.ExecutionEnabled);
+
+        var agreement = Read(raw, Adjudication(assignment,
+            verdicts.Select(v => v with { disposition = "SupportedWithLimitations" })));
+        Assert.Equal("IndependentAgreementReported", agreement.Status);
+        Assert.False(agreement.SemanticSufficiencyEstablished);
+        var omitted = Read(raw, Adjudication(assignment, verdicts.Where(v => v.obligationSha256 != rejected.ObligationSha256)));
+        Assert.Contains(omitted.Corrections, c => c.ObligationSha256 == rejected.ObligationSha256 && c.Disposition == "MissingVerdict");
+        Assert.Throws<DomainException>(() => Read(raw, Adjudication(assignment, verdicts.Concat(verdicts))));
+        Assert.Throws<DomainException>(() => Read(raw, Adjudication(assignment,
+            verdicts.Select(v => v with { claimSha256 = Sha256Hex.Of("stale-claim").Value }))));
+        Assert.Throws<DomainException>(() => Read(raw, Adjudication(assignment,
+            verdicts.Select(v => v with { evidenceIds = new[] { Sha256Hex.Of("invented").Value } }))));
+        Assert.Throws<DomainException>(() => Read(raw, response[..^1] + ",\"repairAuthorized\":true}"));
+        var changed = raw.Replace("The downstream read already executed.", "The downstream read may not execute.", StringComparison.Ordinal);
+        Assert.Throws<DomainException>(() => Read(changed, response));
+        Assert.Equal(rejected.ObligationSha256, Assert.Single(Prepare(changed).Obligations,
+            o => o.TargetSha256 == guardEdgeId && o.Aspect == "EffectExplanation").ObligationSha256);
+        Assert.Throws<DomainException>(() => IndependentCausalAdjudication.Prepare(context, assertions,
+            criterion, raw, author, author));
+
+        var incompleteRaw = Reply(Array.Empty<object>());
+        var incomplete = Prepare(incompleteRaw);
+        Assert.False(incomplete.StructuralReviewReady);
+        Assert.NotEmpty(incomplete.StructuralFindings);
+        var structural = Read(incompleteRaw, Adjudication(incomplete, Array.Empty<object>()));
+        Assert.Equal("StructuralCorrectionRequired", structural.Status);
+        Assert.NotEmpty(structural.StructuralFindings);
+        Assert.NotEmpty(structural.Corrections);
+        Assert.False(structural.ActualInferenceAuthorized);
+    }
 }
