@@ -9,6 +9,7 @@ using CodingAssistant.Application.Review;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Engineering;
+using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Review;
 using CodingAssistant.Infrastructure.Execution;
@@ -91,7 +92,8 @@ public sealed partial class VerificationScopeTests
                 !binding.Roles.Any(pin => pin.Role == AgentRole.LeadSoftwareEngineer && pin.Purpose == AgentPurpose.LeadSoftwareEngineer) ||
                 !binding.Roles.Any(pin => pin.Role == AgentRole.TechnicalLead && pin.Purpose == AgentPurpose.TechnicalLead) ||
                 binding.Roles.Any(pin => !Sha256Hex.IsValid(pin.Digest)) ||
-                confirmation != binding.Confirmation() || ledger.Consumed)
+                confirmation != binding.Confirmation() || claimedHere || ledger.Consumed ||
+                File.Exists(Path.Combine(ledger.DirectoryPath, "successor-investigation.claim")))
             {
                 throw new DomainException(ErrorCode.ApprovalMismatch);
             }
@@ -312,7 +314,7 @@ public sealed partial class VerificationScopeTests
         var token = Token;
         var directory = D12InvestigationDirectory();
         var ledgerHash = D12EscalatedLedgerSnapshot();
-        Task<JsonElement> Read(string name) => ReadBoundedJsonAsync(Path.Combine(directory, name), token);
+        async Task<JsonElement> Read(string name) => await ReadBoundedJsonAsync(Path.Combine(directory, name), token);
         var terminal = await Read("terminal.json");
         var claim = await Read("investigation.claim");
         var lead = await Read("lead-review.json");
@@ -443,6 +445,19 @@ public sealed partial class VerificationScopeTests
         {
             var file = Assert.Single(evidence.Files, item => item.Path == Field(report, "path"));
             Assert.Equal(file.Sha256, Field(report, "sourceSha256"));
+        }
+
+        foreach (var item in findings)
+        {
+            var finding = item.GetProperty("finding");
+            var reference = item.GetProperty("reference");
+            var file = Assert.Single(evidence.Files, sourceFile => sourceFile.Path == Field(reference, "path"));
+            Assert.Equal(file.Sha256, Field(reference, "fileSha256"));
+            Assert.Equal(file.Sha256, Field(finding, "fileSha256"));
+            var lines = file.Content.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+            var line = finding.GetProperty("line").GetInt32();
+            Assert.InRange(line, 1, lines.Length);
+            Assert.Contains(Field(finding, "sourceExcerpt"), lines[line - 1], StringComparison.Ordinal);
         }
 
         var reportPath = Path.GetFullPath(D11Required("CA_V8_D12_2B_REPORT"));
