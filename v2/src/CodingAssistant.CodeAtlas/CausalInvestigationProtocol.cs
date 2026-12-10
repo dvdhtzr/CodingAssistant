@@ -1,0 +1,159 @@
+using System.Text.Json;
+using CodingAssistant.Domain;
+using CodingAssistant.Domain.Primitives;
+
+namespace CodingAssistant.CodeAtlas;
+
+// No free-form disposition, fabricated line number, runtime claim or
+// repair authorization can enter this protocol. A selected observation is
+// still only a source hypothesis for independent review.
+public sealed record CausalInvestigationAssignment(string CatalogSha256, string CriterionId,
+    int Round, IReadOnlyList<string> CandidateIds, IReadOnlyList<string> CounterevidenceIds)
+{
+    public string Digest() => CanonicalJson.Hash(this).Value;
+}
+
+public sealed record CausalInvestigationSelection(string AssignmentSha256, string ReceiptSha256,
+    IReadOnlyList<string> SelectedIds, IReadOnlyList<string> ConsideredCounterevidenceIds,
+    string Decision)
+{
+    public string Digest() => CanonicalJson.Hash(this).Value;
+}
+
+public sealed record CausalInvestigationCheck(string SelectionSha256, string AssignmentSha256,
+    bool AllCandidatesConsidered, bool AllCounterevidenceConsidered)
+{
+    public bool ReadyForIndependentSemanticReview => AllCandidatesConsidered && AllCounterevidenceConsidered;
+    public bool FunctionalVerification => false;
+    public bool RepairAuthorized => false;
+    public bool ExecutionEnabled => false;
+}
+
+public static class CausalInvestigationProtocol
+{
+    public const int MaximumRounds = 3;
+
+    // This is the schema for a future separately authorized local-model call.
+    // Parsing independently enforces all constraints even if a provider ignores it.
+    public static object ResponseSchema => new
+    {
+        type = "object",
+        properties = new
+        {
+            decision = new { type = "string", @enum = new[] { "ReviewCandidates", "Unresolved" } },
+            selectedIds = new { type = "array", items = new { type = "string" }, maxItems = 128, uniqueItems = true },
+            consideredCounterevidenceIds = new { type = "array", items = new { type = "string" }, maxItems = 128, uniqueItems = true },
+        },
+        required = new[] { "decision", "selectedIds", "consideredCounterevidenceIds" },
+        additionalProperties = false,
+    };
+
+    public static CausalInvestigationAssignment Assign(CausalEvidenceCatalog catalog, string criterionId,
+        IReadOnlyList<CausalObservation> observations, int round)
+    {
+        if (string.IsNullOrWhiteSpace(criterionId) || round is < 1 or > MaximumRounds)
+        {
+            throw new DomainException(ErrorCode.InvalidInput);
+        }
+
+        var candidates = observations.Where(o => o.CriterionId == criterionId)
+            .Select(o => o.Digest()).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        var counterevidence = observations.Where(o => o.Kind == "LiteralDomIdCounterevidence")
+            .Select(o => o.Digest()).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        if (candidates.Length > 128 || counterevidence.Length > 128)
+        {
+            throw new DomainException(ErrorCode.InvalidInput);
+        }
+
+        return new(catalog.Digest(), criterionId, round, Array.AsReadOnly(candidates),
+            Array.AsReadOnly(counterevidence));
+    }
+
+    public static CausalInvestigationSelection Parse(CausalInvestigationAssignment assignment,
+        string receiptSha256, string json)
+    {
+        if (!Sha256Hex.IsValid(receiptSha256) || json.Length > 32768 ||
+            assignment.Round is < 1 or > MaximumRounds)
+        {
+            throw new DomainException(ErrorCode.ModelOutputRejected);
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 8 });
+            var root = doc.RootElement;
+            var properties = root.EnumerateObject().Select(p => p.Name).ToArray();
+            if (properties.Length != 3 || !properties.ToHashSet(StringComparer.Ordinal).SetEquals(
+                ["decision", "selectedIds", "consideredCounterevidenceIds"]))
+            {
+                throw new DomainException(ErrorCode.ModelOutputRejected);
+            }
+
+            string[] ReadIds(string property, IReadOnlyList<string> allowed)
+            {
+                var ids = root.GetProperty(property).EnumerateArray().Select(x => x.GetString() ?? "").ToArray();
+                if (ids.Length > 128 || ids.Distinct(StringComparer.Ordinal).Count() != ids.Length ||
+                    ids.Any(id => !Sha256Hex.IsValid(id) || !allowed.Contains(id, StringComparer.Ordinal)))
+                {
+                    throw new DomainException(ErrorCode.ModelOutputRejected);
+                }
+
+                return ids.Order(StringComparer.Ordinal).ToArray();
+            }
+
+            var decision = root.GetProperty("decision").GetString();
+            var selected = ReadIds("selectedIds", assignment.CandidateIds);
+            var counter = ReadIds("consideredCounterevidenceIds", assignment.CounterevidenceIds);
+            if (decision is not ("ReviewCandidates" or "Unresolved") ||
+                (decision == "ReviewCandidates" && selected.Length == 0))
+            {
+                throw new DomainException(ErrorCode.ModelOutputRejected);
+            }
+
+            return new(assignment.Digest(), receiptSha256, Array.AsReadOnly(selected),
+                Array.AsReadOnly(counter), decision);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException)
+        {
+            throw new DomainException(ErrorCode.ModelOutputRejected);
+        }
+    }
+
+    // A caller must independently recapture the catalog and observations from
+    // the retained snapshot, and verify the receipt against the inference lease.
+    // This check deliberately cannot confer independent semantic sufficiency.
+    public static CausalInvestigationCheck Check(CausalInvestigationAssignment independentAssignment,
+        CausalInvestigationSelection selection)
+    {
+        if (selection.AssignmentSha256 != independentAssignment.Digest() ||
+            !Sha256Hex.IsValid(selection.ReceiptSha256) ||
+            selection.SelectedIds.Any(id => !independentAssignment.CandidateIds.Contains(id, StringComparer.Ordinal)) ||
+            selection.ConsideredCounterevidenceIds.Any(id => !independentAssignment.CounterevidenceIds.Contains(id, StringComparer.Ordinal)))
+        {
+            throw new DomainException(ErrorCode.SourceChanged);
+        }
+
+        var candidates = selection.Decision == "ReviewCandidates" &&
+            independentAssignment.CandidateIds.Count > 0 &&
+            selection.SelectedIds.SequenceEqual(independentAssignment.CandidateIds);
+        var counter = selection.ConsideredCounterevidenceIds.SequenceEqual(independentAssignment.CounterevidenceIds);
+        return new(selection.Digest(), independentAssignment.Digest(), candidates, counter);
+    }
+
+    // Model-free planning only. A fresh assignment has a different digest.
+    // The durable host must enforce one admission per assignment and a new
+    // authorization before calling an actual model. There is no dispatch here.
+    public static CausalInvestigationAssignment? Next(CausalEvidenceCatalog catalog,
+        CausalInvestigationAssignment current, CausalInvestigationCheck check,
+        IReadOnlyList<CausalObservation> observations)
+    {
+        if (current.CatalogSha256 != catalog.Digest() || check.AssignmentSha256 != current.Digest() ||
+            current.Round is < 1 or > MaximumRounds)
+        {
+            throw new DomainException(ErrorCode.SourceChanged);
+        }
+
+        return check.ReadyForIndependentSemanticReview || current.Round == MaximumRounds ? null :
+            Assign(catalog, current.CriterionId, observations, current.Round + 1);
+    }
+}
