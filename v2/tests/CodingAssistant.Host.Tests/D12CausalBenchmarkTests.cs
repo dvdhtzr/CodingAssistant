@@ -164,11 +164,16 @@ public sealed partial class VerificationScopeTests
 
         var legacyBudgetPath = Environment.GetEnvironmentVariable("CA_V8_D12_4_LEGACY_BUDGET");
         var compact = !string.IsNullOrEmpty(legacyBudgetPath);
+        var compactBudgetPath = Environment.GetEnvironmentVariable("CA_V8_D12_4_COMPACT_BUDGET");
+        var aliased = !string.IsNullOrEmpty(compactBudgetPath);
+        Assert.True(!aliased || compact);
+        var compactBudgetHash = aliased ? BoundedHash(compactBudgetPath!) : null;
         var legacyBudgetHash = compact ? BoundedHash(legacyBudgetPath!) : null;
         var models = inventory.GetProperty("models").EnumerateArray().ToArray();
         Assert.InRange(models.Length, 0, 64);
         var rows = new List<object>();
         var legacyRows = new List<object>();
+        var compactRows = new List<object>();
         foreach (var model in models)
         {
             if (!model.GetProperty("eligibleForScreening").GetBoolean())
@@ -182,17 +187,25 @@ public sealed partial class VerificationScopeTests
             var advertised = model.GetProperty("advertisedContextTokens");
             long? contextTokens = advertised.ValueKind == JsonValueKind.Null ? null : advertised.GetInt64();
             var reviewer = new CausalReviewIdentity("benchmark-reviewer", digest);
-            object ModelRow(bool useCompact)
+            object ModelRow(bool useCompact, bool useAliases = false)
             {
                 var budgets = cases.Select(test =>
                 {
                     var assignment = IndependentCausalAdjudication.Prepare(context, assertions, test.CriterionId,
                         test.RawReview, test.Author, reviewer);
-                    var estimate = CausalReviewerBudget.Estimate(assignment, contextTokens, useCompact);
-                    var prompt = CausalReviewerBenchmark.Prepare(test, context, assertions, reviewer, useCompact);
+                    var estimate = CausalReviewerBudget.Estimate(assignment, contextTokens, useCompact, useAliases);
+                    var prompt = CausalReviewerBenchmark.Prepare(test, context, assertions, reviewer, useCompact, useAliases);
                     Assert.Equal(prompt.InputUtf8Bytes, estimate.PromptUtf8Bytes);
                     Assert.Equal(prompt.RequiredVerdicts, estimate.RequiredVerdicts);
-                    if (useCompact)
+                    if (useAliases)
+                    {
+                        var previous = CausalReviewerBudget.Estimate(assignment, contextTokens, compact: true);
+                        Assert.True(estimate.PromptUtf8Bytes < previous.PromptUtf8Bytes);
+                        Assert.True(estimate.ExampleResponseUtf8Bytes < previous.ExampleResponseUtf8Bytes);
+                        Assert.Equal(previous.RequiredVerdicts, estimate.RequiredVerdicts);
+                        Assert.True(estimate.PlanningContextTokens < previous.PlanningContextTokens);
+                    }
+                    else if (useCompact)
                     {
                         var original = CausalReviewerBudget.Estimate(assignment, contextTokens);
                         Assert.True(estimate.PromptUtf8Bytes < original.PromptUtf8Bytes);
@@ -221,7 +234,12 @@ public sealed partial class VerificationScopeTests
                 };
             }
 
-            rows.Add(ModelRow(compact));
+            rows.Add(ModelRow(compact, aliased));
+            if (aliased)
+            {
+                compactRows.Add(ModelRow(true));
+            }
+
             if (compact)
             {
                 legacyRows.Add(ModelRow(false));
@@ -241,6 +259,19 @@ public sealed partial class VerificationScopeTests
             Assert.Equal(legacyBudgetHash, BoundedHash(legacyBudgetPath!));
         }
 
+        if (aliased)
+        {
+            var previous = await ReadBoundedJsonAsync(compactBudgetPath!, Token);
+            Assert.Equal("CompactMetadataOnlyReviewerScreening", Field(previous, "stage"));
+            Assert.Equal(legacyBudgetHash, Field(previous, "legacyBudgetSha256"));
+            Assert.Equal(inventoryHash, Field(previous, "inventorySha256"));
+            Assert.Equal(manifestHash, Field(previous, "benchmarkManifestSha256"));
+            Assert.Equal(validationHash, Field(previous, "retainedReadbackSha256"));
+            Assert.Equal(packetHash, Field(previous, "reviewPacketSha256"));
+            Assert.Equal(CanonicalJson.Hash(compactRows), CanonicalJson.Hash(previous.GetProperty("models")));
+            Assert.Equal(compactBudgetHash, BoundedHash(compactBudgetPath!));
+        }
+
         Assert.Equal(inventoryHash, BoundedHash(inventoryPath!));
         Assert.Equal(manifestHash, BoundedHash(manifestPath!));
         Assert.Equal(validationHash, BoundedHash(validationPath!));
@@ -250,7 +281,9 @@ public sealed partial class VerificationScopeTests
         PrivateDataDirectory.Ensure(workspace);
         new BoundedCommissionLedger(workspace).WriteOnce("reviewer-budget.json", new
         {
-            stage = compact ? "CompactMetadataOnlyReviewerScreening" : "MetadataOnlyReviewerScreening",
+            stage = aliased ? "AliasedMetadataOnlyReviewerScreening" :
+                compact ? "CompactMetadataOnlyReviewerScreening" : "MetadataOnlyReviewerScreening",
+            compactBudgetSha256 = compactBudgetHash,
             legacyBudgetSha256 = legacyBudgetHash,
             inventorySha256 = inventoryHash,
             benchmarkManifestSha256 = manifestHash,
