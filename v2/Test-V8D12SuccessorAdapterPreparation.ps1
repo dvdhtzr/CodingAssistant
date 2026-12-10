@@ -314,7 +314,8 @@ try {
         $data.binding.acceptedReportSha256 -cne $readback.reportSha256 -or
         $data.priorValidationSha256 -cne (Hash $AcceptedSuccessor) -or
         $data.priorReportSha256 -cne $priorSuccessor.reportSha256 -or
-        $data.baselineLeaseSha256 -cnotmatch '^[a-f0-9]{64} -or $data.maximumCriterionRounds -ne 7 -or
+        $data.baselineLeaseSha256 -cnotmatch '^[a-f0-9]{64}$' -or
+        $data.maximumFindingRounds -ne 9 -or $data.maximumCriterionRounds -ne 7 -or
         $data.binding.issueIds.Count -ne 9 -or $data.binding.criterionIds.Count -ne 7 -or
         $data.bindingSha256 -cnotmatch '^[a-f0-9]{64}$' -or
         $data.successorConfirmation -cne ('AUTHORIZE D12.2B SUCCESSOR INVESTIGATION '+$data.bindingSha256) -or
@@ -339,40 +340,6 @@ try {
 } catch {
     $state.status = 'Failed'
     $state.marker = 'V8_D12_SUCCESSOR_ADAPTER_PREPARATION_FAIL'
-    $state.error = $_.Exception.Message
-    SaveState
-    Write-Host $state.marker -ForegroundColor Red
-    throw
-} finally {
-    [Environment]::SetEnvironmentVariable('MSBUILDDISABLENODEREUSE',$oldReuse,'Process')
-    Write-Host "Evidence directory: $out"
-}
- -or
-        $data.maximumFindingRounds -ne 9 -or $data.maximumCriterionRounds -ne 7 -or
-        $data.binding.issueIds.Count -ne 9 -or $data.binding.criterionIds.Count -ne 7 -or
-        $data.bindingSha256 -cnotmatch '^[a-f0-9]{64}$' -or
-        $data.successorConfirmation -cne ('AUTHORIZE D12.2B SUCCESSOR INVESTIGATION '+$data.bindingSha256) -or
-        (Test-Path -LiteralPath ($ledger+'-successor'))) { throw 'Incomplete successor preparation' }
-    foreach ($flag in @('actualInferenceRequested','generatedSourceExecuted','repairAuthorized','executionEnabled','runtimeQualified','productAccepted')) {
-        if ($data.$flag -ne $false) { throw "Unexpected authority flag: $flag" }
-    }
-    foreach ($file in $inputs) { if ((Hash $file) -cne $inputHashes[$file]) { throw 'Historical evidence changed' } }
-    Guard
-    $state['bindingSha256'] = $data.bindingSha256
-    $state['consumedBindingSha256'] = $data.binding.consumedBindingSha256
-    $state['ledgerSha256'] = $data.binding.consumedLedgerSha256
-    $state['contextSha256'] = $data.binding.contextSha256
-    $state['privateReview'] = $report
-    $state['reportSha256'] = Hash $report
-    $state.marker = 'V8_D12_SUCCESSOR_PREPARATION_PASS'
-    $state.status = 'Passed'
-    SaveState
-    Write-Host $state.marker -ForegroundColor Green
-    Write-Host "Private report: $report"
-    $data | Select-Object stage,bindingSha256,successorConfirmation,maximumFindingRounds,maximumCriterionRounds,actualInferenceRequested,repairAuthorized,executionEnabled | Format-List
-} catch {
-    $state.status = 'Failed'
-    $state.marker = 'V8_D12_SUCCESSOR_PREPARATION_FAIL'
     $state.error = $_.Exception.Message
     SaveState
     Write-Host $state.marker -ForegroundColor Red
