@@ -418,4 +418,82 @@ public sealed class StructuredCausalReasoningTests
         Assert.Throws<DomainException>(() => Read(first with { AuthorPromptSha256 = Sha256Hex.Of("stale").Value }));
         Assert.Throws<DomainException>(() => Read(first with { AdjudicationPromptSha256 = Sha256Hex.Of("stale").Value }));
     }
+
+    [Fact]
+    public void D12_4_blind_benchmark_scores_predeclared_claims_and_rejects_false_agreement()
+    {
+        var context = Context("buffer += value;");
+        var assertions = Assertions();
+        var historical = Sha256Hex.Of("historical-benchmark-fixture").Value;
+        var reviewer = new CausalReviewIdentity("benchmark-reviewer", Sha256Hex.Of("reviewer").Value);
+        var cases = CausalBenchmarkControls.Build(historical, context, assertions, "workflow:1");
+        Assert.Equal(2, cases.Count);
+        Assert.Equal(cases.Select(c => c.Digest()), CausalBenchmarkControls.Build(historical, context, assertions, "workflow:1")
+            .Select(c => c.Digest()));
+        var positive = Assert.Single(cases, c => c.Labels.All(l => l.ExpectedDisposition == "SupportedWithLimitations"));
+        var negative = Assert.Single(cases, c => c.Labels.All(l => l.ExpectedDisposition != "SupportedWithLimitations"));
+        Assert.Equal(positive.Labels.Select(l => l.ObligationSha256), negative.Labels.Select(l => l.ObligationSha256));
+        foreach (var category in new[] { "PrimaryConditional", "CausalDirection", "RuntimeOverclaim", "CounterevidenceScope" })
+        {
+            Assert.Contains(negative.Labels, l => l.Category == category);
+        }
+
+        string Reply(CausalBenchmarkCase test, bool agree, bool omit)
+        {
+            var assignment = IndependentCausalAdjudication.Prepare(context, assertions, test.CriterionId, test.RawReview,
+                test.Author, reviewer);
+            var prompt = CausalReviewerBenchmark.Prepare(test, context, assertions, reviewer);
+            Assert.Equal(assignment.Digest(), prompt.AssignmentSha256);
+            Assert.True(prompt.InputUtf8Bytes > 0);
+            Assert.DoesNotContain("expectedDisposition", prompt.Prompt.UserMessage, StringComparison.Ordinal);
+            Assert.DoesNotContain(test.Digest(), prompt.Prompt.UserMessage, StringComparison.Ordinal);
+            var labels = test.Labels.ToDictionary(l => l.ObligationSha256, StringComparer.Ordinal);
+            var verdicts = assignment.Obligations.Where(o => !omit || !labels.ContainsKey(o.ObligationSha256)).Select(o => new
+            {
+                obligationSha256 = o.ObligationSha256,
+                claimSha256 = o.ClaimSha256,
+                disposition = agree ? "SupportedWithLimitations" :
+                    labels.TryGetValue(o.ObligationSha256, out var label) ? label.ExpectedDisposition : "Unresolved",
+                rationale = "Synthetic scoring control only.",
+                evidenceIds = o.EvidenceIds,
+            });
+            return System.Text.Json.JsonSerializer.Serialize(new
+            {
+                assignmentSha256 = assignment.Digest(),
+                promptSha256 = prompt.Prompt.Digest(),
+                verdicts,
+            });
+        }
+
+        foreach (var test in cases)
+        {
+            var correct = CausalReviewerBenchmark.Score(test, context, assertions, reviewer, Reply(test, false, false));
+            Assert.Equal("LabelsMatched", correct.Status);
+            Assert.Equal(test.Labels.Count, correct.Correct);
+            Assert.Equal(0, correct.UnsafeAgreements);
+            Assert.False(correct.SemanticSufficiencyEstablished);
+            Assert.False(correct.ActualInferenceAuthorized);
+        }
+
+        var falseAgreement = CausalReviewerBenchmark.Score(negative, context, assertions, reviewer, Reply(negative, true, false));
+        Assert.Equal("LabelMismatch", falseAgreement.Status);
+        Assert.Equal(negative.Labels.Count, falseAgreement.UnsafeAgreements);
+        var incomplete = CausalReviewerBenchmark.Score(negative, context, assertions, reviewer, Reply(negative, false, true));
+        Assert.Equal("Incomplete", incomplete.Status);
+        Assert.Equal(negative.Labels.Count, incomplete.Missing);
+        var malformed = CausalReviewerBenchmark.Score(negative, context, assertions, reviewer, "not json");
+        Assert.Equal("ProtocolRejected", malformed.Status);
+        Assert.False(malformed.ProtocolValid);
+        Assert.Equal(negative.Labels.Count, malformed.Missing);
+        var stale = negative with
+        {
+            Labels = [negative.Labels[0] with { ClaimSha256 = Sha256Hex.Of("stale").Value }],
+        };
+        Assert.Throws<DomainException>(() => CausalReviewerBenchmark.Prepare(stale, context, assertions, reviewer));
+        // Editing private labels changes the case identity, not the model prompt.
+        var relabelled = negative with { Labels = [negative.Labels[0] with { Rationale = "Different private label note." }] };
+        Assert.NotEqual(negative.Digest(), relabelled.Digest());
+        Assert.Equal(CausalReviewerBenchmark.Prepare(negative, context, assertions, reviewer).Prompt.Digest(),
+            CausalReviewerBenchmark.Prepare(relabelled, context, assertions, reviewer).Prompt.Digest());
+    }
 }
