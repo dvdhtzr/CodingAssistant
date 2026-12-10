@@ -3,7 +3,8 @@
 Status: owner reported foundation pass at 9b47ec66fa78506d0d0c51a0d6e5452015e94d56;
 owner reported independent readback pass at b4a2734181630eb416dd4d534971be0b5485a640;
 owner reported requirement tracing pass at 64f9b336e1b0d8d41b17296bfd1f02894bb05933;
-fourth model-free owner commissioning control increment pending owner validation.
+owner reported causal commission controls pass at b06d687dfbf7fc0283896e19eccc52618341b3e5;
+fifth model-free persistent receipt increment pending owner validation.
 Baseline: 472eb025f74a8a59ebd35f7c6dc4775615bbe356 (D12.2C).
 Successor branch: feature/v8-d12-3-causal-investigation.
 
@@ -135,6 +136,34 @@ and model pins, and obtain separate owner authorization. No authorization is
 created or consumed by running these synthetic tests against temporary data.
 
 The owner harness now requires V8_D12_CAUSAL_COMMISSION_CONTROLS_PASS.
+
+## Persistent causal receipt increment
+
+The owner-host adapter now has a read-only EF Core receipt reader against
+the existing inference lease and activity tables. Bind the project and
+canonical historical lease snapshot into the commission; reject historical
+lease reuse, changed or missing baseline rows, duplicate references, missing
+receipts and any lifecycle other than the exact host-observed start and
+response-accepted pair in sequence. Reuse the D12 exact lease validator for
+the actual slot, role, source, model and response digest. Baseline capture
+rejects active leases. The receipt reader performs its checks in a database
+transaction; the commissioning wrapper checks baseline before admission,
+record and readback.
+
+The new model-free test uses an isolated real SQLite host with a no-inference
+chat factory. It creates synthetic lease lifecycle events through the existing
+transactional store, exercises correction and terminal readback, reopens the
+host, and rejects a missing event and altered historical row in disposable
+fixture data. No historical owner database is written. No actual inference
+or production dispatch is enabled. The owner harness requires
+V8_D12_CAUSAL_PERSISTENT_RECEIPT_PASS.
+
+This remains owner-local qualification infrastructure, not a production
+collaboration scheduler. The fixed owner evidence directory, independently
+reconstructed historical binding and live preflight still need integration;
+the fixture does not establish protection against concurrent external edits
+between database and filesystem operations. Separate actual-model authority
+remains mandatory.
 
 ## Limitations and remaining gates
 
