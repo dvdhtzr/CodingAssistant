@@ -57,8 +57,12 @@ public sealed partial class VerificationScopeTests
                 throw new DomainException(ErrorCode.ApprovalMismatch);
             }
 
-            ledger.WriteOnce("continuation.claim", new { binding, bindingSha256 = binding.Digest(),
-                confirmationSha256 = Sha256Hex.Of(confirmation).Value });
+            ledger.WriteOnce("continuation.claim", new
+            {
+                binding,
+                bindingSha256 = binding.Digest(),
+                confirmationSha256 = Sha256Hex.Of(confirmation).Value
+            });
             claimedHere = true;
         }
 
@@ -271,8 +275,11 @@ public sealed partial class VerificationScopeTests
         Assert.Equal(paths, Directory.EnumerateFileSystemEntries(directory).Order(StringComparer.Ordinal).ToArray());
         Assert.All(paths, path => PrivateDataDirectory.ValidateFile(path));
         var historicalHashes = paths.ToDictionary(path => path, BoundedHash, StringComparer.Ordinal);
-        var ledgerHash = CanonicalJson.Hash(paths.Select(path => new { name = Path.GetFileName(path),
-            sha256 = historicalHashes[path] }).ToArray()).Value;
+        var ledgerHash = CanonicalJson.Hash(paths.Select(path => new
+        {
+            name = Path.GetFileName(path),
+            sha256 = historicalHashes[path]
+        }).ToArray()).Value;
         var claim = await ReadBoundedJsonAsync(Path.Combine(directory, "successor-investigation.claim"), token);
         var terminalPath = Path.Combine(directory, "terminal.json");
         var terminal = await ReadBoundedJsonAsync(terminalPath, token);
@@ -432,11 +439,19 @@ public sealed partial class VerificationScopeTests
 
             var decision = new
             {
-                issueId = item.Issue, originalClassification = "NeedsVerification", leaseId = item.Lease,
-                responseSha256 = item.Response, receiptSha256 = BoundedHash(acceptedPath),
-                transportAccepted = true, protocolAccepted, literalCitationsValidated,
-                sourceSupportedHypothesis = false, causalSufficient = false, functionalVerification = false,
-                resolved = false, reason = item.Issue == D12CFirstIssue
+                issueId = item.Issue,
+                originalClassification = "NeedsVerification",
+                leaseId = item.Lease,
+                responseSha256 = item.Response,
+                receiptSha256 = BoundedHash(acceptedPath),
+                transportAccepted = true,
+                protocolAccepted,
+                literalCitationsValidated,
+                sourceSupportedHypothesis = false,
+                causalSufficient = false,
+                functionalVerification = false,
+                resolved = false,
+                reason = item.Issue == D12CFirstIssue
                     ? "The literal split and formatting excerpts do not establish a failed parse or explain arithmetic failures; speculative spaces are not evidence."
                     : "Exact issue transcription failed; an addition expression and failed booleans do not establish precision errors or explain subtraction.",
             };
@@ -460,20 +475,35 @@ public sealed partial class VerificationScopeTests
         var calls = slots.Select(slot => D12CContinuationCall(continuation, context, slot, work)).ToArray();
         var promptManifest = calls.Select(call => new
         {
-            call.ReferenceId, call.Role, call.Purpose, call.Model, call.ExpectedModelDigest,
+            call.ReferenceId,
+            call.Role,
+            call.Purpose,
+            call.Model,
+            call.ExpectedModelDigest,
             promptSha256 = CanonicalJson.Hash(new { call.Policy, call.Messages }).Value,
         }).ToArray();
         continuation = continuation with { PromptManifestSha256 = CanonicalJson.Hash(promptManifest).Value };
         new BoundedCommissionLedger(workspace).WriteOnce("continuation-prompt-manifest.json", promptManifest);
         new BoundedCommissionLedger(workspace).WriteOnce(Path.GetFileName(reportPath), new
         {
-            commit, stage = "AwaitingSeparateContinuationAdapterAndAuthorization", passed = true,
-            consumedBindingSha256 = binding.Digest(), ledgerSha256 = ledgerHash, contextSha256 = context.Digest(),
-            historicalDecisions = recovered, continuation, continuationSha256 = continuation.Digest(),
-            continuationConfirmation = continuation.Confirmation(), maximumRounds = slots.Length,
+            commit,
+            stage = "AwaitingSeparateContinuationAdapterAndAuthorization",
+            passed = true,
+            consumedBindingSha256 = binding.Digest(),
+            ledgerSha256 = ledgerHash,
+            contextSha256 = context.Digest(),
+            historicalDecisions = recovered,
+            continuation,
+            continuationSha256 = continuation.Digest(),
+            continuationConfirmation = continuation.Confirmation(),
+            maximumRounds = slots.Length,
             promptManifestSha256 = CanonicalJson.Hash(promptManifest).Value,
-            actualInferenceRequested = false, generatedSourceExecuted = false, repairAuthorized = false,
-            executionEnabled = false, runtimeQualified = false, productAccepted = false,
+            actualInferenceRequested = false,
+            generatedSourceExecuted = false,
+            repairAuthorized = false,
+            executionEnabled = false,
+            runtimeQualified = false,
+            productAccepted = false,
         });
     }
 }
