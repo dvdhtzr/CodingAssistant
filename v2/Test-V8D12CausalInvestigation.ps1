@@ -1,4 +1,4 @@
-# D12.3 owner-local, model-free owner causal preparation.
+# D12.3 owner-local, model-free causal provider wire validation.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][ValidatePattern('^[a-f0-9]{40}$')][string]$ExpectedCommit,
@@ -33,6 +33,12 @@ Git @('merge-base','--is-ancestor',$baseline,$ExpectedCommit) | Out-Host
 $allowed = @(
     'v2/Test-V8D12CausalInvestigation.ps1',
     'v2/docs/V8_D12_3_CAUSAL_INVESTIGATION_ADR.md',
+    'v2/src/CodingAssistant.Application/Agents/AgentContracts.cs',
+    'v2/src/CodingAssistant.Application/Agents/CausalSelectionContract.cs',
+    'v2/src/CodingAssistant.Agents/AgentInvoker.cs',
+    'v2/src/CodingAssistant.Agents/Ollama/OllamaChatClient.cs',
+    'v2/src/CodingAssistant.Agents/Ollama/OllamaResponse.cs',
+    'v2/tests/CodingAssistant.Agents.Tests/CausalSelectionWireTests.cs',
     'v2/src/CodingAssistant.CodeAtlas/CausalEvidenceCatalog.cs',
     'v2/src/CodingAssistant.CodeAtlas/CausalInvestigationProjection.cs',
     'v2/src/CodingAssistant.CodeAtlas/CausalInvestigationProtocol.cs',
@@ -101,7 +107,7 @@ $out = Join-Path (Join-Path $env:LOCALAPPDATA 'CodingAssistant-V8-D12CausalInves
 New-Item -ItemType Directory -Path $out | Out-Null
 $state = [ordered]@{commit=$ExpectedCommit; branch=$branch; repository=$root; status='Running'; marker=$null; error=$null; stages=@(); retainedHashes=$before; actualInferenceRequested=$false; generatedSourceExecuted=$false; repairAuthorized=$false; executionEnabled=$false; runtimeQualified=$false; productAccepted=$false}
 function SaveState {
-    $state | ConvertTo-Json -Depth 15 | Set-Content -LiteralPath (Join-Path $out 'd12-3-owner-preparation-validation.json') -Encoding UTF8
+    $state | ConvertTo-Json -Depth 15 | Set-Content -LiteralPath (Join-Path $out 'd12-3-provider-wire-validation.json') -Encoding UTF8
 }
 function RunStage([string]$Name,[string[]]$Arguments) {
     $stdout = Join-Path $out ($Name+'.stdout.txt')
@@ -145,6 +151,11 @@ try {
     foreach ($test in @('D12_3_catalog_and_projection_bind_exact_source_and_generic_state','D12_3_selection_rejects_invented_evidence_and_bounds_correction','D12_3_retained_packet_reproduces_frozen_causal_candidates','D12_3_independent_readback_reconstructs_rounds_and_rejects_replay','D12_3_requirement_forwarding_traces_bind_specific_events_and_markup')) {
         if (!(Select-String -LiteralPath (Join-Path $out 'causal-fixture.stdout.txt') -Pattern ('^\s*passed .*\.'+[regex]::Escape($test)+'(?:\s*\(|\()') -Quiet)) { throw "Missing explicit passing test: $test" }
     }
+    RunStage 'causal-provider-wire' @('test','--project','tests/CodingAssistant.Agents.Tests','--no-build','--output','Detailed','--no-progress','--no-ansi')
+    foreach ($test in @('D12_3_causal_wire_uses_exact_schema_and_preserves_answer','D12_3_causal_wire_rejects_incomplete_and_tool_responses','D12_3_causal_purpose_cannot_dispatch_through_generic_invoker')) {
+        if (!(Select-String -LiteralPath (Join-Path $out 'causal-provider-wire.stdout.txt') -Pattern ('^\s*passed .*\.'+[regex]::Escape($test)+'(?:\s*\(|\()') -Quiet)) { throw "Missing causal provider control: $test" }
+    }
+    RunStage 'architecture' @('test','--project','tests/CodingAssistant.Architecture.Tests','--no-build','--output','Detailed','--no-progress','--no-ansi')
     RunStage 'historical-host-controls' @('test','--project','tests/CodingAssistant.Host.Tests','--no-build','--filter','D12_2C_host_bound_recovery_controls','--output','Detailed','--no-progress','--no-ansi')
     if (!(Select-String -LiteralPath (Join-Path $out 'historical-host-controls.stdout.txt') -Pattern '^\s*passed .*\.D12_2C_host_bound_recovery_controls(?:\s*\(|\()' -Quiet)) { throw 'Missing historical controls pass' }
     RunStage 'causal-commission-controls' @('test','--project','tests/CodingAssistant.Host.Tests','--no-build','--filter','D12_3_causal_commission_controls','--output','Detailed','--no-progress','--no-ansi')
@@ -191,13 +202,13 @@ try {
     }
     Guard
     $state.status = 'Passed'
-    $state.marker = 'V8_D12_CAUSAL_OWNER_PREPARATION_PASS'
+    $state.marker = 'V8_D12_CAUSAL_PROVIDER_WIRE_PASS'
     SaveState
     Write-Host $state.marker -ForegroundColor Green
 } catch {
     $state.status = 'Failed'
     $state.error = $_.Exception.Message
-    $state.marker = 'V8_D12_CAUSAL_OWNER_PREPARATION_FAIL'
+    $state.marker = 'V8_D12_CAUSAL_PROVIDER_WIRE_FAIL'
     SaveState
     Write-Host $state.marker -ForegroundColor Red
     throw
