@@ -53,7 +53,12 @@ public sealed partial class VerificationScopeTests
 
         internal void RequireBaseline(D12CausalCommissionBinding binding)
         {
-            if (binding.Project != baseline.Project || binding.BaselineLeaseSha256 != baseline.LeaseSha256)
+            RequireBaseline(binding.Project, binding.BaselineLeaseSha256);
+        }
+
+        internal void RequireBaseline(string project, string leaseSha256)
+        {
+            if (project != baseline.Project || leaseSha256 != baseline.LeaseSha256)
             {
                 throw new DomainException(ErrorCode.SourceChanged);
             }
@@ -87,7 +92,11 @@ public sealed partial class VerificationScopeTests
             }
         }
 
-        internal InferenceLease Read(string id)
+        internal InferenceLease Read(string id) => ReadForPrefix(id, "d12.3-causal:");
+
+        internal InferenceLease ReadAdaptive(string id) => ReadForPrefix(id, "d12.4-adaptive:");
+
+        private InferenceLease ReadForPrefix(string id, string prefix)
         {
             using var db = contexts.CreateDbContext();
             using var transaction = db.Database.BeginTransaction();
@@ -95,7 +104,7 @@ public sealed partial class VerificationScopeTests
             var lease = db.InferenceLeases.AsNoTracking().SingleOrDefault(l => l.Id == id);
             if (lease is null || lease.ProjectId.Value != baseline.Project ||
                 baseline.LeaseIds.Contains(id, StringComparer.Ordinal) ||
-                !lease.ReferenceId.StartsWith("d12.3-causal:", StringComparison.Ordinal) ||
+                !lease.ReferenceId.StartsWith(prefix, StringComparison.Ordinal) ||
                 lease.State != InferenceLeaseState.ResponseAccepted ||
                 db.InferenceLeases.Count(l => l.ProjectId == lease.ProjectId && l.ReferenceId == lease.ReferenceId) != 1)
             {
