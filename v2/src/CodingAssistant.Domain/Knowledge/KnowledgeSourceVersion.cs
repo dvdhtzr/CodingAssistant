@@ -125,6 +125,12 @@ public sealed class KnowledgeSourceVersion
     public DateTimeOffset? SupersededUtc { get; private set; }
     public DateTimeOffset? RevokedUtc { get; private set; }
     public int Revision { get; private set; }
+    public string? IndexRequestId { get; private set; }
+    public KnowledgeIndexState IndexState { get; private set; }
+    public DateTimeOffset? IndexStartedUtc { get; private set; }
+    public DateTimeOffset? IndexFinishedUtc { get; private set; }
+    public string? IndexJson { get; private set; }
+    public string? IndexSha256 { get; private set; }
     public bool IsAuthorized => SupersededUtc is null && RevokedUtc is null;
 
     public static KnowledgeSourceVersion Approve(KnowledgeSourceDraft draft, string? confirmation,
@@ -163,12 +169,79 @@ public sealed class KnowledgeSourceVersion
         }
     }
 
+    public void BeginIndex(string requestId, string? confirmation, DateTimeOffset now)
+    {
+        RequireCurrent(ApprovalSha256);
+        if (IndexState != KnowledgeIndexState.None)
+        {
+            throw new DomainException(ErrorCode.InvalidState);
+        }
+
+        if (confirmation != KnowledgeIndexProtocol.Confirmation(this, requestId))
+        {
+            throw new DomainException(ErrorCode.ApprovalMismatch);
+        }
+
+        IndexRequestId = requestId;
+        IndexState = KnowledgeIndexState.Indexing;
+        IndexStartedUtc = now;
+        Revision++;
+    }
+
+    public void RequireIndexing(string requestId)
+    {
+        RequireCurrent(ApprovalSha256);
+        if (IndexState != KnowledgeIndexState.Indexing || IndexRequestId != requestId)
+        {
+            throw new DomainException(ErrorCode.StaleRevision);
+        }
+    }
+
+    public void PublishIndex(string requestId, IReadOnlyList<KnowledgeIndexEntry> entries, DateTimeOffset now)
+    {
+        RequireIndexing(requestId);
+        var validated = KnowledgeIndexProtocol.Validate(this, entries);
+        IndexJson = validated.Json;
+        IndexSha256 = validated.Sha256;
+        IndexState = KnowledgeIndexState.Published;
+        IndexFinishedUtc = now;
+        Revision++;
+    }
+
+    public void StopIndex(string requestId, bool interrupted, DateTimeOffset now)
+    {
+        if (IndexState != KnowledgeIndexState.Indexing || IndexRequestId != requestId)
+        {
+            throw new DomainException(ErrorCode.StaleRevision);
+        }
+
+        IndexState = interrupted ? KnowledgeIndexState.Interrupted : KnowledgeIndexState.Failed;
+        IndexFinishedUtc = now;
+        Revision++;
+    }
+
+    public IReadOnlyList<KnowledgeIndexEntry> ReadIndex()
+    {
+        RequireCurrent(ApprovalSha256);
+        if (IndexState != KnowledgeIndexState.Published || IndexJson is null || IndexSha256 is null)
+        {
+            throw new DomainException(ErrorCode.InvalidState);
+        }
+
+        return KnowledgeIndexProtocol.Read(this, IndexJson, IndexSha256);
+    }
+
     public void Supersede(KnowledgeSourceVersion successor, DateTimeOffset now)
     {
         if (SupersededUtc is not null || successor.ProjectId != ProjectId || successor.SourceId != SourceId ||
             successor.Version != Version + 1 || successor.PreviousApprovalSha256 != ApprovalSha256)
         {
             throw new DomainException(ErrorCode.StaleRevision);
+        }
+
+        if (IndexState == KnowledgeIndexState.Indexing)
+        {
+            StopIndex(IndexRequestId!, interrupted: true, now);
         }
 
         SupersededUtc = now;
@@ -181,6 +254,11 @@ public sealed class KnowledgeSourceVersion
         if (confirmation != KnowledgeSourceApproval.RevocationConfirmation(ProjectId, SourceId, Version, ApprovalSha256))
         {
             throw new DomainException(ErrorCode.ApprovalMismatch);
+        }
+
+        if (IndexState == KnowledgeIndexState.Indexing)
+        {
+            StopIndex(IndexRequestId!, interrupted: true, now);
         }
 
         RevokedUtc = now;

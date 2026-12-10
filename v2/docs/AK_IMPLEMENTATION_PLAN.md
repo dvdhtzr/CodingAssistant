@@ -16,8 +16,8 @@ Status meanings: **implemented** = source committed, not necessarily compiled; *
 | Package | Deliverable | State / next action |
 |---|---|---|
 | AK1.1 | Bounded source projection, exact provenance, cosine ranking and local embedding wire | Implemented, untested |
-| AK1.2 | Durable owner-approved, project-scoped source versions, current authority, index receipts and revocation | Source approval/store/configuration implemented; index receipts and migration pending |
-| AK1.3 | Index/search application workflow using existing inference capacity, strict model pins, cancellation and atomic publication | Pending |
+| AK1.2 | Durable owner-approved, project-scoped source versions, current authority, index receipts and revocation | Source approval, store, index receipts and publication implemented; migration pending |
+| AK1.3 | Index/search application workflow using existing inference capacity, strict model pins, cancellation and atomic publication | Index path implemented; search/retrieval workflow active next |
 | AK1.4 | Authenticated source registration/list/revoke/index/search UI/API and readable citations | Pending |
 | AK1.5 | Solution Architect uses explicitly selected knowledge in existing recommendation flow; verify exact source and query bindings, independent metadata readback | Pending |
 | AK1.6 | One consolidated AK1 feature acceptance run | Pending |
@@ -65,3 +65,7 @@ At substantive commits update this file: exact commit (or preceding implementati
 ## AK1.2 implementation checkpoint
 
 Plan and handoff committed at 6c49a7cc2671f629211d5ae5d3d8079abc96f374. Added exact versioned source approval and revocation domain contract, private immutable source version records, EF project-scoped persistence with composite key, one current row, revision concurrency, project cascade and bounded history/corpus, metadata-only list and current-source revalidation. Initial source content capped at 8,192 UTF-8 bytes; HTTP limit remains unchanged. Domain controls written. No public endpoint, indexing or agent injection yet. EF migration/snapshot still pending; this draft branch is not runnable on migrated DB until generated migration is added. Next: index persistence with accepted lease verification, atomic publication and EF migration; then application workflow, API/UI, SA integration and consolidated acceptance. No tests run; no actual provider call or execution. Existing approval history and production gates untouched.
+
+## AK1.2–3 index publication checkpoint
+
+Source approval/persistence commit e91157f739ef19aa041118a9b76c827fe9319cc5. Added write-once index claim bound to exact source approval, request ID and pinned embedding model, complete ordered chunk projection with canonical vector digests, existing accepted lease verification and atomic publication. Failed or interrupted attempt is terminal for that approved version; explicit fresh source version is needed to retry, never replay the consumed request. Supersession/revocation interrupts outstanding claim. Registered application embedding port, index store/service and startup recovery through existing composition. No public endpoints or automatic inference. Knowledge-specific lease response digest is canonical persisted vector hash, distinct from chat response hash. EF schema/migration still pending, no build/tests run. Next: durable index readback + explicitly authorized retrieval, store/host tests, owner API/UI, actual SA path, migration and consolidated AK1 acceptance. Source approval/revocation metadata can be returned safely; vector data never in operational logs. Existing safety gates unchanged.

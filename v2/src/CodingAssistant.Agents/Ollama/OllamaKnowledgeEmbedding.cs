@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using CodingAssistant.Application.Inference;
+using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Inference;
@@ -10,15 +11,13 @@ using CodingAssistant.Domain.Primitives;
 
 namespace CodingAssistant.Agents.Ollama;
 
-internal sealed record KnowledgeEmbeddingResult(IReadOnlyList<float> Vector, string LeaseId,
-    string ModelDigest, string InputSha256, string ResponseSha256);
-
-/// <summary>AK1 loopback embedding adapter. Not registered or activated until the owner knowledge workflow is wired.</summary>
+/// <summary>AK1 loopback embedding adapter, available only through the host-owned application port.</summary>
 internal sealed class OllamaKnowledgeEmbedding(InferenceGate gate, IModelCatalog catalog, HttpMessageHandler? handler = null)
+    : IKnowledgeEmbedding
 {
     internal const int MaximumInputCharacters = 4_800;
 
-    internal async Task<KnowledgeEmbeddingResult> EmbedAsync(ProjectId projectId, string requestId,
+    public async Task<KnowledgeEmbeddingResult> EmbedAsync(ProjectId projectId, string requestId,
         string input, string inputSha256, string model, string modelDigest,
         Func<CancellationToken, Task> requireCurrent, CancellationToken cancellation)
     {
@@ -43,7 +42,7 @@ internal sealed class OllamaKnowledgeEmbedding(InferenceGate gate, IModelCatalog
         }
 
         await requireCurrent(cancellation);
-        var (vector, responseSha256) = await RequestAsync(model, input, handler, cancellation);
+        var (vector, _) = await RequestAsync(model, input, handler, cancellation);
         var after = await catalog.DigestAsync(model, cancellation);
         if (after != modelDigest)
         {
@@ -52,8 +51,10 @@ internal sealed class OllamaKnowledgeEmbedding(InferenceGate gate, IModelCatalog
 
         await requireCurrent(cancellation);
         cancellation.ThrowIfCancellationRequested();
-        await session.CompleteAsync(new ResponseObservation(before, after, responseSha256));
-        return new(vector, session.Lease.Id, modelDigest, inputSha256, responseSha256);
+        // The knowledge-specific lease binds the canonical vector that will be persisted, not a chat reply.
+        var vectorSha256 = KnowledgeIndexProtocol.VectorHash(vector);
+        await session.CompleteAsync(new ResponseObservation(before, after, vectorSha256));
+        return new(vector, session.Lease.Id, modelDigest, inputSha256, vectorSha256);
     }
 
     internal static async Task<(IReadOnlyList<float> Vector, string ResponseSha256)> RequestAsync(string model,

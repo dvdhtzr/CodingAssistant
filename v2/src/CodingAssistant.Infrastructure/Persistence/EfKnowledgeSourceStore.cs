@@ -53,7 +53,13 @@ internal sealed class EfKnowledgeSourceStore(IDbContextFactory<AppDbContext> con
             throw new DomainException(ErrorCode.ProjectSizeLimit);
         }
 
-        current?.Supersede(source, clock.GetUtcNow());
+        if (current is not null)
+        {
+            current.Supersede(source, clock.GetUtcNow());
+            // Release the filtered unique current-version key inside the same transaction before inserting.
+            await SaveAsync(context, cancellation);
+        }
+
         context.KnowledgeSources.Add(source);
         await SaveAsync(context, cancellation);
         await transaction.CommitAsync(cancellation);
@@ -121,7 +127,7 @@ internal sealed class EfKnowledgeSourceStore(IDbContextFactory<AppDbContext> con
         new(s.SourceId, s.Version, s.Title, s.SourceSha256, s.ApprovalSha256, s.Model, s.ModelDigest,
             s.ApprovedUtc, s.IsAuthorized);
 
-    private static async Task SaveAsync(AppDbContext context, CancellationToken cancellation)
+    internal static async Task SaveAsync(AppDbContext context, CancellationToken cancellation)
     {
         try
         {
@@ -158,6 +164,12 @@ internal sealed class KnowledgeSourceConfiguration : IEntityTypeConfiguration<Kn
         entity.Property(s => s.SupersededUtc).HasColumnName("superseded_utc");
         entity.Property(s => s.RevokedUtc).HasColumnName("revoked_utc");
         entity.Property(s => s.Revision).IsConcurrencyToken().HasColumnName("revision");
+        entity.Property(s => s.IndexRequestId).HasMaxLength(HexId.Length).HasColumnName("index_request_id");
+        entity.Property(s => s.IndexState).AsCheckedText(entity, "knowledge_sources", "index_state");
+        entity.Property(s => s.IndexStartedUtc).HasColumnName("index_started_utc");
+        entity.Property(s => s.IndexFinishedUtc).HasColumnName("index_finished_utc");
+        entity.Property(s => s.IndexJson).HasColumnName("index_json");
+        entity.Property(s => s.IndexSha256).HasMaxLength(Sha256Hex.Length).HasColumnName("index_sha256");
         entity.Ignore(s => s.IsAuthorized);
         entity.HasIndex(s => new { s.ProjectId, s.SourceId }).IsUnique().HasFilter("superseded_utc IS NULL");
         entity.HasOne<Project>().WithMany().HasForeignKey(s => s.ProjectId).OnDelete(DeleteBehavior.Cascade);

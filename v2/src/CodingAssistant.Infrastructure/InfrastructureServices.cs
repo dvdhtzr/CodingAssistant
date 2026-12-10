@@ -42,6 +42,7 @@ public static class InfrastructureServices
         services.AddSingleton<IActivityWriter>(provider => provider.GetRequiredService<EfActivityStore>());
         services.AddSingleton<IRoleModelStore, EfRoleModelStore>();
         services.AddSingleton<IKnowledgeSourceStore, EfKnowledgeSourceStore>();
+        services.AddSingleton<IKnowledgeIndexStore, EfKnowledgeIndexStore>();
         services.AddSingleton<IInferenceLeaseStore, EfInferenceLeaseStore>();
         services.AddSingleton<IModelCatalog>(new OllamaModelCatalog());
         services.AddSingleton<IInterviewStore, EfInterviewStore>();
