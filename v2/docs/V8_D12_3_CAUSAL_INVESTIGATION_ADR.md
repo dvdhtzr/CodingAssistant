@@ -6,7 +6,8 @@ owner reported requirement tracing pass at 64f9b336e1b0d8d41b17296bfd1f02894bb05
 owner reported causal commission controls pass at b06d687dfbf7fc0283896e19eccc52618341b3e5;
 owner reported persistent receipt pass at 69dcf4614943fa580b1f9c1165b261f65c5e5b01;
 owner reported owner preparation pass at 3e12ecaad94c04b9c835712f2ed4b060ca2b7174;
-seventh model-free provider wire increment pending owner validation.
+owner reported provider wire pass at 2e913e6dfb52884bbbfd056ebd7765afff229ffe;
+eighth model-free prompt increment pending owner validation.
 Baseline: 472eb025f74a8a59ebd35f7c6dc4775615bbe356 (D12.2C).
 Successor branch: feature/v8-d12-3-causal-investigation.
 
@@ -222,6 +223,32 @@ Exact evidence prompt construction, prompt budget validation, current
 model/server preflight, owner-specific dispatch and independent semantic
 adjudication remain to be implemented and validated. No actual-model
 authorization is requested by this model-free increment.
+
+## Exact evidence prompt increment
+
+Construct deterministic system instructions and separate canonical JSON user
+messages from the independently reconstructed assignment, exact criterion,
+evaluator case, complete retained source files, deduplicated exact line
+references and selected observation metadata. Treat all source and evaluator
+text as untrusted data. Corrective prompts derive omissions from host
+readback of prior retained responses, not from prior model instructions.
+Refuse terminal, invalid or over-budget inputs rather than truncate source
+or omit evidence. Use conservative bounds of 16,000 characters per message,
+42,000 total UTF-8 bytes and 24 user messages; these are preflight bounds,
+not a measured tokenizer or local-model performance qualification.
+
+The owner preparation output remains unchanged. Write a separate private
+prompt manifest for all seven criteria, binding the exact initial prompt
+digest and two synthetic full-omission correction scenarios per criterion.
+These synthetic hashes are budget controls, not actual future correction
+prompt identities or inference receipts. Actual corrective prompts must be
+reconstructed from the exact preceding authenticated receipts. The harness
+retains all prior gates, checks byte-identical preparation, and requires
+V8_D12_CAUSAL_PROMPT_PASS.
+
+No actual inference, source execution, owner claim or production dispatch is
+enabled. Live model preflight, receipt-bound dispatch and semantic review
+remain separate gates.
 
 ## Limitations and remaining gates
 
