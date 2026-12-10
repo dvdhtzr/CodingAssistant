@@ -7,7 +7,8 @@ owner reported causal commission controls pass at b06d687dfbf7fc0283896e19eccc52
 owner reported persistent receipt pass at 69dcf4614943fa580b1f9c1165b261f65c5e5b01;
 owner reported owner preparation pass at 3e12ecaad94c04b9c835712f2ed4b060ca2b7174;
 owner reported provider wire pass at 2e913e6dfb52884bbbfd056ebd7765afff229ffe;
-eighth model-free prompt increment pending owner validation.
+owner reported exact prompt pass at 4e480a0934e01c87bd2610fc5afe64253855c327;
+ninth model-free receipt-bound dispatch increment pending owner validation.
 Baseline: 472eb025f74a8a59ebd35f7c6dc4775615bbe356 (D12.2C).
 Successor branch: feature/v8-d12-3-causal-investigation.
 
@@ -249,6 +250,35 @@ V8_D12_CAUSAL_PROMPT_PASS.
 No actual inference, source execution, owner claim or production dispatch is
 enabled. Live model preflight, receipt-bound dispatch and semantic review
 remain separate gates.
+
+## Receipt-bound owner dispatch increment
+
+Extend the owner qualification admission with the exact reconstructed
+prompt digest. Readback rebuilds that prompt from authenticated preceding
+receipts, and rejects changed admission identity. The private owner-test
+adapter requires an in-process claim, current evidence callback, baseline
+lease verification, unused reference and pinned model digest. It sends
+the exact system/user messages directly through the existing local
+OllamaChatClient, using the real InferenceGate for transactional lifecycle
+events and receipt identity. Direct transport avoids additional agent
+instruction injection. Recheck evidence and model before completing the
+lease; retain the accepted bounded response before protocol parsing.
+The generic production AgentInvoker remains blocked for this purpose.
+
+The new isolated host control supplies a fake HTTP handler and fixture
+model catalog, checks the exact wire messages for initial and corrective
+rounds, durable lease counts, wrong prompt, stale evidence, absent claim,
+terminal and reopened-session rejection. It does not contact Ollama or
+create an owner claim. The harness requires V8_D12_CAUSAL_DISPATCH_PASS.
+
+This is still qualification-only infrastructure: the current-evidence
+callback is synthetic, the live model/server preflight and fixed-root
+cohort authorization are not connected, and database/filesystem checks
+are not one atomic transaction. Before actual dispatch, independently
+bind the accepted preparation and prompt manifest, isolate the exact
+database, verify historical files and current inventory/version, and
+consume separate authorization at the fixed root. No production scheduler
+or generated-source execution is enabled.
 
 ## Limitations and remaining gates
 
