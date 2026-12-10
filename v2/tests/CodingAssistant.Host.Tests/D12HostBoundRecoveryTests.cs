@@ -29,7 +29,7 @@ public sealed partial class VerificationScopeTests
         string ConsumedLedgerSha256, string IsolatedDatabaseSha256, string OriginalDatabaseSha256,
         string BaselineLeaseSha256, string ContextSha256, string HistoricalDecisionsSha256,
         string ProjectId, string SourceSha256, string LineageSha256, string ServerVersion, D11RolePin[] Roles,
-        HostBoundInvestigationSlot[] Unresolved)
+        string PromptManifestSha256, HostBoundInvestigationSlot[] Unresolved)
     {
         internal string Digest() => CanonicalJson.Hash(this).Value;
         internal string Confirmation() => "AUTHORIZE D12.2C CONTINUATION " + Digest();
@@ -91,6 +91,16 @@ public sealed partial class VerificationScopeTests
         internal async Task<HostBoundInvestigationSlot[]> UnresolvedAsync(CancellationToken token)
         {
             var unresolved = new List<HostBoundInvestigationSlot>();
+            var leases = new HashSet<string>(StringComparer.Ordinal);
+            var claimPath = Path.Combine(ledger.DirectoryPath, "continuation.claim");
+            var claim = await ReadBoundedJsonAsync(claimPath, token);
+            if (Field(claim, "bindingSha256") != binding.Digest() ||
+                CanonicalJson.Hash(claim.GetProperty("binding")).Value != binding.Digest() ||
+                Field(claim, "confirmationSha256") != Sha256Hex.Of(binding.Confirmation()).Value)
+            {
+                throw new DomainException(ErrorCode.ApprovalMismatch);
+            }
+
             foreach (var slot in binding.Unresolved)
             {
                 var path = Path.Combine(ledger.DirectoryPath, Name(slot) + ".adjudication.json");
@@ -100,10 +110,18 @@ public sealed partial class VerificationScopeTests
                     continue;
                 }
 
+                var admission = await ReadBoundedJsonAsync(Path.Combine(ledger.DirectoryPath,
+                    Name(slot) + ".admission.json"), token);
+                if (Field(admission, "bindingSha256") != binding.Digest() ||
+                    admission.GetProperty("slot").Deserialize<HostBoundInvestigationSlot>(CandidatePreparationJson) != slot)
+                {
+                    throw new DomainException(ErrorCode.InvalidInput);
+                }
+
                 var json = await ReadBoundedJsonAsync(path, token);
                 var round = json.GetProperty("round").Deserialize<D12CRound>(CandidatePreparationJson)!;
                 if (Field(json, "bindingSha256") != binding.Digest() || round.Slot != slot ||
-                    !HexId.IsValid(round.LeaseId) || !Sha256Hex.IsValid(round.ReceiptSha256) ||
+                    !HexId.IsValid(round.LeaseId) || !leases.Add(round.LeaseId) || !Sha256Hex.IsValid(round.ReceiptSha256) ||
                     !round.TransportAccepted || round.ProtocolAccepted != (round.Response is not null) ||
                     (round.Response is not null && (round.Response.Slot != slot ||
                         round.Response.ContextSha256 != binding.ContextSha256 ||
@@ -171,6 +189,7 @@ public sealed partial class VerificationScopeTests
             [new("app.js", Sha256Hex.Of(source).Value, source)]);
         var slot = D12CSlot(D12CSecondIssue);
         var other = D12CSlot(D12CFirstIssue);
+        var validated = D12CSlot(Sha256Hex.Of("fixture independently validated").Value);
         var old = JsonSerializer.Serialize(new { issueId = D12CSecondTranscription });
         Assert.NotEqual(slot.TargetId, Field(D12SuccessorObject(old, "issueId"), "issueId"));
         var text = JsonSerializer.Serialize(new
@@ -203,13 +222,26 @@ public sealed partial class VerificationScopeTests
         {
             var ledger = new BoundedCommissionLedger(directory);
             var binding = new D12CRecoveryBinding(new string('b', 40), hash, hash, hash, hash,
-                hash, context.Digest(), hash, HexId.New(), hash, hash, "fixture", [], [slot, other]);
+                hash, context.Digest(), hash, HexId.New(), hash, hash, "fixture", [], hash, [slot, other, validated]);
             var journal = new D12CJournal(binding, ledger);
             Assert.Throws<DomainException>(() => journal.Admit(slot));
             Assert.Throws<DomainException>(() => journal.Claim("AUTHORIZE D12.2B SUCCESSOR INVESTIGATION " + hash));
             journal.Claim(binding.Confirmation());
             journal.Admit(slot);
             journal.Persist(new(slot, hash, HexId.New(), true, true, response, rejection, "Independent rejection."));
+            var validatedResponse = HostBoundInvestigation.Parse(context, validated, hash, JsonSerializer.Serialize(new
+            {
+                disposition = "Unrelated",
+                criterionIds = Array.Empty<string>(),
+                citations = Array.Empty<object>(),
+                hypothesis = "Fixture finding does not concern either criterion.",
+                counterEvidence = "The assigned fixture finding concerns an unrelated feature.",
+                requiredVerification = "Compare the assigned fixture finding to the frozen criteria.",
+            }));
+            var independent = new InvestigationSemanticReview(validatedResponse.Digest(), context.Digest(), true, false,
+                "Fixture independent review establishes the finding is unrelated.");
+            journal.Admit(validated);
+            journal.Persist(new(validated, hash, HexId.New(), true, true, validatedResponse, independent, "Independent review."));
             journal.Admit(other);
             // Simulate interruption after admission, without a receipt.
             var restarted = new D12CJournal(binding, ledger);
@@ -237,7 +269,7 @@ public sealed partial class VerificationScopeTests
         var paths = Directory.EnumerateFiles(directory).Order(StringComparer.Ordinal).ToArray();
         Assert.Equal(6, paths.Length);
         Assert.Equal(paths, Directory.EnumerateFileSystemEntries(directory).Order(StringComparer.Ordinal).ToArray());
-        Assert.All(paths, PrivateDataDirectory.ValidateFile);
+        Assert.All(paths, path => PrivateDataDirectory.ValidateFile(path));
         var historicalHashes = paths.ToDictionary(path => path, BoundedHash, StringComparer.Ordinal);
         var ledgerHash = CanonicalJson.Hash(paths.Select(path => new { name = Path.GetFileName(path),
             sha256 = historicalHashes[path] }).ToArray()).Value;
@@ -424,13 +456,14 @@ public sealed partial class VerificationScopeTests
             .Concat(context.FailedCriteria.Select(item => D12CSlot(item.CriterionId, true))).ToArray();
         var continuation = new D12CRecoveryBinding(commit, binding.Digest(), ledgerHash, isolatedHash,
             originalDatabaseHash, CanonicalJson.Hash(final).Value, context.Digest(), CanonicalJson.Hash(recovered).Value,
-            binding.ProjectId, binding.SourceSha256, binding.LineageSha256, binding.ServerVersion, binding.Roles, slots);
+            binding.ProjectId, binding.SourceSha256, binding.LineageSha256, binding.ServerVersion, binding.Roles, string.Empty, slots);
         var calls = slots.Select(slot => D12CContinuationCall(continuation, context, slot, work)).ToArray();
         var promptManifest = calls.Select(call => new
         {
             call.ReferenceId, call.Role, call.Purpose, call.Model, call.ExpectedModelDigest,
             promptSha256 = CanonicalJson.Hash(new { call.Policy, call.Messages }).Value,
         }).ToArray();
+        continuation = continuation with { PromptManifestSha256 = CanonicalJson.Hash(promptManifest).Value };
         new BoundedCommissionLedger(workspace).WriteOnce("continuation-prompt-manifest.json", promptManifest);
         new BoundedCommissionLedger(workspace).WriteOnce(Path.GetFileName(reportPath), new
         {
