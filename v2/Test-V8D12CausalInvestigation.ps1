@@ -1,4 +1,4 @@
-# D12.3 owner-local, model-free requirement tracing validation.
+# D12.3 owner-local, model-free causal commissioning validation.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][ValidatePattern('^[a-f0-9]{40}$')][string]$ExpectedCommit,
@@ -38,7 +38,8 @@ $allowed = @(
     'v2/src/CodingAssistant.CodeAtlas/CausalInvestigationProtocol.cs',
     'v2/src/CodingAssistant.CodeAtlas/CodeAtlasEcmaIndexer.Causal.cs',
     'v2/src/CodingAssistant.CodeAtlas/CodeAtlasEcmaIndexer.Lexer.cs',
-    'v2/tests/CodingAssistant.CodeAtlas.Tests/CausalInvestigationTests.cs'
+    'v2/tests/CodingAssistant.CodeAtlas.Tests/CausalInvestigationTests.cs',
+    'v2/tests/CodingAssistant.Host.Tests/D12CausalCommissioningTests.cs'
 )
 $changed = @(Git @('diff','--name-only',$baseline,$ExpectedCommit))
 if (@($changed | Where-Object { $_ -cnotin $allowed }).Count -or
@@ -82,7 +83,7 @@ $out = Join-Path (Join-Path $env:LOCALAPPDATA 'CodingAssistant-V8-D12CausalInves
 New-Item -ItemType Directory -Path $out | Out-Null
 $state = [ordered]@{commit=$ExpectedCommit; branch=$branch; repository=$root; status='Running'; marker=$null; error=$null; stages=@(); retainedHashes=$before; actualInferenceRequested=$false; generatedSourceExecuted=$false; repairAuthorized=$false; executionEnabled=$false; runtimeQualified=$false; productAccepted=$false}
 function SaveState {
-    $state | ConvertTo-Json -Depth 15 | Set-Content -LiteralPath (Join-Path $out 'd12-3-requirement-tracing-validation.json') -Encoding UTF8
+    $state | ConvertTo-Json -Depth 15 | Set-Content -LiteralPath (Join-Path $out 'd12-3-causal-commission-validation.json') -Encoding UTF8
 }
 function RunStage([string]$Name,[string[]]$Arguments) {
     $stdout = Join-Path $out ($Name+'.stdout.txt')
@@ -128,18 +129,20 @@ try {
     }
     RunStage 'historical-host-controls' @('test','--project','tests/CodingAssistant.Host.Tests','--no-build','--filter','D12_2C_host_bound_recovery_controls','--output','Detailed','--no-progress','--no-ansi')
     if (!(Select-String -LiteralPath (Join-Path $out 'historical-host-controls.stdout.txt') -Pattern '^\s*passed .*\.D12_2C_host_bound_recovery_controls(?:\s*\(|\()' -Quiet)) { throw 'Missing historical controls pass' }
+    RunStage 'causal-commission-controls' @('test','--project','tests/CodingAssistant.Host.Tests','--no-build','--filter','D12_3_causal_commission_controls','--output','Detailed','--no-progress','--no-ansi')
+    if (!(Select-String -LiteralPath (Join-Path $out 'causal-commission-controls.stdout.txt') -Pattern '^\s*passed .*\.D12_3_causal_commission_controls(?:\s*\(|\()' -Quiet)) { throw 'Missing causal commission controls pass' }
     foreach ($path in $inputs) {
         if ((Hash $path) -cne $before[$path]) { throw 'Historical evidence changed' }
     }
     Guard
     $state.status = 'Passed'
-    $state.marker = 'V8_D12_CAUSAL_REQUIREMENT_TRACING_PASS'
+    $state.marker = 'V8_D12_CAUSAL_COMMISSION_CONTROLS_PASS'
     SaveState
     Write-Host $state.marker -ForegroundColor Green
 } catch {
     $state.status = 'Failed'
     $state.error = $_.Exception.Message
-    $state.marker = 'V8_D12_CAUSAL_REQUIREMENT_TRACING_FAIL'
+    $state.marker = 'V8_D12_CAUSAL_COMMISSION_CONTROLS_FAIL'
     SaveState
     Write-Host $state.marker -ForegroundColor Red
     throw
