@@ -394,8 +394,9 @@ public sealed partial class VerificationScopeTests
                 Assert.Equal(D12ConsumedBinding, Field(accepted, "bindingSha256"));
                 Assert.Equal(binding.Investigation.Digest(), Field(admitted, "investigationSha256"));
                 Assert.Equal(binding.Investigation.SourceSha256, Field(admitted, "sourceSha256"));
-                Assert.Equal(role.Name, Field(admitted, "role"));
-                Assert.Equal(role.Name, Field(accepted, "role"));
+                var expectedRole = Enum.Parse<AgentRole>(role.Name);
+                Assert.Equal((int)expectedRole, admitted.GetProperty("role").GetInt32());
+                Assert.Equal((int)expectedRole, accepted.GetProperty("role").GetInt32());
                 Assert.Equal(Field(admitted, "referenceId"), Field(accepted, "referenceId"));
                 Assert.Equal(Field(admitted, "digest"), Field(accepted, "modelDigest"));
                 Assert.True(HexId.IsValid(Field(accepted, "leaseId")));
