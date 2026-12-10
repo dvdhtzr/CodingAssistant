@@ -187,6 +187,68 @@ public sealed partial class VerificationScopeTests
             runtimeQualified = false,
             productAccepted = false,
         });
+        var promptOutput = Environment.GetEnvironmentVariable("CA_V8_D12_3_PROMPT_OUTPUT");
+        if (!string.IsNullOrEmpty(promptOutput))
+        {
+            // Preserve the accepted preparation byte for byte. Write a new
+            // advisory prompt manifest separately, never into the claim root.
+            var promptPlans = plans.Select(plan =>
+            {
+                var retained = new List<CausalRetainedRound>();
+                var rounds = new List<object>();
+                for (var round = 1; round <= CausalInvestigationProtocol.MaximumRounds; round++)
+                {
+                    var prompt = CausalInvestigationPrompt.Build(context, assertions, plan.binding.CriterionId, retained);
+                    Assert.Equal(plan.binding.SchemaSha256, prompt.SchemaSha256);
+                    Assert.Equal(CausalInvestigationProtocol.ReconstructAssignment(context, assertions,
+                        plan.binding.CriterionId, round).Digest(), prompt.AssignmentSha256);
+                    Assert.InRange(prompt.TotalUtf8Bytes, 1, CausalInvestigationPrompt.MaximumTotalBytes);
+                    Assert.InRange(prompt.Messages.Count, 1, CausalInvestigationPrompt.MaximumMessages);
+                    rounds.Add(new
+                    {
+                        round,
+                        prompt.AssignmentSha256,
+                        promptSha256 = prompt.Digest(),
+                        prompt.TotalChars,
+                        prompt.TotalUtf8Bytes,
+                        messageCount = prompt.Messages.Count,
+                        scenario = round == 1 ? "ExactInitialPrompt" : "SyntheticFullOmissionCorrection",
+                    });
+                    // Simulated complete omission exercises the largest
+                    // correction list. Never represents an actual response.
+                    const string raw = """{"decision":"Unresolved","selectedIds":[],"consideredCounterevidenceIds":[]}""";
+                    retained.Add(new(prompt.AssignmentSha256,
+                        Sha256Hex.Of("synthetic-prompt-budget:" + plan.binding.CriterionId + ":" + round).Value,
+                        Sha256Hex.Of(raw).Value, raw));
+                }
+
+                Assert.Equal("ExhaustedUnresolved", CausalInvestigationReadbackService.Review(context, assertions,
+                    plan.binding.CriterionId, retained).Status);
+                return new
+                {
+                    criterionId = plan.binding.CriterionId,
+                    plan.bindingSha256,
+                    rounds,
+                };
+            }).ToArray();
+            Assert.All(historical, path => Assert.Equal(hashes[path], BoundedHash(path)));
+            Assert.False(Path.Exists(fixedDirectory));
+            new BoundedCommissionLedger(Path.GetDirectoryName(promptOutput)!).WriteOnce(Path.GetFileName(promptOutput), new
+            {
+                stage = "ModelFreeCausalPromptManifest",
+                preparationSha256 = BoundedHash(output),
+                schemaSha256 = schemaHash,
+                maximumRounds = plans.Length * CausalInvestigationProtocol.MaximumRounds,
+                plans = promptPlans,
+                authorizationReady = false,
+                authorizationConsumed = false,
+                actualInferenceRequested = false,
+                generatedSourceExecuted = false,
+                repairAuthorized = false,
+                executionEnabled = false,
+            });
+        }
+
         Console.WriteLine("D12_3_OWNER_CAUSAL_PREPARATION_RECONSTRUCTED");
     }
 }
