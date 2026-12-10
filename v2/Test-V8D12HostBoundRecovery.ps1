@@ -62,7 +62,56 @@ if (@($changed | Where-Object { $_ -cnotin $allowed }).Count -ne 0 -or
     @($allowed | Where-Object { $_ -cnotin $changed }).Count -ne 0) { throw 'D12.2C recovery delta is not exact' }
 $optIns = @(Get-ChildItem Env: | Where-Object { $_.Name -match '^CA_|^NODE_|^OPENSSL_(CONF|MODULES)$' })
 if ($optIns.Count -gt 0) { throw "Clear existing qualification overrides: $($optIns.Name -join ', ')" }
-function Hash([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant() }
+# Windows PowerShell 5.1 Get-FileHash resolves paths through the legacy
+# provider, which can fail for existing ledger files longer than MAX_PATH.
+# Open the exact extended-length path read-only; never rename or copy evidence.
+function LongPathHash([string]$Path) {
+    if (-not ('CodingAssistant.Validation.D12LongPathHash' -as [type])) {
+        Add-Type -Language CSharp -ErrorAction Stop -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using Microsoft.Win32.SafeHandles;
+
+namespace CodingAssistant.Validation
+{
+    public static class D12LongPathHash
+    {
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, ExactSpelling = true)]
+        private static extern SafeFileHandle CreateFileW(string path, uint access,
+            uint share, IntPtr security, uint creation, uint flags, IntPtr template);
+
+        public static string Compute(string path)
+        {
+            if (String.IsNullOrEmpty(path) || path.Length < 3 ||
+                path[1] != ':' || path[2] != '\\')
+                throw new ArgumentException("Expected an absolute local drive path.", "path");
+
+            using (var handle = CreateFileW(@"\\?\" + path, 0x80000000u,
+                1u, IntPtr.Zero, 3u, 0x08000000u, IntPtr.Zero))
+            {
+                if (handle.IsInvalid)
+                    throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot open evidence read-only: " + path);
+
+                using (var stream = new FileStream(handle, FileAccess.Read))
+                using (var sha = SHA256.Create())
+                    return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
+            }
+        }
+    }
+}
+'@
+    }
+    [CodingAssistant.Validation.D12LongPathHash]::Compute($Path)
+}
+function Hash([string]$Path) {
+    if ($Path.Length -ge 260) {
+        return (LongPathHash $Path)
+    }
+    (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+}
 function Read-Json([string]$Path) { Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json }
 $prior = Join-Path $env:LOCALAPPDATA 'CodingAssistant-V8-CorrectiveLiveAdapter'
 $commission = Join-Path $prior '787022db76e2-147c3ca40bbf4929929f042f2e60c2ed\d11-live-validation.json'
@@ -335,6 +384,8 @@ if ($QualifyLiveContinuation -or $InvestigateContinuation -or $ReadbackContinuat
             (Hash $qualificationData.privateReview) -cne $liveClaim.qualificationReportHash -or
             $qualificationData.reportSha256 -cne $liveClaim.qualificationReportHash) { throw 'Invalid consumed qualification' }
         $terminalHash = Hash (Join-Path $liveLedger 'terminal.json')
+        if ((LongPathHash (Join-Path $liveLedger 'terminal.json')) -cne $terminalHash) { throw 'Extended-path SHA256 implementation mismatch' }
+        Write-Host 'D12 extended-path SHA256 control passed'
         if (!$ActualValidation) {
             $actualCandidates = @($candidateFiles | Where-Object {
                 $candidate = Read-Json $_.FullName
