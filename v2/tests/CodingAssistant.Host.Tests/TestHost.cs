@@ -43,8 +43,8 @@ public sealed class TestHost : WebApplicationFactory<Program>
 
     /// <summary>Starts a host that can be reopened on the same data directory after the first one is disposed.</summary>
     public static TestHost Open(string? dataDirectory = null, bool retainDataDirectory = false,
-        Action<IServiceCollection>? qualificationServices = null) =>
-        new(dataDirectory, retainDataDirectory) { QualificationServices = qualificationServices };
+        Action<IServiceCollection>? qualificationServices = null, bool knowledgeEnabled = false) =>
+        new(dataDirectory, retainDataDirectory) { QualificationServices = qualificationServices, KnowledgeEnabled = knowledgeEnabled };
 
     /// <summary>The data directory this host uses. A later host on it sees this host's durable state.</summary>
     public string DataDirectory => _dataDirectory;
@@ -59,6 +59,8 @@ public sealed class TestHost : WebApplicationFactory<Program>
     public ScriptedChat Chat { get; } = new();
 
     public bool ObservatoryEnabled { get; init; }
+
+    public bool KnowledgeEnabled { get; init; }
 
     public bool ProtectedCaptureEnabled { get; init; }
 
@@ -82,6 +84,7 @@ public sealed class TestHost : WebApplicationFactory<Program>
             builder.UseSetting("CodingAssistant:ObservatoryEnabled", "true");
         }
 
+        builder.UseSetting("CodingAssistant:KnowledgeEnabled", KnowledgeEnabled ? "true" : "false");
         builder.UseSetting("CodingAssistant:ObservatoryProtectedCaptureEnabled", ProtectedCaptureEnabled ? "true" : "false");
         builder.ConfigureLogging(logging =>
         {

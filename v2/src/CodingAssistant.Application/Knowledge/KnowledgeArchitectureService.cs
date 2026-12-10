@@ -107,12 +107,13 @@ public sealed class KnowledgeArchitectureService(ProjectService projects, IPlann
                     PayloadJson: JsonSerializer.Serialize(new { search.QuerySha256, search.QueryLeaseId,
                         receipt.LeaseId, receipt.ModelDigest, receipt.ResponseSha256, count = search.Citations.Count }))),
             };
-            foreach (var citation in search.Citations)
+            for (var index = 0; index < search.Citations.Count; index++)
             {
+                var citation = search.Citations[index];
                 events.Add(ActivityEvent.Create(projectId, "KnowledgeArchitectureCitation", now, new ActivityDetails(
                     ActivityActor.SolutionArchitect, ReferenceType: "ArchitectureDecision",
                     ReferenceId: saved.ProposalSha256, SourceSha256: citation.SourceSha256, Model: preview.ArchitectModel,
-                    PayloadJson: JsonSerializer.Serialize(new { citation.SourceId, citation.Version, citation.ApprovalSha256,
+                    PayloadJson: JsonSerializer.Serialize(new { citationId = "K" + (index + 1), citation.SourceId, citation.Version, citation.ApprovalSha256,
                         citation.IndexSha256, citation.Offset, citation.TextSha256 }))));
             }
 

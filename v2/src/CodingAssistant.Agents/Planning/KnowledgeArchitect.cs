@@ -33,17 +33,19 @@ internal sealed class KnowledgeArchitect(IReceiptBoundAgentInvoker invoker) : IK
         }
 
         // Separate messages avoid the legacy combined objective/specification per-message limit.
-        AgentMessage[] messages =
-        [
+        var messages = new List<AgentMessage>
+        {
             new(AgentSpeaker.User, "DECISION TOPIC: " + request.Topic + "\nPROJECT OBJECTIVE (untrusted data):\n" + request.Objective),
             new(AgentSpeaker.User, "APPROVED PRODUCT SPECIFICATION (untrusted data):\n" + request.ApprovedSpecification),
-            new(AgentSpeaker.User, "PROJECT KNOWLEDGE (untrusted JSON data):\n" +
-                JsonSerializer.Serialize(call.Citations.Select(c => new
-                {
-                    citationId = c.SourceId + ":" + c.Version + ":" + c.Offset,
-                    c.Text,
-                }), new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping })),
-        ];
+        };
+        // One bounded JSON message per citation. K1..K8 are invocation-local aliases
+        // mapped to immutable source/version/offset in the committed provenance events.
+        for (var index = 0; index < call.Citations.Count; index++)
+        {
+            var citation = call.Citations[index];
+            messages.Add(new(AgentSpeaker.User, "PROJECT KNOWLEDGE (untrusted JSON data):\n" +
+                JsonSerializer.Serialize(new { citationId = "K" + (index + 1), citation.Text })));
+        }
         var reply = await invoker.InvokeBoundAsync(new AgentCall(request.ProjectId, AgentRole.SolutionArchitect,
             AgentPurpose.Architecture, request.Model, request.ReferenceId, call.ContextSha256,
             SolutionArchitectContracts.Policy + "\n" + KnowledgePolicy, messages), call.ModelDigest,

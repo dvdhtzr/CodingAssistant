@@ -25,7 +25,8 @@ public static class KnowledgeSourceApproval
         if (draft.ExpectedVersion is < 0 or >= int.MaxValue ||
             (draft.ExpectedVersion == 0 ? draft.PreviousApprovalSha256 is not null :
                 !Sha256Hex.IsValid(draft.PreviousApprovalSha256)) ||
-            string.IsNullOrWhiteSpace(draft.Title) || draft.Title.Length > MaximumTitleCharacters ||
+            string.IsNullOrWhiteSpace(draft.Text) || string.IsNullOrWhiteSpace(draft.Title) ||
+            draft.Title.Length > MaximumTitleCharacters ||
             draft.Title.Any(char.IsControl))
         {
             throw new DomainException(ErrorCode.InvalidInput);
