@@ -24,21 +24,23 @@ public static class CausalReviewerBudget
     public const int BytesPerEstimatedToken = 2;
 
     public static CausalReviewerBudgetEstimate Estimate(CausalAdjudicationAssignment assignment,
-        long? advertisedContextTokens, bool compact = false)
+        long? advertisedContextTokens, bool compact = false, bool aliased = false)
     {
         if (advertisedContextTokens is <= 0 || assignment.Obligations.Count == 0)
         {
             throw new DomainException(ErrorCode.InvalidInput);
         }
 
-        var prompt = compact ? CompactCausalAdjudicationPrompt.Build(assignment) :
+        var prompt = aliased ? AliasedCausalAdjudicationPrompt.Build(assignment) :
+            compact ? CompactCausalAdjudicationPrompt.Build(assignment) :
             IndependentCausalAdjudication.BuildPrompt(assignment);
         var promptBytes = Encoding.UTF8.GetByteCount(prompt.SystemInstructions) +
             Encoding.UTF8.GetByteCount(prompt.UserMessage);
-        var schemaBytes = CanonicalJson.Serialize(IndependentCausalAdjudication.ResponseSchema).Length;
+        var schemaBytes = CanonicalJson.Serialize(aliased ? AliasedCausalAdjudicationPrompt.ResponseSchema : IndependentCausalAdjudication.ResponseSchema).Length;
         // Uniform synthetic payload independent of expected verdicts. One
         // example rationale per obligation; all available evidence IDs.
-        var example = CanonicalJson.Serialize(new
+        var example = aliased ? AliasedCausalAdjudicationPrompt.ExampleResponse(assignment, prompt, ExampleRationaleChars) :
+            CanonicalJson.Serialize(new
         {
             assignmentSha256 = assignment.Digest(),
             promptSha256 = prompt.Digest(),
