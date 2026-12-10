@@ -84,29 +84,47 @@ public sealed partial class VerificationScopeTests
             "Fixture causal hypothesis, not verified.");
         var unresolved = new InvestigationFindingAssessment(other, "NeedsVerification",
             InvestigationFindingDisposition.Unresolved, context.Digest(), hash, ["history:1"], [], "Insufficient evidence.");
-        var partial = InvestigationAdjudication.Create(context, original, [supported, unresolved]);
+        var arithmetic = new InvestigationCriterionCausalAssessment("arithmetic:1", context.Digest(), hash,
+            InvestigationFindingDisposition.SourceSupportedForPlanning, [issue], supported.Citations,
+            "Fixture handler path", "No counterevidence in this fixture", "Run the frozen mouse case");
+        var history = new InvestigationCriterionCausalAssessment("history:1", context.Digest(), hash,
+            InvestigationFindingDisposition.Unresolved, [], [], "Unresolved causal path",
+            "Incomplete evidence", "Inspect the exact retained history path");
+        var causal = new[] { arithmetic, history };
+        var partial = InvestigationAdjudication.Create(context, original, [supported, unresolved], causal);
         Assert.False(partial.EvidenceCompleteForPlanning || partial.FunctionalVerification || partial.RepairAuthorized || partial.ExecutionEnabled);
         Assert.True(partial.Criteria[0].EvidenceSufficientForPlanning);
         Assert.False(partial.Criteria[1].EvidenceSufficientForPlanning);
         Assert.All(partial.Findings, finding => Assert.Equal("NeedsVerification", finding.OriginalClassification));
-        Assert.Throws<DomainException>(() => InvestigationAdjudication.Create(context, original, [supported]));
-        Assert.Throws<DomainException>(() => InvestigationAdjudication.Create(context, original, [supported, supported]));
+        Assert.Throws<DomainException>(() => InvestigationAdjudication.Create(context, original, [supported], causal));
+        Assert.Throws<DomainException>(() => InvestigationAdjudication.Create(context, original, [supported, supported], causal));
         Assert.Throws<DomainException>(() => InvestigationAdjudication.Create(context, original,
-            [supported with { OriginalClassification = "ImplementationDefect" }, unresolved]));
+            [supported with { OriginalClassification = "ImplementationDefect" }, unresolved], causal));
         Assert.Throws<DomainException>(() => InvestigationAdjudication.Create(context, original,
-            [supported with { CriterionIds = ["not-a-criterion"] }, unresolved]));
+            [supported with { CriterionIds = ["not-a-criterion"] }, unresolved], causal));
         Assert.Throws<DomainException>(() => InvestigationAdjudication.Create(context, original,
-            [supported with { Citations = [new("app.js", hash, 1, "// handler fixture")] }, unresolved]));
+            [supported with { Citations = [new("app.js", hash, 1, "// handler fixture")] }, unresolved], causal));
         Assert.Throws<DomainException>(() => InvestigationAdjudication.Create(context, original,
-            [supported with { Citations = [new("app.js", files[0].Sha256, 2, "// handler fixture")] }, unresolved]));
+            [supported with { Citations = [new("app.js", files[0].Sha256, 2, "// handler fixture")] }, unresolved], causal));
         Assert.Throws<DomainException>(() => InvestigationAdjudication.Create(context, original,
-            [supported with { ContextSha256 = hash }, unresolved]));
+            [supported with { ContextSha256 = hash }, unresolved], causal));
         var complete = InvestigationAdjudication.Create(context, original,
             [supported, unresolved with
             {
                 Disposition = InvestigationFindingDisposition.SourceSupportedForPlanning,
                 Citations = [new("app.js", files[0].Sha256, 1, "// handler fixture")],
+            }], [arithmetic, history with
+            {
+                Disposition = InvestigationFindingDisposition.SourceSupportedForPlanning,
+                SupportingIssueIds = [other],
+                Citations = [new("app.js", files[0].Sha256, 1, "// handler fixture")],
             }]);
+        Assert.Throws<DomainException>(() => InvestigationAdjudication.Create(context, original,
+            [supported, unresolved], [arithmetic]));
+        Assert.Throws<DomainException>(() => InvestigationAdjudication.Create(context, original,
+            [supported, unresolved], [arithmetic, arithmetic]));
+        Assert.Throws<DomainException>(() => InvestigationAdjudication.Create(context, original,
+            [supported, unresolved], [arithmetic, history with { SupportingIssueIds = [other] }]));
         Assert.True(complete.EvidenceCompleteForPlanning);
         Assert.False(complete.FunctionalVerification || complete.RepairAuthorized || complete.ExecutionEnabled);
     }
@@ -174,6 +192,24 @@ public sealed partial class VerificationScopeTests
         var acceptedTriage = new List<JsonElement>();
         var binding = terminal.GetProperty("binding").Deserialize<D12InvestigationBinding>(CandidatePreparationJson)!;
         Assert.Equal(D12ConsumedBinding, binding.Digest());
+        var preparationPath = Path.GetFullPath(D11Required("CA_V8_D12_2B_PREPARATION_VALIDATION"));
+        Assert.Equal(Field(claim, "preparationValidationSha256"), BoundedHash(preparationPath));
+        var preparation = await ReadValidationAsync(preparationPath, token);
+        RequireD12InvestigationModelFreeValidation(preparation, D12ConsumedCommit, "V8_D12_INVESTIGATION_PREPARATION_PASS",
+            ["format", "build", "investigation-controls", "backend", "ef", "owner-investigation-preparation"]);
+        var preparationReportPath = Field(preparation, "privateReview");
+        Assert.Equal(Field(claim, "preparationReportSha256"), BoundedHash(preparationReportPath));
+        Assert.Equal(Field(preparation, "reportSha256"), BoundedHash(preparationReportPath));
+        var prepared = await ReadBoundedJsonAsync(preparationReportPath, token);
+        Assert.Equal(D12ConsumedBinding, CanonicalJson.Hash(prepared.GetProperty("binding")).Value);
+        Assert.Equal("AwaitingExactActualInvestigationAuthorization", Field(prepared, "stage"));
+        var failurePath = Path.GetFullPath(D11Required("CA_V8_D12_FAILURE_VALIDATION"));
+        Assert.Equal(binding.FailureValidationSha256, BoundedHash(failurePath));
+        var failure = await ReadValidationAsync(failurePath, token);
+        RequireD12InvestigationModelFreeValidation(failure, D12AcceptedFailureCommit, "V8_D12_RUNTIME_FAILURE_READBACK_PASS",
+            ["format", "build", "backend", "ef", "independent-runtime-failure-readback"]);
+        Assert.Equal(binding.FailureReportSha256, BoundedHash(Field(failure, "privateReview")));
+        Assert.Equal(binding.FailureEvidenceSha256, BoundedHash(Path.Combine(D12FailureDirectory(), "runtime-failure.json")));
         foreach (var role in new[] { (Name: "LeadSoftwareEngineer", Count: 4), (Name: "TechnicalLead", Count: 9) })
         {
             for (var i = 1; i <= role.Count; i++)
@@ -281,6 +317,11 @@ public sealed partial class VerificationScopeTests
         Assert.Equal(ledgerHash, D12EscalatedLedgerSnapshot());
         Assert.Equal(binding.OwnerLedgerSha256, D12OwnerLedgerSnapshot());
         Assert.Equal(inputHash, CanonicalJson.Hash(await ReadD11NativePreparationAsync(token)));
+        Assert.Equal(Field(claim, "preparationValidationSha256"), BoundedHash(preparationPath));
+        Assert.Equal(Field(claim, "preparationReportSha256"), BoundedHash(preparationReportPath));
+        Assert.Equal(binding.FailureValidationSha256, BoundedHash(failurePath));
+        Assert.Equal(binding.FailureReportSha256, BoundedHash(Field(failure, "privateReview")));
+        Assert.Equal(binding.FailureEvidenceSha256, BoundedHash(Path.Combine(D12FailureDirectory(), "runtime-failure.json")));
         new BoundedCommissionLedger(workspace).WriteOnce(Path.GetFileName(reportPath), new
         {
             commit,
