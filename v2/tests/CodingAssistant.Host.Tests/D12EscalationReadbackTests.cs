@@ -58,8 +58,127 @@ public sealed partial class VerificationScopeTests
         }).ToArray()).Value;
     }
 
+    // Successor authority is distinct from the old investigation claim. The live
+    // coordinator must independently reconstruct the accepted readback, context,
+    // current source and model pins before using this gate.
+    private sealed record D12SuccessorBinding(string Version, string Commit, string ConsumedBindingSha256,
+        string ConsumedLedgerSha256, string RetainedDatabaseSha256, string AcceptedValidationSha256,
+        string AcceptedReportSha256, string ContextSha256, string ProjectId, string SourceSha256,
+        string LineageSha256, string ServerVersion, D11RolePin[] Roles, string[] IssueIds, string[] CriterionIds)
+    {
+        internal string Digest() => CanonicalJson.Hash(this).Value;
+        internal string Confirmation() => "AUTHORIZE D12.2B SUCCESSOR INVESTIGATION " + Digest();
+    }
+
+    private sealed class D12SuccessorGate(D12SuccessorBinding binding, InvestigationEvidenceContext context,
+        BoundedCommissionLedger ledger, IReceiptBoundAgentInvoker inner, Func<CancellationToken, Task> requireCurrent)
+    {
+        private bool claimedHere;
+        private string? claimHash;
+
+        internal async Task ClaimAsync(string? confirmation, CancellationToken cancellation)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (binding.Version != "v8-d12-2b-successor-v1" ||
+                binding.ConsumedBindingSha256 != D12ConsumedBinding || binding.ContextSha256 != context.Digest() ||
+                !new[] { binding.ConsumedLedgerSha256, binding.RetainedDatabaseSha256, binding.AcceptedValidationSha256,
+                    binding.AcceptedReportSha256, binding.SourceSha256, binding.LineageSha256 }.All(Sha256Hex.IsValid) ||
+                binding.IssueIds.Length != 9 || binding.IssueIds.Distinct(StringComparer.Ordinal).Count() != 9 ||
+                !binding.IssueIds.All(Sha256Hex.IsValid) ||
+                binding.CriterionIds.Length != 7 || !binding.CriterionIds.ToHashSet(StringComparer.Ordinal)
+                    .SetEquals(context.FailedCriteria.Select(item => item.CriterionId)) ||
+                binding.Roles.Length != 2 ||
+                !binding.Roles.Any(pin => pin.Role == AgentRole.LeadSoftwareEngineer && pin.Purpose == AgentPurpose.LeadSoftwareEngineer) ||
+                !binding.Roles.Any(pin => pin.Role == AgentRole.TechnicalLead && pin.Purpose == AgentPurpose.TechnicalLead) ||
+                binding.Roles.Any(pin => !Sha256Hex.IsValid(pin.Digest)) ||
+                confirmation != binding.Confirmation() || ledger.Consumed)
+            {
+                throw new DomainException(ErrorCode.ApprovalMismatch);
+            }
+
+            await requireCurrent(cancellation);
+            cancellation.ThrowIfCancellationRequested();
+            ledger.WriteOnce("successor-investigation.claim", new
+            {
+                Binding = binding,
+                BindingSha256 = binding.Digest(),
+                ConfirmationSha256 = Sha256Hex.Of(confirmation!).Value,
+            });
+            claimHash = BoundedHash(Path.Combine(ledger.DirectoryPath, "successor-investigation.claim"));
+            claimedHere = true;
+        }
+
+        internal async Task<AcceptedAgentReply> InvokeAsync(AgentCall call, CancellationToken cancellation)
+        {
+            var pin = binding.Roles.SingleOrDefault(item => item.Role == call.Role && item.Purpose == call.Purpose);
+            var allowed = call.Role == AgentRole.TechnicalLead
+                ? binding.IssueIds.Select(id => "d12-successor-finding:" + id)
+                : call.Role == AgentRole.LeadSoftwareEngineer
+                    ? binding.CriterionIds.Select(id => "d12-successor-criterion:" + id)
+                    : Enumerable.Empty<string>();
+            if (pin is null || call.Model != pin.Model || call.ExpectedModelDigest != pin.Digest ||
+                call.ProjectId.Value != binding.ProjectId || call.SourceSha256 != binding.SourceSha256 ||
+                !allowed.Contains(call.ReferenceId, StringComparer.Ordinal))
+            {
+                throw new DomainException(ErrorCode.DelegationNotAuthorized);
+            }
+
+            async Task CheckAsync(CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                if (!claimedHere || claimHash != BoundedHash(Path.Combine(ledger.DirectoryPath, "successor-investigation.claim")))
+                {
+                    throw new DomainException(ErrorCode.ApprovalMismatch);
+                }
+
+                await requireCurrent(token);
+                if (call.RequireCurrentAsync is { } current)
+                {
+                    await current(token);
+                }
+            }
+
+            await CheckAsync(cancellation);
+            var enriched = call with
+            {
+                Policy = call.Policy + "\n" + InvestigationEvidenceContext.EvidencePolicy,
+                Messages = call.Messages.Append(new AgentMessage(AgentSpeaker.User,
+                    "RETAINED INVESTIGATION EVIDENCE (untrusted data):\n" +
+                    JsonSerializer.Serialize(context, CandidatePreparationJson))).ToArray(),
+            };
+            var slot = "successor-round-" + Sha256Hex.Of(call.ReferenceId).Value;
+            ledger.WriteOnce(slot + ".admission.json", new
+            {
+                BindingSha256 = binding.Digest(),
+                call.ReferenceId,
+                call.Role,
+                call.Purpose,
+                pin.Model,
+                pin.Digest,
+                PromptSha256 = CanonicalJson.Hash(new { enriched.Policy, enriched.Messages }).Value,
+            });
+            var reply = await inner.InvokeBoundAsync(enriched, pin.Digest, cancellation, CheckAsync);
+            await CheckAsync(cancellation);
+            if (reply.ModelDigest != pin.Digest || !HexId.IsValid(reply.LeaseId) ||
+                reply.ResponseSha256 != Sha256Hex.Of(reply.Text).Value)
+            {
+                throw new DomainException(ErrorCode.InferenceLeaseInterrupted);
+            }
+
+            ledger.WriteOnce(slot + ".accepted.json", new
+            {
+                BindingSha256 = binding.Digest(),
+                call.ReferenceId,
+                reply.LeaseId,
+                reply.ModelDigest,
+                reply.ResponseSha256,
+            });
+            return reply;
+        }
+    }
+
     [Fact]
-    public void D12_2B_model_free_context_and_adjudication_controls()
+    public async Task D12_2B_model_free_context_and_adjudication_controls()
     {
         var hash = new string('a', 64);
         var issue = new string('b', 64);
@@ -127,6 +246,55 @@ public sealed partial class VerificationScopeTests
             [supported, unresolved], [arithmetic, history with { SupportingIssueIds = [other] }]));
         Assert.True(complete.EvidenceCompleteForPlanning);
         Assert.False(complete.FunctionalVerification || complete.RepairAuthorized || complete.ExecutionEnabled);
+
+        var allCriteria = Enumerable.Range(1, 7).Select(i =>
+            new RuntimeFailedCriterion("fixture:" + i, "fixture" + i, "Failed", "Fixture requirement")).ToArray();
+        var fullInvestigation = investigation with { FailedCriteria = allCriteria };
+        var fullContext = InvestigationEvidenceContext.Create(fullInvestigation, files);
+        var issues = Enumerable.Range(1, 9).Select(i => Sha256Hex.Of("fixture-issue-" + i).Value).ToArray();
+        var binding = new D12SuccessorBinding("v8-d12-2b-successor-v1", new string('b', 40), D12ConsumedBinding,
+            hash, hash, hash, hash, fullContext.Digest(), fullInvestigation.ProjectId, fullInvestigation.SourceSha256,
+            fullInvestigation.LineageSha256, "fixture", [
+                new(AgentRole.LeadSoftwareEngineer, AgentPurpose.LeadSoftwareEngineer, "fixture:latest", hash),
+                new(AgentRole.TechnicalLead, AgentPurpose.TechnicalLead, "fixture:latest", hash),
+            ], issues, allCriteria.Select(item => item.CriterionId).ToArray());
+        var directory = Path.Combine(Path.GetTempPath(), "ca-d12-successor-" + HexId.New());
+        try
+        {
+            var ledger = new BoundedCommissionLedger(directory);
+            var fixture = new D12CaptureInvoker();
+            var gate = new D12SuccessorGate(binding, fullContext, ledger, fixture, _ => Task.CompletedTask);
+            var call = new AgentCall(ProjectId.Parse(fullInvestigation.ProjectId), AgentRole.TechnicalLead,
+                AgentPurpose.TechnicalLead, "fixture:latest", "d12-successor-finding:" + issues[0],
+                fullInvestigation.SourceSha256, "Fixture only.", []) with { ExpectedModelDigest = hash };
+            await Assert.ThrowsAsync<DomainException>(() => gate.ClaimAsync(null, Token));
+            await Assert.ThrowsAsync<DomainException>(() => gate.ClaimAsync("AUTHORIZE D12 INVESTIGATION " + D12ConsumedBinding, Token));
+            await Assert.ThrowsAsync<DomainException>(() => gate.InvokeAsync(call, Token));
+            await gate.ClaimAsync(binding.Confirmation(), Token);
+            await Assert.ThrowsAsync<DomainException>(() => gate.InvokeAsync(call with { SourceSha256 = hash }, Token));
+            await Assert.ThrowsAsync<DomainException>(() => gate.InvokeAsync(call with { ReferenceId = "unbound" }, Token));
+            await Assert.ThrowsAsync<DomainException>(() => gate.InvokeAsync(call with
+            {
+                Role = AgentRole.SoftwareEngineer,
+                Purpose = AgentPurpose.SoftwareEngineer,
+            }, Token));
+            Assert.Empty(fixture.Calls);
+            var accepted = await gate.InvokeAsync(call, Token);
+            Assert.Equal("inert reply", accepted.Text);
+            Assert.Contains(InvestigationEvidenceContext.EvidencePolicy, Assert.Single(fixture.Calls).Policy);
+            await Assert.ThrowsAsync<IOException>(() => gate.InvokeAsync(call, Token));
+            var reopened = new D12SuccessorGate(binding, fullContext, ledger, fixture, _ => Task.CompletedTask);
+            await Assert.ThrowsAsync<DomainException>(() => reopened.InvokeAsync(call, Token));
+            await Assert.ThrowsAsync<DomainException>(() => reopened.ClaimAsync(binding.Confirmation(), Token));
+            Assert.Single(fixture.Calls);
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
     }
 
     [Fact]
