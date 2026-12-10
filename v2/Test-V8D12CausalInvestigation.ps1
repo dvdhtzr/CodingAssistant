@@ -238,32 +238,7 @@ try {
             throw 'Prompt criterion binding mismatch'
         }
         foreach ($round in $plan.rounds) {
-            if ($round.promptSha256 -cnotmatch '^[a-f0-9]{64}
-    $state['schemaSha256'] = $prepared.schemaSha256
-    $state['privatePreparation'] = $preparation
-    $state['preparationSha256'] = Hash $preparation
-    $state['fixedCommissionDirectory'] = $fixedDirectory
-    $state['maximumRounds'] = $prepared.maximumRounds
-    foreach ($path in $inputs) {
-        if ((Hash $path) -cne $before[$path]) { throw 'Historical evidence changed' }
-    }
-    Guard
-    $state.status = 'Passed'
-    $state.marker = 'V8_D12_CAUSAL_PROMPT_PASS'
-    SaveState
-    Write-Host $state.marker -ForegroundColor Green
-} catch {
-    $state.status = 'Failed'
-    $state.error = $_.Exception.Message
-    $state.marker = 'V8_D12_CAUSAL_PROMPT_FAIL'
-    SaveState
-    Write-Host $state.marker -ForegroundColor Red
-    throw
-} finally {
-    [Environment]::SetEnvironmentVariable('MSBUILDDISABLENODEREUSE',$oldReuse,'Process')
-    Write-Host "Evidence directory: $out"
-}
- -or $round.totalUtf8Bytes -lt 1 -or
+            if ($round.promptSha256 -cnotmatch '^[a-f0-9]{64}$' -or $round.totalUtf8Bytes -lt 1 -or
                 $round.totalUtf8Bytes -gt 42000 -or $round.messageCount -lt 1 -or $round.messageCount -gt 24) {
                 throw 'Prompt budget or digest mismatch'
             }
