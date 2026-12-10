@@ -1,4 +1,4 @@
-# D12.3 owner-local, model-free independent causal readback validation.
+# D12.3 owner-local, model-free requirement tracing validation.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][ValidatePattern('^[a-f0-9]{40}$')][string]$ExpectedCommit,
@@ -82,7 +82,7 @@ $out = Join-Path (Join-Path $env:LOCALAPPDATA 'CodingAssistant-V8-D12CausalInves
 New-Item -ItemType Directory -Path $out | Out-Null
 $state = [ordered]@{commit=$ExpectedCommit; branch=$branch; repository=$root; status='Running'; marker=$null; error=$null; stages=@(); retainedHashes=$before; actualInferenceRequested=$false; generatedSourceExecuted=$false; repairAuthorized=$false; executionEnabled=$false; runtimeQualified=$false; productAccepted=$false}
 function SaveState {
-    $state | ConvertTo-Json -Depth 15 | Set-Content -LiteralPath (Join-Path $out 'd12-3-independent-readback-validation.json') -Encoding UTF8
+    $state | ConvertTo-Json -Depth 15 | Set-Content -LiteralPath (Join-Path $out 'd12-3-requirement-tracing-validation.json') -Encoding UTF8
 }
 function RunStage([string]$Name,[string[]]$Arguments) {
     $stdout = Join-Path $out ($Name+'.stdout.txt')
@@ -123,7 +123,7 @@ try {
     } finally {
         Remove-Item Env:CA_V8_D12_3_FROZEN_PACKET -ErrorAction SilentlyContinue
     }
-    foreach ($test in @('D12_3_catalog_and_projection_bind_exact_source_and_generic_state','D12_3_selection_rejects_invented_evidence_and_bounds_correction','D12_3_retained_packet_reproduces_frozen_causal_candidates','D12_3_independent_readback_reconstructs_rounds_and_rejects_replay')) {
+    foreach ($test in @('D12_3_catalog_and_projection_bind_exact_source_and_generic_state','D12_3_selection_rejects_invented_evidence_and_bounds_correction','D12_3_retained_packet_reproduces_frozen_causal_candidates','D12_3_independent_readback_reconstructs_rounds_and_rejects_replay','D12_3_requirement_forwarding_traces_bind_specific_events_and_markup')) {
         if (!(Select-String -LiteralPath (Join-Path $out 'causal-fixture.stdout.txt') -Pattern ('^\s*passed .*\.'+[regex]::Escape($test)+'(?:\s*\(|\()') -Quiet)) { throw "Missing explicit passing test: $test" }
     }
     RunStage 'historical-host-controls' @('test','--project','tests/CodingAssistant.Host.Tests','--no-build','--filter','D12_2C_host_bound_recovery_controls','--output','Detailed','--no-progress','--no-ansi')
@@ -133,13 +133,13 @@ try {
     }
     Guard
     $state.status = 'Passed'
-    $state.marker = 'V8_D12_CAUSAL_INDEPENDENT_READBACK_PASS'
+    $state.marker = 'V8_D12_CAUSAL_REQUIREMENT_TRACING_PASS'
     SaveState
     Write-Host $state.marker -ForegroundColor Green
 } catch {
     $state.status = 'Failed'
     $state.error = $_.Exception.Message
-    $state.marker = 'V8_D12_CAUSAL_INDEPENDENT_READBACK_FAIL'
+    $state.marker = 'V8_D12_CAUSAL_REQUIREMENT_TRACING_FAIL'
     SaveState
     Write-Host $state.marker -ForegroundColor Red
     throw
