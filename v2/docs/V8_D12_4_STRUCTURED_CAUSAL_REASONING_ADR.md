@@ -1,6 +1,7 @@
 # D12.4 — Structured causal reasoning and adaptive investigation convergence
 
-Status: owner-approved implementation; first model-free foundation pending owner validation.
+Status: owner reported foundation PASS at 72d8556a3b22ac120c74c9099e400459dbc7128c;
+D12.4B structured review contract pending owner validation.
 Baseline: 6f3e23b9a91d6052572dae090728cb06bd39205d.
 Successor branch: feature/v8-d12-4-structured-causal-reasoning.
 
@@ -87,3 +88,45 @@ unresolved until that comparison is authorized and performed.
 
 No runtime qualification, product acceptance, repair admission, manual
 candidate repair or production execution is allowed by this ADR.
+
+## D12.4B structured response contract
+
+Introduce a separate shared response schema and strict independent raw JSON
+parser, with no change to the D12.3 selection wire contract. Reconstruct the
+source/evaluator snapshot for each check. Bind the response digest to that
+snapshot, require unique assigned observations and exact directed edge
+identities, cause/effect explanations, explicit condition and disposition,
+and source references constrained to each item. Require counterevidence
+disposition limited to refuting missing literal declarations or unresolved
+applicability, with an explicit statement of remaining uncertainty.
+Reject duplicate/unknown properties and IDs, cross-item evidence, reversed
+relationships, invalid dispositions and any extra authority properties.
+Report missing items, classifications inconsistent with the reconstructed
+candidate, changed conditions, unresolved hypotheses and incomplete evidence
+as targeted diagnostics. An empty candidate graph fails closed. Cap each
+collection at 128 items, explanation fields at 2048 characters, and raw
+response at 256 KiB; overflow rejects rather than truncates. These are
+provisional structural bounds, not a qualified provider token budget.
+
+The structural check does not prove natural-language truth: a nonempty but
+misleading explanation can still pass. The synthetic complete response is
+therefore only eligible for independent adjudication, never semantic
+sufficiency. Edge-specific diagnostics may share a node/issue pair; do not
+feed them directly into the node-level adaptive planner. D12.4C must bind
+independently adjudicated explanation quality and normalize corrective
+obligations without losing edge identity.
+
+Generic controls exercise missing explanations, reversed edges, condition
+changes, primary/conditional misclassification, incomplete coverage,
+unresolved counterevidence, runtime overclaim dispositions, duplicate and
+invented IDs, stale snapshot and forbidden authority fields. The frozen
+owner regression independently reconstructs each original D12.3 readback and
+requires every original selection-only response to fail the new contract.
+No historical response is rewritten or reclassified. The new launcher
+requires the accepted D12.4A validation and identical retained readback
+and packet hashes, then reruns model-free format, build, CodeAtlas and
+frozen regression checks.
+
+Expected marker: V8_D12_STRUCTURED_CAUSAL_REVIEW_CONTRACT_PASS.
+No model call, provider wiring, new claim, repair, generated application
+execution or production promotion is introduced.
