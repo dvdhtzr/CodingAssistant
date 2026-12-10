@@ -19,6 +19,20 @@ internal sealed class EfKnowledgeRetrievalStore(IDbContextFactory<AppDbContext> 
 
         await using var context = await contexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+        var sources = await ReadSelectedAsync(context, projectId, selection, cancellation);
+        await transaction.CommitAsync(cancellation);
+        return sources;
+    }
+
+    internal static async Task<IReadOnlyList<KnowledgeSourceVersion>> ReadSelectedAsync(AppDbContext context,
+        ProjectId projectId, IReadOnlyList<KnowledgeSourceSelection> selection, CancellationToken cancellation)
+    {
+        if (selection.Count is < 1 or > KnowledgeRetrievalService.MaximumSources ||
+            selection.Select(s => s.SourceId).Distinct(StringComparer.Ordinal).Count() != selection.Count)
+        {
+            throw new DomainException(ErrorCode.InvalidInput);
+        }
+
         var sources = new List<KnowledgeSourceVersion>(selection.Count);
         foreach (var selected in selection.OrderBy(s => s.SourceId, StringComparer.Ordinal))
         {
@@ -34,7 +48,6 @@ internal sealed class EfKnowledgeRetrievalStore(IDbContextFactory<AppDbContext> 
             sources.Add(source);
         }
 
-        await transaction.CommitAsync(cancellation);
         return sources.AsReadOnly();
     }
 }

@@ -35,6 +35,7 @@ public static class ApplicationServices
         services.AddSingleton<InferenceGate>();
         services.AddSingleton<KnowledgeIndexService>();
         services.AddSingleton<KnowledgeRetrievalService>();
+        services.AddSingleton<KnowledgeArchitectureService>();
         services.AddSingleton<RoleModelService>();
 
         services.AddSingleton<SkillService>();

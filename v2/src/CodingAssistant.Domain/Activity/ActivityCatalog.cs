@@ -19,6 +19,8 @@ public static class ActivityCatalog
     {
         ["SpecificationHandoff"] = (ActivityCategory.Team, "Approved specification handed to architect"),
         ["ArchitectureProposalSaved"] = (ActivityCategory.Team, "Architecture proposal saved for owner"),
+        ["KnowledgeArchitectureContextUsed"] = (ActivityCategory.Team, "Knowledge context supplied to architecture recommendation"),
+        ["KnowledgeArchitectureCitation"] = (ActivityCategory.Team, "Knowledge citation supplied to architect"),
         ["PlanProposed"] = (ActivityCategory.Team, "Implementation plan proposed"),
         ["PlanApproved"] = (ActivityCategory.Team, "Exact implementation plan approved"),
         ["DelegationProposed"] = (ActivityCategory.Team, "Delegation proposed; not approved"),

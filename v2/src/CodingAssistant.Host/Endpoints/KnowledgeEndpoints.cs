@@ -1,5 +1,6 @@
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Knowledge;
+using CodingAssistant.Application.Planning;
 using CodingAssistant.Application.Projects;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Inference;
@@ -92,6 +93,18 @@ public static class KnowledgeEndpoints
         group.MapPost("/search", async (string projectId, KnowledgeSearchRequest request,
             KnowledgeRetrievalService retrieval, CancellationToken cancellation) =>
             Results.Ok(await retrieval.SearchAsync(ProjectId.Parse(projectId), request, cancellation)));
+
+        group.MapPost("/architecture/preview", async (string projectId, KnowledgeArchitectureRequest request,
+            KnowledgeArchitectureService architecture, CancellationToken cancellation) =>
+            Results.Ok(await architecture.PreviewAsync(ProjectId.Parse(projectId), request, cancellation)));
+
+        group.MapPost("/architecture/recommend", async (string projectId, KnowledgeArchitectureRequest request,
+            KnowledgeArchitectureService architecture, PlanningService planning, CancellationToken cancellation) =>
+        {
+            var id = ProjectId.Parse(projectId);
+            var decision = await architecture.RecommendAsync(id, request, cancellation);
+            return Results.Ok(PlanningEndpoints.DecisionView.From(await planning.ReadAsync(id, cancellation), decision));
+        });
 
         return api;
     }

@@ -1,4 +1,8 @@
+using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Application.Planning;
+using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Inference;
+using CodingAssistant.Domain.Knowledge;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Planning;
@@ -22,11 +26,24 @@ internal sealed class EfPlanningStore(IDbContextFactory<AppDbContext> contexts) 
         return await LoadAsync(context, projectId, cancellation);
     }
 
-    public async Task<T> UpdateAsync<T>(ProjectId projectId, ErrorCode conflict,
+    public Task<T> UpdateAsync<T>(ProjectId projectId, ErrorCode conflict,
+        Func<PlanningState, (T Result, IReadOnlyList<ActivityEvent> Activity)> change, CancellationToken cancellation) =>
+        UpdateCoreAsync(projectId, conflict, null, change, cancellation);
+
+    public Task<T> UpdateWithKnowledgeAsync<T>(ProjectId projectId, KnowledgeProposalEvidence evidence,
+        Func<PlanningState, (T Result, IReadOnlyList<ActivityEvent> Activity)> change, CancellationToken cancellation) =>
+        UpdateCoreAsync(projectId, ErrorCode.StaleDecision, evidence, change, cancellation);
+
+    private async Task<T> UpdateCoreAsync<T>(ProjectId projectId, ErrorCode conflict, KnowledgeProposalEvidence? evidence,
         Func<PlanningState, (T Result, IReadOnlyList<ActivityEvent> Activity)> change, CancellationToken cancellation)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+        if (evidence is not null)
+        {
+            await RequireKnowledgeAsync(context, projectId, evidence, cancellation);
+        }
+
         var state = await LoadAsync(context, projectId, cancellation);
         var (result, activity) = change(state);
         context.AddRange(state.Added);
@@ -46,6 +63,44 @@ internal sealed class EfPlanningStore(IDbContextFactory<AppDbContext> contexts) 
 
         await transaction.CommitAsync(cancellation);
         return result;
+    }
+
+    private static async Task RequireKnowledgeAsync(AppDbContext context, ProjectId projectId,
+        KnowledgeProposalEvidence evidence, CancellationToken cancellation)
+    {
+        var sources = await EfKnowledgeRetrievalStore.ReadSelectedAsync(context, projectId, evidence.Selection, cancellation);
+        if (evidence.Search.Citations.Count is < 1 or > KnowledgeRanking.MaximumResults ||
+            sources.Any(s => s.Model != evidence.Search.Model || s.ModelDigest != evidence.Search.ModelDigest))
+        {
+            throw new DomainException(ErrorCode.SourceChanged);
+        }
+
+        foreach (var citation in evidence.Search.Citations)
+        {
+            var source = sources.SingleOrDefault(s => s.SourceId == citation.SourceId);
+            if (source is null || source.Version != citation.Version || source.ApprovalSha256 != citation.ApprovalSha256 ||
+                source.SourceSha256 != citation.SourceSha256 || source.IndexSha256 != citation.IndexSha256 ||
+                !KnowledgeChunker.Split(projectId, source.SourceId, source.Text).Any(c =>
+                    c.Offset == citation.Offset && c.TextSha256 == citation.TextSha256 && c.Text == citation.Text))
+            {
+                throw new DomainException(ErrorCode.SourceChanged);
+            }
+        }
+
+        if (!await context.InferenceLeases.AnyAsync(l => l.ProjectId == projectId &&
+            l.Id == evidence.Search.QueryLeaseId && l.Role == AgentRole.SolutionArchitect &&
+            l.ReferenceId.StartsWith("knowledge:") && l.SourceSha256 == evidence.Search.QuerySha256 &&
+            l.Model == evidence.Search.Model && l.ModelDigest == evidence.Search.ModelDigest &&
+            l.State == InferenceLeaseState.ResponseAccepted && l.ResponseSha256 != null, cancellation) ||
+            !await context.InferenceLeases.AnyAsync(l => l.ProjectId == projectId &&
+                l.Id == evidence.ArchitectLeaseId && l.Role == AgentRole.SolutionArchitect &&
+                l.ReferenceId == evidence.ArchitectReference && l.SourceSha256 == evidence.ContextSha256 &&
+                l.Model == evidence.ArchitectModel && l.ModelDigest == evidence.ArchitectModelDigest &&
+                l.State == InferenceLeaseState.ResponseAccepted && l.ResponseSha256 == evidence.ArchitectResponseSha256,
+                cancellation))
+        {
+            throw new DomainException(ErrorCode.SourceChanged);
+        }
     }
 
     /// <summary>The planning module's own query, reused by modules that check the plan in their transaction.</summary>

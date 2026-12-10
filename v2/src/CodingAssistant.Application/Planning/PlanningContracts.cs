@@ -1,3 +1,4 @@
+using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Application.Skills;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
@@ -90,4 +91,8 @@ public interface IPlanningStore
     /// </summary>
     Task<T> UpdateAsync<T>(ProjectId projectId, ErrorCode conflict,
         Func<PlanningState, (T Result, IReadOnlyList<ActivityEvent> Activity)> change, CancellationToken cancellation);
+
+    Task<T> UpdateWithKnowledgeAsync<T>(ProjectId projectId, KnowledgeProposalEvidence evidence,
+        Func<PlanningState, (T Result, IReadOnlyList<ActivityEvent> Activity)> change, CancellationToken cancellation) =>
+        throw new DomainException(ErrorCode.DelegationNotAuthorized);
 }

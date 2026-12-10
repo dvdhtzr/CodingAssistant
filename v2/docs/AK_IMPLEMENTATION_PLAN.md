@@ -19,7 +19,7 @@ Status meanings: **implemented** = source committed, not necessarily compiled; *
 | AK1.2 | Durable owner-approved, project-scoped source versions, current authority, index receipts and revocation | Source approval, store, index receipts, publication and additive migration implemented; local verification pending |
 | AK1.3 | Index/search application workflow using existing inference capacity, strict model pins, cancellation and atomic publication | Index and explicitly selected current-index retrieval implemented; local verification pending |
 | AK1.4 | Authenticated source registration/list/revoke/index/search UI/API and readable citations | API implemented; UI active |
-| AK1.5 | Solution Architect uses explicitly selected knowledge in existing recommendation flow; verify exact source and query bindings, independent metadata readback | Pending |
+| AK1.5 | Solution Architect uses explicitly selected knowledge in existing recommendation flow; verify exact source and query bindings, independent metadata readback | Backend implementation committed; UI/tests pending |
 | AK1.6 | One consolidated AK1 feature acceptance run | Pending |
 | AK2.1 | Inventory existing native tool contracts; define local server identity/transport and allowed read-only capabilities | Pending AK1 |
 | AK2.2 | MCP initialize/list/call against explicit owner-registered local fixture, schema validation and bounded result | Pending |
@@ -81,3 +81,7 @@ Baseline feb67f7465b59ee20a1c96fd98dd36a8af208ac8. Implemented exact selected-so
 ## AK1.4 API checkpoint
 
 Retrieval commit 733a5a83883e368db92a439c82dc13c36ee2d7c9. Added authenticated project knowledge API: source preview/approve/list/revoke, index preview/start and search preview/results. Source model pins are observed from the installed catalog; no pull or fallback. API availability opt-in via CodingAssistant:KnowledgeEnabled (default false); exact confirmations remain mandatory. No changes to global HTTP request limit, browser session policy or execution gates. Next UI and architect path. No build/tests or actual model requests here.
+
+## AK1.5 architect backend checkpoint
+
+API baseline 285d5a774fa6f9b63883c0ea77346edb9911d140. Added opt-in knowledge-assisted recommendation through the existing Solution Architect policy/parser, receipt-bound local invoker, current approved specification/revision and canonical planning proposal store. Preview binds exact project, objective, specification, topic, revision, selected index/query and installed architect digest. Retrieval happens before chat lease; excerpts are separate user data, no tools. Commit transaction reconstructs current source versions, index receipts, cited chunk text and both provider leases; metadata-only events link citations and context to saved proposal. Normal non-knowledge path unchanged; no simultaneous skill injection in this first explicit RAG path. This records context supplied, not proof the model correctly used it. UI and acceptance coverage next. No test execution or real model calls here.
