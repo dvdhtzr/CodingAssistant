@@ -132,7 +132,7 @@ public sealed class KnowledgeEndpointTests
             await context.SaveChangesAsync(cancellation);
         }
 
-        var spec = interview.ApprovedSpecification;
+        var spec = interview.ApprovedSpecification ?? throw new InvalidOperationException("Fixture specification not approved.");
         using var client = host.CreateAuthenticatedClient();
         var root = "/api/projects/" + project.Id;
         var knowledge = root + "/knowledge";
@@ -158,7 +158,7 @@ public sealed class KnowledgeEndpointTests
         var queryLease = result.GetProperty("queryLeaseId").GetString();
 
         var hostile = actual ? null : await RegisterAndIndexAsync(client, knowledge, embedding, "Hostile fixture", Injection, cancellation);
-        var architectSources = hostile is null ? selections : new[] { first, distractor, hostile };
+        KnowledgeSourceSelection[] architectSources = hostile is null ? selections : [first, distractor, hostile];
         var architecture = new
         {
             specificationVersion = spec.Version, specificationSha256 = spec.Sha256,

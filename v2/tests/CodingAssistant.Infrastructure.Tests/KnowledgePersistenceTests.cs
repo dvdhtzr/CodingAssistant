@@ -123,6 +123,22 @@ public sealed class KnowledgePersistenceTests(TestDatabase db) : IClassFixture<T
     }
 
     [Fact]
+    public async Task Recovery_interrupts_incomplete_index_without_replaying_or_publishing()
+    {
+        var draft = await SeedAsync();
+        var summary = await ApproveAsync(draft);
+        var request = await IndexRequestAsync(draft.ProjectId, summary);
+        _ = await Indexes.BeginAsync(request, Token);
+        await Indexes.RecoverAsync(Token);
+        var interrupted = await Sources.RequireCurrentAsync(draft.ProjectId, summary.SourceId, summary.Version,
+            summary.ApprovalSha256, Token);
+        Assert.Equal(KnowledgeIndexState.Interrupted, interrupted.IndexState);
+        Assert.Null(interrupted.IndexJson);
+        await Assert.ThrowsAsync<DomainException>(() => Indexes.BeginAsync(request, Token));
+        await Assert.ThrowsAsync<DomainException>(() => Indexes.PublishAsync(request, [], Token));
+    }
+
+    [Fact]
     public async Task Revoked_and_failed_claims_cannot_publish_or_replay()
     {
         var draft = await SeedAsync();

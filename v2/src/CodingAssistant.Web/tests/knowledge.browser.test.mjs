@@ -1,0 +1,127 @@
+// Built knowledge UI fixture: no actual provider or owner authorization.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+
+const root = fileURLToPath(new URL('../../CodingAssistant.Host/wwwroot/observatory/', import.meta.url));
+const project = 'a'.repeat(32), other = 'b'.repeat(32), hash = 'f'.repeat(64), digest = 'c'.repeat(64);
+const proposal = 'd'.repeat(64), model = 'nomic-embed-text:v1.5';
+const confirmation = prefix => prefix + ' ' + hash;
+
+test('knowledge workspace requires exact confirmations, renders citations as text, and isolates projects', { timeout: 60_000 }, async () => {
+  const server = createServer(async (req, res) => {
+    const path = new URL(req.url, 'http://127.0.0.1').pathname;
+    const asset = /^\/observatory\/assets\/([A-Za-z0-9_-]+\.(?:js|css))$/.exec(path);
+    const file = path === '/observatory' ? 'index.html' : asset ? join('assets', asset[1]) : null;
+    if (!file) { res.writeHead(404).end(); return; }
+    try {
+      res.writeHead(200, { 'Content-Type': file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : 'text/html',
+        'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'" }).end(await readFile(join(root, file)));
+    } catch { res.writeHead(404).end(); }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  let browser;
+  try {
+    browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    const writes = [], unexpected = [];
+    let source = null, decision = null;
+    const base = '/api/projects/' + project;
+    const knowledge = base + '/knowledge';
+    const specimen = 'SQLite WAL <img src=x onerror=alert(1)> literal text';
+    await page.route('**/api/**', async route => {
+      const req = route.request(), p = new URL(req.url()).pathname;
+      const json = value => route.fulfill({ json: value });
+      if (p === '/api/local-session') return json({ sessionToken: 'a'.repeat(64), lifetimeSeconds: 3600 });
+      assert.equal(req.headers().authorization, 'Bearer ' + 'a'.repeat(64));
+      if (p === '/api/projects') return json([{ id: project, title: 'Project A' }, { id: other, title: 'Project B' }]);
+      if (p === '/api/models') return json({ models: [model] });
+      if (p.endsWith('/interview')) return json({ specification: p.startsWith(base) ? { version: 1, sha256: hash, status: 'Approved' } : null });
+      if (p.endsWith('/architecture-decisions')) return json({ decisions: p.startsWith(base) && decision ? [decision] : [] });
+      if (p.endsWith('/knowledge/sources')) return json(p.startsWith(base) && source ? [source] : []);
+      if (p === knowledge + '/sources/preview') {
+        const body = req.postDataJSON(); assert.equal(body.text, specimen); assert.equal(body.model, model);
+        assert.equal(body.expectedVersion, 0);
+        return json({ preview: { confirmation: confirmation('APPROVE KNOWLEDGE'), sourceSha256: hash, approvalSha256: hash, version: 1, chunkCount: 1 }, modelDigest: digest });
+      }
+      if (p === knowledge + '/sources/approve') {
+        const body = req.postDataJSON(); assert.equal(body.confirmation, confirmation('APPROVE KNOWLEDGE')); assert.equal(body.modelDigest, digest);
+        writes.push('approve');
+        source = { sourceId: body.sourceId, title: body.title, version: 1, sourceSha256: hash, approvalSha256: hash, model,
+          modelDigest: digest, authorized: true, indexState: 'None', indexSha256: null };
+        return json(source);
+      }
+      if (p === knowledge + '/index/preview') return json({ confirmation: confirmation('INDEX KNOWLEDGE') });
+      if (p === knowledge + '/index') {
+        const body = req.postDataJSON(); assert.equal(body.sourceId, source.sourceId); assert.equal(body.confirmation, confirmation('INDEX KNOWLEDGE'));
+        writes.push('index'); source = { ...source, indexState: 'Published', indexSha256: hash };
+        return route.fulfill({ status: 204 });
+      }
+      if (p === knowledge + '/search/preview') return json({ confirmation: confirmation('SEARCH KNOWLEDGE'), model, modelDigest: digest, querySha256: hash });
+      if (p === knowledge + '/search') {
+        const body = req.postDataJSON(); assert.equal(body.confirmation, confirmation('SEARCH KNOWLEDGE'));
+        assert.equal(body.sources[0].sourceId, source.sourceId); writes.push('search');
+        return json({ querySha256: hash, model, modelDigest: digest, queryLeaseId: project,
+          citations: [{ ...source, offset: 0, textSha256: hash, text: specimen, similarity: .91 }] });
+      }
+      if (p === knowledge + '/architecture/preview') return json({ confirmation: confirmation('RECOMMEND WITH KNOWLEDGE'),
+        architectModel: 'qwen3.5:9b', architectModelDigest: digest, search: { model, modelDigest: digest, querySha256: hash } });
+      if (p === knowledge + '/architecture/recommend') {
+        const body = req.postDataJSON(); assert.equal(body.confirmation, confirmation('RECOMMEND WITH KNOWLEDGE'));
+        assert.equal(body.specificationSha256, hash); assert.equal(body.expectedRevision, 0); writes.push('recommend');
+        decision = { topic: body.topic, revision: 1, proposalSha256: proposal, status: 'Proposed',
+          rationale: 'Use SQLite WAL per K1.', recommendedOptionId: 'sqlite', options: [{ id: 'sqlite', label: 'SQLite', benefit: 'Recovery', tradeoff: 'Local file' }] };
+        return json(decision);
+      }
+      if (p === knowledge + '/architecture/usage/' + proposal) return json([{ kind: 'KnowledgeArchitectureCitation', referenceId: proposal,
+        sourceSha256: hash, model: 'qwen3.5:9b', payload: { citationId: 'K1', sourceId: source.sourceId, offset: 0 } }]);
+      unexpected.push([req.method(), p]);
+      return route.fulfill({ status: 404 });
+    });
+    await page.goto('http://127.0.0.1:' + server.address().port + '/observatory?workspace=knowledge#knowledge');
+    await page.getByRole('heading', { name: 'Agent Knowledge' }).waitFor();
+    await page.getByText('No approved sources.').waitFor();
+    await page.getByLabel('Title', { exact: true }).fill('Storage policy');
+    await page.getByLabel('Source text (plain text or Markdown)').fill(specimen);
+    await page.getByRole('button', { name: 'Preview source approval' }).click();
+    async function confirm(operation, phrase) {
+      const button = page.getByRole('button', { name: 'Confirm ' + operation, exact: true });
+      await button.waitFor();
+      assert.equal(await button.isDisabled(), true);
+      await page.getByLabel('Owner confirmation').fill('wrong');
+      assert.equal(await button.isDisabled(), true);
+      await page.getByLabel('Owner confirmation').fill(phrase);
+      await button.click();
+    }
+    assert.deepEqual(writes, []);
+    await confirm('sources/approve', confirmation('APPROVE KNOWLEDGE'));
+    await page.getByText('Storage policy · v1', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Preview indexing' }).click();
+    await confirm('index', confirmation('INDEX KNOWLEDGE'));
+    await page.getByText('Published · ' + model, { exact: true }).waitFor();
+    await page.getByRole('checkbox', { name: 'Storage policy · v1' }).check();
+    await page.getByLabel('Knowledge query').fill('SQLite WAL');
+    await page.getByRole('button', { name: 'Preview search' }).click();
+    await confirm('search', confirmation('SEARCH KNOWLEDGE'));
+    await page.getByRole('heading', { name: 'Retrieved citations' }).waitFor();
+    assert.equal(await page.locator('pre').filter({ hasText: specimen }).count(), 1);
+    assert.equal(await page.locator('img[src=x]').count(), 0);
+    await page.getByRole('button', { name: 'Preview architect recommendation' }).click();
+    await confirm('architecture/recommend', confirmation('RECOMMEND WITH KNOWLEDGE'));
+    await page.getByText('Use SQLite WAL per K1.').waitFor();
+    await page.getByText('KnowledgeArchitectureCitation', { exact: true }).waitFor();
+    await page.getByRole('combobox', { name: 'Project', exact: true }).selectOption(other);
+    await page.getByText('No approved sources.').waitFor();
+    assert.equal(await page.getByText('Storage policy · v1', { exact: true }).count(), 0);
+    assert.equal(await page.getByText('Use SQLite WAL per K1.').count(), 0);
+    assert.deepEqual(writes, ['approve', 'index', 'search', 'recommend']);
+    assert.deepEqual(unexpected, []);
+  } finally {
+    if (browser) await browser.close();
+    await new Promise(resolve => server.close(resolve));
+  }
+});
