@@ -78,10 +78,11 @@ public static class CausalReviewerBenchmark
     }
 
     public static CausalBenchmarkPrompt Prepare(CausalBenchmarkCase test, InvestigationEvidenceContext context,
-        BehavioralAssertionProjection assertions, CausalReviewIdentity reviewer)
+        BehavioralAssertionProjection assertions, CausalReviewIdentity reviewer, bool compact = false)
     {
         var assignment = Assignment(test, context, assertions, reviewer);
-        var prompt = IndependentCausalAdjudication.BuildPrompt(assignment);
+        var prompt = compact ? CompactCausalAdjudicationPrompt.Build(assignment) :
+            IndependentCausalAdjudication.BuildPrompt(assignment);
         // Only Prompt is the wire payload; this metadata and the private
         // case digest are host-side. Byte count is not token capacity.
         return new(test.Digest(), assignment.Digest(), prompt,
@@ -90,14 +91,16 @@ public static class CausalReviewerBenchmark
     }
 
     public static CausalBenchmarkScore Score(CausalBenchmarkCase test, InvestigationEvidenceContext context,
-        BehavioralAssertionProjection assertions, CausalReviewIdentity reviewer, string rawResponse)
+        BehavioralAssertionProjection assertions, CausalReviewIdentity reviewer, string rawResponse, bool compact = false)
     {
-        var prompt = Prepare(test, context, assertions, reviewer);
+        var prompt = Prepare(test, context, assertions, reviewer, compact);
         CausalAdjudicationResult? result = null;
         try
         {
-            result = IndependentCausalAdjudication.Review(context, assertions, test.CriterionId,
-                test.RawReview, test.Author, reviewer, rawResponse);
+            result = compact ? IndependentCausalAdjudication.ReviewCompact(context, assertions, test.CriterionId,
+                test.RawReview, test.Author, reviewer, rawResponse) :
+                IndependentCausalAdjudication.Review(context, assertions, test.CriterionId,
+                    test.RawReview, test.Author, reviewer, rawResponse);
         }
         catch (DomainException ex) when (ex.Error == ErrorCode.ModelOutputRejected)
         {
