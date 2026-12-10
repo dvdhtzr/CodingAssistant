@@ -419,8 +419,8 @@ public sealed partial class VerificationScopeTests
         var ownerHash = D12OwnerLedgerSnapshot();
         var directory = D12SuccessorDirectory() + "-host-bound-continuation";
         var phase = D11Required("CA_V8_D12C_LIVE_PHASE");
-        Assert.Contains(phase, new[] { "Qualify", "Investigate" });
-        Assert.False(Directory.Exists(directory));
+        Assert.Contains(phase, new[] { "Qualify", "Investigate", "Readback" });
+        Assert.Equal(phase == "Readback", Directory.Exists(directory));
 
         async Task Historical(CancellationToken cancellation)
         {
@@ -430,10 +430,13 @@ public sealed partial class VerificationScopeTests
             Assert.Equal(ownerHash, D12OwnerLedgerSnapshot());
             Assert.Equal(inputHash, CanonicalJson.Hash(await ReadD11NativePreparationAsync(cancellation)));
             Assert.Equal(binding.IsolatedDatabaseSha256, BoundedHash(isolated));
-            Assert.Equal(binding.ServerVersion, await catalog.ReadAsync(cancellation));
-            foreach (var pin in binding.Roles)
+            if (phase != "Readback")
             {
-                Assert.Equal(pin.Digest, await catalog.DigestAsync(pin.Model, cancellation));
+                Assert.Equal(binding.ServerVersion, await catalog.ReadAsync(cancellation));
+                foreach (var pin in binding.Roles)
+                {
+                    Assert.Equal(pin.Digest, await catalog.DigestAsync(pin.Model, cancellation));
+                }
             }
         }
 
@@ -503,6 +506,12 @@ public sealed partial class VerificationScopeTests
                 runtimeQualified = false,
                 productAccepted = false,
             });
+            return;
+        }
+
+        if (phase == "Readback")
+        {
+            await D12CReadbackAsync(live, context, calls, workspace, reportPath, directory, baseline, Historical, Inspect, token);
             return;
         }
 
@@ -642,6 +651,215 @@ public sealed partial class VerificationScopeTests
 
             new BoundedCommissionLedger(workspace).WriteOnce(Path.GetFileName(reportPath), terminal);
         }
+    }
+
+    private const string D12CAcceptedLiveCommit = "e6700a2fa4ed634539aa11a831f4f83b1715880c";
+
+    private static async Task D12CReadbackAsync(D12CLiveBinding current, InvestigationEvidenceContext context,
+        AgentCall[] calls, string workspace, string reportPath, string directory, InferenceLease[] baseline,
+        Func<CancellationToken, Task> historical, Func<IServiceProvider, CancellationToken, Task<InferenceLease[]>> inspect,
+        CancellationToken token)
+    {
+        Assert.Null(Environment.GetEnvironmentVariable("CA_V8_D12C_LIVE_AUTHORIZATION"));
+        var live = current with { Adapter = current.Adapter with { Recovery = current.Adapter.Recovery with { Commit = D12CAcceptedLiveCommit } } };
+        var binding = live.Adapter.Recovery;
+        var qualificationPath = Path.GetFullPath(D11Required("CA_V8_D12C_LIVE_VALIDATION"));
+        var actualPath = Path.GetFullPath(D11Required("CA_V8_D12C_ACTUAL_VALIDATION"));
+        var qualificationHash = BoundedHash(qualificationPath);
+        var qualification = await ReadValidationAsync(qualificationPath, token);
+        RequireD12InvestigationModelFreeValidation(qualification, D12CAcceptedLiveCommit,
+            "V8_D12_CONTINUATION_LIVE_QUALIFICATION_PASS", D12CAdapterStages);
+        var qualificationReportPath = Field(qualification, "privateReview");
+        var qualificationReportHash = BoundedHash(qualificationReportPath);
+        Assert.Equal(Field(qualification, "reportSha256"), qualificationReportHash);
+        var qualified = await ReadBoundedJsonAsync(qualificationReportPath, token);
+        Assert.Equal(live.Digest(), Field(qualification, "liveSha256"));
+        Assert.Equal(live.Digest(), Field(qualified, "liveSha256"));
+        Assert.Equal(live.Digest(), CanonicalJson.Hash(qualified.GetProperty("live")).Value);
+        Assert.Equal(live.Confirmation(), Field(qualified, "liveConfirmation"));
+        Assert.Equal("AwaitingExactLiveInvestigationAuthorization", Field(qualified, "stage"));
+        Assert.True(qualified.GetProperty("passed").GetBoolean());
+        Assert.False(qualified.GetProperty("actualInferenceRequested").GetBoolean());
+
+        var actualHash = BoundedHash(actualPath);
+        var actual = await ReadValidationAsync(actualPath, token);
+        Assert.Equal(D12CAcceptedLiveCommit, Field(actual, "commit"));
+        Assert.Equal("Passed", Field(actual, "status"));
+        Assert.Equal("V8_D12_CONTINUATION_INVESTIGATION_REVIEW_REQUIRED", Field(actual, "marker"));
+        Assert.Equal(live.Digest(), Field(actual, "liveSha256"));
+        Assert.Equal(D12CAdapterStages, actual.GetProperty("stages").EnumerateArray().Select(item => Field(item, "name")));
+        Assert.All(actual.GetProperty("stages").EnumerateArray(), item => Assert.Equal(0, item.GetProperty("exitCode").GetInt32()));
+        var actualReportPath = Field(actual, "privateReview");
+        var actualReportHash = BoundedHash(actualReportPath);
+        Assert.Equal(Field(actual, "reportSha256"), actualReportHash);
+        var terminalPath = Path.Combine(directory, "terminal.json");
+        Assert.Equal(actualReportHash, BoundedHash(terminalPath));
+        var terminal = await ReadBoundedJsonAsync(terminalPath, token);
+        Assert.Equal(D12CAcceptedLiveCommit, Field(terminal, "commit"));
+        Assert.Equal("AwaitingIndependentSemanticReview", Field(terminal, "stage"));
+        Assert.Equal(live.Digest(), Field(terminal, "liveSha256"));
+        Assert.Equal(live.Digest(), CanonicalJson.Hash(terminal.GetProperty("live")).Value);
+        Assert.True(terminal.GetProperty("passed").GetBoolean());
+        Assert.True(terminal.GetProperty("actualInferenceRequested").GetBoolean());
+        Assert.True(terminal.GetProperty("independentReviewRequired").GetBoolean());
+        Assert.Equal(calls.Length, terminal.GetProperty("acceptedRounds").GetInt32());
+        Assert.Equal(calls.Length, terminal.GetProperty("adjudicatedRounds").GetInt32());
+        foreach (var flag in new[] { "generatedSourceExecuted", "repairAuthorized", "executionEnabled", "runtimeQualified", "productAccepted" })
+        {
+            Assert.False(terminal.GetProperty(flag).GetBoolean());
+            Assert.False(qualified.GetProperty(flag).GetBoolean());
+        }
+
+        var paths = Directory.EnumerateFiles(directory).Order(StringComparer.Ordinal).ToArray();
+        Assert.Equal(4 + 3 * calls.Length, paths.Length);
+        Assert.Equal(paths, Directory.EnumerateFileSystemEntries(directory).Order(StringComparer.Ordinal).ToArray());
+        Assert.All(paths, path => PrivateDataDirectory.ValidateFile(path));
+        var hashes = paths.ToDictionary(path => path, BoundedHash, StringComparer.Ordinal);
+        var claim = await ReadBoundedJsonAsync(Path.Combine(directory, "live.claim"), token);
+        Assert.Equal(live.Digest(), Field(claim, "liveSha256"));
+        Assert.Equal(live.Digest(), CanonicalJson.Hash(claim.GetProperty("live")).Value);
+        Assert.Equal(qualificationHash, Field(claim, "qualificationHash"));
+        Assert.Equal(qualificationReportHash, Field(claim, "qualificationReportHash"));
+        Assert.Equal(Sha256Hex.Of(live.Confirmation()).Value, Field(claim, "confirmationSha256"));
+        var adapterClaim = await ReadBoundedJsonAsync(Path.Combine(directory, "adapter.claim"), token);
+        Assert.Equal(live.Adapter.Digest(), Field(adapterClaim, "adapterSha256"));
+        Assert.Equal(live.Adapter.Digest(), CanonicalJson.Hash(adapterClaim.GetProperty("adapter")).Value);
+        Assert.Equal(Sha256Hex.Of(live.Adapter.Confirmation()).Value, Field(adapterClaim, "confirmationSha256"));
+        Assert.Equal(binding.Unresolved, await new D12CJournal(binding, new BoundedCommissionLedger(directory)).UnresolvedAsync(token));
+        Assert.Equal(binding.PromptManifestSha256, CanonicalJson.Hash(D12CPromptManifest(calls)).Value);
+
+        var database = Path.Combine(Path.GetDirectoryName(actualReportPath)!, "continuation-private-host", "codingassistant-v2.db");
+        PrivateDataDirectory.ValidateFile(database);
+        Assert.False(File.Exists(database + "-wal") || File.Exists(database + "-shm"));
+        var databaseHash = BoundedHash(database);
+        var copy = Path.Combine(workspace, "actual-continuation-readback");
+        PrivateDataDirectory.Ensure(copy);
+        var copyDatabase = Path.Combine(copy, "codingassistant-v2.db");
+        File.Copy(database, copyDatabase);
+        Assert.Equal(databaseHash, BoundedHash(copyDatabase));
+        InferenceLease[] final;
+        using (var host = TestHost.Open(copy, retainDataDirectory: true, qualificationServices: services =>
+        {
+            services.AddSingleton<IChatClientFactory>(_ => new QualificationNoInferenceFactory());
+        }))
+        {
+            final = await inspect(host.Services, token);
+        }
+
+        var oldIds = baseline.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
+        Assert.Equal(binding.BaselineLeaseSha256, CanonicalJson.Hash(final.Where(item => oldIds.Contains(item.Id)).ToArray()).Value);
+        var newLeases = final.Where(item => !oldIds.Contains(item.Id)).ToArray();
+        Assert.Equal(calls.Length, newLeases.Length);
+        Assert.DoesNotContain(final, item => item.State == InferenceLeaseState.Active);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var packet = new List<object>();
+        var protocolAccepted = 0;
+        foreach (var slot in binding.Unresolved)
+        {
+            var call = calls.Single(item => item.ReferenceId == slot.ReferenceId);
+            var name = "round-" + Sha256Hex.Of(slot.ReferenceId).Value;
+            var receiptPath = Path.Combine(directory, name + ".accepted.json");
+            var receipt = await ReadBoundedJsonAsync(receiptPath, token);
+            var receiptHash = hashes[receiptPath];
+            Assert.Equal(live.Adapter.Digest(), Field(receipt, "adapterSha256"));
+            Assert.Equal(binding.Digest(), Field(receipt, "bindingSha256"));
+            Assert.Equal(slot, receipt.GetProperty("slot").Deserialize<HostBoundInvestigationSlot>(CandidatePreparationJson));
+            Assert.Equal(D12CPromptDigest(call), Field(receipt, "promptSha256"));
+            var reply = new AcceptedAgentReply(Field(receipt, "text"), Field(receipt, "leaseId"),
+                Field(receipt, "modelDigest"), Field(receipt, "responseSha256"));
+            Assert.True(seen.Add(reply.LeaseId));
+            RequireD12PersistentReceipt(Assert.Single(newLeases, lease => lease.Id == reply.LeaseId), call, reply);
+            HostBoundInvestigationResponse? parsed = null;
+            try
+            {
+                parsed = HostBoundInvestigation.Parse(context, slot, receiptHash, reply.Text);
+            }
+            catch (DomainException)
+            {
+                // Recompute protocol failure independently; never infer semantic acceptance.
+            }
+
+            var adjudication = await ReadBoundedJsonAsync(Path.Combine(directory, name + ".adjudication.json"), token);
+            Assert.Equal(binding.Digest(), Field(adjudication, "bindingSha256"));
+            var round = adjudication.GetProperty("round").Deserialize<D12CRound>(CandidatePreparationJson)!;
+            Assert.Equal(slot, round.Slot);
+            Assert.Equal(receiptHash, round.ReceiptSha256);
+            Assert.Equal(reply.LeaseId, round.LeaseId);
+            Assert.True(round.TransportAccepted);
+            Assert.Equal(parsed is not null, round.ProtocolAccepted);
+            Assert.Equal(parsed?.Digest(), round.Response?.Digest());
+            Assert.Null(round.IndependentReview);
+            Assert.False(round.Resolved);
+            if (parsed is not null)
+            {
+                protocolAccepted++;
+            }
+
+            packet.Add(new
+            {
+                slot,
+                call.Role,
+                call.Purpose,
+                call.Model,
+                promptSha256 = D12CPromptDigest(call),
+                assignment = call.Messages[0],
+                reply.LeaseId,
+                reply.ResponseSha256,
+                receiptSha256 = receiptHash,
+                rawResponse = reply.Text,
+                protocolAccepted = parsed is not null,
+                response = parsed,
+                responseDigest = parsed?.Digest(),
+                independentReviewRequired = true,
+            });
+        }
+
+        Assert.Equal(newLeases.Length, seen.Count);
+        Assert.Equal(terminal.GetProperty("protocolAcceptedRounds").GetInt32(), protocolAccepted);
+        await historical(token);
+        Assert.Equal(qualificationHash, BoundedHash(qualificationPath));
+        Assert.Equal(qualificationReportHash, BoundedHash(qualificationReportPath));
+        Assert.Equal(actualHash, BoundedHash(actualPath));
+        Assert.Equal(actualReportHash, BoundedHash(actualReportPath));
+        Assert.Equal(databaseHash, BoundedHash(database));
+        Assert.Equal(paths, Directory.EnumerateFiles(directory).Order(StringComparer.Ordinal).ToArray());
+        Assert.All(paths, path => Assert.Equal(hashes[path], BoundedHash(path)));
+        var review = new BoundedCommissionLedger(workspace);
+        var packetPath = Path.Combine(workspace, "independent-semantic-review-packet.json");
+        review.WriteOnce(Path.GetFileName(packetPath), new
+        {
+            liveSha256 = live.Digest(),
+            contextSha256 = context.Digest(),
+            context,
+            rounds = packet,
+            actualReportSha256 = actualReportHash,
+            actualDatabaseSha256 = databaseHash,
+            acceptedRounds = packet.Count,
+            protocolAcceptedRounds = protocolAccepted,
+            independentReviewRequired = true,
+        });
+        review.WriteOnce(Path.GetFileName(reportPath), new
+        {
+            commit = current.Adapter.Recovery.Commit,
+            stage = "AwaitingIndependentSemanticAdjudication",
+            passed = true,
+            liveSha256 = live.Digest(),
+            actualValidationSha256 = actualHash,
+            actualReportSha256 = actualReportHash,
+            actualDatabaseSha256 = databaseHash,
+            contextSha256 = context.Digest(),
+            reviewPacket = packetPath,
+            reviewPacketSha256 = BoundedHash(packetPath),
+            acceptedRounds = packet.Count,
+            protocolAcceptedRounds = protocolAccepted,
+            resolvedRounds = 0,
+            actualInferenceRequested = false,
+            generatedSourceExecuted = false,
+            repairAuthorized = false,
+            executionEnabled = false,
+            runtimeQualified = false,
+            productAccepted = false,
+        });
     }
 
     private static HostBoundInvestigationSlot D12CSlot(string id, bool criterion = false) =>
