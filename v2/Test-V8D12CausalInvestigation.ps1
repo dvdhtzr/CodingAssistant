@@ -1,11 +1,12 @@
-# D12.3 owner-local, model-free cohort orchestration (local inventory GET only).
+# D12.3 owner-local, model-free actual investigation entry preview (local inventory GET only).
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][ValidatePattern('^[a-f0-9]{40}$')][string]$ExpectedCommit,
     [string]$AcceptedReadback,
     [string]$AcceptedPreparation,
     [string]$AcceptedDispatch,
-    [string]$AcceptedCohortPreflight
+    [string]$AcceptedCohortPreflight,
+    [string]$AcceptedOrchestration
 )
 $ErrorActionPreference = 'Stop'
 $v2 = $PSScriptRoot
@@ -54,7 +55,9 @@ $allowed = @(
     'v2/tests/CodingAssistant.Host.Tests/D12CausalOwnerPreparationTests.cs',
     'v2/tests/CodingAssistant.Host.Tests/D12CausalDispatchTests.cs',
     'v2/tests/CodingAssistant.Host.Tests/D12CausalCohortPreflightTests.cs',
-    'v2/tests/CodingAssistant.Host.Tests/D12CausalCohortOrchestrationTests.cs'
+    'v2/tests/CodingAssistant.Host.Tests/D12CausalCohortOrchestrationTests.cs',
+    'v2/tests/CodingAssistant.Host.Tests/D12CausalOwnerEntryTests.cs',
+    'v2/Invoke-V8D12CausalCohort.ps1'
 )
 $changed = @(Git @('diff','--name-only',$baseline,$ExpectedCommit))
 if (@($changed | Where-Object { $_ -cnotin $allowed }).Count -or
@@ -169,13 +172,30 @@ if ($priorCohortReport.bindingSha256 -cne $priorCohort.cohortBindingSha256 -or
     $priorCohortReport.binding.preparationSha256 -cne $dispatch.preparationSha256 -or
     $priorCohortReport.binding.promptManifestSha256 -cne $dispatch.promptManifestSha256) { throw 'Accepted cohort evidence mismatch' }
 $inputs += @($AcceptedCohortPreflight,$priorCohort.privateCohortPreflight)
+if (!$AcceptedOrchestration) {
+    $orchestrationMatches = @(Get-ChildItem -LiteralPath (Join-Path $env:LOCALAPPDATA 'CodingAssistant-V8-D12CausalInvestigation') -Filter 'd12-3-cohort-orchestration-validation.json' -Recurse -File |
+        Where-Object {
+            $candidate = ReadJson $_.FullName
+            $candidate.commit -ceq 'fa66b7d407ed989551e1652861c23614201b00c2' -and $candidate.status -ceq 'Passed' -and
+                $candidate.marker -ceq 'V8_D12_CAUSAL_COHORT_ORCHESTRATION_PASS'
+        })
+    if ($orchestrationMatches.Count -ne 1) { throw 'Expected one accepted orchestration; supply -AcceptedOrchestration if ambiguous' }
+    $AcceptedOrchestration = $orchestrationMatches[0].FullName
+}
+$orchestration = ReadJson $AcceptedOrchestration
+if ($orchestration.commit -cne 'fa66b7d407ed989551e1652861c23614201b00c2' -or
+    $orchestration.status -cne 'Passed' -or $orchestration.marker -cne 'V8_D12_CAUSAL_COHORT_ORCHESTRATION_PASS' -or
+    (Hash $orchestration.privateCohortPreflight) -cne $orchestration.cohortPreflightSha256 -or
+    (Hash $orchestration.privatePreparation) -cne $dispatch.preparationSha256 -or
+    (Hash $orchestration.privatePromptManifest) -cne $dispatch.promptManifestSha256) { throw 'Invalid accepted orchestration' }
+$inputs += @($AcceptedOrchestration,$orchestration.privateCohortPreflight,$orchestration.privatePreparation,$orchestration.privatePromptManifest)
 $before = @{}
 foreach ($path in $inputs) { $before[$path] = Hash $path }
 $out = Join-Path (Join-Path $env:LOCALAPPDATA 'CodingAssistant-V8-D12CausalInvestigation') ($ExpectedCommit.Substring(0,12)+'-'+[Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $out | Out-Null
 $state = [ordered]@{commit=$ExpectedCommit; branch=$branch; repository=$root; status='Running'; marker=$null; error=$null; stages=@(); retainedHashes=$before; actualInferenceRequested=$false; generatedSourceExecuted=$false; repairAuthorized=$false; executionEnabled=$false; runtimeQualified=$false; productAccepted=$false}
 function SaveState {
-    $state | ConvertTo-Json -Depth 15 | Set-Content -LiteralPath (Join-Path $out 'd12-3-cohort-orchestration-validation.json') -Encoding UTF8
+    $state | ConvertTo-Json -Depth 15 | Set-Content -LiteralPath (Join-Path $out 'd12-3-owner-entry-validation.json') -Encoding UTF8
 }
 function RunStage([string]$Name,[string[]]$Arguments) {
     $stdout = Join-Path $out ($Name+'.stdout.txt')
@@ -334,6 +354,38 @@ try {
     if (($cohortReport.binding.slots | ConvertTo-Json -Depth 10 -Compress) -cne ($priorCohortReport.binding.slots | ConvertTo-Json -Depth 10 -Compress)) {
         throw 'Accepted cohort slots changed'
     }
+    $entry = Join-Path (Join-Path $out 'private-review') 'causal-owner-entry.json'
+    $entryValues = @{
+        CA_V8_D12_3_ENTRY_OUTPUT = $entry
+        CA_V8_D12_3_ENTRY_MODE = 'Preview'
+        CA_V8_D12_3_ENTRY_COMMIT = $ExpectedCommit
+        CA_V8_D12_3_ENTRY_ORCHESTRATION = $AcceptedOrchestration
+    }
+    try {
+        foreach ($key in $entryValues.Keys) { [Environment]::SetEnvironmentVariable($key,$entryValues[$key],'Process') }
+        RunStage 'causal-owner-entry' @('test','--project','tests/CodingAssistant.Host.Tests','--no-build','--filter','D12_3_owner_causal_entry','--output','Detailed','--no-progress','--no-ansi')
+    } finally {
+        foreach ($key in $entryValues.Keys) { [Environment]::SetEnvironmentVariable($key,$null,'Process') }
+    }
+    if (!(Select-String -LiteralPath (Join-Path $out 'causal-owner-entry.stdout.txt') -Pattern '^\s*passed .*\.D12_3_owner_causal_entry(?:\s*\(|\()' -Quiet) -or
+        !(Test-Path -LiteralPath $entry -PathType Leaf)) { throw 'Missing exact owner entry preview' }
+    $entryReport = ReadJson $entry
+    if ($entryReport.stage -cne 'AwaitingExactActualCausalAuthorization' -or
+        $entryReport.entry.cohort.commit -cne $ExpectedCommit -or
+        $entryReport.entry.orchestrationValidationSha256 -cne $before[$AcceptedOrchestration] -or
+        $entryReport.entry.orchestrationReportSha256 -cne $orchestration.cohortPreflightSha256 -or
+        $entryReport.entry.cohort.historicalLiveSha256 -cne $validation.liveSha256 -or
+        $entryReport.entrySha256 -cnotmatch '^[a-f0-9]{64}$' -or
+        $entryReport.confirmation -cne ('AUTHORIZE D12.3 ACTUAL CAUSAL INVESTIGATION ONLY '+$entryReport.entrySha256) -or
+        $entryReport.maximumRounds -ne 21 -or (Test-Path -LiteralPath $fixedDirectory)) { throw 'Owner entry preview mismatch' }
+    foreach ($flag in @('authorizationConsumed','actualInferenceRequested','generatedSourceExecuted','repairAuthorized','executionEnabled','runtimeQualified','productAccepted')) {
+        if ($entryReport.$flag -ne $false) { throw "Unexpected owner entry flag: $flag" }
+    }
+    $state['privateOwnerEntry'] = $entry
+    $state['ownerEntrySha256'] = Hash $entry
+    $state['entryBindingSha256'] = $entryReport.entrySha256
+    $state['acceptedOrchestration'] = $AcceptedOrchestration
+    $state['acceptedOrchestrationSha256'] = $before[$AcceptedOrchestration]
     $state['acceptedCohortPreflightSha256'] = $before[$AcceptedCohortPreflight]
     $state['privateCohortPreflight'] = $cohort
     $state['cohortPreflightSha256'] = Hash $cohort
@@ -352,13 +404,15 @@ try {
     }
     Guard
     $state.status = 'Passed'
-    $state.marker = 'V8_D12_CAUSAL_COHORT_ORCHESTRATION_PASS'
+    $state.marker = 'V8_D12_CAUSAL_OWNER_ENTRY_PASS'
     SaveState
     Write-Host $state.marker -ForegroundColor Green
+    Write-Host "Owner authorization preview: $entry"
+    Write-Host "Confirmation (not consumed): $($entryReport.confirmation)"
 } catch {
     $state.status = 'Failed'
     $state.error = $_.Exception.Message
-    $state.marker = 'V8_D12_CAUSAL_COHORT_ORCHESTRATION_FAIL'
+    $state.marker = 'V8_D12_CAUSAL_OWNER_ENTRY_FAIL'
     SaveState
     Write-Host $state.marker -ForegroundColor Red
     throw
