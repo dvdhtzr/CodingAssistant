@@ -43,6 +43,7 @@ public static class InfrastructureServices
         services.AddSingleton<IRoleModelStore, EfRoleModelStore>();
         services.AddSingleton<IKnowledgeSourceStore, EfKnowledgeSourceStore>();
         services.AddSingleton<IKnowledgeIndexStore, EfKnowledgeIndexStore>();
+        services.AddSingleton<IKnowledgeRetrievalStore, EfKnowledgeRetrievalStore>();
         services.AddSingleton<IInferenceLeaseStore, EfInferenceLeaseStore>();
         services.AddSingleton<IModelCatalog>(new OllamaModelCatalog());
         services.AddSingleton<IInterviewStore, EfInterviewStore>();

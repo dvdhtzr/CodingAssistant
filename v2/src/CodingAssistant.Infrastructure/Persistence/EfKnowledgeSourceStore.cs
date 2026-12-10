@@ -79,7 +79,7 @@ internal sealed class EfKnowledgeSourceStore(IDbContextFactory<AppDbContext> con
             .Where(s => s.ProjectId == projectId && s.SupersededUtc == null)
             .OrderBy(s => s.SourceId)
             .Select(s => new KnowledgeSourceSummary(s.SourceId, s.Version, s.Title, s.SourceSha256,
-                s.ApprovalSha256, s.Model, s.ModelDigest, s.ApprovedUtc, s.RevokedUtc == null))
+                s.ApprovalSha256, s.Model, s.ModelDigest, s.ApprovedUtc, s.RevokedUtc == null, s.IndexState.ToString(), s.IndexSha256))
             .ToListAsync(cancellation);
     }
 
@@ -125,7 +125,7 @@ internal sealed class EfKnowledgeSourceStore(IDbContextFactory<AppDbContext> con
 
     private static KnowledgeSourceSummary Summary(KnowledgeSourceVersion s) =>
         new(s.SourceId, s.Version, s.Title, s.SourceSha256, s.ApprovalSha256, s.Model, s.ModelDigest,
-            s.ApprovedUtc, s.IsAuthorized);
+            s.ApprovedUtc, s.IsAuthorized, s.IndexState.ToString(), s.IndexSha256);
 
     internal static async Task SaveAsync(AppDbContext context, CancellationToken cancellation)
     {

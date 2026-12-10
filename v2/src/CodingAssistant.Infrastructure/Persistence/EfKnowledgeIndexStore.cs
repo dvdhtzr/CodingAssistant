@@ -40,15 +40,24 @@ internal sealed class EfKnowledgeIndexStore(IDbContextFactory<AppDbContext> cont
         source.RequireIndexing(request.RequestId);
         // Validate shape and hashes before querying leases.
         _ = KnowledgeIndexProtocol.Validate(source, entries);
+        await RequireReceiptsAsync(context, source, entries, cancellation);
+        source.PublishIndex(request.RequestId, entries, clock.GetUtcNow());
+        await EfKnowledgeSourceStore.SaveAsync(context, cancellation);
+        await transaction.CommitAsync(cancellation);
+    }
+
+    internal static async Task RequireReceiptsAsync(AppDbContext context, KnowledgeSourceVersion source,
+        IReadOnlyList<KnowledgeIndexEntry> entries, CancellationToken cancellation)
+    {
         foreach (var entry in entries)
         {
             if (!await context.InferenceLeases.AnyAsync(lease =>
-                lease.Id == entry.LeaseId && lease.ProjectId == request.ProjectId &&
+                lease.Id == entry.LeaseId && lease.ProjectId == source.ProjectId &&
                 lease.Role == AgentRole.SolutionArchitect && lease.ReferenceId == "knowledge:" + entry.RequestId &&
                 lease.SourceSha256 == entry.TextSha256 && lease.Model == source.Model &&
                 lease.State == InferenceLeaseState.ResponseAccepted && lease.ModelDigest == source.ModelDigest &&
                 lease.ResponseSha256 == entry.VectorSha256 &&
-                context.ActivityEvents.Any(e => e.ProjectId == request.ProjectId && e.ReferenceType == "OllamaRequest" &&
+                context.ActivityEvents.Any(e => e.ProjectId == source.ProjectId && e.ReferenceType == "OllamaRequest" &&
                     e.ReferenceId == lease.Id && e.Kind == "OllamaResponseAccepted" &&
                     e.Actor == ActivityActor.SolutionArchitect && e.Origin == ActivityOrigin.HostObservation &&
                     e.SourceSha256 == entry.TextSha256 && e.Model == source.Model), cancellation))
@@ -56,10 +65,6 @@ internal sealed class EfKnowledgeIndexStore(IDbContextFactory<AppDbContext> cont
                 throw new DomainException(ErrorCode.SourceChanged);
             }
         }
-
-        source.PublishIndex(request.RequestId, entries, clock.GetUtcNow());
-        await EfKnowledgeSourceStore.SaveAsync(context, cancellation);
-        await transaction.CommitAsync(cancellation);
     }
 
     public async Task StopAsync(KnowledgeIndexRequest request, CancellationToken cancellation)
