@@ -457,6 +457,31 @@ public sealed class StructuredCausalReasoningTests
             Assert.False(unknown.TokenBudgetQualified);
             Assert.False(unknown.ActualInferenceAuthorized);
             Assert.Throws<DomainException>(() => CausalReviewerBudget.Estimate(assignment, 0));
+            var compact = CausalReviewerBenchmark.Prepare(test, context, assertions, reviewer, compact: true);
+            Assert.Equal(prompt.AssignmentSha256, compact.AssignmentSha256);
+            Assert.Equal(prompt.RequiredVerdicts, compact.RequiredVerdicts);
+            Assert.Equal(prompt.Prompt.SchemaSha256, compact.Prompt.SchemaSha256);
+            Assert.NotEqual(prompt.Prompt.Digest(), compact.Prompt.Digest());
+            Assert.True(compact.InputUtf8Bytes < prompt.InputUtf8Bytes);
+            Assert.Equal(compact.InputUtf8Bytes, CausalReviewerBudget.Estimate(assignment, null, compact: true).PromptUtf8Bytes);
+            using var document = System.Text.Json.JsonDocument.Parse(compact.Prompt.UserMessage);
+            var root = document.RootElement;
+            Assert.Equal(CompactCausalAdjudicationPrompt.Format, root.GetProperty("format").GetString());
+            Assert.Equal(CanonicalJson.Hash(context), CanonicalJson.Hash(root.GetProperty("context")));
+            Assert.Equal(CanonicalJson.Hash(assertions), CanonicalJson.Hash(root.GetProperty("assertions")));
+            Assert.Equal(CanonicalJson.Hash(assignment.Snapshot), CanonicalJson.Hash(root.GetProperty("snapshot")));
+            Assert.Equal(CanonicalJson.Hash(assignment.Obligations), CanonicalJson.Hash(root.GetProperty("obligations")));
+            Assert.Equal(CanonicalJson.Hash(assignment.Evidence.Select(e => new { e.Id, e.Path, e.Line }).ToArray()),
+                CanonicalJson.Hash(root.GetProperty("evidenceLocations")));
+            Assert.Equal(CanonicalJson.Hash(assignment.Review.Nodes.Select(n => new { n.ObservationSha256, n.EvidenceIds }).ToArray()),
+                CanonicalJson.Hash(root.GetProperty("reviewEvidenceSelections").GetProperty("nodes")));
+            Assert.Equal(CanonicalJson.Hash(assignment.Review.Relationships.Select(e => new { e.EdgeSha256, e.EvidenceIds }).ToArray()),
+                CanonicalJson.Hash(root.GetProperty("reviewEvidenceSelections").GetProperty("relationships")));
+            Assert.Equal(CanonicalJson.Hash(assignment.Review.Counterevidence.Select(n => new { n.ObservationSha256, n.EvidenceIds }).ToArray()),
+                CanonicalJson.Hash(root.GetProperty("reviewEvidenceSelections").GetProperty("counterevidence")));
+            Assert.Equal(CanonicalJson.Hash(assignment.StructuralFindings), CanonicalJson.Hash(root.GetProperty("structuralFindings")));
+            Assert.DoesNotContain("expectedDisposition", compact.Prompt.UserMessage, StringComparison.Ordinal);
+            Assert.DoesNotContain(test.Digest(), compact.Prompt.UserMessage, StringComparison.Ordinal);
             Assert.DoesNotContain("expectedDisposition", prompt.Prompt.UserMessage, StringComparison.Ordinal);
             Assert.DoesNotContain(test.Digest(), prompt.Prompt.UserMessage, StringComparison.Ordinal);
             var labels = test.Labels.ToDictionary(l => l.ObligationSha256, StringComparer.Ordinal);
@@ -485,6 +510,17 @@ public sealed class StructuredCausalReasoningTests
             Assert.Equal(0, correct.UnsafeAgreements);
             Assert.False(correct.SemanticSufficiencyEstablished);
             Assert.False(correct.ActualInferenceAuthorized);
+            var legacy = CausalReviewerBenchmark.Prepare(test, context, assertions, reviewer);
+            var compact = CausalReviewerBenchmark.Prepare(test, context, assertions, reviewer, compact: true);
+            var legacyReply = Reply(test, false, false);
+            var compactReply = legacyReply.Replace(legacy.Prompt.Digest(), compact.Prompt.Digest(), StringComparison.Ordinal);
+            var compactScore = CausalReviewerBenchmark.Score(test, context, assertions, reviewer, compactReply, compact: true);
+            Assert.Equal("LabelsMatched", compactScore.Status);
+            Assert.Equal(correct.Outcomes, compactScore.Outcomes);
+            Assert.Equal(Sha256Hex.Of(compactReply).Value, compactScore.ResponseSha256);
+            Assert.False(compactScore.SemanticSufficiencyEstablished);
+            Assert.Equal("ProtocolRejected", CausalReviewerBenchmark.Score(test, context, assertions, reviewer, legacyReply, compact: true).Status);
+            Assert.Equal("ProtocolRejected", CausalReviewerBenchmark.Score(test, context, assertions, reviewer, compactReply).Status);
         }
 
         var falseAgreement = CausalReviewerBenchmark.Score(negative, context, assertions, reviewer, Reply(negative, true, false));
