@@ -174,7 +174,12 @@ public sealed partial class VerificationScopeTests
         D12InvestigationBinding predecessor, RuntimeFailureInvestigation investigation, InvestigationEvidenceContext context,
         string ledgerHash, string databaseHash, JsonElement classified, CancellationToken token)
     {
-        Assert.Null(Environment.GetEnvironmentVariable("CA_V8_D12_2B_SUCCESSOR_AUTHORIZATION"));
+        var adapter = Environment.GetEnvironmentVariable("CA_V8_D12_2B_ADAPTER") == "1";
+        if (!adapter)
+        {
+            Assert.Null(Environment.GetEnvironmentVariable("CA_V8_D12_2B_SUCCESSOR_AUTHORIZATION"));
+        }
+
         Assert.False(Directory.Exists(D12SuccessorDirectory()));
         var acceptedPath = Path.GetFullPath(D11Required("CA_V8_D12_2B_ACCEPTED_READBACK"));
         var acceptedHash = BoundedHash(acceptedPath);
@@ -234,6 +239,12 @@ public sealed partial class VerificationScopeTests
         Assert.Equal(ledgerHash, D12EscalatedLedgerSnapshot());
         Assert.Equal(databaseHash, BoundedHash(new SqliteDatabase(D11LiveLedgerPath() + "-host").FilePath));
         Assert.False(Directory.Exists(D12SuccessorDirectory()));
+        if (adapter)
+        {
+            await D12AdapterAsync(binding, context, work, workspace, reportPath, acceptedPath, acceptedReportPath, token);
+            return;
+        }
+
         new BoundedCommissionLedger(workspace).WriteOnce(Path.GetFileName(reportPath), new
         {
             commit,
