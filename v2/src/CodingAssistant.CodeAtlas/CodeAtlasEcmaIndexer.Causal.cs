@@ -147,6 +147,15 @@ public static partial class CodeAtlasEcmaIndexer
                         tokens[close + 7].Text == ";")
                     {
                         Emit("DispatchBranchSyntax", predicate, tokens[close + 2].Text);
+                        for (var j = i + 2; j + 4 < close; j++)
+                        {
+                            if (Word(tokens[j].Text) && tokens[j + 1].Text == "=" &&
+                                tokens[j + 2].Text == "=" && tokens[j + 3].Text == "=" &&
+                                tokens[j + 4].Literal is { } action)
+                            {
+                                Emit("DispatchLiteralCandidate", action, tokens[close + 2].Text);
+                            }
+                        }
                     }
                 }
             }
@@ -175,10 +184,11 @@ public static partial class CodeAtlasEcmaIndexer
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
         var tags = Regex.Matches(source, @"<([A-Za-z][A-Za-z0-9:-]*)\b(?:[^<>""']|""[^""]*""|'[^']*')*>",
             RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+        var line = 1;
+        var prior = 0;
         foreach (Match tag in tags)
         {
-            var line = 1;
-            for (var i = 0; i < tag.Index; i++)
+            for (var i = prior; i < tag.Index; i++)
             {
                 if (source[i] == '\n')
                 {
@@ -186,6 +196,7 @@ public static partial class CodeAtlasEcmaIndexer
                 }
             }
 
+            prior = tag.Index;
             var attrs = Regex.Matches(tag.Value, @"(?:\s)(id|aria-label)\s*=\s*(?:""([^""]*)""|'([^']*)')",
                 RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
             foreach (Match attr in attrs)
