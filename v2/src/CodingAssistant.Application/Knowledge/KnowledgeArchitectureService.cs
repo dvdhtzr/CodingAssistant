@@ -89,7 +89,7 @@ public sealed class KnowledgeArchitectureService(ProjectService projects, IPlann
         }).Value;
         var reply = await architect.RecommendAsync(new KnowledgeArchitectCall(
             new SolutionArchitectRequest(projectId, preview.ArchitectModel, request.Topic, project.Objective,
-                specification.Content, reference), preview.ArchitectModelDigest, contextSha256, search.Citations,
+                specification.Content, reference), preview.ArchitectModelDigest, contextSha256, request.Query, search.Citations,
             RequireCurrentAsync), cancellation);
 
         await RequireCurrentAsync(cancellation);

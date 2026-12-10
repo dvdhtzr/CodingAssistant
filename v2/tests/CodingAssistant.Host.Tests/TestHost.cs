@@ -120,10 +120,10 @@ public sealed class TestHost : WebApplicationFactory<Program>
     }
 
     /// <summary>Creates a project through the API.</summary>
-    public async Task<Project> SeedProjectAsync(string title = "Test project")
+    public async Task<Project> SeedProjectAsync(string title = "Test project", string objective = "Test objective")
     {
         var response = await CreateAuthenticatedClient().PostAsJsonAsync("/api/projects",
-            new { requestId = HexId.New(), title, objective = "Test objective" });
+            new { requestId = HexId.New(), title, objective });
         response.EnsureSuccessStatusCode();
         var id = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString();
         var contexts = Services.GetRequiredService<IDbContextFactory<AppDbContext>>();

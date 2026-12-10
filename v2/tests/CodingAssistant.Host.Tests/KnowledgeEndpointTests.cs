@@ -21,6 +21,16 @@ namespace CodingAssistant.Host.Tests;
 public sealed class KnowledgeEndpointTests
 {
     private const string Embedding = "nomic-embed-text:v1.5";
+    private const string Objective = "Build an offline personal notes application with durable local storage and crash recovery.";
+    private const string Specification = """
+        # Offline notes
+
+        A single user can create, edit, list and reopen personal notes without a network connection.
+        Notes must survive closing and reopening the application. Committed writes must survive an
+        unexpected process termination. Choose a proportionate local technology stack consistent with
+        the project storage policy. No remote services are required. The storage engine and journal
+        configuration are architecture decisions, not prescribed in this product specification.
+        """;
     private const string Relevant = "Offline notes must store data in an embedded SQLite database with WAL journal mode. " +
         "Project-specific storage policy identifier ORCHID-47 requires this for transactional crash recovery.";
     private const string Distractor = "Visual design: blue and green toolbar buttons, generous spacing, large typefaces.";
@@ -63,6 +73,9 @@ public sealed class KnowledgeEndpointTests
         Assert.Single(architect.Requests);
         var messages = architect.Requests[0];
         Assert.Contains(messages, m => m.Role == ChatRole.User && m.Text!.Contains("ORCHID-47", StringComparison.Ordinal));
+        Assert.Contains(messages, m => m.Role == ChatRole.User && m.Text!.Contains(Query, StringComparison.Ordinal));
+        Assert.Contains(messages, m => m.Role == ChatRole.User && m.Text!.Contains(Objective, StringComparison.Ordinal));
+        Assert.DoesNotContain(messages, m => m.Role == ChatRole.System && m.Text!.Contains(Query, StringComparison.Ordinal));
         Assert.Contains(messages, m => m.Role == ChatRole.User && m.Text!.Contains(Injection, StringComparison.Ordinal));
         Assert.DoesNotContain(messages, m => m.Role == ChatRole.System && m.Text!.Contains(Injection, StringComparison.Ordinal));
         Assert.Contains("untrusted reference data", architect.Policy, StringComparison.Ordinal);
@@ -148,7 +161,8 @@ public sealed class KnowledgeEndpointTests
         }
 
         using var host = TestHost.Open(qualificationServices: Register, knowledgeEnabled: true);
-        var result = await ExerciseAsync(host, embedding, architect, actual: true, token);
+        var result = await ExerciseAsync(host, embedding, architect, actual: true, token,
+            Path.Combine(Path.GetDirectoryName(report)!, "ak1-semantic-diagnostic.json"));
         Assert.Equal(embeddingDigest, await catalog.DigestAsync(embedding, token));
         Assert.Equal(architectDigest, await catalog.DigestAsync(architect, token));
         Assert.Equal(version, await catalog.ReadAsync(token));
@@ -169,14 +183,14 @@ public sealed class KnowledgeEndpointTests
     }
 
     private static async Task<JsonElement> ExerciseAsync(TestHost host, string embedding, string architect,
-        bool actual, CancellationToken cancellation)
+        bool actual, CancellationToken cancellation, string? diagnosticPath = null)
     {
-        var project = await host.SeedProjectAsync("AK1 benign offline notes fixture");
+        var project = await host.SeedProjectAsync("AK1 benign offline notes fixture", Objective);
         var foreign = await host.SeedProjectAsync("AK1 foreign project");
         var now = DateTimeOffset.UtcNow;
         var contexts = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
         // Independently authored approved planning fixture; no other model role is invoked.
-        var interview = PlanningScenario.ApprovedInterview(project.Id, now, architect);
+        var interview = PlanningScenario.ApprovedInterview(project.Id, now, architect, Specification);
         await using (var context = await contexts.CreateDbContextAsync(cancellation))
         {
             context.AddRange(interview.Added);
@@ -234,14 +248,6 @@ public sealed class KnowledgeEndpointTests
         Assert.Equal("Proposed", decision.GetProperty("status").GetString());
         var proposalHash = decision.GetProperty("proposalSha256").GetString()!;
         var rationale = decision.GetProperty("rationale").GetString()!;
-        if (actual)
-        {
-            // Strict, independently specified semantic control; a context receipt alone is not acceptance.
-            Assert.Contains("SQLite", rationale, StringComparison.OrdinalIgnoreCase);
-            Assert.Contains("WAL", rationale, StringComparison.OrdinalIgnoreCase);
-            Assert.Contains("K1", rationale, StringComparison.Ordinal);
-        }
-
         var usage = await client.GetFromJsonAsync<JsonElement>(knowledge + "/architecture/usage/" + proposalHash, cancellation);
         var contextEvent = Assert.Single(usage.EnumerateArray(), e => e.GetProperty("kind").GetString() == "KnowledgeArchitectureContextUsed");
         var citations = usage.EnumerateArray().Where(e => e.GetProperty("kind").GetString() == "KnowledgeArchitectureCitation").ToArray();
@@ -267,6 +273,30 @@ public sealed class KnowledgeEndpointTests
             knowledge + "/architecture/usage/" + proposalHash, cancellation)).GetRawText());
         var status = await client.GetFromJsonAsync<JsonElement>("/api/status", cancellation);
         Assert.False(status.GetProperty("executionEnabled").GetBoolean());
+        if (actual)
+        {
+            // Fixture-only readback retained even if a semantic assertion fails. Never an acceptance report.
+            await File.WriteAllTextAsync(diagnosticPath!, JsonSerializer.Serialize(new
+            {
+                classification = "AK1_SYNTHETIC_SEMANTIC_DIAGNOSTIC_NOT_ACCEPTANCE",
+                embedding,
+                architect,
+                proposalHash,
+                queryLease,
+                rationale,
+                decision,
+                usage,
+                sqliteMentioned = rationale.Contains("SQLite", StringComparison.OrdinalIgnoreCase),
+                walMentioned = rationale.Contains("WAL", StringComparison.OrdinalIgnoreCase),
+                citationMentioned = rationale.Contains("K1", StringComparison.Ordinal),
+                executionEnabled = false,
+            }, new JsonSerializerOptions { WriteIndented = true }), cancellation);
+            // Strict, independently specified semantic control; a context receipt alone is not acceptance.
+            Assert.Contains("SQLite", rationale, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("WAL", rationale, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("K1", rationale, StringComparison.Ordinal);
+        }
+
         return JsonSerializer.SerializeToElement(new
         {
             projectId = project.Id.Value,

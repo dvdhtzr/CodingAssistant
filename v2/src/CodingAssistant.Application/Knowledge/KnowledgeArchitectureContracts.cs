@@ -13,7 +13,7 @@ public sealed record KnowledgeArchitecturePreview(string Confirmation, string Ar
     string ArchitectModelDigest, KnowledgeSearchPreview Search);
 
 public sealed record KnowledgeArchitectCall(SolutionArchitectRequest Request, string ModelDigest,
-    string ContextSha256, IReadOnlyList<KnowledgeCitation> Citations, Func<CancellationToken, Task> RequireCurrent);
+    string ContextSha256, string Query, IReadOnlyList<KnowledgeCitation> Citations, Func<CancellationToken, Task> RequireCurrent);
 
 public sealed record KnowledgeArchitectReply(ArchitectureRecommendation Recommendation, AcceptedAgentReply Receipt);
 
