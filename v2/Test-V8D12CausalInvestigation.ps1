@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][ValidatePattern('^[a-f0-9]{40}$')][string]$ExpectedCommit,
-    [string]$AcceptedReadback
+    [string]$AcceptedReadback,
+    [string]$AcceptedPreparation
 )
 $ErrorActionPreference = 'Stop'
 $v2 = $PSScriptRoot
@@ -101,6 +102,30 @@ if ((Hash $database) -cne $report.actualDatabaseSha256 -or
 $fixedDirectory = Join-Path (Join-Path $env:LOCALAPPDATA 'CodingAssistant-V8-D12CausalCommission') $validation.liveSha256
 if (Test-Path -LiteralPath $fixedDirectory) { throw 'Existing causal commission directory; no replay' }
 $inputs = @($AcceptedReadback,$validation.privateReview,$validation.reviewPacket,$actualValidationPath,$actual.privateReview,$database)
+if (!$AcceptedPreparation) {
+    $priorRoot = Join-Path $env:LOCALAPPDATA 'CodingAssistant-V8-D12CausalInvestigation'
+    $priorMatches = @(Get-ChildItem -LiteralPath $priorRoot -Filter 'd12-3-owner-preparation-validation.json' -Recurse -File |
+        Where-Object {
+            $candidate = ReadJson $_.FullName
+            $candidate.commit -ceq '3e12ecaad94c04b9c835712f2ed4b060ca2b7174' -and $candidate.status -ceq 'Passed' -and
+                $candidate.marker -ceq 'V8_D12_CAUSAL_OWNER_PREPARATION_PASS'
+        })
+    if ($priorMatches.Count -ne 1) { throw 'Expected one accepted owner preparation; supply -AcceptedPreparation if ambiguous' }
+    $AcceptedPreparation = $priorMatches[0].FullName
+}
+$prior = ReadJson $AcceptedPreparation
+if ($prior.commit -cne '3e12ecaad94c04b9c835712f2ed4b060ca2b7174' -or $prior.status -cne 'Passed' -or
+    $prior.marker -cne 'V8_D12_CAUSAL_OWNER_PREPARATION_PASS' -or
+    (Hash $prior.privatePreparation) -cne $prior.preparationSha256) { throw 'Invalid accepted owner preparation' }
+$priorPrepared = ReadJson $prior.privatePreparation
+if ($priorPrepared.stage -cne 'ModelFreeCausalPreparation' -or
+    $priorPrepared.historicalReadbackSha256 -cne (Hash $AcceptedReadback) -or
+    $priorPrepared.historicalPacketSha256 -cne $validation.reviewPacketSha256 -or
+    $priorPrepared.actualDatabaseSha256 -cne $report.actualDatabaseSha256 -or
+    $priorPrepared.authorizationReady -ne $false -or $priorPrepared.authorizationConsumed -ne $false) {
+    throw 'Accepted owner preparation evidence mismatch'
+}
+$inputs += @($AcceptedPreparation,$prior.privatePreparation)
 $before = @{}
 foreach ($path in $inputs) { $before[$path] = Hash $path }
 $out = Join-Path (Join-Path $env:LOCALAPPDATA 'CodingAssistant-V8-D12CausalInvestigation') ($ExpectedCommit.Substring(0,12)+'-'+[Guid]::NewGuid().ToString('N'))
@@ -193,6 +218,11 @@ try {
     foreach ($flag in @('authorizationReady','authorizationConsumed','actualInferenceRequested','generatedSourceExecuted','repairAuthorized','executionEnabled','runtimeQualified','productAccepted')) {
         if ($prepared.$flag -ne $false) { throw "Unexpected preparation flag: $flag" }
     }
+    if ((Hash $preparation) -cne $prior.preparationSha256 -or $prepared.schemaSha256 -cne $priorPrepared.schemaSha256) {
+        throw 'Provider integration changed the accepted preparation or schema binding'
+    }
+    $state['acceptedPreparationSha256'] = $prior.preparationSha256
+    $state['schemaSha256'] = $prepared.schemaSha256
     $state['privatePreparation'] = $preparation
     $state['preparationSha256'] = Hash $preparation
     $state['fixedCommissionDirectory'] = $fixedDirectory
