@@ -213,8 +213,17 @@ public sealed partial class VerificationScopeTests
             "A failed boolean does not establish an observed precision error; addition does not explain subtraction.");
         Assert.False(HostBoundInvestigation.IsResolved(response, rejection));
         Assert.False(response.FunctionalVerification || response.RepairAuthorized || response.ExecutionEnabled);
-        Assert.Throws<DomainException>(() => HostBoundInvestigation.Parse(context, slot, hash,
-            text.Replace(source, "not present", StringComparison.Ordinal)));
+        // Mutate the serialized JSON token, not the unescaped source string.
+        // The default JSON encoder escapes the plus sign in the original citation.
+        var invalidCitation = text.Replace(JsonSerializer.Serialize(source),
+            JsonSerializer.Serialize("not present"), StringComparison.Ordinal);
+        Assert.NotEqual(text, invalidCitation);
+        using (var invalidDocument = JsonDocument.Parse(invalidCitation))
+        {
+            Assert.Equal("not present", Field(invalidDocument.RootElement.GetProperty("citations")[0], "excerpt"));
+        }
+
+        Assert.Throws<DomainException>(() => HostBoundInvestigation.Parse(context, slot, hash, invalidCitation));
         Assert.Throws<DomainException>(() => HostBoundInvestigation.Parse(context, slot, hash,
             text.Insert(1, "\"issueId\":\"" + D12CSecondTranscription + "\",")));
         Assert.Throws<DomainException>(() => HostBoundInvestigation.Parse(context, D12CSlot("arithmetic:1", true), hash, text));
