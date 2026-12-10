@@ -177,6 +177,26 @@ public sealed partial class VerificationScopeTests
             });
             return reply;
         }
+
+        internal async Task<string> RequireReceiptAsync(AgentCall call, AcceptedAgentReply reply, CancellationToken cancellation)
+        {
+            var slot = "successor-round-" + Sha256Hex.Of(call.ReferenceId).Value;
+            var path = Path.Combine(ledger.DirectoryPath, slot + ".accepted.json");
+            PrivateDataDirectory.ValidateFile(path);
+            var hash = BoundedHash(path);
+            var receipt = await ReadBoundedJsonAsync(path, cancellation);
+            if (Field(receipt, "bindingSha256") != binding.Digest() ||
+                Field(receipt, "referenceId") != call.ReferenceId ||
+                Field(receipt, "leaseId") != reply.LeaseId ||
+                Field(receipt, "modelDigest") != reply.ModelDigest ||
+                Field(receipt, "responseSha256") != reply.ResponseSha256 ||
+                hash != BoundedHash(path))
+            {
+                throw new DomainException(ErrorCode.InferenceLeaseInterrupted);
+            }
+
+            return hash;
+        }
     }
 
     [Fact]
