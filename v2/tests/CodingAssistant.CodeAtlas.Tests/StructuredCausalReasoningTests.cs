@@ -114,4 +114,88 @@ public sealed class StructuredCausalReasoningTests
         Assert.Throws<DomainException>(() => AdaptiveCausalInvestigation.Plan(graph,
             [first with { SnapshotSha256 = Sha256Hex.Of("stale").Value }]));
     }
+
+    [Fact]
+    public void D12_4_structured_review_requires_directed_explanations_and_counterevidence_scope()
+    {
+        var context = Context("buffer += value;");
+        var assertions = Assertions();
+        var graph = StructuredCausalReasoning.Capture(context, assertions, "workflow:1");
+        var nodes = graph.Nodes.Select(n => new
+        {
+            observationSha256 = n.ObservationSha256,
+            classification = n.Classification,
+            disposition = "SupportedHypothesis",
+            explanation = "A lexical observation supports a candidate, not a verified runtime result.",
+            evidenceIds = n.EvidenceIds,
+        }).ToArray();
+        var edges = graph.Edges.Select(e => new
+        {
+            edgeSha256 = StructuredCausalReviewProtocol.EdgeId(e),
+            causeObservationSha256 = e.CauseObservationSha256,
+            effectObservationSha256 = e.EffectObservationSha256,
+            relationship = e.Relationship,
+            condition = e.Condition,
+            disposition = "SupportedHypothesis",
+            causeExplanation = "The preceding state may prevent further processing.",
+            effectExplanation = "The downstream operation depends on the stated condition.",
+            evidenceIds = e.SharedEvidenceIds,
+        }).ToArray();
+        var counters = graph.Counterevidence.Select(n => new
+        {
+            observationSha256 = n.ObservationSha256,
+            disposition = "RefutesMissingLiteralDeclarationOnly",
+            explanation = "A matching declaration exists in the linked markup.",
+            remainingUncertainty = "A live lookup has not been verified.",
+            evidenceIds = n.EvidenceIds,
+        }).ToArray();
+        string Reply(object observations, object relationships, object counterevidence) =>
+            System.Text.Json.JsonSerializer.Serialize(new
+            {
+                snapshotSha256 = graph.Digest(),
+                nodes = observations,
+                relationships,
+                counterevidence,
+            });
+        StructuredCausalReviewCheck Check(string response) =>
+            StructuredCausalReviewProtocol.Review(context, assertions, "workflow:1", response);
+
+        var valid = Reply(nodes, edges, counters);
+        var check = Check(valid);
+        Assert.True(check.StructuredCoverageComplete);
+        Assert.True(check.ReadyForIndependentAdjudication);
+        Assert.False(check.SemanticSufficiencyEstablished);
+        Assert.False(check.ActualInferenceAuthorized);
+        Assert.False(check.ExecutionEnabled);
+        Assert.Equal(Sha256Hex.Of(valid).Value, StructuredCausalReviewProtocol.Parse(graph, valid).ResponseSha256);
+
+        var omitted = Check(Reply(nodes, Array.Empty<object>(), Array.Empty<object>()));
+        Assert.False(omitted.StructuredCoverageComplete);
+        Assert.Contains(omitted.Findings, f => f.Issue == "MissingEffect");
+        Assert.Contains(omitted.Findings, f => f.Issue == "UnresolvedCounterevidence");
+        var wrong = Check(Reply(nodes.Select(n => n.Classification == "ConditionalDefectCandidate"
+            ? n with { classification = "PrimaryDefectCandidate" } : n), edges, counters));
+        Assert.Contains(wrong.Findings, f => f.Issue == "IncorrectClassification");
+        var unconditional = Check(Reply(nodes, edges.Select(e => e with { condition = "Always executes." }), counters));
+        Assert.Contains(unconditional.Findings, f => f.Issue == "MissingCondition");
+        var unresolved = Check(Reply(nodes, edges, counters.Select(c => c with { disposition = "UnresolvedApplicability" })));
+        Assert.False(unresolved.ReadyForIndependentAdjudication);
+        Assert.Contains(unresolved.Findings, f => f.Issue == "UnresolvedCounterevidence");
+        Assert.Throws<DomainException>(() => Check(Reply(nodes, edges.Select(e => e with
+        {
+            causeObservationSha256 = e.effectObservationSha256,
+            effectObservationSha256 = e.causeObservationSha256,
+        }), counters)));
+        Assert.Throws<DomainException>(() => Check(Reply(nodes, edges,
+            counters.Select(c => c with { disposition = "RuntimeLookupVerified" }))));
+        Assert.Throws<DomainException>(() => Check(Reply(nodes.Select(n => n with { explanation = "" }), edges, counters)));
+        Assert.Throws<DomainException>(() => Check(Reply(nodes.Concat(nodes), edges, counters)));
+        Assert.Throws<DomainException>(() => Check(valid[..^1] + ",\"executionEnabled\":true}"));
+        Assert.Throws<DomainException>(() => Check(valid.Replace(graph.Digest(), Sha256Hex.Of("stale").Value, StringComparison.Ordinal)));
+        Assert.Throws<DomainException>(() => Check(Reply(nodes.Select(n => n with
+        {
+            evidenceIds = new[] { Sha256Hex.Of("invented").Value },
+        }), edges, counters)));
+        Assert.Throws<DomainException>(() => Check("{\"decision\":\"ReviewCandidates\",\"selectedIds\":[],\"consideredCounterevidenceIds\":[]}"));
+    }
 }
