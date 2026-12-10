@@ -1,13 +1,15 @@
 using System.Text.Json;
+using CodingAssistant.Application.Execution;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Domain.Review;
 
 namespace CodingAssistant.CodeAtlas;
 
 // No free-form disposition, fabricated line number, runtime claim or
 // repair authorization can enter this protocol. A selected observation is
 // still only a source hypothesis for independent review.
-public sealed record CausalInvestigationAssignment(string CatalogSha256, string CriterionId,
+public sealed record CausalInvestigationAssignment(string CatalogSha256, string AssertionProjectionSha256, string CriterionId,
     int Round, IReadOnlyList<string> CandidateIds, IReadOnlyList<string> CounterevidenceIds)
 {
     public string Digest() => CanonicalJson.Hash(this).Value;
@@ -21,7 +23,8 @@ public sealed record CausalInvestigationSelection(string AssignmentSha256, strin
 }
 
 public sealed record CausalInvestigationCheck(string SelectionSha256, string AssignmentSha256,
-    bool AllCandidatesConsidered, bool AllCounterevidenceConsidered)
+    bool AllCandidatesConsidered, bool AllCounterevidenceConsidered,
+    IReadOnlyList<string> MissingCandidateIds, IReadOnlyList<string> MissingCounterevidenceIds)
 {
     public bool ReadyForIndependentSemanticReview => AllCandidatesConsidered && AllCounterevidenceConsidered;
     public bool FunctionalVerification => false;
@@ -41,17 +44,17 @@ public static class CausalInvestigationProtocol
         properties = new
         {
             decision = new { type = "string", @enum = new[] { "ReviewCandidates", "Unresolved" } },
-            selectedIds = new { type = "array", items = new { type = "string" }, maxItems = 128, uniqueItems = true },
-            consideredCounterevidenceIds = new { type = "array", items = new { type = "string" }, maxItems = 128, uniqueItems = true },
+            selectedIds = new { type = "array", items = new { type = "string", pattern = "^[a-f0-9]{64}$" }, maxItems = 128, uniqueItems = true },
+            consideredCounterevidenceIds = new { type = "array", items = new { type = "string", pattern = "^[a-f0-9]{64}$" }, maxItems = 128, uniqueItems = true },
         },
         required = new[] { "decision", "selectedIds", "consideredCounterevidenceIds" },
         additionalProperties = false,
     };
 
     public static CausalInvestigationAssignment Assign(CausalEvidenceCatalog catalog, string criterionId,
-        IReadOnlyList<CausalObservation> observations, int round)
+        IReadOnlyList<CausalObservation> observations, int round, string assertionProjectionSha256)
     {
-        if (string.IsNullOrWhiteSpace(criterionId) || round is < 1 or > MaximumRounds)
+        if (!Sha256Hex.IsValid(assertionProjectionSha256) || string.IsNullOrWhiteSpace(criterionId) || round is < 1 or > MaximumRounds)
         {
             throw new DomainException(ErrorCode.InvalidInput);
         }
@@ -65,8 +68,23 @@ public static class CausalInvestigationProtocol
             throw new DomainException(ErrorCode.InvalidInput);
         }
 
-        return new(catalog.Digest(), criterionId, round, Array.AsReadOnly(candidates),
+        return new(catalog.Digest(), assertionProjectionSha256, criterionId, round, Array.AsReadOnly(candidates),
             Array.AsReadOnly(counterevidence));
+    }
+
+    // The host supplies its independently captured behavioral projection.
+    // No observation object returned by the model is admitted here.
+    public static CausalInvestigationAssignment ReconstructAssignment(InvestigationEvidenceContext context,
+        BehavioralAssertionProjection assertions, string criterionId, int round)
+    {
+        if (!context.FailedCriteria.Any(c => c.CriterionId == criterionId))
+        {
+            throw new DomainException(ErrorCode.InvalidInput);
+        }
+
+        var catalog = CausalEvidenceCatalog.Capture(context);
+        var observations = CausalInvestigationProjection.Project(context, catalog, assertions);
+        return Assign(catalog, criterionId, observations, round, assertions.ProjectionSha256);
     }
 
     public static CausalInvestigationSelection Parse(CausalInvestigationAssignment assignment,
@@ -137,7 +155,10 @@ public static class CausalInvestigationProtocol
             independentAssignment.CandidateIds.Count > 0 &&
             selection.SelectedIds.SequenceEqual(independentAssignment.CandidateIds);
         var counter = selection.ConsideredCounterevidenceIds.SequenceEqual(independentAssignment.CounterevidenceIds);
-        return new(selection.Digest(), independentAssignment.Digest(), candidates, counter);
+        return new(selection.Digest(), independentAssignment.Digest(), candidates, counter,
+            Array.AsReadOnly(independentAssignment.CandidateIds.Except(selection.SelectedIds, StringComparer.Ordinal).ToArray()),
+            Array.AsReadOnly(independentAssignment.CounterevidenceIds.Except(selection.ConsideredCounterevidenceIds,
+                StringComparer.Ordinal).ToArray()));
     }
 
     // Model-free planning only. A fresh assignment has a different digest.
@@ -154,6 +175,6 @@ public static class CausalInvestigationProtocol
         }
 
         return check.ReadyForIndependentSemanticReview || current.Round == MaximumRounds ? null :
-            Assign(catalog, current.CriterionId, observations, current.Round + 1);
+            Assign(catalog, current.CriterionId, observations, current.Round + 1, current.AssertionProjectionSha256);
     }
 }
