@@ -15,6 +15,7 @@ using CodingAssistant.Infrastructure.Persistence;
 using CodingAssistant.Infrastructure.Storage;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace CodingAssistant.Host.Tests;
 
@@ -168,9 +169,8 @@ public sealed partial class VerificationScopeTests
         promptSha256 = D12CPromptDigest(call),
     }).ToArray();
 
-    // This adapter has no owner-live entry point yet. Its only caller is the model-free control.
-    // An eventual live entry must independently establish Current and Persistent against the
-    // exact prepared evidence and isolated database before constructing the adapter.
+    // The live entry independently establishes Current and Persistent against the exact
+    // prepared evidence and isolated database before constructing this gate.
     private sealed class D12CReceiptAdapter(D12CAdapterBinding adapter, InvestigationEvidenceContext context,
         IReadOnlyList<AgentCall> calls, BoundedCommissionLedger ledger, IReceiptBoundAgentInvoker inner,
         Func<CancellationToken, Task> requireCurrent,
@@ -376,6 +376,271 @@ public sealed partial class VerificationScopeTests
             {
                 Directory.Delete(directory, recursive: true);
             }
+        }
+    }
+
+    private const string D12CAcceptedAdapterCommit = "14adaa5ee22710f808bb431b5096eca134b3b22e";
+
+    private static readonly string[] D12CAdapterStages =
+        ["format", "build", "escalation-controls", "successor-controls", "persistent-receipt-controls",
+            "host-bound-controls", "receipt-bound-continuation-controls", "backend", "ef", "owner-host-bound-recovery"];
+
+    private sealed record D12CLiveBinding(D12CAdapterBinding Adapter, string PreparationValidationSha256,
+        string PreparationReportSha256)
+    {
+        internal string Digest() => CanonicalJson.Hash(this).Value;
+        internal string Confirmation() => "AUTHORIZE D12.2C LIVE INVESTIGATION " + Digest();
+    }
+
+    private static async Task D12CLiveAsync(D12CAdapterBinding adapter, InvestigationEvidenceContext context,
+        AgentCall[] calls, string workspace, string reportPath, string isolated, Func<CancellationToken, Task> requireHistory,
+        CancellationToken token)
+    {
+        var preparationPath = Path.GetFullPath(D11Required("CA_V8_D12C_ACCEPTED_ADAPTER"));
+        var preparationHash = BoundedHash(preparationPath);
+        var preparation = await ReadValidationAsync(preparationPath, token);
+        RequireD12InvestigationModelFreeValidation(preparation, D12CAcceptedAdapterCommit,
+            "V8_D12_CONTINUATION_ADAPTER_PREPARATION_PASS", D12CAdapterStages);
+        var preparationReportPath = Field(preparation, "privateReview");
+        var preparationReportHash = BoundedHash(preparationReportPath);
+        Assert.Equal(Field(preparation, "reportSha256"), preparationReportHash);
+        var preparationReport = await ReadBoundedJsonAsync(preparationReportPath, token);
+        var priorAdapter = adapter with { Recovery = adapter.Recovery with { Commit = D12CAcceptedAdapterCommit } };
+        Assert.Equal(priorAdapter.Digest(), Field(preparation, "adapterSha256"));
+        Assert.Equal(priorAdapter.Digest(), Field(preparationReport, "adapterSha256"));
+        Assert.Equal(priorAdapter.Digest(), CanonicalJson.Hash(preparationReport.GetProperty("adapter")).Value);
+        Assert.Equal("AwaitingSeparateLiveEntryAndAuthorization", Field(preparationReport, "stage"));
+        Assert.True(preparationReport.GetProperty("passed").GetBoolean());
+        var live = new D12CLiveBinding(adapter, preparationHash, preparationReportHash);
+        var binding = adapter.Recovery;
+        var catalog = new OllamaModelCatalog();
+        var input = await ReadD11NativePreparationAsync(token);
+        var inputHash = CanonicalJson.Hash(input);
+        var ownerHash = D12OwnerLedgerSnapshot();
+        var directory = D12SuccessorDirectory() + "-host-bound-continuation";
+        var phase = D11Required("CA_V8_D12C_LIVE_PHASE");
+        Assert.Contains(phase, new[] { "Qualify", "Investigate" });
+        Assert.False(Directory.Exists(directory));
+
+        async Task Historical(CancellationToken cancellation)
+        {
+            await requireHistory(cancellation);
+            Assert.Equal(preparationHash, BoundedHash(preparationPath));
+            Assert.Equal(preparationReportHash, BoundedHash(preparationReportPath));
+            Assert.Equal(ownerHash, D12OwnerLedgerSnapshot());
+            Assert.Equal(inputHash, CanonicalJson.Hash(await ReadD11NativePreparationAsync(cancellation)));
+            Assert.Equal(binding.IsolatedDatabaseSha256, BoundedHash(isolated));
+            Assert.Equal(binding.ServerVersion, await catalog.ReadAsync(cancellation));
+            foreach (var pin in binding.Roles)
+            {
+                Assert.Equal(pin.Digest, await catalog.DigestAsync(pin.Model, cancellation));
+            }
+        }
+
+        async Task<InferenceLease[]> Inspect(IServiceProvider services, CancellationToken cancellation)
+        {
+            await using var db = await services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(cancellation);
+            foreach (var candidate in input.Retained.Packages)
+            {
+                var current = await EfEngineeringVerificationReader.ReadAsync(db, ProjectId.Parse(candidate.ProjectId),
+                    candidate.FinalRunId, cancellation);
+                Assert.True(current.LatestSource && current.SourceDiagnosticCurrent);
+                Assert.Equal(candidate.Scope.SourceFingerprint, current.State.SourceFingerprint());
+                Assert.Equal(candidate.Scope.LineageSha256, current.LineageSha256);
+                Assert.Equal(CanonicalJson.Hash(candidate.SourceFiles),
+                    CanonicalJson.Hash(current.State.Sources.OrderBy(item => item.Path, StringComparer.Ordinal).ToArray()));
+            }
+
+            Assert.Equal(2, await db.EngineeringRuns.CountAsync(cancellation));
+            Assert.False(await db.LineageRepairAuthorizations.AnyAsync(cancellation));
+            Assert.False(await db.DelegatedRepairAuthorizations.AnyAsync(cancellation));
+            Assert.Equal(1, await db.NativeEvaluationReviews.CountAsync(cancellation));
+            Assert.Equal(1, await db.NativeDispatchObligations.CountAsync(cancellation));
+            Assert.Equal(1, await db.NativeCleanupReceipts.CountAsync(cancellation));
+            Assert.False(await db.NativePilotAttempts.AnyAsync(row => row.CleanupPending, cancellation));
+            return (await db.InferenceLeases.AsNoTracking().ToArrayAsync(cancellation)).OrderBy(item => item.Id, StringComparer.Ordinal).ToArray();
+        }
+
+        await Historical(token);
+        var copy = Path.Combine(workspace, "continuation-private-host");
+        PrivateDataDirectory.Ensure(copy);
+        var copyDb = Path.Combine(copy, "codingassistant-v2.db");
+        Assert.False(File.Exists(isolated + "-wal") || File.Exists(isolated + "-shm"));
+        File.Copy(isolated, copyDb);
+        Assert.Equal(binding.IsolatedDatabaseSha256, BoundedHash(copyDb));
+        InferenceLease[] baseline;
+        using (var host = TestHost.Open(copy, retainDataDirectory: true, qualificationServices: services =>
+        {
+            services.AddSingleton<IModelCatalog>(catalog);
+            services.AddSingleton<IChatClientFactory>(_ => new QualificationNoInferenceFactory());
+        }))
+        {
+            baseline = await Inspect(host.Services, token);
+            _ = host.Services.GetRequiredService<AgentInvoker>();
+            Assert.Equal(binding.BaselineLeaseSha256, CanonicalJson.Hash(baseline).Value);
+            Assert.DoesNotContain(baseline, item => item.State == InferenceLeaseState.Active);
+        }
+
+        await Historical(token);
+        if (phase == "Qualify")
+        {
+            Assert.Null(Environment.GetEnvironmentVariable("CA_V8_D12C_LIVE_AUTHORIZATION"));
+            Assert.Null(Environment.GetEnvironmentVariable("CA_V8_D12C_LIVE_VALIDATION"));
+            Assert.False(Directory.Exists(directory));
+            new BoundedCommissionLedger(workspace).WriteOnce(Path.GetFileName(reportPath), new
+            {
+                commit = binding.Commit,
+                stage = "AwaitingExactLiveInvestigationAuthorization",
+                passed = true,
+                live,
+                liveSha256 = live.Digest(),
+                liveConfirmation = live.Confirmation(),
+                maximumRounds = calls.Length,
+                actualInferenceRequested = false,
+                generatedSourceExecuted = false,
+                repairAuthorized = false,
+                executionEnabled = false,
+                runtimeQualified = false,
+                productAccepted = false,
+            });
+            return;
+        }
+
+        var qualificationPath = Path.GetFullPath(D11Required("CA_V8_D12C_LIVE_VALIDATION"));
+        var qualificationHash = BoundedHash(qualificationPath);
+        var qualification = await ReadValidationAsync(qualificationPath, token);
+        RequireD12InvestigationModelFreeValidation(qualification, binding.Commit,
+            "V8_D12_CONTINUATION_LIVE_QUALIFICATION_PASS", D12CAdapterStages);
+        var qualificationReportPath = Field(qualification, "privateReview");
+        var qualificationReportHash = BoundedHash(qualificationReportPath);
+        Assert.Equal(Field(qualification, "reportSha256"), qualificationReportHash);
+        var qualified = await ReadBoundedJsonAsync(qualificationReportPath, token);
+        Assert.Equal(live.Digest(), Field(qualification, "liveSha256"));
+        Assert.Equal(live.Digest(), Field(qualified, "liveSha256"));
+        Assert.Equal(live.Digest(), CanonicalJson.Hash(qualified.GetProperty("live")).Value);
+        Assert.Equal("AwaitingExactLiveInvestigationAuthorization", Field(qualified, "stage"));
+        Assert.True(qualified.GetProperty("passed").GetBoolean());
+        var confirmation = D11Required("CA_V8_D12C_LIVE_AUTHORIZATION");
+        Assert.Equal(live.Confirmation(), confirmation);
+
+        async Task CurrentEvidence(CancellationToken cancellation)
+        {
+            await Historical(cancellation);
+            Assert.Equal(qualificationHash, BoundedHash(qualificationPath));
+            Assert.Equal(qualificationReportHash, BoundedHash(qualificationReportPath));
+        }
+
+        await CurrentEvidence(token);
+        var ledger = new BoundedCommissionLedger(directory);
+        var oldIds = baseline.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
+        var rounds = new List<D12CRound>();
+        var accepted = new List<(AgentCall Call, AcceptedAgentReply Reply)>();
+        var requested = false;
+        var passed = false;
+        var stage = "BeforeClaim";
+        try
+        {
+            using (var host = TestHost.Open(copy, retainDataDirectory: true, qualificationServices: services =>
+            {
+                services.AddSingleton<IModelCatalog>(catalog);
+                services.AddSingleton<IChatClientFactory>(provider =>
+                    new D11ActualClientFactory(provider.GetRequiredService<ILoggerFactory>(), binding.Roles));
+            }))
+            {
+                var services = host.Services;
+                Assert.Equal(binding.BaselineLeaseSha256, CanonicalJson.Hash(await Inspect(services, token)).Value);
+                await CurrentEvidence(token);
+                ledger.WriteOnce("live.claim", new
+                {
+                    live,
+                    liveSha256 = live.Digest(),
+                    qualificationHash,
+                    qualificationReportHash,
+                    confirmationSha256 = Sha256Hex.Of(confirmation).Value,
+                });
+                stage = "ClaimConsumed";
+                var claimHash = BoundedHash(Path.Combine(directory, "live.claim"));
+
+                async Task Current(CancellationToken cancellation)
+                {
+                    await CurrentEvidence(cancellation);
+                    Assert.Equal(claimHash, BoundedHash(Path.Combine(directory, "live.claim")));
+                    var current = await Inspect(services, cancellation);
+                    Assert.Equal(binding.BaselineLeaseSha256,
+                        CanonicalJson.Hash(current.Where(item => oldIds.Contains(item.Id)).ToArray()).Value);
+                }
+
+                async Task Persistent(AgentCall call, AcceptedAgentReply reply, CancellationToken cancellation)
+                {
+                    await using var db = await services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(cancellation);
+                    var lease = await db.InferenceLeases.AsNoTracking().SingleAsync(item => item.Id == reply.LeaseId, cancellation);
+                    RequireD12PersistentReceipt(lease, call, reply);
+                    Assert.DoesNotContain(accepted, item => item.Reply.LeaseId == lease.Id);
+                    accepted.Add((call, reply));
+                }
+
+                var gate = new D12CReceiptAdapter(adapter, context, calls, ledger, services.GetRequiredService<AgentInvoker>(),
+                    Current, Persistent, oldIds);
+                await gate.ClaimAsync(adapter.Confirmation(), token);
+                foreach (var slot in binding.Unresolved)
+                {
+                    requested = true;
+                    rounds.Add(await gate.InvokeAsync(slot, token));
+                }
+
+                await Current(token);
+            }
+
+            using (var inspection = TestHost.Open(copy, retainDataDirectory: true, qualificationServices: services =>
+            {
+                services.AddSingleton<IChatClientFactory>(_ => new QualificationNoInferenceFactory());
+            }))
+            {
+                var final = await Inspect(inspection.Services, token);
+                Assert.Equal(binding.BaselineLeaseSha256,
+                    CanonicalJson.Hash(final.Where(item => oldIds.Contains(item.Id)).ToArray()).Value);
+                Assert.Equal(calls.Length, final.Count(item => !oldIds.Contains(item.Id)));
+                foreach (var item in accepted)
+                {
+                    RequireD12PersistentReceipt(Assert.Single(final, lease => lease.Id == item.Reply.LeaseId), item.Call, item.Reply);
+                }
+
+                Assert.DoesNotContain(final, item => item.State == InferenceLeaseState.Active);
+            }
+
+            await CurrentEvidence(token);
+            Assert.Equal(binding.Unresolved, await new D12CJournal(binding, ledger).UnresolvedAsync(token));
+            Assert.Equal(calls.Length, rounds.Count);
+            Assert.All(rounds, round => Assert.False(round.Resolved));
+            stage = "AwaitingIndependentSemanticReview";
+            passed = true;
+        }
+        finally
+        {
+            var terminal = new
+            {
+                commit = binding.Commit,
+                stage,
+                passed,
+                live,
+                liveSha256 = live.Digest(),
+                actualInferenceRequested = requested,
+                acceptedRounds = accepted.Count,
+                adjudicatedRounds = rounds.Count,
+                protocolAcceptedRounds = rounds.Count(round => round.ProtocolAccepted),
+                independentReviewRequired = true,
+                generatedSourceExecuted = false,
+                repairAuthorized = false,
+                executionEnabled = false,
+                runtimeQualified = false,
+                productAccepted = false,
+            };
+            if (File.Exists(Path.Combine(directory, "live.claim")))
+            {
+                ledger.WriteOnce("terminal.json", terminal);
+            }
+
+            new BoundedCommissionLedger(workspace).WriteOnce(Path.GetFileName(reportPath), terminal);
         }
     }
 
@@ -745,6 +1010,35 @@ public sealed partial class VerificationScopeTests
             Assert.Equal(acceptedHash, BoundedHash(acceptedRecoveryPath));
             Assert.Equal(acceptedReportHash, BoundedHash(acceptedReportPath));
             adapter = new D12CAdapterBinding(continuation, acceptedHash, acceptedReportHash);
+        }
+
+        if (Environment.GetEnvironmentVariable("CA_V8_D12C_LIVE_PHASE") is not null)
+        {
+            Assert.NotNull(adapter);
+            var recoveryPath = D11Required("CA_V8_D12C_ACCEPTED_RECOVERY");
+            var recoveryHash = BoundedHash(recoveryPath);
+            var recoveryValidation = await ReadValidationAsync(recoveryPath, token);
+            var recoveryReportPath = Field(recoveryValidation, "privateReview");
+            var recoveryReportHash = BoundedHash(recoveryReportPath);
+            async Task RequireHistory(CancellationToken cancellation)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                Assert.Equal(adapter!.AcceptedValidationSha256, recoveryHash);
+                Assert.Equal(adapter.AcceptedReportSha256, recoveryReportHash);
+                Assert.Equal(recoveryHash, BoundedHash(recoveryPath));
+                Assert.Equal(recoveryReportHash, BoundedHash(recoveryReportPath));
+                Assert.Equal(originalDatabaseHash, BoundedHash(new SqliteDatabase(D11LiveLedgerPath() + "-host").FilePath));
+                Assert.Equal(historicalLedgerHash, D12EscalatedLedgerSnapshot());
+                Assert.Equal(validationHash, BoundedHash(validationPath));
+                Assert.Equal(preparationReportHash, BoundedHash(preparationReportPath));
+                Assert.Equal(BoundedHash(terminalPath), BoundedHash(actualReport));
+                Assert.Equal(paths, Directory.EnumerateFiles(directory).Order(StringComparer.Ordinal).ToArray());
+                Assert.All(paths, path => Assert.Equal(historicalHashes[path], BoundedHash(path)));
+                await Task.CompletedTask;
+            }
+
+            await D12CLiveAsync(adapter!, context, calls, workspace, reportPath, isolated, RequireHistory, token);
+            return;
         }
 
         new BoundedCommissionLedger(workspace).WriteOnce(Path.GetFileName(reportPath), new
