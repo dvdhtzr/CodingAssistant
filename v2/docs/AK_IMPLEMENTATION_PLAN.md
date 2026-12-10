@@ -18,8 +18,8 @@ Status meanings: **implemented** = source committed, not necessarily compiled; *
 | AK1.1 | Bounded source projection, exact provenance, cosine ranking and local embedding wire | Implemented, untested |
 | AK1.2 | Durable owner-approved, project-scoped source versions, current authority, index receipts and revocation | Source approval, store, index receipts, publication and additive migration implemented; local verification pending |
 | AK1.3 | Index/search application workflow using existing inference capacity, strict model pins, cancellation and atomic publication | Index and explicitly selected current-index retrieval implemented; local verification pending |
-| AK1.4 | Authenticated source registration/list/revoke/index/search UI/API and readable citations | API implemented; UI active |
-| AK1.5 | Solution Architect uses explicitly selected knowledge in existing recommendation flow; verify exact source and query bindings, independent metadata readback | Backend implementation committed; UI/tests pending |
+| AK1.4 | Authenticated source registration/list/revoke/index/search UI/API and readable citations | API and owner workspace implemented; tests pending |
+| AK1.5 | Solution Architect uses explicitly selected knowledge in existing recommendation flow; verify exact source and query bindings, independent metadata readback | Backend and workspace implemented; tests pending |
 | AK1.6 | One consolidated AK1 feature acceptance run | Pending |
 | AK2.1 | Inventory existing native tool contracts; define local server identity/transport and allowed read-only capabilities | Pending AK1 |
 | AK2.2 | MCP initialize/list/call against explicit owner-registered local fixture, schema validation and bounded result | Pending |
@@ -85,3 +85,7 @@ Retrieval commit 733a5a83883e368db92a439c82dc13c36ee2d7c9. Added authenticated p
 ## AK1.5 architect backend checkpoint
 
 API baseline 285d5a774fa6f9b63883c0ea77346edb9911d140. Added opt-in knowledge-assisted recommendation through the existing Solution Architect policy/parser, receipt-bound local invoker, current approved specification/revision and canonical planning proposal store. Preview binds exact project, objective, specification, topic, revision, selected index/query and installed architect digest. Retrieval happens before chat lease; excerpts are separate user data, no tools. Commit transaction reconstructs current source versions, index receipts, cited chunk text and both provider leases; metadata-only events link citations and context to saved proposal. Normal non-knowledge path unchanged; no simultaneous skill injection in this first explicit RAG path. This records context supplied, not proof the model correctly used it. UI and acceptance coverage next. No test execution or real model calls here.
+
+## AK1.4–5 workspace checkpoint
+
+Architect backend commit 25bbba061d90c85495032e8b48d803459b38b92f. Added built React knowledge workspace at /observatory?workspace=knowledge#knowledge using existing session bootstrap. Source preview/approve/replace, current index state, explicit index/revoke, selected-source search and architect preview/submit, rendered citations and exact saved proposal provenance readback; no mutation retry. Project switch discards prior view and aborts outstanding browser request; cancellation does not claim remote rollback. Source body bounded by existing global limit. Feature remains opt-in through KnowledgeEnabled and existing Observatory shell. Next: test fixtures and consolidated owner acceptance runner; no build/test/model execution yet.

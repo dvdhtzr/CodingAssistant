@@ -1,5 +1,6 @@
 using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Domain;
+using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Knowledge;
 using CodingAssistant.Domain.Primitives;
 using Microsoft.EntityFrameworkCore;
@@ -22,6 +23,17 @@ internal sealed class EfKnowledgeRetrievalStore(IDbContextFactory<AppDbContext> 
         var sources = await ReadSelectedAsync(context, projectId, selection, cancellation);
         await transaction.CommitAsync(cancellation);
         return sources;
+    }
+
+    public async Task<IReadOnlyList<ActivityEvent>> ReadUsageAsync(ProjectId projectId, string proposalSha256,
+        CancellationToken cancellation)
+    {
+        _ = Sha256Hex.Parse(proposalSha256);
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        return await context.ActivityEvents.AsNoTracking().Where(e => e.ProjectId == projectId &&
+            e.ReferenceType == "ArchitectureDecision" && e.ReferenceId == proposalSha256 &&
+            (e.Kind == "KnowledgeArchitectureContextUsed" || e.Kind == "KnowledgeArchitectureCitation"))
+            .OrderBy(e => e.Sequence).Take(KnowledgeRanking.MaximumResults + 1).ToListAsync(cancellation);
     }
 
     internal static async Task<IReadOnlyList<KnowledgeSourceVersion>> ReadSelectedAsync(AppDbContext context,

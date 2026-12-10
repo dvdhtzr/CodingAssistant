@@ -1,3 +1,4 @@
+using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Knowledge;
 using CodingAssistant.Domain.Primitives;
 
@@ -20,4 +21,6 @@ public interface IKnowledgeRetrievalStore
 {
     Task<IReadOnlyList<KnowledgeSourceVersion>> ReadSelectedAsync(ProjectId projectId,
         IReadOnlyList<KnowledgeSourceSelection> selection, CancellationToken cancellation);
+
+    Task<IReadOnlyList<ActivityEvent>> ReadUsageAsync(ProjectId projectId, string proposalSha256, CancellationToken cancellation);
 }

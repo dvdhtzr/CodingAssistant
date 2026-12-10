@@ -106,6 +106,15 @@ public static class KnowledgeEndpoints
             return Results.Ok(PlanningEndpoints.DecisionView.From(await planning.ReadAsync(id, cancellation), decision));
         });
 
+        group.MapGet("/architecture/usage/{proposalSha256}", async (string projectId, string proposalSha256,
+            IKnowledgeRetrievalStore retrieval, ProjectService projects, CancellationToken cancellation) =>
+        {
+            var id = ProjectId.Parse(projectId);
+            _ = await projects.GetAsync(id, cancellation);
+            var rows = await retrieval.ReadUsageAsync(id, proposalSha256, cancellation);
+            return Results.Ok(rows.Select(ActivityEndpoints.ActivityEventView.From));
+        });
+
         return api;
     }
 
