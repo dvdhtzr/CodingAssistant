@@ -108,8 +108,10 @@ public static partial class CodeAtlasEcmaIndexer
                 names.Contains(click["@handler"]))
             {
                 Emit("ClickTextForwardingSyntax", click["@handler"], click["@collection"]);
-                add(tokens[i + 25].Line, "ClickTextForwardingCallSyntax", scope,
-                    click["@handler"], click["@collection"], i + 25, depth);
+                add(tokens[i + 17].Line, "ClickTextForwardingValueSyntax", scope,
+                    click["@handler"], click["@collection"], i + 17, depth);
+                add(tokens[i + 24].Line, "ClickTextForwardingCallSyntax", scope,
+                    click["@handler"], click["@collection"], i + 24, depth);
             }
 
             if (token.Text == "document" && At(2) == "addEventListener" &&
@@ -117,6 +119,8 @@ public static partial class CodeAtlasEcmaIndexer
                 names.Contains(key["@handler"]))
             {
                 Emit("KeyboardKeyForwardingSyntax", key["@handler"], "keydown");
+                add(tokens[i + 11].Line, "KeyboardKeyForwardingValueSyntax", scope,
+                    key["@handler"], "keydown", i + 11, depth);
                 add(tokens[i + 18].Line, "KeyboardKeyForwardingCallSyntax", scope,
                     key["@handler"], "keydown", i + 18, depth);
             }
