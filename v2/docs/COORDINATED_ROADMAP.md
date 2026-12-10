@@ -1,5 +1,7 @@
 # Coordinated V2 / Agent Observatory roadmap
 
+**Active delivery tracker:** [AK1–AK3 implementation and continuation plan](AK_IMPLEMENTATION_PLAN.md). Continue the first unfinished work package on feature/ak1-agent-knowledge (draft PR #330); one consolidated acceptance gate per feature. This supersedes stale active-work notes, not original criteria.
+
 **Current checkpoint — 2026-12-10:** Owner reports `V8_FINAL_INTEGRATION_PASS` for the V8 development foundation; main inspected at `00fa0c5b004203499e905aaaf3fb8758ab514d45` (PR #329). Raw local final report, tested SHA and counts were not supplied with this amendment; do not infer them. V8 development integration is accepted for sequencing, not generated-source runtime qualification, product acceptance, execution promotion or cutover. D12.4 E3/F and original outstanding qualification obligations remain open, not waived. Owner approved AK1 → AK2 → AK3 before AO4. See [coordinated roadmap](COORDINATED_ROADMAP.md) and [knowledge/tool plan](V8_AGENT_KNOWLEDGE_TOOL_INTEGRATION_PLAN.md). Original order identifiers retained; 3a–3c are insertion positions, not renumbered milestones.
 
 Owner-approved sequence, 2026-12-06. Verified integration baseline: `549c5178451aada109fadc953d98d20ce5fbb948` (PR #326). This is a navigation and status ledger, not a replacement for milestone definitions or security policy.

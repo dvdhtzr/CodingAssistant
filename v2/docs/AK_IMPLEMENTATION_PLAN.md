@@ -1,0 +1,63 @@
+# AK1–AK3 implementation and continuation plan
+
+Owner-approved 2026-12-10. Companion to [coordinated roadmap](COORDINATED_ROADMAP.md) and [approved knowledge/tool amendment](V8_AGENT_KNOWLEDGE_TOOL_INTEGRATION_PLAN.md). This document is the living delivery tracker, not a replacement for original milestones or their exit criteria.
+
+## Current baseline
+
+- Main: 00fa0c5b004203499e905aaaf3fb8758ab514d45 (#329). V8_FINAL_INTEGRATION_PASS owner-reported for development foundation; raw report/tested SHA and counts not supplied. Outstanding V8 runtime/product and original execution qualifications remain open.
+- Branch: feature/ak1-agent-knowledge; [draft PR #330](https://github.com/dvdhtzr/CodingAssistant/pull/330).
+- At ffb5657083f02b4836e8ceef61c6b7bc961192d6: roadmap reconciled; deterministic chunks/ranking and internal local embedding transport with existing inference lease boundary implemented, tests written but not run. No feature activated.
+- Active: AK1. AK2, AK3 and AO4 wait on predecessors. No speculative sub-milestone qualification ladder.
+
+## Methodical delivery
+
+Status meanings: **implemented** = source committed, not necessarily compiled; **accepted** = named feature gate with reviewed evidence; **pending** = not yet delivered. Work packages are implementation order, not additional milestone or owner-approval gates.
+
+| Package | Deliverable | State / next action |
+|---|---|---|
+| AK1.1 | Bounded source projection, exact provenance, cosine ranking and local embedding wire | Implemented, untested |
+| AK1.2 | Durable owner-approved, project-scoped source versions, current authority, index receipts and revocation | Active |
+| AK1.3 | Index/search application workflow using existing inference capacity, strict model pins, cancellation and atomic publication | Pending |
+| AK1.4 | Authenticated source registration/list/revoke/index/search UI/API and readable citations | Pending |
+| AK1.5 | Solution Architect uses explicitly selected knowledge in existing recommendation flow; verify exact source and query bindings, independent metadata readback | Pending |
+| AK1.6 | One consolidated AK1 feature acceptance run | Pending |
+| AK2.1 | Inventory existing native tool contracts; define local server identity/transport and allowed read-only capabilities | Pending AK1 |
+| AK2.2 | MCP initialize/list/call against explicit owner-registered local fixture, schema validation and bounded result | Pending |
+| AK2.3 | Host-owned project/role/purpose grant, revocation and audited invocation, approved role integration; usable management UI | Pending |
+| AK2.4 | One consolidated AK2 feature acceptance run | Pending |
+| AK3.1 | Role/purpose knowledge matrix and evidence-preserving prompt composition for PO/SA/TL | Pending AK2 |
+| AK3.2 | SE/Lead/QA integration; independence and lineage constraints, qualified tools where allowed | Pending |
+| AK3.3 | Unified configuration, provenance/activity and six-role integrated workflow | Pending |
+| AK3.4 | One consolidated AK3 feature acceptance run | Pending |
+| AO4 | Original complete six-role observational coverage | Pending AK3; no scope change |
+
+## AK1 technical design
+
+Use existing Domain → Application ports → Infrastructure/Agents → Host layering; EF Core/SQLite, existing authenticated API, React frontend, InferenceGate and project/role models. No new service, external vector store, filesystem crawler, paid/cloud inference or automatic model pull. Start with owner-pasted text/Markdown (not arbitrary file reads). Initial bounded source and retrieval limits are conservative implementation defaults, configurable only by a later evidence-based decision. Current approved versions only; history must not become searchable by accident.
+
+### AK1.2–3: source and index
+
+- Separate preview from approval. Exact SHA-256 binding includes project, logical source ID, version, prior revision/hash, title/content hash, purpose, model name/digest and schema version. Only explicit owner confirmation activates a version. Revoke/supersede by exact current identity; a revoked or superseded version cannot be revived through stale index or retry. Keep source history private; project deletion cascades. No raw source or vectors in operational logs.
+- Persist source versions and an explicit index state. Deterministic chunks reconstructed from immutable source. Each vector must be tied to source/chunk hash and an accepted embedding lease; don't treat embeddings as approval or evidence of functional correctness. Atomic publication only after all chunks and current authorization revalidated. Index failure/cancel leaves no partially searchable version. Fresh embedding requires explicit authorized operation; no automatic replay after restart. Bound project corpus and vector dimensions; reject rather than silently truncate. First role is Solution Architect only.
+- Use local catalog for installed model digest; call fixed 127.0.0.1:11434/api/embed through existing inference gate. The adapter currently is internal/unregistered. Add an application port before wiring it. Prefer separate embedding receipt identity with a knowledge-specific reference; never confuse with source-writing or review lease. Check authority before/after provider, check current corpus at publication and retrieval, verify no cross-project read.
+- Query ranking only across exact currently approved/published versions under a single model pin. No indexing/retrieval while permission missing. Bounded query/response size; return source ID, revision, hash, offset, excerpt and score. Use deterministic ties and stable citations. Handle absence explicitly (no fabricated citations or hidden provider fallback).
+
+### AK1.4–5: usable flow
+
+- Authenticated owner API and UI for preview/approve/list, index, search, revoke and inspect source provenance. Respect current 16 KiB Kestrel global request cap: choose a narrowly bounded endpoint or explicit smaller text limit; don't globally raise it. Do not log text, vectors or prompts. Never fetch URLs or execute embedded content.
+- Existing PlanningService recommendation path is the first consumer. Explicit per-recommendation knowledge selection and current source/model pins; retrieve before acquiring the chat lease (avoid nesting scheduler leases), pass evidence as separate bounded user data, not system policy. Preserve existing no-knowledge behavior. Do not change approved spec or architecture. Enforce tool-free planning; ensure injection text cannot grant tools or execution. Recheck selected source/approval and task freshness before transmission and before committing recommendation; bind source identities and exact usage metadata to the result. Raw protected capture still requires G1 consent; only metadata outside it.
+- Check existing Ollama chat max-message/total limits; architecture currently joins objective/specification, so bound or split input without altering approved specification. Never discard required input merely to fit retrieval.
+
+### AK1.6: consolidated feature gate
+
+Create a single owner Windows runner (proposed v2/Test-AK1Acceptance.ps1) with exact repository/origin/branch/commit/clean tree checks; stop on failure. Format, build, full relevant backend regression, EF migration consistency and applicable locked frontend tests/browser. Use deterministic embedding and agent fixtures for positive, malformed, denied, cancellation, stale, cross-project and lifecycle controls. Then actual explicitly authorized installed Ollama embeddings plus real SA recommendation against benign fixture whose relevant evidence is distinguishable from a distractor; inspect genuine cited usage and actual provider identity. Negative confirms revoked/foreign source cannot reach prompt. Record report and owner-reported marker with exact commit; no model-free substitution for real evidence. Do not run generated code. No intermediate mandatory validation scripts for each package. Generate EF migration/snapshot with pinned tool on owner host if unavailable here; include migration in qualified branch before acceptance.
+
+## AK2 / AK3 constraints
+
+AK2 uses host-owned local MCP protocol adapters only; first transport and server pinned explicitly. No unrestricted filesystem/shell/process/network tool, remote endpoint or tool-server credentials. Deny by default, recheck schema and grant at discovery/admission/call/result, never trust tool text as instruction. Preserve no-tools planning roles unless owner approves scoped exception; G2 approval remains limited to existing qualified SE Atlas mode. Actual protocol fixture + model usage and negative controls in AK2_ACCEPTANCE_PASS.
+
+AK3 role matrix: PO uses requirements/domain reference; SA constraints/architecture; TL approved spec/architecture/plan knowledge; SE exact assigned task/source context; Lead independent source/standards; QA independent criteria/evidence. Role-specific grant and model digest. Do not allow knowledge to replace canonical approved artifacts, influence independent acceptance as authority, or silently expand path/budget scope. Six actual role calls with traceable provenance, allowed and denied tools, durable workflow readback and existing regressions in AK3_ACCEPTANCE_PASS. AO4 retains all original requirements.
+
+## Handoff protocol
+
+At substantive commits update this file: exact commit (or preceding implementation commit), packages, actual test result or explicitly untested, blockers and next action. Future sessions read AGENTS.md, canonical security/roadmap/architecture and this file; inspect branch/main and draft PR #330, avoid overwriting unpushed work, continue first unfinished package. Do not reopen completed history or invent owner approval. Owner-local validation/authorization only when genuinely required. No main merge until explicit approval; production execution disabled; v1 remains product until V10.
