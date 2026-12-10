@@ -9,6 +9,7 @@ using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Review;
 using CodingAssistant.Infrastructure.Execution;
+using CodingAssistant.Infrastructure.Ollama;
 using CodingAssistant.Infrastructure.Persistence;
 using CodingAssistant.Infrastructure.Storage;
 
