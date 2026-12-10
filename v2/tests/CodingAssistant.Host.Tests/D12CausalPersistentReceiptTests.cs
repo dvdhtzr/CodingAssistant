@@ -73,6 +73,20 @@ public sealed partial class VerificationScopeTests
             }
         }
 
+        internal void RequireCohortReferences(IReadOnlyCollection<string> expectedReferences)
+        {
+            using var db = contexts.CreateDbContext();
+            RequireBaseline(db);
+            var added = ProjectLeases(db, ProjectId.Parse(baseline.Project))
+                .Where(l => !baseline.LeaseIds.Contains(l.Id, StringComparer.Ordinal)).ToArray();
+            if (added.Length != expectedReferences.Count ||
+                added.Any(l => l.State != InferenceLeaseState.ResponseAccepted) ||
+                !added.Select(l => l.ReferenceId).ToHashSet(StringComparer.Ordinal).SetEquals(expectedReferences))
+            {
+                throw new DomainException(ErrorCode.SourceChanged);
+            }
+        }
+
         internal InferenceLease Read(string id)
         {
             using var db = contexts.CreateDbContext();
