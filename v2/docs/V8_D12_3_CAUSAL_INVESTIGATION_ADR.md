@@ -1,7 +1,8 @@
 # D12.3 — Deterministic evidence-grounded causal investigation
 
 Status: owner reported foundation pass at 9b47ec66fa78506d0d0c51a0d6e5452015e94d56;
-second model-free independent readback increment pending owner validation.
+owner reported independent readback pass at b4a2734181630eb416dd4d534971be0b5485a640;
+third model-free requirement tracing increment pending owner validation.
 Baseline: 472eb025f74a8a59ebd35f7c6dc4775615bbe356 (D12.2C).
 Successor branch: feature/v8-d12-3-causal-investigation.
 
@@ -82,6 +83,30 @@ persist a ledger or enforce uniqueness across separate sessions. The tests
 use synthetic responses, not historical actual responses as new admissions.
 Independent semantic sufficiency remains a separate gate.
 
+## Requirement tracing increment
+
+Recognize bounded token patterns for button-collection click callbacks that
+forward direct textContent and document keydown callbacks that forward event.key.
+Bind repeated callback identifiers and the actual forwarded variable, named
+call, declaration and literal branch to exact source references. For a click,
+also require a preceding literal button collection declaration and an exact
+linked HTML button with matching direct text and aria-label. Do not match an
+unlinked page, mismatched text, different argument, or unrelated callback.
+This is a deliberately narrow syntax adapter, not full event resolution.
+
+Identify source-order candidates where an empty-state return guard precedes a
+downstream call with a template read of that state. The later read is
+conditional on passing the guard; its defect is not evidence of execution.
+Retain previous observations and their lexical-hypothesis classification.
+The regression checks mouse and keyboard traces and the guarded downstream
+read on the frozen source, with generic positive and negative controls.
+The owner harness requires the tracing test and emits
+V8_D12_CAUSAL_REQUIREMENT_TRACING_PASS.
+
+No actual inference or repair admission is added. Earlier catalog/assignment
+digests belong to their historical implementation revision and must not be
+reinterpreted as new actual-model admissions.
+
 ## Limitations and remaining gates
 
 This increment produces conservative syntax-based candidates. It is not a
@@ -89,8 +114,8 @@ complete lexical binding resolver, JavaScript control-flow graph or
 interprocedural abstract interpreter. Dynamic handlers, closures, aliases,
 computed selectors, shadowing, unsupported template expressions, intervening
 calls and general data flow remain unresolved; named call syntax and source
-order cannot prove execution. Requirement-to-handler wiring is candidate
-evidence, not a fully resolved event path. The observation schema is
+order cannot prove execution. Requirement-to-handler wiring now has narrow exact forwarding traces but remains
+candidate evidence, not a fully resolved event path. The observation schema is
 defined and independently parsed, but has not been wired into Ollama or a
 durable successor lease coordinator. The bounded correction planner does not
 dispatch or persist actual model rounds. Independent semantic sufficiency,
