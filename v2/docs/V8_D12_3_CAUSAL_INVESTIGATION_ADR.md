@@ -2,7 +2,8 @@
 
 Status: owner reported foundation pass at 9b47ec66fa78506d0d0c51a0d6e5452015e94d56;
 owner reported independent readback pass at b4a2734181630eb416dd4d534971be0b5485a640;
-third model-free requirement tracing increment pending owner validation.
+owner reported requirement tracing pass at 64f9b336e1b0d8d41b17296bfd1f02894bb05933;
+fourth model-free owner commissioning control increment pending owner validation.
 Baseline: 472eb025f74a8a59ebd35f7c6dc4775615bbe356 (D12.2C).
 Successor branch: feature/v8-d12-3-causal-investigation.
 
@@ -106,6 +107,34 @@ V8_D12_CAUSAL_REQUIREMENT_TRACING_PASS.
 No actual inference or repair admission is added. Earlier catalog/assignment
 digests belong to their historical implementation revision and must not be
 reinterpreted as new actual-model admissions.
+
+## Causal commissioning control increment
+
+Reuse the existing owner-host BoundedCommissionLedger and D12 persistent
+InferenceLease receipt validator. The new owner-host adapter binds a claim
+to the historical readback hash, exact context, catalog and assertion
+projection, criterion, project, source, model name/digest and response schema.
+A fresh round has a distinct reference ID and write-once admission. Only the
+original claim instance may admit or record. A reopened instance can read
+back complete receipts but cannot resume work; an incomplete admission blocks
+continuation. Reconstruct prior rounds and require exact persisted lease
+identity, accepted state, project, role, reference, source, model and response
+digest before advancing. Persist the accepted transport receipt before
+parsing, so malformed responses cannot be retried under the same admission.
+
+The synthetic owner-host control tests claim mismatch, reopened claims,
+incomplete admission, active/tampered/wrong-round receipts, duplicate writes,
+bounded correction and terminal state. The host adapter uses an in-memory
+lease-reader fixture for the new control; the existing D12 persistent receipt
+validator is reused unchanged. It is not a live database integration or
+production collaboration dispatch. No actual model call, endpoint, schema
+provider wiring, job admission or source mutation is added. The future live
+adapter must use the exact trusted database query, an owner-fixed directory
+keyed by retained evidence (not a random run), verify historical artifacts
+and model pins, and obtain separate owner authorization. No authorization is
+created or consumed by running these synthetic tests against temporary data.
+
+The owner harness now requires V8_D12_CAUSAL_COMMISSION_CONTROLS_PASS.
 
 ## Limitations and remaining gates
 
