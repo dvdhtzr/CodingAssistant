@@ -719,10 +719,10 @@ public sealed partial class VerificationScopeTests
         continuation = continuation with { PromptManifestSha256 = CanonicalJson.Hash(promptManifest).Value };
         new BoundedCommissionLedger(workspace).WriteOnce("continuation-prompt-manifest.json", promptManifest);
         D12CAdapterBinding? adapter = null;
-        if (Environment.GetEnvironmentVariable("CA_V8_D12C_ACCEPTED_RECOVERY") is { } acceptedPath)
+        if (Environment.GetEnvironmentVariable("CA_V8_D12C_ACCEPTED_RECOVERY") is { } acceptedRecoveryPath)
         {
-            var acceptedHash = BoundedHash(acceptedPath);
-            var accepted = await ReadValidationAsync(acceptedPath, token);
+            var acceptedHash = BoundedHash(acceptedRecoveryPath);
+            var accepted = await ReadValidationAsync(acceptedRecoveryPath, token);
             RequireD12InvestigationModelFreeValidation(accepted, D12CAcceptedRecoveryCommit,
                 "V8_D12_HOST_BOUND_RECOVERY_PASS", ["format", "build", "escalation-controls", "successor-controls",
                     "persistent-receipt-controls", "host-bound-controls", "backend", "ef", "owner-host-bound-recovery"]);
@@ -742,7 +742,7 @@ public sealed partial class VerificationScopeTests
                 Assert.False(acceptedReport.GetProperty(flag).GetBoolean());
             }
 
-            Assert.Equal(acceptedHash, BoundedHash(acceptedPath));
+            Assert.Equal(acceptedHash, BoundedHash(acceptedRecoveryPath));
             Assert.Equal(acceptedReportHash, BoundedHash(acceptedReportPath));
             adapter = new D12CAdapterBinding(continuation, acceptedHash, acceptedReportHash);
         }
