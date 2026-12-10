@@ -5,7 +5,9 @@ param(
     [string]$FailureValidation,
     [string]$D11PreparationEvidence,
     [string]$AcceptedReadback,
-    [string]$AcceptedSuccessor
+    [string]$AcceptedSuccessor,
+    [switch]$PrepareContinuation,
+    [string]$AcceptedRecovery
 )
 $ErrorActionPreference = 'Stop'
 $v2 = $PSScriptRoot
@@ -251,6 +253,26 @@ if ($adapterReport.priorValidationSha256 -cne (Hash $AcceptedSuccessor) -or
     $adapterReport.binding.acceptedValidationSha256 -cne (Hash $AcceptedReadback) -or
     $adapterReport.binding.acceptedReportSha256 -cne $readback.reportSha256) { throw 'Historical successor chain mismatch' }
 $inputs += @($actualReport,$isolatedDatabase,$adapterValidation,$adapterData.privateReview)
+if ($PrepareContinuation) {
+    $acceptedRecoveryCommit = 'e269031f6c3ae7e0b6c85c6b30c8002a4afa3057'
+    Git @('merge-base','--is-ancestor',$acceptedRecoveryCommit,$ExpectedCommit) | Out-Host
+    if (!$AcceptedRecovery) {
+        $matches = @(Get-ChildItem -LiteralPath (Join-Path $env:LOCALAPPDATA 'CodingAssistant-V8-D12HostBoundRecovery') -Filter 'd12-host-bound-recovery-validation.json' -Recurse -File |
+            Where-Object {
+                $candidate = Read-Json $_.FullName
+                $candidate.commit -ceq $acceptedRecoveryCommit -and $candidate.status -ceq 'Passed' -and
+                    $candidate.marker -ceq 'V8_D12_HOST_BOUND_RECOVERY_PASS'
+            })
+        if ($matches.Count -ne 1) { throw 'Expected one accepted recovery validation; specify -AcceptedRecovery' }
+        $AcceptedRecovery = $matches[0].FullName
+    }
+    $AcceptedRecovery = [IO.Path]::GetFullPath($AcceptedRecovery)
+    $acceptedRecoveryData = Read-Json $AcceptedRecovery
+    if ($acceptedRecoveryData.commit -cne $acceptedRecoveryCommit -or $acceptedRecoveryData.status -cne 'Passed' -or
+        $acceptedRecoveryData.marker -cne 'V8_D12_HOST_BOUND_RECOVERY_PASS' -or
+        $acceptedRecoveryData.reportSha256 -cne (Hash $acceptedRecoveryData.privateReview)) { throw 'Invalid accepted recovery' }
+    $inputs += @($AcceptedRecovery,$acceptedRecoveryData.privateReview)
+} elseif ($AcceptedRecovery) { throw 'AcceptedRecovery requires PrepareContinuation' }
 $inputs += @($successorFiles | Select-Object -ExpandProperty FullName)
 $inputs += @($AcceptedReadback,$readback.privateReview)
 $inputHashes = @{}
@@ -309,6 +331,10 @@ try {
     if (!(Select-String -LiteralPath (Join-Path $out 'persistent-receipt-controls.stdout.txt') -Pattern '^\s*passed .*\.D12_2B_persistent_receipt_controls(?:\s*\(|\()' -Quiet)) { throw 'Missing explicit persistent receipt controls pass' }
     RunStage 'host-bound-controls' @('test','--project','tests/CodingAssistant.Host.Tests','--no-build','--filter','D12_2C_host_bound_recovery_controls','--output','Detailed','--no-progress','--no-ansi')
     if (!(Select-String -LiteralPath (Join-Path $out 'host-bound-controls.stdout.txt') -Pattern '^\s*passed .*\.D12_2C_host_bound_recovery_controls(?:\s*\(|\()' -Quiet)) { throw 'Missing explicit host-bound controls pass' }
+    if ($PrepareContinuation) {
+        RunStage 'receipt-bound-continuation-controls' @('test','--project','tests/CodingAssistant.Host.Tests','--no-build','--filter','D12_2C_receipt_bound_continuation_controls','--output','Detailed','--no-progress','--no-ansi')
+        if (!(Select-String -LiteralPath (Join-Path $out 'receipt-bound-continuation-controls.stdout.txt') -Pattern '^\s*passed .*\.D12_2C_receipt_bound_continuation_controls(?:\s*\(|\()' -Quiet)) { throw 'Missing explicit continuation controls pass' }
+    }
     RunStage 'backend' @('test','--solution','CodingAssistant.slnx','--no-build','--output','Detailed','--no-progress','--no-ansi')
     RunStage 'ef' @('ef','migrations','has-pending-model-changes','--project','src\CodingAssistant.Infrastructure','--startup-project','src\CodingAssistant.Infrastructure','--no-build')
     $values = @{
@@ -327,6 +353,7 @@ try {
         CA_V8_REPO = $root
         CA_V8_COMMIT = $ExpectedCommit
     }
+    if ($PrepareContinuation) { $values['CA_V8_D12C_ACCEPTED_RECOVERY'] = $AcceptedRecovery }
     try {
         foreach ($key in $values.Keys) { [Environment]::SetEnvironmentVariable($key,$values[$key],'Process') }
         RunStage 'owner-host-bound-recovery' @('test','--project','tests/CodingAssistant.Host.Tests','--no-build','--filter','D12_2B_owner_consumed_investigation_readback','--output','Detailed','--no-progress','--no-ansi')
@@ -335,8 +362,9 @@ try {
     }
     if (!(Select-String -LiteralPath (Join-Path $out 'owner-host-bound-recovery.stdout.txt') -Pattern '^\s*passed .*\.D12_2B_owner_consumed_investigation_readback(?:\s*\(|\()' -Quiet)) { throw 'Missing explicit owner readback pass' }
     $data = Read-Json $report
+    $expectedStage = if ($PrepareContinuation) { 'AwaitingSeparateLiveEntryAndAuthorization' } else { 'AwaitingSeparateContinuationAdapterAndAuthorization' }
     if ($data.commit -cne $ExpectedCommit -or $data.passed -ne $true -or
-        $data.stage -cne 'AwaitingSeparateContinuationAdapterAndAuthorization' -or
+        $data.stage -cne $expectedStage -or
         $data.consumedBindingSha256 -cne $successorClaim.bindingSha256 -or
         $data.contextSha256 -cne $readback.contextSha256 -or
         $data.historicalDecisions.Count -ne 2 -or
@@ -346,6 +374,42 @@ try {
         $data.maximumRounds -ne 16 -or $data.continuation.unresolved.Count -ne 16 -or
         $data.continuationSha256 -cnotmatch '^[a-f0-9]{64}$' -or
         $data.continuationConfirmation -cne ('AUTHORIZE D12.2C CONTINUATION '+$data.continuationSha256)) { throw 'Incomplete host-bound recovery' }
+    if ($PrepareContinuation) {
+        if ($data.adapterSha256 -cnotmatch '^[a-f0-9]{64},'generatedSourceExecuted','repairAuthorized','executionEnabled','runtimeQualified','productAccepted')) {
+        if ($data.$flag -ne $false) { throw "Unexpected authority flag: $flag" }
+    }
+    foreach ($file in $inputs) { if ((Hash $file) -cne $inputHashes[$file]) { throw 'Historical evidence changed' } }
+    Guard
+    $state['bindingSha256'] = $data.continuationSha256
+    $state['consumedBindingSha256'] = $data.consumedBindingSha256
+    $state['ledgerSha256'] = $data.ledgerSha256
+    $state['contextSha256'] = $data.contextSha256
+    $state['privateReview'] = $report
+    $state['reportSha256'] = Hash $report
+    $state.marker = if ($PrepareContinuation) { 'V8_D12_CONTINUATION_ADAPTER_PREPARATION_PASS' } else { 'V8_D12_HOST_BOUND_RECOVERY_PASS' }
+    $state.status = 'Passed'
+    SaveState
+    Write-Host $state.marker -ForegroundColor Green
+    Write-Host "Private report: $report"
+    $data | Select-Object stage,continuationSha256,adapterSha256,maximumRounds,actualInferenceRequested,repairAuthorized,executionEnabled | Format-List
+} catch {
+    $state.status = 'Failed'
+    $state.marker = if ($PrepareContinuation) { 'V8_D12_CONTINUATION_ADAPTER_PREPARATION_FAIL' } else { 'V8_D12_HOST_BOUND_RECOVERY_FAIL' }
+    $state.error = $_.Exception.Message
+    SaveState
+    Write-Host $state.marker -ForegroundColor Red
+    throw
+} finally {
+    [Environment]::SetEnvironmentVariable('MSBUILDDISABLENODEREUSE',$oldReuse,'Process')
+    Write-Host "Evidence directory: $out"
+}
+ -or
+            $data.adapterConfirmation -cne ('AUTHORIZE D12.2C RECEIPT-BOUND CONTINUATION '+$data.adapterSha256) -or
+            $data.adapter.acceptedValidationSha256 -cne (Hash $AcceptedRecovery) -or
+            $data.adapter.acceptedReportSha256 -cne $acceptedRecoveryData.reportSha256) { throw 'Invalid continuation adapter preparation' }
+        $state['adapterSha256'] = $data.adapterSha256
+        $state['acceptedRecoverySha256'] = Hash $AcceptedRecovery
+    }
     foreach ($flag in @('actualInferenceRequested','generatedSourceExecuted','repairAuthorized','executionEnabled','runtimeQualified','productAccepted')) {
         if ($data.$flag -ne $false) { throw "Unexpected authority flag: $flag" }
     }
