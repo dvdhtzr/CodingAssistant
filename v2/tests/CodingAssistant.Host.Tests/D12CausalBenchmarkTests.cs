@@ -112,4 +112,123 @@ public sealed partial class VerificationScopeTests
             semanticSufficiencyEstablished = false,
         });
     }
+
+    [Fact]
+    public async Task D12_4_owner_reviewer_budget_screening()
+    {
+        var inventoryPath = Environment.GetEnvironmentVariable("CA_V8_D12_4_REVIEWER_INVENTORY");
+        var validationPath = Environment.GetEnvironmentVariable("CA_V8_D12_4_FROZEN_READBACK");
+        var manifestPath = Environment.GetEnvironmentVariable("CA_V8_D12_4_BENCHMARK_MANIFEST");
+        var output = Environment.GetEnvironmentVariable("CA_V8_D12_4_BUDGET_DIRECTORY");
+        if (string.IsNullOrEmpty(inventoryPath) && string.IsNullOrEmpty(output))
+        {
+            return;
+        }
+
+        Assert.False(string.IsNullOrEmpty(inventoryPath));
+        Assert.False(string.IsNullOrEmpty(validationPath));
+        Assert.False(string.IsNullOrEmpty(manifestPath));
+        Assert.False(string.IsNullOrEmpty(output));
+        var inventoryHash = BoundedHash(inventoryPath!);
+        var manifestHash = BoundedHash(manifestPath!);
+        var validationHash = BoundedHash(validationPath!);
+        var inventory = await ReadBoundedJsonAsync(inventoryPath!, Token);
+        var manifest = await ReadBoundedJsonAsync(manifestPath!, Token);
+        var validation = await ReadValidationAsync(validationPath!, Token);
+        Assert.Equal("PreparedForIndependentLabelReview", Field(manifest, "stage"));
+        Assert.Equal(validationHash, Field(manifest, "retainedReadbackSha256"));
+        Assert.Equal(manifestHash, Field(inventory, "benchmarkManifestSha256"));
+        var packetPath = Field(validation, "reviewPacket");
+        var packetHash = BoundedHash(packetPath);
+        Assert.Equal(packetHash, Field(manifest, "reviewPacketSha256"));
+        Assert.Equal(packetHash, Field(validation, "reviewPacketSha256"));
+        var packet = await ReadBoundedJsonAsync(packetPath, Token);
+        var context = packet.GetProperty("context").Deserialize<InvestigationEvidenceContext>(CandidatePreparationJson)!;
+        var assertions = packet.GetProperty("assertions").Deserialize<BehavioralAssertionProjection>(CandidatePreparationJson)!;
+        Assert.Equal(Field(manifest, "contextSha256"), context.Digest());
+        Assert.Equal(Field(manifest, "assertionProjectionSha256"), assertions.ProjectionSha256);
+        var cases = context.FailedCriteria.SelectMany(c => CausalBenchmarkControls.Build(packetHash, context, assertions,
+            c.CriterionId)).OrderBy(c => c.Digest(), StringComparer.Ordinal).ToArray();
+        Assert.Equal(manifest.GetProperty("caseCount").GetInt32(), cases.Length);
+        Assert.Equal(cases.Select(c => c.Digest()), manifest.GetProperty("cases").EnumerateArray()
+            .Select(c => Field(c, "caseSha256")));
+        var fixtureReviewer = new CausalReviewIdentity("benchmark-size-fixture", Sha256Hex.Of("benchmark-size-fixture-v1").Value);
+        foreach (var (test, entry) in cases.Zip(manifest.GetProperty("cases").EnumerateArray()))
+        {
+            Assert.Equal(Field(entry, "rawReviewSha256"), Sha256Hex.Of(test.RawReview).Value);
+            Assert.Equal(CanonicalJson.Hash(test.Labels), CanonicalJson.Hash(entry.GetProperty("labels")));
+            var prepared = CausalReviewerBenchmark.Prepare(test, context, assertions, fixtureReviewer);
+            Assert.Equal(entry.GetProperty("syntheticPromptUtf8Bytes").GetInt32(), prepared.InputUtf8Bytes);
+            Assert.Equal(entry.GetProperty("requiredVerdicts").GetInt32(), prepared.RequiredVerdicts);
+        }
+
+        var models = inventory.GetProperty("models").EnumerateArray().ToArray();
+        Assert.InRange(models.Length, 0, 64);
+        var rows = new List<object>();
+        foreach (var model in models)
+        {
+            if (!model.GetProperty("eligibleForScreening").GetBoolean())
+            {
+                continue;
+            }
+
+            var name = Field(model, "name");
+            var digest = Field(model, "digest");
+            Assert.True(Sha256Hex.IsValid(digest));
+            var advertised = model.GetProperty("advertisedContextTokens");
+            long? contextTokens = advertised.ValueKind == JsonValueKind.Null ? null : advertised.GetInt64();
+            var reviewer = new CausalReviewIdentity("benchmark-reviewer", digest);
+            var budgets = cases.Select(test =>
+            {
+                var assignment = IndependentCausalAdjudication.Prepare(context, assertions, test.CriterionId,
+                    test.RawReview, test.Author, reviewer);
+                var estimate = CausalReviewerBudget.Estimate(assignment, contextTokens);
+                var prompt = CausalReviewerBenchmark.Prepare(test, context, assertions, reviewer);
+                Assert.Equal(prompt.InputUtf8Bytes, estimate.PromptUtf8Bytes);
+                Assert.Equal(prompt.RequiredVerdicts, estimate.RequiredVerdicts);
+                return new
+                {
+                    caseSha256 = test.Digest(),
+                    promptSha256 = prompt.Prompt.Digest(),
+                    estimate,
+                };
+            }).ToArray();
+            rows.Add(new
+            {
+                name,
+                digest,
+                advertisedContextTokens = contextTokens,
+                largestPromptUtf8Bytes = budgets.Max(b => b.estimate.PromptUtf8Bytes),
+                largestEstimatedOutputTokens = budgets.Max(b => b.estimate.EstimatedOutputTokens),
+                largestPlanningContextTokens = budgets.Max(b => b.estimate.PlanningContextTokens),
+                allWithinAdvertisedEstimate = budgets.All(b => b.estimate.Status == "WithinAdvertisedContextEstimate"),
+                cases = budgets,
+            });
+        }
+
+        Assert.Equal(inventoryHash, BoundedHash(inventoryPath!));
+        Assert.Equal(manifestHash, BoundedHash(manifestPath!));
+        Assert.Equal(validationHash, BoundedHash(validationPath!));
+        Assert.Equal(packetHash, BoundedHash(packetPath));
+        var workspace = Path.GetFullPath(output!);
+        Assert.False(Directory.Exists(workspace));
+        PrivateDataDirectory.Ensure(workspace);
+        new BoundedCommissionLedger(workspace).WriteOnce("reviewer-budget.json", new
+        {
+            stage = "MetadataOnlyReviewerScreening",
+            inventorySha256 = inventoryHash,
+            benchmarkManifestSha256 = manifestHash,
+            retainedReadbackSha256 = validationHash,
+            reviewPacketSha256 = packetHash,
+            models = rows,
+            modelTokenBudgetQualified = false,
+            labelsOwnerApproved = false,
+            actualInferenceAuthorized = false,
+            newActualInferenceRequested = false,
+            generatedSourceExecuted = false,
+            repairAuthorized = false,
+            executionEnabled = false,
+            semanticSufficiencyEstablished = false,
+        });
+    }
 }
