@@ -44,7 +44,7 @@ public static class CausalInvestigationProjection
         foreach (var lookup in facts.Where(f => f.Kind == "DomIdLookup"))
         {
             foreach (var link in facts.Where(f => f.Kind == "Atlas:MarkupReferences" &&
-                f.Subject == PathOf(lookup)))
+                f.Subject == PathOf(lookup) && f.Value == "LiteralMarkupReference"))
             {
                 foreach (var declaration in facts.Where(f => f.Kind == "MarkupIdDeclaration" &&
                     f.Subject == lookup.Subject && PathOf(f) == PathOf(link)))
@@ -66,6 +66,61 @@ public static class CausalInvestigationProjection
                 if (step.Kind is not ("ClickExactButton" or "KeyboardPress"))
                 {
                     continue;
+                }
+
+                var click = step.Kind == "ClickExactButton";
+                var forwardingKind = click ? "ClickTextForwarding" : "KeyboardKeyForwarding";
+                foreach (var forwarding in facts.Where(f => f.Kind == forwardingKind + "Syntax"))
+                {
+                    var same = InFile(forwarding);
+                    var handler = same.Where(f => f.Kind == "NamedFunction" && f.Subject == forwarding.Subject).ToArray();
+                    var value = same.Where(f => f.Kind == forwardingKind + "ValueSyntax" &&
+                        f.Subject == forwarding.Subject && f.Value == forwarding.Value &&
+                        f.TokenOrder == forwarding.TokenOrder + (click ? 17 : 11)).ToArray();
+                    var call = same.Where(f => f.Kind == forwardingKind + "CallSyntax" &&
+                        f.Subject == forwarding.Subject && f.Value == forwarding.Value &&
+                        f.TokenOrder == forwarding.TokenOrder + (click ? 24 : 18)).ToArray();
+                    if (handler.Length != 1 || value.Length != 1 || call.Length != 1)
+                    {
+                        continue;
+                    }
+
+                    var route = new[] { forwarding, value[0], call[0], handler[0] };
+                    var branches = same.Where(f => f.Kind == "DispatchLiteralCandidate" &&
+                        f.Scope == forwarding.Subject && f.Subject == step.Value).ToArray();
+                    if (!click)
+                    {
+                        Add("RequirementKeyboardForwardingTrace", criterion.CriterionId, step.Value,
+                            route.Concat(branches));
+                        continue;
+                    }
+
+                    // This narrow adapter follows the exact button collection,
+                    // not arbitrary selectors or accessible-name resolution.
+                    var collection = same.Where(f => f.Kind == "DeclarationWrite" && f.Subject == forwarding.Value &&
+                        f.Scope == forwarding.Scope && f.TokenOrder < forwarding.TokenOrder &&
+                        f.Value is "document.querySelectorAll('button')" or "document.querySelectorAll(\"button\")").ToArray();
+                    if (collection.Length != 1)
+                    {
+                        continue;
+                    }
+
+                    foreach (var link in facts.Where(f => f.Kind == "Atlas:MarkupReferences" &&
+                        f.Subject == PathOf(forwarding) && f.Value == "LiteralMarkupReference"))
+                    {
+                        foreach (var button in facts.Where(f => f.Kind == "MarkupButtonDirectText" &&
+                            f.Subject == step.Value && PathOf(f) == PathOf(link)))
+                        {
+                            var label = facts.Where(f => f.Kind == "MarkupAccessibleLabel" &&
+                                f.Subject == step.Value && PathOf(f) == PathOf(button) &&
+                                f.TokenOrder == button.TokenOrder).ToArray();
+                            if (label.Length == 1)
+                            {
+                                Add("RequirementClickForwardingTrace", criterion.CriterionId, step.Value,
+                                    route.Concat(collection).Concat(branches).Concat(new[] { link, button, label[0] }));
+                            }
+                        }
+                    }
                 }
 
                 foreach (var dispatch in facts.Where(f => f.Kind == "DispatchLiteralCandidate" &&
@@ -103,6 +158,20 @@ public static class CausalInvestigationProjection
                             {
                                 Add("GuardWithOnlyEmptyDirectWritesObserved", criterion.CriterionId, name,
                                     new[] { dispatch, guard }.Concat(writes));
+                                // A downstream call after this syntactic return
+                                // guard is conditional on passing it. Never
+                                // describe the later defect as already executed.
+                                foreach (var later in same.Where(f => f.Kind == "NamedCallSyntax" &&
+                                    f.Scope == guard.Scope && f.Depth == 0 && f.TokenOrder > guard.TokenOrder))
+                                {
+                                    foreach (var read in same.Where(f => f.Kind == "TemplateIdentifierReadSyntax" &&
+                                        f.Scope == later.Subject && f.Subject == name))
+                                    {
+                                        Add("GuardPrecedesDownstreamReadCandidate", criterion.CriterionId, name,
+                                            new[] { dispatch, guard, later, read }.Concat(writes));
+                                    }
+                                }
+
                                 foreach (var @case in same.Where(f => f.Kind == "SwitchLiteralCaseSyntax" &&
                                     f.Scope == guard.Scope && f.Subject == name &&
                                     steps.Take(i).Any(s => s.Kind == "ClickExactButton" && s.Value == f.Value) &&
