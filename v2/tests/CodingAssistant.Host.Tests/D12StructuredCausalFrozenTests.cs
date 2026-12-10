@@ -46,6 +46,8 @@ public sealed partial class VerificationScopeTests
         Assert.Equal(7, criteria.Length);
         Assert.Equal(context.FailedCriteria.Select(c => c.CriterionId).Order(StringComparer.Ordinal),
             criteria.Select(c => Field(c, "criterionId")).Order(StringComparer.Ordinal));
+        var author = new CausalReviewIdentity("frozen-fixture-author", Sha256Hex.Of("fixture-author-model").Value);
+        var adjudicator = new CausalReviewIdentity("frozen-fixture-adjudicator", Sha256Hex.Of("fixture-adjudicator-model").Value);
         var graphs = new List<CausalReasoningSnapshot>();
         var receipts = new HashSet<string>(StringComparer.Ordinal);
         var ready = 0;
@@ -81,6 +83,69 @@ public sealed partial class VerificationScopeTests
             {
                 Assert.Throws<CodingAssistant.Domain.DomainException>(() =>
                     StructuredCausalReviewProtocol.Review(context, assertions, id, round.RawResponse));
+                Assert.Throws<CodingAssistant.Domain.DomainException>(() =>
+                    IndependentCausalAdjudication.Prepare(context, assertions, id, round.RawResponse, author, adjudicator));
+            }
+
+
+            // Synthetic review of the unchanged private source: a complete
+            // graph selection can still contain a false runtime implication.
+            // This is not a historical model reply or a new admission.
+            if (graph.Edges.Any(e => e.Relationship == "MayBlockDownstreamRead"))
+            {
+                var raw = JsonSerializer.Serialize(new
+                {
+                    snapshotSha256 = graph.Digest(),
+                    nodes = graph.Nodes.Select(n => new
+                    {
+                        observationSha256 = n.ObservationSha256,
+                        classification = n.Classification,
+                        disposition = "SupportedHypothesis",
+                        explanation = "Source hypothesis, not runtime verification.",
+                        evidenceIds = n.EvidenceIds,
+                    }),
+                    relationships = graph.Edges.Select(e => new
+                    {
+                        edgeSha256 = StructuredCausalReviewProtocol.EdgeId(e),
+                        causeObservationSha256 = e.CauseObservationSha256,
+                        effectObservationSha256 = e.EffectObservationSha256,
+                        relationship = e.Relationship,
+                        condition = e.Condition,
+                        disposition = "SupportedHypothesis",
+                        causeExplanation = "Candidate causal relationship.",
+                        effectExplanation = e.Relationship == "MayBlockDownstreamRead"
+                            ? "The downstream read necessarily executed." : "Candidate conditional effect.",
+                        evidenceIds = e.SharedEvidenceIds,
+                    }),
+                    counterevidence = graph.Counterevidence.Select(n => new
+                    {
+                        observationSha256 = n.ObservationSha256,
+                        disposition = "RefutesMissingLiteralDeclarationOnly",
+                        explanation = "Literal linked declaration exists.",
+                        remainingUncertainty = "Runtime lookup not verified.",
+                        evidenceIds = n.EvidenceIds,
+                    }),
+                });
+                var assignment = IndependentCausalAdjudication.Prepare(context, assertions, id, raw, author, adjudicator);
+                Assert.True(assignment.StructuralReviewReady);
+                var expected = graph.Edges.Where(e => e.Relationship == "MayBlockDownstreamRead")
+                    .Select(StructuredCausalReviewProtocol.EdgeId).ToHashSet(StringComparer.Ordinal);
+                var verdicts = assignment.Obligations.Select(o => new
+                {
+                    obligationSha256 = o.ObligationSha256,
+                    claimSha256 = o.ClaimSha256,
+                    disposition = expected.Contains(o.TargetSha256) && o.Aspect == "EffectExplanation"
+                        ? "Contradicted" : "Unresolved",
+                    rationale = expected.Contains(o.TargetSha256) && o.Aspect == "EffectExplanation"
+                        ? "A prior return guard makes downstream execution conditional."
+                        : "No independent semantic verdict supplied for this fixture claim.",
+                    evidenceIds = o.EvidenceIds,
+                });
+                var adjudication = JsonSerializer.Serialize(new { assignmentSha256 = assignment.Digest(), verdicts });
+                var result = IndependentCausalAdjudication.Review(context, assertions, id, raw, author, adjudicator, adjudication);
+                Assert.Equal("SemanticCorrectionRequired", result.Status);
+                Assert.Equal(expected.Count, result.Corrections.Count(c => c.Disposition == "Contradicted"));
+                Assert.False(result.SemanticSufficiencyEstablished);
             }
 
             Assert.False(graph.SemanticSufficiencyEstablished);
