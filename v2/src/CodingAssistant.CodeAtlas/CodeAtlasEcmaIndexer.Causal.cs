@@ -55,6 +55,41 @@ public static partial class CodeAtlasEcmaIndexer
             diagnostics.Add("CAUSAL_AMBIGUOUS_FUNCTION:" + file.Path);
         }
 
+        // Exact lexical forwarding shapes, not a general callback resolver.
+        // Repeated placeholders must be the same identifier. Literal tokens
+        // cannot impersonate code or a callback name.
+        bool Match(int start, string pattern, out Dictionary<string, string> bindings)
+        {
+            bindings = new(StringComparer.Ordinal);
+            var parts = pattern.Split(' ');
+            if (start + parts.Length > tokens.Count)
+            {
+                return false;
+            }
+
+            for (var offset = 0; offset < parts.Length; offset++)
+            {
+                var part = parts[offset];
+                var actual = tokens[start + offset];
+                if (part.StartsWith('@'))
+                {
+                    if (!Word(actual.Text) ||
+                        (bindings.TryGetValue(part, out var previous) && previous != actual.Text))
+                    {
+                        return false;
+                    }
+
+                    bindings[part] = actual.Text;
+                }
+                else if (part.StartsWith('#') ? actual.Literal != part[1..] : actual.Text != part)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
         string Render(Token token) => token.Spelling ?? token.Text;
         for (var i = 0; i < tokens.Count; i++)
         {
@@ -67,6 +102,24 @@ public static partial class CodeAtlasEcmaIndexer
                 add(token.Line, kind, scope, subject, value, i, depth);
             string At(int offset) => i + offset < tokens.Count && i + offset >= 0 ? tokens[i + offset].Text : "";
             string Value(int offset) => i + offset < tokens.Count ? Render(tokens[i + offset]) : "";
+
+            if (At(1) == "." && At(2) == "forEach" &&
+                Match(i, "@collection . forEach ( @item => { @item . addEventListener ( #click , ( ) => { const @value = @item . textContent ; @handler ( @value ) ; } ) ; } ) ;", out var click) &&
+                names.Contains(click["@handler"]))
+            {
+                Emit("ClickTextForwardingSyntax", click["@handler"], click["@collection"]);
+                add(tokens[i + 25].Line, "ClickTextForwardingCallSyntax", scope,
+                    click["@handler"], click["@collection"], i + 25, depth);
+            }
+
+            if (token.Text == "document" && At(2) == "addEventListener" &&
+                Match(i, "document . addEventListener ( #keydown , ( @event ) => { const @value = @event . key ; @handler ( @value ) ; } ) ;", out var key) &&
+                names.Contains(key["@handler"]))
+            {
+                Emit("KeyboardKeyForwardingSyntax", key["@handler"], "keydown");
+                add(tokens[i + 18].Line, "KeyboardKeyForwardingCallSyntax", scope,
+                    key["@handler"], "keydown", i + 18, depth);
+            }
 
             if (Word(token.Text) && At(-1) is not ("." or "function" or "new") &&
                 At(1) == "(" && names.Contains(token.Text))
@@ -211,6 +264,19 @@ public static partial class CodeAtlasEcmaIndexer
             }
 
             prior = tag.Index;
+            // Only plain, unescaped, direct button text with an immediate
+            // closing tag. Nested markup and entity decoding are unresolved.
+            if (tag.Groups[1].Value.Equals("button", StringComparison.OrdinalIgnoreCase))
+            {
+                var tail = source[(tag.Index + tag.Length)..];
+                var direct = Regex.Match(tail, @"\A([^<>&]{1,240})</button\s*>",
+                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+                if (direct.Success && !string.IsNullOrWhiteSpace(direct.Groups[1].Value))
+                {
+                    add(line, "MarkupButtonDirectText", "button", direct.Groups[1].Value, "", tag.Index, 0);
+                }
+            }
+
             var attrs = Regex.Matches(tag.Value, @"([A-Za-z][A-Za-z0-9:-]*)\s*=\s*(?:""([^""]*)""|'([^']*)')",
                 RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
             foreach (Match attr in attrs)
