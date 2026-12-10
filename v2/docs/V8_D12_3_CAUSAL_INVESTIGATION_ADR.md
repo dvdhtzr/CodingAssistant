@@ -11,7 +11,9 @@ owner reported exact prompt pass at 4e480a0934e01c87bd2610fc5afe64253855c327;
 owner reported receipt-bound dispatch pass at 8aa95d6791966fabf86aa6918f4c4f552e4b3065;
 owner reported cohort preflight pass at d66e90c23fbc76dcee6c29bbb2be6ea0d908c2e3;
 owner reported cohort orchestration pass at fa66b7d407ed989551e1652861c23614201b00c2;
-twelfth owner entry and authorization preview increment pending owner validation.
+owner reported owner entry pass and authorized actual cohort at 17b965ef4d8ee2f310633f203032d4b255ea5a2c;
+actual cohort terminal V8_D12_ACTUAL_CAUSAL_REVIEW_REQUIRED reported;
+independent actual readback increment pending owner validation.
 Baseline: 472eb025f74a8a59ebd35f7c6dc4775615bbe356 (D12.2C).
 Successor branch: feature/v8-d12-3-causal-investigation.
 
@@ -376,6 +378,36 @@ production promotion is requested by this increment. Historical input
 hash checks do not constitute a cross-store atomic transaction or
 defense against a malicious same-account process. A separate readback
 and semantic adjudication stage remains required.
+
+## Independent actual causal cohort readback
+
+After the owner-reported actual terminal marker, read the exact consumed
+entry identity 8e582b159e72b8400321e691a214e30a8ab9e4602d5f611958d0e465032bce3a.
+Do not reuse the preview harness or invoke the live entry. The separate
+Read-V8D12CausalCohort launcher checks the clean pinned repository and
+requires an exact actual validation path. The readback authenticates
+the accepted preview, orchestration, historical input manifest, fixed
+root claim, owner-entry link, intent and terminal outcome, and requires
+all historical hashes unchanged. Copy the actual isolated database
+into a new private inspector with no inference factory. Reconstruct each
+criterion and prompt, admission, raw response, selection, omissions and
+persistent lease/activity evidence, compare the terminal readback
+digests, and reconcile all new project lease references with unique
+retained receipts. Check exact expected ledger files and unchanged
+ledger/file hashes. A retained response cannot promote semantic status.
+
+The separate private packet retains source, evaluator projection,
+observation references, raw model responses, assignment, receipt and
+selection identities and independently reconstructed checks. Report
+selection-complete and exhausted criteria separately. Both still
+require independent semantic adjudication. The marker is
+V8_D12_ACTUAL_CAUSAL_READBACK_PASS. No live provider metadata or inference
+calls, new authorization, generated application execution, source
+repair or production promotion are required. The actual database hash
+is first observed at readback (not a previously pinned whole-file
+digest); integrity is additionally checked through retained baseline
+and receipt identities. This does not attest to every unrelated row
+or defend against a malicious same-account process.
 
 ## Limitations and remaining gates
 
