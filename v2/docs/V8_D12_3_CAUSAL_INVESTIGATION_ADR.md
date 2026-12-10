@@ -8,7 +8,8 @@ owner reported persistent receipt pass at 69dcf4614943fa580b1f9c1165b261f65c5e5b
 owner reported owner preparation pass at 3e12ecaad94c04b9c835712f2ed4b060ca2b7174;
 owner reported provider wire pass at 2e913e6dfb52884bbbfd056ebd7765afff229ffe;
 owner reported exact prompt pass at 4e480a0934e01c87bd2610fc5afe64253855c327;
-ninth model-free receipt-bound dispatch increment pending owner validation.
+owner reported receipt-bound dispatch pass at 8aa95d6791966fabf86aa6918f4c4f552e4b3065;
+tenth model-free cohort preflight increment pending owner validation.
 Baseline: 472eb025f74a8a59ebd35f7c6dc4775615bbe356 (D12.2C).
 Successor branch: feature/v8-d12-3-causal-investigation.
 
@@ -279,6 +280,33 @@ bind the accepted preparation and prompt manifest, isolate the exact
 database, verify historical files and current inventory/version, and
 consume separate authorization at the fixed root. No production scheduler
 or generated-source execution is enabled.
+
+## Fixed-root cohort preflight increment
+
+Reconstruct the accepted preparation and prompt manifest byte for byte
+against the validated receipt-bound dispatch milestone. Bind the new
+commit, exact dispatch validation hash, preparation, prompt manifest,
+historical database, model digest, server version, all seven criterion
+binding and initial prompt identities, and the 21-round maximum into a
+new cohort binding. Check the current local Ollama inventory and version
+with metadata GETs only; mismatches stop qualification without inference,
+model substitution or installation.
+
+The private cohort claim controls reuse the write-once ledger at the
+historical-live-digest-keyed root. Wrong confirmation, changed bindings,
+unknown or mismatched slots, existing/torn roots, changed claim bytes and
+reopened session attempts fail closed. Tests exercise only disposable
+fixture roots. A root claim is not production or repair authority.
+
+Owner preflight produces a separate private report with authorizationReady,
+authorizationConsumed and actualInferenceRequested false. It never creates
+the real fixed cohort root. The expected marker is
+V8_D12_CAUSAL_COHORT_PREFLIGHT_PASS. The live cohort entry point must still
+be implemented, including per-round current evidence checks, exact claim
+consumption, isolated host and bounded orchestration, before an actual
+authorization preview can be issued. Metadata pin matching is not proof
+of provider performance or hardware capacity; no same-account hostile
+process or atomic cross-store guarantee is asserted.
 
 ## Limitations and remaining gates
 
