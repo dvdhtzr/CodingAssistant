@@ -1,11 +1,15 @@
 using System.Text.Json;
+using CodingAssistant.Agents;
 using CodingAssistant.Agents.Ollama;
 using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Review;
+using CodingAssistant.Infrastructure.Execution;
+using CodingAssistant.Infrastructure.Persistence;
 using CodingAssistant.Infrastructure.Storage;
 
 namespace CodingAssistant.Host.Tests;
@@ -141,10 +145,7 @@ public sealed partial class VerificationScopeTests
         }
 
         // Validate finding citations and coverage before sending any adjudication to the Lead.
-        var unresolved = context.FailedCriteria.Select(criterion => new InvestigationCriterionCausalAssessment(
-            criterion.CriterionId, context.Digest(), findings[0].IndependentReceiptSha256,
-            InvestigationFindingDisposition.Unresolved, [], [], "Not assessed", "Not assessed", "Not assessed")).ToArray();
-        _ = InvestigationAdjudication.Create(context, original, findings, unresolved);
+        InvestigationAdjudication.ValidateFindings(context, original, findings);
         foreach (var criterion in context.FailedCriteria)
         {
             var (value, receipt) = await Review(D12CriterionCall(binding, criterion, findings),
@@ -249,5 +250,103 @@ public sealed partial class VerificationScopeTests
             runtimeQualified = false,
             productAccepted = false,
         });
+    }
+
+    private sealed class D12SuccessorFixtureInvoker(Func<AgentCall, string> respond) : IReceiptBoundAgentInvoker
+    {
+        internal List<AgentCall> Calls { get; } = [];
+
+        public async Task<AcceptedAgentReply> InvokeBoundAsync(AgentCall call, string expectedModelDigest,
+            CancellationToken cancellation, Func<CancellationToken, Task>? requireCurrent = null)
+        {
+            Assert.NotNull(requireCurrent);
+            await requireCurrent!(cancellation);
+            Calls.Add(call);
+            var text = respond(call);
+            return new(text, HexId.New(), expectedModelDigest, Sha256Hex.Of(text).Value);
+        }
+    }
+
+    [Fact]
+    public async Task D12_2B_successor_coordinator_model_free_controls()
+    {
+        var hash = new string('a', 64);
+        var files = new[]
+        {
+            new EngineeringSourceFile("app.js", "Script", "// fixture", Sha256Hex.Of("// fixture").Value, HexId.New(), "fixture"),
+            new EngineeringSourceFile("index.html", "Entry", "<button>fixture</button>", Sha256Hex.Of("<button>fixture</button>").Value, HexId.New(), "fixture"),
+        };
+        var criteria = Enumerable.Range(1, 7).Select(i =>
+            new RuntimeFailedCriterion("fixture:" + i, "case" + i, "Failed", "Fixture requirement")).ToArray();
+        var investigation = new RuntimeFailureInvestigation("runtime-failure-investigation-v1", HexId.New(),
+            HexId.New(), SourceFingerprints.Of(files), hash, hash, hash, hash, HexId.New(), hash, hash, hash, hash, hash,
+            criteria, ["app.js", "index.html"], 2);
+        var context = InvestigationEvidenceContext.Create(investigation, files);
+        var issues = Enumerable.Range(1, 9).Select(i => Sha256Hex.Of("fixture-issue-" + i).Value).ToArray();
+        var work = issues.Select(id => new D12SuccessorWorkItem(id,
+            JsonSerializer.SerializeToElement(new { issueId = id }),
+            JsonSerializer.SerializeToElement(new { issueId = id, classification = "NeedsVerification" }))).ToArray();
+        var binding = new D12SuccessorBinding("v8-d12-2b-successor-v1", new string('b', 40), D12ConsumedBinding,
+            hash, hash, hash, hash, context.Digest(), investigation.ProjectId, investigation.SourceSha256,
+            investigation.LineageSha256, "fixture", [
+                new(AgentRole.LeadSoftwareEngineer, AgentPurpose.LeadSoftwareEngineer, "fixture:latest", hash),
+                new(AgentRole.TechnicalLead, AgentPurpose.TechnicalLead, "fixture:latest", hash),
+            ], issues, criteria.Select(item => item.CriterionId).ToArray());
+
+        string Respond(AgentCall call)
+        {
+            if (call.Role == AgentRole.TechnicalLead)
+            {
+                return JsonSerializer.Serialize(new
+                {
+                    issueId = call.ReferenceId["d12-successor-finding:".Length..],
+                    disposition = "Unresolved",
+                    criterionIds = Array.Empty<string>(),
+                    citations = Array.Empty<object>(),
+                    rationale = "Fixture unresolved.",
+                });
+            }
+
+            return JsonSerializer.Serialize(new
+            {
+                criterionId = call.ReferenceId["d12-successor-criterion:".Length..],
+                disposition = "Unresolved",
+                supportingIssueIds = Array.Empty<string>(),
+                citations = Array.Empty<object>(),
+                causalPath = "Fixture unresolved.",
+                counterEvidence = "Fixture only.",
+                requiredVerification = "Not verified.",
+            });
+        }
+
+        var directory = Path.Combine(Path.GetTempPath(), "ca-d12-successor-coordinator-" + HexId.New());
+        try
+        {
+            var ledger = new BoundedCommissionLedger(directory);
+            var fixture = new D12SuccessorFixtureInvoker(Respond);
+            var gate = new D12SuccessorGate(binding, context, ledger, fixture, _ => Task.CompletedTask);
+            await gate.ClaimAsync(binding.Confirmation(), Token);
+            var result = await RunD12SuccessorAsync(binding, context, gate, work, new HashSet<string>(), Token);
+            Assert.Equal(9, result.Findings.Count);
+            Assert.Equal(7, result.Criteria.Count);
+            Assert.False(result.EvidenceCompleteForPlanning || result.FunctionalVerification || result.RepairAuthorized || result.ExecutionEnabled);
+            Assert.Equal(16, fixture.Calls.Count);
+            Assert.All(fixture.Calls.Take(9), call => Assert.Equal(AgentRole.TechnicalLead, call.Role));
+            Assert.All(fixture.Calls.Skip(9), call => Assert.Equal(AgentRole.LeadSoftwareEngineer, call.Role));
+            Assert.All(fixture.Calls, call => Assert.Contains(InvestigationEvidenceContext.EvidencePolicy, call.Policy));
+            Assert.Equal(33, Directory.EnumerateFiles(directory).Count());
+            Assert.Equal(16, result.Findings.Select(item => item.IndependentReceiptSha256)
+                .Concat(result.Criteria.Select(item => item.CausalAssessment.IndependentReceiptSha256))
+                .Distinct(StringComparer.Ordinal).Count());
+            Assert.Throws<DomainException>(() => D12SuccessorObject("{\"issueId\":\"x\",\"issueId\":\"y\"}", "issueId"));
+            Assert.Throws<DomainException>(() => D12SuccessorObject("{\"issueId\":\"x\",\"verified\":true}", "issueId"));
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
     }
 }
