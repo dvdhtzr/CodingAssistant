@@ -293,7 +293,7 @@ public sealed class CausalInvestigationTests
         Assert.Contains(result, o => o.Kind == "GuardPrecedesDownstreamReadCandidate" && o.Subject == "stage");
         var source = Context(File("main.js", script), File("page.html", markup));
         var catalog = CausalEvidenceCatalog.Capture(source);
-        var trace = Assert.Single(result.Where(o => o.Kind == "RequirementClickForwardingTrace" && o.Subject == "Activate"));
+        var trace = Assert.Single(result, o => o.Kind == "RequirementClickForwardingTrace" && o.Subject == "Activate");
         var lines = catalog.References.Where(r => trace.EvidenceIds.Contains(r.Id)).Select(r => r.Text).ToArray();
         Assert.Contains(lines, line => line.Contains("querySelectorAll", StringComparison.Ordinal));
         Assert.Contains(lines, line => line.Contains("textContent", StringComparison.Ordinal));
