@@ -75,6 +75,19 @@ public sealed class CausalInvestigationTests
         var assignment = CausalInvestigationProtocol.Assign(catalog, "workflow:1", observations, 1, Assertions().ProjectionSha256);
         var independentlyReconstructed = CausalInvestigationProtocol.ReconstructAssignment(source, Assertions(), "workflow:1", 1);
         Assert.Equal(assignment.Digest(), independentlyReconstructed.Digest());
+        var control = Context(File("main.js", source.Files[0].Content.Replace("buffer += value;",
+            "stage = 'Activate';", StringComparison.Ordinal)), source.Files[1]);
+        var controlObservations = CausalInvestigationProjection.Project(control,
+            CausalEvidenceCatalog.Capture(control), Assertions());
+        Assert.DoesNotContain(controlObservations, o => o.Kind == "GuardWithOnlyEmptyDirectWritesObserved");
+        var inertMarkup = Context(source.Files[0], File("page.html", """
+            <!-- <output id="status"></output> -->
+            <div title='id="status"'></div>
+            <template><output id="status"></output></template>
+            <script src="main.js"></script>
+            """));
+        Assert.DoesNotContain(CausalInvestigationProjection.Project(inertMarkup,
+            CausalEvidenceCatalog.Capture(inertMarkup), Assertions()), o => o.Kind == "LiteralDomIdCounterevidence");
         var changed = source with { Files = [source.Files[0] with { Content = "tampered" }, source.Files[1]] };
         Assert.Throws<DomainException>(() => CausalEvidenceCatalog.Capture(changed));
         var changedValid = Context(File("main.js", "let stage = 'Activate';"), source.Files[1]);
