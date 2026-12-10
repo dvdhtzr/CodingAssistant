@@ -1,13 +1,18 @@
 # Coordinated V2 / Agent Observatory roadmap
 
+**Current checkpoint — 2026-12-10:** Owner reports `V8_FINAL_INTEGRATION_PASS` for the V8 development foundation; main inspected at `00fa0c5b004203499e905aaaf3fb8758ab514d45` (PR #329). Raw local final report, tested SHA and counts were not supplied with this amendment; do not infer them. V8 development integration is accepted for sequencing, not generated-source runtime qualification, product acceptance, execution promotion or cutover. D12.4 E3/F and original outstanding qualification obligations remain open, not waived. Owner approved AK1 → AK2 → AK3 before AO4. See [coordinated roadmap](COORDINATED_ROADMAP.md) and [knowledge/tool plan](V8_AGENT_KNOWLEDGE_TOOL_INTEGRATION_PLAN.md). Original order identifiers retained; 3a–3c are insertion positions, not renumbered milestones.
+
 Owner-approved sequence, 2026-12-06. Verified integration baseline: `549c5178451aada109fadc953d98d20ce5fbb948` (PR #326). This is a navigation and status ledger, not a replacement for milestone definitions or security policy.
 
 | Order | Deliverable | State / exit |
 |---|---|---|
 | 1 | Reconcile integration baseline | Complete for sequence and integration; V8 route audit carried into V8 |
 | 2 | AO3 Final Acceptance | Accepted and merged #310 at e6eaebbd; explicit owner-approved controlled replay alternative |
-| 3 | V8 | Active on feature/v8-qualification-adapter; #311–#326 qualified and merged; 30 bounded route replacements qualified; revised actual QA coverage and read-only pinned binder qualified; runtime/product acceptance open |
-| 4 | AO4 | Genuine six-role coverage after stable V8 contracts |
+| 3 | V8 | Development integration accepted for sequencing; #329; owner-reported V8_FINAL_INTEGRATION_PASS; runtime/product acceptance open |
+| 3a | AK1 — Agent Knowledge (RAG) | Active; AK1_ACCEPTANCE_PASS pending |
+| 3b | AK2 — Agent Capabilities (MCP) | Pending AK1; AK2_ACCEPTANCE_PASS |
+| 3c | AK3 — Six-role Knowledge and Tool Integration | Pending AK2; AK3_ACCEPTANCE_PASS |
+| 4 | AO4 | Genuine six-role coverage after stable V8 contracts and AK3 acceptance |
 | 5 | AET scenario acceptance | All 20 original scenarios accounted for with evidence boundaries |
 | 6 | AO5 | Workflow Explorer per Observatory plan |
 | 7 | V9 | Owner-defined product frontend scope and acceptance |

@@ -1,5 +1,7 @@
 # Agent Observatory — implementation plan
 
+**Current checkpoint — 2026-12-10:** Owner reports `V8_FINAL_INTEGRATION_PASS` for the V8 development foundation; main inspected at `00fa0c5b004203499e905aaaf3fb8758ab514d45` (PR #329). Raw local final report, tested SHA and counts were not supplied with this amendment; do not infer them. V8 development integration is accepted for sequencing, not generated-source runtime qualification, product acceptance, execution promotion or cutover. D12.4 E3/F and original outstanding qualification obligations remain open, not waived. Owner approved AK1 → AK2 → AK3 before AO4. See [coordinated roadmap](COORDINATED_ROADMAP.md) and [knowledge/tool plan](V8_AGENT_KNOWLEDGE_TOOL_INTEGRATION_PLAN.md). AO3 remains accepted; AO4 starts only after AK3 acceptance, with original AO4–AO6 entry/exit and scope unchanged. No unrestricted native or MCP permissions granted.
+
 **Status:** AO1 integrated; AO2 integrated after owner-local acceptance; G1 accepted within documented limits. G2 approved; AO3 final acceptance complete with owner-approved performance evidence disposition. Protected availability defaults off; explicit key initialization and per-project consent required.
 **Date:** 2026-12-04.
 **Baseline inspected:** main at `27e5600ea6bb36950d15d64106dd06b666031f89`.
