@@ -228,6 +228,16 @@ $oldReuse = [Environment]::GetEnvironmentVariable('MSBUILDDISABLENODEREUSE','Pro
 SaveState
 try {
     $env:MSBUILDDISABLENODEREUSE = '1'
+    $liveLauncher = Join-Path $v2 'Invoke-V8D12CausalCohort.ps1'
+    $tokens = $null
+    $parseErrors = $null
+    $null = [System.Management.Automation.Language.Parser]::ParseFile($liveLauncher,[ref]$tokens,[ref]$parseErrors)
+    if ($parseErrors.Count -gt 0) {
+        $parseErrors | Format-List | Out-Host
+        throw 'Actual cohort launcher syntax validation failed'
+    }
+    $state['actualLauncherSyntaxPassed'] = $true
+    SaveState
     RunStage 'format' @('format','CodingAssistant.slnx','--verify-no-changes')
     RunStage 'build' @('build','CodingAssistant.slnx')
     try {
