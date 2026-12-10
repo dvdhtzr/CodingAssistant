@@ -1,0 +1,299 @@
+using System.Net.Http.Json;
+using System.Text.Json;
+using CodingAssistant.Agents;
+using CodingAssistant.Application.Review;
+using CodingAssistant.Domain;
+using CodingAssistant.Domain.Engineering;
+using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Domain.Review;
+using CodingAssistant.Infrastructure.Execution;
+using CodingAssistant.Infrastructure.Persistence;
+using CodingAssistant.Infrastructure.Storage;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace CodingAssistant.Host.Tests;
+
+public sealed partial class VerificationScopeTests
+{
+    private const string D12ConsumedCommit = "7ae6f8073962c7b465c82c750f3000b9f3d13efb";
+    private const string D12ConsumedBinding = "7b7c3ebad2467cb8f84e9a1b684dee6bf447d318b81177bb173f71ec3ee27a94";
+
+    private static readonly Dictionary<string, string> D12HistoricalFilePins = new(StringComparer.Ordinal)
+    {
+        ["investigation.claim"] = "55f0694e52d25df451bb7680c00c79054c213dd5241faf8f0936bfbc9ec2e582",
+        ["lead-review.json"] = "aa47cb24871792f4da4b434d8300fddbdc933cbb2b9d7674029e264209fb4839",
+        ["original-proposal.json"] = "a86b79299710c0ab91826e1f4eac5f4521023ae7c0281c4c472b2ada996602ef",
+        ["classified-proposal.json"] = "b1c1e91f3279d89b11542196f37474f5bf01c592790302d2a564fdf92c8c014f",
+        ["adaptive-plan.json"] = "466ba2d41b4551a03353ff66f931af354c3f21a21835eef76976e8d98355f544",
+        ["terminal.json"] = "510ad1a7dc19a015ceb3262522dd2f9a342f20fecb49fa8c6f57b548edc52c1f",
+    };
+
+    private static string D12EscalatedLedgerSnapshot()
+    {
+        var directory = D12InvestigationDirectory();
+        var expected = D12HistoricalFilePins.Keys.Concat(new[] { "collaboration.json", "lead-admission.json" })
+            .Concat(new[] { (Role: "LeadSoftwareEngineer", Count: 4), (Role: "TechnicalLead", Count: 9) }
+                .SelectMany(role => Enumerable.Range(1, role.Count).SelectMany(index =>
+                    new[] { "admission", "accepted" }.Select(kind =>
+                        $"round-{role.Role}-{index:D2}.{kind}.json")))).Order(StringComparer.Ordinal).ToArray();
+        Assert.Equal(expected, Directory.EnumerateFileSystemEntries(directory)
+            .Select(path => Path.GetFileName(path)!).Order(StringComparer.Ordinal));
+        return CanonicalJson.Hash(expected.Select(name =>
+        {
+            var path = Path.Combine(directory, name);
+            PrivateDataDirectory.ValidateFile(path);
+            var sha = BoundedHash(path);
+            if (D12HistoricalFilePins.TryGetValue(name, out var expectedSha))
+            {
+                Assert.Equal(expectedSha, sha);
+            }
+
+            return new { Name = name, Sha256 = sha };
+        }).ToArray()).Value;
+    }
+
+    [Fact]
+    public void D12_2B_model_free_context_and_adjudication_controls()
+    {
+        var hash = new string('a', 64);
+        var issue = new string('b', 64);
+        var other = new string('c', 64);
+        var files = new[]
+        {
+            new EngineeringSourceFile("app.js", "Script", "// handler fixture", Sha256Hex.Of("// handler fixture").Value, HexId.New(), "fixture"),
+            new EngineeringSourceFile("index.html", "Entry", "<button>fixture</button>", Sha256Hex.Of("<button>fixture</button>").Value, HexId.New(), "fixture"),
+        };
+        var investigation = new RuntimeFailureInvestigation("runtime-failure-investigation-v1", HexId.New(),
+            HexId.New(), SourceFingerprints.Of(files), hash, hash, hash, hash, HexId.New(), hash, hash, hash, hash, hash,
+            [new("arithmetic:1", "fixture1", "Failed", "Mouse action"), new("history:1", "fixture2", "Failed", "History action")],
+            ["app.js", "index.html"], 2);
+        var context = InvestigationEvidenceContext.Create(investigation, files);
+        Assert.Equal(context.Digest(), InvestigationEvidenceContext.Create(investigation, files.Reverse().ToArray()).Digest());
+        Assert.Throws<DomainException>(() => InvestigationEvidenceContext.Create(investigation, [files[0]]));
+        Assert.Throws<DomainException>(() => InvestigationEvidenceContext.Create(investigation, [files[0], files[0]]));
+        var original = new Dictionary<string, string> { [issue] = "NeedsVerification", [other] = "NeedsVerification" };
+        var supported = new InvestigationFindingAssessment(issue, "NeedsVerification",
+            InvestigationFindingDisposition.SourceSupportedForPlanning, context.Digest(), hash, ["arithmetic:1"],
+            [new("app.js", files[0].Sha256, 1, "// handler fixture"), new("index.html", files[1].Sha256, 1, "<button>")],
+            "Fixture causal hypothesis, not verified.");
+        var unresolved = new InvestigationFindingAssessment(other, "NeedsVerification",
+            InvestigationFindingDisposition.Unresolved, context.Digest(), hash, ["history:1"], [], "Insufficient evidence.");
+        var partial = InvestigationAdjudication.Create(context, original, [supported, unresolved]);
+        Assert.False(partial.EvidenceCompleteForPlanning || partial.FunctionalVerification || partial.RepairAuthorized || partial.ExecutionEnabled);
+        Assert.True(partial.Criteria[0].EvidenceSufficientForPlanning);
+        Assert.False(partial.Criteria[1].EvidenceSufficientForPlanning);
+        Assert.All(partial.Findings, finding => Assert.Equal("NeedsVerification", finding.OriginalClassification));
+        Assert.Throws<DomainException>(() => InvestigationAdjudication.Create(context, original, [supported]));
+        Assert.Throws<DomainException>(() => InvestigationAdjudication.Create(context, original, [supported, supported]));
+        Assert.Throws<DomainException>(() => InvestigationAdjudication.Create(context, original,
+            [supported with { OriginalClassification = "ImplementationDefect" }, unresolved]));
+        Assert.Throws<DomainException>(() => InvestigationAdjudication.Create(context, original,
+            [supported with { CriterionIds = ["not-a-criterion"] }, unresolved]));
+        Assert.Throws<DomainException>(() => InvestigationAdjudication.Create(context, original,
+            [supported with { Citations = [new("app.js", hash, 1, "// handler fixture")] }, unresolved]));
+        Assert.Throws<DomainException>(() => InvestigationAdjudication.Create(context, original,
+            [supported with { Citations = [new("app.js", files[0].Sha256, 2, "// handler fixture")] }, unresolved]));
+        Assert.Throws<DomainException>(() => InvestigationAdjudication.Create(context, original,
+            [supported with { ContextSha256 = hash }, unresolved]));
+        var complete = InvestigationAdjudication.Create(context, original,
+            [supported, unresolved with
+            {
+                Disposition = InvestigationFindingDisposition.SourceSupportedForPlanning,
+                Citations = [new("app.js", files[0].Sha256, 1, "// handler fixture")],
+            }]);
+        Assert.True(complete.EvidenceCompleteForPlanning);
+        Assert.False(complete.FunctionalVerification || complete.RepairAuthorized || complete.ExecutionEnabled);
+    }
+
+    [Fact]
+    public async Task D12_2B_owner_consumed_investigation_readback()
+    {
+        if (Environment.GetEnvironmentVariable("CA_V8_D12_2B_READBACK") != "1")
+        {
+            Assert.Skip("Explicit owner-local model-free D12.2B readback only.");
+            return;
+        }
+
+        Assert.True(OperatingSystem.IsWindows());
+        var commit = D11Required("CA_V8_COMMIT");
+        Assert.Matches("^[a-f0-9]{40}$", commit);
+        var token = Token;
+        var directory = D12InvestigationDirectory();
+        var ledgerHash = D12EscalatedLedgerSnapshot();
+        Task<JsonElement> Read(string name) => ReadBoundedJsonAsync(Path.Combine(directory, name), token);
+        var terminal = await Read("terminal.json");
+        var claim = await Read("investigation.claim");
+        var lead = await Read("lead-review.json");
+        var original = await Read("original-proposal.json");
+        var classified = await Read("classified-proposal.json");
+        var adaptive = await Read("adaptive-plan.json");
+        var session = await Read("collaboration.json");
+        var admission = await Read("lead-admission.json");
+        Assert.Equal(D12ConsumedCommit, Field(terminal, "commit"));
+        Assert.Equal("InvestigationEscalated", Field(terminal, "stage"));
+        Assert.Equal(D12ConsumedBinding, Field(terminal, "bindingSha256"));
+        Assert.Equal(D12ConsumedBinding, CanonicalJson.Hash(terminal.GetProperty("binding")).Value);
+        Assert.Equal(D12ConsumedBinding, Field(claim, "bindingSha256"));
+        Assert.Equal(Sha256Hex.Of("AUTHORIZE D12 INVESTIGATION " + D12ConsumedBinding).Value, Field(claim, "confirmationSha256"));
+        Assert.True(terminal.GetProperty("passed").GetBoolean());
+        Assert.True(terminal.GetProperty("actualInferenceRequested").GetBoolean());
+        foreach (var flag in new[] { "sourceRegenerated", "generatedSourceExecuted", "repairAuthorized", "executionEnabled",
+            "runtimeQualified", "productAccepted" })
+        {
+            Assert.False(terminal.GetProperty(flag).GetBoolean());
+        }
+
+        var result = terminal.GetProperty("result");
+        foreach (var pair in new[] { ("session", session), ("lead", lead), ("proposal", classified), ("adaptive", adaptive) })
+        {
+            Assert.Equal(CanonicalJson.Hash(pair.Item2), CanonicalJson.Hash(result.GetProperty(pair.Item1)));
+        }
+
+        Assert.Equal(Field(admission, "id"), Field(lead, "id"));
+        Assert.Equal(Field(admission, "bindingSha256"), Field(lead, "bindingSha256"));
+        Assert.Equal(Field(original, "id"), Field(classified, "id"));
+        Assert.Equal(Field(original, "proposalSha256"), Field(classified, "proposalSha256"));
+        Assert.Equal(CanonicalJson.Hash(original.GetProperty("snapshot")), CanonicalJson.Hash(classified.GetProperty("snapshot")));
+        Assert.Empty(original.GetProperty("decisions").EnumerateArray());
+        var findings = original.GetProperty("snapshot").GetProperty("findings").EnumerateArray().ToArray();
+        var decisions = classified.GetProperty("decisions").EnumerateArray().ToArray();
+        var actions = adaptive.GetProperty("plan").GetProperty("actions").EnumerateArray().ToArray();
+        Assert.Equal(9, findings.Length);
+        Assert.Equal(9, decisions.Length);
+        Assert.Equal(9, actions.Length);
+        Assert.Equal(9, decisions.Select(item => Field(item, "issueId")).Distinct(StringComparer.Ordinal).Count());
+        Assert.Empty(classified.GetProperty("candidatePaths").EnumerateArray());
+        Assert.Empty(adaptive.GetProperty("plan").GetProperty("repairCandidatePaths").EnumerateArray());
+        var acceptedLead = new List<JsonElement>();
+        var acceptedTriage = new List<JsonElement>();
+        var binding = terminal.GetProperty("binding").Deserialize<D12InvestigationBinding>(CandidatePreparationJson)!;
+        Assert.Equal(D12ConsumedBinding, binding.Digest());
+        foreach (var role in new[] { (Name: "LeadSoftwareEngineer", Count: 4), (Name: "TechnicalLead", Count: 9) })
+        {
+            for (var i = 1; i <= role.Count; i++)
+            {
+                var slot = $"round-{role.Name}-{i:D2}";
+                var admitted = await Read(slot + ".admission.json");
+                var accepted = await Read(slot + ".accepted.json");
+                Assert.Equal(D12ConsumedBinding, Field(admitted, "bindingSha256"));
+                Assert.Equal(D12ConsumedBinding, Field(accepted, "bindingSha256"));
+                Assert.Equal(binding.Investigation.Digest(), Field(admitted, "investigationSha256"));
+                Assert.Equal(binding.Investigation.SourceSha256, Field(admitted, "sourceSha256"));
+                Assert.Equal(role.Name, Field(admitted, "role"));
+                Assert.Equal(role.Name, Field(accepted, "role"));
+                Assert.Equal(Field(admitted, "referenceId"), Field(accepted, "referenceId"));
+                Assert.Equal(Field(admitted, "digest"), Field(accepted, "modelDigest"));
+                Assert.True(HexId.IsValid(Field(accepted, "leaseId")));
+                Assert.True(Sha256Hex.IsValid(Field(accepted, "responseSha256")));
+                (role.Name == "TechnicalLead" ? acceptedTriage : acceptedLead).Add(accepted);
+            }
+        }
+
+        foreach (var report in lead.GetProperty("reports").EnumerateArray())
+        {
+            Assert.Single(acceptedLead, receipt => Field(receipt, "leaseId") == Field(report, "leaseId") &&
+                Field(receipt, "responseSha256") == Field(report, "responseSha256"));
+        }
+
+        foreach (var decision in decisions)
+        {
+            var id = Field(decision, "issueId");
+            var finding = Assert.Single(findings, item => Field(item, "issueId") == id);
+            var delegated = decision.GetProperty("delegated");
+            var delegatedBinding = delegated.GetProperty("binding");
+            Assert.Equal("NeedsVerification", Field(decision, "classification"));
+            Assert.Equal(id, Field(delegatedBinding, "issueId"));
+            Assert.Equal(Field(original, "id"), Field(delegatedBinding, "proposalId"));
+            Assert.Equal(Field(original, "proposalSha256"), Field(delegatedBinding, "proposalSha256"));
+            Assert.Equal(CanonicalJson.Hash(finding.GetProperty("reference")), CanonicalJson.Hash(delegatedBinding.GetProperty("finding")));
+            Assert.Single(acceptedTriage, receipt => Field(receipt, "leaseId") == Field(delegated, "leaseId") &&
+                Field(receipt, "responseSha256") == Field(delegated, "responseSha256"));
+            var action = Assert.Single(actions, item => Field(item, "issueId") == id);
+            Assert.Equal("NeedsIndependentEvidence", Field(action, "state"));
+            Assert.Equal(Field(delegated, "leaseId"), Field(action, "classificationLeaseId"));
+            Assert.Equal(Field(delegated, "jobId"), Field(action, "classificationJobId"));
+        }
+
+        Assert.Equal(9, decisions.Select(item => Field(item.GetProperty("delegated"), "leaseId")).Distinct(StringComparer.Ordinal).Count());
+        var input = await ReadD11NativePreparationAsync(token);
+        var inputHash = CanonicalJson.Hash(input);
+        Assert.Equal(binding.OwnerLedgerSha256, D12OwnerLedgerSnapshot());
+        var positive = Assert.Single(input.Candidates, item => item.Scenario == "positive");
+        var source = Assert.Single(input.Retained.Packages, item => item.Scenario == "positive");
+        var execution = (await ReadBoundedJsonAsync(Path.Combine(D11PositiveOwnerDirectory(), "execution-result.json"), token))
+            .Deserialize<NativeQualificationExecutionResult>(CandidatePreparationJson)!;
+        using var response = JsonDocument.Parse(execution.Observation.ResponseJson);
+        var investigation = RuntimeFailureInvestigation.Prepare(positive.NativeIdentity, D12FailedAttempt,
+            D12FailedPlan, D12AuthorizationHash, D12ResponseHash, D12CleanupHash, D12JournalHash,
+            response.RootElement.GetProperty("result").GetProperty("observations").GetProperty("cases"), source.SourceFiles);
+        Assert.Equal(binding.Investigation.Digest(), investigation.Digest());
+        Assert.Equal(7, investigation.FailedCriteria.Count);
+        var evidence = InvestigationEvidenceContext.Create(investigation, source.SourceFiles);
+        foreach (var report in lead.GetProperty("reports").EnumerateArray())
+        {
+            var file = Assert.Single(evidence.Files, item => item.Path == Field(report, "path"));
+            Assert.Equal(file.Sha256, Field(report, "sourceSha256"));
+        }
+
+        var reportPath = Path.GetFullPath(D11Required("CA_V8_D12_2B_REPORT"));
+        var workspace = Path.GetDirectoryName(reportPath)!;
+        Assert.False(Directory.Exists(workspace));
+        PrivateDataDirectory.Ensure(workspace);
+        var copy = Path.Combine(workspace, "disposable-readback");
+        var databaseHash = await CopyD11CoverageSnapshotAsync(copy, token);
+        using (var snapshot = TestHost.Open(copy, qualificationServices: services =>
+        {
+            services.AddSingleton<IChatClientFactory>(_ => new QualificationNoInferenceFactory());
+        }))
+        {
+            var project = ProjectId.Parse(investigation.ProjectId);
+            using var client = snapshot.CreateAuthenticatedClient();
+            var persisted = await client.GetFromJsonAsync<RepairProposalView>(ProposalUrl(project) + "/" +
+                Field(classified, "id") + "/triage", token);
+            Assert.NotNull(persisted);
+            Assert.Equal(CanonicalJson.Hash(classified), CanonicalJson.Hash(persisted));
+            var review = await snapshot.Services.GetRequiredService<LeadReviewService>().GetAsync(project, Field(lead, "id"), token);
+            Assert.Equal(CanonicalJson.Hash(lead), CanonicalJson.Hash(review));
+            await using var db = await snapshot.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(token);
+            foreach (var candidate in input.Retained.Packages)
+            {
+                var current = await EfEngineeringVerificationReader.ReadAsync(db, ProjectId.Parse(candidate.ProjectId),
+                    candidate.FinalRunId, token);
+                Assert.True(current.LatestSource && current.SourceDiagnosticCurrent);
+                Assert.Equal(candidate.Scope.SourceFingerprint, current.State.SourceFingerprint());
+                Assert.Equal(candidate.Scope.LineageSha256, current.LineageSha256);
+                Assert.Equal(CanonicalJson.Hash(candidate.SourceFiles),
+                    CanonicalJson.Hash(current.State.Sources.OrderBy(item => item.Path, StringComparer.Ordinal).ToArray()));
+            }
+
+            Assert.Equal(2, await db.EngineeringRuns.CountAsync(token));
+            Assert.False(await db.LineageRepairAuthorizations.AnyAsync(token));
+            Assert.False(await db.DelegatedRepairAuthorizations.AnyAsync(token));
+        }
+
+        Assert.Equal(databaseHash, BoundedHash(new SqliteDatabase(D11LiveLedgerPath() + "-host").FilePath));
+        Assert.Equal(ledgerHash, D12EscalatedLedgerSnapshot());
+        Assert.Equal(binding.OwnerLedgerSha256, D12OwnerLedgerSnapshot());
+        Assert.Equal(inputHash, CanonicalJson.Hash(await ReadD11NativePreparationAsync(token)));
+        new BoundedCommissionLedger(workspace).WriteOnce(Path.GetFileName(reportPath), new
+        {
+            commit,
+            stage = "ConsumedInvestigationReconciled",
+            passed = true,
+            consumedBindingSha256 = D12ConsumedBinding,
+            ledgerSha256 = ledgerHash,
+            retainedDatabaseSha256 = databaseHash,
+            investigationSha256 = investigation.Digest(),
+            contextSha256 = evidence.Digest(),
+            criteria = investigation.FailedCriteria.Select(item => item.CriterionId).ToArray(),
+            classifications = decisions.Select(item => new { IssueId = Field(item, "issueId"), Classification = Field(item, "classification") }).ToArray(),
+            actualInferenceRequested = false,
+            generatedSourceExecuted = false,
+            repairAuthorized = false,
+            executionEnabled = false,
+            runtimeQualified = false,
+            productAccepted = false,
+        });
+    }
+}
