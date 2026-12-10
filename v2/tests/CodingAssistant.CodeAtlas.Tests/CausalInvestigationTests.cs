@@ -146,6 +146,95 @@ public sealed class CausalInvestigationTests
         }
     }
 
+
+    [Fact]
+    public void D12_3_independent_readback_reconstructs_rounds_and_rejects_replay()
+    {
+        var context = Context(File("main.js", """
+            let stage = '';
+            function route(value) {
+                if (value === 'Finish') {
+                    finish();
+                    return;
+                }
+            }
+            function finish() {
+                if (stage === '') {
+                    return;
+                }
+            }
+            const present = document.getElementById('status');
+            """),
+            File("page.html", """
+                <output id="status"></output>
+                <script src="main.js"></script>
+                """),
+            File("unlinked.html", """
+                <output id="status"></output>
+                """));
+        var assertions = Assertions();
+        CausalInvestigationReadback Read(params CausalRetainedRound[] rounds) =>
+            CausalInvestigationReadbackService.Review(context, assertions, "workflow:1", rounds);
+        CausalRetainedRound Round(CausalInvestigationAssignment assignment, string receipt, bool complete)
+        {
+            var raw = JsonSerializer.Serialize(new
+            {
+                decision = complete ? "ReviewCandidates" : "Unresolved",
+                selectedIds = complete ? assignment.CandidateIds.ToArray() : [],
+                consideredCounterevidenceIds = complete ? assignment.CounterevidenceIds.ToArray() : [],
+            });
+            return new(assignment.Digest(), Sha256Hex.Of(receipt).Value, Sha256Hex.Of(raw).Value, raw);
+        }
+
+        var initial = Read();
+        Assert.Equal("AwaitingResponse", initial.Status);
+        var firstAssignment = Assert.IsType<CausalInvestigationAssignment>(initial.NextAssignment);
+        Assert.NotEmpty(firstAssignment.CandidateIds);
+        Assert.NotEmpty(firstAssignment.CounterevidenceIds);
+        var first = Round(firstAssignment, "receipt-one", false);
+        var correction = Read(first);
+        Assert.Equal("CorrectionRequired", correction.Status);
+        Assert.Equal(firstAssignment.CounterevidenceIds, correction.Rounds[0].Check.MissingCounterevidenceIds);
+        var secondAssignment = Assert.IsType<CausalInvestigationAssignment>(correction.NextAssignment);
+        Assert.Equal(2, secondAssignment.Round);
+        var second = Round(secondAssignment, "receipt-two", true);
+        var complete = Read(first, second);
+        Assert.Equal("AwaitingIndependentSemanticReview", complete.Status);
+        Assert.Null(complete.NextAssignment);
+        Assert.Equal(complete.Digest(), Read(first, second).Digest());
+        Assert.False(complete.SemanticSufficiencyEstablished);
+        Assert.False(complete.FunctionalVerification);
+        Assert.False(complete.RepairAuthorized);
+        Assert.False(complete.ExecutionEnabled);
+        Assert.Contains(complete.Observations, o => o.EvidenceClassification == "LexicalHypothesis");
+        Assert.Contains(complete.Observations, o => o.EvidenceClassification == "LiteralLinkedDeclaration");
+        Assert.All(complete.Observations, o => Assert.NotEmpty(o.References));
+
+        Assert.Throws<DomainException>(() => Read(first with { RawResponse = first.RawResponse + " " }));
+        Assert.Throws<DomainException>(() => Read(second));
+        Assert.Throws<DomainException>(() => Read(first, first));
+        Assert.Throws<DomainException>(() => Read(first, second with { ReceiptSha256 = first.ReceiptSha256 }));
+        Assert.Throws<DomainException>(() => Read(first, second, second));
+        var omitted = Round(secondAssignment, "receipt-two", false);
+        var thirdAssignment = Assert.IsType<CausalInvestigationAssignment>(Read(first, omitted).NextAssignment);
+        var third = Round(thirdAssignment, "receipt-three", false);
+        var exhausted = Read(first, omitted, third);
+        Assert.Equal("ExhaustedUnresolved", exhausted.Status);
+        Assert.Null(exhausted.NextAssignment);
+        Assert.False(exhausted.SemanticSufficiencyEstablished);
+        Assert.Throws<DomainException>(() => Read(first, omitted, third, third));
+
+        var linked = CausalInvestigationReadbackService.FindLiteralDeclarationCounterevidence(
+            context, "main.js", "page.html", "status");
+        Assert.Contains(linked, r => r.Path == "main.js" && r.Text.Contains("getElementById", StringComparison.Ordinal));
+        Assert.Contains(linked, r => r.Path == "page.html" && r.Text.Contains("id=", StringComparison.Ordinal));
+        Assert.Contains(linked, r => r.Path == "page.html" && r.Text.Contains("script", StringComparison.Ordinal));
+        Assert.Empty(CausalInvestigationReadbackService.FindLiteralDeclarationCounterevidence(
+            context, "main.js", "unlinked.html", "status"));
+        Assert.Empty(CausalInvestigationReadbackService.FindLiteralDeclarationCounterevidence(
+            context, "main.js", "page.html", "unknown"));
+    }
+
     [Fact]
     public void D12_3_retained_packet_reproduces_frozen_causal_candidates()
     {
@@ -194,6 +283,23 @@ public sealed class CausalInvestigationTests
         foreach (var id in new[] { "display", "history", "history-list" })
         {
             Assert.Contains(observations, o => o.Kind == "LiteralDomIdCounterevidence" && o.Subject == id);
+        }
+
+        foreach (var criterion in context.FailedCriteria)
+        {
+            var initial = CausalInvestigationReadbackService.Review(context, assertions, criterion.CriterionId, []);
+            Assert.Equal("AwaitingResponse", initial.Status);
+            Assert.False(initial.SemanticSufficiencyEstablished);
+            Assert.Contains(initial.Observations, o => o.Kind == "GuardWithOnlyEmptyDirectWritesObserved");
+            Assert.Contains(initial.Observations, o => o.Kind == "LiteralDomIdCounterevidence");
+            Assert.All(initial.Observations, o => Assert.All(o.References, reference =>
+                Assert.Contains(catalog.References, r => r == reference)));
+        }
+
+        foreach (var id in new[] { "display", "history", "history-list" })
+        {
+            Assert.NotEmpty(CausalInvestigationReadbackService.FindLiteralDeclarationCounterevidence(
+                context, "app.js", "index.html", id));
         }
 
         Console.WriteLine("D12_3_FROZEN_CAUSAL_CANDIDATES_REPRODUCED");
