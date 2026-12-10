@@ -75,6 +75,14 @@ public sealed partial class VerificationScopeTests
             Assert.Equal(graph.Digest(), StructuredCausalReasoning.Capture(context, assertions, id).Digest());
             Assert.All(graph.Nodes.Concat(graph.Counterevidence), node =>
                 Assert.Contains(read.Observations, o => o.ObservationSha256 == node.ObservationSha256));
+            // Historical selection-only replies are frozen regression negatives for
+            // the new semantic contract, not new inference admissions.
+            foreach (var round in retained)
+            {
+                Assert.Throws<CodingAssistant.Domain.DomainException>(() =>
+                    StructuredCausalReviewProtocol.Review(context, assertions, id, round.RawResponse));
+            }
+
             Assert.False(graph.SemanticSufficiencyEstablished);
             Assert.False(graph.ExecutionEnabled);
             graphs.Add(graph);
