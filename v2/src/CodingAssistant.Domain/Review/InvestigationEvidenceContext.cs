@@ -81,13 +81,49 @@ public sealed record InvestigationAdjudication(IReadOnlyList<InvestigationFindin
         IReadOnlyList<InvestigationFindingAssessment> assessments,
         IReadOnlyList<InvestigationCriterionCausalAssessment> causalAssessments)
     {
+        ValidateFindings(context, originalClassifications, assessments);
         var criteria = context.FailedCriteria.Select(item => item.CriterionId).ToHashSet(StringComparer.Ordinal);
-        var files = context.Files.ToDictionary(file => file.Path, StringComparer.Ordinal);
+        if (causalAssessments.Count != criteria.Count ||
+            !causalAssessments.Select(item => item.CriterionId).ToHashSet(StringComparer.Ordinal).SetEquals(criteria))
+        {
+            throw new DomainException(ErrorCode.InvalidInput);
+        }
+
+        var ordered = assessments.OrderBy(item => item.IssueId, StringComparer.Ordinal).ToArray();
+        var coverage = context.FailedCriteria.Select(criterion =>
+        {
+            var causal = causalAssessments.Single(item => item.CriterionId == criterion.CriterionId);
+            if (causal.ContextSha256 != context.Digest() ||
+                !Sha256Hex.IsValid(causal.IndependentReceiptSha256) ||
+                !Enum.IsDefined(causal.Disposition) ||
+                string.IsNullOrWhiteSpace(causal.CausalPath) || causal.CausalPath.Length > 4096 ||
+                string.IsNullOrWhiteSpace(causal.CounterEvidence) || causal.CounterEvidence.Length > 4096 ||
+                string.IsNullOrWhiteSpace(causal.RequiredVerification) || causal.RequiredVerification.Length > 4096 ||
+                causal.SupportingIssueIds.Distinct(StringComparer.Ordinal).Count() != causal.SupportingIssueIds.Count ||
+                causal.SupportingIssueIds.Any(id => !ordered.Any(item => item.IssueId == id &&
+                    item.Disposition == InvestigationFindingDisposition.SourceSupportedForPlanning &&
+                    item.CriterionIds.Contains(criterion.CriterionId, StringComparer.Ordinal))) ||
+                (causal.Disposition == InvestigationFindingDisposition.SourceSupportedForPlanning && causal.Citations.Count == 0))
+            {
+                throw new DomainException(ErrorCode.InvalidInput);
+            }
+
+            RequireCitations(context, causal.Citations);
+            // A new source-supported hypothesis may explain a criterion without promoting
+            // any historical finding. A separate criterion review is always mandatory.
+            return new InvestigationCriterionAssessment(causal,
+                causal.Disposition == InvestigationFindingDisposition.SourceSupportedForPlanning);
+        }).ToArray();
+        return new(ordered, coverage);
+    }
+    public static void ValidateFindings(InvestigationEvidenceContext context,
+        IReadOnlyDictionary<string, string> originalClassifications,
+        IReadOnlyList<InvestigationFindingAssessment> assessments)
+    {
+        var criteria = context.FailedCriteria.Select(item => item.CriterionId).ToHashSet(StringComparer.Ordinal);
         if (originalClassifications.Count == 0 || assessments.Count != originalClassifications.Count ||
             !assessments.Select(item => item.IssueId).ToHashSet(StringComparer.Ordinal).SetEquals(originalClassifications.Keys) ||
-            assessments.Select(item => item.IssueId).Distinct(StringComparer.Ordinal).Count() != assessments.Count ||
-            causalAssessments.Count != criteria.Count ||
-            !causalAssessments.Select(item => item.CriterionId).ToHashSet(StringComparer.Ordinal).SetEquals(criteria))
+            assessments.Select(item => item.IssueId).Distinct(StringComparer.Ordinal).Count() != assessments.Count)
         {
             throw new DomainException(ErrorCode.InvalidInput);
         }
@@ -110,58 +146,32 @@ public sealed record InvestigationAdjudication(IReadOnlyList<InvestigationFindin
                 throw new DomainException(ErrorCode.InvalidInput);
             }
 
-            RequireCitations(assessment.Citations);
+            RequireCitations(context, assessment.Citations);
+        }
+    }
+
+    private static void RequireCitations(InvestigationEvidenceContext context, IReadOnlyList<InvestigationCitation> citations)
+    {
+        var files = context.Files.ToDictionary(file => file.Path, StringComparer.Ordinal);
+        if (citations.Count > 16)
+        {
+            throw new DomainException(ErrorCode.InvalidInput);
         }
 
-        void RequireCitations(IReadOnlyList<InvestigationCitation> citations)
+        foreach (var citation in citations)
         {
-            if (citations.Count > 16)
+            if (!files.TryGetValue(citation.Path, out var file) || citation.FileSha256 != file.Sha256 ||
+                string.IsNullOrWhiteSpace(citation.Excerpt) || citation.Excerpt.Length > 2048)
             {
-                throw new DomainException(ErrorCode.InvalidInput);
+                throw new DomainException(ErrorCode.SourceChanged);
             }
 
-            foreach (var citation in citations)
+            var lines = file.Content.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+            if (citation.Line < 1 || citation.Line > lines.Length ||
+                !lines[citation.Line - 1].Contains(citation.Excerpt, StringComparison.Ordinal))
             {
-                if (!files.TryGetValue(citation.Path, out var file) || citation.FileSha256 != file.Sha256 ||
-                    string.IsNullOrWhiteSpace(citation.Excerpt) || citation.Excerpt.Length > 2048)
-                {
-                    throw new DomainException(ErrorCode.SourceChanged);
-                }
-
-                var lines = file.Content.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
-                if (citation.Line < 1 || citation.Line > lines.Length ||
-                    !lines[citation.Line - 1].Contains(citation.Excerpt, StringComparison.Ordinal))
-                {
-                    throw new DomainException(ErrorCode.SourceChanged);
-                }
+                throw new DomainException(ErrorCode.SourceChanged);
             }
         }
-
-        var ordered = assessments.OrderBy(item => item.IssueId, StringComparer.Ordinal).ToArray();
-        var coverage = context.FailedCriteria.Select(criterion =>
-        {
-            var causal = causalAssessments.Single(item => item.CriterionId == criterion.CriterionId);
-            if (causal.ContextSha256 != context.Digest() ||
-                !Sha256Hex.IsValid(causal.IndependentReceiptSha256) ||
-                !Enum.IsDefined(causal.Disposition) ||
-                string.IsNullOrWhiteSpace(causal.CausalPath) || causal.CausalPath.Length > 4096 ||
-                string.IsNullOrWhiteSpace(causal.CounterEvidence) || causal.CounterEvidence.Length > 4096 ||
-                string.IsNullOrWhiteSpace(causal.RequiredVerification) || causal.RequiredVerification.Length > 4096 ||
-                causal.SupportingIssueIds.Distinct(StringComparer.Ordinal).Count() != causal.SupportingIssueIds.Count ||
-                causal.SupportingIssueIds.Any(id => !ordered.Any(item => item.IssueId == id &&
-                    item.Disposition == InvestigationFindingDisposition.SourceSupportedForPlanning &&
-                    item.CriterionIds.Contains(criterion.CriterionId, StringComparer.Ordinal))) ||
-                (causal.Disposition == InvestigationFindingDisposition.SourceSupportedForPlanning && causal.Citations.Count == 0))
-            {
-                throw new DomainException(ErrorCode.InvalidInput);
-            }
-
-            RequireCitations(causal.Citations);
-            // A new source-supported hypothesis may explain a criterion without promoting
-            // any historical finding. A separate criterion review is always mandatory.
-            return new InvestigationCriterionAssessment(causal,
-                causal.Disposition == InvestigationFindingDisposition.SourceSupportedForPlanning);
-        }).ToArray();
-        return new(ordered, coverage);
     }
 }
