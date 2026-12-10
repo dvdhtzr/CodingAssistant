@@ -1,5 +1,6 @@
 using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Domain;
+using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Knowledge;
@@ -46,7 +47,11 @@ internal sealed class EfKnowledgeIndexStore(IDbContextFactory<AppDbContext> cont
                 lease.Role == AgentRole.SolutionArchitect && lease.ReferenceId == "knowledge:" + entry.RequestId &&
                 lease.SourceSha256 == entry.TextSha256 && lease.Model == source.Model &&
                 lease.State == InferenceLeaseState.ResponseAccepted && lease.ModelDigest == source.ModelDigest &&
-                lease.ResponseSha256 == entry.VectorSha256, cancellation))
+                lease.ResponseSha256 == entry.VectorSha256 &&
+                context.ActivityEvents.Any(e => e.ProjectId == request.ProjectId && e.ReferenceType == "OllamaRequest" &&
+                    e.ReferenceId == lease.Id && e.Kind == "OllamaResponseAccepted" &&
+                    e.Actor == ActivityActor.SolutionArchitect && e.Origin == ActivityOrigin.HostObservation &&
+                    e.SourceSha256 == entry.TextSha256 && e.Model == source.Model), cancellation))
             {
                 throw new DomainException(ErrorCode.SourceChanged);
             }

@@ -52,8 +52,10 @@ public sealed partial class KnowledgeIndexService(IKnowledgeIndexStore store, IK
             throw;
         }
 
-        async Task RequireCurrentAsync(CancellationToken token) =>
+        async Task RequireCurrentAsync(CancellationToken token)
+        {
             _ = await store.RequireIndexingAsync(request, token);
+        }
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Knowledge index {RequestId} could not be stopped")]
