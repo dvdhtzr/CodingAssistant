@@ -1,0 +1,155 @@
+# D12.4 first model-free foundation validation. Never calls the actual cohort launcher.
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory=$true)][ValidatePattern('^[a-f0-9]{40}$')][string]$ExpectedCommit,
+    [string]$ReadbackValidation
+)
+$ErrorActionPreference = 'Stop'
+$v2 = $PSScriptRoot
+$root = Split-Path -Parent $v2
+$branch = 'feature/v8-d12-4-structured-causal-reasoning'
+$baseline = '6f3e23b9a91d6052572dae090728cb06bd39205d'
+$entry = '8e582b159e72b8400321e691a214e30a8ab9e4602d5f611958d0e465032bce3a'
+function Git([string[]]$Arguments) {
+    $result = & git.exe -C $root @Arguments
+    if ($LASTEXITCODE -ne 0) { throw "Git failed: $Arguments" }
+    $result
+}
+function Guard {
+    if ((Git @('rev-parse','HEAD')) -cne $ExpectedCommit) { throw 'HEAD mismatch' }
+    if ((Git @('branch','--show-current')) -cne $branch) { throw 'Branch mismatch' }
+    if (Git @('status','--porcelain','--untracked-files=all')) { throw 'Dirty worktree' }
+}
+function Hash([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant() }
+function ReadJson([string]$Path) { Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json }
+if ($env:OS -ne 'Windows_NT') { throw 'Owner Windows required' }
+if ([IO.Path]::GetFullPath($root) -ine (Join-Path $env:USERPROFILE 'source\repos\CodingAssistant-Observatory')) { throw 'Wrong worktree' }
+if ((Git @('remote','get-url','origin')) -notmatch '^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)dvdhtzr/CodingAssistant(?:\.git)?/?$') { throw 'Wrong origin' }
+Guard
+Git @('fetch','origin',$branch) | Out-Host
+if ((Git @('rev-parse','FETCH_HEAD')) -cne $ExpectedCommit) { throw 'Remote branch mismatch' }
+Git @('merge-base','--is-ancestor',$baseline,$ExpectedCommit) | Out-Host
+$allowed = @(
+    'v2/src/CodingAssistant.CodeAtlas/StructuredCausalReasoning.cs',
+    'v2/tests/CodingAssistant.CodeAtlas.Tests/StructuredCausalReasoningTests.cs',
+    'v2/tests/CodingAssistant.Host.Tests/D12StructuredCausalFrozenTests.cs',
+    'v2/Test-V8D12StructuredCausalReasoning.ps1',
+    'v2/docs/V8_D12_4_STRUCTURED_CAUSAL_REASONING_ADR.md'
+)
+$changed = @(Git @('diff','--name-only',$baseline,$ExpectedCommit))
+if (@($changed | Where-Object { $_ -cnotin $allowed }).Count -or
+    @($allowed | Where-Object { $_ -cnotin $changed }).Count) { throw 'Unexpected D12.4 foundation delta' }
+if (Get-ChildItem Env: | Where-Object { $_.Name -match '^CA_|^NODE_|^OPENSSL_(CONF|MODULES)$' }) {
+    throw 'Clear existing qualification and Node overrides'
+}
+if (!$ReadbackValidation) {
+    $location = Join-Path $env:LOCALAPPDATA 'CodingAssistant-V8-D12CausalReadback'
+    $matches = @(Get-ChildItem -LiteralPath $location -Recurse -File -Filter 'd12-3-actual-readback-validation.json' |
+        Where-Object {
+            $candidate = ReadJson $_.FullName
+            $candidate.commit -ceq $baseline -and $candidate.marker -ceq 'V8_D12_ACTUAL_CAUSAL_READBACK_PASS' -and
+            $candidate.status -ceq 'Passed' -and $candidate.entryBindingSha256 -ceq $entry
+        })
+    if ($matches.Count -ne 1) { throw "Expected one matching accepted readback; found $($matches.Count). Supply -ReadbackValidation explicitly." }
+    $ReadbackValidation = $matches[0].FullName
+}
+$ReadbackValidation = (Resolve-Path -LiteralPath $ReadbackValidation).Path
+$read = ReadJson $ReadbackValidation
+if ($read.commit -cne $baseline -or $read.marker -cne 'V8_D12_ACTUAL_CAUSAL_READBACK_PASS' -or
+    $read.status -cne 'Passed' -or $read.entryBindingSha256 -cne $entry -or
+    $read.historicalAuthorizationConsumed -ne $true -or (Hash $read.reviewPacket) -cne $read.reviewPacketSha256 -or
+    (Hash $read.actualValidation) -cne $read.actualValidationSha256) { throw 'Invalid retained readback' }
+$actual = ReadJson $read.actualValidation
+if ((Hash $actual.privateReport) -cne $read.actualReportSha256) { throw 'Historical actual report changed' }
+$report = ReadJson $actual.privateReport
+if ((Hash $report.isolatedDatabase) -cne $read.actualDatabaseSha256) { throw 'Historical actual database changed' }
+$pinned = @{}
+foreach ($file in @($ReadbackValidation,$read.reviewPacket,$read.actualValidation,$actual.privateReport,$report.isolatedDatabase)) {
+    $pinned[$file] = Hash $file
+}
+foreach ($file in Get-ChildItem -LiteralPath $read.fixedDirectory -File -Recurse) { $pinned[$file.FullName] = Hash $file.FullName }
+if (!$pinned.ContainsKey((Join-Path $read.fixedDirectory 'cohort.claim')) -or
+    !$pinned.ContainsKey((Join-Path $read.fixedDirectory 'cohort.terminal.json'))) { throw 'Missing historical ledger' }
+$out = Join-Path (Join-Path $env:LOCALAPPDATA 'CodingAssistant-V8-D12StructuredCausalReasoning') ($ExpectedCommit.Substring(0,12)+'-'+[Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $out -Force | Out-Null
+$state = [ordered]@{
+    commit=$ExpectedCommit; branch=$branch; repository=$root; status='Running'; marker=$null
+    retainedReadback=$ReadbackValidation; retainedReadbackSha256=$pinned[$ReadbackValidation]
+    reviewPacketSha256=$read.reviewPacketSha256; historicalAuthorizationConsumed=$true; stages=@()
+    newActualInferenceRequested=$false; generatedSourceExecuted=$false; repairAuthorized=$false
+    executionEnabled=$false; semanticSufficiencyEstablished=$false; runtimeQualified=$false; productAccepted=$false
+}
+function SaveState {
+    $state | ConvertTo-Json -Depth 15 | Set-Content -LiteralPath (Join-Path $out 'd12-4-foundation-validation.json') -Encoding UTF8
+}
+function RunStage([string]$Name,[string[]]$Arguments) {
+    $stdout = Join-Path $out ($Name+'.stdout.txt')
+    $stderr = Join-Path $out ($Name+'.stderr.txt')
+    $row = [ordered]@{name=$Name; exitCode=$null; stdout=$stdout; stderr=$stderr}
+    $state.stages += $row
+    SaveState
+    $p = $null
+    try {
+        Write-Host ">> $Name"
+        $p = Start-Process -FilePath 'dotnet.exe' -ArgumentList $Arguments -WorkingDirectory $v2 -NoNewWindow -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+        $handle = $p.Handle
+        while (!$p.WaitForExit(30000)) { Write-Host "$Name still running" }
+        $row.exitCode = $p.ExitCode
+        if ($null -eq $row.exitCode -or $row.exitCode -ne 0) { throw "Stage $Name failed: $($row.exitCode)" }
+    } finally {
+        if ($null -ne $p) { $p.Dispose() }
+        SaveState
+        foreach ($file in @($stdout,$stderr)) {
+            if (Test-Path -LiteralPath $file) { Get-Content -LiteralPath $file -Tail 30 | Write-Host }
+        }
+    }
+}
+function RequirePass([string]$Stage,[string]$Test) {
+    if (!(Select-String -LiteralPath (Join-Path $out ($Stage+'.stdout.txt')) -Pattern ('^\s*passed .*\.'+[regex]::Escape($Test)+'(?:\s*\(|\()') -Quiet)) {
+        throw "Missing passing control: $Test"
+    }
+}
+Write-Host "Repository: $root"
+Write-Host "Origin: $(Git @('remote','get-url','origin'))"
+Write-Host "Branch: $branch | commit: $ExpectedCommit"
+Write-Host "Readback: $ReadbackValidation"
+Write-Host "Evidence directory: $out"
+$oldReuse = [Environment]::GetEnvironmentVariable('MSBUILDDISABLENODEREUSE','Process')
+SaveState
+try {
+    $env:MSBUILDDISABLENODEREUSE = '1'
+    RunStage 'format' @('format','CodingAssistant.slnx','--verify-no-changes')
+    RunStage 'build' @('build','CodingAssistant.slnx')
+    RunStage 'codeatlas' @('test','--project','tests/CodingAssistant.CodeAtlas.Tests','--no-build','--output','Detailed','--no-progress','--no-ansi')
+    RequirePass 'codeatlas' 'D12_4_structured_causal_projection_distinguishes_guard_and_conditional_read'
+    RequirePass 'codeatlas' 'D12_4_adaptive_planning_requires_semantic_findings_and_detects_stagnation'
+    $env:CA_V8_D12_4_FROZEN_READBACK = $ReadbackValidation
+    try {
+        RunStage 'frozen-readback' @('test','--project','tests/CodingAssistant.Host.Tests','--no-build','--filter','D12_4_frozen_actual_causal_readback_and_structured_projection','--output','Detailed','--no-progress','--no-ansi')
+    } finally {
+        Remove-Item Env:CA_V8_D12_4_FROZEN_READBACK -ErrorAction SilentlyContinue
+    }
+    RequirePass 'frozen-readback' 'D12_4_frozen_actual_causal_readback_and_structured_projection'
+    foreach ($file in $pinned.Keys) {
+        if ((Hash $file) -cne $pinned[$file]) { throw "Historical evidence changed: $file" }
+    }
+    $ledgerFiles = @(Get-ChildItem -LiteralPath $read.fixedDirectory -File -Recurse)
+    foreach ($file in $ledgerFiles) {
+        if (!$pinned.ContainsKey($file.FullName)) { throw 'Unexpected new historical ledger file' }
+    }
+    Guard
+    $state.status = 'Passed'
+    $state.marker = 'V8_D12_STRUCTURED_CAUSAL_FOUNDATION_PASS'
+    SaveState
+    Write-Host $state.marker -ForegroundColor Green
+} catch {
+    $state.status = 'Failed'
+    $state['error'] = $_.Exception.Message
+    $state.marker = 'V8_D12_STRUCTURED_CAUSAL_FOUNDATION_FAIL'
+    SaveState
+    Write-Host $state.marker -ForegroundColor Red
+    throw
+} finally {
+    [Environment]::SetEnvironmentVariable('MSBUILDDISABLENODEREUSE',$oldReuse,'Process')
+    Write-Host "Evidence directory: $out"
+}
