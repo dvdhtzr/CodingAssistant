@@ -4,7 +4,8 @@ Status: owner reported foundation pass at 9b47ec66fa78506d0d0c51a0d6e5452015e94d
 owner reported independent readback pass at b4a2734181630eb416dd4d534971be0b5485a640;
 owner reported requirement tracing pass at 64f9b336e1b0d8d41b17296bfd1f02894bb05933;
 owner reported causal commission controls pass at b06d687dfbf7fc0283896e19eccc52618341b3e5;
-fifth model-free persistent receipt increment pending owner validation.
+owner reported persistent receipt pass at 69dcf4614943fa580b1f9c1165b261f65c5e5b01;
+sixth model-free owner preparation increment pending owner validation.
 Baseline: 472eb025f74a8a59ebd35f7c6dc4775615bbe356 (D12.2C).
 Successor branch: feature/v8-d12-3-causal-investigation.
 
@@ -164,6 +165,34 @@ reconstructed historical binding and live preflight still need integration;
 the fixture does not establish protection against concurrent external edits
 between database and filesystem operations. Separate actual-model authority
 remains mandatory.
+
+## Owner causal preparation increment
+
+Locate the exact consumed D12.2C actual-validation file by the SHA-256 in
+the accepted readback, validate the actual report and database hashes, and
+refuse database sidecars. Rebuild the accepted historical live binding and
+the frozen source and assertion catalog. Copy the retained SQLite database
+into private validation storage; use a no-inference host to independently
+check all sixteen historical lease/response identities without changing
+the original. Capture a fresh historical baseline from that copy.
+
+Prepare seven distinct criterion bindings and initial assignments with
+the historical model pin, schema digest, exact source, catalog and baseline.
+The maximum prospective budget is three rounds per criterion (21 total).
+The fixed future commission root is keyed by the historical live digest,
+not by a commit or a new report directory. Any existing root blocks new
+preparation; preparation itself never creates it. All historical inputs
+are rehashed and the new report is write-once in private validation storage.
+
+The owner harness requires V8_D12_CAUSAL_OWNER_PREPARATION_PASS. This is
+an offline preparation report, not an actual-model authorization preview:
+authorizationReady and authorizationConsumed remain false. The retained
+model/server identity is a historical pin, not current Ollama inventory
+verification. The future provider adapter must bind exact prompts and
+schema, verify the current model/server, reconstruct the preparation,
+protect the fixed root and consume separate explicit authorization before
+any inference. This does not yet integrate production collaboration jobs
+or resolve semantic sufficiency. No generated application is executed.
 
 ## Limitations and remaining gates
 
