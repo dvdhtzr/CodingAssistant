@@ -101,3 +101,7 @@ Backend fixture commit eef23d4788dff39e7d1ecb5f01748fd8c9acd92b. Added built bro
 ## Final pre-validation review
 
 Acceptance harness commit 5f7c4bc9930eb4599472e104f63d529a5f136edf. Added cancellation-in-flight model-free control and included all enabled knowledge routes in the existing endpoint authentication sweep. Fixed PowerShell pin lookup to avoid automatic $Matches variable collision. Source-level checks only; no build or local runtime evidence. Owner next runs exact current branch/commit using Test-AK1Acceptance.ps1 with explicit -AuthorizeActualLocalInference for the benign actual fixture. No AK2 until accepted.
+
+## Owner checkout and runner repair (2026-12-10)
+
+Owner reported PowerShell parser failure at 9f607bc684e1b862b8ea561cfdedce4da08b5787 before any acceptance stage ran. The Pin function was truncated at a regex end anchor and the remainder of the runner duplicated. Reconstructed the runner from 5f7c4bc9930eb4599472e104f63d529a5f136edf, retaining the intended pin-variable and HTTP client corrections, checked single stage sequence and ASCII text. Owner consolidated to C:\Users\dvdht\source\repos\CodingAssistant; the retired CodingAssistant-Observatory path is not required. Guard now verifies the consolidated checkout and actual Git root as well as origin, branch, exact remote commit and clean tree. Windows parser and acceptance must still be run locally; no criteria or safeguards changed. No pass claimed.
