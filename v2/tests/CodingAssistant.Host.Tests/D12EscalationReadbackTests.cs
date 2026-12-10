@@ -268,7 +268,10 @@ public sealed partial class VerificationScopeTests
             var gate = new D12SuccessorGate(binding, fullContext, ledger, fixture, _ => Task.CompletedTask);
             var call = new AgentCall(ProjectId.Parse(fullInvestigation.ProjectId), AgentRole.TechnicalLead,
                 AgentPurpose.TechnicalLead, "fixture:latest", "d12-successor-finding:" + issues[0],
-                fullInvestigation.SourceSha256, "Fixture only.", []) with { ExpectedModelDigest = hash };
+                fullInvestigation.SourceSha256, "Fixture only.", []) with
+            {
+                ExpectedModelDigest = hash,
+            };
             await Assert.ThrowsAsync<DomainException>(() => gate.ClaimAsync(null, Token));
             await Assert.ThrowsAsync<DomainException>(() => gate.ClaimAsync("AUTHORIZE D12 INVESTIGATION " + D12ConsumedBinding, Token));
             await Assert.ThrowsAsync<DomainException>(() => gate.InvokeAsync(call, Token));
