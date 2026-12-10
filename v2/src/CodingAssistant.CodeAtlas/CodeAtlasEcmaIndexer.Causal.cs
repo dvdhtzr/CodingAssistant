@@ -127,6 +127,20 @@ public static partial class CodeAtlasEcmaIndexer
                 Emit("MemberWriteSyntax", At(-2) + "." + token.Text, Value(2));
             }
 
+            if (token.Text == "switch" && At(1) == "(" && Word(At(2)) &&
+                At(3) == ")" && At(4) == "{")
+            {
+                var end = Closing(tokens, i + 4, "{", "}", tokens.Count);
+                for (var j = i + 5; j + 2 < end; j++)
+                {
+                    if (tokens[j].Depth == tokens[i + 4].Depth + 1 && tokens[j].Text == "case" &&
+                        tokens[j + 1].Literal is { } label && tokens[j + 2].Text == ":")
+                    {
+                        add(tokens[j].Line, "SwitchLiteralCaseSyntax", scope, At(2), label, j, depth + 1);
+                    }
+                }
+            }
+
             if (token.Text == "if" && At(1) == "(")
             {
                 var close = Closing(tokens, i + 1, "(", ")", tokens.Count);
