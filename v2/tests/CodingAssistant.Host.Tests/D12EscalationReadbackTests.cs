@@ -72,7 +72,9 @@ public sealed partial class VerificationScopeTests
     }
 
     private sealed class D12SuccessorGate(D12SuccessorBinding binding, InvestigationEvidenceContext context,
-        BoundedCommissionLedger ledger, IReceiptBoundAgentInvoker inner, Func<CancellationToken, Task> requireCurrent)
+        BoundedCommissionLedger ledger, IReceiptBoundAgentInvoker inner, Func<CancellationToken, Task> requireCurrent,
+        Func<AgentCall, AcceptedAgentReply, CancellationToken, Task>? requirePersistentReceipt = null,
+        string? preparationValidationSha256 = null, string? preparationReportSha256 = null)
     {
         private bool claimedHere;
         private string? claimHash;
@@ -105,6 +107,8 @@ public sealed partial class VerificationScopeTests
                 Binding = binding,
                 BindingSha256 = binding.Digest(),
                 ConfirmationSha256 = Sha256Hex.Of(confirmation!).Value,
+                PreparationValidationSha256 = preparationValidationSha256,
+                PreparationReportSha256 = preparationReportSha256,
             });
             claimHash = BoundedHash(Path.Combine(ledger.DirectoryPath, "successor-investigation.claim"));
             claimedHere = true;
@@ -167,6 +171,11 @@ public sealed partial class VerificationScopeTests
                 throw new DomainException(ErrorCode.InferenceLeaseInterrupted);
             }
 
+            if (requirePersistentReceipt is not null)
+            {
+                await requirePersistentReceipt(call, reply, cancellation);
+            }
+
             ledger.WriteOnce(slot + ".accepted.json", new
             {
                 BindingSha256 = binding.Digest(),
@@ -174,6 +183,7 @@ public sealed partial class VerificationScopeTests
                 reply.LeaseId,
                 reply.ModelDigest,
                 reply.ResponseSha256,
+                reply.Text,
             });
             return reply;
         }
@@ -190,6 +200,7 @@ public sealed partial class VerificationScopeTests
                 Field(receipt, "leaseId") != reply.LeaseId ||
                 Field(receipt, "modelDigest") != reply.ModelDigest ||
                 Field(receipt, "responseSha256") != reply.ResponseSha256 ||
+                Field(receipt, "text") != reply.Text ||
                 hash != BoundedHash(path))
             {
                 throw new DomainException(ErrorCode.InferenceLeaseInterrupted);
