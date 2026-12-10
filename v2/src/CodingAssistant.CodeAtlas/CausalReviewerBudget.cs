@@ -24,14 +24,15 @@ public static class CausalReviewerBudget
     public const int BytesPerEstimatedToken = 2;
 
     public static CausalReviewerBudgetEstimate Estimate(CausalAdjudicationAssignment assignment,
-        long? advertisedContextTokens)
+        long? advertisedContextTokens, bool compact = false)
     {
         if (advertisedContextTokens is <= 0 || assignment.Obligations.Count == 0)
         {
             throw new DomainException(ErrorCode.InvalidInput);
         }
 
-        var prompt = IndependentCausalAdjudication.BuildPrompt(assignment);
+        var prompt = compact ? CompactCausalAdjudicationPrompt.Build(assignment) :
+            IndependentCausalAdjudication.BuildPrompt(assignment);
         var promptBytes = Encoding.UTF8.GetByteCount(prompt.SystemInstructions) +
             Encoding.UTF8.GetByteCount(prompt.UserMessage);
         var schemaBytes = CanonicalJson.Serialize(IndependentCausalAdjudication.ResponseSchema).Length;
