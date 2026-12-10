@@ -146,6 +146,239 @@ public sealed partial class VerificationScopeTests
         private static string Name(HostBoundInvestigationSlot slot) => "round-" + Sha256Hex.Of(slot.ReferenceId).Value;
     }
 
+    private const string D12CAcceptedRecoveryCommit = "e269031f6c3ae7e0b6c85c6b30c8002a4afa3057";
+
+    private sealed record D12CAdapterBinding(D12CRecoveryBinding Recovery, string AcceptedValidationSha256,
+        string AcceptedReportSha256)
+    {
+        internal string Digest() => CanonicalJson.Hash(this).Value;
+        internal string Confirmation() => "AUTHORIZE D12.2C RECEIPT-BOUND CONTINUATION " + Digest();
+    }
+
+    private static string D12CPromptDigest(AgentCall call) =>
+        CanonicalJson.Hash(new { call.Policy, call.Messages }).Value;
+
+    private static object D12CPromptManifest(IEnumerable<AgentCall> calls) => calls.Select(call => new
+    {
+        call.ReferenceId,
+        call.Role,
+        call.Purpose,
+        call.Model,
+        call.ExpectedModelDigest,
+        promptSha256 = D12CPromptDigest(call),
+    }).ToArray();
+
+    // This adapter has no owner-live entry point yet. Its only caller is the model-free control.
+    // An eventual live entry must independently establish Current and Persistent against the
+    // exact prepared evidence and isolated database before constructing the adapter.
+    private sealed class D12CReceiptAdapter(D12CAdapterBinding adapter, InvestigationEvidenceContext context,
+        IReadOnlyList<AgentCall> calls, BoundedCommissionLedger ledger, IReceiptBoundAgentInvoker inner,
+        Func<CancellationToken, Task> requireCurrent,
+        Func<AgentCall, AcceptedAgentReply, CancellationToken, Task> requirePersistentReceipt,
+        IReadOnlySet<string> baselineLeases)
+    {
+        private readonly D12CJournal journal = new(adapter.Recovery, ledger);
+        private readonly HashSet<string> acceptedLeases = new(StringComparer.Ordinal);
+        private string? claimHash;
+
+        internal async Task ClaimAsync(string confirmation, CancellationToken token)
+        {
+            var binding = adapter.Recovery;
+            if (claimHash is not null || confirmation != adapter.Confirmation() ||
+                !Sha256Hex.IsValid(adapter.AcceptedValidationSha256) || !Sha256Hex.IsValid(adapter.AcceptedReportSha256) ||
+                binding.ContextSha256 != context.Digest() || binding.Unresolved.Length is < 1 or > 16 ||
+                !calls.Select(call => call.ReferenceId).SequenceEqual(binding.Unresolved.Select(slot => slot.ReferenceId)) ||
+                CanonicalJson.Hash(D12CPromptManifest(calls)).Value != binding.PromptManifestSha256)
+            {
+                throw new DomainException(ErrorCode.ApprovalMismatch);
+            }
+
+            token.ThrowIfCancellationRequested();
+            await requireCurrent(token);
+            token.ThrowIfCancellationRequested();
+            ledger.WriteOnce("adapter.claim", new
+            {
+                adapter,
+                adapterSha256 = adapter.Digest(),
+                confirmationSha256 = Sha256Hex.Of(confirmation).Value,
+            });
+            journal.Claim(binding.Confirmation());
+            claimHash = BoundedHash(Path.Combine(ledger.DirectoryPath, "adapter.claim"));
+        }
+
+        internal async Task<D12CRound> InvokeAsync(HostBoundInvestigationSlot slot, CancellationToken token)
+        {
+            var binding = adapter.Recovery;
+            if (!binding.Unresolved.Contains(slot))
+            {
+                throw new DomainException(ErrorCode.DelegationNotAuthorized);
+            }
+
+            var call = calls.Single(item => item.ReferenceId == slot.ReferenceId);
+            var role = slot.IsCriterion ? AgentRole.LeadSoftwareEngineer : AgentRole.TechnicalLead;
+            var pin = binding.Roles.Single(item => item.Role == role);
+            if (call.Role != role || call.Purpose != pin.Purpose || call.Model != pin.Model ||
+                call.ExpectedModelDigest != pin.Digest || call.ProjectId.Value != binding.ProjectId ||
+                call.SourceSha256 != binding.SourceSha256)
+            {
+                throw new DomainException(ErrorCode.DelegationNotAuthorized);
+            }
+
+            async Task Current(CancellationToken cancellation)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                if (claimHash is null || claimHash != BoundedHash(Path.Combine(ledger.DirectoryPath, "adapter.claim")) ||
+                    CanonicalJson.Hash(D12CPromptManifest(calls)).Value != binding.PromptManifestSha256)
+                {
+                    throw new DomainException(ErrorCode.ApprovalMismatch);
+                }
+
+                await requireCurrent(cancellation);
+            }
+
+            await Current(token);
+            journal.Admit(slot);
+            var reply = await inner.InvokeBoundAsync(call, pin.Digest, token, Current);
+            await Current(token);
+            if (reply.ModelDigest != pin.Digest || !HexId.IsValid(reply.LeaseId) ||
+                reply.ResponseSha256 != Sha256Hex.Of(reply.Text).Value ||
+                baselineLeases.Contains(reply.LeaseId) || !acceptedLeases.Add(reply.LeaseId))
+            {
+                throw new DomainException(ErrorCode.InferenceLeaseInterrupted);
+            }
+
+            await requirePersistentReceipt(call, reply, token);
+            var name = "round-" + Sha256Hex.Of(slot.ReferenceId).Value + ".accepted.json";
+            ledger.WriteOnce(name, new
+            {
+                adapterSha256 = adapter.Digest(),
+                bindingSha256 = binding.Digest(),
+                slot,
+                promptSha256 = D12CPromptDigest(call),
+                reply.LeaseId,
+                reply.ModelDigest,
+                reply.ResponseSha256,
+                reply.Text,
+            });
+            var receiptPath = Path.Combine(ledger.DirectoryPath, name);
+            var receiptHash = BoundedHash(receiptPath);
+            var receipt = await ReadBoundedJsonAsync(receiptPath, token);
+            if (Field(receipt, "adapterSha256") != adapter.Digest() ||
+                Field(receipt, "bindingSha256") != binding.Digest() ||
+                receipt.GetProperty("slot").Deserialize<HostBoundInvestigationSlot>(CandidatePreparationJson) != slot ||
+                Field(receipt, "promptSha256") != D12CPromptDigest(call) ||
+                Field(receipt, "leaseId") != reply.LeaseId || Field(receipt, "modelDigest") != reply.ModelDigest ||
+                Field(receipt, "responseSha256") != reply.ResponseSha256 || Field(receipt, "text") != reply.Text ||
+                receiptHash != BoundedHash(receiptPath))
+            {
+                throw new DomainException(ErrorCode.InferenceLeaseInterrupted);
+            }
+
+            HostBoundInvestigationResponse? response = null;
+            try
+            {
+                response = HostBoundInvestigation.Parse(context, slot, receiptHash, reply.Text);
+            }
+            catch (DomainException)
+            {
+                // A transport-accepted but malformed response is durable, not a reason to replay.
+            }
+
+            var round = new D12CRound(slot, receiptHash, reply.LeaseId, true, response is not null,
+                response, null, response is null ? "Protocol rejected." : "Independent semantic review required.");
+            journal.Persist(round);
+            return round;
+        }
+    }
+
+    [Fact]
+    public async Task D12_2C_receipt_bound_continuation_controls()
+    {
+        var hash = new string('a', 64);
+        var source = "fixture";
+        var context = new InvestigationEvidenceContext(hash,
+            [new("arithmetic:1", "case1", "Failed", "Exact addition")],
+            [new("app.js", Sha256Hex.Of(source).Value, source)]);
+        var slots = new[] { D12CSlot(D12CFirstIssue), D12CSlot(D12CSecondIssue), D12CSlot("arithmetic:1", true) };
+        var recovery = new D12CRecoveryBinding(new string('b', 40), hash, hash, hash, hash,
+            hash, context.Digest(), hash, HexId.New(), hash, hash, "fixture", [
+                new(AgentRole.TechnicalLead, AgentPurpose.TechnicalLead, "fixture:latest", hash),
+                new(AgentRole.LeadSoftwareEngineer, AgentPurpose.LeadSoftwareEngineer, "fixture:latest", hash),
+            ], hash, slots);
+        var work = slots.Where(slot => !slot.IsCriterion).Select(slot => new D12SuccessorWorkItem(slot.TargetId,
+            JsonSerializer.SerializeToElement(new { issueId = slot.TargetId }),
+            JsonSerializer.SerializeToElement(new { issueId = slot.TargetId }))).ToArray();
+        var calls = slots.Select(slot => D12CContinuationCall(recovery, context, slot, work)).ToArray();
+        recovery = recovery with { PromptManifestSha256 = CanonicalJson.Hash(D12CPromptManifest(calls)).Value };
+        var binding = new D12CAdapterBinding(recovery, hash, hash);
+        var good = JsonSerializer.Serialize(new
+        {
+            disposition = "SourceSupportedForPlanning",
+            criterionIds = new[] { "arithmetic:1" },
+            citations = new[] { new { path = "app.js", line = 1, excerpt = source } },
+            hypothesis = "Fixture hypothesis only.",
+            counterEvidence = "No actual observations.",
+            requiredVerification = "Inspect the frozen case.",
+        });
+        var fixture = new D12SuccessorFixtureInvoker(call => call.ReferenceId == slots[0].ReferenceId ? good : "{}");
+        var directory = Path.Combine(Path.GetTempPath(), "ca-d12c-adapter-" + HexId.New());
+        try
+        {
+            var ledger = new BoundedCommissionLedger(directory);
+            var receipts = 0;
+            var allow = true;
+            Task Current(CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                if (!allow)
+                {
+                    throw new DomainException(ErrorCode.SourceChanged);
+                }
+
+                return Task.CompletedTask;
+            }
+
+            Task Persistent(AgentCall call, AcceptedAgentReply reply, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                Assert.Equal(call.ExpectedModelDigest, reply.ModelDigest);
+                receipts++;
+                return Task.CompletedTask;
+            }
+
+            var gate = new D12CReceiptAdapter(binding, context, calls, ledger, fixture, Current, Persistent,
+                new HashSet<string>(StringComparer.Ordinal));
+            await Assert.ThrowsAsync<DomainException>(() => gate.InvokeAsync(slots[0], Token));
+            await Assert.ThrowsAsync<DomainException>(() => gate.ClaimAsync(recovery.Confirmation(), Token));
+            await gate.ClaimAsync(binding.Confirmation(), Token);
+            var first = await gate.InvokeAsync(slots[0], Token);
+            Assert.True(first.TransportAccepted && first.ProtocolAccepted);
+            Assert.False(first.Resolved);
+            var second = await gate.InvokeAsync(slots[1], Token);
+            Assert.True(second.TransportAccepted);
+            Assert.False(second.ProtocolAccepted || second.Resolved);
+            Assert.Equal(2, receipts);
+            Assert.Equal(2, fixture.Calls.Count);
+            await Assert.ThrowsAsync<IOException>(() => gate.InvokeAsync(slots[0], Token));
+            allow = false;
+            await Assert.ThrowsAsync<DomainException>(() => gate.InvokeAsync(slots[2], Token));
+            Assert.Equal(2, fixture.Calls.Count);
+            allow = true;
+            var restarted = new D12CReceiptAdapter(binding, context, calls, ledger, fixture, Current, Persistent,
+                new HashSet<string>(StringComparer.Ordinal));
+            await Assert.ThrowsAsync<DomainException>(() => restarted.InvokeAsync(slots[2], Token));
+            await Assert.ThrowsAsync<IOException>(() => restarted.ClaimAsync(binding.Confirmation(), Token));
+            Assert.Equal(slots, await new D12CJournal(recovery, ledger).UnresolvedAsync(Token));
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
     private static HostBoundInvestigationSlot D12CSlot(string id, bool criterion = false) =>
         new((criterion ? "d12c-criterion:" : "d12c-finding:") + id, id, criterion);
 
@@ -482,21 +715,42 @@ public sealed partial class VerificationScopeTests
             originalDatabaseHash, CanonicalJson.Hash(final).Value, context.Digest(), CanonicalJson.Hash(recovered).Value,
             binding.ProjectId, binding.SourceSha256, binding.LineageSha256, binding.ServerVersion, binding.Roles, string.Empty, slots);
         var calls = slots.Select(slot => D12CContinuationCall(continuation, context, slot, work)).ToArray();
-        var promptManifest = calls.Select(call => new
-        {
-            call.ReferenceId,
-            call.Role,
-            call.Purpose,
-            call.Model,
-            call.ExpectedModelDigest,
-            promptSha256 = CanonicalJson.Hash(new { call.Policy, call.Messages }).Value,
-        }).ToArray();
+        var promptManifest = D12CPromptManifest(calls);
         continuation = continuation with { PromptManifestSha256 = CanonicalJson.Hash(promptManifest).Value };
         new BoundedCommissionLedger(workspace).WriteOnce("continuation-prompt-manifest.json", promptManifest);
+        D12CAdapterBinding? adapter = null;
+        if (Environment.GetEnvironmentVariable("CA_V8_D12C_ACCEPTED_RECOVERY") is { } acceptedPath)
+        {
+            var acceptedHash = BoundedHash(acceptedPath);
+            var accepted = await ReadValidationAsync(acceptedPath, token);
+            RequireD12InvestigationModelFreeValidation(accepted, D12CAcceptedRecoveryCommit,
+                "V8_D12_HOST_BOUND_RECOVERY_PASS", ["format", "build", "escalation-controls", "successor-controls",
+                    "persistent-receipt-controls", "host-bound-controls", "backend", "ef", "owner-host-bound-recovery"]);
+            var acceptedReportPath = Field(accepted, "privateReview");
+            var acceptedReportHash = BoundedHash(acceptedReportPath);
+            Assert.Equal(Field(accepted, "reportSha256"), acceptedReportHash);
+            var acceptedReport = await ReadBoundedJsonAsync(acceptedReportPath, token);
+            var prior = continuation with { Commit = D12CAcceptedRecoveryCommit };
+            Assert.Equal(prior.Digest(), Field(accepted, "bindingSha256"));
+            Assert.Equal(prior.Digest(), Field(acceptedReport, "continuationSha256"));
+            Assert.Equal(prior.Digest(), CanonicalJson.Hash(acceptedReport.GetProperty("continuation")).Value);
+            Assert.Equal("AwaitingSeparateContinuationAdapterAndAuthorization", Field(acceptedReport, "stage"));
+            Assert.True(acceptedReport.GetProperty("passed").GetBoolean());
+            foreach (var flag in new[] { "actualInferenceRequested", "generatedSourceExecuted", "repairAuthorized",
+                "executionEnabled", "runtimeQualified", "productAccepted" })
+            {
+                Assert.False(acceptedReport.GetProperty(flag).GetBoolean());
+            }
+
+            Assert.Equal(acceptedHash, BoundedHash(acceptedPath));
+            Assert.Equal(acceptedReportHash, BoundedHash(acceptedReportPath));
+            adapter = new D12CAdapterBinding(continuation, acceptedHash, acceptedReportHash);
+        }
+
         new BoundedCommissionLedger(workspace).WriteOnce(Path.GetFileName(reportPath), new
         {
             commit,
-            stage = "AwaitingSeparateContinuationAdapterAndAuthorization",
+            stage = adapter is null ? "AwaitingSeparateContinuationAdapterAndAuthorization" : "AwaitingSeparateLiveEntryAndAuthorization",
             passed = true,
             consumedBindingSha256 = binding.Digest(),
             ledgerSha256 = ledgerHash,
@@ -505,6 +759,9 @@ public sealed partial class VerificationScopeTests
             continuation,
             continuationSha256 = continuation.Digest(),
             continuationConfirmation = continuation.Confirmation(),
+            adapter,
+            adapterSha256 = adapter?.Digest(),
+            adapterConfirmation = adapter?.Confirmation(),
             maximumRounds = slots.Length,
             promptManifestSha256 = CanonicalJson.Hash(promptManifest).Value,
             actualInferenceRequested = false,
