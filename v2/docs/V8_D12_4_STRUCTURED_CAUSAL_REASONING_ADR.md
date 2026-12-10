@@ -2,7 +2,8 @@
 
 Status: owner reported foundation PASS at 72d8556a3b22ac120c74c9099e400459dbc7128c;
 owner reported D12.4B structured review contract PASS at 7c1917a7b067739a7cefc92550b5ac971b2f9293;
-D12.4C independent adjudication pending owner validation.
+owner reported D12.4C independent adjudication PASS at 20ad00847a5cead31994f36500ce8878f41056b3;
+D12.4D durable adaptive fixture qualification pending owner validation.
 Baseline: 6f3e23b9a91d6052572dae090728cb06bd39205d.
 Successor branch: feature/v8-d12-4-structured-causal-reasoning.
 
@@ -179,3 +180,54 @@ The owner launcher binds the accepted D12.4B validation and D12.4A/readback
 hashes. Equivalent accepted D12.4B reports may be selected deterministically
 by latest timestamp/path; conflicting bindings require an explicit report.
 Expected marker: V8_D12_INDEPENDENT_CAUSAL_ADJUDICATION_PASS.
+
+## D12.4D durable adaptive investigation
+
+Reconstruct each author/adjudicator pair from the frozen context and
+evaluator, canonical author prompt (including previous review, exact
+source references and unresolved obligations), and D12.4C adjudication
+prompt and response. Retain stable edge/aspect obligation IDs, separate
+structural diagnostics, exact response and result hashes. Progress is
+a strict subset of unresolved identities, not a reduction in prose or
+count alone. Stop on agreement (not semantic proof), no actionable target,
+three primary rounds, or stagnation. A separately pinned escalation
+reviewer may assess the last exact author response at most once; this
+is a distinct planned slot, never automatic model substitution. Preserve
+the union of unresolved obligations across both adjudicators and bind
+the escalation result and raw response digest. Escalation is terminal
+unresolved even when the second reviewer reports agreement.
+
+The private no-inference owner test adapter reuses BoundedCommissionLedger,
+the D12 persistent receipt validator and SQLite activity/lease lifecycle
+reader with a separate d12.4-adaptive reference namespace. It binds
+the baseline, source, project, reviewer model names/digests and exact
+prompt identities into a disposable fixture claim and write-once stage
+admissions. Persist accepted response before semantic parsing; verify
+every receipt against the exact persisted accepted lease, activity pair,
+and fresh reference. Reject unexpected ledger entries, extra leases,
+wrong or duplicate receipts, changed baseline, torn admissions, and
+admission from reopened instances. Independent readback reconstructs
+the ordered stages and escalation from the ledger and checks the exact
+new lease reference set. Fixture identities and synthetic accepted
+leases are not actual model admissions or owner authority. Historical
+D12.3 reader behavior is unchanged; its original prefix is preserved.
+The fixture does not provide production scheduling, live provider
+dispatch, an owner authorization path or protection against concurrent
+same-account process changes.
+
+Controls exercise strict reduction across three aspects of an edge,
+exhaustion, agreement without promotion, stagnation, absent escalation
+pin, stale prompt hashes, interrupted admission, tampered and wrong
+slot receipts, single escalation, reopen/readback and missing activity
+event. The new launcher binds accepted D12.4C, D12.4B, D12.4A and
+D12.3 readback evidence, reruns all CodeAtlas controls, adaptive and
+prior SQLite receipt controls, and frozen actual response regression.
+Expected marker: V8_D12_DURABLE_ADAPTIVE_INVESTIGATION_PASS.
+
+Next: model-free reviewer qualification and owner preparation with
+feasible token budgets, explicit candidate model pins and independent
+semantic benchmark labels; qualify the actual owner-specific dispatch,
+fixed-root non-replay and exact authorization boundary before any live
+inference. The current fixture accepts no actual authorization and
+does not contact Ollama. No generated application execution, source
+repair, semantic sufficiency or production promotion is enabled.
