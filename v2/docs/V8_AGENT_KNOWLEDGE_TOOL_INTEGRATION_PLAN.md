@@ -82,3 +82,7 @@ denied grants, prompt injection containment, cancellation and provenance.
 Do not add standalone qualification ladders for speculative optimizations.
 Keep incomplete work and empirical performance uncertainty explicit.
 No CI or main merge is authorized by this plan alone.
+
+## AK1 implementation checkpoint — 2026-12-10
+
+Added deterministic inert text chunk projection and bounded cosine retrieval in Domain/Knowledge, using the existing ProjectId, HexId and Sha256Hex primitives. Exact UTF-16 offsets and source/chunk hashes are retained; invalid UTF-16, foreign project, duplicate or mixed source versions, mismatched model digest, invalid vectors and budget overflow are rejected or bounded. Domain tests cover positive and negative controls. These are pure functions, not authority: the caller must supply current approved chunks and a pinned embedding identity. No persistence, provider call, API, agent injection or end-to-end acceptance yet. No existing behavior modified. Next: implement project-scoped current-source approval/persistence and local embedding adapter through existing inference capacity and admission; then owner API/UI and actual Solution Architect path. Reuse existing AgentCall/AgentContextManifest and keep retrieved text outside system policy. Local build/format/tests not yet run; AK1 remains open.
