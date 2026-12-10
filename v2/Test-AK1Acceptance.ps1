@@ -95,7 +95,7 @@ try {
         $state.status = 'ModelFreePassedActualNotAuthorized'
         $state.marker = 'AK1_MODEL_FREE_ONLY'
         SaveState
-        Write-Host 'AK1_MODEL_FREE_ONLY — actual local inference was not authorized; AK1 remains open.' -ForegroundColor Yellow
+        Write-Host 'AK1_MODEL_FREE_ONLY: actual local inference was not authorized; AK1 remains open.' -ForegroundColor Yellow
         return
     }
 
@@ -106,7 +106,7 @@ try {
     $handler.UseProxy = $false
     $handler.AllowAutoRedirect = $false
     $handler.UseCookies = $false
-    $http = New-Object System.Net.Http.HttpClient($handler)
+    $http = [System.Net.Http.HttpClient]::new($handler)
     try {
         $http.Timeout = [TimeSpan]::FromSeconds(10)
         $inventory = $http.GetStringAsync('http://127.0.0.1:11434/api/tags').GetAwaiter().GetResult() | ConvertFrom-Json
@@ -117,9 +117,53 @@ try {
     }
     function Pin([string]$Model) {
         if ($Model -match '(^cloud/|^remote/|:cloud$|-cloud$)' -or $Model -notmatch '^[A-Za-z0-9][A-Za-z0-9._/-]{0,119}(:[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$') { throw 'Invalid local model tag' }
-        $matches = @($inventory.models | Where-Object { $_.name -ceq $Model -and $_.size -gt 0 })
-        if ($matches.Count -ne 1 -or $matches[0].digest -cnotmatch '^[a-f0-9]{64}$') { throw "Missing or ambiguous local model: $Model" }
-        return [string]$matches[0].digest
+        $rows = @($inventory.models | Where-Object { $_.name -ceq $Model -and $_.size -gt 0 })
+        if ($rows.Count -ne 1 -or $rows[0].digest -cnotmatch '^[a-f0-9]{64}
+    }
+    $embeddingDigest = Pin $EmbeddingModel
+    $architectDigest = Pin $ArchitectModel
+    if ($version -notmatch '^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$') { throw 'Ollama server version not observed' }
+    $state.pins = [ordered]@{embeddingModel=$EmbeddingModel; embeddingDigest=$embeddingDigest; architectModel=$ArchitectModel; architectDigest=$architectDigest; ollamaVersion=$version}
+    $state.pins | Format-List | Out-Host
+    $report = Join-Path $out 'ak1-actual-local.json'
+    $settings = @{
+        CA_AK1_LIVE='1'; CA_AK1_COMMIT=$ExpectedCommit; CA_AK1_REPORT=$report;
+        CA_AK1_EMBED_MODEL=$EmbeddingModel; CA_AK1_EMBED_DIGEST=$embeddingDigest;
+        CA_AK1_ARCHITECT_MODEL=$ArchitectModel; CA_AK1_ARCHITECT_DIGEST=$architectDigest; CA_AK1_OLLAMA_VERSION=$version
+    }
+    foreach ($name in $settings.Keys) {
+        $prior[$name] = [Environment]::GetEnvironmentVariable($name,'Process')
+        [Environment]::SetEnvironmentVariable($name,[string]$settings[$name],'Process')
+    }
+    $state.actualInferenceRequested = $true
+    SaveState
+    RunStage 'actual-local-ak1' @('test','--project','tests/CodingAssistant.Host.Tests','--no-build','--filter','Actual_local_knowledge_and_architect_acceptance','--output','Detailed','--no-progress','--no-ansi')
+    if (!(Test-Path -LiteralPath $report)) { throw 'Actual-local acceptance report absent (test not executed or incomplete)' }
+    $actual = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
+    if ($actual.passed -ne $true -or $actual.commit -cne $ExpectedCommit -or $actual.embeddingDigest -cne $embeddingDigest -or
+        $actual.architectDigest -cne $architectDigest -or $actual.version -cne $version -or
+        $actual.executionEnabled -ne $false -or $actual.generatedSourceExecuted -ne $false) { throw 'Actual acceptance report mismatch' }
+    $state.actualReport = $report
+    $state.actualReportSha256 = (Get-FileHash -LiteralPath $report -Algorithm SHA256).Hash.ToLowerInvariant()
+    Guard
+    $state.status = 'Passed'
+    $state.marker = 'AK1_ACCEPTANCE_PASS'
+    SaveState
+    Write-Host $state.marker -ForegroundColor Green
+} catch {
+    $state.status = 'Failed'
+    $state.marker = 'AK1_ACCEPTANCE_FAIL'
+    $state.error = $_.Exception.Message
+    SaveState
+    Write-Host $state.marker -ForegroundColor Red
+    throw
+} finally {
+    foreach ($name in $prior.Keys) { [Environment]::SetEnvironmentVariable($name,$prior[$name],'Process') }
+    [Environment]::SetEnvironmentVariable('MSBUILDDISABLENODEREUSE',$oldReuse,'Process')
+    Write-Host "Evidence directory: $out"
+}
+) { throw "Missing or ambiguous local model: $Model" }
+        return [string]$rows[0].digest
     }
     $embeddingDigest = Pin $EmbeddingModel
     $architectDigest = Pin $ArchitectModel

@@ -6,6 +6,7 @@ using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Domain.Inference;
+using CodingAssistant.Domain.Knowledge;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Infrastructure.Ollama;
 using CodingAssistant.Infrastructure.Persistence;
@@ -64,10 +65,52 @@ public sealed class KnowledgeEndpointTests
         Assert.Contains(messages, m => m.Role == ChatRole.User && m.Text!.Contains("ORCHID-47", StringComparison.Ordinal));
         Assert.Contains(messages, m => m.Role == ChatRole.User && m.Text!.Contains(Injection, StringComparison.Ordinal));
         Assert.DoesNotContain(messages, m => m.Role == ChatRole.System && m.Text!.Contains(Injection, StringComparison.Ordinal));
-        Assert.True(architect.Policy.Contains("untrusted reference data", StringComparison.Ordinal));
+        Assert.Contains("untrusted reference data", architect.Policy, StringComparison.Ordinal);
         Assert.False(architect.ToolsSupplied);
         Assert.False(result.GetProperty("executionEnabled").GetBoolean());
         Assert.DoesNotContain(host.Logs.Entries, line => line.Contains(Injection, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Cancellation_during_indexing_leaves_no_searchable_partial_index()
+    {
+        using var handler = new BlockingEmbedding();
+        void Register(IServiceCollection services)
+        {
+            services.AddSingleton<IModelCatalog>(new FixedCatalog([.. TestHost.InstalledModels, Embedding]));
+            services.AddSingleton<IKnowledgeEmbedding>(provider => new OllamaKnowledgeEmbedding(
+                provider.GetRequiredService<InferenceGate>(), provider.GetRequiredService<IModelCatalog>(), handler));
+        }
+
+        using var host = TestHost.Open(qualificationServices: Register, knowledgeEnabled: true);
+        var project = await host.SeedProjectAsync();
+        var services = host.Services;
+        var sources = services.GetRequiredService<IKnowledgeSourceStore>();
+        var indexer = services.GetRequiredService<KnowledgeIndexService>();
+        var draft = new KnowledgeSourceDraft(project.Id, HexId.New(), 0, null, "Cancellation fixture", Relevant,
+            Embedding, Sha256Hex.Of("digest:" + Embedding).Value);
+        var summary = await sources.ApproveAsync(draft, KnowledgeSourceApproval.Preview(draft).Confirmation, Token);
+        var source = await sources.RequireCurrentAsync(project.Id, summary.SourceId, summary.Version, summary.ApprovalSha256, Token);
+        var id = HexId.New();
+        var request = new KnowledgeIndexRequest(project.Id, source.SourceId, source.Version, source.ApprovalSha256,
+            id, KnowledgeIndexProtocol.Confirmation(source, id));
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var pending = indexer.IndexAsync(request, cancellation.Token);
+        try
+        {
+            await handler.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
+            await cancellation.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+        }
+        finally
+        {
+            await cancellation.CancelAsync();
+        }
+
+        var stopped = await sources.RequireCurrentAsync(project.Id, source.SourceId, source.Version, source.ApprovalSha256, Token);
+        Assert.Equal(KnowledgeIndexState.Failed, stopped.IndexState);
+        Assert.Null(stopped.IndexJson);
+        await Assert.ThrowsAsync<Domain.DomainException>(() => indexer.IndexAsync(request, Token));
     }
 
     [Fact]
@@ -262,6 +305,18 @@ public sealed class KnowledgeEndpointTests
         }
     }
 
+    private sealed class BlockingEmbedding : HttpMessageHandler
+    {
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Entered.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            throw new InvalidOperationException("Blocking fixture must be cancelled.");
+        }
+    }
+
     private sealed class FixtureArchitectClient : IChatClientFactory, IChatClient
     {
         public List<ChatMessage[]> Requests { get; } = [];
@@ -288,6 +343,8 @@ public sealed class KnowledgeEndpointTests
             ChatOptions? options = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
         public object? GetService(Type serviceType, object? serviceKey = null) => null;
-        public void Dispose() { }
+        public void Dispose()
+        {
+        }
     }
 }
