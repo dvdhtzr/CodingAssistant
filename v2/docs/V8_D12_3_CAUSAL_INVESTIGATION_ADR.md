@@ -9,7 +9,8 @@ owner reported owner preparation pass at 3e12ecaad94c04b9c835712f2ed4b060ca2b717
 owner reported provider wire pass at 2e913e6dfb52884bbbfd056ebd7765afff229ffe;
 owner reported exact prompt pass at 4e480a0934e01c87bd2610fc5afe64253855c327;
 owner reported receipt-bound dispatch pass at 8aa95d6791966fabf86aa6918f4c4f552e4b3065;
-tenth model-free cohort preflight increment pending owner validation.
+owner reported cohort preflight pass at d66e90c23fbc76dcee6c29bbb2be6ea0d908c2e3;
+eleventh model-free cohort orchestration increment pending owner validation.
 Baseline: 472eb025f74a8a59ebd35f7c6dc4775615bbe356 (D12.2C).
 Successor branch: feature/v8-d12-3-causal-investigation.
 
@@ -307,6 +308,38 @@ consumption, isolated host and bounded orchestration, before an actual
 authorization preview can be issued. Metadata pin matching is not proof
 of provider performance or hardware capacity; no same-account hostile
 process or atomic cross-store guarantee is asserted.
+
+## Bounded cohort orchestration increment
+
+Compose the fixed-root cohort claim with exact criterion commissions.
+Require all criterion bindings and initial prompt digests before claim,
+the historical lease baseline and an empty new-lease set. Process the
+pinned criteria in deterministic order, with one to three rounds each,
+bounded by the aggregate authorized budget. Check the root claim, current
+evidence callback and baseline during dispatch. Reconcile all newly
+persisted project lease references against accepted rounds between calls,
+and independently reconstruct every completed criterion before writing
+a terminal cohort result. Exhaustion remains unresolved, not success of
+semantic review. A malformed response retains the admitted receipt and
+stops the whole cohort; no automatic replay or later criterion admission.
+A failure terminal records only bounded status metadata. A crash or
+failure writing terminal evidence still leaves the consumed root intact.
+
+The simulated transport control exercises both a mixed complete/exhausted
+cohort and malformed response stop, using actual isolated SQLite leases
+and a fixture model catalog. No actual model requests are made. The
+harness requires the earlier preflight evidence, reconstructs preparation
+and prompt bytes, compares all preflight binding fields except the new
+commit, and checks current Ollama metadata only. Expected marker:
+V8_D12_CAUSAL_COHORT_ORCHESTRATION_PASS.
+
+The coordinator remains private to the qualification harness. A live
+entry must still reconstruct and bind the accepted validation, verify and
+isolate the historical database and hold the owner-private current
+evidence boundary through dispatch. Separate exact owner authorization
+is required. Independent semantic adjudication and production collaboration
+remain outstanding. No atomic filesystem/database transaction or
+protection against malicious same-account processes is asserted.
 
 ## Limitations and remaining gates
 
