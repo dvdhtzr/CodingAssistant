@@ -18,7 +18,10 @@ public sealed record CausalAdjudicationAssignment(string SnapshotSha256, string 
     string CriterionId, string ReviewSha256, string ResponseSha256,
     CausalReviewIdentity Author, CausalReviewIdentity Adjudicator,
     IReadOnlyList<CausalAdjudicationObligation> Obligations,
-    IReadOnlyList<CausalSourceReference> Evidence, bool StructuralReviewReady)
+    IReadOnlyList<CausalSourceReference> Evidence, CausalReasoningSnapshot Snapshot,
+    InvestigationEvidenceContext Context, BehavioralAssertionProjection Assertions,
+    StructuredCausalReview Review, IReadOnlyList<CausalSemanticFinding> StructuralFindings,
+    bool StructuralReviewReady)
 {
     public string Digest() => CanonicalJson.Hash(this).Value;
 }
@@ -31,7 +34,8 @@ public sealed record CausalCorrectiveObligation(string ObligationSha256, string 
 
 public sealed record CausalAdjudicationResult(string AssignmentSha256, string ResponseSha256,
     IReadOnlyList<CausalAdjudicationVerdict> Verdicts,
-    IReadOnlyList<CausalCorrectiveObligation> Corrections, string Status)
+    IReadOnlyList<CausalCorrectiveObligation> Corrections,
+    IReadOnlyList<CausalSemanticFinding> StructuralFindings, string Status)
 {
     public string Digest() => CanonicalJson.Hash(this).Value;
     public bool SemanticSufficiencyEstablished => false;
@@ -118,7 +122,8 @@ public static class IndependentCausalAdjudication
 
         return new(snapshotHash, context.Digest(), criterionId, review.Digest(), review.ResponseSha256,
             author, adjudicator, Array.AsReadOnly(obligations.OrderBy(o => o.ObligationSha256, StringComparer.Ordinal).ToArray()),
-            Array.AsReadOnly(source), check.ReadyForIndependentAdjudication);
+            Array.AsReadOnly(source), snapshot, context, assertions, review, check.Findings,
+            check.ReadyForIndependentAdjudication);
     }
 
     // A raw adjudication reply is never allowed to supply its own assignment,
@@ -195,7 +200,7 @@ public static class IndependentCausalAdjudication
                 "IndependentAgreementReported";
             return new(assignment.Digest(), Sha256Hex.Of(rawAdjudication).Value,
                 Array.AsReadOnly(verdicts.Values.OrderBy(v => v.ObligationSha256, StringComparer.Ordinal).ToArray()),
-                Array.AsReadOnly(corrections.ToArray()), status);
+                Array.AsReadOnly(corrections.ToArray()), assignment.StructuralFindings, status);
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException)
         {
