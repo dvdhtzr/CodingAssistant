@@ -100,8 +100,8 @@ public sealed class CausalEvidenceCatalog
         {
             if (edge.EvidencePath is { } path && edge.EvidenceLine is { } line)
             {
-                Add(path, line, "Atlas:" + edge.Kind, nodes[edge.SourceId].QualifiedName,
-                    nodes[edge.TargetId].QualifiedName, edge.Resolution, -1, -1);
+                Add(path, line, "Atlas:" + edge.Kind, nodes[edge.SourceId].Path ?? nodes[edge.SourceId].QualifiedName,
+                    nodes[edge.TargetId].Path ?? nodes[edge.TargetId].QualifiedName, edge.Resolution, -1, -1);
             }
         }
 
