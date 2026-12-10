@@ -5,7 +5,8 @@ owner reported D12.4B structured review contract PASS at 7c1917a7b067739a7cefc92
 owner reported D12.4C independent adjudication PASS at 20ad00847a5cead31994f36500ce8878f41056b3;
 owner reported D12.4D durable adaptive investigation PASS at e52ef070ecfbba38fbc6efa40d83977f3a5bf69a;
 owner reported D12.4E1 reviewer benchmark PASS at e70e08a8540f2fe70c4ef414993b21b8797a16f6;
-D12.4E2 metadata-only reviewer feasibility pending owner validation.
+owner reported D12.4E2 reviewer feasibility PASS at f5ff7860b8ee05bea0e05f0d7719e2a1ea9f7f93;
+D12.4E2 compact prompt comparison pending owner validation.
 Baseline: 6f3e23b9a91d6052572dae090728cb06bd39205d.
 Successor branch: feature/v8-d12-4-structured-causal-reasoning.
 
@@ -326,3 +327,45 @@ benchmark reconstruction. Expected marker:
 V8_D12_REVIEWER_FEASIBILITY_PASS. All new inference and execution flags
 remain false. E3 exact owner admission/dispatch and independent readback
 must be implemented and validated before any actual comparison request.
+
+## D12.4E2 follow-up — compact prompt comparison
+
+Owner screening reports 14 cases and 100 labelled claims. The historical
+qwen3.5:9b pin is installed; server 0.40.21. The worst estimated combined
+context is 51747 tokens (71993 input UTF-8 bytes, 10196 maximum estimated
+verdict tokens), above the previous selection-purpose 32768 context.
+The reported point-in-time memory availability is 10.88 GiB system RAM
+and 9625 MiB GPU memory. Advertised context fit is not allocation fit.
+Preserve the exact accepted inventory and budget rather than updating
+the original screening record. No model substitution is justified yet.
+
+Introduce explicit compact-v1 adjudication prompt format, retaining the
+complete source and evaluator, original graph and conditions, exact
+obligations/claim hashes, structural diagnostics, assigned evidence IDs
+and the reviewer's original selected evidence IDs. Replace duplicated
+source line text with independently checked source path/line locations;
+remove duplicate review explanation copies already represented in
+obligation claims. Preserve the full canonical assignment and its digest.
+Use the original verdict schema and strict parser with independently
+reconstructed compact prompt digest; reject replies bound to the other
+format. Preserve all legacy default prompt and response behavior and
+historical evidence. This is not a change to the adaptive author prompts
+or existing durable adaptive fixture dispatch.
+
+Verify canonical equivalence of the retained content and identities,
+synthetic verdict equivalence, cross-format replay rejection and no
+label leakage. Reconstruct all E2 model/case rows exactly and require
+strictly smaller prompt bytes and estimated context per case with the
+same obligation count and estimated output size. Report before/after
+estimates against the pinned inventory without contacting Ollama.
+No claim of measured token capacity, runtime performance or semantic
+competence. If still too expensive, investigate short identity aliases
+or bounded source-complete batches as a separate versioned increment.
+
+Provisional comparison shortlist: historical qwen3.5:9b, qwen3.8:27b
+as a larger candidate, and gemma4:latest as a smaller cross-family
+alternative. This is not a selection or admission; exact pins and
+resource feasibility must be reviewed before authorizing comparison.
+Expected marker: V8_D12_COMPACT_REVIEWER_BUDGET_PASS.
+E3 owner dispatch, independent readback and actual authorization remain
+unimplemented by this increment. No inference, repair or execution.
