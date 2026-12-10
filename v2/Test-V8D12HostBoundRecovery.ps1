@@ -375,7 +375,14 @@ try {
         $data.continuationSha256 -cnotmatch '^[a-f0-9]{64}$' -or
         $data.continuationConfirmation -cne ('AUTHORIZE D12.2C CONTINUATION '+$data.continuationSha256)) { throw 'Incomplete host-bound recovery' }
     if ($PrepareContinuation) {
-        if ($data.adapterSha256 -cnotmatch '^[a-f0-9]{64},'generatedSourceExecuted','repairAuthorized','executionEnabled','runtimeQualified','productAccepted')) {
+        if ($data.adapterSha256 -cnotmatch '^[a-f0-9]{64}$' -or
+            $data.adapterConfirmation -cne ('AUTHORIZE D12.2C RECEIPT-BOUND CONTINUATION '+$data.adapterSha256) -or
+            $data.adapter.acceptedValidationSha256 -cne (Hash $AcceptedRecovery) -or
+            $data.adapter.acceptedReportSha256 -cne $acceptedRecoveryData.reportSha256) { throw 'Invalid continuation adapter preparation' }
+        $state['adapterSha256'] = $data.adapterSha256
+        $state['acceptedRecoverySha256'] = Hash $AcceptedRecovery
+    }
+    foreach ($flag in @('actualInferenceRequested','generatedSourceExecuted','repairAuthorized','executionEnabled','runtimeQualified','productAccepted')) {
         if ($data.$flag -ne $false) { throw "Unexpected authority flag: $flag" }
     }
     foreach ($file in $inputs) { if ((Hash $file) -cne $inputHashes[$file]) { throw 'Historical evidence changed' } }
@@ -395,41 +402,6 @@ try {
 } catch {
     $state.status = 'Failed'
     $state.marker = if ($PrepareContinuation) { 'V8_D12_CONTINUATION_ADAPTER_PREPARATION_FAIL' } else { 'V8_D12_HOST_BOUND_RECOVERY_FAIL' }
-    $state.error = $_.Exception.Message
-    SaveState
-    Write-Host $state.marker -ForegroundColor Red
-    throw
-} finally {
-    [Environment]::SetEnvironmentVariable('MSBUILDDISABLENODEREUSE',$oldReuse,'Process')
-    Write-Host "Evidence directory: $out"
-}
- -or
-            $data.adapterConfirmation -cne ('AUTHORIZE D12.2C RECEIPT-BOUND CONTINUATION '+$data.adapterSha256) -or
-            $data.adapter.acceptedValidationSha256 -cne (Hash $AcceptedRecovery) -or
-            $data.adapter.acceptedReportSha256 -cne $acceptedRecoveryData.reportSha256) { throw 'Invalid continuation adapter preparation' }
-        $state['adapterSha256'] = $data.adapterSha256
-        $state['acceptedRecoverySha256'] = Hash $AcceptedRecovery
-    }
-    foreach ($flag in @('actualInferenceRequested','generatedSourceExecuted','repairAuthorized','executionEnabled','runtimeQualified','productAccepted')) {
-        if ($data.$flag -ne $false) { throw "Unexpected authority flag: $flag" }
-    }
-    foreach ($file in $inputs) { if ((Hash $file) -cne $inputHashes[$file]) { throw 'Historical evidence changed' } }
-    Guard
-    $state['bindingSha256'] = $data.continuationSha256
-    $state['consumedBindingSha256'] = $data.consumedBindingSha256
-    $state['ledgerSha256'] = $data.ledgerSha256
-    $state['contextSha256'] = $data.contextSha256
-    $state['privateReview'] = $report
-    $state['reportSha256'] = Hash $report
-    $state.marker = 'V8_D12_HOST_BOUND_RECOVERY_PASS'
-    $state.status = 'Passed'
-    SaveState
-    Write-Host $state.marker -ForegroundColor Green
-    Write-Host "Private report: $report"
-    $data | Select-Object stage,continuationSha256,maximumRounds,actualInferenceRequested,repairAuthorized,executionEnabled | Format-List
-} catch {
-    $state.status = 'Failed'
-    $state.marker = 'V8_D12_HOST_BOUND_RECOVERY_FAIL'
     $state.error = $_.Exception.Message
     SaveState
     Write-Host $state.marker -ForegroundColor Red
