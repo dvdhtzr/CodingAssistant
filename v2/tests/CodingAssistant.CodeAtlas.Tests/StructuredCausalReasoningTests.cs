@@ -544,4 +544,91 @@ public sealed class StructuredCausalReasoningTests
         Assert.Equal(CausalReviewerBenchmark.Prepare(negative, context, assertions, reviewer).Prompt.Digest(),
             CausalReviewerBenchmark.Prepare(relabelled, context, assertions, reviewer).Prompt.Digest());
     }
+
+    [Fact]
+    public void D12_4_alias_transport_preserves_claim_bindings_and_rejects_invalid_references()
+    {
+        var context = Context("buffer += value;");
+        var assertions = Assertions();
+        var reviewer = new CausalReviewIdentity("benchmark-reviewer", Sha256Hex.Of("reviewer").Value);
+        var test = CausalBenchmarkControls.Build(Sha256Hex.Of("alias fixture").Value, context, assertions, "workflow:1")
+            .Single(c => c.Labels.All(l => l.ExpectedDisposition != "SupportedWithLimitations"));
+        var assignment = IndependentCausalAdjudication.Prepare(context, assertions, test.CriterionId,
+            test.RawReview, test.Author, reviewer);
+        var prepared = CausalReviewerBenchmark.Prepare(test, context, assertions, reviewer, aliased: true);
+        var compact = CausalReviewerBenchmark.Prepare(test, context, assertions, reviewer, compact: true);
+        Assert.Equal(assignment.Digest(), prepared.AssignmentSha256);
+        Assert.NotEqual(compact.Prompt.Digest(), prepared.Prompt.Digest());
+        Assert.NotEqual(compact.Prompt.SchemaSha256, prepared.Prompt.SchemaSha256);
+        Assert.Equal(prepared.Prompt.Digest(), AliasedCausalAdjudicationPrompt.Build(assignment).Digest());
+        var previousBudget = CausalReviewerBudget.Estimate(assignment, null, compact: true);
+        var budget = CausalReviewerBudget.Estimate(assignment, null, aliased: true);
+        Assert.True(budget.PromptUtf8Bytes < previousBudget.PromptUtf8Bytes);
+        Assert.True(budget.ExampleResponseUtf8Bytes < previousBudget.ExampleResponseUtf8Bytes);
+        Assert.Equal(previousBudget.RequiredVerdicts, budget.RequiredVerdicts);
+        Assert.False(budget.TokenBudgetQualified);
+        using var document = System.Text.Json.JsonDocument.Parse(prepared.Prompt.UserMessage);
+        var root = document.RootElement;
+        Assert.Equal(CanonicalJson.Hash(context), CanonicalJson.Hash(root.GetProperty("context")));
+        Assert.Equal(CanonicalJson.Hash(assertions), CanonicalJson.Hash(root.GetProperty("assertions")));
+        Assert.DoesNotContain("expectedDisposition", prepared.Prompt.UserMessage, StringComparison.Ordinal);
+        Assert.DoesNotContain(test.Digest(), prepared.Prompt.UserMessage, StringComparison.Ordinal);
+        var locations = root.GetProperty("evidenceLocations").EnumerateArray().ToArray();
+        Assert.Equal(assignment.Evidence.Count, locations.Length);
+        var evidenceMap = locations.Zip(assignment.Evidence).ToDictionary(p => p.Second.Id,
+            p => p.First.GetProperty("id").GetString()!, StringComparer.Ordinal);
+        foreach (var (location, reference) in locations.Zip(assignment.Evidence))
+        {
+            Assert.Equal(reference.Path, location.GetProperty("path").GetString());
+            Assert.Equal(reference.Line, location.GetProperty("line").GetInt32());
+        }
+
+        var claims = root.GetProperty("obligations").EnumerateArray().ToArray();
+        Assert.Equal(assignment.Obligations.Count, claims.Length);
+        var labels = test.Labels.ToDictionary(l => l.ObligationSha256, StringComparer.Ordinal);
+        var verdicts = claims.Zip(assignment.Obligations).Select(pair =>
+        {
+            var (claim, obligation) = pair;
+            Assert.Equal(obligation.Claim, claim.GetProperty("claim").GetString());
+            Assert.Equal(obligation.Aspect, claim.GetProperty("aspect").GetString());
+            Assert.Equal(obligation.EvidenceIds.Select(id => evidenceMap[id]),
+                claim.GetProperty("evidenceIds").EnumerateArray().Select(e => e.GetString()!));
+            return new
+            {
+                obligationId = claim.GetProperty("id").GetString()!,
+                disposition = labels.TryGetValue(obligation.ObligationSha256, out var label)
+                    ? label.ExpectedDisposition : "Unresolved",
+                rationale = "Synthetic alias control only.",
+                evidenceIds = obligation.EvidenceIds.Select(id => evidenceMap[id]).ToArray(),
+            };
+        }).ToArray();
+        string Reply(object items, string? prompt = null) => System.Text.Json.JsonSerializer.Serialize(new
+        {
+            assignmentSha256 = assignment.Digest(),
+            promptSha256 = prompt ?? prepared.Prompt.Digest(),
+            verdicts = items,
+        });
+        CausalBenchmarkScore Score(string raw) =>
+            CausalReviewerBenchmark.Score(test, context, assertions, reviewer, raw, aliased: true);
+
+        var reply = Reply(verdicts);
+        var score = Score(reply);
+        Assert.Equal("LabelsMatched", score.Status);
+        Assert.Equal(test.Labels.Count, score.Correct);
+        Assert.Equal(Sha256Hex.Of(reply).Value, score.ResponseSha256);
+        Assert.False(score.SemanticSufficiencyEstablished);
+        Assert.False(score.ActualInferenceAuthorized);
+        Assert.Equal("Incomplete", Score(Reply(verdicts.Skip(1))).Status);
+        Assert.Equal("ProtocolRejected", Score(Reply(verdicts.Append(verdicts[0]))).Status);
+        Assert.Equal("ProtocolRejected", Score(Reply(verdicts.Select(v => v with { obligationId = "O9999" }))).Status);
+        Assert.Equal("ProtocolRejected", Score(Reply(verdicts.Select(v => v with { evidenceIds = new[] { "E9999" } }))).Status);
+        Assert.Equal("ProtocolRejected", Score(Reply(verdicts, compact.Prompt.Digest())).Status);
+        Assert.Equal("ProtocolRejected", Score(reply[..^1] + ",\"executionEnabled\":true}").Status);
+        Assert.Equal("ProtocolRejected", CausalReviewerBenchmark.Score(test, context, assertions, reviewer, reply, compact: true).Status);
+        var wrong = verdicts.Zip(assignment.Obligations)
+            .First(p => assignment.Evidence.Any(e => !p.Second.EvidenceIds.Contains(e.Id, StringComparer.Ordinal)));
+        var outside = assignment.Evidence.First(e => !wrong.Second.EvidenceIds.Contains(e.Id, StringComparer.Ordinal));
+        Assert.Equal("ProtocolRejected", Score(Reply(verdicts.Select(v => v.obligationId == wrong.First.obligationId
+            ? v with { evidenceIds = new[] { evidenceMap[outside.Id] } } : v))).Status);
+    }
 }
