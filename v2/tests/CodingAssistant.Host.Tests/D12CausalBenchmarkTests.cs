@@ -162,9 +162,13 @@ public sealed partial class VerificationScopeTests
             Assert.Equal(entry.GetProperty("requiredVerdicts").GetInt32(), prepared.RequiredVerdicts);
         }
 
+        var legacyBudgetPath = Environment.GetEnvironmentVariable("CA_V8_D12_4_LEGACY_BUDGET");
+        var compact = !string.IsNullOrEmpty(legacyBudgetPath);
+        var legacyBudgetHash = compact ? BoundedHash(legacyBudgetPath!) : null;
         var models = inventory.GetProperty("models").EnumerateArray().ToArray();
         Assert.InRange(models.Length, 0, 64);
         var rows = new List<object>();
+        var legacyRows = new List<object>();
         foreach (var model in models)
         {
             if (!model.GetProperty("eligibleForScreening").GetBoolean())
@@ -178,32 +182,63 @@ public sealed partial class VerificationScopeTests
             var advertised = model.GetProperty("advertisedContextTokens");
             long? contextTokens = advertised.ValueKind == JsonValueKind.Null ? null : advertised.GetInt64();
             var reviewer = new CausalReviewIdentity("benchmark-reviewer", digest);
-            var budgets = cases.Select(test =>
+            object ModelRow(bool useCompact)
             {
-                var assignment = IndependentCausalAdjudication.Prepare(context, assertions, test.CriterionId,
-                    test.RawReview, test.Author, reviewer);
-                var estimate = CausalReviewerBudget.Estimate(assignment, contextTokens);
-                var prompt = CausalReviewerBenchmark.Prepare(test, context, assertions, reviewer);
-                Assert.Equal(prompt.InputUtf8Bytes, estimate.PromptUtf8Bytes);
-                Assert.Equal(prompt.RequiredVerdicts, estimate.RequiredVerdicts);
+                var budgets = cases.Select(test =>
+                {
+                    var assignment = IndependentCausalAdjudication.Prepare(context, assertions, test.CriterionId,
+                        test.RawReview, test.Author, reviewer);
+                    var estimate = CausalReviewerBudget.Estimate(assignment, contextTokens, useCompact);
+                    var prompt = CausalReviewerBenchmark.Prepare(test, context, assertions, reviewer, useCompact);
+                    Assert.Equal(prompt.InputUtf8Bytes, estimate.PromptUtf8Bytes);
+                    Assert.Equal(prompt.RequiredVerdicts, estimate.RequiredVerdicts);
+                    if (useCompact)
+                    {
+                        var original = CausalReviewerBudget.Estimate(assignment, contextTokens);
+                        Assert.True(estimate.PromptUtf8Bytes < original.PromptUtf8Bytes);
+                        Assert.Equal(original.RequiredVerdicts, estimate.RequiredVerdicts);
+                        Assert.Equal(original.ExampleResponseUtf8Bytes, estimate.ExampleResponseUtf8Bytes);
+                        Assert.True(estimate.PlanningContextTokens < original.PlanningContextTokens);
+                    }
+
+                    return new
+                    {
+                        caseSha256 = test.Digest(),
+                        promptSha256 = prompt.Prompt.Digest(),
+                        estimate,
+                    };
+                }).ToArray();
                 return new
                 {
-                    caseSha256 = test.Digest(),
-                    promptSha256 = prompt.Prompt.Digest(),
-                    estimate,
+                    name,
+                    digest,
+                    advertisedContextTokens = contextTokens,
+                    largestPromptUtf8Bytes = budgets.Max(b => b.estimate.PromptUtf8Bytes),
+                    largestEstimatedOutputTokens = budgets.Max(b => b.estimate.EstimatedOutputTokens),
+                    largestPlanningContextTokens = budgets.Max(b => b.estimate.PlanningContextTokens),
+                    allWithinAdvertisedEstimate = budgets.All(b => b.estimate.Status == "WithinAdvertisedContextEstimate"),
+                    cases = budgets,
                 };
-            }).ToArray();
-            rows.Add(new
+            }
+
+            rows.Add(ModelRow(compact));
+            if (compact)
             {
-                name,
-                digest,
-                advertisedContextTokens = contextTokens,
-                largestPromptUtf8Bytes = budgets.Max(b => b.estimate.PromptUtf8Bytes),
-                largestEstimatedOutputTokens = budgets.Max(b => b.estimate.EstimatedOutputTokens),
-                largestPlanningContextTokens = budgets.Max(b => b.estimate.PlanningContextTokens),
-                allWithinAdvertisedEstimate = budgets.All(b => b.estimate.Status == "WithinAdvertisedContextEstimate"),
-                cases = budgets,
-            });
+                legacyRows.Add(ModelRow(false));
+            }
+        }
+
+        if (compact)
+        {
+            var previous = await ReadBoundedJsonAsync(legacyBudgetPath!, Token);
+            Assert.Equal("MetadataOnlyReviewerScreening", Field(previous, "stage"));
+            Assert.Equal(inventoryHash, Field(previous, "inventorySha256"));
+            Assert.Equal(manifestHash, Field(previous, "benchmarkManifestSha256"));
+            Assert.Equal(validationHash, Field(previous, "retainedReadbackSha256"));
+            Assert.Equal(packetHash, Field(previous, "reviewPacketSha256"));
+            Assert.NotEmpty(rows);
+            Assert.Equal(CanonicalJson.Hash(legacyRows), CanonicalJson.Hash(previous.GetProperty("models")));
+            Assert.Equal(legacyBudgetHash, BoundedHash(legacyBudgetPath!));
         }
 
         Assert.Equal(inventoryHash, BoundedHash(inventoryPath!));
@@ -215,7 +250,8 @@ public sealed partial class VerificationScopeTests
         PrivateDataDirectory.Ensure(workspace);
         new BoundedCommissionLedger(workspace).WriteOnce("reviewer-budget.json", new
         {
-            stage = "MetadataOnlyReviewerScreening",
+            stage = compact ? "CompactMetadataOnlyReviewerScreening" : "MetadataOnlyReviewerScreening",
+            legacyBudgetSha256 = legacyBudgetHash,
             inventorySha256 = inventoryHash,
             benchmarkManifestSha256 = manifestHash,
             retainedReadbackSha256 = validationHash,
