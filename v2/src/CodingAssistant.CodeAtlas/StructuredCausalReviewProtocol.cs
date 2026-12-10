@@ -133,7 +133,8 @@ public static class StructuredCausalReviewProtocol
     private static StructuredCausalReviewCheck Check(CausalReasoningSnapshot snapshot, StructuredCausalReview review)
     {
         var findings = new List<CausalSemanticFinding>();
-        var complete = true;
+        // An empty candidate graph cannot become a complete causal review.
+        var complete = snapshot.Nodes.Count > 0;
         void Add(CausalReasoningNode node, string issue, string rationale)
         {
             findings.Add(new(node.ObservationSha256, issue, rationale, node.EvidenceIds));
