@@ -141,7 +141,12 @@ public sealed partial class VerificationScopeTests
                         : "No independent semantic verdict supplied for this fixture claim.",
                     evidenceIds = o.EvidenceIds,
                 });
-                var adjudication = JsonSerializer.Serialize(new { assignmentSha256 = assignment.Digest(), verdicts });
+                var adjudication = JsonSerializer.Serialize(new
+                {
+                    assignmentSha256 = assignment.Digest(),
+                    promptSha256 = IndependentCausalAdjudication.BuildPrompt(assignment).Digest(),
+                    verdicts,
+                });
                 var result = IndependentCausalAdjudication.Review(context, assertions, id, raw, author, adjudicator, adjudication);
                 Assert.Equal("SemanticCorrectionRequired", result.Status);
                 Assert.Equal(expected.Count, result.Corrections.Count(c => c.Disposition == "Contradicted"));
