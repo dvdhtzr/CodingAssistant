@@ -17,7 +17,7 @@ public sealed partial class VerificationScopeTests
     // job scheduling, source mutation or production admission is provided here.
     private sealed record D12CausalCommissionBinding(string HistoricalReadbackSha256, string ContextSha256,
         string CatalogSha256, string AssertionProjectionSha256, string CriterionId, string Project,
-        string SourceSha256, string Model, string ModelDigest, string SchemaSha256)
+        string SourceSha256, string Model, string ModelDigest, string SchemaSha256, string BaselineLeaseSha256)
     {
         internal string Digest() => CanonicalJson.Hash(this).Value;
         internal string Confirmation() => "AUTHORIZE D12.3 CAUSAL COMMISSION " + Digest();
@@ -42,7 +42,8 @@ public sealed partial class VerificationScopeTests
                 read.AssertionProjectionSha256 != binding.AssertionProjectionSha256 ||
                 binding.SchemaSha256 != CanonicalJson.Hash(CausalInvestigationProtocol.ResponseSchema).Value ||
                 !Sha256Hex.IsValid(binding.HistoricalReadbackSha256) || !Sha256Hex.IsValid(binding.SourceSha256) ||
-                !Sha256Hex.IsValid(binding.ModelDigest) || !HexId.IsValid(binding.Project))
+                !Sha256Hex.IsValid(binding.ModelDigest) || !Sha256Hex.IsValid(binding.BaselineLeaseSha256) ||
+                !HexId.IsValid(binding.Project))
             {
                 throw new DomainException(ErrorCode.SourceChanged);
             }
@@ -160,6 +161,25 @@ public sealed partial class VerificationScopeTests
             return read;
         }
 
+        internal CausalInvestigationReadback ReadPersistent(D12CausalLeaseReader reader)
+        {
+            reader.RequireBaseline(binding);
+            return Readback(reader.Read);
+        }
+
+        internal D12CausalAdmission AdmitPersistent(D12CausalLeaseReader reader)
+        {
+            reader.RequireBaseline(binding);
+            return Admit(reader.Read);
+        }
+
+        internal void RecordPersistent(int round, D12CausalAdmission slot, AcceptedAgentReply reply,
+            D12CausalLeaseReader reader)
+        {
+            reader.RequireBaseline(binding);
+            Record(round, slot, reply, reader.Read);
+        }
+
         internal D12CausalAdmission Admit(Func<string, InferenceLease> persistedLease)
         {
             RequireClaim(admission: true);
@@ -213,7 +233,7 @@ public sealed partial class VerificationScopeTests
         var initial = CausalInvestigationReadbackService.Review(context, assertions, "workflow:1", []);
         var binding = new D12CausalCommissionBinding(hash, initial.ContextSha256, initial.CatalogSha256,
             initial.AssertionProjectionSha256, "workflow:1", HexId.New(), hash, "fixture:latest", hash,
-            CanonicalJson.Hash(CausalInvestigationProtocol.ResponseSchema).Value);
+            CanonicalJson.Hash(CausalInvestigationProtocol.ResponseSchema).Value, hash);
         var directory = Path.Combine(Path.GetTempPath(), "ca-d12-causal-" + HexId.New());
         var ledger = new BoundedCommissionLedger(directory);
         var leases = new Dictionary<string, InferenceLease>(StringComparer.Ordinal);
