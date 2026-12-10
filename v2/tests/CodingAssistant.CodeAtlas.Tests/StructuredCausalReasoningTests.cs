@@ -274,10 +274,20 @@ public sealed class StructuredCausalReasoningTests
             evidenceIds = o.EvidenceIds,
         }).ToArray();
         string Adjudication(CausalAdjudicationAssignment assigned, object items) =>
-            System.Text.Json.JsonSerializer.Serialize(new { assignmentSha256 = assigned.Digest(), verdicts = items });
+            System.Text.Json.JsonSerializer.Serialize(new
+            {
+                assignmentSha256 = assigned.Digest(),
+                promptSha256 = IndependentCausalAdjudication.BuildPrompt(assigned).Digest(),
+                verdicts = items,
+            });
+        var prompt = IndependentCausalAdjudication.BuildPrompt(assignment);
+        Assert.Equal(prompt.Digest(), IndependentCausalAdjudication.BuildPrompt(Prepare(raw)).Digest());
         var response = Adjudication(assignment, verdicts);
         var result = Read(raw, response);
         Assert.Equal("SemanticCorrectionRequired", result.Status);
+        Assert.Equal(prompt.Digest(), result.PromptSha256);
+        Assert.Throws<DomainException>(() => Read(raw, response.Replace(prompt.Digest(),
+            Sha256Hex.Of("stale-prompt").Value, StringComparison.Ordinal)));
         Assert.Equal(2, result.Corrections.Count);
         Assert.Contains(result.Corrections, c => c.TargetSha256 == guardEdgeId && c.Aspect == "EffectExplanation");
         Assert.Contains(result.Corrections, c => c.TargetSha256 == counter.TargetSha256 && c.Aspect == "CounterevidenceScope");
