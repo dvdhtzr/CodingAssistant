@@ -1,4 +1,4 @@
-# D12.2C consumed successor recovery: model-free only; no replay, claim, or actual inference.
+# D12.2C recovery and qualification default to model-free; investigation requires exact separate authorization.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][ValidatePattern('^[a-f0-9]{40}$')][string]$ExpectedCommit,
@@ -7,9 +7,19 @@ param(
     [string]$AcceptedReadback,
     [string]$AcceptedSuccessor,
     [switch]$PrepareContinuation,
-    [string]$AcceptedRecovery
+    [string]$AcceptedRecovery,
+    [switch]$QualifyLiveContinuation,
+    [switch]$InvestigateContinuation,
+    [string]$AcceptedAdapter,
+    [string]$LiveValidation,
+    [string]$LiveAuthorization
 )
 $ErrorActionPreference = 'Stop'
+if ($QualifyLiveContinuation -and $InvestigateContinuation) { throw 'Select exactly one live phase' }
+if ($QualifyLiveContinuation -or $InvestigateContinuation) { $PrepareContinuation = $true }
+if (!$InvestigateContinuation -and ($LiveValidation -or $LiveAuthorization)) { throw 'Live authorization is investigation-only' }
+if ($InvestigateContinuation -and (!$LiveValidation -or !$LiveAuthorization)) { throw 'Exact live validation and authorization required' }
+if (!$QualifyLiveContinuation -and !$InvestigateContinuation -and $AcceptedAdapter) { throw 'AcceptedAdapter requires a live phase' }
 $v2 = $PSScriptRoot
 $root = Split-Path -Parent $v2
 $branch = 'feature/v8-actual-candidate-qualification'
@@ -273,6 +283,43 @@ if ($PrepareContinuation) {
         $acceptedRecoveryData.reportSha256 -cne (Hash $acceptedRecoveryData.privateReview)) { throw 'Invalid accepted recovery' }
     $inputs += @($AcceptedRecovery,$acceptedRecoveryData.privateReview)
 } elseif ($AcceptedRecovery) { throw 'AcceptedRecovery requires PrepareContinuation' }
+if ($QualifyLiveContinuation -or $InvestigateContinuation) {
+    $acceptedAdapterCommit = '14adaa5ee22710f808bb431b5096eca134b3b22e'
+    Git @('merge-base','--is-ancestor',$acceptedAdapterCommit,$ExpectedCommit) | Out-Host
+    if (!$AcceptedAdapter) {
+        $adapterCandidates = @(Get-ChildItem -LiteralPath (Join-Path $env:LOCALAPPDATA 'CodingAssistant-V8-D12HostBoundRecovery') -Filter 'd12-host-bound-recovery-validation.json' -Recurse -File |
+            Where-Object {
+                $candidate = Read-Json $_.FullName
+                $candidate.commit -ceq $acceptedAdapterCommit -and $candidate.status -ceq 'Passed' -and
+                    $candidate.marker -ceq 'V8_D12_CONTINUATION_ADAPTER_PREPARATION_PASS'
+            })
+        if ($adapterCandidates.Count -ne 1) { throw 'Expected one accepted adapter preparation; specify -AcceptedAdapter' }
+        $AcceptedAdapter = $adapterCandidates[0].FullName
+    }
+    $AcceptedAdapter = [IO.Path]::GetFullPath($AcceptedAdapter)
+    $acceptedAdapterData = Read-Json $AcceptedAdapter
+    if ($acceptedAdapterData.commit -cne $acceptedAdapterCommit -or $acceptedAdapterData.status -cne 'Passed' -or
+        $acceptedAdapterData.marker -cne 'V8_D12_CONTINUATION_ADAPTER_PREPARATION_PASS' -or
+        $acceptedAdapterData.reportSha256 -cne (Hash $acceptedAdapterData.privateReview) -or
+        $acceptedAdapterData.acceptedRecoverySha256 -cne (Hash $AcceptedRecovery)) { throw 'Invalid accepted continuation adapter' }
+    $inputs += @($AcceptedAdapter,$acceptedAdapterData.privateReview)
+    $liveLedger = $successorLedger+'-host-bound-continuation'
+    if (Test-Path -LiteralPath $liveLedger) { throw 'Live continuation ledger exists; readback only, never replay' }
+    if ($InvestigateContinuation) {
+        $LiveValidation = [IO.Path]::GetFullPath($LiveValidation)
+        $liveData = Read-Json $LiveValidation
+        if ($liveData.commit -cne $ExpectedCommit -or $liveData.status -cne 'Passed' -or
+            $liveData.marker -cne 'V8_D12_CONTINUATION_LIVE_QUALIFICATION_PASS' -or
+            $liveData.reportSha256 -cne (Hash $liveData.privateReview) -or
+            $liveData.acceptedAdapterSha256 -cne (Hash $AcceptedAdapter)) { throw 'Invalid live qualification' }
+        $liveReport = Read-Json $liveData.privateReview
+        if ($liveReport.stage -cne 'AwaitingExactLiveInvestigationAuthorization' -or
+            $liveReport.liveSha256 -cne $liveData.liveSha256 -or
+            $LiveAuthorization -cne ('AUTHORIZE D12.2C LIVE INVESTIGATION '+$liveData.liveSha256) -or
+            $liveReport.liveConfirmation -cne $LiveAuthorization) { throw 'Exact live authorization mismatch' }
+        $inputs += @($LiveValidation,$liveData.privateReview)
+    }
+}
 $inputs += @($successorFiles | Select-Object -ExpandProperty FullName)
 $inputs += @($AcceptedReadback,$readback.privateReview)
 $inputHashes = @{}
@@ -317,7 +364,8 @@ function RunStage([string]$Name,[string[]]$Arguments,[string]$Executable = 'dotn
 $oldReuse = [Environment]::GetEnvironmentVariable('MSBUILDDISABLENODEREUSE','Process')
 Write-Host "Repository: $root | branch: $branch | commit: $ExpectedCommit"
 Write-Host "Origin: $(Git @('remote','get-url','origin'))"
-Write-Host "Model-free host-bound successor recovery | evidence directory: $out"
+$mode = if ($InvestigateContinuation) { 'Authorized live investigation' } elseif ($QualifyLiveContinuation) { 'Model-free live qualification' } else { 'Model-free host-bound recovery' }
+Write-Host "$mode | evidence directory: $out"
 SaveState
 try {
     $env:MSBUILDDISABLENODEREUSE = '1'
@@ -354,6 +402,14 @@ try {
         CA_V8_COMMIT = $ExpectedCommit
     }
     if ($PrepareContinuation) { $values['CA_V8_D12C_ACCEPTED_RECOVERY'] = $AcceptedRecovery }
+    if ($QualifyLiveContinuation -or $InvestigateContinuation) {
+        $values['CA_V8_D12C_ACCEPTED_ADAPTER'] = $AcceptedAdapter
+        $values['CA_V8_D12C_LIVE_PHASE'] = if ($InvestigateContinuation) { 'Investigate' } else { 'Qualify' }
+    }
+    if ($InvestigateContinuation) {
+        $values['CA_V8_D12C_LIVE_VALIDATION'] = $LiveValidation
+        $values['CA_V8_D12C_LIVE_AUTHORIZATION'] = $LiveAuthorization
+    }
     try {
         foreach ($key in $values.Keys) { [Environment]::SetEnvironmentVariable($key,$values[$key],'Process') }
         RunStage 'owner-host-bound-recovery' @('test','--project','tests/CodingAssistant.Host.Tests','--no-build','--filter','D12_2B_owner_consumed_investigation_readback','--output','Detailed','--no-progress','--no-ansi')
@@ -362,6 +418,41 @@ try {
     }
     if (!(Select-String -LiteralPath (Join-Path $out 'owner-host-bound-recovery.stdout.txt') -Pattern '^\s*passed .*\.D12_2B_owner_consumed_investigation_readback(?:\s*\(|\()' -Quiet)) { throw 'Missing explicit owner readback pass' }
     $data = Read-Json $report
+    if ($QualifyLiveContinuation -or $InvestigateContinuation) {
+        $expectedLiveStage = if ($InvestigateContinuation) { 'AwaitingIndependentSemanticReview' } else { 'AwaitingExactLiveInvestigationAuthorization' }
+        if ($data.commit -cne $ExpectedCommit -or $data.passed -ne $true -or $data.stage -cne $expectedLiveStage -or
+            $data.liveSha256 -cnotmatch '^[a-f0-9]{64}$' -or
+            $data.live.preparationValidationSha256 -cne (Hash $AcceptedAdapter) -or
+            $data.live.preparationReportSha256 -cne $acceptedAdapterData.reportSha256) { throw 'Invalid live continuation report' }
+        foreach ($flag in @('generatedSourceExecuted','repairAuthorized','executionEnabled','runtimeQualified','productAccepted')) {
+            if ($data.$flag -ne $false) { throw "Unexpected authority flag: $flag" }
+        }
+        if ($InvestigateContinuation) {
+            if ($data.actualInferenceRequested -ne $true -or $data.acceptedRounds -ne 16 -or
+                $data.adjudicatedRounds -ne 16 -or $data.independentReviewRequired -ne $true -or
+                $data.liveSha256 -cne $liveData.liveSha256 -or
+                (Hash $report) -cne (Hash (Join-Path $liveLedger 'terminal.json'))) { throw 'Incomplete live investigation' }
+            $state.actualInferenceRequested = $true
+        } else {
+            if ($data.actualInferenceRequested -ne $false -or $data.maximumRounds -ne 16 -or
+                $data.liveConfirmation -cne ('AUTHORIZE D12.2C LIVE INVESTIGATION '+$data.liveSha256) -or
+                (Test-Path -LiteralPath $liveLedger)) { throw 'Invalid live qualification' }
+        }
+        foreach ($file in $inputs) { if ((Hash $file) -cne $inputHashes[$file]) { throw 'Historical evidence changed' } }
+        Guard
+        $state['liveSha256'] = $data.liveSha256
+        $state['acceptedAdapterSha256'] = Hash $AcceptedAdapter
+        $state['privateReview'] = $report
+        $state['reportSha256'] = Hash $report
+        $state.marker = if ($InvestigateContinuation) { 'V8_D12_CONTINUATION_INVESTIGATION_REVIEW_REQUIRED' } else { 'V8_D12_CONTINUATION_LIVE_QUALIFICATION_PASS' }
+        $state.status = 'Passed'
+        SaveState
+        Write-Host $state.marker -ForegroundColor Green
+        Write-Host "Private report: $report"
+        Write-Host "Validation: $(Join-Path $out 'd12-host-bound-recovery-validation.json')"
+        $data | Select-Object stage,liveSha256,liveConfirmation,maximumRounds,acceptedRounds,protocolAcceptedRounds,actualInferenceRequested,executionEnabled | Format-List
+        return
+    }
     $expectedStage = if ($PrepareContinuation) { 'AwaitingSeparateLiveEntryAndAuthorization' } else { 'AwaitingSeparateContinuationAdapterAndAuthorization' }
     if ($data.commit -cne $ExpectedCommit -or $data.passed -ne $true -or
         $data.stage -cne $expectedStage -or
@@ -401,7 +492,18 @@ try {
     $data | Select-Object stage,continuationSha256,adapterSha256,maximumRounds,actualInferenceRequested,repairAuthorized,executionEnabled | Format-List
 } catch {
     $state.status = 'Failed'
-    $state.marker = if ($PrepareContinuation) { 'V8_D12_CONTINUATION_ADAPTER_PREPARATION_FAIL' } else { 'V8_D12_HOST_BOUND_RECOVERY_FAIL' }
+    $state.marker = if ($InvestigateContinuation) { 'V8_D12_CONTINUATION_INVESTIGATION_STOPPED' } elseif ($QualifyLiveContinuation) { 'V8_D12_CONTINUATION_LIVE_QUALIFICATION_FAIL' } elseif ($PrepareContinuation) { 'V8_D12_CONTINUATION_ADAPTER_PREPARATION_FAIL' } else { 'V8_D12_HOST_BOUND_RECOVERY_FAIL' }
+    if ($InvestigateContinuation -and (Test-Path -LiteralPath (Join-Path $liveLedger 'live.claim'))) {
+        $state['claimConsumed'] = $true
+        $state['liveLedger'] = $liveLedger
+        $state['actualInferenceRequested'] = $null
+        if (Test-Path -LiteralPath $report) {
+            $terminal = Read-Json $report
+            $state['actualInferenceRequested'] = $terminal.actualInferenceRequested
+            $state['privateReview'] = $report
+            $state['reportSha256'] = Hash $report
+        }
+    }
     $state.error = $_.Exception.Message
     SaveState
     Write-Host $state.marker -ForegroundColor Red
