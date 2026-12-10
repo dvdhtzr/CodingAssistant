@@ -176,6 +176,7 @@ public sealed partial class OllamaChatClient(string model, AgentPurpose purpose,
     {
         AgentPurpose.Interview => ProductOwnerContracts.InterviewOutputSchema,
         AgentPurpose.BehavioralContractReview => BehavioralVerdictSchema,
+        AgentPurpose.CausalEvidenceSelection => CausalSelectionContract.ResponseSchema,
         AgentPurpose.Specification or AgentPurpose.DraftFile or AgentPurpose.HtmlPreview => null,
         _ => "json",
     };
@@ -232,7 +233,7 @@ public sealed partial class OllamaChatClient(string model, AgentPurpose purpose,
             {
                 AgentPurpose.Architecture or AgentPurpose.DraftPlan or AgentPurpose.DraftFile => 0.15,
                 AgentPurpose.HtmlPreview => 0.1,
-                AgentPurpose.BehavioralContractReview => 0.0,
+                AgentPurpose.BehavioralContractReview or AgentPurpose.CausalEvidenceSelection => 0.0,
                 _ => 0.2,
             },
             num_predict = purpose switch
@@ -243,6 +244,7 @@ public sealed partial class OllamaChatClient(string model, AgentPurpose purpose,
                 AgentPurpose.SoftwareEngineer => 8000,
                 AgentPurpose.QaEngineer => 2200,
                 AgentPurpose.BehavioralContractReview => 768,
+                AgentPurpose.CausalEvidenceSelection => 12288,
                 AgentPurpose.LeadSoftwareEngineer => 3500,
                 AgentPurpose.DraftPlan => 1000,
                 AgentPurpose.DraftFile => 3000,
@@ -252,6 +254,7 @@ public sealed partial class OllamaChatClient(string model, AgentPurpose purpose,
             num_ctx = purpose switch
             {
                 AgentPurpose.SoftwareEngineer or AgentPurpose.LeadSoftwareEngineer => 16384,
+                AgentPurpose.CausalEvidenceSelection => 32768,
                 AgentPurpose.Specification => 12288,
                 AgentPurpose.HtmlPreview => 2048,
                 _ => 8192,
