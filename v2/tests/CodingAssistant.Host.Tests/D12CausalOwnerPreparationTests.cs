@@ -53,7 +53,7 @@ public sealed partial class VerificationScopeTests
         var output = D11Required("CA_V8_D12_3_PREP_OUTPUT");
         var historical = new[] { validationPath, reportPath, packetPath, actualReportPath, databasePath };
         var hashes = historical.ToDictionary(path => path, BoundedHash, StringComparer.Ordinal);
-        var validation = await ReadBoundedJsonAsync(validationPath, Token);
+        var validation = await ReadValidationAsync(validationPath, Token);
         var report = await ReadBoundedJsonAsync(reportPath, Token);
         var packet = await ReadBoundedJsonAsync(packetPath, Token);
         var actual = await ReadBoundedJsonAsync(actualReportPath, Token);
