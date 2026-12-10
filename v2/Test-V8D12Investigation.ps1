@@ -5,6 +5,7 @@ param(
     [ValidateSet('Prepare','Investigate')][string]$Phase = 'Prepare',
     [string]$Authorization,
     [string]$PreparationValidation,
+    [string]$FailureValidation,
     [string]$D11PreparationEvidence
 )
 $ErrorActionPreference = 'Stop'
@@ -103,16 +104,36 @@ $preparedPath = $preparedMatches[0].FullName
 $prepared = Read-Json $preparedPath
 if ($prepared.reportSha256 -cne (Hash $prepared.privateReview)) { throw 'Preparation report hash mismatch' }
 $inputs += @($failedRuntime,(Join-Path (Split-Path -Parent $failedRuntime) 'private-review\d11-positive-owner.json'),$preparedPath,$prepared.privateReview)
-$accepted = @(Get-ChildItem -LiteralPath (Join-Path $env:LOCALAPPDATA 'CodingAssistant-V8-D12RuntimeFailure') -Filter 'd12-runtime-failure-validation.json' -Recurse -File |
-    Where-Object {
-        $data = Read-Json $_.FullName
-        $data.commit -ceq $baseline -and $data.status -ceq 'Passed' -and $data.marker -ceq 'V8_D12_RUNTIME_FAILURE_READBACK_PASS'
-    })
-if ($accepted.Count -ne 1) { throw 'Expected one accepted D12 runtime failure validation' }
-$failureValidation = $accepted[0].FullName
+$failureRoot = Join-Path $env:LOCALAPPDATA 'CodingAssistant-V8-D12RuntimeFailure'
+if ($FailureValidation) {
+    $selected = Get-Item -LiteralPath $FailureValidation
+    if ($selected.PSIsContainer -or $selected.Name -cne 'd12-runtime-failure-validation.json' -or
+        !$selected.FullName.StartsWith(([IO.Path]::GetFullPath($failureRoot).TrimEnd('\')+'\'),[StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Explicit D12 validation must be a retained runtime failure validation file'
+    }
+    $failureValidation = $selected.FullName
+} else {
+    $accepted = @(Get-ChildItem -LiteralPath $failureRoot -Filter 'd12-runtime-failure-validation.json' -Recurse -File |
+        Where-Object {
+            $data = Read-Json $_.FullName
+            $data.commit -ceq $baseline -and $data.status -ceq 'Passed' -and $data.marker -ceq 'V8_D12_RUNTIME_FAILURE_READBACK_PASS'
+        })
+    if ($accepted.Count -ne 1) {
+        Write-Host "Matching D12 runtime failure validations: $($accepted.Count)"
+        $accepted | Select-Object -ExpandProperty FullName | Write-Host
+        throw 'Expected one accepted D12 runtime failure validation; use -FailureValidation to select an exact retained report'
+    }
+    $failureValidation = $accepted[0].FullName
+}
 $failureData = Read-Json $failureValidation
-if ($failureData.reportSha256 -cne (Hash $failureData.privateReview)) { throw 'D12 failure report hash mismatch' }
+if ($failureData.commit -cne $baseline -or $failureData.status -cne 'Passed' -or
+    $failureData.marker -cne 'V8_D12_RUNTIME_FAILURE_READBACK_PASS' -or
+    $failureData.bindingSha256 -cnotmatch '^[a-f0-9]{64}$' -or
+    $failureData.reportSha256 -cne (Hash $failureData.privateReview)) { throw 'D12 failure validation or report hash mismatch' }
 $inputs += @($failureValidation,$failureData.privateReview)
+Write-Host "Selected D12 failure validation: $failureValidation"
+Write-Host "D12 failure binding: $($failureData.bindingSha256)"
+Write-Host "D12 failure report SHA256: $($failureData.reportSha256)"
 $ledger = Join-Path $env:LOCALAPPDATA 'CodingAssistant-V8-CorrectiveCohort\6630da078ed609a1b899726fe4f553ca5f38720ed309cd7b2acd59e2eb098a10-host-d12-investigation'
 if (Test-Path -LiteralPath $ledger) { throw 'Existing D12 investigation ledger requires readback; never replay' }
 if ($Phase -ceq 'Prepare' -and ($Authorization -or $PreparationValidation)) { throw 'Prepare accepts no actual investigation authority' }
