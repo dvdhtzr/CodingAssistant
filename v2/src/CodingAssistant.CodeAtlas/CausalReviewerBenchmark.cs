@@ -78,10 +78,11 @@ public static class CausalReviewerBenchmark
     }
 
     public static CausalBenchmarkPrompt Prepare(CausalBenchmarkCase test, InvestigationEvidenceContext context,
-        BehavioralAssertionProjection assertions, CausalReviewIdentity reviewer, bool compact = false)
+        BehavioralAssertionProjection assertions, CausalReviewIdentity reviewer, bool compact = false, bool aliased = false)
     {
         var assignment = Assignment(test, context, assertions, reviewer);
-        var prompt = compact ? CompactCausalAdjudicationPrompt.Build(assignment) :
+        var prompt = aliased ? AliasedCausalAdjudicationPrompt.Build(assignment) :
+            compact ? CompactCausalAdjudicationPrompt.Build(assignment) :
             IndependentCausalAdjudication.BuildPrompt(assignment);
         // Only Prompt is the wire payload; this metadata and the private
         // case digest are host-side. Byte count is not token capacity.
@@ -91,13 +92,15 @@ public static class CausalReviewerBenchmark
     }
 
     public static CausalBenchmarkScore Score(CausalBenchmarkCase test, InvestigationEvidenceContext context,
-        BehavioralAssertionProjection assertions, CausalReviewIdentity reviewer, string rawResponse, bool compact = false)
+        BehavioralAssertionProjection assertions, CausalReviewIdentity reviewer, string rawResponse, bool compact = false, bool aliased = false)
     {
-        var prompt = Prepare(test, context, assertions, reviewer, compact);
+        var prompt = Prepare(test, context, assertions, reviewer, compact, aliased);
         CausalAdjudicationResult? result = null;
         try
         {
-            result = compact ? IndependentCausalAdjudication.ReviewCompact(context, assertions, test.CriterionId,
+            result = aliased ? IndependentCausalAdjudication.ReviewAliased(context, assertions, test.CriterionId,
+                test.RawReview, test.Author, reviewer, rawResponse) :
+                compact ? IndependentCausalAdjudication.ReviewCompact(context, assertions, test.CriterionId,
                 test.RawReview, test.Author, reviewer, rawResponse) :
                 IndependentCausalAdjudication.Review(context, assertions, test.CriterionId,
                     test.RawReview, test.Author, reviewer, rawResponse);
