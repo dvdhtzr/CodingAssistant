@@ -16,7 +16,7 @@ Status meanings: **implemented** = source committed, not necessarily compiled; *
 | Package | Deliverable | State / next action |
 |---|---|---|
 | AK1.1 | Bounded source projection, exact provenance, cosine ranking and local embedding wire | Implemented, untested |
-| AK1.2 | Durable owner-approved, project-scoped source versions, current authority, index receipts and revocation | Active |
+| AK1.2 | Durable owner-approved, project-scoped source versions, current authority, index receipts and revocation | Source approval/store/configuration implemented; index receipts and migration pending |
 | AK1.3 | Index/search application workflow using existing inference capacity, strict model pins, cancellation and atomic publication | Pending |
 | AK1.4 | Authenticated source registration/list/revoke/index/search UI/API and readable citations | Pending |
 | AK1.5 | Solution Architect uses explicitly selected knowledge in existing recommendation flow; verify exact source and query bindings, independent metadata readback | Pending |
@@ -61,3 +61,7 @@ AK3 role matrix: PO uses requirements/domain reference; SA constraints/architect
 ## Handoff protocol
 
 At substantive commits update this file: exact commit (or preceding implementation commit), packages, actual test result or explicitly untested, blockers and next action. Future sessions read AGENTS.md, canonical security/roadmap/architecture and this file; inspect branch/main and draft PR #330, avoid overwriting unpushed work, continue first unfinished package. Do not reopen completed history or invent owner approval. Owner-local validation/authorization only when genuinely required. No main merge until explicit approval; production execution disabled; v1 remains product until V10.
+
+## AK1.2 implementation checkpoint
+
+Plan and handoff committed at 6c49a7cc2671f629211d5ae5d3d8079abc96f374. Added exact versioned source approval and revocation domain contract, private immutable source version records, EF project-scoped persistence with composite key, one current row, revision concurrency, project cascade and bounded history/corpus, metadata-only list and current-source revalidation. Initial source content capped at 8,192 UTF-8 bytes; HTTP limit remains unchanged. Domain controls written. No public endpoint, indexing or agent injection yet. EF migration/snapshot still pending; this draft branch is not runnable on migrated DB until generated migration is added. Next: index persistence with accepted lease verification, atomic publication and EF migration; then application workflow, API/UI, SA integration and consolidated acceptance. No tests run; no actual provider call or execution. Existing approval history and production gates untouched.

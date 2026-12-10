@@ -8,6 +8,7 @@ using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Execution;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
+using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Application.Observatory;
 using CodingAssistant.Application.Planning;
 using CodingAssistant.Application.Projects;
@@ -40,6 +41,7 @@ public static class InfrastructureServices
         services.AddSingleton<IObservatoryHistoryReader>(provider => provider.GetRequiredService<EfActivityStore>());
         services.AddSingleton<IActivityWriter>(provider => provider.GetRequiredService<EfActivityStore>());
         services.AddSingleton<IRoleModelStore, EfRoleModelStore>();
+        services.AddSingleton<IKnowledgeSourceStore, EfKnowledgeSourceStore>();
         services.AddSingleton<IInferenceLeaseStore, EfInferenceLeaseStore>();
         services.AddSingleton<IModelCatalog>(new OllamaModelCatalog());
         services.AddSingleton<IInterviewStore, EfInterviewStore>();
