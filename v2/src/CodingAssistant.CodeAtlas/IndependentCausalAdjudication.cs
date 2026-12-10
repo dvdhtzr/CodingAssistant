@@ -209,6 +209,16 @@ public static class IndependentCausalAdjudication
         return ReadResponse(assignment, CompactCausalAdjudicationPrompt.Build(assignment), rawAdjudication);
     }
 
+    public static CausalAdjudicationResult ReviewAliased(InvestigationEvidenceContext context,
+        BehavioralAssertionProjection assertions, string criterionId, string rawReview,
+        CausalReviewIdentity author, CausalReviewIdentity adjudicator, string rawAdjudication)
+    {
+        var assignment = Prepare(context, assertions, criterionId, rawReview, author, adjudicator);
+        var prompt = AliasedCausalAdjudicationPrompt.Build(assignment);
+        var expanded = AliasedCausalAdjudicationPrompt.Expand(assignment, prompt, rawAdjudication);
+        return ReadResponse(assignment, prompt, expanded) with { ResponseSha256 = Sha256Hex.Of(rawAdjudication).Value };
+    }
+
     private static CausalAdjudicationResult ReadResponse(CausalAdjudicationAssignment assignment,
         CausalAdjudicationPrompt prompt, string rawAdjudication)
     {
