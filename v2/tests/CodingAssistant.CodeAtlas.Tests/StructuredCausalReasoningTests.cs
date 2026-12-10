@@ -323,4 +323,99 @@ public sealed class StructuredCausalReasoningTests
         Assert.NotEmpty(structural.Corrections);
         Assert.False(structural.ActualInferenceAuthorized);
     }
+
+    [Fact]
+    public void D12_4_adaptive_exact_obligations_bound_progress_and_exhaustion()
+    {
+        var context = Context("buffer += value;");
+        var assertions = Assertions();
+        const string criterion = "workflow:1";
+        var graph = StructuredCausalReasoning.Capture(context, assertions, criterion);
+        var author = new CausalReviewIdentity("author", Sha256Hex.Of("author").Value);
+        var adjudicator = new CausalReviewIdentity("adjudicator", Sha256Hex.Of("adjudicator").Value);
+        var binding = new AdaptiveInvestigationBinding(Sha256Hex.Of("historical").Value, context.Digest(),
+            assertions.ProjectionSha256, criterion, author, adjudicator, null);
+        var raw = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            snapshotSha256 = graph.Digest(),
+            nodes = graph.Nodes.Select(n => new
+            {
+                observationSha256 = n.ObservationSha256,
+                classification = n.Classification,
+                disposition = "SupportedHypothesis",
+                explanation = "Candidate explanation.",
+                evidenceIds = n.EvidenceIds,
+            }),
+            relationships = graph.Edges.Select(e => new
+            {
+                edgeSha256 = StructuredCausalReviewProtocol.EdgeId(e),
+                causeObservationSha256 = e.CauseObservationSha256,
+                effectObservationSha256 = e.EffectObservationSha256,
+                relationship = e.Relationship,
+                condition = e.Condition,
+                disposition = "SupportedHypothesis",
+                causeExplanation = "Candidate cause.",
+                effectExplanation = "Candidate effect.",
+                evidenceIds = e.SharedEvidenceIds,
+            }),
+            counterevidence = graph.Counterevidence.Select(n => new
+            {
+                observationSha256 = n.ObservationSha256,
+                disposition = "RefutesMissingLiteralDeclarationOnly",
+                explanation = "Literal declaration exists.",
+                remainingUncertainty = "Runtime behavior is not verified.",
+                evidenceIds = n.EvidenceIds,
+            }),
+        });
+        var assignment = IndependentCausalAdjudication.Prepare(context, assertions, criterion, raw, author, adjudicator);
+        var prompt = IndependentCausalAdjudication.BuildPrompt(assignment);
+        Assert.True(assignment.StructuralReviewReady);
+        var edge = Assert.Single(graph.Edges, e => e.Relationship == "MayBlockDownstreamRead");
+        var obligations = assignment.Obligations.Where(o => o.TargetSha256 == StructuredCausalReviewProtocol.EdgeId(edge))
+            .Select(o => o.ObligationSha256).ToArray();
+        Assert.Equal(3, obligations.Length);
+        AdaptiveRetainedPair Pair(IReadOnlyList<AdaptiveRetainedPair> retained, string[] unresolved)
+        {
+            var authorPrompt = AdaptiveInvestigationConvergence.BuildAuthorPrompt(binding, context, assertions, retained);
+            var verdict = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                assignmentSha256 = assignment.Digest(),
+                promptSha256 = prompt.Digest(),
+                verdicts = assignment.Obligations.Select(o => new
+                {
+                    obligationSha256 = o.ObligationSha256,
+                    claimSha256 = o.ClaimSha256,
+                    disposition = unresolved.Contains(o.ObligationSha256, StringComparer.Ordinal)
+                        ? "Unresolved" : "SupportedWithLimitations",
+                    rationale = "Synthetic verdict for convergence control.",
+                    evidenceIds = o.EvidenceIds,
+                }),
+            });
+            return new(authorPrompt.Round, authorPrompt.Digest(), raw, prompt.Digest(), verdict);
+        }
+
+        AdaptiveInvestigationState Read(params AdaptiveRetainedPair[] retained) =>
+            AdaptiveInvestigationConvergence.Read(binding, context, assertions, retained);
+        var first = Pair([], obligations);
+        Assert.Equal("TargetedCorrectionRequired", Read(first).Status);
+        Assert.Equal(3, Read(first).Targets.Count);
+        var second = Pair([first], obligations[..2]);
+        Assert.Equal("TargetedCorrectionRequired", Read(first, second).Status);
+        Assert.Equal(2, Read(first, second).Targets.Count);
+        var third = Pair([first, second], obligations[..1]);
+        Assert.Equal("ExhaustedUnresolved", Read(first, second, third).Status);
+        Assert.Single(Read(first, second, third).Targets);
+        var stagnant = Pair([first], obligations);
+        Assert.Equal("ReviewerEscalationRequired", Read(first, stagnant).Status);
+        Assert.Throws<DomainException>(() => AdaptiveInvestigationConvergence.PrepareEscalation(
+            binding, context, assertions, [first, stagnant]));
+        Assert.Throws<DomainException>(() => AdaptiveInvestigationConvergence.BuildAuthorPrompt(
+            binding, context, assertions, [first, stagnant]));
+        var resolved = Pair([first], []);
+        Assert.Equal("IndependentAgreementReported", Read(first, resolved).Status);
+        Assert.False(Read(first, resolved).SemanticSufficiencyEstablished);
+        Assert.False(Read(first, resolved).ActualInferenceAuthorized);
+        Assert.Throws<DomainException>(() => Read(first with { AuthorPromptSha256 = Sha256Hex.Of("stale").Value }));
+        Assert.Throws<DomainException>(() => Read(first with { AdjudicationPromptSha256 = Sha256Hex.Of("stale").Value }));
+    }
 }
