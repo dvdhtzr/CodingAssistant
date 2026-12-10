@@ -24,7 +24,7 @@ public sealed partial class VerificationScopeTests
         IReadOnlyList<D12CausalCommissionBinding> bindings, InvestigationEvidenceContext context,
         BehavioralAssertionProjection assertions, D12CausalLeaseReader reader, InferenceGate inference,
         IChatClientFactory clients, IModelCatalog catalog, Func<CancellationToken, Task> requireCurrent,
-        CancellationToken cancellation)
+        CancellationToken cancellation, Action<string>? recordOwnerEntry = null)
     {
         cohort.Validate();
         if (bindings.Count != cohort.Slots.Length ||
@@ -71,6 +71,7 @@ public sealed partial class VerificationScopeTests
         var receipts = new HashSet<string>(StringComparer.Ordinal);
         try
         {
+            recordOwnerEntry?.Invoke(root);
             foreach (var binding in bindings)
             {
                 var slot = cohort.Slots.Single(s => s.CriterionId == binding.CriterionId);
