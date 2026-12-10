@@ -445,6 +445,18 @@ public sealed class StructuredCausalReasoningTests
             var prompt = CausalReviewerBenchmark.Prepare(test, context, assertions, reviewer);
             Assert.Equal(assignment.Digest(), prompt.AssignmentSha256);
             Assert.True(prompt.InputUtf8Bytes > 0);
+            var unknown = CausalReviewerBudget.Estimate(assignment, null);
+            Assert.Equal("UnknownAdvertisedContext", unknown.Status);
+            Assert.Equal(prompt.InputUtf8Bytes, unknown.PromptUtf8Bytes);
+            Assert.Equal(prompt.RequiredVerdicts, unknown.RequiredVerdicts);
+            Assert.True(unknown.ExampleResponseUtf8Bytes > 0);
+            Assert.Equal(unknown.PlanningContextTokens, unknown.EstimatedInputTokens + unknown.EstimatedOutputTokens +
+                unknown.ReasoningReserveTokens + unknown.FramingReserveTokens);
+            Assert.Equal("ExceedsAdvertisedContextEstimate", CausalReviewerBudget.Estimate(assignment, 1).Status);
+            Assert.Equal("WithinAdvertisedContextEstimate", CausalReviewerBudget.Estimate(assignment, unknown.PlanningContextTokens).Status);
+            Assert.False(unknown.TokenBudgetQualified);
+            Assert.False(unknown.ActualInferenceAuthorized);
+            Assert.Throws<DomainException>(() => CausalReviewerBudget.Estimate(assignment, 0));
             Assert.DoesNotContain("expectedDisposition", prompt.Prompt.UserMessage, StringComparison.Ordinal);
             Assert.DoesNotContain(test.Digest(), prompt.Prompt.UserMessage, StringComparison.Ordinal);
             var labels = test.Labels.ToDictionary(l => l.ObligationSha256, StringComparer.Ordinal);
