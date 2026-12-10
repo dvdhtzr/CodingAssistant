@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using CodingAssistant.Agents.Ollama;
+using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Execution;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.CodeAtlas;
@@ -29,9 +30,9 @@ public sealed partial class VerificationScopeTests
 
     private sealed class D12CausalPinnedClientFactory(D12CausalCohortBinding cohort) : IChatClientFactory
     {
-        public Microsoft.Extensions.AI.IChatClient Create(string model, Application.Agents.AgentPurpose purpose)
+        public Microsoft.Extensions.AI.IChatClient Create(string model, AgentPurpose purpose)
         {
-            if (model != cohort.Model || purpose != Application.Agents.AgentPurpose.CausalEvidenceSelection)
+            if (model != cohort.Model || purpose != AgentPurpose.CausalEvidenceSelection)
             {
                 throw new DomainException(ErrorCode.DelegationNotAuthorized);
             }
@@ -247,9 +248,27 @@ public sealed partial class VerificationScopeTests
                 repairAuthorized = false,
                 executionEnabled = false,
             });
+            var intentPath = Path.Combine(workspace, "actual-entry-intent.json");
+            var intentHash = BoundedHash(intentPath);
+            pinned.Add(intentPath, intentHash);
+            void RecordOwnerEntry(string root)
+            {
+                Assert.Equal(fixedRoot, root);
+                new BoundedCommissionLedger(root).WriteOnce("owner-entry.json", new
+                {
+                    entry,
+                    entrySha256 = entry.Digest(),
+                    intentPath,
+                    intentHash,
+                    acceptedValidationSha256 = pinned[D11Required("CA_V8_D12_3_ENTRY_VALIDATION")],
+                });
+                var path = Path.Combine(root, "owner-entry.json");
+                pinned.Add(path, BoundedHash(path));
+            }
+
             var outcomes = await RunD12CausalCohortAsync(local, cohort, cohort.Confirmation(), bindings, context,
                 assertions, reader, host.Services.GetRequiredService<InferenceGate>(),
-                new D12CausalPinnedClientFactory(cohort), catalog, Current, Token);
+                new D12CausalPinnedClientFactory(cohort), catalog, Current, Token, RecordOwnerEntry);
             await Current(Token);
             new BoundedCommissionLedger(workspace).WriteOnce(Path.GetFileName(output), new
             {
