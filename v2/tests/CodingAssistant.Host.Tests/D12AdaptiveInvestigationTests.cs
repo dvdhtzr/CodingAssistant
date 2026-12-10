@@ -318,7 +318,7 @@ public sealed partial class VerificationScopeTests
                             ReferenceId: lease.Id, SourceSha256: hash, Model: slot.Model));
                     await store.StartAsync(lease, Event("OllamaRequestStarted"), Token);
                     var response = Sha256Hex.Of(text).Value;
-                    lease.Observe(new ResponseObservation(hash, slot.ModelDigest, response));
+                    lease.Observe(new ResponseObservation(slot.ModelDigest, slot.ModelDigest, response));
                     lease.Finish(InferenceLeaseState.ResponseAccepted, DateTimeOffset.UtcNow);
                     Assert.True(await store.FinishAsync(lease, Event("OllamaResponseAccepted"), Token));
                     return new(text, lease.Id, slot.ModelDigest, response);
