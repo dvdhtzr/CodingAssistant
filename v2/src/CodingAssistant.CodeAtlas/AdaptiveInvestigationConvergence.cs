@@ -22,7 +22,8 @@ public sealed record AdaptiveInvestigationRound(int Round, string AuthorPromptSh
     string ResultSha256, IReadOnlyList<AdaptiveInvestigationTarget> Unresolved);
 
 public sealed record AdaptiveInvestigationState(string BindingSha256, IReadOnlyList<AdaptiveInvestigationRound> Rounds,
-    string Status, IReadOnlyList<AdaptiveInvestigationTarget> Targets)
+    string Status, IReadOnlyList<AdaptiveInvestigationTarget> Targets,
+    string? EscalationResultSha256 = null, string? EscalationResponseSha256 = null)
 {
     public string Digest() => CanonicalJson.Hash(this).Value;
     public bool SemanticSufficiencyEstablished => false;
@@ -193,6 +194,8 @@ public static class AdaptiveInvestigationConvergence
         return state with
         {
             Status = "EscalationReviewedUnresolved",
+            EscalationResultSha256 = result.Digest(),
+            EscalationResponseSha256 = result.ResponseSha256,
             Targets = Array.AsReadOnly(combined),
         };
     }
