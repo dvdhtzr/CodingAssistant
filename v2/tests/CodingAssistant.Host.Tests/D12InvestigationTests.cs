@@ -157,6 +157,22 @@ public sealed partial class VerificationScopeTests
         }
     }
 
+    private static void RequireD12InvestigationModelFreeValidation(JsonElement validation, string commit, string marker,
+        string[] expectedStages)
+    {
+        Assert.Equal(commit, Field(validation, "commit"));
+        Assert.Equal("Passed", Field(validation, "status"));
+        Assert.Equal(marker, Field(validation, "marker"));
+        var stages = validation.GetProperty("stages").EnumerateArray().ToArray();
+        Assert.Equal(expectedStages, stages.Select(item => Field(item, "name")));
+        Assert.All(stages, item => Assert.Equal(0, item.GetProperty("exitCode").GetInt32()));
+        foreach (var flag in new[] { "actualInferenceRequested", "generatedSourceExecuted",
+            "executionEnabled", "runtimeQualified", "productAccepted" })
+        {
+            Assert.False(validation.GetProperty(flag).GetBoolean());
+        }
+    }
+
     private static void RequireD12InvestigationConfirmation(D12InvestigationBinding binding, string? supplied)
     {
         if (supplied != binding.Confirmation())
@@ -273,7 +289,7 @@ public sealed partial class VerificationScopeTests
         var validationPath = Path.GetFullPath(D11Required("CA_V8_D12_FAILURE_VALIDATION"));
         var validationHash = BoundedHash(validationPath);
         var validation = await ReadValidationAsync(validationPath, token);
-        RequireModelFreeValidation(validation, D12AcceptedFailureCommit, "V8_D12_RUNTIME_FAILURE_READBACK_PASS",
+        RequireD12InvestigationModelFreeValidation(validation, D12AcceptedFailureCommit, "V8_D12_RUNTIME_FAILURE_READBACK_PASS",
             ["format", "build", "backend", "ef", "independent-runtime-failure-readback"]);
         var failureReportPath = Field(validation, "privateReview");
         var reportHash = BoundedHash(failureReportPath);
@@ -430,7 +446,7 @@ public sealed partial class VerificationScopeTests
             var preparationPath = D11Required("CA_V8_D12_INVESTIGATION_PREPARED_VALIDATION");
             var preparationHash = BoundedHash(preparationPath);
             var preparation = await ReadValidationAsync(preparationPath, token);
-            RequireModelFreeValidation(preparation, commit, "V8_D12_INVESTIGATION_PREPARATION_PASS",
+            RequireD12InvestigationModelFreeValidation(preparation, commit, "V8_D12_INVESTIGATION_PREPARATION_PASS",
                 ["format", "build", "investigation-controls", "backend", "ef", "owner-investigation-preparation"]);
             Assert.Equal(binding.Digest(), Field(preparation, "bindingSha256"));
             var preparedPath = Field(preparation, "privateReview");
@@ -499,7 +515,7 @@ public sealed partial class VerificationScopeTests
             }
 
             stage = "DelegatedTechnicalLeadTriage";
-            var proposal = await ProposeRepairAsync(project, liveClient, new CreateRepairProposalRequest(null, reviewed.Id));
+            var proposal = await investigator.ProposeRepairAsync(project, liveClient, new CreateRepairProposalRequest(null, reviewed.Id));
             var findings = proposal.Snapshot.Findings;
             Assert.InRange(findings.Count, 1, binding.MaximumTriageRounds);
             Assert.Equal(reconstructed.SourceSha256, proposal.Snapshot.SourceSha256);
