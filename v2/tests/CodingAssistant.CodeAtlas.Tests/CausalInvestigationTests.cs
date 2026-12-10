@@ -72,6 +72,9 @@ public sealed class CausalInvestigationTests
         Assert.Contains(observations, o => o.Kind == "EmptyWriteBeforeCallAndTemplateRead" && o.Subject == "stage");
         Assert.Contains(observations, o => o.Kind == "LiteralDomIdCounterevidence" && o.Subject == "status");
         Assert.All(observations.SelectMany(o => o.EvidenceIds), id => Assert.Contains(catalog.References, r => r.Id == id));
+        var assignment = CausalInvestigationProtocol.Assign(catalog, "workflow:1", observations, 1, Assertions().ProjectionSha256);
+        var independentlyReconstructed = CausalInvestigationProtocol.ReconstructAssignment(source, Assertions(), "workflow:1", 1);
+        Assert.Equal(assignment.Digest(), independentlyReconstructed.Digest());
         var changed = source with { Files = [source.Files[0] with { Content = "tampered" }, source.Files[1]] };
         Assert.Throws<DomainException>(() => CausalEvidenceCatalog.Capture(changed));
         var changedValid = Context(File("main.js", "let stage = 'Activate';"), source.Files[1]);
@@ -89,7 +92,7 @@ public sealed class CausalInvestigationTests
             new("Candidate", "workflow:1", "state", evidence),
             new("LiteralDomIdCounterevidence", "", "status", evidence),
         };
-        var assignment = CausalInvestigationProtocol.Assign(catalog, "workflow:1", observations, 1);
+        var assignment = CausalInvestigationProtocol.Assign(catalog, "workflow:1", observations, 1, Assertions().ProjectionSha256);
         var receipt = Sha256Hex.Of("fixture receipt").Value;
         string Reply(string decision, string[] selected, string[] counter) =>
             JsonSerializer.Serialize(new { decision, selectedIds = selected, consideredCounterevidenceIds = counter });
@@ -113,6 +116,8 @@ public sealed class CausalInvestigationTests
             var prior = CausalInvestigationProtocol.Parse(assignment, receipt, incomplete);
             var rejected = CausalInvestigationProtocol.Check(assignment, prior);
             Assert.False(rejected.ReadyForIndependentSemanticReview);
+            Assert.Equal(assignment.CandidateIds, rejected.MissingCandidateIds);
+            Assert.Equal(assignment.CounterevidenceIds, rejected.MissingCounterevidenceIds);
             var next = CausalInvestigationProtocol.Next(catalog, assignment, rejected, observations);
             if (round == CausalInvestigationProtocol.MaximumRounds)
             {
@@ -123,7 +128,7 @@ public sealed class CausalInvestigationTests
                 Assert.NotNull(next);
                 Assert.NotEqual(assignment.Digest(), next!.Digest());
                 Assert.Throws<DomainException>(() => CausalInvestigationProtocol.Check(next, prior));
-                assignment = next;
+                assignment = next!;
             }
         }
     }
