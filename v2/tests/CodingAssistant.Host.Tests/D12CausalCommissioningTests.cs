@@ -1,5 +1,7 @@
 using System.Text.Json;
+using CodingAssistant.Agents.Ollama;
 using CodingAssistant.Application.Agents;
+using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Execution;
 using CodingAssistant.CodeAtlas;
 using CodingAssistant.Domain;
@@ -8,6 +10,7 @@ using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Review;
 using CodingAssistant.Infrastructure.Storage;
+using Microsoft.Extensions.AI;
 
 namespace CodingAssistant.Host.Tests;
 
@@ -23,7 +26,8 @@ public sealed partial class VerificationScopeTests
         internal string Confirmation() => "AUTHORIZE D12.3 CAUSAL COMMISSION " + Digest();
     }
 
-    private sealed record D12CausalAdmission(string BindingSha256, string AssignmentSha256, string ReferenceId);
+    private sealed record D12CausalAdmission(string BindingSha256, string AssignmentSha256, string ReferenceId,
+        string PromptSha256);
 
     private sealed record D12CausalReceipt(string BindingSha256, D12CausalAdmission Admission,
         AcceptedAgentReply Reply);
@@ -103,11 +107,20 @@ public sealed partial class VerificationScopeTests
             }
         }
 
-        private D12CausalAdmission Slot(CausalInvestigationAssignment assignment) =>
-            new(binding.Digest(), assignment.Digest(), "d12.3-causal:" + binding.Digest() + ":" + assignment.Digest());
+        private D12CausalAdmission Slot(CausalInvestigationAssignment assignment, IReadOnlyList<CausalRetainedRound> rounds)
+        {
+            var prompt = CausalInvestigationPrompt.Build(context, assertions, binding.CriterionId, rounds);
+            if (prompt.AssignmentSha256 != assignment.Digest() || prompt.SchemaSha256 != binding.SchemaSha256)
+            {
+                throw new DomainException(ErrorCode.SourceChanged);
+            }
+
+            return new(binding.Digest(), assignment.Digest(),
+                "d12.3-causal:" + binding.Digest() + ":" + assignment.Digest(), prompt.Digest());
+        }
 
         private AgentCall ReceiptCall(D12CausalAdmission slot) => new(ProjectId.Parse(binding.Project),
-            AgentRole.LeadSoftwareEngineer, AgentPurpose.LeadSoftwareEngineer, binding.Model, slot.ReferenceId,
+            AgentRole.LeadSoftwareEngineer, AgentPurpose.CausalEvidenceSelection, binding.Model, slot.ReferenceId,
             binding.SourceSha256, "Receipt identity only; not an invocation.", [])
         {
             ExpectedModelDigest = binding.ModelDigest,
@@ -115,10 +128,12 @@ public sealed partial class VerificationScopeTests
 
         // Readback always checks the durable lease, not a caller assertion that
         // a receipt was accepted. The reader must be the trusted host DB query.
-        internal CausalInvestigationReadback Readback(Func<string, InferenceLease> persistedLease)
+        internal CausalInvestigationReadback Readback(Func<string, InferenceLease> persistedLease) =>
+            Readback(persistedLease, []);
+
+        private CausalInvestigationReadback Readback(Func<string, InferenceLease> persistedLease, List<CausalRetainedRound> rounds)
         {
             RequireClaim(admission: false);
-            var rounds = new List<CausalRetainedRound>();
             var leases = new HashSet<string>(StringComparer.Ordinal);
             var read = Reconstruct(rounds);
             for (var round = 1; round <= CausalInvestigationProtocol.MaximumRounds; round++)
@@ -140,7 +155,7 @@ public sealed partial class VerificationScopeTests
 
                 var next = read.NextAssignment ?? throw new DomainException(ErrorCode.InvalidState);
                 var slot = Read<D12CausalAdmission>(admissionName);
-                if (slot != Slot(next) || !File.Exists(PathFor(receiptName)))
+                if (slot != Slot(next, rounds) || !File.Exists(PathFor(receiptName)))
                 {
                     throw new DomainException(ErrorCode.InferenceLeaseInterrupted);
                 }
@@ -183,10 +198,85 @@ public sealed partial class VerificationScopeTests
         internal D12CausalAdmission Admit(Func<string, InferenceLease> persistedLease)
         {
             RequireClaim(admission: true);
-            var assignment = Readback(persistedLease).NextAssignment ?? throw new DomainException(ErrorCode.InvalidState);
-            var slot = Slot(assignment);
+            var rounds = new List<CausalRetainedRound>();
+            var assignment = Readback(persistedLease, rounds).NextAssignment ?? throw new DomainException(ErrorCode.InvalidState);
+            var slot = Slot(assignment, rounds);
             ledger.WriteOnce($"round-{assignment.Round}.admission.json", slot);
             return slot;
+        }
+
+        // Owner qualification adapter only. The live entry must independently
+        // establish the exact current evidence and consume a separate claim.
+        internal async Task<CausalInvestigationReadback> DispatchPersistentAsync(D12CausalLeaseReader reader,
+            InferenceGate inference, IChatClientFactory clients, IModelCatalog catalog, string expectedInitialPrompt,
+            Func<CancellationToken, Task> requireCurrent, CancellationToken cancellation)
+        {
+            RequireClaim(admission: true);
+            await requireCurrent(cancellation);
+            reader.RequireBaseline(binding);
+            var rounds = new List<CausalRetainedRound>();
+            var assignment = Readback(reader.Read, rounds).NextAssignment ?? throw new DomainException(ErrorCode.InvalidState);
+            var prompt = CausalInvestigationPrompt.Build(context, assertions, binding.CriterionId, rounds);
+            if (assignment.Round == 1 && prompt.Digest() != expectedInitialPrompt)
+            {
+                throw new DomainException(ErrorCode.ApprovalMismatch);
+            }
+
+            if (await catalog.DigestAsync(binding.Model, cancellation) != binding.ModelDigest)
+            {
+                throw new DomainException(ErrorCode.LocalModelUnavailable);
+            }
+
+            var slot = AdmitPersistent(reader);
+            if (slot.PromptSha256 != prompt.Digest() || slot.AssignmentSha256 != prompt.AssignmentSha256)
+            {
+                throw new DomainException(ErrorCode.SourceChanged);
+            }
+
+            reader.RequireUnusedReference(binding, slot.ReferenceId);
+            var call = ReceiptCall(slot);
+            await using var session = await inference.BeginAsync(
+                new InferenceRequest(call.ProjectId, call.Role, call.ReferenceId, call.SourceSha256, call.Model), cancellation);
+            await requireCurrent(cancellation);
+            RequireClaim(admission: true);
+            if (Read<D12CausalAdmission>($"round-{assignment.Round}.admission.json") != slot ||
+                await catalog.DigestAsync(binding.Model, cancellation) != binding.ModelDigest)
+            {
+                throw new DomainException(ErrorCode.SourceChanged);
+            }
+
+            // Direct exact messages through the existing loopback client;
+            // no generic agent policy injection or additional model turns.
+            using var client = clients.Create(binding.Model, AgentPurpose.CausalEvidenceSelection);
+            if (client is not OllamaChatClient)
+            {
+                throw new DomainException(ErrorCode.InvalidState);
+            }
+
+            var messages = new[] { new ChatMessage(ChatRole.System, prompt.SystemInstructions) }
+                .Concat(prompt.Messages.Select(message => new ChatMessage(ChatRole.User, message.Text))).ToArray();
+            var reply = await client.GetResponseAsync(messages, cancellationToken: cancellation);
+            var raw = reply.Text;
+            if (string.IsNullOrWhiteSpace(raw) || raw.Length > 32768)
+            {
+                throw new DomainException(ErrorCode.ModelOutputRejected);
+            }
+
+            await requireCurrent(cancellation);
+            var after = await catalog.DigestAsync(binding.Model, cancellation);
+            if (after != binding.ModelDigest)
+            {
+                throw new DomainException(ErrorCode.LocalModelUnavailable);
+            }
+
+            cancellation.ThrowIfCancellationRequested();
+            RequireClaim(admission: true);
+            reader.RequireBaseline(binding);
+            var response = Sha256Hex.Of(raw).Value;
+            await session.CompleteAsync(new ResponseObservation(binding.ModelDigest, after, response));
+            RecordPersistent(assignment.Round, slot, new AcceptedAgentReply(raw, session.Lease.Id,
+                binding.ModelDigest, response), reader);
+            return ReadPersistent(reader);
         }
 
         internal void Record(int round, D12CausalAdmission slot, AcceptedAgentReply reply,
