@@ -153,20 +153,24 @@ public sealed class Ak3IntegratedAcceptanceTests
                         architecture with { Confirmation = preview.GetProperty("confirmation").GetString() });
                     Assert.Equal("Proposed", proposal.GetProperty("status").GetString());
                     var hash = proposal.GetProperty("proposalSha256").GetString()!;
-                    var option = Assert.Single(proposal.GetProperty("options").EnumerateArray(),
-                        o => o.TryGetProperty("runtimeProfileId", out var profile) && profile.GetString() == "static-web");
+                    var optionId = SelectArchitectureOption(proposal, topic);
+                    Assert.True(optionId is not null, $"No eligible owner choice for {topic}: {proposal.GetProperty("options")}");
                     await Post(root + "/architecture-decisions/" + topic + "/review", new
                     {
                         schemaVersion = 1,
                         expectedRevision = proposal.GetProperty("revision").GetInt32(),
                         proposalSha256 = hash,
                         action = "Approve",
-                        selectedOptionId = option.GetProperty("id").GetString(),
+                        selectedOptionId = optionId,
                         confirmation = "APPROVE " + hash,
                     });
                 }
 
                 var readiness = await client.GetFromJsonAsync<JsonElement>(root + "/architecture-readiness", token);
+                Assert.True(readiness.GetProperty("readyForSourceGeneration").GetBoolean());
+                var stack = Assert.Single(readiness.GetProperty("approvedChoices").EnumerateArray(),
+                    choice => choice.GetProperty("topic").GetString() == "technology-stack");
+                Assert.Equal("static-web", stack.GetProperty("runtimeProfileId").GetString());
                 var planRequest = new KnowledgePlanRequest(specVersion, specHash,
                     readiness.GetProperty("architectureSha256").GetString()!, 0, query, selections, null);
                 var planPreview = await Post(knowledge + "plan/preview", planRequest);
@@ -328,4 +332,44 @@ public sealed class Ak3IntegratedAcceptanceTests
             }
         }
     }
+
+    // The owner fixture selects from the actual proposal without rewriting model output.
+    // Only the technology stack determines ArchitectureBinding.StaticWeb.
+    private static string? SelectArchitectureOption(JsonElement proposal, string topic)
+    {
+        var recommended = proposal.GetProperty("recommendedOptionId").GetString();
+        var eligible = proposal.GetProperty("options").EnumerateArray()
+            .Where(option => topic == "architecture-style" ||
+                (topic == "technology-stack" && option.TryGetProperty("runtimeProfileId", out var profile) &&
+                    profile.GetString() == "static-web"))
+            .Select(option => option.GetProperty("id").GetString())
+            .ToArray();
+        if (eligible.Contains(recommended, StringComparer.Ordinal))
+        {
+            return recommended;
+        }
+
+        return topic == "technology-stack" ? eligible.FirstOrDefault() : null;
+    }
+
+    [Theory]
+    [InlineData("technology-stack", null, null, "first", null)]
+    [InlineData("technology-stack", "static-web", "static-web", "second", "second")]
+    [InlineData("technology-stack", "static-web", null, "second", "first")]
+    [InlineData("architecture-style", null, null, "second", "second")]
+    public void Owner_fixture_selects_only_eligible_actual_architecture_options(
+        string topic, string? firstProfile, string? secondProfile, string recommended, string? expected)
+    {
+        var proposal = JsonSerializer.SerializeToElement(new
+        {
+            recommendedOptionId = recommended,
+            options = new[]
+            {
+                new { id = "first", runtimeProfileId = firstProfile },
+                new { id = "second", runtimeProfileId = secondProfile },
+            },
+        });
+        Assert.Equal(expected, SelectArchitectureOption(proposal, topic));
+    }
+
 }

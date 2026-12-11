@@ -21,6 +21,13 @@ internal sealed class KnowledgeArchitect(IReceiptBoundAgentInvoker invoker) : IK
         the approved scope. Explain concrete relevant requirements or constraints and their implications
         for the recommended option, citing the corresponding excerpt IDs in the rationale. If evidence
         is insufficient or conflicts with the approved specification, state the gap or conflict.
+
+        For technology-stack, explicitly classify each pure HTML/CSS/JavaScript option (including
+        HTML-only) with the exact JSON field "runtimeProfileId": "static-web". Use null for stacks
+        that do not match that profile or another explicitly allowed profile. Several distinct
+        options may share a profile: it describes the stack, not the option identity. For
+        architecture-style, a design approach need not declare a runtime profile. The profile is
+        planning metadata only and grants no execution authority, even for a matching option.
         """;
 
     public async Task<KnowledgeArchitectReply> RecommendAsync(KnowledgeArchitectCall call, CancellationToken cancellation)

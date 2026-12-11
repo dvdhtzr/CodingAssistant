@@ -1,5 +1,8 @@
 # AK1–AK3 implementation and continuation plan
 
+**AK3 actual-local corrective checkpoint (2026-12-11):** Owner validation at `a7a07444e0382ac304c8700a6b3774c792ae4b6d` passed all model-free gates and local preflight. Actual MCP fixture and PO requirements/approval completed; first SA recommendation returned three HTML-only options with `runtimeProfileId: null`, failing the fixture at line 156. Correct knowledge-aware policy to classify pure HTML/CSS/JS (including HTML-only) explicitly as `static-web`, without modifying the pinned legacy policy or granting execution. The fixture now selects the recommended eligible technology-stack option (otherwise first eligible option in proposal order), rejects absent static-web options, and selects the recommended architecture-style option without requiring an irrelevant runtime profile. Verify canonical approved stack binding and readiness; deterministic selection and prompt boundary checks added. No model output rewriting, fake evidence, fallback model, or execution promotion. Full consolidated acceptance remains required on successor commit; PR #332 remains open.
+
+
 **AK3 validation retry — 2026-12-11:** Owner confirmed clean checkout and exact remote HEAD `760aab01c27a847a7f44dac751bc4830388e039c`. The runner failed at PowerShell parse time (duplicated tail introduced in receipt-validation edit); no stages or inference ran. Reconstructed runner from `e8083785c5106b3356186f41d10541aef7e836dc`, preserving its entire body and adding the intended exact role receipt checks once. Read back the committed file and verify syntax with the owner-local PowerShell parser before invoking the same full acceptance gate. No acceptance or safeguard change.
 
 
