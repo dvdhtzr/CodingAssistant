@@ -26,6 +26,7 @@ public sealed class KnowledgeJobEndpointTests
     [Theory]
     [InlineData("completed")]
     [InlineData("revoked")]
+    [InlineData("superseded")]
     [InlineData("interrupted")]
     [InlineData("cancelled")]
     public async Task Knowledge_engineering_and_independent_reviews_share_canonical_source_and_durable_receipts(string scenario)
@@ -72,6 +73,17 @@ public sealed class KnowledgeJobEndpointTests
         Assert.StartsWith("APPROVE ROLE KNOWLEDGE JOB ", phrase, StringComparison.Ordinal);
         Assert.False((await client.PostAsJsonAsync(root + "engineering/start", engineering, Token)).IsSuccessStatusCode);
         Assert.Equal(1, embedding.Calls);
+        var foreignProject = await host.SeedProjectAsync("Foreign knowledge fixture");
+        var foreignDraft = draft with { ProjectId = foreignProject.Id, SourceId = HexId.New() };
+        var foreignSource = await sources.ApproveAsync(foreignDraft, KnowledgeSourceApproval.Preview(foreignDraft).Confirmation, Token);
+        var foreign = engineering with
+        {
+            Knowledge = engineering.Knowledge with
+            {
+                Sources = [new(foreignSource.SourceId, foreignSource.Version, foreignSource.ApprovalSha256)],
+            },
+        };
+        Assert.False((await client.PostAsJsonAsync(root + "engineering/preview", foreign, Token)).IsSuccessStatusCode);
         var stale = engineering with
         {
             Knowledge = engineering.Knowledge with
@@ -108,6 +120,16 @@ public sealed class KnowledgeJobEndpointTests
                     await sources.RevokeAsync(project, source.SourceId, source.Version, source.ApprovalSha256,
                         KnowledgeSourceApproval.RevocationConfirmation(project, source.SourceId, source.Version, source.ApprovalSha256), Token);
                 }
+                else if (scenario == "superseded")
+                {
+                    var replacement = draft with
+                    {
+                        ExpectedVersion = source.Version,
+                        PreviousApprovalSha256 = source.ApprovalSha256,
+                        Text = Reference + " Replacement.",
+                    };
+                    await sources.ApproveAsync(replacement, KnowledgeSourceApproval.Preview(replacement).Confirmation, Token);
+                }
                 else if (scenario == "interrupted")
                 {
                     await jobs.RecoverAsync(Token);
@@ -122,7 +144,7 @@ public sealed class KnowledgeJobEndpointTests
                 var stopped = await jobs.WaitAsync(jobId, Token).WaitAsync(TimeSpan.FromSeconds(30), Token);
                 Assert.Equal(scenario switch
                 {
-                    "revoked" => JobState.Failed,
+                    "revoked" or "superseded" => JobState.Failed,
                     "interrupted" => JobState.Interrupted,
                     _ => JobState.Cancelled,
                 }, stopped.State);

@@ -84,6 +84,7 @@ public sealed class Ak3IntegratedAcceptanceTests
             string[] historical;
             object mcp;
             string[] roles;
+            JsonElement receiptEvidence;
             var canary = "ORCHID-" + HexId.New()[..8];
             var reference = "For this offline static web fixture use HTML only with no dependencies. The exact visible page heading must be " +
                 canary + ". Include that literal heading in the requirements, implementation and independent checks.";
@@ -235,6 +236,26 @@ public sealed class Ak3IntegratedAcceptanceTests
                     }
 
                     Assert.Contains(leases, l => l.Model == embedding && l.ModelDigest == pins[embedding]);
+                    foreach (var entry in events)
+                    {
+                        using var payload = JsonDocument.Parse(entry.PayloadJson);
+                        var data = payload.RootElement;
+                        var receipt = Assert.Single(leases, l => l.Id == data.GetProperty("LeaseId").GetString());
+                        Assert.Equal(entry.Actor.ToString(), receipt.Role.ToString());
+                        Assert.Equal(entry.Model, receipt.Model);
+                        Assert.Equal(data.GetProperty("ModelDigest").GetString(), receipt.ModelDigest);
+                        Assert.Equal(data.GetProperty("ResponseSha256").GetString(), receipt.ResponseSha256);
+                        var queryReceipt = Assert.Single(leases, l => l.Id == data.GetProperty("QueryLeaseId").GetString());
+                        Assert.Equal(embedding, queryReceipt.Model);
+                        Assert.Equal(pins[embedding], queryReceipt.ModelDigest);
+                    }
+
+                    receiptEvidence = JsonSerializer.SerializeToElement(events.Select(e => new
+                    {
+                        e.Sequence, role = e.Actor.ToString(), e.ReferenceType, e.ReferenceId, e.SourceSha256,
+                        e.Model, payloadSha256 = Sha256Hex.Of(e.PayloadJson).Value,
+                        receipt = JsonSerializer.Deserialize<JsonElement>(e.PayloadJson),
+                    }));
                     Assert.False(await db.NativePilotAttempts.AnyAsync(token));
                     Assert.False(await db.M1RunIntents.AnyAsync(token));
                     Assert.False(await db.M1RunEvents.AnyAsync(token));
@@ -267,7 +288,7 @@ public sealed class Ak3IntegratedAcceptanceTests
             await File.WriteAllTextAsync(Required("CA_AK3_REPORT"), JsonSerializer.Serialize(new
             {
                 passed = true, commit = Required("CA_AK3_COMMIT"), classification = "ACTUAL_LOCAL_AK3_SIX_ROLE_SOURCE_ONLY",
-                projectId = id.Value, runId, sourceHash, roles, pins, serverVersion, mcp,
+                projectId = id.Value, runId, sourceHash, roles, pins, serverVersion, mcp, receiptEvidence,
                 restartReadback = true, sourceRevocationDenied = true, replayDenied = true, executionEnabled = false,
                 generatedSourceExecuted = false,
             }, new JsonSerializerOptions { WriteIndented = true }), token);
