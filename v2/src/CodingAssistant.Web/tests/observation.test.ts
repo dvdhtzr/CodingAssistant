@@ -3,7 +3,7 @@ import { liveRounds } from '../src/observatory/liveRounds.ts';
 import assert from 'node:assert/strict';
 import { protectedList, protectedDetail } from '../src/observatory/protectedCaptures.ts';
 import { historyPage, historyDetail } from '../src/observatory/history.ts';
-import { invocationGroups, findInvocations, implementationPointer } from '../src/observatory/debugger.ts';
+import { invocationGroups, findInvocations, implementationPointer, invocationRoundLink } from '../src/observatory/debugger.ts';
 import { appendPage, emptyFeed, eventRun, observedWorkBinding, observedOperation, operationalTrace, knowledgeSaveEvidence, roleArtifactEvidence, providerMetadata, contextManifest, decisionReceipt, leaseRun, roleState, sourceWriteReceipt, visibleEvents, type ActivityEvent, type Lease } from '../src/observatory/observation.ts';
 
 const event = (sequence: number, fields: Partial<ActivityEvent> = {}): ActivityEvent => ({
@@ -322,4 +322,37 @@ test('AO4 role artifact readback requires exact accepted response and recorded h
   assert.equal(roleArtifactEvidence(observed, accepted, [{ ...saved, origin: 'HostObservation' }]), null);
   assert.equal(roleArtifactEvidence(observed, { ...accepted, responseSha256: digest }, [saved]), null);
   assert.equal(roleArtifactEvidence(observed, accepted, [{ ...saved, sequence: 0 }]), null);
+});
+
+test('AO4 round receipt join is withheld for contradictory, duplicate or substituted evidence', () => {
+  const id = 'a'.repeat(32), leaseId = 'b'.repeat(32), otherLease = 'c'.repeat(32), source = 'd'.repeat(64);
+  const operation = { id: 'TechnicalLeadCommunication', path: 'DirectRound', purpose: 'TechnicalLead',
+    referenceSha256: source, knowledgeContextSha256: null };
+  const row = (sequence: number, stage: string, linked: string | null = null) => event(sequence, {
+    actor: 'TechnicalLead', kind: 'ObservatoryInvocationObserved', referenceType: 'ObservatoryInvocation',
+    referenceId: id, sourceSha256: source,
+    payload: { schemaVersion: 1, stage, round: 1, attempt: 1, leaseId: linked, hostMessageCount: null, operation },
+  });
+  const link = row(2, 'LeaseLinked', leaseId);
+  const provider = row(3, 'ProviderObserved', leaseId);
+  const terminal = row(4, 'TransportReturned');
+  const actual = { ...lease, id: leaseId, role: 'TechnicalLead', sourceSha256: source, state: 'ResponseAccepted' };
+  const links = new Map([[leaseId, actual]]);
+  const group = (events: ActivityEvent[], cached = links) => invocationGroups(events, cached)[0];
+  assert.equal(invocationRoundLink(group([link, provider, terminal]), terminal)?.sequence, 2);
+  assert.equal(invocationRoundLink(group([provider, terminal]), terminal), null);
+  for (const conflicting of [
+    [link, row(3, 'LeaseLinked', otherLease), terminal],
+    [link, row(3, 'ProviderObserved', otherLease), terminal],
+    [link, { ...provider, actor: 'QaEngineer' }, terminal],
+    [link, { ...provider, sourceSha256: 'e'.repeat(64) }, terminal],
+    [link, link, terminal],
+  ]) {
+    const result = group(conflicting);
+    assert.equal(result.identityConflict, true);
+    assert.equal(invocationRoundLink(result, terminal), null);
+  }
+  const wrongSource = group([link, provider, terminal], new Map([[leaseId, { ...actual, sourceSha256: 'f'.repeat(64) }]]));
+  assert.equal(wrongSource.identityConflict, true);
+  assert.equal(invocationRoundLink(wrongSource, terminal), null);
 });

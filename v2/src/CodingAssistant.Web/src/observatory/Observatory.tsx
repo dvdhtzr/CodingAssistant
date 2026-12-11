@@ -3,7 +3,7 @@ import { ApiError, getJson, projectPath } from '../shared/api';
 import { eventRun, leaseRun, observedOperation, observedWorkBinding, workReference, operationalTrace, knowledgeSaveEvidence, roleArtifactEvidence, providerMetadata, contextManifest, decisionReceipt, roleState, roles, sourceWriteReceipt, visibleEvents, type SourceWriteReceipt, type ActivityEvent, type Filters, type Project } from './observation';
 import { useObservations, type ObservationSnapshot } from './useObservations';
 import { RecordingPanel } from './RecordingPanel';
-import { findInvocations, implementationPointer, invocationGroups } from './debugger';
+import { findInvocations, implementationPointer, invocationGroups, invocationRoundLink } from './debugger';
 import { historyPage, historyDetail, type HistoryPage, type HistoryDetail } from './history';
 
 const defaults: Filters = { role: '', category: '', search: '', run: '' };
@@ -311,20 +311,23 @@ function EventDetail({ event, snapshot, projectId }: { event: ActivityEvent; sna
   const operation = trace ? observedOperation(event) : null;
   const context = contextManifest(event);
   const decision = decisionReceipt(event);
-  const leaseId = trace?.leaseId ?? (event.referenceType === 'OllamaRequest' ? event.referenceId : null);
-  const lease = leaseId ? snapshot.links.get(leaseId) : undefined;
-  const related = trace ? snapshot.feed.events.filter(e => e.referenceId === event.referenceId && operationalTrace(e)) : [];
+  const invocationEvent = event.kind === 'ObservatoryInvocationObserved' && event.referenceType === 'ObservatoryInvocation';
+  const related = invocationEvent ? snapshot.feed.events.filter(e => e.kind === 'ObservatoryInvocationObserved' &&
+    e.referenceType === 'ObservatoryInvocation' && e.referenceId === event.referenceId) : [];
   const binding = observedWorkBinding(event);
   const group = trace ? invocationGroups(related.some(e => e.sequence === event.sequence) ? related : [...related, event], snapshot.links)[0] : undefined;
   const consistent = binding && group && group.workReference === workReference(binding) && group.jobId === binding.jobId ? binding : null;
-  const roundRows = trace ? related.filter(row => { const linked = operationalTrace(row); return linked?.stage === 'LeaseLinked' && linked.round === trace.round && linked.leaseId; }) : [];
-  const roundLinks = roundRows.map(operationalTrace);
-  const linkedLeaseId = roundLinks.length === 1 ? roundLinks[0]?.leaseId : null;
-  const savedKnowledge = linkedLeaseId ? knowledgeSaveEvidence(roundRows[0], snapshot.links.get(linkedLeaseId), snapshot.feed.events) : null;
-  const savedArtifact = linkedLeaseId ? roleArtifactEvidence(roundRows[0], snapshot.links.get(linkedLeaseId), snapshot.feed.events) : null;
+  const roundLink = invocationRoundLink(group, event);
+  const linkedLeaseId = roundLink ? operationalTrace(roundLink)?.leaseId : null;
+  const leaseId = invocationEvent ? linkedLeaseId : event.referenceType === 'OllamaRequest' ? event.referenceId : null;
+  const cachedLease = leaseId ? snapshot.links.get(leaseId) : undefined;
+  const lease = cachedLease && cachedLease.role === event.actor && cachedLease.model === event.model &&
+    (cachedLease.sourceSha256 === undefined || cachedLease.sourceSha256 === event.sourceSha256) ? cachedLease : undefined;
+  const savedKnowledge = roundLink ? knowledgeSaveEvidence(roundLink, lease, snapshot.feed.events) : null;
+  const savedArtifact = roundLink ? roleArtifactEvidence(roundLink, lease, snapshot.feed.events) : null;
   const currentModel = snapshot.models.find(m => m.role === event.actor);
-  const receiptLease = event.actor !== 'SoftwareEngineer' ? null : /^[a-f0-9]{32}$/.test(leaseId ?? '') ? leaseId
-    : roundLinks.length === 1 ? roundLinks[0]?.leaseId : null;
+  const receiptLease = event.actor === 'SoftwareEngineer' && /^[a-f0-9]{32}$/.test(leaseId ?? '') &&
+    (roundLink || (!invocationEvent && lease)) ? leaseId : null;
   const fields = [
     ['Sequence', String(event.sequence)], ['Kind', event.kind], ['Category', event.category],
     ['Origin', event.origin], ['Actor', event.actor], ['Recipient', event.toActor],
@@ -340,6 +343,7 @@ function EventDetail({ event, snapshot, projectId }: { event: ActivityEvent; sna
       ['Purpose', operation.purpose], ['Work reference SHA-256', operation.referenceSha256],
       ['Knowledge context SHA-256', operation.knowledgeContextSha256]] : []),
     ['Lease state (at readback)', lease?.state], ['Lease work reference', lease?.referenceId],
+    ['Invocation outcome', group?.outcome],
     ['Lease started UTC', lease?.startedUtc], ['Lease finished UTC', lease?.finishedUtc],
     ...(trace ? [['Invocation ID', event.referenceId], ['Observed stage', trace.stage],
       ['Model round', String(trace.round)], ['Correction attempt', String(trace.attempt)],
@@ -351,9 +355,10 @@ function EventDetail({ event, snapshot, projectId }: { event: ActivityEvent; sna
       <p className="notice">{implementationPointer(trace.stage, operation?.path === 'DirectRound')}</p>
       <p className="notice">Current code reference only; running build revision is not established.</p>
     </section>}
+    {group?.identityConflict && <p role="alert">Conflicting invocation evidence. Lease and artifact joins are withheld.</p>}
     {trace && <><h3>Retained invocation observations</h3>
       <p className="notice">Only recorded stages in the current inspected event window or history page. Missing stages are unknown; this is not a complete trace or a commit receipt.</p>
-      <ol>{related.slice(-100).map(e => {
+      <ol>{related.filter(e => operationalTrace(e)).slice(-100).map(e => {
         const fact = operationalTrace(e)!;
         return <li key={e.sequence}>#{e.sequence} · Round {fact.round} · Attempt {fact.attempt} · {fact.stage}</li>;
       })}</ol>
