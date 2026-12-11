@@ -117,6 +117,9 @@ public sealed record AgentCall(
     [System.Text.Json.Serialization.JsonIgnore]
     public Action<ObservedAcceptedTransport>? ObserveAcceptedTransport { get; init; }
 
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Action<ObservedOrdinaryLease>? ObserveOrdinaryLease { get; init; }
+
     /// <summary>Optional host-owned metadata correlation; never sent to the model.</summary>
     public AgentTraceContext? Trace { get; init; }
 
@@ -204,6 +207,9 @@ public sealed record AcceptedAgentReply(string Text, string LeaseId, string Mode
 /// <summary>Metadata only, for correlating the actual accepted round; no answer text or authority.</summary>
 public sealed record ObservedAcceptedTransport(string LeaseId, string ModelDigest, string ResponseSha256);
 
+/// <summary>Actual accepted lease identity; ordinary calls need not have a pinned digest.</summary>
+public sealed record ObservedOrdinaryLease(string LeaseId, string? ModelDigest, string? ResponseSha256);
+
 /// <summary>Host-only invocation requiring pinned provider identity and returning the exact durable lease.</summary>
 public interface IReceiptBoundAgentInvoker
 {
@@ -218,7 +224,11 @@ public sealed record ProductOwnerRequest(
     string Objective,
     IReadOnlyList<InterviewMessage> Transcript,
     string ReferenceId,
-    string? SkillInstructions = null);
+    string? SkillInstructions = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public OrdinaryArtifactObservation? ArtifactObservation { get; init; }
+}
 
 /// <summary>The Product Owner agent (implemented in the Agents project).</summary>
 public interface IProductOwner

@@ -69,7 +69,8 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
     internal bool ObservesInitialEngineer => observer is not null;
 
     public async Task<T> RunAsync<T>(AgentContract<T> contract, AgentCall call, CancellationToken cancellation,
-        RoleKnowledgeInvocation? knowledge = null, Action<ObservedAcceptedTransport>? observeAcceptedCandidate = null)
+        RoleKnowledgeInvocation? knowledge = null, Action<ObservedAcceptedTransport>? observeAcceptedCandidate = null,
+        OrdinaryArtifactObservation? artifactObservation = null)
     {
         if (knowledge is not null)
         {
@@ -139,6 +140,7 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
                 }
 
                 ObservedAcceptedTransport? observed = null;
+                ObservedOrdinaryLease? ordinary = null;
                 var roundCall = call with
                 {
                     Messages = [.. messages],
@@ -146,6 +148,8 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
                     ContextManifest = manifest,
                     ObserveAcceptedTransport = roleCoverage is not null && observeAcceptedCandidate is not null
                         ? value => observed = value : null,
+                    ObserveOrdinaryLease = trace?.Operation is not null && artifactObservation is not null
+                        ? value => ordinary = value : null,
                 };
                 if (trace is not null && observer is not null)
                 {
@@ -226,6 +230,11 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
                             {
                                 // Metadata collection is optional and not contract authority.
                             }
+                        }
+
+                        if (ordinary is not null && trace is { Operation: not null } && !trace.ObservationHealth.WritesSuppressed)
+                        {
+                            artifactObservation?.Accept(call, trace, ordinary);
                         }
 
                         return accepted.Value;

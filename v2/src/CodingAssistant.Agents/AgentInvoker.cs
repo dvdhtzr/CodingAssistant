@@ -38,6 +38,18 @@ public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients,
             }
         }
 
+        if (roleCoverage is not null && call.ObserveOrdinaryLease is { } ordinary)
+        {
+            try
+            {
+                ordinary(new(result.LeaseId, result.ModelDigest, result.ResponseSha256));
+            }
+            catch (Exception)
+            {
+                // Optional observation never changes transport acceptance.
+            }
+        }
+
         return result.Text;
     }
 

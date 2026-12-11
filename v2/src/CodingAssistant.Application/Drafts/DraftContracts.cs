@@ -1,3 +1,5 @@
+using CodingAssistant.Application.Agents;
+using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Drafts;
 using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
@@ -10,7 +12,11 @@ public sealed record CreateHtmlPreviewRequest(string? Model);
 
 /// <summary>What the draft model sees for one call. All of it is untrusted data.</summary>
 public sealed record DraftModelRequest(ProjectId ProjectId, string Model, string Objective, string SourceSpecification,
-    string ReferenceId);
+    string ReferenceId)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public OrdinaryArtifactObservation? ArtifactObservation { get; init; }
+}
 
 /// <summary>The legacy single-shot draft generator (implemented in the Agents project). Source text only.</summary>
 public interface IProjectDrafter
@@ -27,6 +33,9 @@ public interface IProjectDrafter
 public interface IHtmlPreviewer
 {
     Task<string> GenerateAsync(ProjectId projectId, string model, string objective, CancellationToken cancellation);
+
+    Task<string> GenerateObservedAsync(ProjectId projectId, string model, string objective, OrdinaryArtifactObservation observation,
+        CancellationToken cancellation) => GenerateAsync(projectId, model, objective, cancellation);
 }
 
 /// <summary>
@@ -45,6 +54,10 @@ public interface IDraftStore
 
     Task<T> UpdateAsync<T>(ProjectId projectId, string draftId, Func<ProjectDraftState, T> change, CancellationToken cancellation);
 
+    Task<ProjectDraftState> UpdateObservedAsync(ProjectId projectId, string draftId, Func<ProjectDraftState, ProjectDraftState> change,
+        Func<ProjectDraftState, ActivityEvent?> observation, CancellationToken cancellation) =>
+        UpdateAsync(projectId, draftId, change, cancellation);
+
     /// <summary>Marks every running draft interrupted after a restart. Called once at startup.</summary>
     Task<int> InterruptRunningAsync(DateTimeOffset now, CancellationToken cancellation);
 }
@@ -55,6 +68,9 @@ public interface IHtmlArtifactStore
     Task<HtmlArtifact?> LatestAsync(ProjectId projectId, CancellationToken cancellation);
 
     Task AddAsync(HtmlArtifact artifact, CancellationToken cancellation);
+
+    Task AddObservedAsync(HtmlArtifact artifact, ActivityEvent? observation, CancellationToken cancellation) =>
+        AddAsync(artifact, cancellation);
 }
 
 /// <summary>Payload of the durable draft job.</summary>
