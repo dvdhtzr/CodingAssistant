@@ -48,7 +48,7 @@ internal sealed class EfInterviewStore(IDbContextFactory<AppDbContext> contexts,
         var interview = await LoadAsync(context, projectId, cancellation);
         var (result, activity) = change(interview);
         context.AddRange(interview.Added);
-        context.ActivityEvents.AddRange(activity);
+        context.ActivityEvents.AddRange(activity.Where(row => row.Kind != EfOptionalArtifactReceipt.Kind));
         try
         {
             await context.SaveChangesAsync(cancellation);
@@ -60,6 +60,11 @@ internal sealed class EfInterviewStore(IDbContextFactory<AppDbContext> contexts,
         catch (DbUpdateException exception) when (exception.InnerException is SqliteException { SqliteErrorCode: 19 })
         {
             throw new DomainException(ErrorCode.StaleInterview); // Another turn or draft took the same slot.
+        }
+
+        foreach (var receipt in activity.Where(row => row.Kind == EfOptionalArtifactReceipt.Kind))
+        {
+            await EfOptionalArtifactReceipt.TryAppendAsync(context, projectId, receipt, cancellation);
         }
 
         await transaction.CommitAsync(cancellation);
