@@ -65,6 +65,7 @@ public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients,
         {
             Operation = RoleObservationCoverage.DirectOperation(call),
             Path = AgentObservationPath.DirectRound,
+            BatchAdjacentObservations = true,
             RoleContext = RoleObservationCoverage.Context(call, RoleObservationCoverage.DirectOperation(call)),
         };
         trace.ObservationHealth.SuppressCapture();
@@ -141,10 +142,13 @@ public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients,
             throw new DomainException(ErrorCode.AgentCapabilityDenied);
         }
 
-        await using var session = await gate.BeginAsync(
-            new InferenceRequest(call.ProjectId, call.Role, call.ReferenceId, call.SourceSha256, call.Model), cancellation);
-
         var observedTrace = call.Trace ?? directTrace;
+        Func<Task>? beforeQueued = observer is not null && observedTrace is { BatchAdjacentObservations: true }
+            ? () => observer.FlushAsync(call, observedTrace)
+            : null;
+        await using var session = await gate.BeginAsync(
+            new InferenceRequest(call.ProjectId, call.Role, call.ReferenceId, call.SourceSha256, call.Model), cancellation, beforeQueued);
+
         if (observer is not null && observedTrace is { } trace)
         {
             await observer.RecordAsync(call, trace, OperationalTraceStage.LeaseLinked, session.Lease.Id);

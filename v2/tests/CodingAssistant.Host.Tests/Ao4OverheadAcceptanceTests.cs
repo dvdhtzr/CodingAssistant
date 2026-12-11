@@ -162,7 +162,7 @@ public sealed class Ao4OverheadAcceptanceTests
     }
 
     private sealed class TimedWriter(IActivityWriter inner, ConcurrentQueue<OperationTiming> timings)
-        : IActivityWriter, IObservatoryObservationPairWriter
+        : IActivityWriter, IObservatoryObservationPairWriter, IObservatoryObservationBatchWriter
     {
         public async Task AppendAsync(ActivityEvent activity, CancellationToken cancellation)
         {
@@ -190,6 +190,21 @@ public sealed class Ao4OverheadAcceptanceTests
             finally
             {
                 timings.Enqueue(new("observation-pair", 2, Stopwatch.GetElapsedTime(start).TotalMilliseconds));
+            }
+        }
+
+        public async Task AppendBatchAsync(IReadOnlyList<ActivityEvent> observations, CancellationToken cancellation)
+        {
+            var batch = inner as IObservatoryObservationBatchWriter ??
+                throw new InvalidOperationException("Real atomic observation batch writer required.");
+            var start = Stopwatch.GetTimestamp();
+            try
+            {
+                await batch.AppendBatchAsync(observations, cancellation);
+            }
+            finally
+            {
+                timings.Enqueue(new("observation-batch", observations.Count, Stopwatch.GetElapsedTime(start).TotalMilliseconds));
             }
         }
     }

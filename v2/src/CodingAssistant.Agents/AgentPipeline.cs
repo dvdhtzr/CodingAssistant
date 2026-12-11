@@ -89,6 +89,7 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
             {
                 Operation = RoleObservationCoverage.PipelineOperation(call, contract.Name),
                 Path = AgentObservationPath.Pipeline,
+                BatchAdjacentObservations = invoker is AgentInvoker && (!initialEngineer || protectedCapture is null),
                 ContractMaxAttempts = contract.MaxAttempts,
                 ContractMaxConsultations = contract.MaxConsultations,
                 RoleContext = RoleObservationCoverage.Context(call, RoleObservationCoverage.PipelineOperation(call, contract.Name)),
@@ -193,11 +194,22 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
                     continue;
                 }
 
-                switch (await contract.Evaluate(text, attempt))
+                var evaluation = contract.Evaluate(text, attempt);
+                if (!evaluation.IsCompleted && trace is not null && observer is not null)
+                {
+                    await observer.FlushAsync(call, trace);
+                }
+
+                switch (await evaluation)
                 {
                     case AgentVerdict<T>.Accept accepted:
                         if (knowledge is not null)
                         {
+                            if (trace is not null && observer is not null)
+                            {
+                                await observer.FlushAsync(call, trace);
+                            }
+
                             await knowledge.RequireCurrentAsync(cancellation);
                             knowledge.Accept(receipt ?? throw new DomainException(ErrorCode.InvalidState));
                         }
