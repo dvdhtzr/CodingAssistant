@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ApiError, getJson, projectPath } from '../shared/api';
-import { eventRun, leaseRun, observedOperation, observedWorkBinding, workReference, operationalTrace, knowledgeSaveEvidence, roleArtifactEvidence, lineageReceipt, type LineageReceipt, providerMetadata, contextManifest, decisionReceipt, roleState, roles, sourceWriteReceipt, visibleEvents, type SourceWriteReceipt, type ActivityEvent, type Filters, type Project } from './observation';
+import { eventRun, leaseRun, observedOperation, observedWorkBinding, workReference, operationalTrace, knowledgeSaveEvidence, roleArtifactEvidence, lineageReceipt, type LineageReceipt, ordinaryRecheckReceipt, type OrdinaryRecheckReceipt, providerMetadata, contextManifest, decisionReceipt, roleState, roles, sourceWriteReceipt, visibleEvents, type SourceWriteReceipt, type ActivityEvent, type Filters, type Project } from './observation';
 import { useObservations, type ObservationSnapshot } from './useObservations';
 import { RecordingPanel } from './RecordingPanel';
 import { findInvocations, implementationPointer, invocationGroups, invocationRoundLink } from './debugger';
@@ -433,6 +433,10 @@ function EventDetail({ event, snapshot, projectId }: { event: ActivityEvent; sna
       <LineageReceiptPanel key={projectId + ':' + operation.jobId + ':' + linkedLeaseId + ':' + operation.referenceSha256}
         projectId={projectId} jobId={operation.jobId} leaseId={linkedLeaseId} role={event.actor} model={event.model}
         referenceSha256={operation.referenceSha256} sourceSha256={event.sourceSha256} />}
+    {roundLink && linkedLeaseId && operation?.id === 'RepairRecheck' && operation.jobId && event.model && event.sourceSha256 &&
+      <OrdinaryRecheckPanel key={projectId + ':' + operation.jobId + ':' + linkedLeaseId + ':' + operation.referenceSha256}
+        projectId={projectId} jobId={operation.jobId} leaseId={linkedLeaseId} role={event.actor} model={event.model}
+        referenceSha256={operation.referenceSha256} sourceSha256={event.sourceSha256} />}
     {receiptLease && <SourceReceipt key={projectId + ':' + receiptLease} projectId={projectId} leaseId={receiptLease} />}
     <p className="notice">Transport acceptance is not contract validation, source persistence or independent verification. Raw payload and protected content are not displayed.</p></div>;
 }
@@ -470,6 +474,14 @@ function SourceReceipt({ projectId, leaseId }: { projectId: string; leaseId: str
       ['Approved plan SHA-256', receipt.planSha256], ['Before source SHA-256', receipt.beforeSourceSha256],
       ['After source SHA-256', receipt.afterSourceSha256], ['Changes SHA-256', receipt.changesSha256],
       ['Model digest', receipt.modelDigest], ['Response SHA-256', receipt.responseSha256],
+      ...(receipt.repair ? [
+        ['Repair job', receipt.repair.jobId], ['Repair mode', receipt.repair.mode], ['Repair binding SHA-256', receipt.repair.bindingSha256],
+        ['Parent run', receipt.repair.parentRunId], ['Parent source SHA-256', receipt.repair.parentSourceSha256],
+        ['Parent lineage SHA-256', receipt.repair.parentLineageSha256], ['Child lineage SHA-256', receipt.repair.childLineageSha256],
+        ['Atomic stage', receipt.repair.stage === null ? 'Not applicable' : receipt.repair.stage + ' / ' + receipt.repair.stageCount],
+        ['Recorded decision', receipt.repair.decisionId ?? 'Not applicable'], ['Recorded session', receipt.repair.sessionId ?? 'Not applicable'],
+        ['Admission SHA-256', receipt.repair.admissionSha256 ?? 'Not applicable'],
+      ] : []),
     ].map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>}
   </section>;
 }
@@ -512,5 +524,40 @@ function LineageReceiptPanel({ projectId, jobId, leaseId, role, model, reference
       ['Previous session', receipt.handoff?.previousSessionId], ['Child session', receipt.handoff?.childSessionId],
       ['Admission ordinal', receipt.handoff?.admission],
     ].map(([name, value]) => <div key={String(name)}><dt>{name}</dt><dd>{value ?? 'Unavailable / not applicable'}</dd></div>)}</dl>}
+  </section>;
+}
+
+function OrdinaryRecheckPanel({ projectId, jobId, leaseId, role, model, referenceSha256, sourceSha256 }: {
+  projectId: string; jobId: string; leaseId: string; role: string; model: string; referenceSha256: string; sourceSha256: string;
+}) {
+  const [request, setRequest] = useState(0);
+  const [receipt, setReceipt] = useState<OrdinaryRecheckReceipt | null>(null);
+  const [status, setStatus] = useState('Not requested');
+  useEffect(() => {
+    if (!request) return;
+    const abort = new AbortController();
+    setReceipt(null);
+    setStatus('Reading persisted recheck batch');
+    getJson<unknown>(projectPath(projectId) + '/observatory/ordinary-rechecks/' + jobId + '/' + leaseId, abort.signal)
+      .then(value => {
+        if (abort.signal.aborted) return;
+        const parsed = ordinaryRecheckReceipt(value, { jobId, leaseId, role, model, referenceSha256, sourceSha256 });
+        setReceipt(parsed);
+        setStatus(parsed ? 'Persisted static recheck · not verified' : 'Conflicting or unavailable receipt');
+      })
+      .catch(() => { if (!abort.signal.aborted) setStatus('No matching receipt available at readback'); });
+    return () => abort.abort();
+  }, [projectId, jobId, leaseId, role, model, referenceSha256, sourceSha256, request]);
+  return <section aria-label="Ordinary independent recheck receipt">
+    <h3>Historical independent recheck batch</h3>
+    <p className="notice">Exact persisted batch and original finding identities. No issue closure or execution verification.</p>
+    <button onClick={() => setRequest(n => n + 1)}>Read persisted recheck batch</button><p>{status}</p>
+    {receipt && <><dl>{[
+      ['Recheck job', receipt.jobId], ['Repair job', receipt.repairJobId], ['Accepted lease', receipt.leaseId],
+      ['Job state at readback', receipt.jobState], ['Model digest', receipt.modelDigest], ['Response SHA-256', receipt.responseSha256],
+      ['Source SHA-256', receipt.sourceSha256], ['Lineage SHA-256', receipt.lineageSha256], ['Verdicts SHA-256', receipt.verdictsSha256],
+    ].map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+      <ol>{receipt.findings.map((finding, i) => <li key={i}>{finding.reviewId} · finding {finding.findingIndex} · {finding.verdict}
+        <p>{finding.pathSha256}</p></li>)}</ol></>}
   </section>;
 }

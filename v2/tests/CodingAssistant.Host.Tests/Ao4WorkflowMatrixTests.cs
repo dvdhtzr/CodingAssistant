@@ -59,6 +59,9 @@ public sealed class Ao4WorkflowMatrixTests
         await tests.Qa_and_Lead_share_the_ledger_but_cannot_read_or_cancel_each_others_reviews();
         await tests.Lead_finding_is_repaired_rechecked_addressed_and_then_closed_by_the_owner();
         await tests.Repair_output_outside_authorized_scope_fails_safely_without_saving_source_or_becoming_reviewable();
+        await tests.Staged_repair_keeps_first_stage_private_and_commits_all_or_none("success");
+        await tests.Staged_repair_keeps_first_stage_private_and_commits_all_or_none("rollback");
+        await tests.Staged_repair_keeps_first_stage_private_and_commits_all_or_none("cancel");
         await Ao4MatrixEvidence.RequireAsync(host, "LeadFileReview", "CandidateAccepted", Token);
         await Ao4MatrixEvidence.RequireAsync(host, "QaFileReview", "CandidateAccepted", Token);
         await Ao4MatrixEvidence.RequireAsync(host, "SoftwareEngineerRepair", "CandidateAccepted", Token);

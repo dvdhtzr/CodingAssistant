@@ -40,6 +40,92 @@ internal sealed class EfObservatoryLineageReader(IDbContextFactory<AppDbContext>
         }
     }
 
+    public async Task<ObservatoryOrdinaryRecheckReceipt?> ReadOrdinaryAsync(ProjectId project, JobId jobId, string leaseId,
+        CancellationToken cancellation)
+    {
+        _ = HexId.Require(leaseId);
+        await using var db = await contexts.CreateDbContextAsync(cancellation);
+        db.ChangeTracker.QueryTrackingBehavior = QueryTrackingBehavior.NoTracking;
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellation);
+        try
+        {
+            var row = await db.RepairRechecks.SingleOrDefaultAsync(r => r.ProjectId == project && r.Id == jobId, cancellation);
+            var job = await db.Jobs.SingleOrDefaultAsync(j => j.ProjectId == project && j.Id == jobId, cancellation);
+            if (row?.VerdictsJson is null || row.CompletedUtc is null || job is null || job.Kind != RepairRecheckHandler.JobKind ||
+                job.BindingSha256 != row.BindingSha256 || Sha256Hex.Of(job.PayloadJson).Value != row.BindingSha256 ||
+                Sha256Hex.Of(row.VerdictsJson).Value != row.VerdictsSha256)
+            {
+                return null;
+            }
+
+            var payload = JsonSerializer.Deserialize<RepairRecheckJob>(job.PayloadJson, Json);
+            var cycle = await db.Jobs.SingleOrDefaultAsync(j => j.ProjectId == project && j.Id == row.CycleId, cancellation);
+            if (payload is null || cycle is null || cycle.State != JobState.Succeeded ||
+                payload.CycleId != row.CycleId.Value || cycle.BindingSha256 != payload.CycleBindingSha256)
+            {
+                return null;
+            }
+
+            var binding = JsonSerializer.Deserialize<RepairCycleJob>(cycle.PayloadJson, Json)?.Binding;
+            if (binding is null || binding.DelegatedOrigin?.Lineage is not null || binding.ProjectId != project.Value ||
+                binding.Digest() != cycle.BindingSha256)
+            {
+                return null;
+            }
+
+            var findings = JsonSerializer.Deserialize<List<RepairRecheckFindingView>>(row.VerdictsJson, Json);
+            var matches = findings?.Where(v => v.Observation?.LeaseId == leaseId).ToArray();
+            if (findings is null || matches is not { Length: > 0 })
+            {
+                return null;
+            }
+
+            var first = matches[0];
+            var proof = first.Observation!;
+            if (first.Origin is not ("LeadSoftwareEngineer" or "QaEngineer") ||
+                matches.Any(v => v.Observation != proof || v.Origin != first.Origin || v.Path != first.Path ||
+                    v.Gate != RepairRecheckGate.Passed || v.State != "Open" ||
+                    v.Verdict is not ("Addressed" or "NotAddressed" or "UnableToDetermine")))
+            {
+                return null;
+            }
+
+            var groups = findings.Where(v => v.Gate == RepairRecheckGate.Passed && v.Origin == first.Origin)
+                .Select(v => v.Path).Distinct(StringComparer.Ordinal).Count();
+            var batch = findings.Where(v => v.Gate == RepairRecheckGate.Passed && v.Origin == first.Origin &&
+                v.Path == first.Path).ToArray();
+            var reference = OrdinaryRecheckReference.For(binding.ChildRunId, jobId, first.Origin, first.Path, groups);
+            var role = Enum.Parse<AgentRole>(first.Origin);
+            var source = await EfEngineeringVerificationReader.ReadAsync(db, project, binding.ChildRunId, cancellation,
+                includeSourceDiagnostic: false);
+            if (batch.Length != matches.Length || proof.ReferenceSha256 != Sha256Hex.Of(reference).Value ||
+                proof.SourceSha256 != source.State.SourceFingerprint() || proof.ChildLineageSha256 != source.LineageSha256 ||
+                !Sha256Hex.IsValid(proof.ChildLineageSha256) || !Sha256Hex.IsValid(proof.ModelDigest) ||
+                !Sha256Hex.IsValid(proof.ResponseSha256) ||
+                !await db.InferenceLeases.AnyAsync(l => l.ProjectId == project && l.Id == leaseId &&
+                    l.Role == role && l.ReferenceId == reference && l.SourceSha256 == proof.SourceSha256 &&
+                    l.Model == proof.Model && l.ModelDigest == proof.ModelDigest && l.ResponseSha256 == proof.ResponseSha256 &&
+                    l.State == InferenceLeaseState.ResponseAccepted && l.StartedUtc >= job.CreatedUtc, cancellation))
+            {
+                return null;
+            }
+
+            await transaction.CommitAsync(cancellation);
+            return new(jobId.Value, cycle.Id.Value, leaseId, first.Origin, proof.Model, proof.ReferenceSha256,
+                proof.ModelDigest, proof.ResponseSha256, proof.SourceSha256, proof.ChildLineageSha256,
+                row.VerdictsSha256!, job.State.ToString(), matches.Select(v =>
+                    new ObservatoryRecheckOccurrence(v.ReviewId, v.FindingIndex, Sha256Hex.Of(v.Path).Value, v.Verdict)).ToArray());
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+        catch (DomainException)
+        {
+            return null;
+        }
+    }
+
     private static async Task<ObservatoryLineageReceipt?> ReadCoreAsync(AppDbContext db, ProjectId project, JobId jobId,
         string leaseId, CancellationToken cancellation)
     {

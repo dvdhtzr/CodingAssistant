@@ -275,6 +275,9 @@ export interface SourceWriteReceipt {
   modelDigest: string;
   responseSha256: string;
   status: 'PersistedNotVerified';
+  repair?: { jobId: string; bindingSha256: string; parentRunId: string; parentSourceSha256: string;
+    parentLineageSha256: string; childLineageSha256: string; mode: string; stage: number | null; stageCount: number | null;
+    decisionId: string | null; sessionId: string | null; admissionSha256: string | null };
 }
 
 export function sourceWriteReceipt(value: unknown, expectedLease: string): SourceWriteReceipt | null {
@@ -283,13 +286,32 @@ export function sourceWriteReceipt(value: unknown, expectedLease: string): Sourc
   const hash = (s: unknown): s is string => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s);
   if (typeof v.sequence !== 'number' || !Number.isSafeInteger(v.sequence) || v.sequence <= 0 ||
       typeof v.runId !== 'string' || !runId.test(v.runId) ||
-      typeof v.workItemId !== 'string' || !/^[a-zA-Z0-9_-]{1,48}$/.test(v.workItemId) ||
+      typeof v.workItemId !== 'string' || !(/^[a-zA-Z0-9_-]{1,48}$/.test(v.workItemId) || /^repair:[a-f0-9]{32}(?::[1-3])?$/.test(v.workItemId)) ||
       typeof v.leaseId !== 'string' || !runId.test(v.leaseId) || v.leaseId !== expectedLease ||
       v.status !== 'PersistedNotVerified' || !hash(v.planSha256) || !hash(v.beforeSourceSha256) ||
       !hash(v.afterSourceSha256) || !hash(v.changesSha256) || !hash(v.modelDigest) || !hash(v.responseSha256)) return null;
+  let repair: SourceWriteReceipt['repair'];
+  if (v.repair != null) {
+    if (typeof v.repair !== 'object') return null;
+    const r = v.repair as Record<string, unknown>;
+    const id = (s: unknown): s is string => typeof s === 'string' && runId.test(s);
+    if (!id(r.jobId) || !id(r.parentRunId) || r.parentRunId === v.runId || !hash(r.bindingSha256) ||
+        !hash(r.parentSourceSha256) || !hash(r.parentLineageSha256) || !hash(r.childLineageSha256) ||
+        !['Ordinary', 'StagedAtomic', 'Delegated', 'Lineage'].includes(String(r.mode)) ||
+        !(r.decisionId === null || id(r.decisionId)) || !(r.sessionId === null || id(r.sessionId)) ||
+        !(r.admissionSha256 === null || hash(r.admissionSha256))) return null;
+    if (r.mode === 'StagedAtomic' ? !(typeof r.stage === 'number' && Number.isInteger(r.stage) && r.stage >= 1 &&
+        typeof r.stageCount === 'number' && Number.isInteger(r.stageCount) && r.stageCount >= r.stage && r.stageCount >= 2 &&
+        r.stageCount <= 3 && v.workItemId.endsWith(':' + r.stage)) : r.stage !== null || r.stageCount !== null) return null;
+    repair = { jobId: r.jobId, bindingSha256: r.bindingSha256, parentRunId: r.parentRunId,
+      parentSourceSha256: r.parentSourceSha256, parentLineageSha256: r.parentLineageSha256,
+      childLineageSha256: r.childLineageSha256, mode: String(r.mode), stage: r.stage as number | null,
+      stageCount: r.stageCount as number | null, decisionId: r.decisionId, sessionId: r.sessionId, admissionSha256: r.admissionSha256 };
+  }
+  if (v.workItemId.startsWith('repair:') && !repair) return null;
   return { sequence: v.sequence, runId: v.runId, workItemId: v.workItemId, leaseId: v.leaseId,
     planSha256: v.planSha256, beforeSourceSha256: v.beforeSourceSha256, afterSourceSha256: v.afterSourceSha256,
-    changesSha256: v.changesSha256, modelDigest: v.modelDigest, responseSha256: v.responseSha256, status: v.status };
+    changesSha256: v.changesSha256, modelDigest: v.modelDigest, responseSha256: v.responseSha256, status: v.status, ...(repair ? { repair } : {}) };
 }
 
 export interface ProviderCompletion {
@@ -501,4 +523,36 @@ export function lineageReceipt(value: unknown, expected: { jobId: string; leaseI
     parentLineageSha256: v.parentLineageSha256, childRunId: v.childRunId, childSourceSha256: v.childSourceSha256,
     childLineageSha256: v.childLineageSha256, verdict: String(v.verdict), jobState: String(v.jobState),
     status: v.status, handoff };
+}
+
+export interface OrdinaryRecheckReceipt {
+  jobId: string; repairJobId: string; leaseId: string; role: string; model: string;
+  referenceSha256: string; modelDigest: string; responseSha256: string; sourceSha256: string;
+  lineageSha256: string; verdictsSha256: string; jobState: string;
+  findings: { reviewId: string; findingIndex: number; pathSha256: string; verdict: string }[];
+}
+
+export function ordinaryRecheckReceipt(value: unknown, expected: { jobId: string; leaseId: string; role: string;
+  model: string; referenceSha256: string; sourceSha256: string }): OrdinaryRecheckReceipt | null {
+  if (!value || typeof value !== 'object') return null;
+  const v = value as Record<string, unknown>;
+  const hash = (s: unknown): s is string => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s);
+  const id = (s: unknown): s is string => typeof s === 'string' && runId.test(s);
+  if (!id(v.jobId) || v.jobId !== expected.jobId || !id(v.leaseId) || v.leaseId !== expected.leaseId ||
+      !id(v.repairJobId) || !['LeadSoftwareEngineer', 'QaEngineer'].includes(expected.role) ||
+      v.role !== expected.role || v.model !== expected.model || v.referenceSha256 !== expected.referenceSha256 ||
+      v.sourceSha256 !== expected.sourceSha256 || !hash(v.referenceSha256) || !hash(v.sourceSha256) ||
+      !hash(v.modelDigest) || !hash(v.responseSha256) || !hash(v.lineageSha256) || !hash(v.verdictsSha256) ||
+      v.status !== 'PersistedStaticRecheck' || !['Running', 'Succeeded', 'Failed', 'Interrupted', 'Cancelled'].includes(String(v.jobState)) ||
+      !Array.isArray(v.findings) || v.findings.length < 1 || v.findings.length > 200) return null;
+  const findings: OrdinaryRecheckReceipt['findings'] = [];
+  for (const row of v.findings) {
+    if (!row || !id(row.reviewId) || !Number.isSafeInteger(row.findingIndex) || row.findingIndex < 0 ||
+        !hash(row.pathSha256) || !['Addressed', 'NotAddressed', 'UnableToDetermine'].includes(row.verdict)) return null;
+    findings.push({ reviewId: row.reviewId, findingIndex: row.findingIndex, pathSha256: row.pathSha256, verdict: row.verdict });
+  }
+  return { jobId: v.jobId, repairJobId: v.repairJobId, leaseId: v.leaseId, role: expected.role,
+    model: expected.model, referenceSha256: v.referenceSha256, modelDigest: v.modelDigest,
+    responseSha256: v.responseSha256, sourceSha256: v.sourceSha256, lineageSha256: v.lineageSha256,
+    verdictsSha256: v.verdictsSha256, jobState: String(v.jobState), findings };
 }

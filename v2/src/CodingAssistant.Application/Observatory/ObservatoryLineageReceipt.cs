@@ -18,4 +18,15 @@ public sealed record ObservatoryLineageReceipt(string JobId, string RepairJobId,
 public interface IObservatoryLineageReader
 {
     Task<ObservatoryLineageReceipt?> ReadAsync(ProjectId project, JobId jobId, string leaseId, CancellationToken cancellation);
+    Task<ObservatoryOrdinaryRecheckReceipt?> ReadOrdinaryAsync(ProjectId project, JobId jobId, string leaseId, CancellationToken cancellation);
 }
+
+/// <summary>One persisted batch of ordinary static rechecks; no path, rationale, or issue closure.</summary>
+public sealed record ObservatoryOrdinaryRecheckReceipt(string JobId, string RepairJobId, string LeaseId, string Role,
+    string Model, string ReferenceSha256, string ModelDigest, string ResponseSha256, string SourceSha256,
+    string LineageSha256, string VerdictsSha256, string JobState, IReadOnlyList<ObservatoryRecheckOccurrence> Findings)
+{
+    public string Status => "PersistedStaticRecheck";
+}
+
+public sealed record ObservatoryRecheckOccurrence(string ReviewId, int FindingIndex, string PathSha256, string Verdict);
