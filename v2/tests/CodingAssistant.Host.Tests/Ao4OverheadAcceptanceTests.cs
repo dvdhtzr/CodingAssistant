@@ -29,6 +29,7 @@ public sealed class Ao4OverheadAcceptanceTests
         timeout.CancelAfter(TimeSpan.FromMinutes(15));
         var token = timeout.Token;
         var profile = Environment.GetEnvironmentVariable("CA_AO4_PROFILE") == "1";
+        const int pairCount = 10;
         var baseline = await Workload(false, token, profile);
         var warm = await Workload(true, token, profile);
         Assert.Equal(baseline.SourceFingerprints, warm.SourceFingerprints);
@@ -38,7 +39,7 @@ public sealed class Ao4OverheadAcceptanceTests
         var on = new List<double>();
         var counts = new List<int>();
         var profiles = new List<object>();
-        for (var i = 0; i < 5; i++)
+        for (var i = 0; i < pairCount; i++)
         {
             foreach (var enabled in i % 2 == 0 ? new[] { false, true } : new[] { true, false })
             {
@@ -73,8 +74,9 @@ public sealed class Ao4OverheadAcceptanceTests
             }
         }
 
-        var offMedian = off.Order().ElementAt(2);
-        var onMedian = on.Order().ElementAt(2);
+        var offMedian = Median(off);
+        var onMedian = Median(on);
+        var pairDifferences = on.Zip(off, (enabled, disabled) => enabled - disabled).ToArray();
         var added = onMedian - offMedian;
         var allowed = Math.Max(100, offMedian * .05);
         var passed = added <= allowed;
@@ -82,7 +84,9 @@ public sealed class Ao4OverheadAcceptanceTests
         {
             passed,
             classification = "MODEL_FREE_PAIRED_SIX_ROLE_HOST_WORKFLOWS",
-            pairs = 5,
+            pairs = pairCount,
+            completionMode = "ExactDurableJobWait",
+            balancedPairOrder = true,
             warmupExcluded = true,
             hostStartupExcluded = true,
             browserConnected = false,
@@ -94,6 +98,10 @@ public sealed class Ao4OverheadAcceptanceTests
             onSamplesMs = on,
             offMedianMs = offMedian,
             onMedianMs = onMedian,
+            pairDifferencesMs = pairDifferences,
+            pairedDifferenceMedianMs = Median(pairDifferences),
+            offRangeMs = new[] { off.Min(), off.Max() },
+            onRangeMs = new[] { on.Min(), on.Max() },
             addedMs = added,
             allowedMs = allowed,
             observationCounts = counts,
@@ -101,6 +109,12 @@ public sealed class Ao4OverheadAcceptanceTests
             profiles,
         }, new JsonSerializerOptions { WriteIndented = true }), token);
         Assert.True(passed, "AO4 paired median overhead exceeds the approved budget.");
+    }
+
+    private static double Median(IEnumerable<double> values)
+    {
+        var sorted = values.Order().ToArray();
+        return (sorted[(sorted.Length - 1) / 2] + sorted[sorted.Length / 2]) / 2;
     }
 
     private static async Task<Measurement> Workload(bool enabled, CancellationToken token, bool profile)
@@ -115,7 +129,7 @@ public sealed class Ao4OverheadAcceptanceTests
         };
         _ = host.Services;
         var start = Stopwatch.GetTimestamp();
-        await new EngineeringEndpointTests(host).Approved_plan_becomes_saved_unverified_source_with_ledger_and_messages();
+        await new EngineeringEndpointTests(host).CheckApprovedPlanWorkflowAsync(waitForDurableJob: true);
         var reviewStart = Stopwatch.GetTimestamp();
         await new VerificationScopeTests(host).Qa_and_Lead_share_the_ledger_but_cannot_read_or_cancel_each_others_reviews();
         var end = Stopwatch.GetTimestamp();

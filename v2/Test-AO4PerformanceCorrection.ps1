@@ -123,11 +123,12 @@ try {
         $state.pairedReportSha256 = (Get-FileHash -LiteralPath $pairedReport -Algorithm SHA256).Hash.ToLowerInvariant()
         Get-Content -LiteralPath $pairedReport -Raw | Write-Host
         if ($paired.passed -ne $true -or $paired.classification -cne 'MODEL_FREE_PAIRED_SIX_ROLE_HOST_WORKFLOWS' -or
-            $paired.pairs -ne 5 -or $paired.diagnosticProfiling -ne $false -or
+            $paired.pairs -ne 10 -or $paired.completionMode -cne 'ExactDurableJobWait' -or $paired.balancedPairOrder -ne $true -or
+            $paired.diagnosticProfiling -ne $false -or
             $paired.actualInference -ne $false -or $paired.browserConnected -ne $false -or
             $paired.equivalentSourceFingerprints -ne $true -or $paired.equivalentRoleLeaseStates -ne $true -or
-            @($paired.observationCounts).Count -ne 5 -or @($paired.observationCounts | Where-Object { $_ -ne 45 }).Count -ne 0 -or
-            @($paired.offSamplesMs).Count -ne 5 -or @($paired.onSamplesMs).Count -ne 5 -or
+            @($paired.observationCounts).Count -ne 10 -or @($paired.observationCounts | Where-Object { $_ -ne 45 }).Count -ne 0 -or
+            @($paired.offSamplesMs).Count -ne 10 -or @($paired.onSamplesMs).Count -ne 10 -or
             $paired.addedMs -gt [Math]::Max(100, $paired.offMedianMs * .05)) { throw 'Paired report mismatch' }
     } finally {
         foreach ($name in @('CA_AO4_PAIRED_QUALIFY','CA_AO4_PROFILE','CA_AO4_PAIRED_REPORT')) {
