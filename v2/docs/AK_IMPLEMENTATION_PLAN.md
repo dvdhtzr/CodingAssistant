@@ -1,5 +1,7 @@
 # AK1–AK3 implementation and continuation plan
 
+**Current AK3 checkpoint — 2026-12-11:** Source and authored tests through `d1a1fceb8176d58201ca2da62c2c413e61b5b10c` on draft [PR #332](https://github.com/dvdhtzr/CodingAssistant/pull/332). AK3.2 source review corrections and additional negative controls, AK3.3 role-specific owner preview/confirmation and metadata readback, and AK3.4 consolidated acceptance harness are committed. No compilation, regression tests, browser tests, actual Ollama inference or acceptance have been executed at this checkpoint. Owner-local consolidated validation is the next evidence step; do not merge until the complete gate is reviewed and explicit merge authority is provided. AK1/AK2 remain closed; AO4 remains blocked. Preserve original twenty AET scenarios, G1 protected-capture consent, G2 native-tool boundary, #76/#111 and D12.4 E3/F, independent review and execution-promotion requirements. Production execution remains disabled; no source execution, cloud inference, or model download authorized. Earlier checkpoint entries below are historical.
+
 Owner-approved 2026-12-10. Companion to [coordinated roadmap](COORDINATED_ROADMAP.md) and [approved knowledge/tool amendment](V8_AGENT_KNOWLEDGE_TOOL_INTEGRATION_PLAN.md). This document is the living delivery tracker, not a replacement for original milestones or their exit criteria.
 
 ## Current baseline
@@ -23,9 +25,9 @@ Status meanings: **implemented** = source committed, not necessarily compiled; *
 | AK2.3 | Host-owned project/role/purpose grant, revocation and audited invocation, approved role integration; usable management UI | Accepted (owner-reported consolidated gate; PR #331 merged) |
 | AK2.4 | One consolidated AK2 feature acceptance run | Accepted (owner-reported consolidated gate; PR #331 merged) |
 | AK3.1 | Role/purpose knowledge matrix and evidence-preserving prompt composition for PO/SA/TL | Source implemented; integrated validation pending |
-| AK3.2 | SE/Lead/QA integration; independence and lineage constraints, qualified tools where allowed | Active — ordered integration below |
-| AK3.3 | Unified configuration, provenance/activity and six-role integrated workflow | Pending |
-| AK3.4 | One consolidated AK3 feature acceptance run | Pending |
+| AK3.2 | SE/Lead/QA integration; independence and lineage constraints, qualified tools where allowed | Source corrections and authored regression coverage; consolidated validation pending |
+| AK3.3 | Unified configuration, provenance/activity and six-role integrated workflow | Source and browser controls authored; consolidated validation pending |
+| AK3.4 | One consolidated AK3 feature acceptance run | Runner and actual-local fixture authored; not executed |
 | AO4 | Original complete six-role observational coverage | Pending AK3; no scope change |
 
 ## AK1 technical design
@@ -234,3 +236,13 @@ SE canonical worker checkpoint `b949cbe6d920583d2d864bf3bea3df5a694708f5`. The e
 ### AK3.2c host composition and integrated regression checkpoint
 
 AK3.2 source-level integration checkpoint `788b946aa1bed2f9959d2756983adabc417c3ebb`: receipt preservation, owner/job grant, canonical SE/Lead/QA worker and atomic saves, owner-authenticated role-specific preview/start routes under existing KnowledgeEnabled switch, and a scripted integrated Host regression are committed. No compilation or tests executed; no local Ollama invocation, generated execution, or acceptance claim. Remaining: source review and correction of integration defects, negative stale/revoked/interrupted and historical readback tests; AK3.3 unified six-role owner workflow and provenance readback; AK3.4 one exact Windows checkout runner including real installed Ollama six-role workflow, approved bounded MCP fixture, browser/EF and full regressions. Do not request intermediate owner validation. Existing independent review, G1/G2, original AET and promotion/cutover obligations remain intact.
+
+## AK3 consolidated validation preparation — 2026-12-11
+
+- `1266450a0938570f31fd8ab74aa11497b25406d5`: prevent ordinary resume of knowledge-authorized partial engineering work; check review payload digest; negative interruption, cancellation, revocation and historical readback controls.
+- `14507ef91f102d1b3ac57765058dd1483e42dc26`: constrain resume marker to engineering jobs; role previews for PO/TL/SE/Lead/QA alongside SA; explicit purpose eligibility, frozen nested vs top-level confirmation, project-scoped activity pagination, inert rendering, separate MCP link preserving project context.
+- `f73d46417aa07a35e0d24c8cdd9131a85a81fcef`: actual-local six-role source-only fixture on one disposable project; reused AK2 bounded fixture on the same project with separate authority; browser route/confirmation and isolation controls. The interview transcript is deterministic setup, but the PO specification and all other role outputs require real local model inference. Canonical approvals are still distinct. No semantic correctness inferred from transport receipts; fixture requires literal reference uptake in specification/source.
+- `e8083785c5106b3356186f41d10541aef7e836dc`: `v2/Test-AK3Acceptance.ps1` exact Windows/remote HEAD preflight, format/build/backend/EF/frontend/browser, installed-model digest and Ollama version pinning, actual six-role fixture, MCP evidence checks, no-execution checks and fail-closed report validation.
+- `d1a1fceb8176d58201ca2da62c2c413e61b5b10c`: foreign corpus and in-flight supersession controls; actual role/query receipt cross-checks, metadata report and runner validation.
+
+All new coverage is authored, not executed. Connector writes are not a compiler or test runner. The current local validation target is the actual remote PR head (including this documentation-only checkpoint), not the last source SHA. Run `v2/Test-AK3Acceptance.ps1 -ExpectedCommit <exact current HEAD> -AuthorizeActualLocalInference` once on the consolidated Windows checkout after confirming clean worktree and fast-forwarding the existing branch. Default installed pins follow the fixed roster; missing or changed model identities fail closed, no pulls/substitution. If the script fails, retain the evidence directory and correct the failing stage on the feature branch; do not mark AK3 accepted or advance AO4. Model-free-only marker is not AK3 acceptance. Browser fixtures do not establish actual local inference; the live test requires actual receipt and restart readback. The fixture is a bounded source-only qualification, not runtime verification, independent semantic certification of every model conclusion, or production execution authorization.
