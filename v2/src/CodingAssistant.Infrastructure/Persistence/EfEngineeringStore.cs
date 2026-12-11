@@ -17,6 +17,8 @@ namespace CodingAssistant.Infrastructure.Persistence;
 internal sealed partial class EfEngineeringStore(IDbContextFactory<AppDbContext> contexts,
     IContractAwareAdmissionGate? contractAwareGate = null) : IEngineeringStore, IQualifiedEngineerCommit
 {
+    private IDbContextFactory<AppDbContext> KnowledgeContexts => contexts;
+
     public async Task<EngineeringRunState> LoadAsync(ProjectId projectId, string runId, CancellationToken cancellation)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellation);

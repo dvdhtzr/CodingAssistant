@@ -171,6 +171,7 @@ public static class KnowledgeEndpoints
             return Results.Ok(PlanningEndpoints.PlanView.From(await planning.ReadAsync(id, cancellation), plan));
         });
 
+        group.MapKnowledgeJobEndpoints();
         return api;
     }
 

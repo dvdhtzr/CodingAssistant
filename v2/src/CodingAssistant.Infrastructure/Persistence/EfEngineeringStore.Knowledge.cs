@@ -18,7 +18,7 @@ internal sealed partial class EfEngineeringStore : IEngineeringKnowledgeStore
     public async Task<KnowledgeEngineeringWork> PreviewAsync(ProjectId projectId, int planRevision, string planSha256,
         CancellationToken cancellation)
     {
-        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var context = await KnowledgeContexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
         var work = await PrepareKnowledgeAsync(context, projectId, planRevision, planSha256, cancellation);
         await transaction.CommitAsync(cancellation);
@@ -28,7 +28,7 @@ internal sealed partial class EfEngineeringStore : IEngineeringKnowledgeStore
     public async Task<EngineeringRunState> AdmitAsync(ProjectId projectId, KnowledgeEngineeringWork work,
         KnowledgeJobGrant grant, string? confirmation, DateTimeOffset now, CancellationToken cancellation)
     {
-        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var context = await KnowledgeContexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
         var current = await PrepareKnowledgeAsync(context, projectId, work.PlanRevision, work.PlanSha256, cancellation);
         if (current.Work != work)
@@ -90,7 +90,7 @@ internal sealed partial class EfEngineeringStore : IEngineeringKnowledgeStore
 
     public async Task RequireJobAsync(JobContext job, bool queued, DateTimeOffset now, CancellationToken cancellation)
     {
-        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var context = await KnowledgeContexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
         _ = await RequireKnowledgeJobAsync(context, job, queued, now, cancellation);
         await transaction.CommitAsync(cancellation);
@@ -99,7 +99,7 @@ internal sealed partial class EfEngineeringStore : IEngineeringKnowledgeStore
     public async Task RequireTaskAsync(JobContext job, string workItemId, string workSha256, DateTimeOffset now,
         CancellationToken cancellation)
     {
-        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var context = await KnowledgeContexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
         var (state, grant) = await RequireKnowledgeJobAsync(context, job, queued: false, now, cancellation);
         if (KnowledgeJobWorkIdentity.EngineeringTask(grant, state, job.Id, workItemId) != workSha256)
@@ -113,7 +113,7 @@ internal sealed partial class EfEngineeringStore : IEngineeringKnowledgeStore
     public async Task CommitAsync(JobContext job, string workItemId, EngineeringResult result, RoleKnowledgeEvidence evidence,
         IAtlasLedger ledger, DateTimeOffset now, CancellationToken cancellation)
     {
-        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var context = await KnowledgeContexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
         var (state, grant) = await RequireKnowledgeJobAsync(context, job, queued: false, now, cancellation);
         var work = KnowledgeJobWorkIdentity.EngineeringTask(grant, state, job.Id, workItemId);
