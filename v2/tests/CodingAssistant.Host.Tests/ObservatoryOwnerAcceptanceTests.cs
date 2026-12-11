@@ -192,6 +192,8 @@ public sealed class ObservatoryOwnerAcceptanceTests
             builder.UseSetting("CodingAssistant:OwnerToken", _owner);
             builder.UseSetting("CodingAssistant:DataDirectory", _data);
             builder.UseSetting("CodingAssistant:ObservatoryEnabled", _enabled ? "true" : "false");
+            builder.UseSetting("CodingAssistant:ObservatoryRoleCoverageEnabled",
+                _enabled && Environment.GetEnvironmentVariable("CA_AO4_BROWSER_QUALIFY") == "1" ? "true" : "false");
             builder.ConfigureServices(services => services.AddSingleton<IJobHandler, EchoJobHandler>());
         }
 

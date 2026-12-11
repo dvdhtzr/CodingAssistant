@@ -546,6 +546,30 @@ public sealed class AgentInvokerTests
         }
     }
 
+    [Fact]
+    public async Task Ao4_slow_optional_writer_times_out_once_without_changing_the_lease()
+    {
+        var observations = new NullActivity { SlowWrite = true };
+        var observer = new OperationalTrace(observations, observations, TimeProvider.System,
+            NullLogger<OperationalTrace>.Instance);
+        var leases = new MemoryLeases();
+        var invoker = new AgentInvoker(Gate(leases), new FixedFactory(new CapturingChatClient("answer")),
+            new DigestCatalog(), observer, roleCoverage: new RoleObservationCoverage());
+        const string model = "qwen2.5-coder:14b";
+        var call = new AgentCall(ProjectId.New(), AgentRole.TechnicalLead, AgentPurpose.TechnicalLead, model,
+            "fixture", null, "private policy", [new(AgentSpeaker.User, "private input")])
+        {
+            ObservationOperation = AgentObservationOperation.TechnicalLeadCommunication,
+        };
+
+        var result = await invoker.InvokeBoundAsync(call, Sha256Hex.Of("digest:" + model).Value, Token)
+            .WaitAsync(TimeSpan.FromSeconds(10), Token);
+        Assert.Equal("answer", result.Text);
+        Assert.Equal(InferenceLeaseState.ResponseAccepted, Assert.Single(leases.States.Values));
+        Assert.Equal(1, observations.AppendAttempts);
+        Assert.Empty(observations.Events);
+    }
+
     private static InferenceGate Gate(MemoryLeases leases) =>
         new(new InferenceScheduler(new InferenceSchedulerOptions()), leases, new NullActivity(), new NullActivity(),
             TimeProvider.System, NullLogger<InferenceGate>.Instance);
@@ -623,20 +647,24 @@ public sealed class AgentInvokerTests
     {
         public List<ActivityEvent> Events { get; } = [];
         public bool FailWrite { get; init; }
+        public bool SlowWrite { get; init; }
         public bool FailHint { get; init; }
         public int AppendAttempts { get; private set; }
         public int NotifyAttempts { get; private set; }
 
-        public Task AppendAsync(ActivityEvent activity, CancellationToken cancellation)
+        public async Task AppendAsync(ActivityEvent activity, CancellationToken cancellation)
         {
             AppendAttempts++;
+            if (SlowWrite)
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellation);
+            }
             if (FailWrite)
             {
                 throw new InvalidOperationException("private write failure");
             }
 
             Events.Add(activity);
-            return Task.CompletedTask;
         }
 
         public Task NotifyAsync(ProjectId projectId, CancellationToken cancellation)

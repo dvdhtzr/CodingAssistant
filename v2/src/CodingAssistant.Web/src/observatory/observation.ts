@@ -40,7 +40,7 @@ export function appendPage(feed: Feed, page: ActivityPage, limit = retainedLimit
   return { events: combined.slice(evicted), cursor, evicted: feed.evicted + evicted };
 }
 
-const engineeringReference = /^engineering:([a-f0-9]{32}):[^:]+$/;
+const engineeringReference = /^engineering:([a-f0-9]{32}):(?:[a-zA-Z0-9_-]{1,48}|repair:[a-f0-9]{32}(?::[1-3])?|recheck:[a-f0-9]{32}:(?:LeadSoftwareEngineer|QaEngineer)(?::[a-f0-9]{64})?)$/;
 const runId = /^[a-f0-9]{32}$/;
 const traceStages = new Set(['InvocationStarted', 'RoundStarted', 'LeaseLinked', 'ProviderObserved', 'TransportReturned',
   'TransportRejected', 'ValidationRejected', 'CorrectionAppended', 'ConsultationAppended', 'CandidateAccepted',
@@ -239,6 +239,14 @@ export function eventRun(event: ActivityEvent, leases: ReadonlyMap<string, Lease
     const trace = operationalTrace(event)!;
     const lease = trace.leaseId ? leases.get(trace.leaseId) : undefined;
     return lease && (lease.role !== 'SoftwareEngineer' || lease.referenceId !== workReference(binding)) ? null : binding.runId;
+  }
+  const trace = operationalTrace(event);
+  if (trace?.leaseId) {
+    const lease = leases.get(trace.leaseId);
+    const operation = observedOperation(event);
+    if (lease && lease.role === event.actor && lease.model === event.model &&
+        (lease.sourceSha256 === undefined || lease.sourceSha256 === event.sourceSha256) &&
+        (!operation || lease.referenceSha256 === operation.referenceSha256)) return leaseRun(lease);
   }
   const reference = event.referenceId ?? '';
   if (['EngineeringRun', 'EngineeringMessage'].includes(event.referenceType ?? '') && runId.test(reference)) return reference;

@@ -3,7 +3,7 @@ import { ApiError, getJson, projectPath } from '../shared/api';
 import { eventRun, leaseRun, observedOperation, observedWorkBinding, workReference, operationalTrace, knowledgeSaveEvidence, roleArtifactEvidence, lineageReceipt, type LineageReceipt, ordinaryRecheckReceipt, type OrdinaryRecheckReceipt, roleContext, providerMetadata, contextManifest, decisionReceipt, roleState, roles, sourceWriteReceipt, visibleEvents, type SourceWriteReceipt, type ActivityEvent, type Filters, type Project } from './observation';
 import { useObservations, type ObservationSnapshot } from './useObservations';
 import { RecordingPanel } from './RecordingPanel';
-import { findInvocations, implementationPointer, invocationGroups, invocationRoundLink } from './debugger';
+import { findInvocations, implementationPointer, invocationGroups, invocationRoundLink, operationContract } from './debugger';
 import { historyPage, historyDetail, type HistoryPage, type HistoryDetail } from './history';
 
 const defaults: Filters = { role: '', category: '', search: '', run: '' };
@@ -339,14 +339,16 @@ function EventDetail({ event, snapshot, projectId }: { event: ActivityEvent; sna
       ['Durable job ID', consistent?.jobId ?? null],
       ['Observed work reference', group?.workReference]] : []),
     ['Observed model', event.model], ['Current configured role model', currentModel?.model],
-    ['Current model configuration source', currentModel?.source], ['Source SHA-256', event.sourceSha256],
+    ['Current model configuration source', currentModel?.source], ['Current model override', currentModel ? currentModel.overridden ? 'Yes' : 'No' : null], ['Source SHA-256', event.sourceSha256],
     ...(operation ? [['Observed operation', operation.id], ['Observation path', operation.path],
-      ['Purpose', operation.purpose], ['Work reference SHA-256', operation.referenceSha256],
+      ['Purpose', operation.purpose], ['Contract / bound operation', operationContract(operation.id)?.[0]],
+      ['Current operation source pointer', operationContract(operation.id)?.[1]], ['Work reference SHA-256', operation.referenceSha256],
       ['Knowledge context SHA-256', operation.knowledgeContextSha256], ['Host policy and role instruction SHA-256', operation.policySha256],
       ['Observed contract attempt limit', operation.maxAttempts == null ? null : String(operation.maxAttempts)],
       ['Observed contract consultation limit', operation.maxConsultations == null ? null : String(operation.maxConsultations)],
       ['Bound recheck job ID', operation.jobId]] : []),
     ['Lease state (at readback)', lease?.state], ['Lease work reference', lease?.referenceId],
+    ['Observed lease model digest', lease?.modelDigest], ['Observed accepted response SHA-256', lease?.responseSha256],
     ['Invocation outcome', group?.outcome],
     ['Lease started UTC', lease?.startedUtc], ['Lease finished UTC', lease?.finishedUtc],
     ...(trace ? [['Invocation ID', event.referenceId], ['Observed stage', trace.stage],

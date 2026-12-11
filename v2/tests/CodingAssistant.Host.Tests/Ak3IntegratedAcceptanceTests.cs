@@ -298,6 +298,7 @@ public sealed class Ak3IntegratedAcceptanceTests
                             });
                             Assert.Equal(entry.Actor, linked.Actor);
                             Assert.Equal(receipt.Model, linked.Model);
+                            Assert.Equal(pins[receipt.Model], receipt.ModelDigest);
                             Assert.Equal(receipt.SourceSha256, linked.SourceSha256);
                             using var link = JsonDocument.Parse(linked.PayloadJson);
                             var identity = link.RootElement.GetProperty("operation");
@@ -364,6 +365,20 @@ public sealed class Ak3IntegratedAcceptanceTests
                                 return row.ReferenceId == link.ReferenceId &&
                                     doc.RootElement.GetProperty("stage").GetString() == "TransportReturned";
                             });
+                        }
+
+                        foreach (var round in observations.Where(row => JsonSerializer.Deserialize<JsonElement>(row.PayloadJson)
+                            .GetProperty("stage").GetString() == "RoundStarted"))
+                        {
+                            using var doc = JsonDocument.Parse(round.PayloadJson);
+                            var payload = doc.RootElement;
+                            var operation = payload.GetProperty("operation");
+                            Assert.True(Sha256Hex.IsValid(operation.GetProperty("policySha256").GetString()));
+                            if (operation.GetProperty("id").GetString() != "SoftwareEngineerImplementation")
+                            {
+                                Assert.Equal(payload.GetProperty("hostMessageCount").GetInt32(),
+                                    payload.GetProperty("roleContext").GetArrayLength());
+                            }
                         }
 
                         Assert.All(observations, row => Assert.DoesNotContain(fact, row.PayloadJson, StringComparison.Ordinal));

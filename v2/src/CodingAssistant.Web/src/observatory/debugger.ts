@@ -1,4 +1,4 @@
-import { observedOperation, observedWorkBinding, workReference, operationalTrace, type ActivityEvent, type Lease, type OperationalTraceDetail } from './observation.ts';
+import { observedOperation, observedWorkBinding, workReference, leaseRun, operationalTrace, type ActivityEvent, type Lease, type OperationalTraceDetail } from './observation.ts';
 
 export interface ObservedStep {
   event: ActivityEvent;
@@ -60,8 +60,9 @@ export function invocationGroups(events: readonly ActivityEvent[], leases: Reado
           (lease.sourceSha256 !== undefined && lease.sourceSha256 !== step.event.sourceSha256) ||
           (identity && lease.referenceSha256 !== undefined && lease.referenceSha256 !== identity.referenceSha256))) conflict = true;
       if (lease && binding && (lease.role !== 'SoftwareEngineer' || lease.referenceId !== workReference(binding))) conflict = true;
-      if (lease?.role === 'SoftwareEngineer' && /^engineering:[a-f0-9]{32}:[a-zA-Z0-9_-]{1,48}$/.test(lease.referenceId))
+      if (lease && leaseRun(lease) && (lease.role === 'SoftwareEngineer' || lease.role === 'LeadSoftwareEngineer' || lease.role === 'QaEngineer'))
         work.add(lease.referenceId);
+      if (actual?.jobId) jobs.add(actual.jobId);
       const list = rounds.get(step.trace.round) ?? [];
       list.push(step);
       rounds.set(step.trace.round, list);
@@ -79,13 +80,14 @@ export function invocationGroups(events: readonly ActivityEvent[], leases: Reado
     }
     const terminal = steps.filter(s => ['CandidateAccepted', 'InvocationStopped', 'InvocationCancelled'].includes(s.trace.stage) ||
       (identity?.path === 'DirectRound' && s.trace.stage === 'TransportReturned'));
+    if (work.size > 1 || jobs.size > 1 || terminal.length > 1) conflict = true;
     const outcome = conflict ? 'Conflicting invocation observations'
       : terminal.length !== 1 ? 'Terminal outcome unknown'
       : terminal[0].trace.stage === 'TransportReturned' ? 'Transport returned · caller validation not established'
       : terminal[0].trace.stage === 'CandidateAccepted' ? 'Candidate accepted · save not established'
       : terminal[0].trace.stage === 'InvocationStopped' ? 'Invocation stopped' : 'Invocation cancelled';
     return { id, role: conflict ? 'Unknown' : actor, operation: conflict ? null : identity?.id ?? null, workReference: !conflict && work.size === 1 && jobs.size <= 1 ? [...work][0] : null,
-      jobId: !conflict && work.size === 1 && jobs.size === 1 ? [...jobs][0] : null,
+      jobId: !conflict && jobs.size === 1 ? [...jobs][0] : null,
       model: steps[0].event.model, firstSequence: steps[0].event.sequence,
       lastSequence: steps[steps.length - 1].event.sequence, steps,
       rounds: [...rounds].sort(([a], [b]) => a - b).map(([round, list]) => ({ round, steps: list })), outcome, identityConflict: conflict };
@@ -129,4 +131,35 @@ export function implementationPointer(stage: string, direct = false): string | n
     case 'InvocationCancelled': return 'v2/src/CodingAssistant.Agents/AgentPipeline.cs · AgentPipeline.RunAsync';
     default: return null;
   }
+}
+
+const operationPointers: Record<string, readonly [string, string]> = {
+  ProductOwnerInterview: ['product-owner.interview', 'Agents/ProductOwner/ProductOwnerAgent.cs'],
+  ProductOwnerSpecification: ['product-owner.specification', 'Agents/ProductOwner/ProductOwnerAgent.cs'],
+  ProductOwnerKnowledgeSpecification: ['Receipt-bound specification', 'Agents/Planning/RoleKnowledgePlanningAgent.cs'],
+  SolutionArchitectRecommendation: ['solution-architect.recommendation', 'Agents/Planning/PlanningAgents.cs'],
+  SolutionArchitectKnowledgeRecommendation: ['Receipt-bound architecture', 'Agents/Planning/KnowledgeArchitect.cs'],
+  TechnicalLeadPlan: ['technical-lead.plan', 'Agents/Planning/PlanningAgents.cs'],
+  TechnicalLeadKnowledgePlan: ['Receipt-bound plan', 'Agents/Planning/RoleKnowledgePlanningAgent.cs'],
+  TechnicalLeadCommunication: ['Receipt-bound communication', 'Agents/Planning/TechnicalLeadCommunicationAgent.cs'],
+  TechnicalLeadReorganization: ['technical-lead.reorganize', 'Agents/Planning/TechnicalLeadReorganizationAgent.cs'],
+  TechnicalLeadDelegatedTriage: ['Receipt-bound triage', 'Application/Collaboration/DelegatedTriageService.cs'],
+  SoftwareEngineerImplementation: ['software-engineer.implement', 'Agents/Engineering/SoftwareEngineerAgent.cs'],
+  SoftwareEngineerRepair: ['software-engineer.repair', 'Agents/Engineering/SoftwareRepairAgent.cs'],
+  DraftManifest: ['draft.manifest', 'Agents/Drafts/DraftAgents.cs'],
+  DraftFile: ['draft.file', 'Agents/Drafts/DraftAgents.cs'],
+  HtmlPreview: ['html.preview', 'Agents/Drafts/DraftAgents.cs'],
+  LeadFileReview: ['lead-review.file', 'Agents/Review/LeadSourceReviewer.cs'],
+  QaFileReview: ['qa-review.file', 'Agents/Review/QaSourceReviewer.cs'],
+  RepairRecheck: ['repair.recheck', 'Agents/Engineering/RepairRecheckAgent.cs'],
+  LineageRecheck: ['Receipt-bound lineage verdict', 'Application/Review/LineageRecheckExecutor.cs'],
+  IssueVerification: ['Receipt-bound issue assessment', 'Application/Review/IssueVerification.cs'],
+  BehavioralContractReview: ['Receipt-bound evaluator assessment', 'Application/Execution/BehavioralContractReview.cs'],
+  McpFixtureSelection: ['Bound MCP selection', 'Application/Capabilities/McpFixtureService.cs'],
+  McpFixtureContinuation: ['Bound MCP continuation', 'Application/Capabilities/McpFixtureService.cs'],
+};
+export function operationContract(id: string | undefined): readonly [string, string] | null {
+  if (!id || !Object.hasOwn(operationPointers, id)) return null;
+  const [contract, path] = operationPointers[id];
+  return [contract, 'v2/src/CodingAssistant.' + path];
 }

@@ -419,6 +419,18 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
     assert.equal(await lineagePanel.getByText('private-lineage-canary').count(), 0);
     assert.equal(requests.filter(([method, path]) => method === 'GET' && path === lineagePath).length, 1);
     await page.getByRole('button', { name: 'Clear filters' }).click();
+    const roleNames = ['ProductOwner', 'SolutionArchitect', 'TechnicalLead', 'SoftwareEngineer', 'LeadSoftwareEngineer', 'QaEngineer'];
+    const last = events.at(-1).sequence;
+    events = [...events, ...roleNames.map((role, i) => makeEvent(last + i + 1, 'JobSucceeded', role, 'TEST FIXTURE role ' + role))];
+    await page.getByRole('button', { name: new RegExp('#' + (last + 6) + '\\b') }).waitFor();
+    for (const role of roleNames) {
+      await page.getByRole('combobox', { name: 'Actor', exact: true }).selectOption(role);
+      await page.getByRole('button', { name: new RegExp('TEST FIXTURE role ' + role) }).waitFor();
+      for (const otherRole of roleNames.filter(r => r !== role)) {
+        assert.equal(await page.getByRole('button', { name: new RegExp('TEST FIXTURE role ' + otherRole) }).count(), 0);
+      }
+    }
+    await page.getByRole('button', { name: 'Clear filters' }).click();
     await projectSelect.selectOption(other);
     await page.getByText('Degraded', { exact: true }).waitFor();
     assert.equal(await livePanel.count(), 0);

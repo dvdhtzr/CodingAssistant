@@ -82,6 +82,50 @@ public sealed class Ao4WorkflowMatrixTests
     }
 
     [Fact]
+    public async Task Observer_storage_failure_leaves_the_real_host_workflow_authoritative()
+    {
+        using var host = NewHost();
+        await using (var db = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token))
+        {
+            await db.Database.ExecuteSqlRawAsync("""
+                CREATE TRIGGER ao4_fixture_reject_optional_observations BEFORE INSERT ON activity_events
+                WHEN NEW.kind = 'ObservatoryInvocationObserved'
+                BEGIN SELECT RAISE(ABORT, 'AO4 optional observation failure'); END;
+                """, Token);
+        }
+
+        await new EngineeringEndpointTests(host).Approved_plan_becomes_saved_unverified_source_with_ledger_and_messages();
+        await using var check = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token);
+        Assert.Empty(await check.ActivityEvents.Where(e => e.Kind == "ObservatoryInvocationObserved").ToListAsync(Token));
+        Assert.NotEmpty(await check.EngineeringSourceProvenance.ToListAsync(Token));
+        Assert.Empty(await check.NativePilotAttempts.ToListAsync(Token));
+    }
+
+    [Fact]
+    public async Task Owner_cancellation_restart_and_revocation_retain_authority_boundaries()
+    {
+        using (var host = NewHost())
+        {
+            await new VerificationScopeTests(host).Owner_cancel_before_a_late_repair_reply_refuses_the_save_and_leaves_parent_and_child_unchanged();
+        }
+
+        using (var host = NewHost())
+        {
+            await new VerificationScopeTests(host).Restart_interrupts_an_inflight_repair_and_a_late_reply_neither_replays_inference_nor_saves_source();
+        }
+
+        using (var host = NewHost())
+        {
+            await new VerificationScopeTests(host).Revoked_lineage_rejects_late_recheck_without_refund_or_continuation();
+        }
+
+        using (var host = NewHost())
+        {
+            await new VerificationScopeTests(host).Revoked_lineage_refuses_late_source_commit_without_refunding_admission();
+        }
+    }
+
+    [Fact]
     public async Task Lineage_and_issue_rechecks_and_behavioral_assessment_are_distinct()
     {
         using var host = NewHost();
@@ -110,6 +154,7 @@ internal static class Ao4MatrixEvidence
             .Where(x => x.Payload.TryGetProperty("operation", out var op) && op.GetProperty("id").GetString() == operation).ToArray();
         var groups = projected.GroupBy(x => x.Row.ReferenceId).Where(g => g.Any(x => Stage(x.Payload) == terminal)).ToArray();
         Assert.NotEmpty(groups);
+        var evidence = new List<object>();
         foreach (var group in groups)
         {
             var steps = group.ToArray();
@@ -167,6 +212,31 @@ internal static class Ao4MatrixEvidence
             {
                 Assert.DoesNotContain(steps, x => Stage(x.Payload) == "CandidateAccepted");
             }
+
+            evidence.Add(new
+            {
+                invocationId = group.Key,
+                role = first.Row.Actor.ToString(),
+                path = identity.GetProperty("path").GetString(),
+                stages = steps.Select(step => Stage(step.Payload)).ToArray(),
+                linkedLeases = links.Length,
+                firstSequence = first.Row.Sequence,
+                lastSequence = steps[^1].Row.Sequence,
+            });
+        }
+
+        if (Environment.GetEnvironmentVariable("CA_AO4_MATRIX_DIRECTORY") is { Length: > 0 } directory)
+        {
+            var file = Path.Combine(directory, operation + "-" + Guid.NewGuid().ToString("N") + ".json");
+            await File.WriteAllTextAsync(file, JsonSerializer.Serialize(new
+            {
+                classification = "MODEL_FREE_AO4_HOST_OPERATION",
+                operation,
+                terminal,
+                deliberateMissingLeaseControl = missingLeaseAllowed,
+                requireProvider,
+                evidence,
+            }), cancellation);
         }
     }
 
