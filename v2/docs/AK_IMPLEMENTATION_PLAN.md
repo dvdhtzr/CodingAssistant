@@ -4,7 +4,7 @@ Owner-approved 2026-12-10. Companion to [coordinated roadmap](COORDINATED_ROADMA
 
 ## Current baseline
 
-**Current checkpoint — 2026-12-10:** Owner reported `AK1_ACCEPTANCE_PASS` at `b9ed773473205029c78164a252d3b3377ab8577f`; PR #330 merged by explicit owner approval at `ba085e1b3bf146232ea987069bbdd0aa86247965`. AK1 development acceptance is closed. Raw final report, observed model digests and counts not independently supplied; no invented evidence. Active branch `feature/ak2-agent-capabilities`; AK2 is next, AK3 and AO4 remain gated. Owner approved Knowledge Acquisition and Curation within existing AK milestones. Preserve all original V8/D12, AET, G1/G2, #76/#111 and promotion/cutover obligations. Local Ollama only; production execution disabled.
+**Current checkpoint — 2026-12-10:** Owner reported `AK1_ACCEPTANCE_PASS` at `b9ed773473205029c78164a252d3b3377ab8577f`; PR #330 merged by explicit owner approval at `ba085e1b3bf146232ea987069bbdd0aa86247965`. AK1 development acceptance is closed. Raw final report, observed model digests and counts not independently supplied; no invented evidence. Active branch `feature/ak2-agent-capabilities` ([draft PR #331](https://github.com/dvdhtzr/CodingAssistant/pull/331)); AK2 is next, AK3 and AO4 remain gated. Owner approved Knowledge Acquisition and Curation within existing AK milestones. Preserve all original V8/D12, AET, G1/G2, #76/#111 and promotion/cutover obligations. Local Ollama only; production execution disabled.
 
 ## Methodical delivery
 
@@ -18,8 +18,8 @@ Status meanings: **implemented** = source committed, not necessarily compiled; *
 | AK1.4 | Authenticated source registration/list/revoke/index/search UI/API and readable citations | Accepted (owner-reported consolidated gate; PR #330 merged) |
 | AK1.5 | Solution Architect uses explicitly selected knowledge in existing recommendation flow; verify exact source and query bindings, independent metadata readback | Accepted (owner-reported consolidated gate; PR #330 merged) |
 | AK1.6 | One consolidated AK1 feature acceptance run | Accepted (owner-reported consolidated gate; PR #330 merged) |
-| AK2.1 | Inventory existing native tool contracts; define local server identity/transport and allowed read-only capabilities | Active — inventory and design |
-| AK2.2 | MCP initialize/list/call against explicit owner-registered local fixture, schema validation and bounded result | Pending |
+| AK2.1 | Inventory existing native tool contracts; define local server identity/transport and allowed read-only capabilities | Implemented initial fixture contract; not compiled |
+| AK2.2 | MCP initialize/list/call against explicit owner-registered local fixture, schema validation and bounded result | Transport and fixture tests written; durable registration/admission pending |
 | AK2.3 | Host-owned project/role/purpose grant, revocation and audited invocation, approved role integration; usable management UI | Pending |
 | AK2.4 | One consolidated AK2 feature acceptance run | Pending |
 | AK3.1 | Role/purpose knowledge matrix and evidence-preserving prompt composition for PO/SA/TL | Pending AK2 |
@@ -118,3 +118,7 @@ Reviewed G2 ADR and NativeEngineerPorts, NativeAtlasAuthority, OllamaNativeToolC
 ## AK2 protocol controls checkpoint
 
 Preceding protocol foundation 3b57aa9257d61def7220e85f283492329cdb9972. Added transport controls for exact ordered handshake/discovery/call, current grant refusal at all five boundaries, redirect/session/identity/schema/extra-tool/malformed/oversized/error/SSE negatives, argument and confirmation refusal, and cancellation during discovery. Added actual loopback Kestrel fixture test bound to ephemeral IPv4 port, serving only two inert fixed facts and the one pinned tool. This is model-free actual HTTP, not actual model qualification or external server identity evidence. Test-only fixture cannot grant production capability. No tests were run in this environment. Next durable grant and receipt authority, then scoped actual model integration and management UI, consolidated feature acceptance. Do not request local validation yet or claim AK2 accepted.
+
+## Current AK2 handoff
+
+Draft PR #331; protocol tests checkpoint 943557aec84f1704b77d801c31650d35413ca4a2. Resume durable project grant/admission/receipt persistence; preserve single-use claims and recovery without replay. Then authenticated owner workspace, scoped real Ollama selection and continuation with exact receipts, and consolidated AK2 runner. No local validation request yet; the gate is incomplete. No production activation or main merge without separate owner approval.
