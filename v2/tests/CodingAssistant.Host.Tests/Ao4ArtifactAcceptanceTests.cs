@@ -74,6 +74,51 @@ public sealed class Ao4ArtifactAcceptanceTests
         Assert.Empty(await check.NativePilotAttempts.ToListAsync(Token));
     }
 
+    [Fact]
+    public async Task Receipt_readback_refuses_wrong_scope_and_duplicate_rows()
+    {
+        using var host = Host();
+        await new DiscoveryEndpointTests(host).Interview_draft_and_approval_hand_the_specification_to_the_architect();
+        await using var db = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token);
+        var receipts = await db.ActivityEvents.AsNoTracking().Where(e => e.Kind == "ObservatoryArtifactSaved").ToListAsync(Token);
+        var row = Assert.Single(receipts, r => JsonSerializer.Deserialize<JsonElement>(r.PayloadJson)
+            .GetProperty("operation").GetString() == "ProductOwnerSpecification");
+        var invocation = JsonSerializer.Deserialize<JsonElement>(row.PayloadJson).GetProperty("invocationId").GetString()!;
+        var lease = row.ReferenceId!;
+        var suffix = "/observatory/artifacts/" + invocation + "/" + lease;
+        var path = "/api/projects/" + row.ProjectId + suffix;
+        using var client = host.CreateAuthenticatedClient();
+        var saved = await client.GetFromJsonAsync<ObservatoryArtifactReceipt>(path, Token);
+        Assert.NotNull(saved);
+        Assert.Equal("PersistedArtifact", saved.Status);
+        Assert.Equal("SpecificationHandoff", Assert.Single(saved.Handoffs).Kind);
+        var other = await host.SeedProjectAsync();
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/projects/" + other.Id + suffix, Token)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/projects/" + row.ProjectId +
+            "/observatory/artifacts/" + HexId.New() + "/" + lease, Token)).StatusCode);
+        using var anonymous = host.CreateClient();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(path, Token)).StatusCode);
+
+        await host.Services.GetRequiredService<IActivityWriter>().AppendAsync(ActivityEvent.Create(row.ProjectId,
+            row.Kind, DateTimeOffset.UtcNow, new ActivityDetails(row.Actor, ReferenceType: row.ReferenceType,
+                ReferenceId: row.ReferenceId, ReferenceSequence: row.ReferenceSequence, SourceSha256: row.SourceSha256,
+                Model: row.Model, PayloadJson: row.PayloadJson)), Token);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(path, Token)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Disabled_observation_does_not_write_receipts_or_expose_readback()
+    {
+        using var host = new TestHost();
+        await new DiscoveryEndpointTests(host).Interview_draft_and_approval_hand_the_specification_to_the_architect();
+        await using var db = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token);
+        Assert.Empty(await db.ActivityEvents.Where(e => e.Kind == "ObservatoryArtifactSaved").ToListAsync(Token));
+        var spec = await db.Specifications.SingleAsync(Token);
+        using var client = host.CreateAuthenticatedClient();
+        var path = "/api/projects/" + spec.ProjectId + "/observatory/artifacts/" + HexId.New() + "/" + HexId.New();
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(path, Token)).StatusCode);
+    }
+
     private static async Task RequireAsync(TestHost host, string operation, int expectedCount, string[] expectedHandoffs)
     {
         await using var db = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token);
