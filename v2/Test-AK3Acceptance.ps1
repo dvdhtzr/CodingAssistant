@@ -166,125 +166,14 @@ try {
     }
     $receipts = @($actual.receiptEvidence)
     foreach ($role in $roles) {
-        if (@($receipts | Where-Object { $_.role -ceq $role -and $_.receipt.LeaseId -cmatch '^[a-f0-9]{32}
-    if ($mcp.projectId -cne $actual.projectId -or $mcp.actualFactMatched -ne $true -or $mcp.revocationConfirmed -ne $true -or
-        $mcp.crossProjectDenied -ne $true -or $mcp.replayDenied -ne $true -or $mcp.acceptedLeases -ne 2 -or
-        $mcp.metadataEvents -ne 6 -or $mcp.selectionLeaseId -ceq $mcp.continuationLeaseId) { throw 'Same-project MCP qualification missing' }
-    foreach ($field in @('approvalSha256','invocationSha256','selectionSha256','argumentSha256','resultSha256','continuationSha256')) {
-        if ($mcp.$field -cnotmatch '^[a-f0-9]{64}$') { throw "Missing or invalid MCP receipt hash: $field" }
-    }
-    foreach ($field in @('grantId','selectionLeaseId','continuationLeaseId')) {
-        if ($mcp.$field -cnotmatch '^[a-f0-9]{32}$') { throw "Missing or invalid MCP receipt ID: $field" }
-    }
-    $state.actualReport = $report
-    $state.actualReportSha256 = (Get-FileHash -LiteralPath $report -Algorithm SHA256).Hash.ToLowerInvariant()
-    Guard
-    $state.status = 'Passed'
-    $state.marker = 'AK3_ACCEPTANCE_PASS'
-    SaveState
-    Write-Host $state.marker -ForegroundColor Green
-} catch {
-    $state.status = 'Failed'
-    $state.marker = 'AK3_ACCEPTANCE_FAIL'
-    $state.error = $_.Exception.Message
-    SaveState
-    Write-Host $state.marker -ForegroundColor Red
-    throw
-} finally {
-    foreach ($name in $prior.Keys) { [Environment]::SetEnvironmentVariable($name,$prior[$name],'Process') }
-    [Environment]::SetEnvironmentVariable('MSBUILDDISABLENODEREUSE',$oldReuse,'Process')
-    Write-Host "Evidence directory: $out"
-}
- -and
-            $_.receipt.QueryLeaseId -cmatch '^[a-f0-9]{32}
-    if ($mcp.projectId -cne $actual.projectId -or $mcp.actualFactMatched -ne $true -or $mcp.revocationConfirmed -ne $true -or
-        $mcp.crossProjectDenied -ne $true -or $mcp.replayDenied -ne $true -or $mcp.acceptedLeases -ne 2 -or
-        $mcp.metadataEvents -ne 6 -or $mcp.selectionLeaseId -ceq $mcp.continuationLeaseId) { throw 'Same-project MCP qualification missing' }
-    foreach ($field in @('approvalSha256','invocationSha256','selectionSha256','argumentSha256','resultSha256','continuationSha256')) {
-        if ($mcp.$field -cnotmatch '^[a-f0-9]{64}$') { throw "Missing or invalid MCP receipt hash: $field" }
-    }
-    foreach ($field in @('grantId','selectionLeaseId','continuationLeaseId')) {
-        if ($mcp.$field -cnotmatch '^[a-f0-9]{32}$') { throw "Missing or invalid MCP receipt ID: $field" }
-    }
-    $state.actualReport = $report
-    $state.actualReportSha256 = (Get-FileHash -LiteralPath $report -Algorithm SHA256).Hash.ToLowerInvariant()
-    Guard
-    $state.status = 'Passed'
-    $state.marker = 'AK3_ACCEPTANCE_PASS'
-    SaveState
-    Write-Host $state.marker -ForegroundColor Green
-} catch {
-    $state.status = 'Failed'
-    $state.marker = 'AK3_ACCEPTANCE_FAIL'
-    $state.error = $_.Exception.Message
-    SaveState
-    Write-Host $state.marker -ForegroundColor Red
-    throw
-} finally {
-    foreach ($name in $prior.Keys) { [Environment]::SetEnvironmentVariable($name,$prior[$name],'Process') }
-    [Environment]::SetEnvironmentVariable('MSBUILDDISABLENODEREUSE',$oldReuse,'Process')
-    Write-Host "Evidence directory: $out"
-}
- -and $_.receipt.ResponseSha256 -cmatch '^[a-f0-9]{64}
-    if ($mcp.projectId -cne $actual.projectId -or $mcp.actualFactMatched -ne $true -or $mcp.revocationConfirmed -ne $true -or
-        $mcp.crossProjectDenied -ne $true -or $mcp.replayDenied -ne $true -or $mcp.acceptedLeases -ne 2 -or
-        $mcp.metadataEvents -ne 6 -or $mcp.selectionLeaseId -ceq $mcp.continuationLeaseId) { throw 'Same-project MCP qualification missing' }
-    foreach ($field in @('approvalSha256','invocationSha256','selectionSha256','argumentSha256','resultSha256','continuationSha256')) {
-        if ($mcp.$field -cnotmatch '^[a-f0-9]{64}$') { throw "Missing or invalid MCP receipt hash: $field" }
-    }
-    foreach ($field in @('grantId','selectionLeaseId','continuationLeaseId')) {
-        if ($mcp.$field -cnotmatch '^[a-f0-9]{32}$') { throw "Missing or invalid MCP receipt ID: $field" }
-    }
-    $state.actualReport = $report
-    $state.actualReportSha256 = (Get-FileHash -LiteralPath $report -Algorithm SHA256).Hash.ToLowerInvariant()
-    Guard
-    $state.status = 'Passed'
-    $state.marker = 'AK3_ACCEPTANCE_PASS'
-    SaveState
-    Write-Host $state.marker -ForegroundColor Green
-} catch {
-    $state.status = 'Failed'
-    $state.marker = 'AK3_ACCEPTANCE_FAIL'
-    $state.error = $_.Exception.Message
-    SaveState
-    Write-Host $state.marker -ForegroundColor Red
-    throw
-} finally {
-    foreach ($name in $prior.Keys) { [Environment]::SetEnvironmentVariable($name,$prior[$name],'Process') }
-    [Environment]::SetEnvironmentVariable('MSBUILDDISABLENODEREUSE',$oldReuse,'Process')
-    Write-Host "Evidence directory: $out"
-}
- -and
-            $_.payloadSha256 -cmatch '^[a-f0-9]{64}
-    if ($mcp.projectId -cne $actual.projectId -or $mcp.actualFactMatched -ne $true -or $mcp.revocationConfirmed -ne $true -or
-        $mcp.crossProjectDenied -ne $true -or $mcp.replayDenied -ne $true -or $mcp.acceptedLeases -ne 2 -or
-        $mcp.metadataEvents -ne 6 -or $mcp.selectionLeaseId -ceq $mcp.continuationLeaseId) { throw 'Same-project MCP qualification missing' }
-    foreach ($field in @('approvalSha256','invocationSha256','selectionSha256','argumentSha256','resultSha256','continuationSha256')) {
-        if ($mcp.$field -cnotmatch '^[a-f0-9]{64}$') { throw "Missing or invalid MCP receipt hash: $field" }
-    }
-    foreach ($field in @('grantId','selectionLeaseId','continuationLeaseId')) {
-        if ($mcp.$field -cnotmatch '^[a-f0-9]{32}$') { throw "Missing or invalid MCP receipt ID: $field" }
-    }
-    $state.actualReport = $report
-    $state.actualReportSha256 = (Get-FileHash -LiteralPath $report -Algorithm SHA256).Hash.ToLowerInvariant()
-    Guard
-    $state.status = 'Passed'
-    $state.marker = 'AK3_ACCEPTANCE_PASS'
-    SaveState
-    Write-Host $state.marker -ForegroundColor Green
-} catch {
-    $state.status = 'Failed'
-    $state.marker = 'AK3_ACCEPTANCE_FAIL'
-    $state.error = $_.Exception.Message
-    SaveState
-    Write-Host $state.marker -ForegroundColor Red
-    throw
-} finally {
-    foreach ($name in $prior.Keys) { [Environment]::SetEnvironmentVariable($name,$prior[$name],'Process') }
-    [Environment]::SetEnvironmentVariable('MSBUILDDISABLENODEREUSE',$oldReuse,'Process')
-    Write-Host "Evidence directory: $out"
-}
- }).Count -lt 1) { throw "Missing pinned role receipt: $role" }
+        $matching = @($receipts | Where-Object {
+            $_.role -ceq $role -and
+            $_.receipt.LeaseId -cmatch '^[a-f0-9]{32}$' -and
+            $_.receipt.QueryLeaseId -cmatch '^[a-f0-9]{32}$' -and
+            $_.receipt.ResponseSha256 -cmatch '^[a-f0-9]{64}$' -and
+            $_.payloadSha256 -cmatch '^[a-f0-9]{64}$'
+        })
+        if ($matching.Count -lt 1) { throw "Missing pinned role receipt: $role" }
     }
     $mcp = $actual.mcp
     if ($mcp.projectId -cne $actual.projectId -or $mcp.actualFactMatched -ne $true -or $mcp.revocationConfirmed -ne $true -or
