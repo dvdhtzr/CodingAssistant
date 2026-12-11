@@ -49,6 +49,8 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
     let readbacks = 0;
     const lineageJob = '7'.repeat(32), lineageLease = '6'.repeat(32), lineageInvocation = '5'.repeat(32);
     const lineagePath = '/api/projects/' + project + '/observatory/lineage-rechecks/' + lineageJob + '/' + lineageLease;
+    const ordinaryInvocation = '8'.repeat(32), ordinaryLease = '9'.repeat(32);
+    const ordinaryPath = '/api/projects/' + project + '/observatory/artifacts/' + ordinaryInvocation + '/' + ordinaryLease;
     let showLiveRounds = false;
     let liveReads = 0;
     let liveFrameCount = 3;
@@ -75,6 +77,17 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
       if (path === '/api/local-session') return json({ sessionToken: 'a'.repeat(64), lifetimeSeconds: 3600 });
       if (path.startsWith('/api/activity-hub')) return route.fulfill({ status: 503 });
       if (path === '/api/projects' && url.searchParams.get('limit') === '100') return json([{ id: project, title: 'TEST FIXTURE — project A' }, { id: other, title: 'TEST FIXTURE — project B' }]);
+      if (path === ordinaryPath) {
+        assert.equal(request.method(), 'GET');
+        const hash = 'f'.repeat(64);
+        return json({ projectId: project, invocationId: ordinaryInvocation, leaseId: ordinaryLease, round: 1, attempt: 1,
+          operation: 'ProductOwnerSpecification', role: 'ProductOwner', model: 'fixture:7b',
+          referenceSha256: hash, sourceSha256: null, modelDigest: null, responseSha256: null,
+          evidenceSequence: 500000, artifactType: 'Specification', artifactId: hash, artifactSequence: 1,
+          artifactSha256: hash, status: 'PersistedArtifact',
+          handoffs: [{ sequence: 500001, kind: 'SpecificationHandoff', actor: 'ProductOwner', recipient: 'SolutionArchitect' }],
+          content: 'private-ordinary-canary' });
+      }
       if (path === lineagePath) {
         assert.equal(request.method(), 'GET');
         const hash = 'f'.repeat(64);
@@ -422,6 +435,23 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
     assert.equal(await lineagePanel.getByText('private-lineage-canary').count(), 0);
     assert.equal(requests.filter(([method, path]) => method === 'GET' && path === lineagePath).length, 1);
     await page.getByRole('button', { name: 'Clear filters' }).click();
+    const ordinarySequence = events.at(-1).sequence + 1;
+    events = [...events, { ...makeEvent(ordinarySequence, 'ObservatoryInvocationObserved', 'ProductOwner', 'TEST FIXTURE ordinary specification'),
+      referenceType: 'ObservatoryInvocation', referenceId: ordinaryInvocation,
+      payload: { schemaVersion: 1, stage: 'LeaseLinked', round: 1, attempt: 1, leaseId: ordinaryLease,
+        hostMessageCount: null, operation: { id: 'ProductOwnerSpecification', path: 'Pipeline', purpose: 'Specification',
+          referenceSha256: 'f'.repeat(64), knowledgeContextSha256: null } } }];
+    const ordinaryRow = page.getByRole('region', { name: 'Durable activity feed' }).locator('button.event').filter({
+      has: page.getByText('TEST FIXTURE ordinary specification', { exact: true }),
+    });
+    await ordinaryRow.click();
+    assert.ok(!requests.some(([, path]) => path === ordinaryPath));
+    const ordinaryPanel = page.getByRole('region', { name: 'Ordinary artifact persistence receipt' });
+    await ordinaryPanel.getByRole('button', { name: 'Read persisted artifact receipt' }).click();
+    await ordinaryPanel.getByText('Persisted historical evidence · not verified', { exact: true }).waitFor();
+    await ordinaryPanel.getByText(/SpecificationHandoff · ProductOwner to SolutionArchitect/).waitFor();
+    assert.equal(await ordinaryPanel.getByText('private-ordinary-canary').count(), 0);
+    assert.equal(requests.filter(([method, path]) => method === 'GET' && path === ordinaryPath).length, 1);
     const roleNames = ['ProductOwner', 'SolutionArchitect', 'TechnicalLead', 'SoftwareEngineer', 'LeadSoftwareEngineer', 'QaEngineer'];
     const last = events.at(-1).sequence;
     events = [...events, ...roleNames.map((role, i) => makeEvent(last + i + 1, 'JobSucceeded', role, 'TEST FIXTURE role ' + role))];
@@ -442,6 +472,7 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
     await projectSelect.selectOption(other);
     await page.getByText('Degraded', { exact: true }).waitFor();
     assert.equal(await livePanel.count(), 0);
+    assert.equal(await ordinaryPanel.count(), 0);
     assert.equal(await page.getByRole('region', { name: 'Source persistence receipt' }).count(), 0);
     assert.deepEqual(unexpected, []);
     assert.ok(requests.every(([method, path]) => method === 'GET' || path === '/api/local-session' || path.startsWith('/api/activity-hub') ||
