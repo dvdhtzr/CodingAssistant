@@ -4,7 +4,7 @@ Owner-approved 2026-12-10. Companion to [coordinated roadmap](COORDINATED_ROADMA
 
 ## Current baseline
 
-**Current checkpoint — 2026-12-10:** Owner reported `AK1_ACCEPTANCE_PASS` at `b9ed773473205029c78164a252d3b3377ab8577f`; PR #330 merged by explicit owner approval at `ba085e1b3bf146232ea987069bbdd0aa86247965`. AK1 development acceptance is closed. Raw final report, observed model digests and counts not independently supplied; no invented evidence. Active branch `feature/ak2-agent-capabilities` ([draft PR #331](https://github.com/dvdhtzr/CodingAssistant/pull/331)); AK2 is next, AK3 and AO4 remain gated. Owner approved Knowledge Acquisition and Curation within existing AK milestones. Preserve all original V8/D12, AET, G1/G2, #76/#111 and promotion/cutover obligations. Local Ollama only; production execution disabled.
+**Current checkpoint — 2026-12-10:** AK1 closed at PR #330 merge `ba085e1b3bf146232ea987069bbdd0aa86247965`. Owner reported `AK2_ACCEPTANCE_PASS` at exact qualified head `e6565aff2b7ea7a00ba7bb3d05660755e70efdfd` (nominated local model qwen3.5:9b), then explicitly authorized merge and formal closure; PR #331 merged at `a5d20655843c4255ddc4d55d3afde1662986b301`. Raw final report/digests/counts not supplied; owner-reported evidence, no invented independent verification. AK2 development acceptance closed for the bounded trusted local fixture and structured selection/continuation only, not arbitrary MCP or G2 expansion. AK3 active on `feature/ak3-integrated-agent-intelligence`; AO4 awaits AK3. Preserve original AET 20 scenarios, G1/G2, #76/#111, D12.4 E3/F and promotion/cutover obligations. Local Ollama exclusively; production execution disabled.
 
 ## Methodical delivery
 
@@ -18,11 +18,11 @@ Status meanings: **implemented** = source committed, not necessarily compiled; *
 | AK1.4 | Authenticated source registration/list/revoke/index/search UI/API and readable citations | Accepted (owner-reported consolidated gate; PR #330 merged) |
 | AK1.5 | Solution Architect uses explicitly selected knowledge in existing recommendation flow; verify exact source and query bindings, independent metadata readback | Accepted (owner-reported consolidated gate; PR #330 merged) |
 | AK1.6 | One consolidated AK1 feature acceptance run | Accepted (owner-reported consolidated gate; PR #330 merged) |
-| AK2.1 | Inventory existing native tool contracts; define local server identity/transport and allowed read-only capabilities | Implemented; local qualification pending |
-| AK2.2 | MCP initialize/list/call against explicit owner-registered local fixture, schema validation and bounded result | Implemented with real loopback fixture; local qualification pending |
-| AK2.3 | Host-owned project/role/purpose grant, revocation and audited invocation, approved role integration; usable management UI | Implemented qualification-only; local qualification pending |
-| AK2.4 | One consolidated AK2 feature acceptance run | Runner implemented; owner-local acceptance required |
-| AK3.1 | Role/purpose knowledge matrix and evidence-preserving prompt composition for PO/SA/TL | Pending AK2 |
+| AK2.1 | Inventory existing native tool contracts; define local server identity/transport and allowed read-only capabilities | Accepted (owner-reported consolidated gate; PR #331 merged) |
+| AK2.2 | MCP initialize/list/call against explicit owner-registered local fixture, schema validation and bounded result | Accepted (owner-reported consolidated gate; PR #331 merged) |
+| AK2.3 | Host-owned project/role/purpose grant, revocation and audited invocation, approved role integration; usable management UI | Accepted (owner-reported consolidated gate; PR #331 merged) |
+| AK2.4 | One consolidated AK2 feature acceptance run | Accepted (owner-reported consolidated gate; PR #331 merged) |
+| AK3.1 | Role/purpose knowledge matrix and evidence-preserving prompt composition for PO/SA/TL | Active |
 | AK3.2 | SE/Lead/QA integration; independence and lineage constraints, qualified tools where allowed | Pending |
 | AK3.3 | Unified configuration, provenance/activity and six-role integrated workflow | Pending |
 | AK3.4 | One consolidated AK3 feature acceptance run | Pending |
@@ -57,7 +57,7 @@ AK3 role matrix: PO uses requirements/domain reference; SA constraints/architect
 
 ## Handoff protocol
 
-At substantive commits update this file: exact commit (or preceding implementation commit), packages, actual test result or explicitly untested, blockers and next action. Future sessions read AGENTS.md, canonical security/roadmap/architecture and this file; inspect branch/main and current AK2 PR, avoid overwriting unpushed work, continue first unfinished package. Do not reopen completed history or invent owner approval. Owner-local validation/authorization only when genuinely required. No main merge until explicit approval; production execution disabled; v1 remains product until V10.
+At substantive commits update this file: exact commit (or preceding implementation commit), packages, actual test result or explicitly untested, blockers and next action. Future sessions read AGENTS.md, canonical security/roadmap/architecture and this file; inspect branch/main and current AK3 PR, avoid overwriting unpushed work, continue first unfinished package. Do not reopen completed history or invent owner approval. Owner-local validation/authorization only when genuinely required. No main merge until explicit approval; production execution disabled; v1 remains product until V10.
 
 ## AK1.2 implementation checkpoint
 
@@ -162,3 +162,7 @@ Owner reported `AK2_ACCEPTANCE_FAIL` for dda62ce6c522757d4692e4576bdc60737830348
 ### AK2 owner-local acceptance attempt — activity catalog regression
 
 Owner reported `AK2_ACCEPTANCE_FAIL` for 9f82bfe2115f6f452ee1315c596ba89b750a56f6, evidence directory `9f82bfe2115f-57f560f4de8d4b899ec180658bf118ae`. Format/build cleared; backend exit 2 after 234.19 seconds. Reported `ActivityCatalogTests.Catalog_carries_the_v1_kinds_and_the_job_kinds`: expected 107, actual 115. AK2 intentionally adds eight host-owned MCP audit kinds. Update exact count to 115 and explicitly assert each added kind's category and label; all existing assertions retained. No production changes or acceptance relaxation. Entire consolidated gate remains required; no claim of further local test success.
+
+## AK3 active implementation sequence
+
+Owner authorized AK3 after AK2 acceptance/merge. Reuse AK1 immutable sources/index/receipt validation and AK2 isolated MCP ledger. First establish exact provenance/curation and role-purpose policy; then role-specific retrieval/receipt-bound context with canonical artifact precedence, independent review safeguards, owner-facing configuration/readback and six actual role acceptance. No automatic external acquisition, no implicit promotion, no broad MCP enablement. One consolidated AK3 gate including original six-role workflow and negative controls. No intermediate owner tests. Preserve AK1/AK2 contracts and history.
