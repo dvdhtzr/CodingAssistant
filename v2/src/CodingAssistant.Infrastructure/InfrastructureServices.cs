@@ -46,7 +46,9 @@ public static class InfrastructureServices
         services.AddSingleton<IMcpFixtureGrantStore, EfMcpFixtureGrantStore>();
         services.AddSingleton<IKnowledgeSourceStore, EfKnowledgeSourceStore>();
         services.AddSingleton<IKnowledgeIndexStore, EfKnowledgeIndexStore>();
-        services.AddSingleton<IKnowledgeRetrievalStore, EfKnowledgeRetrievalStore>();
+        services.AddSingleton<EfKnowledgeRetrievalStore>();
+        services.AddSingleton<IKnowledgeRetrievalStore>(provider => provider.GetRequiredService<EfKnowledgeRetrievalStore>());
+        services.AddSingleton<IRoleKnowledgeRetrievalStore>(provider => provider.GetRequiredService<EfKnowledgeRetrievalStore>());
         services.AddSingleton<IInferenceLeaseStore, EfInferenceLeaseStore>();
         services.AddSingleton<IModelCatalog>(new OllamaModelCatalog());
         services.AddSingleton<IInterviewStore, EfInterviewStore>();
@@ -64,7 +66,9 @@ public static class InfrastructureServices
         services.AddSingleton<IDelegatedTriageStore, EfDelegatedTriageStore>();
         services.AddSingleton<IAgentCommunicationStore, EfAgentCommunicationStore>();
         services.AddSingleton<IEngineeringStore, EfEngineeringStore>();
+        services.AddSingleton<IEngineeringKnowledgeStore, EfEngineeringStore>();
         services.AddSingleton<ILeadReviewStore, EfLeadReviewStore>();
+        services.AddSingleton<IReviewKnowledgeStore, EfLeadReviewStore>();
         services.AddSingleton<IRepairProposalStore, EfRepairProposalStore>();
         services.AddSingleton<IRepairCycleStore, EfRepairCycleStore>();
         services.AddSingleton<IRepairRecheckStore, EfRepairRecheckStore>();

@@ -141,7 +141,7 @@ public sealed class ProductOwnerAgent(AgentPipeline pipeline) : IProductOwner
         }
     }
 
-    private static AgentCall Call(ProductOwnerRequest request, AgentPurpose purpose, string policy,
+    internal static AgentCall Call(ProductOwnerRequest request, AgentPurpose purpose, string policy,
         IReadOnlyList<AgentMessage> trailing)
     {
         if (string.IsNullOrWhiteSpace(request.Objective) || request.Objective.Length > 4000 ||

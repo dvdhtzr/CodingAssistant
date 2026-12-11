@@ -8,7 +8,7 @@ namespace CodingAssistant.Application.Knowledge;
 
 /// <summary>Explicitly selected current, published project knowledge. No implicit corpus or provider fallback.</summary>
 public sealed class KnowledgeRetrievalService(IKnowledgeRetrievalStore store, IKnowledgeEmbedding embeddings,
-    IModelCatalog catalog)
+    IModelCatalog catalog, IRoleKnowledgeRetrievalStore? roleStore = null)
 {
     public const int MaximumQueryCharacters = 2_000;
     public const int MaximumSources = 16;
@@ -17,14 +17,37 @@ public sealed class KnowledgeRetrievalService(IKnowledgeRetrievalStore store, IK
         CancellationToken cancellation)
     {
         var sources = await ReadAsync(projectId, request, cancellation);
-        return Preview(projectId, request, sources);
+        return ComputePreview(projectId, request, sources);
     }
 
-    public async Task<KnowledgeSearchResult> SearchAsync(ProjectId projectId, KnowledgeSearchRequest request,
-        CancellationToken cancellation)
+    public Task<KnowledgeSearchResult> SearchAsync(ProjectId projectId, KnowledgeSearchRequest request,
+        CancellationToken cancellation) => SearchCoreAsync(projectId, request, null, null, cancellation);
+
+    public async Task<KnowledgeSearchPreview> PreviewRoleAsync(ProjectId projectId, RoleKnowledgeScope scope,
+        KnowledgeSearchRequest request, CancellationToken cancellation)
     {
-        var sources = await ReadAsync(projectId, request, cancellation);
-        var preview = Preview(projectId, request, sources);
+        scope.Require();
+        await RequireRoleModelAsync(scope, cancellation);
+        var sources = await ReadAsync(projectId, request, cancellation, scope);
+        return ComputePreview(projectId, request, sources, scope);
+    }
+
+    /// <summary>The calling workflow must check its canonical work binding before and after retrieval.
+    /// An exact preview is distinct from ordinary owner search and other role/work identities.</summary>
+    public Task<KnowledgeSearchResult> SearchRoleAsync(ProjectId projectId, RoleKnowledgeScope scope,
+        KnowledgeSearchRequest request, Func<CancellationToken, Task> requireWork, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(requireWork);
+        scope.Require();
+        return SearchCoreAsync(projectId, request, scope, requireWork, cancellation);
+    }
+
+    private async Task<KnowledgeSearchResult> SearchCoreAsync(ProjectId projectId, KnowledgeSearchRequest request,
+        RoleKnowledgeScope? scope, Func<CancellationToken, Task>? requireWork, CancellationToken cancellation)
+    {
+        await RequireWorkAsync(cancellation);
+        var sources = await ReadAsync(projectId, request, cancellation, scope);
+        var preview = ComputePreview(projectId, request, sources, scope);
         if (request.Confirmation != preview.Confirmation)
         {
             throw new DomainException(ErrorCode.ApprovalMismatch);
@@ -35,7 +58,9 @@ public sealed class KnowledgeRetrievalService(IKnowledgeRetrievalStore store, IK
             throw new DomainException(ErrorCode.LocalModelUnavailable);
         }
 
-        var result = await embeddings.EmbedAsync(projectId, HexId.New(), request.Query, preview.QuerySha256,
+        var nonce = HexId.New();
+        var requestId = scope is null ? nonce : RoleQueryRequestId(preview, nonce);
+        var result = await embeddings.EmbedAsync(projectId, requestId, request.Query, preview.QuerySha256,
             preview.Model, preview.ModelDigest, RequireCurrentAsync, cancellation);
         if (result.InputSha256 != preview.QuerySha256 || result.ModelDigest != preview.ModelDigest ||
             !HexId.IsValid(result.LeaseId) || result.VectorSha256 != KnowledgeIndexProtocol.VectorHash(result.Vector))
@@ -44,7 +69,8 @@ public sealed class KnowledgeRetrievalService(IKnowledgeRetrievalStore store, IK
         }
 
         // Re-read the exact approved indexes after inference, rather than ranking stale snapshots.
-        var current = await ReadAsync(projectId, request, cancellation);
+        await RequireWorkAsync(cancellation);
+        var current = await ReadAsync(projectId, request, cancellation, scope);
         RequireSame(current);
         var candidates = current.SelectMany(source =>
         {
@@ -53,7 +79,8 @@ public sealed class KnowledgeRetrievalService(IKnowledgeRetrievalStore store, IK
                 new EmbeddedKnowledgeChunk(chunk, source.ModelDigest, entry.Vector));
         }).ToArray();
         var byId = current.ToDictionary(s => s.SourceId, StringComparer.Ordinal);
-        var matches = KnowledgeRanking.Rank(projectId, preview.ModelDigest, result.Vector, candidates, request.Limit);
+        var matches = KnowledgeRanking.Rank(projectId, preview.ModelDigest, result.Vector, candidates, request.Limit,
+            scope?.CharacterBudget ?? KnowledgeRanking.MaximumContextCharacters);
         var citations = matches.Select(match =>
         {
             var source = byId[match.Chunk.SourceId];
@@ -62,11 +89,14 @@ public sealed class KnowledgeRetrievalService(IKnowledgeRetrievalStore store, IK
                 match.Chunk.Text, match.Similarity);
         }).ToArray();
         cancellation.ThrowIfCancellationRequested();
-        return new(preview.QuerySha256, preview.Model, preview.ModelDigest, result.LeaseId, citations);
+        return new(preview.QuerySha256, preview.Model, preview.ModelDigest, result.LeaseId, citations)
+        {
+            RoleQueryNonce = scope is null ? null : nonce,
+        };
 
         void RequireSame(IReadOnlyList<KnowledgeSourceVersion> selected)
         {
-            if (Preview(projectId, request, selected) != preview)
+            if (ComputePreview(projectId, request, selected, scope) != preview)
             {
                 throw new DomainException(ErrorCode.SourceChanged);
             }
@@ -74,17 +104,35 @@ public sealed class KnowledgeRetrievalService(IKnowledgeRetrievalStore store, IK
 
         async Task RequireCurrentAsync(CancellationToken token)
         {
-            RequireSame(await ReadAsync(projectId, request, token));
+            await RequireWorkAsync(token);
+            RequireSame(await ReadAsync(projectId, request, token, scope));
+        }
+
+        async Task RequireWorkAsync(CancellationToken token)
+        {
+            if (scope is not null)
+            {
+                await RequireRoleModelAsync(scope, token);
+                await requireWork!(token);
+            }
+        }
+    }
+
+    private async Task RequireRoleModelAsync(RoleKnowledgeScope scope, CancellationToken cancellation)
+    {
+        if (await catalog.DigestAsync(scope.Model, cancellation) != scope.ModelDigest)
+        {
+            throw new DomainException(ErrorCode.LocalModelUnavailable);
         }
     }
 
     private async Task<IReadOnlyList<KnowledgeSourceVersion>> ReadAsync(ProjectId projectId,
-        KnowledgeSearchRequest request, CancellationToken cancellation)
+        KnowledgeSearchRequest request, CancellationToken cancellation, RoleKnowledgeScope? scope = null)
     {
         _ = ProjectId.Parse(projectId.Value);
         if (string.IsNullOrWhiteSpace(request.Query) || request.Query.Length > MaximumQueryCharacters ||
             request.Sources is null || request.Sources.Count is < 1 or > MaximumSources ||
-            request.Limit is < 1 or > KnowledgeRanking.MaximumResults ||
+            request.Limit < 1 || request.Limit > (scope?.MaximumResults ?? KnowledgeRanking.MaximumResults) ||
             request.Sources.Any(s => s is null || !HexId.IsValid(s.SourceId) || s.Version < 1 ||
                 !Sha256Hex.IsValid(s.ApprovalSha256)) ||
             request.Sources.Select(s => s.SourceId).Distinct(StringComparer.Ordinal).Count() != request.Sources.Count)
@@ -101,11 +149,39 @@ public sealed class KnowledgeRetrievalService(IKnowledgeRetrievalStore store, IK
             throw new DomainException(ErrorCode.InvalidInput);
         }
 
-        return await store.ReadSelectedAsync(projectId, request.Sources, cancellation);
+        if (scope is null)
+        {
+            return await store.ReadSelectedAsync(projectId, request.Sources, cancellation);
+        }
+
+        if (roleStore is null)
+        {
+            throw new DomainException(ErrorCode.InvalidState);
+        }
+
+        return await roleStore.ReadRoleSelectedAsync(projectId, scope, request.Sources, cancellation);
     }
 
-    private static KnowledgeSearchPreview Preview(ProjectId projectId, KnowledgeSearchRequest request,
-        IReadOnlyList<KnowledgeSourceVersion> sources)
+    public static string RoleQueryRequestId(KnowledgeSearchPreview preview, string nonce)
+    {
+        _ = HexId.Require(nonce);
+        if (!preview.Confirmation.StartsWith("SEARCH ROLE KNOWLEDGE ", StringComparison.Ordinal))
+        {
+            throw new DomainException(ErrorCode.ApprovalMismatch);
+        }
+
+        _ = Sha256Hex.Parse(preview.Confirmation["SEARCH ROLE KNOWLEDGE ".Length..]);
+        return CanonicalJson.Hash(new
+        {
+            protocol = "codingassistant-role-knowledge-query-v1",
+            preview.Confirmation,
+            nonce,
+        }).Value[..HexId.Length];
+    }
+
+    /// <summary>Pure identity calculation over selected sources; not an authorization check.</summary>
+    public static KnowledgeSearchPreview ComputePreview(ProjectId projectId, KnowledgeSearchRequest request,
+        IReadOnlyList<KnowledgeSourceVersion> sources, RoleKnowledgeScope? scope = null)
     {
         if (sources.Count != request.Sources.Count || sources.Count == 0)
         {
@@ -134,6 +210,18 @@ public sealed class KnowledgeRetrievalService(IKnowledgeRetrievalStore store, IK
             sources = sources.OrderBy(s => s.SourceId, StringComparer.Ordinal)
                 .Select(s => new { s.SourceId, s.Version, s.ApprovalSha256, s.IndexSha256 }),
         }).Value;
-        return new("SEARCH KNOWLEDGE " + binding, querySha256, model, digest);
+        if (scope is null)
+        {
+            return new("SEARCH KNOWLEDGE " + binding, querySha256, model, digest);
+        }
+
+        var roleBinding = CanonicalJson.Hash(new
+        {
+            protocol = "codingassistant-role-knowledge-search-v1",
+            search = binding,
+            scope,
+            scope.CharacterBudget,
+        }).Value;
+        return new("SEARCH ROLE KNOWLEDGE " + roleBinding, querySha256, model, digest);
     }
 }

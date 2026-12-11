@@ -1,6 +1,8 @@
 using CodingAssistant.Application.Agents;
+using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Engineering;
+using CodingAssistant.Domain.Knowledge;
 using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
 
@@ -31,6 +33,9 @@ public sealed record SoftwareEngineerRequest(
     Func<int, string, Task> OnOutputRejected)
 {
     public AgentWorkBinding? WorkBinding { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public RoleKnowledgeInvocation? Knowledge { get; init; }
 }
 
 /// <summary>An accepted change set and the SHA-256 of the exact response text it came from (for provenance).</summary>
@@ -100,7 +105,11 @@ public interface IEngineeringStore
 /// <summary>Payload of the durable engineering-run job.</summary>
 public sealed record EngineeringRunJob(string ProjectId, string RunId,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    string? BoundedAdmissionSha256 = null);
+    string? BoundedAdmissionSha256 = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    KnowledgeJobGrant? KnowledgeGrant = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? KnowledgePreviousRunId = null);
 
 /// <summary>A host-executed atlas lookup: the receipt to record and the result to return to the model.</summary>
 public sealed record AtlasInspectionReply(AtlasInspection Observation, string ResultJson);

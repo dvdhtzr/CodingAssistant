@@ -176,9 +176,10 @@ public sealed class McpFixtureEndpointTests
         return new(grantId, approvalSha256, invocationId, invocation.GetProperty("confirmation").GetString()!);
     }
 
-    private static async Task<object> ExerciseAsync(TestHost host, string fact, string model, CancellationToken cancellation)
+    internal static async Task<object> ExerciseAsync(TestHost host, string fact, string model, CancellationToken cancellation,
+        CodingAssistant.Domain.Projects.Project? existingProject = null)
     {
-        var project = await host.SeedProjectAsync("AK2 disposable fixture");
+        var project = existingProject ?? await host.SeedProjectAsync("AK2 disposable fixture");
         var foreign = await host.SeedProjectAsync("AK2 denied project");
         using var client = host.CreateAuthenticatedClient();
         client.Timeout = TimeSpan.FromMinutes(20);

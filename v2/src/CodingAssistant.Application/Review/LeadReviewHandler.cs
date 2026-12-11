@@ -2,6 +2,7 @@ using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Collaboration;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
+using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Engineering;
@@ -19,8 +20,14 @@ public sealed class LeadReviewHandler(SourceReviewJobRunner runner, ILeadSourceR
     public async Task<JobOutcome> RunAsync(JobContext job, CancellationToken cancellation)
     {
         var outcome = await runner.RunAsync<LeadReviewCandidate>(job, AgentRole.LeadSoftwareEngineer,
-            async (request, _, token) => new LeadReviewCandidate(request.File.Path, request.File.Sha256,
-                await reviewer.ReviewAsync(request, token)), store.CompleteAsync, cancellation);
+            async (request, _, token) =>
+            {
+                var result = await reviewer.ReviewAsync(request, token);
+                return new LeadReviewCandidate(request.File.Path, request.File.Sha256, result)
+                {
+                    KnowledgeEvidence = request.Knowledge?.RequireEvidence(result.ResponseSha256),
+                };
+            }, store.CompleteAsync, cancellation);
         if (outcome.Error is null && job.Payload<LeadReviewBinding>() is { DelegatedOrigin: null, LineageOrigin: null })
         {
             var project = job.ProjectId ?? throw new DomainException(ErrorCode.InvalidInput);
@@ -57,8 +64,14 @@ public sealed class QaReviewHandler(SourceReviewJobRunner runner, IQaSourceRevie
 
     public Task<JobOutcome> RunAsync(JobContext job, CancellationToken cancellation) =>
         runner.RunAsync<QaReviewCandidate>(job, AgentRole.QaEngineer,
-            async (request, status, token) => new QaReviewCandidate(request.File.Path, request.File.Sha256,
-                await reviewer.ReviewAsync(new QaReviewRequest(request, status), token)), store.CompleteQaAsync, cancellation);
+            async (request, status, token) =>
+            {
+                var result = await reviewer.ReviewAsync(new QaReviewRequest(request, status), token);
+                return new QaReviewCandidate(request.File.Path, request.File.Sha256, result)
+                {
+                    KnowledgeEvidence = request.Knowledge?.RequireEvidence(result.ResponseSha256),
+                };
+            }, store.CompleteQaAsync, cancellation);
 
     public async Task AfterSucceededAsync(JobContext job, CancellationToken cancellation)
     {
@@ -71,7 +84,7 @@ public sealed class QaReviewHandler(SourceReviewJobRunner runner, IQaSourceRevie
 
 /// <summary>Shared exact-source workflow; each role supplies its own assessment and completion contract.</summary>
 public sealed class SourceReviewJobRunner(ILeadReviewStore store, IModelCatalog catalog, IActivityNotifier notifier, TimeProvider clock,
-    RoleModelService roleModels)
+    RoleModelService roleModels, KnowledgeJobPreparation? knowledge = null)
 {
     public async Task<JobOutcome> RunAsync<T>(JobContext job, AgentRole role,
         Func<LeadReviewRequest, EngineeringRunStatus, CancellationToken, Task<T>> assess,
@@ -87,7 +100,19 @@ public sealed class SourceReviewJobRunner(ILeadReviewStore store, IModelCatalog 
             }
 
             var binding = job.Payload<LeadReviewBinding>();
+            // Reject a stripped or substituted auxiliary grant before any model dispatch,
+            // even if the supplied job ID and persisted review binding are otherwise valid.
+            if (binding.Digest(role) != job.BindingSha256)
+            {
+                throw new DomainException(ErrorCode.ApprovalMismatch);
+            }
+
             var delegated = binding.DelegatedOrigin is not null || binding.LineageOrigin is not null;
+            if (binding.KnowledgeGrant is { } grant && (delegated || knowledge is null || grant.Role != role || job.Attempt != 1))
+            {
+                throw new DomainException(ErrorCode.AgentCapabilityDenied);
+            }
+
             var work = await store.RequireWorkAsync(project, job.Id, job.BindingSha256, cancellation, role);
             var results = new List<T>();
             foreach (var file in work.Source.Sources.OrderBy(f => f.Path, StringComparer.Ordinal))
@@ -117,7 +142,31 @@ public sealed class SourceReviewJobRunner(ILeadReviewStore store, IModelCatalog 
                     };
                 }
 
+                if (binding.KnowledgeGrant is { } approved)
+                {
+                    var identity = KnowledgeJobWorkIdentity.ReviewFile(approved, work.Review, work.Source, file);
+                    request = request with
+                    {
+                        Knowledge = await knowledge!.RetrieveAsync(project, approved, identity, request.ReferenceId,
+                            request.SourceSha256, RequireKnowledgeCurrentAsync, cancellation),
+                    };
+
+                    async Task RequireKnowledgeCurrentAsync(CancellationToken token)
+                    {
+                        var current = await store.RequireWorkAsync(project, job.Id, job.BindingSha256, token, role);
+                        await RequireModelAsync(project, role, current.Review, lineage: false, token);
+                        if (KnowledgeJobWorkIdentity.ReviewFile(approved, current.Review, current.Source, file) != identity)
+                        {
+                            throw new DomainException(ErrorCode.SourceChanged);
+                        }
+                    }
+                }
+
                 results.Add(await assess(request, work.Source.Run.Status, cancellation));
+                if (request.Knowledge is { } invocation)
+                {
+                    await invocation.RequireCurrentAsync(cancellation);
+                }
             }
 
             cancellation.ThrowIfCancellationRequested();

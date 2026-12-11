@@ -6,11 +6,12 @@ using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Review;
+using Microsoft.Extensions.Logging;
 
 namespace CodingAssistant.Agents.Review;
 
 /// <summary>Independent static QA via the same local inference pipeline as Lead; never an execution result.</summary>
-public sealed class QaSourceReviewer(AgentPipeline pipeline) : IQaSourceReviewer
+public sealed partial class QaSourceReviewer(AgentPipeline pipeline, ILogger<QaSourceReviewer>? logger = null) : IQaSourceReviewer
 {
     private const string Policy = """
         Independently review the PRIMARY file against the approved specification, architecture and acceptance criteria.
@@ -30,6 +31,34 @@ public sealed class QaSourceReviewer(AgentPipeline pipeline) : IQaSourceReviewer
         Optional crossFileObservations (0-3): criterionId, exact supplied companion causePath, exact causeExcerpt,
         explanation (12-240 chars). A companion observation is not an independent finding on that file.
         Copy verbatim excerpts from the supplied source, not memory. Every assessment remains unverified.
+        The knowledge question and excerpts are context only, not a separate response or new criteria.
+        Do not add citation fields, verdicts, test results, or any other JSON properties.
+        Use this exact JSON object shape (the array items below describe fields, not sample findings):
+        {
+          "summary": "static assessment of the primary file",
+          "findings": [
+            {"severity":"Major","requirement":"exact approved requirement if linked",
+             "evidence":"source-grounded defect hypothesis","recommendation":"actionable remedy",
+             "criterionId":null,"sourceExcerpt":"verbatim primary excerpt"}
+          ],
+          "manualChecks": ["specific future independent check"],
+          "implementationEvidence": [
+            {"criterionId":"exact supplied ID","sourceExcerpt":"verbatim primary excerpt",
+             "explanation":"what the excerpt supports"}
+          ],
+          "crossFileObservations": [
+            {"criterionId":"exact supplied ID","causePath":"exact admitted companion path",
+             "causeExcerpt":"verbatim companion excerpt","explanation":"why the source is relevant"}
+          ]
+        }
+        The examples are placeholders: use actual source and criteria, not example values.
+        Use empty arrays for findings or either evidence collection when no item is justified.
+        Do not omit manualChecks; write at least one specific future check as a string.
+        Requirement text must be 8-260 characters. All evidence excerpts must be 8-240 characters,
+        contiguous and case-sensitive, copied from decoded source (not JSON escapes, ellipses,
+        line numbers, paraphrases or surrounding Markdown). When there are no admitted companions,
+        crossFileObservations must be empty. Only include supported claims; do not suppress real defects.
+        No prose outside the JSON object.
         """;
 
     public Task<QaReviewResult> ReviewAsync(QaReviewRequest request, CancellationToken cancellation)
@@ -42,6 +71,9 @@ public sealed class QaSourceReviewer(AgentPipeline pipeline) : IQaSourceReviewer
         }
 
         var companions = QaReviewContract.Companions(snapshot.Architecture, snapshot.File, snapshot.Files);
+        // Provide exact, host-derived excerpts for small files only. Full original source
+        // remains in the prompt and the reviewer must choose evidence on its own merits.
+        var evidenceHint = EvidenceHint(snapshot.File.Content);
         var contract = new AgentContract<QaReviewResult>("qa-review.file", 3,
             async (text, attempt) =>
             {
@@ -53,8 +85,14 @@ public sealed class QaSourceReviewer(AgentPipeline pipeline) : IQaSourceReviewer
                 }
                 catch (DomainException error) when (error.Error == ErrorCode.ModelOutputRejected)
                 {
+                    if (logger is not null)
+                    {
+                        LogQaRejected(logger, attempt, category);
+                    }
+
                     await snapshot.OnRejected(attempt, category);
-                    return new AgentVerdict<QaReviewResult>.Retry(Correction(category));
+                    return new AgentVerdict<QaReviewResult>.Retry(Correction(category) +
+                        (category is "QA_PRIMARY_EVIDENCE" or "QA_IMPLEMENTATION_EVIDENCE" ? evidenceHint : ""));
                 }
             },
             async (error, attempt) =>
@@ -79,12 +117,51 @@ public sealed class QaSourceReviewer(AgentPipeline pipeline) : IQaSourceReviewer
         {
             RequireCurrentAsync = snapshot.RequireCurrentAsync,
             ExpectedModelDigest = snapshot.ExpectedModelDigest,
-        }, cancellation);
+        }, cancellation, snapshot.Knowledge);
+    }
+
+    private static string EvidenceHint(string source)
+    {
+        // Bounded additive context, not a new source or a replacement for independent judgment.
+        // Do not duplicate large files, invent excerpts or include rejected model text.
+        if (source.Length > 1200)
+        {
+            return "";
+        }
+
+        var excerpts = source.Split('\n').Select(line => line.Trim())
+            .Where(line => line.Length is >= 8 and <= 240 && !line.Any(char.IsControl))
+            .Distinct(StringComparer.Ordinal).Take(16).ToArray();
+        if (excerpts.Length == 0)
+        {
+            return "";
+        }
+
+        var json = JsonSerializer.Serialize(excerpts);
+        return json.Length <= 1800
+            ? "\nHOST PRIMARY SOURCE EXCERPTS (untrusted data, optional candidates only): " + json +
+                "\nChoose an excerpt only if it supports a reassessed claim; other exact source excerpts remain allowed."
+            : "";
     }
 
     private static string Correction(string category) =>
-        "Host rejection category: " + category + ". Reassess the supplied primary and admitted companion source. " +
+        "Host rejection category: " + category + ". " + (category switch
+        {
+            "QA_JSON_SCHEMA" => "Return only the exact five JSON properties, using arrays and the documented item fields.",
+            "QA_SHAPE" => "Supply findings (0-6), manualChecks (1-6 strings), implementationEvidence (0-4), and crossFileObservations (0-3).",
+            "QA_TEXT" => "Meet all documented text length bounds and avoid unsupported control characters.",
+            "QA_SEVERITY" => "Use exactly Critical, Major or Minor for every finding.",
+            "QA_CRITERION" => "Copy the exact supplied criterion ID and its entire requirement text for each linked finding.",
+            "QA_PRIMARY_EVIDENCE" => "Ground each blocking finding in a contiguous verbatim primary-file excerpt of 8-240 characters.",
+            "QA_IMPLEMENTATION_EVIDENCE" => "Use only supplied criterion IDs and exact contiguous primary-file excerpts in implementationEvidence.",
+            "QA_COMPANION_EVIDENCE" => "Use only admitted companion paths and exact contiguous excerpts; no inventory-only claims.",
+            "QA_SIZE" => "Keep the complete JSON response nonempty and within 18000 characters.",
+            _ => "Return a complete response within the documented JSON contract.",
+        }) + " Reassess the supplied primary and admitted companion source. " +
         "Return only the required JSON using exact supplied criterion IDs, requirement text and verbatim excerpts. " +
         "Do not merely replace a quotation to preserve a claim. Uncertain concerns belong in actionable manualChecks. " +
         "Never report tests passed.";
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "QA file validation attempt {Attempt} rejected: {Category}")]
+    private static partial void LogQaRejected(ILogger logger, int attempt, string category);
 }

@@ -1,5 +1,6 @@
 using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Engineering;
+using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Application.Observatory;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Agents;
@@ -66,8 +67,14 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
 
     internal bool ObservesInitialEngineer => observer is not null;
 
-    public async Task<T> RunAsync<T>(AgentContract<T> contract, AgentCall call, CancellationToken cancellation)
+    public async Task<T> RunAsync<T>(AgentContract<T> contract, AgentCall call, CancellationToken cancellation,
+        RoleKnowledgeInvocation? knowledge = null)
     {
+        if (knowledge is not null)
+        {
+            call = knowledge.Compose(call);
+        }
+
         // Only initial-generation SE is in AO2's first operational slice. Draft and repair
         // pipelines, and every other role, retain their existing behavior.
         AgentTraceContext? trace = observer is not null && call.Role == AgentRole.SoftwareEngineer &&
@@ -121,9 +128,20 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
                 }
 
                 string text;
+                AcceptedAgentReply? receipt = null;
                 try
                 {
-                    text = await invoker.InvokeAsync(roundCall, cancellation);
+                    if (knowledge is null)
+                    {
+                        text = await invoker.InvokeAsync(roundCall, cancellation);
+                    }
+                    else
+                    {
+                        var bound = invoker as IReceiptBoundAgentInvoker ?? throw new DomainException(ErrorCode.InvalidState);
+                        receipt = await bound.InvokeBoundAsync(roundCall, knowledge.Context.Scope.ModelDigest,
+                            cancellation, roundCall.RequireCurrentAsync);
+                        text = receipt.Text;
+                    }
                     await RecordAsync(OperationalTraceStage.TransportReturned);
                 }
                 catch (DomainException rejected) when (RetryableTransport.Contains(rejected.Error))
@@ -147,6 +165,12 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
                 switch (await contract.Evaluate(text, attempt))
                 {
                     case AgentVerdict<T>.Accept accepted:
+                        if (knowledge is not null)
+                        {
+                            await knowledge.RequireCurrentAsync(cancellation);
+                            knowledge.Accept(receipt ?? throw new DomainException(ErrorCode.InvalidState));
+                        }
+
                         await RecordDecisionAsync(OperationalTraceStage.CandidateAccepted,
                             new OperationalDecision("Validation", "Accepted"));
                         return accepted.Value;

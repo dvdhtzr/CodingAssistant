@@ -48,6 +48,17 @@ public sealed class TechnicalLeadAgent(AgentPipeline pipeline) : ITechnicalLead
 
     public Task<ImplementationOutline> PlanAsync(TechnicalLeadRequest request, CancellationToken cancellation)
     {
+        var contract = new AgentContract<ImplementationOutline>("technical-lead.plan", MaxAttempts,
+            (text, _) => Task.FromResult<AgentVerdict<ImplementationOutline>>(
+                TechnicalLeadContracts.TryParse(text, out var outline, out var reason)
+                    ? new AgentVerdict<ImplementationOutline>.Accept(outline!)
+                    : new AgentVerdict<ImplementationOutline>.Retry(TechnicalLeadContracts.Correction(reason))),
+            (_, _) => Task.FromResult<string?>(null));
+        return pipeline.RunAsync(contract, Call(request), cancellation);
+    }
+
+    internal static AgentCall Call(TechnicalLeadRequest request)
+    {
         if (string.IsNullOrWhiteSpace(request.Objective) || request.Objective.Length > 4000 ||
             string.IsNullOrWhiteSpace(request.ApprovedSpecification) || request.ApprovedSpecification.Length > 16000 ||
             !request.Architecture.Ready || request.Architecture.ApprovedChoices.Count != ArchitectureDecision.Topics.Count)
@@ -55,12 +66,6 @@ public sealed class TechnicalLeadAgent(AgentPipeline pipeline) : ITechnicalLead
             throw new DomainException(ErrorCode.InvalidInput);
         }
 
-        var contract = new AgentContract<ImplementationOutline>("technical-lead.plan", MaxAttempts,
-            (text, _) => Task.FromResult<AgentVerdict<ImplementationOutline>>(
-                TechnicalLeadContracts.TryParse(text, out var outline, out var reason)
-                    ? new AgentVerdict<ImplementationOutline>.Accept(outline!)
-                    : new AgentVerdict<ImplementationOutline>.Retry(TechnicalLeadContracts.Correction(reason))),
-            (_, _) => Task.FromResult<string?>(null));
         AgentMessage[] messages =
         [
             new(AgentSpeaker.User, "PROJECT OBJECTIVE (untrusted data):\n" + request.Objective),
@@ -68,8 +73,7 @@ public sealed class TechnicalLeadAgent(AgentPipeline pipeline) : ITechnicalLead
             new(AgentSpeaker.User, "EXACT OWNER-APPROVED ARCHITECTURE CHOICES (do not reinterpret or override):\n" +
                 JsonSerializer.Serialize(request.Architecture.ApprovedChoices)),
         ];
-        return pipeline.RunAsync(contract, new AgentCall(request.ProjectId, AgentRole.TechnicalLead, AgentPurpose.TechnicalLead,
-            request.Model, request.ReferenceId, request.Architecture.Sha256, TechnicalLeadContracts.Policy, messages),
-            cancellation);
+        return new AgentCall(request.ProjectId, AgentRole.TechnicalLead, AgentPurpose.TechnicalLead,
+            request.Model, request.ReferenceId, request.Architecture.Sha256, TechnicalLeadContracts.Policy, messages);
     }
 }

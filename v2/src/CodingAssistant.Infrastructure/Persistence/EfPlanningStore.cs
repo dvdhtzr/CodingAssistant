@@ -17,7 +17,7 @@ namespace CodingAssistant.Infrastructure.Persistence;
 /// comes from the Discovery module's own query (<see cref="EfInterviewStore.LoadAsync(AppDbContext, ProjectId, CancellationToken)"/>)
 /// on the same context and transaction, so checks and writes see one consistent state.
 /// </summary>
-internal sealed class EfPlanningStore(IDbContextFactory<AppDbContext> contexts) : IPlanningStore
+internal sealed class EfPlanningStore(IDbContextFactory<AppDbContext> contexts, TimeProvider clock) : IPlanningStore
 {
     public async Task<PlanningState> LoadAsync(ProjectId projectId, CancellationToken cancellation)
     {
@@ -28,13 +28,18 @@ internal sealed class EfPlanningStore(IDbContextFactory<AppDbContext> contexts) 
 
     public Task<T> UpdateAsync<T>(ProjectId projectId, ErrorCode conflict,
         Func<PlanningState, (T Result, IReadOnlyList<ActivityEvent> Activity)> change, CancellationToken cancellation) =>
-        UpdateCoreAsync(projectId, conflict, null, change, cancellation);
+        UpdateCoreAsync(projectId, conflict, null, null, change, cancellation);
 
     public Task<T> UpdateWithKnowledgeAsync<T>(ProjectId projectId, KnowledgeProposalEvidence evidence,
         Func<PlanningState, (T Result, IReadOnlyList<ActivityEvent> Activity)> change, CancellationToken cancellation) =>
-        UpdateCoreAsync(projectId, ErrorCode.StaleDecision, evidence, change, cancellation);
+        UpdateCoreAsync(projectId, ErrorCode.StaleDecision, evidence, null, change, cancellation);
+
+    public Task<T> UpdateWithRoleKnowledgeAsync<T>(ProjectId projectId, RoleKnowledgeEvidence evidence,
+        Func<PlanningState, (T Result, IReadOnlyList<ActivityEvent> Activity)> change, CancellationToken cancellation) =>
+        UpdateCoreAsync(projectId, ErrorCode.StaleImplementationPlan, null, evidence, change, cancellation);
 
     private async Task<T> UpdateCoreAsync<T>(ProjectId projectId, ErrorCode conflict, KnowledgeProposalEvidence? evidence,
+        RoleKnowledgeEvidence? roleEvidence,
         Func<PlanningState, (T Result, IReadOnlyList<ActivityEvent> Activity)> change, CancellationToken cancellation)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellation);
@@ -42,6 +47,16 @@ internal sealed class EfPlanningStore(IDbContextFactory<AppDbContext> contexts) 
         if (evidence is not null)
         {
             await RequireKnowledgeAsync(context, projectId, evidence, cancellation);
+        }
+
+        if (roleEvidence is not null)
+        {
+            if (roleEvidence.Context.ProjectId != projectId || roleEvidence.Context.Scope.Role != AgentRole.TechnicalLead)
+            {
+                throw new DomainException(ErrorCode.AgentCapabilityDenied);
+            }
+
+            await EfRoleKnowledgeEvidence.RequireAsync(context, roleEvidence, clock.GetUtcNow(), cancellation);
         }
 
         var state = await LoadAsync(context, projectId, cancellation);
@@ -65,10 +80,10 @@ internal sealed class EfPlanningStore(IDbContextFactory<AppDbContext> contexts) 
         return result;
     }
 
-    private static async Task RequireKnowledgeAsync(AppDbContext context, ProjectId projectId,
+    private async Task RequireKnowledgeAsync(AppDbContext context, ProjectId projectId,
         KnowledgeProposalEvidence evidence, CancellationToken cancellation)
     {
-        var sources = await EfKnowledgeRetrievalStore.ReadSelectedAsync(context, projectId, evidence.Selection, cancellation);
+        var sources = await EfKnowledgeRetrievalStore.ReadSelectedAsync(context, projectId, evidence.Selection, cancellation, clock.GetUtcNow());
         if (evidence.Search.Citations.Count is < 1 or > KnowledgeRanking.MaximumResults ||
             sources.Any(s => s.Model != evidence.Search.Model || s.ModelDigest != evidence.Search.ModelDigest))
         {

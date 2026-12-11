@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CodingAssistant.Infrastructure.Persistence;
 
-internal sealed class EfKnowledgeRetrievalStore(IDbContextFactory<AppDbContext> contexts) : IKnowledgeRetrievalStore
+internal sealed class EfKnowledgeRetrievalStore(IDbContextFactory<AppDbContext> contexts, TimeProvider clock) : IKnowledgeRetrievalStore, IRoleKnowledgeRetrievalStore
 {
     public async Task<IReadOnlyList<KnowledgeSourceVersion>> ReadSelectedAsync(ProjectId projectId,
         IReadOnlyList<KnowledgeSourceSelection> selection, CancellationToken cancellation)
@@ -20,7 +20,18 @@ internal sealed class EfKnowledgeRetrievalStore(IDbContextFactory<AppDbContext> 
 
         await using var context = await contexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
-        var sources = await ReadSelectedAsync(context, projectId, selection, cancellation);
+        var sources = await ReadSelectedAsync(context, projectId, selection, cancellation, clock.GetUtcNow());
+        await transaction.CommitAsync(cancellation);
+        return sources;
+    }
+
+    public async Task<IReadOnlyList<KnowledgeSourceVersion>> ReadRoleSelectedAsync(ProjectId projectId,
+        RoleKnowledgeScope scope, IReadOnlyList<KnowledgeSourceSelection> selection, CancellationToken cancellation)
+    {
+        scope.Require();
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+        var sources = await ReadSelectedAsync(context, projectId, selection, cancellation, clock.GetUtcNow(), scope.Purpose);
         await transaction.CommitAsync(cancellation);
         return sources;
     }
@@ -37,7 +48,8 @@ internal sealed class EfKnowledgeRetrievalStore(IDbContextFactory<AppDbContext> 
     }
 
     internal static async Task<IReadOnlyList<KnowledgeSourceVersion>> ReadSelectedAsync(AppDbContext context,
-        ProjectId projectId, IReadOnlyList<KnowledgeSourceSelection> selection, CancellationToken cancellation)
+        ProjectId projectId, IReadOnlyList<KnowledgeSourceSelection> selection, CancellationToken cancellation,
+        DateTimeOffset now, KnowledgePurpose purpose = KnowledgePurpose.Architecture)
     {
         if (selection.Count is < 1 or > KnowledgeRetrievalService.MaximumSources ||
             selection.Select(s => s.SourceId).Distinct(StringComparer.Ordinal).Count() != selection.Count)
@@ -50,6 +62,12 @@ internal sealed class EfKnowledgeRetrievalStore(IDbContextFactory<AppDbContext> 
         {
             var source = await EfKnowledgeSourceStore.RequireCurrentAsync(context, projectId, selected.SourceId,
                 selected.Version, selected.ApprovalSha256, cancellation);
+            KnowledgeCuration.RequireUse(source.ProvenanceJson, KnowledgeCuration.Role(purpose), purpose, now);
+            if (source.ProvenanceJson is { } json)
+            {
+                await EfKnowledgeSourceStore.RequireEvidenceAsync(context, projectId, KnowledgeCuration.Read(json), cancellation);
+            }
+
             if (source.IndexState != KnowledgeIndexState.Published)
             {
                 throw new DomainException(ErrorCode.InvalidState);

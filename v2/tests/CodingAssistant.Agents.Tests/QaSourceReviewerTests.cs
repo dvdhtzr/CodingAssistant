@@ -1,3 +1,4 @@
+using System.Text.Json;
 using CodingAssistant.Agents.Review;
 using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Review;
@@ -70,6 +71,8 @@ public sealed class QaSourceReviewerTests
         Assert.Equal(AgentPurpose.QaEngineer, call.Purpose);
         Assert.Equal(request.Snapshot.SourceSha256, call.SourceSha256);
         Assert.Contains("const notes = [];", call.Messages[^1].Text);
+        Assert.Contains("\"manualChecks\": [", call.Policy, StringComparison.Ordinal);
+        Assert.Contains("crossFileObservations must be empty", call.Policy, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -100,7 +103,23 @@ public sealed class QaSourceReviewerTests
         await Reviewer(invoker).ReviewAsync(request, Token);
         Assert.Equal(["1:QA_COMPANION_EVIDENCE"], rejections);
         Assert.Contains("QA_COMPANION_EVIDENCE", invoker.Calls[1].Messages[^1].Text);
+        Assert.Contains("only admitted companion paths and exact contiguous excerpts", invoker.Calls[1].Messages[^1].Text);
         Assert.DoesNotContain("FABRICATED_QUOTE", invoker.Calls[1].Messages[^1].Text);
+    }
+
+    [Fact]
+    public async Task Qa_primary_evidence_retry_supplies_only_exact_host_source_candidates()
+    {
+        var (request, rejections) = Request();
+        var invoker = new ScriptedInvoker(Valid.Replace("<h1>Notes</h1>", "FABRICATED_QUOTE", StringComparison.Ordinal), Valid);
+        var result = await Reviewer(invoker).ReviewAsync(request, Token);
+        Assert.Equal(["1:QA_PRIMARY_EVIDENCE"], rejections);
+        var correction = invoker.Calls[1].Messages[^1].Text;
+        Assert.Contains("HOST PRIMARY SOURCE EXCERPTS", correction, StringComparison.Ordinal);
+        Assert.Contains(JsonSerializer.Serialize(new[] { "<h1>Notes</h1>" }), correction, StringComparison.Ordinal);
+        Assert.DoesNotContain("FABRICATED_QUOTE", correction, StringComparison.Ordinal);
+        Assert.Contains("other exact source excerpts remain allowed", correction, StringComparison.Ordinal);
+        Assert.Equal(Sha256Hex.Of(Valid).Value, result.ResponseSha256);
     }
 
     [Fact]
@@ -123,5 +142,6 @@ public sealed class QaSourceReviewerTests
         Assert.Equal(ErrorCode.ModelOutputRejected, error.Error);
         Assert.Equal(3, invoker.Calls.Count);
         Assert.Equal(3, rejections.Count);
+        Assert.All(rejections, rejection => Assert.EndsWith(":QA_SHAPE", rejection, StringComparison.Ordinal));
     }
 }

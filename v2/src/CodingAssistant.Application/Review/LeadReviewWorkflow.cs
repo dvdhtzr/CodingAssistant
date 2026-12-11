@@ -1,6 +1,7 @@
 using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
+using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Engineering;
@@ -23,7 +24,11 @@ public sealed record LeadReviewView(string Id, string ProjectId, string RunId, s
 
 public sealed record LeadReviewWork(LeadReviewRun Review, EngineeringRunState Source, string Objective);
 
-public sealed record LeadReviewCandidate(string Path, string SourceSha256, LeadReviewResult Result);
+public sealed record LeadReviewCandidate(string Path, string SourceSha256, LeadReviewResult Result)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public RoleKnowledgeEvidence? KnowledgeEvidence { get; init; }
+}
 
 public interface ILeadReviewStore
 {

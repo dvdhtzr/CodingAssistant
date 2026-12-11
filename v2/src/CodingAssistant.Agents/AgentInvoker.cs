@@ -5,6 +5,8 @@ using CodingAssistant.Application.Observatory;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Inference;
+using CodingAssistant.Domain.Knowledge;
+using CodingAssistant.Domain.Primitives;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 
@@ -48,6 +50,29 @@ public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients,
                 !Domain.Primitives.Sha256Hex.IsValid(call.SourceSha256) || call.Trace is not null))
         {
             throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+
+        KnowledgeInferenceReceipt? knowledge = null;
+        if (call.KnowledgeContextSha256 is { } context)
+        {
+            var role = call.Purpose switch
+            {
+                AgentPurpose.Interview or AgentPurpose.Specification => AgentRole.ProductOwner,
+                AgentPurpose.Architecture => AgentRole.SolutionArchitect,
+                AgentPurpose.TechnicalLead => AgentRole.TechnicalLead,
+                AgentPurpose.SoftwareEngineer => AgentRole.SoftwareEngineer,
+                AgentPurpose.LeadSoftwareEngineer => AgentRole.LeadSoftwareEngineer,
+                AgentPurpose.QaEngineer => AgentRole.QaEngineer,
+                _ => throw new DomainException(ErrorCode.AgentCapabilityDenied),
+            };
+            if (call.Role != role || requireCurrent is null || !Sha256Hex.IsValid(expectedModelDigest) ||
+                !Sha256Hex.IsValid(call.SourceSha256))
+            {
+                throw new DomainException(ErrorCode.DelegationNotAuthorized);
+            }
+
+            knowledge = new(role, call.ReferenceId, call.SourceSha256!, context, expectedModelDigest!);
+            _ = knowledge.Payload();
         }
 
         AgentCapabilities.Require(call.Role, AgentCapability.SendMessage);
@@ -147,9 +172,18 @@ public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients,
             throw new DomainException(ErrorCode.LocalModelUnavailable);
         }
 
-        await session.CompleteAsync(observe
-            ? new ResponseObservation(before, after, Domain.Primitives.Sha256Hex.Of(reply.Text).Value)
-            : null);
+        var observation = observe
+            ? new ResponseObservation(before, after, Sha256Hex.Of(reply.Text).Value)
+            : null;
+        if (knowledge is not null)
+        {
+            await requireCurrent!(cancellation);
+            await session.CompleteKnowledgeAsync(knowledge, observation!);
+        }
+        else
+        {
+            await session.CompleteAsync(observation);
+        }
         return new(reply.Text, session.Lease.Id, session.Lease.ModelDigest, session.Lease.ResponseSha256);
     }
 }

@@ -15,7 +15,11 @@ public sealed record KnowledgeCitation(string SourceId, int Version, string Titl
     string ApprovalSha256, string IndexSha256, int Offset, string TextSha256, string Text, double Similarity);
 
 public sealed record KnowledgeSearchResult(string QuerySha256, string Model, string ModelDigest, string QueryLeaseId,
-    IReadOnlyList<KnowledgeCitation> Citations);
+    IReadOnlyList<KnowledgeCitation> Citations)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? RoleQueryNonce { get; init; }
+}
 
 public interface IKnowledgeRetrievalStore
 {

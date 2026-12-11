@@ -69,7 +69,7 @@ internal sealed class EfNativeEngineerAuthority(IDbContextFactory<AppDbContext> 
             ?? throw new DomainException(ErrorCode.InvalidState);
         var payload = new JobContext(job.Id, job.Kind, job.ProjectId, job.Attempt, job.PayloadJson, job.BindingSha256)
             .Payload<EngineeringRunJob>();
-        if (payload.ProjectId != scope.ProjectId.Value || payload.RunId != scope.RunId)
+        if (payload.ProjectId != scope.ProjectId.Value || payload.RunId != scope.RunId || payload.KnowledgeGrant is not null)
         {
             throw new DomainException(ErrorCode.InvalidState);
         }

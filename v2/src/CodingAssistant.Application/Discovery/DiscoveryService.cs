@@ -1,6 +1,7 @@
 using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Inference;
+using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Application.Projects;
 using CodingAssistant.Application.Skills;
 using CodingAssistant.Domain;
@@ -26,6 +27,10 @@ public interface IInterviewStore
     /// <summary>Loads the interview, applies <paramref name="change"/>, and saves it with the returned activity.</summary>
     Task<T> UpdateAsync<T>(ProjectId projectId, Func<Interview, (T Result, IReadOnlyList<ActivityEvent> Activity)> change,
         CancellationToken cancellation);
+
+    Task<T> UpdateWithRoleKnowledgeAsync<T>(ProjectId projectId, RoleKnowledgeEvidence evidence,
+        Func<Interview, (T Result, IReadOnlyList<ActivityEvent> Activity)> change, CancellationToken cancellation) =>
+        throw new DomainException(ErrorCode.DelegationNotAuthorized);
 }
 
 /// <summary>

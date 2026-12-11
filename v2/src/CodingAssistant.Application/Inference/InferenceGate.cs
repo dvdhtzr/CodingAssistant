@@ -4,6 +4,7 @@ using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Inference;
+using CodingAssistant.Domain.Knowledge;
 using CodingAssistant.Domain.Primitives;
 using Microsoft.Extensions.Logging;
 
@@ -138,6 +139,24 @@ public sealed class InferenceSession : IAsyncDisposable
         }
 
         if (!await _gate.FinishAsync(Lease, InferenceLeaseState.ResponseAccepted, "OllamaResponseAccepted"))
+        {
+            throw new DomainException(ErrorCode.InferenceLeaseInterrupted);
+        }
+    }
+
+    /// <summary>Atomically bind auxiliary knowledge to the accepted chat receipt without replacing source identity.</summary>
+    public async Task CompleteKnowledgeAsync(KnowledgeInferenceReceipt receipt, ResponseObservation observation)
+    {
+        _cancellation.ThrowIfCancellationRequested();
+        receipt.RequireLease(Lease, observation);
+        var payload = receipt.Payload();
+        if (Interlocked.Exchange(ref _finished, 1) != 0)
+        {
+            throw new DomainException(ErrorCode.InferenceLeaseInterrupted);
+        }
+
+        Lease.Observe(observation);
+        if (!await _gate.FinishAsync(Lease, InferenceLeaseState.ResponseAccepted, "OllamaResponseAccepted", payload))
         {
             throw new DomainException(ErrorCode.InferenceLeaseInterrupted);
         }

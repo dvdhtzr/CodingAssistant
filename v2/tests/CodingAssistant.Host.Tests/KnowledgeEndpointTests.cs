@@ -79,6 +79,9 @@ public sealed class KnowledgeEndpointTests
         Assert.Contains(messages, m => m.Role == ChatRole.User && m.Text!.Contains(Injection, StringComparison.Ordinal));
         Assert.DoesNotContain(messages, m => m.Role == ChatRole.System && m.Text!.Contains(Injection, StringComparison.Ordinal));
         Assert.Contains("untrusted reference data", architect.Policy, StringComparison.Ordinal);
+        Assert.Contains("HTML-only", architect.Policy, StringComparison.Ordinal);
+        Assert.Contains("\"runtimeProfileId\": \"static-web\"", architect.Policy, StringComparison.Ordinal);
+        Assert.Contains("grants no execution authority", architect.Policy, StringComparison.Ordinal);
         Assert.False(architect.ToolsSupplied);
         Assert.False(result.GetProperty("executionEnabled").GetBoolean());
         Assert.DoesNotContain(host.Logs.Entries, line => line.Contains(Injection, StringComparison.Ordinal));

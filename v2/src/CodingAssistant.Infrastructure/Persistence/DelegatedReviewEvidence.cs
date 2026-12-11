@@ -33,6 +33,17 @@ internal static class DelegatedReviewEvidence
             throw new DomainException(ErrorCode.SourceChanged);
         }
 
+        if (binding.KnowledgeGrant is { } grant)
+        {
+            if (job.ProjectId is not { } project || binding.DelegatedOrigin is not null || binding.LineageOrigin is not null)
+            {
+                throw new DomainException(ErrorCode.SourceChanged);
+            }
+
+            grant.RequireBinding(project, role, (binding with { KnowledgeGrant = null }).Digest(role),
+                binding.Model, binding.ModelDigest, grant.Confirmation());
+        }
+
         return binding;
     }
 

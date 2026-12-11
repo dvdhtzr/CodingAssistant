@@ -1,8 +1,10 @@
+using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Application.Planning;
 using CodingAssistant.Application.Projects;
 using CodingAssistant.Domain;
+using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Knowledge;
 using CodingAssistant.Domain.Primitives;
@@ -13,7 +15,7 @@ namespace CodingAssistant.Host.Endpoints;
 public static class KnowledgeEndpoints
 {
     public sealed record SourceRequest(string SourceId, int ExpectedVersion, string? PreviousApprovalSha256,
-        string Title, string Text, string Model, string? ModelDigest, string? Confirmation);
+        string Title, string Text, string Model, string? ModelDigest, string? Confirmation, KnowledgeProvenance? Provenance = null);
     public sealed record SourcePreview(KnowledgeSourcePreview Preview, string ModelDigest);
     public sealed record IndexRequest(string SourceId, int Version, string ApprovalSha256, string RequestId,
         string? Confirmation);
@@ -24,6 +26,37 @@ public static class KnowledgeEndpoints
         var group = api.MapGroup("/projects/{projectId}/knowledge");
         group.MapGet("/sources", async (string projectId, IKnowledgeSourceStore sources, CancellationToken cancellation) =>
             Results.Ok(await sources.ListAsync(ProjectId.Parse(projectId), cancellation)));
+
+        group.MapGet("/curation/evidence", async (string projectId, long sequence, ProjectService projects,
+            IActivityReader activity, CancellationToken cancellation) =>
+        {
+            var id = ProjectId.Parse(projectId);
+            _ = await projects.GetAsync(id, cancellation);
+            if (sequence <= 0)
+            {
+                throw new DomainException(ErrorCode.InvalidInput);
+            }
+
+            var rows = await activity.ReadAfterAsync(id, sequence - 1, 1, null, cancellation);
+            var row = rows.SingleOrDefault();
+            if (row is null || row.Sequence != sequence || row.ProjectId != id ||
+                row.Origin != ActivityOrigin.HostObservation || !Sha256Hex.IsValid(row.SourceSha256))
+            {
+                throw new DomainException(ErrorCode.NotFound);
+            }
+
+            return Results.Ok(new
+            {
+                row.Sequence,
+                eventSha256 = KnowledgeCuration.EvidenceDigest(row),
+                row.Kind,
+                actor = row.Actor.ToString(),
+                row.SourceSha256,
+                row.ReferenceType,
+                row.ReferenceId,
+                row.CreatedUtc
+            });
+        });
 
         group.MapPost("/sources/preview", async (string projectId, SourceRequest request, ProjectService projects,
             IModelCatalog models, CancellationToken cancellation) =>
@@ -118,12 +151,33 @@ public static class KnowledgeEndpoints
             return Results.Ok(rows.Select(ActivityEndpoints.ActivityEventView.From));
         });
 
+        group.MapPost("/requirements/preview", async (string projectId, KnowledgeRequirementsRequest request,
+            KnowledgePlanningService service, CancellationToken cancellation) =>
+            Results.Ok(await service.PreviewRequirementsAsync(ProjectId.Parse(projectId), request, cancellation)));
+
+        group.MapPost("/requirements/draft", async (string projectId, KnowledgeRequirementsRequest request,
+            KnowledgePlanningService service, CancellationToken cancellation) =>
+            Results.Ok(DiscoveryEndpoints.InterviewView.From(await service.DraftAsync(ProjectId.Parse(projectId), request, cancellation))));
+
+        group.MapPost("/plan/preview", async (string projectId, KnowledgePlanRequest request,
+            KnowledgePlanningService service, CancellationToken cancellation) =>
+            Results.Ok(await service.PreviewPlanAsync(ProjectId.Parse(projectId), request, cancellation)));
+
+        group.MapPost("/plan/generate", async (string projectId, KnowledgePlanRequest request,
+            KnowledgePlanningService service, PlanningService planning, CancellationToken cancellation) =>
+        {
+            var id = ProjectId.Parse(projectId);
+            var plan = await service.PlanAsync(id, request, cancellation);
+            return Results.Ok(PlanningEndpoints.PlanView.From(await planning.ReadAsync(id, cancellation), plan));
+        });
+
+        group.MapKnowledgeJobEndpoints();
         return api;
     }
 
     private static KnowledgeSourceDraft Draft(ProjectId projectId, SourceRequest request, string digest) =>
         new(projectId, request.SourceId, request.ExpectedVersion, request.PreviousApprovalSha256,
-            request.Title, request.Text, request.Model, digest);
+            request.Title, request.Text, request.Model, digest, request.Provenance);
 
     private static async Task<string> RequireInstalledAsync(IModelCatalog models, string model, CancellationToken cancellation)
     {

@@ -94,7 +94,7 @@ public sealed class OllamaChatClientTests
     }
 
     [Fact]
-    public async Task Behavioral_review_uses_exact_verdict_schema_without_changing_generic_QA()
+    public async Task Behavioral_review_and_file_QA_use_distinct_exact_schemas()
     {
         const string answer = """{"verdict":"Addressed","rationale":"The assertion covers the exact criterion."}""";
         var (client, handler) = Client(AgentPurpose.BehavioralContractReview, content: answer);
@@ -118,9 +118,22 @@ public sealed class OllamaChatClientTests
 
         var (qa, qaHandler) = Client(AgentPurpose.QaEngineer);
         await qa.GetResponseAsync([new ChatMessage(ChatRole.User, "source")], new ChatOptions { Instructions = "QA" }, Token);
-        using var generic = JsonDocument.Parse(qaHandler.Body!);
-        Assert.Equal("json", generic.RootElement.GetProperty("format").GetString());
-        Assert.Equal(2200, generic.RootElement.GetProperty("options").GetProperty("num_predict").GetInt32());
+        using var qaBody = JsonDocument.Parse(qaHandler.Body!);
+        var qaSchema = qaBody.RootElement.GetProperty("format");
+        Assert.Equal("object", qaSchema.GetProperty("type").GetString());
+        Assert.False(qaSchema.GetProperty("additionalProperties").GetBoolean());
+        Assert.Equal(new[] { "summary", "findings", "manualChecks", "implementationEvidence", "crossFileObservations" },
+            qaSchema.GetProperty("required").EnumerateArray().Select(v => v.GetString()));
+        var qaProperties = qaSchema.GetProperty("properties");
+        Assert.Equal(1, qaProperties.GetProperty("manualChecks").GetProperty("minItems").GetInt32());
+        Assert.Equal(6, qaProperties.GetProperty("findings").GetProperty("maxItems").GetInt32());
+        Assert.Equal(4, qaProperties.GetProperty("implementationEvidence").GetProperty("maxItems").GetInt32());
+        Assert.Equal(3, qaProperties.GetProperty("crossFileObservations").GetProperty("maxItems").GetInt32());
+        var finding = qaProperties.GetProperty("findings").GetProperty("items");
+        Assert.False(finding.GetProperty("additionalProperties").GetBoolean());
+        Assert.Equal(new[] { "Critical", "Major", "Minor" },
+            finding.GetProperty("properties").GetProperty("severity").GetProperty("enum").EnumerateArray().Select(v => v.GetString()));
+        Assert.Equal(2200, qaBody.RootElement.GetProperty("options").GetProperty("num_predict").GetInt32());
     }
 
     [Fact]

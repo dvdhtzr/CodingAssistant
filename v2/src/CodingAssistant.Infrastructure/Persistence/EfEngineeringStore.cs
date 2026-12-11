@@ -14,9 +14,11 @@ namespace CodingAssistant.Infrastructure.Persistence;
 /// comes from the Planning module's own query on the same transaction, so every source save is checked against
 /// the approvals in force when it commits.
 /// </summary>
-internal sealed class EfEngineeringStore(IDbContextFactory<AppDbContext> contexts,
+internal sealed partial class EfEngineeringStore(IDbContextFactory<AppDbContext> contexts,
     IContractAwareAdmissionGate? contractAwareGate = null) : IEngineeringStore, IQualifiedEngineerCommit
 {
+    private IDbContextFactory<AppDbContext> KnowledgeContexts => contexts;
+
     public async Task<EngineeringRunState> LoadAsync(ProjectId projectId, string runId, CancellationToken cancellation)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellation);
@@ -41,7 +43,14 @@ internal sealed class EfEngineeringStore(IDbContextFactory<AppDbContext> context
         var latest = await context.EngineeringRuns.Where(r => r.ProjectId == projectId)
             .OrderByDescending(r => r.CreatedUtc).ThenByDescending(r => r.Id).Select(r => r.Id).FirstOrDefaultAsync(cancellation);
         var state = await admit(new EngineeringAdmission(await EfPlanningStore.LoadAsync(context, projectId, cancellation), latest,
-            runId => LoadAsync(context, projectId, runId, cancellation)));
+            async runId =>
+            {
+                var previous = await LoadAsync(context, projectId, runId, cancellation);
+                // A knowledge-authorized attempt cannot be continued under the ordinary
+                // plan-only binding. Preserve its committed prefix as historical evidence.
+                await EfKnowledgeJobAdmission.RequireOrdinaryResumeAsync(context, previous.Run, cancellation);
+                return previous;
+            }));
         // Preparation markers alone are never authority. Both markers and a separately
         // installed owner-local gate are required for this narrowly scoped admission.
         var contractAwareSpecification = state.Planning.Specification?.Content.StartsWith(
