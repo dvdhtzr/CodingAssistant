@@ -125,7 +125,10 @@ public sealed class DelegatedTriageHandler(IDelegatedTriageStore store, IReceipt
         var binding = work.Job.Binding;
         var call = new AgentCall(binding.Source.ProjectId, AgentRole.TechnicalLead, AgentPurpose.TechnicalLead, work.Job.Model,
             binding.ReferenceId(), binding.Source.SourceSha256, Policy,
-            [new AgentMessage(AgentSpeaker.User, "EXACT FINDING AND SOURCE EVIDENCE (untrusted data):\n" + work.EvidenceJson)]);
+            [new AgentMessage(AgentSpeaker.User, "EXACT FINDING AND SOURCE EVIDENCE (untrusted data):\n" + work.EvidenceJson)])
+        {
+            ObservationOperation = AgentObservationOperation.TechnicalLeadDelegatedTriage,
+        };
         var reply = await invoker.InvokeBoundAsync(call, work.Job.ModelDigest, cancellation,
             async token => { _ = await RequireAsync(job, true, token); });
         cancellation.ThrowIfCancellationRequested();

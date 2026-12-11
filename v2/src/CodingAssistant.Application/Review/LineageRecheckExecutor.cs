@@ -119,7 +119,10 @@ public sealed class LineageRecheckExecutor(IRepairRecheckStore store, IReceiptBo
 
             var call = new AgentCall(project, role,
                 role == AgentRole.QaEngineer ? AgentPurpose.QaEngineer : AgentPurpose.LeadSoftwareEngineer,
-                model, reference, source, Policy, [new AgentMessage(AgentSpeaker.User, evidence)]);
+                model, reference, source, Policy, [new AgentMessage(AgentSpeaker.User, evidence)])
+            {
+                ObservationOperation = AgentObservationOperation.LineageRecheck,
+            };
             var reply = await invoker.InvokeBoundAsync(call, digest!, cancellation, async token =>
             {
                 var current = await store.RequireWorkAsync(project, job.Id, job.BindingSha256, token);

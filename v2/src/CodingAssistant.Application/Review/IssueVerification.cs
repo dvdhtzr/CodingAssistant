@@ -124,7 +124,10 @@ public sealed class IssueVerificationHandler(IIssueVerificationStore store, IRec
             var call = new AgentCall(project, binding.Role,
                 binding.Role == AgentRole.QaEngineer ? AgentPurpose.QaEngineer : AgentPurpose.LeadSoftwareEngineer,
                 binding.Model, Reference(job.Id, job.BindingSha256!), binding.Request.CandidateSourceSha256,
-                LineageRecheckExecutor.Policy, [new AgentMessage(AgentSpeaker.User, evidence)]);
+                LineageRecheckExecutor.Policy, [new AgentMessage(AgentSpeaker.User, evidence)])
+            {
+                ObservationOperation = AgentObservationOperation.IssueVerification,
+            };
             reply = await invoker.InvokeBoundAsync(call, binding.ModelDigest, cancellation, RequireCurrent);
         }
 
