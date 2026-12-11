@@ -1,5 +1,6 @@
 using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Atlas;
+using CodingAssistant.Application.Capabilities;
 using CodingAssistant.Application.Collaboration;
 using CodingAssistant.Application.Delegation;
 using CodingAssistant.Application.Discovery;
@@ -41,6 +42,7 @@ public static class InfrastructureServices
         services.AddSingleton<IObservatoryHistoryReader>(provider => provider.GetRequiredService<EfActivityStore>());
         services.AddSingleton<IActivityWriter>(provider => provider.GetRequiredService<EfActivityStore>());
         services.AddSingleton<IRoleModelStore, EfRoleModelStore>();
+        services.AddSingleton<IMcpFixtureGrantStore, EfMcpFixtureGrantStore>();
         services.AddSingleton<IKnowledgeSourceStore, EfKnowledgeSourceStore>();
         services.AddSingleton<IKnowledgeIndexStore, EfKnowledgeIndexStore>();
         services.AddSingleton<IKnowledgeRetrievalStore, EfKnowledgeRetrievalStore>();

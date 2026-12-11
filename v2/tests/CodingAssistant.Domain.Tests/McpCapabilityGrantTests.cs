@@ -39,7 +39,8 @@ public sealed class McpCapabilityGrantTests
         grant.Complete(invocation, result, HexId.New(), Sha256Hex.Of("answer").Value, Now);
         Assert.Equal(McpGrantState.Completed, grant.State);
         Assert.NotNull(grant.ContinuationLeaseId);
-        Assert.Throws<DomainException>(() => grant.Begin(Invocation(grant), Invocation(grant).Confirmation()));
+        var successor = Invocation(grant);
+        Assert.Throws<DomainException>(() => grant.Begin(successor, successor.Confirmation()));
     }
 
     [Fact]
