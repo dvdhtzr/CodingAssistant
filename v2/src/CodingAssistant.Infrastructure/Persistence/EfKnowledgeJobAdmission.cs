@@ -2,6 +2,7 @@ using System.Text;
 using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
+using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Knowledge;
 using CodingAssistant.Domain.Primitives;
@@ -15,6 +16,29 @@ internal static class EfKnowledgeJobAdmission
 {
     internal const string Kind = "RoleKnowledgeJobAdmitted";
     private const string ReferenceType = "RoleKnowledgeJob";
+
+    internal static async Task RequireOrdinaryResumeAsync(AppDbContext context, EngineeringRun run,
+        CancellationToken cancellation)
+    {
+        // The marker survives cancellation, interruption, revocation and a lost response.
+        // Its run ID is a validated host-generated hex ID in canonical JSON.
+        var marker = "\"runId\":\"" + run.Id + "\"";
+        if (await context.ActivityEvents.AnyAsync(e => e.ProjectId == run.ProjectId &&
+            e.Kind == Kind && e.ReferenceType == ReferenceType && e.PayloadJson.Contains(marker), cancellation))
+        {
+            throw new DomainException(ErrorCode.ResumeNotAvailable);
+        }
+
+        if (run.JobId is { } jobId)
+        {
+            var job = await context.Jobs.AsNoTracking().SingleOrDefaultAsync(j => j.Id == jobId &&
+                j.ProjectId == run.ProjectId, cancellation);
+            if (job is null || job.BindingSha256 != run.PlanSha256)
+            {
+                throw new DomainException(ErrorCode.ResumeNotAvailable);
+            }
+        }
+    }
 
     internal static async Task AddAsync(AppDbContext context, Job job, string runId, KnowledgeJobGrant grant,
         string? confirmation, DateTimeOffset now, CancellationToken cancellation)

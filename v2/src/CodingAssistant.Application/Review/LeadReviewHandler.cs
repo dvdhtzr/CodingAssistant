@@ -100,11 +100,19 @@ public sealed class SourceReviewJobRunner(ILeadReviewStore store, IModelCatalog 
             }
 
             var binding = job.Payload<LeadReviewBinding>();
+            // Reject a stripped or substituted auxiliary grant before any model dispatch,
+            // even if the supplied job ID and persisted review binding are otherwise valid.
+            if (binding.Digest(role) != job.BindingSha256)
+            {
+                throw new DomainException(ErrorCode.ApprovalMismatch);
+            }
+
             var delegated = binding.DelegatedOrigin is not null || binding.LineageOrigin is not null;
             if (binding.KnowledgeGrant is { } grant && (delegated || knowledge is null || grant.Role != role || job.Attempt != 1))
             {
                 throw new DomainException(ErrorCode.AgentCapabilityDenied);
             }
+
             var work = await store.RequireWorkAsync(project, job.Id, job.BindingSha256, cancellation, role);
             var results = new List<T>();
             foreach (var file in work.Source.Sources.OrderBy(f => f.Path, StringComparer.Ordinal))
