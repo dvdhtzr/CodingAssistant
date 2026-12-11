@@ -53,11 +53,13 @@ public sealed class ObservatoryProductionIntegrationTests
 
         var token = TestContext.Current.CancellationToken;
         Func<int, CancellationToken, Task>? probeAdmission = null;
+        var captureTimings = new ProtectedCaptureTestDiagnostics();
         using var host = new TestHost
         {
             ObservatoryEnabled = true,
             ProtectedCaptureEnabled = true,
             QualificationNormalLogging = true,
+            QualificationServices = captureTimings.Install,
             QualificationChatFactory = (setup, logs) =>
                 new ObservatoryOverheadAcceptanceTests.FixtureChat(setup, logs,
                     (round, cancellation) => probeAdmission?.Invoke(round, cancellation) ?? Task.CompletedTask,
@@ -189,7 +191,10 @@ public sealed class ObservatoryProductionIntegrationTests
         Assert.Equal(23, await db.ActivityEvents.CountAsync(row => row.ProjectId == project &&
             row.Kind == "ObservatoryInvocationObserved", token));
         var captures = await db.ObservatoryCaptures.AsNoTracking().ToListAsync(token);
-        Assert.Equal(expected, captures.Count);
+        Assert.True(captures.Count == expected,
+            $"Expected {expected} protected captures, actual {captures.Count}. " +
+            captureTimings.Describe(captures.Select(row =>
+                $"{row.InvocationId}/{row.Round}/{row.Classification}/{row.ConsultationOrdinal}")));
         Assert.Equal(expected, await db.ObservatoryCaptureMetadata.CountAsync(token));
         Assert.All(captures, row => Assert.Equal(project, row.ProjectId));
         var otherStatus = await control.GetFromJsonAsync<JsonElement>($"/api/projects/{other.Value}/observatory/recording", token);
