@@ -40,7 +40,7 @@ test('knowledge workspace requires exact confirmations, renders citations as tex
       assert.equal(req.headers().authorization, 'Bearer ' + 'a'.repeat(64));
       if (p === '/api/projects') return json([{ id: project, title: 'Project A' }, { id: other, title: 'Project B' }]);
       if (p === '/api/models') return json({ models: [model] });
-      if (p.endsWith('/interview')) return json({ specification: p.startsWith(base) ? { version: 1, sha256: hash, status: 'Approved' } : null });
+      if (p.endsWith('/interview')) return json({ lastSequence: 3, model: 'qwen3.5:9b', readyForSpecification: true, specification: p.startsWith(base) ? { version: 1, sha256: hash, status: 'Approved' } : null });
       if (p.endsWith('/architecture-decisions')) return json({ decisions: p.startsWith(base) && decision ? [decision] : [] });
       if (p.endsWith('/knowledge/sources')) return json(p.startsWith(base) && source ? [source] : []);
       if (p === knowledge + '/sources/preview') {
@@ -52,7 +52,8 @@ test('knowledge workspace requires exact confirmations, renders citations as tex
         const body = req.postDataJSON(); assert.equal(body.confirmation, confirmation('APPROVE KNOWLEDGE')); assert.equal(body.modelDigest, digest);
         writes.push('approve');
         source = { sourceId: body.sourceId, title: body.title, version: 1, sourceSha256: hash, approvalSha256: hash, model,
-          modelDigest: digest, authorized: true, indexState: 'None', indexSha256: null };
+          modelDigest: digest, authorized: true, indexState: 'None', indexSha256: null,
+          provenanceJson: JSON.stringify({ purposes: [0, 1, 2, 3, 4, 5], reviewedOn: '2000-01-01', reviewBy: '2099-01-01' }) };
         return json(source);
       }
       if (p === knowledge + '/index/preview') return json({ confirmation: confirmation('INDEX KNOWLEDGE') });
@@ -79,6 +80,34 @@ test('knowledge workspace requires exact confirmations, renders citations as tex
       }
       if (p === knowledge + '/architecture/usage/' + proposal) return json([{ kind: 'KnowledgeArchitectureCitation', referenceId: proposal,
         sourceSha256: hash, model: 'qwen3.5:9b', payload: { citationId: 'K1', sourceId: source.sourceId, offset: 0 } }]);
+      if (p === base + '/implementation-plan') return json({ plan: { revision: 1, planSha256: hash, status: 'Approved', current: true } });
+      if (p === base + '/architecture-readiness') return json({ readyForSourceGeneration: true, architectureSha256: hash });
+      if (p === base + '/engineering-runs/latest') return json({ snapshot: { run: { id: project } } });
+      if (p === base + '/engineering-runs/' + project + '/atlas/evidence') return json({ currentSource: true, sourceSha256: hash });
+      const roleMatch = /^\/api\/projects\/[^/]+\/knowledge\/(requirements|plan|engineering|lead-review|qa-review)\/(preview|draft|generate|start)$/.exec(p);
+      if (roleMatch && p.startsWith(knowledge)) {
+        const [, role, operation] = roleMatch;
+        const body = req.postDataJSON();
+        const job = ['engineering', 'lead-review', 'qa-review'].includes(role);
+        const selection = job ? body.knowledge : body;
+        assert.equal(selection.sources[0].sourceId, source.sourceId);
+        assert.equal(selection.query, 'SQLite WAL');
+        if (role === 'engineering') assert.equal(body.planSha256, hash);
+        if (role.endsWith('review')) assert.equal(body.sourceSha256, hash);
+        const phrase = confirmation(job ? 'APPROVE ROLE KNOWLEDGE JOB' : 'SEARCH ROLE KNOWLEDGE');
+        const scope = { workSha256: hash, model: 'qwen3.5:9b', modelDigest: digest };
+        if (operation === 'preview') {
+          assert.equal(selection.confirmation, null);
+          return json(job ? { confirmation: phrase, grant: { ...scope, embeddingModel: model, embeddingDigest: digest } }
+            : { scope, search: { confirmation: phrase, model, modelDigest: digest } });
+        }
+        assert.equal(selection.confirmation, phrase);
+        if (job) assert.equal(body.confirmation, undefined);
+        writes.push(role);
+        return json({ id: project });
+      }
+      if (p === base + '/activity') return json({ events: [{ sequence: 1, actor: 'QaEngineer', kind: 'RoleKnowledgeCitation',
+        referenceType: 'Review', referenceId: hash, payload: { text: specimen } }], nextAfter: 1 });
       unexpected.push([req.method(), p]);
       return route.fulfill({ status: 404 });
     });
@@ -114,11 +143,24 @@ test('knowledge workspace requires exact confirmations, renders citations as tex
     await confirm('architecture/recommend', confirmation('RECOMMEND WITH KNOWLEDGE'));
     await page.getByText('Use SQLite WAL per K1.').waitFor();
     await page.getByText('KnowledgeArchitectureCitation', { exact: true }).waitFor();
+    for (const [role, op] of [['requirements', 'draft'], ['plan', 'generate'], ['engineering', 'start'], ['lead-review', 'start'], ['qa-review', 'start']]) {
+      await page.getByRole('checkbox', { name: 'Storage policy · v1' }).check();
+      await page.getByLabel('Engineering role').selectOption(role + '/' + op);
+      await page.getByRole('button', { name: 'Preview role work' }).click();
+      await confirm(role + '/' + op, confirmation(op === 'start' ? 'APPROVE ROLE KNOWLEDGE JOB' : 'SEARCH ROLE KNOWLEDGE'));
+      await page.getByRole('checkbox', { name: 'Storage policy · v1' }).waitFor();
+      await page.waitForFunction(() => !document.querySelector('fieldset[disabled]'));
+    }
+    await page.getByRole('button', { name: 'Read role provenance' }).click();
+    await page.getByText('QaEngineer · RoleKnowledgeCitation', { exact: true }).waitFor();
+    assert.equal(await page.locator('img[src=x]').count(), 0);
+    assert.match(await page.getByRole('link', { name: 'Open separate MCP fixture approvals for this project' }).getAttribute('href'), new RegExp('project=' + project));
     await page.getByRole('combobox', { name: 'Project', exact: true }).selectOption(other);
     await page.getByText('No approved sources.').waitFor();
     assert.equal(await page.getByText('Storage policy · v1', { exact: true }).count(), 0);
     assert.equal(await page.getByText('Use SQLite WAL per K1.').count(), 0);
-    assert.deepEqual(writes, ['approve', 'index', 'search', 'recommend']);
+    assert.equal(await page.getByText('QaEngineer · RoleKnowledgeCitation', { exact: true }).count(), 0);
+    assert.deepEqual(writes, ['approve', 'index', 'search', 'recommend', 'requirements', 'plan', 'engineering', 'lead-review', 'qa-review']);
     assert.deepEqual(unexpected, []);
   } finally {
     if (browser) await browser.close();

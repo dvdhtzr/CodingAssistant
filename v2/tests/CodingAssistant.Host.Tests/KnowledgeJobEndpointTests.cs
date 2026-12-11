@@ -126,6 +126,7 @@ public sealed class KnowledgeJobEndpointTests
                     "interrupted" => JobState.Interrupted,
                     _ => JobState.Cancelled,
                 }, stopped.State);
+                await Assert.ThrowsAsync<CodingAssistant.Domain.DomainException>(() => jobs.ResumeAsync(jobId, Token));
                 var after = await store.LoadAsync(project, partialId, Token);
                 Assert.Equal(before.SourceFingerprint(), after.SourceFingerprint());
                 Assert.Single(after.Sources);

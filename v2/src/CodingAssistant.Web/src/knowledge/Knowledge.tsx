@@ -178,7 +178,7 @@ function ProjectKnowledge({ project }: { project: string }) {
       let body: Record<string, unknown>;
       if (role === 'requirements/draft') {
         const interview = await getJson<{ lastSequence: number; model: string | null; readyForSpecification: boolean }>(projectRoot + '/interview', c.signal);
-        if (!interview.readyForSpecification || !Number.isInteger(interview.lastSequence)) throw new Error('Interview not ready');
+        if (!Number.isInteger(interview.lastSequence) || interview.lastSequence < 3 || !interview.model) throw new Error('Interview not ready');
         body = { ...selection, expectedSequence: interview.lastSequence, model: interview.model };
       } else if (role === 'plan/generate' || role === 'engineering/start') {
         const { plan } = await getJson<{ plan: { revision: number; planSha256: string; status: string; current: boolean } | null }>(projectRoot + '/implementation-plan', c.signal);
