@@ -362,6 +362,10 @@ public sealed class AgentInvokerTests
             var identity = payload.RootElement.GetProperty("operation");
             Assert.Equal(operation.ToString(), identity.GetProperty("id").GetString());
             Assert.Equal("Pipeline", identity.GetProperty("path").GetString());
+            Assert.Equal(2, identity.GetProperty("maxAttempts").GetInt32());
+            Assert.Equal(0, identity.GetProperty("maxConsultations").GetInt32());
+            Assert.Equal(Sha256Hex.Of(AgentRoster.Instructions(role) + "\n" + call.Policy).Value,
+                identity.GetProperty("policySha256").GetString());
             Assert.Equal(Sha256Hex.Of(call.ReferenceId).Value, identity.GetProperty("referenceSha256").GetString());
         }
 

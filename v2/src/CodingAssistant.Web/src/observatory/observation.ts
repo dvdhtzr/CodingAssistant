@@ -51,6 +51,7 @@ export interface OperationalTraceDetail {
 export interface ObservedOperation {
   id: string; path: 'Pipeline' | 'DirectRound'; purpose: string; referenceSha256: string; knowledgeContextSha256: string | null;
   jobId?: string;
+  policySha256?: string; maxAttempts?: number; maxConsultations?: number;
 }
 
 // Fixed host operation vocabulary. A label never conveys admission or review authority.
@@ -99,8 +100,14 @@ export function observedOperation(event: ActivityEvent): ObservedOperation | nul
       operationIdentities[v.id][1] === v.purpose && operationIdentities[v.id].slice(2).includes(event.actor);
   if (!valid || (v.jobId !== undefined && (v.id !== 'LineageRecheck' ||
       typeof v.jobId !== 'string' || !runId.test(v.jobId)))) return null;
+  const bounded = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 100;
+  if (v.policySha256 !== undefined && !hash(v.policySha256)) return null;
+  if ((v.maxAttempts !== undefined || v.maxConsultations !== undefined) &&
+      (v.path !== 'Pipeline' || !bounded(v.maxAttempts) || !bounded(v.maxConsultations))) return null;
   return { id: v.id, path: v.path, purpose: v.purpose, referenceSha256: v.referenceSha256,
-    knowledgeContextSha256: v.knowledgeContextSha256, ...(typeof v.jobId === 'string' ? { jobId: v.jobId } : {}) };
+    knowledgeContextSha256: v.knowledgeContextSha256, ...(typeof v.jobId === 'string' ? { jobId: v.jobId } : {}),
+    ...(hash(v.policySha256) ? { policySha256: v.policySha256 } : {}),
+    ...(bounded(v.maxAttempts) && bounded(v.maxConsultations) ? { maxAttempts: v.maxAttempts, maxConsultations: v.maxConsultations } : {}) };
 }
 
 export function operationalTrace(event: ActivityEvent): OperationalTraceDetail | null {

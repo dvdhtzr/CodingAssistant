@@ -4,6 +4,7 @@ using CodingAssistant.Agents.Ollama;
 using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Agents;
 using CodingAssistant.Domain.Activity;
+using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
@@ -176,6 +177,15 @@ public sealed partial class OperationalTrace(IActivityWriter activity, IActivity
                         : operation == AgentObservationOperation.SolutionArchitectKnowledgeRecommendation && Sha256Hex.IsValid(call.SourceSha256)
                             ? call.SourceSha256 : null,
                 }, JsonSerializerOptions.Web);
+                additional["operation"]!.AsObject()["policySha256"] =
+                    Sha256Hex.Of(AgentRoster.Instructions(call.Role) + "\n" + call.Policy).Value;
+                if (context.Path == AgentObservationPath.Pipeline && context.ContractMaxAttempts is >= 0 and <= 100 &&
+                    context.ContractMaxConsultations is >= 0 and <= 100)
+                {
+                    additional["operation"]!.AsObject()["maxAttempts"] = context.ContractMaxAttempts.Value;
+                    additional["operation"]!.AsObject()["maxConsultations"] = context.ContractMaxConsultations.Value;
+                }
+
                 if (operation == AgentObservationOperation.LineageRecheck && HexId.IsValid(call.ObservationJobId))
                 {
                     additional["operation"]!.AsObject()["jobId"] = call.ObservationJobId;

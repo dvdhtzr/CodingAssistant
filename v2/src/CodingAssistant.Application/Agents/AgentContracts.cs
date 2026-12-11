@@ -136,6 +136,10 @@ public sealed record AgentTraceContext(string InvocationId, int Round, int Attem
 
     public AgentObservationPath? Path { get; init; }
 
+    public int? ContractMaxAttempts { get; init; }
+
+    public int? ContractMaxConsultations { get; init; }
+
     // A with-expression for a subsequent round shares the original invocation's health.
     public AgentObservationHealth ObservationHealth { get; } = new();
 }

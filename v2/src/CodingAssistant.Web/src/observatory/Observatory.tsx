@@ -341,7 +341,10 @@ function EventDetail({ event, snapshot, projectId }: { event: ActivityEvent; sna
     ['Current model configuration source', currentModel?.source], ['Source SHA-256', event.sourceSha256],
     ...(operation ? [['Observed operation', operation.id], ['Observation path', operation.path],
       ['Purpose', operation.purpose], ['Work reference SHA-256', operation.referenceSha256],
-      ['Knowledge context SHA-256', operation.knowledgeContextSha256]] : []),
+      ['Knowledge context SHA-256', operation.knowledgeContextSha256], ['Host policy and role instruction SHA-256', operation.policySha256],
+      ['Observed contract attempt limit', operation.maxAttempts == null ? null : String(operation.maxAttempts)],
+      ['Observed contract consultation limit', operation.maxConsultations == null ? null : String(operation.maxConsultations)],
+      ['Bound recheck job ID', operation.jobId]] : []),
     ['Lease state (at readback)', lease?.state], ['Lease work reference', lease?.referenceId],
     ['Invocation outcome', group?.outcome],
     ['Lease started UTC', lease?.startedUtc], ['Lease finished UTC', lease?.finishedUtc],
@@ -389,6 +392,7 @@ function EventDetail({ event, snapshot, projectId }: { event: ActivityEvent; sna
         <p>{file.sha256}</p></li>)}</ol>
       {context.sourceFiles.length === 0 && <p>No prior source files supplied.</p>}
     </section>}
+    {trace && !context && <p className="notice">Semantic context selection manifest unavailable for this observation. Recorded message counts and provider metadata do not establish selected content.</p>}
     {provider && <section aria-label="Local provider metadata">
       <h3>Actual prepared Ollama request</h3>
       <p className="notice">Metadata from the serialized conversation. Delivery is unknown for a failed or cancelled request. Character counts are not token counts.</p>

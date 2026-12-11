@@ -89,6 +89,8 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
             {
                 Operation = RoleObservationCoverage.PipelineOperation(call, contract.Name),
                 Path = AgentObservationPath.Pipeline,
+                ContractMaxAttempts = contract.MaxAttempts,
+                ContractMaxConsultations = contract.MaxConsultations,
             };
             if (!initialEngineer)
             {
