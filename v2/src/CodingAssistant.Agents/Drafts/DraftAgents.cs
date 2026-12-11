@@ -143,7 +143,8 @@ public sealed class ProjectDraftAgent(AgentPipeline pipeline) : IProjectDrafter
             (_, _) => Task.FromResult<string?>(null));
         return pipeline.RunAsync(contract, Call(request, AgentPurpose.DraftPlan, DraftContracts.ManifestPolicy,
             [.. DraftContracts.Labelled("PROJECT OBJECTIVE:", request.Objective),
-             .. DraftContracts.Labelled("APPROVED SPECIFICATION:", request.SourceSpecification)]), cancellation);
+             .. DraftContracts.Labelled("APPROVED SPECIFICATION:", request.SourceSpecification)]), cancellation,
+            artifactObservation: request.ArtifactObservation);
     }
 
     public Task<string> WriteAsync(DraftModelRequest request, PlannedProjectFile file, IReadOnlyList<ProjectDraftFile> previous,
@@ -164,7 +165,7 @@ public sealed class ProjectDraftAgent(AgentPipeline pipeline) : IProjectDrafter
             [.. DraftContracts.Labelled("PROJECT OBJECTIVE:", request.Objective),
              .. DraftContracts.Labelled("APPROVED SPECIFICATION:", request.SourceSpecification),
              .. DraftContracts.Labelled("FILE TO CREATE:", path + "\nPURPOSE:\n" + file.Purpose + "\n\nPREVIOUS FILE CONTEXT:\n" + earlier)]),
-            cancellation);
+            cancellation, artifactObservation: request.ArtifactObservation);
     }
 
     private static AgentCall Call(DraftModelRequest request, AgentPurpose purpose, string policy, IReadOnlyList<AgentMessage> messages) =>
@@ -174,7 +175,14 @@ public sealed class ProjectDraftAgent(AgentPipeline pipeline) : IProjectDrafter
 /// <summary>The static HTML preview: one attempt, validated by the v1 rules.</summary>
 public sealed class HtmlPreviewAgent(AgentPipeline pipeline) : IHtmlPreviewer
 {
-    public Task<string> GenerateAsync(ProjectId projectId, string model, string objective, CancellationToken cancellation)
+    public Task<string> GenerateAsync(ProjectId projectId, string model, string objective, CancellationToken cancellation) =>
+        GenerateCoreAsync(projectId, model, objective, null, cancellation);
+
+    public Task<string> GenerateObservedAsync(ProjectId projectId, string model, string objective, OrdinaryArtifactObservation observation,
+        CancellationToken cancellation) => GenerateCoreAsync(projectId, model, objective, observation, cancellation);
+
+    private Task<string> GenerateCoreAsync(ProjectId projectId, string model, string objective, OrdinaryArtifactObservation? observation,
+        CancellationToken cancellation)
     {
         if (!HtmlArtifact.Models.Contains(model) || objective.Length is < 1 or > 4000)
         {
@@ -185,6 +193,7 @@ public sealed class HtmlPreviewAgent(AgentPipeline pipeline) : IHtmlPreviewer
             (text, _) => Task.FromResult<AgentVerdict<string>>(new AgentVerdict<string>.Accept(HtmlArtifact.Validate(text))),
             (_, _) => Task.FromResult<string?>(null));
         return pipeline.RunAsync(contract, new AgentCall(projectId, AgentRole.SoftwareEngineer, AgentPurpose.HtmlPreview, model,
-            "html-preview", null, DraftContracts.HtmlPolicy, [new AgentMessage(AgentSpeaker.User, objective)]), cancellation);
+            "html-preview", null, DraftContracts.HtmlPolicy, [new AgentMessage(AgentSpeaker.User, objective)]), cancellation,
+            artifactObservation: observation);
     }
 }

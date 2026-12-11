@@ -23,7 +23,7 @@ public sealed class ProductOwnerAgent(AgentPipeline pipeline) : IProductOwner
             (text, attempt) => Task.FromResult(EvaluateQuestion(text, attempt, request.Transcript)),
             (_, _) => Task.FromResult<string?>(null));
         return pipeline.RunAsync(contract, Call(request, AgentPurpose.Interview, ProductOwnerContracts.InterviewPolicy, []),
-            cancellation);
+            cancellation, artifactObservation: request.ArtifactObservation);
     }
 
     public Task<string> DraftSpecificationAsync(ProductOwnerRequest request, CancellationToken cancellation)
@@ -36,7 +36,7 @@ public sealed class ProductOwnerAgent(AgentPipeline pipeline) : IProductOwner
         return pipeline.RunAsync(contract,
             Call(request, AgentPurpose.Specification, ProductOwnerContracts.SpecificationPolicy,
                 [new AgentMessage(AgentSpeaker.User, ProductOwnerContracts.DraftRequest)]),
-            cancellation);
+            cancellation, artifactObservation: request.ArtifactObservation);
     }
 
     /// <summary>

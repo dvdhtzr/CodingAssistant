@@ -1,4 +1,5 @@
 using CodingAssistant.Application.Activity;
+using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Projects;
 using CodingAssistant.Application.Skills;
@@ -51,6 +52,7 @@ public sealed class PlanningService(
         state.RequireDecisionRevision(request.Topic!, request.ExpectedRevision);
         var model = await roleModels.InstalledAsync(projectId, AgentRole.SolutionArchitect, cancellation);
 
+        var observation = new OrdinaryArtifactObservation();
         var recommendation = await skills.RunAsync(projectId, request.Skill, ArchitectureSkill, AgentRole.SolutionArchitect,
             "architecture-recommendation", () => CanonicalJson.Hash(new
             {
@@ -63,7 +65,7 @@ public sealed class PlanningService(
                 model,
             }), model, instructions => architect.RecommendAsync(new SolutionArchitectRequest(projectId, model, request.Topic!,
                 project.Objective, specification.Content, $"architecture:{request.Topic}:{request.ExpectedRevision + 1}",
-                instructions), cancellation), cancellation);
+                instructions) { ArtifactObservation = observation }, cancellation), cancellation);
 
         var proposal = new ArchitectureProposal(request.Topic, request.ExpectedRevision, request.SpecificationVersion,
             request.SpecificationSha256, recommendation.RecommendedOptionId, recommendation.Rationale, recommendation.Options);
@@ -74,7 +76,8 @@ public sealed class PlanningService(
             var handoff = ActivityEvent.Create(projectId, "ArchitectureProposalSaved", now, new ActivityDetails(
                 ActivityActor.SolutionArchitect, ActivityActor.HumanOwner, "ArchitectureDecision", saved.ProposalSha256,
                 saved.Revision, Model: model));
-            return (saved, (IReadOnlyList<ActivityEvent>)[handoff]);
+            return (saved, observation.With(handoff, "ArchitectureDecision", saved.ProposalSha256, saved.Revision,
+                () => saved.ProposalSha256, now));
         }, cancellation);
         await notifier.NotifyAsync(projectId, CancellationToken.None);
         return decision;
@@ -127,8 +130,10 @@ public sealed class PlanningService(
         state.RequirePlanRevision(request.ExpectedRevision);
         var model = await roleModels.InstalledAsync(projectId, AgentRole.TechnicalLead, cancellation);
 
+        var observation = new OrdinaryArtifactObservation();
         var outline = await technicalLead.PlanAsync(new TechnicalLeadRequest(projectId, model, project.Objective,
-            state.Specification!.Content, binding, $"plan:{request.ExpectedRevision + 1}"), cancellation);
+            state.Specification!.Content, binding, $"plan:{request.ExpectedRevision + 1}")
+            { ArtifactObservation = observation }, cancellation);
 
         var plan = await store.UpdateAsync(projectId, ErrorCode.StaleImplementationPlan, current =>
         {
@@ -137,7 +142,8 @@ public sealed class PlanningService(
                 request.ArchitectureSha256, model, outline, now);
             var proposed = ActivityEvent.Create(projectId, "PlanProposed", now, new ActivityDetails(ActivityActor.TechnicalLead,
                 ActivityActor.HumanOwner, "ImplementationPlan", saved.PlanSha256, saved.Revision, Model: model));
-            return (saved, (IReadOnlyList<ActivityEvent>)[proposed]);
+            return (saved, observation.With(proposed, "ImplementationPlan", saved.PlanSha256, saved.Revision,
+                () => saved.PlanSha256, now));
         }, cancellation);
         await notifier.NotifyAsync(projectId, CancellationToken.None);
         return plan;

@@ -34,7 +34,8 @@ public sealed class SolutionArchitectAgent(AgentPipeline pipeline) : ISolutionAr
         ];
         return pipeline.RunAsync(contract, new AgentCall(request.ProjectId, AgentRole.SolutionArchitect,
             AgentPurpose.Architecture, request.Model, request.ReferenceId, null,
-            ProductOwnerContracts.WithSkill(SolutionArchitectContracts.Policy, request.SkillInstructions), messages), cancellation);
+            ProductOwnerContracts.WithSkill(SolutionArchitectContracts.Policy, request.SkillInstructions), messages), cancellation,
+            artifactObservation: request.ArtifactObservation);
     }
 }
 
@@ -54,7 +55,7 @@ public sealed class TechnicalLeadAgent(AgentPipeline pipeline) : ITechnicalLead
                     ? new AgentVerdict<ImplementationOutline>.Accept(outline!)
                     : new AgentVerdict<ImplementationOutline>.Retry(TechnicalLeadContracts.Correction(reason))),
             (_, _) => Task.FromResult<string?>(null));
-        return pipeline.RunAsync(contract, Call(request), cancellation);
+        return pipeline.RunAsync(contract, Call(request), cancellation, artifactObservation: request.ArtifactObservation);
     }
 
     internal static AgentCall Call(TechnicalLeadRequest request)

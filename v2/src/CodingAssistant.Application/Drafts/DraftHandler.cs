@@ -1,3 +1,4 @@
+using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Application.Projects;
 using CodingAssistant.Domain;
@@ -53,13 +54,19 @@ public sealed class DraftHandler(ProjectService projects, IDraftStore store, IPr
                 s.RequireCurrent();
                 s.Note("ModelPlanning", "Asking local " + s.Draft.Model + " to choose project files", clock.GetUtcNow());
             }, cancellation);
-            var request = new DraftModelRequest(projectId, state.Draft.Model, objective, state.SourceSpecification, "draft:" + draftId);
+            var manifestObservation = new OrdinaryArtifactObservation();
+            var request = new DraftModelRequest(projectId, state.Draft.Model, objective, state.SourceSpecification, "draft:" + draftId)
+            {
+                ArtifactObservation = manifestObservation,
+            };
             var plan = await PlanAsync(projectId, draftId, request, state, cancellation);
-            await ChangeAsync(projectId, draftId, s =>
+            await store.UpdateObservedAsync(projectId, draftId, s =>
             {
                 s.RequireCurrent();
                 s.Note("PlanAccepted", plan.Count + " distinct files selected from approved specification", clock.GetUtcNow());
-            }, cancellation);
+                return s;
+            }, s => manifestObservation.Receipt("DraftManifestDecision", draftId, s.Events[^1].Sequence,
+                () => CanonicalJson.Hash(plan).Value, clock.GetUtcNow()), cancellation);
             foreach (var file in plan)
             {
                 var current = await ChangeAsync(projectId, draftId, s =>
@@ -67,9 +74,15 @@ public sealed class DraftHandler(ProjectService projects, IDraftStore store, IPr
                     s.RequireCurrent();
                     s.Note("FileStarted", "Generating " + file.Path + " using local model", clock.GetUtcNow());
                 }, cancellation);
-                var content = await drafter.WriteAsync(request, file, current.Files, cancellation);
+                var fileObservation = new OrdinaryArtifactObservation();
+                var content = await drafter.WriteAsync(request with { ArtifactObservation = fileObservation }, file, current.Files, cancellation);
                 cancellation.ThrowIfCancellationRequested();
-                await ChangeAsync(projectId, draftId, s => s.SaveFile(file, content, clock.GetUtcNow()), cancellation);
+                await store.UpdateObservedAsync(projectId, draftId, s =>
+                {
+                    s.SaveFile(file, content, clock.GetUtcNow());
+                    return s;
+                }, s => fileObservation.Receipt("DraftFile", draftId, s.Events[^1].Sequence,
+                    () => s.Files[^1].Sha256, clock.GetUtcNow()), cancellation);
             }
 
             await ChangeAsync(projectId, draftId, s =>
@@ -109,6 +122,7 @@ public sealed class DraftHandler(ProjectService projects, IDraftStore store, IPr
             error.Error == ErrorCode.InvalidProjectPath || error.Error == ErrorCode.ArchitecturePlanConflict)
         {
             // One corrective call for the manifest; never weaker validation and no second retry.
+            request.ArtifactObservation?.Reset();
             cancellation.ThrowIfCancellationRequested();
             await ChangeAsync(projectId, draftId, s =>
             {
