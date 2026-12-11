@@ -33,15 +33,15 @@ public sealed class Ak3IntegratedAcceptanceTests
     // to the same workflow under a distinct opt-in and evidence report.
     private static async Task RunActualAsync(bool ao4)
     {
-        var prefix = ao4 ? "CA_AO4_" : "CA_AK3_";
-        if (Environment.GetEnvironmentVariable(prefix + "LIVE") != "1")
+        var environmentPrefix = ao4 ? "CA_AO4_" : "CA_AK3_";
+        if (Environment.GetEnvironmentVariable(environmentPrefix + "LIVE") != "1")
         {
             Assert.Skip("Explicit owner-local qualification only.");
             return;
         }
 
         Assert.True(OperatingSystem.IsWindows());
-        string Required(string key) => Environment.GetEnvironmentVariable(prefix + key["CA_AK3_".Length..]) is { Length: > 0 } value
+        string Required(string key) => Environment.GetEnvironmentVariable(environmentPrefix + key["CA_AK3_".Length..]) is { Length: > 0 } value
             ? value : throw new InvalidOperationException("Missing qualification input: " + key);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(TimeSpan.FromMinutes(90));
