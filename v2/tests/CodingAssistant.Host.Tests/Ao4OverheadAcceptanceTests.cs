@@ -35,9 +35,11 @@ public sealed class Ao4OverheadAcceptanceTests
         Assert.Equal(baseline.SourceFingerprints, warm.SourceFingerprints);
         Assert.Equal(baseline.LeaseStates, warm.LeaseStates);
         Assert.Equal(45, warm.Observations);
+        Assert.Equal(6, warm.Artifacts);
         var off = new List<double>();
         var on = new List<double>();
         var counts = new List<int>();
+        var artifactCounts = new List<int>();
         var profiles = new List<object>();
         for (var i = 0; i < pairCount; i++)
         {
@@ -47,6 +49,7 @@ public sealed class Ao4OverheadAcceptanceTests
                 Assert.Equal(baseline.SourceFingerprints, sample.SourceFingerprints);
                 Assert.Equal(baseline.LeaseStates, sample.LeaseStates);
                 Assert.Equal(enabled ? warm.Observations : 0, sample.Observations);
+                Assert.Equal(enabled ? warm.Artifacts : 0, sample.Artifacts);
                 (enabled ? on : off).Add(sample.Milliseconds);
                 if (profile)
                 {
@@ -70,6 +73,7 @@ public sealed class Ao4OverheadAcceptanceTests
                 if (enabled)
                 {
                     counts.Add(sample.Observations);
+                    artifactCounts.Add(sample.Artifacts);
                 }
             }
         }
@@ -105,6 +109,7 @@ public sealed class Ao4OverheadAcceptanceTests
             addedMs = added,
             allowedMs = allowed,
             observationCounts = counts,
+            artifactCounts,
             diagnosticProfiling = profile,
             profiles,
         }, new JsonSerializerOptions { WriteIndented = true }), token);
@@ -155,7 +160,8 @@ public sealed class Ao4OverheadAcceptanceTests
         Assert.False(await db.NativePilotAttempts.AnyAsync(token));
         Assert.False(await db.M1RunIntents.AnyAsync(token));
         Assert.False(await db.SourceSmokeReceipts.AnyAsync(token));
-        return new(elapsed, fingerprints, states, rows.Length,
+        var artifacts = await db.ActivityEvents.CountAsync(e => e.Kind == "ObservatoryArtifactSaved", token);
+        return new(elapsed, fingerprints, states, rows.Length, artifacts,
             Stopwatch.GetElapsedTime(start, reviewStart).TotalMilliseconds,
             Stopwatch.GetElapsedTime(reviewStart, end).TotalMilliseconds, timings.ToArray());
     }
@@ -243,6 +249,6 @@ public sealed class Ao4OverheadAcceptanceTests
 
     private sealed record OperationTiming(string Kind, int Rows, double Milliseconds);
 
-    private sealed record Measurement(double Milliseconds, string[] SourceFingerprints, string[] LeaseStates, int Observations,
+    private sealed record Measurement(double Milliseconds, string[] SourceFingerprints, string[] LeaseStates, int Observations, int Artifacts,
         double EngineeringMilliseconds, double ReviewMilliseconds, OperationTiming[] Timings);
 }

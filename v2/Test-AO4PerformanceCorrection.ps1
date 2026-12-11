@@ -128,6 +128,7 @@ try {
             $paired.actualInference -ne $false -or $paired.browserConnected -ne $false -or
             $paired.equivalentSourceFingerprints -ne $true -or $paired.equivalentRoleLeaseStates -ne $true -or
             @($paired.observationCounts).Count -ne 10 -or @($paired.observationCounts | Where-Object { $_ -ne 45 }).Count -ne 0 -or
+            @($paired.artifactCounts).Count -ne 10 -or @($paired.artifactCounts | Where-Object { $_ -ne 6 }).Count -ne 0 -or
             @($paired.offSamplesMs).Count -ne 10 -or @($paired.onSamplesMs).Count -ne 10 -or
             $paired.addedMs -gt [Math]::Max(100, $paired.offMedianMs * .05)) { throw 'Paired report mismatch' }
     } finally {
