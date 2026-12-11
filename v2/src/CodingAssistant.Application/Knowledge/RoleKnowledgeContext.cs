@@ -4,6 +4,7 @@ using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Knowledge;
+using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
 
 namespace CodingAssistant.Application.Knowledge;
@@ -12,14 +13,44 @@ namespace CodingAssistant.Application.Knowledge;
 public sealed record RoleKnowledgeContext(ProjectId ProjectId, RoleKnowledgeScope Scope,
     KnowledgeSearchRequest Request, KnowledgeSearchPreview Preview, KnowledgeSearchResult Search, string ReferenceId)
 {
+    /// <summary>Required only for existing source-producing and independent review contracts.</summary>
+    public string? CanonicalSourceSha256 { get; init; }
+
+    public string LeaseSourceSha256 => CanonicalSourceSha256 ?? Digest();
+
+    private bool ValidReference()
+    {
+        var parts = ReferenceId.Split(':');
+        if (Scope.Purpose is KnowledgePurpose.Implementation or KnowledgePurpose.IndependentLeadReview or KnowledgePurpose.IndependentQaReview)
+        {
+            if (!Sha256Hex.IsValid(CanonicalSourceSha256) || parts.Length != 3 || !HexId.IsValid(parts[1]))
+            {
+                return false;
+            }
+
+            return Scope.Purpose switch
+            {
+                KnowledgePurpose.Implementation => parts[0] == "engineering" && ImplementationOutline.IsTaskId(parts[2]),
+                KnowledgePurpose.IndependentLeadReview => parts[0] == "lead-review" && Sha256Hex.IsValid(parts[2]),
+                KnowledgePurpose.IndependentQaReview => parts[0] == "qa-review" && Sha256Hex.IsValid(parts[2]),
+                _ => false,
+            };
+        }
+
+        return CanonicalSourceSha256 is null && parts.Length == 2 &&
+            parts[0] == "role-knowledge" && HexId.IsValid(parts[1]);
+    }
+
+    public KnowledgeInferenceReceipt Receipt() =>
+        new(Scope.Role, ReferenceId, LeaseSourceSha256, Digest(), Scope.ModelDigest);
+
     public string Digest()
     {
         Scope.Require();
         _ = ProjectId.Parse(ProjectId.Value);
         _ = HexId.Require(Search.QueryLeaseId);
         _ = KnowledgeRetrievalService.RoleQueryRequestId(Preview, HexId.Require(Search.RoleQueryNonce));
-        if (!ReferenceId.StartsWith("role-knowledge:", StringComparison.Ordinal) ||
-            !HexId.IsValid(ReferenceId["role-knowledge:".Length..]) ||
+        if (!ValidReference() ||
             Request.Confirmation != Preview.Confirmation || Search.QuerySha256 != Preview.QuerySha256 ||
             Search.Model != Preview.Model || Search.ModelDigest != Preview.ModelDigest ||
             Search.QuerySha256 != Sha256Hex.Of(Request.Query).Value ||
@@ -39,6 +70,7 @@ public sealed record RoleKnowledgeContext(ProjectId ProjectId, RoleKnowledgeScop
             Scope,
             Preview.Confirmation,
             ReferenceId,
+            CanonicalSourceSha256,
             Search.QueryLeaseId,
             Search.RoleQueryNonce,
             Search.QuerySha256,
@@ -71,7 +103,7 @@ public sealed record RoleKnowledgeContext(ProjectId ProjectId, RoleKnowledgeScop
         };
         if (original.ProjectId != ProjectId || original.Role != Scope.Role || purpose != Scope.Purpose ||
             original.Model != Scope.Model || original.Trace is not null || original.ReferenceId != ReferenceId ||
-            original.SourceSha256 != Scope.WorkSha256)
+            original.KnowledgeContextSha256 is not null || original.SourceSha256 != (CanonicalSourceSha256 ?? Scope.WorkSha256))
         {
             throw new DomainException(ErrorCode.ApprovalMismatch);
         }
@@ -103,7 +135,14 @@ public sealed record RoleKnowledgeContext(ProjectId ProjectId, RoleKnowledgeScop
             throw new DomainException(ErrorCode.InvalidInput);
         }
 
-        return original with { Policy = combinedPolicy, Messages = messages, SourceSha256 = digest };
+        return original with
+        {
+            Policy = combinedPolicy,
+            Messages = messages,
+            SourceSha256 = CanonicalSourceSha256 ?? digest,
+            KnowledgeContextSha256 = digest,
+            ExpectedModelDigest = Scope.ModelDigest,
+        };
     }
 }
 
@@ -127,6 +166,8 @@ public sealed record RoleKnowledgeEvidence(RoleKnowledgeContext Context, string 
                     {
                         Context.Scope.Purpose,
                         Context.Scope.WorkSha256,
+                        Context.ReferenceId,
+                        Context.CanonicalSourceSha256,
                         Context.Search.QuerySha256,
                         Context.Search.QueryLeaseId,
                         LeaseId,

@@ -63,6 +63,10 @@ public sealed record AgentCall(
     [System.Text.Json.Serialization.JsonIgnore]
     public Func<CancellationToken, Task>? RequireCurrentAsync { get; init; }
 
+    /// <summary>Host-composed auxiliary knowledge identity; never changes canonical work/source identity.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? KnowledgeContextSha256 { get; init; }
+
     /// <summary>Optional exact provider digest for delegated work.</summary>
     public string? ExpectedModelDigest { get; init; }
 

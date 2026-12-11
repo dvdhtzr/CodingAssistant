@@ -16,7 +16,9 @@ internal static class EfRoleKnowledgeEvidence
         DateTimeOffset now, CancellationToken cancellation)
     {
         var context = evidence.Context;
-        var digest = context.Digest();
+        var receipt = context.Receipt();
+        var receiptPayload = receipt.Payload();
+        var leaseSource = receipt.SourceSha256;
         var scope = context.Scope;
         var sources = await EfKnowledgeRetrievalStore.ReadSelectedAsync(db, context.ProjectId,
             context.Request.Sources, cancellation, now, scope.Purpose);
@@ -51,11 +53,12 @@ internal static class EfRoleKnowledgeEvidence
                 e.Origin == ActivityOrigin.HostObservation && e.SourceSha256 == search.QuerySha256 && e.Model == search.Model), cancellation) ||
             !await db.InferenceLeases.AnyAsync(l => l.ProjectId == context.ProjectId &&
                 l.Id == evidence.LeaseId && l.Role == scope.Role && l.ReferenceId == context.ReferenceId &&
-                l.SourceSha256 == digest && l.Model == scope.Model && l.ModelDigest == scope.ModelDigest &&
+                l.SourceSha256 == leaseSource && l.Model == scope.Model && l.ModelDigest == scope.ModelDigest &&
                 l.State == InferenceLeaseState.ResponseAccepted && l.ResponseSha256 == evidence.ResponseSha256 &&
                 db.ActivityEvents.Any(e => e.ProjectId == context.ProjectId && e.ReferenceType == "OllamaRequest" &&
                     e.ReferenceId == l.Id && e.Kind == "OllamaResponseAccepted" && e.Actor == actor &&
-                    e.Origin == ActivityOrigin.HostObservation && e.SourceSha256 == digest && e.Model == scope.Model), cancellation))
+                    e.Origin == ActivityOrigin.HostObservation && e.SourceSha256 == leaseSource && e.Model == scope.Model &&
+                    e.PayloadJson == receiptPayload), cancellation))
         {
             throw new DomainException(ErrorCode.SourceChanged);
         }

@@ -2,6 +2,7 @@ using CodingAssistant.Application.Inference;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Inference;
+using CodingAssistant.Domain.Knowledge;
 using CodingAssistant.Domain.Primitives;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -115,6 +116,68 @@ public sealed class InferenceGateTests
         Assert.Equal(["OllamaRequestStarted", "OllamaResponseAccepted"], _leases.Activity.Select(a => a.Kind));
         Assert.All(_leases.Activity, a => Assert.Equal(Domain.Activity.ActivityActor.SoftwareEngineer, a.Actor));
         Assert.Equal(0, _scheduler.Snapshot().Active);
+    }
+
+    [Fact]
+    public async Task Knowledge_receipt_preserves_the_original_source_and_reference()
+    {
+        var source = Sha256Hex.Of("original source").Value;
+        var context = Sha256Hex.Of("auxiliary knowledge context").Value;
+        var model = Sha256Hex.Of("model").Value;
+        var response = Sha256Hex.Of("response").Value;
+        var request = Request() with { SourceSha256 = source };
+        await using var session = await Gate().BeginAsync(request, Token);
+        var receipt = new KnowledgeInferenceReceipt(request.Role, request.ReferenceId, source, context, model);
+        var observation = new ResponseObservation(model, model, response);
+        await session.CompleteKnowledgeAsync(receipt, observation);
+        Assert.Equal(source, session.Lease.SourceSha256);
+        Assert.Equal(request.ReferenceId, session.Lease.ReferenceId);
+        Assert.Equal(response, session.Lease.ResponseSha256);
+        Assert.Equal(model, session.Lease.ModelDigest);
+        Assert.Equal(InferenceLeaseState.ResponseAccepted, _leases.States[session.Lease.Id]);
+        var accepted = Assert.Single(_leases.Activity, a => a.Kind == "OllamaResponseAccepted");
+        Assert.Equal(source, accepted.SourceSha256);
+        Assert.Equal(receipt.Payload(), accepted.PayloadJson);
+        Assert.DoesNotContain("auxiliary knowledge context", accepted.PayloadJson, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("source")]
+    [InlineData("reference")]
+    [InlineData("role")]
+    [InlineData("model")]
+    [InlineData("response")]
+    [InlineData("context")]
+    public async Task Knowledge_receipt_mismatch_does_not_accept_the_lease(string mismatch)
+    {
+        var source = Sha256Hex.Of("source").Value;
+        var digest = Sha256Hex.Of("model").Value;
+        var other = Sha256Hex.Of("other").Value;
+        var request = Request() with { SourceSha256 = source };
+        var receipt = new KnowledgeInferenceReceipt(request.Role, request.ReferenceId, source, other, digest);
+        var observation = new ResponseObservation(digest, digest, Sha256Hex.Of("response").Value);
+        receipt = mismatch switch
+        {
+            "source" => receipt with { SourceSha256 = other },
+            "reference" => receipt with { ReferenceId = "other" },
+            "role" => receipt with { Role = AgentRole.QaEngineer },
+            "model" => receipt with { ModelDigest = other },
+            "context" => receipt with { ContextSha256 = "invalid" },
+            _ => receipt,
+        };
+        if (mismatch == "response")
+        {
+            observation = observation with { ResponseSha256 = "invalid" };
+        }
+
+        await using (var session = await Gate().BeginAsync(request, Token))
+        {
+            await Assert.ThrowsAsync<DomainException>(() => session.CompleteKnowledgeAsync(receipt, observation));
+            Assert.Equal(InferenceLeaseState.Active, _leases.States[session.Lease.Id]);
+        }
+
+        Assert.DoesNotContain(_leases.Activity, a => a.Kind == "OllamaResponseAccepted");
+        Assert.Equal("OllamaRequestStopped", _leases.Activity.Last().Kind);
     }
 
     [Fact]
