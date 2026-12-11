@@ -325,6 +325,48 @@ public sealed class Ak3IntegratedAcceptanceTests
                             });
                         }
 
+                        // The two bounded MCP calls have direct transport observations; their
+                        // existing authoritative fixture receipts separately establish acceptance.
+                        var mcpEvidence = JsonSerializer.SerializeToElement(mcp);
+                        foreach (var (property, operation) in new[]
+                        {
+                            ("SelectionLeaseId", "McpFixtureSelection"),
+                            ("ContinuationLeaseId", "McpFixtureContinuation"),
+                        })
+                        {
+                            var leaseId = mcpEvidence.GetProperty(property).GetString();
+                            var receipt = Assert.Single(leases, l => l.Id == leaseId);
+                            Assert.Equal(AgentRole.SoftwareEngineer, receipt.Role);
+                            var link = Assert.Single(observations, row =>
+                            {
+                                using var doc = JsonDocument.Parse(row.PayloadJson);
+                                return doc.RootElement.GetProperty("stage").GetString() == "LeaseLinked" &&
+                                    doc.RootElement.GetProperty("leaseId").GetString() == leaseId;
+                            });
+                            Assert.Equal(receipt.Model, link.Model);
+                            Assert.Equal(receipt.SourceSha256, link.SourceSha256);
+                            using var identity = JsonDocument.Parse(link.PayloadJson);
+                            var label = identity.RootElement.GetProperty("operation");
+                            Assert.Equal(operation, label.GetProperty("id").GetString());
+                            Assert.Equal("DirectRound", label.GetProperty("path").GetString());
+                            Assert.Equal(Sha256Hex.Of(receipt.ReferenceId).Value, label.GetProperty("referenceSha256").GetString());
+                            Assert.Single(observations, row =>
+                            {
+                                using var doc = JsonDocument.Parse(row.PayloadJson);
+                                return row.ReferenceId == link.ReferenceId &&
+                                    doc.RootElement.GetProperty("stage").GetString() == "ProviderObserved" &&
+                                    doc.RootElement.GetProperty("leaseId").GetString() == leaseId &&
+                                    doc.RootElement.GetProperty("provider").GetProperty("outcome").GetString() == "AnswerReturned";
+                            });
+                            Assert.Single(observations, row =>
+                            {
+                                using var doc = JsonDocument.Parse(row.PayloadJson);
+                                return row.ReferenceId == link.ReferenceId &&
+                                    doc.RootElement.GetProperty("stage").GetString() == "TransportReturned";
+                            });
+                        }
+
+                        Assert.All(observations, row => Assert.DoesNotContain(fact, row.PayloadJson, StringComparison.Ordinal));
                         Assert.Empty(await db.ObservatoryCaptures.ToListAsync(token));
                         observationHistory = observations.Select(e => e.PayloadJson).ToArray();
                         observationEvidence = JsonSerializer.SerializeToElement(observations.Select(e => new
