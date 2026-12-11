@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CodingAssistant.Infrastructure.Persistence;
 
-internal sealed class EfKnowledgeRetrievalStore(IDbContextFactory<AppDbContext> contexts, TimeProvider clock) : IKnowledgeRetrievalStore
+internal sealed class EfKnowledgeRetrievalStore(IDbContextFactory<AppDbContext> contexts, TimeProvider clock) : IKnowledgeRetrievalStore, IRoleKnowledgeRetrievalStore
 {
     public async Task<IReadOnlyList<KnowledgeSourceVersion>> ReadSelectedAsync(ProjectId projectId,
         IReadOnlyList<KnowledgeSourceSelection> selection, CancellationToken cancellation)
@@ -21,6 +21,17 @@ internal sealed class EfKnowledgeRetrievalStore(IDbContextFactory<AppDbContext> 
         await using var context = await contexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
         var sources = await ReadSelectedAsync(context, projectId, selection, cancellation, clock.GetUtcNow());
+        await transaction.CommitAsync(cancellation);
+        return sources;
+    }
+
+    public async Task<IReadOnlyList<KnowledgeSourceVersion>> ReadRoleSelectedAsync(ProjectId projectId,
+        RoleKnowledgeScope scope, IReadOnlyList<KnowledgeSourceSelection> selection, CancellationToken cancellation)
+    {
+        scope.Require();
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+        var sources = await ReadSelectedAsync(context, projectId, selection, cancellation, clock.GetUtcNow(), scope.Purpose);
         await transaction.CommitAsync(cancellation);
         return sources;
     }

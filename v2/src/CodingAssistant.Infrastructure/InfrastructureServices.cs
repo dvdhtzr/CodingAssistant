@@ -46,7 +46,9 @@ public static class InfrastructureServices
         services.AddSingleton<IMcpFixtureGrantStore, EfMcpFixtureGrantStore>();
         services.AddSingleton<IKnowledgeSourceStore, EfKnowledgeSourceStore>();
         services.AddSingleton<IKnowledgeIndexStore, EfKnowledgeIndexStore>();
-        services.AddSingleton<IKnowledgeRetrievalStore, EfKnowledgeRetrievalStore>();
+        services.AddSingleton<EfKnowledgeRetrievalStore>();
+        services.AddSingleton<IKnowledgeRetrievalStore>(provider => provider.GetRequiredService<EfKnowledgeRetrievalStore>());
+        services.AddSingleton<IRoleKnowledgeRetrievalStore>(provider => provider.GetRequiredService<EfKnowledgeRetrievalStore>());
         services.AddSingleton<IInferenceLeaseStore, EfInferenceLeaseStore>();
         services.AddSingleton<IModelCatalog>(new OllamaModelCatalog());
         services.AddSingleton<IInterviewStore, EfInterviewStore>();
