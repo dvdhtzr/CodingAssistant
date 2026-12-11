@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using CodingAssistant.Application.Agents;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Primitives;
@@ -11,9 +12,19 @@ public sealed record RepairRecheckItem(string ReviewId, int FindingIndex, string
 
 /// <summary>The Lead or QA role's bounded recheck of one origin's gated findings against the repaired files.</summary>
 public sealed record RepairRecheckInput(ProjectId ProjectId, AgentRole Role, string Model, string ModelDigest, string ReferenceId,
-    string Objective, IReadOnlyList<RepairRecheckItem> Items, IReadOnlyList<EngineeringSourceFile> Files);
+    string Objective, IReadOnlyList<RepairRecheckItem> Items, IReadOnlyList<EngineeringSourceFile> Files)
+{
+    public string? ObservationJobId { get; init; }
+}
 
-public sealed record RepairRecheckVerdict(string ReviewId, int FindingIndex, string Verdict, string Rationale);
+public sealed record RepairRecheckVerdict(string ReviewId, int FindingIndex, string Verdict, string Rationale)
+{
+    public ObservedAcceptedTransport? ObservedTransport { get; init; }
+}
+
+/// <summary>Optional exact ordinary recheck batch provenance; not part of the verdict or authorization.</summary>
+public sealed record OrdinaryRecheckObservation(string LeaseId, string Model, string ModelDigest, string ResponseSha256,
+    string ReferenceSha256, string SourceSha256, string ChildLineageSha256);
 
 public interface IRepairRechecker
 {
@@ -24,7 +35,8 @@ public sealed record RepairRecheckRequest(bool OwnerAuthorized);
 
 public sealed record RepairRecheckFindingView(string ReviewId, int FindingIndex, string Origin, string Path, string Gate,
     string Verdict, string State,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] LineageRecheckReceipt? Receipt = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] LineageRecheckReceipt? Receipt = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OrdinaryRecheckObservation? Observation = null);
 
 /// <summary>Recheck verdicts for one repair. Returned to the owner only: nothing here closes a finding.</summary>
 

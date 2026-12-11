@@ -69,7 +69,7 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
     internal bool ObservesInitialEngineer => observer is not null;
 
     public async Task<T> RunAsync<T>(AgentContract<T> contract, AgentCall call, CancellationToken cancellation,
-        RoleKnowledgeInvocation? knowledge = null)
+        RoleKnowledgeInvocation? knowledge = null, Action<ObservedAcceptedTransport>? observeAcceptedCandidate = null)
     {
         if (knowledge is not null)
         {
@@ -131,7 +131,13 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
                     trace = trace with { Round = trace.Round + 1, Attempt = attempt };
                 }
 
-                var roundCall = call with { Messages = [.. messages], Trace = trace, ContextManifest = manifest };
+                ObservedAcceptedTransport? observed = null;
+                var roundCall = call with
+                {
+                    Messages = [.. messages], Trace = trace, ContextManifest = manifest,
+                    ObserveAcceptedTransport = roleCoverage is not null && observeAcceptedCandidate is not null
+                        ? value => observed = value : null,
+                };
                 if (trace is not null && observer is not null)
                 {
                     if (trace.Round == 1)
@@ -190,6 +196,18 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
 
                         await RecordDecisionAsync(OperationalTraceStage.CandidateAccepted,
                             new OperationalDecision("Validation", "Accepted"));
+                        if (observed is not null && observeAcceptedCandidate is not null)
+                        {
+                            try
+                            {
+                                observeAcceptedCandidate(observed);
+                            }
+                            catch (Exception)
+                            {
+                                // Metadata collection is optional and not contract authority.
+                            }
+                        }
+
                         return accepted.Value;
                     case AgentVerdict<T>.Retry retry:
                         LogRejected(contract.Name, attempt, "validation", ErrorCode.ModelOutputRejected.Code);

@@ -82,6 +82,7 @@ public sealed class RepairRecheckHandler(IRepairRecheckStore store, IRepairReche
         var gated = work.Findings.Select(f => (Finding: f,
             Gate: RepairRecheckGate.Evaluate(f.Finding, work.Child.Sources, work.Binding.AuthorizedPaths))).ToArray();
         var verdicts = new Dictionary<(string ReviewId, string Path, int Index), string>();
+        var observations = new Dictionary<(string ReviewId, string Path, int Index), OrdinaryRecheckObservation>();
         foreach (var (origin, role) in new[] { ("LeadSoftwareEngineer", AgentRole.LeadSoftwareEngineer), ("QaEngineer", AgentRole.QaEngineer) })
         {
             var items = gated.Where(g => g.Gate == RepairRecheckGate.Passed && g.Finding.Finding.Origin == origin)
@@ -111,10 +112,9 @@ public sealed class RepairRecheckHandler(IRepairRecheckStore store, IRepairReche
             foreach (var group in groups)
             {
                 var batch = group.ToArray();
-                var reference = EngineeringRunState.ReferenceFor(work.Binding.ChildRunId, "recheck:" + recheck.Value + ":" + origin +
-                    (groups.Length == 1 ? "" : ":" + Sha256Hex.Of(group.Key).Value));
+                var reference = OrdinaryRecheckReference.For(work.Binding.ChildRunId, recheck, origin, group.Key, groups.Length);
                 var answers = await rechecker.VerifyAsync(new RepairRecheckInput(project, role, model, digest!, reference,
-                    work.Objective, batch, work.Child.Sources), cancellation);
+                    work.Objective, batch, work.Child.Sources) { ObservationJobId = recheck.Value }, cancellation);
                 if (answers.Count != batch.Length || answers.Select(answer => (answer.ReviewId, answer.FindingIndex)).Distinct().Count() != batch.Length ||
                     answers.Any(answer => !batch.Any(item => item.ReviewId == answer.ReviewId && item.FindingIndex == answer.FindingIndex)))
                 {
@@ -123,14 +123,20 @@ public sealed class RepairRecheckHandler(IRepairRecheckStore store, IRepairReche
 
                 foreach (var answer in answers)
                 {
-                    verdicts.Add((answer.ReviewId, group.Key, answer.FindingIndex), answer.Verdict);
+                    var key = (answer.ReviewId, group.Key, answer.FindingIndex);
+                    verdicts.Add(key, answer.Verdict);
+                    if (answer.ObservedTransport is { } proof && proof.ModelDigest == digest && work.LineageSha256 is { } lineageHash)
+                    {
+                        observations.Add(key, new(proof.LeaseId, model, proof.ModelDigest, proof.ResponseSha256,
+                            Sha256Hex.Of(reference).Value, work.Child.SourceFingerprint(), lineageHash));
+                    }
                 }
             }
         }
 
         return gated.Select(g => new RepairRecheckFindingView(g.Finding.ReviewId, g.Finding.FindingIndex, g.Finding.Finding.Origin,
             g.Finding.Finding.Path, g.Gate, VerdictFor(g.Gate, verdicts.GetValueOrDefault((g.Finding.ReviewId, g.Finding.Finding.Path, g.Finding.FindingIndex))),
-            "Open")).ToArray();
+            "Open", Observation: observations.GetValueOrDefault((g.Finding.ReviewId, g.Finding.Finding.Path, g.Finding.FindingIndex)))).ToArray();
     }
 
     private static string VerdictFor(string gate, string? modelVerdict) => gate switch

@@ -113,6 +113,10 @@ public sealed record AgentCall(
     [System.Text.Json.Serialization.JsonIgnore]
     public string? ObservationJobId { get; init; }
 
+    /// <summary>Host-owned optional transport metadata sink; never sent to the model.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Action<ObservedAcceptedTransport>? ObserveAcceptedTransport { get; init; }
+
     /// <summary>Optional host-owned metadata correlation; never sent to the model.</summary>
     public AgentTraceContext? Trace { get; init; }
 
@@ -190,6 +194,9 @@ public interface IAgentInvoker
 
 /// <summary>Transport acceptance with an exact observed model digest and response hash. Not a validated decision.</summary>
 public sealed record AcceptedAgentReply(string Text, string LeaseId, string ModelDigest, string ResponseSha256);
+
+/// <summary>Metadata only, for correlating the actual accepted round; no answer text or authority.</summary>
+public sealed record ObservedAcceptedTransport(string LeaseId, string ModelDigest, string ResponseSha256);
 
 /// <summary>Host-only invocation requiring pinned provider identity and returning the exact durable lease.</summary>
 public interface IReceiptBoundAgentInvoker

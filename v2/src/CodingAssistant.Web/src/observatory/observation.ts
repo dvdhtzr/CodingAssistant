@@ -98,7 +98,7 @@ export function observedOperation(event: ActivityEvent): ObservedOperation | nul
     ].includes(v.purpose)
     : Object.hasOwn(operationIdentities, v.id) && operationIdentities[v.id][0] === v.path &&
       operationIdentities[v.id][1] === v.purpose && operationIdentities[v.id].slice(2).includes(event.actor);
-  if (!valid || (v.jobId !== undefined && (v.id !== 'LineageRecheck' ||
+  if (!valid || (v.jobId !== undefined && (!['LineageRecheck', 'RepairRecheck'].includes(v.id) ||
       typeof v.jobId !== 'string' || !runId.test(v.jobId)))) return null;
   const bounded = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 100;
   if (v.policySha256 !== undefined && !hash(v.policySha256)) return null;

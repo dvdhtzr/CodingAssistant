@@ -24,14 +24,19 @@ public sealed class RepairRecheckAgent(AgentPipeline pipeline) : IRepairRechecke
 
     private static readonly string[] Verdicts = ["Addressed", "NotAddressed", "UnableToDetermine"];
 
-    public Task<IReadOnlyList<RepairRecheckVerdict>> VerifyAsync(RepairRecheckInput input, CancellationToken cancellation)
+    public async Task<IReadOnlyList<RepairRecheckVerdict>> VerifyAsync(RepairRecheckInput input, CancellationToken cancellation)
     {
         var expected = input.Items.Select(i => Key(i.ReviewId, i.FindingIndex)).ToHashSet(StringComparer.Ordinal);
         var contract = new AgentContract<IReadOnlyList<RepairRecheckVerdict>>("repair.recheck", MaxAttempts,
             (text, _) => Task.FromResult(Evaluate(text, expected)),
             (error, _) => Task.FromResult<string?>("RECHECK: the reply was not received. Answer with the verdict JSON only."));
-        return pipeline.RunAsync(contract, new AgentCall(input.ProjectId, input.Role, PurposeFor(input.Role), input.Model,
-            input.ReferenceId, SourceFingerprints.OfAny(input.Files), Policy, Messages(input)), cancellation);
+        ObservedAcceptedTransport? accepted = null;
+        var verdicts = await pipeline.RunAsync(contract, new AgentCall(input.ProjectId, input.Role, PurposeFor(input.Role), input.Model,
+            input.ReferenceId, SourceFingerprints.OfAny(input.Files), Policy, Messages(input))
+        {
+            ObservationJobId = input.ObservationJobId,
+        }, cancellation, observeAcceptedCandidate: value => accepted = value);
+        return accepted is null ? verdicts : verdicts.Select(v => v with { ObservedTransport = accepted }).ToArray();
     }
 
     private static AgentVerdict<IReadOnlyList<RepairRecheckVerdict>> Evaluate(string text, HashSet<string> expected)

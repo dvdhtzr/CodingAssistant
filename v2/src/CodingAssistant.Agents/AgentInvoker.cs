@@ -22,8 +22,24 @@ public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients,
     OperationalTrace? observer = null, IProtectedRoundCapture? protectedCapture = null,
     RoleObservationCoverage? roleCoverage = null) : IAgentInvoker, IReceiptBoundAgentInvoker
 {
-    public async Task<string> InvokeAsync(AgentCall call, CancellationToken cancellation) =>
-        (await InvokeObservedAsync(call, call.ExpectedModelDigest, cancellation, call.RequireCurrentAsync)).Text;
+    public async Task<string> InvokeAsync(AgentCall call, CancellationToken cancellation)
+    {
+        var result = await InvokeObservedAsync(call, call.ExpectedModelDigest, cancellation, call.RequireCurrentAsync);
+        if (roleCoverage is not null && call.ObserveAcceptedTransport is { } observe &&
+            Sha256Hex.IsValid(result.ModelDigest) && Sha256Hex.IsValid(result.ResponseSha256))
+        {
+            try
+            {
+                observe(new(result.LeaseId, result.ModelDigest!, result.ResponseSha256!));
+            }
+            catch (Exception)
+            {
+                // Optional observation must not alter the authoritative transport outcome.
+            }
+        }
+
+        return result.Text;
+    }
 
     public async Task<AcceptedAgentReply> InvokeBoundAsync(AgentCall call, string expectedModelDigest, CancellationToken cancellation,
         Func<CancellationToken, Task>? requireCurrent = null)

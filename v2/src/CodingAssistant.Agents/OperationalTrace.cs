@@ -186,7 +186,8 @@ public sealed partial class OperationalTrace(IActivityWriter activity, IActivity
                     additional["operation"]!.AsObject()["maxConsultations"] = context.ContractMaxConsultations.Value;
                 }
 
-                if (operation == AgentObservationOperation.LineageRecheck && HexId.IsValid(call.ObservationJobId))
+                if (operation is (AgentObservationOperation.LineageRecheck or AgentObservationOperation.RepairRecheck) &&
+                    HexId.IsValid(call.ObservationJobId))
                 {
                     additional["operation"]!.AsObject()["jobId"] = call.ObservationJobId;
                 }
