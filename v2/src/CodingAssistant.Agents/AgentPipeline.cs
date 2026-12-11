@@ -91,6 +91,7 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
                 Path = AgentObservationPath.Pipeline,
                 ContractMaxAttempts = contract.MaxAttempts,
                 ContractMaxConsultations = contract.MaxConsultations,
+                RoleContext = RoleObservationCoverage.Context(call, RoleObservationCoverage.PipelineOperation(call, contract.Name)),
             };
             if (!initialEngineer)
             {
@@ -106,6 +107,11 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
             if (manifest is not null)
             {
                 manifest = manifest with { Categories = [.. manifest.Categories, category] };
+            }
+
+            if (trace?.RoleContext is { } categories)
+            {
+                trace = trace with { RoleContext = [.. categories, category] };
             }
         }
 

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { protectedList, protectedDetail } from '../src/observatory/protectedCaptures.ts';
 import { historyPage, historyDetail } from '../src/observatory/history.ts';
 import { invocationGroups, findInvocations, implementationPointer, invocationRoundLink } from '../src/observatory/debugger.ts';
-import { appendPage, emptyFeed, eventRun, observedWorkBinding, observedOperation, operationalTrace, knowledgeSaveEvidence, roleArtifactEvidence, lineageReceipt, providerMetadata, contextManifest, decisionReceipt, leaseRun, roleState, sourceWriteReceipt, visibleEvents, type ActivityEvent, type Lease } from '../src/observatory/observation.ts';
+import { appendPage, emptyFeed, eventRun, observedWorkBinding, observedOperation, operationalTrace, knowledgeSaveEvidence, roleArtifactEvidence, lineageReceipt, roleContext, providerMetadata, contextManifest, decisionReceipt, leaseRun, roleState, sourceWriteReceipt, visibleEvents, type ActivityEvent, type Lease } from '../src/observatory/observation.ts';
 
 const event = (sequence: number, fields: Partial<ActivityEvent> = {}): ActivityEvent => ({
   sequence, kind: 'OllamaRequestStarted', category: 'Engineering', label: 'Local Ollama request started',
@@ -395,4 +395,17 @@ test('AO4 historical lineage receipt requires exact job, role, lease, model, wor
     { status: 'Verified' }, { handoff: { ...saved.handoff, admission: 9 } }]) {
     assert.equal(lineageReceipt({ ...saved, ...changed }, expected), null);
   }
+});
+
+test('AO4 host message category readback is bounded, exact and excludes arbitrary strings', () => {
+  const row = (categories: unknown) => event(1, {
+    actor: 'TechnicalLead', kind: 'ObservatoryInvocationObserved', referenceType: 'ObservatoryInvocation',
+    referenceId: 'a'.repeat(32), payload: { schemaVersion: 1, stage: 'RoundStarted', round: 1, attempt: 1,
+      leaseId: null, hostMessageCount: 3, operation: { id: 'TechnicalLeadPlan', path: 'Pipeline',
+        purpose: 'TechnicalLead', referenceSha256: 'b'.repeat(64), knowledgeContextSha256: null }, roleContext: categories },
+  });
+  assert.deepEqual(roleContext(row(['Objective', 'ApprovedSpecification', 'ApprovedArchitecture'])),
+    ['Objective', 'ApprovedSpecification', 'ApprovedArchitecture']);
+  assert.equal(roleContext(row(['Objective', 'private-canary', 'ApprovedArchitecture'])), null);
+  assert.equal(roleContext(row(['Objective'])), null);
 });

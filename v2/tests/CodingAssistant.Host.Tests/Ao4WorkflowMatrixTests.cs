@@ -127,6 +127,16 @@ internal static class Ao4MatrixEvidence
                 Assert.Equal(identity.GetRawText(), step.Payload.GetProperty("operation").GetRawText());
             }
 
+            if (operation != "SoftwareEngineerImplementation")
+            {
+                foreach (var round in steps.Where(x => Stage(x.Payload) == "RoundStarted"))
+                {
+                    var categories = round.Payload.GetProperty("roleContext").EnumerateArray().ToArray();
+                    Assert.Equal(round.Payload.GetProperty("hostMessageCount").GetInt32(), categories.Length);
+                    Assert.All(categories, category => Assert.True(category.GetString()?.Length is > 0 and <= 64));
+                }
+            }
+
             var links = steps.Where(x => Stage(x.Payload) == "LeaseLinked").ToArray();
             Assert.NotEmpty(links);
             foreach (var link in links)

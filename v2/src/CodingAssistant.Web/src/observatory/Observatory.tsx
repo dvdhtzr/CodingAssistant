@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ApiError, getJson, projectPath } from '../shared/api';
-import { eventRun, leaseRun, observedOperation, observedWorkBinding, workReference, operationalTrace, knowledgeSaveEvidence, roleArtifactEvidence, lineageReceipt, type LineageReceipt, ordinaryRecheckReceipt, type OrdinaryRecheckReceipt, providerMetadata, contextManifest, decisionReceipt, roleState, roles, sourceWriteReceipt, visibleEvents, type SourceWriteReceipt, type ActivityEvent, type Filters, type Project } from './observation';
+import { eventRun, leaseRun, observedOperation, observedWorkBinding, workReference, operationalTrace, knowledgeSaveEvidence, roleArtifactEvidence, lineageReceipt, type LineageReceipt, ordinaryRecheckReceipt, type OrdinaryRecheckReceipt, roleContext, providerMetadata, contextManifest, decisionReceipt, roleState, roles, sourceWriteReceipt, visibleEvents, type SourceWriteReceipt, type ActivityEvent, type Filters, type Project } from './observation';
 import { useObservations, type ObservationSnapshot } from './useObservations';
 import { RecordingPanel } from './RecordingPanel';
 import { findInvocations, implementationPointer, invocationGroups, invocationRoundLink } from './debugger';
@@ -310,6 +310,7 @@ function EventDetail({ event, snapshot, projectId }: { event: ActivityEvent; sna
   const provider = providerMetadata(event);
   const operation = trace ? observedOperation(event) : null;
   const context = contextManifest(event);
+  const selectedContext = roleContext(event);
   const decision = decisionReceipt(event);
   const invocationEvent = event.kind === 'ObservatoryInvocationObserved' && event.referenceType === 'ObservatoryInvocation';
   const related = invocationEvent ? snapshot.feed.events.filter(e => e.kind === 'ObservatoryInvocationObserved' &&
@@ -392,7 +393,11 @@ function EventDetail({ event, snapshot, projectId }: { event: ActivityEvent; sna
         <p>{file.sha256}</p></li>)}</ol>
       {context.sourceFiles.length === 0 && <p>No prior source files supplied.</p>}
     </section>}
-    {trace && !context && <p className="notice">Semantic context selection manifest unavailable for this observation. Recorded message counts and provider metadata do not establish selected content.</p>}
+    {selectedContext && <section aria-label="Role context selection"><h3>Actual host-selected message categories</h3>
+      <p className="notice">Fixed host envelope categories in constructed message order. Content and model reasoning are not captured.</p>
+      <ol>{selectedContext.map((category, i) => <li key={i}>{category}</li>)}</ol>
+    </section>}
+    {trace && !context && !selectedContext && <p className="notice">Semantic context selection manifest unavailable for this observation. Recorded message counts and provider metadata do not establish selected content.</p>}
     {provider && <section aria-label="Local provider metadata">
       <h3>Actual prepared Ollama request</h3>
       <p className="notice">Metadata from the serialized conversation. Delivery is unknown for a failed or cancelled request. Character counts are not token counts.</p>

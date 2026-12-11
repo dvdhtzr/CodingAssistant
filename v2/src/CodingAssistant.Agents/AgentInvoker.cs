@@ -65,6 +65,7 @@ public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients,
         {
             Operation = RoleObservationCoverage.DirectOperation(call),
             Path = AgentObservationPath.DirectRound,
+            RoleContext = RoleObservationCoverage.Context(call, RoleObservationCoverage.DirectOperation(call)),
         };
         trace.ObservationHealth.SuppressCapture();
         await observer.RecordInitialRoundAsync(call, call, trace);

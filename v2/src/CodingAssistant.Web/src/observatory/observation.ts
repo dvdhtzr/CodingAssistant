@@ -556,3 +556,21 @@ export function ordinaryRecheckReceipt(value: unknown, expected: { jobId: string
     responseSha256: v.responseSha256, sourceSha256: v.sourceSha256, lineageSha256: v.lineageSha256,
     verdictsSha256: v.verdictsSha256, jobState: String(v.jobState), findings };
 }
+
+const roleContextCategories = new Set(['Objective', 'InterviewOwnerTurn', 'InterviewAgentTurn', 'SpecificationRequest',
+  'ArchitectureTopicObjectiveSpecification', 'ArchitectureTopicObjective', 'ApprovedSpecification', 'ApprovedArchitecture',
+  'ApprovedPlan', 'ApprovedCriteria', 'AssignmentReviewEvidence', 'CurrentWorkPlan', 'ClassifiedFindings',
+  'AuthorizedReplacementFiles', 'OtherSourceMetadata', 'ProjectedRepairSource', 'RecheckFindings', 'RepairedFiles',
+  'DraftFileAndPriorExcerpts', 'SourceInventory', 'AssignedFile', 'SourceStatus', 'CompanionFiles',
+  'ExactLineageEvidence', 'ExactIssueEvidence', 'EvaluatorCriterionEvidence', 'DelegatedFindingEvidence',
+  'McpQuestion', 'McpReturnedResult', 'KnowledgeReference', 'KnowledgeQuestion', 'TransportCorrection',
+  'ContractCorrection', 'AtlasConsultation']);
+
+export function roleContext(event: ActivityEvent): string[] | null {
+  const trace = operationalTrace(event);
+  if (!observedOperation(event) || trace?.stage !== 'RoundStarted') return null;
+  const rows = (event.payload as Record<string, unknown>).roleContext;
+  if (!Array.isArray(rows) || rows.length < 1 || rows.length > 80 || rows.length !== trace.hostMessageCount ||
+      !rows.every(row => typeof row === 'string' && roleContextCategories.has(row))) return null;
+  return [...rows];
+}

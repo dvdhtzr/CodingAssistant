@@ -177,6 +177,12 @@ public sealed partial class OperationalTrace(IActivityWriter activity, IActivity
                         : operation == AgentObservationOperation.SolutionArchitectKnowledgeRecommendation && Sha256Hex.IsValid(call.SourceSha256)
                             ? call.SourceSha256 : null,
                 }, JsonSerializerOptions.Web);
+                if (stage == OperationalTraceStage.RoundStarted && context.RoleContext is { Count: > 0 and <= 80 } categories &&
+                    categories.Count == call.Messages.Count)
+                {
+                    additional["roleContext"] = JsonSerializer.SerializeToNode(categories, JsonSerializerOptions.Web);
+                }
+
                 additional["operation"]!.AsObject()["policySha256"] =
                     Sha256Hex.Of(AgentRoster.Instructions(call.Role) + "\n" + call.Policy).Value;
                 if (context.Path == AgentObservationPath.Pipeline && context.ContractMaxAttempts is >= 0 and <= 100 &&
