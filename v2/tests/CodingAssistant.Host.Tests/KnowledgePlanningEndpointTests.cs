@@ -1,9 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using CodingAssistant.Agents.Ollama;
 using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Knowledge;
+using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Knowledge;
 using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;

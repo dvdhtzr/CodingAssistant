@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using CodingAssistant.Agents.Ollama;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;

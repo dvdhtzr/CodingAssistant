@@ -157,8 +157,11 @@ public sealed class Ak3IntegratedAcceptanceTests
                         o => o.TryGetProperty("runtimeProfileId", out var profile) && profile.GetString() == "static-web");
                     await Post(root + "/architecture-decisions/" + topic + "/review", new
                     {
-                        schemaVersion = 1, expectedRevision = proposal.GetProperty("revision").GetInt32(),
-                        proposalSha256 = hash, action = "Approve", selectedOptionId = option.GetProperty("id").GetString(),
+                        schemaVersion = 1,
+                        expectedRevision = proposal.GetProperty("revision").GetInt32(),
+                        proposalSha256 = hash,
+                        action = "Approve",
+                        selectedOptionId = option.GetProperty("id").GetString(),
                         confirmation = "APPROVE " + hash,
                     });
                 }
@@ -174,15 +177,21 @@ public sealed class Ak3IntegratedAcceptanceTests
                 var revision = plan.GetProperty("revision").GetInt32();
                 await Post(root + "/implementation-plan/approve", new
                 {
-                    schemaVersion = 1, expectedRevision = revision, planSha256 = planHash, confirmation = "APPROVE " + planHash,
+                    schemaVersion = 1,
+                    expectedRevision = revision,
+                    planSha256 = planHash,
+                    confirmation = "APPROVE " + planHash,
                 });
                 KnowledgeJobSelection Select() => new(HexId.New(), query, selections, null);
                 var engineering = new KnowledgeEngineeringRequest(revision, planHash, Select());
                 var engineeringPreview = await Post(knowledge + "engineering/preview", engineering);
-                engineering = engineering with { Knowledge = engineering.Knowledge with
+                engineering = engineering with
                 {
-                    Confirmation = engineeringPreview.GetProperty("confirmation").GetString(),
-                } };
+                    Knowledge = engineering.Knowledge with
+                    {
+                        Confirmation = engineeringPreview.GetProperty("confirmation").GetString(),
+                    }
+                };
                 var started = await Post(knowledge + "engineering/start", engineering);
                 runId = started.GetProperty("run").GetProperty("id").GetString()!;
                 var store = host.Services.GetRequiredService<IEngineeringStore>();
@@ -252,8 +261,13 @@ public sealed class Ak3IntegratedAcceptanceTests
 
                     receiptEvidence = JsonSerializer.SerializeToElement(events.Select(e => new
                     {
-                        e.Sequence, role = e.Actor.ToString(), e.ReferenceType, e.ReferenceId, e.SourceSha256,
-                        e.Model, payloadSha256 = Sha256Hex.Of(e.PayloadJson).Value,
+                        e.Sequence,
+                        role = e.Actor.ToString(),
+                        e.ReferenceType,
+                        e.ReferenceId,
+                        e.SourceSha256,
+                        e.Model,
+                        payloadSha256 = Sha256Hex.Of(e.PayloadJson).Value,
                         receipt = JsonSerializer.Deserialize<JsonElement>(e.PayloadJson),
                     }));
                     Assert.False(await db.NativePilotAttempts.AnyAsync(token));
@@ -287,9 +301,21 @@ public sealed class Ak3IntegratedAcceptanceTests
             Assert.Equal(serverVersion, await catalog.ReadAsync(token));
             await File.WriteAllTextAsync(Required("CA_AK3_REPORT"), JsonSerializer.Serialize(new
             {
-                passed = true, commit = Required("CA_AK3_COMMIT"), classification = "ACTUAL_LOCAL_AK3_SIX_ROLE_SOURCE_ONLY",
-                projectId = id.Value, runId, sourceHash, roles, pins, serverVersion, mcp, receiptEvidence,
-                restartReadback = true, sourceRevocationDenied = true, replayDenied = true, executionEnabled = false,
+                passed = true,
+                commit = Required("CA_AK3_COMMIT"),
+                classification = "ACTUAL_LOCAL_AK3_SIX_ROLE_SOURCE_ONLY",
+                projectId = id.Value,
+                runId,
+                sourceHash,
+                roles,
+                pins,
+                serverVersion,
+                mcp,
+                receiptEvidence,
+                restartReadback = true,
+                sourceRevocationDenied = true,
+                replayDenied = true,
+                executionEnabled = false,
                 generatedSourceExecuted = false,
             }, new JsonSerializerOptions { WriteIndented = true }), token);
         }

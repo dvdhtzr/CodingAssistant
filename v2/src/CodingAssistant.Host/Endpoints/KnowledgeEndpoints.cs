@@ -1,10 +1,10 @@
 using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Inference;
-using CodingAssistant.Domain.Activity;
 using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Application.Planning;
 using CodingAssistant.Application.Projects;
 using CodingAssistant.Domain;
+using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Knowledge;
 using CodingAssistant.Domain.Primitives;
