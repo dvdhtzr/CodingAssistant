@@ -25,12 +25,13 @@ public sealed class KnowledgePlanningEndpointTests
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Curated_role_context_preserves_canonical_proposal_and_exact_authority(bool requirements)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task Curated_role_context_preserves_canonical_proposal_and_exact_authority(bool requirements, bool rejectPlan)
     {
         using var embedding = new EmbeddingFixture();
-        var chat = new ChatFixture(requirements);
+        var chat = new ChatFixture(requirements, rejectPlan);
         void Register(IServiceCollection services)
         {
             services.AddSingleton<IModelCatalog>(new FixedCatalog([.. TestHost.InstalledModels, Embedding]));
@@ -96,7 +97,25 @@ public sealed class KnowledgePlanningEndpointTests
         Assert.Equal(2, embedding.Calls);
         Assert.Empty(chat.Messages);
 
-        var response = await PlanningEndpointTests.Json(await client.PostAsJsonAsync(path + prefix + operation, Body(selected, phrase), Token));
+        using var result = await client.PostAsJsonAsync(path + prefix + operation, Body(selected, phrase), Token);
+        if (rejectPlan)
+        {
+            await PlanningEndpointTests.Refused(result, HttpStatusCode.BadGateway, "MODEL_OUTPUT_REJECTED");
+            Assert.Equal(3, embedding.Calls);
+            Assert.Equal(1, chat.Calls);
+            Assert.Contains(host.Logs.Entries, line => line.Contains("Knowledge TechnicalLead plan rejected: EXTRA_FIELDS:", StringComparison.Ordinal));
+            Assert.DoesNotContain(host.Logs.Entries, line => line.Contains(ChatFixture.RejectedMarker, StringComparison.Ordinal));
+            await using var rejectedDb = await contexts.CreateDbContextAsync(Token);
+            Assert.False(await rejectedDb.ImplementationPlans.AnyAsync(p => p.ProjectId == project.Id, Token));
+            Assert.False(await rejectedDb.ActivityEvents.AnyAsync(e => e.ProjectId == project.Id &&
+                (e.Kind == "PlanProposed" || e.Kind == "RoleKnowledgeContextUsed" || e.Kind == "RoleKnowledgeCitation"), Token));
+            Assert.Single(await rejectedDb.InferenceLeases.AsNoTracking().Where(l => l.ProjectId == project.Id &&
+                l.Role == CodingAssistant.Domain.Agents.AgentRole.TechnicalLead && l.ReferenceId.StartsWith("role-knowledge:"))
+                .ToListAsync(Token));
+            return;
+        }
+
+        var response = await PlanningEndpointTests.Json(result);
         var artifact = requirements ? response.GetProperty("specification") : response;
         Assert.Equal(requirements ? "Draft" : "Proposed", artifact.GetProperty("status").GetString());
         var artifactHash = artifact.GetProperty(requirements ? "sha256" : "planSha256").GetString();
@@ -104,6 +123,12 @@ public sealed class KnowledgePlanningEndpointTests
         Assert.Contains(chat.Messages, m => m.Role == ChatRole.User && m.Text!.Contains(Reference, StringComparison.Ordinal));
         Assert.DoesNotContain(chat.Messages, m => m.Role == ChatRole.System && m.Text!.Contains(Reference, StringComparison.Ordinal));
         Assert.False(chat.ToolsSupplied);
+        Assert.Equal(1, chat.Calls);
+        if (!requirements)
+        {
+            Assert.Contains("never as extra JSON fields", chat.Policy, StringComparison.Ordinal);
+            Assert.Contains("Supply all arrays even when empty", chat.Policy, StringComparison.Ordinal);
+        }
 
         await using (var db = await contexts.CreateDbContextAsync(Token))
         {
@@ -135,10 +160,13 @@ public sealed class KnowledgePlanningEndpointTests
         }
     }
 
-    private sealed class ChatFixture(bool requirements) : IChatClientFactory, IChatClient
+    private sealed class ChatFixture(bool requirements, bool rejectPlan) : IChatClientFactory, IChatClient
     {
+        public const string RejectedMarker = "AK3-PRIVATE-REJECTED-PLAN-CONTENT";
         public List<ChatMessage> Messages { get; } = [];
         public bool ToolsSupplied { get; private set; }
+        public int Calls { get; private set; }
+        public string Policy { get; private set; } = "";
         public IChatClient Create(string model, AgentPurpose purpose)
         {
             Assert.Equal(requirements ? AgentPurpose.Specification : AgentPurpose.TechnicalLead, purpose);
@@ -148,10 +176,14 @@ public sealed class KnowledgePlanningEndpointTests
         public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
             CancellationToken cancellationToken = default)
         {
-            Messages.AddRange(messages);
+            Calls++;
+            var history = messages.ToArray();
+            Messages.AddRange(history);
+            Policy = (options?.Instructions ?? "") + string.Join("\n", history.Where(m => m.Role == ChatRole.System).Select(m => m.Text));
             ToolsSupplied = options?.Tools is { Count: > 0 };
-            return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant,
-                requirements ? "# Offline notes\n\n## Goal\n" + new string('x', 400) : ScriptedChat.Plan)));
+            var reply = rejectPlan ? JsonSerializer.Serialize(new { unexpected = RejectedMarker })
+                : requirements ? "# Offline notes\n\n## Goal\n" + new string('x', 400) : ScriptedChat.Plan;
+            return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, reply)));
         }
 
         public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages,
