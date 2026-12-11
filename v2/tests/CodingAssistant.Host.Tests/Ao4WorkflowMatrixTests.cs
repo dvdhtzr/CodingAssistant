@@ -90,6 +90,7 @@ public sealed class Ao4WorkflowMatrixTests
             await db.Database.ExecuteSqlRawAsync("""
                 CREATE TRIGGER ao4_fixture_reject_optional_observations BEFORE INSERT ON activity_events
                 WHEN NEW.kind = 'ObservatoryInvocationObserved'
+                    AND json_extract(NEW.payload_json, '$.stage') = 'RoundStarted'
                 BEGIN SELECT RAISE(ABORT, 'AO4 optional observation failure'); END;
                 """, Token);
         }

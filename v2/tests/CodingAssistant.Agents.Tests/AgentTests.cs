@@ -570,6 +570,139 @@ public sealed class AgentInvokerTests
         Assert.Empty(observations.Events);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Ao4_adjacent_batches_preserve_stages_and_flush_before_async_validation(bool asynchronous)
+    {
+        var leases = new MemoryLeases();
+        var observations = new BatchActivity();
+        var observer = new OperationalTrace(observations, observations, TimeProvider.System,
+            NullLogger<OperationalTrace>.Instance);
+        var coverage = new RoleObservationCoverage();
+        var invoker = new AgentInvoker(Gate(leases), new FixedFactory(new CapturingChatClient("answer")),
+            new DigestCatalog(), observer, roleCoverage: coverage);
+        var pipeline = new AgentPipeline(invoker, NullLogger<AgentPipeline>.Instance, observer, roleCoverage: coverage);
+        var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task<AgentVerdict<string>> Evaluate(string text, int attempt)
+        {
+            if (asynchronous)
+            {
+                await release.Task.WaitAsync(Token);
+            }
+
+            return new AgentVerdict<string>.Accept(text);
+        }
+
+        var contract = new AgentContract<string>("technical-lead.plan", 1, Evaluate, (_, _) => Task.FromResult<string?>(null));
+        var call = new AgentCall(ProjectId.New(), AgentRole.TechnicalLead, AgentPurpose.TechnicalLead,
+            "qwen2.5-coder:14b", "fixture", null, "private policy", [new(AgentSpeaker.User, "private input")]);
+        var run = pipeline.RunAsync(contract, call, Token);
+        if (asynchronous)
+        {
+            try
+            {
+                await observations.TransportWritten.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
+                Assert.Equal(new[] { 3, 1 }, observations.BatchSizes.ToArray());
+                Assert.DoesNotContain("CandidateAccepted", observations.Stages.ToArray());
+            }
+            finally
+            {
+                release.TrySetResult(true);
+            }
+        }
+
+        Assert.Equal("answer", await run);
+        Assert.Equal(asynchronous ? new[] { 3, 1, 1 } : new[] { 3, 2 }, observations.BatchSizes.ToArray());
+        Assert.Equal(new[] { "InvocationStarted", "RoundStarted", "LeaseLinked", "TransportReturned", "CandidateAccepted" },
+            observations.Stages.ToArray());
+        Assert.Equal(InferenceLeaseState.ResponseAccepted, Assert.Single(leases.States.Values));
+    }
+
+    [Fact]
+    public async Task Ao4_pending_initial_pair_is_durable_before_waiting_for_scheduler()
+    {
+        var leases = new MemoryLeases();
+        var scheduler = new InferenceScheduler(new InferenceSchedulerOptions());
+        var gate = new InferenceGate(scheduler, leases, new NullActivity(), new NullActivity(), TimeProvider.System,
+            NullLogger<InferenceGate>.Instance);
+        var observations = new BatchActivity();
+        var observer = new OperationalTrace(observations, observations, TimeProvider.System,
+            NullLogger<OperationalTrace>.Instance);
+        var invoker = new AgentInvoker(gate, new FixedFactory(new CapturingChatClient("answer")),
+            new DigestCatalog(), observer, roleCoverage: new RoleObservationCoverage());
+        var call = new AgentCall(ProjectId.New(), AgentRole.TechnicalLead, AgentPurpose.TechnicalLead,
+            "qwen2.5-coder:14b", "fixture", null, "private policy", [new(AgentSpeaker.User, "private input")]);
+        using var slot = await scheduler.AcquireAsync(Token);
+        var run = invoker.InvokeAsync(call, Token);
+        try
+        {
+            await observations.FirstWritten.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
+            Assert.Equal(new[] { "InvocationStarted", "RoundStarted" }, observations.Stages.ToArray());
+            Assert.Empty(leases.States);
+        }
+        finally
+        {
+            slot.Dispose();
+        }
+
+        Assert.Equal("answer", await run);
+        Assert.Equal(new[] { 2, 1, 1 }, observations.BatchSizes.ToArray());
+        Assert.Equal(new[] { "InvocationStarted", "RoundStarted", "LeaseLinked", "TransportReturned" },
+            observations.Stages.ToArray());
+    }
+
+    [Fact]
+    public async Task Ao4_cancel_before_admission_flushes_initial_and_cancelled_without_a_lease()
+    {
+        var leases = new MemoryLeases();
+        var observations = new BatchActivity();
+        var observer = new OperationalTrace(observations, observations, TimeProvider.System,
+            NullLogger<OperationalTrace>.Instance);
+        var invoker = new AgentInvoker(Gate(leases), new FixedFactory(new CapturingChatClient("answer")),
+            new DigestCatalog(), observer, roleCoverage: new RoleObservationCoverage());
+        var call = new AgentCall(ProjectId.New(), AgentRole.TechnicalLead, AgentPurpose.TechnicalLead,
+            "qwen2.5-coder:14b", "fixture", null, "private policy", [new(AgentSpeaker.User, "private input")]);
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => invoker.InvokeAsync(call, cancelled.Token));
+        Assert.Equal(new[] { 3 }, observations.BatchSizes.ToArray());
+        Assert.Equal(new[] { "InvocationStarted", "RoundStarted", "InvocationCancelled" }, observations.Stages.ToArray());
+        Assert.Empty(leases.States);
+    }
+
+    private sealed class BatchActivity : IActivityWriter, IActivityNotifier, IObservatoryObservationBatchWriter
+    {
+        public ConcurrentQueue<int> BatchSizes { get; } = new();
+        public ConcurrentQueue<string> Stages { get; } = new();
+        public TaskCompletionSource<bool> FirstWritten { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<bool> TransportWritten { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task AppendAsync(ActivityEvent activity, CancellationToken cancellation) => AppendBatchAsync([activity], cancellation);
+
+        public Task AppendBatchAsync(IReadOnlyList<ActivityEvent> observations, CancellationToken cancellation)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            BatchSizes.Enqueue(observations.Count);
+            foreach (var row in observations)
+            {
+                using var document = System.Text.Json.JsonDocument.Parse(row.PayloadJson);
+                Stages.Enqueue(document.RootElement.GetProperty("stage").GetString()!);
+            }
+
+            FirstWritten.TrySetResult(true);
+            if (Stages.Contains("TransportReturned"))
+            {
+                TransportWritten.TrySetResult(true);
+            }
+
+            return Task.CompletedTask;
+        }
+
+        public Task NotifyAsync(ProjectId projectId, CancellationToken cancellation) => Task.CompletedTask;
+    }
+
     private static InferenceGate Gate(MemoryLeases leases) =>
         new(new InferenceScheduler(new InferenceSchedulerOptions()), leases, new NullActivity(), new NullActivity(),
             TimeProvider.System, NullLogger<InferenceGate>.Instance);
