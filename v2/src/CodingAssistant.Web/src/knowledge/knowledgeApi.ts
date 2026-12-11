@@ -1,7 +1,7 @@
 import { ApiError, projectPath, sessionToken } from '../shared/api';
 
 export type Source = { sourceId: string; version: number; title: string; sourceSha256: string; approvalSha256: string;
-  model: string; modelDigest: string; authorized: boolean; indexState: string; indexSha256: string | null };
+  model: string; modelDigest: string; authorized: boolean; indexState: string; indexSha256: string | null; provenanceJson?: string | null };
 export type Selection = Pick<Source, 'sourceId' | 'version' | 'approvalSha256'>;
 export type Citation = Selection & { title: string; sourceSha256: string; indexSha256: string; offset: number; textSha256: string;
   text: string; similarity: number };

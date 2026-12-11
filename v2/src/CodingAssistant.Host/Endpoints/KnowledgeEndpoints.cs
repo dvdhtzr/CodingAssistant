@@ -1,4 +1,6 @@
+using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Inference;
+using CodingAssistant.Domain.Activity;
 using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Application.Planning;
 using CodingAssistant.Application.Projects;
@@ -24,6 +26,37 @@ public static class KnowledgeEndpoints
         var group = api.MapGroup("/projects/{projectId}/knowledge");
         group.MapGet("/sources", async (string projectId, IKnowledgeSourceStore sources, CancellationToken cancellation) =>
             Results.Ok(await sources.ListAsync(ProjectId.Parse(projectId), cancellation)));
+
+        group.MapGet("/curation/evidence", async (string projectId, long sequence, ProjectService projects,
+            IActivityReader activity, CancellationToken cancellation) =>
+        {
+            var id = ProjectId.Parse(projectId);
+            _ = await projects.GetAsync(id, cancellation);
+            if (sequence <= 0)
+            {
+                throw new DomainException(ErrorCode.InvalidInput);
+            }
+
+            var rows = await activity.ReadAfterAsync(id, sequence - 1, 1, null, cancellation);
+            var row = rows.SingleOrDefault();
+            if (row is null || row.Sequence != sequence || row.ProjectId != id ||
+                row.Origin != ActivityOrigin.HostObservation || !Sha256Hex.IsValid(row.SourceSha256))
+            {
+                throw new DomainException(ErrorCode.NotFound);
+            }
+
+            return Results.Ok(new
+            {
+                row.Sequence,
+                eventSha256 = KnowledgeCuration.EvidenceDigest(row),
+                row.Kind,
+                actor = row.Actor.ToString(),
+                row.SourceSha256,
+                row.ReferenceType,
+                row.ReferenceId,
+                row.CreatedUtc
+            });
+        });
 
         group.MapPost("/sources/preview", async (string projectId, SourceRequest request, ProjectService projects,
             IModelCatalog models, CancellationToken cancellation) =>

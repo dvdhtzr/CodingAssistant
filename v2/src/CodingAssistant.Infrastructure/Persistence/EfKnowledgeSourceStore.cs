@@ -136,6 +136,12 @@ internal sealed class EfKnowledgeSourceStore(IDbContextFactory<AppDbContext> con
     internal static async Task RequireEvidenceAsync(AppDbContext context, ProjectId projectId,
         KnowledgeProvenance provenance, CancellationToken cancellation)
     {
+        if (provenance.Evidence.Count == 0)
+        {
+            KnowledgeCuration.RequireEvidence(projectId, provenance, []);
+            return;
+        }
+
         var sequences = provenance.Evidence.Select(e => e.Sequence).ToArray();
         var rows = await context.ActivityEvents.AsNoTracking().Where(e =>
             e.ProjectId == projectId && sequences.Contains(e.Sequence)).ToListAsync(cancellation);

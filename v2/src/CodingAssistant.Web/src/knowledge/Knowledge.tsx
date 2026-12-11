@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { getJson, projectPath } from '../shared/api';
+import { CurationFields, emptyProvenance, type Provenance } from './CurationFields';
 import { knowledgePath, newId, post, requireConfirmation, selectionOf, type Decision, type Operation,
   type Preview, type SearchResult, type Source, type SourcePreview, type Usage } from './knowledgeApi';
 
@@ -37,6 +38,7 @@ function ProjectKnowledge({ project }: { project: string }) {
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [replaceId, setReplaceId] = useState('');
+  const [provenance, setProvenance] = useState<Provenance | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [query, setQuery] = useState('');
   const [topic, setTopic] = useState('technology-stack');
@@ -95,13 +97,15 @@ function ProjectKnowledge({ project }: { project: string }) {
     if (!canPreview || !title.trim() || !content.trim() || !model || sourceBytes > 8192 || (replaceId && !previous)) return;
     const c = begin();
     const draft = { sourceId: previous?.sourceId ?? newId(), expectedVersion: previous?.version ?? 0,
-      previousApprovalSha256: previous?.approvalSha256 ?? null, title, text: content, model };
+      previousApprovalSha256: previous?.approvalSha256 ?? null, title, text: content, model,
+      ...(provenance ? { provenance } : {}) };
     try {
       const value = await post<SourcePreview>(project, 'sources/preview', draft, c.signal);
       if (c.signal.aborted) return;
       remember('sources/approve', { ...draft, modelDigest: value.modelDigest }, value.preview.confirmation,
         'Source ' + title + ', version ' + value.preview.version + ', ' + value.preview.chunkCount + ' chunks; source SHA-256 ' +
-        value.preview.sourceSha256 + '; embedding model ' + model + ' @ ' + value.modelDigest);
+        value.preview.sourceSha256 + '; embedding model ' + model + ' @ ' + value.modelDigest +
+        (provenance ? '; owner-attested provenance: ' + JSON.stringify(provenance) : '; legacy architecture-only scope'));
     } catch { if (!c.signal.aborted) setMessage('Source preview refused. No approval was submitted.'); }
     finally { finish(c); }
   }
@@ -191,6 +195,10 @@ function ProjectKnowledge({ project }: { project: string }) {
         <option value="">Select installed embedding model</option>{models.map(m => <option key={m}>{m}</option>)}</select></label>
       <label>Source text (plain text or Markdown) <textarea rows={7} maxLength={8192} value={content}
         onChange={e => { setContent(e.target.value); invalidate(); }} /></label><small>{sourceBytes} / 8192 UTF-8 bytes</small>
+      <label><input type="checkbox" checked={provenance !== null}
+        onChange={e => { setProvenance(e.target.checked ? emptyProvenance() : null); invalidate(); }} />Curate with explicit provenance and role purposes</label>
+      {provenance && <CurationFields project={project} value={provenance}
+        change={next => { setProvenance(next); invalidate(); }} />}
       <button disabled={!title.trim() || !content.trim() || !model || sourceBytes > 8192} onClick={() => void previewSource()}>Preview source approval</button>
     </fieldset>
     <section><h2>Current source versions</h2>
@@ -200,6 +208,8 @@ function ProjectKnowledge({ project }: { project: string }) {
           onChange={e => { setSelected(v => e.target.checked ? [...v, s.sourceId] : v.filter(id => id !== s.sourceId)); invalidate(); }} />
           <strong>{s.title} · v{s.version}</strong></label>
         <p>{s.authorized ? s.indexState : 'Revoked'} · {s.model}</p><code>{s.sourceSha256}</code>
+        {s.provenanceJson ? <details><summary>Approved provenance and purposes</summary><pre>{s.provenanceJson}</pre></details> :
+          <small>Legacy architecture-only scope</small>}
         <div className="knowledge-actions"><button disabled={!canPreview || !s.authorized || s.indexState !== 'None'}
           onClick={() => void previewRow(s, 'index')}>Preview indexing</button>
           <button disabled={!canPreview || !s.authorized} onClick={() => void previewRow(s, 'sources/revoke')}>Preview revocation</button></div>
