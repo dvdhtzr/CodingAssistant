@@ -1,6 +1,9 @@
 # Coordinated V2 / Agent Observatory roadmap
 
-**Active delivery tracker:** [AK1–AK3 implementation and continuation plan](AK_IMPLEMENTATION_PLAN.md). Continue the first unfinished work package on feature/ak1-agent-knowledge (draft PR #330); one consolidated acceptance gate per feature. This supersedes stale active-work notes, not original criteria.
+**Current checkpoint — 2026-12-10:** Owner reported `AK1_ACCEPTANCE_PASS` at `b9ed773473205029c78164a252d3b3377ab8577f`; PR #330 merged by explicit owner approval at `ba085e1b3bf146232ea987069bbdd0aa86247965`. AK1 development acceptance is closed. Raw final report, observed model digests and counts not independently supplied; no invented evidence. Active branch `feature/ak2-agent-capabilities`; AK2 is next, AK3 and AO4 remain gated. Owner approved Knowledge Acquisition and Curation within existing AK milestones. Preserve all original V8/D12, AET, G1/G2, #76/#111 and promotion/cutover obligations. Local Ollama only; production execution disabled.
+
+
+**Active delivery tracker:** [AK1–AK3 implementation and continuation plan](AK_IMPLEMENTATION_PLAN.md). Continue the first unfinished work package on feature/ak2-agent-capabilities; one consolidated acceptance gate per feature. This supersedes stale active-work notes, not original criteria.
 
 **Current checkpoint — 2026-12-10:** Owner reports `V8_FINAL_INTEGRATION_PASS` for the V8 development foundation; main inspected at `00fa0c5b004203499e905aaaf3fb8758ab514d45` (PR #329). Raw local final report, tested SHA and counts were not supplied with this amendment; do not infer them. V8 development integration is accepted for sequencing, not generated-source runtime qualification, product acceptance, execution promotion or cutover. D12.4 E3/F and original outstanding qualification obligations remain open, not waived. Owner approved AK1 → AK2 → AK3 before AO4. See [coordinated roadmap](COORDINATED_ROADMAP.md) and [knowledge/tool plan](V8_AGENT_KNOWLEDGE_TOOL_INTEGRATION_PLAN.md). Original order identifiers retained; 3a–3c are insertion positions, not renumbered milestones.
 
@@ -11,8 +14,8 @@ Owner-approved sequence, 2026-12-06. Verified integration baseline: `549c5178451
 | 1 | Reconcile integration baseline | Complete for sequence and integration; V8 route audit carried into V8 |
 | 2 | AO3 Final Acceptance | Accepted and merged #310 at e6eaebbd; explicit owner-approved controlled replay alternative |
 | 3 | V8 | Development integration accepted for sequencing; #329; owner-reported V8_FINAL_INTEGRATION_PASS; runtime/product acceptance open |
-| 3a | AK1 — Agent Knowledge (RAG) | Active; AK1_ACCEPTANCE_PASS pending |
-| 3b | AK2 — Agent Capabilities (MCP) | Pending AK1; AK2_ACCEPTANCE_PASS |
+| 3a | AK1 — Agent Knowledge (RAG) | Accepted; owner-reported AK1_ACCEPTANCE_PASS; PR #330 merged |
+| 3b | AK2 — Agent Capabilities (MCP) | Active; AK2_ACCEPTANCE_PASS pending |
 | 3c | AK3 — Six-role Knowledge and Tool Integration | Pending AK2; AK3_ACCEPTANCE_PASS |
 | 4 | AO4 | Genuine six-role coverage after stable V8 contracts and AK3 acceptance |
 | 5 | AET scenario acceptance | All 20 original scenarios accounted for with evidence boundaries |
@@ -471,3 +474,7 @@ Next development priority: [agent knowledge and tool integration](V8_AGENT_KNOWL
 starting with a practical local RAG vertical slice, then MCP. Preserve
 all existing permission, local-only, isolation, evidence and execution gates.
 Consolidate validation by feature rather than continuing optional optimization.
+
+## Owner-approved knowledge acquisition and curation — 2026-12-10
+
+Extend the existing AK roadmap, without reopening AK1 or replacing its accepted gate. AK2 remains MCP capabilities first; AK3 includes incremental knowledge acquisition and curation integrated with role-specific retrieval. Authoritative technical documentation (official versioned references, explicitly approved import, license/source provenance and freshness), project-specific knowledge (approved requirements, architecture decisions, repository documentation and exact revisions), and evidence-backed institutional learning (reviewed findings, observed outcomes, reproducible evidence and limitations) must be separately identifiable. Use existing immutable project-scoped source/version/hash approvals, revocation and index receipts. No silent global sharing, uncontrolled crawler, automatic external access, unreviewed memory promotion or tool escalation. Proposals are inert until owner approval; stale/superseded material cannot be retrieved as current authority. Preserve contradictory evidence and distinguish observation, hypothesis and accepted decision. Role/purpose selection and least-privilege retrieval apply to all six roles; preserve independent review and canonical artifact precedence. Add positive/negative controls for provenance, stale/revoked sources, isolation, role-specific retrieval and unsupported learning promotion to the existing AK3 gate, not a separate qualification ladder. External acquisition requires separately permitted bounded acquisition path; local Ollama exclusively for embeddings/inference. No production execution.

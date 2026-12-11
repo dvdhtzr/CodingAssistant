@@ -4,10 +4,7 @@ Owner-approved 2026-12-10. Companion to [coordinated roadmap](COORDINATED_ROADMA
 
 ## Current baseline
 
-- Main: 00fa0c5b004203499e905aaaf3fb8758ab514d45 (#329). V8_FINAL_INTEGRATION_PASS owner-reported for development foundation; raw report/tested SHA and counts not supplied. Outstanding V8 runtime/product and original execution qualifications remain open.
-- Branch: feature/ak1-agent-knowledge; [draft PR #330](https://github.com/dvdhtzr/CodingAssistant/pull/330).
-- At ffb5657083f02b4836e8ceef61c6b7bc961192d6: roadmap reconciled; deterministic chunks/ranking and internal local embedding transport with existing inference lease boundary implemented, tests written but not run. No feature activated.
-- Active: AK1. AK2, AK3 and AO4 wait on predecessors. No speculative sub-milestone qualification ladder.
+**Current checkpoint — 2026-12-10:** Owner reported `AK1_ACCEPTANCE_PASS` at `b9ed773473205029c78164a252d3b3377ab8577f`; PR #330 merged by explicit owner approval at `ba085e1b3bf146232ea987069bbdd0aa86247965`. AK1 development acceptance is closed. Raw final report, observed model digests and counts not independently supplied; no invented evidence. Active branch `feature/ak2-agent-capabilities`; AK2 is next, AK3 and AO4 remain gated. Owner approved Knowledge Acquisition and Curation within existing AK milestones. Preserve all original V8/D12, AET, G1/G2, #76/#111 and promotion/cutover obligations. Local Ollama only; production execution disabled.
 
 ## Methodical delivery
 
@@ -15,13 +12,13 @@ Status meanings: **implemented** = source committed, not necessarily compiled; *
 
 | Package | Deliverable | State / next action |
 |---|---|---|
-| AK1.1 | Bounded source projection, exact provenance, cosine ranking and local embedding wire | Implemented, untested |
-| AK1.2 | Durable owner-approved, project-scoped source versions, current authority, index receipts and revocation | Source approval, store, index receipts, publication and additive migration implemented; local verification pending |
-| AK1.3 | Index/search application workflow using existing inference capacity, strict model pins, cancellation and atomic publication | Index and explicitly selected current-index retrieval implemented; local verification pending |
-| AK1.4 | Authenticated source registration/list/revoke/index/search UI/API and readable citations | API and owner workspace implemented; browser/host controls written |
-| AK1.5 | Solution Architect uses explicitly selected knowledge in existing recommendation flow; verify exact source and query bindings, independent metadata readback | Backend and workspace implemented; model-free and actual acceptance controls written |
-| AK1.6 | One consolidated AK1 feature acceptance run | Runner implemented; owner-local validation required |
-| AK2.1 | Inventory existing native tool contracts; define local server identity/transport and allowed read-only capabilities | Pending AK1 |
+| AK1.1 | Bounded source projection, exact provenance, cosine ranking and local embedding wire | Accepted (owner-reported consolidated gate; PR #330 merged) |
+| AK1.2 | Durable owner-approved, project-scoped source versions, current authority, index receipts and revocation | Accepted (owner-reported consolidated gate; PR #330 merged) |
+| AK1.3 | Index/search application workflow using existing inference capacity, strict model pins, cancellation and atomic publication | Accepted (owner-reported consolidated gate; PR #330 merged) |
+| AK1.4 | Authenticated source registration/list/revoke/index/search UI/API and readable citations | Accepted (owner-reported consolidated gate; PR #330 merged) |
+| AK1.5 | Solution Architect uses explicitly selected knowledge in existing recommendation flow; verify exact source and query bindings, independent metadata readback | Accepted (owner-reported consolidated gate; PR #330 merged) |
+| AK1.6 | One consolidated AK1 feature acceptance run | Accepted (owner-reported consolidated gate; PR #330 merged) |
+| AK2.1 | Inventory existing native tool contracts; define local server identity/transport and allowed read-only capabilities | Active — inventory and design |
 | AK2.2 | MCP initialize/list/call against explicit owner-registered local fixture, schema validation and bounded result | Pending |
 | AK2.3 | Host-owned project/role/purpose grant, revocation and audited invocation, approved role integration; usable management UI | Pending |
 | AK2.4 | One consolidated AK2 feature acceptance run | Pending |
@@ -60,7 +57,7 @@ AK3 role matrix: PO uses requirements/domain reference; SA constraints/architect
 
 ## Handoff protocol
 
-At substantive commits update this file: exact commit (or preceding implementation commit), packages, actual test result or explicitly untested, blockers and next action. Future sessions read AGENTS.md, canonical security/roadmap/architecture and this file; inspect branch/main and draft PR #330, avoid overwriting unpushed work, continue first unfinished package. Do not reopen completed history or invent owner approval. Owner-local validation/authorization only when genuinely required. No main merge until explicit approval; production execution disabled; v1 remains product until V10.
+At substantive commits update this file: exact commit (or preceding implementation commit), packages, actual test result or explicitly untested, blockers and next action. Future sessions read AGENTS.md, canonical security/roadmap/architecture and this file; inspect branch/main and current AK2 PR, avoid overwriting unpushed work, continue first unfinished package. Do not reopen completed history or invent owner approval. Owner-local validation/authorization only when genuinely required. No main merge until explicit approval; production execution disabled; v1 remains product until V10.
 
 ## AK1.2 implementation checkpoint
 
@@ -109,3 +106,7 @@ Owner reported PowerShell parser failure at 9f607bc684e1b862b8ea561cfdedce4da08b
 ## AK1 owner actual-model semantic failure (2026-12-10)
 
 Owner run df49b24c470e5729bf111e76c90d95d6696668fa reached actual-local-ak1 after format, build, backend, EF and frontend stages passed. One real test failed (WAL absent from rationale; SQLite assertion passed). Standalone real retrieval matched exact expected source and text; actual recommendation was proposed, but later semantic and provenance/revocation controls were not completed. Root cause not isolated to a model: fixture used generic Test objective and dummy specification; retrieval query was not included in architect messages. Corrected with meaningful independently authored offline-notes specification and objective (without answer facts), bound query as separate untrusted user data, stronger general evidence-based rationale policy, model-free message controls and fixture-only semantic diagnostic written before unchanged semantic assertions after provenance/revocation checks. Diagnostic is not acceptance; no production prompt logging, no policy/permission or execution expansion, no model substitution, no acceptance waiver. Retest same installed models with consolidated gate. Corpus acquisition/curation is a proposed future roadmap refinement, not approved scope change.
+
+## Owner-approved knowledge acquisition and curation — 2026-12-10
+
+Extend the existing AK roadmap, without reopening AK1 or replacing its accepted gate. AK2 remains MCP capabilities first; AK3 includes incremental knowledge acquisition and curation integrated with role-specific retrieval. Authoritative technical documentation (official versioned references, explicitly approved import, license/source provenance and freshness), project-specific knowledge (approved requirements, architecture decisions, repository documentation and exact revisions), and evidence-backed institutional learning (reviewed findings, observed outcomes, reproducible evidence and limitations) must be separately identifiable. Use existing immutable project-scoped source/version/hash approvals, revocation and index receipts. No silent global sharing, uncontrolled crawler, automatic external access, unreviewed memory promotion or tool escalation. Proposals are inert until owner approval; stale/superseded material cannot be retrieved as current authority. Preserve contradictory evidence and distinguish observation, hypothesis and accepted decision. Role/purpose selection and least-privilege retrieval apply to all six roles; preserve independent review and canonical artifact precedence. Add positive/negative controls for provenance, stale/revoked sources, isolation, role-specific retrieval and unsupported learning promotion to the existing AK3 gate, not a separate qualification ladder. External acquisition requires separately permitted bounded acquisition path; local Ollama exclusively for embeddings/inference. No production execution.
