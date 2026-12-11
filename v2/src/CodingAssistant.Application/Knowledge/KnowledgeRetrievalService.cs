@@ -17,7 +17,7 @@ public sealed class KnowledgeRetrievalService(IKnowledgeRetrievalStore store, IK
         CancellationToken cancellation)
     {
         var sources = await ReadAsync(projectId, request, cancellation);
-        return Preview(projectId, request, sources);
+        return ComputePreview(projectId, request, sources);
     }
 
     public Task<KnowledgeSearchResult> SearchAsync(ProjectId projectId, KnowledgeSearchRequest request,
@@ -29,7 +29,7 @@ public sealed class KnowledgeRetrievalService(IKnowledgeRetrievalStore store, IK
         scope.Require();
         await RequireRoleModelAsync(scope, cancellation);
         var sources = await ReadAsync(projectId, request, cancellation, scope);
-        return Preview(projectId, request, sources, scope);
+        return ComputePreview(projectId, request, sources, scope);
     }
 
     /// <summary>The calling workflow must check its canonical work binding before and after retrieval.
@@ -47,7 +47,7 @@ public sealed class KnowledgeRetrievalService(IKnowledgeRetrievalStore store, IK
     {
         await RequireWorkAsync(cancellation);
         var sources = await ReadAsync(projectId, request, cancellation, scope);
-        var preview = Preview(projectId, request, sources, scope);
+        var preview = ComputePreview(projectId, request, sources, scope);
         if (request.Confirmation != preview.Confirmation)
         {
             throw new DomainException(ErrorCode.ApprovalMismatch);
@@ -58,7 +58,9 @@ public sealed class KnowledgeRetrievalService(IKnowledgeRetrievalStore store, IK
             throw new DomainException(ErrorCode.LocalModelUnavailable);
         }
 
-        var result = await embeddings.EmbedAsync(projectId, HexId.New(), request.Query, preview.QuerySha256,
+        var nonce = HexId.New();
+        var requestId = scope is null ? nonce : RoleQueryRequestId(preview, nonce);
+        var result = await embeddings.EmbedAsync(projectId, requestId, request.Query, preview.QuerySha256,
             preview.Model, preview.ModelDigest, RequireCurrentAsync, cancellation);
         if (result.InputSha256 != preview.QuerySha256 || result.ModelDigest != preview.ModelDigest ||
             !HexId.IsValid(result.LeaseId) || result.VectorSha256 != KnowledgeIndexProtocol.VectorHash(result.Vector))
@@ -87,11 +89,14 @@ public sealed class KnowledgeRetrievalService(IKnowledgeRetrievalStore store, IK
                 match.Chunk.Text, match.Similarity);
         }).ToArray();
         cancellation.ThrowIfCancellationRequested();
-        return new(preview.QuerySha256, preview.Model, preview.ModelDigest, result.LeaseId, citations);
+        return new(preview.QuerySha256, preview.Model, preview.ModelDigest, result.LeaseId, citations)
+        {
+            RoleQueryNonce = scope is null ? null : nonce,
+        };
 
         void RequireSame(IReadOnlyList<KnowledgeSourceVersion> selected)
         {
-            if (Preview(projectId, request, selected, scope) != preview)
+            if (ComputePreview(projectId, request, selected, scope) != preview)
             {
                 throw new DomainException(ErrorCode.SourceChanged);
             }
@@ -157,7 +162,25 @@ public sealed class KnowledgeRetrievalService(IKnowledgeRetrievalStore store, IK
         return await roleStore.ReadRoleSelectedAsync(projectId, scope, request.Sources, cancellation);
     }
 
-    private static KnowledgeSearchPreview Preview(ProjectId projectId, KnowledgeSearchRequest request,
+    public static string RoleQueryRequestId(KnowledgeSearchPreview preview, string nonce)
+    {
+        _ = HexId.Require(nonce);
+        if (!preview.Confirmation.StartsWith("SEARCH ROLE KNOWLEDGE ", StringComparison.Ordinal))
+        {
+            throw new DomainException(ErrorCode.ApprovalMismatch);
+        }
+
+        _ = Sha256Hex.Parse(preview.Confirmation["SEARCH ROLE KNOWLEDGE ".Length..]);
+        return CanonicalJson.Hash(new
+        {
+            protocol = "codingassistant-role-knowledge-query-v1",
+            preview.Confirmation,
+            nonce,
+        }).Value[..HexId.Length];
+    }
+
+    /// <summary>Pure identity calculation over selected sources; not an authorization check.</summary>
+    public static KnowledgeSearchPreview ComputePreview(ProjectId projectId, KnowledgeSearchRequest request,
         IReadOnlyList<KnowledgeSourceVersion> sources, RoleKnowledgeScope? scope = null)
     {
         if (sources.Count != request.Sources.Count || sources.Count == 0)

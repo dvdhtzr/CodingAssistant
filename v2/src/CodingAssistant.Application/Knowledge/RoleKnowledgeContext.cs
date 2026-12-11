@@ -17,6 +17,7 @@ public sealed record RoleKnowledgeContext(ProjectId ProjectId, RoleKnowledgeScop
         Scope.Require();
         _ = ProjectId.Parse(ProjectId.Value);
         _ = HexId.Require(Search.QueryLeaseId);
+        _ = KnowledgeRetrievalService.RoleQueryRequestId(Preview, HexId.Require(Search.RoleQueryNonce));
         if (!ReferenceId.StartsWith("role-knowledge:", StringComparison.Ordinal) ||
             !HexId.IsValid(ReferenceId["role-knowledge:".Length..]) ||
             Request.Confirmation != Preview.Confirmation || Search.QuerySha256 != Preview.QuerySha256 ||
@@ -39,6 +40,7 @@ public sealed record RoleKnowledgeContext(ProjectId ProjectId, RoleKnowledgeScop
             Preview.Confirmation,
             ReferenceId,
             Search.QueryLeaseId,
+            Search.RoleQueryNonce,
             Search.QuerySha256,
             Search.Model,
             Search.ModelDigest,

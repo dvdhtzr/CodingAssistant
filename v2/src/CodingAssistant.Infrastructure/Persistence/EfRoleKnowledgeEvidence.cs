@@ -4,6 +4,7 @@ using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Knowledge;
+using CodingAssistant.Domain.Primitives;
 using Microsoft.EntityFrameworkCore;
 
 namespace CodingAssistant.Infrastructure.Persistence;
@@ -19,7 +20,8 @@ internal static class EfRoleKnowledgeEvidence
         var scope = context.Scope;
         var sources = await EfKnowledgeRetrievalStore.ReadSelectedAsync(db, context.ProjectId,
             context.Request.Sources, cancellation, now, scope.Purpose);
-        if (sources.Any(s => s.Model != context.Search.Model || s.ModelDigest != context.Search.ModelDigest))
+        if (KnowledgeRetrievalService.ComputePreview(context.ProjectId, context.Request, sources, scope) != context.Preview ||
+            sources.Any(s => s.Model != context.Search.Model || s.ModelDigest != context.Search.ModelDigest))
         {
             throw new DomainException(ErrorCode.SourceChanged);
         }
@@ -37,9 +39,11 @@ internal static class EfRoleKnowledgeEvidence
         }
 
         var search = context.Search;
+        var queryReference = "knowledge:" + KnowledgeRetrievalService.RoleQueryRequestId(context.Preview, HexId.Require(search.RoleQueryNonce));
+        var actor = ActivityActors.From(scope.Role);
         if (!await db.InferenceLeases.AnyAsync(l => l.ProjectId == context.ProjectId &&
             l.Id == search.QueryLeaseId && l.Role == AgentRole.SolutionArchitect &&
-            l.ReferenceId.StartsWith("knowledge:") && l.SourceSha256 == search.QuerySha256 &&
+            l.ReferenceId == queryReference && l.SourceSha256 == search.QuerySha256 &&
             l.Model == search.Model && l.ModelDigest == search.ModelDigest &&
             l.State == InferenceLeaseState.ResponseAccepted && l.ResponseSha256 != null &&
             db.ActivityEvents.Any(e => e.ProjectId == context.ProjectId && e.ReferenceType == "OllamaRequest" &&
@@ -50,7 +54,7 @@ internal static class EfRoleKnowledgeEvidence
                 l.SourceSha256 == digest && l.Model == scope.Model && l.ModelDigest == scope.ModelDigest &&
                 l.State == InferenceLeaseState.ResponseAccepted && l.ResponseSha256 == evidence.ResponseSha256 &&
                 db.ActivityEvents.Any(e => e.ProjectId == context.ProjectId && e.ReferenceType == "OllamaRequest" &&
-                    e.ReferenceId == l.Id && e.Kind == "OllamaResponseAccepted" && e.Actor == ActivityActors.From(scope.Role) &&
+                    e.ReferenceId == l.Id && e.Kind == "OllamaResponseAccepted" && e.Actor == actor &&
                     e.Origin == ActivityOrigin.HostObservation && e.SourceSha256 == digest && e.Model == scope.Model), cancellation))
         {
             throw new DomainException(ErrorCode.SourceChanged);
