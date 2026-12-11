@@ -65,7 +65,10 @@ public sealed class PlanningService(
                 model,
             }), model, instructions => architect.RecommendAsync(new SolutionArchitectRequest(projectId, model, request.Topic!,
                 project.Objective, specification.Content, $"architecture:{request.Topic}:{request.ExpectedRevision + 1}",
-                instructions) { ArtifactObservation = observation }, cancellation), cancellation);
+                instructions)
+            {
+                ArtifactObservation = observation,
+            }, cancellation), cancellation);
 
         var proposal = new ArchitectureProposal(request.Topic, request.ExpectedRevision, request.SpecificationVersion,
             request.SpecificationSha256, recommendation.RecommendedOptionId, recommendation.Rationale, recommendation.Options);
@@ -133,7 +136,9 @@ public sealed class PlanningService(
         var observation = new OrdinaryArtifactObservation();
         var outline = await technicalLead.PlanAsync(new TechnicalLeadRequest(projectId, model, project.Objective,
             state.Specification!.Content, binding, $"plan:{request.ExpectedRevision + 1}")
-            { ArtifactObservation = observation }, cancellation);
+        {
+            ArtifactObservation = observation,
+        }, cancellation);
 
         var plan = await store.UpdateAsync(projectId, ErrorCode.StaleImplementationPlan, current =>
         {

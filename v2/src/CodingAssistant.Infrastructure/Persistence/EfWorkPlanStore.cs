@@ -4,6 +4,7 @@ using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Planning;
 using CodingAssistant.Application.Review;
 using CodingAssistant.Domain;
+using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Delegation;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Planning;
@@ -41,7 +42,11 @@ internal sealed class EfWorkPlanStore(IDbContextFactory<AppDbContext> contexts, 
         return new WorkPlanSnapshot(graph, plan.PlanSha256, source, state);
     }
 
-    public async Task AppendAsync(ProjectId project, string planSha256, WorkPlanGraph graph, CancellationToken cancellation)
+    public Task AppendAsync(ProjectId project, string planSha256, WorkPlanGraph graph, CancellationToken cancellation) =>
+        AppendObservedAsync(project, planSha256, graph, null, cancellation);
+
+    public async Task AppendObservedAsync(ProjectId project, string planSha256, WorkPlanGraph graph, ActivityEvent? observation,
+        CancellationToken cancellation)
     {
         if (await ApprovedPlanAsync(project, cancellation) is not { } plan || plan.PlanSha256 != planSha256)
         {
@@ -49,6 +54,7 @@ internal sealed class EfWorkPlanStore(IDbContextFactory<AppDbContext> contexts, 
         }
 
         await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var transaction = observation is null ? null : await context.Database.BeginTransactionAsync(cancellation);
         var packages = JsonSerializer.Serialize(graph.Packages);
         context.WorkPlanRevisions.Add(new WorkPlanRevisionRow(project, planSha256, graph.Revision, packages, clock.GetUtcNow()));
         try
@@ -58,6 +64,12 @@ internal sealed class EfWorkPlanStore(IDbContextFactory<AppDbContext> contexts, 
         catch (DbUpdateException error) when (IsDuplicateRevision(error))
         {
             throw new DomainException(ErrorCode.StaleRevision);
+        }
+
+        if (transaction is not null && observation is not null)
+        {
+            await EfOptionalArtifactReceipt.TryAppendAsync(context, project, observation, cancellation);
+            await transaction.CommitAsync(cancellation);
         }
     }
 

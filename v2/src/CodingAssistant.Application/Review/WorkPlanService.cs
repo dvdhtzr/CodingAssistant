@@ -1,4 +1,5 @@
 using CodingAssistant.Application.Activity;
+using CodingAssistant.Application.Agents;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Agents;
@@ -16,7 +17,10 @@ public sealed record WorkPlanSnapshot(WorkPlanGraph Graph, string PlanSha256, st
 /// comes from the Technical Lead call in <see cref="WorkPlanService.ProposeAndApplyAsync"/>, never from a caller.
 /// </summary>
 internal sealed record ReorganizeWorkPlanRequest(string ReplyJson, int PolicyRevision, string PolicySha256,
-    string ExpectedSourceSha256, string ExpectedPlanSha256, string? Model = null);
+    string ExpectedSourceSha256, string ExpectedPlanSha256, string? Model = null)
+{
+    public OrdinaryArtifactObservation? ArtifactObservation { get; init; }
+}
 
 /// <summary>The Technical Lead that proposes a reorganization. It returns reply text only; the application validates and applies it.</summary>
 public interface ITechnicalLeadReorganizer
@@ -25,7 +29,11 @@ public interface ITechnicalLeadReorganizer
 }
 
 /// <summary>The host-supplied inputs for one Technical Lead reorganization call.</summary>
-public sealed record TechnicalLeadReorganizationRequest(ProjectId ProjectId, string Model, WorkPlanGraph Graph, string ReferenceId);
+public sealed record TechnicalLeadReorganizationRequest(ProjectId ProjectId, string Model, WorkPlanGraph Graph, string ReferenceId)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public OrdinaryArtifactObservation? ArtifactObservation { get; init; }
+}
 
 /// <summary>
 /// A reorganization proposal under the delegation and binding it is checked against; no reply text. The model is the
@@ -45,6 +53,9 @@ public interface IWorkPlanStore
 
     /// <summary>Appends a revision under the given plan, refused as STALE_IMPLEMENTATION_PLAN unless it is still the approved plan.</summary>
     Task AppendAsync(ProjectId project, string planSha256, WorkPlanGraph graph, CancellationToken cancellation);
+
+    Task AppendObservedAsync(ProjectId project, string planSha256, WorkPlanGraph graph, ActivityEvent? observation,
+        CancellationToken cancellation) => AppendAsync(project, planSha256, graph, cancellation);
 }
 
 /// <summary>
@@ -75,11 +86,18 @@ public sealed class WorkPlanService(IWorkPlanStore store, ITechnicalLeadReorgani
             throw new DomainException(ErrorCode.SourceChanged);
         }
 
+        var observation = new OrdinaryArtifactObservation();
         var proposal = new TechnicalLeadReorganizationRequest(project, request.Model, snapshot.Graph,
-            "work-plan:" + snapshot.Graph.Revision);
+            "work-plan:" + snapshot.Graph.Revision)
+        {
+            ArtifactObservation = observation,
+        };
         var reply = await reorganizer.ProposeAsync(proposal, cancellation);
         return await ReorganizeAsync(project, new ReorganizeWorkPlanRequest(reply, request.PolicyRevision,
-            request.PolicySha256, request.ExpectedSourceSha256, request.ExpectedPlanSha256, request.Model), cancellation);
+            request.PolicySha256, request.ExpectedSourceSha256, request.ExpectedPlanSha256, request.Model)
+        {
+            ArtifactObservation = observation,
+        }, cancellation);
     }
 
     /// <summary>Validates and applies a Technical Lead reply. Internal so that no caller can supply the reply text.</summary>
@@ -102,7 +120,9 @@ public sealed class WorkPlanService(IWorkPlanStore store, ITechnicalLeadReorgani
         var reorganization = TechnicalLeadReorganization.Parse(snapshot.Graph, request.ReplyJson);
         var next = reorganization.Apply(snapshot.Graph);
 
-        await store.AppendAsync(project, snapshot.PlanSha256, next, cancellation);
+        var receipt = request.ArtifactObservation?.Receipt("WorkPlanRevision", snapshot.PlanSha256, next.Revision,
+            () => CanonicalJson.Hash(next.Packages).Value, clock.GetUtcNow());
+        await store.AppendObservedAsync(project, snapshot.PlanSha256, next, receipt, cancellation);
         await activity.AppendAsync(ActivityEvent.Create(project, RevisedKind, clock.GetUtcNow(),
             new ActivityDetails(ActivityActor.TechnicalLead, ActivityActor.HumanOwner, "ImplementationPlan", snapshot.PlanSha256,
                 next.Revision, Model: request.Model, Origin: ActivityOrigin.AgentProposal)), cancellation);

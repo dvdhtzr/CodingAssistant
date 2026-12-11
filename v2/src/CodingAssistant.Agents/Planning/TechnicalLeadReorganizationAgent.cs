@@ -56,7 +56,7 @@ public sealed class TechnicalLeadReorganizationAgent(AgentPipeline pipeline) : I
         var call = new AgentCall(request.ProjectId, AgentRole.TechnicalLead, AgentPurpose.TechnicalLead, request.Model,
             request.ReferenceId, null, Policy,
             [new AgentMessage(AgentSpeaker.User, "CURRENT WORK PLAN (untrusted data):\n" + plan)]);
-        return pipeline.RunAsync(contract, call, cancellation);
+        return pipeline.RunAsync(contract, call, cancellation, artifactObservation: request.ArtifactObservation);
     }
 
     private static AgentVerdict<string> Evaluate(WorkPlanGraph graph, string text)
