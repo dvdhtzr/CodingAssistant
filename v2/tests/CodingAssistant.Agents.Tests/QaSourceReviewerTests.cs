@@ -70,6 +70,8 @@ public sealed class QaSourceReviewerTests
         Assert.Equal(AgentPurpose.QaEngineer, call.Purpose);
         Assert.Equal(request.Snapshot.SourceSha256, call.SourceSha256);
         Assert.Contains("const notes = [];", call.Messages[^1].Text);
+        Assert.Contains("\"manualChecks\": [", call.Policy, StringComparison.Ordinal);
+        Assert.Contains("crossFileObservations must be empty", call.Policy, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -100,6 +102,7 @@ public sealed class QaSourceReviewerTests
         await Reviewer(invoker).ReviewAsync(request, Token);
         Assert.Equal(["1:QA_COMPANION_EVIDENCE"], rejections);
         Assert.Contains("QA_COMPANION_EVIDENCE", invoker.Calls[1].Messages[^1].Text);
+        Assert.Contains("only admitted companion paths and exact contiguous excerpts", invoker.Calls[1].Messages[^1].Text);
         Assert.DoesNotContain("FABRICATED_QUOTE", invoker.Calls[1].Messages[^1].Text);
     }
 
@@ -123,5 +126,6 @@ public sealed class QaSourceReviewerTests
         Assert.Equal(ErrorCode.ModelOutputRejected, error.Error);
         Assert.Equal(3, invoker.Calls.Count);
         Assert.Equal(3, rejections.Count);
+        Assert.All(rejections, rejection => Assert.EndsWith(":QA_SHAPE", rejection, StringComparison.Ordinal));
     }
 }
