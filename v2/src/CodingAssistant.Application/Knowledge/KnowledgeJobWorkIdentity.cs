@@ -36,13 +36,13 @@ public static class KnowledgeJobWorkIdentity
     }
 
     public static string ReviewFile(KnowledgeJobGrant grant, LeadReviewRun review, EngineeringRunState source,
-        EngineeringSourceFile file)
+        EngineeringSourceFile file, bool historical = false)
     {
         source.RequireBinding();
         if (grant.Role is not (AgentRole.LeadSoftwareEngineer or AgentRole.QaEngineer) ||
             grant.ProjectId != review.ProjectId.Value || source.Run.ProjectId != review.ProjectId ||
             review.RunId != source.Run.Id || grant.Model != review.Model || grant.ModelDigest != review.ModelDigest ||
-            review.State != LeadReviewState.Running || source.SourceFingerprint() != review.SourceSha256 ||
+            review.State != (historical ? LeadReviewState.Reviewed : LeadReviewState.Running) || source.SourceFingerprint() != review.SourceSha256 ||
             !source.Sources.Any(f => f.Path == file.Path && f.Sha256 == file.Sha256))
         {
             throw new DomainException(ErrorCode.SourceChanged);

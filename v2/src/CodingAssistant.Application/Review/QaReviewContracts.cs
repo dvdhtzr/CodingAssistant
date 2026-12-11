@@ -1,3 +1,4 @@
+using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Review;
 
@@ -12,7 +13,11 @@ public interface IQaSourceReviewer
     Task<QaReviewResult> ReviewAsync(QaReviewRequest request, CancellationToken cancellation);
 }
 
-public sealed record QaReviewCandidate(string Path, string SourceSha256, QaReviewResult Result);
+public sealed record QaReviewCandidate(string Path, string SourceSha256, QaReviewResult Result)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public RoleKnowledgeEvidence? KnowledgeEvidence { get; init; }
+}
 
 public sealed record QaReviewView(string Id, string ProjectId, string RunId, string Model, string ModelDigest,
     string SourceSha256, string PlanSha256, string LineageSha256, string BindingSha256, string State, string? ErrorCode,

@@ -188,6 +188,9 @@ public sealed record RoleKnowledgeEvidence(RoleKnowledgeContext Context, string 
                     ReferenceId: artifactSha256, SourceSha256: citation.SourceSha256, Model: Context.Scope.Model,
                     PayloadJson: JsonSerializer.Serialize(new
                     {
+                        LeaseId,
+                        contextSha256 = digest,
+                        Context.ReferenceId,
                         citationId = "K" + (i + 1),
                         citation.SourceId,
                         citation.Version,

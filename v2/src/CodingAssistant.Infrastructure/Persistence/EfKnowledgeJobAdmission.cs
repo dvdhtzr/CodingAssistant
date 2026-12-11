@@ -48,6 +48,29 @@ internal static class EfKnowledgeJobAdmission
             throw new DomainException(ErrorCode.InvalidState);
         }
 
+        await RequireMarkerAsync(context, job, runId, grant, cancellation);
+        await RequireSourcesAsync(context, project, grant, now, cancellation);
+    }
+
+    internal static async Task RequireHistoricalAsync(AppDbContext context, Job job, string runId,
+        KnowledgeJobGrant grant, CancellationToken cancellation)
+    {
+        if (job.State is not (JobState.Running or JobState.Succeeded) || job.Attempt != 1 || job.MaxAttempts != 1)
+        {
+            throw new DomainException(ErrorCode.InvalidState);
+        }
+
+        await RequireMarkerAsync(context, job, runId, grant, cancellation);
+    }
+
+    private static async Task RequireMarkerAsync(AppDbContext context, Job job, string runId, KnowledgeJobGrant grant,
+        CancellationToken cancellation)
+    {
+        if (job.ProjectId is not { } project || grant.ProjectId != project.Value)
+        {
+            throw new DomainException(ErrorCode.ApprovalMismatch);
+        }
+
         var digest = grant.Digest();
         var payload = Payload(job, runId, grant);
         var rows = await context.ActivityEvents.AsNoTracking().Where(e => e.ProjectId == project && e.Kind == Kind &&
@@ -58,7 +81,6 @@ internal static class EfKnowledgeJobAdmission
             throw new DomainException(ErrorCode.ApprovalMismatch);
         }
 
-        await RequireSourcesAsync(context, project, grant, now, cancellation);
     }
 
     private static async Task RequireSourcesAsync(AppDbContext context, ProjectId project, KnowledgeJobGrant grant,
