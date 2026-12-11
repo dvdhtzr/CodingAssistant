@@ -222,8 +222,8 @@ public sealed class McpFixtureEndpointTests
         Assert.All(leases, l => Assert.StartsWith("mcp:" + body.InvocationId + ":", l.ReferenceId));
         Assert.False(await context.InferenceLeases.AnyAsync(l => l.ProjectId == foreign.Id, cancellation));
         Assert.False(await context.EngineeringRuns.AnyAsync(r => r.ProjectId == project.Id, cancellation));
-        Assert.False(await context.EngineeringSourceWrites.AnyAsync(r => r.ProjectId == project.Id, cancellation));
-        Assert.False(await context.NativePilotAttempts.AnyAsync(r => r.ProjectId == project.Id, cancellation));
+        Assert.False(await context.EngineeringSourceWrites.AnyAsync(cancellation));
+        Assert.False(await context.NativePilotAttempts.AnyAsync(cancellation));
         var events = await context.ActivityEvents.Where(e => e.ProjectId == project.Id && e.ReferenceType == "McpFixtureGrant")
             .OrderBy(e => e.Sequence).ToListAsync(cancellation);
         Assert.Equal(6, events.Count);
