@@ -122,3 +122,7 @@ Preceding protocol foundation 3b57aa9257d61def7220e85f283492329cdb9972. Added tr
 ## Current AK2 handoff
 
 Draft PR #331; protocol tests checkpoint 943557aec84f1704b77d801c31650d35413ca4a2. Resume durable project grant/admission/receipt persistence; preserve single-use claims and recovery without replay. Then authenticated owner workspace, scoped real Ollama selection and continuation with exact receipts, and consolidated AK2 runner. No local validation request yet; the gate is incomplete. No production activation or main merge without separate owner approval.
+
+## AK2 durable authority domain checkpoint
+
+Added a single-use immutable grant binding and exact separate invocation confirmation for a fixed benign qualification question. Explicit phases Approved → Selecting → Dispatched → Returned → Completed; Failed/Interrupted terminal, revocation preserves receipt history. Selection strictly parses one fixed read-only tool and enumerated argument, no arbitrary payload or project selection. Each transition binds the exact invocation, selection lease, argument hash, result hash and distinct continuation lease; no raw payload persistence. Domain controls written, uncompiled. Next EF transactional store with accepted provider receipt verification, recovery and metadata-only activity. Qualification-only; no agent wiring or permission activation yet.
