@@ -62,6 +62,8 @@ public sealed class TestHost : WebApplicationFactory<Program>
 
     public bool KnowledgeEnabled { get; init; }
 
+    public int McpFixturePort { get; init; }
+
     public bool ProtectedCaptureEnabled { get; init; }
 
     public bool QualificationNormalLogging { get; init; }
@@ -85,6 +87,12 @@ public sealed class TestHost : WebApplicationFactory<Program>
         }
 
         builder.UseSetting("CodingAssistant:KnowledgeEnabled", KnowledgeEnabled ? "true" : "false");
+        if (McpFixturePort != 0)
+        {
+            builder.UseSetting("CodingAssistant:McpFixtureEnabled", "true");
+            builder.UseSetting("CodingAssistant:McpFixturePort", McpFixturePort.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
         builder.UseSetting("CodingAssistant:ObservatoryProtectedCaptureEnabled", ProtectedCaptureEnabled ? "true" : "false");
         builder.ConfigureLogging(logging =>
         {
