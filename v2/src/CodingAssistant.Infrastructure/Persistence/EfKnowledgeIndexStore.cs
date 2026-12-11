@@ -99,8 +99,18 @@ internal sealed class EfKnowledgeIndexStore(IDbContextFactory<AppDbContext> cont
         await transaction.CommitAsync(cancellation);
     }
 
-    private static Task<KnowledgeSourceVersion> CurrentAsync(AppDbContext context, KnowledgeIndexRequest request,
-        CancellationToken cancellation) =>
-        EfKnowledgeSourceStore.RequireCurrentAsync(context, request.ProjectId, request.SourceId, request.Version,
-            request.ApprovalSha256, cancellation);
+    private async Task<KnowledgeSourceVersion> CurrentAsync(AppDbContext context, KnowledgeIndexRequest request,
+        CancellationToken cancellation)
+    {
+        var source = await EfKnowledgeSourceStore.RequireCurrentAsync(context, request.ProjectId, request.SourceId,
+            request.Version, request.ApprovalSha256, cancellation);
+        if (source.ProvenanceJson is { } json)
+        {
+            var provenance = KnowledgeCuration.Read(json);
+            KnowledgeCuration.RequireFresh(provenance, clock.GetUtcNow());
+            await EfKnowledgeSourceStore.RequireEvidenceAsync(context, source.ProjectId, provenance, cancellation);
+        }
+
+        return source;
+    }
 }

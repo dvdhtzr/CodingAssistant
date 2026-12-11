@@ -1,7 +1,6 @@
 using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
-using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Knowledge;
 using CodingAssistant.Domain.Primitives;
 using Microsoft.EntityFrameworkCore;

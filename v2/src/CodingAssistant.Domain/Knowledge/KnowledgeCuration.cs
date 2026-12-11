@@ -204,11 +204,11 @@ public static class KnowledgeCuration
         }
 
         // A reviewed historical observation is not runtime verification, even after owner curation.
-        var reviewed = rows.Any(row => (row.Actor == ActivityActor.LeadSoftwareEngineer &&
+        var reviewed = rows.Any(row => row.SourceSha256 == value.Revision && ((row.Actor == ActivityActor.LeadSoftwareEngineer &&
             row.Kind is "LeadReviewCompleted" or "RootCauseReviewRecorded" or "RootCauseRefinementReviewed") ||
             (row.Actor == ActivityActor.QaEngineer &&
-            row.Kind is "QaReviewCompleted" or "BehavioralCriterionReviewed" or "IssueStaticRecheckRecorded"));
-        var ownerDecision = rows.Any(row => row.Actor == ActivityActor.HumanOwner &&
+            row.Kind is "QaReviewCompleted" or "BehavioralCriterionReviewed" or "IssueStaticRecheckRecorded")));
+        var ownerDecision = rows.Any(row => row.SourceSha256 == value.Revision && row.Actor == ActivityActor.HumanOwner &&
             row.Kind is "RepairFindingClassified" or "BehavioralDiscrepancyResolved");
         if (!reviewed || (value.Claim == KnowledgeClaim.AcceptedDecision && !ownerDecision))
         {
