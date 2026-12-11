@@ -1,4 +1,5 @@
 using CodingAssistant.Application.Agents;
+using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Knowledge;
@@ -32,6 +33,9 @@ public sealed record SoftwareEngineerRequest(
     Func<int, string, Task> OnOutputRejected)
 {
     public AgentWorkBinding? WorkBinding { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public RoleKnowledgeInvocation? Knowledge { get; init; }
 }
 
 /// <summary>An accepted change set and the SHA-256 of the exact response text it came from (for provenance).</summary>

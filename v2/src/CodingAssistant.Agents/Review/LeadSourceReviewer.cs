@@ -66,7 +66,7 @@ public sealed class LeadSourceReviewer(AgentPipeline pipeline) : ILeadSourceRevi
         {
             RequireCurrentAsync = request.RequireCurrentAsync,
             ExpectedModelDigest = request.ExpectedModelDigest,
-        }, cancellation);
+        }, cancellation, request.Knowledge);
     }
 
     internal static void RequireSnapshot(LeadReviewRequest request)

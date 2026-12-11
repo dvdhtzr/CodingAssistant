@@ -1,3 +1,4 @@
+using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
@@ -13,6 +14,9 @@ public sealed record LeadReviewRequest(ProjectId ProjectId, string Model, string
 {
     public Func<CancellationToken, Task>? RequireCurrentAsync { get; init; }
     public string? ExpectedModelDigest { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public RoleKnowledgeInvocation? Knowledge { get; init; }
 }
 
 public sealed record LeadReviewResult(LeadFileAssessment Assessment, string ResponseSha256);

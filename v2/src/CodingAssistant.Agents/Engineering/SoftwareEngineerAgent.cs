@@ -51,7 +51,7 @@ public sealed class SoftwareEngineerAgent(AgentPipeline pipeline, IAtlasInspecto
         {
             ContextManifest = manifest,
             WorkBinding = pipeline.ObservesInitialEngineer ? request.WorkBinding : null,
-        }, cancellation);
+        }, cancellation, request.Knowledge);
     }
 
     private async Task<AgentVerdict<EngineeringResult>> EvaluateAsync(SoftwareEngineerRequest request, string text, int attempt,

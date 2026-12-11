@@ -142,6 +142,10 @@ public sealed record RoleKnowledgeContext(ProjectId ProjectId, RoleKnowledgeScop
             SourceSha256 = CanonicalSourceSha256 ?? digest,
             KnowledgeContextSha256 = digest,
             ExpectedModelDigest = Scope.ModelDigest,
+            ContextManifest = original.ContextManifest is { } manifest ? manifest with
+            {
+                Categories = [.. manifest.Categories, "KnowledgeReference", "KnowledgeQuestion"],
+            } : null,
         };
     }
 }

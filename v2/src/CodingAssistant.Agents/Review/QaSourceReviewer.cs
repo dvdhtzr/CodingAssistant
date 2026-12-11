@@ -79,7 +79,7 @@ public sealed class QaSourceReviewer(AgentPipeline pipeline) : IQaSourceReviewer
         {
             RequireCurrentAsync = snapshot.RequireCurrentAsync,
             ExpectedModelDigest = snapshot.ExpectedModelDigest,
-        }, cancellation);
+        }, cancellation, snapshot.Knowledge);
     }
 
     private static string Correction(string category) =>

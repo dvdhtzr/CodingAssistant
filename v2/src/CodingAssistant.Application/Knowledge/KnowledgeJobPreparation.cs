@@ -40,7 +40,7 @@ public sealed class KnowledgeJobPreparation(IRoleKnowledgeRetrievalStore store, 
         return new(grant, grant.Confirmation());
     }
 
-    public async Task<RoleKnowledgeContext> RetrieveAsync(ProjectId projectId, KnowledgeJobGrant grant,
+    public async Task<RoleKnowledgeInvocation> RetrieveAsync(ProjectId projectId, KnowledgeJobGrant grant,
         string workSha256, string referenceId, string sourceSha256, Func<CancellationToken, Task> requireCurrent,
         CancellationToken cancellation)
     {
@@ -57,7 +57,7 @@ public sealed class KnowledgeJobPreparation(IRoleKnowledgeRetrievalStore store, 
             CanonicalSourceSha256 = sourceSha256,
         };
         _ = result.Digest();
-        return result;
+        return new RoleKnowledgeInvocation(result, RequireCurrentAsync);
 
         async Task RequireCurrentAsync(CancellationToken token)
         {
