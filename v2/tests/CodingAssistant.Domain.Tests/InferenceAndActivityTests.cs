@@ -90,7 +90,9 @@ public sealed class ActivityCatalogTests
     [Fact]
     public void Catalog_carries_the_v1_kinds_and_the_job_kinds()
     {
-        Assert.Equal(117, ActivityCatalog.All.Count);
+        Assert.Equal(118, ActivityCatalog.All.Count);
+        Assert.Equal(ActivityCategory.Team, ActivityCatalog.CategoryOf("RoleKnowledgeJobAdmitted"));
+        Assert.Equal("Owner admitted exact role knowledge for one job", ActivityCatalog.LabelOf("RoleKnowledgeJobAdmitted"));
         Assert.Equal(ActivityCategory.Team, ActivityCatalog.CategoryOf("RoleKnowledgeContextUsed"));
         Assert.Equal(ActivityCategory.Team, ActivityCatalog.CategoryOf("RoleKnowledgeCitation"));
         Assert.Equal("Role knowledge context supplied; not semantic verification", ActivityCatalog.LabelOf("RoleKnowledgeContextUsed"));

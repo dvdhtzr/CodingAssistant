@@ -20,6 +20,7 @@ public static class ActivityCatalog
         ["SpecificationHandoff"] = (ActivityCategory.Team, "Approved specification handed to architect"),
         ["ArchitectureProposalSaved"] = (ActivityCategory.Team, "Architecture proposal saved for owner"),
         ["KnowledgeArchitectureContextUsed"] = (ActivityCategory.Team, "Knowledge context supplied to architecture recommendation"),
+        ["RoleKnowledgeJobAdmitted"] = (ActivityCategory.Team, "Owner admitted exact role knowledge for one job"),
         ["RoleKnowledgeContextUsed"] = (ActivityCategory.Team, "Role knowledge context supplied; not semantic verification"),
         ["RoleKnowledgeCitation"] = (ActivityCategory.Team, "Role knowledge citation supplied as reference data"),
         ["KnowledgeArchitectureCitation"] = (ActivityCategory.Team, "Knowledge citation supplied to architect"),
