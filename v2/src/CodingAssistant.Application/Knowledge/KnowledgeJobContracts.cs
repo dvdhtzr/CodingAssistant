@@ -1,4 +1,5 @@
 using CodingAssistant.Application.Engineering;
+using CodingAssistant.Application.Jobs;
 using CodingAssistant.Application.Review;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Engineering;
@@ -36,6 +37,14 @@ public interface IEngineeringKnowledgeStore
 
     Task<EngineeringRunState> AdmitAsync(ProjectId projectId, KnowledgeEngineeringWork work,
         KnowledgeJobGrant grant, string? confirmation, DateTimeOffset now, CancellationToken cancellation);
+
+    Task RequireJobAsync(JobContext job, bool queued, DateTimeOffset now, CancellationToken cancellation);
+
+    Task RequireTaskAsync(JobContext job, string workItemId, string workSha256, DateTimeOffset now,
+        CancellationToken cancellation);
+
+    Task CommitAsync(JobContext job, string workItemId, EngineeringResult result, RoleKnowledgeEvidence evidence,
+        IAtlasLedger ledger, DateTimeOffset now, CancellationToken cancellation);
 }
 
 public interface IReviewKnowledgeStore

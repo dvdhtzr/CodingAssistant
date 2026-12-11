@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CodingAssistant.Application.Engineering;
+using CodingAssistant.Application.Jobs;
 using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
@@ -42,7 +43,7 @@ internal sealed partial class EfEngineeringStore : IEngineeringKnowledgeStore
             KnowledgePreviousRunId: work.PreviousRunId);
         var job = Job.Create(EngineeringService.JobKind, projectId,
             JsonSerializer.Serialize(payload, new JsonSerializerOptions(JsonSerializerDefaults.Web)),
-            Sha256Hex.Parse(state.Run.PlanSha256), 1, now);
+            Sha256Hex.Parse(grant.Digest()), 1, now);
         state.AttachJob(job.Id);
         await EfKnowledgeJobAdmission.AddAsync(context, job, state.Run.Id, grant, confirmation, now, cancellation);
         context.Jobs.Add(job);
@@ -65,12 +66,7 @@ internal sealed partial class EfEngineeringStore : IEngineeringKnowledgeStore
             throw new DomainException(ErrorCode.StaleImplementationPlan);
         }
 
-        if (planning.Specification!.Content.StartsWith(BoundedSourceDiagnostic.SpecificationPrefix, StringComparison.Ordinal) ||
-            planning.Specification.Content.StartsWith(BoundedSourceDiagnostic.PreparationSpecificationPrefix, StringComparison.Ordinal) ||
-            plan.Outline.TestStrategy.Contains(BoundedSourceDiagnostic.PreparationMarker, StringComparer.Ordinal))
-        {
-            throw new DomainException(ErrorCode.DelegationNotAuthorized);
-        }
+        RequireOrdinaryKnowledgePlan(planning);
 
         var latest = await context.EngineeringRuns.Where(r => r.ProjectId == projectId)
             .OrderByDescending(r => r.CreatedUtc).ThenByDescending(r => r.Id).FirstOrDefaultAsync(cancellation);
@@ -80,5 +76,91 @@ internal sealed partial class EfEngineeringStore : IEngineeringKnowledgeStore
         }
 
         return (KnowledgeEngineeringWork.From(plan, latest?.Id), planning);
+    }
+
+    private static void RequireOrdinaryKnowledgePlan(CodingAssistant.Domain.Planning.PlanningState planning)
+    {
+        if (planning.Specification!.Content.StartsWith(BoundedSourceDiagnostic.SpecificationPrefix, StringComparison.Ordinal) ||
+            planning.Specification.Content.StartsWith(BoundedSourceDiagnostic.PreparationSpecificationPrefix, StringComparison.Ordinal) ||
+            planning.RequireCurrentApprovedPlan().Outline.TestStrategy.Contains(BoundedSourceDiagnostic.PreparationMarker, StringComparer.Ordinal))
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+    }
+
+    public async Task RequireJobAsync(JobContext job, bool queued, DateTimeOffset now, CancellationToken cancellation)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+        _ = await RequireKnowledgeJobAsync(context, job, queued, now, cancellation);
+        await transaction.CommitAsync(cancellation);
+    }
+
+    public async Task RequireTaskAsync(JobContext job, string workItemId, string workSha256, DateTimeOffset now,
+        CancellationToken cancellation)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+        var (state, grant) = await RequireKnowledgeJobAsync(context, job, queued: false, now, cancellation);
+        if (KnowledgeJobWorkIdentity.EngineeringTask(grant, state, job.Id, workItemId) != workSha256)
+        {
+            throw new DomainException(ErrorCode.SourceChanged);
+        }
+
+        await transaction.CommitAsync(cancellation);
+    }
+
+    public async Task CommitAsync(JobContext job, string workItemId, EngineeringResult result, RoleKnowledgeEvidence evidence,
+        IAtlasLedger ledger, DateTimeOffset now, CancellationToken cancellation)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+        var (state, grant) = await RequireKnowledgeJobAsync(context, job, queued: false, now, cancellation);
+        var work = KnowledgeJobWorkIdentity.EngineeringTask(grant, state, job.Id, workItemId);
+        KnowledgeJobWorkIdentity.RequireContext(grant, evidence.Context, work,
+            EngineeringRunState.ReferenceFor(state.Run.Id, workItemId), state.SourceFingerprint());
+        if (result.QualifiedCandidate is not null || result.ResponseSha256 != evidence.ResponseSha256)
+        {
+            throw new DomainException(ErrorCode.SourceChanged);
+        }
+
+        await EfRoleKnowledgeEvidence.RequireAsync(context, evidence, now, cancellation);
+        var next = (await context.AtlasLedger.Where(e => e.RunId == state.Run.Id).MaxAsync(e => (int?)e.Sequence, cancellation) ?? 0) + 1;
+        var (before, after) = state.CompleteTask(workItemId, result.Changes, now, result.ResponseSha256, evidence.LeaseId);
+        context.ActivityEvents.AddRange(evidence.Activities("EngineeringSource", state.SourceFingerprint(), now));
+        await SaveWithLedgerAsync(context, state, ledger.Next(state.Run.Id, next, workItemId, before, after, now),
+            ErrorCode.InvalidState, cancellation);
+        await transaction.CommitAsync(cancellation);
+    }
+
+    private static async Task<(EngineeringRunState State, KnowledgeJobGrant Grant)> RequireKnowledgeJobAsync(
+        AppDbContext context, JobContext supplied, bool queued, DateTimeOffset now, CancellationToken cancellation)
+    {
+        var payload = supplied.Payload<EngineeringRunJob>();
+        var project = supplied.ProjectId ?? throw new DomainException(ErrorCode.InvalidState);
+        var grant = payload.KnowledgeGrant ?? throw new DomainException(ErrorCode.ApprovalMismatch);
+        var job = await context.Jobs.AsNoTracking().SingleOrDefaultAsync(j => j.Id == supplied.Id && j.ProjectId == project, cancellation)
+            ?? throw new DomainException(ErrorCode.NotFound);
+        if (job.Kind != EngineeringService.JobKind || supplied.Kind != job.Kind || job.PayloadJson != supplied.PayloadJson ||
+            job.Attempt != supplied.Attempt || job.BindingSha256 != supplied.BindingSha256 || job.BindingSha256 != grant.Digest() ||
+            payload.ProjectId != project.Value || payload.BoundedAdmissionSha256 is not null)
+        {
+            throw new DomainException(ErrorCode.ApprovalMismatch);
+        }
+
+        var state = await LoadAsync(context, project, HexId.Require(payload.RunId), cancellation);
+        state.RequireBinding();
+        RequireOrdinaryKnowledgePlan(state.Planning);
+        var latest = await context.EngineeringRuns.Where(r => r.ProjectId == project)
+            .OrderByDescending(r => r.CreatedUtc).ThenByDescending(r => r.Id).Select(r => r.Id).FirstAsync(cancellation);
+        if (state.Run.Status != EngineeringRunStatus.Running || state.Run.JobId != job.Id || latest != state.Run.Id)
+        {
+            throw new DomainException(ErrorCode.SourceChanged);
+        }
+
+        var work = KnowledgeEngineeringWork.From(state.Planning.RequireCurrentApprovedPlan(), payload.KnowledgePreviousRunId);
+        grant.RequireBinding(project, AgentRole.SoftwareEngineer, work.Digest(project), state.Run.Model, grant.ModelDigest, grant.Confirmation());
+        await EfKnowledgeJobAdmission.RequireAsync(context, job, state.Run.Id, grant, now, cancellation, queued);
+        return (state, grant);
     }
 }
