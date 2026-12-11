@@ -140,7 +140,9 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
                 ObservedAcceptedTransport? observed = null;
                 var roundCall = call with
                 {
-                    Messages = [.. messages], Trace = trace, ContextManifest = manifest,
+                    Messages = [.. messages],
+                    Trace = trace,
+                    ContextManifest = manifest,
                     ObserveAcceptedTransport = roleCoverage is not null && observeAcceptedCandidate is not null
                         ? value => observed = value : null,
                 };

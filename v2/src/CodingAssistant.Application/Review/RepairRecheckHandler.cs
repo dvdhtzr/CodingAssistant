@@ -114,7 +114,10 @@ public sealed class RepairRecheckHandler(IRepairRecheckStore store, IRepairReche
                 var batch = group.ToArray();
                 var reference = OrdinaryRecheckReference.For(work.Binding.ChildRunId, recheck, origin, group.Key, groups.Length);
                 var answers = await rechecker.VerifyAsync(new RepairRecheckInput(project, role, model, digest!, reference,
-                    work.Objective, batch, work.Child.Sources) { ObservationJobId = recheck.Value }, cancellation);
+                    work.Objective, batch, work.Child.Sources)
+                {
+                    ObservationJobId = recheck.Value,
+                }, cancellation);
                 if (answers.Count != batch.Length || answers.Select(answer => (answer.ReviewId, answer.FindingIndex)).Distinct().Count() != batch.Length ||
                     answers.Any(answer => !batch.Any(item => item.ReviewId == answer.ReviewId && item.FindingIndex == answer.FindingIndex)))
                 {
