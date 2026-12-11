@@ -51,8 +51,11 @@ public sealed class McpFixtureEndpointTests
                     provider.GetRequiredService<ILoggerFactory>(), () => new ModelFixture(calls, fact)));
             }
 
-            using var host = TestHost.Open(qualificationServices: Register, mcpFixturePort: new Uri(fixture.Urls.Single()).Port);
+            using var host = TestHost.Open(qualificationServices: Register, mcpFixturePort: new Uri(fixture.Urls.Single()).Port,
+                roleObservationEnabled: true);
             _ = await ExerciseAsync(host, fact, FixtureModel, Token);
+            await Ao4MatrixEvidence.RequireAsync(host, "McpSelection", "TransportReturned", Token, requireProvider: true);
+            await Ao4MatrixEvidence.RequireAsync(host, "McpContinuation", "TransportReturned", Token, requireProvider: true);
             Assert.Equal(new[] { false, true }, calls);
         }
         finally

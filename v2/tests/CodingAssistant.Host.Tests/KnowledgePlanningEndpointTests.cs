@@ -40,7 +40,7 @@ public sealed class KnowledgePlanningEndpointTests
             services.AddSingleton<IChatClientFactory>(chat);
         }
 
-        using var host = TestHost.Open(qualificationServices: Register, knowledgeEnabled: true);
+        using var host = TestHost.Open(qualificationServices: Register, knowledgeEnabled: true, roleObservationEnabled: true);
         var project = await host.SeedProjectAsync();
         var foreign = await host.SeedProjectAsync();
         var now = DateTimeOffset.UtcNow;
@@ -112,6 +112,7 @@ public sealed class KnowledgePlanningEndpointTests
             Assert.Single(await rejectedDb.InferenceLeases.AsNoTracking().Where(l => l.ProjectId == project.Id &&
                 l.Role == CodingAssistant.Domain.Agents.AgentRole.TechnicalLead && l.ReferenceId.StartsWith("role-knowledge:"))
                 .ToListAsync(Token));
+            await Ao4MatrixEvidence.RequireAsync(host, "TechnicalLeadKnowledgePlan", "TransportReturned", Token);
             return;
         }
 
@@ -143,6 +144,8 @@ public sealed class KnowledgePlanningEndpointTests
         Assert.Equal(3, embedding.Calls);
         var status = await client.GetFromJsonAsync<JsonElement>("/api/status", Token);
         Assert.False(status.GetProperty("executionEnabled").GetBoolean());
+        await Ao4MatrixEvidence.RequireAsync(host, requirements ? "ProductOwnerKnowledgeSpecification" : "TechnicalLeadKnowledgePlan",
+            "TransportReturned", Token);
     }
 
     private sealed class EmbeddingFixture : HttpMessageHandler
