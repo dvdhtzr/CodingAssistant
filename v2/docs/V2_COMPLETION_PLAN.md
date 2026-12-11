@@ -1,5 +1,9 @@
 # V2 completion plan
 
+**Current checkpoint — 2026-12-11 (supersedes prior active-work/status notes, which remain historical):** Owner reported `AK3_ACCEPTANCE_PASS` for exact qualified head `38649ec7df3622ac9a5655b489e1c176bb2e1e76` and explicitly authorized formal closure and merge. [PR #332](https://github.com/dvdhtzr/CodingAssistant/pull/332) merged at `38d0430d619492c66472072205c7c344eeba3a98`; direct comparison reports zero differing files. Final raw report, evidence directory and numerical counts not independently inspected; retained intermittent FullProtocol capture failure remains documented. AK1–AK3 development acceptance closed. AO4 is the next active milestone, following the original Observatory plan; inventory actual operations and terminal paths, implement genuine six-role observation and provenance/role views, then one consolidated owner-local acceptance gate. No AO5 advancement before AO4 acceptance and disposition. Preserve all twenty original AET scenarios, independent reviews, G1/G2, #76/#111, D12.4 E3/F, product acceptance, authorization boundaries and execution-promotion gates. Use installed local Ollama models exclusively; production execution disabled. No generated source execution authorized.
+
+**Explicit V10 deliverable (owner-approved 2026-12-11):** Consolidate into one active root CodingAssistant application and solution on main as part of the separately owner-authorized cutover, not AO4. Retain recoverable v1 history and both stores/credentials/evidence until qualified migration, backups, isolation, rollback and owner approval; reconcile build, test, launchers, CI, paths and docs; verify all existing regression/security/parity and cutover obligations. Do not relocate or retire source or data early; production execution remains disabled unless separately promoted.
+
 **Current checkpoint — 2026-12-10:** Owner reports `V8_FINAL_INTEGRATION_PASS` for the V8 development foundation; main inspected at `00fa0c5b004203499e905aaaf3fb8758ab514d45` (PR #329). Raw local final report, tested SHA and counts were not supplied with this amendment; do not infer them. V8 development integration is accepted for sequencing, not generated-source runtime qualification, product acceptance, execution promotion or cutover. D12.4 E3/F and original outstanding qualification obligations remain open, not waived. Owner approved AK1 → AK2 → AK3 before AO4. See [coordinated roadmap](COORDINATED_ROADMAP.md) and [knowledge/tool plan](V8_AGENT_KNOWLEDGE_TOOL_INTEGRATION_PLAN.md). Earlier active-gate descriptions below are historical. Insert steps 3a AK1, 3b AK2, 3c AK3 after V8 development integration; AO4 follows AK3 and precedes original step 4. Original steps and exits remain binding.
 
 Status: **approved as the single working sequence, 2026-12-03.** Work follows this order. Anything outside it waits until the step it depends on is done, unless the owner reorders it.
@@ -65,7 +69,7 @@ Historical work items below are retained for provenance. The three explicit bloc
 
 ### Step 7. V10 cutover
 - Only after steps 1–5 are complete and step 6 has no open failures.
-- Replace v1 with v2 on the owner's explicit authorization.
+- Replace v1 with v2 on the owner's explicit authorization and consolidate the active application and solution at repository root. Preserve recoverable v1 history, data, credentials, and evidence; qualify migration, rollback, path/build/launch/CI changes and regressions.
 - **Exit:** v2 is the product; v1 is retired per the cutover plan.
 - **Estimate:** 2–3 sessions.
 

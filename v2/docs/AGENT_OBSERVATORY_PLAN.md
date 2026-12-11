@@ -1,5 +1,9 @@
 # Agent Observatory — implementation plan
 
+**Current checkpoint — 2026-12-11 (supersedes prior active-work/status notes, which remain historical):** Owner reported `AK3_ACCEPTANCE_PASS` for exact qualified head `38649ec7df3622ac9a5655b489e1c176bb2e1e76` and explicitly authorized formal closure and merge. [PR #332](https://github.com/dvdhtzr/CodingAssistant/pull/332) merged at `38d0430d619492c66472072205c7c344eeba3a98`; direct comparison reports zero differing files. Final raw report, evidence directory and numerical counts not independently inspected; retained intermittent FullProtocol capture failure remains documented. AK1–AK3 development acceptance closed. AO4 is the next active milestone, following the original Observatory plan; inventory actual operations and terminal paths, implement genuine six-role observation and provenance/role views, then one consolidated owner-local acceptance gate. No AO5 advancement before AO4 acceptance and disposition. Preserve all twenty original AET scenarios, independent reviews, G1/G2, #76/#111, D12.4 E3/F, product acceptance, authorization boundaries and execution-promotion gates. Use installed local Ollama models exclusively; production execution disabled. No generated source execution authorized.
+
+**Explicit V10 deliverable (owner-approved 2026-12-11):** Consolidate into one active root CodingAssistant application and solution on main as part of the separately owner-authorized cutover, not AO4. Retain recoverable v1 history and both stores/credentials/evidence until qualified migration, backups, isolation, rollback and owner approval; reconcile build, test, launchers, CI, paths and docs; verify all existing regression/security/parity and cutover obligations. Do not relocate or retire source or data early; production execution remains disabled unless separately promoted.
+
 **Current AK3 checkpoint — 2026-12-11:** Source and authored tests through `d1a1fceb8176d58201ca2da62c2c413e61b5b10c` on draft [PR #332](https://github.com/dvdhtzr/CodingAssistant/pull/332). AK3.2 source review corrections and additional negative controls, AK3.3 role-specific owner preview/confirmation and metadata readback, and AK3.4 consolidated acceptance harness are committed. No compilation, regression tests, browser tests, actual Ollama inference or acceptance have been executed at this checkpoint. Owner-local consolidated validation is the next evidence step; do not merge until the complete gate is reviewed and explicit merge authority is provided. AK1/AK2 remain closed; AO4 remains blocked. Preserve original twenty AET scenarios, G1 protected-capture consent, G2 native-tool boundary, #76/#111 and D12.4 E3/F, independent review and execution-promotion requirements. Production execution remains disabled; no source execution, cloud inference, or model download authorized. Earlier checkpoint entries below are historical.
 
 **Current checkpoint — 2026-12-10:** Owner reports `V8_FINAL_INTEGRATION_PASS` for the V8 development foundation; main inspected at `00fa0c5b004203499e905aaaf3fb8758ab514d45` (PR #329). Raw local final report, tested SHA and counts were not supplied with this amendment; do not infer them. V8 development integration is accepted for sequencing, not generated-source runtime qualification, product acceptance, execution promotion or cutover. D12.4 E3/F and original outstanding qualification obligations remain open, not waived. Owner approved AK1 → AK2 → AK3 before AO4. See [coordinated roadmap](COORDINATED_ROADMAP.md) and [knowledge/tool plan](V8_AGENT_KNOWLEDGE_TOOL_INTEGRATION_PLAN.md). AO3 remains accepted; AO4 starts only after AK3 acceptance, with original AO4–AO6 entry/exit and scope unchanged. No unrestricted native or MCP permissions granted.
@@ -8,7 +12,7 @@
 **Date:** 2026-12-04.
 **Baseline inspected:** main at `27e5600ea6bb36950d15d64106dd06b666031f89`.
 **Plan authority:** this is the single Observatory scope, milestone sequence, and completion ledger. It does not supersede the approved V2 completion sequence, existing AET architecture, security policies, or execution gates. If they conflict, stop and obtain the owner's decision.
-**Active Observatory milestone:** AO3 — Final Acceptance accepted; PR #310 authorized for integration. AO4 waits for V8 completion and its own entry conditions.
+**Active Observatory milestone:** AO4 — Complete six-role observational coverage; AO3 accepted and integrated, AK3 accepted and integrated.
 **Owner:** CodingAssistant project owner.
 
 ## 1. Purpose and product boundaries
@@ -242,14 +246,14 @@ All ten criteria retained; owner signs off on any exception.
 |---|---|---|
 | AO1 | Complete — owner-local acceptance passed; integrated | PR #305 merged `d0a6d4d2abf0fdda7efba257fd7fd919e8c1faf0`. Combined-main runtime qualification separate. |
 | AO2 | Complete — owner-local acceptance passed; integrated | PR #308 merged `6fb05b739fe640e2d7187baa4883479f161de823`; exact qualified implementation `4d38a1bce2b54599dcc08e64fb40eeac354fef6a`; `AO2_PRODUCTION_CLOSEOUT_PASS`. G1 accepted within documented limits; protected availability defaults off; explicit key initialization and per-project consent. |
-| AO3 | Final Acceptance pending; integrated #309 | [G2 ADR](AGENT_OBSERVATORY_G2_ADR.md); model-free transport/loop, production integration and owner-local real-model qualification required. |
-| AO4 | Not started | AO3; stable V8 operation inventory required. |
+| AO3 | Final Acceptance accepted; integrated #310 | [G2 ADR](AGENT_OBSERVATORY_G2_ADR.md); model-free transport/loop, production integration and owner-local real-model qualification required. |
+| AO4 | Active; inventory and implementation pending | AO3 and AK3 closed; stable V8/AK operation inventory and original exit gate required. |
 | AO5 | Not started | AO4. |
 | AO6 | Not started | AO5; G3 release acceptance. |
 
 At every checkpoint append date, milestone, exact commit/PR, acceptance cases observed (distinguish scripted, actual provider, owner-host), commands/results, remaining gaps and next action. Keep this ledger authoritative for AO; existing SLICES/PARITY remain authoritative for V2. Do not assert product/endpoint parity from AO.
 
-**Next action:** AO3 Final Acceptance under the [coordinated roadmap](COORDINATED_ROADMAP.md). Reuse exact compatible qualification evidence; measure remaining performance, storage, security and regression gates.
+**Next action:** AO4 operation and terminal-path inventory under the [coordinated roadmap](COORDINATED_ROADMAP.md); preserve prior AO3 evidence and measurement limitation.
 
 ### G0 integration checkpoint — 2026-12-04
 

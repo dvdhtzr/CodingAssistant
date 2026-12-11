@@ -1,5 +1,9 @@
 # v2 slice tracker
 
+**Current checkpoint — 2026-12-11 (supersedes prior active-work/status notes, which remain historical):** Owner reported `AK3_ACCEPTANCE_PASS` for exact qualified head `38649ec7df3622ac9a5655b489e1c176bb2e1e76` and explicitly authorized formal closure and merge. [PR #332](https://github.com/dvdhtzr/CodingAssistant/pull/332) merged at `38d0430d619492c66472072205c7c344eeba3a98`; direct comparison reports zero differing files. Final raw report, evidence directory and numerical counts not independently inspected; retained intermittent FullProtocol capture failure remains documented. AK1–AK3 development acceptance closed. AO4 is the next active milestone, following the original Observatory plan; inventory actual operations and terminal paths, implement genuine six-role observation and provenance/role views, then one consolidated owner-local acceptance gate. No AO5 advancement before AO4 acceptance and disposition. Preserve all twenty original AET scenarios, independent reviews, G1/G2, #76/#111, D12.4 E3/F, product acceptance, authorization boundaries and execution-promotion gates. Use installed local Ollama models exclusively; production execution disabled. No generated source execution authorized.
+
+**Explicit V10 deliverable (owner-approved 2026-12-11):** Consolidate into one active root CodingAssistant application and solution on main as part of the separately owner-authorized cutover, not AO4. Retain recoverable v1 history and both stores/credentials/evidence until qualified migration, backups, isolation, rollback and owner approval; reconcile build, test, launchers, CI, paths and docs; verify all existing regression/security/parity and cutover obligations. Do not relocate or retire source or data early; production execution remains disabled unless separately promoted.
+
 **Active delivery tracker:** [AK1–AK3 implementation and continuation plan](AK_IMPLEMENTATION_PLAN.md). Continue the first unfinished work package on feature/ak1-agent-knowledge (draft PR #330); one consolidated acceptance gate per feature. This supersedes stale active-work notes, not original criteria.
 
 **Current checkpoint — 2026-12-10:** Owner reports `V8_FINAL_INTEGRATION_PASS` for the V8 development foundation; main inspected at `00fa0c5b004203499e905aaaf3fb8758ab514d45` (PR #329). Raw local final report, tested SHA and counts were not supplied with this amendment; do not infer them. V8 development integration is accepted for sequencing, not generated-source runtime qualification, product acceptance, execution promotion or cutover. D12.4 E3/F and original outstanding qualification obligations remain open, not waived. Owner approved AK1 → AK2 → AK3 before AO4. See [coordinated roadmap](COORDINATED_ROADMAP.md) and [knowledge/tool plan](V8_AGENT_KNOWLEDGE_TOOL_INTEGRATION_PLAN.md).
@@ -17,11 +21,11 @@ v2 lives in `v2/` on `main` (since 2026-12-02; started from `a42ea0b`). Design: 
 | V6 Drafts & Previews | Done; both PRs merged, owner-host tests and V6b EF check green | V6a: #264; V6b: #265 | | 76 of 124 endpoints implemented or replaced |
 | V7 Execution | Formal disposition complete; three explicit blocked routes remain | #266–#288, #304 | | See [V7 disposition](V7_CLOSEOUT_DISPOSITION.md). |
 | V8 Review, Repair, Collaboration | Development foundation integrated; runtime/product acceptance open | #290–#329 (see historical ledger for exact dispositions) | | Owner-reported V8_FINAL_INTEGRATION_PASS; 30 bounded replacements qualified |
-| AK1 Agent Knowledge (RAG) | Active; acceptance pending | | | Project-scoped local Ollama retrieval |
-| AK2 Agent Capabilities (MCP) | Pending AK1 | | | Explicit local tool grants |
-| AK3 Six-role Knowledge and Tool Integration | Pending AK2 | | | Six-role workflow; precedes AO4 |
+| AK1 Agent Knowledge (RAG) | Accepted and closed | #330 | | Project-scoped local Ollama retrieval |
+| AK2 Agent Capabilities (MCP) | Accepted and closed | #331 | | Explicit local tool grants |
+| AK3 Six-role Knowledge and Tool Integration | Accepted and closed | #332 | | Six-role workflow; precedes AO4 |
 | V9 Frontend | Product scope pending; separate G0 Observatory foundation integrated | | | |
-| V10 Cutover | Not started | | | Owner authorization required |
+| V10 Cutover and single root application/solution consolidation | Not started | | | Owner authorization and migration/rollback qualification required |
 
 v1 smoke checks to port: Phase 2 acceptance 810, M2 control plane 443, Code Atlas 256 (total 1,509). Ported so far: Code Atlas 173 of its 242 `Check` call sites carried unchanged (V5a), plus the 30 import checks (V5c) re-expressed against the v2 API. The remaining 39 exercise QA tools, the v1 ledger's SQLite internals or v1-only APIs; V5b's tests cover the v2 ledger, and the QA checks move with V8.
 

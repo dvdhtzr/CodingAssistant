@@ -1,5 +1,9 @@
 # Coordinated V2 / Agent Observatory roadmap
 
+**Current checkpoint — 2026-12-11 (supersedes prior active-work/status notes, which remain historical):** Owner reported `AK3_ACCEPTANCE_PASS` for exact qualified head `38649ec7df3622ac9a5655b489e1c176bb2e1e76` and explicitly authorized formal closure and merge. [PR #332](https://github.com/dvdhtzr/CodingAssistant/pull/332) merged at `38d0430d619492c66472072205c7c344eeba3a98`; direct comparison reports zero differing files. Final raw report, evidence directory and numerical counts not independently inspected; retained intermittent FullProtocol capture failure remains documented. AK1–AK3 development acceptance closed. AO4 is the next active milestone, following the original Observatory plan; inventory actual operations and terminal paths, implement genuine six-role observation and provenance/role views, then one consolidated owner-local acceptance gate. No AO5 advancement before AO4 acceptance and disposition. Preserve all twenty original AET scenarios, independent reviews, G1/G2, #76/#111, D12.4 E3/F, product acceptance, authorization boundaries and execution-promotion gates. Use installed local Ollama models exclusively; production execution disabled. No generated source execution authorized.
+
+**Explicit V10 deliverable (owner-approved 2026-12-11):** Consolidate into one active root CodingAssistant application and solution on main as part of the separately owner-authorized cutover, not AO4. Retain recoverable v1 history and both stores/credentials/evidence until qualified migration, backups, isolation, rollback and owner approval; reconcile build, test, launchers, CI, paths and docs; verify all existing regression/security/parity and cutover obligations. Do not relocate or retire source or data early; production execution remains disabled unless separately promoted.
+
 **AK3.4 QA structured-output corrective checkpoint (2026-12-11):** At `77fbfbab204c859d6d1c32672218bd59a6c5d7fb` all preceding actual local roles again completed; QA rejected attempt 1 `QA_SHAPE`, 2 `QA_IMPLEMENTATION_EVIDENCE`, 3 `QA_PRIMARY_EVIDENCE`. Add provider JSON schema for file QA with exact shape/array/text bounds, distinct from behavioral QA; preserve original domain validation and raw final response hash. For small primary files, evidence-related correction supplies bounded exact host-source line candidates (untrusted data), never rejected model text; candidate selection and independent claims remain the model's responsibility, arbitrary other valid exact excerpts remain eligible. No automatic replacement, evidence fabrication, extra attempts or execution. Model-free wire and corrective evidence regression assertions extended. Actual compatibility with pinned local Ollama and consolidated acceptance remain unverified. Retain all prior failure evidence; AK3 open, no merge or production execution.
 
 
@@ -29,14 +33,14 @@ Owner-approved sequence, 2026-12-06. Verified integration baseline: `549c5178451
 | 3 | V8 | Development integration accepted for sequencing; #329; owner-reported V8_FINAL_INTEGRATION_PASS; runtime/product acceptance open |
 | 3a | AK1 — Agent Knowledge (RAG) | Accepted and closed; PR #330 |
 | 3b | AK2 — Agent Capabilities (MCP) | Accepted and closed; PR #331 |
-| 3c | AK3 — Six-role Knowledge and Tool Integration | Active; AK3_ACCEPTANCE_PASS pending |
-| 4 | AO4 | Genuine six-role coverage after stable V8 contracts and AK3 acceptance |
+| 3c | AK3 — Six-role Knowledge and Tool Integration | Accepted and closed; PR #332 |
+| 4 | AO4 | Active — genuine six-role coverage after stable V8 contracts and AK3 acceptance |
 | 5 | AET scenario acceptance | All 20 original scenarios accounted for with evidence boundaries |
 | 6 | AO5 | Workflow Explorer per Observatory plan |
 | 7 | V9 | Owner-defined product frontend scope and acceptance |
 | 8 | AET-11 | Owner-local live-model qualification |
 | 9 | AO6 | Investigation, comparison, export and release acceptance |
-| 10 | V10 | Explicit owner-authorized cutover after all dependencies |
+| 10 | V10 | Explicit owner-authorized cutover and single root application/solution consolidation after all dependencies |
 
 ## Baseline disposition
 
