@@ -60,7 +60,8 @@ public sealed record AgentContract<T>(
 /// <see cref="ErrorCode.ModelOutputRejected"/>.
 /// </summary>
 public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPipeline> logger,
-    OperationalTrace? observer = null, IProtectedRoundCapture? protectedCapture = null)
+    OperationalTrace? observer = null, IProtectedRoundCapture? protectedCapture = null,
+    RoleObservationCoverage? roleCoverage = null)
 {
     private static readonly HashSet<ErrorCode> RetryableTransport =
         [ErrorCode.ModelOutputRejected, ErrorCode.ModelOutputTruncated, ErrorCode.ModelThinkingOnly];
@@ -75,12 +76,26 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
             call = knowledge.Compose(call);
         }
 
-        // Only initial-generation SE is in AO2's first operational slice. Draft and repair
-        // pipelines, and every other role, retain their existing behavior.
-        AgentTraceContext? trace = observer is not null && call.Role == AgentRole.SoftwareEngineer &&
-            call.Purpose == AgentPurpose.SoftwareEngineer && contract.Name == "software-engineer.implement"
+        // Preserve the qualified initial SE capture scope. AO4 adds metadata-only
+        // traces for other contracts under separate observation availability.
+        var initialEngineer = call.Role == AgentRole.SoftwareEngineer &&
+            call.Purpose == AgentPurpose.SoftwareEngineer && contract.Name == "software-engineer.implement";
+        AgentTraceContext? trace = observer is not null && (initialEngineer || roleCoverage is not null)
             ? new AgentTraceContext(Guid.NewGuid().ToString("N"), 0, 0)
             : null;
+        if (trace is not null && roleCoverage is not null)
+        {
+            trace = trace with
+            {
+                Operation = RoleObservationCoverage.PipelineOperation(call, contract.Name),
+                Path = AgentObservationPath.Pipeline,
+            };
+            if (!initialEngineer)
+            {
+                trace.ObservationHealth.SuppressCapture();
+            }
+        }
+
         var messages = call.Messages.ToList();
         var consultations = 0;
         var manifest = trace is null ? null : call.ContextManifest;

@@ -156,11 +156,27 @@ public sealed partial class OperationalTrace(IActivityWriter activity, IActivity
             workBinding = ValidWorkBinding(call),
             contextManifest = stage == OperationalTraceStage.RoundStarted ? call.ContextManifest : null,
         }, JsonSerializerOptions.Web);
-        if (call.TypedHistoryMessageCount is not null)
+        if (call.TypedHistoryMessageCount is not null || context.Operation is not null)
         {
-            var qualified = JsonNode.Parse(payload)!.AsObject();
-            qualified["qualifiedProtocol"] = true;
-            payload = qualified.ToJsonString();
+            var additional = JsonNode.Parse(payload)!.AsObject();
+            if (call.TypedHistoryMessageCount is not null)
+            {
+                additional["qualifiedProtocol"] = true;
+            }
+
+            if (context.Operation is { } operation && context.Path is { } path)
+            {
+                additional["operation"] = JsonSerializer.SerializeToNode(new
+                {
+                    id = operation.ToString(),
+                    path = path.ToString(),
+                    purpose = call.Purpose.ToString(),
+                    referenceSha256 = Sha256Hex.Of(call.ReferenceId).Value,
+                    knowledgeContextSha256 = Sha256Hex.IsValid(call.KnowledgeContextSha256) ? call.KnowledgeContextSha256 : null,
+                }, JsonSerializerOptions.Web);
+            }
+
+            payload = additional.ToJsonString();
         }
 
         return ActivityEvent.Create(call.ProjectId, "ObservatoryInvocationObserved",

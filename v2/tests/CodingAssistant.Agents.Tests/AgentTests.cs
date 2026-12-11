@@ -316,6 +316,105 @@ public sealed class AgentInvokerTests
         Assert.Contains(InferenceLeaseState.Stopped, leases.States.Values);
     }
 
+    [Theory]
+    [InlineData(AgentRole.ProductOwner, AgentPurpose.Interview, "product-owner.interview", AgentObservationOperation.ProductOwnerInterview)]
+    [InlineData(AgentRole.SolutionArchitect, AgentPurpose.Architecture, "solution-architect.recommendation", AgentObservationOperation.SolutionArchitectRecommendation)]
+    [InlineData(AgentRole.TechnicalLead, AgentPurpose.TechnicalLead, "technical-lead.plan", AgentObservationOperation.TechnicalLeadPlan)]
+    [InlineData(AgentRole.SoftwareEngineer, AgentPurpose.SoftwareEngineer, "software-engineer.repair", AgentObservationOperation.SoftwareEngineerRepair)]
+    [InlineData(AgentRole.LeadSoftwareEngineer, AgentPurpose.LeadSoftwareEngineer, "lead-review.file", AgentObservationOperation.LeadFileReview)]
+    [InlineData(AgentRole.QaEngineer, AgentPurpose.QaEngineer, "qa-review.file", AgentObservationOperation.QaFileReview)]
+    public async Task Ao4_pipeline_records_six_roles_without_expanding_capture(AgentRole role, AgentPurpose purpose,
+        string name, AgentObservationOperation operation)
+    {
+        var observations = new NullActivity();
+        var observer = new OperationalTrace(observations, observations, TimeProvider.System,
+            NullLogger<OperationalTrace>.Instance);
+        var invoker = new ScriptedInvoker("rejected private answer", "accepted private answer");
+        var pipeline = new AgentPipeline(invoker, NullLogger<AgentPipeline>.Instance, observer,
+            roleCoverage: new RoleObservationCoverage());
+        var contract = new AgentContract<string>(name, 2, (text, attempt) =>
+            Task.FromResult<AgentVerdict<string>>(attempt == 1
+                ? new AgentVerdict<string>.Retry("private correction")
+                : new AgentVerdict<string>.Accept(text)), (_, _) => Task.FromResult<string?>(null));
+        var call = new AgentCall(ProjectId.New(), role, purpose, "qwen2.5-coder:14b",
+            "private reference", null, "private policy", [new(AgentSpeaker.User, "private input")]);
+
+        Assert.Equal("accepted private answer", await pipeline.RunAsync(contract, call, Token));
+
+        Assert.Equal(2, invoker.Calls.Count);
+        Assert.All(invoker.Calls, round => Assert.True(round.Trace!.ObservationHealth.CaptureSuppressed));
+        Assert.Single(invoker.Calls.Select(round => round.Trace!.InvocationId).Distinct());
+        Assert.Equal(new[] { 1, 2 }, invoker.Calls.Select(round => round.Trace!.Round));
+        var stages = new List<string>();
+        foreach (var row in observations.Events)
+        {
+            Assert.Equal(ActivityActors.From(role), row.Actor);
+            Assert.DoesNotContain("private", row.PayloadJson, StringComparison.Ordinal);
+            using var payload = System.Text.Json.JsonDocument.Parse(row.PayloadJson);
+            stages.Add(payload.RootElement.GetProperty("stage").GetString()!);
+            var identity = payload.RootElement.GetProperty("operation");
+            Assert.Equal(operation.ToString(), identity.GetProperty("id").GetString());
+            Assert.Equal("Pipeline", identity.GetProperty("path").GetString());
+            Assert.Equal(Sha256Hex.Of(call.ReferenceId).Value, identity.GetProperty("referenceSha256").GetString());
+        }
+
+        Assert.Equal("InvocationStarted", stages[0]);
+        Assert.Contains("ValidationRejected", stages);
+        Assert.Contains("CorrectionAppended", stages);
+        Assert.Equal("CandidateAccepted", stages[^1]);
+        Assert.DoesNotContain("ProviderObserved", stages);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Ao4_direct_round_does_not_claim_candidate_validation(bool rejected)
+    {
+        var leases = new MemoryLeases();
+        var observations = new NullActivity();
+        var observer = new OperationalTrace(observations, observations, TimeProvider.System,
+            NullLogger<OperationalTrace>.Instance);
+        var invoker = new AgentInvoker(Gate(leases), new FixedFactory(new CapturingChatClient("private answer")),
+            new DigestCatalog(), observer, roleCoverage: new RoleObservationCoverage());
+        const string model = "qwen2.5-coder:14b";
+        var call = new AgentCall(ProjectId.New(), AgentRole.TechnicalLead, AgentPurpose.TechnicalLead, model,
+            "private reference", null, "private policy", [new(AgentSpeaker.User, "private input")])
+        {
+            ObservationOperation = AgentObservationOperation.TechnicalLeadCommunication,
+        };
+        var digest = Sha256Hex.Of(rejected ? "wrong digest" : "digest:" + model).Value;
+        if (rejected)
+        {
+            Assert.Equal(ErrorCode.LocalModelUnavailable, (await Assert.ThrowsAsync<DomainException>(() =>
+                invoker.InvokeBoundAsync(call, digest, Token))).Error);
+        }
+        else
+        {
+            Assert.Equal("private answer", (await invoker.InvokeBoundAsync(call, digest, Token)).Text);
+        }
+
+        Assert.Null(call.Trace);
+        Assert.Equal(4, observations.Events.Count);
+        Assert.Single(observations.Events.Select(row => row.ReferenceId).Distinct());
+        var stages = new List<string>();
+        foreach (var row in observations.Events)
+        {
+            Assert.Equal(ActivityActor.TechnicalLead, row.Actor);
+            Assert.DoesNotContain("private", row.PayloadJson, StringComparison.Ordinal);
+            using var payload = System.Text.Json.JsonDocument.Parse(row.PayloadJson);
+            stages.Add(payload.RootElement.GetProperty("stage").GetString()!);
+            var identity = payload.RootElement.GetProperty("operation");
+            Assert.Equal("TechnicalLeadCommunication", identity.GetProperty("id").GetString());
+            Assert.Equal("DirectRound", identity.GetProperty("path").GetString());
+        }
+
+        Assert.Equal(new[] { "InvocationStarted", "RoundStarted", "LeaseLinked",
+            rejected ? "InvocationStopped" : "TransportReturned" }, stages);
+        Assert.DoesNotContain("CandidateAccepted", stages);
+        Assert.Equal(rejected ? InferenceLeaseState.Stopped : InferenceLeaseState.ResponseAccepted,
+            Assert.Single(leases.States.Values));
+    }
+
     private static InferenceGate Gate(MemoryLeases leases) =>
         new(new InferenceScheduler(new InferenceSchedulerOptions()), leases, new NullActivity(), new NullActivity(),
             TimeProvider.System, NullLogger<InferenceGate>.Instance);

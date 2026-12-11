@@ -19,23 +19,66 @@ namespace CodingAssistant.Agents;
 /// transport returns a usable answer; validating that answer is the caller's job.
 /// </summary>
 public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients, IModelCatalog catalog,
-    OperationalTrace? observer = null, IProtectedRoundCapture? protectedCapture = null) : IAgentInvoker, IReceiptBoundAgentInvoker
+    OperationalTrace? observer = null, IProtectedRoundCapture? protectedCapture = null,
+    RoleObservationCoverage? roleCoverage = null) : IAgentInvoker, IReceiptBoundAgentInvoker
 {
     public async Task<string> InvokeAsync(AgentCall call, CancellationToken cancellation) =>
-        (await InvokeCoreAsync(call, call.ExpectedModelDigest, cancellation, call.RequireCurrentAsync)).Text;
+        (await InvokeObservedAsync(call, call.ExpectedModelDigest, cancellation, call.RequireCurrentAsync)).Text;
 
     public async Task<AcceptedAgentReply> InvokeBoundAsync(AgentCall call, string expectedModelDigest, CancellationToken cancellation,
         Func<CancellationToken, Task>? requireCurrent = null)
     {
         _ = Domain.Primitives.Sha256Hex.Parse(expectedModelDigest);
-        var result = await InvokeCoreAsync(call, expectedModelDigest, cancellation, requireCurrent);
+        var result = await InvokeObservedAsync(call, expectedModelDigest, cancellation, requireCurrent);
         return new(result.Text, result.LeaseId, result.ModelDigest!, result.ResponseSha256!);
     }
 
     private sealed record InvocationResult(string Text, string LeaseId, string? ModelDigest, string? ResponseSha256);
 
+    private async Task<InvocationResult> InvokeObservedAsync(AgentCall call, string? expectedModelDigest,
+        CancellationToken cancellation, Func<CancellationToken, Task>? requireCurrent)
+    {
+        if (observer is null || roleCoverage is null || call.Trace is not null)
+        {
+            return await InvokeCoreAsync(call, expectedModelDigest, cancellation, requireCurrent);
+        }
+
+        // A direct call is one observed provider round, not a validated operation.
+        // Do not alter AgentCall.Trace: MCP admission requires it to be null.
+        var trace = new AgentTraceContext(Guid.NewGuid().ToString("N"), 1, 1)
+        {
+            Operation = RoleObservationCoverage.DirectOperation(call),
+            Path = AgentObservationPath.DirectRound,
+        };
+        trace.ObservationHealth.SuppressCapture();
+        await observer.RecordInitialRoundAsync(call, call, trace);
+        try
+        {
+            var result = await InvokeCoreAsync(call, expectedModelDigest, cancellation, requireCurrent, trace);
+            await observer.RecordAsync(call, trace, OperationalTraceStage.TransportReturned);
+            return result;
+        }
+        catch (OperationCanceledException)
+        {
+            await observer.RecordAsync(call, trace, OperationalTraceStage.InvocationCancelled);
+            throw;
+        }
+        catch (DomainException stopped)
+        {
+            await observer.RecordDecisionAsync(call, trace, OperationalTraceStage.InvocationStopped,
+                new OperationalDecision("Invocation", "Stopped", OperationalDecision.SafeCode(stopped.Error)));
+            throw;
+        }
+        catch
+        {
+            await observer.RecordDecisionAsync(call, trace, OperationalTraceStage.InvocationStopped,
+                new OperationalDecision("Invocation", "Stopped", "OTHER"));
+            throw;
+        }
+    }
+
     private async Task<InvocationResult> InvokeCoreAsync(AgentCall call, string? expectedModelDigest, CancellationToken cancellation,
-        Func<CancellationToken, Task>? requireCurrent = null)
+        Func<CancellationToken, Task>? requireCurrent = null, AgentTraceContext? directTrace = null)
     {
         // The causal wire contract is qualified separately. No generic agent
         // entry point may dispatch it before the owner admission adapter exists.
@@ -84,16 +127,17 @@ public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients,
         await using var session = await gate.BeginAsync(
             new InferenceRequest(call.ProjectId, call.Role, call.ReferenceId, call.SourceSha256, call.Model), cancellation);
 
-        if (observer is not null && call.Trace is { } trace)
+        var observedTrace = call.Trace ?? directTrace;
+        if (observer is not null && observedTrace is { } trace)
         {
             await observer.RecordAsync(call, trace, OperationalTraceStage.LeaseLinked, session.Lease.Id);
         }
 
         using var client = clients.Create(call.Model, call.Purpose);
-        if (observer is not null && call.Trace is { } providerTrace && client is OllamaChatClient ollama)
+        if (observer is not null && observedTrace is { } providerTrace && client is OllamaChatClient ollama)
         {
             ollama.ObserveRound = metadata => observer.RecordProviderAsync(call, providerTrace, session.Lease.Id, metadata);
-            if (protectedCapture is not null && !providerTrace.ObservationHealth.CaptureSuppressed)
+            if (protectedCapture is not null && call.Trace is not null && !providerTrace.ObservationHealth.CaptureSuppressed)
             {
                 try
                 {

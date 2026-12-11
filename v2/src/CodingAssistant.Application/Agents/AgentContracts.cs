@@ -36,6 +36,41 @@ public enum AgentPurpose
     McpFixtureContinuation,
 }
 
+/// <summary>Host-only diagnostic operation identity; never a capability or authority.</summary>
+public enum AgentObservationOperation
+{
+    Unclassified,
+    ProductOwnerInterview,
+    ProductOwnerSpecification,
+    ProductOwnerKnowledgeSpecification,
+    SolutionArchitectRecommendation,
+    SolutionArchitectKnowledgeRecommendation,
+    TechnicalLeadPlan,
+    TechnicalLeadKnowledgePlan,
+    TechnicalLeadCommunication,
+    TechnicalLeadReorganization,
+    TechnicalLeadDelegatedTriage,
+    SoftwareEngineerImplementation,
+    SoftwareEngineerRepair,
+    DraftManifest,
+    DraftFile,
+    HtmlPreview,
+    McpFixtureSelection,
+    McpFixtureContinuation,
+    LeadFileReview,
+    QaFileReview,
+    RepairRecheck,
+    LineageRecheck,
+    IssueVerification,
+    BehavioralContractReview,
+}
+
+public enum AgentObservationPath
+{
+    Pipeline,
+    DirectRound,
+}
+
 public enum AgentSpeaker
 {
     User,
@@ -70,6 +105,10 @@ public sealed record AgentCall(
     /// <summary>Optional exact provider digest for delegated work.</summary>
     public string? ExpectedModelDigest { get; init; }
 
+    /// <summary>Optional host-owned direct-operation label; not admission authority or a provider input.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public AgentObservationOperation? ObservationOperation { get; init; }
+
     /// <summary>Optional host-owned metadata correlation; never sent to the model.</summary>
     public AgentTraceContext? Trace { get; init; }
 
@@ -89,6 +128,10 @@ public sealed record AgentWorkBinding(string RunId, string WorkItemId, string Jo
 /// <summary>Logical invocation and distinct round/correction attempt ordinals.</summary>
 public sealed record AgentTraceContext(string InvocationId, int Round, int Attempt)
 {
+    public AgentObservationOperation? Operation { get; init; }
+
+    public AgentObservationPath? Path { get; init; }
+
     // A with-expression for a subsequent round shares the original invocation's health.
     public AgentObservationHealth ObservationHealth { get; } = new();
 }
