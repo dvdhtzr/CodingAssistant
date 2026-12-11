@@ -15,6 +15,7 @@ export interface ActivityEvent {
 export interface Lease {
   id: string; role: string; referenceId: string; model: string; state: string;
   startedUtc: string; finishedUtc: string | null;
+  sourceSha256?: string | null; modelDigest?: string | null; responseSha256?: string | null;
 }
 export interface ActivityPage { events: ActivityEvent[]; nextAfter: number }
 export interface Feed { events: ActivityEvent[]; cursor: number; evicted: number }
@@ -118,6 +119,38 @@ export function operationalTrace(event: ActivityEvent): OperationalTraceDetail |
   return { stage: p.stage, round: p.round, attempt: p.attempt, leaseId: p.leaseId,
     hostMessageCount: p.hostMessageCount };
 }
+export interface KnowledgeSaveEvidence {
+  sequence: number; leaseId: string; artifactType: string; artifactSha256: string; contextSha256: string;
+  modelDigest: string; responseSha256: string; citationCount: number;
+}
+
+// Join only an exact observed round to its existing atomically committed knowledge receipt.
+// A matching historical save does not assert semantic reliance, current approval, or verification.
+export function knowledgeSaveEvidence(observation: ActivityEvent, lease: Lease | undefined,
+  events: readonly ActivityEvent[]): KnowledgeSaveEvidence | null {
+  const trace = operationalTrace(observation);
+  const operation = observedOperation(observation);
+  const hash = (s: unknown): s is string => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s);
+  if (!trace || trace.stage !== 'LeaseLinked' || !operation?.knowledgeContextSha256 || !lease ||
+      trace.leaseId !== lease.id || lease.role !== observation.actor || lease.model !== observation.model ||
+      lease.sourceSha256 !== observation.sourceSha256 || lease.state !== 'ResponseAccepted' ||
+      !hash(lease.modelDigest) || !hash(lease.responseSha256)) return null;
+  const matches = events.filter(e => e.origin === 'HostObservation' &&
+    ['RoleKnowledgeContextUsed', 'KnowledgeArchitectureContextUsed'].includes(e.kind) &&
+    e.actor === observation.actor && e.model === observation.model &&
+    e.sourceSha256 === operation.knowledgeContextSha256 && e.sequence > observation.sequence &&
+    e.payload && typeof e.payload === 'object' && (e.payload as Record<string, unknown>).LeaseId === lease.id);
+  if (matches.length !== 1) return null;
+  const row = matches[0];
+  const p = row.payload as Record<string, unknown>;
+  if (!row.referenceType || !hash(row.referenceId) || p.ModelDigest !== lease.modelDigest ||
+      p.ResponseSha256 !== lease.responseSha256 || typeof p.count !== 'number' ||
+      !Number.isSafeInteger(p.count) || p.count < 1 || p.count > 8) return null;
+  return { sequence: row.sequence, leaseId: lease.id, artifactType: row.referenceType, artifactSha256: row.referenceId,
+    contextSha256: operation.knowledgeContextSha256, modelDigest: lease.modelDigest,
+    responseSha256: lease.responseSha256, citationCount: p.count };
+}
+
 export interface WorkBinding { runId: string; workItemId: string; jobId: string }
 export function observedWorkBinding(event: ActivityEvent): WorkBinding | null {
   if (event.actor !== 'SoftwareEngineer' || !operationalTrace(event)) return null;

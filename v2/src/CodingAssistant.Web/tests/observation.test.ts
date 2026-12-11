@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { protectedList, protectedDetail } from '../src/observatory/protectedCaptures.ts';
 import { historyPage, historyDetail } from '../src/observatory/history.ts';
 import { invocationGroups, findInvocations, implementationPointer } from '../src/observatory/debugger.ts';
-import { appendPage, emptyFeed, eventRun, observedWorkBinding, observedOperation, operationalTrace, providerMetadata, contextManifest, decisionReceipt, leaseRun, roleState, sourceWriteReceipt, visibleEvents, type ActivityEvent, type Lease } from '../src/observatory/observation.ts';
+import { appendPage, emptyFeed, eventRun, observedWorkBinding, observedOperation, operationalTrace, knowledgeSaveEvidence, providerMetadata, contextManifest, decisionReceipt, leaseRun, roleState, sourceWriteReceipt, visibleEvents, type ActivityEvent, type Lease } from '../src/observatory/observation.ts';
 
 const event = (sequence: number, fields: Partial<ActivityEvent> = {}): ActivityEvent => ({
   sequence, kind: 'OllamaRequestStarted', category: 'Engineering', label: 'Local Ollama request started',
@@ -285,4 +285,22 @@ test('AO4 role operations are host metadata, not authority or invented caller va
   const mixed = { ...returned, actor: 'ProductOwner', payload: { ...(returned.payload as object),
     operation: { ...operation, id: 'ProductOwnerKnowledgeSpecification', purpose: 'Specification' } } };
   assert.equal(invocationGroups([start, mixed], new Map())[0].outcome, 'Conflicting invocation observations');
+});
+
+test('AO4 knowledge save readback joins an exact retained lease and committed context receipt only', () => {
+  const context = 'a'.repeat(64), digest = 'b'.repeat(64), response = 'c'.repeat(64), leaseId = 'd'.repeat(32);
+  const observed = event(1, { actor: 'ProductOwner', kind: 'ObservatoryInvocationObserved',
+    referenceType: 'ObservatoryInvocation', referenceId: 'e'.repeat(32), sourceSha256: digest,
+    payload: { schemaVersion: 1, stage: 'LeaseLinked', round: 1, attempt: 1, leaseId, hostMessageCount: null,
+      operation: { id: 'ProductOwnerKnowledgeSpecification', path: 'DirectRound', purpose: 'Specification',
+        referenceSha256: digest, knowledgeContextSha256: context } } });
+  const accepted = { ...lease, id: leaseId, role: 'ProductOwner', state: 'ResponseAccepted', sourceSha256: digest,
+    modelDigest: digest, responseSha256: response };
+  const saved = event(2, { actor: 'ProductOwner', kind: 'RoleKnowledgeContextUsed', referenceType: 'Specification',
+    referenceId: response, sourceSha256: context, payload: { LeaseId: leaseId, ModelDigest: digest, ResponseSha256: response, count: 2 } });
+  assert.equal(knowledgeSaveEvidence(observed, accepted, [saved])?.sequence, 2);
+  assert.equal(knowledgeSaveEvidence(observed, accepted, [saved, { ...saved, sequence: 3 }]), null);
+  assert.equal(knowledgeSaveEvidence(observed, { ...accepted, responseSha256: context }, [saved]), null);
+  assert.equal(knowledgeSaveEvidence(observed, accepted, [{ ...saved, sourceSha256: digest }]), null);
+  assert.equal(knowledgeSaveEvidence(observed, accepted, [{ ...saved, origin: 'AgentProposal' }]), null);
 });

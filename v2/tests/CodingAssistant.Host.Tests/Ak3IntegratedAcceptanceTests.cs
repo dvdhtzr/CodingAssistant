@@ -24,17 +24,25 @@ namespace CodingAssistant.Host.Tests;
 public sealed class Ak3IntegratedAcceptanceTests
 {
     [Fact]
-    public async Task Actual_local_six_role_knowledge_and_mcp_acceptance()
+    public Task Actual_local_six_role_knowledge_and_mcp_acceptance() => RunActualAsync(false);
+
+    [Fact]
+    public Task Actual_local_ao4_six_role_observation() => RunActualAsync(true);
+
+    // The original AK3 fixture and its assertions remain binding. AO4 adds observations
+    // to the same workflow under a distinct opt-in and evidence report.
+    private static async Task RunActualAsync(bool ao4)
     {
-        if (Environment.GetEnvironmentVariable("CA_AK3_LIVE") != "1")
+        var prefix = ao4 ? "CA_AO4_" : "CA_AK3_";
+        if (Environment.GetEnvironmentVariable(prefix + "LIVE") != "1")
         {
-            Assert.Skip("Explicit owner-local AK3 qualification only.");
+            Assert.Skip("Explicit owner-local qualification only.");
             return;
         }
 
         Assert.True(OperatingSystem.IsWindows());
-        static string Required(string key) => Environment.GetEnvironmentVariable(key) is { Length: > 0 } value
-            ? value : throw new InvalidOperationException("Missing AK3 qualification input: " + key);
+        string Required(string key) => Environment.GetEnvironmentVariable(prefix + key["CA_AK3_".Length..]) is { Length: > 0 } value
+            ? value : throw new InvalidOperationException("Missing qualification input: " + key);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(TimeSpan.FromMinutes(90));
         var token = timeout.Token;
@@ -85,10 +93,13 @@ public sealed class Ak3IntegratedAcceptanceTests
             object mcp;
             string[] roles;
             JsonElement receiptEvidence;
+            JsonElement? observationEvidence = null;
+            string[] observationHistory = [];
             var canary = "ORCHID-" + HexId.New()[..8];
             var reference = "For this offline static web fixture use HTML only with no dependencies. The exact visible page heading must be " +
                 canary + ". Include that literal heading in the requirements, implementation and independent checks.";
-            using (var host = TestHost.Open(directory, true, Register, knowledgeEnabled: true, mcpFixturePort: port))
+            using (var host = TestHost.Open(directory, true, Register, knowledgeEnabled: true, mcpFixturePort: port,
+                roleObservationEnabled: ao4))
             {
                 var project = await host.SeedProjectAsync("AK3 offline heading fixture",
                     "Build one offline static HTML page with an accessible heading. Use the approved reference for the exact heading. No scripts or external resources. No execution.");
@@ -263,6 +274,70 @@ public sealed class Ak3IntegratedAcceptanceTests
                         Assert.Equal(pins[embedding], queryReceipt.ModelDigest);
                     }
 
+                    if (ao4)
+                    {
+                        var observations = await db.ActivityEvents.AsNoTracking().Where(e => e.ProjectId == id &&
+                            e.Kind == "ObservatoryInvocationObserved").OrderBy(e => e.Sequence).ToListAsync(token);
+                        Assert.NotEmpty(observations);
+                        Assert.All(observations, row =>
+                        {
+                            Assert.Equal(ActivityOrigin.HostObservation, row.Origin);
+                            Assert.DoesNotContain(canary, row.PayloadJson, StringComparison.Ordinal);
+                            Assert.DoesNotContain(reference, row.PayloadJson, StringComparison.Ordinal);
+                        });
+                        foreach (var entry in events)
+                        {
+                            using var payload = JsonDocument.Parse(entry.PayloadJson);
+                            var leaseId = payload.RootElement.GetProperty("LeaseId").GetString();
+                            var receipt = Assert.Single(leases, l => l.Id == leaseId);
+                            var linked = Assert.Single(observations, row =>
+                            {
+                                using var doc = JsonDocument.Parse(row.PayloadJson);
+                                return doc.RootElement.GetProperty("stage").GetString() == "LeaseLinked" &&
+                                    doc.RootElement.GetProperty("leaseId").GetString() == leaseId;
+                            });
+                            Assert.Equal(entry.Actor, linked.Actor);
+                            Assert.Equal(receipt.Model, linked.Model);
+                            Assert.Equal(receipt.SourceSha256, linked.SourceSha256);
+                            using var link = JsonDocument.Parse(linked.PayloadJson);
+                            var identity = link.RootElement.GetProperty("operation");
+                            Assert.NotEqual("Unclassified", identity.GetProperty("id").GetString());
+                            Assert.Equal(Sha256Hex.Of(receipt.ReferenceId).Value, identity.GetProperty("referenceSha256").GetString());
+                            var provider = Assert.Single(observations, row =>
+                            {
+                                using var doc = JsonDocument.Parse(row.PayloadJson);
+                                return row.ReferenceId == linked.ReferenceId &&
+                                    doc.RootElement.GetProperty("stage").GetString() == "ProviderObserved" &&
+                                    doc.RootElement.GetProperty("leaseId").GetString() == leaseId;
+                            });
+                            Assert.Equal(entry.Actor, provider.Actor);
+                            Assert.Equal(entry.Model, provider.Model);
+                            using var wire = JsonDocument.Parse(provider.PayloadJson);
+                            Assert.Equal("AnswerReturned", wire.RootElement.GetProperty("provider").GetProperty("outcome").GetString());
+                            var stage = identity.GetProperty("path").GetString() == "DirectRound" ? "TransportReturned" : "CandidateAccepted";
+                            var round = link.RootElement.GetProperty("round").GetInt32();
+                            Assert.Single(observations, row =>
+                            {
+                                using var doc = JsonDocument.Parse(row.PayloadJson);
+                                return row.ReferenceId == linked.ReferenceId &&
+                                    doc.RootElement.GetProperty("stage").GetString() == stage &&
+                                    doc.RootElement.GetProperty("round").GetInt32() == round;
+                            });
+                        }
+
+                        Assert.Empty(await db.ObservatoryCaptures.ToListAsync(token));
+                        observationHistory = observations.Select(e => e.PayloadJson).ToArray();
+                        observationEvidence = JsonSerializer.SerializeToElement(observations.Select(e => new
+                        {
+                            e.Sequence,
+                            actor = e.Actor.ToString(),
+                            e.ReferenceId,
+                            e.Model,
+                            e.SourceSha256,
+                            payload = JsonSerializer.Deserialize<JsonElement>(e.PayloadJson),
+                        }));
+                    }
+
                     receiptEvidence = JsonSerializer.SerializeToElement(events.Select(e => new
                     {
                         e.Sequence,
@@ -282,7 +357,8 @@ public sealed class Ak3IntegratedAcceptanceTests
                 }
             }
 
-            using (var restarted = TestHost.Open(directory, true, Register, knowledgeEnabled: true, mcpFixturePort: port))
+            using (var restarted = TestHost.Open(directory, true, Register, knowledgeEnabled: true, mcpFixturePort: port,
+                roleObservationEnabled: ao4))
             {
                 var run = await restarted.Services.GetRequiredService<IEngineeringStore>().LoadAsync(id, runId, token);
                 Assert.Equal(sourceHash, run.SourceFingerprint());
@@ -292,6 +368,13 @@ public sealed class Ak3IntegratedAcceptanceTests
                     (e.Kind == "RoleKnowledgeContextUsed" || e.Kind == "KnowledgeArchitectureContextUsed")).OrderBy(e => e.Sequence)
                     .Select(e => e.PayloadJson).ToArrayAsync(token);
                 Assert.Equal(historical, history);
+                if (ao4)
+                {
+                    var retained = await db.ActivityEvents.AsNoTracking().Where(e => e.ProjectId == id &&
+                        e.Kind == "ObservatoryInvocationObserved").OrderBy(e => e.Sequence)
+                        .Select(e => e.PayloadJson).ToArrayAsync(token);
+                    Assert.Equal(observationHistory, retained);
+                }
                 Assert.Equal(2, await db.LeadReviews.CountAsync(r => r.SourceSha256 == sourceHash, token));
                 using var client = restarted.CreateAuthenticatedClient();
                 Assert.False((await client.GetFromJsonAsync<JsonElement>("/api/status", token)).GetProperty("executionEnabled").GetBoolean());
@@ -307,7 +390,7 @@ public sealed class Ak3IntegratedAcceptanceTests
             {
                 passed = true,
                 commit = Required("CA_AK3_COMMIT"),
-                classification = "ACTUAL_LOCAL_AK3_SIX_ROLE_SOURCE_ONLY",
+                classification = ao4 ? "ACTUAL_LOCAL_AO4_SIX_ROLE_OBSERVATIONS" : "ACTUAL_LOCAL_AK3_SIX_ROLE_SOURCE_ONLY",
                 projectId = id.Value,
                 runId,
                 sourceHash,
@@ -316,6 +399,7 @@ public sealed class Ak3IntegratedAcceptanceTests
                 serverVersion,
                 mcp,
                 receiptEvidence,
+                observationEvidence,
                 restartReadback = true,
                 sourceRevocationDenied = true,
                 replayDenied = true,

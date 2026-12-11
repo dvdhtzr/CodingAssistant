@@ -172,7 +172,9 @@ public sealed partial class OperationalTrace(IActivityWriter activity, IActivity
                     path = path.ToString(),
                     purpose = call.Purpose.ToString(),
                     referenceSha256 = Sha256Hex.Of(call.ReferenceId).Value,
-                    knowledgeContextSha256 = Sha256Hex.IsValid(call.KnowledgeContextSha256) ? call.KnowledgeContextSha256 : null,
+                    knowledgeContextSha256 = Sha256Hex.IsValid(call.KnowledgeContextSha256) ? call.KnowledgeContextSha256
+                        : operation == AgentObservationOperation.SolutionArchitectKnowledgeRecommendation && Sha256Hex.IsValid(call.SourceSha256)
+                            ? call.SourceSha256 : null,
                 }, JsonSerializerOptions.Web);
             }
 

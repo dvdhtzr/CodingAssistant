@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ApiError, getJson, projectPath } from '../shared/api';
-import { eventRun, leaseRun, observedOperation, observedWorkBinding, workReference, operationalTrace, providerMetadata, contextManifest, decisionReceipt, roleState, roles, sourceWriteReceipt, visibleEvents, type SourceWriteReceipt, type ActivityEvent, type Filters, type Project } from './observation';
+import { eventRun, leaseRun, observedOperation, observedWorkBinding, workReference, operationalTrace, knowledgeSaveEvidence, providerMetadata, contextManifest, decisionReceipt, roleState, roles, sourceWriteReceipt, visibleEvents, type SourceWriteReceipt, type ActivityEvent, type Filters, type Project } from './observation';
 import { useObservations, type ObservationSnapshot } from './useObservations';
 import { RecordingPanel } from './RecordingPanel';
 import { findInvocations, implementationPointer, invocationGroups } from './debugger';
@@ -317,7 +317,10 @@ function EventDetail({ event, snapshot, projectId }: { event: ActivityEvent; sna
   const binding = observedWorkBinding(event);
   const group = trace ? invocationGroups(related.some(e => e.sequence === event.sequence) ? related : [...related, event], snapshot.links)[0] : undefined;
   const consistent = binding && group && group.workReference === workReference(binding) && group.jobId === binding.jobId ? binding : null;
-  const roundLinks = trace ? related.map(operationalTrace).filter(f => f?.stage === 'LeaseLinked' && f.round === trace.round && f.leaseId) : [];
+  const roundRows = trace ? related.filter(row => { const linked = operationalTrace(row); return linked?.stage === 'LeaseLinked' && linked.round === trace.round && linked.leaseId; }) : [];
+  const roundLinks = roundRows.map(operationalTrace);
+  const linkedLeaseId = roundLinks.length === 1 ? roundLinks[0]?.leaseId : null;
+  const savedKnowledge = linkedLeaseId ? knowledgeSaveEvidence(roundRows[0], snapshot.links.get(linkedLeaseId), snapshot.feed.events) : null;
   const receiptLease = event.actor !== 'SoftwareEngineer' ? null : /^[a-f0-9]{32}$/.test(leaseId ?? '') ? leaseId
     : roundLinks.length === 1 ? roundLinks[0]?.leaseId : null;
   const fields = [
@@ -393,6 +396,16 @@ function EventDetail({ event, snapshot, projectId }: { event: ActivityEvent; sna
         ['eval_duration (ns)', provider.completion?.evalDuration],
       ].map(([name, value]) => <div key={String(name)}><dt>{name}</dt><dd>{value == null ? 'Unavailable' : String(value)}</dd></div>)}</dl>
       <p className="notice">Provider-reported metadata; unknown stop reasons are classified as other. Transport outcome is not contract validation.</p>
+    </section>}
+    {savedKnowledge && <section aria-label="Committed knowledge provenance">
+      <h3>Historical knowledge-backed artifact save</h3>
+      <p className="notice">Exact committed receipt joined to the observed lease. This does not prove semantic reliance, current approval, or verification.</p>
+      <dl>{[
+        ['Evidence sequence', String(savedKnowledge.sequence)], ['Artifact type', savedKnowledge.artifactType],
+        ['Artifact SHA-256', savedKnowledge.artifactSha256], ['Context SHA-256', savedKnowledge.contextSha256],
+        ['Accepted lease', savedKnowledge.leaseId], ['Model digest', savedKnowledge.modelDigest],
+        ['Response SHA-256', savedKnowledge.responseSha256], ['Supplied citation count', String(savedKnowledge.citationCount)],
+      ].map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
     </section>}
     {receiptLease && <SourceReceipt key={projectId + ':' + receiptLease} projectId={projectId} leaseId={receiptLease} />}
     <p className="notice">Transport acceptance is not contract validation, source persistence or independent verification. Raw payload and protected content are not displayed.</p></div>;
