@@ -80,6 +80,7 @@ public static class InfrastructureServices
         services.AddSingleton<IEngineeringVerificationReader, EfEngineeringVerificationReader>();
         services.AddSingleton<IObservatorySourceWriteReader, EfObservatorySourceWriteReader>();
         services.AddSingleton<IObservatoryLineageReader, EfObservatoryLineageReader>();
+        services.AddSingleton<IObservatoryArtifactReader, EfObservatoryArtifactReader>();
         services.AddSingleton<IAtlasImportStore, EfAtlasImportStore>();
         services.AddSingleton<IDraftStore, EfDraftStore>();
         services.AddSingleton<ITaskBuildStore, EfTaskBuildStore>();

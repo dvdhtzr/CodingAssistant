@@ -105,6 +105,7 @@ if (options.ObservatoryEnabled)
     if (options.ObservatoryRoleCoverageEnabled)
     {
         api.MapObservatoryLineage();
+        api.MapObservatoryArtifacts();
     }
 
     api.MapObservatoryHistory(options.ObservatoryRoleCoverageEnabled);
