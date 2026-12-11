@@ -84,9 +84,10 @@ public sealed class Ao4WorkflowMatrixTests
         using var host = NewHost();
         var tests = new VerificationScopeTests(host);
         await tests.Lineage_repair_consumes_once_and_automatically_rechecks_exact_child("Addressed", 8, "StaticConcernsAddressed");
+        await tests.Lineage_repair_consumes_once_and_automatically_rechecks_exact_child("NotAddressed", 8, "Ready");
         await tests.Standalone_issue_verification_pins_original_occurrence_and_current_candidate_without_closing_issue(false);
         await tests.Behavioral_review_requires_real_role_receipts_for_exact_evaluator_and_never_authorizes_execution("Addressed", "Reviewed");
-        await Ao4MatrixEvidence.RequireAsync(host, "LineageRecheck", "TransportReturned", Token);
+        await Ao4MatrixEvidence.RequireAsync(host, "LineageRecheck", "TransportReturned", Token, missingLeaseAllowed: true);
         // The existing issue/behavioral fixtures deliberately delete a receipt to
         // prove that its authoritative readback fails closed.
         await Ao4MatrixEvidence.RequireAsync(host, "IssueVerification", "TransportReturned", Token, missingLeaseAllowed: true);

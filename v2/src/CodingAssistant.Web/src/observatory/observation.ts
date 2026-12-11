@@ -50,6 +50,7 @@ export interface OperationalTraceDetail {
 }
 export interface ObservedOperation {
   id: string; path: 'Pipeline' | 'DirectRound'; purpose: string; referenceSha256: string; knowledgeContextSha256: string | null;
+  jobId?: string;
 }
 
 // Fixed host operation vocabulary. A label never conveys admission or review authority.
@@ -96,9 +97,10 @@ export function observedOperation(event: ActivityEvent): ObservedOperation | nul
     ].includes(v.purpose)
     : Object.hasOwn(operationIdentities, v.id) && operationIdentities[v.id][0] === v.path &&
       operationIdentities[v.id][1] === v.purpose && operationIdentities[v.id].slice(2).includes(event.actor);
-  if (!valid) return null;
+  if (!valid || (v.jobId !== undefined && (v.id !== 'LineageRecheck' ||
+      typeof v.jobId !== 'string' || !runId.test(v.jobId)))) return null;
   return { id: v.id, path: v.path, purpose: v.purpose, referenceSha256: v.referenceSha256,
-    knowledgeContextSha256: v.knowledgeContextSha256 };
+    knowledgeContextSha256: v.knowledgeContextSha256, ...(typeof v.jobId === 'string' ? { jobId: v.jobId } : {}) };
 }
 
 export function operationalTrace(event: ActivityEvent): OperationalTraceDetail | null {
@@ -447,4 +449,49 @@ export function decisionReceipt(event: ActivityEvent): DecisionReceipt | null {
   return { phase: String(d.phase), outcome: String(d.outcome), code: d.code, category: d.category,
     tool: d.tool, sourceRevision: d.sourceRevision, resultCount: d.resultCount,
     consultationOrdinal: d.consultationOrdinal, consultationLimit: d.consultationLimit, willRetry: d.willRetry };
+}
+
+export interface LineageReceipt {
+  jobId: string; repairJobId: string; leaseId: string; role: string; model: string;
+  referenceSha256: string; modelDigest: string; responseSha256: string; bindingSha256: string;
+  verdictsSha256: string; proposalSha256: string; parentRunId: string; parentSourceSha256: string;
+  parentLineageSha256: string; childRunId: string; childSourceSha256: string; childLineageSha256: string;
+  verdict: string; jobState: string; status: 'PersistedStaticRecheck';
+  handoff: { receiptSha256: string; previousSessionId: string; childSessionId: string; admission: number } | null;
+}
+
+export function lineageReceipt(value: unknown, expected: { jobId: string; leaseId: string; role: string;
+  model: string; referenceSha256: string; sourceSha256: string }): LineageReceipt | null {
+  if (!value || typeof value !== 'object') return null;
+  const v = value as Record<string, unknown>;
+  const hash = (s: unknown): s is string => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s);
+  const id = (s: unknown): s is string => typeof s === 'string' && runId.test(s);
+  if (v.jobId !== expected.jobId || !id(v.jobId) || v.leaseId !== expected.leaseId || !id(v.leaseId) ||
+      v.role !== expected.role || !['LeadSoftwareEngineer', 'QaEngineer'].includes(expected.role) ||
+      v.model !== expected.model || v.referenceSha256 !== expected.referenceSha256 ||
+      v.childSourceSha256 !== expected.sourceSha256 || v.status !== 'PersistedStaticRecheck' ||
+      !['Addressed', 'NotAddressed', 'UnableToDetermine'].includes(String(v.verdict)) ||
+      !['Queued', 'Admitted', 'Running', 'Succeeded', 'Failed', 'Interrupted', 'Cancelled'].includes(String(v.jobState)) ||
+      !id(v.repairJobId) || !id(v.parentRunId) || !id(v.childRunId) || v.parentRunId === v.childRunId ||
+      !hash(v.referenceSha256) || !hash(v.modelDigest) || !hash(v.responseSha256) ||
+      !hash(v.bindingSha256) || !hash(v.verdictsSha256) || !hash(v.proposalSha256) ||
+      !hash(v.parentSourceSha256) || !hash(v.parentLineageSha256) || !hash(v.childSourceSha256) ||
+      !hash(v.childLineageSha256)) return null;
+  let handoff: LineageReceipt['handoff'] = null;
+  if (v.handoff !== null) {
+    if (!v.handoff || typeof v.handoff !== 'object') return null;
+    const h = v.handoff as Record<string, unknown>;
+    if (!hash(h.receiptSha256) || !id(h.previousSessionId) || !id(h.childSessionId) ||
+        h.previousSessionId === h.childSessionId || typeof h.admission !== 'number' ||
+        !Number.isInteger(h.admission) || h.admission < 1 || h.admission > 8) return null;
+    handoff = { receiptSha256: h.receiptSha256, previousSessionId: h.previousSessionId,
+      childSessionId: h.childSessionId, admission: h.admission };
+  }
+  return { jobId: v.jobId, repairJobId: v.repairJobId, leaseId: v.leaseId, role: expected.role,
+    model: expected.model, referenceSha256: v.referenceSha256, modelDigest: v.modelDigest,
+    responseSha256: v.responseSha256, bindingSha256: v.bindingSha256, verdictsSha256: v.verdictsSha256,
+    proposalSha256: v.proposalSha256, parentRunId: v.parentRunId, parentSourceSha256: v.parentSourceSha256,
+    parentLineageSha256: v.parentLineageSha256, childRunId: v.childRunId, childSourceSha256: v.childSourceSha256,
+    childLineageSha256: v.childLineageSha256, verdict: String(v.verdict), jobState: String(v.jobState),
+    status: v.status, handoff };
 }

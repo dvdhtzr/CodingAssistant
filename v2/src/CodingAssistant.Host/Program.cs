@@ -102,6 +102,11 @@ api.MapEngineeringEndpoints();
 if (options.ObservatoryEnabled)
 {
     api.MapObservatorySourceWrites();
+    if (options.ObservatoryRoleCoverageEnabled)
+    {
+        api.MapObservatoryLineage();
+    }
+
     api.MapObservatoryHistory();
     api.MapObservatoryLive();
     api.MapObservatoryRecording();

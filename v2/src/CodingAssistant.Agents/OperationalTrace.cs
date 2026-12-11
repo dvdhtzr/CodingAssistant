@@ -176,6 +176,10 @@ public sealed partial class OperationalTrace(IActivityWriter activity, IActivity
                         : operation == AgentObservationOperation.SolutionArchitectKnowledgeRecommendation && Sha256Hex.IsValid(call.SourceSha256)
                             ? call.SourceSha256 : null,
                 }, JsonSerializerOptions.Web);
+                if (operation == AgentObservationOperation.LineageRecheck && HexId.IsValid(call.ObservationJobId))
+                {
+                    additional["operation"]!.AsObject()["jobId"] = call.ObservationJobId;
+                }
             }
 
             payload = additional.ToJsonString();

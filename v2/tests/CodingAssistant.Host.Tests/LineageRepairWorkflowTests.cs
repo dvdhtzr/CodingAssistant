@@ -222,6 +222,25 @@ public sealed partial class VerificationScopeTests
             using var denied = await client.PostAsJsonAsync(url + "/admit", request with { DecisionId = HexId.New() }, Token);
             Assert.Equal(HttpStatusCode.Conflict, denied.StatusCode);
 
+            var observatoryUrl = $"/api/projects/{project.Value}/observatory/lineage-rechecks/{recheck.Id}/{receipt.LeaseId}";
+            if (host.RoleObservationEnabled)
+            {
+                var historical = await client.GetFromJsonAsync<CodingAssistant.Application.Observatory.ObservatoryLineageReceipt>(observatoryUrl, Token);
+                Assert.NotNull(historical);
+                Assert.Equal(recheck.Id, historical.JobId);
+                Assert.Equal(cycle.Id, historical.RepairJobId);
+                Assert.Equal(receipt.LeaseId, historical.LeaseId);
+                Assert.Equal(receipt.ResponseSha256, historical.ResponseSha256);
+                Assert.Equal(convergence.Current.SourceSha256, historical.ChildSourceSha256);
+                Assert.Equal(verdict, historical.Verdict);
+                Assert.Equal(read.CoordinationHandoff?.Digest(), historical.Handoff?.ReceiptSha256);
+                var raw = await client.GetStringAsync(observatoryUrl, Token);
+                Assert.DoesNotContain(receipt.Rationale, raw, StringComparison.Ordinal);
+                Assert.DoesNotContain(finding.Path, raw, StringComparison.Ordinal);
+                using var deniedScope = await client.GetAsync($"/api/projects/{ProjectId.New().Value}/observatory/lineage-rechecks/{recheck.Id}/{receipt.LeaseId}", Token);
+                Assert.Equal(HttpStatusCode.NotFound, deniedScope.StatusCode);
+            }
+
             var factory = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
             await using var db = await factory.CreateDbContextAsync(Token);
             var lease = await db.InferenceLeases.SingleAsync(l => l.Id == receipt.LeaseId, Token);
@@ -231,6 +250,12 @@ public sealed partial class VerificationScopeTests
             Assert.Equal(Sha256Hex.Of(host.Chat.LineageRecheckReply).Value, lease.ResponseSha256);
             db.InferenceLeases.Remove(lease);
             await db.SaveChangesAsync(Token);
+            if (host.RoleObservationEnabled)
+            {
+                using var absent = await client.GetAsync(observatoryUrl, Token);
+                Assert.Equal(HttpStatusCode.NotFound, absent.StatusCode);
+            }
+
             var stale = await store.GetAsync(project, request.GrantId!, Token);
             Assert.False(stale.Current);
             Assert.Null(stale.Convergence);

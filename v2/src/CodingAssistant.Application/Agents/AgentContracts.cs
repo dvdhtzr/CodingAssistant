@@ -109,6 +109,10 @@ public sealed record AgentCall(
     [System.Text.Json.Serialization.JsonIgnore]
     public AgentObservationOperation? ObservationOperation { get; init; }
 
+    /// <summary>Exact host job identity for optional historical lineage receipt lookup; never provider input or authority.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? ObservationJobId { get; init; }
+
     /// <summary>Optional host-owned metadata correlation; never sent to the model.</summary>
     public AgentTraceContext? Trace { get; init; }
 
