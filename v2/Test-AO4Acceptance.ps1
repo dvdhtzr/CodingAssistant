@@ -117,7 +117,30 @@ try {
     foreach ($operation in @('DraftManifest','TechnicalLeadReorganization','SoftwareEngineerRepair')) {
         if (@($matrixRows | Where-Object { $_.operation -ceq $operation -and $_.terminal -ceq 'InvocationStopped' }).Count -lt 1) { throw "Missing rejection evidence: $operation" }
     }
-    $state.matrix = [ordered]@{directory=$matrix; operations=($direct+$pipeline); files=@($matrixFiles | ForEach-Object { [ordered]@{name=$_.Name; sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()} })}
+    $ordinaryArtifacts = @{
+        ProductOwnerInterview=2; ProductOwnerSpecification=1; SolutionArchitectRecommendation=2; TechnicalLeadPlan=1;
+        TechnicalLeadReorganization=1; DraftManifest=2; DraftFile=4; HtmlPreview=1
+    }
+    $ordinaryHandoffs = @{
+        ProductOwnerInterview=@(); ProductOwnerSpecification=@('SpecificationHandoff');
+        SolutionArchitectRecommendation=@('ArchitectureProposalSaved'); TechnicalLeadPlan=@('PlanProposed','PlanApproved');
+        TechnicalLeadReorganization=@('WorkPlanRevised'); DraftManifest=@(); DraftFile=@(); HtmlPreview=@()
+    }
+    foreach ($operation in $ordinaryArtifacts.Keys) {
+        $matches = @($matrixRows | Where-Object { $_.classification -ceq 'MODEL_FREE_AO4_ORDINARY_ARTIFACT' -and $_.operation -ceq $operation })
+        if ($matches.Count -ne 1 -or $matches[0].expectedCount -ne $ordinaryArtifacts[$operation] -or
+            @($matches[0].evidence).Count -ne $ordinaryArtifacts[$operation]) { throw "Missing ordinary artifact evidence: $operation" }
+        foreach ($receipt in @($matches[0].evidence)) {
+            $status = if ($operation -ceq 'DraftManifest') { 'PersistedManifestDecision' } else { 'PersistedArtifact' }
+            if ($receipt.Operation -cne $operation -or $receipt.LeaseId -cnotmatch '^[a-f0-9]{32}$' -or
+                $receipt.InvocationId -cnotmatch '^[a-f0-9]{32}$' -or $receipt.ProjectId -cnotmatch '^[a-f0-9]{32}$' -or
+                $receipt.ArtifactSha256 -cnotmatch '^[a-f0-9]{64}$' -or $receipt.ReferenceSha256 -cnotmatch '^[a-f0-9]{64}$' -or
+                $receipt.EvidenceSequence -le 0 -or $receipt.Status -cne $status) { throw "Invalid ordinary artifact receipt: $operation" }
+            $handoffs = @($receipt.Handoffs | ForEach-Object { $_.Kind })
+            if (($handoffs -join ',') -cne (@($ordinaryHandoffs[$operation]) -join ',')) { throw "Missing exact handoff evidence: $operation" }
+        }
+    }
+    $state.matrix = [ordered]@{directory=$matrix; operations=($direct+$pipeline); ordinaryArtifacts=$ordinaryArtifacts; files=@($matrixFiles | ForEach-Object { [ordered]@{name=$_.Name; sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()} })}
     SaveState
     RunStage 'ef' @('ef','migrations','has-pending-model-changes','--project','src\CodingAssistant.Infrastructure','--startup-project','src\CodingAssistant.Infrastructure','--no-build')
     $web = Join-Path $v2 'src\CodingAssistant.Web'
