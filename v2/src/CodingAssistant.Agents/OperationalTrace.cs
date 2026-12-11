@@ -123,10 +123,20 @@ public sealed partial class OperationalTrace(IActivityWriter activity, IActivity
 
     // Called before the scheduler actually waits or validation becomes asynchronous.
     // A failure consumes the pending rows and suppresses subsequent optional writes.
-    internal Task FlushAsync(AgentCall call, AgentTraceContext context) =>
-        _pending.TryGetValue(context.ObservationHealth, out _)
-            ? WriteAsync(call.ProjectId, context, OperationalTraceStage.RoundStarted, [])
-            : Task.CompletedTask;
+    internal async Task FlushAsync(AgentCall call, AgentTraceContext context)
+    {
+        try
+        {
+            if (_pending.TryGetValue(context.ObservationHealth, out _))
+            {
+                await WriteAsync(call.ProjectId, context, OperationalTraceStage.RoundStarted, []);
+            }
+        }
+        catch (Exception)
+        {
+            SuppressWrites(context, OperationalTraceStage.RoundStarted);
+        }
+    }
 
     private async Task WriteAsync(ProjectId project, AgentTraceContext context, OperationalTraceStage stage,
         ActivityEvent[] rows)

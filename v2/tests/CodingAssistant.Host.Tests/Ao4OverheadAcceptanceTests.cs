@@ -33,6 +33,7 @@ public sealed class Ao4OverheadAcceptanceTests
         var warm = await Workload(true, token, profile);
         Assert.Equal(baseline.SourceFingerprints, warm.SourceFingerprints);
         Assert.Equal(baseline.LeaseStates, warm.LeaseStates);
+        Assert.Equal(45, warm.Observations);
         var off = new List<double>();
         var on = new List<double>();
         var counts = new List<int>();
@@ -44,6 +45,7 @@ public sealed class Ao4OverheadAcceptanceTests
                 var sample = await Workload(enabled, token, profile);
                 Assert.Equal(baseline.SourceFingerprints, sample.SourceFingerprints);
                 Assert.Equal(baseline.LeaseStates, sample.LeaseStates);
+                Assert.Equal(enabled ? warm.Observations : 0, sample.Observations);
                 (enabled ? on : off).Add(sample.Milliseconds);
                 if (profile)
                 {

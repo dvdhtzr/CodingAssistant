@@ -165,6 +165,8 @@ try {
         $paired.classification -cne 'MODEL_FREE_PAIRED_SIX_ROLE_HOST_WORKFLOWS' -or
         $paired.equivalentSourceFingerprints -ne $true -or $paired.equivalentRoleLeaseStates -ne $true -or
         $paired.actualInference -ne $false -or $paired.browserConnected -ne $false -or
+        $paired.diagnosticProfiling -ne $false -or @($paired.observationCounts).Count -ne 5 -or
+        @($paired.observationCounts | Where-Object { $_ -ne 45 }).Count -ne 0 -or
         @($paired.offSamplesMs).Count -ne 5 -or @($paired.onSamplesMs).Count -ne 5 -or
         $paired.addedMs -gt [Math]::Max(100, $paired.offMedianMs * .05)) { throw 'Paired six-role overhead evidence failed or incomplete' }
     $state.pairedReport = $pairedReport

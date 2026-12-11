@@ -32,16 +32,14 @@ public sealed partial class InferenceGate(
         Func<Task>? beforeQueued = null)
     {
         ModelName.Require(request.Model);
-        var slot = await scheduler.AcquireAsync(cancellation, onQueued: async () =>
-        {
-            if (beforeQueued is not null)
+        // Preserve the existing path unless AO4 has an adjacent observation to flush.
+        var slot = await scheduler.AcquireAsync(cancellation, onQueued: beforeQueued is null
+            ? () => RecordQueuedAsync(request)
+            : async () =>
             {
-                // Optional observation must be flushed before an actual scheduler wait.
                 await beforeQueued();
-            }
-
-            await RecordQueuedAsync(request);
-        });
+                await RecordQueuedAsync(request);
+            });
         try
         {
             var lease = InferenceLease.Start(request.ProjectId, request.Role, request.ReferenceId, request.SourceSha256,
