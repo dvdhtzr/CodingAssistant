@@ -1,5 +1,9 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text.Json;
+using CodingAssistant.Application.Activity;
+using CodingAssistant.Domain.Activity;
+using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -24,21 +28,42 @@ public sealed class Ao4OverheadAcceptanceTests
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(TimeSpan.FromMinutes(15));
         var token = timeout.Token;
-        var baseline = await Workload(false, token);
-        var warm = await Workload(true, token);
+        var profile = Environment.GetEnvironmentVariable("CA_AO4_PROFILE") == "1";
+        var baseline = await Workload(false, token, profile);
+        var warm = await Workload(true, token, profile);
         Assert.Equal(baseline.SourceFingerprints, warm.SourceFingerprints);
         Assert.Equal(baseline.LeaseStates, warm.LeaseStates);
         var off = new List<double>();
         var on = new List<double>();
         var counts = new List<int>();
+        var profiles = new List<object>();
         for (var i = 0; i < 5; i++)
         {
             foreach (var enabled in i % 2 == 0 ? new[] { false, true } : new[] { true, false })
             {
-                var sample = await Workload(enabled, token);
+                var sample = await Workload(enabled, token, profile);
                 Assert.Equal(baseline.SourceFingerprints, sample.SourceFingerprints);
                 Assert.Equal(baseline.LeaseStates, sample.LeaseStates);
                 (enabled ? on : off).Add(sample.Milliseconds);
+                if (profile)
+                {
+                    profiles.Add(new
+                    {
+                        pair = i + 1,
+                        enabled,
+                        workloadMs = sample.Milliseconds,
+                        engineeringMs = sample.EngineeringMilliseconds,
+                        reviewMs = sample.ReviewMilliseconds,
+                        operations = sample.Timings.GroupBy(t => t.Kind).Select(g => new
+                        {
+                            kind = g.Key,
+                            calls = g.Count(),
+                            rows = g.Sum(t => t.Rows),
+                            totalMs = g.Sum(t => t.Milliseconds),
+                            maxMs = g.Max(t => t.Milliseconds),
+                        }).OrderBy(g => g.kind, StringComparer.Ordinal).ToArray(),
+                    });
+                }
                 if (enabled)
                 {
                     counts.Add(sample.Observations);
@@ -70,23 +95,29 @@ public sealed class Ao4OverheadAcceptanceTests
             addedMs = added,
             allowedMs = allowed,
             observationCounts = counts,
+            diagnosticProfiling = profile,
+            profiles,
         }, new JsonSerializerOptions { WriteIndented = true }), token);
         Assert.True(passed, "AO4 paired median overhead exceeds the approved budget.");
     }
 
-    private static async Task<Measurement> Workload(bool enabled, CancellationToken token)
+    private static async Task<Measurement> Workload(bool enabled, CancellationToken token, bool profile)
     {
+        var timings = new ConcurrentQueue<OperationTiming>();
         using var host = new TestHost
         {
             ObservatoryEnabled = enabled,
             RoleObservationEnabled = enabled,
             QualificationNormalLogging = true,
+            QualificationServices = profile ? services => InstallProfilers(services, timings) : null,
         };
         _ = host.Services;
         var start = Stopwatch.GetTimestamp();
         await new EngineeringEndpointTests(host).Approved_plan_becomes_saved_unverified_source_with_ledger_and_messages();
+        var reviewStart = Stopwatch.GetTimestamp();
         await new VerificationScopeTests(host).Qa_and_Lead_share_the_ledger_but_cannot_read_or_cancel_each_others_reviews();
-        var elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        var end = Stopwatch.GetTimestamp();
+        var elapsed = Stopwatch.GetElapsedTime(start, end).TotalMilliseconds;
         token.ThrowIfCancellationRequested();
         await using var db = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(token);
         var fingerprints = (await db.EngineeringSourceWrites.AsNoTracking().Select(w => w.AfterSourceSha256)
@@ -108,8 +139,79 @@ public sealed class Ao4OverheadAcceptanceTests
         Assert.False(await db.NativePilotAttempts.AnyAsync(token));
         Assert.False(await db.M1RunIntents.AnyAsync(token));
         Assert.False(await db.SourceSmokeReceipts.AnyAsync(token));
-        return new(elapsed, fingerprints, states, rows.Length);
+        return new(elapsed, fingerprints, states, rows.Length,
+            Stopwatch.GetElapsedTime(start, reviewStart).TotalMilliseconds,
+            Stopwatch.GetElapsedTime(reviewStart, end).TotalMilliseconds, timings.ToArray());
     }
 
-    private sealed record Measurement(double Milliseconds, string[] SourceFingerprints, string[] LeaseStates, int Observations);
+    // Qualification-only decorators preserve the real storage implementation, atomic pair writes,
+    // notifications, cancellation and errors. They add no database operations or log payloads.
+    private static void InstallProfilers(IServiceCollection services, ConcurrentQueue<OperationTiming> timings)
+    {
+        var writer = services.Last(d => d.ServiceType == typeof(IActivityWriter));
+        var writerFactory = writer.ImplementationFactory ?? throw new InvalidOperationException("Expected real activity store factory.");
+        services.Remove(writer);
+        services.AddSingleton<IActivityWriter>(provider =>
+            new TimedWriter((IActivityWriter)writerFactory(provider), timings));
+
+        var notifier = services.Last(d => d.ServiceType == typeof(IActivityNotifier));
+        var notifierType = notifier.ImplementationType ?? throw new InvalidOperationException("Expected real notification implementation.");
+        services.Remove(notifier);
+        services.AddSingleton<IActivityNotifier>(provider =>
+            new TimedNotifier((IActivityNotifier)ActivatorUtilities.CreateInstance(provider, notifierType), timings));
+    }
+
+    private sealed class TimedWriter(IActivityWriter inner, ConcurrentQueue<OperationTiming> timings)
+        : IActivityWriter, IObservatoryObservationPairWriter
+    {
+        public async Task AppendAsync(ActivityEvent activity, CancellationToken cancellation)
+        {
+            var start = Stopwatch.GetTimestamp();
+            try
+            {
+                await inner.AppendAsync(activity, cancellation);
+            }
+            finally
+            {
+                timings.Enqueue(new(activity.Kind == "ObservatoryInvocationObserved" ? "observation-single" : "ordinary-activity",
+                    1, Stopwatch.GetElapsedTime(start).TotalMilliseconds));
+            }
+        }
+
+        public async Task AppendPairAsync(ActivityEvent first, ActivityEvent second, CancellationToken cancellation)
+        {
+            var pairs = inner as IObservatoryObservationPairWriter ??
+                throw new InvalidOperationException("Real atomic observation pair writer required.");
+            var start = Stopwatch.GetTimestamp();
+            try
+            {
+                await pairs.AppendPairAsync(first, second, cancellation);
+            }
+            finally
+            {
+                timings.Enqueue(new("observation-pair", 2, Stopwatch.GetElapsedTime(start).TotalMilliseconds));
+            }
+        }
+    }
+
+    private sealed class TimedNotifier(IActivityNotifier inner, ConcurrentQueue<OperationTiming> timings) : IActivityNotifier
+    {
+        public async Task NotifyAsync(ProjectId projectId, CancellationToken cancellation)
+        {
+            var start = Stopwatch.GetTimestamp();
+            try
+            {
+                await inner.NotifyAsync(projectId, cancellation);
+            }
+            finally
+            {
+                timings.Enqueue(new("notification", 0, Stopwatch.GetElapsedTime(start).TotalMilliseconds));
+            }
+        }
+    }
+
+    private sealed record OperationTiming(string Kind, int Rows, double Milliseconds);
+
+    private sealed record Measurement(double Milliseconds, string[] SourceFingerprints, string[] LeaseStates, int Observations,
+        double EngineeringMilliseconds, double ReviewMilliseconds, OperationTiming[] Timings);
 }
