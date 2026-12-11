@@ -42,6 +42,14 @@ public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients,
             throw new DomainException(ErrorCode.DelegationNotAuthorized);
         }
 
+        if (call.Purpose is AgentPurpose.McpFixtureSelection or AgentPurpose.McpFixtureContinuation &&
+            (call.Role != AgentRole.SoftwareEngineer || expectedModelDigest is null || requireCurrent is null ||
+                !call.ReferenceId.StartsWith("mcp:", StringComparison.Ordinal) ||
+                !Domain.Primitives.Sha256Hex.IsValid(call.SourceSha256) || call.Trace is not null))
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+
         AgentCapabilities.Require(call.Role, AgentCapability.SendMessage);
         if (call.Purpose == AgentPurpose.BehavioralContractReview && call.Role != AgentRole.QaEngineer)
         {

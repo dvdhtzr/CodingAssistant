@@ -177,8 +177,30 @@ public sealed partial class OllamaChatClient(string model, AgentPurpose purpose,
         AgentPurpose.Interview => ProductOwnerContracts.InterviewOutputSchema,
         AgentPurpose.BehavioralContractReview => BehavioralVerdictSchema,
         AgentPurpose.CausalEvidenceSelection => CausalSelectionContract.ResponseSchema,
+        AgentPurpose.McpFixtureSelection => McpSelectionSchema,
+        AgentPurpose.McpFixtureContinuation => McpContinuationSchema,
         AgentPurpose.Specification or AgentPurpose.DraftFile or AgentPurpose.HtmlPreview => null,
         _ => "json",
+    };
+
+    private static readonly object McpSelectionSchema = new
+    {
+        type = "object",
+        properties = new
+        {
+            tool = new { type = "string", @enum = new[] { Domain.Capabilities.McpFixtureProtocol.ToolName } },
+            factId = new { type = "string", @enum = new[] { "storage", "journal" } },
+        },
+        required = new[] { "tool", "factId" },
+        additionalProperties = false,
+    };
+
+    private static readonly object McpContinuationSchema = new
+    {
+        type = "object",
+        properties = new { fact = new { type = "string" } },
+        required = new[] { "fact" },
+        additionalProperties = false,
     };
 
     private static readonly object BehavioralVerdictSchema = new
@@ -233,7 +255,8 @@ public sealed partial class OllamaChatClient(string model, AgentPurpose purpose,
             {
                 AgentPurpose.Architecture or AgentPurpose.DraftPlan or AgentPurpose.DraftFile => 0.15,
                 AgentPurpose.HtmlPreview => 0.1,
-                AgentPurpose.BehavioralContractReview or AgentPurpose.CausalEvidenceSelection => 0.0,
+                AgentPurpose.BehavioralContractReview or AgentPurpose.CausalEvidenceSelection or
+                    AgentPurpose.McpFixtureSelection or AgentPurpose.McpFixtureContinuation => 0.0,
                 _ => 0.2,
             },
             num_predict = purpose switch
@@ -245,6 +268,8 @@ public sealed partial class OllamaChatClient(string model, AgentPurpose purpose,
                 AgentPurpose.QaEngineer => 2200,
                 AgentPurpose.BehavioralContractReview => 768,
                 AgentPurpose.CausalEvidenceSelection => 12288,
+                AgentPurpose.McpFixtureSelection => 256,
+                AgentPurpose.McpFixtureContinuation => 2048,
                 AgentPurpose.LeadSoftwareEngineer => 3500,
                 AgentPurpose.DraftPlan => 1000,
                 AgentPurpose.DraftFile => 3000,

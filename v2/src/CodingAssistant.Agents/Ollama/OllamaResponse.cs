@@ -36,7 +36,7 @@ public static class OllamaResponse
             throw new DomainException(ErrorCode.ModelOutputRejected);
         }
 
-        if (purpose == AgentPurpose.CausalEvidenceSelection &&
+        if (purpose is AgentPurpose.CausalEvidenceSelection or AgentPurpose.McpFixtureSelection or AgentPurpose.McpFixtureContinuation &&
             (!response.TryGetProperty("done", out var done) || done.ValueKind != JsonValueKind.True ||
                 !response.TryGetProperty("done_reason", out var completed) || completed.ValueKind != JsonValueKind.String ||
                 completed.GetString() != "stop" || message.TryGetProperty("tool_calls", out _)))
@@ -52,7 +52,7 @@ public static class OllamaResponse
             throw new DomainException(hasThinking ? ErrorCode.ModelThinkingOnly : ErrorCode.ModelOutputRejected);
         }
 
-        if (purpose == AgentPurpose.CausalEvidenceSelection)
+        if (purpose is AgentPurpose.CausalEvidenceSelection or AgentPurpose.McpFixtureSelection or AgentPurpose.McpFixtureContinuation)
         {
             // Keep the exact answer for the independent assignment-bound parser.
             return finalText;

@@ -71,6 +71,11 @@ if (options.KnowledgeEnabled)
     api.MapKnowledgeEndpoints();
 }
 
+if (options.McpFixtureEnabled)
+{
+    api.MapMcpFixtureEndpoints();
+}
+
 api.MapInferenceEndpoints();
 api.MapActivityEndpoints();
 api.MapDiscoveryEndpoints();

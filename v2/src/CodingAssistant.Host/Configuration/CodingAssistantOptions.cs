@@ -29,6 +29,11 @@ public sealed class CodingAssistantOptions
     /// <summary>Explicit availability of the owner-local AK1 workspace; never grants source or inference consent.</summary>
     public bool KnowledgeEnabled { get; set; }
 
+    /// <summary>Opt-in qualification-only MCP workspace. No production role or tool activation.</summary>
+    public bool McpFixtureEnabled { get; set; }
+
+    public int McpFixturePort { get; set; }
+
     /// <summary>Windows-only availability of qualified protected recording. Never grants project consent.</summary>
     public bool ObservatoryProtectedCaptureEnabled { get; set; }
 
@@ -71,6 +76,11 @@ public sealed class CodingAssistantOptions
         if (Port is < 1024 or > 65535)
         {
             problems.Add("CodingAssistant:Port must be between 1024 and 65535.");
+        }
+
+        if (McpFixtureEnabled && (McpFixturePort is < 1024 or > 65535 || McpFixturePort == Port || McpFixturePort == 11434))
+        {
+            problems.Add("MCP fixture requires a distinct explicitly configured loopback port.");
         }
 
         if (ObservatoryProtectedCaptureEnabled && (!ObservatoryEnabled || !OperatingSystem.IsWindows()))

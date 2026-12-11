@@ -2,17 +2,18 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using CodingAssistant.Application.Capabilities;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Capabilities;
 using CodingAssistant.Domain.Primitives;
 
 namespace CodingAssistant.Infrastructure.Capabilities;
 
-/// <summary>Unregistered qualification-only MCP JSON transport. The host must own the current grant
+/// <summary>Qualification-only MCP JSON transport. The host must own the current grant
 /// and consume a durable dispatch receipt before invoking this adapter. No generic MCP server support.</summary>
-internal sealed class McpFixtureClient(HttpMessageHandler? handler = null)
+internal sealed class McpFixtureClient(HttpMessageHandler? handler = null) : IMcpFixtureTransport
 {
-    internal async Task<(string Text, string ResultSha256)> CallAsync(McpFixtureGrant grant,
+    public async Task<(string Text, string ResultSha256)> CallAsync(McpFixtureGrant grant,
         string confirmation, string factId, Func<CancellationToken, Task> requireCurrent,
         CancellationToken cancellation)
     {
