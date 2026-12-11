@@ -582,3 +582,71 @@ export function roleContext(event: ActivityEvent): string[] | null {
       !rows.every(row => typeof row === 'string' && roleContextCategories.has(row))) return null;
   return [...rows];
 }
+
+// Ordinary artifact receipts can be read from the durable store after the live lease cache
+// is evicted. This is an allowlisted, metadata-only projection, not a verification result.
+const ordinaryArtifacts: Record<string, readonly [string, string]> = {
+  ProductOwnerInterview: ['ProductOwner', 'InterviewMessage'],
+  ProductOwnerSpecification: ['ProductOwner', 'Specification'],
+  SolutionArchitectRecommendation: ['SolutionArchitect', 'ArchitectureDecision'],
+  TechnicalLeadPlan: ['TechnicalLead', 'ImplementationPlan'],
+  TechnicalLeadReorganization: ['TechnicalLead', 'WorkPlanRevision'],
+  DraftManifest: ['SoftwareEngineer', 'DraftManifestDecision'],
+  DraftFile: ['SoftwareEngineer', 'DraftFile'],
+  HtmlPreview: ['SoftwareEngineer', 'HtmlArtifact'],
+};
+export function ordinaryArtifactOperation(operation: string): boolean {
+  return Object.hasOwn(ordinaryArtifacts, operation);
+}
+
+export interface OrdinaryArtifactScope {
+  projectId: string; invocationId: string; leaseId: string; round: number; attempt: number;
+  operation: string; role: string; model: string; referenceSha256: string; sourceSha256: string | null;
+}
+
+export interface OrdinaryArtifactReceipt extends OrdinaryArtifactScope {
+  modelDigest: string | null; responseSha256: string | null; evidenceSequence: number;
+  artifactType: string; artifactId: string; artifactSequence: number | null; artifactSha256: string;
+  status: 'PersistedArtifact' | 'PersistedManifestDecision';
+  handoffs: { sequence: number; kind: string; actor: string; recipient: string }[];
+}
+
+export function ordinaryArtifactReceipt(value: unknown, expected: OrdinaryArtifactScope): OrdinaryArtifactReceipt | null {
+  if (!value || typeof value !== 'object' || !ordinaryArtifactOperation(expected.operation)) return null;
+  const v = value as Record<string, unknown>;
+  const hash = (s: unknown): s is string => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s);
+  const id = (s: unknown): s is string => typeof s === 'string' && runId.test(s);
+  const positive = (s: unknown): s is number => typeof s === 'number' && Number.isSafeInteger(s) && s > 0;
+  const [role, type] = ordinaryArtifacts[expected.operation];
+  if (role !== expected.role || v.artifactType !== type || !id(v.projectId) || !id(v.invocationId) || !id(v.leaseId) ||
+      !positive(v.round) || !positive(v.attempt) || !positive(v.evidenceSequence) || !hash(v.referenceSha256) ||
+      !(v.sourceSha256 === null || hash(v.sourceSha256)) || !hash(v.artifactSha256) ||
+      !(v.modelDigest === null && v.responseSha256 === null || hash(v.modelDigest) && hash(v.responseSha256)) ||
+      v.status !== (type === 'DraftManifestDecision' ? 'PersistedManifestDecision' : 'PersistedArtifact') ||
+      Object.entries(expected).some(([key, field]) => v[key] !== field)) return null;
+  const artifactId = v.artifactId;
+  if (['Specification', 'ArchitectureDecision', 'ImplementationPlan', 'WorkPlanRevision'].includes(type)) {
+    if (!hash(artifactId) || (type !== 'WorkPlanRevision' && artifactId !== v.artifactSha256)) return null;
+  } else if (!id(artifactId) || (type === 'InterviewMessage' && artifactId !== expected.projectId)) return null;
+  if (type === 'HtmlArtifact' ? v.artifactSequence !== null : !positive(v.artifactSequence)) return null;
+  if (!Array.isArray(v.handoffs) || v.handoffs.length > 2) return null;
+  const handoffs: OrdinaryArtifactReceipt['handoffs'] = [];
+  for (const raw of v.handoffs) {
+    if (!raw || typeof raw !== 'object') return null;
+    const h = raw as Record<string, unknown>;
+    if (!positive(h.sequence) || typeof h.kind !== 'string' || typeof h.actor !== 'string' || typeof h.recipient !== 'string') return null;
+    const signature = [type, h.kind, h.actor, h.recipient].join(':');
+    const before = h.sequence < v.evidenceSequence;
+    const after = h.sequence > v.evidenceSequence;
+    if (!(before && ['ArchitectureDecision:ArchitectureProposalSaved:SolutionArchitect:HumanOwner',
+      'ImplementationPlan:PlanProposed:TechnicalLead:HumanOwner'].includes(signature) ||
+      after && ['Specification:SpecificationHandoff:ProductOwner:SolutionArchitect',
+        'ImplementationPlan:PlanApproved:HumanOwner:TechnicalLead', 'WorkPlanRevision:WorkPlanRevised:TechnicalLead:HumanOwner'].includes(signature)) ||
+      handoffs.some(row => row.kind === h.kind || row.sequence >= (h.sequence as number))) return null;
+    handoffs.push({ sequence: h.sequence, kind: h.kind, actor: h.actor, recipient: h.recipient });
+  }
+  return { ...expected, modelDigest: v.modelDigest as string | null, responseSha256: v.responseSha256 as string | null,
+    evidenceSequence: v.evidenceSequence, artifactType: type, artifactId: artifactId as string,
+    artifactSequence: v.artifactSequence as number | null, artifactSha256: v.artifactSha256,
+    status: type === 'DraftManifestDecision' ? 'PersistedManifestDecision' : 'PersistedArtifact', handoffs };
+}

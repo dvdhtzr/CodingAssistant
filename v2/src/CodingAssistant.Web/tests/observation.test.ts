@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { protectedList, protectedDetail } from '../src/observatory/protectedCaptures.ts';
 import { historyPage, historyDetail } from '../src/observatory/history.ts';
 import { invocationGroups, findInvocations, implementationPointer, invocationRoundLink } from '../src/observatory/debugger.ts';
-import { appendPage, emptyFeed, eventRun, observedWorkBinding, observedOperation, operationalTrace, knowledgeSaveEvidence, roleArtifactEvidence, lineageReceipt, roleContext, providerMetadata, contextManifest, decisionReceipt, leaseRun, roleState, sourceWriteReceipt, visibleEvents, type ActivityEvent, type Lease } from '../src/observatory/observation.ts';
+import { appendPage, emptyFeed, eventRun, observedWorkBinding, observedOperation, operationalTrace, knowledgeSaveEvidence, roleArtifactEvidence, ordinaryArtifactReceipt, ordinaryArtifactOperation, lineageReceipt, roleContext, providerMetadata, contextManifest, decisionReceipt, leaseRun, roleState, sourceWriteReceipt, visibleEvents, type ActivityEvent, type Lease } from '../src/observatory/observation.ts';
 
 const event = (sequence: number, fields: Partial<ActivityEvent> = {}): ActivityEvent => ({
   sequence, kind: 'OllamaRequestStarted', category: 'Engineering', label: 'Local Ollama request started',
@@ -413,4 +413,35 @@ test('AO4 host message category readback is bounded, exact and excludes arbitrar
     ['Objective', 'ApprovedSpecification', 'ApprovedArchitecture']);
   assert.equal(roleContext(row(['Objective', 'private-canary', 'ApprovedArchitecture'])), null);
   assert.equal(roleContext(row(['Objective'])), null);
+});
+
+test('AO4 ordinary artifact readback requires exact durable scope and accepts honest missing digest pins', () => {
+  const hash = 'd'.repeat(64);
+  const expected = { projectId: 'a'.repeat(32), invocationId: 'b'.repeat(32), leaseId: 'c'.repeat(32),
+    round: 2, attempt: 2, operation: 'ProductOwnerSpecification', role: 'ProductOwner',
+    model: 'local:7b', referenceSha256: hash, sourceSha256: null };
+  const saved = { ...expected, modelDigest: null, responseSha256: null, evidenceSequence: 20,
+    artifactType: 'Specification', artifactId: hash, artifactSequence: 1, artifactSha256: hash,
+    status: 'PersistedArtifact', handoffs: [{ sequence: 25, kind: 'SpecificationHandoff', actor: 'ProductOwner',
+      recipient: 'SolutionArchitect' }], privateText: 'private-canary' };
+  assert.equal(ordinaryArtifactOperation(expected.operation), true);
+  assert.equal(ordinaryArtifactOperation('toString'), false);
+  const parsed = ordinaryArtifactReceipt(saved, expected);
+  assert.equal(parsed?.modelDigest, null);
+  assert.equal(parsed?.handoffs[0].sequence, 25);
+  assert.ok(!JSON.stringify(parsed).includes('private-canary'));
+  for (const change of [{ projectId: 'f'.repeat(32) }, { invocationId: 'f'.repeat(32) }, { leaseId: 'f'.repeat(32) },
+    { round: 1 }, { attempt: 1 }, { operation: 'TechnicalLeadPlan' }, { model: 'other:7b' },
+    { sourceSha256: hash }, { referenceSha256: 'f'.repeat(64) }, { artifactId: 'e'.repeat(64) },
+    { modelDigest: hash }, { status: 'Verified' }, { artifactSequence: 0 },
+    { handoffs: [{ ...saved.handoffs[0], sequence: 19 }] },
+    { handoffs: [{ ...saved.handoffs[0], recipient: 'QaEngineer' }] },
+    { handoffs: [...saved.handoffs, ...saved.handoffs] }]) {
+    assert.equal(ordinaryArtifactReceipt({ ...saved, ...change }, expected), null);
+  }
+  const draftScope = { ...expected, role: 'SoftwareEngineer', operation: 'DraftManifest' };
+  const decision = { ...saved, ...draftScope, artifactType: 'DraftManifestDecision', artifactId: '1'.repeat(32),
+    status: 'PersistedManifestDecision', handoffs: [] };
+  assert.equal(ordinaryArtifactReceipt(decision, draftScope)?.status, 'PersistedManifestDecision');
+  assert.equal(ordinaryArtifactReceipt({ ...decision, status: 'PersistedArtifact' }, draftScope), null);
 });

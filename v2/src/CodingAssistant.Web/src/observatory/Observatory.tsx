@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ApiError, getJson, projectPath } from '../shared/api';
-import { eventRun, leaseRun, observedOperation, observedWorkBinding, workReference, operationalTrace, knowledgeSaveEvidence, roleArtifactEvidence, lineageReceipt, type LineageReceipt, ordinaryRecheckReceipt, type OrdinaryRecheckReceipt, roleContext, providerMetadata, contextManifest, decisionReceipt, roleState, roles, sourceWriteReceipt, visibleEvents, type SourceWriteReceipt, type ActivityEvent, type Filters, type Project } from './observation';
+import { eventRun, leaseRun, observedOperation, observedWorkBinding, workReference, operationalTrace, knowledgeSaveEvidence, roleArtifactEvidence, ordinaryArtifactOperation, ordinaryArtifactReceipt, type OrdinaryArtifactScope, type OrdinaryArtifactReceipt, lineageReceipt, type LineageReceipt, ordinaryRecheckReceipt, type OrdinaryRecheckReceipt, roleContext, providerMetadata, contextManifest, decisionReceipt, roleState, roles, sourceWriteReceipt, visibleEvents, type SourceWriteReceipt, type ActivityEvent, type Filters, type Project } from './observation';
 import { useObservations, type ObservationSnapshot } from './useObservations';
 import { RecordingPanel } from './RecordingPanel';
 import { findInvocations, implementationPointer, invocationGroups, invocationRoundLink, operationContract } from './debugger';
@@ -436,6 +436,13 @@ function EventDetail({ event, snapshot, projectId }: { event: ActivityEvent; sna
         ['Response SHA-256', savedKnowledge.responseSha256], ['Supplied citation count', String(savedKnowledge.citationCount)],
       ].map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
     </section>}
+    {roundLink && linkedLeaseId && operation && ordinaryArtifactOperation(operation.id) && event.model &&
+      operationalTrace(roundLink) && roundLink.referenceId &&
+      <OrdinaryArtifactPanel key={projectId + ':' + roundLink.referenceId + ':' + linkedLeaseId}
+        scope={{ projectId, invocationId: roundLink.referenceId, leaseId: linkedLeaseId,
+          round: operationalTrace(roundLink)!.round, attempt: operationalTrace(roundLink)!.attempt,
+          operation: operation.id, role: event.actor, model: event.model,
+          referenceSha256: operation.referenceSha256, sourceSha256: event.sourceSha256 }} />}
     {roundLink && linkedLeaseId && operation?.id === 'LineageRecheck' && operation.jobId && event.model && event.sourceSha256 &&
       <LineageReceiptPanel key={projectId + ':' + operation.jobId + ':' + linkedLeaseId + ':' + operation.referenceSha256}
         projectId={projectId} jobId={operation.jobId} leaseId={linkedLeaseId} role={event.actor} model={event.model}
@@ -566,5 +573,45 @@ function OrdinaryRecheckPanel({ projectId, jobId, leaseId, role, model, referenc
     ].map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
       <ol>{receipt.findings.map((finding, i) => <li key={i}>{finding.reviewId} · finding {finding.findingIndex} · {finding.verdict}
         <p>{finding.pathSha256}</p></li>)}</ol></>}
+  </section>;
+}
+
+function OrdinaryArtifactPanel({ scope }: { scope: OrdinaryArtifactScope }) {
+  const [request, setRequest] = useState(0);
+  const [receipt, setReceipt] = useState<OrdinaryArtifactReceipt | null>(null);
+  const [status, setStatus] = useState('Not requested');
+  const { projectId, invocationId, leaseId, round, attempt, operation, role, model, referenceSha256, sourceSha256 } = scope;
+  useEffect(() => {
+    if (!request) return;
+    const abort = new AbortController();
+    setReceipt(null);
+    setStatus('Reading persisted artifact evidence');
+    getJson<unknown>(projectPath(projectId) + '/observatory/artifacts/' + invocationId + '/' + leaseId, abort.signal)
+      .then(value => {
+        if (abort.signal.aborted) return;
+        const parsed = ordinaryArtifactReceipt(value, { projectId, invocationId, leaseId, round, attempt, operation,
+          role, model, referenceSha256, sourceSha256 });
+        setReceipt(parsed);
+        setStatus(parsed ? 'Persisted historical evidence · not verified' : 'Conflicting or unavailable receipt');
+      })
+      .catch(() => { if (!abort.signal.aborted) setStatus('No matching artifact receipt available at readback'); });
+    return () => abort.abort();
+  }, [projectId, invocationId, leaseId, round, attempt, operation, role, model, referenceSha256, sourceSha256, request]);
+  return <section aria-label="Ordinary artifact persistence receipt">
+    <h3>Historical ordinary artifact and handoff</h3>
+    <p className="notice">Explicit durable readback of the exact accepted round and saved artifact, independent of live lease cache.
+      A missing receipt is unknown, not rejection. No verification or execution authority is established.</p>
+    <button onClick={() => setRequest(n => n + 1)}>Read persisted artifact receipt</button><p>{status}</p>
+    {receipt && <><dl>{[
+      ['Artifact type', receipt.artifactType], ['Artifact identity', receipt.artifactId],
+      ['Artifact ordinal', receipt.artifactSequence], ['Artifact SHA-256', receipt.artifactSha256],
+      ['Receipt sequence', receipt.evidenceSequence], ['Accepted lease', receipt.leaseId],
+      ['Model digest', receipt.modelDigest], ['Accepted response SHA-256', receipt.responseSha256],
+    ].map(([name, value]) => <div key={String(name)}><dt>{name}</dt><dd>{value ?? 'Unavailable / not applicable'}</dd></div>)}</dl>
+      {receipt.status === 'PersistedManifestDecision' && <p className="notice">The manifest decision note is persisted.
+        The hash identifies the validated selection at save; the legacy full manifest was not stored.</p>}
+      <h4>Recorded handoffs</h4>
+      {receipt.handoffs.length === 0 ? <p>No matching handoff recorded or retained.</p> :
+        <ol>{receipt.handoffs.map(h => <li key={h.sequence}>#{h.sequence} · {h.kind} · {h.actor} to {h.recipient}</li>)}</ol>}</>}
   </section>;
 }
