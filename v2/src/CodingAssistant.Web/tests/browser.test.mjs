@@ -14,6 +14,8 @@ const other = 'b'.repeat(32);
 const run = 'c'.repeat(32);
 const receiptLease = 'd'.repeat(32);
 const invocation = 'e'.repeat(32);
+const liveInvocation = '4'.repeat(32);
+const liveLease = '3'.repeat(32);
 const makeEvent = (sequence, kind, actor, label) => ({
   sequence, kind, actor, label, category: 'Engineering', origin: 'HostObservation',
   toActor: null, referenceType: 'EngineeringRun', referenceId: run, referenceSequence: null,
@@ -161,7 +163,7 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
         assert.equal(request.method(), 'GET');
         assert.equal(request.headers().authorization, 'Bearer ' + 'a'.repeat(64));
         liveReads++;
-        return json({ rounds: showLiveRounds ? [{ projectId: project, invocationId: invocation, leaseId: receiptLease,
+        return json({ rounds: showLiveRounds ? [{ projectId: project, invocationId: liveInvocation, leaseId: liveLease,
           runId: run, workItemId: 'notes-page', round: 1, streaming: true, offset: liveFrameCount, coalesced: 1,
           wireBytes: liveFrameCount * 100, frames: liveFrameCount, contentCharacters: 42,
           elapsedMilliseconds: 500, state: 'Receiving', content: 'private-live-canary' }] : [] });
@@ -175,7 +177,7 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
         return json({ events: rows, nextAfter: rows.at(-1)?.sequence ?? after });
       }
       return json(match[2] === 'inference-leases' ? { leases: showLiveRounds && match[1] === project ? [{
-        id: receiptLease, role: 'SoftwareEngineer', referenceId: 'engineering:' + run + ':notes-page', model: 'fixture:7b',
+        id: liveLease, role: 'SoftwareEngineer', referenceId: 'engineering:' + run + ':notes-page', model: 'fixture:7b',
         state: 'Active', startedUtc: new Date().toISOString(), finishedUtc: null }] : [] } : { agents: [] });
     });
     const url = 'http://127.0.0.1:' + server.address().port + '/observatory';
@@ -389,10 +391,11 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
     await page.getByRole('region', { name: 'Semantic context manifest' }).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight), true);
     showLiveRounds = true;
-    events = [...events, { ...makeEvent(events.at(-1).sequence + 1, 'OllamaRequestStarted', 'SoftwareEngineer', 'Qualified fixture lease') },
+    events = [...events, { ...makeEvent(events.at(-1).sequence + 1, 'OllamaRequestStarted', 'SoftwareEngineer', 'Qualified fixture lease'),
+        referenceType: 'OllamaRequest', referenceId: liveLease },
       { ...makeEvent(events.at(-1).sequence + 2, 'ObservatoryInvocationObserved', 'SoftwareEngineer', 'Qualified fixture round'),
-        referenceType: 'ObservatoryInvocation', referenceId: invocation,
-        payload: { schemaVersion: 1, stage: 'LeaseLinked', round: 1, attempt: 1, leaseId: receiptLease,
+        referenceType: 'ObservatoryInvocation', referenceId: liveInvocation,
+        payload: { schemaVersion: 1, stage: 'LeaseLinked', round: 1, attempt: 1, leaseId: liveLease,
           hostMessageCount: null, qualifiedProtocol: true, workBinding: { runId: run, workItemId: 'notes-page', jobId: '9'.repeat(32) } } }];
     const livePanel = page.getByRole('region', { name: 'Live local inference' });
     await livePanel.getByText(/3 frames/).waitFor();

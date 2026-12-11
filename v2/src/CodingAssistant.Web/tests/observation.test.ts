@@ -155,7 +155,12 @@ test('debugger groups only explicit invocation evidence, preserves chronology an
   assert.equal(groups[1].workReference, null);
   assert.deepEqual(findInvocations(groups, leaseId).map(g => g.id), [id]);
   assert.deepEqual(findInvocations(groups, 'CandidateAccepted').map(g => g.id), [id]);
-  assert.equal(invocationGroups([...events, step(9, id, 'InvocationStopped', 3)], links)[0].outcome, 'Terminal outcome unknown');
+  const contradictory = invocationGroups([...events, step(9, id, 'InvocationStopped', 3)], links)[0];
+  assert.equal(contradictory.outcome, 'Conflicting invocation observations');
+  assert.equal(contradictory.identityConflict, true);
+  assert.equal(contradictory.workReference, null);
+  assert.equal(contradictory.jobId, null);
+  assert.equal(invocationRoundLink(contradictory, events[2]), null);
   assert.equal(implementationPointer('private-canary'), null);
   assert.match(implementationPointer('ProviderObserved')!, /OllamaChatClient.GetResponseAsync/);
 });
