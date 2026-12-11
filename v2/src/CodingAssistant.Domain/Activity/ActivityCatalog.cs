@@ -20,6 +20,8 @@ public static class ActivityCatalog
         ["SpecificationHandoff"] = (ActivityCategory.Team, "Approved specification handed to architect"),
         ["ArchitectureProposalSaved"] = (ActivityCategory.Team, "Architecture proposal saved for owner"),
         ["KnowledgeArchitectureContextUsed"] = (ActivityCategory.Team, "Knowledge context supplied to architecture recommendation"),
+        ["RoleKnowledgeContextUsed"] = (ActivityCategory.Team, "Role knowledge context supplied; not semantic verification"),
+        ["RoleKnowledgeCitation"] = (ActivityCategory.Team, "Role knowledge citation supplied as reference data"),
         ["KnowledgeArchitectureCitation"] = (ActivityCategory.Team, "Knowledge citation supplied to architect"),
         ["McpFixtureGrantApproved"] = (ActivityCategory.System, "Owner approved isolated MCP fixture grant"),
         ["McpFixtureGrantRevoked"] = (ActivityCategory.System, "Owner revoked isolated MCP fixture grant"),
