@@ -42,7 +42,10 @@ export function Capabilities() {
   useEffect(() => {
     const c = new AbortController();
     getJson<Project[]>('/api/projects?limit=100', c.signal).then(items => {
-      if (!c.signal.aborted) { setProjects(items); setProject(items[0]?.id ?? ''); }
+      if (!c.signal.aborted) {
+        const requested = new URLSearchParams(window.location.search).get('project');
+        setProjects(items); setProject(items.find(p => p.id === requested)?.id ?? items[0]?.id ?? '');
+      }
     }).catch(() => { if (!c.signal.aborted) setError(true); });
     return () => c.abort();
   }, []);

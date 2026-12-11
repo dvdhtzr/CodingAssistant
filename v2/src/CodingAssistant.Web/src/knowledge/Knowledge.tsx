@@ -1,11 +1,36 @@
 import { useEffect, useRef, useState } from 'react';
 import { getJson, projectPath } from '../shared/api';
 import { CurationFields, emptyProvenance, type Provenance } from './CurationFields';
-import { knowledgePath, newId, post, requireConfirmation, selectionOf, type Decision, type Operation,
+import { knowledgePath, newId, post, requireConfirmation, selectionOf, confirmedBody, isJobOperation, rolePreviews, type RoleOperation, type Decision, type Operation,
   type Preview, type SearchResult, type Source, type SourcePreview, type Usage } from './knowledgeApi';
 
 type Project = { id: string; title: string };
 type Spec = { version: number; sha256: string; status: string };
+const roles: { label: string; purpose: number; operation: RoleOperation }[] = [
+  { label: 'Product Owner', purpose: 0, operation: 'requirements/draft' },
+  { label: 'Technical Lead', purpose: 2, operation: 'plan/generate' },
+  { label: 'Software Engineer', purpose: 3, operation: 'engineering/start' },
+  { label: 'Lead Software Engineer', purpose: 4, operation: 'lead-review/start' },
+  { label: 'QA Engineer', purpose: 5, operation: 'qa-review/start' },
+];
+const sha = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+type RolePreview = { confirmation?: string; scope?: { workSha256: string; model: string; modelDigest: string };
+  search?: { confirmation: string; model: string; modelDigest: string };
+  grant?: { workSha256: string; model: string; modelDigest: string; embeddingModel: string; embeddingDigest: string } };
+type Activity = Usage & { sequence: number; actor: string; referenceType: string };
+type ActivityPage = { events: Activity[]; nextAfter: number };
+const knowledgeKinds = new Set(['RoleKnowledgeJobAdmitted', 'RoleKnowledgeContextUsed', 'RoleKnowledgeCitation',
+  'KnowledgeArchitectureContextUsed', 'KnowledgeArchitectureCitation']);
+function permits(source: Source, purpose: number) {
+  if (!source.provenanceJson) return purpose === 1;
+  try {
+    const p = JSON.parse(source.provenanceJson);
+    const today = new Date().toISOString().slice(0, 10);
+    return Array.isArray(p.purposes) && p.purposes.includes(purpose) &&
+      typeof p.reviewedOn === 'string' && typeof p.reviewBy === 'string' &&
+      p.reviewedOn <= today && today <= p.reviewBy;
+  } catch { return false; }
+}
 type Prepared = { operation: Operation; body: Record<string, unknown>; confirmation: string; detail: string };
 
 export function Knowledge() {
@@ -42,6 +67,10 @@ function ProjectKnowledge({ project }: { project: string }) {
   const [selected, setSelected] = useState<string[]>([]);
   const [query, setQuery] = useState('');
   const [topic, setTopic] = useState('technology-stack');
+  const [role, setRole] = useState<RoleOperation>('requirements/draft');
+  const [roleUsage, setRoleUsage] = useState<Activity[]>([]);
+  const [after, setAfter] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
   const [prepared, setPrepared] = useState<Prepared | null>(null);
   const [confirmation, setConfirmation] = useState('');
   const [busy, setBusy] = useState(false);
@@ -90,6 +119,8 @@ function ProjectKnowledge({ project }: { project: string }) {
   const validSelection = chosen.length > 0 && chosen.length === selected.length &&
     chosen.every(s => s.model === chosen[0].model && s.modelDigest === chosen[0].modelDigest);
   const canPreview = loaded && !busy;
+  const selectedRole = roles.find(r => r.operation === role)!;
+  const roleEligible = validSelection && chosen.every(s => permits(s, selectedRole.purpose));
   const previous = sources.find(s => s.sourceId === replaceId);
   const sourceBytes = new TextEncoder().encode(content).length;
 
@@ -139,13 +170,70 @@ function ProjectKnowledge({ project }: { project: string }) {
     finally { finish(c); }
   }
 
+  async function previewRole() {
+    if (!canPreview || !roleEligible || !query.trim()) return;
+    const c = begin();
+    const selection = { query, sources: chosen.map(selectionOf), confirmation: null };
+    try {
+      let body: Record<string, unknown>;
+      if (role === 'requirements/draft') {
+        const interview = await getJson<{ lastSequence: number; model: string | null; readyForSpecification: boolean }>(projectRoot + '/interview', c.signal);
+        if (!interview.readyForSpecification || !Number.isInteger(interview.lastSequence)) throw new Error('Interview not ready');
+        body = { ...selection, expectedSequence: interview.lastSequence, model: interview.model };
+      } else if (role === 'plan/generate' || role === 'engineering/start') {
+        const { plan } = await getJson<{ plan: { revision: number; planSha256: string; status: string; current: boolean } | null }>(projectRoot + '/implementation-plan', c.signal);
+        if (role === 'plan/generate') {
+          const readiness = await getJson<{ readyForSourceGeneration: boolean; architectureSha256: string | null }>(projectRoot + '/architecture-readiness', c.signal);
+          if (spec?.status !== 'Approved' || !readiness.readyForSourceGeneration || !sha(readiness.architectureSha256)) throw new Error('Architecture not ready');
+          body = { ...selection, specificationVersion: spec.version, specificationSha256: spec.sha256,
+            architectureSha256: readiness.architectureSha256, expectedRevision: plan?.revision ?? 0 };
+        } else {
+          if (plan?.status !== 'Approved' || !plan.current || !sha(plan.planSha256)) throw new Error('Plan not approved');
+          body = { planRevision: plan.revision, planSha256: plan.planSha256, knowledge: { ...selection, requestId: newId() } };
+        }
+      } else {
+        const { snapshot } = await getJson<{ snapshot: { run: { id: string } } | null }>(projectRoot + '/engineering-runs/latest', c.signal);
+        const runId = snapshot?.run.id;
+        if (!runId || !/^[a-f0-9]{32}$/.test(runId)) throw new Error('No run');
+        const evidence = await getJson<{ sourceSha256: string; currentSource: boolean }>(projectRoot + '/engineering-runs/' + runId + '/atlas/evidence', c.signal);
+        if (!evidence.currentSource || !sha(evidence.sourceSha256)) throw new Error('Source not current');
+        body = { runId, sourceSha256: evidence.sourceSha256, knowledge: { ...selection, requestId: newId() } };
+      }
+      const value = await post<RolePreview>(project, rolePreviews[role], body, c.signal);
+      if (c.signal.aborted) return;
+      const scope = value.grant ?? value.scope;
+      if (!scope || !sha(scope.workSha256) || !sha(scope.modelDigest)) throw new Error('Invalid work binding');
+      remember(role, body, value.confirmation ?? value.search?.confirmation ?? '',
+        selectedRole.label + ' · work ' + scope.workSha256 + ' · model ' + scope.model + ' @ ' + scope.modelDigest +
+        ' · embedding ' + (value.grant?.embeddingModel ?? value.search?.model) + ' @ ' +
+        (value.grant?.embeddingDigest ?? value.search?.modelDigest) + ' · ' + chosen.map(s =>
+          s.title + ' v' + s.version + ' approval ' + s.approvalSha256 + ' index ' + s.indexSha256).join('; '));
+    } catch { if (!c.signal.aborted) setMessage('Role preview refused. Check the canonical interview, approvals, current source and selected role permissions. No work was started.'); }
+    finally { finish(c); }
+  }
+
+  async function readRoleUsage(next: boolean) {
+    if (!canPreview) return;
+    const c = begin();
+    const cursor = next ? after : 0;
+    try {
+      const page = await getJson<ActivityPage>(projectRoot + '/activity?category=Team&limit=200&after=' + cursor, c.signal);
+      if (c.signal.aborted) return;
+      const rows = page.events.filter(e => knowledgeKinds.has(e.kind));
+      setRoleUsage(previous => next ? [...previous, ...rows] : rows);
+      setAfter(page.nextAfter);
+      setHasMore(page.nextAfter > cursor && page.events.length === 200);
+    } catch { if (!c.signal.aborted) setMessage('Role provenance readback unavailable.'); }
+    finally { finish(c); }
+  }
+
   async function submit() {
     if (!prepared || confirmation !== prepared.confirmation || busy) return;
     const exact = prepared;
     const c = begin();
     setSearch(null); setRecommendation(null); setUsage([]);
     try {
-      const body = { ...exact.body, confirmation: exact.confirmation };
+      const body = confirmedBody(exact.operation, exact.body, exact.confirmation);
       if (exact.operation === 'search') {
         const result = await post<SearchResult>(project, exact.operation, body, c.signal);
         if (!c.signal.aborted) { setSearch(result); setMessage('Search completed using selected current indexes.'); }
@@ -161,7 +249,7 @@ function ProjectKnowledge({ project }: { project: string }) {
       } else {
         await post<unknown>(project, exact.operation, body, c.signal);
         if (!c.signal.aborted) {
-          setMessage('Operation recorded. Refreshing durable source state.');
+          setMessage(isJobOperation(exact.operation) ? 'Job admitted. Read durable status in the existing engineering or review workflow; cancelling a browser request does not cancel an admitted job.' : 'Operation recorded. Canonical approvals remain separate. Refreshing durable state.');
           setRefresh(v => v + 1);
         }
       }
@@ -184,7 +272,7 @@ function ProjectKnowledge({ project }: { project: string }) {
   return <div className="knowledge-panel">
     <p>Project-local documentation and requirements. Only explicitly approved sources and selected published indexes are used. Local Ollama only; no execution permission.</p>
     <div className="knowledge-actions"><button disabled={busy} onClick={() => { invalidate(); setSearch(null); setRecommendation(null); setUsage([]); setRefresh(v => v + 1); }}>Refresh durable state</button>
-      {busy && <button onClick={() => { active.current?.abort(); invalidate(); setLoaded(false); setMessage('Request cancelled locally. Refresh durable state; no automatic retry.'); }}>Cancel request</button>}</div>
+      {busy && <button onClick={() => { active.current?.abort(); invalidate(); setLoaded(false); setMessage('Request cancelled locally. An admitted job may still run; use the canonical job cancellation workflow. Refresh durable state; no automatic retry.'); }}>Cancel request</button>}</div>
     {message && <p role="status">{message}</p>}
     <fieldset disabled={!canPreview}><legend>Register or replace knowledge</legend>
       <label>Source version <select value={replaceId} onChange={e => { setReplaceId(e.target.value); invalidate(); }}>
@@ -224,6 +312,25 @@ function ProjectKnowledge({ project }: { project: string }) {
       {spec?.status !== 'Approved' && <p>An approved product specification is required for architect recommendations.</p>}
       <button disabled={!validSelection || !query.trim() || spec?.status !== 'Approved'} onClick={() => void previewRetrieval(true)}>Preview architect recommendation</button>
     </fieldset>
+    <fieldset disabled={!canPreview}><legend>Role-specific knowledge workflow</legend>
+      <p>Solution Architect uses the recommendation preview above. Other roles use their existing canonical work and separate approvals. No context permission authorizes execution or MCP tools.</p>
+      <label>Engineering role <select value={role} onChange={e => { setRole(e.target.value as RoleOperation); invalidate(); }}>
+        {roles.map(r => <option key={r.operation} value={r.operation}>{r.label}</option>)}
+      </select></label>
+      {validSelection && !roleEligible && <p>One or more selected sources are not current for this role purpose.</p>}
+      <button disabled={!roleEligible || !query.trim()} onClick={() => void previewRole()}>Preview role work</button>
+      <p>Requirements drafts and generated plans still need their ordinary owner approvals. Engineering and independent reviews bind to approved work and exact source.</p>
+    </fieldset>
+    <section><h2>Role knowledge provenance</h2>
+      <p>Historical metadata, not verification or authorization. Readback remains project scoped.</p>
+      <button disabled={!canPreview} onClick={() => void readRoleUsage(false)}>Read role provenance</button>
+      {hasMore && <button disabled={!canPreview} onClick={() => void readRoleUsage(true)}>Next provenance page</button>}
+      {roleUsage.map(row => <article className="knowledge-source" key={row.sequence}>
+        <strong>{row.actor} · {row.kind}</strong><p>{row.referenceType} · {row.referenceId}</p>
+        <pre>{JSON.stringify(row.payload, null, 2)}</pre>
+      </article>)}
+      <p><a href={'/observatory?workspace=mcp&project=' + project + '#mcp'}>Open separate MCP fixture approvals for this project</a>. Knowledge confirmation does not authorize tools.</p>
+    </section>
     {prepared && <fieldset className="knowledge-confirmation"><legend>Review exact operation</legend>
       <p>{prepared.detail}</p><code>{prepared.confirmation}</code>
       <label>Owner confirmation <input value={confirmation} onChange={e => setConfirmation(e.target.value)} /></label>

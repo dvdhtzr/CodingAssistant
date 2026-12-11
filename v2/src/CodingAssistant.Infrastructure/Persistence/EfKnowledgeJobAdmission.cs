@@ -24,7 +24,8 @@ internal static class EfKnowledgeJobAdmission
         // Its run ID is a validated host-generated hex ID in canonical JSON.
         var marker = "\"runId\":\"" + run.Id + "\"";
         if (await context.ActivityEvents.AnyAsync(e => e.ProjectId == run.ProjectId &&
-            e.Kind == Kind && e.ReferenceType == ReferenceType && e.PayloadJson.Contains(marker), cancellation))
+            e.Kind == Kind && e.ReferenceType == ReferenceType && e.PayloadJson.Contains(marker) &&
+            e.PayloadJson.Contains("\"kind\":\"engineering.run\""), cancellation))
         {
             throw new DomainException(ErrorCode.ResumeNotAvailable);
         }
