@@ -90,6 +90,7 @@ public sealed class McpFixtureService(McpFixtureOptions options, IMcpFixtureGran
             {
                 var current = await grants.RequirePhaseAsync(invocation, phase, token);
                 await RequirePinAsync(current, token);
+                _ = await grants.RequirePhaseAsync(invocation, phase, token);
                 token.ThrowIfCancellationRequested();
             }
 

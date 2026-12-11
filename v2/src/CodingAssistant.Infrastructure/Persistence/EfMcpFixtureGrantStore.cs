@@ -6,6 +6,7 @@ using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Capabilities;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Primitives;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
 namespace CodingAssistant.Infrastructure.Persistence;
@@ -48,7 +49,7 @@ internal sealed class EfMcpFixtureGrantStore(IDbContextFactory<AppDbContext> con
 
         context.McpCapabilityGrants.Add(row);
         Append(context, row, "McpFixtureGrantApproved", ActivityActor.HumanOwner);
-        await EfKnowledgeSourceStore.SaveAsync(context, cancellation);
+        await SaveAsync(context, cancellation);
         await transaction.CommitAsync(cancellation);
         return row;
     }
@@ -81,7 +82,7 @@ internal sealed class EfMcpFixtureGrantStore(IDbContextFactory<AppDbContext> con
         row.RequireApproval(approvalSha256);
         row.Revoke(confirmation, clock.GetUtcNow());
         Append(context, row, "McpFixtureGrantRevoked", ActivityActor.HumanOwner);
-        await EfKnowledgeSourceStore.SaveAsync(context, cancellation);
+        await SaveAsync(context, cancellation);
         await transaction.CommitAsync(cancellation);
     }
 
@@ -93,7 +94,7 @@ internal sealed class EfMcpFixtureGrantStore(IDbContextFactory<AppDbContext> con
         var row = await FindAsync(context, invocation.ProjectId, invocation.GrantId, cancellation);
         row.Begin(invocation, confirmation);
         Append(context, row, "McpFixtureInvocationAdmitted", ActivityActor.HumanOwner);
-        await EfKnowledgeSourceStore.SaveAsync(context, cancellation);
+        await SaveAsync(context, cancellation);
         await transaction.CommitAsync(cancellation);
         return row;
     }
@@ -116,7 +117,7 @@ internal sealed class EfMcpFixtureGrantStore(IDbContextFactory<AppDbContext> con
             selection.ResponseSha256, cancellation);
         row.AdmitDispatch(invocation, leaseId, selection);
         Append(context, row, "McpFixtureDispatchAdmitted");
-        await EfKnowledgeSourceStore.SaveAsync(context, cancellation);
+        await SaveAsync(context, cancellation);
         await transaction.CommitAsync(cancellation);
     }
 
@@ -128,7 +129,7 @@ internal sealed class EfMcpFixtureGrantStore(IDbContextFactory<AppDbContext> con
         var row = await CurrentAsync(context, invocation, McpGrantState.Dispatched, cancellation);
         row.RecordResult(invocation, argumentSha256, resultSha256);
         Append(context, row, "McpFixtureResultRecorded");
-        await EfKnowledgeSourceStore.SaveAsync(context, cancellation);
+        await SaveAsync(context, cancellation);
         await transaction.CommitAsync(cancellation);
     }
 
@@ -142,7 +143,7 @@ internal sealed class EfMcpFixtureGrantStore(IDbContextFactory<AppDbContext> con
             invocation.ContinuationDigest(resultSha256), responseSha256, cancellation);
         row.Complete(invocation, resultSha256, leaseId, responseSha256, clock.GetUtcNow());
         Append(context, row, "McpFixtureInvocationCompleted");
-        await EfKnowledgeSourceStore.SaveAsync(context, cancellation);
+        await SaveAsync(context, cancellation);
         await transaction.CommitAsync(cancellation);
     }
 
@@ -161,7 +162,7 @@ internal sealed class EfMcpFixtureGrantStore(IDbContextFactory<AppDbContext> con
 
         row.Stop(false, clock.GetUtcNow());
         Append(context, row, "McpFixtureInvocationStopped");
-        await EfKnowledgeSourceStore.SaveAsync(context, cancellation);
+        await SaveAsync(context, cancellation);
         await transaction.CommitAsync(cancellation);
     }
 
@@ -177,7 +178,7 @@ internal sealed class EfMcpFixtureGrantStore(IDbContextFactory<AppDbContext> con
             Append(context, row, "McpFixtureInvocationInterrupted");
         }
 
-        await EfKnowledgeSourceStore.SaveAsync(context, cancellation);
+        await SaveAsync(context, cancellation);
         await transaction.CommitAsync(cancellation);
     }
 
@@ -214,6 +215,22 @@ internal sealed class EfMcpFixtureGrantStore(IDbContextFactory<AppDbContext> con
                 e.SourceSha256 == inputSha256 && e.Model == row.Model), cancellation))
         {
             throw new DomainException(ErrorCode.SourceChanged);
+        }
+    }
+
+    private static async Task SaveAsync(AppDbContext context, CancellationToken cancellation)
+    {
+        try
+        {
+            await context.SaveChangesAsync(cancellation);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new DomainException(ErrorCode.StaleRevision);
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is SqliteException { SqliteErrorCode: 19 })
+        {
+            throw new DomainException(ErrorCode.StaleRevision);
         }
     }
 

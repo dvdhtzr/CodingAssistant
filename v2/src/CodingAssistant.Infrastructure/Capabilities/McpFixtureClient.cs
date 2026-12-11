@@ -11,7 +11,7 @@ namespace CodingAssistant.Infrastructure.Capabilities;
 
 /// <summary>Qualification-only MCP JSON transport. The host must own the current grant
 /// and consume a durable dispatch receipt before invoking this adapter. No generic MCP server support.</summary>
-internal sealed class McpFixtureClient(HttpMessageHandler? handler = null) : IMcpFixtureTransport
+internal sealed class McpFixtureClient(HttpMessageHandler? handler = null, TimeSpan? testDeadline = null) : IMcpFixtureTransport
 {
     public async Task<(string Text, string ResultSha256)> CallAsync(McpFixtureGrant grant,
         string confirmation, string factId, Func<CancellationToken, Task> requireCurrent,
@@ -20,7 +20,14 @@ internal sealed class McpFixtureClient(HttpMessageHandler? handler = null) : IMc
         grant.Require(confirmation);
         McpFixtureProtocol.RequireArgument(factId);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        deadline.CancelAfter(TimeSpan.FromSeconds(10));
+        var maximum = TimeSpan.FromSeconds(10);
+        var limit = testDeadline ?? maximum;
+        if (limit <= TimeSpan.Zero || limit > maximum)
+        {
+            throw new DomainException(ErrorCode.InvalidInput);
+        }
+
+        deadline.CancelAfter(limit);
         var token = deadline.Token;
         using var client = new HttpClient(handler ?? new HttpClientHandler
         {

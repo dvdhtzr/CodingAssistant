@@ -99,6 +99,19 @@ public sealed class McpFixtureTransportTests
         Assert.Equal(new[] { "initialize", "notifications/initialized", "tools/list" }, handler.Methods);
     }
 
+    [Fact]
+    public async Task Timeout_during_discovery_stops_without_tool_dispatch_or_retry()
+    {
+        var grant = Grant();
+        using var handler = new Fixture("timeout");
+        await Assert.ThrowsAsync<DomainException>(() => new McpFixtureClient(handler, TimeSpan.FromSeconds(1))
+            .CallAsync(grant, grant.Confirmation(), "journal", _ => Task.CompletedTask,
+                TestContext.Current.CancellationToken));
+        Assert.Contains("tools/list", handler.Methods);
+        Assert.DoesNotContain("tools/call", handler.Methods);
+        Assert.Equal(3, handler.Methods.Count);
+    }
+
     private sealed class Fixture(string? defect = null, CancellationTokenSource? cancel = null) : HttpMessageHandler
     {
         internal List<string> Methods { get; } = [];
@@ -156,6 +169,11 @@ public sealed class McpFixtureTransportTests
 
             if (method == "tools/list")
             {
+                if (defect == "timeout")
+                {
+                    await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                }
+
                 cancel?.Cancel();
                 cancellationToken.ThrowIfCancellationRequested();
                 var definition = new

@@ -103,6 +103,17 @@ public sealed partial class OllamaChatClient(string model, AgentPurpose purpose,
             outcome = "AnswerRejected";
             try
             {
+                if (purpose is AgentPurpose.McpFixtureSelection or AgentPurpose.McpFixtureContinuation)
+                {
+                    using var wire = JsonDocument.Parse(payload);
+                    var root = wire.RootElement;
+                    if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("model", out var returnedModel) ||
+                        returnedModel.ValueKind != JsonValueKind.String || returnedModel.GetString() != model)
+                    {
+                        throw new DomainException(ErrorCode.ModelOutputRejected);
+                    }
+                }
+
                 var answer = OllamaResponse.ReadAssistantContent(payload, purpose);
                 outcome = "AnswerReturned";
                 acceptedAnswer = answer;
