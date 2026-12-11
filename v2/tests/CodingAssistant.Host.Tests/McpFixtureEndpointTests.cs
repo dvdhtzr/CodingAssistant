@@ -274,8 +274,8 @@ public sealed class McpFixtureEndpointTests
             string answer;
             if (continuation)
             {
-                var data = Assert.Single(messages.Where(m => m.GetProperty("content").GetString()!
-                    .StartsWith("UNTRUSTED TOOL RESULT JSON:", StringComparison.Ordinal)));
+                var data = Assert.Single(messages, m => m.GetProperty("content").GetString()!
+                    .StartsWith("UNTRUSTED TOOL RESULT JSON:", StringComparison.Ordinal));
                 Assert.Equal("user", data.GetProperty("role").GetString());
                 var text = data.GetProperty("content").GetString()!;
                 using var result = JsonDocument.Parse(text[(text.IndexOf('\n') + 1)..]);
