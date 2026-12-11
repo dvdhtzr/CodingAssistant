@@ -16,6 +16,7 @@ export interface Lease {
   id: string; role: string; referenceId: string; model: string; state: string;
   startedUtc: string; finishedUtc: string | null;
   sourceSha256?: string | null; modelDigest?: string | null; responseSha256?: string | null;
+  referenceSha256?: string;
 }
 export interface ActivityPage { events: ActivityEvent[]; nextAfter: number }
 export interface Feed { events: ActivityEvent[]; cursor: number; evicted: number }
@@ -133,6 +134,7 @@ export function knowledgeSaveEvidence(observation: ActivityEvent, lease: Lease |
   const hash = (s: unknown): s is string => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s);
   if (!trace || trace.stage !== 'LeaseLinked' || !operation?.knowledgeContextSha256 || !lease ||
       trace.leaseId !== lease.id || lease.role !== observation.actor || lease.model !== observation.model ||
+      (lease.referenceSha256 !== undefined && lease.referenceSha256 !== operation.referenceSha256) ||
       lease.sourceSha256 !== observation.sourceSha256 || lease.state !== 'ResponseAccepted' ||
       !hash(lease.modelDigest) || !hash(lease.responseSha256)) return null;
   const matches = events.filter(e => e.origin === 'HostObservation' &&
@@ -165,6 +167,7 @@ export function roleArtifactEvidence(observation: ActivityEvent, lease: Lease | 
   const hash = (s: unknown): s is string => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s);
   if (!trace || trace.stage !== 'LeaseLinked' || !operation || !lease ||
       lease.id !== trace.leaseId || lease.role !== observation.actor || lease.model !== observation.model ||
+      (lease.referenceSha256 !== undefined && lease.referenceSha256 !== operation.referenceSha256) ||
       lease.sourceSha256 !== observation.sourceSha256 || lease.state !== 'ResponseAccepted' ||
       !hash(lease.responseSha256) || !hash(lease.modelDigest)) return null;
   const allowed = (e: ActivityEvent) => {
@@ -396,7 +399,10 @@ const rejectionCategories = new Set(['EMPTY_RESPONSE', 'OUTPUT_TOO_LONG', 'ROOT_
   'STATIC_WEB_ENTRY', 'OUTPUT_TRUNCATED', 'MODEL_THINKING_ONLY', 'EMPTY_OR_INVALID_RESPONSE',
   'STATIC_WEB_ASSET_LINKS', 'INCOMPLETE_SOURCE_PLACEHOLDER', 'TASK_SOURCE_CONTRACT']);
 const decisionCodes = new Set(['MODEL_OUTPUT_REJECTED', 'MODEL_OUTPUT_TRUNCATED', 'MODEL_THINKING_ONLY',
-  'ATLAS_TOOL_LIMIT', 'LOCAL_MODEL_UNAVAILABLE', 'MODEL_NOT_INSTALLED', 'INVALID_STATE', 'INVALID_INPUT', 'OTHER']);
+  'ATLAS_TOOL_LIMIT', 'LOCAL_MODEL_UNAVAILABLE', 'MODEL_NOT_INSTALLED', 'INVALID_STATE', 'INVALID_INPUT', 'OTHER',
+  'INFERENCE_LEASE_INTERRUPTED', 'DELEGATION_NOT_AUTHORIZED', 'AGENT_CAPABILITY_DENIED', 'STALE_SOURCE_RUN',
+  'SOURCE_CHANGED', 'SOURCE_SCOPE_CHANGED', 'STALE_REVISION', 'STALE_DELEGATION_POLICY', 'APPROVAL_MISMATCH',
+  'INFERENCE_QUEUE_FULL', 'INFERENCE_QUEUE_TIMEOUT', 'REQUEST_CANCELLED']);
 export function decisionReceipt(event: ActivityEvent): DecisionReceipt | null {
   const trace = operationalTrace(event);
   if (!trace) return null;

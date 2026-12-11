@@ -257,7 +257,8 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
         catch (DomainException stopped)
         {
             await RecordDecisionAsync(OperationalTraceStage.InvocationStopped,
-                new OperationalDecision("Invocation", "Stopped", OperationalDecision.SafeCode(stopped.Error)));
+                new OperationalDecision("Invocation", "Stopped", roleCoverage is not null
+                    ? OperationalDecision.RoleStopCode(stopped.Error) : OperationalDecision.SafeCode(stopped.Error)));
             throw;
         }
         catch

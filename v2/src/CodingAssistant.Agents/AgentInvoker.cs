@@ -66,7 +66,7 @@ public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients,
         catch (DomainException stopped)
         {
             await observer.RecordDecisionAsync(call, trace, OperationalTraceStage.InvocationStopped,
-                new OperationalDecision("Invocation", "Stopped", OperationalDecision.SafeCode(stopped.Error)));
+                new OperationalDecision("Invocation", "Stopped", OperationalDecision.RoleStopCode(stopped.Error)));
             throw;
         }
         catch

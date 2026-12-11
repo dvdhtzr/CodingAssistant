@@ -57,7 +57,8 @@ export function invocationGroups(events: readonly ActivityEvent[], leases: Reado
       }
       const lease = step.trace.leaseId ? leases.get(step.trace.leaseId) : undefined;
       if (lease && (lease.role !== actor || lease.model !== step.event.model ||
-          (lease.sourceSha256 !== undefined && lease.sourceSha256 !== step.event.sourceSha256))) conflict = true;
+          (lease.sourceSha256 !== undefined && lease.sourceSha256 !== step.event.sourceSha256) ||
+          (identity && lease.referenceSha256 !== undefined && lease.referenceSha256 !== identity.referenceSha256))) conflict = true;
       if (lease && binding && (lease.role !== 'SoftwareEngineer' || lease.referenceId !== workReference(binding))) conflict = true;
       if (lease?.role === 'SoftwareEngineer' && /^engineering:[a-f0-9]{32}:[a-zA-Z0-9_-]{1,48}$/.test(lease.referenceId))
         work.add(lease.referenceId);

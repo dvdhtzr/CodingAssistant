@@ -527,6 +527,12 @@ public sealed class AgentInvokerTests
         using var terminal = System.Text.Json.JsonDocument.Parse(observations.Events[^1].PayloadJson);
         Assert.Equal(disposition == "cancelled" ? "InvocationCancelled" : "InvocationStopped",
             terminal.RootElement.GetProperty("stage").GetString());
+        if (disposition != "cancelled")
+        {
+            Assert.Equal(disposition == "revoked" ? "DELEGATION_NOT_AUTHORIZED" : "INFERENCE_LEASE_INTERRUPTED",
+                terminal.RootElement.GetProperty("decision").GetProperty("code").GetString());
+        }
+
         Assert.All(observations.Events, row => Assert.DoesNotContain("private", row.PayloadJson, StringComparison.Ordinal));
         Assert.DoesNotContain(observations.Events, row => row.PayloadJson.Contains("CandidateAccepted", StringComparison.Ordinal));
         Assert.DoesNotContain(observations.Events, row => row.PayloadJson.Contains("TransportReturned", StringComparison.Ordinal));
