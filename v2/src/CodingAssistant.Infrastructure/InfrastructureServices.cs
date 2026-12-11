@@ -41,6 +41,7 @@ public static class InfrastructureServices
         services.AddSingleton<EfActivityStore>();
         services.AddSingleton<IActivityReader>(provider => provider.GetRequiredService<EfActivityStore>());
         services.AddSingleton<IObservatoryHistoryReader>(provider => provider.GetRequiredService<EfActivityStore>());
+        services.AddSingleton<IObservatoryRoleHistoryReader>(provider => provider.GetRequiredService<EfActivityStore>());
         services.AddSingleton<IActivityWriter>(provider => provider.GetRequiredService<EfActivityStore>());
         services.AddSingleton<IRoleModelStore, EfRoleModelStore>();
         services.AddSingleton<IMcpFixtureGrantStore, EfMcpFixtureGrantStore>();

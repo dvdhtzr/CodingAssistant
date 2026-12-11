@@ -107,7 +107,7 @@ if (options.ObservatoryEnabled)
         api.MapObservatoryLineage();
     }
 
-    api.MapObservatoryHistory();
+    api.MapObservatoryHistory(options.ObservatoryRoleCoverageEnabled);
     api.MapObservatoryLive();
     api.MapObservatoryRecording();
     // Production registration requires both explicit availability flags on Windows;

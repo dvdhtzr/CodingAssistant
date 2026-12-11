@@ -100,4 +100,64 @@ public sealed class ObservatoryHistoryTests(TestHost host) : IClassFixture<TestH
         Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync(path + "?limit=51", Token)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync(path + "?prefix=invalid", Token)).StatusCode);
     }
+
+    [Fact]
+    public async Task Ao4_history_includes_all_six_roles_without_expanding_protected_reader()
+    {
+        using var enabled = new TestHost { ObservatoryEnabled = true, RoleObservationEnabled = true };
+        var project = await enabled.SeedProjectAsync();
+        var other = await enabled.SeedProjectAsync();
+        var writer = enabled.Services.GetRequiredService<IActivityWriter>();
+        var scoped = enabled.Services.GetRequiredService<IObservatoryHistoryReader>();
+        var actors = new[]
+        {
+            ActivityActor.ProductOwner, ActivityActor.SolutionArchitect, ActivityActor.TechnicalLead,
+            ActivityActor.SoftwareEngineer, ActivityActor.LeadSoftwareEngineer, ActivityActor.QaEngineer,
+        };
+        var identities = new Dictionary<ActivityActor, string>();
+        async Task AddAsync(ProjectId id, ActivityActor actor, string invocation, ActivityOrigin origin = ActivityOrigin.HostObservation)
+        {
+            await writer.AppendAsync(ActivityEvent.Create(id, "ObservatoryInvocationObserved", DateTimeOffset.UtcNow,
+                new ActivityDetails(actor, ReferenceType: "ObservatoryInvocation", ReferenceId: invocation, Origin: origin,
+                    PayloadJson: """{"schemaVersion":1,"stage":"RoundStarted","round":1,"attempt":1,"leaseId":null,"hostMessageCount":7}""")), Token);
+        }
+
+        foreach (var actor in actors)
+        {
+            var invocation = HexId.New();
+            identities.Add(actor, invocation);
+            await AddAsync(project.Id, actor, invocation);
+        }
+
+        await AddAsync(project.Id, ActivityActor.Host, HexId.New());
+        await AddAsync(project.Id, ActivityActor.HumanOwner, HexId.New());
+        await AddAsync(project.Id, ActivityActor.QaEngineer, HexId.New(), ActivityOrigin.AgentProposal);
+        await AddAsync(other.Id, ActivityActor.QaEngineer, identities[ActivityActor.QaEngineer]);
+
+        var path = $"/api/projects/{project.Id}/observatory/invocations";
+        using var client = enabled.CreateAuthenticatedClient();
+        var list = await client.GetFromJsonAsync<JsonElement>(path, Token);
+        var watermark = list.GetProperty("watermark").GetInt64();
+        var ids = list.GetProperty("invocations").EnumerateArray()
+            .Select(item => item.GetProperty("invocationId").GetString()!).Order(StringComparer.Ordinal);
+        Assert.Equal(identities.Values.Order(StringComparer.Ordinal), ids);
+
+        foreach (var (actor, invocation) in identities)
+        {
+            var detail = await client.GetFromJsonAsync<JsonElement>($"{path}/{invocation}?watermark={watermark}", Token);
+            var row = Assert.Single(detail.GetProperty("events").EnumerateArray());
+            Assert.Equal(actor.ToString(), row.GetProperty("actor").GetString());
+            Assert.Equal(invocation, row.GetProperty("referenceId").GetString());
+            var protectedRows = await scoped.ReadAsync(project.Id, invocation, watermark, 0, 200, Token);
+            Assert.Equal(actor == ActivityActor.SoftwareEngineer ? 1 : 0, protectedRows.Count);
+        }
+
+        var original = await scoped.ListAsync(project.Id, null, watermark, null, 50, Token);
+        Assert.Equal(identities[ActivityActor.SoftwareEngineer], Assert.Single(original.Invocations).InvocationId);
+        var foreign = await client.GetFromJsonAsync<JsonElement>(
+            $"/api/projects/{other.Id}/observatory/invocations/{identities[ActivityActor.TechnicalLead]}?watermark={watermark}", Token);
+        Assert.Empty(foreign.GetProperty("events").EnumerateArray());
+        using var anonymous = enabled.CreateClient();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(path, Token)).StatusCode);
+    }
 }

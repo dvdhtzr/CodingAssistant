@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CodingAssistant.Infrastructure.Persistence;
 
 /// <summary>Owner of the <c>activity_events</c> table.</summary>
-internal sealed class EfActivityStore(IDbContextFactory<AppDbContext> contexts) : IActivityReader, IActivityWriter, IObservatoryHistoryReader, IObservatoryObservationPairWriter, IObservatoryObservationBatchWriter
+internal sealed class EfActivityStore(IDbContextFactory<AppDbContext> contexts) : IActivityReader, IActivityWriter, IObservatoryHistoryReader, IObservatoryRoleHistoryReader, IObservatoryObservationPairWriter, IObservatoryObservationBatchWriter
 {
     public const int MaxPage = 500;
 
@@ -80,11 +80,19 @@ internal sealed class EfActivityStore(IDbContextFactory<AppDbContext> contexts) 
             .ToListAsync(cancellation);
     }
 
-    public async Task<InvocationHistoryPage> ListAsync(ProjectId project, string? prefix, long? watermark,
-        long? before, int limit, CancellationToken cancellation)
+    public Task<InvocationHistoryPage> ListAsync(ProjectId project, string? prefix, long? watermark,
+        long? before, int limit, CancellationToken cancellation) =>
+        ListCoreAsync(project, prefix, watermark, before, limit, false, cancellation);
+
+    Task<InvocationHistoryPage> IObservatoryRoleHistoryReader.ListAsync(ProjectId project, string? prefix, long? watermark,
+        long? before, int limit, CancellationToken cancellation) =>
+        ListCoreAsync(project, prefix, watermark, before, limit, true, cancellation);
+
+    private async Task<InvocationHistoryPage> ListCoreAsync(ProjectId project, string? prefix, long? watermark,
+        long? before, int limit, bool allRoles, CancellationToken cancellation)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellation);
-        var query = Observations(context, project);
+        var query = Observations(context, project, allRoles);
         var upper = watermark ?? await query.MaxAsync(e => (long?)e.Sequence, cancellation) ?? 0;
         query = query.Where(e => e.Sequence <= upper);
         if (prefix is not null)
@@ -112,18 +120,30 @@ internal sealed class EfActivityStore(IDbContextFactory<AppDbContext> contexts) 
                 row.LastSequence, row.ObservationCount)).ToArray(), rows.Count > take ? rows[take - 1].LastSequence : null);
     }
 
-    public async Task<IReadOnlyList<ActivityEvent>> ReadAsync(ProjectId project, string invocationId, long watermark,
-        long after, int limit, CancellationToken cancellation)
+    public Task<IReadOnlyList<ActivityEvent>> ReadAsync(ProjectId project, string invocationId, long watermark,
+        long after, int limit, CancellationToken cancellation) =>
+        ReadCoreAsync(project, invocationId, watermark, after, limit, false, cancellation);
+
+    Task<IReadOnlyList<ActivityEvent>> IObservatoryRoleHistoryReader.ReadAsync(ProjectId project, string invocationId, long watermark,
+        long after, int limit, CancellationToken cancellation) =>
+        ReadCoreAsync(project, invocationId, watermark, after, limit, true, cancellation);
+
+    private async Task<IReadOnlyList<ActivityEvent>> ReadCoreAsync(ProjectId project, string invocationId, long watermark,
+        long after, int limit, bool allRoles, CancellationToken cancellation)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellation);
-        return await Observations(context, project)
+        return await Observations(context, project, allRoles)
             .Where(e => e.ReferenceId == invocationId && e.Sequence > after && e.Sequence <= watermark)
             .OrderBy(e => e.Sequence).Take(Math.Clamp(limit, 1, 201)).ToListAsync(cancellation);
     }
 
-    private static IQueryable<ActivityEvent> Observations(AppDbContext context, ProjectId project) =>
+    private static IQueryable<ActivityEvent> Observations(AppDbContext context, ProjectId project, bool allRoles) =>
         context.ActivityEvents.AsNoTracking().Where(e => e.ProjectId == project &&
             e.Kind == "ObservatoryInvocationObserved" && e.ReferenceType == "ObservatoryInvocation" &&
-            e.Origin == ActivityOrigin.HostObservation && e.Actor == ActivityActor.SoftwareEngineer &&
+            e.Origin == ActivityOrigin.HostObservation &&
+            (e.Actor == ActivityActor.SoftwareEngineer || (allRoles &&
+                (e.Actor == ActivityActor.ProductOwner || e.Actor == ActivityActor.SolutionArchitect ||
+                    e.Actor == ActivityActor.TechnicalLead || e.Actor == ActivityActor.LeadSoftwareEngineer ||
+                    e.Actor == ActivityActor.QaEngineer))) &&
             e.ReferenceId != null && e.ReferenceId.Length == HexId.Length);
 }
