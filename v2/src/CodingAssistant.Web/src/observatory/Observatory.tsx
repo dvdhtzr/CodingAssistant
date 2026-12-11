@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ApiError, getJson, projectPath } from '../shared/api';
-import { eventRun, leaseRun, observedWorkBinding, workReference, operationalTrace, providerMetadata, contextManifest, decisionReceipt, roleState, roles, sourceWriteReceipt, visibleEvents, type SourceWriteReceipt, type ActivityEvent, type Filters, type Project } from './observation';
+import { eventRun, leaseRun, observedOperation, observedWorkBinding, workReference, operationalTrace, providerMetadata, contextManifest, decisionReceipt, roleState, roles, sourceWriteReceipt, visibleEvents, type SourceWriteReceipt, type ActivityEvent, type Filters, type Project } from './observation';
 import { useObservations, type ObservationSnapshot } from './useObservations';
 import { RecordingPanel } from './RecordingPanel';
 import { findInvocations, implementationPointer, invocationGroups } from './debugger';
@@ -252,8 +252,9 @@ function DebuggerPanel({ snapshot, selected, onSelect }: {
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(0);
   const [mode, setMode] = useState<'tree' | 'chronological'>('tree');
+  const [role, setRole] = useState('');
   const groups = useMemo(() => invocationGroups(snapshot.feed.events, snapshot.links), [snapshot.feed.events, snapshot.links]);
-  const matches = useMemo(() => findInvocations(groups, query), [groups, query]);
+  const matches = useMemo(() => findInvocations(groups, query).filter(group => !role || group.role === role), [groups, query, role]);
   const limit = 25;
   const maxPage = Math.max(0, Math.ceil(matches.length / limit) - 1);
   const currentPage = Math.min(page, maxPage);
@@ -274,6 +275,9 @@ function DebuggerPanel({ snapshot, selected, onSelect }: {
     <div className="pagebar">
       <label>Search invocations <input value={query} onChange={e => { setQuery(e.target.value); setPage(0); setFocusId(null); }}
         placeholder="Invocation, work, job, model, stage or lease" /></label>
+      <label>Role <select value={role} onChange={e => { setRole(e.target.value); setPage(0); setFocusId(null); }}>
+        <option value="">All six roles</option>{roles.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+      </select></label>
       <button aria-pressed={mode === 'tree'} onClick={() => setMode('tree')}>Invocation tree</button>
       <button aria-pressed={mode === 'chronological'} onClick={() => setMode('chronological')}>Chronological</button>
     </div>
@@ -287,7 +291,8 @@ function DebuggerPanel({ snapshot, selected, onSelect }: {
       {shown.map(group => <div className="debug-group" key={group.id}>
         <button className={'debug-invocation ' + (focus?.id === group.id ? 'chosen' : '')}
           aria-expanded={focus?.id === group.id} onClick={() => { setFocusId(group.id); onSelect(group.steps[0].event); }}>
-          <strong>{group.id}</strong><span>{group.workReference ?? 'Work reference unavailable or conflicting'}</span>
+          <strong>{roles.find(([id]) => id === group.role)?.[1] ?? group.role} · {group.operation ?? 'Operation unavailable'}</strong>
+          <small>{group.id}</small><span>{group.workReference ?? 'Work reference unavailable or conflicting'}</span>
           {group.jobId && <small>Job {group.jobId}</small>}
           <small>{group.outcome} · {group.steps.length} observed steps · #{group.firstSequence}–#{group.lastSequence}</small>
         </button>
@@ -303,6 +308,7 @@ function DebuggerPanel({ snapshot, selected, onSelect }: {
 function EventDetail({ event, snapshot, projectId }: { event: ActivityEvent; snapshot: ObservationSnapshot; projectId: string }) {
   const trace = operationalTrace(event);
   const provider = providerMetadata(event);
+  const operation = trace ? observedOperation(event) : null;
   const context = contextManifest(event);
   const decision = decisionReceipt(event);
   const leaseId = trace?.leaseId ?? (event.referenceType === 'OllamaRequest' ? event.referenceId : null);
@@ -312,7 +318,7 @@ function EventDetail({ event, snapshot, projectId }: { event: ActivityEvent; sna
   const group = trace ? invocationGroups(related.some(e => e.sequence === event.sequence) ? related : [...related, event], snapshot.links)[0] : undefined;
   const consistent = binding && group && group.workReference === workReference(binding) && group.jobId === binding.jobId ? binding : null;
   const roundLinks = trace ? related.map(operationalTrace).filter(f => f?.stage === 'LeaseLinked' && f.round === trace.round && f.leaseId) : [];
-  const receiptLease = event.actor === 'SoftwareEngineer' && /^[a-f0-9]{32}$/.test(leaseId ?? '') ? leaseId
+  const receiptLease = event.actor !== 'SoftwareEngineer' ? null : /^[a-f0-9]{32}$/.test(leaseId ?? '') ? leaseId
     : roundLinks.length === 1 ? roundLinks[0]?.leaseId : null;
   const fields = [
     ['Sequence', String(event.sequence)], ['Kind', event.kind], ['Category', event.category],
@@ -324,6 +330,9 @@ function EventDetail({ event, snapshot, projectId }: { event: ActivityEvent; sna
       ['Durable job ID', consistent?.jobId ?? null],
       ['Observed work reference', group?.workReference]] : []),
     ['Model', event.model], ['Source SHA-256', event.sourceSha256],
+    ...(operation ? [['Observed operation', operation.id], ['Observation path', operation.path],
+      ['Purpose', operation.purpose], ['Work reference SHA-256', operation.referenceSha256],
+      ['Knowledge context SHA-256', operation.knowledgeContextSha256]] : []),
     ['Lease state (at readback)', lease?.state], ['Lease work reference', lease?.referenceId],
     ['Lease started UTC', lease?.startedUtc], ['Lease finished UTC', lease?.finishedUtc],
     ...(trace ? [['Invocation ID', event.referenceId], ['Observed stage', trace.stage],
@@ -331,9 +340,9 @@ function EventDetail({ event, snapshot, projectId }: { event: ActivityEvent; sna
       ['Linked lease ID', trace.leaseId], ['Host message count', trace.hostMessageCount == null ? null : String(trace.hostMessageCount)]] : []),
   ];
   return <div className="details"><h3>{event.label}</h3><dl>{fields.map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value ?? 'Unavailable'}</dd></div>)}</dl>
-    {trace && implementationPointer(trace.stage) && <section aria-label="Implementation reference">
+    {trace && implementationPointer(trace.stage, operation?.path === 'DirectRound') && <section aria-label="Implementation reference">
       <h3>Current implementation reference</h3>
-      <p className="notice">{implementationPointer(trace.stage)}</p>
+      <p className="notice">{implementationPointer(trace.stage, operation?.path === 'DirectRound')}</p>
       <p className="notice">Current code reference only; running build revision is not established.</p>
     </section>}
     {trace && <><h3>Retained invocation observations</h3>

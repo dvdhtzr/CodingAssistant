@@ -46,11 +46,70 @@ const traceStages = new Set(['InvocationStarted', 'RoundStarted', 'LeaseLinked',
 export interface OperationalTraceDetail {
   stage: string; round: number; attempt: number; leaseId: string | null; hostMessageCount: number | null;
 }
+export interface ObservedOperation {
+  id: string; path: 'Pipeline' | 'DirectRound'; purpose: string; referenceSha256: string; knowledgeContextSha256: string | null;
+}
+
+// Fixed host operation vocabulary. A label never conveys admission or review authority.
+const operationIdentities: Record<string, readonly [string, string, string, ...string[]]> = {
+  ProductOwnerInterview: ['Pipeline', 'Interview', 'ProductOwner'],
+  ProductOwnerSpecification: ['Pipeline', 'Specification', 'ProductOwner'],
+  ProductOwnerKnowledgeSpecification: ['DirectRound', 'Specification', 'ProductOwner'],
+  SolutionArchitectRecommendation: ['Pipeline', 'Architecture', 'SolutionArchitect'],
+  SolutionArchitectKnowledgeRecommendation: ['DirectRound', 'Architecture', 'SolutionArchitect'],
+  TechnicalLeadPlan: ['Pipeline', 'TechnicalLead', 'TechnicalLead'],
+  TechnicalLeadKnowledgePlan: ['DirectRound', 'TechnicalLead', 'TechnicalLead'],
+  TechnicalLeadCommunication: ['DirectRound', 'TechnicalLead', 'TechnicalLead'],
+  TechnicalLeadReorganization: ['Pipeline', 'TechnicalLead', 'TechnicalLead'],
+  TechnicalLeadDelegatedTriage: ['DirectRound', 'TechnicalLead', 'TechnicalLead'],
+  SoftwareEngineerImplementation: ['Pipeline', 'SoftwareEngineer', 'SoftwareEngineer'],
+  SoftwareEngineerRepair: ['Pipeline', 'SoftwareEngineer', 'SoftwareEngineer'],
+  DraftManifest: ['Pipeline', 'DraftPlan', 'SoftwareEngineer'],
+  DraftFile: ['Pipeline', 'DraftFile', 'SoftwareEngineer'],
+  HtmlPreview: ['Pipeline', 'HtmlPreview', 'SoftwareEngineer'],
+  McpFixtureSelection: ['DirectRound', 'McpFixtureSelection', 'SoftwareEngineer'],
+  McpFixtureContinuation: ['DirectRound', 'McpFixtureContinuation', 'SoftwareEngineer'],
+  LeadFileReview: ['Pipeline', 'LeadSoftwareEngineer', 'LeadSoftwareEngineer'],
+  QaFileReview: ['Pipeline', 'QaEngineer', 'QaEngineer'],
+  BehavioralContractReview: ['DirectRound', 'BehavioralContractReview', 'QaEngineer'],
+};
+export function observedOperation(event: ActivityEvent): ObservedOperation | null {
+  if (event.kind !== 'ObservatoryInvocationObserved' || event.referenceType !== 'ObservatoryInvocation' ||
+      event.origin !== 'HostObservation' || !runId.test(event.referenceId ?? '') ||
+      !event.payload || typeof event.payload !== 'object') return null;
+  const raw = (event.payload as Record<string, unknown>).operation;
+  if (!raw || typeof raw !== 'object') return null;
+  const v = raw as Record<string, unknown>;
+  const hash = (s: unknown): s is string => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s);
+  if (typeof v.id !== 'string' || (v.path !== 'Pipeline' && v.path !== 'DirectRound') ||
+      typeof v.purpose !== 'string' || !hash(v.referenceSha256) ||
+      !(v.knowledgeContextSha256 === null || hash(v.knowledgeContextSha256))) return null;
+  const reviewer = (event.actor === 'LeadSoftwareEngineer' || event.actor === 'QaEngineer') && v.purpose === event.actor;
+  const valid = v.id === 'RepairRecheck' ? reviewer && v.path === 'Pipeline'
+    : v.id === 'LineageRecheck' || v.id === 'IssueVerification' ? reviewer && v.path === 'DirectRound'
+    : v.id === 'Unclassified' ? roles.some(([role]) => role === event.actor) && [
+      'Interview', 'Specification', 'Architecture', 'TechnicalLead', 'SoftwareEngineer', 'QaEngineer',
+      'LeadSoftwareEngineer', 'DraftPlan', 'DraftFile', 'HtmlPreview', 'BehavioralContractReview',
+      'CausalEvidenceSelection', 'McpFixtureSelection', 'McpFixtureContinuation',
+    ].includes(v.purpose)
+    : Object.hasOwn(operationIdentities, v.id) && operationIdentities[v.id][0] === v.path &&
+      operationIdentities[v.id][1] === v.purpose && operationIdentities[v.id].slice(2).includes(event.actor);
+  if (!valid) return null;
+  return { id: v.id, path: v.path, purpose: v.purpose, referenceSha256: v.referenceSha256,
+    knowledgeContextSha256: v.knowledgeContextSha256 };
+}
+
 export function operationalTrace(event: ActivityEvent): OperationalTraceDetail | null {
   if (event.kind !== 'ObservatoryInvocationObserved' || event.referenceType !== 'ObservatoryInvocation' ||
-      event.actor !== 'SoftwareEngineer' || event.origin !== 'HostObservation' ||
+      event.origin !== 'HostObservation' ||
       !runId.test(event.referenceId ?? '') || !event.payload || typeof event.payload !== 'object') return null;
   const p = event.payload as Record<string, unknown>;
+  // Historical AO2/AO3 events are SE-only. AO4 rows must carry a valid role/operation identity.
+  const operation = observedOperation(event);
+  if (p.operation !== undefined ? !operation : event.actor !== 'SoftwareEngineer') return null;
+  if (operation?.path === 'DirectRound' && typeof p.stage === 'string' &&
+      !['InvocationStarted', 'RoundStarted', 'LeaseLinked', 'ProviderObserved', 'TransportReturned',
+        'InvocationStopped', 'InvocationCancelled'].includes(p.stage)) return null;
   const count = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
   if (p.schemaVersion !== 1 || typeof p.stage !== 'string' || !traceStages.has(p.stage) ||
       !count(p.round) || !count(p.attempt) ||
@@ -61,7 +120,7 @@ export function operationalTrace(event: ActivityEvent): OperationalTraceDetail |
 }
 export interface WorkBinding { runId: string; workItemId: string; jobId: string }
 export function observedWorkBinding(event: ActivityEvent): WorkBinding | null {
-  if (!operationalTrace(event)) return null;
+  if (event.actor !== 'SoftwareEngineer' || !operationalTrace(event)) return null;
   const raw = (event.payload as Record<string, unknown>).workBinding;
   if (!raw || typeof raw !== 'object') return null;
   const value = raw as Record<string, unknown>;

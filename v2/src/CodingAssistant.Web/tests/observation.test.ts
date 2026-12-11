@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { protectedList, protectedDetail } from '../src/observatory/protectedCaptures.ts';
 import { historyPage, historyDetail } from '../src/observatory/history.ts';
 import { invocationGroups, findInvocations, implementationPointer } from '../src/observatory/debugger.ts';
-import { appendPage, emptyFeed, eventRun, observedWorkBinding, operationalTrace, providerMetadata, contextManifest, decisionReceipt, leaseRun, roleState, sourceWriteReceipt, visibleEvents, type ActivityEvent, type Lease } from '../src/observatory/observation.ts';
+import { appendPage, emptyFeed, eventRun, observedWorkBinding, observedOperation, operationalTrace, providerMetadata, contextManifest, decisionReceipt, leaseRun, roleState, sourceWriteReceipt, visibleEvents, type ActivityEvent, type Lease } from '../src/observatory/observation.ts';
 
 const event = (sequence: number, fields: Partial<ActivityEvent> = {}): ActivityEvent => ({
   sequence, kind: 'OllamaRequestStarted', category: 'Engineering', label: 'Local Ollama request started',
@@ -263,4 +263,26 @@ test('live readback is fixed-size exact-project metadata only; foreign or malfor
   assert.throws(() => liveRounds({ rounds: [{ ...sample, frames: 8193 }] }, projectId));
   assert.throws(() => liveRounds({ rounds: [{ ...sample, coalesced: 5 }] }, projectId));
   assert.throws(() => liveRounds({ rounds: [{ ...sample, state: '<script>' }] }, projectId));
+});
+
+test('AO4 role operations are host metadata, not authority or invented caller validation', () => {
+  const operation = { id: 'TechnicalLeadCommunication', purpose: 'TechnicalLead', path: 'DirectRound',
+    referenceSha256: 'c'.repeat(64), knowledgeContextSha256: null };
+  const row = (sequence: number, stage: string) => event(sequence, { actor: 'TechnicalLead',
+    kind: 'ObservatoryInvocationObserved', referenceType: 'ObservatoryInvocation', referenceId: 'a'.repeat(32),
+    payload: { schemaVersion: 1, round: 1, attempt: 1, stage, leaseId: null, hostMessageCount: null, operation } });
+  const start = row(1, 'RoundStarted'), returned = row(2, 'TransportReturned');
+  assert.deepEqual(observedOperation(returned), operation);
+  assert.ok(operationalTrace(start));
+  assert.equal(operationalTrace({ ...returned, actor: 'QaEngineer' }), null);
+  assert.equal(operationalTrace(row(3, 'CandidateAccepted')), null);
+  const groups = invocationGroups([start, returned], new Map());
+  assert.equal(groups[0].role, 'TechnicalLead');
+  assert.equal(groups[0].operation, operation.id);
+  assert.equal(groups[0].outcome, 'Transport returned · caller validation not established');
+  assert.equal(findInvocations(groups, 'TechnicalLead').length, 1);
+  assert.match(implementationPointer('TransportReturned', true)!, /AgentInvoker/);
+  const mixed = { ...returned, actor: 'ProductOwner', payload: { ...(returned.payload as object),
+    operation: { ...operation, id: 'ProductOwnerKnowledgeSpecification', purpose: 'Specification' } } };
+  assert.equal(invocationGroups([start, mixed], new Map())[0].outcome, 'Conflicting invocation observations');
 });
