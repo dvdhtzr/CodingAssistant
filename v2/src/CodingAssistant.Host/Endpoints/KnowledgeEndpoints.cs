@@ -118,6 +118,26 @@ public static class KnowledgeEndpoints
             return Results.Ok(rows.Select(ActivityEndpoints.ActivityEventView.From));
         });
 
+        group.MapPost("/requirements/preview", async (string projectId, KnowledgeRequirementsRequest request,
+            KnowledgePlanningService service, CancellationToken cancellation) =>
+            Results.Ok(await service.PreviewRequirementsAsync(ProjectId.Parse(projectId), request, cancellation)));
+
+        group.MapPost("/requirements/draft", async (string projectId, KnowledgeRequirementsRequest request,
+            KnowledgePlanningService service, CancellationToken cancellation) =>
+            Results.Ok(DiscoveryEndpoints.InterviewView.From(await service.DraftAsync(ProjectId.Parse(projectId), request, cancellation))));
+
+        group.MapPost("/plan/preview", async (string projectId, KnowledgePlanRequest request,
+            KnowledgePlanningService service, CancellationToken cancellation) =>
+            Results.Ok(await service.PreviewPlanAsync(ProjectId.Parse(projectId), request, cancellation)));
+
+        group.MapPost("/plan/generate", async (string projectId, KnowledgePlanRequest request,
+            KnowledgePlanningService service, PlanningService planning, CancellationToken cancellation) =>
+        {
+            var id = ProjectId.Parse(projectId);
+            var plan = await service.PlanAsync(id, request, cancellation);
+            return Results.Ok(PlanningEndpoints.PlanView.From(await planning.ReadAsync(id, cancellation), plan));
+        });
+
         return api;
     }
 

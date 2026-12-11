@@ -33,6 +33,7 @@ public static class AgentServices
         services.TryAddSingleton<IChatClientFactory, OllamaChatClientFactory>();
         services.TryAddSingleton<IKnowledgeEmbedding, OllamaKnowledgeEmbedding>();
         services.AddSingleton<IKnowledgeArchitect, KnowledgeArchitect>();
+        services.AddSingleton<IRoleKnowledgePlanningAgent, RoleKnowledgePlanningAgent>();
         services.AddSingleton<AgentInvoker>();
         services.AddSingleton<IAgentInvoker>(provider => provider.GetRequiredService<AgentInvoker>());
         services.AddSingleton<IReceiptBoundAgentInvoker>(provider => provider.GetRequiredService<AgentInvoker>());

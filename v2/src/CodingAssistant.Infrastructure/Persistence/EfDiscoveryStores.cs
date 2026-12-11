@@ -1,7 +1,9 @@
 using CodingAssistant.Application.Discovery;
+using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Application.Skills;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
+using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Discovery;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Skills;
@@ -11,7 +13,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CodingAssistant.Infrastructure.Persistence;
 
 /// <summary>Owner of <c>interview_sessions</c>, <c>interview_messages</c> and <c>specifications</c>.</summary>
-internal sealed class EfInterviewStore(IDbContextFactory<AppDbContext> contexts) : IInterviewStore
+internal sealed class EfInterviewStore(IDbContextFactory<AppDbContext> contexts, TimeProvider clock) : IInterviewStore
 {
     public async Task<Interview> LoadAsync(ProjectId projectId, CancellationToken cancellation)
     {
@@ -20,11 +22,29 @@ internal sealed class EfInterviewStore(IDbContextFactory<AppDbContext> contexts)
         return await LoadAsync(context, projectId, cancellation);
     }
 
-    public async Task<T> UpdateAsync<T>(ProjectId projectId,
+    public Task<T> UpdateAsync<T>(ProjectId projectId,
+        Func<Interview, (T Result, IReadOnlyList<ActivityEvent> Activity)> change, CancellationToken cancellation) =>
+        UpdateCoreAsync(projectId, null, change, cancellation);
+
+    public Task<T> UpdateWithRoleKnowledgeAsync<T>(ProjectId projectId, RoleKnowledgeEvidence evidence,
+        Func<Interview, (T Result, IReadOnlyList<ActivityEvent> Activity)> change, CancellationToken cancellation) =>
+        UpdateCoreAsync(projectId, evidence, change, cancellation);
+
+    private async Task<T> UpdateCoreAsync<T>(ProjectId projectId, RoleKnowledgeEvidence? evidence,
         Func<Interview, (T Result, IReadOnlyList<ActivityEvent> Activity)> change, CancellationToken cancellation)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+        if (evidence is not null)
+        {
+            if (evidence.Context.ProjectId != projectId || evidence.Context.Scope.Role != AgentRole.ProductOwner)
+            {
+                throw new DomainException(ErrorCode.AgentCapabilityDenied);
+            }
+
+            await EfRoleKnowledgeEvidence.RequireAsync(context, evidence, clock.GetUtcNow(), cancellation);
+        }
+
         var interview = await LoadAsync(context, projectId, cancellation);
         var (result, activity) = change(interview);
         context.AddRange(interview.Added);

@@ -28,13 +28,18 @@ internal sealed class EfPlanningStore(IDbContextFactory<AppDbContext> contexts, 
 
     public Task<T> UpdateAsync<T>(ProjectId projectId, ErrorCode conflict,
         Func<PlanningState, (T Result, IReadOnlyList<ActivityEvent> Activity)> change, CancellationToken cancellation) =>
-        UpdateCoreAsync(projectId, conflict, null, change, cancellation);
+        UpdateCoreAsync(projectId, conflict, null, null, change, cancellation);
 
     public Task<T> UpdateWithKnowledgeAsync<T>(ProjectId projectId, KnowledgeProposalEvidence evidence,
         Func<PlanningState, (T Result, IReadOnlyList<ActivityEvent> Activity)> change, CancellationToken cancellation) =>
-        UpdateCoreAsync(projectId, ErrorCode.StaleDecision, evidence, change, cancellation);
+        UpdateCoreAsync(projectId, ErrorCode.StaleDecision, evidence, null, change, cancellation);
+
+    public Task<T> UpdateWithRoleKnowledgeAsync<T>(ProjectId projectId, RoleKnowledgeEvidence evidence,
+        Func<PlanningState, (T Result, IReadOnlyList<ActivityEvent> Activity)> change, CancellationToken cancellation) =>
+        UpdateCoreAsync(projectId, ErrorCode.StaleImplementationPlan, null, evidence, change, cancellation);
 
     private async Task<T> UpdateCoreAsync<T>(ProjectId projectId, ErrorCode conflict, KnowledgeProposalEvidence? evidence,
+        RoleKnowledgeEvidence? roleEvidence,
         Func<PlanningState, (T Result, IReadOnlyList<ActivityEvent> Activity)> change, CancellationToken cancellation)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellation);
@@ -42,6 +47,16 @@ internal sealed class EfPlanningStore(IDbContextFactory<AppDbContext> contexts, 
         if (evidence is not null)
         {
             await RequireKnowledgeAsync(context, projectId, evidence, cancellation);
+        }
+
+        if (roleEvidence is not null)
+        {
+            if (roleEvidence.Context.ProjectId != projectId || roleEvidence.Context.Scope.Role != AgentRole.TechnicalLead)
+            {
+                throw new DomainException(ErrorCode.AgentCapabilityDenied);
+            }
+
+            await EfRoleKnowledgeEvidence.RequireAsync(context, roleEvidence, clock.GetUtcNow(), cancellation);
         }
 
         var state = await LoadAsync(context, projectId, cancellation);
