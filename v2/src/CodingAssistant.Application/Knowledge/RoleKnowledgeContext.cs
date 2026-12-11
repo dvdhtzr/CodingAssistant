@@ -144,7 +144,7 @@ public sealed record RoleKnowledgeContext(ProjectId ProjectId, RoleKnowledgeScop
             ExpectedModelDigest = Scope.ModelDigest,
             ContextManifest = original.ContextManifest is { } manifest ? manifest with
             {
-                Categories = [.. manifest.Categories, "KnowledgeReference", "KnowledgeQuestion"],
+                Categories = [.. manifest.Categories, .. Search.Citations.Select(_ => "KnowledgeReference"), "KnowledgeQuestion"],
             } : null,
         };
     }

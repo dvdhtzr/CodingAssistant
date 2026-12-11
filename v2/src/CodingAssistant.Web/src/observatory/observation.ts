@@ -151,6 +151,58 @@ export function knowledgeSaveEvidence(observation: ActivityEvent, lease: Lease |
     responseSha256: lease.responseSha256, citationCount: p.count };
 }
 
+export interface RoleArtifactEvidence {
+  sequence: number; kind: string; artifactId: string; referenceType: string; responseSha256: string;
+  modelDigest: string; toActor: string | null;
+}
+
+// Existing transactionally published evidence only. An agent proposal remains a proposal;
+// an independent file assessment is static, and neither grants execution or review closure.
+export function roleArtifactEvidence(observation: ActivityEvent, lease: Lease | undefined,
+  events: readonly ActivityEvent[]): RoleArtifactEvidence | null {
+  const trace = operationalTrace(observation);
+  const operation = observedOperation(observation);
+  const hash = (s: unknown): s is string => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s);
+  if (!trace || trace.stage !== 'LeaseLinked' || !operation || !lease ||
+      lease.id !== trace.leaseId || lease.role !== observation.actor || lease.model !== observation.model ||
+      lease.sourceSha256 !== observation.sourceSha256 || lease.state !== 'ResponseAccepted' ||
+      !hash(lease.responseSha256) || !hash(lease.modelDigest)) return null;
+  const allowed = (e: ActivityEvent) => {
+    switch (operation.id) {
+      case 'TechnicalLeadCommunication':
+        return e.referenceType === 'AgentCommunication' && e.origin === 'AgentProposal' &&
+          ['ClarificationRequested', 'ClarificationProvided', 'Recommendation', 'BlockerRaised',
+            'ReviewRequested', 'RepairRequested', 'CompletionRequested'].includes(e.kind);
+      case 'TechnicalLeadDelegatedTriage':
+        return e.referenceType === 'RepairProposal' && e.origin === 'AgentProposal' && e.kind === 'RepairFindingClassified';
+      case 'LeadFileReview':
+        return e.referenceType === 'LeadReview' && e.origin === 'HostObservation' && e.kind === 'LeadFileReviewed';
+      case 'QaFileReview':
+        return e.referenceType === 'QaReview' && e.origin === 'HostObservation' && e.kind === 'QaFileReviewed';
+      case 'BehavioralContractReview':
+        return e.referenceType === 'BehavioralContractReview' && e.origin === 'HostObservation' && e.kind === 'BehavioralCriterionReviewed';
+      case 'IssueVerification':
+        return e.referenceType === 'IssueVerification' && e.origin === 'HostObservation' && e.kind === 'IssueStaticRecheckRecorded';
+      default: return false;
+    }
+  };
+  const matches = events.filter(e => allowed(e) && e.actor === observation.actor && e.model === observation.model &&
+    e.sourceSha256 === observation.sourceSha256 && e.sequence > observation.sequence &&
+    e.payload && typeof e.payload === 'object').filter(e => {
+      const p = e.payload as Record<string, unknown>;
+      if (operation.id === 'BehavioralContractReview' || operation.id === 'IssueVerification') {
+        const receipt = p.receipt as Record<string, unknown> | undefined;
+        return receipt?.leaseId === lease.id && receipt.responseSha256 === lease.responseSha256 && hash(p.receiptSha256);
+      }
+      return p.leaseId === lease.id && p.ModelDigest === lease.modelDigest && p.ResponseSha256 === lease.responseSha256;
+    });
+  if (matches.length !== 1) return null;
+  const row = matches[0];
+  if (!row.referenceType || !runId.test(row.referenceId ?? '')) return null;
+  return { sequence: row.sequence, kind: row.kind, artifactId: row.referenceId!, referenceType: row.referenceType,
+    responseSha256: lease.responseSha256, modelDigest: lease.modelDigest, toActor: row.toActor };
+}
+
 export interface WorkBinding { runId: string; workItemId: string; jobId: string }
 export function observedWorkBinding(event: ActivityEvent): WorkBinding | null {
   if (event.actor !== 'SoftwareEngineer' || !operationalTrace(event)) return null;
@@ -307,9 +359,15 @@ export function contextManifest(event: ActivityEvent): ContextManifest | null {
   const initial = ['Objective', 'ApprovedSpecification', 'ApprovedArchitecture', 'ApprovedPlan',
     'AssignedTask', 'IntegrationRequirement', 'PriorSource'];
   if (v.launchPreparation) initial.push('LaunchPreparation');
-  if (categories.length < initial.length || categories.length > initial.length + 4 ||
-      !initial.every((category, i) => categories[i] === category) ||
-      !categories.slice(initial.length).every(category => ['AtlasConsultation', 'ContractCorrection', 'TransportCorrection'].includes(category))) return null;
+  if (categories.length < initial.length || !initial.every((category, i) => categories[i] === category)) return null;
+  let next = initial.length;
+  if (categories[next] === 'KnowledgeReference') {
+    const begin = next;
+    while (categories[next] === 'KnowledgeReference') next++;
+    if (next - begin > 8 || categories[next++] !== 'KnowledgeQuestion') return null;
+  }
+  if (categories.length - next > 4 ||
+      !categories.slice(next).every(category => ['AtlasConsultation', 'ContractCorrection', 'TransportCorrection'].includes(category))) return null;
   let remaining: number = totalBudget;
   const sourceFiles: ContextManifest['sourceFiles'] = [];
   for (const f of v.sourceFiles) {

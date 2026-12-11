@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { protectedList, protectedDetail } from '../src/observatory/protectedCaptures.ts';
 import { historyPage, historyDetail } from '../src/observatory/history.ts';
 import { invocationGroups, findInvocations, implementationPointer } from '../src/observatory/debugger.ts';
-import { appendPage, emptyFeed, eventRun, observedWorkBinding, observedOperation, operationalTrace, knowledgeSaveEvidence, providerMetadata, contextManifest, decisionReceipt, leaseRun, roleState, sourceWriteReceipt, visibleEvents, type ActivityEvent, type Lease } from '../src/observatory/observation.ts';
+import { appendPage, emptyFeed, eventRun, observedWorkBinding, observedOperation, operationalTrace, knowledgeSaveEvidence, roleArtifactEvidence, providerMetadata, contextManifest, decisionReceipt, leaseRun, roleState, sourceWriteReceipt, visibleEvents, type ActivityEvent, type Lease } from '../src/observatory/observation.ts';
 
 const event = (sequence: number, fields: Partial<ActivityEvent> = {}): ActivityEvent => ({
   sequence, kind: 'OllamaRequestStarted', category: 'Engineering', label: 'Local Ollama request started',
@@ -303,4 +303,23 @@ test('AO4 knowledge save readback joins an exact retained lease and committed co
   assert.equal(knowledgeSaveEvidence(observed, { ...accepted, responseSha256: context }, [saved]), null);
   assert.equal(knowledgeSaveEvidence(observed, accepted, [{ ...saved, sourceSha256: digest }]), null);
   assert.equal(knowledgeSaveEvidence(observed, accepted, [{ ...saved, origin: 'AgentProposal' }]), null);
+});
+
+test('AO4 role artifact readback requires exact accepted response and recorded handoff identity', () => {
+  const digest = 'a'.repeat(64), response = 'b'.repeat(64), leaseId = 'c'.repeat(32);
+  const observed = event(1, { actor: 'TechnicalLead', kind: 'ObservatoryInvocationObserved',
+    referenceType: 'ObservatoryInvocation', referenceId: 'd'.repeat(32), sourceSha256: digest,
+    payload: { schemaVersion: 1, stage: 'LeaseLinked', round: 1, attempt: 1, leaseId, hostMessageCount: null,
+      operation: { id: 'TechnicalLeadCommunication', path: 'DirectRound', purpose: 'TechnicalLead',
+        referenceSha256: digest, knowledgeContextSha256: null } } });
+  const accepted = { ...lease, id: leaseId, role: 'TechnicalLead', state: 'ResponseAccepted', sourceSha256: digest,
+    modelDigest: digest, responseSha256: response };
+  const saved = event(2, { actor: 'TechnicalLead', toActor: 'LeadSoftwareEngineer', kind: 'ReviewRequested',
+    origin: 'AgentProposal', referenceType: 'AgentCommunication', referenceId: 'e'.repeat(32), sourceSha256: digest,
+    payload: { leaseId, ModelDigest: digest, ResponseSha256: response } });
+  assert.equal(roleArtifactEvidence(observed, accepted, [saved])?.toActor, 'LeadSoftwareEngineer');
+  assert.equal(roleArtifactEvidence(observed, accepted, [saved, { ...saved, sequence: 3 }]), null);
+  assert.equal(roleArtifactEvidence(observed, accepted, [{ ...saved, origin: 'HostObservation' }]), null);
+  assert.equal(roleArtifactEvidence(observed, { ...accepted, responseSha256: digest }, [saved]), null);
+  assert.equal(roleArtifactEvidence(observed, accepted, [{ ...saved, sequence: 0 }]), null);
 });

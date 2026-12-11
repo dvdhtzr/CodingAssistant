@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ApiError, getJson, projectPath } from '../shared/api';
-import { eventRun, leaseRun, observedOperation, observedWorkBinding, workReference, operationalTrace, knowledgeSaveEvidence, providerMetadata, contextManifest, decisionReceipt, roleState, roles, sourceWriteReceipt, visibleEvents, type SourceWriteReceipt, type ActivityEvent, type Filters, type Project } from './observation';
+import { eventRun, leaseRun, observedOperation, observedWorkBinding, workReference, operationalTrace, knowledgeSaveEvidence, roleArtifactEvidence, providerMetadata, contextManifest, decisionReceipt, roleState, roles, sourceWriteReceipt, visibleEvents, type SourceWriteReceipt, type ActivityEvent, type Filters, type Project } from './observation';
 import { useObservations, type ObservationSnapshot } from './useObservations';
 import { RecordingPanel } from './RecordingPanel';
 import { findInvocations, implementationPointer, invocationGroups } from './debugger';
@@ -321,6 +321,8 @@ function EventDetail({ event, snapshot, projectId }: { event: ActivityEvent; sna
   const roundLinks = roundRows.map(operationalTrace);
   const linkedLeaseId = roundLinks.length === 1 ? roundLinks[0]?.leaseId : null;
   const savedKnowledge = linkedLeaseId ? knowledgeSaveEvidence(roundRows[0], snapshot.links.get(linkedLeaseId), snapshot.feed.events) : null;
+  const savedArtifact = linkedLeaseId ? roleArtifactEvidence(roundRows[0], snapshot.links.get(linkedLeaseId), snapshot.feed.events) : null;
+  const currentModel = snapshot.models.find(m => m.role === event.actor);
   const receiptLease = event.actor !== 'SoftwareEngineer' ? null : /^[a-f0-9]{32}$/.test(leaseId ?? '') ? leaseId
     : roundLinks.length === 1 ? roundLinks[0]?.leaseId : null;
   const fields = [
@@ -332,7 +334,8 @@ function EventDetail({ event, snapshot, projectId }: { event: ActivityEvent; sna
     ...(trace ? [['Assigned work item', consistent?.workItemId ?? null],
       ['Durable job ID', consistent?.jobId ?? null],
       ['Observed work reference', group?.workReference]] : []),
-    ['Model', event.model], ['Source SHA-256', event.sourceSha256],
+    ['Observed model', event.model], ['Current configured role model', currentModel?.model],
+    ['Current model configuration source', currentModel?.source], ['Source SHA-256', event.sourceSha256],
     ...(operation ? [['Observed operation', operation.id], ['Observation path', operation.path],
       ['Purpose', operation.purpose], ['Work reference SHA-256', operation.referenceSha256],
       ['Knowledge context SHA-256', operation.knowledgeContextSha256]] : []),
@@ -396,6 +399,16 @@ function EventDetail({ event, snapshot, projectId }: { event: ActivityEvent; sna
         ['eval_duration (ns)', provider.completion?.evalDuration],
       ].map(([name, value]) => <div key={String(name)}><dt>{name}</dt><dd>{value == null ? 'Unavailable' : String(value)}</dd></div>)}</dl>
       <p className="notice">Provider-reported metadata; unknown stop reasons are classified as other. Transport outcome is not contract validation.</p>
+    </section>}
+    {savedArtifact && <section aria-label="Persisted role artifact evidence">
+      <h3>Historical role artifact evidence</h3>
+      <p className="notice">Exact persisted activity linked by accepted lease and response hash. A recorded proposal is not authority; static review is not execution or verification.</p>
+      <dl>{[
+        ['Evidence sequence', String(savedArtifact.sequence)], ['Recorded event', savedArtifact.kind],
+        ['Artifact type', savedArtifact.referenceType], ['Artifact ID', savedArtifact.artifactId],
+        ['Recorded recipient', savedArtifact.toActor], ['Model digest', savedArtifact.modelDigest],
+        ['Response SHA-256', savedArtifact.responseSha256],
+      ].map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value ?? 'Not applicable'}</dd></div>)}</dl>
     </section>}
     {savedKnowledge && <section aria-label="Committed knowledge provenance">
       <h3>Historical knowledge-backed artifact save</h3>

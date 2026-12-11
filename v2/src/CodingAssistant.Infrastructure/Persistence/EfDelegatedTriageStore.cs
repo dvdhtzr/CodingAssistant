@@ -107,7 +107,13 @@ internal sealed class EfDelegatedTriageStore(IDbContextFactory<AppDbContext> con
             db.ActivityEvents.Add(ActivityEvent.Create(binding.Binding.Source.ProjectId, "RepairFindingClassified", now,
                 new ActivityDetails(ActivityActor.TechnicalLead, ReferenceType: "RepairProposal",
                     ReferenceId: captured.Proposal.Id, ReferenceSequence: captured.Proposal.Revision,
-                    SourceSha256: binding.Binding.Source.SourceSha256, Model: binding.Model, Origin: ActivityOrigin.AgentProposal)));
+                    SourceSha256: binding.Binding.Source.SourceSha256, Model: binding.Model, Origin: ActivityOrigin.AgentProposal,
+                     PayloadJson: JsonSerializer.Serialize(new
+                     {
+                         leaseId = reply.LeaseId,
+                         reply.ModelDigest,
+                         reply.ResponseSha256,
+                     }))));
             await db.SaveChangesAsync(cancellation);
             return true;
         }, cancellation);
