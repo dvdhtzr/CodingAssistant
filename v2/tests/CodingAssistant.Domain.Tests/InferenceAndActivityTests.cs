@@ -90,7 +90,7 @@ public sealed class ActivityCatalogTests
     [Fact]
     public void Catalog_carries_the_v1_kinds_and_the_job_kinds()
     {
-        Assert.Equal(107, ActivityCatalog.All.Count);
+        Assert.Equal(115, ActivityCatalog.All.Count);
         Assert.Equal(ActivityCategory.Team, ActivityCatalog.CategoryOf("KnowledgeArchitectureContextUsed"));
         Assert.Equal(ActivityCategory.Team, ActivityCatalog.CategoryOf("KnowledgeArchitectureCitation"));
         Assert.Equal(ActivityCategory.Engineering, ActivityCatalog.CategoryOf("BoundedGenerationAdmitted"));
@@ -116,6 +116,22 @@ public sealed class ActivityCatalogTests
     {
         Assert.True(ActivityCatalog.IsKnown(kind));
         Assert.Equal(ActivityCategory.Engineering, ActivityCatalog.CategoryOf(kind));
+        Assert.Equal(label, ActivityCatalog.LabelOf(kind));
+    }
+
+    [Theory]
+    [InlineData("McpFixtureGrantApproved", ActivityCategory.System, "Owner approved isolated MCP fixture grant")]
+    [InlineData("McpFixtureGrantRevoked", ActivityCategory.System, "Owner revoked isolated MCP fixture grant")]
+    [InlineData("McpFixtureInvocationAdmitted", ActivityCategory.Engineering, "Owner admitted exact MCP fixture invocation")]
+    [InlineData("McpFixtureDispatchAdmitted", ActivityCategory.Engineering, "Single-use read-only MCP fixture dispatch admitted")]
+    [InlineData("McpFixtureResultRecorded", ActivityCategory.Engineering, "MCP fixture result metadata recorded")]
+    [InlineData("McpFixtureInvocationCompleted", ActivityCategory.Engineering, "MCP fixture continuation recorded; no source or execution authority")]
+    [InlineData("McpFixtureInvocationStopped", ActivityCategory.Diagnostics, "MCP fixture invocation stopped without replay")]
+    [InlineData("McpFixtureInvocationInterrupted", ActivityCategory.Diagnostics, "MCP fixture invocation interrupted; no replay")]
+    public void Mcp_fixture_kinds_have_exact_host_owned_categories_and_labels(string kind, ActivityCategory category, string label)
+    {
+        Assert.True(ActivityCatalog.IsKnown(kind));
+        Assert.Equal(category, ActivityCatalog.CategoryOf(kind));
         Assert.Equal(label, ActivityCatalog.LabelOf(kind));
     }
 

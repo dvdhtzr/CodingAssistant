@@ -158,3 +158,7 @@ Source implementation and acceptance runner committed through 0e1985ffef5fa745da
 ### AK2 owner-local acceptance attempt — format failure
 
 Owner reported `AK2_ACCEPTANCE_FAIL` for dda62ce6c522757d4692e4576bdc60737830348b, stage format exit 2, evidence directory `dda62ce6c522-cf20f3a3f4b14de3ae651223848b4dd4`. Exact sole reported diagnostic xUnit2031 in McpFixtureEndpointTests.cs:277. Replaced filtered Assert.Single with its predicate overload; same exact-one-message assertion, no weakened criterion or authority change. Re-run the entire consolidated acceptance against the corrected remote head. Build, EF, backend/browser and actual local-model qualification still unverified. Preserve prior failure evidence and keep production execution disabled.
+
+### AK2 owner-local acceptance attempt — activity catalog regression
+
+Owner reported `AK2_ACCEPTANCE_FAIL` for 9f82bfe2115f6f452ee1315c596ba89b750a56f6, evidence directory `9f82bfe2115f-57f560f4de8d4b899ec180658bf118ae`. Format/build cleared; backend exit 2 after 234.19 seconds. Reported `ActivityCatalogTests.Catalog_carries_the_v1_kinds_and_the_job_kinds`: expected 107, actual 115. AK2 intentionally adds eight host-owned MCP audit kinds. Update exact count to 115 and explicitly assert each added kind's category and label; all existing assertions retained. No production changes or acceptance relaxation. Entire consolidated gate remains required; no claim of further local test success.
