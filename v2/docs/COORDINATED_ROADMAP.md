@@ -1,5 +1,7 @@
 # Coordinated V2 / Agent Observatory roadmap
 
+**AK3 continuation — draft [PR #332](https://github.com/dvdhtzr/CodingAssistant/pull/332), baseline `30d900b43bca92aec9397b8c2fcb49d0f872848c`:** Owner reaffirmed methodical execution of the approved roadmap. AK3.1 source implemented but not qualified. AK3.2 active, ordered receipt preservation → owner/job admission → canonical worker/save integration; then AK3.3 unified workflow and AK3.4 single consolidated acceptance. See the AK implementation plan for exact package contracts and evidence. No intermediate owner validation, new milestone, production execution, or acceptance waiver. AK1 and AK2 closed; AO4 waits for AK3.
+
 **Current checkpoint — 2026-12-10:** AK1 closed at PR #330 merge `ba085e1b3bf146232ea987069bbdd0aa86247965`. Owner reported `AK2_ACCEPTANCE_PASS` at exact qualified head `e6565aff2b7ea7a00ba7bb3d05660755e70efdfd` (nominated local model qwen3.5:9b), then explicitly authorized merge and formal closure; PR #331 merged at `a5d20655843c4255ddc4d55d3afde1662986b301`. Raw final report/digests/counts not supplied; owner-reported evidence, no invented independent verification. AK2 development acceptance closed for the bounded trusted local fixture and structured selection/continuation only, not arbitrary MCP or G2 expansion. AK3 active on `feature/ak3-integrated-agent-intelligence`; AO4 awaits AK3. Preserve original AET 20 scenarios, G1/G2, #76/#111, D12.4 E3/F and promotion/cutover obligations. Local Ollama exclusively; production execution disabled.
 
 
@@ -14,9 +16,9 @@ Owner-approved sequence, 2026-12-06. Verified integration baseline: `549c5178451
 | 1 | Reconcile integration baseline | Complete for sequence and integration; V8 route audit carried into V8 |
 | 2 | AO3 Final Acceptance | Accepted and merged #310 at e6eaebbd; explicit owner-approved controlled replay alternative |
 | 3 | V8 | Development integration accepted for sequencing; #329; owner-reported V8_FINAL_INTEGRATION_PASS; runtime/product acceptance open |
-| 3a | AK1 — Agent Knowledge (RAG) | Accepted; owner-reported AK1_ACCEPTANCE_PASS; PR #330 merged |
-| 3b | AK2 — Agent Capabilities (MCP) | Implemented; owner-local AK2_ACCEPTANCE_PASS pending |
-| 3c | AK3 — Six-role Knowledge and Tool Integration | Pending AK2; AK3_ACCEPTANCE_PASS |
+| 3a | AK1 — Agent Knowledge (RAG) | Accepted and closed; PR #330 |
+| 3b | AK2 — Agent Capabilities (MCP) | Accepted and closed; PR #331 |
+| 3c | AK3 — Six-role Knowledge and Tool Integration | Active; AK3_ACCEPTANCE_PASS pending |
 | 4 | AO4 | Genuine six-role coverage after stable V8 contracts and AK3 acceptance |
 | 5 | AET scenario acceptance | All 20 original scenarios accounted for with evidence boundaries |
 | 6 | AO5 | Workflow Explorer per Observatory plan |
