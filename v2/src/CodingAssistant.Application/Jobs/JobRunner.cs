@@ -145,7 +145,11 @@ public sealed partial class JobRunner(
             // including staged work whose intermediate source existed only in memory.
             if (job.Kind == "engineering.repair" || job.Kind == "engineering.run" &&
                 JsonSerializer.Deserialize<CodingAssistant.Application.Engineering.EngineeringRunJob>(job.PayloadJson,
-                    new JsonSerializerOptions(JsonSerializerDefaults.Web))?.BoundedAdmissionSha256 is not null)
+                    new JsonSerializerOptions(JsonSerializerDefaults.Web)) is { } engineering &&
+                (engineering.BoundedAdmissionSha256 is not null || engineering.KnowledgeGrant is not null) ||
+                job.Kind is "review.lead" or "review.qa" &&
+                JsonSerializer.Deserialize<CodingAssistant.Domain.Review.LeadReviewBinding>(job.PayloadJson,
+                    new JsonSerializerOptions(JsonSerializerDefaults.Web))?.KnowledgeGrant is not null)
             {
                 throw new DomainException(ErrorCode.InvalidState);
             }

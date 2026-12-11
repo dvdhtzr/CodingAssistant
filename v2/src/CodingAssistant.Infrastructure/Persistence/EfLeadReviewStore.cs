@@ -14,7 +14,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CodingAssistant.Infrastructure.Persistence;
 
 /// <summary>Owner of Lead review records. Model calls are never made inside a database transaction.</summary>
-internal sealed class EfLeadReviewStore(IDbContextFactory<AppDbContext> contexts) : ILeadReviewStore
+internal sealed partial class EfLeadReviewStore(IDbContextFactory<AppDbContext> contexts) : ILeadReviewStore
 {
     public Task<LeadReviewRun> AdmitAsync(ProjectId projectId, StartLeadReviewRequest request, string model,
         string modelDigest, DateTimeOffset now, CancellationToken cancellation, AgentRole role = AgentRole.LeadSoftwareEngineer) =>
@@ -232,8 +232,13 @@ internal sealed class EfLeadReviewStore(IDbContextFactory<AppDbContext> contexts
             await EfLineageChildReviewStore.RequireAsync(context, lineage, cancellation);
         }
 
+        if (persisted.KnowledgeGrant is { } grant)
+        {
+            await EfKnowledgeJobAdmission.RequireAsync(context, job, review.RunId, grant, DateTimeOffset.UtcNow, cancellation);
+        }
+
         if (!review.Matches(Binding(source, review.Model, review.ModelDigest) with
-        { DelegatedOrigin = persisted.DelegatedOrigin, LineageOrigin = persisted.LineageOrigin }, role))
+        { DelegatedOrigin = persisted.DelegatedOrigin, LineageOrigin = persisted.LineageOrigin, KnowledgeGrant = persisted.KnowledgeGrant }, role))
         {
             throw new DomainException(ErrorCode.SourceChanged);
         }
@@ -306,7 +311,7 @@ internal sealed class EfLeadReviewStore(IDbContextFactory<AppDbContext> contexts
             }
 
             var current = review.Matches(Binding(source, review.Model, review.ModelDigest) with
-            { DelegatedOrigin = persisted.DelegatedOrigin, LineageOrigin = persisted.LineageOrigin }, role) &&
+            { DelegatedOrigin = persisted.DelegatedOrigin, LineageOrigin = persisted.LineageOrigin, KnowledgeGrant = persisted.KnowledgeGrant }, role) &&
                 job.Kind == SourceReviewRoles.JobKind(role) && job.BindingSha256 == review.BindingSha256;
             if (current && review.State == LeadReviewState.Reviewed)
             {

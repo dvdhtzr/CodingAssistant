@@ -14,7 +14,7 @@ namespace CodingAssistant.Infrastructure.Persistence;
 /// comes from the Planning module's own query on the same transaction, so every source save is checked against
 /// the approvals in force when it commits.
 /// </summary>
-internal sealed class EfEngineeringStore(IDbContextFactory<AppDbContext> contexts,
+internal sealed partial class EfEngineeringStore(IDbContextFactory<AppDbContext> contexts,
     IContractAwareAdmissionGate? contractAwareGate = null) : IEngineeringStore, IQualifiedEngineerCommit
 {
     public async Task<EngineeringRunState> LoadAsync(ProjectId projectId, string runId, CancellationToken cancellation)

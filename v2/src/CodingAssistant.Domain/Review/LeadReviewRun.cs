@@ -5,6 +5,7 @@ using CodingAssistant.Domain.Collaboration;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Jobs;
+using CodingAssistant.Domain.Knowledge;
 using CodingAssistant.Domain.Primitives;
 
 namespace CodingAssistant.Domain.Review;
@@ -21,7 +22,8 @@ public enum LeadReviewState
 public sealed record LeadReviewBinding(string RunId, string PlanSha256, string SpecificationSha256,
     string ArchitectureSha256, string SourceSha256, string LineageSha256, string Model, string ModelDigest,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DelegatedReviewOrigin? DelegatedOrigin = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] LineageChildReviewOrigin? LineageOrigin = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] LineageChildReviewOrigin? LineageOrigin = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] KnowledgeJobGrant? KnowledgeGrant = null)
 {
     // Preserve the already-persisted Lead binding hash. QA is a distinct role-bound namespace.
     public string Digest(AgentRole role = AgentRole.LeadSoftwareEngineer) => role switch
