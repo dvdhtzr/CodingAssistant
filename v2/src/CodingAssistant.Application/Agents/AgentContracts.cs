@@ -146,6 +146,10 @@ public sealed record AgentTraceContext(string InvocationId, int Round, int Attem
 
     public IReadOnlyList<string>? RoleContext { get; init; }
 
+    // AO4 metadata-only adjacent-stage batching; never provider input or capture authority.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool BatchAdjacentObservations { get; init; }
+
     // A with-expression for a subsequent round shares the original invocation's health.
     public AgentObservationHealth ObservationHealth { get; } = new();
 }

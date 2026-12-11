@@ -28,10 +28,20 @@ public sealed partial class InferenceGate(
     TimeProvider clock,
     ILogger<InferenceGate> logger)
 {
-    public async Task<InferenceSession> BeginAsync(InferenceRequest request, CancellationToken cancellation)
+    public async Task<InferenceSession> BeginAsync(InferenceRequest request, CancellationToken cancellation,
+        Func<Task>? beforeQueued = null)
     {
         ModelName.Require(request.Model);
-        var slot = await scheduler.AcquireAsync(cancellation, onQueued: () => RecordQueuedAsync(request));
+        var slot = await scheduler.AcquireAsync(cancellation, onQueued: async () =>
+        {
+            if (beforeQueued is not null)
+            {
+                // Optional observation must be flushed before an actual scheduler wait.
+                await beforeQueued();
+            }
+
+            await RecordQueuedAsync(request);
+        });
         try
         {
             var lease = InferenceLease.Start(request.ProjectId, request.Role, request.ReferenceId, request.SourceSha256,

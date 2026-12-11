@@ -27,6 +27,13 @@ public interface IObservatoryObservationPairWriter
     Task AppendPairAsync(ActivityEvent first, ActivityEvent second, CancellationToken cancellation);
 }
 
+/// <summary>Optional atomic batch of two or three adjacent, metadata-only observations
+/// from the same invocation. No authoritative activity may be included.</summary>
+public interface IObservatoryObservationBatchWriter
+{
+    Task AppendBatchAsync(IReadOnlyList<ActivityEvent> observations, CancellationToken cancellation);
+}
+
 /// <summary>
 /// Tells live clients that a project has new events. A hint only: clients then read
 /// <see cref="IActivityReader"/>, which is the source of truth.

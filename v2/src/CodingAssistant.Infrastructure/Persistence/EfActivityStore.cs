@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CodingAssistant.Infrastructure.Persistence;
 
 /// <summary>Owner of the <c>activity_events</c> table.</summary>
-internal sealed class EfActivityStore(IDbContextFactory<AppDbContext> contexts) : IActivityReader, IActivityWriter, IObservatoryHistoryReader, IObservatoryObservationPairWriter
+internal sealed class EfActivityStore(IDbContextFactory<AppDbContext> contexts) : IActivityReader, IActivityWriter, IObservatoryHistoryReader, IObservatoryObservationPairWriter, IObservatoryObservationBatchWriter
 {
     public const int MaxPage = 500;
 
@@ -29,6 +29,29 @@ internal sealed class EfActivityStore(IDbContextFactory<AppDbContext> contexts) 
 
         await using var context = await contexts.CreateDbContextAsync(cancellation);
         context.ActivityEvents.AddRange(first, second);
+        await context.SaveChangesAsync(cancellation);
+    }
+
+    public async Task AppendBatchAsync(IReadOnlyList<ActivityEvent> observations, CancellationToken cancellation)
+    {
+        if (observations.Count is < 2 or > 3)
+        {
+            throw new ArgumentException("Expected two or three adjacent observations.");
+        }
+
+        var first = observations[0];
+        if (first.ReferenceId is null || observations.Distinct().Count() != observations.Count ||
+            observations.Any(row => row.Kind != "ObservatoryInvocationObserved" ||
+                row.ReferenceType != "ObservatoryInvocation" || row.Origin != ActivityOrigin.HostObservation ||
+                row.ProjectId != first.ProjectId || row.ReferenceId != first.ReferenceId ||
+                row.Actor != first.Actor || row.Model != first.Model || row.SourceSha256 != first.SourceSha256 ||
+                row.Sequence != 0))
+        {
+            throw new ArgumentException("Expected new observations of one exact invocation.");
+        }
+
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        context.ActivityEvents.AddRange(observations);
         await context.SaveChangesAsync(cancellation);
     }
 
