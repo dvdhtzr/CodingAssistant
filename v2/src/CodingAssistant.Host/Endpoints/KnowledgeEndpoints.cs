@@ -13,7 +13,7 @@ namespace CodingAssistant.Host.Endpoints;
 public static class KnowledgeEndpoints
 {
     public sealed record SourceRequest(string SourceId, int ExpectedVersion, string? PreviousApprovalSha256,
-        string Title, string Text, string Model, string? ModelDigest, string? Confirmation);
+        string Title, string Text, string Model, string? ModelDigest, string? Confirmation, KnowledgeProvenance? Provenance = null);
     public sealed record SourcePreview(KnowledgeSourcePreview Preview, string ModelDigest);
     public sealed record IndexRequest(string SourceId, int Version, string ApprovalSha256, string RequestId,
         string? Confirmation);
@@ -123,7 +123,7 @@ public static class KnowledgeEndpoints
 
     private static KnowledgeSourceDraft Draft(ProjectId projectId, SourceRequest request, string digest) =>
         new(projectId, request.SourceId, request.ExpectedVersion, request.PreviousApprovalSha256,
-            request.Title, request.Text, request.Model, digest);
+            request.Title, request.Text, request.Model, digest, request.Provenance);
 
     private static async Task<string> RequireInstalledAsync(IModelCatalog models, string model, CancellationToken cancellation)
     {

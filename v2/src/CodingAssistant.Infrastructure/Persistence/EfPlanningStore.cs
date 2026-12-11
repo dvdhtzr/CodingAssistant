@@ -17,7 +17,7 @@ namespace CodingAssistant.Infrastructure.Persistence;
 /// comes from the Discovery module's own query (<see cref="EfInterviewStore.LoadAsync(AppDbContext, ProjectId, CancellationToken)"/>)
 /// on the same context and transaction, so checks and writes see one consistent state.
 /// </summary>
-internal sealed class EfPlanningStore(IDbContextFactory<AppDbContext> contexts) : IPlanningStore
+internal sealed class EfPlanningStore(IDbContextFactory<AppDbContext> contexts, TimeProvider clock) : IPlanningStore
 {
     public async Task<PlanningState> LoadAsync(ProjectId projectId, CancellationToken cancellation)
     {
@@ -65,10 +65,10 @@ internal sealed class EfPlanningStore(IDbContextFactory<AppDbContext> contexts) 
         return result;
     }
 
-    private static async Task RequireKnowledgeAsync(AppDbContext context, ProjectId projectId,
+    private async Task RequireKnowledgeAsync(AppDbContext context, ProjectId projectId,
         KnowledgeProposalEvidence evidence, CancellationToken cancellation)
     {
-        var sources = await EfKnowledgeRetrievalStore.ReadSelectedAsync(context, projectId, evidence.Selection, cancellation);
+        var sources = await EfKnowledgeRetrievalStore.ReadSelectedAsync(context, projectId, evidence.Selection, cancellation, clock.GetUtcNow());
         if (evidence.Search.Citations.Count is < 1 or > KnowledgeRanking.MaximumResults ||
             sources.Any(s => s.Model != evidence.Search.Model || s.ModelDigest != evidence.Search.ModelDigest))
         {

@@ -27,6 +27,12 @@ internal sealed class EfKnowledgeSourceStore(IDbContextFactory<AppDbContext> con
             throw new DomainException(ErrorCode.NotFound);
         }
 
+        if (draft.Provenance is { } provenance)
+        {
+            KnowledgeCuration.RequireFresh(provenance, clock.GetUtcNow());
+            await RequireEvidenceAsync(context, draft.ProjectId, provenance, cancellation);
+        }
+
         var current = await LatestAsync(context, draft.ProjectId, draft.SourceId, cancellation);
         if (current is not null && current.ApprovalSha256 == source.ApprovalSha256)
         {
@@ -79,7 +85,7 @@ internal sealed class EfKnowledgeSourceStore(IDbContextFactory<AppDbContext> con
             .Where(s => s.ProjectId == projectId && s.SupersededUtc == null)
             .OrderBy(s => s.SourceId)
             .Select(s => new KnowledgeSourceSummary(s.SourceId, s.Version, s.Title, s.SourceSha256,
-                s.ApprovalSha256, s.Model, s.ModelDigest, s.ApprovedUtc, s.RevokedUtc == null, s.IndexState.ToString(), s.IndexSha256))
+                s.ApprovalSha256, s.Model, s.ModelDigest, s.ApprovedUtc, s.RevokedUtc == null, s.IndexState.ToString(), s.IndexSha256, s.ProvenanceJson))
             .ToListAsync(cancellation);
     }
 
@@ -125,7 +131,16 @@ internal sealed class EfKnowledgeSourceStore(IDbContextFactory<AppDbContext> con
 
     private static KnowledgeSourceSummary Summary(KnowledgeSourceVersion s) =>
         new(s.SourceId, s.Version, s.Title, s.SourceSha256, s.ApprovalSha256, s.Model, s.ModelDigest,
-            s.ApprovedUtc, s.IsAuthorized, s.IndexState.ToString(), s.IndexSha256);
+            s.ApprovedUtc, s.IsAuthorized, s.IndexState.ToString(), s.IndexSha256, s.ProvenanceJson);
+
+    internal static async Task RequireEvidenceAsync(AppDbContext context, ProjectId projectId,
+        KnowledgeProvenance provenance, CancellationToken cancellation)
+    {
+        var sequences = provenance.Evidence.Select(e => e.Sequence).ToArray();
+        var rows = await context.ActivityEvents.AsNoTracking().Where(e =>
+            e.ProjectId == projectId && sequences.Contains(e.Sequence)).ToListAsync(cancellation);
+        KnowledgeCuration.RequireEvidence(projectId, provenance, rows);
+    }
 
     internal static async Task SaveAsync(AppDbContext context, CancellationToken cancellation)
     {
@@ -170,6 +185,7 @@ internal sealed class KnowledgeSourceConfiguration : IEntityTypeConfiguration<Kn
         entity.Property(s => s.IndexFinishedUtc).HasColumnName("index_finished_utc");
         entity.Property(s => s.IndexJson).HasColumnName("index_json");
         entity.Property(s => s.IndexSha256).HasMaxLength(Sha256Hex.Length).HasColumnName("index_sha256");
+        entity.Property(s => s.ProvenanceJson).HasMaxLength(KnowledgeCuration.MaximumMetadataBytes).HasColumnName("provenance_json");
         entity.Ignore(s => s.IsAuthorized);
         entity.HasIndex(s => new { s.ProjectId, s.SourceId }).IsUnique().HasFilter("superseded_utc IS NULL");
         entity.HasOne<Project>().WithMany().HasForeignKey(s => s.ProjectId).OnDelete(DeleteBehavior.Cascade);

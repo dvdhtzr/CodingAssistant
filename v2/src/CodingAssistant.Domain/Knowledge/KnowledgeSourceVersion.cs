@@ -5,7 +5,7 @@ using CodingAssistant.Domain.Primitives;
 namespace CodingAssistant.Domain.Knowledge;
 
 public sealed record KnowledgeSourceDraft(ProjectId ProjectId, string SourceId, int ExpectedVersion,
-    string? PreviousApprovalSha256, string Title, string Text, string Model, string ModelDigest);
+    string? PreviousApprovalSha256, string Title, string Text, string Model, string ModelDigest, KnowledgeProvenance? Provenance = null);
 
 public sealed record KnowledgeSourcePreview(string SourceSha256, string ApprovalSha256, string Confirmation,
     int Version, int ChunkCount);
@@ -49,7 +49,7 @@ public static class KnowledgeSourceApproval
         var chunks = KnowledgeChunker.Split(draft.ProjectId, draft.SourceId, draft.Text);
         var sourceSha256 = chunks[0].SourceSha256;
         var version = draft.ExpectedVersion + 1;
-        var approval = CanonicalJson.Hash(new
+        var legacyApproval = CanonicalJson.Hash(new
         {
             protocol = "codingassistant-knowledge-source-v1",
             projectId = draft.ProjectId.Value,
@@ -61,6 +61,13 @@ public static class KnowledgeSourceApproval
             draft.Model,
             draft.ModelDigest,
             purpose = "SolutionArchitect.Architecture",
+        }).Value;
+        // Legacy approvals keep their original exact hash and Solution Architect-only scope.
+        var approval = draft.Provenance is null ? legacyApproval : CanonicalJson.Hash(new
+        {
+            protocol = "codingassistant-knowledge-curation-v2",
+            legacyApproval,
+            provenanceSha256 = Sha256Hex.Of(KnowledgeCuration.Serialize(draft.Provenance)).Value,
         }).Value;
         return new(sourceSha256, approval, "APPROVE KNOWLEDGE " + approval, version, chunks.Count);
     }
@@ -132,6 +139,7 @@ public sealed class KnowledgeSourceVersion
     public DateTimeOffset? IndexFinishedUtc { get; private set; }
     public string? IndexJson { get; private set; }
     public string? IndexSha256 { get; private set; }
+    public string? ProvenanceJson { get; private set; }
     public bool IsAuthorized => SupersededUtc is null && RevokedUtc is null;
 
     public static KnowledgeSourceVersion Approve(KnowledgeSourceDraft draft, string? confirmation,
@@ -151,6 +159,7 @@ public sealed class KnowledgeSourceVersion
             Model = draft.Model,
             ModelDigest = draft.ModelDigest,
             ApprovedUtc = now,
+            ProvenanceJson = draft.Provenance is null ? null : KnowledgeCuration.Serialize(draft.Provenance),
         };
     }
 
@@ -162,7 +171,7 @@ public sealed class KnowledgeSourceVersion
         }
 
         var draft = new KnowledgeSourceDraft(ProjectId, SourceId, Version - 1, PreviousApprovalSha256,
-            Title, Text, Model, ModelDigest);
+            Title, Text, Model, ModelDigest, ProvenanceJson is null ? null : KnowledgeCuration.Read(ProvenanceJson));
         var preview = KnowledgeSourceApproval.Preview(draft);
         if (preview.ApprovalSha256 != ApprovalSha256 || preview.SourceSha256 != SourceSha256)
         {
