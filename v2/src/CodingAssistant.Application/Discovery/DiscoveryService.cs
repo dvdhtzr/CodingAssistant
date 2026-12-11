@@ -81,11 +81,15 @@ public sealed class DiscoveryService(
             await RequireInstalledAsync(model, cancellation);
             var context = interview.TurnContext(request.Message, clock.GetUtcNow());
             reply = await WithSkillAsync(projectId, request.Skill, "interview-turn", request.ExpectedSequence, project.Objective,
-                model, context, instructions => productOwner.AskAsync(new ProductOwnerRequest(projectId, model,
-                    project.Objective, context, $"interview:{interview.LastSequence + 1}", instructions)
+                model, context, instructions =>
+                {
+                    var agentRequest = new ProductOwnerRequest(projectId, model,
+                        project.Objective, context, $"interview:{interview.LastSequence + 1}", instructions)
                     {
                         ArtifactObservation = observation,
-                    }, cancellation),
+                    };
+                    return productOwner.AskAsync(agentRequest, cancellation);
+                },
                 cancellation);
         }
 
@@ -115,12 +119,15 @@ public sealed class DiscoveryService(
 
         var observation = new OrdinaryArtifactObservation();
         var content = await WithSkillAsync(projectId, request.Skill, "specification-draft", request.ExpectedSequence,
-            project.Objective, model, interview.Messages, instructions => productOwner.DraftSpecificationAsync(
-                new ProductOwnerRequest(projectId, model, project.Objective, interview.Messages,
+            project.Objective, model, interview.Messages, instructions =>
+            {
+                var agentRequest = new ProductOwnerRequest(projectId, model, project.Objective, interview.Messages,
                     $"specification:{(interview.LatestSpecification?.Version ?? 0) + 1}", instructions)
-                    {
-                        ArtifactObservation = observation,
-                    }, cancellation),
+                {
+                    ArtifactObservation = observation,
+                };
+                return productOwner.DraftSpecificationAsync(agentRequest, cancellation);
+            },
             cancellation);
 
         await interviews.UpdateAsync(projectId, current =>

@@ -63,12 +63,16 @@ public sealed class PlanningService(
                 specificationSha256 = specification.Sha256,
                 objective = project.Objective,
                 model,
-            }), model, instructions => architect.RecommendAsync(new SolutionArchitectRequest(projectId, model, request.Topic!,
-                project.Objective, specification.Content, $"architecture:{request.Topic}:{request.ExpectedRevision + 1}",
-                instructions)
+            }), model, instructions =>
             {
-                ArtifactObservation = observation,
-            }, cancellation), cancellation);
+                var agentRequest = new SolutionArchitectRequest(projectId, model, request.Topic!,
+                    project.Objective, specification.Content, $"architecture:{request.Topic}:{request.ExpectedRevision + 1}",
+                    instructions)
+                {
+                    ArtifactObservation = observation,
+                };
+                return architect.RecommendAsync(agentRequest, cancellation);
+            }, cancellation);
 
         var proposal = new ArchitectureProposal(request.Topic, request.ExpectedRevision, request.SpecificationVersion,
             request.SpecificationSha256, recommendation.RecommendedOptionId, recommendation.Rationale, recommendation.Options);

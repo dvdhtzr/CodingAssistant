@@ -221,7 +221,7 @@ internal sealed class EfObservatoryArtifactReader(IDbContextFactory<AppDbContext
                 }
 
                 var prefix = "draft:" + id + ":";
-                if (note?.Kind != "FileSaved" || !lease.ReferenceId.StartsWith(prefix, StringComparison.Ordinal))
+                if (note is null || note.Kind != "FileSaved" || !lease.ReferenceId.StartsWith(prefix, StringComparison.Ordinal))
                 {
                     return false;
                 }

@@ -306,8 +306,9 @@ try {
     Guard
     $state.status = 'ValidationPassedAcceptancePending'
     $state.marker = 'AO4_VALIDATION_PASS_PENDING_ACCEPTANCE'
-    $state.acceptanceRemaining = @('Exact ordinary planning/discovery/draft/preview accepted-lease-to-persisted-artifact correlation','Full operation-specific terminal and handoff evidence reconciliation; prior AO3 measurement limitations retained')
+    $state.acceptanceRemaining = @('Independent review of retained operation matrix, ordinary artifact and handoff receipts, actual-local reports and performance evidence','Full operation-specific terminal and handoff evidence reconciliation; prior AO3 measurement limitations retained; explicit owner disposition')
     SaveState
+    Write-Host "Paired overhead: $($paired.addedMs) ms | baseline median: $($paired.offMedianMs) ms | ordinary receipt counts: $($paired.artifactCounts -join ',')"
     Write-Host $state.marker -ForegroundColor Green
 } catch {
     $state.status = 'Failed'
