@@ -1,5 +1,6 @@
 using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Atlas;
+using CodingAssistant.Application.Capabilities;
 using CodingAssistant.Application.Collaboration;
 using CodingAssistant.Application.Delegation;
 using CodingAssistant.Application.Discovery;
@@ -14,6 +15,7 @@ using CodingAssistant.Application.Planning;
 using CodingAssistant.Application.Projects;
 using CodingAssistant.Application.Review;
 using CodingAssistant.Application.Skills;
+using CodingAssistant.Infrastructure.Capabilities;
 using CodingAssistant.Infrastructure.Execution;
 using CodingAssistant.Infrastructure.GitHub;
 using CodingAssistant.Infrastructure.Ollama;
@@ -41,6 +43,7 @@ public static class InfrastructureServices
         services.AddSingleton<IObservatoryHistoryReader>(provider => provider.GetRequiredService<EfActivityStore>());
         services.AddSingleton<IActivityWriter>(provider => provider.GetRequiredService<EfActivityStore>());
         services.AddSingleton<IRoleModelStore, EfRoleModelStore>();
+        services.AddSingleton<IMcpFixtureGrantStore, EfMcpFixtureGrantStore>();
         services.AddSingleton<IKnowledgeSourceStore, EfKnowledgeSourceStore>();
         services.AddSingleton<IKnowledgeIndexStore, EfKnowledgeIndexStore>();
         services.AddSingleton<IKnowledgeRetrievalStore, EfKnowledgeRetrievalStore>();
@@ -88,6 +91,13 @@ public static class InfrastructureServices
         services.AddSingleton<IAdaptiveWorkPlanEvidenceReader, EfAdaptiveWorkPlanEvidenceReader>();
         services.AddSingleton<IHtmlArtifactStore, EfHtmlArtifactStore>();
         services.TryAddSingleton<IGitHubArchiveDownloader>(_ => new GitHubArchiveDownloader());
+        return services;
+    }
+
+    /// <summary>Registers the closed qualification-only MCP transport, never a generic tool dispatcher.</summary>
+    public static IServiceCollection AddMcpFixtureTransport(this IServiceCollection services)
+    {
+        services.AddSingleton<IMcpFixtureTransport>(_ => new McpFixtureClient());
         return services;
     }
 

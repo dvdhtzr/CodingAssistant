@@ -1,6 +1,7 @@
 using CodingAssistant.Agents;
 using CodingAssistant.Application;
 using CodingAssistant.Application.Activity;
+using CodingAssistant.Application.Capabilities;
 using CodingAssistant.Application.Collaboration;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Execution;
@@ -48,6 +49,12 @@ public static class CodingAssistantServices
             throw new InvalidOperationException("Initial engineer protocol activation is not yet qualified for production.");
         }
 
+        if (options.McpFixtureEnabled && (options.McpFixturePort is < 1024 or > 65535 ||
+            options.McpFixturePort == options.Port || options.McpFixturePort == 11434))
+        {
+            throw new InvalidOperationException("MCP fixture requires a distinct explicitly configured loopback port.");
+        }
+
         var ownerToken = new OwnerToken(options.OwnerToken);
         services.AddSingleton(options);
         services.AddSingleton(TimeProvider.System);
@@ -59,6 +66,13 @@ public static class CodingAssistantServices
         services.AddApplication(options.Models, new InferenceSchedulerOptions { Capacity = options.InferenceCapacity },
             new JobRunnerOptions());
         services.AddAgents();
+        if (options.McpFixtureEnabled)
+        {
+            services.AddSingleton(new McpFixtureOptions(options.McpFixturePort));
+            services.AddMcpFixtureTransport();
+            services.AddSingleton<McpFixtureService>();
+        }
+
         if (options.ObservatoryEnabled)
         {
             services.AddSingleton<OperationalTrace>();
@@ -109,6 +123,7 @@ public static class CodingAssistantServices
         await app.Services.GetRequiredService<JobRunner>().RecoverAsync(cancellation);
         await app.Services.GetRequiredService<InferenceGate>().RecoverAsync(cancellation);
         await app.Services.GetRequiredService<IKnowledgeIndexStore>().RecoverAsync(cancellation);
+        await app.Services.GetRequiredService<IMcpFixtureGrantStore>().RecoverAsync(cancellation);
         await app.Services.GetRequiredService<EngineeringService>().RecoverAsync(cancellation);
         await app.Services.GetRequiredService<LeadReviewService>().RecoverAsync(cancellation);
         await app.Services.GetRequiredService<ICollaborationStore>().RecoverAsync(cancellation);

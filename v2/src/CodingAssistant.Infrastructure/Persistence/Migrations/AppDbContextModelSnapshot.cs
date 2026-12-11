@@ -211,6 +211,115 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                     b.ToTable("atlas_import_files", (string)null);
                 });
 
+            modelBuilder.Entity("CodingAssistant.Domain.Capabilities.McpCapabilityGrant", b =>
+                {
+                    b.Property<string>("ApprovalSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("approval_sha256");
+
+                    b.Property<string>("ApprovedUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("approved_utc");
+
+                    b.Property<string>("ArgumentSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("argument_sha256");
+
+                    b.Property<string>("ContinuationLeaseId")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("continuation_lease_id");
+
+                    b.Property<string>("ContinuationSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("continuation_sha256");
+
+                    b.Property<string>("FinishedUtc")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("finished_utc");
+
+                    b.Property<string>("GrantId")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("grant_id");
+
+                    b.Property<string>("InvocationId")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("invocation_id");
+
+                    b.Property<string>("InvocationSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("invocation_sha256");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("model");
+
+                    b.Property<string>("ModelDigest")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("model_digest");
+
+                    b.Property<int>("Port")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("port");
+
+                    b.Property<string>("ProjectId")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("project_id");
+
+                    b.Property<string>("ResultSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("result_sha256");
+
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("revision");
+
+                    b.Property<string>("RevokedUtc")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("revoked_utc");
+
+                    b.Property<string>("SelectionLeaseId")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("selection_lease_id");
+
+                    b.Property<string>("SelectionSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("selection_sha256");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("state");
+
+                    b.HasKey("ProjectId", "GrantId");
+
+                    b.HasIndex("ProjectId", "InvocationId")
+                        .IsUnique();
+
+                    b.ToTable("mcp_capability_grants", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_mcp_capability_grants_state", "state IN ('Approved','Selecting','Dispatched','Returned','Completed','Failed','Interrupted')");
+                        });
+                });
+
             modelBuilder.Entity("CodingAssistant.Domain.Collaboration.CollaborationSession", b =>
                 {
                     b.Property<string>("Id")
@@ -3703,6 +3812,15 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                     b.HasOne("CodingAssistant.Domain.Atlas.AtlasImport", null)
                         .WithMany()
                         .HasForeignKey("ImportId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CodingAssistant.Domain.Capabilities.McpCapabilityGrant", b =>
+                {
+                    b.HasOne("CodingAssistant.Domain.Projects.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

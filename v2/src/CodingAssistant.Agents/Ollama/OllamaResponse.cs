@@ -23,6 +23,11 @@ public static class OllamaResponse
             throw new DomainException(ErrorCode.ModelOutputRejected);
         }
 
+        if (purpose is AgentPurpose.McpFixtureSelection or AgentPurpose.McpFixtureContinuation)
+        {
+            _ = Domain.Primitives.CanonicalJson.Canonicalize(response);
+        }
+
         var longForm = IsLongForm(purpose);
         if (longForm && response.TryGetProperty("done_reason", out var reason) &&
             reason.ValueKind == JsonValueKind.String && reason.GetString() == "length")
@@ -36,10 +41,17 @@ public static class OllamaResponse
             throw new DomainException(ErrorCode.ModelOutputRejected);
         }
 
-        if (purpose == AgentPurpose.CausalEvidenceSelection &&
+        if (purpose is AgentPurpose.CausalEvidenceSelection or AgentPurpose.McpFixtureSelection or AgentPurpose.McpFixtureContinuation &&
             (!response.TryGetProperty("done", out var done) || done.ValueKind != JsonValueKind.True ||
                 !response.TryGetProperty("done_reason", out var completed) || completed.ValueKind != JsonValueKind.String ||
                 completed.GetString() != "stop" || message.TryGetProperty("tool_calls", out _)))
+        {
+            throw new DomainException(ErrorCode.ModelOutputRejected);
+        }
+
+        if (purpose is AgentPurpose.McpFixtureSelection or AgentPurpose.McpFixtureContinuation &&
+            (!message.TryGetProperty("role", out var role) || role.ValueKind != JsonValueKind.String ||
+                role.GetString() != "assistant"))
         {
             throw new DomainException(ErrorCode.ModelOutputRejected);
         }
@@ -52,7 +64,7 @@ public static class OllamaResponse
             throw new DomainException(hasThinking ? ErrorCode.ModelThinkingOnly : ErrorCode.ModelOutputRejected);
         }
 
-        if (purpose == AgentPurpose.CausalEvidenceSelection)
+        if (purpose is AgentPurpose.CausalEvidenceSelection or AgentPurpose.McpFixtureSelection or AgentPurpose.McpFixtureContinuation)
         {
             // Keep the exact answer for the independent assignment-bound parser.
             return finalText;

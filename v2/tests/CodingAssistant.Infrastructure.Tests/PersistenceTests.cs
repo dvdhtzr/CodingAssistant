@@ -1,5 +1,6 @@
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Capabilities;
 using CodingAssistant.Domain.Collaboration;
 using CodingAssistant.Domain.Delegation;
 using CodingAssistant.Domain.Discovery;
@@ -185,6 +186,9 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
                     new ObservatoryEncryptedCapture(new byte[11].Append((byte)(project.Id == doomed.Id ? 1 : 2)).ToArray(), [1], new byte[16])));
                 var knowledgeDraft = new KnowledgeSourceDraft(project.Id, HexId.New(), 0, null,
                     "Fixture knowledge", "Schema-only knowledge fixture.", "nomic-embed-text:v1.5", Sha256Hex.Of("embedding").Value);
+                var mcp = new McpFixtureGrant(project.Id, HexId.New(), AgentRole.SoftwareEngineer,
+                    McpFixtureGrant.QualificationPurpose, 5197, "qwen3.5:9b", Sha256Hex.Of("fixture-model").Value);
+                context.McpCapabilityGrants.Add(McpCapabilityGrant.Approve(mcp, mcp.Confirmation(), now));
                 context.KnowledgeSources.Add(KnowledgeSourceVersion.Approve(knowledgeDraft,
                     KnowledgeSourceApproval.Preview(knowledgeDraft).Confirmation, now));
                 context.AgentRoleModels.Add(AgentRoleModel.Choose(project.Id, AgentRole.TechnicalLead, "qwen2.5-coder:14b", now));

@@ -1,4 +1,5 @@
 using CodingAssistant.Domain.Activity;
+using CodingAssistant.Domain.Capabilities;
 using CodingAssistant.Domain.Collaboration;
 using CodingAssistant.Domain.Delegation;
 using CodingAssistant.Domain.Discovery;
@@ -24,6 +25,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<Project> Projects => Set<Project>();
 
     internal DbSet<KnowledgeSourceVersion> KnowledgeSources => Set<KnowledgeSourceVersion>();
+
+    internal DbSet<McpCapabilityGrant> McpCapabilityGrants => Set<McpCapabilityGrant>();
 
     public DbSet<Job> Jobs => Set<Job>();
 

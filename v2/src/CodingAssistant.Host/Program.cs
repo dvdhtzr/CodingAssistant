@@ -1,5 +1,6 @@
 using CodingAssistant.Application.Observatory;
 using CodingAssistant.Host.Activity;
+using CodingAssistant.Host.Capabilities;
 using CodingAssistant.Host.Composition;
 using CodingAssistant.Host.Configuration;
 using CodingAssistant.Host.Endpoints;
@@ -7,6 +8,20 @@ using CodingAssistant.Host.Errors;
 using CodingAssistant.Host.Security;
 using CodingAssistant.Infrastructure;
 using Microsoft.AspNetCore.Http.Connections;
+
+// Explicit inert fixture mode: no project host, storage, inference or execution services.
+if (args is ["--serve-ak2-fixture", var fixturePort])
+{
+    if (!int.TryParse(fixturePort, System.Globalization.CultureInfo.InvariantCulture, out var port) || port == 0)
+    {
+        throw new InvalidOperationException("Specify an explicit local MCP fixture port.");
+    }
+
+    await using var fixture = McpFixtureServer.Create(port, "WAL");
+    Console.WriteLine("Read-only AK2 fixture on IPv4 loopback; no project or model access.");
+    await fixture.RunAsync();
+    return;
+}
 
 var initializeObservatoryKey = args is ["--initialize-observatory-key"];
 var builder = WebApplication.CreateBuilder(initializeObservatoryKey ? [] : args);
@@ -69,6 +84,11 @@ api.MapProjectEndpoints();
 if (options.KnowledgeEnabled)
 {
     api.MapKnowledgeEndpoints();
+}
+
+if (options.McpFixtureEnabled)
+{
+    api.MapMcpFixtureEndpoints();
 }
 
 api.MapInferenceEndpoints();

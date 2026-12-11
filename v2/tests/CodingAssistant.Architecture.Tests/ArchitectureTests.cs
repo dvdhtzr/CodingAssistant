@@ -96,6 +96,8 @@ public sealed class EndpointAuthenticationTests : IClassFixture<EndpointAuthenti
         {
             builder.UseSetting("CodingAssistant:OwnerToken", new string('a', 64));
             builder.UseSetting("CodingAssistant:KnowledgeEnabled", "true");
+            builder.UseSetting("CodingAssistant:McpFixtureEnabled", "true");
+            builder.UseSetting("CodingAssistant:McpFixturePort", "5197");
             builder.UseSetting("CodingAssistant:DataDirectory",
                 Path.Combine(Path.GetTempPath(), "ca-v2-arch-" + Guid.NewGuid().ToString("N")));
         }

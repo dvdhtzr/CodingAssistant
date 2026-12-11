@@ -43,8 +43,13 @@ public sealed class TestHost : WebApplicationFactory<Program>
 
     /// <summary>Starts a host that can be reopened on the same data directory after the first one is disposed.</summary>
     public static TestHost Open(string? dataDirectory = null, bool retainDataDirectory = false,
-        Action<IServiceCollection>? qualificationServices = null, bool knowledgeEnabled = false) =>
-        new(dataDirectory, retainDataDirectory) { QualificationServices = qualificationServices, KnowledgeEnabled = knowledgeEnabled };
+        Action<IServiceCollection>? qualificationServices = null, bool knowledgeEnabled = false, int mcpFixturePort = 0) =>
+        new(dataDirectory, retainDataDirectory)
+        {
+            QualificationServices = qualificationServices,
+            KnowledgeEnabled = knowledgeEnabled,
+            McpFixturePort = mcpFixturePort,
+        };
 
     /// <summary>The data directory this host uses. A later host on it sees this host's durable state.</summary>
     public string DataDirectory => _dataDirectory;
@@ -61,6 +66,8 @@ public sealed class TestHost : WebApplicationFactory<Program>
     public bool ObservatoryEnabled { get; init; }
 
     public bool KnowledgeEnabled { get; init; }
+
+    public int McpFixturePort { get; init; }
 
     public bool ProtectedCaptureEnabled { get; init; }
 
@@ -85,6 +92,12 @@ public sealed class TestHost : WebApplicationFactory<Program>
         }
 
         builder.UseSetting("CodingAssistant:KnowledgeEnabled", KnowledgeEnabled ? "true" : "false");
+        if (McpFixturePort != 0)
+        {
+            builder.UseSetting("CodingAssistant:McpFixtureEnabled", "true");
+            builder.UseSetting("CodingAssistant:McpFixturePort", McpFixturePort.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
         builder.UseSetting("CodingAssistant:ObservatoryProtectedCaptureEnabled", ProtectedCaptureEnabled ? "true" : "false");
         builder.ConfigureLogging(logging =>
         {

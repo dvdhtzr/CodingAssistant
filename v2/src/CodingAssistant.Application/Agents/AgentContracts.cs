@@ -30,6 +30,10 @@ public enum AgentPurpose
 
     /// <summary>Bounded selection of host-generated causal evidence; not semantic adjudication.</summary>
     CausalEvidenceSelection,
+
+    /// <summary>Isolated AK2 qualification only; never source-producing.</summary>
+    McpFixtureSelection,
+    McpFixtureContinuation,
 }
 
 public enum AgentSpeaker
