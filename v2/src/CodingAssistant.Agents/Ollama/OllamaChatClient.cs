@@ -187,12 +187,73 @@ public sealed partial class OllamaChatClient(string model, AgentPurpose purpose,
     {
         AgentPurpose.Interview => ProductOwnerContracts.InterviewOutputSchema,
         AgentPurpose.BehavioralContractReview => BehavioralVerdictSchema,
+        AgentPurpose.QaEngineer => QaFileSchema,
         AgentPurpose.CausalEvidenceSelection => CausalSelectionContract.ResponseSchema,
         AgentPurpose.McpFixtureSelection => McpSelectionSchema,
         AgentPurpose.McpFixtureContinuation => McpContinuationSchema,
         AgentPurpose.Specification or AgentPurpose.DraftFile or AgentPurpose.HtmlPreview => null,
         _ => "json",
     };
+
+    // Provider-side shape guidance only; QaReviewContract still validates every response
+    // against the exact approved criteria and source. The provider cannot grant acceptance.
+    private static readonly object QaFileSchema = new
+    {
+        type = "object",
+        additionalProperties = false,
+        required = new[] { "summary", "findings", "manualChecks", "implementationEvidence", "crossFileObservations" },
+        properties = new
+        {
+            summary = QaText(16, 1600),
+            findings = QaArray(0, 6, new
+            {
+                type = "object",
+                additionalProperties = false,
+                required = new[] { "severity", "requirement", "evidence", "recommendation", "criterionId", "sourceExcerpt" },
+                properties = new
+                {
+                    severity = new { type = "string", @enum = new[] { "Critical", "Major", "Minor" } },
+                    requirement = QaText(8, 260),
+                    evidence = QaText(12, 500),
+                    recommendation = QaText(12, 500),
+                    criterionId = new { anyOf = new object[] { new { type = "string" }, new { type = "null" } } },
+                    sourceExcerpt = new { anyOf = new object[] { QaText(8, 240), new { type = "null" } } },
+                },
+            }),
+            manualChecks = QaArray(1, 6, QaText(12, 350)),
+            implementationEvidence = QaArray(0, 4, new
+            {
+                type = "object",
+                additionalProperties = false,
+                required = new[] { "criterionId", "sourceExcerpt", "explanation" },
+                properties = new
+                {
+                    criterionId = new { type = "string" },
+                    sourceExcerpt = QaText(8, 240),
+                    explanation = QaText(12, 240),
+                },
+            }),
+            crossFileObservations = QaArray(0, 3, new
+            {
+                type = "object",
+                additionalProperties = false,
+                required = new[] { "criterionId", "causePath", "causeExcerpt", "explanation" },
+                properties = new
+                {
+                    criterionId = new { type = "string" },
+                    causePath = new { type = "string" },
+                    causeExcerpt = QaText(8, 240),
+                    explanation = QaText(12, 240),
+                },
+            }),
+        },
+    };
+
+    private static object QaText(int minimum, int maximum) =>
+        new { type = "string", minLength = minimum, maxLength = maximum };
+
+    private static object QaArray(int minimum, int maximum, object items) =>
+        new { type = "array", minItems = minimum, maxItems = maximum, items };
 
     private static readonly object McpSelectionSchema = new
     {

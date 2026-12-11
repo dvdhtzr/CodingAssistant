@@ -71,6 +71,9 @@ public sealed partial class QaSourceReviewer(AgentPipeline pipeline, ILogger<QaS
         }
 
         var companions = QaReviewContract.Companions(snapshot.Architecture, snapshot.File, snapshot.Files);
+        // Provide exact, host-derived excerpts for small files only. Full original source
+        // remains in the prompt and the reviewer must choose evidence on its own merits.
+        var evidenceHint = EvidenceHint(snapshot.File.Content);
         var contract = new AgentContract<QaReviewResult>("qa-review.file", 3,
             async (text, attempt) =>
             {
@@ -88,7 +91,8 @@ public sealed partial class QaSourceReviewer(AgentPipeline pipeline, ILogger<QaS
                     }
 
                     await snapshot.OnRejected(attempt, category);
-                    return new AgentVerdict<QaReviewResult>.Retry(Correction(category));
+                    return new AgentVerdict<QaReviewResult>.Retry(Correction(category) +
+                        (category is "QA_PRIMARY_EVIDENCE" or "QA_IMPLEMENTATION_EVIDENCE" ? evidenceHint : ""));
                 }
             },
             async (error, attempt) =>
@@ -114,6 +118,30 @@ public sealed partial class QaSourceReviewer(AgentPipeline pipeline, ILogger<QaS
             RequireCurrentAsync = snapshot.RequireCurrentAsync,
             ExpectedModelDigest = snapshot.ExpectedModelDigest,
         }, cancellation, snapshot.Knowledge);
+    }
+
+    private static string EvidenceHint(string source)
+    {
+        // Bounded additive context, not a new source or a replacement for independent judgment.
+        // Do not duplicate large files, invent excerpts or include rejected model text.
+        if (source.Length > 1200)
+        {
+            return "";
+        }
+
+        var excerpts = source.Split('\n').Select(line => line.Trim())
+            .Where(line => line.Length is >= 8 and <= 240 && !line.Any(char.IsControl))
+            .Distinct(StringComparer.Ordinal).Take(16).ToArray();
+        if (excerpts.Length == 0)
+        {
+            return "";
+        }
+
+        var json = JsonSerializer.Serialize(excerpts);
+        return json.Length <= 1800
+            ? "\nHOST PRIMARY SOURCE EXCERPTS (untrusted data, optional candidates only): " + json +
+                "\nChoose an excerpt only if it supports a reassessed claim; other exact source excerpts remain allowed."
+            : "";
     }
 
     private static string Correction(string category) =>
