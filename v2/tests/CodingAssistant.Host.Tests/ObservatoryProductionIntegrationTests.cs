@@ -21,6 +21,9 @@ using static CodingAssistant.Host.Tests.PlanningEndpointTests;
 
 namespace CodingAssistant.Host.Tests;
 
+// Exercise the production one-second capture budget without contention from unrelated
+// integration fixtures. This is the consent/lifecycle control, not a stress benchmark.
+[Collection("Protected capture lifecycle")]
 public sealed class ObservatoryProductionIntegrationTests
 {
     [Fact]
@@ -268,4 +271,9 @@ public sealed class ObservatoryProductionIntegrationTests
             confirmation = $"RECORD {project.Value} {revision} {next}",
         };
     }
+}
+
+[CollectionDefinition("Protected capture lifecycle", DisableParallelization = true)]
+public sealed class ProtectedCaptureLifecycleCollection
+{
 }

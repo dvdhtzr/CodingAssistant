@@ -442,8 +442,11 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
         hostMessageCount: null, operation: { id: 'ProductOwnerSpecification', path: 'Pipeline', purpose: 'Specification',
           referenceSha256: 'f'.repeat(64), knowledgeContextSha256: null } } }];
     const ordinaryRow = page.getByRole('region', { name: 'Durable activity feed' }).locator('button.event').filter({
-      has: page.getByText('TEST FIXTURE ordinary specification', { exact: true }),
+      has: page.getByText('#' + ordinarySequence, { exact: true }),
     });
+    await ordinaryRow.waitFor();
+    assert.equal(await ordinaryRow.count(), 1);
+    await ordinaryRow.getByText('LeaseLinked', { exact: true }).waitFor();
     await ordinaryRow.click();
     assert.ok(!requests.some(([, path]) => path === ordinaryPath));
     const ordinaryPanel = page.getByRole('region', { name: 'Ordinary artifact persistence receipt' });
