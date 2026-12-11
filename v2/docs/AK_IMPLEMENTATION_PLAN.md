@@ -18,10 +18,10 @@ Status meanings: **implemented** = source committed, not necessarily compiled; *
 | AK1.4 | Authenticated source registration/list/revoke/index/search UI/API and readable citations | Accepted (owner-reported consolidated gate; PR #330 merged) |
 | AK1.5 | Solution Architect uses explicitly selected knowledge in existing recommendation flow; verify exact source and query bindings, independent metadata readback | Accepted (owner-reported consolidated gate; PR #330 merged) |
 | AK1.6 | One consolidated AK1 feature acceptance run | Accepted (owner-reported consolidated gate; PR #330 merged) |
-| AK2.1 | Inventory existing native tool contracts; define local server identity/transport and allowed read-only capabilities | Implemented initial fixture contract; not compiled |
-| AK2.2 | MCP initialize/list/call against explicit owner-registered local fixture, schema validation and bounded result | Transport and fixture tests written; durable registration/admission pending |
-| AK2.3 | Host-owned project/role/purpose grant, revocation and audited invocation, approved role integration; usable management UI | Pending |
-| AK2.4 | One consolidated AK2 feature acceptance run | Pending |
+| AK2.1 | Inventory existing native tool contracts; define local server identity/transport and allowed read-only capabilities | Implemented; local qualification pending |
+| AK2.2 | MCP initialize/list/call against explicit owner-registered local fixture, schema validation and bounded result | Implemented with real loopback fixture; local qualification pending |
+| AK2.3 | Host-owned project/role/purpose grant, revocation and audited invocation, approved role integration; usable management UI | Implemented qualification-only; local qualification pending |
+| AK2.4 | One consolidated AK2 feature acceptance run | Runner implemented; owner-local acceptance required |
 | AK3.1 | Role/purpose knowledge matrix and evidence-preserving prompt composition for PO/SA/TL | Pending AK2 |
 | AK3.2 | SE/Lead/QA integration; independence and lineage constraints, qualified tools where allowed | Pending |
 | AK3.3 | Unified configuration, provenance/activity and six-role integrated workflow | Pending |
@@ -150,3 +150,7 @@ Preceding actual API fixture commit 54f7ee0ef504004db43a1a91c0e330b9af0668cc. Ad
 ## AK2 consolidated owner-local acceptance runner
 
 Preceding UI checkpoint 847cad925d030921e824a1623c44b94065652f57. Added Test-AK2Acceptance.ps1 derived from accepted AK1 runner with exact consolidated checkout/origin/branch/commit/remote/clean-tree checks; full format/build/backend/EF and locked frontend/unit/build/browser including AK2. Optional explicit -AuthorizeActualLocalInference observes one nominated installed local fixture model (default qwen3.5:9b), exact digest and server version, no pulls/substitutions. Actual test must complete with distinct accepted leases, exact random challenge match, denial/revocation/replay controls, six metadata events and no source/execution side effects. No model-free substitution. Added discovery timeout control, tightened actual response model/role/duplicate-key checks and grant revalidation after model pin observation. No SDK or Windows owner environment here; no tests or inference executed. Source review before requesting one consolidated gate.
+
+## AK2 current owner-validation boundary
+
+Source implementation and acceptance runner committed through 0e1985ffef5fa745daf7e83b9bccf7e83bd68d89; final review adds fixture listener isolation, corrects the negative fixture's opaque fact and allows sufficient bounded HTTP test duration for two real local model requests. Draft PR #331. Run v2/Test-AK2Acceptance.ps1 on the exact current remote branch head with -ExpectedCommit and -AuthorizeActualLocalInference (default fixture model qwen3.5:9b, override only explicitly with an installed local tag). Consolidated Windows checkout C:\Users\dvdht\source\repos\CodingAssistant. No build, format, EF, browser or live local-model tests have been executed here. Hand-authored additive EF migration must pass model consistency. Only AK2_ACCEPTANCE_PASS with matching report closes the gate; model-free results do not. AK2 is qualification-only, using structured model tool selection and host-mediated actual MCP JSON transport rather than expanding G2 native tools. Server metadata pins are not cryptographic authentication; use only trusted owner fixture. No production activation, no generated execution, no main merge until explicit owner approval; AK3/AO4 wait. Preserve all original acceptance criteria.

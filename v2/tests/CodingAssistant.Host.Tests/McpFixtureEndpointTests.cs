@@ -64,7 +64,7 @@ public sealed class McpFixtureEndpointTests
     [Fact]
     public async Task Invalid_model_selection_stops_before_dispatch_and_cannot_replay()
     {
-        const string fact = "fixture";
+        const string fact = "journal-fixture-negative-opaque-53c6";
         var calls = new List<bool>();
         void Register(IServiceCollection services)
         {
@@ -181,6 +181,7 @@ public sealed class McpFixtureEndpointTests
         var project = await host.SeedProjectAsync("AK2 disposable fixture");
         var foreign = await host.SeedProjectAsync("AK2 denied project");
         using var client = host.CreateAuthenticatedClient();
+        client.Timeout = TimeSpan.FromMinutes(20);
         var root = Root(project.Id);
         var body = await PrepareAsync(client, root, cancellation);
         using var wrong = await client.PostAsJsonAsync(root + "/invocations/run", body with { Confirmation = "wrong" }, cancellation);

@@ -1,5 +1,7 @@
 # Coordinated V2 / Agent Observatory roadmap
 
+**AK2 current delivery checkpoint:** Source implementation, tests and consolidated runner are committed on [draft PR #331](https://github.com/dvdhtzr/CodingAssistant/pull/331). Owner-local `AK2_ACCEPTANCE_PASS` is pending; no local tests or inference performed here. See [AK implementation tracker](AK_IMPLEMENTATION_PLAN.md) for the exact continuation and safeguards. AK3 and AO4 remain gated; no production execution or activation.
+
 **Current checkpoint — 2026-12-10:** Owner reported `AK1_ACCEPTANCE_PASS` at `b9ed773473205029c78164a252d3b3377ab8577f`; PR #330 merged by explicit owner approval at `ba085e1b3bf146232ea987069bbdd0aa86247965`. AK1 development acceptance is closed. Raw final report, observed model digests and counts not independently supplied; no invented evidence. Active branch `feature/ak2-agent-capabilities` ([draft PR #331](https://github.com/dvdhtzr/CodingAssistant/pull/331)); AK2 is next, AK3 and AO4 remain gated. Owner approved Knowledge Acquisition and Curation within existing AK milestones. Preserve all original V8/D12, AET, G1/G2, #76/#111 and promotion/cutover obligations. Local Ollama only; production execution disabled.
 
 
@@ -15,7 +17,7 @@ Owner-approved sequence, 2026-12-06. Verified integration baseline: `549c5178451
 | 2 | AO3 Final Acceptance | Accepted and merged #310 at e6eaebbd; explicit owner-approved controlled replay alternative |
 | 3 | V8 | Development integration accepted for sequencing; #329; owner-reported V8_FINAL_INTEGRATION_PASS; runtime/product acceptance open |
 | 3a | AK1 — Agent Knowledge (RAG) | Accepted; owner-reported AK1_ACCEPTANCE_PASS; PR #330 merged |
-| 3b | AK2 — Agent Capabilities (MCP) | Active; AK2_ACCEPTANCE_PASS pending |
+| 3b | AK2 — Agent Capabilities (MCP) | Implemented; owner-local AK2_ACCEPTANCE_PASS pending |
 | 3c | AK3 — Six-role Knowledge and Tool Integration | Pending AK2; AK3_ACCEPTANCE_PASS |
 | 4 | AO4 | Genuine six-role coverage after stable V8 contracts and AK3 acceptance |
 | 5 | AET scenario acceptance | All 20 original scenarios accounted for with evidence boundaries |

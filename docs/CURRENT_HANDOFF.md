@@ -1,5 +1,7 @@
 # CodingAssistant — current project handoff
 
+**AK2 current delivery checkpoint:** Source implementation, tests and consolidated runner are committed on [draft PR #331](https://github.com/dvdhtzr/CodingAssistant/pull/331). Owner-local `AK2_ACCEPTANCE_PASS` is pending; no local tests or inference performed here. See [AK implementation tracker](../v2/docs/AK_IMPLEMENTATION_PLAN.md) for the exact continuation and safeguards. AK3 and AO4 remain gated; no production execution or activation.
+
 **Current checkpoint — 2026-12-10:** Owner reported `AK1_ACCEPTANCE_PASS` at `b9ed773473205029c78164a252d3b3377ab8577f`; PR #330 merged by explicit owner approval at `ba085e1b3bf146232ea987069bbdd0aa86247965`. AK1 development acceptance is closed. Raw final report, observed model digests and counts not independently supplied; no invented evidence. Active branch `feature/ak2-agent-capabilities` ([draft PR #331](https://github.com/dvdhtzr/CodingAssistant/pull/331)); AK2 is next, AK3 and AO4 remain gated. Owner approved Knowledge Acquisition and Curation within existing AK milestones. Preserve all original V8/D12, AET, G1/G2, #76/#111 and promotion/cutover obligations. Local Ollama only; production execution disabled.
 
 

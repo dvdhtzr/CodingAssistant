@@ -104,7 +104,7 @@ public sealed class McpFixtureTransportTests
     {
         var grant = Grant();
         using var handler = new Fixture("timeout");
-        await Assert.ThrowsAsync<DomainException>(() => new McpFixtureClient(handler, TimeSpan.FromSeconds(1))
+        await Assert.ThrowsAsync<DomainException>(() => new McpFixtureClient(handler, TimeSpan.FromSeconds(3))
             .CallAsync(grant, grant.Confirmation(), "journal", _ => Task.CompletedTask,
                 TestContext.Current.CancellationToken));
         Assert.Contains("tools/list", handler.Methods);

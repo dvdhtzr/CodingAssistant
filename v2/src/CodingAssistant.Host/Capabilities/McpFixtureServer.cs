@@ -20,6 +20,8 @@ internal static class McpFixtureServer
         builder.Logging.ClearProviders();
         builder.WebHost.ConfigureKestrel(options =>
         {
+            // Ignore configured Kestrel endpoints: the isolated fixture must never inherit extra listeners.
+            options.Configure(new ConfigurationBuilder().Build(), reloadOnChange: false);
             options.Listen(IPAddress.Loopback, port);
             options.Limits.MaxRequestBodySize = 4096;
             options.AddServerHeader = false;
