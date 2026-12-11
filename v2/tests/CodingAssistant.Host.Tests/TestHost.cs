@@ -43,8 +43,13 @@ public sealed class TestHost : WebApplicationFactory<Program>
 
     /// <summary>Starts a host that can be reopened on the same data directory after the first one is disposed.</summary>
     public static TestHost Open(string? dataDirectory = null, bool retainDataDirectory = false,
-        Action<IServiceCollection>? qualificationServices = null, bool knowledgeEnabled = false) =>
-        new(dataDirectory, retainDataDirectory) { QualificationServices = qualificationServices, KnowledgeEnabled = knowledgeEnabled };
+        Action<IServiceCollection>? qualificationServices = null, bool knowledgeEnabled = false, int mcpFixturePort = 0) =>
+        new(dataDirectory, retainDataDirectory)
+        {
+            QualificationServices = qualificationServices,
+            KnowledgeEnabled = knowledgeEnabled,
+            McpFixturePort = mcpFixturePort,
+        };
 
     /// <summary>The data directory this host uses. A later host on it sees this host's durable state.</summary>
     public string DataDirectory => _dataDirectory;
