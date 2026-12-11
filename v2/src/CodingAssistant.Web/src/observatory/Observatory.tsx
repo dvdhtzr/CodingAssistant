@@ -35,6 +35,7 @@ export function Observatory() {
       </select></label>
       <button onClick={() => setRefresh(n => n + 1)}>Refresh projects</button>
       <a href="/observatory?workspace=coordination#coordination">Repair coordination</a>
+      <a href="/observatory?workspace=knowledge#knowledge">Agent Knowledge</a>
       <span className="subtle">Operational · Read only · latest 100 projects</span>
     </header>
     {projectError && <p role="alert">Project readback unavailable. Open through the Windows v2 host and retry. No operation was started.</p>}

@@ -6,6 +6,7 @@ using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Execution;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Jobs;
+using CodingAssistant.Domain.Knowledge;
 using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Projects;
 using CodingAssistant.Domain.Review;
@@ -21,6 +22,8 @@ namespace CodingAssistant.Infrastructure.Persistence;
 public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
 {
     public DbSet<Project> Projects => Set<Project>();
+
+    internal DbSet<KnowledgeSourceVersion> KnowledgeSources => Set<KnowledgeSourceVersion>();
 
     public DbSet<Job> Jobs => Set<Job>();
 

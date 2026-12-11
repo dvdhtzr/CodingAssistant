@@ -7,6 +7,7 @@ using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Execution;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
+using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Application.Planning;
 using CodingAssistant.Application.Projects;
 using CodingAssistant.Application.Review;
@@ -32,6 +33,9 @@ public static class ApplicationServices
 
         services.AddSingleton<InferenceScheduler>();
         services.AddSingleton<InferenceGate>();
+        services.AddSingleton<KnowledgeIndexService>();
+        services.AddSingleton<KnowledgeRetrievalService>();
+        services.AddSingleton<KnowledgeArchitectureService>();
         services.AddSingleton<RoleModelService>();
 
         services.AddSingleton<SkillService>();

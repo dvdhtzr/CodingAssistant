@@ -6,6 +6,7 @@ using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Execution;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
+using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Application.Observatory;
 using CodingAssistant.Application.Review;
 using CodingAssistant.CodeAtlas;
@@ -107,6 +108,7 @@ public static class CodingAssistantServices
 
         await app.Services.GetRequiredService<JobRunner>().RecoverAsync(cancellation);
         await app.Services.GetRequiredService<InferenceGate>().RecoverAsync(cancellation);
+        await app.Services.GetRequiredService<IKnowledgeIndexStore>().RecoverAsync(cancellation);
         await app.Services.GetRequiredService<EngineeringService>().RecoverAsync(cancellation);
         await app.Services.GetRequiredService<LeadReviewService>().RecoverAsync(cancellation);
         await app.Services.GetRequiredService<ICollaborationStore>().RecoverAsync(cancellation);

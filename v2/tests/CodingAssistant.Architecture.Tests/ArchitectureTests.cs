@@ -95,6 +95,7 @@ public sealed class EndpointAuthenticationTests : IClassFixture<EndpointAuthenti
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseSetting("CodingAssistant:OwnerToken", new string('a', 64));
+            builder.UseSetting("CodingAssistant:KnowledgeEnabled", "true");
             builder.UseSetting("CodingAssistant:DataDirectory",
                 Path.Combine(Path.GetTempPath(), "ca-v2-arch-" + Guid.NewGuid().ToString("N")));
         }

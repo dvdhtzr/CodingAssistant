@@ -25,12 +25,13 @@ internal static class PlanningScenario
         ["Open the page in a browser and add a note"], []);
 
     /// <summary>An interview with one approved specification (its entities are in <see cref="Interview.Added"/>).</summary>
-    public static Interview ApprovedInterview(ProjectId projectId, DateTimeOffset now, string model = Model)
+    public static Interview ApprovedInterview(ProjectId projectId, DateTimeOffset now, string model = Model,
+        string? specification = null)
     {
         var interview = new Interview(projectId, null, [], []);
         interview.CommitTurn(0, null, model, new InterviewReply("Who are the users?", false), now);
         interview.CommitTurn(1, "Me", model, new InterviewReply("What should it do?", false), now);
-        var draft = interview.CommitDraft(3, model, "# Notes\n\n" + new string('s', 200), now);
+        var draft = interview.CommitDraft(3, model, specification ?? ("# Notes\n\n" + new string('s', 200)), now);
         interview.Approve(draft.Version, draft.Sha256, now);
         return interview;
     }

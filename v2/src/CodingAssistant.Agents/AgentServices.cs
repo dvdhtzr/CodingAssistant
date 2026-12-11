@@ -8,6 +8,7 @@ using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Collaboration;
 using CodingAssistant.Application.Drafts;
 using CodingAssistant.Application.Engineering;
+using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Application.Planning;
 using CodingAssistant.Application.Review;
 using Microsoft.Extensions.DependencyInjection;
@@ -30,6 +31,8 @@ public static class AgentServices
     public static IServiceCollection AddAgents(this IServiceCollection services)
     {
         services.TryAddSingleton<IChatClientFactory, OllamaChatClientFactory>();
+        services.TryAddSingleton<IKnowledgeEmbedding, OllamaKnowledgeEmbedding>();
+        services.AddSingleton<IKnowledgeArchitect, KnowledgeArchitect>();
         services.AddSingleton<AgentInvoker>();
         services.AddSingleton<IAgentInvoker>(provider => provider.GetRequiredService<AgentInvoker>());
         services.AddSingleton<IReceiptBoundAgentInvoker>(provider => provider.GetRequiredService<AgentInvoker>());

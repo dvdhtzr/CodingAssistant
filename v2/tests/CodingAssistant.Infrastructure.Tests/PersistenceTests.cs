@@ -7,6 +7,7 @@ using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Execution;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Jobs;
+using CodingAssistant.Domain.Knowledge;
 using CodingAssistant.Domain.Observatory;
 using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
@@ -182,6 +183,10 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
                 context.ObservatoryCaptureMetadata.Add(new ObservatoryCaptureMetadataRow(capture));
                 context.ObservatoryCaptures.Add(new ObservatoryCaptureRow(capture,
                     new ObservatoryEncryptedCapture(new byte[11].Append((byte)(project.Id == doomed.Id ? 1 : 2)).ToArray(), [1], new byte[16])));
+                var knowledgeDraft = new KnowledgeSourceDraft(project.Id, HexId.New(), 0, null,
+                    "Fixture knowledge", "Schema-only knowledge fixture.", "nomic-embed-text:v1.5", Sha256Hex.Of("embedding").Value);
+                context.KnowledgeSources.Add(KnowledgeSourceVersion.Approve(knowledgeDraft,
+                    KnowledgeSourceApproval.Preview(knowledgeDraft).Confirmation, now));
                 context.AgentRoleModels.Add(AgentRoleModel.Choose(project.Id, AgentRole.TechnicalLead, "qwen2.5-coder:14b", now));
                 context.InferenceLeases.Add(InferenceLease.Start(project.Id, AgentRole.TechnicalLead, "ref", null,
                     "qwen2.5-coder:14b", now));

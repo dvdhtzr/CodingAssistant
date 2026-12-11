@@ -1,5 +1,9 @@
 # v2 slice tracker
 
+**Active delivery tracker:** [AK1–AK3 implementation and continuation plan](AK_IMPLEMENTATION_PLAN.md). Continue the first unfinished work package on feature/ak1-agent-knowledge (draft PR #330); one consolidated acceptance gate per feature. This supersedes stale active-work notes, not original criteria.
+
+**Current checkpoint — 2026-12-10:** Owner reports `V8_FINAL_INTEGRATION_PASS` for the V8 development foundation; main inspected at `00fa0c5b004203499e905aaaf3fb8758ab514d45` (PR #329). Raw local final report, tested SHA and counts were not supplied with this amendment; do not infer them. V8 development integration is accepted for sequencing, not generated-source runtime qualification, product acceptance, execution promotion or cutover. D12.4 E3/F and original outstanding qualification obligations remain open, not waived. Owner approved AK1 → AK2 → AK3 before AO4. See [coordinated roadmap](COORDINATED_ROADMAP.md) and [knowledge/tool plan](V8_AGENT_KNOWLEDGE_TOOL_INTEGRATION_PLAN.md).
+
 v2 lives in `v2/` on `main` (since 2026-12-02; started from `a42ea0b`). Design: [ARCHITECTURE.md](ARCHITECTURE.md). Endpoint coverage: [PARITY.md](PARITY.md).
 
 | Slice | Status | PR | Ported smoke checks | Notes |
@@ -12,7 +16,10 @@ v2 lives in `v2/` on `main` (since 2026-12-02; started from `a42ea0b`). Design: 
 | V5 Engineering & Code Atlas | Done; all four PRs owner-host green | V5a: #260; V5b-1: #261; V5b-2: #262; V5c: #263 | Code Atlas: 173 of 242 check sites unchanged, plus 30 import checks | Landed as four PRs; see "V5 plan" |
 | V6 Drafts & Previews | Done; both PRs merged, owner-host tests and V6b EF check green | V6a: #264; V6b: #265 | | 76 of 124 endpoints implemented or replaced |
 | V7 Execution | Formal disposition complete; three explicit blocked routes remain | #266–#288, #304 | | See [V7 disposition](V7_CLOSEOUT_DISPOSITION.md). |
-| V8 Review, Repair, Collaboration | In progress; review, repair, recheck, work-plan and recovery integrated | #290–#300, #306–#307 | | Active following AO3 final acceptance; 30-route registration audit complete; behavioral acceptance pending; see [coordinated roadmap](COORDINATED_ROADMAP.md). |
+| V8 Review, Repair, Collaboration | Development foundation integrated; runtime/product acceptance open | #290–#329 (see historical ledger for exact dispositions) | | Owner-reported V8_FINAL_INTEGRATION_PASS; 30 bounded replacements qualified |
+| AK1 Agent Knowledge (RAG) | Active; acceptance pending | | | Project-scoped local Ollama retrieval |
+| AK2 Agent Capabilities (MCP) | Pending AK1 | | | Explicit local tool grants |
+| AK3 Six-role Knowledge and Tool Integration | Pending AK2 | | | Six-role workflow; precedes AO4 |
 | V9 Frontend | Product scope pending; separate G0 Observatory foundation integrated | | | |
 | V10 Cutover | Not started | | | Owner authorization required |
 
