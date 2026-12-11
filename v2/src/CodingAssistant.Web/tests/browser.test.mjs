@@ -426,11 +426,16 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
     const last = events.at(-1).sequence;
     events = [...events, ...roleNames.map((role, i) => makeEvent(last + i + 1, 'JobSucceeded', role, 'TEST FIXTURE role ' + role))];
     await page.getByRole('button', { name: new RegExp('#' + (last + 6) + '\\b') }).waitFor();
+    const activityFeed = page.getByRole('region', { name: 'Durable activity feed' });
+    const fixtureRow = role => activityFeed.locator('button.event').filter({
+      has: page.getByText('TEST FIXTURE role ' + role, { exact: true }),
+    });
     for (const role of roleNames) {
       await page.getByRole('combobox', { name: 'Actor', exact: true }).selectOption(role);
-      await page.getByRole('button', { name: new RegExp('TEST FIXTURE role ' + role) }).waitFor();
+      await fixtureRow(role).waitFor();
+      assert.equal(await fixtureRow(role).count(), 1);
       for (const otherRole of roleNames.filter(r => r !== role)) {
-        assert.equal(await page.getByRole('button', { name: new RegExp('TEST FIXTURE role ' + otherRole) }).count(), 0);
+        assert.equal(await fixtureRow(otherRole).count(), 0);
       }
     }
     await page.getByRole('button', { name: 'Clear filters' }).click();
