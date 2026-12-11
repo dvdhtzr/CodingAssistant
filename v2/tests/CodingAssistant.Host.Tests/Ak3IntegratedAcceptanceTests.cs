@@ -236,6 +236,9 @@ public sealed class Ak3IntegratedAcceptanceTests
 
                     Assert.Contains(leases, l => l.Model == embedding && l.ModelDigest == pins[embedding]);
                     Assert.False(await db.NativePilotAttempts.AnyAsync(token));
+                    Assert.False(await db.M1RunIntents.AnyAsync(token));
+                    Assert.False(await db.M1RunEvents.AnyAsync(token));
+                    Assert.False(await db.SourceSmokeReceipts.AnyAsync(token));
                     historical = events.Select(e => e.PayloadJson).ToArray();
                 }
             }

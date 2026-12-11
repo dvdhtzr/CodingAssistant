@@ -154,7 +154,7 @@ function ProjectKnowledge({ project }: { project: string }) {
   }
 
   async function previewRetrieval(architecture: boolean) {
-    if (!canPreview || !validSelection || !query.trim() || (architecture && spec?.status !== 'Approved')) return;
+    if (!canPreview || !validSelection || !query.trim() || (architecture && (spec?.status !== 'Approved' || !chosen.every(s => permits(s, 1))))) return;
     const c = begin();
     const body = { query, sources: chosen.map(selectionOf), ...(architecture && spec ? {
       specificationVersion: spec.version, specificationSha256: spec.sha256, topic,
@@ -310,7 +310,7 @@ function ProjectKnowledge({ project }: { project: string }) {
       <label>Architecture topic <select value={topic} onChange={e => { setTopic(e.target.value); invalidate(); }}>
         <option value="technology-stack">Technology stack</option><option value="architecture-style">Architecture style</option></select></label>
       {spec?.status !== 'Approved' && <p>An approved product specification is required for architect recommendations.</p>}
-      <button disabled={!validSelection || !query.trim() || spec?.status !== 'Approved'} onClick={() => void previewRetrieval(true)}>Preview architect recommendation</button>
+      <button disabled={!validSelection || !query.trim() || spec?.status !== 'Approved' || !chosen.every(s => permits(s, 1))} onClick={() => void previewRetrieval(true)}>Preview architect recommendation</button>
     </fieldset>
     <fieldset disabled={!canPreview}><legend>Role-specific knowledge workflow</legend>
       <p>Solution Architect uses the recommendation preview above. Other roles use their existing canonical work and separate approvals. No context permission authorizes execution or MCP tools.</p>
