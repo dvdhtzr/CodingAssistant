@@ -1,6 +1,6 @@
 # V9 — Product experience
 
-Status: V9.0 proposal; owner plan approval pending. Baseline main 04b0925560e1b4e294921a9b02425512490481ad, AO5 merge 608793e5192b3cf0591e2d684fde38d429eb61ef (PR #334). Owner endorsed D1–D6 and directed V9.0 planning on 2026-12-12; this is not substantial implementation, acceptance, execution promotion or merge authorization.
+Status: V9.0 design proposal ready for owner review; exact plan and amendment approval pending. See closeout proposal in V9_IMPLEMENTATION_PLAN.md. Baseline main 04b0925560e1b4e294921a9b02425512490481ad, AO5 merge 608793e5192b3cf0591e2d684fde38d429eb61ef (PR #334). Owner endorsed D1–D6 and directed V9.0 planning on 2026-12-12; this is not substantial implementation, acceptance, execution promotion or merge authorization.
 
 ## Product intent and authority
 
@@ -33,7 +33,7 @@ I Observatory: full-screen accepted workspace, graph/timeline/sequence, debugger
 
 ## Component reuse inventory (source-inspected)
 
-V1 paths under src/CodingAssistant.Web/src/components: App, Workbench (ProjectSwitcher/Sidebar/Inspector/Overview), EngineeringStudio, InterviewStudio, InterviewAnswerComposer, ConversationWorkroom, OwnerDecisionInbox, ArchitectureStudio, TechnicalLeadStudio, CommandActivity, MissionDestinations, ProjectJourney, EngineeringWorkspace, TeamWorkroom, LeadReviewPanel, CollaborationPanel, DeliveryEvidencePanel, VerificationTimeline. App/Workbench/EngineeringStudio/InterviewStudio/ArchitectureStudio/TechnicalLeadStudio/CommandActivity/MissionDestinations inspected for imports/exports and interactions; other names confirmed by imports, detailed port assessment remains a task. Port presentation and behavior selectively, not v1 /api/tasks contracts, token prop drilling, polling loops, or execution controls. V1 untouched. V2 src/main.tsx selects Observatory, Coordination, Knowledge, Capabilities by fragment; use current workspace components, existing shared/api.ts and shared/activityConnection.ts, role/evidence helpers in observatory/observation.ts and workflow.ts, WorkflowPanel, RecordingPanel, lineageApi, knowledgeApi, CurationFields. Keep accepted component behavior; adapt project context rather than duplicate stores or permission controls.
+V1 paths under src/CodingAssistant.Web/src/components: App, Workbench (ProjectSwitcher/Sidebar/Inspector/Overview), EngineeringStudio, InterviewStudio, InterviewAnswerComposer, ConversationWorkroom, OwnerDecisionInbox, ArchitectureStudio, TechnicalLeadStudio, CommandActivity, MissionDestinations, ProjectJourney, EngineeringWorkspace, TeamWorkroom, LeadReviewPanel, CollaborationPanel, DeliveryEvidencePanel, VerificationTimeline. App/Workbench/EngineeringStudio/InterviewStudio/ArchitectureStudio/TechnicalLeadStudio/CommandActivity/MissionDestinations inspected for imports/exports and interactions; InterviewAnswerComposer, ConversationWorkroom, OwnerDecisionInbox, EngineeringWorkspace, TeamWorkroom, DeliveryEvidencePanel and VerificationTimeline also inspected for exports/behavior; remaining detailed component port review at implementation. Port presentation and behavior selectively, not v1 /api/tasks contracts, token prop drilling, polling loops, or execution controls. V1 untouched. V2 src/main.tsx selects Observatory, Coordination, Knowledge, Capabilities by fragment; use current workspace components, existing shared/api.ts and shared/activityConnection.ts, role/evidence helpers in observatory/observation.ts and workflow.ts, WorkflowPanel, RecordingPanel, lineageApi, knowledgeApi, CurationFields. Keep accepted component behavior; adapt project context rather than duplicate stores or permission controls.
 
 ## Narrow architecture amendment requiring exact-plan approval
 
@@ -42,3 +42,7 @@ ADR V2-001 §3 says “v2 restructures the frontend code; it is not a visual red
 ## Exclusions and honesty
 
 No AO5 reopening without product-blocking regression; no AO6 scope, AET-11 live qualification claim, V10 move/cutover/data migration, unrestricted agent messaging or MCP, generated code execution, production activation, cloud inference, model substitution or download. Preserve G1/G2, #76/#92/#111, D12.4 E3/F, all 20 original AET scenarios and evidence boundaries, independent Lead/QA reviews, authorization, provenance, durability, migration/rollback. V1 remains active until separately authorized V10.
+
+## Design review clarification
+
+Code Atlas replay retains graph checkpoints and changed path hashes, not guaranteed old file bytes. Display exact saved run files and actual available historical metadata; no reconstructed text as evidence. Central owner inbox is project-scoped, with existing project switching. Root V2 shell and optional workspaces respect Host feature flags. See exact proposed ADR amendment and schema-verification boundary in V9_IMPLEMENTATION_PLAN.md. These are proposed implementation choices, not new workflow permission.
