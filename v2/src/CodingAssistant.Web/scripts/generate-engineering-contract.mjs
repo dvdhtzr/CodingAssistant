@@ -1079,6 +1079,34 @@ export const engineeringOperations = [
     "query": []
   },
   {
+    "id": "V9StagedSuccessorPreview",
+    "method": "get",
+    "path": "/api/projects/{projectId}/repair-cycles/{cycleId}/staged-successor-preview",
+    "status": "200",
+    "responseFields": [
+      "projectId",
+      "failedCycleId",
+      "failedChildRunId",
+      "failedBindingSha256",
+      "failedEvidenceSha256",
+      "parentRunId",
+      "parentSourceSha256",
+      "proposalId",
+      "proposalSha256",
+      "triageSha256",
+      "triageRevision",
+      "paths",
+      "model",
+      "modelDigest",
+      "confirmation"
+    ],
+    "pathParams": [
+      "cycleId",
+      "projectId"
+    ],
+    "query": []
+  },
+  {
     "id": "V9StartRecheck",
     "method": "post",
     "path": "/api/projects/{projectId}/repair-cycles/{cycleId}/recheck",
