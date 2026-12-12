@@ -21,15 +21,15 @@ internal static class ObservatoryHistoryEndpoints
                 (prefix is not null && (prefix.Length is < 1 or > HexId.Length ||
                     prefix.Any(c => c is not (>= '0' and <= '9') and not (>= 'a' and <= 'f')))))
             {
-                throw new DomainException(ErrorCode.InvalidInput)
-            .WithName("V9ObservationHistory").Produces<InvocationHistoryPage>();
+                throw new DomainException(ErrorCode.InvalidInput);
             }
 
             _ = await projects.GetAsync(project, cancellation);
             return Results.Ok(allRoles
                 ? await roles.ListAsync(project, prefix, watermark, before, take, cancellation)
                 : await reader.ListAsync(project, prefix, watermark, before, take, cancellation));
-        });
+        })
+            .WithName("V9ObservationHistory").Produces<InvocationHistoryPage>();
 
         api.MapGet("/projects/{projectId}/observatory/invocations/{invocationId}", async (string projectId,
             string invocationId, long watermark, long? after, int? limit, IObservatoryHistoryReader reader,
@@ -41,8 +41,7 @@ internal static class ObservatoryHistoryEndpoints
             var take = limit ?? 100;
             if (watermark < 0 || start < 0 || start > watermark || take is < 1 or > 200)
             {
-                throw new DomainException(ErrorCode.InvalidInput)
-            .WithName("V9ObservationDetail").Produces<V9HistoryDetail>();
+                throw new DomainException(ErrorCode.InvalidInput);
             }
 
             _ = await projects.GetAsync(project, cancellation);
@@ -51,6 +50,7 @@ internal static class ObservatoryHistoryEndpoints
                 : await reader.ReadAsync(project, invocationId, watermark, start, take + 1, cancellation);
             var views = rows.Take(take).Select(ActivityEndpoints.ActivityEventView.From).ToList();
             return Results.Ok(new V9HistoryDetail(views, watermark, rows.Count > take ? views[^1].Sequence : (long?)null));
-        });
+        })
+            .WithName("V9ObservationDetail").Produces<V9HistoryDetail>();
     }
 }

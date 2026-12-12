@@ -78,12 +78,12 @@ public static class KnowledgeEndpoints
             var digest = await RequireInstalledAsync(models, request.Model, cancellation);
             if (digest != request.ModelDigest)
             {
-                throw new DomainException(ErrorCode.LocalModelUnavailable)
-            .WithName("V9KnowledgeApproveSource").Produces<KnowledgeSourceSummary>();
+                throw new DomainException(ErrorCode.LocalModelUnavailable);
             }
 
             return Results.Ok(await sources.ApproveAsync(Draft(id, request, digest), request.Confirmation, cancellation));
-        });
+        })
+            .WithName("V9KnowledgeApproveSource").Produces<KnowledgeSourceSummary>();
 
         group.MapPost("/sources/revoke-preview", async (string projectId, RevokeRequest request,
             IKnowledgeSourceStore sources, CancellationToken cancellation) =>
@@ -111,12 +111,12 @@ public static class KnowledgeEndpoints
                 request.ApprovalSha256, cancellation);
             if (source.IndexState != KnowledgeIndexState.None)
             {
-                throw new DomainException(ErrorCode.InvalidState)
-            .WithName("V9KnowledgeIndexPreview").Produces<V9KnowledgeConfirmation>();
+                throw new DomainException(ErrorCode.InvalidState);
             }
 
             return Results.Ok(new V9KnowledgeConfirmation(KnowledgeIndexProtocol.Confirmation(source, request.RequestId)));
-        });
+        })
+            .WithName("V9KnowledgeIndexPreview").Produces<V9KnowledgeConfirmation>();
 
         group.MapPost("/index", async (string projectId, IndexRequest request, KnowledgeIndexService indexing,
             CancellationToken cancellation) =>
