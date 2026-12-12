@@ -68,7 +68,7 @@ export function deliveryDetails(raw:unknown,project:string){
     receipts:rows(b.receipts,1000,x=>{const r=record(x);return {criterionId:text(r.criterionId,120),leaseId:id(r.leaseId),responseSha256:digest(r.responseSha256),rationaleSha256:digest(r.rationaleSha256),verdict:text(r.verdict,80)};})}:null;
   const cov=v.behavioralCoverage==null?null:record(v.behavioralCoverage);
   if(cov)noExecution(cov,['executionEnabled','productAccepted','runtimeQualified']);
-  const coverage=cov?{current:flag(cov.matchesCurrentSavedEvidence),driverRevalidated:flag(cov.driverRevalidated),authority:digest(record(cov.authority).authoritySha256)}:null;
+  const coverage=cov?{current:flag(cov.matchesCurrentSavedEvidence),driverRevalidated:flag(cov.driverRevalidated),authority:record(cov.authority).authoritySha256==null?null:digest(record(cov.authority).authoritySha256)}:null;
   const prep=v.acceptancePreparation==null?null:record(v.acceptancePreparation);
   if(prep)noExecution(prep,['productAcceptanceAvailable','runtimeResultsAccepted']);
   const preparation=prep?{cleanupPending:flag(prep.nativeCleanupPending),required:strings(prep.requiredEvidence),

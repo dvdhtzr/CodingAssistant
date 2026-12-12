@@ -5,7 +5,6 @@ import {useOwnerAction} from './ownerAction';
 import {record,text,type Plan} from './planningModel';
 import {id,digest,flag,nullable,rows,date,noExecution,operations,policyView,policyCurrent,delegationReview,boundRun,type Run,type Policy} from './engineeringModel';
 import {safeInteger} from './model';
-import type {ProductSchemas as S} from './generated/engineering.generated';
 
 const readPolicy=async(c:ProductClient,p:string,s:AbortSignal)=>nullable(record(await c.engineering('V9Delegation',p,s)).policy,v=>policyView(v,p));
 const readHistory=async(c:ProductClient,p:string,s:AbortSignal)=>rows(record(await c.engineering('V9DelegationHistory',p,s)).history,1000,v=>policyView(v,p));

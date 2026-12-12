@@ -164,6 +164,7 @@ export class ProductClient {
     return this.send('V9ProjectActivity', signal, id, { after, limit: 200 });
   }
   roster(signal: AbortSignal) { return this.send('V9AgentRoster', signal); }
+  runtimeProfiles(signal: AbortSignal) { return this.send('V9RuntimeProfiles', signal); }
   roleModels(id: string, signal: AbortSignal) { return this.send('V9RoleModels', signal, id); }
   leases(id: string, signal: AbortSignal) { return this.send('V9InferenceLeases', signal, id, { limit: 200 }); }
   handoffs(id: string, signal: AbortSignal) { return this.send('V9Handoffs', signal, id); }
@@ -206,7 +207,20 @@ export class ProductClient {
     query?: EngineeringOperations[K]['query'];
     body?: EngineeringOperations[K]['body'];
   } = {}): Promise<Response<K>> {
-    return this.send(id, signal, project, args.query, args.body, undefined, args.path as Record<string, unknown> | undefined);
+    return this.send<K>(id, signal, project, args.query as Operations[K]['query'] | undefined, args.body as Body<K> | undefined, undefined, args.path as Record<string, unknown> | undefined);
+  }
+  async sourceArchive(project: string, runId: string, signal: AbortSignal): Promise<Blob> {
+    if (!validId(project) || !validId(runId)) throw new Error('Invalid source archive scope');
+    const token = await this.token();
+    if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+    const response = await fetch('/api/projects/' + project + '/engineering-runs/' + runId + '/zip', {
+      signal, cache: 'no-store', credentials: 'omit', redirect: 'error', headers: { Authorization: 'Bearer ' + token }
+    });
+    if (response.status !== 200) throw new ProductError(response.status, null);
+    if (response.headers.get('content-type')?.split(';')[0].toLowerCase() !== 'application/zip') throw new Error('Unexpected archive media type');
+    const blob = await response.blob();
+    if (blob.size < 22 || blob.size > 1_000_000) throw new Error('Archive size outside source bounds');
+    return blob;
   }
 }
 

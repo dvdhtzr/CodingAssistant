@@ -101,7 +101,7 @@ export function RepairWorkspace({onBusy,run,delivery,lead,qa,onHistorical}:{onBu
   const p=useProjectQuery('repair-proposal',readProposal),cycles=useProjectQuery('repair-cycles',readCycles);
   const action=useOwnerAction(onBusy,()=>{p.reload();cycles.reload();});
   const readback=(s:AbortSignal)=>Promise.all([readProposal(action.client,action.projectId,s),readCycles(action.client,action.projectId,s)]);
-  const [chosen,setChosen]=useState<string[]>([]),[confirm,setConfirm]=useState<{binding:string;paths:string[]}|null>(null),[stop,setStop]=useState('');
+  const [chosen,setChosen]=useState<string[]>([]),[confirm,setConfirm]=useState<{binding:string;paths:string[]}|null>(null),[stop,setStop]=useState(''),[openRecheck,setOpenRecheck]=useState('');
   const prop=p.value,disabled=p.loading||cycles.loading||!!p.error||!!cycles.error||action.busy||action.uncertain;
   const eligible=!!prop&&!!run&&!!delivery&&sameSource(run,delivery)&&delivery.currentSource&&prop.current&&prop.runId===run.run.id&&
     prop.sourceSha256===delivery.sourceSha256&&prop.lineageSha256===delivery.lineageSha256&&prop.planSha256===run.run.planSha256;
@@ -137,6 +137,6 @@ export function RepairWorkspace({onBusy,run,delivery,lead,qa,onHistorical}:{onBu
       <button onClick={()=>onHistorical(c.parentRunId)}>Read parent source</button><button onClick={()=>onHistorical(c.runId)}>Read child source</button>
       {['Queued','Running'].includes(c.jobState)&&<button disabled={disabled} onClick={()=>setStop(c.id)}>Review stop repair</button>}
       {stop===c.id&&<div className="confirmation"><p>Stop this exact repair cycle?</p><button disabled={disabled} onClick={()=>{setStop('');void action.run(async s=>cycle(await action.client.engineering('V9CancelRepairCycle',action.projectId,s,{path:{cycleId:c.id}}),action.projectId),readback);}}>Confirm stop</button><button onClick={()=>setStop('')}>Cancel</button></div>}
-      <RecheckPanel cycle={c} run={run} delivery={delivery} onBusy={onBusy}/></article>)}
+      <button onClick={()=>setOpenRecheck(old=>old===c.id?'':c.id)}>{openRecheck===c.id?'Hide':'Inspect'} independent recheck</button>{openRecheck===c.id&&<RecheckPanel cycle={c} run={run} delivery={delivery} onBusy={onBusy}/>}</article>)}
   </section>;
 }

@@ -3,7 +3,7 @@ import type { ProductClient } from './client';
 import { useProjectQuery } from './scope';
 import { useOwnerAction } from './ownerAction';
 import { SpecificationApproval, useInterview } from './Conversation';
-import { currentDecision, decisionReview, planApproval, requiredTopics, type Decision, type Plan, type Specification } from './planningModel';
+import { currentDecision, decisionReview, planApproval, requiredTopics, record, text, type Decision, type Plan, type Specification } from './planningModel';
 import type { ProductSchemas as S } from './generated/next.generated';
 
 const readDecisions=(client:ProductClient,id:string,signal:AbortSignal)=>client.decisions(id,signal);
@@ -47,25 +47,38 @@ function History({topic}:{topic:string}){
   </div>;
 }
 
+const readProfiles=async(c:ProductClient,_p:string,s:AbortSignal)=>{
+  const v=record(await c.runtimeProfiles(s));
+  if(v.registryExecutionAvailable!==false||!Array.isArray(v.profiles)||v.profiles.length>100)throw Error('Invalid runtime profile registry');
+  return v.profiles.map(raw=>{const p=record(raw);if(p.executableViaRegistry!==false)throw Error('Unexpected executable profile');return {id:text(p.id,80),description:text(p.description,2000),status:text(p.qualificationStatus,100)};});
+};
+function RuntimeProfileSelect({value,onChange,disabled}:{value:string;onChange:(value:string)=>void;disabled:boolean}){
+  const q=useProjectQuery('runtime-profiles',readProfiles);
+  return <label>Declared runtime profile (planning only)<select value={value} disabled={disabled||q.loading||!!q.error} onChange={e=>onChange(e.target.value)}><option value="">None</option>{q.value?.map(p=><option key={p.id} value={p.id}>{p.id} · {p.status}</option>)}</select>{q.error&&<span role="alert">Profile registry unavailable</span>}</label>;
+}
 function OwnerProposal({topic,disabled,submit}:{topic:string;disabled:boolean;submit:(rationale:string,options:S['ArchitectureOption'][],recommended:string)=>Promise<boolean>}){
-  const initial=()=>({label:'',benefit:'',tradeoff:''});
+  const initial=()=>({label:'',benefit:'',tradeoff:'',runtimeProfileId:''});
+  const [profilesOpen,setProfilesOpen]=useState(false);
   const [rationale,setRationale]=useState('');
   const [options,setOptions]=useState([initial(),initial()]);
   const [recommend,setRecommend]=useState(0);
-  function change(index:number,key:'label'|'benefit'|'tradeoff',value:string){setOptions(old=>old.map((o,i)=>i===index?{...o,[key]:value}:o));}
+  function change(index:number,key:'label'|'benefit'|'tradeoff'|'runtimeProfileId',value:string){setOptions(old=>old.map((o,i)=>i===index?{...o,[key]:value}:o));}
   const valid=rationale.trim()&&options.every(o=>o.label.trim()&&o.benefit.trim()&&o.tradeoff.trim());
   async function send(e:FormEvent){
     e.preventDefault();if(!valid||disabled)return;
-    const rows=options.map((o,i)=>({id:'option-'+(i+1),label:o.label.trim(),benefit:o.benefit.trim(),tradeoff:o.tradeoff.trim(),runtimeProfileId:null}));
+    const rows=options.map((o,i)=>({id:'option-'+(i+1),label:o.label.trim(),benefit:o.benefit.trim(),tradeoff:o.tradeoff.trim(),runtimeProfileId:o.runtimeProfileId||null}));
     if(await submit(rationale.trim(),rows,rows[recommend].id)){setRationale('');setOptions([initial(),initial()]);setRecommend(0);}
   }
   return <form onSubmit={e=>void send(e)}>
     <p className="muted">Record an owner-authored proposal for {label(topic)}. This is not an approval.</p>
+    <button type="button" disabled={disabled} onClick={()=>setProfilesOpen(x=>!x)}>{profilesOpen?'Hide':'Select'} runtime profiles</button>
     <label>Rationale<textarea required maxLength={2000} rows={3} value={rationale} disabled={disabled} onChange={e=>setRationale(e.target.value)}/></label>
     {options.map((o,i)=><fieldset key={i} disabled={disabled}><legend>Alternative {i+1}</legend>
       <label>Label<input required maxLength={100} value={o.label} onChange={e=>change(i,'label',e.target.value)}/></label>
       <label>Benefit<textarea required maxLength={500} rows={2} value={o.benefit} onChange={e=>change(i,'benefit',e.target.value)}/></label>
       <label>Tradeoff<textarea required maxLength={500} rows={2} value={o.tradeoff} onChange={e=>change(i,'tradeoff',e.target.value)}/></label>
+      {profilesOpen&&<RuntimeProfileSelect value={o.runtimeProfileId} onChange={value=>change(i,'runtimeProfileId',value)} disabled={disabled}/>}
+      {!profilesOpen&&o.runtimeProfileId&&<p>Declared profile: {o.runtimeProfileId}</p>}
       <label className="choice-row"><input type="radio" name={'recommend-'+topic} checked={recommend===i} onChange={()=>setRecommend(i)}/>Recommend this alternative</label>
     </fieldset>)}
     <button type="button" disabled={disabled||options.length>=6} onClick={()=>setOptions(old=>[...old,initial()])}>Add alternative</button>
@@ -93,7 +106,7 @@ function PlanDetails({plan,disabled,eligible,approve}:{plan:Plan;disabled:boolea
   </article>;
 }
 
-export function Planning({onBusy,onConversation,knowledgeEnabled}:{onBusy:(busy:boolean)=>void;onConversation:()=>void;knowledgeEnabled:boolean}){
+export function Planning({onBusy,onConversation,onEngineering,knowledgeEnabled}:{onBusy:(busy:boolean)=>void;onConversation:()=>void;onEngineering:()=>void;knowledgeEnabled:boolean}){
   const interview=useInterview(), decisions=useProjectQuery('decisions',readDecisions), plan=useProjectQuery('implementation-plan',readPlan);
   const [focus,setFocus]=useState<string|null>(null);
   const [history,setHistory]=useState<string|null>(null);
@@ -178,7 +191,7 @@ export function Planning({onBusy,onConversation,knowledgeEnabled}:{onBusy:(busy:
         approve={()=>void action.run(signal=>action.client.approvePlan(action.projectId,planApproval(currentPlan),signal),readback)}/>}
       {plan.value?.history.filter(p=>p.planSha256!==currentPlan?.planSha256).map(p=><details key={p.planSha256}>
         <summary>Historical plan r{p.revision} · {p.effectiveStatus}</summary><PlanDetails plan={p} eligible={false} disabled approve={()=>{}}/></details>)}
-      {eligiblePlan&&currentPlan?.status==='Approved'&&<p className="muted">Plan approved. Engineering admission is separate and is not yet integrated in this workspace.</p>}
+      {eligiblePlan&&currentPlan?.status==='Approved'&&<><p className="muted">Plan approved. Engineering admission remains a separate explicit operation.</p><button className="primary" disabled={disabled} onClick={onEngineering}>Continue to engineering</button></>}
     </section>
   </section>;
 }

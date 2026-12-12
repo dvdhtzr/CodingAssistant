@@ -8,6 +8,8 @@ import { CreateProject, DeleteProject } from './ProjectForms';
 import { Conversation } from './Conversation';
 import { Planning } from './Planning';
 import { TeamPanel } from './TeamPanel';
+import { Engineering } from './Engineering';
+import { Quality } from './Quality';
 import type { ProductSchemas } from './generated/product.generated';
 
 type Features = ProductSchemas['FeatureAvailabilityView'];
@@ -16,7 +18,7 @@ const destinations: { id: Destination; name: string }[] = [
   { id: 'planning', name: 'Architecture & plan' }, { id: 'engineering', name: 'Engineering' },
   { id: 'quality', name: 'Source & quality' }, { id: 'activity', name: 'Activity' },
 ];
-const enabledDestinations = new Set<Destination>(['home','conversation','planning','activity']);
+const enabledDestinations = new Set<Destination>(['home','conversation','planning','engineering','quality','activity']);
 
 function useNavigation() {
   const [nav, setNav] = useState<Navigation>(() => readNavigation(location.hash));
@@ -200,7 +202,9 @@ function ProjectWorkroom({ destination, activity, client, onBusy, onDeleted, ref
     {(visited.has('conversation')||destination==='conversation')&&<div hidden={destination!=='conversation'}>
       <Conversation onBusy={onBusy} onPlanning={()=>navigate('planning')} knowledgeEnabled={knowledgeEnabled}/></div>}
     {(visited.has('planning')||destination==='planning')&&<div hidden={destination!=='planning'}>
-      <Planning onBusy={onBusy} onConversation={()=>navigate('conversation')} knowledgeEnabled={knowledgeEnabled}/></div>}
+      <Planning onBusy={onBusy} onConversation={()=>navigate('conversation')} onEngineering={()=>navigate('engineering')} knowledgeEnabled={knowledgeEnabled}/></div>}
+    {destination==='engineering'&&<Engineering onBusy={onBusy} onQuality={()=>navigate('quality')} onPlanning={()=>navigate('planning')}/>}
+    {destination==='quality'&&<Quality onBusy={onBusy} onEngineering={()=>navigate('engineering')}/>}
   </section>;
 }
 

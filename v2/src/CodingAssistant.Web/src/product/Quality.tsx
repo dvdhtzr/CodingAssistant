@@ -67,6 +67,7 @@ function ReviewDetails({review,kind,current}:{review:Review;kind:ReviewKind;curr
 export function Quality({onBusy,onEngineering}:{onBusy:(busy:boolean)=>void;onEngineering:()=>void}){
   const latest=useProjectQuery('latest-run',readRun),delivery=useProjectQuery('delivery-evidence',readDelivery),lead=useProjectQuery('latest-lead',readLead),qa=useProjectQuery('latest-qa',readQa);
   const [historical,setHistorical]=useState('');
+  const [scopeOpen,setScopeOpen]=useState(false),[atlasOpen,setAtlasOpen]=useState(false);
   const [confirm,setConfirm]=useState<{kind:ReviewKind;verb:'start'|'stop';binding:string}|null>(null);
   const reload=()=>{latest.reload();delivery.reload();lead.reload();qa.reload();};
   const action=useOwnerAction(onBusy,reload);
@@ -87,8 +88,8 @@ export function Quality({onBusy,onEngineering}:{onBusy:(busy:boolean)=>void;onEn
     {error&&<p role="alert" className="error">{error} New review actions disabled.</p>}{action.error&&<p role="alert" className="error">{action.error}</p>}
     {!run&&!latest.loading&&<button onClick={onEngineering}>Open engineering workspace</button>}
     {run&&<><p>Latest run: {run.run.state} · <code className="digest">{run.run.id}</code></p><SourceFiles key={run.run.id} run={run} onBusy={onBusy}/>
-      <details><summary>Read source readiness and verification scope</summary><ScopeEvidence key={run.run.id} runId={run.run.id}/></details>
-      <details><summary>Explore Code Atlas and retained graph checkpoints</summary><AtlasWorkspace key={run.run.id} run={run}/></details></>}
+      <details onToggle={e=>setScopeOpen(e.currentTarget.open)}><summary>Read source readiness and verification scope</summary>{scopeOpen&&<ScopeEvidence key={run.run.id} runId={run.run.id}/>}</details>
+      <details onToggle={e=>setAtlasOpen(e.currentTarget.open)}><summary>Explore Code Atlas and retained graph checkpoints</summary>{atlasOpen&&<AtlasWorkspace key={run.run.id} run={run}/>}</details></>}
     <section className="next-step"><h3>Independent reviews</h3>
       {!eligible&&<p>Start is unavailable until the Host reports complete current source and exact lineage.</p>}
       {(['lead','qa'] as const).map(kind=>{const r=kind==='lead'?lead.value:qa.value;return <div key={kind}>
