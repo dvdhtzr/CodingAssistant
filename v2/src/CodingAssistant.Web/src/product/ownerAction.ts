@@ -5,7 +5,7 @@ import { useProjectScope } from './scope';
 // No mutation is replayed. Even a successful response is followed by fresh persisted readback.
 // Uncertain results block further actions until an explicit successful refresh.
 export function useOwnerAction(onBusy: (busy: boolean) => void, reload: () => void) {
-  const { client, projectId } = useProjectScope();
+  const { client, projectId, invalidate } = useProjectScope();
   const active = useRef<AbortController | null>(null);
   const mounted = useRef(true);
   const [busy,setBusy]=useState(false);
@@ -30,7 +30,7 @@ export function useOwnerAction(onBusy: (busy: boolean) => void, reload: () => vo
     }
     try{
       if(!abort.signal.aborted)await readback(abort.signal);
-      if(mounted.current&&!abort.signal.aborted){setUncertain(false);reload();}
+      if(mounted.current&&!abort.signal.aborted){setUncertain(false);invalidate();reload();}
     }catch{
       if(mounted.current&&!abort.signal.aborted){
         setUncertain(true);setError('Saved outcome could not be read. Refresh before another action.');
@@ -44,7 +44,7 @@ export function useOwnerAction(onBusy: (busy: boolean) => void, reload: () => vo
   async function reconcile(readback:(signal:AbortSignal)=>Promise<unknown>){
     if(active.current)return;
     const abort=new AbortController();active.current=abort;setBusy(true);onBusy(true);
-    try{await readback(abort.signal);if(mounted.current&&!abort.signal.aborted){setUncertain(false);setError('');reload();}}
+    try{await readback(abort.signal);if(mounted.current&&!abort.signal.aborted){setUncertain(false);setError('');invalidate();reload();}}
     catch{if(mounted.current&&!abort.signal.aborted)setError('Unable to read saved state. No new action authorized.');}
     finally{if(active.current===abort)active.current=null;if(mounted.current){setBusy(false);onBusy(false);}}
   }

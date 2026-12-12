@@ -1,16 +1,18 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState, useCallback, type ReactNode } from 'react';
 import type { ProductClient } from './client';
 import type { Project } from './model';
 
 type Entry = { epoch: number; value: unknown };
-type Scope = { client: ProductClient; projectId: string; epoch: number; cache: Map<string, Entry> };
+type Scope = { client: ProductClient; projectId: string; epoch: number; cache: Map<string, Entry>; invalidate: () => void };
 const Context = createContext<Scope | null>(null);
 
 // One scoped cache, discarded when project or authenticated client changes.
 // The event epoch invalidates read projections; it is not a server revision.
-export function ProjectScope({ client, projectId, epoch, children }: Omit<Scope, 'cache'> & { children: ReactNode }) {
+export function ProjectScope({ client, projectId, epoch, children }: Omit<Scope, 'cache' | 'invalidate'> & { children: ReactNode }) {
   const cache = useMemo(() => new Map<string, Entry>(), [client, projectId]);
-  const value = useMemo(() => ({ client, projectId, epoch, cache }), [client, projectId, epoch, cache]);
+  const [invalidations,setInvalidations]=useState(0);
+  const invalidate=useCallback(()=>{cache.clear();setInvalidations(n=>n+1);},[cache]);
+  const value = useMemo(() => ({ client, projectId, epoch: epoch + invalidations, cache, invalidate }), [client, projectId, epoch, invalidations, cache, invalidate]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 

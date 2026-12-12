@@ -1,4 +1,5 @@
 using CodingAssistant.Application.Review;
+using CodingAssistant.Domain.Review;
 using CodingAssistant.Domain.Primitives;
 
 namespace CodingAssistant.Host.Endpoints;
@@ -28,7 +29,8 @@ public static class RepairProposalEndpoints
             RecordIssueDispositionRequest request, IssueDispositionService service, CancellationToken cancellation) =>
             Results.Ok(await service.DisposeAsync(ProjectId.Parse(projectId),
                 new IssueDispositionCommand(issueId, request.Rationale, request.ExpectedRevision, request.OwnerAuthorized),
-                cancellation)));
+                cancellation)))
+            .WithName("V9IssueDisposition").Produces<IssueDispositionRecord>();
 
         const string proposals = "/projects/{projectId}/repair-proposals";
         api.MapPost(proposals, async (string projectId, CreateRepairProposalRequest request,

@@ -1118,25 +1118,6 @@ export const engineeringOperations = [
     "query": []
   },
   {
-    "id": "V9Recheck",
-    "method": "get",
-    "path": "/api/projects/{projectId}/repair-cycles/{cycleId}/recheck/{recheckId}",
-    "status": "200",
-    "responseFields": [
-      "id",
-      "cycleId",
-      "state",
-      "createdUtc",
-      "findings"
-    ],
-    "pathParams": [
-      "cycleId",
-      "projectId",
-      "recheckId"
-    ],
-    "query": []
-  },
-  {
     "id": "V9ResumeCollaborationAfterRepair",
     "method": "post",
     "path": "/api/projects/{projectId}/repair-cycles/{cycleId}/resume-collaboration",
@@ -1185,6 +1166,49 @@ export const engineeringOperations = [
     "pathParams": [
       "cycleId",
       "projectId"
+    ],
+    "query": []
+  },
+  {
+    "id": "V9IssueDisposition",
+    "method": "post",
+    "path": "/api/projects/{projectId}/engineering-issues/{issueId}/disposition",
+    "status": "200",
+    "responseFields": [
+      "issueId",
+      "revision",
+      "decision",
+      "rationale",
+      "ownerId",
+      "referencesSha256"
+    ],
+    "pathParams": [
+      "projectId",
+      "issueId"
+    ],
+    "query": [],
+    "requestFields": [
+      "rationale",
+      "expectedRevision",
+      "ownerAuthorized"
+    ]
+  },
+  {
+    "id": "V9RepairRecovery",
+    "method": "get",
+    "path": "/api/projects/{projectId}/repair-proposals/{proposalId}/recovery",
+    "status": "200",
+    "responseFields": [
+      "outcomes",
+      "alternateStrategyUsed",
+      "groundedFindingPaths",
+      "cycleInFlight",
+      "stopped",
+      "decision"
+    ],
+    "pathParams": [
+      "projectId",
+      "proposalId"
     ],
     "query": []
   }
