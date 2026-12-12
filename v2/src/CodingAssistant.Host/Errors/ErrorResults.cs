@@ -10,6 +10,8 @@ public static class ErrorResults
 {
     public const int ClientClosedRequest = 499;
 
+    public sealed record ErrorView(string Error);
+
     public static int StatusFor(ErrorCategory category) => category switch
     {
         ErrorCategory.Validation => StatusCodes.Status400BadRequest,
@@ -23,7 +25,7 @@ public static class ErrorResults
     };
 
     public static IResult For(ErrorCode error) =>
-        Results.Json(new { error = error.Code }, statusCode: StatusFor(error.Category));
+        Results.Json(new ErrorView(error.Code), statusCode: StatusFor(error.Category));
 
     /// <summary>Applies the mapping to every endpoint in a route group.</summary>
     public static RouteGroupBuilder WithErrorMapping(this RouteGroupBuilder group)

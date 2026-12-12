@@ -40,6 +40,12 @@ public sealed record RepairCycleView(string Id, string ProjectId, string RunId, 
 /// <summary>Whether an admission created a new cycle or replayed an exact current one.</summary>
 public sealed record RepairCycleAdmission(JobId Cycle, bool Created);
 
+/// <summary>Read-only failed-sibling evidence for a separate, exact owner confirmation. Not a grant.</summary>
+public sealed record StagedSuccessorPreview(string ProjectId, string FailedCycleId, string FailedChildRunId,
+    string FailedBindingSha256, string FailedEvidenceSha256, string ParentRunId, string ParentSourceSha256,
+    string ProposalId, string ProposalSha256, string TriageSha256, int TriageRevision, IReadOnlyList<string> Paths,
+    string Model, string ModelDigest, string Confirmation);
+
 /// <summary>The exact authority and source of one in-flight repair, recaptured before inference and before saving.</summary>
 public sealed record RepairCycleWork(RepairCycleBinding Binding, EngineeringRunState Child, string Objective,
     IReadOnlyList<EngineeringFinding> Findings);
@@ -66,6 +72,8 @@ public interface IRepairCycleStore
     Task<RepairCycleView?> LatestAsync(ProjectId project, CancellationToken cancellation);
 
     Task<RepairCycleView> GetAsync(ProjectId project, JobId cycle, CancellationToken cancellation);
+
+    Task<StagedSuccessorPreview> PreviewStagedSuccessorAsync(ProjectId project, JobId failedCycle, CancellationToken cancellation);
 
     Task<RepairCycleWork> RequireWorkAsync(ProjectId project, JobId cycle, string? binding, CancellationToken cancellation);
 
@@ -175,6 +183,9 @@ public sealed class RepairCycleService(IRepairCycleStore store, EngineeringServi
 
     public Task<RepairCycleView> GetAsync(ProjectId project, string cycleId, CancellationToken cancellation) =>
         store.GetAsync(project, JobId.Parse(cycleId), cancellation);
+
+    public Task<StagedSuccessorPreview> PreviewStagedSuccessorAsync(ProjectId project, string failedCycleId, CancellationToken cancellation) =>
+        store.PreviewStagedSuccessorAsync(project, JobId.Parse(failedCycleId), cancellation);
 
     /// <summary>Records the owner's stop on the inherited child before signalling its job, so a late reply cannot save.</summary>
     public async Task<RepairCycleView> CancelAsync(ProjectId project, string cycleId, CancellationToken cancellation)

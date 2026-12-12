@@ -7,6 +7,12 @@ namespace CodingAssistant.Host.Endpoints;
 /// <summary>Local models, per-role model choice, inference capacity and leases.</summary>
 public static class InferenceEndpoints
 {
+    public sealed record LocalModelsView(IReadOnlyList<string> Models);
+
+    public sealed record RoleModelsView(IReadOnlyList<RoleModelView> Agents);
+
+    public sealed record InferenceLeasesView(IReadOnlyList<InferenceLeaseView> Leases);
+
     public sealed record SetRoleModelRequest(string? Model);
 
     public sealed record RoleModelView(string Role, string Model, bool Overridden, string Source)
@@ -28,16 +34,15 @@ public static class InferenceEndpoints
     public static RouteGroupBuilder MapInferenceEndpoints(this RouteGroupBuilder api)
     {
         api.MapGet("/models", async (IModelCatalog catalog, CancellationToken cancellation) =>
-            Results.Ok(new { models = await catalog.ListAsync(cancellation) }));
+            Results.Ok(new LocalModelsView(await catalog.ListAsync(cancellation))))
+            .WithName("V9LocalModels").Produces<LocalModelsView>();
 
         api.MapGet("/inference/capacity", (InferenceScheduler scheduler) => Results.Ok(scheduler.Snapshot()));
 
         api.MapGet("/projects/{projectId}/agent-models", async (string projectId, RoleModelService models,
             CancellationToken cancellation) =>
-            Results.Ok(new
-            {
-                agents = (await models.ReadAsync(ProjectId.Parse(projectId), cancellation)).Select(RoleModelView.From),
-            }));
+            Results.Ok(new RoleModelsView([.. (await models.ReadAsync(ProjectId.Parse(projectId), cancellation)).Select(RoleModelView.From)])))
+            .WithName("V9RoleModels").Produces<RoleModelsView>();
 
         api.MapPut("/projects/{projectId}/agent-models/{role}", async (string projectId, string role,
             SetRoleModelRequest request, RoleModelService models, CancellationToken cancellation) =>
@@ -50,8 +55,8 @@ public static class InferenceEndpoints
             var id = ProjectId.Parse(projectId);
             _ = await projects.GetAsync(id, cancellation);
             var page = await leases.ListAsync(id, limit ?? 100, cancellation);
-            return Results.Ok(new { leases = page.Select(InferenceLeaseView.From) });
-        });
+            return Results.Ok(new InferenceLeasesView([.. page.Select(InferenceLeaseView.From)]));
+        }).WithName("V9InferenceLeases").Produces<InferenceLeasesView>();
 
         return api;
     }

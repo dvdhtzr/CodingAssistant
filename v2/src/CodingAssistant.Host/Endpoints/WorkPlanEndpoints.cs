@@ -13,11 +13,13 @@ public static class WorkPlanEndpoints
     {
         api.MapGet("/projects/{projectId}/adaptive-work-plan", async (string projectId, IAdaptiveWorkPlanEvidenceReader reader,
             CancellationToken cancellation) =>
-            Results.Ok(await reader.ReadAsync(ProjectId.Parse(projectId), cancellation)));
+            Results.Ok(await reader.ReadAsync(ProjectId.Parse(projectId), cancellation)))
+            .WithName("V9AdaptiveWorkPlan").Produces<AdaptiveWorkPlanEvidence>();
 
         api.MapGet("/projects/{projectId}/work-plan", async (string projectId, IWorkPlanStore store,
             CancellationToken cancellation) =>
-            Results.Ok(WorkPlanView.From(await store.CurrentAsync(ProjectId.Parse(projectId), cancellation))));
+            Results.Ok(WorkPlanView.From(await store.CurrentAsync(ProjectId.Parse(projectId), cancellation))))
+            .WithName("V9WorkPlan").Produces<WorkPlanView>();
 
         // A reorganization is only ever proposed by the Technical Lead through /work-plan/proposals. There is
         // deliberately no route that accepts reorganization text from the caller.
@@ -31,7 +33,8 @@ public static class WorkPlanEndpoints
             await service.ProposeAndApplyAsync(project, new ProposeWorkPlanRequest(model, body.PolicyRevision,
                 body.PolicySha256, body.ExpectedSourceSha256, body.ExpectedPlanSha256), cancellation);
             return Results.Ok(WorkPlanView.From(await store.CurrentAsync(project, cancellation)));
-        });
+        })
+            .WithName("V9ProposeWorkPlan").Produces<WorkPlanView>();
 
         return api;
     }

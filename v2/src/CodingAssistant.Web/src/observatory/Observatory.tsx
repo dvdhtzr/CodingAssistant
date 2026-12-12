@@ -16,6 +16,7 @@ const pageSize = 100;
 export function Observatory() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectId, selectProject] = useState('');
+  const requestedProject=useMemo(()=>new URLSearchParams(location.search).get('project'),[]);
   const [projectError, setProjectError] = useState(false);
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
@@ -24,10 +25,10 @@ export function Observatory() {
     getJson<Project[]>('/api/projects?limit=100', abort.signal).then(list => {
       if (abort.signal.aborted) return;
       setProjects(list);
-      selectProject(previous => list.some(p => p.id === previous) ? previous : list[0]?.id ?? '');
+      selectProject(previous => list.some(p => p.id === previous) ? previous : requestedProject===null ? list[0]?.id ?? '' : list.some(p=>p.id===requestedProject)?requestedProject:'');
     }).catch(() => { if (!abort.signal.aborted) setProjectError(true); });
     return () => abort.abort();
-  }, [refresh]);
+  }, [refresh,requestedProject]);
   return <main className="workspace">
     <header className="topbar">
       <a href="/" className="brand">CodingAssistant v2</a><h1>Agent Observatory</h1>
@@ -36,6 +37,7 @@ export function Observatory() {
         {projects.map(project => <option key={project.id} value={project.id}>{project.title}</option>)}
       </select></label>
       <button onClick={() => setRefresh(n => n + 1)}>Refresh projects</button>
+      {projectId && <a href={'/#project='+projectId+'&view=activity'}>Return to project studio</a>}
       <a href="/observatory?workspace=coordination#coordination">Repair coordination</a>
       <a href="/observatory?workspace=knowledge#knowledge">Agent Knowledge</a>
       <a href="/observatory?workspace=mcp#mcp">Agent Capabilities</a>
@@ -65,7 +67,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
     try { window.localStorage.setItem('ca.observatory.layout.v1', JSON.stringify(layout)); }
     catch { /* Layout is optional; never store project, selection or credentials. */ }
   }, [layout]);
-  const [view, setView] = useState<'live' | 'debugger' | 'history' | 'recording' | 'workflow'>('live');
+  const [view, setView] = useState<'live' | 'debugger' | 'history' | 'recording' | 'workflow'>(()=>new URLSearchParams(location.search).get('view')==='workflow'?'workflow':new URLSearchParams(location.search).get('view')==='history'?'history':'live');
   const [historical, setHistorical] = useState<{ event: ActivityEvent; events: ActivityEvent[] } | null>(null);
   const recordingEvent = historical?.event ?? selected;
   const recordingInvocation = recordingEvent?.referenceType === 'ObservatoryInvocation' ? recordingEvent.referenceId ?? undefined : undefined;
@@ -191,7 +193,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
 function HistoryPanel({ projectId, onSelect }: {
   projectId: string; onSelect: (selection: { event: ActivityEvent; events: ActivityEvent[] } | null) => void;
 }) {
-  const [prefix, setPrefix] = useState('');
+  const [prefix, setPrefix] = useState(()=>{const value=new URLSearchParams(location.search).get('invocation')??'';return /^[a-f0-9]{32}$/.test(value)?value:'';});
   const [request, setRequest] = useState<{ prefix: string; watermark: number | null; before: number | null } | null>(null);
   const [page, setPage] = useState<HistoryPage | null>(null);
   const [detailRequest, setDetailRequest] = useState<{ id: string; watermark: number; after: number } | null>(null);

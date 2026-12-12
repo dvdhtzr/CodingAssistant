@@ -1,0 +1,494 @@
+// Test-only built-product fixture. Real Host contracts and auth are tested separately.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+
+const root = fileURLToPath(new URL('../../CodingAssistant.Host/wwwroot/product/', import.meta.url));
+const A = 'a'.repeat(32), B = 'b'.repeat(32), C = 'c'.repeat(32);
+const time = '2026-12-12T00:00:00Z';
+const project = (id, title, objective) => ({ id, title, objective, createdUtc: time, revision: 1 });
+const featureFlags = { knowledgeEnabled: false, mcpFixtureEnabled: false, observatoryEnabled: false,
+  observatoryRoleCoverageEnabled: false, observatoryProtectedCaptureEnabled: false };
+
+const roleKeys = ['ProductOwner','SolutionArchitect','TechnicalLead','SoftwareEngineer','LeadSoftwareEngineer','QaEngineer'];
+const roleTitles = ['Product Owner','Solution Architect','Technical Lead','Software Engineer','Lead Software Engineer','QA Engineer'];
+const fixtureRoster = { engine: 'Microsoft Agent Framework', agents: roleKeys.map((role,i)=>({role,title:roleTitles[i],goal:'Fixture goal',backstory:'Fixture identity',workingStyle:'Fixture',allowedSkillScopes:[],canExecuteCode:false})) };
+const fixtureModels = { agents: roleKeys.map(role=>({role,model:'fixture:7b',overridden:false,source:'HostConfiguration'})) };
+
+async function withBrowser(run) {
+  const server = createServer(async (req, res) => {
+    const path = new URL(req.url, 'http://127.0.0.1').pathname;
+    const asset = /^\/product\/assets\/([A-Za-z0-9_-]+\.(?:js|css))$/.exec(path);
+    const file = path === '/' ? 'product.html' : asset ? join('assets', asset[1]) : null;
+    if (!file) { res.writeHead(404).end(); return; }
+    try {
+      const body = await readFile(join(root, file));
+      res.writeHead(200, {
+        'Content-Type': file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : 'text/html',
+        'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+        'Cache-Control': 'no-store',
+      }).end(body);
+    } catch { res.writeHead(404).end(); }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  let browser;
+  try {
+    browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await run(page, 'http://127.0.0.1:' + server.address().port + '/');
+  } finally {
+    await browser?.close();
+    await new Promise(resolve => server.close(resolve));
+  }
+}
+
+test('built studio creates, switches, reloads and deletes exact projects without cross-project or payload leakage', { timeout: 60_000 }, async () => {
+  await withBrowser(async (page, url) => {
+    const records = new Map([[A, project(A, 'Fixture A', 'Objective A')], [B, project(B, 'Fixture B', 'Objective B')]]);
+    const writes = [], unexpected = [];
+    let busyDelete = true, loseCreateResponse = true, slowA = false;
+    let pendingA;
+    const aStarted = new Promise(resolve => { pendingA = resolve; });
+    await page.route('**/api/**', async route => {
+      const request = route.request(), u = new URL(request.url()), path = u.pathname, method = request.method();
+      const json = (value, status = 200) => route.fulfill({ json: value, status });
+      if (path === '/api/local-session') return json({ sessionToken: 'd'.repeat(64), lifetimeSeconds: 3600 });
+      assert.equal(request.headers().authorization, 'Bearer ' + 'd'.repeat(64));
+      assert.equal(u.searchParams.has('access_token'), false);
+      if (path.startsWith('/api/activity-hub')) return route.fulfill({ status: 503 });
+      if (path === '/api/status') return json({ product: 'CodingAssistant', generation: 'v2', localOnly: true, executionEnabled: false });
+      if (path === '/api/features') return json(featureFlags);
+      if (path === '/api/agents/roster') return json(fixtureRoster);
+      if (/^\/api\/projects\/[a-f0-9]{32}\/agent-models$/.test(path)) return json(fixtureModels);
+      if (/^\/api\/projects\/[a-f0-9]{32}\/inference-leases$/.test(path)) return json({leases:[]});
+      if (path === '/api/projects' && method === 'GET') return json([...records.values()]);
+      if (path === '/api/projects' && method === 'POST') {
+        const body = request.postDataJSON();
+        writes.push(body);
+        assert.match(body.requestId, /^[a-f0-9]{32}$/);
+        const saved = project(C, body.title, body.objective);
+        records.set(C, saved);
+        if (loseCreateResponse) { loseCreateResponse = false; return route.abort('failed'); }
+        return json(saved, 201);
+      }
+      const match = /^\/api\/projects\/([a-f0-9]{32})(\/activity)?$/.exec(path);
+      if (match) {
+        const [, id, activity] = match;
+        const saved = records.get(id);
+        if (!saved) return json({ error: 'NOT_FOUND' }, 404);
+        if (activity) {
+          const after = Number(u.searchParams.get('after'));
+          const events = after < 2 ? [{ sequence: 2, label: 'Saved activity ' + saved.title, kind: 'JobSucceeded', actor: 'Host',
+            category: 'Engineering', origin: 'HostObservation', createdUtc: time, payload: { private: 'secret-canary' } }] : [];
+          return json({ events, nextAfter: events.length ? 2 : after });
+        }
+        if (method === 'DELETE') {
+          if (busyDelete) return json({ error: 'PROJECT_BUSY' }, 409);
+          records.delete(id); return route.fulfill({ status: 204 });
+        }
+        if (method === 'GET') {
+          if (id === A && slowA) {
+            pendingA();
+            await new Promise(resolve => setTimeout(resolve, 1000));
+            try { return await json(saved); } catch { return; }
+          }
+          return json(saved);
+        }
+      }
+      unexpected.push(method + ' ' + path);
+      return route.fulfill({ status: 404 });
+    });
+    await page.goto(url);
+    await page.getByRole('heading', { name: 'Build software with your team.' }).waitFor();
+    assert.equal(await page.getByText('Observatory not enabled').count(), 1);
+    await page.getByRole('button', { name: 'Fixture A', exact: true }).click();
+    await page.getByText('Objective A', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Fixture B', exact: true }).click();
+    await page.getByText('Objective B', { exact: true }).waitFor();
+    slowA = true;
+    await page.getByRole('button', { name: 'Fixture A', exact: true }).click();
+    await aStarted;
+    await page.getByRole('button', { name: 'Fixture B', exact: true }).click();
+    await page.getByText('Objective B', { exact: true }).waitFor();
+    await page.waitForTimeout(1200);
+    assert.equal(await page.getByText('Objective A', { exact: true }).count(), 0);
+    await page.getByText('Saved activity Fixture B', { exact: true }).waitFor();
+    assert.equal(await page.getByText('secret-canary').count(), 0);
+    await page.reload();
+    await page.getByText('Objective B', { exact: true }).waitFor();
+    if (await page.getByRole('button', { name: 'Switch to light theme' }).count())
+      await page.getByRole('button', { name: 'Switch to light theme' }).click();
+    else await page.getByRole('button', { name: 'Switch to dark theme' }).click();
+    const theme = await page.locator('html').getAttribute('data-theme');
+    await page.reload();
+    await page.getByText('Objective B', { exact: true }).waitFor();
+    assert.equal(await page.locator('html').getAttribute('data-theme'), theme);
+    assert.deepEqual(await page.evaluate(() => Object.keys(localStorage)), ['ca-v9-theme']);
+
+    await page.getByRole('button', { name: /New project/ }).click();
+    await page.getByLabel('Project objective').fill('Build a fixture tool');
+    await page.getByRole('button', { name: 'Create project', exact: true }).click();
+    await page.getByRole('button', { name: 'Retry same request' }).waitFor();
+    assert.equal(writes.length, 1);
+    await page.getByRole('button', { name: 'Retry same request' }).click();
+    await page.getByRole('heading', { name: 'Build a fixture tool', exact: true }).waitFor();
+    assert.deepEqual(writes[0], writes[1]);
+    await page.getByRole('button', { name: 'Delete project', exact: true }).click();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    assert.equal(records.has(C), true);
+    await page.getByRole('button', { name: 'Delete project', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm deletion' }).click();
+    await page.getByText(/PROJECT_BUSY/).waitFor();
+    assert.equal(records.has(C), true);
+    busyDelete = false;
+    await page.getByRole('button', { name: 'Delete project', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm deletion' }).click();
+    await page.getByRole('heading', { name: 'Build software with your team.' }).waitFor();
+    assert.equal(records.has(C), false);
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    assert.deepEqual(unexpected, []);
+  });
+});
+
+test('manual owner token uses only Authorization and is not persisted', { timeout: 45_000 }, async () => {
+  await withBrowser(async (page, url) => {
+    const token = 'e'.repeat(64);
+    let authenticated = 0;
+    await page.route('**/api/**', async route => {
+      const req = route.request(), u = new URL(req.url());
+      if (u.pathname === '/api/local-session') return route.fulfill({ status: 404 });
+      assert.equal(req.headers().authorization, 'Bearer ' + token);
+      assert.equal(req.url().includes(token), false);
+      authenticated++;
+      if (u.pathname === '/api/status') return route.fulfill({ json: { product: 'CodingAssistant', generation: 'v2', localOnly: true, executionEnabled: false } });
+      if (u.pathname === '/api/features') return route.fulfill({ json: featureFlags });
+      if (u.pathname === '/api/projects') return route.fulfill({ json: [] });
+      return route.fulfill({ status: 503 });
+    });
+    await page.goto(url);
+    await page.getByLabel('Configured owner token').fill(token);
+    await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    await page.getByRole('heading', { name: 'Build software with your team.' }).waitFor();
+    assert.equal(authenticated, 3);
+    assert.equal(await page.evaluate(t => JSON.stringify(localStorage).includes(t) || JSON.stringify(sessionStorage).includes(t), token), false);
+    await page.reload();
+    await page.getByLabel('Configured owner token').waitFor();
+  });
+});
+
+test('saved discovery, exact owner review, architecture decisions and plan approval are connected', {timeout:60_000},async()=>{
+  await withBrowser(async(page,url)=>{
+    const h='f'.repeat(64), stackHash='1'.repeat(64), styleHash='2'.repeat(64), archHash='3'.repeat(64), planHash='4'.repeat(64);
+    const saved=project(A,'Planning fixture','Build an offline calculator');
+    let interview={projectId:A,model:null,lastSequence:0,readyForSpecification:false,nextTurnIsFinalAnswer:false,messages:[],specification:null};
+    const decisions=new Map();let plan=null;
+    const writes=[];const unexpected=[];let staleOnce=true;
+    const readiness=()=>({status:decisions.size===2&&[...decisions.values()].every(d=>d.status==='Approved')?'Ready':'Incomplete',
+      readyForSourceGeneration:decisions.size===2&&[...decisions.values()].every(d=>d.status==='Approved'),
+      architectureSha256:decisions.size===2&&[...decisions.values()].every(d=>d.status==='Approved')?archHash:null,
+      blockingTopics:['technology-stack','architecture-style'].filter(t=>decisions.get(t)?.status!=='Approved'),
+      approvedChoices:[...decisions.values()].filter(d=>d.status==='Approved').map(d=>({topic:d.topic,revision:d.revision,proposalSha256:d.proposalSha256,
+        selectedOptionId:d.selectedOptionId,label:d.options[0].label,benefit:d.options[0].benefit,tradeoff:d.options[0].tradeoff,runtimeProfileId:null}))});
+    const message=(sequence,role,content,choice=null)=>({sequence,role,content,createdUtc:time,choice});
+    await page.route('**/api/**',async route=>{
+      const req=route.request(),u=new URL(req.url()),path=u.pathname,method=req.method();
+      const json=(value,status=200)=>route.fulfill({json:value,status});
+      if(path==='/api/local-session')return json({sessionToken:'d'.repeat(64),lifetimeSeconds:3600});
+      assert.equal(req.headers().authorization,'Bearer '+'d'.repeat(64));
+      if(path.startsWith('/api/activity-hub'))return route.fulfill({status:503});
+      if(path==='/api/status')return json({product:'CodingAssistant',generation:'v2',localOnly:true,executionEnabled:false});
+      if(path==='/api/features')return json(featureFlags);
+      if(path==='/api/projects')return json([saved]);
+      if(path==='/api/agents/roster')return json(fixtureRoster);
+      if(!path.startsWith('/api/projects/'+A)){unexpected.push(path);return route.fulfill({status:404});}
+      const suffix=path.slice(14+A.length);
+      if(suffix==='')return json(saved);
+      if(suffix==='/activity')return json({events:[],nextAfter:Number(u.searchParams.get('after'))});
+      if(suffix==='/agent-models')return json(fixtureModels);
+      if(suffix==='/inference-leases')return json({leases:[]});
+      if(method==='GET'){
+        if(suffix==='/interview')return json(interview);
+        if(suffix==='/architecture-decisions')return json({schemaVersion:1,decisions:[...decisions.values()]});
+        if(suffix==='/implementation-plan')return json({schemaVersion:1,plan,history:plan?[plan]:[],architecture:readiness()});
+        if(suffix.endsWith('/history'))return json({schemaVersion:1,decisions:[decisions.get(suffix.split('/')[2])].filter(Boolean)});
+      }
+      if(method==='POST'){
+        const body=req.postDataJSON();writes.push({suffix,body});
+        if(suffix==='/interview/turns'){
+          assert.equal(body.expectedSequence,interview.lastSequence);
+          if(interview.lastSequence===0){
+            assert.equal(body.message,null);assert.equal(body.model,null);
+            interview={...interview,model:'fixture:7b',lastSequence:1,messages:[message(1,'assistant','Which operations do you need?',{kind:'multiple',options:['Add','Subtract','Multiply']})]};
+          }else{
+            assert.equal(body.model,'fixture:7b');assert.equal(body.message,'Add; Multiply\nKeep history');
+            interview={...interview,lastSequence:3,readyForSpecification:true,messages:[...interview.messages,message(2,'owner',body.message),message(3,'assistant','Requirements are ready for review.')]};
+          }
+          return json(interview);
+        }
+        if(suffix==='/interview/specifications'){
+          assert.equal(body.expectedSequence,3);
+          interview={...interview,specification:{version:1,model:'fixture:7b',content:'Saved requirements: offline calculator with history. <img src=x onerror=alert(1)>',sha256:h,status:'Draft',createdUtc:time,approvedUtc:null}};
+          return json(interview);
+        }
+        if(suffix==='/interview/approval'){
+          assert.deepEqual(body,{version:1,sha256:h});
+          if(staleOnce){staleOnce=false;return json({error:'SPECIFICATION_CONFLICT'},409);}
+          interview={...interview,specification:{...interview.specification,status:'Approved',approvedUtc:time}};return json(interview);
+        }
+        if(suffix==='/architecture-decisions/recommend'){
+          assert.equal(body.specificationVersion,1);assert.equal(body.specificationSha256,h);assert.equal(body.expectedRevision,0);
+          const topic=body.topic, digest=topic==='technology-stack'?stackHash:styleHash;
+          const d={schemaVersion:1,projectId:A,topic,revision:1,specificationVersion:1,specificationSha256:h,recommendedOptionId:'first',
+            rationale:'Fixture recommendation',options:[{id:'first',label:'First option',benefit:'Simple',tradeoff:'Limited',runtimeProfileId:null},
+              {id:'second',label:'Second option',benefit:'Flexible',tradeoff:'Complex',runtimeProfileId:null}],
+            proposalSha256:digest,status:'Proposed',selectedOptionId:null,proposedUtc:time,reviewedUtc:null,specificationCurrent:true,effectiveStatus:'Proposed'};
+          decisions.set(topic,d);return json(d,201);
+        }
+        if(suffix.endsWith('/review')){
+          const topic=suffix.split('/')[2],d=decisions.get(topic);
+          assert.deepEqual(body,{schemaVersion:1,expectedRevision:1,proposalSha256:d.proposalSha256,action:'Approve',selectedOptionId:'first',confirmation:'APPROVE '+d.proposalSha256});
+          const approved={...d,status:'Approved',effectiveStatus:'Approved',selectedOptionId:'first',reviewedUtc:time};decisions.set(topic,approved);return json(approved);
+        }
+        if(suffix==='/implementation-plan/generate'){
+          assert.equal(body.architectureSha256,archHash);assert.equal(body.specificationSha256,h);assert.equal(body.expectedRevision,0);
+          plan={projectId:A,revision:1,specificationVersion:1,specificationSha256:h,architectureSha256:archHash,model:'fixture:7b',
+            outline:{summary:'Fixture implementation outline',tasks:[{id:'calculator',title:'Calculator',description:'Implement the calculator',dependsOn:[],acceptanceCriteria:['Adds two numbers']}],testStrategy:['Check arithmetic'],risks:[]},
+            planSha256:planHash,status:'Proposed',effectiveStatus:'Proposed',createdUtc:time,approvedUtc:null,current:true};return json(plan,201);
+        }
+        if(suffix==='/implementation-plan/approve'){
+          assert.deepEqual(body,{schemaVersion:1,expectedRevision:1,planSha256:planHash,confirmation:'APPROVE '+planHash});
+          plan={...plan,status:'Approved',effectiveStatus:'Approved',approvedUtc:time};return json(plan);
+        }
+      }
+      unexpected.push(method+' '+path);return route.fulfill({status:404});
+    });
+    await page.goto(url+'#project='+A+'&view=conversation');
+    await page.getByRole('button',{name:'Begin discovery'}).click();
+    await page.getByLabel('Add',{exact:true}).check();
+    await page.getByLabel('Multiply',{exact:true}).check();
+    await page.getByLabel('Custom answer or additional details').fill('Keep history');
+    await page.getByRole('button',{name:'Activity',exact:true}).click();
+    await page.getByRole('button',{name:'Conversation',exact:true}).click();
+    assert.equal(await page.getByLabel('Custom answer or additional details').inputValue(),'Keep history');
+    await page.getByRole('button',{name:'Send answer'}).click();
+    await page.getByRole('button',{name:'Draft specification',exact:true}).click();
+    await page.getByRole('button',{name:'Review approval'}).click();
+    await page.getByRole('button',{name:'Approve specification',exact:true}).click();
+    await page.getByText('SPECIFICATION_CONFLICT',{exact:true}).waitFor();
+    assert.equal(writes.filter(x=>x.suffix==='/interview/approval').length,1);
+    await page.getByRole('button',{name:'Review approval'}).click();
+    await page.getByRole('button',{name:'Approve specification',exact:true}).click();
+    await page.getByRole('button',{name:'Continue to architecture'}).click();
+    assert.equal(await page.getByRole('button',{name:'Generate implementation plan'}).isDisabled(),true);
+    for(const topic of ['technology-stack','architecture-style']){
+      const section=page.locator('#review-'+topic);
+      await section.getByRole('button',{name:'Request recommendation',exact:true}).click();
+      await section.getByRole('button',{name:'Review selected choice'}).click();
+      await section.getByRole('button',{name:'Approve architecture choice'}).click();
+      await section.getByText('Approved',{exact:true}).waitFor();
+    }
+    await page.getByRole('button',{name:'Generate implementation plan'}).click();
+    await page.getByRole('button',{name:'Review plan approval'}).click();
+    await page.getByRole('button',{name:'Approve implementation plan'}).click();
+    await page.getByText('Plan approved. Engineering admission remains a separate explicit operation.').waitFor();
+    assert.equal(plan.status,'Approved');
+    assert.deepEqual(unexpected,[]);
+    assert.equal(await page.locator('.saved-text img').count(),0);
+  });
+});
+
+test('source-only engineering and independent review are explicit, saved and never executable', {timeout:60_000},async()=>{
+  await withBrowser(async(page,url)=>{
+    const specHash='1'.repeat(64),archHash='2'.repeat(64),planHash='3'.repeat(64),sourceHash='4'.repeat(64),lineageHash='5'.repeat(64),fileHash='6'.repeat(64),bindingHash='7'.repeat(64);
+    const run1='1'.repeat(32),run2='2'.repeat(32),reviewId='3'.repeat(32);
+    const saved=project(A,'Engineering fixture','Build a source-only tool');
+    const plan={projectId:A,revision:1,specificationVersion:1,specificationSha256:specHash,architectureSha256:archHash,model:'fixture:7b',
+      outline:{summary:'Implement the requested tool',tasks:[{id:'tool',title:'Implement tool',description:'Write the tool source',dependsOn:[],acceptanceCriteria:['Source present']}],testStrategy:['Check behavior'],risks:[]},
+      planSha256:planHash,status:'Approved',effectiveStatus:'Approved',createdUtc:time,approvedUtc:time,current:true};
+    const architecture={status:'Ready',readyForSourceGeneration:true,architectureSha256:archHash,blockingTopics:[],approvedChoices:[]};
+    const task=(state)=>({id:'tool',ordinal:0,title:'Implement tool',state,summary:state==='Completed'?'Saved source':null,startedUtc:state==='Pending'?null:time,completedUtc:state==='Completed'?time:null});
+    const file={path:'index.html',purpose:'Source-only tool',content:'<script>window.generatedExecuted=true</script>\n',sha256:fileHash,lastWorkItemId:'tool',updatedUtc:time};
+    const run=(id,state,files=[])=>({run:{id,projectId:A,planRevision:1,planSha256:planHash,specificationVersion:1,specificationSha256:specHash,architectureSha256:archHash,
+      model:'fixture:7b',state,phase:state==='Generated'?'SourceOnlyGenerated':state,createdUtc:time,updatedUtc:time,errorCode:null},
+      tasks:[task(state==='Generated'?'Completed':state==='Interrupted'?'Interrupted':'Running')],events:[{sequence:1,kind:'SavedRun',detail:'Fixture event',createdUtc:time}],files});
+    let latest=null,lead=null,starts=0,mismatch=true,cycles=[],badPreview=true;
+    const writes=[],unexpected=[];
+    const failedId='a'.repeat(32),failedChild='b'.repeat(32),proposalId='c'.repeat(32),successorId='d'.repeat(32),successorChild='e'.repeat(32),recheckId='f'.repeat(32);
+    const repairCycle=(id,runId,current,jobState,runStatus,stagedProtocol=null)=>({id,projectId:A,runId,parentRunId:run2,proposalId,model:'fixture:7b',
+      paths:['app.js','index.html'],parentSourceSha256:sourceHash,sourceSha256:sourceHash,bindingSha256:bindingHash,jobState,runStatus,
+      phase:runStatus,errorCode:jobState==='Failed'?'MODEL_OUTPUT_REJECTED':null,current,createdUtc:time,stagedProtocol,grantId:null,executionEnabled:false,verified:false});
+    const failedCycle=repairCycle(failedId,failedChild,true,'Failed','Failed');
+    const successCycle=repairCycle(successorId,successorChild,true,'Succeeded','Generated','static-web-staged-repair-v1');
+    const preview={projectId:A,failedCycleId:failedId,failedChildRunId:failedChild,failedBindingSha256:bindingHash,failedEvidenceSha256:'a'.repeat(64),
+      parentRunId:run2,parentSourceSha256:sourceHash,proposalId,proposalSha256:'b'.repeat(64),triageSha256:'c'.repeat(64),triageRevision:2,
+      paths:['app.js','index.html'],model:'fixture:7b',modelDigest:'d'.repeat(64),confirmation:'AUTHORIZE STAGED REPAIR SUCCESSOR '+'e'.repeat(64)};
+    const recheck={id:recheckId,cycleId:successorId,state:'Succeeded',createdUtc:time,findings:[]};
+    const delivery=()=>({projectId:A,runId:latest?.run.id??null,sourceSha256:latest?.run.state==='Generated'?sourceHash:null,lineageSha256:latest?.run.state==='Generated'?lineageHash:null,
+      planSha256:planHash,specificationSha256:specHash,architectureSha256:archHash,currentSource:latest?.run.state==='Generated',implementationComplete:latest?.run.state==='Generated',
+      blockers:['QUALIFIED_VERIFICATION_REQUIRED','PRODUCT_ACCEPTANCE_REQUIRED'],work:[],smoke:[],decisions:[],requiredVerification:['Behavioral test'],plannedRisks:[],
+      verification:{staticReviewStatus:'INCOMPLETE',buildStatus:'NOT_VERIFIED',functionalStatus:'NOT_VERIFIED',runtimeProfileId:null,runtimeQualificationStatus:'NO_QUALIFIED_PROFILE',mandatoryRuntimeChecks:[],stage:'SOURCE_GENERATED'},
+      artifacts:latest?.files.map(f=>({path:f.path,sha256:mismatch?'0'.repeat(64):f.sha256}))??[],
+      independentReviews:[],repairLineage:null,behavioralReview:null,behavioralCoverage:null,acceptancePreparation:null,
+      engineeringComplete:false,productAccepted:false,deliveryAllowed:false,executionEnabled:false,verified:false});
+    await page.route('**/api/**',async route=>{
+      const req=route.request(),u=new URL(req.url()),path=u.pathname,method=req.method();
+      const json=(value,status=200)=>route.fulfill({json:value,status});
+      if(path==='/api/local-session')return json({sessionToken:'d'.repeat(64),lifetimeSeconds:3600});
+      assert.equal(req.headers().authorization,'Bearer '+'d'.repeat(64));
+      if(path.startsWith('/api/activity-hub'))return route.fulfill({status:503});
+      if(path==='/api/status')return json({product:'CodingAssistant',generation:'v2',localOnly:true,executionEnabled:false});
+      if(path==='/api/features')return json(featureFlags);
+      if(path==='/api/projects')return json([saved]);
+      if(path==='/api/agents/roster')return json(fixtureRoster);
+      if(!path.startsWith('/api/projects/'+A)){unexpected.push(path);return route.fulfill({status:404});}
+      const suffix=path.slice(14+A.length);
+      if(method==='GET'){
+        if(suffix==='')return json(saved);
+        if(suffix==='/activity')return json({events:[],nextAfter:Number(u.searchParams.get('after'))});
+        if(suffix==='/agent-models')return json(fixtureModels);
+        if(suffix==='/inference-leases')return json({leases:[]});
+        if(suffix==='/implementation-plan')return json({schemaVersion:1,plan,history:[plan],architecture});
+        if(suffix==='/engineering-runs/latest')return json({snapshot:latest});
+        if(suffix==='/engineering-messages')return json({messages:latest?[{sequence:1,projectId:A,runId:latest.run.id,workItemId:'tool',
+          kind:'TaskAssignment',fromAgent:'TechnicalLead',toAgent:'SoftwareEngineer',planRevision:1,planSha256:planHash,specificationVersion:1,
+          specificationSha256:specHash,architectureSha256:archHash,sourceSha256:sourceHash,createdUtc:time}]:[]});
+        if(suffix==='/agent-communications')return json({messages:[]});
+        if(suffix==='/engineering-delegation')return json({policy:null});
+        if(suffix==='/collaboration/latest')return json({session:null});
+        if(suffix==='/adaptive-work-plan')return json({projectId:A,planSha256:planHash,runId:latest?.run.id??null,sourceSha256:null,operationalGraph:null,
+          session:null,remediationPlans:[],approvedPlanChanged:false,planChangeAuthorized:false,sourceWriteAuthorized:false,executionEnabled:false,verified:false});
+        if(suffix==='/delivery-evidence')return json(delivery());
+        if(suffix==='/lead-reviews/latest')return json({snapshot:lead});
+        if(suffix==='/qa-reviews/latest')return json({snapshot:null});
+        if(suffix==='/repair-proposals/latest')return json({snapshot:null});
+        if(suffix==='/repair-cycles')return json({cycles});
+        if(suffix==='/repair-cycles/'+failedId+'/staged-successor-preview')return json(badPreview?{...preview,failedCycleId:successorId}:preview);
+        if(suffix==='/repair-cycles/'+successorId+'/recheck/latest')return json(recheck);
+        if(suffix==='/repair-cycles/'+successorId+'/recheck/'+recheckId)return json(recheck);
+        if(suffix==='/engineering-issues')return json({projectId:A,runId:latest.run.id,sourceSha256:sourceHash,planSha256:planHash,currentSource:true,issues:[],verified:false});
+      }
+      if(method==='POST'){
+        const body=req.postDataJSON();writes.push({suffix,body});
+        if(suffix==='/engineering-runs'){
+          assert.deepEqual(body,{planRevision:1,planSha256:planHash,resumeRunId:null});
+          starts++;latest=starts===1?run(run1,'Running'):run(run2,'Generated',[file]);return json(latest,202);
+        }
+        if(suffix==='/engineering-runs/'+run1+'/cancel'){latest=run(run1,'Interrupted');return json(latest);}
+        if(suffix==='/repair-cycles'){
+          assert.deepEqual(body,{proposalId,proposalSha256:preview.proposalSha256,triageSha256:preview.triageSha256,triageRevision:2,paths:preview.paths,
+            ownerAuthorized:true,strategy:'Primary',stagedProtocol:'static-web-staged-repair-v1',failedCycleId:failedId,successorConfirmation:preview.confirmation});
+          cycles=[{...failedCycle,current:false},successCycle];return json(successCycle);
+        }
+        if(suffix==='/lead-reviews'){
+          assert.deepEqual(body,{runId:run2,sourceSha256:sourceHash});assert.equal(mismatch,false);
+          lead={id:reviewId,projectId:A,runId:run2,model:'fixture:7b',modelDigest:'8'.repeat(64),sourceSha256:sourceHash,planSha256:planHash,lineageSha256:lineageHash,
+            bindingSha256:bindingHash,state:'Reviewed',errorCode:null,createdUtc:time,updatedUtc:time,current:true,disposition:'Accepted',
+            reports:[{path:file.path,sourceSha256:fileHash,leaseId:'9'.repeat(32),responseSha256:'9'.repeat(64),assessment:{disposition:'Accepted',summary:'Static assessment fixture',findings:[],verified:false}}],
+            executionEnabled:false,verified:false};
+          return json(lead,202);
+        }
+      }
+      unexpected.push(method+' '+path);return route.fulfill({status:404});
+    });
+    await page.goto(url+'#project='+A+'&view=engineering');
+    const main=page.getByRole('main',{name:'Project workroom'});
+    await main.getByRole('button',{name:'Start source-only engineering',exact:true}).click();
+    assert.equal(writes.length,0);
+    await main.getByRole('button',{name:'Confirm start',exact:true}).click();
+    await main.getByText('Latest run · Running',{exact:true}).waitFor();
+    await main.getByText(/Recorded assignment: SoftwareEngineer/).waitFor();
+    await main.getByRole('button',{name:'Freeze displayed run'}).click();
+    await main.getByRole('button',{name:'Stop engineering run'}).click();
+    await main.getByRole('button',{name:'Confirm stop',exact:true}).click();
+    await main.getByText('Latest run · Interrupted',{exact:true}).waitFor();
+    await main.getByText(/Frozen browser snapshot/).waitFor();
+    await main.getByRole('button',{name:'Return to live readback'}).click();
+    await main.getByRole('button',{name:'Start new source-only run'}).click();
+    await main.getByRole('button',{name:'Confirm start',exact:true}).click();
+    await main.getByText('Latest run · Generated',{exact:true}).waitFor();
+    await main.getByRole('button',{name:'Inspect source and quality'}).click();
+    await main.locator('.source-code').waitFor();
+    assert.match(await main.locator('.source-code').textContent(), /window\.generatedExecuted=true/);
+    assert.equal(await page.evaluate(()=>window.generatedExecuted),undefined);
+    await main.getByRole('heading',{name:'Delivery evidence',exact:true}).waitFor();
+    assert.equal(await main.getByRole('button',{name:'Start independent Lead review'}).isDisabled(),true);
+    mismatch=false;
+    await main.getByRole('button',{name:'Refresh saved evidence'}).click();
+    await main.getByRole('button',{name:'Start independent Lead review'}).click();
+    assert.equal(writes.filter(w=>w.suffix==='/lead-reviews').length,0);
+    await main.getByRole('button',{name:'Confirm start',exact:true}).click();
+    await main.getByText('Lead Software Engineer · Reviewed',{exact:true}).waitFor();
+    assert.equal(writes.filter(w=>w.suffix==='/lead-reviews').length,1);
+    await main.getByText('Product acceptance and delivery remain unavailable. Static evidence is not a successful build or functional test.',{exact:true}).waitFor();
+    assert.deepEqual(unexpected,[]);
+    assert.equal(await page.locator('iframe').count(),0);
+    // Exact successor preview is read-only and refuses a mismatched failed-cycle ID.
+    cycles=[failedCycle];latest=run(failedChild,'Failed',[file]);
+    await main.getByRole('button',{name:'Refresh saved evidence'}).click();
+    await main.getByRole('button',{name:'Inspect staged successor eligibility'}).click();
+    await main.getByText(/No successor authority established/).waitFor();
+    assert.equal(await main.getByRole('button',{name:'Authorize exact staged successor'}).count(),0);
+    await main.getByRole('button',{name:'Close successor preview'}).click();
+    badPreview=false;
+    await main.getByRole('button',{name:'Inspect staged successor eligibility'}).click();
+    const confirm=main.getByRole('button',{name:'Authorize exact staged successor'});
+    await confirm.waitFor();assert.equal(await confirm.isDisabled(),true);
+    await main.getByLabel('I authorize this exact staged successor only.').check();
+    assert.equal(writes.filter(w=>w.suffix==='/repair-cycles').length,0);
+    await confirm.click();
+    await main.getByText('Repair cycle · Succeeded · Generated',{exact:true}).waitFor();
+    assert.equal(writes.filter(w=>w.suffix==='/repair-cycles').length,1);
+    const completed=main.locator('article.planning-card').filter({has:page.getByRole('heading',{name:'Repair cycle · Succeeded · Generated',exact:true})});
+    await completed.getByRole('button',{name:'Inspect independent recheck'}).click();
+    await completed.getByText('Succeeded · Recheck '+recheckId,{exact:true}).waitFor();
+    assert.deepEqual(unexpected,[]);
+  });
+});
+
+test('product capability navigation respects disabled flags and selected project', {timeout:60_000}, async()=>{
+  await withBrowser(async(page,url)=>{
+    let enabled=false;const calls=[],writes=[];const saved=project(A,'Capability fixture','Inspect local capabilities');
+    await page.route('**/api/**',async route=>{
+      const req=route.request(),u=new URL(req.url()),path=u.pathname;
+      const json=(value,status=200)=>route.fulfill({json:value,status});
+      if(path==='/api/local-session')return json({sessionToken:'d'.repeat(64),lifetimeSeconds:3600});
+      assert.equal(req.headers().authorization,'Bearer '+'d'.repeat(64));
+      if(path.startsWith('/api/activity-hub'))return route.fulfill({status:503});
+      if(path==='/api/status')return json({product:'CodingAssistant',generation:'v2',localOnly:true,executionEnabled:false});
+      if(path==='/api/features')return json({...featureFlags,knowledgeEnabled:enabled,mcpFixtureEnabled:enabled,observatoryEnabled:enabled});
+      if(path==='/api/projects')return json([saved]);
+      if(path==='/api/agents/roster')return json(fixtureRoster);
+      if(path==='/api/models')return json({models:['fixture:7b']});
+      if(!path.startsWith('/api/projects/'+A))return route.fulfill({status:404});
+      const suffix=path.slice(14+A.length);
+      if(suffix==='')return json(saved);
+      if(suffix==='/activity')return json({events:[],nextAfter:Number(u.searchParams.get('after'))});
+      if(suffix==='/agent-models')return json(fixtureModels);
+      if(suffix==='/inference-leases')return json({leases:[]});
+      if(suffix==='/interview')return json({specification:null});
+      if(suffix==='/architecture-decisions')return json({decisions:[]});
+      if(suffix.startsWith('/knowledge/')||suffix.startsWith('/mcp-fixture/'))calls.push(suffix);
+      if(!enabled)return route.fulfill({status:404});
+      if(suffix==='/knowledge/sources'||suffix==='/mcp-fixture/grants')return json([]);
+      if(req.method()==='POST')writes.push(suffix);
+      return route.fulfill({status:404});
+    });
+    await page.goto(url+'#project='+A+'&view=knowledge');
+    await page.getByText('This capability is disabled on the local Host. No capability request was made.').waitFor();
+    assert.equal(calls.length,0);
+    enabled=true;await page.reload();
+    await page.getByRole('heading',{name:'Agent Knowledge',exact:true}).waitFor();
+    await page.waitForFunction(()=>!!document.querySelector('fieldset:not([disabled])'));
+    assert.ok(calls.includes('/knowledge/sources'));
+    await page.getByRole('button',{name:'Capabilities (MCP)',exact:true}).click();
+    await page.getByText('No MCP fixture grants.').waitFor();
+    assert.ok(calls.includes('/mcp-fixture/grants'));
+    assert.equal(await page.getByRole('link',{name:/Workflow Explorer/}).getAttribute('href'),'/observatory?project='+A+'&view=workflow');
+    assert.deepEqual(writes,[]);
+  });
+});

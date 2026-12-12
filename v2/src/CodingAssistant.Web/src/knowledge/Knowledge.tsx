@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { getJson, projectPath } from '../shared/api';
+import { getJson as standaloneRead, projectPath } from '../shared/api';
+import type {WorkspaceBoundary} from '../shared/workspaceBoundary';
 import { CurationFields, emptyProvenance, type Provenance } from './CurationFields';
-import { knowledgePath, newId, post, requireConfirmation, selectionOf, confirmedBody, isJobOperation, rolePreviews, type RoleOperation, type Decision, type Operation,
+import { knowledgePath, newId, post as standaloneWrite, requireConfirmation, selectionOf, confirmedBody, isJobOperation, rolePreviews, type RoleOperation, type Decision, type Operation,
   type Preview, type SearchResult, type Source, type SourcePreview, type Usage } from './knowledgeApi';
 
 type Project = { id: string; title: string };
@@ -39,8 +40,8 @@ export function Knowledge() {
   const [error, setError] = useState(false);
   useEffect(() => {
     const abort = new AbortController();
-    getJson<Project[]>('/api/projects?limit=100', abort.signal).then(items => {
-      if (!abort.signal.aborted) { setProjects(items); setProject(items[0]?.id ?? ''); }
+    standaloneRead<Project[]>('/api/projects?limit=100', abort.signal).then(items => {
+      if (!abort.signal.aborted) { const requested=new URLSearchParams(location.search).get('project');setProjects(items); setProject(requested===null?items[0]?.id??'':items.find(p=>p.id===requested)?.id??''); }
     }).catch(() => { if (!abort.signal.aborted) setError(true); });
     return () => abort.abort();
   }, []);
@@ -54,7 +55,10 @@ export function Knowledge() {
   </main>;
 }
 
-function ProjectKnowledge({ project }: { project: string }) {
+export function ProjectKnowledge({ project,transport,claim,onBusy,onChanged,onMcp,initialRole }: { project: string; onMcp?:()=>void;initialRole?:RoleOperation } & WorkspaceBoundary) {
+  const getJson=transport?.read??standaloneRead;
+  const post=transport?.write??standaloneWrite;
+  const release=useRef<(()=>void)|null>(null);
   const [sources, setSources] = useState<Source[]>([]);
   const [models, setModels] = useState<string[]>([]);
   const [spec, setSpec] = useState<Spec | null>(null);
@@ -67,7 +71,7 @@ function ProjectKnowledge({ project }: { project: string }) {
   const [selected, setSelected] = useState<string[]>([]);
   const [query, setQuery] = useState('');
   const [topic, setTopic] = useState('technology-stack');
-  const [role, setRole] = useState<RoleOperation>('requirements/draft');
+  const [role, setRole] = useState<RoleOperation>(initialRole??'requirements/draft');
   const [roleUsage, setRoleUsage] = useState<Activity[]>([]);
   const [after, setAfter] = useState(0);
   const [hasMore, setHasMore] = useState(false);
@@ -84,7 +88,7 @@ function ProjectKnowledge({ project }: { project: string }) {
   const root = knowledgePath(project);
   const projectRoot = projectPath(project);
 
-  useEffect(() => () => active.current?.abort(), []);
+  useEffect(() => () => {active.current?.abort();release.current?.();release.current=null;if(active.current)onBusy?.(false);}, [onBusy]);
   useEffect(() => {
     const abort = new AbortController();
     setLoaded(false); setPrepared(null); setConfirmation(''); setSelected([]);
@@ -101,17 +105,22 @@ function ProjectKnowledge({ project }: { project: string }) {
       setLoaded(true);
     }).catch(() => { if (!abort.signal.aborted) setMessage('Knowledge readback unavailable. Check local feature availability and refresh.'); });
     return () => abort.abort();
-  }, [root, projectRoot, refresh]);
+  }, [root, projectRoot, refresh, getJson]);
 
   const invalidate = () => { setPrepared(null); setConfirmation(''); };
   const begin = () => {
+    if(active.current)return null;
+    const unlock=claim?.();
+    if(claim&&!unlock)return null;
+    release.current=unlock??null;
+    onBusy?.(true);
     const controller = new AbortController();
     active.current = controller;
     setBusy(true); setMessage(''); invalidate();
     return controller;
   };
   const finish = (controller: AbortController) => {
-    if (active.current === controller) { active.current = null; setBusy(false); }
+    if (active.current === controller) { active.current = null; release.current?.(); release.current=null; setBusy(false); onBusy?.(false); }
   };
   const remember = (operation: Operation, body: Record<string, unknown>, phrase: string, detail: string) =>
     setPrepared({ operation, body, confirmation: requireConfirmation(operation, phrase), detail });
@@ -126,7 +135,7 @@ function ProjectKnowledge({ project }: { project: string }) {
 
   async function previewSource() {
     if (!canPreview || !title.trim() || !content.trim() || !model || sourceBytes > 8192 || (replaceId && !previous)) return;
-    const c = begin();
+    const c = begin(); if(!c)return;
     const draft = { sourceId: previous?.sourceId ?? newId(), expectedVersion: previous?.version ?? 0,
       previousApprovalSha256: previous?.approvalSha256 ?? null, title, text: content, model,
       ...(provenance ? { provenance } : {}) };
@@ -143,7 +152,7 @@ function ProjectKnowledge({ project }: { project: string }) {
 
   async function previewRow(source: Source, operation: 'index' | 'sources/revoke') {
     if (!canPreview || !source.authorized || (operation === 'index' && source.indexState !== 'None')) return;
-    const c = begin();
+    const c = begin(); if(!c)return;
     const body = { ...selectionOf(source), ...(operation === 'index' ? { requestId: newId() } : {}) };
     try {
       const value = await post<Preview>(project, operation === 'index' ? 'index/preview' : 'sources/revoke-preview', body, c.signal);
@@ -155,7 +164,7 @@ function ProjectKnowledge({ project }: { project: string }) {
 
   async function previewRetrieval(architecture: boolean) {
     if (!canPreview || !validSelection || !query.trim() || (architecture && (spec?.status !== 'Approved' || !chosen.every(s => permits(s, 1))))) return;
-    const c = begin();
+    const c = begin(); if(!c)return;
     const body = { query, sources: chosen.map(selectionOf), ...(architecture && spec ? {
       specificationVersion: spec.version, specificationSha256: spec.sha256, topic,
       expectedRevision: decisions.find(d => d.topic === topic)?.revision ?? 0,
@@ -172,7 +181,7 @@ function ProjectKnowledge({ project }: { project: string }) {
 
   async function previewRole() {
     if (!canPreview || !roleEligible || !query.trim()) return;
-    const c = begin();
+    const c = begin(); if(!c)return;
     const selection = { query, sources: chosen.map(selectionOf), confirmation: null };
     try {
       let body: Record<string, unknown>;
@@ -214,7 +223,7 @@ function ProjectKnowledge({ project }: { project: string }) {
 
   async function readRoleUsage(next: boolean) {
     if (!canPreview) return;
-    const c = begin();
+    const c = begin(); if(!c)return;
     const cursor = next ? after : 0;
     try {
       const page = await getJson<ActivityPage>(projectRoot + '/activity?category=Team&limit=200&after=' + cursor, c.signal);
@@ -228,9 +237,9 @@ function ProjectKnowledge({ project }: { project: string }) {
   }
 
   async function submit() {
-    if (!prepared || confirmation !== prepared.confirmation || busy) return;
+    if (!prepared || confirmation !== prepared.confirmation || busy || !loaded) return;
     const exact = prepared;
-    const c = begin();
+    const c = begin(); if(!c)return;
     setSearch(null); setRecommendation(null); setUsage([]);
     try {
       const body = confirmedBody(exact.operation, exact.body, exact.confirmation);
@@ -255,12 +264,12 @@ function ProjectKnowledge({ project }: { project: string }) {
       }
     } catch {
       if (!c.signal.aborted) { setMessage('Operation refused, interrupted or response unavailable. Refresh durable state before another request.'); setLoaded(false); }
-    } finally { finish(c); }
+    } finally { if(!c.signal.aborted)onChanged?.(); finish(c); }
   }
 
   async function readUsage(decision: Decision) {
     if (!canPreview || !/^[a-f0-9]{64}$/.test(decision.proposalSha256)) return;
-    const c = begin();
+    const c = begin(); if(!c)return;
     setRecommendation(decision); setUsage([]);
     try {
       const rows = await getJson<Usage[]>(root + '/architecture/usage/' + decision.proposalSha256, c.signal);
@@ -285,7 +294,7 @@ function ProjectKnowledge({ project }: { project: string }) {
         onChange={e => { setContent(e.target.value); invalidate(); }} /></label><small>{sourceBytes} / 8192 UTF-8 bytes</small>
       <label><input type="checkbox" checked={provenance !== null}
         onChange={e => { setProvenance(e.target.checked ? emptyProvenance() : null); invalidate(); }} />Curate with explicit provenance and role purposes</label>
-      {provenance && <CurationFields project={project} value={provenance}
+      {provenance && <CurationFields project={project} value={provenance} read={getJson}
         change={next => { setProvenance(next); invalidate(); }} />}
       <button disabled={!title.trim() || !content.trim() || !model || sourceBytes > 8192} onClick={() => void previewSource()}>Preview source approval</button>
     </fieldset>
@@ -329,7 +338,7 @@ function ProjectKnowledge({ project }: { project: string }) {
         <strong>{row.actor} · {row.kind}</strong><p>{row.referenceType} · {row.referenceId}</p>
         <pre>{JSON.stringify(row.payload, null, 2)}</pre>
       </article>)}
-      <p><a href={'/observatory?workspace=mcp&project=' + project + '#mcp'}>Open separate MCP fixture approvals for this project</a>. Knowledge confirmation does not authorize tools.</p>
+      <p>{transport?(onMcp?<button onClick={onMcp} disabled={busy}>Open MCP fixture approvals</button>:null):<a href={'/observatory?workspace=mcp&project=' + project + '#mcp'}>Open separate MCP fixture approvals for this project</a>} Knowledge confirmation does not authorize tools.</p>
     </section>
     {prepared && <fieldset className="knowledge-confirmation"><legend>Review exact operation</legend>
       <p>{prepared.detail}</p><code>{prepared.confirmation}</code>

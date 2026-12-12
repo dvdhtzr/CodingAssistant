@@ -15,11 +15,6 @@ internal static partial class ObservatoryWorkspace
         }
 
         var root = Path.Combine(app.Environment.ContentRootPath, "wwwroot", "observatory");
-        app.MapGet("/", () => Results.Content(
-            "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><title>CodingAssistant v2</title>" +
-            "<h1>CodingAssistant v2</h1><p>Engineering Studio frontend is not yet available.</p>" +
-            "<a href=\"/observatory\" target=\"_blank\" rel=\"noopener noreferrer\">Open Agent Observatory</a></html>",
-            "text/html; charset=utf-8"));
         app.MapGet("/observatory", () => Serve(root, "index.html", "text/html; charset=utf-8", missingBuild: true));
         app.MapGet("/observatory/assets/{name}", (string name) =>
         {

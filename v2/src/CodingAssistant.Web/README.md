@@ -1,6 +1,6 @@
-# V2 Web foundation — AO1
+# V2 Web — Engineering Studio and standalone Observatory
 
-This is the owner-approved narrow early V9 exception, not the Engineering Studio port.
+V9.1 adds a separate root Engineering Studio bundle. The original AO1–AO5 Observatory bundle remains independently available under its existing opt-in flag. Historical AO qualification commands below retain their original scope.
 Build against the existing same-origin Windows v2 host. Uses the exact already-pinned v1
 frontend dependencies and lockfile as its initial dependency baseline; no new package versions.
 Do not use a Vite dev proxy for browser session bootstrap (origin security is intentional).
@@ -26,11 +26,9 @@ dotnet run --project src/CodingAssistant.Host
 ```
 
 Open http://127.0.0.1:5099/observatory or the launcher at http://127.0.0.1:5099/.
-The existing v1 product at :5098 is unchanged. The v2 root is a temporary launcher,
-not a replacement Engineering Studio. With the flag absent/false, Observatory routes
+The existing v1 product at :5098 is unchanged. V2 root serves the separately built product shell; the root returns a safe missing-build response if not built. With the flag absent/false, Observatory routes
 are not mapped. The shell contains no project data; API and SignalR retain existing
-authentication/CSP and browser-session checks. On non-Windows the existing browser
-bootstrap is unavailable; no bypass is introduced.
+authentication/CSP and browser-session checks. On non-Windows the existing browser bootstrap is unavailable; the product accepts an explicitly configured owner token in memory only. No authentication bypass is introduced.
 
 AO1 uses existing project/activity/role-model/lease endpoints with hand-authored TypeScript
 DTOs matching current wire shapes (generated OpenAPI client remains V9 work). Only the
@@ -67,3 +65,7 @@ With explicit owner approval for local feature testing, enable CodingAssistant__
 ### AK2 MCP fixture workspace (qualification only)
 
 After building the frontend, explicitly launch the trusted inert fixture in a separate owner terminal from `v2`: `dotnet run --project src/CodingAssistant.Host --no-launch-profile -- --serve-ak2-fixture 5197`. It exposes only fixed read-only facts at `http://127.0.0.1:5197/mcp` and does not start the project host or Ollama. In the normal v2 host, set `CodingAssistant__ObservatoryEnabled=true`, `CodingAssistant__McpFixtureEnabled=true`, and `CodingAssistant__McpFixturePort=5197` before startup. Open `/observatory?workspace=mcp#mcp`. Preview and confirm a project-scoped grant, then separately preview and confirm one local-model invocation. Refresh durable receipts or revoke authority; no automatic mutation retry. Only the pinned SE fixture purpose and fixed owner-configured port are available. Do not point the host at an untrusted server; name/version/schema pins do not authenticate another local process. No production role activation, generated source or execution. The default is off. Owner-local feature qualification uses `v2/Test-AK2Acceptance.ps1` once complete.
+
+## V9.1 foundation
+
+The product root uses the verified generated core contract, typed project API, project-scoped query cache, one long-poll activity connection, explicit project management, and light/dark presentation. Other engineering stages are deliberately not connected until their actual generated schemas are reviewed. Build produces two separate bundles; no automatic feature opt-in. Run `v2/Test-V9Foundation.ps1` at the exact branch revision for targeted schema/shell regressions and next-contract evidence. Full V9.7 acceptance remains required.

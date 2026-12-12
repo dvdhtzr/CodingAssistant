@@ -7,6 +7,7 @@ namespace CodingAssistant.Host.Endpoints;
 
 internal static class ObservatoryHistoryEndpoints
 {
+    public sealed record V9HistoryDetail(IReadOnlyList<ActivityEndpoints.ActivityEventView> Events, long Watermark, long? NextAfter);
     public static void MapObservatoryHistory(this RouteGroupBuilder api, bool allRoles)
     {
         api.MapGet("/projects/{projectId}/observatory/invocations", async (string projectId, string? prefix, long? watermark,
@@ -27,7 +28,8 @@ internal static class ObservatoryHistoryEndpoints
             return Results.Ok(allRoles
                 ? await roles.ListAsync(project, prefix, watermark, before, take, cancellation)
                 : await reader.ListAsync(project, prefix, watermark, before, take, cancellation));
-        });
+        })
+            .WithName("V9ObservationHistory").Produces<InvocationHistoryPage>();
 
         api.MapGet("/projects/{projectId}/observatory/invocations/{invocationId}", async (string projectId,
             string invocationId, long watermark, long? after, int? limit, IObservatoryHistoryReader reader,
@@ -47,7 +49,8 @@ internal static class ObservatoryHistoryEndpoints
                 ? await roles.ReadAsync(project, invocationId, watermark, start, take + 1, cancellation)
                 : await reader.ReadAsync(project, invocationId, watermark, start, take + 1, cancellation);
             var views = rows.Take(take).Select(ActivityEndpoints.ActivityEventView.From).ToList();
-            return Results.Ok(new { events = views, watermark, nextAfter = rows.Count > take ? views[^1].Sequence : (long?)null });
-        });
+            return Results.Ok(new V9HistoryDetail(views, watermark, rows.Count > take ? views[^1].Sequence : (long?)null));
+        })
+            .WithName("V9ObservationDetail").Produces<V9HistoryDetail>();
     }
 }

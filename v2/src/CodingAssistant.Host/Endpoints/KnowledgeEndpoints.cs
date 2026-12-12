@@ -20,12 +20,16 @@ public static class KnowledgeEndpoints
     public sealed record IndexRequest(string SourceId, int Version, string ApprovalSha256, string RequestId,
         string? Confirmation);
     public sealed record RevokeRequest(string SourceId, int Version, string ApprovalSha256, string? Confirmation);
+    public sealed record V9KnowledgeConfirmation(string Confirmation);
+    public sealed record V9CurationEvidence(long Sequence, string EventSha256, string Kind, string Actor,
+        string? SourceSha256, string? ReferenceType, string? ReferenceId, DateTimeOffset CreatedUtc);
 
     public static RouteGroupBuilder MapKnowledgeEndpoints(this RouteGroupBuilder api)
     {
         var group = api.MapGroup("/projects/{projectId}/knowledge");
         group.MapGet("/sources", async (string projectId, IKnowledgeSourceStore sources, CancellationToken cancellation) =>
-            Results.Ok(await sources.ListAsync(ProjectId.Parse(projectId), cancellation)));
+            Results.Ok(await sources.ListAsync(ProjectId.Parse(projectId), cancellation)))
+            .WithName("V9KnowledgeSources").Produces<IReadOnlyList<KnowledgeSourceSummary>>();
 
         group.MapGet("/curation/evidence", async (string projectId, long sequence, ProjectService projects,
             IActivityReader activity, CancellationToken cancellation) =>
@@ -45,18 +49,10 @@ public static class KnowledgeEndpoints
                 throw new DomainException(ErrorCode.NotFound);
             }
 
-            return Results.Ok(new
-            {
-                row.Sequence,
-                eventSha256 = KnowledgeCuration.EvidenceDigest(row),
-                row.Kind,
-                actor = row.Actor.ToString(),
-                row.SourceSha256,
-                row.ReferenceType,
-                row.ReferenceId,
-                row.CreatedUtc
-            });
-        });
+            return Results.Ok(new V9CurationEvidence(row.Sequence, KnowledgeCuration.EvidenceDigest(row),
+                row.Kind, row.Actor.ToString(), row.SourceSha256, row.ReferenceType, row.ReferenceId, row.CreatedUtc));
+        })
+            .WithName("V9KnowledgeCurationEvidence").Produces<V9CurationEvidence>();
 
         group.MapPost("/sources/preview", async (string projectId, SourceRequest request, ProjectService projects,
             IModelCatalog models, CancellationToken cancellation) =>
@@ -66,7 +62,8 @@ public static class KnowledgeEndpoints
             var digest = await RequireInstalledAsync(models, request.Model, cancellation);
             var draft = Draft(id, request, digest);
             return Results.Ok(new SourcePreview(KnowledgeSourceApproval.Preview(draft), digest));
-        });
+        })
+            .WithName("V9KnowledgeSourcePreview").Produces<SourcePreview>();
 
         group.MapPost("/sources/approve", async (string projectId, SourceRequest request, IKnowledgeSourceStore sources,
             IModelCatalog models, CancellationToken cancellation) =>
@@ -79,19 +76,18 @@ public static class KnowledgeEndpoints
             }
 
             return Results.Ok(await sources.ApproveAsync(Draft(id, request, digest), request.Confirmation, cancellation));
-        });
+        })
+            .WithName("V9KnowledgeApproveSource").Produces<KnowledgeSourceSummary>();
 
         group.MapPost("/sources/revoke-preview", async (string projectId, RevokeRequest request,
             IKnowledgeSourceStore sources, CancellationToken cancellation) =>
         {
             var id = ProjectId.Parse(projectId);
             _ = await sources.RequireCurrentAsync(id, request.SourceId, request.Version, request.ApprovalSha256, cancellation);
-            return Results.Ok(new
-            {
-                confirmation = KnowledgeSourceApproval.RevocationConfirmation(id, request.SourceId,
-                request.Version, request.ApprovalSha256)
-            });
-        });
+            return Results.Ok(new V9KnowledgeConfirmation(KnowledgeSourceApproval.RevocationConfirmation(id, request.SourceId,
+                request.Version, request.ApprovalSha256)));
+        })
+            .WithName("V9KnowledgeRevokePreview").Produces<V9KnowledgeConfirmation>();
 
         group.MapPost("/sources/revoke", async (string projectId, RevokeRequest request,
             IKnowledgeSourceStore sources, CancellationToken cancellation) =>
@@ -99,7 +95,8 @@ public static class KnowledgeEndpoints
             await sources.RevokeAsync(ProjectId.Parse(projectId), request.SourceId, request.Version,
                 request.ApprovalSha256, request.Confirmation, cancellation);
             return Results.NoContent();
-        });
+        })
+            .WithName("V9KnowledgeRevokeSource").Produces(StatusCodes.Status204NoContent);
 
         group.MapPost("/index/preview", async (string projectId, IndexRequest request,
             IKnowledgeSourceStore sources, CancellationToken cancellation) =>
@@ -111,8 +108,9 @@ public static class KnowledgeEndpoints
                 throw new DomainException(ErrorCode.InvalidState);
             }
 
-            return Results.Ok(new { confirmation = KnowledgeIndexProtocol.Confirmation(source, request.RequestId) });
-        });
+            return Results.Ok(new V9KnowledgeConfirmation(KnowledgeIndexProtocol.Confirmation(source, request.RequestId)));
+        })
+            .WithName("V9KnowledgeIndexPreview").Produces<V9KnowledgeConfirmation>();
 
         group.MapPost("/index", async (string projectId, IndexRequest request, KnowledgeIndexService indexing,
             CancellationToken cancellation) =>
@@ -120,19 +118,23 @@ public static class KnowledgeEndpoints
             await indexing.IndexAsync(new KnowledgeIndexRequest(ProjectId.Parse(projectId), request.SourceId, request.Version,
                 request.ApprovalSha256, request.RequestId, request.Confirmation), cancellation);
             return Results.NoContent();
-        });
+        })
+            .WithName("V9KnowledgeIndex").Produces(StatusCodes.Status204NoContent);
 
         group.MapPost("/search/preview", async (string projectId, KnowledgeSearchRequest request,
             KnowledgeRetrievalService retrieval, CancellationToken cancellation) =>
-            Results.Ok(await retrieval.PreviewAsync(ProjectId.Parse(projectId), request, cancellation)));
+            Results.Ok(await retrieval.PreviewAsync(ProjectId.Parse(projectId), request, cancellation)))
+            .WithName("V9KnowledgeSearchPreview").Produces<KnowledgeSearchPreview>();
 
         group.MapPost("/search", async (string projectId, KnowledgeSearchRequest request,
             KnowledgeRetrievalService retrieval, CancellationToken cancellation) =>
-            Results.Ok(await retrieval.SearchAsync(ProjectId.Parse(projectId), request, cancellation)));
+            Results.Ok(await retrieval.SearchAsync(ProjectId.Parse(projectId), request, cancellation)))
+            .WithName("V9KnowledgeSearch").Produces<KnowledgeSearchResult>();
 
         group.MapPost("/architecture/preview", async (string projectId, KnowledgeArchitectureRequest request,
             KnowledgeArchitectureService architecture, CancellationToken cancellation) =>
-            Results.Ok(await architecture.PreviewAsync(ProjectId.Parse(projectId), request, cancellation)));
+            Results.Ok(await architecture.PreviewAsync(ProjectId.Parse(projectId), request, cancellation)))
+            .WithName("V9KnowledgeArchitecturePreview").Produces<KnowledgeArchitecturePreview>();
 
         group.MapPost("/architecture/recommend", async (string projectId, KnowledgeArchitectureRequest request,
             KnowledgeArchitectureService architecture, PlanningService planning, CancellationToken cancellation) =>
@@ -140,7 +142,8 @@ public static class KnowledgeEndpoints
             var id = ProjectId.Parse(projectId);
             var decision = await architecture.RecommendAsync(id, request, cancellation);
             return Results.Ok(PlanningEndpoints.DecisionView.From(await planning.ReadAsync(id, cancellation), decision));
-        });
+        })
+            .WithName("V9KnowledgeRecommend").Produces<PlanningEndpoints.DecisionView>();
 
         group.MapGet("/architecture/usage/{proposalSha256}", async (string projectId, string proposalSha256,
             IKnowledgeRetrievalStore retrieval, ProjectService projects, CancellationToken cancellation) =>
@@ -149,19 +152,23 @@ public static class KnowledgeEndpoints
             _ = await projects.GetAsync(id, cancellation);
             var rows = await retrieval.ReadUsageAsync(id, proposalSha256, cancellation);
             return Results.Ok(rows.Select(ActivityEndpoints.ActivityEventView.From));
-        });
+        })
+            .WithName("V9KnowledgeUsage").Produces<IEnumerable<ActivityEndpoints.ActivityEventView>>();
 
         group.MapPost("/requirements/preview", async (string projectId, KnowledgeRequirementsRequest request,
             KnowledgePlanningService service, CancellationToken cancellation) =>
-            Results.Ok(await service.PreviewRequirementsAsync(ProjectId.Parse(projectId), request, cancellation)));
+            Results.Ok(await service.PreviewRequirementsAsync(ProjectId.Parse(projectId), request, cancellation)))
+            .WithName("V9KnowledgeRequirementsPreview").Produces<RoleWorkKnowledgePreview>();
 
         group.MapPost("/requirements/draft", async (string projectId, KnowledgeRequirementsRequest request,
             KnowledgePlanningService service, CancellationToken cancellation) =>
-            Results.Ok(DiscoveryEndpoints.InterviewView.From(await service.DraftAsync(ProjectId.Parse(projectId), request, cancellation))));
+            Results.Ok(DiscoveryEndpoints.InterviewView.From(await service.DraftAsync(ProjectId.Parse(projectId), request, cancellation))))
+            .WithName("V9KnowledgeDraft").Produces<DiscoveryEndpoints.InterviewView>();
 
         group.MapPost("/plan/preview", async (string projectId, KnowledgePlanRequest request,
             KnowledgePlanningService service, CancellationToken cancellation) =>
-            Results.Ok(await service.PreviewPlanAsync(ProjectId.Parse(projectId), request, cancellation)));
+            Results.Ok(await service.PreviewPlanAsync(ProjectId.Parse(projectId), request, cancellation)))
+            .WithName("V9KnowledgePlanPreview").Produces<RoleWorkKnowledgePreview>();
 
         group.MapPost("/plan/generate", async (string projectId, KnowledgePlanRequest request,
             KnowledgePlanningService service, PlanningService planning, CancellationToken cancellation) =>
@@ -169,7 +176,8 @@ public static class KnowledgeEndpoints
             var id = ProjectId.Parse(projectId);
             var plan = await service.PlanAsync(id, request, cancellation);
             return Results.Ok(PlanningEndpoints.PlanView.From(await planning.ReadAsync(id, cancellation), plan));
-        });
+        })
+            .WithName("V9KnowledgePlan").Produces<PlanningEndpoints.PlanView>();
 
         group.MapKnowledgeJobEndpoints();
         return api;

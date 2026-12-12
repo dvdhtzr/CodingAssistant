@@ -92,6 +92,40 @@ internal sealed partial class EfRepairCycleStore
             prior.Digest(), evidence));
     }
 
+    /// <summary>Preview the exact retained evidence without creating a job, grant, or inference lease.</summary>
+    public Task<StagedSuccessorPreview> PreviewStagedSuccessorAsync(ProjectId project, JobId failedCycle, CancellationToken cancellation) =>
+        TransactionAsync(async context =>
+        {
+            var prior = await CaptureStagedSuccessorAsync(context, project, failedCycle, cancellation);
+            var binding = prior.Binding;
+            if (binding.ChildRunId != await LatestRunIdAsync(context, project, cancellation) ||
+                await context.Jobs.CountAsync(job => job.ProjectId == project && job.Kind == RepairCycleHandler.JobKind, cancellation) != 1)
+            {
+                throw new DomainException(ErrorCode.ApprovalMismatch);
+            }
+
+            var proposal = await context.RepairProposals.AsNoTracking().SingleOrDefaultAsync(row =>
+                row.ProjectId == project && row.Id == binding.ProposalId, cancellation) ?? throw new DomainException(ErrorCode.NotFound);
+            if (proposal.SnapshotSha256 != binding.ProposalSha256 || proposal.TriageSha256 != binding.TriageSha256 ||
+                proposal.Revision != binding.TriageRevision || proposal.RunId != binding.ParentRunId)
+            {
+                throw new DomainException(ErrorCode.ApprovalMismatch);
+            }
+
+            var pinned = await PinnedAsync(context, proposal, cancellation);
+            var candidates = proposal.CandidatePaths();
+            if (proposal.Decisions().Count != pinned.Snapshot.Findings.Count ||
+                binding.AuthorizedPaths.Any(path => !candidates.Contains(path, StringComparer.Ordinal)))
+            {
+                throw new DomainException(ErrorCode.InvalidState);
+            }
+
+            return new StagedSuccessorPreview(project.Value, prior.Origin.FailedCycleId, prior.Origin.FailedChildRunId,
+                prior.Origin.FailedBindingSha256, prior.Origin.FailedEvidenceSha256, binding.ParentRunId, binding.ParentSourceSha256,
+                binding.ProposalId, binding.ProposalSha256, binding.TriageSha256, binding.TriageRevision, binding.AuthorizedPaths,
+                binding.Model, binding.ModelDigest, prior.Origin.Confirmation());
+        }, cancellation);
+
     /// <summary>Recapture immutable failed-sibling evidence for admission, live work and historical lineage readback.</summary>
     internal static async Task RequireStagedSuccessorAsync(AppDbContext context, ProjectId project, RepairCycleBinding binding,
         CancellationToken cancellation)

@@ -13,7 +13,6 @@ public sealed class ObservatoryWorkspaceTests(TestHost host) : IClassFixture<Tes
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Theory]
-    [InlineData("/")]
     [InlineData("/observatory")]
     [InlineData("/observatory/assets/index-fake.js")]
     public async Task Workspace_is_not_served_by_default(string path)
@@ -23,14 +22,13 @@ public sealed class ObservatoryWorkspaceTests(TestHost host) : IClassFixture<Tes
     }
 
     [Fact]
-    public async Task Enabled_workspace_exposes_only_a_safe_launch_link_and_preserves_api_authentication()
+    public async Task Enabled_workspace_preserves_api_authentication_and_rejects_private_assets()
     {
         using var enabled = host.WithWebHostBuilder(builder =>
             builder.UseSetting("CodingAssistant:ObservatoryEnabled", "true"));
         using var client = enabled.CreateClient();
-        var launch = await client.GetAsync("/", Token);
-        Assert.Equal(HttpStatusCode.OK, launch.StatusCode);
-        Assert.Contains("href=\"/observatory\"", await launch.Content.ReadAsStringAsync(Token));
+        var launch = await client.GetAsync("/observatory", Token);
+        Assert.True(launch.StatusCode is HttpStatusCode.OK or HttpStatusCode.ServiceUnavailable);
         Assert.Contains("default-src 'none'", launch.Headers.GetValues("Content-Security-Policy").Single());
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/projects", Token)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,

@@ -12,6 +12,12 @@ namespace CodingAssistant.Host.Endpoints;
 /// </summary>
 public static class PlanningEndpoints
 {
+    public sealed record DecisionListView(int SchemaVersion, IReadOnlyList<DecisionView> Decisions);
+
+    public sealed record PlanReadView(int SchemaVersion, PlanView? Plan, IReadOnlyList<PlanView> History, ReadinessView Architecture);
+
+    public sealed record RuntimeProfilesView(int SchemaVersion, bool RegistryExecutionAvailable, IReadOnlyList<RuntimeProfileDescriptor> Profiles);
+
     public sealed record DecisionView(int SchemaVersion, string ProjectId, string Topic, int Revision, int SpecificationVersion,
         string SpecificationSha256, string RecommendedOptionId, string Rationale, IReadOnlyList<ArchitectureOption> Options,
         string ProposalSha256, string Status, string? SelectedOptionId, DateTimeOffset ProposedUtc, DateTimeOffset? ReviewedUtc,
@@ -48,30 +54,24 @@ public static class PlanningEndpoints
 
     public static RouteGroupBuilder MapPlanningEndpoints(this RouteGroupBuilder api)
     {
-        api.MapGet("/runtime-profiles", () => Results.Ok(new
-        {
-            schemaVersion = RuntimeProfiles.SchemaVersion,
-            registryExecutionAvailable = false,
-            profiles = RuntimeProfiles.List(),
-        }));
+        api.MapGet("/runtime-profiles", () => Results.Ok(new RuntimeProfilesView(RuntimeProfiles.SchemaVersion, false, RuntimeProfiles.List())))
+            .WithName("V9RuntimeProfiles").Produces<RuntimeProfilesView>();
 
         api.MapGet("/runtime-profiles/{id}", (string id) =>
             RuntimeProfiles.Find(id) is { } profile ? Results.Ok(profile) : Results.NotFound());
 
         api.MapGet("/projects/{projectId}/architecture-readiness", async (string projectId, PlanningService planning,
             CancellationToken cancellation) =>
-            Results.Ok(ReadinessView.From((await planning.ReadAsync(ProjectId.Parse(projectId), cancellation)).Architecture)));
+            Results.Ok(ReadinessView.From((await planning.ReadAsync(ProjectId.Parse(projectId), cancellation)).Architecture)))
+            .WithName("V9ArchitectureReadiness").Produces<ReadinessView>();
 
         api.MapGet("/projects/{projectId}/architecture-decisions", async (string projectId, PlanningService planning,
             CancellationToken cancellation) =>
         {
             var state = await planning.ReadAsync(ProjectId.Parse(projectId), cancellation);
-            return Results.Ok(new
-            {
-                schemaVersion = ArchitectureDecision.SchemaVersion,
-                decisions = state.LatestDecisions.Select(d => DecisionView.From(state, d)),
-            });
-        });
+            return Results.Ok(new DecisionListView(ArchitectureDecision.SchemaVersion,
+                [.. state.LatestDecisions.Select(d => DecisionView.From(state, d))]));
+        }).WithName("V9ArchitectureDecisions").Produces<DecisionListView>();
 
         api.MapGet("/projects/{projectId}/architecture-decisions/{topic}/history", async (string projectId, string topic,
             PlanningService planning, CancellationToken cancellation) =>
@@ -83,20 +83,19 @@ public static class PlanningEndpoints
             }
 
             var state = await planning.ReadAsync(id, cancellation);
-            return Results.Ok(new
-            {
-                schemaVersion = ArchitectureDecision.SchemaVersion,
-                decisions = state.History(topic).Select(d => DecisionView.From(state, d)),
-            });
-        });
+            return Results.Ok(new DecisionListView(ArchitectureDecision.SchemaVersion,
+                [.. state.History(topic).Select(d => DecisionView.From(state, d))]));
+        }).WithName("V9ArchitectureHistory").Produces<DecisionListView>();
 
         api.MapPost("/projects/{projectId}/architecture-decisions/recommend", async (string projectId,
             RecommendArchitectureRequest request, PlanningService planning, CancellationToken cancellation) =>
-            await Created(await planning.RecommendAsync(ProjectId.Parse(projectId), request, cancellation), planning, cancellation));
+            await Created(await planning.RecommendAsync(ProjectId.Parse(projectId), request, cancellation), planning, cancellation))
+            .WithName("V9RecommendArchitecture").Produces<DecisionView>(StatusCodes.Status201Created);
 
         api.MapPost("/projects/{projectId}/architecture-decisions", async (string projectId,
             ProposeArchitectureRequest request, PlanningService planning, CancellationToken cancellation) =>
-            await Created(await planning.ProposeAsync(ProjectId.Parse(projectId), request, cancellation), planning, cancellation));
+            await Created(await planning.ProposeAsync(ProjectId.Parse(projectId), request, cancellation), planning, cancellation))
+            .WithName("V9ProposeArchitecture").Produces<DecisionView>(StatusCodes.Status201Created);
 
         api.MapPost("/projects/{projectId}/architecture-decisions/{topic}/review", async (string projectId, string topic,
             ReviewArchitectureRequest request, PlanningService planning, CancellationToken cancellation) =>
@@ -104,7 +103,7 @@ public static class PlanningEndpoints
             var id = ProjectId.Parse(projectId);
             var decision = await planning.ReviewAsync(id, topic, request, cancellation);
             return Results.Ok(DecisionView.From(await planning.ReadAsync(id, cancellation), decision));
-        });
+        }).WithName("V9ReviewArchitecture").Produces<DecisionView>();
 
         return api.MapPlanEndpoints();
     }
@@ -115,14 +114,10 @@ public static class PlanningEndpoints
             CancellationToken cancellation) =>
         {
             var state = await planning.ReadAsync(ProjectId.Parse(projectId), cancellation);
-            return Results.Ok(new
-            {
-                schemaVersion = ImplementationPlan.SchemaVersion,
-                plan = state.LatestPlan is { } latest ? PlanView.From(state, latest) : null,
-                history = state.Plans.Select(p => PlanView.From(state, p)),
-                architecture = ReadinessView.From(state.Architecture),
-            });
-        });
+            return Results.Ok(new PlanReadView(ImplementationPlan.SchemaVersion,
+                state.LatestPlan is { } latest ? PlanView.From(state, latest) : null,
+                [.. state.Plans.Select(p => PlanView.From(state, p))], ReadinessView.From(state.Architecture)));
+        }).WithName("V9ImplementationPlan").Produces<PlanReadView>();
 
         api.MapPost("/projects/{projectId}/implementation-plan/generate", async (string projectId, GeneratePlanRequest request,
             PlanningService planning, CancellationToken cancellation) =>
@@ -131,7 +126,7 @@ public static class PlanningEndpoints
             var plan = await planning.GeneratePlanAsync(id, request, cancellation);
             return Results.Created($"/api/projects/{projectId}/implementation-plan",
                 PlanView.From(await planning.ReadAsync(id, cancellation), plan));
-        });
+        }).WithName("V9GeneratePlan").Produces<PlanView>(StatusCodes.Status201Created);
 
         api.MapPost("/projects/{projectId}/implementation-plan/approve", async (string projectId, ApprovePlanRequest request,
             PlanningService planning, CancellationToken cancellation) =>
@@ -139,7 +134,7 @@ public static class PlanningEndpoints
             var id = ProjectId.Parse(projectId);
             var plan = await planning.ApprovePlanAsync(id, request, cancellation);
             return Results.Ok(PlanView.From(await planning.ReadAsync(id, cancellation), plan));
-        });
+        }).WithName("V9ApprovePlan").Produces<PlanView>();
 
         return api;
     }

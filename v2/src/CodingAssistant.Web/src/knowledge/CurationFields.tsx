@@ -16,8 +16,9 @@ export const emptyProvenance = (): Provenance => ({
   limitations: '', purposes: [], evidence: [],
 });
 
-export function CurationFields({ project, value, change }: {
+export function CurationFields({ project, value, change, read=getJson }: {
   project: string; value: Provenance; change: (next: Provenance) => void;
+  read?:typeof getJson;
 }) {
   const [sequence, setSequence] = useState('');
   const [evidence, setEvidence] = useState<Evidence | null>(null);
@@ -33,7 +34,7 @@ export function CurationFields({ project, value, change }: {
     pending.current = c;
     setEvidence(null); setMessage('');
     try {
-      const row = await getJson<Evidence>(knowledgePath(project) + '/curation/evidence?sequence=' + n, c.signal);
+      const row = await read<Evidence>(knowledgePath(project) + '/curation/evidence?sequence=' + n, c.signal);
       if (!c.signal.aborted && row.sequence === n && /^[a-f0-9]{64}$/.test(row.eventSha256)) setEvidence(row);
     } catch { if (!c.signal.aborted) setMessage('Event unavailable or not eligible for evidence readback.'); }
   }

@@ -13,16 +13,19 @@ namespace CodingAssistant.Host.Endpoints;
 /// </summary>
 public static class AtlasImportEndpoints
 {
+    public sealed record V9ImportedFile(string Path, string Sha256, string Content);
     public static RouteGroupBuilder MapAtlasImportEndpoints(this RouteGroupBuilder api)
     {
         const string imports = "/projects/{projectId}/atlas-imports";
 
         api.MapGet(imports, async (string projectId, AtlasImportService atlas, CancellationToken cancellation) =>
-            Results.Ok((await atlas.ListAsync(ProjectId.Parse(projectId), cancellation)).Select(View)));
+            Results.Ok((await atlas.ListAsync(ProjectId.Parse(projectId), cancellation)).Select(View)))
+            .WithName("V9AtlasImports").Produces<IEnumerable<AtlasImportedRepository>>();
 
         api.MapPost(imports, async (string projectId, AtlasImportRequest request, AtlasImportService atlas,
             CancellationToken cancellation) =>
-            Results.Ok(View(await atlas.ImportAsync(ProjectId.Parse(projectId), request, cancellation))));
+            Results.Ok(View(await atlas.ImportAsync(ProjectId.Parse(projectId), request, cancellation))))
+            .WithName("V9ImportAtlas").Produces<AtlasImportedRepository>();
 
         api.MapGet(imports + "/drift", async (string projectId, string from, string to, AtlasImportService atlas,
             CancellationToken cancellation) =>
@@ -30,23 +33,27 @@ public static class AtlasImportEndpoints
             var id = ProjectId.Parse(projectId);
             return Results.Ok(CodeAtlasImportedCommitDrift.Compare(
                 WithGraph(await atlas.GetAsync(id, from, cancellation)), WithGraph(await atlas.GetAsync(id, to, cancellation))));
-        });
+        })
+            .WithName("V9ImportedAtlasDrift").Produces<AtlasImportedCommitDriftReport>();
 
         api.MapGet(imports + "/{importId}", async (string projectId, string importId, AtlasImportService atlas,
             CancellationToken cancellation) =>
-            Results.Ok(WithGraph(await atlas.GetAsync(ProjectId.Parse(projectId), importId, cancellation))));
+            Results.Ok(WithGraph(await atlas.GetAsync(ProjectId.Parse(projectId), importId, cancellation))))
+            .WithName("V9AtlasImport").Produces<AtlasImportedRepositoryGraph>();
 
         api.MapGet(imports + "/{importId}/file", async (string projectId, string importId, string? path, AtlasImportService atlas,
             CancellationToken cancellation) =>
         {
             var file = await atlas.FileAsync(ProjectId.Parse(projectId), importId, path, cancellation);
-            return Results.Ok(new { file.Path, file.Sha256, file.Content });
-        });
+            return Results.Ok(new V9ImportedFile(file.Path, file.Sha256, file.Content));
+        })
+            .WithName("V9AtlasImportFile").Produces<V9ImportedFile>();
 
         api.MapGet(imports + "/{importId}/path", async (string projectId, string importId, string from, string to, int? maxHops,
             AtlasImportService atlas, CancellationToken cancellation) =>
             Results.Ok(CodeAtlasPathFinder.Trace(
-                WithGraph(await atlas.GetAsync(ProjectId.Parse(projectId), importId, cancellation)).Graph, from, to, maxHops ?? 6)));
+                WithGraph(await atlas.GetAsync(ProjectId.Parse(projectId), importId, cancellation)).Graph, from, to, maxHops ?? 6)))
+            .WithName("V9AtlasImportPath").Produces<AtlasPathResult>();
 
         return api;
     }
