@@ -52,7 +52,7 @@ Everything below is preserved exactly. A v2 change that would alter any of it ne
   - No secrets in Git, logs or URLs.
 - **Honesty rules:** no invented progress, tests, receipts or agent conversation. Static review is never functional verification.
 - **Milestones and gates:** unchanged. v1 qualification evidence (M0 Dell, M1.12, Windows pilot qualifications) applies to v1 code only. **v2 earns its own evidence**, and no v2 gate is reported GREEN without it (§11).
-- **UX direction:** evolve the existing Engineering Studio experience. v2 restructures the frontend code; it is not a visual redesign.
+- **UX direction:** V9 evolves the existing Engineering Studio into the owner-endorsed cohesive conversation-first engineering studio (D1–D6 in [V9_PRODUCT_EXPERIENCE.md](V9_PRODUCT_EXPERIENCE.md)). Its layout and visual interaction may be refined; established Mission Control behavior, accessibility, truthful evidence, exact approvals and existing Observatory functionality are retained. Technology, module boundaries, security and qualification gates remain unchanged. V1 remains active until explicitly authorized V10 cutover.
 
 ## 4. Solution layout
 
@@ -179,7 +179,7 @@ Every project is organised into the same module namespaces. A module owns its ta
 ### 6.10 Frontend (slice V9)
 - **Structure:** feature folders. One `ApiClient` (typed by the generated contract, with abort support) is provided through context, which ends the token prop-drilling.
 - **Data and events:** one SignalR provider, and a query cache that the events invalidate.
-- **Look and behaviour:** the visual design, Engineering Studio layout and accessibility features carry over.
+- **Look and behaviour:** V9 evolves the existing Engineering Studio into the owner-endorsed cohesive conversation-first engineering studio (D1–D6 in [V9_PRODUCT_EXPERIENCE.md](V9_PRODUCT_EXPERIENCE.md)). Its layout and visual interaction may be refined; established Mission Control behavior, accessibility, truthful evidence, exact approvals and existing Observatory functionality are retained. Technology, module boundaries, security and qualification gates remain unchanged. V1 remains active until explicitly authorized V10 cutover.
 - **New dependencies:** any new library goes through the frontend dependency gate (#82): exact pins, both audits clean.
 
 ## 7. Build and code-quality budgets
@@ -258,3 +258,8 @@ It does **not** authorize any of the following, each of which stays under existi
 - redefining any milestone
 
 Owner decision executed 2026-12-02: #289 merged at `0d5dbfd1551dbcbe4e95c411cbaee7a24b5a6ba9`; all six stabilization PRs closed unmerged with pinned refs preserved. V8 implementation begins with actual independent Lead review parsing/invocation in existing MAF pipeline, 12 new model-free tests; owner full-suite report for requested checkpoint `4d75ee15`: 818 / 815 passed / 0 failed / 3 skipped (33.250 s), matching native Node-controls expectation; standalone format/build output and exact local HEAD not separately supplied; explicit merge authorization pending. No durable review job/API, QA, optional Atlas tool port, behavioral receipt, fixed roster enforcement, or endpoint parity promotion yet. V7 remains 10/19 complete, 9 staged; V8 0/30 fully ported; no execution or cutover. See `v2/docs/V7_V8_DEPENDENCY_DECISION.md` for the exact continuation contract.
+
+
+### V9 product-experience amendment — 2026-12-12
+
+Owner explicitly approved the narrow §3 and §6.10 amendment at plan commit `ae4c0ececec144edea5a77e98f5469d5feb55efe` (PR #335). No other architecture rule or authority changes.

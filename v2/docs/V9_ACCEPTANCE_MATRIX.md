@@ -1,6 +1,8 @@
 # V9 — Product acceptance matrix
 
-Status: proposed; no test executed; no criterion passed. Baseline 04b0925560e1b4e294921a9b02425512490481ad. Applies to intended V2 product, not V1 or generated application qualification. Preserve original twenty AET scenarios and all evidence boundaries. See V9_PRODUCT_EXPERIENCE.md and V9_IMPLEMENTATION_PLAN.md.
+**V9.0 formally closed; V9.1 authorized (2026-12-12):** Owner explicitly approved the product experience, implementation plan and acceptance matrix at `ae4c0ececec144edea5a77e98f5469d5feb55efe` ([draft PR #335](https://github.com/dvdhtzr/CodingAssistant/pull/335)), narrow ADR V2-001 product-experience amendment, and generated contract verification as the first V9.1 task before dependent screens. Proceed V9.1–V9.7 in order until consolidated owner-local validation or a genuine unresolved owner decision. Preserve all original acceptance criteria, independent reviews, security, authorization, consent, provenance, durability, G1/G2, #76/#92/#111, D12.4 E3/F and roadmap obligations. Installed local Ollama only; production/generated-source execution disabled. No V9 product acceptance, qualification, merge or cutover granted. Prior planning checkpoint is historical.
+
+Status: approved at ae4c0ececec144edea5a77e98f5469d5feb55efe on 2026-12-12; no test executed; no criterion passed. Baseline 04b0925560e1b4e294921a9b02425512490481ad. Applies to intended V2 product, not V1 or generated application qualification. Preserve original twenty AET scenarios and all evidence boundaries.
 
 | ID / package | Positive control | Negative / boundary | Evidence |
 |---|---|---|---|
