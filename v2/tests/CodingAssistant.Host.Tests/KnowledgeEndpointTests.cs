@@ -67,7 +67,7 @@ public sealed class KnowledgeEndpointTests
             services.AddSingleton<IChatClientFactory>(architect);
         }
 
-        using var host = TestHost.Open(qualificationServices: Register, knowledgeEnabled: true);
+        using var host = TestHost.Open(qualificationServices: Register, knowledgeEnabled: true, roleObservationEnabled: true);
         var result = await ExerciseAsync(host, Embedding, "qwen2.5-coder:14b", actual: false, Token);
         Assert.Equal(5, handler.Calls); // two source chunks, standalone query, architecture query, hostile source chunk.
         Assert.Single(architect.Requests);
@@ -85,6 +85,7 @@ public sealed class KnowledgeEndpointTests
         Assert.False(architect.ToolsSupplied);
         Assert.False(result.GetProperty("executionEnabled").GetBoolean());
         Assert.DoesNotContain(host.Logs.Entries, line => line.Contains(Injection, StringComparison.Ordinal));
+        await Ao4MatrixEvidence.RequireAsync(host, "SolutionArchitectKnowledgeRecommendation", "TransportReturned", Token);
     }
 
     [Fact]

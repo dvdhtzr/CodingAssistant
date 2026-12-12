@@ -41,6 +41,7 @@ internal sealed partial class RoleKnowledgePlanningAgent(IReceiptBoundAgentInvok
             [new AgentMessage(AgentSpeaker.User, ProductOwnerContracts.DraftRequest)]) with
         {
             SourceSha256 = context.Scope.WorkSha256,
+            ObservationOperation = AgentObservationOperation.ProductOwnerKnowledgeSpecification,
         };
         var reply = await invoker.InvokeBoundAsync(context.Compose(original), context.Scope.ModelDigest, cancellation, requireCurrent);
         return new(InterviewText.ValidSpecification(reply.Text), reply);
@@ -53,6 +54,7 @@ internal sealed partial class RoleKnowledgePlanningAgent(IReceiptBoundAgentInvok
         var original = call with
         {
             SourceSha256 = context.Scope.WorkSha256,
+            ObservationOperation = AgentObservationOperation.TechnicalLeadKnowledgePlan,
             Policy = call.Policy + "\n" + PlanPolicy,
         };
         AcceptedAgentReply reply;

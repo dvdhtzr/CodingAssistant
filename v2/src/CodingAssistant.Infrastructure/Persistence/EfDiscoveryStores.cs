@@ -1,3 +1,4 @@
+using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Discovery;
 using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Application.Skills;
@@ -33,8 +34,13 @@ internal sealed class EfInterviewStore(IDbContextFactory<AppDbContext> contexts,
     private async Task<T> UpdateCoreAsync<T>(ProjectId projectId, RoleKnowledgeEvidence? evidence,
         Func<Interview, (T Result, IReadOnlyList<ActivityEvent> Activity)> change, CancellationToken cancellation)
     {
+        using var timing = Ao4PerformanceDiagnostics.Start("store.interview");
+        using var contextTiming = Ao4PerformanceDiagnostics.Start("store.interview.context-acquire");
         await using var context = await contexts.CreateDbContextAsync(cancellation);
+        contextTiming?.Stop();
+        using var transactionTiming = Ao4PerformanceDiagnostics.Start("store.interview.transaction-begin");
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+        transactionTiming?.Stop();
         if (evidence is not null)
         {
             if (evidence.Context.ProjectId != projectId || evidence.Context.Scope.Role != AgentRole.ProductOwner)
@@ -48,7 +54,7 @@ internal sealed class EfInterviewStore(IDbContextFactory<AppDbContext> contexts,
         var interview = await LoadAsync(context, projectId, cancellation);
         var (result, activity) = change(interview);
         context.AddRange(interview.Added);
-        context.ActivityEvents.AddRange(activity);
+        context.ActivityEvents.AddRange(activity.Where(row => row.Kind != EfOptionalArtifactReceipt.Kind));
         try
         {
             await context.SaveChangesAsync(cancellation);
@@ -60,6 +66,11 @@ internal sealed class EfInterviewStore(IDbContextFactory<AppDbContext> contexts,
         catch (DbUpdateException exception) when (exception.InnerException is SqliteException { SqliteErrorCode: 19 })
         {
             throw new DomainException(ErrorCode.StaleInterview); // Another turn or draft took the same slot.
+        }
+
+        foreach (var receipt in activity.Where(row => row.Kind == EfOptionalArtifactReceipt.Kind))
+        {
+            await EfOptionalArtifactReceipt.TryAppendAsync(context, projectId, receipt, cancellation);
         }
 
         await transaction.CommitAsync(cancellation);

@@ -36,6 +36,41 @@ public enum AgentPurpose
     McpFixtureContinuation,
 }
 
+/// <summary>Host-only diagnostic operation identity; never a capability or authority.</summary>
+public enum AgentObservationOperation
+{
+    Unclassified,
+    ProductOwnerInterview,
+    ProductOwnerSpecification,
+    ProductOwnerKnowledgeSpecification,
+    SolutionArchitectRecommendation,
+    SolutionArchitectKnowledgeRecommendation,
+    TechnicalLeadPlan,
+    TechnicalLeadKnowledgePlan,
+    TechnicalLeadCommunication,
+    TechnicalLeadReorganization,
+    TechnicalLeadDelegatedTriage,
+    SoftwareEngineerImplementation,
+    SoftwareEngineerRepair,
+    DraftManifest,
+    DraftFile,
+    HtmlPreview,
+    McpFixtureSelection,
+    McpFixtureContinuation,
+    LeadFileReview,
+    QaFileReview,
+    RepairRecheck,
+    LineageRecheck,
+    IssueVerification,
+    BehavioralContractReview,
+}
+
+public enum AgentObservationPath
+{
+    Pipeline,
+    DirectRound,
+}
+
 public enum AgentSpeaker
 {
     User,
@@ -70,6 +105,21 @@ public sealed record AgentCall(
     /// <summary>Optional exact provider digest for delegated work.</summary>
     public string? ExpectedModelDigest { get; init; }
 
+    /// <summary>Optional host-owned direct-operation label; not admission authority or a provider input.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public AgentObservationOperation? ObservationOperation { get; init; }
+
+    /// <summary>Exact host job identity for optional historical lineage receipt lookup; never provider input or authority.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? ObservationJobId { get; init; }
+
+    /// <summary>Host-owned optional transport metadata sink; never sent to the model.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Action<ObservedAcceptedTransport>? ObserveAcceptedTransport { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Action<ObservedOrdinaryLease>? ObserveOrdinaryLease { get; init; }
+
     /// <summary>Optional host-owned metadata correlation; never sent to the model.</summary>
     public AgentTraceContext? Trace { get; init; }
 
@@ -89,6 +139,20 @@ public sealed record AgentWorkBinding(string RunId, string WorkItemId, string Jo
 /// <summary>Logical invocation and distinct round/correction attempt ordinals.</summary>
 public sealed record AgentTraceContext(string InvocationId, int Round, int Attempt)
 {
+    public AgentObservationOperation? Operation { get; init; }
+
+    public AgentObservationPath? Path { get; init; }
+
+    public int? ContractMaxAttempts { get; init; }
+
+    public int? ContractMaxConsultations { get; init; }
+
+    public IReadOnlyList<string>? RoleContext { get; init; }
+
+    // AO4 metadata-only adjacent-stage batching; never provider input or capture authority.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool BatchAdjacentObservations { get; init; }
+
     // A with-expression for a subsequent round shares the original invocation's health.
     public AgentObservationHealth ObservationHealth { get; } = new();
 }
@@ -140,6 +204,12 @@ public interface IAgentInvoker
 /// <summary>Transport acceptance with an exact observed model digest and response hash. Not a validated decision.</summary>
 public sealed record AcceptedAgentReply(string Text, string LeaseId, string ModelDigest, string ResponseSha256);
 
+/// <summary>Metadata only, for correlating the actual accepted round; no answer text or authority.</summary>
+public sealed record ObservedAcceptedTransport(string LeaseId, string ModelDigest, string ResponseSha256);
+
+/// <summary>Actual accepted lease identity; ordinary calls need not have a pinned digest.</summary>
+public sealed record ObservedOrdinaryLease(string LeaseId, string? ModelDigest, string? ResponseSha256);
+
 /// <summary>Host-only invocation requiring pinned provider identity and returning the exact durable lease.</summary>
 public interface IReceiptBoundAgentInvoker
 {
@@ -154,7 +224,11 @@ public sealed record ProductOwnerRequest(
     string Objective,
     IReadOnlyList<InterviewMessage> Transcript,
     string ReferenceId,
-    string? SkillInstructions = null);
+    string? SkillInstructions = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public OrdinaryArtifactObservation? ArtifactObservation { get; init; }
+}
 
 /// <summary>The Product Owner agent (implemented in the Agents project).</summary>
 public interface IProductOwner

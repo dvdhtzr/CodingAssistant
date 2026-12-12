@@ -14,6 +14,8 @@ const other = 'b'.repeat(32);
 const run = 'c'.repeat(32);
 const receiptLease = 'd'.repeat(32);
 const invocation = 'e'.repeat(32);
+const liveInvocation = '4'.repeat(32);
+const liveLease = '3'.repeat(32);
 const makeEvent = (sequence, kind, actor, label) => ({
   sequence, kind, actor, label, category: 'Engineering', origin: 'HostObservation',
   toActor: null, referenceType: 'EngineeringRun', referenceId: run, referenceSequence: null,
@@ -45,6 +47,10 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
     const requests = [];
     const unexpected = [];
     let readbacks = 0;
+    const lineageJob = '7'.repeat(32), lineageLease = '6'.repeat(32), lineageInvocation = '5'.repeat(32);
+    const lineagePath = '/api/projects/' + project + '/observatory/lineage-rechecks/' + lineageJob + '/' + lineageLease;
+    const ordinaryInvocation = '8'.repeat(32), ordinaryLease = '9'.repeat(32);
+    const ordinaryPath = '/api/projects/' + project + '/observatory/artifacts/' + ordinaryInvocation + '/' + ordinaryLease;
     let showLiveRounds = false;
     let liveReads = 0;
     let liveFrameCount = 3;
@@ -71,6 +77,28 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
       if (path === '/api/local-session') return json({ sessionToken: 'a'.repeat(64), lifetimeSeconds: 3600 });
       if (path.startsWith('/api/activity-hub')) return route.fulfill({ status: 503 });
       if (path === '/api/projects' && url.searchParams.get('limit') === '100') return json([{ id: project, title: 'TEST FIXTURE — project A' }, { id: other, title: 'TEST FIXTURE — project B' }]);
+      if (path === ordinaryPath) {
+        assert.equal(request.method(), 'GET');
+        const hash = 'f'.repeat(64);
+        return json({ projectId: project, invocationId: ordinaryInvocation, leaseId: ordinaryLease, round: 1, attempt: 1,
+          operation: 'ProductOwnerSpecification', role: 'ProductOwner', model: 'fixture:7b',
+          referenceSha256: hash, sourceSha256: null, modelDigest: null, responseSha256: null,
+          evidenceSequence: 500000, artifactType: 'Specification', artifactId: hash, artifactSequence: 1,
+          artifactSha256: hash, status: 'PersistedArtifact',
+          handoffs: [{ sequence: 500001, kind: 'SpecificationHandoff', actor: 'ProductOwner', recipient: 'SolutionArchitect' }],
+          content: 'private-ordinary-canary' });
+      }
+      if (path === lineagePath) {
+        assert.equal(request.method(), 'GET');
+        const hash = 'f'.repeat(64);
+        return json({ jobId: lineageJob, leaseId: lineageLease, role: 'LeadSoftwareEngineer', model: 'fixture:7b',
+          referenceSha256: hash, modelDigest: hash, responseSha256: hash, bindingSha256: hash, verdictsSha256: hash,
+          proposalSha256: hash, repairJobId: '4'.repeat(32), parentRunId: run, childRunId: '3'.repeat(32),
+          parentSourceSha256: hash, parentLineageSha256: hash, childSourceSha256: hash, childLineageSha256: hash,
+          verdict: 'NotAddressed', jobState: 'Succeeded', status: 'PersistedStaticRecheck',
+          handoff: { receiptSha256: hash, previousSessionId: '1'.repeat(32), childSessionId: '2'.repeat(32), admission: 1 },
+          rationale: 'private-lineage-canary' });
+      }
       if (path === '/api/projects/' + project + '/observatory/source-writes/' + receiptLease) {
         const hash = 'f'.repeat(64);
         return json({ sequence: 42, runId: run, workItemId: 'notes-page', leaseId: receiptLease,
@@ -148,7 +176,7 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
         assert.equal(request.method(), 'GET');
         assert.equal(request.headers().authorization, 'Bearer ' + 'a'.repeat(64));
         liveReads++;
-        return json({ rounds: showLiveRounds ? [{ projectId: project, invocationId: invocation, leaseId: receiptLease,
+        return json({ rounds: showLiveRounds ? [{ projectId: project, invocationId: liveInvocation, leaseId: liveLease,
           runId: run, workItemId: 'notes-page', round: 1, streaming: true, offset: liveFrameCount, coalesced: 1,
           wireBytes: liveFrameCount * 100, frames: liveFrameCount, contentCharacters: 42,
           elapsedMilliseconds: 500, state: 'Receiving', content: 'private-live-canary' }] : [] });
@@ -162,7 +190,7 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
         return json({ events: rows, nextAfter: rows.at(-1)?.sequence ?? after });
       }
       return json(match[2] === 'inference-leases' ? { leases: showLiveRounds && match[1] === project ? [{
-        id: receiptLease, role: 'SoftwareEngineer', referenceId: 'engineering:' + run + ':notes-page', model: 'fixture:7b',
+        id: liveLease, role: 'SoftwareEngineer', referenceId: 'engineering:' + run + ':notes-page', model: 'fixture:7b',
         state: 'Active', startedUtc: new Date().toISOString(), finishedUtc: null }] : [] } : { agents: [] });
     });
     const url = 'http://127.0.0.1:' + server.address().port + '/observatory';
@@ -376,10 +404,11 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
     await page.getByRole('region', { name: 'Semantic context manifest' }).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight), true);
     showLiveRounds = true;
-    events = [...events, { ...makeEvent(events.at(-1).sequence + 1, 'OllamaRequestStarted', 'SoftwareEngineer', 'Qualified fixture lease') },
+    events = [...events, { ...makeEvent(events.at(-1).sequence + 1, 'OllamaRequestStarted', 'SoftwareEngineer', 'Qualified fixture lease'),
+        referenceType: 'OllamaRequest', referenceId: liveLease },
       { ...makeEvent(events.at(-1).sequence + 2, 'ObservatoryInvocationObserved', 'SoftwareEngineer', 'Qualified fixture round'),
-        referenceType: 'ObservatoryInvocation', referenceId: invocation,
-        payload: { schemaVersion: 1, stage: 'LeaseLinked', round: 1, attempt: 1, leaseId: receiptLease,
+        referenceType: 'ObservatoryInvocation', referenceId: liveInvocation,
+        payload: { schemaVersion: 1, stage: 'LeaseLinked', round: 1, attempt: 1, leaseId: liveLease,
           hostMessageCount: null, qualifiedProtocol: true, workBinding: { runId: run, workItemId: 'notes-page', jobId: '9'.repeat(32) } } }];
     const livePanel = page.getByRole('region', { name: 'Live local inference' });
     await livePanel.getByText(/3 frames/).waitFor();
@@ -388,9 +417,65 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
     assert.ok(liveReads >= 2);
     assert.equal(await livePanel.getByText('private-live-canary').count(), 0);
     assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight), true);
+    const lineageOperation = { id: 'LineageRecheck', path: 'DirectRound', purpose: 'LeadSoftwareEngineer',
+      referenceSha256: 'f'.repeat(64), knowledgeContextSha256: null, jobId: lineageJob, policySha256: 'f'.repeat(64) };
+    const lineageSequence = events.at(-1).sequence + 1;
+    events = [...events, { ...makeEvent(lineageSequence, 'ObservatoryInvocationObserved', 'LeadSoftwareEngineer', 'TEST FIXTURE independent lineage recheck'),
+      referenceType: 'ObservatoryInvocation', referenceId: lineageInvocation, sourceSha256: 'f'.repeat(64),
+      payload: { schemaVersion: 1, stage: 'LeaseLinked', round: 1, attempt: 1, leaseId: lineageLease,
+        hostMessageCount: null, operation: lineageOperation } }];
+    await page.getByRole('button', { name: new RegExp('#' + lineageSequence + '\\b') }).waitFor();
+    await page.getByRole('combobox', { name: 'Actor', exact: true }).selectOption('LeadSoftwareEngineer');
+    await page.getByRole('button', { name: new RegExp('#' + lineageSequence + '\\b') }).click();
+    assert.ok(!requests.some(([, path]) => path === lineagePath));
+    const lineagePanel = page.getByRole('region', { name: 'Independent lineage recheck receipt' });
+    await lineagePanel.getByRole('button', { name: 'Read persisted recheck receipt' }).click();
+    await lineagePanel.getByText('Persisted static recheck · not verified', { exact: true }).waitFor();
+    await lineagePanel.getByText('NotAddressed', { exact: true }).waitFor();
+    assert.equal(await lineagePanel.getByText('private-lineage-canary').count(), 0);
+    assert.equal(requests.filter(([method, path]) => method === 'GET' && path === lineagePath).length, 1);
+    await page.getByRole('button', { name: 'Clear filters' }).click();
+    const ordinarySequence = events.at(-1).sequence + 1;
+    events = [...events, { ...makeEvent(ordinarySequence, 'ObservatoryInvocationObserved', 'ProductOwner', 'TEST FIXTURE ordinary specification'),
+      referenceType: 'ObservatoryInvocation', referenceId: ordinaryInvocation,
+      payload: { schemaVersion: 1, stage: 'LeaseLinked', round: 1, attempt: 1, leaseId: ordinaryLease,
+        hostMessageCount: null, operation: { id: 'ProductOwnerSpecification', path: 'Pipeline', purpose: 'Specification',
+          referenceSha256: 'f'.repeat(64), knowledgeContextSha256: null } } }];
+    const ordinaryRow = page.getByRole('region', { name: 'Durable activity feed' }).locator('button.event').filter({
+      has: page.getByText('#' + ordinarySequence, { exact: true }),
+    });
+    await ordinaryRow.waitFor();
+    assert.equal(await ordinaryRow.count(), 1);
+    await ordinaryRow.getByText('LeaseLinked', { exact: true }).waitFor();
+    await ordinaryRow.click();
+    assert.ok(!requests.some(([, path]) => path === ordinaryPath));
+    const ordinaryPanel = page.getByRole('region', { name: 'Ordinary artifact persistence receipt' });
+    await ordinaryPanel.getByRole('button', { name: 'Read persisted artifact receipt' }).click();
+    await ordinaryPanel.getByText('Persisted historical evidence · not verified', { exact: true }).waitFor();
+    await ordinaryPanel.getByText(/SpecificationHandoff · ProductOwner to SolutionArchitect/).waitFor();
+    assert.equal(await ordinaryPanel.getByText('private-ordinary-canary').count(), 0);
+    assert.equal(requests.filter(([method, path]) => method === 'GET' && path === ordinaryPath).length, 1);
+    const roleNames = ['ProductOwner', 'SolutionArchitect', 'TechnicalLead', 'SoftwareEngineer', 'LeadSoftwareEngineer', 'QaEngineer'];
+    const last = events.at(-1).sequence;
+    events = [...events, ...roleNames.map((role, i) => makeEvent(last + i + 1, 'JobSucceeded', role, 'TEST FIXTURE role ' + role))];
+    await page.getByRole('button', { name: new RegExp('#' + (last + 6) + '\\b') }).waitFor();
+    const activityFeed = page.getByRole('region', { name: 'Durable activity feed' });
+    const fixtureRow = role => activityFeed.locator('button.event').filter({
+      has: page.getByText('TEST FIXTURE role ' + role, { exact: true }),
+    });
+    for (const role of roleNames) {
+      await page.getByRole('combobox', { name: 'Actor', exact: true }).selectOption(role);
+      await fixtureRow(role).waitFor();
+      assert.equal(await fixtureRow(role).count(), 1);
+      for (const otherRole of roleNames.filter(r => r !== role)) {
+        assert.equal(await fixtureRow(otherRole).count(), 0);
+      }
+    }
+    await page.getByRole('button', { name: 'Clear filters' }).click();
     await projectSelect.selectOption(other);
     await page.getByText('Degraded', { exact: true }).waitFor();
     assert.equal(await livePanel.count(), 0);
+    assert.equal(await ordinaryPanel.count(), 0);
     assert.equal(await page.getByRole('region', { name: 'Source persistence receipt' }).count(), 0);
     assert.deepEqual(unexpected, []);
     assert.ok(requests.every(([method, path]) => method === 'GET' || path === '/api/local-session' || path.startsWith('/api/activity-hub') ||

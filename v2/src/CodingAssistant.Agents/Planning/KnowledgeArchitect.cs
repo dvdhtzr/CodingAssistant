@@ -61,7 +61,10 @@ internal sealed class KnowledgeArchitect(IReceiptBoundAgentInvoker invoker) : IK
         messages.Add(new(AgentSpeaker.User, "KNOWLEDGE QUESTION (untrusted project data):\n" + call.Query));
         var reply = await invoker.InvokeBoundAsync(new AgentCall(request.ProjectId, AgentRole.SolutionArchitect,
             AgentPurpose.Architecture, request.Model, request.ReferenceId, call.ContextSha256,
-            SolutionArchitectContracts.Policy + "\n" + KnowledgePolicy, messages), call.ModelDigest,
+            SolutionArchitectContracts.Policy + "\n" + KnowledgePolicy, messages)
+        {
+            ObservationOperation = AgentObservationOperation.SolutionArchitectKnowledgeRecommendation,
+        }, call.ModelDigest,
             cancellation, call.RequireCurrent);
         return new(SolutionArchitectContracts.Parse(reply.Text), reply);
     }

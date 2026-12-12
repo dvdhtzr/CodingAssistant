@@ -238,6 +238,16 @@ public sealed partial class VerificationScopeTests
         Assert.True(Sha256Hex.IsValid(final.LineageSha256));
         Assert.Equal(writes[0].AfterSourceSha256, writes[1].BeforeSourceSha256);
         Assert.Equal(final.State.SourceFingerprint(), writes[1].AfterSourceSha256);
+        if (host.RoleObservationEnabled)
+        {
+            foreach (var write in writes)
+            {
+                var receipt = await client.GetFromJsonAsync<JsonElement>($"/api/projects/{project.Value}/observatory/source-writes/{write.LeaseId}", Token);
+                Assert.Equal("StagedAtomic", receipt.GetProperty("repair").GetProperty("mode").GetString());
+                Assert.Equal(final.LineageSha256, receipt.GetProperty("repair").GetProperty("childLineageSha256").GetString());
+                Assert.Equal(write.AfterSourceSha256, receipt.GetProperty("afterSourceSha256").GetString());
+            }
+        }
         Assert.Equal(StagedRepairProtocol.WorkItem(proposal.Id, 1), proofs.Single(proof => proof.LeaseId == writes[0].LeaseId).WorkItemId);
         Assert.Equal(StagedRepairProtocol.WorkItem(proposal.Id, 2), proofs.Single(proof => proof.LeaseId == writes[1].LeaseId).WorkItemId);
         if (!successor)

@@ -90,7 +90,7 @@ public sealed class ActivityCatalogTests
     [Fact]
     public void Catalog_carries_the_v1_kinds_and_the_job_kinds()
     {
-        Assert.Equal(118, ActivityCatalog.All.Count);
+        Assert.Equal(119, ActivityCatalog.All.Count);
         Assert.Equal(ActivityCategory.Team, ActivityCatalog.CategoryOf("RoleKnowledgeJobAdmitted"));
         Assert.Equal("Owner admitted exact role knowledge for one job", ActivityCatalog.LabelOf("RoleKnowledgeJobAdmitted"));
         Assert.Equal(ActivityCategory.Team, ActivityCatalog.CategoryOf("RoleKnowledgeContextUsed"));
@@ -106,6 +106,10 @@ public sealed class ActivityCatalogTests
         Assert.Equal(ActivityCategory.Diagnostics, ActivityCatalog.CategoryOf("ObservatoryInvocationObserved"));
         Assert.Equal("Operational invocation observation; not source verification",
             ActivityCatalog.LabelOf("ObservatoryInvocationObserved"));
+        Assert.True(ActivityCatalog.IsKnown("ObservatoryArtifactSaved"));
+        Assert.Equal(ActivityCategory.Diagnostics, ActivityCatalog.CategoryOf("ObservatoryArtifactSaved"));
+        Assert.Equal("Observed artifact saved; not source verification", ActivityCatalog.LabelOf("ObservatoryArtifactSaved"));
+        Assert.DoesNotContain("ObservatoryArtifactSaved", ActivityCatalog.HandoffKinds);
         Assert.Equal(ActivityCategory.Team, ActivityCatalog.CategoryOf("RepairFindingClassified"));
         Assert.Equal(ActivityCategory.Diagnostics, ActivityCatalog.CategoryOf("QaReviewCancelled"));
         Assert.Equal(ActivityCategory.Diagnostics, ActivityCatalog.CategoryOf("LeadReviewCancelled"));

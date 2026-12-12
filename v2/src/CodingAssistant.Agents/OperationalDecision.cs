@@ -27,6 +27,23 @@ internal sealed record OperationalDecision(string Phase, string Outcome, string?
                 ResultCount: inspection.ResultCount, ConsultationOrdinal: ordinal, ConsultationLimit: limit)
             : new("Atlas", "Completed");
 
+    // AO4 metadata-only terminal classification. The original AO2/AO3 contract
+    // keeps its existing vocabulary when expanded role coverage is disabled.
+    public static string RoleStopCode(ErrorCode error) =>
+        error == ErrorCode.InferenceLeaseInterrupted ? "INFERENCE_LEASE_INTERRUPTED"
+        : error == ErrorCode.DelegationNotAuthorized ? "DELEGATION_NOT_AUTHORIZED"
+        : error == ErrorCode.AgentCapabilityDenied ? "AGENT_CAPABILITY_DENIED"
+        : error == ErrorCode.StaleSourceRun ? "STALE_SOURCE_RUN"
+        : error == ErrorCode.SourceChanged ? "SOURCE_CHANGED"
+        : error == ErrorCode.SourceScopeChanged ? "SOURCE_SCOPE_CHANGED"
+        : error == ErrorCode.StaleRevision ? "STALE_REVISION"
+        : error == ErrorCode.StaleDelegationPolicy ? "STALE_DELEGATION_POLICY"
+        : error == ErrorCode.ApprovalMismatch ? "APPROVAL_MISMATCH"
+        : error == ErrorCode.InferenceQueueFull ? "INFERENCE_QUEUE_FULL"
+        : error == ErrorCode.InferenceQueueTimeout ? "INFERENCE_QUEUE_TIMEOUT"
+        : error == ErrorCode.RequestCancelled ? "REQUEST_CANCELLED"
+        : SafeCode(error);
+
     public static string SafeCode(ErrorCode error) =>
         error == ErrorCode.ModelOutputRejected ? "MODEL_OUTPUT_REJECTED"
         : error == ErrorCode.ModelOutputTruncated ? "MODEL_OUTPUT_TRUNCATED"

@@ -1,3 +1,4 @@
+using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Application.Skills;
 using CodingAssistant.Domain;
@@ -54,7 +55,11 @@ public sealed record SolutionArchitectRequest(
     string Objective,
     string ApprovedSpecification,
     string ReferenceId,
-    string? SkillInstructions = null);
+    string? SkillInstructions = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public OrdinaryArtifactObservation? ArtifactObservation { get; init; }
+}
 
 public sealed record TechnicalLeadRequest(
     ProjectId ProjectId,
@@ -62,7 +67,11 @@ public sealed record TechnicalLeadRequest(
     string Objective,
     string ApprovedSpecification,
     ArchitectureBinding Architecture,
-    string ReferenceId);
+    string ReferenceId)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public OrdinaryArtifactObservation? ArtifactObservation { get; init; }
+}
 
 /// <summary>The Solution Architect agent (implemented in the Agents project). Planning only; no tools.</summary>
 public interface ISolutionArchitect

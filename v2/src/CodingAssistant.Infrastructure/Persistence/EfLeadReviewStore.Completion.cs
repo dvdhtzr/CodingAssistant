@@ -1,6 +1,8 @@
+using System.Text.Json;
 using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Application.Review;
 using CodingAssistant.Domain;
+using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Inference;
@@ -94,9 +96,19 @@ internal sealed partial class EfLeadReviewStore
                 }
             }
 
-            foreach (var _ in reports)
+            foreach (var report in reports)
             {
-                Activity(context, review, role, "FileReviewed", now);
+                var prefix = SourceReviewRoles.Prefix(role);
+                context.ActivityEvents.Add(ActivityEvent.Create(projectId, prefix + "FileReviewed", now,
+                    new ActivityDetails(ActivityActors.From(role), ReferenceType: prefix + "Review", ReferenceId: review.Id.Value,
+                        SourceSha256: review.SourceSha256, Model: review.Model, PayloadJson: JsonSerializer.Serialize(new
+                        {
+                            leaseId = report.LeaseId,
+                            review.ModelDigest,
+                            report.ResponseSha256,
+                            fileSha256 = report.SourceSha256,
+                            review.ReportsSha256,
+                        }))));
             }
 
             Activity(context, review, role, "ReviewCompleted", now);

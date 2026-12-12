@@ -1,9 +1,11 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using CodingAssistant.Agents.Ollama;
 using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Agents;
 using CodingAssistant.Domain.Activity;
+using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
@@ -43,6 +45,13 @@ public sealed partial class OperationalTrace(IActivityWriter activity, IActivity
     internal Task RecordDecisionAsync(AgentCall call, AgentTraceContext context, OperationalTraceStage stage, OperationalDecision decision) =>
         RecordCoreAsync(call, context, stage, null, null, decision);
 
+    // Pending rows exist only across an adjacent in-process transition. No background
+    // queue, long-lived connection, inference or asynchronous validation is retained here.
+    private readonly ConditionalWeakTable<AgentObservationHealth, ActivityEvent[]> _pending = new();
+
+    private bool CanBatch(AgentTraceContext context) =>
+        context.BatchAdjacentObservations && activity is IObservatoryObservationBatchWriter;
+
     private async Task RecordCoreAsync(AgentCall call, AgentTraceContext context, OperationalTraceStage stage,
         string? leaseId, OllamaRoundMetadata? provider, OperationalDecision? decision)
     {
@@ -51,24 +60,27 @@ public sealed partial class OperationalTrace(IActivityWriter activity, IActivity
             return;
         }
 
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));
         try
         {
             var row = CreateEvent(call, context, stage, leaseId, provider, decision);
-            await activity.AppendAsync(row, timeout.Token);
+            if (CanBatch(context) && stage == OperationalTraceStage.TransportReturned &&
+                context.Path == AgentObservationPath.Pipeline && !_pending.TryGetValue(context.ObservationHealth, out _))
+            {
+                _pending.Add(context.ObservationHealth, [row]);
+                return;
+            }
+
+            await WriteAsync(call.ProjectId, context, stage, [row]);
         }
         catch (Exception)
         {
             SuppressWrites(context, stage);
-            return;
         }
-
-        await NotifyAsync(call.ProjectId, context, stage, timeout.Token);
     }
 
     internal Task RecordInitialRoundAsync(AgentCall call, AgentCall roundCall, AgentTraceContext context) =>
         RecordPairAsync(call, context with { Round = 0, Attempt = 0 }, OperationalTraceStage.InvocationStarted, null,
-            roundCall, context, OperationalTraceStage.RoundStarted, null);
+            roundCall, context, OperationalTraceStage.RoundStarted, null, defer: CanBatch(context));
 
     internal Task RecordValidationCorrectionAsync(AgentCall call, AgentTraceContext context, OperationalDecision rejection) =>
         RecordPairAsync(call, context, OperationalTraceStage.ValidationRejected, rejection,
@@ -77,39 +89,102 @@ public sealed partial class OperationalTrace(IActivityWriter activity, IActivity
 
     private async Task RecordPairAsync(AgentCall firstCall, AgentTraceContext firstContext, OperationalTraceStage firstStage,
         OperationalDecision? firstDecision, AgentCall secondCall, AgentTraceContext secondContext,
-        OperationalTraceStage secondStage, OperationalDecision? secondDecision)
+        OperationalTraceStage secondStage, OperationalDecision? secondDecision, bool defer = false)
     {
         if (firstContext.ObservationHealth.WritesSuppressed)
         {
             return;
         }
 
-        if (activity is not IObservatoryObservationPairWriter pairs)
+        if (activity is not IObservatoryObservationPairWriter && !CanBatch(firstContext))
         {
             await RecordCoreAsync(firstCall, firstContext, firstStage, null, null, firstDecision);
             await RecordCoreAsync(secondCall, secondContext, secondStage, null, null, secondDecision);
             return;
         }
 
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));
         try
         {
             var first = CreateEvent(firstCall, firstContext, firstStage, null, null, firstDecision);
             var second = CreateEvent(secondCall, secondContext, secondStage, null, null, secondDecision);
-            await pairs.AppendPairAsync(first, second, timeout.Token);
+            if (defer && !_pending.TryGetValue(firstContext.ObservationHealth, out _))
+            {
+                _pending.Add(firstContext.ObservationHealth, [first, second]);
+                return;
+            }
+
+            await WriteAsync(firstCall.ProjectId, firstContext, firstStage, [first, second]);
         }
         catch (Exception)
         {
-            // No retry of an ambiguous commit. Future stages remain unknown.
             SuppressWrites(firstContext, firstStage);
+        }
+    }
+
+    // Called before the scheduler actually waits or validation becomes asynchronous.
+    // A failure consumes the pending rows and suppresses subsequent optional writes.
+    internal async Task FlushAsync(AgentCall call, AgentTraceContext context)
+    {
+        try
+        {
+            if (_pending.TryGetValue(context.ObservationHealth, out _))
+            {
+                await WriteAsync(call.ProjectId, context, OperationalTraceStage.RoundStarted, []);
+            }
+        }
+        catch (Exception)
+        {
+            SuppressWrites(context, OperationalTraceStage.RoundStarted);
+        }
+    }
+
+    private async Task WriteAsync(ProjectId project, AgentTraceContext context, OperationalTraceStage stage,
+        ActivityEvent[] rows)
+    {
+        if (_pending.TryGetValue(context.ObservationHealth, out var pending))
+        {
+            _pending.Remove(context.ObservationHealth);
+            rows = [.. pending, .. rows];
+        }
+
+        if (rows.Length == 0 || context.ObservationHealth.WritesSuppressed)
+        {
             return;
         }
 
-        await NotifyAsync(firstCall.ProjectId, firstContext, firstStage, timeout.Token);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+        try
+        {
+            if (rows.Length == 1)
+            {
+                await activity.AppendAsync(rows[0], timeout.Token);
+            }
+            else if (CanBatch(context) && activity is IObservatoryObservationBatchWriter batch)
+            {
+                await batch.AppendBatchAsync(rows, timeout.Token);
+            }
+            else if (rows.Length == 2 && activity is IObservatoryObservationPairWriter pairs)
+            {
+                await pairs.AppendPairAsync(rows[0], rows[1], timeout.Token);
+            }
+            else
+            {
+                throw new InvalidOperationException("Unsupported optional observation batch.");
+            }
+        }
+        catch (Exception)
+        {
+            // Never retry an ambiguous commit or allow an optional write to replace the caller outcome.
+            SuppressWrites(context, stage);
+            return;
+        }
+
+        await NotifyAsync(project, context, stage, timeout.Token);
     }
 
     private void SuppressWrites(AgentTraceContext context, OperationalTraceStage stage)
     {
+        _pending.Remove(context.ObservationHealth);
         if (context.ObservationHealth.SuppressWrites())
         {
             LogObservationUnavailable(context.InvocationId, stage);
@@ -156,11 +231,49 @@ public sealed partial class OperationalTrace(IActivityWriter activity, IActivity
             workBinding = ValidWorkBinding(call),
             contextManifest = stage == OperationalTraceStage.RoundStarted ? call.ContextManifest : null,
         }, JsonSerializerOptions.Web);
-        if (call.TypedHistoryMessageCount is not null)
+        if (call.TypedHistoryMessageCount is not null || context.Operation is not null)
         {
-            var qualified = JsonNode.Parse(payload)!.AsObject();
-            qualified["qualifiedProtocol"] = true;
-            payload = qualified.ToJsonString();
+            var additional = JsonNode.Parse(payload)!.AsObject();
+            if (call.TypedHistoryMessageCount is not null)
+            {
+                additional["qualifiedProtocol"] = true;
+            }
+
+            if (context.Operation is { } operation && context.Path is { } path)
+            {
+                additional["operation"] = JsonSerializer.SerializeToNode(new
+                {
+                    id = operation.ToString(),
+                    path = path.ToString(),
+                    purpose = call.Purpose.ToString(),
+                    referenceSha256 = Sha256Hex.Of(call.ReferenceId).Value,
+                    knowledgeContextSha256 = Sha256Hex.IsValid(call.KnowledgeContextSha256) ? call.KnowledgeContextSha256
+                        : operation == AgentObservationOperation.SolutionArchitectKnowledgeRecommendation && Sha256Hex.IsValid(call.SourceSha256)
+                            ? call.SourceSha256 : null,
+                }, JsonSerializerOptions.Web);
+                if (stage == OperationalTraceStage.RoundStarted && context.RoleContext is { Count: > 0 and <= 80 } categories &&
+                    categories.Count == call.Messages.Count)
+                {
+                    additional["roleContext"] = JsonSerializer.SerializeToNode(categories, JsonSerializerOptions.Web);
+                }
+
+                additional["operation"]!.AsObject()["policySha256"] =
+                    Sha256Hex.Of(AgentRoster.Instructions(call.Role) + "\n" + call.Policy).Value;
+                if (context.Path == AgentObservationPath.Pipeline && context.ContractMaxAttempts is >= 0 and <= 100 &&
+                    context.ContractMaxConsultations is >= 0 and <= 100)
+                {
+                    additional["operation"]!.AsObject()["maxAttempts"] = context.ContractMaxAttempts.Value;
+                    additional["operation"]!.AsObject()["maxConsultations"] = context.ContractMaxConsultations.Value;
+                }
+
+                if (operation is (AgentObservationOperation.LineageRecheck or AgentObservationOperation.RepairRecheck) &&
+                    HexId.IsValid(call.ObservationJobId))
+                {
+                    additional["operation"]!.AsObject()["jobId"] = call.ObservationJobId;
+                }
+            }
+
+            payload = additional.ToJsonString();
         }
 
         return ActivityEvent.Create(call.ProjectId, "ObservatoryInvocationObserved",

@@ -77,6 +77,11 @@ public static class CodingAssistantServices
         {
             services.AddSingleton<OperationalTrace>();
             services.AddSingleton<LiveInferenceSnapshots>();
+            if (options.ObservatoryRoleCoverageEnabled)
+            {
+                services.AddSingleton<RoleObservationCoverage>();
+            }
+
             if (options.ObservatoryProtectedCaptureEnabled && OperatingSystem.IsWindows())
             {
                 services.AddProtectedObservatory(() => [options.OwnerToken]);

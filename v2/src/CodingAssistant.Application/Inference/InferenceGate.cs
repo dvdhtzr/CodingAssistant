@@ -28,10 +28,18 @@ public sealed partial class InferenceGate(
     TimeProvider clock,
     ILogger<InferenceGate> logger)
 {
-    public async Task<InferenceSession> BeginAsync(InferenceRequest request, CancellationToken cancellation)
+    public async Task<InferenceSession> BeginAsync(InferenceRequest request, CancellationToken cancellation,
+        Func<Task>? beforeQueued = null)
     {
         ModelName.Require(request.Model);
-        var slot = await scheduler.AcquireAsync(cancellation, onQueued: () => RecordQueuedAsync(request));
+        // Preserve the existing path unless AO4 has an adjacent observation to flush.
+        var slot = await scheduler.AcquireAsync(cancellation, onQueued: beforeQueued is null
+            ? () => RecordQueuedAsync(request)
+            : async () =>
+            {
+                await beforeQueued();
+                await RecordQueuedAsync(request);
+            });
         try
         {
             var lease = InferenceLease.Start(request.ProjectId, request.Role, request.ReferenceId, request.SourceSha256,

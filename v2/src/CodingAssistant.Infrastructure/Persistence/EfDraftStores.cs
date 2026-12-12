@@ -1,5 +1,7 @@
+using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Drafts;
 using CodingAssistant.Domain;
+using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Drafts;
 using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
@@ -48,14 +50,32 @@ internal sealed class EfDraftStore(IDbContextFactory<AppDbContext> contexts) : I
         return state;
     }
 
-    public async Task<T> UpdateAsync<T>(ProjectId projectId, string draftId, Func<ProjectDraftState, T> change,
-        CancellationToken cancellation)
+    public Task<T> UpdateAsync<T>(ProjectId projectId, string draftId, Func<ProjectDraftState, T> change,
+        CancellationToken cancellation) =>
+        UpdateCoreAsync(projectId, draftId, change, null, cancellation);
+
+    public Task<ProjectDraftState> UpdateObservedAsync(ProjectId projectId, string draftId,
+        Func<ProjectDraftState, ProjectDraftState> change, Func<ProjectDraftState, ActivityEvent?> observation,
+        CancellationToken cancellation) => UpdateCoreAsync(projectId, draftId, change, observation, cancellation);
+
+    private async Task<T> UpdateCoreAsync<T>(ProjectId projectId, string draftId, Func<ProjectDraftState, T> change,
+        Func<ProjectDraftState, ActivityEvent?>? observation, CancellationToken cancellation)
     {
+        using var timing = Ao4PerformanceDiagnostics.Start("store.draft");
+        using var contextTiming = Ao4PerformanceDiagnostics.Start("store.draft.context-acquire");
         await using var context = await contexts.CreateDbContextAsync(cancellation);
+        contextTiming?.Stop();
+        using var transactionTiming = Ao4PerformanceDiagnostics.Start("store.draft.transaction-begin");
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+        transactionTiming?.Stop();
         var state = await LoadAsync(context, projectId, draftId, cancellation);
         var result = change(state);
         await SaveAsync(context, state, ErrorCode.InvalidState, cancellation);
+        if (observation?.Invoke(state) is { } receipt)
+        {
+            await EfOptionalArtifactReceipt.TryAppendAsync(context, projectId, receipt, cancellation);
+        }
+
         await transaction.CommitAsync(cancellation);
         return result;
     }
@@ -125,6 +145,27 @@ internal sealed class EfHtmlArtifactStore(IDbContextFactory<AppDbContext> contex
         await using var context = await contexts.CreateDbContextAsync(cancellation);
         context.HtmlArtifacts.Add(artifact);
         await context.SaveChangesAsync(cancellation);
+    }
+
+    public async Task AddObservedAsync(HtmlArtifact artifact, ActivityEvent? observation, CancellationToken cancellation)
+    {
+        using var timing = Ao4PerformanceDiagnostics.Start("store.html");
+        if (observation is null)
+        {
+            await AddAsync(artifact, cancellation);
+            return;
+        }
+
+        using var contextTiming = Ao4PerformanceDiagnostics.Start("store.html.context-acquire");
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        contextTiming?.Stop();
+        using var transactionTiming = Ao4PerformanceDiagnostics.Start("store.html.transaction-begin");
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+        transactionTiming?.Stop();
+        context.HtmlArtifacts.Add(artifact);
+        await context.SaveChangesAsync(cancellation);
+        await EfOptionalArtifactReceipt.TryAppendAsync(context, artifact.ProjectId, observation, cancellation);
+        await transaction.CommitAsync(cancellation);
     }
 }
 

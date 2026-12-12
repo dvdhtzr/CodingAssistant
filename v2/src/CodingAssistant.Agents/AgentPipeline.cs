@@ -60,7 +60,8 @@ public sealed record AgentContract<T>(
 /// <see cref="ErrorCode.ModelOutputRejected"/>.
 /// </summary>
 public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPipeline> logger,
-    OperationalTrace? observer = null, IProtectedRoundCapture? protectedCapture = null)
+    OperationalTrace? observer = null, IProtectedRoundCapture? protectedCapture = null,
+    RoleObservationCoverage? roleCoverage = null)
 {
     private static readonly HashSet<ErrorCode> RetryableTransport =
         [ErrorCode.ModelOutputRejected, ErrorCode.ModelOutputTruncated, ErrorCode.ModelThinkingOnly];
@@ -68,19 +69,39 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
     internal bool ObservesInitialEngineer => observer is not null;
 
     public async Task<T> RunAsync<T>(AgentContract<T> contract, AgentCall call, CancellationToken cancellation,
-        RoleKnowledgeInvocation? knowledge = null)
+        RoleKnowledgeInvocation? knowledge = null, Action<ObservedAcceptedTransport>? observeAcceptedCandidate = null,
+        OrdinaryArtifactObservation? artifactObservation = null)
     {
+        using var timing = Ao4PerformanceDiagnostics.Start("invocation.pipeline");
         if (knowledge is not null)
         {
             call = knowledge.Compose(call);
         }
 
-        // Only initial-generation SE is in AO2's first operational slice. Draft and repair
-        // pipelines, and every other role, retain their existing behavior.
-        AgentTraceContext? trace = observer is not null && call.Role == AgentRole.SoftwareEngineer &&
-            call.Purpose == AgentPurpose.SoftwareEngineer && contract.Name == "software-engineer.implement"
+        // Preserve the qualified initial SE capture scope. AO4 adds metadata-only
+        // traces for other contracts under separate observation availability.
+        var initialEngineer = call.Role == AgentRole.SoftwareEngineer &&
+            call.Purpose == AgentPurpose.SoftwareEngineer && contract.Name == "software-engineer.implement";
+        AgentTraceContext? trace = observer is not null && (initialEngineer || roleCoverage is not null)
             ? new AgentTraceContext(Guid.NewGuid().ToString("N"), 0, 0)
             : null;
+        if (trace is not null && roleCoverage is not null)
+        {
+            trace = trace with
+            {
+                Operation = RoleObservationCoverage.PipelineOperation(call, contract.Name),
+                Path = AgentObservationPath.Pipeline,
+                BatchAdjacentObservations = invoker is AgentInvoker && (!initialEngineer || protectedCapture is null),
+                ContractMaxAttempts = contract.MaxAttempts,
+                ContractMaxConsultations = contract.MaxConsultations,
+                RoleContext = RoleObservationCoverage.Context(call, RoleObservationCoverage.PipelineOperation(call, contract.Name)),
+            };
+            if (!initialEngineer)
+            {
+                trace.ObservationHealth.SuppressCapture();
+            }
+        }
+
         var messages = call.Messages.ToList();
         var consultations = 0;
         var manifest = trace is null ? null : call.ContextManifest;
@@ -89,6 +110,11 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
             if (manifest is not null)
             {
                 manifest = manifest with { Categories = [.. manifest.Categories, category] };
+            }
+
+            if (trace?.RoleContext is { } categories)
+            {
+                trace = trace with { RoleContext = [.. categories, category] };
             }
         }
 
@@ -114,7 +140,19 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
                     trace = trace with { Round = trace.Round + 1, Attempt = attempt };
                 }
 
-                var roundCall = call with { Messages = [.. messages], Trace = trace, ContextManifest = manifest };
+                using var roundTiming = Ao4PerformanceDiagnostics.Start("invocation.round");
+                ObservedAcceptedTransport? observed = null;
+                ObservedOrdinaryLease? ordinary = null;
+                var roundCall = call with
+                {
+                    Messages = [.. messages],
+                    Trace = trace,
+                    ContextManifest = manifest,
+                    ObserveAcceptedTransport = roleCoverage is not null && observeAcceptedCandidate is not null
+                        ? value => observed = value : null,
+                    ObserveOrdinaryLease = trace?.Operation is not null && artifactObservation is not null
+                        ? value => ordinary = value : null,
+                };
                 if (trace is not null && observer is not null)
                 {
                     if (trace.Round == 1)
@@ -162,17 +200,45 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
                     continue;
                 }
 
-                switch (await contract.Evaluate(text, attempt))
+                var evaluation = contract.Evaluate(text, attempt);
+                if (!evaluation.IsCompleted && trace is not null && observer is not null)
+                {
+                    await observer.FlushAsync(call, trace);
+                }
+
+                switch (await evaluation)
                 {
                     case AgentVerdict<T>.Accept accepted:
                         if (knowledge is not null)
                         {
+                            if (trace is not null && observer is not null)
+                            {
+                                await observer.FlushAsync(call, trace);
+                            }
+
                             await knowledge.RequireCurrentAsync(cancellation);
                             knowledge.Accept(receipt ?? throw new DomainException(ErrorCode.InvalidState));
                         }
 
                         await RecordDecisionAsync(OperationalTraceStage.CandidateAccepted,
                             new OperationalDecision("Validation", "Accepted"));
+                        if (observed is not null && observeAcceptedCandidate is not null)
+                        {
+                            try
+                            {
+                                observeAcceptedCandidate(observed);
+                            }
+                            catch (Exception)
+                            {
+                                // Metadata collection is optional and not contract authority.
+                            }
+                        }
+
+                        if (ordinary is not null && trace is { Operation: not null } && !trace.ObservationHealth.WritesSuppressed)
+                        {
+                            artifactObservation?.Accept(call, trace, ordinary);
+                        }
+
                         return accepted.Value;
                     case AgentVerdict<T>.Retry retry:
                         LogRejected(contract.Name, attempt, "validation", ErrorCode.ModelOutputRejected.Code);
@@ -242,7 +308,8 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
         catch (DomainException stopped)
         {
             await RecordDecisionAsync(OperationalTraceStage.InvocationStopped,
-                new OperationalDecision("Invocation", "Stopped", OperationalDecision.SafeCode(stopped.Error)));
+                new OperationalDecision("Invocation", "Stopped", roleCoverage is not null
+                    ? OperationalDecision.RoleStopCode(stopped.Error) : OperationalDecision.SafeCode(stopped.Error)));
             throw;
         }
         catch

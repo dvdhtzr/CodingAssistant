@@ -144,7 +144,10 @@ public sealed partial class BehavioralReviewHandler(IBehavioralReviewStore store
             var evidence = CreateEvidence(criterion, work.Input.EvaluatorSource);
             var call = new AgentCall(project, AgentRole.QaEngineer, AgentPurpose.BehavioralContractReview, binding.Model,
                 Reference(job.Id, job.BindingSha256!, criterion.Id), binding.Request.SourceSha256,
-                Policy, [new AgentMessage(AgentSpeaker.User, evidence)]);
+                Policy, [new AgentMessage(AgentSpeaker.User, evidence)])
+            {
+                ObservationOperation = AgentObservationOperation.BehavioralContractReview,
+            };
             AcceptedAgentReply reply;
             try
             {

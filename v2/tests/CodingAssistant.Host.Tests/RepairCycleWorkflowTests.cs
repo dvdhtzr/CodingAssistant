@@ -553,7 +553,20 @@ public sealed partial class VerificationScopeTests
 
             host.Chat.LeadReply = RecheckAddressedReply.Replace("{REVIEW}", classified.Snapshot.ReviewId, StringComparison.Ordinal);
             var recheck = await RecheckToCompletionAsync(project, cycleId, client);
-            Assert.Equal("Addressed", Assert.Single(recheck.GetProperty("findings").EnumerateArray()).GetProperty("verdict").GetString());
+            var finding = Assert.Single(recheck.GetProperty("findings").EnumerateArray());
+            Assert.Equal("Addressed", finding.GetProperty("verdict").GetString());
+            if (host.RoleObservationEnabled)
+            {
+                var proof = finding.GetProperty("observation");
+                var leaseId = proof.GetProperty("leaseId").GetString();
+                var path = $"/api/projects/{project.Value}/observatory/ordinary-rechecks/{recheck.GetProperty("id").GetString()}/{leaseId}";
+                var receipt = await client.GetFromJsonAsync<JsonElement>(path, Token);
+                Assert.Equal(leaseId, receipt.GetProperty("leaseId").GetString());
+                Assert.Equal("Addressed", Assert.Single(receipt.GetProperty("findings").EnumerateArray()).GetProperty("verdict").GetString());
+                Assert.Equal(proof.GetProperty("responseSha256").GetString(), receipt.GetProperty("responseSha256").GetString());
+                using var denied = await client.GetAsync($"/api/projects/{ProjectId.New().Value}/observatory/ordinary-rechecks/{recheck.GetProperty("id").GetString()}/{leaseId}", Token);
+                Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+            }
         }
         finally
         {

@@ -55,6 +55,7 @@ public static class ActivityCatalog
         ["ObservatoryRecordingPolicyChanged"] = (ActivityCategory.System, "Owner changed protected recording consent"),
         ["ObservatoryProtectedReadAdmitted"] = (ActivityCategory.System, "Protected read admitted; delivery not attested"),
         ["ObservatoryInvocationObserved"] = (ActivityCategory.Diagnostics, "Operational invocation observation; not source verification"),
+        ["ObservatoryArtifactSaved"] = (ActivityCategory.Diagnostics, "Observed artifact saved; not source verification"),
         ["EngineerOutputRejected"] = (ActivityCategory.Diagnostics, "Engineer output rejected; source unchanged"),
         ["OllamaRequestQueued"] = (ActivityCategory.Engineering, "Waiting for local inference capacity"),
         ["OllamaRequestStarted"] = (ActivityCategory.Engineering, "Local Ollama request started"),

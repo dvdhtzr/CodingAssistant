@@ -41,6 +41,7 @@ public static class InfrastructureServices
         services.AddSingleton<EfActivityStore>();
         services.AddSingleton<IActivityReader>(provider => provider.GetRequiredService<EfActivityStore>());
         services.AddSingleton<IObservatoryHistoryReader>(provider => provider.GetRequiredService<EfActivityStore>());
+        services.AddSingleton<IObservatoryRoleHistoryReader>(provider => provider.GetRequiredService<EfActivityStore>());
         services.AddSingleton<IActivityWriter>(provider => provider.GetRequiredService<EfActivityStore>());
         services.AddSingleton<IRoleModelStore, EfRoleModelStore>();
         services.AddSingleton<IMcpFixtureGrantStore, EfMcpFixtureGrantStore>();
@@ -78,6 +79,8 @@ public static class InfrastructureServices
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<IEngineeringVerificationReader, EfEngineeringVerificationReader>();
         services.AddSingleton<IObservatorySourceWriteReader, EfObservatorySourceWriteReader>();
+        services.AddSingleton<IObservatoryLineageReader, EfObservatoryLineageReader>();
+        services.AddSingleton<IObservatoryArtifactReader, EfObservatoryArtifactReader>();
         services.AddSingleton<IAtlasImportStore, EfAtlasImportStore>();
         services.AddSingleton<IDraftStore, EfDraftStore>();
         services.AddSingleton<ITaskBuildStore, EfTaskBuildStore>();

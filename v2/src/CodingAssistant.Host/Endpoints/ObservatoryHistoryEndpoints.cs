@@ -7,10 +7,11 @@ namespace CodingAssistant.Host.Endpoints;
 
 internal static class ObservatoryHistoryEndpoints
 {
-    public static void MapObservatoryHistory(this RouteGroupBuilder api)
+    public static void MapObservatoryHistory(this RouteGroupBuilder api, bool allRoles)
     {
         api.MapGet("/projects/{projectId}/observatory/invocations", async (string projectId, string? prefix, long? watermark,
-            long? before, int? limit, IObservatoryHistoryReader reader, ProjectService projects, CancellationToken cancellation) =>
+            long? before, int? limit, IObservatoryHistoryReader reader, IObservatoryRoleHistoryReader roles,
+            ProjectService projects, CancellationToken cancellation) =>
         {
             var project = ProjectId.Parse(projectId);
             var take = limit ?? 25;
@@ -23,12 +24,14 @@ internal static class ObservatoryHistoryEndpoints
             }
 
             _ = await projects.GetAsync(project, cancellation);
-            return Results.Ok(await reader.ListAsync(project, prefix, watermark, before, take, cancellation));
+            return Results.Ok(allRoles
+                ? await roles.ListAsync(project, prefix, watermark, before, take, cancellation)
+                : await reader.ListAsync(project, prefix, watermark, before, take, cancellation));
         });
 
         api.MapGet("/projects/{projectId}/observatory/invocations/{invocationId}", async (string projectId,
             string invocationId, long watermark, long? after, int? limit, IObservatoryHistoryReader reader,
-            ProjectService projects, CancellationToken cancellation) =>
+            IObservatoryRoleHistoryReader roles, ProjectService projects, CancellationToken cancellation) =>
         {
             var project = ProjectId.Parse(projectId);
             _ = HexId.Require(invocationId);
@@ -40,7 +43,9 @@ internal static class ObservatoryHistoryEndpoints
             }
 
             _ = await projects.GetAsync(project, cancellation);
-            var rows = await reader.ReadAsync(project, invocationId, watermark, start, take + 1, cancellation);
+            var rows = allRoles
+                ? await roles.ReadAsync(project, invocationId, watermark, start, take + 1, cancellation)
+                : await reader.ReadAsync(project, invocationId, watermark, start, take + 1, cancellation);
             var views = rows.Take(take).Select(ActivityEndpoints.ActivityEventView.From).ToList();
             return Results.Ok(new { events = views, watermark, nextAfter = rows.Count > take ? views[^1].Sequence : (long?)null });
         });

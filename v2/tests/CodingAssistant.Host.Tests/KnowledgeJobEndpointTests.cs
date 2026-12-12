@@ -38,7 +38,7 @@ public sealed class KnowledgeJobEndpointTests
             services.AddSingleton<IModelCatalog>(new FixedCatalog([.. TestHost.InstalledModels, Embedding]));
             services.AddSingleton<IKnowledgeEmbedding>(provider => new OllamaKnowledgeEmbedding(
                 provider.GetRequiredService<InferenceGate>(), provider.GetRequiredService<IModelCatalog>(), embedding));
-        }, knowledgeEnabled: true);
+        }, knowledgeEnabled: true, roleObservationEnabled: true);
         var (client, url, version, sha) = await ApprovedAsync(host);
         using var authenticated = client;
         var project = ProjectId.Parse(url.Split('/')[^1]);
@@ -232,6 +232,10 @@ public sealed class KnowledgeJobEndpointTests
         Assert.Equal(4, embedding.Calls);
         var status = await client.GetFromJsonAsync<JsonElement>("/api/status", Token);
         Assert.False(status.GetProperty("executionEnabled").GetBoolean());
+        foreach (var operation in new[] { "SoftwareEngineerImplementation", "LeadFileReview", "QaFileReview" })
+        {
+            await Ao4MatrixEvidence.RequireAsync(host, operation, "CandidateAccepted", Token);
+        }
     }
 
     private sealed class EmbeddingFixture : HttpMessageHandler

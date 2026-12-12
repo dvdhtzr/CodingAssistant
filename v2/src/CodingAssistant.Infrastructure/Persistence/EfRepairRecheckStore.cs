@@ -1,6 +1,8 @@
 using System.Text.Json;
 using CodingAssistant.Application.Review;
 using CodingAssistant.Domain;
+using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Review;
@@ -108,7 +110,32 @@ internal sealed class EfRepairRecheckStore(IDbContextFactory<AppDbContext> conte
             throw new DomainException(ErrorCode.SourceChanged);
         }
 
-        await SaveAsync(context, row, findings, now, cancellation);
+        // Optional observation evidence is independently checked against the actual accepted batch lease.
+        // Unavailable or conflicting metadata is omitted; the pre-existing verdict authority is unchanged.
+        var checkedFindings = new List<RepairRecheckFindingView>(findings.Count);
+        foreach (var finding in findings)
+        {
+            var proof = finding.Observation;
+            var groups = findings.Where(f => f.Gate == RepairRecheckGate.Passed && f.Origin == finding.Origin)
+                .Select(f => f.Path).Distinct(StringComparer.Ordinal).Count();
+            var reference = OrdinaryRecheckReference.For(work.Binding.ChildRunId, recheck, finding.Origin, finding.Path, groups);
+            if (proof is not null && (finding.Gate != RepairRecheckGate.Passed ||
+                !Enum.TryParse<AgentRole>(finding.Origin, out var role) ||
+                !HexId.IsValid(proof.LeaseId) || !Sha256Hex.IsValid(proof.ModelDigest) || !Sha256Hex.IsValid(proof.ResponseSha256) ||
+                proof.SourceSha256 != work.Child.SourceFingerprint() || proof.ChildLineageSha256 != work.LineageSha256 ||
+                proof.ReferenceSha256 != Sha256Hex.Of(reference).Value ||
+                !await context.InferenceLeases.AnyAsync(l => l.ProjectId == project && l.Id == proof.LeaseId &&
+                    l.Role == role && l.ReferenceId == reference &&
+                    l.Model == proof.Model && l.ModelDigest == proof.ModelDigest && l.ResponseSha256 == proof.ResponseSha256 &&
+                    l.SourceSha256 == proof.SourceSha256 && l.State == InferenceLeaseState.ResponseAccepted, cancellation)))
+            {
+                proof = null;
+            }
+
+            checkedFindings.Add(finding with { Observation = proof });
+        }
+
+        await SaveAsync(context, row, checkedFindings, now, cancellation);
         await transaction.CommitAsync(cancellation);
     }
 

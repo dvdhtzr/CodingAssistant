@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Jobs;
+using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -27,11 +28,31 @@ public sealed class EngineeringEndpointTests(TestHost host) : IClassFixture<Test
     }
 
     /// <summary>Starts a run and waits (bounded) for the durable job to stop it.</summary>
-    private static async Task<JsonElement> RunToEndAsync(HttpClient client, string url, string planSha)
+    private static async Task<JsonElement> RunToEndAsync(HttpClient client, string url, string planSha,
+        TestHost? qualificationHost = null)
     {
         var started = await client.PostAsJsonAsync(url + "/engineering-runs", new { planRevision = 1, planSha256 = planSha }, Token);
         Assert.Equal(HttpStatusCode.Accepted, started.StatusCode);
         var runId = (await started.Content.ReadFromJsonAsync<JsonElement>(Token)).GetProperty("run").GetProperty("id").GetString();
+        if (qualificationHost is not null)
+        {
+            // Use the same durable completion mechanism as the existing Lead/QA
+            // fixtures and AO2 performance qualification, not timer-rounded polling.
+            JobId jobId;
+            var project = ProjectId.Parse(url.Split('/')[^1]);
+            await using (var db = await qualificationHost.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token))
+            {
+                var admitted = await db.EngineeringRuns.AsNoTracking()
+                    .SingleAsync(r => r.ProjectId == project && r.Id == runId, Token);
+                jobId = admitted.JobId ?? throw new InvalidOperationException("Expected an admitted engineering job.");
+            }
+
+            var finished = await qualificationHost.Services.GetRequiredService<IJobQueue>().WaitAsync(jobId, Token)
+                .WaitAsync(TimeSpan.FromSeconds(20), Token);
+            Assert.Equal(JobState.Succeeded, finished.State);
+            return await client.GetFromJsonAsync<JsonElement>($"{url}/engineering-runs/{runId}", Token);
+        }
+
         for (var i = 0; i < 200; i++)
         {
             var run = await client.GetFromJsonAsync<JsonElement>($"{url}/engineering-runs/{runId}", Token);
@@ -47,11 +68,15 @@ public sealed class EngineeringEndpointTests(TestHost host) : IClassFixture<Test
     }
 
     [Fact]
-    public async Task Approved_plan_becomes_saved_unverified_source_with_ledger_and_messages()
+    public Task Approved_plan_becomes_saved_unverified_source_with_ledger_and_messages() =>
+        CheckApprovedPlanWorkflowAsync(waitForDurableJob: false);
+
+    // Qualification shares every original API/readback and authority assertion.
+    internal async Task CheckApprovedPlanWorkflowAsync(bool waitForDurableJob)
     {
         var (client, url, planSha) = await PlannedAsync();
 
-        var run = await RunToEndAsync(client, url, planSha);
+        var run = await RunToEndAsync(client, url, planSha, waitForDurableJob ? host : null);
         var id = run.GetProperty("run").GetProperty("id").GetString();
         var runUrl = $"{url}/engineering-runs/{id}";
         var messages = await client.GetFromJsonAsync<JsonElement>(url + "/engineering-messages", Token);

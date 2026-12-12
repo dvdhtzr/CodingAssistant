@@ -3,8 +3,8 @@ import { liveRounds } from '../src/observatory/liveRounds.ts';
 import assert from 'node:assert/strict';
 import { protectedList, protectedDetail } from '../src/observatory/protectedCaptures.ts';
 import { historyPage, historyDetail } from '../src/observatory/history.ts';
-import { invocationGroups, findInvocations, implementationPointer } from '../src/observatory/debugger.ts';
-import { appendPage, emptyFeed, eventRun, observedWorkBinding, operationalTrace, providerMetadata, contextManifest, decisionReceipt, leaseRun, roleState, sourceWriteReceipt, visibleEvents, type ActivityEvent, type Lease } from '../src/observatory/observation.ts';
+import { invocationGroups, findInvocations, implementationPointer, invocationRoundLink } from '../src/observatory/debugger.ts';
+import { appendPage, emptyFeed, eventRun, observedWorkBinding, observedOperation, operationalTrace, knowledgeSaveEvidence, roleArtifactEvidence, ordinaryArtifactReceipt, ordinaryArtifactOperation, lineageReceipt, roleContext, providerMetadata, contextManifest, decisionReceipt, leaseRun, roleState, sourceWriteReceipt, visibleEvents, type ActivityEvent, type Lease } from '../src/observatory/observation.ts';
 
 const event = (sequence: number, fields: Partial<ActivityEvent> = {}): ActivityEvent => ({
   sequence, kind: 'OllamaRequestStarted', category: 'Engineering', label: 'Local Ollama request started',
@@ -155,7 +155,12 @@ test('debugger groups only explicit invocation evidence, preserves chronology an
   assert.equal(groups[1].workReference, null);
   assert.deepEqual(findInvocations(groups, leaseId).map(g => g.id), [id]);
   assert.deepEqual(findInvocations(groups, 'CandidateAccepted').map(g => g.id), [id]);
-  assert.equal(invocationGroups([...events, step(9, id, 'InvocationStopped', 3)], links)[0].outcome, 'Terminal outcome unknown');
+  const contradictory = invocationGroups([...events, step(9, id, 'InvocationStopped', 3)], links)[0];
+  assert.equal(contradictory.outcome, 'Conflicting invocation observations');
+  assert.equal(contradictory.identityConflict, true);
+  assert.equal(contradictory.workReference, null);
+  assert.equal(contradictory.jobId, null);
+  assert.equal(invocationRoundLink(contradictory, events[2]), null);
   assert.equal(implementationPointer('private-canary'), null);
   assert.match(implementationPointer('ProviderObserved')!, /OllamaChatClient.GetResponseAsync/);
 });
@@ -263,4 +268,180 @@ test('live readback is fixed-size exact-project metadata only; foreign or malfor
   assert.throws(() => liveRounds({ rounds: [{ ...sample, frames: 8193 }] }, projectId));
   assert.throws(() => liveRounds({ rounds: [{ ...sample, coalesced: 5 }] }, projectId));
   assert.throws(() => liveRounds({ rounds: [{ ...sample, state: '<script>' }] }, projectId));
+});
+
+test('AO4 role operations are host metadata, not authority or invented caller validation', () => {
+  const operation = { id: 'TechnicalLeadCommunication', purpose: 'TechnicalLead', path: 'DirectRound',
+    referenceSha256: 'c'.repeat(64), knowledgeContextSha256: null };
+  const row = (sequence: number, stage: string) => event(sequence, { actor: 'TechnicalLead',
+    kind: 'ObservatoryInvocationObserved', referenceType: 'ObservatoryInvocation', referenceId: 'a'.repeat(32),
+    payload: { schemaVersion: 1, round: 1, attempt: 1, stage, leaseId: null, hostMessageCount: null, operation } });
+  const start = row(1, 'RoundStarted'), returned = row(2, 'TransportReturned');
+  assert.deepEqual(observedOperation(returned), operation);
+  assert.ok(operationalTrace(start));
+  assert.equal(operationalTrace({ ...returned, actor: 'QaEngineer' }), null);
+  assert.equal(operationalTrace(row(3, 'CandidateAccepted')), null);
+  const groups = invocationGroups([start, returned], new Map());
+  assert.equal(groups[0].role, 'TechnicalLead');
+  assert.equal(groups[0].operation, operation.id);
+  assert.equal(groups[0].outcome, 'Transport returned · caller validation not established');
+  assert.equal(findInvocations(groups, 'TechnicalLead').length, 1);
+  assert.match(implementationPointer('TransportReturned', true)!, /AgentInvoker/);
+  const mixed = { ...returned, actor: 'ProductOwner', payload: { ...(returned.payload as object),
+    operation: { ...operation, id: 'ProductOwnerKnowledgeSpecification', purpose: 'Specification' } } };
+  assert.equal(invocationGroups([start, mixed], new Map())[0].outcome, 'Conflicting invocation observations');
+});
+
+test('AO4 knowledge save readback joins an exact retained lease and committed context receipt only', () => {
+  const context = 'a'.repeat(64), digest = 'b'.repeat(64), response = 'c'.repeat(64), leaseId = 'd'.repeat(32);
+  const observed = event(1, { actor: 'ProductOwner', kind: 'ObservatoryInvocationObserved',
+    referenceType: 'ObservatoryInvocation', referenceId: 'e'.repeat(32), sourceSha256: digest,
+    payload: { schemaVersion: 1, stage: 'LeaseLinked', round: 1, attempt: 1, leaseId, hostMessageCount: null,
+      operation: { id: 'ProductOwnerKnowledgeSpecification', path: 'DirectRound', purpose: 'Specification',
+        referenceSha256: digest, knowledgeContextSha256: context } } });
+  const accepted = { ...lease, id: leaseId, role: 'ProductOwner', state: 'ResponseAccepted', sourceSha256: digest,
+    modelDigest: digest, responseSha256: response };
+  const saved = event(2, { actor: 'ProductOwner', kind: 'RoleKnowledgeContextUsed', referenceType: 'Specification',
+    referenceId: response, sourceSha256: context, payload: { LeaseId: leaseId, ModelDigest: digest, ResponseSha256: response, count: 2 } });
+  assert.equal(knowledgeSaveEvidence(observed, accepted, [saved])?.sequence, 2);
+  assert.equal(knowledgeSaveEvidence(observed, accepted, [saved, { ...saved, sequence: 3 }]), null);
+  assert.equal(knowledgeSaveEvidence(observed, { ...accepted, responseSha256: context }, [saved]), null);
+  assert.equal(knowledgeSaveEvidence(observed, accepted, [{ ...saved, sourceSha256: digest }]), null);
+  assert.equal(knowledgeSaveEvidence(observed, accepted, [{ ...saved, origin: 'AgentProposal' }]), null);
+});
+
+test('AO4 role artifact readback requires exact accepted response and recorded handoff identity', () => {
+  const digest = 'a'.repeat(64), response = 'b'.repeat(64), leaseId = 'c'.repeat(32);
+  const observed = event(1, { actor: 'TechnicalLead', kind: 'ObservatoryInvocationObserved',
+    referenceType: 'ObservatoryInvocation', referenceId: 'd'.repeat(32), sourceSha256: digest,
+    payload: { schemaVersion: 1, stage: 'LeaseLinked', round: 1, attempt: 1, leaseId, hostMessageCount: null,
+      operation: { id: 'TechnicalLeadCommunication', path: 'DirectRound', purpose: 'TechnicalLead',
+        referenceSha256: digest, knowledgeContextSha256: null } } });
+  const accepted = { ...lease, id: leaseId, role: 'TechnicalLead', state: 'ResponseAccepted', sourceSha256: digest,
+    modelDigest: digest, responseSha256: response };
+  const saved = event(2, { actor: 'TechnicalLead', toActor: 'LeadSoftwareEngineer', kind: 'ReviewRequested',
+    origin: 'AgentProposal', referenceType: 'AgentCommunication', referenceId: 'e'.repeat(32), sourceSha256: digest,
+    payload: { leaseId, ModelDigest: digest, ResponseSha256: response } });
+  assert.equal(roleArtifactEvidence(observed, accepted, [saved])?.toActor, 'LeadSoftwareEngineer');
+  assert.equal(roleArtifactEvidence(observed, accepted, [saved, { ...saved, sequence: 3 }]), null);
+  assert.equal(roleArtifactEvidence(observed, accepted, [{ ...saved, origin: 'HostObservation' }]), null);
+  assert.equal(roleArtifactEvidence(observed, { ...accepted, responseSha256: digest }, [saved]), null);
+  assert.equal(roleArtifactEvidence(observed, accepted, [{ ...saved, sequence: 0 }]), null);
+});
+
+test('AO4 round receipt join is withheld for contradictory, duplicate or substituted evidence', () => {
+  const id = 'a'.repeat(32), leaseId = 'b'.repeat(32), otherLease = 'c'.repeat(32), source = 'd'.repeat(64);
+  const operation = { id: 'TechnicalLeadCommunication', path: 'DirectRound', purpose: 'TechnicalLead',
+    referenceSha256: source, knowledgeContextSha256: null };
+  const row = (sequence: number, stage: string, linked: string | null = null) => event(sequence, {
+    actor: 'TechnicalLead', kind: 'ObservatoryInvocationObserved', referenceType: 'ObservatoryInvocation',
+    referenceId: id, sourceSha256: source,
+    payload: { schemaVersion: 1, stage, round: 1, attempt: 1, leaseId: linked, hostMessageCount: null, operation },
+  });
+  const link = row(2, 'LeaseLinked', leaseId);
+  const provider = row(3, 'ProviderObserved', leaseId);
+  const terminal = row(4, 'TransportReturned');
+  const actual = { ...lease, id: leaseId, role: 'TechnicalLead', sourceSha256: source, state: 'ResponseAccepted' };
+  const links = new Map([[leaseId, actual]]);
+  const group = (events: ActivityEvent[], cached = links) => invocationGroups(events, cached)[0];
+  assert.equal(invocationRoundLink(group([link, provider, terminal]), terminal)?.sequence, 2);
+  assert.equal(invocationRoundLink(group([provider, terminal]), terminal), null);
+  for (const conflicting of [
+    [link, row(3, 'LeaseLinked', otherLease), terminal],
+    [link, row(3, 'ProviderObserved', otherLease), terminal],
+    [link, { ...provider, actor: 'QaEngineer' }, terminal],
+    [link, { ...provider, sourceSha256: 'e'.repeat(64) }, terminal],
+    [link, link, terminal],
+  ]) {
+    const result = group(conflicting);
+    assert.equal(result.identityConflict, true);
+    assert.equal(invocationRoundLink(result, terminal), null);
+  }
+  const wrongSource = group([link, provider, terminal], new Map([[leaseId, { ...actual, sourceSha256: 'f'.repeat(64) }]]));
+  assert.equal(wrongSource.identityConflict, true);
+  assert.equal(invocationRoundLink(wrongSource, terminal), null);
+  const wrongReference = group([link, provider, terminal], new Map([[leaseId, { ...actual, referenceSha256: 'e'.repeat(64) }]]));
+  assert.equal(wrongReference.identityConflict, true);
+  assert.equal(invocationRoundLink(wrongReference, terminal), null);
+});
+
+test('AO4 optional observed contract limits and policy identity remain bounded and direct rounds do not claim a caller contract', () => {
+  const operation = { id: 'TechnicalLeadPlan', path: 'Pipeline', purpose: 'TechnicalLead',
+    referenceSha256: 'a'.repeat(64), knowledgeContextSha256: null, policySha256: 'b'.repeat(64),
+    maxAttempts: 3, maxConsultations: 0 };
+  const row = (identity: unknown) => event(1, {
+    actor: 'TechnicalLead', kind: 'ObservatoryInvocationObserved', referenceType: 'ObservatoryInvocation',
+    referenceId: 'c'.repeat(32), payload: { schemaVersion: 1, stage: 'RoundStarted', round: 1, attempt: 1,
+      leaseId: null, hostMessageCount: 3, operation: identity },
+  });
+  assert.deepEqual(observedOperation(row(operation)), operation);
+  assert.equal(observedOperation(row({ ...operation, maxAttempts: 101 })), null);
+  assert.equal(observedOperation(row({ ...operation, policySha256: '<private policy>' })), null);
+  assert.equal(observedOperation(row({ ...operation, id: 'TechnicalLeadCommunication', path: 'DirectRound' })), null);
+});
+
+test('AO4 historical lineage receipt requires exact job, role, lease, model, work and source scope', () => {
+  const hash = 'd'.repeat(64), jobId = 'a'.repeat(32), leaseId = 'b'.repeat(32);
+  const expected = { jobId, leaseId, role: 'LeadSoftwareEngineer', model: 'local:7b',
+    referenceSha256: hash, sourceSha256: hash };
+  const saved = { jobId, leaseId, role: expected.role, model: expected.model,
+    referenceSha256: hash, modelDigest: hash, responseSha256: hash, bindingSha256: hash, verdictsSha256: hash,
+    proposalSha256: hash, repairJobId: 'c'.repeat(32), parentRunId: 'd'.repeat(32), childRunId: 'e'.repeat(32),
+    parentSourceSha256: hash, parentLineageSha256: hash, childSourceSha256: hash, childLineageSha256: hash,
+    verdict: 'UnableToDetermine', jobState: 'Succeeded', status: 'PersistedStaticRecheck',
+    handoff: { receiptSha256: hash, previousSessionId: '1'.repeat(32), childSessionId: '2'.repeat(32), admission: 1 },
+    rationale: 'private-canary', path: 'private-canary' };
+  const parsed = lineageReceipt(saved, expected);
+  assert.equal(parsed?.verdict, 'UnableToDetermine');
+  assert.equal(parsed?.handoff?.admission, 1);
+  assert.ok(!JSON.stringify(parsed).includes('private-canary'));
+  for (const changed of [{ jobId: 'f'.repeat(32) }, { leaseId: 'f'.repeat(32) }, { role: 'QaEngineer' },
+    { model: 'other:7b' }, { referenceSha256: 'f'.repeat(64) }, { childSourceSha256: 'f'.repeat(64) },
+    { status: 'Verified' }, { handoff: { ...saved.handoff, admission: 9 } }]) {
+    assert.equal(lineageReceipt({ ...saved, ...changed }, expected), null);
+  }
+});
+
+test('AO4 host message category readback is bounded, exact and excludes arbitrary strings', () => {
+  const row = (categories: unknown) => event(1, {
+    actor: 'TechnicalLead', kind: 'ObservatoryInvocationObserved', referenceType: 'ObservatoryInvocation',
+    referenceId: 'a'.repeat(32), payload: { schemaVersion: 1, stage: 'RoundStarted', round: 1, attempt: 1,
+      leaseId: null, hostMessageCount: 3, operation: { id: 'TechnicalLeadPlan', path: 'Pipeline',
+        purpose: 'TechnicalLead', referenceSha256: 'b'.repeat(64), knowledgeContextSha256: null }, roleContext: categories },
+  });
+  assert.deepEqual(roleContext(row(['Objective', 'ApprovedSpecification', 'ApprovedArchitecture'])),
+    ['Objective', 'ApprovedSpecification', 'ApprovedArchitecture']);
+  assert.equal(roleContext(row(['Objective', 'private-canary', 'ApprovedArchitecture'])), null);
+  assert.equal(roleContext(row(['Objective'])), null);
+});
+
+test('AO4 ordinary artifact readback requires exact durable scope and accepts honest missing digest pins', () => {
+  const hash = 'd'.repeat(64);
+  const expected = { projectId: 'a'.repeat(32), invocationId: 'b'.repeat(32), leaseId: 'c'.repeat(32),
+    round: 2, attempt: 2, operation: 'ProductOwnerSpecification', role: 'ProductOwner',
+    model: 'local:7b', referenceSha256: hash, sourceSha256: null };
+  const saved = { ...expected, modelDigest: null, responseSha256: null, evidenceSequence: 20,
+    artifactType: 'Specification', artifactId: hash, artifactSequence: 1, artifactSha256: hash,
+    status: 'PersistedArtifact', handoffs: [{ sequence: 25, kind: 'SpecificationHandoff', actor: 'ProductOwner',
+      recipient: 'SolutionArchitect' }], privateText: 'private-canary' };
+  assert.equal(ordinaryArtifactOperation(expected.operation), true);
+  assert.equal(ordinaryArtifactOperation('toString'), false);
+  const parsed = ordinaryArtifactReceipt(saved, expected);
+  assert.equal(parsed?.modelDigest, null);
+  assert.equal(parsed?.handoffs[0].sequence, 25);
+  assert.ok(!JSON.stringify(parsed).includes('private-canary'));
+  for (const change of [{ projectId: 'f'.repeat(32) }, { invocationId: 'f'.repeat(32) }, { leaseId: 'f'.repeat(32) },
+    { round: 1 }, { attempt: 1 }, { operation: 'TechnicalLeadPlan' }, { model: 'other:7b' },
+    { sourceSha256: hash }, { referenceSha256: 'f'.repeat(64) }, { artifactId: 'e'.repeat(64) },
+    { modelDigest: hash }, { status: 'Verified' }, { artifactSequence: 0 },
+    { handoffs: [{ ...saved.handoffs[0], sequence: 19 }] },
+    { handoffs: [{ ...saved.handoffs[0], recipient: 'QaEngineer' }] },
+    { handoffs: [...saved.handoffs, ...saved.handoffs] }]) {
+    assert.equal(ordinaryArtifactReceipt({ ...saved, ...change }, expected), null);
+  }
+  const draftScope = { ...expected, role: 'SoftwareEngineer', operation: 'DraftManifest' };
+  const decision = { ...saved, ...draftScope, artifactType: 'DraftManifestDecision', artifactId: '1'.repeat(32),
+    status: 'PersistedManifestDecision', handoffs: [] };
+  assert.equal(ordinaryArtifactReceipt(decision, draftScope)?.status, 'PersistedManifestDecision');
+  assert.equal(ordinaryArtifactReceipt({ ...decision, status: 'PersistedArtifact' }, draftScope), null);
 });

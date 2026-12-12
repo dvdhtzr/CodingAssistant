@@ -1,3 +1,4 @@
+using System.Text.Json;
 using CodingAssistant.Application.Collaboration;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
@@ -124,7 +125,13 @@ internal sealed class EfAgentCommunicationStore(IDbContextFactory<AppDbContext> 
             context.ActivityEvents.Add(ActivityEvent.Create(scope.ProjectId, proposal.Draft.Kind, clock.GetUtcNow(),
                 new ActivityDetails(ActivityActors.From(scope.From), ActivityActors.From(proposal.To),
                     ReferenceType: "AgentCommunication", ReferenceId: scope.MessageId, ReferenceSequence: row.Sequence,
-                    SourceSha256: scope.SourceSha256, Model: lease.Model, Origin: ActivityOrigin.AgentProposal)));
+                    SourceSha256: scope.SourceSha256, Model: lease.Model, Origin: ActivityOrigin.AgentProposal,
+                     PayloadJson: JsonSerializer.Serialize(new
+                     {
+                         leaseId = lease.Id,
+                         lease.ModelDigest,
+                         lease.ResponseSha256,
+                     }))));
             await context.SaveChangesAsync(cancellation);
         }
         catch (DbUpdateException error) when (error.InnerException is SqliteException { SqliteExtendedErrorCode: 1555 or 2067 })

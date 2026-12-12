@@ -67,6 +67,7 @@ public sealed class DiscoveryService(
             throw new DomainException(ErrorCode.InvalidState);
         }
 
+        var observation = new OrdinaryArtifactObservation();
         InterviewReply reply;
         if (interview.NextTurnIsFinalAnswer)
         {
@@ -80,15 +81,25 @@ public sealed class DiscoveryService(
             await RequireInstalledAsync(model, cancellation);
             var context = interview.TurnContext(request.Message, clock.GetUtcNow());
             reply = await WithSkillAsync(projectId, request.Skill, "interview-turn", request.ExpectedSequence, project.Objective,
-                model, context, instructions => productOwner.AskAsync(new ProductOwnerRequest(projectId, model,
-                    project.Objective, context, $"interview:{interview.LastSequence + 1}", instructions), cancellation),
+                model, context, instructions =>
+                {
+                    var agentRequest = new ProductOwnerRequest(projectId, model,
+                        project.Objective, context, $"interview:{interview.LastSequence + 1}", instructions)
+                    {
+                        ArtifactObservation = observation,
+                    };
+                    return productOwner.AskAsync(agentRequest, cancellation);
+                },
                 cancellation);
         }
 
         await interviews.UpdateAsync(projectId, current =>
         {
-            current.CommitTurn(request.ExpectedSequence, request.Message, model, reply, clock.GetUtcNow());
-            return (true, (IReadOnlyList<ActivityEvent>)[]);
+            var now = clock.GetUtcNow();
+            current.CommitTurn(request.ExpectedSequence, request.Message, model, reply, now);
+            var saved = current.Messages[^1];
+            return (true, observation.Receipts("InterviewMessage", projectId.Value, saved.Sequence,
+                () => CanonicalJson.Hash(new { saved.Sequence, saved.Content, saved.ChoiceKind, saved.ChoiceOptionsJson }).Value, now));
         }, cancellation);
         return await interviews.LoadAsync(projectId, cancellation);
     }
@@ -106,16 +117,24 @@ public sealed class DiscoveryService(
 
         await RequireInstalledAsync(model, cancellation);
 
+        var observation = new OrdinaryArtifactObservation();
         var content = await WithSkillAsync(projectId, request.Skill, "specification-draft", request.ExpectedSequence,
-            project.Objective, model, interview.Messages, instructions => productOwner.DraftSpecificationAsync(
-                new ProductOwnerRequest(projectId, model, project.Objective, interview.Messages,
-                    $"specification:{(interview.LatestSpecification?.Version ?? 0) + 1}", instructions), cancellation),
+            project.Objective, model, interview.Messages, instructions =>
+            {
+                var agentRequest = new ProductOwnerRequest(projectId, model, project.Objective, interview.Messages,
+                    $"specification:{(interview.LatestSpecification?.Version ?? 0) + 1}", instructions)
+                {
+                    ArtifactObservation = observation,
+                };
+                return productOwner.DraftSpecificationAsync(agentRequest, cancellation);
+            },
             cancellation);
 
         await interviews.UpdateAsync(projectId, current =>
         {
-            current.CommitDraft(request.ExpectedSequence, model, content, clock.GetUtcNow());
-            return (true, (IReadOnlyList<ActivityEvent>)[]);
+            var now = clock.GetUtcNow();
+            var saved = current.CommitDraft(request.ExpectedSequence, model, content, now);
+            return (true, observation.Receipts("Specification", saved.Sha256, saved.Version, () => saved.Sha256, now));
         }, cancellation);
         return await interviews.LoadAsync(projectId, cancellation);
     }

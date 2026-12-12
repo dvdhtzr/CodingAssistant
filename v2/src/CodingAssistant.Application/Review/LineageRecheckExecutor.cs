@@ -19,16 +19,20 @@ public sealed record LineageRecheckDraft(string Verdict, string Rationale);
 public static class LineageRecheckProtocol
 {
     public static string ReferenceFor(JobId job, RepairCycleBinding binding, string childSha256, string lineageSha256,
-        RepairRecheckFinding finding) => "lineage-recheck:" + CanonicalJson.Hash(new
+        RepairRecheckFinding finding) => ReferenceFor(job, binding, childSha256, lineageSha256,
+            finding.ReviewId, finding.FindingIndex, finding.Finding.Path, finding.Finding.Origin);
+
+    public static string ReferenceFor(JobId job, RepairCycleBinding binding, string childSha256, string lineageSha256,
+        string reviewId, int findingIndex, string path, string origin) => "lineage-recheck:" + CanonicalJson.Hash(new
         {
             jobId = job.Value,
             cycleSha256 = binding.Digest(),
             childSha256,
             lineageSha256,
-            finding.ReviewId,
-            finding.FindingIndex,
-            finding.Finding.Path,
-            finding.Finding.Origin,
+            reviewId,
+            findingIndex,
+            path,
+            origin,
         }).Value;
 
     public static LineageRecheckDraft Parse(string raw)
@@ -119,7 +123,11 @@ public sealed class LineageRecheckExecutor(IRepairRecheckStore store, IReceiptBo
 
             var call = new AgentCall(project, role,
                 role == AgentRole.QaEngineer ? AgentPurpose.QaEngineer : AgentPurpose.LeadSoftwareEngineer,
-                model, reference, source, Policy, [new AgentMessage(AgentSpeaker.User, evidence)]);
+                model, reference, source, Policy, [new AgentMessage(AgentSpeaker.User, evidence)])
+            {
+                ObservationOperation = AgentObservationOperation.LineageRecheck,
+                ObservationJobId = job.Id.Value,
+            };
             var reply = await invoker.InvokeBoundAsync(call, digest!, cancellation, async token =>
             {
                 var current = await store.RequireWorkAsync(project, job.Id, job.BindingSha256, token);

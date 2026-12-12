@@ -1,3 +1,4 @@
+using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Application.Projects;
 using CodingAssistant.Domain;
@@ -85,9 +86,11 @@ public sealed class HtmlPreviewService(ProjectService projects, IHtmlArtifactSto
             throw new DomainException(ErrorCode.InvalidInput);
         }
 
-        var html = await previewer.GenerateAsync(projectId, model, project.Objective, cancellation);
+        var observation = new OrdinaryArtifactObservation();
+        var html = await previewer.GenerateObservedAsync(projectId, model, project.Objective, observation, cancellation);
         var artifact = HtmlArtifact.Create(projectId, model, html, clock.GetUtcNow());
-        await store.AddAsync(artifact, cancellation);
+        await store.AddObservedAsync(artifact, observation.Receipt("HtmlArtifact", artifact.Id, null,
+            () => artifact.Sha256, clock.GetUtcNow()), cancellation);
         return artifact;
     }
 }

@@ -26,6 +26,9 @@ public sealed class CodingAssistantOptions
     /// <summary>Opt-in, read-only v2 Observatory workspace. Does not affect engineering admission.</summary>
     public bool ObservatoryEnabled { get; set; }
 
+    /// <summary>Opt-in AO4 metadata-only role coverage; requires Observatory availability.</summary>
+    public bool ObservatoryRoleCoverageEnabled { get; set; }
+
     /// <summary>Explicit availability of the owner-local AK1 workspace; never grants source or inference consent.</summary>
     public bool KnowledgeEnabled { get; set; }
 
@@ -81,6 +84,11 @@ public sealed class CodingAssistantOptions
         if (McpFixtureEnabled && (McpFixturePort is < 1024 or > 65535 || McpFixturePort == Port || McpFixturePort == 11434))
         {
             problems.Add("MCP fixture requires a distinct explicitly configured loopback port.");
+        }
+
+        if (ObservatoryRoleCoverageEnabled && !ObservatoryEnabled)
+        {
+            problems.Add("AO4 role observation requires the enabled Observatory workspace.");
         }
 
         if (ObservatoryProtectedCaptureEnabled && (!ObservatoryEnabled || !OperatingSystem.IsWindows()))

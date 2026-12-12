@@ -102,7 +102,13 @@ api.MapEngineeringEndpoints();
 if (options.ObservatoryEnabled)
 {
     api.MapObservatorySourceWrites();
-    api.MapObservatoryHistory();
+    if (options.ObservatoryRoleCoverageEnabled)
+    {
+        api.MapObservatoryLineage();
+        api.MapObservatoryArtifacts();
+    }
+
+    api.MapObservatoryHistory(options.ObservatoryRoleCoverageEnabled);
     api.MapObservatoryLive();
     api.MapObservatoryRecording();
     // Production registration requires both explicit availability flags on Windows;

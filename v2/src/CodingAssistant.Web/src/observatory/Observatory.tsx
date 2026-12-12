@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ApiError, getJson, projectPath } from '../shared/api';
-import { eventRun, leaseRun, observedWorkBinding, workReference, operationalTrace, providerMetadata, contextManifest, decisionReceipt, roleState, roles, sourceWriteReceipt, visibleEvents, type SourceWriteReceipt, type ActivityEvent, type Filters, type Project } from './observation';
+import { eventRun, leaseRun, observedOperation, observedWorkBinding, workReference, operationalTrace, knowledgeSaveEvidence, roleArtifactEvidence, ordinaryArtifactOperation, ordinaryArtifactReceipt, type OrdinaryArtifactScope, type OrdinaryArtifactReceipt, lineageReceipt, type LineageReceipt, ordinaryRecheckReceipt, type OrdinaryRecheckReceipt, roleContext, providerMetadata, contextManifest, decisionReceipt, roleState, roles, sourceWriteReceipt, visibleEvents, type SourceWriteReceipt, type ActivityEvent, type Filters, type Project } from './observation';
 import { useObservations, type ObservationSnapshot } from './useObservations';
 import { RecordingPanel } from './RecordingPanel';
-import { findInvocations, implementationPointer, invocationGroups } from './debugger';
+import { findInvocations, implementationPointer, invocationGroups, invocationRoundLink, operationContract } from './debugger';
 import { historyPage, historyDetail, type HistoryPage, type HistoryDetail } from './history';
 
 const defaults: Filters = { role: '', category: '', search: '', run: '' };
@@ -252,8 +252,9 @@ function DebuggerPanel({ snapshot, selected, onSelect }: {
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(0);
   const [mode, setMode] = useState<'tree' | 'chronological'>('tree');
+  const [role, setRole] = useState('');
   const groups = useMemo(() => invocationGroups(snapshot.feed.events, snapshot.links), [snapshot.feed.events, snapshot.links]);
-  const matches = useMemo(() => findInvocations(groups, query), [groups, query]);
+  const matches = useMemo(() => findInvocations(groups, query).filter(group => !role || group.role === role), [groups, query, role]);
   const limit = 25;
   const maxPage = Math.max(0, Math.ceil(matches.length / limit) - 1);
   const currentPage = Math.min(page, maxPage);
@@ -274,6 +275,9 @@ function DebuggerPanel({ snapshot, selected, onSelect }: {
     <div className="pagebar">
       <label>Search invocations <input value={query} onChange={e => { setQuery(e.target.value); setPage(0); setFocusId(null); }}
         placeholder="Invocation, work, job, model, stage or lease" /></label>
+      <label>Role <select value={role} onChange={e => { setRole(e.target.value); setPage(0); setFocusId(null); }}>
+        <option value="">All six roles</option>{roles.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+      </select></label>
       <button aria-pressed={mode === 'tree'} onClick={() => setMode('tree')}>Invocation tree</button>
       <button aria-pressed={mode === 'chronological'} onClick={() => setMode('chronological')}>Chronological</button>
     </div>
@@ -287,7 +291,8 @@ function DebuggerPanel({ snapshot, selected, onSelect }: {
       {shown.map(group => <div className="debug-group" key={group.id}>
         <button className={'debug-invocation ' + (focus?.id === group.id ? 'chosen' : '')}
           aria-expanded={focus?.id === group.id} onClick={() => { setFocusId(group.id); onSelect(group.steps[0].event); }}>
-          <strong>{group.id}</strong><span>{group.workReference ?? 'Work reference unavailable or conflicting'}</span>
+          <strong>{roles.find(([id]) => id === group.role)?.[1] ?? group.role} · {group.operation ?? 'Operation unavailable'}</strong>
+          <small>{group.id}</small><span>{group.workReference ?? 'Work reference unavailable or conflicting'}</span>
           {group.jobId && <small>Job {group.jobId}</small>}
           <small>{group.outcome} · {group.steps.length} observed steps · #{group.firstSequence}–#{group.lastSequence}</small>
         </button>
@@ -303,17 +308,27 @@ function DebuggerPanel({ snapshot, selected, onSelect }: {
 function EventDetail({ event, snapshot, projectId }: { event: ActivityEvent; snapshot: ObservationSnapshot; projectId: string }) {
   const trace = operationalTrace(event);
   const provider = providerMetadata(event);
+  const operation = trace ? observedOperation(event) : null;
   const context = contextManifest(event);
+  const selectedContext = roleContext(event);
   const decision = decisionReceipt(event);
-  const leaseId = trace?.leaseId ?? (event.referenceType === 'OllamaRequest' ? event.referenceId : null);
-  const lease = leaseId ? snapshot.links.get(leaseId) : undefined;
-  const related = trace ? snapshot.feed.events.filter(e => e.referenceId === event.referenceId && operationalTrace(e)) : [];
+  const invocationEvent = event.kind === 'ObservatoryInvocationObserved' && event.referenceType === 'ObservatoryInvocation';
+  const related = invocationEvent ? snapshot.feed.events.filter(e => e.kind === 'ObservatoryInvocationObserved' &&
+    e.referenceType === 'ObservatoryInvocation' && e.referenceId === event.referenceId) : [];
   const binding = observedWorkBinding(event);
   const group = trace ? invocationGroups(related.some(e => e.sequence === event.sequence) ? related : [...related, event], snapshot.links)[0] : undefined;
   const consistent = binding && group && group.workReference === workReference(binding) && group.jobId === binding.jobId ? binding : null;
-  const roundLinks = trace ? related.map(operationalTrace).filter(f => f?.stage === 'LeaseLinked' && f.round === trace.round && f.leaseId) : [];
-  const receiptLease = event.actor === 'SoftwareEngineer' && /^[a-f0-9]{32}$/.test(leaseId ?? '') ? leaseId
-    : roundLinks.length === 1 ? roundLinks[0]?.leaseId : null;
+  const roundLink = invocationRoundLink(group, event);
+  const linkedLeaseId = roundLink ? operationalTrace(roundLink)?.leaseId : null;
+  const leaseId = invocationEvent ? linkedLeaseId : event.referenceType === 'OllamaRequest' ? event.referenceId : null;
+  const cachedLease = leaseId ? snapshot.links.get(leaseId) : undefined;
+  const lease = cachedLease && cachedLease.role === event.actor && cachedLease.model === event.model &&
+    (cachedLease.sourceSha256 === undefined || cachedLease.sourceSha256 === event.sourceSha256) ? cachedLease : undefined;
+  const savedKnowledge = roundLink ? knowledgeSaveEvidence(roundLink, lease, snapshot.feed.events) : null;
+  const savedArtifact = roundLink ? roleArtifactEvidence(roundLink, lease, snapshot.feed.events) : null;
+  const currentModel = snapshot.models.find(m => m.role === event.actor);
+  const receiptLease = event.actor === 'SoftwareEngineer' && /^[a-f0-9]{32}$/.test(leaseId ?? '') &&
+    (roundLink || (!invocationEvent && lease)) ? leaseId : null;
   const fields = [
     ['Sequence', String(event.sequence)], ['Kind', event.kind], ['Category', event.category],
     ['Origin', event.origin], ['Actor', event.actor], ['Recipient', event.toActor],
@@ -323,22 +338,33 @@ function EventDetail({ event, snapshot, projectId }: { event: ActivityEvent; sna
     ...(trace ? [['Assigned work item', consistent?.workItemId ?? null],
       ['Durable job ID', consistent?.jobId ?? null],
       ['Observed work reference', group?.workReference]] : []),
-    ['Model', event.model], ['Source SHA-256', event.sourceSha256],
+    ['Observed model', event.model], ['Current configured role model', currentModel?.model],
+    ['Current model configuration source', currentModel?.source], ['Current model override', currentModel ? currentModel.overridden ? 'Yes' : 'No' : null], ['Source SHA-256', event.sourceSha256],
+    ...(operation ? [['Observed operation', operation.id], ['Observation path', operation.path],
+      ['Purpose', operation.purpose], ['Contract / bound operation', operationContract(operation.id)?.[0]],
+      ['Current operation source pointer', operationContract(operation.id)?.[1]], ['Work reference SHA-256', operation.referenceSha256],
+      ['Knowledge context SHA-256', operation.knowledgeContextSha256], ['Host policy and role instruction SHA-256', operation.policySha256],
+      ['Observed contract attempt limit', operation.maxAttempts == null ? null : String(operation.maxAttempts)],
+      ['Observed contract consultation limit', operation.maxConsultations == null ? null : String(operation.maxConsultations)],
+      ['Bound recheck job ID', operation.jobId]] : []),
     ['Lease state (at readback)', lease?.state], ['Lease work reference', lease?.referenceId],
+    ['Observed lease model digest', lease?.modelDigest], ['Observed accepted response SHA-256', lease?.responseSha256],
+    ['Invocation outcome', group?.outcome],
     ['Lease started UTC', lease?.startedUtc], ['Lease finished UTC', lease?.finishedUtc],
     ...(trace ? [['Invocation ID', event.referenceId], ['Observed stage', trace.stage],
       ['Model round', String(trace.round)], ['Correction attempt', String(trace.attempt)],
       ['Linked lease ID', trace.leaseId], ['Host message count', trace.hostMessageCount == null ? null : String(trace.hostMessageCount)]] : []),
   ];
   return <div className="details"><h3>{event.label}</h3><dl>{fields.map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value ?? 'Unavailable'}</dd></div>)}</dl>
-    {trace && implementationPointer(trace.stage) && <section aria-label="Implementation reference">
+    {trace && implementationPointer(trace.stage, operation?.path === 'DirectRound') && <section aria-label="Implementation reference">
       <h3>Current implementation reference</h3>
-      <p className="notice">{implementationPointer(trace.stage)}</p>
+      <p className="notice">{implementationPointer(trace.stage, operation?.path === 'DirectRound')}</p>
       <p className="notice">Current code reference only; running build revision is not established.</p>
     </section>}
+    {group?.identityConflict && <p role="alert">Conflicting invocation evidence. Lease and artifact joins are withheld.</p>}
     {trace && <><h3>Retained invocation observations</h3>
       <p className="notice">Only recorded stages in the current inspected event window or history page. Missing stages are unknown; this is not a complete trace or a commit receipt.</p>
-      <ol>{related.slice(-100).map(e => {
+      <ol>{related.filter(e => operationalTrace(e)).slice(-100).map(e => {
         const fact = operationalTrace(e)!;
         return <li key={e.sequence}>#{e.sequence} · Round {fact.round} · Attempt {fact.attempt} · {fact.stage}</li>;
       })}</ol>
@@ -369,6 +395,11 @@ function EventDetail({ event, snapshot, projectId }: { event: ActivityEvent; sna
         <p>{file.sha256}</p></li>)}</ol>
       {context.sourceFiles.length === 0 && <p>No prior source files supplied.</p>}
     </section>}
+    {selectedContext && <section aria-label="Role context selection"><h3>Actual host-selected message categories</h3>
+      <p className="notice">Fixed host envelope categories in constructed message order. Content and model reasoning are not captured.</p>
+      <ol>{selectedContext.map((category, i) => <li key={i}>{category}</li>)}</ol>
+    </section>}
+    {trace && !context && !selectedContext && <p className="notice">Semantic context selection manifest unavailable for this observation. Recorded message counts and provider metadata do not establish selected content.</p>}
     {provider && <section aria-label="Local provider metadata">
       <h3>Actual prepared Ollama request</h3>
       <p className="notice">Metadata from the serialized conversation. Delivery is unknown for a failed or cancelled request. Character counts are not token counts.</p>
@@ -385,6 +416,41 @@ function EventDetail({ event, snapshot, projectId }: { event: ActivityEvent; sna
       ].map(([name, value]) => <div key={String(name)}><dt>{name}</dt><dd>{value == null ? 'Unavailable' : String(value)}</dd></div>)}</dl>
       <p className="notice">Provider-reported metadata; unknown stop reasons are classified as other. Transport outcome is not contract validation.</p>
     </section>}
+    {savedArtifact && <section aria-label="Persisted role artifact evidence">
+      <h3>Historical role artifact evidence</h3>
+      <p className="notice">Exact persisted activity linked by accepted lease and response hash. A recorded proposal is not authority; static review is not execution or verification.</p>
+      <dl>{[
+        ['Evidence sequence', String(savedArtifact.sequence)], ['Recorded event', savedArtifact.kind],
+        ['Artifact type', savedArtifact.referenceType], ['Artifact ID', savedArtifact.artifactId],
+        ['Recorded recipient', savedArtifact.toActor], ['Model digest', savedArtifact.modelDigest],
+        ['Response SHA-256', savedArtifact.responseSha256],
+      ].map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value ?? 'Not applicable'}</dd></div>)}</dl>
+    </section>}
+    {savedKnowledge && <section aria-label="Committed knowledge provenance">
+      <h3>Historical knowledge-backed artifact save</h3>
+      <p className="notice">Exact committed receipt joined to the observed lease. This does not prove semantic reliance, current approval, or verification.</p>
+      <dl>{[
+        ['Evidence sequence', String(savedKnowledge.sequence)], ['Artifact type', savedKnowledge.artifactType],
+        ['Artifact SHA-256', savedKnowledge.artifactSha256], ['Context SHA-256', savedKnowledge.contextSha256],
+        ['Accepted lease', savedKnowledge.leaseId], ['Model digest', savedKnowledge.modelDigest],
+        ['Response SHA-256', savedKnowledge.responseSha256], ['Supplied citation count', String(savedKnowledge.citationCount)],
+      ].map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+    </section>}
+    {roundLink && linkedLeaseId && operation && ordinaryArtifactOperation(operation.id) && event.model &&
+      operationalTrace(roundLink) && roundLink.referenceId &&
+      <OrdinaryArtifactPanel key={projectId + ':' + roundLink.referenceId + ':' + linkedLeaseId}
+        scope={{ projectId, invocationId: roundLink.referenceId, leaseId: linkedLeaseId,
+          round: operationalTrace(roundLink)!.round, attempt: operationalTrace(roundLink)!.attempt,
+          operation: operation.id, role: event.actor, model: event.model,
+          referenceSha256: operation.referenceSha256, sourceSha256: event.sourceSha256 }} />}
+    {roundLink && linkedLeaseId && operation?.id === 'LineageRecheck' && operation.jobId && event.model && event.sourceSha256 &&
+      <LineageReceiptPanel key={projectId + ':' + operation.jobId + ':' + linkedLeaseId + ':' + operation.referenceSha256}
+        projectId={projectId} jobId={operation.jobId} leaseId={linkedLeaseId} role={event.actor} model={event.model}
+        referenceSha256={operation.referenceSha256} sourceSha256={event.sourceSha256} />}
+    {roundLink && linkedLeaseId && operation?.id === 'RepairRecheck' && operation.jobId && event.model && event.sourceSha256 &&
+      <OrdinaryRecheckPanel key={projectId + ':' + operation.jobId + ':' + linkedLeaseId + ':' + operation.referenceSha256}
+        projectId={projectId} jobId={operation.jobId} leaseId={linkedLeaseId} role={event.actor} model={event.model}
+        referenceSha256={operation.referenceSha256} sourceSha256={event.sourceSha256} />}
     {receiptLease && <SourceReceipt key={projectId + ':' + receiptLease} projectId={projectId} leaseId={receiptLease} />}
     <p className="notice">Transport acceptance is not contract validation, source persistence or independent verification. Raw payload and protected content are not displayed.</p></div>;
 }
@@ -422,6 +488,130 @@ function SourceReceipt({ projectId, leaseId }: { projectId: string; leaseId: str
       ['Approved plan SHA-256', receipt.planSha256], ['Before source SHA-256', receipt.beforeSourceSha256],
       ['After source SHA-256', receipt.afterSourceSha256], ['Changes SHA-256', receipt.changesSha256],
       ['Model digest', receipt.modelDigest], ['Response SHA-256', receipt.responseSha256],
+      ...(receipt.repair ? [
+        ['Repair job', receipt.repair.jobId], ['Repair mode', receipt.repair.mode], ['Repair binding SHA-256', receipt.repair.bindingSha256],
+        ['Parent run', receipt.repair.parentRunId], ['Parent source SHA-256', receipt.repair.parentSourceSha256],
+        ['Parent lineage SHA-256', receipt.repair.parentLineageSha256], ['Child lineage SHA-256', receipt.repair.childLineageSha256],
+        ['Atomic stage', receipt.repair.stage === null ? 'Not applicable' : receipt.repair.stage + ' / ' + receipt.repair.stageCount],
+        ['Recorded decision', receipt.repair.decisionId ?? 'Not applicable'], ['Recorded session', receipt.repair.sessionId ?? 'Not applicable'],
+        ['Admission SHA-256', receipt.repair.admissionSha256 ?? 'Not applicable'],
+      ] : []),
     ].map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>}
+  </section>;
+}
+
+function LineageReceiptPanel({ projectId, jobId, leaseId, role, model, referenceSha256, sourceSha256 }: {
+  projectId: string; jobId: string; leaseId: string; role: string; model: string; referenceSha256: string; sourceSha256: string;
+}) {
+  const [request, setRequest] = useState(0);
+  const [receipt, setReceipt] = useState<LineageReceipt | null>(null);
+  const [status, setStatus] = useState('Not requested');
+  useEffect(() => {
+    if (!request) return;
+    const abort = new AbortController();
+    setReceipt(null);
+    setStatus('Reading persisted independent recheck');
+    getJson<unknown>(projectPath(projectId) + '/observatory/lineage-rechecks/' + jobId + '/' + leaseId, abort.signal)
+      .then(value => {
+        if (abort.signal.aborted) return;
+        const parsed = lineageReceipt(value, { jobId, leaseId, role, model, referenceSha256, sourceSha256 });
+        setReceipt(parsed);
+        setStatus(parsed ? 'Persisted static recheck · not verified' : 'Conflicting or unavailable receipt');
+      })
+      .catch(() => { if (!abort.signal.aborted) setStatus('No matching receipt available at readback'); });
+    return () => abort.abort();
+  }, [projectId, jobId, leaseId, role, model, referenceSha256, sourceSha256, request]);
+  return <section aria-label="Independent lineage recheck receipt">
+    <h3>Historical independent recheck and handoff</h3>
+    <p className="notice">Exact persisted evidence. No inference, current authority, issue closure or execution verification is established.</p>
+    <button onClick={() => setRequest(n => n + 1)}>Read persisted recheck receipt</button>
+    <p>{status}</p>
+    {receipt && <dl>{[
+      ['Recheck job ID', receipt.jobId], ['Recheck job state at readback', receipt.jobState],
+      ['Repair job ID', receipt.repairJobId], ['Accepted lease', receipt.leaseId], ['Static verdict', receipt.verdict],
+      ['Recheck binding SHA-256', receipt.bindingSha256], ['Verdicts SHA-256', receipt.verdictsSha256],
+      ['Proposal SHA-256', receipt.proposalSha256], ['Model digest', receipt.modelDigest],
+      ['Response SHA-256', receipt.responseSha256], ['Parent run', receipt.parentRunId],
+      ['Parent source SHA-256', receipt.parentSourceSha256], ['Parent lineage SHA-256', receipt.parentLineageSha256],
+      ['Child run', receipt.childRunId], ['Child source SHA-256', receipt.childSourceSha256],
+      ['Child lineage SHA-256', receipt.childLineageSha256], ['Historical handoff receipt SHA-256', receipt.handoff?.receiptSha256],
+      ['Previous session', receipt.handoff?.previousSessionId], ['Child session', receipt.handoff?.childSessionId],
+      ['Admission ordinal', receipt.handoff?.admission],
+    ].map(([name, value]) => <div key={String(name)}><dt>{name}</dt><dd>{value ?? 'Unavailable / not applicable'}</dd></div>)}</dl>}
+  </section>;
+}
+
+function OrdinaryRecheckPanel({ projectId, jobId, leaseId, role, model, referenceSha256, sourceSha256 }: {
+  projectId: string; jobId: string; leaseId: string; role: string; model: string; referenceSha256: string; sourceSha256: string;
+}) {
+  const [request, setRequest] = useState(0);
+  const [receipt, setReceipt] = useState<OrdinaryRecheckReceipt | null>(null);
+  const [status, setStatus] = useState('Not requested');
+  useEffect(() => {
+    if (!request) return;
+    const abort = new AbortController();
+    setReceipt(null);
+    setStatus('Reading persisted recheck batch');
+    getJson<unknown>(projectPath(projectId) + '/observatory/ordinary-rechecks/' + jobId + '/' + leaseId, abort.signal)
+      .then(value => {
+        if (abort.signal.aborted) return;
+        const parsed = ordinaryRecheckReceipt(value, { jobId, leaseId, role, model, referenceSha256, sourceSha256 });
+        setReceipt(parsed);
+        setStatus(parsed ? 'Persisted static recheck · not verified' : 'Conflicting or unavailable receipt');
+      })
+      .catch(() => { if (!abort.signal.aborted) setStatus('No matching receipt available at readback'); });
+    return () => abort.abort();
+  }, [projectId, jobId, leaseId, role, model, referenceSha256, sourceSha256, request]);
+  return <section aria-label="Ordinary independent recheck receipt">
+    <h3>Historical independent recheck batch</h3>
+    <p className="notice">Exact persisted batch and original finding identities. No issue closure or execution verification.</p>
+    <button onClick={() => setRequest(n => n + 1)}>Read persisted recheck batch</button><p>{status}</p>
+    {receipt && <><dl>{[
+      ['Recheck job', receipt.jobId], ['Repair job', receipt.repairJobId], ['Accepted lease', receipt.leaseId],
+      ['Job state at readback', receipt.jobState], ['Model digest', receipt.modelDigest], ['Response SHA-256', receipt.responseSha256],
+      ['Source SHA-256', receipt.sourceSha256], ['Lineage SHA-256', receipt.lineageSha256], ['Verdicts SHA-256', receipt.verdictsSha256],
+    ].map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+      <ol>{receipt.findings.map((finding, i) => <li key={i}>{finding.reviewId} · finding {finding.findingIndex} · {finding.verdict}
+        <p>{finding.pathSha256}</p></li>)}</ol></>}
+  </section>;
+}
+
+function OrdinaryArtifactPanel({ scope }: { scope: OrdinaryArtifactScope }) {
+  const [request, setRequest] = useState(0);
+  const [receipt, setReceipt] = useState<OrdinaryArtifactReceipt | null>(null);
+  const [status, setStatus] = useState('Not requested');
+  const { projectId, invocationId, leaseId, round, attempt, operation, role, model, referenceSha256, sourceSha256 } = scope;
+  useEffect(() => {
+    if (!request) return;
+    const abort = new AbortController();
+    setReceipt(null);
+    setStatus('Reading persisted artifact evidence');
+    getJson<unknown>(projectPath(projectId) + '/observatory/artifacts/' + invocationId + '/' + leaseId, abort.signal)
+      .then(value => {
+        if (abort.signal.aborted) return;
+        const parsed = ordinaryArtifactReceipt(value, { projectId, invocationId, leaseId, round, attempt, operation,
+          role, model, referenceSha256, sourceSha256 });
+        setReceipt(parsed);
+        setStatus(parsed ? 'Persisted historical evidence · not verified' : 'Conflicting or unavailable receipt');
+      })
+      .catch(() => { if (!abort.signal.aborted) setStatus('No matching artifact receipt available at readback'); });
+    return () => abort.abort();
+  }, [projectId, invocationId, leaseId, round, attempt, operation, role, model, referenceSha256, sourceSha256, request]);
+  return <section aria-label="Ordinary artifact persistence receipt">
+    <h3>Historical ordinary artifact and handoff</h3>
+    <p className="notice">Explicit durable readback of the exact accepted round and saved artifact, independent of live lease cache.
+      A missing receipt is unknown, not rejection. No verification or execution authority is established.</p>
+    <button onClick={() => setRequest(n => n + 1)}>Read persisted artifact receipt</button><p>{status}</p>
+    {receipt && <><dl>{[
+      ['Artifact type', receipt.artifactType], ['Artifact identity', receipt.artifactId],
+      ['Artifact ordinal', receipt.artifactSequence], ['Artifact SHA-256', receipt.artifactSha256],
+      ['Receipt sequence', receipt.evidenceSequence], ['Accepted lease', receipt.leaseId],
+      ['Model digest', receipt.modelDigest], ['Accepted response SHA-256', receipt.responseSha256],
+    ].map(([name, value]) => <div key={String(name)}><dt>{name}</dt><dd>{value ?? 'Unavailable / not applicable'}</dd></div>)}</dl>
+      {receipt.status === 'PersistedManifestDecision' && <p className="notice">The manifest decision note is persisted.
+        The hash identifies the validated selection at save; the legacy full manifest was not stored.</p>}
+      <h4>Recorded handoffs</h4>
+      {receipt.handoffs.length === 0 ? <p>No matching handoff recorded or retained.</p> :
+        <ol>{receipt.handoffs.map(h => <li key={h.sequence}>#{h.sequence} · {h.kind} · {h.actor} to {h.recipient}</li>)}</ol>}</>}
   </section>;
 }
