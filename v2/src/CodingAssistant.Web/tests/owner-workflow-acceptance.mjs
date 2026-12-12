@@ -29,6 +29,28 @@ async function selectProject(id) {
   await page.getByRole('button', { name: 'Workflow', exact: true }).click();
 }
 const modes = ['Timeline', 'Flow diagram', 'Sequence diagram'];
+async function verifyRenderedEdges(rows) {
+  const bySequence = new Map(rows.map(row => [row.sequence, row]));
+  const rendered = await workflow.locator('[data-workflow-sequence]').evaluateAll(buttons => buttons.map(b => ({
+    sequence: Number(b.dataset.workflowSequence), from: b.dataset.workflowFrom, to: b.dataset.workflowTo,
+    classification: b.dataset.workflowEdge,
+  })));
+  assert.equal(new Set(rendered.map(row => row.sequence)).size, rendered.length);
+  for (const entry of rendered) {
+    const actual = bySequence.get(entry.sequence);
+    assert.ok(actual, 'Rendered event outside project evidence: ' + entry.sequence);
+    if (!entry.classification) {
+      assert.equal(entry.from, undefined);
+      assert.equal(entry.to, undefined);
+      continue;
+    }
+    assert.equal(entry.from, actual.actor);
+    assert.equal(entry.to, actual.to);
+    assert.ok(actual.referenceType && actual.referenceId);
+    assert.equal(entry.classification, actual.origin === 'HostObservation' ? 'recorded-handoff' : 'recorded-proposal');
+  }
+  return rendered.filter(row => row.classification).length;
+}
 try {
   await page.goto(base + '/observatory');
   await page.getByRole('combobox', { name: 'Project', exact: true }).locator('option[value="' + expected.project + '"]').waitFor({ state: 'attached' });
@@ -53,6 +75,14 @@ try {
     report.handoffs.push(edge.sequence);
   }
   const final = expected.handoffs.at(-1).sequence;
+  const edgesByMode = [];
+  for (const name of modes) {
+    await mode(name);
+    edgesByMode.push(await verifyRenderedEdges(expected.projectRows));
+  }
+  assert.ok(edgesByMode[0] >= expected.handoffs.length);
+  assert.ok(edgesByMode.every(count => count === edgesByMode[0]));
+  report.renderedEdges = edgesByMode[0];
   for (const name of modes) {
     await mode(name);
     assert.equal(await selected(final), 'true');
@@ -74,6 +104,7 @@ try {
     assert.equal(await selected(stopped), 'true');
     assert.equal(await field('Sequence').textContent(), String(stopped));
     assert.equal(await field('Observed stage').textContent(), 'InvocationStopped');
+    await verifyRenderedEdges(expected.retryRows);
     for (const step of expected.retry) {
       assert.match(await button(step.sequence).textContent(), new RegExp(step.stage));
       assert.equal(await button(step.sequence).getAttribute('data-workflow-edge'), null);
@@ -93,7 +124,13 @@ try {
   assert.equal(await page.getByRole('slider', { name: 'Inspector width' }).inputValue(), '4');
   report.layoutPersisted = true;
 
+  const firstStarted = performance.now();
   await selectProject(expected.largeProject);
+  await page.waitForFunction(() => document.querySelectorAll('[data-workflow-sequence]').length === 100, undefined,
+    { timeout: 20_000 });
+  report.first100Ms = performance.now() - firstStarted;
+  assert.ok(report.first100Ms <= 2000, 'AO5 first 100 events exceeds 2s');
+
   await page.waitForFunction(sequence => document.querySelector('footer')?.textContent.includes('Cursor #' + sequence + ' ·'),
     expected.largeLastSequence, { timeout: 30_000 });
   await workflow.getByText('10000 recorded events', { exact: true }).waitFor();
@@ -111,6 +148,13 @@ try {
   report.interactions = { samples: actions, p95Ms: [...actions].sort((a, b) => a - b)[18] };
   assert.ok(report.interactions.p95Ms <= 500, 'AO5 view-switch p95 exceeds 500 ms');
   assert.equal(await workflow.locator('[data-workflow-edge]').count(), 0);
+  await workflow.getByRole('combobox', { name: 'Workflow actor' }).selectOption('QaEngineer');
+  await workflow.getByText('0 recorded events', { exact: true }).waitFor();
+  assert.equal(await workflow.locator('[data-workflow-sequence]').count(), 0);
+  await workflow.getByRole('combobox', { name: 'Workflow actor' }).selectOption('Host');
+  await workflow.getByText('10000 recorded events', { exact: true }).waitFor();
+  assert.equal(await workflow.locator('[data-workflow-sequence]').count(), 100);
+  await workflow.getByRole('combobox', { name: 'Workflow actor' }).selectOption('');
   await page.getByRole('button', { name: 'Pause display' }).click();
   await workflow.getByRole('button', { name: 'Older workflow events' }).click();
   assert.equal(await workflow.locator('[data-workflow-sequence]').count(), 100);
