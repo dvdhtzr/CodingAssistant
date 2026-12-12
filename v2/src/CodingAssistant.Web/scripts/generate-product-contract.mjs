@@ -67,7 +67,8 @@ function resolver(document) {
 function rootProperties(schema, dereference, label, isArray) {
   let value = dereference(schema);
   if (isArray) {
-    if (value.type !== 'array' || !value.items) fail(label + ': expected array response');
+    if (!(value.type === 'array' || (Array.isArray(value.type) && value.type.includes('array'))) || !value.items)
+      fail(label + ': expected array response');
     value = dereference(value.items);
   }
   if (!object(value.properties)) fail(label + ': expected named object properties');
@@ -119,8 +120,7 @@ function renderFactory(document) {
         case 'boolean': type = 'boolean'; break;
         case 'null': type = 'null'; break;
         case 'array':
-          if (!Object.hasOwn(schema, 'items')) fail('Array schema has no items');
-          type = 'ReadonlyArray<' + render(schema.items) + '>';
+          type = 'ReadonlyArray<' + (Object.hasOwn(schema, 'items') ? render(schema.items) : 'unknown') + '>';
           break;
         case 'object': {
           const required = new Set(schema.required ?? []);

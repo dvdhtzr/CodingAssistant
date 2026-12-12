@@ -18,8 +18,8 @@ public sealed class V9ProductContractTests
     public async Task Generates_authenticated_core_and_opt_in_contracts_without_admission()
     {
         var cancellation = TestContext.Current.CancellationToken;
-        await using var core = new TestHost();
-        await using var optional = new TestHost
+        using var core = new TestHost();
+        using var optional = new TestHost
         {
             KnowledgeEnabled = true,
             McpFixturePort = 5197,
