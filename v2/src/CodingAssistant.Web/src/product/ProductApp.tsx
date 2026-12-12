@@ -1,0 +1,208 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { ApiError } from '../shared/api';
+import { ProductClient } from './client';
+import { useProductActivity, type ActivityState } from './activity';
+import { navigationHash, readNavigation, type Destination, type Navigation, type Project } from './model';
+import { ProjectScope, useProjectRecord } from './scope';
+import { CreateProject, DeleteProject } from './ProjectForms';
+import type { ProductSchemas } from './generated/product.generated';
+
+type Features = ProductSchemas['FeatureAvailabilityView'];
+const destinations: { id: Destination; name: string }[] = [
+  { id: 'home', name: 'Project overview' }, { id: 'conversation', name: 'Conversation' },
+  { id: 'planning', name: 'Architecture & plan' }, { id: 'engineering', name: 'Engineering' },
+  { id: 'quality', name: 'Source & quality' }, { id: 'activity', name: 'Activity' },
+];
+const roleNames = ['Product Owner', 'Solution Architect', 'Technical Lead', 'Software Engineer', 'Lead Software Engineer', 'QA Engineer'];
+
+function useNavigation() {
+  const [nav, setNav] = useState<Navigation>(() => readNavigation(location.hash));
+  useEffect(() => {
+    const read = () => setNav(readNavigation(location.hash));
+    window.addEventListener('hashchange', read);
+    return () => window.removeEventListener('hashchange', read);
+  }, []);
+  const navigate = useCallback((next: Navigation) => { location.hash = navigationHash(next); setNav(next); }, []);
+  return { nav, navigate };
+}
+
+function initialTheme(): 'dark' | 'light' {
+  try { if (localStorage.getItem('ca-v9-theme') === 'light') return 'light'; if (localStorage.getItem('ca-v9-theme') === 'dark') return 'dark'; } catch { /* preference only */ }
+  return matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+}
+
+function SignIn({ onSignIn, error }: { onSignIn: (token: string | null) => void; error: string }) {
+  const [token, setToken] = useState('');
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (/^[a-f0-9]{64}$/.test(token)) { onSignIn(token); setToken(''); }
+  }
+  return <main className="sign-in panel">
+    <p className="eyebrow">Local engineering studio</p><h1>Connect to CodingAssistant</h1>
+    <p role="alert" className="error">{error}</p>
+    <button onClick={() => onSignIn(null)}>Retry local browser session</button>
+    <form onSubmit={submit}>
+      <label htmlFor="owner-token">Configured owner token</label>
+      <input id="owner-token" type="password" autoComplete="off" spellCheck={false} value={token}
+        onChange={e => setToken(e.target.value)} pattern="[a-f0-9]{64}" required />
+      <p className="muted">For Hosts without Windows session bootstrap. Kept in memory only.</p>
+      <button className="primary" disabled={!/^[a-f0-9]{64}$/.test(token)}>Connect</button>
+    </form>
+  </main>;
+}
+
+export function ProductApp() {
+  const [auth, setAuth] = useState<{ token: string | null; generation: number }>({ token: null, generation: 0 });
+  const client = useMemo(() => new ProductClient(auth.token), [auth]);
+  const [theme, setTheme] = useState(initialTheme);
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try { localStorage.setItem('ca-v9-theme', theme); } catch { /* preference only */ }
+  }, [theme]);
+  const reconnect = (token: string | null) => setAuth(old => ({ token, generation: old.generation + 1 }));
+  return <Studio key={auth.generation} client={client} reconnect={reconnect} theme={theme}
+    toggleTheme={() => setTheme(old => old === 'dark' ? 'light' : 'dark')} />;
+}
+
+function Studio({ client, reconnect, theme, toggleTheme }: { client: ProductClient; reconnect: (token: string | null) => void;
+  theme: string; toggleTheme: () => void }) {
+  const { nav, navigate } = useNavigation();
+  const [features, setFeatures] = useState<Features | null>(null);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [state, setState] = useState<'connecting' | 'ready' | 'error'>('connecting');
+  const [error, setError] = useState('');
+  const [listError, setListError] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const mounted = useRef(true);
+  const listGeneration = useRef(0);
+  const listAbort = useRef<AbortController | null>(null);
+  const activity = useProductActivity(client, state === 'ready' ? nav.projectId : '');
+  useEffect(() => {
+    mounted.current = true;
+    const abort = new AbortController();
+    void Promise.all([client.status(abort.signal), client.features(abort.signal), client.projects(abort.signal)])
+      .then(([, available, list]) => {
+        if (abort.signal.aborted) return;
+        setFeatures(available); setProjects(list); setState('ready');
+      }).catch(failure => {
+        if (abort.signal.aborted) return;
+        setError(failure instanceof ApiError ? 'Local connection failed (' + failure.status + ').' : 'Unable to validate the local Host.');
+        setState('error');
+      });
+    return () => { mounted.current = false; abort.abort(); listAbort.current?.abort(); };
+  }, [client]);
+
+  const refreshProjects = useCallback(async () => {
+    listAbort.current?.abort();
+    const abort = new AbortController();
+    listAbort.current = abort;
+    const generation = ++listGeneration.current;
+    try {
+      const list = await client.projects(abort.signal);
+      if (!mounted.current || abort.signal.aborted || generation !== listGeneration.current) throw new Error('Superseded list');
+      setProjects(list); setListError('');
+    } catch (failure) {
+      if (mounted.current && !abort.signal.aborted && generation === listGeneration.current) setListError('Unable to refresh saved projects.');
+      throw failure;
+    }
+  }, [client]);
+
+  const open = (id: string, destination: Destination = 'home') => {
+    setCreating(false); navigate({ projectId: id, destination });
+  };
+  const deleted = (id: string) => {
+    setProjects(old => old.filter(p => p.id !== id));
+    if (nav.projectId === id) open('');
+    void refreshProjects().catch(() => undefined);
+  };
+  const created = (project: Project) => {
+    setProjects(old => [project, ...old.filter(p => p.id !== project.id)].slice(0, 100));
+    open(project.id);
+    void refreshProjects().catch(() => undefined);
+  };
+  if (state === 'connecting') return <main className="sign-in panel"><h1>CodingAssistant</h1><p role="status">Connecting to the local Host…</p></main>;
+  if (state === 'error' || !features) return <SignIn onSignIn={reconnect} error={error} />;
+  return <div className="studio">
+    <header className="topbar">
+      <a className="brand" href="#" onClick={e => { e.preventDefault(); if (!busy) open(''); }}><span className="brand-mark" aria-hidden="true">CA</span>
+        <span>CodingAssistant <small>Engineering Studio</small></span></a>
+      <span className="host-status"><span className="status-dot" /> Local Host connected · Execution disabled</span>
+      <button aria-label={'Switch to ' + (theme === 'dark' ? 'light' : 'dark') + ' theme'} onClick={toggleTheme}>{theme === 'dark' ? 'Light' : 'Dark'} theme</button>
+      <button disabled={busy} onClick={() => reconnect(null)}>Reconnect</button>
+    </header>
+    <div className="workspace">
+      <aside className="sidebar" aria-label="Projects and navigation">
+        <button className="primary new-project" disabled={busy} onClick={() => setCreating(true)}>＋ New project</button>
+        <div className="section-heading"><h2>Projects</h2><button disabled={busy} onClick={() => void refreshProjects().catch(() => undefined)}>Refresh</button></div>
+        {listError && <p role="alert" className="error">{listError}</p>}
+        {!projects.length && <p className="muted">No saved projects.</p>}
+        <nav aria-label="Saved projects" className="project-list">{projects.map(project =>
+          <button key={project.id} disabled={busy} aria-current={!creating && nav.projectId === project.id ? 'page' : undefined}
+            onClick={() => open(project.id)}>{project.title}</button>)}</nav>
+        {projects.length === 100 && <p className="muted">Showing up to 100 most recent projects.</p>}
+        <h2>Workspace</h2>
+        <nav aria-label="Project workspace" className="destinations">{destinations.map(dest =>
+          <button key={dest.id} disabled={busy || !nav.projectId || (dest.id !== 'home' && dest.id !== 'activity')}
+            aria-current={!creating && nav.destination === dest.id && nav.projectId ? 'page' : undefined}
+            onClick={() => open(nav.projectId, dest.id)}>{dest.name}{dest.id !== 'home' && dest.id !== 'activity' && <small>Planned</small>}</button>)}</nav>
+        <h2>Observe</h2>
+        {features.observatoryEnabled ? <a href="/observatory" target="_blank" rel="noopener noreferrer">Agent Observatory ↗</a> :
+          <p className="muted">Observatory not enabled</p>}
+        <p className="muted">Knowledge: {features.knowledgeEnabled ? 'Available on Host' : 'Not enabled'}</p>
+        <p className="muted">MCP: {features.mcpFixtureEnabled ? 'Fixture available' : 'Not enabled'}</p>
+      </aside>
+      <main className="main-workspace" aria-label="Project workroom">
+        {creating ? <CreateProject client={client} onCreated={created} onCancel={() => setCreating(false)}
+          onBusy={setBusy} refreshProjects={refreshProjects} /> :
+          !nav.projectId ? <section className="panel welcome"><p className="eyebrow">Your engineering workspace</p>
+            <h1>Build software with your team.</h1><p>Start with an objective or return to a saved project.</p>
+            <button className="primary" onClick={() => setCreating(true)}>Create a project</button>
+          </section> : <ProjectScope client={client} projectId={nav.projectId} epoch={activity.epoch}>
+            <ProjectWorkroom key={nav.projectId} destination={nav.destination} activity={activity} client={client}
+              onBusy={setBusy} onDeleted={deleted} refreshProjects={refreshProjects} />
+          </ProjectScope>}
+      </main>
+      <aside className="inspector" aria-label="Team and activity">
+        <h2>Engineering team</h2>
+        <p className="muted">Role status will be linked to actual engineering evidence as workspaces are integrated.</p>
+        {roleNames.map(role => <div className="role" key={role}><span className="role-mark">{role.split(' ').map(w => w[0]).join('')}</span>
+          <span>{role}<small>No role readback yet</small></span></div>)}
+        <h2>Project activity</h2><ActivityList activity={activity} compact />
+      </aside>
+    </div>
+  </div>;
+}
+
+function ProjectWorkroom({ destination, activity, client, onBusy, onDeleted, refreshProjects }:
+  { destination: Destination; activity: ActivityState; client: ProductClient; onBusy: (busy: boolean) => void;
+    onDeleted: (id: string) => void; refreshProjects: () => Promise<void> }) {
+  const query = useProjectRecord();
+  if (!query.value) return <section className="panel"><h1>Saved project</h1>
+    <p role={query.error ? 'alert' : 'status'}>{query.error ?? 'Loading project…'}</p>
+    {query.error && <button onClick={query.reload}>Retry</button>}</section>;
+  const project = query.value;
+  return <section className="panel project-workroom">
+    <p className="eyebrow">Saved project · Revision {project.revision}</p>
+    <h1>{project.title}</h1>
+    {query.error && <p role="alert" className="error">{query.error} Showing last successful readback.</p>}
+    {destination === 'activity' ? <><h2>Activity history</h2><ActivityList activity={activity} /></> :
+      <><h2>Objective</h2><p className="objective">{project.objective}</p>
+        <p className="muted">Created {new Date(project.createdUtc).toLocaleString()}</p>
+        {destination !== 'home' && <p>That workspace is not yet integrated.</p>}
+        <div className="next-step"><h2>Product discovery</h2><p>The Product Owner workroom is the next implementation package. No model has been invoked by this screen.</p></div>
+        <DeleteProject client={client} project={project} onBusy={onBusy} onDeleted={onDeleted} refreshProjects={refreshProjects} /></>}
+  </section>;
+}
+
+function ActivityList({ activity, compact = false }: { activity: ActivityState; compact?: boolean }) {
+  if (!activity.projectId) return <p className="muted">Select a project to see recorded activity.</p>;
+  const rows = activity.feed.events.slice(compact ? -6 : -100).reverse();
+  return <div className="activity-list">
+    <p className="muted" role="status">{activity.status}{activity.checkedUtc ? ' · ' + new Date(activity.checkedUtc).toLocaleTimeString() : ''}</p>
+    {!rows.length && <p className="muted">{activity.checkedUtc ? 'No recorded activity.' : 'Waiting for saved activity.'}</p>}
+    {rows.map(event => <article key={event.sequence}><span>{event.label}</span>
+      <small>{event.actor} · {event.origin === 'AgentProposal' ? 'Proposal' : event.origin} · #{event.sequence}</small></article>)}
+    {!compact && activity.feed.omitted > 0 && <p className="muted">Earlier events outside this browser window remain in durable history.</p>}
+  </div>;
+}
