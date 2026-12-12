@@ -3,6 +3,8 @@ import { ApiError, getJson, projectPath } from '../shared/api';
 import { eventRun, leaseRun, observedOperation, observedWorkBinding, workReference, operationalTrace, knowledgeSaveEvidence, roleArtifactEvidence, ordinaryArtifactOperation, ordinaryArtifactReceipt, type OrdinaryArtifactScope, type OrdinaryArtifactReceipt, lineageReceipt, type LineageReceipt, ordinaryRecheckReceipt, type OrdinaryRecheckReceipt, roleContext, providerMetadata, contextManifest, decisionReceipt, roleState, roles, sourceWriteReceipt, visibleEvents, type SourceWriteReceipt, type ActivityEvent, type Filters, type Project } from './observation';
 import { useObservations, type ObservationSnapshot } from './useObservations';
 import { RecordingPanel } from './RecordingPanel';
+import { WorkflowPanel } from './WorkflowPanel';
+import { readWorkspaceLayout, type WorkspaceLayout, type WorkflowMode } from './workflow';
 import { findInvocations, implementationPointer, invocationGroups, invocationRoundLink, operationContract } from './debugger';
 import { historyPage, historyDetail, type HistoryPage, type HistoryDetail } from './history';
 
@@ -50,9 +52,20 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [filters, setFilters] = useState(defaults);
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<ActivityEvent | null>(null);
-  const [width, setWidth] = useState(2);
-  const [collapsed, setCollapsed] = useState(false);
-  const [view, setView] = useState<'live' | 'debugger' | 'history' | 'recording'>('live');
+  const [layout, setLayout] = useState<WorkspaceLayout>(() => {
+    try { return readWorkspaceLayout(window.localStorage.getItem('ca.observatory.layout.v1')); }
+    catch { return readWorkspaceLayout(null); }
+  });
+  const { width, collapsed, pane } = layout;
+  const setWidth = (value: number) => setLayout(previous => ({ ...previous, width: value }));
+  const setCollapsed = (value: boolean) => setLayout(previous => ({ ...previous, collapsed: value,
+    pane: value && previous.pane === 'inspector' ? 'normal' : previous.pane }));
+  const [workflowMode, setWorkflowMode] = useState<WorkflowMode>('timeline');
+  useEffect(() => {
+    try { window.localStorage.setItem('ca.observatory.layout.v1', JSON.stringify(layout)); }
+    catch { /* Layout is optional; never store project, selection or credentials. */ }
+  }, [layout]);
+  const [view, setView] = useState<'live' | 'debugger' | 'history' | 'recording' | 'workflow'>('live');
   const [historical, setHistorical] = useState<{ event: ActivityEvent; events: ActivityEvent[] } | null>(null);
   const recordingEvent = historical?.event ?? selected;
   const recordingInvocation = recordingEvent?.referenceType === 'ObservatoryInvocation' ? recordingEvent.referenceId ?? undefined : undefined;
@@ -80,13 +93,17 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const scopedLeases = filters.run ? display.leases.filter(l => leaseRun(l) === filters.run) : display.leases;
   return <>
     <div className="statusline">
-      <nav aria-label="Observatory views"><button aria-current={view === 'live' ? 'page' : undefined} onClick={() => setView('live')}>Live</button><button aria-current={view === 'debugger' ? 'page' : undefined} onClick={() => setView('debugger')}>Debugger</button><button aria-current={view === 'history' ? 'page' : undefined} onClick={() => { setHistorical(null); setView('history'); }}>History</button><button aria-current={view === 'recording' ? 'page' : undefined} onClick={() => setView('recording')}>Recording</button><button disabled>Workflow · AO5</button></nav>
+      <nav aria-label="Observatory views"><button aria-current={view === 'live' ? 'page' : undefined} onClick={() => setView('live')}>Live</button><button aria-current={view === 'debugger' ? 'page' : undefined} onClick={() => setView('debugger')}>Debugger</button><button aria-current={view === 'history' ? 'page' : undefined} onClick={() => { setHistorical(null); setView('history'); }}>History</button><button aria-current={view === 'recording' ? 'page' : undefined} onClick={() => setView('recording')}>Recording</button><button aria-current={view === 'workflow' ? 'page' : undefined} onClick={() => setView('workflow')}>Workflow</button></nav>
       <span role="status" className={live.status === 'Live' ? 'live' : 'warning'}>{projectId ? live.status : 'No project selected'}</span>
       <span>Last readback: {clock(live.checkedUtc)}</span>
       <button disabled={!projectId} onClick={() => { setFrozen(frozen ? null : live); setPage(0); }}>
         {frozen ? 'Return live' : 'Pause display'}
       </button>
       <span>{frozen ? 'Presentation frozen; engine unaffected' : 'Presentation live'}</span>
+      <button onClick={() => setLayout(previous => ({ ...previous, pane: previous.pane === 'workspace' ? 'normal' : 'workspace' }))}>
+        {pane === 'workspace' ? 'Restore workspace layout' : 'Maximize workspace'}
+      </button>
+      {pane === 'inspector' && <button onClick={() => setLayout(previous => ({ ...previous, pane: 'normal' }))}>Restore split layout</button>}
     </div>
     {view === 'live' && <>
     <section className="agent-strip" aria-label="Six-agent status">
@@ -131,8 +148,10 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           </div>)}
         <small>Actual provider readback. Partial text withheld; counters are not tokens. No replay animation.</small>
       </section>}
-    <div className={'panes width-' + width + (collapsed ? ' collapsed' : '')}>
-      {view === 'recording' ? <RecordingPanel projectId={projectId} initialInvocationId={recordingInvocation} /> : view === 'history' ? <HistoryPanel projectId={projectId} onSelect={setHistorical} /> : view === 'debugger' ? <DebuggerPanel snapshot={display} selected={selected} onSelect={event => { setSelected(event); setCollapsed(false); }} /> :
+    <div className={'panes width-' + width + (collapsed ? ' collapsed' : '') + ' pane-' + pane}>
+      {view === 'recording' ? <RecordingPanel projectId={projectId} initialInvocationId={recordingInvocation} /> : view === 'history' ? <HistoryPanel projectId={projectId} onSelect={setHistorical} /> : view === 'debugger' ? <DebuggerPanel snapshot={display} selected={selected} onSelect={event => { setSelected(event); setCollapsed(false); }} /> : view === 'workflow' ?
+        <WorkflowPanel projectId={projectId} snapshot={display} selected={selected} onSelect={event => { setSelected(event); setCollapsed(false); }}
+          mode={workflowMode} onMode={setWorkflowMode} onFreeze={() => setFrozen(previous => previous ?? live)} /> :
       <section className="feed" aria-label="Durable activity feed">
         <div className="panel-header"><h2>Activity</h2><span>{matches.length} matching / {display.feed.events.length} retained in view</span></div>
         <div className="pagebar">
@@ -151,7 +170,9 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         </div>
       </section>}
       <section className="inspector" aria-label="Event inspector">
-        <div className="panel-header"><h2>Inspector</h2><button onClick={() => setCollapsed(v => !v)}>{collapsed ? 'Expand' : 'Collapse'}</button></div>
+        <div className="panel-header"><h2>Inspector</h2><button onClick={() => setCollapsed(!collapsed)}>{collapsed ? 'Expand' : 'Collapse'}</button>
+          {!collapsed && <button onClick={() => setLayout(previous => ({ ...previous, pane: previous.pane === 'inspector' ? 'normal' : 'inspector' }))}>
+            {pane === 'inspector' ? 'Restore inspector' : 'Maximize inspector'}</button>}</div>
         {!collapsed && <>
           <label className="resize">Inspector width <input aria-label="Inspector width" type="range" min="1" max="4" value={width} onChange={e => setWidth(Number(e.target.value))}/></label>
           <div className="scroll">{view === 'history' ? historical ?
@@ -260,7 +281,7 @@ function DebuggerPanel({ snapshot, selected, onSelect }: {
   const currentPage = Math.min(page, maxPage);
   const shown = matches.slice(currentPage * limit, (currentPage + 1) * limit);
   const [focusId, setFocusId] = useState<string | null>(null);
-  const chosenId = focusId ?? (selected && operationalTrace(selected) ? selected.referenceId : null);
+  const chosenId = (selected && operationalTrace(selected) ? selected.referenceId : null) ?? focusId;
   const focus = shown.find(group => group.id === chosenId) ?? shown[0];
   const stepButton = (event: ActivityEvent) => {
     const trace = operationalTrace(event)!;

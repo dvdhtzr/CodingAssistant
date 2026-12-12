@@ -78,6 +78,8 @@ public sealed class TestHost : WebApplicationFactory<Program>
 
     public bool QualificationNormalLogging { get; init; }
 
+    public string? QualificationWebRoot { get; init; }
+
     public Func<ScriptedChat, ILoggerFactory, IChatClientFactory>? QualificationChatFactory { get; init; }
 
     internal Action<IServiceCollection>? QualificationServices { get; init; }
@@ -86,6 +88,11 @@ public sealed class TestHost : WebApplicationFactory<Program>
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        if (QualificationWebRoot is not null)
+        {
+            builder.UseContentRoot(QualificationWebRoot);
+        }
+
         builder.UseSetting("CodingAssistant:OwnerToken", OwnerToken);
         builder.UseSetting("CodingAssistant:Models:Interview", "qwen2.5-coder:14b");
         builder.UseSetting("CodingAssistant:Models:Reviewer", "qwen3-coder:30b");

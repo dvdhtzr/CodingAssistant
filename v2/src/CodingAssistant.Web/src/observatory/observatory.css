@@ -24,3 +24,25 @@ nav{display:flex;gap:4px}nav [aria-current]{border-color:#8bc7ff}.live{color:#89
 .protected-inspector{padding:8px;border-top:1px solid #344358;display:flex;flex-direction:column;gap:6px}.protected-inspector .debug-invocation{border:1px solid #344358;border-radius:4px}.protected-detail{border:1px solid #415066;min-width:0}.protected-detail pre{margin:0;padding:10px;max-height:50vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}
 .live-rounds{border:1px solid #344358;background:#17212d;border-radius:5px;padding:8px;display:flex;flex-direction:column;gap:5px;max-height:160px;overflow:auto;flex-shrink:0}
 .live-round{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;font-variant-numeric:tabular-nums}.live-round strong{overflow-wrap:anywhere}
+/* AO5: bounded, evidence-only workflow visualizations. No inline styles or motion. */
+.panes.pane-workspace,.panes.pane-inspector{grid-template-columns:minmax(0,1fr)}
+.panes.pane-workspace>.inspector{display:none}
+.panes.pane-inspector>:not(.inspector){display:none}
+.workflow-controls{flex-wrap:wrap}
+.workflow-content{padding:8px}
+.workflow-event,.workflow-recipient{display:flex;flex-direction:column;gap:3px;text-align:left;width:100%;min-width:0;overflow-wrap:anywhere}
+.workflow-event small,.workflow-recipient small{display:block;color:#b9c7d8}
+.workflow-timeline{list-style:none;margin:0;padding:0 0 0 12px;border-left:2px solid #415066}
+.workflow-timeline li{padding:4px 0 8px;display:flex;flex-direction:column;gap:4px}
+.workflow-flow{display:flex;flex-direction:column;gap:8px}
+.workflow-flow-row{display:grid;grid-template-columns:minmax(100px,1fr) minmax(140px,3fr) auto minmax(100px,1fr);align-items:center;gap:8px;padding:6px;border:1px solid #415066;border-radius:5px}
+.workflow-node{padding:6px;border:1px solid #415066;border-radius:4px;text-align:center;overflow-wrap:anywhere}
+.workflow-arrow{font-size:20px;color:#8bc7ff}
+.workflow-proposal{outline:1px dashed #9facc0;outline-offset:-2px}
+.workflow-sequence{border-collapse:collapse;width:100%;min-width:1050px;table-layout:fixed}
+.workflow-sequence caption{text-align:left;padding:6px;color:#b9c7d8}
+.workflow-sequence th,.workflow-sequence td{border:1px solid #415066;padding:5px;vertical-align:top;text-align:left;overflow-wrap:anywhere}
+.workflow-sequence th{position:sticky;top:0;background:#202d3c}
+.workflow-sequence td:empty{background:#141c26}
+.workflow-recipient{border-style:dashed}
+@media(max-width:900px){.workflow-flow-row{grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:4px}.workflow-content{max-height:55vh}}
