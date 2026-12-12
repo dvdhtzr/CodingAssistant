@@ -27,7 +27,7 @@ export function nextActionLabel(state:JourneyState){
   return state.topic?title+' — '+(state.topic==='technology-stack'?'technology stack':state.topic==='architecture-style'?'architecture style':state.topic):title;
 }
 export function journeyAnchor(state:JourneyState):string|null{
-  if(state.action==='refresh'||state.destination==='home')return null;
+  if(state.action==='refresh'||state.destination==='home'||state.destination==='journey')return null;
   if(state.destination==='conversation')return state.stage==='requirements'&&state.action==='approve-specification'?'journey-specification':'journey-conversation';
   if(state.destination==='planning')return state.topic?'review-'+state.topic:state.stage==='plan'?'review-plan':'review-specification';
   if(state.destination==='engineering')return state.action==='inspect-collaboration'?'journey-authorization':'journey-engineering';

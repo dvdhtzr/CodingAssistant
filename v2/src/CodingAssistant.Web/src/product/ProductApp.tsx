@@ -199,7 +199,7 @@ function ProjectWorkroom({ destination: route, activity, client, onBusy, onDelet
   const recovery=useOwnerAction(onBusy,query.reload);
   const journey=useJourney(activity);
   const [landing,setLanding]=useState<Destination|null>(null);
-  const [focusRequest,setFocusRequest]=useState<{destination:Destination;id:string}|null>(null);
+  const [focusRequest,setFocusRequest]=useState<{destination:Destination;id:string;from:Destination}|null>(null);
   const destination=route==='journey'?(landing??'home'):route;
   useEffect(()=>{
     if(route!=='journey'){setLanding(null);return;}
@@ -217,16 +217,17 @@ function ProjectWorkroom({ destination: route, activity, client, onBusy, onDelet
   function continueTo(state:JourneyState){
     const id=journeyAnchor(state);
     if(!id||!available(state.destination,features))return;
-    setFocusRequest({destination:state.destination,id});
+    setFocusRequest({destination:state.destination,id,from:route});
     if(state.destination!==destination)navigateFrom(state.destination);
   }
   useEffect(()=>{
-    if(!focusRequest||focusRequest.destination!==destination)return;
+    if(!focusRequest)return;
+    if(focusRequest.destination!==destination){if(route!==focusRequest.from)setFocusRequest(null);return;}
     const target=document.getElementById(focusRequest.id);
     if(!target)return;
     target.focus({preventScroll:true});target.scrollIntoView({block:'start'});
     setFocusRequest(null);
-  },[destination,focusRequest,journey.evidence.kind]);
+  },[destination,route,focusRequest,journey.evidence.kind]);
   const knowledgeEnabled=features.knowledgeEnabled;
   const [role,setRole]=useState<RoleOperation>('requirements/draft');
   const openKnowledge=(next:RoleOperation)=>{if(knowledgeEnabled){setRole(next);navigate('knowledge');}};

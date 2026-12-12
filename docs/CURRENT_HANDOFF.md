@@ -1,5 +1,9 @@
 # CodingAssistant — current project handoff
 
+## Guided journey — work package 3 source checkpoint (2026-12-12)
+
+Shared scoped readbacks, persisted exact-approval continuation, persistent journey guidance and one-time saved-project landing are implemented through `d572da659d9c5234711b01b12f481605338bacb5` plus this browser-fixture and documentation checkpoint. See [AET11_GUIDED_JOURNEY_WP3_CHECKPOINT.md](../v2/docs/AET11_GUIDED_JOURNEY_WP3_CHECKPOINT.md). Full compile and acceptance pending. Next WP4: recommendation-first interaction simplification within existing exact approval contracts; then one consolidated WP5 gate including preserved Calculation Journal replay. No owner-local validation requested at this checkpoint; no merge or execution.
+
 ## Guided journey — work package 2 source checkpoint (2026-12-12)
 
 Scoped projection, exact ordinary recovery and review/delivery binding checks, project-wide browser-session mutation fence and embedded capability outcome readers implemented through `38a0d02644b6581266e0c8dd780bb9dd0e8a849f` plus this hardening checkpoint. See [AET11_GUIDED_JOURNEY_STATE_CHECKPOINT.md](../v2/docs/AET11_GUIDED_JOURNEY_STATE_CHECKPOINT.md) for exact provenance, browser-session limitation and 2/2 isolated mutation ledger tests at verified blob identities. Full frontend compile, journey tests and owner-local real Host/browser evidence pending; no acceptance claim. Package 3 may integrate the projection into persistent contextual guidance and useful landing, followed by package 4 and one consolidated package-5 gate. Preserve all existing authority and safeguards; no merge or execution.
