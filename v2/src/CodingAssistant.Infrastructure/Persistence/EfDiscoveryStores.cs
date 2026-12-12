@@ -1,3 +1,4 @@
+using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Discovery;
 using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Application.Skills;
@@ -33,8 +34,13 @@ internal sealed class EfInterviewStore(IDbContextFactory<AppDbContext> contexts,
     private async Task<T> UpdateCoreAsync<T>(ProjectId projectId, RoleKnowledgeEvidence? evidence,
         Func<Interview, (T Result, IReadOnlyList<ActivityEvent> Activity)> change, CancellationToken cancellation)
     {
+        using var timing = Ao4PerformanceDiagnostics.Start("store.interview");
+        using var contextTiming = Ao4PerformanceDiagnostics.Start("store.interview.context-acquire");
         await using var context = await contexts.CreateDbContextAsync(cancellation);
+        contextTiming?.Stop();
+        using var transactionTiming = Ao4PerformanceDiagnostics.Start("store.interview.transaction-begin");
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+        transactionTiming?.Stop();
         if (evidence is not null)
         {
             if (evidence.Context.ProjectId != projectId || evidence.Context.Scope.Role != AgentRole.ProductOwner)

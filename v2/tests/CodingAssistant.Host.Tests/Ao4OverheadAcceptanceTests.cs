@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Activity;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Primitives;
@@ -111,6 +112,7 @@ public sealed class Ao4OverheadAcceptanceTests
             observationCounts = counts,
             artifactCounts,
             diagnosticProfiling = profile,
+            profileSchemaVersion = profile ? 2 : 0,
             profiles,
         }, new JsonSerializerOptions { WriteIndented = true }), token);
         Assert.True(passed, "AO4 paired median overhead exceeds the approved budget.");
@@ -133,11 +135,15 @@ public sealed class Ao4OverheadAcceptanceTests
             QualificationServices = profile ? services => InstallProfilers(services, timings) : null,
         };
         _ = host.Services;
+        using var receiptProfile = profile
+            ? new Ao4ReceiptProfile((kind, rows, milliseconds) => timings.Enqueue(new(kind, rows, milliseconds)))
+            : null;
         var start = Stopwatch.GetTimestamp();
         await new EngineeringEndpointTests(host).CheckApprovedPlanWorkflowAsync(waitForDurableJob: true);
         var reviewStart = Stopwatch.GetTimestamp();
         await new VerificationScopeTests(host).Qa_and_Lead_share_the_ledger_but_cannot_read_or_cancel_each_others_reviews();
         var end = Stopwatch.GetTimestamp();
+        receiptProfile?.Dispose();
         var elapsed = Stopwatch.GetElapsedTime(start, end).TotalMilliseconds;
         token.ThrowIfCancellationRequested();
         await using var db = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(token);
@@ -188,6 +194,8 @@ public sealed class Ao4OverheadAcceptanceTests
     {
         public async Task AppendAsync(ActivityEvent activity, CancellationToken cancellation)
         {
+            using var scope = Ao4PerformanceDiagnostics.Start(activity.Kind == "ObservatoryInvocationObserved"
+                ? "writer.observation-single" : "writer.ordinary-activity");
             var start = Stopwatch.GetTimestamp();
             try
             {
@@ -204,6 +212,7 @@ public sealed class Ao4OverheadAcceptanceTests
         {
             var pairs = inner as IObservatoryObservationPairWriter ??
                 throw new InvalidOperationException("Real atomic observation pair writer required.");
+            using var scope = Ao4PerformanceDiagnostics.Start("writer.observation-pair");
             var start = Stopwatch.GetTimestamp();
             try
             {
@@ -219,6 +228,7 @@ public sealed class Ao4OverheadAcceptanceTests
         {
             var batch = inner as IObservatoryObservationBatchWriter ??
                 throw new InvalidOperationException("Real atomic observation batch writer required.");
+            using var scope = Ao4PerformanceDiagnostics.Start("writer.observation-batch");
             var start = Stopwatch.GetTimestamp();
             try
             {

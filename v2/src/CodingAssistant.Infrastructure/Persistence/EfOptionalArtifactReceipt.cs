@@ -1,4 +1,5 @@
 using System.Text.Json;
+using CodingAssistant.Application.Agents;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Primitives;
@@ -15,6 +16,7 @@ internal static class EfOptionalArtifactReceipt
     internal static async Task TryAppendAsync(AppDbContext context, ProjectId project, ActivityEvent row,
         CancellationToken cancellation)
     {
+        using var timing = Ao4PerformanceDiagnostics.Start("artifact.receipt.persist");
         if (row.ProjectId != project || row.Kind != Kind)
         {
             return;
@@ -30,6 +32,7 @@ internal static class EfOptionalArtifactReceipt
         // If creation fails, no optional write has occurred; the authoritative commit remains the caller's decision.
         try
         {
+            using var savepointTiming = Ao4PerformanceDiagnostics.Start("artifact.receipt.savepoint-create");
             await transaction.CreateSavepointAsync(savepoint, cancellation);
         }
         catch (Exception)
@@ -41,9 +44,12 @@ internal static class EfOptionalArtifactReceipt
         {
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
             budget.CancelAfter(TimeSpan.FromSeconds(1));
+            using var matchTiming = Ao4PerformanceDiagnostics.Start("artifact.receipt.match");
             var lease = await MatchLeaseAsync(context, row, budget.Token);
+            matchTiming?.Stop();
             if (lease is not null)
             {
+                using var saveTiming = Ao4PerformanceDiagnostics.Start("artifact.receipt.save");
                 context.ActivityEvents.Add(row);
                 await context.SaveChangesAsync(budget.Token);
             }
@@ -52,10 +58,12 @@ internal static class EfOptionalArtifactReceipt
         {
             // Never retry an ambiguous insert. If rollback itself fails, the enclosing
             // authoritative transaction cannot be certified and must fail closed.
+            using var rollbackTiming = Ao4PerformanceDiagnostics.Start("artifact.receipt.savepoint-rollback");
             await transaction.RollbackToSavepointAsync(savepoint, CancellationToken.None);
             context.Entry(row).State = EntityState.Detached;
         }
 
+        using var releaseTiming = Ao4PerformanceDiagnostics.Start("artifact.receipt.savepoint-release");
         await transaction.ReleaseSavepointAsync(savepoint, CancellationToken.None);
     }
 
@@ -99,9 +107,11 @@ internal static class EfOptionalArtifactReceipt
             return null;
         }
 
+        using var queryTiming = Ao4PerformanceDiagnostics.Start("artifact.receipt.lease-query");
         var lease = await context.InferenceLeases.AsNoTracking().SingleOrDefaultAsync(l =>
             l.ProjectId == row.ProjectId && l.Id == row.ReferenceId && l.Model == row.Model &&
             l.SourceSha256 == row.SourceSha256 && l.State == InferenceLeaseState.ResponseAccepted, cancellation);
+        queryTiming?.Stop();
         if (lease is null || ActivityActors.From(lease.Role) != row.Actor ||
             Sha256Hex.Of(lease.ReferenceId).Value != payload.GetProperty("referenceSha256").GetString() ||
             lease.ModelDigest != payload.GetProperty("modelDigest").GetString() ||

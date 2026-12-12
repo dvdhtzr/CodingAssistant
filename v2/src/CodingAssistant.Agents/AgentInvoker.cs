@@ -24,6 +24,7 @@ public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients,
 {
     public async Task<string> InvokeAsync(AgentCall call, CancellationToken cancellation)
     {
+        using var timing = Ao4PerformanceDiagnostics.Start("invocation.ordinary");
         var result = await InvokeObservedAsync(call, call.ExpectedModelDigest, cancellation, call.RequireCurrentAsync);
         if (roleCoverage is not null && call.ObserveAcceptedTransport is { } observe &&
             Sha256Hex.IsValid(result.ModelDigest) && Sha256Hex.IsValid(result.ResponseSha256))
@@ -38,6 +39,7 @@ public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients,
             }
         }
 
+        using var candidateTiming = Ao4PerformanceDiagnostics.Start("invocation.ordinary-lease-callback");
         if (roleCoverage is not null && call.ObserveOrdinaryLease is { } ordinary)
         {
             try
@@ -110,6 +112,7 @@ public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients,
     private async Task<InvocationResult> InvokeCoreAsync(AgentCall call, string? expectedModelDigest, CancellationToken cancellation,
         Func<CancellationToken, Task>? requireCurrent = null, AgentTraceContext? directTrace = null)
     {
+        using var timing = Ao4PerformanceDiagnostics.Start("invocation.core");
         // The causal wire contract is qualified separately. No generic agent
         // entry point may dispatch it before the owner admission adapter exists.
         if (call.Purpose == AgentPurpose.CausalEvidenceSelection)

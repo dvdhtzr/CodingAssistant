@@ -72,6 +72,7 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
         RoleKnowledgeInvocation? knowledge = null, Action<ObservedAcceptedTransport>? observeAcceptedCandidate = null,
         OrdinaryArtifactObservation? artifactObservation = null)
     {
+        using var timing = Ao4PerformanceDiagnostics.Start("invocation.pipeline");
         if (knowledge is not null)
         {
             call = knowledge.Compose(call);
@@ -139,6 +140,7 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
                     trace = trace with { Round = trace.Round + 1, Attempt = attempt };
                 }
 
+                using var roundTiming = Ao4PerformanceDiagnostics.Start("invocation.round");
                 ObservedAcceptedTransport? observed = null;
                 ObservedOrdinaryLease? ordinary = null;
                 var roundCall = call with

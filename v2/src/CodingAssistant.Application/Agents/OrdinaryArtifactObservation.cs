@@ -19,6 +19,7 @@ public sealed class OrdinaryArtifactObservation
 
     public void Accept(AgentCall call, AgentTraceContext trace, ObservedOrdinaryLease lease)
     {
+        using var timing = Ao4PerformanceDiagnostics.Start("artifact.candidate.accept");
         try
         {
             _candidate = trace.Operation is { } operation && trace.Path == AgentObservationPath.Pipeline &&
@@ -35,6 +36,7 @@ public sealed class OrdinaryArtifactObservation
     public ActivityEvent? Receipt(string artifactType, string artifactId, long? artifactSequence,
         Func<string> artifactHash, DateTimeOffset now)
     {
+        using var timing = Ao4PerformanceDiagnostics.Start("artifact.receipt.construct");
         var candidate = _candidate;
         _candidate = null; // Never reuse a candidate after a save or a rejected save.
         if (candidate is null)
@@ -44,12 +46,15 @@ public sealed class OrdinaryArtifactObservation
 
         try
         {
+            using var hashTiming = Ao4PerformanceDiagnostics.Start("artifact.receipt.hash");
             var hash = artifactHash();
+            hashTiming?.Stop();
             if (!Sha256Hex.IsValid(hash))
             {
                 return null;
             }
 
+            using var serializeTiming = Ao4PerformanceDiagnostics.Start("artifact.receipt.serialize");
             return ActivityEvent.Create(candidate.Project, "ObservatoryArtifactSaved", now, new ActivityDetails(
                 ActivityActors.From(candidate.Role), ReferenceType: "ObservatoryArtifact", ReferenceId: candidate.Lease.LeaseId,
                 ReferenceSequence: artifactSequence, SourceSha256: candidate.SourceSha256, Model: candidate.Model,

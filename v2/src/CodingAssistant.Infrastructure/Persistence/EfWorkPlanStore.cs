@@ -1,4 +1,5 @@
 using System.Text.Json;
+using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Delegation;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Planning;
@@ -48,13 +49,18 @@ internal sealed class EfWorkPlanStore(IDbContextFactory<AppDbContext> contexts, 
     public async Task AppendObservedAsync(ProjectId project, string planSha256, WorkPlanGraph graph, ActivityEvent? observation,
         CancellationToken cancellation)
     {
+        using var timing = Ao4PerformanceDiagnostics.Start("store.work-plan");
         if (await ApprovedPlanAsync(project, cancellation) is not { } plan || plan.PlanSha256 != planSha256)
         {
             throw new DomainException(ErrorCode.StaleImplementationPlan);
         }
 
+        using var contextTiming = Ao4PerformanceDiagnostics.Start("store.work-plan.context-acquire");
         await using var context = await contexts.CreateDbContextAsync(cancellation);
+        contextTiming?.Stop();
+        using var transactionTiming = Ao4PerformanceDiagnostics.Start("store.work-plan.transaction-begin");
         await using var transaction = observation is null ? null : await context.Database.BeginTransactionAsync(cancellation);
+        transactionTiming?.Stop();
         var packages = JsonSerializer.Serialize(graph.Packages);
         context.WorkPlanRevisions.Add(new WorkPlanRevisionRow(project, planSha256, graph.Revision, packages, clock.GetUtcNow()));
         try

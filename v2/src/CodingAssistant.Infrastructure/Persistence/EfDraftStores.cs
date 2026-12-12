@@ -1,3 +1,4 @@
+using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Drafts;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
@@ -60,8 +61,13 @@ internal sealed class EfDraftStore(IDbContextFactory<AppDbContext> contexts) : I
     private async Task<T> UpdateCoreAsync<T>(ProjectId projectId, string draftId, Func<ProjectDraftState, T> change,
         Func<ProjectDraftState, ActivityEvent?>? observation, CancellationToken cancellation)
     {
+        using var timing = Ao4PerformanceDiagnostics.Start("store.draft");
+        using var contextTiming = Ao4PerformanceDiagnostics.Start("store.draft.context-acquire");
         await using var context = await contexts.CreateDbContextAsync(cancellation);
+        contextTiming?.Stop();
+        using var transactionTiming = Ao4PerformanceDiagnostics.Start("store.draft.transaction-begin");
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+        transactionTiming?.Stop();
         var state = await LoadAsync(context, projectId, draftId, cancellation);
         var result = change(state);
         await SaveAsync(context, state, ErrorCode.InvalidState, cancellation);
@@ -143,14 +149,19 @@ internal sealed class EfHtmlArtifactStore(IDbContextFactory<AppDbContext> contex
 
     public async Task AddObservedAsync(HtmlArtifact artifact, ActivityEvent? observation, CancellationToken cancellation)
     {
+        using var timing = Ao4PerformanceDiagnostics.Start("store.html");
         if (observation is null)
         {
             await AddAsync(artifact, cancellation);
             return;
         }
 
+        using var contextTiming = Ao4PerformanceDiagnostics.Start("store.html.context-acquire");
         await using var context = await contexts.CreateDbContextAsync(cancellation);
+        contextTiming?.Stop();
+        using var transactionTiming = Ao4PerformanceDiagnostics.Start("store.html.transaction-begin");
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+        transactionTiming?.Stop();
         context.HtmlArtifacts.Add(artifact);
         await context.SaveChangesAsync(cancellation);
         await EfOptionalArtifactReceipt.TryAppendAsync(context, artifact.ProjectId, observation, cancellation);
