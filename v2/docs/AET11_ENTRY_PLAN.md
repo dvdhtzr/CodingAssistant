@@ -1,5 +1,9 @@
 # AET-11 — live qualification entry (authorized, not a pass)
 
+## AET-11 owner usability feedback — 2026-12-12
+
+Owner reports excessive clicking/choosing, apparent stops, and unclear next action in the actual V9 studio. Preserve current local session/evidence. Bounded guided-journey UX correction is the active prerequisite to continuing consolidated live qualification; see `v2/docs/AET11_GUIDED_JOURNEY_PLAN.md`. Exact UI source audit identified generic project landing and fragmented stage/approval/navigation controls; the exact live stopping state is not yet known. V9 historical acceptance remains valid at its accepted revision; no new milestone, authority expansion, execution promotion, or live acceptance claim. No application implementation/test at this planning checkpoint. Retain every original acceptance criterion and AO6 -> V10 sequence.
+
 ## AET-11.1 inventory readback — 2026-12-12
 
 V9 main automatic run [49020039016](https://github.com/dvdhtzr/CodingAssistant/actions/runs/49020039016) completed successfully: Ubuntu, Windows, verified Linux publish. Main closeout baseline e57b90ef0e585060c792ebfa0ec5593dd0ec9f6c. Owner reported `AET11_INVENTORY_PASS_PENDING_REVIEW`, exact remote main and feature branch at baseline, local checkout still at validated V9 head 14d6d0e2aa4f92631c237a4000f842caad8fa2ae. Readback is owner-reported inventory, not inference evidence. Ollama 0.40.21, .NET SDK 10.0.401, capacity 1; no actual inference or generated-source execution. Bind the new run to observed environment rather than reusing stale version pins from older cohorts.
