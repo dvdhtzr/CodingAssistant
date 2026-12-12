@@ -5,6 +5,7 @@ using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Host.Activity;
+using CodingAssistant.Host.Errors;
 
 namespace CodingAssistant.Host.Endpoints;
 
@@ -45,7 +46,9 @@ public static class ActivityEndpoints
             var events = await reader.ReadAfterAsync(id, start, take, ParseCategory(category), cancellation);
             var views = events.Select(ActivityEventView.From).ToList();
             return Results.Ok(new ActivityPage(views, views.Count > 0 ? views[^1].Sequence : start));
-        });
+        }).WithName("V9ProjectActivity").Produces<ActivityPage>()
+            .Produces<ErrorResults.ErrorView>(StatusCodes.Status400BadRequest).Produces(StatusCodes.Status401Unauthorized)
+            .Produces<ErrorResults.ErrorView>(StatusCodes.Status404NotFound);
 
         api.MapGet(HttpActivityMiddleware.ReadPath["/api".Length..], (long? after, int? limit, HttpActivityLedger ledger) =>
             Results.Ok(ledger.Read(after ?? 0, limit ?? 20)));
