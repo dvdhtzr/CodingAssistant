@@ -16,12 +16,15 @@ export function capabilityOutcomeReader(client:ProductClient,project:string,kind
   if(kind==='mcp'){
     if(!['grants/approve','grants/revoke','invocations/run'].includes(operation))throw Error('Unsupported MCP outcome read');
     const grantId=id(record(body).grantId);
+    const invocationId=operation==='invocations/run'?id(record(body).invocationId):null;
     return async signal=>{
       const grants=await transport.read<unknown[]>(root+'/mcp-fixture/grants',signal);
       // Absence is a possible outcome of a refused approval; never replay it.
       const matches=grants.map(record).filter(g=>g.grantId===grantId);
       if(matches.length>1)throw Error('Ambiguous grant readback');
-      return matches[0]??null;
+      const grant=matches[0];
+      if(invocationId&&grant?.invocationId!=null&&grant.invocationId!==invocationId)throw Error('Saved invocation differs from the confirmed operation');
+      return grant??null;
     };
   }
   switch(operation){

@@ -52,7 +52,8 @@ test('ordinary stage guidance stays bound to saved approvals',()=>{
   check(entry,'request-architecture');
   check({...entry,decisions,planning:{...planning,plan:null}},'generate-plan');
   check({...entry,decisions,planning:{...planning,plan:{...plan,status:'Proposed'}}},'approve-plan');
-  check({...entry,decisions,planning},'start-source');
+  check({...entry,decisions,planning,delivery:{...emptyDelivery,planSha256:h,specificationSha256:h,architectureSha256:h}},'start-source');
+  assert.equal(deriveJourney(p,{...entry,decisions,planning}).status,'uncertain');
 });
 test('active and interrupted runs never recommend a blind new source run',()=>{
   assert.equal(deriveJourney(p,{...ready,recovery:{...ready.recovery,issues:null},run:{...run,run:{...run.run,state:'Running'}}}).status,'running');
@@ -64,9 +65,11 @@ test('repair jobs take precedence over fresh review recommendations; a completed
   const cycle={id:'1'.repeat(32),runId:rid,parentRunId:'2'.repeat(32),proposalId:'3'.repeat(32),model:'fixture:7b',
     paths:['index.html'],parentSourceSha256:l,sourceSha256:h,bindingSha256:h,jobState:'Succeeded',runStatus:'Generated',phase:'RepairGenerated',
     errorCode:null,current:true,createdUtc:t,stagedProtocol:null,grantId:null};
-  const e={...ready,recovery:{...ready.recovery,cycles:[cycle],recheck:{cycleId:cycle.id,value:null}}};
+  const root={proposalId:cycle.proposalId,value:{outcomes:[],cycleInFlight:true,alternateStrategyUsed:false,action:'Continue',reason:'None',stopped:null,latestRunId:rid,latestSourceSha256:h}};
+  const e={...ready,recovery:{...ready.recovery,cycles:[cycle],root,recheck:{cycleId:cycle.id,value:null}}};
   assert.equal(deriveJourney(p,e).action,'review-recheck');
   assert.equal(deriveJourney(p,{...e,recovery:{...e.recovery,recheck:null}}).status,'uncertain');
+  assert.equal(deriveJourney(p,{...e,recovery:{...e.recovery,root:{...root,value:{...root.value,latestSourceSha256:l}}}}).status,'uncertain');
   const running={...run,run:{...run.run,state:'Running'}};
   for(const jobState of ['Queued','Admitted','Running']){
     const state=deriveJourney(p,{...e,run:running,recovery:{...e.recovery,issues:null,cycles:[{...cycle,jobState,runStatus:'Running'}]}});
@@ -82,4 +85,14 @@ test('source-only completion requires matching review delivery evidence and neve
   assert.equal(deriveJourney(p,{...e,delivery:{...e.delivery,blockers:['BEHAVIORAL_CONTRACT_REVIEW_REQUIRED']}}).status,'blocked');
   assert.equal(deriveJourney(p,{...e,delivery:{...e.delivery,blockers:['UNRESOLVED_STATIC_ISSUES']}}).action,'prepare-finding-proposal');
   assert.equal(deriveJourney(p,{...e,activeRoles:['TechnicalLead']}).status,'running');
+});
+
+test('the final interview acknowledgement is not an unnecessary decision when the Host reports readiness',()=>{
+  const emptyDelivery={...delivery,runId:null,planSha256:null,specificationSha256:null,architectureSha256:null,sourceSha256:null,lineageSha256:null,currentSource:false,implementationComplete:false,artifacts:[]};
+  const emptyPlanning={...planning,plan:null,architecture:{...architecture,readyForSourceGeneration:false,architectureSha256:null,approvedChoices:[],blockingTopics:['technology-stack','architecture-style']}};
+  const message={sequence:1,role:'assistant',content:'Question',createdUtc:t,choice:null};
+  const e={...ready,run:null,delivery:emptyDelivery,planning:emptyPlanning,decisions:[],recovery:{...ready.recovery,issues:null},
+    interview:{...interview,specification:null,model:'fixture:7b',messages:[message,{...message,sequence:2,role:'owner'},{...message,sequence:3}],lastSequence:3,readyForSpecification:true,nextTurnIsFinalAnswer:true}};
+  assert.equal(deriveJourney(p,e).action,'draft-specification');
+  assert.equal(deriveJourney(p,{...e,interview:{...e.interview,readyForSpecification:false}}).action,'answer-question');
 });

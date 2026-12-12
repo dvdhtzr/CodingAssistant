@@ -60,7 +60,10 @@ function validArchitecture(decisions:readonly Decision[],interview:Interview,arc
 function reviewState(kind:'lead'|'qa',review:Review|null,run:Run,delivery:Delivery):JourneyState|null {
   const role=kind==='lead'?'Lead Software Engineer':'QA Engineer';
   if(review&&!currentReview(review,run,delivery)) {
-    if(review.state==='Running'||review.current||(review.runId===run.run.id&&review.sourceSha256===delivery.sourceSha256&&review.lineageSha256===delivery.lineageSha256))return uncertain('The saved review and current source bindings disagree. Refresh before continuing.');
+    const exact=review.runId===run.run.id&&review.sourceSha256===delivery.sourceSha256&&review.lineageSha256===delivery.lineageSha256&&review.planSha256===run.run.planSha256;
+    if(exact&&['Failed','Interrupted','Cancelled'].includes(review.state))return state('review',review.state==='Failed'?'failed':'stopped','quality',role,
+      'The exact saved review '+review.state.toLowerCase()+': '+(review.errorCode??'inspect the recorded outcome')+'. No automatic retry.','inspect-review');
+    if(review.state==='Running'||review.current||exact)return uncertain('The saved review and current source bindings disagree. Refresh before continuing.');
     // A historical review is not evidence for the current source.
     review=null;
   }
@@ -94,6 +97,8 @@ function recoveryState(e:ReadyEvidence):JourneyState|null {
       'Saved repair '+cy.jobState.toLowerCase()+': '+(cy.errorCode??root?.value.stopped??'inspect recorded recovery')+'. No automatic retry.','inspect-recovery');
     if(cy.jobState!=='Succeeded'||cy.runStatus!=='Generated'||!sameSource(run,delivery)||!delivery.currentSource||
       cy.sourceSha256!==delivery.sourceSha256||!delivery.lineageSha256)return uncertain('The completed repair is not bound to current source and lineage.');
+    if(!cy.grantId&&(!root||root.value.latestRunId!==cy.runId||root.value.latestSourceSha256!==cy.sourceSha256))
+      return uncertain('Ordinary recovery history does not identify this exact repair child.');
     if(!recheck||recheck.cycleId!==cy.id)return uncertain('Independent recheck readback is missing for this repair.');
     const r=recheck.value;
     if(!r)return state('recovery','owner-action','quality','Lead / QA reviewers','The repair child is saved; request independent recheck of this exact child.','review-recheck');
@@ -146,6 +151,12 @@ export function deriveJourney(projectId:string,evidence:JourneyEvidence):Journey
     return uncertain('Saved specification, architecture or plan bindings do not agree.');
   if((run&&delivery.runId!==run.run.id)||(!run&&delivery.runId!==null))
     return uncertain('Engineering and delivery readbacks do not identify the same run.');
+  const approvedPlan=plan?.status==='Approved'&&currentPlan(plan,interview,architecture)?plan:null;
+  const expected=run?.run??approvedPlan;
+  if(delivery.planSha256!==(expected?.planSha256??null)||
+    delivery.specificationSha256!==(expected?.specificationSha256??null)||
+    delivery.architectureSha256!==(expected?.architectureSha256??null))
+    return uncertain('Saved delivery planning bindings do not agree with the current readback.');
   const repairNext=recoveryState(evidence);
   // Active ordinary/repair source or review work wins over pending decisions.
   if(repairNext&&['uncertain','queued','running','stopped','failed'].includes(repairNext.status))return repairNext;
