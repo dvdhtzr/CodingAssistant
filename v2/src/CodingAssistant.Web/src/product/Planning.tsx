@@ -7,8 +7,8 @@ import { EngineeringReviewInbox } from './EngineeringReviewInbox';
 import { currentDecision, decisionReview, planApproval, requiredTopics, record, text, type Decision, type Plan, type Specification } from './planningModel';
 import type { ProductSchemas as S } from './generated/next.generated';
 
-const readDecisions=(client:ProductClient,id:string,signal:AbortSignal)=>client.decisions(id,signal);
-const readPlan=(client:ProductClient,id:string,signal:AbortSignal)=>client.plan(id,signal);
+export const readDecisions=(client:ProductClient,id:string,signal:AbortSignal)=>client.decisions(id,signal);
+export const readPlan=(client:ProductClient,id:string,signal:AbortSignal)=>client.plan(id,signal);
 const label=(topic:string)=>topic==='technology-stack'?'Technology stack':topic==='architecture-style'?'Architecture style':topic;
 type DecisionAction=(decision:Decision,action:'Approve'|'Defer',selected:string|null)=>void;
 

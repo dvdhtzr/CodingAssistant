@@ -11,12 +11,12 @@ import {PublicAtlasImports} from './PublicAtlasImports';
 import {RepairWorkspace} from './RepairWorkspace';
 import {HistoricalIssues} from './IssueWorkspace';
 
-const readDelivery=async(c:ProductClient,p:string,s:AbortSignal)=>{
+export const readDelivery=async(c:ProductClient,p:string,s:AbortSignal)=>{
   const raw=await c.engineering('V9DeliveryEvidence',p,s);
   return {summary:deliveryView(raw,p),details:deliveryDetails(raw,p)};
 };
-const readLead=async(c:ProductClient,p:string,s:AbortSignal)=>nullable(record(await c.engineering('V9LatestLeadReview',p,s)).snapshot,v=>reviewView(v,p,'lead'));
-const readQa=async(c:ProductClient,p:string,s:AbortSignal)=>nullable(record(await c.engineering('V9LatestQaReview',p,s)).snapshot,v=>reviewView(v,p,'qa'));
+export const readLead=async(c:ProductClient,p:string,s:AbortSignal)=>nullable(record(await c.engineering('V9LatestLeadReview',p,s)).snapshot,v=>reviewView(v,p,'lead'));
+export const readQa=async(c:ProductClient,p:string,s:AbortSignal)=>nullable(record(await c.engineering('V9LatestQaReview',p,s)).snapshot,v=>reviewView(v,p,'qa'));
 function SourceFiles({run,onBusy}:{run:Run;onBusy:(busy:boolean)=>void}){
   const [path,setPath]=useState('');
   const [error,setError]=useState('');

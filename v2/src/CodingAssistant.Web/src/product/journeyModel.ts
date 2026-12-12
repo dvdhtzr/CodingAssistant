@@ -1,22 +1,33 @@
 import {currentDecision,requiredTopics,type Interview,type Decision,type Plan, type planReadView} from './planningModel.ts';
-import {boundRun,resumable,sameSource,type Run,type Delivery} from './engineeringModel.ts';
+import {boundRun,resumable,sameSource,type Run,type Delivery,type Policy,policyCurrent} from './engineeringModel.ts';
 import {currentReview,type Review,type deliveryDetails} from './qualityModel.ts';
 import type {Destination} from './model.ts';
+import type {Proposal,Cycle,readRecheck,readRecovery} from './repairReadback';
+import type {IssuePage} from './issueModel.ts';
+import type {readSession} from './TeamAuthorization';
 
 export type JourneyStage='discovery'|'requirements'|'architecture'|'plan'|'implementation'|'review'|'recovery'|'delivery';
-export type JourneyStatus='waiting'|'uncertain'|'blocked'|'ready'|'owner-action'|'running'|'stopped'|'failed';
+export type JourneyStatus='waiting'|'uncertain'|'blocked'|'ready'|'owner-action'|'running'|'stopped'|'failed'|'queued'|'source-only-complete';
 export type JourneyAction='refresh'|'begin-discovery'|'answer-question'|'draft-specification'|'approve-specification'|
   'request-architecture'|'review-architecture'|'generate-plan'|'approve-plan'|'start-source'|'resume-source'|
-  'inspect-run'|'start-lead-review'|'start-qa-review'|'inspect-review'|'inspect-recovery'|'inspect-delivery';
+  'inspect-run'|'start-lead-review'|'start-qa-review'|'inspect-review'|'inspect-recovery'|'inspect-delivery'|
+  'review-triage'|'review-repair'|'review-recheck'|'inspect-collaboration'|'prepare-finding-proposal';
 export type JourneyState={
   stage:JourneyStage; status:JourneyStatus; destination:Destination;
   role:string; reason:string; action:JourneyAction|null; topic?:string;
 };
 type PlanningRead=ReturnType<typeof planReadView>;
 type Details=ReturnType<typeof deliveryDetails>;
+export type RecoveryEvidence={
+  proposal:Proposal|null; cycles:readonly Cycle[];
+  recheck:{cycleId:string;value:Awaited<ReturnType<typeof readRecheck>>}|null;
+  root:{proposalId:string;value:Awaited<ReturnType<typeof readRecovery>>}|null;
+  issues:IssuePage|null;
+};
 type ReadyEvidence={
   projectId:string; interview:Interview; decisions:readonly Decision[]; planning:PlanningRead;
   run:Run|null; delivery:Delivery; details:Details; lead:Review|null; qa:Review|null;
+  recovery:RecoveryEvidence;policy:Policy|null;collaboration:Awaited<ReturnType<typeof readSession>>;activeRoles:readonly string[];
 };
 export type JourneyEvidence=
   | {kind:'loading'|'read-error'|'mutation-uncertain';projectId:string}
@@ -64,6 +75,58 @@ function reviewState(kind:'lead'|'qa',review:Review|null,run:Run,delivery:Delive
   return null;
 }
 
+const activeJobs=['Queued','Admitted','Running'];
+const stoppedJobs=['Interrupted','Cancelled'];
+const roleNames:Record<string,string>={ProductOwner:'Product Owner',SolutionArchitect:'Solution Architect',TechnicalLead:'Technical Lead',
+  SoftwareEngineer:'Software Engineer',LeadSoftwareEngineer:'Lead Software Engineer',QaEngineer:'QA Engineer'};
+function recoveryState(e:ReadyEvidence):JourneyState|null {
+  const {run,delivery,details,recovery,lead,qa}=e;
+  const {cycles,proposal,recheck,root,issues}=recovery;
+  const current=cycles.filter(c=>c.current);
+  if(current.length>1||current.some(c=>c.runId!==run?.run.id)||cycles.some(c=>activeJobs.includes(c.jobState)&&!c.current))
+    return uncertain('Repair cycle and latest source readbacks disagree.');
+  const cy=current[0];
+  if(cy){
+    if(cy.runStatus!==run?.run.state)return uncertain('Repair and engineering run states disagree.');
+    if(activeJobs.includes(cy.jobState))return state('recovery',cy.jobState==='Running'?'running':'queued','quality','Software Engineer',
+      'The Host reports an admitted repair '+cy.jobState.toLowerCase()+'. No new repair is authorized.');
+    if(cy.jobState==='Failed'||stoppedJobs.includes(cy.jobState))return state('recovery',cy.jobState==='Failed'?'failed':'stopped','quality','Engineering team',
+      'Saved repair '+cy.jobState.toLowerCase()+': '+(cy.errorCode??root?.value.stopped??'inspect recorded recovery')+'. No automatic retry.','inspect-recovery');
+    if(cy.jobState!=='Succeeded'||cy.runStatus!=='Generated'||!sameSource(run,delivery)||!delivery.currentSource||
+      cy.sourceSha256!==delivery.sourceSha256||!delivery.lineageSha256)return uncertain('The completed repair is not bound to current source and lineage.');
+    if(!recheck||recheck.cycleId!==cy.id)return uncertain('Independent recheck readback is missing for this repair.');
+    const r=recheck.value;
+    if(!r)return state('recovery','owner-action','quality','Lead / QA reviewers','The repair child is saved; request independent recheck of this exact child.','review-recheck');
+    if(activeJobs.includes(r.state))return state('recovery',r.state==='Running'?'running':'queued','quality','Lead / QA reviewers','The Host reports the independent recheck '+r.state.toLowerCase()+'.');
+    if(r.state==='Failed'||stoppedJobs.includes(r.state))return state('recovery',r.state==='Failed'?'failed':'stopped','quality','Engineering team',
+      'Independent recheck '+r.state.toLowerCase()+'. Inspect retained evidence and recovery; do not replay the job.','inspect-recovery');
+    if(r.state!=='Succeeded'||!r.findings)return uncertain('The recheck has no proven terminal verdict readback.');
+    if(root?.value.stopped||root?.value.action==='Escalate'||root?.value.action==='ChangeStrategy')return state('recovery','blocked','quality','Technical Lead',
+      'Saved recovery: '+(root?.value.stopped??root?.value.action)+' · '+root?.value.reason+'. Review exact escalation or alternate strategy evidence.','inspect-recovery');
+    if(r.findings.some(f=>f.gate!=='Passed'||f.verdict!=='Addressed'))return state('recovery','blocked','quality','Technical Lead',
+      'Independent recheck retained unresolved or undetermined findings. Inspect exact recovery evidence.','inspect-recovery');
+  }
+  const lineage=details.repair;
+  if(lineage&&lineage.state!=='StaticConcernsAddressed')return state('recovery','blocked','quality','Technical Lead',
+    'Saved repair lineage: '+lineage.state+(lineage.reason?' · '+lineage.reason:'')+'. Inspect current authority and remaining concerns.','inspect-recovery');
+  if(proposal?.current){
+    const review=proposal.origin==='LeadSoftwareEngineer'?lead:proposal.origin==='QaEngineer'?qa:null;
+    if(!run||!currentReview(review,run,delivery)||review?.id!==proposal.reviewId||proposal.runId!==run.run.id||
+      proposal.sourceSha256!==delivery.sourceSha256||proposal.lineageSha256!==delivery.lineageSha256||proposal.planSha256!==run.run.planSha256)
+      return uncertain('Current repair proposal and reviewed source bindings disagree.');
+    if(proposal.decisions.length<proposal.findings.length)return state('recovery','owner-action','quality','Technical Lead',
+      'The current repair proposal still needs finding classifications. Review the grounded findings.','review-triage');
+    if(proposal.candidatePaths.length)return state('recovery','owner-action','quality','Software Engineer',
+      'Classified defect paths are available. Review and explicitly authorize a bounded repair if appropriate.','review-repair');
+    if(proposal.decisions.some(d=>['SpecificationAmbiguity','PlanChangeRequired','NeedsVerification'].includes(d.classification)))
+      return state('recovery','blocked','quality','Technical Lead','Classified findings require a specification, plan or verification decision rather than a source repair.','inspect-recovery');
+  }
+  if(issues&&(!run||!delivery.currentSource||!issues.currentSource||issues.runId!==run.run.id||
+    issues.sourceSha256!==delivery.sourceSha256||issues.planSha256!==run.run.planSha256))
+    return uncertain('Engineering issues do not match current source evidence.');
+  return null;
+}
+
 export function deriveJourney(projectId:string,evidence:JourneyEvidence):JourneyState {
   if(evidence.projectId!==projectId)return uncertain('Saved state belongs to a different project.');
   if(evidence.kind==='loading')return state('discovery','waiting','home','Engineering team','Reading saved project state.');
@@ -82,6 +145,9 @@ export function deriveJourney(projectId:string,evidence:JourneyEvidence):Journey
     return uncertain('Saved specification, architecture or plan bindings do not agree.');
   if((run&&delivery.runId!==run.run.id)||(!run&&delivery.runId!==null))
     return uncertain('Engineering and delivery readbacks do not identify the same run.');
+  const repairNext=recoveryState(evidence);
+  // Active ordinary/repair source or review work wins over pending decisions.
+  if(repairNext&&['uncertain','queued','running','stopped','failed'].includes(repairNext.status))return repairNext;
   if(run?.run.state==='Running') {
     if(!boundRun(run,plan))return uncertain('Active engineering run does not match the current approved plan.');
     return state('implementation','running','engineering','Software Engineer','The Host reports source-only work running.');
@@ -92,11 +158,11 @@ export function deriveJourney(projectId:string,evidence:JourneyEvidence):Journey
     if(lead?.state==='Running'&&qa?.state==='Running')return uncertain('Multiple independent reviews are reported running. Inspect saved state.');
     return lead?.state==='Running'?reviewState('lead',lead,run,delivery)!:reviewState('qa',qa,run,delivery)!;
   }
-  // Retained repair/behavioral jobs take priority over a fresh source/review recommendation.
-  const repair=details.repair;
-  if(repair?.current&&(repair.openConcerns>0||repair.repairs.some(r=>
-    ['Queued','Admitted','Running'].includes(r.jobState)||['Queued','Admitted','Running'].includes(r.recheckState??''))))
-    return state('recovery','blocked','quality','Engineering team','Saved repair lineage has unresolved work or concerns. Inspect exact recovery evidence.','inspect-recovery');
+  if(evidence.activeRoles.length){
+    const roles=evidence.activeRoles.map(r=>roleNames[r]??'Unknown role');
+    return state('discovery','running','home',roles.join(' / '),'The saved inference ledger reports active local model work. Await the next saved outcome.');
+  }
+  if(repairNext)return repairNext;
   if(details.behavioral?.current&&['Queued','Admitted','Running'].includes(details.behavioral.jobState))
     return state('review','running','quality','Engineering team','The Host reports a behavioral advisory job in progress.');
   if(!spec||spec.status==='Superseded'){
@@ -136,9 +202,32 @@ export function deriveJourney(projectId:string,evidence:JourneyEvidence):Journey
   if(leadNext)return leadNext;
   const qaNext=reviewState('qa',qa,run,delivery);
   if(qaNext)return qaNext;
-  // Full issue, proposal, recheck and recovery readbacks are deliberately not yet
-  // folded into this core. Do not declare even source-only journey completion
-  // or recommend a repair admission from partial evidence.
-  return state('recovery','blocked','quality','Engineering team',
-    'Both current static reviews are saved. Inspect remaining issue, repair and verification evidence; no runtime or delivery permission is established.','inspect-recovery');
+  const issues=evidence.recovery.issues;
+  if(!issues)return uncertain('Current engineering issue history has not been read.');
+  const blockers=delivery.blockers;
+  if(blockers.some(b=>['INDEPENDENT_REVIEW_CONCERNS','UNRESOLVED_STATIC_ISSUES'].includes(b))||
+    issues.issues.some(i=>i.state==='Open'&&['Major','Critical'].includes(i.severity)))
+    return state('recovery','blocked','quality','Technical Lead','Current static reviews or retained issues contain blocking concerns. Review findings and prepare a grounded repair proposal if appropriate.','prepare-finding-proposal');
+  if(evidence.collaboration){
+    const c=evidence.collaboration;
+    if(c.current&&(!policyCurrent(evidence.policy,plan)||c.binding.runId!==run.run.id||
+      c.binding.sourceSha256!==delivery.sourceSha256||c.binding.lineageSha256!==delivery.lineageSha256||
+      c.binding.policySha256!==evidence.policy?.policySha256||c.binding.policyRevision!==evidence.policy?.revision))
+      return uncertain('Current collaboration does not match the approved policy and source.');
+    if(c.current&&c.state==='AwaitingDecision')return state('review','owner-action','engineering','Technical Lead',
+      'An explicitly admitted collaboration session awaits a decision; no dispatch is implied.','inspect-collaboration');
+    if(c.state==='Interrupted'&&c.binding.runId===run.run.id)return state('review','stopped','engineering','Technical Lead',
+      'The retained collaboration session was interrupted. Inspect its exact binding before considering resume.','inspect-collaboration');
+  }
+  // Only source-only generation and static review completion are described here.
+  // Host blockers remain visible; qualified verification and acceptance are not granted.
+  const remaining=blockers.filter(b=>!['QUALIFIED_VERIFICATION_REQUIRED','PRODUCT_ACCEPTANCE_REQUIRED'].includes(b));
+  if(remaining.length||details.preparation?.cleanupPending)return state('delivery','blocked','quality','Engineering team',
+    'Source and static reviews saved; remaining Host gates: '+(remaining.join(', ')||'native cleanup pending')+'. Inspect delivery evidence.','inspect-delivery');
+  if(details.reviews.length!==2||details.reviews.some(r=>!r.current||r.state!=='Reviewed')||
+    ![lead,qa].every(r=>r&&details.reviews.some(d=>d.reviewId===r.id&&d.bindingSha256===r.bindingSha256&&
+      d.runId===r.runId&&d.sourceSha256===r.sourceSha256&&d.lineageSha256===r.lineageSha256)))
+    return uncertain('Independent review and delivery evidence do not agree.');
+  return state('delivery','source-only-complete','quality','Engineering team',
+    'Current source and independent static reviews are saved. Inspect or export unverified source. Qualified runtime verification, product acceptance and delivery permission remain unavailable.','inspect-delivery');
 }

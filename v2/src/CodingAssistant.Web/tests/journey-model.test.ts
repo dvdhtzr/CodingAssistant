@@ -26,7 +26,7 @@ const delivery=deliveryView(rawDelivery,p),details=deliveryDetails(rawDelivery,p
 const rawReview={id:'e'.repeat(32),projectId:p,runId:rid,planSha256:h,sourceSha256:h,lineageSha256:l,bindingSha256:h,model:'fixture:7b',modelDigest:h,
   state:'Reviewed',disposition:'Accepted',errorCode:null,current:true,executionEnabled:false,verified:false,reports:[]};
 const lead=reviewView(rawReview,p,'lead'),qa=reviewView({...rawReview,id:'f'.repeat(32),criteria:[]},p,'qa');
-const ready={kind:'ready' as const,projectId:p,interview,decisions,planning,run,delivery,details,lead:null,qa:null};
+const ready={kind:'ready' as const,projectId:p,interview,decisions,planning,run,delivery,details,lead:null,qa:null,recovery:{proposal:null,cycles:[],recheck:null,root:null,issues:{runId:rid,sourceSha256:h,planSha256:h,currentSource:true,issues:[]}},policy:null,collaboration:null,activeRoles:[]};
 test('journey never treats failed, uncertain or foreign readback as ready',()=>{
   for(const kind of ['read-error','mutation-uncertain'] as const)assert.equal(deriveJourney(p,{kind,projectId:p}).status,'uncertain');
   assert.equal(deriveJourney(p,{kind:'loading',projectId:p}).action,null);
@@ -37,7 +37,7 @@ test('journey never treats failed, uncertain or foreign readback as ready',()=>{
 test('current source leads to Lead review then QA review, never automatic dispatch',()=>{
   assert.equal(deriveJourney(p,ready).action,'start-lead-review');
   assert.equal(deriveJourney(p,{...ready,lead}).action,'start-qa-review');
-  assert.equal(deriveJourney(p,{...ready,lead,qa}).action,'inspect-recovery');
+  assert.equal(deriveJourney(p,{...ready,lead,qa}).status,'uncertain');
   assert.equal(deriveJourney(p,{...ready,lead:{...lead,lineageSha256:h}}).status,'uncertain');
   assert.equal(deriveJourney(p,{...ready,lead:{...lead,state:'Failed',errorCode:'MODEL_OUTPUT_REJECTED'}}).action,'inspect-review');
   assert.equal(deriveJourney(p,{...ready,lead:{...lead,state:'Running'}}).status,'running');
@@ -45,7 +45,7 @@ test('current source leads to Lead review then QA review, never automatic dispat
 test('ordinary stage guidance stays bound to saved approvals',()=>{
   const emptyDelivery=deliveryView({...rawDelivery,runId:null,sourceSha256:null,lineageSha256:null,planSha256:null,architectureSha256:null,specificationSha256:null,currentSource:false,implementationComplete:false,artifacts:[]},p);
   const emptyPlanning=planReadView({schemaVersion:1,architecture:{...architecture,readyForSourceGeneration:false,architectureSha256:null,blockingTopics:['technology-stack','architecture-style'],approvedChoices:[]},plan:null,history:[]},p);
-  const entry={...ready,run:null,delivery:emptyDelivery,planning:emptyPlanning,decisions:[]};
+  const entry={...ready,run:null,delivery:emptyDelivery,planning:emptyPlanning,decisions:[],recovery:{...ready.recovery,issues:null}};
   const check=(e:JourneyEvidence,action:string)=>assert.equal(deriveJourney(p,e).action,action);
   check({...entry,interview:{...interview,specification:null}},'begin-discovery');
   check({...entry,interview:{...interview,specification:{...spec,status:'Draft'}}},'approve-specification');
@@ -55,7 +55,31 @@ test('ordinary stage guidance stays bound to saved approvals',()=>{
   check({...entry,decisions,planning},'start-source');
 });
 test('active and interrupted runs never recommend a blind new source run',()=>{
-  assert.equal(deriveJourney(p,{...ready,run:{...run,run:{...run.run,state:'Running'}}}).status,'running');
-  assert.equal(deriveJourney(p,{...ready,run:{...run,run:{...run.run,state:'Interrupted'}}}).action,'inspect-run');
-  assert.equal(deriveJourney(p,{...ready,run:{...run,run:{...run.run,state:'Failed',phase:'RepairFailed'}}}).action,'inspect-recovery');
+  assert.equal(deriveJourney(p,{...ready,recovery:{...ready.recovery,issues:null},run:{...run,run:{...run.run,state:'Running'}}}).status,'running');
+  assert.equal(deriveJourney(p,{...ready,recovery:{...ready.recovery,issues:null},run:{...run,run:{...run.run,state:'Interrupted'}}}).action,'inspect-run');
+  assert.equal(deriveJourney(p,{...ready,recovery:{...ready.recovery,issues:null},run:{...run,run:{...run.run,state:'Failed',phase:'RepairFailed'}}}).action,'inspect-recovery');
+});
+
+test('repair jobs take precedence over fresh review recommendations; a completed child requires its own recheck',()=>{
+  const cycle={id:'1'.repeat(32),runId:rid,parentRunId:'2'.repeat(32),proposalId:'3'.repeat(32),model:'fixture:7b',
+    paths:['index.html'],parentSourceSha256:l,sourceSha256:h,bindingSha256:h,jobState:'Succeeded',runStatus:'Generated',phase:'RepairGenerated',
+    errorCode:null,current:true,createdUtc:t,stagedProtocol:null,grantId:null};
+  const e={...ready,recovery:{...ready.recovery,cycles:[cycle],recheck:{cycleId:cycle.id,value:null}}};
+  assert.equal(deriveJourney(p,e).action,'review-recheck');
+  assert.equal(deriveJourney(p,{...e,recovery:{...e.recovery,recheck:null}}).status,'uncertain');
+  const running={...run,run:{...run.run,state:'Running'}};
+  for(const jobState of ['Queued','Admitted','Running']){
+    const state=deriveJourney(p,{...e,run:running,recovery:{...e.recovery,issues:null,cycles:[{...cycle,jobState,runStatus:'Running'}]}});
+    assert.equal(state.status,jobState==='Running'?'running':'queued');assert.equal(state.action,null);
+  }
+  assert.equal(deriveJourney(p,{...e,run:{...run,run:{...run.run,state:'Failed'}},recovery:{...e.recovery,issues:null,cycles:[{...cycle,jobState:'Failed',runStatus:'Failed'}]}}).status,'failed');
+});
+test('source-only completion requires matching review delivery evidence and never implies verified runtime',()=>{
+  const reviewEvidence=[lead,qa].map((r,i)=>({role:i?'QaEngineer':'LeadSoftwareEngineer',reviewId:r.id,runId:r.runId,sourceSha256:r.sourceSha256,
+    lineageSha256:r.lineageSha256,bindingSha256:r.bindingSha256,model:r.model,state:'Reviewed',current:true,findings:0,blockingFindings:0,acceptedReports:1}));
+  const e={...ready,lead,qa,details:{...details,reviews:reviewEvidence},delivery:{...delivery,blockers:['QUALIFIED_VERIFICATION_REQUIRED','PRODUCT_ACCEPTANCE_REQUIRED']}};
+  assert.equal(deriveJourney(p,e).status,'source-only-complete');
+  assert.equal(deriveJourney(p,{...e,delivery:{...e.delivery,blockers:['BEHAVIORAL_CONTRACT_REVIEW_REQUIRED']}}).status,'blocked');
+  assert.equal(deriveJourney(p,{...e,delivery:{...e.delivery,blockers:['UNRESOLVED_STATIC_ISSUES']}}).action,'prepare-finding-proposal');
+  assert.equal(deriveJourney(p,{...e,activeRoles:['TechnicalLead']}).status,'running');
 });

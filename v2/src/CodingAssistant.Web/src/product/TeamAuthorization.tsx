@@ -27,7 +27,7 @@ function session(value:unknown,p:string){
     current:flag(v.current),createdUtc:date(v.createdUtc),updatedUtc:date(v.updatedUtc)};
 }
 type Session=ReturnType<typeof session>;
-const readSession=async(c:ProductClient,p:string,s:AbortSignal)=>nullable(record(await c.engineering('V9LatestCollaboration',p,s)).session,v=>session(v,p));
+export const readSession=async(c:ProductClient,p:string,s:AbortSignal)=>nullable(record(await c.engineering('V9LatestCollaboration',p,s)).session,v=>session(v,p));
 const readAdaptive=async(c:ProductClient,p:string,s:AbortSignal)=>{
   const raw=await c.engineering('V9AdaptiveWorkPlan',p,s);
   const v=record(raw);if(v.projectId!==p)throw Error('Wrong adaptive project');
