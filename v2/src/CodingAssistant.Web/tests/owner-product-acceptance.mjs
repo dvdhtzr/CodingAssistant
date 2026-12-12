@@ -14,6 +14,7 @@ const context = await browser.newContext({ viewport: {width: 1440, height: 900},
 const page = await context.newPage();
 page.setDefaultTimeout(30_000);
 const report = {classification:'MODEL_FREE_REAL_HOST_V9_PRODUCT', passed:false, generatedSourceExecuted:false, executionEnabled:false};
+report.guidedInteraction={scope:'Ordinary discovery through independent reviews; excludes fixture setup, optional evidence inspection and deliberate navigation regressions',actions:[]};
 const requests = [];
 const errors = [];
 let phase='initial connection';
@@ -25,6 +26,14 @@ page.on('request', request => {
 });
 const main = page.getByRole('main',{name:'Project workroom'});
 const button = (name, scope=main) => scope.getByRole('button',{name,exact:true});
+async function journeyClick(control,label,kind){
+  await control.waitFor({state:'visible'});
+  // Record the actual displayed primary choices at the time of the deliberate action.
+  const primaryChoices=await main.locator('button.primary:visible:enabled').allTextContents();
+  const isPrimary=await control.evaluate(el=>el.classList.contains('primary'));
+  await control.click();
+  report.guidedInteraction.actions.push({label,kind,primaryChoices,isPrimary});
+}
 const nav = name => page.getByRole('navigation',{name:'Project workspace'}).getByRole('button',{name,exact:true});
 const projects = page.getByRole('navigation',{name:'Saved projects'});
 async function connect() {
@@ -87,7 +96,7 @@ try{
   await button('Begin discovery').waitFor();
   assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('view'),'journey');
   report.guidedSavedProjectLanding=true;
-  await button('Begin discovery').click();
+  await journeyClick(button('Begin discovery'),'Begin discovery','inference-request');
   const composer=main.locator('.answer-composer');
   await composer.waitFor();
   await composer.getByLabel('First option',{exact:true}).check();
@@ -97,7 +106,7 @@ try{
   // The real ScriptedChat fixture reports not-ready until the Host's
   // repeated-question fallback or final-answer boundary. Do not invent readiness.
   let interview=await get(url+'/interview');
-  await button('Send answer').click();
+  await journeyClick(button('Send answer'),'Send answer','owner-answer');
   const answers=['One local laptop, offline.','Search by note title and text.','Keep committed edits.','Export plain text.','Keep a simple local workflow.'];
   for(let i=0;i<12;i++){
     const previous=interview.lastSequence;
@@ -106,7 +115,7 @@ try{
     const last=interview.messages.at(-1);
     await main.locator('.conversation > article.message.assistant').getByText(last.content,{exact:true}).waitFor();
     await composer.locator('textarea').fill(answers[i%answers.length]);
-    await button(interview.nextTurnIsFinalAnswer?'Save final answer':'Send answer').click();
+    await journeyClick(button(interview.nextTurnIsFinalAnswer?'Save final answer':'Send answer'),interview.nextTurnIsFinalAnswer?'Save final answer':'Send answer','owner-answer');
   }
   if(!interview.readyForSpecification){
     const previous=interview.lastSequence;
@@ -114,12 +123,12 @@ try{
   }
   assert.equal(interview.readyForSpecification,true);
   step('inspect and approve exact specification');
-  await button('Draft specification').click();
+  await journeyClick(button('Draft specification'),'Draft specification','inference-request');
   const drafted=await readUntil(url+'/interview',v=>v.specification?.status==='Draft');
   await main.getByText('Exact specification binding',{exact:true}).click();
   await main.getByText(drafted.specification.sha256,{exact:true}).waitFor();
   report.specificationSha256=drafted.specification.sha256;
-  await button('Approve specification').click();
+  await journeyClick(button('Approve specification'),'Approve specification','exact-approval');
   await page.waitForURL('**#project='+a+'&view=planning');
   await main.getByRole('heading',{name:'Architecture & implementation plan',exact:true}).waitFor();
   report.directSpecificationContinuation=true;
@@ -128,20 +137,20 @@ try{
   step('architecture recommendations and approvals');
   for(const topic of ['technology-stack','architecture-style']){
     const card=main.locator('#review-'+topic);
-    await button('Request recommendation',card).click();
+    await journeyClick(button('Request recommendation',card),'Request recommendation: '+topic,'inference-request');
     const proposed=await readUntil(url+'/architecture-decisions',v=>v.decisions?.some(d=>d.topic===topic&&d.status==='Proposed'));
     const exact=proposed.decisions.find(d=>d.topic===topic);
     await card.getByText('Exact proposal binding',{exact:true}).click();
     await card.getByText(exact.proposalSha256,{exact:true}).waitFor();
-    await button('Approve architecture choice',card).click();
+    await journeyClick(button('Approve architecture choice',card),'Approve architecture choice: '+topic,'exact-approval');
     await card.getByText('Approved · '+exact.options.find(o=>o.id===exact.recommendedOptionId).label,{exact:true}).waitFor();
   }
   step('implementation plan approval');
-  await button('Generate implementation plan').click();
+  await journeyClick(button('Generate implementation plan'),'Generate implementation plan','inference-request');
   const proposedPlan=await readUntil(url+'/implementation-plan',v=>v.plan?.status==='Proposed');
   await main.getByText('Exact plan binding',{exact:true}).click();
   await main.getByText('Plan: '+proposedPlan.plan.planSha256,{exact:true}).waitFor();
-  await button('Approve implementation plan').click();
+  await journeyClick(button('Approve implementation plan'),'Approve implementation plan','exact-approval');
   await page.waitForURL('**#project='+a+'&view=engineering');
   await button('Start source-only engineering').waitFor();
   report.directPlanContinuation=true;
@@ -149,8 +158,8 @@ try{
   assert.equal(plan.status,'Approved');
   report.planSha256=plan.planSha256;report.approvedPlanning=true;
   step('source-only engineering');
-  await button('Start source-only engineering').click();
-  await button('Confirm start').click();
+  await journeyClick(button('Start source-only engineering'),'Start source-only engineering','authorization-presentation');
+  await journeyClick(button('Confirm start'),'Confirm start','exact-authorization');
   const saved=await readUntil(url+'/engineering-runs/latest',v=>v.snapshot?.run?.state==='Generated');
   report.runId=saved.snapshot.run.id;
   const file=saved.snapshot.files.find(x=>x.path==='index.html');
@@ -164,7 +173,7 @@ try{
   const journey=main.getByRole('region',{name:'Guided engineering journey'});
   await journey.getByRole('button',{name:'Continue to Independent review',exact:true}).waitFor();
   assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('view'),'engineering');
-  await journey.getByRole('button',{name:'Continue to Independent review',exact:true}).click();
+  await journeyClick(journey.getByRole('button',{name:'Continue to Independent review',exact:true}),'Continue to Independent review','contextual-navigation');
   report.guidedReviewContinuation=true;
   await main.getByText('Inspect saved source and ZIP export',{exact:true}).click();
   await main.locator('.source-code').waitFor();
@@ -184,8 +193,8 @@ try{
   report.sourceAndAtlas=true;
   step('independent Lead and QA reviews');
   for(const kind of ['Lead','QA']){
-    await button('Start independent '+kind+' review').click();
-    await button('Confirm start').click();
+    await journeyClick(button('Start independent '+kind+' review'),'Start independent '+kind+' review','authorization-presentation');
+    await journeyClick(button('Confirm start'),'Confirm start','exact-authorization');
     const review=await readUntil(url+'/'+kind.toLowerCase()+'-reviews/latest',v=>v.snapshot?.state==='Reviewed');
     report[kind.toLowerCase()+'ReviewId']=review.snapshot.id;
     const title=kind==='Lead'?'Lead Software Engineer':'QA Engineer';
@@ -197,6 +206,10 @@ try{
   await page.locator('.team-role').last().waitFor();
   assert.equal(await page.locator('.team-role').count(),6);
   report.independentReviews=true;
+  report.guidedInteraction.counts=Object.fromEntries([...new Set(report.guidedInteraction.actions.map(a=>a.kind))].map(kind=>[kind,report.guidedInteraction.actions.filter(a=>a.kind===kind).length]));
+  assert.equal(report.guidedInteraction.counts['exact-approval'],4);
+  assert.equal(report.guidedInteraction.counts['exact-authorization'],3);
+  assert.equal(report.guidedInteraction.counts['contextual-navigation'],1);
   step('exact Observatory invocation handoff');
   await nav('Activity').click();
   await main.getByRole('heading',{name:'Activity history',exact:true}).waitFor();
@@ -252,6 +265,8 @@ try{
   await main.getByRole('heading',{name:'Build software with your team.',exact:true}).waitFor();
   await get('/api/projects/'+b,404);
   await projects.getByRole('button',{name:'V9 Browser Notes',exact:true}).click();
+  await main.getByText('Inspect saved source and ZIP export',{exact:true}).waitFor();
+  if(!await main.locator('.source-code').isVisible())await main.getByText('Inspect saved source and ZIP export',{exact:true}).click();
   await main.locator('.source-code').waitFor();
   assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('view'),'journey');
   report.guidedRetainedSourceLanding=true;
@@ -259,6 +274,8 @@ try{
   step('reconnect and verify source and credential boundary');
   await page.getByRole('button',{name:'Reconnect',exact:true}).click();
   await connect();
+  await main.getByText('Inspect saved source and ZIP export',{exact:true}).waitFor();
+  if(!await main.locator('.source-code').isVisible())await main.getByText('Inspect saved source and ZIP export',{exact:true}).click();
   await main.locator('.source-code').waitFor();
   assert.equal(await main.locator('.source-code').textContent(),file.content);
   report.reconnected=true;

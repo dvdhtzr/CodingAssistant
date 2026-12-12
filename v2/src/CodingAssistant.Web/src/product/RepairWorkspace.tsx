@@ -71,7 +71,7 @@ function SuccessorPanel({cy,blocked,onBusy,reload,onClose}:{cy:Cycle;blocked:boo
     {action.uncertain&&<button disabled={action.busy} onClick={()=>void action.reconcile(readback)}>Reconcile saved repair state</button>}
     <button disabled={action.busy} onClick={onClose}>Close successor preview</button></section>;
 }
-function RecheckPanel({cycle:cy,run,delivery,onBusy}:{cycle:Cycle;run:Run|null;delivery:Delivery|null;onBusy:(busy:boolean)=>void}){
+function RecheckPanel({cycle:cy,run,delivery,onBusy,primary=false}:{cycle:Cycle;run:Run|null;delivery:Delivery|null;onBusy:(busy:boolean)=>void;primary?:boolean}){
   const read=useCallback(async(c:ProductClient,p:string,s:AbortSignal)=>{
     return readRecheck(c,p,s,cy.id);
   },[cy.id]);
@@ -85,7 +85,7 @@ function RecheckPanel({cycle:cy,run,delivery,onBusy}:{cycle:Cycle;run:Run|null;d
   return <div><h4>Independent recheck</h4>{q.error&&<p role="alert">{q.error}</p>}{action.error&&<p role="alert">{action.error}</p>}
     {q.value?<><p>{q.value.state} · Recheck {q.value.id}</p>{q.value.findings?.map(f=><details key={f.reviewId+':'+f.index}><summary>{f.path} · {f.gate} · {f.verdict} · {f.state}</summary>
       <p>{f.origin} · Review {f.reviewId} · Finding {f.index}</p>{f.receipt&&<pre className="saved-text">{JSON.stringify(f.receipt,null,2)}</pre>}{f.observation&&<pre className="saved-text">{JSON.stringify(f.observation,null,2)}</pre>}</details>)}</>:<p>No recheck readback for this exact cycle.</p>}
-    {eligible&&!q.value&&<button className={!confirm?'primary':undefined} disabled={disabled||!!confirm} onClick={()=>setConfirm(binding)}>Review recheck admission</button>}
+    {eligible&&!q.value&&<button className={primary&&!confirm?'primary':undefined} disabled={disabled||!!confirm} onClick={()=>setConfirm(binding)}>Review recheck admission</button>}
     {confirm&&<div className="confirmation"><p>Authorize an independent recheck of this exact repair child? This is not runtime verification or automatic issue closure.</p><p className="digest">{confirm}</p>
       <button className="primary" disabled={disabled||!eligible||binding!==confirm||!!q.value} onClick={()=>{setConfirm('');void action.run(async s=>recheck(await action.client.engineering('V9StartRecheck',action.projectId,s,{path:{cycleId:cy.id},body:{ownerAuthorized:true}}),cy.id),s=>read(action.client,action.projectId,s));}}>Authorize recheck</button><button onClick={()=>setConfirm('')}>Cancel</button></div>}
     <button disabled={action.busy} onClick={()=>void action.reconcile(s=>read(action.client,action.projectId,s))}>Refresh recheck</button></div>;
@@ -139,7 +139,7 @@ export function RepairWorkspace({journey,onBusy,run,delivery,lead,qa,onHistorica
     {([['lead',lead],['qa',qa]] as const).map(([kind,r])=>r&&<button key={kind} className={journey.action==='prepare-finding-proposal'&&reviewedReports.length===1&&reviewedReports[0][0]===kind?'primary':undefined} disabled={disabled||inFlight||!currentReview(r,run,delivery)||r.state!=='Reviewed'||!r.reports.some(f=>f.findings.length)} onClick={()=>propose(r,kind)}>Prepare {kind==='lead'?'Lead':'QA'} finding proposal</button>)}
     {prop&&<article className="planning-card"><h4>Repair proposal · {prop.state} · r{prop.revision}</h4><p>{prop.origin} · {eligible?'Current exact source':'Historical or stale'}</p>
       <details><summary>Exact repair proposal and triage binding</summary><p className="digest">{prop.proposalSha256} · Triage {prop.triageSha256}</p></details>
-      {prop.findings.map(f=>{const d=prop.decisions.find(x=>x.path===f.path&&x.index===f.index);return <details key={f.path+':'+f.index} open={eligible&&!d&&prop.findings.find(x=>!prop.decisions.some(y=>y.path===x.path&&y.index===x.index))===f}><summary>{f.severity} · {f.path} · {d?.classification??'Needs classification'}</summary>
+      {prop.findings.map(f=>{const d=prop.decisions.find(x=>x.path===f.path&&x.index===f.index);return <details key={prop.id+':'+f.path+':'+f.index} open={eligible&&!d&&prop.findings.find(x=>!prop.decisions.some(y=>y.path===x.path&&y.index===x.index))===f}><summary>{f.severity} · {f.path} · {d?.classification??'Needs classification'}</summary>
         <p>{f.requirement}</p><pre className="saved-text">{f.evidence}</pre><p>{f.recommendation}</p><p className="digest">Lease {f.leaseId} · Response {f.responseSha256}</p>
         {d?<p>{d.classification}: {d.rationale}</p>:<FindingTriage disabled={disabled||!eligible||inFlight} finding={f} submit={(classification,rationale)=>void action.run(async s=>proposal(await action.client.engineering('V9ClassifyRepair',action.projectId,s,{path:{proposalId:prop.id},body:{proposalSha256:prop.proposalSha256,expectedRevision:prop.revision,path:f.path,index:f.index,classification,rationale}}),action.projectId),readback)}/>}</details>;})}
       <fieldset disabled={disabled||!eligible||inFlight||prop.state!=='Classified'||!!confirm}><legend>Choose exact defect paths (one to three)</legend>
@@ -155,6 +155,6 @@ export function RepairWorkspace({journey,onBusy,run,delivery,lead,qa,onHistorica
       {openSuccessor===c.id&&<SuccessorPanel key={c.id} cy={c} blocked={disabled||inFlight} onBusy={onBusy} reload={()=>{p.reload();cycles.reload();}} onClose={()=>setOpenSuccessor('')}/>}
       {['Queued','Running'].includes(c.jobState)&&<button disabled={disabled} onClick={()=>setStop(c.id)}>Review stop repair</button>}
       {stop===c.id&&<div className="confirmation"><p>Stop this exact repair cycle?</p><button disabled={disabled} onClick={()=>{setStop('');void action.run(async s=>cycle(await action.client.engineering('V9CancelRepairCycle',action.projectId,s,{path:{cycleId:c.id}}),action.projectId),readback);}}>Confirm stop</button><button onClick={()=>setStop('')}>Cancel</button></div>}
-      {c.current&&c.jobState==='Succeeded'&&c.runStatus==='Generated'?<RecheckPanel cycle={c} run={run} delivery={delivery} onBusy={onBusy}/>:<><button onClick={()=>setOpenRecheck(old=>old===c.id?'':c.id)}>{openRecheck===c.id?'Hide':'Inspect'} independent recheck</button>{openRecheck===c.id&&<RecheckPanel cycle={c} run={run} delivery={delivery} onBusy={onBusy}/>}</>}</article>)}
+      {c.current&&c.jobState==='Succeeded'&&c.runStatus==='Generated'?<RecheckPanel cycle={c} run={run} delivery={delivery} onBusy={onBusy} primary={journey.action==='review-recheck'}/>:<><button onClick={()=>setOpenRecheck(old=>old===c.id?'':c.id)}>{openRecheck===c.id?'Hide':'Inspect'} independent recheck</button>{openRecheck===c.id&&<RecheckPanel cycle={c} run={run} delivery={delivery} onBusy={onBusy}/>}</>}</article>)}
   </section>;
 }
