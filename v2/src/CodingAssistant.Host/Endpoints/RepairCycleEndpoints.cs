@@ -31,6 +31,11 @@ public static class RepairCycleEndpoints
             Results.Ok(await service.GetAsync(ProjectId.Parse(projectId), cycleId, cancellation)))
             .WithName("V9RepairCycle").Produces<RepairCycleView>();
 
+        api.MapGet(cycles + "/{cycleId}/staged-successor-preview", async (string projectId, string cycleId,
+            RepairCycleService service, CancellationToken cancellation) =>
+            Results.Ok(await service.PreviewStagedSuccessorAsync(ProjectId.Parse(projectId), cycleId, cancellation)))
+            .WithName("V9StagedSuccessorPreview").Produces<StagedSuccessorPreview>();
+
         api.MapPost(cycles + "/{cycleId}/recheck", async (string projectId, string cycleId, RepairRecheckRequest request,
             RepairRecheckService service, CancellationToken cancellation) =>
             Results.Ok(await service.AdmitAsync(ProjectId.Parse(projectId), cycleId, request, cancellation)))
