@@ -1,5 +1,7 @@
 # AO5 — Workflow Explorer and selectable execution visualizations
 
+**Current AO5 checkpoint:** Owner directs continuation. Step 5 reconciliation accounts for all twenty original AET scenarios at the accepted AO4 baseline in docs/AET_ACCEPTANCE_AUDIT.md, retaining every outstanding live-model/runtime/product/migration boundary; it is not full scenario acceptance. AO5 is active on `feature/ao5-workflow-explorer` from `935014c53bb66538f2229ae61108412dbcd66dfd`. Follow v2/docs/AO5_IMPLEMENTATION_PLAN.md in order; no intermediate owner test request, no production/generated-source execution, local installed Ollama exclusively, V10 root consolidation retained. Historical notes below remain historical.
+
 ## Authority and baseline
 
 Owner authorizes AO5 continuation according to the coordinated roadmap following formal AO4 acceptance. Baseline AO4 merge `4e505ab04460aeda19b3b31babfc1dcd778d0128`. Coordinated order step 5 (all 20 original AET scenarios accounted for with evidence boundaries) remains ahead of step 6 (AO5). See [AET audit](../../docs/AET_ACCEPTANCE_AUDIT.md). No claim that the historical v1 audit qualifies v2; start implementation after this reconciliation, with outstanding live/runtime qualifications explicitly retained in their designated gates. No extra milestone or change in sequence. V10 root consolidation remains separate.
