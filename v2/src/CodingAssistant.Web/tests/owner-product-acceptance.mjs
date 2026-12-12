@@ -119,7 +119,6 @@ try{
   await main.getByText('Exact specification binding',{exact:true}).click();
   await main.getByText(drafted.specification.sha256,{exact:true}).waitFor();
   report.specificationSha256=drafted.specification.sha256;
-  await button('Review approval').click();
   await button('Approve specification').click();
   await page.waitForURL('**#project='+a+'&view=planning');
   await main.getByRole('heading',{name:'Architecture & implementation plan',exact:true}).waitFor();
@@ -134,16 +133,14 @@ try{
     const exact=proposed.decisions.find(d=>d.topic===topic);
     await card.getByText('Exact proposal binding',{exact:true}).click();
     await card.getByText(exact.proposalSha256,{exact:true}).waitFor();
-    await button('Review selected choice',card).click();
     await button('Approve architecture choice',card).click();
-    await card.getByText('Approved choice',{exact:false}).waitFor();
+    await card.getByText(/^Approved choice:/).waitFor();
   }
   step('implementation plan approval');
   await button('Generate implementation plan').click();
   const proposedPlan=await readUntil(url+'/implementation-plan',v=>v.plan?.status==='Proposed');
   await main.getByText('Exact plan binding',{exact:true}).click();
   await main.getByText('Plan: '+proposedPlan.plan.planSha256,{exact:true}).waitFor();
-  await button('Review plan approval').click();
   await button('Approve implementation plan').click();
   await page.waitForURL('**#project='+a+'&view=engineering');
   await button('Start source-only engineering').waitFor();
@@ -160,6 +157,7 @@ try{
   assert.ok(file);report.fileSha256=file.sha256;
   assert.equal(createHash('sha256').update(file.content,'utf8').digest('hex'),file.sha256);
   await main.getByRole('heading',{name:'Latest run · Generated',exact:true}).waitFor();
+  await main.getByText('Inspect engineering board',{exact:true}).click();
   await button('Freeze displayed run').click();
   await button('Return to live readback').click();
   step('source, Atlas and unverified ZIP');
@@ -168,6 +166,7 @@ try{
   assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('view'),'engineering');
   await journey.getByRole('button',{name:'Continue to Independent review',exact:true}).click();
   report.guidedReviewContinuation=true;
+  await main.getByText('Inspect saved source and ZIP export',{exact:true}).click();
   await main.locator('.source-code').waitFor();
   assert.equal(await main.locator('.source-code').textContent(),file.content);
   assert.equal(await main.locator('.source-code script,.source-code iframe').count(),0);

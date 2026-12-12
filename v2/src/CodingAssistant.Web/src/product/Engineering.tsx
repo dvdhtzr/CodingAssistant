@@ -1,3 +1,4 @@
+import type {JourneyState} from './journeyModel';
 import { useState, useCallback } from 'react';
 import { type ProductClient } from './client';
 import { useProjectQuery } from './scope';
@@ -65,7 +66,7 @@ function TaskBoard({run,plan}:{run:Run;plan:Plan|null}){
   </section>;
 }
 
-export function Engineering({onBusy,onQuality,onPlanning,onKnowledge}:{onBusy:(busy:boolean)=>void;onQuality:()=>void;onPlanning:()=>void;onKnowledge?:()=>void}){
+export function Engineering({journey,onBusy,onQuality,onPlanning,onKnowledge}:{journey:JourneyState;onBusy:(busy:boolean)=>void;onQuality:()=>void;onPlanning:()=>void;onKnowledge?:()=>void}){
   const latest=useProjectQuery('latest-run',readRun),planning=useProjectQuery('implementation-plan',readPlan);
   const [confirm,setConfirm]=useState<{kind:'start'|'resume'|'stop';key:string}|null>(null);
   const action=useOwnerAction(onBusy,()=>{latest.reload();planning.reload();});
@@ -95,8 +96,9 @@ export function Engineering({onBusy,onQuality,onPlanning,onKnowledge}:{onBusy:(b
     {approved?<p>Current approved plan · revision {plan!.revision}</p>:<div className="next-step"><p>Engineering requires an approved current implementation plan.</p><button disabled={action.busy} onClick={onPlanning}>Review planning</button></div>}
     {plan&&<details><summary>Exact plan binding</summary><code className="digest">{plan.planSha256}</code></details>}
     <div className="button-row" id="journey-engineering" tabIndex={-1}>
-      <button className="primary" disabled={disabled||!approved||active||!!confirm} onClick={()=>request('start')}>{run?'Start new source-only run':'Start source-only engineering'}</button>
-      {resumable(run,plan)&&<button disabled={disabled||!!confirm} onClick={()=>request('resume')}>Resume from saved source</button>}
+      {!run&&<button className={journey.action==='start-source'?'primary':undefined} disabled={disabled||!approved||active||!!confirm} onClick={()=>request('start')}>Start source-only engineering</button>}
+      {resumable(run,plan)&&<button className={journey.action==='resume-source'?'primary':undefined} disabled={disabled||!!confirm} onClick={()=>request('resume')}>Resume from saved source</button>}
+      {run&&!active&&<details><summary>Other engineering operations</summary><p>A new source-only run is distinct from resuming retained work. Inspect saved evidence before choosing this operation.</p><button disabled={disabled||!approved||active||!!confirm} onClick={()=>request('start')}>Start new source-only run</button></details>}
       {active&&<button disabled={disabled||!!confirm} onClick={()=>request('stop')}>Stop engineering run</button>}
     </div>
     {confirm&&<div className="confirmation"><p>{confirm.kind==='stop'?'Stop this exact run? The Host will fence late writes.':confirm.kind==='resume'?'Resume from this exact latest stopped run? The Host validates the retained prefix and source.':'Admit a new source-only run using the exact approved plan? This invokes the configured local Software Engineer. It does not permit executing generated source.'}</p>
@@ -107,11 +109,11 @@ export function Engineering({onBusy,onQuality,onPlanning,onKnowledge}:{onBusy:(b
       {run.run.errorCode&&<p className="error">{run.run.errorCode}</p>}<p className="digest">{run.run.id}</p>
       <p>{run.files.length} retained source files · Last updated {new Date(run.run.updatedUtc).toLocaleString()}</p>
       <button onClick={onQuality} disabled={action.busy}>Inspect source and quality</button></section>
-      <TaskBoard key={run.run.id} run={run} plan={plan}/>
+      <details><summary>Inspect engineering board</summary><TaskBoard key={run.run.id} run={run} plan={plan}/></details>
       <details><summary>Run event timeline ({run.events.length})</summary>{run.events.slice(-100).map(e=><article className="message" key={e.sequence}><strong>#{e.sequence} · {e.kind}</strong><p>{e.detail}</p><small>{e.createdUtc}</small></article>)}
         {run.events.length>100&&<p>Showing the latest 100 recorded events.</p>}</details>
-      <MessageHistory key={'engineering-'+run.run.id} run={run} agent={false}/>
-      <MessageHistory key={'agents-'+run.run.id} run={run} agent/>
+      <details><summary>Engineering assignments and agent communications</summary><MessageHistory key={'engineering-'+run.run.id} run={run} agent={false}/>
+      <MessageHistory key={'agents-'+run.run.id} run={run} agent/></details>
     </>}
     <DelegationAndCollaboration onBusy={onBusy} plan={approved?plan:null} run={run}/>
   </section>;

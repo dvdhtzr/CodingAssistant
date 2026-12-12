@@ -307,11 +307,9 @@ test('saved discovery, exact owner review, architecture decisions and plan appro
     assert.equal(await page.getByLabel('Custom answer or additional details').inputValue(),'Keep history');
     await page.getByRole('button',{name:'Send answer'}).click();
     await page.getByRole('button',{name:'Draft specification',exact:true}).click();
-    await page.getByRole('button',{name:'Review approval'}).click();
     await page.getByRole('button',{name:'Approve specification',exact:true}).click();
     await page.getByText('SPECIFICATION_CONFLICT',{exact:true}).waitFor();
     assert.equal(writes.filter(x=>x.suffix==='/interview/approval').length,1);
-    await page.getByRole('button',{name:'Review approval'}).click();
     await page.getByRole('button',{name:'Approve specification',exact:true}).click();
     await page.waitForURL('**#project='+A+'&view=planning');
     await page.getByRole('heading',{name:'Architecture & implementation plan',exact:true}).waitFor();
@@ -319,12 +317,10 @@ test('saved discovery, exact owner review, architecture decisions and plan appro
     for(const topic of ['technology-stack','architecture-style']){
       const section=page.locator('#review-'+topic);
       await section.getByRole('button',{name:'Request recommendation',exact:true}).click();
-      await section.getByRole('button',{name:'Review selected choice'}).click();
       await section.getByRole('button',{name:'Approve architecture choice'}).click();
       await section.getByText('Approved',{exact:true}).waitFor();
     }
     await page.getByRole('button',{name:'Generate implementation plan'}).click();
-    await page.getByRole('button',{name:'Review plan approval'}).click();
     await page.getByRole('button',{name:'Approve implementation plan'}).click();
     await page.waitForURL('**#project='+A+'&view=engineering');
     await page.getByRole('button',{name:'Start source-only engineering',exact:true}).waitFor();
@@ -441,6 +437,7 @@ test('source-only engineering and independent review are explicit, saved and nev
     assert.equal(writes.length,0);
     await main.getByRole('button',{name:'Confirm start',exact:true}).click();
     await main.getByText('Latest run · Running',{exact:true}).waitFor();
+    await main.getByText('Inspect engineering board',{exact:true}).click();
     await main.getByText(/Recorded assignment: SoftwareEngineer/).waitFor();
     await main.getByRole('button',{name:'Freeze displayed run'}).click();
     await main.getByRole('button',{name:'Stop engineering run'}).click();
@@ -448,6 +445,7 @@ test('source-only engineering and independent review are explicit, saved and nev
     await main.getByText('Latest run · Interrupted',{exact:true}).waitFor();
     await main.getByText(/Frozen browser snapshot/).waitFor();
     await main.getByRole('button',{name:'Return to live readback'}).click();
+    await main.getByText('Other engineering operations',{exact:true}).click();
     await main.getByRole('button',{name:'Start new source-only run'}).click();
     await main.getByRole('button',{name:'Confirm start',exact:true}).click();
     await main.getByText('Latest run · Generated',{exact:true}).waitFor();
@@ -455,6 +453,7 @@ test('source-only engineering and independent review are explicit, saved and nev
     await guide.getByText(/Current complete source and exact lineage are not established/).waitFor();
     assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('view'),'engineering');
     await main.getByRole('button',{name:'Inspect source and quality'}).click();
+    await main.getByText('Inspect saved source and ZIP export',{exact:true}).click();
     await main.locator('.source-code').waitFor();
     assert.match(await main.locator('.source-code').textContent(), /window\.generatedExecuted=true/);
     assert.equal(await page.evaluate(()=>window.generatedExecuted),undefined);

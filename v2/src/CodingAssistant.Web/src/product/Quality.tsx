@@ -1,3 +1,4 @@
+import type {JourneyState} from './journeyModel';
 import {useState,useCallback} from 'react';
 import type {ProductClient} from './client';
 import {useProjectQuery} from './scope';
@@ -66,7 +67,7 @@ function ReviewDetails({review,kind,current}:{review:Review;kind:ReviewKind;curr
   </article>;
 }
 
-export function Quality({onBusy,onEngineering,onKnowledge}:{onBusy:(busy:boolean)=>void;onEngineering:()=>void;onKnowledge?:(kind:ReviewKind)=>void}){
+export function Quality({journey,onBusy,onEngineering,onKnowledge}:{journey:JourneyState;onBusy:(busy:boolean)=>void;onEngineering:()=>void;onKnowledge?:(kind:ReviewKind)=>void}){
   const latest=useProjectQuery('latest-run',readRun),delivery=useProjectQuery('delivery-evidence',readDelivery),lead=useProjectQuery('latest-lead',readLead),qa=useProjectQuery('latest-qa',readQa);
   const [historical,setHistorical]=useState('');
   const [scopeOpen,setScopeOpen]=useState(false),[atlasOpen,setAtlasOpen]=useState(false),[importsOpen,setImportsOpen]=useState(false);
@@ -89,23 +90,23 @@ export function Quality({onBusy,onEngineering,onKnowledge}:{onBusy:(busy:boolean
     <p className="muted">Implementation complete, static review, runtime qualification and product acceptance are distinct. Execution and delivery permission remain disabled.</p>
     {error&&<p role="alert" className="error">{error} New review actions disabled.</p>}{action.error&&<p role="alert" className="error">{action.error}</p>}
     {!run&&!latest.loading&&<button onClick={onEngineering}>Open engineering workspace</button>}
-    {run&&<><p>Latest run: {run.run.state} · <code className="digest">{run.run.id}</code></p><SourceFiles key={run.run.id} run={run} onBusy={onBusy}/>
-      <details onToggle={e=>setScopeOpen(e.currentTarget.open)}><summary>Read source readiness and verification scope</summary>{scopeOpen&&<ScopeEvidence key={run.run.id} runId={run.run.id}/>}</details>
-      <details onToggle={e=>setAtlasOpen(e.currentTarget.open)}><summary>Explore Code Atlas and retained graph checkpoints</summary>{atlasOpen&&<AtlasWorkspace key={run.run.id} run={run}/>}</details></>}
-    <details onToggle={e=>setImportsOpen(e.currentTarget.open)}><summary>Import or compare a public GitHub commit</summary>{importsOpen&&<PublicAtlasImports onBusy={onBusy}/>}</details>
     <section className="next-step" id="journey-reviews" tabIndex={-1}><h3>Independent reviews</h3>
       {onKnowledge&&<div className="button-row"><button disabled={action.busy} onClick={()=>onKnowledge('lead')}>Select Knowledge for Lead review</button><button disabled={action.busy} onClick={()=>onKnowledge('qa')}>Select Knowledge for QA review</button></div>}
       {!eligible&&<p>Start is unavailable until the Host reports complete current source and exact lineage.</p>}
       {(['lead','qa'] as const).map(kind=>{const r=kind==='lead'?lead.value:qa.value;return <div key={kind}>
         {r?<ReviewDetails review={r} kind={kind} current={currentReview(r,run,d)}/>:<p>No saved {kind==='lead'?'Lead':'QA'} review.</p>}
-        <button disabled={disabled||!eligible||reviewActive||!!confirm} onClick={()=>setConfirm({kind,verb:'start',binding:key(kind,'start')})}>Start independent {kind==='lead'?'Lead':'QA'} review</button>
+        <button className={journey.action===(kind==='lead'?'start-lead-review':'start-qa-review')?'primary':undefined} disabled={disabled||!eligible||reviewActive||!!confirm} onClick={()=>setConfirm({kind,verb:'start',binding:key(kind,'start')})}>Start independent {kind==='lead'?'Lead':'QA'} review</button>
         {r?.state==='Running'&&<button disabled={disabled||!!confirm} onClick={()=>setConfirm({kind,verb:'stop',binding:key(kind,'stop')})}>Stop {kind==='lead'?'Lead':'QA'} review</button>}</div>;})}
       {confirm&&<div className="confirmation"><p>{confirm.verb==='start'?'Request the configured independent reviewer for this exact source and lineage?':'Stop this exact independent review?'}</p>
         <p className="digest">{confirm.binding}</p><button className="primary" disabled={disabled||key(confirm.kind,confirm.verb)!==confirm.binding} onClick={dispatch}>Confirm {confirm.verb}</button><button onClick={()=>setConfirm(null)}>Cancel</button></div>}
     </section>
-    <RepairWorkspace onBusy={onBusy} run={run} delivery={d} lead={lead.value} qa={qa.value} onHistorical={setHistorical}/>
-    {historical&&<><HistoricalSource key={historical} runId={historical} onBusy={onBusy} onClose={()=>setHistorical('')}/><HistoricalIssues key={'issues:'+historical} runId={historical} current={run} delivery={d} onBusy={onBusy}/></>}
+    <RepairWorkspace journey={journey} onBusy={onBusy} run={run} delivery={d} lead={lead.value} qa={qa.value} onHistorical={setHistorical}/>
     {delivery.value&&<DeliveryPanel evidence={delivery.value} onHistorical={setHistorical}/>}
+    {run&&<><p>Latest run: {run.run.state} · <code className="digest">{run.run.id}</code></p><details><summary>Inspect saved source and ZIP export</summary><SourceFiles key={run.run.id} run={run} onBusy={onBusy}/></details>
+      <details onToggle={e=>setScopeOpen(e.currentTarget.open)}><summary>Read source readiness and verification scope</summary>{scopeOpen&&<ScopeEvidence key={run.run.id} runId={run.run.id}/>}</details>
+      <details onToggle={e=>setAtlasOpen(e.currentTarget.open)}><summary>Explore Code Atlas and retained graph checkpoints</summary>{atlasOpen&&<AtlasWorkspace key={run.run.id} run={run}/>}</details></>}
+    <details onToggle={e=>setImportsOpen(e.currentTarget.open)}><summary>Import or compare a public GitHub commit</summary>{importsOpen&&<PublicAtlasImports onBusy={onBusy}/>}</details>
+    {historical&&<><HistoricalSource key={historical} runId={historical} onBusy={onBusy} onClose={()=>setHistorical('')}/><HistoricalIssues key={'issues:'+historical} runId={historical} current={run} delivery={d} onBusy={onBusy}/></>}
   </section>;
 }
 function HistoricalSource({runId,onBusy,onClose}:{runId:string;onBusy:(busy:boolean)=>void;onClose:()=>void}){

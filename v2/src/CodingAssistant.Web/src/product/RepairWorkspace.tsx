@@ -1,3 +1,4 @@
+import type {JourneyState} from './journeyModel';
 import {useState,useCallback} from 'react';
 import type {ProductClient} from './client';
 import {useProjectQuery} from './scope';
@@ -90,7 +91,7 @@ function RecheckPanel({cycle:cy,run,delivery,onBusy}:{cycle:Cycle;run:Run|null;d
     <button disabled={action.busy} onClick={()=>void action.reconcile(s=>read(action.client,action.projectId,s))}>Refresh recheck</button></div>;
 }
 
-export function RepairWorkspace({onBusy,run,delivery,lead,qa,onHistorical}:{onBusy:(busy:boolean)=>void;run:Run|null;delivery:Delivery|null;lead:Review|null;qa:Review|null;onHistorical:(id:string)=>void}){
+export function RepairWorkspace({journey,onBusy,run,delivery,lead,qa,onHistorical}:{journey:JourneyState;onBusy:(busy:boolean)=>void;run:Run|null;delivery:Delivery|null;lead:Review|null;qa:Review|null;onHistorical:(id:string)=>void}){
   const p=useProjectQuery('repair-proposal',readProposal),cycles=useProjectQuery('repair-cycles',readCycles);
   const action=useOwnerAction(onBusy,()=>{p.reload();cycles.reload();});
   const readback=(s:AbortSignal)=>Promise.all([readProposal(action.client,action.projectId,s),readCycles(action.client,action.projectId,s)]);
@@ -132,7 +133,7 @@ export function RepairWorkspace({onBusy,run,delivery,lead,qa,onHistorical}:{onBu
   }
   return <section className="next-step" id="journey-repair" tabIndex={-1}><div className="section-heading"><h3>Repair and independent recheck</h3><button disabled={action.busy} onClick={()=>void action.reconcile(readback)}>Refresh repair evidence</button></div>
     {(p.error||cycles.error)&&<p role="alert">{p.error||cycles.error}</p>}{action.error&&<p role="alert" className="error">{action.error}</p>}
-    {run?.run.state==='Generated'&&<Issues key={run.run.id} run={run} current={run} delivery={delivery} onBusy={onBusy}/>}
+    {run?.run.state==='Generated'&&<details><summary>Inspect saved engineering issues</summary><Issues key={run.run.id} run={run} current={run} delivery={delivery} onBusy={onBusy}/></details>}
     {([['lead',lead],['qa',qa]] as const).map(([kind,r])=>r&&<button key={kind} disabled={disabled||inFlight||!currentReview(r,run,delivery)||r.state!=='Reviewed'||!r.reports.some(f=>f.findings.length)} onClick={()=>propose(r,kind)}>Prepare {kind==='lead'?'Lead':'QA'} finding proposal</button>)}
     {prop&&<article className="planning-card"><h4>Repair proposal · {prop.state} · r{prop.revision}</h4><p>{prop.origin} · {eligible?'Current exact source':'Historical or stale'}</p>
       <p className="digest">{prop.proposalSha256} · Triage {prop.triageSha256}</p>
@@ -141,7 +142,7 @@ export function RepairWorkspace({onBusy,run,delivery,lead,qa,onHistorical}:{onBu
         {d?<p>{d.classification}: {d.rationale}</p>:<FindingTriage disabled={disabled||!eligible||inFlight} finding={f} submit={(classification,rationale)=>void action.run(async s=>proposal(await action.client.engineering('V9ClassifyRepair',action.projectId,s,{path:{proposalId:prop.id},body:{proposalSha256:prop.proposalSha256,expectedRevision:prop.revision,path:f.path,index:f.index,classification,rationale}}),action.projectId),readback)}/>}</details>;})}
       <fieldset disabled={disabled||!eligible||inFlight||prop.state!=='Classified'||!!confirm}><legend>Choose exact defect paths (one to three)</legend>
         {prop.candidatePaths.map(path=><label className="choice-row" key={path}><input type="checkbox" checked={paths.includes(path)} disabled={!paths.includes(path)&&paths.length>=3} onChange={e=>setChosen(old=>e.target.checked?[...old.filter(x=>prop.candidatePaths.includes(x)),path]:old.filter(x=>x!==path))}/>{path}</label>)}
-        <button className="primary" disabled={!paths.length} onClick={()=>setConfirm({binding:prop.proposalSha256+':'+prop.triageSha256+':'+prop.revision,paths:[...paths]})}>Review bounded repair</button>{canStage&&<button disabled={paths.length<2} onClick={()=>setConfirm({binding:prop.proposalSha256+':'+prop.triageSha256+':'+prop.revision,paths:[...paths],staged:true})}>Review staged static-web repair</button>}{alternate&&root&&<button disabled={!paths.length} onClick={()=>setConfirm({binding:prop.proposalSha256+':'+prop.triageSha256+':'+prop.revision,paths:[...paths],alternateRoot:root})}>Review alternate repair strategy</button>}</fieldset>
+        <button className={journey.action==='review-repair'?'primary':undefined} disabled={!paths.length} onClick={()=>setConfirm({binding:prop.proposalSha256+':'+prop.triageSha256+':'+prop.revision,paths:[...paths]})}>Review bounded repair</button>{canStage&&<button disabled={paths.length<2} onClick={()=>setConfirm({binding:prop.proposalSha256+':'+prop.triageSha256+':'+prop.revision,paths:[...paths],staged:true})}>Review staged static-web repair</button>}{alternate&&root&&<button disabled={!paths.length} onClick={()=>setConfirm({binding:prop.proposalSha256+':'+prop.triageSha256+':'+prop.revision,paths:[...paths],alternateRoot:root})}>Review alternate repair strategy</button>}</fieldset>
       {confirm&&<div className="confirmation"><p>{confirm.staged?'Request staged static-web repair of exactly these paths? Host validates static-web eligibility and stages replacements before a complete commit.':confirm.alternateRoot?'Authorize one alternate source-only repair of exactly these paths from the independently reviewed current child?':'Authorize one primary source-only repair of exactly these paths?'} Findings remain open. No execution consent.</p><p>{confirm.paths.join(', ')}</p><p className="digest">{confirm.binding}</p>
         <button className="primary" disabled={disabled||!eligible||inFlight||(!!confirm.alternateRoot&&(!alternate||confirm.alternateRoot!==root))||confirm.binding!==prop.proposalSha256+':'+prop.triageSha256+':'+prop.revision} onClick={admit}>Authorize exact repair</button><button onClick={()=>setConfirm(null)}>Cancel</button></div>}
       {root&&root!==prop.id&&<><h4>Origin recovery</h4><Recovery key={root} proposalId={root}/>{recovery.value?.action==='ChangeStrategy'&&!alternate&&<p className="muted">Awaiting a current, independently reviewed child proposal for alternate preparation.</p>}</>}
@@ -152,6 +153,6 @@ export function RepairWorkspace({onBusy,run,delivery,lead,qa,onHistorical}:{onBu
       {openSuccessor===c.id&&<SuccessorPanel key={c.id} cy={c} blocked={disabled||inFlight} onBusy={onBusy} reload={()=>{p.reload();cycles.reload();}} onClose={()=>setOpenSuccessor('')}/>}
       {['Queued','Running'].includes(c.jobState)&&<button disabled={disabled} onClick={()=>setStop(c.id)}>Review stop repair</button>}
       {stop===c.id&&<div className="confirmation"><p>Stop this exact repair cycle?</p><button disabled={disabled} onClick={()=>{setStop('');void action.run(async s=>cycle(await action.client.engineering('V9CancelRepairCycle',action.projectId,s,{path:{cycleId:c.id}}),action.projectId),readback);}}>Confirm stop</button><button onClick={()=>setStop('')}>Cancel</button></div>}
-      <button onClick={()=>setOpenRecheck(old=>old===c.id?'':c.id)}>{openRecheck===c.id?'Hide':'Inspect'} independent recheck</button>{openRecheck===c.id&&<RecheckPanel cycle={c} run={run} delivery={delivery} onBusy={onBusy}/>}</article>)}
+      <button className={journey.action==='review-recheck'&&c.current&&c.jobState==='Succeeded'?'primary':undefined} onClick={()=>setOpenRecheck(old=>old===c.id?'':c.id)}>{openRecheck===c.id?'Hide':'Inspect'} independent recheck</button>{openRecheck===c.id&&<RecheckPanel cycle={c} run={run} delivery={delivery} onBusy={onBusy}/>}</article>)}
   </section>;
 }

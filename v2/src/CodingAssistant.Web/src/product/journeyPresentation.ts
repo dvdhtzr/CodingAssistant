@@ -11,9 +11,9 @@ export const statusTitle:Record<JourneyStatus,string>={
 };
 const actions:Record<JourneyAction,string>={
   refresh:'Refresh saved state', 'begin-discovery':'Begin discovery', 'answer-question':'Answer the current question',
-  'draft-specification':'Draft requirements', 'approve-specification':'Review requirements approval',
+  'draft-specification':'Draft requirements', 'approve-specification':'Approve the exact saved requirements',
   'request-architecture':'Request the architecture recommendation', 'review-architecture':'Review the recommended choice',
-  'generate-plan':'Generate the implementation plan', 'approve-plan':'Review plan approval',
+  'generate-plan':'Generate the implementation plan', 'approve-plan':'Approve the exact implementation plan',
   'start-source':'Authorize source-only engineering', 'resume-source':'Review source resume',
   'inspect-run':'Inspect the saved run', 'start-lead-review':'Review Lead review admission',
   'start-qa-review':'Review QA review admission', 'inspect-review':'Inspect the saved review',

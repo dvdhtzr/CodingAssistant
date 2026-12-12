@@ -1,0 +1,7 @@
+# AET-11 Guided Journey — WP4 interaction source checkpoint
+
+Based on the approved five-package plan and exact WP3 baseline 02ba5d137f136dfc53754df9f384d30117623a57.
+
+Source changes: inline explicit specification, architecture and plan approvals beside reviewed content (no separate presentation-only opening step); exact existing request handlers and persisted readbacks unchanged. Architecture recommendation and material tradeoff first; alternatives and deferral remain accessible. Current journey recommendation informs workroom primary styling; no additional authority or mutation. Fresh source generation is a deliberate secondary operation when a saved run exists. Engineering board, communications, source export, decision inbox and issue inspection remain accessible via native expandable sections. Quality review and repair precede optional source inspection; recheck and repair controls receive contextual emphasis. Browser and real-Host acceptance scripts adapted to direct approval and deliberate inspection.
+
+This is a source checkpoint, **not WP4 completion or WP5 acceptance**. Remaining: inspect all interactions and cross-workroom primary precedence, stale/blocked paths, recovery/triage and exact approvals, optional capability presentation, tests and consolidated WP5 validation. Review any tests beyond the updated scripts for selector changes. No build/typecheck/browser/Host or owner-local usability evidence yet. No changes to Host contracts, execution, model pins, authorization or owner-local data. No main merge or AET-11 qualification.
