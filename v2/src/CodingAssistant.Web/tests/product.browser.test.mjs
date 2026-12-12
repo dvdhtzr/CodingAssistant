@@ -316,8 +316,18 @@ test('source-only engineering and independent review are explicit, saved and nev
     const run=(id,state,files=[])=>({run:{id,projectId:A,planRevision:1,planSha256:planHash,specificationVersion:1,specificationSha256:specHash,architectureSha256:archHash,
       model:'fixture:7b',state,phase:state==='Generated'?'SourceOnlyGenerated':state,createdUtc:time,updatedUtc:time,errorCode:null},
       tasks:[task(state==='Generated'?'Completed':state==='Interrupted'?'Interrupted':'Running')],events:[{sequence:1,kind:'SavedRun',detail:'Fixture event',createdUtc:time}],files});
-    let latest=null,lead=null,starts=0,mismatch=true;
+    let latest=null,lead=null,starts=0,mismatch=true,cycles=[],badPreview=true;
     const writes=[],unexpected=[];
+    const failedId='a'.repeat(32),failedChild='b'.repeat(32),proposalId='c'.repeat(32),successorId='d'.repeat(32),successorChild='e'.repeat(32),recheckId='f'.repeat(32);
+    const repairCycle=(id,runId,current,jobState,runStatus,stagedProtocol=null)=>({id,projectId:A,runId,parentRunId:run2,proposalId,model:'fixture:7b',
+      paths:['app.js','index.html'],parentSourceSha256:sourceHash,sourceSha256:sourceHash,bindingSha256:bindingHash,jobState,runStatus,
+      phase:runStatus,errorCode:jobState==='Failed'?'MODEL_OUTPUT_REJECTED':null,current,createdUtc:time,stagedProtocol,grantId:null,executionEnabled:false,verified:false});
+    const failedCycle=repairCycle(failedId,failedChild,true,'Failed','Failed');
+    const successCycle=repairCycle(successorId,successorChild,true,'Succeeded','Generated','static-web-staged-repair-v1');
+    const preview={projectId:A,failedCycleId:failedId,failedChildRunId:failedChild,failedBindingSha256:bindingHash,failedEvidenceSha256:'a'.repeat(64),
+      parentRunId:run2,parentSourceSha256:sourceHash,proposalId,proposalSha256:'b'.repeat(64),triageSha256:'c'.repeat(64),triageRevision:2,
+      paths:['app.js','index.html'],model:'fixture:7b',modelDigest:'d'.repeat(64),confirmation:'AUTHORIZE STAGED REPAIR SUCCESSOR '+'e'.repeat(64)};
+    const recheck={id:recheckId,cycleId:successorId,state:'Succeeded',createdUtc:time,findings:[]};
     const delivery=()=>({projectId:A,runId:latest?.run.id??null,sourceSha256:latest?.run.state==='Generated'?sourceHash:null,lineageSha256:latest?.run.state==='Generated'?lineageHash:null,
       planSha256:planHash,specificationSha256:specHash,architectureSha256:archHash,currentSource:latest?.run.state==='Generated',implementationComplete:latest?.run.state==='Generated',
       blockers:['QUALIFIED_VERIFICATION_REQUIRED','PRODUCT_ACCEPTANCE_REQUIRED'],work:[],smoke:[],decisions:[],requiredVerification:['Behavioral test'],plannedRisks:[],
@@ -356,7 +366,10 @@ test('source-only engineering and independent review are explicit, saved and nev
         if(suffix==='/lead-reviews/latest')return json({snapshot:lead});
         if(suffix==='/qa-reviews/latest')return json({snapshot:null});
         if(suffix==='/repair-proposals/latest')return json({snapshot:null});
-        if(suffix==='/repair-cycles')return json({cycles:[]});
+        if(suffix==='/repair-cycles')return json({cycles});
+        if(suffix==='/repair-cycles/'+failedId+'/staged-successor-preview')return json(badPreview?{...preview,failedCycleId:successorId}:preview);
+        if(suffix==='/repair-cycles/'+successorId+'/recheck/latest')return json(recheck);
+        if(suffix==='/repair-cycles/'+successorId+'/recheck/'+recheckId)return json(recheck);
         if(suffix==='/engineering-issues')return json({projectId:A,runId:latest.run.id,sourceSha256:sourceHash,planSha256:planHash,currentSource:true,issues:[],verified:false});
       }
       if(method==='POST'){
@@ -366,6 +379,11 @@ test('source-only engineering and independent review are explicit, saved and nev
           starts++;latest=starts===1?run(run1,'Running'):run(run2,'Generated',[file]);return json(latest,202);
         }
         if(suffix==='/engineering-runs/'+run1+'/cancel'){latest=run(run1,'Interrupted');return json(latest);}
+        if(suffix==='/repair-cycles'){
+          assert.deepEqual(body,{proposalId,proposalSha256:preview.proposalSha256,triageSha256:preview.triageSha256,triageRevision:2,paths:preview.paths,
+            ownerAuthorized:true,strategy:'Primary',stagedProtocol:'static-web-staged-repair-v1',failedCycleId:failedId,successorConfirmation:preview.confirmation});
+          cycles=[{...failedCycle,current:false},successCycle];return json(successCycle);
+        }
         if(suffix==='/lead-reviews'){
           assert.deepEqual(body,{runId:run2,sourceSha256:sourceHash});assert.equal(mismatch,false);
           lead={id:reviewId,projectId:A,runId:run2,model:'fixture:7b',modelDigest:'8'.repeat(64),sourceSha256:sourceHash,planSha256:planHash,lineageSha256:lineageHash,
@@ -409,6 +427,26 @@ test('source-only engineering and independent review are explicit, saved and nev
     await main.getByText('Product acceptance and delivery remain unavailable. Static evidence is not a successful build or functional test.',{exact:true}).waitFor();
     assert.deepEqual(unexpected,[]);
     assert.equal(await page.locator('iframe').count(),0);
+    // Exact successor preview is read-only and refuses a mismatched failed-cycle ID.
+    cycles=[failedCycle];latest=run(failedChild,'Failed',[file]);
+    await main.getByRole('button',{name:'Refresh saved evidence'}).click();
+    await main.getByRole('button',{name:'Inspect staged successor eligibility'}).click();
+    await main.getByText(/No successor authority established/).waitFor();
+    assert.equal(await main.getByRole('button',{name:'Authorize exact staged successor'}).count(),0);
+    await main.getByRole('button',{name:'Close successor preview'}).click();
+    badPreview=false;
+    await main.getByRole('button',{name:'Inspect staged successor eligibility'}).click();
+    const confirm=main.getByRole('button',{name:'Authorize exact staged successor'});
+    await confirm.waitFor();assert.equal(await confirm.isDisabled(),true);
+    await main.getByLabel('I authorize this exact staged successor only.').check();
+    assert.equal(writes.filter(w=>w.suffix==='/repair-cycles').length,0);
+    await confirm.click();
+    await main.getByText('Repair cycle · Succeeded · Generated',{exact:true}).waitFor();
+    assert.equal(writes.filter(w=>w.suffix==='/repair-cycles').length,1);
+    const completed=main.locator('article.planning-card').filter({has:main.getByRole('heading',{name:'Repair cycle · Succeeded · Generated',exact:true})});
+    await completed.getByRole('button',{name:'Inspect independent recheck'}).click();
+    await completed.getByText('Succeeded · Recheck '+recheckId,{exact:true}).waitFor();
+    assert.deepEqual(unexpected,[]);
   });
 });
 
