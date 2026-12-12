@@ -139,6 +139,7 @@ try{
   const zip=await readFile(await download.path());
   assert.equal(zip.subarray(0,4).toString('hex'),'504b0304');
   report.zipSha256=createHash('sha256').update(zip).digest('hex');
+  await writeFile(join(dirname(reportPath),'v9-product-source.zip'),zip,{flag:'wx'});
   report.sourceAndAtlas=true;
   for(const kind of ['Lead','QA']){
     await button('Start independent '+kind+' review').click();
