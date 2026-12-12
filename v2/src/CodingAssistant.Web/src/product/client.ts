@@ -2,10 +2,13 @@ import { ApiError, invalidateSession, sessionToken } from '../shared/api';
 import type { ProductOperations } from './generated/product.generated';
 import type { ProductOperations as NextOperations } from './generated/next.generated';
 import type { ProductOperations as EngineeringOperations } from './generated/engineering.generated';
+import type { ProductOperations as AdvancedOperations } from './generated/advanced.generated';
+import type { ProductOperations as CapabilityOperations } from './generated/capabilities.generated';
 import { interviewView, decisionsView, decisionView, planReadView, planView } from './planningModel';
 import { featureView, projectList, projectView, statusView, validId } from './model';
 
-type Operations = ProductOperations & NextOperations & EngineeringOperations;
+type Operations = ProductOperations & NextOperations & EngineeringOperations & AdvancedOperations & CapabilityOperations;
+type ContextReads = 'V9LocalModels' | 'V9Interview' | 'V9ArchitectureDecisions' | 'V9ArchitectureReadiness' | 'V9ImplementationPlan' | 'V9ProjectActivity';
 type Response<K extends keyof Operations> = Operations[K]['response'];
 type Body<K extends keyof Operations> = Operations[K]['body'];
 type CoreId = Exclude<keyof Operations, 'V9LocalSession'>;
@@ -95,6 +98,66 @@ const operations = {
   V9CancelRepairCycle: { method: 'POST', route: '/api/projects/{projectId}/repair-cycles/{cycleId}/cancel', status: 200 },
   V9IssueDisposition: { method: 'POST', route: '/api/projects/{projectId}/engineering-issues/{issueId}/disposition', status: 200 },
   V9RepairRecovery: { method: 'GET', route: '/api/projects/{projectId}/repair-proposals/{proposalId}/recovery', status: 200 },
+  V9StartDecision: { method: 'POST', route: '/api/projects/{projectId}/collaboration/{sessionId}/decisions', status: 200 },
+  V9Decisions: { method: 'GET', route: '/api/projects/{projectId}/collaboration/{sessionId}/decisions', status: 200 },
+  V9DelegatedReviews: { method: 'GET', route: '/api/projects/{projectId}/collaboration/{sessionId}/reviews', status: 200 },
+  V9DispatchReview: { method: 'POST', route: '/api/projects/{projectId}/collaboration/{sessionId}/decisions/{decisionId}/review', status: 200 },
+  V9PreviewRepairGrant: { method: 'POST', route: '/api/projects/{projectId}/collaboration/{sessionId}/repair-grants/preview', status: 200 },
+  V9ApproveRepairGrant: { method: 'POST', route: '/api/projects/{projectId}/collaboration/{sessionId}/repair-grants', status: 200 },
+  V9RepairGrants: { method: 'GET', route: '/api/projects/{projectId}/collaboration/{sessionId}/repair-grants', status: 200 },
+  V9RevokeRepairGrant: { method: 'POST', route: '/api/projects/{projectId}/collaboration/{sessionId}/repair-grants/{grantId}/revoke', status: 200 },
+  V9AdmitDelegatedRepair: { method: 'POST', route: '/api/projects/{projectId}/collaboration/{sessionId}/repairs', status: 200 },
+  V9StartDelegatedTriage: { method: 'POST', route: '/api/projects/{projectId}/collaboration/{sessionId}/triage', status: 200 },
+  V9DelegatedTriage: { method: 'GET', route: '/api/projects/{projectId}/collaboration/{sessionId}/triage', status: 200 },
+  V9AdaptiveRemediation: { method: 'GET', route: '/api/projects/{projectId}/collaboration/{sessionId}/adaptive-work-plan', status: 200 },
+  V9PreviewLineage: { method: 'POST', route: '/api/projects/{projectId}/collaboration/{sessionId}/lineage-repair/preview', status: 200 },
+  V9LineageIds: { method: 'GET', route: '/api/projects/{projectId}/collaboration/{sessionId}/lineage-repair', status: 200 },
+  V9ApproveLineage: { method: 'POST', route: '/api/projects/{projectId}/collaboration/{sessionId}/lineage-repair', status: 200 },
+  V9AdmitLineage: { method: 'POST', route: '/api/projects/{projectId}/collaboration/{sessionId}/lineage-repair/admit', status: 200 },
+  V9LineageAuthorization: { method: 'GET', route: '/api/projects/{projectId}/collaboration/lineage-repair/{authorizationId}', status: 200 },
+  V9RevokeLineage: { method: 'POST', route: '/api/projects/{projectId}/collaboration/lineage-repair/{authorizationId}/revoke', status: 200 },
+  V9AtlasImports: { method: 'GET', route: '/api/projects/{projectId}/atlas-imports', status: 200 },
+  V9ImportAtlas: { method: 'POST', route: '/api/projects/{projectId}/atlas-imports', status: 200 },
+  V9ImportedAtlasDrift: { method: 'GET', route: '/api/projects/{projectId}/atlas-imports/drift', status: 200 },
+  V9AtlasImport: { method: 'GET', route: '/api/projects/{projectId}/atlas-imports/{importId}', status: 200 },
+  V9AtlasImportFile: { method: 'GET', route: '/api/projects/{projectId}/atlas-imports/{importId}/file', status: 200 },
+  V9AtlasImportPath: { method: 'GET', route: '/api/projects/{projectId}/atlas-imports/{importId}/path', status: 200 },
+  V9KnowledgeCurationEvidence: { method: 'GET', route: '/api/projects/{projectId}/knowledge/curation/evidence', status: 200 },
+  V9KnowledgeSources: { method: 'GET', route: '/api/projects/{projectId}/knowledge/sources', status: 200 },
+  V9KnowledgeSourcePreview: { method: 'POST', route: '/api/projects/{projectId}/knowledge/sources/preview', status: 200 },
+  V9KnowledgeApproveSource: { method: 'POST', route: '/api/projects/{projectId}/knowledge/sources/approve', status: 200 },
+  V9KnowledgeRevokePreview: { method: 'POST', route: '/api/projects/{projectId}/knowledge/sources/revoke-preview', status: 200 },
+  V9KnowledgeRevokeSource: { method: 'POST', route: '/api/projects/{projectId}/knowledge/sources/revoke', status: 204 },
+  V9KnowledgeIndexPreview: { method: 'POST', route: '/api/projects/{projectId}/knowledge/index/preview', status: 200 },
+  V9KnowledgeIndex: { method: 'POST', route: '/api/projects/{projectId}/knowledge/index', status: 204 },
+  V9KnowledgeSearchPreview: { method: 'POST', route: '/api/projects/{projectId}/knowledge/search/preview', status: 200 },
+  V9KnowledgeSearch: { method: 'POST', route: '/api/projects/{projectId}/knowledge/search', status: 200 },
+  V9KnowledgeArchitecturePreview: { method: 'POST', route: '/api/projects/{projectId}/knowledge/architecture/preview', status: 200 },
+  V9KnowledgeRecommend: { method: 'POST', route: '/api/projects/{projectId}/knowledge/architecture/recommend', status: 200 },
+  V9KnowledgeUsage: { method: 'GET', route: '/api/projects/{projectId}/knowledge/architecture/usage/{proposalSha256}', status: 200 },
+  V9KnowledgeRequirementsPreview: { method: 'POST', route: '/api/projects/{projectId}/knowledge/requirements/preview', status: 200 },
+  V9KnowledgeDraft: { method: 'POST', route: '/api/projects/{projectId}/knowledge/requirements/draft', status: 200 },
+  V9KnowledgePlanPreview: { method: 'POST', route: '/api/projects/{projectId}/knowledge/plan/preview', status: 200 },
+  V9KnowledgePlan: { method: 'POST', route: '/api/projects/{projectId}/knowledge/plan/generate', status: 200 },
+  V9KnowledgeEngineeringPreview: { method: 'POST', route: '/api/projects/{projectId}/knowledge/engineering/preview', status: 200 },
+  V9KnowledgeEngineeringStart: { method: 'POST', route: '/api/projects/{projectId}/knowledge/engineering/start', status: 202 },
+  V9KnowledgeLeadPreview: { method: 'POST', route: '/api/projects/{projectId}/knowledge/lead-review/preview', status: 200 },
+  V9KnowledgeLeadStart: { method: 'POST', route: '/api/projects/{projectId}/knowledge/lead-review/start', status: 202 },
+  V9KnowledgeQaPreview: { method: 'POST', route: '/api/projects/{projectId}/knowledge/qa-review/preview', status: 200 },
+  V9KnowledgeQaStart: { method: 'POST', route: '/api/projects/{projectId}/knowledge/qa-review/start', status: 202 },
+  V9McpGrants: { method: 'GET', route: '/api/projects/{projectId}/mcp-fixture/grants', status: 200 },
+  V9McpGrantPreview: { method: 'POST', route: '/api/projects/{projectId}/mcp-fixture/grants/preview', status: 200 },
+  V9McpApprove: { method: 'POST', route: '/api/projects/{projectId}/mcp-fixture/grants/approve', status: 200 },
+  V9McpRevokePreview: { method: 'POST', route: '/api/projects/{projectId}/mcp-fixture/grants/revoke-preview', status: 200 },
+  V9McpRevoke: { method: 'POST', route: '/api/projects/{projectId}/mcp-fixture/grants/revoke', status: 204 },
+  V9McpInvocationPreview: { method: 'POST', route: '/api/projects/{projectId}/mcp-fixture/invocations/preview', status: 200 },
+  V9McpInvoke: { method: 'POST', route: '/api/projects/{projectId}/mcp-fixture/invocations/run', status: 200 },
+  V9ObservationHistory: { method: 'GET', route: '/api/projects/{projectId}/observatory/invocations', status: 200 },
+  V9ObservationDetail: { method: 'GET', route: '/api/projects/{projectId}/observatory/invocations/{invocationId}', status: 200 },
+  V9ObservationArtifact: { method: 'GET', route: '/api/projects/{projectId}/observatory/artifacts/{invocationId}/{leaseId}', status: 200 },
+  V9ObservationSourceWrite: { method: 'GET', route: '/api/projects/{projectId}/observatory/source-writes/{leaseId}', status: 200 },
+  V9ObservationOrdinaryRecheck: { method: 'GET', route: '/api/projects/{projectId}/observatory/ordinary-rechecks/{jobId}/{leaseId}', status: 200 },
+  V9ObservationLineageRecheck: { method: 'GET', route: '/api/projects/{projectId}/observatory/lineage-rechecks/{jobId}/{leaseId}', status: 200 },
 } as const satisfies { [K in CoreId]: Pick<Operations[K], 'method' | 'route' | 'status'> };
 
 export class ProductError extends ApiError {
@@ -119,7 +182,7 @@ export class ProductClient {
       const value = extraPath?.[key];
       if (key === 'sequence') {
         if (!Number.isSafeInteger(Number(value)) || Number(value) < 1 || !/^[1-9][0-9]*$/.test(String(value))) throw new Error('Invalid sequence');
-      } else if (key === 'issueId') {
+      } else if (key === 'issueId' || key === 'proposalSha256') {
         if (typeof value !== 'string' || !/^[a-f0-9]{64}$/.test(value)) throw new Error('Invalid issue identifier');
       } else if (!validId(value)) throw new Error('Invalid route identifier');
       return encodeURIComponent(String(value));
@@ -208,6 +271,27 @@ export class ProductClient {
     body?: EngineeringOperations[K]['body'];
   } = {}): Promise<Response<K>> {
     return this.send<K>(id, signal, project, args.query as Operations[K]['query'] | undefined, args.body as Body<K> | undefined, undefined, args.path as Record<string, unknown> | undefined);
+  }
+  advanced<K extends keyof AdvancedOperations>(id: K, project: string, signal: AbortSignal, args: {
+    path?: Omit<AdvancedOperations[K]['path'], 'projectId'>;
+    query?: AdvancedOperations[K]['query'];
+    body?: AdvancedOperations[K]['body'];
+  } = {}): Promise<Response<K>> {
+    return this.send<K>(id, signal, project, args.query as Operations[K]['query'] | undefined, args.body as Body<K> | undefined, undefined, args.path as Record<string, unknown> | undefined);
+  }
+  async capability<K extends keyof CapabilityOperations>(id: K, project: string, signal: AbortSignal, args: {
+    path?: Omit<CapabilityOperations[K]['path'], 'projectId'>;
+    query?: CapabilityOperations[K]['query'];
+    body?: CapabilityOperations[K]['body'];
+  } = {}): Promise<Response<K>> {
+    const features = await this.features(signal);
+    if ((id.startsWith('V9Knowledge') && !features.knowledgeEnabled) ||
+        (id.startsWith('V9Mcp') && !features.mcpFixtureEnabled) ||
+        (id.startsWith('V9Observation') && !features.observatoryEnabled)) throw new Error('Host capability not enabled');
+    return this.send<K>(id, signal, project, args.query as Operations[K]['query'] | undefined, args.body as Body<K> | undefined, undefined, args.path as Record<string, unknown> | undefined);
+  }
+  contextRead<K extends ContextReads>(id: K, project: string, signal: AbortSignal, query?: Operations[K]['query']): Promise<Response<K>> {
+    return this.send<K>(id, signal, id === 'V9LocalModels' ? undefined : project, query);
   }
   async sourceArchive(project: string, runId: string, signal: AbortSignal): Promise<Blob> {
     if (!validId(project) || !validId(runId)) throw new Error('Invalid source archive scope');
