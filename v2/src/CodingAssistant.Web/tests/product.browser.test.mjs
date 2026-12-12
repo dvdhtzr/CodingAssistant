@@ -360,7 +360,7 @@ test('source-only engineering and independent review are explicit, saved and nev
     const run=(id,state,files=[])=>({run:{id,projectId:A,planRevision:1,planSha256:planHash,specificationVersion:1,specificationSha256:specHash,architectureSha256:archHash,
       model:'fixture:7b',state,phase:state==='Generated'?'SourceOnlyGenerated':state,createdUtc:time,updatedUtc:time,errorCode:null},
       tasks:[task(state==='Generated'?'Completed':state==='Interrupted'?'Interrupted':'Running')],events:[{sequence:1,kind:'SavedRun',detail:'Fixture event',createdUtc:time}],files});
-    let latest=null,lead=null,starts=0,mismatch=true,cycles=[],badPreview=true;
+    let latest=null,lead=null,starts=0,mismatch=true,cycles=[],badPreview=true,previewReads=0;
     const writes=[],unexpected=[];
     const failedId='a'.repeat(32),failedChild='b'.repeat(32),proposalId='c'.repeat(32),successorId='d'.repeat(32),successorChild='e'.repeat(32),recheckId='f'.repeat(32);
     const repairCycle=(id,runId,current,jobState,runStatus,stagedProtocol=null)=>({id,projectId:A,runId,parentRunId:run2,proposalId,model:'fixture:7b',
@@ -414,7 +414,7 @@ test('source-only engineering and independent review are explicit, saved and nev
         if(suffix==='/repair-proposals/latest')return json({snapshot:null});
         if(suffix==='/repair-cycles')return json({cycles});
         if(suffix==='/repair-proposals/'+proposalId+'/recovery')return json({outcomes:[],cycleInFlight:false,alternateStrategyUsed:false,decision:{action:'Continue',reason:'None'},stopped:null,latestRunId:latest?.run.id??null,latestSourceSha256:latest?sourceHash:null});
-        if(suffix==='/repair-cycles/'+failedId+'/staged-successor-preview')return json(badPreview?{...preview,failedCycleId:successorId}:preview);
+        if(suffix==='/repair-cycles/'+failedId+'/staged-successor-preview'){previewReads++;return json(badPreview?{...preview,failedCycleId:successorId}:preview);}
         if(suffix==='/repair-cycles/'+successorId+'/recheck/latest')return json(recheck);
         if(suffix==='/repair-cycles/'+successorId+'/recheck/'+recheckId)return json(recheck);
         if(suffix==='/engineering-issues')return json({projectId:A,runId:latest.run.id,sourceSha256:sourceHash,planSha256:planHash,currentSource:true,issues:[],verified:false});
@@ -487,10 +487,13 @@ test('source-only engineering and independent review are explicit, saved and nev
     await main.getByText(/No successor authority established/).waitFor();
     assert.equal(await main.getByRole('button',{name:'Authorize exact staged successor'}).count(),0);
     await main.getByRole('button',{name:'Close successor preview'}).click();
+    const rejectedPreviewReads=previewReads;
     badPreview=false;
     await main.getByRole('button',{name:'Inspect staged successor eligibility'}).click();
     const confirm=main.getByRole('button',{name:'Authorize exact staged successor'});
     await confirm.waitFor();assert.equal(await confirm.isDisabled(),true);
+    assert.ok(previewReads>rejectedPreviewReads,'Explicit reopening must fetch fresh preview evidence');
+    assert.equal(writes.filter(w=>w.suffix==='/repair-cycles').length,0);
     await main.getByLabel('I authorize this exact staged successor only.').check();
     assert.equal(writes.filter(w=>w.suffix==='/repair-cycles').length,0);
     await confirm.click();
