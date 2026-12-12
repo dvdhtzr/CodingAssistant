@@ -6,6 +6,7 @@ import {record,text} from './planningModel';
 import {id,digest,flag,rows,nullable,distinct,date,sourcePath,noExecution,sameSource,type Run,type Delivery} from './engineeringModel';
 import {safeInteger} from './model';
 import {currentReview,type Review} from './qualityModel';
+import {Issues} from './IssueWorkspace';
 
 const classifications=['ImplementationDefect','NeedsVerification','SpecificationAmbiguity','PlanChangeRequired','NonBlockingImprovement'] as const;
 function proposal(raw:unknown,p:string){
@@ -80,23 +81,6 @@ function RecheckPanel({cycle:cy,run,delivery,onBusy}:{cycle:Cycle;run:Run|null;d
     <button disabled={action.busy} onClick={()=>void action.reconcile(s=>read(action.client,action.projectId,s))}>Refresh recheck</button></div>;
 }
 
-function Issues({runId}:{runId:string}){
-  const read=useCallback(async(c:ProductClient,p:string,s:AbortSignal)=>{
-    const v=record(await c.engineering('V9EngineeringIssues',p,s,{query:{runId}}));
-    if(v.projectId!==p||v.runId!==runId||v.verified!==false)throw Error('Wrong issue evidence');
-    return rows(v.issues,1000,x=>{const entry=record(x),issue=record(entry.issue),f=record(issue.finding);
-      return {id:digest(issue.id),state:text(issue.state,80),path:sourcePath(f.path),origin:text(f.origin,80),severity:text(f.severity,80),
-        evidence:text(f.evidence,8000),requirement:text(f.requirement,4000),recommendation:text(f.recommendation,4000),
-        references:rows(issue.references,1000,x=>{const r=record(x);return {reviewId:id(r.reviewId),leaseId:id(r.leaseId),index:safeInteger(r.findingIndex),responseSha256:digest(r.responseSha256),current:flag(r.current)};}),
-        dispositions:issue.dispositions==null?[]:rows(issue.dispositions,1000,x=>{const d=record(x);return {revision:safeInteger(d.revision,1),decision:text(d.decision,80),rationale:text(d.rationale,1000),referencesSha256:digest(d.referencesSha256)};})};});
-  },[runId]);
-  const q=useProjectQuery('engineering-issues:'+runId,read);
-  return <section><h4>Saved engineering issues</h4>{q.error&&<p role="alert">{q.error}</p>}{q.value?.map(i=><details key={i.id}><summary>{i.state} · {i.severity} · {i.path} · {i.origin}</summary><p>{i.requirement}</p><pre className="saved-text">{i.evidence}</pre><p>{i.recommendation}</p>
-    <p className="digest">{i.id}</p>{i.references.map(r=><p key={r.reviewId+':'+r.index} className="digest">Review {r.reviewId} · Finding {r.index} · Lease {r.leaseId} · {r.current?'Current':'Historical'} · {r.responseSha256}</p>)}
-    {i.dispositions.map(d=><p key={d.revision}>{d.decision} r{d.revision} · {d.rationale} · {d.referencesSha256}</p>)}</details>)}
-    <p className="muted">Issue closure is the existing owner disposition ledger, not inferred from repair or recheck results.</p></section>;
-}
-
 export function RepairWorkspace({onBusy,run,delivery,lead,qa,onHistorical}:{onBusy:(busy:boolean)=>void;run:Run|null;delivery:Delivery|null;lead:Review|null;qa:Review|null;onHistorical:(id:string)=>void}){
   const p=useProjectQuery('repair-proposal',readProposal),cycles=useProjectQuery('repair-cycles',readCycles);
   const action=useOwnerAction(onBusy,()=>{p.reload();cycles.reload();});
@@ -120,7 +104,7 @@ export function RepairWorkspace({onBusy,run,delivery,lead,qa,onHistorical}:{onBu
   }
   return <section className="next-step"><div className="section-heading"><h3>Repair and independent recheck</h3><button disabled={action.busy} onClick={()=>void action.reconcile(readback)}>Refresh repair evidence</button></div>
     {(p.error||cycles.error)&&<p role="alert">{p.error||cycles.error}</p>}{action.error&&<p role="alert" className="error">{action.error}</p>}
-    {run?.run.state==='Generated'&&<Issues key={run.run.id} runId={run.run.id}/>}
+    {run?.run.state==='Generated'&&<Issues key={run.run.id} run={run} current={run} delivery={delivery} onBusy={onBusy}/>}
     {([['lead',lead],['qa',qa]] as const).map(([kind,r])=>r&&<button key={kind} disabled={disabled||inFlight||!currentReview(r,run,delivery)||r.state!=='Reviewed'||!r.reports.some(f=>f.findings.length)} onClick={()=>propose(r,kind)}>Prepare {kind==='lead'?'Lead':'QA'} finding proposal</button>)}
     {prop&&<article className="planning-card"><h4>Repair proposal · {prop.state} · r{prop.revision}</h4><p>{prop.origin} · {eligible?'Current exact source':'Historical or stale'}</p>
       <p className="digest">{prop.proposalSha256} · Triage {prop.triageSha256}</p>

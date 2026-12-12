@@ -8,6 +8,7 @@ import {record} from './planningModel';
 import {reviewView,currentReview,readiness,verificationScope,deliveryDetails,type Review,type ReviewKind} from './qualityModel';
 import {AtlasWorkspace} from './AtlasWorkspace';
 import {RepairWorkspace} from './RepairWorkspace';
+import {HistoricalIssues} from './IssueWorkspace';
 
 const readDelivery=async(c:ProductClient,p:string,s:AbortSignal)=>{
   const raw=await c.engineering('V9DeliveryEvidence',p,s);
@@ -100,7 +101,7 @@ export function Quality({onBusy,onEngineering}:{onBusy:(busy:boolean)=>void;onEn
         <p className="digest">{confirm.binding}</p><button className="primary" disabled={disabled||key(confirm.kind,confirm.verb)!==confirm.binding} onClick={dispatch}>Confirm {confirm.verb}</button><button onClick={()=>setConfirm(null)}>Cancel</button></div>}
     </section>
     <RepairWorkspace onBusy={onBusy} run={run} delivery={d} lead={lead.value} qa={qa.value} onHistorical={setHistorical}/>
-    {historical&&<HistoricalSource key={historical} runId={historical} onBusy={onBusy} onClose={()=>setHistorical('')}/>}
+    {historical&&<><HistoricalSource key={historical} runId={historical} onBusy={onBusy} onClose={()=>setHistorical('')}/><HistoricalIssues key={'issues:'+historical} runId={historical} current={run} delivery={d} onBusy={onBusy}/></>}
     {delivery.value&&<DeliveryPanel evidence={delivery.value} onHistorical={setHistorical}/>}
   </section>;
 }
