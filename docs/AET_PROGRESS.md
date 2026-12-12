@@ -1,5 +1,9 @@
 # AET progress — living tracker
 
+## Guided journey — initial pure state model (2026-12-12)
+
+Work package 2 started from source-audit commit `c2983c3b0628badab813091fc72c35c8dad1b578`. Initial `journeyModel.ts` derives ordinary-stage recommendations from validated typed interview, decision, plan, run, delivery and review records, with fail-closed project/binding/readback checks; four named deterministic test groups added to the frontend test command. No UI wiring, mutation changes, automated navigation or new authority. Full repair/issue/recheck and collaboration precedence, exact uncertain-operation reconciliation across workrooms/reconnect, source-only completion, and scoped readback integration are still required before this projection can drive the UI. Code and tests have not been compiled or run on the owner Host. No acceptance or merge. Continue work package 2 then ordered packages 3–5; no intermediate owner validation requested.
+
 ## Guided journey — source audit checkpoint (2026-12-12)
 
 Remote approved baseline `352ed6bbc23c02ee03c84e0798960991255328a2` matched; source audit recorded in [AET11_GUIDED_JOURNEY_AUDIT.md](../v2/docs/AET11_GUIDED_JOURNEY_AUDIT.md). Generic landing, competing controls, local uncertainty lifetime and hidden review/recovery guidance identified. Actual owner-local stop remains unknown. Work package 2 is next: authoritative readback projection and reconciliation visibility; advanced status classifications to be confirmed against Host contracts during implementation. No application change, local test, qualification, acceptance, merge or new authority at this source audit checkpoint.
