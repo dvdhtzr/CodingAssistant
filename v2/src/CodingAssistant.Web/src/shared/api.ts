@@ -26,6 +26,10 @@ export function sessionToken(): Promise<string> {
   return pending;
 }
 
+export function invalidateSession(token: string): void {
+  if (session?.token === token) session = undefined;
+}
+
 export async function getJson<T>(path: string, signal: AbortSignal): Promise<T> {
   if (!path.startsWith('/api/') || path.startsWith('//')) throw new Error('Invalid API path');
   for (let attempt = 0; attempt < 2; attempt++) {
