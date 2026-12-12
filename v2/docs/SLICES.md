@@ -1,5 +1,9 @@
 # v2 slice tracker
 
+## V9 accepted and merged; AET-11 authorized — 2026-12-12
+
+Owner expressly accepted V9 (including AC14 qualitative owner disposition and AC16), approved merging [PR #335](https://github.com/dvdhtzr/CodingAssistant/pull/335), and directed AET-11 next. Exact validated candidate `14d6d0e2aa4f92631c237a4000f842caad8fa2ae`; `V9_VALIDATION_PASS_PENDING_ACCEPTANCE` and `V9_VALIDATION_READBACK_PASS`. Implementation merge `2e49028a7355a01afddc698f68da740dc8876427`, compare reports no differing files. Automatic main checks [49020039016](https://github.com/dvdhtzr/CodingAssistant/actions/runs/49020039016) were in progress at documentation preparation; do not infer a green conclusion. V9 product acceptance is distinct from generated-product verification and V1 cutover. Closeout evidence: `v2/docs/V9_ACCEPTANCE_READBACK.md`. Prior V9 active-work checkpoints below are historical. AET-11 source-only owner-host qualification is authorized, with exact per-operation approvals, local installed Ollama only, no cloud, no automatic substitution or pulls, production and generated-source execution disabled, no protected capture activation. All 20 original scenarios and G1/G2, #76/#92/#111 and D12.4 E3/F obligations remain. AO6 then V10 only in approved sequence, with separate acceptance/merge/cutover decisions. See `docs/milestones/aet/AET_11_OWNER_HOST_QUALIFICATION.md` and `v2/docs/AET11_ENTRY_PLAN.md` for current entry and open gates.
+
 ## V9.7 consolidated automated validation candidate — 2026-12-12
 
 Owner authorized continuation after `V9_FINAL_CONTRACTS_READBACK_PASS` (see `v2/docs/V9_FINAL_CONTRACTS_READBACK.md`). Implementation/acceptance harness through `684da6f775b7ecca0f29d3c55335ed5e5bdb39f2`: exact recovery operation transport registration, retained manual owner runtime-profile selector, compact responsive and keyboard focus refinements, project-scoped Observatory return link, staged successor negative/confirmation and exact historical recheck browser fixture assertions, real loopback Kestrel/SQLite product-browser journey with scripted local-role stand-ins, exact spec/architecture/plan inspection and owner approval, saved source and independently checked browser ZIP content, independent Lead/QA, project switch/reload/delete, reconnect, exact invocation readback, feature-disabled guards and desktop/narrow screenshots. No generated application execution or actual inference.
@@ -63,7 +67,7 @@ v2 lives in `v2/` on `main` (since 2026-12-02; started from `a42ea0b`). Design: 
 | AK1 Agent Knowledge (RAG) | Accepted and closed | #330 | | Project-scoped local Ollama retrieval |
 | AK2 Agent Capabilities (MCP) | Accepted and closed | #331 | | Explicit local tool grants |
 | AK3 Six-role Knowledge and Tool Integration | Accepted and closed | #332 | | Six-role workflow; precedes AO4 |
-| V9 Frontend | Product scope pending; separate G0 Observatory foundation integrated | | | |
+| V9 Frontend | Accepted and merged (#335) | 14d6d0e2aa4f | V9_VALIDATION_READBACK_PASS; owner accepted | No V1 cutover or generated execution |
 | V10 Cutover and single root application/solution consolidation | Not started | | | Owner authorization and migration/rollback qualification required |
 
 v1 smoke checks to port: Phase 2 acceptance 810, M2 control plane 443, Code Atlas 256 (total 1,509). Ported so far: Code Atlas 173 of its 242 `Check` call sites carried unchanged (V5a), plus the 30 import checks (V5c) re-expressed against the v2 API. The remaining 39 exercise QA tools, the v1 ledger's SQLite internals or v1-only APIs; V5b's tests cover the v2 ledger, and the QA checks move with V8.

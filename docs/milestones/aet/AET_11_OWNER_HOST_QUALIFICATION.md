@@ -1,5 +1,9 @@
 # AET-11 — Owner-host qualification runbook (not a pass)
 
+## V9 accepted and merged; AET-11 authorized — 2026-12-12
+
+Owner expressly accepted V9 (including AC14 qualitative owner disposition and AC16), approved merging [PR #335](https://github.com/dvdhtzr/CodingAssistant/pull/335), and directed AET-11 next. Exact validated candidate `14d6d0e2aa4f92631c237a4000f842caad8fa2ae`; `V9_VALIDATION_PASS_PENDING_ACCEPTANCE` and `V9_VALIDATION_READBACK_PASS`. Implementation merge `2e49028a7355a01afddc698f68da740dc8876427`, compare reports no differing files. Automatic main checks [49020039016](https://github.com/dvdhtzr/CodingAssistant/actions/runs/49020039016) were in progress at documentation preparation; do not infer a green conclusion. V9 product acceptance is distinct from generated-product verification and V1 cutover. Closeout evidence: `v2/docs/V9_ACCEPTANCE_READBACK.md`. Prior V9 active-work checkpoints below are historical. AET-11 source-only owner-host qualification is authorized, with exact per-operation approvals, local installed Ollama only, no cloud, no automatic substitution or pulls, production and generated-source execution disabled, no protected capture activation. All 20 original scenarios and G1/G2, #76/#92/#111 and D12.4 E3/F obligations remain. AO6 then V10 only in approved sequence, with separate acceptance/merge/cutover decisions. See `docs/milestones/aet/AET_11_OWNER_HOST_QUALIFICATION.md` and `v2/docs/AET11_ENTRY_PLAN.md` for current entry and open gates.
+
 The AET-0–AET-11 architectural baseline remains unchanged. Model-free
 regression evidence is necessary but cannot qualify live local models or
 arbitrary generated source.
@@ -14,7 +18,7 @@ arbitrary generated source.
 > delivery claim follows from model-free or fixed-compatibility evidence. The
 > steps below remain the owner-host qualification runbook (not a pass).
 
-## 1. Establish the exact local revision
+## 1. Establish the exact local revision (historical V1 instructions; use current V2 entry plan above)
 
 From a clean existing Windows checkout, after the exact branch head is green:
 
