@@ -151,7 +151,7 @@ try {
     foreach ($field in @('projectId','deletedProjectId','runId','leadReviewId','qaReviewId')) {
         if ($product.$field -cnotmatch '^[a-f0-9]{32}$') { throw "Missing persisted identity: $field" }
     }
-    foreach ($field in @('planSha256','fileSha256','zipSha256')) {
+    foreach ($field in @('specificationSha256','planSha256','fileSha256','zipSha256')) {
         if ($product.$field -cnotmatch '^[a-f0-9]{64}$') { throw "Missing digest: $field" }
     }
     foreach ($name in @('v9-desktop.png','v9-narrow.png')) {
@@ -159,7 +159,7 @@ try {
         if (!(Test-Path -LiteralPath $screenshot -PathType Leaf) -or (Get-Item -LiteralPath $screenshot).Length -lt 1024) { throw "Missing layout evidence: $name" }
     }
     $persisted=Get-Content -LiteralPath (Join-Path $out 'v9-product-persisted.json') -Raw | ConvertFrom-Json
-    foreach ($field in @('projectId','deletedProjectId','runId','planSha256','fileSha256')) {
+    foreach ($field in @('projectId','deletedProjectId','runId','specificationSha256','planSha256','fileSha256','zipSha256')) {
         if ($persisted.$field -cne $product.$field) { throw "Host/browser persisted identity mismatch: $field" }
     }
     foreach ($field in @('verified','executionEnabled','productAccepted','deliveryAllowed')) {
