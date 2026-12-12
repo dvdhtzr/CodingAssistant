@@ -147,12 +147,16 @@ try {
     WithQualification @{CA_V9_QUALIFY='1';CA_V9_WEB=$web;CA_V9_NODE=$node;CA_V9_REPORT=$browserReport} {
         RunStage 'real-host-product' 'dotnet.exe' @('test','--project','tests/CodingAssistant.Host.Tests','--no-build','--filter-class','CodingAssistant.Host.Tests.V9ProductBrowserAcceptanceTests','--output','Detailed','--no-progress','--no-ansi')
     }
-    $product=RequireReport $browserReport 'MODEL_FREE_REAL_HOST_V9_PRODUCT' @('projectIsolation','discoveryAndSpecification','approvedPlanning','sourceAndAtlas','independentReviews','disabledFeatureGuards','keyboard','narrowLayout','reducedMotion','reopenedSource','credentialsNotPersisted','noExecutionRequests')
+    $product=RequireReport $browserReport 'MODEL_FREE_REAL_HOST_V9_PRODUCT' @('projectIsolation','discoveryAndSpecification','approvedPlanning','sourceAndAtlas','independentReviews','disabledFeatureGuards','keyboard','narrowLayout','reducedMotion','reopenedSource','credentialsNotPersisted','noExecutionRequests','exactObservatoryReadback','reconnected')
     foreach ($field in @('projectId','deletedProjectId','runId','leadReviewId','qaReviewId')) {
         if ($product.$field -cnotmatch '^[a-f0-9]{32}$') { throw "Missing persisted identity: $field" }
     }
     foreach ($field in @('planSha256','fileSha256','zipSha256')) {
         if ($product.$field -cnotmatch '^[a-f0-9]{64}$') { throw "Missing digest: $field" }
+    }
+    foreach ($name in @('v9-desktop.png','v9-narrow.png')) {
+        $screenshot=Join-Path $out $name
+        if (!(Test-Path -LiteralPath $screenshot -PathType Leaf) -or (Get-Item -LiteralPath $screenshot).Length -lt 1024) { throw "Missing layout evidence: $name" }
     }
     $persisted=Get-Content -LiteralPath (Join-Path $out 'v9-product-persisted.json') -Raw | ConvertFrom-Json
     foreach ($field in @('projectId','deletedProjectId','runId','planSha256','fileSha256')) {
