@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { workflowProjection, readWorkspaceLayout } from '../src/observatory/workflow.ts';
 import { liveRounds } from '../src/observatory/liveRounds.ts';
 import assert from 'node:assert/strict';
 import { protectedList, protectedDetail } from '../src/observatory/protectedCaptures.ts';
@@ -444,4 +445,34 @@ test('AO4 ordinary artifact readback requires exact durable scope and accepts ho
     status: 'PersistedManifestDecision', handoffs: [] };
   assert.equal(ordinaryArtifactReceipt(decision, draftScope)?.status, 'PersistedManifestDecision');
   assert.equal(ordinaryArtifactReceipt({ ...decision, status: 'PersistedArtifact' }, draftScope), null);
+});
+
+test('AO5 uses only recorded sender, recipient and reference, not adjacent events', () => {
+  const id = 'a'.repeat(32);
+  const handoff = event(2, { kind: 'SpecificationHandoff', actor: 'ProductOwner', toActor: 'SolutionArchitect',
+    referenceType: 'Specification', referenceId: 'b'.repeat(64) });
+  const proposal = event(4, { kind: 'ReviewRequested', actor: 'TechnicalLead', toActor: 'LeadSoftwareEngineer',
+    origin: 'AgentProposal', referenceType: 'AgentCommunication', referenceId: 'c'.repeat(32) });
+  const records = workflowProjection(id, id, [proposal, event(3), handoff, event(5, { ...handoff, sequence: 5, toActor: null }),
+    event(6, { ...handoff, sequence: 6, referenceId: null }), event(7, { toActor: 'QaEngineer' })], new Map()).records;
+  assert.deepEqual(records.map(r => r.event.sequence), [2, 3, 4, 5, 6, 7]);
+  assert.deepEqual(records.flatMap(r => r.edge ? [r.edge.sequence, r.edge.classification] : []),
+    [2, 'recorded-handoff', 4, 'recorded-proposal']);
+  assert.equal(records[0].edge?.to, 'SolutionArchitect');
+  assert.equal(workflowProjection(id, 'f'.repeat(32), [handoff], new Map()).scopeUnavailable, true);
+});
+test('AO5 excludes all duplicate-sequence rows and unknown actors without inventing endpoints', () => {
+  const id = 'a'.repeat(32);
+  const p = workflowProjection(id, id, [event(1), event(1), event(2, { actor: 'Unrecognized' }),
+    event(3, { kind: 'TaskAssignment', actor: 'TechnicalLead', toActor: 'Unrecognized' })], new Map());
+  assert.equal(p.rejected, 3);
+  assert.deepEqual(p.records.map(r => r.event.sequence), [3]);
+  assert.equal(p.records[0].edge, null);
+});
+test('AO5 layout preferences are bounded and contain no project or selection data', () => {
+  assert.deepEqual(readWorkspaceLayout('{"width":4,"collapsed":false,"pane":"inspector","project":"discard"}'),
+    { width: 4, collapsed: false, pane: 'inspector' });
+  assert.deepEqual(readWorkspaceLayout('{"width":8,"collapsed":true,"pane":"inspector"}'),
+    { width: 2, collapsed: false, pane: 'normal' });
+  assert.deepEqual(readWorkspaceLayout('invalid'), { width: 2, collapsed: false, pane: 'normal' });
 });
