@@ -691,6 +691,14 @@ public sealed partial class VerificationScopeTests
 
             var byId = await client.GetFromJsonAsync<JsonElement>(RecheckUrl(project, cycleId) + "/" + recheckId, Token);
             Assert.Equal("Succeeded", byId.GetProperty("state").GetString());
+            Assert.Equal(cycleId, byId.GetProperty("cycleId").GetString());
+            Assert.Equal(recheckId, byId.GetProperty("id").GetString());
+            using var wrongCycle = await client.GetAsync(RecheckUrl(project, JobId.New().Value) + "/" + recheckId, Token);
+            Assert.Equal(HttpStatusCode.NotFound, wrongCycle.StatusCode);
+            using var wrongProject = await client.GetAsync(RecheckUrl(ProjectId.New(), cycleId) + "/" + recheckId, Token);
+            Assert.Equal(HttpStatusCode.NotFound, wrongProject.StatusCode);
+            using var wrongRecheck = await client.GetAsync(RecheckUrl(project, cycleId) + "/" + JobId.New().Value, Token);
+            Assert.Equal(HttpStatusCode.NotFound, wrongRecheck.StatusCode);
             var finding = Assert.Single(byId.GetProperty("findings").EnumerateArray());
             Assert.Equal("Passed", finding.GetProperty("gate").GetString());
             Assert.Equal("Addressed", finding.GetProperty("verdict").GetString());
