@@ -8,7 +8,7 @@ namespace CodingAssistant.Host.Endpoints;
 public static class McpFixtureEndpoints
 {
     public sealed record GrantRequest(string GrantId, string? Confirmation);
-    public sealed record RevokeRequest(string GrantId, string ApprovalSha256, string? Confirmation);
+    public sealed record McpRevokeRequest(string GrantId, string ApprovalSha256, string? Confirmation);
     public sealed record InvocationRequest(string GrantId, string ApprovalSha256, string InvocationId, string? Confirmation);
     public sealed record V9McpGrantView(string GrantId, string Endpoint, string Role, string Purpose, string Tool, string SchemaSha256,
         string Model, string ModelDigest, string ApprovalSha256, DateTimeOffset ApprovedUtc, DateTimeOffset? RevokedUtc,
@@ -33,7 +33,7 @@ public static class McpFixtureEndpoints
             Results.Ok(View(await service.ApproveAsync(ProjectId.Parse(projectId), request.GrantId, request.Confirmation, cancellation))))
             .WithName("V9McpApprove").Produces<V9McpGrantView>();
 
-        group.MapPost("/grants/revoke-preview", async (string projectId, RevokeRequest request,
+        group.MapPost("/grants/revoke-preview", async (string projectId, McpRevokeRequest request,
             IMcpFixtureGrantStore grants, CancellationToken cancellation) =>
         {
             var grant = await grants.ReadAsync(ProjectId.Parse(projectId), request.GrantId, cancellation);
@@ -42,7 +42,7 @@ public static class McpFixtureEndpoints
         })
             .WithName("V9McpRevokePreview").Produces<V9McpConfirmation>();
 
-        group.MapPost("/grants/revoke", async (string projectId, RevokeRequest request, IMcpFixtureGrantStore grants,
+        group.MapPost("/grants/revoke", async (string projectId, McpRevokeRequest request, IMcpFixtureGrantStore grants,
             CancellationToken cancellation) =>
         {
             await grants.RevokeAsync(ProjectId.Parse(projectId), request.GrantId, request.ApprovalSha256,

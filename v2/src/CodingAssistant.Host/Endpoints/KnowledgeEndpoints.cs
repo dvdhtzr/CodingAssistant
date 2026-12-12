@@ -21,6 +21,8 @@ public static class KnowledgeEndpoints
         string? Confirmation);
     public sealed record RevokeRequest(string SourceId, int Version, string ApprovalSha256, string? Confirmation);
     public sealed record V9KnowledgeConfirmation(string Confirmation);
+    public sealed record V9CurationEvidence(long Sequence, string EventSha256, string Kind, string Actor,
+        string? SourceSha256, string? ReferenceType, string? ReferenceId, DateTimeOffset CreatedUtc);
 
     public static RouteGroupBuilder MapKnowledgeEndpoints(this RouteGroupBuilder api)
     {
@@ -47,18 +49,10 @@ public static class KnowledgeEndpoints
                 throw new DomainException(ErrorCode.NotFound);
             }
 
-            return Results.Ok(new
-            {
-                row.Sequence,
-                eventSha256 = KnowledgeCuration.EvidenceDigest(row),
-                row.Kind,
-                actor = row.Actor.ToString(),
-                row.SourceSha256,
-                row.ReferenceType,
-                row.ReferenceId,
-                row.CreatedUtc
-            });
-        });
+            return Results.Ok(new V9CurationEvidence(row.Sequence, KnowledgeCuration.EvidenceDigest(row),
+                row.Kind, row.Actor.ToString(), row.SourceSha256, row.ReferenceType, row.ReferenceId, row.CreatedUtc));
+        })
+            .WithName("V9KnowledgeCurationEvidence").Produces<V9CurationEvidence>();
 
         group.MapPost("/sources/preview", async (string projectId, SourceRequest request, ProjectService projects,
             IModelCatalog models, CancellationToken cancellation) =>

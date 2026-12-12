@@ -544,6 +544,7 @@ export const advancedOperations=[
   }
 ];
 export const optionalOperations=[
+  {"id":"V9KnowledgeCurationEvidence","method":"get","path":"/api/projects/{projectId}/knowledge/curation/evidence","status":"200","pathParams":["projectId"],"query":["sequence"],"responseFields":["sequence","eventSha256","kind","actor","sourceSha256","referenceType","referenceId","createdUtc"]},
   {
     "id": "V9KnowledgeSources",
     "method": "get",
