@@ -443,7 +443,7 @@ test('source-only engineering and independent review are explicit, saved and nev
     await confirm.click();
     await main.getByText('Repair cycle · Succeeded · Generated',{exact:true}).waitFor();
     assert.equal(writes.filter(w=>w.suffix==='/repair-cycles').length,1);
-    const completed=main.locator('article.planning-card').filter({has:main.getByRole('heading',{name:'Repair cycle · Succeeded · Generated',exact:true})});
+    const completed=main.locator('article.planning-card').filter({has:page.getByRole('heading',{name:'Repair cycle · Succeeded · Generated',exact:true})});
     await completed.getByRole('button',{name:'Inspect independent recheck'}).click();
     await completed.getByText('Succeeded · Recheck '+recheckId,{exact:true}).waitFor();
     assert.deepEqual(unexpected,[]);
