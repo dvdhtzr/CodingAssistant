@@ -18,3 +18,14 @@ button{background:var(--surface);color:var(--text);border:1px solid var(--line);
 
 /* Reused capability forms inherit the studio theme, not the standalone Observatory shell. */
 .project-workroom .knowledge-panel{padding:0;display:grid;gap:12px;min-width:0}.project-workroom .knowledge-panel fieldset,.project-workroom .knowledge-source{border:1px solid var(--line);border-radius:7px;padding:12px;margin:5px 0;min-width:0}.project-workroom .knowledge-panel fieldset{display:grid;gap:8px}.project-workroom .knowledge-panel pre,.project-workroom .knowledge-panel code{white-space:pre-wrap;overflow-wrap:anywhere}.project-workroom .knowledge-actions{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.project-workroom .knowledge-confirmation{border:1px solid var(--accent)!important}.project-workroom .knowledge-panel textarea,.project-workroom .knowledge-panel input:not([type=checkbox]){max-width:100%;width:100%}
+
+/* V9 final workroom refinement: consistent keyboard focus, bounded desktop columns,
+   wrapping action rows, and no independent scroll trap on narrow screens. */
+select,summary,[tabindex]{outline-offset:3px}select:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--focus)}
+.section-heading{gap:8px;flex-wrap:wrap}.section-heading h2,.section-heading h3{min-width:0}.section-heading button{flex-shrink:0}
+.project-workroom button,.project-workroom select,.project-workroom input,.project-workroom textarea{max-width:100%}
+.project-workroom fieldset,.project-workroom article,.project-workroom section,.project-workroom details{min-width:0;overflow-wrap:anywhere}
+.project-workroom pre{max-width:100%;overflow-wrap:anywhere}.project-workroom .confirmation{border-color:var(--accent)}
+.project-workroom .answer-composer textarea{min-height:6rem}.project-workroom [id^=review-]{scroll-margin-top:76px}
+@media(min-width:1051px){.workspace{grid-template-columns:210px minmax(0,1fr) 225px}.sidebar,.inspector{position:sticky;top:60px;align-self:start;max-height:calc(100dvh - 60px);overflow-y:auto}.main-workspace{padding:18px}.panel{padding:20px;max-width:1120px}}
+@media(max-width:700px){.project-workroom [id^=review-]{scroll-margin-top:12px}.panel{padding:14px}.topbar{gap:8px}.project-workroom .button-row>*{max-width:100%}.project-workroom .confirmation{padding:8px}}
