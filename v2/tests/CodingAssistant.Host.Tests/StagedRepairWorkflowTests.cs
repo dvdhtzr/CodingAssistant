@@ -106,6 +106,26 @@ public sealed partial class VerificationScopeTests
                 origin = (await EfRepairCycleStore.CaptureStagedSuccessorAsync(db, project, failedCycle, Token)).Origin;
             }
 
+            var previewUrl = RepairUrl(project) + "/" + failedCycle.Value + "/staged-successor-preview";
+            var preview = await client.GetFromJsonAsync<StagedSuccessorPreview>(previewUrl, Token);
+            Assert.NotNull(preview);
+            Assert.Equal(project.Value, preview.ProjectId);
+            Assert.Equal(failedCycle.Value, preview.FailedCycleId);
+            Assert.Equal(failedChild, preview.FailedChildRunId);
+            Assert.Equal(origin.FailedBindingSha256, preview.FailedBindingSha256);
+            Assert.Equal(origin.FailedEvidenceSha256, preview.FailedEvidenceSha256);
+            Assert.Equal(origin.Confirmation(), preview.Confirmation);
+            Assert.Equal(proposal.Id, preview.ProposalId);
+            Assert.Equal(proposal.TriageSha256, preview.TriageSha256);
+            Assert.Equal(proposal.Revision, preview.TriageRevision);
+            Assert.Equal(new[] { "app.js", "index.html" }, preview.Paths);
+            using var foreignPreview = await client.GetAsync(RepairUrl(ProjectId.New()) + "/" + failedCycle.Value + "/staged-successor-preview", Token);
+            Assert.Equal(HttpStatusCode.NotFound, foreignPreview.StatusCode);
+            using var anonymous = host.CreateClient();
+            using var deniedPreview = await anonymous.GetAsync(previewUrl, Token);
+            Assert.Equal(HttpStatusCode.Unauthorized, deniedPreview.StatusCode);
+            Assert.Equal(3, host.Chat.EngineerCalls - beforeCalls);
+
             using var ordinary = await client.PostAsJsonAsync(RepairUrl(project), request, Token);
             Assert.Equal(HttpStatusCode.Conflict, ordinary.StatusCode);
             request = request with
@@ -269,6 +289,8 @@ public sealed partial class VerificationScopeTests
                 SuccessorConfirmation = null,
             }, Token);
             Assert.Equal(HttpStatusCode.Conflict, ordinaryReplay.StatusCode);
+            using var consumedPreview = await client.GetAsync(RepairUrl(project) + "/" + origin!.FailedCycleId + "/staged-successor-preview", Token);
+            Assert.Equal(HttpStatusCode.Conflict, consumedPreview.StatusCode);
             Assert.Equal(2, await check.Jobs.CountAsync(row => row.ProjectId == project &&
                 row.Kind == "engineering.repair", Token));
             Assert.Equal(3, await check.EngineeringRuns.CountAsync(row => row.ProjectId == project, Token));
