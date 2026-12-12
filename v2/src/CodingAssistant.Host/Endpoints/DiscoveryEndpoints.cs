@@ -14,6 +14,13 @@ namespace CodingAssistant.Host.Endpoints;
 /// <summary>Product discovery, the agent roster, skills and handoffs (v1 interview and skill endpoints).</summary>
 public static class DiscoveryEndpoints
 {
+    public sealed record RosterAgentView(string Role, string Title, string Goal, string Backstory, string WorkingStyle,
+        IReadOnlyList<string> AllowedSkillScopes, bool CanExecuteCode);
+
+    public sealed record RosterView(string Engine, IReadOnlyList<RosterAgentView> Agents);
+
+    public sealed record HandoffsView(IReadOnlyList<HandoffView> Handoffs);
+
     public sealed record ChoiceView(string Kind, IReadOnlyList<string> Options);
 
     public sealed record MessageView(int Sequence, string Role, string Content, DateTimeOffset CreatedUtc, ChoiceView? Choice);
@@ -41,36 +48,30 @@ public static class DiscoveryEndpoints
 
     public static RouteGroupBuilder MapDiscoveryEndpoints(this RouteGroupBuilder api)
     {
-        api.MapGet("/agents/roster", () => Results.Ok(new
-        {
-            engine = "Microsoft Agent Framework",
-            agents = AgentRoster.All.Select(a => new
-            {
-                role = a.Role.ToString(),
-                a.Title,
-                a.Goal,
-                a.Backstory,
-                a.WorkingStyle,
-                a.AllowedSkillScopes,
-                a.CanExecuteCode,
-            }),
-        }));
+        api.MapGet("/agents/roster", () => Results.Ok(new RosterView("Microsoft Agent Framework",
+            [.. AgentRoster.All.Select(a => new RosterAgentView(a.Role.ToString(), a.Title, a.Goal,
+                a.Backstory, a.WorkingStyle, a.AllowedSkillScopes, a.CanExecuteCode))])))
+            .WithName("V9AgentRoster").Produces<RosterView>();
 
         api.MapGet("/projects/{projectId}/interview", async (string projectId, DiscoveryService discovery,
             CancellationToken cancellation) =>
-            Results.Ok(InterviewView.From(await discovery.ReadAsync(ProjectId.Parse(projectId), cancellation))));
+            Results.Ok(InterviewView.From(await discovery.ReadAsync(ProjectId.Parse(projectId), cancellation))))
+            .WithName("V9Interview").Produces<InterviewView>();
 
         api.MapPost("/projects/{projectId}/interview/turns", async (string projectId, InterviewTurnRequest request,
             DiscoveryService discovery, CancellationToken cancellation) =>
-            Results.Ok(InterviewView.From(await discovery.TurnAsync(ProjectId.Parse(projectId), request, cancellation))));
+            Results.Ok(InterviewView.From(await discovery.TurnAsync(ProjectId.Parse(projectId), request, cancellation))))
+            .WithName("V9InterviewTurn").Produces<InterviewView>();
 
         api.MapPost("/projects/{projectId}/interview/specifications", async (string projectId,
             DraftSpecificationRequest request, DiscoveryService discovery, CancellationToken cancellation) =>
-            Results.Ok(InterviewView.From(await discovery.DraftAsync(ProjectId.Parse(projectId), request, cancellation))));
+            Results.Ok(InterviewView.From(await discovery.DraftAsync(ProjectId.Parse(projectId), request, cancellation))))
+            .WithName("V9DraftSpecification").Produces<InterviewView>();
 
         api.MapPost("/projects/{projectId}/interview/approval", async (string projectId,
             ApproveSpecificationRequest request, DiscoveryService discovery, CancellationToken cancellation) =>
-            Results.Ok(InterviewView.From(await discovery.ApproveAsync(ProjectId.Parse(projectId), request, cancellation))));
+            Results.Ok(InterviewView.From(await discovery.ApproveAsync(ProjectId.Parse(projectId), request, cancellation))))
+            .WithName("V9ApproveSpecification").Produces<InterviewView>();
 
         api.MapGet("/projects/{projectId}/handoffs", async (string projectId, PlanningService planning,
             IActivityReader activity, CancellationToken cancellation) =>
@@ -78,13 +79,10 @@ public static class DiscoveryEndpoints
             var id = ProjectId.Parse(projectId);
             var current = CurrentHandoffs(await planning.ReadAsync(id, cancellation));
             var events = await activity.ReadKindsAsync(id, ActivityCatalog.HandoffKinds, 500, cancellation);
-            return Results.Ok(new
-            {
-                handoffs = events.Select(e => new HandoffView(e.Sequence, e.Kind, e.Label, e.Actor.ToString(),
-                    e.ToActor?.ToString(), e.ReferenceId, e.ReferenceSequence, e.Model,
-                    current.Contains((e.Kind, e.ReferenceId)), e.CreatedUtc)),
-            });
-        });
+            return Results.Ok(new HandoffsView([.. events.Select(e => new HandoffView(e.Sequence, e.Kind, e.Label,
+                e.Actor.ToString(), e.ToActor?.ToString(), e.ReferenceId, e.ReferenceSequence, e.Model,
+                current.Contains((e.Kind, e.ReferenceId)), e.CreatedUtc))]));
+        }).WithName("V9Handoffs").Produces<HandoffsView>();
 
         return api.MapSkillEndpoints();
     }
