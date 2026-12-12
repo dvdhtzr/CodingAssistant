@@ -94,6 +94,9 @@ public sealed class V9ProductContractTests
             ("/api/projects/{projectId}/implementation-plan", "get", "V9ImplementationPlan", "200"),
             ("/api/projects/{projectId}/implementation-plan/generate", "post", "V9GeneratePlan", "201"),
             ("/api/projects/{projectId}/implementation-plan/approve", "post", "V9ApprovePlan", "200"),
+            ("/api/projects/{projectId}/repair-cycles/{cycleId}/recheck/{recheckId}", "get", "V9HistoricalRecheck", "200"),
+            ("/api/projects/{projectId}/repair-cycles/{cycleId}/staged-successor-preview", "get", "V9StagedSuccessorPreview", "200"),
+            ("/api/projects/{projectId}/repair-proposals/{proposalId}/recovery", "get", "V9RepairRecovery", "200"),
         })
         {
             var operation = paths.GetProperty(path).GetProperty(method);
