@@ -1,6 +1,8 @@
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text.Json;
 using CodingAssistant.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -80,6 +82,10 @@ public sealed class V9ProductBrowserAcceptanceTests
         var url = "/api/projects/" + project;
         using var missing = await client.GetAsync("/api/projects/" + deletedProject, token);
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        var interview = await client.GetFromJsonAsync<JsonElement>(url + "/interview", token);
+        var specification = interview.GetProperty("specification");
+        Assert.Equal("Approved", specification.GetProperty("status").GetString());
+        Assert.Equal(result.GetProperty("specificationSha256").GetString(), specification.GetProperty("sha256").GetString());
         var plan = await client.GetFromJsonAsync<JsonElement>(url + "/implementation-plan", token);
         var approved = plan.GetProperty("plan");
         Assert.Equal("Approved", approved.GetProperty("status").GetString());
@@ -90,6 +96,16 @@ public sealed class V9ProductBrowserAcceptanceTests
         var file = Assert.Single(run.GetProperty("files").EnumerateArray());
         Assert.Equal("index.html", file.GetProperty("path").GetString());
         Assert.Equal(result.GetProperty("fileSha256").GetString(), file.GetProperty("sha256").GetString());
+        var archivePath = Path.Combine(Path.GetDirectoryName(report)!, "v9-product-source.zip");
+        var bytes = await File.ReadAllBytesAsync(archivePath, token);
+        Assert.Equal(result.GetProperty("zipSha256").GetString(), Convert.ToHexStringLower(SHA256.HashData(bytes)));
+        using (var archive = new ZipArchive(new MemoryStream(bytes)))
+        {
+            var entry = Assert.Single(archive.Entries);
+            Assert.Equal("index.html", entry.FullName);
+            using var reader = new StreamReader(entry.Open());
+            Assert.Equal(file.GetProperty("content").GetString(), await reader.ReadToEndAsync(token));
+        }
         foreach (var kind in new[] { "lead", "qa" })
         {
             var review = (await client.GetFromJsonAsync<JsonElement>(url + "/" + kind + "-reviews/latest", token)).GetProperty("snapshot");
@@ -113,9 +129,11 @@ public sealed class V9ProductBrowserAcceptanceTests
         {
             projectId = project,
             deletedProjectId = deletedProject,
+            specificationSha256 = specification.GetProperty("sha256").GetString(),
             planSha256 = approved.GetProperty("planSha256").GetString(),
             runId = run.GetProperty("run").GetProperty("id").GetString(),
             fileSha256 = file.GetProperty("sha256").GetString(),
+            zipSha256 = Convert.ToHexStringLower(SHA256.HashData(bytes)),
             delivery = new { verified = false, executionEnabled = false, productAccepted = false, deliveryAllowed = false },
         }), token);
     }
