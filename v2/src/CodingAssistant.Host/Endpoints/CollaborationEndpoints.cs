@@ -8,29 +8,45 @@ namespace CodingAssistant.Host.Endpoints;
 /// <summary>Owner-only session lifecycle and read-only agent inbox/outbox. There is no HTTP publication route.</summary>
 public static class CollaborationEndpoints
 {
+    public sealed record CollaborationLatestView(CollaborationView? Session);
+
+    public sealed record AgentCommunicationView(long Sequence, string? SessionId, int SessionRevision, int Depth,
+        DateTimeOffset? CreatedUtc, string? LeaseId, string MessageId, string ProjectId, string RunId, string WorkItemId,
+        long AssignmentSequence, string FromAgent, string ToAgent, string Kind, string Summary, long? ReplyTo,
+        long? EvidenceSequence, string? IssueId, string? ArchitectureChoiceSha256, string PlanSha256, string SourceSha256,
+        int PolicyRevision, string PolicySha256, bool AuthorityGranted);
+
+    public sealed record AgentCommunicationsView(IReadOnlyList<AgentCommunicationView> Messages);
+
     public static RouteGroupBuilder MapCollaborationEndpoints(this RouteGroupBuilder api)
     {
         const string root = "/projects/{projectId}/collaboration";
 
         api.MapGet(root + "/preview", async (string projectId, string runId, CollaborationService service,
-            CancellationToken cancellation) => Results.Ok(await service.PreviewAsync(ProjectId.Parse(projectId), runId, cancellation)));
+            CancellationToken cancellation) => Results.Ok(await service.PreviewAsync(ProjectId.Parse(projectId), runId, cancellation)))
+            .WithName("V9CollaborationPreview").Produces<CollaborationPreview>();
 
         api.MapPost(root, async (string projectId, StartCollaborationRequest request, CollaborationService service,
-            CancellationToken cancellation) => Results.Ok(await service.AdmitAsync(ProjectId.Parse(projectId), request, cancellation)));
+            CancellationToken cancellation) => Results.Ok(await service.AdmitAsync(ProjectId.Parse(projectId), request, cancellation)))
+            .WithName("V9StartCollaboration").Produces<CollaborationView>();
 
         api.MapGet(root + "/latest", async (string projectId, CollaborationService service, CancellationToken cancellation) =>
-            Results.Ok(new { session = await service.LatestAsync(ProjectId.Parse(projectId), cancellation) }));
+            Results.Ok(new CollaborationLatestView(await service.LatestAsync(ProjectId.Parse(projectId), cancellation))))
+            .WithName("V9LatestCollaboration").Produces<CollaborationLatestView>();
 
         api.MapGet(root + "/{sessionId}", async (string projectId, string sessionId, CollaborationService service,
-            CancellationToken cancellation) => Results.Ok(await service.GetAsync(ProjectId.Parse(projectId), sessionId, cancellation)));
+            CancellationToken cancellation) => Results.Ok(await service.GetAsync(ProjectId.Parse(projectId), sessionId, cancellation)))
+            .WithName("V9Collaboration").Produces<CollaborationView>();
 
         api.MapPost(root + "/{sessionId}/cancel", async (string projectId, string sessionId, ChangeCollaborationRequest request,
             CollaborationService service, CancellationToken cancellation) =>
-            Results.Ok(await service.CancelAsync(ProjectId.Parse(projectId), sessionId, request, cancellation)));
+            Results.Ok(await service.CancelAsync(ProjectId.Parse(projectId), sessionId, request, cancellation)))
+            .WithName("V9CancelCollaboration").Produces<CollaborationView>();
 
         api.MapPost(root + "/{sessionId}/resume", async (string projectId, string sessionId, ChangeCollaborationRequest request,
             CollaborationService service, CancellationToken cancellation) =>
-            Results.Ok(await service.ResumeAsync(ProjectId.Parse(projectId), sessionId, request, cancellation)));
+            Results.Ok(await service.ResumeAsync(ProjectId.Parse(projectId), sessionId, request, cancellation)))
+            .WithName("V9ResumeCollaboration").Produces<CollaborationView>();
 
         api.MapPost(root + "/{sessionId}/decisions", async (string projectId, string sessionId, StartCollaborationDecisionRequest request,
             CollaborationDecisionService service, CancellationToken cancellation) =>
@@ -119,37 +135,16 @@ public static class CollaborationEndpoints
             }
 
             var messages = await store.ListAsync(ProjectId.Parse(projectId), after ?? 0, selected, direction ?? "all", cancellation);
-            return Results.Ok(new
-            {
-                messages = messages.Select(message => new
-                {
-                    message.Sequence,
-                    message.SessionId,
-                    message.SessionRevision,
-                    message.Depth,
-                    message.CreatedUtc,
-                    message.LeaseId,
-                    message.Proposal.Context.MessageId,
-                    projectId = message.Proposal.Context.ProjectId.Value,
-                    message.Proposal.Context.RunId,
-                    message.Proposal.Context.WorkItemId,
-                    message.Proposal.Context.AssignmentSequence,
-                    fromAgent = message.Proposal.Context.From.ToString(),
-                    toAgent = message.Proposal.To.ToString(),
-                    message.Proposal.Draft.Kind,
-                    message.Proposal.Draft.Summary,
-                    message.Proposal.Draft.ReplyTo,
-                    message.Proposal.Draft.EvidenceSequence,
-                    message.Proposal.Draft.IssueId,
-                    message.Proposal.Draft.ArchitectureChoiceSha256,
-                    message.Proposal.Context.PlanSha256,
-                    message.Proposal.Context.SourceSha256,
-                    message.Proposal.Context.PolicyRevision,
-                    message.Proposal.Context.PolicySha256,
-                    authorityGranted = false,
-                }),
-            });
-        });
+            return Results.Ok(new AgentCommunicationsView([.. messages.Select(message => new AgentCommunicationView(
+                message.Sequence, message.SessionId, message.SessionRevision, message.Depth, message.CreatedUtc, message.LeaseId,
+                message.Proposal.Context.MessageId, message.Proposal.Context.ProjectId.Value, message.Proposal.Context.RunId,
+                message.Proposal.Context.WorkItemId, message.Proposal.Context.AssignmentSequence, message.Proposal.Context.From.ToString(),
+                message.Proposal.To.ToString(), message.Proposal.Draft.Kind, message.Proposal.Draft.Summary, message.Proposal.Draft.ReplyTo,
+                message.Proposal.Draft.EvidenceSequence, message.Proposal.Draft.IssueId, message.Proposal.Draft.ArchitectureChoiceSha256,
+                message.Proposal.Context.PlanSha256, message.Proposal.Context.SourceSha256, message.Proposal.Context.PolicyRevision,
+                message.Proposal.Context.PolicySha256, false))]));
+        })
+            .WithName("V9AgentCommunications").Produces<AgentCommunicationsView>();
 
         return api;
     }

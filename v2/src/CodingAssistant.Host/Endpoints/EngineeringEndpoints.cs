@@ -14,6 +14,18 @@ namespace CodingAssistant.Host.Endpoints;
 /// </summary>
 public static class EngineeringEndpoints
 {
+    public sealed record RunSnapshotView(RunView? Snapshot);
+
+    public sealed record EngineeringMessageView(long Sequence, string ProjectId, string RunId, string WorkItemId,
+        string Kind, string FromAgent, string ToAgent, int PlanRevision, string PlanSha256, int SpecificationVersion,
+        string SpecificationSha256, string ArchitectureSha256, string SourceSha256, DateTimeOffset CreatedUtc);
+
+    public sealed record EngineeringMessagesView(IReadOnlyList<EngineeringMessageView> Messages);
+
+    public sealed record RunAtlasEvidenceView(string RunId, string? SourceSha256, string? LineageSha256, bool CurrentSource,
+        AtlasSnapshot Graph, EngineeringIssuePage Issues, RunRepairProgress RepairProgress, string VerificationStatus,
+        bool Verified, bool ExecutionEnabled);
+
     public sealed record RunInfo(string Id, string ProjectId, int PlanRevision, string PlanSha256, int SpecificationVersion,
         string SpecificationSha256, string ArchitectureSha256, string Model, string State, string Phase, string? ErrorCode,
         DateTimeOffset CreatedUtc, DateTimeOffset UpdatedUtc);
@@ -43,27 +55,29 @@ public static class EngineeringEndpoints
         {
             var state = await engineering.StartAsync(ProjectId.Parse(projectId), request, cancellation);
             return Results.Accepted($"/api/projects/{projectId}/engineering-runs/{state.Run.Id}", RunView.From(state));
-        });
+        })
+            .WithName("V9StartEngineering").Produces<RunView>(StatusCodes.Status202Accepted);
 
         api.MapGet("/projects/{projectId}/delivery-evidence", async (string projectId, IDeliveryEvidenceReader reader,
-            CancellationToken cancellation) => Results.Ok(await reader.ReadAsync(ProjectId.Parse(projectId), cancellation)));
+            CancellationToken cancellation) => Results.Ok(await reader.ReadAsync(ProjectId.Parse(projectId), cancellation)))
+            .WithName("V9DeliveryEvidence").Produces<DeliveryEvidence>();
 
         api.MapGet("/projects/{projectId}/engineering-runs/latest", async (string projectId, EngineeringService engineering,
             CancellationToken cancellation) =>
-            Results.Ok(new
-            {
-                snapshot = await engineering.LatestAsync(ProjectId.Parse(projectId), cancellation) is { } latest
-                    ? RunView.From(latest)
-                    : null,
-            }));
+            Results.Ok(new RunSnapshotView(await engineering.LatestAsync(ProjectId.Parse(projectId), cancellation) is { } latest
+                ? RunView.From(latest)
+                : null)))
+            .WithName("V9LatestEngineering").Produces<RunSnapshotView>();
 
         api.MapGet("/projects/{projectId}/engineering-runs/{runId}", async (string projectId, string runId,
             EngineeringService engineering, CancellationToken cancellation) =>
-            Results.Ok(RunView.From(await engineering.GetAsync(ProjectId.Parse(projectId), runId, cancellation))));
+            Results.Ok(RunView.From(await engineering.GetAsync(ProjectId.Parse(projectId), runId, cancellation))))
+            .WithName("V9EngineeringRun").Produces<RunView>();
 
         api.MapPost("/projects/{projectId}/engineering-runs/{runId}/cancel", async (string projectId, string runId,
             EngineeringService engineering, CancellationToken cancellation) =>
-            Results.Ok(RunView.From(await engineering.CancelAsync(ProjectId.Parse(projectId), runId, cancellation))));
+            Results.Ok(RunView.From(await engineering.CancelAsync(ProjectId.Parse(projectId), runId, cancellation))))
+            .WithName("V9CancelEngineering").Produces<RunView>();
 
         api.MapGet("/projects/{projectId}/engineering-runs/{runId}/zip", async (string projectId, string runId,
             EngineeringService engineering, CancellationToken cancellation) =>
@@ -77,26 +91,11 @@ public static class EngineeringEndpoints
 
         api.MapGet("/projects/{projectId}/engineering-messages", async (string projectId, long? after,
             EngineeringService engineering, CancellationToken cancellation) =>
-            Results.Ok(new
-            {
-                messages = (await engineering.MessagesAsync(ProjectId.Parse(projectId), after ?? 0, cancellation)).Select(m => new
-                {
-                    m.Sequence,
-                    projectId = m.ProjectId.Value,
-                    m.RunId,
-                    m.WorkItemId,
-                    kind = m.Kind.ToString(),
-                    fromAgent = m.From.ToString(),
-                    toAgent = m.To.ToString(),
-                    m.PlanRevision,
-                    m.PlanSha256,
-                    m.SpecificationVersion,
-                    m.SpecificationSha256,
-                    m.ArchitectureSha256,
-                    m.SourceSha256,
-                    m.CreatedUtc,
-                }),
-            }));
+            Results.Ok(new EngineeringMessagesView([.. (await engineering.MessagesAsync(ProjectId.Parse(projectId), after ?? 0,
+                cancellation)).Select(m => new EngineeringMessageView(m.Sequence, m.ProjectId.Value, m.RunId, m.WorkItemId,
+                    m.Kind.ToString(), m.From.ToString(), m.To.ToString(), m.PlanRevision, m.PlanSha256, m.SpecificationVersion,
+                    m.SpecificationSha256, m.ArchitectureSha256, m.SourceSha256, m.CreatedUtc))])))
+            .WithName("V9EngineeringMessages").Produces<EngineeringMessagesView>();
 
         return api.MapEngineeringAtlasEndpoints();
     }
@@ -108,16 +107,19 @@ public static class EngineeringEndpoints
         api.MapGet(run + "/source-readiness", async (string projectId, string runId, EngineeringService engineering,
             CancellationToken cancellation) =>
             Results.Ok(ProjectSourceReadiness.Inspect(Snapshot(await engineering.GetAsync(ProjectId.Parse(projectId), runId,
-                cancellation)))));
+                cancellation)))))
+            .WithName("V9SourceReadiness").Produces<ProjectSourceReadinessReport>();
 
         api.MapGet(run + "/static-web-preflight", async (string projectId, string runId, EngineeringService engineering,
             CancellationToken cancellation) =>
             Results.Ok(StaticWebSourcePreflight.Inspect(Snapshot(await engineering.GetAsync(ProjectId.Parse(projectId), runId,
-                cancellation)))));
+                cancellation)))))
+            .WithName("V9StaticPreflight").Produces<StaticWebPreflightReport>();
 
         api.MapGet(run + "/verification-scope", async (string projectId, string runId, IEngineeringVerificationReader reader,
             CancellationToken cancellation) =>
-            Results.Ok(StaticWebVerificationScope.Preview(await reader.ReadAsync(ProjectId.Parse(projectId), runId, cancellation))));
+            Results.Ok(StaticWebVerificationScope.Preview(await reader.ReadAsync(ProjectId.Parse(projectId), runId, cancellation))))
+            .WithName("V9VerificationScope").Produces<StaticWebVerificationScopePreview>();
 
         api.MapPost(run + "/source-smoke", async (string projectId, string runId, StartSourceSmokeRequest request,
             IEngineeringVerificationReader reader, CancellationToken cancellation) =>
@@ -129,12 +131,14 @@ public static class EngineeringEndpoints
 
         api.MapGet(run + "/source-smoke-evidence", async (string projectId, string runId, ISourceSmokeEvidenceStore evidence,
             CancellationToken cancellation) =>
-            Results.Ok(await evidence.ListAsync(ProjectId.Parse(projectId), runId, cancellation)));
+            Results.Ok(await evidence.ListAsync(ProjectId.Parse(projectId), runId, cancellation)))
+            .WithName("V9SmokeEvidence").Produces<SourceSmokeReceiptView[]>();
 
         api.MapGet(run + "/atlas", async (string projectId, string runId, EngineeringService engineering,
             CancellationToken cancellation) =>
             Results.Ok(CodeAtlasIndexer.Index(runId,
-                (await engineering.GetAsync(ProjectId.Parse(projectId), runId, cancellation)).Sources)));
+                (await engineering.GetAsync(ProjectId.Parse(projectId), runId, cancellation)).Sources)))
+            .WithName("V9Atlas").Produces<AtlasSnapshot>();
 
         api.MapPost("/projects/{projectId}/behavioral-coverage/preview", async (string projectId, BehavioralCoveragePreviewRequest request,
             BehavioralCoveragePreviewService service, CancellationToken cancellation) =>
@@ -187,50 +191,45 @@ public static class EngineeringEndpoints
 
         api.MapGet(run + "/repair-progress", async (string projectId, string runId, IRunReviewEvidenceReader reader,
             CancellationToken cancellation) =>
-            Results.Ok((await reader.ReadAsync(ProjectId.Parse(projectId), runId, cancellation)).RepairProgress));
+            Results.Ok((await reader.ReadAsync(ProjectId.Parse(projectId), runId, cancellation)).RepairProgress))
+            .WithName("V9RepairProgress").Produces<RunRepairProgress>();
 
         api.MapGet(run + "/atlas/evidence", async (string projectId, string runId, IRunReviewEvidenceReader reader,
             CancellationToken cancellation) =>
         {
             var evidence = await reader.ReadAsync(ProjectId.Parse(projectId), runId, cancellation);
             var graph = CodeAtlasIndexer.Index(runId, evidence.Source.State.Sources);
-            return Results.Ok(new
-            {
-                runId,
-                evidence.Issues.SourceSha256,
-                evidence.Source.LineageSha256,
-                evidence.Issues.CurrentSource,
-                graph,
-                evidence.Issues,
-                evidence.RepairProgress,
-                verificationStatus = "NOT_TESTED",
-                verified = false,
-                executionEnabled = false,
-            });
-        });
+            return Results.Ok(new RunAtlasEvidenceView(runId, evidence.Issues.SourceSha256, evidence.Source.LineageSha256,
+                evidence.Issues.CurrentSource, graph, evidence.Issues, evidence.RepairProgress, "NOT_TESTED", false, false));
+        })
+            .WithName("V9AtlasEvidence").Produces<RunAtlasEvidenceView>();
 
         api.MapGet(run + "/atlas/path", async (string projectId, string runId, string from, string to, int? maxHops,
             EngineeringService engineering, CancellationToken cancellation) =>
             Results.Ok(CodeAtlasPathFinder.Trace(CodeAtlasIndexer.Index(runId,
-                (await engineering.GetAsync(ProjectId.Parse(projectId), runId, cancellation)).Sources), from, to, maxHops ?? 6)));
+                (await engineering.GetAsync(ProjectId.Parse(projectId), runId, cancellation)).Sources), from, to, maxHops ?? 6)))
+            .WithName("V9AtlasPath").Produces<AtlasPathResult>();
 
         api.MapGet(run + "/atlas-events", async (string projectId, string runId, int? after, EngineeringService engineering,
             CancellationToken cancellation) =>
         {
             var (last, entries) = await engineering.LedgerAsync(ProjectId.Parse(projectId), runId, after ?? 0, cancellation);
             return Results.Ok(AtlasLedger.Page(runId, last, entries));
-        });
+        })
+            .WithName("V9AtlasEvents").Produces<AtlasSourceEventPage>();
 
         api.MapGet(run + "/atlas/replay", async (string projectId, string runId, EngineeringService engineering,
             CancellationToken cancellation) =>
             Results.Ok(new AtlasReplayManifest(runId, [.. (await engineering.ReplayManifestAsync(ProjectId.Parse(projectId), runId,
                 cancellation)).Select(e => new AtlasReplaySummary(e.Sequence, e.WorkItemId, e.SourceRevision,
-                e.CreatedUtc.UtcDateTime.ToString("O")))])));
+                e.CreatedUtc.UtcDateTime.ToString("O")))])))
+            .WithName("V9AtlasReplay").Produces<AtlasReplayManifest>();
 
         api.MapGet(run + "/atlas/replay/{sequence:int}", async (string projectId, string runId, int sequence,
             EngineeringService engineering, CancellationToken cancellation) =>
             Results.Ok(AtlasLedger.Frame(runId, await engineering.ReplayEntryAsync(ProjectId.Parse(projectId), runId, sequence,
-                cancellation))));
+                cancellation))))
+            .WithName("V9AtlasFrame").Produces<AtlasReplayFrame>();
 
         api.MapGet(run + "/atlas/drift", async (string projectId, string runId, int from, int to, EngineeringService engineering,
             CancellationToken cancellation) =>
@@ -239,7 +238,8 @@ public static class EngineeringEndpoints
             return Results.Ok(CodeAtlasArchitectureDrift.Compare(
                 AtlasLedger.Frame(runId, await engineering.ReplayEntryAsync(id, runId, from, cancellation)),
                 AtlasLedger.Frame(runId, await engineering.ReplayEntryAsync(id, runId, to, cancellation))));
-        });
+        })
+            .WithName("V9AtlasDrift").Produces<AtlasArchitectureDriftReport>();
 
         return api;
     }
