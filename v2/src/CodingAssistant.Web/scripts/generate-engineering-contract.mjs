@@ -1251,7 +1251,9 @@ export const engineeringOperations = [
       "groundedFindingPaths",
       "cycleInFlight",
       "stopped",
-      "decision"
+      "decision",
+      "latestRunId",
+      "latestSourceSha256"
     ],
     "pathParams": [
       "projectId",
