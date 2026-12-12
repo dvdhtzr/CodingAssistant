@@ -9,5 +9,5 @@ public static class Ao4PerformanceDiagnostics
     public const string SourceName = "CodingAssistant.AO4.Performance";
     private static readonly ActivitySource Source = new(SourceName);
 
-    public static Activity? Start(string operation) => Source.StartActivity(operation);
+    public static System.Diagnostics.Activity? Start(string operation) => Source.StartActivity(operation);
 }
