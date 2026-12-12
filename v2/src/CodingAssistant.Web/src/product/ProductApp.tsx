@@ -5,6 +5,9 @@ import { useProductActivity, type ActivityState } from './activity';
 import { navigationHash, readNavigation, type Destination, type Navigation, type Project } from './model';
 import { ProjectScope, useProjectRecord } from './scope';
 import { CreateProject, DeleteProject } from './ProjectForms';
+import { Conversation } from './Conversation';
+import { Planning } from './Planning';
+import { TeamPanel } from './TeamPanel';
 import type { ProductSchemas } from './generated/product.generated';
 
 type Features = ProductSchemas['FeatureAvailabilityView'];
@@ -13,7 +16,7 @@ const destinations: { id: Destination; name: string }[] = [
   { id: 'planning', name: 'Architecture & plan' }, { id: 'engineering', name: 'Engineering' },
   { id: 'quality', name: 'Source & quality' }, { id: 'activity', name: 'Activity' },
 ];
-const roleNames = ['Product Owner', 'Solution Architect', 'Technical Lead', 'Software Engineer', 'Lead Software Engineer', 'QA Engineer'];
+const enabledDestinations = new Set<Destination>(['home','conversation','planning','activity']);
 
 function useNavigation() {
   const [nav, setNav] = useState<Navigation>(() => readNavigation(location.hash));
@@ -131,6 +134,7 @@ function Studio({ client, reconnect, theme, toggleTheme }: { client: ProductClie
       <button aria-label={'Switch to ' + (theme === 'dark' ? 'light' : 'dark') + ' theme'} onClick={toggleTheme}>{theme === 'dark' ? 'Light' : 'Dark'} theme</button>
       <button disabled={busy} onClick={() => reconnect(null)}>Reconnect</button>
     </header>
+    <ProjectScope client={client} projectId={nav.projectId} epoch={activity.epoch}>
     <div className="workspace">
       <aside className="sidebar" aria-label="Projects and navigation">
         <button className="primary new-project" disabled={busy} onClick={() => setCreating(true)}>＋ New project</button>
@@ -143,9 +147,9 @@ function Studio({ client, reconnect, theme, toggleTheme }: { client: ProductClie
         {projects.length === 100 && <p className="muted">Showing up to 100 most recent projects.</p>}
         <h2>Workspace</h2>
         <nav aria-label="Project workspace" className="destinations">{destinations.map(dest =>
-          <button key={dest.id} disabled={busy || !nav.projectId || (dest.id !== 'home' && dest.id !== 'activity')}
+          <button key={dest.id} disabled={busy || !nav.projectId || !enabledDestinations.has(dest.id)}
             aria-current={!creating && nav.destination === dest.id && nav.projectId ? 'page' : undefined}
-            onClick={() => open(nav.projectId, dest.id)}>{dest.name}{dest.id !== 'home' && dest.id !== 'activity' && <small>Planned</small>}</button>)}</nav>
+            onClick={() => open(nav.projectId, dest.id)}>{dest.name}{!enabledDestinations.has(dest.id) && <small>Planned</small>}</button>)}</nav>
         <h2>Observe</h2>
         {features.observatoryEnabled ? <a href="/observatory" target="_blank" rel="noopener noreferrer">Agent Observatory ↗</a> :
           <p className="muted">Observatory not enabled</p>}
@@ -158,26 +162,26 @@ function Studio({ client, reconnect, theme, toggleTheme }: { client: ProductClie
           !nav.projectId ? <section className="panel welcome"><p className="eyebrow">Your engineering workspace</p>
             <h1>Build software with your team.</h1><p>Start with an objective or return to a saved project.</p>
             <button className="primary" onClick={() => setCreating(true)}>Create a project</button>
-          </section> : <ProjectScope client={client} projectId={nav.projectId} epoch={activity.epoch}>
-            <ProjectWorkroom key={nav.projectId} destination={nav.destination} activity={activity} client={client}
-              onBusy={setBusy} onDeleted={deleted} refreshProjects={refreshProjects} />
-          </ProjectScope>}
+          </section> : <ProjectWorkroom key={nav.projectId} destination={nav.destination} activity={activity} client={client}
+            onBusy={setBusy} onDeleted={deleted} refreshProjects={refreshProjects} knowledgeEnabled={features.knowledgeEnabled}
+            navigate={dest=>open(nav.projectId,dest)} />}
       </main>
       <aside className="inspector" aria-label="Team and activity">
         <h2>Engineering team</h2>
-        <p className="muted">Role status will be linked to actual engineering evidence as workspaces are integrated.</p>
-        {roleNames.map(role => <div className="role" key={role}><span className="role-mark">{role.split(' ').map(w => w[0]).join('')}</span>
-          <span>{role}<small>No role readback yet</small></span></div>)}
+        {nav.projectId&&!creating?<TeamPanel key={nav.projectId}/>:<p className="muted">Select a project to read its configured engineering team.</p>}
         <h2>Project activity</h2><ActivityList activity={activity} compact />
       </aside>
     </div>
+    </ProjectScope>
   </div>;
 }
 
-function ProjectWorkroom({ destination, activity, client, onBusy, onDeleted, refreshProjects }:
+function ProjectWorkroom({ destination, activity, client, onBusy, onDeleted, refreshProjects, knowledgeEnabled, navigate }:
   { destination: Destination; activity: ActivityState; client: ProductClient; onBusy: (busy: boolean) => void;
-    onDeleted: (id: string) => void; refreshProjects: () => Promise<void> }) {
+    onDeleted: (id: string) => void; refreshProjects: () => Promise<void>; knowledgeEnabled: boolean; navigate: (dest: Destination) => void }) {
   const query = useProjectRecord();
+  const [visited,setVisited]=useState<ReadonlySet<Destination>>(()=>new Set([destination]));
+  useEffect(()=>setVisited(old=>old.has(destination)?old:new Set([...old,destination])),[destination]);
   if (!query.value) return <section className="panel"><h1>Saved project</h1>
     <p role={query.error ? 'alert' : 'status'}>{query.error ?? 'Loading project…'}</p>
     {query.error && <button onClick={query.reload}>Retry</button>}</section>;
@@ -186,12 +190,17 @@ function ProjectWorkroom({ destination, activity, client, onBusy, onDeleted, ref
     <p className="eyebrow">Saved project · Revision {project.revision}</p>
     <h1>{project.title}</h1>
     {query.error && <p role="alert" className="error">{query.error} Showing last successful readback.</p>}
-    {destination === 'activity' ? <><h2>Activity history</h2><ActivityList activity={activity} /></> :
-      <><h2>Objective</h2><p className="objective">{project.objective}</p>
-        <p className="muted">Created {new Date(project.createdUtc).toLocaleString()}</p>
-        {destination !== 'home' && <p>That workspace is not yet integrated.</p>}
-        <div className="next-step"><h2>Product discovery</h2><p>The Product Owner workroom is the next implementation package. No model has been invoked by this screen.</p></div>
-        <DeleteProject client={client} project={project} onBusy={onBusy} onDeleted={onDeleted} refreshProjects={refreshProjects} /></>}
+    {destination==='activity'&&<><h2>Activity history</h2><ActivityList activity={activity}/></>}
+    {(destination==='home'||!enabledDestinations.has(destination))&&<><h2>Objective</h2><p className="objective">{project.objective}</p>
+      <p className="muted">Created {new Date(project.createdUtc).toLocaleString()}</p>
+      {!enabledDestinations.has(destination)&&<p>That workspace is not yet integrated.</p>}
+      <div className="next-step"><h2>Product discovery</h2><p>Work with the Product Owner to establish requirements.</p>
+        <button className="primary" onClick={()=>navigate('conversation')}>Open conversation</button></div>
+      <DeleteProject client={client} project={project} onBusy={onBusy} onDeleted={onDeleted} refreshProjects={refreshProjects}/></>}
+    {(visited.has('conversation')||destination==='conversation')&&<div hidden={destination!=='conversation'}>
+      <Conversation onBusy={onBusy} onPlanning={()=>navigate('planning')} knowledgeEnabled={knowledgeEnabled}/></div>}
+    {(visited.has('planning')||destination==='planning')&&<div hidden={destination!=='planning'}>
+      <Planning onBusy={onBusy} onConversation={()=>navigate('conversation')} knowledgeEnabled={knowledgeEnabled}/></div>}
   </section>;
 }
 
