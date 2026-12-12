@@ -37,6 +37,7 @@ export function Observatory() {
         {projects.map(project => <option key={project.id} value={project.id}>{project.title}</option>)}
       </select></label>
       <button onClick={() => setRefresh(n => n + 1)}>Refresh projects</button>
+      {projectId && <a href={'/#project='+projectId+'&view=activity'}>Return to project studio</a>}
       <a href="/observatory?workspace=coordination#coordination">Repair coordination</a>
       <a href="/observatory?workspace=knowledge#knowledge">Agent Knowledge</a>
       <a href="/observatory?workspace=mcp#mcp">Agent Capabilities</a>
