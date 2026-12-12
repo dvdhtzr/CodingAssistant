@@ -60,10 +60,11 @@ export function Capabilities() {
   </main>;
 }
 
-export function ProjectCapabilities({ project,transport,claim,onBusy,onChanged }: { project: string } & WorkspaceBoundary) {
+export function ProjectCapabilities({ project,transport,claim,claimOperation,mutationBlocked,onBusy,onChanged }: { project: string } & WorkspaceBoundary) {
   const getJson=transport?.read??standaloneRead;
   const post=transport?.write??standaloneWrite;
-  const release=useRef<(()=>void)|null>(null);
+  const release=useRef<((uncertain:boolean)=>void)|null>(null);
+  const outcome=useRef<((signal:AbortSignal)=>Promise<unknown>)|null>(null);
   const [grants, setGrants] = useState<Grant[]>([]);
   const [prepared, setPrepared] = useState<Prepared | null>(null);
   const [confirmation, setConfirmation] = useState('');
@@ -74,7 +75,7 @@ export function ProjectCapabilities({ project,transport,claim,onBusy,onChanged }
   const [refresh, setRefresh] = useState(0);
   const active = useRef<AbortController | null>(null);
 
-  useEffect(() => () => {active.current?.abort();release.current?.();release.current=null;if(active.current)onBusy?.(false);}, [onBusy]);
+  useEffect(() => () => {active.current?.abort();release.current?.(true);release.current=null;outcome.current=null;if(active.current)onBusy?.(false);}, [onBusy]);
   useEffect(() => {
     const c = new AbortController();
     setLoaded(false); setPrepared(null); setConfirmation('');
@@ -85,18 +86,24 @@ export function ProjectCapabilities({ project,transport,claim,onBusy,onChanged }
   }, [project, refresh, getJson]);
 
   const invalidate = () => { setPrepared(null); setConfirmation(''); };
-  const begin = () => {
-    if(active.current)return null;
-    const unlock=claim?.();
-    if(claim&&!unlock)return null;
-    release.current=unlock??null;
+  const begin = (operation?:string,body?:object) => {
+    if(active.current||mutationBlocked)return null;
+    if(operation&&body&&claimOperation){
+      const admitted=claimOperation(operation,body);
+      if(!admitted)return null;
+      release.current=admitted.settle;outcome.current=admitted.readback;
+    }else{
+      const unlock=claim?.();
+      if(claim&&!unlock)return null;
+      release.current=unlock?()=>unlock():null;outcome.current=null;
+    }
     onBusy?.(true);
     const c = new AbortController();
     active.current = c; setBusy(true); setMessage(''); invalidate();
     return c;
   };
-  const finish = (c: AbortController) => {
-    if (active.current === c) { active.current = null; release.current?.();release.current=null;setBusy(false);onBusy?.(false); }
+  const finish = (c: AbortController,uncertain=false) => {
+    if (active.current === c) { active.current = null; release.current?.(uncertain||c.signal.aborted);release.current=null;outcome.current=null;setBusy(false);onBusy?.(false); }
   };
   const remember = (operation: Operation, body: Record<string, string>, value: Preview, details: string) => {
     const prefix = prefixes[operation];
@@ -132,9 +139,10 @@ export function ProjectCapabilities({ project,transport,claim,onBusy,onChanged }
   }
 
   async function submit() {
-    if (!prepared || confirmation !== prepared.phrase || busy || !loaded) return;
+    if (!prepared || confirmation !== prepared.phrase || busy || !loaded || mutationBlocked) return;
     const exact = prepared;
-    const c = begin(); if(!c)return;
+    const c = begin(exact.operation,exact.body); if(!c)return;
+    let unconfirmed=false;
     setResult(null);
     try {
       const reply = await post<Result | undefined>(project, exact.operation, { ...exact.body, confirmation: exact.phrase }, c.signal);
@@ -143,25 +151,28 @@ export function ProjectCapabilities({ project,transport,claim,onBusy,onChanged }
         if (!reply || reply.executionEnabled !== false) throw new Error('Invalid fixture result');
         setResult(reply);
       }
+      if(outcome.current)await outcome.current(c.signal);
+      if(c.signal.aborted)return;
       setMessage('Operation recorded. Refreshing durable grant and receipt state.');
       setRefresh(v => v + 1);
     } catch {
+      unconfirmed=true;
       if (!c.signal.aborted) {
         setMessage('Operation refused, interrupted or response unavailable. Refresh durable state before any new request.');
         setLoaded(false);
       }
-    } finally { if(!c.signal.aborted)onChanged?.(); finish(c); }
+    } finally { if(!c.signal.aborted)onChanged?.(); finish(c,unconfirmed); }
   }
 
   return <div className="knowledge-panel">
     <p>Qualification-only local read-only fixture. Fixed owner-configured endpoint; no general MCP access, source generation or execution. Each grant permits one separately confirmed invocation.</p>
     <div className="knowledge-actions">
       <button disabled={busy} onClick={() => { invalidate(); setResult(null); setRefresh(v => v + 1); }}>Refresh durable state</button>
-      <button disabled={!loaded || busy} onClick={previewGrant}>Preview fixture grant</button>
+      <button disabled={!loaded || busy || mutationBlocked} onClick={previewGrant}>Preview fixture grant</button>
       {busy && <button onClick={() => { active.current?.abort(); invalidate(); setLoaded(false); setMessage('Request cancelled locally. Refresh durable state; no automatic retry.'); }}>Cancel request</button>}
     </div>
     {message && <p role="status">{message}</p>}
-    {prepared && <fieldset className="knowledge-confirmation" disabled={busy}>
+    {prepared && <fieldset className="knowledge-confirmation" disabled={busy || mutationBlocked}>
       <legend>Exact owner confirmation</legend><p>{prepared.details}</p>
       <pre>{prepared.phrase}</pre>
       <label>Owner confirmation <input value={confirmation} onChange={e => setConfirmation(e.target.value)} autoComplete="off" /></label>
@@ -183,8 +194,8 @@ export function ProjectCapabilities({ project,transport,claim,onBusy,onChanged }
             .map(([label, value]) => <div key={label}><dt>{label}</dt><dd><code>{value ?? 'Not recorded'}</code></dd></div>)}</dl>
         </details>}
         <div className="knowledge-actions">
-          <button disabled={!loaded || busy || !!grant.revokedUtc || grant.state !== 'Approved'} onClick={() => previewRow(grant, true)}>Preview fixture invocation</button>
-          <button disabled={!loaded || busy || !!grant.revokedUtc} onClick={() => previewRow(grant, false)}>Preview revocation</button>
+          <button disabled={!loaded || busy || mutationBlocked || !!grant.revokedUtc || grant.state !== 'Approved'} onClick={() => previewRow(grant, true)}>Preview fixture invocation</button>
+          <button disabled={!loaded || busy || mutationBlocked || !!grant.revokedUtc} onClick={() => previewRow(grant, false)}>Preview revocation</button>
         </div>
       </article>)}
     </section>

@@ -60,7 +60,7 @@ function validArchitecture(decisions:readonly Decision[],interview:Interview,arc
 function reviewState(kind:'lead'|'qa',review:Review|null,run:Run,delivery:Delivery):JourneyState|null {
   const role=kind==='lead'?'Lead Software Engineer':'QA Engineer';
   if(review&&!currentReview(review,run,delivery)) {
-    if(review.state==='Running'||review.current)return uncertain('The saved review and current source bindings disagree. Refresh before continuing.');
+    if(review.state==='Running'||review.current||(review.runId===run.run.id&&review.sourceSha256===delivery.sourceSha256&&review.lineageSha256===delivery.lineageSha256))return uncertain('The saved review and current source bindings disagree. Refresh before continuing.');
     // A historical review is not evidence for the current source.
     review=null;
   }
@@ -169,10 +169,9 @@ export function deriveJourney(projectId:string,evidence:JourneyEvidence):Journey
   if(!spec||spec.status==='Superseded'){
     const answers=interview.messages.filter(m=>m.role==='owner').length;
     if(!interview.messages.length)return state('discovery','ready','conversation','Product Owner','Begin product discovery with the configured local model.','begin-discovery');
-    if(interview.readyForSpecification&&answers>0&&!interview.nextTurnIsFinalAnswer)
+    if(interview.readyForSpecification&&answers>0)
       return state('requirements','ready','conversation','Product Owner','The saved interview reports readiness to draft requirements.','draft-specification');
     if(answers<13)return state('discovery','owner-action','conversation','Product Owner','The saved conversation needs your answer.','answer-question');
-    if(interview.readyForSpecification&&answers>0)return state('requirements','ready','conversation','Product Owner','The saved interview is ready for requirements drafting.','draft-specification');
     return state('discovery','blocked','conversation','Product Owner','No eligible interview turn or specification draft is established. Inspect the saved conversation.','refresh');
   }
   if(spec.status==='Draft')return state('requirements','owner-action','conversation','Product Owner','Review the saved specification and approve its exact version if it is correct.','approve-specification');
@@ -199,16 +198,6 @@ export function deriveJourney(projectId:string,evidence:JourneyEvidence):Journey
   if(run.run.state!=='Generated')return uncertain('Unknown engineering run state.');
   if(!sameSource(run,delivery)||!delivery.currentSource||!delivery.implementationComplete||!delivery.sourceSha256||!delivery.lineageSha256)
     return state('review','blocked','quality','Lead Software Engineer','Current complete source and exact lineage are not established. Refresh saved evidence.','refresh');
-  const leadNext=reviewState('lead',lead,run,delivery);
-  if(leadNext)return leadNext;
-  const qaNext=reviewState('qa',qa,run,delivery);
-  if(qaNext)return qaNext;
-  const issues=evidence.recovery.issues;
-  if(!issues)return uncertain('Current engineering issue history has not been read.');
-  const blockers=delivery.blockers;
-  if(blockers.some(b=>['INDEPENDENT_REVIEW_CONCERNS','UNRESOLVED_STATIC_ISSUES'].includes(b))||
-    issues.issues.some(i=>i.state==='Open'&&['Major','Critical'].includes(i.severity)))
-    return state('recovery','blocked','quality','Technical Lead','Current static reviews or retained issues contain blocking concerns. Review findings and prepare a grounded repair proposal if appropriate.','prepare-finding-proposal');
   if(evidence.collaboration){
     const c=evidence.collaboration;
     if(c.current&&(!policyCurrent(evidence.policy,plan)||c.binding.runId!==run.run.id||
@@ -220,15 +209,25 @@ export function deriveJourney(projectId:string,evidence:JourneyEvidence):Journey
     if(c.state==='Interrupted'&&c.binding.runId===run.run.id)return state('review','stopped','engineering','Technical Lead',
       'The retained collaboration session was interrupted. Inspect its exact binding before considering resume.','inspect-collaboration');
   }
+  const leadNext=reviewState('lead',lead,run,delivery);
+  if(leadNext)return leadNext;
+  const qaNext=reviewState('qa',qa,run,delivery);
+  if(qaNext)return qaNext;
+  if(details.reviews.length!==2||details.reviews.some(r=>!r.current||r.state!=='Reviewed')||
+    ![lead,qa].every(r=>r&&details.reviews.some(d=>d.reviewId===r.id&&d.bindingSha256===r.bindingSha256&&
+      d.runId===r.runId&&d.sourceSha256===r.sourceSha256&&d.lineageSha256===r.lineageSha256)))
+    return uncertain('Independent review and delivery evidence do not agree.');
+  const issues=evidence.recovery.issues;
+  if(!issues)return uncertain('Current engineering issue history has not been read.');
+  const blockers=delivery.blockers;
+  if(blockers.some(b=>['INDEPENDENT_REVIEW_CONCERNS','UNRESOLVED_STATIC_ISSUES'].includes(b))||
+    issues.issues.some(i=>i.state==='Open'&&['Major','Critical'].includes(i.severity)))
+    return state('recovery','blocked','quality','Technical Lead','Current static reviews or retained issues contain blocking concerns. Review findings and prepare a grounded repair proposal if appropriate.','prepare-finding-proposal');
   // Only source-only generation and static review completion are described here.
   // Host blockers remain visible; qualified verification and acceptance are not granted.
   const remaining=blockers.filter(b=>!['QUALIFIED_VERIFICATION_REQUIRED','PRODUCT_ACCEPTANCE_REQUIRED'].includes(b));
   if(remaining.length||details.preparation?.cleanupPending)return state('delivery','blocked','quality','Engineering team',
     'Source and static reviews saved; remaining Host gates: '+(remaining.join(', ')||'native cleanup pending')+'. Inspect delivery evidence.','inspect-delivery');
-  if(details.reviews.length!==2||details.reviews.some(r=>!r.current||r.state!=='Reviewed')||
-    ![lead,qa].every(r=>r&&details.reviews.some(d=>d.reviewId===r.id&&d.bindingSha256===r.bindingSha256&&
-      d.runId===r.runId&&d.sourceSha256===r.sourceSha256&&d.lineageSha256===r.lineageSha256)))
-    return uncertain('Independent review and delivery evidence do not agree.');
   return state('delivery','source-only-complete','quality','Engineering team',
     'Current source and independent static reviews are saved. Inspect or export unverified source. Qualified runtime verification, product acceptance and delivery permission remain unavailable.','inspect-delivery');
 }
