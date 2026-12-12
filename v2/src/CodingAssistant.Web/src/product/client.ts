@@ -1,10 +1,11 @@
 import { ApiError, invalidateSession, sessionToken } from '../shared/api';
 import type { ProductOperations } from './generated/product.generated';
 import type { ProductOperations as NextOperations } from './generated/next.generated';
+import type { ProductOperations as EngineeringOperations } from './generated/engineering.generated';
 import { interviewView, decisionsView, decisionView, planReadView, planView } from './planningModel';
 import { featureView, projectList, projectView, statusView, validId } from './model';
 
-type Operations = ProductOperations & NextOperations;
+type Operations = ProductOperations & NextOperations & EngineeringOperations;
 type Response<K extends keyof Operations> = Operations[K]['response'];
 type Body<K extends keyof Operations> = Operations[K]['body'];
 type CoreId = Exclude<keyof Operations, 'V9LocalSession'>;
@@ -35,6 +36,65 @@ const operations = {
   V9ImplementationPlan: { method: 'GET', route: '/api/projects/{projectId}/implementation-plan', status: 200 },
   V9GeneratePlan: { method: 'POST', route: '/api/projects/{projectId}/implementation-plan/generate', status: 201 },
   V9ApprovePlan: { method: 'POST', route: '/api/projects/{projectId}/implementation-plan/approve', status: 200 },
+  V9StartEngineering: { method: 'POST', route: '/api/projects/{projectId}/engineering-runs', status: 202 },
+  V9DeliveryEvidence: { method: 'GET', route: '/api/projects/{projectId}/delivery-evidence', status: 200 },
+  V9LatestEngineering: { method: 'GET', route: '/api/projects/{projectId}/engineering-runs/latest', status: 200 },
+  V9EngineeringRun: { method: 'GET', route: '/api/projects/{projectId}/engineering-runs/{runId}', status: 200 },
+  V9CancelEngineering: { method: 'POST', route: '/api/projects/{projectId}/engineering-runs/{runId}/cancel', status: 200 },
+  V9EngineeringMessages: { method: 'GET', route: '/api/projects/{projectId}/engineering-messages', status: 200 },
+  V9SourceReadiness: { method: 'GET', route: '/api/projects/{projectId}/engineering-runs/{runId}/source-readiness', status: 200 },
+  V9StaticPreflight: { method: 'GET', route: '/api/projects/{projectId}/engineering-runs/{runId}/static-web-preflight', status: 200 },
+  V9VerificationScope: { method: 'GET', route: '/api/projects/{projectId}/engineering-runs/{runId}/verification-scope', status: 200 },
+  V9SmokeEvidence: { method: 'GET', route: '/api/projects/{projectId}/engineering-runs/{runId}/source-smoke-evidence', status: 200 },
+  V9Atlas: { method: 'GET', route: '/api/projects/{projectId}/engineering-runs/{runId}/atlas', status: 200 },
+  V9RepairProgress: { method: 'GET', route: '/api/projects/{projectId}/engineering-runs/{runId}/repair-progress', status: 200 },
+  V9AtlasEvidence: { method: 'GET', route: '/api/projects/{projectId}/engineering-runs/{runId}/atlas/evidence', status: 200 },
+  V9AtlasEvents: { method: 'GET', route: '/api/projects/{projectId}/engineering-runs/{runId}/atlas-events', status: 200 },
+  V9AtlasReplay: { method: 'GET', route: '/api/projects/{projectId}/engineering-runs/{runId}/atlas/replay', status: 200 },
+  V9AtlasFrame: { method: 'GET', route: '/api/projects/{projectId}/engineering-runs/{runId}/atlas/replay/{sequence}', status: 200 },
+  V9AtlasPath: { method: 'GET', route: '/api/projects/{projectId}/engineering-runs/{runId}/atlas/path', status: 200 },
+  V9AtlasDrift: { method: 'GET', route: '/api/projects/{projectId}/engineering-runs/{runId}/atlas/drift', status: 200 },
+  V9StartLeadReview: { method: 'POST', route: '/api/projects/{projectId}/lead-reviews', status: 202 },
+  V9LatestLeadReview: { method: 'GET', route: '/api/projects/{projectId}/lead-reviews/latest', status: 200 },
+  V9LeadReview: { method: 'GET', route: '/api/projects/{projectId}/lead-reviews/{reviewId}', status: 200 },
+  V9CancelLeadReview: { method: 'POST', route: '/api/projects/{projectId}/lead-reviews/{reviewId}/cancel', status: 200 },
+  V9StartQaReview: { method: 'POST', route: '/api/projects/{projectId}/qa-reviews', status: 202 },
+  V9LatestQaReview: { method: 'GET', route: '/api/projects/{projectId}/qa-reviews/latest', status: 200 },
+  V9QaReview: { method: 'GET', route: '/api/projects/{projectId}/qa-reviews/{reviewId}', status: 200 },
+  V9CancelQaReview: { method: 'POST', route: '/api/projects/{projectId}/qa-reviews/{reviewId}/cancel', status: 200 },
+  V9AdaptiveWorkPlan: { method: 'GET', route: '/api/projects/{projectId}/adaptive-work-plan', status: 200 },
+  V9WorkPlan: { method: 'GET', route: '/api/projects/{projectId}/work-plan', status: 200 },
+  V9ProposeWorkPlan: { method: 'POST', route: '/api/projects/{projectId}/work-plan/proposals', status: 200 },
+  V9Delegation: { method: 'GET', route: '/api/projects/{projectId}/engineering-delegation', status: 200 },
+  V9TeamAuthorization: { method: 'GET', route: '/api/projects/{projectId}/upfront-team-authorization', status: 200 },
+  V9DelegationHistory: { method: 'GET', route: '/api/projects/{projectId}/engineering-delegation/history', status: 200 },
+  V9ProposeDelegation: { method: 'POST', route: '/api/projects/{projectId}/engineering-delegation/propose', status: 200 },
+  V9ApproveDelegation: { method: 'POST', route: '/api/projects/{projectId}/engineering-delegation/approve', status: 200 },
+  V9RevokeDelegation: { method: 'POST', route: '/api/projects/{projectId}/engineering-delegation/revoke', status: 200 },
+  V9CollaborationPreview: { method: 'GET', route: '/api/projects/{projectId}/collaboration/preview', status: 200 },
+  V9StartCollaboration: { method: 'POST', route: '/api/projects/{projectId}/collaboration', status: 200 },
+  V9LatestCollaboration: { method: 'GET', route: '/api/projects/{projectId}/collaboration/latest', status: 200 },
+  V9Collaboration: { method: 'GET', route: '/api/projects/{projectId}/collaboration/{sessionId}', status: 200 },
+  V9CancelCollaboration: { method: 'POST', route: '/api/projects/{projectId}/collaboration/{sessionId}/cancel', status: 200 },
+  V9ResumeCollaboration: { method: 'POST', route: '/api/projects/{projectId}/collaboration/{sessionId}/resume', status: 200 },
+  V9AgentCommunications: { method: 'GET', route: '/api/projects/{projectId}/agent-communications', status: 200 },
+  V9EngineeringIssues: { method: 'GET', route: '/api/projects/{projectId}/engineering-issues', status: 200 },
+  V9VerifyIssue: { method: 'POST', route: '/api/projects/{projectId}/engineering-issues/verify', status: 200 },
+  V9IssueVerification: { method: 'GET', route: '/api/projects/{projectId}/engineering-issues/verifications/{id}', status: 200 },
+  V9ProposeRepair: { method: 'POST', route: '/api/projects/{projectId}/repair-proposals', status: 200 },
+  V9LatestRepair: { method: 'GET', route: '/api/projects/{projectId}/repair-proposals/latest', status: 200 },
+  V9RepairProposal: { method: 'GET', route: '/api/projects/{projectId}/repair-proposals/{proposalId}/triage', status: 200 },
+  V9ClassifyRepair: { method: 'POST', route: '/api/projects/{projectId}/repair-proposals/{proposalId}/triage', status: 200 },
+  V9StartRepairCycle: { method: 'POST', route: '/api/projects/{projectId}/repair-cycles', status: 200 },
+  V9RepairCycles: { method: 'GET', route: '/api/projects/{projectId}/repair-cycles', status: 200 },
+  V9LatestRepairCycle: { method: 'GET', route: '/api/projects/{projectId}/repair-cycles/latest', status: 200 },
+  V9RepairCycle: { method: 'GET', route: '/api/projects/{projectId}/repair-cycles/{cycleId}', status: 200 },
+  V9StartRecheck: { method: 'POST', route: '/api/projects/{projectId}/repair-cycles/{cycleId}/recheck', status: 200 },
+  V9LatestRecheck: { method: 'GET', route: '/api/projects/{projectId}/repair-cycles/{cycleId}/recheck/latest', status: 200 },
+  V9ResumeCollaborationAfterRepair: { method: 'POST', route: '/api/projects/{projectId}/repair-cycles/{cycleId}/resume-collaboration', status: 200 },
+  V9CancelRepairCycle: { method: 'POST', route: '/api/projects/{projectId}/repair-cycles/{cycleId}/cancel', status: 200 },
+  V9IssueDisposition: { method: 'POST', route: '/api/projects/{projectId}/engineering-issues/{issueId}/disposition', status: 200 },
+  V9RepairRecovery: { method: 'GET', route: '/api/projects/{projectId}/repair-proposals/{proposalId}/recovery', status: 200 },
 } as const satisfies { [K in CoreId]: Pick<Operations[K], 'method' | 'route' | 'status'> };
 
 export class ProductError extends ApiError {
@@ -50,12 +110,21 @@ export class ProductClient {
   token = (): Promise<string> => this.manualToken !== null ? Promise.resolve(this.manualToken) : sessionToken();
 
   private async send<K extends CoreId>(id: K, signal: AbortSignal, project?: string, query?: Operations[K]['query'],
-      body?: Body<K>, topic?: string): Promise<Response<K>> {
+      body?: Body<K>, topic?: string, extraPath?: Record<string, unknown>): Promise<Response<K>> {
     const operation = operations[id];
     if (operation.route.includes('{projectId}') && !validId(project)) throw new Error('Invalid project identifier');
     if (operation.route.includes('{topic}') && !/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(topic ?? '')) throw new Error('Invalid topic');
     let path = operation.route.replace('{projectId}', project ?? '').replace('{topic}', topic ?? '');
-    if (query) path += '?' + new URLSearchParams(Object.entries(query).map(([key, value]) => [key, String(value)])).toString();
+    path = path.replace(/\{(\w+)\}/g, (_, key: string) => {
+      const value = extraPath?.[key];
+      if (key === 'sequence') {
+        if (!Number.isSafeInteger(Number(value)) || Number(value) < 1 || !/^[1-9][0-9]*$/.test(String(value))) throw new Error('Invalid sequence');
+      } else if (key === 'issueId') {
+        if (typeof value !== 'string' || !/^[a-f0-9]{64}$/.test(value)) throw new Error('Invalid issue identifier');
+      } else if (!validId(value)) throw new Error('Invalid route identifier');
+      return encodeURIComponent(String(value));
+    });
+    if (query) path += '?' + new URLSearchParams(Object.entries(query).filter(([, value]) => value !== undefined && value !== null).map(([key, value]) => [key, String(value)])).toString();
     const read = operation.method === 'GET';
     for (let attempt = 0; attempt < (read && this.manualToken === null ? 2 : 1); attempt++) {
       const token = await this.token();
@@ -129,6 +198,15 @@ export class ProductClient {
   }
   async approvePlan(id: string, body: Body<'V9ApprovePlan'>, signal: AbortSignal) {
     return planView(await this.send('V9ApprovePlan', signal, id, undefined, body), id);
+  }
+  // Every route/method/status is mechanically checked against the retained generated contract.
+  // There is no arbitrary URL or retry for an owner mutation.
+  engineering<K extends keyof EngineeringOperations>(id: K, project: string, signal: AbortSignal, args: {
+    path?: Omit<EngineeringOperations[K]['path'], 'projectId'>;
+    query?: EngineeringOperations[K]['query'];
+    body?: EngineeringOperations[K]['body'];
+  } = {}): Promise<Response<K>> {
+    return this.send(id, signal, project, args.query, args.body, undefined, args.path as Record<string, unknown> | undefined);
   }
 }
 
