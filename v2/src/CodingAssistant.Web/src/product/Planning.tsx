@@ -1,0 +1,184 @@
+import { useState, useCallback, type FormEvent } from 'react';
+import type { ProductClient } from './client';
+import { useProjectQuery } from './scope';
+import { useOwnerAction } from './ownerAction';
+import { SpecificationApproval, useInterview } from './Conversation';
+import { currentDecision, decisionReview, planApproval, requiredTopics, type Decision, type Plan, type Specification } from './planningModel';
+import type { ProductSchemas as S } from './generated/next.generated';
+
+const readDecisions=(client:ProductClient,id:string,signal:AbortSignal)=>client.decisions(id,signal);
+const readPlan=(client:ProductClient,id:string,signal:AbortSignal)=>client.plan(id,signal);
+const label=(topic:string)=>topic==='technology-stack'?'Technology stack':topic==='architecture-style'?'Architecture style':topic;
+type DecisionAction=(decision:Decision,action:'Approve'|'Defer',selected:string|null)=>void;
+
+function DecisionCard({decision,eligible,disabled,review}: {decision:Decision;eligible:boolean;disabled:boolean;review:DecisionAction}){
+  const [selection,setSelection]=useState(decision.selectedOptionId??decision.recommendedOptionId);
+  const [confirm,setConfirm]=useState<'Approve'|'Defer'|null>(null);
+  const canReview=eligible&&decision.status==='Proposed';
+  return <article className="planning-card">
+    <h3>{label(decision.topic)} · revision {decision.revision}</h3>
+    <p className="muted">{decision.effectiveStatus}{!eligible?' · Not bound to current approved specification':''}</p>
+    <p className="saved-text">{decision.rationale}</p>
+    {decision.options.map(option=><div key={option.id} className="option-card">
+      <label><input type="radio" name={'option-'+decision.topic+'-'+decision.revision} checked={selection===option.id}
+        disabled={!canReview||disabled||confirm!==null} onChange={()=>setSelection(option.id)}/>
+        {option.label}{option.id===decision.recommendedOptionId?' · Recommended':''}{option.id===decision.selectedOptionId?' · Approved choice':''}</label>
+      <p><strong>Benefit:</strong> {option.benefit}</p><p><strong>Tradeoff:</strong> {option.tradeoff}</p>
+      {option.runtimeProfileId&&<p className="muted">Runtime profile: {option.runtimeProfileId} (planning only)</p>}
+    </div>)}
+    <details><summary>Exact proposal binding</summary><code className="digest">{decision.proposalSha256}</code></details>
+    {canReview&&!confirm&&<div className="button-row"><button disabled={disabled} className="primary" onClick={()=>setConfirm('Approve')}>Review selected choice</button>
+      <button disabled={disabled} onClick={()=>setConfirm('Defer')}>Defer decision</button></div>}
+    {canReview&&confirm&&<div className="confirmation"><p>{confirm==='Approve'?'Approve '+(decision.options.find(o=>o.id===selection)?.label??''):'Defer this proposal'} at exact revision {decision.revision}?</p>
+      <p className="muted">Planning decision only; does not authorize source generation or execution.</p>
+      <div className="button-row"><button className="primary" disabled={disabled} onClick={()=>{const a=confirm;setConfirm(null);review(decision,a,a==='Approve'?selection:null);}}>{confirm==='Approve'?'Approve architecture choice':'Confirm deferral'}</button>
+      <button disabled={disabled} onClick={()=>setConfirm(null)}>Cancel</button></div></div>}
+  </article>;
+}
+
+function History({topic}:{topic:string}){
+  const read=useCallback((client:ProductClient,id:string,signal:AbortSignal)=>client.decisionHistory(id,topic,signal),[topic]);
+  const query=useProjectQuery('decision-history:'+topic,read);
+  return <div className="decision-history">
+    {query.error&&<p role="alert">{query.error}</p>}
+    {query.loading&&<p role="status">Reading decision history…</p>}
+    {query.value?.decisions.map(d=><details key={d.proposalSha256}><summary>Revision {d.revision} · {d.effectiveStatus}</summary>
+      <DecisionCard decision={d} eligible={false} disabled review={()=>{}}/></details>)}
+  </div>;
+}
+
+function OwnerProposal({topic,disabled,submit}:{topic:string;disabled:boolean;submit:(rationale:string,options:S['ArchitectureOption'][],recommended:string)=>Promise<boolean>}){
+  const initial=()=>({label:'',benefit:'',tradeoff:''});
+  const [rationale,setRationale]=useState('');
+  const [options,setOptions]=useState([initial(),initial()]);
+  const [recommend,setRecommend]=useState(0);
+  function change(index:number,key:'label'|'benefit'|'tradeoff',value:string){setOptions(old=>old.map((o,i)=>i===index?{...o,[key]:value}:o));}
+  const valid=rationale.trim()&&options.every(o=>o.label.trim()&&o.benefit.trim()&&o.tradeoff.trim());
+  async function send(e:FormEvent){
+    e.preventDefault();if(!valid||disabled)return;
+    const rows=options.map((o,i)=>({id:'option-'+(i+1),label:o.label.trim(),benefit:o.benefit.trim(),tradeoff:o.tradeoff.trim(),runtimeProfileId:null}));
+    if(await submit(rationale.trim(),rows,rows[recommend].id)){setRationale('');setOptions([initial(),initial()]);setRecommend(0);}
+  }
+  return <form onSubmit={e=>void send(e)}>
+    <p className="muted">Record an owner-authored proposal for {label(topic)}. This is not an approval.</p>
+    <label>Rationale<textarea required maxLength={2000} rows={3} value={rationale} disabled={disabled} onChange={e=>setRationale(e.target.value)}/></label>
+    {options.map((o,i)=><fieldset key={i} disabled={disabled}><legend>Alternative {i+1}</legend>
+      <label>Label<input required maxLength={100} value={o.label} onChange={e=>change(i,'label',e.target.value)}/></label>
+      <label>Benefit<textarea required maxLength={500} rows={2} value={o.benefit} onChange={e=>change(i,'benefit',e.target.value)}/></label>
+      <label>Tradeoff<textarea required maxLength={500} rows={2} value={o.tradeoff} onChange={e=>change(i,'tradeoff',e.target.value)}/></label>
+      <label className="choice-row"><input type="radio" name={'recommend-'+topic} checked={recommend===i} onChange={()=>setRecommend(i)}/>Recommend this alternative</label>
+    </fieldset>)}
+    <button type="button" disabled={disabled||options.length>=6} onClick={()=>setOptions(old=>[...old,initial()])}>Add alternative</button>
+    <button className="primary" disabled={disabled||!valid}>Save proposal</button>
+  </form>;
+}
+
+function PlanDetails({plan,disabled,eligible,approve}:{plan:Plan;disabled:boolean;eligible:boolean;approve:()=>void}){
+  const [confirm,setConfirm]=useState(false);
+  return <article className="planning-card">
+    <h3>Implementation plan · revision {plan.revision}</h3>
+    <p className="muted">{plan.effectiveStatus} · {plan.model}</p>
+    <p>{plan.outline.summary}</p>
+    {plan.outline.tasks.map((task,index)=><div className="plan-task" key={task.id}>
+      <h4>{index+1}. {task.title}</h4><p>{task.description}</p>
+      <p className="muted">Dependencies: {task.dependsOn.length?task.dependsOn.join(', '):'None'}</p>
+      <strong>Acceptance criteria</strong><ul>{task.acceptanceCriteria.map((c,i)=><li key={i}>{c}</li>)}</ul>
+    </div>)}
+    <h4>Test strategy</h4><ul>{plan.outline.testStrategy.map((t,i)=><li key={i}>{t}</li>)}</ul>
+    <h4>Risks</h4>{plan.outline.risks.length?<ul>{plan.outline.risks.map((t,i)=><li key={i}>{t}</li>)}</ul>:<p className="muted">No risks recorded.</p>}
+    <details><summary>Exact plan binding</summary><p className="digest">Plan: {plan.planSha256}</p><p className="digest">Specification: {plan.specificationSha256}</p><p className="digest">Architecture: {plan.architectureSha256}</p></details>
+    {eligible&&plan.status==='Proposed'&&(confirm?<div className="confirmation"><p>Approve this exact plan revision and hash? Source admission remains a separate operation.</p>
+      <div className="button-row"><button className="primary" disabled={disabled} onClick={()=>{setConfirm(false);approve();}}>Approve implementation plan</button>
+      <button disabled={disabled} onClick={()=>setConfirm(false)}>Cancel</button></div></div>:<button className="primary" disabled={disabled} onClick={()=>setConfirm(true)}>Review plan approval</button>)}
+  </article>;
+}
+
+export function Planning({onBusy,onConversation,knowledgeEnabled}:{onBusy:(busy:boolean)=>void;onConversation:()=>void;knowledgeEnabled:boolean}){
+  const interview=useInterview(), decisions=useProjectQuery('decisions',readDecisions), plan=useProjectQuery('implementation-plan',readPlan);
+  const [focus,setFocus]=useState<string|null>(null);
+  const [history,setHistory]=useState<string|null>(null);
+  const reload=()=>{interview.reload();decisions.reload();plan.reload();};
+  const action=useOwnerAction(onBusy,reload);
+  const readback=(signal:AbortSignal)=>Promise.all([action.client.interview(action.projectId,signal),action.client.decisions(action.projectId,signal),action.client.plan(action.projectId,signal)]);
+  const spec=interview.value?.specification??null;
+  const readError=interview.error||decisions.error||plan.error;
+  const disabled=interview.loading||decisions.loading||plan.loading||!!readError||action.busy||action.uncertain;
+  const ready=spec?.status==='Approved';
+  const latest=decisions.value?.decisions??[];
+  const currentPlan=plan.value?.plan??null;
+  const architecture=plan.value?.architecture;
+  const topics=[...new Set([...requiredTopics,...latest.map(d=>d.topic)])];
+  const eligiblePlan=!!(currentPlan&&spec&&ready&&currentPlan.current&&currentPlan.specificationSha256===spec.sha256&&
+    currentPlan.specificationVersion===spec.version&&architecture?.readyForSourceGeneration&&architecture.architectureSha256===currentPlan.architectureSha256);
+  const pending=latest.filter(d=>d.status==='Proposed'&&currentDecision(d,spec));
+  const review:DecisionAction=(d,kind,selected)=>{
+    if(disabled||!currentDecision(d,spec))return;
+    void action.run(signal=>action.client.reviewDecision(action.projectId,d.topic,decisionReview(d,kind,selected),signal),readback);
+  };
+  function recommend(topic:string,d:Decision|undefined){
+    if(disabled||!spec||!ready)return;
+    void action.run(signal=>action.client.recommend(action.projectId,{schemaVersion:1,specificationVersion:spec.version,specificationSha256:spec.sha256,
+      topic,expectedRevision:d?.revision??0},signal),readback);
+  }
+  const propose=(topic:string,d:Decision|undefined,rationale:string,options:S['ArchitectureOption'][],recommendedOptionId:string)=>{
+    if(disabled||!spec||!ready)return Promise.resolve(false);
+    return action.run(signal=>action.client.propose(action.projectId,{schemaVersion:1,specificationVersion:spec.version,specificationSha256:spec.sha256,
+      topic,expectedRevision:d?.revision??0,rationale,options,recommendedOptionId},signal),readback);
+  };
+  const approveSpec=(s:Specification)=>action.run(signal=>action.client.approveSpecification(action.projectId,{version:s.version,sha256:s.sha256},signal),readback);
+  function generate(){
+    if(disabled||!spec||!ready||!architecture?.readyForSourceGeneration||!architecture.architectureSha256)return;
+    void action.run(signal=>action.client.generatePlan(action.projectId,{schemaVersion:1,specificationVersion:spec.version,
+      specificationSha256:spec.sha256,architectureSha256:architecture.architectureSha256,expectedRevision:currentPlan?.revision??0},signal),readback);
+  }
+  const navigate=(id:string)=>{setFocus(id);document.getElementById('review-'+id)?.scrollIntoView({block:'nearest'});document.getElementById('review-'+id)?.focus({preventScroll:true});};
+  return <section className="planning-workroom">
+    <div className="section-heading"><h2>Architecture & implementation plan</h2><button disabled={action.busy} onClick={()=>void action.reconcile(readback)}>Refresh saved decisions</button></div>
+    {readError&&<p className="error" role="alert">{readError} Actions disabled.</p>}
+    {action.error&&<p className="error" role="alert">{action.error}</p>}
+    {action.busy&&<p role="status">Waiting for the local Host. No automatic retry.</p>}
+    {(!interview.value||!decisions.value||!plan.value)&&!readError&&<p role="status">Reading saved planning records…</p>}
+    <section className="decision-inbox" aria-label="Owner decision inbox">
+      <h3>Owner decision inbox</h3><p className="muted">Pending decisions for this project, from saved records.</p>
+      {!readError&&interview.value&&decisions.value&&plan.value&&<>
+        {spec?.status==='Draft'&&<button onClick={()=>navigate('specification')}>Review specification v{spec.version}</button>}
+        {pending.map(d=><button key={d.proposalSha256} onClick={()=>navigate(d.topic)}>Review {label(d.topic)} · r{d.revision}</button>)}
+        {eligiblePlan&&currentPlan?.status==='Proposed'&&<button onClick={()=>navigate('plan')}>Review implementation plan · r{currentPlan.revision}</button>}
+        {spec?.status!=='Draft'&&!pending.length&&!(eligiblePlan&&currentPlan?.status==='Proposed')&&<p>No current approvals awaiting review.</p>}
+      </>}
+    </section>
+    <section id="review-specification" tabIndex={-1} className={focus==='specification'?'focused-review':''}>
+      <h3>Requirements</h3>
+      {spec?<><p>Specification version {spec.version} · {spec.status}</p>
+        <details open={focus==='specification'}><summary>Read saved specification</summary><pre className="saved-text">{spec.content}</pre></details>
+        <SpecificationApproval key={spec.sha256} spec={spec} disabled={disabled} onApprove={()=>void approveSpec(spec)}/></>:
+        <p>No saved specification available.</p>}
+      {!ready&&<button disabled={action.busy} onClick={onConversation}>Return to Product Owner</button>}
+    </section>
+    <h3>Solution Architect</h3>
+    {topics.map(topic=>{
+      const d=latest.find(x=>x.topic===topic);
+      return <section id={'review-'+topic} tabIndex={-1} className="next-step" key={topic}>
+        <h3>{label(topic)}</h3>
+        {!d&&<p className="muted">No saved decision for this topic.</p>}
+        {d&&<DecisionCard key={d.proposalSha256} decision={d} eligible={currentDecision(d,spec)} disabled={disabled} review={review}/>}
+        {requiredTopics.some(t=>t===topic)&&<button disabled={disabled||!ready} onClick={()=>recommend(topic,d)}>{d?'Request new recommendation':'Request recommendation'}</button>}
+        <details><summary>Owner-authored alternative proposal</summary><OwnerProposal key={d?.proposalSha256??topic} topic={topic} disabled={disabled||!ready}
+          submit={(rationale,options,recommended)=>propose(topic,d,rationale,options,recommended)}/></details>
+        {d&&<><button onClick={()=>setHistory(old=>old===topic?null:topic)}>{history===topic?'Hide':'View'} decision history</button>{history===topic&&<History topic={topic}/>}</>}
+      </section>;
+    })}
+    {knowledgeEnabled&&<p className="muted">Explicit Knowledge-assisted planning remains available in the existing Knowledge workspace; product integration is scheduled for V9.6.</p>}
+    <section id="review-plan" tabIndex={-1} className="next-step">
+      <h3>Technical Lead</h3>
+      {architecture&&<p>Architecture readiness: {architecture.status}{architecture.blockingTopics.length?' · Blocking: '+architecture.blockingTopics.join(', '):''}</p>}
+      <button className="primary" disabled={disabled||!ready||!architecture?.readyForSourceGeneration} onClick={generate}>
+        {currentPlan?'Generate new plan revision':'Generate implementation plan'}</button>
+      {currentPlan&&<PlanDetails key={currentPlan.planSha256} plan={currentPlan} eligible={eligiblePlan} disabled={disabled}
+        approve={()=>void action.run(signal=>action.client.approvePlan(action.projectId,planApproval(currentPlan),signal),readback)}/>}
+      {plan.value?.history.filter(p=>p.planSha256!==currentPlan?.planSha256).map(p=><details key={p.planSha256}>
+        <summary>Historical plan r{p.revision} · {p.effectiveStatus}</summary><PlanDetails plan={p} eligible={false} disabled approve={()=>{}}/></details>)}
+      {eligiblePlan&&currentPlan?.status==='Approved'&&<p className="muted">Plan approved. Engineering admission is separate and is not yet integrated in this workspace.</p>}
+    </section>
+  </section>;
+}
