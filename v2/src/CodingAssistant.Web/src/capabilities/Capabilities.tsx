@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { ApiError, getJson, projectPath, sessionToken } from '../shared/api';
+import { ApiError, getJson as standaloneRead, projectPath, sessionToken } from '../shared/api';
+import type {WorkspaceBoundary} from '../shared/workspaceBoundary';
 
 type Project = { id: string; title: string };
 type Grant = { grantId: string; endpoint: string; role: string; purpose: string; model: string; modelDigest: string;
@@ -22,7 +23,7 @@ const prefixes: Record<Operation, string> = {
   'invocations/run': 'AUTHORIZE MCP FIXTURE INVOCATION ',
 };
 
-async function post<T>(project: string, path: Path, body: object, signal: AbortSignal): Promise<T> {
+async function standaloneWrite<T>(project: string, path: Path, body: object, signal: AbortSignal): Promise<T> {
   if (!paths.includes(path)) throw new Error('Invalid MCP operation');
   const token = await sessionToken();
   if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
@@ -41,7 +42,7 @@ export function Capabilities() {
   const [error, setError] = useState(false);
   useEffect(() => {
     const c = new AbortController();
-    getJson<Project[]>('/api/projects?limit=100', c.signal).then(items => {
+    standaloneRead<Project[]>('/api/projects?limit=100', c.signal).then(items => {
       if (!c.signal.aborted) {
         const requested = new URLSearchParams(window.location.search).get('project');
         setProjects(items); setProject(items.find(p => p.id === requested)?.id ?? items[0]?.id ?? '');
@@ -59,7 +60,10 @@ export function Capabilities() {
   </main>;
 }
 
-function ProjectCapabilities({ project }: { project: string }) {
+export function ProjectCapabilities({ project,transport,claim,onBusy,onChanged }: { project: string } & WorkspaceBoundary) {
+  const getJson=transport?.read??standaloneRead;
+  const post=transport?.write??standaloneWrite;
+  const release=useRef<(()=>void)|null>(null);
   const [grants, setGrants] = useState<Grant[]>([]);
   const [prepared, setPrepared] = useState<Prepared | null>(null);
   const [confirmation, setConfirmation] = useState('');
@@ -70,7 +74,7 @@ function ProjectCapabilities({ project }: { project: string }) {
   const [refresh, setRefresh] = useState(0);
   const active = useRef<AbortController | null>(null);
 
-  useEffect(() => () => active.current?.abort(), []);
+  useEffect(() => () => {active.current?.abort();release.current?.();release.current=null;if(active.current)onBusy?.(false);}, [onBusy]);
   useEffect(() => {
     const c = new AbortController();
     setLoaded(false); setPrepared(null); setConfirmation('');
@@ -78,16 +82,21 @@ function ProjectCapabilities({ project }: { project: string }) {
       if (!c.signal.aborted) { setGrants(items); setLoaded(true); }
     }).catch(() => { if (!c.signal.aborted) setMessage('MCP fixture readback unavailable. Check local feature availability and refresh.'); });
     return () => c.abort();
-  }, [project, refresh]);
+  }, [project, refresh, getJson]);
 
   const invalidate = () => { setPrepared(null); setConfirmation(''); };
   const begin = () => {
+    if(active.current)return null;
+    const unlock=claim?.();
+    if(claim&&!unlock)return null;
+    release.current=unlock??null;
+    onBusy?.(true);
     const c = new AbortController();
     active.current = c; setBusy(true); setMessage(''); invalidate();
     return c;
   };
   const finish = (c: AbortController) => {
-    if (active.current === c) { active.current = null; setBusy(false); }
+    if (active.current === c) { active.current = null; release.current?.();release.current=null;setBusy(false);onBusy?.(false); }
   };
   const remember = (operation: Operation, body: Record<string, string>, value: Preview, details: string) => {
     const prefix = prefixes[operation];
@@ -98,7 +107,7 @@ function ProjectCapabilities({ project }: { project: string }) {
 
   async function previewGrant() {
     if (!loaded || busy) return;
-    const c = begin();
+    const c = begin(); if(!c)return;
     const body = { grantId: newId() };
     try {
       const value = await post<Preview>(project, 'grants/preview', body, c.signal);
@@ -111,7 +120,7 @@ function ProjectCapabilities({ project }: { project: string }) {
 
   async function previewRow(grant: Grant, run: boolean) {
     if (!loaded || busy || grant.revokedUtc || (run && grant.state !== 'Approved')) return;
-    const c = begin();
+    const c = begin(); if(!c)return;
     const body = { grantId: grant.grantId, approvalSha256: grant.approvalSha256, ...(run ? { invocationId: newId() } : {}) };
     try {
       const value = await post<Preview>(project, run ? 'invocations/preview' : 'grants/revoke-preview', body, c.signal);
@@ -125,7 +134,7 @@ function ProjectCapabilities({ project }: { project: string }) {
   async function submit() {
     if (!prepared || confirmation !== prepared.phrase || busy || !loaded) return;
     const exact = prepared;
-    const c = begin();
+    const c = begin(); if(!c)return;
     setResult(null);
     try {
       const reply = await post<Result | undefined>(project, exact.operation, { ...exact.body, confirmation: exact.phrase }, c.signal);
@@ -141,7 +150,7 @@ function ProjectCapabilities({ project }: { project: string }) {
         setMessage('Operation refused, interrupted or response unavailable. Refresh durable state before any new request.');
         setLoaded(false);
       }
-    } finally { finish(c); }
+    } finally { if(!c.signal.aborted)onChanged?.(); finish(c); }
   }
 
   return <div className="knowledge-panel">
