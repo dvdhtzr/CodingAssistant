@@ -41,12 +41,13 @@ $retained = @{}
 function RunStage([string]$Name,[string[]]$Arguments,[string]$Executable = 'dotnet.exe',[string]$WorkingDirectory = $v2) {
     if ($retained.ContainsKey($Name)) {
         $old = $retained[$Name]
+        $originCommit = if ($old.retainedFromCommit) { $old.retainedFromCommit } else { $state.resume.sourceCommit }
         if ($old.executable -cne $Executable -or $old.workingDirectory -ine $WorkingDirectory -or
             ($old.arguments -join [char]0) -cne ($Arguments -join [char]0)) { throw "Retained stage command mismatch: $Name" }
         $state.stages += [ordered]@{name=$Name; executable=$Executable; workingDirectory=$WorkingDirectory; arguments=$Arguments;
             exitCode=0; seconds=$old.seconds; stdout=(Join-Path $state.resume.archive ($Name+'.stdout.txt'));
             stderr=(Join-Path $state.resume.archive ($Name+'.stderr.txt')); stdoutSha256=$old.stdoutSha256;
-            stderrSha256=$old.stderrSha256; retainedFromCommit=$state.resume.sourceCommit; retained=$true}
+            stderrSha256=$old.stderrSha256; retainedFromCommit=$originCommit; retained=$true}
         Write-Host "Retained $Name | historical exit 0"
         SaveState
         return
@@ -96,7 +97,77 @@ Write-Host "Repository: $root | branch: $branch | commit: $ExpectedCommit"
 Write-Host "Evidence directory: $out"
 SaveState
 try {
-    if ($ResumeEvidenceDirectory) {
+    if ($ResumeEvidenceDirectory -and (Split-Path -Leaf $ResumeEvidenceDirectory) -ceq '12cc61ef656d-7f049801aed747f0add5ef8f73322390') {
+        $sourceCommit = '12cc61ef656dbecb17603427822593a6d8a1979e'
+        $sourceDirectory = (Resolve-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'CodingAssistant-AO5Acceptance\12cc61ef656d-7f049801aed747f0add5ef8f73322390')).Path
+        if ((Resolve-Path -LiteralPath $ResumeEvidenceDirectory).Path -ine $sourceDirectory) { throw 'Unexpected retained workflow evidence directory' }
+        Git @('merge-base','--is-ancestor',$sourceCommit,$ExpectedCommit) | Out-Null
+        $fixture = 'v2/tests/CodingAssistant.Host.Tests/Ao5WorkflowBrowserAcceptanceTests.cs'
+        $allowedChanges = @($fixture,'v2/Test-AO5Acceptance.ps1','v2/docs/AO5_IMPLEMENTATION_PLAN.md','docs/CURRENT_HANDOFF.md','docs/AET_PROGRESS.md')
+        $changes = @(Git @('diff','--name-only',$sourceCommit,$ExpectedCommit))
+        if ($fixture -cnotin $changes -or @($changes | Where-Object { $_ -cnotin $allowedChanges }).Count -ne 0) { throw 'Retained workflow source scope mismatch' }
+        $sourceState = Join-Path $sourceDirectory 'ao5-acceptance-evidence.json'
+        $old = Get-Content -LiteralPath $sourceState -Raw | ConvertFrom-Json
+        $expectedNames = @('format','build','backend','ef','frontend-install','frontend-audit-production','frontend-audit','frontend-unit',
+            'frontend-build','frontend-browser','real-host-browser-budgets','real-host-workflow')
+        if ($old.commit -cne $sourceCommit -or $old.branch -cne $branch -or $old.repository -ine $root -or
+            $old.status -cne 'Failed' -or $old.marker -cne 'AO5_VALIDATION_FAIL' -or $old.error -cne 'Stage real-host-workflow failed: 2' -or
+            $old.actualInferenceRequested -ne $false -or $old.generatedSourceExecuted -ne $false -or $old.executionEnabled -ne $false -or
+            $old.schemaChange -ne $false -or ($old.stages.name -join ',') -cne ($expectedNames -join ',')) { throw 'Retained workflow state mismatch' }
+        $archive = Join-Path $out 'retained'
+        $ancestorArchive = Join-Path $sourceDirectory 'retained'
+        $ancestorDestination = Join-Path $archive 'ancestor'
+        New-Item -ItemType Directory -Path $ancestorDestination -Force | Out-Null
+        $sourceHash = Hash $sourceState
+        Copy-Item -LiteralPath $sourceState -Destination (Join-Path $archive 'ao5-acceptance-evidence.json')
+        if ((Hash (Join-Path $archive 'ao5-acceptance-evidence.json')) -cne $sourceHash) { throw 'Retained state copy mismatch' }
+        $ancestorStatePath = Join-Path $ancestorArchive 'ao5-acceptance-evidence.json'
+        if ($old.resume.sourceCommit -cne '46b87cb9341a7205aee2a94a9272eb7a965b449b' -or
+            $old.resume.archive -ine $ancestorArchive -or (Hash $ancestorStatePath) -cne $old.resume.sourceStateSha256) { throw 'Retained ancestor binding mismatch' }
+        $ancestorState = Get-Content -LiteralPath $ancestorStatePath -Raw | ConvertFrom-Json
+        if ($ancestorState.commit -cne $old.resume.sourceCommit -or $ancestorState.marker -cne 'AO5_VALIDATION_FAIL' -or
+            $ancestorState.error -cne 'Stage frontend-browser failed: 1') { throw 'Retained ancestor state mismatch' }
+        Copy-Item -LiteralPath $ancestorStatePath -Destination (Join-Path $ancestorDestination 'ao5-acceptance-evidence.json')
+        foreach ($stage in $ancestorState.stages) {
+            foreach ($stream in @('stdout','stderr')) {
+                $filename = $stage.name+'.'+$stream+'.txt'
+                $file = Join-Path $ancestorArchive $filename
+                $digest = $stage.PSObject.Properties[$stream+'Sha256'].Value
+                if ($digest -cnotmatch '^[a-f0-9]{64}$' -or (Hash $file) -cne $digest) { throw "Retained ancestor log mismatch: $filename" }
+                Copy-Item -LiteralPath $file -Destination (Join-Path $ancestorDestination $filename)
+                if ((Hash (Join-Path $ancestorDestination $filename)) -cne $digest) { throw "Retained ancestor copy mismatch: $filename" }
+            }
+        }
+        foreach ($stage in $old.stages) {
+            $expectedExit = if ($stage.name -ceq 'real-host-workflow') { 2 } else { 0 }
+            if ($null -eq $stage.exitCode -or $stage.exitCode -ne $expectedExit) { throw "Retained stage exit mismatch: $($stage.name)" }
+            $logDirectory = if ($stage.retained -eq $true) { $ancestorArchive } else { $sourceDirectory }
+            foreach ($stream in @('stdout','stderr')) {
+                $filename = $stage.name+'.'+$stream+'.txt'
+                $file = Join-Path $logDirectory $filename
+                $digest = $stage.PSObject.Properties[$stream+'Sha256'].Value
+                if ($stage.PSObject.Properties[$stream].Value -ine $file -or $digest -cnotmatch '^[a-f0-9]{64}$' -or
+                    (Hash $file) -cne $digest) { throw "Retained stage log mismatch: $filename" }
+                Copy-Item -LiteralPath $file -Destination (Join-Path $archive $filename)
+                if ((Hash (Join-Path $archive $filename)) -cne $digest) { throw "Retained stage copy mismatch: $filename" }
+            }
+            if ($stage.name -cnotin @('format','build','frontend-build','real-host-workflow')) { $retained[$stage.name] = $stage }
+        }
+        $failedLog = Get-Content -LiteralPath (Join-Path $archive 'real-host-workflow.stdout.txt') -Raw
+        if ($failedLog -notmatch 'Assert\.Single\(\) Failure: The collection contained 3 matching items' -or
+            $failedLog -notmatch 'Ao5WorkflowBrowserAcceptanceTests\.cs:65') { throw 'Retained workflow failure differs from diagnosed assertion' }
+        $reportPath = Join-Path $sourceDirectory 'ao5-browser-budgets.json'
+        if ($old.browserReport -ine $reportPath -or $old.browserReportSha256 -cnotmatch '^[a-f0-9]{64}$' -or
+            (Hash $reportPath) -cne $old.browserReportSha256 -or
+            (Get-Content -LiteralPath $reportPath -Raw | ConvertFrom-Json).passed -ne $true) { throw 'Retained browser budget report mismatch' }
+        Copy-Item -LiteralPath $reportPath -Destination (Join-Path $out 'ao5-browser-budgets.json')
+        if ((Hash (Join-Path $out 'ao5-browser-budgets.json')) -cne $old.browserReportSha256) { throw 'Retained browser report copy mismatch' }
+        $state.resume = [ordered]@{sourceCommit=$sourceCommit; sourceDirectory=$sourceDirectory; sourceStateSha256=$sourceHash;
+            ancestorStateSha256=$old.resume.sourceStateSha256; archive=$archive; changedFiles=$changes;
+            retainedStages=@($expectedNames | Where-Object { $retained.ContainsKey($_) }); freshBuilds=$true;
+            failedStage='real-host-workflow'; historicalExitCode=2; browserReportRetainedSha256=$old.browserReportSha256}
+        SaveState
+    } elseif ($ResumeEvidenceDirectory) {
         # Narrow continuation for the specific fixture-expectation failure only.
         # A source change outside this allowlist requires a fresh complete gate.
         $sourceCommit = '46b87cb9341a7205aee2a94a9272eb7a965b449b'

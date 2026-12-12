@@ -38,7 +38,7 @@ public sealed class Ao5WorkflowBrowserAcceptanceTests
         };
         host.UseKestrel(options => options.Listen(IPAddress.Loopback, 0));
         await new EngineeringEndpointTests(host).CheckApprovedPlanWorkflowAsync(waitForDurableJob: true);
-        await new DraftEndpointTests(host).A_malformed_manifest_gets_exactly_one_correction();
+        await new EngineeringEndpointTests(host).Rejected_output_stops_the_run_safely_with_receipts_and_no_download();
         var large = await host.SeedProjectAsync("AO5 TEST FIXTURE — 10,000 events");
         using var client = host.CreateAuthenticatedClient();
         using var anonymous = host.CreateClient();
@@ -48,8 +48,22 @@ public sealed class Ao5WorkflowBrowserAcceptanceTests
         await using (var db = await contexts.CreateDbContextAsync(token))
         {
             var rows = await db.ActivityEvents.AsNoTracking().OrderBy(r => r.Sequence).ToArrayAsync(token);
+            var observed = rows.Where(r => r.Kind == "ObservatoryInvocationObserved").Select(r =>
+                (Row: r, Payload: JsonSerializer.Deserialize<JsonElement>(r.PayloadJson))).ToArray();
+            var stopped = Assert.Single(observed, r => r.Row.Actor == ActivityActor.SoftwareEngineer &&
+                r.Payload.GetProperty("stage").GetString() == "InvocationStopped" &&
+                r.Payload.TryGetProperty("operation", out var operation) && operation.GetProperty("id").GetString() == "SoftwareEngineerImplementation");
+            var retry = observed.Where(r => r.Row.ProjectId == stopped.Row.ProjectId && r.Row.ReferenceId == stopped.Row.ReferenceId).ToArray();
+            Assert.False(string.IsNullOrWhiteSpace(stopped.Row.ReferenceId));
+            Assert.Equal(2, retry.Count(r => r.Payload.GetProperty("stage").GetString() == "CorrectionAppended"));
+            Assert.Equal(3, retry.Count(r => r.Payload.GetProperty("stage").GetString() == "ValidationRejected"));
+            Assert.Equal([1, 2, 3], retry.Where(r => r.Payload.GetProperty("stage").GetString() == "RoundStarted")
+                .Select(r => r.Payload.GetProperty("attempt").GetInt32()));
+            Assert.DoesNotContain(retry, r => r.Payload.GetProperty("stage").GetString() == "CandidateAccepted");
             var assignments = rows.Where(r => r.Kind == "TaskAssignment").ToArray();
-            var project = Assert.Single(assignments.Select(r => r.ProjectId).Distinct());
+            Assert.Equal(2, assignments.Select(r => r.ProjectId).Distinct().Count());
+            Assert.Contains(assignments, r => r.ProjectId == stopped.Row.ProjectId);
+            var project = Assert.Single(assignments.Select(r => r.ProjectId).Distinct(), id => id != stopped.Row.ProjectId);
             var handoffs = rows.Where(r => r.ProjectId == project && ActivityCatalog.HandoffKinds.Contains(r.Kind) &&
                 r.ToActor.HasValue && r.Actor != r.ToActor.Value).ToArray();
             Assert.Contains(handoffs, r => r.Kind == "SpecificationHandoff");
@@ -60,15 +74,6 @@ public sealed class Ao5WorkflowBrowserAcceptanceTests
                 Assert.False(string.IsNullOrWhiteSpace(r.ReferenceId));
                 Assert.False(string.IsNullOrWhiteSpace(r.ReferenceType));
             });
-            var observed = rows.Where(r => r.Kind == "ObservatoryInvocationObserved").Select(r =>
-                (Row: r, Payload: JsonSerializer.Deserialize<JsonElement>(r.PayloadJson))).ToArray();
-            var stopped = Assert.Single(observed, r => r.Payload.GetProperty("stage").GetString() == "InvocationStopped" &&
-                r.Payload.TryGetProperty("operation", out var operation) && operation.GetProperty("id").GetString() == "DraftManifest");
-            var retry = observed.Where(r => r.Row.ProjectId == stopped.Row.ProjectId && r.Row.ReferenceId == stopped.Row.ReferenceId).ToArray();
-            Assert.Contains(retry, r => r.Payload.GetProperty("stage").GetString() == "CorrectionAppended");
-            Assert.Contains(retry, r => r.Payload.GetProperty("stage").GetString() == "ValidationRejected");
-            Assert.True(retry.Select(r => r.Payload.GetProperty("round").GetInt32()).Distinct().Count() >= 2);
-            Assert.NotEqual(project, stopped.Row.ProjectId);
             Assert.Empty(await db.NativePilotAttempts.ToArrayAsync(token));
             Assert.Empty(await db.M1RunIntents.ToArrayAsync(token));
             Assert.Empty(await db.SourceSmokeReceipts.ToArrayAsync(token));
