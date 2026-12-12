@@ -107,7 +107,7 @@ function PlanDetails({plan,disabled,eligible,approve}:{plan:Plan;disabled:boolea
   </article>;
 }
 
-export function Planning({onBusy,onConversation,onEngineering,onQuality,knowledgeEnabled}:{onBusy:(busy:boolean)=>void;onConversation:()=>void;onEngineering:()=>void;onQuality:()=>void;knowledgeEnabled:boolean}){
+export function Planning({onBusy,onConversation,onEngineering,onQuality,knowledgeEnabled,onKnowledge}:{onBusy:(busy:boolean)=>void;onConversation:()=>void;onEngineering:()=>void;onQuality:()=>void;knowledgeEnabled:boolean;onKnowledge:()=>void}){
   const interview=useInterview(), decisions=useProjectQuery('decisions',readDecisions), plan=useProjectQuery('implementation-plan',readPlan);
   const [focus,setFocus]=useState<string|null>(null);
   const [history,setHistory]=useState<string|null>(null);
@@ -183,7 +183,7 @@ export function Planning({onBusy,onConversation,onEngineering,onQuality,knowledg
         {d&&<><button onClick={()=>setHistory(old=>old===topic?null:topic)}>{history===topic?'Hide':'View'} decision history</button>{history===topic&&<History topic={topic}/>}</>}
       </section>;
     })}
-    {knowledgeEnabled&&<p className="muted">Explicit Knowledge-assisted planning remains available in the existing Knowledge workspace; product integration is scheduled for V9.6.</p>}
+    {knowledgeEnabled&&<button disabled={action.busy} onClick={onKnowledge}>Select Knowledge for architecture or planning</button>}
     <section id="review-plan" tabIndex={-1} className="next-step">
       <h3>Technical Lead</h3>
       {architecture&&<p>Architecture readiness: {architecture.status}{architecture.blockingTopics.length?' · Blocking: '+architecture.blockingTopics.join(', '):''}</p>}

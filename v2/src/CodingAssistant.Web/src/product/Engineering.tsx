@@ -65,7 +65,7 @@ function TaskBoard({run,plan}:{run:Run;plan:Plan|null}){
   </section>;
 }
 
-export function Engineering({onBusy,onQuality,onPlanning}:{onBusy:(busy:boolean)=>void;onQuality:()=>void;onPlanning:()=>void}){
+export function Engineering({onBusy,onQuality,onPlanning,onKnowledge}:{onBusy:(busy:boolean)=>void;onQuality:()=>void;onPlanning:()=>void;onKnowledge?:()=>void}){
   const latest=useProjectQuery('latest-run',readRun),planning=useProjectQuery('implementation-plan',readPlan);
   const [confirm,setConfirm]=useState<{kind:'start'|'resume'|'stop';key:string}|null>(null);
   const action=useOwnerAction(onBusy,()=>{latest.reload();planning.reload();});
@@ -87,6 +87,7 @@ export function Engineering({onBusy,onQuality,onPlanning}:{onBusy:(busy:boolean)
   }
   return <section className="engineering-workroom"><div className="section-heading"><h2>Engineering workspace</h2>
     <button disabled={action.busy} onClick={()=>void action.reconcile(readback)}>Refresh saved engineering</button></div>
+    {onKnowledge&&<button disabled={action.busy} onClick={onKnowledge}>Select Knowledge for implementation</button>}
     <p className="muted">Source-only engineering · no generated application is built, run or tested.</p>
     {readError&&<p role="alert" className="error">{readError} New admission disabled.</p>}
     {action.error&&<p role="alert" className="error">{action.error}</p>}

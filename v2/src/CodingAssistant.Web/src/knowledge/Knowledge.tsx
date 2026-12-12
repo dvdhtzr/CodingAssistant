@@ -41,7 +41,7 @@ export function Knowledge() {
   useEffect(() => {
     const abort = new AbortController();
     standaloneRead<Project[]>('/api/projects?limit=100', abort.signal).then(items => {
-      if (!abort.signal.aborted) { setProjects(items); setProject(items[0]?.id ?? ''); }
+      if (!abort.signal.aborted) { const requested=new URLSearchParams(location.search).get('project');setProjects(items); setProject(requested===null?items[0]?.id??'':items.find(p=>p.id===requested)?.id??''); }
     }).catch(() => { if (!abort.signal.aborted) setError(true); });
     return () => abort.abort();
   }, []);

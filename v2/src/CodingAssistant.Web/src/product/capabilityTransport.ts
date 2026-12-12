@@ -68,7 +68,8 @@ export function scopedCapabilityTransport(client:ProductClient,project:string,ki
     if(target!==project||!Object.hasOwn(writes,path))throw Error('Invalid capability operation');
     const operation=writes[path as keyof typeof writes];
     if((kind==='knowledge')!==operation.startsWith('V9Knowledge'))throw Error('Wrong capability scope');
-    const normalized:Record<string,unknown>={confirmation:null,...body};
+    const roleJob=operation==='V9KnowledgeEngineeringPreview'||operation==='V9KnowledgeEngineeringStart'||operation==='V9KnowledgeLeadPreview'||operation==='V9KnowledgeLeadStart'||operation==='V9KnowledgeQaPreview'||operation==='V9KnowledgeQaStart';
+    const normalized:Record<string,unknown>=roleJob?{...body}:{confirmation:null,...body};
     if(operation==='V9KnowledgeSourcePreview')normalized.modelDigest=null;
     if(new TextEncoder().encode(JSON.stringify(normalized)).length>16*1024)throw Error('Request exceeds local API limit');
     // The existing shared form constructs the preview/confirmation body. The

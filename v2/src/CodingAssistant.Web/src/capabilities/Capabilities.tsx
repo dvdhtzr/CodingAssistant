@@ -45,7 +45,7 @@ export function Capabilities() {
     standaloneRead<Project[]>('/api/projects?limit=100', c.signal).then(items => {
       if (!c.signal.aborted) {
         const requested = new URLSearchParams(window.location.search).get('project');
-        setProjects(items); setProject(items.find(p => p.id === requested)?.id ?? items[0]?.id ?? '');
+        setProjects(items); setProject(requested===null?items[0]?.id??'':items.find(p=>p.id===requested)?.id??'');
       }
     }).catch(() => { if (!c.signal.aborted) setError(true); });
     return () => c.abort();

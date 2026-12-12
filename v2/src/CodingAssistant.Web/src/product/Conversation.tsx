@@ -42,7 +42,7 @@ function Composer({ message, final, disabled, submit }: {message:Message;final:b
   </form>;
 }
 
-export function Conversation({onBusy,onPlanning,knowledgeEnabled}: {onBusy:(busy:boolean)=>void;onPlanning:()=>void;knowledgeEnabled:boolean}) {
+export function Conversation({onBusy,onPlanning,knowledgeEnabled,onKnowledge}: {onBusy:(busy:boolean)=>void;onPlanning:()=>void;knowledgeEnabled:boolean;onKnowledge:()=>void}) {
   const query=useInterview();
   const action=useOwnerAction(onBusy,query.reload);
   const readback=(signal:AbortSignal)=>action.client.interview(action.projectId,signal);
@@ -71,7 +71,7 @@ export function Conversation({onBusy,onPlanning,knowledgeEnabled}: {onBusy:(busy
       {interview.readyForSpecification&&answers>0&&<div className="next-step"><h2>Requirements</h2>
         <p>Draft the specification from this saved conversation. Review it before approving.</p>
         <button disabled={disabled} onClick={()=>void draft()}>{interview.specification?'Draft new specification version':'Draft specification'}</button>
-        {knowledgeEnabled&&<p className="muted">Knowledge-aware drafting remains available through the existing explicitly authorized Knowledge workspace; integrated selection is scheduled for V9.6.</p>}
+        {knowledgeEnabled&&<button disabled={action.busy} onClick={onKnowledge}>Select Knowledge for requirements drafting</button>}
       </div>}
     </>}
     {interview.specification&&<section className="next-step"><h2>Saved specification</h2>

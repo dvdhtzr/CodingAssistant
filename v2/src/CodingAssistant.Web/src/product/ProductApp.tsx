@@ -10,6 +10,8 @@ import { Planning } from './Planning';
 import { TeamPanel } from './TeamPanel';
 import { Engineering } from './Engineering';
 import { Quality } from './Quality';
+import { EmbeddedCapability } from './EmbeddedCapability';
+import type { RoleOperation } from '../knowledge/knowledgeApi';
 import type { ProductSchemas } from './generated/product.generated';
 
 type Features = ProductSchemas['FeatureAvailabilityView'];
@@ -17,8 +19,10 @@ const destinations: { id: Destination; name: string }[] = [
   { id: 'home', name: 'Project overview' }, { id: 'conversation', name: 'Conversation' },
   { id: 'planning', name: 'Architecture & plan' }, { id: 'engineering', name: 'Engineering' },
   { id: 'quality', name: 'Source & quality' }, { id: 'activity', name: 'Activity' },
+  { id: 'knowledge', name: 'Knowledge' }, { id: 'mcp', name: 'Capabilities (MCP)' },
 ];
-const enabledDestinations = new Set<Destination>(['home','conversation','planning','engineering','quality','activity']);
+const enabledDestinations = new Set<Destination>(['home','conversation','planning','engineering','quality','activity','knowledge','mcp']);
+function available(dest:Destination,features:Features){return enabledDestinations.has(dest)&&(dest!=='knowledge'||features.knowledgeEnabled)&&(dest!=='mcp'||features.mcpFixtureEnabled);}
 
 function useNavigation() {
   const [nav, setNav] = useState<Navigation>(() => readNavigation(location.hash));
@@ -149,11 +153,12 @@ function Studio({ client, reconnect, theme, toggleTheme }: { client: ProductClie
         {projects.length === 100 && <p className="muted">Showing up to 100 most recent projects.</p>}
         <h2>Workspace</h2>
         <nav aria-label="Project workspace" className="destinations">{destinations.map(dest =>
-          <button key={dest.id} disabled={busy || !nav.projectId || !enabledDestinations.has(dest.id)}
+          <button key={dest.id} disabled={busy || !nav.projectId || !available(dest.id,features)}
             aria-current={!creating && nav.destination === dest.id && nav.projectId ? 'page' : undefined}
-            onClick={() => open(nav.projectId, dest.id)}>{dest.name}{!enabledDestinations.has(dest.id) && <small>Planned</small>}</button>)}</nav>
+            onClick={() => open(nav.projectId, dest.id)}>{dest.name}{!available(dest.id,features) && <small>Disabled</small>}</button>)}</nav>
         <h2>Observe</h2>
-        {features.observatoryEnabled ? <a href="/observatory" target="_blank" rel="noopener noreferrer">Agent Observatory ↗</a> :
+        {features.observatoryEnabled ? <><a href={'/observatory'+(nav.projectId?'?project='+nav.projectId:'')} target="_blank" rel="noopener noreferrer">Agent Observatory ↗</a>
+          {nav.projectId&&<a href={'/observatory?project='+nav.projectId+'&view=workflow'} target="_blank" rel="noopener noreferrer">Workflow Explorer ↗</a>}</> :
           <p className="muted">Observatory not enabled</p>}
         <p className="muted">Knowledge: {features.knowledgeEnabled ? 'Available on Host' : 'Not enabled'}</p>
         <p className="muted">MCP: {features.mcpFixtureEnabled ? 'Fixture available' : 'Not enabled'}</p>
@@ -165,7 +170,7 @@ function Studio({ client, reconnect, theme, toggleTheme }: { client: ProductClie
             <h1>Build software with your team.</h1><p>Start with an objective or return to a saved project.</p>
             <button className="primary" onClick={() => setCreating(true)}>Create a project</button>
           </section> : <ProjectWorkroom key={nav.projectId} destination={nav.destination} activity={activity} client={client}
-            onBusy={setBusy} onDeleted={deleted} refreshProjects={refreshProjects} knowledgeEnabled={features.knowledgeEnabled}
+            onBusy={setBusy} onDeleted={deleted} refreshProjects={refreshProjects} features={features}
             navigate={dest=>open(nav.projectId,dest)} />}
       </main>
       <aside className="inspector" aria-label="Team and activity">
@@ -178,10 +183,13 @@ function Studio({ client, reconnect, theme, toggleTheme }: { client: ProductClie
   </div>;
 }
 
-function ProjectWorkroom({ destination, activity, client, onBusy, onDeleted, refreshProjects, knowledgeEnabled, navigate }:
+function ProjectWorkroom({ destination, activity, client, onBusy, onDeleted, refreshProjects, features, navigate }:
   { destination: Destination; activity: ActivityState; client: ProductClient; onBusy: (busy: boolean) => void;
-    onDeleted: (id: string) => void; refreshProjects: () => Promise<void>; knowledgeEnabled: boolean; navigate: (dest: Destination) => void }) {
+    onDeleted: (id: string) => void; refreshProjects: () => Promise<void>; features: Features; navigate: (dest: Destination) => void }) {
   const query = useProjectRecord();
+  const knowledgeEnabled=features.knowledgeEnabled;
+  const [role,setRole]=useState<RoleOperation>('requirements/draft');
+  const openKnowledge=(next:RoleOperation)=>{if(knowledgeEnabled){setRole(next);navigate('knowledge');}};
   const [visited,setVisited]=useState<ReadonlySet<Destination>>(()=>new Set([destination]));
   useEffect(()=>setVisited(old=>old.has(destination)?old:new Set([...old,destination])),[destination]);
   if (!query.value) return <section className="panel"><h1>Saved project</h1>
@@ -192,6 +200,7 @@ function ProjectWorkroom({ destination, activity, client, onBusy, onDeleted, ref
     <p className="eyebrow">Saved project · Revision {project.revision}</p>
     <h1>{project.title}</h1>
     {query.error && <p role="alert" className="error">{query.error} Showing last successful readback.</p>}
+    {!available(destination,features)&&<p role="status">This capability is disabled on the local Host. No capability request was made.</p>}
     {destination==='activity'&&<><h2>Activity history</h2><ActivityList activity={activity}/></>}
     {(destination==='home'||!enabledDestinations.has(destination))&&<><h2>Objective</h2><p className="objective">{project.objective}</p>
       <p className="muted">Created {new Date(project.createdUtc).toLocaleString()}</p>
@@ -200,11 +209,13 @@ function ProjectWorkroom({ destination, activity, client, onBusy, onDeleted, ref
         <button className="primary" onClick={()=>navigate('conversation')}>Open conversation</button></div>
       <DeleteProject client={client} project={project} onBusy={onBusy} onDeleted={onDeleted} refreshProjects={refreshProjects}/></>}
     {(visited.has('conversation')||destination==='conversation')&&<div hidden={destination!=='conversation'}>
-      <Conversation onBusy={onBusy} onPlanning={()=>navigate('planning')} knowledgeEnabled={knowledgeEnabled}/></div>}
+      <Conversation onBusy={onBusy} onPlanning={()=>navigate('planning')} knowledgeEnabled={knowledgeEnabled} onKnowledge={()=>openKnowledge('requirements/draft')}/></div>}
     {(visited.has('planning')||destination==='planning')&&<div hidden={destination!=='planning'}>
-      <Planning onBusy={onBusy} onConversation={()=>navigate('conversation')} onEngineering={()=>navigate('engineering')} onQuality={()=>navigate('quality')} knowledgeEnabled={knowledgeEnabled}/></div>}
-    {destination==='engineering'&&<Engineering onBusy={onBusy} onQuality={()=>navigate('quality')} onPlanning={()=>navigate('planning')}/>}
-    {destination==='quality'&&<Quality onBusy={onBusy} onEngineering={()=>navigate('engineering')}/>}
+      <Planning onBusy={onBusy} onConversation={()=>navigate('conversation')} onEngineering={()=>navigate('engineering')} onQuality={()=>navigate('quality')} knowledgeEnabled={knowledgeEnabled} onKnowledge={()=>openKnowledge('plan/generate')}/></div>}
+    {destination==='engineering'&&<Engineering onBusy={onBusy} onQuality={()=>navigate('quality')} onPlanning={()=>navigate('planning')} onKnowledge={knowledgeEnabled?()=>openKnowledge('engineering/start'):undefined}/>}
+    {destination==='knowledge'&&features.knowledgeEnabled&&<EmbeddedCapability key={'knowledge:'+role} kind="knowledge" role={role} onBusy={onBusy} onMcp={features.mcpFixtureEnabled?()=>navigate('mcp'):undefined}/>}
+    {destination==='mcp'&&features.mcpFixtureEnabled&&<EmbeddedCapability kind="mcp" onBusy={onBusy}/>}
+    {destination==='quality'&&<Quality onBusy={onBusy} onEngineering={()=>navigate('engineering')} onKnowledge={knowledgeEnabled?kind=>openKnowledge(kind==='lead'?'lead-review/start':'qa-review/start'):undefined}/>}
   </section>;
 }
 

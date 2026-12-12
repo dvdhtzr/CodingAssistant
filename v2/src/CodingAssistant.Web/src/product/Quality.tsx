@@ -65,7 +65,7 @@ function ReviewDetails({review,kind,current}:{review:Review;kind:ReviewKind;curr
   </article>;
 }
 
-export function Quality({onBusy,onEngineering}:{onBusy:(busy:boolean)=>void;onEngineering:()=>void}){
+export function Quality({onBusy,onEngineering,onKnowledge}:{onBusy:(busy:boolean)=>void;onEngineering:()=>void;onKnowledge?:(kind:ReviewKind)=>void}){
   const latest=useProjectQuery('latest-run',readRun),delivery=useProjectQuery('delivery-evidence',readDelivery),lead=useProjectQuery('latest-lead',readLead),qa=useProjectQuery('latest-qa',readQa);
   const [historical,setHistorical]=useState('');
   const [scopeOpen,setScopeOpen]=useState(false),[atlasOpen,setAtlasOpen]=useState(false);
@@ -92,6 +92,7 @@ export function Quality({onBusy,onEngineering}:{onBusy:(busy:boolean)=>void;onEn
       <details onToggle={e=>setScopeOpen(e.currentTarget.open)}><summary>Read source readiness and verification scope</summary>{scopeOpen&&<ScopeEvidence key={run.run.id} runId={run.run.id}/>}</details>
       <details onToggle={e=>setAtlasOpen(e.currentTarget.open)}><summary>Explore Code Atlas and retained graph checkpoints</summary>{atlasOpen&&<AtlasWorkspace key={run.run.id} run={run}/>}</details></>}
     <section className="next-step"><h3>Independent reviews</h3>
+      {onKnowledge&&<div className="button-row"><button disabled={action.busy} onClick={()=>onKnowledge('lead')}>Select Knowledge for Lead review</button><button disabled={action.busy} onClick={()=>onKnowledge('qa')}>Select Knowledge for QA review</button></div>}
       {!eligible&&<p>Start is unavailable until the Host reports complete current source and exact lineage.</p>}
       {(['lead','qa'] as const).map(kind=>{const r=kind==='lead'?lead.value:qa.value;return <div key={kind}>
         {r?<ReviewDetails review={r} kind={kind} current={currentReview(r,run,d)}/>:<p>No saved {kind==='lead'?'Lead':'QA'} review.</p>}
