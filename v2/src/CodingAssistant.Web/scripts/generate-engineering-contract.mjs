@@ -1118,6 +1118,25 @@ export const engineeringOperations = [
     "query": []
   },
   {
+    "id": "V9HistoricalRecheck",
+    "method": "get",
+    "path": "/api/projects/{projectId}/repair-cycles/{cycleId}/recheck/{recheckId}",
+    "status": "200",
+    "responseFields": [
+      "id",
+      "cycleId",
+      "state",
+      "createdUtc",
+      "findings"
+    ],
+    "pathParams": [
+      "cycleId",
+      "projectId",
+      "recheckId"
+    ],
+    "query": []
+  },
+  {
     "id": "V9ResumeCollaborationAfterRepair",
     "method": "post",
     "path": "/api/projects/{projectId}/repair-cycles/{cycleId}/resume-collaboration",
