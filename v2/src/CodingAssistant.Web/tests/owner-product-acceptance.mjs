@@ -16,6 +16,8 @@ page.setDefaultTimeout(30_000);
 const report = {classification:'MODEL_FREE_REAL_HOST_V9_PRODUCT', passed:false, generatedSourceExecuted:false, executionEnabled:false};
 const requests = [];
 const errors = [];
+let phase='initial connection';
+function step(name){phase=name;console.log('V9 product: '+name);}
 page.on('pageerror', error => errors.push(error.name));
 page.on('request', request => {
   const url = new URL(request.url());
@@ -32,7 +34,10 @@ async function connect() {
     await manual.fill(fixtureToken);
     await page.getByRole('button',{name:'Connect',exact:true}).click();
   }
-  await projects.waitFor();
+  // A real fresh Host has an empty, zero-height saved-project navigation.
+  // The New project control only exists after authenticated startup/readback.
+  await page.getByRole('button',{name:/New project/}).waitFor({state:'visible'});
+  await page.locator('nav[aria-label="Saved projects"]').waitFor({state:'attached'});
 }
 async function create(title,objective){
   await page.getByRole('button',{name:/New project/}).click();
@@ -63,6 +68,9 @@ async function readUntil(path, predicate){
 try{
   await page.goto(base+'/');
   await connect();
+  await page.getByText('No saved projects.',{exact:true}).waitFor();
+  assert.deepEqual(await get('/api/projects?limit=100'),[]);
+  step('create and reopen two isolated projects');
   const a=await create('V9 Browser Notes','Build a small static notes page for one owner.');
   const b=await create('V9 Browser Isolation','Separate fixture objective, never in Notes.');
   assert.notEqual(a,b);
@@ -75,6 +83,7 @@ try{
   assert.equal((await get('/api/projects/'+a)).objective,'Build a small static notes page for one owner.');
   report.projectIsolation=true;
   const url='/api/projects/'+a;
+  step('discovery and saved conversation');
   await nav('Conversation').click();
   await button('Begin discovery').click();
   const composer=main.locator('.answer-composer');
@@ -83,7 +92,26 @@ try{
   await composer.locator('textarea').fill('Just me, on my laptop.');
   await nav('Activity').click();await nav('Conversation').click();
   assert.equal(await composer.locator('textarea').inputValue(),'Just me, on my laptop.');
+  // The real ScriptedChat fixture reports not-ready until the Host's
+  // repeated-question fallback or final-answer boundary. Do not invent readiness.
+  let interview=await get(url+'/interview');
   await button('Send answer').click();
+  const answers=['One local laptop, offline.','Search by note title and text.','Keep committed edits.','Export plain text.','Keep a simple local workflow.'];
+  for(let i=0;i<12;i++){
+    const previous=interview.lastSequence;
+    interview=await readUntil(url+'/interview',v=>v.lastSequence>previous);
+    if(interview.readyForSpecification)break;
+    const last=interview.messages.at(-1);
+    await main.locator('.conversation > article.message.assistant').getByText(last.content,{exact:true}).waitFor();
+    await composer.locator('textarea').fill(answers[i%answers.length]);
+    await button(interview.nextTurnIsFinalAnswer?'Save final answer':'Send answer').click();
+  }
+  if(!interview.readyForSpecification){
+    const previous=interview.lastSequence;
+    interview=await readUntil(url+'/interview',v=>v.lastSequence>previous&&v.readyForSpecification);
+  }
+  assert.equal(interview.readyForSpecification,true);
+  step('inspect and approve exact specification');
   await button('Draft specification').click();
   const drafted=await readUntil(url+'/interview',v=>v.specification?.status==='Draft');
   await main.getByText('Exact specification binding',{exact:true}).click();
@@ -94,6 +122,7 @@ try{
   await button('Continue to architecture').click();
   assert.equal((await get(url+'/interview')).specification.status,'Approved');
   report.discoveryAndSpecification=true;
+  step('architecture recommendations and approvals');
   for(const topic of ['technology-stack','architecture-style']){
     const card=main.locator('#review-'+topic);
     await button('Request recommendation',card).click();
@@ -105,6 +134,7 @@ try{
     await button('Approve architecture choice',card).click();
     await card.getByText('Approved choice',{exact:false}).waitFor();
   }
+  step('implementation plan approval');
   await button('Generate implementation plan').click();
   const proposedPlan=await readUntil(url+'/implementation-plan',v=>v.plan?.status==='Proposed');
   await main.getByText('Exact plan binding',{exact:true}).click();
@@ -115,6 +145,7 @@ try{
   const plan=(await get(url+'/implementation-plan')).plan;
   assert.equal(plan.status,'Approved');
   report.planSha256=plan.planSha256;report.approvedPlanning=true;
+  step('source-only engineering');
   await button('Start source-only engineering').click();
   await button('Confirm start').click();
   const saved=await readUntil(url+'/engineering-runs/latest',v=>v.snapshot?.run?.state==='Generated');
@@ -125,6 +156,7 @@ try{
   await main.getByRole('heading',{name:'Latest run · Generated',exact:true}).waitFor();
   await button('Freeze displayed run').click();
   await button('Return to live readback').click();
+  step('source, Atlas and unverified ZIP');
   await button('Inspect source and quality').click();
   await main.locator('.source-code').waitFor();
   assert.equal(await main.locator('.source-code').textContent(),file.content);
@@ -141,6 +173,7 @@ try{
   report.zipSha256=createHash('sha256').update(zip).digest('hex');
   await writeFile(join(dirname(reportPath),'v9-product-source.zip'),zip,{flag:'wx'});
   report.sourceAndAtlas=true;
+  step('independent Lead and QA reviews');
   for(const kind of ['Lead','QA']){
     await button('Start independent '+kind+' review').click();
     await button('Confirm start').click();
@@ -155,6 +188,7 @@ try{
   await page.locator('.team-role').last().waitFor();
   assert.equal(await page.locator('.team-role').count(),6);
   report.independentReviews=true;
+  step('exact Observatory invocation handoff');
   await nav('Activity').click();
   await main.getByRole('heading',{name:'Activity history',exact:true}).waitFor();
   await button('Inspect invocation history').click();
@@ -187,6 +221,7 @@ try{
   assert.equal(await page.getByRole('navigation',{name:'Project workspace'}).getByRole('button',{name:/Knowledge/}).isDisabled(),true);
   assert.equal(await page.getByRole('navigation',{name:'Project workspace'}).getByRole('button',{name:/Capabilities \(MCP\)/}).isDisabled(),true);
   report.disabledFeatureGuards=true;
+  step('keyboard, theme and responsive layouts');
   await nav('Conversation').click();
   await noOverflow();
   await page.screenshot({path:join(dirname(reportPath),'v9-desktop.png')});
@@ -199,6 +234,7 @@ try{
   await noOverflow();
   await page.screenshot({path:join(dirname(reportPath),'v9-narrow.png'),fullPage:true});
   report.keyboard=true;report.narrowLayout=true;report.reducedMotion=true;
+  step('delete isolated project and reopen retained source');
   await page.setViewportSize({width:1440,height:900});
   await projects.getByRole('button',{name:'V9 Browser Isolation',exact:true}).click();
   await button('Delete project').click();await button('Cancel').click();
@@ -209,6 +245,7 @@ try{
   await nav('Source & quality').click();
   await main.locator('.source-code').waitFor();
   assert.equal(await main.locator('.source-code').textContent(),file.content);
+  step('reconnect and verify source and credential boundary');
   await page.getByRole('button',{name:'Reconnect',exact:true}).click();
   await connect();
   await main.locator('.source-code').waitFor();
@@ -223,6 +260,15 @@ try{
   report.passed=true;
   await writeFile(reportPath,JSON.stringify(report,null,2),{flag:'wx'});
   console.log('V9 real Host browser journey passed.');
+}catch(error){
+  // Preserve the first failure phase and stack in stdout/stderr. No fixture
+  // token, raw request headers, storage dump or protected payload in evidence.
+  console.error('V9 product failed at phase: '+phase);
+  report.failedPhase=phase;
+  report.errorType=error?.name??'Error';
+  report.passed=false;
+  await writeFile(reportPath,JSON.stringify(report,null,2),{flag:'wx'});
+  throw error;
 }finally{
   await browser.close();
 }
