@@ -43,9 +43,13 @@ public static class RepairCycleEndpoints
                 : Results.NotFound())
             .WithName("V9LatestRecheck").Produces<RepairRecheckJobView>();
 
-        api.MapGet(cycles + "/{cycleId}/recheck/{recheckId}", async (string projectId, string recheckId, RepairRecheckService service,
-            CancellationToken cancellation) =>
-            Results.Ok(await service.GetAsync(ProjectId.Parse(projectId), recheckId, cancellation)));
+        api.MapGet(cycles + "/{cycleId}/recheck/{recheckId}", async (string projectId, string cycleId, string recheckId,
+            RepairRecheckService service, CancellationToken cancellation) =>
+        {
+            var cycle = JobId.Parse(cycleId);
+            var recheck = await service.GetAsync(ProjectId.Parse(projectId), recheckId, cancellation);
+            return recheck.CycleId == cycle.Value ? Results.Ok(recheck) : Results.NotFound();
+        }).WithName("V9HistoricalRecheck").Produces<RepairRecheckJobView>();
 
         api.MapPost(cycles + "/{cycleId}/resume-collaboration", async (string projectId, string cycleId,
             StartCollaborationRequest request, CollaborationService service, CancellationToken cancellation) =>
