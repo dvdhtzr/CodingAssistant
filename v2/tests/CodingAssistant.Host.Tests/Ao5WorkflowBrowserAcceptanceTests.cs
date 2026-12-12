@@ -62,8 +62,8 @@ public sealed class Ao5WorkflowBrowserAcceptanceTests
             });
             var observed = rows.Where(r => r.Kind == "ObservatoryInvocationObserved").Select(r =>
                 (Row: r, Payload: JsonSerializer.Deserialize<JsonElement>(r.PayloadJson))).ToArray();
-            var stopped = Assert.Single(observed.Where(r => r.Payload.GetProperty("stage").GetString() == "InvocationStopped" &&
-                r.Payload.TryGetProperty("operation", out var operation) && operation.GetProperty("id").GetString() == "DraftManifest"));
+            var stopped = Assert.Single(observed, r => r.Payload.GetProperty("stage").GetString() == "InvocationStopped" &&
+                r.Payload.TryGetProperty("operation", out var operation) && operation.GetProperty("id").GetString() == "DraftManifest");
             var retry = observed.Where(r => r.Row.ProjectId == stopped.Row.ProjectId && r.Row.ReferenceId == stopped.Row.ReferenceId).ToArray();
             Assert.Contains(retry, r => r.Payload.GetProperty("stage").GetString() == "CorrectionAppended");
             Assert.Contains(retry, r => r.Payload.GetProperty("stage").GetString() == "ValidationRejected");
@@ -79,19 +79,44 @@ public sealed class Ao5WorkflowBrowserAcceptanceTests
             evidence = JsonSerializer.Serialize(new
             {
                 project = project.Value,
-                handoffs = handoffs.Select(r => new { sequence = r.Sequence, kind = r.Kind,
-                    from = r.Actor.ToString(), to = r.ToActor!.Value.ToString(),
-                    referenceType = r.ReferenceType, referenceId = r.ReferenceId,
-                    classification = r.Origin == ActivityOrigin.HostObservation ? "recorded-handoff" : "recorded-proposal" }),
-                projectRows = rows.Where(r => r.ProjectId == project).Select(r => new { sequence = r.Sequence,
-                    kind = r.Kind, actor = r.Actor.ToString(), to = r.ToActor?.ToString(), origin = r.Origin.ToString(),
-                    referenceType = r.ReferenceType, referenceId = r.ReferenceId }),
-                retryRows = rows.Where(r => r.ProjectId == stopped.Row.ProjectId).Select(r => new { sequence = r.Sequence,
-                    kind = r.Kind, actor = r.Actor.ToString(), to = r.ToActor?.ToString(), origin = r.Origin.ToString(),
-                    referenceType = r.ReferenceType, referenceId = r.ReferenceId }),
+                handoffs = handoffs.Select(r => new
+                {
+                    sequence = r.Sequence,
+                    kind = r.Kind,
+                    from = r.Actor.ToString(),
+                    to = r.ToActor!.Value.ToString(),
+                    referenceType = r.ReferenceType,
+                    referenceId = r.ReferenceId,
+                    classification = r.Origin == ActivityOrigin.HostObservation ? "recorded-handoff" : "recorded-proposal"
+                }),
+                projectRows = rows.Where(r => r.ProjectId == project).Select(r => new
+                {
+                    sequence = r.Sequence,
+                    kind = r.Kind,
+                    actor = r.Actor.ToString(),
+                    to = r.ToActor?.ToString(),
+                    origin = r.Origin.ToString(),
+                    referenceType = r.ReferenceType,
+                    referenceId = r.ReferenceId
+                }),
+                retryRows = rows.Where(r => r.ProjectId == stopped.Row.ProjectId).Select(r => new
+                {
+                    sequence = r.Sequence,
+                    kind = r.Kind,
+                    actor = r.Actor.ToString(),
+                    to = r.ToActor?.ToString(),
+                    origin = r.Origin.ToString(),
+                    referenceType = r.ReferenceType,
+                    referenceId = r.ReferenceId
+                }),
                 retryProject = stopped.Row.ProjectId.Value,
-                retry = retry.Select(r => new { sequence = r.Row.Sequence, stage = r.Payload.GetProperty("stage").GetString(),
-                    round = r.Payload.GetProperty("round").GetInt32(), attempt = r.Payload.GetProperty("attempt").GetInt32() }),
+                retry = retry.Select(r => new
+                {
+                    sequence = r.Row.Sequence,
+                    stage = r.Payload.GetProperty("stage").GetString(),
+                    round = r.Payload.GetProperty("round").GetInt32(),
+                    attempt = r.Payload.GetProperty("attempt").GetInt32()
+                }),
                 stoppedSequence = stopped.Row.Sequence,
                 largeProject = large.Id.Value,
                 largeLastSequence = preload.Max(r => r.Sequence),
