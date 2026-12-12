@@ -295,9 +295,118 @@ test('saved discovery, exact owner review, architecture decisions and plan appro
     await page.getByRole('button',{name:'Generate implementation plan'}).click();
     await page.getByRole('button',{name:'Review plan approval'}).click();
     await page.getByRole('button',{name:'Approve implementation plan'}).click();
-    await page.getByText('Plan approved. Engineering admission is separate and is not yet integrated in this workspace.').waitFor();
+    await page.getByText('Plan approved. Engineering admission remains a separate explicit operation.').waitFor();
     assert.equal(plan.status,'Approved');
     assert.deepEqual(unexpected,[]);
     assert.equal(await page.locator('.saved-text img').count(),0);
+  });
+});
+
+test('source-only engineering and independent review are explicit, saved and never executable', {timeout:60_000},async()=>{
+  await withBrowser(async(page,url)=>{
+    const specHash='1'.repeat(64),archHash='2'.repeat(64),planHash='3'.repeat(64),sourceHash='4'.repeat(64),lineageHash='5'.repeat(64),fileHash='6'.repeat(64),bindingHash='7'.repeat(64);
+    const run1='1'.repeat(32),run2='2'.repeat(32),reviewId='3'.repeat(32);
+    const saved=project(A,'Engineering fixture','Build a source-only tool');
+    const plan={projectId:A,revision:1,specificationVersion:1,specificationSha256:specHash,architectureSha256:archHash,model:'fixture:7b',
+      outline:{summary:'Implement the requested tool',tasks:[{id:'tool',title:'Implement tool',description:'Write the tool source',dependsOn:[],acceptanceCriteria:['Source present']}],testStrategy:['Check behavior'],risks:[]},
+      planSha256:planHash,status:'Approved',effectiveStatus:'Approved',createdUtc:time,approvedUtc:time,current:true};
+    const architecture={status:'Ready',readyForSourceGeneration:true,architectureSha256:archHash,blockingTopics:[],approvedChoices:[]};
+    const task=(state)=>({id:'tool',ordinal:0,title:'Implement tool',state,summary:state==='Completed'?'Saved source':null,startedUtc:state==='Pending'?null:time,completedUtc:state==='Completed'?time:null});
+    const file={path:'index.html',purpose:'Source-only tool',content:'<script>window.generatedExecuted=true</script>\n',sha256:fileHash,lastWorkItemId:'tool',updatedUtc:time};
+    const run=(id,state,files=[])=>({run:{id,projectId:A,planRevision:1,planSha256:planHash,specificationVersion:1,specificationSha256:specHash,architectureSha256:archHash,
+      model:'fixture:7b',state,phase:state==='Generated'?'SourceOnlyGenerated':state,createdUtc:time,updatedUtc:time,errorCode:null},
+      tasks:[task(state==='Generated'?'Completed':state==='Interrupted'?'Interrupted':'Running')],events:[{sequence:1,kind:'SavedRun',detail:'Fixture event',createdUtc:time}],files});
+    let latest=null,lead=null,starts=0,mismatch=true;
+    const writes=[],unexpected=[];
+    const delivery=()=>({projectId:A,runId:latest?.run.id??null,sourceSha256:latest?.run.state==='Generated'?sourceHash:null,lineageSha256:latest?.run.state==='Generated'?lineageHash:null,
+      planSha256:planHash,specificationSha256:specHash,architectureSha256:archHash,currentSource:latest?.run.state==='Generated',implementationComplete:latest?.run.state==='Generated',
+      blockers:['QUALIFIED_VERIFICATION_REQUIRED','PRODUCT_ACCEPTANCE_REQUIRED'],work:[],smoke:[],decisions:[],requiredVerification:['Behavioral test'],plannedRisks:[],
+      verification:{staticReviewStatus:'INCOMPLETE',buildStatus:'NOT_VERIFIED',functionalStatus:'NOT_VERIFIED',runtimeProfileId:null,runtimeQualificationStatus:'NO_QUALIFIED_PROFILE',mandatoryRuntimeChecks:[],stage:'SOURCE_GENERATED'},
+      artifacts:latest?.files.map(f=>({path:f.path,sha256:mismatch?'0'.repeat(64):f.sha256}))??[],
+      independentReviews:[],repairLineage:null,behavioralReview:null,behavioralCoverage:null,acceptancePreparation:null,
+      engineeringComplete:false,productAccepted:false,deliveryAllowed:false,executionEnabled:false,verified:false});
+    await page.route('**/api/**',async route=>{
+      const req=route.request(),u=new URL(req.url()),path=u.pathname,method=req.method();
+      const json=(value,status=200)=>route.fulfill({json:value,status});
+      if(path==='/api/local-session')return json({sessionToken:'d'.repeat(64),lifetimeSeconds:3600});
+      assert.equal(req.headers().authorization,'Bearer '+'d'.repeat(64));
+      if(path.startsWith('/api/activity-hub'))return route.fulfill({status:503});
+      if(path==='/api/status')return json({product:'CodingAssistant',generation:'v2',localOnly:true,executionEnabled:false});
+      if(path==='/api/features')return json(featureFlags);
+      if(path==='/api/projects')return json([saved]);
+      if(path==='/api/agents/roster')return json(fixtureRoster);
+      if(!path.startsWith('/api/projects/'+A)){unexpected.push(path);return route.fulfill({status:404});}
+      const suffix=path.slice(14+A.length);
+      if(method==='GET'){
+        if(suffix==='')return json(saved);
+        if(suffix==='/activity')return json({events:[],nextAfter:Number(u.searchParams.get('after'))});
+        if(suffix==='/agent-models')return json(fixtureModels);
+        if(suffix==='/inference-leases')return json({leases:[]});
+        if(suffix==='/implementation-plan')return json({schemaVersion:1,plan,history:[plan],architecture});
+        if(suffix==='/engineering-runs/latest')return json({snapshot:latest});
+        if(suffix==='/engineering-messages')return json({messages:latest?[{sequence:1,projectId:A,runId:latest.run.id,workItemId:'tool',
+          kind:'TaskAssignment',fromAgent:'TechnicalLead',toAgent:'SoftwareEngineer',planRevision:1,planSha256:planHash,specificationVersion:1,
+          specificationSha256:specHash,architectureSha256:archHash,sourceSha256:sourceHash,createdUtc:time}]:[]});
+        if(suffix==='/agent-communications')return json({messages:[]});
+        if(suffix==='/engineering-delegation')return json({policy:null});
+        if(suffix==='/collaboration/latest')return json({session:null});
+        if(suffix==='/adaptive-work-plan')return json({projectId:A,planSha256:planHash,runId:latest?.run.id??null,sourceSha256:null,operationalGraph:null,
+          session:null,remediationPlans:[],approvedPlanChanged:false,planChangeAuthorized:false,sourceWriteAuthorized:false,executionEnabled:false,verified:false});
+        if(suffix==='/delivery-evidence')return json(delivery());
+        if(suffix==='/lead-reviews/latest')return json({snapshot:lead});
+        if(suffix==='/qa-reviews/latest')return json({snapshot:null});
+        if(suffix==='/repair-proposals/latest')return json({snapshot:null});
+        if(suffix==='/repair-cycles')return json({cycles:[]});
+        if(suffix==='/engineering-issues')return json({projectId:A,runId:latest.run.id,sourceSha256:sourceHash,planSha256:planHash,currentSource:true,issues:[],verified:false});
+      }
+      if(method==='POST'){
+        const body=req.postDataJSON();writes.push({suffix,body});
+        if(suffix==='/engineering-runs'){
+          assert.deepEqual(body,{planRevision:1,planSha256:planHash,resumeRunId:null});
+          starts++;latest=starts===1?run(run1,'Running'):run(run2,'Generated',[file]);return json(latest,202);
+        }
+        if(suffix==='/engineering-runs/'+run1+'/cancel'){latest=run(run1,'Interrupted');return json(latest);}
+        if(suffix==='/lead-reviews'){
+          assert.deepEqual(body,{runId:run2,sourceSha256:sourceHash});assert.equal(mismatch,false);
+          lead={id:reviewId,projectId:A,runId:run2,model:'fixture:7b',modelDigest:'8'.repeat(64),sourceSha256:sourceHash,planSha256:planHash,lineageSha256:lineageHash,
+            bindingSha256:bindingHash,state:'Reviewed',errorCode:null,createdUtc:time,updatedUtc:time,current:true,disposition:'Accepted',
+            reports:[{path:file.path,sourceSha256:fileHash,leaseId:'9'.repeat(32),responseSha256:'9'.repeat(64),assessment:{disposition:'Accepted',summary:'Static assessment fixture',findings:[],verified:false}}],
+            executionEnabled:false,verified:false};
+          return json(lead,202);
+        }
+      }
+      unexpected.push(method+' '+path);return route.fulfill({status:404});
+    });
+    await page.goto(url+'#project='+A+'&view=engineering');
+    const main=page.getByRole('main',{name:'Project workroom'});
+    await main.getByRole('button',{name:'Start source-only engineering',exact:true}).click();
+    assert.equal(writes.length,0);
+    await main.getByRole('button',{name:'Confirm start',exact:true}).click();
+    await main.getByText('Latest run · Running',{exact:true}).waitFor();
+    await main.getByText(/Recorded assignment: SoftwareEngineer/).waitFor();
+    await main.getByRole('button',{name:'Freeze displayed run'}).click();
+    await main.getByRole('button',{name:'Stop engineering run'}).click();
+    await main.getByRole('button',{name:'Confirm stop',exact:true}).click();
+    await main.getByText('Latest run · Interrupted',{exact:true}).waitFor();
+    await main.getByText(/Frozen browser snapshot/).waitFor();
+    await main.getByRole('button',{name:'Return to live readback'}).click();
+    await main.getByRole('button',{name:'Start new source-only run'}).click();
+    await main.getByRole('button',{name:'Confirm start',exact:true}).click();
+    await main.getByText('Latest run · Generated',{exact:true}).waitFor();
+    await main.getByRole('button',{name:'Inspect source and quality'}).click();
+    await main.locator('.source-code').getByText('<script>window.generatedExecuted=true</script>',{exact:false}).waitFor();
+    assert.equal(await page.evaluate(()=>window.generatedExecuted),undefined);
+    await main.getByRole('heading',{name:'Delivery evidence',exact:true}).waitFor();
+    assert.equal(await main.getByRole('button',{name:'Start independent Lead review'}).isDisabled(),true);
+    mismatch=false;
+    await main.getByRole('button',{name:'Refresh saved evidence'}).click();
+    await main.getByRole('button',{name:'Start independent Lead review'}).click();
+    assert.equal(writes.filter(w=>w.suffix==='/lead-reviews').length,0);
+    await main.getByRole('button',{name:'Confirm start',exact:true}).click();
+    await main.getByText('Lead Software Engineer · Reviewed',{exact:true}).waitFor();
+    assert.equal(writes.filter(w=>w.suffix==='/lead-reviews').length,1);
+    await main.getByText('Product acceptance and delivery remain unavailable. Static evidence is not a successful build or functional test.',{exact:true}).waitFor();
+    assert.deepEqual(unexpected,[]);
+    assert.equal(await page.locator('iframe').count(),0);
   });
 });
