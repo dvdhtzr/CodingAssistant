@@ -42,10 +42,10 @@ $statePath = Join-Path $out 'v9-acceptance-evidence.json'
 $state = [ordered]@{commit=$ExpectedCommit; branch=$branch; status='Running'; marker=$null; error=$null; stages=@(); files=@(); actualInferenceRequested=$false; generatedSourceExecuted=$false; executionEnabled=$false; protectedCaptureEnabled=$false; fixture='Isolated TestHost and real loopback Kestrel with fresh temporary private storage';priorContractCommit='4ffdbe6f71f658e7bdb0fb759169896b5dbbc0c1';priorContractZipSha256='5ceacfe4875278e8b553998405226e62d2c77a7bf3f0ea3174af3fd4a764f3b0';ao4TimingDisposition='Unchanged; accepted by disposition, not a new performance pass';ownerAcceptance=$false}
 function Hash([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant() }
 function SaveState { $state | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $statePath -Encoding UTF8 }
-$retained=@{}
+$retainedStageMap=@{}
 function RunStage([string]$Name,[string]$Executable,[string[]]$Arguments,[string]$WorkingDirectory=$v2) {
-    if ($retained.ContainsKey($Name)) {
-        $old=$retained[$Name]
+    if ($retainedStageMap.ContainsKey($Name)) {
+        $old=$retainedStageMap[$Name]
         $normalized=@($old.arguments | ForEach-Object { ([string]$_).Replace($state.resume.sourceDirectory,$out) })
         if ($old.executable -cne $Executable -or ($normalized -join [char]0) -cne ($Arguments -join [char]0)) { throw "Retained command mismatch: $Name" }
         foreach ($stream in @('stdout','stderr')) {
@@ -154,7 +154,7 @@ try {
                 if ((Hash $destination) -cne $stage.$property) { throw "Retained log copy mismatch: $filename" }
             }
             # Refresh compiled bundles and locked install; repeat the failed browser suite.
-            if ($stage.name -cnotin @('build','frontend-install','frontend-build','frontend-browser')) { $retained[$stage.name]=$stage }
+            if ($stage.name -cnotin @('build','frontend-install','frontend-build','frontend-browser')) { $retainedStageMap[$stage.name]=$stage }
         }
         $failure=(Get-Content -LiteralPath (Join-Path $out 'retained-frontend-browser.stdout.txt') -Raw)+
             (Get-Content -LiteralPath (Join-Path $out 'retained-frontend-browser.stderr.txt') -Raw)
@@ -198,7 +198,7 @@ try {
             if ((Hash $destination) -cne $inventoryHash) { throw 'Retained inventory copy mismatch' }
         }
         $state['resume']=[ordered]@{sourceCommit=$sourceCommit;sourceDirectory=$sourceDirectory;sourceManifestSha256=$manifestHash;
-            changedFiles=$changes;applicationAndHostTestSourceUnchanged=$true;retainedStages=@($expectedNames | Where-Object { $retained.ContainsKey($_) });
+            changedFiles=$changes;applicationAndHostTestSourceUnchanged=$true;retainedStages=@($expectedNames | Where-Object { $retainedStageMap.ContainsKey($_) });
             failedStage='frontend-browser';historicalExitCode=1;freshBuilds=$true;freshLockedInstall=$true;
             originalRawSchemaHashesAvailable=$false;schemaSha256MeasuredAtResume=$schemaHashes;
             inventorySha256MeasuredAtResume=$inventoryHash}
@@ -234,10 +234,10 @@ try {
     foreach ($name in $names) {
         $generated=Join-Path $first $name
         if ((Hash $generated) -cne (Hash (Join-Path $repeat $name))) { throw "Generated schema drift: $name" }
-        $retained=Join-Path $web ('src\product\generated\'+$name)
-        $same=[IO.File]::ReadAllText($retained).Replace([string][char]13+[string][char]10,[string][char]10) -ceq [IO.File]::ReadAllText($generated)
+        $retainedContractPath=Join-Path $web ('src\product\generated\'+$name)
+        $same=[IO.File]::ReadAllText($retainedContractPath).Replace([string][char]13+[string][char]10,[string][char]10) -ceq [IO.File]::ReadAllText($generated)
         if (!$same) { throw "Fresh Host/retained contract mismatch: $name" }
-        $state.retainedContracts += [ordered]@{name=$name;retainedSha256=(Hash $retained);generatedSha256=(Hash $generated);normalizedEqual=$true}
+        $state.retainedContracts += [ordered]@{name=$name;retainedSha256=(Hash $retainedContractPath);generatedSha256=(Hash $generated);normalizedEqual=$true}
     }
     if ((Hash (Join-Path $first 'operation-inventory.json')) -cne (Hash (Join-Path $repeat 'operation-inventory.json'))) { throw 'Core inventory drift' }
 
