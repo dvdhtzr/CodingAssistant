@@ -37,6 +37,8 @@ public sealed partial class VerificationScopeTests
         var history = await ReadRecoveryAsync(client, project, classified.Id);
 
         Assert.Empty(history.GetProperty("outcomes").EnumerateArray());
+        Assert.Equal(JsonValueKind.Null, history.GetProperty("latestRunId").ValueKind);
+        Assert.Equal(JsonValueKind.Null, history.GetProperty("latestSourceSha256").ValueKind);
         Assert.False(history.GetProperty("alternateStrategyUsed").GetBoolean());
         Assert.Equal(["index.html"], history.GetProperty("groundedFindingPaths").EnumerateArray().Select(p => p.GetString()!));
     }
@@ -68,6 +70,10 @@ public sealed partial class VerificationScopeTests
             Assert.Equal(["NoProgress"], history.GetProperty("outcomes").EnumerateArray().Select(o => o.GetString()!));
             Assert.False(history.GetProperty("alternateStrategyUsed").GetBoolean());
             Assert.Equal("ChangeStrategy", history.GetProperty("decision").GetProperty("action").GetString());
+
+            Assert.Equal(admitted.GetProperty("runId").GetString(), history.GetProperty("latestRunId").GetString());
+            var childView = await client.GetFromJsonAsync<JsonElement>(RepairUrl(project) + "/" + cycleId, Token);
+            Assert.Equal(childView.GetProperty("sourceSha256").GetString(), history.GetProperty("latestSourceSha256").GetString());
 
             var childReview = await host.Services.GetRequiredService<ILeadReviewStore>().LatestAsync(project, Token);
             Assert.NotNull(childReview);
