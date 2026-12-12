@@ -1,6 +1,6 @@
 using CodingAssistant.Application.Review;
-using CodingAssistant.Domain.Review;
 using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Domain.Review;
 
 namespace CodingAssistant.Host.Endpoints;
 
