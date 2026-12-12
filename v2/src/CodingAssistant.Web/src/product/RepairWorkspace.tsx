@@ -40,7 +40,7 @@ function recheck(raw:unknown,cycleId:string){
   const r=record(raw);if(r.cycleId!==cycleId)throw Error('Wrong recheck cycle');
   return {id:id(r.id),state:text(r.state,80),findings:r.findings===null?null:rows(r.findings,72,x=>{const f=record(x);return {reviewId:id(f.reviewId),index:safeInteger(f.findingIndex),
     path:sourcePath(f.path),origin:text(f.origin,80),gate:text(f.gate,80),verdict:text(f.verdict,80),state:text(f.state,80),
-    receipt:f.receipt??null,observation:f.observation??null};})};
+    receipt:f.receipt==null?null:(()=>{const r=record(f.receipt);return {leaseId:id(r.leaseId),model:text(r.model,200),modelDigest:digest(r.modelDigest),proposalSha256:digest(r.proposalSha256),responseSha256:digest(r.responseSha256),rationale:text(r.rationale,8000)};})(),observation:f.observation==null?null:(()=>{const o=record(f.observation);return {leaseId:id(o.leaseId),model:text(o.model,200),modelDigest:digest(o.modelDigest),referenceSha256:digest(o.referenceSha256),responseSha256:digest(o.responseSha256),sourceSha256:digest(o.sourceSha256),childLineageSha256:digest(o.childLineageSha256)};})()};})};
 }
 function FindingTriage({finding,disabled,submit}:{finding:Proposal['findings'][number];disabled:boolean;submit:(classification:string,rationale:string)=>void}){
   const [classification,setClassification]=useState(''),[rationale,setRationale]=useState('');

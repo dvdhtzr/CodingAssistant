@@ -3,6 +3,7 @@ import type { ProductClient } from './client';
 import { useProjectQuery } from './scope';
 import { useOwnerAction } from './ownerAction';
 import { SpecificationApproval, useInterview } from './Conversation';
+import { EngineeringReviewInbox } from './EngineeringReviewInbox';
 import { currentDecision, decisionReview, planApproval, requiredTopics, record, text, type Decision, type Plan, type Specification } from './planningModel';
 import type { ProductSchemas as S } from './generated/next.generated';
 
@@ -106,7 +107,7 @@ function PlanDetails({plan,disabled,eligible,approve}:{plan:Plan;disabled:boolea
   </article>;
 }
 
-export function Planning({onBusy,onConversation,onEngineering,knowledgeEnabled}:{onBusy:(busy:boolean)=>void;onConversation:()=>void;onEngineering:()=>void;knowledgeEnabled:boolean}){
+export function Planning({onBusy,onConversation,onEngineering,onQuality,knowledgeEnabled}:{onBusy:(busy:boolean)=>void;onConversation:()=>void;onEngineering:()=>void;onQuality:()=>void;knowledgeEnabled:boolean}){
   const interview=useInterview(), decisions=useProjectQuery('decisions',readDecisions), plan=useProjectQuery('implementation-plan',readPlan);
   const [focus,setFocus]=useState<string|null>(null);
   const [history,setHistory]=useState<string|null>(null);
@@ -159,6 +160,7 @@ export function Planning({onBusy,onConversation,onEngineering,knowledgeEnabled}:
         {eligiblePlan&&currentPlan?.status==='Proposed'&&<button onClick={()=>navigate('plan')}>Review implementation plan · r{currentPlan.revision}</button>}
         {spec?.status!=='Draft'&&!pending.length&&!(eligiblePlan&&currentPlan?.status==='Proposed')&&<p>No current approvals awaiting review.</p>}
       </>}
+      <EngineeringReviewInbox onEngineering={onEngineering} onQuality={onQuality} disabled={action.busy}/>
     </section>
     <section id="review-specification" tabIndex={-1} className={focus==='specification'?'focused-review':''}>
       <h3>Requirements</h3>

@@ -67,10 +67,9 @@ function TaskBoard({run,plan}:{run:Run;plan:Plan|null}){
 
 export function Engineering({onBusy,onQuality,onPlanning}:{onBusy:(busy:boolean)=>void;onQuality:()=>void;onPlanning:()=>void}){
   const latest=useProjectQuery('latest-run',readRun),planning=useProjectQuery('implementation-plan',readPlan);
-  const policy=useProjectQuery('delegation-policy',readPolicy);
   const [confirm,setConfirm]=useState<{kind:'start'|'resume'|'stop';key:string}|null>(null);
-  const action=useOwnerAction(onBusy,()=>{latest.reload();planning.reload();policy.reload();});
-  const readback=(s:AbortSignal)=>Promise.all([readRun(action.client,action.projectId,s),readPlan(action.client,action.projectId,s),readPolicy(action.client,action.projectId,s)]);
+  const action=useOwnerAction(onBusy,()=>{latest.reload();planning.reload();});
+  const readback=(s:AbortSignal)=>Promise.all([readRun(action.client,action.projectId,s),readPlan(action.client,action.projectId,s)]);
   const run=latest.value,plan=planning.value?.plan??null;
   const readError=latest.error||planning.error;
   const disabled=latest.loading||planning.loading||!!readError||action.busy||action.uncertain;

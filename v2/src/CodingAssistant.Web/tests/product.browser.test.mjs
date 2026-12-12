@@ -394,7 +394,8 @@ test('source-only engineering and independent review are explicit, saved and nev
     await main.getByRole('button',{name:'Confirm start',exact:true}).click();
     await main.getByText('Latest run · Generated',{exact:true}).waitFor();
     await main.getByRole('button',{name:'Inspect source and quality'}).click();
-    await main.locator('.source-code').getByText('<script>window.generatedExecuted=true</script>',{exact:false}).waitFor();
+    await main.locator('.source-code').waitFor();
+    assert.match(await main.locator('.source-code').textContent(), /window\.generatedExecuted=true/);
     assert.equal(await page.evaluate(()=>window.generatedExecuted),undefined);
     await main.getByRole('heading',{name:'Delivery evidence',exact:true}).waitFor();
     assert.equal(await main.getByRole('button',{name:'Start independent Lead review'}).isDisabled(),true);
