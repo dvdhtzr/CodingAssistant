@@ -203,7 +203,9 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
     assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight), true);
     await page.getByRole('combobox', { name: 'Run', exact: true }).selectOption(run);
     await page.getByRole('combobox', { name: 'Actor', exact: true }).selectOption('SoftwareEngineer');
-    assert.equal(await page.locator('.event').count(), 1);
+    // Actor filters include both sender and recipient. The AO5 fixture now has an
+    // explicit TechnicalLead -> SoftwareEngineer assignment as well as the saved source.
+    assert.deepEqual(await page.locator('.event-seq').allTextContents(), ['#8', '#2']);
     await page.getByRole('button', { name: 'Clear filters' }).click();
     await page.getByRole('button', { name: 'Pause display' }).click();
     const before = readbacks;

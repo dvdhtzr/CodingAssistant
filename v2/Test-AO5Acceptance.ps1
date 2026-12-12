@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][ValidatePattern('^[a-f0-9]{40}$')][string]$ExpectedCommit,
-    [string]$OutputDirectory = (Join-Path $env:LOCALAPPDATA 'CodingAssistant-AO5Acceptance')
+    [string]$OutputDirectory = (Join-Path $env:LOCALAPPDATA 'CodingAssistant-AO5Acceptance'),
+    [string]$ResumeEvidenceDirectory
 )
 $ErrorActionPreference = 'Stop'
 $v2 = $PSScriptRoot
@@ -36,7 +37,20 @@ New-Item -ItemType Directory -Path $out -Force | Out-Null
 $state = [ordered]@{commit=$ExpectedCommit; branch=$branch; repository=$root; status='Running'; marker=$null; error=$null; stages=@(); actualInferenceRequested=$false; generatedSourceExecuted=$false; executionEnabled=$false; ao4AcceptedCommit='d9ee6d47af32d5537d53a951c4d9e36a84076f02'; schemaChange=$false}
 function SaveState { $state | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath (Join-Path $out 'ao5-acceptance-evidence.json') -Encoding UTF8 }
 function Hash([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant() }
+$retained = @{}
 function RunStage([string]$Name,[string[]]$Arguments,[string]$Executable = 'dotnet.exe',[string]$WorkingDirectory = $v2) {
+    if ($retained.ContainsKey($Name)) {
+        $old = $retained[$Name]
+        if ($old.executable -cne $Executable -or $old.workingDirectory -ine $WorkingDirectory -or
+            ($old.arguments -join [char]0) -cne ($Arguments -join [char]0)) { throw "Retained stage command mismatch: $Name" }
+        $state.stages += [ordered]@{name=$Name; executable=$Executable; workingDirectory=$WorkingDirectory; arguments=$Arguments;
+            exitCode=0; seconds=$old.seconds; stdout=(Join-Path $state.resume.archive ($Name+'.stdout.txt'));
+            stderr=(Join-Path $state.resume.archive ($Name+'.stderr.txt')); stdoutSha256=$old.stdoutSha256;
+            stderrSha256=$old.stderrSha256; retainedFromCommit=$state.resume.sourceCommit; retained=$true}
+        Write-Host "Retained $Name | historical exit 0"
+        SaveState
+        return
+    }
     $stdout = Join-Path $out ($Name+'.stdout.txt')
     $stderr = Join-Path $out ($Name+'.stderr.txt')
     $row = [ordered]@{name=$Name; executable=$Executable; workingDirectory=$WorkingDirectory; arguments=$Arguments; exitCode=$null; seconds=$null; stdout=$stdout; stderr=$stderr}
@@ -82,6 +96,57 @@ Write-Host "Repository: $root | branch: $branch | commit: $ExpectedCommit"
 Write-Host "Evidence directory: $out"
 SaveState
 try {
+    if ($ResumeEvidenceDirectory) {
+        # Narrow continuation for the specific fixture-expectation failure only.
+        # A source change outside this allowlist requires a fresh complete gate.
+        $sourceCommit = '46b87cb9341a7205aee2a94a9272eb7a965b449b'
+        $sourceDirectory = Join-Path $env:LOCALAPPDATA 'CodingAssistant-AO5Acceptance\46b87cb9341a-459051f112a3402cb663b70b313896c8'
+        $sourceDirectory = (Resolve-Path -LiteralPath $sourceDirectory).Path
+        if ((Resolve-Path -LiteralPath $ResumeEvidenceDirectory).Path -ine $sourceDirectory) { throw 'Unexpected retained evidence directory' }
+        Git @('merge-base','--is-ancestor',$sourceCommit,$ExpectedCommit) | Out-Null
+        $allowedChanges = @('v2/src/CodingAssistant.Web/tests/browser.test.mjs','v2/Test-AO5Acceptance.ps1',
+            'v2/docs/AO5_IMPLEMENTATION_PLAN.md','docs/CURRENT_HANDOFF.md','docs/AET_PROGRESS.md')
+        $changes = @(Git @('diff','--name-only',$sourceCommit,$ExpectedCommit))
+        if ($changes.Count -eq 0 -or @($changes | Where-Object { $_ -cnotin $allowedChanges }).Count -ne 0 -or
+            'v2/src/CodingAssistant.Web/tests/browser.test.mjs' -cnotin $changes) { throw 'Retained source scope mismatch' }
+        $sourceState = Join-Path $sourceDirectory 'ao5-acceptance-evidence.json'
+        $old = Get-Content -LiteralPath $sourceState -Raw | ConvertFrom-Json
+        $expectedNames = @('format','build','backend','ef','frontend-install','frontend-audit-production',
+            'frontend-audit','frontend-unit','frontend-build','frontend-browser')
+        if ($old.commit -cne $sourceCommit -or $old.branch -cne $branch -or $old.repository -ine $root -or
+            $old.status -cne 'Failed' -or $old.marker -cne 'AO5_VALIDATION_FAIL' -or
+            $old.error -cne 'Stage frontend-browser failed: 1' -or $old.actualInferenceRequested -ne $false -or
+            $old.generatedSourceExecuted -ne $false -or $old.executionEnabled -ne $false -or $old.schemaChange -ne $false -or
+            ($old.stages.name -join ',') -cne ($expectedNames -join ',')) { throw 'Retained evidence state mismatch' }
+        $archive = Join-Path $out 'retained'
+        New-Item -ItemType Directory -Path $archive | Out-Null
+        $sourceHash = Hash $sourceState
+        Copy-Item -LiteralPath $sourceState -Destination (Join-Path $archive 'ao5-acceptance-evidence.json')
+        if ((Hash (Join-Path $archive 'ao5-acceptance-evidence.json')) -cne $sourceHash) { throw 'Retained state copy mismatch' }
+        foreach ($stage in $old.stages) {
+            $expectedExit = if ($stage.name -ceq 'frontend-browser') { 1 } else { 0 }
+            if ($null -eq $stage.exitCode -or $stage.exitCode -ne $expectedExit) { throw "Retained stage exit mismatch: $($stage.name)" }
+            foreach ($stream in @('stdout','stderr')) {
+                $filename = $stage.name+'.'+$stream+'.txt'
+                $file = Join-Path $sourceDirectory $filename
+                $digest = $stage.PSObject.Properties[$stream+'Sha256'].Value
+                if ($stage.PSObject.Properties[$stream].Value -ine $file -or
+                    $digest -cnotmatch '^[a-f0-9]{64}$' -or (Hash $file) -cne $digest) { throw "Retained log hash mismatch: $filename" }
+                Copy-Item -LiteralPath $file -Destination (Join-Path $archive $filename)
+                if ((Hash (Join-Path $archive $filename)) -cne $digest) { throw "Retained log copy mismatch: $filename" }
+            }
+            # Refresh build artifacts even though source is unchanged; rerun all browser
+            # checks, including the three that passed in the failed browser stage.
+            if ($stage.name -cnotin @('build','frontend-build','frontend-browser')) { $retained[$stage.name] = $stage }
+        }
+        $failedLog = Get-Content -LiteralPath (Join-Path $archive 'frontend-browser.stdout.txt') -Raw
+        if ($failedLog -notmatch '2 !== 1' -or $failedLog -notmatch 'browser\.test\.mjs:206:12' -or
+            $failedLog -notmatch 'pass 3' -or $failedLog -notmatch 'fail 1') { throw 'Retained browser failure does not match diagnosed assertion' }
+        $state.resume = [ordered]@{sourceCommit=$sourceCommit; sourceDirectory=$sourceDirectory; sourceStateSha256=$sourceHash;
+            archive=$archive; changedFiles=$changes; retainedStages=@($expectedNames | Where-Object { $retained.ContainsKey($_) });
+            freshBuilds=$true; failedStage='frontend-browser'; historicalExitCode=1}
+        SaveState
+    }
     SetQualification @{MSBUILDDISABLENODEREUSE='1'}
     RunStage 'format' @('format','CodingAssistant.slnx','--verify-no-changes')
     RunStage 'build' @('build','CodingAssistant.slnx')
