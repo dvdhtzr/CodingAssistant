@@ -13,6 +13,7 @@ internal static class ObservatoryArtifactEndpoints
             {
                 var receipt = await reader.ReadAsync(ProjectId.Parse(projectId), invocationId, leaseId, cancellation);
                 return receipt is null ? Results.NotFound() : Results.Ok(receipt);
-            });
+            })
+            .WithName("V9ObservationArtifact").Produces<ObservatoryArtifactReceipt>();
     }
 }

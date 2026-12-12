@@ -12,6 +12,7 @@ internal static class ObservatorySourceWriteEndpoints
         {
             var receipt = await reader.ReadAsync(ProjectId.Parse(projectId), leaseId, cancellation);
             return receipt is null ? Results.NotFound() : Results.Ok(receipt);
-        });
+        })
+            .WithName("V9ObservationSourceWrite").Produces<ObservatorySourceWrite>();
     }
 }

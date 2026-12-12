@@ -9,6 +9,11 @@ namespace CodingAssistant.Host.Endpoints;
 public static class CollaborationEndpoints
 {
     public sealed record CollaborationLatestView(CollaborationView? Session);
+    public sealed record V9DecisionList(IReadOnlyList<CollaborationDecisionView> Decisions);
+    public sealed record V9DelegatedReviewList(IReadOnlyList<DelegatedReviewView> Reviews);
+    public sealed record V9RepairGrantList(IReadOnlyList<DelegatedRepairGrantView> Grants);
+    public sealed record V9TriageList(IReadOnlyList<DelegatedTriageView> Classifications);
+    public sealed record V9LineageIdList(IReadOnlyList<string> AuthorizationIds);
 
     public sealed record AgentCommunicationView(long Sequence, string? SessionId, int SessionRevision, int Depth,
         DateTimeOffset? CreatedUtc, string? LeaseId, string MessageId, string ProjectId, string RunId, string WorkItemId,
@@ -50,75 +55,93 @@ public static class CollaborationEndpoints
 
         api.MapPost(root + "/{sessionId}/decisions", async (string projectId, string sessionId, StartCollaborationDecisionRequest request,
             CollaborationDecisionService service, CancellationToken cancellation) =>
-            Results.Ok(await service.StartAsync(ProjectId.Parse(projectId), sessionId, request, cancellation)));
+            Results.Ok(await service.StartAsync(ProjectId.Parse(projectId), sessionId, request, cancellation)))
+            .WithName("V9StartDecision").Produces<CollaborationDecisionView>();
 
         api.MapGet(root + "/{sessionId}/decisions", async (string projectId, string sessionId,
             CollaborationDecisionService service, CancellationToken cancellation) =>
-            Results.Ok(new { decisions = await service.ListAsync(ProjectId.Parse(projectId), sessionId, cancellation) }));
+            Results.Ok(new V9DecisionList(await service.ListAsync(ProjectId.Parse(projectId), sessionId, cancellation))))
+            .WithName("V9Decisions").Produces<V9DecisionList>();
 
         api.MapGet(root + "/{sessionId}/reviews", async (string projectId, string sessionId,
             DelegatedReviewService service, CancellationToken cancellation) =>
-            Results.Ok(new { reviews = await service.ListAsync(ProjectId.Parse(projectId), sessionId, cancellation) }));
+            Results.Ok(new V9DelegatedReviewList(await service.ListAsync(ProjectId.Parse(projectId), sessionId, cancellation))))
+            .WithName("V9DelegatedReviews").Produces<V9DelegatedReviewList>();
 
         api.MapPost(root + "/{sessionId}/decisions/{decisionId}/review", async (string projectId, string sessionId,
             string decisionId, DelegatedReviewService service, CancellationToken cancellation) =>
-            Results.Ok(await service.DispatchAsync(ProjectId.Parse(projectId), sessionId, decisionId, cancellation)));
+            Results.Ok(await service.DispatchAsync(ProjectId.Parse(projectId), sessionId, decisionId, cancellation)))
+            .WithName("V9DispatchReview").Produces<DelegatedReviewView>();
 
         api.MapPost(root + "/{sessionId}/repair-grants/preview", async (string projectId, string sessionId,
             PreviewRepairGrantRequest request, DelegatedRepairService service, CancellationToken cancellation) =>
-            Results.Ok(await service.PreviewAsync(ProjectId.Parse(projectId), sessionId, request, cancellation)));
+            Results.Ok(await service.PreviewAsync(ProjectId.Parse(projectId), sessionId, request, cancellation)))
+            .WithName("V9PreviewRepairGrant").Produces<DelegatedRepairGrantPreview>();
 
         api.MapPost(root + "/{sessionId}/repair-grants", async (string projectId, string sessionId,
             ApproveRepairGrantRequest request, DelegatedRepairService service, CancellationToken cancellation) =>
-            Results.Ok(await service.ApproveAsync(ProjectId.Parse(projectId), sessionId, request, cancellation)));
+            Results.Ok(await service.ApproveAsync(ProjectId.Parse(projectId), sessionId, request, cancellation)))
+            .WithName("V9ApproveRepairGrant").Produces<DelegatedRepairGrantView>();
 
         api.MapGet(root + "/{sessionId}/repair-grants", async (string projectId, string sessionId,
             DelegatedRepairService service, CancellationToken cancellation) =>
-            Results.Ok(new { grants = await service.ListAsync(ProjectId.Parse(projectId), sessionId, cancellation) }));
+            Results.Ok(new V9RepairGrantList(await service.ListAsync(ProjectId.Parse(projectId), sessionId, cancellation))))
+            .WithName("V9RepairGrants").Produces<V9RepairGrantList>();
 
         api.MapPost(root + "/{sessionId}/repair-grants/{grantId}/revoke", async (string projectId, string sessionId,
             string grantId, ChangeCollaborationRequest request, DelegatedRepairService service, CancellationToken cancellation) =>
-            Results.Ok(await service.RevokeAsync(ProjectId.Parse(projectId), sessionId, grantId, request, cancellation)));
+            Results.Ok(await service.RevokeAsync(ProjectId.Parse(projectId), sessionId, grantId, request, cancellation)))
+            .WithName("V9RevokeRepairGrant").Produces<DelegatedRepairGrantView>();
 
         api.MapPost(root + "/{sessionId}/repairs", async (string projectId, string sessionId,
             DelegatedRepairRequest request, DelegatedRepairService service, CancellationToken cancellation) =>
-            Results.Ok(await service.AdmitAsync(ProjectId.Parse(projectId), sessionId, request, cancellation)));
+            Results.Ok(await service.AdmitAsync(ProjectId.Parse(projectId), sessionId, request, cancellation)))
+            .WithName("V9AdmitDelegatedRepair").Produces<RepairCycleView>();
 
         api.MapPost(root + "/{sessionId}/triage", async (string projectId, string sessionId,
             StartDelegatedTriageRequest request, DelegatedTriageService service, CancellationToken cancellation) =>
-            Results.Ok(await service.StartAsync(ProjectId.Parse(projectId), sessionId, request, cancellation)));
+            Results.Ok(await service.StartAsync(ProjectId.Parse(projectId), sessionId, request, cancellation)))
+            .WithName("V9StartDelegatedTriage").Produces<DelegatedTriageView>();
 
         api.MapGet(root + "/{sessionId}/triage", async (string projectId, string sessionId,
             DelegatedTriageService service, CancellationToken cancellation) =>
-            Results.Ok(new { classifications = await service.ListAsync(ProjectId.Parse(projectId), sessionId, cancellation) }));
+            Results.Ok(new V9TriageList(await service.ListAsync(ProjectId.Parse(projectId), sessionId, cancellation))))
+            .WithName("V9DelegatedTriage").Produces<V9TriageList>();
 
         api.MapGet(root + "/{sessionId}/adaptive-work-plan", async (string projectId, string sessionId, string proposalId,
             DelegatedTriageService service, CancellationToken cancellation) =>
-            Results.Ok(await service.PlanAsync(ProjectId.Parse(projectId), sessionId, proposalId, cancellation)));
+            Results.Ok(await service.PlanAsync(ProjectId.Parse(projectId), sessionId, proposalId, cancellation)))
+            .WithName("V9AdaptiveRemediation").Produces<AdaptiveRemediationView>();
 
         api.MapPost(root + "/{sessionId}/lineage-repair/preview", async (string projectId, string sessionId,
             LineageRepairRequest request, LineageRepairService service, CancellationToken cancellation) =>
-            Results.Ok(await service.PreviewAsync(ProjectId.Parse(projectId), sessionId, request, cancellation)));
+            Results.Ok(await service.PreviewAsync(ProjectId.Parse(projectId), sessionId, request, cancellation)))
+            .WithName("V9PreviewLineage").Produces<LineageRepairPreview>();
 
         api.MapGet(root + "/{sessionId}/lineage-repair", async (string projectId, string sessionId,
             LineageRepairService service, CancellationToken cancellation) =>
-            Results.Ok(new { authorizationIds = await service.ForSessionAsync(ProjectId.Parse(projectId), sessionId, cancellation) }));
+            Results.Ok(new V9LineageIdList(await service.ForSessionAsync(ProjectId.Parse(projectId), sessionId, cancellation))))
+            .WithName("V9LineageIds").Produces<V9LineageIdList>();
 
         api.MapPost(root + "/{sessionId}/lineage-repair", async (string projectId, string sessionId,
             LineageRepairRequest request, LineageRepairService service, CancellationToken cancellation) =>
-            Results.Ok(await service.ApproveAsync(ProjectId.Parse(projectId), sessionId, request, cancellation)));
+            Results.Ok(await service.ApproveAsync(ProjectId.Parse(projectId), sessionId, request, cancellation)))
+            .WithName("V9ApproveLineage").Produces<LineageRepairView>();
 
         api.MapPost(root + "/{sessionId}/lineage-repair/admit", async (string projectId, string sessionId,
             DelegatedRepairRequest request, LineageRepairService service, CancellationToken cancellation) =>
-            Results.Ok(await service.AdmitAsync(ProjectId.Parse(projectId), sessionId, request, cancellation)));
+            Results.Ok(await service.AdmitAsync(ProjectId.Parse(projectId), sessionId, request, cancellation)))
+            .WithName("V9AdmitLineage").Produces<RepairCycleView>();
 
         api.MapGet(root + "/lineage-repair/{authorizationId}", async (string projectId, string authorizationId,
             LineageRepairService service, CancellationToken cancellation) =>
-            Results.Ok(await service.GetAsync(ProjectId.Parse(projectId), authorizationId, cancellation)));
+            Results.Ok(await service.GetAsync(ProjectId.Parse(projectId), authorizationId, cancellation)))
+            .WithName("V9LineageAuthorization").Produces<LineageRepairView>();
 
         api.MapPost(root + "/lineage-repair/{authorizationId}/revoke", async (string projectId, string authorizationId,
             ChangeCollaborationRequest request, LineageRepairService service, CancellationToken cancellation) =>
-            Results.Ok(await service.RevokeAsync(ProjectId.Parse(projectId), authorizationId, request, cancellation)));
+            Results.Ok(await service.RevokeAsync(ProjectId.Parse(projectId), authorizationId, request, cancellation)))
+            .WithName("V9RevokeLineage").Produces<LineageRepairView>();
 
         api.MapGet("/projects/{projectId}/agent-communications", async (string projectId, long? after, string? role,
             string? direction, IAgentCommunicationStore store, CancellationToken cancellation) =>
