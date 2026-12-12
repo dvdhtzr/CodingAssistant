@@ -1,5 +1,7 @@
 # CodingAssistant — current project handoff
 
+**Latest V9.7 checkpoint:** `V9_FINAL_CONTRACTS_READBACK_PASS`; see `v2/docs/V9_FINAL_CONTRACTS_READBACK.md` for exact evidence, generated contract retention, recovery UI commits and remaining acceptance obligations. The new frontend wiring is not yet locally validated. Continue remaining parity, product refinement and consolidated V9.7 acceptance; no extra intermediate owner run requested.
+
 ## V9.7 — exact recovery contract prerequisite — 2026-12-12
 
 Owner authorized continuation. Source changes through `5c396164ba652074becdde059233668c724b7555`: historical recheck detail now checks both project and cycle, returning NotFound on mismatch; new authenticated staged-successor preview reuses the retained zero-write failed-sibling proof, latest-child/single-attempt guard, exact proposal/triage and pinned reviewed source. It returns evidence and the exact existing confirmation without admitting, scheduling or writing anything; normal admission still recaptures evidence, model/digest and all other authority checks. Recovery readback exposes existing persisted latest child/source identities so the UI can connect alternate preparation without guessing. Host tests added for exact and mismatched historical lookup, scoped preview, absence of inference, consumed preview denial, recovery identities and schema metadata. Existing admission and automatic alternate preparation behavior unchanged. No frontend generated contract hand-edited.
