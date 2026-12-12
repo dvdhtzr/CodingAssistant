@@ -76,6 +76,7 @@ await app.InitializeCodingAssistantAsync(CancellationToken.None);
 
 app.UseCodingAssistantSecurity();
 app.UseHttpActivityLedger();
+app.MapProductWorkspace(options);
 app.MapObservatoryWorkspace(options);
 
 var api = app.MapGroup("/api").WithErrorMapping();
