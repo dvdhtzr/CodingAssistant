@@ -75,6 +75,25 @@ public sealed class V9ProductContractTests
             ("/api/projects/{projectId}", "get", "V9GetProject", "200"),
             ("/api/projects/{projectId}", "delete", "V9DeleteProject", "204"),
             ("/api/projects/{projectId}/activity", "get", "V9ProjectActivity", "200"),
+            ("/api/agents/roster", "get", "V9AgentRoster", "200"),
+            ("/api/models", "get", "V9LocalModels", "200"),
+            ("/api/projects/{projectId}/agent-models", "get", "V9RoleModels", "200"),
+            ("/api/projects/{projectId}/inference-leases", "get", "V9InferenceLeases", "200"),
+            ("/api/projects/{projectId}/interview", "get", "V9Interview", "200"),
+            ("/api/projects/{projectId}/interview/turns", "post", "V9InterviewTurn", "200"),
+            ("/api/projects/{projectId}/interview/specifications", "post", "V9DraftSpecification", "200"),
+            ("/api/projects/{projectId}/interview/approval", "post", "V9ApproveSpecification", "200"),
+            ("/api/projects/{projectId}/handoffs", "get", "V9Handoffs", "200"),
+            ("/api/runtime-profiles", "get", "V9RuntimeProfiles", "200"),
+            ("/api/projects/{projectId}/architecture-readiness", "get", "V9ArchitectureReadiness", "200"),
+            ("/api/projects/{projectId}/architecture-decisions", "get", "V9ArchitectureDecisions", "200"),
+            ("/api/projects/{projectId}/architecture-decisions/{topic}/history", "get", "V9ArchitectureHistory", "200"),
+            ("/api/projects/{projectId}/architecture-decisions/recommend", "post", "V9RecommendArchitecture", "201"),
+            ("/api/projects/{projectId}/architecture-decisions", "post", "V9ProposeArchitecture", "201"),
+            ("/api/projects/{projectId}/architecture-decisions/{topic}/review", "post", "V9ReviewArchitecture", "200"),
+            ("/api/projects/{projectId}/implementation-plan", "get", "V9ImplementationPlan", "200"),
+            ("/api/projects/{projectId}/implementation-plan/generate", "post", "V9GeneratePlan", "201"),
+            ("/api/projects/{projectId}/implementation-plan/approve", "post", "V9ApprovePlan", "200"),
         })
         {
             var operation = paths.GetProperty(path).GetProperty(method);
@@ -85,7 +104,7 @@ public sealed class V9ProductContractTests
                 Assert.True(result.GetProperty("content").GetProperty("application/json").TryGetProperty("schema", out _));
             }
 
-            if (id == "V9CreateProject")
+            if (method == "post" && id != "V9LocalSession")
             {
                 Assert.True(operation.GetProperty("requestBody").GetProperty("content")
                     .GetProperty("application/json").TryGetProperty("schema", out _));
