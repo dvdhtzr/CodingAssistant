@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { writeFile, readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
+import { dirname, join } from 'node:path';
 import { chromium } from 'playwright';
 
 const [base, reportPath] = process.argv.slice(2);
@@ -152,12 +153,31 @@ try{
   const href=await link.getAttribute('href');
   assert.match(href,new RegExp('^/observatory\\?project='+a+'&view=history&invocation=[a-f0-9]{32}$'));
   report.observatoryLink=href;
-  assert.equal(await nav('Knowledge').count(),0); // disabled destination has visible Disabled suffix
+  const invocation=new URL(href,base).searchParams.get('invocation');
+  const popupPromise=context.waitForEvent('page');
+  await link.click();
+  const observer=await popupPromise;
+  try{
+    await observer.getByRole('heading',{name:'Agent Observatory',exact:true}).waitFor();
+    const selector=observer.getByRole('combobox',{name:'Project',exact:true});
+    await observer.waitForFunction(id=>document.querySelector('[aria-labelledby="observatory-project-label"]')?.value===id,a);
+    assert.equal(await selector.inputValue(),a);
+    const history=observer.getByRole('region',{name:'Persistent invocation history'});
+    assert.equal(await history.getByLabel('Invocation ID prefix').inputValue(),invocation);
+    await history.getByRole('button',{name:'Read history',exact:true}).click();
+    await history.getByRole('button',{name:new RegExp('^'+invocation)}).click();
+    const detail=history.getByRole('region',{name:'Persisted invocation observations'});
+    await detail.locator('.debug-step').first().click();
+    assert.equal(await observer.getByRole('link',{name:'Return to project studio',exact:true}).getAttribute('href'),'/#project='+a+'&view=activity');
+    report.exactObservatoryReadback=true;
+  }finally{await observer.close();}
+
   assert.equal(await page.getByRole('navigation',{name:'Project workspace'}).getByRole('button',{name:/Knowledge/}).isDisabled(),true);
   assert.equal(await page.getByRole('navigation',{name:'Project workspace'}).getByRole('button',{name:/Capabilities \(MCP\)/}).isDisabled(),true);
   report.disabledFeatureGuards=true;
   await nav('Conversation').click();
   await noOverflow();
+  await page.screenshot({path:join(dirname(reportPath),'v9-desktop.png')});
   await page.setViewportSize({width:390,height:844});
   await noOverflow();
   const control=page.getByRole('button',{name:/Switch to .* theme/});
@@ -165,6 +185,7 @@ try{
   assert.equal(await control.evaluate(el=>el===document.activeElement),true);
   assert.equal(await page.evaluate(()=>matchMedia('(prefers-reduced-motion: reduce)').matches),true);
   await noOverflow();
+  await page.screenshot({path:join(dirname(reportPath),'v9-narrow.png'),fullPage:true});
   report.keyboard=true;report.narrowLayout=true;report.reducedMotion=true;
   await page.setViewportSize({width:1440,height:900});
   await projects.getByRole('button',{name:'V9 Browser Isolation',exact:true}).click();
@@ -176,6 +197,11 @@ try{
   await nav('Source & quality').click();
   await main.locator('.source-code').waitFor();
   assert.equal(await main.locator('.source-code').textContent(),file.content);
+  await page.getByRole('button',{name:'Reconnect',exact:true}).click();
+  await connect();
+  await main.locator('.source-code').waitFor();
+  assert.equal(await main.locator('.source-code').textContent(),file.content);
+  report.reconnected=true;
   const stored=await page.evaluate(()=>JSON.stringify([Object.entries(localStorage),Object.entries(sessionStorage),location.href]));
   assert.equal(stored.includes(fixtureToken),false);
   assert.equal(requests.some(r=>r.queryToken),false);
