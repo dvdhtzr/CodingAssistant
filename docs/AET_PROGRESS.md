@@ -1,5 +1,9 @@
 # AET progress — living tracker
 
+## Guided journey — WP4 source candidate / WP5 gate prepared (2026-12-12)
+
+Recommendation-first interaction, direct explicit approval, current-action emphasis, retained-source and recovery guidance, and progressive disclosure implemented at source level in the feature branch through `76108727d4344d88400786286b124e9ef54bbf06`. See [WP4 checkpoint](../v2/docs/AET11_GUIDED_JOURNEY_WP4_CHECKPOINT.md). The consolidated `v2/Test-AET11GuidedJourney.ps1` gate is prepared, not run: full frontend typecheck/build/unit/browser tests, existing backend regressions, isolated persisted real-Host product and Observatory fixtures, and classified interaction measurements. No intermediate owner-local gate was requested. WP4 remains unaccepted and WP5 evidence is pending. Validate the exact branch head; independently review evidence, then assess the preserved Calculation Journal without recreating it, automatically replaying operations, or unnecessarily restarting the Host. All existing exact authorization, V9 AC01–16, original AET scenario and execution safeguards remain controlling. No actual agent qualification, merge or cutover. AO6 and V10 follow AET-11 only.
+
 ## Guided journey — work package 3 source checkpoint (2026-12-12)
 
 Shared scoped readbacks, persisted exact-approval continuation, persistent journey guidance and one-time saved-project landing are implemented through `d572da659d9c5234711b01b12f481605338bacb5` plus this browser-fixture and documentation checkpoint. See [AET11_GUIDED_JOURNEY_WP3_CHECKPOINT.md](../v2/docs/AET11_GUIDED_JOURNEY_WP3_CHECKPOINT.md). Full compile and acceptance pending. Next WP4: recommendation-first interaction simplification within existing exact approval contracts; then one consolidated WP5 gate including preserved Calculation Journal replay. No owner-local validation requested at this checkpoint; no merge or execution.
