@@ -1,9 +1,9 @@
 import type {WorkspaceTransport} from '../shared/workspaceBoundary';
 import type {ProductClient} from './client';
 import type {ProductOperations as O} from './generated/capabilities.generated';
-import {validId,safeInteger} from './model';
-import {record} from './planningModel';
-import {digest,id,flag,rows,nullable,date} from './engineeringModel';
+import {validId,safeInteger} from './model.ts';
+import {record} from './planningModel.ts';
+import {digest,id,flag,rows,nullable,date} from './engineeringModel.ts';
 
 const writes = {
   'sources/preview':'V9KnowledgeSourcePreview','sources/approve':'V9KnowledgeApproveSource',

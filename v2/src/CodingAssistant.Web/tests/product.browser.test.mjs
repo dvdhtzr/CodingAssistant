@@ -411,3 +411,46 @@ test('source-only engineering and independent review are explicit, saved and nev
     assert.equal(await page.locator('iframe').count(),0);
   });
 });
+
+test('product capability navigation respects disabled flags and selected project', {timeout:60_000}, async()=>{
+  await withBrowser(async(page,url)=>{
+    let enabled=false;const calls=[],writes=[];const saved=project(A,'Capability fixture','Inspect local capabilities');
+    await page.route('**/api/**',async route=>{
+      const req=route.request(),u=new URL(req.url()),path=u.pathname;
+      const json=(value,status=200)=>route.fulfill({json:value,status});
+      if(path==='/api/local-session')return json({sessionToken:'d'.repeat(64),lifetimeSeconds:3600});
+      assert.equal(req.headers().authorization,'Bearer '+'d'.repeat(64));
+      if(path.startsWith('/api/activity-hub'))return route.fulfill({status:503});
+      if(path==='/api/status')return json({product:'CodingAssistant',generation:'v2',localOnly:true,executionEnabled:false});
+      if(path==='/api/features')return json({...featureFlags,knowledgeEnabled:enabled,mcpFixtureEnabled:enabled,observatoryEnabled:enabled});
+      if(path==='/api/projects')return json([saved]);
+      if(path==='/api/agents/roster')return json(fixtureRoster);
+      if(path==='/api/models')return json({models:['fixture:7b']});
+      if(!path.startsWith('/api/projects/'+A))return route.fulfill({status:404});
+      const suffix=path.slice(14+A.length);
+      if(suffix==='')return json(saved);
+      if(suffix==='/activity')return json({events:[],nextAfter:Number(u.searchParams.get('after'))});
+      if(suffix==='/agent-models')return json(fixtureModels);
+      if(suffix==='/inference-leases')return json({leases:[]});
+      if(suffix==='/interview')return json({specification:null});
+      if(suffix==='/architecture-decisions')return json({decisions:[]});
+      if(suffix.startsWith('/knowledge/')||suffix.startsWith('/mcp-fixture/'))calls.push(suffix);
+      if(!enabled)return route.fulfill({status:404});
+      if(suffix==='/knowledge/sources'||suffix==='/mcp-fixture/grants')return json([]);
+      if(req.method()==='POST')writes.push(suffix);
+      return route.fulfill({status:404});
+    });
+    await page.goto(url+'#project='+A+'&view=knowledge');
+    await page.getByText('This capability is disabled on the local Host. No capability request was made.').waitFor();
+    assert.equal(calls.length,0);
+    enabled=true;await page.reload();
+    await page.getByRole('heading',{name:'Agent Knowledge',exact:true}).waitFor();
+    await page.waitForFunction(()=>!!document.querySelector('fieldset:not([disabled])'));
+    assert.ok(calls.includes('/knowledge/sources'));
+    await page.getByRole('button',{name:'Capabilities (MCP)',exact:true}).click();
+    await page.getByText('No MCP fixture grants.').waitFor();
+    assert.ok(calls.includes('/mcp-fixture/grants'));
+    assert.equal(await page.getByRole('link',{name:/Workflow Explorer/}).getAttribute('href'),'/observatory?project='+A+'&view=workflow');
+    assert.deepEqual(writes,[]);
+  });
+});

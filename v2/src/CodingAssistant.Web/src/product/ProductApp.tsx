@@ -11,6 +11,7 @@ import { TeamPanel } from './TeamPanel';
 import { Engineering } from './Engineering';
 import { Quality } from './Quality';
 import { EmbeddedCapability } from './EmbeddedCapability';
+import { ObservationHistory } from './ObservationHistory';
 import type { RoleOperation } from '../knowledge/knowledgeApi';
 import type { ProductSchemas } from './generated/product.generated';
 
@@ -201,7 +202,7 @@ function ProjectWorkroom({ destination, activity, client, onBusy, onDeleted, ref
     <h1>{project.title}</h1>
     {query.error && <p role="alert" className="error">{query.error} Showing last successful readback.</p>}
     {!available(destination,features)&&<p role="status">This capability is disabled on the local Host. No capability request was made.</p>}
-    {destination==='activity'&&<><h2>Activity history</h2><ActivityList activity={activity}/></>}
+    {destination==='activity'&&<><h2>Activity history</h2><ActivityList activity={activity}/>{features.observatoryEnabled&&<ObservationHistory/>}</>}
     {(destination==='home'||!enabledDestinations.has(destination))&&<><h2>Objective</h2><p className="objective">{project.objective}</p>
       <p className="muted">Created {new Date(project.createdUtc).toLocaleString()}</p>
       {!enabledDestinations.has(destination)&&<p>That workspace is not yet integrated.</p>}

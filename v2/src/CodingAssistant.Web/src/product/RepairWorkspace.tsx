@@ -32,7 +32,7 @@ function cycle(raw:unknown,p:string){
   const r=record(raw);if(r.projectId!==p)throw Error('Wrong repair cycle project');noExecution(r,['executionEnabled','verified']);
   return {id:id(r.id),runId:id(r.runId),parentRunId:id(r.parentRunId),proposalId:id(r.proposalId),model:text(r.model,200),paths:rows(r.paths,3,sourcePath),
     parentSourceSha256:digest(r.parentSourceSha256),sourceSha256:digest(r.sourceSha256),bindingSha256:digest(r.bindingSha256),jobState:text(r.jobState,80),
-    runStatus:text(r.runStatus,80),phase:text(r.phase,100),errorCode:nullable(r.errorCode,x=>text(x,120)),current:flag(r.current),createdUtc:date(r.createdUtc)};
+    runStatus:text(r.runStatus,80),phase:text(r.phase,100),errorCode:nullable(r.errorCode,x=>text(x,120)),current:flag(r.current),createdUtc:date(r.createdUtc),stagedProtocol:r.stagedProtocol==null?null:text(r.stagedProtocol,80)};
 }
 type Cycle=ReturnType<typeof cycle>;
 const readProposal=async(c:ProductClient,p:string,s:AbortSignal)=>nullable(record(await c.engineering('V9LatestRepair',p,s)).snapshot,v=>proposal(v,p));
@@ -85,7 +85,7 @@ export function RepairWorkspace({onBusy,run,delivery,lead,qa,onHistorical}:{onBu
   const p=useProjectQuery('repair-proposal',readProposal),cycles=useProjectQuery('repair-cycles',readCycles);
   const action=useOwnerAction(onBusy,()=>{p.reload();cycles.reload();});
   const readback=(s:AbortSignal)=>Promise.all([readProposal(action.client,action.projectId,s),readCycles(action.client,action.projectId,s)]);
-  const [chosen,setChosen]=useState<string[]>([]),[confirm,setConfirm]=useState<{binding:string;paths:string[]}|null>(null),[stop,setStop]=useState(''),[openRecheck,setOpenRecheck]=useState('');
+  const [chosen,setChosen]=useState<string[]>([]),[confirm,setConfirm]=useState<{binding:string;paths:string[];staged?:boolean}|null>(null),[stop,setStop]=useState(''),[openRecheck,setOpenRecheck]=useState('');
   const prop=p.value,disabled=p.loading||cycles.loading||!!p.error||!!cycles.error||action.busy||action.uncertain;
   const eligible=!!prop&&!!run&&!!delivery&&sameSource(run,delivery)&&delivery.currentSource&&prop.current&&prop.runId===run.run.id&&
     prop.sourceSha256===delivery.sourceSha256&&prop.lineageSha256===delivery.lineageSha256&&prop.planSha256===run.run.planSha256;
@@ -95,12 +95,13 @@ export function RepairWorkspace({onBusy,run,delivery,lead,qa,onHistorical}:{onBu
     if(disabled||!currentReview(r,run,delivery)||r.state!=='Reviewed')return;
     setChosen([]);setConfirm(null);void action.run(async s=>proposal(await action.client.engineering('V9ProposeRepair',action.projectId,s,{body:{qaReviewId:kind==='qa'?r.id:null,leadReviewId:kind==='lead'?r.id:null}}),action.projectId),readback);
   }
+  const canStage=!!run&&run.files.some(f=>f.path==='index.html')&&run.files.some(f=>f.path==='app.js')&&run.files.every(f=>/\.(html|js|css|json)$/.test(f.path))&&run.files.reduce((n,f)=>n+f.content.length,0)<=48000;
   function admit(){
     if(disabled||!eligible||!prop||inFlight||!confirm||confirm.binding!==prop.proposalSha256+':'+prop.triageSha256+':'+prop.revision||
-        confirm.paths.length<1||confirm.paths.length>3||confirm.paths.some(p=>!prop.candidatePaths.includes(p)))return;
+        confirm.paths.length<1||confirm.paths.length>3||confirm.paths.some(p=>!prop.candidatePaths.includes(p))||(confirm.staged&&(!canStage||confirm.paths.length<2||!run?.files.every(f=>typeof f.sha256==='string')||confirm.paths.some(p=>!run?.files.some(f=>f.path===p)))))return;
     const exact=confirm;setConfirm(null);setChosen([]);
     void action.run(async s=>cycle(await action.client.engineering('V9StartRepairCycle',action.projectId,s,{body:{proposalId:prop.id,proposalSha256:prop.proposalSha256,
-      triageSha256:prop.triageSha256,triageRevision:prop.revision,paths:exact.paths,ownerAuthorized:true,strategy:'Primary'}}),action.projectId),readback);
+      triageSha256:prop.triageSha256,triageRevision:prop.revision,paths:exact.paths,ownerAuthorized:true,strategy:'Primary',...(exact.staged?{stagedProtocol:'static-web-staged-repair-v1'}:{})}}),action.projectId),readback);
   }
   return <section className="next-step"><div className="section-heading"><h3>Repair and independent recheck</h3><button disabled={action.busy} onClick={()=>void action.reconcile(readback)}>Refresh repair evidence</button></div>
     {(p.error||cycles.error)&&<p role="alert">{p.error||cycles.error}</p>}{action.error&&<p role="alert" className="error">{action.error}</p>}
@@ -113,11 +114,11 @@ export function RepairWorkspace({onBusy,run,delivery,lead,qa,onHistorical}:{onBu
         {d?<p>{d.classification}: {d.rationale}</p>:<FindingTriage disabled={disabled||!eligible||inFlight} finding={f} submit={(classification,rationale)=>void action.run(async s=>proposal(await action.client.engineering('V9ClassifyRepair',action.projectId,s,{path:{proposalId:prop.id},body:{proposalSha256:prop.proposalSha256,expectedRevision:prop.revision,path:f.path,index:f.index,classification,rationale}}),action.projectId),readback)}/>}</details>;})}
       <fieldset disabled={disabled||!eligible||inFlight||prop.state!=='Classified'||!!confirm}><legend>Choose exact defect paths (one to three)</legend>
         {prop.candidatePaths.map(path=><label className="choice-row" key={path}><input type="checkbox" checked={paths.includes(path)} disabled={!paths.includes(path)&&paths.length>=3} onChange={e=>setChosen(old=>e.target.checked?[...old.filter(x=>prop.candidatePaths.includes(x)),path]:old.filter(x=>x!==path))}/>{path}</label>)}
-        <button className="primary" disabled={!paths.length} onClick={()=>setConfirm({binding:prop.proposalSha256+':'+prop.triageSha256+':'+prop.revision,paths:[...paths]})}>Review bounded repair</button></fieldset>
-      {confirm&&<div className="confirmation"><p>Authorize one primary source-only repair of exactly these paths? Findings remain open. No execution consent.</p><p>{confirm.paths.join(', ')}</p><p className="digest">{confirm.binding}</p>
+        <button className="primary" disabled={!paths.length} onClick={()=>setConfirm({binding:prop.proposalSha256+':'+prop.triageSha256+':'+prop.revision,paths:[...paths]})}>Review bounded repair</button>{canStage&&<button disabled={paths.length<2} onClick={()=>setConfirm({binding:prop.proposalSha256+':'+prop.triageSha256+':'+prop.revision,paths:[...paths],staged:true})}>Review staged static-web repair</button>}</fieldset>
+      {confirm&&<div className="confirmation"><p>{confirm.staged?'Request staged static-web repair of exactly these paths? Host validates static-web eligibility and stages replacements before a complete commit.':'Authorize one primary source-only repair of exactly these paths?'} Findings remain open. No execution consent.</p><p>{confirm.paths.join(', ')}</p><p className="digest">{confirm.binding}</p>
         <button className="primary" disabled={disabled||!eligible||inFlight||confirm.binding!==prop.proposalSha256+':'+prop.triageSha256+':'+prop.revision} onClick={admit}>Authorize exact repair</button><button onClick={()=>setConfirm(null)}>Cancel</button></div>}
       <Recovery key={prop.id} proposalId={prop.id}/></article>}
-    {cycles.value?.map(c=><article className="planning-card" key={c.id}><h4>Repair cycle · {c.jobState} · {c.runStatus}</h4><p>{c.paths.join(', ')} · {c.model}</p><p className="digest">{c.bindingSha256}</p>{c.errorCode&&<p className="error">{c.errorCode}</p>}
+    {cycles.value?.map(c=><article className="planning-card" key={c.id}><h4>Repair cycle · {c.jobState} · {c.runStatus}</h4><p>{c.paths.join(', ')} · {c.model}{c.stagedProtocol?' · '+c.stagedProtocol:''}</p><p className="digest">{c.bindingSha256}</p>{c.errorCode&&<p className="error">{c.errorCode}</p>}
       <button onClick={()=>onHistorical(c.parentRunId)}>Read parent source</button><button onClick={()=>onHistorical(c.runId)}>Read child source</button>
       {['Queued','Running'].includes(c.jobState)&&<button disabled={disabled} onClick={()=>setStop(c.id)}>Review stop repair</button>}
       {stop===c.id&&<div className="confirmation"><p>Stop this exact repair cycle?</p><button disabled={disabled} onClick={()=>{setStop('');void action.run(async s=>cycle(await action.client.engineering('V9CancelRepairCycle',action.projectId,s,{path:{cycleId:c.id}}),action.projectId),readback);}}>Confirm stop</button><button onClick={()=>setStop('')}>Cancel</button></div>}
