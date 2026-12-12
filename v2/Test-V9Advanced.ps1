@@ -3,7 +3,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][ValidatePattern('^[a-f0-9]{40}$')][string]$ExpectedCommit,
-    [Parameter(Mandatory=$true)][string]$EngineeringEvidence
+    [Parameter(Mandatory=$true)][string]$EngineeringEvidence,
+    [string]$ResumeEvidence
 )
 $ErrorActionPreference = 'Stop'
 $v2 = $PSScriptRoot
@@ -99,11 +100,74 @@ try {
     SaveState
 
     # Actual authenticated TestHost schemas; optional routes remain default-off.
-    $env:CA_V9_SCHEMA_OUTPUT=$out
-    try {
-        RunStage 'host-schema' 'dotnet.exe' @('test','--project','tests/CodingAssistant.Host.Tests','--filter-class','CodingAssistant.Host.Tests.V9ProductContractTests','--output','Detailed','--no-progress','--no-ansi')
-    } finally {
-        Remove-Item Env:CA_V9_SCHEMA_OUTPUT -ErrorAction SilentlyContinue
+    $retainedResume=@()
+    if ($ResumeEvidence) {
+        $failedCommit='25555ca9c4b48b78b96f333fd5a23b5a371f0e3d'
+        $delta=@(Git @('diff','--name-only',$failedCommit,$ExpectedCommit))
+        $allowed=@('v2/Test-V9Advanced.ps1','v2/src/CodingAssistant.Web/scripts/generate-advanced-contract.mjs')
+        if ($delta.Count -ne 2 -or @($delta | Where-Object { $_ -cnotin $allowed }).Count -ne 0) { throw 'Resume requires exact runner and selector-only correction' }
+        & git.exe -C $root merge-base --is-ancestor $failedCommit $ExpectedCommit
+        if ($LASTEXITCODE -ne 0) { throw 'Wrong correction ancestry' }
+        $resume=[IO.Path]::GetFullPath($ResumeEvidence)
+        if ((Split-Path -Parent $resume) -ine (Join-Path $env:LOCALAPPDATA 'CodingAssistant-V9Advanced') -or
+            (Split-Path -Leaf $resume) -cnotmatch '^25555ca9c4b4-[a-f0-9]{32}$') { throw 'Wrong resume evidence location' }
+        $manifest=Join-Path $resume 'v9-advanced-evidence.json'
+        $failed=Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
+        if ($failed.commit -cne $failedCommit -or $failed.branch -cne $branch -or $failed.status -cne 'Failed' -or
+            $failed.marker -cne 'V9_ADVANCED_FAIL' -or $failed.actualInferenceRequested -ne $false -or
+            $failed.generatedSourceExecuted -ne $false -or $failed.executionEnabled -ne $false -or
+            $failed.protectedCaptureEnabled -ne $false) { throw 'Wrong failed checkpoint identity' }
+        $stages=@($failed.stages)
+        if (($stages.name -join '|') -cne 'host-schema|generate-core|generate-next|generate-engineering|generate-advanced') { throw 'Unexpected failed checkpoint stages' }
+        for ($i=0;$i -lt $stages.Count;$i++) {
+            $row=$stages[$i]
+            $expectedExit=if ($i -eq 4) { 1 } else { 0 }
+            if ($null -eq $row.exitCode -or $row.exitCode -ne $expectedExit) { throw 'Unexpected failed checkpoint exit code' }
+            foreach ($stream in @('stdout','stderr')) {
+                $name=$row.name+'.'+$stream+'.txt'
+                $file=Join-Path $resume $name
+                $key=$stream+'Sha256'
+                if ($row.$key -cnotmatch '^[a-f0-9]{64}$' -or (Hash $file) -cne $row.$key) { throw "Prior log digest mismatch: $name" }
+                $copy=Join-Path $out ('resume-'+$name)
+                Copy-Item -LiteralPath $file -Destination $copy
+                $retainedResume+=@($copy)
+            }
+        }
+        $savedError=Get-Content -LiteralPath (Join-Path $resume 'generate-advanced.stderr.txt') -Raw
+        if (!$savedError.Contains('GET /api/projects/{projectId}/atlas-imports response: missing field fileCount')) { throw 'Wrong original generator failure' }
+        $schemaLog=Get-Content -LiteralPath (Join-Path $resume 'host-schema.stdout.txt') -Raw
+        if ($schemaLog -notmatch '(?m)^\s*succeeded:\s*1\s*$' -or $schemaLog -notmatch '(?m)^\s*failed:\s*0\s*$' -or $schemaLog -notmatch '(?m)^\s*skipped:\s*0\s*$') { throw 'Prior schema test count mismatch' }
+        $schemaArgs=@('test','--project','tests/CodingAssistant.Host.Tests','--filter-class','CodingAssistant.Host.Tests.V9ProductContractTests','--output','Detailed','--no-progress','--no-ansi')
+        if ($stages[0].executable -cne 'dotnet.exe' -or ($stages[0].arguments -join '|') -cne ($schemaArgs -join '|')) { throw 'Prior schema test selector mismatch' }
+        $schemaHashes=[ordered]@{}
+        foreach ($name in @('core.openapi.json','optional.openapi.json')) {
+            $source=Join-Path $resume $name
+            $target=Join-Path $out $name
+            $sha=Hash $source
+            Copy-Item -LiteralPath $source -Destination $target
+            if ((Hash $target) -cne $sha) { throw 'Copied schema digest mismatch' }
+            $schemaHashes[$name]=$sha
+        }
+        $savedManifest=Join-Path $out 'resume-v9-advanced-evidence.json'
+        Copy-Item -LiteralPath $manifest -Destination $savedManifest
+        $retainedResume+=@($savedManifest)
+        foreach ($stream in @('stdout','stderr')) {
+            $name='host-schema.'+$stream+'.txt'
+            Copy-Item -LiteralPath (Join-Path $resume $name) -Destination (Join-Path $out $name)
+        }
+        $state.stages+=@($stages[0])
+        $state['resumedSchemaEvidence']=[ordered]@{commit=$failedCommit;manifestSha256=(Hash $savedManifest);
+            hostSourceUnchanged=$true;schemaSha256MeasuredAtResume=$schemaHashes;originalSchemaArtifactHashesAvailable=$false;
+            finalFreshCaptureRequired=$true}
+        SaveState
+        Write-Host 'Retained exact-source Host schema test and captured schemas; fresh capture required at final acceptance.'
+    } else {
+        $env:CA_V9_SCHEMA_OUTPUT=$out
+        try {
+            RunStage 'host-schema' 'dotnet.exe' @('test','--project','tests/CodingAssistant.Host.Tests','--filter-class','CodingAssistant.Host.Tests.V9ProductContractTests','--output','Detailed','--no-progress','--no-ansi')
+        } finally {
+            Remove-Item Env:CA_V9_SCHEMA_OUTPUT -ErrorAction SilentlyContinue
+        }
     }
     $core=Join-Path $out 'core.openapi.json'
     $optional=Join-Path $out 'optional.openapi.json'
@@ -179,6 +243,7 @@ try {
 
     Guard
     $artifacts=@($retainedManifest,$core,$optional,$types,$report,$next,$engineering,$advanced,$capabilities,$advancedRepeat,$capabilitiesRepeat)
+    $artifacts+=@($retainedResume | Where-Object { $_ -notlike '*.stdout.txt' -and $_ -notlike '*.stderr.txt' })
     $artifacts+=@(Get-ChildItem -LiteralPath $out -File | Where-Object { $_.Name -like '*.stdout.txt' -or $_.Name -like '*.stderr.txt' } | ForEach-Object FullName)
     foreach ($path in $artifacts) {
         $state.files += [ordered]@{name=(Split-Path -Leaf $path); sha256=(Hash $path); bytes=(Get-Item -LiteralPath $path).Length}

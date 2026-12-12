@@ -433,7 +433,7 @@ export const advancedOperations=[
       "commitSha",
       "sourceRevision",
       "coverage",
-      "fileCount",
+      "indexedFiles",
       "excludedFiles",
       "createdUtc"
     ],
@@ -455,7 +455,7 @@ export const advancedOperations=[
       "commitSha",
       "sourceRevision",
       "coverage",
-      "fileCount",
+      "indexedFiles",
       "excludedFiles",
       "createdUtc"
     ],
