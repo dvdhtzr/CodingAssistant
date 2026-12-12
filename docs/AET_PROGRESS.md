@@ -1,5 +1,10 @@
 # AET progress — living tracker
 
+## V9.6 readback accepted; V9.7 entry — 2026-12-12
+
+- Independent uploaded integration ZIP readback PASS at `08ccd0953792dffc92d810258084b1aaeb16078c`, SHA-256 `0b96850e1220cb6843909fe9107eef7084fb62dd08a028adcb49471f76dfa229`: seven artifact hashes and byte counts, six log hashes, three zero exits, 49 unit and nine browser fixture cases, both builds. See `v2/docs/V9_INTEGRATION_READBACK.md` (recorded at `8ae29d8baa3f184f7724823533d1cb4a43d1a775`). Accepted for development sequencing only; no fresh Host schema or real Host/browser acceptance inferred.
+- Owner directs V9.7: reconcile remaining parity gaps and AC01–16, fresh authenticated isolated Host schemas/all five generated contracts, consolidated real Host/browser and regression acceptance. Existing V9.7 runner still to be authored; do not claim completion or request final validation until ready. All prior criteria, separate owner acceptance/merge and execution safeguards remain. No live inference, production/generated-source execution, protected capture activation or AET-11/AO6/V10 advancement.
+
 ## V9.6 integration checkpoint — 2026-12-12
 
 - V9 advanced owner evidence accepted for development sequencing at `4664f9c020db43669cc64b8976a53d146fefd251`: exact ZIP SHA-256 `08a582302f1ad8c1582937db1bd8b05c5d1b254679c3d1b547e1c1de124e4371`, 44 artifacts, 11 stages, 27 Host fixture cases, 46 unit cases and four product browser cases. See `v2/docs/V9_ADVANCED_READBACK.md`. Fresh schema capture is still required at V9.7.
