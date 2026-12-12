@@ -1,5 +1,9 @@
 # Coordinated V2 / Agent Observatory roadmap
 
+## V9 accepted and merged; AET-11 authorized — 2026-12-12
+
+Owner expressly accepted V9 (including AC14 qualitative owner disposition and AC16), approved merging [PR #335](https://github.com/dvdhtzr/CodingAssistant/pull/335), and directed AET-11 next. Exact validated candidate `14d6d0e2aa4f92631c237a4000f842caad8fa2ae`; `V9_VALIDATION_PASS_PENDING_ACCEPTANCE` and `V9_VALIDATION_READBACK_PASS`. Implementation merge `2e49028a7355a01afddc698f68da740dc8876427`, compare reports no differing files. Automatic main checks [49020039016](https://github.com/dvdhtzr/CodingAssistant/actions/runs/49020039016) were in progress at documentation preparation; do not infer a green conclusion. V9 product acceptance is distinct from generated-product verification and V1 cutover. Closeout evidence: `v2/docs/V9_ACCEPTANCE_READBACK.md`. Prior V9 active-work checkpoints below are historical. AET-11 source-only owner-host qualification is authorized, with exact per-operation approvals, local installed Ollama only, no cloud, no automatic substitution or pulls, production and generated-source execution disabled, no protected capture activation. All 20 original scenarios and G1/G2, #76/#92/#111 and D12.4 E3/F obligations remain. AO6 then V10 only in approved sequence, with separate acceptance/merge/cutover decisions. See `docs/milestones/aet/AET_11_OWNER_HOST_QUALIFICATION.md` and `v2/docs/AET11_ENTRY_PLAN.md` for current entry and open gates.
+
 ## V9.7 consolidated automated validation candidate — 2026-12-12
 
 Owner authorized continuation after `V9_FINAL_CONTRACTS_READBACK_PASS` (see `v2/docs/V9_FINAL_CONTRACTS_READBACK.md`). Implementation/acceptance harness through `684da6f775b7ecca0f29d3c55335ed5e5bdb39f2`: exact recovery operation transport registration, retained manual owner runtime-profile selector, compact responsive and keyboard focus refinements, project-scoped Observatory return link, staged successor negative/confirmation and exact historical recheck browser fixture assertions, real loopback Kestrel/SQLite product-browser journey with scripted local-role stand-ins, exact spec/architecture/plan inspection and owner approval, saved source and independently checked browser ZIP content, independent Lead/QA, project switch/reload/delete, reconnect, exact invocation readback, feature-disabled guards and desktop/narrow screenshots. No generated application execution or actual inference.
@@ -65,7 +69,7 @@ Evidence scope: the new real product journey exercises ordinary source-only work
 **Current checkpoint — 2026-12-10:** AK1 closed at PR #330 merge `ba085e1b3bf146232ea987069bbdd0aa86247965`. Owner reported `AK2_ACCEPTANCE_PASS` at exact qualified head `e6565aff2b7ea7a00ba7bb3d05660755e70efdfd` (nominated local model qwen3.5:9b), then explicitly authorized merge and formal closure; PR #331 merged at `a5d20655843c4255ddc4d55d3afde1662986b301`. Raw final report/digests/counts not supplied; owner-reported evidence, no invented independent verification. AK2 development acceptance closed for the bounded trusted local fixture and structured selection/continuation only, not arbitrary MCP or G2 expansion. AK3 active on `feature/ak3-integrated-agent-intelligence`; AO4 awaits AK3. Preserve original AET 20 scenarios, G1/G2, #76/#111, D12.4 E3/F and promotion/cutover obligations. Local Ollama exclusively; production execution disabled.
 
 
-**Active delivery tracker:** [AK1–AK3 implementation and continuation plan](AK_IMPLEMENTATION_PLAN.md). Continue the first unfinished work package on feature/ak3-integrated-agent-intelligence; one consolidated acceptance gate per feature. This supersedes stale active-work notes, not original criteria.
+**Active delivery tracker:** [AET-11 entry plan](AET11_ENTRY_PLAN.md). AK1–AK3 are closed; retain their accepted evidence. AET-11 is the next authorized milestone; no live qualification claimed.
 
 **Historical preceding checkpoint — 2026-12-10:** Owner reports `V8_FINAL_INTEGRATION_PASS` for the V8 development foundation; main inspected at `00fa0c5b004203499e905aaaf3fb8758ab514d45` (PR #329). Raw local final report, tested SHA and counts were not supplied with this amendment; do not infer them. V8 development integration is accepted for sequencing, not generated-source runtime qualification, product acceptance, execution promotion or cutover. D12.4 E3/F and original outstanding qualification obligations remain open, not waived. Owner approved AK1 → AK2 → AK3 before AO4. See [coordinated roadmap](COORDINATED_ROADMAP.md) and [knowledge/tool plan](V8_AGENT_KNOWLEDGE_TOOL_INTEGRATION_PLAN.md). Original order identifiers retained; 3a–3c are insertion positions, not renumbered milestones.
 
@@ -82,14 +86,14 @@ Owner-approved sequence, 2026-12-06. Verified integration baseline: `549c5178451
 | 4 | AO4 | Accepted and merged #333; performance disposition documented |
 | 5 | AET scenario acceptance | Reconciliation complete for sequence; 20/20 accounted for, outstanding full acceptance gates retained |
 | 6 | AO5 | Accepted and closed — PR #334 |
-| 7 | V9 | Next — owner-defined product frontend scope and acceptance |
-| 8 | AET-11 | Owner-local live-model qualification |
+| 7 | V9 | Owner accepted; PR #335 merged; closeout evidence retained |
+| 8 | AET-11 | Authorized next; live qualification not passed; exact main checks and owner-host preflight first |
 | 9 | AO6 | Investigation, comparison, export and release acceptance |
 | 10 | V10 | Explicit owner-authorized cutover and single root application/solution consolidation after all dependencies |
 
 ## Baseline disposition
 
-V0–V6 complete per slice ledger. V7 formally disposed through #304; actual execution start and runtime source smoke remain blocked by execution promotion; verified delivery evidence remains blocked by V8 acceptance. V1 remains the product. V8 review/repair/recheck/work-plan/recovery changes integrated in #290–#300, #306, #307, #311, #312, #313, #314, #315, #316 and #317, not full V8 acceptance. V9 product frontend remains pending; G0 Observatory foundations are separate.
+V0–V6 complete per slice ledger. V7 formally disposed through #304; actual execution start and runtime source smoke remain blocked by execution promotion; verified delivery evidence remains blocked by V8 acceptance. V1 remains the product. V8 review/repair/recheck/work-plan/recovery changes integrated in #290–#300, #306, #307, #311, #312, #313, #314, #315, #316 and #317, not full V8 acceptance. V9 product frontend accepted; G0 Observatory foundations are separate.
 
 AO1 (#305) and AO2 (#308) integrated. AO3 qualification closeout has recorded native confirmation and historical Combined evidence in the Observatory ledger. Owner reports AO3_OPERATIONAL_ACCEPTANCE_PASS; original operational report is not available for this reconciliation, so no timings or exact local commit are inferred. PR #309 integration was verified before #310 and #311. AO3 final acceptance is accepted by review with the explicit G2 performance evidence disposition (see #310 and G2 ADR). Do not repeat the qualification sweep or operational gate solely because of this handoff.
 
