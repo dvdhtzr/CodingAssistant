@@ -2,7 +2,8 @@
 # No generated-source execution, production activation, Ollama calls, or cloud inference.
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory=$true)][ValidatePattern('^[a-f0-9]{40}$')][string]$ExpectedCommit
+    [Parameter(Mandatory=$true)][ValidatePattern('^[a-f0-9]{40}$')][string]$ExpectedCommit,
+    [string]$ResumeEvidenceDirectory
 )
 $ErrorActionPreference = 'Stop'
 $v2 = $PSScriptRoot
@@ -77,16 +78,6 @@ New-Item -ItemType Directory -Path $first,$repeat | Out-Null
 Write-Host "Evidence directory: $out"
 SaveState
 try {
-    RunStage 'format' 'dotnet.exe' @('format','CodingAssistant.slnx','--verify-no-changes')
-    $env:CA_V9_SCHEMA_OUTPUT=$out
-    try {
-        RunStage 'host-schema' 'dotnet.exe' @('test','--project','tests/CodingAssistant.Host.Tests','--filter-class','CodingAssistant.Host.Tests.V9ProductContractTests','--output','Detailed','--no-progress','--no-ansi')
-    } finally {
-        Remove-Item Env:CA_V9_SCHEMA_OUTPUT -ErrorAction SilentlyContinue
-    }
-    foreach ($path in @($core,$optional)) {
-        if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Host did not generate $path" }
-    }
     $methods=@(
         'CodingAssistant.Host.Tests.VerificationScopeTests.Durable_recheck_persists_gated_verdicts_and_reads_back_by_id_and_latest',
         'CodingAssistant.Host.Tests.VerificationScopeTests.Staged_repair_keeps_first_stage_private_and_commits_all_or_none',
@@ -94,14 +85,73 @@ try {
         'CodingAssistant.Host.Tests.VerificationScopeTests.Recovery_after_a_cycle_whose_finding_stays_open_is_no_progress_and_changes_strategy',
         'CodingAssistant.Host.Tests.VerificationScopeTests.Alternate_cycle_is_admitted_from_the_child_proposal_and_marked_on_the_lineage'
     )
-    $args=@('test','--project','tests/CodingAssistant.Host.Tests','--no-build','--filter-method') + $methods + @('--output','Detailed','--no-progress','--no-ansi')
-    RunStage 'host-recovery-regressions' 'dotnet.exe' $args
+    if ($ResumeEvidenceDirectory) {
+        $priorCommit='c7c8af276ed20c2937f31046c6cd4a3ed67a62c8'
+        $priorRoot=Join-Path $env:LOCALAPPDATA 'CodingAssistant-V9FinalContracts'
+        $expectedPrior=Join-Path $priorRoot 'c7c8af276ed2-a72e13ca0f7f40f8a3490cb85f159263'
+        $prior=(Resolve-Path -LiteralPath $ResumeEvidenceDirectory).Path
+        if ($prior -ine $expectedPrior) { throw 'Unexpected retained evidence directory' }
+        & git.exe -C $root merge-base --is-ancestor $priorCommit $ExpectedCommit
+        if ($LASTEXITCODE -ne 0) { throw 'Retained commit is not an ancestor' }
+        $delta=@(Git @('diff','--name-only',$priorCommit,$ExpectedCommit))
+        if ($delta.Count -ne 1 -or $delta[0] -cne 'v2/Test-V9FinalContracts.ps1') { throw 'Source changed since retained Host tests' }
+        $priorManifest=Join-Path $prior 'v9-final-contract-evidence.json'
+        $saved=Get-Content -LiteralPath $priorManifest -Raw | ConvertFrom-Json
+        if ($saved.commit -cne $priorCommit -or $saved.branch -cne $branch -or
+            $saved.status -cne 'Failed' -or $saved.marker -cne 'V9_FINAL_CONTRACTS_FAIL' -or
+            $saved.error -cne 'Expected exactly 11 targeted Host cases with zero failed or skipped' -or
+            $saved.actualInferenceRequested -ne $false -or $saved.generatedSourceExecuted -ne $false -or
+            $saved.executionEnabled -ne $false -or $saved.protectedCaptureEnabled -ne $false) { throw 'Unexpected retained state' }
+        $stageNames=@('format','host-schema','host-recovery-regressions')
+        if (@($saved.stages).Count -ne 3 -or ($saved.stages.name -join ',') -cne ($stageNames -join ',')) { throw 'Unexpected retained stage sequence' }
+        foreach ($row in $saved.stages) {
+            if ($null -eq $row.exitCode -or $row.exitCode -ne 0 -or $row.executable -cne 'dotnet.exe') { throw "Retained stage did not pass: $($row.name)" }
+            foreach ($stream in @('stdout','stderr')) {
+                $name=$row.name+'.'+$stream+'.txt'
+                $source=Join-Path $prior $name
+                $property=$stream+'Sha256'
+                if ($row.$property -cnotmatch '^[a-f0-9]{64}$' -or (Hash $source) -cne $row.$property) { throw "Retained log mismatch: $name" }
+                Copy-Item -LiteralPath $source -Destination (Join-Path $out $name)
+                if ((Hash (Join-Path $out $name)) -cne $row.$property) { throw "Copied log mismatch: $name" }
+            }
+        }
+        $schemaHashes=[ordered]@{}
+        foreach ($name in @('core.openapi.json','optional.openapi.json')) {
+            $source=Join-Path $prior $name
+            $sha=Hash $source
+            Copy-Item -LiteralPath $source -Destination (Join-Path $out $name)
+            if ((Hash (Join-Path $out $name)) -cne $sha) { throw "Copied schema mismatch: $name" }
+            $schemaHashes[$name]=$sha
+        }
+        Copy-Item -LiteralPath $priorManifest -Destination (Join-Path $out 'retained-failed-manifest.json')
+        $state.stages=@($saved.stages)
+        $state['resumedEvidence']=[ordered]@{commit=$priorCommit;manifestSha256=(Hash $priorManifest);sourceUnchanged=$true;
+            originalSchemaArtifactHashesAvailable=$false;schemaSha256MeasuredAtResume=$schemaHashes;originalFailure=$saved.error}
+        SaveState
+        Write-Host 'Retained three zero-exit stages and verified their original log hashes. Schema hashes measured at resume, not historically bound.'
+    } else {
+        RunStage 'format' 'dotnet.exe' @('format','CodingAssistant.slnx','--verify-no-changes')
+        $env:CA_V9_SCHEMA_OUTPUT=$out
+        try {
+            RunStage 'host-schema' 'dotnet.exe' @('test','--project','tests/CodingAssistant.Host.Tests','--filter-class','CodingAssistant.Host.Tests.V9ProductContractTests','--output','Detailed','--no-progress','--no-ansi')
+        } finally {
+            Remove-Item Env:CA_V9_SCHEMA_OUTPUT -ErrorAction SilentlyContinue
+        }
+        foreach ($path in @($core,$optional)) {
+            if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Host did not generate $path" }
+        }
+        $args=@('test','--project','tests/CodingAssistant.Host.Tests','--no-build','--filter-method') + $methods + @('--output','Detailed','--no-progress','--no-ansi')
+        RunStage 'host-recovery-regressions' 'dotnet.exe' $args
+    }
     $log=Get-Content -LiteralPath (Join-Path $out 'host-recovery-regressions.stdout.txt') -Raw
     foreach ($method in $methods) {
         if ($log -notmatch [regex]::Escape(($method.Split('.')[-1]))) { throw "Selected method absent: $method" }
     }
-    if ($log -notmatch '(?m)^\s*failed:\s*0\s*$' -or $log -notmatch '(?m)^\s*skipped:\s*0\s*$' -or
-        $log -notmatch '(?m)^\s*passed:\s*11\s*$') { throw 'Expected exactly 11 targeted Host cases with zero failed or skipped' }
+    if ($log -notmatch '(?m)^\s*Test run summary: Passed!\s*$' -or
+        $log -notmatch '(?m)^\s*total:\s*11\s*$' -or
+        $log -notmatch '(?m)^\s*failed:\s*0\s*$' -or
+        $log -notmatch '(?m)^\s*skipped:\s*0\s*$' -or
+        $log -notmatch '(?m)^\s*succeeded:\s*11\s*$') { throw 'Expected exactly 11 targeted Host cases with zero failed or skipped' }
 
     RunStage 'generator-tests' 'node.exe' @('--test','tests/product-contract.test.mjs') $web
     foreach ($pass in @('first','repeat')) {
