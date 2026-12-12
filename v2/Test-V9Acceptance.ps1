@@ -55,8 +55,9 @@ function RunStage([string]$Name,[string]$Executable,[string[]]$Arguments,[string
             Copy-Item -LiteralPath (Join-Path $out ('retained-'+$filename)) -Destination $destination
             if ((Hash $destination) -cne $old.$property) { throw "Retained log copy mismatch: $filename" }
         }
+        $retainedCommit=if ($Name -ceq 'frontend-browser') { $state.resume.secondRun.sourceCommit } else { $state.resume.sourceCommit }
         $state.stages += [ordered]@{name=$Name;executable=$old.executable;arguments=$old.arguments;exitCode=0;
-            stdoutSha256=$old.stdoutSha256;stderrSha256=$old.stderrSha256;retainedFromCommit=$state.resume.sourceCommit;retained=$true}
+            stdoutSha256=$old.stdoutSha256;stderrSha256=$old.stderrSha256;retainedFromCommit=$retainedCommit;retained=$true}
         SaveState
         Write-Host "Retained $Name | historical exit 0"
         return
@@ -123,8 +124,9 @@ try {
         if ($sourceDirectory -ine $expectedSource) { throw 'Unexpected retained evidence directory' }
         Git @('merge-base','--is-ancestor',$sourceCommit,$ExpectedCommit) | Out-Null
         $changes=@(Git @('diff','--name-only',$sourceCommit,$ExpectedCommit))
-        $allowed=@('v2/Test-V9Acceptance.ps1','v2/src/CodingAssistant.Web/tests/product.browser.test.mjs')
-        if ($changes.Count -ne 2 -or @($changes | Where-Object { $_ -cnotin $allowed }).Count -ne 0) { throw 'Retained evidence source scope mismatch' }
+        $allowed=@('v2/Test-V9Acceptance.ps1','v2/src/CodingAssistant.Web/tests/product.browser.test.mjs',
+            'v2/src/CodingAssistant.Web/tests/owner-product-acceptance.mjs')
+        if ($changes.Count -ne 3 -or @($changes | Where-Object { $_ -cnotin $allowed }).Count -ne 0) { throw 'Retained evidence source scope mismatch' }
         $sourceManifest=Join-Path $sourceDirectory 'v9-acceptance-evidence.json'
         $saved=Get-Content -LiteralPath $sourceManifest -Raw | ConvertFrom-Json
         $expectedNames=@('format','build','backend','ef','first-core','first-next','first-engineering','first-advanced',
@@ -202,8 +204,75 @@ try {
             failedStage='frontend-browser';historicalExitCode=1;freshBuilds=$true;freshLockedInstall=$true;
             originalRawSchemaHashesAvailable=$false;schemaSha256MeasuredAtResume=$schemaHashes;
             inventorySha256MeasuredAtResume=$inventoryHash}
+        # Retain the now-successful frontend browser suite from the exact second run.
+        # Its application, frontend fixture tests, Host and Host-test code are unchanged.
+        $browserSourceCommit='3e62055ef55b6df9a3ff1e53e4534bc17b54af3f'
+        $browserSourceDirectory=Join-Path $env:LOCALAPPDATA 'CodingAssistant-V9Acceptance\3e62055ef55b-a03dbb1f38cf4108bfbda470bc1e4b64'
+        Git @('merge-base','--is-ancestor',$browserSourceCommit,$ExpectedCommit) | Out-Null
+        $browserChanges=@(Git @('diff','--name-only',$browserSourceCommit,$ExpectedCommit))
+        $browserAllowed=@('v2/Test-V9Acceptance.ps1','v2/src/CodingAssistant.Web/tests/owner-product-acceptance.mjs')
+        if ($browserChanges.Count -ne 2 -or @($browserChanges | Where-Object { $_ -cnotin $browserAllowed }).Count -ne 0) {
+            throw 'Second-run evidence source scope mismatch'
+        }
+        $browserManifest=Join-Path $browserSourceDirectory 'v9-acceptance-evidence.json'
+        $browserSaved=Get-Content -LiteralPath $browserManifest -Raw | ConvertFrom-Json
+        $browserExpectedNames=@($expectedNames)+@('real-host-product')
+        if ($browserSaved.commit -cne $browserSourceCommit -or $browserSaved.branch -cne $branch -or
+            $browserSaved.status -cne 'Failed' -or $browserSaved.marker -cne 'V9_VALIDATION_FAIL' -or
+            $browserSaved.error -cne 'Stage real-host-product failed: 2' -or
+            $browserSaved.resume.sourceCommit -cne $sourceCommit -or
+            $browserSaved.resume.sourceManifestSha256 -cne $manifestHash -or
+            $browserSaved.actualInferenceRequested -ne $false -or $browserSaved.generatedSourceExecuted -ne $false -or
+            $browserSaved.executionEnabled -ne $false -or $browserSaved.protectedCaptureEnabled -ne $false -or
+            $browserSaved.ownerAcceptance -ne $false -or ($browserSaved.stages.name -join ',') -cne ($browserExpectedNames -join ',')) {
+            throw 'Unexpected second-run evidence state'
+        }
+        $browserManifestHash=Hash $browserManifest
+        $browserManifestCopy=Join-Path $out 'retained-second-run-manifest.json'
+        Copy-Item -LiteralPath $browserManifest -Destination $browserManifestCopy
+        if ((Hash $browserManifestCopy) -cne $browserManifestHash) { throw 'Second-run manifest copy mismatch' }
+        foreach ($browserStage in $browserSaved.stages) {
+            $expectedExit=if ($browserStage.name -ceq 'real-host-product') { 2 } else { 0 }
+            if ($null -eq $browserStage.exitCode -or $browserStage.exitCode -ne $expectedExit) {
+                throw "Unexpected second-run exit: $($browserStage.name)"
+            }
+            foreach ($stream in @('stdout','stderr')) {
+                $filename=$browserStage.name+'.'+$stream+'.txt'
+                $property=$stream+'Sha256'
+                $source=Join-Path $browserSourceDirectory $filename
+                if ($browserStage.$property -cnotmatch '^[a-f0-9]{64}$' -or (Hash $source) -cne $browserStage.$property) {
+                    throw "Second-run log mismatch: $filename"
+                }
+                if ($browserStage.name -cin @('frontend-browser','real-host-product','build','frontend-install','frontend-build')) {
+                    $destination=Join-Path $out ('second-run-'+$filename)
+                    Copy-Item -LiteralPath $source -Destination $destination
+                    if ((Hash $destination) -cne $browserStage.$property) { throw "Second-run log copy mismatch: $filename" }
+                } elseif ($retainedStageMap.ContainsKey($browserStage.name)) {
+                    $originalStage=$retainedStageMap[$browserStage.name]
+                    if ($browserStage.$property -cne $originalStage.$property) { throw "Second-run retained log binding mismatch: $filename" }
+                }
+            }
+        }
+        $failedProductLog=Join-Path $out 'second-run-real-host-product.stdout.txt'
+        if ((Hash $failedProductLog) -cne 'f12eaa6039d4651039efa742f6c15e47f2204e2998e5babbe22998e2c9ac1e39') {
+            throw 'Real Host failure log differs from independently inspected upload'
+        }
+        $passedBrowser=@($browserSaved.stages | Where-Object { $_.name -ceq 'frontend-browser' })
+        if ($passedBrowser.Count -ne 1 -or $passedBrowser[0].exitCode -ne 0) { throw 'Successful browser stage missing' }
+        # RunStage consumes retained logs with this prefix. Preserve the original
+        # failed browser log separately before replacing its continuation copy.
+        foreach ($stream in @('stdout','stderr')) {
+            $filename='frontend-browser.'+$stream+'.txt'
+            Copy-Item -LiteralPath (Join-Path $out ('retained-'+$filename)) -Destination (Join-Path $out ('original-failed-'+$filename))
+            Copy-Item -LiteralPath (Join-Path $out ('second-run-'+$filename)) -Destination (Join-Path $out ('retained-'+$filename)) -Force
+        }
+        $retainedStageMap['frontend-browser']=$passedBrowser[0]
+        $state.resume['secondRun']=[ordered]@{sourceCommit=$browserSourceCommit;sourceDirectory=$browserSourceDirectory;
+            sourceManifestSha256=$browserManifestHash;changedFiles=$browserChanges;retainedStage='frontend-browser';
+            failedStage='real-host-product';historicalExitCode=2;independentlyInspectedFailureLogSha256=(Hash $failedProductLog)}
+        $state.resume.retainedStages=@($expectedNames | Where-Object { $retainedStageMap.ContainsKey($_) })
         SaveState
-        Write-Host 'Retained successful stage logs and verified previously bound generated contracts. Raw schema and inventory hashes measured at resume.'
+        Write-Host 'Retained successful original stages and second-run frontend browser suite. Real Host journey remains to be validated.'
     }
     RunStage 'format' 'dotnet.exe' @('format','CodingAssistant.slnx','--verify-no-changes')
     RunStage 'build' 'dotnet.exe' @('build','CodingAssistant.slnx')
