@@ -7,6 +7,7 @@ import {deliveryView,sameSource,nullable,runView,type Run,type Delivery} from '.
 import {record} from './planningModel';
 import {reviewView,currentReview,readiness,verificationScope,deliveryDetails,type Review,type ReviewKind} from './qualityModel';
 import {AtlasWorkspace} from './AtlasWorkspace';
+import {PublicAtlasImports} from './PublicAtlasImports';
 import {RepairWorkspace} from './RepairWorkspace';
 import {HistoricalIssues} from './IssueWorkspace';
 
@@ -68,7 +69,7 @@ function ReviewDetails({review,kind,current}:{review:Review;kind:ReviewKind;curr
 export function Quality({onBusy,onEngineering,onKnowledge}:{onBusy:(busy:boolean)=>void;onEngineering:()=>void;onKnowledge?:(kind:ReviewKind)=>void}){
   const latest=useProjectQuery('latest-run',readRun),delivery=useProjectQuery('delivery-evidence',readDelivery),lead=useProjectQuery('latest-lead',readLead),qa=useProjectQuery('latest-qa',readQa);
   const [historical,setHistorical]=useState('');
-  const [scopeOpen,setScopeOpen]=useState(false),[atlasOpen,setAtlasOpen]=useState(false);
+  const [scopeOpen,setScopeOpen]=useState(false),[atlasOpen,setAtlasOpen]=useState(false),[importsOpen,setImportsOpen]=useState(false);
   const [confirm,setConfirm]=useState<{kind:ReviewKind;verb:'start'|'stop';binding:string}|null>(null);
   const reload=()=>{latest.reload();delivery.reload();lead.reload();qa.reload();};
   const action=useOwnerAction(onBusy,reload);
@@ -91,6 +92,7 @@ export function Quality({onBusy,onEngineering,onKnowledge}:{onBusy:(busy:boolean
     {run&&<><p>Latest run: {run.run.state} · <code className="digest">{run.run.id}</code></p><SourceFiles key={run.run.id} run={run} onBusy={onBusy}/>
       <details onToggle={e=>setScopeOpen(e.currentTarget.open)}><summary>Read source readiness and verification scope</summary>{scopeOpen&&<ScopeEvidence key={run.run.id} runId={run.run.id}/>}</details>
       <details onToggle={e=>setAtlasOpen(e.currentTarget.open)}><summary>Explore Code Atlas and retained graph checkpoints</summary>{atlasOpen&&<AtlasWorkspace key={run.run.id} run={run}/>}</details></>}
+    <details onToggle={e=>setImportsOpen(e.currentTarget.open)}><summary>Import or compare a public GitHub commit</summary>{importsOpen&&<PublicAtlasImports onBusy={onBusy}/>}</details>
     <section className="next-step"><h3>Independent reviews</h3>
       {onKnowledge&&<div className="button-row"><button disabled={action.busy} onClick={()=>onKnowledge('lead')}>Select Knowledge for Lead review</button><button disabled={action.busy} onClick={()=>onKnowledge('qa')}>Select Knowledge for QA review</button></div>}
       {!eligible&&<p>Start is unavailable until the Host reports complete current source and exact lineage.</p>}

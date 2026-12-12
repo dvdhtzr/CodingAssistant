@@ -5,14 +5,14 @@ import {record,text} from './planningModel';
 import {digest,rows,nullable,date,flag,distinct,sourcePath,type Run} from './engineeringModel';
 import {safeInteger} from './model';
 
-function graph(raw:unknown,runId:string){
+export function graph(raw:unknown,runId:string,readPath:(v:unknown)=>string=sourcePath){
   const g=record(raw);if(g.runId!==runId)throw Error('Wrong graph run');
   const nodes=rows(g.nodes,20000,x=>{const n=record(x);return {id:text(n.id,500),kind:text(n.kind,120),name:text(n.name,500),qualifiedName:text(n.qualifiedName,1000),
-    path:nullable(n.path,sourcePath),line:nullable(n.line,v=>safeInteger(v,1))};});
+    path:nullable(n.path,readPath),line:nullable(n.line,v=>safeInteger(v,1))};});
   distinct(nodes.map(n=>n.id));const known=new Set(nodes.map(n=>n.id));
   const edges=rows(g.edges,100000,x=>{const e=record(x);const from=text(e.sourceId,500),to=text(e.targetId,500);
     if(!known.has(from)||!known.has(to))throw Error('Unbound graph edge');
-    return {from,to,kind:text(e.kind,120),resolution:e.resolution==null?'Not recorded':text(e.resolution,120),path:e.evidencePath==null?null:sourcePath(e.evidencePath),
+    return {from,to,kind:text(e.kind,120),resolution:e.resolution==null?'Not recorded':text(e.resolution,120),path:e.evidencePath==null?null:readPath(e.evidencePath),
       line:e.evidenceLine==null?null:safeInteger(e.evidenceLine,1)};});
   return {sourceRevision:digest(g.sourceRevision),coverage:text(g.coverage,100),nodes,edges,diagnostics:rows(g.diagnostics,1000,x=>text(x,4000))};
 }
@@ -23,7 +23,7 @@ function manifest(raw:unknown,runId:string):Frame[]{
   const frames=rows(r.frames,64,x=>{const f=record(x);return {sequence:safeInteger(f.sequence,1),workItemId:text(f.workItemId,80),sourceRevision:digest(f.sourceRevision),createdUtc:date(f.createdUtc)};});
   distinct(frames.map(f=>String(f.sequence)));return frames;
 }
-function GraphView({value}:{value:Graph}){
+export function GraphView({value}:{value:Graph}){
   const [search,setSearch]=useState(''),[chosen,setChosen]=useState('');
   const nodes=value.nodes.filter(n=>(n.qualifiedName+' '+n.kind+' '+(n.path??'')).toLowerCase().includes(search.toLowerCase()));
   const selected=value.nodes.find(n=>n.id===chosen);
