@@ -18,7 +18,7 @@ const actions:Record<JourneyAction,string>={
   'inspect-run':'Inspect the saved run', 'start-lead-review':'Review Lead review admission',
   'start-qa-review':'Review QA review admission', 'inspect-review':'Inspect the saved review',
   'inspect-recovery':'Inspect repair and recovery', 'inspect-delivery':'Inspect source and remaining gates',
-  'review-triage':'Review finding classifications','review-repair':'Review bounded repair','review-recheck':'Review independent recheck',
+  'review-triage':'Review finding classifications','review-repair':'Review bounded repair','review-recheck':'Review exact independent recheck admission',
   'inspect-collaboration':'Inspect the saved collaboration session','prepare-finding-proposal':'Review findings and repair proposal'
 };
 export function nextActionLabel(state:JourneyState){

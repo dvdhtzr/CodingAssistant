@@ -88,7 +88,7 @@ export function Engineering({journey,onBusy,onQuality,onPlanning,onKnowledge}:{j
   }
   return <section className="engineering-workroom"><div className="section-heading"><h2>Engineering workspace</h2>
     <button disabled={action.busy} onClick={()=>void action.reconcile(readback)}>Refresh saved engineering</button></div>
-    {onKnowledge&&<button disabled={action.busy} onClick={onKnowledge}>Select Knowledge for implementation</button>}
+    {onKnowledge&&<details><summary>Optional Knowledge for implementation</summary><button disabled={action.busy} onClick={onKnowledge}>Select Knowledge for implementation</button></details>}
     <p className="muted">Source-only engineering · no generated application is built, run or tested.</p>
     {readError&&<p role="alert" className="error">{readError} New admission disabled.</p>}
     {action.error&&<p role="alert" className="error">{action.error}</p>}
@@ -115,6 +115,6 @@ export function Engineering({journey,onBusy,onQuality,onPlanning,onKnowledge}:{j
       <details><summary>Engineering assignments and agent communications</summary><MessageHistory key={'engineering-'+run.run.id} run={run} agent={false}/>
       <MessageHistory key={'agents-'+run.run.id} run={run} agent/></details>
     </>}
-    <DelegationAndCollaboration onBusy={onBusy} plan={approved?plan:null} run={run}/>
+    <details><summary>Advanced team authorization, collaboration and work graph</summary><DelegationAndCollaboration onBusy={onBusy} plan={approved?plan:null} run={run}/></details>
   </section>;
 }

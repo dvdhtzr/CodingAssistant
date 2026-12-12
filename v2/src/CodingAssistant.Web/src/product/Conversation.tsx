@@ -8,12 +8,12 @@ import { useOwnerAction } from './ownerAction';
 export const readInterview=(client:ProductClient,id:string,signal:AbortSignal)=>client.interview(id,signal);
 export function useInterview(){return useProjectQuery('interview',readInterview);}
 
-export function SpecificationApproval({ spec, disabled, onApprove }: {spec:Specification;disabled:boolean;onApprove:()=>void}) {
+export function SpecificationApproval({ spec, disabled, primary=false, onApprove }: {spec:Specification;disabled:boolean;primary?:boolean;onApprove:()=>void}) {
   return <div className="decision-actions">
     <p className="muted">Version {spec.version} · {spec.status} · {spec.model}</p>
     <details><summary>Exact specification binding</summary><code className="digest">{spec.sha256}</code></details>
     {spec.status==='Draft'&&<div className="confirmation"><p>Approve this exact saved specification version only. This is requirements approval, not execution permission.</p>
-      <button className="primary" disabled={disabled} onClick={onApprove}>Approve specification</button></div>}
+      <button className={primary?'primary':undefined} disabled={disabled} onClick={onApprove}>Approve specification</button></div>}
   </div>;
 }
 
@@ -65,21 +65,21 @@ export function Conversation({journey,onBusy,onPlanning,knowledgeEnabled,onKnowl
     {action.error&&<p role="alert" className="error">{action.error}</p>}
     {action.busy&&<p role="status">Waiting for the local Host. No automatic retry.</p>}
     {!last?<div className="next-step"><p>Begin discovery with the Product Owner. This requests one local-model turn.</p>
-      <button className="primary" disabled={disabled} onClick={()=>void submit(null)}>Begin discovery</button></div>:<>
+      <button className={journey.action==='begin-discovery'?'primary':undefined} disabled={disabled} onClick={()=>void submit(null)}>Begin discovery</button></div>:<>
       {interview.messages.length>1&&<details className="conversation-history"><summary>Earlier conversation ({interview.messages.length-1})</summary>
         {interview.messages.slice(0,-1).map(m=><article key={m.sequence} className={'message '+m.role}><strong>{m.role==='owner'?'You':'Product Owner'}</strong><p>{m.content}</p></article>)}</details>}
       <article className="message assistant"><strong>Product Owner</strong><p>{last.content}</p></article>
-      {answers<13&&<Composer key={last.sequence} message={last} final={interview.nextTurnIsFinalAnswer} disabled={disabled} primary={journey.action==='answer-question'||!interview.readyForSpecification&&!interview.specification} submit={submit}/>}
+      {answers<13&&<Composer key={last.sequence} message={last} final={interview.nextTurnIsFinalAnswer} disabled={disabled} primary={journey.action==='answer-question'} submit={submit}/>}
       {interview.readyForSpecification&&answers>0&&<div className="next-step"><h2>Requirements</h2>
         <p>Draft the specification from this saved conversation. Review it before approving.</p>
-        <button className={journey.action==='draft-specification'?'primary':undefined} disabled={disabled} onClick={()=>void draft()}>{interview.specification?'Draft new specification version':'Draft specification'}</button>
-        {knowledgeEnabled&&<button disabled={action.busy} onClick={onKnowledge}>Select Knowledge for requirements drafting</button>}
+        {interview.specification&&interview.specification.status!=='Superseded'?<details><summary>Revise the saved requirements</summary><button disabled={disabled} onClick={()=>void draft()}>Draft new specification version</button></details>:<button className={journey.action==='draft-specification'?'primary':undefined} disabled={disabled} onClick={()=>void draft()}>{interview.specification?'Draft new specification version':'Draft specification'}</button>}
+        {knowledgeEnabled&&<details><summary>Optional Knowledge for requirements</summary><button disabled={action.busy} onClick={onKnowledge}>Select Knowledge for requirements drafting</button></details>}
       </div>}
     </>}
     {interview.specification&&<section className="next-step" id="journey-specification" tabIndex={-1}><h2>Saved specification</h2>
       <pre className="saved-text">{interview.specification.content}</pre>
-      <SpecificationApproval key={interview.specification.sha256} spec={interview.specification} disabled={disabled} onApprove={()=>void approve(interview.specification!)}/>
-      {interview.specification.status==='Approved'&&<button className="primary" disabled={disabled} onClick={onPlanning}>Continue to architecture</button>}
+      <SpecificationApproval key={interview.specification.sha256} spec={interview.specification} disabled={disabled} primary={journey.action==='approve-specification'} onApprove={()=>void approve(interview.specification!)}/>
+      {interview.specification.status==='Approved'&&<button disabled={disabled} onClick={onPlanning}>Continue to architecture</button>}
       {interview.specification.status==='Superseded'&&<p className="muted">Superseded requirements cannot authorize current planning.</p>}
     </section>}
   </section>;

@@ -134,7 +134,7 @@ try{
     await card.getByText('Exact proposal binding',{exact:true}).click();
     await card.getByText(exact.proposalSha256,{exact:true}).waitFor();
     await button('Approve architecture choice',card).click();
-    await card.getByText(/^Approved choice:/).waitFor();
+    await card.getByText('Approved · '+exact.options.find(o=>o.id===exact.recommendedOptionId).label,{exact:true}).waitFor();
   }
   step('implementation plan approval');
   await button('Generate implementation plan').click();

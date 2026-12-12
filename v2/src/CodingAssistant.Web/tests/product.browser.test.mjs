@@ -317,8 +317,19 @@ test('saved discovery, exact owner review, architecture decisions and plan appro
     for(const topic of ['technology-stack','architecture-style']){
       const section=page.locator('#review-'+topic);
       await section.getByRole('button',{name:'Request recommendation',exact:true}).click();
+      const recommended=section.locator('.journey-recommended-option');
+      await recommended.waitFor();
+      assert.equal(await recommended.getByRole('radio').isChecked(),true);
+      const alternative=section.getByLabel('Second option',{exact:true});
+      assert.equal(await alternative.isVisible(),false);
+      const beforeChoice=writes.length;
+      await section.getByText('Other options (1)',{exact:true}).click();
+      await alternative.check();
+      await section.getByText(/Approve Second option at exact revision/).waitFor();
+      await recommended.getByRole('radio').check();
+      assert.equal(writes.length,beforeChoice);
       await section.getByRole('button',{name:'Approve architecture choice'}).click();
-      await section.getByText('Approved',{exact:true}).waitFor();
+      await section.getByText('Approved · First option',{exact:true}).waitFor();
     }
     await page.getByRole('button',{name:'Generate implementation plan'}).click();
     await page.getByRole('button',{name:'Approve implementation plan'}).click();
@@ -486,7 +497,6 @@ test('source-only engineering and independent review are explicit, saved and nev
     await main.getByText('Repair cycle · Succeeded · Generated',{exact:true}).waitFor();
     assert.equal(writes.filter(w=>w.suffix==='/repair-cycles').length,1);
     const completed=main.locator('article.planning-card').filter({has:page.getByRole('heading',{name:'Repair cycle · Succeeded · Generated',exact:true})});
-    await completed.getByRole('button',{name:'Inspect independent recheck'}).click();
     await completed.getByText('Succeeded · Recheck '+recheckId,{exact:true}).waitFor();
     assert.deepEqual(unexpected,[]);
   });

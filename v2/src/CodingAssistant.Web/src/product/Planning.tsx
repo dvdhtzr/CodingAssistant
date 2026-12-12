@@ -181,7 +181,7 @@ export function Planning({journey,onBusy,onConversation,onEngineering,onQuality,
     <section id="review-specification" tabIndex={-1} className={focus==='specification'?'focused-review':''}>
       <h3>Requirements</h3>
       {spec?<><p>Specification version {spec.version} · {spec.status}</p>
-        <details open={focus==='specification'}><summary>Read saved specification</summary><pre className="saved-text">{spec.content}</pre></details>
+        {spec.status==='Draft'?<pre className="saved-text">{spec.content}</pre>:<details open={focus==='specification'}><summary>Read saved specification</summary><pre className="saved-text">{spec.content}</pre></details>}
         <SpecificationApproval key={spec.sha256} spec={spec} disabled={disabled} onApprove={()=>void approveSpec(spec)}/></>:
         <p>No saved specification available.</p>}
       {!ready&&<button disabled={action.busy} onClick={onConversation}>Return to Product Owner</button>}
@@ -192,14 +192,15 @@ export function Planning({journey,onBusy,onConversation,onEngineering,onQuality,
       return <section id={'review-'+topic} tabIndex={-1} className="next-step" key={topic}>
         <h3>{label(topic)}</h3>
         {!d&&<p className="muted">No saved decision for this topic.</p>}
-        {d&&<DecisionCard key={d.proposalSha256} decision={d} eligible={currentDecision(d,spec)} disabled={disabled} primary={journey.action==='review-architecture'&&journey.topic===topic} review={review}/>}
-        {requiredTopics.some(t=>t===topic)&&(d&&currentDecision(d,spec)&&d.status==='Proposed'?<details><summary>Request a different recommendation</summary><button disabled={disabled||!ready} onClick={()=>recommend(topic,d)}>Request new recommendation</button></details>:<button className={journey.action==='request-architecture'&&journey.topic===topic?'primary':undefined} disabled={disabled||!ready} onClick={()=>recommend(topic,d)}>{d?'Request new recommendation':'Request recommendation'}</button>)}
+        {d&&(d.status==='Approved'&&currentDecision(d,spec)?<details><summary>Approved · {d.options.find(o=>o.id===d.selectedOptionId)?.label??'Choice unavailable'}</summary>
+          <DecisionCard key={d.proposalSha256} decision={d} eligible={true} disabled={disabled} review={review}/></details>:<DecisionCard key={d.proposalSha256} decision={d} eligible={currentDecision(d,spec)} disabled={disabled} primary={journey.action==='review-architecture'&&journey.topic===topic} review={review}/>)}
+        {requiredTopics.some(t=>t===topic)&&(d&&currentDecision(d,spec)&&['Proposed','Approved'].includes(d.status)?<details><summary>Request a different recommendation</summary><button disabled={disabled||!ready} onClick={()=>recommend(topic,d)}>Request new recommendation</button></details>:<button className={journey.action==='request-architecture'&&journey.topic===topic?'primary':undefined} disabled={disabled||!ready} onClick={()=>recommend(topic,d)}>{d?'Request new recommendation':'Request recommendation'}</button>)}
         <details><summary>Owner-authored alternative proposal</summary><OwnerProposal key={d?.proposalSha256??topic} topic={topic} disabled={disabled||!ready}
           submit={(rationale,options,recommended)=>propose(topic,d,rationale,options,recommended)}/></details>
         {d&&<><button onClick={()=>setHistory(old=>old===topic?null:topic)}>{history===topic?'Hide':'View'} decision history</button>{history===topic&&<History topic={topic}/>}</>}
       </section>;
     })}
-    {knowledgeEnabled&&<button disabled={action.busy} onClick={onKnowledge}>Select Knowledge for architecture or planning</button>}
+    {knowledgeEnabled&&<details><summary>Optional Knowledge for planning</summary><button disabled={action.busy} onClick={onKnowledge}>Select Knowledge for architecture or planning</button></details>}
     <section id="review-plan" tabIndex={-1} className="next-step">
       <h3>Technical Lead</h3>
       {architecture&&<p>Architecture readiness: {architecture.status}{architecture.blockingTopics.length?' · Blocking: '+architecture.blockingTopics.join(', '):''}</p>}
@@ -209,7 +210,7 @@ export function Planning({journey,onBusy,onConversation,onEngineering,onQuality,
         approve={()=>void approveCurrentPlan(currentPlan)}/>}
       {plan.value?.history.filter(p=>p.planSha256!==currentPlan?.planSha256).map(p=><details key={p.planSha256}>
         <summary>Historical plan r{p.revision} · {p.effectiveStatus}</summary><PlanDetails plan={p} eligible={false} disabled approve={()=>{}}/></details>)}
-      {eligiblePlan&&currentPlan?.status==='Approved'&&<><p className="muted">Plan approved. Engineering admission remains a separate explicit operation.</p><button className="primary" disabled={disabled} onClick={onEngineering}>Continue to engineering</button></>}
+      {eligiblePlan&&currentPlan?.status==='Approved'&&<><p className="muted">Plan approved. Engineering admission remains a separate explicit operation.</p><button disabled={disabled} onClick={onEngineering}>Continue to engineering</button></>}
     </section>
   </section>;
 }
