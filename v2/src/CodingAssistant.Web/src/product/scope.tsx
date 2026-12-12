@@ -3,7 +3,7 @@ import type { ProductClient } from './client';
 import type { Project } from './model';
 import type { MutationLedger, MutationState } from './mutationLedger';
 
-type Entry = { epoch: number; value: unknown };
+type Entry = { epoch:number; value:unknown; settled:boolean; error:string|null; abort:AbortController; users:number; promise:Promise<void> };
 type Scope = { client: ProductClient; projectId: string; epoch: number; cache: Map<string, Entry>; invalidate: () => void; claimMutation: () => (() => void) | null; ledger:MutationLedger; mutationState:MutationState };
 const Context = createContext<Scope | null>(null);
 
@@ -29,32 +29,42 @@ export function useProjectScope(): Scope {
   return scope;
 }
 
-type Query<T> = { projectId: string; key: string; epoch: number; refresh: number; value: T | null; loading: boolean; error: string | null };
-export function useProjectQuery<T>(key: string, read: (client: ProductClient, id: string, signal: AbortSignal) => Promise<T>) {
-  const { client, projectId, epoch, cache } = useProjectScope();
-  const [refresh, setRefresh] = useState(0);
-  const [state, setState] = useState<Query<T>>({ projectId, key, epoch, refresh, value: null, loading: true, error: null });
-  useEffect(() => {
-    const abort = new AbortController();
-    const cached = cache.get(key);
-    if (cached?.epoch === epoch && refresh === 0) {
-      setState({ projectId, key, epoch, refresh, value: cached.value as T, loading: false, error: null });
-      return;
+type Query<T> = { projectId:string; key:string; epoch:number; value:T|null; loading:boolean; error:string|null };
+export function useProjectQuery<T>(key:string,read:(client:ProductClient,id:string,signal:AbortSignal)=>Promise<T>,enabled=true) {
+  const {client,projectId,epoch,cache,invalidate}=useProjectScope();
+  const [state,setState]=useState<Query<T>>({projectId,key,epoch,value:null,loading:true,error:null});
+  useEffect(()=>{
+    if(!enabled||!projectId)return;
+    let entry=cache.get(key);
+    // Share the in-flight read, not just its result. All consumers for this
+    // exact project/client/key/epoch see the same validated response.
+    if(!entry||entry.epoch!==epoch||entry.abort.signal.aborted){
+      const previous=entry?.value??null;
+      const abort=new AbortController();
+      const next:Entry={epoch,value:previous,settled:false,error:null,abort,users:0,promise:Promise.resolve()};
+      cache.set(key,next);
+      next.promise=Promise.resolve().then(()=>read(client,projectId,abort.signal)).then(value=>{
+        if(!abort.signal.aborted){next.value=value;next.settled=true;}
+      }).catch(()=>{
+        if(!abort.signal.aborted){next.error='Unable to read saved project data.';next.settled=true;}
+      });
+      entry=next;
     }
-    setState({ projectId, key, epoch, refresh, value: cached ? cached.value as T : null, loading: true, error: null });
-    void read(client, projectId, abort.signal).then(value => {
-      if (abort.signal.aborted) return;
-      cache.set(key, { epoch, value });
-      setState({ projectId, key, epoch, refresh, value, loading: false, error: null });
-    }).catch(() => {
-      if (!abort.signal.aborted) setState({ projectId, key, epoch, refresh, value: cached ? cached.value as T : null,
-        loading: false, error: 'Unable to read saved project data.' });
-    });
-    return () => abort.abort();
-  }, [client, projectId, key, epoch, cache, read, refresh]);
-  const visible = state.projectId === projectId && state.key === key ? state :
-    { projectId, key, value: null, loading: true, error: null };
-  return { ...visible, loading: visible.loading || state.epoch !== epoch || state.refresh !== refresh, reload: () => setRefresh(n => n + 1) };
+    const current=entry;
+    current.users++;
+    let mounted=true;
+    const publish=()=>{
+      if(mounted&&!current.abort.signal.aborted)setState({projectId,key,epoch,value:current.value as T|null,loading:!current.settled,error:current.error});
+    };
+    publish();
+    if(!current.settled)void current.promise.then(publish);
+    return ()=>{
+      mounted=false;current.users--;
+      if(current.users===0&&!current.settled){current.abort.abort();if(cache.get(key)===current)cache.delete(key);}
+    };
+  },[client,projectId,key,epoch,cache,read,enabled]);
+  const visible=enabled&&state.projectId===projectId&&state.key===key?state:{projectId,key,epoch,value:null,loading:enabled,error:null};
+  return {...visible,loading:enabled&&(visible.loading||state.epoch!==epoch),reload:invalidate};
 }
 
 const readProject = (client: ProductClient, id: string, signal: AbortSignal): Promise<Project> => client.project(id, signal);

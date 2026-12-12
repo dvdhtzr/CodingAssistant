@@ -55,7 +55,11 @@ export function Conversation({onBusy,onPlanning,knowledgeEnabled,onKnowledge}: {
   const submit=(message:string|null)=>action.run(signal=>action.client.interviewTurn(action.projectId,
     {expectedSequence:interview.lastSequence,message,model:interview.model},signal),readback);
   const draft=()=>action.run(signal=>action.client.draftSpecification(action.projectId,{expectedSequence:interview.lastSequence,model:interview.model},signal),readback);
-  const approve=(spec:Specification)=>action.run(signal=>action.client.approveSpecification(action.projectId,{version:spec.version,sha256:spec.sha256},signal),readback);
+  const approve=async(spec:Specification)=>{
+    const saved=await action.run(signal=>action.client.approveSpecification(action.projectId,{version:spec.version,sha256:spec.sha256},signal),readback,
+      fresh=>fresh.specification?.status==='Approved'&&fresh.specification.version===spec.version&&fresh.specification.sha256===spec.sha256);
+    if(saved)onPlanning();
+  };
   return <section className="conversation">
     <div className="section-heading"><h2>Product Owner</h2><button disabled={action.busy} onClick={()=>void action.reconcile(readback)}>Refresh saved conversation</button></div>
     <p className="muted">{interview.model?'Pinned local model: '+interview.model:'Uses the configured local Product Owner model.'} · {answers} saved owner answers</p>

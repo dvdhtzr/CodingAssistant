@@ -1,3 +1,4 @@
+import {useCallback} from 'react';
 import type {ProductClient} from './client';
 import {useProjectQuery,useProjectScope} from './scope';
 import type {ActivityState} from './activity';
@@ -9,44 +10,46 @@ import {readTeam} from './TeamPanel';
 import {readSession} from './TeamAuthorization';
 import {readProposal,readCycles,readRecovery,readRecheck,recoveryRoot} from './repairReadback';
 import {issuePage} from './issueModel';
-import {deriveJourney,type JourneyEvidence,type RecoveryEvidence} from './journeyModel';
+import {deriveJourney,type JourneyEvidence} from './journeyModel';
 
-// All operations here are authenticated GETs. No action is dispatched by a read.
-// Reuse the workrooms' validators rather than introducing parallel wire models.
-// Each read is scoped to the same project; the pure projection checks exact joins.
-export async function readJourney(client:ProductClient,projectId:string,signal:AbortSignal){
-  const [interview,decisions,planning,run,delivery,lead,qa,team,policy,collaboration]=await Promise.all([
-    readInterview(client,projectId,signal),readDecisions(client,projectId,signal),readPlan(client,projectId,signal),
-    readRun(client,projectId,signal),readDelivery(client,projectId,signal),readLead(client,projectId,signal),
-    readQa(client,projectId,signal),readTeam(client,projectId,signal),readPolicy(client,projectId,signal),readSession(client,projectId,signal)]);
-  let recovery:RecoveryEvidence={proposal:null,cycles:[],recheck:null,root:null,issues:null};
-  if(run){
-    const [proposal,cycles]=await Promise.all([readProposal(client,projectId,signal),readCycles(client,projectId,signal)]);
-    const current=cycles.filter(c=>c.current);
-    if(current.length>1)throw Error('Ambiguous current repair cycle');
-    const cy=current[0];
-    const rootId=recoveryRoot(cycles,run.run.id)??(cy&&!cy.grantId?cy.proposalId:proposal?.current?proposal.id:null);
-    const [recheck,root,issues]=await Promise.all([
-      cy&&cy.jobState==='Succeeded'&&cy.runStatus==='Generated'?readRecheck(client,projectId,signal,cy.id):Promise.resolve(null),
-      rootId?readRecovery(client,projectId,signal,rootId):Promise.resolve(null),
-      run.run.state==='Generated'&&delivery.summary.currentSource?
-        client.engineering('V9EngineeringIssues',projectId,signal,{query:{runId:run.run.id}}).then(raw=>issuePage(raw,projectId,run.run.id)):Promise.resolve(null)]);
-    recovery={proposal,cycles,recheck:cy?{cycleId:cy.id,value:recheck}:null,root:rootId&&root?{proposalId:rootId,value:root}:null,issues};
-  }
-  const evidence:JourneyEvidence={kind:'ready',projectId,interview,decisions:decisions.decisions,planning,run,
-    delivery:delivery.summary,details:delivery.details,lead,qa,recovery,policy,collaboration,
-    activeRoles:team.filter(r=>r.leases.some(l=>l.state==='Active')).map(r=>r.role)};
-  return evidence;
-}
-
-// A cached last-successful projection is never action eligibility during a fresh
-// read or after a failed read. Scope cancellation and event invalidation are reused.
+// Share exact read keys with the workrooms. No separate polling loop,
+// mutation, background navigation, or new authority store.
 export function useJourney(activity:ActivityState){
-  const {mutationState}=useProjectScope();
-  const q=useProjectQuery('guided-journey',readJourney);
-  const evidence:JourneyEvidence=mutationState==='uncertain'?{kind:'mutation-uncertain',projectId:q.projectId}:
-    mutationState==='busy'?{kind:'mutation-pending',projectId:q.projectId}:
-    q.error||activity.status==='Stale'?{kind:'read-error',projectId:q.projectId}:
-    q.loading||!q.value||activity.projectId!==q.projectId?{kind:'loading',projectId:q.projectId}:q.value;
-  return {state:deriveJourney(q.projectId,evidence),evidence,reload:q.reload};
+  const {projectId,mutationState,invalidate}=useProjectScope();
+  const interview=useProjectQuery('interview',readInterview);
+  const decisions=useProjectQuery('decisions',readDecisions);
+  const planning=useProjectQuery('implementation-plan',readPlan);
+  const run=useProjectQuery('latest-run',readRun);
+  const delivery=useProjectQuery('delivery-evidence',readDelivery);
+  const lead=useProjectQuery('latest-lead',readLead);
+  const qa=useProjectQuery('latest-qa',readQa);
+  const team=useProjectQuery('team',readTeam);
+  const policy=useProjectQuery('delegation-policy',readPolicy);
+  const collaboration=useProjectQuery('collaboration',readSession);
+  const runId=run.value?.run.id??null;
+  const proposal=useProjectQuery('repair-proposal',readProposal,!!runId);
+  const cycles=useProjectQuery('repair-cycles',readCycles,!!runId);
+  const current=cycles.value?.filter(c=>c.current)??[];
+  const cy=current.length===1?current[0]:null;
+  const rootId=recoveryRoot(cycles.value??[],runId)??(cy&&!cy.grantId?cy.proposalId:proposal.value?.current?proposal.value.id:null);
+  const readRoot=useCallback((c:ProductClient,p:string,s:AbortSignal)=>readRecovery(c,p,s,rootId!),[rootId]);
+  const root=useProjectQuery('repair-root:'+String(rootId),readRoot,!!rootId);
+  const cycleId=cy?.id??null;
+  const readCheck=useCallback((c:ProductClient,p:string,s:AbortSignal)=>readRecheck(c,p,s,cycleId!),[cycleId]);
+  const recheck=useProjectQuery('repair-recheck:'+String(cycleId),readCheck,!!cy&&cy.jobState==='Succeeded'&&cy.runStatus==='Generated');
+  const readIssues=useCallback(async(c:ProductClient,p:string,s:AbortSignal)=>issuePage(await c.engineering('V9EngineeringIssues',p,s,{query:{runId:runId!}}),p,runId!),[runId]);
+  const issues=useProjectQuery('engineering-issues:'+String(runId),readIssues,!!runId&&run.value?.run.state==='Generated'&&delivery.value?.summary.currentSource===true);
+  const queries=[interview,decisions,planning,run,delivery,lead,qa,team,policy,collaboration,proposal,cycles,root,recheck,issues];
+  let evidence:JourneyEvidence;
+  if(mutationState==='uncertain')evidence={kind:'mutation-uncertain',projectId};
+  else if(mutationState==='busy')evidence={kind:'mutation-pending',projectId};
+  else if(queries.some(q=>q.error)||activity.status==='Stale')evidence={kind:'read-error',projectId};
+  else if(queries.some(q=>q.loading)||activity.projectId!==projectId||!interview.value||!decisions.value||!planning.value||!delivery.value||!team.value)
+    evidence={kind:'loading',projectId};
+  else evidence={kind:'ready',projectId,interview:interview.value,decisions:decisions.value.decisions,planning:planning.value,
+    run:run.value,delivery:delivery.value.summary,details:delivery.value.details,lead:lead.value,qa:qa.value,policy:policy.value,collaboration:collaboration.value,
+    recovery:{proposal:proposal.value,cycles:cycles.value??[],root:rootId&&root.value?{proposalId:rootId,value:root.value}:null,
+      recheck:cycleId?{cycleId,value:recheck.value}:null,issues:issues.value},
+    activeRoles:team.value.filter(r=>r.leases.some(l=>l.state==='Active')).map(r=>r.role)};
+  return {state:deriveJourney(projectId,evidence),evidence,reload:invalidate};
 }

@@ -35,7 +35,7 @@ export function useOwnerAction(onBusy: (busy: boolean) => void, reload: () => vo
     active.current=null;releaseClaim.current?.(unconfirmed||abort.signal.aborted);releaseClaim.current=null;
     if(mounted.current){setBusy(false);onBusy(false);}
   }
-  async function run(action:(signal:AbortSignal)=>Promise<unknown>, readback:OutcomeReader) {
+  async function run<T>(action:(signal:AbortSignal)=>Promise<unknown>, readback:(signal:AbortSignal)=>Promise<T>, confirmed?:(saved:T)=>boolean) {
     if(active.current)return false;
     const claim=ledger.begin(projectId,readback);if(!claim)return false;
     const abort=begin(claim.settle);
@@ -51,7 +51,10 @@ export function useOwnerAction(onBusy: (busy: boolean) => void, reload: () => vo
         setError(failure instanceof ProductError?(failure.code??'Request failed ('+failure.status+')'):'Request outcome not confirmed. No automatic retry.');
     }
     try{
-      if(!abort.signal.aborted)await readback(abort.signal);
+      if(!abort.signal.aborted){
+        const saved=await readback(abort.signal);
+        if(succeeded&&confirmed&&!confirmed(saved))throw Error('Exact saved approval was not confirmed');
+      }
       if(mounted.current&&!abort.signal.aborted){invalidate();reload();}
     }catch{
       unconfirmed=true;
@@ -77,5 +80,5 @@ export function useOwnerAction(onBusy: (busy: boolean) => void, reload: () => vo
       if(mounted.current&&!abort.signal.aborted)setError('Unable to read the exact saved operation. No new action authorized.');
     }finally{finish(abort,unconfirmed);}
   }
-  return {client,projectId,busy,error,uncertain,run,reconcile};
+  return {client,projectId,busy:busy||mutationState==='busy',error,uncertain,run,reconcile};
 }

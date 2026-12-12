@@ -139,7 +139,16 @@ export function Planning({onBusy,onConversation,onEngineering,onQuality,knowledg
     return action.run(signal=>action.client.propose(action.projectId,{schemaVersion:1,specificationVersion:spec.version,specificationSha256:spec.sha256,
       topic,expectedRevision:d?.revision??0,rationale,options,recommendedOptionId},signal),readback);
   };
-  const approveSpec=(s:Specification)=>action.run(signal=>action.client.approveSpecification(action.projectId,{version:s.version,sha256:s.sha256},signal),readback);
+  const approveSpec=(s:Specification)=>action.run(signal=>action.client.approveSpecification(action.projectId,{version:s.version,sha256:s.sha256},signal),readback,
+    ([fresh])=>fresh.specification?.status==='Approved'&&fresh.specification.version===s.version&&fresh.specification.sha256===s.sha256);
+  async function approveCurrentPlan(p:Plan){
+    const saved=await action.run(signal=>action.client.approvePlan(action.projectId,planApproval(p),signal),readback,
+      ([fresh,choices,planning])=>fresh.specification?.status==='Approved'&&fresh.specification.version===p.specificationVersion&&fresh.specification.sha256===p.specificationSha256&&
+        requiredTopics.every(topic=>choices.decisions.some(d=>d.topic===topic&&currentDecision(d,fresh.specification)&&d.status==='Approved'))&&
+        planning.architecture.readyForSourceGeneration&&planning.architecture.architectureSha256===p.architectureSha256&&
+        planning.plan?.current===true&&planning.plan.status==='Approved'&&planning.plan.revision===p.revision&&planning.plan.planSha256===p.planSha256);
+    if(saved)onEngineering();
+  }
   function generate(){
     if(disabled||!spec||!ready||!architecture?.readyForSourceGeneration||!architecture.architectureSha256)return;
     void action.run(signal=>action.client.generatePlan(action.projectId,{schemaVersion:1,specificationVersion:spec.version,
@@ -190,7 +199,7 @@ export function Planning({onBusy,onConversation,onEngineering,onQuality,knowledg
       <button className="primary" disabled={disabled||!ready||!architecture?.readyForSourceGeneration} onClick={generate}>
         {currentPlan?'Generate new plan revision':'Generate implementation plan'}</button>
       {currentPlan&&<PlanDetails key={currentPlan.planSha256} plan={currentPlan} eligible={eligiblePlan} disabled={disabled}
-        approve={()=>void action.run(signal=>action.client.approvePlan(action.projectId,planApproval(currentPlan),signal),readback)}/>}
+        approve={()=>void approveCurrentPlan(currentPlan)}/>}
       {plan.value?.history.filter(p=>p.planSha256!==currentPlan?.planSha256).map(p=><details key={p.planSha256}>
         <summary>Historical plan r{p.revision} · {p.effectiveStatus}</summary><PlanDetails plan={p} eligible={false} disabled approve={()=>{}}/></details>)}
       {eligiblePlan&&currentPlan?.status==='Approved'&&<><p className="muted">Plan approved. Engineering admission remains a separate explicit operation.</p><button className="primary" disabled={disabled} onClick={onEngineering}>Continue to engineering</button></>}
