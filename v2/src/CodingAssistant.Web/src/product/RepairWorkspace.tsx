@@ -94,13 +94,14 @@ function SuccessorPanel({cy,blocked,onBusy,reload,onClose}:{cy:Cycle;blocked:boo
   const read=useCallback((c:ProductClient,p:string,s:AbortSignal)=>readSuccessor(c,p,s,cy),[cy.id,cy.runId,cy.bindingSha256,cy.parentRunId,cy.parentSourceSha256,cy.proposalId,cy.model,cy.paths.join(':')]);
   const q=useProjectQuery('staged-successor:'+cy.id,read);
   const action=useOwnerAction(onBusy,reload);
-  const [confirmed,setConfirmed]=useState(false);
+  const [confirmed,setConfirmed]=useState('');
+  const previewBinding=q.value?JSON.stringify(q.value):'';
   const eligible=cy.current&&cy.jobState==='Failed'&&cy.runStatus==='Failed'&&cy.errorCode==='MODEL_OUTPUT_REJECTED'&&!cy.stagedProtocol&&!cy.grantId;
   const disabled=blocked||q.loading||!!q.error||action.busy||action.uncertain||!eligible;
   const readback=(s:AbortSignal)=>Promise.all([readCycles(action.client,action.projectId,s),readProposal(action.client,action.projectId,s)]);
   function admit(){
-    if(disabled||!confirmed||!q.value)return;
-    const exact=q.value;setConfirmed(false);
+    if(disabled||!previewBinding||confirmed!==previewBinding||!q.value)return;
+    const exact=q.value;setConfirmed('');
     void action.run(async s=>{
       const fresh=await read(action.client,action.projectId,s);
       if(JSON.stringify(fresh)!==JSON.stringify(exact))throw Error('Successor evidence changed since review');
@@ -119,8 +120,8 @@ function SuccessorPanel({cy,blocked,onBusy,reload,onClose}:{cy:Cycle;blocked:boo
       <p className="digest">Failure evidence {q.value.failedEvidenceSha256} · Parent {q.value.parentRunId} · Source {q.value.parentSourceSha256}</p>
       <p className="digest">Proposal {q.value.proposalSha256} · Triage r{q.value.triageRevision} {q.value.triageSha256} · Model digest {q.value.modelDigest}</p>
       <p className="digest">{q.value.confirmation}</p>
-      <label className="choice-row"><input type="checkbox" checked={confirmed} disabled={disabled} onChange={e=>setConfirmed(e.target.checked)}/>I authorize this exact staged successor only.</label>
-      <button className="primary" disabled={disabled||!confirmed} onClick={admit}>Authorize exact staged successor</button></>}
+      <label className="choice-row"><input type="checkbox" checked={!!previewBinding&&confirmed===previewBinding} disabled={disabled} onChange={e=>setConfirmed(e.target.checked?previewBinding:'')}/>I authorize this exact staged successor only.</label>
+      <button className="primary" disabled={disabled||!previewBinding||confirmed!==previewBinding} onClick={admit}>Authorize exact staged successor</button></>}
     {action.uncertain&&<button disabled={action.busy} onClick={()=>void action.reconcile(readback)}>Reconcile saved repair state</button>}
     <button disabled={action.busy} onClick={onClose}>Close successor preview</button></section>;
 }
