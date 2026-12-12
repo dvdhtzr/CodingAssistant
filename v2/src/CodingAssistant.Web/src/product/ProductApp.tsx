@@ -127,7 +127,7 @@ function Studio({ client, reconnect, theme, toggleTheme }: { client: ProductClie
     <header className="topbar">
       <a className="brand" href="#" onClick={e => { e.preventDefault(); if (!busy) open(''); }}><span className="brand-mark" aria-hidden="true">CA</span>
         <span>CodingAssistant <small>Engineering Studio</small></span></a>
-      <span className="host-status"><span className="status-dot" /> Local Host connected · Execution disabled</span>
+      <span className="host-status"><span className="status-dot" /> Local-only Host · Execution disabled</span>
       <button aria-label={'Switch to ' + (theme === 'dark' ? 'light' : 'dark') + ' theme'} onClick={toggleTheme}>{theme === 'dark' ? 'Light' : 'Dark'} theme</button>
       <button disabled={busy} onClick={() => reconnect(null)}>Reconnect</button>
     </header>
