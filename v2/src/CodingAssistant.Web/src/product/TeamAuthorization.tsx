@@ -5,6 +5,7 @@ import {useOwnerAction} from './ownerAction';
 import {record,text,type Plan} from './planningModel';
 import {id,digest,flag,nullable,rows,date,noExecution,operations,policyView,policyCurrent,delegationReview,boundRun,type Run,type Policy} from './engineeringModel';
 import {safeInteger} from './model';
+import {OperationalGraph,TeamAuthorizationReadback} from './AdvancedTeam';
 
 const readPolicy=async(c:ProductClient,p:string,s:AbortSignal)=>nullable(record(await c.engineering('V9Delegation',p,s)).policy,v=>policyView(v,p));
 const readHistory=async(c:ProductClient,p:string,s:AbortSignal)=>rows(record(await c.engineering('V9DelegationHistory',p,s)).history,1000,v=>policyView(v,p));
@@ -47,6 +48,7 @@ export function DelegationAndCollaboration({onBusy,plan,run}:{onBusy:(busy:boole
   const [pre,setPre]=useState<Preview|null>(null);
   const [sessionAction,setSessionAction]=useState<{verb:'CANCEL'|'RESUME';id:string;revision:number;hash:string}|null>(null);
   const [history,setHistory]=useState(false);
+  const [advanced,setAdvanced]=useState(false);
   const action=useOwnerAction(onBusy,()=>{policy.reload();current.reload();adaptive.reload();});
   const readback=(s:AbortSignal)=>Promise.all([readPolicy(action.client,action.projectId,s),readSession(action.client,action.projectId,s)]);
   const p=policy.value,collab=current.value;
@@ -91,6 +93,8 @@ export function DelegationAndCollaboration({onBusy,plan,run}:{onBusy:(busy:boole
     <button disabled={disabled||!canPreview||collab?.current===true} onClick={prepare}>Preview collaboration binding</button>
     {pre&&<div className="confirmation"><p>Admit this exact session? Admission alone does not dispatch a model or authorize repair.</p><p className="digest">Source {pre.binding.sourceSha256} · Lineage {pre.binding.lineageSha256}</p><p className="digest">Binding {pre.bindingSha256}</p>
       <button className="primary" disabled={disabled||!matching(pre.binding)} onClick={start}>Start collaboration</button><button onClick={()=>setPre(null)}>Cancel</button></div>}
+    <button onClick={()=>setAdvanced(v=>!v)} disabled={action.busy}>{advanced?'Hide':'Inspect'} advanced team authorization and operational graph</button>
+    {advanced&&<><TeamAuthorizationReadback/><OperationalGraph plan={plan} policy={p} onBusy={onBusy}/></>}
     <h4>Operational work graph</h4><p className="muted">Readback separate from the immutable approved plan.</p>
     {adaptive.error&&<p role="alert">{adaptive.error}</p>}
     {adaptive.value&&<><p>Graph revision {adaptive.value.revision??'Not available'} · {adaptive.value.runId??'No bound run'}</p>
