@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
-using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Activity;
+using CodingAssistant.Application.Agents;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Infrastructure.Persistence;
