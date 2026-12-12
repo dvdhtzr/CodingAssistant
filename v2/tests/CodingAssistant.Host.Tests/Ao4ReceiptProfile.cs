@@ -132,7 +132,7 @@ internal sealed class Ao4ReceiptProfile : IDisposable, IObserver<DiagnosticListe
 
     private static string Scope()
     {
-        for (var activity = Activity.Current; activity is not null; activity = activity.Parent)
+        for (var activity = System.Diagnostics.Activity.Current; activity is not null; activity = activity.Parent)
         {
             if (activity.Source.Name == Ao4PerformanceDiagnostics.SourceName)
             {
