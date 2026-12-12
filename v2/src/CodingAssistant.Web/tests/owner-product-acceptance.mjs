@@ -85,6 +85,10 @@ try{
   assert.equal(await composer.locator('textarea').inputValue(),'Just me, on my laptop.');
   await button('Send answer').click();
   await button('Draft specification').click();
+  const drafted=await readUntil(url+'/interview',v=>v.specification?.status==='Draft');
+  await main.getByText('Exact specification binding',{exact:true}).click();
+  await main.getByText(drafted.specification.sha256,{exact:true}).waitFor();
+  report.specificationSha256=drafted.specification.sha256;
   await button('Review approval').click();
   await button('Approve specification').click();
   await button('Continue to architecture').click();
@@ -93,11 +97,18 @@ try{
   for(const topic of ['technology-stack','architecture-style']){
     const card=main.locator('#review-'+topic);
     await button('Request recommendation',card).click();
+    const proposed=await readUntil(url+'/architecture-decisions',v=>v.decisions?.some(d=>d.topic===topic&&d.status==='Proposed'));
+    const exact=proposed.decisions.find(d=>d.topic===topic);
+    await card.getByText('Exact proposal binding',{exact:true}).click();
+    await card.getByText(exact.proposalSha256,{exact:true}).waitFor();
     await button('Review selected choice',card).click();
     await button('Approve architecture choice',card).click();
     await card.getByText('Approved choice',{exact:false}).waitFor();
   }
   await button('Generate implementation plan').click();
+  const proposedPlan=await readUntil(url+'/implementation-plan',v=>v.plan?.status==='Proposed');
+  await main.getByText('Exact plan binding',{exact:true}).click();
+  await main.getByText('Plan: '+proposedPlan.plan.planSha256,{exact:true}).waitFor();
   await button('Review plan approval').click();
   await button('Approve implementation plan').click();
   await button('Continue to engineering').click();
