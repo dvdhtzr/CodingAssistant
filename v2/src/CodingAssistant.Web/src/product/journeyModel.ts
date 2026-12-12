@@ -30,7 +30,7 @@ type ReadyEvidence={
   recovery:RecoveryEvidence;policy:Policy|null;collaboration:Awaited<ReturnType<typeof readSession>>;activeRoles:readonly string[];
 };
 export type JourneyEvidence=
-  | {kind:'loading'|'read-error'|'mutation-uncertain';projectId:string}
+  | {kind:'loading'|'read-error'|'mutation-uncertain'|'mutation-pending';projectId:string}
   | ({kind:'ready'}&ReadyEvidence);
 
 // Presentation only: the returned action is a recommendation, never admission.
@@ -131,6 +131,7 @@ export function deriveJourney(projectId:string,evidence:JourneyEvidence):Journey
   if(evidence.projectId!==projectId)return uncertain('Saved state belongs to a different project.');
   if(evidence.kind==='loading')return state('discovery','waiting','home','Engineering team','Reading saved project state.');
   if(evidence.kind==='read-error')return uncertain('Saved state could not be read. Refresh before continuing.');
+  if(evidence.kind==='mutation-pending')return state('discovery','waiting','home','Engineering team','A local Host request is pending. Wait for its saved outcome; no automatic retry.');
   if(evidence.kind==='mutation-uncertain')return uncertain('The previous operation outcome is unconfirmed. Reconcile the exact saved operation; do not retry it.');
   // Explicit guard keeps the union narrow and fails closed for unexpected callers.
   if(evidence.kind!=='ready')return uncertain('Unknown readback state.');

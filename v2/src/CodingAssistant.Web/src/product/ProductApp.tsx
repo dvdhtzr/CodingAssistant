@@ -3,7 +3,9 @@ import { ApiError } from '../shared/api';
 import { ProductClient } from './client';
 import { useProductActivity, type ActivityState } from './activity';
 import { navigationHash, readNavigation, type Destination, type Navigation, type Project } from './model';
-import { ProjectScope, useProjectRecord } from './scope';
+import { ProjectScope, useProjectRecord, useProjectScope } from './scope';
+import { createMutationLedger, type MutationLedger } from './mutationLedger';
+import { useOwnerAction } from './ownerAction';
 import { CreateProject, DeleteProject } from './ProjectForms';
 import { Conversation } from './Conversation';
 import { Planning } from './Planning';
@@ -65,16 +67,17 @@ export function ProductApp() {
   const [auth, setAuth] = useState<{ token: string | null; generation: number }>({ token: null, generation: 0 });
   const client = useMemo(() => new ProductClient(auth.token), [auth]);
   const [theme, setTheme] = useState(initialTheme);
+  const [ledger] = useState(createMutationLedger);
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     try { localStorage.setItem('ca-v9-theme', theme); } catch { /* preference only */ }
   }, [theme]);
   const reconnect = (token: string | null) => setAuth(old => ({ token, generation: old.generation + 1 }));
-  return <Studio key={auth.generation} client={client} reconnect={reconnect} theme={theme}
+  return <Studio key={auth.generation} client={client} ledger={ledger} reconnect={reconnect} theme={theme}
     toggleTheme={() => setTheme(old => old === 'dark' ? 'light' : 'dark')} />;
 }
 
-function Studio({ client, reconnect, theme, toggleTheme }: { client: ProductClient; reconnect: (token: string | null) => void;
+function Studio({ client, ledger, reconnect, theme, toggleTheme }: { client: ProductClient; ledger:MutationLedger; reconnect: (token: string | null) => void;
   theme: string; toggleTheme: () => void }) {
   const { nav, navigate } = useNavigation();
   const [features, setFeatures] = useState<Features | null>(null);
@@ -141,7 +144,7 @@ function Studio({ client, reconnect, theme, toggleTheme }: { client: ProductClie
       <button aria-label={'Switch to ' + (theme === 'dark' ? 'light' : 'dark') + ' theme'} onClick={toggleTheme}>{theme === 'dark' ? 'Light' : 'Dark'} theme</button>
       <button disabled={busy} onClick={() => reconnect(null)}>Reconnect</button>
     </header>
-    <ProjectScope client={client} projectId={nav.projectId} epoch={activity.epoch}>
+    <ProjectScope client={client} projectId={nav.projectId} epoch={activity.epoch} ledger={ledger}>
     <div className="workspace">
       <aside className="sidebar" aria-label="Projects and navigation">
         <button className="primary new-project" disabled={busy} onClick={() => setCreating(true)}>＋ New project</button>
@@ -188,6 +191,8 @@ function ProjectWorkroom({ destination, activity, client, onBusy, onDeleted, ref
   { destination: Destination; activity: ActivityState; client: ProductClient; onBusy: (busy: boolean) => void;
     onDeleted: (id: string) => void; refreshProjects: () => Promise<void>; features: Features; navigate: (dest: Destination) => void }) {
   const query = useProjectRecord();
+  const {mutationState}=useProjectScope();
+  const recovery=useOwnerAction(onBusy,query.reload);
   const knowledgeEnabled=features.knowledgeEnabled;
   const [role,setRole]=useState<RoleOperation>('requirements/draft');
   const openKnowledge=(next:RoleOperation)=>{if(knowledgeEnabled){setRole(next);navigate('knowledge');}};
@@ -201,6 +206,9 @@ function ProjectWorkroom({ destination, activity, client, onBusy, onDeleted, ref
     <p className="eyebrow">Saved project · Revision {project.revision}</p>
     <h1>{project.title}</h1>
     {query.error && <p role="alert" className="error">{query.error} Showing last successful readback.</p>}
+    {(mutationState==='uncertain'||recovery.busy)&&<div className="next-step"><p role="alert">A prior operation has an unconfirmed outcome. Reconcile its exact saved readback before another operation. Nothing is replayed.</p>
+      {recovery.error&&<p role="alert" className="error">{recovery.error}</p>}
+      <button disabled={recovery.busy} onClick={()=>void recovery.reconcile(s=>client.project(project.id,s))}>Reconcile saved operation</button></div>}
     {!available(destination,features)&&<p role="status">This capability is disabled on the local Host. No capability request was made.</p>}
     {destination==='activity'&&<><h2>Activity history</h2><ActivityList activity={activity}/>{features.observatoryEnabled&&<ObservationHistory/>}</>}
     {(destination==='home'||!enabledDestinations.has(destination))&&<><h2>Objective</h2><p className="objective">{project.objective}</p>
@@ -208,7 +216,7 @@ function ProjectWorkroom({ destination, activity, client, onBusy, onDeleted, ref
       {!enabledDestinations.has(destination)&&<p>That workspace is not yet integrated.</p>}
       <div className="next-step"><h2>Product discovery</h2><p>Work with the Product Owner to establish requirements.</p>
         <button className="primary" onClick={()=>navigate('conversation')}>Open conversation</button></div>
-      <DeleteProject client={client} project={project} onBusy={onBusy} onDeleted={onDeleted} refreshProjects={refreshProjects}/></>}
+      <DeleteProject client={client} project={project} onBusy={onBusy} onDeleted={onDeleted} refreshProjects={refreshProjects} blocked={mutationState!=='idle'}/></>}
     {(visited.has('conversation')||destination==='conversation')&&<div hidden={destination!=='conversation'}>
       <Conversation onBusy={onBusy} onPlanning={()=>navigate('planning')} knowledgeEnabled={knowledgeEnabled} onKnowledge={()=>openKnowledge('requirements/draft')}/></div>}
     {(visited.has('planning')||destination==='planning')&&<div hidden={destination!=='planning'}>

@@ -1,22 +1,25 @@
-import { createContext, useContext, useEffect, useMemo, useState, useCallback, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState, useCallback, useSyncExternalStore, type ReactNode } from 'react';
 import type { ProductClient } from './client';
 import type { Project } from './model';
+import type { MutationLedger, MutationState } from './mutationLedger';
 
 type Entry = { epoch: number; value: unknown };
-type Scope = { client: ProductClient; projectId: string; epoch: number; cache: Map<string, Entry>; invalidate: () => void; claimMutation: () => (() => void) | null };
+type Scope = { client: ProductClient; projectId: string; epoch: number; cache: Map<string, Entry>; invalidate: () => void; claimMutation: () => (() => void) | null; ledger:MutationLedger; mutationState:MutationState };
 const Context = createContext<Scope | null>(null);
 
 // One scoped cache, discarded when project or authenticated client changes.
 // The event epoch invalidates read projections; it is not a server revision.
-export function ProjectScope({ client, projectId, epoch, children }: Omit<Scope, 'cache' | 'invalidate' | 'claimMutation'> & { children: ReactNode }) {
+export function ProjectScope({ client, projectId, epoch, ledger, children }: Omit<Scope, 'cache' | 'invalidate' | 'claimMutation' | 'mutationState'> & { children: ReactNode }) {
   const cache = useMemo(() => new Map<string, Entry>(), [client, projectId]);
   const [invalidations,setInvalidations]=useState(0);
   const invalidate=useCallback(()=>setInvalidations(n=>n+1),[]);
-  const claimMutation=useMemo(()=>{
-    let claimed=false;
-    return ()=>{if(claimed)return null;claimed=true;return ()=>{claimed=false;};};
-  },[client,projectId]);
-  const value = useMemo(() => ({ client, projectId, epoch: epoch + invalidations, cache, invalidate, claimMutation }), [client, projectId, epoch, invalidations, cache, invalidate, claimMutation]);
+  const snapshot=useCallback(()=>ledger.snapshot(projectId),[ledger,projectId]);
+  const mutationState=useSyncExternalStore(ledger.subscribe,snapshot,snapshot);
+  const claimMutation=useCallback(()=>{
+    const claim=ledger.begin(projectId);
+    return claim?()=>claim.settle(false):null;
+  },[ledger,projectId]);
+  const value = useMemo(() => ({ client, projectId, epoch: epoch + invalidations, cache, invalidate, claimMutation, ledger, mutationState }), [client, projectId, epoch, invalidations, cache, invalidate, claimMutation, ledger, mutationState]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 

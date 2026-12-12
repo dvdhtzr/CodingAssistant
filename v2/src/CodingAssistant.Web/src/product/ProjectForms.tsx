@@ -60,15 +60,15 @@ export function CreateProject({ client, onCreated, onCancel, onBusy, refreshProj
   </section>;
 }
 
-export function DeleteProject({ client, project, onDeleted, onBusy, refreshProjects }:
+export function DeleteProject({ client, project, onDeleted, onBusy, refreshProjects, blocked=false }:
   { client: ProductClient; project: Project; onDeleted: (id: string) => void; onBusy: (busy: boolean) => void;
-    refreshProjects: () => Promise<void> }) {
+    refreshProjects: () => Promise<void>; blocked?:boolean }) {
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [uncertain, setUncertain] = useState(false);
   async function remove() {
-    if (busy || !confirm || uncertain) return;
+    if (blocked || busy || !confirm || uncertain) return;
     setBusy(true); onBusy(true); setError('');
     try {
       await client.delete(project.id, new AbortController().signal);
@@ -88,11 +88,11 @@ export function DeleteProject({ client, project, onDeleted, onBusy, refreshProje
     } finally { setBusy(false); onBusy(false); }
   }
   return <section className="danger-section" aria-label="Project deletion">
-    <button className="danger" onClick={() => setConfirm(true)} disabled={busy || confirm || uncertain}>Delete project</button>
+    <button className="danger" onClick={() => setConfirm(true)} disabled={blocked || busy || confirm || uncertain}>Delete project</button>
     {confirm && <div className="confirmation">
       <p>Delete <strong>{project.title}</strong> and its saved project records? The Host rejects deletion while unfinished jobs exist.</p>
       <div className="button-row">
-        <button className="danger" onClick={() => void remove()} disabled={busy || uncertain}>{busy ? 'Deleting…' : 'Confirm deletion'}</button>
+        <button className="danger" onClick={() => void remove()} disabled={blocked || busy || uncertain}>{busy ? 'Deleting…' : 'Confirm deletion'}</button>
         <button onClick={() => setConfirm(false)} disabled={busy}>Cancel</button>
       </div>
     </div>}

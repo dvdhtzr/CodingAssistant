@@ -1,5 +1,6 @@
 import type {ProductClient} from './client';
-import {useProjectQuery} from './scope';
+import {useProjectQuery,useProjectScope} from './scope';
+import type {ActivityState} from './activity';
 import {readInterview} from './Conversation';
 import {readDecisions,readPlan} from './Planning';
 import {readRun,readPolicy} from './Engineering';
@@ -40,9 +41,12 @@ export async function readJourney(client:ProductClient,projectId:string,signal:A
 
 // A cached last-successful projection is never action eligibility during a fresh
 // read or after a failed read. Scope cancellation and event invalidation are reused.
-export function useJourney(){
+export function useJourney(activity:ActivityState){
+  const {mutationState}=useProjectScope();
   const q=useProjectQuery('guided-journey',readJourney);
-  const evidence:JourneyEvidence=q.error?{kind:'read-error',projectId:q.projectId}:
-    q.loading||!q.value?{kind:'loading',projectId:q.projectId}:q.value;
+  const evidence:JourneyEvidence=mutationState==='uncertain'?{kind:'mutation-uncertain',projectId:q.projectId}:
+    mutationState==='busy'?{kind:'mutation-pending',projectId:q.projectId}:
+    q.error||activity.status==='Stale'?{kind:'read-error',projectId:q.projectId}:
+    q.loading||!q.value||activity.projectId!==q.projectId?{kind:'loading',projectId:q.projectId}:q.value;
   return {state:deriveJourney(q.projectId,evidence),evidence,reload:q.reload};
 }
