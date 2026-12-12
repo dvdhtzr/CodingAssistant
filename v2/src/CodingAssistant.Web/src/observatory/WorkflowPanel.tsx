@@ -25,6 +25,7 @@ export function WorkflowPanel({ projectId, snapshot, selected, onSelect, mode, o
   const recordButton = (record: WorkflowRecord) => <button type="button"
     className={'workflow-event ' + (selected?.sequence === record.event.sequence ? 'chosen' : '')}
     aria-pressed={selected?.sequence === record.event.sequence} data-workflow-sequence={record.event.sequence}
+    data-workflow-edge={record.edge?.classification} data-workflow-from={record.edge?.from} data-workflow-to={record.edge?.to}
     onClick={() => onSelect(record.event)}>
     <strong>#{record.event.sequence} · {record.stage ?? record.event.label}</strong>
     <small>{record.event.kind} · {record.event.origin}</small>
@@ -66,7 +67,7 @@ export function WorkflowPanel({ projectId, snapshot, selected, onSelect, mode, o
           <thead><tr>{workflowActors.map(([id, name]) => <th scope="col" key={id}>{name}</th>)}</tr></thead>
           <tbody>{shown.map(record => <tr key={record.event.sequence} className={record.edge?.classification === 'recorded-proposal' ? 'workflow-proposal' : ''}>
             {workflowActors.map(([id]) => <td key={id}>{record.event.actor === id ? recordButton(record) :
-              record.edge?.to === id ? <button className="workflow-recipient" aria-pressed={selected?.sequence === record.event.sequence}
+              record.edge?.to === id ? <button className="workflow-recipient" data-workflow-recipient={record.event.sequence} aria-pressed={selected?.sequence === record.event.sequence}
                 onClick={() => onSelect(record.event)}>#{record.event.sequence} · {record.edge.classification === 'recorded-proposal' ? 'Proposed to' : 'Recipient'}<small>From {actorName(record.edge.from)}</small></button> : null}</td>)}
           </tr>)}</tbody></table>}
     </div>

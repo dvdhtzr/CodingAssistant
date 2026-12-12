@@ -476,3 +476,21 @@ test('AO5 layout preferences are bounded and contain no project or selection dat
     { width: 2, collapsed: false, pane: 'normal' });
   assert.deepEqual(readWorkspaceLayout('invalid'), { width: 2, collapsed: false, pane: 'normal' });
 });
+
+test('AO5 retains distinct round and retry evidence, withholds conflicting invocation identity', () => {
+  const id = 'a'.repeat(32), invocationId = 'b'.repeat(32);
+  const step = (sequence: number, stage: string, round: number, attempt: number) => event(sequence, {
+    kind: 'ObservatoryInvocationObserved', referenceType: 'ObservatoryInvocation', referenceId: invocationId,
+    payload: { schemaVersion: 1, stage, round, attempt, leaseId: null, hostMessageCount: null }
+  });
+  const steps = [step(1, 'InvocationStarted', 0, 0), step(2, 'ValidationRejected', 1, 1),
+    step(3, 'CorrectionAppended', 1, 1), step(4, 'RoundStarted', 2, 2), step(5, 'InvocationStopped', 2, 2)];
+  const projected = workflowProjection(id, id, steps, new Map());
+  assert.deepEqual(projected.records.map(r => [r.stage, r.round, r.attempt]), [
+    ['InvocationStarted', 0, 0], ['ValidationRejected', 1, 1], ['CorrectionAppended', 1, 1],
+    ['RoundStarted', 2, 2], ['InvocationStopped', 2, 2]]);
+  assert.ok(projected.records.every(r => r.edge === null && r.outcome === 'Invocation stopped'));
+  const conflict = workflowProjection(id, id, [...steps, step(2, 'RoundStarted', 3, 3)], new Map());
+  assert.equal(conflict.rejected, 2);
+  assert.ok(conflict.records.every(r => r.identityConflict && r.invocationId === null));
+});

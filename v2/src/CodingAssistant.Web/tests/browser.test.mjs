@@ -42,7 +42,8 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
   try {
     browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
-    let events = [makeEvent(2, 'TaskAssignment', 'TechnicalLead', 'TEST FIXTURE assignment'),
+    let events = [{ ...makeEvent(2, 'TaskAssignment', 'TechnicalLead', 'TEST FIXTURE assignment'),
+      toActor: 'SoftwareEngineer', referenceType: 'EngineeringMessage' },
       makeEvent(8, 'TaskCompleted', 'SoftwareEngineer', 'TEST FIXTURE source saved')];
     const requests = [];
     const unexpected = [];
@@ -286,6 +287,33 @@ test('built AO1 workspace renders fixture evidence, freezes presentation, filter
     assert.deepEqual(await debuggerPanel.locator('.debug-step span').allTextContents(),
       ['#14 · LeaseLinked', '#15 · ProviderObserved', '#16 · RoundStarted']);
     assert.equal(await debuggerPanel.locator('.debug-step.chosen span').textContent(), '#15 · ProviderObserved');
+    await page.getByRole('button', { name: 'Workflow', exact: true }).click();
+    const workflow = page.getByRole('region', { name: 'Workflow Explorer' });
+    for (const mode of ['Timeline', 'Flow diagram', 'Sequence diagram']) {
+      await workflow.getByRole('button', { name: mode, exact: true }).click();
+      assert.equal(await workflow.locator('[data-workflow-sequence="15"]').getAttribute('aria-pressed'), 'true');
+      const edge = workflow.locator('[data-workflow-sequence="2"]');
+      assert.equal(await edge.getAttribute('data-workflow-from'), 'TechnicalLead');
+      assert.equal(await edge.getAttribute('data-workflow-to'), 'SoftwareEngineer');
+      assert.equal(await workflow.locator('[data-workflow-edge]').count(), 1);
+      assert.equal(await workflow.locator('[data-workflow-sequence="8"]').getAttribute('data-workflow-edge'), null);
+    }
+    assert.equal(await workflow.locator('[data-workflow-recipient="2"]').count(), 1);
+    await workflow.getByRole('button', { name: 'Timeline', exact: true }).click();
+    await workflow.locator('[data-workflow-sequence="2"]').focus();
+    await page.keyboard.press('Enter');
+    await page.getByRole('heading', { name: 'TEST FIXTURE assignment' }).waitFor();
+    await workflow.locator('[data-workflow-sequence="15"]').click();
+    await page.getByRole('button', { name: 'Maximize inspector', exact: true }).click();
+    assert.equal(await workflow.isVisible(), false);
+    await page.getByRole('button', { name: 'Restore inspector', exact: true }).click();
+    assert.equal(await workflow.isVisible(), true);
+    await page.getByRole('button', { name: 'Maximize workspace', exact: true }).click();
+    assert.equal(await page.getByRole('region', { name: 'Event inspector' }).isVisible(), false);
+    await page.getByRole('button', { name: 'Restore workspace layout', exact: true }).click();
+    assert.equal(await page.getByRole('region', { name: 'Event inspector' }).isVisible(), true);
+    await page.getByRole('button', { name: 'Debugger', exact: true }).click();
+    await debuggerPanel.getByRole('button', { name: /#15 · ProviderObserved/ }).waitFor();
     await debuggerPanel.getByRole('textbox', { name: 'Search invocations' }).fill('missing-invocation');
     await debuggerPanel.getByText('No matching invocation observations in this window.').waitFor();
     await debuggerPanel.getByRole('textbox', { name: 'Search invocations' }).fill(invocation);

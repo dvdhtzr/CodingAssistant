@@ -42,11 +42,14 @@ export function workflowProjection(projectId: string, snapshotProjectId: string,
   const valid = events.filter(event => Number.isSafeInteger(event.sequence) && event.sequence > 0 &&
     counts.get(event.sequence) === 1 && actors.has(event.actor) &&
     (event.origin === 'HostObservation' || event.origin === 'AgentProposal'));
+  const validSet = new Set(valid);
+  const conflictedInvocations = new Set(events.filter(event => !validSet.has(event) &&
+    event.kind === 'ObservatoryInvocationObserved' && event.referenceType === 'ObservatoryInvocation').map(event => event.referenceId));
   const groups = new Map(invocationGroups(valid, leases).map(group => [group.id, group]));
   const records = valid.map(event => {
     const trace = operationalTrace(event);
     const group = event.referenceId && trace ? groups.get(event.referenceId) : undefined;
-    const identityConflict = group?.identityConflict === true ||
+    const identityConflict = group?.identityConflict === true || (trace !== null && conflictedInvocations.has(event.referenceId)) ||
       (event.kind === 'ObservatoryInvocationObserved' && !trace);
     const edge: WorkflowEdge | null = !identityConflict && handoffs.has(event.kind) &&
       event.toActor !== null && actors.has(event.toActor) && event.actor !== event.toActor &&
