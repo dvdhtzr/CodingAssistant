@@ -93,7 +93,7 @@ export function Quality({onBusy,onEngineering,onKnowledge}:{onBusy:(busy:boolean
       <details onToggle={e=>setScopeOpen(e.currentTarget.open)}><summary>Read source readiness and verification scope</summary>{scopeOpen&&<ScopeEvidence key={run.run.id} runId={run.run.id}/>}</details>
       <details onToggle={e=>setAtlasOpen(e.currentTarget.open)}><summary>Explore Code Atlas and retained graph checkpoints</summary>{atlasOpen&&<AtlasWorkspace key={run.run.id} run={run}/>}</details></>}
     <details onToggle={e=>setImportsOpen(e.currentTarget.open)}><summary>Import or compare a public GitHub commit</summary>{importsOpen&&<PublicAtlasImports onBusy={onBusy}/>}</details>
-    <section className="next-step"><h3>Independent reviews</h3>
+    <section className="next-step" id="journey-reviews" tabIndex={-1}><h3>Independent reviews</h3>
       {onKnowledge&&<div className="button-row"><button disabled={action.busy} onClick={()=>onKnowledge('lead')}>Select Knowledge for Lead review</button><button disabled={action.busy} onClick={()=>onKnowledge('qa')}>Select Knowledge for QA review</button></div>}
       {!eligible&&<p>Start is unavailable until the Host reports complete current source and exact lineage.</p>}
       {(['lead','qa'] as const).map(kind=>{const r=kind==='lead'?lead.value:qa.value;return <div key={kind}>
@@ -117,7 +117,7 @@ function HistoricalSource({runId,onBusy,onClose}:{runId:string;onBusy:(busy:bool
 }
 function DeliveryPanel({evidence,onHistorical}:{evidence:Awaited<ReturnType<typeof readDelivery>>;onHistorical:(id:string)=>void}){
   const d=evidence.summary,e=evidence.details;
-  return <section className="next-step"><h3>Delivery evidence</h3>
+  return <section className="next-step" id="journey-delivery" tabIndex={-1}><h3>Delivery evidence</h3>
     <p>Implementation: {d.implementationComplete?'Complete source reported':'Incomplete'} · Current source: {d.currentSource?'Yes':'No'}</p>
     <dl className="evidence-grid">{Object.entries(d.verification).filter(([k])=>k!=='mandatoryRuntimeChecks').map(([k,v])=><div key={k}><dt>{k}</dt><dd>{String(v??'Unavailable')}</dd></div>)}</dl>
     <h4>Remaining blockers</h4><ul>{d.blockers.map(b=><li key={b}>{b}</li>)}</ul>

@@ -60,7 +60,7 @@ export function Conversation({onBusy,onPlanning,knowledgeEnabled,onKnowledge}: {
       fresh=>fresh.specification?.status==='Approved'&&fresh.specification.version===spec.version&&fresh.specification.sha256===spec.sha256);
     if(saved)onPlanning();
   };
-  return <section className="conversation">
+  return <section className="conversation" id="journey-conversation" tabIndex={-1}>
     <div className="section-heading"><h2>Product Owner</h2><button disabled={action.busy} onClick={()=>void action.reconcile(readback)}>Refresh saved conversation</button></div>
     <p className="muted">{interview.model?'Pinned local model: '+interview.model:'Uses the configured local Product Owner model.'} · {answers} saved owner answers</p>
     {query.error&&<p role="alert" className="error">{query.error} Actions disabled until refreshed.</p>}
@@ -78,7 +78,7 @@ export function Conversation({onBusy,onPlanning,knowledgeEnabled,onKnowledge}: {
         {knowledgeEnabled&&<button disabled={action.busy} onClick={onKnowledge}>Select Knowledge for requirements drafting</button>}
       </div>}
     </>}
-    {interview.specification&&<section className="next-step"><h2>Saved specification</h2>
+    {interview.specification&&<section className="next-step" id="journey-specification" tabIndex={-1}><h2>Saved specification</h2>
       <pre className="saved-text">{interview.specification.content}</pre>
       <SpecificationApproval key={interview.specification.sha256} spec={interview.specification} disabled={disabled} onApprove={()=>void approve(interview.specification!)}/>
       {interview.specification.status==='Approved'&&<button className="primary" disabled={disabled} onClick={onPlanning}>Continue to architecture</button>}

@@ -6,6 +6,10 @@ import { navigationHash, readNavigation, type Destination, type Navigation, type
 import { ProjectScope, useProjectRecord, useProjectScope } from './scope';
 import { createMutationLedger, type MutationLedger } from './mutationLedger';
 import { useOwnerAction } from './ownerAction';
+import { useJourney } from './journeyReadback';
+import { JourneyGuide } from './JourneyGuide';
+import { journeyAnchor, landingDestination } from './journeyPresentation';
+import type { JourneyState } from './journeyModel';
 import { CreateProject, DeleteProject } from './ProjectForms';
 import { Conversation } from './Conversation';
 import { Planning } from './Planning';
@@ -24,7 +28,7 @@ const destinations: { id: Destination; name: string }[] = [
   { id: 'quality', name: 'Source & quality' }, { id: 'activity', name: 'Activity' },
   { id: 'knowledge', name: 'Knowledge' }, { id: 'mcp', name: 'Capabilities (MCP)' },
 ];
-const enabledDestinations = new Set<Destination>(['home','conversation','planning','engineering','quality','activity','knowledge','mcp']);
+const enabledDestinations = new Set<Destination>(['journey','home','conversation','planning','engineering','quality','activity','knowledge','mcp']);
 function available(dest:Destination,features:Features){return enabledDestinations.has(dest)&&(dest!=='knowledge'||features.knowledgeEnabled)&&(dest!=='mcp'||features.mcpFixtureEnabled);}
 
 function useNavigation() {
@@ -121,7 +125,7 @@ function Studio({ client, ledger, reconnect, theme, toggleTheme }: { client: Pro
     }
   }, [client]);
 
-  const open = (id: string, destination: Destination = 'home') => {
+  const open = (id: string, destination: Destination = 'journey') => {
     setCreating(false); navigate({ projectId: id, destination });
   };
   const deleted = (id: string) => {
@@ -131,7 +135,7 @@ function Studio({ client, ledger, reconnect, theme, toggleTheme }: { client: Pro
   };
   const created = (project: Project) => {
     setProjects(old => [project, ...old.filter(p => p.id !== project.id)].slice(0, 100));
-    open(project.id);
+    open(project.id,'conversation');
     void refreshProjects().catch(() => undefined);
   };
   if (state === 'connecting') return <main className="sign-in panel"><h1>CodingAssistant</h1><p role="status">Connecting to the local Host…</p></main>;
@@ -187,12 +191,42 @@ function Studio({ client, ledger, reconnect, theme, toggleTheme }: { client: Pro
   </div>;
 }
 
-function ProjectWorkroom({ destination, activity, client, onBusy, onDeleted, refreshProjects, features, navigate }:
+function ProjectWorkroom({ destination: route, activity, client, onBusy, onDeleted, refreshProjects, features, navigate }:
   { destination: Destination; activity: ActivityState; client: ProductClient; onBusy: (busy: boolean) => void;
     onDeleted: (id: string) => void; refreshProjects: () => Promise<void>; features: Features; navigate: (dest: Destination) => void }) {
   const query = useProjectRecord();
-  const {mutationState}=useProjectScope();
+  const {mutationState,projectId}=useProjectScope();
   const recovery=useOwnerAction(onBusy,query.reload);
+  const journey=useJourney(activity);
+  const [landing,setLanding]=useState<Destination|null>(null);
+  const [focusRequest,setFocusRequest]=useState<{destination:Destination;id:string}|null>(null);
+  const destination=route==='journey'?(landing??'home'):route;
+  useEffect(()=>{
+    if(route!=='journey'){setLanding(null);return;}
+    if(landing===null&&journey.evidence.kind==='ready'){
+      const target=landingDestination(journey.state);
+      if(target&&available(target,features))setLanding(target);
+    }
+  },[route,landing,journey.evidence.kind,journey.state.status,journey.state.destination,features]);
+  // This callback can complete after an awaited owner mutation. Never navigate
+  // another project or override an explicit inspection route chosen meanwhile.
+  function navigateFrom(next:Destination){
+    const current=readNavigation(location.hash);
+    if(current.projectId===projectId&&current.destination===route)navigate(next);
+  }
+  function continueTo(state:JourneyState){
+    const id=journeyAnchor(state);
+    if(!id||!available(state.destination,features))return;
+    setFocusRequest({destination:state.destination,id});
+    if(state.destination!==destination)navigateFrom(state.destination);
+  }
+  useEffect(()=>{
+    if(!focusRequest||focusRequest.destination!==destination)return;
+    const target=document.getElementById(focusRequest.id);
+    if(!target)return;
+    target.focus({preventScroll:true});target.scrollIntoView({block:'start'});
+    setFocusRequest(null);
+  },[destination,focusRequest,journey.evidence.kind]);
   const knowledgeEnabled=features.knowledgeEnabled;
   const [role,setRole]=useState<RoleOperation>('requirements/draft');
   const openKnowledge=(next:RoleOperation)=>{if(knowledgeEnabled){setRole(next);navigate('knowledge');}};
@@ -206,25 +240,24 @@ function ProjectWorkroom({ destination, activity, client, onBusy, onDeleted, ref
     <p className="eyebrow">Saved project · Revision {project.revision}</p>
     <h1>{project.title}</h1>
     {query.error && <p role="alert" className="error">{query.error} Showing last successful readback.</p>}
-    {(mutationState==='uncertain'||recovery.busy)&&<div className="next-step"><p role="alert">A prior operation has an unconfirmed outcome. Reconcile its exact saved readback before another operation. Nothing is replayed.</p>
-      {recovery.error&&<p role="alert" className="error">{recovery.error}</p>}
-      <button disabled={recovery.busy} onClick={()=>void recovery.reconcile(s=>client.project(project.id,s))}>Reconcile saved operation</button></div>}
+    <JourneyGuide state={journey.state} destination={destination} activity={activity} reload={journey.reload} continueTo={continueTo}
+      uncertain={mutationState==='uncertain'} reconciling={recovery.localBusy}
+      reconcile={()=>void recovery.reconcile(s=>client.project(project.id,s))} error={recovery.error}/>
+    {destination!=='home'&&<details className="journey-objective"><summary>Project objective</summary><p className="objective">{project.objective}</p></details>}
     {!available(destination,features)&&<p role="status">This capability is disabled on the local Host. No capability request was made.</p>}
     {destination==='activity'&&<><h2>Activity history</h2><ActivityList activity={activity}/>{features.observatoryEnabled&&<ObservationHistory/>}</>}
     {(destination==='home'||!enabledDestinations.has(destination))&&<><h2>Objective</h2><p className="objective">{project.objective}</p>
       <p className="muted">Created {new Date(project.createdUtc).toLocaleString()}</p>
       {!enabledDestinations.has(destination)&&<p>That workspace is not yet integrated.</p>}
-      <div className="next-step"><h2>Product discovery</h2><p>Work with the Product Owner to establish requirements.</p>
-        <button className="primary" onClick={()=>navigate('conversation')}>Open conversation</button></div>
       <DeleteProject client={client} project={project} onBusy={onBusy} onDeleted={onDeleted} refreshProjects={refreshProjects} blocked={mutationState!=='idle'}/></>}
     {(visited.has('conversation')||destination==='conversation')&&<div hidden={destination!=='conversation'}>
-      <Conversation onBusy={onBusy} onPlanning={()=>navigate('planning')} knowledgeEnabled={knowledgeEnabled} onKnowledge={()=>openKnowledge('requirements/draft')}/></div>}
+      <Conversation onBusy={onBusy} onPlanning={()=>navigateFrom('planning')} knowledgeEnabled={knowledgeEnabled} onKnowledge={()=>openKnowledge('requirements/draft')}/></div>}
     {(visited.has('planning')||destination==='planning')&&<div hidden={destination!=='planning'}>
-      <Planning onBusy={onBusy} onConversation={()=>navigate('conversation')} onEngineering={()=>navigate('engineering')} onQuality={()=>navigate('quality')} knowledgeEnabled={knowledgeEnabled} onKnowledge={()=>openKnowledge('plan/generate')}/></div>}
-    {destination==='engineering'&&<Engineering onBusy={onBusy} onQuality={()=>navigate('quality')} onPlanning={()=>navigate('planning')} onKnowledge={knowledgeEnabled?()=>openKnowledge('engineering/start'):undefined}/>}
+      <Planning onBusy={onBusy} onConversation={()=>navigate('conversation')} onEngineering={()=>navigateFrom('engineering')} onQuality={()=>navigate('quality')} knowledgeEnabled={knowledgeEnabled} onKnowledge={()=>openKnowledge('plan/generate')}/></div>}
+    {(visited.has('engineering')||destination==='engineering')&&<div hidden={destination!=='engineering'}><Engineering onBusy={onBusy} onQuality={()=>navigate('quality')} onPlanning={()=>navigate('planning')} onKnowledge={knowledgeEnabled?()=>openKnowledge('engineering/start'):undefined}/></div>}
     {destination==='knowledge'&&features.knowledgeEnabled&&<EmbeddedCapability key={'knowledge:'+role} kind="knowledge" role={role} onBusy={onBusy} onMcp={features.mcpFixtureEnabled?()=>navigate('mcp'):undefined}/>}
     {destination==='mcp'&&features.mcpFixtureEnabled&&<EmbeddedCapability kind="mcp" onBusy={onBusy}/>}
-    {destination==='quality'&&<Quality onBusy={onBusy} onEngineering={()=>navigate('engineering')} onKnowledge={knowledgeEnabled?kind=>openKnowledge(kind==='lead'?'lead-review/start':'qa-review/start'):undefined}/>}
+    {(visited.has('quality')||destination==='quality')&&<div hidden={destination!=='quality'}><Quality onBusy={onBusy} onEngineering={()=>navigate('engineering')} onKnowledge={knowledgeEnabled?kind=>openKnowledge(kind==='lead'?'lead-review/start':'qa-review/start'):undefined}/></div>}
   </section>;
 }
 

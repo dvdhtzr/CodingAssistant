@@ -130,7 +130,7 @@ export function RepairWorkspace({onBusy,run,delivery,lead,qa,onHistorical}:{onBu
         ...(exact.staged?{stagedProtocol:'static-web-staged-repair-v1'}:{})}}),action.projectId);
     },readback);
   }
-  return <section className="next-step"><div className="section-heading"><h3>Repair and independent recheck</h3><button disabled={action.busy} onClick={()=>void action.reconcile(readback)}>Refresh repair evidence</button></div>
+  return <section className="next-step" id="journey-repair" tabIndex={-1}><div className="section-heading"><h3>Repair and independent recheck</h3><button disabled={action.busy} onClick={()=>void action.reconcile(readback)}>Refresh repair evidence</button></div>
     {(p.error||cycles.error)&&<p role="alert">{p.error||cycles.error}</p>}{action.error&&<p role="alert" className="error">{action.error}</p>}
     {run?.run.state==='Generated'&&<Issues key={run.run.id} run={run} current={run} delivery={delivery} onBusy={onBusy}/>}
     {([['lead',lead],['qa',qa]] as const).map(([kind,r])=>r&&<button key={kind} disabled={disabled||inFlight||!currentReview(r,run,delivery)||r.state!=='Reviewed'||!r.reports.some(f=>f.findings.length)} onClick={()=>propose(r,kind)}>Prepare {kind==='lead'?'Lead':'QA'} finding proposal</button>)}

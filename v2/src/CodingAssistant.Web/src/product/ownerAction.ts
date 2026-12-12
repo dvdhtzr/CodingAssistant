@@ -80,5 +80,5 @@ export function useOwnerAction(onBusy: (busy: boolean) => void, reload: () => vo
       if(mounted.current&&!abort.signal.aborted)setError('Unable to read the exact saved operation. No new action authorized.');
     }finally{finish(abort,unconfirmed);}
   }
-  return {client,projectId,busy:busy||mutationState==='busy',error,uncertain,run,reconcile};
+  return {client,projectId,busy:busy||mutationState==='busy',localBusy:busy,error,uncertain,run,reconcile};
 }

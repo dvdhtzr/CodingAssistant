@@ -94,7 +94,7 @@ export function Engineering({onBusy,onQuality,onPlanning,onKnowledge}:{onBusy:(b
     {action.busy&&<p role="status">Waiting for local Host readback…</p>}
     {approved?<p>Current approved plan · revision {plan!.revision}</p>:<div className="next-step"><p>Engineering requires an approved current implementation plan.</p><button disabled={action.busy} onClick={onPlanning}>Review planning</button></div>}
     {plan&&<details><summary>Exact plan binding</summary><code className="digest">{plan.planSha256}</code></details>}
-    <div className="button-row">
+    <div className="button-row" id="journey-engineering" tabIndex={-1}>
       <button className="primary" disabled={disabled||!approved||active||!!confirm} onClick={()=>request('start')}>{run?'Start new source-only run':'Start source-only engineering'}</button>
       {resumable(run,plan)&&<button disabled={disabled||!!confirm} onClick={()=>request('resume')}>Resume from saved source</button>}
       {active&&<button disabled={disabled||!!confirm} onClick={()=>request('stop')}>Stop engineering run</button>}
