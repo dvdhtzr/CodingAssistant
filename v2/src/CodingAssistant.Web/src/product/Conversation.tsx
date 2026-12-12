@@ -1,0 +1,84 @@
+import { useState, type FormEvent } from 'react';
+import type { ProductClient } from './client';
+import { useProjectQuery } from './scope';
+import { composeAnswer, type Message, type Specification } from './planningModel';
+import { useOwnerAction } from './ownerAction';
+
+export const readInterview=(client:ProductClient,id:string,signal:AbortSignal)=>client.interview(id,signal);
+export function useInterview(){return useProjectQuery('interview',readInterview);}
+
+export function SpecificationApproval({ spec, disabled, onApprove }: {spec:Specification;disabled:boolean;onApprove:()=>void}) {
+  const [confirm,setConfirm]=useState(false);
+  return <div className="decision-actions">
+    <p className="muted">Version {spec.version} · {spec.status} · {spec.model}</p>
+    <details><summary>Exact specification binding</summary><code className="digest">{spec.sha256}</code></details>
+    {spec.status==='Draft'&&(!confirm?<button className="primary" disabled={disabled} onClick={()=>setConfirm(true)}>Review approval</button>:
+      <div className="confirmation"><p>Approve this exact specification version? This is requirements approval only, not execution permission.</p>
+        <div className="button-row"><button className="primary" disabled={disabled} onClick={()=>{setConfirm(false);onApprove();}}>Approve specification</button>
+        <button disabled={disabled} onClick={()=>setConfirm(false)}>Cancel</button></div></div>)}
+  </div>;
+}
+
+function Composer({ message, final, disabled, submit }: {message:Message;final:boolean;disabled:boolean;submit:(answer:string)=>Promise<boolean>}) {
+  const [selected,setSelected]=useState<string[]>([]);
+  const [custom,setCustom]=useState('');
+  const choice=message.choice;
+  let answer='';
+  try{answer=composeAnswer(choice,selected,custom);}catch{/* Empty/invalid input is not submitted. */}
+  function toggle(option:string){
+    setSelected(old=>choice?.kind==='single'?[option]:old.includes(option)?old.filter(s=>s!==option):[...old,option]);
+  }
+  async function send(e:FormEvent){e.preventDefault();if(!disabled&&answer&&await submit(answer)){setCustom('');setSelected([]);}}
+  return <form className="answer-composer" onSubmit={e=>void send(e)}>
+    {choice&&<fieldset disabled={disabled}><legend>{choice.kind==='multiple'?'Select one or more':'Select one'} (or enter your own answer)</legend>
+      {choice.options.map((option,index)=><label className="choice-row" key={index}><input type={choice.kind==='multiple'?'checkbox':'radio'}
+        name={'answer-'+message.sequence} checked={selected.includes(option)} onChange={()=>toggle(option)}/>{option}</label>)}
+      {selected.length>0&&<button type="button" onClick={()=>setSelected([])}>Clear selections</button>}
+    </fieldset>}
+    <label htmlFor="custom-answer">{choice?'Custom answer or additional details':'Your answer'}</label>
+    <textarea id="custom-answer" value={custom} onChange={e=>setCustom(e.target.value)} rows={4} maxLength={2400} disabled={disabled}/>
+    <button className="primary" disabled={disabled||!answer}>{final?'Save final answer':'Send answer'}</button>
+    {final&&<p className="muted">The Host acknowledges the final answer without another model question.</p>}
+  </form>;
+}
+
+export function Conversation({onBusy,onPlanning,knowledgeEnabled}: {onBusy:(busy:boolean)=>void;onPlanning:()=>void;knowledgeEnabled:boolean}) {
+  const query=useInterview();
+  const action=useOwnerAction(onBusy,query.reload);
+  const readback=(signal:AbortSignal)=>action.client.interview(action.projectId,signal);
+  const interview=query.value;
+  const disabled=query.loading||!!query.error||action.busy||action.uncertain;
+  if(!interview)return <section><h2>Product Owner</h2><p role={query.error?'alert':'status'}>{query.error??'Reading saved conversation…'}</p>
+    {query.error&&<button onClick={query.reload}>Retry</button>}</section>;
+  const last=interview.messages.at(-1);
+  const answers=interview.messages.filter(m=>m.role==='owner').length;
+  const submit=(message:string|null)=>action.run(signal=>action.client.interviewTurn(action.projectId,
+    {expectedSequence:interview.lastSequence,message,model:interview.model},signal),readback);
+  const draft=()=>action.run(signal=>action.client.draftSpecification(action.projectId,{expectedSequence:interview.lastSequence,model:interview.model},signal),readback);
+  const approve=(spec:Specification)=>action.run(signal=>action.client.approveSpecification(action.projectId,{version:spec.version,sha256:spec.sha256},signal),readback);
+  return <section className="conversation">
+    <div className="section-heading"><h2>Product Owner</h2><button disabled={action.busy} onClick={()=>void action.reconcile(readback)}>Refresh saved conversation</button></div>
+    <p className="muted">{interview.model?'Pinned local model: '+interview.model:'Uses the configured local Product Owner model.'} · {answers} saved owner answers</p>
+    {query.error&&<p role="alert" className="error">{query.error} Actions disabled until refreshed.</p>}
+    {action.error&&<p role="alert" className="error">{action.error}</p>}
+    {action.busy&&<p role="status">Waiting for the local Host. No automatic retry.</p>}
+    {!last?<div className="next-step"><p>Begin discovery with the Product Owner. This requests one local-model turn.</p>
+      <button className="primary" disabled={disabled} onClick={()=>void submit(null)}>Begin discovery</button></div>:<>
+      {interview.messages.length>1&&<details className="conversation-history"><summary>Earlier conversation ({interview.messages.length-1})</summary>
+        {interview.messages.slice(0,-1).map(m=><article key={m.sequence} className={'message '+m.role}><strong>{m.role==='owner'?'You':'Product Owner'}</strong><p>{m.content}</p></article>)}</details>}
+      <article className="message assistant"><strong>Product Owner</strong><p>{last.content}</p></article>
+      {answers<13&&<Composer key={last.sequence} message={last} final={interview.nextTurnIsFinalAnswer} disabled={disabled} submit={submit}/>}
+      {interview.readyForSpecification&&answers>0&&<div className="next-step"><h2>Requirements</h2>
+        <p>Draft the specification from this saved conversation. Review it before approving.</p>
+        <button disabled={disabled} onClick={()=>void draft()}>{interview.specification?'Draft new specification version':'Draft specification'}</button>
+        {knowledgeEnabled&&<p className="muted">Knowledge-aware drafting remains available through the existing explicitly authorized Knowledge workspace; integrated selection is scheduled for V9.6.</p>}
+      </div>}
+    </>}
+    {interview.specification&&<section className="next-step"><h2>Saved specification</h2>
+      <pre className="saved-text">{interview.specification.content}</pre>
+      <SpecificationApproval key={interview.specification.sha256} spec={interview.specification} disabled={disabled} onApprove={()=>void approve(interview.specification!)}/>
+      {interview.specification.status==='Approved'&&<button className="primary" disabled={disabled} onClick={onPlanning}>Continue to architecture</button>}
+      {interview.specification.status==='Superseded'&&<p className="muted">Superseded requirements cannot authorize current planning.</p>}
+    </section>}
+  </section>;
+}
