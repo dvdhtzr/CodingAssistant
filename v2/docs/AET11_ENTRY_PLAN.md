@@ -1,5 +1,18 @@
 # AET-11 — live qualification entry (authorized, not a pass)
 
+## AET-11.1 inventory readback — 2026-12-12
+
+V9 main automatic run [49020039016](https://github.com/dvdhtzr/CodingAssistant/actions/runs/49020039016) completed successfully: Ubuntu, Windows, verified Linux publish. Main closeout baseline e57b90ef0e585060c792ebfa0ec5593dd0ec9f6c. Owner reported `AET11_INVENTORY_PASS_PENDING_REVIEW`, exact remote main and feature branch at baseline, local checkout still at validated V9 head 14d6d0e2aa4f92631c237a4000f842caad8fa2ae. Readback is owner-reported inventory, not inference evidence. Ollama 0.40.21, .NET SDK 10.0.401, capacity 1; no actual inference or generated-source execution. Bind the new run to observed environment rather than reusing stale version pins from older cohorts.
+
+| Role(s) | Model | Digest |
+|---|---|---|
+| Product Owner, Solution Architect, Technical Lead, Lead Software Engineer | qwen3.5:9b | 56671c2ab9385f9cfcb404638e32cd62d88e3501d44822208363c010179a3c90 |
+| Software Engineer | qwen2.5-coder:14b | 9ec8897f747e246e970bc5cfdda85d22f1123dc2e3d34978a010a75968716849 |
+| QA Engineer | qwen3.6:35b-a3b | a7eb95c53bcf96b4bdd008d0fab4a5dac88047d9c1a7a9ab88ed453423fbd87c |
+| Embedding (not a seventh agent) | nomic-embed-text:v1.5 | 0a109f422b47e3a30ba2b10eca18548e944e8a23073ee3f3e947efcf3c45e59f |
+
+Next: switch clean checkout to exact qualification branch, recheck version and digests, build unchanged V2 product and run an isolated normal V2 Host on free loopback port 5100, fresh private data directory outside repo, Windows DPAPI browser session, exact model defaults, capacity one, metadata-only Observatory enabled, Knowledge available but no source/index grant yet. MCP fixture remains off for the initial ordinary workflow; later explicit bounded fixture lane. Protected capture, initial-engineer experimental protocol, native execution adapters and generated-source/production execution remain disabled. No live inference during startup; first live request is explicit owner Product Owner discovery on a fresh disposable Calculation Journal. Keep all artifacts and actual lease evidence local; no token disclosure or automatic approval. Do not call this inventory a full live qualification.
+
 2026-12-12 owner authorized next milestone after V9 acceptance, PR #335 merged at 2e49028a7355a01afddc698f68da740dc8876427. Use this alongside the original AET-11 definition and [owner-host runbook](../../docs/milestones/aet/AET_11_OWNER_HOST_QUALIFICATION.md), [20-scenario audit](../../docs/AET_ACCEPTANCE_AUDIT.md), [security](../../docs/SECURITY.md) and [execution promotion requirements](../../docs/EXECUTION_PROMOTION_REQUIREMENTS.md). This is an entry sequence, not a new milestone definition or relaxation of criteria.
 
 1. Confirm exact clean owner Windows checkout of accepted main after automatic main checks complete; then a dedicated feature/aet11-live-agent-qualification branch from the verified closeout main. Review original 20 scenarios, retained AO4 actual-role evidence, AK1–AK3, AO5, V8 D11/D12 (including E3/F) and V9. Bind existing qualified evidence, not repeat unchanged fixtures. No live call at preflight.
