@@ -55,7 +55,9 @@ public sealed partial class QualifiedInitialEngineerTests
             : Answer(unsafeAnswer);
         using var transport = new FixtureTransport(streaming, Answer(ScriptedChat.Implementation),
             tool, rejected, Answer(ScriptedChat.AppReply));
-        using var host = FixtureHost(streaming, native, true, transport, protectedCapture: true);
+        var captureTimings = new ProtectedCaptureTestDiagnostics();
+        using var host = FixtureHost(streaming, native, true, transport, protectedCapture: true,
+            captureDiagnostics: captureTimings);
         host.Chat.PlanReply = ScriptedChat.TwoTaskPlan;
         var callbacks = 0;
         var midReadCaptureCount = -1;
@@ -111,7 +113,10 @@ public sealed partial class QualifiedInitialEngineerTests
         Assert.Equal(2, await db.EngineeringSourceWrites.CountAsync(w => w.RunId == runId, Token));
         Assert.Equal(2, await db.EngineeringSourceProvenance.CountAsync(w => w.RunId == runId, Token));
         var captures = await db.ObservatoryCaptures.AsNoTracking().Where(row => row.ProjectId == project).ToListAsync(Token);
-        Assert.Equal(expectedCaptures, captures.Count);
+        Assert.True(captures.Count == expectedCaptures,
+            $"Expected {expectedCaptures} protected captures, actual {captures.Count}. " +
+            captureTimings.Describe(captures.Select(row =>
+                $"{row.InvocationId}/{row.Round}/{row.Classification}/{row.ConsultationOrdinal}")));
         Assert.Equal(expectedCaptures, await db.ObservatoryCaptureMetadata.CountAsync(Token));
         Assert.Equal(expectedCaptures == 0 ? 0 : level == RecordingLevel.FullProtocol ? 5 : 3, midReadCaptureCount);
         var events = await db.ActivityEvents.AsNoTracking().Where(row => row.ProjectId == project).ToListAsync(Token);
