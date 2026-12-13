@@ -93,7 +93,7 @@ public sealed class NativeOwnerLeaseTests : IDisposable
         }
 
         using var child = Process.Start(start) ?? throw new InvalidOperationException("Control did not start.");
-        var childError = child.StandardError.ReadToEndAsync();
+        var childError = child.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
         try
         {
             // Hosted runners can be heavily loaded while the other test assemblies
