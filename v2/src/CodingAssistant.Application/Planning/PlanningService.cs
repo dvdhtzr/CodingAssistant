@@ -27,7 +27,8 @@ public sealed class PlanningService(
     RoleModelService roleModels,
     SkillService skills,
     IActivityNotifier notifier,
-    TimeProvider clock)
+    TimeProvider clock,
+    ICoordinationPlanningWake? coordinationWake = null)
 {
     public const int SchemaVersion = 1;
 
@@ -142,10 +143,15 @@ public sealed class PlanningService(
         }
 
         _ = await projects.GetAsync(projectId, cancellation);
-        return await store.UpdateAsync(projectId, ErrorCode.StaleDecision, current =>
+        var reviewed = await store.UpdateAsync(projectId, ErrorCode.StaleDecision, current =>
             (current.ReviewDecision(topic, request.ExpectedRevision, request.ProposalSha256, request.Action,
                 request.SelectedOptionId, request.Confirmation, clock.GetUtcNow()), (IReadOnlyList<ActivityEvent>)[]),
             cancellation);
+        if (coordinationWake is not null)
+        {
+            await coordinationWake.AfterCommitAsync(projectId);
+        }
+        return reviewed;
     }
 
     /// <summary>Asks the Technical Lead for a plan bound to the current approvals and saves it for review.</summary>
@@ -233,6 +239,10 @@ public sealed class PlanningService(
             return (approved, (IReadOnlyList<ActivityEvent>)[handoff]);
         }, cancellation);
         await notifier.NotifyAsync(projectId, CancellationToken.None);
+        if (coordinationWake is not null)
+        {
+            await coordinationWake.AfterCommitAsync(projectId);
+        }
         return plan;
     }
 }

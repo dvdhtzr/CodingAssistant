@@ -192,6 +192,31 @@ internal sealed class EfCoordinationPlanningLifecycleStore(IDbContextFactory<App
         }
     }
 
+    public async Task<IReadOnlyList<JobId>> InterruptAsync(ProjectId project, string grantId, int revision,
+        string bindingSha256, CoordinationStopReason reason, CancellationToken cancellation)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+        var grant = await ExactAsync(context, project, grantId, cancellation);
+        _ = grant.Binding();
+        if (grant.Revision != revision || grant.BindingSha256 != bindingSha256)
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+
+        if (grant.State is not (CoordinationGrantState.Proposed or CoordinationGrantState.Approved))
+        {
+            return [];
+        }
+
+        var history = await HistoryAsync(context, grant, cancellation);
+        var now = clock.GetUtcNow();
+        Stop(context, grant, history, now >= grant.ExpiresUtc ? CoordinationStopReason.Expired : reason, now);
+        await context.SaveChangesAsync(cancellation);
+        await transaction.CommitAsync(cancellation);
+        return history.Select(i => JobId.Parse(i.JobId)).ToArray();
+    }
+
     public async Task RecoverAsync(CancellationToken cancellation)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellation);
@@ -211,7 +236,7 @@ internal sealed class EfCoordinationPlanningLifecycleStore(IDbContextFactory<App
         await transaction.CommitAsync(cancellation);
     }
 
-    private static void Stop(AppDbContext context, CoordinationGrant grant, IReadOnlyList<CoordinationIntent> history,
+    internal static void Stop(AppDbContext context, CoordinationGrant grant, IReadOnlyList<CoordinationIntent> history,
         CoordinationStopReason reason, DateTimeOffset now)
     {
         foreach (var intent in history.Where(i => i.State == CoordinationIntentState.Reserved))

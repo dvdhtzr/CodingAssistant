@@ -52,7 +52,8 @@ public sealed class DiscoveryService(
     ModelDefaults defaults,
     SkillService skills,
     IActivityNotifier notifier,
-    TimeProvider clock)
+    TimeProvider clock,
+    ICoordinationPlanningWake? coordinationWake = null)
 {
     public const string SkillName = "requirements-discovery";
 
@@ -107,6 +108,10 @@ public sealed class DiscoveryService(
             return (true, observation.Receipts("InterviewMessage", projectId.Value, saved.Sequence,
                 () => CanonicalJson.Hash(new { saved.Sequence, saved.Content, saved.ChoiceKind, saved.ChoiceOptionsJson }).Value, now));
         }, cancellation);
+        if (coordinationWake is not null)
+        {
+            await coordinationWake.AfterCommitAsync(projectId);
+        }
         return await interviews.LoadAsync(projectId, cancellation);
     }
 
@@ -196,6 +201,11 @@ public sealed class DiscoveryService(
         if (handedOff)
         {
             await notifier.NotifyAsync(projectId, CancellationToken.None);
+        }
+
+        if (coordinationWake is not null)
+        {
+            await coordinationWake.AfterCommitAsync(projectId);
         }
 
         return await interviews.LoadAsync(projectId, cancellation);

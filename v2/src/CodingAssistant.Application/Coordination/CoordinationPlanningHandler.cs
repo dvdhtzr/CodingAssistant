@@ -24,7 +24,8 @@ internal sealed class CoordinationPlanningHandler(
     DiscoveryService discovery,
     PlanningService planning,
     RoleModelService roleModels,
-    IModelCatalog catalog) : IJobHandler
+    IModelCatalog catalog,
+    ICoordinationPlanningWake wake) : IJobHandler
 {
     public string Kind => CoordinationPlanningJob.JobKind;
 
@@ -66,6 +67,10 @@ internal sealed class CoordinationPlanningHandler(
         await store.RequireCommittedAsync(job, hash, cancellation);
         return JobOutcome.Success;
     }
+
+    public Task AfterSucceededAsync(JobContext job, CancellationToken cancellation) =>
+        job.ProjectId is { } project && !cancellation.IsCancellationRequested
+            ? wake.AfterCommitAsync(project) : Task.CompletedTask;
 
     private async Task RequireModelAsync(JobContext job, CoordinationPlanningInput input, CancellationToken cancellation)
     {

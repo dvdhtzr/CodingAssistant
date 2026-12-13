@@ -28,6 +28,9 @@ public interface ICoordinationPlanningLifecycleStore
 
     Task<CoordinationWakeResult> AdvanceAsync(ProjectId project, CancellationToken cancellation);
 
+    Task<IReadOnlyList<JobId>> InterruptAsync(ProjectId project, string grantId, int revision,
+        string bindingSha256, CoordinationStopReason reason, CancellationToken cancellation);
+
     Task RecoverAsync(CancellationToken cancellation);
 }
 
