@@ -112,3 +112,27 @@ export function EngineeringTerminal({activity}:{activity:ActivityState}){
     <div className="ef-terminal-foot">{frozen?'Display paused only; Host work and readback continue.':'Saved metadata · bounded latest 500 records'}{activity.status==='Stale'?' · live readback stale':''}</div>
   </section>;
 }
+
+/** A read-only shared team conversation, not an unrestricted chat endpoint.
+ * Transcript, activity and agent proposal sequence spaces remain separate. */
+export function TeamConversation({activity}:{activity:ActivityState}){
+  const [open,setOpen]=useState(false);
+  const {select}=useFloor();
+  const {projectId}=useProjectScope();
+  const {run,communications}=useFloorEvidence(open);
+  const handoffs=activity.projectId===projectId?floorHandoffs(activity.feed.events).slice(-12).reverse():[];
+  const proposals=!run.loading&&!run.error&&!communications.loading&&!communications.error?currentMessages(run.value,communications.value??[]).slice(-12).reverse():[];
+  return <details className="ef-team-conversation" open={open} onToggle={e=>setOpen(e.currentTarget.open)}>
+    <summary>Recorded team communications {handoffs.length>0?'· '+handoffs.length+' recent handoffs':''}</summary>
+    <p className="muted">Saved Host handoffs and agent proposals. These are separate from your Product Owner transcript; their sequence numbers are not interchangeable.</p>
+    {activity.status==='Stale'&&<p role="alert">Activity readback stale; displayed records are historical.</p>}
+    <h3>Host activity handoffs</h3>
+    {handoffs.map(({event,edge})=><button className="ef-communication" key={edge.sequence} onClick={()=>select({kind:'event',event})}><strong>{edge.from} → {edge.to}</strong><span>{event.label}</span><small>{edge.classification==='recorded-proposal'?'Proposal':'Observed handoff'} · event #{edge.sequence}</small></button>)}
+    {!handoffs.length&&<p className="muted">No explicit handoffs in the current activity window.</p>}
+    <h3>Agent proposals for the displayed run</h3>
+    {(run.error||communications.error)&&<p role="alert">Saved proposals unavailable.</p>}
+    {open&&(run.loading||communications.loading)&&<p role="status">Reading saved proposals…</p>}
+    {proposals.map(m=><button className="ef-communication" key={m.sequence} onClick={()=>select({kind:'handoff',message:m,proposal:true})}><strong>{m.fromAgent} → {m.toAgent}</strong><span>{m.summary??m.kind}</span><small>Proposal #{m.sequence} · no dispatch authority</small></button>)}
+    {open&&!proposals.length&&!run.loading&&!communications.loading&&!run.error&&!communications.error&&<p className="muted">No matching proposals in this bounded message window.</p>}
+  </details>;
+}

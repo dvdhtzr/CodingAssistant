@@ -1,5 +1,6 @@
 import type {JourneyState} from './journeyModel';
-import { useState, useCallback, type FormEvent } from 'react';
+import { useState, useCallback, useEffect, type FormEvent } from 'react';
+import {planningFocus,decisionState} from './collaborationPresentation';
 import type { ProductClient } from './client';
 import { useProjectQuery } from './scope';
 import { useOwnerAction } from './ownerAction';
@@ -114,9 +115,9 @@ function PlanDetails({plan,disabled,eligible,primary=false,approve}:{plan:Plan;d
   </article>;
 }
 
-export function Planning({journey,onBusy,onConversation,onEngineering,onQuality,knowledgeEnabled,onKnowledge}:{journey:JourneyState;onBusy:(busy:boolean)=>void;onConversation:()=>void;onEngineering:()=>void;onQuality:()=>void;knowledgeEnabled:boolean;onKnowledge:()=>void}){
+export function Planning({journey,onBusy,onConversation,onEngineering,onQuality,knowledgeEnabled,onKnowledge,requestedFocus}:{journey:JourneyState;onBusy:(busy:boolean)=>void;onConversation:()=>void;onEngineering:()=>void;onQuality:()=>void;knowledgeEnabled:boolean;onKnowledge:()=>void;requestedFocus?:string}){
   const interview=useInterview(), decisions=useProjectQuery('decisions',readDecisions), plan=useProjectQuery('implementation-plan',readPlan);
-  const [focus,setFocus]=useState<string|null>(null);
+  const [focus,setFocus]=useState<{id:string;binding:string|null}|null>(null);
   const [history,setHistory]=useState<string|null>(null);
   const reload=()=>{interview.reload();decisions.reload();plan.reload();};
   const action=useOwnerAction(onBusy,reload);
@@ -132,9 +133,14 @@ export function Planning({journey,onBusy,onConversation,onEngineering,onQuality,
   const eligiblePlan=!!(currentPlan&&spec&&ready&&currentPlan.current&&currentPlan.specificationSha256===spec.sha256&&
     currentPlan.specificationVersion===spec.version&&architecture?.readyForSourceGeneration&&architecture.architectureSha256===currentPlan.architectureSha256);
   const pending=latest.filter(d=>d.status==='Proposed'&&currentDecision(d,spec));
-  const review:DecisionAction=(d,kind,selected)=>{
+  const suggested=planningFocus(spec,latest,currentPlan,journey);
+  const binding=spec?.sha256??null;
+  const selected=requestedFocus??(focus?.binding===binding?focus.id:null)??suggested;
+  const choose=(id:string)=>setFocus({id,binding});
+  useEffect(()=>{if(requestedFocus)setFocus(null);},[requestedFocus]);
+  const review:DecisionAction=(d,kind,option)=>{
     if(disabled||!currentDecision(d,spec))return;
-    void action.run(signal=>action.client.reviewDecision(action.projectId,d.topic,decisionReview(d,kind,selected),signal),readback);
+    void action.run(signal=>action.client.reviewDecision(action.projectId,d.topic,decisionReview(d,kind,option),signal),readback).then(saved=>{if(saved)setFocus(old=>old?.id===d.topic?null:old);});
   };
   function recommend(topic:string,d:Decision|undefined){
     if(disabled||!spec||!ready)return;
@@ -161,13 +167,17 @@ export function Planning({journey,onBusy,onConversation,onEngineering,onQuality,
     void action.run(signal=>action.client.generatePlan(action.projectId,{schemaVersion:1,specificationVersion:spec.version,
       specificationSha256:spec.sha256,architectureSha256:architecture.architectureSha256,expectedRevision:currentPlan?.revision??0},signal),readback);
   }
-  const navigate=(id:string)=>{setFocus(id);document.getElementById('review-'+id)?.scrollIntoView({block:'nearest'});document.getElementById('review-'+id)?.focus({preventScroll:true});};
+  const navigate=(id:string)=>choose(id);
   return <section className="planning-workroom">
     <div className="section-heading"><h2>Architecture & implementation plan</h2><button disabled={action.busy} onClick={()=>void action.reconcile(readback)}>Refresh saved decisions</button></div>
     {readError&&<p className="error" role="alert">{readError} Actions disabled.</p>}
     {action.error&&<p className="error" role="alert">{action.error}</p>}
     {action.busy&&<p role="status">Waiting for the local Host. No automatic retry.</p>}
     {(!interview.value||!decisions.value||!plan.value)&&!readError&&<p role="status">Reading saved planning records…</p>}
+    <nav className="ef-decision-rail" aria-label="Planning decisions">
+      {[{id:'specification',title:'Requirements',status:spec?.status??'Not drafted'},...topics.map(topic=>({id:topic,title:label(topic),status:decisionState(latest.find(d=>d.topic===topic),spec)})),{id:'plan',title:'Implementation plan',status:currentPlan?currentPlan.effectiveStatus:'Not drafted'}].map(item=><button key={item.id} type="button" disabled={action.busy} aria-current={selected===item.id?'step':undefined} data-recommended={suggested===item.id} onClick={()=>choose(item.id)}><span>{item.title}</span><small>{item.status}</small></button>)}
+    </nav>
+    {selected!==suggested&&<div className="ef-inspection-note"><span>Inspecting another decision. The team’s current planning step is {suggested==='specification'?'Requirements':suggested==='plan'?'Implementation plan':label(suggested)}.</span><button disabled={action.busy} onClick={()=>setFocus(null)}>Return to current decision</button></div>}
     <details className="decision-inbox" aria-label="Owner decision inbox">
       <summary>Owner decision inbox and engineering review history</summary><p className="muted">Pending decisions for this project, from saved records.</p>
       {!readError&&interview.value&&decisions.value&&plan.value&&<>
@@ -178,18 +188,17 @@ export function Planning({journey,onBusy,onConversation,onEngineering,onQuality,
       </>}
       <EngineeringReviewInbox onEngineering={onEngineering} onQuality={onQuality} disabled={action.busy}/>
     </details>
-    <section id="review-specification" tabIndex={-1} className={focus==='specification'?'focused-review':''}>
+    <section id="review-specification" tabIndex={-1} hidden={selected!=='specification'} className="ef-decision-panel">
       <h3>Requirements</h3>
       {spec?<><p>Specification version {spec.version} · {spec.status}</p>
-        {spec.status==='Draft'?<pre className="saved-text">{spec.content}</pre>:<details open={focus==='specification'}><summary>Read saved specification</summary><pre className="saved-text">{spec.content}</pre></details>}
+        {spec.status==='Draft'?<pre className="saved-text">{spec.content}</pre>:<details><summary>Read saved specification</summary><pre className="saved-text">{spec.content}</pre></details>}
         <SpecificationApproval key={spec.sha256} spec={spec} disabled={disabled} onApprove={()=>void approveSpec(spec)}/></>:
         <p>No saved specification available.</p>}
       {!ready&&<button disabled={action.busy} onClick={onConversation}>Return to Product Owner</button>}
     </section>
-    <h3>Solution Architect</h3>
     {topics.map(topic=>{
       const d=latest.find(x=>x.topic===topic);
-      return <section id={'review-'+topic} tabIndex={-1} className="next-step" key={topic}>
+      return <section id={'review-'+topic} tabIndex={-1} hidden={selected!==topic} className="ef-decision-panel" key={topic}>
         <h3>{label(topic)}</h3>
         {!d&&<p className="muted">No saved decision for this topic.</p>}
         {d&&(d.status==='Approved'&&currentDecision(d,spec)?<details><summary>Approved · {d.options.find(o=>o.id===d.selectedOptionId)?.label??'Choice unavailable'}</summary>
@@ -201,7 +210,7 @@ export function Planning({journey,onBusy,onConversation,onEngineering,onQuality,
       </section>;
     })}
     {knowledgeEnabled&&<details><summary>Optional Knowledge for planning</summary><button disabled={action.busy} onClick={onKnowledge}>Select Knowledge for architecture or planning</button></details>}
-    <section id="review-plan" tabIndex={-1} className="next-step">
+    <section id="review-plan" tabIndex={-1} hidden={selected!=='plan'} className="ef-decision-panel">
       <h3>Technical Lead</h3>
       {architecture&&<p>Architecture readiness: {architecture.status}{architecture.blockingTopics.length?' · Blocking: '+architecture.blockingTopics.join(', '):''}</p>}
       {currentPlan&&eligiblePlan?<details><summary>Generate a different plan revision</summary><button disabled={disabled||!ready||!architecture?.readyForSourceGeneration} onClick={generate}>Generate new plan revision</button></details>:<button className={journey.action==='generate-plan'?'primary':undefined} disabled={disabled||!ready||!architecture?.readyForSourceGeneration} onClick={generate}>
