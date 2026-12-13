@@ -1,0 +1,193 @@
+using System.Text.Json;
+using CodingAssistant.Application.Coordination;
+using CodingAssistant.Application.Jobs;
+using CodingAssistant.Domain;
+using CodingAssistant.Domain.Activity;
+using CodingAssistant.Domain.Coordination;
+using CodingAssistant.Domain.Jobs;
+using CodingAssistant.Domain.Primitives;
+using Microsoft.EntityFrameworkCore;
+
+namespace CodingAssistant.Infrastructure.Persistence;
+
+internal sealed record CoordinationPlanningReservation(JobId Id, bool Created);
+internal sealed record CoordinationPlanningWork(CoordinationGrant Grant, CoordinationIntent Intent, CoordinationPlanningInput Input);
+
+/// <summary>Transaction-local reservation and commit-fence primitives. No scheduler, HTTP
+/// entry point or model call. The future service adapter must still validate the actual
+/// local model pin, use the original agent, and atomically commit the result and receipt.
+/// A caller must not schedule a reservation until its owning transaction commits.</summary>
+internal static class EfCoordinationPlanningFence
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    public static async Task<CoordinationPlanningReservation?> ReserveAsync(AppDbContext context,
+        ProjectId project, string grantId, int revision, string grantSha256, DateTimeOffset now,
+        CancellationToken cancellation)
+    {
+        RequireTransaction(context);
+        var grant = await GrantAsync(context, project, grantId, cancellation);
+        _ = grant.RequireApproved(revision, grantSha256, now);
+        var history = await HistoryAsync(context, grant, cancellation);
+        if (history.SingleOrDefault(i => i.State == CoordinationIntentState.Reserved) is { } pending)
+        {
+            // Lost acknowledgement or duplicate wake-up: retain the exact job, never
+            // create or schedule a replacement. Reconciliation remains explicit.
+            _ = pending.Binding(grant);
+            var job = await JobAsync(context, JobId.Parse(pending.JobId), cancellation);
+            var envelope = ReadJob(job);
+            RequireBinding(job, grant, pending, envelope);
+            return new CoordinationPlanningReservation(job.Id, false);
+        }
+
+        await RequireSucceededJobsAsync(context, grant, history, cancellation);
+        var selected = await SelectAsync(context, grant, history, now, cancellation);
+        if (selected is not { Disposition: CoordinationPlanningDisposition.Ready, Input: { } input })
+        {
+            return null;
+        }
+
+        if (await context.Jobs.AnyAsync(j => j.ProjectId == project &&
+            (j.State == JobState.Queued || j.State == JobState.Admitted || j.State == JobState.Running), cancellation))
+        {
+            throw new DomainException(ErrorCode.Busy);
+        }
+
+        var payload = new CoordinationPlanningJob(grant.Id, grant.Revision, grant.BindingSha256, input);
+        var target = Job.Create(CoordinationPlanningJob.JobKind, project, JsonSerializer.Serialize(payload, Json),
+            Sha256Hex.Parse(payload.Digest()), 1, now);
+        var binding = new CoordinationIntentBinding(1, project.Value, grant.Id, grant.Revision, grant.BindingSha256,
+            input.Operation, input.PredecessorSha256, input.Digest(), target.Id.Value,
+            CoordinationOperations.Role(input.Operation), input.Model, input.ModelDigest, null);
+        CoordinationHistory.RequireAvailable(grant, history, binding, now);
+        var intent = CoordinationIntent.Reserve(grant, binding, now);
+        context.Jobs.Add(target);
+        context.CoordinationIntents.Add(intent);
+        context.ActivityEvents.Add(ActivityEvent.Create(project, "JobQueued", now,
+            new ActivityDetails(ReferenceType: "Job", ReferenceId: target.Id.Value,
+                PayloadJson: JsonSerializer.Serialize(new { kind = target.Kind, attempt = target.Attempt }))));
+        return new CoordinationPlanningReservation(target.Id, true);
+    }
+
+    /// <summary>Reconstruct the exact ordinary proposal input from current saved state.
+    /// The caller uses this both before inference and inside the artifact commit transaction.
+    /// It excludes only the exact currently reserved intent, never another unfinished operation.</summary>
+    public static async Task<CoordinationPlanningWork> RequireAsync(AppDbContext context, JobContext request,
+        bool running, DateTimeOffset now, CancellationToken cancellation)
+    {
+        RequireTransaction(context);
+        var job = await JobAsync(context, request.Id, cancellation);
+        if (job.ProjectId is not { } project || request.ProjectId != project || request.Kind != job.Kind ||
+            request.Attempt != job.Attempt || request.PayloadJson != job.PayloadJson || request.BindingSha256 != job.BindingSha256 ||
+            job.State != (running ? JobState.Running : JobState.Queued) || job.Attempt != (running ? 1 : 0))
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+
+        var payload = ReadJob(job);
+        var grant = await GrantAsync(context, project, payload.GrantId, cancellation);
+        _ = grant.RequireApproved(payload.GrantRevision, payload.GrantSha256, now);
+        var all = await HistoryAsync(context, grant, cancellation);
+        var intent = all.SingleOrDefault(i => i.JobId == job.Id.Value)
+            ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        RequireBinding(job, grant, intent, payload);
+        if (intent.State != CoordinationIntentState.Reserved)
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+
+        if (running)
+        {
+            _ = intent.RequireReserved(grant, job.Id.Value, job.Attempt, now);
+        }
+
+        var prior = all.Where(i => i.Id != intent.Id).ToArray();
+        await RequireSucceededJobsAsync(context, grant, prior, cancellation);
+        var selected = await SelectAsync(context, grant, prior, now, cancellation);
+        if (selected is not { Disposition: CoordinationPlanningDisposition.Ready, Input: { } input } ||
+            input != payload.Input)
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+
+        CoordinationHistory.RequireAvailable(grant, prior, intent.Binding(grant), now);
+        return new CoordinationPlanningWork(grant, intent, input);
+    }
+
+    private static async Task<CoordinationPlanningSelection> SelectAsync(AppDbContext context,
+        CoordinationGrant grant, IReadOnlyList<CoordinationIntent> history, DateTimeOffset now, CancellationToken cancellation)
+    {
+        var project = await context.Projects.SingleOrDefaultAsync(p => p.Id == grant.ProjectId, cancellation)
+            ?? throw new DomainException(ErrorCode.NotFound);
+        var interview = await EfInterviewStore.LoadAsync(context, project.Id, cancellation);
+        var planning = await EfPlanningStore.LoadAsync(context, project.Id, cancellation);
+        var runId = await context.EngineeringRuns.Where(r => r.ProjectId == project.Id)
+            .OrderByDescending(r => r.CreatedUtc).ThenByDescending(r => r.Id).Select(r => r.Id).FirstOrDefaultAsync(cancellation);
+        return CoordinationPlanning.Select(grant, history, project, interview, planning, runId, now);
+    }
+
+    private static Task<List<CoordinationIntent>> HistoryAsync(AppDbContext context, CoordinationGrant grant,
+        CancellationToken cancellation) => context.CoordinationIntents
+            .Where(i => i.ProjectId == grant.ProjectId && i.GrantId == grant.Id).ToListAsync(cancellation);
+
+    private static async Task<CoordinationGrant> GrantAsync(AppDbContext context, ProjectId project,
+        string id, CancellationToken cancellation)
+    {
+        _ = HexId.Require(id);
+        return await context.CoordinationGrants.SingleOrDefaultAsync(g => g.ProjectId == project && g.Id == id, cancellation)
+            ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
+    }
+
+    private static async Task<Job> JobAsync(AppDbContext context, JobId id, CancellationToken cancellation) =>
+        await context.Jobs.SingleOrDefaultAsync(j => j.Id == id, cancellation)
+            ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
+
+    private static CoordinationPlanningJob ReadJob(Job job)
+    {
+        var payload = JsonSerializer.Deserialize<CoordinationPlanningJob>(job.PayloadJson, Json)
+            ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        if (job.Kind != CoordinationPlanningJob.JobKind || job.MaxAttempts != 1 ||
+            job.BindingSha256 != payload.Digest())
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+
+        return payload;
+    }
+
+    private static void RequireBinding(Job job, CoordinationGrant grant, CoordinationIntent intent, CoordinationPlanningJob payload)
+    {
+        var binding = intent.Binding(grant);
+        if (job.ProjectId != grant.ProjectId || job.Id.Value != intent.JobId || payload.GrantId != grant.Id ||
+            payload.GrantRevision != grant.Revision || payload.GrantSha256 != grant.BindingSha256 ||
+            binding.Operation != payload.Input.Operation || binding.PredecessorSha256 != payload.Input.PredecessorSha256 ||
+            binding.InputSha256 != payload.Input.Digest() || binding.Model != payload.Input.Model ||
+            binding.ModelDigest != payload.Input.ModelDigest)
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+    }
+
+    private static async Task RequireSucceededJobsAsync(AppDbContext context, CoordinationGrant grant,
+        IReadOnlyList<CoordinationIntent> history, CancellationToken cancellation)
+    {
+        CoordinationHistory.RequireNoPending(grant, history);
+        foreach (var intent in history)
+        {
+            var job = await JobAsync(context, JobId.Parse(intent.JobId), cancellation);
+            RequireBinding(job, grant, intent, ReadJob(job));
+            if (job.State != JobState.Succeeded || job.Attempt != 1)
+            {
+                throw new DomainException(ErrorCode.DelegationNotAuthorized);
+            }
+        }
+    }
+
+    private static void RequireTransaction(AppDbContext context)
+    {
+        if (context.Database.CurrentTransaction is null)
+        {
+            throw new DomainException(ErrorCode.InvalidState);
+        }
+    }
+}
