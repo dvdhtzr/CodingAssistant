@@ -17,6 +17,7 @@ using static CodingAssistant.Host.Tests.PlanningEndpointTests;
 
 namespace CodingAssistant.Host.Tests;
 
+[Collection("Protected capture lifecycle")]
 public sealed class ObservatoryProtectedTransportTests
 {
     [Theory]
@@ -40,6 +41,7 @@ public sealed class ObservatoryProtectedTransportTests
 
         var token = TestContext.Current.CancellationToken;
         Func<int, CancellationToken, Task>? changeConsent = null;
+        var captureTimings = new ProtectedCaptureTestDiagnostics();
         IReadOnlyList<string> readSecrets = [TestHost.OwnerToken, "private-canary"];
         using var host = new TestHost
         {
@@ -60,6 +62,7 @@ public sealed class ObservatoryProtectedTransportTests
                     return new EfProtectedRoundCapture(contexts, store, association, keys, clock,
                         () => [TestHost.OwnerToken, "private-canary"]);
                 });
+                captureTimings.Install(services);
                 if (scenario == "Readback")
                 {
                     services.AddSingleton<IProtectedCaptureReader>(provider =>
@@ -161,7 +164,11 @@ public sealed class ObservatoryProtectedTransportTests
             return;
         }
 
-        Assert.Equal(4, rows.Count(c => c.Classification == CaptureClassification.Response));
+        var responseCount = rows.Count(c => c.Classification == CaptureClassification.Response);
+        Assert.True(responseCount == 4,
+            $"Expected 4 response captures, actual {responseCount}. " +
+            captureTimings.Describe(rows.Select(row =>
+                $"{row.InvocationId}/{row.Round}/{row.Classification}/{row.ConsultationOrdinal}")));
         Assert.Equal(4, rows.Count(c => c.Classification == CaptureClassification.Instructions));
         Assert.Equal(4, rows.Count(c => c.Classification == CaptureClassification.Context));
         Assert.Single(rows, c => c.Classification == CaptureClassification.AtlasArguments && c.ConsultationOrdinal == 1);
