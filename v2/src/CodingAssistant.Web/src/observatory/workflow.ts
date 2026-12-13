@@ -29,7 +29,6 @@ export interface WorkflowEdge {
   referenceType: string; referenceId: string;
 }
 export type HandoffMetadata = Pick<ActivityEvent,'sequence'|'actor'|'origin'|'kind'> & Partial<Pick<ActivityEvent,'toActor'|'referenceType'|'referenceId'>>;
-export function isRecordedHandoffKind(kind:string):boolean{return handoffs.has(kind);}
 // Shared with the product floor. Only explicit, bounded Host metadata is used;
 // neither temporal adjacency nor a model's proposal establishes authority.
 export function recordedWorkflowEdge(event:HandoffMetadata,identityConflict=false):WorkflowEdge|null {

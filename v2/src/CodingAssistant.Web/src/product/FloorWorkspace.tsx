@@ -56,7 +56,7 @@ export function EngineeringFloor({activity,journey,onEngineering,observatoryEnab
       return <button className="ef-station" key={role} data-tone={design.tone} data-active={active.length>0} aria-pressed={selection?.kind==='role'&&selection.role===role} onClick={()=>select({kind:'role',role})}>
         <span className="ef-agent-top"><span className="ef-avatar">{design.mark}</span><span><strong>{design.name}</strong><small>{saved?.model??'Model unavailable'}</small></span></span>
         <span className="ef-agent-state">{!teamFresh?'Reading / unavailable':active.length?active.length+' active lease(s)':'No active lease in readback'}</span>
-        <span className="ef-assignment">{work.length?work.map(t=>t.title).join(' · '):'No running assignment in displayed evidence'}</span>
+        <span className="ef-assignment">{!fresh||run.loading||assignments.loading||assignments.error||run.error?'Assignment readback pending / unavailable':work.length?work.map(t=>t.title).join(' · '):'No running assignment in displayed evidence'}</span>
       </button>;
     })}</div>
     <section className="ef-handoffs"><div className="ef-head"><h3>Recorded collaboration</h3>{observatoryEnabled&&<a href={'/observatory?project='+projectId+'&view=workflow'} target="_blank" rel="noopener noreferrer">Workflow Explorer ↗</a>}</div>

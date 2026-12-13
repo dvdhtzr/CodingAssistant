@@ -92,6 +92,17 @@ function Studio({ client, ledger, reconnect, theme, toggleTheme }: { client: Pro
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
   const [projectMenu,setProjectMenu]=useState(false),[resources,setResources]=useState(false);
+  const projectTrigger=useRef<HTMLButtonElement>(null),resourceTrigger=useRef<HTMLButtonElement>(null);
+  const projectPopup=useRef<HTMLDivElement>(null),resourcePopup=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    if(!projectMenu&&!resources)return;
+    const dismiss=(e:PointerEvent)=>{const target=e.target;if(!(target instanceof Node))return;
+      if(projectMenu&&!projectTrigger.current?.contains(target)&&!projectPopup.current?.contains(target))setProjectMenu(false);
+      if(resources&&!resourceTrigger.current?.contains(target)&&!resourcePopup.current?.contains(target))setResources(false);};
+    const escape=(e:KeyboardEvent)=>{if(e.key!=='Escape')return;if(projectMenu){setProjectMenu(false);projectTrigger.current?.focus();}if(resources){setResources(false);resourceTrigger.current?.focus();}};
+    document.addEventListener('pointerdown',dismiss);document.addEventListener('keydown',escape);
+    return ()=>{document.removeEventListener('pointerdown',dismiss);document.removeEventListener('keydown',escape);};
+  },[projectMenu,resources]);
   const mounted = useRef(true);
   const listGeneration = useRef(0);
   const listAbort = useRef<AbortController | null>(null);
@@ -145,8 +156,8 @@ function Studio({ client, ledger, reconnect, theme, toggleTheme }: { client: Pro
     <header className="topbar">
       <a className="brand" href="#" onClick={e => { e.preventDefault(); if (!busy) open(''); }}><span className="brand-mark" aria-hidden="true">CA</span>
         <span>CodingAssistant <small>Engineering Studio</small></span></a>
-      <div className="ef-project-switch"><button aria-expanded={projectMenu} aria-controls="ef-project-menu" disabled={busy} onClick={()=>{setProjectMenu(v=>!v);setResources(false);}}>Projects · {projects.find(p=>p.id===nav.projectId)?.title??'Select project'}</button>
-        <div id="ef-project-menu" className="ef-menu" hidden={!projectMenu} onKeyDown={e=>{if(e.key==='Escape')setProjectMenu(false);}}>
+      <div className="ef-project-switch"><button ref={projectTrigger} aria-expanded={projectMenu} aria-controls="ef-project-menu" disabled={busy} onClick={()=>{setProjectMenu(v=>!v);setResources(false);}}>Projects · {projects.find(p=>p.id===nav.projectId)?.title??'Select project'}</button>
+        <div ref={projectPopup} id="ef-project-menu" className="ef-menu" hidden={!projectMenu}>
           <div className="section-heading"><h2>Saved projects</h2><button disabled={busy} onClick={()=>void refreshProjects().catch(()=>undefined)}>Refresh</button></div>
           {listError&&<p role="alert" className="error">{listError}</p>}
           {!projects.length&&<p className="muted">No saved projects.</p>}
@@ -165,8 +176,8 @@ function Studio({ client, ledger, reconnect, theme, toggleTheme }: { client: Pro
       <aside className="sidebar ef-rail" aria-label="Projects and navigation">
         <nav aria-label="Project workspace" className="destinations">
           {([{id:'conversation',label:'Collaborate',name:'Conversation',glyph:'◫'},{id:'floor',label:'Floor',name:'Engineering Floor',glyph:'⛶'},{id:'quality',label:'Review',name:'Source & quality',glyph:'▤'}] as const).map(dest=><button className="ef-rail-action" key={dest.id} aria-label={dest.name} disabled={busy||!nav.projectId} aria-current={!creating&&nav.destination===dest.id&&nav.projectId?'page':undefined} onClick={()=>open(nav.projectId,dest.id)}><span aria-hidden="true">{dest.glyph}</span>{dest.label}</button>)}
-          <button className="ef-rail-action" aria-expanded={resources} aria-controls="ef-resources-menu" onClick={()=>{setResources(v=>!v);setProjectMenu(false);}}><span aria-hidden="true">⚙</span>Resources</button>
-          <div className="ef-menu ef-resources" id="ef-resources-menu" hidden={!resources} onKeyDown={e=>{if(e.key==='Escape')setResources(false);}}>
+          <button ref={resourceTrigger} className="ef-rail-action" aria-expanded={resources} aria-controls="ef-resources-menu" onClick={()=>{setResources(v=>!v);setProjectMenu(false);}}><span aria-hidden="true">⚙</span>Resources</button>
+          <div ref={resourcePopup} className="ef-menu ef-resources" id="ef-resources-menu" hidden={!resources}>
             <h2>Project workrooms</h2>{destinations.filter(d=>!['floor','conversation','quality'].includes(d.id)).map(dest=><button key={dest.id} disabled={busy||!nav.projectId||!available(dest.id,features)} aria-current={!creating&&nav.destination===dest.id&&nav.projectId?'page':undefined} onClick={()=>open(nav.projectId,dest.id)}>{dest.name}{!available(dest.id,features)&&<small>Disabled</small>}</button>)}
             <h2>Observe</h2>
             {features.observatoryEnabled?<><a href={'/observatory'+(nav.projectId?'?project='+nav.projectId:'')} target="_blank" rel="noopener noreferrer">Agent Observatory ↗</a>

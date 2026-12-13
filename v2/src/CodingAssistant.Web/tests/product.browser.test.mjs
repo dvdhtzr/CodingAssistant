@@ -131,7 +131,10 @@ test('built studio creates, switches, reloads and deletes exact projects without
     await page.goto(url);
     const chooseProject=async name=>{await page.getByRole('button',{name:/^Projects ·/}).click();await page.getByRole('navigation',{name:'Saved projects'}).getByRole('button',{name,exact:true}).click();};
     await page.getByRole('heading', { name: 'Build software with your team.' }).waitFor();
-    assert.equal(await page.getByText('Observatory not enabled').count(), 1);
+    const resources=page.getByRole('button',{name:'Resources',exact:true});
+    await resources.click();await page.getByText('Observatory not enabled').waitFor();
+    await page.keyboard.press('Escape');assert.equal(await resources.getAttribute('aria-expanded'),'false');
+    assert.equal(await resources.evaluate(el=>el===document.activeElement),true);
     await chooseProject('Fixture A');
     await page.getByRole('heading',{name:'Fixture A',exact:true}).waitFor();
     await chooseProject('Fixture B');

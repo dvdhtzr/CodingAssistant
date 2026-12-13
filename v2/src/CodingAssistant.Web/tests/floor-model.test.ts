@@ -7,9 +7,12 @@ import type {Run,Message} from '../src/product/engineeringModel.ts';
 const event:Activity={sequence:1,actor:'Host',kind:'TaskAssignment',category:'Engineering',origin:'HostObservation',label:'Saved',createdUtc:'2026-12-12T12:00:00Z'};
 test('terminal filters preserve all and distinguish recorded metadata',()=>{
   assert.equal(floorFilter(event,'All'),true);
-  assert.equal(floorFilter(event,'Team'),true);
+  assert.equal(floorFilter(event,'Team'),false);
   assert.equal(floorFilter(event,'Engineering'),true);
-  assert.equal(floorFilter(event,'Diagnostics'),true);
+  assert.equal(floorFilter(event,'Diagnostics'),false);
+  assert.equal(floorFilter({...event,category:'Team'},'Team'),true);
+  assert.equal(floorFilter({...event,category:'Diagnostics'},'Diagnostics'),true);
+  assert.equal(floorFilter({...event,category:'System'},'All'),true);
   assert.equal(floorFilter({...event,actor:'SoftwareEngineer',kind:'Unknown',category:'Unknown'},'Team'),false);
 });
 test('floor never joins different run, plan or work item; latest assignment wins',()=>{
