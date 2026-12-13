@@ -99,6 +99,66 @@ public sealed class CoordinationPlanningFenceTests(TestDatabase db) : IClassFixt
     }
 
     [Fact]
+    public async Task Lifecycle_requires_exact_preview_and_never_reschedules_retained_job()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var project = Project.Create(HexId.New(), "Lifecycle notes", "Keep notes offline", now);
+        var interview = new Interview(project.Id, null, [], []);
+        interview.CommitTurn(0, null, PlanningScenario.Model, new InterviewReply("Who uses this application?", false), now);
+        interview.CommitTurn(1, "Personal use", PlanningScenario.Model, new InterviewReply("Requirements ready for review.", true), now);
+        await using (var context = await db.Contexts.CreateDbContextAsync(Token))
+        {
+            context.Projects.Add(project);
+            context.AddRange(interview.Added);
+            await context.SaveChangesAsync(Token);
+        }
+
+        var lifecycle = new EfCoordinationPlanningLifecycleStore(db.Contexts, TimeProvider.System);
+        CoordinationModel[] pins = [.. CoordinationOperations.ModelRoles(CoordinationPhase.Planning)
+            .Select(role => new CoordinationModel(role, PlanningScenario.Model, Sha256Hex.Of("fixture").Value))];
+        var preview = await lifecycle.PreviewAsync(project.Id, pins, now.AddHours(1), Token);
+        Assert.Equal(CoordinationGrantState.Proposed, preview.State);
+        Assert.Equal("NoApprovedGrant", (await lifecycle.AdvanceAsync(project.Id, Token)).Disposition);
+        var decision = new CoordinationGrantDecision(preview.Binding.GrantId, preview.Binding.Revision,
+            preview.BindingSha256, "APPROVE COORDINATION " + preview.BindingSha256);
+        await Assert.ThrowsAsync<DomainException>(() => lifecycle.ApproveAsync(project.Id,
+            decision with { BindingSha256 = Sha256Hex.Of("wrong").Value }, pins, Token));
+        await Assert.ThrowsAsync<DomainException>(() => lifecycle.ApproveAsync(project.Id, decision,
+            [.. pins.Select(pin => pin with { Digest = Sha256Hex.Of("changed").Value })], Token));
+        _ = await lifecycle.ApproveAsync(project.Id, decision, pins, Token);
+        var first = await lifecycle.AdvanceAsync(project.Id, Token);
+        Assert.True(first.Created);
+        Assert.NotNull(first.JobId);
+        var duplicate = await lifecycle.AdvanceAsync(project.Id, Token);
+        Assert.False(duplicate.Created);
+        Assert.Equal(first.JobId, duplicate.JobId);
+
+        await using (var context = await db.Contexts.CreateDbContextAsync(Token))
+        {
+            await using var transaction = await context.Database.BeginTransactionAsync(Token);
+            await Assert.ThrowsAsync<DomainException>(() =>
+                EfCoordinationConflictFence.RequireOrdinaryWriteAsync(context, project.Id, false, Token));
+            var ordinary = InferenceLease.Start(project.Id, AgentRole.ProductOwner, "specification:1", null,
+                PlanningScenario.Model, DateTimeOffset.UtcNow);
+            await Assert.ThrowsAsync<DomainException>(() =>
+                EfCoordinationConflictFence.RequireLeaseAsync(context, ordinary, Token));
+        }
+
+        var jobs = db.Get<IJobStore>();
+        var job = await jobs.FindAsync(first.JobId!.Value, Token) ?? throw new InvalidOperationException("Missing job");
+        job.Fail(ErrorCode.ModelOutputRejected, false, DateTimeOffset.UtcNow);
+        await jobs.SaveAsync(job, null, Token);
+        var stopped = await lifecycle.ReadAsync(project.Id, Token);
+        Assert.NotNull(stopped);
+        Assert.Equal(CoordinationGrantState.Interrupted, stopped.State);
+        Assert.Equal(CoordinationStopReason.FailedPredecessor, stopped.StopReason);
+        Assert.Equal(CoordinationIntentState.Interrupted, Assert.Single(stopped.Operations).State);
+        Assert.Equal("NoApprovedGrant", (await lifecycle.AdvanceAsync(project.Id, Token)).Disposition);
+        await using var read = await db.Contexts.CreateDbContextAsync(Token);
+        Assert.Equal(1, await read.Jobs.CountAsync(j => j.ProjectId == project.Id, Token));
+    }
+
+    [Fact]
     public async Task Reservation_and_job_commit_together_duplicate_wake_does_not_dispatch_and_changed_input_fences_result()
     {
         var now = DateTimeOffset.UtcNow;

@@ -227,9 +227,16 @@ internal sealed class EfCoordinationPlanningLifecycleStore(IDbContextFactory<App
         foreach (var grant in active)
         {
             var history = await HistoryAsync(context, grant, cancellation);
+            var uncertain = false;
+            foreach (var intent in history)
+            {
+                var job = await context.Jobs.SingleOrDefaultAsync(j => j.Id == JobId.Parse(intent.JobId), cancellation);
+                uncertain |= intent.State == CoordinationIntentState.Reserved ||
+                    job is not { State: JobState.Succeeded } && intent.State == CoordinationIntentState.Succeeded;
+            }
+
             Stop(context, grant, history, now >= grant.ExpiresUtc ? CoordinationStopReason.Expired :
-                history.Any(i => i.State == CoordinationIntentState.Reserved) ? CoordinationStopReason.UncertainOutcome :
-                CoordinationStopReason.HostRestart, now);
+                uncertain ? CoordinationStopReason.UncertainOutcome : CoordinationStopReason.HostRestart, now);
         }
 
         await context.SaveChangesAsync(cancellation);
