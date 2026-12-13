@@ -212,7 +212,7 @@ internal static class EfCoordinationPlanningFence
         }
     }
 
-    private static async Task<CoordinationPlanningSelection> SelectAsync(AppDbContext context,
+    internal static async Task<CoordinationPlanningSelection> SelectAsync(AppDbContext context,
         CoordinationGrant grant, IReadOnlyList<CoordinationIntent> history, DateTimeOffset now, CancellationToken cancellation)
     {
         var project = await context.Projects.SingleOrDefaultAsync(p => p.Id == grant.ProjectId, cancellation)

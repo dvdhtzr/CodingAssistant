@@ -1,5 +1,9 @@
 # CodingAssistant — current project handoff
 
+## EF4.2 — persisted planning grant lifecycle and wake decisions
+
+Added a source-level lifecycle store with Host-derived preview baseline, exact separate approval and current-model comparison, readback, revoke-before-cancel fencing, expiry, terminal job/receipt reconciliation, completion, and conservative restart interruption (including proposed grants). Advance reserves one new job only from current saved readiness and completed exact predecessors; returns existing pending identity without scheduling it. Existing unrelated jobs/leases block readiness. No registration, owner route, scheduler hook or runtime activation yet. Remaining: shared manual admission conflict fence and owner-decision/terminal-job integration, then source/reviews. No build, migration or tests run; no additional owner authority requested.
+
 ## EF4.2 — durable accepted-candidate evidence
 
 Artifact commit now persists a mandatory closed Host activity receipt (intent/job identity, exact input/artifact hashes, accepted lease ID, local model digest and response hash) in the same transaction as the proposal and intent result. Historical successor admission and handler readback verify that exact receipt against the accepted provider lease; no raw response or prompt retained. Added model-free migrated-SQLite regression for absent lease, successful exact atomic save, duplicate refusal, and retained receipt. No tests executed. Still no handler registration, runtime opt-in, or automatic dispatch; remaining lifecycle and conflict fences required. No owner-local validation requested.
