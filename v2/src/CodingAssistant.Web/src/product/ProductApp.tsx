@@ -91,6 +91,7 @@ function Studio({ client, ledger, reconnect, theme, toggleTheme }: { client: Pro
   const [listError, setListError] = useState('');
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [projectMenu,setProjectMenu]=useState(false),[resources,setResources]=useState(false);
   const mounted = useRef(true);
   const listGeneration = useRef(0);
   const listAbort = useRef<AbortController | null>(null);
@@ -126,7 +127,7 @@ function Studio({ client, ledger, reconnect, theme, toggleTheme }: { client: Pro
   }, [client]);
 
   const open = (id: string, destination: Destination = 'journey') => {
-    setCreating(false); navigate({ projectId: id, destination });
+    setCreating(false);setProjectMenu(false);setResources(false);navigate({ projectId: id, destination });
   };
   const deleted = (id: string) => {
     setProjects(old => old.filter(p => p.id !== id));
@@ -144,6 +145,16 @@ function Studio({ client, ledger, reconnect, theme, toggleTheme }: { client: Pro
     <header className="topbar">
       <a className="brand" href="#" onClick={e => { e.preventDefault(); if (!busy) open(''); }}><span className="brand-mark" aria-hidden="true">CA</span>
         <span>CodingAssistant <small>Engineering Studio</small></span></a>
+      <div className="ef-project-switch"><button aria-expanded={projectMenu} aria-controls="ef-project-menu" disabled={busy} onClick={()=>{setProjectMenu(v=>!v);setResources(false);}}>Projects · {projects.find(p=>p.id===nav.projectId)?.title??'Select project'}</button>
+        <div id="ef-project-menu" className="ef-menu" hidden={!projectMenu} onKeyDown={e=>{if(e.key==='Escape')setProjectMenu(false);}}>
+          <div className="section-heading"><h2>Saved projects</h2><button disabled={busy} onClick={()=>void refreshProjects().catch(()=>undefined)}>Refresh</button></div>
+          {listError&&<p role="alert" className="error">{listError}</p>}
+          {!projects.length&&<p className="muted">No saved projects.</p>}
+          <nav aria-label="Saved projects" className="project-list">{projects.map(project=><button key={project.id} disabled={busy} aria-current={!creating&&nav.projectId===project.id?'page':undefined} onClick={()=>open(project.id)}>{project.title}</button>)}</nav>
+          {projects.length===100&&<p className="muted">Showing up to 100 most recent projects.</p>}
+        </div>
+      </div>
+      <button className="primary ef-new" disabled={busy} onClick={()=>{setCreating(true);setProjectMenu(false);setResources(false);}}>＋ New project</button>
       <span className="host-status"><span className="status-dot" /> Local-only Host · Execution disabled</span>
       <button aria-label={'Switch to ' + (theme === 'dark' ? 'light' : 'dark') + ' theme'} onClick={toggleTheme}>{theme === 'dark' ? 'Light' : 'Dark'} theme</button>
       <button disabled={busy} onClick={() => reconnect(null)}>Reconnect</button>
@@ -151,26 +162,18 @@ function Studio({ client, ledger, reconnect, theme, toggleTheme }: { client: Pro
     <ProjectScope client={client} projectId={nav.projectId} epoch={activity.epoch} ledger={ledger}>
     <FloorScope key={nav.projectId}>
     <div className="workspace ef-workspace">
-      <aside className="sidebar" aria-label="Projects and navigation">
-        <button className="primary new-project" disabled={busy} onClick={() => setCreating(true)}>＋ New project</button>
-        <div className="section-heading"><h2>Projects</h2><button disabled={busy} onClick={() => void refreshProjects().catch(() => undefined)}>Refresh</button></div>
-        {listError && <p role="alert" className="error">{listError}</p>}
-        {!projects.length && <p className="muted">No saved projects.</p>}
-        <nav aria-label="Saved projects" className="project-list">{projects.map(project =>
-          <button key={project.id} disabled={busy} aria-current={!creating && nav.projectId === project.id ? 'page' : undefined}
-            onClick={() => open(project.id)}>{project.title}</button>)}</nav>
-        {projects.length === 100 && <p className="muted">Showing up to 100 most recent projects.</p>}
-        <h2>Workspace</h2>
-        <nav aria-label="Project workspace" className="destinations">{destinations.map(dest =>
-          <button key={dest.id} disabled={busy || !nav.projectId || !available(dest.id,features)}
-            aria-current={!creating && nav.destination === dest.id && nav.projectId ? 'page' : undefined}
-            onClick={() => open(nav.projectId, dest.id)}>{dest.name}{!available(dest.id,features) && <small>Disabled</small>}</button>)}</nav>
-        <h2>Observe</h2>
-        {features.observatoryEnabled ? <><a href={'/observatory'+(nav.projectId?'?project='+nav.projectId:'')} target="_blank" rel="noopener noreferrer">Agent Observatory ↗</a>
-          {nav.projectId&&<a href={'/observatory?project='+nav.projectId+'&view=workflow'} target="_blank" rel="noopener noreferrer">Workflow Explorer ↗</a>}</> :
-          <p className="muted">Observatory not enabled</p>}
-        <p className="muted">Knowledge: {features.knowledgeEnabled ? 'Available on Host' : 'Not enabled'}</p>
-        <p className="muted">MCP: {features.mcpFixtureEnabled ? 'Fixture available' : 'Not enabled'}</p>
+      <aside className="sidebar ef-rail" aria-label="Projects and navigation">
+        <nav aria-label="Project workspace" className="destinations">
+          {([{id:'conversation',label:'Collaborate',name:'Conversation',glyph:'◫'},{id:'floor',label:'Floor',name:'Engineering Floor',glyph:'⛶'},{id:'quality',label:'Review',name:'Source & quality',glyph:'▤'}] as const).map(dest=><button className="ef-rail-action" key={dest.id} aria-label={dest.name} disabled={busy||!nav.projectId} aria-current={!creating&&nav.destination===dest.id&&nav.projectId?'page':undefined} onClick={()=>open(nav.projectId,dest.id)}><span aria-hidden="true">{dest.glyph}</span>{dest.label}</button>)}
+          <button className="ef-rail-action" aria-expanded={resources} aria-controls="ef-resources-menu" onClick={()=>{setResources(v=>!v);setProjectMenu(false);}}><span aria-hidden="true">⚙</span>Resources</button>
+          <div className="ef-menu ef-resources" id="ef-resources-menu" hidden={!resources} onKeyDown={e=>{if(e.key==='Escape')setResources(false);}}>
+            <h2>Project workrooms</h2>{destinations.filter(d=>!['floor','conversation','quality'].includes(d.id)).map(dest=><button key={dest.id} disabled={busy||!nav.projectId||!available(dest.id,features)} aria-current={!creating&&nav.destination===dest.id&&nav.projectId?'page':undefined} onClick={()=>open(nav.projectId,dest.id)}>{dest.name}{!available(dest.id,features)&&<small>Disabled</small>}</button>)}
+            <h2>Observe</h2>
+            {features.observatoryEnabled?<><a href={'/observatory'+(nav.projectId?'?project='+nav.projectId:'')} target="_blank" rel="noopener noreferrer">Agent Observatory ↗</a>
+              {nav.projectId&&<a href={'/observatory?project='+nav.projectId+'&view=workflow'} target="_blank" rel="noopener noreferrer">Workflow Explorer ↗</a>}</>:<p className="muted">Observatory not enabled</p>}
+            <p className="muted">Knowledge: {features.knowledgeEnabled?'Available on Host':'Not enabled'}</p><p className="muted">MCP: {features.mcpFixtureEnabled?'Fixture available':'Not enabled'}</p>
+          </div>
+        </nav>
       </aside>
       <main className="main-workspace" aria-label="Project workroom">
         {creating ? <CreateProject client={client} onCreated={created} onCancel={() => setCreating(false)}
@@ -182,7 +185,7 @@ function Studio({ client, ledger, reconnect, theme, toggleTheme }: { client: Pro
             onBusy={setBusy} onDeleted={deleted} refreshProjects={refreshProjects} features={features}
             navigate={dest=>open(nav.projectId,dest)} />}
       </main>
-      {nav.projectId&&!creating?<FloorInspector/>:<aside className="inspector"><p className="muted">Select a saved project to inspect its evidence.</p></aside>}
+      {nav.projectId&&!creating?<FloorInspector activity={activity}/>:<aside className="inspector"><p className="muted">Select a saved project to inspect its evidence.</p></aside>}
     </div>
     {nav.projectId&&!creating&&<EngineeringTerminal activity={activity}/>}
     </FloorScope>
@@ -249,7 +252,7 @@ function ProjectWorkroom({ destination: route, activity, client, onBusy, onDelet
       reconcile={()=>void recovery.reconcile(s=>client.project(project.id,s))} error={recovery.error}/>
     {destination!=='home'&&<details className="journey-objective"><summary>Project objective</summary><p className="objective">{project.objective}</p></details>}
     {!available(destination,features)&&<p role="status">This capability is disabled on the local Host. No capability request was made.</p>}
-    {destination==='floor'&&<EngineeringFloor journey={journey.state} onEngineering={()=>navigate('engineering')} observatoryEnabled={features.observatoryEnabled}/>}
+    {destination==='floor'&&<EngineeringFloor activity={activity} journey={journey.state} onEngineering={()=>navigate('engineering')} observatoryEnabled={features.observatoryEnabled}/>}
     {destination==='activity'&&<><h2>Activity history</h2><ActivityList activity={activity}/>{features.observatoryEnabled&&<ObservationHistory/>}</>}
     {(destination==='home'||!enabledDestinations.has(destination))&&<><h2>Objective</h2><p className="objective">{project.objective}</p>
       <p className="muted">Created {new Date(project.createdUtc).toLocaleString()}</p>

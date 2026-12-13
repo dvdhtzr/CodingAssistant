@@ -34,8 +34,9 @@ async function journeyClick(control,label,kind){
   await control.click();
   report.guidedInteraction.actions.push({label,kind,primaryChoices,isPrimary});
 }
-const nav = name => page.getByRole('navigation',{name:'Project workspace'}).getByRole('button',{name,exact:true});
+const nav = name => ({click:async()=>{if(!['Conversation','Engineering Floor','Source & quality'].includes(name))await page.getByRole('button',{name:'Resources',exact:true}).click();await page.getByRole('navigation',{name:'Project workspace'}).getByRole('button',{name,exact:true}).click();}});
 const projects = page.getByRole('navigation',{name:'Saved projects'});
+async function chooseProject(name){await page.getByRole('button',{name:/^Projects ·/}).click();await projects.getByRole('button',{name,exact:true}).click();}
 async function connect() {
   const manual=page.getByLabel('Configured owner token');
   await Promise.race([page.getByRole('button',{name:/New project/}).waitFor(),manual.waitFor()]);
@@ -77,14 +78,16 @@ async function readUntil(path, predicate){
 try{
   await page.goto(base+'/');
   await connect();
+  await page.getByRole('button',{name:/^Projects ·/}).click();
   await page.getByText('No saved projects.',{exact:true}).waitFor();
+  await page.getByRole('button',{name:/^Projects ·/}).click();
   assert.deepEqual(await get('/api/projects?limit=100'),[]);
   step('create and reopen two isolated projects');
   const a=await create('V9 Browser Notes','Build a small static notes page for one owner.');
   const b=await create('V9 Browser Isolation','Separate fixture objective, never in Notes.');
   assert.notEqual(a,b);
   report.projectId=a;report.deletedProjectId=b;
-  await projects.getByRole('button',{name:'V9 Browser Notes',exact:true}).click();
+  await chooseProject('V9 Browser Notes');
   await main.getByRole('heading',{name:'V9 Browser Notes',exact:true}).waitFor();
   assert.equal(await main.getByText('Separate fixture objective, never in Notes.',{exact:true}).count(),0);
   await page.reload();await connect();
@@ -203,8 +206,13 @@ try{
   const delivery=await get(url+'/delivery-evidence');
   for(const key of ['verified','executionEnabled','productAccepted','deliveryAllowed'])assert.equal(delivery[key],false);
   await main.getByText('Product acceptance and delivery remain unavailable. Static evidence is not a successful build or functional test.',{exact:true}).waitFor();
-  await page.locator('.team-role').last().waitFor();
-  assert.equal(await page.locator('.team-role').count(),6);
+  await nav('Engineering Floor').click();
+  const floor=main.getByRole('region',{name:'Engineering Floor'});
+  await floor.locator('.ef-station').last().waitFor();
+  assert.equal(await floor.locator('.ef-station').count(),6);
+  await floor.locator('.ef-station').first().click();
+  await page.getByRole('complementary',{name:'Contextual inspector'}).getByRole('heading',{name:'Product Owner',exact:true}).waitFor();
+  report.floorStationInspection=true;
   report.independentReviews=true;
   report.guidedInteraction.counts=Object.fromEntries([...new Set(report.guidedInteraction.actions.map(a=>a.kind))].map(kind=>[kind,report.guidedInteraction.actions.filter(a=>a.kind===kind).length]));
   assert.equal(report.guidedInteraction.counts['exact-approval'],4);
@@ -240,9 +248,11 @@ try{
     report.exactObservatoryReadback=true;
   }finally{await observer.close();}
 
+  await page.getByRole('button',{name:'Resources',exact:true}).click();
   assert.equal(await page.getByRole('navigation',{name:'Project workspace'}).getByRole('button',{name:/Knowledge/}).isDisabled(),true);
   assert.equal(await page.getByRole('navigation',{name:'Project workspace'}).getByRole('button',{name:/Capabilities \(MCP\)/}).isDisabled(),true);
   report.disabledFeatureGuards=true;
+  await page.getByRole('button',{name:'Resources',exact:true}).click();
   step('keyboard, theme and responsive layouts');
   await nav('Conversation').click();
   await noOverflow();
@@ -258,13 +268,13 @@ try{
   report.keyboard=true;report.narrowLayout=true;report.reducedMotion=true;
   step('delete isolated project and reopen retained source');
   await page.setViewportSize({width:1440,height:900});
-  await projects.getByRole('button',{name:'V9 Browser Isolation',exact:true}).click();
+  await chooseProject('V9 Browser Isolation');
   await nav('Project overview').click();
   await button('Delete project').click();await button('Cancel').click();
   await button('Delete project').click();await button('Confirm deletion').click();
   await main.getByRole('heading',{name:'Build software with your team.',exact:true}).waitFor();
   await get('/api/projects/'+b,404);
-  await projects.getByRole('button',{name:'V9 Browser Notes',exact:true}).click();
+  await chooseProject('V9 Browser Notes');
   await main.getByText('Inspect saved source and ZIP export',{exact:true}).waitFor();
   if(!await main.locator('.source-code').isVisible())await main.getByText('Inspect saved source and ZIP export',{exact:true}).click();
   await main.locator('.source-code').waitFor();

@@ -34,15 +34,16 @@ function useFloorEvidence(enabled=true){
   const communications=useProjectQuery('agent-messages:0',readCommunications,enabled&&!!run.value);
   return {run,assignments,communications};
 }
-export function EngineeringFloor({journey,onEngineering,observatoryEnabled}:{journey:JourneyState;onEngineering:()=>void;observatoryEnabled:boolean}){
+export function EngineeringFloor({activity,journey,onEngineering,observatoryEnabled}:{activity:ActivityState;journey:JourneyState;onEngineering:()=>void;observatoryEnabled:boolean}){
   const {select,selection}=useFloor(),{projectId}=useProjectScope();
   const team=useProjectQuery('team',readTeam);
   const {run,assignments,communications}=useFloorEvidence();
-  const currentRun=!run.loading&&!run.error?run.value:null;
+  const fresh=activity.projectId===projectId&&activity.status!=='Stale'&&activity.status!=='Connecting'&&activity.status!=='Catching up';
+  const currentRun=fresh&&!run.loading&&!run.error?run.value:null;
   const messages=!assignments.loading&&!assignments.error?currentMessages(currentRun,assignments.value??[]):[];
   const proposals=!communications.loading&&!communications.error?currentMessages(currentRun,communications.value??[]):[];
   const latest=messages.at(-1),latestProposal=proposals.at(-1);
-  const teamFresh=!!team.value&&!team.loading&&!team.error;
+  const teamFresh=fresh&&!!team.value&&!team.loading&&!team.error;
   return <section className="ef-floor" aria-label="Engineering Floor">
     <div className="ef-head"><div><h2>Engineering Floor</h2><p className="muted">Six workstations · saved Host evidence</p></div><button onClick={onEngineering}>Engineering controls</button></div>
     <div className="ef-stage" aria-label="Current journey stage">{stageTitle[journey.stage]} <span>{statusTitle[journey.status]}</span></div>
@@ -70,7 +71,7 @@ export function EngineeringFloor({journey,onEngineering,observatoryEnabled}:{jou
     </section>
   </section>;
 }
-export function FloorInspector(){
+export function FloorInspector({activity}:{activity:ActivityState}){
   const {selection,clear,collapsed,toggle,width,setWidth}=useFloor();
   const {projectId}=useProjectScope();
   const team=useProjectQuery('team',readTeam);
@@ -80,7 +81,7 @@ export function FloorInspector(){
     {!collapsed&&<><label className="ef-width">Inspector width<select value={width} onChange={e=>setWidth(e.target.value)}><option value="compact">Compact</option><option value="normal">Normal</option><option value="wide">Wide</option></select></label>
       {selection&&<button onClick={clear}>Clear selection</button>}
       {!selection&&<p className="muted">Select an agent, handoff or terminal event to inspect its saved evidence. No action is dispatched.</p>}
-      {selection?.kind==='role'&&<><h3>{identities[selection.role].name}</h3>{team.error&&<p role="alert">Team readback failed; retained metadata only.</p>}{team.loading&&<p role="status">Refreshing team evidence…</p>}
+      {selection?.kind==='role'&&<><h3>{identities[selection.role].name}</h3>{(team.error||activity.status==='Stale')&&<p role="alert">Team readback unavailable; retained metadata only.</p>}{team.loading&&<p role="status">Refreshing team evidence…</p>}
         {role?<><p>{role.goal}</p><dl><dt>Configured model</dt><dd>{role.model}</dd><dt>Model source</dt><dd>{role.source}</dd><dt>Recorded leases (up to five)</dt><dd>{role.leases.length?role.leases.slice(-5).reverse().map(l=><p key={l.id}>{l.state} · {l.model}<br/>{l.startedUtc}<br/><span className="digest">{l.id}</span></p>):'None in bounded readback'}</dd></dl></>:<p>Role metadata unavailable.</p>}</>}
       {selection?.kind==='event'&&<><h3>{selection.event.label}</h3><dl><dt>Actor</dt><dd>{selection.event.actor}</dd><dt>Kind / category</dt><dd>{selection.event.kind} · {selection.event.category}</dd><dt>Origin</dt><dd>{selection.event.origin}</dd><dt>Saved sequence</dt><dd>#{selection.event.sequence}</dd><dt>Timestamp</dt><dd>{selection.event.createdUtc}</dd></dl><p className="muted">Selected saved event, not inferred current state.</p></>}
       {selection?.kind==='handoff'&&<><h3>{selection.message.kind}</h3><p>{selection.proposal?'Recorded proposal — no dispatch authority':'Recorded engineering message'}</p><dl><dt>Sender / recipient</dt><dd>{selection.message.fromAgent} → {selection.message.toAgent}</dd><dt>Work item</dt><dd>{selection.message.workItemId}</dd><dt>Message sequence</dt><dd>#{selection.message.sequence}</dd><dt>Run</dt><dd className="digest">{selection.message.runId}</dd><dt>Plan</dt><dd className="digest">{selection.message.planSha256}</dd>{selection.message.summary&&<><dt>Saved proposal</dt><dd>{selection.message.summary}</dd></>}</dl><p className="muted">Historical selection retained; not current authorization.</p></>}
