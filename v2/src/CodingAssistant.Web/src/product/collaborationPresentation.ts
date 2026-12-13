@@ -1,11 +1,10 @@
-import {currentDecision,requiredTopics,type Decision,type Specification,type Plan} from './planningModel.ts';
+import {currentDecision,requiredTopics,type Decision,type Specification} from './planningModel.ts';
 import type {JourneyState} from './journeyModel.ts';
 import type {Destination} from './model.ts';
 
 // Presentation only. No new approval eligibility or inferred persisted state.
-export function planningFocus(spec:Specification|null,decisions:readonly Decision[],plan:Plan|null,journey:JourneyState):string{
+export function planningFocus(spec:Specification|null,decisions:readonly Decision[]):string{
   if(!spec||spec.status!=='Approved')return 'specification';
-  if(journey.stage==='architecture'&&journey.topic&&requiredTopics.some(t=>t===journey.topic))return journey.topic;
   const unresolved=requiredTopics.find(topic=>!decisions.some(d=>d.topic===topic&&d.status==='Approved'&&currentDecision(d,spec)));
   if(unresolved)return unresolved;
   return 'plan';

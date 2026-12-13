@@ -239,7 +239,7 @@ function ProjectWorkroom({ destination: route, activity, client, onBusy, onDelet
     if(!focusRequest)return;
     if(focusRequest.destination!==destination){if(route!==focusRequest.from)setFocusRequest(null);return;}
     const target=document.getElementById(focusRequest.id);
-    if(!target)return;
+    if(!target||target.closest('[hidden]'))return;
     // A deliberate owner continuation can reveal an inspection section.
     // Saved-state changes alone never open a section or move focus.
     for(let parent=target.parentElement;parent;parent=parent.parentElement)
@@ -277,7 +277,7 @@ function ProjectWorkroom({ destination: route, activity, client, onBusy, onDelet
     {(visited.has('planning')||destination==='planning')&&<div hidden={destination!=='planning'}>
       <Planning journey={journey.state} requestedFocus={focusRequest?.destination==='planning'?focusRequest.id.replace(/^review-/,''):undefined} onBusy={onBusy} onConversation={()=>navigate('conversation')} onEngineering={()=>navigateFrom('engineering')} onQuality={()=>navigate('quality')} knowledgeEnabled={knowledgeEnabled} onKnowledge={()=>openKnowledge('plan/generate')}/></div>}
     {['conversation','planning'].includes(destination)&&<TeamConversation activity={activity}/>}
-    {(visited.has('engineering')||destination==='engineering')&&<div hidden={destination!=='engineering'}><Engineering journey={journey.state} onBusy={onBusy} onQuality={()=>navigate('quality')} onPlanning={()=>navigate('planning')} onKnowledge={knowledgeEnabled?()=>openKnowledge('engineering/start'):undefined}/></div>}
+    {(visited.has('engineering')||destination==='engineering')&&<div hidden={destination!=='engineering'}><Engineering journey={journey.state} onAdmitted={()=>navigateFrom('floor')} onBusy={onBusy} onQuality={()=>navigate('quality')} onPlanning={()=>navigate('planning')} onKnowledge={knowledgeEnabled?()=>openKnowledge('engineering/start'):undefined}/></div>}
     {destination==='knowledge'&&features.knowledgeEnabled&&<EmbeddedCapability key={'knowledge:'+role} kind="knowledge" role={role} onBusy={onBusy} onMcp={features.mcpFixtureEnabled?()=>navigate('mcp'):undefined}/>}
     {destination==='mcp'&&features.mcpFixtureEnabled&&<EmbeddedCapability kind="mcp" onBusy={onBusy}/>}
     {(visited.has('quality')||destination==='quality')&&<div hidden={destination!=='quality'}><Quality journey={journey.state} onBusy={onBusy} onEngineering={()=>navigate('engineering')} onKnowledge={knowledgeEnabled?kind=>openKnowledge(kind==='lead'?'lead-review/start':'qa-review/start'):undefined}/></div>}

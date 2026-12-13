@@ -146,7 +146,9 @@ try{
     await card.getByText('Exact proposal binding',{exact:true}).click();
     await card.getByText(exact.proposalSha256,{exact:true}).waitFor();
     await journeyClick(button('Approve architecture choice',card),'Approve architecture choice: '+topic,'exact-approval');
-    await card.getByText('Approved · '+exact.options.find(o=>o.id===exact.recommendedOptionId).label,{exact:true}).waitFor();
+    await main.getByRole('navigation',{name:'Planning decisions'}).locator('[data-decision-id="'+topic+'"]').getByText('Approved',{exact:true}).waitFor();
+    await main.locator('#review-'+(topic==='technology-stack'?'architecture-style':'plan')).waitFor();
+    assert.equal(await card.isVisible(),false);
   }
   step('implementation plan approval');
   await journeyClick(button('Generate implementation plan'),'Generate implementation plan','inference-request');
@@ -168,14 +170,20 @@ try{
   const file=saved.snapshot.files.find(x=>x.path==='index.html');
   assert.ok(file);report.fileSha256=file.sha256;
   assert.equal(createHash('sha256').update(file.content,'utf8').digest('hex'),file.sha256);
+  await page.waitForURL('**#project='+a+'&view=floor');
+  const admittedFloor=main.getByRole('region',{name:'Engineering Floor'});
+  await admittedFloor.locator('.ef-station').last().waitFor();
+  report.directFloorContinuation=true;
+  await admittedFloor.getByRole('button',{name:'Engineering controls'}).click();
   await main.getByRole('heading',{name:'Latest run · Generated',exact:true}).waitFor();
   await main.getByText('Inspect engineering board',{exact:true}).click();
   await button('Freeze displayed run').click();
   await button('Return to live readback').click();
   step('source, Atlas and unverified ZIP');
+  await nav('Engineering Floor').click();
   const journey=main.getByRole('region',{name:'Guided engineering journey'});
   await journey.getByRole('button',{name:'Continue to Independent review',exact:true}).waitFor();
-  assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('view'),'engineering');
+  assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('view'),'floor');
   await journeyClick(journey.getByRole('button',{name:'Continue to Independent review',exact:true}),'Continue to Independent review','contextual-navigation');
   report.guidedReviewContinuation=true;
   await main.getByText('Inspect saved source and ZIP export',{exact:true}).click();

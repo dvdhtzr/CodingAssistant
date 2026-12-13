@@ -342,7 +342,9 @@ test('saved discovery, exact owner review, architecture decisions and plan appro
     await page.getByRole('button',{name:'Approve specification',exact:true}).click();
     await page.waitForURL('**#project='+A+'&view=planning');
     await page.getByRole('heading',{name:'Architecture & implementation plan',exact:true}).waitFor();
-    assert.equal(await page.getByRole('button',{name:'Generate implementation plan'}).isDisabled(),true);
+    const decisionRail=page.getByRole('navigation',{name:'Planning decisions'});
+    assert.equal(await page.locator('#review-plan button').filter({hasText:'Generate implementation plan'}).isDisabled(),true);
+    assert.equal(await page.locator('#review-plan').isVisible(),false);
     for(const topic of ['technology-stack','architecture-style']){
       const section=page.locator('#review-'+topic);
       await section.getByRole('button',{name:'Request recommendation',exact:true}).click();
@@ -357,8 +359,17 @@ test('saved discovery, exact owner review, architecture decisions and plan appro
       await section.getByText(/Approve Second option at exact revision/).waitFor();
       await recommended.getByRole('radio').check();
       assert.equal(writes.length,beforeChoice);
+      // Deliberate inspection does not submit or replace the current choice.
+      await decisionRail.locator('[data-decision-id="specification"]').click();
+      await page.locator('#review-specification').waitFor();
+      assert.equal(await section.isVisible(),false);
+      await page.getByRole('button',{name:'Return to current decision',exact:true}).click();
+      await recommended.waitFor();assert.equal(await recommended.getByRole('radio').isChecked(),true);
+      assert.equal(writes.length,beforeChoice);
       await section.getByRole('button',{name:'Approve architecture choice'}).click();
-      await section.getByText('Approved · First option',{exact:true}).waitFor();
+      await decisionRail.locator('[data-decision-id="'+topic+'"]').getByText('Approved',{exact:true}).waitFor();
+      await page.locator('#review-'+(topic==='technology-stack'?'architecture-style':'plan')).waitFor();
+      assert.equal(await section.isVisible(),false);
     }
     await page.getByRole('button',{name:'Generate implementation plan'}).click();
     await page.getByRole('button',{name:'Approve implementation plan'}).click();
@@ -476,8 +487,7 @@ test('source-only engineering and independent review are explicit, saved and nev
     await main.getByRole('button',{name:'Start source-only engineering',exact:true}).click();
     assert.equal(writes.length,0);
     await main.getByRole('button',{name:'Confirm start',exact:true}).click();
-    await main.getByText('Latest run · Running',{exact:true}).waitFor();
-    await page.getByRole('button',{name:'Engineering Floor',exact:true}).click();
+    await page.waitForURL('**#project='+A+'&view=floor');
     const floor=main.getByRole('region',{name:'Engineering Floor'});
     await floor.locator('.ef-station').last().waitFor();
     assert.equal(await floor.locator('.ef-station').count(),6);
@@ -498,6 +508,8 @@ test('source-only engineering and independent review are explicit, saved and nev
     await main.getByText('Other engineering operations',{exact:true}).click();
     await main.getByRole('button',{name:'Start new source-only run'}).click();
     await main.getByRole('button',{name:'Confirm start',exact:true}).click();
+    await page.waitForURL('**#project='+A+'&view=floor');
+    await main.getByRole('region',{name:'Engineering Floor'}).getByRole('button',{name:'Engineering controls'}).click();
     await main.getByText('Latest run · Generated',{exact:true}).waitFor();
     const guide=main.getByRole('region',{name:'Guided engineering journey'});
     await guide.getByText(/Current complete source and exact lineage are not established/).waitFor();

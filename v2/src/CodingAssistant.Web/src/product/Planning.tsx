@@ -102,11 +102,11 @@ function PlanDetails({plan,disabled,eligible,primary=false,approve}:{plan:Plan;d
     <h3>Implementation plan · revision {plan.revision}</h3>
     <p className="muted">{plan.effectiveStatus} · {plan.model}</p>
     <p>{plan.outline.summary}</p>
-    {plan.outline.tasks.map((task,index)=><div className="plan-task" key={task.id}>
-      <h4>{index+1}. {task.title}</h4><p>{task.description}</p>
+    {plan.outline.tasks.map((task,index)=><details className="plan-task" key={task.id}>
+      <summary><strong>{index+1}. {task.title}</strong> · {task.acceptanceCriteria.length} acceptance criteria</summary><p>{task.description}</p>
       <p className="muted">Dependencies: {task.dependsOn.length?task.dependsOn.join(', '):'None'}</p>
       <strong>Acceptance criteria</strong><ul>{task.acceptanceCriteria.map((c,i)=><li key={i}>{c}</li>)}</ul>
-    </div>)}
+    </details>)}
     <h4>Test strategy</h4><ul>{plan.outline.testStrategy.map((t,i)=><li key={i}>{t}</li>)}</ul>
     <h4>Risks</h4>{plan.outline.risks.length?<ul>{plan.outline.risks.map((t,i)=><li key={i}>{t}</li>)}</ul>:<p className="muted">No risks recorded.</p>}
     <details><summary>Exact plan binding</summary><p className="digest">Plan: {plan.planSha256}</p><p className="digest">Specification: {plan.specificationSha256}</p><p className="digest">Architecture: {plan.architectureSha256}</p></details>
@@ -133,14 +133,25 @@ export function Planning({journey,onBusy,onConversation,onEngineering,onQuality,
   const eligiblePlan=!!(currentPlan&&spec&&ready&&currentPlan.current&&currentPlan.specificationSha256===spec.sha256&&
     currentPlan.specificationVersion===spec.version&&architecture?.readyForSourceGeneration&&architecture.architectureSha256===currentPlan.architectureSha256);
   const pending=latest.filter(d=>d.status==='Proposed'&&currentDecision(d,spec));
-  const suggested=planningFocus(spec,latest,currentPlan,journey);
+  const suggested=planningFocus(spec,latest);
   const binding=spec?.sha256??null;
-  const selected=requestedFocus??(focus?.binding===binding?focus.id:null)??suggested;
+  const selected=requestedFocus??(focus?focus.id:null)??suggested;
   const choose=(id:string)=>setFocus({id,binding});
-  useEffect(()=>{if(requestedFocus)setFocus(null);},[requestedFocus]);
+  // Restore once from saved records. Background refresh can update the recommended
+  // decision, but must not change a panel the owner is reading or editing.
+  useEffect(()=>{
+    if(requestedFocus)setFocus({id:requestedFocus,binding});
+    else if(!readError&&!interview.loading&&!decisions.loading&&!plan.loading&&interview.value&&decisions.value&&plan.value)setFocus(old=>old??{id:suggested,binding});
+  },[requestedFocus,binding,suggested,readError,interview.loading,decisions.loading,plan.loading,interview.value,decisions.value,plan.value]);
   const review:DecisionAction=(d,kind,option)=>{
     if(disabled||!currentDecision(d,spec))return;
-    void action.run(signal=>action.client.reviewDecision(action.projectId,d.topic,decisionReview(d,kind,option),signal),readback).then(saved=>{if(saved)setFocus(old=>old?.id===d.topic?null:old);});
+    let next:string|null=null;
+    void action.run(signal=>action.client.reviewDecision(action.projectId,d.topic,decisionReview(d,kind,option),signal),readback,
+      ([fresh,choices])=>{
+        const matched=choices.decisions.find(item=>item.topic===d.topic&&item.revision===d.revision&&item.proposalSha256===d.proposalSha256);
+        if(!matched||!currentDecision(matched,fresh.specification)||matched.status!==(kind==='Approve'?'Approved':'Deferred')||matched.selectedOptionId!==option)return false;
+        next=planningFocus(fresh.specification,choices.decisions);return true;
+      }).then(saved=>{if(saved&&next)setFocus(old=>!old||old.id===d.topic?{id:next!,binding}:old);});
   };
   function recommend(topic:string,d:Decision|undefined){
     if(disabled||!spec||!ready)return;
@@ -152,8 +163,13 @@ export function Planning({journey,onBusy,onConversation,onEngineering,onQuality,
     return action.run(signal=>action.client.propose(action.projectId,{schemaVersion:1,specificationVersion:spec.version,specificationSha256:spec.sha256,
       topic,expectedRevision:d?.revision??0,rationale,options,recommendedOptionId},signal),readback);
   };
-  const approveSpec=(s:Specification)=>action.run(signal=>action.client.approveSpecification(action.projectId,{version:s.version,sha256:s.sha256},signal),readback,
-    ([fresh])=>fresh.specification?.status==='Approved'&&fresh.specification.version===s.version&&fresh.specification.sha256===s.sha256);
+  const approveSpec=async(s:Specification)=>{
+    let next:string|null=null;
+    const saved=await action.run(signal=>action.client.approveSpecification(action.projectId,{version:s.version,sha256:s.sha256},signal),readback,
+      ([fresh,choices])=>{if(fresh.specification?.status!=='Approved'||fresh.specification.version!==s.version||fresh.specification.sha256!==s.sha256)return false;
+        next=planningFocus(fresh.specification,choices.decisions);return true;});
+    if(saved&&next)setFocus(old=>!old||old.id==='specification'?{id:next!,binding:s.sha256}:old);
+  };
   async function approveCurrentPlan(p:Plan){
     const saved=await action.run(signal=>action.client.approvePlan(action.projectId,planApproval(p),signal),readback,
       ([fresh,choices,planning])=>fresh.specification?.status==='Approved'&&fresh.specification.version===p.specificationVersion&&fresh.specification.sha256===p.specificationSha256&&
@@ -175,9 +191,9 @@ export function Planning({journey,onBusy,onConversation,onEngineering,onQuality,
     {action.busy&&<p role="status">Waiting for the local Host. No automatic retry.</p>}
     {(!interview.value||!decisions.value||!plan.value)&&!readError&&<p role="status">Reading saved planning records…</p>}
     <nav className="ef-decision-rail" aria-label="Planning decisions">
-      {[{id:'specification',title:'Requirements',status:spec?.status??'Not drafted'},...topics.map(topic=>({id:topic,title:label(topic),status:decisionState(latest.find(d=>d.topic===topic),spec)})),{id:'plan',title:'Implementation plan',status:currentPlan?currentPlan.effectiveStatus:'Not drafted'}].map(item=><button key={item.id} type="button" disabled={action.busy} aria-current={selected===item.id?'step':undefined} data-recommended={suggested===item.id} onClick={()=>choose(item.id)}><span>{item.title}</span><small>{item.status}</small></button>)}
+      {[{id:'specification',title:'Requirements',status:spec?.status??'Not drafted'},...topics.map(topic=>({id:topic,title:label(topic),status:decisionState(latest.find(d=>d.topic===topic),spec)})),{id:'plan',title:'Implementation plan',status:currentPlan?currentPlan.effectiveStatus:'Not drafted'}].map(item=><button key={item.id} type="button" data-decision-id={item.id} disabled={action.busy} aria-current={selected===item.id?'step':undefined} data-recommended={suggested===item.id} onClick={()=>choose(item.id)}><span>{item.title}</span><small>{item.status}</small></button>)}
     </nav>
-    {selected!==suggested&&<div className="ef-inspection-note"><span>Inspecting another decision. The team’s current planning step is {suggested==='specification'?'Requirements':suggested==='plan'?'Implementation plan':label(suggested)}.</span><button disabled={action.busy} onClick={()=>setFocus(null)}>Return to current decision</button></div>}
+    {selected!==suggested&&<div className="ef-inspection-note"><span>Inspecting another decision. The team’s current planning step is {suggested==='specification'?'Requirements':suggested==='plan'?'Implementation plan':label(suggested)}.</span><button disabled={action.busy} className={journey.destination==='planning'&&journey.action!=='refresh'?'primary':undefined} onClick={()=>choose(suggested)}>Return to current decision</button></div>}
     <details className="decision-inbox" aria-label="Owner decision inbox">
       <summary>Owner decision inbox and engineering review history</summary><p className="muted">Pending decisions for this project, from saved records.</p>
       {!readError&&interview.value&&decisions.value&&plan.value&&<>
