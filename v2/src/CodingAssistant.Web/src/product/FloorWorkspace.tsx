@@ -119,7 +119,8 @@ export function TeamConversation({activity}:{activity:ActivityState}){
   const [open,setOpen]=useState(false);
   const {select}=useFloor();
   const {projectId}=useProjectScope();
-  const {run,communications}=useFloorEvidence(open);
+  const run=useProjectQuery('latest-run',readRun,open);
+  const communications=useProjectQuery('agent-messages:0',readCommunications,open&&!!run.value);
   const handoffs=activity.projectId===projectId?floorHandoffs(activity.feed.events).slice(-12).reverse():[];
   const proposals=!run.loading&&!run.error&&!communications.loading&&!communications.error?currentMessages(run.value,communications.value??[]).slice(-12).reverse():[];
   return <details className="ef-team-conversation" open={open} onToggle={e=>setOpen(e.currentTarget.open)}>

@@ -214,6 +214,7 @@ function ProjectWorkroom({ destination: route, activity, client, onBusy, onDelet
   const journey=useJourney(activity);
   const [landing,setLanding]=useState<{route:Destination;destination:Destination}|null>(null);
   const [focusRequest,setFocusRequest]=useState<{destination:Destination;id:string;from:Destination}|null>(null);
+  const [planningEntry,setPlanningEntry]=useState(0);
   const autoRoute=route==='journey'||route==='collaborate';
   const destination=autoRoute?(landing?.route===route?landing.destination:route==='collaborate'?'conversation':'home'):route;
   useEffect(()=>{
@@ -273,9 +274,9 @@ function ProjectWorkroom({ destination: route, activity, client, onBusy, onDelet
       <DeleteProject client={client} project={project} onBusy={onBusy} onDeleted={onDeleted} refreshProjects={refreshProjects} blocked={mutationState!=='idle'}/></>}
     {['conversation','planning'].includes(destination)&&<div className="ef-collaborate-heading"><div><h2>Collaborate</h2><p className="muted">Your project conversation and decisions</p></div><nav aria-label="Collaboration views"><button aria-current={destination==='conversation'?'page':undefined} disabled={mutationState!=='idle'} onClick={()=>navigateFrom('conversation')}>Product conversation</button><button aria-current={destination==='planning'?'page':undefined} disabled={mutationState!=='idle'} onClick={()=>navigateFrom('planning')}>Design & plan</button></nav></div>}
     {(visited.has('conversation')||destination==='conversation')&&<div hidden={destination!=='conversation'}>
-      <Conversation journey={journey.state} onBusy={onBusy} onPlanning={()=>navigateFrom('planning')} knowledgeEnabled={knowledgeEnabled} onKnowledge={()=>openKnowledge('requirements/draft')}/></div>}
+      <Conversation journey={journey.state} onBusy={onBusy} onPlanning={()=>{const current=readNavigation(location.hash);if(current.projectId===projectId&&current.destination===route){setPlanningEntry(n=>n+1);navigateFrom('planning');}}} knowledgeEnabled={knowledgeEnabled} onKnowledge={()=>openKnowledge('requirements/draft')}/></div>}
     {(visited.has('planning')||destination==='planning')&&<div hidden={destination!=='planning'}>
-      <Planning journey={journey.state} requestedFocus={focusRequest?.destination==='planning'?focusRequest.id.replace(/^review-/,''):undefined} onBusy={onBusy} onConversation={()=>navigate('conversation')} onEngineering={()=>navigateFrom('engineering')} onQuality={()=>navigate('quality')} knowledgeEnabled={knowledgeEnabled} onKnowledge={()=>openKnowledge('plan/generate')}/></div>}
+      <Planning journey={journey.state} entryRevision={planningEntry} requestedFocus={focusRequest?.destination==='planning'?focusRequest.id.replace(/^review-/,''):undefined} onBusy={onBusy} onConversation={()=>navigate('conversation')} onEngineering={()=>navigateFrom('engineering')} onQuality={()=>navigate('quality')} knowledgeEnabled={knowledgeEnabled} onKnowledge={()=>openKnowledge('plan/generate')}/></div>}
     {['conversation','planning'].includes(destination)&&<TeamConversation activity={activity}/>}
     {(visited.has('engineering')||destination==='engineering')&&<div hidden={destination!=='engineering'}><Engineering journey={journey.state} onAdmitted={()=>navigateFrom('floor')} onBusy={onBusy} onQuality={()=>navigate('quality')} onPlanning={()=>navigate('planning')} onKnowledge={knowledgeEnabled?()=>openKnowledge('engineering/start'):undefined}/></div>}
     {destination==='knowledge'&&features.knowledgeEnabled&&<EmbeddedCapability key={'knowledge:'+role} kind="knowledge" role={role} onBusy={onBusy} onMcp={features.mcpFixtureEnabled?()=>navigate('mcp'):undefined}/>}

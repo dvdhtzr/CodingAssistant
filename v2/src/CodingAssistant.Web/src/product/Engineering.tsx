@@ -85,7 +85,7 @@ export function Engineering({journey,onBusy,onQuality,onPlanning,onKnowledge,onA
     if(kind!=='stop'&&approved&&plan&&!active&&(kind==='start'||resumable(run,plan))){
       let admitted:string|null=null;
       void action.run(async s=>{const saved=runView(await action.client.engineering('V9StartEngineering',action.projectId,s,{body:{planRevision:plan.revision,planSha256:plan.planSha256,resumeRunId:kind==='resume'?run!.run.id:null}}),action.projectId);admitted=saved.run.id;return saved;},readback,
-        ([fresh,freshPlanning])=>!!admitted&&fresh?.run.id===admitted&&fresh.run.planSha256===plan.planSha256&&fresh.run.planRevision===plan.revision&&boundRun(fresh,freshPlanning.plan))
+        ([fresh,freshPlanning])=>!!admitted&&!!fresh&&fresh.run.id===admitted&&fresh.run.planSha256===plan.planSha256&&fresh.run.planRevision===plan.revision&&boundRun(fresh,freshPlanning.plan))
         .then(saved=>{if(saved)onAdmitted();});
     }
   }

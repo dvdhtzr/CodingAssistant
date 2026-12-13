@@ -115,9 +115,10 @@ function PlanDetails({plan,disabled,eligible,primary=false,approve}:{plan:Plan;d
   </article>;
 }
 
-export function Planning({journey,onBusy,onConversation,onEngineering,onQuality,knowledgeEnabled,onKnowledge,requestedFocus}:{journey:JourneyState;onBusy:(busy:boolean)=>void;onConversation:()=>void;onEngineering:()=>void;onQuality:()=>void;knowledgeEnabled:boolean;onKnowledge:()=>void;requestedFocus?:string}){
+export function Planning({journey,onBusy,onConversation,onEngineering,onQuality,knowledgeEnabled,onKnowledge,requestedFocus,entryRevision}:{journey:JourneyState;onBusy:(busy:boolean)=>void;onConversation:()=>void;onEngineering:()=>void;onQuality:()=>void;knowledgeEnabled:boolean;onKnowledge:()=>void;requestedFocus?:string;entryRevision:number}){
   const interview=useInterview(), decisions=useProjectQuery('decisions',readDecisions), plan=useProjectQuery('implementation-plan',readPlan);
   const [focus,setFocus]=useState<{id:string;binding:string|null}|null>(null);
+  const [seenEntry,setSeenEntry]=useState(entryRevision);
   const [history,setHistory]=useState<string|null>(null);
   const reload=()=>{interview.reload();decisions.reload();plan.reload();};
   const action=useOwnerAction(onBusy,reload);
@@ -135,14 +136,17 @@ export function Planning({journey,onBusy,onConversation,onEngineering,onQuality,
   const pending=latest.filter(d=>d.status==='Proposed'&&currentDecision(d,spec));
   const suggested=planningFocus(spec,latest);
   const binding=spec?.sha256??null;
-  const selected=requestedFocus??(focus?focus.id:null)??suggested;
+  const selected=requestedFocus??(seenEntry===entryRevision&&focus?focus.id:null)??suggested;
   const choose=(id:string)=>setFocus({id,binding});
   // Restore once from saved records. Background refresh can update the recommended
   // decision, but must not change a panel the owner is reading or editing.
   useEffect(()=>{
-    if(requestedFocus)setFocus({id:requestedFocus,binding});
-    else if(!readError&&!interview.loading&&!decisions.loading&&!plan.loading&&interview.value&&decisions.value&&plan.value)setFocus(old=>old??{id:suggested,binding});
-  },[requestedFocus,binding,suggested,readError,interview.loading,decisions.loading,plan.loading,interview.value,decisions.value,plan.value]);
+    if(requestedFocus){setFocus({id:requestedFocus,binding});setSeenEntry(entryRevision);}
+    else if(!readError&&!interview.loading&&!decisions.loading&&!plan.loading&&interview.value&&decisions.value&&plan.value){
+      if(seenEntry!==entryRevision){setFocus({id:suggested,binding});setSeenEntry(entryRevision);}
+      else setFocus(old=>old??{id:suggested,binding});
+    }
+  },[requestedFocus,binding,suggested,readError,interview.loading,decisions.loading,plan.loading,interview.value,decisions.value,plan.value,seenEntry,entryRevision]);
   const review:DecisionAction=(d,kind,option)=>{
     if(disabled||!currentDecision(d,spec))return;
     let next:string|null=null;
