@@ -8,6 +8,8 @@ export type WorkspaceTransport = {
 export type WorkspaceBoundary = {
   transport?:WorkspaceTransport;
   claim?:()=>((()=>void)|null);
+  claimOperation?:(operation:string,body:object)=>{readback:(signal:AbortSignal)=>Promise<unknown>;settle:(uncertain:boolean)=>void}|null;
+  mutationBlocked?:boolean;
   onBusy?:(busy:boolean)=>void;
   onChanged?:()=>void;
 };

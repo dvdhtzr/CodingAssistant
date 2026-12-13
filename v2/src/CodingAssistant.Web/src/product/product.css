@@ -29,3 +29,17 @@ select,summary,[tabindex]{outline-offset:3px}select:focus-visible,summary:focus-
 .project-workroom .answer-composer textarea{min-height:6rem}.project-workroom [id^=review-]{scroll-margin-top:76px}
 @media(min-width:1051px){.workspace{grid-template-columns:210px minmax(0,1fr) 225px}.sidebar,.inspector{position:sticky;top:60px;align-self:start;max-height:calc(100dvh - 60px);overflow-y:auto}.main-workspace{padding:18px}.panel{padding:20px;max-width:1120px}}
 @media(max-width:700px){.project-workroom [id^=review-]{scroll-margin-top:12px}.panel{padding:14px}.topbar{gap:8px}.project-workroom .button-row>*{max-width:100%}.project-workroom .confirmation{padding:8px}}
+
+/* Guided journey is a compact, stable readback, not a progress animation. */
+.journey-guide{padding:14px 16px;margin:0 0 18px;background:var(--surface);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:8px;min-width:0}
+.journey-heading{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.journey-heading h2{font-size:16px;margin:0}.journey-status{font-size:12px;font-weight:650;color:var(--accent)}
+.journey-status[data-status=failed],.journey-status[data-status=blocked],.journey-status[data-status=uncertain]{color:var(--danger)}
+.journey-guide p{margin:6px 0;font-size:13px}.journey-stage{font-weight:650;color:var(--text)}
+.journey-last,.journey-boundary{font-size:12px!important}.journey-next{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.journey-next p{flex:1 1 180px}.journey-jump{font-size:12px}.journey-objective{margin:10px 0;color:var(--muted);font-size:13px}
+[id^=journey-],[id^=review-]{scroll-margin-top:80px}
+@media(max-width:700px){[id^=journey-],[id^=review-]{scroll-margin-top:12px}.journey-guide{padding:12px}}
+
+/* WP4: the actual recommendation is distinct from alternatives; native details preserve keyboard access. */
+.journey-recommended-option{border-left:3px solid var(--accent);padding-left:12px}.project-workroom details>summary{cursor:pointer}.project-workroom details[open]>summary{margin-bottom:8px}

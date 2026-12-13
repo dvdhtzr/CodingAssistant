@@ -19,6 +19,27 @@ const roleTitles = ['Product Owner','Solution Architect','Technical Lead','Softw
 const fixtureRoster = { engine: 'Microsoft Agent Framework', agents: roleKeys.map((role,i)=>({role,title:roleTitles[i],goal:'Fixture goal',backstory:'Fixture identity',workingStyle:'Fixture',allowedSkillScopes:[],canExecuteCode:false})) };
 const fixtureModels = { agents: roleKeys.map(role=>({role,model:'fixture:7b',overridden:false,source:'HostConfiguration'})) };
 
+
+// The journey reads the same validated endpoints even from overview. Explicitly
+// model an empty saved workflow; do not suppress unexpected endpoint assertions.
+function emptyJourneyRead(id,suffix,plan=null){
+  const approved=plan?.status==='Approved'?plan:null;
+  if(suffix==='/interview')return {projectId:id,model:null,lastSequence:0,readyForSpecification:false,nextTurnIsFinalAnswer:false,messages:[],specification:null};
+  if(suffix==='/architecture-decisions')return {schemaVersion:1,decisions:[]};
+  if(suffix==='/implementation-plan')return {schemaVersion:1,plan:null,history:[],architecture:{status:'Incomplete',readyForSourceGeneration:false,architectureSha256:null,blockingTopics:['technology-stack','architecture-style'],approvedChoices:[]}};
+  if(['/engineering-runs/latest','/lead-reviews/latest','/qa-reviews/latest','/repair-proposals/latest'].includes(suffix))return {snapshot:null};
+  if(suffix==='/engineering-delegation')return {policy:null};
+  if(suffix==='/collaboration/latest')return {session:null};
+  if(suffix==='/repair-cycles')return {cycles:[]};
+  if(suffix==='/adaptive-work-plan')return {projectId:id,planSha256:approved?.planSha256??null,runId:null,sourceSha256:null,operationalGraph:null,session:null,remediationPlans:[],approvedPlanChanged:false,planChangeAuthorized:false,sourceWriteAuthorized:false,executionEnabled:false,verified:false};
+  if(suffix==='/delivery-evidence')return {projectId:id,runId:null,sourceSha256:null,lineageSha256:null,planSha256:approved?.planSha256??null,
+    specificationSha256:approved?.specificationSha256??null,architectureSha256:approved?.architectureSha256??null,currentSource:false,implementationComplete:false,
+    blockers:['NO_SOURCE_RUN','IMPLEMENTATION_INCOMPLETE','INDEPENDENT_REVIEWS_REQUIRED'],artifacts:[],requiredVerification:[],plannedRisks:[],smoke:[],
+    verification:{staticReviewStatus:'INCOMPLETE',buildStatus:'NOT_VERIFIED',functionalStatus:'NOT_VERIFIED',runtimeProfileId:null,runtimeQualificationStatus:'NO_QUALIFIED_PROFILE',mandatoryRuntimeChecks:[],stage:'NOT_STARTED'},
+    independentReviews:[],repairLineage:null,behavioralReview:null,behavioralCoverage:null,acceptancePreparation:null,
+    executionEnabled:false,verified:false,engineeringComplete:false,productAccepted:false,deliveryAllowed:false};
+}
+
 async function withBrowser(run) {
   const server = createServer(async (req, res) => {
     const path = new URL(req.url, 'http://127.0.0.1').pathname;
@@ -75,6 +96,10 @@ test('built studio creates, switches, reloads and deletes exact projects without
         if (loseCreateResponse) { loseCreateResponse = false; return route.abort('failed'); }
         return json(saved, 201);
       }
+      const scoped=/^\/api\/projects\/([a-f0-9]{32})(\/.*)$/.exec(path);
+      if(scoped&&method==='GET'&&records.has(scoped[1])){
+        const value=emptyJourneyRead(scoped[1],scoped[2]);if(value!==undefined)return json(value);
+      }
       const match = /^\/api\/projects\/([a-f0-9]{32})(\/activity)?$/.exec(path);
       if (match) {
         const [, id, activity] = match;
@@ -106,26 +131,28 @@ test('built studio creates, switches, reloads and deletes exact projects without
     await page.getByRole('heading', { name: 'Build software with your team.' }).waitFor();
     assert.equal(await page.getByText('Observatory not enabled').count(), 1);
     await page.getByRole('button', { name: 'Fixture A', exact: true }).click();
-    await page.getByText('Objective A', { exact: true }).waitFor();
+    await page.getByRole('heading',{name:'Fixture A',exact:true}).waitFor();
     await page.getByRole('button', { name: 'Fixture B', exact: true }).click();
-    await page.getByText('Objective B', { exact: true }).waitFor();
+    await page.getByRole('heading',{name:'Fixture B',exact:true}).waitFor();
     slowA = true;
     await page.getByRole('button', { name: 'Fixture A', exact: true }).click();
     await aStarted;
     await page.getByRole('button', { name: 'Fixture B', exact: true }).click();
-    await page.getByText('Objective B', { exact: true }).waitFor();
+    await page.getByRole('heading',{name:'Fixture B',exact:true}).waitFor();
     await page.waitForTimeout(1200);
     assert.equal(await page.getByText('Objective A', { exact: true }).count(), 0);
+    await page.getByRole('button',{name:'Begin discovery',exact:true}).waitFor();
+    assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('view'),'journey');
     await page.getByText('Saved activity Fixture B', { exact: true }).waitFor();
     assert.equal(await page.getByText('secret-canary').count(), 0);
     await page.reload();
-    await page.getByText('Objective B', { exact: true }).waitFor();
+    await page.getByRole('heading',{name:'Fixture B',exact:true}).waitFor();
     if (await page.getByRole('button', { name: 'Switch to light theme' }).count())
       await page.getByRole('button', { name: 'Switch to light theme' }).click();
     else await page.getByRole('button', { name: 'Switch to dark theme' }).click();
     const theme = await page.locator('html').getAttribute('data-theme');
     await page.reload();
-    await page.getByText('Objective B', { exact: true }).waitFor();
+    await page.getByRole('heading',{name:'Fixture B',exact:true}).waitFor();
     assert.equal(await page.locator('html').getAttribute('data-theme'), theme);
     assert.deepEqual(await page.evaluate(() => Object.keys(localStorage)), ['ca-v9-theme']);
 
@@ -137,6 +164,8 @@ test('built studio creates, switches, reloads and deletes exact projects without
     await page.getByRole('button', { name: 'Retry same request' }).click();
     await page.getByRole('heading', { name: 'Build a fixture tool', exact: true }).waitFor();
     assert.deepEqual(writes[0], writes[1]);
+    assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('view'),'conversation');
+    await page.getByRole('button',{name:'Project overview',exact:true}).click();
     await page.getByRole('button', { name: 'Delete project', exact: true }).click();
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     assert.equal(records.has(C), true);
@@ -216,6 +245,7 @@ test('saved discovery, exact owner review, architecture decisions and plan appro
         if(suffix==='/architecture-decisions')return json({schemaVersion:1,decisions:[...decisions.values()]});
         if(suffix==='/implementation-plan')return json({schemaVersion:1,plan,history:plan?[plan]:[],architecture:readiness()});
         if(suffix.endsWith('/history'))return json({schemaVersion:1,decisions:[decisions.get(suffix.split('/')[2])].filter(Boolean)});
+        const extra=emptyJourneyRead(A,suffix,plan);if(extra!==undefined)return json(extra);
       }
       if(method==='POST'){
         const body=req.postDataJSON();writes.push({suffix,body});
@@ -277,25 +307,35 @@ test('saved discovery, exact owner review, architecture decisions and plan appro
     assert.equal(await page.getByLabel('Custom answer or additional details').inputValue(),'Keep history');
     await page.getByRole('button',{name:'Send answer'}).click();
     await page.getByRole('button',{name:'Draft specification',exact:true}).click();
-    await page.getByRole('button',{name:'Review approval'}).click();
     await page.getByRole('button',{name:'Approve specification',exact:true}).click();
     await page.getByText('SPECIFICATION_CONFLICT',{exact:true}).waitFor();
     assert.equal(writes.filter(x=>x.suffix==='/interview/approval').length,1);
-    await page.getByRole('button',{name:'Review approval'}).click();
     await page.getByRole('button',{name:'Approve specification',exact:true}).click();
-    await page.getByRole('button',{name:'Continue to architecture'}).click();
+    await page.waitForURL('**#project='+A+'&view=planning');
+    await page.getByRole('heading',{name:'Architecture & implementation plan',exact:true}).waitFor();
     assert.equal(await page.getByRole('button',{name:'Generate implementation plan'}).isDisabled(),true);
     for(const topic of ['technology-stack','architecture-style']){
       const section=page.locator('#review-'+topic);
       await section.getByRole('button',{name:'Request recommendation',exact:true}).click();
-      await section.getByRole('button',{name:'Review selected choice'}).click();
+      const recommended=section.locator('.journey-recommended-option');
+      await recommended.waitFor();
+      assert.equal(await recommended.getByRole('radio').isChecked(),true);
+      const alternative=section.getByLabel('Second option',{exact:true});
+      assert.equal(await alternative.isVisible(),false);
+      const beforeChoice=writes.length;
+      await section.getByText('Other options (1)',{exact:true}).click();
+      await alternative.check();
+      await section.getByText(/Approve Second option at exact revision/).waitFor();
+      await recommended.getByRole('radio').check();
+      assert.equal(writes.length,beforeChoice);
       await section.getByRole('button',{name:'Approve architecture choice'}).click();
-      await section.getByText('Approved',{exact:true}).waitFor();
+      await section.getByText('Approved · First option',{exact:true}).waitFor();
     }
     await page.getByRole('button',{name:'Generate implementation plan'}).click();
-    await page.getByRole('button',{name:'Review plan approval'}).click();
     await page.getByRole('button',{name:'Approve implementation plan'}).click();
-    await page.getByText('Plan approved. Engineering admission remains a separate explicit operation.').waitFor();
+    await page.waitForURL('**#project='+A+'&view=engineering');
+    await page.getByRole('button',{name:'Start source-only engineering',exact:true}).waitFor();
+    assert.equal(writes.filter(w=>w.suffix==='/engineering-runs').length,0);
     assert.equal(plan.status,'Approved');
     assert.deepEqual(unexpected,[]);
     assert.equal(await page.locator('.saved-text img').count(),0);
@@ -310,13 +350,17 @@ test('source-only engineering and independent review are explicit, saved and nev
     const plan={projectId:A,revision:1,specificationVersion:1,specificationSha256:specHash,architectureSha256:archHash,model:'fixture:7b',
       outline:{summary:'Implement the requested tool',tasks:[{id:'tool',title:'Implement tool',description:'Write the tool source',dependsOn:[],acceptanceCriteria:['Source present']}],testStrategy:['Check behavior'],risks:[]},
       planSha256:planHash,status:'Approved',effectiveStatus:'Approved',createdUtc:time,approvedUtc:time,current:true};
-    const architecture={status:'Ready',readyForSourceGeneration:true,architectureSha256:archHash,blockingTopics:[],approvedChoices:[]};
+    const spec={version:1,sha256:specHash,model:'fixture:7b',content:'Source-only tool',status:'Approved',createdUtc:time,approvedUtc:time};
+    const decisions=['technology-stack','architecture-style'].map((topic,i)=>({schemaVersion:1,projectId:A,topic,revision:1,specificationVersion:1,specificationSha256:specHash,
+      proposalSha256:String(i+8).repeat(64),recommendedOptionId:'first',selectedOptionId:'first',status:'Approved',effectiveStatus:'Approved',specificationCurrent:true,
+      rationale:'Fixture decision',options:[{id:'first',label:'First',benefit:'Simple',tradeoff:'Limited',runtimeProfileId:null},{id:'second',label:'Second',benefit:'Flexible',tradeoff:'Complex',runtimeProfileId:null}],proposedUtc:time,reviewedUtc:time}));
+    const architecture={status:'Ready',readyForSourceGeneration:true,architectureSha256:archHash,blockingTopics:[],approvedChoices:decisions.map(d=>({topic:d.topic,revision:d.revision,proposalSha256:d.proposalSha256,selectedOptionId:d.selectedOptionId,...d.options[0]}))};
     const task=(state)=>({id:'tool',ordinal:0,title:'Implement tool',state,summary:state==='Completed'?'Saved source':null,startedUtc:state==='Pending'?null:time,completedUtc:state==='Completed'?time:null});
     const file={path:'index.html',purpose:'Source-only tool',content:'<script>window.generatedExecuted=true</script>\n',sha256:fileHash,lastWorkItemId:'tool',updatedUtc:time};
     const run=(id,state,files=[])=>({run:{id,projectId:A,planRevision:1,planSha256:planHash,specificationVersion:1,specificationSha256:specHash,architectureSha256:archHash,
       model:'fixture:7b',state,phase:state==='Generated'?'SourceOnlyGenerated':state,createdUtc:time,updatedUtc:time,errorCode:null},
       tasks:[task(state==='Generated'?'Completed':state==='Interrupted'?'Interrupted':'Running')],events:[{sequence:1,kind:'SavedRun',detail:'Fixture event',createdUtc:time}],files});
-    let latest=null,lead=null,starts=0,mismatch=true,cycles=[],badPreview=true;
+    let latest=null,lead=null,starts=0,mismatch=true,cycles=[],badPreview=true,previewReads=0;
     const writes=[],unexpected=[];
     const failedId='a'.repeat(32),failedChild='b'.repeat(32),proposalId='c'.repeat(32),successorId='d'.repeat(32),successorChild='e'.repeat(32),recheckId='f'.repeat(32);
     const repairCycle=(id,runId,current,jobState,runStatus,stagedProtocol=null)=>({id,projectId:A,runId,parentRunId:run2,proposalId,model:'fixture:7b',
@@ -352,6 +396,8 @@ test('source-only engineering and independent review are explicit, saved and nev
         if(suffix==='/activity')return json({events:[],nextAfter:Number(u.searchParams.get('after'))});
         if(suffix==='/agent-models')return json(fixtureModels);
         if(suffix==='/inference-leases')return json({leases:[]});
+        if(suffix==='/interview')return json({...emptyJourneyRead(A,'/interview'),specification:spec});
+        if(suffix==='/architecture-decisions')return json({schemaVersion:1,decisions});
         if(suffix==='/implementation-plan')return json({schemaVersion:1,plan,history:[plan],architecture});
         if(suffix==='/engineering-runs/latest')return json({snapshot:latest});
         if(suffix==='/engineering-messages')return json({messages:latest?[{sequence:1,projectId:A,runId:latest.run.id,workItemId:'tool',
@@ -367,7 +413,8 @@ test('source-only engineering and independent review are explicit, saved and nev
         if(suffix==='/qa-reviews/latest')return json({snapshot:null});
         if(suffix==='/repair-proposals/latest')return json({snapshot:null});
         if(suffix==='/repair-cycles')return json({cycles});
-        if(suffix==='/repair-cycles/'+failedId+'/staged-successor-preview')return json(badPreview?{...preview,failedCycleId:successorId}:preview);
+        if(suffix==='/repair-proposals/'+proposalId+'/recovery')return json({outcomes:[],cycleInFlight:false,alternateStrategyUsed:false,decision:{action:'Continue',reason:'None'},stopped:null,latestRunId:latest?.run.id??null,latestSourceSha256:latest?sourceHash:null});
+        if(suffix==='/repair-cycles/'+failedId+'/staged-successor-preview'){previewReads++;return json(badPreview?{...preview,failedCycleId:successorId}:preview);}
         if(suffix==='/repair-cycles/'+successorId+'/recheck/latest')return json(recheck);
         if(suffix==='/repair-cycles/'+successorId+'/recheck/'+recheckId)return json(recheck);
         if(suffix==='/engineering-issues')return json({projectId:A,runId:latest.run.id,sourceSha256:sourceHash,planSha256:planHash,currentSource:true,issues:[],verified:false});
@@ -401,6 +448,7 @@ test('source-only engineering and independent review are explicit, saved and nev
     assert.equal(writes.length,0);
     await main.getByRole('button',{name:'Confirm start',exact:true}).click();
     await main.getByText('Latest run · Running',{exact:true}).waitFor();
+    await main.getByText('Inspect engineering board',{exact:true}).click();
     await main.getByText(/Recorded assignment: SoftwareEngineer/).waitFor();
     await main.getByRole('button',{name:'Freeze displayed run'}).click();
     await main.getByRole('button',{name:'Stop engineering run'}).click();
@@ -408,10 +456,15 @@ test('source-only engineering and independent review are explicit, saved and nev
     await main.getByText('Latest run · Interrupted',{exact:true}).waitFor();
     await main.getByText(/Frozen browser snapshot/).waitFor();
     await main.getByRole('button',{name:'Return to live readback'}).click();
+    await main.getByText('Other engineering operations',{exact:true}).click();
     await main.getByRole('button',{name:'Start new source-only run'}).click();
     await main.getByRole('button',{name:'Confirm start',exact:true}).click();
     await main.getByText('Latest run · Generated',{exact:true}).waitFor();
+    const guide=main.getByRole('region',{name:'Guided engineering journey'});
+    await guide.getByText(/Current complete source and exact lineage are not established/).waitFor();
+    assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('view'),'engineering');
     await main.getByRole('button',{name:'Inspect source and quality'}).click();
+    await main.getByText('Inspect saved source and ZIP export',{exact:true}).click();
     await main.locator('.source-code').waitFor();
     assert.match(await main.locator('.source-code').textContent(), /window\.generatedExecuted=true/);
     assert.equal(await page.evaluate(()=>window.generatedExecuted),undefined);
@@ -434,17 +487,19 @@ test('source-only engineering and independent review are explicit, saved and nev
     await main.getByText(/No successor authority established/).waitFor();
     assert.equal(await main.getByRole('button',{name:'Authorize exact staged successor'}).count(),0);
     await main.getByRole('button',{name:'Close successor preview'}).click();
+    const rejectedPreviewReads=previewReads;
     badPreview=false;
     await main.getByRole('button',{name:'Inspect staged successor eligibility'}).click();
     const confirm=main.getByRole('button',{name:'Authorize exact staged successor'});
     await confirm.waitFor();assert.equal(await confirm.isDisabled(),true);
+    assert.ok(previewReads>rejectedPreviewReads,'Explicit reopening must fetch fresh preview evidence');
+    assert.equal(writes.filter(w=>w.suffix==='/repair-cycles').length,0);
     await main.getByLabel('I authorize this exact staged successor only.').check();
     assert.equal(writes.filter(w=>w.suffix==='/repair-cycles').length,0);
     await confirm.click();
     await main.getByText('Repair cycle · Succeeded · Generated',{exact:true}).waitFor();
     assert.equal(writes.filter(w=>w.suffix==='/repair-cycles').length,1);
     const completed=main.locator('article.planning-card').filter({has:page.getByRole('heading',{name:'Repair cycle · Succeeded · Generated',exact:true})});
-    await completed.getByRole('button',{name:'Inspect independent recheck'}).click();
     await completed.getByText('Succeeded · Recheck '+recheckId,{exact:true}).waitFor();
     assert.deepEqual(unexpected,[]);
   });
@@ -470,8 +525,9 @@ test('product capability navigation respects disabled flags and selected project
       if(suffix==='/activity')return json({events:[],nextAfter:Number(u.searchParams.get('after'))});
       if(suffix==='/agent-models')return json(fixtureModels);
       if(suffix==='/inference-leases')return json({leases:[]});
-      if(suffix==='/interview')return json({specification:null});
-      if(suffix==='/architecture-decisions')return json({decisions:[]});
+      if(req.method()==='GET'){
+        const extra=emptyJourneyRead(A,suffix);if(extra!==undefined)return json(extra);
+      }
       if(suffix.startsWith('/knowledge/')||suffix.startsWith('/mcp-fixture/'))calls.push(suffix);
       if(!enabled)return route.fulfill({status:404});
       if(suffix==='/knowledge/sources'||suffix==='/mcp-fixture/grants')return json([]);

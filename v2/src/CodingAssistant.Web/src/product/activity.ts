@@ -57,12 +57,15 @@ export function useProductActivity(client: ProductClient, projectId: string): Ac
         const abort = new AbortController();
         readAbort.current = abort;
         try {
+          const wasStale=current.status==='Stale';
+          let reconnected=false;
           if (watched !== id) {
             try {
               if (connection.state === HubConnectionState.Disconnected) await connection.start();
               if (disposed || id !== desired.current || abort.signal.aborted) continue;
               await connection.invoke('Watch', id);
               watched = id;
+              reconnected=true;
             } catch { watched = ''; }
           }
           if (disposed || id !== desired.current || abort.signal.aborted) continue;
@@ -75,7 +78,7 @@ export function useProductActivity(client: ProductClient, projectId: string): Ac
             if (complete) break;
           }
           if (disposed || id !== desired.current || abort.signal.aborted) continue;
-          publish({ projectId: id, feed, checkedUtc: new Date().toISOString(), epoch: current.epoch + (changed ? 1 : 0),
+          publish({ projectId: id, feed, checkedUtc: new Date().toISOString(), epoch: current.epoch + (changed||wasStale||reconnected ? 1 : 0),
             status: !complete ? 'Catching up' : watched === id ? 'Live' : 'Degraded' });
           if (!complete) dirty = true;
         } catch {

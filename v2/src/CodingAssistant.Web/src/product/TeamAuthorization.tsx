@@ -27,7 +27,7 @@ function session(value:unknown,p:string){
     current:flag(v.current),createdUtc:date(v.createdUtc),updatedUtc:date(v.updatedUtc)};
 }
 type Session=ReturnType<typeof session>;
-const readSession=async(c:ProductClient,p:string,s:AbortSignal)=>nullable(record(await c.engineering('V9LatestCollaboration',p,s)).session,v=>session(v,p));
+export const readSession=async(c:ProductClient,p:string,s:AbortSignal)=>nullable(record(await c.engineering('V9LatestCollaboration',p,s)).session,v=>session(v,p));
 const readAdaptive=async(c:ProductClient,p:string,s:AbortSignal)=>{
   const raw=await c.engineering('V9AdaptiveWorkPlan',p,s);
   const v=record(raw);if(v.projectId!==p)throw Error('Wrong adaptive project');
@@ -70,7 +70,7 @@ export function DelegationAndCollaboration({onBusy,plan,run}:{onBusy:(busy:boole
   function change(){if(disabled||!collab||!sessionAction||sessionAction.id!==collab.id||sessionAction.hash!==collab.bindingSha256||sessionAction.revision!==collab.revision)return;
     const verb=sessionAction.verb;if(verb==='RESUME'&&(!matching(collab.binding)||collab.state!=='Interrupted'))return;setSessionAction(null);
     void action.run(async s=>session(await action.client.engineering(verb==='CANCEL'?'V9CancelCollaboration':'V9ResumeCollaboration',action.projectId,s,{path:{sessionId:collab.id},body:{expectedRevision:collab.revision,bindingSha256:collab.bindingSha256,confirmation:verb+' '+collab.bindingSha256}}),action.projectId),readback);}
-  return <section className="next-step"><div className="section-heading"><h3>Team authorization</h3><button disabled={action.busy} onClick={()=>void action.reconcile(readback)}>Refresh authorization</button></div>
+  return <section className="next-step" id="journey-authorization" tabIndex={-1}><div className="section-heading"><h3>Team authorization</h3><button disabled={action.busy} onClick={()=>void action.reconcile(readback)}>Refresh authorization</button></div>
     <p className="muted">Delegation, collaboration and exact source-write grants are separate. No permission to execute, deploy, approve itself or expand scope.</p>
     {(policy.error||current.error)&&<p role="alert">{policy.error||current.error}</p>}{action.error&&<p role="alert" className="error">{action.error}</p>}
     {p?<article className="planning-card"><h4>Policy r{p.revision} · {p.effectiveStatus}</h4><p>{p.operations.join(', ')}</p>

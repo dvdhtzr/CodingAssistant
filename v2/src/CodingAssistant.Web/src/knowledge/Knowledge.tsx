@@ -55,10 +55,11 @@ export function Knowledge() {
   </main>;
 }
 
-export function ProjectKnowledge({ project,transport,claim,onBusy,onChanged,onMcp,initialRole }: { project: string; onMcp?:()=>void;initialRole?:RoleOperation } & WorkspaceBoundary) {
+export function ProjectKnowledge({ project,transport,claim,claimOperation,mutationBlocked,onBusy,onChanged,onMcp,initialRole }: { project: string; onMcp?:()=>void;initialRole?:RoleOperation } & WorkspaceBoundary) {
   const getJson=transport?.read??standaloneRead;
   const post=transport?.write??standaloneWrite;
-  const release=useRef<(()=>void)|null>(null);
+  const release=useRef<((uncertain:boolean)=>void)|null>(null);
+  const outcome=useRef<((signal:AbortSignal)=>Promise<unknown>)|null>(null);
   const [sources, setSources] = useState<Source[]>([]);
   const [models, setModels] = useState<string[]>([]);
   const [spec, setSpec] = useState<Spec | null>(null);
@@ -88,7 +89,7 @@ export function ProjectKnowledge({ project,transport,claim,onBusy,onChanged,onMc
   const root = knowledgePath(project);
   const projectRoot = projectPath(project);
 
-  useEffect(() => () => {active.current?.abort();release.current?.();release.current=null;if(active.current)onBusy?.(false);}, [onBusy]);
+  useEffect(() => () => {active.current?.abort();release.current?.(true);release.current=null;outcome.current=null;if(active.current)onBusy?.(false);}, [onBusy]);
   useEffect(() => {
     const abort = new AbortController();
     setLoaded(false); setPrepared(null); setConfirmation(''); setSelected([]);
@@ -108,26 +109,32 @@ export function ProjectKnowledge({ project,transport,claim,onBusy,onChanged,onMc
   }, [root, projectRoot, refresh, getJson]);
 
   const invalidate = () => { setPrepared(null); setConfirmation(''); };
-  const begin = () => {
-    if(active.current)return null;
-    const unlock=claim?.();
-    if(claim&&!unlock)return null;
-    release.current=unlock??null;
+  const begin = (operation?:string,body?:object) => {
+    if(active.current||mutationBlocked)return null;
+    if(operation&&body&&claimOperation){
+      const admitted=claimOperation(operation,body);
+      if(!admitted)return null;
+      release.current=admitted.settle;outcome.current=admitted.readback;
+    }else{
+      const unlock=claim?.();
+      if(claim&&!unlock)return null;
+      release.current=unlock?()=>unlock():null;outcome.current=null;
+    }
     onBusy?.(true);
     const controller = new AbortController();
     active.current = controller;
     setBusy(true); setMessage(''); invalidate();
     return controller;
   };
-  const finish = (controller: AbortController) => {
-    if (active.current === controller) { active.current = null; release.current?.(); release.current=null; setBusy(false); onBusy?.(false); }
+  const finish = (controller: AbortController,uncertain=false) => {
+    if (active.current === controller) { active.current = null; release.current?.(uncertain||controller.signal.aborted); release.current=null;outcome.current=null; setBusy(false); onBusy?.(false); }
   };
   const remember = (operation: Operation, body: Record<string, unknown>, phrase: string, detail: string) =>
     setPrepared({ operation, body, confirmation: requireConfirmation(operation, phrase), detail });
   const chosen = sources.filter(s => selected.includes(s.sourceId) && s.authorized && s.indexState === 'Published');
   const validSelection = chosen.length > 0 && chosen.length === selected.length &&
     chosen.every(s => s.model === chosen[0].model && s.modelDigest === chosen[0].modelDigest);
-  const canPreview = loaded && !busy;
+  const canPreview = loaded && !busy && !mutationBlocked;
   const selectedRole = roles.find(r => r.operation === role)!;
   const roleEligible = validSelection && chosen.every(s => permits(s, selectedRole.purpose));
   const previous = sources.find(s => s.sourceId === replaceId);
@@ -237,9 +244,10 @@ export function ProjectKnowledge({ project,transport,claim,onBusy,onChanged,onMc
   }
 
   async function submit() {
-    if (!prepared || confirmation !== prepared.confirmation || busy || !loaded) return;
+    if (!prepared || confirmation !== prepared.confirmation || busy || !loaded || mutationBlocked) return;
     const exact = prepared;
-    const c = begin(); if(!c)return;
+    const c = begin(exact.operation,exact.body); if(!c)return;
+    let unconfirmed=false;
     setSearch(null); setRecommendation(null); setUsage([]);
     try {
       const body = confirmedBody(exact.operation, exact.body, exact.confirmation);
@@ -262,9 +270,11 @@ export function ProjectKnowledge({ project,transport,claim,onBusy,onChanged,onMc
           setRefresh(v => v + 1);
         }
       }
+      if(!c.signal.aborted&&outcome.current)await outcome.current(c.signal);
     } catch {
+      unconfirmed=true;
       if (!c.signal.aborted) { setMessage('Operation refused, interrupted or response unavailable. Refresh durable state before another request.'); setLoaded(false); }
-    } finally { if(!c.signal.aborted)onChanged?.(); finish(c); }
+    } finally { if(!c.signal.aborted)onChanged?.(); finish(c,unconfirmed); }
   }
 
   async function readUsage(decision: Decision) {

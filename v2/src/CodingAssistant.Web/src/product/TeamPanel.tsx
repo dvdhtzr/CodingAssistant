@@ -6,7 +6,7 @@ import { validId } from './model';
 const roles=['ProductOwner','SolutionArchitect','TechnicalLead','SoftwareEngineer','LeadSoftwareEngineer','QaEngineer'];
 const abbreviations=['PO','SA','TL','SE','LSE','QA'];
 type Role={role:string;title:string;goal:string;model:string;source:string;leases:{id:string;model:string;state:string;startedUtc:string}[]};
-async function readTeam(client:ProductClient,id:string,signal:AbortSignal):Promise<Role[]>{
+export async function readTeam(client:ProductClient,id:string,signal:AbortSignal):Promise<Role[]>{
   const [rawRoster,rawModels,rawLeases]=await Promise.all([client.roster(signal),client.roleModels(id,signal),client.leases(id,signal)]);
   const roster=record(rawRoster).agents,models=record(rawModels).agents,leases=record(rawLeases).leases;
   if(!Array.isArray(roster)||!Array.isArray(models)||!Array.isArray(leases)||roster.length!==6||models.length!==6||leases.length>200)
