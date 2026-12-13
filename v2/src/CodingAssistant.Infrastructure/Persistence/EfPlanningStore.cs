@@ -75,6 +75,11 @@ internal sealed class EfPlanningStore(IDbContextFactory<AppDbContext> contexts, 
             await EfCoordinationPlanningFence.RequireCommitAsync(context, projectId, invocation, clock.GetUtcNow(), cancellation);
         var state = await LoadAsync(context, projectId, cancellation);
         var (result, activity) = change(state);
+        if (invocation is null)
+        {
+            await EfCoordinationConflictFence.RequireOrdinaryWriteAsync(context, projectId,
+                state.Added.Any(row => row is ArchitectureDecision or ImplementationPlan), cancellation);
+        }
         context.AddRange(state.Added);
         if (work is not null)
         {

@@ -106,9 +106,12 @@ internal sealed class EfInferenceLeaseStore(IDbContextFactory<AppDbContext> cont
     public async Task StartAsync(InferenceLease lease, ActivityEvent activity, CancellationToken cancellation)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+        await EfCoordinationConflictFence.RequireLeaseAsync(context, lease, cancellation);
         context.InferenceLeases.Add(lease);
         context.ActivityEvents.Add(activity);
         await context.SaveChangesAsync(cancellation);
+        await transaction.CommitAsync(cancellation);
     }
 
     public async Task<bool> FinishAsync(InferenceLease lease, ActivityEvent activity, CancellationToken cancellation)

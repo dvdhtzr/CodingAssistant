@@ -61,6 +61,11 @@ internal sealed class EfInterviewStore(IDbContextFactory<AppDbContext> contexts,
             await EfCoordinationPlanningFence.RequireCommitAsync(context, projectId, invocation, clock.GetUtcNow(), cancellation);
         var interview = await LoadAsync(context, projectId, cancellation);
         var (result, activity) = change(interview);
+        if (invocation is null)
+        {
+            await EfCoordinationConflictFence.RequireOrdinaryWriteAsync(context, projectId,
+                interview.Added.Any(row => row is Specification), cancellation);
+        }
         context.AddRange(interview.Added);
         if (work is not null)
         {

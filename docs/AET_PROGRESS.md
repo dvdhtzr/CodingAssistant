@@ -1,5 +1,9 @@
 # AET progress — living tracker
 
+## EF4.2 — shared planning conflict fence
+
+Ordinary discovery/planning artifact commits now reject new manually prepared proposals while an approved planning grant exists, and reject ordinary writes while a coordinated job/receipt is unresolved. Existing explicit owner answers and approvals remain available at idle boundaries. Inference lease admission now shares the transactional fence: coordinated references require exact current persisted job, reservation, role, model and input hash; ordinary planning proposal leases are refused under active authority, and competing leases are refused while a coordinated operation is pending. All existing projects without grants retain their prior authority. No registered handler or public grant route yet; lifecycle activation, wake hooks and regression validation still outstanding. No local inference or tests executed.
+
 ## EF4.2 — persisted planning grant lifecycle and wake decisions
 
 Added a source-level lifecycle store with Host-derived preview baseline, exact separate approval and current-model comparison, readback, revoke-before-cancel fencing, expiry, terminal job/receipt reconciliation, completion, and conservative restart interruption (including proposed grants). Advance reserves one new job only from current saved readiness and completed exact predecessors; returns existing pending identity without scheduling it. Existing unrelated jobs/leases block readiness. No registration, owner route, scheduler hook or runtime activation yet. Remaining: shared manual admission conflict fence and owner-decision/terminal-job integration, then source/reviews. No build, migration or tests run; no additional owner authority requested.
