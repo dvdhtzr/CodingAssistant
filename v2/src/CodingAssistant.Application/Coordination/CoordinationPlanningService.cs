@@ -66,7 +66,8 @@ public sealed partial class CoordinationPlanningService(
                 return;
             }
 
-            if (!grant.Binding.Models.SequenceEqual(await PinsAsync(project, CancellationToken.None)))
+            var currentPins = await PinsAsync(project, CancellationToken.None);
+            if (!grant.Binding.Models.SequenceEqual(currentPins))
             {
                 await StopAsync(project, grant, CoordinationStopReason.ModelChanged);
                 return;
