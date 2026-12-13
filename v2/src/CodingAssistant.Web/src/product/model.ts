@@ -85,8 +85,8 @@ export function defaultTitle(objective: string): string {
   return objective.trim().replace(/\s+/g, ' ').slice(0, 140).trim();
 }
 
-export type Destination = 'journey' | 'home' | 'conversation' | 'planning' | 'engineering' | 'quality' | 'activity' | 'knowledge' | 'mcp';
-const destinations = new Set<Destination>(['journey', 'home', 'conversation', 'planning', 'engineering', 'quality', 'activity', 'knowledge', 'mcp']);
+export type Destination = 'journey' | 'floor' | 'home' | 'conversation' | 'planning' | 'engineering' | 'quality' | 'activity' | 'knowledge' | 'mcp';
+const destinations = new Set<Destination>(['journey', 'floor', 'home', 'conversation', 'planning', 'engineering', 'quality', 'activity', 'knowledge', 'mcp']);
 export type Navigation = { projectId: string; destination: Destination };
 export function readNavigation(hash: string): Navigation {
   const params = new URLSearchParams(hash.replace(/^#/, ''));

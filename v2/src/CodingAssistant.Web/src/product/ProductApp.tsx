@@ -13,7 +13,7 @@ import type { JourneyState } from './journeyModel';
 import { CreateProject, DeleteProject } from './ProjectForms';
 import { Conversation } from './Conversation';
 import { Planning } from './Planning';
-import { TeamPanel } from './TeamPanel';
+import { FloorScope, EngineeringFloor, FloorInspector, EngineeringTerminal } from './FloorWorkspace';
 import { Engineering } from './Engineering';
 import { Quality } from './Quality';
 import { EmbeddedCapability } from './EmbeddedCapability';
@@ -23,12 +23,12 @@ import type { ProductSchemas } from './generated/product.generated';
 
 type Features = ProductSchemas['FeatureAvailabilityView'];
 const destinations: { id: Destination; name: string }[] = [
-  { id: 'home', name: 'Project overview' }, { id: 'conversation', name: 'Conversation' },
+  { id: 'floor', name: 'Engineering Floor' }, { id: 'home', name: 'Project overview' }, { id: 'conversation', name: 'Conversation' },
   { id: 'planning', name: 'Architecture & plan' }, { id: 'engineering', name: 'Engineering' },
   { id: 'quality', name: 'Source & quality' }, { id: 'activity', name: 'Activity' },
   { id: 'knowledge', name: 'Knowledge' }, { id: 'mcp', name: 'Capabilities (MCP)' },
 ];
-const enabledDestinations = new Set<Destination>(['journey','home','conversation','planning','engineering','quality','activity','knowledge','mcp']);
+const enabledDestinations = new Set<Destination>(['journey','floor','home','conversation','planning','engineering','quality','activity','knowledge','mcp']);
 function available(dest:Destination,features:Features){return enabledDestinations.has(dest)&&(dest!=='knowledge'||features.knowledgeEnabled)&&(dest!=='mcp'||features.mcpFixtureEnabled);}
 
 function useNavigation() {
@@ -140,7 +140,7 @@ function Studio({ client, ledger, reconnect, theme, toggleTheme }: { client: Pro
   };
   if (state === 'connecting') return <main className="sign-in panel"><h1>CodingAssistant</h1><p role="status">Connecting to the local Host…</p></main>;
   if (state === 'error' || !features) return <SignIn onSignIn={reconnect} error={error} />;
-  return <div className="studio">
+  return <div className="studio ef-studio">
     <header className="topbar">
       <a className="brand" href="#" onClick={e => { e.preventDefault(); if (!busy) open(''); }}><span className="brand-mark" aria-hidden="true">CA</span>
         <span>CodingAssistant <small>Engineering Studio</small></span></a>
@@ -149,7 +149,8 @@ function Studio({ client, ledger, reconnect, theme, toggleTheme }: { client: Pro
       <button disabled={busy} onClick={() => reconnect(null)}>Reconnect</button>
     </header>
     <ProjectScope client={client} projectId={nav.projectId} epoch={activity.epoch} ledger={ledger}>
-    <div className="workspace">
+    <FloorScope key={nav.projectId}>
+    <div className="workspace ef-workspace">
       <aside className="sidebar" aria-label="Projects and navigation">
         <button className="primary new-project" disabled={busy} onClick={() => setCreating(true)}>＋ New project</button>
         <div className="section-heading"><h2>Projects</h2><button disabled={busy} onClick={() => void refreshProjects().catch(() => undefined)}>Refresh</button></div>
@@ -181,12 +182,10 @@ function Studio({ client, ledger, reconnect, theme, toggleTheme }: { client: Pro
             onBusy={setBusy} onDeleted={deleted} refreshProjects={refreshProjects} features={features}
             navigate={dest=>open(nav.projectId,dest)} />}
       </main>
-      <aside className="inspector" aria-label="Team and activity">
-        <h2>Engineering team</h2>
-        {nav.projectId&&!creating?<TeamPanel key={nav.projectId}/>:<p className="muted">Select a project to read its configured engineering team.</p>}
-        <h2>Project activity</h2><ActivityList activity={activity} compact />
-      </aside>
+      {nav.projectId&&!creating?<FloorInspector/>:<aside className="inspector"><p className="muted">Select a saved project to inspect its evidence.</p></aside>}
     </div>
+    {nav.projectId&&!creating&&<EngineeringTerminal activity={activity}/>}
+    </FloorScope>
     </ProjectScope>
   </div>;
 }
@@ -204,7 +203,7 @@ function ProjectWorkroom({ destination: route, activity, client, onBusy, onDelet
   useEffect(()=>{
     if(route!=='journey'){setLanding(null);return;}
     if(landing===null&&journey.evidence.kind==='ready'){
-      const target=landingDestination(journey.state);
+      const target=['running','queued'].includes(journey.state.status)?'floor':landingDestination(journey.state);
       if(target&&available(target,features))setLanding(target);
     }
   },[route,landing,journey.evidence.kind,journey.state.status,journey.state.destination,features]);
@@ -250,6 +249,7 @@ function ProjectWorkroom({ destination: route, activity, client, onBusy, onDelet
       reconcile={()=>void recovery.reconcile(s=>client.project(project.id,s))} error={recovery.error}/>
     {destination!=='home'&&<details className="journey-objective"><summary>Project objective</summary><p className="objective">{project.objective}</p></details>}
     {!available(destination,features)&&<p role="status">This capability is disabled on the local Host. No capability request was made.</p>}
+    {destination==='floor'&&<EngineeringFloor journey={journey.state} onEngineering={()=>navigate('engineering')} observatoryEnabled={features.observatoryEnabled}/>}
     {destination==='activity'&&<><h2>Activity history</h2><ActivityList activity={activity}/>{features.observatoryEnabled&&<ObservationHistory/>}</>}
     {(destination==='home'||!enabledDestinations.has(destination))&&<><h2>Objective</h2><p className="objective">{project.objective}</p>
       <p className="muted">Created {new Date(project.createdUtc).toLocaleString()}</p>
