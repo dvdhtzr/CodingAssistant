@@ -143,7 +143,8 @@ public sealed partial class JobRunner(
 
             // A repair has one admitted attempt. A restart never replays its inference,
             // including staged work whose intermediate source existed only in memory.
-            if (job.Kind == "engineering.repair" || job.Kind == "engineering.run" &&
+            if (job.Kind == CodingAssistant.Application.Coordination.CoordinationPlanningJob.JobKind ||
+                job.Kind == "engineering.repair" || job.Kind == "engineering.run" &&
                 JsonSerializer.Deserialize<CodingAssistant.Application.Engineering.EngineeringRunJob>(job.PayloadJson,
                     new JsonSerializerOptions(JsonSerializerDefaults.Web)) is { } engineering &&
                 (engineering.BoundedAdmissionSha256 is not null || engineering.KnowledgeGrant is not null) ||
