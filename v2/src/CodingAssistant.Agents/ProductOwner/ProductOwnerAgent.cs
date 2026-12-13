@@ -157,7 +157,8 @@ public sealed class ProductOwnerAgent(AgentPipeline pipeline) : IProductOwner
                 m.Speaker == InterviewSpeaker.Owner ? AgentSpeaker.User : AgentSpeaker.Assistant, m.Content)),
             .. trailing,
         ];
-        return new AgentCall(request.ProjectId, AgentRole.ProductOwner, purpose, request.Model, request.ReferenceId, null,
+        var call = new AgentCall(request.ProjectId, AgentRole.ProductOwner, purpose, request.Model, request.ReferenceId, null,
             ProductOwnerContracts.WithSkill(policy, request.SkillInstructions), messages);
+        return request.Coordination?.Bind(call) ?? call;
     }
 }

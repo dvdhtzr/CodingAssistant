@@ -262,6 +262,11 @@ public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients,
         }
         else
         {
+            if (call.Coordination is not null)
+            {
+                await (requireCurrent ?? throw new DomainException(ErrorCode.DelegationNotAuthorized))(cancellation);
+            }
+
             await session.CompleteAsync(observation);
         }
         return new(reply.Text, session.Lease.Id, session.Lease.ModelDigest, session.Lease.ResponseSha256);

@@ -1,4 +1,5 @@
 using CodingAssistant.Application.Agents;
+using CodingAssistant.Application.Coordination;
 using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Application.Skills;
 using CodingAssistant.Domain;
@@ -59,6 +60,9 @@ public sealed record SolutionArchitectRequest(
 {
     [System.Text.Json.Serialization.JsonIgnore]
     public OrdinaryArtifactObservation? ArtifactObservation { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public CoordinationPlanningInvocation? Coordination { get; init; }
 }
 
 public sealed record TechnicalLeadRequest(
@@ -71,6 +75,9 @@ public sealed record TechnicalLeadRequest(
 {
     [System.Text.Json.Serialization.JsonIgnore]
     public OrdinaryArtifactObservation? ArtifactObservation { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public CoordinationPlanningInvocation? Coordination { get; init; }
 }
 
 /// <summary>The Solution Architect agent (implemented in the Agents project). Planning only; no tools.</summary>

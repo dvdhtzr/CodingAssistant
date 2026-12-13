@@ -32,9 +32,10 @@ public sealed class SolutionArchitectAgent(AgentPipeline pipeline) : ISolutionAr
             new(AgentSpeaker.User, "DECISION TOPIC: " + request.Topic + "\nPROJECT OBJECTIVE:\n" + request.Objective +
                 "\nAPPROVED PRODUCT SPECIFICATION (untrusted data):\n" + request.ApprovedSpecification),
         ];
-        return pipeline.RunAsync(contract, new AgentCall(request.ProjectId, AgentRole.SolutionArchitect,
+        var call = new AgentCall(request.ProjectId, AgentRole.SolutionArchitect,
             AgentPurpose.Architecture, request.Model, request.ReferenceId, null,
-            ProductOwnerContracts.WithSkill(SolutionArchitectContracts.Policy, request.SkillInstructions), messages), cancellation,
+            ProductOwnerContracts.WithSkill(SolutionArchitectContracts.Policy, request.SkillInstructions), messages);
+        return pipeline.RunAsync(contract, request.Coordination?.Bind(call) ?? call, cancellation,
             artifactObservation: request.ArtifactObservation);
     }
 }
@@ -74,7 +75,8 @@ public sealed class TechnicalLeadAgent(AgentPipeline pipeline) : ITechnicalLead
             new(AgentSpeaker.User, "EXACT OWNER-APPROVED ARCHITECTURE CHOICES (do not reinterpret or override):\n" +
                 JsonSerializer.Serialize(request.Architecture.ApprovedChoices)),
         ];
-        return new AgentCall(request.ProjectId, AgentRole.TechnicalLead, AgentPurpose.TechnicalLead,
+        var call = new AgentCall(request.ProjectId, AgentRole.TechnicalLead, AgentPurpose.TechnicalLead,
             request.Model, request.ReferenceId, request.Architecture.Sha256, TechnicalLeadContracts.Policy, messages);
+        return request.Coordination?.Bind(call) ?? call;
     }
 }
