@@ -61,7 +61,8 @@ public sealed record CoordinationBaseline(
     int ProjectRevision, string ObjectiveSha256, int InterviewSequence,
     CoordinationArtifact? Specification, int TechnologyRevision, int ArchitectureRevision,
     CoordinationChoice? TechnologyChoice, CoordinationChoice? ArchitectureChoice,
-    string? ArchitectureSha256, CoordinationArtifact? Plan, string? RunId)
+    string? ArchitectureSha256, CoordinationArtifact? Plan, string? RunId,
+    string? TechnologyProposalSha256 = null, string? ArchitectureProposalSha256 = null)
 {
     internal void Validate(CoordinationPhase phase)
     {
@@ -70,6 +71,10 @@ public sealed record CoordinationBaseline(
             !Sha256Hex.IsValid(ObjectiveSha256) ||
             (TechnologyChoice is { } technology && technology.Revision != TechnologyRevision) ||
             (ArchitectureChoice is { } architecture && architecture.Revision != ArchitectureRevision) ||
+            (TechnologyProposalSha256 is not null && (TechnologyRevision < 1 || !Sha256Hex.IsValid(TechnologyProposalSha256))) ||
+            (ArchitectureProposalSha256 is not null && (ArchitectureRevision < 1 || !Sha256Hex.IsValid(ArchitectureProposalSha256))) ||
+            (TechnologyChoice is { } tc && TechnologyProposalSha256 is not null && tc.ProposalSha256 != TechnologyProposalSha256) ||
+            (ArchitectureChoice is { } ac && ArchitectureProposalSha256 is not null && ac.ProposalSha256 != ArchitectureProposalSha256) ||
             (ArchitectureSha256 is not null && !Sha256Hex.IsValid(ArchitectureSha256)) ||
             (RunId is not null && !HexId.IsValid(RunId)))
         {
