@@ -59,6 +59,7 @@ internal sealed partial class EfEngineeringStore : IEngineeringKnowledgeStore
         AppDbContext context, ProjectId projectId, int planRevision, string planSha256, CancellationToken cancellation)
     {
         _ = await EfProjectStore.FindAsync(context, projectId, cancellation) ?? throw new DomainException(ErrorCode.NotFound);
+        await RequireNoApprovedSourceCoordinationAsync(context, projectId, cancellation);
         var planning = await EfPlanningStore.LoadAsync(context, projectId, cancellation);
         var plan = planning.RequireCurrentApprovedPlan();
         if (plan.Revision != planRevision || plan.PlanSha256 != planSha256)
@@ -143,7 +144,8 @@ internal sealed partial class EfEngineeringStore : IEngineeringKnowledgeStore
             ?? throw new DomainException(ErrorCode.NotFound);
         if (job.Kind != EngineeringService.JobKind || supplied.Kind != job.Kind || job.PayloadJson != supplied.PayloadJson ||
             job.Attempt != supplied.Attempt || job.BindingSha256 != supplied.BindingSha256 || job.BindingSha256 != grant.Digest() ||
-            payload.ProjectId != project.Value || payload.BoundedAdmissionSha256 is not null)
+            payload.ProjectId != project.Value || payload.BoundedAdmissionSha256 is not null ||
+            payload.CoordinationAdmissionSha256 is not null)
         {
             throw new DomainException(ErrorCode.ApprovalMismatch);
         }
