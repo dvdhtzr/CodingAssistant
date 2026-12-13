@@ -4,10 +4,10 @@ using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Coordination;
-using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Discovery;
-using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Inference;
+using CodingAssistant.Domain.Jobs;
+using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
 using Microsoft.EntityFrameworkCore;
 

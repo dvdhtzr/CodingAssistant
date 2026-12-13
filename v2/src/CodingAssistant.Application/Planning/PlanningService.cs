@@ -1,13 +1,13 @@
 using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Coordination;
-using CodingAssistant.Domain.Coordination;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Projects;
 using CodingAssistant.Application.Skills;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Coordination;
 using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
 

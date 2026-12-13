@@ -596,6 +596,10 @@ test('product capability navigation respects disabled flags and selected project
     await page.getByRole('button',{name:'Capabilities (MCP)',exact:true}).click();
     await page.getByText('No MCP fixture grants.').waitFor();
     assert.ok(calls.includes('/mcp-fixture/grants'));
+    const resources = page.getByRole('button',{name:'Resources',exact:true});
+    assert.equal(await resources.getAttribute('aria-expanded'),'false');
+    await resources.click();
+    assert.equal(await resources.getAttribute('aria-expanded'),'true');
     assert.equal(await page.getByRole('link',{name:/Workflow Explorer/}).getAttribute('href'),'/observatory?project='+A+'&view=workflow');
     assert.deepEqual(writes,[]);
   });

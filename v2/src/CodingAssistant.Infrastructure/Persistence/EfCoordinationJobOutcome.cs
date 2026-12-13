@@ -4,8 +4,8 @@ using CodingAssistant.Application.Engineering;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Coordination;
 using CodingAssistant.Domain.Engineering;
-using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Jobs;
+using CodingAssistant.Domain.Primitives;
 using Microsoft.EntityFrameworkCore;
 
 namespace CodingAssistant.Infrastructure.Persistence;
