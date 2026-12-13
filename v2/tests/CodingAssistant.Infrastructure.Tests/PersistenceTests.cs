@@ -2,6 +2,7 @@ using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Capabilities;
 using CodingAssistant.Domain.Collaboration;
+using CodingAssistant.Domain.Coordination;
 using CodingAssistant.Domain.Delegation;
 using CodingAssistant.Domain.Discovery;
 using CodingAssistant.Domain.Engineering;
@@ -169,6 +170,8 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
         var doomed = Project.Create(HexId.New(), "Doomed", "objective", now);
         var kept = Project.Create(HexId.New(), "Kept", "objective", now);
         var nativeProposals = new Dictionary<ProjectId, string>();
+        var coordinationGrants = new Dictionary<ProjectId, string>();
+        var coordinationIntents = new Dictionary<ProjectId, string>();
         await using (var context = await db.Contexts.CreateDbContextAsync(Token))
         {
             context.Projects.AddRange(doomed, kept);
@@ -199,6 +202,28 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
                 var planning = new PlanningState(project.Id, interview.ApprovedSpecification, [], []);
                 var plan = PlanningScenario.ApprovedPlan(planning, now);
                 context.AddRange(planning.Added);
+                // Schema-only approved grant and reserved intent: populate both the
+                // direct project cascade and the indirect project/grant cascade.
+                CoordinationModel[] pins = [.. CoordinationOperations.ModelRoles(CoordinationPhase.SourceAndReview)
+                    .Select(role => new CoordinationModel(role, PlanningScenario.Model, Sha256Hex.Of(role.ToString()).Value))];
+                var coordinationGrant = CoordinationGrant.Propose(new(1, project.Id.Value, HexId.New(), 1,
+                    CoordinationPhase.SourceAndReview, CoordinationPlanning.CaptureBaseline(project, interview, planning, null),
+                    [.. CoordinationOperations.For(CoordinationPhase.SourceAndReview)], pins,
+                    CoordinationGrantBinding.OrdinaryContext, now, now.AddHours(1)));
+                coordinationGrant.Approve(1, coordinationGrant.BindingSha256,
+                    "APPROVE COORDINATION " + coordinationGrant.BindingSha256, now);
+                var sourceAdmission = Sha256Hex.Of("schema-only source admission").Value;
+                var coordinationJob = Job.Create("engineering.run", project.Id, "{}", Sha256Hex.Parse(sourceAdmission), 1, now);
+                var sourcePin = pins.Single(pin => pin.Role == AgentRole.SoftwareEngineer);
+                var coordinationIntent = CoordinationIntent.Reserve(coordinationGrant, new(1, project.Id.Value,
+                    coordinationGrant.Id, 1, coordinationGrant.BindingSha256, CoordinationOperation.AdmitInitialSource,
+                    coordinationGrant.BindingSha256, sourceAdmission, coordinationJob.Id.Value,
+                    sourcePin.Role, sourcePin.Name, sourcePin.Digest, sourceAdmission), now);
+                context.CoordinationGrants.Add(coordinationGrant);
+                context.CoordinationIntents.Add(coordinationIntent);
+                context.Jobs.Add(coordinationJob);
+                coordinationGrants.Add(project.Id, coordinationGrant.Id);
+                coordinationIntents.Add(project.Id, coordinationIntent.Id);
                 var delegation = new DelegationState(planning, []);
                 delegation.Propose(0, plan.PlanSha256, ["SendMessage"], now);
                 context.AddRange(delegation.Added);
@@ -313,6 +338,12 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
         Assert.False(await check.NativeExecutionProposals.AnyAsync(p => p.Id == nativeProposals[doomed.Id], Token));
         Assert.True(await check.NativeExecutionProposals.AnyAsync(p => p.Id == nativeProposals[kept.Id], Token));
         Assert.Empty(await check.NativeExecutionProposals.Where(p => !check.NativeEvaluationReviews.Any(r => r.Id == p.ReviewId)).ToListAsync(Token));
+        Assert.False(await check.CoordinationGrants.AnyAsync(g => g.ProjectId == doomed.Id && g.Id == coordinationGrants[doomed.Id], Token));
+        Assert.True(await check.CoordinationGrants.AnyAsync(g => g.ProjectId == kept.Id && g.Id == coordinationGrants[kept.Id], Token));
+        Assert.False(await check.CoordinationIntents.AnyAsync(i => i.ProjectId == doomed.Id, Token));
+        Assert.True(await check.CoordinationIntents.AnyAsync(i => i.ProjectId == kept.Id && i.Id == coordinationIntents[kept.Id], Token));
+        Assert.Empty(await check.CoordinationIntents.Where(i => !check.CoordinationGrants.Any(g =>
+            g.ProjectId == i.ProjectId && g.Id == i.GrantId)).ToListAsync(Token));
         foreach (var table in ProjectScopedTables(check))
         {
             // Table names come from the EF model, not from input; the project ID is a parameter.
