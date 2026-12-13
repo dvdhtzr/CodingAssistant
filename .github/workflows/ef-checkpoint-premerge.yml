@@ -1,0 +1,57 @@
+name: EF checkpoint pre-merge v2 validation
+
+# Owner-approved exception for PR 338 only. No automatic main CI change.
+on:
+  push:
+    branches:
+      - feature/engineering-floor-experience
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  v2-model-free:
+    if: github.ref == 'refs/heads/feature/engineering-floor-experience'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Build v2 solution
+        working-directory: v2
+        run: dotnet build CodingAssistant.slnx
+      - name: Model-free backend regression
+        working-directory: v2
+        run: dotnet test --solution CodingAssistant.slnx --no-build --output Detailed --no-progress --no-ansi
+      - name: Check migration model
+        working-directory: v2
+        run: |
+          dotnet tool restore
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet ef migrations has-pending-model-changes --project src/CodingAssistant.Infrastructure --startup-project src/CodingAssistant.Infrastructure --no-build
+      - name: Install locked frontend dependencies
+        working-directory: v2/src/CodingAssistant.Web
+        run: npm ci --no-audit --no-fund
+      - name: Frontend unit tests
+        working-directory: v2/src/CodingAssistant.Web
+        run: npm test
+      - name: Frontend build and typecheck
+        working-directory: v2/src/CodingAssistant.Web
+        run: npm run build
+      - name: Install Chromium for trusted browser fixtures
+        working-directory: v2/src/CodingAssistant.Web
+        run: npx playwright install chromium
+      - name: Frontend browser fixtures
+        working-directory: v2/src/CodingAssistant.Web
+        run: npm run test:browser
