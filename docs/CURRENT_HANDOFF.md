@@ -1,5 +1,9 @@
 # CodingAssistant — current project handoff
 
+## EF4.3a — explicit coordinated job marker and replay refusal
+
+The source reservation now carries a nullable coordination admission digest in the existing engineering job envelope; ordinary serialized payloads remain unchanged. JobRunner rejects explicit resume of marked jobs, and the current engineering handler refuses marked admission before loading or invoking source work. This is a disabled source foundation, not integrated provider/commit authority or acceptance. No tests executed. Next implement mandatory exact provider and commit fences and source terminal receipts before enabling a caller.
+
 ## EF4.3a — disabled atomic source reservation foundation
 
 Added an internal, unregistered EF engineering-store reservation that binds an approved source/review grant, exact saved baseline, plan, role model pin and separate source confirmation to a single transaction containing run, attached durable job, intent and activity evidence. The job deliberately uses a non-ordinary binding so the current handler refuses it. No route, caller or scheduling enabled. Remaining: Host-derived preview and actual model checks, mandatory provider/commit fences, replay prevention, exact terminal receipts, independent review admissions and regressions; no compile/test/live inference performed. EF4.3 remains open.

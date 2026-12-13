@@ -78,7 +78,7 @@ internal sealed partial class EfEngineeringStore
         var state = EngineeringRunState.Admit(planning, model, now);
         // Deliberately distinct from the ordinary plan-only job binding. Until
         // the coordinated handler is wired, ordinary admission rejects this job.
-        var payload = new EngineeringRunJob(projectId.Value, state.Run.Id);
+        var payload = new EngineeringRunJob(projectId.Value, state.Run.Id, CoordinationAdmissionSha256: admission);
         var job = Job.Create(EngineeringService.JobKind, projectId,
             JsonSerializer.Serialize(payload, new JsonSerializerOptions(JsonSerializerDefaults.Web)),
             Sha256Hex.Parse(admission), 1, now);

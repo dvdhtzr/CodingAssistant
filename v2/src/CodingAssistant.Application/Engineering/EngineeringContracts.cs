@@ -109,7 +109,9 @@ public sealed record EngineeringRunJob(string ProjectId, string RunId,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     KnowledgeJobGrant? KnowledgeGrant = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    string? KnowledgePreviousRunId = null);
+    string? KnowledgePreviousRunId = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? CoordinationAdmissionSha256 = null);
 
 /// <summary>A host-executed atlas lookup: the receipt to record and the result to return to the model.</summary>
 public sealed record AtlasInspectionReply(AtlasInspection Observation, string ResultJson);

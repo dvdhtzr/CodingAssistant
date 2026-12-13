@@ -34,6 +34,13 @@ public sealed class EngineeringRunHandler(
     public async Task<ErrorCode?> AdmitAsync(JobContext job, CancellationToken cancellation)
     {
         var payload = job.Payload<EngineeringRunJob>();
+        // Coordinated source is disabled until its mandatory provider and commit
+        // authority adapter is installed. Never fall back to ordinary admission.
+        if (payload.CoordinationAdmissionSha256 is not null)
+        {
+            return ErrorCode.DelegationNotAuthorized;
+        }
+
         var state = await store.LoadAsync(ProjectId.Parse(payload.ProjectId), payload.RunId, cancellation);
         if (payload.KnowledgeGrant is not null)
         {
