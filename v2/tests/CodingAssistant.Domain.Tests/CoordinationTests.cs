@@ -83,6 +83,23 @@ public sealed class CoordinationTests
     }
 
     [Fact]
+    public void History_refuses_duplicate_or_pending_operations_and_backward_transitions()
+    {
+        var grant = Approve(Planning());
+        var step = Step(grant);
+        CoordinationHistory.RequireAvailable(grant, [], step, Now);
+        var first = CoordinationIntent.Reserve(grant, step, Now);
+        var next = step with { Operation = CoordinationOperation.RecommendTechnologyStack, Role = AgentRole.SolutionArchitect, JobId = HexId.New() };
+        Assert.Throws<DomainException>(() => CoordinationHistory.RequireAvailable(grant, [first], next, Now));
+        first.Succeed(grant, step.JobId, 1, Hash, Now);
+        CoordinationHistory.RequireAvailable(grant, [first], next, Now);
+        Assert.Throws<DomainException>(() => CoordinationHistory.RequireAvailable(grant, [first], step with { JobId = HexId.New() }, Now));
+        var second = CoordinationIntent.Reserve(grant, next, Now);
+        second.Succeed(grant, next.JobId, 1, Hash, Now);
+        Assert.Throws<DomainException>(() => CoordinationHistory.RequireAvailable(grant, [second], step, Now));
+    }
+
+    [Fact]
     public void Initial_source_requires_separate_admission_reference()
     {
         var binding = Planning() with
@@ -95,7 +112,13 @@ public sealed class CoordinationTests
         var grant = Approve(binding);
         var step = Step(grant) with { Operation = CoordinationOperation.AdmitInitialSource, Role = AgentRole.SoftwareEngineer };
         Assert.Throws<DomainException>(() => CoordinationIntent.Reserve(grant, step, Now));
-        Assert.Equal(CoordinationOperation.AdmitInitialSource,
-            CoordinationIntent.Reserve(grant, step with { SourceAdmissionSha256 = Hash }, Now).Operation);
+        var initial = step with { SourceAdmissionSha256 = Hash };
+        var lead = step with { Operation = CoordinationOperation.LeadReview, Role = AgentRole.LeadSoftwareEngineer, JobId = HexId.New() };
+        Assert.Throws<DomainException>(() => CoordinationHistory.RequireAvailable(grant, [], lead, Now));
+        CoordinationHistory.RequireAvailable(grant, [], initial, Now);
+        var source = CoordinationIntent.Reserve(grant, initial, Now);
+        Assert.Equal(CoordinationOperation.AdmitInitialSource, source.Operation);
+        source.Succeed(grant, initial.JobId, 1, Hash, Now);
+        CoordinationHistory.RequireAvailable(grant, [source], lead, Now);
     }
 }

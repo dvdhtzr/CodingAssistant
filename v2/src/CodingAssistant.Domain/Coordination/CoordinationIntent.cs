@@ -138,9 +138,12 @@ public sealed class CoordinationIntent
         if (value.Digest() != BindingSha256 || value.RequestId() != Id ||
             value.ProjectId != ProjectId.Value || value.GrantId != GrantId || value.JobId != JobId ||
             value.Operation != Operation || value.PredecessorSha256 != PredecessorSha256 ||
-            RowVersion < 1 || CreatedUtc < grant.CreatedUtc || CreatedUtc >= grant.ExpiresUtc ||
+            RowVersion < 1 || !Enum.IsDefined(State) ||
+            (StopReason is { } reason && !Enum.IsDefined(reason)) ||
+            grant.ApprovedUtc is not { } approved || CreatedUtc < approved || CreatedUtc >= grant.ExpiresUtc ||
             ((State == CoordinationIntentState.Reserved) != (FinishedUtc is null)) ||
             (FinishedUtc is { } finished && finished < CreatedUtc) ||
+            (State == CoordinationIntentState.Succeeded && FinishedUtc >= grant.ExpiresUtc) ||
             (State == CoordinationIntentState.Succeeded ? !Sha256Hex.IsValid(ResultSha256) : ResultSha256 is not null) ||
             ((State is CoordinationIntentState.Reserved or CoordinationIntentState.Succeeded) != (StopReason is null)))
         {

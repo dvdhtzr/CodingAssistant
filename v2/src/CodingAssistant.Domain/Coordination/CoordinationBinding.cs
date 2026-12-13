@@ -155,6 +155,7 @@ public sealed record CoordinationGrantBinding(
             ExpiresUtc <= CreatedUtc || ExpiresUtc - CreatedUtc > TimeSpan.FromHours(24) ||
             ContextMode != OrdinaryContext || Baseline is null || Operations is null || Models is null ||
             !Operations.SequenceEqual(CoordinationOperations.For(Phase)) ||
+            Models.Any(m => m is null) ||
             !Models.Select(m => m.Role).SequenceEqual(CoordinationOperations.ModelRoles(Phase)))
         {
             throw new DomainException(ErrorCode.InvalidInput);

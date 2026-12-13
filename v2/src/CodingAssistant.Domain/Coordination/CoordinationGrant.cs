@@ -101,8 +101,13 @@ public sealed class CoordinationGrant
         if (value.Digest() != BindingSha256 || value.ProjectId != ProjectId.Value ||
             value.GrantId != Id || value.Phase != Phase || value.Revision != Revision ||
             value.CreatedUtc != CreatedUtc || value.ExpiresUtc != ExpiresUtc || RowVersion < 1 ||
+            !Enum.IsDefined(State) || (StopReason is { } reason && !Enum.IsDefined(reason)) ||
             (ApprovedUtc is { } approved && (approved < CreatedUtc || approved >= ExpiresUtc)) ||
-            (State == CoordinationGrantState.Approved && ApprovedUtc is null) ||
+            (State is CoordinationGrantState.Approved or CoordinationGrantState.Completed && ApprovedUtc is null) ||
+            (State == CoordinationGrantState.Proposed && ApprovedUtc is not null) ||
+            (State == CoordinationGrantState.Completed && StopReason != CoordinationStopReason.Completed) ||
+            (State == CoordinationGrantState.Revoked && StopReason != CoordinationStopReason.OwnerStopped) ||
+            (State == CoordinationGrantState.Expired && StopReason != CoordinationStopReason.Expired) ||
             ((State is CoordinationGrantState.Proposed or CoordinationGrantState.Approved) != (FinishedUtc is null)) ||
             ((FinishedUtc is null) != (StopReason is null)) ||
             (FinishedUtc is { } finished && (finished < CreatedUtc || (ApprovedUtc is { } a && finished < a))))
