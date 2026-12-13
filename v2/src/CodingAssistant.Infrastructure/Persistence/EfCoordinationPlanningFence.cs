@@ -15,6 +15,8 @@ namespace CodingAssistant.Infrastructure.Persistence;
 
 internal sealed record CoordinationPlanningReservation(JobId Id, bool Created);
 internal sealed record CoordinationPlanningWork(CoordinationGrant Grant, CoordinationIntent Intent, CoordinationPlanningInput Input);
+internal sealed record CoordinationArtifactReceipt(int SchemaVersion, string JobId, string IntentSha256,
+    string InputSha256, string ArtifactSha256, string LeaseId, string ModelDigest, string ResponseSha256);
 
 /// <summary>Transaction-local reservation and commit-fence primitives. No scheduler, HTTP
 /// entry point or model call. The future service adapter must still validate the actual
@@ -142,7 +144,7 @@ internal static class EfCoordinationPlanningFence
     }
 
     public static void CompleteArtifact<T>(AppDbContext context, CoordinationPlanningWork work, T artifact,
-        DateTimeOffset now)
+        CoordinationPlanningInvocation invocation, DateTimeOffset now)
     {
         var input = work.Input;
         // The domain's own commit validates the content and expected revisions. Only
@@ -164,7 +166,50 @@ internal static class EfCoordinationPlanningFence
                 p.Status == ImplementationPlanStatus.Proposed && context.Entry(p).State == EntityState.Added => p.PlanSha256,
             _ => throw new DomainException(ErrorCode.DelegationNotAuthorized),
         };
+        var accepted = invocation.RequireAccepted();
         work.Intent.Succeed(work.Grant, work.Intent.JobId, 1, hash, now);
+        var receipt = new CoordinationArtifactReceipt(1, work.Intent.JobId, work.Intent.BindingSha256,
+            input.Digest(), hash, accepted.LeaseId, accepted.ModelDigest, accepted.ResponseSha256);
+        context.ActivityEvents.Add(ActivityEvent.Create(work.Grant.ProjectId, "CoordinationArtifactCommitted", now,
+            new ActivityDetails(ReferenceType: "CoordinationIntent", ReferenceId: work.Intent.Id,
+                SourceSha256: input.Digest(), Model: input.Model, PayloadJson: JsonSerializer.Serialize(receipt, Json))));
+    }
+
+    public static async Task RequireReceiptAsync(AppDbContext context, CoordinationGrant grant,
+        CoordinationIntent intent, CancellationToken cancellation)
+    {
+        var binding = intent.Binding(grant);
+        if (intent.State != CoordinationIntentState.Succeeded)
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+
+        var rows = await context.ActivityEvents.Where(e => e.ProjectId == grant.ProjectId &&
+            e.Kind == "CoordinationArtifactCommitted" && e.ReferenceType == "CoordinationIntent" &&
+            e.ReferenceId == intent.Id).Take(2).ToListAsync(cancellation);
+        if (rows.Count != 1)
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+
+        var row = rows[0];
+        var receipt = JsonSerializer.Deserialize<CoordinationArtifactReceipt>(row.PayloadJson, Json)
+            ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        var reference = "coordination:" + intent.JobId;
+        if (row.Actor != ActivityActor.Host || row.Origin != ActivityOrigin.HostObservation ||
+            row.CreatedUtc != intent.FinishedUtc || row.Model != binding.Model ||
+            row.SourceSha256 != binding.InputSha256 || receipt.SchemaVersion != 1 ||
+            receipt.JobId != intent.JobId || receipt.IntentSha256 != intent.BindingSha256 ||
+            receipt.InputSha256 != binding.InputSha256 || receipt.ArtifactSha256 != intent.ResultSha256 ||
+            receipt.ModelDigest != binding.ModelDigest || !HexId.IsValid(receipt.LeaseId) ||
+            !Sha256Hex.IsValid(receipt.ResponseSha256) ||
+            !await context.InferenceLeases.AnyAsync(l => l.Id == receipt.LeaseId && l.ProjectId == grant.ProjectId &&
+                l.Role == binding.Role && l.Model == binding.Model && l.ReferenceId == reference &&
+                l.SourceSha256 == binding.InputSha256 && l.ModelDigest == receipt.ModelDigest &&
+                l.ResponseSha256 == receipt.ResponseSha256 && l.State == InferenceLeaseState.ResponseAccepted, cancellation))
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
     }
 
     private static async Task<CoordinationPlanningSelection> SelectAsync(AppDbContext context,
@@ -233,6 +278,8 @@ internal static class EfCoordinationPlanningFence
             {
                 throw new DomainException(ErrorCode.DelegationNotAuthorized);
             }
+
+            await RequireReceiptAsync(context, grant, intent, cancellation);
         }
     }
 

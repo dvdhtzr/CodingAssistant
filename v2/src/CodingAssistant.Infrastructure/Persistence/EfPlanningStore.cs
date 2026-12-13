@@ -78,7 +78,7 @@ internal sealed class EfPlanningStore(IDbContextFactory<AppDbContext> contexts, 
         context.AddRange(state.Added);
         if (work is not null)
         {
-            EfCoordinationPlanningFence.CompleteArtifact(context, work, result, clock.GetUtcNow());
+            EfCoordinationPlanningFence.CompleteArtifact(context, work, result, invocation!, clock.GetUtcNow());
         }
         context.ActivityEvents.AddRange(activity.Where(row => row.Kind != EfOptionalArtifactReceipt.Kind));
         try

@@ -1,4 +1,9 @@
 using CodingAssistant.Application.Coordination;
+using CodingAssistant.Application.Discovery;
+using CodingAssistant.Domain.Activity;
+using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Inference;
+using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Coordination;
@@ -15,6 +20,83 @@ namespace CodingAssistant.Infrastructure.Tests;
 public sealed class CoordinationPlanningFenceTests(TestDatabase db) : IClassFixture<TestDatabase>
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Exact_accepted_lease_and_new_artifact_are_required_and_committed_together()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var project = Project.Create(HexId.New(), "Journal", "Keep a journal offline", now);
+        var interview = new Interview(project.Id, null, [], []);
+        interview.CommitTurn(0, null, PlanningScenario.Model, new InterviewReply("Who uses this application?", false), now);
+        interview.CommitTurn(1, "Personal use", PlanningScenario.Model, new InterviewReply("Requirements ready for review.", true), now);
+        var modelDigest = Sha256Hex.Of("fixture").Value;
+        var grant = CoordinationGrant.Propose(new(1, project.Id.Value, HexId.New(), 1, CoordinationPhase.Planning,
+            CoordinationPlanning.CaptureBaseline(project, interview, new PlanningState(project.Id, null, [], []), null),
+            [.. CoordinationOperations.For(CoordinationPhase.Planning)],
+            [.. CoordinationOperations.ModelRoles(CoordinationPhase.Planning).Select(role =>
+                new CoordinationModel(role, PlanningScenario.Model, modelDigest))],
+            CoordinationGrantBinding.OrdinaryContext, now, now.AddHours(1)));
+        grant.Approve(1, grant.BindingSha256, "APPROVE COORDINATION " + grant.BindingSha256, now);
+        await using (var context = await db.Contexts.CreateDbContextAsync(Token))
+        {
+            context.Projects.Add(project);
+            context.AddRange(interview.Added);
+            context.CoordinationGrants.Add(grant);
+            await context.SaveChangesAsync(Token);
+        }
+
+        JobContext running;
+        CoordinationPlanningInput input;
+        await using (var context = await db.Contexts.CreateDbContextAsync(Token))
+        {
+            await using var transaction = await context.Database.BeginTransactionAsync(Token);
+            var reservation = await EfCoordinationPlanningFence.ReserveAsync(context, project.Id, grant.Id,
+                grant.Revision, grant.BindingSha256, now, Token);
+            await context.SaveChangesAsync(Token);
+            var job = await context.Jobs.SingleAsync(j => j.Id == reservation!.Id, Token);
+            input = new JobContext(job.Id, job.Kind, job.ProjectId, job.Attempt, job.PayloadJson, job.BindingSha256)
+                .Payload<CoordinationPlanningJob>().Input;
+            job.Admit(now);
+            job.Start(now);
+            running = new JobContext(job.Id, job.Kind, job.ProjectId, job.Attempt, job.PayloadJson, job.BindingSha256);
+            await context.SaveChangesAsync(Token);
+            await transaction.CommitAsync(Token);
+        }
+
+        var invocation = new CoordinationPlanningInvocation(running, input, _ => Task.CompletedTask);
+        var content = "# Journal\n" + new string('s', 200);
+        (Specification Result, IReadOnlyList<ActivityEvent> Activity) Save(Interview saved) =>
+            (saved.CommitDraft(input.InterviewSequence, input.Model, content, DateTimeOffset.UtcNow), []);
+        var store = db.Get<IInterviewStore>();
+        await Assert.ThrowsAsync<DomainException>(() => store.UpdateCoordinatedAsync(project.Id, invocation, Save, Token));
+        var lease = InferenceLease.Start(project.Id, AgentRole.ProductOwner, invocation.ReferenceId, input.Digest(), input.Model, now);
+        var responseHash = Sha256Hex.Of(content).Value;
+        lease.Observe(new ResponseObservation(modelDigest, modelDigest, responseHash));
+        lease.Finish(InferenceLeaseState.ResponseAccepted, now);
+        invocation.Accept(new(content, lease.Id, modelDigest, responseHash));
+
+        // A request-local receipt is not sufficient without its durable lease.
+        await Assert.ThrowsAsync<DomainException>(() => store.UpdateCoordinatedAsync(project.Id, invocation, Save, Token));
+        await using (var context = await db.Contexts.CreateDbContextAsync(Token))
+        {
+            context.InferenceLeases.Add(lease);
+            await context.SaveChangesAsync(Token);
+        }
+
+        var result = await store.UpdateCoordinatedAsync(project.Id, invocation, Save, Token);
+        await Assert.ThrowsAsync<DomainException>(() => store.UpdateCoordinatedAsync(project.Id, invocation, Save, Token));
+        await using var read = await db.Contexts.CreateDbContextAsync(Token);
+        var savedGrant = await read.CoordinationGrants.SingleAsync(g => g.ProjectId == project.Id, Token);
+        var intent = await read.CoordinationIntents.SingleAsync(i => i.ProjectId == project.Id, Token);
+        Assert.Equal(CoordinationIntentState.Succeeded, intent.State);
+        Assert.Equal(result.Sha256, intent.ResultSha256);
+        await EfCoordinationPlanningFence.RequireReceiptAsync(read, savedGrant, intent, Token);
+        var receipt = await read.ActivityEvents.SingleAsync(e => e.ProjectId == project.Id &&
+            e.Kind == "CoordinationArtifactCommitted", Token);
+        Assert.Contains(lease.Id, receipt.PayloadJson);
+        Assert.DoesNotContain(content, receipt.PayloadJson);
+        Assert.Single(await read.Specifications.Where(s => s.ProjectId == project.Id).ToListAsync(Token));
+    }
 
     [Fact]
     public async Task Reservation_and_job_commit_together_duplicate_wake_does_not_dispatch_and_changed_input_fences_result()

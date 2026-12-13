@@ -1,5 +1,9 @@
 # CodingAssistant — current project handoff
 
+## EF4.2 — durable accepted-candidate evidence
+
+Artifact commit now persists a mandatory closed Host activity receipt (intent/job identity, exact input/artifact hashes, accepted lease ID, local model digest and response hash) in the same transaction as the proposal and intent result. Historical successor admission and handler readback verify that exact receipt against the accepted provider lease; no raw response or prompt retained. Added model-free migrated-SQLite regression for absent lease, successful exact atomic save, duplicate refusal, and retained receipt. No tests executed. Still no handler registration, runtime opt-in, or automatic dispatch; remaining lifecycle and conflict fences required. No owner-local validation requested.
+
 ## EF4.2 — one-attempt planning handler source checkpoint
 
 Added the existing JobRunner-compatible coordinated planning handler and EF readback adapter. It revalidates the exact persisted reservation, installed role model name/digest at admission, at each guarded provider round, and before artifact commit; it invokes the original PO/SA/TL services only, and requires the exact succeeded artifact receipt before reporting job success. Explicit JobRunner resume now refuses the new planning job kind. No second scheduler or inference path. Handler and adapter intentionally not registered yet, pending complete grant lifecycle, terminal job reconciliation, manual admission conflict fence and atomic successor wake-up; no project opt-in or automatic inference can be reached. No compile or regression result claimed. Next wire the durable lifecycle and owner-bound decisions without replay, then review/source coordination EF4.3. EF4.1 source foundation retained; EF4.2 is still in progress. No local validation requested.

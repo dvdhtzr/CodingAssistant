@@ -42,5 +42,7 @@ internal sealed class EfCoordinationPlanningExecutionStore(IDbContextFactory<App
         {
             throw new DomainException(ErrorCode.DelegationNotAuthorized);
         }
+
+        await EfCoordinationPlanningFence.RequireReceiptAsync(context, grant, intent, cancellation);
     }
 }

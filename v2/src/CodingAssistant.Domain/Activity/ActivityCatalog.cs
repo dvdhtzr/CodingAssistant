@@ -129,6 +129,7 @@ public static class ActivityCatalog
         ["RepairEscalated"] = (ActivityCategory.Diagnostics, "Repair stopped without progress and escalated to the owner"),
         ["RepairRecoveryRefused"] = (ActivityCategory.Diagnostics, "Repair recovery was refused after a completed review or recheck; the owner must act"),
         ["CompletionRequested"] = (ActivityCategory.Team, "Agent requested completion assessment"),
+        ["CoordinationArtifactCommitted"] = (ActivityCategory.Engineering, "Coordinated proposal saved with exact accepted local response; awaiting owner decision"),
         ["JobQueued"] = (ActivityCategory.System, "Background job queued"),
         ["JobAdmitted"] = (ActivityCategory.System, "Background job admitted"),
         ["JobRunning"] = (ActivityCategory.System, "Background job running"),
