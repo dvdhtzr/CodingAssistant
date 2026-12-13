@@ -1,5 +1,9 @@
 # EF4 — bounded autonomous coordination: proposed policy v1 and implementation contract
 
+## EF4 authorized implementation — 2026-12-13
+
+Owner explicitly approved the exact EF4 policy at `c99c2fad56550f08146dd64167e8092534379dde` and directed EF4.1–EF4.5 in order without intermediate local validation unless a genuine blocker arises. Approval is development scope only; no actual project grant, local inference or generated-source execution is authorized. First EF4.1 source checkpoint adds the immutable closed-vocabulary domain binding, exact grant lifecycle and operation intent/receipt with role/model/expiry/revocation/attempt fences plus authored domain tests. No Host route or scheduler is enabled. SQLite uniqueness, transactional admission, real artifact currency checks and current-model checks remain mandatory before enabling any operation. No compile/test result claimed. Preserve EF4 policy and previous roadmap gates.
+
 Status: source audit complete; policy proposed for separate exact owner design approval, NOT runtime authority. 2026-12-13. Reviewed source baseline `b91a9c0907dab046a9f01c5906a86ba7720e2d57`; main integration baseline `e49a4463bb9896113c15f6d28e5060b171f4df00`. EF1 approved; EF2/EF3 source implemented, not validated. This is EF4 within the approved Engineering Floor experience correction, not a new milestone or a claim of AET-11 acceptance.
 
 ## Objective
