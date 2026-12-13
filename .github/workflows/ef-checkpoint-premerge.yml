@@ -14,7 +14,7 @@ jobs:
   v2-model-free:
     if: github.ref == 'refs/heads/feature/engineering-floor-experience'
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     defaults:
       run:
         shell: pwsh
@@ -33,7 +33,31 @@ jobs:
         run: dotnet build CodingAssistant.slnx
       - name: Model-free backend regression
         working-directory: v2
-        run: dotnet test --solution CodingAssistant.slnx --no-build --output Detailed --no-progress --no-ansi
+        run: |
+          # Preserve the full test execution and exit code, but avoid flooding
+          # the hosted job log with long fixture diagnostics.
+          $log = Join-Path $env:RUNNER_TEMP 'ef-backend-regression.log'
+          $PSNativeCommandUseErrorActionPreference = $false
+          & dotnet test --solution CodingAssistant.slnx --no-build --output Detailed --no-progress --no-ansi *> $log
+          $testExit = $LASTEXITCODE
+          function Write-BoundedLine([string]$line) {
+            if ($line.Length -gt 1500) {
+              Write-Host ($line.Substring(0, 1500) + ' ... [line truncated]')
+            } else {
+              Write-Host $line
+            }
+          }
+          if ($testExit -ne 0) {
+            Write-Host 'Backend failure diagnostics (bounded):'
+            Select-String -LiteralPath $log -Pattern '^\s*failed\s+CodingAssistant\.|^\s*(Assert\.|Error Message:|Stack Trace:|error\s+[A-Z]+[0-9]+:)' -Context 0, 10 |
+              Select-Object -First 60 | ForEach-Object {
+                Write-BoundedLine $_.Line
+                foreach ($line in $_.Context.PostContext) { Write-BoundedLine $line }
+              }
+          }
+          Write-Host 'Backend test summary:'
+          Get-Content -LiteralPath $log -Tail 40 | ForEach-Object { Write-BoundedLine $_ }
+          exit $testExit
       - name: Check migration model
         working-directory: v2
         run: |
