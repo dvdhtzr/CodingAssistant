@@ -1,5 +1,9 @@
 # CodingAssistant — current project handoff
 
+## Engineering Floor experience correction — owner-approved sequence (2026-12-12)
+
+Owner rejects current qualitative usability and approves EF1–EF6 experience-first correction. See [Engineering Floor experience plan](../v2/docs/ENGINEERING_FLOOR_EXPERIENCE_PLAN.md) for exact scope, artifact identity, acceptance and separate authority decisions. Baseline main e49a4463bb9896113c15f6d28e5060b171f4df00, CI 49052579866 success. EF1 interactive offline prototype delivered for owner review; no application changes. AET-11 live qualification suspended pending product acceptance; WP5 qualitative gate remains open. Preserve all existing authorization/security/verification criteria, owner data, local model pins, AO6 then V10 and V1 cutover boundary. No main merge or new authority approved by this direction. Do not start EF2 until owner design disposition.
+
 ## Guided journey — reviewed automated evidence / owner-authorized source integration (2026-12-12)
 
 Owner explicitly requested merging the guided-journey work to main. Scope is integration of the reviewed source, not acceptance of AET-11, WP5 qualitative owner usability, generated-product delivery, runtime/production promotion, or V1 cutover. The accepted automated candidate is `bf0ec6bdccd76bb173d169895fdfb3d70b2dbe82` (previous main `e57b90ef0e585060c792ebfa0ec5593dd0ec9f6c`); only documentation is added at this integration checkpoint. All existing criteria, model pins, source-only authority, independent Lead/QA, G1/G2, #76/#92/#111, D12.4 E3/F and all 20 AET scenarios remain binding.
