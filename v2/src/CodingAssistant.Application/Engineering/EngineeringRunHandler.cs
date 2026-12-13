@@ -89,6 +89,14 @@ public sealed class EngineeringRunHandler(
     public async Task<JobOutcome> RunAsync(JobContext job, CancellationToken cancellation)
     {
         var payload = job.Payload<EngineeringRunJob>();
+        // Admission refusal alone is not a provider boundary. Do not run a marked
+        // job through an ordinary or qualified path until the coordination-specific
+        // provider, accepted response and transactional source commit guards exist.
+        if (payload.CoordinationAdmissionSha256 is not null)
+        {
+            return JobOutcome.Failure(ErrorCode.DelegationNotAuthorized);
+        }
+
         var projectId = ProjectId.Parse(payload.ProjectId);
         var runId = payload.RunId;
         try
