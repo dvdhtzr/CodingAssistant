@@ -108,6 +108,10 @@ public interface IPlanningStore
     Task<T> UpdateAsync<T>(ProjectId projectId, ErrorCode conflict,
         Func<PlanningState, (T Result, IReadOnlyList<ActivityEvent> Activity)> change, CancellationToken cancellation);
 
+    Task<T> UpdateCoordinatedAsync<T>(ProjectId projectId, ErrorCode conflict, CoordinationPlanningInvocation invocation,
+        Func<PlanningState, (T Result, IReadOnlyList<ActivityEvent> Activity)> change, CancellationToken cancellation) =>
+        throw new DomainException(ErrorCode.DelegationNotAuthorized);
+
     Task<T> UpdateWithRoleKnowledgeAsync<T>(ProjectId projectId, RoleKnowledgeEvidence evidence,
         Func<PlanningState, (T Result, IReadOnlyList<ActivityEvent> Activity)> change, CancellationToken cancellation) =>
         throw new DomainException(ErrorCode.DelegationNotAuthorized);

@@ -1,5 +1,7 @@
 using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Agents;
+using CodingAssistant.Application.Coordination;
+using CodingAssistant.Domain.Coordination;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Application.Projects;
@@ -27,6 +29,10 @@ public interface IInterviewStore
     /// <summary>Loads the interview, applies <paramref name="change"/>, and saves it with the returned activity.</summary>
     Task<T> UpdateAsync<T>(ProjectId projectId, Func<Interview, (T Result, IReadOnlyList<ActivityEvent> Activity)> change,
         CancellationToken cancellation);
+
+    Task<T> UpdateCoordinatedAsync<T>(ProjectId projectId, CoordinationPlanningInvocation invocation,
+        Func<Interview, (T Result, IReadOnlyList<ActivityEvent> Activity)> change, CancellationToken cancellation) =>
+        throw new DomainException(ErrorCode.DelegationNotAuthorized);
 
     Task<T> UpdateWithRoleKnowledgeAsync<T>(ProjectId projectId, RoleKnowledgeEvidence evidence,
         Func<Interview, (T Result, IReadOnlyList<ActivityEvent> Activity)> change, CancellationToken cancellation) =>
@@ -104,9 +110,27 @@ public sealed class DiscoveryService(
         return await interviews.LoadAsync(projectId, cancellation);
     }
 
-    public async Task<Interview> DraftAsync(ProjectId projectId, DraftSpecificationRequest request,
-        CancellationToken cancellation)
+    public Task<Interview> DraftAsync(ProjectId projectId, DraftSpecificationRequest request,
+        CancellationToken cancellation) => DraftCoreAsync(projectId, request, null, cancellation);
+
+    internal Task<Interview> DraftCoordinatedAsync(ProjectId projectId, CoordinationPlanningInvocation invocation,
+        CancellationToken cancellation) => DraftCoreAsync(projectId,
+        new(invocation.Input.InterviewSequence, invocation.Input.Model), invocation, cancellation);
+
+    private async Task<Interview> DraftCoreAsync(ProjectId projectId, DraftSpecificationRequest request,
+        CoordinationPlanningInvocation? invocation, CancellationToken cancellation)
     {
+        if (invocation is not null)
+        {
+            if (invocation.Input.Operation != CoordinationOperation.DraftSpecification ||
+                invocation.Job.ProjectId != projectId || request.Skill is not null)
+            {
+                throw new DomainException(ErrorCode.DelegationNotAuthorized);
+            }
+
+            await invocation.RequireCurrentAsync(cancellation);
+        }
+
         var project = await projects.GetAsync(projectId, cancellation);
         var interview = await interviews.LoadAsync(projectId, cancellation);
         var model = interview.PrepareDraft(request.ExpectedSequence, request.Model);
@@ -125,17 +149,28 @@ public sealed class DiscoveryService(
                     $"specification:{(interview.LatestSpecification?.Version ?? 0) + 1}", instructions)
                 {
                     ArtifactObservation = observation,
+                    Coordination = invocation,
                 };
                 return productOwner.DraftSpecificationAsync(agentRequest, cancellation);
             },
             cancellation);
 
-        await interviews.UpdateAsync(projectId, current =>
+        (Specification Result, IReadOnlyList<ActivityEvent> Activity) Save(Interview current)
         {
             var now = clock.GetUtcNow();
             var saved = current.CommitDraft(request.ExpectedSequence, model, content, now);
-            return (true, observation.Receipts("Specification", saved.Sha256, saved.Version, () => saved.Sha256, now));
-        }, cancellation);
+            return (saved, observation.Receipts("Specification", saved.Sha256, saved.Version, () => saved.Sha256, now));
+        }
+
+        if (invocation is null)
+        {
+            await interviews.UpdateAsync(projectId, Save, cancellation);
+        }
+        else
+        {
+            await invocation.RequireCurrentAsync(cancellation);
+            await interviews.UpdateCoordinatedAsync(projectId, invocation, Save, cancellation);
+        }
         return await interviews.LoadAsync(projectId, cancellation);
     }
 

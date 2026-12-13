@@ -5,6 +5,9 @@ using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Coordination;
 using CodingAssistant.Domain.Jobs;
+using CodingAssistant.Domain.Discovery;
+using CodingAssistant.Domain.Planning;
+using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Primitives;
 using Microsoft.EntityFrameworkCore;
 
@@ -112,6 +115,56 @@ internal static class EfCoordinationPlanningFence
 
         CoordinationHistory.RequireAvailable(grant, prior, intent.Binding(grant), now);
         return new CoordinationPlanningWork(grant, intent, input);
+    }
+
+    public static async Task<CoordinationPlanningWork> RequireCommitAsync(AppDbContext context,
+        ProjectId project, CoordinationPlanningInvocation invocation, DateTimeOffset now, CancellationToken cancellation)
+    {
+        if (invocation.Job.ProjectId != project)
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+
+        var work = await RequireAsync(context, invocation.Job, true, now, cancellation);
+        var receipt = invocation.RequireAccepted();
+        var input = work.Input;
+        if (input != invocation.Input || receipt.ModelDigest != input.ModelDigest ||
+            !await context.InferenceLeases.AnyAsync(l => l.Id == receipt.LeaseId && l.ProjectId == project &&
+                l.Role == CoordinationOperations.Role(input.Operation) && l.Model == input.Model &&
+                l.ReferenceId == invocation.ReferenceId && l.SourceSha256 == input.Digest() &&
+                l.ModelDigest == input.ModelDigest && l.ResponseSha256 == receipt.ResponseSha256 &&
+                l.State == InferenceLeaseState.ResponseAccepted, cancellation))
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+
+        return work;
+    }
+
+    public static void CompleteArtifact<T>(AppDbContext context, CoordinationPlanningWork work, T artifact,
+        DateTimeOffset now)
+    {
+        var input = work.Input;
+        // The domain's own commit validates the content and expected revisions. Only
+        // a newly added, exact artifact of the expected type can discharge the intent.
+        var hash = artifact switch
+        {
+            Specification s when input.Operation == CoordinationOperation.DraftSpecification &&
+                s.ProjectId == work.Grant.ProjectId && s.Version == 1 && s.Model == input.Model &&
+                s.Status == SpecificationStatus.Draft && context.Entry(s).State == EntityState.Added => s.Sha256,
+            ArchitectureDecision d when input.Operation is CoordinationOperation.RecommendTechnologyStack or CoordinationOperation.RecommendArchitectureStyle &&
+                d.ProjectId == work.Grant.ProjectId && d.Topic == input.Topic &&
+                d.Revision == input.ExpectedRevision + 1 && d.SpecificationVersion == input.SpecificationVersion &&
+                d.SpecificationSha256 == input.SpecificationSha256 && d.Status == ArchitectureDecisionStatus.Proposed &&
+                context.Entry(d).State == EntityState.Added => d.ProposalSha256,
+            ImplementationPlan p when input.Operation == CoordinationOperation.DraftPlan &&
+                p.ProjectId == work.Grant.ProjectId && p.Model == input.Model &&
+                p.Revision == input.ExpectedRevision + 1 && p.SpecificationVersion == input.SpecificationVersion &&
+                p.SpecificationSha256 == input.SpecificationSha256 && p.ArchitectureSha256 == input.ArchitectureSha256 &&
+                p.Status == ImplementationPlanStatus.Proposed && context.Entry(p).State == EntityState.Added => p.PlanSha256,
+            _ => throw new DomainException(ErrorCode.DelegationNotAuthorized),
+        };
+        work.Intent.Succeed(work.Grant, work.Intent.JobId, 1, hash, now);
     }
 
     private static async Task<CoordinationPlanningSelection> SelectAsync(AppDbContext context,

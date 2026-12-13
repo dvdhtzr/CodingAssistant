@@ -1,5 +1,9 @@
 # CodingAssistant — current project handoff
 
+## EF4.2 — original service and atomic artifact commit integration
+
+Existing DiscoveryService specification drafting and PlanningService recommendation/plan generation now have internal coordinated entry points sharing their original domain validation and agent calls; public manual methods preserve the old contracts. The EF interview/planning store coordinated overloads rederive the exact running job input and require the mandatory accepted lease from the original agent pipeline inside the artifact transaction. Only the newly added exact proposal type, project, expected revision, current approvals and model can discharge the intent; artifact and succeeded receipt save together. No route, grant creation or registered handler yet. Remaining EF4.2 work: durable lifecycle adapter/handler, model selection checks, concurrent manual-operation fence, wake after exact owner decisions and runtime opt-in API. Tests and compilation remain outstanding. No real model dispatch, project authority or execution enabled.
+
 ## EF4.2 — mandatory planning provider binding
 
 Coordinated PO specification, SA recommendation and TL plan requests can now carry a Host-only request-local invocation binding. The existing AgentPipeline invokes the existing receipt-bound transport for each bounded correction round, checks current durable authority before dispatch and after accepted candidate validation, and retains mandatory exact lease/model/response metadata independently of optional Observatory capture. AgentInvoker rechecks current authority before recording accepted transport. No knowledge/MCP context may be combined with this path. Ordinary calls without the binding retain their existing behavior. No handler or route activated; transactional lease/artifact commit adapter and manual conflict fencing remain next. No compilation, inference, migration or tests run.

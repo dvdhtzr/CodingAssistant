@@ -1,4 +1,5 @@
 using CodingAssistant.Application.Agents;
+using CodingAssistant.Application.Coordination;
 using CodingAssistant.Application.Discovery;
 using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Application.Skills;
@@ -31,8 +32,13 @@ internal sealed class EfInterviewStore(IDbContextFactory<AppDbContext> contexts,
         Func<Interview, (T Result, IReadOnlyList<ActivityEvent> Activity)> change, CancellationToken cancellation) =>
         UpdateCoreAsync(projectId, evidence, change, cancellation);
 
+    public Task<T> UpdateCoordinatedAsync<T>(ProjectId projectId, CoordinationPlanningInvocation invocation,
+        Func<Interview, (T Result, IReadOnlyList<ActivityEvent> Activity)> change, CancellationToken cancellation) =>
+        UpdateCoreAsync(projectId, null, change, cancellation, invocation);
+
     private async Task<T> UpdateCoreAsync<T>(ProjectId projectId, RoleKnowledgeEvidence? evidence,
-        Func<Interview, (T Result, IReadOnlyList<ActivityEvent> Activity)> change, CancellationToken cancellation)
+        Func<Interview, (T Result, IReadOnlyList<ActivityEvent> Activity)> change, CancellationToken cancellation,
+        CoordinationPlanningInvocation? invocation = null)
     {
         using var timing = Ao4PerformanceDiagnostics.Start("store.interview");
         using var contextTiming = Ao4PerformanceDiagnostics.Start("store.interview.context-acquire");
@@ -51,9 +57,15 @@ internal sealed class EfInterviewStore(IDbContextFactory<AppDbContext> contexts,
             await EfRoleKnowledgeEvidence.RequireAsync(context, evidence, clock.GetUtcNow(), cancellation);
         }
 
+        var work = invocation is null ? null :
+            await EfCoordinationPlanningFence.RequireCommitAsync(context, projectId, invocation, clock.GetUtcNow(), cancellation);
         var interview = await LoadAsync(context, projectId, cancellation);
         var (result, activity) = change(interview);
         context.AddRange(interview.Added);
+        if (work is not null)
+        {
+            EfCoordinationPlanningFence.CompleteArtifact(context, work, result, clock.GetUtcNow());
+        }
         context.ActivityEvents.AddRange(activity.Where(row => row.Kind != EfOptionalArtifactReceipt.Kind));
         try
         {
