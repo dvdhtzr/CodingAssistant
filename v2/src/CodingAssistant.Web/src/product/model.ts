@@ -3,6 +3,7 @@ import type { ProductSchemas } from './generated/product.generated.ts';
 export type Project = Omit<ProductSchemas['ProjectView'], 'revision'> & { revision: number };
 export type Activity = Pick<ProductSchemas['ActivityEventView'], 'actor' | 'kind' | 'category' | 'label' | 'origin' | 'createdUtc'> & {
   sequence: number;
+  toActor?:string|null; referenceType?:string|null; referenceId?:string|null;
 };
 export type Feed = { cursor: number; events: readonly Activity[]; omitted: number };
 export const blankFeed = (): Feed => ({ cursor: 0, events: [], omitted: 0 });
@@ -70,9 +71,12 @@ export function appendActivity(feed: Feed, raw: unknown, cap = 500): { feed: Fee
     const sequence = safeInteger(event.sequence, 1);
     if (sequence <= cursor) throw new Error('Activity sequence out of order');
     cursor = sequence;
-    // Do not retain or expose raw payload, protected content, or infer a role state.
+    // Do not retain raw payload, source text, protected content or credentials. Only bounded
+    // explicit handoff reference metadata may be retained; absent/invalid references establish no edge.
+    const optional=(value:unknown,max:number)=>typeof value==='string'&&value.length>0&&value.length<=max?value:null;
     return { sequence, actor: string(event.actor, 80), kind: string(event.kind, 120), category: string(event.category, 80),
-      label: string(event.label, 8000), origin: string(event.origin, 80), createdUtc: date(event.createdUtc) };
+      label: string(event.label, 8000), origin: string(event.origin, 80), createdUtc: date(event.createdUtc),
+      toActor:optional(event.toActor,80),referenceType:optional(event.referenceType,60),referenceId:optional(event.referenceId,200) };
   });
   if (safeInteger(page.nextAfter) !== cursor) throw new Error('Invalid activity cursor');
   const all = [...feed.events, ...rows];

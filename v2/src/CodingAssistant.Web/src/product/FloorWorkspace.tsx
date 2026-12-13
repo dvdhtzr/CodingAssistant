@@ -8,7 +8,7 @@ import type {ActivityState} from './activity';
 import type {Activity} from './model';
 import type {JourneyState} from './journeyModel';
 import {stageTitle,statusTitle} from './journeyPresentation';
-import {floorRoles,floorFilter,currentMessages,roleAssignments,type FloorRole,type FeedFilter} from './floorModel';
+import {floorRoles,floorFilter,floorHandoffs,currentMessages,roleAssignments,type FloorRole,type FeedFilter} from './floorModel';
 
 const identities:Record<FloorRole,{name:string;mark:string;tone:string}>={
   ProductOwner:{name:'Product Owner',mark:'PO',tone:'violet'},
@@ -43,6 +43,7 @@ export function EngineeringFloor({activity,journey,onEngineering,observatoryEnab
   const messages=!assignments.loading&&!assignments.error?currentMessages(currentRun,assignments.value??[]):[];
   const proposals=!communications.loading&&!communications.error?currentMessages(currentRun,communications.value??[]):[];
   const latest=messages.at(-1),latestProposal=proposals.at(-1);
+  const handoffs=fresh?floorHandoffs(activity.feed.events).slice(-3).reverse():[];
   const teamFresh=fresh&&!!team.value&&!team.loading&&!team.error;
   return <section className="ef-floor" aria-label="Engineering Floor">
     <div className="ef-head"><div><h2>Engineering Floor</h2><p className="muted">Six workstations · saved Host evidence</p></div><button onClick={onEngineering}>Engineering controls</button></div>
@@ -61,9 +62,11 @@ export function EngineeringFloor({activity,journey,onEngineering,observatoryEnab
     <section className="ef-handoffs"><div className="ef-head"><h3>Recorded collaboration</h3>{observatoryEnabled&&<a href={'/observatory?project='+projectId+'&view=workflow'} target="_blank" rel="noopener noreferrer">Workflow Explorer ↗</a>}</div>
       {(assignments.error||communications.error||run.error)&&<p role="alert">Some collaboration readback is unavailable.</p>}
       {(assignments.loading||communications.loading)&&currentRun&&<p className="muted">Reading saved collaboration…</p>}
+      {handoffs.map(({event,edge})=><button className="ef-edge" key={edge.sequence} onClick={()=>select({kind:'event',event})}><span>{edge.from}</span><span>{event.kind} · {edge.classification==='recorded-proposal'?'proposal':'event'} #{edge.sequence} →</span><span>{edge.to}</span></button>)}
+      {handoffs.length>0&&(latest||latestProposal)&&<p className="muted">Separate saved engineering-message records</p>}
       {latest&&<button className="ef-edge" onClick={()=>select({kind:'handoff',message:latest,proposal:false})}><span>{latest.fromAgent}</span><span>{latest.kind} · #{latest.sequence} →</span><span>{latest.toAgent}</span></button>}
       {latestProposal&&<button className="ef-edge" onClick={()=>select({kind:'handoff',message:latestProposal,proposal:true})}><span>{latestProposal.fromAgent}</span><span>{latestProposal.kind} · proposal #{latestProposal.sequence} →</span><span>{latestProposal.toAgent}</span></button>}
-      {!latest&&!latestProposal&&<p className="muted">No matching handoff or proposal in the current saved message window.</p>}
+      {!latest&&!latestProposal&&!handoffs.length&&<p className="muted">No matching handoff or proposal in the bounded saved activity/message windows.</p>}
     </section>
     <section className="ef-work"><div className="ef-head"><h3>Implementation work</h3><span className="muted">{currentRun?.run.state??'No current run readback'}</span></div>
       {currentRun?.tasks.map(t=><div className="ef-task" key={t.id}><span>{t.title}</span><span>{t.state==='Completed'?'Source saved':t.state}</span></div>)}
@@ -83,7 +86,7 @@ export function FloorInspector({activity}:{activity:ActivityState}){
       {!selection&&<p className="muted">Select an agent, handoff or terminal event to inspect its saved evidence. No action is dispatched.</p>}
       {selection?.kind==='role'&&<><h3>{identities[selection.role].name}</h3>{(team.error||activity.status==='Stale')&&<p role="alert">Team readback unavailable; retained metadata only.</p>}{team.loading&&<p role="status">Refreshing team evidence…</p>}
         {role?<><p>{role.goal}</p><dl><dt>Configured model</dt><dd>{role.model}</dd><dt>Model source</dt><dd>{role.source}</dd><dt>Recorded leases (up to five)</dt><dd>{role.leases.length?role.leases.slice(-5).reverse().map(l=><p key={l.id}>{l.state} · {l.model}<br/>{l.startedUtc}<br/><span className="digest">{l.id}</span></p>):'None in bounded readback'}</dd></dl></>:<p>Role metadata unavailable.</p>}</>}
-      {selection?.kind==='event'&&<><h3>{selection.event.label}</h3><dl><dt>Actor</dt><dd>{selection.event.actor}</dd><dt>Kind / category</dt><dd>{selection.event.kind} · {selection.event.category}</dd><dt>Origin</dt><dd>{selection.event.origin}</dd><dt>Saved sequence</dt><dd>#{selection.event.sequence}</dd><dt>Timestamp</dt><dd>{selection.event.createdUtc}</dd></dl><p className="muted">Selected saved event, not inferred current state.</p></>}
+      {selection?.kind==='event'&&<><h3>{selection.event.label}</h3><dl><dt>Actor</dt><dd>{selection.event.actor}</dd><dt>Kind / category</dt><dd>{selection.event.kind} · {selection.event.category}</dd><dt>Origin</dt><dd>{selection.event.origin}</dd>{selection.event.toActor&&<><dt>Recorded recipient</dt><dd>{selection.event.toActor}</dd></>}{selection.event.referenceType&&selection.event.referenceId&&<><dt>Exact reference</dt><dd>{selection.event.referenceType} · <span className="digest">{selection.event.referenceId}</span></dd></>}<dt>Saved sequence</dt><dd>#{selection.event.sequence}</dd><dt>Timestamp</dt><dd>{selection.event.createdUtc}</dd></dl><p className="muted">Selected saved event, not inferred current state.</p></>}
       {selection?.kind==='handoff'&&<><h3>{selection.message.kind}</h3><p>{selection.proposal?'Recorded proposal — no dispatch authority':'Recorded engineering message'}</p><dl><dt>Sender / recipient</dt><dd>{selection.message.fromAgent} → {selection.message.toAgent}</dd><dt>Work item</dt><dd>{selection.message.workItemId}</dd><dt>Message sequence</dt><dd>#{selection.message.sequence}</dd><dt>Run</dt><dd className="digest">{selection.message.runId}</dd><dt>Plan</dt><dd className="digest">{selection.message.planSha256}</dd>{selection.message.summary&&<><dt>Saved proposal</dt><dd>{selection.message.summary}</dd></>}</dl><p className="muted">Historical selection retained; not current authorization.</p></>}
       {projectId&&<p className="muted">Project-scoped read-only inspection.</p>}
     </>}

@@ -109,7 +109,8 @@ test('built studio creates, switches, reloads and deletes exact projects without
           const after = Number(u.searchParams.get('after'));
           const events = after < 2 ? [{ sequence: 2, label: 'Saved activity ' + saved.title, kind: 'JobSucceeded', actor: 'Host',
             category: 'Engineering', origin: 'HostObservation', createdUtc: time, payload: { private: 'secret-canary' } }] : [];
-          return json({ events, nextAfter: events.length ? 2 : after });
+          if(id===A&&after<3)events.push({sequence:3,label:'Recorded specification handoff',kind:'SpecificationHandoff',actor:'ProductOwner',toActor:'SolutionArchitect',category:'Engineering',origin:'HostObservation',referenceType:'Specification',referenceId:'a'.repeat(32),createdUtc:time});
+          return json({ events, nextAfter: events.length ? events.at(-1).sequence : after });
         }
         if (method === 'DELETE') {
           if (busyDelete) return json({ error: 'PROJECT_BUSY' }, 409);
@@ -159,6 +160,12 @@ test('built studio creates, switches, reloads and deletes exact projects without
     await page.getByRole('heading',{name:'Fixture A',exact:true}).waitFor();
     await terminal.getByText('Saved activity Fixture A',{exact:true}).waitFor();
     assert.equal(await inspector.getByRole('heading',{name:'Saved activity Fixture B'}).count(),0);
+    await page.getByRole('button',{name:'Engineering Floor',exact:true}).click();
+    const floor=page.getByRole('region',{name:'Engineering Floor'});
+    await floor.getByRole('button',{name:/ProductOwner SpecificationHandoff.*SolutionArchitect/}).click();
+    await inspector.getByRole('heading',{name:'Recorded specification handoff'}).waitFor();
+    assert.equal(await inspector.getByText('SolutionArchitect',{exact:true}).count(),1);
+    assert.equal(writes.length,0);
     await chooseProject('Fixture B');
     await page.getByRole('heading',{name:'Fixture B',exact:true}).waitFor();
     assert.equal(await page.getByText('secret-canary').count(), 0);
