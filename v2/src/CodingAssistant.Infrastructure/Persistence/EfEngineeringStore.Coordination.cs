@@ -1,11 +1,14 @@
 using System.Text.Json;
 using CodingAssistant.Application.Engineering;
+using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Coordination;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Jobs;
+using CodingAssistant.Domain.Inference;
+using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
 using Microsoft.EntityFrameworkCore;
 
@@ -13,68 +16,49 @@ namespace CodingAssistant.Infrastructure.Persistence;
 
 internal sealed partial class EfEngineeringStore
 {
-    // Transactional foundation only. No service or endpoint calls this method until
-    // provider, commit, terminal outcome and cancellation fences are integrated.
+    internal sealed record CoordinatedSourcePreview(string AdmissionSha256, string Confirmation,
+        CoordinationGrantBinding Binding);
+
+    // Internal only. A future Host adapter must resolve all three installed role model
+    // identities, never accept them from a browser, and repeat the check at every
+    // inference and commit boundary.
+    internal async Task<CoordinatedSourcePreview> PreviewCoordinatedSourceAsync(ProjectId projectId,
+        string grantId, int revision, string grantSha256, IReadOnlyList<CoordinationModel> currentModels,
+        DateTimeOffset now, CancellationToken cancellation)
+    {
+        await using var context = await KnowledgeContexts.CreateDbContextAsync(cancellation);
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+        var prepared = await PrepareCoordinatedSourceAsync(context, projectId, grantId, revision,
+            grantSha256, currentModels, now, cancellation);
+        await transaction.CommitAsync(cancellation);
+        return new(prepared.Admission, "ADMIT COORDINATED SOURCE " + prepared.Admission, prepared.Binding);
+    }
+
+    // No service or endpoint calls this until provider, commit, terminal outcome and
+    // cancellation fences are integrated. Reservation repeats the preview checks in
+    // its own transaction; a preview is not authority.
     internal async Task<EngineeringRunState> ReserveCoordinatedSourceAsync(ProjectId projectId,
         string grantId, int revision, string grantSha256, int planRevision, string planSha256,
-        string confirmation, string model, string modelDigest, DateTimeOffset now,
+        string confirmation, IReadOnlyList<CoordinationModel> currentModels, DateTimeOffset now,
         CancellationToken cancellation)
     {
         await using var context = await KnowledgeContexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
-        var grant = await context.CoordinationGrants.SingleOrDefaultAsync(g =>
-            g.ProjectId == projectId && g.Id == grantId, cancellation)
-            ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
-        var binding = grant.RequireApproved(revision, grantSha256, now);
-        if (binding.Phase != CoordinationPhase.SourceAndReview)
-        {
-            throw new DomainException(ErrorCode.DelegationNotAuthorized);
-        }
-
-        var project = await EfProjectStore.FindAsync(context, projectId, cancellation)
-            ?? throw new DomainException(ErrorCode.NotFound);
-        var planning = await EfPlanningStore.LoadAsync(context, projectId, cancellation);
-        var interview = await EfInterviewStore.LoadAsync(context, projectId, cancellation);
+        var prepared = await PrepareCoordinatedSourceAsync(context, projectId, grantId, revision,
+            grantSha256, currentModels, now, cancellation);
+        var (grant, binding, planning, admission) = prepared;
         var plan = planning.RequireCurrentApprovedPlan();
-        RequireOrdinaryKnowledgePlan(planning);
-        var latest = await context.EngineeringRuns.Where(r => r.ProjectId == projectId)
-            .OrderByDescending(r => r.CreatedUtc).ThenByDescending(r => r.Id)
-            .FirstOrDefaultAsync(cancellation);
-        var baseline = CoordinationPlanning.CaptureBaseline(project, interview, planning, latest?.Id);
-        var pin = binding.Models.Single(m => m.Role == AgentRole.SoftwareEngineer);
-        if (baseline != binding.Baseline || plan.Revision != planRevision ||
-            plan.PlanSha256 != planSha256 || pin.Name != model || pin.Digest != modelDigest ||
-            latest?.Status == EngineeringRunStatus.Running)
-        {
-            throw new DomainException(ErrorCode.DelegationNotAuthorized);
-        }
-
-        var admission = CanonicalJson.Hash(new
-        {
-            schemaVersion = 1,
-            projectId = projectId.Value,
-            grantId,
-            revision,
-            grantSha256,
-            planRevision,
-            planSha256,
-            baseline,
-            model,
-            modelDigest,
-        }).Value;
-        if (confirmation != "ADMIT COORDINATED SOURCE " + admission)
+        if (plan.Revision != planRevision || plan.PlanSha256 != planSha256 ||
+            confirmation != "ADMIT COORDINATED SOURCE " + admission)
         {
             throw new DomainException(ErrorCode.ApprovalMismatch);
         }
 
+        var pin = binding.Models.Single(m => m.Role == AgentRole.SoftwareEngineer);
+        var model = pin.Name;
+        var modelDigest = pin.Digest;
         var history = await context.CoordinationIntents.Where(i =>
             i.ProjectId == projectId && i.GrantId == grantId).ToListAsync(cancellation);
-        if (history.Count != 0 || await context.Jobs.AnyAsync(j => j.ProjectId == projectId &&
-            (j.State == JobState.Queued || j.State == JobState.Admitted || j.State == JobState.Running), cancellation))
-        {
-            throw new DomainException(ErrorCode.Busy);
-        }
-
         var state = EngineeringRunState.Admit(planning, model, now);
         // Deliberately distinct from the ordinary plan-only job binding. Until
         // the coordinated handler is wired, ordinary admission rejects this job.
@@ -92,19 +76,155 @@ internal sealed partial class EfEngineeringStore
         context.Jobs.Add(job);
         context.CoordinationIntents.Add(intent);
         context.ActivityEvents.Add(ActivityEvent.Create(projectId, "CoordinationSourceConfirmed", now,
-            new ActivityDetails(ReferenceType: "CoordinationIntent", ReferenceId: intent.Id,
-                PayloadJson: JsonSerializer.Serialize(new
-                {
-                    admission,
-                    runId = state.Run.Id,
-                    jobId = job.Id.Value,
-                    grantSha256,
-                }))));
+            new ActivityDetails(Actor: ActivityActor.HumanOwner, ReferenceType: "CoordinationIntent", ReferenceId: intent.Id,
+                PayloadJson: SourceConfirmationJson(admission, state.Run.Id, job.Id.Value, grantSha256))));
         context.ActivityEvents.Add(ActivityEvent.Create(projectId, "JobQueued", now,
             new ActivityDetails(ReferenceType: "Job", ReferenceId: job.Id.Value,
                 PayloadJson: JsonSerializer.Serialize(new { kind = job.Kind, attempt = job.Attempt }))));
         await SaveAsync(context, state, null, ErrorCode.BuildBusy, cancellation);
         await transaction.CommitAsync(cancellation);
         return state;
+    }
+
+    private static async Task<(CoordinationGrant Grant, CoordinationGrantBinding Binding,
+        PlanningState Planning, string Admission)> PrepareCoordinatedSourceAsync(AppDbContext context,
+        ProjectId projectId, string grantId, int revision, string grantSha256,
+        IReadOnlyList<CoordinationModel> currentModels, DateTimeOffset now, CancellationToken cancellation)
+    {
+        var grant = await context.CoordinationGrants.SingleOrDefaultAsync(g =>
+            g.ProjectId == projectId && g.Id == grantId, cancellation)
+            ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        var binding = grant.RequireApproved(revision, grantSha256, now);
+        if (binding.Phase != CoordinationPhase.SourceAndReview || !binding.Models.SequenceEqual(currentModels))
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+
+        var project = await EfProjectStore.FindAsync(context, projectId, cancellation)
+            ?? throw new DomainException(ErrorCode.NotFound);
+        var planning = await EfPlanningStore.LoadAsync(context, projectId, cancellation);
+        var interview = await EfInterviewStore.LoadAsync(context, projectId, cancellation);
+        _ = planning.RequireCurrentApprovedPlan();
+        RequireOrdinaryKnowledgePlan(planning);
+        var latest = await context.EngineeringRuns.Where(r => r.ProjectId == projectId)
+            .OrderByDescending(r => r.CreatedUtc).ThenByDescending(r => r.Id)
+            .FirstOrDefaultAsync(cancellation);
+        var baseline = CoordinationPlanning.CaptureBaseline(project, interview, planning, latest?.Id);
+        if (baseline != binding.Baseline)
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+
+        if (latest?.Status == EngineeringRunStatus.Running ||
+            await context.CoordinationIntents.AnyAsync(i => i.ProjectId == projectId && i.GrantId == grantId, cancellation) ||
+            await context.Jobs.AnyAsync(j => j.ProjectId == projectId &&
+                (j.State == JobState.Queued || j.State == JobState.Admitted || j.State == JobState.Running), cancellation) ||
+            await context.InferenceLeases.AnyAsync(l => l.ProjectId == projectId && l.State == InferenceLeaseState.Active, cancellation))
+        {
+            throw new DomainException(ErrorCode.Busy);
+        }
+
+        return (grant, binding, planning, SourceAdmissionDigest(binding));
+    }
+
+    private static string SourceAdmissionDigest(CoordinationGrantBinding binding)
+    {
+        var plan = binding.Baseline.Plan ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        var pin = binding.Models.Single(m => m.Role == AgentRole.SoftwareEngineer);
+        return CanonicalJson.Hash(new
+        {
+            schemaVersion = 1,
+            projectId = binding.ProjectId,
+            grantId = binding.GrantId,
+            revision = binding.Revision,
+            grantSha256 = binding.Digest(),
+            planRevision = plan.Revision,
+            planSha256 = plan.Sha256,
+            baseline = binding.Baseline,
+            model = pin.Name,
+            modelDigest = pin.Digest,
+        }).Value;
+    }
+
+    private static string SourceConfirmationJson(string admission, string runId, string jobId, string grantSha256) =>
+        JsonSerializer.Serialize(new { admission, runId, jobId, grantSha256 });
+
+    // The shared transaction-local authority reader for future guarded provider and
+    // source-write adapters. This verifies persisted authority, not a model response.
+    // It deliberately does not enable the engineering handler by itself.
+    internal static async Task<(EngineeringRunState State, CoordinationGrant Grant, CoordinationIntent Intent)>
+        RequireCoordinatedSourceAsync(AppDbContext context, JobContext supplied, bool queued,
+            IReadOnlyList<CoordinationModel> currentModels, DateTimeOffset now, CancellationToken cancellation)
+    {
+        if (context.Database.CurrentTransaction is null)
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+
+        var projectId = supplied.ProjectId ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        var payload = supplied.Payload<EngineeringRunJob>();
+        var admission = payload.CoordinationAdmissionSha256;
+        var job = await context.Jobs.SingleOrDefaultAsync(j => j.Id == supplied.Id && j.ProjectId == projectId, cancellation)
+            ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        if (!Sha256Hex.IsValid(admission) || payload.ProjectId != projectId.Value ||
+            payload.BoundedAdmissionSha256 is not null || payload.KnowledgeGrant is not null ||
+            payload.KnowledgePreviousRunId is not null || job.Kind != EngineeringService.JobKind ||
+            supplied.Kind != job.Kind || job.PayloadJson != supplied.PayloadJson ||
+            job.Attempt != supplied.Attempt || job.BindingSha256 != supplied.BindingSha256 ||
+            job.BindingSha256 != admission || job.MaxAttempts != 1 ||
+            job.State != (queued ? JobState.Queued : JobState.Running) || job.Attempt != (queued ? 0 : 1))
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+
+        var intent = await context.CoordinationIntents.SingleOrDefaultAsync(i => i.ProjectId == projectId &&
+            i.JobId == job.Id.Value, cancellation) ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        var grant = await context.CoordinationGrants.SingleOrDefaultAsync(g => g.ProjectId == projectId &&
+            g.Id == intent.GrantId, cancellation) ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        var binding = grant.RequireApproved(grant.Revision, grant.BindingSha256, now);
+        var intentBinding = intent.Binding(grant);
+        if (binding.Phase != CoordinationPhase.SourceAndReview || !binding.Models.SequenceEqual(currentModels) ||
+            intent.Operation != CoordinationOperation.AdmitInitialSource || intent.State != CoordinationIntentState.Reserved ||
+            intentBinding.SourceAdmissionSha256 != admission || intentBinding.InputSha256 != admission ||
+            intentBinding.PredecessorSha256 != grant.BindingSha256 || SourceAdmissionDigest(binding) != admission)
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+
+        if (!queued)
+        {
+            _ = intent.RequireReserved(grant, job.Id.Value, job.Attempt, now);
+        }
+
+        var state = await LoadAsync(context, projectId, HexId.Require(payload.RunId), cancellation);
+        state.RequireBinding();
+        RequireOrdinaryKnowledgePlan(state.Planning);
+        var project = await EfProjectStore.FindAsync(context, projectId, cancellation)
+            ?? throw new DomainException(ErrorCode.NotFound);
+        var interview = await EfInterviewStore.LoadAsync(context, projectId, cancellation);
+        var latest = await context.EngineeringRuns.Where(r => r.ProjectId == projectId)
+            .OrderByDescending(r => r.CreatedUtc).ThenByDescending(r => r.Id).Select(r => r.Id)
+            .FirstOrDefaultAsync(cancellation);
+        var previous = await context.EngineeringRuns.Where(r => r.ProjectId == projectId && r.Id != state.Run.Id)
+            .OrderByDescending(r => r.CreatedUtc).ThenByDescending(r => r.Id).Select(r => r.Id)
+            .FirstOrDefaultAsync(cancellation);
+        if (state.Run.JobId != job.Id || state.Run.Status != EngineeringRunStatus.Running ||
+            state.Run.Model != intentBinding.Model || latest != state.Run.Id ||
+            CoordinationPlanning.CaptureBaseline(project, interview, state.Planning, previous) != binding.Baseline)
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+
+        var receipts = await context.ActivityEvents.Where(e => e.ProjectId == projectId &&
+            e.Kind == "CoordinationSourceConfirmed" && e.ReferenceType == "CoordinationIntent" &&
+            e.ReferenceId == intent.Id).Take(2).ToListAsync(cancellation);
+        if (receipts.Count != 1 || receipts[0].Actor != ActivityActor.HumanOwner ||
+            receipts[0].Origin != ActivityOrigin.HostObservation || receipts[0].CreatedUtc != intent.CreatedUtc ||
+            receipts[0].PayloadJson != SourceConfirmationJson(admission!, state.Run.Id, job.Id.Value, grant.BindingSha256))
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+
+        return (state, grant, intent);
     }
 }
