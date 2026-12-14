@@ -19,6 +19,7 @@ internal sealed class EfCoordinationSourceExecutionStore(
         var intent = work.Intent.Binding(work.Grant);
         return new(work.Grant.Id, work.Grant.BindingSha256, work.Intent.Id, job.Id.Value, work.State.Run.Id,
             intent.SourceAdmissionSha256 ?? throw new DomainException(ErrorCode.DelegationNotAuthorized),
-            intent.Model, intent.ModelDigest);
+            intent.Model ?? throw new DomainException(ErrorCode.DelegationNotAuthorized),
+            intent.ModelDigest ?? throw new DomainException(ErrorCode.DelegationNotAuthorized));
     }
 }

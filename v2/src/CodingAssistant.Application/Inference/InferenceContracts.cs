@@ -1,4 +1,7 @@
+using CodingAssistant.Application.Coordination;
+using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
+using CodingAssistant.Domain.Coordination;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Primitives;
 
@@ -60,6 +63,14 @@ public interface IRoleModelStore
 public interface IInferenceLeaseStore
 {
     Task StartAsync(InferenceLease lease, ActivityEvent activity, CancellationToken cancellation);
+
+    Task StartCoordinatedAsync(InferenceLease lease, ActivityEvent activity, CoordinationSourceRound round,
+        IReadOnlyList<CoordinationModel> pins, CancellationToken cancellation) =>
+        throw new DomainException(ErrorCode.DelegationNotAuthorized);
+
+    Task<bool> FinishCoordinatedAsync(InferenceLease lease, ActivityEvent activity, CoordinationSourceRound round,
+        IReadOnlyList<CoordinationModel> pins, CancellationToken cancellation) =>
+        throw new DomainException(ErrorCode.DelegationNotAuthorized);
 
     /// <summary>Finishes an active lease. Returns false if it is no longer active (for example, interrupted).</summary>
     Task<bool> FinishAsync(InferenceLease lease, ActivityEvent activity, CancellationToken cancellation);

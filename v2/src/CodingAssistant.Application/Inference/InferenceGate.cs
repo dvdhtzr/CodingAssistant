@@ -1,4 +1,5 @@
 using CodingAssistant.Application.Activity;
+using CodingAssistant.Application.Coordination;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Agents;
@@ -12,7 +13,10 @@ namespace CodingAssistant.Application.Inference;
 
 /// <summary>What a local model request is for. Supplied by the host, never by a model.</summary>
 public sealed record InferenceRequest(ProjectId ProjectId, AgentRole Role, string ReferenceId, string? SourceSha256,
-    string Model);
+    string Model)
+{
+    public CoordinationSourceRound? Coordination { get; init; }
+}
 
 /// <summary>
 /// Admission for every local model request (replaces v1's ambient <c>EngineeringProviderActivity</c>).
@@ -26,7 +30,8 @@ public sealed partial class InferenceGate(
     IActivityWriter activity,
     IActivityNotifier notifier,
     TimeProvider clock,
-    ILogger<InferenceGate> logger)
+    ILogger<InferenceGate> logger,
+    CoordinationSourceAuthorityService? sourceAuthority = null)
 {
     public async Task<InferenceSession> BeginAsync(InferenceRequest request, CancellationToken cancellation,
         Func<Task>? beforeQueued = null)
@@ -44,9 +49,20 @@ public sealed partial class InferenceGate(
         {
             var lease = InferenceLease.Start(request.ProjectId, request.Role, request.ReferenceId, request.SourceSha256,
                 request.Model, clock.GetUtcNow());
-            await leases.StartAsync(lease, Event(lease, "OllamaRequestStarted"), cancellation);
+            if (request.Coordination is { } round)
+            {
+                var authority = sourceAuthority ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
+                var pins = await authority.ResolvePinsAsync(lease.ProjectId, cancellation);
+                await leases.StartCoordinatedAsync(lease, Event(lease, "OllamaRequestStarted", round.AdmissionPayload()),
+                    round, pins, cancellation);
+            }
+            else
+            {
+                await leases.StartAsync(lease, Event(lease, "OllamaRequestStarted"), cancellation);
+            }
+
             await NotifyAsync(lease.ProjectId);
-            return new InferenceSession(this, lease, slot, cancellation);
+            return new InferenceSession(this, lease, slot, cancellation, request.Coordination);
         }
         catch
         {
@@ -65,10 +81,23 @@ public sealed partial class InferenceGate(
         }
     }
 
-    internal async Task<bool> FinishAsync(InferenceLease lease, InferenceLeaseState state, string kind, string payloadJson = "{}")
+    internal async Task<bool> FinishAsync(InferenceLease lease, InferenceLeaseState state, string kind,
+        string payloadJson = "{}", CoordinationSourceRound? round = null, CancellationToken cancellation = default)
     {
-        lease.Finish(state, clock.GetUtcNow());
-        var finished = await leases.FinishAsync(lease, Event(lease, kind, payloadJson), CancellationToken.None);
+        bool finished;
+        if (round is not null && state == InferenceLeaseState.ResponseAccepted)
+        {
+            var authority = sourceAuthority ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
+            var pins = await authority.ResolvePinsAsync(lease.ProjectId, cancellation);
+            cancellation.ThrowIfCancellationRequested();
+            lease.Finish(state, clock.GetUtcNow());
+            finished = await leases.FinishCoordinatedAsync(lease, Event(lease, kind, payloadJson), round, pins, cancellation);
+        }
+        else
+        {
+            lease.Finish(state, clock.GetUtcNow());
+            finished = await leases.FinishAsync(lease, Event(lease, kind, payloadJson), CancellationToken.None);
+        }
         await NotifyAsync(lease.ProjectId);
         return finished;
     }
@@ -118,14 +147,17 @@ public sealed class InferenceSession : IAsyncDisposable
     private readonly InferenceGate _gate;
     private readonly IDisposable _slot;
     private readonly CancellationToken _cancellation;
+    private readonly CoordinationSourceRound? _coordination;
     private int _finished;
 
-    internal InferenceSession(InferenceGate gate, InferenceLease lease, IDisposable slot, CancellationToken cancellation)
+    internal InferenceSession(InferenceGate gate, InferenceLease lease, IDisposable slot, CancellationToken cancellation,
+        CoordinationSourceRound? coordination = null)
     {
         _gate = gate;
         Lease = lease;
         _slot = slot;
         _cancellation = cancellation;
+        _coordination = coordination;
     }
 
     public InferenceLease Lease { get; }
@@ -146,7 +178,8 @@ public sealed class InferenceSession : IAsyncDisposable
             Lease.Observe(observation);
         }
 
-        if (!await _gate.FinishAsync(Lease, InferenceLeaseState.ResponseAccepted, "OllamaResponseAccepted"))
+        if (!await _gate.FinishAsync(Lease, InferenceLeaseState.ResponseAccepted, "OllamaResponseAccepted",
+            round: _coordination, cancellation: _cancellation))
         {
             throw new DomainException(ErrorCode.InferenceLeaseInterrupted);
         }
@@ -156,6 +189,11 @@ public sealed class InferenceSession : IAsyncDisposable
     public async Task CompleteKnowledgeAsync(KnowledgeInferenceReceipt receipt, ResponseObservation observation)
     {
         _cancellation.ThrowIfCancellationRequested();
+        if (_coordination is not null)
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+
         receipt.RequireLease(Lease, observation);
         var payload = receipt.Payload();
         if (Interlocked.Exchange(ref _finished, 1) != 0)
@@ -185,7 +223,8 @@ public sealed class InferenceSession : IAsyncDisposable
 
         Lease.ObserveNativeTool(digestBefore, digestAfter);
         if (Interlocked.Exchange(ref _finished, 1) != 0 ||
-            !await _gate.FinishAsync(Lease, InferenceLeaseState.ResponseAccepted, "OllamaNativeToolResponseAccepted", payload))
+            !await _gate.FinishAsync(Lease, InferenceLeaseState.ResponseAccepted, "OllamaNativeToolResponseAccepted", payload,
+                _coordination, _cancellation))
         {
             throw new DomainException(ErrorCode.InferenceLeaseInterrupted);
         }
@@ -206,7 +245,8 @@ public sealed class InferenceSession : IAsyncDisposable
         }
 
         Lease.Observe(new ResponseObservation(scope.ModelDigest, scope.ModelDigest, candidate.ResponseSha256));
-        if (!await _gate.FinishAsync(Lease, InferenceLeaseState.ResponseAccepted, "OllamaResponseAccepted", payload))
+        if (!await _gate.FinishAsync(Lease, InferenceLeaseState.ResponseAccepted, "OllamaResponseAccepted", payload,
+            _coordination, _cancellation))
         {
             throw new DomainException(ErrorCode.InferenceLeaseInterrupted);
         }
