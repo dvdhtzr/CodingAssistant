@@ -29,9 +29,14 @@ public sealed class EngineeringRunHandler(
     IQualifiedEngineerCommit? qualifiedCommit = null,
     IEngineeringKnowledgeStore? knowledgeStore = null,
     KnowledgeJobPreparation? knowledge = null,
-    CoordinationSourceAuthorityService? sourceAuthority = null) : IJobHandler
+    CoordinationSourceAuthorityService? sourceAuthority = null,
+    ICoordinationSourceWake? sourceWake = null) : IJobHandler
 {
     public string Kind => EngineeringService.JobKind;
+
+    public Task AfterSucceededAsync(JobContext job, CancellationToken cancellation) =>
+        !cancellation.IsCancellationRequested && job.Payload<EngineeringRunJob>().CoordinationAdmissionSha256 is not null &&
+        sourceWake is not null ? sourceWake.AfterSucceededAsync(job) : Task.CompletedTask;
 
     public async Task<ErrorCode?> AdmitAsync(JobContext job, CancellationToken cancellation)
     {

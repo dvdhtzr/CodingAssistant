@@ -15,7 +15,7 @@ namespace CodingAssistant.Application.Review;
 
 public sealed class LeadReviewHandler(SourceReviewJobRunner runner, ILeadSourceReviewer reviewer, ILeadReviewStore store,
     RepairRecoveryService recovery, ILogger<LeadReviewHandler> logger, Lazy<LineageChildReviewService> childReviews,
-    CoordinationLeadAdmissionService? coordination = null) : IJobHandler
+    CoordinationLeadAdmissionService? coordination = null, ICoordinationSourceWake? sourceWake = null) : IJobHandler
 {
     public string Kind => LeadReviewService.JobKind;
 
@@ -79,6 +79,16 @@ public sealed class LeadReviewHandler(SourceReviewJobRunner runner, ILeadSourceR
 
     public async Task AfterSucceededAsync(JobContext job, CancellationToken cancellation)
     {
+        if (job.Payload<LeadReviewBinding>().CoordinationOrigin is not null)
+        {
+            if (!cancellation.IsCancellationRequested && sourceWake is not null)
+            {
+                await sourceWake.AfterSucceededAsync(job);
+            }
+
+            return;
+        }
+
         if (job.Payload<LeadReviewBinding>().LineageOrigin is not null && job.ProjectId is { } project)
         {
             await childReviews.Value.AdvanceAsync(project, job.Id, AgentRole.QaEngineer, cancellation);
@@ -90,7 +100,7 @@ public sealed class LeadReviewHandler(SourceReviewJobRunner runner, ILeadSourceR
 }
 
 public sealed class QaReviewHandler(SourceReviewJobRunner runner, IQaSourceReviewer reviewer, ILeadReviewStore store,
-    Lazy<LineageChildInvestigationService> investigation, CoordinationLeadAdmissionService? coordination = null) : IJobHandler
+    Lazy<LineageChildInvestigationService> investigation, CoordinationLeadAdmissionService? coordination = null, ICoordinationSourceWake? sourceWake = null) : IJobHandler
 {
     public string Kind => QaReviewService.JobKind;
 
@@ -133,6 +143,16 @@ public sealed class QaReviewHandler(SourceReviewJobRunner runner, IQaSourceRevie
 
     public async Task AfterSucceededAsync(JobContext job, CancellationToken cancellation)
     {
+        if (job.Payload<LeadReviewBinding>().CoordinationOrigin is not null)
+        {
+            if (!cancellation.IsCancellationRequested && sourceWake is not null)
+            {
+                await sourceWake.AfterSucceededAsync(job);
+            }
+
+            return;
+        }
+
         if (job.Payload<LeadReviewBinding>().LineageOrigin is not null && job.ProjectId is { } project)
         {
             await investigation.Value.AdvanceAsync(project, job.Id, cancellation);

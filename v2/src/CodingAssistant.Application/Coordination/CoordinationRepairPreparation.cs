@@ -55,7 +55,7 @@ public sealed class CoordinationRepairPreparationService(ICoordinationRepairPrep
 }
 
 internal sealed class CoordinationRepairPreparationHandler(CoordinationRepairPreparationService service,
-    IActivityNotifier notifier) : IJobHandler
+    IActivityNotifier notifier, ICoordinationSourceWake sourceWake) : IJobHandler
 {
     public string Kind => CoordinationRepairJob.JobKind;
 
@@ -73,4 +73,7 @@ internal sealed class CoordinationRepairPreparationHandler(CoordinationRepairPre
         await notifier.NotifyAsync(project, CancellationToken.None);
         return JobOutcome.Success;
     }
+
+    public Task AfterSucceededAsync(JobContext job, CancellationToken cancellation) =>
+        cancellation.IsCancellationRequested ? Task.CompletedTask : sourceWake.AfterSucceededAsync(job);
 }

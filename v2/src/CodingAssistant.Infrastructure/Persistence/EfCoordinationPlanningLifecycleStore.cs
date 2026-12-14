@@ -70,7 +70,9 @@ internal sealed partial class EfCoordinationPlanningLifecycleStore(IDbContextFac
         }
 
         await RequireIdleAsync(context, project, cancellation);
-        if (binding.Baseline != await BaselineAsync(context, project, cancellation) ||
+        if (await context.CoordinationGrants.AnyAsync(g => g.ProjectId == project && g.Id != grant.Id &&
+                (g.State == CoordinationGrantState.Proposed || g.State == CoordinationGrantState.Approved), cancellation) ||
+            binding.Baseline != await BaselineAsync(context, project, cancellation) ||
             !binding.Models.SequenceEqual(currentModels))
         {
             throw new DomainException(ErrorCode.DelegationNotAuthorized);

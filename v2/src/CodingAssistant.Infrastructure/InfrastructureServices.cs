@@ -39,6 +39,7 @@ public static class InfrastructureServices
         services.AddDbContextFactory<AppDbContext>(options => Configure(options, database));
         services.AddSingleton<IJobStore, EfJobStore>();
         services.AddSingleton<ICoordinationPlanningLifecycleStore, EfCoordinationPlanningLifecycleStore>();
+        services.AddSingleton<ICoordinationSourceLifecycleStore, EfCoordinationPlanningLifecycleStore>();
         services.AddSingleton<ICoordinationPlanningExecutionStore, EfCoordinationPlanningExecutionStore>();
         services.AddSingleton<ICoordinationSourceExecutionStore, EfCoordinationSourceExecutionStore>();
         services.AddSingleton<ICoordinationLeadAdmissionStore, EfLeadReviewStore>();
@@ -72,6 +73,7 @@ public static class InfrastructureServices
         services.AddSingleton<IDelegatedTriageStore, EfDelegatedTriageStore>();
         services.AddSingleton<IAgentCommunicationStore, EfAgentCommunicationStore>();
         services.AddSingleton<IEngineeringStore, EfEngineeringStore>();
+        services.AddSingleton<ICoordinationSourceAdmissionStore, EfEngineeringStore>();
         services.AddSingleton<IEngineeringKnowledgeStore, EfEngineeringStore>();
         services.AddSingleton<ILeadReviewStore, EfLeadReviewStore>();
         services.AddSingleton<IReviewKnowledgeStore, EfLeadReviewStore>();

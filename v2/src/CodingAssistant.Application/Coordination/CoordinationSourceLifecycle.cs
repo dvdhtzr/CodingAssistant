@@ -44,10 +44,27 @@ public interface ICoordinationSourceLifecycleStore
     Task<IReadOnlyList<JobId>> InterruptSourceAsync(ProjectId project, string grantId, int revision, string grantSha256,
         CoordinationStopReason reason, CancellationToken cancellation);
 
-    Task<IReadOnlyList<JobId>> ExpireDueAsync(CancellationToken cancellation);
+    Task<CoordinationExpiryResult> ExpireDueAsync(CancellationToken cancellation);
+
+    Task<CoordinationReconciliation> ReconcileAsync(ProjectId project, CoordinationPhase phase, string grantId,
+        CancellationToken cancellation);
 }
 
 public interface ICoordinationSourceWake
 {
     Task AfterSucceededAsync(JobContext job);
+}
+
+public sealed record CoordinationExpiryResult(IReadOnlyList<ProjectId> Projects, IReadOnlyList<JobId> Jobs);
+
+public sealed record CoordinationReconciliationEntry(CoordinationOperationView Intent, string? JobState,
+    int? Attempt, string? JobBindingSha256, bool DurableSuccessPair, bool ReceiptPresent);
+
+/// <summary>Readback only. Presence of a receipt is not runtime qualification or restored authority.</summary>
+public sealed record CoordinationReconciliation(CoordinationPlanningGrantView Grant,
+    IReadOnlyList<CoordinationReconciliationEntry> Entries)
+{
+    public bool MayReplay => false;
+    public bool SourceWriteAuthorized => false;
+    public bool ExecutionEnabled => false;
 }
