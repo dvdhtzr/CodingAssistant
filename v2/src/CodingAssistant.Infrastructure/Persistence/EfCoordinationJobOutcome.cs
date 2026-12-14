@@ -19,7 +19,8 @@ internal static class EfCoordinationJobOutcome
     public static async Task ApplyAsync(AppDbContext context, Job job, CancellationToken cancellation)
     {
         var sourceReview = job.Kind is "review.lead" or "review.qa";
-        if ((job.Kind != CoordinationPlanningJob.JobKind && job.Kind != EngineeringService.JobKind && !sourceReview) ||
+        if ((job.Kind != CoordinationPlanningJob.JobKind && job.Kind != CoordinationRepairJob.JobKind &&
+            job.Kind != EngineeringService.JobKind && !sourceReview) ||
             job.State is not (JobState.Failed or JobState.Cancelled or JobState.Interrupted or JobState.Succeeded))
         {
             return;
@@ -138,6 +139,35 @@ internal static class EfCoordinationJobOutcome
                 review.Stop(stopped, ErrorCode.DelegationNotAuthorized, job.UpdatedUtc);
             }
             // A missing or stale terminal receipt fences the grant below.
+        }
+        else if (job.Kind == CoordinationRepairJob.JobKind)
+        {
+            var request = new JobContext(job.Id, job.Kind, job.ProjectId, job.Attempt, job.PayloadJson, job.BindingSha256);
+            var input = request.Payload<CoordinationRepairJob>();
+            if (grant.Phase != CoordinationPhase.SourceAndReview || input.GrantId != grant.Id ||
+                input.GrantRevision != grant.Revision || input.GrantSha256 != grant.BindingSha256 ||
+                input.Operation != intent.Operation || input.Operation is not
+                    (CoordinationOperation.PrepareLeadRepairProposal or CoordinationOperation.PrepareQaRepairProposal) ||
+                input.Digest() != binding.InputSha256 || input.Digest() != job.BindingSha256)
+            {
+                throw new DomainException(ErrorCode.DelegationNotAuthorized);
+            }
+
+            if (job.State == JobState.Succeeded && intent.State == CoordinationIntentState.Succeeded &&
+                grant.State == CoordinationGrantState.Approved)
+            {
+                try
+                {
+                    await EfRepairProposalStore.RequireTerminalReceiptAsync(context, request, grant.Binding().Models,
+                        intent.ResultSha256 ?? throw new DomainException(ErrorCode.DelegationNotAuthorized),
+                        job.UpdatedUtc, cancellation);
+                    return;
+                }
+                catch (DomainException)
+                {
+                    // Retain an already saved proposal, but close uncertain authority.
+                }
+            }
         }
         else if (grant.Phase != CoordinationPhase.Planning)
         {

@@ -35,6 +35,8 @@ public static class ApplicationServices
         services.AddSingleton<CoordinationPlanningService>();
         services.AddSingleton<CoordinationSourceAuthorityService>();
         services.AddSingleton<CoordinationLeadAdmissionService>();
+        services.AddSingleton<CoordinationRepairPreparationService>();
+        services.AddSingleton<IJobHandler, CoordinationRepairPreparationHandler>();
         services.AddSingleton<ICoordinationPlanningWake>(provider => provider.GetRequiredService<CoordinationPlanningService>());
         services.AddSingleton<IJobHandler, CoordinationPlanningHandler>();
 
