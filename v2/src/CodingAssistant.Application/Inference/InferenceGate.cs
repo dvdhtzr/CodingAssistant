@@ -16,6 +16,8 @@ public sealed record InferenceRequest(ProjectId ProjectId, AgentRole Role, strin
     string Model)
 {
     public CoordinationSourceRound? Coordination { get; init; }
+
+    public CoordinationLeadRound? LeadCoordination { get; init; }
 }
 
 /// <summary>
@@ -37,6 +39,10 @@ public sealed partial class InferenceGate(
         Func<Task>? beforeQueued = null)
     {
         ModelName.Require(request.Model);
+        if (request.Coordination is not null && request.LeadCoordination is not null)
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
         // Preserve the existing path unless AO4 has an adjacent observation to flush.
         var slot = await scheduler.AcquireAsync(cancellation, onQueued: beforeQueued is null
             ? () => RecordQueuedAsync(request)
@@ -56,13 +62,20 @@ public sealed partial class InferenceGate(
                 await leases.StartCoordinatedAsync(lease, Event(lease, "OllamaRequestStarted", round.AdmissionPayload()),
                     round, pins, cancellation);
             }
+            else if (request.LeadCoordination is { } lead)
+            {
+                var authority = sourceAuthority ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
+                var pins = await authority.ResolvePinsAsync(lease.ProjectId, cancellation);
+                await leases.StartCoordinatedLeadAsync(lease, Event(lease, "OllamaRequestStarted", lead.AdmissionPayload()),
+                    lead, pins, cancellation);
+            }
             else
             {
                 await leases.StartAsync(lease, Event(lease, "OllamaRequestStarted"), cancellation);
             }
 
             await NotifyAsync(lease.ProjectId);
-            return new InferenceSession(this, lease, slot, cancellation, request.Coordination);
+            return new InferenceSession(this, lease, slot, cancellation, request.Coordination, request.LeadCoordination);
         }
         catch
         {
@@ -100,6 +113,46 @@ public sealed partial class InferenceGate(
         }
         await NotifyAsync(lease.ProjectId);
         return finished;
+    }
+
+    internal async Task<bool> FinishLeadAsync(InferenceLease lease, CoordinationLeadRound round,
+        ResponseObservation? observation, CancellationToken cancellation)
+    {
+        try
+        {
+            var authority = sourceAuthority ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
+            var pins = await authority.ResolvePinsAsync(lease.ProjectId, cancellation);
+            cancellation.ThrowIfCancellationRequested();
+            if (observation is null || observation.DigestBefore != round.Binding.ModelDigest ||
+                observation.DigestAfter != round.Binding.ModelDigest || !Sha256Hex.IsValid(observation.ResponseSha256))
+            {
+                throw new DomainException(ErrorCode.DelegationNotAuthorized);
+            }
+
+            lease.Observe(observation);
+            lease.Finish(InferenceLeaseState.ResponseAccepted, clock.GetUtcNow());
+            var accepted = await leases.FinishCoordinatedLeadAsync(lease, Event(lease, "OllamaResponseAccepted",
+                round.CompletionPayload(observation.ResponseSha256)), round, pins, cancellation);
+            await NotifyAsync(lease.ProjectId);
+            return accepted;
+        }
+        catch
+        {
+            // A denied response must not leave an apparently active provider request
+            // behind. Close only the original durable lease, never adopt its reply.
+            try
+            {
+                await leases.AbandonCoordinatedLeadAsync(lease, round, clock.GetUtcNow(),
+                    cancellation.IsCancellationRequested, CancellationToken.None);
+                await NotifyAsync(lease.ProjectId);
+            }
+            catch (Exception error)
+            {
+                LogFinishFailed(error, lease);
+            }
+
+            throw;
+        }
     }
 
     internal void LogFinishFailed(Exception exception, InferenceLease lease) => LogFinishFailedCore(exception, lease.Id);
@@ -148,16 +201,18 @@ public sealed class InferenceSession : IAsyncDisposable
     private readonly IDisposable _slot;
     private readonly CancellationToken _cancellation;
     private readonly CoordinationSourceRound? _coordination;
+    private readonly CoordinationLeadRound? _leadCoordination;
     private int _finished;
 
     internal InferenceSession(InferenceGate gate, InferenceLease lease, IDisposable slot, CancellationToken cancellation,
-        CoordinationSourceRound? coordination = null)
+        CoordinationSourceRound? coordination = null, CoordinationLeadRound? leadCoordination = null)
     {
         _gate = gate;
         Lease = lease;
         _slot = slot;
         _cancellation = cancellation;
         _coordination = coordination;
+        _leadCoordination = leadCoordination;
     }
 
     public InferenceLease Lease { get; }
@@ -170,6 +225,16 @@ public sealed class InferenceSession : IAsyncDisposable
     {
         if (Interlocked.Exchange(ref _finished, 1) != 0)
         {
+            return;
+        }
+
+        if (_leadCoordination is { } lead)
+        {
+            if (!await _gate.FinishLeadAsync(Lease, lead, observation, _cancellation))
+            {
+                throw new DomainException(ErrorCode.InferenceLeaseInterrupted);
+            }
+
             return;
         }
 
@@ -189,7 +254,7 @@ public sealed class InferenceSession : IAsyncDisposable
     public async Task CompleteKnowledgeAsync(KnowledgeInferenceReceipt receipt, ResponseObservation observation)
     {
         _cancellation.ThrowIfCancellationRequested();
-        if (_coordination is not null)
+        if (_coordination is not null || _leadCoordination is not null)
         {
             throw new DomainException(ErrorCode.DelegationNotAuthorized);
         }

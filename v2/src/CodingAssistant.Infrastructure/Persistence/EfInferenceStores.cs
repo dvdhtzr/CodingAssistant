@@ -42,8 +42,11 @@ internal sealed class EfRoleModelStore(IDbContextFactory<AppDbContext> contexts)
 }
 
 /// <summary>Owner of the <c>inference_leases</c> table.</summary>
-internal sealed class EfInferenceLeaseStore(IDbContextFactory<AppDbContext> contexts, TimeProvider? clock = null) : IInferenceLeaseStore
+internal sealed partial class EfInferenceLeaseStore(IDbContextFactory<AppDbContext> contexts, TimeProvider? clock = null) : IInferenceLeaseStore
 {
+    private IDbContextFactory<AppDbContext> Contexts => contexts;
+
+    private TimeProvider Clock => clock ?? TimeProvider.System;
     /// <summary>
     /// The inference module's own query for a run's accepted, digest-observed Software Engineer responses, reused by
     /// the engineering store inside its transaction to prove a save's provenance.

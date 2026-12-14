@@ -72,6 +72,18 @@ public interface IInferenceLeaseStore
         IReadOnlyList<CoordinationModel> pins, CancellationToken cancellation) =>
         throw new DomainException(ErrorCode.DelegationNotAuthorized);
 
+    Task StartCoordinatedLeadAsync(InferenceLease lease, ActivityEvent activity, CoordinationLeadRound round,
+        IReadOnlyList<CoordinationModel> pins, CancellationToken cancellation) =>
+        throw new DomainException(ErrorCode.DelegationNotAuthorized);
+
+    Task<bool> FinishCoordinatedLeadAsync(InferenceLease lease, ActivityEvent activity, CoordinationLeadRound round,
+        IReadOnlyList<CoordinationModel> pins, CancellationToken cancellation) =>
+        throw new DomainException(ErrorCode.DelegationNotAuthorized);
+
+    Task AbandonCoordinatedLeadAsync(InferenceLease lease, CoordinationLeadRound round, DateTimeOffset now,
+        bool cancelled, CancellationToken cancellation) =>
+        throw new DomainException(ErrorCode.DelegationNotAuthorized);
+
     /// <summary>Finishes an active lease. Returns false if it is no longer active (for example, interrupted).</summary>
     Task<bool> FinishAsync(InferenceLease lease, ActivityEvent activity, CancellationToken cancellation);
 
