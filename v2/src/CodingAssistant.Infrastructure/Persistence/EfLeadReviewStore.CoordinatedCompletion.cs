@@ -250,8 +250,8 @@ internal sealed partial class EfLeadReviewStore
 
             var leadReview = await FindAsync(context, review.ProjectId, leadJob.Id, AgentRole.LeadSoftwareEngineer, cancellation);
             var leadBinding = DelegatedReviewEvidence.ReadReviewBinding(leadJob, AgentRole.LeadSoftwareEngineer);
-            if (leadBinding.CoordinationOrigin != (origin with
-                { LeadIntentId = null, LeadJobId = null, LeadResultSha256 = null }))
+            var expectedLeadOrigin = origin with { LeadIntentId = null, LeadJobId = null, LeadResultSha256 = null };
+            if (leadBinding.CoordinationOrigin != expectedLeadOrigin)
             {
                 throw new DomainException(ErrorCode.DelegationNotAuthorized);
             }
