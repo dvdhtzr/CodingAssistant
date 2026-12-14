@@ -110,3 +110,19 @@ export function AtlasWorkspace({run}:{run:Run}){
     <SourceEvents runId={runId}/>
   </section>;
 }
+
+/** Only explicitly selected retained graph checkpoints for this exact run and
+ * work item. Do not substitute the latest graph for an older task selection. */
+export function TaskAtlas({runId,workItemId}:{runId:string;workItemId:string}){
+  const read=useCallback(async(c:ProductClient,p:string,s:AbortSignal)=>manifest(await c.engineering('V9AtlasReplay',p,s,{path:{runId}}),runId),[runId]);
+  const q=useProjectQuery('task-atlas-frames:'+runId,read);
+  const [sequence,setSequence]=useState(0);
+  const frames=q.value?.filter(f=>f.workItemId===workItemId)??[];
+  const selected=frames.find(f=>f.sequence===sequence);
+  return <section><p className="muted">Retained graph checkpoints for this run and work item. Their graph revisions are distinct from the selected file hashes.</p>
+    {q.loading&&<p role="status">Reading retained checkpoints…</p>}{q.error&&<p role="alert">{q.error}</p>}
+    {!q.loading&&!q.error&&!frames.length&&<p>No matching retained graph checkpoint.</p>}
+    <label>Graph checkpoint<select value={sequence} onChange={e=>setSequence(Number(e.target.value))} disabled={q.loading||!!q.error}><option value={0}>Select checkpoint</option>{frames.map(f=><option key={f.sequence} value={f.sequence}>#{f.sequence} · {f.createdUtc}</option>)}</select></label>
+    {selected&&!q.loading&&!q.error&&<Replay key={selected.sequence+':'+selected.sourceRevision} runId={runId} frame={selected}/>}
+  </section>;
+}

@@ -1,14 +1,15 @@
 import {createContext,useContext,useEffect,useRef,useState,useCallback,type ReactNode} from 'react';
 import {useProjectQuery,useProjectScope} from './scope';
 import {readTeam} from './TeamPanel';
-import {readRun} from './Engineering';
+import {readRun,readPlan} from './Engineering';
+import {FloorTaskInspector} from './FloorTaskInspector';
 import {messagePage,type Message} from './engineeringModel';
 import type {ProductClient} from './client';
 import type {ActivityState} from './activity';
 import type {Activity} from './model';
 import type {JourneyState} from './journeyModel';
 import {stageTitle,statusTitle} from './journeyPresentation';
-import {floorRoles,floorFilter,floorHandoffs,currentMessages,roleAssignments,type FloorRole,type FeedFilter} from './floorModel';
+import {floorRoles,floorFilter,floorHandoffs,currentMessages,roleAssignments,captureTask,type TaskInspection,type FloorRole,type FeedFilter} from './floorModel';
 
 const identities:Record<FloorRole,{name:string;mark:string;tone:string}>={
   ProductOwner:{name:'Product Owner',mark:'PO',tone:'violet'},
@@ -18,7 +19,7 @@ const identities:Record<FloorRole,{name:string;mark:string;tone:string}>={
   LeadSoftwareEngineer:{name:'Lead Software Engineer',mark:'LE',tone:'indigo'},
   QaEngineer:{name:'QA Engineer',mark:'QA',tone:'rose'}
 };
-type Selection={kind:'role';role:FloorRole}|{kind:'event';event:Activity}|{kind:'handoff';message:Message;proposal:boolean};
+type Selection={kind:'role';role:FloorRole}|{kind:'event';event:Activity}|{kind:'handoff';message:Message;proposal:boolean}|{kind:'task';snapshot:TaskInspection};
 type FloorContextValue={selection:Selection|null;select:(selection:Selection)=>void;clear:()=>void;collapsed:boolean;toggle:()=>void;width:string;setWidth:(value:string)=>void};
 const FloorContext=createContext<FloorContextValue|null>(null);
 function useFloor(){const c=useContext(FloorContext);if(!c)throw Error('Missing floor context');return c;}
@@ -38,11 +39,17 @@ export function EngineeringFloor({activity,journey,onEngineering,observatoryEnab
   const {select,selection}=useFloor(),{projectId}=useProjectScope();
   const team=useProjectQuery('team',readTeam);
   const {run,assignments,communications}=useFloorEvidence();
+  const planning=useProjectQuery('implementation-plan',readPlan);
   const fresh=activity.projectId===projectId&&activity.status!=='Stale'&&activity.status!=='Connecting'&&activity.status!=='Catching up';
   const currentRun=fresh&&!run.loading&&!run.error?run.value:null;
   const messages=!assignments.loading&&!assignments.error?currentMessages(currentRun,assignments.value??[]):[];
   const proposals=!communications.loading&&!communications.error?currentMessages(currentRun,communications.value??[]):[];
   const latest=messages.at(-1),latestProposal=proposals.at(-1);
+  function inspectTask(taskId:string){
+    if(!currentRun)return;
+    const snapshot=captureTask(currentRun,taskId,!planning.loading&&!planning.error?planning.value?.plan??null:null,messages,proposals);
+    if(snapshot)select({kind:'task',snapshot});
+  }
   const handoffs=fresh?floorHandoffs(activity.feed.events).slice(-3).reverse():[];
   const teamFresh=fresh&&!!team.value&&!team.loading&&!team.error;
   return <section className="ef-floor" aria-label="Engineering Floor">
@@ -69,7 +76,7 @@ export function EngineeringFloor({activity,journey,onEngineering,observatoryEnab
       {!latest&&!latestProposal&&!handoffs.length&&<p className="muted">No matching handoff or proposal in the bounded saved activity/message windows.</p>}
     </section>
     <section className="ef-work"><div className="ef-head"><h3>Implementation work</h3><span className="muted">{currentRun?.run.state??'No current run readback'}</span></div>
-      {currentRun?.tasks.map(t=><div className="ef-task" key={t.id}><span>{t.title}</span><span>{t.state==='Completed'?'Source saved':t.state}</span></div>)}
+      {currentRun?.tasks.map(t=><button className="ef-task" key={t.id} aria-pressed={selection?.kind==='task'&&selection.snapshot.run.run.id===currentRun.run.id&&selection.snapshot.task.id===t.id} onClick={()=>inspectTask(t.id)}><span>{t.title}</span><span>{t.state==='Completed'?'Source saved':t.state}</span></button>)}
       {!currentRun&&<p className="muted">The team has not reported a current readable source run.</p>}
     </section>
   </section>;
@@ -78,26 +85,37 @@ export function FloorInspector({activity}:{activity:ActivityState}){
   const {selection,clear,collapsed,toggle,width,setWidth}=useFloor();
   const {projectId}=useProjectScope();
   const team=useProjectQuery('team',readTeam);
+  const inspecting=!collapsed&&(selection?.kind==='role'||selection?.kind==='task');
+  const {run,assignments,communications}=useFloorEvidence(inspecting);
+  const planning=useProjectQuery('implementation-plan',readPlan,inspecting);
+  const fresh=activity.projectId===projectId&&!['Stale','Connecting','Catching up'].includes(activity.status)&&!run.loading&&!run.error;
+  const messages=fresh&&!assignments.loading&&!assignments.error?currentMessages(run.value,assignments.value??[]):[];
+  const proposals=fresh&&!communications.loading&&!communications.error?currentMessages(run.value,communications.value??[]):[];
   const role=selection?.kind==='role'?team.value?.find(r=>r.role===selection.role):null;
   return <aside className={'inspector ef-inspector ef-inspector-'+width+(collapsed?' ef-collapsed':'')} aria-label="Contextual inspector">
     <div className="ef-head"><h2>Inspector</h2><button aria-expanded={!collapsed} onClick={toggle}>{collapsed?'Expand':'Collapse'}</button></div>
     {!collapsed&&<><label className="ef-width">Inspector width<select value={width} onChange={e=>setWidth(e.target.value)}><option value="compact">Compact</option><option value="normal">Normal</option><option value="wide">Wide</option></select></label>
       {selection&&<button onClick={clear}>Clear selection</button>}
-      {!selection&&<p className="muted">Select an agent, handoff or terminal event to inspect its saved evidence. No action is dispatched.</p>}
+      {!selection&&<p className="muted">Select an agent, task, handoff or terminal event to inspect its saved evidence. No action is dispatched.</p>}
       {selection?.kind==='role'&&<><h3>{identities[selection.role].name}</h3>{(team.error||activity.status==='Stale')&&<p role="alert">Team readback unavailable; retained metadata only.</p>}{team.loading&&<p role="status">Refreshing team evidence…</p>}
-        {role?<><p>{role.goal}</p><dl><dt>Configured model</dt><dd>{role.model}</dd><dt>Model source</dt><dd>{role.source}</dd><dt>Recorded leases (up to five)</dt><dd>{role.leases.length?role.leases.slice(-5).reverse().map(l=><p key={l.id}>{l.state} · {l.model}<br/>{l.startedUtc}<br/><span className="digest">{l.id}</span></p>):'None in bounded readback'}</dd></dl></>:<p>Role metadata unavailable.</p>}</>}
+        {role?<><p>{role.goal}</p><dl><dt>Configured model</dt><dd>{role.model}</dd><dt>Model source</dt><dd>{role.source}</dd><dt>Recorded leases (up to five)</dt><dd>{role.leases.length?role.leases.slice(-5).reverse().map(l=><p key={l.id}>{l.state} · {l.model}<br/>{l.startedUtc}<br/><span className="digest">{l.id}</span></p>):'None in bounded readback'}</dd></dl></>:<p>Role metadata unavailable.</p>}
+        <h4>Recorded running assignments</h4>
+        {!fresh||assignments.loading||assignments.error?<p className="muted">Assignment readback pending or unavailable.</p>:<>{roleAssignments(run.value,messages,selection.role).map(task=><button className="ef-task" key={task.id} onClick={()=>{if(!run.value)return;const snapshot=captureTask(run.value,task.id,!planning.loading&&!planning.error?planning.value?.plan??null:null,messages,proposals);if(snapshot)select({kind:'task',snapshot});}}>{task.title}</button>)}
+          {!roleAssignments(run.value,messages,selection.role).length&&<p className="muted">No running assignment in bounded saved evidence.</p>}</>}</>}
+      {selection?.kind==='task'&&<FloorTaskInspector key={selection.snapshot.run.run.id+':'+selection.snapshot.task.id+':'+selection.snapshot.run.run.updatedUtc} snapshot={selection.snapshot} latest={run.value} fresh={fresh}/>}
       {selection?.kind==='event'&&<><h3>{selection.event.label}</h3><dl><dt>Actor</dt><dd>{selection.event.actor}</dd><dt>Kind / category</dt><dd>{selection.event.kind} · {selection.event.category}</dd><dt>Origin</dt><dd>{selection.event.origin}</dd>{selection.event.toActor&&<><dt>Recorded recipient</dt><dd>{selection.event.toActor}</dd></>}{selection.event.referenceType&&selection.event.referenceId&&<><dt>Exact reference</dt><dd>{selection.event.referenceType} · <span className="digest">{selection.event.referenceId}</span></dd></>}<dt>Saved sequence</dt><dd>#{selection.event.sequence}</dd><dt>Timestamp</dt><dd>{selection.event.createdUtc}</dd></dl><p className="muted">Selected saved event, not inferred current state.</p></>}
-      {selection?.kind==='handoff'&&<><h3>{selection.message.kind}</h3><p>{selection.proposal?'Recorded proposal — no dispatch authority':'Recorded engineering message'}</p><dl><dt>Sender / recipient</dt><dd>{selection.message.fromAgent} → {selection.message.toAgent}</dd><dt>Work item</dt><dd>{selection.message.workItemId}</dd><dt>Message sequence</dt><dd>#{selection.message.sequence}</dd><dt>Run</dt><dd className="digest">{selection.message.runId}</dd><dt>Plan</dt><dd className="digest">{selection.message.planSha256}</dd>{selection.message.summary&&<><dt>Saved proposal</dt><dd>{selection.message.summary}</dd></>}</dl><p className="muted">Historical selection retained; not current authorization.</p></>}
+      {selection?.kind==='handoff'&&<><h3>{selection.message.kind}</h3><p>{selection.proposal?'Recorded proposal — no dispatch authority':'Recorded engineering message'}</p><dl><dt>Sender / recipient</dt><dd>{selection.message.fromAgent} → {selection.message.toAgent}</dd><dt>Work item</dt><dd>{selection.message.workItemId}</dd><dt>Message sequence</dt><dd>#{selection.message.sequence}</dd><dt>Run</dt><dd className="digest">{selection.message.runId}</dd><dt>Plan</dt><dd className="digest">{selection.message.planSha256}</dd><dt>Source fingerprint</dt><dd className="digest">{selection.message.sourceSha256}</dd>{selection.message.messageId&&<><dt>Message identity</dt><dd className="digest">{selection.message.messageId}</dd></>}{selection.message.leaseId&&<><dt>Lease</dt><dd className="digest">{selection.message.leaseId}</dd></>}{selection.message.assignmentSequence!==null&&<><dt>Assignment sequence</dt><dd>#{selection.message.assignmentSequence}</dd></>}{selection.message.summary&&<><dt>Saved proposal</dt><dd>{selection.message.summary}</dd></>}</dl><p className="muted">Historical selection retained; not current authorization.</p></>}
       {projectId&&<p className="muted">Project-scoped read-only inspection.</p>}
     </>}
   </aside>;
 }
 export function EngineeringTerminal({activity}:{activity:ActivityState}){
   const {select,selection}=useFloor();
+  const {projectId}=useProjectScope();
   const [filter,setFilter]=useState<FeedFilter>('All'),[frozen,setFrozen]=useState<ActivityState|null>(null),[follow,setFollow]=useState(true);
   const log=useRef<HTMLDivElement>(null);
   const displayed=frozen??activity;
-  const rows=displayed.feed.events.filter(e=>floorFilter(e,filter));
+  const rows=displayed.projectId===projectId?displayed.feed.events.filter(e=>floorFilter(e,filter)):[];
   useEffect(()=>{if(follow&&!frozen&&log.current)log.current.scrollTop=log.current.scrollHeight;},[displayed.feed.cursor,filter,follow,frozen]);
   const onScroll=useCallback(()=>{const el=log.current;if(el)setFollow(el.scrollHeight-el.clientHeight-el.scrollTop<20);},[]);
   return <section className="ef-terminal" aria-label="Engineering activity terminal">

@@ -1,5 +1,6 @@
 import type {Activity} from './model.ts';
-import type {Message,Run} from './engineeringModel.ts';
+import {boundRun,matchingAssignment,type Message,type Run} from './engineeringModel.ts';
+import type {Plan} from './planningModel.ts';
 import {recordedWorkflowEdge} from '../observatory/workflow.ts';
 
 export const floorRoles=['ProductOwner','SolutionArchitect','TechnicalLead','SoftwareEngineer','LeadSoftwareEngineer','QaEngineer'] as const;
@@ -24,4 +25,21 @@ export function roleAssignments(run:Run|null,messages:readonly Message[],role:Fl
   if(!run||run.run.state!=='Running')return [];
   const bound=currentMessages(run,messages);
   return run.tasks.filter(t=>t.state==='Running'&&bound.filter(m=>m.kind==='TaskAssignment'&&m.workItemId===t.id).at(-1)?.toAgent===role);
+}
+
+/** Capture the exact readback selected by the owner. A refresh must never
+ * replace its task, files, assignments or plan with a newer revision. */
+export function captureTask(run:Run,taskId:string,plan:Plan|null,assignments:readonly Message[],proposals:readonly Message[]){
+  const task=run.tasks.find(t=>t.id===taskId);
+  if(!task)return null;
+  const item=boundRun(run,plan)?plan!.outline.tasks.find(t=>t.id===taskId)??null:null;
+  return {run,task,item,assignment:matchingAssignment(taskId,run,assignments)??null,
+    proposals:currentMessages(run,proposals).filter(m=>m.workItemId===taskId),
+    files:run.files.filter(f=>f.lastWorkItemId===taskId)};
+}
+export type TaskInspection=NonNullable<ReturnType<typeof captureTask>>;
+export function taskReadbackStatus(selected:TaskInspection,latest:Run|null,fresh:boolean){
+  if(!fresh)return 'Current readback unavailable';
+  if(!latest)return 'Not in current run readback';
+  return JSON.stringify(selected.run)===JSON.stringify(latest)?'Matches latest saved run snapshot':'Historical snapshot — latest saved run differs';
 }
