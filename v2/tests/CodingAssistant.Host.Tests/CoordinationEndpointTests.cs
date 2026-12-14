@@ -48,8 +48,12 @@ public sealed class CoordinationEndpointTests
                 var hash = proposal.GetProperty("proposalSha256").GetString();
                 await Json(await client.PostAsJsonAsync(url + "/architecture-decisions/" + topic + "/review", new
                 {
-                    schemaVersion = 1, expectedRevision = 1, proposalSha256 = hash, action = "Approve",
-                    selectedOptionId = "static-site", confirmation = "APPROVE " + hash,
+                    schemaVersion = 1,
+                    expectedRevision = 1,
+                    proposalSha256 = hash,
+                    action = "Approve",
+                    selectedOptionId = "static-site",
+                    confirmation = "APPROVE " + hash,
                 }, Token));
             }
 
@@ -113,7 +117,11 @@ public sealed class CoordinationEndpointTests
         for (var i = 0; i < 200; i++)
         {
             var grant = (await ReadAsync(client, endpoint)).GetProperty(phase);
-            if (done(grant)) return grant;
+            if (done(grant))
+            {
+                return grant;
+            }
+
             Assert.DoesNotContain(grant.GetProperty("state").GetString(), new[] { "Interrupted", "Revoked", "Expired" });
             await Task.Delay(50, Token);
         }
