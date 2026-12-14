@@ -1,5 +1,9 @@
 # CodingAssistant — current project handoff
 
+## EF4.3a — internal handler integration (unvalidated source checkpoint)
+
+The original EngineeringRunHandler now selects the exact coordinated branch only for a marked durable reservation and the registered source authority adapter. It starts each task transactionally, uses the original bound SE transport or the actual selected qualified native/streaming mode with no fallback, commits only an exact validated candidate, and requires the terminal receipt before success. Existing ordinary owner cancellation and failure fences remain; no source grant API, public caller, reservation scheduler, automatic review continuation or actual project activation exists. Provider lease checks use the transaction's current Host clock, not an earlier request timestamp. EF4.3a source integration is pending compilation, model-free regression and independent receipt review, not accepted. EF4.3b–e, EF4.4–5 and EF5/EF6 remain open in approved order.
+
 ## EF4.3a — exact terminal source receipt (source checkpoint)
 
 Added a transactional finish and terminal readback for coordinated source. Every planned completed task must have one ordered exact task receipt, source write, provenance entry and accepted local provider lease; the chain must begin with empty source and end at the actual complete source fingerprint. Final source content, plan binding, task ordering, model pin, provider start/completion and exact grant/intent/job identity are checked. The generated run, succeeded intent and terminal result receipt commit together; the existing terminal job transaction rechecks that receipt before leaving authority available for later review admission. Missing/stale receipts stop uncertain without adopting a predecessor. All changes remain unvalidated source; no route or scheduling enabled. Next complete bounded handler integration and integrated regression review before any new caller is enabled.

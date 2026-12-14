@@ -22,9 +22,9 @@ internal sealed partial class EfCoordinationSourceExecutionStore
     public async Task<CoordinationSourceRound> StartTaskAsync(JobContext job, CoordinationSourceAuthority authority,
         string workItemId, IReadOnlyList<CoordinationModel> currentModels, CancellationToken cancellation)
     {
-        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var context = await Contexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
-        var now = clock.GetUtcNow();
+        var now = Clock.GetUtcNow();
         var work = await EfEngineeringStore.RequireCoordinatedSourceAsync(context, job, false,
             currentModels, now, cancellation);
         if (authority != ReadAuthority(job, work.State, work.Grant, work.Intent) ||
@@ -53,9 +53,9 @@ internal sealed partial class EfCoordinationSourceExecutionStore
     private async Task RecordAsync(CoordinationSourceRound round, IReadOnlyList<CoordinationModel> currentModels,
         Action<EngineeringRunState, DateTimeOffset> change, CancellationToken cancellation)
     {
-        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var context = await Contexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
-        var now = clock.GetUtcNow();
+        var now = Clock.GetUtcNow();
         var work = await EfEngineeringStore.RequireCoordinatedSourceAsync(context, round.Job, false,
             currentModels, now, cancellation);
         RequireRoundBinding(round, work.State, work.Grant, work.Intent);
@@ -68,9 +68,9 @@ internal sealed partial class EfCoordinationSourceExecutionStore
         ObservedAcceptedTransport accepted, EngineerProtocolQualification? qualification, IAtlasLedger ledger,
         IReadOnlyList<CoordinationModel> currentModels, CancellationToken cancellation)
     {
-        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var context = await Contexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
-        var now = clock.GetUtcNow();
+        var now = Clock.GetUtcNow();
         var work = await EfEngineeringStore.RequireCoordinatedSourceAsync(context, round.Job, false,
             currentModels, now, cancellation);
         var state = work.State;

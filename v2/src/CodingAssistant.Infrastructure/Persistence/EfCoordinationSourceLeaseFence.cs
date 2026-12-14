@@ -17,31 +17,35 @@ internal static class EfCoordinationSourceLeaseFence
 {
     public static async Task RequireOrdinaryAsync(AppDbContext context, InferenceLease lease, CancellationToken cancellation)
     {
+        var sourceIntents = await context.CoordinationIntents.Where(i => i.ProjectId == lease.ProjectId &&
+            i.Operation == CoordinationOperation.AdmitInitialSource).Select(i => new { i.JobId, i.State })
+            .ToListAsync(cancellation);
+        if (sourceIntents.Count == 0)
+        {
+            return;
+        }
+
         var parts = lease.ReferenceId.Split(':');
         if (parts.Length == 3 && parts[0] == "engineering" && HexId.IsValid(parts[1]))
         {
             var attached = await context.EngineeringRuns.Where(r => r.ProjectId == lease.ProjectId && r.Id == parts[1])
                 .Select(r => r.JobId).SingleOrDefaultAsync(cancellation);
-            if (attached is { } job && await context.CoordinationIntents.AnyAsync(i =>
-                i.ProjectId == lease.ProjectId && i.JobId == job.Value &&
-                i.Operation == CoordinationOperation.AdmitInitialSource, cancellation))
+            if (attached is { } job && sourceIntents.Any(i => i.JobId == job.Value))
             {
                 throw new DomainException(ErrorCode.DelegationNotAuthorized);
             }
         }
 
-        if (await context.CoordinationIntents.AnyAsync(i => i.ProjectId == lease.ProjectId &&
-            i.Operation == CoordinationOperation.AdmitInitialSource && i.State == CoordinationIntentState.Reserved, cancellation))
+        if (sourceIntents.Any(i => i.State == CoordinationIntentState.Reserved))
         {
             throw new DomainException(ErrorCode.Busy);
         }
     }
 
     public static async Task RequireAsync(AppDbContext context, InferenceLease lease, ActivityEvent activity,
-        CoordinationSourceRound round, IReadOnlyList<CoordinationModel> pins, CancellationToken cancellation)
+        CoordinationSourceRound round, IReadOnlyList<CoordinationModel> pins, DateTimeOffset now,
+        CancellationToken cancellation)
     {
-        var now = lease.State == InferenceLeaseState.Active ? lease.StartedUtc :
-            lease.FinishedUtc ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
         var work = await EfEngineeringStore.RequireCoordinatedSourceAsync(context, round.Job, false, pins, now, cancellation);
         var intent = work.Intent.Binding(work.Grant);
         var expected = new CoordinationSourceAuthority(work.Grant.Id, work.Grant.BindingSha256, work.Intent.Id,

@@ -10,6 +10,10 @@ namespace CodingAssistant.Infrastructure.Persistence;
 internal sealed partial class EfCoordinationSourceExecutionStore(
     IDbContextFactory<AppDbContext> contexts, TimeProvider clock) : ICoordinationSourceExecutionStore
 {
+    private IDbContextFactory<AppDbContext> Contexts => contexts;
+
+    private TimeProvider Clock => clock;
+
     public async Task<CoordinationSourceAuthority> RequireAsync(JobContext job, bool queued,
         IReadOnlyList<CoordinationModel> currentModels, CancellationToken cancellation)
     {

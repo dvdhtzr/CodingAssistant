@@ -19,9 +19,9 @@ internal sealed partial class EfCoordinationSourceExecutionStore
     public async Task<string> FinishAsync(JobContext job, CoordinationSourceAuthority authority,
         IReadOnlyList<CoordinationModel> currentModels, CancellationToken cancellation)
     {
-        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var context = await Contexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
-        var now = clock.GetUtcNow();
+        var now = Clock.GetUtcNow();
         var work = await EfEngineeringStore.RequireCoordinatedSourceAsync(context, job, false,
             currentModels, now, cancellation);
         if (authority != ReadAuthority(job, work.State, work.Grant, work.Intent) ||
@@ -47,9 +47,9 @@ internal sealed partial class EfCoordinationSourceExecutionStore
     public async Task RequireCommittedAsync(JobContext job, string resultSha256,
         IReadOnlyList<CoordinationModel> currentModels, CancellationToken cancellation)
     {
-        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var context = await Contexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
-        await RequireTerminalReceiptAsync(context, job, currentModels, resultSha256, clock.GetUtcNow(), cancellation);
+        await RequireTerminalReceiptAsync(context, job, currentModels, resultSha256, Clock.GetUtcNow(), cancellation);
     }
 
     internal static async Task RequireTerminalReceiptAsync(AppDbContext context, JobContext job,

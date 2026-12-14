@@ -42,7 +42,7 @@ internal sealed class EfRoleModelStore(IDbContextFactory<AppDbContext> contexts)
 }
 
 /// <summary>Owner of the <c>inference_leases</c> table.</summary>
-internal sealed class EfInferenceLeaseStore(IDbContextFactory<AppDbContext> contexts) : IInferenceLeaseStore
+internal sealed class EfInferenceLeaseStore(IDbContextFactory<AppDbContext> contexts, TimeProvider? clock = null) : IInferenceLeaseStore
 {
     /// <summary>
     /// The inference module's own query for a run's accepted, digest-observed Software Engineer responses, reused by
@@ -125,7 +125,8 @@ internal sealed class EfInferenceLeaseStore(IDbContextFactory<AppDbContext> cont
         else
         {
             await EfCoordinationSourceLeaseFence.RequireAsync(context, lease, activity, round,
-                pins ?? throw new DomainException(ErrorCode.DelegationNotAuthorized), cancellation);
+                pins ?? throw new DomainException(ErrorCode.DelegationNotAuthorized),
+                (clock ?? TimeProvider.System).GetUtcNow(), cancellation);
         }
 
         await EfCoordinationConflictFence.RequireLeaseAsync(context, lease, cancellation);
@@ -156,7 +157,8 @@ internal sealed class EfInferenceLeaseStore(IDbContextFactory<AppDbContext> cont
             else
             {
                 await EfCoordinationSourceLeaseFence.RequireAsync(context, lease, activity, round,
-                    pins ?? throw new DomainException(ErrorCode.DelegationNotAuthorized), cancellation);
+                    pins ?? throw new DomainException(ErrorCode.DelegationNotAuthorized),
+                (clock ?? TimeProvider.System).GetUtcNow(), cancellation);
             }
         }
 
