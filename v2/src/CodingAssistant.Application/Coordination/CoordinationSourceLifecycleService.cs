@@ -52,7 +52,20 @@ public sealed partial class CoordinationSourceLifecycleService(ICoordinationSour
         CancellationToken cancellation)
     {
         var pins = await authority.ResolvePinsAsync(project, cancellation);
-        var result = await admission.ConfirmSourceAsync(project, decision, pins, clock.GetUtcNow(), cancellation);
+        CoordinationSourceAdmission result;
+        try
+        {
+            result = await admission.ConfirmSourceAsync(project, decision, pins, clock.GetUtcNow(), cancellation);
+        }
+        catch (Exception error) when (error is not DomainException)
+        {
+            // A lost commit acknowledgement is not permission to try admission again.
+            LogWakeFailed(logger, error, project.Value);
+            await StopAsync(project, decision.GrantId, decision.Revision, decision.GrantSha256,
+                CoordinationStopReason.UncertainOutcome);
+            throw;
+        }
+
         if (result.Created)
         {
             try

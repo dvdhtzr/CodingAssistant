@@ -192,7 +192,7 @@ internal static class EfCoordinationJobOutcome
             ? CoordinationStopReason.UncertainOutcome : CoordinationStopReason.FailedPredecessor;
         var history = await context.CoordinationIntents.Where(i => i.ProjectId == grant.ProjectId &&
             i.GrantId == grant.Id).ToListAsync(cancellation);
-        EfCoordinationPlanningLifecycleStore.Stop(context, grant, history,
-            job.UpdatedUtc >= grant.ExpiresUtc ? CoordinationStopReason.Expired : reason, job.UpdatedUtc);
+        await EfCoordinationPlanningLifecycleStore.StopAndFenceAsync(context, grant, history,
+            job.UpdatedUtc >= grant.ExpiresUtc ? CoordinationStopReason.Expired : reason, job.UpdatedUtc, cancellation);
     }
 }

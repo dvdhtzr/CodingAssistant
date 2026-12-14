@@ -1,6 +1,8 @@
 using CodingAssistant.Application.Coordination;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
+using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Coordination;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
@@ -13,6 +15,9 @@ namespace CodingAssistant.Infrastructure.Persistence;
 internal sealed partial class EfCoordinationPlanningLifecycleStore(IDbContextFactory<AppDbContext> contexts,
     TimeProvider clock) : ICoordinationPlanningLifecycleStore, ICoordinationSourceLifecycleStore, ICoordinationJobCancellationFence
 {
+    private IDbContextFactory<AppDbContext> Contexts => contexts;
+    private TimeProvider Clock => clock;
+
     public Task<CoordinationPlanningGrantView> PreviewAsync(ProjectId project,
         IReadOnlyList<CoordinationModel> models, DateTimeOffset expiresUtc, CancellationToken cancellation) =>
         PreviewCoreAsync(project, CoordinationPhase.Planning, models, expiresUtc, cancellation);
@@ -123,6 +128,7 @@ internal sealed partial class EfCoordinationPlanningLifecycleStore(IDbContextFac
             jobs.Add(JobId.Parse(intent.JobId));
         }
 
+        await FenceLeasesAsync(context, grant, history, now, cancellation);
         context.ActivityEvents.Add(Event(grant, "CoordinationGrantRevoked", now, ActivityActor.HumanOwner));
         await context.SaveChangesAsync(cancellation);
         await transaction.CommitAsync(cancellation);
@@ -143,7 +149,7 @@ internal sealed partial class EfCoordinationPlanningLifecycleStore(IDbContextFac
         var history = await HistoryAsync(context, grant, cancellation);
         if (now >= grant.ExpiresUtc)
         {
-            Stop(context, grant, history, CoordinationStopReason.Expired, now);
+            await StopAndFenceAsync(context, grant, history, CoordinationStopReason.Expired, now, cancellation);
             await CommitAsync();
             return new("Expired");
         }
@@ -217,7 +223,7 @@ internal sealed partial class EfCoordinationPlanningLifecycleStore(IDbContextFac
 
         async Task<CoordinationWakeResult> InterruptAsync(CoordinationStopReason reason)
         {
-            Stop(context, grant, history, reason, now);
+            await StopAndFenceAsync(context, grant, history, reason, now, cancellation);
             await CommitAsync();
             return new(reason.ToString());
         }
@@ -246,7 +252,8 @@ internal sealed partial class EfCoordinationPlanningLifecycleStore(IDbContextFac
 
         var history = await HistoryAsync(context, grant, cancellation);
         var now = clock.GetUtcNow();
-        Stop(context, grant, history, now >= grant.ExpiresUtc ? CoordinationStopReason.Expired : reason, now);
+        await StopAndFenceAsync(context, grant, history, now >= grant.ExpiresUtc ? CoordinationStopReason.Expired : reason,
+            now, cancellation);
         await context.SaveChangesAsync(cancellation);
         await transaction.CommitAsync(cancellation);
         return history.Select(i => JobId.Parse(i.JobId)).ToArray();
@@ -270,12 +277,76 @@ internal sealed partial class EfCoordinationPlanningLifecycleStore(IDbContextFac
                     job is not { State: JobState.Succeeded } && intent.State == CoordinationIntentState.Succeeded;
             }
 
-            Stop(context, grant, history, now >= grant.ExpiresUtc ? CoordinationStopReason.Expired :
-                uncertain ? CoordinationStopReason.UncertainOutcome : CoordinationStopReason.HostRestart, now);
+            await StopAndFenceAsync(context, grant, history, now >= grant.ExpiresUtc ? CoordinationStopReason.Expired :
+                uncertain ? CoordinationStopReason.UncertainOutcome : CoordinationStopReason.HostRestart, now, cancellation);
         }
 
         await context.SaveChangesAsync(cancellation);
         await transaction.CommitAsync(cancellation);
+    }
+
+    internal static async Task StopAndFenceAsync(AppDbContext context, CoordinationGrant grant,
+        IReadOnlyList<CoordinationIntent> history, CoordinationStopReason reason, DateTimeOffset now,
+        CancellationToken cancellation)
+    {
+        Stop(context, grant, history, reason, now);
+        await FenceLeasesAsync(context, grant, history, now, cancellation);
+    }
+
+    // Fence only provider requests attached to this grant's exact durable jobs.
+    // Accepted historical leases are immutable. A stopped lease is not evidence
+    // that a provider acknowledged cancellation; it can no longer admit a result.
+    private static async Task FenceLeasesAsync(AppDbContext context, CoordinationGrant grant,
+        IReadOnlyList<CoordinationIntent> history, DateTimeOffset now, CancellationToken cancellation)
+    {
+        if (context.Database.CurrentTransaction is null)
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+
+        var leases = await context.InferenceLeases.Where(l => l.ProjectId == grant.ProjectId &&
+            l.State == InferenceLeaseState.Active).ToListAsync(cancellation);
+        foreach (var intent in history)
+        {
+            var binding = intent.Binding(grant);
+            var jobId = JobId.Parse(intent.JobId);
+            string? reference = null;
+            string? prefix = null;
+            switch (intent.Operation)
+            {
+                case CoordinationOperation.AdmitInitialSource:
+                    var runId = await context.EngineeringRuns.Where(r => r.ProjectId == grant.ProjectId &&
+                        r.JobId == jobId).Select(r => r.Id).SingleOrDefaultAsync(cancellation);
+                    if (runId is not null)
+                    {
+                        prefix = "engineering:" + runId + ":";
+                    }
+
+                    break;
+                case CoordinationOperation.LeadReview:
+                    prefix = "lead-review:" + intent.JobId + ":";
+                    break;
+                case CoordinationOperation.QaReview:
+                    prefix = "qa-review:" + intent.JobId + ":";
+                    break;
+                case CoordinationOperation.PrepareLeadRepairProposal:
+                case CoordinationOperation.PrepareQaRepairProposal:
+                    break; // deterministic preparation has no provider lease
+                default:
+                    reference = "coordination:" + intent.JobId;
+                    break;
+            }
+
+            foreach (var lease in leases.Where(l => l.State == InferenceLeaseState.Active && l.Role == binding.Role &&
+                l.Model == binding.Model && (reference == l.ReferenceId ||
+                    (prefix is not null && l.ReferenceId.StartsWith(prefix, StringComparison.Ordinal)))))
+            {
+                lease.Finish(InferenceLeaseState.Interrupted, now);
+                context.ActivityEvents.Add(ActivityEvent.Create(grant.ProjectId, "CoordinationProviderLeaseFenced", now,
+                    new ActivityDetails(ActivityActors.From(lease.Role), ReferenceType: "OllamaRequest",
+                        ReferenceId: lease.Id, SourceSha256: lease.SourceSha256, Model: lease.Model)));
+            }
+        }
     }
 
     internal static void Stop(AppDbContext context, CoordinationGrant grant, IReadOnlyList<CoordinationIntent> history,

@@ -38,7 +38,7 @@ internal sealed partial class EfCoordinationPlanningLifecycleStore
             return null;
         }
 
-        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var context = await Contexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
         var intent = await context.CoordinationIntents.SingleOrDefaultAsync(i => i.ProjectId == project &&
             i.JobId == completed.Id.Value, cancellation);
@@ -63,7 +63,7 @@ internal sealed partial class EfCoordinationPlanningLifecycleStore
     public async Task<CoordinationWakeResult> AdvanceSourceAsync(CoordinationSourceWakeIdentity identity,
         IReadOnlyList<CoordinationModel> pins, CancellationToken cancellation)
     {
-        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var context = await Contexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
         var project = identity.ProjectId;
         var grant = await ExactAsync(context, project, identity.GrantId, cancellation, CoordinationPhase.SourceAndReview);
@@ -77,7 +77,7 @@ internal sealed partial class EfCoordinationPlanningLifecycleStore
             return new("NoApprovedGrant");
         }
 
-        var now = clock.GetUtcNow();
+        var now = Clock.GetUtcNow();
         var history = await HistoryAsync(context, grant, cancellation);
         if (now >= grant.ExpiresUtc)
         {
@@ -179,9 +179,9 @@ internal sealed partial class EfCoordinationPlanningLifecycleStore
     // A periodic stop-only sweep: no polling dispatch, no recovery or retry.
     public async Task<CoordinationExpiryResult> ExpireDueAsync(CancellationToken cancellation)
     {
-        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var context = await Contexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
-        var now = clock.GetUtcNow();
+        var now = Clock.GetUtcNow();
         // SQLite DateTimeOffset ordering is not assumed; the bounded active rows
         // are filtered in memory rather than relying on provider-specific comparison.
         var active = await context.CoordinationGrants.Where(g => g.State == CoordinationGrantState.Proposed ||
@@ -191,7 +191,7 @@ internal sealed partial class EfCoordinationPlanningLifecycleStore
         foreach (var grant in active.Where(g => g.ExpiresUtc <= now))
         {
             var history = await HistoryAsync(context, grant, cancellation);
-            Stop(context, grant, history, CoordinationStopReason.Expired, now);
+            await StopAndFenceAsync(context, grant, history, CoordinationStopReason.Expired, now, cancellation);
             jobs.AddRange(history.Select(i => JobId.Parse(i.JobId)));
             projects.Add(grant.ProjectId);
         }
@@ -204,7 +204,7 @@ internal sealed partial class EfCoordinationPlanningLifecycleStore
     public async Task<CoordinationReconciliation> ReconcileAsync(ProjectId project, CoordinationPhase phase, string grantId,
         CancellationToken cancellation)
     {
-        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var context = await Contexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
         var grant = await ExactAsync(context, project, grantId, cancellation, phase);
         var history = await HistoryAsync(context, grant, cancellation);
@@ -229,8 +229,23 @@ internal sealed partial class EfCoordinationPlanningLifecycleStore
                     e.Kind == expectedKind && e.ReferenceType == "CoordinationIntent" &&
                     e.ReferenceId == item.Id && e.Actor == CodingAssistant.Domain.Activity.ActivityActor.Host &&
                     e.Origin == CodingAssistant.Domain.Activity.ActivityOrigin.HostObservation, cancellation) == 1;
-            var exactPair = item.State == CoordinationIntentState.Succeeded && job is { State: JobState.Succeeded, Attempt: 1 } &&
-                job.BindingSha256 == binding.InputSha256;
+            var exactPair = item.State == CoordinationIntentState.Succeeded && job is { State: JobState.Succeeded, Attempt: 1 };
+            if (exactPair && job is not null)
+            {
+                var request = new JobContext(job.Id, job.Kind, job.ProjectId, job.Attempt, job.PayloadJson, job.BindingSha256);
+                if (grant.Phase == CoordinationPhase.Planning)
+                {
+                    var input = request.Payload<CoordinationPlanningJob>();
+                    exactPair = job.Kind == CoordinationPlanningJob.JobKind && input.GrantId == grant.Id &&
+                        input.GrantRevision == grant.Revision && input.GrantSha256 == grant.BindingSha256 &&
+                        input.Input.Operation == item.Operation && input.Input.Digest() == binding.InputSha256 &&
+                        job.BindingSha256 == input.Digest();
+                }
+                else
+                {
+                    exactPair = job.BindingSha256 == binding.InputSha256;
+                }
+            }
             entries.Add(new(view.Operations.Single(o => o.Id == item.Id), job?.State.ToString(), job?.Attempt,
                 job?.BindingSha256, exactPair, receiptPresent));
         }
@@ -241,7 +256,7 @@ internal sealed partial class EfCoordinationPlanningLifecycleStore
 
     public async Task FenceCancellationAsync(JobId id, CancellationToken cancellation)
     {
-        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var context = await Contexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
         var intent = await context.CoordinationIntents.SingleOrDefaultAsync(i => i.JobId == id.Value, cancellation);
         if (intent is null)
@@ -263,10 +278,10 @@ internal sealed partial class EfCoordinationPlanningLifecycleStore
             return;
         }
 
-        var now = clock.GetUtcNow();
+        var now = Clock.GetUtcNow();
         var history = await HistoryAsync(context, grant, cancellation);
-        Stop(context, grant, history, now >= grant.ExpiresUtc ? CoordinationStopReason.Expired :
-            CoordinationStopReason.FailedPredecessor, now);
+        await StopAndFenceAsync(context, grant, history, now >= grant.ExpiresUtc ? CoordinationStopReason.Expired :
+            CoordinationStopReason.FailedPredecessor, now, cancellation);
         await context.SaveChangesAsync(cancellation);
         await transaction.CommitAsync(cancellation);
     }

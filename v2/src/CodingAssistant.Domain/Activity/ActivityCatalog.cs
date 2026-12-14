@@ -134,6 +134,7 @@ public static class ActivityCatalog
         ["CoordinationGrantRevoked"] = (ActivityCategory.Team, "Owner revoked bounded coordination authority"),
         ["CoordinationGrantCompleted"] = (ActivityCategory.Team, "Bounded planning coordination completed; no execution authorized"),
         ["CoordinationGrantInterrupted"] = (ActivityCategory.Diagnostics, "Coordination stopped; no automatic replay"),
+        ["CoordinationProviderLeaseFenced"] = (ActivityCategory.Diagnostics, "Coordinated provider lease fenced; no response adopted"),
         ["CoordinationSourceConfirmed"] = (ActivityCategory.Engineering, "Owner confirmed exact coordinated source-only admission"),
         ["CoordinationSourceTaskCommitted"] = (ActivityCategory.Engineering, "Coordinated source task saved with exact accepted local response"),
         ["CoordinationSourceCompleted"] = (ActivityCategory.Engineering, "Coordinated source generation completed with exact receipts; not executed"),
