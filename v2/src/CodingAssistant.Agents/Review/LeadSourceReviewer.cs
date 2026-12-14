@@ -60,13 +60,25 @@ public sealed class LeadSourceReviewer(AgentPipeline pipeline) : ILeadSourceRevi
                 return Correction(request.File, error.Code, null);
             });
 
-        return pipeline.RunAsync(contract, new AgentCall(request.ProjectId, AgentRole.LeadSoftwareEngineer,
+        var call = new AgentCall(request.ProjectId, AgentRole.LeadSoftwareEngineer,
             AgentPurpose.LeadSoftwareEngineer, request.Model, request.ReferenceId, request.SourceSha256,
             Policy, Messages(request))
         {
             RequireCurrentAsync = request.RequireCurrentAsync,
             ExpectedModelDigest = request.ExpectedModelDigest,
-        }, cancellation, request.Knowledge);
+        };
+        if (request.Coordination is { } coordination)
+        {
+            if (request.Knowledge is not null || request.File.Path != coordination.Round.Path ||
+                request.File.Sha256 != coordination.Round.FileSha256)
+            {
+                throw new DomainException(ErrorCode.DelegationNotAuthorized);
+            }
+
+            call = coordination.Bind(call);
+        }
+
+        return pipeline.RunAsync(contract, call, cancellation, request.Knowledge);
     }
 
     internal static void RequireSnapshot(LeadReviewRequest request)

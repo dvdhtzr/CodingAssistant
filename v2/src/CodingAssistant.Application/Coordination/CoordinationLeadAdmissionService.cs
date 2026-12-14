@@ -16,6 +16,9 @@ public interface ICoordinationLeadAdmissionStore
 
     Task<LeadReviewBinding> RequireCoordinatedLeadAsync(JobContext supplied, bool queued,
         IReadOnlyList<CoordinationModel> pins, DateTimeOffset now, CancellationToken cancellation);
+
+    Task RequireRoundAsync(CoordinationLeadRound round, IReadOnlyList<CoordinationModel> pins,
+        DateTimeOffset now, CancellationToken cancellation);
 }
 
 /// <summary>Host-owned model selection and exact independent Lead admission.
@@ -27,6 +30,13 @@ public sealed class CoordinationLeadAdmissionService(ICoordinationLeadAdmissionS
         int revision, string grantSha256, CancellationToken cancellation) =>
         await store.ReserveCoordinatedLeadAsync(project, grantId, revision, grantSha256,
             await sourceAuthority.ResolvePinsAsync(project, cancellation), clock.GetUtcNow(), cancellation);
+
+    public async Task RequireRoundAsync(CoordinationLeadRound round, CancellationToken cancellation)
+    {
+        var project = round.Job.ProjectId ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        await store.RequireRoundAsync(round, await sourceAuthority.ResolvePinsAsync(project, cancellation),
+            clock.GetUtcNow(), cancellation);
+    }
 
     public async Task<LeadReviewBinding> RequireAsync(JobContext job, bool queued, CancellationToken cancellation)
     {

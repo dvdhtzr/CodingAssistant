@@ -62,31 +62,69 @@ internal sealed partial class EfLeadReviewStore : ICoordinationLeadAdmissionStor
     // Re-read rather than trust a caller's supplied job, model or predecessor.
     public Task<LeadReviewBinding> RequireCoordinatedLeadAsync(JobContext supplied, bool queued,
         IReadOnlyList<CoordinationModel> pins, DateTimeOffset now, CancellationToken cancellation) =>
-        TransactionAsync(async context =>
+        TransactionAsync(async context => (await RequireLeadCurrentAsync(context, supplied, queued, pins, now,
+            cancellation)).Binding, cancellation);
+
+    public async Task RequireRoundAsync(CoordinationLeadRound round, IReadOnlyList<CoordinationModel> pins,
+        DateTimeOffset now, CancellationToken cancellation)
+    {
+        await TransactionAsync(async context =>
         {
-            var project = supplied.ProjectId ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
-            var requested = supplied.Payload<LeadReviewBinding>();
-            var origin = requested.CoordinationOrigin ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
-            var (grant, predecessor, expected, history) = await PrepareLeadAsync(context, project, origin.GrantId,
-                origin.GrantRevision, origin.GrantSha256, pins, now, cancellation);
-            var intent = history.SingleOrDefault(i => i.Operation == CoordinationOperation.LeadReview)
-                ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
-            var job = await RequireLeadReservationAsync(context, grant, predecessor, expected, intent, cancellation);
-            if (history.Count != 2 || requested != expected || job.Id != supplied.Id || job.Kind != supplied.Kind ||
-                job.PayloadJson != supplied.PayloadJson || job.BindingSha256 != supplied.BindingSha256 ||
-                job.Attempt != supplied.Attempt || job.Attempt != (queued ? 0 : 1) ||
-                job.State != (queued ? JobState.Queued : JobState.Running) || intent.State != CoordinationIntentState.Reserved)
-            {
-                throw new DomainException(ErrorCode.DelegationNotAuthorized);
-            }
-
-            if (!queued)
-            {
-                _ = intent.RequireReserved(grant, job.Id.Value, job.Attempt, now);
-            }
-
-            return expected;
+            await RequireLeadRoundAsync(context, round, pins, now, cancellation);
+            return true;
         }, cancellation);
+    }
+
+    internal static async Task RequireLeadRoundAsync(AppDbContext context, CoordinationLeadRound round,
+        IReadOnlyList<CoordinationModel> pins, DateTimeOffset now, CancellationToken cancellation)
+    {
+        var current = await RequireLeadCurrentAsync(context, round.Job, false, pins, now, cancellation);
+        if (round.Binding != current.Binding || !SourceRules.IsSafePath(round.Path) ||
+            !current.Source.State.Sources.Any(f => f.Path == round.Path && f.Sha256 == round.FileSha256 &&
+                Sha256Hex.Of(f.Content).Value == f.Sha256))
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+    }
+
+    internal static async Task<(CoordinationGrant Grant, CoordinationIntent Intent, LeadReviewBinding Binding,
+        LeadReviewRun Review, VerificationSource Source)> RequireLeadCurrentAsync(AppDbContext context, JobContext supplied,
+        bool queued, IReadOnlyList<CoordinationModel> pins, DateTimeOffset now, CancellationToken cancellation,
+        bool completed = false)
+    {
+        if (context.Database.CurrentTransaction is null || (queued && completed))
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+
+        var project = supplied.ProjectId ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        var requested = supplied.Payload<LeadReviewBinding>();
+        var origin = requested.CoordinationOrigin ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        var (grant, predecessor, expected, history) = await PrepareLeadAsync(context, project, origin.GrantId,
+            origin.GrantRevision, origin.GrantSha256, pins, now, cancellation);
+        var intent = history.SingleOrDefault(i => i.Operation == CoordinationOperation.LeadReview)
+            ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        var job = await RequireLeadReservationAsync(context, grant, predecessor, expected, intent, cancellation);
+        var review = await FindAsync(context, project, job.Id, AgentRole.LeadSoftwareEngineer, cancellation);
+        if ((!completed && history.Count != 2) || requested != expected || job.Id != supplied.Id || job.Kind != supplied.Kind ||
+            job.PayloadJson != supplied.PayloadJson || job.BindingSha256 != supplied.BindingSha256 ||
+            job.Attempt != supplied.Attempt || job.Attempt != (queued ? 0 : 1) ||
+            (completed ? job.State is not (JobState.Running or JobState.Succeeded) :
+                job.State != (queued ? JobState.Queued : JobState.Running)) ||
+            intent.State != (completed ? CoordinationIntentState.Succeeded : CoordinationIntentState.Reserved) ||
+            review.State != (completed ? LeadReviewState.Reviewed : LeadReviewState.Running))
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+
+        if (!queued && !completed)
+        {
+            _ = intent.RequireReserved(grant, job.Id.Value, job.Attempt, now);
+        }
+
+        var source = await CaptureAsync(context, project, expected.RunId, cancellation);
+        return (grant, intent, expected, review, source);
+    }
 
     private static async Task<(CoordinationGrant Grant, CoordinationIntent Predecessor, LeadReviewBinding Binding,
         List<CoordinationIntent> History)> PrepareLeadAsync(AppDbContext context, ProjectId project, string grantId,
@@ -147,7 +185,7 @@ internal sealed partial class EfLeadReviewStore : ICoordinationLeadAdmissionStor
             binding.InputSha256 != expected.Digest() || binding.Model != expected.Model ||
             binding.ModelDigest != expected.ModelDigest || job.Kind != SourceReviewRoles.JobKind(AgentRole.LeadSoftwareEngineer) ||
             job.MaxAttempts != 1 || DelegatedReviewEvidence.ReadReviewBinding(job, AgentRole.LeadSoftwareEngineer) != expected ||
-            !review.Matches(expected) || review.State != LeadReviewState.Running || review.CreatedUtc != intent.CreatedUtc || job.CreatedUtc != intent.CreatedUtc ||
+            !review.Matches(expected) || review.CreatedUtc != intent.CreatedUtc || job.CreatedUtc != intent.CreatedUtc ||
             rows.Count != 1 || rows[0].Actor != ActivityActor.Host || rows[0].Origin != ActivityOrigin.HostObservation ||
             rows[0].CreatedUtc != intent.CreatedUtc || rows[0].SourceSha256 != expected.SourceSha256 ||
             rows[0].Model != expected.Model || rows[0].PayloadJson != receipt)

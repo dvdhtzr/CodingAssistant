@@ -1,3 +1,4 @@
+using CodingAssistant.Application.Coordination;
 using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Planning;
@@ -17,6 +18,9 @@ public sealed record LeadReviewRequest(ProjectId ProjectId, string Model, string
 
     [System.Text.Json.Serialization.JsonIgnore]
     public RoleKnowledgeInvocation? Knowledge { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public CoordinationLeadInvocation? Coordination { get; init; }
 }
 
 public sealed record LeadReviewResult(LeadFileAssessment Assessment, string ResponseSha256);

@@ -24,7 +24,7 @@ public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients,
 {
     public async Task<string> InvokeAsync(AgentCall call, CancellationToken cancellation)
     {
-        if (call.SourceCoordination is not null)
+        if (call.SourceCoordination is not null || call.LeadCoordination is not null)
         {
             throw new DomainException(ErrorCode.DelegationNotAuthorized);
         }
@@ -73,6 +73,17 @@ public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients,
             }
 
             requireCurrent = source.RequireCurrentAsync;
+        }
+
+        if (call.LeadCoordination is { } lead)
+        {
+            lead.RequireCall(call);
+            if (expectedModelDigest != lead.Round.Binding.ModelDigest)
+            {
+                throw new DomainException(ErrorCode.DelegationNotAuthorized);
+            }
+
+            requireCurrent = lead.RequireCurrentAsync;
         }
 
         var result = await InvokeObservedAsync(call, expectedModelDigest, cancellation, requireCurrent);
@@ -181,6 +192,7 @@ public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients,
             new InferenceRequest(call.ProjectId, call.Role, call.ReferenceId, call.SourceSha256, call.Model)
             {
                 Coordination = call.SourceCoordination?.Round,
+                LeadCoordination = call.LeadCoordination?.Round,
             }, cancellation, beforeQueued);
 
         if (observer is not null && observedTrace is { } trace)
@@ -281,7 +293,7 @@ public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients,
         }
         else
         {
-            if (call.Coordination is not null || call.SourceCoordination is not null)
+            if (call.Coordination is not null || call.SourceCoordination is not null || call.LeadCoordination is not null)
             {
                 await (requireCurrent ?? throw new DomainException(ErrorCode.DelegationNotAuthorized))(cancellation);
             }
