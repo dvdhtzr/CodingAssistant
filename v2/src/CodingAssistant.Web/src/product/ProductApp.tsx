@@ -230,11 +230,11 @@ function ProjectWorkroom({ destination: route, activity, client, onBusy, onDelet
   const destination=autoRoute?(landing?.route===route?landing.destination:route==='collaborate'?'conversation':'home'):route;
   useEffect(()=>{
     if(!autoRoute){setLanding(null);return;}
-    if(landing?.route!==route&&journey.evidence.kind==='ready'){
-      const target=route==='collaborate'?collaborationLanding(journey.state):['running','queued'].includes(journey.state.status)?'floor':landingDestination(journey.state);
+    if(landing?.route!==route&&journey.evidence.kind==='ready'&&coordinationFresh){
+      const target=route==='collaborate'?collaborationLanding(coordinatedState):['running','queued'].includes(coordinatedState.status)?'floor':landingDestination(coordinatedState);
       if(target&&available(target,features))setLanding({route,destination:target});
     }
-  },[route,autoRoute,landing,journey.evidence.kind,journey.state.status,journey.state.destination,features]);
+  },[route,autoRoute,landing,journey.evidence.kind,coordinationFresh,coordinatedState.status,coordinatedState.destination,features]);
   // This callback can complete after an awaited owner mutation. Never navigate
   // another project or override an explicit inspection route chosen meanwhile.
   function navigateFrom(next:Destination){

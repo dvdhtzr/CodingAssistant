@@ -101,10 +101,10 @@ export function CoordinationPanel({query,sourceEligible,planningEligible,onBusy,
   const sourceConfirmation=current?.state==='Approved'&&current.phase==='SourceAndReview'&&current.operations.length===0;
   const exactPreview=current&&matchingSourcePreview(current,source)?source:null;
   return <section className="ef-coordination" aria-label="Engineering coordination" id="journey-coordination" tabIndex={-1}>
-    <div className="ef-head"><h3>Team coordination</h3><span className="muted">{fresh?(current?.state??'Manual mode'):'Reading saved authority'}</span></div>
+    <div className="ef-head"><h3>Team coordination</h3><span className="muted">{fresh?(current?.state??'No active grant'):'Reading saved authority'}</span></div>
     {query.error&&<p role="alert" className="error">Authority readback unavailable. Refresh before dispatch. <button onClick={query.reload}>Refresh</button></p>}
     {action.error&&<p role="alert" className="error">{action.error}</p>}
-    {action.uncertain&&<button disabled={action.busy} onClick={()=>void action.reconcile(statusRead)}>Reconcile saved coordination</button>}
+    {action.uncertain&&<p role="status">Use Reconcile saved operation above before any new decision. No automatic retry.</p>}
     {fresh&&!current&&<><p className="muted">Optional bounded automation. Existing projects remain manual until an exact grant is approved.</p>
       {latest&&<><p role="status">{latest.state==='Completed'?(latest.phase==='SourceAndReview'?
         latest.operations.some(o=>o.operation.startsWith('Prepare')&&o.durableSuccessPair)?'Repair proposals prepared. Review findings and authorize any repair separately.':'Source preparation completed; independent testing remains required.':'Planning coordination completed. Source approval is separate.'):

@@ -24,6 +24,7 @@ const fixtureModels = { agents: roleKeys.map(role=>({role,model:'fixture:7b',ove
 // model an empty saved workflow; do not suppress unexpected endpoint assertions.
 function emptyJourneyRead(id,suffix,plan=null){
   const approved=plan?.status==='Approved'?plan:null;
+  if(suffix==='/coordination')return {projectId:id,planning:null,source:null,executionEnabled:false};
   if(suffix==='/interview')return {projectId:id,model:null,lastSequence:0,readyForSpecification:false,nextTurnIsFinalAnswer:false,messages:[],specification:null};
   if(suffix==='/architecture-decisions')return {schemaVersion:1,decisions:[]};
   if(suffix==='/implementation-plan')return {schemaVersion:1,plan:null,history:[],architecture:{status:'Incomplete',readyForSourceGeneration:false,architectureSha256:null,blockingTopics:['technology-stack','architecture-style'],approvedChoices:[]}};
@@ -436,6 +437,7 @@ test('source-only engineering and independent review are explicit, saved and nev
         if(suffix==='/activity')return json({events:[],nextAfter:Number(u.searchParams.get('after'))});
         if(suffix==='/agent-models')return json(fixtureModels);
         if(suffix==='/inference-leases')return json({leases:[]});
+        if(suffix==='/coordination')return json(emptyJourneyRead(A,suffix));
         if(suffix==='/interview')return json({...emptyJourneyRead(A,'/interview'),specification:spec});
         if(suffix==='/architecture-decisions')return json({schemaVersion:1,decisions});
         if(suffix==='/implementation-plan')return json({schemaVersion:1,plan,history:[plan],architecture});
@@ -602,5 +604,66 @@ test('product capability navigation respects disabled flags and selected project
     assert.equal(await resources.getAttribute('aria-expanded'),'true');
     assert.equal(await page.getByRole('link',{name:/Workflow Explorer/}).getAttribute('href'),'/observatory?project='+A+'&view=workflow');
     assert.deepEqual(writes,[]);
+  });
+});
+
+
+test('planning coordination is opt-in, exact, and never a browser scheduler', {timeout:60_000}, async()=>{
+  await withBrowser(async(page,url)=>{
+    const saved=project(A,'Coordination fixture','Offline notes'),writes=[];
+    const grantId='e'.repeat(32),bindingSha256='1'.repeat(64);
+    const allowedOperations=['DraftSpecification','RecommendTechnologyStack','RecommendArchitectureStyle','DraftPlan'];
+    let grant=null;
+    const makeGrant=(state,stopReason=null)=>({projectId:A,grantId,revision:1,phase:'Planning',bindingSha256,state,stopReason,
+      createdUtc:time,expiresUtc:'2026-12-12T01:00:00Z',
+      baseline:{projectRevision:1,objectiveSha256:'2'.repeat(64),interviewSequence:0,specification:null,
+        technologyRevision:0,architectureRevision:0,technologyChoice:null,architectureChoice:null,architectureSha256:null,
+        plan:null,runId:null,technologyProposalSha256:null,architectureProposalSha256:null},
+      allowedOperations,models:roleKeys.slice(0,3).map(role=>({role,name:'fixture:7b',digest:'3'.repeat(64)})),
+      operations:[],mayReplay:false,executionEnabled:false,sourceWriteAuthorized:false});
+    await page.route('**/api/**',async route=>{
+      const request=route.request(),u=new URL(request.url()),path=u.pathname,method=request.method();
+      const json=(value,status=200)=>route.fulfill({json:value,status});
+      if(path==='/api/local-session')return json({sessionToken:'d'.repeat(64),lifetimeSeconds:3600});
+      assert.equal(request.headers().authorization,'Bearer '+'d'.repeat(64));
+      if(path.startsWith('/api/activity-hub'))return route.fulfill({status:503});
+      if(path==='/api/status')return json({product:'CodingAssistant',generation:'v2',localOnly:true,executionEnabled:false});
+      if(path==='/api/features')return json(featureFlags);
+      if(path==='/api/projects')return json([saved]);
+      if(path==='/api/agents/roster')return json(fixtureRoster);
+      assert.ok(path.startsWith('/api/projects/'+A),path);
+      const suffix=path.slice(14+A.length);
+      if(method==='GET'){
+        if(!suffix)return json(saved);
+        if(suffix==='/activity')return json({events:[],nextAfter:Number(u.searchParams.get('after'))});
+        if(suffix==='/agent-models')return json(fixtureModels);
+        if(suffix==='/inference-leases')return json({leases:[]});
+        if(suffix==='/coordination')return json({projectId:A,planning:grant,source:null,executionEnabled:false});
+        if(suffix==='/coordination/grants/'+grantId){assert.equal(u.searchParams.get('phase'),'Planning');return json(grant);}
+        const value=emptyJourneyRead(A,suffix);if(value!==undefined)return json(value);
+      }
+      if(method==='POST'){
+        const body=request.postDataJSON();writes.push({suffix,body});
+        if(suffix==='/coordination/preview'){assert.deepEqual(body,{phase:'Planning',durationMinutes:60});grant=makeGrant('Proposed');return json(grant);}
+        if(suffix==='/coordination/approve'){assert.deepEqual(body,{phase:'Planning',grantId,revision:1,bindingSha256,confirmation:'APPROVE COORDINATION '+bindingSha256});grant=makeGrant('Approved');return json(grant);}
+        if(suffix==='/coordination/revoke'){assert.deepEqual(body,{phase:'Planning',grantId,revision:1,bindingSha256,confirmation:'REVOKE COORDINATION '+bindingSha256});grant=makeGrant('Revoked','OwnerStopped');return json(grant);}
+      }
+      throw Error('Unexpected fixture operation '+method+' '+path);
+    });
+    await page.goto(url+'#project='+A+'&view=conversation');
+    const panel=page.getByRole('region',{name:'Engineering coordination'});
+    await panel.getByText('Coordinate planning proposals',{exact:true}).click();
+    assert.equal(writes.length,0);
+    await panel.getByRole('button',{name:'Preview planning authority'}).click();
+    await panel.getByRole('button',{name:'Approve coordination grant'}).waitFor();
+    assert.equal(writes.length,1);
+    await panel.getByRole('button',{name:'Approve coordination grant'}).click();
+    await panel.getByText('No active job in saved coordination readback',{exact:false}).waitFor();
+    assert.equal(writes.length,2);
+    await panel.getByRole('button',{name:'Stop coordination',exact:true}).click();
+    assert.equal(writes.length,2);
+    await panel.getByRole('button',{name:'Confirm stop coordination'}).click();
+    await panel.getByText('Owner stopped this grant. Saved evidence is retained.').waitFor();
+    assert.deepEqual(writes.map(x=>x.suffix),['/coordination/preview','/coordination/approve','/coordination/revoke']);
   });
 });
