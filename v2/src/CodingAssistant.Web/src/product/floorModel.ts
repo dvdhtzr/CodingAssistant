@@ -23,6 +23,10 @@ export function currentMessages(run:Run|null,messages:readonly Message[]):Messag
   if(!run)return [];
   return messages.filter(m=>m.runId===run.run.id&&m.planSha256===run.run.planSha256&&run.tasks.some(t=>t.id===m.workItemId));
 }
+export function recordedRoleTasks(run:Run|null,messages:readonly Message[],role:FloorRole){
+  if(!run)return [];
+  return run.tasks.filter(t=>matchingAssignment(t.id,run,messages)?.toAgent===role);
+}
 export function roleAssignments(run:Run|null,messages:readonly Message[],role:FloorRole){
   if(!run||run.run.state!=='Running')return [];
   const bound=currentMessages(run,messages);

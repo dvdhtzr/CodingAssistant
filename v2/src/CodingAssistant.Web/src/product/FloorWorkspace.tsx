@@ -2,14 +2,15 @@ import {createContext,useContext,useEffect,useRef,useState,useCallback,type Reac
 import {useProjectQuery,useProjectScope} from './scope';
 import {readTeam} from './TeamPanel';
 import {readRun,readPlan,readAssignments,readCommunications} from './Engineering';
-import {FloorTaskInspector} from './FloorTaskInspector';
+import {FloorTaskInspector,PlanItemInspector} from './FloorTaskInspector';
 import {ExactRunInspection,RoleSavedOutput,ProjectDeliveryInspection,EventEvidence} from './FloorEvidence';
 import type {Message} from './engineeringModel';
+import type {Plan} from './planningModel';
 import type {ActivityState} from './activity';
 import type {Activity} from './model';
 import type {JourneyState} from './journeyModel';
 import {stageTitle,statusTitle} from './journeyPresentation';
-import {floorRoles,floorFilter,floorHandoffs,currentMessages,roleAssignments,captureTask,planForRun,type TaskInspection,type FloorRole,type FeedFilter} from './floorModel';
+import {floorRoles,floorFilter,floorHandoffs,currentMessages,roleAssignments,recordedRoleTasks,captureTask,planForRun,type TaskInspection,type FloorRole,type FeedFilter} from './floorModel';
 
 const identities:Record<FloorRole,{name:string;mark:string;tone:string}>={
   ProductOwner:{name:'Product Owner',mark:'PO',tone:'violet'},
@@ -19,13 +20,13 @@ const identities:Record<FloorRole,{name:string;mark:string;tone:string}>={
   LeadSoftwareEngineer:{name:'Lead Software Engineer',mark:'LE',tone:'indigo'},
   QaEngineer:{name:'QA Engineer',mark:'QA',tone:'rose'}
 };
-type Selection={kind:'role';role:FloorRole}|{kind:'event';event:Activity}|{kind:'handoff';message:Message;proposal:boolean}|{kind:'task';snapshot:TaskInspection};
-type FloorContextValue={selection:Selection|null;select:(selection:Selection)=>void;clear:()=>void;collapsed:boolean;toggle:()=>void;width:string;setWidth:(value:string)=>void};
+type Selection={kind:'role';role:FloorRole}|{kind:'event';event:Activity}|{kind:'handoff';message:Message;proposal:boolean}|{kind:'task';snapshot:TaskInspection}|{kind:'plan';plan:Plan;taskId:string};
+type FloorContextValue={selection:Selection|null;selectionVersion:number;select:(selection:Selection)=>void;clear:()=>void;collapsed:boolean;toggle:()=>void;width:string;setWidth:(value:string)=>void};
 const FloorContext=createContext<FloorContextValue|null>(null);
 export function useFloor(){const c=useContext(FloorContext);if(!c)throw Error('Missing floor context');return c;}
 export function FloorScope({children}:{children:ReactNode}){
-  const [selection,setSelection]=useState<Selection|null>(null),[collapsed,setCollapsed]=useState(false),[width,setWidth]=useState('normal');
-  return <FloorContext.Provider value={{selection,select:s=>{setSelection(s);setCollapsed(false);},clear:()=>setSelection(null),collapsed,toggle:()=>setCollapsed(v=>!v),width,setWidth}}>{children}</FloorContext.Provider>;
+  const [selection,setSelection]=useState<Selection|null>(null),[collapsed,setCollapsed]=useState(false),[width,setWidth]=useState('normal'),[selectionVersion,setSelectionVersion]=useState(0);
+  return <FloorContext.Provider value={{selection,selectionVersion,select:s=>{setSelection(s);setSelectionVersion(v=>v+1);setCollapsed(false);},clear:()=>setSelection(null),collapsed,toggle:()=>setCollapsed(v=>!v),width,setWidth}}>{children}</FloorContext.Provider>;
 }
 function useFloorEvidence(enabled=true){
   const run=useProjectQuery('latest-run',readRun,enabled);
@@ -48,6 +49,7 @@ export function EngineeringFloor({activity,journey,onEngineering,observatoryEnab
     const snapshot=captureTask(currentRun,taskId,planForRun(currentRun,!planning.loading&&!planning.error?planning.value:null),!assignments.loading&&!assignments.error?assignments.value:null,!communications.loading&&!communications.error?communications.value:null);
     if(snapshot)select({kind:'task',snapshot});
   }
+  const savedPlan=fresh&&!planning.loading&&!planning.error?planning.value?.plan??null:null;
   const handoffs=fresh?floorHandoffs(activity.feed.events).slice(-3).reverse():[];
   const teamFresh=fresh&&!!team.value&&!team.loading&&!team.error;
   return <section className="ef-floor" aria-label="Engineering Floor">
@@ -75,17 +77,17 @@ export function EngineeringFloor({activity,journey,onEngineering,observatoryEnab
     </section>
     <section className="ef-work"><div className="ef-head"><h3>Implementation work</h3><span className="muted">{currentRun?.run.state??'No current run readback'}</span></div>
       {currentRun?.tasks.map(t=><button className="ef-task" key={t.id} aria-pressed={selection?.kind==='task'&&selection.snapshot.run.run.id===currentRun.run.id&&selection.snapshot.task.id===t.id} onClick={()=>inspectTask(t.id)}><span>{t.title}</span><span>{t.state==='Completed'?'Source saved':t.state}</span></button>)}
-      {!currentRun&&<p className="muted">The team has not reported a current readable source run.</p>}
+      {!currentRun&&<><p className="muted">The team has not reported a current readable source run.</p>{savedPlan&&<><p className="muted">Saved plan r{savedPlan.revision} · {savedPlan.effectiveStatus} · not admitted work</p>{savedPlan.outline.tasks.map(t=><button className="ef-task" key={t.id} aria-pressed={selection?.kind==='plan'&&selection.plan.planSha256===savedPlan.planSha256&&selection.taskId===t.id} onClick={()=>select({kind:'plan',plan:savedPlan,taskId:t.id})}><span>{t.title}</span><span>Planned</span></button>)}</>}</>}
     </section>
   </section>;
 }
 export function FloorInspector({activity,observatoryEnabled=false}:{activity:ActivityState;observatoryEnabled?:boolean}){
-  const {selection,select,clear,collapsed,toggle,width,setWidth}=useFloor();
+  const {selection,selectionVersion,select,clear,collapsed,toggle,width,setWidth}=useFloor();
   const {projectId}=useProjectScope();
   const team=useProjectQuery('team',readTeam);
   const inspecting=!collapsed&&(selection?.kind==='role'||selection?.kind==='task');
   const {run,assignments,communications}=useFloorEvidence(inspecting);
-  const planning=useProjectQuery('implementation-plan',readPlan,inspecting);
+  const planning=useProjectQuery('implementation-plan',readPlan,inspecting||(!collapsed&&selection?.kind==='plan'));
   const fresh=activity.projectId===projectId&&!['Stale','Connecting','Catching up'].includes(activity.status)&&!run.loading&&!run.error;
   const messages=fresh&&!assignments.loading&&!assignments.error?currentMessages(run.value,assignments.value??[]):[];
   const role=selection?.kind==='role'?team.value?.find(r=>r.role===selection.role):null;
@@ -97,13 +99,14 @@ export function FloorInspector({activity,observatoryEnabled=false}:{activity:Act
       {!selection&&<p className="muted">Select an agent, task, handoff or terminal event to inspect its saved evidence. No action is dispatched.</p>}
       {selection?.kind==='role'&&<><h3>{identities[selection.role].name}</h3>{(team.error||activity.status==='Stale')&&<p role="alert">Team readback unavailable; retained metadata only.</p>}{team.loading&&<p role="status">Refreshing team evidence…</p>}
         {role?<><p>{role.goal}</p><dl><dt>Configured model</dt><dd>{role.model}</dd><dt>Model source</dt><dd>{role.source}</dd><dt>Recorded leases (up to five)</dt><dd>{role.leases.length?role.leases.slice(-5).reverse().map(l=><p key={l.id}>{l.state} · {l.model}<br/>{l.startedUtc}<br/><span className="digest">{l.id}</span></p>):'None in bounded readback'}</dd></dl></>:<p>Role metadata unavailable.</p>}
-        <h4>Recorded running assignments</h4>
-        {!fresh||assignments.loading||assignments.error?<p className="muted">Assignment readback pending or unavailable.</p>:<>{roleAssignments(run.value,messages,selection.role).map(task=><button className="ef-task" key={task.id} onClick={()=>{if(!run.value)return;const snapshot=captureTask(run.value,task.id,planForRun(run.value,!planning.loading&&!planning.error?planning.value:null),!assignments.loading&&!assignments.error?assignments.value:null,!communications.loading&&!communications.error?communications.value:null);if(snapshot)inspectTask(snapshot);}}>{task.title}</button>)}
-          {!roleAssignments(run.value,messages,selection.role).length&&<p className="muted">No running assignment in bounded saved evidence.</p>}</>}
-        <RoleSavedOutput role={selection.role} name={identities[selection.role].name}/></>}
-      {selection?.kind==='task'&&<FloorTaskInspector key={selection.snapshot.run.run.id+':'+selection.snapshot.task.id+':'+selection.snapshot.run.run.updatedUtc} snapshot={selection.snapshot} latest={run.value} fresh={fresh}/>}
-      {selection?.kind==='event'&&<><h3>{selection.event.label}</h3><dl><dt>Actor</dt><dd>{selection.event.actor}</dd><dt>Kind / category</dt><dd>{selection.event.kind} · {selection.event.category}</dd><dt>Origin</dt><dd>{selection.event.origin}</dd>{selection.event.toActor&&<><dt>Recorded recipient</dt><dd>{selection.event.toActor}</dd></>}{selection.event.referenceType&&selection.event.referenceId&&<><dt>Exact reference</dt><dd>{selection.event.referenceType} · <span className="digest">{selection.event.referenceId}</span></dd></>}<dt>Saved sequence</dt><dd>#{selection.event.sequence}</dd><dt>Timestamp</dt><dd>{selection.event.createdUtc}</dd></dl><p className="muted">Selected saved event, not inferred current state.</p><EventEvidence key={selection.event.sequence} event={selection.event} observatoryEnabled={observatoryEnabled} onTask={inspectTask}/></>}
-      {selection?.kind==='handoff'&&<><h3>{selection.message.kind}</h3><p>{selection.proposal?'Recorded proposal — no dispatch authority':'Recorded engineering message'}</p><dl><dt>Sender / recipient</dt><dd>{selection.message.fromAgent} → {selection.message.toAgent}</dd><dt>Work item</dt><dd>{selection.message.workItemId}</dd><dt>Message sequence</dt><dd>#{selection.message.sequence}</dd><dt>Run</dt><dd className="digest">{selection.message.runId}</dd><dt>Plan</dt><dd className="digest">{selection.message.planSha256}</dd><dt>Source fingerprint</dt><dd className="digest">{selection.message.sourceSha256}</dd>{selection.message.messageId&&<><dt>Message identity</dt><dd className="digest">{selection.message.messageId}</dd></>}{selection.message.leaseId&&<><dt>Lease</dt><dd className="digest">{selection.message.leaseId}</dd></>}{selection.message.assignmentSequence!==null&&<><dt>Assignment sequence</dt><dd>#{selection.message.assignmentSequence}</dd></>}{selection.message.summary&&<><dt>Saved proposal</dt><dd>{selection.message.summary}</dd></>}</dl><p className="muted">Historical selection retained; not current authorization.</p><ExactRunInspection key={selection.message.runId+':'+selection.message.sequence} runId={selection.message.runId} planSha256={selection.message.planSha256} workItemId={selection.message.workItemId} onTask={inspectTask}/></>}
+        <h4>Recorded assignments in saved run</h4>
+        {!fresh||assignments.loading||assignments.error?<p className="muted">Assignment readback pending or unavailable.</p>:<>{recordedRoleTasks(run.value,messages,selection.role).map(task=><button className="ef-task" key={task.id} onClick={()=>{if(!run.value)return;const snapshot=captureTask(run.value,task.id,planForRun(run.value,!planning.loading&&!planning.error?planning.value:null),!assignments.loading&&!assignments.error?assignments.value:null,!communications.loading&&!communications.error?communications.value:null);if(snapshot)inspectTask(snapshot);}}>{task.title} · {task.state}</button>)}
+          {!recordedRoleTasks(run.value,messages,selection.role).length&&<p className="muted">No recorded assignment in bounded saved evidence.</p>}</>}
+        <RoleSavedOutput key={selectionVersion} role={selection.role} name={identities[selection.role].name}/></>}
+      {selection?.kind==='task'&&<FloorTaskInspector key={selectionVersion} snapshot={selection.snapshot} latest={run.value} fresh={fresh}/>}
+      {selection?.kind==='plan'&&<PlanItemInspector key={selectionVersion} plan={selection.plan} taskId={selection.taskId} latest={!planning.loading&&!planning.error?planning.value?.plan??null:null} fresh={!planning.loading&&!planning.error&&activity.projectId===projectId&&activity.status!=='Stale'}/>}
+      {selection?.kind==='event'&&<><h3>{selection.event.label}</h3><dl><dt>Actor</dt><dd>{selection.event.actor}</dd><dt>Kind / category</dt><dd>{selection.event.kind} · {selection.event.category}</dd><dt>Origin</dt><dd>{selection.event.origin}</dd>{selection.event.toActor&&<><dt>Recorded recipient</dt><dd>{selection.event.toActor}</dd></>}{selection.event.referenceType&&selection.event.referenceId&&<><dt>Exact reference</dt><dd>{selection.event.referenceType} · <span className="digest">{selection.event.referenceId}</span></dd></>}<dt>Saved sequence</dt><dd>#{selection.event.sequence}</dd><dt>Timestamp</dt><dd>{selection.event.createdUtc}</dd></dl><p className="muted">Selected saved event, not inferred current state.</p><EventEvidence key={selectionVersion} event={selection.event} observatoryEnabled={observatoryEnabled} onTask={inspectTask}/></>}
+      {selection?.kind==='handoff'&&<><h3>{selection.message.kind}</h3><p>{selection.proposal?'Recorded proposal — no dispatch authority':'Recorded engineering message'}</p><dl><dt>Sender / recipient</dt><dd>{selection.message.fromAgent} → {selection.message.toAgent}</dd><dt>Work item</dt><dd>{selection.message.workItemId}</dd><dt>Message sequence</dt><dd>#{selection.message.sequence}</dd><dt>Run</dt><dd className="digest">{selection.message.runId}</dd><dt>Plan</dt><dd className="digest">{selection.message.planSha256}</dd><dt>Source fingerprint</dt><dd className="digest">{selection.message.sourceSha256}</dd>{selection.message.messageId&&<><dt>Message identity</dt><dd className="digest">{selection.message.messageId}</dd></>}{selection.message.leaseId&&<><dt>Lease</dt><dd className="digest">{selection.message.leaseId}</dd></>}{selection.message.assignmentSequence!==null&&<><dt>Assignment sequence</dt><dd>#{selection.message.assignmentSequence}</dd></>}{selection.message.summary&&<><dt>Saved proposal</dt><dd>{selection.message.summary}</dd></>}</dl><p className="muted">Historical selection retained; not current authorization.</p><ExactRunInspection key={selectionVersion} runId={selection.message.runId} planSha256={selection.message.planSha256} workItemId={selection.message.workItemId} onTask={inspectTask}/></>}
       <ProjectDeliveryInspection selected={selection!==null}/>
       {projectId&&<p className="muted">Project-scoped read-only inspection.</p>}
     </>}

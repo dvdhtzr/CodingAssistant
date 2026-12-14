@@ -168,7 +168,7 @@ function Studio({ client, ledger, reconnect, theme, toggleTheme }: { client: Pro
           {projects.length===100&&<p className="muted">Showing up to 100 most recent projects.</p>}
         </div>
       </div>
-      <button className="primary ef-new" disabled={busy} onClick={()=>{setCreating(true);setProjectMenu(false);setResources(false);}}>＋ New project</button>
+      <button className="ef-new" disabled={busy} onClick={()=>{setCreating(true);setProjectMenu(false);setResources(false);}}>＋ New project</button>
       <span className="host-status"><span className="status-dot" /> Local-only Host · Execution disabled</span>
       <button aria-label={'Switch to ' + (theme === 'dark' ? 'light' : 'dark') + ' theme'} onClick={toggleTheme}>{theme === 'dark' ? 'Light' : 'Dark'} theme</button>
       <button disabled={busy} onClick={() => reconnect(null)}>Reconnect</button>

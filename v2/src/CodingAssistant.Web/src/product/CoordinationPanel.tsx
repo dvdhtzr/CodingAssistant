@@ -27,7 +27,10 @@ const automaticPlanning=['draft-specification','request-architecture','generate-
 export function coordinationJourney(state:JourneyState,status:CoordinationStatus|null,fresh:boolean):JourneyState{
   if(!fresh)return {...state,status:'uncertain',reason:'Coordination authority is not yet confirmed. Refresh saved state before dispatch.',action:'refresh'};
   const grant=activeGrant(status);
-  if(!grant||grant.state!=='Approved')return state;
+  if(!grant)return state;
+  // Focus the explicit authority decision without changing admission policy.
+  if(grant.state==='Proposed')return {...state,status:'owner-action',role:'Human owner',reason:'Review the exact proposed coordination authority before approval or withdrawal.',action:null};
+  if(grant.state!=='Approved')return state;
   const op=pending(grant);
   if(op)return {stage:grant.phase==='Planning'?state.stage:op.operation==='AdmitInitialSource'?'implementation':'review',
     status:op.jobState==='Running'?'running':'queued',destination:grant.phase==='Planning'?state.destination:'floor',

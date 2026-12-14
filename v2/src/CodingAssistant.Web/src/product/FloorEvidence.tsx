@@ -20,7 +20,7 @@ export function ExactRunInspection({runId,planSha256,workItemId,onTask}:{runId:s
   const plan=useProjectQuery('implementation-plan',readPlan,open);
   const run=q.value;
   const bound=!!run&&(!planSha256||run.run.planSha256===planSha256);
-  const tasks=bound?run.tasks.filter(t=>!workItemId||t.id===workItemId):[];
+  const tasks=run&&bound?run.tasks.filter(t=>!workItemId||t.id===workItemId):[];
   return <details open={open} onToggle={e=>setOpen(e.currentTarget.open)}><summary>Read exact saved run</summary>
     <p className="muted">Stored run readback by identity, not a reconstruction of source at the event or message time. No current run is substituted.</p>
     {q.loading&&<p role="status">Reading saved run…</p>}{q.error&&<p role="alert">{q.error}</p>}
@@ -56,7 +56,7 @@ export function RoleSavedOutput({role,name}:{role:FloorRole;name:string}){
   const review=role==='LeadSoftwareEngineer'?lead.value:role==='QaEngineer'?qa.value:null;
   const [reviewId,setReviewId]=useState<string|null>(null);
   const grants=[coordination.value?.planning,coordination.value?.source];
-  return <section><h4>Saved role outputs</h4>
+  return <section><h4>Latest saved role outputs</h4><p className="muted">Current role readback; not a historical invocation snapshot.</p>
     {query?.loading&&<p role="status">Refreshing saved role output…</p>}{query?.error&&<p role="alert">Role output unavailable.</p>}
     {!query?.loading&&!query?.error&&<>{role==='ProductOwner'&&<>{interview.value?.messages.at(-1)&&<details><summary>Latest saved interview turn · #{interview.value.lastSequence}</summary><p className="saved-text">{interview.value.messages.at(-1)?.content}</p></details>}
       {spec?<details><summary>Specification v{spec.version} · {spec.status}</summary><p className="digest">{spec.sha256}</p><p>{spec.model}</p><pre className="saved-text">{spec.content}</pre></details>:<p className="muted">No saved specification.</p>}</>}

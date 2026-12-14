@@ -1,3 +1,4 @@
+import {SavedFileText} from './SavedFileText';
 import type {JourneyState} from './journeyModel';
 import {useState,useCallback} from 'react';
 import type {ProductClient} from './client';
@@ -39,7 +40,7 @@ function SourceFiles({run,onBusy}:{run:Run;onBusy:(busy:boolean)=>void}){
     {(error||action.error)&&<p role="alert" className="error">{error||action.error}</p>}
     {action.uncertain&&<button onClick={()=>void action.reconcile(s=>action.client.engineering('V9EngineeringRun',action.projectId,s,{path:{runId:run.run.id}}))}>Reconcile saved run</button>}
     {file?<div className="source-browser"><nav aria-label="Saved files">{run.files.map(f=><button key={f.path} aria-current={f.path===file.path?'page':undefined} onClick={()=>setPath(f.path)}>{f.path}</button>)}</nav>
-      <div><h4>{file.path}</h4><p>{file.purpose}</p><p className="digest">{file.sha256}</p><p className="muted">Last work item: {file.lastWorkItemId} · {file.updatedUtc}</p><pre className="source-code"><code>{file.content}</code></pre></div></div>:<p>No retained source in this run.</p>}
+      <div><h4>{file.path}</h4><SavedFileText file={file}/></div></div>:<p>No retained source in this run.</p>}
   </section>;
 }
 function ScopeEvidence({runId}:{runId:string}){
