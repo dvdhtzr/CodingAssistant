@@ -32,6 +32,9 @@ public sealed class CoordinationSourceFenceTests(TestDatabase db) : IClassFixtur
     [InlineData(2)]
     [InlineData(3)]
     [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
     public async Task Exact_source_confirmation_reserves_once_and_terminal_receipts_fence_continuation(int disposition)
     {
         var now = DateTimeOffset.UtcNow;
@@ -273,6 +276,8 @@ public sealed class CoordinationSourceFenceTests(TestDatabase db) : IClassFixtur
                 grant.Revision, grant.BindingSha256, Token));
             models.Digests[defaults.Qa] = pins[2].Digest;
 
+            await Assert.ThrowsAsync<DomainException>(() => leadAdmission.ReserveQaAsync(project.Id, grant.Id,
+                grant.Revision, grant.BindingSha256, Token));
             var lead = await leadAdmission.ReserveAsync(project.Id, grant.Id, grant.Revision, grant.BindingSha256, Token);
             Assert.True(lead.Created);
             var duplicateLead = await leadAdmission.ReserveAsync(project.Id, grant.Id, grant.Revision, grant.BindingSha256, Token);
@@ -379,6 +384,9 @@ public sealed class CoordinationSourceFenceTests(TestDatabase db) : IClassFixtur
                     await Assert.ThrowsAsync<DomainException>(() => leadAdmission.RequireCommittedAsync(leadContext, reviewReceipt, Token));
                 }
 
+                // A saved Lead assessment is not sufficient until the durable job succeeds.
+                await Assert.ThrowsAsync<DomainException>(() => leadAdmission.ReserveQaAsync(project.Id, grant.Id,
+                    grant.Revision, grant.BindingSha256, Token));
                 leadJob.Succeed(DateTimeOffset.UtcNow);
                 await jobStore.SaveAsync(leadJob, null, Token);
                 await using var completed = await db.Contexts.CreateDbContextAsync(Token);
@@ -389,14 +397,155 @@ public sealed class CoordinationSourceFenceTests(TestDatabase db) : IClassFixtur
                     i.Operation == CoordinationOperation.LeadReview, Token);
                 Assert.Equal(CoordinationIntentState.Succeeded, savedIntent.State);
                 Assert.Equal(reviewReceipt, savedIntent.ResultSha256);
-                Assert.Equal(disposition == 3 ? CoordinationGrantState.Approved : CoordinationGrantState.Interrupted,
+                Assert.Equal(disposition != 4 ? CoordinationGrantState.Approved : CoordinationGrantState.Interrupted,
                     (await completed.CoordinationGrants.SingleAsync(g => g.Id == grant.Id, Token)).State);
                 var view = await reviewStore.GetAsync(project.Id, lead.JobId, Token);
-                Assert.Equal(disposition == 3, view.Current);
+                Assert.Equal(disposition != 4, view.Current);
                 Assert.False(view.Verified);
                 Assert.False(view.ExecutionEnabled);
                 Assert.Equal(2, await completed.Jobs.CountAsync(j => j.ProjectId == project.Id, Token));
                 Assert.Equal(2, await completed.EngineeringSourceWrites.CountAsync(w => w.RunId == current.Run.Id, Token));
+
+                if (disposition == 4)
+                {
+                    await Assert.ThrowsAsync<DomainException>(() => leadAdmission.ReserveQaAsync(project.Id, grant.Id,
+                        grant.Revision, grant.BindingSha256, Token));
+                    return;
+                }
+
+                if (disposition < 5)
+                {
+                    return;
+                }
+
+                models.Digests[defaults.Qa] = changed[2].Digest;
+                await Assert.ThrowsAsync<DomainException>(() => leadAdmission.ReserveQaAsync(project.Id, grant.Id,
+                    grant.Revision, grant.BindingSha256, Token));
+                models.Digests[defaults.Qa] = pins[2].Digest;
+                await Assert.ThrowsAsync<DomainException>(() => reviewStore.AdmitAsync(project.Id,
+                    new StartLeadReviewRequest(current.Run.Id, sourceSha), pins[2].Name, pins[2].Digest,
+                    DateTimeOffset.UtcNow, Token, AgentRole.QaEngineer));
+                var qa = await leadAdmission.ReserveQaAsync(project.Id, grant.Id, grant.Revision, grant.BindingSha256, Token);
+                Assert.True(qa.Created);
+                var duplicateQa = await leadAdmission.ReserveQaAsync(project.Id, grant.Id, grant.Revision, grant.BindingSha256, Token);
+                Assert.False(duplicateQa.Created);
+                Assert.Equal(qa.JobId, duplicateQa.JobId);
+                var qaJob = await jobStore.FindAsync(qa.JobId, Token) ?? throw new InvalidOperationException("Missing QA job");
+                var qaContext = new JobContext(qaJob.Id, qaJob.Kind, qaJob.ProjectId, qaJob.Attempt,
+                    qaJob.PayloadJson, qaJob.BindingSha256);
+                var qaBinding = await leadAdmission.RequireAsync(qaContext, true, Token);
+                Assert.Equal(sourceSha, qaBinding.SourceSha256);
+                Assert.Equal(leadBinding.LineageSha256, qaBinding.LineageSha256);
+                Assert.Equal(leadBinding.PlanSha256, qaBinding.PlanSha256);
+                Assert.Equal(pins[2].Digest, qaBinding.ModelDigest);
+                Assert.Equal(lead.JobId.Value, qaBinding.CoordinationOrigin!.LeadJobId);
+                Assert.Equal(savedIntent.Id, qaBinding.CoordinationOrigin.LeadIntentId);
+                Assert.Equal(reviewReceipt, qaBinding.CoordinationOrigin.LeadResultSha256);
+                Assert.Equal(result, qaBinding.CoordinationOrigin.SourceResultSha256);
+                Assert.Equal(qa.BindingSha256, qaBinding.Digest(AgentRole.QaEngineer));
+                Assert.NotEqual(qaBinding.Digest(), qa.BindingSha256);
+                qaJob.Admit(DateTimeOffset.UtcNow);
+                await jobStore.SaveAsync(qaJob, null, Token);
+                qaJob.Start(DateTimeOffset.UtcNow);
+                await jobStore.SaveAsync(qaJob, null, Token);
+                qaContext = qaContext with { Attempt = 1 };
+
+                if (disposition == 7)
+                {
+                    // Loss of predecessor receipt after QA reservation fences the running job.
+                    await using var tamperLead = await db.Contexts.CreateDbContextAsync(Token);
+                    Assert.Equal(1, await tamperLead.ActivityEvents.Where(e => e.ProjectId == project.Id &&
+                        e.Kind == "CoordinationLeadReviewCompleted" && e.ReferenceId == savedIntent.Id).ExecuteDeleteAsync(Token));
+                    await Assert.ThrowsAsync<DomainException>(() => leadAdmission.RequireWorkAsync(qaContext, Token));
+                    qaJob.Fail(ErrorCode.DelegationNotAuthorized, false, DateTimeOffset.UtcNow);
+                    await jobStore.SaveAsync(qaJob, null, Token);
+                    await using var failedQa = await db.Contexts.CreateDbContextAsync(Token);
+                    Assert.Equal(CoordinationGrantState.Interrupted, (await failedQa.CoordinationGrants.SingleAsync(
+                        g => g.Id == grant.Id, Token)).State);
+                    Assert.Equal(LeadReviewState.Failed, (await failedQa.LeadReviews.SingleAsync(r => r.Id == qa.JobId, Token)).State);
+                    Assert.Equal(3, await failedQa.Jobs.CountAsync(j => j.ProjectId == project.Id, Token));
+                    return;
+                }
+
+                var qaWork = await leadAdmission.RequireWorkAsync(qaContext, Token);
+                var qaCandidates = new List<CoordinatedQaCandidate>();
+                foreach (var file in qaWork.Source.Sources.OrderBy(f => f.Path, StringComparer.Ordinal))
+                {
+                    var roundQa = new CoordinationLeadRound(qaContext, qaBinding, file.Path, file.Sha256);
+                    var snapshot = new LeadReviewRequest(project.Id, qaBinding.Model, roundQa.ReferenceId, qaWork.Objective,
+                        qaWork.Source.Planning.Specification!.Content, qaWork.Source.Planning.RequireCurrentApprovedPlan(),
+                        qaWork.Source.Planning.Architecture, sourceSha, file, qaWork.Source.Sources,
+                        (_, _) => Task.CompletedTask);
+                    var qaInvocation = new CoordinationLeadInvocation(roundQa, file, leadAdmission, snapshot);
+                    var answer = System.Text.Json.JsonSerializer.Serialize(new
+                    {
+                        summary = "Static assessment requires independent functional verification.",
+                        findings = Array.Empty<object>(),
+                        manualChecks = new[] { "Verify the approved behavior in an independently authorized test." },
+                        implementationEvidence = Array.Empty<object>(),
+                        crossFileObservations = Array.Empty<object>(),
+                    });
+                    var hash = Sha256Hex.Of(answer).Value;
+                    var assessment = QaReviewContract.Parse(answer, snapshot.Plan, file,
+                        QaReviewContract.Companions(snapshot.Architecture, file, snapshot.Files));
+                    var qaResult = new QaReviewResult(assessment, hash);
+                    var qaLease = InferenceLease.Start(project.Id, AgentRole.QaEngineer, roundQa.ReferenceId,
+                        sourceSha, qaBinding.Model, DateTimeOffset.UtcNow);
+                    ActivityEvent QaEvent(string kind, string payload) =>
+                        ActivityEvent.Create(project.Id, kind, DateTimeOffset.UtcNow,
+                            new ActivityDetails(ActivityActor.QaEngineer, ReferenceType: "OllamaRequest",
+                                ReferenceId: qaLease.Id, SourceSha256: sourceSha, Model: qaBinding.Model, PayloadJson: payload));
+                    var startQa = QaEvent("OllamaRequestStarted", roundQa.AdmissionPayload());
+                    await Assert.ThrowsAsync<DomainException>(() => leases.StartAsync(qaLease, startQa, Token));
+                    await Assert.ThrowsAsync<DomainException>(() => leases.StartCoordinatedLeadAsync(qaLease, startQa,
+                        roundQa with { Binding = leadBinding }, pins, Token));
+                    await leases.StartCoordinatedLeadAsync(qaLease, startQa, roundQa, pins, Token);
+                    qaLease.Observe(new ResponseObservation(pins[2].Digest, pins[2].Digest, hash));
+                    qaLease.Finish(InferenceLeaseState.ResponseAccepted, DateTimeOffset.UtcNow);
+                    var acceptedQa = QaEvent("OllamaResponseAccepted", roundQa.CompletionPayload(hash));
+                    await Assert.ThrowsAsync<DomainException>(() => leases.FinishCoordinatedLeadAsync(qaLease,
+                        acceptedQa, roundQa, changed, Token));
+                    Assert.True(await leases.FinishCoordinatedLeadAsync(qaLease, acceptedQa, roundQa, pins, Token));
+                    qaInvocation.Accept(new AcceptedAgentReply(answer, qaLease.Id, pins[2].Digest, hash));
+                    Assert.Throws<DomainException>(() => qaInvocation.RequireAccepted(qaResult with
+                    {
+                        Assessment = assessment with { Summary = "Different but syntactically valid assessment." },
+                    }));
+                    qaCandidates.Add(new(qaResult, qaInvocation.RequireAccepted(qaResult)));
+                }
+
+                await Assert.ThrowsAsync<DomainException>(() => leadAdmission.CompleteQaAsync(qaContext, [qaCandidates[0]], Token));
+                var crossed = qaCandidates.ToArray();
+                crossed[0] = crossed[0] with { Evidence = crossed[0].Evidence with { LeaseId = candidates[0].Evidence.LeaseId } };
+                await Assert.ThrowsAsync<DomainException>(() => leadAdmission.CompleteQaAsync(qaContext, crossed, Token));
+                var qaReceipt = await leadAdmission.CompleteQaAsync(qaContext, qaCandidates, Token);
+                await leadAdmission.RequireCommittedAsync(qaContext, qaReceipt, Token);
+                await Assert.ThrowsAsync<DomainException>(() => leadAdmission.CompleteQaAsync(qaContext, qaCandidates, Token));
+                if (disposition == 6)
+                {
+                    await using var tamperQa = await db.Contexts.CreateDbContextAsync(Token);
+                    Assert.Equal(1, await tamperQa.ActivityEvents.Where(e => e.ProjectId == project.Id &&
+                        e.Kind == "OllamaResponseAccepted" && e.ReferenceId == qaCandidates[0].Evidence.LeaseId).ExecuteDeleteAsync(Token));
+                    await Assert.ThrowsAsync<DomainException>(() => leadAdmission.RequireCommittedAsync(qaContext, qaReceipt, Token));
+                }
+
+                qaJob.Succeed(DateTimeOffset.UtcNow);
+                await jobStore.SaveAsync(qaJob, null, Token);
+                await using var finalQa = await db.Contexts.CreateDbContextAsync(Token);
+                Assert.Equal(disposition == 5 ? CoordinationGrantState.Approved : CoordinationGrantState.Interrupted,
+                    (await finalQa.CoordinationGrants.SingleAsync(g => g.Id == grant.Id, Token)).State);
+                var qaIntent = await finalQa.CoordinationIntents.SingleAsync(i => i.GrantId == grant.Id &&
+                    i.Operation == CoordinationOperation.QaReview, Token);
+                Assert.Equal(CoordinationIntentState.Succeeded, qaIntent.State);
+                Assert.Equal(qaReceipt, qaIntent.ResultSha256);
+                var qaView = await reviewStore.GetQaAsync(project.Id, qa.JobId, Token);
+                Assert.Equal(disposition == 5, qaView.Current);
+                Assert.False(qaView.Verified);
+                Assert.False(qaView.ExecutionEnabled);
+                Assert.Equal("RequiresTesting", qaView.VerificationStatus);
+                Assert.Equal(2, qaView.Reports.Count);
+                Assert.Equal(3, await finalQa.Jobs.CountAsync(j => j.ProjectId == project.Id, Token));
+                Assert.Equal(2, await finalQa.EngineeringSourceWrites.CountAsync(w => w.RunId == current.Run.Id, Token));
                 return;
             }
 
