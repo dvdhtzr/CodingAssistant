@@ -34,6 +34,7 @@ public static class ApplicationServices
         services.AddSingleton(provider => new Lazy<JobRunner>(provider.GetRequiredService<JobRunner>));
         services.AddSingleton<CoordinationPlanningService>();
         services.AddSingleton<CoordinationSourceAuthorityService>();
+        services.AddSingleton<CoordinationLeadAdmissionService>();
         services.AddSingleton<ICoordinationPlanningWake>(provider => provider.GetRequiredService<CoordinationPlanningService>());
         services.AddSingleton<IJobHandler, CoordinationPlanningHandler>();
 

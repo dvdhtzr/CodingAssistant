@@ -1,4 +1,6 @@
 using System.Text.Json;
+using CodingAssistant.Application.Coordination;
+using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
@@ -13,13 +15,12 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CodingAssistant.Infrastructure.Persistence;
 
-internal sealed partial class EfLeadReviewStore
+internal sealed partial class EfLeadReviewStore : ICoordinationLeadAdmissionStore
 {
-    internal sealed record CoordinatedLeadReservation(JobId JobId, string BindingSha256, bool Created);
 
     // Internal reservation only. A fresh committed result is not permission to dispatch
     // until the coordinated review execution and terminal receipt boundaries are complete.
-    internal Task<CoordinatedLeadReservation> ReserveCoordinatedLeadAsync(ProjectId projectId, string grantId,
+    public Task<CoordinatedLeadReservation> ReserveCoordinatedLeadAsync(ProjectId projectId, string grantId,
         int revision, string grantSha256, IReadOnlyList<CoordinationModel> pins, DateTimeOffset now,
         CancellationToken cancellation) => TransactionAsync(async context =>
     {
@@ -59,7 +60,7 @@ internal sealed partial class EfLeadReviewStore
     }, cancellation);
 
     // Re-read rather than trust a caller's supplied job, model or predecessor.
-    internal Task<LeadReviewBinding> RequireCoordinatedLeadAsync(JobContext supplied, bool queued,
+    public Task<LeadReviewBinding> RequireCoordinatedLeadAsync(JobContext supplied, bool queued,
         IReadOnlyList<CoordinationModel> pins, DateTimeOffset now, CancellationToken cancellation) =>
         TransactionAsync(async context =>
         {
@@ -116,7 +117,7 @@ internal sealed partial class EfLeadReviewStore
             sourceJob.PayloadJson, sourceJob.BindingSha256);
         await EfCoordinationSourceExecutionStore.RequireTerminalReceiptAsync(context, sourceContext, pins,
             predecessor.ResultSha256!, now, cancellation);
-        var payload = sourceContext.Payload<Application.Engineering.EngineeringRunJob>();
+        var payload = sourceContext.Payload<EngineeringRunJob>();
         var source = await CaptureAsync(context, project, payload.RunId, cancellation);
         if (source.State.Run.Status != EngineeringRunStatus.Generated ||
             source.State.Run.Phase != "SourceOnlyGenerated" || source.State.Run.JobId != sourceJob.Id)
@@ -146,7 +147,7 @@ internal sealed partial class EfLeadReviewStore
             binding.InputSha256 != expected.Digest() || binding.Model != expected.Model ||
             binding.ModelDigest != expected.ModelDigest || job.Kind != SourceReviewRoles.JobKind(AgentRole.LeadSoftwareEngineer) ||
             job.MaxAttempts != 1 || DelegatedReviewEvidence.ReadReviewBinding(job, AgentRole.LeadSoftwareEngineer) != expected ||
-            !review.Matches(expected) || review.CreatedUtc != intent.CreatedUtc || job.CreatedUtc != intent.CreatedUtc ||
+            !review.Matches(expected) || review.State != LeadReviewState.Running || review.CreatedUtc != intent.CreatedUtc || job.CreatedUtc != intent.CreatedUtc ||
             rows.Count != 1 || rows[0].Actor != ActivityActor.Host || rows[0].Origin != ActivityOrigin.HostObservation ||
             rows[0].CreatedUtc != intent.CreatedUtc || rows[0].SourceSha256 != expected.SourceSha256 ||
             rows[0].Model != expected.Model || rows[0].PayloadJson != receipt)

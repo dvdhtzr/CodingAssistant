@@ -4,6 +4,7 @@ using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Application.Projects;
+using CodingAssistant.Application.Review;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Agents;
@@ -14,6 +15,7 @@ using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Projects;
+using CodingAssistant.Domain.Review;
 using CodingAssistant.Infrastructure.Persistence;
 using CodingAssistant.Tests.Shared;
 using Microsoft.EntityFrameworkCore;
@@ -230,6 +232,12 @@ public sealed class CoordinationSourceFenceTests(TestDatabase db) : IClassFixtur
                 await Assert.ThrowsAsync<DomainException>(() => authority.RequireCommittedAsync(second.Job, result, Token));
             }
 
+            var reviewStore = new EfLeadReviewStore(db.Contexts);
+            var leadAdmission = new CoordinationLeadAdmissionService(reviewStore, authority, TimeProvider.System);
+            // A committed source receipt is not enough: the durable source job must succeed.
+            await Assert.ThrowsAsync<DomainException>(() => leadAdmission.ReserveAsync(project.Id, grant.Id,
+                grant.Revision, grant.BindingSha256, Token));
+
             persisted.Succeed(DateTimeOffset.UtcNow);
             await jobStore.SaveAsync(persisted, null, Token);
             await using var terminal = await db.Contexts.CreateDbContextAsync(Token);
@@ -244,6 +252,69 @@ public sealed class CoordinationSourceFenceTests(TestDatabase db) : IClassFixtur
             Assert.Equal(2, await terminal.EngineeringSourceWrites.CountAsync(w => w.RunId == first.State.Run.Id, Token));
             Assert.Equal(2, await terminal.EngineeringSourceProvenance.CountAsync(p => p.RunId == first.State.Run.Id, Token));
             Assert.Equal(1, await terminal.Jobs.CountAsync(j => j.ProjectId == project.Id, Token));
+
+            if (disposition == 2)
+            {
+                await Assert.ThrowsAsync<DomainException>(() => leadAdmission.ReserveAsync(project.Id, grant.Id,
+                    grant.Revision, grant.BindingSha256, Token));
+                Assert.Empty(await terminal.LeadReviews.Where(r => r.ProjectId == project.Id).ToListAsync(Token));
+                return;
+            }
+
+            var current = await store.LoadAsync(project.Id, first.State.Run.Id, Token);
+            var sourceSha = current.SourceFingerprint();
+            await Assert.ThrowsAsync<DomainException>(() => reviewStore.AdmitAsync(project.Id,
+                new StartLeadReviewRequest(current.Run.Id, sourceSha), pins[1].Name, pins[1].Digest,
+                DateTimeOffset.UtcNow, Token));
+            models.Digests[defaults.Qa] = changed[2].Digest;
+            await Assert.ThrowsAsync<DomainException>(() => leadAdmission.ReserveAsync(project.Id, grant.Id,
+                grant.Revision, grant.BindingSha256, Token));
+            models.Digests[defaults.Qa] = pins[2].Digest;
+
+            var lead = await leadAdmission.ReserveAsync(project.Id, grant.Id, grant.Revision, grant.BindingSha256, Token);
+            Assert.True(lead.Created);
+            var duplicateLead = await leadAdmission.ReserveAsync(project.Id, grant.Id, grant.Revision, grant.BindingSha256, Token);
+            Assert.False(duplicateLead.Created);
+            Assert.Equal(lead.JobId, duplicateLead.JobId);
+            Assert.Equal(lead.BindingSha256, duplicateLead.BindingSha256);
+            var leadJob = await jobStore.FindAsync(lead.JobId, Token) ?? throw new InvalidOperationException("Missing review job");
+            var leadContext = new JobContext(leadJob.Id, leadJob.Kind, leadJob.ProjectId, leadJob.Attempt,
+                leadJob.PayloadJson, leadJob.BindingSha256);
+            var leadBinding = await leadAdmission.RequireAsync(leadContext, true, Token);
+            Assert.Equal(current.Run.Id, leadBinding.RunId);
+            Assert.Equal(sourceSha, leadBinding.SourceSha256);
+            Assert.Equal(pins[1].Digest, leadBinding.ModelDigest);
+            Assert.Equal(result, leadBinding.CoordinationOrigin!.SourceResultSha256);
+            Assert.Equal(first.JobId.Value, leadBinding.CoordinationOrigin.SourceJobId);
+            await Assert.ThrowsAsync<DomainException>(() => leadAdmission.RequireAsync(leadContext with
+            {
+                BindingSha256 = Sha256Hex.Of("other review binding").Value,
+            }, true, Token));
+            await Assert.ThrowsAsync<DomainException>(() => leadAdmission.RequireAsync(leadContext, false, Token));
+            var ordinaryLead = InferenceLease.Start(project.Id, AgentRole.LeadSoftwareEngineer,
+                LeadReviewHandler.ReferenceFor(lead.JobId, "index.html"), sourceSha, pins[1].Name, DateTimeOffset.UtcNow);
+            await Assert.ThrowsAsync<DomainException>(() => leases.StartAsync(ordinaryLead,
+                ActivityEvent.Create(project.Id, "OllamaRequestStarted", DateTimeOffset.UtcNow,
+                    new ActivityDetails(ActivityActor.LeadSoftwareEngineer, ReferenceType: "OllamaRequest",
+                        ReferenceId: ordinaryLead.Id, SourceSha256: sourceSha, Model: pins[1].Name)), Token));
+
+            leadJob.Admit(DateTimeOffset.UtcNow);
+            await jobStore.SaveAsync(leadJob, null, Token);
+            leadJob.Start(DateTimeOffset.UtcNow);
+            await jobStore.SaveAsync(leadJob, null, Token);
+            Assert.Equal(leadBinding, await leadAdmission.RequireAsync(leadContext with { Attempt = 1 }, false, Token));
+            await Assert.ThrowsAsync<DomainException>(() => reviewStore.RequireWorkAsync(project.Id, lead.JobId,
+                lead.BindingSha256, Token));
+            leadJob.Fail(ErrorCode.DelegationNotAuthorized, false, DateTimeOffset.UtcNow);
+            await jobStore.SaveAsync(leadJob, null, Token);
+            await using var final = await db.Contexts.CreateDbContextAsync(Token);
+            Assert.Equal(CoordinationGrantState.Interrupted, (await final.CoordinationGrants.SingleAsync(
+                g => g.Id == grant.Id, Token)).State);
+            Assert.Equal(CoordinationIntentState.Interrupted, (await final.CoordinationIntents.SingleAsync(
+                i => i.GrantId == grant.Id && i.Operation == CoordinationOperation.LeadReview, Token)).State);
+            Assert.Equal(LeadReviewState.Failed, (await final.LeadReviews.SingleAsync(r => r.Id == lead.JobId, Token)).State);
+            Assert.Equal(2, await final.Jobs.CountAsync(j => j.ProjectId == project.Id, Token));
+            Assert.Equal(2, await final.EngineeringSourceWrites.CountAsync(w => w.RunId == current.Run.Id, Token));
             return;
         }
 
