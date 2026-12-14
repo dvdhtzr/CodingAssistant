@@ -1,4 +1,5 @@
 using System.Text.Json;
+using CodingAssistant.Application.Coordination;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
@@ -14,8 +15,25 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CodingAssistant.Infrastructure.Persistence;
 
-internal sealed partial class EfEngineeringStore
+internal sealed partial class EfEngineeringStore : ICoordinationSourceAdmissionStore
 {
+    async Task<CoordinationSourceConfirmation> ICoordinationSourceAdmissionStore.PreviewSourceAsync(ProjectId project,
+        string grantId, int revision, string grantSha256, IReadOnlyList<CoordinationModel> pins, DateTimeOffset now,
+        CancellationToken cancellation)
+    {
+        var preview = await PreviewCoordinatedSourceAsync(project, grantId, revision, grantSha256, pins, now, cancellation);
+        return new(preview.Binding, preview.AdmissionSha256, preview.Confirmation);
+    }
+
+    async Task<CoordinationSourceAdmission> ICoordinationSourceAdmissionStore.ConfirmSourceAsync(ProjectId project,
+        CoordinationSourceDecision decision, IReadOnlyList<CoordinationModel> pins, DateTimeOffset now,
+        CancellationToken cancellation)
+    {
+        var reservation = await ReserveCoordinatedSourceAsync(project, decision.GrantId, decision.Revision,
+            decision.GrantSha256, decision.PlanRevision, decision.PlanSha256, decision.Confirmation, pins, now, cancellation);
+        return new(reservation.State.Run.Id, reservation.JobId, reservation.Created);
+    }
+
     internal sealed record CoordinatedSourcePreview(string AdmissionSha256, string Confirmation,
         CoordinationGrantBinding Binding);
 
@@ -99,7 +117,7 @@ internal sealed partial class EfEngineeringStore
         return new(state, job.Id, true);
     }
 
-    private static async Task<(CoordinationGrant Grant, CoordinationGrantBinding Binding,
+    internal static async Task<(CoordinationGrant Grant, CoordinationGrantBinding Binding,
         PlanningState Planning, string Admission)> PrepareCoordinatedSourceAsync(AppDbContext context,
         ProjectId projectId, string grantId, int revision, string grantSha256,
         IReadOnlyList<CoordinationModel> currentModels, DateTimeOffset now, CancellationToken cancellation)

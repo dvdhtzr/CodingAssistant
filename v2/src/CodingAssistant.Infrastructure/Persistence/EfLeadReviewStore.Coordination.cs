@@ -22,8 +22,19 @@ internal sealed partial class EfLeadReviewStore : ICoordinationLeadAdmissionStor
     // until the coordinated review execution and terminal receipt boundaries are complete.
     public Task<CoordinatedLeadReservation> ReserveCoordinatedLeadAsync(ProjectId projectId, string grantId,
         int revision, string grantSha256, IReadOnlyList<CoordinationModel> pins, DateTimeOffset now,
-        CancellationToken cancellation, AgentRole role = AgentRole.LeadSoftwareEngineer) => TransactionAsync(async context =>
+        CancellationToken cancellation, AgentRole role = AgentRole.LeadSoftwareEngineer) =>
+        TransactionAsync(context => ReserveReviewAsync(context, projectId, grantId, revision, grantSha256, pins, now, role,
+            cancellation), cancellation);
+
+    internal static async Task<CoordinatedLeadReservation> ReserveReviewAsync(AppDbContext context, ProjectId projectId,
+        string grantId, int revision, string grantSha256, IReadOnlyList<CoordinationModel> pins, DateTimeOffset now,
+        AgentRole role, CancellationToken cancellation)
     {
+        if (context.Database.CurrentTransaction is null)
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+
         var operation = ReviewOperation(role);
         var (grant, predecessor, binding, history) = await PrepareReviewAsync(context, projectId, grantId,
             revision, grantSha256, pins, now, role, cancellation);
@@ -58,7 +69,7 @@ internal sealed partial class EfLeadReviewStore : ICoordinationLeadAdmissionStor
                 PayloadJson: ReservationPayload(intentBinding))));
         await context.SaveChangesAsync(cancellation);
         return new CoordinatedLeadReservation(review.Id, binding.Digest(role), true);
-    }, cancellation);
+    }
 
     // Re-read rather than trust a caller's supplied job, model or predecessor.
     public Task<LeadReviewBinding> RequireCoordinatedLeadAsync(JobContext supplied, bool queued,

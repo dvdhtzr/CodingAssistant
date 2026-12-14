@@ -28,82 +28,92 @@ internal sealed partial class EfRepairProposalStore
 
     public Task<CoordinationRepairReservation> ReserveNextAsync(ProjectId project, string grantId, int revision,
         string grantSha256, IReadOnlyList<CoordinationModel> pins, DateTimeOffset now, CancellationToken cancellation) =>
-        TransactionAsync(async context =>
+        TransactionAsync(context => ReserveNextCoreAsync(context, project, grantId, revision, grantSha256, pins, now,
+            cancellation), cancellation);
+
+    internal static async Task<CoordinationRepairReservation> ReserveNextCoreAsync(AppDbContext context, ProjectId project,
+        string grantId, int revision, string grantSha256, IReadOnlyList<CoordinationModel> pins, DateTimeOffset now,
+        CancellationToken cancellation)
+    {
+        if (context.Database.CurrentTransaction is null)
         {
-            var prepared = await PrepareAsync(context, project, grantId, revision, grantSha256, pins, now, cancellation);
-            // Check every already consumed preparation before selecting the next.
-            foreach (var target in prepared.Targets)
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+
+        var prepared = await PrepareAsync(context, project, grantId, revision, grantSha256, pins, now, cancellation);
+        // Check every already consumed preparation before selecting the next.
+        foreach (var target in prepared.Targets)
+        {
+            var intent = prepared.History.SingleOrDefault(i => i.Operation == target.Payload.Operation);
+            if (intent is not null)
             {
-                var intent = prepared.History.SingleOrDefault(i => i.Operation == target.Payload.Operation);
-                if (intent is not null)
+                var existing = await RequireReservationAsync(context, prepared, target, intent, cancellation);
+                if (intent.State == CoordinationIntentState.Succeeded && existing.State == JobState.Succeeded)
                 {
-                    var existing = await RequireReservationAsync(context, prepared, target, intent, cancellation);
-                    if (intent.State == CoordinationIntentState.Succeeded && existing.State == JobState.Succeeded)
-                    {
-                        await RequireReceiptAsync(context, prepared, target, intent, existing, cancellation);
-                        continue;
-                    }
-
-                    if ((intent.State == CoordinationIntentState.Reserved &&
-                        existing.State is JobState.Queued or JobState.Admitted or JobState.Running) ||
-                        (intent.State == CoordinationIntentState.Succeeded && existing.State == JobState.Running))
-                    {
-                        return new CoordinationRepairReservation("Pending", existing.Id, false);
-                    }
-
-                    throw new DomainException(ErrorCode.DelegationNotAuthorized);
+                    await RequireReceiptAsync(context, prepared, target, intent, existing, cancellation);
+                    continue;
                 }
 
-                CoordinationHistory.RequireNoPending(prepared.Grant, prepared.History);
-                await RequireIdleAsync(context, project, null, cancellation);
-                if (await context.RepairProposals.AnyAsync(p => p.ProjectId == project &&
-                    p.ReviewId == target.Proposal.ReviewId, cancellation))
+                if ((intent.State == CoordinationIntentState.Reserved &&
+                    existing.State is JobState.Queued or JobState.Admitted or JobState.Running) ||
+                    (intent.State == CoordinationIntentState.Succeeded && existing.State == JobState.Running))
                 {
-                    // An ordinary or differently-originated proposal cannot consume this grant's budget.
-                    throw new DomainException(ErrorCode.DelegationNotAuthorized);
+                    return new CoordinationRepairReservation("Pending", existing.Id, false);
                 }
 
-                var payload = target.Payload;
-                var job = Job.Create(CoordinationRepairJob.JobKind, project, JsonSerializer.Serialize(payload, CoordinationJson),
-                    Sha256Hex.Parse(payload.Digest()), 1, now);
-                var binding = new CoordinationIntentBinding(1, project.Value, grantId, revision, grantSha256,
-                    payload.Operation, prepared.QaResultSha256, payload.Digest(), job.Id.Value,
-                    CoordinationOperations.Role(payload.Operation), null, null, null);
-                CoordinationHistory.RequireAvailable(prepared.Grant, prepared.History, binding, now);
-                var reservation = CoordinationIntent.Reserve(prepared.Grant, binding, now);
-                context.Jobs.Add(job);
-                context.CoordinationIntents.Add(reservation);
-                context.ActivityEvents.Add(ActivityEvent.Create(project, "JobQueued", now,
-                    new ActivityDetails(ReferenceType: "Job", ReferenceId: job.Id.Value,
-                        PayloadJson: JsonSerializer.Serialize(new { kind = job.Kind, attempt = job.Attempt }))));
-                context.ActivityEvents.Add(ActivityEvent.Create(project, "CoordinationRepairProposalReserved", now,
-                    new ActivityDetails(ReferenceType: "CoordinationIntent", ReferenceId: reservation.Id,
-                        SourceSha256: prepared.SourceSha256, PayloadJson: ReservationPayload(binding))));
-                await context.SaveChangesAsync(cancellation);
-                return new CoordinationRepairReservation("Reserved", job.Id, true);
+                throw new DomainException(ErrorCode.DelegationNotAuthorized);
             }
 
-            // Preparation is over. There is deliberately no repair or test dispatch.
             CoordinationHistory.RequireNoPending(prepared.Grant, prepared.History);
             await RequireIdleAsync(context, project, null, cancellation);
-            prepared.Grant.Complete(now);
-            var disposition = prepared.Targets.Count == 0 ? "StaticReviewCompleteRequiresTesting" : "NeedsOwnerRepairAuthority";
-            context.ActivityEvents.Add(ActivityEvent.Create(project, "CoordinationSourcePreparationCompleted", now,
-                new ActivityDetails(ReferenceType: "CoordinationGrant", ReferenceId: grantId,
-                    ReferenceSequence: revision, SourceSha256: prepared.SourceSha256,
-                    PayloadJson: JsonSerializer.Serialize(new
-                    {
-                        schemaVersion = 1,
-                        grantSha256,
-                        disposition,
-                        prepared.QaResultSha256,
-                        proposalCount = prepared.Targets.Count,
-                        receipts = prepared.History.Where(i => IsProposal(i.Operation))
-                            .OrderBy(i => i.Operation).Select(i => i.ResultSha256).ToArray(),
-                    }))));
+            if (await context.RepairProposals.AnyAsync(p => p.ProjectId == project &&
+                p.ReviewId == target.Proposal.ReviewId, cancellation))
+            {
+                // An ordinary or differently-originated proposal cannot consume this grant's budget.
+                throw new DomainException(ErrorCode.DelegationNotAuthorized);
+            }
+
+            var payload = target.Payload;
+            var job = Job.Create(CoordinationRepairJob.JobKind, project, JsonSerializer.Serialize(payload, CoordinationJson),
+                Sha256Hex.Parse(payload.Digest()), 1, now);
+            var binding = new CoordinationIntentBinding(1, project.Value, grantId, revision, grantSha256,
+                payload.Operation, prepared.QaResultSha256, payload.Digest(), job.Id.Value,
+                CoordinationOperations.Role(payload.Operation), null, null, null);
+            CoordinationHistory.RequireAvailable(prepared.Grant, prepared.History, binding, now);
+            var reservation = CoordinationIntent.Reserve(prepared.Grant, binding, now);
+            context.Jobs.Add(job);
+            context.CoordinationIntents.Add(reservation);
+            context.ActivityEvents.Add(ActivityEvent.Create(project, "JobQueued", now,
+                new ActivityDetails(ReferenceType: "Job", ReferenceId: job.Id.Value,
+                    PayloadJson: JsonSerializer.Serialize(new { kind = job.Kind, attempt = job.Attempt }))));
+            context.ActivityEvents.Add(ActivityEvent.Create(project, "CoordinationRepairProposalReserved", now,
+                new ActivityDetails(ReferenceType: "CoordinationIntent", ReferenceId: reservation.Id,
+                    SourceSha256: prepared.SourceSha256, PayloadJson: ReservationPayload(binding))));
             await context.SaveChangesAsync(cancellation);
-            return new CoordinationRepairReservation(disposition);
-        }, cancellation);
+            return new CoordinationRepairReservation("Reserved", job.Id, true);
+        }
+
+        // Preparation is over. There is deliberately no repair or test dispatch.
+        CoordinationHistory.RequireNoPending(prepared.Grant, prepared.History);
+        await RequireIdleAsync(context, project, null, cancellation);
+        prepared.Grant.Complete(now);
+        var disposition = prepared.Targets.Count == 0 ? "StaticReviewCompleteRequiresTesting" : "NeedsOwnerRepairAuthority";
+        context.ActivityEvents.Add(ActivityEvent.Create(project, "CoordinationSourcePreparationCompleted", now,
+            new ActivityDetails(ReferenceType: "CoordinationGrant", ReferenceId: grantId,
+                ReferenceSequence: revision, SourceSha256: prepared.SourceSha256,
+                PayloadJson: JsonSerializer.Serialize(new
+                {
+                    schemaVersion = 1,
+                    grantSha256,
+                    disposition,
+                    prepared.QaResultSha256,
+                    proposalCount = prepared.Targets.Count,
+                    receipts = prepared.History.Where(i => IsProposal(i.Operation))
+                        .OrderBy(i => i.Operation).Select(i => i.ResultSha256).ToArray(),
+                }))));
+        await context.SaveChangesAsync(cancellation);
+        return new CoordinationRepairReservation(disposition);
+    }
 
     public async Task RequireAsync(JobContext job, bool queued, IReadOnlyList<CoordinationModel> pins,
         DateTimeOffset now, CancellationToken cancellation)
