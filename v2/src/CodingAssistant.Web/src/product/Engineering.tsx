@@ -66,7 +66,7 @@ function TaskBoard({run,plan}:{run:Run;plan:Plan|null}){
   </section>;
 }
 
-export function Engineering({journey,onBusy,onQuality,onPlanning,onKnowledge,onAdmitted}:{journey:JourneyState;onBusy:(busy:boolean)=>void;onQuality:()=>void;onPlanning:()=>void;onKnowledge?:()=>void;onAdmitted:()=>void}){
+export function Engineering({journey,onBusy,onQuality,onPlanning,onKnowledge,onAdmitted,manualDispatchBlocked=false}:{manualDispatchBlocked?:boolean;journey:JourneyState;onBusy:(busy:boolean)=>void;onQuality:()=>void;onPlanning:()=>void;onKnowledge?:()=>void;onAdmitted:()=>void}){
   const latest=useProjectQuery('latest-run',readRun),planning=useProjectQuery('implementation-plan',readPlan);
   const [confirm,setConfirm]=useState<{kind:'start'|'resume'|'stop';key:string}|null>(null);
   const action=useOwnerAction(onBusy,()=>{latest.reload();planning.reload();});
@@ -79,7 +79,7 @@ export function Engineering({journey,onBusy,onQuality,onPlanning,onKnowledge,onA
   function key(kind:'start'|'resume'|'stop'){return kind==='stop'?run?.run.id??'':(plan?.planSha256??'')+':'+(run?.run.id??'none')+':'+(run?.run.state??'none');}
   function request(kind:'start'|'resume'|'stop'){setConfirm({kind,key:key(kind)});}
   function dispatch(){
-    if(disabled||!confirm||confirm.key!==key(confirm.kind))return;
+    if(disabled||!confirm||confirm.key!==key(confirm.kind)||(manualDispatchBlocked&&confirm.kind!=='stop'))return;
     const kind=confirm.kind;setConfirm(null);
     if(kind==='stop'&&active&&run)void action.run(async s=>runView(await action.client.engineering('V9CancelEngineering',action.projectId,s,{path:{runId:run.run.id}}),action.projectId,run.run.id),readback);
     if(kind!=='stop'&&approved&&plan&&!active&&(kind==='start'||resumable(run,plan))){
@@ -91,7 +91,7 @@ export function Engineering({journey,onBusy,onQuality,onPlanning,onKnowledge,onA
   }
   return <section className="engineering-workroom"><div className="section-heading"><h2>Engineering workspace</h2>
     <button disabled={action.busy} onClick={()=>void action.reconcile(readback)}>Refresh saved engineering</button></div>
-    {onKnowledge&&<details><summary>Optional Knowledge for implementation</summary><button disabled={action.busy} onClick={onKnowledge}>Select Knowledge for implementation</button></details>}
+    {onKnowledge&&!manualDispatchBlocked&&<details><summary>Optional Knowledge for implementation</summary><button disabled={action.busy} onClick={onKnowledge}>Select Knowledge for implementation</button></details>}
     <p className="muted">Source-only engineering · no generated application is built, run or tested.</p>
     {readError&&<p role="alert" className="error">{readError} New admission disabled.</p>}
     {action.error&&<p role="alert" className="error">{action.error}</p>}
@@ -99,9 +99,9 @@ export function Engineering({journey,onBusy,onQuality,onPlanning,onKnowledge,onA
     {approved?<p>Current approved plan · revision {plan!.revision}</p>:<div className="next-step"><p>Engineering requires an approved current implementation plan.</p><button disabled={action.busy} onClick={onPlanning}>Review planning</button></div>}
     {plan&&<details><summary>Exact plan binding</summary><code className="digest">{plan.planSha256}</code></details>}
     <div className="button-row" id="journey-engineering" tabIndex={-1}>
-      {!run&&<button className={journey.action==='start-source'?'primary':undefined} disabled={disabled||!approved||active||!!confirm} onClick={()=>request('start')}>Start source-only engineering</button>}
-      {resumable(run,plan)&&<button className={journey.action==='resume-source'?'primary':undefined} disabled={disabled||!!confirm} onClick={()=>request('resume')}>Resume from saved source</button>}
-      {run&&!active&&<details><summary>Other engineering operations</summary><p>A new source-only run is distinct from resuming retained work. Inspect saved evidence before choosing this operation.</p><button disabled={disabled||!approved||active||!!confirm} onClick={()=>request('start')}>Start new source-only run</button></details>}
+      {!manualDispatchBlocked&&!run&&<button className={journey.action==='start-source'?'primary':undefined} disabled={disabled||!approved||active||!!confirm} onClick={()=>request('start')}>Start source-only engineering</button>}
+      {!manualDispatchBlocked&&resumable(run,plan)&&<button className={journey.action==='resume-source'?'primary':undefined} disabled={disabled||!!confirm} onClick={()=>request('resume')}>Resume from saved source</button>}
+      {!manualDispatchBlocked&&run&&!active&&<details><summary>Other engineering operations</summary><p>A new source-only run is distinct from resuming retained work. Inspect saved evidence before choosing this operation.</p><button disabled={disabled||!approved||active||!!confirm} onClick={()=>request('start')}>Start new source-only run</button></details>}
       {active&&<button disabled={disabled||!!confirm} onClick={()=>request('stop')}>Stop engineering run</button>}
     </div>
     {confirm&&<div className="confirmation"><p>{confirm.kind==='stop'?'Stop this exact run? The Host will fence late writes.':confirm.kind==='resume'?'Resume from this exact latest stopped run? The Host validates the retained prefix and source.':'Admit a new source-only run using the exact approved plan? This invokes the configured local Software Engineer. It does not permit executing generated source.'}</p>

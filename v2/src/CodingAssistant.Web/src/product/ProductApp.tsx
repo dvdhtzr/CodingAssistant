@@ -8,6 +8,8 @@ import { createMutationLedger, type MutationLedger } from './mutationLedger';
 import { useOwnerAction } from './ownerAction';
 import { useJourney } from './journeyReadback';
 import { JourneyGuide } from './JourneyGuide';
+import { CoordinationPanel, useCoordination, coordinationJourney, coordinationPending } from './CoordinationPanel';
+import { activeGrant } from './coordinationGrantModel';
 import { journeyAnchor, landingDestination } from './journeyPresentation';
 import type { JourneyState } from './journeyModel';
 import { CreateProject, DeleteProject } from './ProjectForms';
@@ -212,6 +214,15 @@ function ProjectWorkroom({ destination: route, activity, client, onBusy, onDelet
   const {mutationState,projectId}=useProjectScope();
   const recovery=useOwnerAction(onBusy,query.reload);
   const journey=useJourney(activity);
+  const coordination=useCoordination();
+  const coordinationFresh=!coordination.loading&&!coordination.error&&!!coordination.value;
+  const grant=activeGrant(coordination.value);
+  const planningOwned=grant?.state==='Approved'&&grant.phase==='Planning';
+  const sourceOwned=grant?.state==='Approved'&&grant.phase==='SourceAndReview';
+  const coordinatedState=coordinationJourney(journey.state,coordination.value,coordinationFresh);
+  const pendingCoordination=coordinationPending(grant);
+  const sourceEligible=journey.evidence.kind==='ready'&&journey.evidence.planning.plan?.current===true&&journey.evidence.planning.plan.status==='Approved';
+  const planningEligible=journey.evidence.kind==='ready'&&!sourceEligible&&['discovery','requirements','architecture','plan'].includes(journey.state.stage);
   const [landing,setLanding]=useState<{route:Destination;destination:Destination}|null>(null);
   const [focusRequest,setFocusRequest]=useState<{destination:Destination;id:string;from:Destination}|null>(null);
   const [planningEntry,setPlanningEntry]=useState(0);
@@ -261,12 +272,14 @@ function ProjectWorkroom({ destination: route, activity, client, onBusy, onDelet
     <p className="eyebrow">Saved project · Revision {project.revision}</p>
     <h1>{project.title}</h1>
     {query.error && <p role="alert" className="error">{query.error} Showing last successful readback.</p>}
-    <JourneyGuide state={journey.state} destination={destination} activity={activity} reload={journey.reload} continueTo={continueTo}
+    <JourneyGuide state={coordinatedState} destination={destination} activity={activity} reload={journey.reload} continueTo={continueTo}
       uncertain={mutationState==='uncertain'} reconciling={recovery.localBusy}
       reconcile={()=>void recovery.reconcile(s=>client.project(project.id,s))} error={recovery.error}/>
+    <CoordinationPanel query={coordination} sourceEligible={sourceEligible} planningEligible={planningEligible}
+      onBusy={onBusy} onFloor={()=>navigateFrom('floor')}/>
     {destination!=='home'&&<details className="journey-objective"><summary>Project objective</summary><p className="objective">{project.objective}</p></details>}
     {!available(destination,features)&&<p role="status">This capability is disabled on the local Host. No capability request was made.</p>}
-    {destination==='floor'&&<EngineeringFloor activity={activity} journey={journey.state} onEngineering={()=>navigate('engineering')} observatoryEnabled={features.observatoryEnabled}/>}
+    {destination==='floor'&&<EngineeringFloor activity={activity} journey={coordinatedState} onEngineering={()=>navigate('engineering')} observatoryEnabled={features.observatoryEnabled}/>}
     {destination==='activity'&&<><h2>Activity history</h2><ActivityList activity={activity}/>{features.observatoryEnabled&&<ObservationHistory/>}</>}
     {(destination==='home'||!enabledDestinations.has(destination))&&<><h2>Objective</h2><p className="objective">{project.objective}</p>
       <p className="muted">Created {new Date(project.createdUtc).toLocaleString()}</p>
@@ -274,14 +287,14 @@ function ProjectWorkroom({ destination: route, activity, client, onBusy, onDelet
       <DeleteProject client={client} project={project} onBusy={onBusy} onDeleted={onDeleted} refreshProjects={refreshProjects} blocked={mutationState!=='idle'}/></>}
     {['conversation','planning'].includes(destination)&&<div className="ef-collaborate-heading"><div><h2>Collaborate</h2><p className="muted">Your project conversation and decisions</p></div><nav aria-label="Collaboration views"><button aria-current={destination==='conversation'?'page':undefined} disabled={mutationState!=='idle'} onClick={()=>navigateFrom('conversation')}>Product conversation</button><button aria-current={destination==='planning'?'page':undefined} disabled={mutationState!=='idle'} onClick={()=>navigateFrom('planning')}>Design & plan</button></nav></div>}
     {(visited.has('conversation')||destination==='conversation')&&<div hidden={destination!=='conversation'}>
-      <Conversation journey={journey.state} onBusy={onBusy} onPlanning={()=>{const current=readNavigation(location.hash);if(current.projectId===projectId&&current.destination===route){setPlanningEntry(n=>n+1);navigateFrom('planning');}}} knowledgeEnabled={knowledgeEnabled} onKnowledge={()=>openKnowledge('requirements/draft')}/></div>}
+      <Conversation journey={coordinatedState} manualDispatchBlocked={!coordinationFresh||planningOwned||sourceOwned} coordinationPending={pendingCoordination||sourceOwned} onBusy={onBusy} onPlanning={()=>{const current=readNavigation(location.hash);if(current.projectId===projectId&&current.destination===route){setPlanningEntry(n=>n+1);navigateFrom('planning');}}} knowledgeEnabled={knowledgeEnabled} onKnowledge={()=>openKnowledge('requirements/draft')}/></div>}
     {(visited.has('planning')||destination==='planning')&&<div hidden={destination!=='planning'}>
-      <Planning journey={journey.state} entryRevision={planningEntry} requestedFocus={focusRequest?.destination==='planning'?focusRequest.id.replace(/^review-/,''):undefined} onBusy={onBusy} onConversation={()=>navigate('conversation')} onEngineering={()=>navigateFrom('engineering')} onQuality={()=>navigate('quality')} knowledgeEnabled={knowledgeEnabled} onKnowledge={()=>openKnowledge('plan/generate')}/></div>}
+      <Planning journey={coordinatedState} manualDispatchBlocked={!coordinationFresh||planningOwned||sourceOwned} coordinationPending={pendingCoordination||sourceOwned} entryRevision={planningEntry} requestedFocus={focusRequest?.destination==='planning'?focusRequest.id.replace(/^review-/,''):undefined} onBusy={onBusy} onConversation={()=>navigate('conversation')} onEngineering={()=>navigateFrom('engineering')} onQuality={()=>navigate('quality')} knowledgeEnabled={knowledgeEnabled} onKnowledge={()=>openKnowledge('plan/generate')}/></div>}
     {['conversation','planning'].includes(destination)&&<TeamConversation activity={activity}/>}
-    {(visited.has('engineering')||destination==='engineering')&&<div hidden={destination!=='engineering'}><Engineering journey={journey.state} onAdmitted={()=>navigateFrom('floor')} onBusy={onBusy} onQuality={()=>navigate('quality')} onPlanning={()=>navigate('planning')} onKnowledge={knowledgeEnabled?()=>openKnowledge('engineering/start'):undefined}/></div>}
+    {(visited.has('engineering')||destination==='engineering')&&<div hidden={destination!=='engineering'}><Engineering journey={coordinatedState} manualDispatchBlocked={!coordinationFresh||sourceOwned||planningOwned} onAdmitted={()=>navigateFrom('floor')} onBusy={onBusy} onQuality={()=>navigate('quality')} onPlanning={()=>navigate('planning')} onKnowledge={knowledgeEnabled?()=>openKnowledge('engineering/start'):undefined}/></div>}
     {destination==='knowledge'&&features.knowledgeEnabled&&<EmbeddedCapability key={'knowledge:'+role} kind="knowledge" role={role} onBusy={onBusy} onMcp={features.mcpFixtureEnabled?()=>navigate('mcp'):undefined}/>}
     {destination==='mcp'&&features.mcpFixtureEnabled&&<EmbeddedCapability kind="mcp" onBusy={onBusy}/>}
-    {(visited.has('quality')||destination==='quality')&&<div hidden={destination!=='quality'}><Quality journey={journey.state} onBusy={onBusy} onEngineering={()=>navigate('engineering')} onKnowledge={knowledgeEnabled?kind=>openKnowledge(kind==='lead'?'lead-review/start':'qa-review/start'):undefined}/></div>}
+    {(visited.has('quality')||destination==='quality')&&<div hidden={destination!=='quality'}><Quality journey={coordinatedState} manualDispatchBlocked={!coordinationFresh||sourceOwned||planningOwned} onBusy={onBusy} onEngineering={()=>navigate('engineering')} onKnowledge={knowledgeEnabled?kind=>openKnowledge(kind==='lead'?'lead-review/start':'qa-review/start'):undefined}/></div>}
   </section>;
 }
 

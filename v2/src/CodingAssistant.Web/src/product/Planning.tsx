@@ -115,7 +115,7 @@ function PlanDetails({plan,disabled,eligible,primary=false,approve}:{plan:Plan;d
   </article>;
 }
 
-export function Planning({journey,onBusy,onConversation,onEngineering,onQuality,knowledgeEnabled,onKnowledge,requestedFocus,entryRevision}:{journey:JourneyState;onBusy:(busy:boolean)=>void;onConversation:()=>void;onEngineering:()=>void;onQuality:()=>void;knowledgeEnabled:boolean;onKnowledge:()=>void;requestedFocus?:string;entryRevision:number}){
+export function Planning({journey,onBusy,onConversation,onEngineering,onQuality,knowledgeEnabled,onKnowledge,requestedFocus,entryRevision,manualDispatchBlocked=false,coordinationPending=false}:{manualDispatchBlocked?:boolean;coordinationPending?:boolean;journey:JourneyState;onBusy:(busy:boolean)=>void;onConversation:()=>void;onEngineering:()=>void;onQuality:()=>void;knowledgeEnabled:boolean;onKnowledge:()=>void;requestedFocus?:string;entryRevision:number}){
   const interview=useInterview(), decisions=useProjectQuery('decisions',readDecisions), plan=useProjectQuery('implementation-plan',readPlan);
   const [focus,setFocus]=useState<{id:string;binding:string|null}|null>(null);
   const [seenEntry,setSeenEntry]=useState(entryRevision);
@@ -125,7 +125,7 @@ export function Planning({journey,onBusy,onConversation,onEngineering,onQuality,
   const readback=(signal:AbortSignal)=>Promise.all([action.client.interview(action.projectId,signal),action.client.decisions(action.projectId,signal),action.client.plan(action.projectId,signal)]);
   const spec=interview.value?.specification??null;
   const readError=interview.error||decisions.error||plan.error;
-  const disabled=interview.loading||decisions.loading||plan.loading||!!readError||action.busy||action.uncertain;
+  const disabled=interview.loading||decisions.loading||plan.loading||!!readError||action.busy||action.uncertain||coordinationPending;
   const ready=spec?.status==='Approved';
   const latest=decisions.value?.decisions??[];
   const currentPlan=plan.value?.plan??null;
@@ -158,12 +158,12 @@ export function Planning({journey,onBusy,onConversation,onEngineering,onQuality,
       }).then(saved=>{if(saved&&next)setFocus(old=>!old||old.id===d.topic?{id:next!,binding}:old);});
   };
   function recommend(topic:string,d:Decision|undefined){
-    if(disabled||!spec||!ready)return;
+    if(manualDispatchBlocked||disabled||!spec||!ready)return;
     void action.run(signal=>action.client.recommend(action.projectId,{schemaVersion:1,specificationVersion:spec.version,specificationSha256:spec.sha256,
       topic,expectedRevision:d?.revision??0},signal),readback);
   }
   const propose=(topic:string,d:Decision|undefined,rationale:string,options:S['ArchitectureOption'][],recommendedOptionId:string)=>{
-    if(disabled||!spec||!ready)return Promise.resolve(false);
+    if(manualDispatchBlocked||disabled||!spec||!ready)return Promise.resolve(false);
     return action.run(signal=>action.client.propose(action.projectId,{schemaVersion:1,specificationVersion:spec.version,specificationSha256:spec.sha256,
       topic,expectedRevision:d?.revision??0,rationale,options,recommendedOptionId},signal),readback);
   };
@@ -183,7 +183,7 @@ export function Planning({journey,onBusy,onConversation,onEngineering,onQuality,
     if(saved)onEngineering();
   }
   function generate(){
-    if(disabled||!spec||!ready||!architecture?.readyForSourceGeneration||!architecture.architectureSha256)return;
+    if(manualDispatchBlocked||disabled||!spec||!ready||!architecture?.readyForSourceGeneration||!architecture.architectureSha256)return;
     void action.run(signal=>action.client.generatePlan(action.projectId,{schemaVersion:1,specificationVersion:spec.version,
       specificationSha256:spec.sha256,architectureSha256:architecture.architectureSha256,expectedRevision:currentPlan?.revision??0},signal),readback);
   }
@@ -223,18 +223,18 @@ export function Planning({journey,onBusy,onConversation,onEngineering,onQuality,
         {!d&&<p className="muted">No saved decision for this topic.</p>}
         {d&&(d.status==='Approved'&&currentDecision(d,spec)?<details><summary>Approved · {d.options.find(o=>o.id===d.selectedOptionId)?.label??'Choice unavailable'}</summary>
           <DecisionCard key={d.proposalSha256} decision={d} eligible={true} disabled={disabled} review={review}/></details>:<DecisionCard key={d.proposalSha256} decision={d} eligible={currentDecision(d,spec)} disabled={disabled} primary={journey.action==='review-architecture'&&journey.topic===topic} review={review}/>)}
-        {requiredTopics.some(t=>t===topic)&&(d&&currentDecision(d,spec)&&['Proposed','Approved'].includes(d.status)?<details><summary>Request a different recommendation</summary><button disabled={disabled||!ready} onClick={()=>recommend(topic,d)}>Request new recommendation</button></details>:<button className={journey.action==='request-architecture'&&journey.topic===topic?'primary':undefined} disabled={disabled||!ready} onClick={()=>recommend(topic,d)}>{d?'Request new recommendation':'Request recommendation'}</button>)}
-        <details><summary>Owner-authored alternative proposal</summary><OwnerProposal key={d?.proposalSha256??topic} topic={topic} disabled={disabled||!ready}
-          submit={(rationale,options,recommended)=>propose(topic,d,rationale,options,recommended)}/></details>
+        {!manualDispatchBlocked&&requiredTopics.some(t=>t===topic)&&(d&&currentDecision(d,spec)&&['Proposed','Approved'].includes(d.status)?<details><summary>Request a different recommendation</summary><button disabled={disabled||!ready} onClick={()=>recommend(topic,d)}>Request new recommendation</button></details>:<button className={journey.action==='request-architecture'&&journey.topic===topic?'primary':undefined} disabled={disabled||!ready} onClick={()=>recommend(topic,d)}>{d?'Request new recommendation':'Request recommendation'}</button>)}
+        {!manualDispatchBlocked&&<details><summary>Owner-authored alternative proposal</summary><OwnerProposal key={d?.proposalSha256??topic} topic={topic} disabled={disabled||!ready}
+          submit={(rationale,options,recommended)=>propose(topic,d,rationale,options,recommended)}/></details>}
         {d&&<><button onClick={()=>setHistory(old=>old===topic?null:topic)}>{history===topic?'Hide':'View'} decision history</button>{history===topic&&<History topic={topic}/>}</>}
       </section>;
     })}
-    {knowledgeEnabled&&<details><summary>Optional Knowledge for planning</summary><button disabled={action.busy} onClick={onKnowledge}>Select Knowledge for architecture or planning</button></details>}
+    {knowledgeEnabled&&!manualDispatchBlocked&&<details><summary>Optional Knowledge for planning</summary><button disabled={action.busy} onClick={onKnowledge}>Select Knowledge for architecture or planning</button></details>}
     <section id="review-plan" tabIndex={-1} hidden={selected!=='plan'} className="ef-decision-panel">
       <h3>Technical Lead</h3>
       {architecture&&<p>Architecture readiness: {architecture.status}{architecture.blockingTopics.length?' · Blocking: '+architecture.blockingTopics.join(', '):''}</p>}
-      {currentPlan&&eligiblePlan?<details><summary>Generate a different plan revision</summary><button disabled={disabled||!ready||!architecture?.readyForSourceGeneration} onClick={generate}>Generate new plan revision</button></details>:<button className={journey.action==='generate-plan'?'primary':undefined} disabled={disabled||!ready||!architecture?.readyForSourceGeneration} onClick={generate}>
-        {currentPlan?'Generate new plan revision':'Generate implementation plan'}</button>}
+      {!manualDispatchBlocked&&(currentPlan&&eligiblePlan?<details><summary>Generate a different plan revision</summary><button disabled={disabled||!ready||!architecture?.readyForSourceGeneration} onClick={generate}>Generate new plan revision</button></details>:<button className={journey.action==='generate-plan'?'primary':undefined} disabled={disabled||!ready||!architecture?.readyForSourceGeneration} onClick={generate}>
+        {currentPlan?'Generate new plan revision':'Generate implementation plan'}</button>)}
       {currentPlan&&<PlanDetails key={currentPlan.planSha256} plan={currentPlan} eligible={eligiblePlan} disabled={disabled} primary={journey.action==='approve-plan'}
         approve={()=>void approveCurrentPlan(currentPlan)}/>}
       {plan.value?.history.filter(p=>p.planSha256!==currentPlan?.planSha256).map(p=><details key={p.planSha256}>

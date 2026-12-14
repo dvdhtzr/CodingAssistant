@@ -67,7 +67,7 @@ function ReviewDetails({review,kind,current}:{review:Review;kind:ReviewKind;curr
   </article>;
 }
 
-export function Quality({journey,onBusy,onEngineering,onKnowledge}:{journey:JourneyState;onBusy:(busy:boolean)=>void;onEngineering:()=>void;onKnowledge?:(kind:ReviewKind)=>void}){
+export function Quality({journey,onBusy,onEngineering,onKnowledge,manualDispatchBlocked=false}:{manualDispatchBlocked?:boolean;journey:JourneyState;onBusy:(busy:boolean)=>void;onEngineering:()=>void;onKnowledge?:(kind:ReviewKind)=>void}){
   const latest=useProjectQuery('latest-run',readRun),delivery=useProjectQuery('delivery-evidence',readDelivery),lead=useProjectQuery('latest-lead',readLead),qa=useProjectQuery('latest-qa',readQa);
   const [historical,setHistorical]=useState('');
   const [scopeOpen,setScopeOpen]=useState(false),[atlasOpen,setAtlasOpen]=useState(false),[importsOpen,setImportsOpen]=useState(false);
@@ -81,7 +81,7 @@ export function Quality({journey,onBusy,onEngineering,onKnowledge}:{journey:Jour
   const eligible=!!run&&!!d&&sameSource(run,d)&&d.currentSource&&d.implementationComplete&&!!d.sourceSha256&&!!d.lineageSha256&&run.run.state==='Generated';
   const reviewActive=lead.value?.state==='Running'||qa.value?.state==='Running';
   const key=(kind:ReviewKind,verb:'start'|'stop')=>verb==='start'?(d?.runId??'')+':'+(d?.sourceSha256??'')+':'+(d?.lineageSha256??''):(kind==='lead'?lead.value:qa.value)?.bindingSha256??'';
-  function dispatch(){if(disabled||!confirm||key(confirm.kind,confirm.verb)!==confirm.binding)return;
+  function dispatch(){if(disabled||!confirm||key(confirm.kind,confirm.verb)!==confirm.binding||(manualDispatchBlocked&&confirm.verb==='start'))return;
     const {kind,verb}=confirm;setConfirm(null);const r=kind==='lead'?lead.value:qa.value;
     if(verb==='start'&&eligible&&!reviewActive&&run&&d?.sourceSha256)void action.run(async s=>reviewView(await action.client.engineering(kind==='lead'?'V9StartLeadReview':'V9StartQaReview',action.projectId,s,{body:{runId:run.run.id,sourceSha256:d.sourceSha256}}),action.projectId,kind),readback);
     if(verb==='stop'&&r?.state==='Running')void action.run(async s=>reviewView(await action.client.engineering(kind==='lead'?'V9CancelLeadReview':'V9CancelQaReview',action.projectId,s,{path:{reviewId:r.id}}),action.projectId,kind,r.id),readback);
@@ -91,11 +91,11 @@ export function Quality({journey,onBusy,onEngineering,onKnowledge}:{journey:Jour
     {error&&<p role="alert" className="error">{error} New review actions disabled.</p>}{action.error&&<p role="alert" className="error">{action.error}</p>}
     {!run&&!latest.loading&&<button onClick={onEngineering}>Open engineering workspace</button>}
     <section className="next-step" id="journey-reviews" tabIndex={-1}><h3>Independent reviews</h3>
-      {onKnowledge&&<details><summary>Optional Knowledge for independent review</summary><div className="button-row"><button disabled={action.busy} onClick={()=>onKnowledge('lead')}>Select Knowledge for Lead review</button><button disabled={action.busy} onClick={()=>onKnowledge('qa')}>Select Knowledge for QA review</button></div></details>}
+      {onKnowledge&&!manualDispatchBlocked&&<details><summary>Optional Knowledge for independent review</summary><div className="button-row"><button disabled={action.busy} onClick={()=>onKnowledge('lead')}>Select Knowledge for Lead review</button><button disabled={action.busy} onClick={()=>onKnowledge('qa')}>Select Knowledge for QA review</button></div></details>}
       {!eligible&&<p>Start is unavailable until the Host reports complete current source and exact lineage.</p>}
       {(['lead','qa'] as const).map(kind=>{const r=kind==='lead'?lead.value:qa.value;return <div key={kind}>
         {r?<ReviewDetails review={r} kind={kind} current={currentReview(r,run,d)}/>:<p>No saved {kind==='lead'?'Lead':'QA'} review.</p>}
-        {r?.state==='Reviewed'&&currentReview(r,run,d)?<details><summary>Request another independent {kind==='lead'?'Lead':'QA'} review</summary><button disabled={disabled||!eligible||reviewActive||!!confirm} onClick={()=>setConfirm({kind,verb:'start',binding:key(kind,'start')})}>Start independent {kind==='lead'?'Lead':'QA'} review</button></details>:<button className={journey.action===(kind==='lead'?'start-lead-review':'start-qa-review')&&!confirm?'primary':undefined} disabled={disabled||!eligible||reviewActive||!!confirm} onClick={()=>setConfirm({kind,verb:'start',binding:key(kind,'start')})}>Start independent {kind==='lead'?'Lead':'QA'} review</button>}
+        {!manualDispatchBlocked&&(r?.state==='Reviewed'&&currentReview(r,run,d)?<details><summary>Request another independent {kind==='lead'?'Lead':'QA'} review</summary><button disabled={disabled||!eligible||reviewActive||!!confirm} onClick={()=>setConfirm({kind,verb:'start',binding:key(kind,'start')})}>Start independent {kind==='lead'?'Lead':'QA'} review</button></details>:<button className={journey.action===(kind==='lead'?'start-lead-review':'start-qa-review')&&!confirm?'primary':undefined} disabled={disabled||!eligible||reviewActive||!!confirm} onClick={()=>setConfirm({kind,verb:'start',binding:key(kind,'start')})}>Start independent {kind==='lead'?'Lead':'QA'} review</button>)}
         {r?.state==='Running'&&<button disabled={disabled||!!confirm} onClick={()=>setConfirm({kind,verb:'stop',binding:key(kind,'stop')})}>Stop {kind==='lead'?'Lead':'QA'} review</button>}</div>;})}
       {confirm&&<div className="confirmation"><p>{confirm.verb==='start'?'Request the configured independent reviewer for this exact source and lineage?':'Stop this exact independent review?'}</p>
         <p className="digest">{confirm.binding}</p><button className="primary" disabled={disabled||key(confirm.kind,confirm.verb)!==confirm.binding} onClick={dispatch}>Confirm {confirm.verb}</button><button onClick={()=>setConfirm(null)}>Cancel</button></div>}

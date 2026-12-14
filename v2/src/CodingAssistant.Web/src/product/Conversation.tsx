@@ -41,13 +41,13 @@ function Composer({ message, final, disabled, primary, submit }: {message:Messag
   </form>;
 }
 
-export function Conversation({journey,onBusy,onPlanning,knowledgeEnabled,onKnowledge}: {journey:JourneyState;onBusy:(busy:boolean)=>void;onPlanning:()=>void;knowledgeEnabled:boolean;onKnowledge:()=>void}) {
+export function Conversation({journey,onBusy,onPlanning,knowledgeEnabled,onKnowledge,manualDispatchBlocked=false,coordinationPending=false}: {manualDispatchBlocked?:boolean;coordinationPending?:boolean;journey:JourneyState;onBusy:(busy:boolean)=>void;onPlanning:()=>void;knowledgeEnabled:boolean;onKnowledge:()=>void}) {
   const query=useInterview();
   const [inspectConversation,setInspectConversation]=useState(false);
   const action=useOwnerAction(onBusy,query.reload);
   const readback=(signal:AbortSignal)=>action.client.interview(action.projectId,signal);
   const interview=query.value;
-  const disabled=query.loading||!!query.error||action.busy||action.uncertain;
+  const disabled=query.loading||!!query.error||action.busy||action.uncertain||coordinationPending;
   if(!interview)return <section><h2>Product Owner</h2><p role={query.error?'alert':'status'}>{query.error??'Reading saved conversation…'}</p>
     {query.error&&<button onClick={query.reload}>Retry</button>}</section>;
   const last=interview.messages.at(-1);
@@ -55,7 +55,7 @@ export function Conversation({journey,onBusy,onPlanning,knowledgeEnabled,onKnowl
   const focus=conversationFocus(interview.specification,interview.readyForSpecification,answers,journey);
   const submit=(message:string|null)=>action.run(signal=>action.client.interviewTurn(action.projectId,
     {expectedSequence:interview.lastSequence,message,model:interview.model},signal),readback);
-  const draft=()=>action.run(signal=>action.client.draftSpecification(action.projectId,{expectedSequence:interview.lastSequence,model:interview.model},signal),readback);
+  const draft=()=>manualDispatchBlocked?Promise.resolve(false):action.run(signal=>action.client.draftSpecification(action.projectId,{expectedSequence:interview.lastSequence,model:interview.model},signal),readback);
   const approve=async(spec:Specification)=>{
     const saved=await action.run(signal=>action.client.approveSpecification(action.projectId,{version:spec.version,sha256:spec.sha256},signal),readback,
       fresh=>fresh.specification?.status==='Approved'&&fresh.specification.version===spec.version&&fresh.specification.sha256===spec.sha256);
@@ -75,9 +75,9 @@ export function Conversation({journey,onBusy,onPlanning,knowledgeEnabled,onKnowl
       <article className={'message '+(last.role==='owner'?'owner':'assistant')} hidden={focus!=='question'&&!inspectConversation}><strong>{last.role==='owner'?'You':'Product Owner'}</strong><p>{last.content}</p></article>
       {answers<13&&last.role==='assistant'&&<div hidden={focus!=='question'&&!inspectConversation}><Composer key={last.sequence} message={last} final={interview.nextTurnIsFinalAnswer} disabled={disabled} primary={journey.action==='answer-question'} submit={submit}/></div>}
       {interview.readyForSpecification&&answers>0&&<div className="next-step ef-requirements-draft"><h2>Requirements</h2>
-        <p>Draft the specification from this saved conversation. Review it before approving.</p>
-        {interview.specification&&interview.specification.status!=='Superseded'?<details><summary>Revise the saved requirements</summary><button disabled={disabled} onClick={()=>void draft()}>Draft new specification version</button></details>:<button className={journey.action==='draft-specification'?'primary':undefined} disabled={disabled} onClick={()=>void draft()}>{interview.specification?'Draft new specification version':'Draft specification'}</button>}
-        {knowledgeEnabled&&<details><summary>Optional Knowledge for requirements</summary><button disabled={action.busy} onClick={onKnowledge}>Select Knowledge for requirements drafting</button></details>}
+        <p>{manualDispatchBlocked?'Host coordination prepares the requirements when eligible. Review the saved specification before approval.':'Draft the specification from this saved conversation. Review it before approving.'}</p>
+        {!manualDispatchBlocked&&(interview.specification&&interview.specification.status!=='Superseded'?<details><summary>Revise the saved requirements</summary><button disabled={disabled} onClick={()=>void draft()}>Draft new specification version</button></details>:<button className={journey.action==='draft-specification'?'primary':undefined} disabled={disabled} onClick={()=>void draft()}>{interview.specification?'Draft new specification version':'Draft specification'}</button>)}
+        {knowledgeEnabled&&!manualDispatchBlocked&&<details><summary>Optional Knowledge for requirements</summary><button disabled={action.busy} onClick={onKnowledge}>Select Knowledge for requirements drafting</button></details>}
       </div>}
     </>}
     {interview.specification&&<section className="next-step ef-specification" id="journey-specification" tabIndex={-1}><h2>Saved specification</h2>
