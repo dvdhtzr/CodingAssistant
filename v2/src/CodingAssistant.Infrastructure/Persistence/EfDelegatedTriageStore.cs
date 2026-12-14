@@ -21,6 +21,7 @@ internal sealed class EfDelegatedTriageStore(IDbContextFactory<AppDbContext> con
     public Task<CollaborationDecisionAdmission> AdmitAsync(ProjectId project, string sessionId, StartDelegatedTriageRequest request,
         string model, string digest, CancellationToken cancellation) => TransactionAsync(async db =>
         {
+            await EfRepairProposalStore.RequireNoActiveSourceCoordinationAsync(db, project, cancellation);
             var session = await EfCollaborationStore.FindAsync(db, project, sessionId, cancellation);
             session.RequireAwaitingDecision(request.ExpectedRevision);
             if (session.BindingSha256 != request.BindingSha256)
@@ -208,6 +209,7 @@ internal sealed class EfDelegatedTriageStore(IDbContextFactory<AppDbContext> con
         AppDbContext db, JobContext work, bool running, CancellationToken cancellation)
     {
         var project = work.ProjectId ?? throw new DomainException(ErrorCode.InvalidInput);
+        await EfRepairProposalStore.RequireNoActiveSourceCoordinationAsync(db, project, cancellation);
         var job = await db.Jobs.SingleOrDefaultAsync(j => j.ProjectId == project && j.Id == work.Id &&
             j.Kind == DelegatedTriageService.JobKind, cancellation) ?? throw new DomainException(ErrorCode.NotFound);
         if (job.State != (running ? JobState.Running : JobState.Queued) || job.Attempt != (running ? 1 : 0) ||
