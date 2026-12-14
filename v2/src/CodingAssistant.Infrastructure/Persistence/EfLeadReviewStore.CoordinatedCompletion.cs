@@ -139,11 +139,28 @@ internal sealed partial class EfLeadReviewStore
 
         var pin = approved.Models.Single(m => m.Role == AgentRole.LeadSoftwareEngineer);
         var expected = Binding(source, pin.Name, pin.Digest) with { CoordinationOrigin = origin };
-        if (expected != binding || await RequireLeadReservationAsync(context, grant, predecessor, expected, intent,
-            cancellation) != job)
+        var retained = await RequireLeadReservationAsync(context, grant, predecessor, expected, intent, cancellation);
+        if (expected != binding || retained.Id != job.Id || retained.PayloadJson != job.PayloadJson ||
+            retained.BindingSha256 != job.BindingSha256)
         {
             throw new DomainException(ErrorCode.DelegationNotAuthorized);
         }
+
+        var sourceRequest = new JobContext(sourceJob.Id, sourceJob.Kind, sourceJob.ProjectId, sourceJob.Attempt,
+            sourceJob.PayloadJson, sourceJob.BindingSha256);
+        var sourcePayload = sourceRequest.Payload<EngineeringRunJob>();
+        if (sourcePayload.RunId != source.State.Run.Id || sourcePayload.ProjectId != grant.ProjectId.Value ||
+            sourcePayload.CoordinationAdmissionSha256 != sourceBinding.SourceAdmissionSha256 ||
+            sourcePayload.BoundedAdmissionSha256 is not null || sourcePayload.KnowledgeGrant is not null ||
+            sourcePayload.KnowledgePreviousRunId is not null)
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+
+        await EfEngineeringStore.RequireSourceConfirmationAsync(context, grant, predecessor, source.State.Run.Id,
+            sourceJob.Id, sourceBinding.SourceAdmissionSha256!, cancellation);
+        await EfCoordinationSourceExecutionStore.RequireRetainedSourceReceiptAsync(context, sourceRequest,
+            source.State, grant, predecessor, origin.SourceResultSha256, cancellation);
 
         var request = new JobContext(job.Id, job.Kind, job.ProjectId, job.Attempt, job.PayloadJson, job.BindingSha256);
         await RequireLeadReceiptAsync(context, request, grant, intent, binding, review, source,

@@ -58,17 +58,28 @@ internal sealed partial class EfCoordinationSourceExecutionStore
     {
         var work = await EfEngineeringStore.RequireCoordinatedSourceAsync(context, job, false,
             currentModels, now, cancellation, completed: true);
-        var receipt = await BuildTerminalReceiptAsync(context, job, work.State, work.Grant, work.Intent, cancellation);
+        await RequireRetainedSourceReceiptAsync(context, job, work.State, work.Grant, work.Intent,
+            resultSha256, cancellation);
+    }
+
+    // Readback only, for an already validated source identity. This does not
+    // establish current grant authority or permit a successor.
+    internal static async Task RequireRetainedSourceReceiptAsync(AppDbContext context, JobContext job,
+        EngineeringRunState state, CoordinationGrant grant, CoordinationIntent intent, string resultSha256,
+        CancellationToken cancellation)
+    {
+        var receipt = await BuildTerminalReceiptAsync(context, job, state, grant, intent, cancellation);
         var digest = CanonicalJson.Hash(receipt).Value;
         var payload = JsonSerializer.Serialize(receipt);
-        var rows = await context.ActivityEvents.Where(e => e.ProjectId == work.Grant.ProjectId &&
+        var rows = await context.ActivityEvents.Where(e => e.ProjectId == grant.ProjectId &&
             e.Kind == "CoordinationSourceCompleted" && e.ReferenceType == "CoordinationIntent" &&
-            e.ReferenceId == work.Intent.Id).Take(2).ToListAsync(cancellation);
-        if (rows.Count != 1 || digest != resultSha256 || work.Intent.ResultSha256 != digest ||
-            work.State.Run.Phase != "SourceOnlyGenerated" || work.State.Run.UpdatedUtc != work.Intent.FinishedUtc ||
+            e.ReferenceId == intent.Id).Take(2).ToListAsync(cancellation);
+        if (intent.State != CoordinationIntentState.Succeeded || rows.Count != 1 || digest != resultSha256 ||
+            intent.ResultSha256 != digest || state.Run.Phase != "SourceOnlyGenerated" ||
+            state.Run.UpdatedUtc != intent.FinishedUtc ||
             rows[0].Actor != ActivityActor.Host || rows[0].Origin != ActivityOrigin.HostObservation ||
-            rows[0].CreatedUtc != work.Intent.FinishedUtc || rows[0].SourceSha256 != receipt.SourceSha256 ||
-            rows[0].Model != work.State.Run.Model || rows[0].PayloadJson != payload)
+            rows[0].CreatedUtc != intent.FinishedUtc || rows[0].SourceSha256 != receipt.SourceSha256 ||
+            rows[0].Model != state.Run.Model || rows[0].PayloadJson != payload)
         {
             throw new DomainException(ErrorCode.DelegationNotAuthorized);
         }

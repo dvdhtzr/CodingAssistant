@@ -283,7 +283,7 @@ internal sealed partial class EfEngineeringStore
         return (state, grant, intent);
     }
 
-    private static async Task RequireSourceConfirmationAsync(AppDbContext context, CoordinationGrant grant,
+    internal static async Task RequireSourceConfirmationAsync(AppDbContext context, CoordinationGrant grant,
         CoordinationIntent intent, string runId, JobId jobId, string admission, CancellationToken cancellation)
     {
         var receipts = await context.ActivityEvents.Where(e => e.ProjectId == grant.ProjectId &&
