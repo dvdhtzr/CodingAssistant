@@ -1,5 +1,17 @@
 # Engineering Floor — approved product experience correction
 
+## EF5 affected validation and development closeout — 2026-12-14
+
+Disposition: EF5.1–EF5.5 source implementation and affected local validation complete, based on the owner-supplied EF5_AFFECTED_VALIDATION_PASS summary. Proceed to EF6 owner hands-on usability review first under the existing approved roadmap. This is development closeout, not final Engineering Floor product acceptance.
+
+- Qualified candidate: `2c59b8a87af8d1ee21c023964c55960a07747fd0`; tree `0ef1448b5f42850812855448e7cad6965eaaa135`.
+- Owner-reported evidence: `C:\Users\dvdht\AppData\Local\CodingAssistant-EF5Acceptance\2c59b8a87af8-7c0a100404654c14b2985ab8290ab341`.
+- Reported passes: exact repository/ref/ancestry/tree checks, exactly 21 changed files, diff check, locked dependencies using portable Node v22.24.0, frontend unit and contract tests, typecheck and production builds, Chromium toolchain and model-free browser regression, clean detached candidate and unchanged original checkout/published refs.
+- Independent repository readback confirms the candidate identity, five-commit ancestry, exact changed-file scope, development ref `e9686a880bd2c2951aa25c9f8b713477342ed99e` and main ref `fbb1942f64c9cead5755c5a83e7b507dca6f198f` at closeout preparation. Local logs were not independently inspected; retain the original evidence directory. No test counts or log hashes are asserted. The closeout changes documentation only.
+- Retain EF4 backend and real-Host fixture qualification as unchanged-scope evidence; do not repeat broad validation merely to close EF5. No actual inference, generated application execution, actual project authority activation, replay, main merge, hosted CI or production promotion was reported or performed for this checkpoint.
+
+Next: EF6 owner hands-on review first, using the retained Calculation Journal or explicitly agreed disposable fixture. Assess clear single meaningful owner action, natural collaboration and engineering observation, contextual inspection of saved artifacts, compact layout, keyboard access, preserved historical/current identity, and honest stopped/blocked/uncertain recovery. Record specific friction with exact view/state and evidence; correct only grounded issues under the approved plan. Then run one consolidated affected regression/browser/real Host acceptance gate including the complete approved EF4 acceptance matrix, retaining unchanged evidence with explicit scope. Obtain explicit owner disposition before AET-11 resumes; AO6 and V10 remain subsequent. No main merge or execution promotion is implied. Preserve all previous milestone evidence and safeguards.
+
 ## EF5 integrated contextual inspection — source candidate, validation pending — 2026-12-14
 
 Disposition: EF5 integration source authored as four detached development commits, awaiting consolidated affected frontend pre-CI validation. EF4 closeout remains unchanged. Do not treat authored tests as passing evidence, publish the candidate, merge to main, or advance beyond the approved EF6 gate.
