@@ -1,5 +1,9 @@
 # Coordinated V2 / Agent Observatory roadmap
 
+## EF4.3a — task/terminal receipt regression source checkpoint
+
+Extended the migrated-SQLite source fixture to cover mandatory candidate acceptance, response substitution and changed reviewer-pin refusal at commit, duplicate task commit refusal, incomplete run finish refusal, complete two-task source/receipt chain, exact succeeded job readback, and a missing terminal predecessor task receipt stopping the grant uncertain while preserving saved source. Authored only; compilation and model-free regression execution pending. No live grant or scheduling activation.
+
 ## EF4.3a — internal handler integration (unvalidated source checkpoint)
 
 The original EngineeringRunHandler now selects the exact coordinated branch only for a marked durable reservation and the registered source authority adapter. It starts each task transactionally, uses the original bound SE transport or the actual selected qualified native/streaming mode with no fallback, commits only an exact validated candidate, and requires the terminal receipt before success. Existing ordinary owner cancellation and failure fences remain; no source grant API, public caller, reservation scheduler, automatic review continuation or actual project activation exists. Provider lease checks use the transaction's current Host clock, not an earlier request timestamp. EF4.3a source integration is pending compilation, model-free regression and independent receipt review, not accepted. EF4.3b–e, EF4.4–5 and EF5/EF6 remain open in approved order.

@@ -1,4 +1,6 @@
+using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Coordination;
+using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Application.Projects;
@@ -22,8 +24,11 @@ public sealed class CoordinationSourceFenceTests(TestDatabase db) : IClassFixtur
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    [Fact]
-    public async Task Exact_source_confirmation_reserves_once_and_failed_job_fences_grant()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task Exact_source_confirmation_reserves_once_and_terminal_receipts_fence_continuation(int disposition)
     {
         var now = DateTimeOffset.UtcNow;
         var project = Project.Create(HexId.New(), "Coordination notes", "Keep notes offline", now);
@@ -177,9 +182,74 @@ public sealed class CoordinationSourceFenceTests(TestDatabase db) : IClassFixtur
 
         Assert.True(await leases.FinishCoordinatedAsync(lease, accepted, round, pins, Token));
 
+        var firstResult = new EngineeringResult(new EngineeringChangeSet("Creates the notes page entry point.",
+            [new EngineeringFileChange("index.html", "Browser entry point", "<!doctype html>")], []), response);
+        var invocation = new CoordinationSourceInvocation(round, authority);
+        var ledger = new NoGraphLedger();
+        await Assert.ThrowsAsync<DomainException>(() => authority.CommitTaskAsync(invocation, firstResult, null, ledger, Token));
+        invocation.Accept(new AcceptedAgentReply("fixture response", lease.Id, pins[0].Digest, response));
+        await Assert.ThrowsAsync<DomainException>(() => authority.CommitTaskAsync(invocation,
+            firstResult with { ResponseSha256 = Sha256Hex.Of("substituted answer").Value }, null, ledger, Token));
+        models.Digests[defaults.Qa] = changed[2].Digest;
+        await Assert.ThrowsAsync<DomainException>(() => authority.CommitTaskAsync(invocation, firstResult, null, ledger, Token));
+        models.Digests[defaults.Qa] = pins[2].Digest;
+        await authority.CommitTaskAsync(invocation, firstResult, null, ledger, Token);
+        await Assert.ThrowsAsync<DomainException>(() => authority.CommitTaskAsync(invocation, firstResult, null, ledger, Token));
+        await Assert.ThrowsAsync<DomainException>(() => authority.FinishAsync(round.Job, readback, Token));
+
+        if (disposition != 0)
+        {
+            var second = await authority.StartTaskAsync(round.Job, readback, "note-storage", Token);
+            var secondLease = InferenceLease.Start(project.Id, AgentRole.SoftwareEngineer, second.ReferenceId,
+                second.SourceSha256, pins[0].Name, DateTimeOffset.UtcNow);
+            var secondResponse = Sha256Hex.Of("second fixture response").Value;
+            await leases.StartCoordinatedAsync(secondLease, Started(secondLease, second.AdmissionPayload()), second, pins, Token);
+            secondLease.Observe(new ResponseObservation(pins[0].Digest, pins[0].Digest, secondResponse));
+            secondLease.Finish(InferenceLeaseState.ResponseAccepted, DateTimeOffset.UtcNow);
+            var secondAccepted = ActivityEvent.Create(project.Id, "OllamaResponseAccepted", DateTimeOffset.UtcNow,
+                new ActivityDetails(ActivityActor.SoftwareEngineer, ReferenceType: "OllamaRequest", ReferenceId: secondLease.Id,
+                    SourceSha256: second.SourceSha256, Model: secondLease.Model));
+            Assert.True(await leases.FinishCoordinatedAsync(secondLease, secondAccepted, second, pins, Token));
+            var secondInvocation = new CoordinationSourceInvocation(second, authority);
+            secondInvocation.Accept(new AcceptedAgentReply("second fixture response", secondLease.Id, pins[0].Digest, secondResponse));
+            await authority.CommitTaskAsync(secondInvocation,
+                new EngineeringResult(new EngineeringChangeSet("Adds the browser storage helper.",
+                    [new EngineeringFileChange("app.js", "Browser storage helper", "const storage = [];")], []), secondResponse),
+                null, ledger, Token);
+
+            var result = await authority.FinishAsync(second.Job, readback, Token);
+            await authority.RequireCommittedAsync(second.Job, result, Token);
+            await Assert.ThrowsAsync<DomainException>(() => authority.RequireCommittedAsync(second.Job,
+                Sha256Hex.Of("wrong result").Value, Token));
+            if (disposition == 2)
+            {
+                // Simulate a missing retained receipt; do not infer success from the generated run alone.
+                await using var tamper = await db.Contexts.CreateDbContextAsync(Token);
+                Assert.Equal(1, await tamper.ActivityEvents.Where(e => e.ProjectId == project.Id &&
+                    e.Kind == "CoordinationSourceTaskCommitted" && e.ReferenceSequence == 1).ExecuteDeleteAsync(Token));
+                await Assert.ThrowsAsync<DomainException>(() => authority.RequireCommittedAsync(second.Job, result, Token));
+            }
+
+            persisted.Succeed(DateTimeOffset.UtcNow);
+            await jobStore.SaveAsync(persisted, null, Token);
+            await using var terminal = await db.Contexts.CreateDbContextAsync(Token);
+            var terminalGrant = await terminal.CoordinationGrants.SingleAsync(g => g.Id == grant.Id, Token);
+            var terminalIntent = await terminal.CoordinationIntents.SingleAsync(i => i.GrantId == grant.Id, Token);
+            Assert.Equal(CoordinationIntentState.Succeeded, terminalIntent.State);
+            Assert.Equal(result, terminalIntent.ResultSha256);
+            Assert.Equal(disposition == 1 ? CoordinationGrantState.Approved : CoordinationGrantState.Interrupted,
+                terminalGrant.State);
+            Assert.Equal(EngineeringRunStatus.Generated, (await terminal.EngineeringRuns.SingleAsync(
+                r => r.Id == first.State.Run.Id, Token)).Status);
+            Assert.Equal(2, await terminal.EngineeringSourceWrites.CountAsync(w => w.RunId == first.State.Run.Id, Token));
+            Assert.Equal(2, await terminal.EngineeringSourceProvenance.CountAsync(p => p.RunId == first.State.Run.Id, Token));
+            Assert.Equal(1, await terminal.Jobs.CountAsync(j => j.ProjectId == project.Id, Token));
+            return;
+        }
+
         var jobs = db.Get<IJobStore>();
         var failed = await jobs.FindAsync(first.JobId, Token) ?? throw new InvalidOperationException("Missing job");
-        failed.Fail(ErrorCode.DelegationNotAuthorized, false, now.AddSeconds(2));
+        failed.Fail(ErrorCode.DelegationNotAuthorized, false, DateTimeOffset.UtcNow);
         await jobs.SaveAsync(failed, null, Token);
         await using (var context = await db.Contexts.CreateDbContextAsync(Token))
         {
@@ -209,6 +279,12 @@ public sealed class CoordinationSourceFenceTests(TestDatabase db) : IClassFixtur
         Task<EfEngineeringStore.CoordinatedSourceReservation> ReserveAsync() =>
             store.ReserveCoordinatedSourceAsync(project.Id, grant.Id, 1, grant.BindingSha256,
                 plan.Revision, plan.PlanSha256, preview.Confirmation, pins, now, Token);
+    }
+
+    private sealed class NoGraphLedger : IAtlasLedger
+    {
+        public AtlasLedgerEntry? Next(string runId, int sequence, string workItemId,
+            IReadOnlyList<EngineeringSourceFile> before, IReadOnlyList<EngineeringSourceFile> after, DateTimeOffset now) => null;
     }
 
     private sealed class LocalCatalog(ModelDefaults defaults) : IModelCatalog
