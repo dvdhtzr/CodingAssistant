@@ -17,6 +17,22 @@ internal static class EfCoordinationSourceLeaseFence
 {
     public static async Task RequireOrdinaryAsync(AppDbContext context, InferenceLease lease, CancellationToken cancellation)
     {
+        var reference = lease.ReferenceId.Split(':');
+        if (reference.Length == 3 && reference[0] is ("lead-review" or "qa-review") &&
+            HexId.IsValid(reference[1]) && await context.CoordinationIntents.AnyAsync(i =>
+                i.ProjectId == lease.ProjectId && i.JobId == reference[1] &&
+                (i.Operation == CoordinationOperation.LeadReview || i.Operation == CoordinationOperation.QaReview), cancellation))
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+
+        if (lease.Role is (AgentRole.LeadSoftwareEngineer or AgentRole.QaEngineer) &&
+            await context.CoordinationGrants.AnyAsync(g => g.ProjectId == lease.ProjectId &&
+                g.Phase == CoordinationPhase.SourceAndReview && g.State == CoordinationGrantState.Approved, cancellation))
+        {
+            throw new DomainException(ErrorCode.Busy);
+        }
+
         var sourceIntents = await context.CoordinationIntents.Where(i => i.ProjectId == lease.ProjectId &&
             i.Operation == CoordinationOperation.AdmitInitialSource).Select(i => new { i.JobId, i.State })
             .ToListAsync(cancellation);

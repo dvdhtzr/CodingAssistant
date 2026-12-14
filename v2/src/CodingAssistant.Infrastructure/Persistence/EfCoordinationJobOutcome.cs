@@ -7,6 +7,7 @@ using CodingAssistant.Domain.Coordination;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Domain.Review;
 using Microsoft.EntityFrameworkCore;
 
 namespace CodingAssistant.Infrastructure.Persistence;
@@ -17,7 +18,8 @@ internal static class EfCoordinationJobOutcome
 {
     public static async Task ApplyAsync(AppDbContext context, Job job, CancellationToken cancellation)
     {
-        if ((job.Kind != CoordinationPlanningJob.JobKind && job.Kind != EngineeringService.JobKind) ||
+        var lead = job.Kind == SourceReviewRoles.JobKind(Domain.Agents.AgentRole.LeadSoftwareEngineer);
+        if ((job.Kind != CoordinationPlanningJob.JobKind && job.Kind != EngineeringService.JobKind && !lead) ||
             job.State is not (JobState.Failed or JobState.Cancelled or JobState.Interrupted or JobState.Succeeded))
         {
             return;
@@ -95,6 +97,28 @@ internal static class EfCoordinationJobOutcome
                 context.AddRange(state.Added);
                 context.ActivityEvents.AddRange(state.Activity);
             }
+        }
+        else if (lead)
+        {
+            var review = await EfLeadReviewStore.FindAsync(context, grant.ProjectId, job.Id,
+                Domain.Agents.AgentRole.LeadSoftwareEngineer, cancellation);
+            var reviewBinding = DelegatedReviewEvidence.ReadReviewBinding(job, Domain.Agents.AgentRole.LeadSoftwareEngineer);
+            var origin = reviewBinding.CoordinationOrigin;
+            if (grant.Phase != CoordinationPhase.SourceAndReview || intent.Operation != CoordinationOperation.LeadReview ||
+                origin is null || origin.GrantId != grant.Id || origin.GrantSha256 != grant.BindingSha256 ||
+                origin.GrantRevision != grant.Revision || binding.InputSha256 != job.BindingSha256 ||
+                binding.PredecessorSha256 != origin.SourceResultSha256 || !review.Matches(reviewBinding))
+            {
+                throw new DomainException(ErrorCode.DelegationNotAuthorized);
+            }
+
+            if (review.State == LeadReviewState.Running)
+            {
+                var stopped = job.State == JobState.Cancelled ? LeadReviewState.Cancelled :
+                    job.State == JobState.Interrupted ? LeadReviewState.Interrupted : LeadReviewState.Failed;
+                review.Stop(stopped, ErrorCode.DelegationNotAuthorized, job.UpdatedUtc);
+            }
+            // No successful coordinated review receipt is accepted until its completion adapter exists.
         }
         else if (grant.Phase != CoordinationPhase.Planning)
         {

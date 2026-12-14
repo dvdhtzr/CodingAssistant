@@ -4,6 +4,7 @@ using CodingAssistant.Application.Review;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Coordination;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Jobs;
@@ -33,8 +34,16 @@ internal sealed partial class EfLeadReviewStore(IDbContextFactory<AppDbContext> 
         }, cancellation);
 
     internal static async Task<LeadReviewRun> AddReviewAsync(AppDbContext context, ProjectId projectId,
-        LeadReviewBinding binding, AgentRole role, DateTimeOffset now, CancellationToken cancellation)
+        LeadReviewBinding binding, AgentRole role, DateTimeOffset now, CancellationToken cancellation,
+        bool coordinated = false)
     {
+        if (coordinated != (binding.CoordinationOrigin is not null) ||
+            (!coordinated && await context.CoordinationGrants.AnyAsync(g => g.ProjectId == projectId &&
+                g.Phase == CoordinationPhase.SourceAndReview && g.State == CoordinationGrantState.Approved, cancellation)))
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+
         if (await context.LeadReviews.AnyAsync(r => r.ProjectId == projectId && r.State == LeadReviewState.Running, cancellation))
         {
             throw new DomainException(ErrorCode.BuildBusy);
@@ -155,6 +164,12 @@ internal sealed partial class EfLeadReviewStore(IDbContextFactory<AppDbContext> 
 
         var source = await CaptureAsync(context, review.ProjectId, review.RunId, cancellation);
         var persisted = DelegatedReviewEvidence.ReadReviewBinding(job, role);
+        // A coordinated review must use the future guarded review execution adapter.
+        if (persisted.CoordinationOrigin is not null)
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+
         if (persisted.DelegatedOrigin is { } origin &&
             await DelegatedReviewEvidence.CaptureAsync(context, review.ProjectId, origin.SessionId,
                 JobId.Parse(origin.DecisionJobId), cancellation) != origin)
@@ -238,6 +253,11 @@ internal sealed partial class EfLeadReviewStore(IDbContextFactory<AppDbContext> 
 
             var job = await context.Jobs.SingleAsync(j => j.Id == review.Id && j.ProjectId == review.ProjectId, cancellation);
             var persisted = DelegatedReviewEvidence.ReadReviewBinding(job, role);
+            if (persisted.CoordinationOrigin is not null)
+            {
+                return false; // No coordinated completion reader is enabled in this increment.
+            }
+
             if (persisted.LineageOrigin is { } lineage)
             {
                 if (pinnedParent)

@@ -17,6 +17,10 @@ public sealed class LeadReviewHandler(SourceReviewJobRunner runner, ILeadSourceR
 {
     public string Kind => LeadReviewService.JobKind;
 
+    public Task<ErrorCode?> AdmitAsync(JobContext job, CancellationToken cancellation) =>
+        Task.FromResult<ErrorCode?>(job.Payload<LeadReviewBinding>().CoordinationOrigin is null
+            ? null : ErrorCode.DelegationNotAuthorized);
+
     public async Task<JobOutcome> RunAsync(JobContext job, CancellationToken cancellation)
     {
         var outcome = await runner.RunAsync<LeadReviewCandidate>(job, AgentRole.LeadSoftwareEngineer,
@@ -102,6 +106,11 @@ public sealed class SourceReviewJobRunner(ILeadReviewStore store, IModelCatalog 
             var binding = job.Payload<LeadReviewBinding>();
             // Reject a stripped or substituted auxiliary grant before any model dispatch,
             // even if the supplied job ID and persisted review binding are otherwise valid.
+            if (binding.CoordinationOrigin is not null)
+            {
+                throw new DomainException(ErrorCode.DelegationNotAuthorized);
+            }
+
             if (binding.Digest(role) != job.BindingSha256)
             {
                 throw new DomainException(ErrorCode.ApprovalMismatch);

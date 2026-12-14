@@ -4,6 +4,7 @@ using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Jobs;
+using CodingAssistant.Domain.Review;
 using CodingAssistant.Domain.Primitives;
 using Microsoft.EntityFrameworkCore;
 
@@ -37,7 +38,8 @@ internal sealed class EfJobStore(IDbContextFactory<AppDbContext> contexts) : IJo
         // The normal job store path and its existing atomic SaveChanges are unchanged.
         var terminal = job.IsTerminal || job.State == JobState.Interrupted;
         var coordinated = terminal && (job.Kind == CoordinationPlanningJob.JobKind ||
-            job.Kind == EngineeringService.JobKind && await context.CoordinationIntents.AnyAsync(i =>
+            (job.Kind == EngineeringService.JobKind || job.Kind == SourceReviewRoles.JobKind(Domain.Agents.AgentRole.LeadSoftwareEngineer)) &&
+            await context.CoordinationIntents.AnyAsync(i =>
                 i.JobId == job.Id.Value, cancellation));
         await using var transaction = coordinated
             ? await context.Database.BeginTransactionAsync(cancellation) : null;

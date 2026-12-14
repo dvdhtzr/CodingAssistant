@@ -151,7 +151,8 @@ public sealed partial class JobRunner(
                     engineering.CoordinationAdmissionSha256 is not null) ||
                 job.Kind is "review.lead" or "review.qa" &&
                 JsonSerializer.Deserialize<CodingAssistant.Domain.Review.LeadReviewBinding>(job.PayloadJson,
-                    new JsonSerializerOptions(JsonSerializerDefaults.Web))?.KnowledgeGrant is not null)
+                    new JsonSerializerOptions(JsonSerializerDefaults.Web)) is { } review &&
+                (review.KnowledgeGrant is not null || review.CoordinationOrigin is not null))
             {
                 throw new DomainException(ErrorCode.InvalidState);
             }

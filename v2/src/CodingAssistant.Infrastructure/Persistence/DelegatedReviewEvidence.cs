@@ -33,6 +33,16 @@ internal static class DelegatedReviewEvidence
             throw new DomainException(ErrorCode.SourceChanged);
         }
 
+        if (binding.CoordinationOrigin is { } coordination &&
+            (role != AgentRole.LeadSoftwareEngineer || binding.DelegatedOrigin is not null ||
+                binding.LineageOrigin is not null || binding.KnowledgeGrant is not null ||
+                !HexId.IsValid(coordination.GrantId) || coordination.GrantRevision < 1 ||
+                !Sha256Hex.IsValid(coordination.GrantSha256) || !HexId.IsValid(coordination.SourceIntentId) ||
+                !HexId.IsValid(coordination.SourceJobId) || !Sha256Hex.IsValid(coordination.SourceResultSha256)))
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+
         if (binding.KnowledgeGrant is { } grant)
         {
             if (job.ProjectId is not { } project || binding.DelegatedOrigin is not null || binding.LineageOrigin is not null)
