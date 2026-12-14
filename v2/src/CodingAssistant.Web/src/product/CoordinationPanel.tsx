@@ -115,7 +115,7 @@ export function CoordinationPanel({query,sourceEligible,planningEligible,onBusy,
           {[15,30,60,120,240,1440].map(n=><option value={n} key={n}>{n===1440?'24 hours':n+' minutes'}</option>)}</select></label>
         <button disabled={disabled} onClick={()=>void preview(sourceEligible?'SourceAndReview':'Planning')}>Preview {sourceEligible?'source and review':'planning'} authority</button>
       </details>}</>}
-    {fresh&&current&&<>
+    {current&&<>
       <p>{current.phase==='Planning'?'Planning proposals only':'Source and independent static reviews only'} · Expires {new Date(current.expiresUtc).toLocaleString()}</p>
       {current.state==='Proposed'&&<><p>Review the exact scope before approval. {current.phase==='Planning'?'Requirements, architecture choices and plan still need your approval.':'Source generation will still need its own exact confirmation.'}</p>
         <ul className="ef-grant-budget">{current.allowedOperations.map(o=><li key={o}>{labels[o]} · at most once</li>)}</ul>

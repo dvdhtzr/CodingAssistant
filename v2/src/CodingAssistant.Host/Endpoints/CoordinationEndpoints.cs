@@ -10,23 +10,23 @@ namespace CodingAssistant.Host.Endpoints;
 /// submits exact decisions; no endpoint dispatches a successor or resumes a job.</summary>
 public static class CoordinationEndpoints
 {
-    public sealed record PreviewRequest(string Phase, int DurationMinutes);
-    public sealed record DecisionRequest(string Phase, string GrantId, int Revision, string BindingSha256, string Confirmation);
-    public sealed record SourcePreviewRequest(string GrantId, int Revision, string BindingSha256);
+    public sealed record CoordinationPreviewRequest(string Phase, int DurationMinutes);
+    public sealed record CoordinationDecisionRequest(string Phase, string GrantId, int Revision, string BindingSha256, string Confirmation);
+    public sealed record CoordinationSourcePreviewRequest(string GrantId, int Revision, string BindingSha256);
 
-    public sealed record ModelView(string Role, string Name, string Digest);
-    public sealed record OperationView(string Id, string JobId, string Operation, string State, string? StopReason,
+    public sealed record CoordinationModelPinView(string Role, string Name, string Digest);
+    public sealed record CoordinationOperationReadView(string Id, string JobId, string Operation, string State, string? StopReason,
         string? ResultSha256, string? JobState, int? Attempt, string? JobBindingSha256,
         bool DurableSuccessPair, bool ReceiptPresent);
-    public sealed record GrantView(string ProjectId, string GrantId, int Revision, string Phase, string BindingSha256,
+    public sealed record CoordinationGrantReadView(string ProjectId, string GrantId, int Revision, string Phase, string BindingSha256,
         string State, string? StopReason, DateTimeOffset CreatedUtc, DateTimeOffset ExpiresUtc,
-        CoordinationBaseline Baseline, string[] AllowedOperations, ModelView[] Models,
-        OperationView[] Operations, bool MayReplay, bool ExecutionEnabled, bool SourceWriteAuthorized);
-    public sealed record StatusView(string ProjectId, GrantView? Planning, GrantView? Source,
+        CoordinationBaseline Baseline, string[] AllowedOperations, CoordinationModelPinView[] Models,
+        CoordinationOperationReadView[] Operations, bool MayReplay, bool ExecutionEnabled, bool SourceWriteAuthorized);
+    public sealed record CoordinationStatusView(string ProjectId, CoordinationGrantReadView? Planning, CoordinationGrantReadView? Source,
         bool ExecutionEnabled);
-    public sealed record SourcePreviewView(string ProjectId, string GrantId, int Revision, string BindingSha256,
+    public sealed record CoordinationSourcePreviewView(string ProjectId, string GrantId, int Revision, string BindingSha256,
         int PlanRevision, string PlanSha256, string AdmissionSha256, string Confirmation);
-    public sealed record SourceAdmissionView(string ProjectId, string GrantId, string RunId, string JobId, bool Created,
+    public sealed record CoordinationSourceAdmissionView(string ProjectId, string GrantId, string RunId, string JobId, bool Created,
         bool ExecutionEnabled);
 
     public static RouteGroupBuilder MapCoordinationEndpoints(this RouteGroupBuilder api)
@@ -39,13 +39,13 @@ public static class CoordinationEndpoints
             _ = await projects.GetAsync(project, cancellation);
             var p = await planning.ReadAsync(project, cancellation);
             var s = await source.ReadAsync(project, cancellation);
-            return Results.Ok(new StatusView(project.Value,
+            return Results.Ok(new CoordinationStatusView(project.Value,
                 p is null ? null : View(await source.ReconcileAsync(project, CoordinationPhase.Planning, p.Binding.GrantId, cancellation)),
                 s is null ? null : View(await source.ReconcileAsync(project, CoordinationPhase.SourceAndReview, s.Binding.GrantId, cancellation)),
                 false));
-        }).WithName("EF4CoordinationStatus").Produces<StatusView>();
+        }).WithName("EF4CoordinationStatus").Produces<CoordinationStatusView>();
 
-        group.MapPost("/preview", async (string projectId, PreviewRequest request, CoordinationPlanningService planning,
+        group.MapPost("/preview", async (string projectId, CoordinationPreviewRequest request, CoordinationPlanningService planning,
             CoordinationSourceLifecycleService source, CancellationToken cancellation) =>
         {
             var project = ProjectId.Parse(projectId);
@@ -54,9 +54,9 @@ public static class CoordinationEndpoints
                 ? await planning.PreviewAsync(project, request.DurationMinutes, cancellation)
                 : await source.PreviewAsync(project, request.DurationMinutes, cancellation);
             return Results.Ok(View(await source.ReconcileAsync(project, phase, preview.Binding.GrantId, cancellation)));
-        }).WithName("EF4CoordinationPreview").Produces<GrantView>();
+        }).WithName("EF4CoordinationPreview").Produces<CoordinationGrantReadView>();
 
-        group.MapPost("/approve", async (string projectId, DecisionRequest request, CoordinationPlanningService planning,
+        group.MapPost("/approve", async (string projectId, CoordinationDecisionRequest request, CoordinationPlanningService planning,
             CoordinationSourceLifecycleService source, CancellationToken cancellation) =>
         {
             var project = ProjectId.Parse(projectId);
@@ -72,9 +72,9 @@ public static class CoordinationEndpoints
             }
 
             return Results.Ok(View(await source.ReconcileAsync(project, phase, decision.GrantId, cancellation)));
-        }).WithName("EF4CoordinationApprove").Produces<GrantView>();
+        }).WithName("EF4CoordinationApprove").Produces<CoordinationGrantReadView>();
 
-        group.MapPost("/revoke", async (string projectId, DecisionRequest request, CoordinationPlanningService planning,
+        group.MapPost("/revoke", async (string projectId, CoordinationDecisionRequest request, CoordinationPlanningService planning,
             CoordinationSourceLifecycleService source, CancellationToken cancellation) =>
         {
             var project = ProjectId.Parse(projectId);
@@ -90,25 +90,25 @@ public static class CoordinationEndpoints
             }
 
             return Results.Ok(View(await source.ReconcileAsync(project, phase, decision.GrantId, cancellation)));
-        }).WithName("EF4CoordinationRevoke").Produces<GrantView>();
+        }).WithName("EF4CoordinationRevoke").Produces<CoordinationGrantReadView>();
 
         // Reconciliation is read-only and may inspect a retained terminal grant.
         group.MapGet("/grants/{grantId}", async (string projectId, string grantId, string phase,
             CoordinationSourceLifecycleService source, CancellationToken cancellation) =>
             Results.Ok(View(await source.ReconcileAsync(ProjectId.Parse(projectId), Phase(phase),
                 HexId.Require(grantId), cancellation))))
-            .WithName("EF4CoordinationReconcile").Produces<GrantView>();
+            .WithName("EF4CoordinationReconcile").Produces<CoordinationGrantReadView>();
 
-        group.MapPost("/source-preview", async (string projectId, SourcePreviewRequest request,
+        group.MapPost("/source-preview", async (string projectId, CoordinationSourcePreviewRequest request,
             CoordinationSourceLifecycleService source, CancellationToken cancellation) =>
         {
             var project = ProjectId.Parse(projectId);
             var preview = await source.PreviewSourceAsync(project, HexId.Require(request.GrantId), request.Revision,
                 Sha256Hex.Parse(request.BindingSha256).Value, cancellation);
             var plan = preview.Binding.Baseline.Plan ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
-            return Results.Ok(new SourcePreviewView(project.Value, preview.Binding.GrantId, preview.Binding.Revision,
+            return Results.Ok(new CoordinationSourcePreviewView(project.Value, preview.Binding.GrantId, preview.Binding.Revision,
                 preview.Binding.Digest(), plan.Revision, plan.Sha256, preview.AdmissionSha256, preview.Confirmation));
-        }).WithName("EF4SourcePreview").Produces<SourcePreviewView>();
+        }).WithName("EF4SourcePreview").Produces<CoordinationSourcePreviewView>();
 
         group.MapPost("/source-confirm", async (string projectId, CoordinationSourceDecision request,
             CoordinationSourceLifecycleService source, CancellationToken cancellation) =>
@@ -118,9 +118,9 @@ public static class CoordinationEndpoints
             _ = Sha256Hex.Parse(request.GrantSha256);
             _ = Sha256Hex.Parse(request.PlanSha256);
             var result = await source.ConfirmSourceAsync(project, request, cancellation);
-            return Results.Ok(new SourceAdmissionView(project.Value, request.GrantId, result.RunId, result.JobId.Value,
+            return Results.Ok(new CoordinationSourceAdmissionView(project.Value, request.GrantId, result.RunId, result.JobId.Value,
                 result.Created, false));
-        }).WithName("EF4SourceConfirm").Produces<SourceAdmissionView>();
+        }).WithName("EF4SourceConfirm").Produces<CoordinationSourceAdmissionView>();
 
         return api;
     }
@@ -132,18 +132,18 @@ public static class CoordinationEndpoints
         _ => throw new DomainException(ErrorCode.InvalidInput),
     };
 
-    private static CoordinationGrantDecision Decision(DecisionRequest request) =>
+    private static CoordinationGrantDecision Decision(CoordinationDecisionRequest request) =>
         new(HexId.Require(request.GrantId), request.Revision, Sha256Hex.Parse(request.BindingSha256).Value, request.Confirmation);
 
-    private static GrantView View(CoordinationReconciliation result)
+    private static CoordinationGrantReadView View(CoordinationReconciliation result)
     {
         var grant = result.Grant;
         var binding = grant.Binding;
         return new(binding.ProjectId, binding.GrantId, binding.Revision, binding.Phase.ToString(), grant.BindingSha256,
             grant.State.ToString(), grant.StopReason?.ToString(), binding.CreatedUtc, binding.ExpiresUtc, binding.Baseline,
             binding.Operations.Select(o => o.ToString()).ToArray(),
-            binding.Models.Select(m => new ModelView(m.Role.ToString(), m.Name, m.Digest)).ToArray(),
-            result.Entries.Select(e => new OperationView(e.Intent.Id, e.Intent.JobId, e.Intent.Operation.ToString(),
+            binding.Models.Select(m => new CoordinationModelPinView(m.Role.ToString(), m.Name, m.Digest)).ToArray(),
+            result.Entries.Select(e => new CoordinationOperationReadView(e.Intent.Id, e.Intent.JobId, e.Intent.Operation.ToString(),
                 e.Intent.State.ToString(), e.Intent.StopReason?.ToString(), e.Intent.ResultSha256, e.JobState, e.Attempt,
                 e.JobBindingSha256, e.DurableSuccessPair, e.ReceiptPresent)).ToArray(),
             result.MayReplay, result.ExecutionEnabled, result.SourceWriteAuthorized);

@@ -184,8 +184,15 @@ internal static class EfCoordinationJobOutcome
         {
             // The handler already verifies the mandatory receipt; verify again in the
             // outcome transaction before leaving authority available for a successor.
-            await EfCoordinationPlanningFence.RequireReceiptAsync(context, grant, intent, cancellation);
-            return;
+            try
+            {
+                await EfCoordinationPlanningFence.RequireReceiptAsync(context, grant, intent, cancellation);
+                return;
+            }
+            catch (DomainException)
+            {
+                // A missing or stale receipt must fence authority, not roll back the stop.
+            }
         }
 
         var reason = job.State == JobState.Succeeded || intent.State == CoordinationIntentState.Succeeded
