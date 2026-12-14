@@ -1,6 +1,10 @@
+using CodingAssistant.Application.Coordination;
+using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
+using CodingAssistant.Application.Projects;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
+using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Coordination;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Jobs;
@@ -25,8 +29,18 @@ public sealed class CoordinationSourceFenceTests(TestDatabase db) : IClassFixtur
         var interview = PlanningScenario.ApprovedInterview(project.Id, now);
         var planning = new PlanningState(project.Id, interview.ApprovedSpecification, [], []);
         var plan = PlanningScenario.ApprovedPlan(planning, now);
-        CoordinationModel[] pins = [.. CoordinationOperations.ModelRoles(CoordinationPhase.SourceAndReview)
-            .Select(role => new CoordinationModel(role, PlanningScenario.Model, Sha256Hex.Of(role.ToString()).Value))];
+        var defaults = new ModelDefaults();
+        var models = new LocalCatalog(defaults);
+        var roleModels = new RoleModelService(db.Get<IProjectStore>(), db.Get<IRoleModelStore>(), models,
+            new UnusedInheritance(), defaults, TimeProvider.System);
+        var authority = new CoordinationSourceAuthorityService(db.Get<ICoordinationSourceExecutionStore>(),
+            roleModels, models);
+        CoordinationModel[] pins =
+        [
+            new(AgentRole.SoftwareEngineer, defaults.Coder, models.Digests[defaults.Coder]!),
+            new(AgentRole.LeadSoftwareEngineer, defaults.Reviewer, models.Digests[defaults.Reviewer]!),
+            new(AgentRole.QaEngineer, defaults.Qa, models.Digests[defaults.Qa]!),
+        ];
         var grant = CoordinationGrant.Propose(new(1, project.Id.Value, HexId.New(), 1, CoordinationPhase.SourceAndReview,
             CoordinationPlanning.CaptureBaseline(project, interview, planning, null),
             [.. CoordinationOperations.For(CoordinationPhase.SourceAndReview)], pins,
@@ -92,6 +106,24 @@ public sealed class CoordinationSourceFenceTests(TestDatabase db) : IClassFixtur
             Assert.Contains(preview.AdmissionSha256, receipt.PayloadJson);
         }
 
+        var jobStore = db.Get<IJobStore>();
+        var persisted = await jobStore.FindAsync(first.JobId, Token) ?? throw new InvalidOperationException("Missing job");
+        var bound = new JobContext(persisted.Id, persisted.Kind, persisted.ProjectId, persisted.Attempt,
+            persisted.PayloadJson, persisted.BindingSha256);
+        Assert.Equal(pins, await authority.ResolvePinsAsync(project.Id, Token));
+        var readback = await authority.RequireAsync(bound, true, Token);
+        Assert.Equal(grant.Id, readback.GrantId);
+        Assert.Equal(first.State.Run.Id, readback.RunId);
+        Assert.Equal(first.JobId.Value, readback.JobId);
+        Assert.Equal(preview.AdmissionSha256, readback.AdmissionSha256);
+        Assert.Equal(pins[0].Digest, readback.ModelDigest);
+
+        models.Digests[defaults.Qa] = Sha256Hex.Of("replacement QA digest").Value;
+        await Assert.ThrowsAsync<DomainException>(() => authority.RequireAsync(bound, true, Token));
+        models.Digests[defaults.Qa] = null;
+        await Assert.ThrowsAsync<DomainException>(() => authority.RequireAsync(bound, true, Token));
+        models.Digests[defaults.Qa] = pins[2].Digest;
+
         var jobs = db.Get<IJobStore>();
         var failed = await jobs.FindAsync(first.JobId, Token) ?? throw new InvalidOperationException("Missing job");
         failed.Fail(ErrorCode.DelegationNotAuthorized, false, now);
@@ -116,5 +148,27 @@ public sealed class CoordinationSourceFenceTests(TestDatabase db) : IClassFixtur
         Task<EfEngineeringStore.CoordinatedSourceReservation> ReserveAsync() =>
             store.ReserveCoordinatedSourceAsync(project.Id, grant.Id, 1, grant.BindingSha256,
                 plan.Revision, plan.PlanSha256, preview.Confirmation, pins, now, Token);
+    }
+
+    private sealed class LocalCatalog(ModelDefaults defaults) : IModelCatalog
+    {
+        public Dictionary<string, string?> Digests { get; } = new(StringComparer.Ordinal)
+        {
+            [defaults.Coder] = Sha256Hex.Of(defaults.Coder).Value,
+            [defaults.Reviewer] = Sha256Hex.Of(defaults.Reviewer).Value,
+            [defaults.Qa] = Sha256Hex.Of(defaults.Qa).Value,
+        };
+
+        public Task<IReadOnlyList<string>> ListAsync(CancellationToken cancellation) =>
+            Task.FromResult<IReadOnlyList<string>>([.. Digests.Keys]);
+
+        public Task<string?> DigestAsync(string model, CancellationToken cancellation) =>
+            Task.FromResult(Digests.GetValueOrDefault(model));
+    }
+
+    private sealed class UnusedInheritance : IInheritedModelSource
+    {
+        public Task<(string? Interview, string? Inherited)> GetAsync(ProjectId projectId, CancellationToken cancellation) =>
+            throw new InvalidOperationException("Fixed owner-local roster must not use inherited choices.");
     }
 }

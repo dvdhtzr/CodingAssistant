@@ -40,6 +40,7 @@ public static class InfrastructureServices
         services.AddSingleton<IJobStore, EfJobStore>();
         services.AddSingleton<ICoordinationPlanningLifecycleStore, EfCoordinationPlanningLifecycleStore>();
         services.AddSingleton<ICoordinationPlanningExecutionStore, EfCoordinationPlanningExecutionStore>();
+        services.AddSingleton<ICoordinationSourceExecutionStore, EfCoordinationSourceExecutionStore>();
         services.AddSingleton<IProjectStore, EfProjectStore>();
         services.AddSingleton<EfActivityStore>();
         services.AddSingleton<IActivityReader>(provider => provider.GetRequiredService<EfActivityStore>());
