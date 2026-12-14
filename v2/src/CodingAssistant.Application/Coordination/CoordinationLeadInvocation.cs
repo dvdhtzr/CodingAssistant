@@ -13,14 +13,16 @@ namespace CodingAssistant.Application.Coordination;
 /// <summary>Host-only per-file authority; the source and original review reference never change.</summary>
 public sealed record CoordinationLeadRound(JobContext Job, LeadReviewBinding Binding, string Path, string FileSha256)
 {
-    public string ReferenceId => LeadReviewHandler.ReferenceFor(Job.Id, Path);
+    public AgentRole Role => SourceReviewRoles.FromJobKind(Job.Kind);
+
+    public string ReferenceId => LeadReviewHandler.ReferenceFor(Job.Id, Path, Role);
 
     public string AdmissionPayload() => JsonSerializer.Serialize(new
     {
         schemaVersion = 1,
-        kind = "CoordinatedLeadReviewFile",
+        kind = "Coordinated" + SourceReviewRoles.Prefix(Role) + "ReviewFile",
         jobId = Job.Id.Value,
-        reviewBindingSha256 = Binding.Digest(),
+        reviewBindingSha256 = Binding.Digest(Role),
         origin = Binding.CoordinationOrigin,
         Binding.RunId,
         Binding.SourceSha256,
@@ -33,7 +35,7 @@ public sealed record CoordinationLeadRound(JobContext Job, LeadReviewBinding Bin
     public string CompletionPayload(string responseSha256) => JsonSerializer.Serialize(new
     {
         schemaVersion = 1,
-        kind = "CoordinatedLeadReviewResponse",
+        kind = "Coordinated" + SourceReviewRoles.Prefix(Role) + "ReviewResponse",
         admissionSha256 = Sha256Hex.Of(AdmissionPayload()).Value,
         responseSha256,
     });
@@ -44,7 +46,7 @@ public sealed record CoordinationLeadFileEvidence(CoordinationLeadRound Round, s
 
 /// <summary>Mandatory receipt for a validated candidate, independent of optional observations.</summary>
 public sealed class CoordinationLeadInvocation(CoordinationLeadRound round, EngineeringSourceFile file,
-    CoordinationLeadAdmissionService authority)
+    CoordinationLeadAdmissionService authority, LeadReviewRequest? qaSnapshot = null)
 {
     private CoordinationLeadFileEvidence? _accepted;
 
@@ -72,10 +74,17 @@ public sealed class CoordinationLeadInvocation(CoordinationLeadRound round, Engi
 
     public void RequireCall(AgentCall call)
     {
-        if (Round.Job.Attempt != 1 || Round.Job.Kind != LeadReviewService.JobKind ||
-            Round.Job.BindingSha256 != Round.Binding.Digest() || Round.Binding.CoordinationOrigin is null ||
-            call.ProjectId != Round.Job.ProjectId || call.Role != AgentRole.LeadSoftwareEngineer ||
-            call.Purpose != AgentPurpose.LeadSoftwareEngineer || call.ReferenceId != Round.ReferenceId ||
+        var role = Round.Role;
+        var purpose = role == AgentRole.QaEngineer ? AgentPurpose.QaEngineer : AgentPurpose.LeadSoftwareEngineer;
+        if (Round.Job.Attempt != 1 || Round.Job.BindingSha256 != Round.Binding.Digest(role) ||
+            Round.Binding.CoordinationOrigin is not { } origin || !origin.MatchesRole(role) ||
+            call.ProjectId != Round.Job.ProjectId || call.Role != role ||
+            call.Purpose != purpose || call.ReferenceId != Round.ReferenceId ||
+            (role == AgentRole.QaEngineer && (qaSnapshot is null || qaSnapshot.File != file ||
+                qaSnapshot.ProjectId != Round.Job.ProjectId || qaSnapshot.Plan.PlanSha256 != Round.Binding.PlanSha256 ||
+                qaSnapshot.Architecture.Sha256 != Round.Binding.ArchitectureSha256 ||
+                SourceFingerprints.Of(qaSnapshot.Files) != Round.Binding.SourceSha256)) ||
+            (role == AgentRole.LeadSoftwareEngineer && qaSnapshot is not null) ||
             call.Model != Round.Binding.Model || call.SourceSha256 != Round.Binding.SourceSha256 ||
             call.ExpectedModelDigest != Round.Binding.ModelDigest || call.LeadCoordination != this ||
             call.Coordination is not null || call.SourceCoordination is not null || call.KnowledgeContextSha256 is not null ||
@@ -95,15 +104,30 @@ public sealed class CoordinationLeadInvocation(CoordinationLeadRound round, Engi
             throw new DomainException(ErrorCode.DelegationNotAuthorized);
         }
 
-        var assessment = LeadReviewContract.Parse(receipt.Text, file);
-        _accepted = new(Round, receipt.LeaseId, receipt.ResponseSha256, CanonicalJson.Hash(assessment).Value);
+        var assessmentSha256 = Round.Role == AgentRole.QaEngineer
+            ? QaAssessmentHash(receipt.Text)
+            : CanonicalJson.Hash(LeadReviewContract.Parse(receipt.Text, file)).Value;
+        _accepted = new(Round, receipt.LeaseId, receipt.ResponseSha256, assessmentSha256);
     }
 
-    public CoordinationLeadFileEvidence RequireAccepted(LeadReviewResult result)
+    private string QaAssessmentHash(string text)
+    {
+        var snapshot = qaSnapshot ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        return CanonicalJson.Hash(QaReviewContract.Parse(text, snapshot.Plan, file,
+            QaReviewContract.Companions(snapshot.Architecture, file, snapshot.Files))).Value;
+    }
+
+    public CoordinationLeadFileEvidence RequireAccepted(LeadReviewResult result) =>
+        RequireAcceptedCore(AgentRole.LeadSoftwareEngineer, result.ResponseSha256, CanonicalJson.Hash(result.Assessment).Value);
+
+    public CoordinationLeadFileEvidence RequireAccepted(QaReviewResult result) =>
+        RequireAcceptedCore(AgentRole.QaEngineer, result.ResponseSha256, CanonicalJson.Hash(result.Assessment).Value);
+
+    private CoordinationLeadFileEvidence RequireAcceptedCore(AgentRole role, string responseSha256, string assessmentSha256)
     {
         var evidence = _accepted ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
-        if (evidence.ResponseSha256 != result.ResponseSha256 ||
-            evidence.AssessmentSha256 != CanonicalJson.Hash(result.Assessment).Value)
+        if (Round.Role != role || evidence.ResponseSha256 != responseSha256 ||
+            evidence.AssessmentSha256 != assessmentSha256)
         {
             throw new DomainException(ErrorCode.DelegationNotAuthorized);
         }

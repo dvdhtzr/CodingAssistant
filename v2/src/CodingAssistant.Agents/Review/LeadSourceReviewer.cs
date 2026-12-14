@@ -69,7 +69,8 @@ public sealed class LeadSourceReviewer(AgentPipeline pipeline) : ILeadSourceRevi
         };
         if (request.Coordination is { } coordination)
         {
-            if (request.Knowledge is not null || request.File.Path != coordination.Round.Path ||
+            if (request.Knowledge is not null || coordination.Round.Role != AgentRole.LeadSoftwareEngineer ||
+                request.File.Path != coordination.Round.Path ||
                 request.File.Sha256 != coordination.Round.FileSha256)
             {
                 throw new DomainException(ErrorCode.DelegationNotAuthorized);

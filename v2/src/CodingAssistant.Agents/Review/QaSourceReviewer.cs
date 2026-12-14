@@ -101,7 +101,7 @@ public sealed partial class QaSourceReviewer(AgentPipeline pipeline, ILogger<QaS
                 return Correction(error.Code);
             });
 
-        return pipeline.RunAsync(contract, new AgentCall(snapshot.ProjectId, AgentRole.QaEngineer, AgentPurpose.QaEngineer,
+        var call = new AgentCall(snapshot.ProjectId, AgentRole.QaEngineer, AgentPurpose.QaEngineer,
             snapshot.Model, snapshot.ReferenceId, snapshot.SourceSha256, Policy,
             [
                 new(AgentSpeaker.User, "OBJECTIVE (data):\n" + snapshot.Objective),
@@ -117,7 +117,20 @@ public sealed partial class QaSourceReviewer(AgentPipeline pipeline, ILogger<QaS
         {
             RequireCurrentAsync = snapshot.RequireCurrentAsync,
             ExpectedModelDigest = snapshot.ExpectedModelDigest,
-        }, cancellation, snapshot.Knowledge);
+        };
+        if (snapshot.Coordination is { } coordination)
+        {
+            if (snapshot.Knowledge is not null || request.SourceStatus != EngineeringRunStatus.Generated ||
+                coordination.Round.Role != AgentRole.QaEngineer || snapshot.File.Path != coordination.Round.Path ||
+                snapshot.File.Sha256 != coordination.Round.FileSha256)
+            {
+                throw new DomainException(ErrorCode.DelegationNotAuthorized);
+            }
+
+            call = coordination.Bind(call);
+        }
+
+        return pipeline.RunAsync(contract, call, cancellation, snapshot.Knowledge);
     }
 
     private static string EvidenceHint(string source)

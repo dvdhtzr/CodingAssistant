@@ -88,7 +88,7 @@ internal sealed partial class EfInferenceLeaseStore
         active.Finish(cancelled ? InferenceLeaseState.Cancelled : InferenceLeaseState.Stopped, now);
         context.ActivityEvents.Add(ActivityEvent.Create(active.ProjectId,
             cancelled ? "OllamaRequestCancelled" : "OllamaRequestStopped", now,
-            new ActivityDetails(ActivityActor.LeadSoftwareEngineer, ReferenceType: "OllamaRequest",
+            new ActivityDetails(ActivityActors.From(round.Role), ReferenceType: "OllamaRequest",
                 ReferenceId: active.Id, SourceSha256: active.SourceSha256, Model: active.Model)));
         await context.SaveChangesAsync(cancellation);
         await transaction.CommitAsync(cancellation);
@@ -99,7 +99,7 @@ internal sealed partial class EfInferenceLeaseStore
     {
         if (!HexId.IsValid(leaseId) || !Sha256Hex.IsValid(responseSha256) ||
             !await context.InferenceLeases.AnyAsync(l => l.Id == leaseId && l.ProjectId == round.Job.ProjectId &&
-                l.Role == AgentRole.LeadSoftwareEngineer && l.ReferenceId == round.ReferenceId &&
+                l.Role == round.Role && l.ReferenceId == round.ReferenceId &&
                 l.SourceSha256 == round.Binding.SourceSha256 && l.Model == round.Binding.Model &&
                 l.ModelDigest == round.Binding.ModelDigest && l.ResponseSha256 == responseSha256 &&
                 l.State == InferenceLeaseState.ResponseAccepted, cancellation))
@@ -115,7 +115,7 @@ internal sealed partial class EfInferenceLeaseStore
 
     private static void RequireLeadLeaseIdentity(InferenceLease lease, CoordinationLeadRound round)
     {
-        if (lease.ProjectId != round.Job.ProjectId || lease.Role != AgentRole.LeadSoftwareEngineer ||
+        if (lease.ProjectId != round.Job.ProjectId || lease.Role != round.Role ||
             lease.ReferenceId != round.ReferenceId || lease.SourceSha256 != round.Binding.SourceSha256 ||
             lease.Model != round.Binding.Model)
         {
@@ -126,7 +126,7 @@ internal sealed partial class EfInferenceLeaseStore
     private static void RequireLeadActivity(InferenceLease lease, ActivityEvent activity, string kind, string payload)
     {
         if (activity.ProjectId != lease.ProjectId || activity.Kind != kind || activity.ReferenceType != "OllamaRequest" ||
-            activity.ReferenceId != lease.Id || activity.Actor != ActivityActor.LeadSoftwareEngineer ||
+            activity.ReferenceId != lease.Id || activity.Actor != ActivityActors.From(lease.Role) ||
             activity.Origin != ActivityOrigin.HostObservation || activity.SourceSha256 != lease.SourceSha256 ||
             activity.Model != lease.Model || activity.PayloadJson != payload)
         {
@@ -140,7 +140,7 @@ internal sealed partial class EfInferenceLeaseStore
         var project = round.Job.ProjectId ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
         if (await context.ActivityEvents.CountAsync(e => e.ProjectId == project && e.Kind == kind &&
             e.ReferenceType == "OllamaRequest" && e.ReferenceId == leaseId &&
-            e.Actor == ActivityActor.LeadSoftwareEngineer && e.Origin == ActivityOrigin.HostObservation &&
+            e.Actor == ActivityActors.From(round.Role) && e.Origin == ActivityOrigin.HostObservation &&
             e.SourceSha256 == round.Binding.SourceSha256 && e.Model == round.Binding.Model &&
             e.PayloadJson == payload, cancellation) != 1)
         {
