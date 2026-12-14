@@ -1,5 +1,9 @@
 # AET progress — living tracker
 
+## EF4.3a — exact terminal source receipt (source checkpoint)
+
+Added a transactional finish and terminal readback for coordinated source. Every planned completed task must have one ordered exact task receipt, source write, provenance entry and accepted local provider lease; the chain must begin with empty source and end at the actual complete source fingerprint. Final source content, plan binding, task ordering, model pin, provider start/completion and exact grant/intent/job identity are checked. The generated run, succeeded intent and terminal result receipt commit together; the existing terminal job transaction rechecks that receipt before leaving authority available for later review admission. Missing/stale receipts stop uncertain without adopting a predecessor. All changes remain unvalidated source; no route or scheduling enabled. Next complete bounded handler integration and integrated regression review before any new caller is enabled.
+
 ## EF4.3a — qualified provider and transactional task source checkpoint
 
 Both original SE transports carry the Host-only coordination binding. The qualified path retains separately approved mode, exact native tool and candidate receipts, bounded rounds, protected capture, and noncandidate transport completion without source-producing hash. Added closed transactional coordinated task start, metadata callbacks and source commit using the existing engineering state and ledger. Source commit requires the exact current grant/job/task/source, all current model pins, mandatory validated candidate lease and original qualified proof when applicable; exact source provenance and a task receipt save together. Ordinary source update refuses coordinated task/source/success mutations but permits owner stop/failure. No coordinated handler activation. Terminal receipt readback and integrated validation remain outstanding; no tests, live inference or generated-source execution claimed.

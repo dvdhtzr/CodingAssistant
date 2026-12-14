@@ -1,6 +1,7 @@
 using System.Text.Json;
 using CodingAssistant.Application.Coordination;
 using CodingAssistant.Application.Engineering;
+using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Coordination;
 using CodingAssistant.Domain.Engineering;
@@ -39,8 +40,8 @@ internal static class EfCoordinationJobOutcome
 
         if (job.Kind == EngineeringService.JobKind)
         {
-            // Only stop the exact attached coordinated source run. No source receipt
-            // reader is enabled yet, so even a claimed success must stop uncertain.
+            // Only the exact attached source run may contribute a terminal result.
+            // A successful job without its committed receipt still stops uncertain.
             var payload = JsonSerializer.Deserialize<EngineeringRunJob>(job.PayloadJson,
                 new JsonSerializerOptions(JsonSerializerDefaults.Web));
             if (grant.Phase != CoordinationPhase.SourceAndReview ||
@@ -59,6 +60,25 @@ internal static class EfCoordinationJobOutcome
             if (state.Run.JobId != job.Id || state.Run.Model != binding.Model)
             {
                 throw new DomainException(ErrorCode.DelegationNotAuthorized);
+            }
+
+            if (job.State == JobState.Succeeded && intent.State == CoordinationIntentState.Succeeded &&
+                grant.State == CoordinationGrantState.Approved)
+            {
+                try
+                {
+                    var request = new JobContext(job.Id, job.Kind, job.ProjectId, job.Attempt,
+                        job.PayloadJson, job.BindingSha256);
+                    await EfCoordinationSourceExecutionStore.RequireTerminalReceiptAsync(context, request,
+                        grant.Binding().Models, intent.ResultSha256 ?? throw new DomainException(ErrorCode.DelegationNotAuthorized),
+                        job.UpdatedUtc, cancellation);
+                    return;
+                }
+                catch (DomainException)
+                {
+                    // Never adopt an incomplete, stale or ambiguous source result as a predecessor.
+                    // Retain the result and close the grant below.
+                }
             }
 
             if (state.Run.Status == EngineeringRunStatus.Running)

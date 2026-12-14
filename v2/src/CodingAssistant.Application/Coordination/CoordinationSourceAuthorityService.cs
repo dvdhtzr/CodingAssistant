@@ -36,10 +36,17 @@ public interface ICoordinationSourceExecutionStore
     Task CommitTaskAsync(CoordinationSourceRound round, EngineeringResult result, ObservedAcceptedTransport accepted,
         EngineerProtocolQualification? qualification, IAtlasLedger ledger, IReadOnlyList<CoordinationModel> currentModels,
         CancellationToken cancellation);
+
+    Task<string> FinishAsync(JobContext job, CoordinationSourceAuthority authority,
+        IReadOnlyList<CoordinationModel> currentModels, CancellationToken cancellation);
+
+    Task RequireCommittedAsync(JobContext job, string resultSha256, IReadOnlyList<CoordinationModel> currentModels,
+        CancellationToken cancellation);
 }
 
 /// <summary>Resolves the actual configured local role roster on every authority read.
-/// Does not reserve, schedule, invoke a provider, write source or approve a grant.</summary>
+/// Delegates only exact source-task mutations to the original engineering persistence transaction;
+/// does not reserve, schedule, invoke a provider or approve a grant.</summary>
 public sealed class CoordinationSourceAuthorityService(
     ICoordinationSourceExecutionStore store, RoleModelService roleModels, IModelCatalog catalog)
 {
@@ -94,6 +101,13 @@ public sealed class CoordinationSourceAuthorityService(
         EngineerProtocolQualification? qualification, IAtlasLedger ledger, CancellationToken cancellation) =>
         await store.CommitTaskAsync(invocation.Round, result, invocation.RequireAccepted(), qualification, ledger,
             await ResolveJobPinsAsync(invocation.Round.Job, cancellation), cancellation);
+
+    public async Task<string> FinishAsync(JobContext job, CoordinationSourceAuthority authority,
+        CancellationToken cancellation) =>
+        await store.FinishAsync(job, authority, await ResolveJobPinsAsync(job, cancellation), cancellation);
+
+    public async Task RequireCommittedAsync(JobContext job, string resultSha256, CancellationToken cancellation) =>
+        await store.RequireCommittedAsync(job, resultSha256, await ResolveJobPinsAsync(job, cancellation), cancellation);
 
     private Task<CoordinationModel[]> ResolveJobPinsAsync(JobContext job, CancellationToken cancellation) =>
         ResolvePinsAsync(job.ProjectId ?? throw new DomainException(ErrorCode.DelegationNotAuthorized), cancellation);
