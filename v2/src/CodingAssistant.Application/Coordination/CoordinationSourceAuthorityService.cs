@@ -1,7 +1,10 @@
+using CodingAssistant.Application.Agents;
+using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Coordination;
+using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Primitives;
 
 namespace CodingAssistant.Application.Coordination;
@@ -19,6 +22,19 @@ public interface ICoordinationSourceExecutionStore
         IReadOnlyList<CoordinationModel> currentModels, CancellationToken cancellation);
 
     Task RequireRoundAsync(CoordinationSourceRound round, IReadOnlyList<CoordinationModel> currentModels,
+        CancellationToken cancellation);
+
+    Task<CoordinationSourceRound> StartTaskAsync(JobContext job, CoordinationSourceAuthority authority,
+        string workItemId, IReadOnlyList<CoordinationModel> currentModels, CancellationToken cancellation);
+
+    Task RecordInspectionAsync(CoordinationSourceRound round, AtlasInspection inspection,
+        IReadOnlyList<CoordinationModel> currentModels, CancellationToken cancellation);
+
+    Task RecordRejectionAsync(CoordinationSourceRound round, int attempt, string category,
+        IReadOnlyList<CoordinationModel> currentModels, CancellationToken cancellation);
+
+    Task CommitTaskAsync(CoordinationSourceRound round, EngineeringResult result, ObservedAcceptedTransport accepted,
+        EngineerProtocolQualification? qualification, IAtlasLedger ledger, IReadOnlyList<CoordinationModel> currentModels,
         CancellationToken cancellation);
 }
 
@@ -59,4 +75,26 @@ public sealed class CoordinationSourceAuthorityService(
         var pins = await ResolvePinsAsync(project, cancellation);
         await store.RequireRoundAsync(round, pins, cancellation);
     }
+
+    public async Task<CoordinationSourceRound> StartTaskAsync(JobContext job, CoordinationSourceAuthority authority,
+        string workItemId, CancellationToken cancellation) =>
+        await store.StartTaskAsync(job, authority, workItemId,
+            await ResolveJobPinsAsync(job, cancellation), cancellation);
+
+    public async Task RecordInspectionAsync(CoordinationSourceRound round, AtlasInspection inspection,
+        CancellationToken cancellation) =>
+        await store.RecordInspectionAsync(round, inspection, await ResolveJobPinsAsync(round.Job, cancellation), cancellation);
+
+    public async Task RecordRejectionAsync(CoordinationSourceRound round, int attempt, string category,
+        CancellationToken cancellation) =>
+        await store.RecordRejectionAsync(round, attempt, category,
+            await ResolveJobPinsAsync(round.Job, cancellation), cancellation);
+
+    public async Task CommitTaskAsync(CoordinationSourceInvocation invocation, EngineeringResult result,
+        EngineerProtocolQualification? qualification, IAtlasLedger ledger, CancellationToken cancellation) =>
+        await store.CommitTaskAsync(invocation.Round, result, invocation.RequireAccepted(), qualification, ledger,
+            await ResolveJobPinsAsync(invocation.Round.Job, cancellation), cancellation);
+
+    private Task<CoordinationModel[]> ResolveJobPinsAsync(JobContext job, CancellationToken cancellation) =>
+        ResolvePinsAsync(job.ProjectId ?? throw new DomainException(ErrorCode.DelegationNotAuthorized), cancellation);
 }

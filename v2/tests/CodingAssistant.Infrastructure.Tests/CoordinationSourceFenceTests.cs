@@ -139,12 +139,14 @@ public sealed class CoordinationSourceFenceTests(TestDatabase db) : IClassFixtur
         await jobStore.SaveAsync(persisted, null, Token);
         persisted.Start(now);
         await jobStore.SaveAsync(persisted, null, Token);
-        round = round with { Job = bound with { Attempt = 1 } };
-        await store.UpdateAsync(project.Id, first.State.Run.Id, (state, _) =>
+        await Assert.ThrowsAsync<DomainException>(() => store.UpdateAsync(project.Id, first.State.Run.Id, (state, _) =>
         {
             state.StartTask(workItemId, now);
             return (true, (AtlasLedgerEntry?)null);
-        }, Token);
+        }, Token));
+        round = await authority.StartTaskAsync(bound with { Attempt = 1 }, readback, workItemId, Token);
+        Assert.Equal(source, round.SourceSha256);
+        await authority.RequireRoundAsync(round, Token);
 
         var staleRound = round with { SourceSha256 = Sha256Hex.Of("stale source").Value };
         await Assert.ThrowsAsync<DomainException>(() =>

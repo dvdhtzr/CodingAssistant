@@ -135,6 +135,7 @@ public static class ActivityCatalog
         ["CoordinationGrantCompleted"] = (ActivityCategory.Team, "Bounded planning coordination completed; no execution authorized"),
         ["CoordinationGrantInterrupted"] = (ActivityCategory.Diagnostics, "Coordination stopped; no automatic replay"),
         ["CoordinationSourceConfirmed"] = (ActivityCategory.Engineering, "Owner confirmed exact coordinated source-only admission"),
+        ["CoordinationSourceTaskCommitted"] = (ActivityCategory.Engineering, "Coordinated source task saved with exact accepted local response"),
         ["CoordinationArtifactCommitted"] = (ActivityCategory.Engineering, "Coordinated proposal saved with exact accepted local response; awaiting owner decision"),
         ["JobQueued"] = (ActivityCategory.System, "Background job queued"),
         ["JobAdmitted"] = (ActivityCategory.System, "Background job admitted"),

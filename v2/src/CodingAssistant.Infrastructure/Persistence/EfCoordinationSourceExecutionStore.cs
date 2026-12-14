@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CodingAssistant.Infrastructure.Persistence;
 
-internal sealed class EfCoordinationSourceExecutionStore(
+internal sealed partial class EfCoordinationSourceExecutionStore(
     IDbContextFactory<AppDbContext> contexts, TimeProvider clock) : ICoordinationSourceExecutionStore
 {
     public async Task<CoordinationSourceAuthority> RequireAsync(JobContext job, bool queued,
@@ -27,9 +27,15 @@ internal sealed class EfCoordinationSourceExecutionStore(
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
         var work = await EfEngineeringStore.RequireCoordinatedSourceAsync(context, round.Job, false,
             currentModels, clock.GetUtcNow(), cancellation);
-        if (round.Authority != ReadAuthority(round.Job, work.State, work.Grant, work.Intent) ||
-            work.State.SourceFingerprint() != round.SourceSha256 ||
-            work.State.NextTask is not { Status: EngineeringTaskStatus.Running } task || task.WorkItemId != round.WorkItemId)
+        RequireRoundBinding(round, work.State, work.Grant, work.Intent);
+    }
+
+    private static void RequireRoundBinding(CoordinationSourceRound round, EngineeringRunState state,
+        CoordinationGrant grant, CoordinationIntent intent)
+    {
+        if (round.Authority != ReadAuthority(round.Job, state, grant, intent) ||
+            state.SourceFingerprint() != round.SourceSha256 ||
+            state.NextTask is not { Status: EngineeringTaskStatus.Running } task || task.WorkItemId != round.WorkItemId)
         {
             throw new DomainException(ErrorCode.DelegationNotAuthorized);
         }

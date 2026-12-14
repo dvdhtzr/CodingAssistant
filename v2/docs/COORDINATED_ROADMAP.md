@@ -1,5 +1,9 @@
 # Coordinated V2 / Agent Observatory roadmap
 
+## EF4.3a — qualified provider and transactional task source checkpoint
+
+Both original SE transports carry the Host-only coordination binding. The qualified path retains separately approved mode, exact native tool and candidate receipts, bounded rounds, protected capture, and noncandidate transport completion without source-producing hash. Added closed transactional coordinated task start, metadata callbacks and source commit using the existing engineering state and ledger. Source commit requires the exact current grant/job/task/source, all current model pins, mandatory validated candidate lease and original qualified proof when applicable; exact source provenance and a task receipt save together. Ordinary source update refuses coordinated task/source/success mutations but permits owner stop/failure. No coordinated handler activation. Terminal receipt readback and integrated validation remain outstanding; no tests, live inference or generated-source execution claimed.
+
 ## EF4.3a — provider lease regression checkpoint
 
 Extended the migrated-SQLite source fence regression to exercise ordinary lease bypass refusal, queued job rejection, stale source and model pin rejection, one active lease, exact durable acceptance, and terminal job fencing. Authored only; not yet executed. The source handler remains disabled and provider callbacks, source commit and terminal success receipt integration remain pending.

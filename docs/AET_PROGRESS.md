@@ -1,5 +1,9 @@
 # AET progress — living tracker
 
+## EF4.3a — qualified provider and transactional task source checkpoint
+
+Both original SE transports carry the Host-only coordination binding. The qualified path retains separately approved mode, exact native tool and candidate receipts, bounded rounds, protected capture, and noncandidate transport completion without source-producing hash. Added closed transactional coordinated task start, metadata callbacks and source commit using the existing engineering state and ledger. Source commit requires the exact current grant/job/task/source, all current model pins, mandatory validated candidate lease and original qualified proof when applicable; exact source provenance and a task receipt save together. Ordinary source update refuses coordinated task/source/success mutations but permits owner stop/failure. No coordinated handler activation. Terminal receipt readback and integrated validation remain outstanding; no tests, live inference or generated-source execution claimed.
+
 ## EF4.3a — receipt-bound ordinary source transport (source checkpoint)
 
 The original SE agent/pipeline/MAF invoker can carry a Host-only source invocation. Every bounded correction or consultation round requires current durable task/source authority, actual local role pins and the receipt-bound transport, not the optional observation sink. Accepted candidate validation retains the exact lease/digest/response hash; the invoker repeats authority after capacity admission and before accepted lease completion. Knowledge composition and direct ordinary invocation of the bound call are refused. No production handler calls this path; qualified native/streaming integration and transactional source/terminal receipts remain mandatory before enablement. No validation or live inference claimed.
