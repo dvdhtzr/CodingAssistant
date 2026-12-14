@@ -7,6 +7,7 @@ using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Coordination;
 using CodingAssistant.Domain.Engineering;
+using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
@@ -124,9 +125,59 @@ public sealed class CoordinationSourceFenceTests(TestDatabase db) : IClassFixtur
         await Assert.ThrowsAsync<DomainException>(() => authority.RequireAsync(bound, true, Token));
         models.Digests[defaults.Qa] = pins[2].Digest;
 
+        var leases = db.Get<IInferenceLeaseStore>();
+        var workItemId = first.State.NextTask!.WorkItemId;
+        var reference = EngineeringRunState.ReferenceFor(first.State.Run.Id, workItemId);
+        var source = first.State.SourceFingerprint();
+        var round = new CoordinationSourceRound(bound, readback, workItemId, source);
+        var lease = InferenceLease.Start(project.Id, AgentRole.SoftwareEngineer, reference, source, pins[0].Name, now);
+        await Assert.ThrowsAsync<DomainException>(() => leases.StartAsync(lease, Started(lease, "{}"), Token));
+        await Assert.ThrowsAsync<DomainException>(() =>
+            leases.StartCoordinatedAsync(lease, Started(lease, round.AdmissionPayload()), round, pins, Token));
+
+        persisted.Admit(now);
+        await jobStore.SaveAsync(persisted, null, Token);
+        persisted.Start(now);
+        await jobStore.SaveAsync(persisted, null, Token);
+        round = round with { Job = bound with { Attempt = 1 } };
+        await store.UpdateAsync(project.Id, first.State.Run.Id, (state, _) =>
+        {
+            state.StartTask(workItemId, now);
+            return (true, (AtlasLedgerEntry?)null);
+        }, Token);
+
+        var staleRound = round with { SourceSha256 = Sha256Hex.Of("stale source").Value };
+        await Assert.ThrowsAsync<DomainException>(() =>
+            leases.StartCoordinatedAsync(lease, Started(lease, staleRound.AdmissionPayload()), staleRound, pins, Token));
+        await Assert.ThrowsAsync<DomainException>(() =>
+            leases.StartCoordinatedAsync(lease, Started(lease, round.AdmissionPayload()), round, changed, Token));
+        await leases.StartCoordinatedAsync(lease, Started(lease, round.AdmissionPayload()), round, pins, Token);
+
+        var competing = InferenceLease.Start(project.Id, AgentRole.SoftwareEngineer, reference, source, pins[0].Name, now);
+        await Assert.ThrowsAsync<DomainException>(() =>
+            leases.StartCoordinatedAsync(competing, Started(competing, round.AdmissionPayload()), round, pins, Token));
+
+        var response = Sha256Hex.Of("fixture response").Value;
+        lease.Observe(new ResponseObservation(pins[0].Digest, pins[0].Digest, response));
+        lease.Finish(InferenceLeaseState.ResponseAccepted, now.AddSeconds(1));
+        var accepted = ActivityEvent.Create(project.Id, "OllamaResponseAccepted", now.AddSeconds(1),
+            new ActivityDetails(ActivityActor.SoftwareEngineer, ReferenceType: "OllamaRequest", ReferenceId: lease.Id,
+                SourceSha256: source, Model: lease.Model));
+        await Assert.ThrowsAsync<DomainException>(() => leases.FinishAsync(lease, accepted, Token));
+        await Assert.ThrowsAsync<DomainException>(() => leases.FinishCoordinatedAsync(lease, accepted, round, changed, Token));
+        await using (var context = await db.Contexts.CreateDbContextAsync(Token))
+        {
+            Assert.Equal(InferenceLeaseState.Active,
+                (await context.InferenceLeases.SingleAsync(l => l.Id == lease.Id, Token)).State);
+            Assert.False(await context.ActivityEvents.AnyAsync(e => e.ReferenceId == lease.Id &&
+                e.Kind == "OllamaResponseAccepted", Token));
+        }
+
+        Assert.True(await leases.FinishCoordinatedAsync(lease, accepted, round, pins, Token));
+
         var jobs = db.Get<IJobStore>();
         var failed = await jobs.FindAsync(first.JobId, Token) ?? throw new InvalidOperationException("Missing job");
-        failed.Fail(ErrorCode.DelegationNotAuthorized, false, now);
+        failed.Fail(ErrorCode.DelegationNotAuthorized, false, now.AddSeconds(2));
         await jobs.SaveAsync(failed, null, Token);
         await using (var context = await db.Contexts.CreateDbContextAsync(Token))
         {
@@ -144,6 +195,14 @@ public sealed class CoordinationSourceFenceTests(TestDatabase db) : IClassFixtur
         Assert.False(retained.Created);
         Assert.Equal(first.JobId, retained.JobId);
         Assert.Equal(EngineeringRunStatus.Failed, retained.State.Run.Status);
+
+        await Assert.ThrowsAsync<DomainException>(() =>
+            leases.StartCoordinatedAsync(competing, Started(competing, round.AdmissionPayload()), round, pins, Token));
+
+        ActivityEvent Started(InferenceLease request, string payload) =>
+            ActivityEvent.Create(project.Id, "OllamaRequestStarted", now,
+                new ActivityDetails(ActivityActor.SoftwareEngineer, ReferenceType: "OllamaRequest", ReferenceId: request.Id,
+                    SourceSha256: request.SourceSha256, Model: request.Model, PayloadJson: payload));
 
         Task<EfEngineeringStore.CoordinatedSourceReservation> ReserveAsync() =>
             store.ReserveCoordinatedSourceAsync(project.Id, grant.Id, 1, grant.BindingSha256,

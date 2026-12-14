@@ -1,5 +1,9 @@
 # CodingAssistant — current project handoff
 
+## EF4.3a — provider lease regression checkpoint
+
+Extended the migrated-SQLite source fence regression to exercise ordinary lease bypass refusal, queued job rejection, stale source and model pin rejection, one active lease, exact durable acceptance, and terminal job fencing. Authored only; not yet executed. The source handler remains disabled and provider callbacks, source commit and terminal success receipt integration remain pending.
+
 ## EF4.3a — provider lease boundary (source checkpoint)
 
 The Host-only source-round binding now travels through the existing inference gate and the original inference lease store. The source lease transaction verifies the exact durable running reservation, current role-model pins, active task and source fingerprint; its start activity binds the grant, intent, job, run, admission, model digest and task. Accepted completion repeats these checks and requires the same active lease/start activity and pinned digest, without changing the existing qualified-native completion payload. Ordinary admission and acceptance refuse a coordinated source reference or outstanding source reservation. Knowledge completion cannot use the coordinated session. This is source implementation only: no coordinated caller or native/streaming provider dispatch has been enabled. Next wire the actual request-local binding and current-authority callbacks into qualified and ordinary provider rounds, then exact transactional source saves and terminal receipts. Compilation and regression validation remain outstanding; no actual project authority or execution enabled.

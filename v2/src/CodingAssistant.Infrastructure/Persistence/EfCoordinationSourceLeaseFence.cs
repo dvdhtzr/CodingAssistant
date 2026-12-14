@@ -74,6 +74,7 @@ internal static class EfCoordinationSourceLeaseFence
             return;
         }
 
+        var admissionPayload = round.AdmissionPayload();
         if (lease.State != InferenceLeaseState.ResponseAccepted || lease.ModelDigest != expected.ModelDigest ||
             (activity.Kind == "OllamaResponseAccepted" && !Sha256Hex.IsValid(lease.ResponseSha256)) ||
             (activity.Kind == "OllamaNativeToolResponseAccepted" && lease.ResponseSha256 is not null) ||
@@ -84,7 +85,7 @@ internal static class EfCoordinationSourceLeaseFence
             !await context.ActivityEvents.AnyAsync(e => e.ProjectId == lease.ProjectId &&
                 e.Kind == "OllamaRequestStarted" && e.ReferenceType == "OllamaRequest" && e.ReferenceId == lease.Id &&
                 e.Actor == ActivityActor.SoftwareEngineer && e.Origin == ActivityOrigin.HostObservation &&
-                e.SourceSha256 == lease.SourceSha256 && e.Model == lease.Model && e.PayloadJson == round.AdmissionPayload(), cancellation))
+                e.SourceSha256 == lease.SourceSha256 && e.Model == lease.Model && e.PayloadJson == admissionPayload, cancellation))
         {
             throw new DomainException(ErrorCode.DelegationNotAuthorized);
         }
