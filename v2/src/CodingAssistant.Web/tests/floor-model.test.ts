@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {floorFilter,floorHandoffs,currentMessages,roleAssignments,captureTask,taskReadbackStatus,planForRun,taskReview,taskIssues} from '../src/product/floorModel.ts';
+import {floorFilter,floorHandoffs,currentMessages,roleAssignments,recordedRoleTasks,captureTask,taskReadbackStatus,planForRun,taskReview,taskIssues} from '../src/product/floorModel.ts';
 import type {Activity} from '../src/product/model.ts';
 import type {Run,Message} from '../src/product/engineeringModel.ts';
 
@@ -23,6 +23,9 @@ test('floor never joins different run, plan or work item; latest assignment wins
   assert.deepEqual(roleAssignments(run,input,'SoftwareEngineer'),[]);
   assert.equal(roleAssignments(run,input,'QaEngineer')[0]?.title,'Implement');
   assert.deepEqual(currentMessages(null,input),[]);
+  const completed={...message,workItemId:'done'};
+  assert.deepEqual(recordedRoleTasks(run,[...input,completed],'SoftwareEngineer').map(t=>t.id),['done']);
+  assert.deepEqual(roleAssignments(run,[...input,completed],'SoftwareEngineer'),[]);
 });
 
 test('shared Observatory edge projection requires exact explicit metadata and rejects duplicate or conflicting rows',()=>{
