@@ -350,7 +350,7 @@ public sealed class CoordinationSourceFenceTests(TestDatabase db) : IClassFixtur
                     await Assert.ThrowsAsync<DomainException>(() => leases.FinishCoordinatedLeadAsync(fileLease,
                         completion, fileRound, changed, Token));
                     Assert.True(await leases.FinishCoordinatedLeadAsync(fileLease, completion, fileRound, pins, Token));
-                    fileInvocation.Accept(new AcceptedAgentReply(answer, fileLease.Id, pins[1].Digest, replyHash));
+                    await fileInvocation.AcceptAsync(new AcceptedAgentReply(answer, fileLease.Id, pins[1].Digest, replyHash), Token);
                     Assert.Throws<DomainException>(() => fileInvocation.RequireAccepted(reviewResult with
                     {
                         Assessment = reviewResult.Assessment with { Summary = "Different, otherwise valid assessment." },
@@ -506,7 +506,7 @@ public sealed class CoordinationSourceFenceTests(TestDatabase db) : IClassFixtur
                     await Assert.ThrowsAsync<DomainException>(() => leases.FinishCoordinatedLeadAsync(qaLease,
                         acceptedQa, roundQa, changed, Token));
                     Assert.True(await leases.FinishCoordinatedLeadAsync(qaLease, acceptedQa, roundQa, pins, Token));
-                    qaInvocation.Accept(new AcceptedAgentReply(answer, qaLease.Id, pins[2].Digest, hash));
+                    await qaInvocation.AcceptAsync(new AcceptedAgentReply(answer, qaLease.Id, pins[2].Digest, hash), Token);
                     Assert.Throws<DomainException>(() => qaInvocation.RequireAccepted(qaResult with
                     {
                         Assessment = assessment with { Summary = "Different but syntactically valid assessment." },
@@ -518,6 +518,14 @@ public sealed class CoordinationSourceFenceTests(TestDatabase db) : IClassFixtur
                 var crossed = qaCandidates.ToArray();
                 crossed[0] = crossed[0] with { Evidence = crossed[0].Evidence with { LeaseId = candidates[0].Evidence.LeaseId } };
                 await Assert.ThrowsAsync<DomainException>(() => leadAdmission.CompleteQaAsync(qaContext, crossed, Token));
+                var forged = qaCandidates.ToArray();
+                var modified = forged[0].Result.Assessment with { Summary = "Substituted assessment despite a valid original lease." };
+                forged[0] = forged[0] with
+                {
+                    Result = forged[0].Result with { Assessment = modified },
+                    Evidence = forged[0].Evidence with { AssessmentSha256 = CanonicalJson.Hash(modified).Value },
+                };
+                await Assert.ThrowsAsync<DomainException>(() => leadAdmission.CompleteQaAsync(qaContext, forged, Token));
                 var qaReceipt = await leadAdmission.CompleteQaAsync(qaContext, qaCandidates, Token);
                 await leadAdmission.RequireCommittedAsync(qaContext, qaReceipt, Token);
                 await Assert.ThrowsAsync<DomainException>(() => leadAdmission.CompleteQaAsync(qaContext, qaCandidates, Token));

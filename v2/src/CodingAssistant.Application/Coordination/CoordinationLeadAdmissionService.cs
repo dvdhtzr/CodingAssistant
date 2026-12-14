@@ -1,3 +1,4 @@
+using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Application.Review;
 using CodingAssistant.Domain;
@@ -25,6 +26,9 @@ public interface ICoordinationLeadAdmissionStore
 
     Task RequireRoundAsync(CoordinationLeadRound round, IReadOnlyList<CoordinationModel> pins,
         DateTimeOffset now, CancellationToken cancellation);
+
+    Task<CoordinationLeadFileEvidence> RecordValidatedAsync(CoordinationLeadRound round, AcceptedAgentReply receipt,
+        IReadOnlyList<CoordinationModel> pins, DateTimeOffset now, CancellationToken cancellation);
 
     Task<LeadReviewWork> RequireWorkAsync(JobContext job, IReadOnlyList<CoordinationModel> pins,
         DateTimeOffset now, CancellationToken cancellation);
@@ -64,6 +68,11 @@ public sealed class CoordinationLeadAdmissionService(ICoordinationLeadAdmissionS
     private Task<CoordinationModel[]> ResolvePinsAsync(JobContext job, CancellationToken cancellation) =>
         sourceAuthority.ResolvePinsAsync(job.ProjectId ?? throw new DomainException(ErrorCode.DelegationNotAuthorized),
             cancellation);
+
+    public async Task<CoordinationLeadFileEvidence> RecordValidatedAsync(CoordinationLeadRound round, AcceptedAgentReply receipt,
+        CancellationToken cancellation) =>
+        await store.RecordValidatedAsync(round, receipt, await ResolvePinsAsync(round.Job, cancellation),
+            clock.GetUtcNow(), cancellation);
 
     public async Task<LeadReviewWork> RequireWorkAsync(JobContext job, CancellationToken cancellation) =>
         await store.RequireWorkAsync(job, await ResolvePinsAsync(job, cancellation), clock.GetUtcNow(), cancellation);

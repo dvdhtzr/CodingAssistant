@@ -95,7 +95,7 @@ public sealed class CoordinationLeadInvocation(CoordinationLeadRound round, Engi
         }
     }
 
-    public void Accept(AcceptedAgentReply receipt)
+    public async Task AcceptAsync(AcceptedAgentReply receipt, CancellationToken cancellation)
     {
         if (_accepted is not null || !HexId.IsValid(receipt.LeaseId) ||
             receipt.ModelDigest != Round.Binding.ModelDigest || !Sha256Hex.IsValid(receipt.ResponseSha256) ||
@@ -107,7 +107,14 @@ public sealed class CoordinationLeadInvocation(CoordinationLeadRound round, Engi
         var assessmentSha256 = Round.Role == AgentRole.QaEngineer
             ? QaAssessmentHash(receipt.Text)
             : CanonicalJson.Hash(LeadReviewContract.Parse(receipt.Text, file)).Value;
-        _accepted = new(Round, receipt.LeaseId, receipt.ResponseSha256, assessmentSha256);
+        var expected = new CoordinationLeadFileEvidence(Round, receipt.LeaseId, receipt.ResponseSha256, assessmentSha256);
+        var retained = await authority.RecordValidatedAsync(Round, receipt, cancellation);
+        if (retained != expected)
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+
+        _accepted = retained;
     }
 
     private string QaAssessmentHash(string text)

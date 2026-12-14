@@ -1,4 +1,5 @@
 using System.Text.Json;
+using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Coordination;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Jobs;
@@ -29,6 +30,69 @@ internal sealed partial class EfLeadReviewStore
             ?? throw new DomainException(ErrorCode.NotFound);
         return new LeadReviewWork(work.Review, work.Source.State, project.Objective);
     }, cancellation);
+
+    // Independently parse the exact accepted response against the authoritative
+    // current source. Store only hashes, never raw model output.
+    public Task<CoordinationLeadFileEvidence> RecordValidatedAsync(CoordinationLeadRound round, AcceptedAgentReply receipt,
+        IReadOnlyList<CoordinationModel> pins, DateTimeOffset now, CancellationToken cancellation) =>
+        TransactionAsync(async context =>
+        {
+            var work = await RequireLeadCurrentAsync(context, round.Job, false, pins, now, cancellation);
+            var file = work.Source.State.Sources.SingleOrDefault(f => f.Path == round.Path && f.Sha256 == round.FileSha256)
+                ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
+            if (round.Binding != work.Binding || receipt.ModelDigest != work.Binding.ModelDigest ||
+                !Sha256Hex.IsValid(receipt.ResponseSha256) || Sha256Hex.Of(receipt.Text).Value != receipt.ResponseSha256)
+            {
+                throw new DomainException(ErrorCode.DelegationNotAuthorized);
+            }
+
+            await EfInferenceLeaseStore.RequireLeadAcceptedAsync(context, round, receipt.LeaseId,
+                receipt.ResponseSha256, cancellation);
+            var assessmentSha256 = round.Role == AgentRole.QaEngineer
+                ? CanonicalJson.Hash(QaReviewContract.Parse(receipt.Text,
+                    work.Source.State.Planning.RequireCurrentApprovedPlan(), file,
+                    QaReviewContract.Companions(work.Source.State.Planning.Architecture, file, work.Source.State.Sources))).Value
+                : CanonicalJson.Hash(LeadReviewContract.Parse(receipt.Text, file)).Value;
+            var evidence = new CoordinationLeadFileEvidence(round, receipt.LeaseId, receipt.ResponseSha256, assessmentSha256);
+            if (await context.ActivityEvents.AnyAsync(e => e.ProjectId == work.Grant.ProjectId &&
+                e.Kind == "CoordinationReviewCandidateValidated" && e.ReferenceType == "CoordinationReviewFile" &&
+                e.ReferenceId == round.ReferenceId, cancellation))
+            {
+                throw new DomainException(ErrorCode.DelegationNotAuthorized);
+            }
+
+            context.ActivityEvents.Add(ActivityEvent.Create(work.Grant.ProjectId, "CoordinationReviewCandidateValidated", now,
+                new ActivityDetails(ReferenceType: "CoordinationReviewFile", ReferenceId: round.ReferenceId,
+                    SourceSha256: work.Binding.SourceSha256, Model: work.Binding.Model,
+                    PayloadJson: ValidatedPayload(evidence))));
+            await context.SaveChangesAsync(cancellation);
+            return evidence;
+        }, cancellation);
+
+    private static string ValidatedPayload(CoordinationLeadFileEvidence evidence) => JsonSerializer.Serialize(new
+    {
+        schemaVersion = 1,
+        admissionSha256 = Sha256Hex.Of(evidence.Round.AdmissionPayload()).Value,
+        evidence.LeaseId,
+        evidence.ResponseSha256,
+        evidence.AssessmentSha256,
+    });
+
+    private static async Task RequireValidatedAsync(AppDbContext context, CoordinationLeadFileEvidence evidence,
+        CancellationToken cancellation)
+    {
+        var round = evidence.Round;
+        var project = round.Job.ProjectId ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        var rows = await context.ActivityEvents.Where(e => e.ProjectId == project &&
+            e.Kind == "CoordinationReviewCandidateValidated" && e.ReferenceType == "CoordinationReviewFile" &&
+            e.ReferenceId == round.ReferenceId).Take(2).ToListAsync(cancellation);
+        if (rows.Count != 1 || rows[0].Actor != ActivityActor.Host || rows[0].Origin != ActivityOrigin.HostObservation ||
+            rows[0].SourceSha256 != round.Binding.SourceSha256 || rows[0].Model != round.Binding.Model ||
+            rows[0].PayloadJson != ValidatedPayload(evidence))
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+    }
 
     public Task<string> CompleteAsync(JobContext job, IReadOnlyList<CoordinatedLeadCandidate> candidates,
         IReadOnlyList<CoordinationModel> pins, DateTimeOffset now, CancellationToken cancellation) =>
@@ -77,6 +141,7 @@ internal sealed partial class EfLeadReviewStore
 
                 await EfInferenceLeaseStore.RequireLeadAcceptedAsync(context, round, evidence.LeaseId,
                     evidence.ResponseSha256, cancellation);
+                await RequireValidatedAsync(context, evidence, cancellation);
                 reports.Add(candidate.Report);
             }
 
@@ -280,6 +345,9 @@ internal sealed partial class EfLeadReviewStore
             var round = new CoordinationLeadRound(job, binding, file.Path, file.Sha256);
             await EfInferenceLeaseStore.RequireLeadAcceptedAsync(context, round, report.LeaseId,
                 report.ResponseSha256, cancellation);
+            var validated = new CoordinationLeadFileEvidence(round, report.LeaseId,
+                report.ResponseSha256, item.AssessmentSha256);
+            await RequireValidatedAsync(context, validated, cancellation);
             evidence.Add(CanonicalJson.Hash(new
             {
                 admissionSha256 = Sha256Hex.Of(round.AdmissionPayload()).Value,

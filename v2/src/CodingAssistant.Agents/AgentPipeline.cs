@@ -250,7 +250,8 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
                         if (roundCall.LeadCoordination is { } leadCandidate)
                         {
                             await leadCandidate.RequireCurrentAsync(cancellation);
-                            leadCandidate.Accept(receipt ?? throw new DomainException(ErrorCode.DelegationNotAuthorized));
+                            await leadCandidate.AcceptAsync(receipt ?? throw new DomainException(ErrorCode.DelegationNotAuthorized),
+                                cancellation);
                         }
 
                         if (roundCall.SourceCoordination is { } sourceCandidate)
