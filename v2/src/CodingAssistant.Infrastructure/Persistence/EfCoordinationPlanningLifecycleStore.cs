@@ -11,7 +11,7 @@ namespace CodingAssistant.Infrastructure.Persistence;
 /// <summary>Persisted planning lifecycle. Reservation commits before a caller may signal
 /// the existing JobRunner. Repeated wake-ups never authorize scheduling a retained job.</summary>
 internal sealed partial class EfCoordinationPlanningLifecycleStore(IDbContextFactory<AppDbContext> contexts,
-    TimeProvider clock) : ICoordinationPlanningLifecycleStore, ICoordinationSourceLifecycleStore
+    TimeProvider clock) : ICoordinationPlanningLifecycleStore, ICoordinationSourceLifecycleStore, ICoordinationJobCancellationFence
 {
     public Task<CoordinationPlanningGrantView> PreviewAsync(ProjectId project,
         IReadOnlyList<CoordinationModel> models, DateTimeOffset expiresUtc, CancellationToken cancellation) =>

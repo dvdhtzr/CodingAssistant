@@ -68,3 +68,10 @@ public sealed record CoordinationReconciliation(CoordinationPlanningGrantView Gr
     public bool SourceWriteAuthorized => false;
     public bool ExecutionEnabled => false;
 }
+
+
+/// <summary>Fence the attached exact grant before signalling cancellation of an unfinished job.</summary>
+public interface ICoordinationJobCancellationFence
+{
+    Task FenceCancellationAsync(JobId id, CancellationToken cancellation);
+}

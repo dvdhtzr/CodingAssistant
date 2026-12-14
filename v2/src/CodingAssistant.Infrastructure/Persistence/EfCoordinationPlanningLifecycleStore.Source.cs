@@ -177,7 +177,7 @@ internal sealed partial class EfCoordinationPlanningLifecycleStore
     }
 
     // A periodic stop-only sweep: no polling dispatch, no recovery or retry.
-    public async Task<IReadOnlyList<JobId>> ExpireDueAsync(CancellationToken cancellation)
+    public async Task<CoordinationExpiryResult> ExpireDueAsync(CancellationToken cancellation)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
@@ -187,15 +187,87 @@ internal sealed partial class EfCoordinationPlanningLifecycleStore
         var active = await context.CoordinationGrants.Where(g => g.State == CoordinationGrantState.Proposed ||
             g.State == CoordinationGrantState.Approved).ToListAsync(cancellation);
         var jobs = new List<JobId>();
+        var projects = new HashSet<ProjectId>();
         foreach (var grant in active.Where(g => g.ExpiresUtc <= now))
         {
             var history = await HistoryAsync(context, grant, cancellation);
             Stop(context, grant, history, CoordinationStopReason.Expired, now);
             jobs.AddRange(history.Select(i => JobId.Parse(i.JobId)));
+            projects.Add(grant.ProjectId);
         }
 
         await context.SaveChangesAsync(cancellation);
         await transaction.CommitAsync(cancellation);
-        return jobs;
+        return new(projects.ToArray(), jobs.Distinct().ToArray());
+    }
+
+    public async Task<CoordinationReconciliation> ReconcileAsync(ProjectId project, CoordinationPhase phase, string grantId,
+        CancellationToken cancellation)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+        var grant = await ExactAsync(context, project, grantId, cancellation, phase);
+        var history = await HistoryAsync(context, grant, cancellation);
+        var view = View(grant, history);
+        var entries = new List<CoordinationReconciliationEntry>();
+        foreach (var item in history.OrderBy(i => i.Operation))
+        {
+            var binding = item.Binding(grant);
+            var job = await context.Jobs.SingleOrDefaultAsync(j => j.ProjectId == project &&
+                j.Id == JobId.Parse(item.JobId), cancellation);
+            var expectedKind = item.Operation switch
+            {
+                CoordinationOperation.AdmitInitialSource => "CoordinationSourceCompleted",
+                CoordinationOperation.LeadReview => "CoordinationLeadReviewCompleted",
+                CoordinationOperation.QaReview => "CoordinationQaReviewCompleted",
+                CoordinationOperation.PrepareLeadRepairProposal or CoordinationOperation.PrepareQaRepairProposal =>
+                    "CoordinationRepairProposalPrepared",
+                _ => "CoordinationArtifactCommitted",
+            };
+            var receiptPresent = item.State == CoordinationIntentState.Succeeded &&
+                await context.ActivityEvents.CountAsync(e => e.ProjectId == project &&
+                    e.Kind == expectedKind && e.ReferenceType == "CoordinationIntent" &&
+                    e.ReferenceId == item.Id && e.Actor == CodingAssistant.Domain.Activity.ActivityActor.Host &&
+                    e.Origin == CodingAssistant.Domain.Activity.ActivityOrigin.HostObservation, cancellation) == 1;
+            var exactPair = item.State == CoordinationIntentState.Succeeded && job is { State: JobState.Succeeded, Attempt: 1 } &&
+                job.BindingSha256 == binding.InputSha256;
+            entries.Add(new(view.Operations.Single(o => o.Id == item.Id), job?.State.ToString(), job?.Attempt,
+                job?.BindingSha256, exactPair, receiptPresent));
+        }
+
+        // No save, no scheduling, no requalification and no permission to replay.
+        return new(view, entries);
+    }
+
+    public async Task FenceCancellationAsync(JobId id, CancellationToken cancellation)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+        var intent = await context.CoordinationIntents.SingleOrDefaultAsync(i => i.JobId == id.Value, cancellation);
+        if (intent is null)
+        {
+            return;
+        }
+
+        var job = await context.Jobs.SingleOrDefaultAsync(j => j.Id == id && j.ProjectId == intent.ProjectId, cancellation);
+        if (job is null || job.State is not (JobState.Queued or JobState.Admitted or JobState.Running))
+        {
+            return; // Cancelling a completed predecessor must not stop another operation.
+        }
+
+        var grant = await context.CoordinationGrants.SingleAsync(g => g.ProjectId == intent.ProjectId &&
+            g.Id == intent.GrantId, cancellation);
+        _ = intent.Binding(grant);
+        if (grant.State != CoordinationGrantState.Approved)
+        {
+            return;
+        }
+
+        var now = clock.GetUtcNow();
+        var history = await HistoryAsync(context, grant, cancellation);
+        Stop(context, grant, history, now >= grant.ExpiresUtc ? CoordinationStopReason.Expired :
+            CoordinationStopReason.FailedPredecessor, now);
+        await context.SaveChangesAsync(cancellation);
+        await transaction.CommitAsync(cancellation);
     }
 }

@@ -18,6 +18,14 @@ internal static class EfCoordinationConflictFence
     public static async Task RequireOrdinaryWriteAsync(AppDbContext context, ProjectId project,
         bool preparingProposal, CancellationToken cancellation)
     {
+        if (await context.CoordinationGrants.AnyAsync(g => g.ProjectId == project &&
+            g.Phase == CoordinationPhase.SourceAndReview && g.State == CoordinationGrantState.Approved, cancellation))
+        {
+            // Source preparation is bound to the exact approved planning artifacts.
+            // Stop the grant explicitly before changing them.
+            throw new DomainException(ErrorCode.Busy);
+        }
+
         var grant = await ActiveAsync(context, project, cancellation);
         if (grant is null)
         {

@@ -26,8 +26,9 @@ internal static class EfCoordinationSourceLeaseFence
             throw new DomainException(ErrorCode.DelegationNotAuthorized);
         }
 
-        if (lease.Role is (AgentRole.LeadSoftwareEngineer or AgentRole.QaEngineer) &&
-            await context.CoordinationGrants.AnyAsync(g => g.ProjectId == lease.ProjectId &&
+        // Only explicitly guarded source/review provider admissions are legal
+        // while a source grant is active. All ordinary roles share this fence.
+        if (await context.CoordinationGrants.AnyAsync(g => g.ProjectId == lease.ProjectId &&
                 g.Phase == CoordinationPhase.SourceAndReview && g.State == CoordinationGrantState.Approved, cancellation))
         {
             throw new DomainException(ErrorCode.Busy);

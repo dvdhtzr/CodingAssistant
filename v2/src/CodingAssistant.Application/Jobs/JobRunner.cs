@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Threading.Channels;
+using CodingAssistant.Application.Coordination;
 using CodingAssistant.Application.Activity;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
@@ -27,7 +28,7 @@ public sealed partial class JobRunner(
     IActivityNotifier notifier,
     TimeProvider clock,
     JobRunnerOptions options,
-    ILogger<JobRunner> logger) : IJobQueue
+    ILogger<JobRunner> logger, ICoordinationJobCancellationFence? coordinationCancellation = null) : IJobQueue
 {
     private readonly Dictionary<string, IJobHandler> _handlers = handlers.ToDictionary(h => h.Kind, StringComparer.Ordinal);
     private readonly Channel<JobId> _queue = Channel.CreateUnbounded<JobId>();
@@ -109,6 +110,13 @@ public sealed partial class JobRunner(
         await _transitions.WaitAsync(cancellation);
         try
         {
+            // A cancellation signal cannot itself fence a concurrent artifact transaction.
+            // For coordinated jobs persist the grant stop first, then signal.
+            if (coordinationCancellation is not null)
+            {
+                await coordinationCancellation.FenceCancellationAsync(id, cancellation);
+            }
+
             if (_running.TryGetValue(id, out var running))
             {
                 await running.CancelAsync(); // The worker records Cancelled when the handler stops.
