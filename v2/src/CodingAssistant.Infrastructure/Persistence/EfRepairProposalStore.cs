@@ -3,6 +3,7 @@ using CodingAssistant.Application.Review;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Coordination;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Review;
@@ -11,7 +12,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CodingAssistant.Infrastructure.Persistence;
 
 /// <summary>Read-through findings and durable owner triage; all current-authority checks share one transaction.</summary>
-internal sealed class EfRepairProposalStore(IDbContextFactory<AppDbContext> contexts) : IRepairProposalStore
+internal sealed partial class EfRepairProposalStore(IDbContextFactory<AppDbContext> contexts) : IRepairProposalStore, CodingAssistant.Application.Coordination.ICoordinationRepairPreparationStore
 {
     private const int HistoryLimit = 200;
 
@@ -80,6 +81,8 @@ internal sealed class EfRepairProposalStore(IDbContextFactory<AppDbContext> cont
                 throw new DomainException(ErrorCode.InvalidInput);
             }
 
+            await RequireNoActiveSourceCoordinationAsync(context, project, cancellation);
+
             var role = request.QaReviewId is not null ? AgentRole.QaEngineer : AgentRole.LeadSoftwareEngineer;
             var id = JobId.Parse(request.QaReviewId ?? request.LeadReviewId);
             var review = await EfLeadReviewStore.FindAsync(context, project, id, role, cancellation);
@@ -122,6 +125,7 @@ internal sealed class EfRepairProposalStore(IDbContextFactory<AppDbContext> cont
         DateTimeOffset now, CancellationToken cancellation) =>
         TransactionAsync(async context =>
         {
+            await RequireNoActiveSourceCoordinationAsync(context, project, cancellation);
             var proposal = await FindAsync(context, project, proposalId, cancellation);
             await RequireCurrentProposalAsync(context, proposal, cancellation);
             var previousRevision = proposal.Revision;
@@ -138,6 +142,16 @@ internal sealed class EfRepairProposalStore(IDbContextFactory<AppDbContext> cont
 
             return View(proposal, true);
         }, cancellation);
+
+    internal static async Task RequireNoActiveSourceCoordinationAsync(AppDbContext context, ProjectId project,
+        CancellationToken cancellation)
+    {
+        if (await context.CoordinationGrants.AnyAsync(g => g.ProjectId == project &&
+            g.Phase == CoordinationPhase.SourceAndReview && g.State == CoordinationGrantState.Approved, cancellation))
+        {
+            throw new DomainException(ErrorCode.Busy);
+        }
+    }
 
     private static bool IsCurrentSource(VerificationSource source)
     {
@@ -168,7 +182,8 @@ internal sealed class EfRepairProposalStore(IDbContextFactory<AppDbContext> cont
     }
 
     private static async Task<IReadOnlyList<FindingOccurrence>> RequireCurrentReviewAsync(AppDbContext context,
-        LeadReviewRun review, AgentRole role, VerificationSource source, CancellationToken cancellation)
+        LeadReviewRun review, AgentRole role, VerificationSource source, CancellationToken cancellation,
+        bool allowEmpty = false)
     {
         var latest = await EfLeadReviewStore.ForRole(context, review.ProjectId, role)
             .OrderByDescending(r => r.CreatedUtc).ThenByDescending(r => r.Id).Select(r => r.Id).FirstOrDefaultAsync(cancellation);
@@ -196,7 +211,7 @@ internal sealed class EfRepairProposalStore(IDbContextFactory<AppDbContext> cont
         }
 
         var occurrences = await OccurrencesAsync(context, review, role, true, source, cancellation);
-        if (occurrences.Count == 0)
+        if (!allowEmpty && occurrences.Count == 0)
         {
             throw new DomainException(ErrorCode.InvalidState);
         }
