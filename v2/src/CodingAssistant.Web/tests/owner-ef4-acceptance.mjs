@@ -149,9 +149,10 @@ try{
   step('Host drafts specification without browser dispatch');
   const drafted=await readUntil(url+'/interview',v=>v.specification?.status==='Draft');
   assert.equal(await button('Draft specification').count(),0);
-  await main.getByText('Exact specification binding',{exact:true}).click();
-  await main.getByText(drafted.specification.sha256,{exact:true}).waitFor();
-  await journeyClick(button('Approve specification'),'Approve specification','exact-approval');
+  const specification=main.locator('#journey-specification');
+  await specification.getByText('Exact specification binding',{exact:true}).click();
+  await specification.getByText(drafted.specification.sha256,{exact:true}).waitFor();
+  await journeyClick(button('Approve specification',specification),'Approve specification','exact-approval');
   await main.getByRole('heading',{name:'Architecture & implementation plan',exact:true}).waitFor();
   step('Host prepares each recommendation; owner decides');
   for(const topic of ['technology-stack','architecture-style']){
@@ -166,10 +167,11 @@ try{
   }
   step('Host prepares plan; exact owner approval remains necessary');
   const proposed=await readUntil(url+'/implementation-plan',v=>v.plan?.status==='Proposed');
-  await main.getByText('Exact plan binding',{exact:true}).click();
-  await main.getByText('Plan: '+proposed.plan.planSha256,{exact:true}).waitFor();
+  const planPanel=main.locator('#review-plan');
+  await planPanel.getByText('Exact plan binding',{exact:true}).click();
+  await planPanel.getByText('Plan: '+proposed.plan.planSha256,{exact:true}).waitFor();
   assert.equal(await button('Generate implementation plan').count(),0);
-  await journeyClick(button('Approve implementation plan'),'Approve implementation plan','exact-approval');
+  await journeyClick(button('Approve implementation plan',planPanel),'Approve implementation plan','exact-approval');
   report.planning=(await readUntil(url+'/coordination',v=>v.planning?.state==='Completed')).planning;
   checkGrant(report.planning,['DraftSpecification','RecommendTechnologyStack','RecommendArchitectureStyle','DraftPlan']);
   step('separate source grant does not start engineering');
