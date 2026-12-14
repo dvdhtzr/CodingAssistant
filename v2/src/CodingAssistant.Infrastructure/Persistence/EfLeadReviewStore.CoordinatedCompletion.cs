@@ -32,43 +32,64 @@ internal sealed partial class EfLeadReviewStore
 
     public Task<string> CompleteAsync(JobContext job, IReadOnlyList<CoordinatedLeadCandidate> candidates,
         IReadOnlyList<CoordinationModel> pins, DateTimeOffset now, CancellationToken cancellation) =>
+        CompleteCoordinatedAsync(job, candidates.Select(c => new CandidateAssessment<LeadReviewFile>(
+            c.Evidence, c.Result.ResponseSha256, CanonicalJson.Hash(c.Result.Assessment).Value,
+            new LeadReviewFile(c.Evidence.Round.Path, c.Evidence.Round.FileSha256, c.Evidence.LeaseId,
+                c.Result.ResponseSha256, c.Result.Assessment))).ToArray(), AgentRole.LeadSoftwareEngineer,
+            (review, reports, source) => review.Complete(reports, source.Sources, now), pins, now, cancellation);
+
+    public Task<string> CompleteQaAsync(JobContext job, IReadOnlyList<CoordinatedQaCandidate> candidates,
+        IReadOnlyList<CoordinationModel> pins, DateTimeOffset now, CancellationToken cancellation) =>
+        CompleteCoordinatedAsync(job, candidates.Select(c => new CandidateAssessment<QaReviewFile>(
+            c.Evidence, c.Result.ResponseSha256, CanonicalJson.Hash(c.Result.Assessment).Value,
+            new QaReviewFile(c.Evidence.Round.Path, c.Evidence.Round.FileSha256, c.Evidence.LeaseId,
+                c.Result.ResponseSha256, c.Result.Assessment))).ToArray(), AgentRole.QaEngineer,
+            (review, reports, source) => review.CompleteQa(reports, source, now), pins, now, cancellation);
+
+    private sealed record CandidateAssessment<T>(CoordinationLeadFileEvidence Evidence,
+        string ResponseSha256, string AssessmentSha256, T Report) where T : ISourceReviewFile;
+
+    private Task<string> CompleteCoordinatedAsync<T>(JobContext job, IReadOnlyList<CandidateAssessment<T>> candidates,
+        AgentRole role, Action<LeadReviewRun, IReadOnlyList<T>, Domain.Engineering.EngineeringRunState> complete,
+        IReadOnlyList<CoordinationModel> pins, DateTimeOffset now, CancellationToken cancellation) where T : ISourceReviewFile =>
         TransactionAsync(async context =>
         {
             var work = await RequireLeadCurrentAsync(context, job, false, pins, now, cancellation);
-            if (candidates.Count != work.Source.State.Sources.Count ||
+            if (job.Kind != SourceReviewRoles.JobKind(role) ||
+                candidates.Count != work.Source.State.Sources.Count ||
                 await context.InferenceLeases.AnyAsync(l => l.ProjectId == work.Grant.ProjectId &&
                     l.State == InferenceLeaseState.Active, cancellation))
             {
                 throw new DomainException(ErrorCode.DelegationNotAuthorized);
             }
 
-            var reports = new List<LeadReviewFile>();
+            var reports = new List<T>();
             foreach (var candidate in candidates.OrderBy(c => c.Evidence.Round.Path, StringComparer.Ordinal))
             {
                 var evidence = candidate.Evidence;
                 var round = evidence.Round;
-                if (round.Job != job || round.Binding != work.Binding ||
-                    evidence.ResponseSha256 != candidate.Result.ResponseSha256 ||
-                    evidence.AssessmentSha256 != CanonicalJson.Hash(candidate.Result.Assessment).Value)
+                if (round.Job != job || round.Role != role || round.Binding != work.Binding ||
+                    evidence.ResponseSha256 != candidate.ResponseSha256 ||
+                    evidence.AssessmentSha256 != candidate.AssessmentSha256)
                 {
                     throw new DomainException(ErrorCode.DelegationNotAuthorized);
                 }
 
                 await EfInferenceLeaseStore.RequireLeadAcceptedAsync(context, round, evidence.LeaseId,
                     evidence.ResponseSha256, cancellation);
-                reports.Add(new LeadReviewFile(round.Path, round.FileSha256, evidence.LeaseId,
-                    evidence.ResponseSha256, candidate.Result.Assessment));
+                reports.Add(candidate.Report);
             }
 
-            work.Review.Complete(reports, work.Source.State.Sources, now);
+            complete(work.Review, reports, work.Source.State);
             var receipt = await BuildLeadReceiptAsync(context, job, work.Grant, work.Intent, work.Binding,
                 work.Review, work.Source, cancellation);
             var result = CanonicalJson.Hash(receipt).Value;
             work.Intent.Succeed(work.Grant, job.Id.Value, job.Attempt, result, now);
+            var prefix = SourceReviewRoles.Prefix(role);
             foreach (var report in reports)
             {
-                context.ActivityEvents.Add(ActivityEvent.Create(work.Grant.ProjectId, "LeadFileReviewed", now,
-                    new ActivityDetails(ActivityActor.LeadSoftwareEngineer, ReferenceType: "LeadReview",
+                context.ActivityEvents.Add(ActivityEvent.Create(work.Grant.ProjectId, prefix + "FileReviewed", now,
+                    new ActivityDetails(ActivityActors.From(role), ReferenceType: prefix + "Review",
                         ReferenceId: job.Id.Value, SourceSha256: work.Binding.SourceSha256, Model: work.Binding.Model,
                         PayloadJson: JsonSerializer.Serialize(new
                         {
@@ -80,8 +101,8 @@ internal sealed partial class EfLeadReviewStore
                         }))));
             }
 
-            Activity(context, work.Review, AgentRole.LeadSoftwareEngineer, "ReviewCompleted", now);
-            context.ActivityEvents.Add(ActivityEvent.Create(work.Grant.ProjectId, "CoordinationLeadReviewCompleted", now,
+            Activity(context, work.Review, role, "ReviewCompleted", now);
+            context.ActivityEvents.Add(ActivityEvent.Create(work.Grant.ProjectId, ReviewEvent(role, "Completed"), now,
                 new ActivityDetails(ReferenceType: "CoordinationIntent", ReferenceId: work.Intent.Id,
                     SourceSha256: work.Binding.SourceSha256, Model: work.Binding.Model,
                     PayloadJson: JsonSerializer.Serialize(receipt))));
@@ -116,8 +137,15 @@ internal sealed partial class EfLeadReviewStore
         var grant = await context.CoordinationGrants.SingleOrDefaultAsync(g => g.ProjectId == review.ProjectId &&
             g.Id == origin.GrantId, cancellation) ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
         var approved = grant.Binding();
+        var role = SourceReviewRoles.FromJobKind(job.Kind);
+        if (!origin.MatchesRole(role))
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+
+        var operation = ReviewOperation(role);
         var intent = await context.CoordinationIntents.SingleOrDefaultAsync(i => i.ProjectId == review.ProjectId &&
-            i.GrantId == grant.Id && i.Operation == CoordinationOperation.LeadReview, cancellation)
+            i.GrantId == grant.Id && i.Operation == operation, cancellation)
             ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
         var predecessor = await context.CoordinationIntents.SingleOrDefaultAsync(i => i.ProjectId == review.ProjectId &&
             i.GrantId == grant.Id && i.Operation == CoordinationOperation.AdmitInitialSource, cancellation)
@@ -137,9 +165,37 @@ internal sealed partial class EfLeadReviewStore
             throw new DomainException(ErrorCode.DelegationNotAuthorized);
         }
 
-        var pin = approved.Models.Single(m => m.Role == AgentRole.LeadSoftwareEngineer);
+        var pin = approved.Models.Single(m => m.Role == role);
         var expected = Binding(source, pin.Name, pin.Digest) with { CoordinationOrigin = origin };
-        var retained = await RequireLeadReservationAsync(context, grant, predecessor, expected, intent, cancellation);
+        var reviewPredecessor = predecessor;
+        if (role == AgentRole.QaEngineer)
+        {
+            var lead = await context.CoordinationIntents.SingleOrDefaultAsync(i => i.ProjectId == review.ProjectId &&
+                i.GrantId == grant.Id && i.Operation == CoordinationOperation.LeadReview, cancellation)
+                ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
+            var leadJob = await context.Jobs.SingleOrDefaultAsync(j => j.Id == JobId.Parse(lead.JobId) &&
+                j.ProjectId == review.ProjectId, cancellation) ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
+            if (lead.Id != origin.LeadIntentId || lead.JobId != origin.LeadJobId ||
+                lead.ResultSha256 != origin.LeadResultSha256 || lead.State != CoordinationIntentState.Succeeded ||
+                leadJob.Kind != SourceReviewRoles.JobKind(AgentRole.LeadSoftwareEngineer) ||
+                leadJob.State != JobState.Succeeded)
+            {
+                throw new DomainException(ErrorCode.DelegationNotAuthorized);
+            }
+
+            var leadReview = await FindAsync(context, review.ProjectId, leadJob.Id, AgentRole.LeadSoftwareEngineer, cancellation);
+            var leadBinding = DelegatedReviewEvidence.ReadReviewBinding(leadJob, AgentRole.LeadSoftwareEngineer);
+            if (leadBinding.CoordinationOrigin != (origin with
+                { LeadIntentId = null, LeadJobId = null, LeadResultSha256 = null }))
+            {
+                throw new DomainException(ErrorCode.DelegationNotAuthorized);
+            }
+
+            await RequireRetainedLeadReceiptAsync(context, leadJob, leadReview, leadBinding, source, cancellation);
+            reviewPredecessor = lead;
+        }
+
+        var retained = await RequireLeadReservationAsync(context, grant, reviewPredecessor, expected, intent, cancellation, role);
         if (expected != binding || retained.Id != job.Id || retained.PayloadJson != job.PayloadJson ||
             retained.BindingSha256 != job.BindingSha256)
         {
@@ -173,8 +229,9 @@ internal sealed partial class EfLeadReviewStore
     {
         var receipt = await BuildLeadReceiptAsync(context, job, grant, intent, binding, review, source, cancellation);
         var digest = CanonicalJson.Hash(receipt).Value;
+        var kind = ReviewEvent(SourceReviewRoles.FromJobKind(job.Kind), "Completed");
         var rows = await context.ActivityEvents.Where(e => e.ProjectId == grant.ProjectId &&
-            e.Kind == "CoordinationLeadReviewCompleted" && e.ReferenceType == "CoordinationIntent" &&
+            e.Kind == kind && e.ReferenceType == "CoordinationIntent" &&
             e.ReferenceId == intent.Id).Take(2).ToListAsync(cancellation);
         if (intent.State != CoordinationIntentState.Succeeded || intent.ResultSha256 != digest ||
             resultSha256 != digest || review.UpdatedUtc != intent.FinishedUtc || rows.Count != 1 ||
@@ -191,24 +248,32 @@ internal sealed partial class EfLeadReviewStore
         LeadReviewRun review, VerificationSource source, CancellationToken cancellation)
     {
         var origin = binding.CoordinationOrigin ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
-        if (review.State != LeadReviewState.Reviewed || !review.Matches(binding) ||
+        var role = SourceReviewRoles.FromJobKind(job.Kind);
+        if (!origin.MatchesRole(role) || review.State != LeadReviewState.Reviewed || !review.Matches(binding, role) ||
             !Sha256Hex.IsValid(review.ReportsSha256) || source.State.SourceFingerprint() != binding.SourceSha256 ||
             source.LineageSha256 != binding.LineageSha256)
         {
             throw new DomainException(ErrorCode.DelegationNotAuthorized);
         }
 
-        var reports = review.Reports().OrderBy(r => r.Path, StringComparer.Ordinal).ToArray();
+        // Keep Lead's existing hash shape, and use the distinct QA role-bound
+        // digest, assessment contract and lease namespace for QA.
+        var reports = role == AgentRole.QaEngineer
+            ? review.QaReports().Select(r => (File: (ISourceReviewFile)r, AssessmentSha256: CanonicalJson.Hash(r.Assessment).Value))
+                .OrderBy(r => r.File.Path, StringComparer.Ordinal).ToArray()
+            : review.Reports().Select(r => (File: (ISourceReviewFile)r, AssessmentSha256: CanonicalJson.Hash(r.Assessment).Value))
+                .OrderBy(r => r.File.Path, StringComparer.Ordinal).ToArray();
         if (reports.Length != source.State.Sources.Count || reports.Length == 0 ||
-            reports.Select(r => r.Path).Distinct(StringComparer.Ordinal).Count() != reports.Length ||
-            reports.Select(r => r.LeaseId).Distinct(StringComparer.Ordinal).Count() != reports.Length)
+            reports.Select(r => r.File.Path).Distinct(StringComparer.Ordinal).Count() != reports.Length ||
+            reports.Select(r => r.File.LeaseId).Distinct(StringComparer.Ordinal).Count() != reports.Length)
         {
             throw new DomainException(ErrorCode.DelegationNotAuthorized);
         }
 
         var evidence = new List<string>();
-        foreach (var report in reports)
+        foreach (var item in reports)
         {
+            var report = item.File;
             var file = source.State.Sources.SingleOrDefault(f => f.Path == report.Path &&
                 f.Sha256 == report.SourceSha256 && Sha256Hex.Of(f.Content).Value == f.Sha256)
                 ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
@@ -220,12 +285,12 @@ internal sealed partial class EfLeadReviewStore
                 admissionSha256 = Sha256Hex.Of(round.AdmissionPayload()).Value,
                 report.LeaseId,
                 report.ResponseSha256,
-                assessmentSha256 = CanonicalJson.Hash(report.Assessment).Value,
+                assessmentSha256 = item.AssessmentSha256,
             }).Value);
         }
 
         return new(1, grant.BindingSha256, intent.BindingSha256, origin.SourceResultSha256, job.Id.Value,
-            binding.Digest(), binding.RunId, binding.SourceSha256, binding.LineageSha256, binding.ModelDigest,
+            binding.Digest(role), binding.RunId, binding.SourceSha256, binding.LineageSha256, binding.ModelDigest,
             review.ReportsSha256!, reports.Length, CanonicalJson.Hash(evidence).Value);
     }
 }

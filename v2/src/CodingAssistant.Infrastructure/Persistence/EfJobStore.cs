@@ -38,7 +38,7 @@ internal sealed class EfJobStore(IDbContextFactory<AppDbContext> contexts) : IJo
         // The normal job store path and its existing atomic SaveChanges are unchanged.
         var terminal = job.IsTerminal || job.State == JobState.Interrupted;
         var coordinated = terminal && (job.Kind == CoordinationPlanningJob.JobKind ||
-            (job.Kind == EngineeringService.JobKind || job.Kind == SourceReviewRoles.JobKind(Domain.Agents.AgentRole.LeadSoftwareEngineer)) &&
+            (job.Kind == EngineeringService.JobKind || job.Kind is "review.lead" or "review.qa") &&
             await context.CoordinationIntents.AnyAsync(i =>
                 i.JobId == job.Id.Value, cancellation));
         await using var transaction = coordinated

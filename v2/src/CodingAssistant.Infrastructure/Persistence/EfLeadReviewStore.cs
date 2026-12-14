@@ -255,11 +255,6 @@ internal sealed partial class EfLeadReviewStore(IDbContextFactory<AppDbContext> 
             var persisted = DelegatedReviewEvidence.ReadReviewBinding(job, role);
             if (persisted.CoordinationOrigin is not null)
             {
-                if (role != AgentRole.LeadSoftwareEngineer)
-                {
-                    return false;
-                }
-
                 await RequireRetainedLeadReceiptAsync(context, job, review, persisted, source, cancellation);
                 return true; // Exact historical evidence only; successor admission separately requires current grant.
             }

@@ -90,12 +90,38 @@ public sealed class LeadReviewHandler(SourceReviewJobRunner runner, ILeadSourceR
 }
 
 public sealed class QaReviewHandler(SourceReviewJobRunner runner, IQaSourceReviewer reviewer, ILeadReviewStore store,
-    Lazy<LineageChildInvestigationService> investigation) : IJobHandler
+    Lazy<LineageChildInvestigationService> investigation, CoordinationLeadAdmissionService? coordination = null) : IJobHandler
 {
     public string Kind => QaReviewService.JobKind;
 
+    public async Task<ErrorCode?> AdmitAsync(JobContext job, CancellationToken cancellation)
+    {
+        if (job.Payload<LeadReviewBinding>().CoordinationOrigin is null)
+        {
+            return null;
+        }
+
+        if (coordination is null)
+        {
+            return ErrorCode.DelegationNotAuthorized;
+        }
+
+        try
+        {
+            _ = await coordination.RequireAsync(job, true, cancellation);
+            return null;
+        }
+        catch (DomainException error)
+        {
+            return error.Error;
+        }
+    }
+
     public Task<JobOutcome> RunAsync(JobContext job, CancellationToken cancellation) =>
-        runner.RunAsync<QaReviewCandidate>(job, AgentRole.QaEngineer,
+        job.Payload<LeadReviewBinding>().CoordinationOrigin is not null
+            ? coordination is null ? Task.FromResult(JobOutcome.Failure(ErrorCode.DelegationNotAuthorized))
+                : runner.RunCoordinatedQaAsync(job, reviewer, coordination, cancellation)
+            : runner.RunAsync<QaReviewCandidate>(job, AgentRole.QaEngineer,
             async (request, status, token) =>
             {
                 var result = await reviewer.ReviewAsync(new QaReviewRequest(request, status), token);
@@ -278,6 +304,58 @@ public sealed class SourceReviewJobRunner(ILeadReviewStore store, IModelCatalog 
         catch
         {
             await StopAsync(project, job.Id, AgentRole.LeadSoftwareEngineer, LeadReviewState.Failed, ErrorCode.InternalError);
+            throw;
+        }
+    }
+
+    internal async Task<JobOutcome> RunCoordinatedQaAsync(JobContext job, IQaSourceReviewer reviewer,
+        CoordinationLeadAdmissionService authority, CancellationToken cancellation)
+    {
+        var project = job.ProjectId ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        try
+        {
+            var binding = await authority.RequireAsync(job, false, cancellation);
+            var work = await authority.RequireWorkAsync(job, cancellation);
+            var candidates = new List<CoordinatedQaCandidate>();
+            foreach (var file in work.Source.Sources.OrderBy(f => f.Path, StringComparer.Ordinal))
+            {
+                cancellation.ThrowIfCancellationRequested();
+                work = await authority.RequireWorkAsync(job, cancellation);
+                var current = work.Source.Sources.SingleOrDefault(f => f.Path == file.Path && f.Sha256 == file.Sha256)
+                    ?? throw new DomainException(ErrorCode.SourceChanged);
+                var round = new CoordinationLeadRound(job, binding, current.Path, current.Sha256);
+                // Only original approved requirements and source enter QA's prompt.
+                // Lead's disposition and findings are authority evidence, not QA input.
+                var snapshot = new LeadReviewRequest(project, binding.Model, round.ReferenceId, work.Objective,
+                    work.Source.Planning.Specification!.Content, work.Source.Planning.RequireCurrentApprovedPlan(),
+                    work.Source.Planning.Architecture, binding.SourceSha256, current, work.Source.Sources,
+                    (_, _) => authority.RequireRoundAsync(round, cancellation));
+                var invocation = new CoordinationLeadInvocation(round, current, authority, snapshot);
+                var request = new QaReviewRequest(snapshot with { Coordination = invocation }, work.Source.Run.Status);
+                await invocation.RequireCurrentAsync(cancellation);
+                var result = await reviewer.ReviewAsync(request, cancellation);
+                await invocation.RequireCurrentAsync(cancellation);
+                candidates.Add(new(result, invocation.RequireAccepted(result)));
+            }
+
+            var receipt = await authority.CompleteQaAsync(job, candidates, cancellation);
+            await authority.RequireCommittedAsync(job, receipt, cancellation);
+            await notifier.NotifyAsync(project, CancellationToken.None);
+            return JobOutcome.Success;
+        }
+        catch (OperationCanceledException)
+        {
+            await StopAsync(project, job.Id, AgentRole.QaEngineer, LeadReviewState.Interrupted, null);
+            throw;
+        }
+        catch (DomainException error)
+        {
+            await StopAsync(project, job.Id, AgentRole.QaEngineer, LeadReviewState.Failed, error.Error);
+            return JobOutcome.Failure(error.Error);
+        }
+        catch
+        {
+            await StopAsync(project, job.Id, AgentRole.QaEngineer, LeadReviewState.Failed, ErrorCode.InternalError);
             throw;
         }
     }

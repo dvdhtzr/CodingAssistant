@@ -12,6 +12,8 @@ public sealed record CoordinatedLeadReservation(JobId JobId, string BindingSha25
 
 public sealed record CoordinatedLeadCandidate(LeadReviewResult Result, CoordinationLeadFileEvidence Evidence);
 
+public sealed record CoordinatedQaCandidate(QaReviewResult Result, CoordinationLeadFileEvidence Evidence);
+
 public interface ICoordinationLeadAdmissionStore
 {
     Task<CoordinatedLeadReservation> ReserveCoordinatedLeadAsync(ProjectId projectId, string grantId,
@@ -28,6 +30,9 @@ public interface ICoordinationLeadAdmissionStore
         DateTimeOffset now, CancellationToken cancellation);
 
     Task<string> CompleteAsync(JobContext job, IReadOnlyList<CoordinatedLeadCandidate> candidates,
+        IReadOnlyList<CoordinationModel> pins, DateTimeOffset now, CancellationToken cancellation);
+
+    Task<string> CompleteQaAsync(JobContext job, IReadOnlyList<CoordinatedQaCandidate> candidates,
         IReadOnlyList<CoordinationModel> pins, DateTimeOffset now, CancellationToken cancellation);
 
     Task RequireCommittedAsync(JobContext job, string resultSha256, IReadOnlyList<CoordinationModel> pins,
@@ -66,6 +71,10 @@ public sealed class CoordinationLeadAdmissionService(ICoordinationLeadAdmissionS
     public async Task<string> CompleteAsync(JobContext job, IReadOnlyList<CoordinatedLeadCandidate> candidates,
         CancellationToken cancellation) =>
         await store.CompleteAsync(job, candidates, await ResolvePinsAsync(job, cancellation), clock.GetUtcNow(), cancellation);
+
+    public async Task<string> CompleteQaAsync(JobContext job, IReadOnlyList<CoordinatedQaCandidate> candidates,
+        CancellationToken cancellation) =>
+        await store.CompleteQaAsync(job, candidates, await ResolvePinsAsync(job, cancellation), clock.GetUtcNow(), cancellation);
 
     public async Task RequireCommittedAsync(JobContext job, string resultSha256, CancellationToken cancellation) =>
         await store.RequireCommittedAsync(job, resultSha256, await ResolvePinsAsync(job, cancellation),
