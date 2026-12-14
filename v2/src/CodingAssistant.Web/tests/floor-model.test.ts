@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {floorFilter,floorHandoffs,currentMessages,roleAssignments,captureTask,taskReadbackStatus} from '../src/product/floorModel.ts';
+import {floorFilter,floorHandoffs,currentMessages,roleAssignments,captureTask,taskReadbackStatus,planForRun,taskReview,taskIssues} from '../src/product/floorModel.ts';
 import type {Activity} from '../src/product/model.ts';
 import type {Run,Message} from '../src/product/engineeringModel.ts';
 
@@ -52,4 +52,26 @@ test('task inspection retains the selected snapshot and never adopts a different
   const changed={...run,files:[...run.files.map(f=>({...f,content:'changed'}))]};
   assert.match(taskReadbackStatus(snapshot,changed,true),/Historical snapshot/);
   assert.equal(snapshot.files[0].content,'<script>not executed</script>');
+});
+
+test('inspection accepts exact historical plan only and keeps missing readbacks explicit',()=>{
+  const run={run:{id:'run',projectId:'project',planRevision:2,planSha256:'plan',specificationVersion:1,specificationSha256:'spec',architectureSha256:'arch'},tasks:[{id:'task'}],files:[],events:[]} as Run;
+  const plan={projectId:'project',revision:2,planSha256:'plan',specificationVersion:1,specificationSha256:'spec',architectureSha256:'arch',effectiveStatus:'Superseded',outline:{tasks:[{id:'task'}]}} as import('../src/product/planningModel.ts').Plan;
+  const wrong={...plan,revision:3};
+  const read={plan:wrong,history:[plan]} as ReturnType<typeof import('../src/product/planningModel.ts').planReadView>;
+  assert.equal(planForRun(run,read),plan);
+  assert.equal(planForRun(run,{...read,history:[plan,plan]}),null);
+  const snapshot=captureTask(run,'task',plan,null,null);
+  assert.ok(snapshot);assert.equal(snapshot.item?.id,'task');assert.equal(snapshot.planStatus,'Superseded');assert.equal(snapshot.assignmentsAvailable,false);assert.equal(snapshot.proposalsAvailable,false);
+  assert.equal(captureTask(run,'task',wrong,[],[])?.item,null);
+});
+test('task review and issue joins require exact run, plan and file bytes',()=>{
+  const run={run:{id:'run',projectId:'project',planSha256:'plan'},tasks:[{id:'task'}],files:[{path:'a.ts',sha256:'a',lastWorkItemId:'task'}],events:[]} as Run;
+  const snapshot=captureTask(run,'task',null,[],[]);assert.ok(snapshot);
+  const review={projectId:'project',runId:'run',planSha256:'plan',reports:[{path:'a.ts',sourceSha256:'a'},{path:'a.ts',sourceSha256:'b'}],criteria:[{workItemId:'task'}]} as import('../src/product/qualityModel.ts').Review;
+  assert.equal(taskReview(snapshot,review,false)?.reports.length,1);assert.equal(taskReview(snapshot,review,false)?.criteria.length,0);
+  assert.equal(taskReview(snapshot,review,true)?.criteria.length,1);
+  assert.equal(taskReview(snapshot,{...review,runId:'other'},true),null);
+  const page={runId:'run',planSha256:'plan',issues:[{path:'a.ts',fileSha256:'a'},{path:'a.ts',fileSha256:'b'}]} as import('../src/product/issueModel.ts').IssuePage;
+  assert.equal(taskIssues(snapshot,page).length,1);assert.equal(taskIssues(snapshot,{...page,planSha256:'other'}).length,0);
 });

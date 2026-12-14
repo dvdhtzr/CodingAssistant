@@ -53,7 +53,7 @@ function ScopeEvidence({runId}:{runId:string}){
     <article className="planning-card"><h4>Exact verification scope</h4><p>{q.value.scope.status} · {q.value.scope.verificationStatus}</p><p className="digest">Scope: {q.value.scope.scopeSha256??'Unavailable'}</p><p className="digest">Lineage: {q.value.scope.lineageSha256??'Unproven'}</p><p className="digest">Review binding: {q.value.scope.reviewBindingSha256??'Unavailable'}</p><ul>{q.value.scope.blockers.map((b,i)=><li key={i}>{b}</li>)}</ul></article></>}
   </section>;
 }
-function ReviewDetails({review,kind,current}:{review:Review;kind:ReviewKind;current:boolean}){
+export function ReviewDetails({review,kind,current}:{review:Review;kind:ReviewKind;current:boolean}){
   return <article className="planning-card"><h4>{kind==='lead'?'Lead Software Engineer':'QA Engineer'} · {review.state}</h4>
     <p>{review.disposition} · {current?'Exact current readback':'Historical or not bound to current source'}</p>
     <p className="muted">Independent static assessment · not runtime verification · {review.model}</p>
@@ -119,11 +119,7 @@ function HistoricalSource({runId,onBusy,onClose}:{runId:string;onBusy:(busy:bool
 function DeliveryPanel({evidence,onHistorical}:{evidence:Awaited<ReturnType<typeof readDelivery>>;onHistorical:(id:string)=>void}){
   const d=evidence.summary,e=evidence.details;
   return <section className="next-step" id="journey-delivery" tabIndex={-1}><h3>Delivery evidence</h3>
-    <p>Implementation: {d.implementationComplete?'Complete source reported':'Incomplete'} · Current source: {d.currentSource?'Yes':'No'}</p>
-    <dl className="evidence-grid">{Object.entries(d.verification).filter(([k])=>k!=='mandatoryRuntimeChecks').map(([k,v])=><div key={k}><dt>{k}</dt><dd>{String(v??'Unavailable')}</dd></div>)}</dl>
-    <h4>Remaining blockers</h4><ul>{d.blockers.map(b=><li key={b}>{b}</li>)}</ul>
-    <h4>Required verification</h4><ul>{[...new Set([...d.requiredVerification,...d.verification.mandatoryRuntimeChecks])].map(t=><li key={t}>{t}</li>)}</ul>
-    <h4>Planned risks</h4><ul>{d.plannedRisks.map((r,i)=><li key={i}>{r}</li>)}</ul>
+    <DeliveryReadinessSummary evidence={d}/>
     <details><summary>Exact source and lineage</summary><p className="digest">{d.sourceSha256??'No source fingerprint'}</p><p className="digest">{d.lineageSha256??'Lineage unproven'}</p>{d.artifacts.map(a=><p key={a.path} className="digest">{a.path} · {a.sha256}</p>)}</details>
     {e.reviews.map(r=><p key={r.reviewId}>{r.role} · {r.state} · {r.current?'Current':'Not current'} · {r.blockingFindings} blocking findings · {r.acceptedReports} accepted reports</p>)}
     {e.smoke.map(s=><p key={s.id}>Smoke receipt {s.id} · {s.state} · {s.status??'No status'} · {s.current?'Current':'Historical'} · Cleanup {s.cleanupConfirmed?'confirmed':'unconfirmed'}</p>)}
@@ -134,4 +130,12 @@ function DeliveryPanel({evidence,onHistorical}:{evidence:Awaited<ReturnType<type
     {e.preparation&&<article className="planning-card"><h4>Acceptance preparation</h4><p>Native cleanup {e.preparation.cleanupPending?'pending':'not pending'}</p>{e.preparation.nativePlan&&<p>Native review {e.preparation.nativePlan.reviewState} · Proposal {e.preparation.nativePlan.proposalState??'None'}</p>}<ul>{e.preparation.required.map((r,i)=><li key={i}>{r}</li>)}</ul></article>}
     <p className="error">Product acceptance and delivery remain unavailable. Static evidence is not a successful build or functional test.</p>
   </section>;
+}
+
+export function DeliveryReadinessSummary({evidence:d}:{evidence:Delivery}){
+  return <><p>Implementation: {d.implementationComplete?'Complete source reported':'Incomplete'} · Current source: {d.currentSource?'Yes':'No'}</p>
+    <h4>Remaining blockers</h4><ul>{d.blockers.map(b=><li key={b}>{b}</li>)}</ul>
+    <dl className="evidence-grid">{Object.entries(d.verification).filter(([k])=>k!=='mandatoryRuntimeChecks').map(([k,v])=><div key={k}><dt>{k}</dt><dd>{String(v??'Unavailable')}</dd></div>)}</dl>
+    <h4>Required verification</h4><ul>{[...new Set([...d.requiredVerification,...d.verification.mandatoryRuntimeChecks])].map(t=><li key={t}>{t}</li>)}</ul>
+    <h4>Planned risks</h4><ul>{d.plannedRisks.map((r,i)=><li key={i}>{r}</li>)}</ul></>;
 }

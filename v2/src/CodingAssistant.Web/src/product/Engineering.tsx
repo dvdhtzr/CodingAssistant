@@ -6,9 +6,12 @@ import { useOwnerAction } from './ownerAction';
 import { latestRun, runView, boundRun, resumable, messagePage, matchingAssignment, policyView, nullable, type Run } from './engineeringModel';
 import { record, type Plan } from './planningModel';
 import { DelegationAndCollaboration } from './TeamAuthorization';
+import {captureTask,planForRun,type TaskInspection} from './floorModel';
 
 export const readRun=async(c:ProductClient,p:string,s:AbortSignal)=>latestRun(await c.engineering('V9LatestEngineering',p,s),p);
 export const readPlan=(c:ProductClient,p:string,s:AbortSignal)=>c.plan(p,s);
+export const readAssignments=(c:ProductClient,p:string,s:AbortSignal)=>c.engineering('V9EngineeringMessages',p,s,{query:{after:0}}).then(raw=>messagePage(raw,p,false,0));
+export const readCommunications=(c:ProductClient,p:string,s:AbortSignal)=>c.engineering('V9AgentCommunications',p,s,{query:{after:0}}).then(raw=>messagePage(raw,p,true,0));
 export const readPolicy=async(c:ProductClient,p:string,s:AbortSignal)=>nullable(record(await c.engineering('V9Delegation',p,s)).policy,v=>policyView(v,p));
 
 function MessageHistory({run,agent}:{run:Run;agent:boolean}){
@@ -36,9 +39,9 @@ function MessageHistory({run,agent}:{run:Run;agent:boolean}){
   </section>;
 }
 
-function TaskBoard({run,plan}:{run:Run;plan:Plan|null}){
-  const read=useCallback(async(c:ProductClient,p:string,s:AbortSignal)=>messagePage(await c.engineering('V9EngineeringMessages',p,s,{query:{after:0}}),p,false),[]);
-  const q=useProjectQuery('engineering-messages:0',read);
+function TaskBoard({run,plan,planRead,onInspectTask}:{run:Run;plan:Plan|null;planRead:Awaited<ReturnType<typeof readPlan>>|null;onInspectTask?:(snapshot:TaskInspection)=>void}){
+  const q=useProjectQuery('engineering-messages:0',readAssignments);
+  const communications=useProjectQuery('agent-messages:0',readCommunications,!!onInspectTask);
   const [freeze,setFreeze]=useState<Run|null>(null);
   const displayed=freeze??run;
   const linked=boundRun(displayed,plan);
@@ -51,7 +54,7 @@ function TaskBoard({run,plan}:{run:Run;plan:Plan|null}){
       {displayed.tasks.filter(t=>t.state===state).map(task=>{
         const assignment=freeze?undefined:matchingAssignment(task.id,displayed,q.value??[]);
         const item=linked?plan?.outline.tasks.find(t=>t.id===task.id):undefined;
-        return <article className="task-card" key={task.id}><strong>{task.title}</strong><small>{task.id} · {task.ordinal+1}</small>
+        return <article className="task-card" key={task.id}>{onInspectTask?<button onClick={()=>{const snapshot=captureTask(displayed,task.id,planForRun(displayed,planRead),!freeze&&!q.loading&&!q.error?q.value:null,!freeze&&!communications.loading&&!communications.error?communications.value:null);if(snapshot)onInspectTask(snapshot);}}>{task.title}</button>:<strong>{task.title}</strong>}<small>{task.id} · {task.ordinal+1}</small>
           {assignment?<p className="muted">Recorded assignment: {assignment.toAgent} · #{assignment.sequence}</p>:<p className="muted">Assignment not in displayed evidence.</p>}
           {item&&<p className="muted">Depends on: {item.dependsOn.join(', ')||'None'}</p>}
           {task.summary&&<p>{task.summary}</p>}
@@ -66,7 +69,7 @@ function TaskBoard({run,plan}:{run:Run;plan:Plan|null}){
   </section>;
 }
 
-export function Engineering({journey,onBusy,onQuality,onPlanning,onKnowledge,onAdmitted,manualDispatchBlocked=false}:{manualDispatchBlocked?:boolean;journey:JourneyState;onBusy:(busy:boolean)=>void;onQuality:()=>void;onPlanning:()=>void;onKnowledge?:()=>void;onAdmitted:()=>void}){
+export function Engineering({journey,onBusy,onQuality,onPlanning,onKnowledge,onAdmitted,onInspectTask,manualDispatchBlocked=false}:{onInspectTask?:(snapshot:TaskInspection)=>void;manualDispatchBlocked?:boolean;journey:JourneyState;onBusy:(busy:boolean)=>void;onQuality:()=>void;onPlanning:()=>void;onKnowledge?:()=>void;onAdmitted:()=>void}){
   const latest=useProjectQuery('latest-run',readRun),planning=useProjectQuery('implementation-plan',readPlan);
   const [confirm,setConfirm]=useState<{kind:'start'|'resume'|'stop';key:string}|null>(null);
   const action=useOwnerAction(onBusy,()=>{latest.reload();planning.reload();});
@@ -112,7 +115,7 @@ export function Engineering({journey,onBusy,onQuality,onPlanning,onKnowledge,onA
       {run.run.errorCode&&<p className="error">{run.run.errorCode}</p>}<p className="digest">{run.run.id}</p>
       <p>{run.files.length} retained source files · Last updated {new Date(run.run.updatedUtc).toLocaleString()}</p>
       <button onClick={onQuality} disabled={action.busy}>Inspect source and quality</button></section>
-      <details><summary>Inspect engineering board</summary><TaskBoard key={run.run.id} run={run} plan={plan}/></details>
+      <details><summary>Inspect engineering board</summary><TaskBoard key={run.run.id} run={run} plan={plan} planRead={!planning.loading&&!planning.error?planning.value:null} onInspectTask={onInspectTask}/></details>
       <details><summary>Run event timeline ({run.events.length})</summary>{run.events.slice(-100).map(e=><article className="message" key={e.sequence}><strong>#{e.sequence} · {e.kind}</strong><p>{e.detail}</p><small>{e.createdUtc}</small></article>)}
         {run.events.length>100&&<p>Showing the latest 100 recorded events.</p>}</details>
       <details><summary>Engineering assignments and agent communications</summary><MessageHistory key={'engineering-'+run.run.id} run={run} agent={false}/>

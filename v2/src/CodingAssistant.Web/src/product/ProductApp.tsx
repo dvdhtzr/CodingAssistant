@@ -15,7 +15,7 @@ import type { JourneyState } from './journeyModel';
 import { CreateProject, DeleteProject } from './ProjectForms';
 import { Conversation } from './Conversation';
 import { Planning } from './Planning';
-import { FloorScope, EngineeringFloor, FloorInspector, EngineeringTerminal, TeamConversation } from './FloorWorkspace';
+import { FloorScope, EngineeringFloor, FloorInspector, EngineeringTerminal, TeamConversation, useFloor } from './FloorWorkspace';
 import {collaborationLanding} from './collaborationPresentation';
 import { Engineering } from './Engineering';
 import { Quality } from './Quality';
@@ -199,7 +199,7 @@ function Studio({ client, ledger, reconnect, theme, toggleTheme }: { client: Pro
             onBusy={setBusy} onDeleted={deleted} refreshProjects={refreshProjects} features={features}
             navigate={dest=>open(nav.projectId,dest)} />}
       </main>
-      {nav.projectId&&!creating?<FloorInspector activity={activity}/>:<aside className="inspector"><p className="muted">Select a saved project to inspect its evidence.</p></aside>}
+      {nav.projectId&&!creating?<FloorInspector activity={activity} observatoryEnabled={features.observatoryEnabled}/>:<aside className="inspector"><p className="muted">Select a saved project to inspect its evidence.</p></aside>}
     </div>
     {nav.projectId&&!creating&&<EngineeringTerminal activity={activity}/>}
     </FloorScope>
@@ -211,6 +211,7 @@ function ProjectWorkroom({ destination: route, activity, client, onBusy, onDelet
   { destination: Destination; activity: ActivityState; client: ProductClient; onBusy: (busy: boolean) => void;
     onDeleted: (id: string) => void; refreshProjects: () => Promise<void>; features: Features; navigate: (dest: Destination) => void }) {
   const query = useProjectRecord();
+  const {select}=useFloor();
   const {mutationState,projectId}=useProjectScope();
   const recovery=useOwnerAction(onBusy,query.reload);
   const journey=useJourney(activity);
@@ -291,7 +292,7 @@ function ProjectWorkroom({ destination: route, activity, client, onBusy, onDelet
     {(visited.has('planning')||destination==='planning')&&<div hidden={destination!=='planning'}>
       <Planning journey={coordinatedState} manualDispatchBlocked={!coordinationFresh||planningOwned||sourceOwned} coordinationPending={pendingCoordination||sourceOwned} entryRevision={planningEntry} requestedFocus={focusRequest?.destination==='planning'?focusRequest.id.replace(/^review-/,''):undefined} onBusy={onBusy} onConversation={()=>navigate('conversation')} onEngineering={()=>navigateFrom('engineering')} onQuality={()=>navigate('quality')} knowledgeEnabled={knowledgeEnabled} onKnowledge={()=>openKnowledge('plan/generate')}/></div>}
     {['conversation','planning'].includes(destination)&&<TeamConversation activity={activity}/>}
-    {(visited.has('engineering')||destination==='engineering')&&<div hidden={destination!=='engineering'}><Engineering journey={coordinatedState} manualDispatchBlocked={!coordinationFresh||sourceOwned||planningOwned} onAdmitted={()=>navigateFrom('floor')} onBusy={onBusy} onQuality={()=>navigate('quality')} onPlanning={()=>navigate('planning')} onKnowledge={knowledgeEnabled?()=>openKnowledge('engineering/start'):undefined}/></div>}
+    {(visited.has('engineering')||destination==='engineering')&&<div hidden={destination!=='engineering'}><Engineering journey={coordinatedState} onInspectTask={snapshot=>select({kind:'task',snapshot})} manualDispatchBlocked={!coordinationFresh||sourceOwned||planningOwned} onAdmitted={()=>navigateFrom('floor')} onBusy={onBusy} onQuality={()=>navigate('quality')} onPlanning={()=>navigate('planning')} onKnowledge={knowledgeEnabled?()=>openKnowledge('engineering/start'):undefined}/></div>}
     {destination==='knowledge'&&features.knowledgeEnabled&&<EmbeddedCapability key={'knowledge:'+role} kind="knowledge" role={role} onBusy={onBusy} onMcp={features.mcpFixtureEnabled?()=>navigate('mcp'):undefined}/>}
     {destination==='mcp'&&features.mcpFixtureEnabled&&<EmbeddedCapability kind="mcp" onBusy={onBusy}/>}
     {(visited.has('quality')||destination==='quality')&&<div hidden={destination!=='quality'}><Quality journey={coordinatedState} manualDispatchBlocked={!coordinationFresh||sourceOwned||planningOwned} onBusy={onBusy} onEngineering={()=>navigate('engineering')} onKnowledge={knowledgeEnabled?kind=>openKnowledge(kind==='lead'?'lead-review/start':'qa-review/start'):undefined}/></div>}
@@ -299,12 +300,14 @@ function ProjectWorkroom({ destination: route, activity, client, onBusy, onDelet
 }
 
 function ActivityList({ activity, compact = false }: { activity: ActivityState; compact?: boolean }) {
-  if (!activity.projectId) return <p className="muted">Select a project to see recorded activity.</p>;
+  const {select}=useFloor();
+  const {projectId}=useProjectScope();
+  if (!activity.projectId||activity.projectId!==projectId) return <p className="muted">Select a project to see recorded activity.</p>;
   const rows = activity.feed.events.slice(compact ? -6 : -100).reverse();
   return <div className="activity-list">
     <p className="muted" role="status">{activity.status}{activity.checkedUtc ? ' · ' + new Date(activity.checkedUtc).toLocaleTimeString() : ''}</p>
     {!rows.length && <p className="muted">{activity.checkedUtc ? 'No recorded activity.' : 'Waiting for saved activity.'}</p>}
-    {rows.map(event => <article key={event.sequence}><span>{event.label}</span>
+    {rows.map(event => <article key={event.sequence}><button onClick={()=>select({kind:'event',event})}>{event.label}</button>
       <small>{event.actor} · {event.origin === 'AgentProposal' ? 'Proposal' : event.origin} · #{event.sequence}</small></article>)}
     {!compact && activity.feed.omitted > 0 && <p className="muted">Earlier events outside this browser window remain in durable history.</p>}
   </div>;

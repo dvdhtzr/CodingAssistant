@@ -84,9 +84,7 @@ export function Issues({run,current,delivery,onBusy}:{run:Run;current:Run|null;d
   const runId=run.run.id;
   const read=useCallback(async(c:ProductClient,p:string,s:AbortSignal)=>issuePage(await c.engineering('V9EngineeringIssues',p,s,{query:{runId}}),p,runId),[runId]);
   const q=useProjectQuery('engineering-issues:'+runId,read);
-  return <section><h4>Saved engineering issues</h4>{q.error&&<p role="alert">{q.error}</p>}{q.value?.issues.map(i=><details key={i.id}><summary>{i.state} · {i.severity} · {i.path} · {i.origin}</summary><p>{i.requirement}</p><pre className="saved-text">{i.evidence}</pre><p>{i.recommendation}</p>
-    <p className="digest">{i.id}</p>{i.references.map(r=><p key={r.reviewId+':'+r.findingIndex} className="digest">Review {r.reviewId} · Finding {r.findingIndex} · Lease {r.leaseId} · {r.current?'Current':'Historical'} · {r.responseSha256}</p>)}
-    {i.dispositions.map(d=><p key={d.revision}>{d.decision} r{d.revision} · {d.rationale} · {d.referencesSha256}</p>)}
+  return <section><h4>Saved engineering issues</h4>{q.error&&<p role="alert">{q.error}</p>}{q.value?.issues.map(i=><details key={i.id}><summary>{i.state} · {i.severity} · {i.path} · {i.origin}</summary><IssueEvidence issue={i}/>
     <IssueActions key={i.id} issue={i} page={q.value!} original={run} current={current} delivery={delivery} blocked={q.loading||!!q.error} onBusy={onBusy} reload={q.reload} readPage={read}/></details>)}
     <p className="muted">Issue closure is the existing owner disposition ledger, not inferred from repair or recheck results.</p></section>;
 }
@@ -95,4 +93,11 @@ export function HistoricalIssues({runId,current,delivery,onBusy}:{runId:string;c
   const q=useProjectQuery('run:'+runId,read);
   return <section><h4>Historical finding evidence</h4>{q.error&&<p role="alert">{q.error}</p>}
     {q.value&&!q.error&&!q.loading&&<Issues run={q.value} current={current} delivery={delivery} onBusy={onBusy}/>}</section>;
+}
+
+export function IssueEvidence({issue:i}:{issue:Issue}){
+  return <><p>{i.requirement}</p><pre className="saved-text">{i.evidence}</pre><p>{i.recommendation}</p>
+    <p className="digest">Issue {i.id} · File {i.fileSha256}</p>
+    {i.references.map(r=><p key={r.reviewId+':'+r.findingIndex} className="digest">Review {r.reviewId} · Finding {r.findingIndex} · Lease {r.leaseId} · {r.current?'Current reference':'Historical reference'} · {r.responseSha256}</p>)}
+    {i.dispositions.map(d=><p key={d.revision}>{d.decision} r{d.revision} · {d.rationale} · {d.referencesSha256}</p>)}</>;
 }
