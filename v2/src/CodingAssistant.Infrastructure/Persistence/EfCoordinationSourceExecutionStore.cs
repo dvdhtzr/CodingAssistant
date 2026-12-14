@@ -2,6 +2,7 @@ using CodingAssistant.Application.Coordination;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Coordination;
+using CodingAssistant.Domain.Engineering;
 using Microsoft.EntityFrameworkCore;
 
 namespace CodingAssistant.Infrastructure.Persistence;
@@ -16,8 +17,29 @@ internal sealed class EfCoordinationSourceExecutionStore(
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
         var work = await EfEngineeringStore.RequireCoordinatedSourceAsync(context, job, queued,
             currentModels, clock.GetUtcNow(), cancellation);
-        var intent = work.Intent.Binding(work.Grant);
-        return new(work.Grant.Id, work.Grant.BindingSha256, work.Intent.Id, job.Id.Value, work.State.Run.Id,
+        return ReadAuthority(job, work.State, work.Grant, work.Intent);
+    }
+
+    public async Task RequireRoundAsync(CoordinationSourceRound round, IReadOnlyList<CoordinationModel> currentModels,
+        CancellationToken cancellation)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+        var work = await EfEngineeringStore.RequireCoordinatedSourceAsync(context, round.Job, false,
+            currentModels, clock.GetUtcNow(), cancellation);
+        if (round.Authority != ReadAuthority(round.Job, work.State, work.Grant, work.Intent) ||
+            work.State.SourceFingerprint() != round.SourceSha256 ||
+            work.State.NextTask is not { Status: EngineeringTaskStatus.Running } task || task.WorkItemId != round.WorkItemId)
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+    }
+
+    private static CoordinationSourceAuthority ReadAuthority(JobContext job, EngineeringRunState state,
+        CoordinationGrant grant, CoordinationIntent reservation)
+    {
+        var intent = reservation.Binding(grant);
+        return new(grant.Id, grant.BindingSha256, reservation.Id, job.Id.Value, state.Run.Id,
             intent.SourceAdmissionSha256 ?? throw new DomainException(ErrorCode.DelegationNotAuthorized),
             intent.Model ?? throw new DomainException(ErrorCode.DelegationNotAuthorized),
             intent.ModelDigest ?? throw new DomainException(ErrorCode.DelegationNotAuthorized));

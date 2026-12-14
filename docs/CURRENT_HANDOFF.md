@@ -1,5 +1,9 @@
 # CodingAssistant — current project handoff
 
+## EF4.3a — receipt-bound ordinary source transport (source checkpoint)
+
+The original SE agent/pipeline/MAF invoker can carry a Host-only source invocation. Every bounded correction or consultation round requires current durable task/source authority, actual local role pins and the receipt-bound transport, not the optional observation sink. Accepted candidate validation retains the exact lease/digest/response hash; the invoker repeats authority after capacity admission and before accepted lease completion. Knowledge composition and direct ordinary invocation of the bound call are refused. No production handler calls this path; qualified native/streaming integration and transactional source/terminal receipts remain mandatory before enablement. No validation or live inference claimed.
+
 ## EF4.3a — provider lease regression checkpoint
 
 Extended the migrated-SQLite source fence regression to exercise ordinary lease bypass refusal, queued job rejection, stale source and model pin rejection, one active lease, exact durable acceptance, and terminal job fencing. Authored only; not yet executed. The source handler remains disabled and provider callbacks, source commit and terminal success receipt integration remain pending.

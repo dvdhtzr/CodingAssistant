@@ -17,6 +17,9 @@ public interface ICoordinationSourceExecutionStore
 {
     Task<CoordinationSourceAuthority> RequireAsync(JobContext job, bool queued,
         IReadOnlyList<CoordinationModel> currentModels, CancellationToken cancellation);
+
+    Task RequireRoundAsync(CoordinationSourceRound round, IReadOnlyList<CoordinationModel> currentModels,
+        CancellationToken cancellation);
 }
 
 /// <summary>Resolves the actual configured local role roster on every authority read.
@@ -48,5 +51,12 @@ public sealed class CoordinationSourceAuthorityService(
         var project = job.ProjectId ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
         var pins = await ResolvePinsAsync(project, cancellation);
         return await store.RequireAsync(job, queued, pins, cancellation);
+    }
+
+    public async Task RequireRoundAsync(CoordinationSourceRound round, CancellationToken cancellation)
+    {
+        var project = round.Job.ProjectId ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        var pins = await ResolvePinsAsync(project, cancellation);
+        await store.RequireRoundAsync(round, pins, cancellation);
     }
 }

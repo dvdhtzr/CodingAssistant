@@ -109,6 +109,9 @@ public sealed record AgentCall(
     [System.Text.Json.Serialization.JsonIgnore]
     public CoordinationPlanningInvocation? Coordination { get; init; }
 
+    [System.Text.Json.Serialization.JsonIgnore]
+    public CoordinationSourceInvocation? SourceCoordination { get; init; }
+
     /// <summary>Optional host-owned direct-operation label; not admission authority or a provider input.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public AgentObservationOperation? ObservationOperation { get; init; }
