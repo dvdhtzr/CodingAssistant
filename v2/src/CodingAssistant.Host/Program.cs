@@ -96,6 +96,7 @@ api.MapInferenceEndpoints();
 api.MapActivityEndpoints();
 api.MapDiscoveryEndpoints();
 api.MapPlanningEndpoints();
+api.MapCoordinationEndpoints();
 api.MapDelegationEndpoints();
 api.MapCollaborationEndpoints();
 api.MapWorkPlanEndpoints();
