@@ -1,6 +1,7 @@
 using System.Text;
 using CodingAssistant.Agents.Ollama;
 using CodingAssistant.Application.Agents;
+using CodingAssistant.Application.Coordination;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Observatory;
 using CodingAssistant.Domain;
@@ -28,6 +29,17 @@ internal sealed class NativeEngineerLoop(NativeEngineerRoundInvoker rounds, INat
         CancellationToken cancellation)
     {
         var scope = Scope(request, qualification);
+        var coordination = request.Coordination;
+        if (coordination is not null)
+        {
+            if (request.Knowledge is not null)
+            {
+                throw new DomainException(ErrorCode.DelegationNotAuthorized);
+            }
+
+            coordination.RequireNativeScope(scope);
+        }
+
         var nativeMode = qualification.NativeAtlas;
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         budget.CancelAfter(TimeSpan.FromMinutes(20));
@@ -94,7 +106,7 @@ internal sealed class NativeEngineerLoop(NativeEngineerRoundInvoker rounds, INat
 
                             SoftwareEngineerAgent.TryCandidate(request, text, rootEntryRequired, out var candidate, out var reason);
                             return (candidate, reason);
-                        }, token, currentCall);
+                        }, token, currentCall, coordination);
                 }
                 catch (DomainException rejected) when (!nativeMode && (rejected.Error == ErrorCode.ModelOutputRejected ||
                     rejected.Error == ErrorCode.ModelOutputTruncated || rejected.Error == ErrorCode.ModelThinkingOnly))
@@ -122,7 +134,7 @@ internal sealed class NativeEngineerLoop(NativeEngineerRoundInvoker rounds, INat
                     }
 
                     var inspected = await InspectAsync(scope, call, received.LeaseId, round, seen.Count,
-                        resultBytes, token);
+                        resultBytes, token, coordination);
                     var result = inspected.ResultJson;
                     resultBytes += Encoding.UTF8.GetByteCount(result);
                     history.Add(new NativeMafMessage(new OllamaEngineerWireMessage("assistant", "", call), received.LeaseId));
@@ -142,7 +154,7 @@ internal sealed class NativeEngineerLoop(NativeEngineerRoundInvoker rounds, INat
                     }
 
                     await rounds.RequireModeAsync(scope, token);
-                    await authority.RequireCurrentAsync(scope, token);
+                    await rounds.RequireAuthorityAsync(scope, coordination, token);
                     using var lookup = CancellationTokenSource.CreateLinkedTokenSource(token);
                     lookup.CancelAfter(atlasLookupTimeout == default ? TimeSpan.FromSeconds(5) : atlasLookupTimeout);
                     AtlasInspectionReply? consultation = null;
@@ -165,7 +177,7 @@ internal sealed class NativeEngineerLoop(NativeEngineerRoundInvoker rounds, INat
                         }
 
                         await rounds.RequireModeAsync(scope, token);
-                        await authority.RequireCurrentAsync(scope, token);
+                        await rounds.RequireAuthorityAsync(scope, coordination, token);
                         await request.OnAtlasInspection(consultation.Observation);
                         resultBytes += bytes;
                         history.Add(new NativeMafMessage(new OllamaEngineerWireMessage("user",
@@ -185,8 +197,14 @@ internal sealed class NativeEngineerLoop(NativeEngineerRoundInvoker rounds, INat
                 if (received.Candidate is { } accepted)
                 {
                     await rounds.RequireModeAsync(scope, token);
-                    await authority.RequireCurrentAsync(scope, token);
+                    await rounds.RequireAuthorityAsync(scope, coordination, token);
                     token.ThrowIfCancellationRequested();
+                    if (coordination is not null)
+                    {
+                        coordination.Accept(new AcceptedAgentReply(received.Result.Answer!, received.LeaseId,
+                            scope.ModelDigest, accepted.ResponseSha256));
+                    }
+
                     await ObserveAsync(OperationalTraceStage.CandidateAccepted, new OperationalDecision("Validation", "Accepted"));
                     return accepted;
                 }
@@ -239,12 +257,16 @@ internal sealed class NativeEngineerLoop(NativeEngineerRoundInvoker rounds, INat
     }
 
     private async Task<AtlasInspectionReply> InspectAsync(NativeEngineerScope scope, OllamaNativeCall call, string lease,
-        int round, int ordinal, int priorResultBytes, CancellationToken cancellation)
+        int round, int ordinal, int priorResultBytes, CancellationToken cancellation,
+        CoordinationSourceInvocation? coordination)
     {
         var operation = OllamaNativeToolContract.Operation(call.Name);
         var turn = new NativeAtlasTurn(lease, round, ordinal, operation);
         await rounds.RequireModeAsync(scope, cancellation);
-        var files = await authority.AdmitAtlasAsync(scope, turn, cancellation);
+        var files = coordination is null
+            ? await authority.AdmitAtlasAsync(scope, turn, cancellation)
+            : await authority.AdmitCoordinatedAtlasAsync(scope, turn, coordination.Round,
+                await coordination.ResolvePinsAsync(cancellation), cancellation);
         cancellation.ThrowIfCancellationRequested();
         if (files.Count == 0 || SourceFingerprints.OfAny(files) != scope.SourceSha256 ||
             files.Any(file => Sha256Hex.Of(file.Content).Value != file.Sha256))
@@ -264,7 +286,15 @@ internal sealed class NativeEngineerLoop(NativeEngineerRoundInvoker rounds, INat
         }
 
         await rounds.RequireModeAsync(scope, cancellation);
-        await authority.CompleteAtlasAsync(scope, turn, result.Observation, cancellation);
+        if (coordination is null)
+        {
+            await authority.CompleteAtlasAsync(scope, turn, result.Observation, cancellation);
+        }
+        else
+        {
+            await authority.CompleteCoordinatedAtlasAsync(scope, turn, result.Observation, coordination.Round,
+                await coordination.ResolvePinsAsync(cancellation), cancellation);
+        }
         return result;
     }
 

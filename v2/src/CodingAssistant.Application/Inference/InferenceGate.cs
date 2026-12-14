@@ -230,6 +230,30 @@ public sealed class InferenceSession : IAsyncDisposable
         }
     }
 
+    /// <summary>A coordinated qualified correction or text consultation has observed model identity,
+    /// but deliberately no candidate response hash or source-write receipt.</summary>
+    public async Task CompleteCoordinatedNonCandidateAsync(NativeEngineerScope scope)
+    {
+        _cancellation.ThrowIfCancellationRequested();
+        var round = _coordination ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        scope.Validate();
+        if (round.Job.Id != scope.JobId || round.Job.ProjectId != scope.ProjectId ||
+            round.Authority.RunId != scope.RunId || round.WorkItemId != scope.WorkItemId ||
+            round.SourceSha256 != scope.SourceSha256 || round.Authority.ModelDigest != scope.ModelDigest ||
+            Lease.ReferenceId != scope.ReferenceId || Lease.SourceSha256 != scope.SourceSha256 ||
+            Lease.Model != scope.Model || Interlocked.Exchange(ref _finished, 1) != 0)
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+
+        Lease.ObserveNonCandidate(scope.ModelDigest, scope.ModelDigest);
+        if (!await _gate.FinishAsync(Lease, InferenceLeaseState.ResponseAccepted, "OllamaResponseAccepted",
+            round.NonCandidatePayload(), round, _cancellation))
+        {
+            throw new DomainException(ErrorCode.InferenceLeaseInterrupted);
+        }
+    }
+
     /// <summary>Only a validated new-mode candidate receives the exact source-producing response receipt.</summary>
     public async Task CompleteQualifiedCandidateAsync(QualifiedEngineerCandidate candidate)
     {

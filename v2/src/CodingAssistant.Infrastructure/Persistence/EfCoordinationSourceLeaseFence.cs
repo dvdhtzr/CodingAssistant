@@ -76,7 +76,8 @@ internal static class EfCoordinationSourceLeaseFence
 
         var admissionPayload = round.AdmissionPayload();
         if (lease.State != InferenceLeaseState.ResponseAccepted || lease.ModelDigest != expected.ModelDigest ||
-            (activity.Kind == "OllamaResponseAccepted" && !Sha256Hex.IsValid(lease.ResponseSha256)) ||
+            (activity.Kind == "OllamaResponseAccepted" && !Sha256Hex.IsValid(lease.ResponseSha256) &&
+                (lease.ResponseSha256 is not null || activity.PayloadJson != round.NonCandidatePayload())) ||
             (activity.Kind == "OllamaNativeToolResponseAccepted" && lease.ResponseSha256 is not null) ||
             activity.Kind is not ("OllamaResponseAccepted" or "OllamaNativeToolResponseAccepted") ||
             !await context.InferenceLeases.AnyAsync(l => l.Id == lease.Id && l.ProjectId == lease.ProjectId &&

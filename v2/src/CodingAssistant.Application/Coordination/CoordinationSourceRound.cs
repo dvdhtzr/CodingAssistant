@@ -11,6 +11,13 @@ public sealed record CoordinationSourceRound(JobContext Job, CoordinationSourceA
 {
     public string ReferenceId => EngineeringRunState.ReferenceFor(Authority.RunId, WorkItemId);
 
+    public string NonCandidatePayload() => JsonSerializer.Serialize(new
+    {
+        schemaVersion = 1,
+        kind = "CoordinatedQualifiedNonCandidate",
+        admission = AdmissionPayload(),
+    });
+
     public string AdmissionPayload() => JsonSerializer.Serialize(new
     {
         schemaVersion = 1,

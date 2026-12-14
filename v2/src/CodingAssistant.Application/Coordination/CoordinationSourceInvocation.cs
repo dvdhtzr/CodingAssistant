@@ -1,6 +1,8 @@
 using CodingAssistant.Application.Agents;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Coordination;
+using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Primitives;
 
 namespace CodingAssistant.Application.Coordination;
@@ -15,6 +17,22 @@ public sealed class CoordinationSourceInvocation(CoordinationSourceRound round, 
 
     public Task RequireCurrentAsync(CancellationToken cancellation) =>
         authority.RequireRoundAsync(Round, cancellation);
+
+    public Task<CoordinationModel[]> ResolvePinsAsync(CancellationToken cancellation) =>
+        authority.ResolvePinsAsync(Round.Job.ProjectId ?? throw new DomainException(ErrorCode.DelegationNotAuthorized),
+            cancellation);
+
+    public void RequireNativeScope(NativeEngineerScope scope)
+    {
+        scope.Validate();
+        if (Round.Job.Attempt != 1 || Round.Job.ProjectId != scope.ProjectId || Round.Job.Id != scope.JobId ||
+            Round.Authority.JobId != scope.JobId.Value || Round.Authority.RunId != scope.RunId ||
+            Round.WorkItemId != scope.WorkItemId || Round.SourceSha256 != scope.SourceSha256 ||
+            Round.Authority.Model != scope.Model || Round.Authority.ModelDigest != scope.ModelDigest)
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+    }
 
     public AgentCall Bind(AgentCall call)
     {

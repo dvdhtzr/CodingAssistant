@@ -1,5 +1,6 @@
 using CodingAssistant.Agents.Ollama;
 using CodingAssistant.Application.Agents;
+using CodingAssistant.Application.Coordination;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Observatory;
@@ -22,22 +23,40 @@ internal sealed class NativeEngineerRoundInvoker(InferenceGate gate, IEngineerPr
     internal Task RequireModeAsync(NativeEngineerScope scope, CancellationToken cancellation) =>
         admission.RequireCurrentAsync(scope.Qualification, cancellation);
 
+    internal async Task RequireAuthorityAsync(NativeEngineerScope scope, CoordinationSourceInvocation? coordination,
+        CancellationToken cancellation)
+    {
+        if (coordination is null)
+        {
+            await authority.RequireCurrentAsync(scope, cancellation);
+        }
+        else
+        {
+            coordination.RequireNativeScope(scope);
+            await authority.RequireCoordinatedAsync(scope, coordination.Round,
+                await coordination.ResolvePinsAsync(cancellation), cancellation);
+        }
+    }
+
     internal async Task<NativeEngineerRound> InvokeAsync(NativeEngineerScope scope, string policy,
         IReadOnlyList<NativeMafMessage> history, bool advertiseTools, int round, int nextOrdinal,
         Func<string, (EngineeringResult? Candidate, string Reason)> evaluate, CancellationToken cancellation,
-        AgentCall? observationCall = null)
+        AgentCall? observationCall = null, CoordinationSourceInvocation? coordination = null)
     {
         scope.Validate();
-        await authority.RequireCurrentAsync(scope, cancellation);
+        await RequireAuthorityAsync(scope, coordination, cancellation);
         await using var session = await gate.BeginAsync(new InferenceRequest(scope.ProjectId, AgentRole.SoftwareEngineer,
-            scope.ReferenceId, scope.SourceSha256, scope.Model), cancellation);
+            scope.ReferenceId, scope.SourceSha256, scope.Model)
+        {
+            Coordination = coordination?.Round,
+        }, cancellation);
         if (observer is not null && observationCall?.Trace is { } trace)
         {
             await observer.RecordAsync(observationCall, trace, OperationalTraceStage.LeaseLinked, session.Lease.Id);
         }
 
         // Capacity wait is not a grant: recheck after the scheduler admits the lease.
-        await authority.RequireCurrentAsync(scope, cancellation);
+        await RequireAuthorityAsync(scope, coordination, cancellation);
         await RequireModeAsync(scope, cancellation);
         using var observation = live?.Begin(new LiveRoundIdentity(scope.ProjectId, scope.InvocationId, session.Lease.Id,
             scope.RunId, scope.WorkItemId, round, scope.Qualification.Streaming));
@@ -56,6 +75,12 @@ internal sealed class NativeEngineerRoundInvoker(InferenceGate gate, IEngineerPr
         AgentResponse reply;
         try
         {
+            if (coordination is not null)
+            {
+                await RequireModeAsync(scope, cancellation);
+                await RequireAuthorityAsync(scope, coordination, cancellation);
+            }
+
             reply = await agent.RunAsync(history.Select(entry => entry.ToMessage()), cancellationToken: cancellation);
             if (client.Result is not null)
             {
@@ -88,7 +113,7 @@ internal sealed class NativeEngineerRoundInvoker(InferenceGate gate, IEngineerPr
         }
 
         await RequireModeAsync(scope, cancellation);
-        await authority.RequireCurrentAsync(scope, cancellation);
+        await RequireAuthorityAsync(scope, coordination, cancellation);
         await QualifiedRoundRecording.RecordAsync(protectedCapture, observationCall, scope, session.Lease.Id,
             recordingPolicy, client.TakePreparedRequest(), result, cancellation);
         cancellation.ThrowIfCancellationRequested();
@@ -131,7 +156,14 @@ internal sealed class NativeEngineerRoundInvoker(InferenceGate gate, IEngineerPr
             else
             {
                 // Invalid final text and legacy text consultations are not source candidates.
-                await session.CompleteAsync();
+                if (coordination is null)
+                {
+                    await session.CompleteAsync();
+                }
+                else
+                {
+                    await session.CompleteCoordinatedNonCandidateAsync(scope);
+                }
             }
         }
 
