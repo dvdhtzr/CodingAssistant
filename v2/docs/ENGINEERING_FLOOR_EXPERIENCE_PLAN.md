@@ -1,5 +1,28 @@
 # Engineering Floor — approved product experience correction
 
+## EF4 development closeout and qualification evidence - 2026-12-14
+
+Disposition: EF4.1-EF4.5 implementation complete; local pre-CI and integrated model-free Host/browser qualification passed. Independent evidence consistency review passed. Advance to EF5 under the existing approved roadmap. Final Engineering Floor product acceptance remains EF6.
+
+- Qualified commit: `cfd8803b47e06c486f41db31ead14b04b74d7974`
+- Qualified tree: `8eab5ab5500b6d25eb1bb1ab9a819d0a3bf98e6d`
+- Validated pre-CI commit: `a87c54151f73177359f760efb9bab61f30dfe5ae`
+- Local pre-CI: 1856 total backend tests, 1790 passed, 66 skipped, zero failed. Formatting, architecture, migration model, actual Host contract generation, frontend unit/build and browser regressions passed.
+- Integrated qualification: real loopback Host, Chromium, isolated SQLite and deterministic provider fixtures. Four automatic planning operations, one explicitly admitted initial source operation, independent Lead and QA reviews. Seven distinct job/intent identities, seven first-attempt successes, seven durable success pairs and seven recorded terminal receipts.
+- Browser and persisted grant projections match exactly. Specification, both architecture proposals and plan result digests match the subsequent source grant baseline. Separate one-hour planning and source grants. All six fixture role identities checked. One Software Engineer invocation. Retained manual discovery project demonstrated.
+- Sixteen recorded owner actions: two authority previews, three exact authorizations, one interview start, five answers, four artifact approvals and one source admission preview. Zero manual proposal or review dispatches. Counts exclude fixture setup and deliberate readback navigation.
+- No replay, execution, verification, product acceptance or delivery promotion. No actual Ollama inference, generated application execution or actual project grant activation.
+- Final evidence ZIP SHA256: `689923d4251420a24a05679507d46227a2b10af722b45cfa8ba9af38e10b6a14`
+- Browser report SHA256: `6855e2a2c9ec7f096ea50d0ab8d9eb73f12588504f6eedf527aeab9d9b3c1756`
+- Persisted report SHA256: `9bd9038adeacb6031f48a6020c499c4e19b900ffa897153dbc3b5f04c34b7bc5`
+- Preserve all historical failed attempts and corrections. Prior pre-CI evidence: `190db1f26328-5e8f6ef5fe6647b28fb8bbde8ebdffb4`; failed integrated selector attempt: `Integrated-8cf679a4262c4d80b3cff1aa1e9b8786`; successful integrated attempt: `Integrated-R2-06442984359d4776974efaeec255d698`.
+
+Evidence limitation: independent review establishes integrity and consistency of uploaded report projections, not independent execution or raw database/provider-receipt reconstruction. The integrated happy path does not establish exhaustive exception coverage, actual-model behavior or final product readiness.
+
+Retained UX finding: of sixteen recorded owner interactions, twelve showed one enabled primary action, two showed multiple enabled primary actions and two showed none. Only nine selected controls were styled as primary. Several approval points displayed Refresh saved journey as the prominent action. Carry this forward into EF5/EF6 under the existing focused-interaction criteria; do not remove any exact approval, authority, recovery or readback safeguards.
+
+Next: EF5 integrated contextual inspection of exact saved source, Code Atlas, plan/board, findings/rechecks, agent evidence and delivery blockers. Preserve historical/current identities and avoid rendering or executing generated source. EF6 remains the consolidated owner usability and affected acceptance gate, including the complete approved EF4 acceptance matrix. Then AET-11, AO6 and V10 in the existing order. No main merge, production promotion or cutover is authorized by this checkpoint.
+
 ## EF4.5 — authenticated coordination and product journey (source checkpoint; local validation pending)
 
 Added owner-authenticated project-scoped status, preview, exact approve/revoke, retained reconciliation, source-admission preview and distinct source confirmation routes. Integrated a compact opt-in coordination panel with the existing journey, scoped mutation ledger, current operation and receipt readback, separate source confirmation, stop and reconciliation; competing manual dispatch is suppressed under active or unconfirmed authority while ordinary projects retain manual operation. Source-derived provisional TypeScript contract must be replaced by output from the actual authenticated isolated Host OpenAPI generator before acceptance. Authored model-free scripted Host journey, cross-project/authentication checks, browser opt-in/stop and unit regressions. No compilation, test execution, actual model invocation, generated-source execution or hosted CI has occurred. EF4.1–EF4.5 source implementation checkpoint is ready for consolidated local pre-CI validation; formal EF4 acceptance, combined real-Host browser qualification and subsequent EF5/EF6 remain gated. Preserve native/streaming, repair authority, AET11 and all existing qualification and execution boundaries. Do not advance the remote branch or merge before the local gate.
