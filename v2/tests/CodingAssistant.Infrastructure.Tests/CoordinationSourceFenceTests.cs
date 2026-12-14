@@ -38,6 +38,10 @@ public sealed class CoordinationSourceFenceTests(TestDatabase db) : IClassFixtur
     [InlineData(8)]
     [InlineData(9)]
     [InlineData(10)]
+    [InlineData(11)]
+    [InlineData(12)]
+    [InlineData(13)]
+    [InlineData(14)]
     public async Task Exact_source_confirmation_reserves_once_and_terminal_receipts_fence_continuation(int disposition)
     {
         var now = DateTimeOffset.UtcNow;
@@ -57,28 +61,33 @@ public sealed class CoordinationSourceFenceTests(TestDatabase db) : IClassFixtur
             new(AgentRole.LeadSoftwareEngineer, defaults.Reviewer, models.Digests[defaults.Reviewer]!),
             new(AgentRole.QaEngineer, defaults.Qa, models.Digests[defaults.Qa]!),
         ];
-        var grant = CoordinationGrant.Propose(new(1, project.Id.Value, HexId.New(), 1, CoordinationPhase.SourceAndReview,
-            CoordinationPlanning.CaptureBaseline(project, interview, planning, null),
-            [.. CoordinationOperations.For(CoordinationPhase.SourceAndReview)], pins,
-            CoordinationGrantBinding.OrdinaryContext, now, now.AddHours(1)));
+        var lifecycle = new EfCoordinationPlanningLifecycleStore(db.Contexts, TimeProvider.System);
         await using (var context = await db.Contexts.CreateDbContextAsync(Token))
         {
             context.Projects.Add(project);
             context.AddRange(interview.Added);
             context.AddRange(planning.Added);
-            context.CoordinationGrants.Add(grant);
             await context.SaveChangesAsync(Token);
         }
+
+        var grantView = await lifecycle.PreviewSourceGrantAsync(project.Id, pins, now.AddHours(1), Token);
+        var grant = CoordinationGrant.Propose(grantView.Binding);
+        Assert.Equal(grant.BindingSha256, grantView.BindingSha256);
+        await Assert.ThrowsAsync<DomainException>(() => lifecycle.PreviewAsync(project.Id, pins, now.AddHours(1), Token));
 
         var store = new EfEngineeringStore(db.Contexts);
         await Assert.ThrowsAsync<DomainException>(() => store.PreviewCoordinatedSourceAsync(project.Id,
             grant.Id, 1, grant.BindingSha256, pins, now, Token));
-        await using (var context = await db.Contexts.CreateDbContextAsync(Token))
-        {
-            var saved = await context.CoordinationGrants.SingleAsync(g => g.Id == grant.Id, Token);
-            saved.Approve(1, saved.BindingSha256, "APPROVE COORDINATION " + saved.BindingSha256, now);
-            await context.SaveChangesAsync(Token);
-        }
+        var approve = new CoordinationGrantDecision(grant.Id, 1, grant.BindingSha256,
+            "APPROVE COORDINATION " + grant.BindingSha256);
+        var approved = await lifecycle.ApproveSourceGrantAsync(project.Id, approve, pins, Token);
+        now = DateTimeOffset.UtcNow;
+        Assert.Equal(CoordinationGrantState.Approved, approved.State);
+        var initialIdentity = new CoordinationSourceWakeIdentity(project.Id, grant.Id, grant.Revision,
+            grant.BindingSha256, approved.State, grant.ExpiresUtc);
+        Assert.Equal("AwaitingSourceConfirmation",
+            (await lifecycle.AdvanceSourceAsync(initialIdentity, pins, Token)).Disposition);
+        Assert.Empty((await lifecycle.ReconcileAsync(project.Id, CoordinationPhase.SourceAndReview, grant.Id, Token)).Entries);
 
         CoordinationModel[] changed = [.. pins];
         changed[2] = changed[2] with { Digest = Sha256Hex.Of("changed QA model").Value };
@@ -104,6 +113,10 @@ public sealed class CoordinationSourceFenceTests(TestDatabase db) : IClassFixtur
         Assert.False(duplicate.Created);
         Assert.Equal(first.JobId, duplicate.JobId);
         Assert.Equal(first.State.Run.Id, duplicate.State.Run.Id);
+        var pendingSource = await lifecycle.AdvanceSourceAsync(initialIdentity, pins, Token);
+        Assert.Equal("Pending", pendingSource.Disposition);
+        Assert.False(pendingSource.Created);
+        Assert.Equal(first.JobId, pendingSource.JobId);
         await using (var context = await db.Contexts.CreateDbContextAsync(Token))
         {
             await using var transaction = await context.Database.BeginTransactionAsync(Token);
@@ -169,6 +182,71 @@ public sealed class CoordinationSourceFenceTests(TestDatabase db) : IClassFixtur
         await Assert.ThrowsAsync<DomainException>(() =>
             leases.StartCoordinatedAsync(lease, Started(lease, round.AdmissionPayload()), round, changed, Token));
         await leases.StartCoordinatedAsync(lease, Started(lease, round.AdmissionPayload()), round, pins, Token);
+
+        if (disposition >= 11)
+        {
+            Assert.Null(await lifecycle.IdentifyWakeAsync(bound with { Attempt = 1 }, Token));
+            if (disposition == 11)
+            {
+                var revoke = new CoordinationGrantDecision(grant.Id, 1, grant.BindingSha256,
+                    "REVOKE COORDINATION " + grant.BindingSha256);
+                Assert.Contains(first.JobId, await lifecycle.RevokeSourceGrantAsync(project.Id, revoke, Token));
+            }
+            else if (disposition == 12)
+            {
+                var later = new EfCoordinationPlanningLifecycleStore(db.Contexts, new FixedClock(now.AddHours(2)));
+                var expired = await later.ExpireDueAsync(Token);
+                Assert.Contains(project.Id, expired.Projects);
+                Assert.Contains(first.JobId, expired.Jobs);
+                Assert.DoesNotContain(project.Id, (await later.ExpireDueAsync(Token)).Projects);
+            }
+            else if (disposition == 13)
+            {
+                await jobStore.InterruptUnfinishedAsync(DateTimeOffset.UtcNow, Token);
+                await lifecycle.RecoverAsync(Token);
+            }
+            else
+            {
+                await lifecycle.FenceCancellationAsync(first.JobId, Token);
+            }
+
+            var result = await lifecycle.ReconcileAsync(project.Id, CoordinationPhase.SourceAndReview, grant.Id, Token);
+            Assert.Equal(disposition switch
+            {
+                11 => CoordinationGrantState.Revoked,
+                12 => CoordinationGrantState.Expired,
+                _ => CoordinationGrantState.Interrupted,
+            }, result.Grant.State);
+            Assert.False(result.MayReplay);
+            Assert.False(result.SourceWriteAuthorized);
+            Assert.False(result.ExecutionEnabled);
+            Assert.Single(result.Entries);
+            Assert.False(result.Entries[0].DurableSuccessPair);
+            Assert.False(result.Entries[0].ReceiptPresent);
+            await using var stopped = await db.Contexts.CreateDbContextAsync(Token);
+            Assert.Equal(InferenceLeaseState.Interrupted, (await stopped.InferenceLeases.SingleAsync(
+                l => l.Id == lease.Id, Token)).State);
+            Assert.Equal(1, await stopped.ActivityEvents.CountAsync(e => e.ProjectId == project.Id &&
+                e.Kind == "CoordinationProviderLeaseFenced" && e.ReferenceId == lease.Id, Token));
+            Assert.Equal("NoApprovedGrant", (await lifecycle.AdvanceSourceAsync(initialIdentity, pins, Token)).Disposition);
+            await Assert.ThrowsAsync<DomainException>(() => authority.RequireRoundAsync(round, Token));
+            lease.Observe(new ResponseObservation(pins[0].Digest, pins[0].Digest, Sha256Hex.Of("late response").Value));
+            lease.Finish(InferenceLeaseState.ResponseAccepted, DateTimeOffset.UtcNow);
+            await Assert.ThrowsAsync<DomainException>(() => leases.FinishCoordinatedAsync(lease,
+                ActivityEvent.Create(project.Id, "OllamaResponseAccepted", DateTimeOffset.UtcNow,
+                    new ActivityDetails(ActivityActor.SoftwareEngineer, ReferenceType: "OllamaRequest", ReferenceId: lease.Id,
+                        SourceSha256: lease.SourceSha256, Model: lease.Model)), round, pins, Token));
+            if (disposition != 13)
+            {
+                persisted.Cancel(DateTimeOffset.UtcNow);
+                await jobStore.SaveAsync(persisted, null, Token);
+            }
+
+            Assert.False((await ReserveAsync()).Created);
+            Assert.Equal(1, await stopped.Jobs.CountAsync(j => j.ProjectId == project.Id, Token));
+            Assert.Empty(await stopped.EngineeringSourceWrites.Where(w => w.RunId == first.State.Run.Id).ToListAsync(Token));
+            return;
+        }
 
         var competing = InferenceLease.Start(project.Id, AgentRole.SoftwareEngineer, reference, source, pins[0].Name, now);
         await Assert.ThrowsAsync<DomainException>(() =>
@@ -246,6 +324,15 @@ public sealed class CoordinationSourceFenceTests(TestDatabase db) : IClassFixtur
             var preparation = new CoordinationRepairPreparationService(proposalStore, authority, TimeProvider.System);
             Task<CoordinationRepairReservation> PrepareNextAsync() => preparation.ReserveNextAsync(project.Id, grant.Id,
                 grant.Revision, grant.BindingSha256, Token);
+
+            async Task<CoordinationWakeResult> WakeAsync(Job completedJob)
+            {
+                var request = new JobContext(completedJob.Id, completedJob.Kind, completedJob.ProjectId,
+                    completedJob.Attempt, completedJob.PayloadJson, completedJob.BindingSha256);
+                var identity = await lifecycle.IdentifyWakeAsync(request, Token)
+                    ?? throw new InvalidOperationException("Missing durable wake identity");
+                return await lifecycle.AdvanceSourceAsync(identity, pins, Token);
+            }
             // A committed source receipt is not enough: the durable source job must succeed.
             await Assert.ThrowsAsync<DomainException>(() => leadAdmission.ReserveAsync(project.Id, grant.Id,
                 grant.Revision, grant.BindingSha256, Token));
@@ -286,8 +373,12 @@ public sealed class CoordinationSourceFenceTests(TestDatabase db) : IClassFixtur
             await Assert.ThrowsAsync<DomainException>(() => leadAdmission.ReserveQaAsync(project.Id, grant.Id,
                 grant.Revision, grant.BindingSha256, Token));
             await Assert.ThrowsAsync<DomainException>(PrepareNextAsync);
+            var leadWake = await WakeAsync(persisted);
+            Assert.True(leadWake.Created);
             var lead = await leadAdmission.ReserveAsync(project.Id, grant.Id, grant.Revision, grant.BindingSha256, Token);
-            Assert.True(lead.Created);
+            Assert.False(lead.Created);
+            Assert.Equal(leadWake.JobId, lead.JobId);
+            Assert.False((await WakeAsync(persisted)).Created);
             var duplicateLead = await leadAdmission.ReserveAsync(project.Id, grant.Id, grant.Revision, grant.BindingSha256, Token);
             Assert.False(duplicateLead.Created);
             Assert.Equal(lead.JobId, duplicateLead.JobId);
@@ -443,8 +534,12 @@ public sealed class CoordinationSourceFenceTests(TestDatabase db) : IClassFixtur
                     new StartLeadReviewRequest(current.Run.Id, sourceSha), pins[2].Name, pins[2].Digest,
                     DateTimeOffset.UtcNow, Token, AgentRole.QaEngineer));
                 await Assert.ThrowsAsync<DomainException>(PrepareNextAsync);
+                var qaWake = await WakeAsync(leadJob);
+                Assert.True(qaWake.Created);
                 var qa = await leadAdmission.ReserveQaAsync(project.Id, grant.Id, grant.Revision, grant.BindingSha256, Token);
-                Assert.True(qa.Created);
+                Assert.False(qa.Created);
+                Assert.Equal(qaWake.JobId, qa.JobId);
+                Assert.False((await WakeAsync(leadJob)).Created);
                 var duplicateQa = await leadAdmission.ReserveQaAsync(project.Id, grant.Id, grant.Revision, grant.BindingSha256, Token);
                 Assert.False(duplicateQa.Created);
                 Assert.Equal(qa.JobId, duplicateQa.JobId);
@@ -594,12 +689,13 @@ public sealed class CoordinationSourceFenceTests(TestDatabase db) : IClassFixtur
                 // No ordinary owner attribution or competing proposal while the grant owns preparation.
                 await Assert.ThrowsAsync<DomainException>(() => proposalStore.ProposeAsync(project.Id,
                     new CreateRepairProposalRequest(qa.JobId.Value), DateTimeOffset.UtcNow, Token));
+                var completedWakeJob = qaJob;
                 for (var index = 0; index < expectedProposals; index++)
                 {
-                    var reservation = await PrepareNextAsync();
+                    var reservation = await WakeAsync(completedWakeJob);
                     Assert.Equal("Reserved", reservation.Disposition);
                     Assert.True(reservation.Created);
-                    var pending = await PrepareNextAsync();
+                    var pending = await WakeAsync(completedWakeJob);
                     Assert.False(pending.Created);
                     Assert.Equal(reservation.JobId, pending.JobId);
                     var proposalJob = await jobStore.FindAsync(reservation.JobId!.Value, Token)
@@ -639,6 +735,7 @@ public sealed class CoordinationSourceFenceTests(TestDatabase db) : IClassFixtur
 
                     proposalJob.Succeed(DateTimeOffset.UtcNow);
                     await jobStore.SaveAsync(proposalJob, null, Token);
+                    completedWakeJob = proposalJob;
                     if (disposition == 10)
                     {
                         await Assert.ThrowsAsync<DomainException>(PrepareNextAsync);
@@ -651,12 +748,21 @@ public sealed class CoordinationSourceFenceTests(TestDatabase db) : IClassFixtur
                     }
                 }
 
-                var close = await PrepareNextAsync();
+                var close = await WakeAsync(completedWakeJob);
                 Assert.False(close.Created);
                 Assert.Null(close.JobId);
                 Assert.Equal(expectedProposals == 0 ? "StaticReviewCompleteRequiresTesting" : "NeedsOwnerRepairAuthority",
                     close.Disposition);
                 await Assert.ThrowsAsync<DomainException>(PrepareNextAsync);
+                Assert.Equal("NoApprovedGrant", (await WakeAsync(completedWakeJob)).Disposition);
+                var reconciliation = await lifecycle.ReconcileAsync(project.Id, CoordinationPhase.SourceAndReview, grant.Id, Token);
+                Assert.Equal(3 + expectedProposals, reconciliation.Entries.Count);
+                Assert.All(reconciliation.Entries, entry =>
+                {
+                    Assert.True(entry.DurableSuccessPair);
+                    Assert.True(entry.ReceiptPresent);
+                });
+                Assert.False(reconciliation.MayReplay);
                 await using var prepared = await db.Contexts.CreateDbContextAsync(Token);
                 Assert.Equal(CoordinationGrantState.Completed, (await prepared.CoordinationGrants.SingleAsync(
                     g => g.Id == grant.Id, Token)).State);
@@ -728,6 +834,11 @@ public sealed class CoordinationSourceFenceTests(TestDatabase db) : IClassFixtur
         Task<EfEngineeringStore.CoordinatedSourceReservation> ReserveAsync() =>
             store.ReserveCoordinatedSourceAsync(project.Id, grant.Id, 1, grant.BindingSha256,
                 plan.Revision, plan.PlanSha256, preview.Confirmation, pins, now, Token);
+    }
+
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
     }
 
     private sealed class NoGraphLedger : IAtlasLedger
