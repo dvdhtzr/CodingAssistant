@@ -1,5 +1,6 @@
 using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Collaboration;
+using CodingAssistant.Application.Coordination;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Application.Knowledge;
@@ -13,16 +14,43 @@ using Microsoft.Extensions.Logging;
 namespace CodingAssistant.Application.Review;
 
 public sealed class LeadReviewHandler(SourceReviewJobRunner runner, ILeadSourceReviewer reviewer, ILeadReviewStore store,
-    RepairRecoveryService recovery, ILogger<LeadReviewHandler> logger, Lazy<LineageChildReviewService> childReviews) : IJobHandler
+    RepairRecoveryService recovery, ILogger<LeadReviewHandler> logger, Lazy<LineageChildReviewService> childReviews,
+    CoordinationLeadAdmissionService? coordination = null) : IJobHandler
 {
     public string Kind => LeadReviewService.JobKind;
 
-    public Task<ErrorCode?> AdmitAsync(JobContext job, CancellationToken cancellation) =>
-        Task.FromResult<ErrorCode?>(job.Payload<LeadReviewBinding>().CoordinationOrigin is null
-            ? null : ErrorCode.DelegationNotAuthorized);
+    public async Task<ErrorCode?> AdmitAsync(JobContext job, CancellationToken cancellation)
+    {
+        if (job.Payload<LeadReviewBinding>().CoordinationOrigin is null)
+        {
+            return null;
+        }
+
+        if (coordination is null)
+        {
+            return ErrorCode.DelegationNotAuthorized;
+        }
+
+        try
+        {
+            _ = await coordination.RequireAsync(job, true, cancellation);
+            return null;
+        }
+        catch (DomainException error)
+        {
+            return error.Error;
+        }
+    }
 
     public async Task<JobOutcome> RunAsync(JobContext job, CancellationToken cancellation)
     {
+        if (job.Payload<LeadReviewBinding>().CoordinationOrigin is not null)
+        {
+            // The ordinary repair-recovery hook is not authority under this grant.
+            return coordination is null ? JobOutcome.Failure(ErrorCode.DelegationNotAuthorized)
+                : await runner.RunCoordinatedLeadAsync(job, reviewer, coordination, cancellation);
+        }
+
         var outcome = await runner.RunAsync<LeadReviewCandidate>(job, AgentRole.LeadSoftwareEngineer,
             async (request, _, token) =>
             {
@@ -198,6 +226,58 @@ public sealed class SourceReviewJobRunner(ILeadReviewStore store, IModelCatalog 
         catch (Exception)
         {
             await StopAsync(project, job.Id, role, LeadReviewState.Failed, ErrorCode.InternalError);
+            throw;
+        }
+    }
+
+    internal async Task<JobOutcome> RunCoordinatedLeadAsync(JobContext job, ILeadSourceReviewer reviewer,
+        CoordinationLeadAdmissionService authority, CancellationToken cancellation)
+    {
+        var project = job.ProjectId ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        try
+        {
+            var binding = await authority.RequireAsync(job, false, cancellation);
+            var work = await authority.RequireWorkAsync(job, cancellation);
+            var candidates = new List<CoordinatedLeadCandidate>();
+            foreach (var file in work.Source.Sources.OrderBy(f => f.Path, StringComparer.Ordinal))
+            {
+                cancellation.ThrowIfCancellationRequested();
+                work = await authority.RequireWorkAsync(job, cancellation);
+                var current = work.Source.Sources.SingleOrDefault(f => f.Path == file.Path && f.Sha256 == file.Sha256)
+                    ?? throw new DomainException(ErrorCode.SourceChanged);
+                var round = new CoordinationLeadRound(job, binding, current.Path, current.Sha256);
+                var invocation = new CoordinationLeadInvocation(round, current, authority);
+                var request = new LeadReviewRequest(project, binding.Model, round.ReferenceId, work.Objective,
+                    work.Source.Planning.Specification!.Content, work.Source.Planning.RequireCurrentApprovedPlan(),
+                    work.Source.Planning.Architecture, binding.SourceSha256, current, work.Source.Sources,
+                    (_, _) => invocation.RequireCurrentAsync(cancellation))
+                {
+                    Coordination = invocation,
+                };
+                await invocation.RequireCurrentAsync(cancellation);
+                var result = await reviewer.ReviewAsync(request, cancellation);
+                await invocation.RequireCurrentAsync(cancellation);
+                candidates.Add(new(result, invocation.RequireAccepted(result)));
+            }
+
+            var receipt = await authority.CompleteAsync(job, candidates, cancellation);
+            await authority.RequireCommittedAsync(job, receipt, cancellation);
+            await notifier.NotifyAsync(project, CancellationToken.None);
+            return JobOutcome.Success;
+        }
+        catch (OperationCanceledException)
+        {
+            await StopAsync(project, job.Id, AgentRole.LeadSoftwareEngineer, LeadReviewState.Interrupted, null);
+            throw;
+        }
+        catch (DomainException error)
+        {
+            await StopAsync(project, job.Id, AgentRole.LeadSoftwareEngineer, LeadReviewState.Failed, error.Error);
+            return JobOutcome.Failure(error.Error);
+        }
+        catch
+        {
+            await StopAsync(project, job.Id, AgentRole.LeadSoftwareEngineer, LeadReviewState.Failed, ErrorCode.InternalError);
             throw;
         }
     }

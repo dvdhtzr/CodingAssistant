@@ -112,13 +112,31 @@ internal static class EfCoordinationJobOutcome
                 throw new DomainException(ErrorCode.DelegationNotAuthorized);
             }
 
+            if (job.State == JobState.Succeeded && intent.State == CoordinationIntentState.Succeeded &&
+                grant.State == CoordinationGrantState.Approved)
+            {
+                try
+                {
+                    var request = new JobContext(job.Id, job.Kind, job.ProjectId, job.Attempt,
+                        job.PayloadJson, job.BindingSha256);
+                    await EfLeadReviewStore.RequireLeadTerminalReceiptAsync(context, request, grant.Binding().Models,
+                        intent.ResultSha256 ?? throw new DomainException(ErrorCode.DelegationNotAuthorized),
+                        job.UpdatedUtc, cancellation);
+                    return;
+                }
+                catch (DomainException)
+                {
+                    // Keep the review, but do not adopt uncertain evidence as a predecessor.
+                }
+            }
+
             if (review.State == LeadReviewState.Running)
             {
                 var stopped = job.State == JobState.Cancelled ? LeadReviewState.Cancelled :
                     job.State == JobState.Interrupted ? LeadReviewState.Interrupted : LeadReviewState.Failed;
                 review.Stop(stopped, ErrorCode.DelegationNotAuthorized, job.UpdatedUtc);
             }
-            // No successful coordinated review receipt is accepted until its completion adapter exists.
+            // A missing or stale terminal receipt fences the grant below.
         }
         else if (grant.Phase != CoordinationPhase.Planning)
         {

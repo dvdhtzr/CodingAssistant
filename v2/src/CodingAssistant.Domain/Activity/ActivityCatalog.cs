@@ -138,6 +138,7 @@ public static class ActivityCatalog
         ["CoordinationSourceTaskCommitted"] = (ActivityCategory.Engineering, "Coordinated source task saved with exact accepted local response"),
         ["CoordinationSourceCompleted"] = (ActivityCategory.Engineering, "Coordinated source generation completed with exact receipts; not executed"),
         ["CoordinationLeadReviewReserved"] = (ActivityCategory.Engineering, "Independent Lead review reserved for exact committed source"),
+        ["CoordinationLeadReviewCompleted"] = (ActivityCategory.Engineering, "Independent Lead review completed with exact accepted file receipts; not verified"),
         ["CoordinationArtifactCommitted"] = (ActivityCategory.Engineering, "Coordinated proposal saved with exact accepted local response; awaiting owner decision"),
         ["JobQueued"] = (ActivityCategory.System, "Background job queued"),
         ["JobAdmitted"] = (ActivityCategory.System, "Background job admitted"),

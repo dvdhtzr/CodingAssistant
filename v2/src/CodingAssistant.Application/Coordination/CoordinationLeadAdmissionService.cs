@@ -1,4 +1,5 @@
 using CodingAssistant.Application.Jobs;
+using CodingAssistant.Application.Review;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Coordination;
 using CodingAssistant.Domain.Primitives;
@@ -7,6 +8,8 @@ using CodingAssistant.Domain.Review;
 namespace CodingAssistant.Application.Coordination;
 
 public sealed record CoordinatedLeadReservation(JobId JobId, string BindingSha256, bool Created);
+
+public sealed record CoordinatedLeadCandidate(LeadReviewResult Result, CoordinationLeadFileEvidence Evidence);
 
 public interface ICoordinationLeadAdmissionStore
 {
@@ -18,6 +21,15 @@ public interface ICoordinationLeadAdmissionStore
         IReadOnlyList<CoordinationModel> pins, DateTimeOffset now, CancellationToken cancellation);
 
     Task RequireRoundAsync(CoordinationLeadRound round, IReadOnlyList<CoordinationModel> pins,
+        DateTimeOffset now, CancellationToken cancellation);
+
+    Task<LeadReviewWork> RequireWorkAsync(JobContext job, IReadOnlyList<CoordinationModel> pins,
+        DateTimeOffset now, CancellationToken cancellation);
+
+    Task<string> CompleteAsync(JobContext job, IReadOnlyList<CoordinatedLeadCandidate> candidates,
+        IReadOnlyList<CoordinationModel> pins, DateTimeOffset now, CancellationToken cancellation);
+
+    Task RequireCommittedAsync(JobContext job, string resultSha256, IReadOnlyList<CoordinationModel> pins,
         DateTimeOffset now, CancellationToken cancellation);
 }
 
@@ -37,6 +49,21 @@ public sealed class CoordinationLeadAdmissionService(ICoordinationLeadAdmissionS
         await store.RequireRoundAsync(round, await sourceAuthority.ResolvePinsAsync(project, cancellation),
             clock.GetUtcNow(), cancellation);
     }
+
+    private Task<CoordinationModel[]> ResolvePinsAsync(JobContext job, CancellationToken cancellation) =>
+        sourceAuthority.ResolvePinsAsync(job.ProjectId ?? throw new DomainException(ErrorCode.DelegationNotAuthorized),
+            cancellation);
+
+    public async Task<LeadReviewWork> RequireWorkAsync(JobContext job, CancellationToken cancellation) =>
+        await store.RequireWorkAsync(job, await ResolvePinsAsync(job, cancellation), clock.GetUtcNow(), cancellation);
+
+    public async Task<string> CompleteAsync(JobContext job, IReadOnlyList<CoordinatedLeadCandidate> candidates,
+        CancellationToken cancellation) =>
+        await store.CompleteAsync(job, candidates, await ResolvePinsAsync(job, cancellation), clock.GetUtcNow(), cancellation);
+
+    public async Task RequireCommittedAsync(JobContext job, string resultSha256, CancellationToken cancellation) =>
+        await store.RequireCommittedAsync(job, resultSha256, await ResolvePinsAsync(job, cancellation),
+            clock.GetUtcNow(), cancellation);
 
     public async Task<LeadReviewBinding> RequireAsync(JobContext job, bool queued, CancellationToken cancellation)
     {
