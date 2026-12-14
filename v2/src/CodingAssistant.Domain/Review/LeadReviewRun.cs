@@ -21,7 +21,21 @@ public enum LeadReviewState
 
 /// <summary>Exact coordination predecessor; never an owner approval or a review result.</summary>
 public sealed record CoordinatedReviewOrigin(string GrantId, int GrantRevision, string GrantSha256,
-    string SourceIntentId, string SourceJobId, string SourceResultSha256);
+    string SourceIntentId, string SourceJobId, string SourceResultSha256,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LeadIntentId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LeadJobId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LeadResultSha256 = null)
+{
+    [JsonIgnore]
+    public string PredecessorSha256 => LeadResultSha256 ?? SourceResultSha256;
+
+    public bool MatchesRole(AgentRole role) => role switch
+    {
+        AgentRole.LeadSoftwareEngineer => LeadIntentId is null && LeadJobId is null && LeadResultSha256 is null,
+        AgentRole.QaEngineer => HexId.IsValid(LeadIntentId) && HexId.IsValid(LeadJobId) && Sha256Hex.IsValid(LeadResultSha256),
+        _ => false,
+    };
+}
 
 public sealed record LeadReviewBinding(string RunId, string PlanSha256, string SpecificationSha256,
     string ArchitectureSha256, string SourceSha256, string LineageSha256, string Model, string ModelDigest,

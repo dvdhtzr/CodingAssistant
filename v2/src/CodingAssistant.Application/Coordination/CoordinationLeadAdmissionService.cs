@@ -1,6 +1,7 @@
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Application.Review;
 using CodingAssistant.Domain;
+using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Coordination;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Review;
@@ -15,7 +16,7 @@ public interface ICoordinationLeadAdmissionStore
 {
     Task<CoordinatedLeadReservation> ReserveCoordinatedLeadAsync(ProjectId projectId, string grantId,
         int revision, string grantSha256, IReadOnlyList<CoordinationModel> pins, DateTimeOffset now,
-        CancellationToken cancellation);
+        CancellationToken cancellation, AgentRole role = AgentRole.LeadSoftwareEngineer);
 
     Task<LeadReviewBinding> RequireCoordinatedLeadAsync(JobContext supplied, bool queued,
         IReadOnlyList<CoordinationModel> pins, DateTimeOffset now, CancellationToken cancellation);
@@ -42,6 +43,11 @@ public sealed class CoordinationLeadAdmissionService(ICoordinationLeadAdmissionS
         int revision, string grantSha256, CancellationToken cancellation) =>
         await store.ReserveCoordinatedLeadAsync(project, grantId, revision, grantSha256,
             await sourceAuthority.ResolvePinsAsync(project, cancellation), clock.GetUtcNow(), cancellation);
+
+    public async Task<CoordinatedLeadReservation> ReserveQaAsync(ProjectId project, string grantId,
+        int revision, string grantSha256, CancellationToken cancellation) =>
+        await store.ReserveCoordinatedLeadAsync(project, grantId, revision, grantSha256,
+            await sourceAuthority.ResolvePinsAsync(project, cancellation), clock.GetUtcNow(), cancellation, AgentRole.QaEngineer);
 
     public async Task RequireRoundAsync(CoordinationLeadRound round, CancellationToken cancellation)
     {

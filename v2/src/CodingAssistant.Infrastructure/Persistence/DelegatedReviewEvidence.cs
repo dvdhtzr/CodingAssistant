@@ -34,7 +34,7 @@ internal static class DelegatedReviewEvidence
         }
 
         if (binding.CoordinationOrigin is { } coordination &&
-            (role != AgentRole.LeadSoftwareEngineer || binding.DelegatedOrigin is not null ||
+            (!coordination.MatchesRole(role) || binding.DelegatedOrigin is not null ||
                 binding.LineageOrigin is not null || binding.KnowledgeGrant is not null ||
                 !HexId.IsValid(coordination.GrantId) || coordination.GrantRevision < 1 ||
                 !Sha256Hex.IsValid(coordination.GrantSha256) || !HexId.IsValid(coordination.SourceIntentId) ||
