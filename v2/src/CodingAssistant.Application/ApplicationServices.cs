@@ -1,5 +1,6 @@
 using CodingAssistant.Application.Atlas;
 using CodingAssistant.Application.Collaboration;
+using CodingAssistant.Application.Coordination;
 using CodingAssistant.Application.Delegation;
 using CodingAssistant.Application.Discovery;
 using CodingAssistant.Application.Drafts;
@@ -30,6 +31,10 @@ public static class ApplicationServices
 
         services.AddSingleton<JobRunner>();
         services.AddSingleton<IJobQueue>(provider => provider.GetRequiredService<JobRunner>());
+        services.AddSingleton(provider => new Lazy<JobRunner>(provider.GetRequiredService<JobRunner>));
+        services.AddSingleton<CoordinationPlanningService>();
+        services.AddSingleton<ICoordinationPlanningWake>(provider => provider.GetRequiredService<CoordinationPlanningService>());
+        services.AddSingleton<IJobHandler, CoordinationPlanningHandler>();
 
         services.AddSingleton<InferenceScheduler>();
         services.AddSingleton<InferenceGate>();

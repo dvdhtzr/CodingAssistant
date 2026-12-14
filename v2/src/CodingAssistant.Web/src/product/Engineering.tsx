@@ -66,7 +66,7 @@ function TaskBoard({run,plan}:{run:Run;plan:Plan|null}){
   </section>;
 }
 
-export function Engineering({journey,onBusy,onQuality,onPlanning,onKnowledge}:{journey:JourneyState;onBusy:(busy:boolean)=>void;onQuality:()=>void;onPlanning:()=>void;onKnowledge?:()=>void}){
+export function Engineering({journey,onBusy,onQuality,onPlanning,onKnowledge,onAdmitted}:{journey:JourneyState;onBusy:(busy:boolean)=>void;onQuality:()=>void;onPlanning:()=>void;onKnowledge?:()=>void;onAdmitted:()=>void}){
   const latest=useProjectQuery('latest-run',readRun),planning=useProjectQuery('implementation-plan',readPlan);
   const [confirm,setConfirm]=useState<{kind:'start'|'resume'|'stop';key:string}|null>(null);
   const action=useOwnerAction(onBusy,()=>{latest.reload();planning.reload();});
@@ -83,7 +83,10 @@ export function Engineering({journey,onBusy,onQuality,onPlanning,onKnowledge}:{j
     const kind=confirm.kind;setConfirm(null);
     if(kind==='stop'&&active&&run)void action.run(async s=>runView(await action.client.engineering('V9CancelEngineering',action.projectId,s,{path:{runId:run.run.id}}),action.projectId,run.run.id),readback);
     if(kind!=='stop'&&approved&&plan&&!active&&(kind==='start'||resumable(run,plan))){
-      void action.run(async s=>runView(await action.client.engineering('V9StartEngineering',action.projectId,s,{body:{planRevision:plan.revision,planSha256:plan.planSha256,resumeRunId:kind==='resume'?run!.run.id:null}}),action.projectId),readback);
+      let admitted:string|null=null;
+      void action.run(async s=>{const saved=runView(await action.client.engineering('V9StartEngineering',action.projectId,s,{body:{planRevision:plan.revision,planSha256:plan.planSha256,resumeRunId:kind==='resume'?run!.run.id:null}}),action.projectId);admitted=saved.run.id;return saved;},readback,
+        ([fresh,freshPlanning])=>!!admitted&&!!fresh&&fresh.run.id===admitted&&fresh.run.planSha256===plan.planSha256&&fresh.run.planRevision===plan.revision&&boundRun(fresh,freshPlanning.plan))
+        .then(saved=>{if(saved)onAdmitted();});
     }
   }
   return <section className="engineering-workroom"><div className="section-heading"><h2>Engineering workspace</h2>

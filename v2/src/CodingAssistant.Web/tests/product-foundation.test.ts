@@ -14,14 +14,17 @@ test('navigation accepts only exact project IDs and known destinations',()=>{
   assert.deepEqual(readNavigation('#project=../secret&view=activity'),{projectId:'',destination:'home'});
   assert.equal(readNavigation('#project='+id+'&view=unknown').destination,'home');
   assert.equal(navigationHash({projectId:id,destination:'home'}),'#project='+id+'&view=home');
+  assert.deepEqual(readNavigation('#project='+id+'&view=collaborate'),{projectId:id,destination:'collaborate'});
   assert.equal(defaultTitle('  A   test\nproject  '),'A test project');
 });
 test('activity uses ordered durable cursor, bounds retention, discards raw payload',()=>{
   const event={sequence:2,actor:'Host',kind:'TaskCompleted',category:'Engineering',label:'Saved',origin:'HostObservation',
-    createdUtc:'2026-12-12T00:00:00Z',payload:{secret:'do not retain'}};
+    createdUtc:'2026-12-12T00:00:00Z',payload:{secret:'do not retain'},toActor:'SoftwareEngineer',referenceType:'EngineeringRun',referenceId:id};
   const first=appendActivity(blankFeed(),{events:[event],nextAfter:'2'},1).feed;
   assert.equal(first.cursor,2);
   assert.equal('payload' in first.events[0],false);
+  assert.equal(first.events[0].toActor,'SoftwareEngineer');assert.equal(first.events[0].referenceId,id);
+  assert.equal(appendActivity(blankFeed(),{events:[{...event,referenceId:'x'.repeat(201)}],nextAfter:2}).feed.events[0].referenceId,null);
   const next=appendActivity(first,{events:[{...event,sequence:5}],nextAfter:5},1).feed;
   assert.equal(next.omitted,1);
   assert.equal(next.events[0].sequence,5);

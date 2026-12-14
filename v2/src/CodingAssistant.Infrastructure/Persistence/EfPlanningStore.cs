@@ -1,4 +1,5 @@
 using CodingAssistant.Application.Agents;
+using CodingAssistant.Application.Coordination;
 using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Application.Planning;
 using CodingAssistant.Domain;
@@ -39,9 +40,14 @@ internal sealed class EfPlanningStore(IDbContextFactory<AppDbContext> contexts, 
         Func<PlanningState, (T Result, IReadOnlyList<ActivityEvent> Activity)> change, CancellationToken cancellation) =>
         UpdateCoreAsync(projectId, ErrorCode.StaleImplementationPlan, null, evidence, change, cancellation);
 
+    public Task<T> UpdateCoordinatedAsync<T>(ProjectId projectId, ErrorCode conflict, CoordinationPlanningInvocation invocation,
+        Func<PlanningState, (T Result, IReadOnlyList<ActivityEvent> Activity)> change, CancellationToken cancellation) =>
+        UpdateCoreAsync(projectId, conflict, null, null, change, cancellation, invocation);
+
     private async Task<T> UpdateCoreAsync<T>(ProjectId projectId, ErrorCode conflict, KnowledgeProposalEvidence? evidence,
         RoleKnowledgeEvidence? roleEvidence,
-        Func<PlanningState, (T Result, IReadOnlyList<ActivityEvent> Activity)> change, CancellationToken cancellation)
+        Func<PlanningState, (T Result, IReadOnlyList<ActivityEvent> Activity)> change, CancellationToken cancellation,
+        CoordinationPlanningInvocation? invocation = null)
     {
         using var timing = Ao4PerformanceDiagnostics.Start("store.planning");
         using var contextTiming = Ao4PerformanceDiagnostics.Start("store.planning.context-acquire");
@@ -65,9 +71,20 @@ internal sealed class EfPlanningStore(IDbContextFactory<AppDbContext> contexts, 
             await EfRoleKnowledgeEvidence.RequireAsync(context, roleEvidence, clock.GetUtcNow(), cancellation);
         }
 
+        var work = invocation is null ? null :
+            await EfCoordinationPlanningFence.RequireCommitAsync(context, projectId, invocation, clock.GetUtcNow(), cancellation);
         var state = await LoadAsync(context, projectId, cancellation);
         var (result, activity) = change(state);
+        if (invocation is null)
+        {
+            await EfCoordinationConflictFence.RequireOrdinaryWriteAsync(context, projectId,
+                state.Added.Any(row => row is ArchitectureDecision or ImplementationPlan), cancellation);
+        }
         context.AddRange(state.Added);
+        if (work is not null)
+        {
+            EfCoordinationPlanningFence.CompleteArtifact(context, work, result, invocation!, clock.GetUtcNow());
+        }
         context.ActivityEvents.AddRange(activity.Where(row => row.Kind != EfOptionalArtifactReceipt.Kind));
         try
         {

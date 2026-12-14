@@ -75,6 +75,11 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
         using var timing = Ao4PerformanceDiagnostics.Start("invocation.pipeline");
         if (knowledge is not null)
         {
+            if (call.Coordination is not null)
+            {
+                throw new DomainException(ErrorCode.DelegationNotAuthorized);
+            }
+
             call = knowledge.Compose(call);
         }
 
@@ -169,7 +174,15 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
                 AcceptedAgentReply? receipt = null;
                 try
                 {
-                    if (knowledge is null)
+                    if (roundCall.Coordination is { } coordination)
+                    {
+                        await coordination.RequireCurrentAsync(cancellation);
+                        var bound = invoker as IReceiptBoundAgentInvoker ?? throw new DomainException(ErrorCode.InvalidState);
+                        receipt = await bound.InvokeBoundAsync(roundCall, coordination.Input.ModelDigest,
+                            cancellation, roundCall.RequireCurrentAsync);
+                        text = receipt.Text;
+                    }
+                    else if (knowledge is null)
                     {
                         text = await invoker.InvokeAsync(roundCall, cancellation);
                     }
@@ -209,6 +222,12 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
                 switch (await evaluation)
                 {
                     case AgentVerdict<T>.Accept accepted:
+                        if (roundCall.Coordination is { } current)
+                        {
+                            await current.RequireCurrentAsync(cancellation);
+                            current.Accept(receipt ?? throw new DomainException(ErrorCode.DelegationNotAuthorized));
+                        }
+
                         if (knowledge is not null)
                         {
                             if (trace is not null && observer is not null)

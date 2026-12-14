@@ -574,6 +574,216 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CodingAssistant.Domain.Coordination.CoordinationGrant", b =>
+                {
+                    b.Property<string>("ProjectId")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("project_id");
+
+                    b.Property<string>("Id")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ApprovedUtc")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("approved_utc");
+
+                    b.Property<string>("BindingJson")
+                        .IsRequired()
+                        .HasMaxLength(16384)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("binding_json");
+
+                    b.Property<string>("BindingSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("binding_sha256");
+
+                    b.Property<string>("CreatedUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_utc");
+
+                    b.Property<string>("ExpiresUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("expires_utc");
+
+                    b.Property<string>("FinishedUtc")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("finished_utc");
+
+                    b.Property<string>("Phase")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("phase");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("revision");
+
+                    b.Property<int>("RowVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("row_version");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("state");
+
+                    b.Property<string>("StopReason")
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("stop_reason");
+
+                    b.HasKey("ProjectId", "Id");
+
+                    b.HasIndex("ProjectId", "Phase", "Revision")
+                        .IsUnique();
+
+                    b.HasIndex("ProjectId", "Phase")
+                        .IsUnique()
+                        .HasDatabaseName("ux_coordination_grants_active")
+                        .HasFilter("state IN ('Proposed','Approved')");
+
+                    b.ToTable("coordination_grants", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_coordination_grants_approval", "state NOT IN ('Approved','Completed') OR approved_utc IS NOT NULL");
+
+                            t.HasCheckConstraint("ck_coordination_grants_binding_json_size", "length(binding_json) BETWEEN 2 AND 16384");
+
+                            t.HasCheckConstraint("ck_coordination_grants_expiry", "expires_utc > created_utc");
+
+                            t.HasCheckConstraint("ck_coordination_grants_lifecycle", "(state IN ('Proposed','Approved') AND finished_utc IS NULL AND stop_reason IS NULL) OR (state NOT IN ('Proposed','Approved') AND finished_utc IS NOT NULL AND stop_reason IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_coordination_grants_phase", "phase IN ('Planning','SourceAndReview')");
+
+                            t.HasCheckConstraint("ck_coordination_grants_revision", "revision >= 1");
+
+                            t.HasCheckConstraint("ck_coordination_grants_row_version", "row_version >= 1");
+
+                            t.HasCheckConstraint("ck_coordination_grants_state", "state IN ('Proposed','Approved','Completed','Revoked','Expired','Interrupted')");
+
+                            t.HasCheckConstraint("ck_coordination_grants_stop_reason", "stop_reason IS NULL OR stop_reason IN ('Completed','OwnerStopped','Expired','HostRestart','ScopeChanged','ModelChanged','ConflictingOperation','FailedPredecessor','UncertainOutcome','BudgetExhausted','NeedsOwnerAuthority')");
+                        });
+                });
+
+            modelBuilder.Entity("CodingAssistant.Domain.Coordination.CoordinationIntent", b =>
+                {
+                    b.Property<string>("ProjectId")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("project_id");
+
+                    b.Property<string>("Id")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<string>("BindingJson")
+                        .IsRequired()
+                        .HasMaxLength(16384)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("binding_json");
+
+                    b.Property<string>("BindingSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("binding_sha256");
+
+                    b.Property<string>("CreatedUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_utc");
+
+                    b.Property<string>("FinishedUtc")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("finished_utc");
+
+                    b.Property<string>("GrantId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("grant_id");
+
+                    b.Property<string>("JobId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("job_id");
+
+                    b.Property<string>("Operation")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("operation");
+
+                    b.Property<string>("PredecessorSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("predecessor_sha256");
+
+                    b.Property<string>("ResultSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("result_sha256");
+
+                    b.Property<int>("RowVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("row_version");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("state");
+
+                    b.Property<string>("StopReason")
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("stop_reason");
+
+                    b.HasKey("ProjectId", "Id");
+
+                    b.HasIndex("JobId")
+                        .IsUnique();
+
+                    b.HasIndex("ProjectId", "GrantId", "Operation")
+                        .IsUnique();
+
+                    b.HasIndex("ProjectId", "GrantId", "Operation", "PredecessorSha256")
+                        .IsUnique();
+
+                    b.HasIndex("ProjectId", "GrantId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_coordination_intents_reserved")
+                        .HasFilter("state = 'Reserved'");
+
+                    b.ToTable("coordination_intents", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_coordination_intents_binding_json_size", "length(binding_json) BETWEEN 2 AND 16384");
+
+                            t.HasCheckConstraint("ck_coordination_intents_operation", "operation IN ('DraftSpecification','RecommendTechnologyStack','RecommendArchitectureStyle','DraftPlan','AdmitInitialSource','LeadReview','QaReview','PrepareLeadRepairProposal','PrepareQaRepairProposal')");
+
+                            t.HasCheckConstraint("ck_coordination_intents_outcome", "(state = 'Reserved' AND finished_utc IS NULL AND result_sha256 IS NULL AND stop_reason IS NULL) OR (state = 'Succeeded' AND finished_utc IS NOT NULL AND result_sha256 IS NOT NULL AND stop_reason IS NULL) OR (state IN ('Failed','Interrupted','Cancelled') AND finished_utc IS NOT NULL AND result_sha256 IS NULL AND stop_reason IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_coordination_intents_row_version", "row_version >= 1");
+
+                            t.HasCheckConstraint("ck_coordination_intents_state", "state IN ('Reserved','Succeeded','Failed','Interrupted','Cancelled')");
+
+                            t.HasCheckConstraint("ck_coordination_intents_stop_reason", "stop_reason IS NULL OR stop_reason IN ('Completed','OwnerStopped','Expired','HostRestart','ScopeChanged','ModelChanged','ConflictingOperation','FailedPredecessor','UncertainOutcome','BudgetExhausted','NeedsOwnerAuthority')");
+                        });
+                });
+
             modelBuilder.Entity("CodingAssistant.Domain.Delegation.DelegationPolicy", b =>
                 {
                     b.Property<string>("ProjectId")
@@ -4386,6 +4596,24 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
+            modelBuilder.Entity("CodingAssistant.Domain.Coordination.CoordinationGrant", b =>
+                {
+                    b.HasOne("CodingAssistant.Domain.Projects.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CodingAssistant.Domain.Coordination.CoordinationIntent", b =>
+                {
+                    b.HasOne("CodingAssistant.Domain.Coordination.CoordinationGrant", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId", "GrantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
 #pragma warning restore 612, 618
         }
     }

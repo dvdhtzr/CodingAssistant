@@ -28,6 +28,19 @@ export interface WorkflowEdge {
   sequence: number; from: string; to: string; classification: 'recorded-handoff' | 'recorded-proposal';
   referenceType: string; referenceId: string;
 }
+export type HandoffMetadata = Pick<ActivityEvent,'sequence'|'actor'|'origin'|'kind'> & Partial<Pick<ActivityEvent,'toActor'|'referenceType'|'referenceId'>>;
+// Shared with the product floor. Only explicit, bounded Host metadata is used;
+// neither temporal adjacency nor a model's proposal establishes authority.
+export function recordedWorkflowEdge(event:HandoffMetadata,identityConflict=false):WorkflowEdge|null {
+  return !identityConflict&&Number.isSafeInteger(event.sequence)&&event.sequence>0&&actors.has(event.actor)&&
+    (event.origin==='HostObservation'||event.origin==='AgentProposal')&&handoffs.has(event.kind)&&
+    typeof event.toActor==='string'&&actors.has(event.toActor)&&event.actor!==event.toActor&&
+    typeof event.referenceType==='string'&&event.referenceType.length>0&&event.referenceType.length<=60&&
+    typeof event.referenceId==='string'&&event.referenceId.length>0&&event.referenceId.length<=200
+    ? {sequence:event.sequence,from:event.actor,to:event.toActor,classification:event.origin==='HostObservation'?'recorded-handoff':'recorded-proposal',
+        referenceType:event.referenceType,referenceId:event.referenceId}:null;
+}
+
 export interface WorkflowRecord {
   event: ActivityEvent; edge: WorkflowEdge | null; stage: string | null; invocationId: string | null;
   round: number | null; attempt: number | null; outcome: string | null; identityConflict: boolean;
@@ -51,14 +64,7 @@ export function workflowProjection(projectId: string, snapshotProjectId: string,
     const group = event.referenceId && trace ? groups.get(event.referenceId) : undefined;
     const identityConflict = group?.identityConflict === true || (trace !== null && conflictedInvocations.has(event.referenceId)) ||
       (event.kind === 'ObservatoryInvocationObserved' && !trace);
-    const edge: WorkflowEdge | null = !identityConflict && handoffs.has(event.kind) &&
-      event.toActor !== null && actors.has(event.toActor) && event.actor !== event.toActor &&
-      typeof event.referenceType === 'string' && event.referenceType.length > 0 && event.referenceType.length <= 60 &&
-      typeof event.referenceId === 'string' && event.referenceId.length > 0 && event.referenceId.length <= 200
-      ? { sequence: event.sequence, from: event.actor, to: event.toActor,
-          classification: event.origin === 'HostObservation' ? 'recorded-handoff' : 'recorded-proposal',
-          referenceType: event.referenceType, referenceId: event.referenceId }
-      : null;
+    const edge=recordedWorkflowEdge(event,identityConflict);
     return { event, edge, stage: trace?.stage ?? null,
       invocationId: !identityConflict && trace ? event.referenceId : null,
       round: trace?.round ?? null, attempt: trace?.attempt ?? null,

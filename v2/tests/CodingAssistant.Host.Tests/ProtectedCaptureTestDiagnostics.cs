@@ -78,12 +78,16 @@ internal sealed class ProtectedCaptureTestDiagnostics
 
         public Task<bool> RecordQualifiedAsync(AgentCall call, NativeEngineerScope scope, string leaseId,
             RecordingPolicy policy, QualifiedRoundContent content, CancellationToken cancellation) =>
-            inner.RecordQualifiedAsync(call, scope, leaseId, policy, content, cancellation);
+            diagnostics.ObserveAsync(call, "RecordQualifiedRound",
+                () => inner.RecordQualifiedAsync(call, scope, leaseId, policy, content, cancellation),
+                saved => saved ? "Saved" : "Refused", cancellation);
 
         public Task<bool> RecordQualifiedConsultationAsync(AgentCall call, NativeEngineerScope scope, string leaseId,
             RecordingPolicy policy, int ordinal, AtlasInspection inspection, QualifiedNativeCall? nativeCall,
             string? legacyRequest, string result, CancellationToken cancellation) =>
-            inner.RecordQualifiedConsultationAsync(call, scope, leaseId, policy, ordinal, inspection, nativeCall,
-                legacyRequest, result, cancellation);
+            diagnostics.ObserveAsync(call, "RecordQualifiedConsultation",
+                () => inner.RecordQualifiedConsultationAsync(call, scope, leaseId, policy, ordinal, inspection,
+                    nativeCall, legacyRequest, result, cancellation),
+                saved => saved ? "Saved" : "Refused", cancellation);
     }
 }

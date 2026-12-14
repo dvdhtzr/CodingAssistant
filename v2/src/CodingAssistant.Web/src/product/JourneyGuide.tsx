@@ -7,23 +7,20 @@ export function JourneyGuide({state,destination,activity,reload,continueTo,uncer
   state:JourneyState;destination:Destination;activity:ActivityState;reload:()=>void;
   continueTo:(state:JourneyState)=>void;uncertain:boolean;reconciling:boolean;reconcile:()=>void;error:string
 }){
-  const last=activity.feed.events.at(-1);
   const label=nextActionLabel(state);
   const away=state.destination!==destination;
   return <section className="journey-guide" aria-label="Guided engineering journey">
-    <div className="journey-heading"><h2>Continue with the team</h2><span className="journey-status" data-status={state.status}>{statusTitle[state.status]}</span></div>
+    <div className="journey-heading"><h2>{state.status==='owner-action'?'Your attention':state.status==='running'||state.status==='queued'?'Team at work':'Project status'}</h2><span className="journey-status" data-status={state.status}>{statusTitle[state.status]}</span></div>
     <div className="journey-readback" role="status" aria-live="polite">
       <p className="journey-stage">{stageTitle[state.stage]} · {state.role}</p>
       <p>{state.reason}</p>
-      {last&&<p className="muted journey-last">Last saved activity: {last.label} · #{last.sequence}</p>}
       {activity.status==='Degraded'&&<p className="muted">Activity connection unavailable; using saved Host readback.</p>}
     </div>
     {error&&<p role="alert" className="error">{error}</p>}
     {uncertain||reconciling?<button className="primary" disabled={reconciling} onClick={reconcile}>Reconcile saved operation</button>:
       state.action==='refresh'?<button className="primary" onClick={reload}>Refresh saved journey</button>:
-      label?<div className="journey-next"><p><strong>Recommended next step:</strong> {label}</p>
+      label&&(away||!['conversation','planning'].includes(destination))?<div className="journey-next"><p><strong>Next:</strong> {label}</p>
         {journeyAnchor(state)&&<button className={away?'primary':'journey-jump'} onClick={()=>continueTo(state)}>{away?'Continue to '+stageTitle[state.stage]:'Go to recommended controls'}</button>}</div>:
       away&&journeyAnchor(state)?<button onClick={()=>continueTo(state)}>Inspect current work</button>:null}
-    <p className="muted journey-boundary">Local models only · Existing owner approvals remain required · Execution disabled</p>
   </section>;
 }

@@ -1,11 +1,13 @@
 using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Agents;
+using CodingAssistant.Application.Coordination;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Projects;
 using CodingAssistant.Application.Skills;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Coordination;
 using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
 
@@ -25,7 +27,8 @@ public sealed class PlanningService(
     RoleModelService roleModels,
     SkillService skills,
     IActivityNotifier notifier,
-    TimeProvider clock)
+    TimeProvider clock,
+    ICoordinationPlanningWake? coordinationWake = null)
 {
     public const int SchemaVersion = 1;
 
@@ -38,9 +41,28 @@ public sealed class PlanningService(
     }
 
     /// <summary>Asks the Solution Architect for a proposal and saves it for the owner to review.</summary>
-    public async Task<ArchitectureDecision> RecommendAsync(ProjectId projectId, RecommendArchitectureRequest request,
-        CancellationToken cancellation)
+    public Task<ArchitectureDecision> RecommendAsync(ProjectId projectId, RecommendArchitectureRequest request,
+        CancellationToken cancellation) => RecommendCoreAsync(projectId, request, null, cancellation);
+
+    internal Task<ArchitectureDecision> RecommendCoordinatedAsync(ProjectId projectId, CoordinationPlanningInvocation invocation,
+        CancellationToken cancellation) => RecommendCoreAsync(projectId, new(SchemaVersion,
+        invocation.Input.SpecificationVersion, invocation.Input.SpecificationSha256, invocation.Input.Topic,
+        invocation.Input.ExpectedRevision), invocation, cancellation);
+
+    private async Task<ArchitectureDecision> RecommendCoreAsync(ProjectId projectId, RecommendArchitectureRequest request,
+        CoordinationPlanningInvocation? invocation, CancellationToken cancellation)
     {
+        if (invocation is not null)
+        {
+            if (invocation.Job.ProjectId != projectId || request.Skill is not null ||
+                invocation.Input.Operation is not (CoordinationOperation.RecommendTechnologyStack or CoordinationOperation.RecommendArchitectureStyle))
+            {
+                throw new DomainException(ErrorCode.DelegationNotAuthorized);
+            }
+
+            await invocation.RequireCurrentAsync(cancellation);
+        }
+
         if (request.SchemaVersion != SchemaVersion || !ArchitectureDecision.IsTopic(request.Topic) || request.ExpectedRevision < 0)
         {
             throw new DomainException(ErrorCode.InvalidInput);
@@ -70,13 +92,14 @@ public sealed class PlanningService(
                     instructions)
                 {
                     ArtifactObservation = observation,
+                    Coordination = invocation,
                 };
                 return architect.RecommendAsync(agentRequest, cancellation);
             }, cancellation);
 
         var proposal = new ArchitectureProposal(request.Topic, request.ExpectedRevision, request.SpecificationVersion,
             request.SpecificationSha256, recommendation.RecommendedOptionId, recommendation.Rationale, recommendation.Options);
-        var decision = await store.UpdateAsync(projectId, ErrorCode.StaleDecision, current =>
+        (ArchitectureDecision Result, IReadOnlyList<ActivityEvent> Activity) Save(PlanningState current)
         {
             var now = clock.GetUtcNow();
             var saved = current.ProposeDecision(proposal, ErrorCode.ModelOutputRejected, now);
@@ -85,7 +108,11 @@ public sealed class PlanningService(
                 saved.Revision, Model: model));
             return (saved, observation.With(handoff, "ArchitectureDecision", saved.ProposalSha256, saved.Revision,
                 () => saved.ProposalSha256, now));
-        }, cancellation);
+        }
+
+        var decision = invocation is null
+            ? await store.UpdateAsync(projectId, ErrorCode.StaleDecision, Save, cancellation)
+            : await SaveCoordinatedAsync(projectId, ErrorCode.StaleDecision, invocation, Save, cancellation);
         await notifier.NotifyAsync(projectId, CancellationToken.None);
         return decision;
     }
@@ -116,16 +143,39 @@ public sealed class PlanningService(
         }
 
         _ = await projects.GetAsync(projectId, cancellation);
-        return await store.UpdateAsync(projectId, ErrorCode.StaleDecision, current =>
+        var reviewed = await store.UpdateAsync(projectId, ErrorCode.StaleDecision, current =>
             (current.ReviewDecision(topic, request.ExpectedRevision, request.ProposalSha256, request.Action,
                 request.SelectedOptionId, request.Confirmation, clock.GetUtcNow()), (IReadOnlyList<ActivityEvent>)[]),
             cancellation);
+        if (coordinationWake is not null)
+        {
+            await coordinationWake.AfterCommitAsync(projectId);
+        }
+        return reviewed;
     }
 
     /// <summary>Asks the Technical Lead for a plan bound to the current approvals and saves it for review.</summary>
-    public async Task<ImplementationPlan> GeneratePlanAsync(ProjectId projectId, GeneratePlanRequest request,
-        CancellationToken cancellation)
+    public Task<ImplementationPlan> GeneratePlanAsync(ProjectId projectId, GeneratePlanRequest request,
+        CancellationToken cancellation) => GeneratePlanCoreAsync(projectId, request, null, cancellation);
+
+    internal Task<ImplementationPlan> GeneratePlanCoordinatedAsync(ProjectId projectId, CoordinationPlanningInvocation invocation,
+        CancellationToken cancellation) => GeneratePlanCoreAsync(projectId, new(SchemaVersion,
+        invocation.Input.SpecificationVersion, invocation.Input.SpecificationSha256, invocation.Input.ArchitectureSha256,
+        invocation.Input.ExpectedRevision), invocation, cancellation);
+
+    private async Task<ImplementationPlan> GeneratePlanCoreAsync(ProjectId projectId, GeneratePlanRequest request,
+        CoordinationPlanningInvocation? invocation, CancellationToken cancellation)
     {
+        if (invocation is not null)
+        {
+            if (invocation.Job.ProjectId != projectId || invocation.Input.Operation != CoordinationOperation.DraftPlan)
+            {
+                throw new DomainException(ErrorCode.DelegationNotAuthorized);
+            }
+
+            await invocation.RequireCurrentAsync(cancellation);
+        }
+
         if (request.SchemaVersion != SchemaVersion || request.ExpectedRevision < 0)
         {
             throw new DomainException(ErrorCode.InvalidInput);
@@ -142,9 +192,10 @@ public sealed class PlanningService(
             state.Specification!.Content, binding, $"plan:{request.ExpectedRevision + 1}")
         {
             ArtifactObservation = observation,
+            Coordination = invocation,
         }, cancellation);
 
-        var plan = await store.UpdateAsync(projectId, ErrorCode.StaleImplementationPlan, current =>
+        (ImplementationPlan Result, IReadOnlyList<ActivityEvent> Activity) Save(PlanningState current)
         {
             var now = clock.GetUtcNow();
             var saved = current.ProposePlan(request.ExpectedRevision, request.SpecificationVersion, request.SpecificationSha256,
@@ -153,9 +204,21 @@ public sealed class PlanningService(
                 ActivityActor.HumanOwner, "ImplementationPlan", saved.PlanSha256, saved.Revision, Model: model));
             return (saved, observation.With(proposed, "ImplementationPlan", saved.PlanSha256, saved.Revision,
                 () => saved.PlanSha256, now));
-        }, cancellation);
+        }
+
+        var plan = invocation is null
+            ? await store.UpdateAsync(projectId, ErrorCode.StaleImplementationPlan, Save, cancellation)
+            : await SaveCoordinatedAsync(projectId, ErrorCode.StaleImplementationPlan, invocation, Save, cancellation);
         await notifier.NotifyAsync(projectId, CancellationToken.None);
         return plan;
+    }
+
+    private async Task<T> SaveCoordinatedAsync<T>(ProjectId projectId, ErrorCode conflict,
+        CoordinationPlanningInvocation invocation,
+        Func<PlanningState, (T Result, IReadOnlyList<ActivityEvent> Activity)> change, CancellationToken cancellation)
+    {
+        await invocation.RequireCurrentAsync(cancellation);
+        return await store.UpdateCoordinatedAsync(projectId, conflict, invocation, change, cancellation);
     }
 
     public async Task<ImplementationPlan> ApprovePlanAsync(ProjectId projectId, ApprovePlanRequest request,
@@ -176,6 +239,10 @@ public sealed class PlanningService(
             return (approved, (IReadOnlyList<ActivityEvent>)[handoff]);
         }, cancellation);
         await notifier.NotifyAsync(projectId, CancellationToken.None);
+        if (coordinationWake is not null)
+        {
+            await coordinationWake.AfterCommitAsync(projectId);
+        }
         return plan;
     }
 }

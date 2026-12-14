@@ -1,4 +1,6 @@
 using CodingAssistant.Application.Activity;
+using CodingAssistant.Application.Coordination;
+using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Jobs;
@@ -31,13 +33,29 @@ internal sealed class EfJobStore(IDbContextFactory<AppDbContext> contexts) : IJo
     public async Task SaveAsync(Job job, ActivityEvent? activity, CancellationToken cancellation)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellation);
+        // Only coordinated terminal outcomes need this explicit shared transaction.
+        // The normal job store path and its existing atomic SaveChanges are unchanged.
+        var terminal = job.IsTerminal || job.State == JobState.Interrupted;
+        var coordinated = terminal && (job.Kind == CoordinationPlanningJob.JobKind ||
+            job.Kind == EngineeringService.JobKind && await context.CoordinationIntents.AnyAsync(i =>
+                i.JobId == job.Id.Value, cancellation));
+        await using var transaction = coordinated
+            ? await context.Database.BeginTransactionAsync(cancellation) : null;
         context.Jobs.Update(job);
+        if (transaction is not null)
+        {
+            await EfCoordinationJobOutcome.ApplyAsync(context, job, cancellation);
+        }
         if (activity is not null)
         {
             context.ActivityEvents.Add(activity);
         }
 
         await context.SaveChangesAsync(cancellation);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellation);
+        }
     }
 
     public async Task<bool> HasUnfinishedAsync(ProjectId projectId, CancellationToken cancellation)

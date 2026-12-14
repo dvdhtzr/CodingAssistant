@@ -23,6 +23,7 @@ using static CodingAssistant.Host.Tests.PlanningEndpointTests;
 namespace CodingAssistant.Host.Tests;
 
 /// <summary>Disposable model-free host composition. These synthetic qualifications cannot activate production.</summary>
+[Collection("Protected capture lifecycle")]
 public sealed partial class QualifiedInitialEngineerTests
 {
     private const string Model = "qwen2.5-coder:14b";
@@ -193,13 +194,15 @@ public sealed partial class QualifiedInitialEngineerTests
     }
 
     private static TestHost FixtureHost(bool streaming, bool native, bool workspace, FixtureTransport transport,
-        bool evidence = true, string version = "0.99.0", bool protectedCapture = false, bool normalLogging = false) => new()
+        bool evidence = true, string version = "0.99.0", bool protectedCapture = false, bool normalLogging = false,
+        ProtectedCaptureTestDiagnostics? captureDiagnostics = null) => new()
         {
             ObservatoryEnabled = workspace,
             ProtectedCaptureEnabled = protectedCapture,
             QualificationNormalLogging = normalLogging,
             QualificationServices = services =>
             {
+                captureDiagnostics?.Install(services);
                 services.AddInitialEngineerProtocolPersistence();
                 services.AddInitialEngineerNativeAtlas();
                 services.AddInitialEngineerProtocol();

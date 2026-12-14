@@ -90,7 +90,7 @@ public sealed class ActivityCatalogTests
     [Fact]
     public void Catalog_carries_the_v1_kinds_and_the_job_kinds()
     {
-        Assert.Equal(119, ActivityCatalog.All.Count);
+        Assert.Equal(126, ActivityCatalog.All.Count);
         Assert.Equal(ActivityCategory.Team, ActivityCatalog.CategoryOf("RoleKnowledgeJobAdmitted"));
         Assert.Equal("Owner admitted exact role knowledge for one job", ActivityCatalog.LabelOf("RoleKnowledgeJobAdmitted"));
         Assert.Equal(ActivityCategory.Team, ActivityCatalog.CategoryOf("RoleKnowledgeContextUsed"));
@@ -139,6 +139,21 @@ public sealed class ActivityCatalogTests
     [InlineData("McpFixtureInvocationStopped", ActivityCategory.Diagnostics, "MCP fixture invocation stopped without replay")]
     [InlineData("McpFixtureInvocationInterrupted", ActivityCategory.Diagnostics, "MCP fixture invocation interrupted; no replay")]
     public void Mcp_fixture_kinds_have_exact_host_owned_categories_and_labels(string kind, ActivityCategory category, string label)
+    {
+        Assert.True(ActivityCatalog.IsKnown(kind));
+        Assert.Equal(category, ActivityCatalog.CategoryOf(kind));
+        Assert.Equal(label, ActivityCatalog.LabelOf(kind));
+    }
+
+    [Theory]
+    [InlineData("CoordinationGrantProposed", ActivityCategory.Team, "Owner previewed exact coordination authority; not approved")]
+    [InlineData("CoordinationGrantApproved", ActivityCategory.Team, "Owner approved exact bounded coordination authority")]
+    [InlineData("CoordinationGrantRevoked", ActivityCategory.Team, "Owner revoked bounded coordination authority")]
+    [InlineData("CoordinationGrantCompleted", ActivityCategory.Team, "Bounded planning coordination completed; no execution authorized")]
+    [InlineData("CoordinationGrantInterrupted", ActivityCategory.Diagnostics, "Coordination stopped; no automatic replay")]
+    [InlineData("CoordinationSourceConfirmed", ActivityCategory.Engineering, "Owner confirmed exact coordinated source-only admission")]
+    [InlineData("CoordinationArtifactCommitted", ActivityCategory.Engineering, "Coordinated proposal saved with exact accepted local response; awaiting owner decision")]
+    public void Coordination_kinds_have_exact_host_owned_categories_and_labels(string kind, ActivityCategory category, string label)
     {
         Assert.True(ActivityCatalog.IsKnown(kind));
         Assert.Equal(category, ActivityCatalog.CategoryOf(kind));

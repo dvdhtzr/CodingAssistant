@@ -1,6 +1,7 @@
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
+using CodingAssistant.Domain.Coordination;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
@@ -40,6 +41,7 @@ internal sealed partial class EfEngineeringStore(IDbContextFactory<AppDbContext>
     {
         await using var context = await contexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+        await RequireNoApprovedSourceCoordinationAsync(context, projectId, cancellation);
         var latest = await context.EngineeringRuns.Where(r => r.ProjectId == projectId)
             .OrderByDescending(r => r.CreatedUtc).ThenByDescending(r => r.Id).Select(r => r.Id).FirstOrDefaultAsync(cancellation);
         var state = await admit(new EngineeringAdmission(await EfPlanningStore.LoadAsync(context, projectId, cancellation), latest,
@@ -49,6 +51,11 @@ internal sealed partial class EfEngineeringStore(IDbContextFactory<AppDbContext>
                 // A knowledge-authorized attempt cannot be continued under the ordinary
                 // plan-only binding. Preserve its committed prefix as historical evidence.
                 await EfKnowledgeJobAdmission.RequireOrdinaryResumeAsync(context, previous.Run, cancellation);
+                if (previous.Run.JobId is { } previousJob && await context.CoordinationIntents.AnyAsync(i =>
+                    i.ProjectId == projectId && i.JobId == previousJob.Value, cancellation))
+                {
+                    throw new DomainException(ErrorCode.DelegationNotAuthorized);
+                }
                 return previous;
             }));
         // Preparation markers alone are never authority. Both markers and a separately
@@ -153,6 +160,18 @@ internal sealed partial class EfEngineeringStore(IDbContextFactory<AppDbContext>
         await contractAwareGate.RequireAndConsumeJobAsync(context, state, grant, jobId, cancellation);
         await transaction.CommitAsync(cancellation);
         return true;
+    }
+
+    // Ordinary and separately Knowledge-authorized initial admissions cannot race an
+    // approved source/review coordination grant. Explicit revocation ends this fence.
+    private static async Task RequireNoApprovedSourceCoordinationAsync(AppDbContext context, ProjectId projectId,
+        CancellationToken cancellation)
+    {
+        if (await context.CoordinationGrants.AnyAsync(g => g.ProjectId == projectId &&
+            g.Phase == CoordinationPhase.SourceAndReview && g.State == CoordinationGrantState.Approved, cancellation))
+        {
+            throw new DomainException(ErrorCode.Busy);
+        }
     }
 
     private sealed record ContractAwareAdmissionEvidence(BoundedGenerationAdmission Grant, string RunId);

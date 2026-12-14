@@ -34,6 +34,13 @@ public sealed class EngineeringRunHandler(
     public async Task<ErrorCode?> AdmitAsync(JobContext job, CancellationToken cancellation)
     {
         var payload = job.Payload<EngineeringRunJob>();
+        // Coordinated source is disabled until its mandatory provider and commit
+        // authority adapter is installed. Never fall back to ordinary admission.
+        if (payload.CoordinationAdmissionSha256 is not null)
+        {
+            return ErrorCode.DelegationNotAuthorized;
+        }
+
         var state = await store.LoadAsync(ProjectId.Parse(payload.ProjectId), payload.RunId, cancellation);
         if (payload.KnowledgeGrant is not null)
         {
@@ -82,6 +89,14 @@ public sealed class EngineeringRunHandler(
     public async Task<JobOutcome> RunAsync(JobContext job, CancellationToken cancellation)
     {
         var payload = job.Payload<EngineeringRunJob>();
+        // Admission refusal alone is not a provider boundary. Do not run a marked
+        // job through an ordinary or qualified path until the coordination-specific
+        // provider, accepted response and transactional source commit guards exist.
+        if (payload.CoordinationAdmissionSha256 is not null)
+        {
+            return JobOutcome.Failure(ErrorCode.DelegationNotAuthorized);
+        }
+
         var projectId = ProjectId.Parse(payload.ProjectId);
         var runId = payload.RunId;
         try

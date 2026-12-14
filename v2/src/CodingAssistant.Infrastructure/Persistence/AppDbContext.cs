@@ -1,6 +1,7 @@
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Capabilities;
 using CodingAssistant.Domain.Collaboration;
+using CodingAssistant.Domain.Coordination;
 using CodingAssistant.Domain.Delegation;
 using CodingAssistant.Domain.Discovery;
 using CodingAssistant.Domain.Engineering;
@@ -51,6 +52,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<ImplementationPlan> ImplementationPlans => Set<ImplementationPlan>();
 
     public DbSet<DelegationPolicy> DelegationPolicies => Set<DelegationPolicy>();
+
+    internal DbSet<CoordinationGrant> CoordinationGrants => Set<CoordinationGrant>();
+
+    internal DbSet<CoordinationIntent> CoordinationIntents => Set<CoordinationIntent>();
 
     public DbSet<CollaborationSession> CollaborationSessions => Set<CollaborationSession>();
 

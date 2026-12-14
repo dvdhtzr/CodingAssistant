@@ -109,7 +109,8 @@ test('built studio creates, switches, reloads and deletes exact projects without
           const after = Number(u.searchParams.get('after'));
           const events = after < 2 ? [{ sequence: 2, label: 'Saved activity ' + saved.title, kind: 'JobSucceeded', actor: 'Host',
             category: 'Engineering', origin: 'HostObservation', createdUtc: time, payload: { private: 'secret-canary' } }] : [];
-          return json({ events, nextAfter: events.length ? 2 : after });
+          if(id===A&&after<3)events.push({sequence:3,label:'Recorded specification handoff',kind:'SpecificationHandoff',actor:'ProductOwner',toActor:'SolutionArchitect',category:'Engineering',origin:'HostObservation',referenceType:'Specification',referenceId:'a'.repeat(32),createdUtc:time});
+          return json({ events, nextAfter: events.length ? events.at(-1).sequence : after });
         }
         if (method === 'DELETE') {
           if (busyDelete) return json({ error: 'PROJECT_BUSY' }, 409);
@@ -128,22 +129,48 @@ test('built studio creates, switches, reloads and deletes exact projects without
       return route.fulfill({ status: 404 });
     });
     await page.goto(url);
+    const chooseProject=async name=>{await page.getByRole('button',{name:/^Projects ·/}).click();await page.getByRole('navigation',{name:'Saved projects'}).getByRole('button',{name,exact:true}).click();};
     await page.getByRole('heading', { name: 'Build software with your team.' }).waitFor();
-    assert.equal(await page.getByText('Observatory not enabled').count(), 1);
-    await page.getByRole('button', { name: 'Fixture A', exact: true }).click();
+    const resources=page.getByRole('button',{name:'Resources',exact:true});
+    await resources.click();await page.getByText('Observatory not enabled').waitFor();
+    await page.keyboard.press('Escape');assert.equal(await resources.getAttribute('aria-expanded'),'false');
+    assert.equal(await resources.evaluate(el=>el===document.activeElement),true);
+    await chooseProject('Fixture A');
     await page.getByRole('heading',{name:'Fixture A',exact:true}).waitFor();
-    await page.getByRole('button', { name: 'Fixture B', exact: true }).click();
+    await chooseProject('Fixture B');
     await page.getByRole('heading',{name:'Fixture B',exact:true}).waitFor();
     slowA = true;
-    await page.getByRole('button', { name: 'Fixture A', exact: true }).click();
+    await chooseProject('Fixture A');
     await aStarted;
-    await page.getByRole('button', { name: 'Fixture B', exact: true }).click();
+    await chooseProject('Fixture B');
     await page.getByRole('heading',{name:'Fixture B',exact:true}).waitFor();
     await page.waitForTimeout(1200);
     assert.equal(await page.getByText('Objective A', { exact: true }).count(), 0);
     await page.getByRole('button',{name:'Begin discovery',exact:true}).waitFor();
     assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('view'),'journey');
     await page.getByText('Saved activity Fixture B', { exact: true }).waitFor();
+    const terminal=page.getByRole('region',{name:'Engineering activity terminal'});
+    await terminal.getByRole('button',{name:'Freeze feed'}).click();
+    await terminal.getByText('Frozen display',{exact:true}).waitFor();
+    await terminal.getByRole('button',{name:'Team',exact:true}).click();
+    await terminal.getByText('No matching saved events.').waitFor();
+    await terminal.getByRole('button',{name:'All',exact:true}).click();
+    await terminal.getByText('Saved activity Fixture B',{exact:true}).click();
+    const inspector=page.getByRole('complementary',{name:'Contextual inspector'});
+    await inspector.getByRole('heading',{name:'Saved activity Fixture B'}).waitFor();
+    await terminal.getByRole('button',{name:'Resume feed'}).click();
+    await chooseProject('Fixture A');
+    await page.getByRole('heading',{name:'Fixture A',exact:true}).waitFor();
+    await terminal.getByText('Saved activity Fixture A',{exact:true}).waitFor();
+    assert.equal(await inspector.getByRole('heading',{name:'Saved activity Fixture B'}).count(),0);
+    await page.getByRole('button',{name:'Engineering Floor',exact:true}).click();
+    const floor=page.getByRole('region',{name:'Engineering Floor'});
+    await floor.getByRole('button',{name:/ProductOwner SpecificationHandoff.*SolutionArchitect/}).click();
+    await inspector.getByRole('heading',{name:'Recorded specification handoff'}).waitFor();
+    assert.equal(await inspector.getByText('SolutionArchitect',{exact:true}).count(),1);
+    assert.equal(writes.length,0);
+    await chooseProject('Fixture B');
+    await page.getByRole('heading',{name:'Fixture B',exact:true}).waitFor();
     assert.equal(await page.getByText('secret-canary').count(), 0);
     await page.reload();
     await page.getByRole('heading',{name:'Fixture B',exact:true}).waitFor();
@@ -165,6 +192,7 @@ test('built studio creates, switches, reloads and deletes exact projects without
     await page.getByRole('heading', { name: 'Build a fixture tool', exact: true }).waitFor();
     assert.deepEqual(writes[0], writes[1]);
     assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('view'),'conversation');
+    await page.getByRole('button',{name:'Resources',exact:true}).click();
     await page.getByRole('button',{name:'Project overview',exact:true}).click();
     await page.getByRole('button', { name: 'Delete project', exact: true }).click();
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -302,6 +330,7 @@ test('saved discovery, exact owner review, architecture decisions and plan appro
     await page.getByLabel('Add',{exact:true}).check();
     await page.getByLabel('Multiply',{exact:true}).check();
     await page.getByLabel('Custom answer or additional details').fill('Keep history');
+    await page.getByRole('button',{name:'Resources',exact:true}).click();
     await page.getByRole('button',{name:'Activity',exact:true}).click();
     await page.getByRole('button',{name:'Conversation',exact:true}).click();
     assert.equal(await page.getByLabel('Custom answer or additional details').inputValue(),'Keep history');
@@ -313,7 +342,9 @@ test('saved discovery, exact owner review, architecture decisions and plan appro
     await page.getByRole('button',{name:'Approve specification',exact:true}).click();
     await page.waitForURL('**#project='+A+'&view=planning');
     await page.getByRole('heading',{name:'Architecture & implementation plan',exact:true}).waitFor();
-    assert.equal(await page.getByRole('button',{name:'Generate implementation plan'}).isDisabled(),true);
+    const decisionRail=page.getByRole('navigation',{name:'Planning decisions'});
+    assert.equal(await page.locator('#review-plan button').filter({hasText:'Generate implementation plan'}).isDisabled(),true);
+    assert.equal(await page.locator('#review-plan').isVisible(),false);
     for(const topic of ['technology-stack','architecture-style']){
       const section=page.locator('#review-'+topic);
       await section.getByRole('button',{name:'Request recommendation',exact:true}).click();
@@ -328,8 +359,17 @@ test('saved discovery, exact owner review, architecture decisions and plan appro
       await section.getByText(/Approve Second option at exact revision/).waitFor();
       await recommended.getByRole('radio').check();
       assert.equal(writes.length,beforeChoice);
+      // Deliberate inspection does not submit or replace the current choice.
+      await decisionRail.locator('[data-decision-id="specification"]').click();
+      await page.locator('#review-specification').waitFor();
+      assert.equal(await section.isVisible(),false);
+      await page.getByRole('button',{name:'Return to current decision',exact:true}).click();
+      await recommended.waitFor();assert.equal(await recommended.getByRole('radio').isChecked(),true);
+      assert.equal(writes.length,beforeChoice);
       await section.getByRole('button',{name:'Approve architecture choice'}).click();
-      await section.getByText('Approved · First option',{exact:true}).waitFor();
+      await decisionRail.locator('[data-decision-id="'+topic+'"]').getByText('Approved',{exact:true}).waitFor();
+      await page.locator('#review-'+(topic==='technology-stack'?'architecture-style':'plan')).waitFor();
+      assert.equal(await section.isVisible(),false);
     }
     await page.getByRole('button',{name:'Generate implementation plan'}).click();
     await page.getByRole('button',{name:'Approve implementation plan'}).click();
@@ -447,6 +487,15 @@ test('source-only engineering and independent review are explicit, saved and nev
     await main.getByRole('button',{name:'Start source-only engineering',exact:true}).click();
     assert.equal(writes.length,0);
     await main.getByRole('button',{name:'Confirm start',exact:true}).click();
+    await page.waitForURL('**#project='+A+'&view=floor');
+    const floor=main.getByRole('region',{name:'Engineering Floor'});
+    await floor.locator('.ef-station').last().waitFor();
+    assert.equal(await floor.locator('.ef-station').count(),6);
+    await floor.getByRole('button',{name:/TechnicalLead TaskAssignment/}).waitFor();
+    await floor.getByRole('button',{name:/TechnicalLead TaskAssignment/}).click();
+    await page.getByRole('complementary',{name:'Contextual inspector'}).getByRole('heading',{name:'TaskAssignment',exact:true}).waitFor();
+    assert.equal(writes.filter(w=>w.suffix==='/engineering-runs').length,1);
+    await floor.getByRole('button',{name:'Engineering controls'}).click();
     await main.getByText('Latest run · Running',{exact:true}).waitFor();
     await main.getByText('Inspect engineering board',{exact:true}).click();
     await main.getByText(/Recorded assignment: SoftwareEngineer/).waitFor();
@@ -459,6 +508,8 @@ test('source-only engineering and independent review are explicit, saved and nev
     await main.getByText('Other engineering operations',{exact:true}).click();
     await main.getByRole('button',{name:'Start new source-only run'}).click();
     await main.getByRole('button',{name:'Confirm start',exact:true}).click();
+    await page.waitForURL('**#project='+A+'&view=floor');
+    await main.getByRole('region',{name:'Engineering Floor'}).getByRole('button',{name:'Engineering controls'}).click();
     await main.getByText('Latest run · Generated',{exact:true}).waitFor();
     const guide=main.getByRole('region',{name:'Guided engineering journey'});
     await guide.getByText(/Current complete source and exact lineage are not established/).waitFor();
@@ -541,9 +592,14 @@ test('product capability navigation respects disabled flags and selected project
     await page.getByRole('heading',{name:'Agent Knowledge',exact:true}).waitFor();
     await page.waitForFunction(()=>!!document.querySelector('fieldset:not([disabled])'));
     assert.ok(calls.includes('/knowledge/sources'));
+    await page.getByRole('button',{name:'Resources',exact:true}).click();
     await page.getByRole('button',{name:'Capabilities (MCP)',exact:true}).click();
     await page.getByText('No MCP fixture grants.').waitFor();
     assert.ok(calls.includes('/mcp-fixture/grants'));
+    const resources = page.getByRole('button',{name:'Resources',exact:true});
+    assert.equal(await resources.getAttribute('aria-expanded'),'false');
+    await resources.click();
+    assert.equal(await resources.getAttribute('aria-expanded'),'true');
     assert.equal(await page.getByRole('link',{name:/Workflow Explorer/}).getAttribute('href'),'/observatory?project='+A+'&view=workflow');
     assert.deepEqual(writes,[]);
   });

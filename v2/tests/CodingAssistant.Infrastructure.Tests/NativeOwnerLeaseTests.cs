@@ -73,14 +73,15 @@ public sealed class NativeOwnerLeaseTests : IDisposable
         {
             UseShellExecute = false,
             CreateNoWindow = true,
+            RedirectStandardError = true,
         };
         start.Environment["CA_TEST_LOCK"] = Path.Combine(_root, NativeOwnerLease.FileName);
         start.Environment["CA_TEST_READY"] = marker;
         const string script = "$ErrorActionPreference='Stop'; " +
             "$f=[IO.File]::Open($env:CA_TEST_LOCK,[IO.FileMode]::Open,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None); " +
             "[IO.File]::WriteAllText($env:CA_TEST_READY,'ready'); " +
-            "try { Start-Sleep -Seconds 60 } finally { $f.Dispose() }";
-        foreach (var arg in new[] { "-NoProfile", "-NonInteractive", "-EncodedCommand",
+            "try { Start-Sleep -Seconds 180 } finally { $f.Dispose() }";
+        foreach (var arg in new[] { "-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand",
             Convert.ToBase64String(Encoding.Unicode.GetBytes(script)) })
         {
             start.ArgumentList.Add(arg);
@@ -92,15 +93,29 @@ public sealed class NativeOwnerLeaseTests : IDisposable
         }
 
         using var child = Process.Start(start) ?? throw new InvalidOperationException("Control did not start.");
+        var childError = child.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
         try
         {
+            // Hosted runners can be heavily loaded while the other test assemblies
+            // run in parallel. Allow bounded startup without weakening lock assertions.
             var watch = Stopwatch.StartNew();
-            while (!File.Exists(marker) && !child.HasExited && watch.Elapsed < TimeSpan.FromSeconds(15))
+            while (!File.Exists(marker) && !child.HasExited && watch.Elapsed < TimeSpan.FromSeconds(60))
             {
                 await Task.Delay(50, TestContext.Current.CancellationToken);
             }
 
-            Assert.True(File.Exists(marker), "Child did not acquire the lock.");
+            if (!File.Exists(marker))
+            {
+                var exitState = child.HasExited ? $"exited ({child.ExitCode})" : "startup timed out";
+                if (!child.HasExited)
+                {
+                    child.Kill();
+                    await child.WaitForExitAsync(CancellationToken.None);
+                }
+
+                var diagnostics = await childError;
+                Assert.Fail($"Child did not acquire the lock: {exitState}. PowerShell stderr: {diagnostics}");
+            }
             Assert.False(child.HasExited);
             Assert.Equal(ErrorCode.PilotNativeOwnerLeaseUnavailable,
                 Assert.Throws<DomainException>(() => NativeOwnerLease.Acquire(_root)).Error);

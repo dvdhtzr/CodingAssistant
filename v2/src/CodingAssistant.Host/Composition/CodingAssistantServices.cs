@@ -3,6 +3,7 @@ using CodingAssistant.Application;
 using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Capabilities;
 using CodingAssistant.Application.Collaboration;
+using CodingAssistant.Application.Coordination;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Execution;
 using CodingAssistant.Application.Inference;
@@ -126,6 +127,7 @@ public static class CodingAssistantServices
         }
 
         await app.Services.GetRequiredService<JobRunner>().RecoverAsync(cancellation);
+        await app.Services.GetRequiredService<ICoordinationPlanningLifecycleStore>().RecoverAsync(cancellation);
         await app.Services.GetRequiredService<InferenceGate>().RecoverAsync(cancellation);
         await app.Services.GetRequiredService<IKnowledgeIndexStore>().RecoverAsync(cancellation);
         await app.Services.GetRequiredService<IMcpFixtureGrantStore>().RecoverAsync(cancellation);

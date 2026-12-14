@@ -1,3 +1,4 @@
+using CodingAssistant.Application.Coordination;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Discovery;
 using CodingAssistant.Domain.Observatory;
@@ -104,6 +105,9 @@ public sealed record AgentCall(
 
     /// <summary>Optional exact provider digest for delegated work.</summary>
     public string? ExpectedModelDigest { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public CoordinationPlanningInvocation? Coordination { get; init; }
 
     /// <summary>Optional host-owned direct-operation label; not admission authority or a provider input.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
@@ -228,6 +232,9 @@ public sealed record ProductOwnerRequest(
 {
     [System.Text.Json.Serialization.JsonIgnore]
     public OrdinaryArtifactObservation? ArtifactObservation { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public CoordinationPlanningInvocation? Coordination { get; init; }
 }
 
 /// <summary>The Product Owner agent (implemented in the Agents project).</summary>

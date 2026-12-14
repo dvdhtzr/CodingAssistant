@@ -2,6 +2,7 @@ using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Atlas;
 using CodingAssistant.Application.Capabilities;
 using CodingAssistant.Application.Collaboration;
+using CodingAssistant.Application.Coordination;
 using CodingAssistant.Application.Delegation;
 using CodingAssistant.Application.Discovery;
 using CodingAssistant.Application.Drafts;
@@ -37,6 +38,8 @@ public static class InfrastructureServices
         services.AddSingleton(database);
         services.AddDbContextFactory<AppDbContext>(options => Configure(options, database));
         services.AddSingleton<IJobStore, EfJobStore>();
+        services.AddSingleton<ICoordinationPlanningLifecycleStore, EfCoordinationPlanningLifecycleStore>();
+        services.AddSingleton<ICoordinationPlanningExecutionStore, EfCoordinationPlanningExecutionStore>();
         services.AddSingleton<IProjectStore, EfProjectStore>();
         services.AddSingleton<EfActivityStore>();
         services.AddSingleton<IActivityReader>(provider => provider.GetRequiredService<EfActivityStore>());

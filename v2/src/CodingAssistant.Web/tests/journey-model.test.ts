@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {deriveJourney,type JourneyEvidence} from '../src/product/journeyModel.ts';
+import {planningFocus,decisionState,conversationFocus,collaborationLanding} from '../src/product/collaborationPresentation.ts';
 import {interviewView,decisionView,planReadView} from '../src/product/planningModel.ts';
 import {runView,deliveryView} from '../src/product/engineeringModel.ts';
 import {deliveryDetails,reviewView} from '../src/product/qualityModel.ts';
@@ -95,4 +96,22 @@ test('the final interview acknowledgement is not an unnecessary decision when th
     interview:{...interview,specification:null,model:'fixture:7b',messages:[message,{...message,sequence:2,role:'owner'},{...message,sequence:3}],lastSequence:3,readyForSpecification:true,nextTurnIsFinalAnswer:true}};
   assert.equal(deriveJourney(p,e).action,'draft-specification');
   assert.equal(deriveJourney(p,{...e,interview:{...e.interview,readyForSpecification:false}}).action,'answer-question');
+});
+
+test('focused collaboration follows actual saved requirements and required approvals',()=>{
+  const saved=interview.specification!;
+  assert.equal(planningFocus(null,decisions),'specification');
+  assert.equal(planningFocus({...saved,status:'Draft'},decisions),'specification');
+  assert.equal(planningFocus(saved,[]),'technology-stack');
+  assert.equal(planningFocus(saved,[decisions[0]]),'architecture-style');
+  assert.equal(planningFocus(saved,decisions),'plan');
+  assert.equal(planningFocus(saved,[{...decisions[0],specificationCurrent:false},decisions[1]]),'technology-stack');
+  assert.equal(decisionState({...decisions[0],specificationCurrent:false},saved),'Historical / stale');
+  assert.equal(decisionState(decisions[0],saved),'Approved');
+  const state=deriveJourney(p,ready);
+  assert.equal(conversationFocus({...saved,status:'Draft'},true,1,state),'specification');
+  assert.equal(conversationFocus(null,true,1,state),'draft');
+  assert.equal(conversationFocus(null,false,1,state),'question');
+  assert.equal(collaborationLanding({...state,destination:'planning'}),'planning');
+  assert.equal(collaborationLanding({...state,destination:'quality'}),'conversation');
 });
