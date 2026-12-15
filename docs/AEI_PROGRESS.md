@@ -15,11 +15,32 @@ Read-only review of accessible AGENTS.md, CURRENT_HANDOFF.md, AET_PROGRESS.md, c
 
 **Blocker to source implementation:** latest owner evidence is not fully reachable from this connector; exact active development baseline must be established first. No intermediate local build required for documentation-only checkpoint.
 
+## AEI-0.2 — owner-host baseline readback and provisional source inventory (2026-12-15 18:58:30 EST)
+
+Owner supplied AEI0_BASELINE_READBACK_COMPLETE. Initial invocation correctly rejected EISC (no modifications); successful invocation verified CodingAssistant repository and origin. Current checkout: feature/ef4-source-authority, HEAD 17f14ab674ca861e0b1ab039b99e62a3e14e1bf4, tree 9607a115102ab15c1699627c4abfd754356c21c5, clean, no configured upstream. Local main and cached origin/main both fbb1942f64c9cead5755c5a83e7b507dca6f198f. Both EF6 R2 62c7a10f2d1dc74c88bbf1ab3799c15485e2f3a1/tree e3f4f13a33bbd7599cedba2c776367cce79dbebf and QA reference 3d4adc742cd212d7d3cb973814ac41eaa0827cde/tree 47fcffa2a8c785b7acc7985dacbbc2aa802c27c6 exist locally; branch containment output was empty for each. This does not establish their ancestry or which is the final integrated EF baseline. Toolchain .NET 10.0.401, Node v22.24.0, Ollama 0.40.22. Models reported: qwen3.6:35b-a3b, qwen2.5-coder:14b, qwen2.5-coder:7b, qwen3:4b, qwen3.5:9b, nomic-embed-text:v1.5, gemma4:latest, qwen3.8:27b, qwen3-coder:30b, qwen3:30b, gemma4:26b. Displayed IDs are abbreviated, not full benchmark pins; collect full digests at AEI-1 and account for runtime changes. No model inference, generated code execution or qualification performed.
+
+Independent readback: GitHub resolves exact EF5 checkout and complete tree (1771 files); the EF6 R2 tree also resolves (1775 files); QA reference commit still does not resolve remotely (422). EF5 CURRENT_HANDOFF.md explicitly records development affected-validation closeout, not final Engineering Floor acceptance. Existing approved EF6/ongoing UX acceptance and related source-authority work must not be displaced by AEI. AEI documentation work may proceed separately; no source integration, publication or merge authorization inferred.
+
+Preliminary source mapping, scoped to exact EF5 checkout only; file presence and inspected contracts are not test execution or proof of candidate behavior:
+
+| AEI scope | Existing implementation / test anchor | Remaining investigation |
+|---|---|---|
+| AEI-1 benchmark | CodeAtlas/CausalReviewerBenchmark.cs scores predeclared dispositions and unsafe agreement, does not authorize inference/repair/execution; D12CausalBenchmarkTests.cs | Extend benchmark design to independent deliverable acceptance, matched-effort paired controls, frozen holdout; do not conflate a causal-label score with application correctness. |
+| AEI-2 skills | Application/Skills/SkillCatalog.cs, SkillService.cs, Domain/Skills/SkillRecords.cs; existing SKILL.md entries requirements-discovery, architecture-tradeoffs, static-web-verification | SkillService already implements project-scoped exact owner review/use receipt; distinguish review from execution or redistribution; determine portable import, applicability, discovery, revocation and experiment gaps against current candidate. |
+| AEI-3 context/retrieval | Application/Agents/AgentContextManifest.cs is content-free exact hash/budget/excerpt manifest; Knowledge/RoleKnowledgeContext.cs is host-built exact receipt/scope; KnowledgeRetrievalService.cs, KnowledgeEndpointTests.cs | Reuse AK knowledge retrieval and manifest; measure bounded relevance, selection, leakage and stale rejection. |
+| AEI-4 capability/workflow | Application/Capabilities/McpFixtureService.cs explicit owner-controlled fixed loopback read-only qualification; CoordinationSourceAuthorityService.cs, CoordinationSourceLifecycleService.cs; CoordinationSourceFenceTests.cs, McpFixtureEndpointTests.cs | Map transition/hooks and general capability eligibility; MCP fixture is not blanket tool execution; preserve authority, existing jobs/inference fences. |
+| AEI-5 roles/models | Application/Inference/RoleModelService.cs, Domain/Inference/InferenceLease.cs, NativeOwnerLeaseTests.cs | Verify fixed digest and specialist handoffs; do not replace role identity or switch mid-assignment. |
+| AEI-6 causal diagnosis | CodeAtlas structured causal and independent adjudication types; Application/Review/RepairRecoveryService.cs explicitly separates recovery readback from owner classification/admission; RepairRecoveryServiceTests.cs, D12CausalActualReadbackTests.cs | Reuse exact evidence, bounded recovery and alternate-strategy controls, verify current QA lineage semantics. |
+| AEI-7/8 learning | Domain/Knowledge/KnowledgeCuration.cs, KnowledgeCurationPersistenceTests.cs; causal evidence and review records | Existing source curation and evidence are reusable anchors, not proof of verified mistake memory or controlled behavioral improvement. |
+| AEI-9 Floor | EF5 handoff and Ef4CoordinationBrowserAcceptanceTests.cs | Reconcile actual EF6/EF7 owner workflow first; do not introduce competing UX. |
+
+**Next action (AEI-0.3):** read-only owner-host ancestry and changed-path reconciliation for exact EF5, EF6 and QA candidates, list retained worktree refs, identify outstanding EF/QA acceptance and the latest integrated source candidate. Extend source-level inventory and propose benchmark charter without modifying application source. Reuse existing acceptance evidence only within exact scope. Do not mark AEI0_BASELINE_AND_MAPPING_PASS until baseline authority reconciled and capability/benchmark charter accepted. No local validation build necessary for document-only work.
+
 ## Milestone status
 
 | ID | Name | Status |
 |---|---|---|
-| AEI-0 | Baseline and architectural audit | IN_PROGRESS — docs/read-only baseline reconciliation |
+| AEI-0 | Baseline and architectural audit | IN_PROGRESS — owner readback complete; candidate reconciliation and inventory pending |
 | AEI-1 | Benchmark framework | PLANNED |
 | AEI-2 | Extensible Agent Skills | PLANNED |
 | AEI-3 | Intelligent context management | PLANNED |
@@ -46,4 +67,4 @@ Read-only review of accessible AGENTS.md, CURRENT_HANDOFF.md, AET_PROGRESS.md, c
 
 ## Fresh-chat instruction
 
-Read the above roadmap and this tracker at the recorded documentation ref, and read authoritative project/security documents on the actual code branch identified by owner-host diagnostic. Verify repository, branch, commit/tree and current acceptance before modifying code. Continue AEI-0.2 until its real baseline gate passes; do not turn incomplete baseline or planned work into an acceptance claim. Proceed through the ordered milestones when prerequisites and authority are satisfied; use local Windows pre-CI, single copy/paste PowerShell blocks, console and clipboard output. Keep production execution disabled; no merge to main without explicit owner authorization. New ideas go into deferred backlog or an owner-approved versioned amendment rather than changing the roadmap.
+Read the above roadmap and this tracker at the recorded documentation ref, and read authoritative project/security documents on the actual code branch identified by owner-host diagnostic. Verify repository, branch, commit/tree and current acceptance before modifying code. Continue AEI-0.3 until its real baseline gate passes; do not turn incomplete baseline or planned work into an acceptance claim. Proceed through the ordered milestones when prerequisites and authority are satisfied; use local Windows pre-CI, single copy/paste PowerShell blocks, console and clipboard output. Keep production execution disabled; no merge to main without explicit owner authorization. New ideas go into deferred backlog or an owner-approved versioned amendment rather than changing the roadmap.
