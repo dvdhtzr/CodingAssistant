@@ -114,7 +114,15 @@ public sealed partial class JobRunner(
             // For coordinated jobs persist the grant stop first, then signal.
             if (coordinationCancellation is not null)
             {
-                await coordinationCancellation.FenceCancellationAsync(id, cancellation);
+                try
+                {
+                    await coordinationCancellation.FenceCancellationAsync(id, cancellation);
+                }
+                catch (Exception error) when (error is not OperationCanceledException)
+                {
+                    // A failed fence must not make a running job uncancellable.
+                    LogFenceFailed(error, id.Value);
+                }
             }
 
             if (_running.TryGetValue(id, out var running))
@@ -367,6 +375,9 @@ public sealed partial class JobRunner(
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Job {JobId} could not be processed or saved")]
     private partial void LogProcessFailed(Exception exception, string jobId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Coordination cancellation fence failed for job {JobId}; cancelling anyway")]
+    private partial void LogFenceFailed(Exception exception, string jobId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Activity notification failed for job {JobId}")]
     private partial void LogNotifyFailed(Exception exception, string jobId);

@@ -60,6 +60,12 @@ public sealed partial class CoordinationSourceLifecycleService(ICoordinationSour
         catch (Exception error) when (error is not DomainException)
         {
             // A lost commit acknowledgement is not permission to try admission again.
+            if (error is OperationCanceledException && cancellation.IsCancellationRequested &&
+                await NothingReservedAsync(project, decision.GrantId))
+            {
+                throw; // Aborted before anything committed: the grant stays usable.
+            }
+
             LogWakeFailed(logger, error, project.Value);
             await StopAsync(project, decision.GrantId, decision.Revision, decision.GrantSha256,
                 CoordinationStopReason.UncertainOutcome);
@@ -84,6 +90,20 @@ public sealed partial class CoordinationSourceLifecycleService(ICoordinationSour
 
         await NotifyAsync(project);
         return result;
+    }
+
+    private async Task<bool> NothingReservedAsync(ProjectId project, string grantId)
+    {
+        try
+        {
+            var state = await store.ReconcileAsync(project, CoordinationPhase.SourceAndReview, grantId,
+                CancellationToken.None);
+            return state.Entries.Count == 0;
+        }
+        catch (Exception)
+        {
+            return false; // Unknown outcome stays fail-closed.
+        }
     }
 
     public async Task RevokeAsync(ProjectId project, CoordinationGrantDecision decision, CancellationToken cancellation)

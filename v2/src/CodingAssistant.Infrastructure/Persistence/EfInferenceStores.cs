@@ -155,7 +155,7 @@ internal sealed partial class EfInferenceLeaseStore(IDbContextFactory<AppDbConte
         {
             if (round is null)
             {
-                await EfCoordinationSourceLeaseFence.RequireOrdinaryAsync(context, lease, cancellation);
+                await EfCoordinationSourceLeaseFence.RequireOrdinaryAsync(context, lease, cancellation, finishing: true);
             }
             else
             {
@@ -178,6 +178,31 @@ internal sealed partial class EfInferenceLeaseStore(IDbContextFactory<AppDbConte
         }
 
         context.ActivityEvents.Add(activity);
+        await context.SaveChangesAsync(cancellation);
+        await transaction.CommitAsync(cancellation);
+        return true;
+    }
+
+    public async Task<bool> AbandonActiveAsync(InferenceLease lease, DateTimeOffset now, bool cancelled,
+        CancellationToken cancellation)
+    {
+        var state = cancelled ? InferenceLeaseState.Cancelled : InferenceLeaseState.Stopped;
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+        var updated = await context.InferenceLeases.Where(l => l.Id == lease.Id && l.ProjectId == lease.ProjectId &&
+            l.Role == lease.Role && l.ReferenceId == lease.ReferenceId && l.SourceSha256 == lease.SourceSha256 &&
+            l.Model == lease.Model && l.State == InferenceLeaseState.Active)
+            .ExecuteUpdateAsync(set => set.SetProperty(l => l.State, state).SetProperty(l => l.FinishedUtc, now),
+                cancellation);
+        if (updated != 1)
+        {
+            return false;
+        }
+
+        context.ActivityEvents.Add(ActivityEvent.Create(lease.ProjectId,
+            cancelled ? "OllamaRequestCancelled" : "OllamaRequestStopped", now,
+            new ActivityDetails(ActivityActors.From(lease.Role), ReferenceType: "OllamaRequest", ReferenceId: lease.Id,
+                SourceSha256: lease.SourceSha256, Model: lease.Model)));
         await context.SaveChangesAsync(cancellation);
         await transaction.CommitAsync(cancellation);
         return true;

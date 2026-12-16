@@ -80,6 +80,11 @@ public interface IInferenceLeaseStore
         IReadOnlyList<CoordinationModel> pins, CancellationToken cancellation) =>
         throw new DomainException(ErrorCode.DelegationNotAuthorized);
 
+    /// <summary>Closes only the exact still-Active lease after a failed accepted-response finish.
+    /// Never adopts a response. Returns false when the lease is no longer active.</summary>
+    Task<bool> AbandonActiveAsync(InferenceLease lease, DateTimeOffset now, bool cancelled,
+        CancellationToken cancellation) => throw new DomainException(ErrorCode.DelegationNotAuthorized);
+
     Task AbandonCoordinatedLeadAsync(InferenceLease lease, CoordinationLeadRound round, DateTimeOffset now,
         bool cancelled, CancellationToken cancellation) =>
         throw new DomainException(ErrorCode.DelegationNotAuthorized);

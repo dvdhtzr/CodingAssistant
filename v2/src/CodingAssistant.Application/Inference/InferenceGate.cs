@@ -98,19 +98,49 @@ public sealed partial class InferenceGate(
         string payloadJson = "{}", CoordinationSourceRound? round = null, CancellationToken cancellation = default)
     {
         bool finished;
-        if (round is not null && state == InferenceLeaseState.ResponseAccepted)
+        if (state == InferenceLeaseState.ResponseAccepted)
         {
-            var authority = sourceAuthority ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
-            var pins = await authority.ResolvePinsAsync(lease.ProjectId, cancellation);
-            cancellation.ThrowIfCancellationRequested();
-            lease.Finish(state, clock.GetUtcNow());
-            finished = await leases.FinishCoordinatedAsync(lease, Event(lease, kind, payloadJson), round, pins, cancellation);
+            try
+            {
+                if (round is not null)
+                {
+                    var authority = sourceAuthority ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
+                    var pins = await authority.ResolvePinsAsync(lease.ProjectId, cancellation);
+                    cancellation.ThrowIfCancellationRequested();
+                    lease.Finish(state, clock.GetUtcNow());
+                    finished = await leases.FinishCoordinatedAsync(lease, Event(lease, kind, payloadJson), round, pins,
+                        cancellation);
+                }
+                else
+                {
+                    lease.Finish(state, clock.GetUtcNow());
+                    finished = await leases.FinishAsync(lease, Event(lease, kind, payloadJson), CancellationToken.None);
+                }
+            }
+            catch
+            {
+                // A rejected accepted-response finish must not leave an apparently active
+                // provider request. Close only the original durable lease; never adopt its reply.
+                try
+                {
+                    await leases.AbandonActiveAsync(lease, clock.GetUtcNow(), cancellation.IsCancellationRequested,
+                        CancellationToken.None);
+                    await NotifyAsync(lease.ProjectId);
+                }
+                catch (Exception error)
+                {
+                    LogFinishFailed(error, lease);
+                }
+
+                throw;
+            }
         }
         else
         {
             lease.Finish(state, clock.GetUtcNow());
             finished = await leases.FinishAsync(lease, Event(lease, kind, payloadJson), CancellationToken.None);
         }
+
         await NotifyAsync(lease.ProjectId);
         return finished;
     }

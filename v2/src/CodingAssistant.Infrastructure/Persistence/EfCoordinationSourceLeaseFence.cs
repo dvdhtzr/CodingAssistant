@@ -15,7 +15,8 @@ namespace CodingAssistant.Infrastructure.Persistence;
 /// verify current durable authority inside the original inference transaction.</summary>
 internal static class EfCoordinationSourceLeaseFence
 {
-    public static async Task RequireOrdinaryAsync(AppDbContext context, InferenceLease lease, CancellationToken cancellation)
+    public static async Task RequireOrdinaryAsync(AppDbContext context, InferenceLease lease, CancellationToken cancellation,
+        bool finishing = false)
     {
         var reference = lease.ReferenceId.Split(':');
         if (reference.Length == 3 && reference[0] is ("lead-review" or "qa-review") &&
@@ -27,8 +28,9 @@ internal static class EfCoordinationSourceLeaseFence
         }
 
         // Only explicitly guarded source/review provider admissions are legal
-        // while a source grant is active. All ordinary roles share this fence.
-        if (await context.CoordinationGrants.AnyAsync(g => g.ProjectId == lease.ProjectId &&
+        // while a source grant is active. All ordinary roles share this fence at start;
+        // a request that started before approval may still finish and keep its response.
+        if (!finishing && await context.CoordinationGrants.AnyAsync(g => g.ProjectId == lease.ProjectId &&
                 g.Phase == CoordinationPhase.SourceAndReview && g.State == CoordinationGrantState.Approved, cancellation))
         {
             throw new DomainException(ErrorCode.Busy);
@@ -53,7 +55,7 @@ internal static class EfCoordinationSourceLeaseFence
             }
         }
 
-        if (sourceIntents.Any(i => i.State == CoordinationIntentState.Reserved))
+        if (!finishing && sourceIntents.Any(i => i.State == CoordinationIntentState.Reserved))
         {
             throw new DomainException(ErrorCode.Busy);
         }

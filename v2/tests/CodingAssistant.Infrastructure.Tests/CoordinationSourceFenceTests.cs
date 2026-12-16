@@ -163,6 +163,36 @@ public sealed class CoordinationSourceFenceTests(TestDatabase db) : IClassFixtur
         await Assert.ThrowsAsync<DomainException>(() =>
             leases.StartCoordinatedAsync(lease, Started(lease, round.AdmissionPayload()), round, pins, Token));
 
+        // An ordinary request that started before approval keeps its response; a new one is still refused.
+        var early = InferenceLease.Start(project.Id, AgentRole.TechnicalLead, "ordinary-early", null, pins[0].Name, now);
+        var late = InferenceLease.Start(project.Id, AgentRole.TechnicalLead, "ordinary-late", null, pins[0].Name, now);
+        await using (var seed = await db.Contexts.CreateDbContextAsync(Token))
+        {
+            seed.InferenceLeases.Add(early);
+            seed.InferenceLeases.Add(late);
+            await seed.SaveChangesAsync(Token);
+        }
+
+        var earlyDigest = Sha256Hex.Of("early response").Value;
+        early.Observe(new ResponseObservation(pins[0].Digest, pins[0].Digest, earlyDigest));
+        early.Finish(InferenceLeaseState.ResponseAccepted, now.AddSeconds(1));
+        Assert.True(await leases.FinishAsync(early, ActivityEvent.Create(project.Id, "OllamaResponseAccepted",
+            now.AddSeconds(1), new ActivityDetails(ActivityActors.From(early.Role), ReferenceType: "OllamaRequest",
+                ReferenceId: early.Id, Model: early.Model)), Token));
+        var refused = InferenceLease.Start(project.Id, AgentRole.TechnicalLead, "ordinary-new", null, pins[0].Name, now);
+        await Assert.ThrowsAsync<DomainException>(() => leases.StartAsync(refused, Started(refused, "{}"), Token));
+
+        // A failed finish can close only the exact still-Active lease, once, without adopting a response.
+        Assert.True(await leases.AbandonActiveAsync(late, now.AddSeconds(2), false, Token));
+        Assert.False(await leases.AbandonActiveAsync(late, now.AddSeconds(3), false, Token));
+        Assert.False(await leases.AbandonActiveAsync(early, now.AddSeconds(3), true, Token));
+        await using (var check = await db.Contexts.CreateDbContextAsync(Token))
+        {
+            Assert.Equal(InferenceLeaseState.Stopped, (await check.InferenceLeases.SingleAsync(l => l.Id == late.Id, Token)).State);
+            Assert.Equal(InferenceLeaseState.ResponseAccepted,
+                (await check.InferenceLeases.SingleAsync(l => l.Id == early.Id, Token)).State);
+        }
+
         persisted.Admit(now);
         await jobStore.SaveAsync(persisted, null, Token);
         persisted.Start(now);
