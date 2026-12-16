@@ -90,7 +90,7 @@ public sealed class ActivityCatalogTests
     [Fact]
     public void Catalog_carries_the_v1_kinds_and_the_job_kinds()
     {
-        Assert.Equal(126, ActivityCatalog.All.Count);
+        Assert.Equal(137, ActivityCatalog.All.Count);
         Assert.Equal(ActivityCategory.Team, ActivityCatalog.CategoryOf("RoleKnowledgeJobAdmitted"));
         Assert.Equal("Owner admitted exact role knowledge for one job", ActivityCatalog.LabelOf("RoleKnowledgeJobAdmitted"));
         Assert.Equal(ActivityCategory.Team, ActivityCatalog.CategoryOf("RoleKnowledgeContextUsed"));
@@ -153,6 +153,17 @@ public sealed class ActivityCatalogTests
     [InlineData("CoordinationGrantInterrupted", ActivityCategory.Diagnostics, "Coordination stopped; no automatic replay")]
     [InlineData("CoordinationSourceConfirmed", ActivityCategory.Engineering, "Owner confirmed exact coordinated source-only admission")]
     [InlineData("CoordinationArtifactCommitted", ActivityCategory.Engineering, "Coordinated proposal saved with exact accepted local response; awaiting owner decision")]
+    [InlineData("CoordinationProviderLeaseFenced", ActivityCategory.Diagnostics, "Coordinated provider lease fenced; no response adopted")]
+    [InlineData("CoordinationSourceTaskCommitted", ActivityCategory.Engineering, "Coordinated source task saved with exact accepted local response")]
+    [InlineData("CoordinationSourceCompleted", ActivityCategory.Engineering, "Coordinated source generation completed with exact receipts; not executed")]
+    [InlineData("CoordinationLeadReviewReserved", ActivityCategory.Engineering, "Independent Lead review reserved for exact committed source")]
+    [InlineData("CoordinationLeadReviewCompleted", ActivityCategory.Engineering, "Independent Lead review completed with exact accepted file receipts; not verified")]
+    [InlineData("CoordinationQaReviewReserved", ActivityCategory.Engineering, "Independent QA reserved for exact source and completed Lead review")]
+    [InlineData("CoordinationQaReviewCompleted", ActivityCategory.Engineering, "Independent QA completed with exact accepted file receipts; requires testing")]
+    [InlineData("CoordinationReviewCandidateValidated", ActivityCategory.Engineering, "Exact independent review assessment validated against accepted response")]
+    [InlineData("CoordinationRepairProposalReserved", ActivityCategory.Engineering, "Grounded repair proposal preparation reserved; no repair authorized")]
+    [InlineData("CoordinationRepairProposalPrepared", ActivityCategory.Engineering, "Grounded repair proposal saved; requires separate triage and authorization")]
+    [InlineData("CoordinationSourcePreparationCompleted", ActivityCategory.Engineering, "Source and static review preparation completed; no execution authorized")]
     public void Coordination_kinds_have_exact_host_owned_categories_and_labels(string kind, ActivityCategory category, string label)
     {
         Assert.True(ActivityCatalog.IsKnown(kind));

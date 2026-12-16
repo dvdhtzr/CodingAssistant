@@ -1,4 +1,5 @@
 using System.Text.Json;
+using CodingAssistant.Application.Coordination;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
@@ -14,8 +15,25 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CodingAssistant.Infrastructure.Persistence;
 
-internal sealed partial class EfEngineeringStore
+internal sealed partial class EfEngineeringStore : ICoordinationSourceAdmissionStore
 {
+    async Task<CoordinationSourceConfirmation> ICoordinationSourceAdmissionStore.PreviewSourceAsync(ProjectId project,
+        string grantId, int revision, string grantSha256, IReadOnlyList<CoordinationModel> pins, DateTimeOffset now,
+        CancellationToken cancellation)
+    {
+        var preview = await PreviewCoordinatedSourceAsync(project, grantId, revision, grantSha256, pins, now, cancellation);
+        return new(preview.Binding, preview.AdmissionSha256, preview.Confirmation);
+    }
+
+    async Task<CoordinationSourceAdmission> ICoordinationSourceAdmissionStore.ConfirmSourceAsync(ProjectId project,
+        CoordinationSourceDecision decision, IReadOnlyList<CoordinationModel> pins, DateTimeOffset now,
+        CancellationToken cancellation)
+    {
+        var reservation = await ReserveCoordinatedSourceAsync(project, decision.GrantId, decision.Revision,
+            decision.GrantSha256, decision.PlanRevision, decision.PlanSha256, decision.Confirmation, pins, now, cancellation);
+        return new(reservation.State.Run.Id, reservation.JobId, reservation.Created);
+    }
+
     internal sealed record CoordinatedSourcePreview(string AdmissionSha256, string Confirmation,
         CoordinationGrantBinding Binding);
 
@@ -99,7 +117,7 @@ internal sealed partial class EfEngineeringStore
         return new(state, job.Id, true);
     }
 
-    private static async Task<(CoordinationGrant Grant, CoordinationGrantBinding Binding,
+    internal static async Task<(CoordinationGrant Grant, CoordinationGrantBinding Binding,
         PlanningState Planning, string Admission)> PrepareCoordinatedSourceAsync(AppDbContext context,
         ProjectId projectId, string grantId, int revision, string grantSha256,
         IReadOnlyList<CoordinationModel> currentModels, DateTimeOffset now, CancellationToken cancellation)
@@ -214,9 +232,10 @@ internal sealed partial class EfEngineeringStore
     // It deliberately does not enable the engineering handler by itself.
     internal static async Task<(EngineeringRunState State, CoordinationGrant Grant, CoordinationIntent Intent)>
         RequireCoordinatedSourceAsync(AppDbContext context, JobContext supplied, bool queued,
-            IReadOnlyList<CoordinationModel> currentModels, DateTimeOffset now, CancellationToken cancellation)
+            IReadOnlyList<CoordinationModel> currentModels, DateTimeOffset now, CancellationToken cancellation,
+            bool completed = false)
     {
-        if (context.Database.CurrentTransaction is null)
+        if (context.Database.CurrentTransaction is null || (queued && completed))
         {
             throw new DomainException(ErrorCode.DelegationNotAuthorized);
         }
@@ -232,7 +251,8 @@ internal sealed partial class EfEngineeringStore
             supplied.Kind != job.Kind || job.PayloadJson != supplied.PayloadJson ||
             job.Attempt != supplied.Attempt || job.BindingSha256 != supplied.BindingSha256 ||
             job.BindingSha256 != admission || job.MaxAttempts != 1 ||
-            job.State != (queued ? JobState.Queued : JobState.Running) || job.Attempt != (queued ? 0 : 1))
+            (completed ? job.State is not (JobState.Running or JobState.Succeeded) :
+                job.State != (queued ? JobState.Queued : JobState.Running)) || job.Attempt != (queued ? 0 : 1))
         {
             throw new DomainException(ErrorCode.DelegationNotAuthorized);
         }
@@ -244,14 +264,15 @@ internal sealed partial class EfEngineeringStore
         var binding = grant.RequireApproved(grant.Revision, grant.BindingSha256, now);
         var intentBinding = intent.Binding(grant);
         if (binding.Phase != CoordinationPhase.SourceAndReview || !binding.Models.SequenceEqual(currentModels) ||
-            intent.Operation != CoordinationOperation.AdmitInitialSource || intent.State != CoordinationIntentState.Reserved ||
+            intent.Operation != CoordinationOperation.AdmitInitialSource ||
+            intent.State != (completed ? CoordinationIntentState.Succeeded : CoordinationIntentState.Reserved) ||
             intentBinding.SourceAdmissionSha256 != admission || intentBinding.InputSha256 != admission ||
             intentBinding.PredecessorSha256 != grant.BindingSha256 || SourceAdmissionDigest(binding) != admission)
         {
             throw new DomainException(ErrorCode.DelegationNotAuthorized);
         }
 
-        if (!queued)
+        if (!queued && !completed)
         {
             _ = intent.RequireReserved(grant, job.Id.Value, job.Attempt, now);
         }
@@ -268,7 +289,8 @@ internal sealed partial class EfEngineeringStore
         var previous = await context.EngineeringRuns.Where(r => r.ProjectId == projectId && r.Id != state.Run.Id)
             .OrderByDescending(r => r.CreatedUtc).ThenByDescending(r => r.Id).Select(r => r.Id)
             .FirstOrDefaultAsync(cancellation);
-        if (state.Run.JobId != job.Id || state.Run.Status != EngineeringRunStatus.Running ||
+        if (state.Run.JobId != job.Id ||
+            state.Run.Status != (completed ? EngineeringRunStatus.Generated : EngineeringRunStatus.Running) ||
             state.Run.Model != intentBinding.Model || latest != state.Run.Id ||
             CoordinationPlanning.CaptureBaseline(project, interview, state.Planning, previous) != binding.Baseline)
         {
@@ -279,7 +301,7 @@ internal sealed partial class EfEngineeringStore
         return (state, grant, intent);
     }
 
-    private static async Task RequireSourceConfirmationAsync(AppDbContext context, CoordinationGrant grant,
+    internal static async Task RequireSourceConfirmationAsync(AppDbContext context, CoordinationGrant grant,
         CoordinationIntent intent, string runId, JobId jobId, string admission, CancellationToken cancellation)
     {
         var receipts = await context.ActivityEvents.Where(e => e.ProjectId == grant.ProjectId &&

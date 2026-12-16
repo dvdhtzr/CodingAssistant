@@ -98,6 +98,7 @@ public static class CodingAssistantServices
         }
 
         services.AddHostedService<JobRunnerService>();
+        services.AddHostedService<CoordinationExpiryWorker>();
 
         services.AddSingleton<IActivityNotifier, SignalRActivityNotifier>();
         services.AddSignalR(hub =>
@@ -145,4 +146,36 @@ public static class CodingAssistantServices
 internal sealed class JobRunnerService(JobRunner runner) : BackgroundService
 {
     protected override Task ExecuteAsync(CancellationToken stoppingToken) => runner.RunAsync(stoppingToken);
+}
+
+
+/// <summary>Fences expired grants; never admits or replays a job.</summary>
+internal sealed partial class CoordinationExpiryWorker(CoordinationSourceLifecycleService service, TimeProvider clock,
+    ILogger<CoordinationExpiryWorker> logger) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5), clock);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(stoppingToken))
+            {
+                try
+                {
+                    await service.ExpireDueAsync(stoppingToken);
+                }
+                catch (Exception error) when (error is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
+                {
+                    LogExpiryFailed(logger, error);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // Normal host shutdown. Startup recovery fences all unfinished authority.
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Coordination expiry sweep failed; transaction-local expiry remains enforced")]
+    private static partial void LogExpiryFailed(ILogger logger, Exception error);
 }

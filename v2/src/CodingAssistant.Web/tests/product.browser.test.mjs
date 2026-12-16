@@ -24,6 +24,7 @@ const fixtureModels = { agents: roleKeys.map(role=>({role,model:'fixture:7b',ove
 // model an empty saved workflow; do not suppress unexpected endpoint assertions.
 function emptyJourneyRead(id,suffix,plan=null){
   const approved=plan?.status==='Approved'?plan:null;
+  if(suffix==='/coordination')return {projectId:id,planning:null,source:null,executionEnabled:false};
   if(suffix==='/interview')return {projectId:id,model:null,lastSequence:0,readyForSpecification:false,nextTurnIsFinalAnswer:false,messages:[],specification:null};
   if(suffix==='/architecture-decisions')return {schemaVersion:1,decisions:[]};
   if(suffix==='/implementation-plan')return {schemaVersion:1,plan:null,history:[],architecture:{status:'Incomplete',readyForSourceGeneration:false,architectureSha256:null,blockingTopics:['technology-stack','architecture-style'],approvedChoices:[]}};
@@ -436,10 +437,13 @@ test('source-only engineering and independent review are explicit, saved and nev
         if(suffix==='/activity')return json({events:[],nextAfter:Number(u.searchParams.get('after'))});
         if(suffix==='/agent-models')return json(fixtureModels);
         if(suffix==='/inference-leases')return json({leases:[]});
+        if(suffix==='/coordination')return json(emptyJourneyRead(A,suffix));
         if(suffix==='/interview')return json({...emptyJourneyRead(A,'/interview'),specification:spec});
         if(suffix==='/architecture-decisions')return json({schemaVersion:1,decisions});
         if(suffix==='/implementation-plan')return json({schemaVersion:1,plan,history:[plan],architecture});
         if(suffix==='/engineering-runs/latest')return json({snapshot:latest});
+        if(suffix==='/engineering-runs/'+run2+'/atlas/replay')return json({runId:run2,frames:[{sequence:1,workItemId:'tool',sourceRevision:archHash,createdUtc:time}]});
+        if(suffix==='/engineering-runs/'+run2+'/atlas/replay/1')return json({sequence:1,workItemId:'tool',sourceRevision:archHash,graph:{runId:run2,sourceRevision:archHash,coverage:'Fixture',nodes:[{id:'file',kind:'File',name:'index.html',qualifiedName:'index.html',path:'index.html',line:null}],edges:[],diagnostics:[]}});
         if(suffix==='/engineering-messages')return json({messages:latest?[{sequence:1,projectId:A,runId:latest.run.id,workItemId:'tool',
           kind:'TaskAssignment',fromAgent:'TechnicalLead',toAgent:'SoftwareEngineer',planRevision:1,planSha256:planHash,specificationVersion:1,
           specificationSha256:specHash,architectureSha256:archHash,sourceSha256:sourceHash,createdUtc:time}]:[]});
@@ -484,6 +488,15 @@ test('source-only engineering and independent review are explicit, saved and nev
     });
     await page.goto(url+'#project='+A+'&view=engineering');
     const main=page.getByRole('main',{name:'Project workroom'});
+    const inspector=page.getByRole('complementary',{name:'Contextual inspector'});
+    await page.getByRole('button',{name:'Engineering Floor',exact:true}).click();
+    const plannedFloor=main.getByRole('region',{name:'Engineering Floor'});
+    await plannedFloor.getByRole('button',{name:'Implement tool Planned'}).click();
+    const planned=inspector.getByRole('region',{name:'Selected saved plan item'});
+    await planned.getByText(planHash,{exact:true}).waitFor();
+    await planned.getByText('Source present',{exact:true}).waitFor();
+    assert.equal(writes.length,0);
+    await plannedFloor.getByRole('button',{name:'Engineering controls'}).click();
     await main.getByRole('button',{name:'Start source-only engineering',exact:true}).click();
     assert.equal(writes.length,0);
     await main.getByRole('button',{name:'Confirm start',exact:true}).click();
@@ -495,6 +508,11 @@ test('source-only engineering and independent review are explicit, saved and nev
     await floor.getByRole('button',{name:/TechnicalLead TaskAssignment/}).click();
     await page.getByRole('complementary',{name:'Contextual inspector'}).getByRole('heading',{name:'TaskAssignment',exact:true}).waitFor();
     assert.equal(writes.filter(w=>w.suffix==='/engineering-runs').length,1);
+    await floor.getByRole('button',{name:'Implement tool Running'}).click();
+    const inspected=inspector.getByRole('region',{name:'Selected saved task'});
+    await inspected.getByText(run1,{exact:true}).waitFor();
+    await inspected.getByText(planHash,{exact:true}).waitFor();
+    assert.equal(writes.length,1,'Inspection must not dispatch work');
     await floor.getByRole('button',{name:'Engineering controls'}).click();
     await main.getByText('Latest run · Running',{exact:true}).waitFor();
     await main.getByText('Inspect engineering board',{exact:true}).click();
@@ -503,12 +521,30 @@ test('source-only engineering and independent review are explicit, saved and nev
     await main.getByRole('button',{name:'Stop engineering run'}).click();
     await main.getByRole('button',{name:'Confirm stop',exact:true}).click();
     await main.getByText('Latest run · Interrupted',{exact:true}).waitFor();
+    await inspected.getByText(/Historical snapshot — latest saved run differs/).waitFor();
+    await inspected.getByText('Running',{exact:true}).waitFor();
     await main.getByText(/Frozen browser snapshot/).waitFor();
     await main.getByRole('button',{name:'Return to live readback'}).click();
     await main.getByText('Other engineering operations',{exact:true}).click();
     await main.getByRole('button',{name:'Start new source-only run'}).click();
     await main.getByRole('button',{name:'Confirm start',exact:true}).click();
     await page.waitForURL('**#project='+A+'&view=floor');
+    await inspected.getByText(run1,{exact:true}).waitFor();
+    const beforeInspect=writes.length;
+    await floor.getByRole('button',{name:'Implement tool Source saved'}).click();
+    await inspected.getByText(run2,{exact:true}).waitFor();
+    await inspected.getByText('index.html',{exact:true}).click();
+    assert.match(await inspected.locator('.source-code').textContent(),/window\.generatedExecuted=true/);
+    assert.equal(await inspected.locator('.source-code script').count(),0);
+    assert.equal(await page.evaluate(()=>window.generatedExecuted),undefined);
+    assert.equal(writes.length,beforeInspect);
+    await inspected.getByText('Code Atlas checkpoints',{exact:true}).click();
+    await inspected.getByLabel('Graph checkpoint').selectOption('1:'+archHash+':tool');
+    await inspected.getByRole('heading',{name:'Historical graph #1'}).waitFor();
+    await inspected.getByRole('button',{name:'File · index.html',exact:true}).click();
+    await inspected.getByRole('heading',{name:'index.html',exact:true}).waitFor();
+    assert.equal(writes.length,beforeInspect);
+    await inspected.getByText('Code Atlas checkpoints',{exact:true}).click();
     await main.getByRole('region',{name:'Engineering Floor'}).getByRole('button',{name:'Engineering controls'}).click();
     await main.getByText('Latest run · Generated',{exact:true}).waitFor();
     const guide=main.getByRole('region',{name:'Guided engineering journey'});
@@ -528,6 +564,13 @@ test('source-only engineering and independent review are explicit, saved and nev
     await main.getByRole('button',{name:'Confirm start',exact:true}).click();
     await main.getByText('Lead Software Engineer · Reviewed',{exact:true}).waitFor();
     assert.equal(writes.filter(w=>w.suffix==='/lead-reviews').length,1);
+    const beforeReviewInspect=writes.length;
+    await inspected.getByText('Independent findings, repair and rechecks',{exact:true}).click();
+    await inspected.getByRole('heading',{name:'Lead Software Engineer · Reviewed',exact:true}).waitFor();
+    await inspected.getByText('index.html · 0 findings',{exact:true}).click();
+    await inspected.getByText('Static assessment fixture',{exact:true}).waitFor();
+    assert.equal(writes.length,beforeReviewInspect);
+    await inspected.getByText('Independent findings, repair and rechecks',{exact:true}).click();
     await main.getByText('Product acceptance and delivery remain unavailable. Static evidence is not a successful build or functional test.',{exact:true}).waitFor();
     assert.deepEqual(unexpected,[]);
     assert.equal(await page.locator('iframe').count(),0);
@@ -602,5 +645,67 @@ test('product capability navigation respects disabled flags and selected project
     assert.equal(await resources.getAttribute('aria-expanded'),'true');
     assert.equal(await page.getByRole('link',{name:/Workflow Explorer/}).getAttribute('href'),'/observatory?project='+A+'&view=workflow');
     assert.deepEqual(writes,[]);
+  });
+});
+
+
+test('planning coordination is opt-in, exact, and never a browser scheduler', {timeout:60_000}, async()=>{
+  await withBrowser(async(page,url)=>{
+    const saved=project(A,'Coordination fixture','Offline notes'),writes=[];
+    const grantId='e'.repeat(32),bindingSha256='1'.repeat(64);
+    const allowedOperations=['DraftSpecification','RecommendTechnologyStack','RecommendArchitectureStyle','DraftPlan'];
+    let grant=null;
+    const makeGrant=(state,stopReason=null)=>({projectId:A,grantId,revision:1,phase:'Planning',bindingSha256,state,stopReason,
+      createdUtc:time,expiresUtc:'2026-12-12T01:00:00Z',
+      baseline:{projectRevision:1,objectiveSha256:'2'.repeat(64),interviewSequence:0,specification:null,
+        technologyRevision:0,architectureRevision:0,technologyChoice:null,architectureChoice:null,architectureSha256:null,
+        plan:null,runId:null,technologyProposalSha256:null,architectureProposalSha256:null},
+      allowedOperations,models:roleKeys.slice(0,3).map(role=>({role,name:'fixture:7b',digest:'3'.repeat(64)})),
+      operations:[],mayReplay:false,executionEnabled:false,sourceWriteAuthorized:false});
+    await page.route('**/api/**',async route=>{
+      const request=route.request(),u=new URL(request.url()),path=u.pathname,method=request.method();
+      const json=(value,status=200)=>route.fulfill({json:value,status});
+      if(path==='/api/local-session')return json({sessionToken:'d'.repeat(64),lifetimeSeconds:3600});
+      assert.equal(request.headers().authorization,'Bearer '+'d'.repeat(64));
+      if(path.startsWith('/api/activity-hub'))return route.fulfill({status:503});
+      if(path==='/api/status')return json({product:'CodingAssistant',generation:'v2',localOnly:true,executionEnabled:false});
+      if(path==='/api/features')return json(featureFlags);
+      if(path==='/api/projects')return json([saved]);
+      if(path==='/api/agents/roster')return json(fixtureRoster);
+      assert.ok(path.startsWith('/api/projects/'+A),path);
+      const suffix=path.slice(14+A.length);
+      if(method==='GET'){
+        if(!suffix)return json(saved);
+        if(suffix==='/activity')return json({events:[],nextAfter:Number(u.searchParams.get('after'))});
+        if(suffix==='/agent-models')return json(fixtureModels);
+        if(suffix==='/inference-leases')return json({leases:[]});
+        if(suffix==='/coordination')return json({projectId:A,planning:grant,source:null,executionEnabled:false});
+        if(suffix==='/coordination/grants/'+grantId){assert.equal(u.searchParams.get('phase'),'Planning');return json(grant);}
+        const value=emptyJourneyRead(A,suffix);if(value!==undefined)return json(value);
+      }
+      if(method==='POST'){
+        const body=request.postDataJSON();writes.push({suffix,body});
+        if(suffix==='/coordination/preview'){assert.deepEqual(body,{phase:'Planning',durationMinutes:60});grant=makeGrant('Proposed');return json(grant);}
+        if(suffix==='/coordination/approve'){assert.deepEqual(body,{phase:'Planning',grantId,revision:1,bindingSha256,confirmation:'APPROVE COORDINATION '+bindingSha256});grant=makeGrant('Approved');return json(grant);}
+        if(suffix==='/coordination/revoke'){assert.deepEqual(body,{phase:'Planning',grantId,revision:1,bindingSha256,confirmation:'REVOKE COORDINATION '+bindingSha256});grant=makeGrant('Revoked','OwnerStopped');return json(grant);}
+      }
+      throw Error('Unexpected fixture operation '+method+' '+path);
+    });
+    await page.goto(url+'#project='+A+'&view=conversation');
+    const panel=page.getByRole('region',{name:'Engineering coordination'});
+    await panel.getByText('Coordinate planning proposals',{exact:true}).click();
+    assert.equal(writes.length,0);
+    await panel.getByRole('button',{name:'Preview planning authority'}).click();
+    await panel.getByRole('button',{name:'Approve coordination grant'}).waitFor();
+    await page.waitForFunction(()=>{const buttons=[...document.querySelectorAll('main button.primary:not(:disabled)')].filter(b=>b.getClientRects().length);return buttons.length===1&&buttons[0].textContent?.includes('Approve coordination grant');});
+    assert.equal(writes.length,1);
+    await panel.getByRole('button',{name:'Approve coordination grant'}).click();
+    await panel.getByText('No active job in saved coordination readback',{exact:false}).waitFor();
+    assert.equal(writes.length,2);
+    await panel.getByRole('button',{name:'Stop coordination',exact:true}).click();
+    assert.equal(writes.length,2);
+    await panel.getByRole('button',{name:'Confirm stop coordination'}).click();
+    await panel.getByText('Owner stopped this grant. Saved evidence is retained.').waitFor();
+    assert.deepEqual(writes.map(x=>x.suffix),['/coordination/preview','/coordination/approve','/coordination/revoke']);
   });
 });

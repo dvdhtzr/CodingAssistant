@@ -1,6 +1,9 @@
+using CodingAssistant.Application.Coordination;
 using CodingAssistant.Application.Inference;
+using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Coordination;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Primitives;
@@ -39,8 +42,11 @@ internal sealed class EfRoleModelStore(IDbContextFactory<AppDbContext> contexts)
 }
 
 /// <summary>Owner of the <c>inference_leases</c> table.</summary>
-internal sealed class EfInferenceLeaseStore(IDbContextFactory<AppDbContext> contexts) : IInferenceLeaseStore
+internal sealed partial class EfInferenceLeaseStore(IDbContextFactory<AppDbContext> contexts, TimeProvider? clock = null) : IInferenceLeaseStore
 {
+    private IDbContextFactory<AppDbContext> Contexts => contexts;
+
+    private TimeProvider Clock => clock ?? TimeProvider.System;
     /// <summary>
     /// The inference module's own query for a run's accepted, digest-observed Software Engineer responses, reused by
     /// the engineering store inside its transaction to prove a save's provenance.
@@ -103,10 +109,29 @@ internal sealed class EfInferenceLeaseStore(IDbContextFactory<AppDbContext> cont
 
     public const int MaxPage = 200;
 
-    public async Task StartAsync(InferenceLease lease, ActivityEvent activity, CancellationToken cancellation)
+    public Task StartAsync(InferenceLease lease, ActivityEvent activity, CancellationToken cancellation) =>
+        StartCoreAsync(lease, activity, null, null, cancellation);
+
+    public Task StartCoordinatedAsync(InferenceLease lease, ActivityEvent activity, CoordinationSourceRound round,
+        IReadOnlyList<CoordinationModel> pins, CancellationToken cancellation) =>
+        StartCoreAsync(lease, activity, round, pins, cancellation);
+
+    private async Task StartCoreAsync(InferenceLease lease, ActivityEvent activity, CoordinationSourceRound? round,
+        IReadOnlyList<CoordinationModel>? pins, CancellationToken cancellation)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+        if (round is null)
+        {
+            await EfCoordinationSourceLeaseFence.RequireOrdinaryAsync(context, lease, cancellation);
+        }
+        else
+        {
+            await EfCoordinationSourceLeaseFence.RequireAsync(context, lease, activity, round,
+                pins ?? throw new DomainException(ErrorCode.DelegationNotAuthorized),
+                (clock ?? TimeProvider.System).GetUtcNow(), cancellation);
+        }
+
         await EfCoordinationConflictFence.RequireLeaseAsync(context, lease, cancellation);
         context.InferenceLeases.Add(lease);
         context.ActivityEvents.Add(activity);
@@ -114,10 +139,32 @@ internal sealed class EfInferenceLeaseStore(IDbContextFactory<AppDbContext> cont
         await transaction.CommitAsync(cancellation);
     }
 
-    public async Task<bool> FinishAsync(InferenceLease lease, ActivityEvent activity, CancellationToken cancellation)
+    public Task<bool> FinishAsync(InferenceLease lease, ActivityEvent activity, CancellationToken cancellation) =>
+        FinishCoreAsync(lease, activity, null, null, cancellation);
+
+    public Task<bool> FinishCoordinatedAsync(InferenceLease lease, ActivityEvent activity, CoordinationSourceRound round,
+        IReadOnlyList<CoordinationModel> pins, CancellationToken cancellation) =>
+        FinishCoreAsync(lease, activity, round, pins, cancellation);
+
+    private async Task<bool> FinishCoreAsync(InferenceLease lease, ActivityEvent activity, CoordinationSourceRound? round,
+        IReadOnlyList<CoordinationModel>? pins, CancellationToken cancellation)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+        if (lease.State == InferenceLeaseState.ResponseAccepted)
+        {
+            if (round is null)
+            {
+                await EfCoordinationSourceLeaseFence.RequireOrdinaryAsync(context, lease, cancellation, finishing: true);
+            }
+            else
+            {
+                await EfCoordinationSourceLeaseFence.RequireAsync(context, lease, activity, round,
+                    pins ?? throw new DomainException(ErrorCode.DelegationNotAuthorized),
+                (clock ?? TimeProvider.System).GetUtcNow(), cancellation);
+            }
+        }
+
         var updated = await context.InferenceLeases
             .Where(l => l.Id == lease.Id && l.State == InferenceLeaseState.Active)
             .ExecuteUpdateAsync(set => set
@@ -131,6 +178,31 @@ internal sealed class EfInferenceLeaseStore(IDbContextFactory<AppDbContext> cont
         }
 
         context.ActivityEvents.Add(activity);
+        await context.SaveChangesAsync(cancellation);
+        await transaction.CommitAsync(cancellation);
+        return true;
+    }
+
+    public async Task<bool> AbandonActiveAsync(InferenceLease lease, DateTimeOffset now, bool cancelled,
+        CancellationToken cancellation)
+    {
+        var state = cancelled ? InferenceLeaseState.Cancelled : InferenceLeaseState.Stopped;
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+        var updated = await context.InferenceLeases.Where(l => l.Id == lease.Id && l.ProjectId == lease.ProjectId &&
+            l.Role == lease.Role && l.ReferenceId == lease.ReferenceId && l.SourceSha256 == lease.SourceSha256 &&
+            l.Model == lease.Model && l.State == InferenceLeaseState.Active)
+            .ExecuteUpdateAsync(set => set.SetProperty(l => l.State, state).SetProperty(l => l.FinishedUtc, now),
+                cancellation);
+        if (updated != 1)
+        {
+            return false;
+        }
+
+        context.ActivityEvents.Add(ActivityEvent.Create(lease.ProjectId,
+            cancelled ? "OllamaRequestCancelled" : "OllamaRequestStopped", now,
+            new ActivityDetails(ActivityActors.From(lease.Role), ReferenceType: "OllamaRequest", ReferenceId: lease.Id,
+                SourceSha256: lease.SourceSha256, Model: lease.Model)));
         await context.SaveChangesAsync(cancellation);
         await transaction.CommitAsync(cancellation);
         return true;

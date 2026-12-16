@@ -19,11 +19,30 @@ public enum LeadReviewState
     Cancelled,
 }
 
+/// <summary>Exact coordination predecessor; never an owner approval or a review result.</summary>
+public sealed record CoordinatedReviewOrigin(string GrantId, int GrantRevision, string GrantSha256,
+    string SourceIntentId, string SourceJobId, string SourceResultSha256,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LeadIntentId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LeadJobId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LeadResultSha256 = null)
+{
+    [JsonIgnore]
+    public string PredecessorSha256 => LeadResultSha256 ?? SourceResultSha256;
+
+    public bool MatchesRole(AgentRole role) => role switch
+    {
+        AgentRole.LeadSoftwareEngineer => LeadIntentId is null && LeadJobId is null && LeadResultSha256 is null,
+        AgentRole.QaEngineer => HexId.IsValid(LeadIntentId) && HexId.IsValid(LeadJobId) && Sha256Hex.IsValid(LeadResultSha256),
+        _ => false,
+    };
+}
+
 public sealed record LeadReviewBinding(string RunId, string PlanSha256, string SpecificationSha256,
     string ArchitectureSha256, string SourceSha256, string LineageSha256, string Model, string ModelDigest,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DelegatedReviewOrigin? DelegatedOrigin = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] LineageChildReviewOrigin? LineageOrigin = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] KnowledgeJobGrant? KnowledgeGrant = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] KnowledgeJobGrant? KnowledgeGrant = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CoordinatedReviewOrigin? CoordinationOrigin = null)
 {
     // Preserve the already-persisted Lead binding hash. QA is a distinct role-bound namespace.
     public string Digest(AgentRole role = AgentRole.LeadSoftwareEngineer) => role switch

@@ -1,6 +1,8 @@
 using CodingAssistant.Application.Coordination;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
+using CodingAssistant.Domain.Agents;
+using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Coordination;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
@@ -10,27 +12,41 @@ namespace CodingAssistant.Infrastructure.Persistence;
 
 /// <summary>Persisted planning lifecycle. Reservation commits before a caller may signal
 /// the existing JobRunner. Repeated wake-ups never authorize scheduling a retained job.</summary>
-internal sealed class EfCoordinationPlanningLifecycleStore(IDbContextFactory<AppDbContext> contexts,
-    TimeProvider clock) : ICoordinationPlanningLifecycleStore
+internal sealed partial class EfCoordinationPlanningLifecycleStore(IDbContextFactory<AppDbContext> contexts,
+    TimeProvider clock) : ICoordinationPlanningLifecycleStore, ICoordinationSourceLifecycleStore, ICoordinationJobCancellationFence
 {
-    public async Task<CoordinationPlanningGrantView> PreviewAsync(ProjectId project,
+    private IDbContextFactory<AppDbContext> Contexts => contexts;
+    private TimeProvider Clock => clock;
+
+    public Task<CoordinationPlanningGrantView> PreviewAsync(ProjectId project,
+        IReadOnlyList<CoordinationModel> models, DateTimeOffset expiresUtc, CancellationToken cancellation) =>
+        PreviewCoreAsync(project, CoordinationPhase.Planning, models, expiresUtc, cancellation);
+
+    private async Task<CoordinationPlanningGrantView> PreviewCoreAsync(ProjectId project, CoordinationPhase phase,
         IReadOnlyList<CoordinationModel> models, DateTimeOffset expiresUtc, CancellationToken cancellation)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
         var now = clock.GetUtcNow();
-        var active = await ActiveAsync(context, project, cancellation);
-        if (active is not null)
+        if (await context.CoordinationGrants.AnyAsync(g => g.ProjectId == project &&
+            (g.State == CoordinationGrantState.Proposed || g.State == CoordinationGrantState.Approved), cancellation))
         {
             throw new DomainException(ErrorCode.Busy);
         }
 
         await RequireIdleAsync(context, project, cancellation);
         var revision = (await context.CoordinationGrants.Where(g => g.ProjectId == project &&
-            g.Phase == CoordinationPhase.Planning).MaxAsync(g => (int?)g.Revision, cancellation) ?? 0) + 1;
+            g.Phase == phase).MaxAsync(g => (int?)g.Revision, cancellation) ?? 0) + 1;
         var baseline = await BaselineAsync(context, project, cancellation);
+        if (phase == CoordinationPhase.SourceAndReview)
+        {
+            var planning = await EfPlanningStore.LoadAsync(context, project, cancellation);
+            _ = planning.RequireCurrentApprovedPlan();
+            EfEngineeringStore.RequireOrdinarySourcePlan(planning);
+        }
+
         var grant = CoordinationGrant.Propose(new(1, project.Value, HexId.New(), revision,
-            CoordinationPhase.Planning, baseline, [.. CoordinationOperations.For(CoordinationPhase.Planning)],
+            phase, baseline, [.. CoordinationOperations.For(phase)],
             [.. models], CoordinationGrantBinding.OrdinaryContext, now, expiresUtc));
         context.CoordinationGrants.Add(grant);
         context.ActivityEvents.Add(Event(grant, "CoordinationGrantProposed", now, ActivityActor.HumanOwner));
@@ -39,16 +55,29 @@ internal sealed class EfCoordinationPlanningLifecycleStore(IDbContextFactory<App
         return View(grant, []);
     }
 
-    public async Task<CoordinationPlanningGrantView> ApproveAsync(ProjectId project, CoordinationGrantDecision decision,
-        IReadOnlyList<CoordinationModel> currentModels, CancellationToken cancellation)
+    public Task<CoordinationPlanningGrantView> ApproveAsync(ProjectId project, CoordinationGrantDecision decision,
+        IReadOnlyList<CoordinationModel> currentModels, CancellationToken cancellation) =>
+        ApproveCoreAsync(project, CoordinationPhase.Planning, decision, currentModels, cancellation);
+
+    private async Task<CoordinationPlanningGrantView> ApproveCoreAsync(ProjectId project, CoordinationPhase phase,
+        CoordinationGrantDecision decision, IReadOnlyList<CoordinationModel> currentModels, CancellationToken cancellation)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
-        var grant = await ExactAsync(context, project, decision.GrantId, cancellation);
+        var grant = await ExactAsync(context, project, decision.GrantId, cancellation, phase);
         var now = clock.GetUtcNow();
         var binding = grant.Binding();
+        if (phase == CoordinationPhase.SourceAndReview)
+        {
+            var planning = await EfPlanningStore.LoadAsync(context, project, cancellation);
+            _ = planning.RequireCurrentApprovedPlan();
+            EfEngineeringStore.RequireOrdinarySourcePlan(planning);
+        }
+
         await RequireIdleAsync(context, project, cancellation);
-        if (binding.Baseline != await BaselineAsync(context, project, cancellation) ||
+        if (await context.CoordinationGrants.AnyAsync(g => g.ProjectId == project && g.Id != grant.Id &&
+                (g.State == CoordinationGrantState.Proposed || g.State == CoordinationGrantState.Approved), cancellation) ||
+            binding.Baseline != await BaselineAsync(context, project, cancellation) ||
             !binding.Models.SequenceEqual(currentModels))
         {
             throw new DomainException(ErrorCode.DelegationNotAuthorized);
@@ -61,21 +90,28 @@ internal sealed class EfCoordinationPlanningLifecycleStore(IDbContextFactory<App
         return View(grant, []);
     }
 
-    public async Task<CoordinationPlanningGrantView?> ReadAsync(ProjectId project, CancellationToken cancellation)
-    {
-        await using var context = await contexts.CreateDbContextAsync(cancellation);
-        await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
-        var grant = await context.CoordinationGrants.Where(g => g.ProjectId == project &&
-            g.Phase == CoordinationPhase.Planning).OrderByDescending(g => g.Revision).FirstOrDefaultAsync(cancellation);
-        return grant is null ? null : View(grant, await HistoryAsync(context, grant, cancellation));
-    }
+    public Task<CoordinationPlanningGrantView?> ReadAsync(ProjectId project, CancellationToken cancellation) =>
+        ReadCoreAsync(project, CoordinationPhase.Planning, cancellation);
 
-    public async Task<IReadOnlyList<JobId>> RevokeAsync(ProjectId project, CoordinationGrantDecision decision,
+    private async Task<CoordinationPlanningGrantView?> ReadCoreAsync(ProjectId project, CoordinationPhase phase,
         CancellationToken cancellation)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
-        var grant = await ExactAsync(context, project, decision.GrantId, cancellation);
+        var grant = await context.CoordinationGrants.Where(g => g.ProjectId == project &&
+            g.Phase == phase).OrderByDescending(g => g.Revision).FirstOrDefaultAsync(cancellation);
+        return grant is null ? null : View(grant, await HistoryAsync(context, grant, cancellation));
+    }
+
+    public Task<IReadOnlyList<JobId>> RevokeAsync(ProjectId project, CoordinationGrantDecision decision,
+        CancellationToken cancellation) => RevokeCoreAsync(project, CoordinationPhase.Planning, decision, cancellation);
+
+    private async Task<IReadOnlyList<JobId>> RevokeCoreAsync(ProjectId project, CoordinationPhase phase,
+        CoordinationGrantDecision decision, CancellationToken cancellation)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
+        var grant = await ExactAsync(context, project, decision.GrantId, cancellation, phase);
         var now = clock.GetUtcNow();
         grant.Revoke(decision.Revision, decision.BindingSha256, decision.Confirmation, now);
         var history = await HistoryAsync(context, grant, cancellation);
@@ -92,6 +128,7 @@ internal sealed class EfCoordinationPlanningLifecycleStore(IDbContextFactory<App
             jobs.Add(JobId.Parse(intent.JobId));
         }
 
+        await FenceLeasesAsync(context, grant, history, now, cancellation);
         context.ActivityEvents.Add(Event(grant, "CoordinationGrantRevoked", now, ActivityActor.HumanOwner));
         await context.SaveChangesAsync(cancellation);
         await transaction.CommitAsync(cancellation);
@@ -112,7 +149,7 @@ internal sealed class EfCoordinationPlanningLifecycleStore(IDbContextFactory<App
         var history = await HistoryAsync(context, grant, cancellation);
         if (now >= grant.ExpiresUtc)
         {
-            Stop(context, grant, history, CoordinationStopReason.Expired, now);
+            await StopAndFenceAsync(context, grant, history, CoordinationStopReason.Expired, now, cancellation);
             await CommitAsync();
             return new("Expired");
         }
@@ -186,18 +223,22 @@ internal sealed class EfCoordinationPlanningLifecycleStore(IDbContextFactory<App
 
         async Task<CoordinationWakeResult> InterruptAsync(CoordinationStopReason reason)
         {
-            Stop(context, grant, history, reason, now);
+            await StopAndFenceAsync(context, grant, history, reason, now, cancellation);
             await CommitAsync();
             return new(reason.ToString());
         }
     }
 
-    public async Task<IReadOnlyList<JobId>> InterruptAsync(ProjectId project, string grantId, int revision,
-        string bindingSha256, CoordinationStopReason reason, CancellationToken cancellation)
+    public Task<IReadOnlyList<JobId>> InterruptAsync(ProjectId project, string grantId, int revision,
+        string bindingSha256, CoordinationStopReason reason, CancellationToken cancellation) =>
+        InterruptCoreAsync(project, CoordinationPhase.Planning, grantId, revision, bindingSha256, reason, cancellation);
+
+    private async Task<IReadOnlyList<JobId>> InterruptCoreAsync(ProjectId project, CoordinationPhase phase,
+        string grantId, int revision, string bindingSha256, CoordinationStopReason reason, CancellationToken cancellation)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
-        var grant = await ExactAsync(context, project, grantId, cancellation);
+        var grant = await ExactAsync(context, project, grantId, cancellation, phase);
         _ = grant.Binding();
         if (grant.Revision != revision || grant.BindingSha256 != bindingSha256)
         {
@@ -211,7 +252,8 @@ internal sealed class EfCoordinationPlanningLifecycleStore(IDbContextFactory<App
 
         var history = await HistoryAsync(context, grant, cancellation);
         var now = clock.GetUtcNow();
-        Stop(context, grant, history, now >= grant.ExpiresUtc ? CoordinationStopReason.Expired : reason, now);
+        await StopAndFenceAsync(context, grant, history, now >= grant.ExpiresUtc ? CoordinationStopReason.Expired : reason,
+            now, cancellation);
         await context.SaveChangesAsync(cancellation);
         await transaction.CommitAsync(cancellation);
         return history.Select(i => JobId.Parse(i.JobId)).ToArray();
@@ -235,32 +277,12 @@ internal sealed class EfCoordinationPlanningLifecycleStore(IDbContextFactory<App
                     job is not { State: JobState.Succeeded } && intent.State == CoordinationIntentState.Succeeded;
             }
 
-            Stop(context, grant, history, now >= grant.ExpiresUtc ? CoordinationStopReason.Expired :
-                uncertain ? CoordinationStopReason.UncertainOutcome : CoordinationStopReason.HostRestart, now);
+            await StopAndFenceAsync(context, grant, history, now >= grant.ExpiresUtc ? CoordinationStopReason.Expired :
+                uncertain ? CoordinationStopReason.UncertainOutcome : CoordinationStopReason.HostRestart, now, cancellation);
         }
 
         await context.SaveChangesAsync(cancellation);
         await transaction.CommitAsync(cancellation);
-    }
-
-    internal static void Stop(AppDbContext context, CoordinationGrant grant, IReadOnlyList<CoordinationIntent> history,
-        CoordinationStopReason reason, DateTimeOffset now)
-    {
-        foreach (var intent in history.Where(i => i.State == CoordinationIntentState.Reserved))
-        {
-            intent.Stop(grant, CoordinationIntentState.Interrupted, reason, now);
-        }
-
-        if (reason == CoordinationStopReason.Expired)
-        {
-            grant.Expire(now);
-        }
-        else
-        {
-            grant.Interrupt(reason, now);
-        }
-
-        context.ActivityEvents.Add(Event(grant, "CoordinationGrantInterrupted", now));
     }
 
     private static ActivityEvent Event(CoordinationGrant grant, string kind, DateTimeOffset now,
@@ -285,8 +307,8 @@ internal sealed class EfCoordinationPlanningLifecycleStore(IDbContextFactory<App
             (g.State == CoordinationGrantState.Proposed || g.State == CoordinationGrantState.Approved), cancellation);
 
     private static async Task<CoordinationGrant> ExactAsync(AppDbContext context, ProjectId project, string id,
-        CancellationToken cancellation) => await context.CoordinationGrants.SingleOrDefaultAsync(g =>
-        g.ProjectId == project && g.Phase == CoordinationPhase.Planning && g.Id == id, cancellation)
+        CancellationToken cancellation, CoordinationPhase phase = CoordinationPhase.Planning) => await context.CoordinationGrants.SingleOrDefaultAsync(g =>
+        g.ProjectId == project && g.Phase == phase && g.Id == id, cancellation)
         ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
 
     private static async Task<CoordinationBaseline> BaselineAsync(AppDbContext context, ProjectId id, CancellationToken cancellation)

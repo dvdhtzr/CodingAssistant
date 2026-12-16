@@ -1,4 +1,7 @@
+using CodingAssistant.Application.Coordination;
+using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
+using CodingAssistant.Domain.Coordination;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Primitives;
 
@@ -60,6 +63,31 @@ public interface IRoleModelStore
 public interface IInferenceLeaseStore
 {
     Task StartAsync(InferenceLease lease, ActivityEvent activity, CancellationToken cancellation);
+
+    Task StartCoordinatedAsync(InferenceLease lease, ActivityEvent activity, CoordinationSourceRound round,
+        IReadOnlyList<CoordinationModel> pins, CancellationToken cancellation) =>
+        throw new DomainException(ErrorCode.DelegationNotAuthorized);
+
+    Task<bool> FinishCoordinatedAsync(InferenceLease lease, ActivityEvent activity, CoordinationSourceRound round,
+        IReadOnlyList<CoordinationModel> pins, CancellationToken cancellation) =>
+        throw new DomainException(ErrorCode.DelegationNotAuthorized);
+
+    Task StartCoordinatedLeadAsync(InferenceLease lease, ActivityEvent activity, CoordinationLeadRound round,
+        IReadOnlyList<CoordinationModel> pins, CancellationToken cancellation) =>
+        throw new DomainException(ErrorCode.DelegationNotAuthorized);
+
+    Task<bool> FinishCoordinatedLeadAsync(InferenceLease lease, ActivityEvent activity, CoordinationLeadRound round,
+        IReadOnlyList<CoordinationModel> pins, CancellationToken cancellation) =>
+        throw new DomainException(ErrorCode.DelegationNotAuthorized);
+
+    /// <summary>Closes only the exact still-Active lease after a failed accepted-response finish.
+    /// Never adopts a response. Returns false when the lease is no longer active.</summary>
+    Task<bool> AbandonActiveAsync(InferenceLease lease, DateTimeOffset now, bool cancelled,
+        CancellationToken cancellation) => throw new DomainException(ErrorCode.DelegationNotAuthorized);
+
+    Task AbandonCoordinatedLeadAsync(InferenceLease lease, CoordinationLeadRound round, DateTimeOffset now,
+        bool cancelled, CancellationToken cancellation) =>
+        throw new DomainException(ErrorCode.DelegationNotAuthorized);
 
     /// <summary>Finishes an active lease. Returns false if it is no longer active (for example, interrupted).</summary>
     Task<bool> FinishAsync(InferenceLease lease, ActivityEvent activity, CancellationToken cancellation);

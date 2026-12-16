@@ -45,13 +45,26 @@ public sealed class SoftwareEngineerAgent(AgentPipeline pipeline, IAtlasInspecto
         };
         var policy = SoftwareEngineerContracts.Policy + (inspectionAllowed ? "\n" + SoftwareEngineerContracts.AtlasInspectionPolicy : "");
         var messages = Messages(request, pipeline.ObservesInitialEngineer, out var manifest);
-        return pipeline.RunAsync(contract, new AgentCall(request.ProjectId, AgentRole.SoftwareEngineer, AgentPurpose.SoftwareEngineer,
+        var call = new AgentCall(request.ProjectId, AgentRole.SoftwareEngineer, AgentPurpose.SoftwareEngineer,
             request.Model, request.ReferenceId, Domain.Engineering.SourceFingerprints.OfAny(request.ExistingFiles), policy,
             messages)
         {
             ContextManifest = manifest,
             WorkBinding = pipeline.ObservesInitialEngineer ? request.WorkBinding : null,
-        }, cancellation, request.Knowledge);
+        };
+        if (request.Coordination is { } coordination)
+        {
+            if (request.Knowledge is not null || coordination.Round.WorkItemId != request.WorkItem.Id ||
+                request.WorkBinding is not { } binding || binding.RunId != coordination.Round.Authority.RunId ||
+                binding.WorkItemId != coordination.Round.WorkItemId || binding.JobId != coordination.Round.Authority.JobId)
+            {
+                throw new DomainException(ErrorCode.DelegationNotAuthorized);
+            }
+
+            call = coordination.Bind(call);
+        }
+
+        return pipeline.RunAsync(contract, call, cancellation, request.Knowledge);
     }
 
     private async Task<AgentVerdict<EngineeringResult>> EvaluateAsync(SoftwareEngineerRequest request, string text, int attempt,

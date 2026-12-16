@@ -79,6 +79,9 @@ internal sealed partial class EfEngineeringStore : IEngineeringKnowledgeStore
         return (KnowledgeEngineeringWork.From(plan, latest?.Id), planning);
     }
 
+    internal static void RequireOrdinarySourcePlan(CodingAssistant.Domain.Planning.PlanningState planning) =>
+        RequireOrdinaryKnowledgePlan(planning);
+
     private static void RequireOrdinaryKnowledgePlan(CodingAssistant.Domain.Planning.PlanningState planning)
     {
         if (planning.Specification!.Content.StartsWith(BoundedSourceDiagnostic.SpecificationPrefix, StringComparison.Ordinal) ||

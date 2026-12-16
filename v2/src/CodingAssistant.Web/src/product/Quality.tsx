@@ -1,3 +1,4 @@
+import {SavedFileText} from './SavedFileText';
 import type {JourneyState} from './journeyModel';
 import {useState,useCallback} from 'react';
 import type {ProductClient} from './client';
@@ -39,7 +40,7 @@ function SourceFiles({run,onBusy}:{run:Run;onBusy:(busy:boolean)=>void}){
     {(error||action.error)&&<p role="alert" className="error">{error||action.error}</p>}
     {action.uncertain&&<button onClick={()=>void action.reconcile(s=>action.client.engineering('V9EngineeringRun',action.projectId,s,{path:{runId:run.run.id}}))}>Reconcile saved run</button>}
     {file?<div className="source-browser"><nav aria-label="Saved files">{run.files.map(f=><button key={f.path} aria-current={f.path===file.path?'page':undefined} onClick={()=>setPath(f.path)}>{f.path}</button>)}</nav>
-      <div><h4>{file.path}</h4><p>{file.purpose}</p><p className="digest">{file.sha256}</p><p className="muted">Last work item: {file.lastWorkItemId} · {file.updatedUtc}</p><pre className="source-code"><code>{file.content}</code></pre></div></div>:<p>No retained source in this run.</p>}
+      <div><h4>{file.path}</h4><SavedFileText file={file}/></div></div>:<p>No retained source in this run.</p>}
   </section>;
 }
 function ScopeEvidence({runId}:{runId:string}){
@@ -53,7 +54,7 @@ function ScopeEvidence({runId}:{runId:string}){
     <article className="planning-card"><h4>Exact verification scope</h4><p>{q.value.scope.status} · {q.value.scope.verificationStatus}</p><p className="digest">Scope: {q.value.scope.scopeSha256??'Unavailable'}</p><p className="digest">Lineage: {q.value.scope.lineageSha256??'Unproven'}</p><p className="digest">Review binding: {q.value.scope.reviewBindingSha256??'Unavailable'}</p><ul>{q.value.scope.blockers.map((b,i)=><li key={i}>{b}</li>)}</ul></article></>}
   </section>;
 }
-function ReviewDetails({review,kind,current}:{review:Review;kind:ReviewKind;current:boolean}){
+export function ReviewDetails({review,kind,current}:{review:Review;kind:ReviewKind;current:boolean}){
   return <article className="planning-card"><h4>{kind==='lead'?'Lead Software Engineer':'QA Engineer'} · {review.state}</h4>
     <p>{review.disposition} · {current?'Exact current readback':'Historical or not bound to current source'}</p>
     <p className="muted">Independent static assessment · not runtime verification · {review.model}</p>
@@ -67,7 +68,7 @@ function ReviewDetails({review,kind,current}:{review:Review;kind:ReviewKind;curr
   </article>;
 }
 
-export function Quality({journey,onBusy,onEngineering,onKnowledge}:{journey:JourneyState;onBusy:(busy:boolean)=>void;onEngineering:()=>void;onKnowledge?:(kind:ReviewKind)=>void}){
+export function Quality({journey,onBusy,onEngineering,onKnowledge,manualDispatchBlocked=false}:{manualDispatchBlocked?:boolean;journey:JourneyState;onBusy:(busy:boolean)=>void;onEngineering:()=>void;onKnowledge?:(kind:ReviewKind)=>void}){
   const latest=useProjectQuery('latest-run',readRun),delivery=useProjectQuery('delivery-evidence',readDelivery),lead=useProjectQuery('latest-lead',readLead),qa=useProjectQuery('latest-qa',readQa);
   const [historical,setHistorical]=useState('');
   const [scopeOpen,setScopeOpen]=useState(false),[atlasOpen,setAtlasOpen]=useState(false),[importsOpen,setImportsOpen]=useState(false);
@@ -81,7 +82,7 @@ export function Quality({journey,onBusy,onEngineering,onKnowledge}:{journey:Jour
   const eligible=!!run&&!!d&&sameSource(run,d)&&d.currentSource&&d.implementationComplete&&!!d.sourceSha256&&!!d.lineageSha256&&run.run.state==='Generated';
   const reviewActive=lead.value?.state==='Running'||qa.value?.state==='Running';
   const key=(kind:ReviewKind,verb:'start'|'stop')=>verb==='start'?(d?.runId??'')+':'+(d?.sourceSha256??'')+':'+(d?.lineageSha256??''):(kind==='lead'?lead.value:qa.value)?.bindingSha256??'';
-  function dispatch(){if(disabled||!confirm||key(confirm.kind,confirm.verb)!==confirm.binding)return;
+  function dispatch(){if(disabled||!confirm||key(confirm.kind,confirm.verb)!==confirm.binding||(manualDispatchBlocked&&confirm.verb==='start'))return;
     const {kind,verb}=confirm;setConfirm(null);const r=kind==='lead'?lead.value:qa.value;
     if(verb==='start'&&eligible&&!reviewActive&&run&&d?.sourceSha256)void action.run(async s=>reviewView(await action.client.engineering(kind==='lead'?'V9StartLeadReview':'V9StartQaReview',action.projectId,s,{body:{runId:run.run.id,sourceSha256:d.sourceSha256}}),action.projectId,kind),readback);
     if(verb==='stop'&&r?.state==='Running')void action.run(async s=>reviewView(await action.client.engineering(kind==='lead'?'V9CancelLeadReview':'V9CancelQaReview',action.projectId,s,{path:{reviewId:r.id}}),action.projectId,kind,r.id),readback);
@@ -91,11 +92,11 @@ export function Quality({journey,onBusy,onEngineering,onKnowledge}:{journey:Jour
     {error&&<p role="alert" className="error">{error} New review actions disabled.</p>}{action.error&&<p role="alert" className="error">{action.error}</p>}
     {!run&&!latest.loading&&<button onClick={onEngineering}>Open engineering workspace</button>}
     <section className="next-step" id="journey-reviews" tabIndex={-1}><h3>Independent reviews</h3>
-      {onKnowledge&&<details><summary>Optional Knowledge for independent review</summary><div className="button-row"><button disabled={action.busy} onClick={()=>onKnowledge('lead')}>Select Knowledge for Lead review</button><button disabled={action.busy} onClick={()=>onKnowledge('qa')}>Select Knowledge for QA review</button></div></details>}
+      {onKnowledge&&!manualDispatchBlocked&&<details><summary>Optional Knowledge for independent review</summary><div className="button-row"><button disabled={action.busy} onClick={()=>onKnowledge('lead')}>Select Knowledge for Lead review</button><button disabled={action.busy} onClick={()=>onKnowledge('qa')}>Select Knowledge for QA review</button></div></details>}
       {!eligible&&<p>Start is unavailable until the Host reports complete current source and exact lineage.</p>}
       {(['lead','qa'] as const).map(kind=>{const r=kind==='lead'?lead.value:qa.value;return <div key={kind}>
         {r?<ReviewDetails review={r} kind={kind} current={currentReview(r,run,d)}/>:<p>No saved {kind==='lead'?'Lead':'QA'} review.</p>}
-        {r?.state==='Reviewed'&&currentReview(r,run,d)?<details><summary>Request another independent {kind==='lead'?'Lead':'QA'} review</summary><button disabled={disabled||!eligible||reviewActive||!!confirm} onClick={()=>setConfirm({kind,verb:'start',binding:key(kind,'start')})}>Start independent {kind==='lead'?'Lead':'QA'} review</button></details>:<button className={journey.action===(kind==='lead'?'start-lead-review':'start-qa-review')&&!confirm?'primary':undefined} disabled={disabled||!eligible||reviewActive||!!confirm} onClick={()=>setConfirm({kind,verb:'start',binding:key(kind,'start')})}>Start independent {kind==='lead'?'Lead':'QA'} review</button>}
+        {!manualDispatchBlocked&&(r?.state==='Reviewed'&&currentReview(r,run,d)?<details><summary>Request another independent {kind==='lead'?'Lead':'QA'} review</summary><button disabled={disabled||!eligible||reviewActive||!!confirm} onClick={()=>setConfirm({kind,verb:'start',binding:key(kind,'start')})}>Start independent {kind==='lead'?'Lead':'QA'} review</button></details>:<button className={journey.action===(kind==='lead'?'start-lead-review':'start-qa-review')&&!confirm?'primary':undefined} disabled={disabled||!eligible||reviewActive||!!confirm} onClick={()=>setConfirm({kind,verb:'start',binding:key(kind,'start')})}>Start independent {kind==='lead'?'Lead':'QA'} review</button>)}
         {r?.state==='Running'&&<button disabled={disabled||!!confirm} onClick={()=>setConfirm({kind,verb:'stop',binding:key(kind,'stop')})}>Stop {kind==='lead'?'Lead':'QA'} review</button>}</div>;})}
       {confirm&&<div className="confirmation"><p>{confirm.verb==='start'?'Request the configured independent reviewer for this exact source and lineage?':'Stop this exact independent review?'}</p>
         <p className="digest">{confirm.binding}</p><button className="primary" disabled={disabled||key(confirm.kind,confirm.verb)!==confirm.binding} onClick={dispatch}>Confirm {confirm.verb}</button><button onClick={()=>setConfirm(null)}>Cancel</button></div>}
@@ -119,11 +120,7 @@ function HistoricalSource({runId,onBusy,onClose}:{runId:string;onBusy:(busy:bool
 function DeliveryPanel({evidence,onHistorical}:{evidence:Awaited<ReturnType<typeof readDelivery>>;onHistorical:(id:string)=>void}){
   const d=evidence.summary,e=evidence.details;
   return <section className="next-step" id="journey-delivery" tabIndex={-1}><h3>Delivery evidence</h3>
-    <p>Implementation: {d.implementationComplete?'Complete source reported':'Incomplete'} · Current source: {d.currentSource?'Yes':'No'}</p>
-    <dl className="evidence-grid">{Object.entries(d.verification).filter(([k])=>k!=='mandatoryRuntimeChecks').map(([k,v])=><div key={k}><dt>{k}</dt><dd>{String(v??'Unavailable')}</dd></div>)}</dl>
-    <h4>Remaining blockers</h4><ul>{d.blockers.map(b=><li key={b}>{b}</li>)}</ul>
-    <h4>Required verification</h4><ul>{[...new Set([...d.requiredVerification,...d.verification.mandatoryRuntimeChecks])].map(t=><li key={t}>{t}</li>)}</ul>
-    <h4>Planned risks</h4><ul>{d.plannedRisks.map((r,i)=><li key={i}>{r}</li>)}</ul>
+    <DeliveryReadinessSummary evidence={d}/>
     <details><summary>Exact source and lineage</summary><p className="digest">{d.sourceSha256??'No source fingerprint'}</p><p className="digest">{d.lineageSha256??'Lineage unproven'}</p>{d.artifacts.map(a=><p key={a.path} className="digest">{a.path} · {a.sha256}</p>)}</details>
     {e.reviews.map(r=><p key={r.reviewId}>{r.role} · {r.state} · {r.current?'Current':'Not current'} · {r.blockingFindings} blocking findings · {r.acceptedReports} accepted reports</p>)}
     {e.smoke.map(s=><p key={s.id}>Smoke receipt {s.id} · {s.state} · {s.status??'No status'} · {s.current?'Current':'Historical'} · Cleanup {s.cleanupConfirmed?'confirmed':'unconfirmed'}</p>)}
@@ -134,4 +131,12 @@ function DeliveryPanel({evidence,onHistorical}:{evidence:Awaited<ReturnType<type
     {e.preparation&&<article className="planning-card"><h4>Acceptance preparation</h4><p>Native cleanup {e.preparation.cleanupPending?'pending':'not pending'}</p>{e.preparation.nativePlan&&<p>Native review {e.preparation.nativePlan.reviewState} · Proposal {e.preparation.nativePlan.proposalState??'None'}</p>}<ul>{e.preparation.required.map((r,i)=><li key={i}>{r}</li>)}</ul></article>}
     <p className="error">Product acceptance and delivery remain unavailable. Static evidence is not a successful build or functional test.</p>
   </section>;
+}
+
+export function DeliveryReadinessSummary({evidence:d}:{evidence:Delivery}){
+  return <><p>Implementation: {d.implementationComplete?'Complete source reported':'Incomplete'} · Current source: {d.currentSource?'Yes':'No'}</p>
+    <h4>Remaining blockers</h4><ul>{d.blockers.map(b=><li key={b}>{b}</li>)}</ul>
+    <dl className="evidence-grid">{Object.entries(d.verification).filter(([k])=>k!=='mandatoryRuntimeChecks').map(([k,v])=><div key={k}><dt>{k}</dt><dd>{String(v??'Unavailable')}</dd></div>)}</dl>
+    <h4>Required verification</h4><ul>{[...new Set([...d.requiredVerification,...d.verification.mandatoryRuntimeChecks])].map(t=><li key={t}>{t}</li>)}</ul>
+    <h4>Planned risks</h4><ul>{d.plannedRisks.map((r,i)=><li key={i}>{r}</li>)}</ul></>;
 }

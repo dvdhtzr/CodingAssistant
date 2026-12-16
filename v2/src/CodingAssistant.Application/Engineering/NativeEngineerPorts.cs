@@ -1,3 +1,6 @@
+using CodingAssistant.Application.Coordination;
+using CodingAssistant.Domain;
+using CodingAssistant.Domain.Coordination;
 using CodingAssistant.Domain.Engineering;
 
 namespace CodingAssistant.Application.Engineering;
@@ -15,6 +18,18 @@ public interface INativeEngineerAuthority
     /// <summary>Revalidate authority and persist the exact completed receipt before continuation.</summary>
     Task CompleteAtlasAsync(NativeEngineerScope scope, NativeAtlasTurn turn, AtlasInspection inspection,
         CancellationToken cancellation);
+
+    Task RequireCoordinatedAsync(NativeEngineerScope scope, CoordinationSourceRound round,
+        IReadOnlyList<CoordinationModel> pins, CancellationToken cancellation) =>
+        throw new DomainException(ErrorCode.DelegationNotAuthorized);
+
+    Task<IReadOnlyList<EngineeringSourceFile>> AdmitCoordinatedAtlasAsync(NativeEngineerScope scope,
+        NativeAtlasTurn turn, CoordinationSourceRound round, IReadOnlyList<CoordinationModel> pins,
+        CancellationToken cancellation) => throw new DomainException(ErrorCode.DelegationNotAuthorized);
+
+    Task CompleteCoordinatedAtlasAsync(NativeEngineerScope scope, NativeAtlasTurn turn, AtlasInspection inspection,
+        CoordinationSourceRound round, IReadOnlyList<CoordinationModel> pins, CancellationToken cancellation) =>
+        throw new DomainException(ErrorCode.DelegationNotAuthorized);
 }
 
 /// <summary>Typed entry to the existing bounded read-only gateway. Not a callable MAF function.</summary>

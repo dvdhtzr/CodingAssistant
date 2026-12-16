@@ -1,4 +1,5 @@
 using CodingAssistant.Application.Agents;
+using CodingAssistant.Application.Coordination;
 using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Engineering;
@@ -36,6 +37,9 @@ public sealed record SoftwareEngineerRequest(
 
     [System.Text.Json.Serialization.JsonIgnore]
     public RoleKnowledgeInvocation? Knowledge { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public CoordinationSourceInvocation? Coordination { get; init; }
 }
 
 /// <summary>An accepted change set and the SHA-256 of the exact response text it came from (for provenance).</summary>

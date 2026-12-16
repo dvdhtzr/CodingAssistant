@@ -39,7 +39,11 @@ public static class InfrastructureServices
         services.AddDbContextFactory<AppDbContext>(options => Configure(options, database));
         services.AddSingleton<IJobStore, EfJobStore>();
         services.AddSingleton<ICoordinationPlanningLifecycleStore, EfCoordinationPlanningLifecycleStore>();
+        services.AddSingleton<ICoordinationSourceLifecycleStore, EfCoordinationPlanningLifecycleStore>();
+        services.AddSingleton<ICoordinationJobCancellationFence, EfCoordinationPlanningLifecycleStore>();
         services.AddSingleton<ICoordinationPlanningExecutionStore, EfCoordinationPlanningExecutionStore>();
+        services.AddSingleton<ICoordinationSourceExecutionStore, EfCoordinationSourceExecutionStore>();
+        services.AddSingleton<ICoordinationLeadAdmissionStore, EfLeadReviewStore>();
         services.AddSingleton<IProjectStore, EfProjectStore>();
         services.AddSingleton<EfActivityStore>();
         services.AddSingleton<IActivityReader>(provider => provider.GetRequiredService<EfActivityStore>());
@@ -70,10 +74,12 @@ public static class InfrastructureServices
         services.AddSingleton<IDelegatedTriageStore, EfDelegatedTriageStore>();
         services.AddSingleton<IAgentCommunicationStore, EfAgentCommunicationStore>();
         services.AddSingleton<IEngineeringStore, EfEngineeringStore>();
+        services.AddSingleton<ICoordinationSourceAdmissionStore, EfEngineeringStore>();
         services.AddSingleton<IEngineeringKnowledgeStore, EfEngineeringStore>();
         services.AddSingleton<ILeadReviewStore, EfLeadReviewStore>();
         services.AddSingleton<IReviewKnowledgeStore, EfLeadReviewStore>();
         services.AddSingleton<IRepairProposalStore, EfRepairProposalStore>();
+        services.AddSingleton<ICoordinationRepairPreparationStore, EfRepairProposalStore>();
         services.AddSingleton<IRepairCycleStore, EfRepairCycleStore>();
         services.AddSingleton<IRepairRecheckStore, EfRepairRecheckStore>();
         services.AddSingleton<IRepairRecoveryStore, EfRepairRecoveryStore>();

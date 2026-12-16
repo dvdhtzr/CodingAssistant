@@ -220,8 +220,25 @@ internal sealed partial class EfEngineeringStore(IDbContextFactory<AppDbContext>
             await requireCurrent(context, state, cancellation);
         }
 
+        var coordinated = state.Run.JobId is { } job && await context.CoordinationIntents.AnyAsync(i =>
+            i.ProjectId == projectId && i.JobId == job.Value &&
+            i.Operation == CoordinationOperation.AdmitInitialSource, cancellation);
+        var priorSource = coordinated ? state.SourceFingerprint() : null;
+        var priorCompleted = coordinated ? state.Tasks.Count(t => t.Status == EngineeringTaskStatus.Completed) : 0;
+        var priorStatus = state.Run.Status;
         var next = (await context.AtlasLedger.Where(e => e.RunId == runId).MaxAsync(e => (int?)e.Sequence, cancellation) ?? 0) + 1;
         var (result, ledger) = change(state, next);
+        // Ordinary cancellation/failure remains available. Task start, callbacks,
+        // source changes and success for coordinated runs use their own exact transaction.
+        if (coordinated && (state.SourceFingerprint() != priorSource ||
+            state.Tasks.Count(t => t.Status == EngineeringTaskStatus.Completed) != priorCompleted ||
+            state.Added.OfType<EngineeringSourceWrite>().Any() || ledger is not null ||
+            (state.Run.Status is not (EngineeringRunStatus.Failed or EngineeringRunStatus.Interrupted) &&
+                (state.Run.Status != priorStatus || state.Added.Count != 0 || state.Activity.Count != 0))))
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+
         await SaveWithLedgerAsync(context, state, ledger, ErrorCode.InvalidState, cancellation);
         await transaction.CommitAsync(cancellation);
         return result;

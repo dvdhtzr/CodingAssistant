@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Threading.Channels;
+using CodingAssistant.Application.Coordination;
 using CodingAssistant.Application.Activity;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
@@ -27,7 +28,7 @@ public sealed partial class JobRunner(
     IActivityNotifier notifier,
     TimeProvider clock,
     JobRunnerOptions options,
-    ILogger<JobRunner> logger) : IJobQueue
+    ILogger<JobRunner> logger, ICoordinationJobCancellationFence? coordinationCancellation = null) : IJobQueue
 {
     private readonly Dictionary<string, IJobHandler> _handlers = handlers.ToDictionary(h => h.Kind, StringComparer.Ordinal);
     private readonly Channel<JobId> _queue = Channel.CreateUnbounded<JobId>();
@@ -109,6 +110,21 @@ public sealed partial class JobRunner(
         await _transitions.WaitAsync(cancellation);
         try
         {
+            // A cancellation signal cannot itself fence a concurrent artifact transaction.
+            // For coordinated jobs persist the grant stop first, then signal.
+            if (coordinationCancellation is not null)
+            {
+                try
+                {
+                    await coordinationCancellation.FenceCancellationAsync(id, cancellation);
+                }
+                catch (Exception error) when (error is not OperationCanceledException)
+                {
+                    // A failed fence must not make a running job uncancellable.
+                    LogFenceFailed(error, id.Value);
+                }
+            }
+
             if (_running.TryGetValue(id, out var running))
             {
                 await running.CancelAsync(); // The worker records Cancelled when the handler stops.
@@ -143,7 +159,8 @@ public sealed partial class JobRunner(
 
             // A repair has one admitted attempt. A restart never replays its inference,
             // including staged work whose intermediate source existed only in memory.
-            if (job.Kind == CodingAssistant.Application.Coordination.CoordinationPlanningJob.JobKind ||
+            if (job.Kind == CodingAssistant.Application.Coordination.CoordinationRepairJob.JobKind ||
+                job.Kind == CodingAssistant.Application.Coordination.CoordinationPlanningJob.JobKind ||
                 job.Kind == "engineering.repair" || job.Kind == "engineering.run" &&
                 JsonSerializer.Deserialize<CodingAssistant.Application.Engineering.EngineeringRunJob>(job.PayloadJson,
                     new JsonSerializerOptions(JsonSerializerDefaults.Web)) is { } engineering &&
@@ -151,7 +168,8 @@ public sealed partial class JobRunner(
                     engineering.CoordinationAdmissionSha256 is not null) ||
                 job.Kind is "review.lead" or "review.qa" &&
                 JsonSerializer.Deserialize<CodingAssistant.Domain.Review.LeadReviewBinding>(job.PayloadJson,
-                    new JsonSerializerOptions(JsonSerializerDefaults.Web))?.KnowledgeGrant is not null)
+                    new JsonSerializerOptions(JsonSerializerDefaults.Web)) is { } review &&
+                (review.KnowledgeGrant is not null || review.CoordinationOrigin is not null))
             {
                 throw new DomainException(ErrorCode.InvalidState);
             }
@@ -357,6 +375,9 @@ public sealed partial class JobRunner(
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Job {JobId} could not be processed or saved")]
     private partial void LogProcessFailed(Exception exception, string jobId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Coordination cancellation fence failed for job {JobId}; cancelling anyway")]
+    private partial void LogFenceFailed(Exception exception, string jobId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Activity notification failed for job {JobId}")]
     private partial void LogNotifyFailed(Exception exception, string jobId);

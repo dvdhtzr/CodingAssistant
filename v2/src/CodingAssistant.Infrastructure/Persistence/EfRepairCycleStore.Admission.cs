@@ -38,6 +38,7 @@ internal sealed partial class EfRepairCycleStore
         TransactionAsync(async context =>
         {
             _ = await EfProjectStore.FindAsync(context, project, cancellation) ?? throw new DomainException(ErrorCode.NotFound);
+            await EfRepairProposalStore.RequireNoActiveSourceCoordinationAsync(context, project, cancellation);
             var proposal = await context.RepairProposals.SingleOrDefaultAsync(p => p.ProjectId == project &&
                 p.Id == request.ProposalId, cancellation) ?? throw new DomainException(ErrorCode.NotFound);
             if (proposal.SnapshotSha256 != request.ProposalSha256)

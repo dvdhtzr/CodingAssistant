@@ -1,5 +1,6 @@
 using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Agents;
+using CodingAssistant.Application.Coordination;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Application.Projects;
@@ -27,18 +28,41 @@ public sealed class EngineeringRunHandler(
     IQualifiedInitialEngineer? qualifiedEngineer = null,
     IQualifiedEngineerCommit? qualifiedCommit = null,
     IEngineeringKnowledgeStore? knowledgeStore = null,
-    KnowledgeJobPreparation? knowledge = null) : IJobHandler
+    KnowledgeJobPreparation? knowledge = null,
+    CoordinationSourceAuthorityService? sourceAuthority = null,
+    ICoordinationSourceWake? sourceWake = null) : IJobHandler
 {
     public string Kind => EngineeringService.JobKind;
+
+    public Task AfterSucceededAsync(JobContext job, CancellationToken cancellation) =>
+        !cancellation.IsCancellationRequested && job.Payload<EngineeringRunJob>().CoordinationAdmissionSha256 is not null &&
+        sourceWake is not null ? sourceWake.AfterSucceededAsync(job) : Task.CompletedTask;
 
     public async Task<ErrorCode?> AdmitAsync(JobContext job, CancellationToken cancellation)
     {
         var payload = job.Payload<EngineeringRunJob>();
-        // Coordinated source is disabled until its mandatory provider and commit
-        // authority adapter is installed. Never fall back to ordinary admission.
         if (payload.CoordinationAdmissionSha256 is not null)
         {
-            return ErrorCode.DelegationNotAuthorized;
+            if (sourceAuthority is null)
+            {
+                return ErrorCode.DelegationNotAuthorized;
+            }
+
+            try
+            {
+                var authority = await sourceAuthority.RequireAsync(job, queued: true, cancellation);
+                var mode = protocolAdmission is null ? null : await protocolAdmission.SelectAsync(authority.Model, cancellation);
+                if (mode is not null && qualifiedEngineer is null)
+                {
+                    return ErrorCode.InvalidState;
+                }
+
+                return null;
+            }
+            catch (DomainException error)
+            {
+                return error.Error;
+            }
         }
 
         var state = await store.LoadAsync(ProjectId.Parse(payload.ProjectId), payload.RunId, cancellation);
@@ -89,12 +113,12 @@ public sealed class EngineeringRunHandler(
     public async Task<JobOutcome> RunAsync(JobContext job, CancellationToken cancellation)
     {
         var payload = job.Payload<EngineeringRunJob>();
-        // Admission refusal alone is not a provider boundary. Do not run a marked
-        // job through an ordinary or qualified path until the coordination-specific
-        // provider, accepted response and transactional source commit guards exist.
+        // Marked jobs have a separate authority branch inside this same runner.
+        // No fallback to ordinary admission, source mutation or success.
         if (payload.CoordinationAdmissionSha256 is not null)
         {
-            return JobOutcome.Failure(ErrorCode.DelegationNotAuthorized);
+            return sourceAuthority is null ? JobOutcome.Failure(ErrorCode.DelegationNotAuthorized)
+                : await RunCoordinatedAsync(job, sourceAuthority, cancellation);
         }
 
         var projectId = ProjectId.Parse(payload.ProjectId);
@@ -135,6 +159,114 @@ public sealed class EngineeringRunHandler(
         {
             // Failure categories never leak model text, paths or environment details.
             await StopAsync(projectId, runId, ErrorCode.EngineeringFailed);
+            throw;
+        }
+    }
+
+    private async Task<JobOutcome> RunCoordinatedAsync(JobContext job, CoordinationSourceAuthorityService authorityService,
+        CancellationToken cancellation)
+    {
+        var projectId = job.ProjectId ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        CoordinationSourceAuthority? authority = null;
+        try
+        {
+            authority = await authorityService.RequireAsync(job, queued: false, cancellation);
+            var objective = (await projects.GetAsync(projectId, cancellation)).Objective;
+            while (true)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                var state = await store.LoadAsync(projectId, authority.RunId, cancellation);
+                if (state.Run.Status != EngineeringRunStatus.Running)
+                {
+                    throw new DomainException(ErrorCode.DelegationNotAuthorized);
+                }
+
+                if (state.NextTask is not { } next)
+                {
+                    var resultSha256 = await authorityService.FinishAsync(job, authority, cancellation);
+                    await authorityService.RequireCommittedAsync(job, resultSha256, cancellation);
+                    await notifier.NotifyAsync(projectId, CancellationToken.None);
+                    return JobOutcome.Success;
+                }
+
+                var round = await authorityService.StartTaskAsync(job, authority, next.WorkItemId, cancellation);
+                await notifier.NotifyAsync(projectId, CancellationToken.None);
+                state = await store.LoadAsync(projectId, authority.RunId, cancellation);
+                var plan = state.Planning.RequireCurrentApprovedPlan();
+                var invocation = new CoordinationSourceInvocation(round, authorityService);
+                var request = new SoftwareEngineerRequest(projectId, authority.Model, objective,
+                    state.Planning.Specification!.Content, plan, state.Planning.Architecture,
+                    plan.Outline.Tasks.Single(t => t.Id == round.WorkItemId), state.Sources, round.ReferenceId,
+                    async inspection =>
+                    {
+                        await authorityService.RecordInspectionAsync(round, inspection, cancellation);
+                        await notifier.NotifyAsync(projectId, CancellationToken.None);
+                    },
+                    async (attempt, category) =>
+                    {
+                        await authorityService.RecordRejectionAsync(round, attempt, category, cancellation);
+                        await notifier.NotifyAsync(projectId, CancellationToken.None);
+                    })
+                {
+                    WorkBinding = new AgentWorkBinding(authority.RunId, round.WorkItemId, job.Id.Value),
+                    Coordination = invocation,
+                };
+                await invocation.RequireCurrentAsync(cancellation);
+                if (state.SourceFingerprint() != round.SourceSha256)
+                {
+                    throw new DomainException(ErrorCode.SourceChanged);
+                }
+
+                // A selected qualified mode is mandatory, never a hint. With the
+                // production mode switches off, the original bounded text path is used.
+                var mode = protocolAdmission is null ? null : await protocolAdmission.SelectAsync(request.Model, cancellation);
+                EngineeringResult result;
+                if (mode is not null)
+                {
+                    var qualified = qualifiedEngineer ?? throw new DomainException(ErrorCode.InvalidState);
+                    result = await qualified.ImplementAsync(request, mode, cancellation);
+                    await protocolAdmission!.RequireCurrentAsync(mode, cancellation);
+                }
+                else
+                {
+                    result = await engineer.ImplementAsync(request, cancellation);
+                    if (protocolAdmission is not null && await protocolAdmission.SelectAsync(request.Model, cancellation) is not null)
+                    {
+                        throw new DomainException(ErrorCode.DelegationNotAuthorized);
+                    }
+                }
+
+                await invocation.RequireCurrentAsync(cancellation);
+                await authorityService.CommitTaskAsync(invocation, result, mode, ledger, cancellation);
+                await notifier.NotifyAsync(projectId, CancellationToken.None);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            if (authority is not null)
+            {
+                await ChangeAsync(projectId, authority.RunId, s => s.Interrupt(restart: true, clock.GetUtcNow()),
+                    CancellationToken.None);
+            }
+
+            throw;
+        }
+        catch (DomainException error)
+        {
+            if (authority is not null)
+            {
+                await StopAsync(projectId, authority.RunId, error.Error);
+            }
+
+            return JobOutcome.Failure(error.Error);
+        }
+        catch
+        {
+            if (authority is not null)
+            {
+                await StopAsync(projectId, authority.RunId, ErrorCode.EngineeringFailed);
+            }
+
             throw;
         }
     }

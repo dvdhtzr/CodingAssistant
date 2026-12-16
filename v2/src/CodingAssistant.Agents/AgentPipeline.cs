@@ -75,13 +75,20 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
         using var timing = Ao4PerformanceDiagnostics.Start("invocation.pipeline");
         if (knowledge is not null)
         {
-            if (call.Coordination is not null)
+            if (call.Coordination is not null || call.SourceCoordination is not null || call.LeadCoordination is not null)
             {
                 throw new DomainException(ErrorCode.DelegationNotAuthorized);
             }
 
             call = knowledge.Compose(call);
         }
+
+        if (call.SourceCoordination is { } source)
+        {
+            source.RequireCall(call);
+        }
+
+        call.LeadCoordination?.RequireCall(call);
 
         // Preserve the qualified initial SE capture scope. AO4 adds metadata-only
         // traces for other contracts under separate observation availability.
@@ -174,7 +181,25 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
                 AcceptedAgentReply? receipt = null;
                 try
                 {
-                    if (roundCall.Coordination is { } coordination)
+                    if (roundCall.LeadCoordination is { } leadRound)
+                    {
+                        leadRound.RequireCall(roundCall);
+                        await leadRound.RequireCurrentAsync(cancellation);
+                        var bound = invoker as IReceiptBoundAgentInvoker ?? throw new DomainException(ErrorCode.InvalidState);
+                        receipt = await bound.InvokeBoundAsync(roundCall, leadRound.Round.Binding.ModelDigest,
+                            cancellation, leadRound.RequireCurrentAsync);
+                        text = receipt.Text;
+                    }
+                    else if (roundCall.SourceCoordination is { } sourceRound)
+                    {
+                        sourceRound.RequireCall(roundCall);
+                        await sourceRound.RequireCurrentAsync(cancellation);
+                        var bound = invoker as IReceiptBoundAgentInvoker ?? throw new DomainException(ErrorCode.InvalidState);
+                        receipt = await bound.InvokeBoundAsync(roundCall, sourceRound.Round.Authority.ModelDigest,
+                            cancellation, sourceRound.RequireCurrentAsync);
+                        text = receipt.Text;
+                    }
+                    else if (roundCall.Coordination is { } coordination)
                     {
                         await coordination.RequireCurrentAsync(cancellation);
                         var bound = invoker as IReceiptBoundAgentInvoker ?? throw new DomainException(ErrorCode.InvalidState);
@@ -222,6 +247,19 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
                 switch (await evaluation)
                 {
                     case AgentVerdict<T>.Accept accepted:
+                        if (roundCall.LeadCoordination is { } leadCandidate)
+                        {
+                            await leadCandidate.RequireCurrentAsync(cancellation);
+                            await leadCandidate.AcceptAsync(receipt ?? throw new DomainException(ErrorCode.DelegationNotAuthorized),
+                                cancellation);
+                        }
+
+                        if (roundCall.SourceCoordination is { } sourceCandidate)
+                        {
+                            await sourceCandidate.RequireCurrentAsync(cancellation);
+                            sourceCandidate.Accept(receipt ?? throw new DomainException(ErrorCode.DelegationNotAuthorized));
+                        }
+
                         if (roundCall.Coordination is { } current)
                         {
                             await current.RequireCurrentAsync(cancellation);

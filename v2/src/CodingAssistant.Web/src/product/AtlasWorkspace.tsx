@@ -43,7 +43,7 @@ function Replay({runId,frame}:{runId:string;frame:Frame}){
     if(safeInteger(raw.sequence,1)!==frame.sequence||raw.sourceRevision!==frame.sourceRevision||raw.workItemId!==frame.workItemId)throw Error('Wrong retained frame');
     const g=graph(raw.graph,runId);if(g.sourceRevision!==frame.sourceRevision)throw Error('Wrong retained graph revision');return g;
   },[runId,frame.sequence,frame.sourceRevision,frame.workItemId]);
-  const q=useProjectQuery('atlas-frame:'+runId+':'+frame.sequence,read);
+  const q=useProjectQuery('atlas-frame:'+runId+':'+frame.sequence+':'+frame.sourceRevision+':'+frame.workItemId,read);
   return <section className="planning-card"><h4>Historical graph #{frame.sequence}</h4><p>Only the graph checkpoint is retained here. Historical file text is not reconstructed from it.</p>
     {q.error&&<p role="alert">{q.error}</p>}{q.value&&<GraphView key={frame.sourceRevision} value={q.value}/>}</section>;
 }
@@ -54,7 +54,7 @@ function Drift({runId,from,to}:{runId:string;from:Frame;to:Frame}){
     return {addedEntities:safeInteger(r.addedEntities),removedEntities:safeInteger(r.removedEntities),addedRelationships:safeInteger(r.addedRelationships),removedRelationships:safeInteger(r.removedRelationships),truncated:flag(r.truncated),
       changes:rows(r.changes,10000,x=>{const c=record(x);return {operation:text(c.operation,80),category:text(c.category,80),kind:text(c.kind,120),identity:text(c.identity,2000),path:nullable(c.path,sourcePath),resolution:text(c.resolution,80)};})};
   },[runId,from.sequence,from.sourceRevision,to.sequence,to.sourceRevision]);
-  const q=useProjectQuery('atlas-drift:'+runId+':'+from.sequence+':'+to.sequence,read);
+  const q=useProjectQuery('atlas-drift:'+runId+':'+from.sequence+':'+from.sourceRevision+':'+to.sequence+':'+to.sourceRevision,read);
   return <section className="planning-card"><h4>Retained graph comparison #{from.sequence} → #{to.sequence}</h4>
     {q.error&&<p role="alert">{q.error}</p>}{q.value&&<><p>Entities +{q.value.addedEntities} / −{q.value.removedEntities} · Relationships +{q.value.addedRelationships} / −{q.value.removedRelationships}</p>
       {q.value.changes.slice(0,100).map((c,i)=><p key={i}>{c.operation} · {c.category} · {c.kind} · {c.identity} · {c.path??'No path'} · {c.resolution}</p>)}
@@ -108,5 +108,23 @@ export function AtlasWorkspace({run}:{run:Run}){
       <details><summary>Compare retained checkpoints</summary>{[{label:'From checkpoint',v:from,set:setFrom},{label:'To checkpoint',v:to,set:setTo}].map(item=><label key={item.label}>{item.label}<select value={item.v} onChange={e=>item.set(Number(e.target.value))}><option value={0}>Select</option>{q.value!.frames.map(f=><option key={f.sequence} value={f.sequence}>#{f.sequence} · {f.workItemId}</option>)}</select></label>)}
         {a&&b&&a.sequence!==b.sequence&&<Drift key={a.sequence+':'+b.sequence} runId={runId} from={a} to={b}/>}</details></>}
     <SourceEvents runId={runId}/>
+  </section>;
+}
+
+/** Only explicitly selected retained graph checkpoints for this exact run and
+ * work item. Do not substitute the latest graph for an older task selection. */
+export function TaskAtlas({runId,workItemId}:{runId:string;workItemId:string}){
+  const read=useCallback(async(c:ProductClient,p:string,s:AbortSignal)=>manifest(await c.engineering('V9AtlasReplay',p,s,{path:{runId}}),runId),[runId]);
+  const q=useProjectQuery('task-atlas-frames:'+runId,read);
+  const [selected,setSelected]=useState<Frame|null>(null),[comparison,setComparison]=useState<Frame|null>(null);
+  const frames=q.value?.filter(f=>f.workItemId===workItemId)??[];
+  const frameKey=(f:Frame)=>f.sequence+':'+f.sourceRevision+':'+f.workItemId;
+  const present=selected&&frames.some(f=>frameKey(f)===frameKey(selected));
+  const comparisonPresent=comparison&&q.value?.some(f=>frameKey(f)===frameKey(comparison));
+  return <section><p className="muted">Retained graph checkpoints for this run and work item. Their graph revisions are distinct from the selected file hashes.</p>
+    {q.loading&&<p role="status">Reading retained checkpoints…</p>}{q.error&&<p role="alert">{q.error}</p>}
+    {!q.loading&&!q.error&&!frames.length&&<p>No matching retained graph checkpoint.</p>}
+    <label>Graph checkpoint<select value={selected?frameKey(selected):''} onChange={e=>{setSelected(frames.find(f=>frameKey(f)===e.target.value)??null);setComparison(null);}} disabled={q.loading||!!q.error}><option value="">Select checkpoint</option>{selected&&!present&&<option value={frameKey(selected)}>Retained selection #{selected.sequence} (not in latest list)</option>}{frames.map(f=><option key={frameKey(f)} value={frameKey(f)}>#{f.sequence} · {f.createdUtc}</option>)}</select></label>
+    {selected&&<><p className="digest">Selected revision: {selected.sourceRevision}</p><Replay key={frameKey(selected)} runId={runId} frame={selected}/><label>Compare from another retained checkpoint<select value={comparison?frameKey(comparison):''} disabled={q.loading||!!q.error} onChange={e=>setComparison(q.value?.find(f=>frameKey(f)===e.target.value)??null)}><option value="">No comparison</option>{comparison&&!comparisonPresent&&<option value={frameKey(comparison)}>Retained selection #{comparison.sequence} (not in latest list)</option>}{q.value?.filter(f=>f.sequence!==selected.sequence).map(f=><option key={frameKey(f)} value={frameKey(f)}>#{f.sequence} · {f.workItemId}</option>)}</select></label>{comparison&&<Drift key={frameKey(comparison)+'→'+frameKey(selected)} runId={runId} from={comparison} to={selected}/>}</>}
   </section>;
 }

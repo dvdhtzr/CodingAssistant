@@ -4,15 +4,24 @@ import type { ProductOperations as NextOperations } from './generated/next.gener
 import type { ProductOperations as EngineeringOperations } from './generated/engineering.generated';
 import type { ProductOperations as AdvancedOperations } from './generated/advanced.generated';
 import type { ProductOperations as CapabilityOperations } from './generated/capabilities.generated';
+import type { ProductOperations as CoordinationOperations } from './generated/coordination.generated';
+import { coordinationStatus, coordinationGrant, sourcePreview, sourceAdmission } from './coordinationGrantModel';
 import { interviewView, decisionsView, decisionView, planReadView, planView } from './planningModel';
 import { featureView, projectList, projectView, statusView, validId } from './model';
 
-type Operations = ProductOperations & NextOperations & EngineeringOperations & AdvancedOperations & CapabilityOperations;
+type Operations = ProductOperations & NextOperations & EngineeringOperations & AdvancedOperations & CapabilityOperations & CoordinationOperations;
 type ContextReads = 'V9LocalModels' | 'V9Interview' | 'V9ArchitectureDecisions' | 'V9ArchitectureReadiness' | 'V9ImplementationPlan' | 'V9ProjectActivity';
 type Response<K extends keyof Operations> = Operations[K]['response'];
 type Body<K extends keyof Operations> = Operations[K]['body'];
 type CoreId = Exclude<keyof Operations, 'V9LocalSession'>;
 const operations = {
+  EF4CoordinationStatus: { method: 'GET', route: '/api/projects/{projectId}/coordination', status: 200 },
+  EF4CoordinationPreview: { method: 'POST', route: '/api/projects/{projectId}/coordination/preview', status: 200 },
+  EF4CoordinationApprove: { method: 'POST', route: '/api/projects/{projectId}/coordination/approve', status: 200 },
+  EF4CoordinationRevoke: { method: 'POST', route: '/api/projects/{projectId}/coordination/revoke', status: 200 },
+  EF4CoordinationReconcile: { method: 'GET', route: '/api/projects/{projectId}/coordination/grants/{grantId}', status: 200 },
+  EF4SourcePreview: { method: 'POST', route: '/api/projects/{projectId}/coordination/source-preview', status: 200 },
+  EF4SourceConfirm: { method: 'POST', route: '/api/projects/{projectId}/coordination/source-confirm', status: 200 },
   V9Status: { method: 'GET', route: '/api/status', status: 200 },
   V9Features: { method: 'GET', route: '/api/features', status: 200 },
   V9ListProjects: { method: 'GET', route: '/api/projects', status: 200 },
@@ -215,6 +224,28 @@ export class ProductClient {
       return (operation.status === 204 ? undefined : await response.json()) as Response<K>;
     }
     throw new ProductError(401, null);
+  }
+
+  async coordinationStatus(id: string, signal: AbortSignal) {
+    return coordinationStatus(await this.send('EF4CoordinationStatus', signal, id), id);
+  }
+  async coordinationPreview(id: string, body: Body<'EF4CoordinationPreview'>, signal: AbortSignal) {
+    return coordinationGrant(await this.send('EF4CoordinationPreview', signal, id, undefined, body), id, body.phase);
+  }
+  async coordinationApprove(id: string, body: Body<'EF4CoordinationApprove'>, signal: AbortSignal) {
+    return coordinationGrant(await this.send('EF4CoordinationApprove', signal, id, undefined, body), id, body.phase, body.grantId);
+  }
+  async coordinationRevoke(id: string, body: Body<'EF4CoordinationRevoke'>, signal: AbortSignal) {
+    return coordinationGrant(await this.send('EF4CoordinationRevoke', signal, id, undefined, body), id, body.phase, body.grantId);
+  }
+  async coordinationReconcile(id: string, phase: string, grantId: string, signal: AbortSignal) {
+    return coordinationGrant(await this.send('EF4CoordinationReconcile', signal, id, {phase}, undefined, undefined, {grantId}), id, phase, grantId);
+  }
+  async coordinationSourcePreview(id: string, body: Body<'EF4SourcePreview'>, signal: AbortSignal) {
+    return sourcePreview(await this.send('EF4SourcePreview', signal, id, undefined, body), id, body.grantId);
+  }
+  async coordinationSourceConfirm(id: string, body: Body<'EF4SourceConfirm'>, signal: AbortSignal) {
+    return sourceAdmission(await this.send('EF4SourceConfirm', signal, id, undefined, body), id, body.grantId);
   }
 
   async status(signal: AbortSignal) { return statusView(await this.send('V9Status', signal)); }

@@ -80,7 +80,11 @@ public sealed class InferenceLease
     }
 
     /// <summary>Observe a tool-only response without a source response hash; it cannot prove a source write.</summary>
-    public void ObserveNativeTool(string digestBefore, string digestAfter)
+    public void ObserveNativeTool(string digestBefore, string digestAfter) =>
+        ObserveNonCandidate(digestBefore, digestAfter);
+
+    /// <summary>Observed identity for a tool-only or otherwise non-source-producing qualified round.</summary>
+    public void ObserveNonCandidate(string digestBefore, string digestAfter)
     {
         if (Role != AgentRole.SoftwareEngineer || State != InferenceLeaseState.Active ||
             ModelDigest is not null || ResponseSha256 is not null || !Sha256Hex.IsValid(digestBefore) ||
