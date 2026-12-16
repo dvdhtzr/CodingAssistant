@@ -1,6 +1,6 @@
-# AEI benchmark charter — proposed v1.0
+# AEI benchmark charter — v1.0
 
-Status: prepared in AEI-0, pending owner acceptance. Governs AEI-1 and AEI-10, plus milestone-specific controlled experiments. Does not authorize inference, arbitrary generated execution, changes to trusted verification or main merge. Roadmap remains authoritative.
+Status: owner-approved charter direction and provisional capability mapping on 2026-12-15. Exact cohort, model pins, effort ceilings, and holdout threshold remain to be locked at the specified AEI gates. Governs AEI-1 and AEI-10, plus milestone-specific controlled experiments. Does not authorize inference, arbitrary generated execution, changes to trusted verification or main merge. Roadmap remains authoritative.
 
 ## Hypothesis
 
