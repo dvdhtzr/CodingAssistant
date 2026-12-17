@@ -215,6 +215,8 @@ test('failed run offers scoped resume and clearly distinguishes restarting from 
   }));
   assert.match(html, /Resume remaining 1 assignment\(s\)/);
   assert.match(html, /Start a separate new run from task 1/);
+  assert.match(html, /engineering-now-working" data-state="stopped"/);
+  assert.doesNotMatch(html, /engineering-run-dot/);
   assert.match(html, /MODEL_OUTPUT_REJECTED/);
   assert.match(html, /Assignment 2 · 0 source file\(s\)/);
 });
