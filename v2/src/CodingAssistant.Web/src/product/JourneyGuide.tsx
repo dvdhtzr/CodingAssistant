@@ -18,7 +18,7 @@ export function JourneyGuide({state,destination,activity,reload,continueTo,onFlo
     </div>
     {error&&<p role="alert" className="error">{error}</p>}
     {uncertain||reconciling?<button className="primary" disabled={reconciling} onClick={reconcile}>Reconcile saved operation</button>:
-      state.action==='refresh'?<button onClick={reload}>Refresh saved journey</button>:
+      state.action==='refresh'?<button className="journey-refresh" onClick={reload}>Refresh saved journey</button>:
       label?<div className="journey-next"><p><strong>Next:</strong> {label}</p>
         {journeyAnchor(state)&&<button className="journey-jump" onClick={()=>continueTo(state)}>{away?'Continue to '+stageTitle[state.stage]:'Go to recommended controls'}</button>}</div>:
       away&&journeyAnchor(state)?<button onClick={()=>continueTo(state)}>Inspect current work</button>:null}

@@ -38,6 +38,7 @@ select,summary,[tabindex]{outline-offset:3px}select:focus-visible,summary:focus-
 .journey-guide p{margin:6px 0;font-size:13px}.journey-stage{font-weight:650;color:var(--text)}
 .journey-last,.journey-boundary{font-size:12px!important}.journey-next{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .journey-next p{flex:1 1 180px}.journey-jump{font-size:12px}.journey-objective{margin:10px 0;color:var(--muted);font-size:13px}
+.journey-refresh{font-size:12px;color:var(--muted);border-color:var(--line);background:transparent}
 .journey-floor-anchor{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:10px;padding-top:8px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
 [id^=journey-],[id^=review-]{scroll-margin-top:80px}
 @media(max-width:700px){[id^=journey-],[id^=review-]{scroll-margin-top:12px}.journey-guide{padding:12px}}
