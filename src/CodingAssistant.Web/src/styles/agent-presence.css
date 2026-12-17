@@ -249,6 +249,11 @@
   font-size: .77rem;
   line-height: 1.45;
 }
+.engineering-now-working[data-state="stopped"] {
+  border-color: #5a5964;
+  background: #20242c;
+  color: #c7c8d0;
+}
 .engineering-run-dot {
   flex: none;
   width: 9px;
