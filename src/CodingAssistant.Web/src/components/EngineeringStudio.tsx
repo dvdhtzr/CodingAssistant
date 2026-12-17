@@ -518,3 +518,53 @@ export function EngineeringStudio({ token, task, onTeam, active = true }: {
             </div>
             <p className="ca-studio-role-state" data-state={inspected.state}>
               {inspected.status}</p>
+            <p className="ca-studio-specialist-goal">{inspected.agent.goal}</p>
+            {inspected.agent.id === 'TechnicalLead' &&
+              <CollaborationPanel key={task.id} token={token} taskId={task.id} />}
+            {inspected.agent.id === 'LeadSoftwareEngineer' &&
+              <LeadReviewPanel key={task.id} token={token} taskId={task.id}
+                source={saved?.engineering ?? null} snapshot={saved?.lead ?? null} />}
+            <div className="ca-studio-specialist-facts">
+              <span>MODEL FOR NEW WORK</span>
+              <strong>{inspected.modelForNextRun ?? 'Model preference unavailable'}</strong>
+              {inspected.modelForCurrentRun && <>
+                <span>MODEL PINNED TO ACTIVE WORK</span>
+                <strong>{inspected.modelForCurrentRun}</strong>
+              </>}
+              <span>CURRENT SAVED EVIDENCE</span>
+              <p>{inspected.assignment}</p>
+              <span>RECORDED HANDOFFS</span>
+              <p>{inspected.handoffCount} saved</p>
+            </div>
+            <details className="ca-studio-specialist-story">
+              <summary>Working style & background</summary>
+              <p>{inspected.agent.workingStyle}</p>
+              <p>{inspected.agent.backstory}</p>
+              <small>Fictional role background, not a record of actual work.</small>
+            </details>
+            <div className="ca-studio-specialist-actions">
+              <button type="button" className="ca-studio-text-action"
+                onClick={() => { if (stages[inspected.agent.id])
+                  navigate(stages[inspected.agent.id]); }}>Open role work</button>
+              {inspected.agent.id !== 'ProductOwner' &&
+                <button type="button" className="ca-studio-text-action"
+                  onClick={openRoleModels}>Change model</button>}
+            </div>
+            <div className="ca-studio-specialist-activity">
+              <span className="ca-studio-eyebrow">SPECIALIST RECORDS</span>
+              {relatedActivity.length ? <ol>{relatedActivity.slice(0, 4).map(item =>
+                <li key={item.id}><strong>{item.title}</strong>
+                  <small>{item.detail}</small></li>)}</ol> :
+                <p className="ca-studio-muted">No work receipts involving this specialist.</p>}
+            </div>
+            <p className="ca-studio-verification">Executable tools: {inspected.agent.canExecuteCode ?
+              'Requires host authorization' : 'Not authorized'}.
+              Identity and personality do not grant execution rights.</p>
+          </> : <p className="ca-studio-muted">Select a team member to inspect.</p>}
+        </section>}
+        <p className="ca-studio-verification">Saved source and static QA are not
+          independently built or verified. Runtime testing requires separate approval.</p>
+      </aside>
+    </div>
+  </section>;
+}
