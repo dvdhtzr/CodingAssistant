@@ -153,6 +153,39 @@ public sealed class MafCollaborationLead(IMafChatClientFactory? factory=null):IC
 
 public sealed class CollaborationStore(TaskStore tasks)
 {
+    internal static CollaborationDecision? FallbackDecision(CollaborationInput input)
+    {
+        // If the Technical Lead model cannot produce a valid routing decision,
+        // continue only with host-safe evidence work. Never synthesize a
+        // finding classification or an owner repair approval.
+        foreach(var action in new[]{"ReviewCode","ReviewAcceptance","RecheckIssue",
+            "InvestigateStall","RefineStall","RequestRecoveryRepair",
+            "RequestOwnerRepair","AwaitQualifiedVerification","Escalate"})
+        {
+            if(!input.AllowedActions.Contains(action,StringComparer.Ordinal))continue;
+            if(action=="RecheckIssue")
+            {
+                var issue=input.RecheckCandidates?.OrderBy(i=>i.Id,StringComparer.Ordinal).FirstOrDefault();
+                if(issue is null)continue;
+                return new(action,"Host fallback after invalid model routing response.",issue.Id);
+            }
+            if(action=="RequestRecoveryRepair"&&input.RecoveryTarget is not null)
+                return new(action,"Host fallback within the independently supported repair scope.",
+                    input.RecoveryTarget.IssueId);
+            if(action=="RequestOwnerRepair")
+            {
+                var issue=input.Issues.Where(i=>i.State=="ConfirmedDefect")
+                    .OrderBy(i=>i.Id,StringComparer.Ordinal).FirstOrDefault();
+                if(issue is null)continue;
+                return new(action,"Host fallback for the confirmed defect repair plan.",issue.Id);
+            }
+            if(action=="Escalate")
+                return new(action,"The model could not route this session; preserve it for inspection.");
+            return new(action,"Host fallback after invalid model routing response.");
+        }
+        return null;
+    }
+
     internal static void Initialize(SqliteConnection db)
     {
         TaskStore.Execute(db,null,"""
@@ -969,9 +1002,15 @@ public sealed class CollaborationCoordinator(TaskStore tasks,CollaborationStore 
                                 decision=await lead.DecideAsync(input,token);
                             break;
                         }
-                        catch(StoreFailure error) when
-                            (error.Code=="MODEL_OUTPUT_REJECTED" && attempt<maxDecisionAttempts)
+                        catch(StoreFailure error) when(error.Code=="MODEL_OUTPUT_REJECTED")
                         {
+                            if(attempt>=maxDecisionAttempts)
+                            {
+                                var fallback=CollaborationStore.FallbackDecision(input);
+                                if(fallback is null)throw;
+                                decision=fallback;
+                                break;
+                            }
                             token.ThrowIfCancellationRequested();
                         }
                     }
