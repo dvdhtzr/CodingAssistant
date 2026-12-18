@@ -74,6 +74,7 @@ test('project switcher closes after selecting a project and visually groups its 
   const source = readFileSync('src/components/Workbench.tsx', 'utf8');
   const css = readFileSync('src/styles/design-system.css', 'utf8');
   assert.match(source, /switcherRef\.current\.open = false/);
+  assert.match(source, /setQuery\('\'\);/);
   assert.match(css, /\.ca-ctx-switcher\[open\] > \.wb-project-switcher-trigger/);
   assert.match(css, /color-mix\(in srgb,var\(--ca-teal\) 38%,var\(--ca-line\)\)/);
 });
