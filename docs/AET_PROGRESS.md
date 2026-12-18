@@ -2,7 +2,7 @@
 
 ## Technical Lead escalation repair loop — source implementation pending Windows validation — 2026-12-18
 
-Added a narrow EF7 usability/behavior correction around the existing bounded repair workflow. A current confirmed defect plus exact delegated repair permission now receives a host-required `RequestOwnerRepair` decision and enters the owner-approved Technical Lead fix implementation plan checkpoint; the model cannot convert that actionable escalation into a terminal `LEAD_ESCALATION`. The existing exact source binding, owner confirmation, Software Engineer repair, independent review and repeatable continuation safeguards remain in force. Unconfirmed or ambiguous findings still escalate for inspection.
+Added a narrow EF7 usability/behavior correction around the existing bounded repair workflow. Concrete current Lead findings plus exact delegated repair permission now turn a Technical Lead escalation into the owner-approved Technical Lead fix implementation plan checkpoint; the owner may classify and approve the exact finding, and the model cannot convert that actionable escalation into a terminal `LEAD_ESCALATION`. The existing exact source binding, owner confirmation, Software Engineer repair, independent review and repeatable continuation safeguards remain in force. Unconfirmed or ambiguous findings still escalate for inspection.
 
 - Changes: `src/CodingAssistant.Api/Collaboration/CollaborationCoordinator.cs`, `src/CodingAssistant.Web/src/components/CollaborationPanel.tsx`.
 - Frontend production build and workbench suite passed: 125 tests, zero failures.
