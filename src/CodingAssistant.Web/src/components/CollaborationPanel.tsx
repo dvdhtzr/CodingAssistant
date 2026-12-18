@@ -231,7 +231,7 @@ export function CollaborationPanel({token,taskId,guided=false}:{token:string;tas
         linkedRepair?'Repair '+linkedRepair.state:job?stateLabel[job.state]??job.state:'Not started'}</strong></div>
     {guided&&<p className="ca-coordination-guidance">
       {job?.state==='Failed'&&job.reason==='MODEL_OUTPUT_REJECTED'
-        ? 'The Technical Lead returned an invalid response, so no fix plan was created. Retry the review or choose a different local model.'
+        ? 'The Technical Lead returned invalid responses after three bounded attempts, so no fix plan was created. Retry the review or choose a different local model.'
         : job?.state==='AwaitingOwner'&&job.reason==='EXACT_REPAIR_APPROVAL_REQUIRED'
         ? 'The Technical Lead prepared a fix plan. Review it below and approve it to continue.'
         : job?.state==='Escalated'
