@@ -156,6 +156,18 @@ export async function deleteTask(token: string, taskId: string): Promise<void> {
   }
 }
 
+export type WorkflowResetScope = 'quality' | 'engineering' | 'plan' |
+  'architecture' | 'discovery' | 'all';
+
+export async function resetWorkflow(token: string, taskId: string,
+  scope: WorkflowResetScope): Promise<void> {
+  if (!/^[0-9a-f]{64}$/.test(token)) throw new Error('Owner token must be 64 lowercase hex characters.');
+  if (!isHexId(taskId)) throw new Error('Invalid project identifier.');
+  await api(token, '/api/tasks/' + taskId + '/workflow-reset', {
+    scope, confirmation: 'RESET ' + scope.toUpperCase() + ' ' + taskId,
+  });
+}
+
 export function newRequestId(): string {
   return crypto.randomUUID().replaceAll('-', '');
 }

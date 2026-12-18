@@ -67,6 +67,8 @@ test('Context-bar project switcher keeps search, selection and guarded deletion'
   assert.match(html, /Search saved projects/);
   assert.match(html, /aria-label="Delete project Offline Notes"/);
   assert.match(html, /aria-expanded="false"/);
+  assert.match(html, /Reset project steps/);
+  assert.match(html, /Reset from/);
   assert.doesNotMatch(html, /Delete permanently/);
 });
 

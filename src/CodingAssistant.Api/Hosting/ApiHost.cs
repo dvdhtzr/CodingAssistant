@@ -422,6 +422,13 @@ public static class ApiHost
                 db.DeleteTask(id);
                 return Results.NoContent();
             }));
+        app.MapPost("/api/tasks/{id}/workflow-reset", (
+                string id, ResetWorkflowRequest input, TaskStore db) =>
+            Safe(() =>
+            {
+                db.ResetWorkflow(id, input);
+                return Results.Ok(new { reset = true, scope = input.Scope });
+            }));
         // Static HTML generation returns text only: no agent, tools or project writes.
         app.MapGet("/api/tasks/{id}/html", (string id, HtmlArtifactStore artifacts) =>
             Safe(() => {

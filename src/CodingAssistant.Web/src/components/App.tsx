@@ -6,7 +6,7 @@ import { WorkbenchInspector, WorkbenchSidebar, ProjectSwitcher,
   type WorkbenchView } from './Workbench';
 import * as signalR from '@microsoft/signalr';
 import {
-  api, deleteTask, bootstrapLocalSession, newRequestId, isHexId,
+  api, deleteTask, resetWorkflow, bootstrapLocalSession, newRequestId, isHexId,
   type ApiStatus, type TaskItem, type TaskView, type RunItem,
   type RunEvent, type EventPage, type ExecutionView, type PlanItem,
   type HtmlArtifact, type HtmlArtifactResponse,
@@ -451,6 +451,24 @@ export default function App() {
                 setError(code.includes('BUILD_BUSY') || code.includes('EXECUTION_BUSY')
                   ? 'This project has an active job. Stop or complete it before deletion.'
                   : 'Could not delete project: ' + code);
+                return false;
+              } finally {
+                setBusy('');
+              }
+            }}
+            onResetTask={async (id, scope) => {
+              setBusy('reset-workflow');
+              setError('');
+              try {
+                await resetWorkflow(token, id, scope);
+                await fetchTasks();
+                refreshTask();
+                return true;
+              } catch (cause) {
+                const code = cause instanceof Error ? cause.message : 'Unknown error';
+                setError(code.includes('BUILD_BUSY') || code.includes('EXECUTION_BUSY')
+                  ? 'Stop the active project operation before resetting its steps.'
+                  : 'Could not reset project steps: ' + code);
                 return false;
               } finally {
                 setBusy('');

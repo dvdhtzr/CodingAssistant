@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, type ApiStatus, type RunItem, type TaskItem, type TaskView } from '../lib/api';
+import { api, type ApiStatus, type RunItem, type TaskItem, type TaskView, type WorkflowResetScope } from '../lib/api';
 import { MafHandoffTimeline } from './MafHandoffTimeline';
 import { AgentIdentityPanel } from './AgentIdentityPanel';
 
@@ -46,15 +46,17 @@ export function WorkbenchSidebar({ selectedId, view, disabled, onNewProject,
 /** Project switcher: lives in the context bar. Search, switch between, and
  *  guarded deletion of saved local projects. */
 export function ProjectSwitcher({ tasks, selectedId, disabled, onSelectTask,
-  onRefresh, onDeleteTask }: {
+  onRefresh, onDeleteTask, onResetTask }: {
   tasks: TaskItem[];
   selectedId: string;
   disabled: boolean;
   onSelectTask: (id: string) => void;
   onRefresh: () => void;
   onDeleteTask: (id: string) => Promise<boolean>;
+  onResetTask: (id: string, scope: WorkflowResetScope) => Promise<boolean>;
 }) {
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const [resetting, setResetting] = useState<{ id: string; scope: WorkflowResetScope } | null>(null);
   const [query, setQuery] = useState('');
   const switcherRef = useRef<HTMLDetailsElement>(null);
   const matchingTasks = tasks.filter(task =>
@@ -101,6 +103,33 @@ export function ProjectSwitcher({ tasks, selectedId, disabled, onSelectTask,
             Delete
           </button>
         </div>
+        {selectedId === task.id && <details className="wb-reset-project">
+          <summary>Reset project steps</summary>
+          <p>Move this project back to an earlier step. Existing source and approvals after that step are removed from the active workflow.</p>
+          <label>Reset from
+            <select aria-label="Reset project from" defaultValue="quality"
+              onChange={event => setResetting({ id: task.id, scope: event.target.value as WorkflowResetScope })}>
+              <option value="quality">QA / Quality</option>
+              <option value="engineering">Software Engineering</option>
+              <option value="plan">Technical Lead plan</option>
+              <option value="architecture">Solution Architecture</option>
+              <option value="discovery">Product Owner requirements</option>
+              <option value="all">Everything except the project record</option>
+            </select>
+          </label>
+          <div className="wb-delete-actions">
+            <button type="button" className="outline" disabled={disabled || resetting?.id === task.id}
+              onClick={() => {
+                const scope = resetting?.id === task.id ? resetting.scope : 'quality';
+                setResetting({ id: task.id, scope });
+                void onResetTask(task.id, scope).then(success => {
+                  if (success) setResetting(null);
+                });
+              }}>
+              {resetting?.id === task.id ? 'Resetting…' : 'Reset selected steps'}
+            </button>
+          </div>
+        </details>}
         {confirmingId === task.id && <div className="wb-delete-confirm"
           role="group" aria-label={'Confirm deletion of ' + task.title}>
           <strong>Delete “{task.title}”?</strong>

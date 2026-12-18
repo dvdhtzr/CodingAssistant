@@ -17,6 +17,7 @@ public sealed record TaskView(TaskItem Task, PlanItem? Plan);
 public sealed record CreateTaskRequest(string? Title, string? Objective, string? RequestId);
 public sealed record DraftPlanRequest(string? Summary, int ExpectedVersion);
 public sealed record ApprovePlanRequest(int Version, string? Approval);
+public sealed record ResetWorkflowRequest(string? Scope, string? Confirmation);
 
 public sealed class StoreFailure(string code) : Exception(code)
 {
@@ -146,6 +147,12 @@ public sealed class TaskStore
               status TEXT NOT NULL CHECK(status IN ('Pending','Approved','Superseded')),
               approved_utc TEXT,
               PRIMARY KEY(task_id,version)
+            );
+            CREATE TABLE IF NOT EXISTS workflow_reset_events (
+              id TEXT PRIMARY KEY NOT NULL,
+              task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+              scope TEXT NOT NULL,
+              created_utc TEXT NOT NULL
             );
             """);
         EngineeringMessageStore.Initialize(connection);
@@ -378,6 +385,8 @@ public sealed class TaskStore
             "DELETE FROM html_artifacts WHERE task_id=@id",
             "DELETE FROM repair_triage_decisions WHERE proposal_id IN (SELECT id FROM repair_proposals WHERE task_id=@id)",
             "DELETE FROM engineering_collaboration_repairs WHERE task_id=@id",
+            "DELETE FROM engineering_collaboration_steps WHERE collaboration_id IN (SELECT id FROM engineering_collaborations WHERE task_id=@id)",
+            "DELETE FROM engineering_collaborations WHERE task_id=@id",
             "DELETE FROM repair_cycles WHERE task_id=@id",
             "DELETE FROM repair_proposals WHERE task_id=@id",
             "DELETE FROM lead_review_files WHERE review_id IN (SELECT id FROM lead_reviews WHERE task_id=@id)",
@@ -394,6 +403,12 @@ public sealed class TaskStore
             "DELETE FROM engineering_run_files WHERE run_id IN (SELECT id FROM engineering_runs WHERE task_id=@id)",
             "DELETE FROM engineering_run_events WHERE run_id IN (SELECT id FROM engineering_runs WHERE task_id=@id)",
             "DELETE FROM engineering_run_tasks WHERE run_id IN (SELECT id FROM engineering_runs WHERE task_id=@id)",
+            "DELETE FROM engineering_messages WHERE task_id=@id",
+            "DELETE FROM engineering_activity WHERE task_id=@id",
+            "DELETE FROM engineering_agent_communications WHERE task_id=@id",
+            "DELETE FROM engineering_issue_challenges WHERE task_id=@id",
+            "DELETE FROM engineering_issue_decisions WHERE task_id=@id",
+            "DELETE FROM engineering_issue_verifications WHERE task_id=@id",
             "DELETE FROM engineering_runs WHERE task_id=@id",
             "DELETE FROM implementation_plans WHERE task_id=@id",
             "DELETE FROM maf_handoffs WHERE task_id=@id",
@@ -401,10 +416,131 @@ public sealed class TaskStore
             "DELETE FROM interview_specs WHERE task_id=@id",
             "DELETE FROM interview_messages WHERE task_id=@id",
             "DELETE FROM interview_sessions WHERE task_id=@id",
+            "DELETE FROM workflow_reset_events WHERE task_id=@id",
             "DELETE FROM tasks WHERE id=@id",
         })
             Execute(db, tx, sql, ("@id", id));
         tx.Commit();
+    }
+
+    /// <summary>
+    /// Clears the selected current workflow suffix while retaining the project
+    /// record and a durable reset receipt. Historical agent rows are removed
+    /// from the active project view deliberately; the reset itself remains
+    /// recorded. Running work and execution are never cancelled implicitly.
+    /// </summary>
+    public void ResetWorkflow(string id, ResetWorkflowRequest input)
+    {
+        CheckId(id);
+        var scope = input.Scope?.Trim().ToLowerInvariant();
+        if (scope is not ("quality" or "engineering" or "plan" or
+            "architecture" or "discovery" or "all"))
+            throw new StoreFailure("INVALID_INPUT");
+        if (input.Confirmation != "RESET " + scope.ToUpperInvariant() + " " + id)
+            throw new StoreFailure("RESET_CONFIRMATION_REQUIRED");
+
+        using var db = Open();
+        using var tx = db.BeginTransaction();
+        _ = FindTask(db, tx, id) ?? throw new StoreFailure("NOT_FOUND");
+        EnsureResetIsIdle(db, tx, id);
+
+        var now = DateTimeOffset.UtcNow.ToString("O");
+        Execute(db, tx, "INSERT INTO workflow_reset_events(id,task_id,scope,created_utc) VALUES(@event,@task,@scope,@now)",
+            ("@event", Guid.NewGuid().ToString("N")), ("@task", id),
+            ("@scope", scope), ("@now", now));
+
+        var cleanup = WorkflowCleanupStatements(scope);
+        foreach (var sql in cleanup)
+            Execute(db, tx, sql, ("@id", id));
+
+        if (scope == "all" || scope == "discovery")
+            Execute(db, tx, "UPDATE tasks SET status='Draft',current_version=0 WHERE id=@id", ("@id", id));
+        tx.Commit();
+    }
+
+    private static void EnsureResetIsIdle(SqliteConnection db, SqliteTransaction tx, string id)
+    {
+        if (Scalar(db, tx, "SELECT 1 FROM engineering_collaborations WHERE task_id=@id AND state='Running' LIMIT 1", ("@id", id)) is not null ||
+            Scalar(db, tx, "SELECT 1 FROM engineering_source_smoke WHERE task_id=@id AND state='Running' LIMIT 1", ("@id", id)) is not null ||
+            Scalar(db, tx, "SELECT 1 FROM project_drafts WHERE task_id=@id AND state='Running' LIMIT 1", ("@id", id)) is not null ||
+            Scalar(db, tx, "SELECT 1 FROM lead_reviews WHERE task_id=@id AND state='Running' LIMIT 1", ("@id", id)) is not null ||
+            Scalar(db, tx, "SELECT 1 FROM qa_reviews WHERE task_id=@id AND state='Running' LIMIT 1", ("@id", id)) is not null ||
+            Scalar(db, tx, "SELECT 1 FROM engineering_runs WHERE task_id=@id AND state='Running' LIMIT 1", ("@id", id)) is not null)
+            throw new StoreFailure("BUILD_BUSY");
+        if (Scalar(db, tx, """
+            SELECT 1 FROM run_executions AS e JOIN run_intents AS r ON r.id=e.run_id
+            WHERE r.task_id=@id AND e.state IN ('Starting','Running','Cancelling','RecoveryBlocked') LIMIT 1
+            """, ("@id", id)) is not null)
+            throw new StoreFailure("EXECUTION_BUSY");
+    }
+
+    private static IReadOnlyList<string> WorkflowCleanupStatements(string scope)
+    {
+        var all = new[] {
+            "DELETE FROM project_draft_files WHERE draft_id IN (SELECT id FROM project_drafts WHERE task_id=@id)",
+            "DELETE FROM project_draft_events WHERE draft_id IN (SELECT id FROM project_drafts WHERE task_id=@id)",
+            "DELETE FROM project_draft_architecture WHERE draft_id IN (SELECT id FROM project_drafts WHERE task_id=@id)",
+            "DELETE FROM task_build_events WHERE build_id IN (SELECT id FROM task_builds WHERE task_id=@id)",
+            "DELETE FROM execution_events WHERE run_id IN (SELECT id FROM run_intents WHERE task_id=@id)",
+            "DELETE FROM run_executions WHERE run_id IN (SELECT id FROM run_intents WHERE task_id=@id)",
+            "DELETE FROM run_events WHERE run_id IN (SELECT id FROM run_intents WHERE task_id=@id)",
+            "DELETE FROM project_drafts WHERE task_id=@id",
+            "DELETE FROM task_builds WHERE task_id=@id",
+            "DELETE FROM run_intents WHERE task_id=@id",
+            "DELETE FROM qa_skill_use_events WHERE task_id=@id",
+            "DELETE FROM discovery_skill_use_events WHERE task_id=@id",
+            "DELETE FROM skill_use_events WHERE task_id=@id",
+            "DELETE FROM skill_review_events WHERE task_id=@id",
+            "DELETE FROM html_artifacts WHERE task_id=@id",
+            "DELETE FROM repair_triage_decisions WHERE proposal_id IN (SELECT id FROM repair_proposals WHERE task_id=@id)",
+            "DELETE FROM engineering_collaboration_repairs WHERE task_id=@id",
+            "DELETE FROM engineering_collaboration_steps WHERE collaboration_id IN (SELECT id FROM engineering_collaborations WHERE task_id=@id)",
+            "DELETE FROM engineering_collaborations WHERE task_id=@id",
+            "DELETE FROM repair_cycles WHERE task_id=@id",
+            "DELETE FROM repair_proposals WHERE task_id=@id",
+            "DELETE FROM lead_review_files WHERE review_id IN (SELECT id FROM lead_reviews WHERE task_id=@id)",
+            "DELETE FROM lead_reviews WHERE task_id=@id",
+            "DELETE FROM qa_static_preflight WHERE qa_id IN (SELECT id FROM qa_reviews WHERE task_id=@id)",
+            "DELETE FROM qa_review_files WHERE qa_id IN (SELECT id FROM qa_reviews WHERE task_id=@id)",
+            "DELETE FROM qa_review_events WHERE qa_id IN (SELECT id FROM qa_reviews WHERE task_id=@id)",
+            "DELETE FROM qa_reviews WHERE task_id=@id",
+            "DELETE FROM engineering_atlas_snapshots WHERE run_id IN (SELECT id FROM engineering_runs WHERE task_id=@id)",
+            "DELETE FROM engineering_atlas_graph_deltas WHERE run_id IN (SELECT id FROM engineering_runs WHERE task_id=@id)",
+            "DELETE FROM engineering_atlas_events WHERE run_id IN (SELECT id FROM engineering_runs WHERE task_id=@id)",
+            "DELETE FROM engineering_run_files WHERE run_id IN (SELECT id FROM engineering_runs WHERE task_id=@id)",
+            "DELETE FROM engineering_run_events WHERE run_id IN (SELECT id FROM engineering_runs WHERE task_id=@id)",
+            "DELETE FROM engineering_run_tasks WHERE run_id IN (SELECT id FROM engineering_runs WHERE task_id=@id)",
+            "DELETE FROM engineering_messages WHERE task_id=@id",
+            "DELETE FROM engineering_activity WHERE task_id=@id",
+            "DELETE FROM engineering_agent_communications WHERE task_id=@id",
+            "DELETE FROM engineering_issue_challenges WHERE task_id=@id",
+            "DELETE FROM engineering_issue_decisions WHERE task_id=@id",
+            "DELETE FROM engineering_issue_verifications WHERE task_id=@id",
+            "DELETE FROM engineering_runs WHERE task_id=@id",
+            "DELETE FROM upfront_team_authorizations WHERE task_id=@id",
+            "DELETE FROM engineering_delegation WHERE task_id=@id",
+            "DELETE FROM engineering_routine_repair_scope WHERE task_id=@id",
+            "DELETE FROM engineering_routine_repair_admissions WHERE task_id=@id",
+            "DELETE FROM implementation_plans WHERE task_id=@id",
+            "DELETE FROM maf_handoffs WHERE task_id=@id",
+            "DELETE FROM architecture_decisions WHERE task_id=@id",
+            "DELETE FROM interview_specs WHERE task_id=@id",
+            "DELETE FROM interview_messages WHERE task_id=@id",
+            "DELETE FROM interview_sessions WHERE task_id=@id",
+            "DELETE FROM agent_role_models WHERE task_id=@id",
+            "DELETE FROM plans WHERE task_id=@id",
+            "DELETE FROM workflow_reset_events WHERE task_id=@id"
+        };
+        var selected = scope switch
+        {
+            "quality" => Enumerable.Range(15, 12).ToHashSet(),
+            "engineering" => Enumerable.Range(15, 25).ToHashSet(),
+            "plan" => Enumerable.Range(15, 31).ToHashSet(),
+            "architecture" => Enumerable.Range(15, 32).ToHashSet(),
+            "discovery" or "all" => Enumerable.Range(0, all.Length - 1).ToHashSet(),
+            _ => throw new StoreFailure("INVALID_INPUT")
+        };
+        return all.Where((_, index) => selected.Contains(index)).ToArray();
     }
 
     public IReadOnlyList<TaskItem> ListTasks(int limit = 50)
