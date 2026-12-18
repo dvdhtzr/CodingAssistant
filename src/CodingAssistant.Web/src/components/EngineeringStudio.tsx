@@ -303,11 +303,21 @@ export function EngineeringStudio({ token, task, onTeam, active = true }: {
         <InterviewStudio token={token} task={task} studioCanvas guidedOwner
           focusRequest={request} onStageSelected={onGuidedStageSelected}/>
       </div>:<div className="ca-guided-content">
-        <div className="ca-guided-roster" aria-label="Recorded team status">
-          {status.map(item=><div key={item.agent.id} data-active={item.active} className="ca-guided-role">
+        <div className="ca-coordination-map" aria-label="Recorded team status">
+          <p className="ca-coordination-map-label"><strong>Product Owner hub</strong><span>All explicit agent communication routes through the Product Owner.</span></p>
+          <p className="ca-coordination-map-rule">No spoke-to-spoke communication.</p>
+          <div className="ca-guided-roster ca-guided-hub" aria-label="Product Owner hub">
+          {status.filter(item=>item.agent.id==='ProductOwner').map(item=><div key={item.agent.id} data-active={item.active} className="ca-guided-role">
             <span className="ca-studio-avatar" aria-hidden="true">{item.agent.role.split(' ').map(w=>w[0]).join('').slice(0,2)}</span>
             <strong>{item.agent.role}</strong><small>{item.status}</small>
           </div>)}
+          </div>
+          <div className="ca-guided-roster ca-guided-spokes" aria-label="Coordination spokes">
+          {status.filter(item=>item.agent.id!=='ProductOwner').map(item=><div key={item.agent.id} data-active={item.active} className="ca-guided-role">
+            <span className="ca-studio-avatar" aria-hidden="true">{item.agent.role.split(' ').map(w=>w[0]).join('').slice(0,2)}</span>
+            <strong>{item.agent.role}</strong><small>{item.status}</small>
+          </div>)}
+          </div>
         </div>
         <section className="ca-guided-next" aria-label="Next project action">
           {teamError||decisionError ? <><h2>Unable to refresh project status</h2><p>Wait for current saved evidence before starting new work.</p></> :

@@ -35,6 +35,9 @@ test('Engineering Studio opens with accessible supervision and no mounted specia
   assert.match(html, /aria-label="AI Engineering Studio"/);
   assert.match(html, /aria-label="Project supervision"/);
   assert.match(html, /aria-label="Recorded team status"/);
+  assert.match(html, /Product Owner hub/);
+  assert.match(html, /No spoke-to-spoke communication/);
+  assert.match(html, /aria-label="Coordination spokes"/);
   assert.match(html, /aria-label="Next project action"/);
   assert.match(html, /Inspect workspaces/);
   assert.match(html, /Reading saved project state/);

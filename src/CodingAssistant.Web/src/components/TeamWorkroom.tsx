@@ -98,13 +98,14 @@ export function TeamWorkroomView({ evidence, onNavigate }: {
       <div>
         <span className="wb-kicker">AGENT TEAM / RECORDED WORK</span>
         <h3>Engineering team</h3>
-        <p>Independent host-defined MAF roles, saved assignments, and actual handoffs.</p>
+        <p>Product Owner hub, five spokes, saved assignments, and host-recorded orchestration evidence.</p>
       </div>
       <span className="team-workroom-evidence">
         {evidence.agents.length} roles · {evidence.events.length} saved handoffs
       </span>
     </div>
     {!summary.length ? <p className="wb-muted">No agents are registered.</p> : <>
+      <p className="team-workroom-boundary team-workroom-routing">No spoke-to-spoke communication. Explicit proposals route through the Product Owner; assignment/completion rows are host records.</p>
       <div className="team-workroom-roster"
         role="group" aria-label="Select an engineering specialist">
         {summary.map(item => <button type="button" key={item.agent.id}

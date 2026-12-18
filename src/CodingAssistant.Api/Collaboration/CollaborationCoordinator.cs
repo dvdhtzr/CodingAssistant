@@ -1267,9 +1267,9 @@ public sealed class CollaborationCoordinator(TaskStore tasks,CollaborationStore 
     }
     private void PublishRepairRequest(CollaborationRun job,EngineeringIssue issue,string rationale)
     {
-        // Direct message is a real Technical Lead decision, bound to an
-        // existing assignment. A carried-forward file may lack a fresh
-        // assignment receipt; never manufacture one merely for the UI.
+        // Explicit communication is routed to the Product Owner hub. The
+        // host-owned assignment remains the source of repair authority; this
+        // is not direct Technical Lead -> Software Engineer chat.
         using var db=tasks.Open();
         var assignment=TaskStore.Scalar(db,null,"""
             SELECT CAST(m.sequence AS TEXT) FROM engineering_messages m
@@ -1283,7 +1283,7 @@ public sealed class CollaborationCoordinator(TaskStore tasks,CollaborationStore 
         if(policy is null || !policy.Operations.Contains("SendMessage",StringComparer.Ordinal))return;
         new AgentCommunicationStore(tasks).Publish(new(job.TaskId,job.RunId,item,long.Parse(assignment),
             "TechnicalLead",job.SourceSha256,job.PolicyRevision,job.PolicySha256,Guid.NewGuid().ToString("N")),
-            new("SoftwareEngineer","RepairRequested",rationale));
+            new("ProductOwner","RepairRequested",rationale));
     }
 
     public CollaborationSnapshot Cancel(string taskId,string id)

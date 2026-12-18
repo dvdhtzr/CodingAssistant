@@ -64,6 +64,7 @@
   display: grid;
   gap: .95rem;
 }
+.team-workroom-routing{margin:0;padding:.55rem .7rem;border:1px solid #397d84;border-radius:8px;color:#c8dedb;font-size:.74rem;line-height:1.4;}
 .team-workroom-intro {
   display: flex;
   justify-content: space-between;

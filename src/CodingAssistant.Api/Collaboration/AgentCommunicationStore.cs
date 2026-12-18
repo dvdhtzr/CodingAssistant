@@ -90,13 +90,19 @@ public sealed class AgentCommunicationStore(TaskStore tasks)
     {
         "ClarificationRequested" or "ClarificationProvided" or
             "Recommendation" or "BlockerRaised" => true,
-        "ReviewRequested" => from is "TechnicalLead" or "SoftwareEngineer",
+        "ReviewRequested" => from is "TechnicalLead" or "ProductOwner",
         "FindingRaised" => from is "LeadSoftwareEngineer" or "QaEngineer",
         "FindingChallenged" => from is "SoftwareEngineer",
-        "RepairRequested" => from is "TechnicalLead",
+        "RepairRequested" => from is "TechnicalLead" or "ProductOwner",
         "CompletionRequested" => from is "TechnicalLead" or "ProductOwner",
         _ => false // Assignment, completion, verification and decisions are host evidence.
     };
+
+    /// <summary>Explicit model communication is Product Owner hub-and-spoke.
+    /// Host-generated assignment/completion rows are a separate orchestration ledger.</summary>
+    public static bool IsHubRoute(string from,string to) =>
+        (from == "ProductOwner" && to is "SolutionArchitect" or "TechnicalLead" or "SoftwareEngineer" or "LeadSoftwareEngineer" or "QaEngineer") ||
+        (to == "ProductOwner" && from is "SolutionArchitect" or "TechnicalLead" or "SoftwareEngineer" or "LeadSoftwareEngineer" or "QaEngineer");
 
     public AgentCommunication Publish(AgentCommunicationContext context,
         AgentCommunicationDraft draft)
@@ -109,6 +115,7 @@ public sealed class AgentCommunicationStore(TaskStore tasks)
             string.IsNullOrWhiteSpace(draft.Summary) ||
             draft.Summary.Any(char.IsControl) || draft.ReplyTo is <= 0 ||
             draft.EvidenceSequence is <= 0 || context.FromAgent == draft.ToAgent ||
+            !IsHubRoute(context.FromAgent,draft.ToAgent) ||
             !KindAllowed(context.FromAgent,draft.Kind) ||
             (draft.Kind=="FindingChallenged"
                 ? string.IsNullOrWhiteSpace(draft.IssueId) || string.IsNullOrWhiteSpace(draft.ArchitectureChoiceSha256)
@@ -154,7 +161,7 @@ public sealed class AgentCommunicationStore(TaskStore tasks)
             var issue=EngineeringIssueStore.Read(db,tx,context.TaskId,job.Id).Issues
                 .SingleOrDefault(x=>x.Id==draft.IssueId);
             if(issue is null || !issue.CurrentSource ||
-                (draft.ToAgent!="TechnicalLead" && draft.ToAgent!=issue.Origin) ||
+                (draft.ToAgent!="ProductOwner" && draft.ToAgent!=issue.Origin) ||
                 TaskStore.Scalar(db,tx,"""
                     SELECT work_item_id FROM engineering_run_files WHERE run_id=@run AND path=@path
                     """,("@run",job.Id),("@path",issue.Path))!=context.WorkItemId)

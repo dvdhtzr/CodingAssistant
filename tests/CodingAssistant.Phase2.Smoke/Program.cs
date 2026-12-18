@@ -2906,12 +2906,12 @@ try
         aetReceipts[2].WorkItemId,aetReceipts[2].Sequence,"SoftwareEngineer",
         aetReceipts[3].SourceSha256,approvedMessagePolicy.Revision,
         approvedMessagePolicy.PolicySha256,Guid.NewGuid().ToString("N"));
-    var aetMessageDraft = new AgentCommunicationDraft("SolutionArchitect",
+    var aetMessageDraft = new AgentCommunicationDraft("ProductOwner",
         "ClarificationRequested","Please clarify the approved storage approach.",
         EvidenceSequence: aetReceipts[3].Sequence);
     var aetSent = communicationStore.Publish(aetMessageContext,aetMessageDraft);
     Check(communicationStore.Publish(aetMessageContext,aetMessageDraft) == aetSent &&
-          new AgentCommunicationStore(tasks).List(taskBound.Id,role:"SolutionArchitect",
+          new AgentCommunicationStore(tasks).List(taskBound.Id,role:"ProductOwner",
               direction:"inbox").Single() == aetSent &&
           communicationStore.List(taskBound.Id,role:"SoftwareEngineer",
               direction:"outbox").Single() == aetSent,
@@ -3088,7 +3088,7 @@ try
         MessageId=Guid.NewGuid().ToString("N") };
     var aetArchitectureChoice=DraftArchitecturePolicy.Readiness(tasks,interviews,taskBound.Id)
         .ApprovedChoices.First().ProposalSha256;
-    var aetChallengeDraft=new AgentCommunicationDraft("TechnicalLead","FindingChallenged",
+    var aetChallengeDraft=new AgentCommunicationDraft("ProductOwner","FindingChallenged",
         "Please reconcile this finding with the approved architecture.",
         IssueId:aetIssueId,ArchitectureChoiceSha256:aetArchitectureChoice);
     RejectMessage(()=>communicationStore.Publish(aetChallengeContext,
