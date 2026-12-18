@@ -384,10 +384,11 @@ public sealed class CollaborationStore(TaskStore tasks)
                 ("@task",taskId),("@parent",parentId),("@cycle",cycleId));
             return;
         }
-        if(step?.Action!="RequestOwnerRepair" || step.ReferenceId!=proposal.Id || step.IssueId is null)
+        if(step?.Action is not ("RequestOwnerRepair" or "Escalate") ||
+            step.ReferenceId!=proposal.Id || step.IssueId is null)
             throw new StoreFailure("REPAIR_NOT_AUTHORIZED");
         var issue=EngineeringIssueStore.Read(db,tx,taskId,parent.RunId).Issues.SingleOrDefault(i=>i.Id==step.IssueId);
-        if(issue is null || issue.State!="ConfirmedDefect" ||
+        if(issue is null || issue.State is not ("NeedsTriage" or "Challenged" or "ConfirmedDefect") ||
             !selected.Any(f=>issue.References.Any(x=>x.ReviewId==(proposal.LeadReviewId??proposal.QaReviewId) &&
                 x.Path.Equals(f.Path,StringComparison.OrdinalIgnoreCase) && x.FindingIndex==f.Index)))
             throw new StoreFailure("REPAIR_NOT_AUTHORIZED");
@@ -1108,8 +1109,30 @@ public sealed class CollaborationCoordinator(TaskStore tasks,CollaborationStore 
                     case "AwaitQualifiedVerification":
                         store.Finish(job.TaskId,job.Id,"AwaitingVerification","QUALIFIED_VERIFICATION_REQUIRED");return;
                     case "Escalate":
+                    {
+                        // A Technical Lead escalation with concrete current
+                        // findings prepares a bounded fix plan and pauses for
+                        // the same exact owner approval used by repairs.
+                        var escalatedIssue=input.Issues
+                            .Where(i=>i.LatestReview && i.Origin=="LeadSoftwareEngineer" &&
+                                i.State is "NeedsTriage" or "Challenged" or "ConfirmedDefect")
+                            .OrderBy(i=>i.Id,StringComparer.Ordinal).FirstOrDefault();
+                        if(escalatedIssue is not null)
+                        {
+                            var leadReviewId=escalatedIssue.References.LastOrDefault()?.ReviewId;
+                            if(leadReviewId is not null)
+                            {
+                                var proposal=proposals.Propose(job.TaskId,
+                                    new CreateRepairProposalRequest(null,leadReviewId));
+                                store.LinkDecision(job.TaskId,job.Id,step.Sequence,proposal.Id);
+                                store.Finish(job.TaskId,job.Id,"AwaitingOwner",
+                                    "EXACT_REPAIR_APPROVAL_REQUIRED");
+                                return;
+                            }
+                        }
                         store.Finish(job.TaskId,job.Id,"Escalated",input.RepairProgress?.StrategyChangeRequired==true?
                             input.RepairProgress.Reason:input.RecoveryRecheckRequired?"ROOT_CAUSE_RECHECK_REQUIRED":"LEAD_ESCALATION");return;
+                    }
                     default:throw new StoreFailure("INVALID_STATE");
                 }
             }
