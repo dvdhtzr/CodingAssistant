@@ -37,7 +37,7 @@ interface Preview { planSha256: string | null; policy: Policy | null;
 const operations=['ScheduleWork','ReviewCode','ReviewAcceptance','RequestRepair','SendMessage'];
 const actionLabel: Record<string,string>={
   ReviewCode:'Independent code review',ReviewAcceptance:'Independent QA review',
-  ClassifyIssue:'Classify finding',RequestOwnerRepair:'Request scoped repair',
+  ClassifyIssue:'Classify finding',RequestOwnerRepair:'Technical Lead fix implementation plan',
   RecheckIssue:'Independent finding recheck',AwaitQualifiedVerification:'Await qualified verification',
   InvestigateStall:'Cross-file root cause investigation',RefineStall:'Respond to independent critique',RequestRecoveryRepair:'Admit alternative repair',
   Escalate:'Escalate',ResumeInterrupted:'Owner resumed checkpoint'
@@ -117,15 +117,15 @@ function ScopedRepairPanel({token,root,snapshot,disabled,onSaved}:{token:string;
     finally{setBusy(false);}
   }
   return <section aria-label="Exact repair authorization">
-    <h4>Owner repair decision</h4>
+    <h4>Technical Lead fix implementation plan</h4>
     {scope?<><p><strong>{scope.finding.severity} · {scope.finding.path}</strong></p>
       <p>{scope.finding.requirement}</p><p>{scope.finding.evidence}</p>
       <p>{scope.finding.recommendation}</p>
       <details><summary>Exact source fingerprint</summary><code>{scope.proposal.sourceSha256}</code></details>
-      <p>Authorize only this finding's file scope. The team will independently review the repaired source. No execution permission is granted.</p>
+      <p>The Technical Lead prepared this fix plan from the saved finding. Approve the exact scope to let the Software Engineer apply it. The team will independently review the repaired source. No execution permission is granted.</p>
       <button type="button" className="primary" disabled={disabled||busy||submitted||
         (!!scope.classification&&scope.classification!=='ImplementationDefect')}
-        onClick={()=>void confirm()}>{submitted?'Repair admitted':'Confirm exact repair and continue'}</button>
+        onClick={()=>void confirm()}>{submitted?'Fix plan approved · repair admitted':'Approve fix plan and continue'}</button>
     </>:!error?<p role="status">Reading exact repair scope…</p>:null}
     {error&&<p role="alert">{error}</p>}
   </section>;
@@ -268,7 +268,7 @@ export function CollaborationPanel({token,taskId,guided=false}:{token:string;tas
     {approved&&preview.reason==='RECOVERY_DELEGATION_REQUIRED'&&<p role="status">The stopped revision needs a fresh exact delegation. Inspect or revoke the previous policy, then prepare a new bounded repair policy for the preserved source.</p>}
     {job?.state==='Escalated'&&job.reason==='LEAD_ESCALATION'&&<p role="status">
       The Technical Lead stopped: {preview.snapshot?.steps.slice().reverse().find(step=>step.action==='Escalate')?.rationale??'No explanation was recorded.'}
-      {' '}Your existing delegation is unchanged. Retrying opens a new session on the saved source; it does not regenerate it.</p>}
+      {' '}No safe confirmed fix plan was available. Inspect the evidence before retrying; no source was changed.</p>}
     {job?.reason==='INDEPENDENT_REVIEW_STOPPED'&&<div role="status">
       {preview.reviewFailure?<><p><strong>{preview.reviewFailure.role==='LeadSoftwareEngineer'?'Lead Software Engineer':'QA Engineer'} review stopped</strong>
         {' · '+preview.reviewFailure.model+' · '+preview.reviewFailure.state}</p>
