@@ -633,6 +633,8 @@
 .ca-coordination ol {margin:.4rem 0;padding-left:1.2rem;display:grid;gap:.4rem;}
 .ca-coordination-state {display:flex;justify-content:space-between;gap:.4rem;align-items:baseline;}
 .ca-coordination-state strong {font-size:.75rem;}
+.ca-coordination-guidance {padding:.7rem .8rem;border:1px solid #397d84;border-radius:8px;
+  background:#132b36;color:#c8e3e4!important;font-size:.83rem!important;}
 
 /* Real local request activity: tiny non-animated status strip, bounded opt-in
    feed. Animations never imply an agent is working. */
