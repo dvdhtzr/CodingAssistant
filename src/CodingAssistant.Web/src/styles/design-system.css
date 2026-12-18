@@ -407,6 +407,11 @@ input::placeholder, textarea::placeholder { color:var(--ca-faint); }
 .ca-ctx-switcher > .wb-project-switcher-trigger small {
   font-size:.66rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
 }
+.ca-ctx-switcher[open] > .wb-project-switcher-trigger {
+  border-color:color-mix(in srgb,var(--ca-teal) 58%,var(--ca-line));
+  background:color-mix(in srgb,var(--ca-teal) 8%,var(--ca-raised));
+  box-shadow:0 0 0 2px color-mix(in srgb,var(--ca-teal) 18%,transparent);
+}
 .ca-ctx-switcher-panel {
   position:absolute;
   top:calc(100% + 6px);
@@ -415,10 +420,10 @@ input::placeholder, textarea::placeholder { color:var(--ca-faint); }
   max-height:min(62vh,520px);
   overflow-y:auto;
   padding:.85rem;
-  background:var(--ca-panel);
-  border:1px solid var(--ca-line);
+  background:color-mix(in srgb,var(--ca-panel) 94%,var(--ca-inset));
+  border:1px solid color-mix(in srgb,var(--ca-teal) 38%,var(--ca-line));
   border-radius:var(--ca-r);
-  box-shadow:var(--ca-shadow);
+  box-shadow:var(--ca-shadow),0 0 0 2px color-mix(in srgb,var(--ca-teal) 12%,transparent);
   z-index:60;
   display:grid;
   gap:.5rem;
