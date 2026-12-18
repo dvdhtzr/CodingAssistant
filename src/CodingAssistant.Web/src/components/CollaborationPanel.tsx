@@ -61,14 +61,14 @@ async function readScopedRepair(token:string,root:string,snapshot:CollaborationS
   const step=steps[steps.length-1];
   if(job.state!=='AwaitingOwner'||job.reason!=='EXACT_REPAIR_APPROVAL_REQUIRED'||
     !(step?.action==='RequestOwnerRepair'||step?.action==='Escalate')||
-    !step.referenceId||!step.issueId)
+    (step.action==='RequestOwnerRepair'&&!step.referenceId))
     throw Error('No exact repair decision is available.');
   const [p,page]=await Promise.all([
     api<{proposal:ScopedProposal|null}>(token,root+'/repair-proposals/latest'),
     api<{currentSource:boolean;issues:ScopedIssue[]}>(token,root+'/engineering-issues?runId='+encodeURIComponent(job.runId))
   ]);
   const proposal=p.proposal;
-  if(!proposal||proposal.id!==step.referenceId||proposal.taskId!==job.taskId||
+  if(!proposal||(step.referenceId&&proposal.id!==step.referenceId)||proposal.taskId!==job.taskId||
     proposal.engineeringRunId!==job.runId||proposal.sourceSha256!==job.sourceSha256||
     proposal.planSha256!==job.planSha256||!page.currentSource)
     throw Error('Saved repair scope is no longer current.');
