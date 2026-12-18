@@ -230,7 +230,9 @@ export function CollaborationPanel({token,taskId,guided=false}:{token:string;tas
       <strong role="status">{dispatching?'Starting authorized repair':repairing?'Repairing saved source':continuing?'Saved candidate · independent review pending':
         linkedRepair?'Repair '+linkedRepair.state:job?stateLabel[job.state]??job.state:'Not started'}</strong></div>
     {guided&&<p className="ca-coordination-guidance">
-      {job?.state==='AwaitingOwner'&&job.reason==='EXACT_REPAIR_APPROVAL_REQUIRED'
+      {job?.state==='Failed'&&job.reason==='MODEL_OUTPUT_REJECTED'
+        ? 'The Technical Lead returned an invalid response, so no fix plan was created. Retry the review or choose a different local model.'
+        : job?.state==='AwaitingOwner'&&job.reason==='EXACT_REPAIR_APPROVAL_REQUIRED'
         ? 'The Technical Lead prepared a fix plan. Review it below and approve it to continue.'
         : job?.state==='Escalated'
           ? 'The previous review stopped without a fix plan. Ask the Technical Lead to review the saved source again.'
@@ -360,6 +362,7 @@ export function CollaborationPanel({token,taskId,guided=false}:{token:string;tas
       onClick={()=>void act('start')}>{preview.recoveryTarget?'Continue with alternative repair':
         preview.canRefineStall?(preview.rootCauseInvestigation?.refinement?.state==='Failed'?'Retry rejected diagnosis':'Reassess disputed findings'):
         preview.canInvestigateStall?'Investigate recurring findings':
+        job?.state==='Failed'&&job.reason==='MODEL_OUTPUT_REJECTED'?'Retry Technical Lead review':
         job?.state==='Escalated'?'Ask Technical Lead for a fix plan':
         job?.state==='Failed'?'Retry team coordination':'Start team coordination'}</button>}
     {preview.canResume&&<button type="button" className="primary" disabled={busy||loadError}
@@ -375,7 +378,7 @@ export function CollaborationPanel({token,taskId,guided=false}:{token:string;tas
         disabled={busy||loadError||preview.candidate?.sourceSha256!==job.sourceSha256||preview.candidate?.policySha256!==job.policySha256}
         onSaved={()=>setVersion(v=>v+1)} />}
     {dispatching&&<p>The team is dispatching a repair within your existing approval. No confirmation is needed.</p>}
-    {!linkedRepair&&!dispatching&&!preview.stallEvidence&&job?.reason&&job.reason!=='INDEPENDENT_REVIEW_STOPPED'&&<p>{job.reason.replaceAll('_',' ').toLowerCase()}</p>}
+    {!guided&&!linkedRepair&&!dispatching&&!preview.stallEvidence&&job?.reason&&job.reason!=='INDEPENDENT_REVIEW_STOPPED'&&<p>{job.reason.replaceAll('_',' ').toLowerCase()}</p>}
     {!job&&!preview.canStart&&approved&&<p>{preview.reason==='BUILD_NOT_COMPLETE'?
       'Complete approved source generation before coordinating independent reviews.':preview.reason.replaceAll('_',' ').toLowerCase()}</p>}
     {!guided&&preview.snapshot?.steps.length ? <details>
