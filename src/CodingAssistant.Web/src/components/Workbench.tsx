@@ -109,7 +109,11 @@ export function ProjectSwitcher({ tasks, selectedId, disabled, onSelectTask,
           <div className="wb-delete-actions">
             <button type="button" className="danger" disabled={disabled}
               onClick={() => void onDeleteTask(task.id).then(success => {
-                if (success) setConfirmingId(null);
+                if (success) {
+                  setConfirmingId(null);
+                  setQuery('');
+                  if (switcherRef.current) switcherRef.current.open = false;
+                }
               })}>
               Delete permanently
             </button>
