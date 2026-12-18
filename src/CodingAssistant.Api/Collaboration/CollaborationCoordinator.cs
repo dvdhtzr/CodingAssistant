@@ -385,9 +385,15 @@ public sealed class CollaborationStore(TaskStore tasks)
             return;
         }
         if(step?.Action is not ("RequestOwnerRepair" or "Escalate") ||
-            step.ReferenceId!=proposal.Id || step.IssueId is null)
+            step.ReferenceId!=proposal.Id)
             throw new StoreFailure("REPAIR_NOT_AUTHORIZED");
-        var issue=EngineeringIssueStore.Read(db,tx,taskId,parent.RunId).Issues.SingleOrDefault(i=>i.Id==step.IssueId);
+        var currentIssues=EngineeringIssueStore.Read(db,tx,taskId,parent.RunId).Issues;
+        var issue=step.IssueId is not null
+            ? currentIssues.SingleOrDefault(i=>i.Id==step.IssueId)
+            : currentIssues.Where(i=>i.CurrentSource && i.LatestReview && selected.Count==1 &&
+                i.References.Any(x=>(proposal.LeadReviewId??proposal.QaReviewId)==x.ReviewId &&
+                    x.Path.Equals(selected[0].Path,StringComparison.OrdinalIgnoreCase) &&
+                    x.FindingIndex==selected[0].Index)).SingleOrDefault();
         if(issue is null || issue.State is not ("NeedsTriage" or "Challenged" or "ConfirmedDefect") ||
             !selected.Any(f=>issue.References.Any(x=>x.ReviewId==(proposal.LeadReviewId??proposal.QaReviewId) &&
                 x.Path.Equals(f.Path,StringComparison.OrdinalIgnoreCase) && x.FindingIndex==f.Index)))
