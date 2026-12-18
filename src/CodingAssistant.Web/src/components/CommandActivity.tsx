@@ -232,6 +232,11 @@ export function CommandActivityView({ task, evidence, onNavigate, supervised = f
   const handoffs = [...evidence.handoffs].sort((a, b) =>
     b.createdUtc.localeCompare(a.createdUtc)).slice(0, 3);
   const recentEvents = events.slice(0, 5);
+  // The supervised Command view is already carrying the active Product Owner
+  // conversation. Before any team work is recorded, an empty console adds
+  // scaffolding without evidence; mount it once saved team records exist.
+  if (supervised && !handoffs.length && !events.length &&
+      !latestEngineering && !latestQa) return null;
 
   return <section className="mc-command ca-command ca-console" aria-label="Team Console">
     <header className="ca-console-header">
