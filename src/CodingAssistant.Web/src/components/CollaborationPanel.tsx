@@ -60,7 +60,8 @@ async function readScopedRepair(token:string,root:string,snapshot:CollaborationS
   const {job,steps}=snapshot;
   const step=steps[steps.length-1];
   if(job.state!=='AwaitingOwner'||job.reason!=='EXACT_REPAIR_APPROVAL_REQUIRED'||
-    step?.action!=='RequestOwnerRepair'||!step.referenceId||!step.issueId)
+    !(step?.action==='RequestOwnerRepair'||step?.action==='Escalate')||
+    !step.referenceId||!step.issueId)
     throw Error('No exact repair decision is available.');
   const [p,page]=await Promise.all([
     api<{proposal:ScopedProposal|null}>(token,root+'/repair-proposals/latest'),
@@ -71,7 +72,9 @@ async function readScopedRepair(token:string,root:string,snapshot:CollaborationS
     proposal.engineeringRunId!==job.runId||proposal.sourceSha256!==job.sourceSha256||
     proposal.planSha256!==job.planSha256||!page.currentSource)
     throw Error('Saved repair scope is no longer current.');
-  const issue=page.issues.find(i=>i.id===step.issueId&&i.state==='ConfirmedDefect'&&i.currentSource&&i.latestReview);
+  const issue=page.issues.find(i=>i.id===step.issueId&&
+    (i.state==='NeedsTriage'||i.state==='Challenged'||i.state==='ConfirmedDefect')&&
+    i.currentSource&&i.latestReview);
   const review=proposal.leadReviewId??proposal.qaReviewId;
   const findings=proposal.findings.filter(f=>issue?.references.some(r=>r.reviewId===review&&
     r.path.toLowerCase()===f.path.toLowerCase()&&r.findingIndex===f.index));
