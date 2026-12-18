@@ -572,6 +572,23 @@
 .ca-studio .architect-decision .architect-unblock:hover:not(:disabled) {
   border-color: #9acdbb;
 }
+.ca-studio .architect-next-step,
+.ca-studio .specification-next-step {
+  display:flex; align-items:flex-start; gap:.65rem; flex-wrap:wrap;
+  margin:1rem 0; padding:.8rem .95rem;
+  border:1px solid #4d9386; border-left:4px solid #6fd1c1;
+  border-radius:8px; background:#132d32; color:#d7eee8;
+  font-size:.82rem; line-height:1.5;
+}
+.ca-studio .architect-next-step strong,
+.ca-studio .specification-next-step strong { color:#f3fff9; }
+.ca-studio .architect-next-step span,
+.ca-studio .specification-next-step span { color:#b8d1d0; }
+.ca-studio .architect-action-hint {
+  margin:.65rem 0 .45rem; color:#b8d1d0; font-size:.78rem;
+}
+.ca-studio .architect-primary-action,
+.ca-studio .interview-next-action { font-weight:800; }
 @media (max-width: 800px) {
   .ca-studio .architect-recovery { display:grid; }
   .ca-studio .architect-recovery button { width:100%; }
