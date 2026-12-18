@@ -699,6 +699,17 @@ public sealed class CollaborationStore(TaskStore tasks)
     internal static CollaborationDecision? MandatoryReview(CollaborationInput input)
     {
         if(input.AllowedActions.Count!=2 || !input.AllowedActions.Contains("Escalate"))return null;
+        // A confirmed current defect with exact delegated repair capability
+        // must enter the owner-approved fix-plan checkpoint. Do not let the
+        // model turn an actionable escalation into a terminal stop.
+        if(input.AllowedActions.Contains("RequestOwnerRepair"))
+        {
+            var issue=input.Issues.Where(i=>i.State=="ConfirmedDefect")
+                .OrderBy(i=>i.Id,StringComparer.Ordinal).FirstOrDefault();
+            if(issue is not null)
+                return new("RequestOwnerRepair",
+                    "Host-required Technical Lead fix implementation plan for the confirmed defect.",issue.Id);
+        }
         if(input.AllowedActions.Contains("RecheckIssue") &&
             input.RecheckCandidates is {Count:>0})
         {
