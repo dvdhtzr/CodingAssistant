@@ -289,7 +289,7 @@ public sealed class AgentInvokerTests
     public async Task Technical_lead_communication_uses_exact_accepted_lease_and_pinned_digest()
     {
         const string model = "qwen2.5-coder:14b";
-        const string raw = """{"toAgent":"LeadSoftwareEngineer","kind":"ReviewRequested","summary":"Inspect current source."}""";
+        const string raw = """{"toAgent":"ProductOwner","kind":"ReviewRequested","summary":"Inspect current source.","requestedRole":"LeadSoftwareEngineer"}""";
         var leases = new MemoryLeases();
         var chat = new CapturingChatClient(raw);
         var invoker = new AgentInvoker(Gate(leases), new FixedFactory(chat), new DigestCatalog());
@@ -304,7 +304,8 @@ public sealed class AgentInvokerTests
 
         Assert.Equal(scope, submission.Context);
         Assert.Equal(raw, submission.RawReply);
-        Assert.Equal(AgentRole.LeadSoftwareEngineer, submission.Parse().To);
+        Assert.Equal(AgentRole.ProductOwner, submission.Parse().To);
+        Assert.Equal("LeadSoftwareEngineer", submission.Parse().Draft.RequestedRole);
         var accepted = Assert.Single(leases.States);
         Assert.Equal(submission.LeaseId, accepted.Key);
         Assert.Equal(InferenceLeaseState.ResponseAccepted, accepted.Value);

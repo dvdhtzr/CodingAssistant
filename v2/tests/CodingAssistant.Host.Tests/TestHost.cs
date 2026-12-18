@@ -273,7 +273,7 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
     public int DecisionCalls => Volatile.Read(ref _decisionCalls);
     public ReplyGate? DecisionGate { get; set; }
     public ReplyGate? DelegatedReviewGate { get; set; }
-    public string DecisionReply { get; set; } = """{"toAgent":"LeadSoftwareEngineer","kind":"ReviewRequested","summary":"Inspect the saved source independently."}""";
+    public string DecisionReply { get; set; } = """{"toAgent":"ProductOwner","kind":"ReviewRequested","summary":"Inspect the saved source independently.","requestedRole":"LeadSoftwareEngineer"}""";
 
     /// <summary>Holds a Software Engineer answer in flight: the call signals <see cref="Entered"/> and waits for <see cref="Release"/>.</summary>
     public sealed class ReplyGate

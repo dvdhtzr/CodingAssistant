@@ -115,7 +115,7 @@ public sealed partial class VerificationScopeTests
                 """;
             host.Chat.DecisionReply = outcome switch
             {
-                "Decline" => """{"toAgent":"LeadSoftwareEngineer","kind":"BlockerRaised","summary":"The concern needs additional independent evidence."}""",
+                "Decline" => """{"toAgent":"ProductOwner","kind":"BlockerRaised","summary":"The concern needs additional independent evidence."}""",
                 "Malformed" => """{"toAgent":"SoftwareEngineer","kind":"RepairRequested","summary":"Attempting to invent approval.","ownerAuthorized":true}""",
                 _ => """{"toAgent":"SoftwareEngineer","kind":"RepairRequested","summary":"Repair the exact residual listing concern within the approved scope."}""",
             };

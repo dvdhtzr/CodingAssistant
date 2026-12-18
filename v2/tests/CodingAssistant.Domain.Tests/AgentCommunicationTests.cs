@@ -25,7 +25,7 @@ public sealed class AgentCommunicationTests
     }
 
     private static CommunicationDraft Recommendation() =>
-        new("TechnicalLead", "Recommendation", "Inspect the listing logic.");
+        new("ProductOwner", "Recommendation", "Inspect the listing logic.");
 
     private static ErrorCode ErrorOf(Action action) => Assert.Throws<DomainException>(action).Error;
 
@@ -37,7 +37,7 @@ public sealed class AgentCommunicationTests
 
         AgentCommunication.RequireCurrent(proposal, policy, run, run.Run.Id);
 
-        Assert.Equal(AgentRole.TechnicalLead, proposal.To);
+        Assert.Equal(AgentRole.ProductOwner, proposal.To);
         Assert.Equal(ErrorCode.DelegationNotAuthorized, ErrorOf(() =>
             policy.Authorize(AgentRole.SoftwareEngineer, DelegatedOperation.WriteSource, context.PolicyRevision, context.PolicySha256)));
     }
@@ -61,11 +61,31 @@ public sealed class AgentCommunicationTests
     [InlineData("1")]
     [InlineData("technicallead")]
     [InlineData("Unknown")]
-    public void Recipient_must_be_another_exact_roster_role(string to)
+    public void Recipient_must_be_the_hub_or_reject_invalid_roles(string to)
     {
         var (_, _, context) = Ready();
         Assert.Equal(ErrorCode.InvalidInput, ErrorOf(() =>
             AgentCommunication.Validate(context, Recommendation() with { ToAgent = to })));
+    }
+
+    [Theory]
+    [InlineData(AgentRole.TechnicalLead, AgentRole.ProductOwner)]
+    [InlineData(AgentRole.ProductOwner, AgentRole.QaEngineer)]
+    public void Explicit_messages_use_only_hub_spoke_routes(AgentRole from, AgentRole to)
+    {
+        var (_, _, context) = Ready();
+        var proposal = AgentCommunication.Validate(context with { From = from },
+            Recommendation() with { ToAgent = to.ToString() });
+        Assert.Equal(to, proposal.To);
+    }
+
+    [Fact]
+    public void Explicit_spoke_to_spoke_messages_are_rejected()
+    {
+        var (_, _, context) = Ready();
+        Assert.Equal(ErrorCode.InvalidInput, ErrorOf(() => AgentCommunication.Validate(
+            context with { From = AgentRole.TechnicalLead },
+            Recommendation() with { ToAgent = AgentRole.QaEngineer.ToString() })));
     }
 
     [Fact]
@@ -108,7 +128,7 @@ public sealed class AgentCommunicationTests
         var (_, _, context) = Ready();
         var first = AgentCommunication.Validate(context, Recommendation());
         var prior = new CommunicationReceipt(1, first, 0);
-        var replyContext = context with { From = AgentRole.TechnicalLead, MessageId = HexId.New() };
+        var replyContext = context with { From = AgentRole.ProductOwner, MessageId = HexId.New() };
         var reply = AgentCommunication.Validate(replyContext,
             new CommunicationDraft("SoftwareEngineer", "ClarificationProvided", "Review the current source.", ReplyTo: 1));
 
@@ -116,7 +136,7 @@ public sealed class AgentCommunicationTests
         Assert.Equal(ErrorCode.InvalidInput, ErrorOf(() =>
             AgentCommunication.NewDepth(reply with { Context = replyContext with { AssignmentSequence = 2 } }, 1, prior)));
         Assert.Equal(ErrorCode.InvalidInput, ErrorOf(() =>
-            AgentCommunication.NewDepth(reply with { Context = replyContext with { From = AgentRole.ProductOwner } }, 1, prior)));
+            AgentCommunication.NewDepth(reply with { Context = replyContext with { From = AgentRole.TechnicalLead } }, 1, prior)));
         Assert.Equal(ErrorCode.InvalidInput, ErrorOf(() =>
             AgentCommunication.NewDepth(reply with { Context = replyContext with { PolicyRevision = 2 } }, 1, prior)));
         Assert.Equal(ErrorCode.ProjectSizeLimit, ErrorOf(() =>

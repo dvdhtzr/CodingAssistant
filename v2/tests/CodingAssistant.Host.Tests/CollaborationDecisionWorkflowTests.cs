@@ -74,7 +74,8 @@ public sealed partial class VerificationScopeTests
         var store = host.Services.GetRequiredService<IAgentCommunicationStore>();
         var message = Assert.Single(await store.ListAsync(project, 0, AgentRole.TechnicalLead, "outbox", Token));
         Assert.Equal(view.MessageSequence, message.Sequence);
-        Assert.Equal(AgentRole.LeadSoftwareEngineer, message.Proposal.To);
+        Assert.Equal(AgentRole.ProductOwner, message.Proposal.To);
+        Assert.Equal("LeadSoftwareEngineer", message.Proposal.Draft.RequestedRole);
         Assert.Equal("ReviewRequested", message.Proposal.Draft.Kind);
         var dispatched = Assert.Single(await host.Services.GetRequiredService<IDelegatedReviewStore>().ListAsync(project, session.Id, Token));
         Assert.Equal(decision.Id, dispatched.DecisionId);

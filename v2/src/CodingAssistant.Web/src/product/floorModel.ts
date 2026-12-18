@@ -7,6 +7,9 @@ import {recordedWorkflowEdge} from '../observatory/workflow.ts';
 
 export const floorRoles=['ProductOwner','SolutionArchitect','TechnicalLead','SoftwareEngineer','LeadSoftwareEngineer','QaEngineer'] as const;
 export type FloorRole=typeof floorRoles[number];
+export const hubRole='ProductOwner' as const;
+export const spokeRoles=floorRoles.filter(role=>role!==hubRole);
+export function hubSpokeRoute(from:FloorRole,to:FloorRole):boolean{return from===hubRole||to===hubRole;}
 export type FeedFilter='All'|'Team'|'Engineering'|'Diagnostics';
 export function floorFilter(event:Activity,filter:FeedFilter):boolean{
   if(filter==='All')return true;

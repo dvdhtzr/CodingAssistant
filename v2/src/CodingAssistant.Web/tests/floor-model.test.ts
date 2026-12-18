@@ -1,10 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {floorFilter,floorHandoffs,currentMessages,roleAssignments,recordedRoleTasks,captureTask,taskReadbackStatus,planForRun,taskReview,taskIssues} from '../src/product/floorModel.ts';
+import {floorFilter,floorHandoffs,currentMessages,roleAssignments,recordedRoleTasks,captureTask,taskReadbackStatus,planForRun,taskReview,taskIssues,hubRole,spokeRoles,hubSpokeRoute} from '../src/product/floorModel.ts';
 import type {Activity} from '../src/product/model.ts';
 import type {Run,Message} from '../src/product/engineeringModel.ts';
 
 const event:Activity={sequence:1,actor:'Host',kind:'TaskAssignment',category:'Engineering',origin:'HostObservation',label:'Saved',createdUtc:'2026-12-12T12:00:00Z'};
+test('floor model exposes one Product Owner hub and five spokes',()=>{
+  assert.equal(hubRole,'ProductOwner');assert.equal(spokeRoles.length,5);assert.ok(spokeRoles.every(role=>hubSpokeRoute(hubRole,role)));
+  assert.equal(hubSpokeRoute('TechnicalLead','QaEngineer'),false);assert.equal(hubSpokeRoute('QaEngineer','ProductOwner'),true);
+});
 test('terminal filters preserve all and distinguish recorded metadata',()=>{
   assert.equal(floorFilter(event,'All'),true);
   assert.equal(floorFilter(event,'Team'),false);

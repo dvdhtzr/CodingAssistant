@@ -43,7 +43,7 @@ internal static class CollaborationDecisionEvidence
         var scope = new CommunicationContext(project, session.RunId, assignment.WorkItemId, assignment.Sequence,
             AgentRole.TechnicalLead, session.PlanSha256, session.SourceSha256, session.PolicyRevision,
             session.PolicySha256, messageId);
-        _ = AgentCommunication.Validate(scope, new CommunicationDraft("LeadSoftwareEngineer", "ReviewRequested", "Scope check."));
+        _ = AgentCommunication.Validate(scope, new CommunicationDraft("ProductOwner", "ReviewRequested", "Scope check.", RequestedRole: "LeadSoftwareEngineer"));
 
         var reviews = new List<ReviewEvidence>();
         foreach (var role in new[] { AgentRole.LeadSoftwareEngineer, AgentRole.QaEngineer })

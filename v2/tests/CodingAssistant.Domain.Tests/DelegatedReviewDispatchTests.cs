@@ -27,7 +27,8 @@ public sealed class DelegatedReviewDispatchTests
         var session = CollaborationSession.Admit(HexId.New(), binding, binding.Digest(), "START " + binding.Digest(), Now);
         var scope = new CommunicationContext(binding.ProjectId, binding.RunId, "notes-page", 1, AgentRole.TechnicalLead,
             binding.PlanSha256, binding.SourceSha256, binding.PolicyRevision, binding.PolicySha256, HexId.New());
-        var proposal = AgentCommunication.Validate(scope, new CommunicationDraft(target.ToString(), kind, "Inspect the assigned source."));
+        var proposal = AgentCommunication.Validate(scope, new CommunicationDraft(AgentRole.ProductOwner.ToString(), kind, "Inspect the assigned source.",
+            RequestedRole: kind == "ReviewRequested" ? target.ToString() : null));
         return (session, delegation, new CommunicationReceipt(1, proposal, 0, session.Id, session.Revision, HexId.New(), Now));
     }
 

@@ -21,9 +21,10 @@ public static class DelegatedReviewDispatch
     /// <summary>Only an exact structured review request to an independent reviewer maps to an action.
     /// Free-text summaries are never interpreted as commands.</summary>
     public static AgentRole? Target(CommunicationProposal proposal) =>
-        proposal.Context.From == AgentRole.TechnicalLead && proposal.Draft.Kind == "ReviewRequested" &&
-        proposal.To is AgentRole.LeadSoftwareEngineer or AgentRole.QaEngineer
-            ? proposal.To
+        proposal.Context.From == AgentRole.TechnicalLead && proposal.To == AgentRole.ProductOwner &&
+        proposal.Draft.Kind == "ReviewRequested" && proposal.Draft.RequestedRole is { } requested &&
+        Enum.TryParse<AgentRole>(requested, out var target) && target is AgentRole.LeadSoftwareEngineer or AgentRole.QaEngineer
+            ? target
             : null;
 
     /// <summary>Capture an immutable dispatch origin from a store-verified decision receipt.
