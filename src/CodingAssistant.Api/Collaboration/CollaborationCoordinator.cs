@@ -717,6 +717,35 @@ public sealed class CollaborationStore(TaskStore tasks)
     // write authority or claims that the Technical Lead made a model decision.
     internal static CollaborationDecision? MandatoryReview(CollaborationInput input)
     {
+        // Do not ask the model to choose when the host has exactly one safe
+        // next operation. This keeps malformed model output from stopping a
+        // workflow whose required evidence step is already known.
+        if(input.AllowedActions.Contains("Escalate"))
+        {
+            var nonEscalation=input.AllowedActions.Where(a=>a!="Escalate").ToArray();
+            if(nonEscalation.Length==1)
+            {
+                var action=nonEscalation[0];
+                if(action is "ReviewCode" or "ReviewAcceptance" or
+                    "InvestigateStall" or "RefineStall" or
+                    "AwaitQualifiedVerification")
+                    return new(action,"Host-required next step based on the current saved evidence.");
+                if(action=="RecheckIssue"&&input.RecheckCandidates is {Count:>0})
+                    return new(action,"Host-required independent recheck of the original repair finding.",
+                        input.RecheckCandidates.OrderBy(i=>i.Id,StringComparer.Ordinal).First().Id);
+                if(action=="RequestRecoveryRepair"&&input.RecoveryTarget is not null)
+                    return new(action,"Host-required bounded alternative repair within the existing scope.",
+                        input.RecoveryTarget.IssueId);
+                if(action=="RequestOwnerRepair")
+                {
+                    var confirmed=input.Issues.Where(i=>i.State=="ConfirmedDefect")
+                        .OrderBy(i=>i.Id,StringComparer.Ordinal).FirstOrDefault();
+                    if(confirmed is not null)
+                        return new(action,"Host-required owner-approved repair plan for the confirmed defect.",
+                            confirmed.Id);
+                }
+            }
+        }
         if(input.AllowedActions.Count!=2 || !input.AllowedActions.Contains("Escalate"))return null;
         // A confirmed current defect with exact delegated repair capability
         // must enter the owner-approved fix-plan checkpoint. Do not let the
