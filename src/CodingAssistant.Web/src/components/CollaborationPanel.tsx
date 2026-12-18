@@ -227,6 +227,15 @@ export function CollaborationPanel({token,taskId,guided=false}:{token:string;tas
     <div className="ca-coordination-state"><h3>Team coordination</h3>
       <strong role="status">{dispatching?'Starting authorized repair':repairing?'Repairing saved source':continuing?'Saved candidate · independent review pending':
         linkedRepair?'Repair '+linkedRepair.state:job?stateLabel[job.state]??job.state:'Not started'}</strong></div>
+    {guided&&<p className="ca-coordination-guidance">
+      {job?.state==='AwaitingOwner'&&job.reason==='EXACT_REPAIR_APPROVAL_REQUIRED'
+        ? 'The Technical Lead prepared a fix plan. Review it below and approve it to continue.'
+        : job?.state==='Escalated'
+          ? 'The previous review stopped without a fix plan. Ask the Technical Lead to review the saved source again.'
+          : approved
+            ? 'The team is authorized to review the saved source. No execution permission is granted.'
+            : 'This team can review the saved source and propose bounded changes. Nothing runs automatically.'}
+    </p>}
     {!guided&&<p>Inference: {preview.capacity.active}/{preview.capacity.capacity} active · {preview.capacity.waiting} queued</p>}
     {loadError&&<p role="alert">Refresh unavailable. Actions are disabled until evidence is current.</p>}
     {guided&&preview.reason==='BUILD_NOT_COMPLETE'&&!scopeCandidate&&<p role="status">The saved source is not eligible for coordinated repair. Inspect the stopped work; an incomplete initial build cannot be treated as a completed application.</p>}
@@ -261,7 +270,7 @@ export function CollaborationPanel({token,taskId,guided=false}:{token:string;tas
         onClick={()=>void act('approve')}>{guided?'Approve exact delegation and start team':'Approve exact delegation'}</button></>}
     {approved&&<><p>Delegation v{policy!.revision} · approved. {policy!.routineRepair?
       'Bounded routine source repairs enabled.':'Individual repair confirmation required.'} No execution permission.</p>
-      <details><summary>Inspect or revoke delegation</summary>
+      <details hidden={guided}><summary>Inspect or revoke delegation</summary>
         <ul>{policy!.operations.map(op=><li key={op}>{op}</li>)}</ul>
         {policy!.routineRepair&&<><p>Repair budget: {policy!.routineRepair.maximumRepairs}</p>
           <ul>{policy!.routineRepair.paths.map(path=><li key={path}>{path}</li>)}</ul></>}
@@ -349,7 +358,8 @@ export function CollaborationPanel({token,taskId,guided=false}:{token:string;tas
       onClick={()=>void act('start')}>{preview.recoveryTarget?'Continue with alternative repair':
         preview.canRefineStall?(preview.rootCauseInvestigation?.refinement?.state==='Failed'?'Retry rejected diagnosis':'Reassess disputed findings'):
         preview.canInvestigateStall?'Investigate recurring findings':
-        job?.state==='Escalated'||job?.state==='Failed'?'Retry team coordination':'Start team coordination'}</button>}
+        job?.state==='Escalated'?'Ask Technical Lead for a fix plan':
+        job?.state==='Failed'?'Retry team coordination':'Start team coordination'}</button>}
     {preview.canResume&&<button type="button" className="primary" disabled={busy||loadError}
       onClick={()=>void act('resume')}>Resume saved coordination</button>}
     {(repairing||job?.state==='Running'||dispatching)&&<button type="button" disabled={busy||loadError} onClick={()=>void act('cancel')}>Stop coordination</button>}
@@ -366,7 +376,7 @@ export function CollaborationPanel({token,taskId,guided=false}:{token:string;tas
     {!linkedRepair&&!dispatching&&!preview.stallEvidence&&job?.reason&&job.reason!=='INDEPENDENT_REVIEW_STOPPED'&&<p>{job.reason.replaceAll('_',' ').toLowerCase()}</p>}
     {!job&&!preview.canStart&&approved&&<p>{preview.reason==='BUILD_NOT_COMPLETE'?
       'Complete approved source generation before coordinating independent reviews.':preview.reason.replaceAll('_',' ').toLowerCase()}</p>}
-    {preview.snapshot?.steps.length ? <details>
+    {!guided&&preview.snapshot?.steps.length ? <details>
       <summary>{preview.snapshot.steps.length} saved team decision(s)</summary>
       <ol>{preview.snapshot.steps.slice(-8).map(step=><li key={step.sequence}>
         <strong>{actionLabel[step.action]??step.action}</strong><p>{step.rationale}</p>
