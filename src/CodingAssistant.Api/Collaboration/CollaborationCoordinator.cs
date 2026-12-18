@@ -815,12 +815,16 @@ public sealed class CollaborationStore(TaskStore tasks)
             throw new StoreFailure("INVALID_STATE");
     }
 
-    public void LinkDecision(string taskId,string id,int sequence,string referenceId)
+    public void LinkDecision(string taskId,string id,int sequence,string referenceId,string? issueId=null)
     {
         using var db=tasks.Open();using var tx=db.BeginTransaction();
         var job=Find(db,tx,taskId,id);RequireCurrent(db,tx,job);
-        if(TaskStore.Execute(db,tx,"UPDATE engineering_collaboration_steps SET reference_id=@ref WHERE collaboration_id=@id AND sequence=@seq AND reference_id IS NULL",
-            ("@ref",referenceId),("@id",id),("@seq",sequence))!=1)throw new StoreFailure("INVALID_STATE");
+        if(TaskStore.Execute(db,tx,"""
+            UPDATE engineering_collaboration_steps SET reference_id=@ref,
+                issue_id=COALESCE(@issue,issue_id)
+            WHERE collaboration_id=@id AND sequence=@seq AND reference_id IS NULL
+            """,("@ref",referenceId),("@issue",(object?)issueId??DBNull.Value),
+            ("@id",id),("@seq",sequence))!=1)throw new StoreFailure("INVALID_STATE");
         tx.Commit();tasks.SignalEngineeringActivity(taskId);
     }
     internal void EscalateRoutineCheckpoint(string taskId,string id,string reason)
@@ -1124,7 +1128,7 @@ public sealed class CollaborationCoordinator(TaskStore tasks,CollaborationStore 
                             {
                                 var proposal=proposals.Propose(job.TaskId,
                                     new CreateRepairProposalRequest(null,leadReviewId));
-                                store.LinkDecision(job.TaskId,job.Id,step.Sequence,proposal.Id);
+                                store.LinkDecision(job.TaskId,job.Id,step.Sequence,proposal.Id,escalatedIssue.Id);
                                 store.Finish(job.TaskId,job.Id,"AwaitingOwner",
                                     "EXACT_REPAIR_APPROVAL_REQUIRED");
                                 return;
