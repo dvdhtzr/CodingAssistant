@@ -164,11 +164,11 @@ test('current Mission Control surfaces omit obsolete generation and diagnostics 
   assert.doesNotMatch(app, /Legacy diagnostics|Legacy single-file HTML preview/);
 });
 
-test('Command uses the same mounted project supervisor as Work, not another required navigation step',()=>{
+test('Command uses the mounted project supervisor without the retired lower dashboard',()=>{
   const app=readFileSync('src/components/App.tsx','utf8');
   assert.match(app,/chooseTask\(created\.id, 'command'\)/);
   assert.match(app,/hidden=\{view !== 'command' && view !== 'work'\}/);
   assert.equal((app.match(/<EngineeringStudio key=/g)||[]).length,1);
   assert.match(app,/active=\{view === 'command' \|\| view === 'work'\}/);
-  assert.match(app,/<CommandActivity\s+token=\{token\} task=\{taskView\.task\} supervised/);
+  assert.doesNotMatch(app, /<CommandActivity/);
 });

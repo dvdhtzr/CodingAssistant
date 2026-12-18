@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { CommandActivity } from './CommandActivity';
 import { EngineeringStudio } from './EngineeringStudio';
 import { TeamDestination, QualityDestination, SkillsDestination, HistoryDestination } from './MissionDestinations';
 import { WorkbenchInspector, WorkbenchSidebar, ProjectSwitcher,
@@ -539,8 +538,6 @@ export default function App() {
           <EngineeringStudio key={taskView.task.id} token={token} task={taskView.task}
             active={view === 'command' || view === 'work'} onTeam={() => setView('team')}/>
         </div>}
-        {view === 'command' && taskView && <CommandActivity
-          token={token} task={taskView.task} supervised onNavigate={setView} />}
         {taskView && view === 'team' && <TeamDestination token={token} taskId={taskId}
           onWork={() => setView('work')} />}
         {taskView && view === 'quality' && <QualityDestination token={token}

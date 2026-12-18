@@ -7,7 +7,7 @@ import { CollaborationPanel, type CollaborationSnapshot } from './CollaborationP
 import { StudioLiveActivity } from './StudioLiveActivity';
 import { AgentRoleModels, type AgentRoleSelection } from './AgentRoleModels';
 import { studioAgentPresence, studioRecordedActivity } from '../lib/StudioPresence';
-import { api, resetWorkflow, type TaskItem, type WorkflowResetScope } from '../lib/api';
+import { api, type TaskItem } from '../lib/api';
 import type { AgentIdentity } from './AgentIdentityPanel';
 import type { EngineerSnapshot } from './EngineeringWorkspace';
 import { buildDecisionInbox, type DecisionInboxSnapshot } from './OwnerDecisionInbox';
@@ -109,10 +109,6 @@ export function EngineeringStudio({ token, task, onTeam, active = true }: {
   const [inspectedAgentId, setInspectedAgentId] = useState<string | null>(null);
   const [sideView, setSideView] = useState<'attention' | 'activity' | 'specialist' | 'delivery'>('attention');
   const [request, setRequest] = useState<{ stage: JourneyId; revision: number } | null>(null);
-  const [resetOpen, setResetOpen] = useState(false);
-  const [resetScope, setResetScope] = useState<WorkflowResetScope>('quality');
-  const [resetting, setResetting] = useState(false);
-  const [refreshVersion, setRefreshVersion] = useState(0);
   const canvasRef = useRef<HTMLElement | null>(null);
   const navigate = useCallback((stage: JourneyId) => {
     setDetailed(true);
@@ -213,7 +209,7 @@ export function EngineeringStudio({ token, task, onTeam, active = true }: {
     void load();
     const interval = window.setInterval(() => void load(), 6000);
     return () => { closed = true; window.clearInterval(interval); };
-  }, [token, task.id, refreshVersion]);
+  }, [token, task.id]);
 
   const status = useMemo(() => studioAgentPresence(saved, models), [saved, models]);
   const activity = useMemo(() => studioRecordedActivity(saved), [saved]);
@@ -283,20 +279,6 @@ export function EngineeringStudio({ token, task, onTeam, active = true }: {
     } catch (cause) {setStartError(cause instanceof Error?cause.message:'Could not start approved work.');}
     finally {setStarting(false);}
   }
-  async function resetProjectSteps() {
-    if (resetting) return;
-    setResetting(true); setStartError('');
-    try {
-      await resetWorkflow(token, task.id, resetScope);
-      setResetOpen(false);
-      setRefreshVersion(value => value + 1);
-    } catch (cause) {
-      const code = cause instanceof Error ? cause.message : 'REQUEST_REJECTED';
-      setStartError(code.includes('BUILD_BUSY') || code.includes('EXECUTION_BUSY')
-        ? 'Stop the active project operation before resetting its steps.'
-        : 'Could not reset project steps: ' + code);
-    } finally { setResetting(false); }
-  }
   async function stopInitialEngineering() {
     if(stopping||!source||(source.state!=='Running'&&!upfrontHandoff)||canCoordinate||teamError)return;
     setStopping(true);setStartError('');
@@ -313,31 +295,9 @@ export function EngineeringStudio({ token, task, onTeam, active = true }: {
         <h1>{task.title}</h1>
         <p>{activeWork?working:'Supervise your team, not each individual handoff.'}</p>
       </div>
-      <div className="ca-studio-header-actions">
-        {guidedDecisionOpen?<button type="button" className="outline" onClick={()=>setGuidedDecisionOpen(false)}>Back to project overview</button>:
-          <button type="button" className="outline" onClick={()=>setDetailed(true)}>Inspect workspaces</button>}
-        <button type="button" className="outline ca-studio-reset-button"
-          aria-expanded={resetOpen} aria-controls="ca-studio-reset-panel"
-          onClick={() => setResetOpen(value => !value)}>Reset project steps</button>
-      </div>
+      {guidedDecisionOpen?<button type="button" className="outline" onClick={()=>setGuidedDecisionOpen(false)}>Back to project overview</button>:
+        <button type="button" className="outline" onClick={()=>setDetailed(true)}>Inspect workspaces</button>}
     </header>
-    {resetOpen && <section id="ca-studio-reset-panel" className="ca-studio-reset-panel"
-      aria-label="Reset project steps">
-      <div><strong>Reset project workflow</strong>
-        <p>Return to an earlier stage. Later saved workflow records are removed; the project itself remains.</p></div>
-      <label>Reset from
-        <select value={resetScope} onChange={event => setResetScope(event.target.value as WorkflowResetScope)}>
-          <option value="quality">QA / Quality</option>
-          <option value="engineering">Software Engineering</option>
-          <option value="plan">Technical Lead plan</option>
-          <option value="architecture">Solution Architecture</option>
-          <option value="discovery">Product Owner requirements</option>
-          <option value="all">Everything except the project record</option>
-        </select>
-      </label>
-      <button type="button" className="danger" disabled={resetting}
-        onClick={() => void resetProjectSteps()}>{resetting ? 'Resetting…' : 'Confirm reset'}</button>
-    </section>}
     <main className="ca-guided-main" aria-label="Project supervision">
       {guidedDecisionOpen?<div className="ca-guided-content ca-guided-decision">
         <InterviewStudio token={token} task={task} studioCanvas guidedOwner
@@ -408,35 +368,11 @@ export function EngineeringStudio({ token, task, onTeam, active = true }: {
           onClick={() => roleModelsOpen ? setRoleModelsOpen(false) : openRoleModels()}>
           {roleModelsOpen ? 'Hide team models' : 'Assign team models'}
         </button>
-        <button type="button" className="outline ca-studio-reset-button"
-          aria-expanded={resetOpen} aria-controls="ca-studio-reset-panel"
-          onClick={() => setResetOpen(value => !value)}>
-          Reset project steps
-        </button>
         <span className={'ca-studio-run-state' + (activeLead || activeQa || activeEngineer || coordinating ? ' is-working' : '')}>
           <span aria-hidden="true" className="ca-studio-state-dot" />{working}
         </span>
       </div>
     </header>
-    {resetOpen && <section id="ca-studio-reset-panel" className="ca-studio-reset-panel"
-      aria-label="Reset project steps">
-      <div><strong>Reset project workflow</strong>
-        <p>Return to an earlier stage. Later saved workflow records are removed; the project itself remains.</p></div>
-      <label>Reset from
-        <select value={resetScope} onChange={event => setResetScope(event.target.value as WorkflowResetScope)}>
-          <option value="quality">QA / Quality</option>
-          <option value="engineering">Software Engineering</option>
-          <option value="plan">Technical Lead plan</option>
-          <option value="architecture">Solution Architecture</option>
-          <option value="discovery">Product Owner requirements</option>
-          <option value="all">Everything except the project record</option>
-        </select>
-      </label>
-      <button type="button" className="danger" disabled={resetting}
-        onClick={() => void resetProjectSteps()}>
-        {resetting ? 'Resetting…' : 'Confirm reset'}
-      </button>
-    </section>}
     <StudioLiveActivity token={token} active={active && activeWork}
       recorded={activity} onInspect={navigate} />
     <div className="ca-studio-layout">
