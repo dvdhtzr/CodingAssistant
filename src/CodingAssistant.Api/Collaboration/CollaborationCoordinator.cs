@@ -912,8 +912,28 @@ public sealed class CollaborationCoordinator(TaskStore tasks,CollaborationStore 
                 if(mandatory is not null)decision=mandatory;
                 else
                 {
-                    using(EngineeringProviderActivity.Enter(tasks,job.TaskId,"TechnicalLead",job.Id,job.SourceSha256))
-                        decision=await lead.DecideAsync(input,token);
+                    // A malformed local response is retryable at this
+                    // decision point. Keep the same pinned model and exact
+                    // input; do not switch models or advance without a valid
+                    // host-validated decision. Stop only after the bounded
+                    // attempts are exhausted.
+                    const int maxDecisionAttempts=3;
+                    var attempt=0;
+                    while(true)
+                    {
+                        attempt++;
+                        try
+                        {
+                            using(EngineeringProviderActivity.Enter(tasks,job.TaskId,"TechnicalLead",job.Id,job.SourceSha256))
+                                decision=await lead.DecideAsync(input,token);
+                            break;
+                        }
+                        catch(StoreFailure error) when
+                            (error.Code=="MODEL_OUTPUT_REJECTED" && attempt<maxDecisionAttempts)
+                        {
+                            token.ThrowIfCancellationRequested();
+                        }
+                    }
                 }
                 token.ThrowIfCancellationRequested();
                 var step=mandatory is not null?store.RecordMandatoryReview(job.TaskId,job.Id,decision):
