@@ -169,6 +169,17 @@ test('Command gives a next action but no permission or fabricated verification',
   assert.doesNotMatch(html, /Legacy diagnostics|Classic generator|Developer tools/);
   assert.doesNotMatch(html, /Authorize this exact M1 plan|Approval granted|Verified build/);
 });
+
+test('supervised draft without team records does not mount an empty Team Console', () => {
+  const data = evidence();
+  data.handoffs = [];
+  data.engineering = null;
+  data.qa = null;
+  const html = renderToStaticMarkup(React.createElement(CommandActivityView, {
+    task, evidence: data, supervised: true, onNavigate: () => {},
+  }));
+  assert.equal(html, '');
+});
 test('draft specification takes precedence over generating-source suggestion', () => {
   const data = evidence();
   data.decisions.specification = { version: 2, status: 'Draft',
