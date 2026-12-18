@@ -1,5 +1,16 @@
 # AET progress — living tracker
 
+## Technical Lead escalation repair loop — source implementation pending Windows validation — 2026-12-18
+
+Added a narrow EF7 usability/behavior correction around the existing bounded repair workflow. A current confirmed defect plus exact delegated repair permission now receives a host-required `RequestOwnerRepair` decision and enters the owner-approved Technical Lead fix implementation plan checkpoint; the model cannot convert that actionable escalation into a terminal `LEAD_ESCALATION`. The existing exact source binding, owner confirmation, Software Engineer repair, independent review and repeatable continuation safeguards remain in force. Unconfirmed or ambiguous findings still escalate for inspection.
+
+- Changes: `src/CodingAssistant.Api/Collaboration/CollaborationCoordinator.cs`, `src/CodingAssistant.Web/src/components/CollaborationPanel.tsx`.
+- Frontend production build and workbench suite passed: 125 tests, zero failures.
+- Backend build/tests not run here: .NET SDK unavailable in the current environment.
+- No actual inference, generated-source execution, production execution, main merge or readiness claim.
+
+Next: owner-host Windows validation and disposable end-to-end exercise of approval → bounded repair → independent re-review → repeated fix-plan approval when needed.
+
 ## EF5 affected validation and development closeout — 2026-12-14
 
 Disposition: EF5.1–EF5.5 source implementation and affected local validation complete, based on the owner-supplied EF5_AFFECTED_VALIDATION_PASS summary. Proceed to EF6 owner hands-on usability review first under the existing approved roadmap. This is development closeout, not final Engineering Floor product acceptance.
@@ -533,3 +544,24 @@ Initial floor implementation now has the approved three primary rail destination
 ## EF2 shared explicit collaboration projection
 
 Floor now consumes bounded recipient/reference metadata from the same existing project activity cursor, with raw payload still discarded. Extracted the existing AO5 explicit handoff predicate into a shared pure helper, retaining its identity-conflict and closed-vocabulary rules. No inferred adjacency, synthetic events, or extra SignalR connection. Show up to three latest explicit Host handoffs/proposals independently of run-specific message sequences, including pre-source discovery/architecture handoffs. Duplicate/unknown actor/absent/mismatched metadata withhold edges. Added source-level regression cases for both projections and the browser pre-source handoff path. No backend change. No compile or browser validation yet. EF2 remaining: final shell readback/accessibility review and consolidated source integration with EF3; do not label acceptance or advance live qualification.
+## EF7.4B owner usability correction — deferred repair scope — 2026-12-17
+
+The first formal Engineering Floor owner-review finding was corrected. Initial Technical Lead plan approval no longer requires future repair filenames before source exists, because the plan has no authoritative source manifest at that stage. The guided screen explains that exact repair paths will be selected from the resulting saved source revision. The initial approval request omits `TeamRepair`; existing backend exact-path validation and source-bound bounded collaboration authorization remain unchanged.
+
+- Changed `src/CodingAssistant.Web/src/components/TechnicalLeadStudio.tsx` and the focused browser contract in `src/CodingAssistant.Web/tests/browser/studio.test.mjs`.
+- Owner-reported Windows validation: production build passed; 123 workbench tests passed; 67 browser tests passed; zero failures.
+- Local commit: `c3d0ebf4`.
+- No backend/API/authority/execution/model/generated-source/production change. This is owner-usability progress, not product or sale readiness.
+
+Next: continue formal owner hands-on Engineering Floor review with the disposable Household Budget and Subscription Tracker project, record the next concrete friction, and correct only grounded issues under the existing safeguards.
+
+## EF7.4B usability continuation — refresh de-emphasis — 2026-12-17
+
+Implemented the next grounded slice from the owner usability findings: the guided journey still exposes `Refresh saved journey` when saved readback needs recovery, but it is explicitly styled as secondary so it cannot compete with an exact approval, reconciliation or inspection action. Added a browser contract for the presentation boundary. Existing readback, mutation, authority and recovery behavior is unchanged.
+
+- Changed only the product journey presentation and its browser fixture.
+- Local Linux result: 67 frontend tests, TypeScript and both production builds passed. Browser execution was attempted but all ten suites stopped at Playwright launch because Chromium is not installed in this workspace; no browser assertion result is claimed.
+- EF7.4B owner-host evidence remains retained at `e9231299c6f65cdc901acf2a8abb4149e36c0e36`: build passed, browser 10/10 passed and coordination regression passed. The new browser contract remains pending owner-host execution.
+- No backend/API/authority/execution/dependency/production/model/generated-source change; no acceptance, product-readiness or sale-readiness claim.
+
+Next: owner-host browser validation of the exact successor, followed by the existing Engineering Floor owner-usability and readiness gates.
