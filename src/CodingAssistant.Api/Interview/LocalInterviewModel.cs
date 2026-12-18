@@ -82,6 +82,11 @@ public static class InterviewQuestionQuality
 /// </summary>
 public sealed class LocalInterviewModel : IInterviewModel
 {
+    // Large local models may need several minutes to load into Ollama before
+    // returning the first token. This remains a bounded request timeout and
+    // does not change cancellation, approval, or local-only inference rules.
+    public static readonly TimeSpan LocalModelRequestTimeout = TimeSpan.FromMinutes(30);
+
     // Default interview model, inherited by the roles that do not pin their own
     // (ProductOwner, SolutionArchitect, TechnicalLead). A mid/large general
     // reasoner elicits requirements and plans far better than a tiny model,
@@ -369,7 +374,7 @@ public sealed class LocalInterviewModel : IInterviewModel
         using var client = new HttpClient(handler)
         {
             BaseAddress = new Uri("http://127.0.0.1:11434/"),
-            Timeout = TimeSpan.FromMinutes(8),
+            Timeout = LocalModelRequestTimeout,
             MaxResponseContentBufferSize = 100_000
         };
         // Ollama's JSON schema constrains the shape more reliably than the

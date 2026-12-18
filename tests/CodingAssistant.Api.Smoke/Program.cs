@@ -881,6 +881,8 @@ if (OperatingSystem.IsWindows())
 // Without the choice property Ollama's structured-output mode cannot return
 // radio or checkbox options even if the Product Owner requests them.
 {
+    Check(LocalInterviewModel.LocalModelRequestTimeout == TimeSpan.FromMinutes(30),
+        "large local Product Owner models have a bounded 30-minute request timeout");
     var format = LocalMafChatClient.ResponseFormat(MafAgentPurpose.Interview);
     Check(ReferenceEquals(format, LocalInterviewModel.InterviewOutputSchema),
         "MAF and direct Ollama use one interview response schema");

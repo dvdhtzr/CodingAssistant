@@ -88,7 +88,10 @@ public sealed class LocalMafChatClient(string model, MafAgentPurpose purpose)
         using var client = new HttpClient(handler)
         {
             BaseAddress = Ollama,
-            Timeout = TimeSpan.FromMinutes(8),
+            // Share the bounded Product Owner/local-model timeout so the
+            // MAF path can use large installed models without changing any
+            // cancellation or execution authority boundaries.
+            Timeout = LocalInterviewModel.LocalModelRequestTimeout,
             MaxResponseContentBufferSize = 130_000
         };
         using var request = new HttpRequestMessage(HttpMethod.Post, "api/chat")
