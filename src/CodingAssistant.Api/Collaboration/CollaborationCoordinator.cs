@@ -52,11 +52,23 @@ public sealed class MafCollaborationLead(IMafChatClientFactory? factory=null):IC
         if(string.IsNullOrWhiteSpace(raw)||raw.Length>5000)throw new StoreFailure("MODEL_OUTPUT_REJECTED");
         try
         {
-            var result=JsonSerializer.Deserialize<CollaborationDecision>(raw,new JsonSerializerOptions{
+            // Local models sometimes wrap an otherwise valid object in a
+            // markdown fence or a short preamble. Strip only that harmless
+            // presentation layer; the object remains fully host-validated.
+            var candidate=raw.Trim();
+            var firstObject=candidate.IndexOf('{');
+            var lastObject=candidate.LastIndexOf('}');
+            if(firstObject<0||lastObject<firstObject)
+                throw new StoreFailure("MODEL_OUTPUT_REJECTED");
+            candidate=candidate[firstObject..(lastObject+1)];
+            var result=JsonSerializer.Deserialize<CollaborationDecision>(candidate,new JsonSerializerOptions{
                 PropertyNameCaseInsensitive=true,UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow});
-            if(result is null || !input.AllowedActions.Contains(result.Action,StringComparer.Ordinal) ||
+            var action=result is null?null:input.AllowedActions.FirstOrDefault(a=>
+                string.Equals(a,result.Action,StringComparison.OrdinalIgnoreCase));
+            if(result is null || action is null ||
                 result.Rationale is null || result.Rationale.Trim().Length is <12 or >500 ||
                 result.Rationale.Any(char.IsControl))throw new StoreFailure("MODEL_OUTPUT_REJECTED");
+            result=result with {Action=action};
             if(result.Action is "ClassifyIssue" or "RequestOwnerRepair")
             {
                 var issue=input.Issues.SingleOrDefault(x=>x.Id==result.IssueId && x.LatestReview);
