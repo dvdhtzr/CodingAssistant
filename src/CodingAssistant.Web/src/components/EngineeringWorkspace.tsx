@@ -80,6 +80,7 @@ export function useEngineeringRun(token: string, taskId: string) {
     // A slow response must not race with the next interval and overwrite
     // newer terminal events with an older snapshot.
     let inFlight = false;
+    let timer: number | undefined;
     async function load() {
       if (inFlight) return;
       inFlight = true;
@@ -93,6 +94,8 @@ export function useEngineeringRun(token: string, taskId: string) {
         if (!closed) {
           setSnapshot(result.snapshot);
           setPlan(currentPlan.plan);
+          if (result.snapshot && result.snapshot.job.state !== 'Running' && timer !== undefined)
+            window.clearInterval(timer);
         }
       } catch (cause) {
         if (!closed) setError(cause instanceof Error ? cause.message :
@@ -101,10 +104,11 @@ export function useEngineeringRun(token: string, taskId: string) {
         inFlight = false;
       }
     }
+    timer = window.setInterval(() => void load(), 3000);
     void load();
-    // Poll authentic persisted state; the renderer never invents a percentage.
-    const interval = window.setInterval(() => void load(), 3000);
-    return () => { closed = true; window.clearInterval(interval); };
+    // Poll authentic persisted state only while a run is active. A terminal
+    // run remains inspectable, but must not look or behave like live work.
+    return () => { closed = true; if (timer !== undefined) window.clearInterval(timer); };
   }, [token, taskId, refreshKey]);
 
   async function start() {
@@ -251,7 +255,7 @@ export function EngineeringGenerationPanel({ engine, legacyRunning, studioMode =
       Approve the current Technical Lead plan to enable this workflow.
       Existing source generation remains available below.</p>}
     <div className="actions">
-      {resumable && <button type="button" className="primary"
+      {resumable && <button type="button" className="outline"
         disabled={!!engine.busy || legacyRunning}
         onClick={() => void engine.resume()}>
         {engine.busy === 'resume' ? 'Resuming saved source…' :
@@ -310,8 +314,8 @@ export function EngineeringGenerationPanel({ engine, legacyRunning, studioMode =
         <span className="engineering-board-count">{completedCount} of
           {' '}{assignments.length} completed</span>
       </div>
-      {job && <div className="engineering-now-working" role="status">
-        <span className="engineering-run-dot" aria-hidden="true" />
+      {job && <div className="engineering-now-working" data-state={running ? 'active' : 'stopped'} role="status">
+        {running && <span className="engineering-run-dot" aria-hidden="true" />}
         {running ? activeTask ?
           'Recorded active assignment: ' + activeTask.title :
           'Engineering run active · waiting for a persisted assignment' :

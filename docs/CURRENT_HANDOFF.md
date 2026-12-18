@@ -1,5 +1,15 @@
 # CodingAssistant — current project handoff
 
+## Technical Lead escalation repair loop — source implementation pending Windows validation — 2026-12-18
+
+When coordination reaches a confirmed current defect while the exact delegated repair capability is available, the host now deterministically enters the existing owner-approved repair checkpoint instead of allowing the Technical Lead model to terminate the session as `LEAD_ESCALATION`. The saved proposal is presented as a Technical Lead fix implementation plan; owner approval admits only the exact source-bound finding, after which the existing Software Engineer repair, independent review and continuation loop applies. Ambiguous or unconfirmed escalation remains inspection-only. No execution permission was added.
+
+- Source changes: `src/CodingAssistant.Api/Collaboration/CollaborationCoordinator.cs` and `src/CodingAssistant.Web/src/components/CollaborationPanel.tsx`.
+- Owner-host validation report: backend validation completed, frontend production build passed, and 125 workbench tests passed.
+- No actual-model qualification, generated-source execution, production execution, main merge or product-readiness claim.
+
+Next: exercise a disposable project with a confirmed defect: verify Technical Lead fix-plan readback, explicit owner approval, bounded source-only repair, independent re-review, and a fresh plan/approval cycle for any remaining finding.
+
 ## EF5 affected validation and development closeout — 2026-12-14
 
 Disposition: EF5.1–EF5.5 source implementation and affected local validation complete, based on the owner-supplied EF5_AFFECTED_VALIDATION_PASS summary. Proceed to EF6 owner hands-on usability review first under the existing approved roadmap. This is development closeout, not final Engineering Floor product acceptance.

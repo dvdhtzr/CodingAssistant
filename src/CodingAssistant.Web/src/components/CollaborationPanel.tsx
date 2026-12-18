@@ -37,7 +37,7 @@ interface Preview { planSha256: string | null; policy: Policy | null;
 const operations=['ScheduleWork','ReviewCode','ReviewAcceptance','RequestRepair','SendMessage'];
 const actionLabel: Record<string,string>={
   ReviewCode:'Independent code review',ReviewAcceptance:'Independent QA review',
-  ClassifyIssue:'Classify finding',RequestOwnerRepair:'Request scoped repair',
+  ClassifyIssue:'Classify finding',RequestOwnerRepair:'Technical Lead fix implementation plan',
   RecheckIssue:'Independent finding recheck',AwaitQualifiedVerification:'Await qualified verification',
   InvestigateStall:'Cross-file root cause investigation',RefineStall:'Respond to independent critique',RequestRecoveryRepair:'Admit alternative repair',
   Escalate:'Escalate',ResumeInterrupted:'Owner resumed checkpoint'
@@ -60,19 +60,24 @@ async function readScopedRepair(token:string,root:string,snapshot:CollaborationS
   const {job,steps}=snapshot;
   const step=steps[steps.length-1];
   if(job.state!=='AwaitingOwner'||job.reason!=='EXACT_REPAIR_APPROVAL_REQUIRED'||
-    step?.action!=='RequestOwnerRepair'||!step.referenceId||!step.issueId)
+    !(step?.action==='RequestOwnerRepair'||step?.action==='Escalate')||
+    (step.action==='RequestOwnerRepair'&&!step.referenceId))
     throw Error('No exact repair decision is available.');
   const [p,page]=await Promise.all([
     api<{proposal:ScopedProposal|null}>(token,root+'/repair-proposals/latest'),
     api<{currentSource:boolean;issues:ScopedIssue[]}>(token,root+'/engineering-issues?runId='+encodeURIComponent(job.runId))
   ]);
   const proposal=p.proposal;
-  if(!proposal||proposal.id!==step.referenceId||proposal.taskId!==job.taskId||
+  if(!proposal||(step.referenceId&&proposal.id!==step.referenceId)||proposal.taskId!==job.taskId||
     proposal.engineeringRunId!==job.runId||proposal.sourceSha256!==job.sourceSha256||
     proposal.planSha256!==job.planSha256||!page.currentSource)
     throw Error('Saved repair scope is no longer current.');
-  const issue=page.issues.find(i=>i.id===step.issueId&&i.state==='ConfirmedDefect'&&i.currentSource&&i.latestReview);
   const review=proposal.leadReviewId??proposal.qaReviewId;
+  const issue=page.issues.find(i=>(step.issueId?i.id===step.issueId:
+    proposal.findings.some(f=>i.references.some(r=>r.reviewId===review&&
+      r.path.toLowerCase()===f.path.toLowerCase()&&r.findingIndex===f.index)))&&
+    (i.state==='NeedsTriage'||i.state==='Challenged'||i.state==='ConfirmedDefect')&&
+    i.currentSource&&i.latestReview);
   const findings=proposal.findings.filter(f=>issue?.references.some(r=>r.reviewId===review&&
     r.path.toLowerCase()===f.path.toLowerCase()&&r.findingIndex===f.index));
   if(findings.length!==1)throw Error('The requested repair needs an exact finding selection in the existing repair workflow.');
@@ -117,15 +122,15 @@ function ScopedRepairPanel({token,root,snapshot,disabled,onSaved}:{token:string;
     finally{setBusy(false);}
   }
   return <section aria-label="Exact repair authorization">
-    <h4>Owner repair decision</h4>
+    <h4>Technical Lead fix implementation plan</h4>
     {scope?<><p><strong>{scope.finding.severity} · {scope.finding.path}</strong></p>
       <p>{scope.finding.requirement}</p><p>{scope.finding.evidence}</p>
       <p>{scope.finding.recommendation}</p>
       <details><summary>Exact source fingerprint</summary><code>{scope.proposal.sourceSha256}</code></details>
-      <p>Authorize only this finding's file scope. The team will independently review the repaired source. No execution permission is granted.</p>
+      <p>The Technical Lead prepared this fix plan from the saved finding. Approve the exact scope to let the Software Engineer apply it. The team will independently review the repaired source. No execution permission is granted.</p>
       <button type="button" className="primary" disabled={disabled||busy||submitted||
         (!!scope.classification&&scope.classification!=='ImplementationDefect')}
-        onClick={()=>void confirm()}>{submitted?'Repair admitted':'Confirm exact repair and continue'}</button>
+        onClick={()=>void confirm()}>{submitted?'Fix plan approved · repair admitted':'Approve fix plan and continue'}</button>
     </>:!error?<p role="status">Reading exact repair scope…</p>:null}
     {error&&<p role="alert">{error}</p>}
   </section>;
@@ -224,6 +229,17 @@ export function CollaborationPanel({token,taskId,guided=false}:{token:string;tas
     <div className="ca-coordination-state"><h3>Team coordination</h3>
       <strong role="status">{dispatching?'Starting authorized repair':repairing?'Repairing saved source':continuing?'Saved candidate · independent review pending':
         linkedRepair?'Repair '+linkedRepair.state:job?stateLabel[job.state]??job.state:'Not started'}</strong></div>
+    {guided&&<p className="ca-coordination-guidance">
+      {job?.state==='Failed'&&job.reason==='MODEL_OUTPUT_REJECTED'
+        ? 'The Technical Lead returned invalid responses after three bounded attempts, so no fix plan was created. Retry the review or choose a different local model.'
+        : job?.state==='AwaitingOwner'&&job.reason==='EXACT_REPAIR_APPROVAL_REQUIRED'
+        ? 'The Technical Lead prepared a fix plan. Review it below and approve it to continue.'
+        : job?.state==='Escalated'
+          ? 'The previous review stopped without a fix plan. Ask the Technical Lead to review the saved source again.'
+          : approved
+            ? 'The team is authorized to review the saved source. No execution permission is granted.'
+            : 'This team can review the saved source and propose bounded changes. Nothing runs automatically.'}
+    </p>}
     {!guided&&<p>Inference: {preview.capacity.active}/{preview.capacity.capacity} active · {preview.capacity.waiting} queued</p>}
     {loadError&&<p role="alert">Refresh unavailable. Actions are disabled until evidence is current.</p>}
     {guided&&preview.reason==='BUILD_NOT_COMPLETE'&&!scopeCandidate&&<p role="status">The saved source is not eligible for coordinated repair. Inspect the stopped work; an incomplete initial build cannot be treated as a completed application.</p>}
@@ -258,7 +274,7 @@ export function CollaborationPanel({token,taskId,guided=false}:{token:string;tas
         onClick={()=>void act('approve')}>{guided?'Approve exact delegation and start team':'Approve exact delegation'}</button></>}
     {approved&&<><p>Delegation v{policy!.revision} · approved. {policy!.routineRepair?
       'Bounded routine source repairs enabled.':'Individual repair confirmation required.'} No execution permission.</p>
-      <details><summary>Inspect or revoke delegation</summary>
+      <details hidden={guided}><summary>Inspect or revoke delegation</summary>
         <ul>{policy!.operations.map(op=><li key={op}>{op}</li>)}</ul>
         {policy!.routineRepair&&<><p>Repair budget: {policy!.routineRepair.maximumRepairs}</p>
           <ul>{policy!.routineRepair.paths.map(path=><li key={path}>{path}</li>)}</ul></>}
@@ -268,7 +284,7 @@ export function CollaborationPanel({token,taskId,guided=false}:{token:string;tas
     {approved&&preview.reason==='RECOVERY_DELEGATION_REQUIRED'&&<p role="status">The stopped revision needs a fresh exact delegation. Inspect or revoke the previous policy, then prepare a new bounded repair policy for the preserved source.</p>}
     {job?.state==='Escalated'&&job.reason==='LEAD_ESCALATION'&&<p role="status">
       The Technical Lead stopped: {preview.snapshot?.steps.slice().reverse().find(step=>step.action==='Escalate')?.rationale??'No explanation was recorded.'}
-      {' '}Your existing delegation is unchanged. Retrying opens a new session on the saved source; it does not regenerate it.</p>}
+      {' '}No safe confirmed fix plan was available. Inspect the evidence before retrying; no source was changed.</p>}
     {job?.reason==='INDEPENDENT_REVIEW_STOPPED'&&<div role="status">
       {preview.reviewFailure?<><p><strong>{preview.reviewFailure.role==='LeadSoftwareEngineer'?'Lead Software Engineer':'QA Engineer'} review stopped</strong>
         {' · '+preview.reviewFailure.model+' · '+preview.reviewFailure.state}</p>
@@ -346,7 +362,9 @@ export function CollaborationPanel({token,taskId,guided=false}:{token:string;tas
       onClick={()=>void act('start')}>{preview.recoveryTarget?'Continue with alternative repair':
         preview.canRefineStall?(preview.rootCauseInvestigation?.refinement?.state==='Failed'?'Retry rejected diagnosis':'Reassess disputed findings'):
         preview.canInvestigateStall?'Investigate recurring findings':
-        job?.state==='Escalated'||job?.state==='Failed'?'Retry team coordination':'Start team coordination'}</button>}
+        job?.state==='Failed'&&job.reason==='MODEL_OUTPUT_REJECTED'?'Retry Technical Lead review':
+        job?.state==='Escalated'?'Ask Technical Lead for a fix plan':
+        job?.state==='Failed'?'Retry team coordination':'Start team coordination'}</button>}
     {preview.canResume&&<button type="button" className="primary" disabled={busy||loadError}
       onClick={()=>void act('resume')}>Resume saved coordination</button>}
     {(repairing||job?.state==='Running'||dispatching)&&<button type="button" disabled={busy||loadError} onClick={()=>void act('cancel')}>Stop coordination</button>}
@@ -360,10 +378,10 @@ export function CollaborationPanel({token,taskId,guided=false}:{token:string;tas
         disabled={busy||loadError||preview.candidate?.sourceSha256!==job.sourceSha256||preview.candidate?.policySha256!==job.policySha256}
         onSaved={()=>setVersion(v=>v+1)} />}
     {dispatching&&<p>The team is dispatching a repair within your existing approval. No confirmation is needed.</p>}
-    {!linkedRepair&&!dispatching&&!preview.stallEvidence&&job?.reason&&job.reason!=='INDEPENDENT_REVIEW_STOPPED'&&<p>{job.reason.replaceAll('_',' ').toLowerCase()}</p>}
+    {!guided&&!linkedRepair&&!dispatching&&!preview.stallEvidence&&job?.reason&&job.reason!=='INDEPENDENT_REVIEW_STOPPED'&&<p>{job.reason.replaceAll('_',' ').toLowerCase()}</p>}
     {!job&&!preview.canStart&&approved&&<p>{preview.reason==='BUILD_NOT_COMPLETE'?
       'Complete approved source generation before coordinating independent reviews.':preview.reason.replaceAll('_',' ').toLowerCase()}</p>}
-    {preview.snapshot?.steps.length ? <details>
+    {!guided&&preview.snapshot?.steps.length ? <details>
       <summary>{preview.snapshot.steps.length} saved team decision(s)</summary>
       <ol>{preview.snapshot.steps.slice(-8).map(step=><li key={step.sequence}>
         <strong>{actionLabel[step.action]??step.action}</strong><p>{step.rationale}</p>

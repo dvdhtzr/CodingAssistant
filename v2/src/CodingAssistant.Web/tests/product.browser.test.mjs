@@ -549,6 +549,9 @@ test('source-only engineering and independent review are explicit, saved and nev
     await main.getByText('Latest run · Generated',{exact:true}).waitFor();
     const guide=main.getByRole('region',{name:'Guided engineering journey'});
     await guide.getByText(/Current complete source and exact lineage are not established/).waitFor();
+    const refreshJourney=guide.getByRole('button',{name:'Refresh saved journey',exact:true});
+    assert.equal(await refreshJourney.count(),1);
+    assert.equal(await refreshJourney.getAttribute('class'),'journey-refresh');
     assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('view'),'engineering');
     await main.getByRole('button',{name:'Inspect source and quality'}).click();
     await main.getByText('Inspect saved source and ZIP export',{exact:true}).click();

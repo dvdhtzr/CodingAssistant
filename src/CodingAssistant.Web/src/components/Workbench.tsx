@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, type ApiStatus, type RunItem, type TaskItem, type TaskView } from '../lib/api';
 import { MafHandoffTimeline } from './MafHandoffTimeline';
 import { AgentIdentityPanel } from './AgentIdentityPanel';
@@ -56,11 +56,12 @@ export function ProjectSwitcher({ tasks, selectedId, disabled, onSelectTask,
 }) {
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  const switcherRef = useRef<HTMLDetailsElement>(null);
   const matchingTasks = tasks.filter(task =>
     (task.title + ' ' + task.objective).toLocaleLowerCase()
       .includes(query.trim().toLocaleLowerCase()));
   const currentTask = tasks.find(task => task.id === selectedId);
-  return <details className="wb-projects wb-project-switcher ca-ctx-switcher">
+  return <details ref={switcherRef} className="wb-projects wb-project-switcher ca-ctx-switcher">
     <summary className="wb-project-switcher-trigger">
       <span className="wb-kicker">PROJECT SWITCHER</span>
       <strong>{currentTask?.title ?? 'Choose a project'}</strong>
@@ -84,7 +85,11 @@ export function ProjectSwitcher({ tasks, selectedId, disabled, onSelectTask,
         <div className="wb-project-entry-row">
           <button type="button"
             className={'wb-project-link' + (selectedId === task.id ? ' wb-project-active' : '')}
-            onClick={() => { setConfirmingId(null); onSelectTask(task.id); }}
+            onClick={() => {
+              setConfirmingId(null);
+              onSelectTask(task.id);
+              if (switcherRef.current) switcherRef.current.open = false;
+            }}
             aria-current={selectedId === task.id ? 'true' : undefined}>
             <strong>{task.title}</strong>
             <small>{task.status}</small>
@@ -104,7 +109,11 @@ export function ProjectSwitcher({ tasks, selectedId, disabled, onSelectTask,
           <div className="wb-delete-actions">
             <button type="button" className="danger" disabled={disabled}
               onClick={() => void onDeleteTask(task.id).then(success => {
-                if (success) setConfirmingId(null);
+                if (success) {
+                  setConfirmingId(null);
+                  setQuery('');
+                  if (switcherRef.current) switcherRef.current.open = false;
+                }
               })}>
               Delete permanently
             </button>

@@ -450,7 +450,7 @@ export function InterviewStudio({ token, task, studioCanvas = false,
               {ownerAnswers} answers saved. You can draft a first specification now;
               answering more questions is optional. You'll review it before approval.
             </p>
-            <button type="button" className="outline"
+            <button type="button" className="primary interview-next-action"
               disabled={!!busy} onClick={continueToSpecification}>
               Draft first specification →
             </button>
@@ -486,6 +486,10 @@ export function InterviewStudio({ token, task, studioCanvas = false,
         <h2>2. Review and approve the specification</h2>
         <p className="hint">The Product Owner's specification will reflect this conversation, not a hard-coded
           application template. You control when to draft and approve it.</p>
+        {!spec && <div className="specification-next-step" role="status">
+          <strong>Next step: draft the specification</strong>
+          <span>Choose an installed local model above, then select <strong>Draft detailed specification</strong>.</span>
+        </div>}
         <SpecificationDraftFeedback error={error} drafting={busy === 'draft'} />
         <div className="spec-draft-model-controls">
           <label htmlFor="spec-draft-model">Local model for this specification
@@ -513,7 +517,7 @@ export function InterviewStudio({ token, task, studioCanvas = false,
           drafting, choose an installed instruct or coding model above.
           Your recorded Product Owner interview will not change.
         </p>}
-        <button type="button"
+        <button type="button" className={!spec ? 'primary interview-next-action' : undefined}
           disabled={!!busy || ownerAnswers < 1 || modelsLoading ||
             !installedModels.includes(draftModel)}
           onClick={() => void submit('draft', () => api<InterviewSnapshot>(

@@ -273,7 +273,7 @@ function ProjectWorkroom({ destination: route, activity, client, onBusy, onDelet
     <p className="eyebrow">Saved project · Revision {project.revision}</p>
     <h1>{project.title}</h1>
     {query.error && <p role="alert" className="error">{query.error} Showing last successful readback.</p>}
-    <JourneyGuide state={coordinatedState} destination={destination} activity={activity} reload={journey.reload} continueTo={continueTo}
+    <JourneyGuide state={coordinatedState} destination={destination} activity={activity} reload={journey.reload} continueTo={continueTo} onFloor={()=>navigateFrom('floor')}
       uncertain={mutationState==='uncertain'} reconciling={recovery.localBusy}
       reconcile={()=>void recovery.reconcile(s=>client.project(project.id,s))} error={recovery.error}/>
     <CoordinationPanel query={coordination} sourceEligible={sourceEligible} planningEligible={planningEligible}

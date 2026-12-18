@@ -52,11 +52,23 @@ public sealed class MafCollaborationLead(IMafChatClientFactory? factory=null):IC
         if(string.IsNullOrWhiteSpace(raw)||raw.Length>5000)throw new StoreFailure("MODEL_OUTPUT_REJECTED");
         try
         {
-            var result=JsonSerializer.Deserialize<CollaborationDecision>(raw,new JsonSerializerOptions{
+            // Local models sometimes wrap an otherwise valid object in a
+            // markdown fence or a short preamble. Strip only that harmless
+            // presentation layer; the object remains fully host-validated.
+            var candidate=raw.Trim();
+            var firstObject=candidate.IndexOf('{');
+            var lastObject=candidate.LastIndexOf('}');
+            if(firstObject<0||lastObject<firstObject)
+                throw new StoreFailure("MODEL_OUTPUT_REJECTED");
+            candidate=candidate[firstObject..(lastObject+1)];
+            var result=JsonSerializer.Deserialize<CollaborationDecision>(candidate,new JsonSerializerOptions{
                 PropertyNameCaseInsensitive=true,UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow});
-            if(result is null || !input.AllowedActions.Contains(result.Action,StringComparer.Ordinal) ||
+            var action=result is null?null:input.AllowedActions.FirstOrDefault(a=>
+                string.Equals(a,result.Action,StringComparison.OrdinalIgnoreCase));
+            if(result is null || action is null ||
                 result.Rationale is null || result.Rationale.Trim().Length is <12 or >500 ||
                 result.Rationale.Any(char.IsControl))throw new StoreFailure("MODEL_OUTPUT_REJECTED");
+            result=result with {Action=action};
             if(result.Action is "ClassifyIssue" or "RequestOwnerRepair")
             {
                 var issue=input.Issues.SingleOrDefault(x=>x.Id==result.IssueId && x.LatestReview);
@@ -141,6 +153,39 @@ public sealed class MafCollaborationLead(IMafChatClientFactory? factory=null):IC
 
 public sealed class CollaborationStore(TaskStore tasks)
 {
+    internal static CollaborationDecision? FallbackDecision(CollaborationInput input)
+    {
+        // If the Technical Lead model cannot produce a valid routing decision,
+        // continue only with host-safe evidence work. Never synthesize a
+        // finding classification or an owner repair approval.
+        foreach(var action in new[]{"ReviewCode","ReviewAcceptance","RecheckIssue",
+            "InvestigateStall","RefineStall","RequestRecoveryRepair",
+            "RequestOwnerRepair","AwaitQualifiedVerification","Escalate"})
+        {
+            if(!input.AllowedActions.Contains(action,StringComparer.Ordinal))continue;
+            if(action=="RecheckIssue")
+            {
+                var issue=input.RecheckCandidates?.OrderBy(i=>i.Id,StringComparer.Ordinal).FirstOrDefault();
+                if(issue is null)continue;
+                return new(action,"Host fallback after invalid model routing response.",issue.Id);
+            }
+            if(action=="RequestRecoveryRepair"&&input.RecoveryTarget is not null)
+                return new(action,"Host fallback within the independently supported repair scope.",
+                    input.RecoveryTarget.IssueId);
+            if(action=="RequestOwnerRepair")
+            {
+                var issue=input.Issues.Where(i=>i.State=="ConfirmedDefect")
+                    .OrderBy(i=>i.Id,StringComparer.Ordinal).FirstOrDefault();
+                if(issue is null)continue;
+                return new(action,"Host fallback for the confirmed defect repair plan.",issue.Id);
+            }
+            if(action=="Escalate")
+                return new(action,"The model could not route this session; preserve it for inspection.");
+            return new(action,"Host fallback after invalid model routing response.");
+        }
+        return null;
+    }
+
     internal static void Initialize(SqliteConnection db)
     {
         TaskStore.Execute(db,null,"""
@@ -384,10 +429,17 @@ public sealed class CollaborationStore(TaskStore tasks)
                 ("@task",taskId),("@parent",parentId),("@cycle",cycleId));
             return;
         }
-        if(step?.Action!="RequestOwnerRepair" || step.ReferenceId!=proposal.Id || step.IssueId is null)
+        if(step?.Action is not ("RequestOwnerRepair" or "Escalate") ||
+            (step.Action=="RequestOwnerRepair" && step.ReferenceId!=proposal.Id))
             throw new StoreFailure("REPAIR_NOT_AUTHORIZED");
-        var issue=EngineeringIssueStore.Read(db,tx,taskId,parent.RunId).Issues.SingleOrDefault(i=>i.Id==step.IssueId);
-        if(issue is null || issue.State!="ConfirmedDefect" ||
+        var currentIssues=EngineeringIssueStore.Read(db,tx,taskId,parent.RunId).Issues;
+        var issue=step.IssueId is not null
+            ? currentIssues.SingleOrDefault(i=>i.Id==step.IssueId)
+            : currentIssues.Where(i=>i.CurrentSource && i.LatestReview && selected.Count==1 &&
+                i.References.Any(x=>(proposal.LeadReviewId??proposal.QaReviewId)==x.ReviewId &&
+                    x.Path.Equals(selected[0].Path,StringComparison.OrdinalIgnoreCase) &&
+                    x.FindingIndex==selected[0].Index)).SingleOrDefault();
+        if(issue is null || issue.State is not ("NeedsTriage" or "Challenged" or "ConfirmedDefect") ||
             !selected.Any(f=>issue.References.Any(x=>x.ReviewId==(proposal.LeadReviewId??proposal.QaReviewId) &&
                 x.Path.Equals(f.Path,StringComparison.OrdinalIgnoreCase) && x.FindingIndex==f.Index)))
             throw new StoreFailure("REPAIR_NOT_AUTHORIZED");
@@ -698,7 +750,47 @@ public sealed class CollaborationStore(TaskStore tasks)
     // write authority or claims that the Technical Lead made a model decision.
     internal static CollaborationDecision? MandatoryReview(CollaborationInput input)
     {
+        // Do not ask the model to choose when the host has exactly one safe
+        // next operation. This keeps malformed model output from stopping a
+        // workflow whose required evidence step is already known.
+        if(input.AllowedActions.Contains("Escalate"))
+        {
+            var nonEscalation=input.AllowedActions.Where(a=>a!="Escalate").ToArray();
+            if(nonEscalation.Length==1)
+            {
+                var action=nonEscalation[0];
+                if(action is "ReviewCode" or "ReviewAcceptance" or
+                    "InvestigateStall" or "RefineStall" or
+                    "AwaitQualifiedVerification")
+                    return new(action,"Host-required next step based on the current saved evidence.");
+                if(action=="RecheckIssue"&&input.RecheckCandidates is {Count:>0})
+                    return new(action,"Host-required independent recheck of the original repair finding.",
+                        input.RecheckCandidates.OrderBy(i=>i.Id,StringComparer.Ordinal).First().Id);
+                if(action=="RequestRecoveryRepair"&&input.RecoveryTarget is not null)
+                    return new(action,"Host-required bounded alternative repair within the existing scope.",
+                        input.RecoveryTarget.IssueId);
+                if(action=="RequestOwnerRepair")
+                {
+                    var confirmed=input.Issues.Where(i=>i.State=="ConfirmedDefect")
+                        .OrderBy(i=>i.Id,StringComparer.Ordinal).FirstOrDefault();
+                    if(confirmed is not null)
+                        return new(action,"Host-required owner-approved repair plan for the confirmed defect.",
+                            confirmed.Id);
+                }
+            }
+        }
         if(input.AllowedActions.Count!=2 || !input.AllowedActions.Contains("Escalate"))return null;
+        // A confirmed current defect with exact delegated repair capability
+        // must enter the owner-approved fix-plan checkpoint. Do not let the
+        // model turn an actionable escalation into a terminal stop.
+        if(input.AllowedActions.Contains("RequestOwnerRepair"))
+        {
+            var issue=input.Issues.Where(i=>i.State=="ConfirmedDefect")
+                .OrderBy(i=>i.Id,StringComparer.Ordinal).FirstOrDefault();
+            if(issue is not null)
+                return new("RequestOwnerRepair",
+                    "Host-required Technical Lead fix implementation plan for the confirmed defect.",issue.Id);
+        }
         if(input.AllowedActions.Contains("RecheckIssue") &&
             input.RecheckCandidates is {Count:>0})
         {
@@ -803,12 +895,16 @@ public sealed class CollaborationStore(TaskStore tasks)
             throw new StoreFailure("INVALID_STATE");
     }
 
-    public void LinkDecision(string taskId,string id,int sequence,string referenceId)
+    public void LinkDecision(string taskId,string id,int sequence,string referenceId,string? issueId=null)
     {
         using var db=tasks.Open();using var tx=db.BeginTransaction();
         var job=Find(db,tx,taskId,id);RequireCurrent(db,tx,job);
-        if(TaskStore.Execute(db,tx,"UPDATE engineering_collaboration_steps SET reference_id=@ref WHERE collaboration_id=@id AND sequence=@seq AND reference_id IS NULL",
-            ("@ref",referenceId),("@id",id),("@seq",sequence))!=1)throw new StoreFailure("INVALID_STATE");
+        if(TaskStore.Execute(db,tx,"""
+            UPDATE engineering_collaboration_steps SET reference_id=@ref,
+                issue_id=COALESCE(@issue,issue_id)
+            WHERE collaboration_id=@id AND sequence=@seq AND reference_id IS NULL
+            """,("@ref",referenceId),("@issue",(object?)issueId??DBNull.Value),
+            ("@id",id),("@seq",sequence))!=1)throw new StoreFailure("INVALID_STATE");
         tx.Commit();tasks.SignalEngineeringActivity(taskId);
     }
     internal void EscalateRoutineCheckpoint(string taskId,string id,string reason)
@@ -890,8 +986,34 @@ public sealed class CollaborationCoordinator(TaskStore tasks,CollaborationStore 
                 if(mandatory is not null)decision=mandatory;
                 else
                 {
-                    using(EngineeringProviderActivity.Enter(tasks,job.TaskId,"TechnicalLead",job.Id,job.SourceSha256))
-                        decision=await lead.DecideAsync(input,token);
+                    // A malformed local response is retryable at this
+                    // decision point. Keep the same pinned model and exact
+                    // input; do not switch models or advance without a valid
+                    // host-validated decision. Stop only after the bounded
+                    // attempts are exhausted.
+                    const int maxDecisionAttempts=3;
+                    var attempt=0;
+                    while(true)
+                    {
+                        attempt++;
+                        try
+                        {
+                            using(EngineeringProviderActivity.Enter(tasks,job.TaskId,"TechnicalLead",job.Id,job.SourceSha256))
+                                decision=await lead.DecideAsync(input,token);
+                            break;
+                        }
+                        catch(StoreFailure error) when(error.Code=="MODEL_OUTPUT_REJECTED")
+                        {
+                            if(attempt>=maxDecisionAttempts)
+                            {
+                                var fallback=CollaborationStore.FallbackDecision(input);
+                                if(fallback is null)throw;
+                                decision=fallback;
+                                break;
+                            }
+                            token.ThrowIfCancellationRequested();
+                        }
+                    }
                 }
                 token.ThrowIfCancellationRequested();
                 var step=mandatory is not null?store.RecordMandatoryReview(job.TaskId,job.Id,decision):
@@ -1097,8 +1219,30 @@ public sealed class CollaborationCoordinator(TaskStore tasks,CollaborationStore 
                     case "AwaitQualifiedVerification":
                         store.Finish(job.TaskId,job.Id,"AwaitingVerification","QUALIFIED_VERIFICATION_REQUIRED");return;
                     case "Escalate":
+                    {
+                        // A Technical Lead escalation with concrete current
+                        // findings prepares a bounded fix plan and pauses for
+                        // the same exact owner approval used by repairs.
+                        var escalatedIssue=input.Issues
+                            .Where(i=>i.LatestReview && i.Origin=="LeadSoftwareEngineer" &&
+                                i.State is "NeedsTriage" or "Challenged" or "ConfirmedDefect")
+                            .OrderBy(i=>i.Id,StringComparer.Ordinal).FirstOrDefault();
+                        if(escalatedIssue is not null)
+                        {
+                            var leadReviewId=escalatedIssue.References.LastOrDefault()?.ReviewId;
+                            if(leadReviewId is not null)
+                            {
+                                var proposal=proposals.Propose(job.TaskId,
+                                    new CreateRepairProposalRequest(null,leadReviewId));
+                                store.LinkDecision(job.TaskId,job.Id,step.Sequence,proposal.Id,escalatedIssue.Id);
+                                store.Finish(job.TaskId,job.Id,"AwaitingOwner",
+                                    "EXACT_REPAIR_APPROVAL_REQUIRED");
+                                return;
+                            }
+                        }
                         store.Finish(job.TaskId,job.Id,"Escalated",input.RepairProgress?.StrategyChangeRequired==true?
                             input.RepairProgress.Reason:input.RecoveryRecheckRequired?"ROOT_CAUSE_RECHECK_REQUIRED":"LEAD_ESCALATION");return;
+                    }
                     default:throw new StoreFailure("INVALID_STATE");
                 }
             }

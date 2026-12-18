@@ -70,6 +70,15 @@ test('Context-bar project switcher keeps search, selection and guarded deletion'
   assert.doesNotMatch(html, /Delete permanently/);
 });
 
+test('project switcher closes after selecting a project and visually groups its popover', () => {
+  const source = readFileSync('src/components/Workbench.tsx', 'utf8');
+  const css = readFileSync('src/styles/design-system.css', 'utf8');
+  assert.match(source, /switcherRef\.current\.open = false/);
+  assert.match(source, /setQuery\('\'\);/);
+  assert.match(css, /\.ca-ctx-switcher\[open\] > \.wb-project-switcher-trigger/);
+  assert.match(css, /color-mix\(in srgb,var\(--ca-teal\) 38%,var\(--ca-line\)\)/);
+});
+
 test('Inspector distinguishes local capability from authorization', () => {
   const html = renderToStaticMarkup(React.createElement(WorkbenchInspector, {
     token: 'f'.repeat(64), view: 'command', taskView: { task, plan: null }, run: null,

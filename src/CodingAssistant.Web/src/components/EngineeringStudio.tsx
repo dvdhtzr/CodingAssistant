@@ -363,7 +363,7 @@ export function EngineeringStudio({ token, task, onTeam, active = true }: {
         </span>
       </div>
     </header>
-    <StudioLiveActivity token={token} active={active}
+    <StudioLiveActivity token={token} active={active && activeWork}
       recorded={activity} onInspect={navigate} />
     <div className="ca-studio-layout">
       <aside className="ca-studio-people" role="complementary" aria-label="Engineering team">

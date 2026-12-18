@@ -53,7 +53,6 @@ export function ArchitectureStudio({ token, taskId, spec, expanded, onExpand, on
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [decisions, setDecisions] = useState<Decision[]>([]);
   const [choices, setChoices] = useState<Record<string, string>>({});
-  const [confirmations, setConfirmations] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -75,7 +74,7 @@ export function ArchitectureStudio({ token, taskId, spec, expanded, onExpand, on
 
   useEffect(() => {
     let closed = false;
-    setDecisions([]); setProfiles([]); setChoices({}); setConfirmations({});
+    setDecisions([]); setProfiles([]); setChoices({});
     setError(''); setLoading(true);
     void Promise.all([
       api<{ profiles: Profile[] }>(token, '/api/runtime-profiles'),
@@ -113,17 +112,16 @@ export function ArchitectureStudio({ token, taskId, spec, expanded, onExpand, on
         });
       setDecisions(current => [...current.filter(d => d.topic !== topic), updated]);
       setChoices(current => ({ ...current, [topic]: '' }));
-      setConfirmations(current => ({ ...current, [topic]: '' }));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Recommendation unavailable.');
     } finally { setBusy(''); }
   }
 
-  async function review(decision: Decision, action: 'Approve' | 'Defer') {
+  async function review(decision: Decision, action: 'Approve' | 'Defer', selectedOptionId?: string) {
     if (!spec || spec.status !== 'Approved' || busy) return;
-    const choice = action === 'Approve' ? choices[decision.topic] : null;
+    const choice = action === 'Approve' ? (selectedOptionId ?? choices[decision.topic]) : null;
     const exact = (action === 'Approve' ? 'APPROVE ' : 'DEFER ') + decision.proposalSha256;
-    if (confirmations[decision.topic] !== exact || (action === 'Approve' && !choice))
+    if (action === 'Approve' && !choice)
       return;
     setBusy(decision.topic + ':review'); setError('');
     try {
@@ -138,7 +136,6 @@ export function ArchitectureStudio({ token, taskId, spec, expanded, onExpand, on
         });
       const revised = decisions.map(d => d.topic === updated.topic ? updated : d);
       setDecisions(revised);
-      setConfirmations(current => ({ ...current, [decision.topic]: '' }));
       if (action === 'Approve' && topics.every(topic =>
         revised.some(d => d.topic === topic.id && d.status === 'Approved' &&
           d.specificationCurrent && d.specificationSha256 === spec.sha256))) {
@@ -184,6 +181,10 @@ export function ArchitectureStudio({ token, taskId, spec, expanded, onExpand, on
     <h2>3. Review the Solution Architect's recommendations</h2>
     <p className="hint">The selected local Ollama model compares options for your approved
       specification. AI recommendations are not owner approval or executable permission.</p>
+    {!loading && !needsApprovedSpec && <div className="architect-next-step" role="status">
+      <strong>Next step: ask the Solution Architect</strong>
+      <span>Request a recommendation in each section below, then review the alternatives before making an owner decision.</span>
+    </div>}
     {!loading && needsApprovedSpec && <div className="architect-recovery"
       role="status" data-reason="specification-needs-approval">
       <div><strong>The current specification needs approval</strong>
@@ -216,16 +217,15 @@ export function ArchitectureStudio({ token, taskId, spec, expanded, onExpand, on
         decision.specificationSha256 === spec?.sha256;
       const pending = fresh && decision?.status === 'Proposed';
       const choice = choices[topic.id] ?? '';
-      const exactText = confirmations[topic.id] ?? '';
-      const action = exactText.startsWith('DEFER ') ? 'Defer' : 'Approve';
-      const exact = (action === 'Defer' ? 'DEFER ' : 'APPROVE ') +
-        (decision?.proposalSha256 ?? '');
       return <div className="architect-decision" key={topic.id}>
         <div className="actions">
           <strong>{topic.label}</strong>
           <span className="pill">{!decision ? 'Not proposed' :
             !fresh ? 'Stale specification' : decision.status}</span>
         </div>
+        {!needsApprovedSpec && !decision && <p className="architect-action-hint">
+          Start this section by asking for a recommendation.
+        </p>}
         {!needsApprovedSpec && skillReview && <label className="hint">
           <input type="checkbox" checked={skillTopic === topic.id} disabled={!!busy}
             onChange={event => setSkillTopic(event.target.checked ? topic.id : '')} />
@@ -239,7 +239,8 @@ export function ArchitectureStudio({ token, taskId, spec, expanded, onExpand, on
               'Complete Product Discovery to continue'}
           </button> :
           <button type="button" className={!fresh && decision ?
-            'primary architect-unblock' : 'outline'}
+            'primary architect-unblock' : !decision ?
+            'primary architect-unblock architect-primary-action' : 'outline'}
             disabled={!!busy}
             onClick={() => void recommend(topic.id)}>
             {busy === topic.id + ':recommend' ? 'Asking local model…' :
@@ -271,7 +272,7 @@ export function ArchitectureStudio({ token, taskId, spec, expanded, onExpand, on
                   checked={choice === option.id}
                   onChange={() => {
                     setChoices(current => ({ ...current, [topic.id]: option.id }));
-                    setConfirmations(current => ({ ...current, [topic.id]: '' }));
+                    void review(decision, 'Approve', option.id);
                   }} />
                 <span>
                   <strong>{option.label}</strong>
@@ -319,31 +320,14 @@ export function ArchitectureStudio({ token, taskId, spec, expanded, onExpand, on
           {fresh && decision.status === 'Deferred' &&
             <p className="hint">Decision deferred. No stack was approved.</p>}
           {pending && <>
-            <p className="hint">Select an option for explicit approval or defer this decision.
-              Recommendations are never preselected.</p>
+            <p className="hint">Select an option to approve it. Recommendations are never
+              preselected, and selecting one records your owner decision immediately.</p>
             <div className="actions">
-              <button className="outline" type="button" disabled={!choice || !!busy}
-                onClick={() => setConfirmations(current =>
-                  ({ ...current, [topic.id]: 'APPROVE ' + decision.proposalSha256 }))}>
-                Prepare approval
-              </button>
               <button className="outline" type="button" disabled={!!busy}
-                onClick={() => setConfirmations(current =>
-                  ({ ...current, [topic.id]: 'DEFER ' + decision.proposalSha256 }))}>
-                Prepare deferral
+                onClick={() => void review(decision, 'Defer')}>
+                Defer this decision
               </button>
             </div>
-            <label>Exact decision confirmation
-              <input className="token" value={exactText} spellCheck={false}
-                autoComplete="off"
-                onChange={e => setConfirmations(current =>
-                  ({ ...current, [topic.id]: e.target.value }))} />
-            </label>
-            <button className="primary" type="button"
-              disabled={!!busy || exactText !== exact || (action === 'Approve' && !choice)}
-              onClick={() => void review(decision, action)}>
-              {action === 'Approve' ? 'Approve selected alternative' : 'Defer this decision'}
-            </button>
           </>}
         </>}
       </div>;

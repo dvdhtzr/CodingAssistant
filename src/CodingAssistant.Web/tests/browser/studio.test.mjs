@@ -918,7 +918,7 @@ test('guided source-only terminal outcome directs the owner to verification evid
   }finally{await page.close();}
 });
 
-test('guided team approval explains empty and duplicate repair scope without silently choosing filenames',async()=>{
+test('guided plan approval does not require filenames before source generation',async()=>{
   const page=await browser.newPage({viewport:{width:1440,height:900}});
   const writes=[];
   try{
@@ -937,17 +937,9 @@ test('guided team approval explains empty and duplicate repair scope without sil
     await guided.getByRole('button',{name:'Continue',exact:true}).click();
     const consent=guided.getByLabel(/I have reviewed these tasks and acceptance criteria/);
     await consent.check();
-    await guided.getByLabel('Generate, independently review and repair within one approved scope').check();
-    const input=guided.getByRole('textbox',{name:/Exact future repair file paths/});
-    const approve=guided.getByRole('button',{name:'Approve plan and start team'});
-    assert.equal(await input.inputValue(),'');
-    assert.equal(await approve.isDisabled(),true);
-    await guided.getByText('Enter at least one exact file path from your plan to enable approval.').waitFor();
-    await input.fill('index.html\\nINDEX.HTML'.replace('\\n','\n'));
-    await guided.getByText('Remove duplicate file paths.').waitFor();
-    assert.equal(await approve.isDisabled(),true);
-    await input.fill('index.html');
-    await guided.getByText('1 explicit repair path(s) selected.').waitFor();
+    const approve=guided.getByRole('button',{name:'Approve implementation plan'});
+    assert.equal(await guided.getByRole('textbox',{name:/Exact future repair file paths/}).count(),0);
+    await guided.getByText(/exact source files do not exist yet, so no filenames are required here/).waitFor();
     assert.equal(await approve.isEnabled(),true);
     assert.deepEqual(writes,[],'valid scope is not itself authorization');
   }finally{await page.close();}
