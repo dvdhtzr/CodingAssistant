@@ -385,7 +385,7 @@ public sealed class CollaborationStore(TaskStore tasks)
             return;
         }
         if(step?.Action is not ("RequestOwnerRepair" or "Escalate") ||
-            step.ReferenceId!=proposal.Id)
+            (step.Action=="RequestOwnerRepair" && step.ReferenceId!=proposal.Id))
             throw new StoreFailure("REPAIR_NOT_AUTHORIZED");
         var currentIssues=EngineeringIssueStore.Read(db,tx,taskId,parent.RunId).Issues;
         var issue=step.IssueId is not null
