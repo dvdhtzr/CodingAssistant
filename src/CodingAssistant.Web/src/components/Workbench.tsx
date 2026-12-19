@@ -6,9 +6,9 @@ import { AgentIdentityPanel } from './AgentIdentityPanel';
 export type WorkbenchView = 'command' | 'team' | 'work' | 'quality' | 'skills' | 'history' | 'diagnostics';
 
 const DESTINATIONS = [
-  ['command', 'Command', '◫'],
+  ['command', 'Overview', '◫'],
   ['team', 'Team', '◉'],
-  ['work', 'Work', '⌘'],
+  ['work', 'Engineering', '⌘'],
   ['quality', 'Quality', '◇'],
   ['skills', 'Skills', '✦'],
   ['history', 'History', '◷'],

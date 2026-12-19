@@ -44,7 +44,7 @@ test('rail navigation and the project switcher retain selection and guarded dele
     selectedId: task.id, view: 'command', disabled: false,
     onNewProject: noop, onChangeView: noop,
   }));
-  for (const name of ['Command', 'Team', 'Work', 'Quality', 'Skills', 'History']) {
+  for (const name of ['Overview', 'Team', 'Engineering', 'Quality', 'Skills', 'History']) {
     assert.match(nav, new RegExp('>' + name + '</button>'));
   }
   assert.match(nav, /aria-current="page"/);

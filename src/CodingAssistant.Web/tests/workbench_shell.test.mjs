@@ -47,7 +47,7 @@ test('Workbench rail exposes only functional destination navigation', () => {
     onNewProject: noop, onChangeView: noop,
   }));
   assert.match(html, /aria-label="Workspace navigation"/);
-  for (const destination of ['Command', 'Team', 'Work', 'Quality', 'Skills', 'History']) {
+  for (const destination of ['Overview', 'Team', 'Engineering', 'Quality', 'Skills', 'History']) {
     assert.match(html, new RegExp('>' + destination + '</button>'));
   }
   assert.doesNotMatch(html, />Legacy diagnostics<\/button>/);
@@ -167,8 +167,9 @@ test('current Mission Control surfaces omit obsolete generation and diagnostics 
 test('Command uses the mounted project supervisor without the retired lower dashboard',()=>{
   const app=readFileSync('src/components/App.tsx','utf8');
   assert.match(app,/chooseTask\(created\.id, 'command'\)/);
-  assert.match(app,/hidden=\{view !== 'command' && view !== 'work'\}/);
   assert.equal((app.match(/<EngineeringStudio key=/g)||[]).length,1);
-  assert.match(app,/active=\{view === 'command' \|\| view === 'work'\}/);
+  assert.match(app,/<ProjectOverview key=/);
+  assert.match(app,/view === 'work' && <EngineeringStudio key=/);
+  assert.doesNotMatch(app,/active=\{view === 'command' \|\| view === 'work'\}/);
   assert.doesNotMatch(app, /<CommandActivity/);
 });

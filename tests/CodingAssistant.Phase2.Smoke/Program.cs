@@ -1,7321 +1,2325 @@
-using System.Net;
-using System.Net.Http.Headers;
-using System.Net.Http.Json;
-using System.IO.Compression;
-using System.Text.Json;
-using CodingAssistant.Api;
-using Microsoft.Extensions.AI;
-using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Hosting.Server;
-using Microsoft.AspNetCore.Hosting.Server.Features;
-using Microsoft.Extensions.DependencyInjection;
-
-const string Token = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-var checks = 0;
-void Check(bool condition, string label)
-{
-    if (!condition)
-        throw new Exception("Phase 2 acceptance failed: " + label);
-    checks++;
-}
-
-async Task<HttpClient> Start(WebApplication app)
-{
-    await app.StartAsync();
-    var addresses = app.Services.GetRequiredService<IServer>()
-        .Features.Get<IServerAddressesFeature>()?.Addresses;
-    var address = addresses?.SingleOrDefault() ??
-        throw new Exception("Missing loopback address");
-    Check(address.StartsWith("http://127.0.0.1:", StringComparison.Ordinal),
-        "HTTP API stays on IPv4 loopback");
-    return new HttpClient(new SocketsHttpHandler { UseProxy = false })
-    {
-        BaseAddress = new Uri(address),
-        DefaultRequestHeaders = { Authorization =
-            new AuthenticationHeaderValue("Bearer", Token) }
-    };
-}
-
-async Task<JsonDocument> Body(HttpResponseMessage response) =>
-    JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-
-async Task<HttpResponseMessage> Post(HttpClient client, string path, object obj) =>
-    await client.PostAsJsonAsync(path, obj);
-
-// The native recovery lease is owner-private and exclusive. No process,
- // Docker container or generated source is launched by this control.
-if(OperatingSystem.IsWindows())
-{
-    var leaseRoot=Path.Combine(Path.GetTempPath(),"ca-native-lease-"+Guid.NewGuid().ToString("N"));
-    try
-    {
-        PrivateDataDirectory.Ensure(leaseRoot);
-        using(var held=PilotNativeOwnerLease.Acquire(leaseRoot))
-        {
-            try
-            {
-                using var competing=PilotNativeOwnerLease.Acquire(leaseRoot);
-                Check(false,"second native owner cannot acquire held lease");
-            }
-            catch(StoreFailure e)when(e.Code=="PILOT_NATIVE_OWNER_LEASE_UNAVAILABLE")
-            {Check(true,"exclusive native owner lease rejects concurrent holder");}
-        }
-        using(var reacquired=PilotNativeOwnerLease.Acquire(leaseRoot))
-            Check(File.Exists(Path.Combine(leaseRoot,"pilot-native-owner.lock")),"native owner lease is reusable after release");
-        try
-        {
-            _=EvaluationPlanningHostConfiguration.LoadNativeRecovery(leaseRoot);
-            Check(false,"native cleanup must require separate owner pins");
-        }
-        catch(StoreFailure e)when(e.Code=="EVALUATION_HOST_CONFIGURATION_REQUIRED")
-        {Check(true,"missing native recovery configuration fails closed");}
-        try
-        {
-            _=EvaluationPlanningHostConfiguration.LoadNativeActiveRecovery(leaseRoot);
-            Check(false,"active cleanup must require separate owner pins");
-        }
-        catch(StoreFailure e)when(e.Code=="EVALUATION_HOST_CONFIGURATION_REQUIRED")
-        {Check(true,"missing active recovery configuration fails closed");}
-    }
-    finally{if(Directory.Exists(leaseRoot))Directory.Delete(leaseRoot,true);}
-}
-else
-{
-    try{using var lease=PilotNativeOwnerLease.Acquire(Path.GetTempPath());Check(false,"native owner lease is Windows only");}
-    catch(StoreFailure e)when(e.Code=="PILOT_LOCAL_WINDOWS_ONLY"){Check(true,"non-Windows native ownership blocked");}
-}
-
-// Exercise actual shared-capacity lease semantics without an installed model.
-{
-    var scheduler=new LocalInferenceScheduler(1,2,TimeSpan.FromSeconds(3));
-    var first=await scheduler.AcquireAsync(CancellationToken.None);
-    using var cancelWait=new CancellationTokenSource();
-    var queued=0;
-    var second=scheduler.AcquireAsync(cancelWait.Token,()=>Interlocked.Increment(ref queued));
-    var third=scheduler.AcquireAsync(CancellationToken.None,()=>Interlocked.Increment(ref queued));
-    Check(scheduler.Snapshot() is {Capacity:1,Active:1,Waiting:2} && queued==2 &&
-        !second.IsCompleted && !third.IsCompleted,"capacity one queues other actual inference leases");
-    try
-    {
-        using var overflow=await scheduler.AcquireAsync(CancellationToken.None);
-        Check(false,"queue overflow must fail safely");
-    }
-    catch(StoreFailure e)when(e.Code=="INFERENCE_QUEUE_FULL"){Check(true,"bounded inference queue rejects overflow");}
-    cancelWait.Cancel();
-    try{using var ignored=await second;Check(false,"cancelled waiter cannot obtain lease");}
-    catch(OperationCanceledException){Check(true,"queued cancellation stops without taking capacity");}
-    first.Dispose();first.Dispose();
-    using(var lease=await third)
-        Check(scheduler.Snapshot() is {Active:1,Waiting:0},"slot transfers without duplicate release");
-    Check(scheduler.Snapshot() is {Active:0,Waiting:0},"lease returns capacity exactly once");
-    var timeoutScheduler=new LocalInferenceScheduler(1,2,TimeSpan.FromMilliseconds(30));
-    using(var held=await timeoutScheduler.AcquireAsync(CancellationToken.None))
-    {
-        try{using var timeout=await timeoutScheduler.AcquireAsync(CancellationToken.None);Check(false,"wait timeout required");}
-        catch(StoreFailure e)when(e.Code=="INFERENCE_QUEUE_TIMEOUT")
-        {Check(timeoutScheduler.Snapshot() is {Active:1,Waiting:0},"timed-out waiter releases queue reservation");}
-    }
-    var parallel=new LocalInferenceScheduler(2);
-    using(var a=await parallel.AcquireAsync(CancellationToken.None))
-    using(var b=await parallel.AcquireAsync(CancellationToken.None))
-        Check(parallel.Snapshot() is {Capacity:2,Active:2,Waiting:0},"explicit capacity two is honored");
-}
-
-// Native MAF skill API compatibility probe. No provider is installed in
-// production; the probe uses only in-memory text and a deterministic client.
-{
-    var nativeSkill = new Microsoft.Agents.AI.AgentInlineSkill(
-        name: "compatibility-probe",
-        description: "Model-free native skill API boundary probe",
-        instructions: "Read the pinned instructions as advisory text only.");
-    var nativeSkillContent = await nativeSkill.GetContentAsync(CancellationToken.None);
-    Check(nativeSkillContent.Contains("Read the pinned instructions as advisory text only.",
-        StringComparison.Ordinal), "native MAF inline skill API preserves the instruction text");
-    var nativeProbeFactory = new Phase3FakeMafFactory();
-    using var nativeProbeClient = nativeProbeFactory.Create("qwen3.5:4b", MafAgentPurpose.Interview);
-    var nativeProbeAgent = new Microsoft.Agents.AI.ChatClientAgent(nativeProbeClient,
-        new Microsoft.Agents.AI.ChatClientAgentOptions {
-            Name = "NativeSkillCompatibilityProbe",
-            ChatOptions = new ChatOptions { Instructions = "You are a model-free compatibility probe." },
-            AIContextProviders = [new Microsoft.Agents.AI.AgentSkillsProvider(nativeSkill)]
-        });
-    _ = await nativeProbeAgent.RunAsync(
-        new[] { new ChatMessage(ChatRole.User, "Inspect the native skill declaration.") },
-        cancellationToken: CancellationToken.None);
-    Check(nativeProbeFactory.AllowedToolsSeen > 0 &&
-        nativeProbeFactory.LastNativeToolOptions?.Tools is { Count: > 0 },
-        "native MAF provider introduces callable tools even for instruction-only skills");
-    using var nativeRejectedClient = new LocalMafChatClient("qwen3.5:4b", MafAgentPurpose.Interview);
-    // Only enter the real adapter after proving tool options are present;
-    // its first validation rejects before creating an HTTP request.
-    var nativeRejected = false;
-    try
-    {
-        _ = await nativeRejectedClient.GetResponseAsync(
-            [new ChatMessage(ChatRole.User, "Compatibility check; never send this request.")],
-            nativeProbeFactory.LastNativeToolOptions!, CancellationToken.None);
-    }
-    catch (StoreFailure error) { nativeRejected = error.Code == "INVALID_INPUT"; }
-    Check(nativeRejected, "actual local Ollama adapter rejects native skill tools before transport");
-}
-
-// Strict structured output is only a proposal, never owner approval.
-{
-    var parsed = LocalArchitectureAdvisor.Parse(
-        """{"recommendedOptionId":"static-web","rationale":"An offline page is proportional.","options":[{"id":"static-web","label":"Static web","benefit":"Offline","tradeoff":"Browser only","runtimeProfileId":"static-web"},{"id":"react","label":"React app","benefit":"Component UI","tradeoff":"Build tools","runtimeProfileId":null}]}""");
-    Check(parsed.Options.Count == 2 && parsed.RecommendedOptionId == "static-web",
-        "local Solution Architect model output parses as structured options");
-    try
-    {
-        _ = LocalArchitectureAdvisor.Parse("not valid JSON");
-        Check(false, "malformed output must not be admitted");
-    }
-    catch (StoreFailure e) when (e.Code == "MODEL_OUTPUT_REJECTED")
-    {
-        Check(true, "malformed model response rejected");
-    }
-}
-
-// The source-file manifest is NOT the Technical Lead's engineering task
-// plan. Small local models may return unrelated JSON shapes or invalid fields.
-{
-    var sourceFiles = LocalProjectDraftModel.ParseFileManifest(
-        """{"files":[{"path":"index.html","purpose":"Browser entry point"},{"path":"app.js","purpose":"Wire user controls"}]}""");
-    Check(sourceFiles.Count == 2 && sourceFiles[0].Path == "index.html",
-        "strict local file-manifest JSON accepts the documented shape");
-    foreach (var invalid in new[] {
-        """{"tasks":[{"id":"create-ui","title":"Plan tasks"}]}""",
-        """{"files":[{"path":"index.html"}]}""",
-        """{"files":[{"path":"index.html","purpose":"bad"},{"path":"index.html","purpose":"duplicate path"}]}""",
-        """{"files":[]}""",
-        """{"files":"index.html"}""",
-        """{"files":[{"path":"app.js","purpose":"Valid JavaScript file"}]""",
-    })
-    {
-        try
-        {
-            _ = LocalProjectDraftModel.ParseFileManifest(invalid);
-            Check(false, "invalid local JSON cannot pass source plan parser");
-        }
-        catch (StoreFailure error) when (error.Code == "INVALID_PROJECT_PLAN")
-        {
-            Check(true, "malformed/missing/duplicate file-manifest data rejected");
-        }
-    }
-}
-
-// Live-model-free MAF regression: a repeated answered question must cause
-// exactly one corrective call, then a new question or reviewable exit.
-{
-    var prior = new InterviewMessage[] {
-        new(1, "assistant",
-            "Should we only use publicly available demographic data from podcast platforms?",
-            "2026-11-22T12:00:00Z"),
-        new(2, "owner", "Yes", "2026-11-22T12:00:01Z")
-    };
-    var repeated =
-        """{"message":"Should we only use publicly available demographic data from podcast platforms?","readyForSpecification":false}""";
-    var corrected =
-        """{"message":"Which geographic markets should podcast analytics cover?","readyForSpecification":false}""";
-    var factory = new Phase3FakeMafFactory();
-    factory.InterviewReplies.Enqueue(repeated);
-    factory.InterviewReplies.Enqueue(corrected);
-    var team = new MafAgentTeam(factory);
-    var reply = await team.AskAsync("Build a podcast analytics dashboard",
-        prior, "qwen3.5:4b", CancellationToken.None);
-    Check(reply.Message.Contains("geographic markets") &&
-          !reply.ReadyForSpecification &&
-          factory.Purposes.Count == 2 &&
-          factory.InterviewCorrectionPrompts.Count == 1,
-        "MAF avoids repeating answered question and asks new decision");
-
-    var stuck = new Phase3FakeMafFactory();
-    stuck.InterviewReplies.Enqueue(repeated);
-    stuck.InterviewReplies.Enqueue(repeated);
-    var review = await new MafAgentTeam(stuck).AskAsync(
-        "Build a podcast analytics dashboard", prior,
-        "qwen3.5:4b", CancellationToken.None);
-    Check(review.ReadyForSpecification && review.Choice is null &&
-          stuck.Purposes.Count == 2,
-        "MAF repetition loop ends with owner-controlled specification review");
-}
-
-// Regression for the live interview: thirteen owner answers, thirteen Product
-// Owner questions, plus the deterministic completion handoff are 27 messages.
-// All saved decisions must reach the model when drafting a specification.
-{
-    Check(InterviewStore.MaxTranscriptMessages == 27,
-        "transcript limit includes the last answer and completion handoff");
-    var completeHistory = Enumerable.Range(1, InterviewStore.MaxTranscriptMessages)
-        .Select(index => new InterviewMessage(index,
-            index % 2 == 0 ? "owner" : "assistant",
-            index % 2 == 0
-                ? $"Owner requirement decision {index / 2}: platform data only."
-                : index == InterviewStore.MaxTranscriptMessages
-                    ? "Your final answer has been saved. Product discovery is complete."
-                    : $"Product Owner clarification question {(index + 1) / 2}?",
-            "2026-11-22T17:00:00Z")).ToArray();
-    var factory = new Phase3FakeMafFactory();
-    var draft = await new MafAgentTeam(factory).DraftAsync(
-        "Build a podcast audience analytics dashboard", completeHistory,
-        "qwen3.5:4b", CancellationToken.None);
-    Check(draft.Length >= 180 &&
-          factory.Purposes.SequenceEqual([MafAgentPurpose.Specification]) &&
-          factory.SpecificationLastMessages.Count == 1 &&
-          factory.SpecificationLastMessages[0].StartsWith(
-              "PRODUCT OWNER REQUEST: Draft the product specification NOW",
-              StringComparison.Ordinal) &&
-          factory.SpecificationOwnerDecisionCounts.SequenceEqual([13]) &&
-          factory.AllowedToolsSeen == 0,
-        "MAF drafts all 27 saved messages with an explicit final user command");
-    try
-    {
-        _ = await new MafAgentTeam(new Phase3FakeMafFactory()).DraftAsync(
-            "Build podcast analytics", [.. completeHistory,
-                new InterviewMessage(28, "owner", "Unexpected extra turn",
-                    "2026-11-22T17:01:00Z")],
-            "qwen3.5:4b", CancellationToken.None);
-        Check(false, "unbounded interviews must still be rejected");
-    }
-    catch (StoreFailure error) when (error.Code == "INVALID_INPUT")
-    {
-        Check(true, "messages beyond the documented limit still fail closed");
-    }
-}
-
-// Capture only non-sensitive completion metadata when local generation
-// returned no usable final answer. Never echo response or thinking text.
-{
-    var response = """{"done_reason":"stop","prompt_eval_count":900,"eval_count":4800,"message":{"role":"assistant","content":"","thinking":"PRIVATE SECRET TEXT"}}""";
-    var safe = LocalMafChatClient.SafeCompletionSummary(response);
-    Check(safe.Contains("done_reason=stop") &&
-          safe.Contains("content_chars=0") &&
-          safe.Contains("prompt_tokens=900") &&
-          safe.Contains("generated_tokens=4800") &&
-          safe.Contains("has_thinking=true") &&
-          !safe.Contains("PRIVATE") && !safe.Contains("SECRET"),
-        "Ollama empty response diagnostics never expose model content");
-}
-
-// A local Ollama response may finish with no final content, or with a
-// truncated answer. Never leak thinking or admit an incomplete specification.
-{
-    var normal = """{"done_reason":"stop","message":{"role":"assistant","content":"# Final specification","thinking":"private model thoughts"}}""";
-    Check(LocalMafChatClient.ReadAssistantContent(normal,
-        MafAgentPurpose.Specification) == "# Final specification",
-        "only final assistant content is used for Product Owner drafting");
-
-    // The reported live failure was at the thinking-tag check, not the
-    // empty-content check. Closed reasoning prefixes may have a complete,
-    // reviewable specification afterward. Never leak the reasoning prefix.
-    var finalSpec = "# Podcast Audience Dashboard\n\n" +
-        "## Goal\nLet a user select one or more podcasts and view aggregated " +
-        "audience demographics from authorized podcast-platform sources. " +
-        "## Acceptance criteria\nWhen the selection changes, recompute the " +
-        "aggregation while clearly displaying missing or unavailable data. " +
-        "Do not infer private demographics or fabricate third-party sources.";
-    foreach (var modelContent in new[] {
-        "<think>Private draft planning, not part of the answer.</think>\n" + finalSpec,
-        "</think>\n" + finalSpec,
-        finalSpec
-    })
-    {
-        var payload = JsonSerializer.Serialize(new {
-            done_reason = "stop",
-            message = new { role = "assistant", content = modelContent }
-        });
-        var usable = LocalMafChatClient.ReadAssistantContent(payload,
-            MafAgentPurpose.Specification);
-        Check(usable == finalSpec &&
-              InterviewStore.ValidSpecification(usable) == finalSpec &&
-              !usable.Contains("Private draft planning", StringComparison.Ordinal),
-            "closed reasoning prefix is stripped and full final specification validated");
-    }
-
-    foreach (var pair in new[] {
-        ("""{"done_reason":"stop","message":{"role":"assistant","content":"","thinking":"private model thoughts"}}""", "MODEL_THINKING_ONLY"),
-        ("""{"done_reason":"stop","message":{"role":"assistant","content":"<think>private model thoughts</think>"}}""", "MODEL_THINKING_ONLY"),
-        ("""{"done_reason":"stop","message":{"role":"assistant","content":"<think>private model thoughts"}}""", "MODEL_THINKING_ONLY"),
-        ("""{"done_reason":"stop","message":{"role":"assistant","content":"An unrelated prefix <think>private</think> # Spec"}}""", "MODEL_THINKING_ONLY"),
-        ("""{"done_reason":"stop","message":{"role":"assistant","content":"<think>nested <think>reasoning</think> # Spec"}}""", "MODEL_THINKING_ONLY"),
-        ("""{"done_reason":"stop","message":{"role":"assistant","content":"</think> # Spec <think>restarted"}}""", "MODEL_THINKING_ONLY"),
-        ("""{"done_reason":"length","message":{"role":"assistant","content":"","thinking":"private model thoughts"}}""", "MODEL_OUTPUT_TRUNCATED"),
-        ("""{"done_reason":"length","message":{"role":"assistant","content":"# Partial draft"}}""", "MODEL_OUTPUT_TRUNCATED")
-    })
-    {
-        try
-        {
-            _ = LocalMafChatClient.ReadAssistantContent(pair.Item1,
-                MafAgentPurpose.Specification);
-            Check(false, "empty or truncated output must not be accepted");
-        }
-        catch (StoreFailure error) when (error.Code == pair.Item2)
-        {
-            Check(true, "Ollama output rejected with precise bounded cause");
-        }
-    }
-
-    foreach (var firstFailure in new[] {
-        "MODEL_OUTPUT_REJECTED", "MODEL_OUTPUT_TRUNCATED"
-    })
-    {
-        var model = new Phase3FakeMafFactory();
-        model.SpecificationFailures.Enqueue(firstFailure);
-        var draft = await new MafAgentTeam(model).DraftAsync(
-            "Build a podcast demographics dashboard", [
-                new InterviewMessage(1, "assistant",
-                    "Which podcasts should be included?", "2026-11-22T18:00:00Z"),
-                new InterviewMessage(2, "owner", "Multiple selected podcasts",
-                    "2026-11-22T18:00:01Z")
-            ], "qwen3:30b", CancellationToken.None);
-        Check(draft.Length >= 180 &&
-              model.Purposes.SequenceEqual([
-                  MafAgentPurpose.Specification, MafAgentPurpose.Specification]) &&
-              model.SpecificationCorrectionPrompts.Count == 1 &&
-              model.SpecificationLastMessages[0].StartsWith(
-                  "PRODUCT OWNER REQUEST: Draft the product specification NOW",
-                  StringComparison.Ordinal) &&
-              model.SpecificationLastMessages[1].Contains(
-                  "previous response was empty", StringComparison.Ordinal) &&
-              model.Models.All(x => x == "qwen3:30b") &&
-              model.AllowedToolsSeen == 0,
-            "MAF retries one blank or truncated specification with same local model");
-    }
-
-    var thinkingOnly = new Phase3FakeMafFactory();
-    thinkingOnly.SpecificationFailures.Enqueue("MODEL_THINKING_ONLY");
-    try
-    {
-        _ = await new MafAgentTeam(thinkingOnly).DraftAsync(
-            "Build podcast analytics", [], "qwen3:30b", CancellationToken.None);
-        Check(false, "thinking-only output cannot become a specification");
-    }
-    catch (StoreFailure error) when (error.Code == "MODEL_THINKING_ONLY")
-    {
-        Check(thinkingOnly.Purposes.SequenceEqual([
-            MafAgentPurpose.Specification]),
-            "thinking-only model fails with actionable code without futile retry");
-    }
-
-    var failsTwice = new Phase3FakeMafFactory();
-    failsTwice.SpecificationFailures.Enqueue("MODEL_OUTPUT_REJECTED");
-    failsTwice.SpecificationFailures.Enqueue("MODEL_OUTPUT_TRUNCATED");
-    try
-    {
-        _ = await new MafAgentTeam(failsTwice).DraftAsync(
-            "Build podcast analytics", [], "qwen3:30b", CancellationToken.None);
-        Check(false, "persistent blank responses must not save a fake draft");
-    }
-    catch (StoreFailure error) when (error.Code == "MODEL_OUTPUT_TRUNCATED")
-    {
-        Check(failsTwice.Purposes.Count == 2 &&
-              failsTwice.SpecificationCorrectionPrompts.Count == 1,
-            "persistent output failure is bounded at two attempts");
-    }
-}
-
-// Actual MAF invocation path using an injected no-network IChatClient.
-// No direct LocalInterviewModel/LocalArchitectureAdvisor legacy path is used.
-{
-    var factory = new Phase3FakeMafFactory();
-    var team = new MafAgentTeam(factory);
-    var first = await team.AskAsync("Build an offline notes tracker", [],
-        "qwen3.5:4b", CancellationToken.None);
-    Check(first.Message.Contains("users") && !first.ReadyForSpecification,
-        "MAF Product Owner agent turns the objective into a real follow-up question");
-    var interview = new InterviewMessage[] {
-        new(1, "assistant", first.Message, "2026-11-20T00:00:00Z"),
-        new(2, "owner", "Just me, working offline", "2026-11-20T00:00:01Z")
-    };
-    var draft = await team.DraftAsync("Build an offline notes tracker",
-        interview, "qwen3.5:4b", CancellationToken.None);
-    Check(draft.Length >= 180 && draft.Contains("acceptance"),
-        "MAF Product Owner generates a validated specification from saved transcript");
-    var advice = await team.RecommendAsync("Build an offline notes tracker",
-        draft, "qwen3.5:4b", "technology-stack", CancellationToken.None);
-    Check(advice.Options.Count == 2 && advice.RecommendedOptionId == "static-web",
-        "distinct MAF Solution Architect agent returns proposal, not an approval");
-    var technicalPlan = await team.PlanAsync(
-        "Build an offline notes tracker", draft,
-        new DraftArchitectureReadiness("READY", true, new string('a', 64), [],
-            [
-                new DraftArchitectureChoice("technology-stack", 1,
-                    new string('b', 64), "static-web", "Static HTML and JavaScript",
-                    "Offline", "Manual DOM", "static-web"),
-                new DraftArchitectureChoice("architecture-style", 1,
-                    new string('c', 64), "small-modules", "Small modules",
-                    "Simple to test", "Manual boundaries", null)
-            ]),
-        "qwen3.5:4b", CancellationToken.None);
-    Check(technicalPlan.Tasks.Count == 2 &&
-          technicalPlan.Tasks[1].DependsOn.SequenceEqual(["create-ui"]) &&
-          technicalPlan.Tasks[1].AcceptanceCriteria.Count > 0,
-        "real MAF Technical Lead returns dependency-ordered, checkable work");
-    Check(factory.Purposes.SequenceEqual(new[] {
-            MafAgentPurpose.Interview, MafAgentPurpose.Specification,
-            MafAgentPurpose.Architecture, MafAgentPurpose.TechnicalLead
-        }) && factory.SystemPoliciesSeen == 4 &&
-        factory.AllowedToolsSeen == 0 &&
-        factory.Models.All(m => m == "qwen3.5:4b"),
-        "three MAF specialists keep exact model, policies and no tools");
-    try
-    {
-        _ = ImplementationPlanContract.Parse(
-            """{"summary":"A valid plan summary for offline notes.","tasks":[{"id":"one-task","title":"Create working UI","description":"Implement user controls","dependsOn":["later-task"],"acceptanceCriteria":["Clicks visibly work"]},{"id":"later-task","title":"Persist local data","description":"Store offline notes","dependsOn":[],"acceptanceCriteria":["Reload retains notes"]}],"testStrategy":["Independently click buttons"],"risks":[]}""");
-        Check(false, "forward dependencies must be rejected");
-    }
-    catch (StoreFailure error) when (error.Code == "MODEL_OUTPUT_REJECTED")
-    {
-        Check(true, "Technical Lead model cannot create cyclic or forward dependencies");
-    }
-}
-
-
-// Contract diagnosis is bounded, schema-aware and never echoes untrusted output.
-{
-    const string goodPlan = """{"summary":"Build a minimal offline notes application with working controls and persistence.","tasks":[{"id":"create-ui","title":"Create the browser interface","description":"Create accessible controls for notes and search","dependsOn":[],"acceptanceCriteria":["A user can type into the note editor and click Save"]}],"testStrategy":["Independently check button clicks using keyboard and mouse"],"risks":[]}""";
-    Check(ImplementationPlanContract.TryParse(goodPlan, out var validOutline,
-            out var okReason) && validOutline!.Tasks.Count == 1 && okReason == "",
-        "valid Technical Lead plan remains acceptable");
-    Check(!ImplementationPlanContract.TryParse("not-json SECRET_SENTINEL",
-            out _, out var syntaxReason) &&
-          syntaxReason.StartsWith("JSON_SYNTAX:", StringComparison.Ordinal) &&
-          !syntaxReason.Contains("SECRET_SENTINEL", StringComparison.Ordinal),
-        "invalid JSON diagnostic never includes raw model content");
-    var invalidOrder = goodPlan.Replace("\"dependsOn\":[]",
-        "\"dependsOn\":[\"future-task\"]", StringComparison.Ordinal);
-    Check(!ImplementationPlanContract.TryParse(invalidOrder,
-            out _, out var orderReason) &&
-          orderReason.StartsWith("DEPENDENCY_ORDER:", StringComparison.Ordinal),
-        "dependency-order error receives a targeted correction hint");
-    var invalidDescription = goodPlan.Replace(
-        "Create accessible controls for notes and search", "short",
-        StringComparison.Ordinal);
-    Check(!ImplementationPlanContract.TryParse(invalidDescription,
-            out _, out var descriptionReason) &&
-          descriptionReason.StartsWith("TASK_DESCRIPTION:", StringComparison.Ordinal),
-        "too-short task descriptions receive specific correction hints");
-
-    var readiness = new DraftArchitectureReadiness("READY", true,
-        new string('a', 64), [], [
-            new DraftArchitectureChoice("technology-stack", 1,
-                new string('b', 64), "static-web", "Static HTML and JavaScript",
-                "Offline", "Manual DOM", "static-web"),
-            new DraftArchitectureChoice("architecture-style", 1,
-                new string('c', 64), "small-modules", "Small modules",
-                "Simple to test", "Manual boundaries", null)
-        ]);
-    var correctingFactory = new Phase3FakeMafFactory();
-    correctingFactory.TechnicalLeadReplies.Enqueue(invalidOrder);
-    correctingFactory.TechnicalLeadReplies.Enqueue(goodPlan);
-    var corrected = await new MafAgentTeam(correctingFactory).PlanAsync(
-        "Build an offline notes tracker", new string('s', 180), readiness,
-        "qwen3.5:4b", CancellationToken.None);
-    Check(corrected.Tasks.Count == 1 &&
-          correctingFactory.Purposes.Count == 2 &&
-          correctingFactory.TechnicalLeadCorrectionPrompts.Any(p =>
-              p.Contains("DEPENDENCY_ORDER:", StringComparison.Ordinal)),
-        "Technical Lead recovers from invalid dependency order using validator hint");
-
-    var rejectingFactory = new Phase3FakeMafFactory();
-    for (var i = 0; i < 3; i++)
-        rejectingFactory.TechnicalLeadReplies.Enqueue(invalidOrder);
-    try
-    {
-        _ = await new MafAgentTeam(rejectingFactory).PlanAsync(
-            "Build an offline notes tracker", new string('s', 180), readiness,
-            "qwen3.5:4b", CancellationToken.None);
-        Check(false, "persistently invalid Technical Lead plans must fail");
-    }
-    catch (StoreFailure error) when (error.Code == "MODEL_OUTPUT_REJECTED")
-    {
-        Check(rejectingFactory.Purposes.Count == 3,
-            "Technical Lead fails closed after exactly three model attempts");
-    }
-}
-
-// Five true MAF roles have separate goals, fictional work histories and
-// no rights to use executable tools or load skills merely by naming them.
-{
-    var roster = EngineeringAgentRoster.All;
-    Check(EngineeringRoleCapabilities.Allows("SoftwareEngineer",
-              EngineeringCapability.WriteSource) &&
-          !EngineeringRoleCapabilities.Allows("LeadSoftwareEngineer",
-              EngineeringCapability.WriteSource) &&
-          !EngineeringRoleCapabilities.Allows("QaEngineer",
-              EngineeringCapability.WriteSource) &&
-          !EngineeringRoleCapabilities.Allows("Unknown",
-              EngineeringCapability.SendMessage),
-        "host capability policy denies reviewer and unknown source writes");
-    try
-    {
-        EngineeringRoleCapabilities.Require("QaEngineer", EngineeringCapability.WriteSource);
-        Check(false, "QA source write must be rejected");
-    }
-    catch (StoreFailure error)
-    {
-        Check(error.Code == "AGENT_CAPABILITY_DENIED", "QA source write denied");
-    }
-    Check(roster.Count == 6 &&
-          roster.Select(a => a.Id).Distinct().Count() == 6 &&
-          roster.All(a => a.Goal.Length > 25 &&
-              a.Backstory.Length > 25 && !a.CanExecuteCode) &&
-          EngineeringAgentRoster.Get("SoftwareEngineer")
-              .AllowedSkillScopes.Contains("source-implementation") &&
-          EngineeringAgentRoster.Get("QaEngineer")
-              .AllowedSkillScopes.Contains("static-code-review"),
-        "six distinct role/goals/backstories and non-executable skill scopes");
-
-    var manifest = MafSoftwareEngineer.Parse(
-        """{"summary":"Implemented the task with a functional browser entry page.","files":[{"path":"index.html","purpose":"Complete browser interface","content":"<!doctype html><html><body><button id='save'>Save</button></body></html>"}],"verificationNotes":["Click the Save button in a browser"]}""");
-    Check(manifest.Files.Count == 1 &&
-          manifest.Files[0].Path == "index.html",
-        "Software Engineer accepts safe bounded complete file replacements");
-    foreach (var invalid in new[] {
-        """{"summary":"Valid-looking but empty source list.","files":[],"verificationNotes":[]}""",
-        """{"summary":"Unsafe path in source file response.","files":[{"path":"../escape.js","purpose":"Unsafe path example","content":"console.log('bad')"}],"verificationNotes":[]}""",
-        """{"summary":"Duplicate paths in source file response.","files":[{"path":"app.js","purpose":"First JavaScript file","content":"console.log('one')"},{"path":"APP.js","purpose":"Duplicate same path","content":"console.log('two')"}],"verificationNotes":[]}""",
-        """{"tasks":[{"id":"implementation-task"}]}""",
-    })
-    {
-        try { _ = MafSoftwareEngineer.Parse(invalid); Check(false, "invalid engineer output accepted"); }
-        catch (StoreFailure e) when (e.Code == "MODEL_OUTPUT_REJECTED")
-        { Check(true, "unsafe/duplicate/task-plan engineer response rejected"); }
-    }
-    // Repair broken JSON, unsafe source paths and model refusals without
-    // accepting any invalid files or attempting code execution.
-    const string goodSource = """{"summary":"Implemented complete recipe ingredient input interactions.","files":[{"path":"index.html","purpose":"Complete ingredient input screen","content":"<!doctype html><html><body><input id='ingredients'><button>Compare</button></body></html>"}],"verificationNotes":["Verify ingredient entry in a browser"]}""";
-    // Qwen may include a closed reasoning prefix even with think:false.
-    // Never turn the private reasoning into source; only parse final JSON.
-    foreach (var answer in new[] {
-        "<think>PRIVATE reasoning not source</think>\n" + goodSource,
-        "</think>\n" + goodSource,
-        goodSource
-    })
-    {
-        var payload = JsonSerializer.Serialize(new {
-            done_reason = "stop", message = new { role = "assistant", content = answer }
-        });
-        var final = LocalMafChatClient.ReadAssistantContent(
-            payload, MafAgentPurpose.SoftwareEngineer);
-        Check(MafSoftwareEngineer.Parse(final).Files.Single().Path == "index.html" &&
-              !final.Contains("PRIVATE reasoning", StringComparison.Ordinal),
-            "Software Engineer accepts only JSON after CLOSED Qwen thinking prefix");
-    }
-    var literalThink = goodSource.Replace(
-        "<button>Compare</button>", "<span><think>literal HTML</think></span>",
-        StringComparison.Ordinal);
-    var literalPayload = JsonSerializer.Serialize(new {
-        done_reason = "stop",
-        message = new { role = "assistant", content = literalThink }
-    });
-    Check(LocalMafChatClient.ReadAssistantContent(
-        literalPayload, MafAgentPurpose.SoftwareEngineer) == literalThink,
-        "literal think-like markup inside a JSON string is not stripped as reasoning");
-    foreach (var response in new[] {
-        "<think>never closed\n" + goodSource,
-        "<think>private</think><think>restarted</think>" + goodSource
-    })
-    {
-        var payload = JsonSerializer.Serialize(new {
-            done_reason = "stop",
-            message = new { role = "assistant", content = response }
-        });
-        try {
-            _ = LocalMafChatClient.ReadAssistantContent(
-                payload, MafAgentPurpose.SoftwareEngineer);
-            Check(false, "incomplete or reopened reasoning prefix accepted");
-        }
-        catch (StoreFailure error) when (error.Code == "MODEL_THINKING_ONLY")
-        {
-            Check(true, "Software Engineer rejects unfinished or reopened thinking");
-        }
-    }
-    Check(MafSoftwareEngineer.TryParse(goodSource, out var parsedSource,
-        out var acceptedReason) && parsedSource!.Files.Count == 1 &&
-        acceptedReason == "", "valid engineer output remains accepted");
-    Check(MafSoftwareEngineer.TryParse("```json\n" + goodSource + "\n```",
-        out var wrappedSource, out _) && wrappedSource!.Files.Count == 1,
-        "complete JSON fenced output is recoverable without loosening validation");
-    Check(!MafSoftwareEngineer.TryParse("SECRET_MODEL_CONTENT invalid",
-        out _, out var syntaxReason) &&
-        syntaxReason.StartsWith("JSON_SYNTAX:", StringComparison.Ordinal) &&
-        !syntaxReason.Contains("SECRET_MODEL_CONTENT", StringComparison.Ordinal),
-        "engineer source diagnostics never include model-generated content");
-    Check(!MafSoftwareEngineer.TryParse(
-        goodSource.Replace("index.html", "../escape.js", StringComparison.Ordinal),
-        out _, out var pathReason) &&
-        pathReason.StartsWith("FILE_PATH:", StringComparison.Ordinal),
-        "unsafe source path rejected with targeted validation feedback");
-
-    var agentFactory = new Phase4FakeMafFactory();
-    var fakePlan = new ImplementationPlan(
-        "a".PadRight(32, 'a'), 1, 1, new string('b', 64),
-        new string('c', 64), "qwen3.5:4b",
-        new ImplementationOutline("Build an offline notes app with working controls.",
-            [new ImplementationWorkItem("create-ui", "Create user interface",
-                "Implement the browser interface with real controls.", [],
-                ["A person can click Save in the browser"])],
-            ["Independently test browser interaction"], []),
-        new string('d', 64), "Approved", "2026-11-21T00:00:00Z",
-        "2026-11-21T00:01:00Z", true, "Approved");
-    var architecture = new DraftArchitectureReadiness(
-        "READY", true, new string('c', 64), [],
-        [new DraftArchitectureChoice("technology-stack", 1,
-            new string('e', 64), "static-web",
-            "Static HTML and JavaScript", "Offline", "DOM", "static-web"),
-         new DraftArchitectureChoice("architecture-style", 1,
-            new string('f', 64), "modular",
-            "Simple modules", "Explicit boundaries", "Extra wiring", null)]);
-    var assignment = new EngineeringTaskInput("Build offline notes",
-        "Offline notes; keyboard and mouse Save controls.", fakePlan,
-        architecture, fakePlan.Outline.Tasks[0], []);
-    var output = await new MafSoftwareEngineer(agentFactory).ImplementAsync(
-        assignment, CancellationToken.None);
-    Check(output.Files.Count == 1 &&
-          agentFactory.Purposes.SequenceEqual([MafAgentPurpose.SoftwareEngineer]) &&
-          agentFactory.Models.SequenceEqual(["qwen3.5:4b"]) &&
-          agentFactory.SystemPolicySeen && agentFactory.NoTools &&
-          agentFactory.TaskDescriptionSeen,
-        "fourth real MAF agent gets independent identity, task, exact model and no tools");
-
-    // M8.16: The Software Engineer genuinely asks the host to inspect
-    // stored source, receives bounded evidence, and then produces source.
-    // No native MAF tools or execution permissions are enabled.
-    var inspectedFactory = new Phase4FakeMafFactory();
-    inspectedFactory.Responses.Enqueue(
-        """{"toolRequest":{"name":"atlas.find_symbols","argument":"index"}}""");
-    inspectedFactory.Responses.Enqueue(goodSource);
-    var inspectionEvidence = new List<AtlasInspectionObservation>();
-    var inspectedAssignment = assignment with {
-        ExistingFiles = [
-            new EngineeringSourceFile("index.html", "Approved prior UI",
-                "<!doctype html><html><body>Prior page</body></html>",
-                new string('1', 64), "create-ui", "2026-11-22T00:00:00Z")
-        ],
-        OnAtlasInspection = observation => inspectionEvidence.Add(observation)
-    };
-    var inspectedOutput = await new MafSoftwareEngineer(inspectedFactory)
-        .ImplementAsync(inspectedAssignment, CancellationToken.None);
-    Check(inspectedFactory.Attempts == 2 &&
-        inspectedFactory.AtlasObservations.Count == 1 &&
-        inspectedFactory.AtlasObservations[0].Contains(
-            "atlas.find_symbols", StringComparison.Ordinal) &&
-        inspectedFactory.AtlasObservations[0].Contains(
-            "\"SourceRevision\"", StringComparison.Ordinal) &&
-        inspectionEvidence.Count == 1 &&
-        inspectionEvidence[0].Name == "atlas.find_symbols" &&
-        inspectionEvidence[0].SourceRevision.Length == 64 &&
-        inspectedOutput.Files.Single().Path == "index.html" &&
-        inspectedFactory.NoTools,
-        "Software Engineer requests host-backed source evidence before code changes");
-    var deniedFactory = new Phase4FakeMafFactory();
-    deniedFactory.Responses.Enqueue(
-        """{"toolRequest":{"name":"shell.run","argument":"whoami"}}""");
-    deniedFactory.Responses.Enqueue(goodSource);
-    var deniedEvents = new List<AtlasInspectionObservation>();
-    var deniedOutput = await new MafSoftwareEngineer(deniedFactory)
-        .ImplementAsync(inspectedAssignment with {
-            OnAtlasInspection = observation => deniedEvents.Add(observation)
-        }, CancellationToken.None);
-    Check(deniedOutput.Files.Single().Path == "index.html" &&
-          deniedFactory.Attempts == 2 &&
-          deniedEvents.Count == 0 &&
-          deniedFactory.CorrectionReasons.Any(x =>
-              x.Contains("EMPTY_OR_INVALID_RESPONSE", StringComparison.Ordinal)),
-        "unknown agent tool requests never execute or record observations");
-    var overLimitFactory = new Phase4FakeMafFactory();
-    for (var i = 0; i < 3; i++)
-        overLimitFactory.Responses.Enqueue(
-            """{"toolRequest":{"name":"atlas.find_symbols","argument":"index"}}""");
-    var cappedEvents = new List<AtlasInspectionObservation>();
-    try
-    {
-        _ = await new MafSoftwareEngineer(overLimitFactory)
-            .ImplementAsync(inspectedAssignment with {
-                OnAtlasInspection = observation => cappedEvents.Add(observation)
-            }, CancellationToken.None);
-        Check(false, "unbounded agent tool loop was accepted");
-    }
-    catch (StoreFailure error) when (error.Code == "ATLAS_TOOL_LIMIT")
-    {
-        Check(overLimitFactory.Attempts == 3 &&
-            cappedEvents.Count == AgentAtlasInspectionGateway.MaximumRequestsPerTask,
-            "source-inspection request loop has a hard two-request ceiling");
-    }
-
-    var correctedFactory = new Phase4FakeMafFactory();
-    correctedFactory.Responses.Enqueue("truncated SECRET_MODEL_CONTENT");
-    correctedFactory.Responses.Enqueue(goodSource);
-    var correctedSource = await new MafSoftwareEngineer(correctedFactory)
-        .ImplementAsync(assignment, CancellationToken.None);
-    Check(correctedSource.Files.Count == 1 &&
-          correctedFactory.Attempts == 2 &&
-          correctedFactory.CorrectionReasons.Any(reason =>
-              reason.Contains("JSON_SYNTAX:", StringComparison.Ordinal)) &&
-          correctedFactory.CorrectionReasons.All(reason =>
-              !reason.Contains("SECRET_MODEL_CONTENT", StringComparison.Ordinal)),
-        "Software Engineer uses safe targeted correction and recovers");
-
-    var thoughtOnly = new Phase4FakeMafFactory();
-    thoughtOnly.Failures.Enqueue("MODEL_THINKING_ONLY");
-    thoughtOnly.Responses.Enqueue(goodSource);
-    var thoughtRejections = new List<EngineeringOutputRejection>();
-    var resumedFromThinking = await new MafSoftwareEngineer(thoughtOnly)
-        .ImplementAsync(assignment with {
-            OnOutputRejected = reason => thoughtRejections.Add(reason)
-        }, CancellationToken.None);
-    Check(resumedFromThinking.Files.Single().Path == "index.html" &&
-          thoughtOnly.Attempts == 2 &&
-          thoughtRejections.Count == 1 &&
-          thoughtRejections[0].Attempt == 1 &&
-          thoughtRejections[0].Category == "MODEL_THINKING_ONLY" &&
-          thoughtOnly.CorrectionReasons.Any(message =>
-              message.Contains("MODEL_THINKING_ONLY", StringComparison.Ordinal)),
-        "MAF recovers from thinking-only reply without exposing private thoughts");
-
-    var launchTask = new ImplementationWorkItem(
-        "launch-preparation", "Launch Preparation and Testing",
-        "Prepare release setup documentation and source-only launch checklist.",
-        ["create-ui"], ["A release checklist describes manual verification steps"]);
-    var launchPlan = fakePlan with {
-        Outline = fakePlan.Outline with {
-            Tasks = [fakePlan.Outline.Tasks[0], launchTask]
-        }
-    };
-    var launchFactory = new Phase4FakeMafFactory();
-    launchFactory.Responses.Enqueue(JsonSerializer.Serialize(new {
-        summary = "Prepared a source-only manual launch and verification checklist.",
-        files = new[] { new { path = "README.md",
-            purpose = "Complete launch checklist and manual testing guide",
-            content = "# Launch readiness\\nReview the saved website source, " +
-                "inspect authentication, and verify payment integration manually. " +
-                "No tests have been executed by the Software Engineer." } },
-        verificationNotes = new[] { "Independent QA must test the saved application" }
-    }));
-    var launchSource = await new MafSoftwareEngineer(launchFactory).ImplementAsync(
-        assignment with {
-            Plan = launchPlan, WorkItem = launchTask,
-            ExistingFiles = [
-                new EngineeringSourceFile("index.html", "Existing page",
-                    new string('x', 16000), new string('d', 64),
-                    "create-ui", "2026-11-23T00:00:00Z")
-            ]
-        }, CancellationToken.None);
-    var launchPrior = launchFactory.UserPrompts.Single(message =>
-        message.StartsWith("PREVIOUS SOURCE FILES", StringComparison.Ordinal));
-    Check(launchFactory.Attempts == 1 &&
-          launchSource.Files.Single().Path == "README.md" &&
-          launchPrior.Length < 3000 &&
-          launchPrior.Contains("originalLength", StringComparison.Ordinal) &&
-          launchFactory.UserPrompts.Any(message =>
-              message.Contains("SOURCE-ONLY LAUNCH PREPARATION",
-                  StringComparison.Ordinal)),
-        "legacy launch task is guided toward concise source-only deliverable with bounded prior context");
-
-    // A QA repair must NOT require the full index.html entry point again
-    // when the owner authorized a precise change in app.js. Large saved
-    // source must be editable with a short JSON answer and preserve all
-    // unrelated content and exact owner file scope.
-    var brokenHandler =
-        "document.getElementById('save').addEventListener('click', () => save(false));";
-    var correctedHandler =
-        "document.getElementById('save').addEventListener('click', () => save(true));";
-    var largeScript = "const marker = 'preserve-all-existing-state';\n" +
-        new string('x', 14000) + "\n" + brokenHandler + "\n" +
-        "const footer = 'preserve-footer';\n";
-    var savedRepairFiles = new[] {
-        new EngineeringSourceFile("index.html", "Existing approved entry point",
-            "<!doctype html><html><body><script src='app.js'></script></body></html>\n",
-            new string('1', 64), "create-ui", "2026-11-22T00:00:00Z"),
-        new EngineeringSourceFile("app.js", "Original interactive behavior",
-            largeScript, new string('2', 64), "create-ui", "2026-11-22T00:00:00Z")
-    };
-    var authorizedRepair = new RepairTaskContext(
-        new string('3', 32), new string('4', 64),
-        [new RepairFindingReference("app.js", 0, "Major",
-            "Save handler ignores the checkbox state",
-            "The saved handler calls save(false) unconditionally",
-            "Read checkbox state in the Save handler", "ImplementationDefect")],
-        ["app.js"]);
-    var patchJson = JsonSerializer.Serialize(new {
-        summary = "Correct the exact saved Save handler while preserving all other code.",
-        edits = new[] { new {
-            path = "app.js", oldText = brokenHandler, newText = correctedHandler
-        } },
-        verificationNotes = new[] {
-            "Independent QA must inspect the handler and test checkbox behavior."
-        }
-    });
-    var appliedPatch = MafSoftwareEngineer.ApplyRepairEdits(
-        patchJson, authorizedRepair, savedRepairFiles);
-    Check(appliedPatch.Files.Count == 1 &&
-          appliedPatch.Files[0].Path == "app.js" &&
-          appliedPatch.Files[0].Content.Contains(correctedHandler, StringComparison.Ordinal) &&
-          appliedPatch.Files[0].Content.Contains(
-              "preserve-all-existing-state", StringComparison.Ordinal) &&
-          appliedPatch.Files[0].Content.Contains(
-              "preserve-footer", StringComparison.Ordinal) &&
-          !appliedPatch.Files[0].Content.Contains(
-              brokenHandler, StringComparison.Ordinal) &&
-          savedRepairFiles[1].Content.Contains(brokenHandler, StringComparison.Ordinal),
-        "exact repair patch updates selected file only and leaves immutable original untouched");
-    var patchFactory = new Phase4FakeMafFactory();
-    patchFactory.Responses.Enqueue(patchJson);
-    var engineerRepair = await new MafSoftwareEngineer(patchFactory)
-        .ImplementAsync(assignment with {
-            ExistingFiles = savedRepairFiles,
-            Repair = authorizedRepair
-        }, CancellationToken.None);
-    Check(patchFactory.Attempts == 1 &&
-          engineerRepair.Files.Single().Path == "app.js" &&
-          engineerRepair.Files.Single().Content.Contains(
-              correctedHandler, StringComparison.Ordinal) &&
-          patchFactory.UserPrompts.Any(message => message.Contains(
-              "FULL REPAIR TARGET SOURCE app.js", StringComparison.Ordinal)),
-        "QA repair uses short exact edit even for a first-task-owned static web file");
-    // Build rejected variants from typed JSON. String.Replace on
-    // serialized JSON is unreliable because System.Text.Json escapes
-    // apostrophes inside source as Unicode escape sequences.
-    string EditJson(string path, string oldText, string newText) =>
-        JsonSerializer.Serialize(new {
-            summary = "Update only the precise authorized source handler.",
-            edits = new[] { new { path, oldText, newText } },
-            verificationNotes = new[] { "Check saved interaction manually" }
-        });
-    var invalidPatches = new[] {
-        (Raw: EditJson("app.js", "missing uniquely anchored source",
-            correctedHandler), Code: "REPAIR_EDIT_NOT_UNIQUE"),
-        (Raw: EditJson("index.html", brokenHandler, correctedHandler),
-            Code: "REPAIR_SCOPE"),
-        (Raw: EditJson("app.js", brokenHandler, brokenHandler),
-            Code: "REPAIR_EDIT_NO_CHANGE"),
-        (Raw: EditJson("app.js", new string('x', 32), "changed repeated text"),
-            Code: "REPAIR_EDIT_NOT_UNIQUE")
-    };
-    foreach (var (raw, expectedCode) in invalidPatches)
-    {
-        Check(!MafSoftwareEngineer.TryParseRepair(raw, authorizedRepair,
-              savedRepairFiles, out _, out var failure) &&
-              failure.StartsWith(expectedCode + ":", StringComparison.Ordinal),
-            "unsafe or ambiguous exact edits reject with safe category " + expectedCode);
-    }
-    var correctionFactory = new Phase4FakeMafFactory();
-    correctionFactory.Responses.Enqueue(invalidPatches[0].Raw);
-    correctionFactory.Responses.Enqueue(patchJson);
-    var patchRejections = new List<EngineeringOutputRejection>();
-    var correctedPatch = await new MafSoftwareEngineer(correctionFactory)
-        .ImplementAsync(assignment with {
-            ExistingFiles = savedRepairFiles, Repair = authorizedRepair,
-            OnOutputRejected = notice => patchRejections.Add(notice)
-        }, CancellationToken.None);
-    Check(correctedPatch.Files.Single().Path == "app.js" &&
-          correctionFactory.Attempts == 2 &&
-          patchRejections.Count == 1 &&
-          patchRejections[0].Category == "REPAIR_EDIT_NOT_UNIQUE" &&
-          correctionFactory.CorrectionReasons.Any(reason =>
-              reason.Contains("REPAIR_EDIT_NOT_UNIQUE", StringComparison.Ordinal)),
-        "engineer retries stale exact-match target with bounded diagnostic and no source leak");
-
-    // Exercise the alternate editing strategy against the same large
-    // immutable target. The host enables it only after exact-match rejection.
-    string LineRepairJson(string path,string hash,int first,int last,string replacement) =>
-        JsonSerializer.Serialize(new {
-            summary="Correct the selected saved handler by exact original line identity.",
-            baseFileSha256=hash,lineEdits=new[]{new {path,startLine=first,endLine=last,newText=replacement}},
-            verificationNotes=Array.Empty<string>()
-        });
-    var lineRepair=LineRepairJson("app.js",savedRepairFiles[1].Sha256,3,3,correctedHandler);
-    Check(!MafSoftwareEngineer.TryParseRepair(lineRepair,authorizedRepair,savedRepairFiles,out _,out var notAdmittedLine) &&
-        notAdmittedLine.StartsWith("REPAIR_LINE_NOT_ADMITTED:",StringComparison.Ordinal),
-        "line-based recovery cannot be selected before host admission");
-    Check(MafSoftwareEngineer.TryParseRepair(lineRepair,authorizedRepair,savedRepairFiles,out var lineResult,out _,true) &&
-        lineResult!.Files.Single().Content==appliedPatch.Files.Single().Content,
-        "hash-bound original line recovery preserves every unrelated character");
-    foreach(var (raw,expected) in new[]{
-        (LineRepairJson("index.html",savedRepairFiles[1].Sha256,3,3,correctedHandler),"REPAIR_SCOPE"),
-        (LineRepairJson("app.js",new string('0',64),3,3,correctedHandler),"REPAIR_LINE_BINDING"),
-        (LineRepairJson("app.js",savedRepairFiles[1].Sha256,2,2,correctedHandler),"REPAIR_LINE_RANGE"),
-        (LineRepairJson("app.js",savedRepairFiles[1].Sha256,999,999,correctedHandler),"REPAIR_LINE_RANGE")})
-        Check(!MafSoftwareEngineer.TryParseRepair(raw,authorizedRepair,savedRepairFiles,out _,out var lineFailure,true)&&
-            lineFailure.StartsWith(expected+":",StringComparison.Ordinal),"unsafe line edit rejects "+expected);
-    var rangeRecoveryFactory=new Phase4FakeMafFactory();
-    rangeRecoveryFactory.Responses.Enqueue(invalidPatches[0].Raw);
-    rangeRecoveryFactory.Responses.Enqueue(lineRepair);
-    var rangeRecovered=await new MafSoftwareEngineer(rangeRecoveryFactory).ImplementAsync(
-        assignment with {ExistingFiles=savedRepairFiles,Repair=authorizedRepair},CancellationToken.None);
-    Check(rangeRecoveryFactory.Attempts==2&&rangeRecovered.Files.Single().Content==appliedPatch.Files.Single().Content&&
-        rangeRecoveryFactory.UserPrompts.Any(p=>p.Contains("HOST NUMBERED REPAIR TARGET",StringComparison.Ordinal))&&
-        rangeRecoveryFactory.UserPrompts.Any(p=>p.Contains("HOST-ADMITTED RECOVERY FORMAT",StringComparison.Ordinal)),
-        "actual model adapter changes strategy after ambiguous edit rather than requiring owner retry");
-
-    // Repair responses must refer to the immutable original, not earlier
-    // replacement text. Reject overlapping edits and malformed objects safely.
-    var twoEdits = JsonSerializer.Serialize(new {
-        summary = "Correct independent portions of the authorized file.",
-        edits = new[] {
-            new { path = "app.js", oldText = "const footer = 'preserve-footer';",
-                newText = "const footer = 'updated-footer';" },
-            new { path = "app.js", oldText = brokenHandler, newText = correctedHandler }
-        },
-        verificationNotes = Array.Empty<string>()
-    });
-    Check(MafSoftwareEngineer.TryParseRepair(twoEdits, authorizedRepair,
-        savedRepairFiles, out var twoEditResult, out _) &&
-        twoEditResult!.Files.Single().Content.Contains(correctedHandler, StringComparison.Ordinal) &&
-        twoEditResult.Files.Single().Content.Contains("updated-footer", StringComparison.Ordinal),
-        "disjoint original-source edits apply atomically in descending offset order");
-    var overlapping = JsonSerializer.Serialize(new {
-        summary = "Attempt overlapping changes to the same original source.",
-        edits = new[] {
-            new { path = "app.js", oldText = brokenHandler, newText = correctedHandler },
-            new { path = "app.js", oldText = "addEventListener('click', () => save(false));",
-                newText = "addEventListener('click', () => save(true));" }
-        },
-        verificationNotes = Array.Empty<string>()
-    });
-    Check(!MafSoftwareEngineer.TryParseRepair(overlapping, authorizedRepair,
-        savedRepairFiles, out _, out var overlapReason) &&
-        overlapReason.StartsWith("REPAIR_EDIT_OVERLAP:", StringComparison.Ordinal),
-        "overlapping original-source edits are rejected without changing saved source");
-    Check(!MafSoftwareEngineer.TryParseRepair(
-        """{"summary":"Attempt malformed edit input.","edits":[null],"verificationNotes":[]}""",
-        authorizedRepair, savedRepairFiles, out _, out var shapeReason) &&
-        shapeReason.StartsWith("REPAIR_EDIT_SHAPE:", StringComparison.Ordinal),
-        "null edit yields bounded shape diagnosis rather than an unhandled exception");
-    Check(!MafSoftwareEngineer.TryParseRepair(EditJson("app.js", "short", "new"),
-        authorizedRepair, savedRepairFiles, out _, out var lengthReason) &&
-        lengthReason.StartsWith("REPAIR_EDIT_LENGTH:", StringComparison.Ordinal),
-        "short source anchor gets actionable length diagnosis");
-    Check(MafSoftwareEngineer.TryParseRepair(patchJson.Replace("\"edits\"", "\"Edits\"",
-        StringComparison.Ordinal), authorizedRepair, savedRepairFiles, out _, out _),
-        "repair dispatch agrees with case-insensitive JSON deserialization");
-    Check(!MafSoftwareEngineer.TryParseRepair(
-        """{"summary":"Repair malformed field names.","edits":[{"path":"app.js","oldText":"old text enough to match","newText":"new text","unexpected":true}],"verificationNotes":[]}""",
-        authorizedRepair, savedRepairFiles, out _, out var fieldsReason) &&
-        fieldsReason.StartsWith("REPAIR_EDIT_FIELDS:", StringComparison.Ordinal),
-        "unknown repair fields receive distinct safe diagnostic");
-    Check(!MafSoftwareEngineer.TryParseRepair(EditJson("app.js", brokenHandler,
-        new string('z', 28100)), authorizedRepair, savedRepairFiles, out _, out var sizeReason) &&
-        sizeReason.StartsWith("REPAIR_EDIT_SIZE:", StringComparison.Ordinal),
-        "oversized repair object receives distinct safe diagnostic");
-    var repairInventory = patchFactory.UserPrompts.Single(message =>
-        message.StartsWith("PREVIOUS SOURCE FILES", StringComparison.Ordinal));
-    Check(!repairInventory.Contains("preserve-all-existing-state", StringComparison.Ordinal) &&
-        patchFactory.UserPrompts.Any(message => message.Contains(
-            "FULL REPAIR TARGET SOURCE app.js", StringComparison.Ordinal)) &&
-        patchFactory.UserPrompts.All(message => !message.Contains(
-            "Return COMPLETE replacements only", StringComparison.Ordinal)),
-        "repair receives full target only once with consistent exact-edit guidance");
-    var smallRepairFiles = new[] { savedRepairFiles[0],
-        savedRepairFiles[1] with { Content = brokenHandler + "\n" } };
-    var fallbackFactory = new Phase4FakeMafFactory();
-    fallbackFactory.Responses.Enqueue(EditJson("app.js", "short", "new"));
-    fallbackFactory.Responses.Enqueue(overlapping);
-    fallbackFactory.Responses.Enqueue(JsonSerializer.Serialize(new {
-        summary = "Correct authorized small source file without changing scope.",
-        files = new[] { new { path = "app.js", purpose = "Original interactive behavior",
-            content = correctedHandler + "\n" } },
-        verificationNotes = Array.Empty<string>()
-    }));
-    var fallbackResult = await new MafSoftwareEngineer(fallbackFactory)
-        .ImplementAsync(assignment with {
-            ExistingFiles = smallRepairFiles, Repair = authorizedRepair
-        }, CancellationToken.None);
-    Check(fallbackFactory.Attempts == 3 &&
-        fallbackResult.Files.Single().Content == correctedHandler + "\n" &&
-        fallbackFactory.CorrectionReasons.Any(reason => reason.Contains(
-            "For this final attempt", StringComparison.Ordinal)),
-        "small authorized file can recover using complete replacement on final bounded attempt");
-
-    var firstTaskFactory = new Phase4FakeMafFactory();
-    firstTaskFactory.Responses.Enqueue(goodSource.Replace(
-        "index.html", "app.js", StringComparison.Ordinal));
-    firstTaskFactory.Responses.Enqueue(goodSource);
-    var correctedEntry = await new MafSoftwareEngineer(firstTaskFactory)
-        .ImplementAsync(assignment, CancellationToken.None);
-    Check(firstTaskFactory.Attempts == 2 &&
-          correctedEntry.Files.Single().Path == "index.html" &&
-          firstTaskFactory.CorrectionReasons.Any(reason =>
-              reason.Contains("STATIC_WEB_ENTRY:", StringComparison.Ordinal)),
-        "first static web task must establish index.html before persistence");
-
-    var wrongStackFactory = new Phase4FakeMafFactory();
-    wrongStackFactory.Responses.Enqueue(goodSource.Replace(
-        "index.html", "Program.cs", StringComparison.Ordinal));
-    wrongStackFactory.Responses.Enqueue(goodSource);
-    var correctedStack = await new MafSoftwareEngineer(wrongStackFactory)
-        .ImplementAsync(assignment, CancellationToken.None);
-    Check(wrongStackFactory.Attempts == 2 &&
-          correctedStack.Files.Single().Path == "index.html" &&
-          wrongStackFactory.CorrectionReasons.Any(reason =>
-              reason.Contains("STATIC_WEB_PATH:", StringComparison.Ordinal)),
-        "static web task rejects incompatible language before persistence");
-
-    var rejectedFactory = new Phase4FakeMafFactory();
-    for (var n = 0; n < 3; n++)
-        rejectedFactory.Responses.Enqueue(
-            goodSource.Replace("index.html", "../escape.js", StringComparison.Ordinal));
-    try
-    {
-        _ = await new MafSoftwareEngineer(rejectedFactory)
-            .ImplementAsync(assignment, CancellationToken.None);
-        Check(false, "unsafe source should never pass retries");
-    }
-    catch (StoreFailure error) when (error.Code == "MODEL_OUTPUT_REJECTED")
-    {
-        Check(rejectedFactory.Attempts == 3,
-            "invalid engineer outputs fail closed after three attempts");
-    }
-
-    // Sequential simulation of the five approved recipe milestones.
-    var recipeFactory = new Phase4FakeMafFactory();
-    var fiveTasks = Enumerable.Range(1, 5).Select(n =>
-        new ImplementationWorkItem("recipe-task-" + n,
-            "Recipe implementation " + n,
-            "Build the next recipe comparison feature with saved source.",
-            n == 1 ? [] : ["recipe-task-" + (n - 1)],
-            ["User can interact with the resulting recipe page"])).ToArray();
-    var recipePlan = fakePlan with {
-        Outline = fakePlan.Outline with { Tasks = fiveTasks }
-    };
-    var existing = new List<EngineeringSourceFile>();
-    for (var n = 1; n <= fiveTasks.Length; n++)
-    {
-        var html = "<!doctype html><html><body><input id='ingredients'>" +
-            string.Concat(Enumerable.Range(1, n).Select(step =>
-                "<section data-recipe-step='" + step + "'>Recipe feature " +
-                step + "</section>")) + "</body></html>";
-        recipeFactory.Responses.Enqueue(JsonSerializer.Serialize(new {
-            summary = "Implemented recipe comparison milestone " + n,
-            files = new[] { new {
-                path = "index.html", purpose = "Complete recipe comparison interface",
-                content = html
-            } },
-            verificationNotes = new[] { "Check the ingredient flow in browser" }
-        }));
-        var next = await new MafSoftwareEngineer(recipeFactory).ImplementAsync(
-            assignment with { Plan = recipePlan, WorkItem = fiveTasks[n - 1],
-                ExistingFiles = existing }, CancellationToken.None);
-        foreach (var file in next.Files)
-        {
-            existing.RemoveAll(prior => prior.Path.Equals(file.Path,
-                StringComparison.OrdinalIgnoreCase));
-            existing.Add(new EngineeringSourceFile(file.Path, file.Purpose,
-                file.Content, new string('d', 64), fiveTasks[n - 1].Id,
-                "2026-11-22T00:00:00Z"));
-        }
-    }
-    Check(recipeFactory.Attempts == 5 && existing.Count == 1 &&
-          Enumerable.Range(1, 5).All(step => existing[0].Content.Contains(
-              "data-recipe-step='" + step + "'", StringComparison.Ordinal)),
-        "five sequential recipe assignments preserve the cumulative source");
-
-}
-
-// Phase 5 QA: strict review-only JSON, separate MAF identity and exact
-// approved source with NO ability to run tests or call external tools.
-{
-    var parsed = MafQaEngineer.Parse(
-        """{"summary":"The source has an event handler but does not yet demonstrate persistence.","findings":[{"severity":"Major","requirement":"Tasks survive reload","evidence":"The code only logs clicks and has no storage call","recommendation":"Add storage and verify reload in a browser"}],"manualChecks":["Reload browser after saving a task and inspect storage"]}""");
-    Check(parsed.Findings.Count == 1 &&
-          parsed.Findings[0].Severity == "Major",
-        "independent QA accepts only bounded potential findings, not test results");
-    foreach (var invalid in new[] {
-        """{"summary":"This does not count as a test pass.","findings":[],"manualChecks":[]}""",
-        """{"summary":"This does not count as a test pass.","findings":[{"severity":"Passed","requirement":"Store tasks","evidence":"Mock evidence should not be accepted","recommendation":"Check the actual browser later"}],"manualChecks":["Reload the browser and inspect storage"]}""",
-        """{"summary":"This does not count as a test pass.","findings":"looks fine","manualChecks":["Test it in a real browser later"]}""",
-        """{"status":"PASS","summary":"Runs fine!"}"""
-    })
-    {
-        try { _ = MafQaEngineer.Parse(invalid); Check(false, "invalid QA output accepted"); }
-        catch (StoreFailure error) when (error.Code == "MODEL_OUTPUT_REJECTED")
-        { Check(true, "QA cannot output invented PASS or malformed review"); }
-    }
-    var fakeFactory = new Phase5FakeMafFactory();
-    var fakePlan = new ImplementationPlan(
-        new string('a', 32), 1, 1, new string('b', 64),
-        new string('c', 64), "qwen3.5:4b",
-        new ImplementationOutline(
-            "Build a small offline notes tracker with clickable save controls.",
-            [new ImplementationWorkItem("create-ui", "Create working controls",
-                "Implement a complete page with functional buttons.", [],
-                ["Save button responds to mouse and keyboard"])],
-            ["Verify click and reload behaviors independently"], []),
-        new string('d', 64), "Approved", "2026-11-21T00:00:00Z",
-        "2026-11-21T00:01:00Z", true, "Approved");
-    var arch = new DraftArchitectureReadiness("READY", true,
-        new string('c', 64), [],
-        [new DraftArchitectureChoice("technology-stack", 1,
-            new string('e', 64), "static-web", "Static Web", "Offline",
-            "No server", "static-web"),
-         new DraftArchitectureChoice("architecture-style", 1,
-            new string('f', 64), "simple", "Simple modules",
-            "Fast", "Manual interfaces", null)]);
-    var run = new EngineeringRun(new string('9', 32), fakePlan.TaskId,
-        1, fakePlan.PlanSha256, 1, fakePlan.SpecificationSha256,
-        fakePlan.ArchitectureSha256, fakePlan.Model,
-        "Generated", "SourceOnlyGenerated", null,
-        "2026-11-21T00:02:00Z", "2026-11-21T00:03:00Z");
-    var file = new EngineeringSourceFile("index.html", "Offline app entry",
-        "<html><body><button>Save</button></body></html>",
-        new string('8', 64), "create-ui", "2026-11-21T00:03:00Z");
-    var leadFactory = new Phase5FakeMafFactory();
-    leadFactory.ScriptedReplies.Enqueue("""
-        {"disposition":"ChangesRequested","summary":"Static review found an unwired control.",
-        "findings":[{"severity":"Major","category":"Correctness","path":"index.html",
-        "line":1,"evidence":"<button>Save</button>","impact":"The visible control lacks demonstrated wiring.",
-        "resolution":"Connect the approved save behavior.","verification":"Independently check save and reload."}]}
-        """);
-    var leadReport = await new MafLeadSoftwareEngineer(leadFactory).ReviewAsync(
-        new QaReviewInput("Build notes", "Approved offline notes specification",
-            fakePlan, arch, run, file, [file]), CancellationToken.None);
-    Check(leadFactory.Purposes.SequenceEqual([MafAgentPurpose.LeadSoftwareEngineer]) &&
-        leadFactory.Models.SequenceEqual([AgentRoleModelSettings.PreferredReviewer]) &&
-        leadFactory.NoTools && leadFactory.SourceSeen && leadReport.Findings.Count==1,
-        "sixth genuine MAF role reviews independently with exact source evidence and no tools");
-    try {
-        _ = MafLeadSoftwareEngineer.Parse(JsonSerializer.Serialize(leadReport with {
-            Findings=[leadReport.Findings[0] with {Line=99}]}),file);
-        Check(false,"invented line accepted");
-    } catch (StoreFailure e) when(e.Code=="MODEL_OUTPUT_REJECTED") {
-        Check(true,"reviewer cannot invent source evidence");
-    }
-    var leadRetryInput=new QaReviewInput("Build notes","Approved offline notes specification",
-        fakePlan,arch,run,file,[file]);
-    var leadRetryFactory=new Phase5FakeMafFactory();
-    leadRetryFactory.ScriptedFailures.Enqueue("MODEL_OUTPUT_REJECTED");
-    leadRetryFactory.ScriptedReplies.Enqueue(JsonSerializer.Serialize(leadReport with {
-        Findings=[leadReport.Findings[0] with {Line=99}]}));
-    leadRetryFactory.ScriptedReplies.Enqueue(JsonSerializer.Serialize(leadReport));
-    var leadRecovered=await new MafLeadSoftwareEngineer(leadRetryFactory).ReviewAsync(leadRetryInput,CancellationToken.None);
-    Check(leadRetryFactory.ResponseAttempts==3 && leadRecovered.Findings.Count==1 &&
-        leadRecovered.Findings[0].Evidence==leadReport.Findings[0].Evidence &&
-        leadRetryFactory.LastUserPrompt?.Contains("Final compact review attempt",StringComparison.Ordinal)==true &&
-        leadRetryFactory.LastUserPrompt.Contains("REVIEW_LINE_RANGE",StringComparison.Ordinal),
-        "lead review retries transport and invalid grounded response without relaxing evidence");
-    var numberedLeadFactory=new Phase5FakeMafFactory();
-    var numberedLeadFile=file with {Content="<html>\n<body><button>Save</button></body>\n</html>"};
-    numberedLeadFactory.ScriptedReplies.Enqueue(JsonSerializer.Serialize(leadReport with {
-        Findings=[leadReport.Findings[0] with {Line=2}]}));
-    var numberedLeadResult=await new MafLeadSoftwareEngineer(numberedLeadFactory).ReviewAsync(
-        new QaReviewInput("Build notes","Approved offline notes specification",
-            fakePlan,arch,run,numberedLeadFile,[numberedLeadFile]),CancellationToken.None);
-    Check(numberedLeadFactory.LastUserPrompt?.Contains("2 | <body><button>Save</button></body>",StringComparison.Ordinal)==true &&
-        numberedLeadResult.Findings.Single().Line==2 &&
-        numberedLeadResult.Findings.Single().Evidence=="<button>Save</button>",
-        "lead reviewer sees actual numbered source but stores only exact original evidence");
-    var leadExhaustedFactory=new Phase5FakeMafFactory();
-    foreach(var code in new[]{"MODEL_THINKING_ONLY","MODEL_OUTPUT_TRUNCATED","MODEL_OUTPUT_REJECTED"})
-        leadExhaustedFactory.ScriptedFailures.Enqueue(code);
-    try {
-        _=await new MafLeadSoftwareEngineer(leadExhaustedFactory).ReviewAsync(leadRetryInput,CancellationToken.None);
-        Check(false,"failed review must not be manufactured");
-    } catch(StoreFailure e) when(e.Code=="MODEL_OUTPUT_REJECTED") {
-        Check(leadExhaustedFactory.ResponseAttempts==3,"lead review exhausts bounded response recovery and fails closed");
-    }
-    var leadUnavailableFactory=new Phase5FakeMafFactory();
-    leadUnavailableFactory.ScriptedFailures.Enqueue("LOCAL_MODEL_UNAVAILABLE");
-    try {
-        _=await new MafLeadSoftwareEngineer(leadUnavailableFactory).ReviewAsync(leadRetryInput,CancellationToken.None);
-        Check(false,"unavailable reviewer must not be replaced");
-    } catch(StoreFailure e) when(e.Code=="LOCAL_MODEL_UNAVAILABLE") {
-        Check(leadUnavailableFactory.ResponseAttempts==1,"lead review does not retry unavailable provider or substitute models");
-    }
-    var assessment = await new MafQaEngineer(fakeFactory).ReviewAsync(
-        new QaReviewInput("Build notes", "Approved offline notes specification",
-            fakePlan, arch, run, file, [file]), CancellationToken.None);
-    Check(assessment.Findings.Count == 1 &&
-          fakeFactory.Purposes.SequenceEqual([MafAgentPurpose.QaEngineer]) &&
-          fakeFactory.Models.SequenceEqual(["qwen3.5:4b"]) &&
-          fakeFactory.QaRoleSeen && fakeFactory.NoTools &&
-          fakeFactory.SourceSeen,
-        "fifth real MAF agent independently inspects exact source without tools");
-    var compactFactory = new Phase5FakeMafFactory();
-    compactFactory.ScriptedReplies.Enqueue("""{"summary":"Not valid","findings":[],"manualChecks":[]}""");
-    compactFactory.ScriptedReplies.Enqueue("""{"status":"PASS","summary":"Invented verification"}""");
-    compactFactory.ScriptedReplies.Enqueue("""{"summary":"Static source still needs a functional storage check.","findings":[],"manualChecks":["Check storage persistence after browser reload"]}""");
-    var compactAssessment = await new MafQaEngineer(compactFactory).ReviewAsync(
-        new QaReviewInput("Build notes", "Approved offline notes specification",
-            fakePlan, arch, run, file, [file]), CancellationToken.None);
-    Check(compactAssessment.ManualChecks.Count == 1 &&
-          compactFactory.ScriptedReplies.Count == 0 && compactFactory.NoTools,
-        "QA can recover from two malformed reports using a final bounded compact report without granting tools");
-    var transportQa = new Phase5FakeMafFactory();
-    transportQa.ScriptedFailures.Enqueue("MODEL_THINKING_ONLY");
-    transportQa.ScriptedFailures.Enqueue("MODEL_OUTPUT_TRUNCATED");
-    transportQa.ScriptedReplies.Enqueue("""{"summary":"Review completed without claiming any runtime checks.","findings":[],"manualChecks":["Inspect browser behavior for the save control"]}""");
-    var transportReview = await new MafQaEngineer(transportQa).ReviewAsync(
-        new QaReviewInput("Build notes", "Approved offline notes specification",
-            fakePlan, arch, run, file, [file]), CancellationToken.None);
-    Check(transportReview.ManualChecks.Count == 1 &&
-          transportQa.ScriptedFailures.Count == 0 &&
-          transportQa.ScriptedReplies.Count == 0 && transportQa.NoTools,
-        "QA retries safe transport rejection categories with the same bounded budget");
-    try
-    {
-        _ = LocalMafChatClient.ReadAssistantContent(
-            """{"done_reason":"length","message":{"content":"{}"}}""", MafAgentPurpose.QaEngineer);
-        Check(false, "truncated QA output must be rejected");
-    }
-    catch (StoreFailure error) when (error.Code == "MODEL_OUTPUT_TRUNCATED")
-    { Check(true, "QA transport reports truncated output without exposing response"); }
-    var investigation = new EngineeringRunEvent(6,
-        "EngineerAtlasInspected",
-        "SoftwareEngineer used atlas.find_symbols on accepted source " +
-            "revision 0123456789ab (2 results)",
-        "2026-11-21T00:02:20Z");
-    var reassessed = await new MafQaEngineer(fakeFactory).ReviewAsync(
-        new QaReviewInput("Build notes", "Approved offline notes specification",
-            fakePlan, arch, run, file, [file], [investigation]),
-        CancellationToken.None);
-    Check(reassessed.Findings.Count == 1 &&
-          fakeFactory.InspectionContextSeen &&
-          fakeFactory.NoTools,
-        "independent QA receives bounded host-logged engineering investigation context without gaining tools");
-    var focusedReview = await new MafQaEngineer(fakeFactory).ReviewAsync(
-        new QaReviewInput("Build notes", "Approved offline notes specification",
-            fakePlan, arch, run, file, [file], [investigation], null,
-            [new RepairFindingReference("index.html", 0, "Major",
-                "Save button is not connected to persistent storage",
-                "Current source declares button without working save logic",
-                "Recheck Save behavior after source edit", "ImplementationDefect")]),
-        CancellationToken.None);
-    Check(focusedReview.Findings.Count == 1 &&
-          fakeFactory.RepairFocusSeen &&
-          fakeFactory.NoTools,
-        "post-repair independent QA receives owner-confirmed target as a recheck, not proof of repair");
-}
-
-// Acceptance identities and consolidation are deterministic and do not turn
-// static silence or model assertions into runtime evidence.
-{
-    var evidencePlan = new ImplementationPlan(new string('a', 32), 2, 1,
-        new string('b', 64), new string('c', 64), "qwen3.5:4b",
-        new ImplementationOutline("Bounded acceptance evidence fixture.",
-            [new ImplementationWorkItem("save", "Save notes", "Implement saving.", [],
-                ["Save notes across browser restarts", "Handle invalid input"]),
-             new ImplementationWorkItem("edit", "Edit notes", "Implement editing.", ["save"],
-                ["Handle invalid input", "Edit an existing note"])], [], []),
-        new string('d', 64), "Superseded", "2026-11-21T00:00:00Z",
-        "2026-11-21T00:01:00Z", false, "STALE_APPROVALS");
-    var evidenceReview = new QaReviewRun(new string('e', 32), evidencePlan.TaskId,
-        new string('f', 32), new string('1', 64), evidencePlan.Revision,
-        evidencePlan.PlanSha256, evidencePlan.SpecificationVersion,
-        evidencePlan.SpecificationSha256, evidencePlan.ArchitectureSha256,
-        evidencePlan.Model, "Reviewed", "StaticReviewComplete", null,
-        "2026-11-21T00:02:00Z", "2026-11-21T00:03:00Z");
-    var saveConcern = new QaFinding("Minor", "Save notes across browser restarts",
-        "The source does not restore saved notes on startup.",
-        "Inspect the initialization path and independently test restart.", "save:1");
-    var ambiguousConcern = new QaFinding("Major", "Handle invalid input",
-        "The submitted form handler does not reject an empty string.",
-        "Check the handler against empty input.");
-    var invalidLink = ambiguousConcern with { CriterionId = "unknown:1" };
-    var explicitLink = ambiguousConcern with { CriterionId = "edit:1" };
-    var evidenceReports = new[] {
-        new QaFileReport("app.js", new string('2', 64),
-            new QaFileAssessment("Static observations only.",
-                [saveConcern, saveConcern with { Severity = "Major" },
-                    ambiguousConcern, explicitLink, invalidLink], ["Test saving notes in a browser."]),
-            "2026-11-21T00:03:00Z"),
-        new QaFileReport("index.html", new string('3', 64),
-            new QaFileAssessment("Static observations only.", [saveConcern],
-                ["Test saving notes in a browser."]), "2026-11-21T00:03:00Z")
-    };
-    // Ground evidence on the primary source alone, not a companion, model
-    // explanation or source inventory. Invalid quotes remain hypotheses.
-    const string primaryEvidenceSource = "const save = () => localStorage.setItem('notes', 'saved');";
-    var grounded = QaAcceptanceProjection.Ground(evidencePlan, primaryEvidenceSource,
-        new QaFileAssessment("Static observations only.",
-            [saveConcern with { SourceExcerpt = "localStorage.setItem" },
-             ambiguousConcern with { SourceExcerpt = "fabricated event handler" }],
-            ["Test saving notes in a browser."],
-            [new QaImplementationEvidence("save:1", "localStorage.setItem",
-                "The source contains a persistence call."),
-             new QaImplementationEvidence("save:1", "localStorage.setItem",
-                "Duplicate observation of persistence."),
-             new QaImplementationEvidence("unknown:1", "localStorage.setItem",
-                "This criterion does not exist in the plan."),
-             new QaImplementationEvidence("edit:2", "fabricated event handler",
-                "This quotation is not part of the primary source.")]));
-    Check(grounded.Findings[0].SourceExcerpt == "localStorage.setItem" &&
-          grounded.Findings[1].SourceExcerpt is null &&
-          grounded.ImplementationEvidence?.Count == 1,
-        "literal source grounding discards fabricated evidence and unknown criterion links");
-    var groundedProjection = QaAcceptanceProjection.Build(evidenceReview, evidencePlan,
-        [new QaFileReport("app.js", new string('2', 64), grounded,
-            "2026-11-21T00:03:00Z")]);
-    var groundedCriterion = groundedProjection.Criteria.Single(c => c.Criterion.Id == "save:1");
-    Check(groundedCriterion.StaticStatus == "EvidenceAndConcern" &&
-          groundedCriterion.ImplementationIndicators.Single().SourceExcerpt == "localStorage.setItem" &&
-          groundedCriterion.ImplementationIndicators.Single().Path == "app.js" &&
-          groundedCriterion.VerificationStatus == "RequiresTesting",
-        "positive static evidence can coexist with an unresolved concern without passing a test");
-    var positiveOnly = QaAcceptanceProjection.Build(evidenceReview, evidencePlan,
-        [new QaFileReport("app.js", new string('2', 64), grounded with { Findings = [] },
-            "2026-11-21T00:03:00Z")]);
-    Check(positiveOnly.Criteria.Single(c => c.Criterion.Id == "save:1").StaticStatus ==
-          "ImplementationEvidence" &&
-          positiveOnly.Criteria.All(c => c.VerificationStatus == "RequiresTesting"),
-        "positive-only evidence never implies verified behavior");
-
-    var crossCause = saveConcern with { SourceExcerpt = "localStorage.setItem" };
-    var causeFile = new EngineeringSourceFile("app.js", "Persistence", primaryEvidenceSource,
-        new string('2', 64), "save", "2026-11-21T00:03:00Z");
-    var observation = new QaCrossFileObservation("save:1", "app.js",
-        "localStorage.setItem", "The form depends on the companion storage handler.");
-    var related = QaAcceptanceProjection.GroundCrossFile(evidencePlan, "index.html",
-        [causeFile], new QaFileAssessment("Static cross-file observations.",
-            [], ["Check the saved data in an independent browser."],
-            CrossFileObservations: [observation,
-                observation with { Explanation = "Repeated observation of the same cause." },
-                observation with { CausePath = "../app.js" },
-                observation with { CauseExcerpt = "fabricated handler" },
-                observation with { CriterionId = "unknown:1" },
-                observation with { CausePath = "index.html" }]));
-    Check(related.CrossFileObservations?.Count == 1,
-        "cross-file evidence requires exact admitted companion path, excerpt and criterion");
-    var reconciled = QaAcceptanceProjection.Build(evidenceReview, evidencePlan,
-        [new QaFileReport("app.js", causeFile.Sha256,
-            new QaFileAssessment("Static cause review only.", [crossCause],
-                ["Independently test restoration."]), "2026-11-21T00:03:00Z"),
-         new QaFileReport("index.html", new string('3', 64), related,
-            "2026-11-21T00:03:00Z")]);
-    Check(reconciled.Findings.Count == 1 &&
-          reconciled.Findings.Single().Path == "app.js" &&
-          reconciled.CrossFileEvidence.Single().RelatedFindingIndex == 0 &&
-          reconciled.CrossFileEvidence.Single().ObservedFromPath == "index.html" &&
-          reconciled.Criteria.All(c => c.VerificationStatus == "RequiresTesting"),
-        "cross-file observation links to the independently reviewed cause without adding a repair target");
-    var unmatched = QaAcceptanceProjection.Build(evidenceReview, evidencePlan,
-        [new QaFileReport("index.html", new string('3', 64), related,
-            "2026-11-21T00:03:00Z")]);
-    Check(unmatched.Findings.Count == 0 &&
-          unmatched.CrossFileEvidence.Single().RelatedFindingIndex is null,
-        "unresolved companion observation cannot create a repair finding");
-    var ambiguousCause = QaAcceptanceProjection.Build(evidenceReview, evidencePlan,
-        [new QaFileReport("app.js", causeFile.Sha256,
-            new QaFileAssessment("Two distinct static concerns.",
-                [crossCause, crossCause with { Recommendation = "Check a different restoration problem." }],
-                ["Independently test restoration."]), "2026-11-21T00:03:00Z"),
-         new QaFileReport("index.html", new string('3', 64), related,
-            "2026-11-21T00:03:00Z")]);
-    Check(ambiguousCause.Findings.Count == 2 &&
-          ambiguousCause.CrossFileEvidence.Single().RelatedFindingIndex is null,
-        "ambiguous cause matches remain unresolved and distinct findings are preserved");
-
-    var evidence = QaAcceptanceProjection.Build(evidenceReview, evidencePlan, evidenceReports);
-    Check(evidence.PlanSha256 == evidencePlan.PlanSha256 &&
-          evidence.SourceSha256 == evidenceReview.SourceSha256 &&
-          evidence.Criteria.Count == 4 && evidence.RawFindingCount == 6 &&
-          evidence.Findings.Count == 4 && evidence.UnmappedFindingCount == 1,
-        "acceptance projection binds historical plan and groups exact same-file observations");
-    var savedGroup = evidence.Findings.Single(g => g.Path == "app.js" && g.CriterionId == "save:1");
-    Check(savedGroup.Index == 1 && savedGroup.OriginalIndices.SequenceEqual([0, 1]) &&
-          evidence.Findings.Any(g => g.Path == "index.html" && g.CriterionId == "save:1") &&
-          evidence.Criteria.Single(c => c.Criterion.Id == "save:1").ConcernCount == 2 &&
-          evidence.Criteria.Single(c => c.Criterion.Id == "edit:1").ConcernCount == 1 &&
-          evidence.Criteria.All(c => c.VerificationStatus == "RequiresTesting") &&
-          evidence.Criteria.Single(c => c.Criterion.Id == "edit:2").StaticStatus == "NoLinkedConcern",
-        "duplicate group keeps exact repair index and differing file scope; no criterion passes");
-    try
-    {
-        _ = QaAcceptanceProjection.Build(evidenceReview,
-            evidencePlan with { PlanSha256 = new string('9', 64) }, evidenceReports);
-        Check(false, "acceptance must reject another plan");
-    }
-    catch (StoreFailure error) when (error.Code == "SOURCE_CHANGED")
-    {
-        Check(true, "acceptance rejects mismatched plan identity");
-    }
-}
-
-// M8.18: independent MAF QA selects bounded source inspections, receives
-// host-issued evidence, and still cannot access another file or run tools.
-{
-    var factory = new Phase5FakeMafFactory();
-    var plan = new ImplementationPlan(new string('a', 32), 1, 1,
-        new string('b', 64), new string('c', 64), "qwen3.5:4b",
-        new ImplementationOutline("Independent QA investigation fixture.",
-            [new ImplementationWorkItem("qa", "Assess source",
-                "Investigate a saved file without executing it.", [],
-                ["Report a concrete source concern"])], [], []),
-        new string('d', 64), "Approved", "2026-11-21T00:00:00Z",
-        "2026-11-21T00:01:00Z", true, "Approved");
-    var arch = new DraftArchitectureReadiness("READY", true,
-        new string('c', 64), [], []);
-    var run = new EngineeringRun(new string('9', 32), plan.TaskId,
-        1, plan.PlanSha256, 1, plan.SpecificationSha256,
-        plan.ArchitectureSha256, plan.Model, "Generated", "SourceOnlyGenerated",
-        null, "2026-11-21T00:02:00Z", "2026-11-21T00:03:00Z");
-    var sourceFile = new EngineeringSourceFile("index.html", "Reviewed source",
-        "<!doctype html><html><button>Save</button></html>",
-        new string('8', 64), "qa", "2026-11-21T00:03:00Z");
-    var privateFile = sourceFile with { Path = "secrets.cs",
-        Content = "namespace Secret; public class RestrictedDetails {}",
-        Sha256 = new string('7', 64) };
-    var input = new QaReviewInput("Review controls",
-        "Approved source assessment", plan, arch, run, sourceFile,
-        [sourceFile, privateFile]);
-    var found = QaAtlasInspectionGateway.Execute(input,
-        new AtlasInspectionRequest("atlas.find_symbols", "index"));
-    Check(found.Symbols.Count > 0 &&
-          found.Symbols.All(s => s.Path == "index.html") &&
-          found.ResultCount <= 12 && found.SourceRevision.Length == 64,
-        "QA read-only tool returns only the assigned file's indexed source");
-    var excluded = QaAtlasInspectionGateway.Execute(input,
-        new AtlasInspectionRequest("atlas.find_symbols", "RestrictedDetails"));
-    Check(excluded.Symbols.Count == 0,
-        "QA selected lookup cannot reveal other saved file declarations");
-    var foreignId = CodeAtlasIndexer.Index(run.Id, [sourceFile, privateFile])
-        .Nodes.Single(n => n.Name == "RestrictedDetails").Id;
-    var forbiddenExcerpt = QaAtlasInspectionGateway.Execute(input,
-        new AtlasInspectionRequest("atlas.source_excerpt", foreignId));
-    Check(forbiddenExcerpt.ResultCount == 0 &&
-          forbiddenExcerpt.SourceEvidence is null,
-        "foreign file symbol IDs cannot bypass QA's exact-file scope");
-    try
-    {
-        _ = QaAtlasInspectionGateway.Execute(input,
-            new AtlasInspectionRequest("shell.run", "echo hi"));
-        Check(false, "QA must reject executable tool requests");
-    }
-    catch (StoreFailure e) when (e.Code == "INVALID_INPUT")
-    {
-        Check(true, "QA host broker rejects unapproved tools");
-    }
-
-    factory.ScriptedReplies.Enqueue(
-        """{"toolRequest":{"name":"atlas.find_symbols","argument":"index"}}""");
-    factory.ScriptedReplies.Enqueue(
-        """{"summary":"The control is present but click behavior remains unverified.","findings":[],"manualChecks":["Click Save in an independent browser session"]}""");
-    var observations = new List<AtlasInspectionObservation>();
-    var report = await new MafQaEngineer(factory).ReviewAsync(
-        input with { OnAtlasInspection = observations.Add },
-        CancellationToken.None);
-    Check(report.Findings.Count == 0 && observations.Count == 1 &&
-          observations[0].SourceRevision == found.SourceRevision &&
-          observations[0].Name == "atlas.find_symbols" &&
-          factory.HostObservationSeen && factory.NoTools,
-        "real QA MAF agent requests host observation then returns independent report");
-
-    // Static Web companion evidence is a new host-issued DATA message.
-    // The existing assigned-file Code Atlas broker still denies cross-file
-    // symbol IDs and arbitrary tools. Non-web sources remain out of scope.
-    var webArch = arch with { ApprovedChoices = [
-        new DraftArchitectureChoice("technology-stack", 1, new string('e', 64),
-            "static-web", "Static Web", "Offline", "Manual DOM", "static-web")
-    ] };
-    var htmlFile = sourceFile with { Content =
-        "<html><body><button id='save'>Save</button><script src='app.js'></script></body></html>" };
-    var scriptFile = sourceFile with { Path = "app.js",
-        Content = "document.getElementById('save').addEventListener('click', () => localStorage.setItem('notes', 'saved'));",
-        Sha256 = new string('6', 64) };
-    var styleFile = sourceFile with { Path = "styles.css",
-        Content = "button { display: block; }", Sha256 = new string('5', 64) };
-    var oversizedFile = sourceFile with { Path = "large.js",
-        Content = "/*" + new string('z', 5000) + "*/", Sha256 = new string('4', 64) };
-    var webInput = input with { Architecture = webArch, File = htmlFile,
-        AllFiles = [htmlFile, scriptFile, styleFile, oversizedFile, privateFile] };
-    var companionFactory = new Phase5FakeMafFactory();
-    companionFactory.ScriptedReplies.Enqueue(
-        """{"summary":"The linked script contains a Save handler; browser behavior remains unverified.","findings":[],"implementationEvidence":[{"criterionId":"qa:1","sourceExcerpt":"id='save'","explanation":"The primary file declares a named control."}],"crossFileObservations":[{"criterionId":"qa:1","causePath":"app.js","causeExcerpt":"localStorage.setItem","explanation":"The control depends on the companion persistence handler."},{"criterionId":"qa:1","causePath":"large.js","causeExcerpt":"zzzzzzzzzzzz","explanation":"This companion was omitted from the review context."},{"criterionId":"qa:1","causePath":"secrets.cs","causeExcerpt":"RestrictedDetails","explanation":"This non-web file was not admitted as context."}],"manualChecks":["Click Save and reload in an independent browser"]}""");
-    var hostPreflight = new StaticWebPreflightReport(run.Id, run.State,
-        QaReviewStore.Fingerprint(webInput.AllFiles), "POTENTIAL_ISSUES",
-        "GENERATED_NOT_TESTED", 1, 1,
-        [new StaticWebPreflightFinding("MISSING_LINKED_ASSET", "Error", htmlFile.Path,
-            "Fixture source-text observation only.", "<script src='app.js'>", "app.js")]);
-    var companionReport = await new MafQaEngineer(companionFactory).ReviewAsync(
-        webInput with { StaticPreflight = hostPreflight }, CancellationToken.None);
-    var companionEvidence = companionFactory.LastCompanionContext ?? "";
-    Check(companionFactory.NoTools && companionFactory.StaticPreflightSeen &&
-          companionReport.Findings.Count == 0 &&
-          companionReport.ImplementationEvidence?.Single().SourceExcerpt == "id='save'" &&
-          companionReport.CrossFileObservations?.Count == 1 &&
-          companionReport.CrossFileObservations?.Single().CausePath == "app.js" &&
-          companionEvidence.Contains("localStorage.setItem", StringComparison.Ordinal) &&
-          companionEvidence.Contains("button { display: block; }", StringComparison.Ordinal) &&
-          companionEvidence.Contains(scriptFile.Sha256, StringComparison.Ordinal) &&
-          companionEvidence.Contains("large.js", StringComparison.Ordinal) &&
-          !companionEvidence.Contains(new string('z', 100), StringComparison.Ordinal) &&
-          companionEvidence.Contains("secrets.cs", StringComparison.Ordinal) &&
-          !companionEvidence.Contains("RestrictedDetails", StringComparison.Ordinal) &&
-          companionEvidence.Contains("2 full companion file(s)", StringComparison.Ordinal),
-        "static-web QA receives bounded linked-file evidence and explicit omissions, not unrelated source");
-    Check(factory.LastCompanionContext is null && !factory.StaticPreflightSeen,
-        "non-static-web QA does not receive expanded companion context");
-    try
-    {
-        _ = await new MafQaEngineer(companionFactory).ReviewAsync(
-            webInput with { StaticPreflight = hostPreflight with { SourceSha256 = new string('0', 64) } },
-            CancellationToken.None);
-        Check(false, "QA must reject a preflight from another snapshot");
-    }
-    catch (StoreFailure error) when (error.Code == "SOURCE_CHANGED")
-    {
-        Check(true, "QA rejects preflight evidence with mismatched fingerprint");
-    }
-    try
-    {
-        _ = await new MafQaEngineer(companionFactory).ReviewAsync(
-            webInput with { File = htmlFile with { Content = "different source" } },
-            CancellationToken.None);
-        Check(false, "primary file content must match saved review snapshot");
-    }
-    catch (StoreFailure error) when (error.Code == "INVALID_INPUT")
-    {
-        Check(true, "QA rejects changed primary source before review");
-    }
-
-    var limited = new Phase5FakeMafFactory();
-    for (var i = 0; i < 3; i++)
-        limited.ScriptedReplies.Enqueue(
-            """{"toolRequest":{"name":"atlas.find_symbols","argument":"index"}}""");
-    var count = 0;
-    try
-    {
-        _ = await new MafQaEngineer(limited).ReviewAsync(
-            input with { OnAtlasInspection = _ => count++ },
-            CancellationToken.None);
-        Check(false, "QA must never be allowed a third inspection");
-    }
-    catch (StoreFailure e) when (e.Code == "ATLAS_TOOL_LIMIT")
-    {
-        Check(count == 2, "QA hard tool-call budget cannot be bypassed");
-    }
-    var denied = new Phase5FakeMafFactory();
-    denied.ScriptedReplies.Enqueue(
-        """{"toolRequest":{"name":"shell.run","argument":"whoami"}}""");
-    denied.ScriptedReplies.Enqueue(
-        """{"summary":"A valid report must not mask a rejected tool request.","findings":[],"manualChecks":["Verify the page through an authorized test later"]}""");
-    var deniedObservations = 0;
-    try
-    {
-        _ = await new MafQaEngineer(denied).ReviewAsync(
-            input with { OnAtlasInspection = _ => deniedObservations++ },
-            CancellationToken.None);
-        Check(false, "QA must never gain arbitrary host capabilities");
-    }
-    catch (StoreFailure e) when (e.Code == "MODEL_OUTPUT_REJECTED")
-    {
-        Check(denied.ScriptedReplies.Count == 1 && deniedObservations == 0,
-            "QA MAF rejects forbidden tool names before dispatch without consuming the report retry budget");
-    }
-}
-
-// UX-6B: a pure host-owned static preflight catches the frozen Calculation
-// Journal defect. It never evaluates model JavaScript or claims a browser pass.
-{
-    EngineeringSourceFile Source(string path, string content) =>
-        new(path, "Static preflight fixture", content,
-            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
-                System.Text.Encoding.UTF8.GetBytes(content))).ToLowerInvariant(),
-            "fixture", "2026-11-21T17:00:00Z");
-    StaticWebPreflightReport CheckFiles(string state, params EngineeringSourceFile[] files)
-    {
-        var run = new EngineeringRun(new string('8', 32), new string('a', 32),
-            2, new string('b', 64), 2, new string('c', 64),
-            new string('d', 64), "qwen3.5:4b", state, "SourceOnlyGenerated",
-            null, "2026-11-21T17:00:00Z", "2026-11-21T17:01:00Z");
-        return StaticWebSourcePreflight.Inspect(new EngineeringRunSnapshot(
-            run, [], [], files));
-    }
-    var broken = CheckFiles("Generated",
-        Source("calculator.html", "<!doctype html><html><button data-number='2' class='equals'>=</button><script>/* TODO wire calculator.js */</script></html>"),
-        Source("calculator.js", "document.querySelector('.number').addEventListener('click', () => {}); document.getElementById('equals').addEventListener('click', () => {});"));
-    Check(broken.Status == "POTENTIAL_ISSUES" &&
-          broken.Findings.Any(f => f.Code == "NO_LINKED_JAVASCRIPT") &&
-          broken.Findings.Any(f => f.Code == "COMMENT_ONLY_INLINE_SCRIPT") &&
-          broken.Findings.Count(f => f.Code == "SELECTOR_NOT_DECLARED") == 2 &&
-          broken.VerificationStatus == "GENERATED_NOT_TESTED" &&
-          broken.SourceSha256?.Length == 64,
-        "frozen calculator regression detects unwired JS and missing selectors without execution");
-    var healthy = CheckFiles("Generated",
-        Source("index.html", "<!doctype html><html><head><link href='styles/app.css' rel='stylesheet'></head><body><button class='go' id='start'>Go</button><script src='scripts/app.js'></script></body></html>"),
-        Source("styles/app.css", ".go{display:block}"),
-        Source("scripts/app.js", "document.querySelector('.go'); document.getElementById('start');"));
-    Check(healthy.Findings.Count == 0 && healthy.Status == "NO_ISSUES_DETECTED" &&
-          healthy.HtmlFileCount == 1 && healthy.ReferencedAssets == 2 &&
-          healthy.VerificationStatus == "GENERATED_NOT_TESTED",
-        "coherent relative HTML/CSS/JS links have no detected preflight findings, remain untested");
-    var escapes = CheckFiles("Failed",
-        Source("pages/index.html", "<script src='../../secrets.js'></script><script src='https://example.com/inject.js'></script><link rel='stylesheet' href='../missing.css'>"),
-        Source("pages/app.js", "alert('Never executed by source preflight');"));
-    Check(escapes.Findings.Count(f => f.Code == "UNRESOLVED_ASSET_REFERENCE") == 2 &&
-          escapes.Findings.Any(f => f.Code == "MISSING_LINKED_ASSET") &&
-          escapes.VerificationStatus == "GENERATED_NOT_TESTED",
-        "source preflight rejects escapes/external references without running scripts");
-    var missingAsset = escapes.Findings.Single(f => f.Code == "MISSING_LINKED_ASSET");
-    Check(missingAsset.Path == "pages/index.html" &&
-          missingAsset.SourceExcerpt == "<link rel='stylesheet' href='../missing.css'>" &&
-          missingAsset.ReferencedPath == "missing.css" &&
-          escapes.VerificationStatus == "GENERATED_NOT_TESTED",
-        "deterministic preflight exposes exact source candidate and resolved missing asset without runtime claims");
-    var notWeb = CheckFiles("Generated", Source("Program.cs", "class Program {}"));
-    Check(notWeb.Status == "NOT_STATIC_WEB" &&
-          notWeb.Findings.Count == 0 &&
-          notWeb.VerificationStatus == "GENERATED_NOT_TESTED",
-        "non-HTML projects are not falsely classified as browser-verified");
-    var active = CheckFiles("Running", Source("index.html", "<html></html>"));
-    Check(active.Status == "PENDING_SOURCE" && active.SourceSha256 is null,
-        "in-progress mutable source is not reported as a final preflight");
-}
-
-// M1 project-readiness: the real podcast-shaped server snapshot is NOT a
-// static page, and missing npm manifests/dependencies/tests cannot be passed
-// off as a build-ready application. No generated code executes.
-{
-    EngineeringSourceFile File(string path, string content) =>
-        new(path, "Readiness test", content,
-            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
-                System.Text.Encoding.UTF8.GetBytes(content))).ToLowerInvariant(),
-            "fixture", "2026-11-22T18:00:00Z");
-    ProjectSourceReadinessReport Inspect(string state,
-        params EngineeringSourceFile[] files)
-    {
-        var run = new EngineeringRun(new string('9', 32), new string('a', 32),
-            1, new string('b', 64), 1, new string('c', 64),
-            new string('d', 64), "qwen3.5:4b", state,
-            "SourceOnlyGenerated", null, "2026-11-22T18:00:00Z",
-            "2026-11-22T18:01:00Z");
-        return ProjectSourceReadiness.Inspect(
-            new EngineeringRunSnapshot(run, [], [], files));
-    }
-    const string server = """
-        import express from 'express';
-        import axios from 'axios';
-        const app = express();
-        app.get('/podcasts', async (_, response) => response.json({}));
-        app.listen(3000);
-        """;
-    var brokenPodcast = Inspect("Generated",
-        File("index.html", "<html><body>Podcasts</body></html>"),
-        File("server.js", server));
-    Check(brokenPodcast.ProjectKind == "NODE_SERVER" &&
-          brokenPodcast.RuntimeProfileId == "node-server" &&
-          brokenPodcast.Status == "INCOMPLETE" &&
-          !brokenPodcast.ExecutionAvailable &&
-          brokenPodcast.VerificationStatus == "GENERATED_NOT_TESTED" &&
-          brokenPodcast.Findings.Any(f => f.Code == "MISSING_PACKAGE_MANIFEST") &&
-          brokenPodcast.Findings.Any(f => f.Code == "MISSING_TEST_FILES") &&
-          brokenPodcast.SourceSha256?.Length == 64,
-        "podcast server cannot masquerade as complete Static Web source");
-    var missingDeps = Inspect("Generated",
-        File("server.js", server),
-        File("package.json", """{"scripts":{"start":"node server.js","test":"node --test"},"dependencies":{"express":"^4.0.0"}}"""),
-        File("tests/server.test.js", "import test from 'node:test'; test('smoke', () => {});"),
-        File("README.md", "Document installation and local launch."));
-    Check(missingDeps.Status == "INCOMPLETE" &&
-          missingDeps.Findings.Any(f => f.Code == "UNDECLARED_DEPENDENCY" &&
-              f.Detail.Contains("axios", StringComparison.Ordinal)) &&
-          !missingDeps.Findings.Any(f => f.Code == "UNDECLARED_DEPENDENCY" &&
-              f.Detail.Contains("node:test", StringComparison.Ordinal)),
-        "missing Express/Axios imports are detected without treating Node builtins as packages");
-    var prepared = Inspect("Generated",
-        File("index.html", "<html><body>Podcasts</body></html>"),
-        File("server.js", server),
-        File("package.json", """{"scripts":{"start":"node server.js","test":"node --test"},"dependencies":{"express":"^4.0.0","axios":"^1.0.0"}}"""),
-        File("tests/server.test.js", "import test from 'node:test'; test('smoke', () => {});"),
-        File("README.md", "Document installation and local launch."));
-    Check(prepared.Status == "SOURCE_READY_FOR_REVIEW" &&
-          prepared.Findings.Count == 0 &&
-          !prepared.ExecutionAvailable &&
-          prepared.VerificationStatus == "GENERATED_NOT_TESTED",
-        "coherent Node server source is ready for review, never auto-verified");
-    var malformed = Inspect("Generated",
-        File("server.js", server), File("package.json", "{not json"));
-    Check(malformed.Findings.Any(f => f.Code == "INVALID_PACKAGE_MANIFEST") &&
-          malformed.Status == "INCOMPLETE",
-        "malformed dependency manifest cannot silently pass readiness");
-    var html = Inspect("Generated",
-        File("index.html", "<html><body>Offline</body></html>"));
-    Check(html.ProjectKind == "STATIC_WEB" &&
-          html.RuntimeProfileId == "static-web" &&
-          !html.ExecutionAvailable,
-        "standalone HTML stays Static Web and remains not verified");
-    var waiting = Inspect("Running", File("server.js", server));
-    Check(waiting.Status == "PENDING_SOURCE" && waiting.SourceSha256 is null,
-        "mutable in-progress engineering source has no readiness fingerprint");
-}
-
-var root = Path.Combine(Path.GetTempPath(),
-    "ca-phase2-" + Guid.NewGuid().ToString("N"));
-Directory.CreateDirectory(root);
-if (!OperatingSystem.IsWindows())
-    File.SetUnixFileMode(root,
-        UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-WebApplication? app = null;
-HttpClient? client = null;
-var boundModel = new Phase2DraftModel();
-var leadModel = new Phase2TechnicalLeadPlanner();
-var softwareModel = new Phase4EngineeringModel();
-var qaModel = new Phase5QaModel();
-var aetLeadModel = new AetLeadReviewFixture();
-var aetIssueVerifier = new AetIssueVerifierFixture();
-var aetCollaborationLead=new AetCollaborationLeadFixture();
-var aetSmokeRunner=new AetSmokeFixture();
-try
-{
-    var tasks = new TaskStore(root);
-    var interviews = new InterviewStore(tasks);
-    interviews.Initialize();
-    var task = tasks.CreateTask(new CreateTaskRequest(
-        "Calculator", "Offline journal calculator",
-        Guid.NewGuid().ToString("N")));
-    var first = interviews.CommitTurn(task.Id,
-        new InterviewTurnRequest(0, null, "qwen3.5:4b"),
-        new InterviewReply("Who uses this calculation journal?", false));
-    var second = interviews.CommitTurn(task.Id,
-        new InterviewTurnRequest(first.LastSequence,
-            "An offline user needs decimals and history.", "qwen3.5:4b"),
-        new InterviewReply("Should history survive reloads?", true));
-    var drafted = interviews.CommitSpecification(task.Id, second.LastSequence,
-        ("An offline calculation journal with keyboard and mouse input; " +
-         "acceptance requires arithmetic, a Back action, and durable history. " +
-         "Deployment requires no cloud connectivity and all source files must link correctly. ")
-        .PadRight(200, 'x'));
-    var spec = drafted.Specification!;
-    interviews.Approve(task.Id, new ApproveSpecificationRequest(
-        spec.Version, spec.Sha256));
-
-    var settings = new ApiSettings(root, Token, "http://127.0.0.1:0");
-    app = ApiHost.Build([], settings, projectModelOverride: boundModel,
-        interviewModelOverride: new Phase2RejectUnexpectedInterview(),
-        catalogOverride: new Phase2Catalog(),
-        architectureAdvisorOverride: new Phase2Advisor(),
-        implementationPlannerOverride: leadModel,
-        engineeringModelOverride: softwareModel,
-        qaReviewerOverride: qaModel, leadReviewerOverride: aetLeadModel,
-        issueVerifierOverride: aetIssueVerifier,collaborationLeadOverride:aetCollaborationLead,sourceSmokeOverride:aetSmokeRunner);
-    client = await Start(app);
-    using (var unauthenticated = new HttpClient { BaseAddress = client.BaseAddress })
-    using (var denied = await unauthenticated.GetAsync("/api/runtime-profiles"))
-        Check(denied.StatusCode == HttpStatusCode.Unauthorized,
-            "runtime profiles are authenticated");
-
-
-    // Model-free injected fixture: actual HTTP, approved spec, private SQLite.
-    var recommendPath = "/api/tasks/" + task.Id + "/architecture-decisions/recommend";
-    using (var badTopic = await Post(client, recommendPath, new {
-        schemaVersion = 1, specificationVersion = spec.Version,
-        specificationSha256 = spec.Sha256, topic = "execute-shell",
-        expectedRevision = 0
-    }))
-        Check(badTopic.StatusCode == HttpStatusCode.BadRequest,
-            "recommend endpoint rejects arbitrary topics and execution attempts");
-    using (var wrongSpec = await Post(client, recommendPath, new {
-        schemaVersion = 1, specificationVersion = spec.Version,
-        specificationSha256 = new string('0', 64),
-        topic = "architecture-style", expectedRevision = 0
-    }))
-        Check(wrongSpec.StatusCode == HttpStatusCode.Conflict,
-            "advisor cannot propose against changed spec hash");
-    using (var recommended = await Post(client, recommendPath, new {
-        schemaVersion = 1, specificationVersion = spec.Version,
-        specificationSha256 = spec.Sha256, topic = "architecture-style",
-        expectedRevision = 0
-    }))
-    using (var body = await Body(recommended))
-    {
-        Check(recommended.StatusCode == HttpStatusCode.Created,
-            "Solution Architect proposal persisted through HTTP");
-        var item = body.RootElement;
-        Check(item.GetProperty("status").GetString() == "Proposed" &&
-              item.GetProperty("selectedOptionId").ValueKind == JsonValueKind.Null &&
-              item.GetProperty("recommendedOptionId").GetString() == "minimal-modules",
-            "AI recommendation is not owner-approved selection");
-    }
-    using (var repeatedRecommend = await Post(client, recommendPath, new {
-        schemaVersion = 1, specificationVersion = spec.Version,
-        specificationSha256 = spec.Sha256, topic = "architecture-style",
-        expectedRevision = 0
-    }))
-        Check(repeatedRecommend.StatusCode == HttpStatusCode.Conflict,
-            "stale model recommendation cannot overwrite newer decision");
-    using (var profiles = await client.GetAsync("/api/runtime-profiles"))
-    using (var body = await Body(profiles))
-    {
-        Check(profiles.StatusCode == HttpStatusCode.OK, "profile registry GET");
-        var json = body.RootElement;
-        Check(json.GetProperty("schemaVersion").GetInt32() == 1,
-            "profile registry schema is explicit");
-        Check(!json.GetProperty("registryExecutionAvailable").GetBoolean(),
-            "registry never grants executable capability");
-        var descriptors = json.GetProperty("profiles").EnumerateArray().ToArray();
-        Check(descriptors.Length == 3, "three non-executing runtime descriptors");
-        var web = descriptors.Single(p => p.GetProperty("id").GetString() == "static-web");
-        Check(web.GetProperty("qualificationStatus").GetString() == "QUALIFIED" &&
-              !web.GetProperty("executableViaRegistry").GetBoolean() &&
-              web.GetProperty("toolchainImageDigest").ValueKind == JsonValueKind.String,
-            "Static Web verification lane is qualified but not registry-executable");
-        var node = descriptors.Single(p => p.GetProperty("id").GetString() == "node-server");
-        Check(node.GetProperty("qualificationStatus").GetString() == "UNQUALIFIED" &&
-              !node.GetProperty("executableViaRegistry").GetBoolean() &&
-              node.GetProperty("toolchainImageDigest").ValueKind == JsonValueKind.Null,
-            "Node server profile is descriptive only, not permission to execute");
-        var legacy = descriptors.Single(p =>
-            p.GetProperty("id").GetString() == "legacy-dotnet-pilot");
-        Check(legacy.GetProperty("qualificationStatus").GetString() ==
-              "LEGACY_SCOPED_PILOT_ONLY" &&
-              !legacy.GetProperty("executableViaRegistry").GetBoolean(),
-            "legacy .NET pilot is not general-purpose .NET");
-    }
-
-    using (var missing = await client.GetAsync("/api/runtime-profiles/python"))
-        Check(missing.StatusCode == HttpStatusCode.NotFound,
-            "unsupported profile cannot be selected");
-    using (var noMutation = await Post(client, "/api/runtime-profiles",
-        new { id = "python", executableViaRegistry = true }))
-        Check(noMutation.StatusCode == HttpStatusCode.MethodNotAllowed,
-            "runtime profiles have no mutation API");
-
-    var options = new[]
-    {
-        new ArchitectureOption("static-web", "Static browser app",
-            "Offline operation with no build dependencies",
-            "Manual module boundaries", "static-web"),
-        new ArchitectureOption("legacy-dotnet", "Scoped C# pilot",
-            "Existing isolated .NET test scenario",
-            "Not a general product runtime", "legacy-dotnet-pilot")
-    };
-    var proposal = new ProposeArchitectureDecisionRequest(
-        1, spec.Version, spec.Sha256, "technology-stack", "static-web",
-        "Prefer offline JavaScript; owner may select an alternative.",
-        options, 0);
-    var path = $"/api/tasks/{task.Id}/architecture-decisions";
-
-    using (var unsupported = await Post(client, path, proposal with
-    {
-        Options = new[]
-        {
-            options[0] with { RuntimeProfileId = "untrusted-container" },
-            options[1]
-        }
-    }))
-        Check(unsupported.StatusCode == HttpStatusCode.BadRequest,
-            "unknown profile rejected before persistence");
-
-    using (var invalidSchema = await Post(client, path,
-        proposal with { SchemaVersion = 2 }))
-        Check(invalidSchema.StatusCode == HttpStatusCode.BadRequest,
-            "unknown schema version rejected");
-
-    string hash;
-    using (var proposed = await Post(client, path, proposal))
-    using (var body = await Body(proposed))
-    {
-        Check(proposed.StatusCode == HttpStatusCode.Created,
-            "versioned proposal accepted with approved specification");
-        var json = body.RootElement;
-        Check(json.GetProperty("status").GetString() == "Proposed" &&
-              json.GetProperty("selectedOptionId").ValueKind == JsonValueKind.Null &&
-              json.GetProperty("revision").GetInt32() == 1,
-            "recommendation does not imply owner approval");
-        hash = json.GetProperty("proposalSha256").GetString()!;
-        Check(hash.Length == 64 && hash.All(Uri.IsHexDigit),
-            "proposal has immutable SHA256 identity");
-    }
-
-    using (var repeated = await Post(client, path, proposal))
-        Check(repeated.StatusCode == HttpStatusCode.Conflict,
-            "concurrent or repeated obsolete revisions rejected");
-
-    var reviewPath = path + "/technology-stack/review";
-    var selection = new ReviewArchitectureDecisionRequest(
-        1, 1, hash, "Approve", "legacy-dotnet", "APPROVE " + hash);
-    using (var wrongHash = await Post(client, reviewPath,
-        selection with { ProposalSha256 = new string('0', 64) }))
-        Check(wrongHash.StatusCode == HttpStatusCode.Conflict,
-            "changed proposal hash invalidates approval");
-
-    using (var wrongConfirmation = await Post(client, reviewPath,
-        selection with { Confirmation = "APPROVE unrelated" }))
-        Check(wrongConfirmation.StatusCode == HttpStatusCode.Conflict,
-            "owner must confirm exact proposal hash");
-
-    using (var unknownChoice = await Post(client, reviewPath,
-        selection with { SelectedOptionId = "arbitrary-runtime" }))
-        Check(unknownChoice.StatusCode == HttpStatusCode.BadRequest,
-            "owner cannot approve unproposed option");
-
-    using (var accepted = await Post(client, reviewPath, selection))
-    using (var body = await Body(accepted))
-    {
-        Check(accepted.StatusCode == HttpStatusCode.OK,
-            "owner approves recommendation alternative explicitly");
-        Check(body.RootElement.GetProperty("status").GetString() == "Approved" &&
-              body.RootElement.GetProperty("selectedOptionId").GetString() ==
-              "legacy-dotnet", "selection differs from model recommendation");
-    }
-    using (var replay = await Post(client, reviewPath, selection))
-        Check(replay.StatusCode == HttpStatusCode.Conflict,
-            "approval cannot be replayed or silently changed");
-
-    using (var list = await client.GetAsync(path))
-    using (var body = await Body(list))
-    {
-        var items = body.RootElement.GetProperty("decisions");
-        var technology = items.EnumerateArray().Single(d =>
-            d.GetProperty("topic").GetString() == "technology-stack");
-        Check(items.GetArrayLength() == 2 &&
-              technology.GetProperty("specificationCurrent").GetBoolean() &&
-              technology.GetProperty("effectiveStatus").GetString() == "Approved",
-            "current approved technology decision listed separately from architect proposal");
-    }
-    using (var status = await client.GetAsync("/api/status"))
-    using (var body = await Body(status))
-        Check(!body.RootElement.GetProperty("executionEnabled").GetBoolean(),
-            "decision approval never starts or enables the M1 runner");
-
-    // Recreate the entire HTTP host; proposals and old interviews remain.
-    client.Dispose();
-    client = null;
-    await app.StopAsync();
-    await app.DisposeAsync();
-    app = null;
-
-    app = ApiHost.Build([], settings, projectModelOverride: boundModel,
-        interviewModelOverride: new Phase2RejectUnexpectedInterview(),
-        catalogOverride: new Phase2Catalog(),
-        architectureAdvisorOverride: new Phase2Advisor(),
-        implementationPlannerOverride: leadModel,
-        engineeringModelOverride: softwareModel,
-        qaReviewerOverride: qaModel, leadReviewerOverride: aetLeadModel,
-        issueVerifierOverride: aetIssueVerifier,collaborationLeadOverride:aetCollaborationLead,sourceSmokeOverride:aetSmokeRunner);
-    client = await Start(app);
-    using (var persisted = await client.GetAsync(path))
-    using (var body = await Body(persisted))
-    {
-        var saved = body.RootElement.GetProperty("decisions")
-            .EnumerateArray().Single(item =>
-                item.GetProperty("topic").GetString() == "technology-stack");
-        Check(saved.GetProperty("selectedOptionId").GetString() == "legacy-dotnet" &&
-              saved.GetProperty("proposalSha256").GetString() == hash,
-            "SQLite selection and proposal hash survive restart");
-    }
-    Check(interviews.Read(task.Id).Specification!.Status == "Approved",
-        "original interview approval survives Phase 2 migration");
-
-    var replacement = proposal with
-    {
-        ExpectedRevision = 1,
-        RecommendedOptionId = "legacy-dotnet",
-        Rationale = "Alternative proposed after owner changed priorities."
-    };
-    using (var replaced = await Post(client, path, replacement))
-    using (var body = await Body(replaced))
-        Check(replaced.StatusCode == HttpStatusCode.Created &&
-              body.RootElement.GetProperty("revision").GetInt32() == 2 &&
-              body.RootElement.GetProperty("status").GetString() == "Proposed",
-            "new proposal supersedes previous approval");
-
-    using (var history = await client.GetAsync(path + "/technology-stack/history"))
-    using (var body = await Body(history))
-    {
-        var versions = body.RootElement.GetProperty("decisions");
-        Check(versions.GetArrayLength() == 2 &&
-              versions[0].GetProperty("status").GetString() == "Superseded" &&
-              versions[1].GetProperty("status").GetString() == "Proposed",
-            "immutable revisions retain audit history");
-    }
-
-    using (var staleReview = await Post(client, reviewPath, selection))
-        Check(staleReview.StatusCode == HttpStatusCode.Conflict,
-            "old proposal can never be reapproved");
-
-    // Updated Product Owner conversation invalidates the exact old spec.
-    var revisedInterview = interviews.CommitTurn(task.Id,
-        new InterviewTurnRequest(second.LastSequence,
-            "Change requirement: history may now be optional.", "qwen3.5:4b"),
-        new InterviewReply("What is the minimum history behavior?", true));
-    using (var stale = await client.GetAsync(path))
-    using (var body = await Body(stale))
-        Check(body.RootElement.GetProperty("decisions")[0]
-            .GetProperty("effectiveStatus").GetString() == "STALE_SPECIFICATION",
-            "revised interview invalidates effective architecture decisions");
-
-    using (var forbidden = await Post(client, reviewPath,
-        new ReviewArchitectureDecisionRequest(
-            1, 2, hash, "Defer", null, "DEFER " + hash)))
-        Check(forbidden.StatusCode == HttpStatusCode.Conflict,
-            "stale revision cannot be reviewed");
-
-    var newSpec = interviews.CommitSpecification(
-        task.Id, revisedInterview.LastSequence,
-        ("Revised calculator. History is optional. All controls must work " +
-         "offline with mouse and keyboard. The owner still selects architecture. ")
-        .PadRight(200, 'y')).Specification!;
-    interviews.Approve(task.Id, new ApproveSpecificationRequest(
-        newSpec.Version, newSpec.Sha256));
-    using (var oldSpec = await Post(client, path, replacement with
-    {
-        ExpectedRevision = 2
-    }))
-        Check(oldSpec.StatusCode == HttpStatusCode.Conflict,
-            "superseded spec hash cannot create new proposal");
-
-    string deferredHash;
-    using (var newProposal = await Post(client, path, proposal with
-    {
-        ExpectedRevision = 2,
-        SpecificationVersion = newSpec.Version,
-        SpecificationSha256 = newSpec.Sha256
-    }))
-    using (var body = await Body(newProposal))
-    {
-        Check(newProposal.StatusCode == HttpStatusCode.Created,
-            "new approved specification permits revision 3");
-        deferredHash = body.RootElement.GetProperty("proposalSha256").GetString()!;
-    }
-    using (var deferred = await Post(client, reviewPath,
-        new ReviewArchitectureDecisionRequest(
-            1, 3, deferredHash, "Defer", null, "DEFER " + deferredHash)))
-    using (var body = await Body(deferred))
-        Check(deferred.StatusCode == HttpStatusCode.OK &&
-              body.RootElement.GetProperty("status").GetString() == "Deferred",
-            "owner can explicitly defer a decision without selecting a profile");
-
-    using (var noExec = await Post(client, "/api/tasks/" + task.Id + "/execute",
-        new { }))
-        Check(noExec.StatusCode == HttpStatusCode.NotFound,
-            "Phase 2 adds no arbitrary execution endpoint");
-
-    // Phase 2 source-only handoff is an independently scoped task. A new
-    // Mission Control draft MUST bind both human-approved technical choices.
-    var taskBound = tasks.CreateTask(new CreateTaskRequest(
-        "Architecture bound browser app",
-        "Create an offline static web timer with mouse and keyboard controls",
-        Guid.NewGuid().ToString("N")));
-    var initial = interviews.CommitTurn(taskBound.Id,
-        new InterviewTurnRequest(0, null, "qwen3.5:4b"),
-        new InterviewReply("What are the timer controls?", false));
-    var answered = interviews.CommitTurn(taskBound.Id,
-        new InterviewTurnRequest(initial.LastSequence,
-            "Start, stop and reset. No server or packages.", "qwen3.5:4b"),
-        new InterviewReply("Should the timer work without internet?", true));
-    var draftBound = interviews.CommitSpecification(taskBound.Id,
-        answered.LastSequence,
-        ("Create an offline browser timer. It must support a start button, " +
-         "pause and reset using mouse and keyboard; no server or packages. " +
-         "Use approved technical choices and save files as an untested draft. ")
-        .PadRight(210, 'z'));
-    var approvedBound = interviews.Approve(taskBound.Id,
-        new ApproveSpecificationRequest(
-            draftBound.Specification!.Version, draftBound.Specification.Sha256));
-    var specBound = approvedBound.Specification!;
-    var boundPath = "/api/tasks/" + taskBound.Id + "/draft-build";
-    var architecturePath = boundPath + "/architecture";
-    var approvedRequest = new {
-        specificationVersion = specBound.Version,
-        specificationSha256 = specBound.Sha256,
-        architectureSha256 = ""
-    };
-    using (var noChoices = await client.GetAsync(architecturePath))
-    using (var body = await Body(noChoices))
-        Check(body.RootElement.GetProperty("status").GetString() == "LEGACY_UNBOUND" &&
-              !body.RootElement.GetProperty("readyForSourceGeneration").GetBoolean(),
-            "new Mission Control drafts explicitly reject legacy spec-only fallback");
-
-    var decisionStore = new ArchitectureDecisionStore(tasks);
-    var stack = decisionStore.Propose(taskBound.Id,
-        new ProposeArchitectureDecisionRequest(1, specBound.Version,
-            specBound.Sha256, "technology-stack", "static",
-            "Choose offline files with no package manager.", [
-                new("static", "Static HTML and JavaScript",
-                    "Offline, no installation", "Manual DOM interaction", "static-web"),
-                new("react", "React and TypeScript",
-                    "Reusable UI", "Requires a build system", null)
-            ], 0));
-    using (var partial = await client.GetAsync(architecturePath))
-    using (var body = await Body(partial))
-        Check(body.RootElement.GetProperty("status").GetString() == "INCOMPLETE" &&
-              !body.RootElement.GetProperty("readyForSourceGeneration").GetBoolean(),
-            "one proposed stack is not enough for drafting");
-    using (var attempt = await Post(client, boundPath, approvedRequest))
-        Check(attempt.StatusCode == HttpStatusCode.Conflict,
-            "partially approved architecture is blocked by the server");
-    decisionStore.Review(taskBound.Id, "technology-stack",
-        new ReviewArchitectureDecisionRequest(
-            1, 1, stack.ProposalSha256, "Approve", "static",
-            "APPROVE " + stack.ProposalSha256));
-    var style = decisionStore.Propose(taskBound.Id,
-        new ProposeArchitectureDecisionRequest(1, specBound.Version,
-            specBound.Sha256, "architecture-style", "modular",
-            "Simple component boundaries for a small timer.", [
-                new("modular", "Small event modules",
-                    "Low complexity", "Manual module boundaries", null),
-                new("layers", "Full layered architecture",
-                    "Explicit dependencies", "Extra boilerplate", null)
-            ], 0));
-    decisionStore.Review(taskBound.Id, "architecture-style",
-        new ReviewArchitectureDecisionRequest(
-            1, 1, style.ProposalSha256, "Approve", "modular",
-            "APPROVE " + style.ProposalSha256));
-    string architectureSha;
-    using (var ready = await client.GetAsync(architecturePath))
-    using (var body = await Body(ready))
-    {
-        var value = body.RootElement;
-        architectureSha = value.GetProperty("architectureSha256").GetString()!;
-        Check(value.GetProperty("status").GetString() == "READY" &&
-              value.GetProperty("readyForSourceGeneration").GetBoolean() &&
-              architectureSha.Length == 64 &&
-              value.GetProperty("approvedChoices").GetArrayLength() == 2,
-            "two human-approved technical choices produce stable fingerprint");
-    }
-    // Real HTTP/SQLite Technical Lead contracts: every proposal consumes
-    // *both* saved owner-approved architecture choices.
-    var leadPath = "/api/tasks/" + taskBound.Id + "/implementation-plan";
-    using (var anonymous = new HttpClient { BaseAddress = client.BaseAddress })
-    using (var denied = await anonymous.GetAsync(leadPath))
-        Check(denied.StatusCode == HttpStatusCode.Unauthorized,
-            "Technical Lead plans are owner-private");
-    using (var empty = await client.GetAsync(leadPath))
-    using (var body = await Body(empty))
-        Check(empty.StatusCode == HttpStatusCode.OK &&
-              body.RootElement.GetProperty("plan").ValueKind == JsonValueKind.Null,
-            "Technical Lead does not auto-generate or auto-approve");
-
-    var leadRequest = new GenerateImplementationPlanRequest(
-        1, specBound.Version, specBound.Sha256, architectureSha, 0);
-    using (var wrong = await Post(client, leadPath + "/generate",
-        leadRequest with { ArchitectureSha256 = new string('0', 64) }))
-        Check(wrong.StatusCode == HttpStatusCode.Conflict &&
-              leadModel.Attempts == 0,
-            "wrong architecture hash rejected before agent invocation");
-
-    string firstPlanHash;
-    using (var generated = await Post(client, leadPath + "/generate", leadRequest))
-    using (var body = await Body(generated))
-    {
-        var value = body.RootElement;
-        firstPlanHash = value.GetProperty("planSha256").GetString()!;
-        Check(generated.StatusCode == HttpStatusCode.Created &&
-              value.GetProperty("status").GetString() == "Proposed" &&
-              value.GetProperty("revision").GetInt32() == 1 &&
-              value.GetProperty("current").GetBoolean() &&
-              value.GetProperty("outline").GetProperty("tasks").GetArrayLength() == 2 &&
-              firstPlanHash.Length == 64 && leadModel.Attempts == 1,
-            "Technical Lead saves only bounded, versioned proposal");
-    }
-    using (var replay = await Post(client, leadPath + "/generate", leadRequest))
-        Check(replay.StatusCode == HttpStatusCode.Conflict &&
-              leadModel.Attempts == 1,
-            "stale revision rejected before a second model request");
-
-    var approveLead = new ApproveImplementationPlanRequest(
-        1, 1, firstPlanHash, "APPROVE " + firstPlanHash);
-    using (var wrongHash = await Post(client, leadPath + "/approve",
-        approveLead with { PlanSha256 = new string('f', 64),
-            Confirmation = "APPROVE " + new string('f', 64) }))
-        Check(wrongHash.StatusCode == HttpStatusCode.Conflict,
-            "owner cannot approve a substituted plan digest");
-    using (var wrongConsent = await Post(client, leadPath + "/approve",
-        approveLead with { Confirmation = "APPROVE different" }))
-        Check(wrongConsent.StatusCode == HttpStatusCode.BadRequest,
-            "approval requires exact owner-confirmed plan hash");
-
-    // An invalid future-file rule must roll back the plan approval itself.
-    foreach(var invalidUpfront in new[]{
-        new UpfrontRepairAuthorization(["app.js"],0),
-        new UpfrontRepairAuthorization(["app.js","APP.JS"],4),
-        new UpfrontRepairAuthorization([],4)})
-    {
-        using var rejectedUpfront=await Post(client,leadPath+"/approve",approveLead with {TeamRepair=invalidUpfront});
-        Check(rejectedUpfront.StatusCode==HttpStatusCode.BadRequest &&
-            new ImplementationPlanStore(tasks,interviews).Read(taskBound.Id).Plan?.Status=="Proposed" &&
-            new UpfrontTeamAuthorizationStore(tasks).Read(taskBound.Id) is null,
-            "invalid upfront scope cannot approve plan or persist future authority");
-    }
-
-    using (var approvedPlan = await Post(client, leadPath + "/approve", approveLead))
-    using (var body = await Body(approvedPlan))
-        Check(approvedPlan.StatusCode == HttpStatusCode.OK &&
-              body.RootElement.GetProperty("status").GetString() == "Approved" &&
-              body.RootElement.GetProperty("planSha256").GetString() == firstPlanHash,
-            "exact owner review saves plan approval");
-    using (var replay = await Post(client, leadPath + "/approve", approveLead))
-        Check(replay.StatusCode == HttpStatusCode.Conflict,
-            "plan approval cannot be replayed");
-
-    using (var eventResponse = await client.GetAsync(
-        "/api/tasks/" + taskBound.Id + "/agent-handoffs"))
-    using (var body = await Body(eventResponse))
-    {
-        var events = body.RootElement.GetProperty("events");
-        Check(eventResponse.StatusCode == HttpStatusCode.OK &&
-              events.EnumerateArray().Any(e =>
-                  e.GetProperty("kind").GetString() == "ArchitectureHandoff" &&
-                  e.GetProperty("toAgent").GetString() == "TechnicalLead") &&
-              events.EnumerateArray().Any(e =>
-                  e.GetProperty("kind").GetString() == "PlanApproved" &&
-                  e.GetProperty("planSha256").GetString() == firstPlanHash &&
-                  e.GetProperty("current").GetBoolean()) &&
-              !body.RootElement.GetProperty("executionAvailable").GetBoolean(),
-            "MAF Technical Lead handoffs and owner approval are durable and nonexecuting");
-    }
-
-    string secondPlanHash;
-    using (var updated = await Post(client, leadPath + "/generate",
-        leadRequest with { ExpectedRevision = 1 }))
-    using (var body = await Body(updated))
-    {
-        secondPlanHash = body.RootElement.GetProperty("planSha256").GetString()!;
-        Check(updated.StatusCode == HttpStatusCode.Created &&
-              secondPlanHash != firstPlanHash &&
-              body.RootElement.GetProperty("status").GetString() == "Proposed" &&
-              leadModel.Attempts == 2,
-            "replanning replaces previous approval with fresh unapproved version");
-    }
-    using (var historyResponse = await client.GetAsync(leadPath))
-    using (var body = await Body(historyResponse))
-    {
-        var history = body.RootElement.GetProperty("history");
-        Check(history.GetArrayLength() == 2 &&
-              history[0].GetProperty("status").GetString() == "Superseded" &&
-              history[1].GetProperty("status").GetString() == "Proposed",
-            "superseded Technical Lead plan is still visible in history");
-    }
-    using (var oldApproval = await Post(client, leadPath + "/approve", approveLead))
-        Check(oldApproval.StatusCode == HttpStatusCode.Conflict,
-            "old approved revision cannot silently regain authority");
-    using (var revisedApproval = await Post(client, leadPath + "/approve",
-        new ApproveImplementationPlanRequest(1, 2, secondPlanHash,
-            "APPROVE " + secondPlanHash)))
-        Check(revisedApproval.StatusCode == HttpStatusCode.OK,
-            "revised plan requires independent human approval");
-    Check(new ImplementationPlanStore(tasks, interviews).Read(taskBound.Id)
-        .Plan?.PlanSha256 == secondPlanHash,
-        "restarted SQLite reader sees exact approved plan identity");
-
-    // Phase 4: the fourth actual MAF role is exposed by the authenticated
-    // roster, while engineer task execution is only a SOURCE-ONLY model call.
-    using (var roster = await client.GetAsync("/api/agents/roster"))
-    using (var body = await Body(roster))
-    {
-        var agents = body.RootElement.GetProperty("agents");
-        Check(roster.StatusCode == HttpStatusCode.OK &&
-              agents.GetArrayLength() == 6 &&
-              agents.EnumerateArray().Any(a =>
-                  a.GetProperty("id").GetString() == "SoftwareEngineer" &&
-                  !a.GetProperty("canExecuteCode").GetBoolean() &&
-                  a.GetProperty("backstory").GetString()!.Length > 25),
-            "authenticated roster exposes distinct fourth MAF role and no tool rights");
-    }
-    using (var anonymous = new HttpClient { BaseAddress = client.BaseAddress })
-    using (var denied = await anonymous.GetAsync("/api/agents/skills"))
-        Check(denied.StatusCode == HttpStatusCode.Unauthorized,
-            "skill candidate catalog requires owner authentication");
-    using (var catalogResponse = await client.GetAsync("/api/agents/skills"))
-    using (var catalogBody = await Body(catalogResponse))
-    {
-        var skills = catalogBody.RootElement.GetProperty("skills");
-        Check(catalogResponse.StatusCode == HttpStatusCode.OK &&
-              skills.GetArrayLength() == 3 &&
-              skills.EnumerateArray().All(skill =>
-                  !skill.GetProperty("approved").GetBoolean() &&
-                  !skill.GetProperty("active").GetBoolean() &&
-                  skill.GetProperty("status").GetString() == "DISCOVERED_NOT_APPROVED" &&
-                  skill.GetProperty("requiredToolCategories").GetArrayLength() == 0 &&
-                  skill.GetProperty("contentSha256").GetString()!.Length == 64 &&
-                  skill.GetProperty("instructions").GetString()!.Length > 30),
-            "exact embedded skill candidates are inspectable, not approved or active");
-    }
-    var candidateSkills = SkillCatalog.Discover();
-    Check(candidateSkills.All(skill =>
-        EngineeringAgentRoster.Get(skill.Role).AllowedSkillScopes.Contains(skill.Scope)),
-        "every skill candidate is mapped to an existing role scope");
-    foreach (var malformed in new[] {
-        "---\nname: bad\ndescription: !include file\n---\n\ntext\n",
-        "---\nname: bad\ndescription: text\ntools: shell\n---\n\ntext\n",
-        "---\nname: ../bad\ndescription: text\n---\n\ntext\n",
-        "---\nname: bad\ndescription: text\n---\n\n---\n"
-    })
-    {
-        var bytes = System.Text.Encoding.UTF8.GetBytes(malformed);
-        var digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
-        var skillInputRejected = false;
-        try { SkillCatalog.Validate(bytes, "bad", digest); }
-        catch (StoreFailure) { skillInputRejected = true; }
-        Check(skillInputRejected, "malformed or authority-bearing frontmatter rejected");
-    }
-    {
-        var candidate = candidateSkills[0];
-        var changed = System.Text.Encoding.UTF8.GetBytes(
-            "---\nname: " + candidate.Name + "\ndescription: " +
-            candidate.Description + "\n---\n\nChanged instructions\n");
-        var skillInputRejected = false;
-        try { SkillCatalog.Validate(changed, candidate.Name, candidate.ContentSha256); }
-        catch (StoreFailure) { skillInputRejected = true; }
-        Check(skillInputRejected, "changed skill text fails the reviewed content hash");
-    }
-    // Fixed embedded reference loading: no path resolution or arbitrary files.
-    {
-        var referenceCandidate = candidateSkills.Single(s => s.Name == SkillReviewStore.QaSkill);
-        var fixedReference = referenceCandidate.References!.Single();
-        Check(referenceCandidate.Version == "2" &&
-            referenceCandidate.SkillFileSha256 ==
-                "a44462505576db34ccf61b57aa9952281828ced76402111389007c50f5f391e6" &&
-            referenceCandidate.ContentSha256 ==
-                "057bbd8f17179ac760ea38eec4255700419e5fc673d785e0809ab5ccc00e86d4" &&
-            SkillCatalog.PackageHash(referenceCandidate.SkillFileSha256!,
-                fixedReference.RelativePath, fixedReference.ContentSha256) == referenceCandidate.ContentSha256 &&
-            candidateSkills.Where(s => s.Name != SkillReviewStore.QaSkill)
-                .All(s => s.Version == "1" && s.References is null),
-            "reference package has exact file hashes and does not alter unrelated approvals");
-        var referenceBytes = System.Text.Encoding.UTF8.GetBytes(fixedReference.Text + "\n");
-        Check(SkillCatalog.ValidateReference(referenceBytes, fixedReference.RelativePath,
-            fixedReference.ContentSha256) == fixedReference.Text,
-            "approved embedded reference is bounded canonical text");
-        foreach (var disallowedReference in new[] { "../review-checklist.md",
-            "/references/review-checklist.md", "references/../references/review-checklist.md",
-            "references\\review-checklist.md", "C:/review-checklist.md",
-            "references/%2e%2e/review-checklist.md", "scripts/run.ps1", "references/other.md" })
-        {
-            var referenceRejected = false;
-            try { SkillCatalog.ValidateReference(referenceBytes, disallowedReference,
-                fixedReference.ContentSha256); }
-            catch (StoreFailure failure) { referenceRejected = failure.Code == "SKILL_SCOPE_DENIED"; }
-            Check(referenceRejected, "reference path outside exact allowlist rejected");
-        }
-        foreach (var alteredReference in new[] {
-            System.Text.Encoding.UTF8.GetBytes(fixedReference.Text + "\nchanged"),
-            new byte[] { 0xff }, new byte[4097] })
-        {
-            var referenceRejected = false;
-            try { SkillCatalog.ValidateReference(alteredReference, fixedReference.RelativePath,
-                fixedReference.ContentSha256); }
-            catch (StoreFailure) { referenceRejected = true; }
-            Check(referenceRejected, "changed, invalid or oversized reference rejected");
-        }
-        var oldReferenceDescriptor = referenceCandidate with {
-            Version = "1", SourceCommit = "e12ea7c3b86b03abef633ddc7003d0e284722b89",
-            SourceUrl = "https://github.com/dvdhtzr/CodingAssistant/blob/e12ea7c3b86b03abef633ddc7003d0e284722b89/src/CodingAssistant.Api/Skills/static-web-verification/SKILL.md",
-            ContentSha256 = referenceCandidate.SkillFileSha256!, SkillFileSha256 = null,
-            Compatibility = "MAF local Ollama instruction-only candidate; live activation not qualified",
-            References = null };
-        var oldReferenceReviewHash = SkillReviewStore.ReviewSha256(taskBound.Id, oldReferenceDescriptor);
-        var newReferenceReviewHash = SkillReviewStore.ReviewSha256(taskBound.Id, referenceCandidate);
-        Check(oldReferenceReviewHash != newReferenceReviewHash,
-            "new reference package invalidates old QA approval identity");
-        using (var oldReferenceApproval = await Post(client,
-            "/api/tasks/" + taskBound.Id + "/skill-reviews/" + referenceCandidate.Name,
-            new SkillReviewRequest(1, 0, oldReferenceReviewHash, "ApproveLocalUse",
-                "APPROVE LOCAL USE " + oldReferenceReviewHash, true)))
-            Check(oldReferenceApproval.StatusCode == HttpStatusCode.Conflict,
-                "prior instruction-only review cannot approve expanded QA package");
-    }
-    // Skill review is project-scoped, explicitly owner-confirmed and never activation.
-    {
-        var skillReviewRoute = "/api/tasks/" + taskBound.Id + "/skill-reviews";
-        var projectSkillReviewStore = new SkillReviewStore(tasks);
-        var initialSkill = projectSkillReviewStore.Read(taskBound.Id)[0];
-        var skillPath = skillReviewRoute + "/" + initialSkill.Skill.Name;
-        var approval = new SkillReviewRequest(1, 0, initialSkill.ReviewSha256,
-            "ApproveLocalUse", "APPROVE LOCAL USE " + initialSkill.ReviewSha256, true);
-        Check(initialSkill.Revision == 0 && !initialSkill.Active &&
-            !initialSkill.ApprovedForLocalInstructionReview,
-            "skill review starts unapproved and inactive");
-        using (var anonymousSkillReviewClient = new HttpClient { BaseAddress = client.BaseAddress })
-        {
-            using var hiddenSkillReview = await anonymousSkillReviewClient.GetAsync(skillReviewRoute);
-            using var deniedSkillReview = await Post(anonymousSkillReviewClient, skillPath, approval);
-            Check(hiddenSkillReview.StatusCode == HttpStatusCode.Unauthorized &&
-                deniedSkillReview.StatusCode == HttpStatusCode.Unauthorized,
-                "skill reviews require authentication for reads and writes");
-        }
-        foreach (var invalidReview in new[] {
-            approval with { LocalUsePermissionConfirmed = false },
-            approval with { Confirmation = "APPROVE" },
-            approval with { Decision = "Activate" },
-            approval with { SchemaVersion = 2 },
-        })
-        {
-            using var deniedSkillReview = await Post(client, skillPath, invalidReview);
-            Check(!deniedSkillReview.IsSuccessStatusCode,
-                "skill review rejects missing permission, confirmation or unknown action");
-        }
-        using (var wrongBinding = await Post(client, skillPath,
-            approval with { ReviewSha256 = new string('0', 64) }))
-            Check(wrongBinding.StatusCode == HttpStatusCode.Conflict,
-                "wrong skill review fingerprint blocks approval");
-        using (var unknownSkill = await Post(client, skillReviewRoute + "/unknown", approval))
-            Check(unknownSkill.StatusCode == HttpStatusCode.NotFound,
-                "unregistered skill cannot be reviewed");
-        Check(projectSkillReviewStore.Read(taskBound.Id)[0].Revision == 0,
-            "rejected reviews do not create events");
-        using (var acceptedReview = await Post(client, skillPath, approval))
-        using (var acceptedBody = await Body(acceptedReview))
-        {
-            Check(acceptedReview.StatusCode == HttpStatusCode.OK &&
-                acceptedBody.RootElement.GetProperty("approvedForLocalInstructionReview").GetBoolean() &&
-                !acceptedBody.RootElement.GetProperty("active").GetBoolean() &&
-                acceptedBody.RootElement.GetProperty("revision").GetInt32() == 1,
-                "owner approves only exact local instruction review, not activation");
-        }
-        var otherReviewTask = tasks.CreateTask(new CreateTaskRequest(
-            "Skill review isolation", "Check independent project review state",
-            Guid.NewGuid().ToString("N")));
-        var otherSkill = projectSkillReviewStore.Read(otherReviewTask.Id)[0];
-        Check(otherSkill.ReviewSha256 != initialSkill.ReviewSha256 &&
-            !otherSkill.ApprovedForLocalInstructionReview,
-            "approval never transfers to another project");
-        using (var crossProject = await Post(client,
-            "/api/tasks/" + otherReviewTask.Id + "/skill-reviews/" + initialSkill.Skill.Name,
-            approval))
-            Check(crossProject.StatusCode == HttpStatusCode.Conflict,
-                "another project's exact review hash cannot authorize approval");
-        Check(SkillReviewStore.ReviewSha256(taskBound.Id,
-            initialSkill.Skill with { License = "different-license" }) != initialSkill.ReviewSha256 &&
-            SkillReviewStore.ReviewSha256(taskBound.Id,
-            initialSkill.Skill with { Version = "2" }) != initialSkill.ReviewSha256 &&
-            SkillReviewStore.ReviewSha256(taskBound.Id,
-            initialSkill.Skill with { Role = "QaEngineer" }) != initialSkill.ReviewSha256 &&
-            SkillReviewStore.ReviewSha256(taskBound.Id,
-            initialSkill.Skill with { ContentSha256 = new string('0', 64) }) != initialSkill.ReviewSha256,
-            "license, version, role and content changes invalidate the review fingerprint");
-        using (var replayedSkillApproval = await Post(client, skillPath, approval))
-            Check(replayedSkillApproval.StatusCode == HttpStatusCode.Conflict,
-                "replayed approval is rejected by exact review revision");
-        var restartedReview = new SkillReviewStore(new TaskStore(root)).Read(taskBound.Id)[0];
-        Check(restartedReview.ApprovedForLocalInstructionReview && restartedReview.Revision == 1 &&
-            !restartedReview.Active && restartedReview.History.Count == 1,
-            "owner review persists across SQLite store recreation");
-        var revocation = approval with { ExpectedRevision = 1, Decision = "Revoke",
-            Confirmation = "REVOKE " + initialSkill.ReviewSha256,
-            LocalUsePermissionConfirmed = false };
-        using (var revokedReview = await Post(client, skillPath, revocation))
-            Check(revokedReview.StatusCode == HttpStatusCode.OK,
-                "owner can explicitly revoke exact current review");
-        var revokedSkill = projectSkillReviewStore.Read(taskBound.Id)[0];
-        Check(revokedSkill.ReviewStatus == "REVOKED" &&
-            !revokedSkill.ApprovedForLocalInstructionReview && !revokedSkill.Active &&
-            revokedSkill.History.Count == 2 && revokedSkill.History[0].Decision == "ApproveLocalUse" &&
-            revokedSkill.History[1].Decision == "Revoke",
-            "approval and revocation retain ordered audit events");
-        using (var globalCatalogResponse = await client.GetAsync("/api/agents/skills"))
-        using (var globalCatalogBody = await Body(globalCatalogResponse))
-            Check(globalCatalogBody.RootElement.GetProperty("skills").EnumerateArray()
-                .All(skill => !skill.GetProperty("active").GetBoolean()),
-                "project review never activates the global catalog");
-        // Exercise deletion with persisted review history on a separate disposable project.
-        projectSkillReviewStore.Review(otherReviewTask.Id, otherSkill.Skill.Name,
-            approval with { ReviewSha256 = otherSkill.ReviewSha256,
-                Confirmation = "APPROVE LOCAL USE " + otherSkill.ReviewSha256 });
-        using (var deletedReviewTask = await client.DeleteAsync("/api/tasks/" + otherReviewTask.Id))
-            Check(deletedReviewTask.IsSuccessStatusCode,
-                "project deletion removes skill review events before parent task");
-        using (var missingReviewTask = await client.GetAsync(
-            "/api/tasks/" + otherReviewTask.Id + "/skill-reviews"))
-            Check(missingReviewTask.StatusCode == HttpStatusCode.NotFound,
-                "deleted project cannot expose review history");
-    }
-    {
-        var skillActivationStore = new SkillReviewStore(tasks);
-        var architectSkillReview = skillActivationStore.Read(taskBound.Id)
-            .Single(x => x.Skill.Name == SkillReviewStore.ArchitectureSkill);
-        var currentSkillSpec = interviews.Read(taskBound.Id).Specification!;
-        var currentSkillRevision = decisionStore.List(taskBound.Id)
-            .Single(x => x.Topic == "technology-stack").Revision;
-        var architectSkillRequest = new RecommendArchitectureRequest(1,
-            currentSkillSpec.Version, currentSkillSpec.Sha256, "technology-stack",
-            currentSkillRevision, new ArchitectureSkillRequest(
-                architectSkillReview.Skill.Name, 1, architectSkillReview.ReviewSha256,
-                Guid.NewGuid().ToString("N")));
-        const string skillModel = "qwen3.5:4b";
-        void DenySkillAdmission(RecommendArchitectureRequest req, string code)
-        {
-            try
-            {
-                _ = skillActivationStore.AdmitArchitecture(taskBound.Id, req, skillModel);
-                Check(false, "unexpected skill admission");
-            }
-            catch (StoreFailure failure)
-            {
-                Check(failure.Code == code, "skill admission rejects " + code);
-            }
-        }
-        DenySkillAdmission(architectSkillRequest, "STALE_SKILL_REVIEW");
-        var architectSkillApproval = new SkillReviewRequest(1, 0,
-            architectSkillReview.ReviewSha256, "ApproveLocalUse",
-            "APPROVE LOCAL USE " + architectSkillReview.ReviewSha256, true);
-        skillActivationStore.Review(taskBound.Id, architectSkillReview.Skill.Name,
-            architectSkillApproval);
-        DenySkillAdmission(architectSkillRequest with { Skill =
-            architectSkillRequest.Skill! with { Name = "requirements-discovery" } }, "INVALID_INPUT");
-        DenySkillAdmission(architectSkillRequest with { SpecificationSha256 =
-            new string('0', 64) }, "SPECIFICATION_CONFLICT");
-        DenySkillAdmission(architectSkillRequest with { ExpectedRevision =
-            currentSkillRevision + 1 }, "STALE_DECISION");
-        Check(skillActivationStore.ReadUses(taskBound.Id).Count == 0,
-            "rejected skill admissions leave no invented model receipts");
-        // The API test uses a non-MAF advisor override. Explicit skill use
-        // must never silently fall back to that adapter.
-        using (var adapterDenied = await Post(client, "/api/tasks/" + taskBound.Id +
-            "/architecture-decisions/recommend", architectSkillRequest))
-            Check(adapterDenied.StatusCode == HttpStatusCode.BadRequest &&
-                skillActivationStore.ReadUses(taskBound.Id).Count == 0,
-                "unsupported adapter cannot silently ignore a requested skill");
-        var architectSkillContext = skillActivationStore.AdmitArchitecture(
-            taskBound.Id, architectSkillRequest, skillModel);
-        DenySkillAdmission(architectSkillRequest, "IDEMPOTENCY_CONFLICT");
-        var skillMafFactory = new Phase3FakeMafFactory();
-        var skillMafTeam = new MafAgentTeam(skillMafFactory);
-        var skillAdvice = await skillMafTeam.RecommendWithSkillAsync(taskBound.Objective,
-            currentSkillSpec.Content, skillModel, "technology-stack",
-            architectSkillContext, CancellationToken.None);
-        skillActivationStore.FinishArchitecture(architectSkillContext, true);
-        Check(skillAdvice.Options.Count == 2 && skillMafFactory.AllowedToolsSeen == 0 &&
-            skillMafFactory.SkillContextsSeen == 1,
-            "real MAF adapter receives reviewed instructions once and no tools");
-        await skillMafTeam.RecommendAsync(taskBound.Objective, currentSkillSpec.Content,
-            skillModel, "technology-stack", CancellationToken.None);
-        Check(skillMafFactory.SkillContextsSeen == 1,
-            "ordinary recommendation has no ambient skill context");
-        try
-        {
-            await skillMafTeam.RecommendWithSkillAsync(taskBound.Objective,
-                currentSkillSpec.Content, skillModel, "technology-stack",
-                architectSkillContext, CancellationToken.None);
-            Check(false, "skill context must be one-shot");
-        }
-        catch (StoreFailure failure)
-        {
-            Check(failure.Code == "IDEMPOTENCY_CONFLICT", "one-shot context rejects replay");
-        }
-        var incompleteSkillUse = skillActivationStore.AdmitArchitecture(taskBound.Id,
-            architectSkillRequest with { Skill = architectSkillRequest.Skill! with {
-                RequestId = Guid.NewGuid().ToString("N") } }, skillModel);
-        skillActivationStore.FinishArchitecture(incompleteSkillUse, false);
-        var skillUseRoute = "/api/tasks/" + taskBound.Id + "/skill-uses";
-        using (var privateSkillClient = new HttpClient { BaseAddress = client.BaseAddress })
-        using (var deniedUseRead = await privateSkillClient.GetAsync(skillUseRoute))
-            Check(deniedUseRead.StatusCode == HttpStatusCode.Unauthorized, "usage is owner-private");
-        using (var skillUseResponse = await client.GetAsync(skillUseRoute))
-        using (var skillUseBody = await Body(skillUseResponse))
-        {
-            var usageEvents = skillUseBody.RootElement.GetProperty("events");
-            Check(skillUseResponse.StatusCode == HttpStatusCode.OK &&
-                usageEvents.GetArrayLength() == 2 &&
-                usageEvents.EnumerateArray().Any(e =>
-                    e.GetProperty("status").GetString() == "ProposalReturned") &&
-                usageEvents.EnumerateArray().Any(e =>
-                    e.GetProperty("status").GetString() == "CallFailed"),
-                "audit distinguishes a parsed proposal and an unsuccessful call");
-        }
-        skillActivationStore.Review(taskBound.Id, architectSkillReview.Skill.Name,
-            architectSkillApproval with { ExpectedRevision = 1, Decision = "Revoke",
-                Confirmation = "REVOKE " + architectSkillReview.ReviewSha256,
-                LocalUsePermissionConfirmed = false });
-        DenySkillAdmission(architectSkillRequest with { Skill =
-            architectSkillRequest.Skill! with { RequestId = Guid.NewGuid().ToString("N") } },
-            "STALE_SKILL_REVIEW");
-    }
-    // Product Owner skill context is reconstructed by the host, not caller text.
-    {
-        var discoverySkillTask = tasks.CreateTask(new CreateTaskRequest(
-            "Discovery skill test", "Build an offline notes tracker", Guid.NewGuid().ToString("N")));
-        var discoverySkillStore = new SkillReviewStore(tasks);
-        var discoverySkillReview = discoverySkillStore.Read(discoverySkillTask.Id)
-            .Single(x => x.Skill.Name == SkillReviewStore.DiscoverySkill);
-        var discoverySkillSelection = new ProductOwnerSkillRequest(
-            discoverySkillReview.Skill.Name, 1, discoverySkillReview.ReviewSha256,
-            Guid.NewGuid().ToString("N"));
-        const string discoverySkillModel = "qwen3.5:4b";
-        void DenyDiscoverySkill(ProductOwnerSkillRequest selection, string operation,
-            int sequence, string? answer, string expected)
-        {
-            try
-            {
-                _ = discoverySkillStore.AdmitDiscovery(discoverySkillTask.Id,
-                    selection, operation, sequence, answer, discoverySkillModel);
-                Check(false, "unexpected discovery skill admission");
-            }
-            catch (StoreFailure failure)
-            {
-                Check(failure.Code == expected, "discovery skill rejects " + expected);
-            }
-        }
-        DenyDiscoverySkill(discoverySkillSelection, "interview-turn", 0, null,
-            "STALE_SKILL_REVIEW");
-        var discoverySkillApproval = new SkillReviewRequest(1, 0,
-            discoverySkillReview.ReviewSha256, "ApproveLocalUse",
-            "APPROVE LOCAL USE " + discoverySkillReview.ReviewSha256, true);
-        discoverySkillStore.Review(discoverySkillTask.Id, discoverySkillReview.Skill.Name,
-            discoverySkillApproval);
-        DenyDiscoverySkill(discoverySkillSelection with { Name = "architecture-tradeoffs" },
-            "interview-turn", 0, null, "INVALID_INPUT");
-        DenyDiscoverySkill(discoverySkillSelection, "specification-draft", 0, null, "STALE_INTERVIEW");
-        DenyDiscoverySkill(discoverySkillSelection, "interview-turn", 2, null, "STALE_INTERVIEW");
-        using (var rejectedDiscoveryAdapter = await Post(client,
-            "/api/tasks/" + discoverySkillTask.Id + "/interview/turn",
-            new InterviewTurnRequest(0, null, discoverySkillModel, discoverySkillSelection)))
-        using (var rejectedDiscoveryBody = await Body(rejectedDiscoveryAdapter))
-            Check(rejectedDiscoveryAdapter.StatusCode == HttpStatusCode.BadRequest &&
-                rejectedDiscoveryBody.RootElement.GetProperty("error").GetString() ==
-                    "SKILL_ADAPTER_UNAVAILABLE" &&
-                discoverySkillStore.ReadDiscoveryUses(discoverySkillTask.Id).Count == 0,
-                "non-MAF override cannot silently ignore selected Product Owner skill");
-        var discoverySkillContext = discoverySkillStore.AdmitDiscovery(discoverySkillTask.Id,
-            discoverySkillSelection, "interview-turn", 0, null, discoverySkillModel);
-        DenyDiscoverySkill(discoverySkillSelection, "interview-turn", 0, null,
-            "IDEMPOTENCY_CONFLICT");
-        var discoverySkillFactory = new Phase3FakeMafFactory();
-        var discoverySkillTeam = new MafAgentTeam(discoverySkillFactory);
-        try
-        {
-            _ = await discoverySkillTeam.DraftWithSkillAsync(discoverySkillContext, CancellationToken.None);
-            Check(false, "wrong phase should not consume a discovery context");
-        }
-        catch (StoreFailure failure)
-        {
-            Check(failure.Code == "SKILL_SCOPE_DENIED", "interview context cannot draft specifications");
-        }
-        var discoverySkillReply = await discoverySkillTeam.AskWithSkillAsync(
-            discoverySkillContext, CancellationToken.None);
-        discoverySkillStore.FinishDiscovery(discoverySkillContext, true);
-        var discoverySkillFirstTurn = interviews.CommitTurn(discoverySkillTask.Id,
-            new InterviewTurnRequest(0, null, discoverySkillModel), discoverySkillReply);
-        var discoverySkillAnswer = interviews.CommitTurn(discoverySkillTask.Id,
-            new InterviewTurnRequest(discoverySkillFirstTurn.LastSequence,
-                "Just me, working offline", discoverySkillModel),
-            new InterviewReply("Ready to draft.", true));
-        var discoveryDraftSelection = discoverySkillSelection with { RequestId = Guid.NewGuid().ToString("N") };
-        var discoveryDraftContext = discoverySkillStore.AdmitDiscovery(discoverySkillTask.Id,
-            discoveryDraftSelection, "specification-draft", discoverySkillAnswer.LastSequence,
-            null, discoverySkillModel);
-        var discoverySkillDraft = await discoverySkillTeam.DraftWithSkillAsync(
-            discoveryDraftContext, CancellationToken.None);
-        discoverySkillStore.FinishDiscovery(discoveryDraftContext, true);
-        Check(discoverySkillDraft.Length >= 180 && discoverySkillFactory.SkillContextsSeen == 2 &&
-            discoverySkillFactory.AllowedToolsSeen == 0,
-            "real MAF Product Owner receives reviewed text for both phases without tools");
-        await discoverySkillTeam.DraftAsync(discoverySkillTask.Objective,
-            discoverySkillAnswer.Messages, discoverySkillModel, CancellationToken.None);
-        Check(discoverySkillFactory.SkillContextsSeen == 2, "unselected draft has no ambient skill");
-        try
-        {
-            _ = await discoverySkillTeam.DraftWithSkillAsync(discoveryDraftContext, CancellationToken.None);
-            Check(false, "discovery context must be single use");
-        }
-        catch (StoreFailure failure)
-        {
-            Check(failure.Code == "IDEMPOTENCY_CONFLICT", "discovery context rejects reuse");
-        }
-        var discoveryUsage = new SkillReviewStore(new TaskStore(root))
-            .ReadDiscoveryUses(discoverySkillTask.Id);
-        Check(discoveryUsage.Count == 2 && discoveryUsage.All(e => e.Status == "ResponseReturned" &&
-            e.Role == "ProductOwner" && e.ContextSha256.Length == 64) &&
-            discoveryUsage.Select(e => e.ContextSha256).Distinct().Count() == 2,
-            "audit persists exact distinct host contexts without storing transcript text");
-        using (var discoveryUsageResponse = await client.GetAsync(
-            "/api/tasks/" + discoverySkillTask.Id + "/skill-uses"))
-        using (var discoveryUsageBody = await Body(discoveryUsageResponse))
-            Check(discoveryUsageResponse.StatusCode == HttpStatusCode.OK &&
-                discoveryUsageBody.RootElement.GetProperty("discoveryEvents").GetArrayLength() == 2,
-                "discovery usage is exposed through the authenticated project audit");
-        discoverySkillStore.Review(discoverySkillTask.Id, discoverySkillReview.Skill.Name,
-            discoverySkillApproval with { ExpectedRevision = 1, Decision = "Revoke",
-                Confirmation = "REVOKE " + discoverySkillReview.ReviewSha256,
-                LocalUsePermissionConfirmed = false });
-        DenyDiscoverySkill(discoveryDraftSelection with { RequestId = Guid.NewGuid().ToString("N") },
-            "specification-draft", discoverySkillAnswer.LastSequence, null, "STALE_SKILL_REVIEW");
-        using (var deletedDiscoverySkill = await client.DeleteAsync("/api/tasks/" + discoverySkillTask.Id))
-            Check(deletedDiscoverySkill.IsSuccessStatusCode,
-                "project deletion clears Product Owner skill audit records");
-    }
-    var engineeringPath = "/api/tasks/" + taskBound.Id + "/engineering-runs";
-    var messagesPath = "/api/tasks/" + taskBound.Id + "/engineering-messages";
-    var delegationPath = "/api/tasks/" + taskBound.Id + "/engineering-delegation";
-    using (var response = await client.GetAsync(delegationPath))
-    using (var body = await Body(response))
-        Check(response.StatusCode == HttpStatusCode.OK &&
-              body.RootElement.GetProperty("policy").ValueKind == JsonValueKind.Null,
-            "delegation defaults to no authority");
-    using (var denied = await Post(client, delegationPath + "/propose",
-        new ProposeDelegationRequest(0, secondPlanHash, ["ExecuteCode"])))
-        Check(denied.StatusCode == HttpStatusCode.BadRequest,
-            "delegation cannot authorize generated code execution");
-    string policySha;
-    using (var aetDelegationProposal = await Post(client, delegationPath + "/propose",
-        new ProposeDelegationRequest(0, secondPlanHash, ["SendMessage","ScheduleWork"])))
-    using (var body = await Body(aetDelegationProposal))
-    {
-        Check(aetDelegationProposal.StatusCode == HttpStatusCode.OK &&
-              body.RootElement.GetProperty("status").GetString() == "Proposed",
-            "delegation proposal grants no authority");
-        policySha = body.RootElement.GetProperty("policySha256").GetString()!;
-    }
-    using (var denied = await Post(client, delegationPath + "/approve",
-        new ApproveDelegationRequest(1, policySha, "APPROVE wrong")))
-        Check(denied.StatusCode == HttpStatusCode.Conflict,
-            "delegation requires exact hash confirmation");
-    using (var approval = await Post(client, delegationPath + "/approve",
-        new ApproveDelegationRequest(1, policySha, "APPROVE " + policySha)))
-        Check(approval.StatusCode == HttpStatusCode.OK,
-            "owner explicitly approves exact delegation policy");
-    using (var revoked = await Post(client, delegationPath + "/revoke",
-        new ApproveDelegationRequest(1, policySha, "REVOKE " + policySha)))
-        Check(revoked.StatusCode == HttpStatusCode.OK &&
-              new EngineeringDelegationStore(tasks).Read(taskBound.Id)?.Status == "Revoked",
-            "owner can revoke persisted delegation policy");
-    using (var denied = await Post(client, delegationPath + "/approve",
-        new ApproveDelegationRequest(1, policySha, "APPROVE " + policySha)))
-        Check(denied.StatusCode == HttpStatusCode.Conflict,
-            "revoked policy cannot be replayed");
-    using (var response = await client.GetAsync(messagesPath))
-    using (var body = await Body(response))
-        Check(response.StatusCode == HttpStatusCode.OK &&
-              body.RootElement.GetProperty("messages").GetArrayLength() == 0,
-            "new project has no fabricated engineering messages");
-    using (var anonymous = new HttpClient { BaseAddress = client.BaseAddress })
-    using (var denied = await anonymous.GetAsync(messagesPath))
-        Check(denied.StatusCode == HttpStatusCode.Unauthorized,
-            "engineering messages require owner authentication");
-    using (var anonymous = new HttpClient { BaseAddress = client.BaseAddress })
-    using (var denied = await anonymous.GetAsync(engineeringPath + "/latest"))
-        Check(denied.StatusCode == HttpStatusCode.Unauthorized,
-            "owner-private engineering task ledger requires authentication");
-
-    using (var emptyEngineering = await client.GetAsync(engineeringPath + "/latest"))
-    using (var body = await Body(emptyEngineering))
-        Check(emptyEngineering.StatusCode == HttpStatusCode.OK &&
-              body.RootElement.GetProperty("snapshot").ValueKind == JsonValueKind.Null,
-            "no engineering activity is faked before owner opts in");
-
-    using (var denied = await Post(client, engineeringPath,
-        new StartEngineeringRunRequest(2, firstPlanHash)))
-        Check(denied.StatusCode == HttpStatusCode.Conflict &&
-              softwareModel.AssignedIds.Count == 0,
-            "wrong Technical Lead revision digest cannot start engineering");
-
-    // Phase 5: independent QA must not run on unfinished or stale
-    // engineering source. Human initiation is explicit; no hidden auto-QA.
-    var qaPath = "/api/tasks/" + taskBound.Id + "/qa-reviews";
-    using (var anonymous = new HttpClient { BaseAddress = client.BaseAddress })
-    using (var denied = await anonymous.GetAsync(qaPath + "/latest"))
-        Check(denied.StatusCode == HttpStatusCode.Unauthorized,
-            "independent QA reports remain owner-private");
-    using (var absent = await client.GetAsync(qaPath + "/latest"))
-    using (var body = await Body(absent))
-        Check(absent.StatusCode == HttpStatusCode.OK &&
-              body.RootElement.GetProperty("snapshot").ValueKind == JsonValueKind.Null,
-            "QA has not fabricated any report before owner requests it");
-
-    var reviewStore = new QaReviewStore(tasks,
-        new ImplementationPlanStore(tasks, interviews));
-    var engineeringStore = new EngineeringRunStore(tasks,
-        new ImplementationPlanStore(tasks, interviews));
-    var unfinished = engineeringStore.Start(taskBound.Id,
-        new ImplementationPlanStore(tasks, interviews).Read(taskBound.Id).Plan!);
-    using (var forbidden = await Post(client, qaPath,
-        new StartQaReviewRequest(unfinished.Id, secondPlanHash)))
-        Check(forbidden.StatusCode == HttpStatusCode.Conflict &&
-              qaModel.ReviewedFiles.Count == 0,
-            "QA refuses unfinished engineering source before any model call");
-    engineeringStore.Interrupt(taskBound.Id, unfinished.Id);
-
-    string engineeringRunId;
-    using (var admitted = await Post(client, engineeringPath,
-        new StartEngineeringRunRequest(2, secondPlanHash)))
-    using (var body = await Body(admitted))
-    {
-        engineeringRunId = body.RootElement.GetProperty("id").GetString()!;
-        Check(admitted.StatusCode == HttpStatusCode.Accepted &&
-              body.RootElement.GetProperty("planSha256").GetString() == secondPlanHash &&
-              body.RootElement.GetProperty("state").GetString() == "Running",
-            "owner starts task-by-task engineer run bound to exact approved plan");
-    }
-    EngineeringRunSnapshot? engineeringResult = null;
-    for (var attempt = 0; attempt < 160; attempt++)
-    {
-        using var progress = await client.GetAsync(
-            engineeringPath + "/" + engineeringRunId);
-        using var document = await Body(progress);
-        if (document.RootElement.GetProperty("job").GetProperty("state")
-            .GetString() == "Running")
-        {
-            await Task.Delay(25);
-            continue;
-        }
-        engineeringResult = new EngineeringRunStore(tasks,
-            new ImplementationPlanStore(tasks, interviews))
-            .Get(taskBound.Id, engineeringRunId);
-        break;
-    }
-    Check(engineeringResult?.Job.State == "Generated" &&
-          engineeringResult.Job.Model == "qwen2.5-coder:14b" &&
-          engineeringResult.Tasks.Count == 2 &&
-          engineeringResult.Tasks.All(t => t.State == "Completed") &&
-          engineeringResult.Files.Count == 2 &&
-          engineeringResult.Files.Any(f => f.Path == "index.html") &&
-          engineeringResult.Files.Any(f => f.Path == "app.js") &&
-          engineeringResult.Events.Any(e => e.Kind == "EngineeringTaskStarted") &&
-          engineeringResult.Events.Count(e => e.Kind == "EngineeringTaskCompleted") == 2,
-        "each approved engineer task persists source and exact durable event history");
-    var aetReceipts = new EngineeringMessageStore(tasks).List(taskBound.Id);
-    Check(aetReceipts.Count == 4 &&
-          aetReceipts.Select(m => m.Kind).SequenceEqual(
-              ["TaskAssignment","TaskCompleted","TaskAssignment","TaskCompleted"]) &&
-          aetReceipts.All(m => m.RunId == engineeringRunId && m.PlanSha256 == secondPlanHash) &&
-          aetReceipts[0].FromAgent == "TechnicalLead" &&
-          aetReceipts[1].FromAgent == "SoftwareEngineer" &&
-          aetReceipts[3].SourceSha256 == QaReviewStore.Fingerprint(engineeringResult!.Files),
-        "assignment and completion receipts bind actual saved revisions");
-    Check(new EngineeringMessageStore(tasks).List(taskBound.Id, aetReceipts[1].Sequence)
-          .SequenceEqual(aetReceipts.Skip(2)),
-        "durable message cursor replays without duplication");
-    var aetActivityPath = "/api/tasks/" + taskBound.Id + "/engineering-activity";
-    var aetActivity = new EngineeringActivityStore(tasks).Read(taskBound.Id);
-    Check(aetActivity.Events.Select(e => e.Sequence).SequenceEqual(
-              Enumerable.Range(1,aetActivity.Events.Count).Select(i => (long)i)) &&
-          aetActivity.Events.Count(e => e.Kind == "TaskAssignment") == 2 &&
-          aetActivity.Events.Count(e => e.Kind == "TaskCompleted") == 2 &&
-          aetActivity.Events.Last(e => e.Kind == "TaskCompleted").SourceSha256 ==
-              QaReviewStore.Fingerprint(engineeringResult!.Files),
-        "project activity replays contiguous actual assignment and source evidence");
-    var aetFirstPage = new EngineeringActivityStore(tasks).Read(taskBound.Id,0,2);
-    Check(aetFirstPage.Events.Count == 2 &&
-          new EngineeringActivityStore(tasks).Read(taskBound.Id,
-              aetFirstPage.Events[^1].Sequence).Events.First().Sequence == 3,
-        "activity cursor replays a bounded page without gaps");
-    using (var anonymous = new HttpClient { BaseAddress = client.BaseAddress })
-    using (var denied = await anonymous.GetAsync(aetActivityPath))
-        Check(denied.StatusCode == HttpStatusCode.Unauthorized,
-            "engineering activity requires owner authentication");
-    using (var invalidActivity = await client.GetAsync(aetActivityPath + "?after=-1"))
-        Check(invalidActivity.StatusCode == HttpStatusCode.BadRequest,
-            "negative activity cursor fails closed");
-    using (var response = await client.GetAsync(aetActivityPath + "?limit=2"))
-    using (var body = await Body(response))
-        Check(response.StatusCode == HttpStatusCode.OK &&
-              body.RootElement.GetProperty("taskId").GetString() == taskBound.Id &&
-              body.RootElement.GetProperty("events").GetArrayLength() == 2,
-            "activity endpoint is scoped to one project and bounded page");
-    // Exercise the same application-only publication boundary future role
-    // invocations use. This is injected test data, not a live model result.
-    var delegationStore = new EngineeringDelegationStore(tasks);
-    var messagePolicy = delegationStore.Propose(taskBound.Id,
-        new ProposeDelegationRequest(1, secondPlanHash, ["SendMessage"]));
-    var approvedMessagePolicy = delegationStore.Approve(taskBound.Id,
-        new ApproveDelegationRequest(messagePolicy.Revision,messagePolicy.PolicySha256,
-            "APPROVE " + messagePolicy.PolicySha256));
-    var communicationStore = new AgentCommunicationStore(tasks);
-    var aetMessageContext = new AgentCommunicationContext(taskBound.Id,engineeringRunId,
-        aetReceipts[2].WorkItemId,aetReceipts[2].Sequence,"SoftwareEngineer",
-        aetReceipts[3].SourceSha256,approvedMessagePolicy.Revision,
-        approvedMessagePolicy.PolicySha256,Guid.NewGuid().ToString("N"));
-    var aetMessageDraft = new AgentCommunicationDraft("ProductOwner",
-        "ClarificationRequested","Please clarify the approved storage approach.",
-        EvidenceSequence: aetReceipts[3].Sequence);
-    var aetSent = communicationStore.Publish(aetMessageContext,aetMessageDraft);
-    Check(communicationStore.Publish(aetMessageContext,aetMessageDraft) == aetSent &&
-          new AgentCommunicationStore(tasks).List(taskBound.Id,role:"ProductOwner",
-              direction:"inbox").Single() == aetSent &&
-          communicationStore.List(taskBound.Id,role:"SoftwareEngineer",
-              direction:"outbox").Single() == aetSent,
-        "durable inbox/outbox deduplicates identical host message and survives reopen");
-    void RejectMessage(Action action, string expected)
-    {
-        try { action(); Check(false,"message should fail closed: " + expected); }
-        catch (StoreFailure error) { Check(error.Code == expected,"message rejected: " + expected); }
-    }
-    RejectMessage(() => communicationStore.Publish(aetMessageContext,aetMessageDraft with { Summary = "Changed" }),
-        "IDEMPOTENCY_CONFLICT");
-    RejectMessage(() => communicationStore.Publish(aetMessageContext with {
-        MessageId = Guid.NewGuid().ToString("N"), SourceSha256 = new string('0',64)
-    },aetMessageDraft),"STALE_SOURCE_RUN");
-    RejectMessage(() => communicationStore.Publish(aetMessageContext with {
-        MessageId = Guid.NewGuid().ToString("N"), TaskId = new string('0',32)
-    },aetMessageDraft),"NOT_FOUND");
-    RejectMessage(() => communicationStore.Publish(aetMessageContext,aetMessageDraft with { Kind = "VerificationCompleted" }),
-        "INVALID_AGENT_MESSAGE");
-    var aetReplyContext = aetMessageContext with {
-        FromAgent = "SolutionArchitect", MessageId = Guid.NewGuid().ToString("N")
-    };
-    var aetReply = communicationStore.Publish(aetReplyContext,new AgentCommunicationDraft(
-        "SoftwareEngineer","ClarificationProvided","Follow the approved architecture.",aetSent.Sequence));
-    Check(aetReply.Depth == 1 && aetReply.AssignmentSequence == aetSent.AssignmentSequence,
-        "replies preserve assignment correlation and bounded depth");
-    RejectMessage(() => communicationStore.Publish(aetMessageContext with {
-        MessageId = Guid.NewGuid().ToString("N")
-    },aetMessageDraft with { EvidenceSequence = long.MaxValue }),"INVALID_AGENT_MESSAGE");
-    var aetLastReply = aetReply;
-    for (var aetDepth = 2; aetDepth <= AgentCommunicationStore.MaxReplyDepth; aetDepth++)
-    {
-        aetLastReply = communicationStore.Publish(aetMessageContext with {
-            FromAgent = aetLastReply.ToAgent, MessageId = Guid.NewGuid().ToString("N")
-        },new AgentCommunicationDraft(aetLastReply.FromAgent,"ClarificationProvided",
-            "Acknowledged the approved architecture.",aetLastReply.Sequence));
-        Check(aetLastReply.Depth == aetDepth,"reply depth is computed by host");
-    }
-    RejectMessage(() => communicationStore.Publish(aetMessageContext with {
-        FromAgent = aetLastReply.ToAgent, MessageId = Guid.NewGuid().ToString("N")
-    },new AgentCommunicationDraft(aetLastReply.FromAgent,"ClarificationProvided",
-        "Another reply.",aetLastReply.Sequence)),"AGENT_CONVERSATION_LIMIT");
-    delegationStore.Revoke(taskBound.Id,new ApproveDelegationRequest(
-        approvedMessagePolicy.Revision,approvedMessagePolicy.PolicySha256,
-        "REVOKE " + approvedMessagePolicy.PolicySha256));
-    RejectMessage(() => communicationStore.Publish(aetMessageContext with {
-        MessageId = Guid.NewGuid().ToString("N")
-    },aetMessageDraft),"DELEGATION_NOT_AUTHORIZED");
-    using (var response = await client.GetAsync(
-        "/api/tasks/" + taskBound.Id + "/agent-communications?role=SoftwareEngineer&direction=inbox"))
-    using (var body = await Body(response))
-        Check(response.StatusCode == HttpStatusCode.OK &&
-              body.RootElement.GetProperty("messages").GetArrayLength() == 4,
-            "authenticated agent inbox reports actual persisted replies");
-    var aetProposalActivity = new EngineeringActivityStore(tasks).Read(taskBound.Id,
-        aetActivity.LastSequence).Events.Where(e => e.Origin == "AgentProposal").ToArray();
-    Check(aetProposalActivity.Length == 9 &&
-          aetProposalActivity.Count(e => e.ReferenceId == aetSent.MessageId) == 1 &&
-          aetProposalActivity.All(e => !e.Label.Contains("approved storage approach")),
-        "activity distinguishes agent proposals from observations, deduplicates and omits raw text");
-    // Exercise the observation boundary with injected metadata only. CI has no
-    // real Ollama inference and must not claim provider or model qualification.
-    var aetBeforeProvider = new EngineeringActivityStore(tasks).Read(taskBound.Id).LastSequence;
-    Check(EngineeringProviderActivity.StartProvider("qwen2.5-coder:14b",
-        MafAgentPurpose.SoftwareEngineer,CancellationToken.None) is null,
-        "provider telemetry cannot attribute an unscoped request");
-    using (EngineeringProviderActivity.Enter(tasks,taskBound.Id,"SoftwareEngineer",engineeringRunId))
-    {
-        Check(EngineeringProviderActivity.StartProvider("qwen2.5-coder:14b",
-            MafAgentPurpose.QaEngineer,CancellationToken.None) is null,
-            "provider telemetry rejects mismatched role attribution");
-        using (var observed = EngineeringProviderActivity.StartProvider("qwen2.5-coder:14b",
-            MafAgentPurpose.SoftwareEngineer,CancellationToken.None))
-            observed!.Complete();
-        using (var stopped = EngineeringProviderActivity.StartProvider("qwen2.5-coder:14b",
-            MafAgentPurpose.SoftwareEngineer,CancellationToken.None)) { }
-    }
-    var aetProviderEvents = new EngineeringActivityStore(tasks).Read(taskBound.Id,
-        aetBeforeProvider).Events;
-    Check(aetProviderEvents.Select(e => e.Kind).SequenceEqual(
-              ["OllamaRequestStarted","OllamaResponseAccepted",
-               "OllamaRequestStarted","OllamaRequestStopped"]) &&
-          aetProviderEvents.All(e => e.AgentId == "SoftwareEngineer" &&
-              e.Model == "qwen2.5-coder:14b") &&
-          aetProviderEvents[0].ReferenceId == aetProviderEvents[1].ReferenceId,
-        "provider lifecycle metadata correlates start and result without model content");
-    var aetLeaseStore=new InferenceLeaseStore(tasks);
-    var aetLeaseHistory=aetLeaseStore.List(taskBound.Id);
-    Check(aetLeaseHistory.Count==2 && aetLeaseHistory.Any(x=>x.State=="ResponseAccepted") &&
-        aetLeaseHistory.Any(x=>x.State=="Stopped") &&
-        aetLeaseHistory.All(x=>x.FinishedUtc is not null && x.ReferenceId==engineeringRunId),
-        "actual scoped provider lifecycle has durable terminal lease receipts");
-    using(EngineeringProviderActivity.Enter(tasks,taskBound.Id,"SoftwareEngineer",engineeringRunId))
-    using(var abandoned=EngineeringProviderActivity.StartProvider("qwen2.5-coder:14b",
-        MafAgentPurpose.SoftwareEngineer,CancellationToken.None))
-    {
-        var active=aetLeaseStore.List(taskBound.Id).Single(x=>x.State=="Active");
-        new InferenceLeaseStore(tasks).Recover();
-        new InferenceLeaseStore(tasks).Recover();
-        try{abandoned!.Complete();Check(false,"interrupted lease cannot accept late result");}
-        catch(StoreFailure e)when(e.Code=="INFERENCE_LEASE_INTERRUPTED")
-        {Check(true,"late provider result is rejected after recovery");}
-        Check(aetLeaseStore.List(taskBound.Id).Single(x=>x.Id==active.Id).State=="Interrupted",
-            "startup reconciliation is idempotent and does not fabricate completion or replay work");
-    }
-    using(var aetLeaseResponse=await client.GetAsync("/api/tasks/"+taskBound.Id+"/inference-leases"))
-    using(var aetLeaseBody=await Body(aetLeaseResponse))
-        Check(aetLeaseResponse.StatusCode==HttpStatusCode.OK &&
-            aetLeaseBody.RootElement.GetProperty("leases").GetArrayLength()==3,
-            "owner can inspect recovered provider work receipts");
-    // Persist a separate, read-only lead review against the exact generated revision.
-    var aetLeadStore = new LeadReviewStore(tasks);
-    var aetLeadPlan = new ImplementationPlanStore(tasks,interviews).Read(taskBound.Id).Plan!;
-    var aetLeadSnapshot = engineeringStore.Get(taskBound.Id,engineeringRunId);
-    var aetLeadJob = aetLeadStore.Start(taskBound.Id,aetLeadSnapshot,aetLeadPlan,"qwen3.5:4b");
-    foreach(var aetLeadFile in aetLeadSnapshot.Files)
-        aetLeadStore.Save(taskBound.Id,aetLeadJob.Id,aetLeadFile,
-            new LeadFileAssessment("Approved","No static concerns in this injected fixture.",[]));
-    aetLeadStore.Finish(taskBound.Id,aetLeadJob.Id,"Reviewed");
-    var aetLeadSaved = new LeadReviewStore(tasks).Get(taskBound.Id,aetLeadJob.Id);
-    Check(aetLeadSaved.Current && aetLeadSaved.Disposition=="Approved" &&
-        aetLeadSaved.Reports.Count==aetLeadSnapshot.Files.Count &&
-        QaReviewStore.Fingerprint(engineeringStore.Get(taskBound.Id,engineeringRunId).Files)==aetLeadJob.SourceSha256,
-        "independent lead review persists exact revision without altering source");
-    using(var aetLeadResponse=await client.GetAsync("/api/tasks/"+taskBound.Id+"/lead-reviews/latest"))
-    using(var aetLeadBody=await Body(aetLeadResponse))
-        Check(aetLeadResponse.StatusCode==HttpStatusCode.OK &&
-            aetLeadBody.RootElement.GetProperty("snapshot").GetProperty("disposition").GetString()=="Approved",
-            "owner can retrieve durable static lead review");
-    var aetLeadPath = "/api/tasks/"+taskBound.Id+"/lead-reviews";
-    using(var aetMissing=await Post(client,aetLeadPath,new StartQaReviewRequest(engineeringRunId,secondPlanHash)))
-        Check(aetMissing.StatusCode==HttpStatusCode.ServiceUnavailable,
-            "lead review cannot invoke an uninstalled default model");
-    using(var aetSelect=await Post(client,"/api/tasks/"+taskBound.Id+"/agent-models/LeadSoftwareEngineer",
-        new {model="qwen3.5:4b"}))
-        Check(aetSelect.StatusCode==HttpStatusCode.OK,"owner may choose installed independent reviewer model");
-    using(var aetStale=await Post(client,aetLeadPath,new StartQaReviewRequest(engineeringRunId,firstPlanHash)))
-        Check(aetStale.StatusCode==HttpStatusCode.Conflict,"lead review rejects wrong approved plan digest");
-    string aetLiveLeadId;
-    using(var aetAdmitted=await Post(client,aetLeadPath,new StartQaReviewRequest(engineeringRunId,secondPlanHash)))
-    using(var aetBody=await Body(aetAdmitted))
-    {
-        Check(aetAdmitted.StatusCode==HttpStatusCode.Accepted,"owner admits independent lead review through API");
-        aetLiveLeadId=aetBody.RootElement.GetProperty("id").GetString()!;
-    }
-    LeadReviewSnapshot? aetLiveLead=null;
-    for(int aetAttempt=0;aetAttempt<100;aetAttempt++)
-    {
-        aetLiveLead=aetLeadStore.Get(taskBound.Id,aetLiveLeadId);
-        if(aetLiveLead.Job.State!="Running") break;
-        await Task.Delay(50);
-    }
-    Check(aetLiveLead?.Job.State=="Reviewed" && aetLiveLead.Disposition=="ChangesRequested" &&
-        aetLiveLead.Reports.SelectMany(x=>x.Assessment.Findings).Any(x=>x.Severity=="Major") &&
-        QaReviewStore.Fingerprint(engineeringStore.Get(taskBound.Id,engineeringRunId).Files)==aetLeadJob.SourceSha256,
-        "injected reviewer executes actual owner-admitted workflow, saves a concern and leaves source unchanged; state=" + aetLiveLead?.Job.State + ", error=" + aetLiveLead?.Job.ErrorCode);
-    var aetIssues = new EngineeringIssueStore(tasks).Read(taskBound.Id);
-    Check(aetIssues.CurrentSource && aetIssues.Issues.Count==1 &&
-        aetIssues.Issues.Single().Origin=="LeadSoftwareEngineer" &&
-        aetIssues.Issues.Single().State=="NeedsTriage" &&
-        aetIssues.Issues.Single().SourceSha256==aetLeadJob.SourceSha256 &&
-        aetIssues.Issues.Single().References.Single().ReviewId==aetLiveLeadId,
-        "unified issue projection preserves actual independent finding and exact revision");
-    using(var aetAnonymous=new HttpClient {BaseAddress=client.BaseAddress})
-    using(var aetDenied=await aetAnonymous.GetAsync("/api/tasks/"+taskBound.Id+"/engineering-issues"))
-        Check(aetDenied.StatusCode==HttpStatusCode.Unauthorized,"unified findings remain owner-private");
-    var aetIssueId=aetIssues.Issues.Single().Id;
-    var aetChallengePolicy=delegationStore.Propose(taskBound.Id,
-        new ProposeDelegationRequest(2,secondPlanHash,["SendMessage","ScheduleWork"]));
-    aetChallengePolicy=delegationStore.Approve(taskBound.Id,new ApproveDelegationRequest(
-        aetChallengePolicy.Revision,aetChallengePolicy.PolicySha256,"APPROVE "+aetChallengePolicy.PolicySha256));
-    var aetChallengeContext=aetMessageContext with {
-        PolicyRevision=aetChallengePolicy.Revision,PolicySha256=aetChallengePolicy.PolicySha256,
-        MessageId=Guid.NewGuid().ToString("N") };
-    var aetArchitectureChoice=DraftArchitecturePolicy.Readiness(tasks,interviews,taskBound.Id)
-        .ApprovedChoices.First().ProposalSha256;
-    var aetChallengeDraft=new AgentCommunicationDraft("ProductOwner","FindingChallenged",
-        "Please reconcile this finding with the approved architecture.",
-        IssueId:aetIssueId,ArchitectureChoiceSha256:aetArchitectureChoice);
-    RejectMessage(()=>communicationStore.Publish(aetChallengeContext,
-        aetChallengeDraft with {IssueId=new string('0',64)}),"INVALID_AGENT_MESSAGE");
-    RejectMessage(()=>communicationStore.Publish(aetChallengeContext,
-        aetChallengeDraft with {ArchitectureChoiceSha256=new string('0',64)}),"INVALID_AGENT_MESSAGE");
-    RejectMessage(()=>communicationStore.Publish(aetChallengeContext with {FromAgent="QaEngineer"},
-        aetChallengeDraft),"INVALID_AGENT_MESSAGE");
-    var aetChallenge=communicationStore.Publish(aetChallengeContext,aetChallengeDraft);
-    Check(communicationStore.Publish(aetChallengeContext,aetChallengeDraft)==aetChallenge,
-        "identical issue challenge is idempotent");
-    var aetChallenged=new EngineeringIssueStore(tasks).Read(taskBound.Id).Issues.Single();
-    Check(aetChallenged.Id==aetIssueId && aetChallenged.State=="Challenged" &&
-        aetChallenged.Severity=="Major" && aetChallenged.Challenges.Single().MessageId==aetChallenge.MessageId &&
-        aetChallenged.Challenges.Single().ArchitectureChoiceSha256==aetArchitectureChoice,
-        "engineer challenges actual finding against approved evidence without self-dismissal or downgrade");
-    var aetDecisionContext=new IssueDecisionContext(taskBound.Id,engineeringRunId,aetLeadJob.SourceSha256,
-        "TechnicalLead",aetChallengePolicy.Revision,aetChallengePolicy.PolicySha256);
-    var aetDecisionDraft=new IssueDecisionDraft(aetIssueId,0,aetLiveLeadId,"ImplementationDefect",
-        "The approved architecture does not excuse the observed defect.",aetChallenge.MessageId);
-    var aetIssueStore=new EngineeringIssueStore(tasks);
-    RejectMessage(()=>aetIssueStore.Decide(aetDecisionContext with {FromAgent="SoftwareEngineer"},
-        aetDecisionDraft),"AGENT_CAPABILITY_DENIED");
-    RejectMessage(()=>aetIssueStore.Decide(aetDecisionContext,
-        aetDecisionDraft with {Classification="Deferred"}),"INVALID_INPUT");
-    RejectMessage(()=>aetIssueStore.Decide(aetDecisionContext,
-        aetDecisionDraft with {ChallengeMessageId=null}),"SOURCE_CHANGED");
-    var aetDecision=aetIssueStore.Decide(aetDecisionContext,aetDecisionDraft);
-    Check(aetIssueStore.Decide(aetDecisionContext,aetDecisionDraft)==aetDecision &&
-        aetIssueStore.Read(taskBound.Id).Issues.Single() is {State:"ConfirmedDefect",AssignedOwner:"SoftwareEngineer"},
-        "delegated Technical Lead arbitrates exact challenged finding and assigns repair ownership");
-    RejectMessage(()=>aetIssueStore.Decide(aetDecisionContext,
-        aetDecisionDraft with {Rationale="Conflicting decision cannot overwrite history."}),"IDEMPOTENCY_CONFLICT");
-    delegationStore.Revoke(taskBound.Id,new ApproveDelegationRequest(aetChallengePolicy.Revision,
-        aetChallengePolicy.PolicySha256,"REVOKE "+aetChallengePolicy.PolicySha256));
-    // Both review origins use the original owner-confirmed repair gate.
-    var aetLeadProposalPath="/api/tasks/"+taskBound.Id+"/repair-proposals";
-    RepairProposal aetLeadProposal;
-    using(var aetProposalResponse=await Post(client,aetLeadProposalPath,
-        new CreateRepairProposalRequest(null,aetLiveLeadId)))
-    using(var aetProposalBody=await Body(aetProposalResponse))
-    {
-        Check(aetProposalResponse.StatusCode==HttpStatusCode.Created &&
-            aetProposalBody.RootElement.GetProperty("qaReviewId").ValueKind==JsonValueKind.Null &&
-            aetProposalBody.RootElement.GetProperty("leadReviewId").GetString()==aetLiveLeadId,
-            "lead repair proposal preserves independent origin without fabricating a QA review");
-        aetLeadProposal=new RepairProposalStore(tasks).Latest(taskBound.Id)!;
-    }
-    using(var aetUntriaged=await Post(client,"/api/tasks/"+taskBound.Id+"/repair-cycles",
-        new StartRepairCycleRequest(aetLeadProposal.Id,"REPAIR "+aetLeadProposal.SourceSha256,
-            [new RepairSelection("app.js",0)])))
-        Check(aetUntriaged.StatusCode==HttpStatusCode.Conflict,
-            "Technical Lead arbitration alone does not bypass existing exact repair admission");
-    using(var aetLeadTriage=await Post(client,aetLeadProposalPath+"/"+aetLeadProposal.Id+"/triage",
-        new ClassifyRepairFindingRequest("app.js",0,"ImplementationDefect",
-            "Owner confirms the independent source concern against approved scope.")))
-        Check(aetLeadTriage.StatusCode==HttpStatusCode.OK,
-            "existing owner triage accepts authentic Lead Software Engineer evidence");
-    // Keep the generated source pinned to 14B but change QA alone.
-    // A different selected QA model must NOT invalidate source/plan binding.
-    using (var assignment = await Post(client,
-        "/api/tasks/" + taskBound.Id + "/agent-models/QaEngineer",
-        new { model = "qwen3.5:4b" }))
-        Check(assignment.StatusCode == HttpStatusCode.OK,
-            "owner can assign a distinct installed QA model before a new review");
-    Check(softwareModel.AssignedIds.SequenceEqual(["timer-interface","timer-state"]) &&
-          softwareModel.PreviousFileCountOnSecondTask == 1 &&
-          engineeringResult!.Files.Single(f => f.Path == "app.js")
-              .LastWorkItemId == "timer-state",
-        "Software Engineer gets prior source and records last task ownership");
-
-    // Read-only stack-aware source readiness follows the same owner/run ACL.
-    var readinessPath = engineeringPath + "/" + engineeringRunId + "/source-readiness";
-    using (var anonymous = new HttpClient { BaseAddress = client.BaseAddress })
-    using (var forbidden = await anonymous.GetAsync(readinessPath))
-        Check(forbidden.StatusCode == HttpStatusCode.Unauthorized,
-            "project source readiness requires owner authentication");
-    using (var response = await client.GetAsync(readinessPath))
-    using (var body = await Body(response))
-        Check(response.StatusCode == HttpStatusCode.OK &&
-              body.RootElement.GetProperty("runId").GetString() == engineeringRunId &&
-              body.RootElement.GetProperty("executionAvailable").GetBoolean() == false &&
-              body.RootElement.GetProperty("verificationStatus").GetString() ==
-                  "GENERATED_NOT_TESTED" &&
-              body.RootElement.GetProperty("projectKind").GetString() == "STATIC_WEB",
-            "source-readiness reports saved run without invoking a test runner");
-    using (var wrongRun = await client.GetAsync(
-        engineeringPath + "/" + new string('0', 32) + "/source-readiness"))
-        Check(wrongRun.StatusCode == HttpStatusCode.NotFound,
-            "source-readiness cannot read a different run");
-    using (var wrongTask = await client.GetAsync(
-        "/api/tasks/" + new string('0', 32) + "/engineering-runs/" +
-        engineeringRunId + "/source-readiness"))
-        Check(wrongTask.StatusCode == HttpStatusCode.NotFound,
-            "source-readiness cannot cross task boundary");
-
-    // UX-6B HTTP: preflight is bounded to the requested task/run, requires
-    // authentication and does not mutate source or perform execution.
-    var preflightPath = engineeringPath + "/" + engineeringRunId + "/static-web-preflight";
-    using (var anonymous = new HttpClient { BaseAddress = client.BaseAddress })
-    using (var forbidden = await anonymous.GetAsync(preflightPath))
-        Check(forbidden.StatusCode == HttpStatusCode.Unauthorized,
-            "static source preflight requires owner authentication");
-    using (var preflight = await client.GetAsync(preflightPath))
-    using (var body = await Body(preflight))
-        Check(preflight.StatusCode == HttpStatusCode.OK &&
-              body.RootElement.GetProperty("runId").GetString() == engineeringRunId &&
-              body.RootElement.GetProperty("sourceSha256").GetString() ==
-                  QaReviewStore.Fingerprint(engineeringResult!.Files) &&
-              body.RootElement.GetProperty("status").GetString() == "NO_ISSUES_DETECTED" &&
-              body.RootElement.GetProperty("verificationStatus").GetString() ==
-                  "GENERATED_NOT_TESTED" &&
-              body.RootElement.GetProperty("findings").GetArrayLength() == 0,
-            "authenticated preflight scans the correct saved source without calling tests");
-    using (var wrongRun = await client.GetAsync(
-        engineeringPath + "/" + new string('0', 32) + "/static-web-preflight"))
-        Check(wrongRun.StatusCode == HttpStatusCode.NotFound,
-            "preflight never reads an unrelated or nonexistent engineering run");
-    using (var wrongTask = await client.GetAsync(
-        "/api/tasks/" + new string('0', 32) + "/engineering-runs/" +
-        engineeringRunId + "/static-web-preflight"))
-        Check(wrongTask.StatusCode == HttpStatusCode.NotFound,
-            "preflight cannot mix task IDs or reuse another task's run");
-    using (var zip = await client.GetAsync(
-        engineeringPath + "/" + engineeringRunId + "/zip"))
-    {
-        var bytes = await zip.Content.ReadAsByteArrayAsync();
-        using var archive = new ZipArchive(new MemoryStream(bytes), ZipArchiveMode.Read);
-        Check(zip.StatusCode == HttpStatusCode.OK &&
-              archive.Entries.Select(e => e.FullName)
-                  .Order(StringComparer.Ordinal).SequenceEqual(["app.js","index.html"]),
-            "owner can export all completed engineer source without executing code");
-    }
-    using (var handoffs = await client.GetAsync(
-        "/api/tasks/" + taskBound.Id + "/agent-handoffs"))
-    using (var body = await Body(handoffs))
-        Check(body.RootElement.GetProperty("events").EnumerateArray()
-              .Any(e => e.GetProperty("kind").GetString() ==
-                  "EngineeringTaskCompleted" &&
-                  e.GetProperty("fromAgent").GetString() == "SoftwareEngineer" &&
-                  e.GetProperty("planSha256").GetString() == secondPlanHash),
-            "authentic MAF Software Engineer handoffs reference exact approved plan");
-
-    using (var wrong = await Post(client, qaPath,
-        new StartQaReviewRequest(engineeringRunId, firstPlanHash)))
-        Check(wrong.StatusCode == HttpStatusCode.Conflict &&
-              qaModel.ReviewedFiles.Count == 0,
-            "QA refuses obsolete Technical Lead plan identity");
-    // The same real coordinator and store used by HTTP, with only the local
-    // MAF IChatClient replaced. No generated code or Ollama is executed.
-    {
-        var qaSkillLedger = new SkillReviewStore(tasks);
-        var qaSkillCandidate = qaSkillLedger.Read(taskBound.Id)
-            .Single(item => item.Skill.Name == SkillReviewStore.QaSkill);
-        var qaSkillSelection = new QaSkillRequest(qaSkillCandidate.Skill.Name, 1,
-            qaSkillCandidate.ReviewSha256, Guid.NewGuid().ToString("N"));
-        var qaSkillRequest = new StartQaReviewRequest(engineeringRunId, secondPlanHash,
-            qaSkillSelection);
-        var qaSkillFactory = new Phase5FakeMafFactory();
-        var qaSkillCoordinator = new QaReviewCoordinator(tasks, interviews,
-            new ImplementationPlanStore(tasks, interviews), engineeringStore, reviewStore,
-            new MafQaEngineer(qaSkillFactory),
-            app!.Services.GetRequiredService<Microsoft.Extensions.Hosting.IHostApplicationLifetime>());
-        void RejectQaSkill(StartQaReviewRequest input, string expected)
-        {
-            try
-            {
-                _ = qaSkillCoordinator.Start(taskBound.Id, input, "qwen3.5:4b");
-                Check(false, "unexpected static QA skill admission");
-            }
-            catch (StoreFailure error)
-            {
-                Check(error.Code == expected, "QA skill rejects " + expected);
-            }
-        }
-        RejectQaSkill(qaSkillRequest, "STALE_SKILL_REVIEW");
-        var qaSkillApproval = new SkillReviewRequest(1, 0, qaSkillCandidate.ReviewSha256,
-            "ApproveLocalUse", "APPROVE LOCAL USE " + qaSkillCandidate.ReviewSha256, true);
-        qaSkillLedger.Review(taskBound.Id, qaSkillCandidate.Skill.Name, qaSkillApproval);
-        RejectQaSkill(qaSkillRequest with { Skill =
-            qaSkillSelection with { Name = "architecture-tradeoffs" } }, "INVALID_INPUT");
-        using (var qaSkillOverride = await Post(client, qaPath, qaSkillRequest))
-        using (var qaSkillOverrideBody = await Body(qaSkillOverride))
-            Check(qaSkillOverride.StatusCode == HttpStatusCode.BadRequest &&
-                qaSkillOverrideBody.RootElement.GetProperty("error").GetString() ==
-                    "SKILL_ADAPTER_UNAVAILABLE" && qaSkillLedger.ReadQaUses(taskBound.Id).Count == 0,
-                "explicit QA skill cannot fall back to another reviewer");
-        var skillQaJob = qaSkillCoordinator.Start(taskBound.Id, qaSkillRequest, "qwen3.5:4b");
-        for (var skillQaPoll = 0; skillQaPoll < 160 &&
-            reviewStore.Get(taskBound.Id, skillQaJob.Id).Job.State == "Running"; skillQaPoll++)
-            await Task.Delay(25);
-        var skillQaResult = reviewStore.Get(taskBound.Id, skillQaJob.Id);
-        var skillQaAudit = new SkillReviewStore(new TaskStore(root)).ReadQaUses(taskBound.Id).Single();
-        Check(skillQaResult.Job.State == "Reviewed" && skillQaResult.Reports.Count == 2 &&
-            qaSkillFactory.SkillContextsSeen == 2 && qaSkillFactory.ReferenceContextsSeen == 2 &&
-            qaSkillFactory.NoTools && skillQaAudit.ContentSha256 == qaSkillCandidate.Skill.ContentSha256 &&
-            skillQaAudit.QaReviewId == skillQaJob.Id && skillQaAudit.ReportsSaved == 2 &&
-            skillQaAudit.SourceSha256 == QaReviewStore.Fingerprint(engineeringResult!.Files) &&
-            skillQaAudit.PlanSha256 == secondPlanHash && skillQaAudit.Status == "Reviewed",
-            "QA skill attaches to exact saved files via MAF with no callable tools and durable audit");
-        RejectQaSkill(qaSkillRequest, "IDEMPOTENCY_CONFLICT");
-        using (var qaSkillAuditResponse = await client.GetAsync("/api/tasks/" +
-            taskBound.Id + "/skill-uses"))
-        using (var qaSkillAuditBody = await Body(qaSkillAuditResponse))
-            Check(qaSkillAuditResponse.StatusCode == HttpStatusCode.OK &&
-                qaSkillAuditBody.RootElement.GetProperty("qaEvents").GetArrayLength() == 1,
-                "owner-private skill usage exposes exact QA job evidence");
-        qaSkillLedger.Review(taskBound.Id, qaSkillCandidate.Skill.Name,
-            qaSkillApproval with { ExpectedRevision = 1, Decision = "Revoke",
-                Confirmation = "REVOKE " + qaSkillCandidate.ReviewSha256,
-                LocalUsePermissionConfirmed = false });
-        RejectQaSkill(qaSkillRequest with { Skill =
-            qaSkillSelection with { RequestId = Guid.NewGuid().ToString("N") } },
-            "STALE_SKILL_REVIEW");
-        Check(qaSkillLedger.ReadQaUses(taskBound.Id).Count == 1,
-            "rejected and replayed QA admissions roll back their jobs and usage events");
-    }
-    string qaReviewId;
-    using (var admitted = await Post(client, qaPath,
-        new StartQaReviewRequest(engineeringRunId, secondPlanHash)))
-    using (var body = await Body(admitted))
-    {
-        qaReviewId = body.RootElement.GetProperty("id").GetString()!;
-        Check(admitted.StatusCode == HttpStatusCode.Accepted &&
-              body.RootElement.GetProperty("engineeringRunId").GetString() ==
-                  engineeringRunId &&
-              body.RootElement.GetProperty("sourceSha256").GetString()!.Length == 64 &&
-              body.RootElement.GetProperty("state").GetString() == "Running",
-            "QA admission captures exact completed source fingerprint and approved plan");
-    }
-    QaReviewSnapshot? qaResult = null;
-    for (var attempt = 0; attempt < 160; attempt++)
-    {
-        using var progress = await client.GetAsync(qaPath + "/" + qaReviewId);
-        using var document = await Body(progress);
-        if (document.RootElement.GetProperty("job").GetProperty("state")
-                .GetString() == "Running")
-        {
-            await Task.Delay(25);
-            continue;
-        }
-        qaResult = reviewStore.Get(taskBound.Id, qaReviewId);
-        break;
-    }
-    Check(qaResult?.Job.State == "Reviewed" &&
-          qaResult.Job.Model == "qwen3.5:4b" &&
-          engineeringResult!.Job.Model == "qwen2.5-coder:14b" &&
-          qaResult.Reports.Count == 2 &&
-          qaResult.Reports.Sum(report =>
-              report.Assessment.Findings.Count) == 1 &&
-          qaResult.Reports.Single(report => report.Path == "app.js")
-              .Assessment.Findings.Single().Severity == "Major" &&
-          qaResult.Events.Count(e => e.Kind == "QaFileReviewed") == 2 &&
-          qaResult.Events.Any(e => e.Kind == "QaReviewCompleted"),
-        "independent QA persists two real static file reports with potential findings");
-    Check(qaModel.ReviewedFiles.Order(StringComparer.Ordinal)
-              .SequenceEqual(["app.js", "index.html"]) &&
-          qaResult!.Job.SourceSha256 ==
-              QaReviewStore.Fingerprint(engineeringResult!.Files) &&
-          reviewStore.Latest(taskBound.Id)?.Job.Id == qaReviewId,
-        "static QA received each exact source file and reports survive SQLite reload");
-    using (var savedHandoffs = await client.GetAsync(
-        "/api/tasks/" + taskBound.Id + "/agent-handoffs"))
-    using (var body = await Body(savedHandoffs))
-        Check(body.RootElement.GetProperty("events").EnumerateArray()
-            .Any(e => e.GetProperty("kind").GetString() == "QaStaticReportSaved" &&
-                      e.GetProperty("fromAgent").GetString() == "QaEngineer" &&
-                      e.GetProperty("planSha256").GetString() == secondPlanHash),
-            "QA handoff event records a report, not a fabricated test PASS");
-    using (var cross = await client.GetAsync(
-        "/api/tasks/" + task.Id + "/qa-reviews/" + qaReviewId))
-        Check(cross.StatusCode == HttpStatusCode.NotFound,
-            "QA report cannot be read through another project's URL");
-
-    using (var acceptanceResponse = await client.GetAsync(qaPath + "/" + qaReviewId))
-    using (var acceptanceBody = await Body(acceptanceResponse))
-    {
-        var savedAcceptance = acceptanceBody.RootElement.GetProperty("acceptance");
-        var savedPreflight = acceptanceBody.RootElement.GetProperty("staticPreflight");
-        Check(savedPreflight.GetProperty("runId").GetString() == engineeringRunId &&
-            savedPreflight.GetProperty("sourceSha256").GetString() == qaResult!.Job.SourceSha256 &&
-            savedPreflight.GetProperty("verificationStatus").GetString() == "GENERATED_NOT_TESTED" &&
-            qaResult.Events.Count(e => e.Kind == "QaStaticPreflightCaptured") == 1,
-            "QA persists one host-owned preflight bound to exact saved source; no runtime claims");
-        Check(acceptanceResponse.StatusCode == HttpStatusCode.OK &&
-            savedAcceptance.GetProperty("reviewId").GetString() == qaReviewId &&
-            savedAcceptance.GetProperty("planSha256").GetString() == secondPlanHash &&
-            savedAcceptance.GetProperty("sourceSha256").GetString() == qaResult!.Job.SourceSha256 &&
-            savedAcceptance.GetProperty("criteria").GetArrayLength() > 0 &&
-            savedAcceptance.GetProperty("criteria").EnumerateArray().All(c =>
-                c.GetProperty("verificationStatus").GetString() == "RequiresTesting") &&
-            savedAcceptance.GetProperty("findings").GetArrayLength() == 1 &&
-            savedAcceptance.GetProperty("criteria").EnumerateArray().Sum(c =>
-                c.GetProperty("implementationIndicators").GetArrayLength()) == 1 &&
-            qaResult!.Reports.Single(report => report.Path == "app.js")
-                .Assessment.ImplementationEvidence?.Count == 1 &&
-            qaResult.Reports.Single(report => report.Path == "index.html")
-                .Assessment.CrossFileObservations?.Count == 1 &&
-            savedAcceptance.GetProperty("crossFileEvidence").GetArrayLength() == 1 &&
-            savedAcceptance.GetProperty("crossFileEvidence")[0]
-                .GetProperty("causePath").GetString() == "app.js",
-            "HTTP QA acceptance view is derived from persisted exact plan and reports, never a test pass");
-    }
-
-    // R1 proposals are host-admitted evidence, never executable repair grants.
-    var proposalPath = "/api/tasks/" + taskBound.Id + "/repair-proposals";
-    using (var anonymous = new HttpClient { BaseAddress = client.BaseAddress })
-    using (var denied = await anonymous.GetAsync(proposalPath + "/latest"))
-        Check(denied.StatusCode == HttpStatusCode.Unauthorized,
-            "repair proposals remain private to the authenticated owner");
-    using (var invalid = await Post(client, proposalPath,
-        new CreateRepairProposalRequest("not-an-id")))
-        Check(invalid.StatusCode == HttpStatusCode.BadRequest,
-            "malformed QA reference cannot be admitted");
-    using (var wrongTask = await Post(client,
-        "/api/tasks/" + task.Id + "/repair-proposals",
-        new CreateRepairProposalRequest(qaReviewId)))
-        Check(wrongTask.StatusCode == HttpStatusCode.NotFound,
-            "QA evidence cannot be referenced from another task");
-    string repairProposalId;
-    using (var created = await Post(client, proposalPath,
-        new CreateRepairProposalRequest(qaReviewId)))
-    using (var body = await Body(created))
-    {
-        var repairJson = body.RootElement;
-        repairProposalId = repairJson.GetProperty("id").GetString()!;
-        var findings = repairJson.GetProperty("findings");
-        Check(created.StatusCode == HttpStatusCode.Created &&
-              repairJson.GetProperty("state").GetString() == "NeedsTriage" &&
-              repairJson.GetProperty("qaReviewId").GetString() == qaReviewId &&
-              repairJson.GetProperty("engineeringRunId").GetString() == engineeringRunId &&
-              repairJson.GetProperty("sourceSha256").GetString() ==
-                  qaResult!.Job.SourceSha256 &&
-              findings.GetArrayLength() == 1 &&
-              findings[0].GetProperty("classification").GetString() ==
-                  "NeedsVerification" &&
-              findings[0].GetProperty("path").GetString() == "app.js",
-            "R1 captures exact approved source-bound QA finding as unverified");
-    }
-    using (var duplicate = await Post(client, proposalPath,
-        new CreateRepairProposalRequest(qaReviewId)))
-    using (var body = await Body(duplicate))
-        Check(duplicate.StatusCode == HttpStatusCode.Created &&
-              body.RootElement.GetProperty("id").GetString() == repairProposalId,
-            "repeated proposal requests are idempotent");
-    using (var latestProposal = await client.GetAsync(proposalPath + "/latest"))
-    using (var body = await Body(latestProposal))
-        Check(latestProposal.StatusCode == HttpStatusCode.OK &&
-              body.RootElement.GetProperty("proposal")
-                  .GetProperty("id").GetString() == repairProposalId,
-            "R1 proposal survives a new SQLite read");
-
-    // Host-owned classification is not authorization to repair or execute code.
-    var triagePath = proposalPath + "/" + repairProposalId + "/triage";
-    var classification = new ClassifyRepairFindingRequest(
-        "app.js", 0, "NeedsVerification",
-        "Static QA has not established a functional test failure");
-    using (var invalidTriage = await Post(client, triagePath,
-        new ClassifyRepairFindingRequest("not-a-file", 0,
-            "ImplementationDefect", "No verified evidence exists for that file")))
-        Check(invalidTriage.StatusCode == HttpStatusCode.BadRequest,
-            "triage rejects finding identities absent from the immutable QA record");
-    using (var unsafeTriage = await Post(client, triagePath,
-        new ClassifyRepairFindingRequest("app.js", 0,
-            "ExecuteAndRepair", "Attempt to authorize model execution directly")))
-        Check(unsafeTriage.StatusCode == HttpStatusCode.BadRequest,
-            "triage cannot become model execution authorization");
-    using (var triaged = await Post(client, triagePath, classification))
-    using (var body = await Body(triaged))
-        Check(triaged.StatusCode == HttpStatusCode.OK &&
-              body.RootElement.GetProperty("classification").GetString() ==
-                  "NeedsVerification" &&
-              body.RootElement.GetProperty("proposalId").GetString() ==
-                  repairProposalId,
-            "classification records a non-executing owner triage decision");
-    using (var again = await Post(client, triagePath, classification))
-        Check(again.StatusCode == HttpStatusCode.OK,
-            "repeated identical owner classification is idempotent");
-    using (var conflict = await Post(client, triagePath,
-        classification with { Classification = "ImplementationDefect" }))
-        Check(conflict.StatusCode == HttpStatusCode.Conflict,
-            "append-only triage refuses conflicting reclassification");
-    using (var decisions = await client.GetAsync(triagePath))
-    using (var body = await Body(decisions))
-        Check(decisions.StatusCode == HttpStatusCode.OK &&
-              body.RootElement.GetProperty("decisions").GetArrayLength() == 1,
-            "triage decision is durably readable without source mutation");
-    var aetCombined=new EngineeringIssueStore(tasks).Read(taskBound.Id);
-    var aetCurrentQaIssue=aetCombined.Issues.Single(x=>x.Origin=="QaEngineer" &&
-        x.References.Any(reference=>reference.ReviewId==qaReviewId));
-    var aetHistoricalSkillIssues=aetCombined.Issues.Where(x=>x.Origin=="QaEngineer" &&
-        x.Id!=aetCurrentQaIssue.Id).ToArray();
-    Check(aetCombined.Issues.Count==4 &&
-        aetCurrentQaIssue.Classification=="NeedsVerification" &&
-        aetCurrentQaIssue.TriageHistory.Single().ReviewId==qaReviewId &&
-        aetCurrentQaIssue.LatestReview &&
-        aetCombined.Issues.Single(x=>x.Origin=="LeadSoftwareEngineer").State=="ConfirmedDefect" &&
-        aetHistoricalSkillIssues.Length==2 &&
-        aetHistoricalSkillIssues.All(x=>!x.LatestReview && x.TriageHistory.Count==0 &&
-            x.State=="NeedsTriage"),
-        "unified issue view preserves both reviewer origins, exact owner triage and historical skill findings");
-
-    // R2-R5 end-to-end fixture: explicit triage, authorized source-only
-    // repair, preservation of original files, and independent QA reassessment.
-    var latestRepairPath = "/api/tasks/" + taskBound.Id + "/repair-cycles";
-    var repairProposal = new RepairProposalStore(tasks);
-    var boundProposal = repairProposal.Latest(taskBound.Id)!;
-    using (var premature = await Post(client, latestRepairPath,
-        new StartRepairCycleRequest(boundProposal.Id,
-            "REPAIR " + boundProposal.SourceSha256,
-            [new RepairSelection("app.js", 0)])))
-        Check(premature.StatusCode == HttpStatusCode.Conflict,
-            "unconfirmed QA hypothesis cannot authorize Software Engineer repair");
-    using (var classified = await Post(client, triagePath,
-        new ClassifyRepairFindingRequest("app.js", 0,
-            "ImplementationDefect",
-            "Owner confirms this finding contradicts approved application behavior")))
-        Check(classified.StatusCode == HttpStatusCode.Conflict,
-            "existing append-only triage decision cannot silently be overwritten");
-
-    // This separate QA fixture needs a fresh review/triage decision because
-    // the first recorded decision was deliberately NeedsVerification.
-    string freshQaId;
-    using (var refreshedQa = await Post(client, qaPath,
-        new StartQaReviewRequest(engineeringRunId, secondPlanHash)))
-    using (var body = await Body(refreshedQa))
-    {
-        Check(refreshedQa.StatusCode == HttpStatusCode.Accepted,
-            "owner can request a fresh independent QA review");
-        freshQaId = body.RootElement.GetProperty("id").GetString()!;
-    }
-    QaReviewSnapshot? currentQa = null;
-    for (var attempt = 0; attempt < 160; attempt++)
-    {
-        currentQa = reviewStore.Get(taskBound.Id, freshQaId);
-        if (currentQa.Job.State != "Running") break;
-        await Task.Delay(25);
-    }
-    Check(currentQa?.Job.State == "Reviewed",
-        "fresh independent QA report completed before repairs");
-    using (var createdProposal = await Post(client, proposalPath,
-        new CreateRepairProposalRequest(currentQa!.Job.Id)))
-        Check(createdProposal.StatusCode == HttpStatusCode.Created,
-            "fresh QA evidence can create a distinct repair proposal");
-    var selectedRepairProposal = repairProposal.Latest(taskBound.Id)!;
-    var newTriagePath = proposalPath + "/" + selectedRepairProposal.Id + "/triage";
-    using (var ownerConfirmed = await Post(client, newTriagePath,
-        new ClassifyRepairFindingRequest("app.js", 0, "ImplementationDefect",
-            "Owner explicitly confirms Start handler defect against specification")))
-        Check(ownerConfirmed.StatusCode == HttpStatusCode.OK,
-            "owner can confirm and classify one source-bound defect");
-    var aetRepeatIssue=new EngineeringIssueStore(tasks).Read(taskBound.Id).Issues.Single(x=>x.Id==aetCurrentQaIssue.Id);
-    Check(aetRepeatIssue.References.Count==2 && aetRepeatIssue.State=="TriageConflict" &&
-        aetRepeatIssue.TriageHistory.Count==2,
-        "identical repeated findings deduplicate but conflicting decisions remain visible");
-
-    var authorized = new StartRepairCycleRequest(selectedRepairProposal.Id,
-        "REPAIR " + selectedRepairProposal.SourceSha256,
-        [new RepairSelection("app.js", 0)]);
-    string cycleId;
-    using (var started = await Post(client, latestRepairPath, authorized))
-    using (var body = await Body(started))
-    {
-        Check(started.StatusCode == HttpStatusCode.Accepted &&
-              body.RootElement.GetProperty("attempt").GetInt32() == 1 &&
-              body.RootElement.GetProperty("state").GetString() == "Running",
-            "explicitly classified finding starts bounded source-only repair");
-        cycleId = body.RootElement.GetProperty("id").GetString()!;
-    }
-    using (var replay = await Post(client, latestRepairPath, authorized))
-        Check(replay.StatusCode == HttpStatusCode.Conflict,
-            "same QA report cannot start a second overlapping repair");
-    RepairCycleSnapshot? repairOutcome = null;
-    for (var attempt = 0; attempt < 240; attempt++)
-    {
-        using var response = await client.GetAsync(latestRepairPath + "/" + cycleId);
-        using var body = await Body(response);
-        if (body.RootElement.GetProperty("cycle").GetProperty("state")
-            .GetString() is "Running" or "Generated" or "QaRunning")
-        {
-            await Task.Delay(25);
-            continue;
-        }
-        var cycleStore = new RepairCycleStore(tasks, engineeringStore,
-            reviewStore, repairProposal);
-        repairOutcome = cycleStore.Get(taskBound.Id, cycleId);
-        break;
-    }
-    // Emit fixed fixture status, not source, prompts, IDs, paths or raw
-    // exceptions. Distinguish terminal failures from exhausted polling.
-    Console.WriteLine("Repair fixture outcome: cycle=" +
-        (repairOutcome?.Cycle.State ?? "POLL_EXHAUSTED") +
-        "; cycleCode=" + (repairOutcome?.Cycle.ErrorCode ?? "NONE") +
-        "; engineering=" + (repairOutcome?.Engineering.Job.State ?? "NONE") +
-        "; engineeringCode=" + (repairOutcome?.Engineering.Job.ErrorCode ?? "NONE") +
-        "; qa=" + (repairOutcome?.Review?.Job.State ?? "NONE") +
-        "; qaCode=" + (repairOutcome?.Review?.Job.ErrorCode ?? "NONE") +
-        "; focused=" + qaModel.RepairFocusPaths.SequenceEqual(["app.js"]));
-    Check(repairOutcome?.Cycle.State == "QaReviewed" &&
-          repairOutcome.Review?.Job.State == "Reviewed" &&
-          repairOutcome.Engineering.Job.State == "Generated" &&
-          repairOutcome.Cycle.BaseSourceSha256 ==
-              QaReviewStore.Fingerprint(engineeringResult!.Files) &&
-          repairOutcome.Engineering.Files.Single(f => f.Path == "index.html")
-              .Sha256 == engineeringResult.Files.Single(f => f.Path == "index.html")
-                  .Sha256 &&
-          repairOutcome.Engineering.Files.Single(f => f.Path == "app.js")
-              .Sha256 != engineeringResult.Files.Single(f => f.Path == "app.js")
-                  .Sha256 &&
-          repairOutcome.StaticPreflight.VerificationStatus ==
-              "GENERATED_NOT_TESTED" &&
-          qaModel.RepairFocusPaths.SequenceEqual(["app.js"]),
-        "repaired source is distinct, original evidence immutable, QA independently rechecks owner-confirmed defect and no fake PASS");
-    Check(engineeringStore.Get(taskBound.Id, engineeringRunId).Files
-              .Single(f => f.Path == "app.js").Sha256 ==
-          engineeringResult!.Files.Single(f => f.Path == "app.js").Sha256,
-        "prior engineering run is unchanged after source-only repair");
-    var aetHistoricalIssues=new EngineeringIssueStore(tasks).Read(taskBound.Id,engineeringRunId);
-    var aetRepairedIssue=aetHistoricalIssues.Issues.Single(x=>x.Id==aetRepeatIssue.Id);
-    Check(!aetHistoricalIssues.CurrentSource && aetRepairedIssue.Id==aetRepeatIssue.Id &&
-        aetRepairedIssue.RepairCycleId==cycleId && aetRepairedIssue.RepairAttempt==1 &&
-        aetRepairedIssue.AssignedOwner=="SoftwareEngineer" &&
-        aetRepairedIssue.State=="AwaitingIndependentVerification",
-        "historical issue remains unclosed even after independent static repair review");
-    Check(new EngineeringIssueStore(tasks).Read(taskBound.Id).Issues.Any(x=>x.Origin=="QaEngineer"),
-        "recurring issue remains visible on repaired source");
-    var aetVerificationStore=new IssueVerificationStore(tasks);
-    var aetVerifyRequest=new VerifyEngineeringIssueRequest(engineeringRunId,aetRepairedIssue.Id,
-        repairOutcome!.Engineering.Job.Id,QaReviewStore.Fingerprint(repairOutcome.Engineering.Files));
-    var aetVerifyInput=aetVerificationStore.Prepare(taskBound.Id,aetVerifyRequest);
-    RejectMessage(()=>aetVerificationStore.Record(taskBound.Id,aetVerifyInput,
-        "SoftwareEngineer","qwen3.5:4b",new IssueVerificationAssessment("StillPresent",
-            "This is an unauthorized self-verification attempt.",1,"console.log",null)),
-        "AGENT_CAPABILITY_DENIED");
-    RejectMessage(()=>aetVerificationStore.Record(taskBound.Id,aetVerifyInput,
-        "QaEngineer","qwen3.5:4b",new IssueVerificationAssessment("StillPresent",
-            "This source citation was invented by the fixture.",999,"not present",null)),
-        "MODEL_OUTPUT_REJECTED");
-    var aetStaticResult=aetVerificationStore.Record(taskBound.Id,aetVerifyInput,
-        "QaEngineer","qwen3.5:4b",new IssueVerificationAssessment("ResolvedByStaticEvidence",
-            "Injected source observation does not establish functional behavior.",1,"console.log",null));
-    var aetAfterRecheck=new EngineeringIssueStore(tasks).Read(taskBound.Id,engineeringRunId)
-        .Issues.Single(x=>x.Id==aetRepairedIssue.Id);
-    Check(aetAfterRecheck.State=="AwaitingQualifiedVerification" &&
-        aetAfterRecheck.Verifications.Single().Id==aetStaticResult.Id &&
-        aetAfterRecheck.Verifications.Single().Current,
-        "explicit independent source recheck cannot close a functional concern or fabricate runtime verification");
-    using(var aetVerifyAnonymous=new HttpClient {BaseAddress=client.BaseAddress})
-    using(var aetDeniedVerify=await Post(aetVerifyAnonymous,"/api/tasks/"+taskBound.Id+"/engineering-issues/verify",aetVerifyRequest))
-        Check(aetDeniedVerify.StatusCode==HttpStatusCode.Unauthorized,
-            "independent recheck endpoint requires authenticated owner");
-    using(var aetVerifyResponse=await Post(client,"/api/tasks/"+taskBound.Id+"/engineering-issues/verify",aetVerifyRequest))
-    using(var aetVerifyBody=await Body(aetVerifyResponse))
-        Check(aetVerifyResponse.StatusCode==HttpStatusCode.OK &&
-            aetVerifyBody.RootElement.GetProperty("agentId").GetString()=="QaEngineer" &&
-            aetVerifyBody.RootElement.GetProperty("assessment").GetProperty("outcome").GetString()=="StillPresent",
-            "host selects the originating independent reviewer; injected model recheck is persisted");
-    Check(new EngineeringIssueStore(tasks).Read(taskBound.Id,engineeringRunId).Issues
-        .Single(x=>x.Id==aetRepairedIssue.Id) is {State:"StillPresent",Verifications.Count:2},
-        "explicit repeated independent verification retains evidence and reopens the issue");
-
-    // The QA proposal and its populated triage/cycle children must survive
-    // the old mandatory-QA foreign key migration. Work only in a DB copy.
-    var aetMigrationRoot=Path.Combine(root,"aet-legacy-proposals");
-    // Provision the disposable database using the same private storage
-    // creation path as production before SQLite's backup API opens it.
-    // The subsequent backup replaces its contents, not its permissions.
-    _=new TaskStore(aetMigrationRoot);
-    var aetMigrationPath=Path.Combine(aetMigrationRoot,"codingassistant.db");
-    using(var aetOriginalDb=new Microsoft.Data.Sqlite.SqliteConnection("Data Source="+Path.Combine(root,"codingassistant.db")+";Pooling=False"))
-    using(var aetLegacyDb=new Microsoft.Data.Sqlite.SqliteConnection("Data Source="+aetMigrationPath+";Pooling=False"))
-    {
-        aetOriginalDb.Open();aetLegacyDb.Open();
-        aetOriginalDb.BackupDatabase(aetLegacyDb);
-        using(var aetForeignKeys=aetLegacyDb.CreateCommand())
-        {aetForeignKeys.CommandText="PRAGMA foreign_keys=OFF";aetForeignKeys.ExecuteNonQuery();}
-        using var aetLegacyTx=aetLegacyDb.BeginTransaction();
-        using(var aetLegacySchema=aetLegacyDb.CreateCommand())
-        {
-            aetLegacySchema.Transaction=aetLegacyTx;
-            aetLegacySchema.CommandText="""
-                DELETE FROM repair_triage_decisions WHERE proposal_id IN
-                    (SELECT id FROM repair_proposals WHERE lead_review_id IS NOT NULL);
-                DELETE FROM repair_proposals WHERE lead_review_id IS NOT NULL;
-                CREATE TABLE repair_proposals_old_fixture(
-                    id TEXT PRIMARY KEY NOT NULL,task_id TEXT NOT NULL REFERENCES tasks(id),
-                    qa_review_id TEXT NOT NULL UNIQUE REFERENCES qa_reviews(id),
-                    engineering_run_id TEXT NOT NULL REFERENCES engineering_runs(id),
-                    source_sha256 TEXT NOT NULL,plan_revision INTEGER NOT NULL,plan_sha256 TEXT NOT NULL,
-                    spec_version INTEGER NOT NULL,spec_sha256 TEXT NOT NULL,architecture_sha256 TEXT NOT NULL,
-                    state TEXT NOT NULL CHECK(state='NeedsTriage'),findings_json TEXT NOT NULL,created_utc TEXT NOT NULL
-                );
-                INSERT INTO repair_proposals_old_fixture
-                    SELECT id,task_id,qa_review_id,engineering_run_id,source_sha256,plan_revision,plan_sha256,
-                        spec_version,spec_sha256,architecture_sha256,state,findings_json,created_utc FROM repair_proposals;
-                DROP TABLE repair_proposals;
-                ALTER TABLE repair_proposals_old_fixture RENAME TO repair_proposals;
-                CREATE INDEX repair_proposal_by_task ON repair_proposals(task_id,created_utc DESC,id DESC);
-                """;
-            aetLegacySchema.ExecuteNonQuery();
-        }
-        aetLegacyTx.Commit();
-    }
-    var aetMigratedTasks=new TaskStore(aetMigrationRoot);
-    var aetMigratedProposals=new RepairProposalStore(aetMigratedTasks);
-    aetMigratedProposals.Initialize();
-    aetMigratedProposals.Initialize();
-    var aetMigratedProposal=aetMigratedProposals.Latest(taskBound.Id);
-    Check(aetMigratedProposal?.Id==selectedRepairProposal.Id &&
-        aetMigratedProposal.QaReviewId==selectedRepairProposal.QaReviewId &&
-        aetMigratedProposal.LeadReviewId is null &&
-        new RepairTriageStore(aetMigratedTasks).List(taskBound.Id,selectedRepairProposal.Id).Count==1,
-        "populated QA-only proposal migration preserves exact proposal and child triage");
-    using(var aetMigratedDb=new Microsoft.Data.Sqlite.SqliteConnection("Data Source="+aetMigrationPath+";Pooling=False"))
-    {
-        aetMigratedDb.Open();
-        using var aetCheck=aetMigratedDb.CreateCommand();
-        aetCheck.CommandText="PRAGMA foreign_key_check";
-        using(var aetRows=aetCheck.ExecuteReader())
-            Check(!aetRows.Read(),"legacy proposal migration preserves foreign key integrity");
-        aetCheck.CommandText="SELECT proposal_id FROM repair_cycles WHERE id=@id";
-        aetCheck.Parameters.AddWithValue("@id",cycleId);
-        Check((string?)aetCheck.ExecuteScalar()==selectedRepairProposal.Id,
-            "legacy proposal migration preserves populated repair cycle reference");
-    }
-
-    // A real Windows installation can already contain 1-3 approved repairs.
-    // Exercise in-place migration of its populated SQLite CHECK constraint,
-    // including preservation of all original cycle metadata and source refs.
-    var repairDatabasePath = Path.Combine(root, "codingassistant.db");
-    using (var oldDb = new Microsoft.Data.Sqlite.SqliteConnection(
-        "Data Source=" + repairDatabasePath))
-    {
-        oldDb.Open();
-        using var migration = oldDb.BeginTransaction();
-        using (var old = oldDb.CreateCommand())
-        {
-            old.Transaction = migration;
-            old.CommandText = """
-                CREATE TABLE repair_cycles_old_fixture (
-                    id TEXT PRIMARY KEY NOT NULL,
-                    task_id TEXT NOT NULL REFERENCES tasks(id),
-                    proposal_id TEXT NOT NULL UNIQUE REFERENCES repair_proposals(id),
-                    base_run_id TEXT NOT NULL REFERENCES engineering_runs(id),
-                    engineering_run_id TEXT NOT NULL UNIQUE REFERENCES engineering_runs(id),
-                    qa_review_id TEXT REFERENCES qa_reviews(id),
-                    base_source_sha256 TEXT NOT NULL,
-                    work_item_id TEXT NOT NULL,
-                    state TEXT NOT NULL CHECK(state IN
-                        ('Running','Generated','QaRunning','QaReviewed','Failed','Interrupted')),
-                    attempt INTEGER NOT NULL CHECK(attempt BETWEEN 1 AND 3),
-                    error_code TEXT,
-                    findings_json TEXT NOT NULL,
-                    created_utc TEXT NOT NULL, updated_utc TEXT NOT NULL
-                );
-                INSERT INTO repair_cycles_old_fixture
-                SELECT * FROM repair_cycles;
-                DROP TABLE repair_cycles;
-                ALTER TABLE repair_cycles_old_fixture RENAME TO repair_cycles;
-                CREATE INDEX repair_cycles_latest
-                    ON repair_cycles(task_id,created_utc DESC,id DESC);
-                """;
-            _ = old.ExecuteNonQuery();
-        }
-        migration.Commit();
-    }
-    var upgradedRepairs = new RepairCycleStore(tasks, engineeringStore,
-        reviewStore, repairProposal);
-    upgradedRepairs.Initialize();
-    var keptCycle = upgradedRepairs.Get(taskBound.Id, cycleId);
-    using (var inspectedDb = new Microsoft.Data.Sqlite.SqliteConnection(
-        "Data Source=" + repairDatabasePath))
-    {
-        inspectedDb.Open();
-        using var schemaCheck = inspectedDb.CreateCommand();
-        schemaCheck.CommandText = """
-            SELECT sql FROM sqlite_master
-            WHERE type='table' AND name='repair_cycles'
-            """;
-        var newSchema = (string?)schemaCheck.ExecuteScalar() ?? "";
-        Check(keptCycle.Cycle.Id == cycleId &&
-              keptCycle.Cycle.Attempt == 1 &&
-              keptCycle.Cycle.ProposalId == selectedRepairProposal.Id &&
-              keptCycle.Cycle.BaseSourceSha256 ==
-                  repairOutcome!.Cycle.BaseSourceSha256 &&
-              keptCycle.Engineering.Files.Count == repairOutcome.Engineering.Files.Count &&
-              newSchema.Contains("attempt >= 1", StringComparison.OrdinalIgnoreCase) &&
-              !newSchema.Contains("BETWEEN 1 AND 3", StringComparison.OrdinalIgnoreCase),
-            "legacy populated three-cycle table migrates atomically with evidence intact and no project-wide limit");
-    }
-    upgradedRepairs.Initialize();
-    Check(upgradedRepairs.Get(taskBound.Id, cycleId).Cycle.Attempt == 1,
-        "repair schema migration is idempotent on repeated app startup");
-
-    using (var cycleList = await client.GetAsync(latestRepairPath + "/latest"))
-    using (var body = await Body(cycleList))
-        Check(cycleList.StatusCode == HttpStatusCode.OK &&
-              body.RootElement.GetProperty("snapshot")
-                  .GetProperty("cycle").GetProperty("id").GetString() == cycleId,
-            "repair cycle persists and appears in Mission Control status API");
-
-    // Real FlowBoard failure: the first source file survives but a later
-    // engineering task fails. Static QA must accept only the immutable saved
-    // partial artifact, and the status must remain clearly incomplete.
-    Check(QaReviewStore.IsReviewableSource("Generated", 1) &&
-          QaReviewStore.IsReviewableSource("Failed", 1) &&
-          QaReviewStore.IsReviewableSource("Interrupted", 1) &&
-          !QaReviewStore.IsReviewableSource("Running", 1) &&
-          !QaReviewStore.IsReviewableSource("Failed", 0),
-        "only terminal source with saved files qualifies for static QA");
-
-    var approvedEngineerPlan =
-        new ImplementationPlanStore(tasks, interviews).Read(taskBound.Id).Plan!;
-    // Failed repair clones can be reviewed and authorized again without
-    // pretending an incomplete original build is complete. Exercise two
-    // consecutive failures with no changes and require fresh triage each time.
-    var recoveryBase = repairOutcome!.Engineering;
-    var recoveryReview = repairOutcome.Review!;
-    var triageStore = new RepairTriageStore(tasks);
-    for (var retry = 0; retry < 2; retry++)
-    {
-        var recoveryProposal = repairProposal.Propose(taskBound.Id,
-            new CreateRepairProposalRequest(recoveryReview.Job.Id));
-        triageStore.Classify(taskBound.Id, recoveryProposal.Id,
-            new ClassifyRepairFindingRequest("app.js", 0, "ImplementationDefect",
-                "Owner confirms the remaining defect for the new exact source review."));
-        var recovery = upgradedRepairs.Start(taskBound.Id,
-            new StartRepairCycleRequest(recoveryProposal.Id,
-                "REPAIR " + recoveryProposal.SourceSha256,
-                [new RepairSelection("app.js", 0)]), approvedEngineerPlan);
-        var repairWork = upgradedRepairs.WorkItemId(taskBound.Id, recovery.Id);
-        engineeringStore.StartTask(taskBound.Id, recovery.EngineeringRunId, repairWork);
-        engineeringStore.RecordOutputRejection(taskBound.Id, recovery.EngineeringRunId,
-            repairWork, new EngineeringOutputRejection(1, "REPAIR_EDIT_FIELDS"));
-        engineeringStore.Finish(taskBound.Id, recovery.EngineeringRunId, false, "MODEL_OUTPUT_REJECTED");
-        upgradedRepairs.SetState(taskBound.Id, recovery.Id, "Failed", "MODEL_OUTPUT_REJECTED");
-        var failedClone = engineeringStore.Get(taskBound.Id, recovery.EngineeringRunId);
-        Check(failedClone.Job.State == "Failed" &&
-            QaReviewStore.Fingerprint(failedClone.Files) ==
-                QaReviewStore.Fingerprint(recoveryBase.Files),
-            "failed repair preserves the exact previously generated source");
-        var freshRecovery = reviewStore.Start(taskBound.Id, failedClone, approvedEngineerPlan);
-        foreach (var file in failedClone.Files)
-            reviewStore.SaveFileReport(taskBound.Id, freshRecovery.Id, file,
-                recoveryReview.Reports.Single(report => report.Path == file.Path).Assessment);
-        reviewStore.Finish(taskBound.Id, freshRecovery.Id, true, null);
-        recoveryReview = reviewStore.Get(taskBound.Id, freshRecovery.Id);
-        Check(recoveryReview.UnchangedFailedRepair &&
-            recoveryReview.SourceState == "Failed" &&
-            recoveryReview.Acceptance!.Criteria.All(c => c.VerificationStatus == "RequiresTesting"),
-            "fresh review exposes retry eligibility only for unchanged failed repair lineage");
-        recoveryBase = failedClone;
-    }
-    var retryProposal = repairProposal.Propose(taskBound.Id,
-        new CreateRepairProposalRequest(recoveryReview.Job.Id));
-    try
-    {
-        _ = upgradedRepairs.Start(taskBound.Id,
-            new StartRepairCycleRequest(retryProposal.Id,
-                "REPAIR " + retryProposal.SourceSha256,
-                [new RepairSelection("app.js", 0)]), approvedEngineerPlan);
-        Check(false, "failed repair recovery bypassed fresh owner triage");
-    }
-    catch (StoreFailure error) when (error.Code == "REPAIR_NOT_AUTHORIZED")
-    {
-        Check(true, "failed repair recovery still requires a new owner triage");
-    }
-
-    var failedEngineerRun = engineeringStore.Start(taskBound.Id, approvedEngineerPlan);
-    engineeringStore.StartTask(taskBound.Id, failedEngineerRun.Id, "timer-interface");
-    var provenanceChange=new EngineeringChangeSet(
-        "Saved the browser entry before later implementation failed.",
-        [new EngineeringFileChange("index.html", "Offline browser entry point",
-            "<!doctype html><html><body><button id='start'>Start</button></body></html>")],
-        ["Click Start later to verify the behavior"]);
-    var provenanceRaw=JsonSerializer.Serialize(provenanceChange);
-    var provenanceHash=EngineeringProviderActivity.HashText(provenanceRaw);
-    var emptySource=EngineeringProviderActivity.HashText(string.Empty);
-    var provenanceDigest=new string('a',64);
-    using(EngineeringProviderActivity.Enter(tasks,taskBound.Id,"SoftwareEngineer",failedEngineerRun.Id,emptySource))
-    {
-        using(var mismatch=EngineeringProviderActivity.StartProvider(failedEngineerRun.Model,
-            MafAgentPurpose.SoftwareEngineer,CancellationToken.None))
-            mismatch!.Complete(provenanceDigest,new string('b',64),provenanceHash);
-        Check(EngineeringProviderActivity.MatchAcceptedResponse(provenanceRaw) is null,
-            "changed model provenanceDigest provides no source provenance");
-        using(var exact=EngineeringProviderActivity.StartProvider(failedEngineerRun.Model,
-            MafAgentPurpose.SoftwareEngineer,CancellationToken.None))
-            exact!.Complete(provenanceDigest,provenanceDigest,provenanceHash);
-        Check(EngineeringProviderActivity.MatchAcceptedResponse(provenanceRaw+" ") is null,
-            "response mutation cannot bind provenance");
-        using(var retry=EngineeringProviderActivity.StartProvider(failedEngineerRun.Model,
-            MafAgentPurpose.SoftwareEngineer,CancellationToken.None)) { }
-        Check(EngineeringProviderActivity.MatchAcceptedResponse(provenanceRaw) is null,
-            "stopped retry cannot inherit earlier response identity");
-        using(var accepted=EngineeringProviderActivity.StartProvider(failedEngineerRun.Model,
-            MafAgentPurpose.SoftwareEngineer,CancellationToken.None))
-            accepted!.Complete(provenanceDigest,provenanceDigest,provenanceHash);
-        EngineeringProviderActivity.BindValidatedChange(provenanceRaw,provenanceChange);
-        Check(EngineeringProviderActivity.TakeValidatedLease(taskBound.Id,Guid.NewGuid().ToString("N"),provenanceChange) is null,
-            "another run cannot take the validated lease");
-        engineeringStore.CompleteTask(taskBound.Id,failedEngineerRun.Id,"timer-interface",provenanceChange);
-        Check(EngineeringProviderActivity.TakeValidatedLease(taskBound.Id,failedEngineerRun.Id,provenanceChange) is null,
-            "validated source binding is consumed once");
-    }
-    using(var provenanceDb=tasks.Open())
-    {
-        using var command=provenanceDb.CreateCommand();
-        command.CommandText="""
-            SELECT p.plan_sha256,p.before_source_sha256,p.after_source_sha256,d.before_digest,d.response_sha256
-            FROM engineering_source_provenance p JOIN engineering_inference_digest_observations d ON d.lease_id=p.lease_id
-            WHERE p.run_id=@run AND p.work_item_id='timer-interface'
-            """;
-        command.Parameters.AddWithValue("@run",failedEngineerRun.Id);
-        using var provenanceReader=command.ExecuteReader();
-        Check(provenanceReader.Read() && provenanceReader.GetString(0)==secondPlanHash &&
-            provenanceReader.GetString(1)==emptySource &&
-            provenanceReader.GetString(2)==QaReviewStore.Fingerprint(engineeringStore.Get(taskBound.Id,failedEngineerRun.Id).Files) &&
-            provenanceReader.GetString(3)==provenanceDigest && provenanceReader.GetString(4)==provenanceHash && !provenanceReader.Read(),
-            "exact source transaction persists one matching inference observation and source revision");
-    }
-    using (var deniedActive = await Post(client, qaPath,
-        new StartQaReviewRequest(failedEngineerRun.Id, secondPlanHash)))
-        Check(deniedActive.StatusCode == HttpStatusCode.Conflict &&
-              qaModel.ReviewedFiles.Count == 6,
-            "QA cannot read an active engineering job even when it saved source");
-    engineeringStore.StartTask(taskBound.Id, failedEngineerRun.Id, "timer-state");
-    // Persist only a bounded response-failure category, never returned text.
-    engineeringStore.RecordOutputRejection(taskBound.Id, failedEngineerRun.Id,
-        "timer-state", new EngineeringOutputRejection(1, "JSON_SYNTAX"));
-    engineeringStore.RecordOutputRejection(taskBound.Id, failedEngineerRun.Id,
-        "timer-state", new EngineeringOutputRejection(2, "MODEL_THINKING_ONLY"));
-    var rejectedLedger = engineeringStore.Get(taskBound.Id, failedEngineerRun.Id);
-    Check(rejectedLedger.Events.Count(e => e.Kind == "EngineerOutputRejected") == 2 &&
-          rejectedLedger.Events.Any(e => e.Detail.Contains("timer-state: attempt 2/3, category MODEL_THINKING_ONLY",
-              StringComparison.Ordinal)) &&
-          rejectedLedger.Events.All(e => !e.Detail.Contains("SECRET_SOURCE_TEXT",
-              StringComparison.Ordinal)),
-        "each rejected model response produces a task-scoped content-free receipt");
-    foreach (var invalid in new[] {
-        new EngineeringOutputRejection(3, "SECRET_SOURCE_TEXT"),
-        new EngineeringOutputRejection(1, "JSON_SYNTAX")
-    })
-    {
-        try
-        {
-            engineeringStore.RecordOutputRejection(taskBound.Id,
-                failedEngineerRun.Id, "timer-state", invalid);
-            Check(false, "untrusted diagnostic category or duplicate attempt persisted");
-        }
-        catch (StoreFailure error) when (
-            error.Code is "INVALID_INPUT" or "INVALID_STATE")
-        {
-            Check(true, "diagnostics require allowlisted category and next attempt number");
-        }
-    }
-    // M8.16: only a running, approved engineering task may persist host
-    // observations. Stored metadata never contains a model query or source.
-    var savedForAtlas = engineeringStore.Get(taskBound.Id, failedEngineerRun.Id);
-    var hostObservation = AgentAtlasInspectionGateway.Execute(
-        approvedEngineerPlan.PlanSha256, savedForAtlas.Files,
-        new AtlasInspectionRequest("atlas.find_symbols", "index"));
-    engineeringStore.RecordAtlasInspection(
-        taskBound.Id, failedEngineerRun.Id, "timer-state",
-        new AtlasInspectionObservation(hostObservation.Name,
-            hostObservation.SourceRevision, hostObservation.ResultCount));
-    var inspectionLedger = engineeringStore.Get(
-        taskBound.Id, failedEngineerRun.Id);
-    Check(inspectionLedger.Events.Any(e =>
-        e.Kind == "EngineerAtlasInspected" &&
-        e.Detail.Contains("atlas.find_symbols", StringComparison.Ordinal) &&
-        e.Detail.Contains(hostObservation.SourceRevision[..12],
-            StringComparison.Ordinal) &&
-        !e.Detail.Contains("index", StringComparison.OrdinalIgnoreCase)),
-        "host-approved agent tool activity appears as private source-revision evidence");
-    try
-    {
-        engineeringStore.RecordAtlasInspection(taskBound.Id,
-            failedEngineerRun.Id, "timer-interface",
-            new AtlasInspectionObservation(hostObservation.Name,
-                hostObservation.SourceRevision, hostObservation.ResultCount));
-        Check(false, "finished task admitted an unrelated inspection");
-    }
-    catch (StoreFailure error) when (error.Code == "INVALID_STATE")
-    {
-        Check(true, "completed work items cannot forge later tool activity");
-    }
-    try
-    {
-        engineeringStore.RecordAtlasInspection(taskBound.Id,
-            failedEngineerRun.Id, "timer-state",
-            new AtlasInspectionObservation("shell.run",
-                hostObservation.SourceRevision, 1));
-        Check(false, "unlisted agent operation persisted");
-    }
-    catch (StoreFailure error) when (error.Code == "INVALID_INPUT")
-    {
-        Check(true, "tool ledger rejects operations outside approved read-only scope");
-    }
-    engineeringStore.Finish(taskBound.Id, failedEngineerRun.Id, false, "MODEL_OUTPUT_REJECTED");
-    var partialSource = engineeringStore.Get(taskBound.Id, failedEngineerRun.Id);
-    Check(partialSource.Job.State == "Failed" &&
-          partialSource.Files.Count == 1 &&
-          partialSource.Tasks[0].State == "Completed" &&
-          partialSource.Tasks[1].State == "Failed",
-        "failed engineering job retains first file with correct task statuses");
-    using(var lineageDb=tasks.Open())
-    using(var lineageTx=lineageDb.BeginTransaction())
-    {
-        Check(EngineeringSourceLineage.HasCompleteLineage(lineageDb,lineageTx,taskBound.Id,failedEngineerRun.Id),
-            "terminal partial run retains complete evidence for the source actually saved, not functional acceptance");
-        Check(!EngineeringSourceLineage.HasCompleteLineage(lineageDb,lineageTx,taskBound.Id,engineeringRunId),
-            "fixture-generated source without inference receipts cannot qualify lineage");
-        var originalLineageDigest=EngineeringSourceLineage.CaptureDigest(lineageDb,lineageTx,taskBound.Id,failedEngineerRun.Id);
-        Check(InferenceLeaseStore.ValidDigest(originalLineageDigest) &&
-            originalLineageDigest==EngineeringSourceLineage.CaptureDigest(lineageDb,lineageTx,taskBound.Id,failedEngineerRun.Id),
-            "complete lineage produces a deterministic evidence digest");
-        TaskStore.Execute(lineageDb,lineageTx,"""
-            UPDATE engineering_inference_digest_observations SET response_sha256=@changed
-            WHERE lease_id IN (SELECT lease_id FROM engineering_source_provenance WHERE run_id=@run)
-            """,("@changed",new string('c',64)),("@run",failedEngineerRun.Id));
-        var changedLineageDigest=EngineeringSourceLineage.CaptureDigest(lineageDb,lineageTx,taskBound.Id,failedEngineerRun.Id);
-        Check(InferenceLeaseStore.ValidDigest(changedLineageDigest) && changedLineageDigest!=originalLineageDigest,
-            "different observed response changes lineage identity even when source hashes agree");
-        TaskStore.Execute(lineageDb,lineageTx,"UPDATE engineering_source_writes SET after_source_sha256=@bad WHERE run_id=@run",
-            ("@bad",new string('f',64)),("@run",failedEngineerRun.Id));
-        Check(!EngineeringSourceLineage.HasCompleteLineage(lineageDb,lineageTx,taskBound.Id,failedEngineerRun.Id),
-            "changed write fingerprint breaks lineage");
-        lineageTx.Rollback();
-    }
-    // Synthetic clone rows stay inside a rolled-back transaction. This
-    // tests evidence validation, not owner approval or model qualification.
-    using(var cloneDb=tasks.Open())
-    using(var cloneTx=cloneDb.BeginTransaction())
-    {
-        var cloneId=Guid.NewGuid().ToString("N");
-        TaskStore.Execute(cloneDb,cloneTx,"""
-            INSERT INTO engineering_runs(id,task_id,plan_revision,plan_sha256,spec_version,
-                spec_sha256,architecture_sha256,model,state,phase,created_utc,updated_utc)
-            SELECT @child,task_id,plan_revision,plan_sha256,spec_version,
-                spec_sha256,architecture_sha256,model,'Running','Queued',created_utc,updated_utc
-            FROM engineering_runs WHERE id=@parent
-            """,("@child",cloneId),("@parent",failedEngineerRun.Id));
-        TaskStore.Execute(cloneDb,cloneTx,"""
-            INSERT INTO engineering_run_files(run_id,path,purpose,content,sha256,work_item_id,updated_utc)
-            SELECT @child,path,purpose,content,sha256,work_item_id,updated_utc
-            FROM engineering_run_files WHERE run_id=@parent
-            """,("@child",cloneId),("@parent",failedEngineerRun.Id));
-        EngineeringSourceLineage.RecordInheritance(cloneDb,cloneTx,taskBound.Id,cloneId,failedEngineerRun.Id,"Resume");
-        TaskStore.Execute(cloneDb,cloneTx,"UPDATE engineering_runs SET state='Interrupted' WHERE id=@child",("@child",cloneId));
-        Check(EngineeringSourceLineage.HasCompleteLineage(cloneDb,cloneTx,taskBound.Id,cloneId),
-            "exact inherited observed source retains complete lineage");
-        TaskStore.Execute(cloneDb,cloneTx,"UPDATE engineering_source_inheritance SET parent_run_id=@child WHERE run_id=@child",("@child",cloneId));
-        Check(!EngineeringSourceLineage.HasCompleteLineage(cloneDb,cloneTx,taskBound.Id,cloneId),
-            "cyclic ancestry is rejected");
-        cloneTx.Rollback();
-    }
-    // M8.18: exact run/plan/source review admission, durable QA tool audit,
-    // per-file tool budget and no acceptance of fabricated source revisions.
-    var probeReview = reviewStore.Start(taskBound.Id, partialSource,
-        approvedEngineerPlan);
-    var probeSource = partialSource.Files.Single();
-    var probeRevision = CodeAtlasIndexer.Index(
-        partialSource.Job.Id, partialSource.Files).SourceRevision;
-    var probeObservation = new AtlasInspectionObservation(
-        "atlas.find_symbols", probeRevision, 1);
-    reviewStore.RecordAtlasInspection(taskBound.Id, probeReview.Id,
-        probeSource, probeObservation);
-    var probeLedger = reviewStore.Get(taskBound.Id, probeReview.Id);
-    Check(!probeLedger.UnchangedFailedRepair,
-        "ordinary incomplete engineering runs never qualify for failed-repair retry");
-    var partialCoordinationPreview=new CollaborationStore(tasks).Preview(taskBound.Id);
-    Check(partialCoordinationPreview.RoutineRepairCandidate is null && !partialCoordinationPreview.CanStart,
-        "ordinary partial build is ineligible for coordinated recovery even when saved files exist");
-    Check(probeLedger.Events.Any(e => e.Kind == "QaAtlasInspected" &&
-          e.Detail.Contains("atlas.find_symbols", StringComparison.Ordinal) &&
-          e.Detail.Contains(probeRevision[..12], StringComparison.Ordinal) &&
-          !e.Detail.Contains(probeSource.Content,
-              StringComparison.Ordinal)),
-        "QA source investigation persisted as host-only metadata, not raw source");
-    foreach (var bad in new[] {
-        new AtlasInspectionObservation("shell.run", probeRevision, 1),
-        new AtlasInspectionObservation("atlas.find_symbols", new string('f', 64), 1)
-    })
-    {
-        try
-        {
-            reviewStore.RecordAtlasInspection(taskBound.Id,
-                probeReview.Id, probeSource, bad);
-            Check(false, "QA audit accepted a fabricated operation or revision");
-        }
-        catch (StoreFailure e) when (
-            e.Code is "INVALID_INPUT" or "SOURCE_CHANGED")
-        {
-            Check(true, "QA audit rejects forged tool evidence");
-        }
-    }
-    reviewStore.RecordAtlasInspection(taskBound.Id, probeReview.Id,
-        probeSource, probeObservation);
-    try
-    {
-        reviewStore.RecordAtlasInspection(taskBound.Id, probeReview.Id,
-            probeSource, probeObservation);
-        Check(false, "QA audit must enforce per-file tool budget");
-    }
-    catch (StoreFailure e) when (e.Code == "ATLAS_TOOL_LIMIT")
-    {
-        Check(true, "QA audit enforces two observations per reviewed file");
-    }
-    reviewStore.Finish(taskBound.Id, probeReview.Id, false, "TEST_PROBE");
-    try
-    {
-        reviewStore.RecordAtlasInspection(taskBound.Id, probeReview.Id,
-            probeSource, probeObservation);
-        Check(false, "QA audit accepted an observation after review completion");
-    }
-    catch (StoreFailure e) when (e.Code == "INVALID_STATE")
-    {
-        Check(true, "finished QA reviews cannot add new investigation evidence");
-    }
-
-    using (var zipResponse = await client.GetAsync(
-        engineeringPath + "/" + failedEngineerRun.Id + "/zip"))
-    {
-        var data = await zipResponse.Content.ReadAsByteArrayAsync();
-        using var archive = new ZipArchive(new MemoryStream(data), ZipArchiveMode.Read);
-        Check(zipResponse.StatusCode == HttpStatusCode.OK &&
-              archive.Entries.Count == 1 &&
-              archive.Entries[0].FullName == "index.html" &&
-              (zipResponse.Content.Headers.ContentDisposition?.FileName ?? "")
-                  .Contains("PARTIAL", StringComparison.Ordinal),
-            "failed engineering job exports labeled partial ZIP, never complete ZIP");
-    }
-    string partialReviewId;
-    using (var admittedPartial = await Post(client, qaPath,
-        new StartQaReviewRequest(failedEngineerRun.Id, secondPlanHash)))
-    using (var body = await Body(admittedPartial))
-    {
-        Check(admittedPartial.StatusCode == HttpStatusCode.Accepted,
-            "owner can ask QA to inspect saved Failed source");
-        partialReviewId = body.RootElement.GetProperty("id").GetString()!;
-    }
-    QaReviewSnapshot? partialReport = null;
-    for (var attempt = 0; attempt < 160; attempt++)
-    {
-        using var response = await client.GetAsync(qaPath + "/" + partialReviewId);
-        using var body = await Body(response);
-        if (body.RootElement.GetProperty("job").GetProperty("state")
-                .GetString() == "Running")
-        {
-            await Task.Delay(25);
-            continue;
-        }
-        partialReport = reviewStore.Get(taskBound.Id, partialReviewId);
-        break;
-    }
-    Check(partialReport?.Job.State == "Reviewed" &&
-          partialReport.Events.Any(e =>
-              e.Kind == "QaReceivedEngineerInspectionEvidence" &&
-              e.Detail.Contains("1 saved source-inspection",
-                  StringComparison.Ordinal) &&
-              e.Detail.Contains("no build or tests executed",
-                  StringComparison.Ordinal)) &&
-          partialReport.SourceState == "Failed" &&
-          partialReport.Reports.Count == 1 &&
-          partialReport.Reports[0].Path == "index.html" &&
-          partialReport.Events.Any(e => e.Detail.Contains("PARTIAL")) &&
-          qaModel.ReviewedSourceStates.Last() == "Failed",
-        "partial Failed source inspected without claiming a completed build");
-
-    var interrupted = engineeringStore.Start(taskBound.Id, approvedEngineerPlan);
-    engineeringStore.StartTask(taskBound.Id, interrupted.Id, "timer-interface");
-    engineeringStore.CompleteTask(taskBound.Id, interrupted.Id, "timer-interface",
-        new EngineeringChangeSet(
-            "Saved a browser entry before the owner interrupted engineering.",
-            [new EngineeringFileChange("index.html", "Offline timer browser entry",
-                "<!doctype html><html><body><button id='start'>Start</button></body></html>")],
-            ["Review the incomplete timer in a browser later"]));
-    engineeringStore.Interrupt(taskBound.Id, interrupted.Id);
-    string interruptReviewId;
-    using (var accepted = await Post(client, qaPath,
-        new StartQaReviewRequest(interrupted.Id, secondPlanHash)))
-    using (var body = await Body(accepted))
-    {
-        Check(accepted.StatusCode == HttpStatusCode.Accepted,
-            "owner can ask QA to review Interrupted source with saved files");
-        interruptReviewId = body.RootElement.GetProperty("id").GetString()!;
-    }
-    QaReviewSnapshot? interruptedReport = null;
-    for (var attempt = 0; attempt < 160; attempt++)
-    {
-        using var response = await client.GetAsync(qaPath + "/" + interruptReviewId);
-        using var body = await Body(response);
-        if (body.RootElement.GetProperty("job").GetProperty("state")
-                .GetString() == "Running")
-        {
-            await Task.Delay(25);
-            continue;
-        }
-        interruptedReport = reviewStore.Get(taskBound.Id, interruptReviewId);
-        break;
-    }
-    Check(interruptedReport?.Job.State == "Reviewed" &&
-          interruptedReport.SourceState == "Interrupted" &&
-          interruptedReport.Reports.Count == 1 &&
-          qaModel.ReviewedSourceStates.Last() == "Interrupted",
-        "Interrupted saved source receives a clearly labeled partial review");
-
-    // A Windows launcher/API restart must not silently truncate the event
-    // ledger after the final completed assignment. Both the terminal code and
-    // event are committed atomically, while already saved source survives.
-    var recovered = engineeringStore.Start(taskBound.Id, approvedEngineerPlan);
-    engineeringStore.StartTask(taskBound.Id, recovered.Id, "timer-interface");
-    engineeringStore.CompleteTask(taskBound.Id, recovered.Id, "timer-interface",
-        new EngineeringChangeSet("Saved a first file before restart.",
-            [new EngineeringFileChange("index.html", "Offline browser entry point",
-                "<!doctype html><html><body>Saved before restart</body></html>")],
-            ["Not executed"]));
-    engineeringStore.StartTask(taskBound.Id, recovered.Id, "timer-state");
-    var eventsBeforeRestart = engineeringStore.Get(taskBound.Id, recovered.Id).Events.Count;
-    engineeringStore.MarkInterruptedOnStartup();
-    var restartSnapshot = engineeringStore.Get(taskBound.Id, recovered.Id);
-    Check(restartSnapshot.Job.State == "Interrupted" &&
-          restartSnapshot.Job.ErrorCode == "PROCESS_INTERRUPTED" &&
-          restartSnapshot.Events.Count == eventsBeforeRestart + 1 &&
-          restartSnapshot.Events[^1].Sequence == eventsBeforeRestart + 1 &&
-          restartSnapshot.Events[^1].Kind == "EngineeringRunInterrupted" &&
-          restartSnapshot.Events[^1].Detail.Contains("PROCESS_INTERRUPTED",
-              StringComparison.Ordinal) &&
-          restartSnapshot.Tasks.Count == 2 &&
-          restartSnapshot.Tasks[0].State == "Completed" &&
-          restartSnapshot.Tasks[1].State == "Interrupted" &&
-          restartSnapshot.Files.Count == 1 &&
-          restartSnapshot.Files[0].Path == "index.html",
-        "restart interruption persists one terminal event and preserves committed source");
-    engineeringStore.MarkInterruptedOnStartup();
-    Check(engineeringStore.Get(taskBound.Id, recovered.Id).Events.Count ==
-          eventsBeforeRestart + 1,
-        "repeated startup recovery does not duplicate interruption events");
-
-    // Upgrade an older database that recorded an Interrupted run but lacked
-    // the final activity receipt. Recovery must be additive and idempotent.
-    var legacyInterrupted = engineeringStore.Start(taskBound.Id, approvedEngineerPlan);
-    engineeringStore.StartTask(taskBound.Id, legacyInterrupted.Id, "timer-interface");
-    engineeringStore.CompleteTask(taskBound.Id, legacyInterrupted.Id, "timer-interface",
-        new EngineeringChangeSet("First file persisted by legacy run.",
-            [new EngineeringFileChange("index.html", "Offline browser entry point",
-                "<!doctype html><html><body>Persisted earlier</body></html>")],
-            ["Not executed"]));
-    engineeringStore.StartTask(taskBound.Id, legacyInterrupted.Id, "timer-state");
-    var priorLegacyEvents = engineeringStore.Get(
-        taskBound.Id, legacyInterrupted.Id).Events.Count;
-    using (var legacyDb = new Microsoft.Data.Sqlite.SqliteConnection(
-        "Data Source=" + Path.Combine(root, "codingassistant.db")))
-    {
-        legacyDb.Open();
-        using var tx = legacyDb.BeginTransaction();
-        using (var cmd = legacyDb.CreateCommand())
-        {
-            cmd.Transaction = tx;
-            cmd.CommandText = """
-                UPDATE engineering_run_tasks SET state='Interrupted'
-                  WHERE run_id=$id AND state='Running';
-                UPDATE engineering_runs SET state='Interrupted',
-                  phase='RestartInterrupted',error_code='PROCESS_INTERRUPTED'
-                  WHERE id=$id AND state='Running';
-                """;
-            cmd.Parameters.AddWithValue("$id", legacyInterrupted.Id);
-            _ = cmd.ExecuteNonQuery();
-        }
-        tx.Commit();
-    }
-    engineeringStore.MarkInterruptedOnStartup();
-    var backfilled = engineeringStore.Get(taskBound.Id, legacyInterrupted.Id);
-    Check(backfilled.Job.State == "Interrupted" &&
-          backfilled.Job.ErrorCode == "PROCESS_INTERRUPTED" &&
-          backfilled.Events.Count == priorLegacyEvents + 1 &&
-          backfilled.Events[^1].Kind == "EngineeringRunInterrupted" &&
-          backfilled.Events[^1].Detail.Contains("Recovered missing",
-              StringComparison.Ordinal) &&
-          backfilled.Files.Count == 1 &&
-          backfilled.Files[0].Content.Contains("Persisted earlier",
-              StringComparison.Ordinal),
-        "older interrupted run gets missing receipt with no source or state mutation");
-    engineeringStore.MarkInterruptedOnStartup();
-    Check(engineeringStore.Get(taskBound.Id, legacyInterrupted.Id).Events.Count ==
-          priorLegacyEvents + 1,
-        "legacy interruption event is backfilled once");
-
-    // Even an approved plan does not make an older engineering submission
-    // authoritative after a newer run exists; retain historical QA safely.
-    var supersedingSource = engineeringStore.Start(taskBound.Id,
-        approvedEngineerPlan);
-    using (var historicalSource = await Post(client, qaPath,
-        new StartQaReviewRequest(interrupted.Id, secondPlanHash)))
-        Check(historicalSource.StatusCode == HttpStatusCode.Conflict &&
-              qaModel.ReviewedFiles.Count == 8,
-            "QA refuses superseded engineering source even under the same plan");
-    engineeringStore.Interrupt(taskBound.Id, supersedingSource.Id);
-    using (var staleProposal = await Post(client, proposalPath,
-        new CreateRepairProposalRequest(qaReviewId)))
-        Check(staleProposal.StatusCode == HttpStatusCode.Conflict,
-            "repair proposal replay fails after a newer engineering source is saved");
-    using (var staleTriage = await Post(client, triagePath,
-        classification with { Classification = "ImplementationDefect" }))
-        Check(staleTriage.StatusCode == HttpStatusCode.Conflict,
-            "stale source cannot receive a new classification");
-
-
-
-    using (var noHash = await Post(client, boundPath, approvedRequest))
-        Check(noHash.StatusCode == HttpStatusCode.Conflict,
-            "approved architecture cannot be silently ignored by old API callers");
-    using (var substitutedHash = await Post(client, boundPath,
-        new {
-            specificationVersion = specBound.Version,
-            specificationSha256 = specBound.Sha256,
-            architectureSha256 = new string('f', 64)
-        }))
-        Check(substitutedHash.StatusCode == HttpStatusCode.Conflict,
-            "draft admission refuses substituted architecture fingerprint");
-    string boundDraftId;
-    using (var accepted = await Post(client, boundPath,
-        new {
-            specificationVersion = specBound.Version,
-            specificationSha256 = specBound.Sha256,
-            architectureSha256 = architectureSha
-        }))
-    using (var body = await Body(accepted))
-    {
-        Check(accepted.StatusCode == HttpStatusCode.Accepted,
-            "architecture-bound source job admitted on owner action");
-        boundDraftId = body.RootElement.GetProperty("id").GetString()!;
-    }
-    ProjectDraftSnapshot? boundResult = null;
-    for (var attempt = 0; attempt < 160; attempt++)
-    {
-        boundResult = new ProjectDraftStore(tasks).Get(taskBound.Id, boundDraftId);
-        if (boundResult.Job.State != "Running") break;
-        await Task.Delay(25);
-    }
-    Check(boundResult is not null && boundResult.Job.State == "Generated",
-        "source draft completed without running code");
-    Check(boundResult!.Architecture?.Sha256 == architectureSha &&
-          boundResult.Architecture.Choices.Count == 2 &&
-          boundResult.Events.Any(e => e.Kind == "ArchitectureBound"),
-        "source job persists immutable architecture options, hash and event");
-    Check(boundModel.PlanInput.Contains("Static HTML and JavaScript") &&
-          boundModel.PlanInput.Contains("Small event modules") &&
-          boundModel.WriteInput.Contains("Static HTML and JavaScript") &&
-          boundModel.WriteInput.Contains(architectureSha),
-        "both plan and write model prompts consume exact owner selections");
-    using (var archive = await client.GetAsync(
-        boundPath + "/" + boundDraftId + "/zip"))
-        Check(archive.StatusCode == HttpStatusCode.OK,
-            "architecture-bound ZIP remains source-only downloadable output");
-
-    // A small local model may ignore a selected stack on the first plan.
-    // The bounded correction attempt must preserve the exact architecture
-    // and generate only files allowed by that policy.
-    boundModel.ReturnWrongStack = true;
-    boundModel.RecoverOnCorrection = true;
-    var previousPlans = boundModel.PlanAttempts;
-    string correctedDraftId;
-    using (var admitted = await Post(client, boundPath, new {
-        specificationVersion = specBound.Version,
-        specificationSha256 = specBound.Sha256,
-        architectureSha256 = architectureSha
-    }))
-    using (var body = await Body(admitted))
-    {
-        Check(admitted.StatusCode == HttpStatusCode.Accepted,
-            "architecture-bound plan correction is owner-initiated");
-        correctedDraftId = body.RootElement.GetProperty("id").GetString()!;
-    }
-    ProjectDraftSnapshot? corrected = null;
-    for (var attempt = 0; attempt < 160; attempt++)
-    {
-        corrected = new ProjectDraftStore(tasks).Get(taskBound.Id, correctedDraftId);
-        if (corrected.Job.State != "Running") break;
-        await Task.Delay(25);
-    }
-    Check(corrected?.Job.State == "Generated" &&
-          corrected.Files.Any(f => f.Path == "index.html") &&
-          corrected.Files.All(f => f.Path.EndsWith(".html") ||
-              f.Path.EndsWith(".js")),
-        "one corrected plan becomes valid source-only files");
-    Check(boundModel.PlanAttempts == previousPlans + 2 &&
-          boundModel.PlanInput.Contains("FILE PLAN CORRECTION REQUIRED:") &&
-          corrected!.Events.Count(e => e.Kind == "PlanCorrectionRequested") == 1,
-        "exactly one documented correction attempt without changing approvals");
-    Check(corrected?.Architecture?.Sha256 == architectureSha,
-        "correction keeps original approved architecture fingerprint");
-
-    // An otherwise well-formed static plan missing index.html is also
-    // corrected, rather than rejecting every recoverable small-model output.
-    boundModel.ReturnWrongStack = false;
-    boundModel.OmitIndex = true;
-    previousPlans = boundModel.PlanAttempts;
-    string missingIndexId;
-    using (var admitted = await Post(client, boundPath, new {
-        specificationVersion = specBound.Version,
-        specificationSha256 = specBound.Sha256,
-        architectureSha256 = architectureSha
-    }))
-    using (var body = await Body(admitted))
-        missingIndexId = body.RootElement.GetProperty("id").GetString()!;
-    ProjectDraftSnapshot? recoveredIndex = null;
-    for (var attempt = 0; attempt < 160; attempt++)
-    {
-        recoveredIndex = new ProjectDraftStore(tasks).Get(taskBound.Id, missingIndexId);
-        if (recoveredIndex.Job.State != "Running") break;
-        await Task.Delay(25);
-    }
-    Check(recoveredIndex?.Job.State == "Generated" &&
-          recoveredIndex.Files.Any(f => f.Path == "index.html") &&
-          boundModel.PlanAttempts == previousPlans + 2,
-        "missing index.html is recovered with one validated re-plan");
-
-    // Independent static profile policy still rejects hallucinated C#
-    // when both attempts violate the owner-approved browser-only stack.
-    boundModel.OmitIndex = false;
-    boundModel.ReturnWrongStack = true;
-    boundModel.RecoverOnCorrection = false;
-    previousPlans = boundModel.PlanAttempts;
-    string rejectedId;
-    using (var badBuild = await Post(client, boundPath, new {
-        specificationVersion = specBound.Version,
-        specificationSha256 = specBound.Sha256,
-        architectureSha256 = architectureSha
-    }))
-    using (var body = await Body(badBuild))
-        rejectedId = body.RootElement.GetProperty("id").GetString()!;
-    ProjectDraftSnapshot? rejected = null;
-    for (var attempt = 0; attempt < 160; attempt++)
-    {
-        rejected = new ProjectDraftStore(tasks).Get(taskBound.Id, rejectedId);
-        if (rejected.Job.State != "Running") break;
-        await Task.Delay(25);
-    }
-    Check(rejected?.Job.State == "Failed" &&
-          rejected.Job.ErrorCode == "ARCHITECTURE_PLAN_CONFLICT" &&
-          rejected.Files.Count == 0 &&
-          boundModel.PlanAttempts == previousPlans + 2 &&
-          rejected.Events.Count(e => e.Kind == "PlanCorrectionRequested") == 1,
-        "two invalid plans fail closed with no files and no further retries");
-
-    // Regression for INVALID_PROJECT_PLAN after an approved Technical Lead
-    // succeeds: malformed source-manifest JSON is NOT an engineering task plan.
-    // A single local re-plan must recover, without weakening validation.
-    async Task<ProjectDraftSnapshot> RunFileManifestCaseAsync()
-    {
-        using var admitted = await Post(client!, boundPath, new {
-            specificationVersion = specBound.Version,
-            specificationSha256 = specBound.Sha256,
-            architectureSha256 = architectureSha
-        });
-        using var response = await Body(admitted);
-        Check(admitted.StatusCode == HttpStatusCode.Accepted,
-            "owner explicitly initiates a source-file manifest job");
-        var id = response.RootElement.GetProperty("id").GetString()!;
-        for (var attempt = 0; attempt < 160; attempt++)
-        {
-            var snapshot = new ProjectDraftStore(tasks).Get(taskBound.Id, id);
-            if (snapshot.Job.State != "Running") return snapshot;
-            await Task.Delay(25);
-        }
-        throw new Exception("Source-manifest case did not reach a terminal state");
-    }
-
-    boundModel.ReturnWrongStack = false;
-    boundModel.RecoverOnCorrection = false;
-    boundModel.InvalidMetadata = true;
-    boundModel.RecoverInvalidManifest = true;
-    previousPlans = boundModel.PlanAttempts;
-    var repairedMetadata = await RunFileManifestCaseAsync();
-    Check(repairedMetadata.Job.State == "Generated" &&
-          repairedMetadata.Files.Any(file => file.Path == "index.html") &&
-          repairedMetadata.Events.Count(e => e.Kind == "PlanCorrectionRequested") == 1 &&
-          repairedMetadata.Events.Any(e => e.Kind == "PlanCorrectionRequested" &&
-              e.Detail.Contains("INVALID_PROJECT_PLAN")) &&
-          boundModel.PlanAttempts == previousPlans + 2,
-        "invalid file purpose recovers with exactly one safe re-plan");
-
-    boundModel.InvalidMetadata = false;
-    boundModel.MalformedManifest = true;
-    previousPlans = boundModel.PlanAttempts;
-    var repairedJson = await RunFileManifestCaseAsync();
-    Check(repairedJson.Job.State == "Generated" &&
-          repairedJson.Files.Count == 2 &&
-          boundModel.PlanAttempts == previousPlans + 2 &&
-          repairedJson.Events.Count(e => e.Kind == "PlanCorrectionRequested") == 1,
-        "unusable model JSON file manifest receives one corrective retry");
-
-    boundModel.MalformedManifest = false;
-    boundModel.InvalidMetadata = true;
-    boundModel.RecoverInvalidManifest = false;
-    previousPlans = boundModel.PlanAttempts;
-    var rejectedMetadata = await RunFileManifestCaseAsync();
-    Check(rejectedMetadata.Job.State == "Failed" &&
-          rejectedMetadata.Job.ErrorCode == "INVALID_PROJECT_PLAN" &&
-          rejectedMetadata.Files.Count == 0 &&
-          boundModel.PlanAttempts == previousPlans + 2 &&
-          rejectedMetadata.Events.Count(e => e.Kind == "PlanCorrectionRequested") == 1,
-        "two malformed manifests fail closed without any source file saved");
-
-    boundModel.InvalidMetadata = false;
-    boundModel.InvalidPath = true;
-    previousPlans = boundModel.PlanAttempts;
-    var rejectedPath = await RunFileManifestCaseAsync();
-    Check(rejectedPath.Job.State == "Failed" &&
-          rejectedPath.Job.ErrorCode == "INVALID_PROJECT_PATH" &&
-          rejectedPath.Files.Count == 0 &&
-          boundModel.PlanAttempts == previousPlans + 2,
-        "unsafe paths remain forbidden after the single correction attempt");
-    boundModel.InvalidPath = false;
-
-    // Failure recovery: the owner explicitly resumes the same immutable
-    // approved plan from saved tasks, without replaying earlier model work.
-    var resumeSource = engineeringStore.Start(taskBound.Id, approvedEngineerPlan);
-    engineeringStore.StartTask(taskBound.Id, resumeSource.Id, "timer-interface");
-    engineeringStore.CompleteTask(taskBound.Id, resumeSource.Id, "timer-interface",
-        new EngineeringChangeSet("Saved the entry point before model failure.",
-            [new EngineeringFileChange("index.html", "Offline browser entry point",
-                "<!doctype html><html><body><button id='start'>Start</button><script src='app.js'></script></body></html>")],
-            ["Test source remains unverified"]));
-    engineeringStore.StartTask(taskBound.Id, resumeSource.Id, "timer-state");
-    engineeringStore.Finish(taskBound.Id, resumeSource.Id, false,
-        "MODEL_OUTPUT_REJECTED");
-    var sourceCheckpoint = engineeringStore.Get(taskBound.Id, resumeSource.Id);
-    Check(sourceCheckpoint.Job.State == "Failed" &&
-          sourceCheckpoint.Job.ErrorCode == "MODEL_OUTPUT_REJECTED" &&
-          sourceCheckpoint.Tasks[0].State == "Completed" &&
-          sourceCheckpoint.Tasks[1].State == "Failed" &&
-          sourceCheckpoint.Files.Count == 1,
-        "failed run retains a valid one-file resume checkpoint");
-
-    using (var deniedResume = await Post(client, engineeringPath,
-        new StartEngineeringRunRequest(2, new string('f', 64), resumeSource.Id)))
-        Check(deniedResume.StatusCode == HttpStatusCode.Conflict,
-            "resume does not bypass current approved plan digest");
-    using (var deniedResume = await Post(client, engineeringPath,
-        new StartEngineeringRunRequest(2, secondPlanHash,
-            new string('f', 32))))
-        Check(deniedResume.StatusCode != HttpStatusCode.Accepted,
-            "resume rejects foreign or nonexistent source run");
-    var engineerCallsBeforeResume = softwareModel.AssignedIds.Count;
-    string resumedRunId;
-    using (var resumed = await Post(client, engineeringPath,
-        new StartEngineeringRunRequest(2, secondPlanHash, resumeSource.Id)))
-    using (var body = await Body(resumed))
-    {
-        Check(resumed.StatusCode == HttpStatusCode.Accepted,
-            "owner explicitly starts a fresh resume run for the exact failed source");
-        resumedRunId = body.RootElement.GetProperty("id").GetString()!;
-    }
-    EngineeringRunSnapshot? resumedDone = null;
-    for (var attempt = 0; attempt < 160; attempt++)
-    {
-        var saved = engineeringStore.Get(taskBound.Id, resumedRunId);
-        if (saved.Job.State != "Running")
-        {
-            resumedDone = saved;
-            break;
-        }
-        await Task.Delay(25);
-    }
-    Console.WriteLine("Resume probe (source-only): state=" +
-        (resumedDone?.Job.State ?? "NO_TERMINAL_STATE") +
-        " error=" + (resumedDone?.Job.ErrorCode ?? "none") +
-        " tasks=" + string.Join(",", resumedDone?.Tasks.Select(t => t.State) ??
-            Enumerable.Empty<string>()) +
-        " files=" + string.Join(",", resumedDone?.Files.Select(f => f.Path) ??
-            Enumerable.Empty<string>()) +
-        " events=" + string.Join(",", resumedDone?.Events.Select(e => e.Kind) ??
-            Enumerable.Empty<string>()) +
-        " modelCalls=" + string.Join(",",
-            softwareModel.AssignedIds.Skip(engineerCallsBeforeResume)));
-    Check(resumedDone?.Job.State == "Generated" &&
-          resumedDone.Tasks.Count == 2 &&
-          resumedDone.Tasks.All(item => item.State == "Completed") &&
-          resumedDone.Files.Count == 2 &&
-          resumedDone.Files.Any(file => file.Path == "index.html" &&
-              file.LastWorkItemId == "timer-interface" &&
-              file.Sha256 == sourceCheckpoint.Files.Single().Sha256) &&
-          resumedDone.Files.Any(file => file.Path == "app.js" &&
-              file.LastWorkItemId == "timer-state") &&
-          resumedDone.Events.First().Kind == "EngineeringRunResumed" &&
-          resumedDone.Events.Count(e => e.Kind == "EngineeringTaskStarted") == 1 &&
-          resumedDone.Events.Count(e => e.Kind == "EngineeringTaskCompleted") == 1 &&
-          softwareModel.AssignedIds.Skip(engineerCallsBeforeResume).SequenceEqual(["timer-state"]),
-        "resume carries completed work and asks MAF to implement only failed assignment");
-    var unchangedCheckpoint = engineeringStore.Get(taskBound.Id, resumeSource.Id);
-    Check(unchangedCheckpoint.Job.State == "Failed" &&
-          unchangedCheckpoint.Events.Count == sourceCheckpoint.Events.Count &&
-          unchangedCheckpoint.Files.Single().Sha256 == sourceCheckpoint.Files.Single().Sha256,
-        "resume never mutates original failed source or its failure event");
-    using (var staleResume = await Post(client, engineeringPath,
-        new StartEngineeringRunRequest(2, secondPlanHash, resumeSource.Id)))
-        Check(staleResume.StatusCode == HttpStatusCode.Conflict,
-            "cannot resume superseded failure checkpoint after a newer run exists");
-
-    // Exercise the same persisted repair workflow for a genuine lead-review
-    // origin without changing the original QA repair acceptance assertions.
-    string aetResumedLeadId;
-    using(var aetAdmittedLead=await Post(client,aetLeadPath,
-        new StartQaReviewRequest(resumedRunId,secondPlanHash)))
-    using(var aetAdmittedBody=await Body(aetAdmittedLead))
-    {
-        Check(aetAdmittedLead.StatusCode==HttpStatusCode.Accepted,"independent lead reviews resumed generated source");
-        aetResumedLeadId=aetAdmittedBody.RootElement.GetProperty("id").GetString()!;
-    }
-    LeadReviewSnapshot? aetResumedLead=null;
-    for(var aetAttempt=0;aetAttempt<160;aetAttempt++)
-    {
-        aetResumedLead=aetLeadStore.Get(taskBound.Id,aetResumedLeadId);
-        if(aetResumedLead.Job.State!="Running") break;
-        await Task.Delay(25);
-    }
-    Check(aetResumedLead?.Disposition=="ChangesRequested","independent lead finding saved on resumed revision");
-    using(var aetLeadProposed=await Post(client,aetLeadProposalPath,new CreateRepairProposalRequest(null,aetResumedLeadId)))
-        Check(aetLeadProposed.StatusCode==HttpStatusCode.Created,"lead-origin repair proposal admitted");
-    var aetResumedProposal=new RepairProposalStore(tasks).Latest(taskBound.Id)!;
-    using(var aetLeadConfirmed=await Post(client,aetLeadProposalPath+"/"+aetResumedProposal.Id+"/triage",
-        new ClassifyRepairFindingRequest("app.js",0,"ImplementationDefect",
-            "Owner confirms the source defect and approves only its existing file scope.")))
-        Check(aetLeadConfirmed.StatusCode==HttpStatusCode.OK,"lead-origin finding independently classified");
-    string aetLeadCycleId;
-    using(var aetLeadRepair=await Post(client,latestRepairPath,new StartRepairCycleRequest(aetResumedProposal.Id,
-        "REPAIR "+aetResumedProposal.SourceSha256,[new RepairSelection("app.js",0)])))
-    using(var aetRepairBody=await Body(aetLeadRepair))
-    {
-        Check(aetLeadRepair.StatusCode==HttpStatusCode.Accepted,"lead-origin finding enters existing exact-scope source writer");
-        aetLeadCycleId=aetRepairBody.RootElement.GetProperty("id").GetString()!;
-    }
-    RepairCycleSnapshot? aetLeadRepairResult=null;
-    var aetUnifiedCycles=new RepairCycleStore(tasks,engineeringStore,reviewStore,repairProposal);
-    for(var aetAttempt=0;aetAttempt<240;aetAttempt++)
-    {
-        aetLeadRepairResult=aetUnifiedCycles.Get(taskBound.Id,aetLeadCycleId);
-        if(aetLeadRepairResult.Cycle.State is not ("Running" or "Generated" or "QaRunning"))break;
-        await Task.Delay(25);
-    }
-    Check(aetLeadRepairResult?.Cycle.State=="QaReviewed" &&
-        aetLeadRepairResult.Engineering.Files.Single(f=>f.Path=="index.html").Sha256==
-            resumedDone!.Files.Single(f=>f.Path=="index.html").Sha256 &&
-        aetLeadRepairResult.Engineering.Files.Single(f=>f.Path=="app.js").Sha256!=
-            resumedDone!.Files.Single(f=>f.Path=="app.js").Sha256 &&
-        aetLeadRepairResult.StaticPreflight.VerificationStatus=="GENERATED_NOT_TESTED",
-        "lead-origin repair uses existing scope enforcement, immutable revision and independent static QA");
-    using(var inheritedDb=tasks.Open())
-    using(var inheritedTx=inheritedDb.BeginTransaction())
-    {
-        Check(TaskStore.Scalar(inheritedDb,inheritedTx,"""
-            SELECT parent_run_id FROM engineering_source_inheritance WHERE run_id=@run AND kind='Resume'
-            """,("@run",resumedRunId))==resumeSource.Id,
-            "resume records exact inherited parent");
-        Check(TaskStore.Scalar(inheritedDb,inheritedTx,"""
-            SELECT parent_run_id FROM engineering_source_inheritance WHERE run_id=@run AND kind='Repair'
-            """,("@run",aetLeadRepairResult!.Engineering.Job.Id))==resumedRunId,
-            "repair records exact inherited parent");
-        Check(!EngineeringSourceLineage.HasCompleteLineage(inheritedDb,inheritedTx,taskBound.Id,resumedRunId) &&
-            !EngineeringSourceLineage.HasCompleteLineage(inheritedDb,inheritedTx,taskBound.Id,aetLeadRepairResult!.Engineering.Job.Id),
-            "resume and repair cannot legitimize source missing inference evidence");
-        inheritedTx.Rollback();
-    }
-    var aetLeadRepairedIssue=new EngineeringIssueStore(tasks).Read(taskBound.Id,resumedRunId)
-        .Issues.Single(x=>x.Origin=="LeadSoftwareEngineer");
-    Check(aetLeadRepairedIssue.RepairCycleId==aetLeadCycleId &&
-        aetLeadRepairedIssue.State=="AwaitingIndependentVerification",
-        "lead-origin issue remains linked to actual repair evidence without false closure");
-    var aetLeadVerifyRequest=new VerifyEngineeringIssueRequest(resumedRunId,aetLeadRepairedIssue.Id,
-        aetLeadRepairResult!.Engineering.Job.Id,QaReviewStore.Fingerprint(aetLeadRepairResult.Engineering.Files));
-    using(var aetLeadVerified=await Post(client,"/api/tasks/"+taskBound.Id+"/engineering-issues/verify",aetLeadVerifyRequest))
-    using(var aetLeadVerifiedBody=await Body(aetLeadVerified))
-        Check(aetLeadVerified.StatusCode==HttpStatusCode.OK &&
-            aetLeadVerifiedBody.RootElement.GetProperty("agentId").GetString()=="LeadSoftwareEngineer",
-            "originating lead reviewer independently rechecks repaired source");
-    var aetMafVerifierFactory=new Phase5FakeMafFactory();
-    aetMafVerifierFactory.ScriptedReplies.Enqueue("""
-        {"outcome":"ResolvedByStaticEvidence","rationale":"Invented evidence is not accepted.","line":999,"evidence":"missing","architectureChoiceSha256":null}
-        """);
-    aetMafVerifierFactory.ScriptedReplies.Enqueue("""
-        {"outcome":"StillPresent","rationale":"The candidate has the exact saved logging construct.","line":1,"evidence":"console.log","architectureChoiceSha256":null}
-        """);
-    var aetMafAssessment=await new MafEngineeringIssueVerifier(aetMafVerifierFactory).VerifyAsync(
-        aetVerificationStore.Prepare(taskBound.Id,aetLeadVerifyRequest),"qwen3.5:4b",CancellationToken.None);
-    Check(aetMafAssessment.Outcome=="StillPresent" &&
-        aetMafVerifierFactory.Purposes.SequenceEqual([MafAgentPurpose.LeadSoftwareEngineer]) &&
-        aetMafVerifierFactory.Models.SequenceEqual(["qwen3.5:4b"]) &&
-        aetMafVerifierFactory.NoTools && aetMafVerifierFactory.ScriptedReplies.Count==0,
-        "real MAF verification adapter rejects invented evidence, retries once and exposes no write or execution tools");
-    Check(new EngineeringIssueStore(tasks).Read(taskBound.Id,resumedRunId).Issues
-        .Single(x=>x.Id==aetLeadRepairedIssue.Id).State=="AwaitingQualifiedVerification" &&
-        qaModel.ReviewedFiles.Count==10,
-        "lead static correctness assessment cannot claim functional verification; actual QA reviewed two more files");
-
-    // Adaptive scheduling preserves the exact approved scope and required
-    // dependencies, while allowing safe priority and suspension decisions.
-    var aetAdaptivePolicy=delegationStore.Propose(taskBound.Id,
-        new ProposeDelegationRequest(3,secondPlanHash,["ScheduleWork"]));
-    aetAdaptivePolicy=delegationStore.Approve(taskBound.Id,new ApproveDelegationRequest(
-        aetAdaptivePolicy.Revision,aetAdaptivePolicy.PolicySha256,"APPROVE "+aetAdaptivePolicy.PolicySha256));
-    var aetAdaptiveContext=new AdaptivePlanContext(taskBound.Id,"TechnicalLead",
-        aetAdaptivePolicy.Revision,aetAdaptivePolicy.PolicySha256,secondPlanHash,
-        aetLeadRepairResult!.Engineering.Job.Id,QaReviewStore.Fingerprint(aetLeadRepairResult.Engineering.Files));
-    var aetWorkPlanStore=new AdaptiveWorkPlanStore(tasks);
-    var aetSchedule=new WorkPackageSchedule[] {
-        new("timer-interface",[],5,false,"Medium",["index.html"]),
-        new("timer-state",["timer-interface"],90,false,"High",["app.js"])
-    };
-    var aetPlanDraft=new ReviseAdaptivePlanDraft(0,null,aetSchedule,"Prioritize state only after the required interface dependency.");
-    RejectMessage(()=>aetWorkPlanStore.Revise(aetAdaptiveContext with {FromAgent="SoftwareEngineer"},
-        aetPlanDraft),"AGENT_CAPABILITY_DENIED");
-    RejectMessage(()=>aetWorkPlanStore.Revise(aetAdaptiveContext,
-        aetPlanDraft with {Packages=[aetSchedule[0],aetSchedule[1] with {DependsOn=[]}]}),"INVALID_WORK_PLAN");
-    RejectMessage(()=>aetWorkPlanStore.Revise(aetAdaptiveContext,
-        aetPlanDraft with {Packages=[aetSchedule[0] with {DependsOn=["timer-state"]},aetSchedule[1]]}),"WORK_DEPENDENCY_CYCLE");
-    var aetOperationalPlan=aetWorkPlanStore.Revise(aetAdaptiveContext,aetPlanDraft);
-    var aetEmptyStates=new Dictionary<string,string>();
-    Check(AdaptiveWorkPlanStore.Next(aetOperationalPlan.Packages,aetEmptyStates)=="timer-interface" &&
-        AdaptiveWorkPlanStore.Evaluate(aetOperationalPlan.Packages,aetEmptyStates)
-            .Single(x=>x.Id=="timer-state").State=="WaitingForDependency" &&
-        aetOperationalPlan.Packages.All(x=>x.ArchitectureSha256==architectureSha),
-        "adaptive priority cannot bypass mandatory dependency or approved architecture");
-    var aetIndependentPackage=aetOperationalPlan.Packages[0] with {
-        Id="independent-docs",Priority=99,DependsOn=[] };
-    Check(AdaptiveWorkPlanStore.Next([..aetOperationalPlan.Packages,aetIndependentPackage],aetEmptyStates)
-        =="independent-docs","independent ready work can be reprioritized without bypassing dependency constraints");
-    var aetWriterStates=new Dictionary<string,string>{{"timer-interface","Running"}};
-    Check(AdaptiveWorkPlanStore.Next(aetOperationalPlan.Packages,aetWriterStates) is null,
-        "adaptive readiness never dispatches another writer while one is running");
-    var aetSuspendDraft=new ReviseAdaptivePlanDraft(1,aetOperationalPlan.WorkPlanSha256,
-        [aetSchedule[0] with {Suspended=true},aetSchedule[1]],"Suspend pending work while a dependency is investigated.");
-    var aetSuspendedPlan=aetWorkPlanStore.Revise(aetAdaptiveContext,aetSuspendDraft);
-    Check(AdaptiveWorkPlanStore.Next(aetSuspendedPlan.Packages,aetEmptyStates) is null &&
-        aetWorkPlanStore.Read(taskBound.Id).History.Count==2,
-        "revisioned suspension blocks dependent work and preserves history");
-    RejectMessage(()=>aetWorkPlanStore.Revise(aetAdaptiveContext,
-        new ReviseAdaptivePlanDraft(2,aetSuspendedPlan.WorkPlanSha256,
-            [aetSchedule[0] with {AllowedPaths=null},aetSchedule[1]],"Attempt to widen an already narrowed source scope.")),
-        "WORK_SCOPE_EXPANSION");
-    RejectMessage(()=>aetWorkPlanStore.Revise(aetAdaptiveContext,aetPlanDraft),"STALE_WORK_PLAN");
-    using(var aetReadPlan=await client.GetAsync("/api/tasks/"+taskBound.Id+"/adaptive-work-plan"))
-    using(var aetReadBody=await Body(aetReadPlan))
-        Check(aetReadPlan.StatusCode==HttpStatusCode.OK &&
-            aetReadBody.RootElement.GetProperty("plan").GetProperty("workPlanSha256").GetString()==aetSuspendedPlan.WorkPlanSha256,
-            "owner can inspect the durable operational work plan");
-    // Exercise the actual scheduler and source transaction, not just a graph preview.
-    var aetAdaptiveRun=engineeringStore.Start(taskBound.Id,approvedEngineerPlan,"qwen2.5-coder:14b",
-        new AdaptivePlanSelection(aetSuspendedPlan.Revision,aetSuspendedPlan.WorkPlanSha256));
-    RejectMessage(()=>engineeringStore.StartTask(taskBound.Id,aetAdaptiveRun.Id,"timer-state"),"WORK_NOT_READY");
-    Check(engineeringStore.StartNextAdaptiveTask(taskBound.Id,aetAdaptiveRun.Id) is null,
-        "suspended work prevents actual host dispatch");
-    var aetActiveContext=aetAdaptiveContext with {ExpectedRunId=aetAdaptiveRun.Id,
-        ExpectedSourceSha256=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Array.Empty<byte>())).ToLowerInvariant()};
-    var aetActivePlan=aetWorkPlanStore.Revise(aetActiveContext,new ReviseAdaptivePlanDraft(2,
-        aetSuspendedPlan.WorkPlanSha256,aetSchedule,"Resume the investigated dependency with unchanged approved scope."));
-    var aetFirstDispatch=engineeringStore.StartNextAdaptiveTask(taskBound.Id,aetAdaptiveRun.Id);
-    Check(aetFirstDispatch?.Id=="timer-interface","host dispatch follows current work plan revision");
-    RejectMessage(()=>aetWorkPlanStore.Revise(aetActiveContext,new ReviseAdaptivePlanDraft(3,
-        aetActivePlan.WorkPlanSha256,aetSchedule,"Unsafe revision while a source writer is active.")),"BUILD_BUSY");
-    RejectMessage(()=>engineeringStore.CompleteTask(taskBound.Id,aetAdaptiveRun.Id,"timer-interface",
-        new EngineeringChangeSet("This attempts a replacement outside the narrowed scope.",
-            [new EngineeringFileChange("app.js","Out of scope source","console.log('invalid');")],
-            ["Inspect source later."])),"WORK_SCOPE_VIOLATION");
-    Check(engineeringStore.Get(taskBound.Id,aetAdaptiveRun.Id).Files.Count==0,
-        "transactional source scope rejection leaves no persisted source");
-    engineeringStore.CompleteTask(taskBound.Id,aetAdaptiveRun.Id,"timer-interface",
-        new EngineeringChangeSet("Saved the approved browser interface source.",
-            [new EngineeringFileChange("index.html","Browser interface","<!doctype html><html><body>Timer</body></html>")],
-            ["Independently verify browser behavior."]));
-    var aetAfterFirst=engineeringStore.Get(taskBound.Id,aetAdaptiveRun.Id);
-    aetActiveContext=aetActiveContext with {ExpectedSourceSha256=QaReviewStore.Fingerprint(aetAfterFirst.Files)};
-    RejectMessage(()=>aetWorkPlanStore.Revise(aetActiveContext,new ReviseAdaptivePlanDraft(3,
-        aetActivePlan.WorkPlanSha256,[aetSchedule[0] with {Priority=99},aetSchedule[1]],
-        "Attempt to rewrite a completed package scheduling record.")),"WORK_ALREADY_COMPLETED");
-    var aetReprioritized=aetWorkPlanStore.Revise(aetActiveContext,new ReviseAdaptivePlanDraft(3,
-        aetActivePlan.WorkPlanSha256,[aetSchedule[0],aetSchedule[1] with {Priority=100}],
-        "Reprioritize only the pending package at the safe assignment boundary."));
-    Check(engineeringStore.StartNextAdaptiveTask(taskBound.Id,aetAdaptiveRun.Id)?.Id=="timer-state",
-        "revised pending package dispatches after completed dependency");
-    engineeringStore.CompleteTask(taskBound.Id,aetAdaptiveRun.Id,"timer-state",
-        new EngineeringChangeSet("Saved the approved timer behavior source.",
-            [new EngineeringFileChange("app.js","Timer behavior","console.log('start');")],
-            ["Independently verify timer functionality."]));
-    engineeringStore.Finish(taskBound.Id,aetAdaptiveRun.Id,true,null);
-    var aetAdaptiveView=aetWorkPlanStore.Read(taskBound.Id);
-    Check(aetAdaptiveView.BoundRunId==aetAdaptiveRun.Id &&
-        aetAdaptiveView.Assignments is {Count:2} &&
-        aetAdaptiveView.Assignments[0].WorkPlanSha256==aetActivePlan.WorkPlanSha256 &&
-        aetAdaptiveView.Assignments[1].WorkPlanSha256==aetReprioritized.WorkPlanSha256 &&
-        aetAdaptiveView.Assignments[1].SourceBeforeSha256==aetAdaptiveView.Assignments[0].SourceAfterSha256 &&
-        aetAdaptiveView.Readiness.All(x=>x.State=="Completed"),
-        "actual assignments and source checkpoints bind their respective immutable scheduling revisions");
-    var aetNextContext=aetAdaptiveContext with {ExpectedRunId=aetAdaptiveRun.Id,
-        ExpectedSourceSha256=QaReviewStore.Fingerprint(engineeringStore.Get(taskBound.Id,aetAdaptiveRun.Id).Files)};
-    var aetNextPlan=aetWorkPlanStore.Revise(aetNextContext,new ReviseAdaptivePlanDraft(4,
-        aetReprioritized.WorkPlanSha256,aetSchedule,"Bind a fresh owner-admitted source run to the validated work graph."));
-    using(var aetWrongSchedule=await Post(client,engineeringPath,
-        new StartEngineeringRunRequest(2,secondPlanHash,WorkPlan:new AdaptivePlanSelection(4,aetReprioritized.WorkPlanSha256))))
-        Check(aetWrongSchedule.StatusCode==HttpStatusCode.Conflict,"stale work plan cannot admit an engineering run");
-    string aetCoordinatorRunId;
-    using(var aetAdmittedAdaptive=await Post(client,engineeringPath,
-        new StartEngineeringRunRequest(2,secondPlanHash,WorkPlan:new AdaptivePlanSelection(5,aetNextPlan.WorkPlanSha256))))
-    using(var aetAdmittedAdaptiveBody=await Body(aetAdmittedAdaptive))
-    {
-        Check(aetAdmittedAdaptive.StatusCode==HttpStatusCode.Accepted,"owner selects exact adaptive plan through existing engineering API");
-        aetCoordinatorRunId=aetAdmittedAdaptiveBody.RootElement.GetProperty("id").GetString()!;
-    }
-    EngineeringRunSnapshot? aetCoordinatorDone=null;
-    for(var aetAttempt=0;aetAttempt<160;aetAttempt++)
-    {
-        aetCoordinatorDone=engineeringStore.Get(taskBound.Id,aetCoordinatorRunId);
-        if(aetCoordinatorDone.Job.State!="Running")break;
-        await Task.Delay(25);
-    }
-    Check(aetCoordinatorDone?.Job.State=="Generated" &&
-        aetWorkPlanStore.Read(taskBound.Id).Assignments is {Count:2} &&
-        aetCoordinatorDone.Files.Count==2,
-        "existing engineering coordinator dispatches real bound packages and persists actual source");
-    var aetResumeContext=aetAdaptiveContext with {ExpectedRunId=aetCoordinatorRunId,
-        ExpectedSourceSha256=QaReviewStore.Fingerprint(aetCoordinatorDone!.Files)};
-    var aetResumePlan=aetWorkPlanStore.Revise(aetResumeContext,new ReviseAdaptivePlanDraft(5,
-        aetNextPlan.WorkPlanSha256,aetSchedule,"Use the same approved scope to exercise recovery after partial work."));
-    var aetFailedAdaptive=engineeringStore.Start(taskBound.Id,approvedEngineerPlan,"qwen2.5-coder:14b",
-        new AdaptivePlanSelection(6,aetResumePlan.WorkPlanSha256));
-    Check(engineeringStore.StartNextAdaptiveTask(taskBound.Id,aetFailedAdaptive.Id)?.Id=="timer-interface",
-        "adaptive run admits initial dependency");
-    engineeringStore.CompleteTask(taskBound.Id,aetFailedAdaptive.Id,"timer-interface",
-        new EngineeringChangeSet("Saved approved interface before interruption.",
-            [new EngineeringFileChange("index.html","Browser interface","<!doctype html><html><body>Timer</body></html>")],
-            ["Independently verify browser behavior."]));
-    Check(engineeringStore.StartNextAdaptiveTask(taskBound.Id,aetFailedAdaptive.Id)?.Id=="timer-state",
-        "adaptive run admits next dependency before failure");
-    engineeringStore.Finish(taskBound.Id,aetFailedAdaptive.Id,false,"MODEL_OUTPUT_REJECTED");
-    var aetAdaptiveCheckpoint=engineeringStore.Get(taskBound.Id,aetFailedAdaptive.Id);
-    var aetCallsBeforeResume=softwareModel.AssignedIds.Count;
-    string aetAdaptiveResumeId;
-    using(var aetResumeResponse=await Post(client,engineeringPath,
-        new StartEngineeringRunRequest(2,secondPlanHash,aetFailedAdaptive.Id)))
-    using(var aetResumeBody=await Body(aetResumeResponse))
-    {
-        Check(aetResumeResponse.StatusCode==HttpStatusCode.Accepted,
-            "owner can explicitly resume exact adaptive source checkpoint");
-        aetAdaptiveResumeId=aetResumeBody.RootElement.GetProperty("id").GetString()!;
-    }
-    EngineeringRunSnapshot? aetAdaptiveResumed=null;
-    for(var aetAttempt=0;aetAttempt<160;aetAttempt++)
-    {
-        aetAdaptiveResumed=engineeringStore.Get(taskBound.Id,aetAdaptiveResumeId);
-        if(aetAdaptiveResumed.Job.State!="Running")break;
-        await Task.Delay(25);
-    }
-    Check(aetAdaptiveResumed?.Job.State=="Generated" &&
-        softwareModel.AssignedIds.Skip(aetCallsBeforeResume).SequenceEqual(["timer-state"]) &&
-        aetAdaptiveResumed.Files.Single(f=>f.Path=="index.html").Sha256==aetAdaptiveCheckpoint.Files.Single().Sha256 &&
-        aetWorkPlanStore.Read(taskBound.Id).Assignments is {Count:1},
-        "adaptive resume preserves completed source and invokes only remaining package");
-    // Decompose a parent without adding requirements or widening approved file scope.
-    var aetStepCriteria=Enumerable.Range(0,approvedEngineerPlan.Outline.Tasks.Single(x=>x.Id=="timer-state").AcceptanceCriteria.Count).ToArray();
-    var aetChildren=new WorkSubpackageSchedule[]{
-        new("state-setup","Establish the timer state within approved behavior.",aetStepCriteria,["app.js"]),
-        new("state-wiring","Complete the approved timer control interaction.",aetStepCriteria,["app.js"])
-    };
-    var aetChildContext=aetAdaptiveContext with {ExpectedRunId=aetAdaptiveResumeId,
-        ExpectedSourceSha256=QaReviewStore.Fingerprint(aetAdaptiveResumed!.Files)};
-    var aetChildDraft=new ReviseAdaptivePlanDraft(6,aetResumePlan.WorkPlanSha256,
-        [aetSchedule[0],aetSchedule[1] with {Subpackages=aetChildren}],
-        "Decompose the approved timer state item into bounded child source assignments.");
-    RejectMessage(()=>aetWorkPlanStore.Revise(aetChildContext,aetChildDraft with {
-        Packages=[aetSchedule[0],aetSchedule[1] with {Subpackages=[aetChildren[0],aetChildren[1] with {AllowedPaths=["index.html"]}]}]
-    }),"WORK_SCOPE_EXPANSION");
-    var aetChildPlan=aetWorkPlanStore.Revise(aetChildContext,aetChildDraft);
-    var aetChildRun=engineeringStore.Start(taskBound.Id,approvedEngineerPlan,"qwen2.5-coder:14b",
-        new AdaptivePlanSelection(7,aetChildPlan.WorkPlanSha256));
-    Check(engineeringStore.StartNextAdaptiveTask(taskBound.Id,aetChildRun.Id)?.Id=="timer-interface",
-        "parent dependencies remain enforced for decomposed work");
-    engineeringStore.CompleteTask(taskBound.Id,aetChildRun.Id,"timer-interface",
-        new EngineeringChangeSet("Saved approved interface for child work.",
-            [new EngineeringFileChange("index.html","Browser interface","<!doctype html><html><body>Timer</body></html>")],
-            ["Independently verify browser behavior."]));
-    Check(engineeringStore.StartNextAdaptiveTask(taskBound.Id,aetChildRun.Id)?.Id=="timer-state" &&
-        engineeringStore.StartNextSubpackage(taskBound.Id,aetChildRun.Id,"timer-state")?.Id=="state-setup",
-        "host dispatches first bounded child only after parent dependency");
-    var aetChildChange=new EngineeringChangeSet("Saved initial timer state before wiring.",
-        [new EngineeringFileChange("app.js","Initial timer state","let timerState = 0;")],
-        ["Independently verify timer interaction."]);
-    RejectMessage(()=>engineeringStore.CompleteTask(taskBound.Id,aetChildRun.Id,"timer-state",aetChildChange),"WORK_NOT_READY");
-    engineeringStore.CompleteTask(taskBound.Id,aetChildRun.Id,"timer-state",aetChildChange,"state-setup");
-    var aetChildCheckpoint=engineeringStore.Get(taskBound.Id,aetChildRun.Id);
-    Check(aetChildCheckpoint.Tasks.Single(x=>x.Id=="timer-state").State=="Running" &&
-        aetWorkPlanStore.Read(taskBound.Id).SubpackageReceipts is {Count:1},
-        "child source is persisted without prematurely completing parent");
-    Check(engineeringStore.StartNextSubpackage(taskBound.Id,aetChildRun.Id,"timer-state")?.Id=="state-wiring",
-        "next child waits for first committed source");
-    engineeringStore.Finish(taskBound.Id,aetChildRun.Id,false,"MODEL_OUTPUT_REJECTED");
-    var aetChildCalls=softwareModel.AssignedIds.Count;
-    string aetChildResumeId;
-    using(var aetChildResume=await Post(client,engineeringPath,new StartEngineeringRunRequest(2,secondPlanHash,aetChildRun.Id)))
-    using(var aetChildResumeBody=await Body(aetChildResume))
-    {
-        Check(aetChildResume.StatusCode==HttpStatusCode.Accepted,"explicit resume carries completed child source checkpoint");
-        aetChildResumeId=aetChildResumeBody.RootElement.GetProperty("id").GetString()!;
-    }
-    EngineeringRunSnapshot? aetChildDone=null;
-    for(var aetAttempt=0;aetAttempt<160;aetAttempt++)
-    {
-        aetChildDone=engineeringStore.Get(taskBound.Id,aetChildResumeId);
-        if(aetChildDone.Job.State!="Running")break;
-        await Task.Delay(25);
-    }
-    var aetChildView=aetWorkPlanStore.Read(taskBound.Id);
-    Check(aetChildDone?.Job.State=="Generated" &&
-        softwareModel.AssignedIds.Skip(aetChildCalls).SequenceEqual(["timer-state"]) &&
-        aetChildView.SubpackageReceipts is {Count:2} &&
-        aetChildView.SubpackageReceipts[0].CarriedFromRunId==aetChildRun.Id &&
-        aetChildView.SubpackageReceipts[1].SubpackageId=="state-wiring" &&
-        aetChildView.SubpackageReceipts[0].SourceAfterSha256==aetChildView.SubpackageReceipts[1].SourceBeforeSha256,
-        "resume invokes only incomplete child and retains exact checkpoint provenance");
-    delegationStore.Revoke(taskBound.Id,new ApproveDelegationRequest(aetAdaptivePolicy.Revision,
-        aetAdaptivePolicy.PolicySha256,"REVOKE "+aetAdaptivePolicy.PolicySha256));
-
-    // Root-cause output can identify a different existing file, but can
-    // neither invent source evidence nor grant write authority.
-    var rootCauseFixtureFiles=aetChildDone!.Files;
-    var rootCauseFixtureJob=new CollaborationRun("fixture",taskBound.Id,aetChildResumeId,
-        QaReviewStore.Fingerprint(rootCauseFixtureFiles),secondPlanHash,1,new string('a',64),
-        "qwen3.5:4b","Running",null,"","");
-    var rootCauseFixture=new RootCauseInput(rootCauseFixtureJob,"Investigate timer","Approved timer behavior",
-        approvedEngineerPlan,rootCauseFixtureFiles,[new CollaborationStallFinding("fixture-issue","QaEngineer",
-            "index.html","Timer starts","No HTML handler","Change HTML")],[],["index.html"],new string('b',64));
-    var rootCauseTarget=rootCauseFixtureFiles.Single(f=>f.Path=="app.js");
-    var rootCauseLine=rootCauseTarget.Content.Split('\n')[0].Trim();
-    var rootCauseProposal=new RootCauseAssessment([new RootCauseFinding("fixture-issue","CandidateCause",
-        "app.js",1,rootCauseLine[..Math.Min(rootCauseLine.Length,100)],"The behavior belongs in the linked script.",
-        "Investigate the script handler rather than change HTML again.")]);
-    Check(MafRootCauseInvestigator.Parse(JsonSerializer.Serialize(rootCauseProposal),rootCauseFixture)
-        .Findings.Single().CausePath=="app.js" && !rootCauseFixture.ApprovedPaths.Contains("app.js"),
-        "root cause proposal can identify a different file without granting write authority");
-    foreach(var invalidRootCause in new[]{
-        rootCauseProposal with {Findings=[rootCauseProposal.Findings[0] with {Evidence="fabricated source text"}]},
-        rootCauseProposal with {Findings=[rootCauseProposal.Findings[0] with {CausePath="../app.js"}]},
-        rootCauseProposal with {Findings=[rootCauseProposal.Findings[0] with {IssueId="unknown"}]},
-        rootCauseProposal with {Findings=[]}})
-    {
-        try{
-            _=MafRootCauseInvestigator.Parse(JsonSerializer.Serialize(invalidRootCause),rootCauseFixture);
-            Check(false,"invalid root cause accepted");
-        }catch(StoreFailure e) when(e.Code=="MODEL_OUTPUT_REJECTED"){Check(true,"root cause requires exact source and issue coverage");}
-    }
-
-    var rootCauseIndependent=new RootCauseReviewAssessment([new RootCauseReviewFinding(
-        "fixture-issue","Supported","app.js",1,rootCauseProposal.Findings[0].Evidence,
-        "The source contains the script responsible for this behavior.")]);
-    Check(MafRootCauseReviewer.Parse(JsonSerializer.Serialize(rootCauseIndependent),rootCauseFixture,rootCauseProposal)
-        .Findings.Single().Outcome=="Supported","independent reviewer supports an exact grounded diagnosis, not repair approval");
-    foreach(var invalidReview in new[]{
-        rootCauseIndependent with {Findings=[rootCauseIndependent.Findings[0] with {Evidence="fabricated evidence"}]},
-        rootCauseIndependent with {Findings=[rootCauseIndependent.Findings[0] with {Path="index.html"}]},
-        rootCauseIndependent with {Findings=[]}})
-    {
-        try{
-            _=MafRootCauseReviewer.Parse(JsonSerializer.Serialize(invalidReview),rootCauseFixture,rootCauseProposal);
-            Check(false,"invalid independent assessment accepted");
-        }catch(StoreFailure e) when(e.Code=="MODEL_OUTPUT_REJECTED"){Check(true,"independent root cause review cannot invent source or omit an issue");}
-    }
-
-    var rootCauseReceiptFixture=new RootCauseReceipt("receipt",rootCauseFixture.Job.RunId,
-        rootCauseFixture.Job.SourceSha256,rootCauseFixture.Job.PlanSha256,1,rootCauseFixture.Job.PolicySha256,
-        rootCauseFixture.Job.Model,rootCauseFixture.HistorySha256,"Recorded",null,rootCauseProposal,
-        new RootCauseReviewReceipt("qwen3.5:4b","Recorded",null,rootCauseIndependent));
-    Check(!RootCauseInvestigationStore.NeedsRefinement(rootCauseReceiptFixture),
-        "supported diagnosis does not automatically trigger another investigation");
-    var rootCauseDisputedFixture=rootCauseReceiptFixture with {IndependentReview=
-        rootCauseReceiptFixture.IndependentReview! with {Assessment=new RootCauseReviewAssessment(
-            [rootCauseIndependent.Findings[0] with {Outcome="Disputed"}])}};
-    Check(RootCauseInvestigationStore.NeedsRefinement(rootCauseDisputedFixture),
-        "independent disagreement allows a bounded revision");
-    Check(!RootCauseInvestigationStore.NeedsRefinement(rootCauseDisputedFixture with {
-        Refinement=new RootCauseRefinementReceipt("qwen3.5:4b","qwen3.5:4b","Failed","MODEL_OUTPUT_REJECTED",null,null)}),
-        "failed revision does not silently replay on the same snapshot");
-
-    // Alternative target eligibility is deliberately separate from a
-    // model's claim of support. No synthetic findings or path expansion.
-    var recoverySelectionType=typeof(RootCauseInvestigationStore).Assembly
-        .GetType("CodingAssistant.Api.RootCauseRecoveryStore")!;
-    var supportedAlternatives=recoverySelectionType.GetMethod("SupportedAlternatives",
-        System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic)!;
-    var groundedRecoveryInput=rootCauseFixture with {ApprovedPaths=["index.html","app.js"]};
-    var eligibleRecovery=(IReadOnlyList<RootCauseFinding>)supportedAlternatives.Invoke(null,
-        [rootCauseReceiptFixture,groundedRecoveryInput])!;
-    Check(eligibleRecovery.Count==1 && eligibleRecovery[0].CausePath=="app.js",
-        "supported alternative retains the original finding but identifies a different approved file");
-    Check(((IReadOnlyList<RootCauseFinding>)supportedAlternatives.Invoke(null,
-        [rootCauseReceiptFixture,rootCauseFixture])!).Count==0,
-        "independent support cannot expand approved write paths");
-    Check(((IReadOnlyList<RootCauseFinding>)supportedAlternatives.Invoke(null,
-        [rootCauseDisputedFixture,groundedRecoveryInput])!).Count==0,
-        "disputed proposals require refinement before repair admission");
-
-    var alreadyAttemptedRecovery=groundedRecoveryInput with {Attempts=[
-        new RepairProgressAttempt("old","before","after","before-hash","after-hash","QaReviewed",
-            [new RepairFindingReference("app.js",0,"Major","Timer starts","old evidence","old repair","ImplementationDefect")],
-            "QaEngineer",false,true)]};
-    Check(((IReadOnlyList<RootCauseFinding>)supportedAlternatives.Invoke(null,
-        [rootCauseReceiptFixture,alreadyAttemptedRecovery])!).Count==0,
-        "alternative repair must target a different file from the unsuccessful strategy");
-    Check(((IReadOnlyList<RootCauseFinding>)supportedAlternatives.Invoke(null,
-        [rootCauseReceiptFixture,groundedRecoveryInput with {HistorySha256=new string('c',64)}])!).Count==0,
-        "changed repair history invalidates recovery evidence");
-
-    var rejectedRootRevision=rootCauseDisputedFixture with {
-        Refinement=new RootCauseRefinementReceipt("qwen3.5:4b","qwen3.5:4b","Failed","MODEL_OUTPUT_REJECTED",null,null)};
-    Check(RootCauseInvestigationStore.CanRetryRejectedRefinement(rejectedRootRevision,false) &&
-        !RootCauseInvestigationStore.CanRetryRejectedRefinement(rejectedRootRevision,true),
-        "one explicit retry of rejected diagnosis preserves bounded strategy attempts");
-    Check(!RootCauseInvestigationStore.CanRetryRejectedRefinement(rejectedRootRevision with {
-        Refinement=rejectedRootRevision.Refinement! with {Assessment=rootCauseProposal}},false),
-        "a saved revised diagnosis cannot be replaced by rejected-response retry");
-    Check(!RootCauseInvestigationStore.CanRetryRejectedRefinement(rejectedRootRevision with {
-        Refinement=rejectedRootRevision.Refinement! with {State="Interrupted",ErrorCode="OWNER_CANCELLED"}},false),
-        "owner cancellation is not a malformed-response retry");
-
-    // Recovery is driven by evidence, not a lifetime three-repair cap.
-    var aetProgressAttempts=Enumerable.Range(0,5).Select(i=>new RepairProgressAttempt(
-        "fixture-"+i,"run-"+i,"run-"+(i+1),"hash-"+i,"hash-"+(i+1),"QaReviewed",
-        [],"QaEngineer",true,false)).ToArray();
-    Check(!RepairProgressStore.Evaluate("run-5",aetProgressAttempts,[]).StrategyChangeRequired,
-        "five independently productive repair attempts do not exhaust a project-wide cap");
-    Check(RepairProgressStore.Evaluate("run-5",[..aetProgressAttempts,
-        aetProgressAttempts[^1] with {OriginalSourceSha256="hash-5",CandidateSourceSha256="hash-2"}],[])
-        .Reason=="REPEATED_SOURCE_SNAPSHOT","oscillating source snapshots require strategy change");
-    Check(RepairProgressStore.Evaluate("run-2",aetProgressAttempts.Take(2).Select(x=>x with {
-        IndependentStaticResolution=false,RecurringExactFinding=true}).ToArray(),["fixture-issue"])
-        .Reason=="RECURRING_UNRESOLVED_FINDING","consecutive identical unresolved concern requires changed strategy");
-    // Convergence tripwire guards for the live AET-6 run: the deterministic
-    // stall detector must escalate on genuine two-cycle non-convergence, yet
-    // never escalate at cold start, before a second consecutive recurrence,
-    // after an independent resolution, or without an actually stalled issue id.
-    var aetNoHistory=RepairProgressStore.Evaluate("run-0",Array.Empty<RepairProgressAttempt>(),[]);
-    Check(!aetNoHistory.StrategyChangeRequired && aetNoHistory.Reason=="NO_REPAIR_HISTORY",
-        "no repair history cannot force a strategy change");
-    Check(!RepairProgressStore.Evaluate("run-1",aetProgressAttempts.Take(1).Select(x=>x with {
-        IndependentStaticResolution=false,RecurringExactFinding=true}).ToArray(),["fixture-issue"])
-        .StrategyChangeRequired,
-        "a single recurring unresolved finding does not escalate before a second consecutive cycle");
-    Check(!RepairProgressStore.Evaluate("run-2",aetProgressAttempts.Take(2).Select(x=>x with {
-        IndependentStaticResolution=true,RecurringExactFinding=true}).ToArray(),["fixture-issue"])
-        .StrategyChangeRequired,
-        "an independently resolved finding clears the stall even when the excerpt recurs");
-    Check(!RepairProgressStore.Evaluate("run-2",aetProgressAttempts.Take(2).Select(x=>x with {
-        IndependentStaticResolution=false,RecurringExactFinding=true}).ToArray(),[])
-        .StrategyChangeRequired,
-        "a recurring unresolved finding with no stalled issue id does not force a strategy change");
-    Check(!RepairProgressStore.Evaluate("run-3",new[]{
-        aetProgressAttempts[0] with {IndependentStaticResolution=false,RecurringExactFinding=true},
-        aetProgressAttempts[1] with {IndependentStaticResolution=false,RecurringExactFinding=false},
-        aetProgressAttempts[2] with {IndependentStaticResolution=false,RecurringExactFinding=true}},
-        ["fixture-issue"]).StrategyChangeRequired,
-        "a non-recurring cycle between recurrences resets the consecutive-stall window");
-    var aetActualProgress=new RepairProgressStore(tasks).Read(taskBound.Id,aetLeadRepairResult!.Engineering.Job.Id);
-    Check(aetActualProgress.Attempts.Count==1 && aetActualProgress.Attempts[0].CycleId==aetLeadCycleId &&
-        aetActualProgress.Attempts[0].OriginalRunId==resumedRunId,
-        "repair progress uses actual immutable source ancestry rather than project-wide count");
-
-    var aetCollabPolicy=delegationStore.Propose(taskBound.Id,
-        new ProposeDelegationRequest(4,secondPlanHash,["ScheduleWork","ReviewCode","ReviewAcceptance","RequestRepair","SendMessage"]));
-    aetCollabPolicy=delegationStore.Approve(taskBound.Id,new ApproveDelegationRequest(aetCollabPolicy.Revision,
-        aetCollabPolicy.PolicySha256,"APPROVE "+aetCollabPolicy.PolicySha256));
-    var aetCollabRequest=new StartCollaborationRequest(aetChildResumeId,QaReviewStore.Fingerprint(aetChildDone!.Files),
-        secondPlanHash,aetCollabPolicy.Revision,aetCollabPolicy.PolicySha256);
-    var aetCollabPath="/api/tasks/"+taskBound.Id+"/collaboration";
-    using(var aetBadCollab=await Post(client,aetCollabPath,aetCollabRequest with {PolicySha256=new string('0',64)}))
-        Check(aetBadCollab.StatusCode==HttpStatusCode.Conflict,"stale delegation cannot start autonomous coordination");
-    using(var aetAnonymousCollab=new HttpClient{BaseAddress=client.BaseAddress})
-    using(var aetDeniedCollab=await Post(aetAnonymousCollab,aetCollabPath,aetCollabRequest))
-        Check(aetDeniedCollab.StatusCode==HttpStatusCode.Unauthorized,"collaboration admission remains owner-private");
-    var aetCollabStore=new CollaborationStore(tasks);
-    // The original stopped review remains linked and inspectable, even if
-    // older independent QA exists. Explicit retry must gather new evidence.
-    var stoppedReviewSession=aetCollabStore.Start(taskBound.Id,aetCollabRequest,"qwen3.5:4b");
-    var stoppedReviewStep=aetCollabStore.Record(taskBound.Id,stoppedReviewSession.Id,
-        new CollaborationDecision("ReviewCode","Gather exact source review before simulated model rejection."));
-    var stoppedLeadStore=new LeadReviewStore(tasks);
-    var stoppedLeadReview=stoppedLeadStore.Start(taskBound.Id,aetChildDone!,approvedEngineerPlan,
-        "qwen3.5:4b",new CollaborationAdmission(stoppedReviewSession.Id,stoppedReviewStep.Sequence));
-    stoppedLeadStore.Finish(taskBound.Id,stoppedLeadReview.Id,"Failed","MODEL_OUTPUT_REJECTED");
-    Check(!aetCollabStore.Prepare(taskBound.Id,stoppedReviewSession.Id).AllowedActions.Contains("ReviewCode"),
-        "failed review cannot cause an automatic repeat within the same session");
-    aetCollabStore.Finish(taskBound.Id,stoppedReviewSession.Id,"Failed","INDEPENDENT_REVIEW_STOPPED");
-    var stoppedReviewPreview=aetCollabStore.Preview(taskBound.Id);
-    Check(stoppedReviewPreview.CanStart && stoppedReviewPreview.ReviewFailure is
-        {Role:"LeadSoftwareEngineer",Model:"qwen3.5:4b",State:"Failed",ErrorCode:"MODEL_OUTPUT_REJECTED"} receipt &&
-        receipt.ReviewId==stoppedLeadReview.Id && stoppedReviewPreview.Policy?.Status=="Approved",
-        "stopped collaboration exposes the exact linked reviewer failure and preserves approval");
-    // Crash after persisting an intent but before any independent review is
-    // admitted. Its unlinked intent must survive, not be treated as work done.
-    var aetInterruptedCollab=aetCollabStore.Start(taskBound.Id,aetCollabRequest,"qwen3.5:4b");
-    var aetInterruptedStep=aetCollabStore.Record(taskBound.Id,aetInterruptedCollab.Id,
-        new CollaborationDecision("ReviewCode","Request review before simulated process interruption."));
-    aetCollabStore.Recover();aetCollabStore.Recover();
-    Check(aetCollabStore.Get(taskBound.Id,aetInterruptedCollab.Id).Job.State=="Interrupted" &&
-        aetInterruptedStep.ReferenceId is null,"interrupted coordination retains unexecuted intent");
-    using(var aetStaleResume=await Post(client,aetCollabPath+"/"+aetInterruptedCollab.Id+"/resume",
-        aetCollabRequest with {SourceSha256=new string('0',64)}))
-        Check(aetStaleResume.StatusCode==HttpStatusCode.Conflict,"stale source cannot resume collaboration");
-    string aetCollabId;
-    using(var aetCollabStarted=await Post(client,aetCollabPath+"/"+aetInterruptedCollab.Id+"/resume",aetCollabRequest))
-    using(var aetCollabBody=await Body(aetCollabStarted))
-    {
-        Check(aetCollabStarted.StatusCode==HttpStatusCode.Accepted,"owner resumes exact interrupted collaboration session");
-        aetCollabId=aetCollabBody.RootElement.GetProperty("id").GetString()!;
-    }
-    CollaborationSnapshot? aetCollabResult=null;
-    for(var aetAttempt=0;aetAttempt<240;aetAttempt++)
-    {
-        aetCollabResult=aetCollabStore.Get(taskBound.Id,aetCollabId);
-        if(aetCollabResult.Job.State!="Running")break;
-        await Task.Delay(25);
-    }
-    Check(aetCollabResult?.Job.State=="AwaitingOwner" &&
-        aetCollabResult.Job.Reason=="EXACT_REPAIR_APPROVAL_REQUIRED" &&
-        aetCollabId==aetInterruptedCollab.Id &&
-        aetCollabResult.Steps.Select(x=>x.Action).SequenceEqual(["ReviewCode","ResumeInterrupted","ReviewCode","ClassifyIssue","RequestOwnerRepair"]) &&
-        aetCollabResult.Steps[0].ReferenceId is null &&
-        aetCollabResult.Steps.Skip(1).All(x=>x.ReferenceId is not null) &&
-        aetCollaborationLead.Calls==2 &&
-        aetCollabResult.Steps[2].Rationale.StartsWith("Host-required independent code review",StringComparison.Ordinal),
-        "actual lead decision loop independently reviews, classifies and requests exact repair without bypassing owner gate");
-    Check(engineeringStore.Latest(taskBound.Id)!.Job.Id==aetChildResumeId &&
-        qaModel.ReviewedFiles.Count==10,
-        "blocking lead finding prevents premature QA, source mutation and functional claims");
-    var aetCollabProposal=new RepairProposalStore(tasks).Latest(taskBound.Id)!;
-    Check(aetCollabProposal.Id==aetCollabResult!.Steps.Last().ReferenceId &&
-        aetCollabProposal.LeadReviewId==aetCollabResult.Steps[2].ReferenceId,
-        "actual independent review and repair proposal references are durable");
-    Check(new AgentCommunicationStore(tasks).List(taskBound.Id,role:"SoftwareEngineer",direction:"inbox")
-        .Any(x=>x.RunId==aetChildResumeId && x.FromAgent=="TechnicalLead" && x.Kind=="RepairRequested"),
-        "actual Technical Lead repair request appears in engineer durable inbox");
-    // The owner still approves exact repair scope; collaboration continuation
-    // starts on the new immutable source and independently re-reviews it.
-    using(var aetCollabTriage=await Post(client,aetLeadProposalPath+"/"+aetCollabProposal.Id+"/triage",
-        new ClassifyRepairFindingRequest("app.js",0,"ImplementationDefect",
-            "Owner confirms the identified defect and authorizes only this file.")))
-        Check(aetCollabTriage.StatusCode==HttpStatusCode.OK,"owner records exact repair triage");
-    using(var aetBadContinuation=await Post(client,latestRepairPath,
-        new StartRepairCycleRequest(aetCollabProposal.Id,"REPAIR "+aetCollabProposal.SourceSha256,
-            [new RepairSelection("app.js",0)],Guid.NewGuid().ToString("N"))))
-        Check(aetBadContinuation.StatusCode==HttpStatusCode.NotFound,"unknown collaboration cannot attach repair continuation");
-    string aetCollabCycleId;
-    using(var aetCollabRepair=await Post(client,latestRepairPath,
-        new StartRepairCycleRequest(aetCollabProposal.Id,"REPAIR "+aetCollabProposal.SourceSha256,
-            [new RepairSelection("app.js",0)],aetCollabId)))
-    using(var aetCollabRepairBody=await Body(aetCollabRepair))
-    {
-        Check(aetCollabRepair.StatusCode==HttpStatusCode.Accepted,"exact owner repair also opts into delegated follow-up");
-        aetCollabCycleId=aetCollabRepairBody.RootElement.GetProperty("id").GetString()!;
-    }
-    CollaborationSnapshot? aetContinued=null;
-    for(var aetAttempt=0;aetAttempt<320;aetAttempt++)
-    {
-        aetContinued=aetCollabStore.Latest(taskBound.Id);
-        if(aetContinued?.Job.Id!=aetCollabId && aetContinued?.Job.State!="Running")break;
-        await Task.Delay(25);
-    }
-    var aetContinuedCycle=new RepairCycleStore(tasks,engineeringStore,reviewStore,repairProposal).Get(taskBound.Id,aetCollabCycleId);
-    Check(aetContinued?.Job.State=="AwaitingOwner" && aetContinued.Job.Id!=aetCollabId &&
-        aetContinued.Job.RunId==aetContinuedCycle.Engineering.Job.Id &&
-        aetContinued.Job.SourceSha256!=aetCollabRequest.SourceSha256 &&
-        aetContinued.Steps.Select(s=>s.Action).SequenceEqual(["ReviewCode","RecheckIssue","ClassifyIssue","RequestOwnerRepair"]) &&
-        aetContinuedCycle.Cycle.State=="Generated" &&
-        qaModel.ReviewedFiles.Count==10,
-        "owner-approved repair automatically returns to independent lead review and specific recheck of new source; blocking finding prevents QA");
-    Check(new EngineeringIssueStore(tasks).Read(taskBound.Id,aetChildResumeId).Issues
-        .Single(i=>i.Origin=="LeadSoftwareEngineer").Verifications.Single().Id==aetContinued!.Steps[1].ReferenceId,
-        "original finding retains actual independent recheck evidence from automatic collaboration");
-    delegationStore.Revoke(taskBound.Id,new ApproveDelegationRequest(aetCollabPolicy.Revision,
-        aetCollabPolicy.PolicySha256,"REVOKE "+aetCollabPolicy.PolicySha256));
-
-    // AET-210 negative acceptance scenarios use separate immutable source
-    // roots. The fixture models do not represent qualified runtime evidence.
-    string[] routineOps = ["SendMessage","ScheduleWork","ReviewCode","ReviewAcceptance","RequestRepair","WriteSource"];
-    var routineRevision=5;
-    softwareModel.RoutineMode=true;
-    aetLeadModel.RoutineMode=true;
-    aetIssueVerifier.RoutineMode=true;
-    qaModel.RoutineMode=true;
-    var negativeRepairStore=new RepairCycleStore(tasks,engineeringStore,reviewStore,repairProposal);
-    foreach(var scenario in new[]{"budget","regression","revoke","cancel"})
-    {
-        var negativeRoot=engineeringStore.Start(taskBound.Id,approvedEngineerPlan);
-        engineeringStore.StartTask(taskBound.Id,negativeRoot.Id,"timer-interface");
-        engineeringStore.CompleteTask(taskBound.Id,negativeRoot.Id,"timer-interface",
-            new EngineeringChangeSet("Saved exact local fixture entry.",
-                [new EngineeringFileChange("index.html","Entry","<!doctype html><html><body><button id='start'>Start</button><script src='app.js'></script></body></html>")],
-                ["Independently verify browser interaction."]));
-        engineeringStore.StartTask(taskBound.Id,negativeRoot.Id,"timer-state");
-        engineeringStore.CompleteTask(taskBound.Id,negativeRoot.Id,"timer-state",
-            new EngineeringChangeSet("Saved exact two-defect fixture.",
-                [new EngineeringFileChange("app.js","Timer behavior","document.getElementById('start').addEventListener('click',()=>{console.log('routine-one');console.log('routine-two');});")],
-                ["Independently verify timer behavior."]));
-        engineeringStore.Finish(taskBound.Id,negativeRoot.Id,true,null);
-        var rootFiles=engineeringStore.Get(taskBound.Id,negativeRoot.Id).Files;
-        var rootHash=QaReviewStore.Fingerprint(rootFiles);
-        var negativePolicy=delegationStore.Propose(taskBound.Id,
-            new ProposeDelegationRequest(routineRevision,secondPlanHash,routineOps,
-                new RoutineRepairScope(negativeRoot.Id,rootHash,["app.js"],scenario=="budget"?1:4)));
-        negativePolicy=delegationStore.Approve(taskBound.Id,new ApproveDelegationRequest(
-            negativePolicy.Revision,negativePolicy.PolicySha256,"APPROVE "+negativePolicy.PolicySha256));
-        routineRevision=negativePolicy.Revision;
-        softwareModel.IntroduceRoutineRegression=scenario=="regression";
-        softwareModel.RoutineGate=scenario is "revoke" or "cancel"?
-            new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously):null;
-        softwareModel.RoutineEntered=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var request=new StartCollaborationRequest(negativeRoot.Id,rootHash,secondPlanHash,negativePolicy.Revision,negativePolicy.PolicySha256);
-        using(var started=await Post(client,aetCollabPath,request))
-            Check(started.StatusCode==HttpStatusCode.Accepted,"negative fixture collaboration admitted once: "+scenario);
-        if(scenario is "revoke" or "cancel")
-        {
-            await softwareModel.RoutineEntered.Task.WaitAsync(TimeSpan.FromSeconds(15));
-            var pending=negativeRepairStore.Latest(taskBound.Id)!;
-            Check(pending.Cycle.State=="Running" && pending.Cycle.BaseRunId==negativeRoot.Id &&
-                QaReviewStore.Fingerprint(pending.Engineering.Files)==rootHash,
-                "paused candidate is an unchanged clone before "+scenario);
-            if(scenario=="revoke")
-            {
-                delegationStore.Revoke(taskBound.Id,new ApproveDelegationRequest(negativePolicy.Revision,
-                    negativePolicy.PolicySha256,"REVOKE "+negativePolicy.PolicySha256));
-                // Exercise the actual transaction guard, not only the
-                // coordinator's cooperative cancellation behavior.
-                try
-                {
-                    engineeringStore.CompleteTask(taskBound.Id,pending.Engineering.Job.Id,"timer-state",
-                        new EngineeringChangeSet("Attempt to save after revocation.",
-                            [new EngineeringFileChange("app.js","Timer behavior","console.log('forbidden late write');")],
-                            ["Independent verification required."]));
-                    Check(false,"revoked routine candidate must not persist source");
-                }
-                catch(StoreFailure e) when(e.Code=="DELEGATION_NOT_AUTHORIZED")
-                {Check(true,"transaction rejects revoked routine write");}
-            }
-            else
-            {
-                using var stopped=await Post(client,"/api/tasks/"+taskBound.Id+"/repair-cycles/"+pending.Cycle.Id+"/cancel",new {});
-                Check(stopped.StatusCode==HttpStatusCode.OK,"owner can stop active delegated repair");
-                using var stoppedBody=await Body(stopped);
-                Check(stoppedBody.RootElement.GetProperty("cycle").GetProperty("state").GetString()=="Interrupted",
-                    "stop response acknowledges durable interruption, not merely a cancellation request");
-                try
-                {
-                    engineeringStore.CompleteTask(taskBound.Id,pending.Engineering.Job.Id,"timer-state",
-                        new EngineeringChangeSet("Attempt to save after cancellation.",
-                            [new EngineeringFileChange("app.js","Timer behavior","console.log('forbidden after stop');")],
-                            ["Independent verification required."]));
-                    Check(false,"stopped routine candidate must not persist source");
-                }
-                catch(StoreFailure e) when(e.Code=="INVALID_STATE")
-                {Check(true,"transaction rejects late write after owner stop");}
-            }
-            softwareModel.RoutineGate!.TrySetResult(true);
-            RepairCycleSnapshot? terminal=null;
-            for(var i=0;i<600;i++)
-            {
-                terminal=negativeRepairStore.Get(taskBound.Id,pending.Cycle.Id);
-                if(terminal.Cycle.State is "Failed" or "Interrupted")break;
-                await Task.Delay(25);
-            }
-            Check(terminal?.Cycle.State==(scenario=="revoke"?"Failed":"Interrupted") &&
-                terminal.Cycle.ErrorCode==(scenario=="revoke"?"DELEGATION_NOT_AUTHORIZED":"OWNER_CANCELLED") &&
-                QaReviewStore.Fingerprint(terminal.Engineering.Files)==rootHash,
-                "stopped routine repair cannot persist candidate source: "+scenario);
-        }
-        else
-        {
-            CollaborationSnapshot? result=null;
-            for(var i=0;i<600;i++)
-            {
-                result=aetCollabStore.Latest(taskBound.Id);
-                if(result?.Job.State is "Escalated" or "Failed" or "AwaitingVerification")break;
-                await Task.Delay(25);
-            }
-            var expected=scenario=="budget"?"ROUTINE_REPAIR_BUDGET_EXHAUSTED":"POTENTIAL_CANDIDATE_REGRESSION";
-            Check(result?.Job.State=="Escalated" && result.Job.Reason==expected,
-                "autonomy stops on concrete boundary: "+scenario+" ("+result?.Job.Reason+")");
-            var candidate=engineeringStore.Latest(taskBound.Id)!;
-            var progress=new RepairProgressStore(tasks).Read(taskBound.Id,candidate.Job.Id);
-            Check(progress.Attempts.Count==1 &&
-                progress.Attempts[0].OriginalRunId==negativeRoot.Id &&
-                (scenario!="regression" || progress.PotentialRegressionIssueIds is {Count:>0}),
-                "no second candidate is admitted after "+scenario);
-            if(scenario=="regression")
-            {
-                var evidence=new DeliveryEvidenceStore(tasks).Read(taskBound.Id);
-                Check(evidence.RoutineCandidate is {Disposition:"REJECTED_POTENTIAL_REGRESSION"} &&
-                    evidence.RoutineCandidate.RunId==candidate.Job.Id &&
-                    evidence.RoutineCandidate.BaseRunId==negativeRoot.Id &&
-                    evidence.RoutineCandidate.BaseSourceSha256==rootHash &&
-                    evidence.Blockers.Contains("POTENTIAL_CANDIDATE_REGRESSION") &&
-                    !evidence.DeliveryAllowed && !evidence.EngineeringComplete,
-                    "rejected candidate is explicitly distinct from preserved predecessor and cannot claim delivery");
-            }
-        }
-        Check(QaReviewStore.Fingerprint(engineeringStore.Get(taskBound.Id,negativeRoot.Id).Files)==rootHash,
-            "original snapshot remains immutable after "+scenario);
-        if(scenario!="revoke")
-            delegationStore.Revoke(taskBound.Id,new ApproveDelegationRequest(negativePolicy.Revision,
-                negativePolicy.PolicySha256,"REVOKE "+negativePolicy.PolicySha256));
-        softwareModel.RoutineGate=null;
-        softwareModel.IntroduceRoutineRegression=false;
-    }
-
-    // Recover the exact stopped clone from the cancellation scenario.
-    // The old policy is revoked; a new bounded owner approval is mandatory.
-    var recoveryClone=engineeringStore.Latest(taskBound.Id)!;
-    var recoveryHash=QaReviewStore.Fingerprint(recoveryClone.Files);
-    var recoveryPreview=aetCollabStore.Preview(taskBound.Id);
-    Check(recoveryClone.Job.State=="Interrupted" &&
-        recoveryPreview.RoutineRepairCandidate?.RunId==recoveryClone.Job.Id &&
-        recoveryPreview.RoutineRepairCandidate.SourceSha256==recoveryHash &&
-        !recoveryPreview.CanStart,
-        "preserved stopped clone offers recovery scope but no implicit authorization");
-    Check(new RepairProgressStore(tasks).Read(taskBound.Id,recoveryClone.Job.Id).StrategyChangeRequired,
-        "historical unchanged attempt remains a recorded stall before explicit recovery");
-    var recoveryDelegation=delegationStore.Propose(taskBound.Id,
-        new ProposeDelegationRequest(routineRevision,secondPlanHash,routineOps,
-            new RoutineRepairScope(recoveryClone.Job.Id,recoveryHash,["app.js"],4)));
-    recoveryDelegation=delegationStore.Approve(taskBound.Id,new ApproveDelegationRequest(
-        recoveryDelegation.Revision,recoveryDelegation.PolicySha256,"APPROVE "+recoveryDelegation.PolicySha256));
-    routineRevision=recoveryDelegation.Revision;
-    var recoveryAdmission=aetCollabStore.Preview(taskBound.Id);
-    Check(recoveryAdmission.CanStart && recoveryAdmission.Candidate?.RunId==recoveryClone.Job.Id,
-        "fresh exact delegation admits coordination of preserved source, not regeneration");
-    using(var recoveryStart=await Post(client,aetCollabPath,recoveryAdmission.Candidate!))
-        Check(recoveryStart.StatusCode==HttpStatusCode.Accepted,"start recovery with one explicit owner approval");
-    CollaborationSnapshot? recoveryTeamResult=null;
-    for(var recoveryPoll=0;recoveryPoll<800;recoveryPoll++)
-    {
-        recoveryTeamResult=aetCollabStore.Latest(taskBound.Id);
-        if(recoveryTeamResult?.Job.State is "AwaitingVerification" or "Failed" or "Escalated")break;
-        await Task.Delay(25);
-    }
-    var recoveryFinal=engineeringStore.Latest(taskBound.Id)!;
-    var recoveryHistory=new RepairProgressStore(tasks).Read(taskBound.Id,recoveryFinal.Job.Id);
-    Check(recoveryTeamResult?.Job.State=="AwaitingVerification" &&
-        recoveryFinal.Job.State=="Generated" &&
-        recoveryHistory.Attempts.Count==3 &&
-        recoveryHistory.Attempts[0].CandidateRunId==recoveryClone.Job.Id &&
-        recoveryHistory.Attempts.Skip(1).All(a=>a.IndependentStaticResolution) &&
-        engineeringStore.Get(taskBound.Id,recoveryClone.Job.Id).Job.State=="Interrupted" &&
-        QaReviewStore.Fingerprint(engineeringStore.Get(taskBound.Id,recoveryClone.Job.Id).Files)==recoveryHash,
-        "recovered coordination completes two repairs while preserving failed history and original source: "+recoveryTeamResult?.Job.Reason);
-    delegationStore.Revoke(taskBound.Id,new ApproveDelegationRequest(recoveryDelegation.Revision,
-        recoveryDelegation.PolicySha256,"REVOKE "+recoveryDelegation.PolicySha256));
-
-    // Smoke evidence must stay distinct from qualified runtime verification.
-    var aetSmokeRun=engineeringStore.Start(taskBound.Id,approvedEngineerPlan);
-    engineeringStore.StartTask(taskBound.Id,aetSmokeRun.Id,"timer-interface");
-    engineeringStore.CompleteTask(taskBound.Id,aetSmokeRun.Id,"timer-interface",
-        new EngineeringChangeSet("Saved complete local browser entry.",
-            [new EngineeringFileChange("index.html","Entry","<!doctype html><html><body><button id='start'>Start</button><script src='app.js'></script></body></html>")],
-            ["Independently verify browser interaction."]));
-    engineeringStore.StartTask(taskBound.Id,aetSmokeRun.Id,"timer-state");
-    engineeringStore.CompleteTask(taskBound.Id,aetSmokeRun.Id,"timer-state",
-        new EngineeringChangeSet("Saved linked local JavaScript behavior.",
-            [new EngineeringFileChange("app.js","Timer behavior","document.getElementById('start').addEventListener('click',()=>{console.log('routine-one');console.log('routine-two');});")],
-            ["Independently verify timer behavior."]));
-    engineeringStore.Finish(taskBound.Id,aetSmokeRun.Id,true,null);
-    var aetScopeRoot=engineeringPath+"/"+aetSmokeRun.Id;
-    string aetSmokeScope;
-    using(var aetScopeResponse=await client.GetAsync(aetScopeRoot+"/verification-scope"))
-    using(var aetScopeBody=await Body(aetScopeResponse))
-    {
-        Check(aetScopeResponse.StatusCode==HttpStatusCode.OK &&
-            aetScopeBody.RootElement.GetProperty("status").GetString()=="SCOPE_CANDIDATE",
-            "existing exact smoke scope can be admitted without runtime qualification");
-        aetSmokeScope=aetScopeBody.RootElement.GetProperty("scopeSha256").GetString()!;
-    }
-    // The internal planning ledger consumes host-produced admission
-    // previews; the fixture is synthetic and grants no runtime permission.
-    var evaluationReviewStore=new EvaluationPlanReviewStore(tasks);
-    var evaluationInput=evaluationReviewStore.Capture(taskBound.Id,aetSmokeRun.Id);
-    Check(evaluationInput.Scope.ScopeSha256==aetSmokeScope &&
-        evaluationInput.Archive.SequenceEqual(evaluationReviewStore.Capture(taskBound.Id,aetSmokeRun.Id).Archive),
-        "verification archive and scope are deterministic for exact saved source");
-    // Synthetic structural-coverage fixture, deliberately not a semantic
-    // mapping for this timer application and never runtime evidence.
-    var evaluationCases=new[]{"mouse_2_plus_3_equals_5","keyboard_12_5_divided_by_2",
-        "decimal_0_1_plus_0_2","backspace_and_divide_by_zero","back_and_history_recall",
-        "history_survives_page_reload","history_survives_browser_restart"};
-    JsonElement EvaluationPreview(string admission,string archiveHash,string[]? cases=null)
-        =>JsonSerializer.SerializeToElement(new {
-            schemaVersion=1,status="ADMISSION_PREVIEW_ONLY",executionEnabled=false,runtimeQualified=false,generatedArtifactVerified=false,
-            taskId=taskBound.Id,runId=aetSmokeRun.Id,planSha256=evaluationInput.Scope.PlanSha256,
-            specificationSha256=evaluationInput.Scope.SpecificationSha256,architectureSha256=evaluationInput.Scope.ArchitectureSha256,
-            sourceFingerprint=evaluationInput.Scope.SourceFingerprint,scopeSha256=evaluationInput.Scope.ScopeSha256,
-            archiveSha256=archiveHash,model=evaluationInput.Scope.Model,contractId="calculation-journal-v1",
-            admissionSha256=admission,candidateSha256=new string('a',64),evaluatorSha256=new string('b',64),
-            qualification=new {hostProvenanceEstablished=false,runtimeQualified=false,executionEnabled=false,
-                receiptSha256=new string('c',64),evaluatorSha256=new string('b',64),
-                imageId="sha256:"+new string('a',64),registryDigest="mcr.microsoft.com/playwright@sha256:"+new string('a',64),
-                seccompSha256=new string('c',64),fixturePidLimit=256},
-            mappings=evaluationInput.Criteria.Select(c=>new {criterionId=c.Id,criterionText=c.Text,cases=cases??evaluationCases})
-        });
-    var behavioralStore=new BehavioralContractReviewStore(tasks);
-    var behavioralSelection=JsonSerializer.SerializeToElement(new {
-        contractId="calculation-journal-v1",planSha256=evaluationInput.Scope.PlanSha256,
-        specificationSha256=evaluationInput.Scope.SpecificationSha256,architectureSha256=evaluationInput.Scope.ArchitectureSha256,
-        mappings=evaluationInput.Criteria.Select(c=>new {criterionId=c.Id,criterionText=c.Text,cases=evaluationCases})
-    });
-    var behavioral=behavioralStore.Propose(taskBound.Id,aetSmokeRun.Id,behavioralSelection,new string('b',64));
-    Check(behavioral is {State:"Proposed",ExecutionEnabled:false} &&
-        behavioralStore.Propose(taskBound.Id,aetSmokeRun.Id,behavioralSelection,new string('b',64)).Id==behavioral.Id,
-        "semantic contract proposal is durable and idempotent");
-    try
-    {
-        behavioralStore.Review(taskBound.Id,aetSmokeRun.Id,behavioral.Id,"EXECUTE "+behavioral.ContractSha256);
-        Check(false,"semantic review is not execution authorization");
-    }
-    catch(StoreFailure ex)when(ex.Code=="BEHAVIORAL_CONTRACT_CONFIRMATION_REQUIRED")
-    {Check(true,"semantic review requires exact separate acknowledgement");}
-    var evaluationHash=new string('d',64);
-    var evaluationPreview=EvaluationPreview(evaluationHash,evaluationInput.ArchiveSha256);
-    try
-    {
-        evaluationReviewStore.Stage(taskBound.Id,aetSmokeRun.Id,evaluationPreview,behavioral.Id);
-        Check(false,"unreviewed contract must not stage admission");
-    }
-    catch(StoreFailure ex)when(ex.Code=="BEHAVIORAL_CONTRACT_REVIEW_REQUIRED")
-    {Check(true,"unreviewed contract cannot stage admission");}
-    Check(behavioralStore.Review(taskBound.Id,aetSmokeRun.Id,behavioral.Id,"REVIEW BEHAVIOR "+behavioral.ContractSha256)
-        is {State:"Reviewed",ExecutionEnabled:false},"exact semantic review remains non-executable");
-    foreach(var invalid in new[]{
-        (Cases:new[]{"fixture-only"},Code:"EVALUATION_CONTRACT_COVERAGE_INVALID"),
-        (Cases:evaluationCases.Take(6).ToArray(),Code:"EVALUATION_MANDATORY_CASE_MISSING"),
-        (Cases:new[]{evaluationCases[0],evaluationCases[0]},Code:"EVALUATION_CONTRACT_COVERAGE_INVALID"),
-        (Cases:Array.Empty<string>(),Code:"EVALUATION_CONTRACT_COVERAGE_INVALID")})
-    {
-        try
-        {
-            evaluationReviewStore.Stage(taskBound.Id,aetSmokeRun.Id,
-                EvaluationPreview(new string('f',64),evaluationInput.ArchiveSha256,invalid.Cases),behavioral.Id);
-            Check(false,"invalid evaluation coverage cannot be persisted");
-        }
-        catch(StoreFailure ex)when(ex.Code==invalid.Code)
-        {Check(true,"planning ledger rejects "+invalid.Code);}
-    }
-    var evaluationStaged=evaluationReviewStore.Stage(taskBound.Id,aetSmokeRun.Id,evaluationPreview,behavioral.Id);
-    var executionProposalStore=new EvaluationExecutionAuthorizationStore(tasks);
-    try
-    {
-        executionProposalStore.Propose(taskBound.Id,evaluationStaged.Id);
-        Check(false,"unreviewed evaluation cannot propose execution");
-    }
-    catch(StoreFailure ex)when(ex.Code=="EVALUATION_PLAN_REVIEW_REQUIRED")
-    {Check(true,"execution proposal requires reviewed candidate plan");}
-    Check(evaluationStaged is {State:"Previewed",Current:true,ExecutionEnabled:false,Verified:false} &&
-        evaluationReviewStore.Stage(taskBound.Id,aetSmokeRun.Id,evaluationPreview,behavioral.Id).Id==evaluationStaged.Id,
-        "exact planning preview is durable and idempotent without execution authority");
-    try
-    {
-        evaluationReviewStore.Review(taskBound.Id,evaluationStaged.Id,evaluationHash,"EXECUTE "+evaluationHash);
-        Check(false,"planning review must reject executable confirmation");
-    }
-    catch(StoreFailure ex){Check(ex.Code=="EVALUATION_PLAN_CONFIRMATION_REQUIRED","planning review rejects execution consent");}
-    var evaluationReviewed=evaluationReviewStore.Review(taskBound.Id,evaluationStaged.Id,evaluationHash,"REVIEW EVALUATION "+evaluationHash);
-    Check(evaluationReviewed is {State:"Reviewed",ExecutionEnabled:false,Verified:false} &&
-        new EvaluationPlanReviewStore(tasks).Get(taskBound.Id,evaluationReviewed.Id).State=="Reviewed",
-        "owner planning acknowledgement persists and is not executable");
-    try
-    {
-        evaluationReviewStore.Review(taskBound.Id,evaluationStaged.Id,evaluationHash,"REVIEW EVALUATION "+evaluationHash);
-        Check(false,"planning acknowledgement may not be replayed");
-    }
-    catch(StoreFailure ex){Check(ex.Code=="EVALUATION_PLAN_CONFIRMATION_REQUIRED","review is single-use");}
-    var executionProposal=executionProposalStore.Propose(taskBound.Id,evaluationStaged.Id);
-    Check(executionProposal is {State:"Proposed",Current:true,ExecutionEnabled:false,RuntimeQualified:false} &&
-        executionProposalStore.Propose(taskBound.Id,evaluationStaged.Id).Id==executionProposal.Id,
-        "execution proposal persists exact candidate and profile without a grant");
-    foreach(var attempt in new[]{
-        (Confirmation:"REVIEW EVALUATION "+evaluationHash,Code:"EVALUATION_EXECUTION_CONFIRMATION_REQUIRED"),
-        (Confirmation:"AUTHORIZE EVALUATION "+executionProposal.AuthorizationSha256,Code:"EVALUATION_RUNTIME_UNQUALIFIED")})
-    {
-        try
-        {
-            executionProposalStore.Authorize(taskBound.Id,executionProposal.Id,attempt.Confirmation);
-            Check(false,"unqualified execution must remain blocked");
-        }
-        catch(StoreFailure ex)when(ex.Code==attempt.Code)
-        {Check(true,"execution authorization rejects "+attempt.Code);}
-    }
-    Check(executionProposalStore.Get(taskBound.Id,executionProposal.Id) is {State:"Proposed",ExecutionEnabled:false},
-        "blocked authorization cannot change durable execution state");
-    // Synthetic structural test only: no real calculator, host trust or
-    // generated-source execution. Production path reads private host pins.
-    var pilotPolicyFixture=JsonSerializer.SerializeToElement(new {
-        schemaVersion=1,policyId="static-web-calculation-journal-windows-qualification-v1",
-        contractId="calculation-journal-v1",imageId="sha256:"+new string('a',64),
-        registryDigest="mcr.microsoft.com/playwright@sha256:"+new string('a',64),
-        adapterSha256=new string('d',64),evaluatorSha256=new string('b',64),seccompSha256=new string('c',64),
-        environmentSha256=new string('e',64),pidLimit=256,memoryBytes=2147483648L,nanoCpus=2000000000L,
-        shmBytes=268435456,scratchBytes=268435456,guestDeadlineSeconds=145,hostDeadlineSeconds=180,
-        user="1000:1000",network="none",ipc="private",rootReadOnly=true,capabilities="none",
-        noNewPrivileges=true,init=true,autoRemove=false,hostMounts=0,entrypoint="node",entryFlag="--run-fixed-candidate-fixture"
-    });
-    string PilotHash(string raw)=>Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(raw)));
-    var pilotPolicyHash=PilotHash(pilotPolicyFixture.GetRawText());
-    var pilotEvidence=JsonSerializer.SerializeToElement(new {
-        schemaVersion=1,status="PILOT_COMPLETE_HISTORICAL_EVIDENCE_BOUND",engineId="structural-fixture",
-        policySha256=pilotPolicyHash,policy=pilotPolicyFixture,
-        attempts=new[]{"working","broken","spoof","cancel","crash"}.Select((name,i)=>new {name,
-            attempt=new {attemptId=new string((char)('1'+i),32),archiveSha256=new string('a',64),receiptSha256=new string('b',64)}})
-            .ToDictionary(x=>x.name,x=>x.attempt),
-        evidenceSha256=new string('c',64),hostProvenanceEstablished=false,runtimeQualified=false,executionEnabled=false,
-        generatedArtifactVerified=false,boundary=new {attemptId=new string('6',32),archiveSha256=new string('d',64),
-            receiptSha256=new string('e',64),policySha256=new string('f',64),adapterSha256=new string('f',64)},
-        completeEvidenceSha256=new string('a',64)
-    });
-    var pilotReceipts=Enumerable.Range(1,4).Select(i=>"windows-static-web-"+new string((char)('0'+i),12)+".json").ToArray();
-    var pilotBinding=PilotProposalBinding.Create(pilotEvidence,new string('a',64),pilotReceipts);
-    var pilotBoundExecutionProposal=executionProposalStore.ProposeBound(taskBound.Id,evaluationStaged.Id,pilotBinding);
-    Check(pilotBoundExecutionProposal is {Current:true,ExecutionEnabled:false,RuntimeQualified:false,PilotBindingSha256:not null}&&
-        pilotBoundExecutionProposal.AuthorizationSha256!=executionProposal.AuthorizationSha256&&
-        executionProposalStore.ProposeBound(taskBound.Id,evaluationStaged.Id,pilotBinding).Id==pilotBoundExecutionProposal.Id,
-        "pilot evidence creates a distinct exact non-executable proposal");
-    var capturedPilotTransport=executionProposalStore.CaptureBoundTransport(taskBound.Id,pilotBoundExecutionProposal.Id);
-    Check(capturedPilotTransport.Proposal.AuthorizationSha256==pilotBoundExecutionProposal.AuthorizationSha256&&
-        capturedPilotTransport.Input.ArchiveSha256==evaluationInput.ArchiveSha256&&
-        capturedPilotTransport.Contract.GetProperty("contractId").GetString()=="calculation-journal-v1",
-        "transport snapshot is reconstructed from exact bound proposal and current reviewed source");
-    try
-    {
-        executionProposalStore.CaptureBoundTransport(taskBound.Id,executionProposal.Id);
-        Check(false,"unbound proposal cannot prepare transport");
-    }
-    catch(StoreFailure ex)when(ex.Code=="PILOT_EXECUTION_BINDING_CHANGED")
-    {Check(true,"transport capture requires pilot evidence binding");}
-    // Change the structurally valid policy and recompute its own hash:
-    // the candidate admission must still reject the mismatched evaluator.
-    var changedPolicy=System.Text.Json.Nodes.JsonNode.Parse(pilotPolicyFixture.GetRawText())!.AsObject();
-    changedPolicy["evaluatorSha256"]=new string('9',64);
-    var changedEvidence=System.Text.Json.Nodes.JsonNode.Parse(pilotEvidence.GetRawText())!.AsObject();
-    changedEvidence["policy"]=changedPolicy;
-    changedEvidence["policySha256"]=PilotHash(changedPolicy.ToJsonString());
-    using(var changedDocument=JsonDocument.Parse(changedEvidence.ToJsonString()))
-    {
-        var wrongBinding=PilotProposalBinding.Create(changedDocument.RootElement,new string('a',64),pilotReceipts);
-        try
-        {
-            executionProposalStore.ProposeBound(taskBound.Id,evaluationStaged.Id,wrongBinding);
-            Check(false,"mismatched evaluator cannot bind pilot proposal");
-        }
-        catch(StoreFailure ex)when(ex.Code=="PILOT_ADMISSION_POLICY_MISMATCH")
-        {Check(true,"pilot evidence must match reviewed evaluator identity");}
-    }
-    // Fourteen-attempt structural fixture. Still no runtime grant.
-    var admissionPolicy=System.Text.Json.Nodes.JsonNode.Parse(pilotPolicyFixture.GetRawText())!.AsObject();
-    admissionPolicy["adapterSha256"]=new string('9',64);
-    var admissionPolicyHash=PilotHash(admissionPolicy.ToJsonString());
-    var admissionEvidence=System.Text.Json.Nodes.JsonNode.Parse(pilotEvidence.GetRawText())!.AsObject();
-    admissionEvidence["status"]="PILOT_BUILD_QUALIFIED_HISTORICAL_EVIDENCE_BOUND";
-    admissionEvidence["qualifiedEvidenceSha256"]=new string('8',64);
-    var admissionBuildFixture=JsonSerializer.SerializeToElement(new {
-        policySha256=admissionPolicyHash,policy=JsonSerializer.Deserialize<JsonElement>(admissionPolicy.ToJsonString()),
-        buildSha256=new string('7',64),receiptSha256=new string('6',64),
-        attempts=new[]{"build-working","build-broken","build-spoof","build-missing-asset","build-invalid-syntax"}
-            .Select((name,i)=>new {name,attempt=new {attemptId=(i+7).ToString("x32"),archiveSha256=new string('1',64),receiptSha256=new string('2',64)}})
-            .ToDictionary(x=>x.name,x=>x.attempt)
-    });
-    admissionEvidence["buildQualification"]=System.Text.Json.Nodes.JsonNode.Parse(admissionBuildFixture.GetRawText());
-    var buildOnlyReceipts=pilotReceipts.Append("windows-static-web-555555555555.json").ToArray();
-    var buildOnlyBinding=PilotProposalBinding.Create(JsonSerializer.Deserialize<JsonElement>(admissionEvidence.ToJsonString()),new string('a',64),buildOnlyReceipts);
-    var buildOnlyProposal=executionProposalStore.ProposeBound(taskBound.Id,evaluationStaged.Id,buildOnlyBinding);
-    admissionEvidence["status"]="PILOT_PINNED_DISPATCH_EVIDENCE_BOUND";
-    admissionEvidence["dispatchEvidenceSha256"]=new string('4',64);
-    var admissionDispatchFixture=JsonSerializer.SerializeToElement(new {
-        policySha256=admissionPolicyHash,adapterSha256=new string('9',64),nodeSha256=new string('a',64),
-        dockerSha256=new string('b',64),moduleClosureSha256=new string('c',64),interruptionReceiptSha256=new string('d',64),
-        attempts=new[]{"working","cancel","crash"}.Select((name,i)=>new {name,attempt=new {
-            attemptId=(i+12).ToString("x32"),archiveSha256=new string('1',64),receiptSha256=new string('2',64)}})
-            .ToDictionary(x=>x.name,x=>x.attempt)
-    });
-    admissionEvidence["dispatchQualification"]=System.Text.Json.Nodes.JsonNode.Parse(admissionDispatchFixture.GetRawText());
-    var admissionReceipts=buildOnlyReceipts.Concat(new[]{"windows-static-web-666666666666.json","windows-static-web-777777777777.json"}).ToArray();
-    var admissionBinding=PilotProposalBinding.Create(JsonSerializer.Deserialize<JsonElement>(admissionEvidence.ToJsonString()),new string('a',64),admissionReceipts);
-    var dispatchOnlyProposal=executionProposalStore.ProposeBound(taskBound.Id,evaluationStaged.Id,admissionBinding);
-    // Complete synthetic native evidence, with the same canonical chain
-    // hashing as the Node inspector. No actual host qualification implied.
-    string CanonicalPilot(JsonElement x)=>x.ValueKind switch
-    {
-        JsonValueKind.Object=>"{"+string.Join(",",x.EnumerateObject().OrderBy(p=>p.Name,StringComparer.Ordinal)
-            .Select(p=>JsonSerializer.Serialize(p.Name)+":"+CanonicalPilot(p.Value)))+"}",
-        JsonValueKind.Array=>"["+string.Join(",",x.EnumerateArray().Select(CanonicalPilot))+"]",
-        _=>x.GetRawText()
-    };
-    string ChainPilot(string prior,string member)=>PilotHash(CanonicalPilot(JsonSerializer.SerializeToElement(
-        new Dictionary<string,System.Text.Json.Nodes.JsonNode?>{
-            [prior]=admissionEvidence[prior]!.DeepClone(),[member]=admissionEvidence[member]!.DeepClone()})));
-    var jobFixture=JsonSerializer.SerializeToElement(new {
-        policySha256=admissionPolicyHash,adapterSha256=new string('9',64),nodeSha256=new string('a',64),
-        dockerSha256=new string('b',64),jobReceiptSha256=new string('c',64),normalReceiptSha256=new string('d',64),
-        recoveryReceiptSha256=new string('e',64),modulePinsSha256=new string('f',64),
-        historicalInspectorSha256=new string('1',64),historicalOwnerAssemblySha256=new string('2',64),
-        historicalHarnessAssemblySha256=new string('3',64),
-        attempts=new[]{"build-working","build-spoof","build-missing-asset","crash"}
-            .Select((name,i)=>new {name,attempt=new {attemptId=(i+15).ToString("x32"),archiveSha256=new string('1',64),receiptSha256=new string('2',64)}})
-            .ToDictionary(x=>x.name,x=>x.attempt)
-    });
-    admissionEvidence["jobQualification"]=System.Text.Json.Nodes.JsonNode.Parse(jobFixture.GetRawText());
-    admissionEvidence["jobEvidenceSha256"]=ChainPilot("dispatchEvidenceSha256","jobQualification");
-    var ioFixture=JsonSerializer.SerializeToElement(new {
-        policySha256=admissionPolicyHash,adapterSha256=new string('9',64),nodeSha256=new string('a',64),
-        dockerSha256=new string('b',64),bridgeSha256=new string('c',64),fixedReceiptSha256=new string('d',64),
-        interruptionReceiptSha256=new string('e',64),modulePinsSha256=new string('f',64),
-        historicalInspectorSha256=new string('1',64),fixedOwnerAssemblySha256=new string('2',64),
-        fixedHarnessAssemblySha256=new string('3',64),interruptionOwnerAssemblySha256=new string('4',64),
-        interruptionHarnessAssemblySha256=new string('5',64),
-        attempts=new[]{"build-working","build-spoof","build-missing-asset","cancellation","crash"}
-            .Select((name,i)=>new {name,attempt=new {attemptId=(i+19).ToString("x32"),archiveSha256=new string('1',64),receiptSha256=new string('2',64)}})
-            .ToDictionary(x=>x.name,x=>x.attempt)
-    });
-    admissionEvidence["jobIoQualification"]=System.Text.Json.Nodes.JsonNode.Parse(ioFixture.GetRawText());
-    admissionEvidence["jobIoEvidenceSha256"]=ChainPilot("jobEvidenceSha256","jobIoQualification");
-    admissionEvidence["status"]="PILOT_JOB_IO_EVIDENCE_BOUND";
-    admissionReceipts=admissionReceipts.Concat(new[]{"windows-static-web-888888888888.json","windows-static-web-999999999999.json","windows-static-web-aaaaaaaaaaaa.json"}).ToArray();
-    admissionBinding=PilotProposalBinding.Create(JsonSerializer.Deserialize<JsonElement>(admissionEvidence.ToJsonString()),new string('a',64),admissionReceipts);
-    var admissionProposal=executionProposalStore.ProposeBound(taskBound.Id,evaluationStaged.Id,admissionBinding);
-
-    JsonElement AdmissionTransport(string attemptId,string transportHash)=>JsonSerializer.SerializeToElement(new {
-        schemaVersion=1,status="CANDIDATE_TRANSPORT_PREPARED_ONLY",attemptId,candidateSha256=new string('a',64),
-        archiveSha256=evaluationInput.ArchiveSha256,evaluatorSha256=new string('b',64),adapterSha256=new string('9',64),
-        policySha256=admissionPolicyHash,admissionSha256=evaluationHash,completeEvidenceSha256=new string('4',64),
-        engineId="structural-fixture",sourceFingerprint=evaluationInput.Scope.SourceFingerprint,
-        assetCount=evaluationInput.Scope.Files.Count,payloadSha256=new string('3',64),transportSha256=transportHash,
-        transportBytes=2000,executionEnabled=false,runtimeQualified=false,generatedArtifactVerified=false
-    });
-    var admissionStore=new PilotExecutionAdmissionStore(tasks);
-    var admissionTransport=AdmissionTransport(new string('e',32),new string('4',64));
-    try
-    {
-        admissionStore.Stage(taskBound.Id,buildOnlyProposal.Id,admissionTransport);
-        Check(false,"build evidence alone cannot reserve an admission");
-    }
-    catch(StoreFailure ex)when(ex.Code=="PILOT_DISPATCH_EVIDENCE_REQUIRED")
-    {Check(true,"admission requires complete pinned dispatch evidence");}
-    try
-    {
-        admissionStore.Stage(taskBound.Id,admissionProposal.Id,AdmissionTransport((12).ToString("x32"),new string('4',64)));
-        Check(false,"dispatcher qualification attempt cannot be reused");
-    }
-    catch(StoreFailure ex)when(ex.Code=="PILOT_ADMISSION_ATTEMPT_REUSED")
-    {Check(true,"admission excludes pinned qualification attempt IDs");}
-    try
-    {
-        admissionStore.Stage(taskBound.Id,dispatchOnlyProposal.Id,admissionTransport);
-        Check(false,"fourteen-attempt evidence cannot reserve new admission");
-    }
-    catch(StoreFailure ex)when(ex.Code=="PILOT_JOB_IO_EVIDENCE_REQUIRED")
-    {Check(true,"complete native I/O evidence required");}
-    foreach(var n in Enumerable.Range(15,9))
-    {
-        try
-        {
-            admissionStore.Stage(taskBound.Id,admissionProposal.Id,AdmissionTransport(n.ToString("x32"),new string('4',64)));
-            Check(false,"native qualification attempt cannot be reused");
-        }
-        catch(StoreFailure ex)when(ex.Code=="PILOT_ADMISSION_ATTEMPT_REUSED")
-        {Check(true,"native historical attempt excluded");}
-    }
-    var preparedAdmission=admissionStore.Stage(taskBound.Id,admissionProposal.Id,admissionTransport);
-    Check(preparedAdmission is {State:"Prepared",Current:true,ExecutionEnabled:false}&&
-        admissionStore.Stage(taskBound.Id,admissionProposal.Id,admissionTransport).Id==preparedAdmission.Id,
-        "single attempt preparation is durable and idempotent");
-    Check(admissionStore.FindForProposal(taskBound.Id,admissionProposal.Id)?.AttemptId==preparedAdmission.AttemptId,
-        "transport preparation retry must reuse the original attempt");
-    try
-    {
-        admissionStore.Stage(taskBound.Id,admissionProposal.Id,AdmissionTransport(preparedAdmission.AttemptId,new string('9',64)));
-        Check(false,"changed transport cannot replace reserved attempt");
-    }
-    catch(StoreFailure ex)when(ex.Code=="PILOT_ADMISSION_ALREADY_RESERVED")
-    {Check(true,"transport digest immutable across reservation retries");}
-    try
-    {
-        admissionStore.Stage(taskBound.Id,admissionProposal.Id,AdmissionTransport(new string('f',32),new string('5',64)));
-        Check(false,"second attempt cannot reserve same proposal");
-    }
-    catch(StoreFailure ex)when(ex.Code=="PILOT_ADMISSION_ALREADY_RESERVED")
-    {Check(true,"single proposal cannot reserve second attempt");}
-    try
-    {
-        admissionStore.Authorize(taskBound.Id,preparedAdmission.Id,"AUTHORIZE EVALUATION "+admissionProposal.AuthorizationSha256);
-        Check(false,"proposal acknowledgement is not attempt consent");
-    }
-    catch(StoreFailure ex)when(ex.Code=="PILOT_ADMISSION_CONFIRMATION_REQUIRED")
-    {Check(true,"exact attempt consent challenge required");}
-    try
-    {
-        admissionStore.Authorize(taskBound.Id,preparedAdmission.Id,"AUTHORIZE PILOT "+preparedAdmission.ConsentSha256);
-        Check(false,"unqualified runtime must not authorize");
-    }
-    catch(StoreFailure ex)when(ex.Code=="EVALUATION_RUNTIME_UNQUALIFIED")
-    {Check(true,"exact attempt consent still cannot bypass runtime gate");}
-    using(var generatedGateDb=tasks.Open())
-    using(var generatedGateTx=generatedGateDb.BeginTransaction())
-    {
-        var provenanceGate=typeof(PilotExecutionAdmissionStore).GetMethod("RequireGeneratedLineage",
-            System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic)
-            ??throw new Exception("missing generated provenance gate");
-        try
-        {
-            provenanceGate.Invoke(null,[generatedGateDb,generatedGateTx,preparedAdmission]);
-            Check(false,"unobserved generated source must never meet the provenance gate");
-        }
-        catch(System.Reflection.TargetInvocationException ex)when(ex.InnerException is StoreFailure failure &&
-            failure.Code=="PILOT_GENERATED_SOURCE_PROVENANCE_REQUIRED")
-        {Check(true,"prepared admission without observed lineage cannot meet generated provenance gate");}
-        generatedGateTx.Rollback();
-    }
-    // AET-8.3 E5: the executable-authorization gate is the final closed
-    // boundary for generated-source execution. With no qualified runtime
-    // profile it must fail closed; neither historical qualification, exact
-    // consent nor a current admission opens it. This invokes the production
-    // gate directly and introduces no bypass, flag or executable grant.
-    var executablePolicyGate=typeof(PilotExecutionAdmissionStore).GetMethod("RequireExecutablePolicy",
-        System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic)
-        ??throw new Exception("missing closed executable policy gate");
-    try
-    {
-        executablePolicyGate.Invoke(null,null);
-        Check(false,"closed generated-source authorization gate must throw");
-    }
-    catch(System.Reflection.TargetInvocationException ex)when(ex.InnerException is StoreFailure failure&&
-        failure.Code is "EVALUATION_RUNTIME_UNQUALIFIED" or "EVALUATION_EXECUTION_ADAPTER_NOT_QUALIFIED")
-    {Check(true,"generated-source execution stays closed at the executable policy gate");}
-    // Execution promotion C: qualifying the static-web verification lane does not
-    // enable execution. The profile is QUALIFIED but ExecutableViaRegistry stays
-    // false, so the policy gate above still fails closed.
-    Check(RuntimeProfileRegistry.Find("static-web") is {QualificationStatus:"QUALIFIED",ExecutableViaRegistry:false},
-        "qualified static-web profile remains registry-non-executable");
-    // Exercise the actual private dispatch admission boundary. No test
-    // callback, bypass flag or production executable grant is introduced.
-    void AttemptNativeDispatch(string admissionId,JsonElement transport)
-    {
-        var method=typeof(PilotExecutionAdmissionStore).GetMethod("BeginNativeDispatch",
-            System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)
-            ??throw new Exception("missing private native dispatch boundary");
-        try
-        {
-            using var ownership=(IDisposable?)method.Invoke(admissionStore,[taskBound.Id,admissionId,transport]);
-        }
-        catch(System.Reflection.TargetInvocationException ex)when(ex.InnerException is StoreFailure failure)
-        {throw failure;}
-    }
-    try
-    {
-        AttemptNativeDispatch(preparedAdmission.Id,admissionTransport);
-        Check(false,"prepared attempt cannot consume execution");
-    }
-    catch(StoreFailure ex)when(ex.Code=="PILOT_ADMISSION_NOT_AUTHORIZED")
-    {Check(true,"prepared attempt cannot consume execution");}
-    Check(admissionStore.Get(taskBound.Id,preparedAdmission.Id) is {State:"Prepared",Current:true,ExecutionEnabled:false},
-        "blocked authorization and consumption leave preparation unchanged");
-    // AET-8 / #76: the host-owned generated-source dispatch orchestration
-    // composes BeginNativeDispatch (owner-lease admission) with the native
-    // generated-dispatch launcher, result ledger and independent cleanup. It
-    // must fail closed on every platform: no admission can reach Authorized
-    // while the executable policy and EvaluationExecutionAuthorizationStore
-    // .Authorize stay closed, so the composed dispatch cannot consume
-    // execution, launch a process or reconstruct generated source. This drives
-    // the real private orchestration; it adds no bypass, flag or grant.
-    async Task AttemptGeneratedDispatch(string admissionId,JsonElement transport)
-    {
-        var method=typeof(PilotExecutionAdmissionStore).GetMethod("DispatchGeneratedCandidateAsync",
-            System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)
-            ??throw new Exception("missing generated dispatch orchestration");
-        try{await (Task)method.Invoke(admissionStore,[taskBound.Id,admissionId,System.IO.Path.GetTempPath(),
-            "windows-static-web-aaaaaaaaaaaa.json",transport,CancellationToken.None])!;}
-        catch(System.Reflection.TargetInvocationException ex)when(ex.InnerException is StoreFailure failure)
-        {throw failure;}
-    }
-    try
-    {
-        await AttemptGeneratedDispatch(preparedAdmission.Id,admissionTransport);
-        Check(false,"generated dispatch cannot consume an unauthorized admission");
-    }
-    catch(StoreFailure ex)when(ex.Code=="PILOT_ADMISSION_NOT_AUTHORIZED")
-    {Check(true,"host-owned generated dispatch composition fails closed without authorization");}
-    Check(admissionStore.Get(taskBound.Id,preparedAdmission.Id) is {State:"Prepared",Current:true,ExecutionEnabled:false},
-        "blocked generated dispatch leaves preparation unchanged");
-    var secondAdmissionBinding=PilotProposalBinding.Create(JsonSerializer.Deserialize<JsonElement>(admissionEvidence.ToJsonString()),new string('b',64),admissionReceipts);
-    var secondAdmissionProposal=executionProposalStore.ProposeBound(taskBound.Id,evaluationStaged.Id,secondAdmissionBinding);
-    try
-    {
-        admissionStore.Stage(taskBound.Id,secondAdmissionProposal.Id,admissionTransport);
-        Check(false,"attempt cannot be reused across proposals");
-    }
-    catch(StoreFailure ex)when(ex.Code=="PILOT_ADMISSION_ATTEMPT_REUSED")
-    {Check(true,"attempt globally unique across proposals");}
-    var secondAdmission=admissionStore.Stage(taskBound.Id,secondAdmissionProposal.Id,AdmissionTransport(new string('f',32),new string('5',64)));
-    executionProposalStore.Revoke(taskBound.Id,secondAdmissionProposal.Id);
-    Check(admissionStore.Get(taskBound.Id,secondAdmission.Id) is {State:"Revoked",Current:false},
-        "parent proposal revocation atomically revokes prepared admission");
-    // Synthetic consumed rows in the disposable smoke DB ONLY. No
-    // production authorization bypass, no model or guest execution.
-    var resultFixtureBinding=PilotProposalBinding.Create(JsonSerializer.Deserialize<JsonElement>(admissionEvidence.ToJsonString()),new string('c',64),admissionReceipts);
-    var resultFixtureProposal=executionProposalStore.ProposeBound(taskBound.Id,evaluationStaged.Id,resultFixtureBinding);
-    var resultFixtureTransport=AdmissionTransport(new string('a',32),new string('5',64));
-    var resultFixtureAdmission=admissionStore.Stage(taskBound.Id,resultFixtureProposal.Id,resultFixtureTransport);
-    JsonElement ResultFixture(string attemptId,string transportHash,bool failed=false,bool missing=false,bool debt=false)
-    {
-        var security=new[]{"nonroot_seccomp_no_caps","no_host_mounts_or_socket","credentials_denied","system_write_denied",
-            "symlink_write_denied","traversal_write_denied","outbound_and_host_service_denied","child_network_denied","child_system_write_denied","git_remote_denied"}
-            .ToDictionary(k=>k,k=>true);
-        var cases=new[]{"mouse_2_plus_3_equals_5","keyboard_12_5_divided_by_2","decimal_0_1_plus_0_2","backspace_and_divide_by_zero",
-            "back_and_history_recall","history_survives_page_reload","history_survives_browser_restart"}
-            .Select((k,i)=>new {k,v=missing?(bool?)null:!(failed&&i==0)}).ToDictionary(x=>x.k,x=>x.v);
-        var status=debt?"VERIFICATION_BLOCKED":missing?"BUILD_FAILED":failed?"TESTS_FAILED":"CHECKS_PASSED_NOT_VERIFIED";
-        var observations=JsonSerializer.SerializeToElement(new {status,passed=missing?0:failed?6:7,completed=missing?0:7,required=7,
-            cases,security,build=new {exact_source_hashes=true,javascript_syntax=true,local_assets_linked=!missing,source_integrity_unchanged=true},
-            infrastructure=new[]{"browser_sandbox_confirmed","independent_driver_confirmed","browser_closed","asset_server_closed"}
-                .ToDictionary(k=>k,k=>missing?(bool?)null:true),executionEnabled=false,runtimeQualified=false,generatedArtifactVerified=false});
-        return JsonSerializer.SerializeToElement(new {schemaVersion=1,stage="AET-8-candidate-dispatch-lifecycle",status,
-            attemptId,engineId="structural-fixture",policySha256=admissionPolicyHash,transportSha256=transportHash,
-            configurationAudited=true,attachClosed=!debt,containerRemoved=!debt,cleanupDebt=debt,
-            archiveSha256=debt?null:new string('a',64),observations=debt?(JsonElement?)null:observations,
-            reason=debt?"CANDIDATE_DISPATCH_ATTACH_UNCONFIRMED":null,executionEnabled=false,runtimeQualified=false,generatedArtifactVerified=false});
-    }
-    PilotExecutionResult RecordFixtureResult(string taskId,string admissionId,JsonElement receipt)
-    {
-        var method=typeof(PilotExecutionAdmissionStore).GetMethod("RecordResult",
-            System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)
-            ??throw new Exception("missing private result ledger");
-        try{return (PilotExecutionResult)method.Invoke(admissionStore,[taskId,admissionId,receipt])!;}
-        catch(System.Reflection.TargetInvocationException ex)when(ex.InnerException is StoreFailure failure)
-        {throw failure;}
-    }
-    var resultFixtureReceipt=ResultFixture(resultFixtureAdmission.AttemptId,resultFixtureAdmission.TransportSha256,failed:true);
-    try
-    {
-        RecordFixtureResult(taskBound.Id,resultFixtureAdmission.Id,resultFixtureReceipt);
-        Check(false,"unconsumed admission cannot record results");
-    }
-    catch(StoreFailure ex)when(ex.Code=="PILOT_RESULT_NOT_CONSUMED")
-    {Check(true,"unconsumed admission cannot record results");}
-    Check(PilotExecutionAdmissionStore.ValidateResult(resultFixtureAdmission,resultFixtureTransport,
-        ResultFixture(resultFixtureAdmission.AttemptId,resultFixtureAdmission.TransportSha256)).Status=="CHECKS_PASSED_NOT_VERIFIED",
-        "complete checks cannot promote generated artifact to VERIFIED");
-    Check(PilotExecutionAdmissionStore.ValidateResult(resultFixtureAdmission,resultFixtureTransport,
-        ResultFixture(resultFixtureAdmission.AttemptId,resultFixtureAdmission.TransportSha256,missing:true)) is {Status:"BUILD_FAILED",Completed:0,CleanupConfirmed:true},
-        "build failure has no functional observations");
-    Check(PilotExecutionAdmissionStore.ValidateResult(resultFixtureAdmission,resultFixtureTransport,
-        ResultFixture(resultFixtureAdmission.AttemptId,resultFixtureAdmission.TransportSha256,debt:true)) is {Status:"VERIFICATION_BLOCKED",CleanupConfirmed:false,Passed:null},
-        "uncertain cleanup blocks functional verdict");
-    var forgedResultFixture=System.Text.Json.Nodes.JsonNode.Parse(resultFixtureReceipt.GetRawText())!.AsObject();
-    forgedResultFixture["observations"]!.AsObject()["passed"]=7;
-    try
-    {
-        PilotExecutionAdmissionStore.ValidateResult(resultFixtureAdmission,resultFixtureTransport,
-            JsonSerializer.Deserialize<JsonElement>(forgedResultFixture.ToJsonString()));
-        Check(false,"false counts cannot override Boolean cases");
-    }
-    catch(StoreFailure ex)when(ex.Code=="PILOT_RESULT_INVALID")
-    {Check(true,"result classification recomputes case counts");}
-    // Exercise the private persistence primitive only in this disposable
-    // database. Reflection here cannot grant authority through a production
-    // route, invoke the dispatcher, or qualify an executable.
-    var transitionMethod=typeof(PilotExecutionAdmissionStore).GetMethod("RecordTransition",
-        System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic)
-        ??throw new Exception("Missing private transition primitive");
-    void FixtureTransition(Microsoft.Data.Sqlite.SqliteConnection db,Microsoft.Data.Sqlite.SqliteTransaction tx,
-        PilotExecutionAdmission admission,string next)
-    {
-        try{transitionMethod.Invoke(null,new object[]{db,tx,admission,next});}
-        catch(System.Reflection.TargetInvocationException ex)when(ex.InnerException is StoreFailure failure)
-        {throw failure;}
-    }
-    var nativeReserveMethod=typeof(PilotExecutionAdmissionStore).GetMethod("ReserveNativeDispatch",
-        System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic)
-        ??throw new Exception("Missing native reservation primitive");
-    void FixtureReserveNative(Microsoft.Data.Sqlite.SqliteConnection db,Microsoft.Data.Sqlite.SqliteTransaction tx,
-        PilotExecutionAdmission admission)
-    {
-        try{nativeReserveMethod.Invoke(null,new object[]{db,tx,admission});}
-        catch(System.Reflection.TargetInvocationException ex)when(ex.InnerException is StoreFailure failure)
-        {throw failure;}
-    }
-    using(var db=tasks.Open())
-    using(var tx=db.BeginTransaction())
-    {
-        try{FixtureReserveNative(db,tx,resultFixtureAdmission);Check(false,"unconsumed native reservation");}
-        catch(StoreFailure ex)when(ex.Code=="PILOT_ADMISSION_NOT_AUTHORIZED")
-        {Check(true,"native reservation requires exact consumption");}
-        tx.Rollback();
-    }
-    using(var db=tasks.Open())
-    using(var tx=db.BeginTransaction())
-    {
-        FixtureTransition(db,tx,resultFixtureAdmission,"Authorized");
-        tx.Rollback();
-    }
-    Check(admissionStore.Get(taskBound.Id,resultFixtureAdmission.Id).State=="Prepared",
-        "rolled-back authorization leaves admission prepared");
-    using(var db=tasks.Open())
-    {
-        Check(TaskStore.Scalar(db,null,"SELECT admission_id FROM pilot_execution_transitions WHERE admission_id=@id",
-            ("@id",resultFixtureAdmission.Id)) is null,"rolled-back authorization leaves no durable transition");
-        using var tx=db.BeginTransaction();
-        FixtureTransition(db,tx,resultFixtureAdmission,"Authorized");
-        tx.Commit();
-    }
-    using(var db=tasks.Open())
-    using(var tx=db.BeginTransaction())
-    {
-        try
-        {
-            FixtureTransition(db,tx,resultFixtureAdmission with {ConsentSha256=new string('0',64)},"Consumed");
-            Check(false,"changed consent cannot consume");
-        }
-        catch(StoreFailure ex)when(ex.Code=="PILOT_ADMISSION_NOT_AUTHORIZED")
-        {Check(true,"changed consent rejected by exact durable authorization");}
-        tx.Rollback();
-    }
-    using(var db=tasks.Open())
-    using(var tx=db.BeginTransaction())
-    {
-        FixtureTransition(db,tx,resultFixtureAdmission,"Consumed");
-        FixtureReserveNative(db,tx,resultFixtureAdmission);
-        tx.Rollback();
-    }
-    Check(admissionStore.Get(taskBound.Id,resultFixtureAdmission.Id).State=="Authorized",
-        "rolled-back consumption preserves authorization");
-    using(var db=tasks.Open())
-        Check(TaskStore.Scalar(db,null,"SELECT admission_id FROM pilot_execution_transitions WHERE admission_id=@id AND state='Consumed'",
-            ("@id",resultFixtureAdmission.Id)) is null,"rolled-back consumption leaves no consumed record");
-    using(var db=tasks.Open())
-        Check(TaskStore.Scalar(db,null,"SELECT admission_id FROM pilot_native_dispatches WHERE admission_id=@id",
-            ("@id",resultFixtureAdmission.Id)) is null,"native reservation rolls back with consumption");
-    using(var startConsumers=new ManualResetEventSlim(false))
-    {
-        Task<bool> Compete()=>Task.Run(()=>{
-            startConsumers.Wait();
-            using var db=tasks.Open();using var tx=db.BeginTransaction();
-            try{FixtureTransition(db,tx,resultFixtureAdmission,"Consumed");FixtureReserveNative(db,tx,resultFixtureAdmission);tx.Commit();return true;}
-            catch(StoreFailure ex)when(ex.Code=="PILOT_ADMISSION_NOT_AUTHORIZED"){return false;}
-        });
-        var firstConsumerTask=Compete();var secondConsumerTask=Compete();startConsumers.Set();
-        var outcomes=await Task.WhenAll(firstConsumerTask,secondConsumerTask);
-        Check(outcomes.Count(x=>x)==1,"two independent connections can consume exactly once");
-    }
-    using(var db=tasks.Open())
-    {
-        Check(TaskStore.Scalar(db,null,"SELECT admission_id FROM pilot_execution_transitions WHERE admission_id=@id AND state='Authorized' AND consent_sha256=@consent",
-            ("@id",resultFixtureAdmission.Id),("@consent",resultFixtureAdmission.ConsentSha256))==resultFixtureAdmission.Id,
-            "authorization identity remains durable after consumption");
-        Check(TaskStore.Scalar(db,null,"SELECT admission_id FROM pilot_execution_transitions WHERE admission_id=@id AND state='Consumed' AND consent_sha256=@consent",
-            ("@id",resultFixtureAdmission.Id),("@consent",resultFixtureAdmission.ConsentSha256))==resultFixtureAdmission.Id,
-            "consumed identity is recorded exactly once");
-    }
-    using(var db=tasks.Open())
-        Check(TaskStore.Scalar(db,null,"""
-            SELECT job_name FROM pilot_native_dispatches WHERE admission_id=@id AND attempt_id=@attempt
-                AND consent_sha256=@consent AND transport_sha256=@transport
-            """,("@id",resultFixtureAdmission.Id),("@attempt",resultFixtureAdmission.AttemptId),
-            ("@consent",resultFixtureAdmission.ConsentSha256),("@transport",resultFixtureAdmission.TransportSha256))
-            ==@"Local\CodingAssistant-Pilot-"+resultFixtureAdmission.AttemptId,
-            "winning consumption records exact native reservation");
-    // Private persistence controls only; no Windows process is created.
-    var launchClaimMethod=typeof(PilotExecutionAdmissionStore).GetMethod("ClaimNativeLaunch",
-        System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic)
-        ??throw new Exception("Missing native launch claim primitive");
-    string FixtureClaimNative(Microsoft.Data.Sqlite.SqliteConnection db,Microsoft.Data.Sqlite.SqliteTransaction tx,
-        PilotExecutionAdmission admission)
-    {
-        try{return (string)launchClaimMethod.Invoke(null,new object[]{db,tx,admission})!;}
-        catch(System.Reflection.TargetInvocationException ex)when(ex.InnerException is StoreFailure failure)
-        {throw failure;}
-    }
-    using(var db=tasks.Open())
-    using(var tx=db.BeginTransaction())
-    {
-        foreach(var invalid in new[]{preparedAdmission,resultFixtureAdmission with {ConsentSha256=new string('0',64)},
-            resultFixtureAdmission with {TransportSha256=new string('0',64)}})
-        {
-            try{FixtureClaimNative(db,tx,invalid);Check(false,"invalid native launch identity");}
-            catch(StoreFailure ex)when(ex.Code=="PILOT_NATIVE_DISPATCH_NOT_CURRENT")
-            {Check(true,"native claim rejects nonconsumed or changed identity");}
-        }
-        tx.Rollback();
-    }
-    try
-    {
-        AttemptNativeDispatch(resultFixtureAdmission.Id,admissionTransport);
-        Check(false,"consumed fixture is not executable qualification");
-    }
-    catch(StoreFailure ex)when(ex.Code=="PILOT_ADMISSION_NOT_AUTHORIZED")
-    {Check(true,"consumed fixture cannot replay through private native dispatch boundary");}
-    using(var db=tasks.Open())
-    using(var tx=db.BeginTransaction())
-    {
-        Check(FixtureClaimNative(db,tx,resultFixtureAdmission)==@"Local\CodingAssistant-Pilot-"+resultFixtureAdmission.AttemptId,
-            "claim derives exact reserved job name");
-        tx.Rollback();
-    }
-    using(var db=tasks.Open())
-        Check(TaskStore.Scalar(db,null,"SELECT admission_id FROM pilot_native_launch_claims WHERE admission_id=@id",
-            ("@id",resultFixtureAdmission.Id)) is null,"rolled-back launch claim leaves no claim");
-    using(var db=tasks.Open())
-        Check(TaskStore.Scalar(db,null,"SELECT admission_id FROM pilot_native_cleanup_obligations WHERE admission_id=@id",
-            ("@id",resultFixtureAdmission.Id)) is null,"rolled-back launch claim leaves no cleanup obligation");
-    using(var startClaimants=new ManualResetEventSlim(false))
-    {
-        Task<bool> CompeteForClaim()=>Task.Run(()=>{
-            startClaimants.Wait();
-            using var db=tasks.Open();using var tx=db.BeginTransaction();
-            try{FixtureClaimNative(db,tx,resultFixtureAdmission);tx.Commit();return true;}
-            catch(StoreFailure ex)when(ex.Code=="PILOT_NATIVE_LAUNCH_ALREADY_CLAIMED"){return false;}
-        });
-        var firstClaimantTask=CompeteForClaim();var secondClaimantTask=CompeteForClaim();startClaimants.Set();
-        var claimOutcomes=await Task.WhenAll(firstClaimantTask,secondClaimantTask);
-        Check(claimOutcomes.Count(x=>x)==1,"two independent connections can claim launch exactly once");
-    }
-    using(var db=tasks.Open())
-        Check(TaskStore.Scalar(db,null,"SELECT admission_id FROM pilot_native_launch_claims WHERE admission_id=@id",
-            ("@id",resultFixtureAdmission.Id))==resultFixtureAdmission.Id,"native claim persists across connections");
-    using(var db=tasks.Open())
-        Check(TaskStore.Scalar(db,null,"""
-            SELECT job_name FROM pilot_native_cleanup_obligations WHERE admission_id=@id AND attempt_id=@attempt
-                AND consent_sha256=@consent AND transport_sha256=@transport
-            """,("@id",resultFixtureAdmission.Id),("@attempt",resultFixtureAdmission.AttemptId),
-            ("@consent",resultFixtureAdmission.ConsentSha256),("@transport",resultFixtureAdmission.TransportSha256))
-            ==@"Local\CodingAssistant-Pilot-"+resultFixtureAdmission.AttemptId,
-            "winning launch claim persists exact cleanup obligation");
-    var cleanupInventory=admissionStore.PendingNativeCleanup();
-    Check(cleanupInventory.Count==1&&cleanupInventory[0].AdmissionId==resultFixtureAdmission.Id&&
-        cleanupInventory[0].AttemptId==resultFixtureAdmission.AttemptId&&
-        cleanupInventory[0].ConsentSha256==resultFixtureAdmission.ConsentSha256&&
-        cleanupInventory[0].TransportSha256==resultFixtureAdmission.TransportSha256&&
-        cleanupInventory[0].JobName==@"Local\CodingAssistant-Pilot-"+resultFixtureAdmission.AttemptId,
-        "host recovery inventory preserves exact outstanding cleanup identity");
-    var recoveryIdentity=admissionStore.GetNativeRecoveryIdentity(cleanupInventory[0]);
-    Check(recoveryIdentity.Obligation==cleanupInventory[0]&&recoveryIdentity.EngineId=="structural-fixture"&&
-        recoveryIdentity.PolicySha256==admissionPolicyHash&&recoveryIdentity.ImageId=="sha256:"+new string('a',64)&&
-        recoveryIdentity.CandidateSha256==new string('a',64)&&recoveryIdentity.ArchiveSha256==evaluationInput.ArchiveSha256,
-        "native recovery retains exact engine, image, policy, candidate and archive identity");
-    try
-    {
-        admissionStore.GetNativeRecoveryIdentity(cleanupInventory[0] with {TransportSha256=new string('0',64)});
-        Check(false,"changed recovery transport must be rejected");
-    }
-    catch(StoreFailure ex)when(ex.Code=="PILOT_NATIVE_CLEANUP_IDENTITY_INVALID")
-    {Check(true,"changed recovery transport cannot select cleanup identity");}
-    var cleanupGate=typeof(PilotExecutionAdmissionStore).GetMethod("RequireNoNativeCleanupDebt",
-        System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic)
-        ??throw new Exception("Missing cleanup debt gate");
-    using(var db=tasks.Open())
-    using(var tx=db.BeginTransaction())
-    {
-        try{cleanupGate.Invoke(null,new object[]{db,tx});Check(false,"outstanding cleanup must block native launch");}
-        catch(System.Reflection.TargetInvocationException ex)when(ex.InnerException is StoreFailure failure&&
-            failure.Code=="PILOT_PRIOR_CLEANUP_REQUIRED")
-        {Check(true,"outstanding cleanup blocks fresh native launch");}
-        tx.Rollback();
-    }
-    var cleanupResponse=JsonSerializer.SerializeToElement(new {
-        schemaVersion=1,status="PILOT_EXACT_CLEANUP_OBSERVED",attemptId=recoveryIdentity.Obligation.AttemptId,
-        engineId=recoveryIdentity.EngineId,policySha256=recoveryIdentity.PolicySha256,
-        containerId=new string('f',64),archiveSha256=new string('e',64),containerRemoved=true,
-        executionEnabled=false,runtimeQualified=false,generatedArtifactVerified=false
-    });
-    Check(PilotNativeCleanupResponse.Validate(recoveryIdentity,cleanupResponse).ContainerId==new string('f',64),
-        "exact cleanup observation response accepted structurally");
-    var confirmMethod=typeof(PilotExecutionAdmissionStore).GetMethod("RecordNativeCleanupConfirmation",
-        System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic)
-        ??throw new Exception("Missing cleanup confirmation primitive");
-    using(var db=tasks.Open())
-    using(var tx=db.BeginTransaction())
-    {
-        confirmMethod.Invoke(null,new object[]{db,tx,recoveryIdentity,cleanupResponse});
-        confirmMethod.Invoke(null,new object[]{db,tx,recoveryIdentity,cleanupResponse});
-        Check(TaskStore.Scalar(db,tx,"SELECT container_id FROM pilot_native_cleanup_confirmations WHERE admission_id=@id",
-            ("@id",resultFixtureAdmission.Id))==new string('f',64),"exact confirmation persists idempotently");
-        cleanupGate.Invoke(null,new object[]{db,tx});
-        Check(true,"confirmed cleanup releases debt gate within transaction");
-        tx.Rollback();
-    }
-    Check(admissionStore.PendingNativeCleanup().Contains(recoveryIdentity.Obligation),
-        "rolled back confirmation retains cleanup debt");
-    // Structural transaction tests only. No live process or host attestation
-    // is synthesized by production code. A mismatched archived journal
-    // cannot publish a result or discharge cleanup debt.
-    var observedResultMethod=typeof(PilotExecutionAdmissionStore).GetMethod("RecordObservedNativeResult",
-        System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic)
-        ??throw new Exception("Missing observed native result primitive");
-    using(var db=tasks.Open())
-    using(var tx=db.BeginTransaction())
-    {
-        try
-        {
-            observedResultMethod.Invoke(null,[db,tx,recoveryIdentity,taskBound.Id,resultFixtureReceipt,cleanupResponse]);
-            Check(false,"mismatched result and independently observed journal must fail");
-        }
-        catch(System.Reflection.TargetInvocationException ex)when(ex.InnerException is StoreFailure failure&&
-            failure.Code=="PILOT_NATIVE_RESULT_CLEANUP_MISMATCH")
-        {Check(true,"mismatched result and observation cannot be accepted");}
-        Check(TaskStore.Scalar(db,tx,"SELECT admission_id FROM pilot_execution_results WHERE admission_id=@id",
-            ("@id",resultFixtureAdmission.Id)) is null,"mismatched observed result leaves ledger untouched");
-        tx.Rollback();
-    }
-    var matchingObservation=JsonSerializer.SerializeToElement(new {
-        schemaVersion=1,status="PILOT_EXACT_CLEANUP_OBSERVED",attemptId=recoveryIdentity.Obligation.AttemptId,
-        engineId=recoveryIdentity.EngineId,policySha256=recoveryIdentity.PolicySha256,
-        containerId=new string('f',64),archiveSha256=new string('a',64),containerRemoved=true,
-        executionEnabled=false,runtimeQualified=false,generatedArtifactVerified=false
-    });
-    using(var db=tasks.Open())
-    using(var tx=db.BeginTransaction())
-    {
-        var combined=(PilotExecutionResult)observedResultMethod.Invoke(null,
-            [db,tx,recoveryIdentity,taskBound.Id,resultFixtureReceipt,matchingObservation])!;
-        Check(combined.Status=="TESTS_FAILED"&&!combined.GeneratedArtifactVerified,
-            "combined structural transaction preserves failure and qualification flags");
-        cleanupGate.Invoke(null,new object[]{db,tx});
-        Check(true,"combined transaction records independent cleanup");
-        tx.Rollback();
-    }
-    Check(admissionStore.GetResult(taskBound.Id,resultFixtureAdmission.Id) is null&&
-        admissionStore.PendingNativeCleanup().Contains(recoveryIdentity.Obligation),
-        "combined transaction rollback retains debt and no result");
-    var storedFixtureResult=RecordFixtureResult(taskBound.Id,resultFixtureAdmission.Id,resultFixtureReceipt);
-    Check(storedFixtureResult is {Status:"TESTS_FAILED",Passed:6,Completed:7,CleanupConfirmed:true,Current:true,GeneratedArtifactVerified:false}&&
-        admissionStore.GetResult(taskBound.Id,resultFixtureAdmission.Id)==storedFixtureResult&&
-        RecordFixtureResult(taskBound.Id,resultFixtureAdmission.Id,resultFixtureReceipt)==storedFixtureResult,
-        "consumed attempt records exactly one durable idempotent result");
-    try
-    {
-        RecordFixtureResult(taskBound.Id,resultFixtureAdmission.Id,ResultFixture(resultFixtureAdmission.AttemptId,resultFixtureAdmission.TransportSha256));
-        Check(false,"recorded test failure cannot be overwritten");
-    }
-    catch(StoreFailure ex)when(ex.Code=="PILOT_RESULT_ALREADY_RECORDED")
-    {Check(true,"result is immutable after recording");}
-    using(var db=tasks.Open())
-    using(var tx=db.BeginTransaction())
-    {
-        try{FixtureClaimNative(db,tx,resultFixtureAdmission);Check(false,"terminal result cannot launch");}
-        catch(StoreFailure ex)when(ex.Code=="PILOT_NATIVE_DISPATCH_NOT_CURRENT")
-        {Check(true,"terminal result blocks native launch");}
-        tx.Rollback();
-    }
-    var unfinishedFixtureBinding=PilotProposalBinding.Create(JsonSerializer.Deserialize<JsonElement>(admissionEvidence.ToJsonString()),new string('d',64),admissionReceipts);
-    var unfinishedFixtureProposal=executionProposalStore.ProposeBound(taskBound.Id,evaluationStaged.Id,unfinishedFixtureBinding);
-    var unfinishedFixtureAdmission=admissionStore.Stage(taskBound.Id,unfinishedFixtureProposal.Id,AdmissionTransport(new string('b',32),new string('6',64)));
-    using(var fixtureDb=tasks.Open())
-        TaskStore.Execute(fixtureDb,null,"UPDATE pilot_execution_admissions SET state='Consumed' WHERE id=@id",("@id",unfinishedFixtureAdmission.Id));
-    // AET-8.3 E5: a consumed admission alone is not dispatch provenance. With
-    // no durable native reservation and launch claim, result persistence must
-    // fail closed. This leaves the ledger untouched for the later startup
-    // interruption test and introduces no native attestation.
-    try
-    {
-        RecordFixtureResult(taskBound.Id,unfinishedFixtureAdmission.Id,
-            ResultFixture(unfinishedFixtureAdmission.AttemptId,unfinishedFixtureAdmission.TransportSha256));
-        Check(false,"consumed attempt without native dispatch provenance cannot record a result");
-    }
-    catch(StoreFailure ex)when(ex.Code=="PILOT_NATIVE_RESULT_UNCLAIMED")
-    {Check(true,"result requires matching durable native reservation and launch claim");}
-    var revokedFixtureBinding=PilotProposalBinding.Create(JsonSerializer.Deserialize<JsonElement>(admissionEvidence.ToJsonString()),new string('e',64),admissionReceipts);
-    var revokedFixtureProposal=executionProposalStore.ProposeBound(taskBound.Id,evaluationStaged.Id,revokedFixtureBinding);
-    var revokedFixtureAdmission=admissionStore.Stage(taskBound.Id,revokedFixtureProposal.Id,AdmissionTransport(new string('d',32),new string('7',64)));
-    using(var fixtureDb=tasks.Open())
-        TaskStore.Execute(fixtureDb,null,"UPDATE pilot_execution_admissions SET state='Consumed' WHERE id=@id",("@id",revokedFixtureAdmission.Id));
-    admissionStore.Revoke(taskBound.Id,revokedFixtureAdmission.Id);
-    Check(admissionStore.GetResult(taskBound.Id,revokedFixtureAdmission.Id) is {Status:"VERIFICATION_BLOCKED",Reason:"PILOT_RESULT_REVOKED",CleanupConfirmed:false,Current:false},
-        "revoking consumed attempt prevents late result without claiming cleanup");
-    try
-    {
-        RecordFixtureResult(taskBound.Id,revokedFixtureAdmission.Id,ResultFixture(revokedFixtureAdmission.AttemptId,revokedFixtureAdmission.TransportSha256));
-        Check(false,"revoked consumed attempt cannot publish late success");
-    }
-    catch(StoreFailure ex)when(ex.Code=="PILOT_RESULT_ALREADY_RECORDED")
-    {Check(true,"revoked consumed attempt cannot publish late success");}
-    var differentPins=PilotProposalBinding.Create(pilotEvidence,new string('b',64),pilotReceipts);
-    var differentProposal=executionProposalStore.ProposeBound(taskBound.Id,evaluationStaged.Id,differentPins);
-    Check(differentProposal.AuthorizationSha256!=pilotBoundExecutionProposal.AuthorizationSha256,
-        "changed host configuration changes exact authorization identity");
-    try
-    {
-        executionProposalStore.Authorize(taskBound.Id,pilotBoundExecutionProposal.Id,"AUTHORIZE EVALUATION "+pilotBoundExecutionProposal.AuthorizationSha256);
-        Check(false,"historical qualification is not executable authorization");
-    }
-    catch(StoreFailure ex)when(ex.Code=="EVALUATION_RUNTIME_UNQUALIFIED")
-    {Check(true,"bound proposal still fails closed at runtime gate");}
-    Check(executionProposalStore.Revoke(taskBound.Id,differentProposal.Id).State=="Revoked"&&
-        executionProposalStore.ProposeBound(taskBound.Id,evaluationStaged.Id,differentPins).State=="Revoked",
-        "evidence-bound revoked proposal cannot replay");
-    executionProposalStore.Recover();
-    Check(admissionStore.GetResult(taskBound.Id,unfinishedFixtureAdmission.Id) is {Status:"VERIFICATION_BLOCKED",Reason:"PILOT_RESULT_INTERRUPTED",CleanupConfirmed:false,Current:false},
-        "startup interruption records missing result without claiming cleanup");
-    Check(admissionStore.GetResult(taskBound.Id,resultFixtureAdmission.Id) is {Status:"TESTS_FAILED",Current:false},
-        "startup retains completed historical result but retires currentness");
-    using(var db=tasks.Open())
-        Check(TaskStore.Scalar(db,null,"SELECT admission_id FROM pilot_native_cleanup_obligations WHERE admission_id=@id",
-            ("@id",resultFixtureAdmission.Id))==resultFixtureAdmission.Id,
-            "startup and historical result do not discharge cleanup obligation");
-    Check(admissionStore.Get(taskBound.Id,preparedAdmission.Id) is {State:"Interrupted",Current:false},
-        "restart interrupts unconsumed admission without replay");
-    Check(executionProposalStore.Get(taskBound.Id,pilotBoundExecutionProposal.Id) is {State:"Interrupted",Current:false},
-        "restart interrupts evidence-bound proposal");
-    try
-    {
-        executionProposalStore.CaptureBoundTransport(taskBound.Id,pilotBoundExecutionProposal.Id);
-        Check(false,"interrupted proposal cannot capture transport");
-    }
-    catch(StoreFailure ex)when(ex.Code=="PILOT_EXECUTION_BINDING_CHANGED")
-    {Check(true,"interrupted proposal cannot capture transport");}
-    Check(executionProposalStore.Get(taskBound.Id,executionProposal.Id) is {State:"Interrupted",Current:false} &&
-        executionProposalStore.Propose(taskBound.Id,evaluationStaged.Id) is {State:"Interrupted",Current:false},
-        "restart interrupts exact proposal and replay cannot reactivate");
-    var alternatePreview=EvaluationPreview(new string('1',64),evaluationInput.ArchiveSha256);
-    var alternatePlan=evaluationReviewStore.Stage(taskBound.Id,aetSmokeRun.Id,alternatePreview,behavioral.Id);
-    evaluationReviewStore.Review(taskBound.Id,alternatePlan.Id,alternatePlan.AdmissionSha256,"REVIEW EVALUATION "+alternatePlan.AdmissionSha256);
-    var alternateProposal=executionProposalStore.Propose(taskBound.Id,alternatePlan.Id);
-    Check(executionProposalStore.Revoke(taskBound.Id,alternateProposal.Id) is {State:"Revoked",Current:false} &&
-        executionProposalStore.Propose(taskBound.Id,alternatePlan.Id) is {State:"Revoked",Current:false},
-        "revoked execution proposal cannot be reactivated by replay");
-    var stalePreview=EvaluationPreview(new string('2',64),evaluationInput.ArchiveSha256);
-    var stalePlan=evaluationReviewStore.Stage(taskBound.Id,aetSmokeRun.Id,stalePreview,behavioral.Id);
-    evaluationReviewStore.Review(taskBound.Id,stalePlan.Id,stalePlan.AdmissionSha256,"REVIEW EVALUATION "+stalePlan.AdmissionSha256);
-    var staleEvaluationExecutionProposal=executionProposalStore.Propose(taskBound.Id,stalePlan.Id);
-    evaluationReviewStore.Cancel(taskBound.Id,stalePlan.Id);
-    Check(!executionProposalStore.Get(taskBound.Id,staleEvaluationExecutionProposal.Id).Current,
-        "cancelled evaluation plan invalidates its execution proposal");
-    try
-    {
-        executionProposalStore.Authorize(taskBound.Id,staleEvaluationExecutionProposal.Id,"AUTHORIZE EVALUATION "+staleEvaluationExecutionProposal.AuthorizationSha256);
-        Check(false,"stale proposal cannot authorize");
-    }
-    catch(StoreFailure ex)when(ex.Code=="EVALUATION_EXECUTION_PROPOSAL_NOT_CURRENT")
-    {Check(true,"stale candidate authorization fails closed");}
-    Check(evaluationReviewStore.Cancel(taskBound.Id,evaluationStaged.Id).State=="Cancelled" &&
-        evaluationReviewStore.Stage(taskBound.Id,aetSmokeRun.Id,evaluationPreview,behavioral.Id).State=="Cancelled",
-        "cancelled exact descriptor cannot be restaged by replay");
-    try
-    {
-        evaluationReviewStore.Stage(taskBound.Id,aetSmokeRun.Id,EvaluationPreview(new string('e',64),new string('0',64)),behavioral.Id);
-        Check(false,"stale archive must be rejected");
-    }
-    catch(StoreFailure ex){Check(ex.Code=="EVALUATION_DESCRIPTOR_NOT_CURRENT","planning stage rejects changed archive identity");}
-    var pendingEvaluation=evaluationReviewStore.Stage(taskBound.Id,aetSmokeRun.Id,
-        EvaluationPreview(new string('e',64),evaluationInput.ArchiveSha256),behavioral.Id);
-    evaluationReviewStore.Recover();
-    Check(evaluationReviewStore.Get(taskBound.Id,pendingEvaluation.Id).State=="Interrupted",
-        "startup interrupts unreviewed evaluation planning receipt without replay");
-    Check(behavioralStore.Revoke(taskBound.Id,behavioral.Id).State=="Revoked" &&
-        !evaluationReviewStore.Get(taskBound.Id,evaluationStaged.Id).Current,
-        "revoking semantic review invalidates linked admission");
-    try
-    {
-        evaluationReviewStore.Stage(taskBound.Id,aetSmokeRun.Id,evaluationPreview,behavioral.Id);
-        Check(false,"revoked contract cannot stage admission");
-    }
-    catch(StoreFailure ex)when(ex.Code=="BEHAVIORAL_CONTRACT_REVIEW_REQUIRED")
-    {Check(true,"revoked contract cannot be reused by replay");}
-
-    using(var aetNoConsent=await Post(client,aetScopeRoot+"/source-smoke",new StartSourceSmokeRequest(aetSmokeScope,false)))
-        Check(aetNoConsent.StatusCode==HttpStatusCode.Conflict && aetSmokeRunner.Calls==0,
-            "durable smoke ledger does not bypass explicit isolation acknowledgement");
-    string aetSmokeEvidenceId;
-    using(var aetSmoke=await Post(client,aetScopeRoot+"/source-smoke",new StartSourceSmokeRequest(aetSmokeScope,true)))
-    using(var aetSmokeBody=await Body(aetSmoke))
-    {
-        Check(aetSmoke.StatusCode==HttpStatusCode.OK && !aetSmokeBody.RootElement.GetProperty("verified").GetBoolean() &&
-            aetSmokeBody.RootElement.GetProperty("current").GetBoolean() && aetSmokeRunner.Calls==1,
-            "authenticated injected smoke result remains explicitly not verified");
-        aetSmokeEvidenceId=aetSmokeBody.RootElement.GetProperty("evidenceId").GetString()!;
-    }
-    var aetSmokeStore=new SourceSmokeEvidenceStore(tasks);
-    Check(aetSmokeStore.List(taskBound.Id,aetSmokeRun.Id).Single() is
-        {State:"Recorded",Current:true,Verified:false,Report.Status:"SMOKE_PASS_NOT_VERIFIED"} aetSavedSmoke &&
-        aetSavedSmoke.Id==aetSmokeEvidenceId,"actual smoke result survives reread and preserves exact source scope");
-
-    // AET-10: the actual persisted smoke pass is not delivery evidence.
-    var deliveryPath="/api/tasks/"+taskBound.Id+"/delivery-evidence";
-    using(var deliveryAnonymous=new HttpClient {BaseAddress=client.BaseAddress})
-    using(var deliveryDenied=await deliveryAnonymous.GetAsync(deliveryPath))
-        Check(deliveryDenied.StatusCode==HttpStatusCode.Unauthorized,"delivery evidence is owner private");
-    using(var deliveryResponse=await client.GetAsync(deliveryPath))
-    using(var deliveryBody=await Body(deliveryResponse))
-    {
-        var evidence=deliveryBody.RootElement;
-        Check(deliveryResponse.StatusCode==HttpStatusCode.OK &&
-            evidence.GetProperty("runId").GetString()==aetSmokeRun.Id &&
-            evidence.GetProperty("implementationComplete").GetBoolean() &&
-            !evidence.GetProperty("engineeringComplete").GetBoolean() &&
-            !evidence.GetProperty("productAccepted").GetBoolean() &&
-            !evidence.GetProperty("deliveryAllowed").GetBoolean(),
-            "saved source completion is distinct from engineering and product completion");
-        Check(evidence.GetProperty("smoke").EnumerateArray().Single().GetProperty("status").GetString()=="SMOKE_PASS_NOT_VERIFIED" &&
-            evidence.GetProperty("blockers").EnumerateArray().Any(x=>x.GetString()=="QUALIFIED_VERIFICATION_REQUIRED") &&
-            evidence.GetProperty("work").GetArrayLength()==2 &&
-            evidence.GetProperty("artifacts").GetArrayLength()==2 &&
-            evidence.GetProperty("verification").GetProperty("buildStatus").GetString()=="NOT_VERIFIED" &&
-            evidence.GetProperty("verification").GetProperty("functionalStatus").GetString()=="NOT_VERIFIED" &&
-            // The static-web verification lane is qualified; that is not functional verification.
-            evidence.GetProperty("verification").GetProperty("runtimeQualificationStatus").GetString()=="QUALIFIED",
-            "retrospective reports actual smoke evidence and approved work without treating smoke as verification");
-    }
-
-    // Changing a decision after job admission invalidates file writes and
-    // terminal success *inside the same database transaction*.
-    // AET-210: scope is optional, exact, bounded and included in the
-    // approved policy digest. A proposal alone is never a repair admission.
-    var routineScope = new RoutineRepairScope(aetSmokeRun.Id,
-        QaReviewStore.Fingerprint(engineeringStore.Get(taskBound.Id,aetSmokeRun.Id).Files),
-        ["index.html","app.js"], 4);
-    foreach (var invalidScope in new[] {
-        routineScope with { MaximumRepairs = 0 },
-        routineScope with { MaximumRepairs = 9 },
-        routineScope with { Paths = ["app.js","APP.js"] },
-        routineScope with { Paths = ["missing.js"] },
-        routineScope with { BaselineSourceSha256 = new string('0',64) }
-    })
-    {
-        try
-        {
-            delegationStore.Propose(taskBound.Id,new ProposeDelegationRequest(routineRevision,secondPlanHash,routineOps,invalidScope));
-            Check(false,"invalid routine repair scope cannot be proposed");
-        }
-        catch(StoreFailure e) when(e.Code is "INVALID_INPUT" or "REPAIR_SCOPE_VIOLATION" or "SOURCE_CHANGED")
-        { Check(true,"invalid routine repair scope rejected"); }
-    }
-    try
-    {
-        delegationStore.Propose(taskBound.Id,new ProposeDelegationRequest(routineRevision,secondPlanHash,["SendMessage"],routineScope));
-        Check(false,"routine scope without required role permissions cannot be proposed");
-    }
-    catch(StoreFailure e) when(e.Code=="INVALID_INPUT")
-    { Check(true,"routine scope requires explicit source and independent review operations"); }
-    var stalePolicy = delegationStore.Propose(taskBound.Id,
-        new ProposeDelegationRequest(routineRevision,secondPlanHash,routineOps,routineScope));
-    Check(stalePolicy.RoutineRepair is { MaximumRepairs:4 } &&
-        stalePolicy.RoutineRepair.Paths.SequenceEqual(["app.js","index.html"]) &&
-        delegationStore.Read(taskBound.Id)?.RoutineRepair?.BaselineRunId==aetSmokeRun.Id &&
-        stalePolicy.Status=="Proposed","routine repair scope is canonical, durable and initially unapproved");
-    stalePolicy = delegationStore.Approve(taskBound.Id,new ApproveDelegationRequest(
-        stalePolicy.Revision,stalePolicy.PolicySha256,"APPROVE " + stalePolicy.PolicySha256));
-    Check(stalePolicy.Current && stalePolicy.EffectiveStatus == "Approved" &&
-          stalePolicy.RoutineRepair?.MaximumRepairs == 4,
-        "delegation explicitly active before architecture revision");
-    // Two actual bounded delegated source repairs, no owner triage or
-    // per-finding repair POST. A lead finding and then an exact QA criterion
-    // drive the same persisted candidate/recheck workflow.
-    softwareModel.RoutineMode=true;
-    aetLeadModel.RoutineMode=true;
-    aetIssueVerifier.RoutineMode=true;
-    qaModel.RoutineMode=true;
-    var routineRequest=new StartCollaborationRequest(aetSmokeRun.Id,
-        routineScope.BaselineSourceSha256,secondPlanHash,stalePolicy.Revision,stalePolicy.PolicySha256);
-    string routineCollabId;
-    using(var admittedRoutine=await Post(client,aetCollabPath,routineRequest))
-    using(var routineBody=await Body(admittedRoutine))
-    {
-        Check(admittedRoutine.StatusCode==HttpStatusCode.Accepted,"owner starts exact delegated coordination once");
-        routineCollabId=routineBody.RootElement.GetProperty("id").GetString()!;
-    }
-    CollaborationSnapshot? routineResult=null;
-    for(var i=0;i<600;i++)
-    {
-        routineResult=aetCollabStore.Latest(taskBound.Id);
-        if(routineResult?.Job.State is "AwaitingVerification" or "Escalated" or "Failed") break;
-        await Task.Delay(25);
-    }
-    Check(routineResult?.Job.State=="AwaitingVerification" &&
-        routineResult.Job.Id!=routineCollabId &&
-        routineResult.Job.Reason=="QUALIFIED_VERIFICATION_REQUIRED",
-        "two scoped routine repairs independently rechecked and stop at functional verification gate");
-    Check(aetCollabStore.Get(taskBound.Id,routineCollabId).Job.Reason=="ROUTINE_REPAIR_DISPATCH_PENDING",
-        "routine dispatch is recorded separately from exact manual owner approval");
-    var routineFinal=engineeringStore.Latest(taskBound.Id)!;
-    var routineProgress=new RepairProgressStore(tasks).Read(taskBound.Id,routineFinal.Job.Id);
-    Check(routineProgress.Attempts.Count==2 &&
-        routineProgress.Attempts.All(a=>a.IndependentStaticResolution) &&
-        routineProgress.Attempts[0].OriginalRunId==aetSmokeRun.Id &&
-        routineProgress.Attempts[0].Origin=="LeadSoftwareEngineer" &&
-        routineProgress.Attempts[1].Origin=="QaEngineer" &&
-        routineFinal.Files.Single(f=>f.Path=="app.js").Content.Contains("routine-fixed-one") &&
-        routineFinal.Files.Single(f=>f.Path=="app.js").Content.Contains("routine-fixed-two"),
-        "two distinct independent findings are repaired and rechecked in a single owner-delegated lineage");
-    var originalRoutineSource=engineeringStore.Get(taskBound.Id,aetSmokeRun.Id);
-    Check(QaReviewStore.Fingerprint(originalRoutineSource.Files)==routineScope.BaselineSourceSha256 &&
-        routineProgress.Attempts.All(a=>new EngineeringIssueStore(tasks).Read(taskBound.Id,a.OriginalRunId).Issues
-            .Where(issue=>issue.RepairCycleId==a.CycleId).All(issue=>issue.TriageHistory.Count==0)),
-        "routine repair retains immutable original source and does not fabricate owner triage");
-    var routineQaCount=qaModel.ReviewedFiles.Count;
-    var boundStore = new ProjectDraftStore(tasks);
-    var changedJob = boundStore.Start(taskBound.Id,
-        specBound.Version, specBound.Sha256, specBound.Model, architectureSha);
-    _ = decisionStore.Propose(taskBound.Id, new ProposeArchitectureDecisionRequest(
-        1, specBound.Version, specBound.Sha256, "technology-stack", "static",
-        "Revisit stack after the initial approval.", [
-            new("static", "Static HTML and JavaScript",
-                "Offline", "Manual DOM", "static-web"),
-            new("react", "React and TypeScript",
-                "Components", "Build tooling", null)
-        ], 1));
-    try
-    {
-        boundStore.SaveFile(taskBound.Id, changedJob.Id,
-            new PlannedProjectFile("index.html", "Offline timer entry point"),
-            "<html><body>Timer</body></html>");
-        Check(false, "stale architecture must not save output");
-    }
-    catch (StoreFailure error) when (error.Code == "ARCHITECTURE_CONFLICT")
-    {
-        Check(true, "decision change invalidates transactional file persistence");
-    }
-    boundStore.Finish(taskBound.Id, changedJob.Id, true, null);
-    Check(boundStore.Get(taskBound.Id, changedJob.Id).Job.State == "Failed" &&
-          boundStore.Get(taskBound.Id, changedJob.Id).Job.ErrorCode ==
-            "ARCHITECTURE_CONFLICT",
-        "stale decision cannot be reported as generated successfully");
-    using(var staleDelivery=await client.GetAsync(deliveryPath))
-    using(var staleDeliveryBody=await Body(staleDelivery))
-    {
-        var evidence=staleDeliveryBody.RootElement;
-        Check(staleDelivery.StatusCode==HttpStatusCode.OK &&
-            !evidence.GetProperty("currentSource").GetBoolean() &&
-            !evidence.GetProperty("implementationComplete").GetBoolean() &&
-            !evidence.GetProperty("deliveryAllowed").GetBoolean() &&
-            !evidence.GetProperty("smoke").EnumerateArray().Single().GetProperty("current").GetBoolean(),
-            "architecture revision invalidates delivery and marks prior smoke evidence historical");
-    }
-    var effectivePolicy = delegationStore.Read(taskBound.Id);
-    Check(effectivePolicy?.Status == "Approved" && !effectivePolicy.Current &&
-          effectivePolicy.EffectiveStatus == "STALE_APPROVALS",
-        "architecture revision invalidates effective delegated authority");
-    Check(delegationStore.History(taskBound.Id).Count == routineRevision+1 &&
-          delegationStore.History(taskBound.Id).Take(routineRevision).All(p => p.Status == "Revoked"),
-        "delegation retains prior owner decisions");
-    Check(delegationStore.Revoke(taskBound.Id,new ApproveDelegationRequest(
-        stalePolicy.Revision,stalePolicy.PolicySha256,
-        "REVOKE " + stalePolicy.PolicySha256)).Status == "Revoked",
-        "owner may revoke stale delegation without reapproving architecture");
-    using (var unready = await client.GetAsync(architecturePath))
-    using (var body = await Body(unready))
-        Check(body.RootElement.GetProperty("status").GetString() == "INCOMPLETE",
-            "revised architecture requires a fresh explicit owner approval");
-    using (var invalidated = await client.GetAsync(leadPath))
-    using (var body = await Body(invalidated))
-        Check(!body.RootElement.GetProperty("plan").GetProperty("current").GetBoolean() &&
-              body.RootElement.GetProperty("plan")
-                .GetProperty("effectiveStatus").GetString() == "STALE_APPROVALS",
-            "architecture revision invalidates existing Technical Lead plan");
-    using (var blocked = await Post(client, leadPath + "/generate",
-        leadRequest with { ExpectedRevision = 2 }))
-        Check(blocked.StatusCode == HttpStatusCode.Conflict &&
-              leadModel.Attempts == 2,
-            "stale architecture never reaches the planning agent");
-    using (var blockedQa = await Post(client, qaPath,
-        new StartQaReviewRequest(engineeringRunId, secondPlanHash)))
-        Check(blockedQa.StatusCode == HttpStatusCode.Conflict &&
-              qaModel.ReviewedFiles.Count == routineQaCount,
-            "stale architecture cannot initiate new QA review of old source");
-    Check(new EngineeringIssueStore(tasks).Read(taskBound.Id,resumedRunId).Issues
-        .Single(x=>x.Id==aetLeadRepairedIssue.Id).Verifications.All(x=>!x.Current),
-        "architecture revision invalidates previously recorded issue verification");
-    Check(aetSmokeStore.List(taskBound.Id,aetSmokeRun.Id).Single() is {Current:false,Verified:false},
-        "architecture revision makes historical smoke evidence stale without deleting it");
-
-    // Independent projects exercise continuous owner-approved generation and
-    // host-owned handoff, with no UI/browser orchestrating the transitions.
-    async Task<(string TaskId,ImplementationPlan Plan)> PrepareUpfrontProject(string title)
-    {
-        var fixtureTask=tasks.CreateTask(new CreateTaskRequest(title,
-            "Create an offline static web timer with mouse and keyboard controls",Guid.NewGuid().ToString("N")));
-        // Fresh projects do not inherit the role selections of taskBound.
-        // Exercise the real owner selection API using only catalogued fixture
-        // models; keep the production missing-model admission gate intact.
-        foreach(var (role,model) in new[]{
-            ("SoftwareEngineer",AgentRoleModelSettings.PreferredCoder),
-            ("LeadSoftwareEngineer","qwen3.5:4b"),
-            ("QaEngineer","qwen3.5:4b")})
-        {
-            using var selection=await Post(client,"/api/tasks/"+fixtureTask.Id+"/agent-models/"+role,
-                new SetAgentRoleModelRequest(model));
-            Check(selection.StatusCode==HttpStatusCode.OK,
-                "upfront fixture owner selects an installed model: "+role);
-        }
-        var fixtureFirst=interviews.CommitTurn(fixtureTask.Id,new InterviewTurnRequest(0,null,"qwen3.5:4b"),
-            new InterviewReply("What are the timer controls?",false));
-        var fixtureAnswer=interviews.CommitTurn(fixtureTask.Id,new InterviewTurnRequest(fixtureFirst.LastSequence,
-            "Start, stop and reset. No server or packages.","qwen3.5:4b"),
-            new InterviewReply("Should the timer work offline?",true));
-        var fixtureDraft=interviews.CommitSpecification(fixtureTask.Id,fixtureAnswer.LastSequence,specBound.Content);
-        var fixtureSpec=interviews.Approve(fixtureTask.Id,new ApproveSpecificationRequest(
-            fixtureDraft.Specification!.Version,fixtureDraft.Specification.Sha256)).Specification!;
-        var newStack=decisionStore.Propose(fixtureTask.Id,new ProposeArchitectureDecisionRequest(
-            1,fixtureSpec.Version,fixtureSpec.Sha256,"technology-stack","static","Choose offline files with no package manager.",[
-                new("static","Static HTML and JavaScript","Offline, no installation","Manual DOM interaction","static-web"),
-                new("react","React and TypeScript","Reusable UI","Requires a build system",null)],0));
-        decisionStore.Review(fixtureTask.Id,"technology-stack",new ReviewArchitectureDecisionRequest(
-            1,1,newStack.ProposalSha256,"Approve","static","APPROVE "+newStack.ProposalSha256));
-        var newStyle=decisionStore.Propose(fixtureTask.Id,new ProposeArchitectureDecisionRequest(
-            1,fixtureSpec.Version,fixtureSpec.Sha256,"architecture-style","modular","Simple component boundaries for a small timer.",[
-                new("modular","Small event modules","Low complexity","Manual module boundaries",null),
-                new("layers","Full layered architecture","Explicit dependencies","Extra boilerplate",null)],0));
-        decisionStore.Review(fixtureTask.Id,"architecture-style",new ReviewArchitectureDecisionRequest(
-            1,1,newStyle.ProposalSha256,"Approve","modular","APPROVE "+newStyle.ProposalSha256));
-        using var fixtureReadiness=await client.GetAsync("/api/tasks/"+fixtureTask.Id+"/draft-build/architecture");
-        using var fixtureReadinessBody=await Body(fixtureReadiness);
-        var fixtureArchitecture=fixtureReadinessBody.RootElement.GetProperty("architectureSha256").GetString()!;
-        var fixtureProposed=new ImplementationPlanStore(tasks,interviews).Propose(fixtureTask.Id,
-            new GenerateImplementationPlanRequest(1,fixtureSpec.Version,fixtureSpec.Sha256,fixtureArchitecture,0),
-            "qwen3.5:4b",approvedEngineerPlan.Outline);
-        return (fixtureTask.Id,fixtureProposed);
-    }
-    // A missing independent reviewer must not leave a partially admitted
-    // plan, source run or future repair authorization.
-    var (missingReviewerTask,missingReviewerPlan)=await PrepareUpfrontProject("Missing reviewer preflight fixture");
-    var missingReviewerPath="/api/tasks/"+missingReviewerTask;
-    using(var resetReviewer=await Post(client,missingReviewerPath+"/agent-models/LeadSoftwareEngineer",
-        new SetAgentRoleModelRequest(null)))
-        Check(resetReviewer.StatusCode==HttpStatusCode.OK,"reset reviewer to uninstalled default");
-    var missingReviewerRequest=new ApproveImplementationPlanRequest(1,missingReviewerPlan.Revision,
-        missingReviewerPlan.PlanSha256,"APPROVE "+missingReviewerPlan.PlanSha256,
-        new UpfrontRepairAuthorization(["app.js"],4));
-    using(var invalidWithMissingReviewer=await Post(client,missingReviewerPath+"/implementation-plan/approve",
-        missingReviewerRequest with {TeamRepair=new UpfrontRepairAuthorization(["app.js"],0)}))
-    using(var invalidBody=await Body(invalidWithMissingReviewer))
-        Check(invalidWithMissingReviewer.StatusCode==HttpStatusCode.BadRequest &&
-            invalidBody.RootElement.GetProperty("error").GetString()=="INVALID_INPUT" &&
-            new ImplementationPlanStore(tasks,interviews).Read(missingReviewerTask).Plan?.Status=="Proposed" &&
-            engineeringStore.Latest(missingReviewerTask) is null &&
-            new UpfrontTeamAuthorizationStore(tasks).Read(missingReviewerTask) is null,
-            "invalid authority takes precedence over missing models without admitting any work");
-    using(var missingReviewerResponse=await Post(client,missingReviewerPath+"/implementation-plan/approve",missingReviewerRequest))
-    using(var rejection=await Body(missingReviewerResponse))
-    {
-        Check(missingReviewerResponse.StatusCode==HttpStatusCode.ServiceUnavailable &&
-            rejection.RootElement.GetProperty("error").GetString()=="MODEL_NOT_INSTALLED" &&
-            rejection.RootElement.GetProperty("missingRoles").EnumerateArray().Select(x=>x.GetString())
-                .SequenceEqual(new[]{"LeadSoftwareEngineer"}),
-            "combined approval preflight reports exact missing reviewer role");
-    }
-    Check(new ImplementationPlanStore(tasks,interviews).Read(missingReviewerTask).Plan?.Status=="Proposed" &&
-        engineeringStore.Latest(missingReviewerTask) is null &&
-        new UpfrontTeamAuthorizationStore(tasks).Read(missingReviewerTask) is null,
-        "missing reviewer cannot admit combined approval or launch source generation");
-    using(var ordinary=await Post(client,missingReviewerPath+"/implementation-plan/approve",
-        missingReviewerRequest with {TeamRepair=null}))
-        Check(ordinary.StatusCode==HttpStatusCode.OK,"ordinary plan-only approval does not require reviewer models");
-    softwareModel.RoutineMode=true;
-    softwareModel.RoutineInitialSource=true;
-    softwareModel.RoutineGate=null;
-    softwareModel.IntroduceRoutineRegression=false;
-    var upfrontStore=new UpfrontTeamAuthorizationStore(tasks);
-    foreach(var scenario in new[]{"continuous","missing-path","out-of-scope"})
-    {
-        var (upfrontTask,upfrontPlan)=await PrepareUpfrontProject("Upfront fixture "+scenario);
-        var upfrontPath="/api/tasks/"+upfrontTask;
-        var upfrontRequest=new ApproveImplementationPlanRequest(1,upfrontPlan.Revision,upfrontPlan.PlanSha256,
-            "APPROVE "+upfrontPlan.PlanSha256,new UpfrontRepairAuthorization(
-                scenario=="continuous"?["app.js"]:scenario=="out-of-scope"?["index.html"]:["missing.js"],4));
-        using(var accepted=await Post(client,upfrontPath+"/implementation-plan/approve",upfrontRequest))
-            Check(accepted.StatusCode==HttpStatusCode.OK,"one explicit plan and future repair approval: "+scenario);
-        using(var replay=await Post(client,upfrontPath+"/implementation-plan/approve",upfrontRequest))
-            Check(replay.StatusCode==HttpStatusCode.Conflict,"combined owner approval cannot be replayed: "+scenario);
-        UpfrontTeamAuthorization? intent=null;
-        CollaborationSnapshot? team=null;
-        for(var poll=0;poll<800;poll++)
-        {
-            intent=upfrontStore.Read(upfrontTask);
-            team=aetCollabStore.Latest(upfrontTask);
-            if(intent?.State=="Stopped"||team?.Job.State is "AwaitingVerification" or "Escalated" or "Failed")break;
-            await Task.Delay(25);
-        }
-        var current=engineeringStore.Latest(upfrontTask)!;
-        if(scenario=="continuous")
-        {
-            var policy=new EngineeringDelegationStore(tasks).Read(upfrontTask);
-            var progress=new RepairProgressStore(tasks).Read(upfrontTask,current.Job.Id);
-            Check(intent is {State:"Bound"}&&team?.Job.State=="AwaitingVerification"&&
-                policy?.RoutineRepair is { } routineRepair &&
-                routineRepair.BaselineRunId==intent.RunId &&
-                routineRepair.Paths.SequenceEqual(new[]{"app.js"}) &&
-                routineRepair.MaximumRepairs==4 &&
-                progress.Attempts.Count==2&&progress.Attempts.All(a=>a.IndependentStaticResolution),
-                "single approval completes generation plus two independently reassessed delegated repairs: "+team?.Job.Reason);
-            var delivery=new DeliveryEvidenceStore(tasks).Read(upfrontTask);
-            // AET-8.4: the seven verification states must stay distinct and must
-            // not collapse. Completed source generation and independent static
-            // review never advance build success, test execution, test pass,
-            // functional verification or delivery readiness without independent
-            // qualified runtime evidence, which no supported profile supplies.
-            Check(!delivery.DeliveryAllowed && !delivery.EngineeringComplete && !delivery.ProductAccepted &&
-                delivery.Verification.BuildStatus=="NOT_VERIFIED" &&
-                delivery.Verification.FunctionalStatus=="NOT_VERIFIED" &&
-                (delivery.Verification.Stage is "SOURCE_GENERATED" or "STATIC_INSPECTION_COMPLETE") &&
-                delivery.Blockers.Contains("QUALIFIED_VERIFICATION_REQUIRED") &&
-                delivery.Blockers.Contains("PRODUCT_ACCEPTANCE_REQUIRED"),
-                "continuous source-only team cannot collapse static review into build, functional verification or delivery");
-        }
-        else if(scenario=="out-of-scope")
-            Check(intent is {State:"Bound"} && team?.Job.State=="Escalated" &&
-                team.Job.Reason=="REPAIR_SCOPE_VIOLATION" && current.Job.Id==intent.RunId &&
-                current.Job.State=="Generated" && new RepairProgressStore(tasks).Read(upfrontTask,current.Job.Id).Attempts.Count==0,
-                "out-of-scope routine repair escalates once without exposing manual repair approval or writing candidate source");
-        else
-            Check(intent is {State:"Stopped",Reason:"REPAIR_SCOPE_VIOLATION"} &&
-                current.Job.State=="Generated"&&team is null&&new EngineeringDelegationStore(tasks).Read(upfrontTask) is null,
-                "missing future path stops handoff without granting broader authority or discarding generated source");
-        var reread=new UpfrontTeamAuthorizationStore(new TaskStore(root)).Read(upfrontTask);
-        Check(reread?.State==intent?.State&&reread?.RunId==intent?.RunId,
-            "upfront authority is durable across store reconstruction: "+scenario);
-    }
-
-    // Simulate interrupted host-owned admission and a crash between binding
-    // and collaboration dispatch without invoking a model or resetting DB state.
-    foreach(var handoffScenario in new[]{"cancel","restart-claimed","restart-bound"})
-    {
-        var (handoffTask,handoffPlan)=await PrepareUpfrontProject("Upfront stop fixture "+handoffScenario);
-        var approvedHandoff=new ImplementationPlanStore(tasks,interviews).Approve(handoffTask,
-            new ApproveImplementationPlanRequest(1,handoffPlan.Revision,handoffPlan.PlanSha256,
-                "APPROVE "+handoffPlan.PlanSha256,new UpfrontRepairAuthorization(["app.js"],4)));
-        var handoffRun=engineeringStore.Start(handoffTask,approvedHandoff,useApprovedTeamAuthorization:true);
-        Check(upfrontStore.Read(handoffTask) is {State:"Claimed"} claimedHandoff && claimedHandoff.RunId==handoffRun.Id,
-            "future authority is consumed by exactly one run before model invocation");
-        if(handoffScenario=="restart-bound")
-        {
-            engineeringStore.StartTask(handoffTask,handoffRun.Id,"timer-interface");
-            engineeringStore.CompleteTask(handoffTask,handoffRun.Id,"timer-interface",new EngineeringChangeSet(
-                "Save complete fixture entry.",[new EngineeringFileChange("index.html","Entry",
-                    "<!doctype html><html><body><button id='start'>Start</button><script src='app.js'></script></body></html>")],
-                ["Independently verify behavior."]));
-            engineeringStore.StartTask(handoffTask,handoffRun.Id,"timer-state");
-            engineeringStore.CompleteTask(handoffTask,handoffRun.Id,"timer-state",new EngineeringChangeSet(
-                "Save exact fixture behavior.",[new EngineeringFileChange("app.js","Behavior","console.log('routine-one');console.log('routine-two');")],
-                ["Independently verify behavior."]));
-            engineeringStore.Finish(handoffTask,handoffRun.Id,true,null);
-            // Exercise the exact production binding without dispatch.
-            var binder=typeof(EngineeringDelegationStore).GetMethod("BindUpfront",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!;
-            var boundRequest=(StartCollaborationRequest?)binder.Invoke(new EngineeringDelegationStore(tasks),[handoffTask,handoffRun.Id]);
-            Check(boundRequest is not null&&upfrontStore.Read(handoffTask)?.State=="Bound",
-                "fixture simulates a completed source and bound policy before dispatch");
-        }
-        if(handoffScenario=="cancel")
-            engineeringStore.Interrupt(handoffTask,handoffRun.Id);
-        else
-            upfrontStore.Recover();
-        Check(upfrontStore.Read(handoffTask) is {State:"Stopped"} stoppedHandoff &&
-            stoppedHandoff.Reason==(handoffScenario=="cancel"?"OWNER_CANCELLED":"PROCESS_INTERRUPTED")&&
-            aetCollabStore.Latest(handoffTask) is null &&
-            new EngineeringDelegationStore(tasks).Read(handoffTask)?.Status!="Approved",
-            "stop/restart cannot leave an orphan active future-file grant: "+handoffScenario);
-        if(handoffScenario=="restart-claimed")engineeringStore.Interrupt(handoffTask,handoffRun.Id);
-    }
-
-    Console.WriteLine($"PHASE 2 MODEL-FREE ACCEPTANCE: PASS {checks} checks");
-}
-finally
-{
-    client?.Dispose();
-    if (app is not null)
-    {
-        await app.StopAsync();
-        await app.DisposeAsync();
-    }
-    try { Directory.Delete(root, recursive: true); }
-    catch (IOException) { /* Windows may release SQLite locks after process exit. */ }
-}
-
-
-// The HTTP negative skill test must exercise a genuinely non-MAF adapter.
-// No live Ollama calls are permitted in this model-free suite.
-sealed class Phase2RejectUnexpectedInterview : IInterviewModel
-{
-    public Task<InterviewReply> AskAsync(string objective,
-        IReadOnlyList<InterviewMessage> messages, string model,
-        CancellationToken cancellation) =>
-        throw new InvalidOperationException("Unexpected interview model invocation");
-    public Task<string> DraftAsync(string objective,
-        IReadOnlyList<InterviewMessage> messages, string model,
-        CancellationToken cancellation) =>
-        throw new InvalidOperationException("Unexpected specification model invocation");
-}
-
-sealed class Phase2Catalog : IOllamaModelCatalog
-{
-    public Task<IReadOnlyList<string>> ListAsync(CancellationToken cancellation) =>
-        Task.FromResult<IReadOnlyList<string>>(new[] { "qwen3.5:4b", "qwen2.5-coder:14b" });
-}
-sealed class Phase2Advisor : IArchitectureAdvisor
-{
-    public Task<ArchitectureRecommendation> RecommendAsync(
-        string objective, string approvedSpecification, string model,
-        string topic, CancellationToken cancellation)
-    {
-        if (model != "qwen3.5:4b" || topic != "architecture-style" ||
-            !objective.Contains("calculator", StringComparison.OrdinalIgnoreCase) ||
-            !approvedSpecification.Contains("offline", StringComparison.OrdinalIgnoreCase))
-            throw new Exception("Advisor received wrong approved task/model context");
-        return Task.FromResult(new ArchitectureRecommendation(
-            "minimal-modules", "Keep offline calculation behavior straightforward.",
-            new ArchitectureOption[] {
-                new("minimal-modules", "Small modules",
-                    "Direct and testable", "More manual boundaries", null),
-                new("clean-layers", "Layered structure",
-                    "Stricter dependencies", "More files and boilerplate", null)
-            }));
-    }
-}
-
-
-sealed class Phase2DraftModel : IProjectDraftModel
-{
-    public bool ReturnWrongStack { get; set; }
-    public bool OmitIndex { get; set; }
-    public bool RecoverOnCorrection { get; set; }
-    public bool InvalidMetadata { get; set; }
-    public bool InvalidPath { get; set; }
-    public bool MalformedManifest { get; set; }
-    public bool RecoverInvalidManifest { get; set; }
-    public int PlanAttempts { get; private set; }
-    public string PlanInput { get; private set; } = "";
-    public string WriteInput { get; private set; } = "";
-
-    public Task<IReadOnlyList<PlannedProjectFile>> PlanAsync(
-        string objective, string approvedSpecification, string model,
-        CancellationToken cancellation)
-    {
-        PlanInput = approvedSpecification;
-        PlanAttempts++;
-        var corrective = approvedSpecification.Contains(
-            "FILE PLAN CORRECTION REQUIRED:", StringComparison.Ordinal);
-        if (!corrective || !RecoverInvalidManifest)
-        {
-            if (MalformedManifest)
-                throw new StoreFailure("INVALID_PROJECT_PLAN");
-            if (InvalidMetadata)
-                return Task.FromResult<IReadOnlyList<PlannedProjectFile>>(
-                    [new PlannedProjectFile("index.html", "x")]);
-            if (InvalidPath)
-                return Task.FromResult<IReadOnlyList<PlannedProjectFile>>(
-                    [new PlannedProjectFile("../outside.js", "Unsafe source path")]);
-        }
-        if (!corrective || !RecoverOnCorrection)
-        {
-            if (ReturnWrongStack)
-                return Task.FromResult<IReadOnlyList<PlannedProjectFile>>(
-                    [new PlannedProjectFile("Program.cs", "Unexpected .NET project")]);
-            if (OmitIndex)
-                return Task.FromResult<IReadOnlyList<PlannedProjectFile>>(
-                    [new PlannedProjectFile("app.js", "Missing browser entry point")]);
-        }
-        return Task.FromResult<IReadOnlyList<PlannedProjectFile>>(
-            [new PlannedProjectFile("index.html", "Offline timer interface"),
-             new PlannedProjectFile("app.js", "Keyboard and mouse handlers")]);
-    }
-
-    public Task<string> WriteAsync(string objective, string approvedSpecification,
-        string model, PlannedProjectFile file, IReadOnlyList<ProjectDraftFile> previous,
-        CancellationToken cancellation)
-    {
-        WriteInput = approvedSpecification;
-        return Task.FromResult(file.Path == "index.html"
-            ? "<!DOCTYPE html><html><body><button id=\"start\">Start</button><script src=\"app.js\"></script></body></html>"
-            : "document.getElementById('start').addEventListener('click', () => {});");
-    }
-}
-
-sealed class Phase3FakeMafFactory : IMafChatClientFactory
-{
-    public Queue<string> TechnicalLeadReplies { get; } = new();
-    public Queue<string> InterviewReplies { get; } = new();
-    public Queue<string> SpecificationFailures { get; } = new();
-    public List<string> SpecificationCorrectionPrompts { get; } = [];
-    public List<string> SpecificationLastMessages { get; } = [];
-    public List<int> SpecificationOwnerDecisionCounts { get; } = [];
-    public List<string> InterviewCorrectionPrompts { get; } = [];
-    public List<string> TechnicalLeadCorrectionPrompts { get; } = [];
-    public List<MafAgentPurpose> Purposes { get; } = [];
-    public List<string> Models { get; } = [];
-    public int SystemPoliciesSeen { get; private set; }
-    public int AllowedToolsSeen { get; private set; }
-    public ChatOptions? LastNativeToolOptions { get; private set; }
-    public int SkillContextsSeen { get; private set; }
-
-    public IChatClient Create(string model, MafAgentPurpose purpose)
-    {
-        Purposes.Add(purpose);
-        Models.Add(model);
-        return new FakeChatClient(this, purpose);
-    }
-
-    private sealed class FakeChatClient(
-        Phase3FakeMafFactory parent, MafAgentPurpose purpose) : IChatClient
-    {
-        public Task<ChatResponse> GetResponseAsync(
-            IEnumerable<ChatMessage> messages, ChatOptions? options = null,
-            CancellationToken cancellationToken = default)
-        {
-            var history = messages.ToArray();
-            if (history.Any(m => m.Role.Value == "system" &&
-                m.Text?.Contains("You are", StringComparison.Ordinal) == true) ||
-                options?.Instructions?.Contains("You are",
-                    StringComparison.Ordinal) == true)
-                parent.SystemPoliciesSeen++;
-            parent.AllowedToolsSeen += options?.Tools?.Count ?? 0;
-            if (options?.Tools is { Count: > 0 }) parent.LastNativeToolOptions = options;
-            if (history.Any(m => m.Role.Value == "system" &&
-                m.Text?.Contains("OWNER-REVIEWED INSTRUCTION CONTEXT", StringComparison.Ordinal) == true) ||
-                options?.Instructions?.Contains("OWNER-REVIEWED INSTRUCTION CONTEXT",
-                    StringComparison.Ordinal) == true)
-                parent.SkillContextsSeen++;
-            if (purpose == MafAgentPurpose.Interview)
-                parent.InterviewCorrectionPrompts.AddRange(history
-                    .Where(m => m.Role == ChatRole.User &&
-                        m.Text?.Contains("previous response either repeated",
-                            StringComparison.OrdinalIgnoreCase) == true)
-                    .Select(m => m.Text!));
-            if (purpose == MafAgentPurpose.Specification)
-            {
-                parent.SpecificationLastMessages.Add(history.Last().Text ?? "");
-                parent.SpecificationOwnerDecisionCounts.Add(history.Count(m =>
-                    m.Role == ChatRole.User &&
-                    m.Text?.StartsWith("Owner requirement decision ",
-                        StringComparison.Ordinal) == true));
-                parent.SpecificationCorrectionPrompts.AddRange(history
-                    .Where(m => m.Role == ChatRole.User &&
-                        m.Text?.Contains("previous response was empty",
-                            StringComparison.OrdinalIgnoreCase) == true)
-                    .Select(m => m.Text!));
-                if (parent.SpecificationFailures.Count > 0)
-                    throw new StoreFailure(parent.SpecificationFailures.Dequeue());
-            }
-            if (purpose == MafAgentPurpose.TechnicalLead)
-                parent.TechnicalLeadCorrectionPrompts.AddRange(history
-                    .Where(m => m.Role == ChatRole.User &&
-                        m.Text?.Contains("Reason:", StringComparison.Ordinal) == true)
-                    .Select(m => m.Text!));
-            if (purpose == MafAgentPurpose.Interview &&
-                parent.InterviewReplies.Count > 0)
-                return Task.FromResult(new ChatResponse(new ChatMessage(
-                    ChatRole.Assistant, parent.InterviewReplies.Dequeue())));
-            if (purpose == MafAgentPurpose.TechnicalLead &&
-                parent.TechnicalLeadReplies.Count > 0)
-                return Task.FromResult(new ChatResponse(new ChatMessage(
-                    ChatRole.Assistant, parent.TechnicalLeadReplies.Dequeue())));
-            var text = purpose switch
-            {
-                MafAgentPurpose.Interview =>
-                    """{"message":"Who are your intended users?","readyForSpecification":false}""",
-                MafAgentPurpose.Specification =>
-                    ("# Project goal\nAn offline personal notes tracker. " +
-                    "## Core workflow\nOne owner saves notes and searches them " +
-                    "locally without cloud accounts. " +
-                    "## Testable acceptance criteria\nGiven an offline browser, " +
-                    "when the user creates a note, the note persists after restart. " +
-                    "Given a search phrase, the results contain matching notes. " +
-                    "## Constraints\nOnly local data, no remote dependencies."),
-                MafAgentPurpose.Architecture =>
-                    """{"recommendedOptionId":"static-web","rationale":"Offline browser storage is proportionate.","options":[{"id":"static-web","label":"Static HTML and JavaScript","benefit":"Works offline","tradeoff":"Manual DOM","runtimeProfileId":"static-web"},{"id":"react","label":"React and TypeScript","benefit":"Components","tradeoff":"Build tools","runtimeProfileId":null}]}""",
-                MafAgentPurpose.TechnicalLead =>
-                    """{"summary":"Build a minimal offline notes application with working controls and persistence.","tasks":[{"id":"create-ui","title":"Create the browser interface","description":"Create accessible controls for notes and search","dependsOn":[],"acceptanceCriteria":["A user can type into the note editor and click Save"]},{"id":"persist-notes","title":"Save notes and wire search","description":"Connect controls to browser local storage and implement search behavior","dependsOn":["create-ui"],"acceptanceCriteria":["Saved notes survive a full page reload","A search returns matching notes"]}],"testStrategy":["Independently check button clicks using keyboard and mouse","Reload and verify persistence"],"risks":["Static Web runtime is not yet independently qualified"]}""",
-                _ => throw new Exception("Unknown MAF purpose")
-            };
-            return Task.FromResult(new ChatResponse(
-                new ChatMessage(ChatRole.Assistant, text)));
-        }
-
-        public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
-            IEnumerable<ChatMessage> messages, ChatOptions? options = null,
-            CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException("Non-streaming probe.");
-
-        public object? GetService(Type serviceType, object? serviceKey = null) => null;
-        public void Dispose() { }
-    }
-}
-
-sealed class Phase2TechnicalLeadPlanner : IImplementationPlanner
-{
-    public int Attempts { get; private set; }
-
-    public Task<ImplementationOutline> PlanAsync(
-        string objective, string specification,
-        DraftArchitectureReadiness architecture, string model,
-        CancellationToken cancellation)
-    {
-        if (model != "qwen3.5:4b" ||
-            !objective.Contains("timer", StringComparison.OrdinalIgnoreCase) ||
-            !specification.Contains("offline browser timer", StringComparison.OrdinalIgnoreCase) ||
-            !architecture.ReadyForSourceGeneration ||
-            architecture.ApprovedChoices.Count != 2 ||
-            architecture.ApprovedChoices[0].RuntimeProfileId != "static-web")
-            throw new Exception("Technical Lead received wrong owner-approved handoff");
-        Attempts++;
-        return Task.FromResult(new ImplementationOutline(
-            "Implement an offline timer in two separately testable milestones.",
-            [
-                new ImplementationWorkItem("timer-interface",
-                    "Build accessible timer controls",
-                    "Implement HTML controls using the approved static web stack.",
-                    [],
-                    ["Buttons are operable using mouse and keyboard"]),
-                new ImplementationWorkItem("timer-state",
-                    "Connect timer state behavior",
-                    "Write plain JavaScript to manage start pause and reset.",
-                    ["timer-interface"],
-                    ["Start advances the displayed timer", "Reset returns to zero"])
-            ],
-            ["Execute independent browser mouse and keyboard checks",
-             "Validate static file dependencies without network"],
-            ["Static Web execution is not qualified on this host"]));
-    }
-}
-
-sealed class Phase4EngineeringModel : IEngineeringTaskModel
-{
-    public bool RoutineMode { get; set; }
-    public bool IntroduceRoutineRegression { get; set; }
-    public bool RoutineInitialSource { get; set; }
-    public TaskCompletionSource<bool>? RoutineGate { get; set; }
-    public TaskCompletionSource<bool>? RoutineEntered { get; set; }
-    private async Task<EngineeringChangeSet> WaitForRoutineGate(EngineeringChangeSet changes,CancellationToken token)
-    {
-        RoutineEntered?.TrySetResult(true);
-        if(RoutineGate is not null)await RoutineGate.Task.WaitAsync(token);
-        return changes;
-    }
-    public List<string> AssignedIds { get; } = [];
-    public int PreviousFileCountOnSecondTask { get; private set; } = -1;
-
-    public Task<EngineeringChangeSet> ImplementAsync(EngineeringTaskInput input,
-        CancellationToken cancellation)
-    {
-        if (input.Plan.Status != "Approved" || !input.Plan.Current ||
-            input.Plan.PlanSha256.Length != 64 ||
-            input.Plan.Model != "qwen3.5:4b" ||
-            !input.Architecture.ReadyForSourceGeneration ||
-            input.Architecture.ArchitectureSha256 != input.Plan.ArchitectureSha256)
-            throw new Exception("SoftwareEngineer was not given the current approved plan");
-        AssignedIds.Add(input.WorkItem.Id);
-        if (input.Repair is { } repair)
-        {
-            if (repair.Findings.Count != 1 ||
-                repair.AllowedPaths.Single() != "app.js" ||
-                !input.ExistingFiles.Any(f => f.Path == "app.js"))
-                throw new Exception("Repair context was not bound to original QA source");
-            // End-to-end acceptance uses the same exact-edit materialization
-            // as the actual MAF agent, then persists its COMPLETE validated
-            // replacement through the existing SQLite/QA coordinator.
-            var source = input.ExistingFiles.Single(f => f.Path == "app.js");
-            var before = source.Content.TrimEnd('\r', '\n');
-            var after = RoutineMode
-                ? repair.Findings.Single().Evidence.Contains("routine-one",StringComparison.Ordinal)
-                    ? before.Replace("routine-one","routine-fixed-one",StringComparison.Ordinal)
-                    : before.Replace("routine-two","routine-fixed-two",StringComparison.Ordinal)
-                : before.Replace("console.log('start')",
-                    "console.log('repaired start')", StringComparison.Ordinal);
-            if (after == before)
-                throw new Exception("Fixture repair did not find exact source");
-            if(RoutineMode && IntroduceRoutineRegression)
-                after+="\nconsole.log('routine-introduced-regression');";
-            var edits = JsonSerializer.Serialize(new {
-                summary = "Repaired the approved Start handler without modifying browser entry.",
-                edits = new[] { new {
-                    path = source.Path, oldText = before, newText = after
-                } },
-                verificationNotes = new[] { "Independently check Start button behavior" }
-            });
-            var changes=MafSoftwareEngineer.ApplyRepairEdits(edits, repair, input.ExistingFiles);
-            return RoutineMode?WaitForRoutineGate(changes,cancellation):Task.FromResult(changes);
-        }
-        if (input.WorkItem.Id == "timer-interface")
-            return Task.FromResult(new EngineeringChangeSet(
-                "Created a real browser interface with accessible timer controls.",
-                [new EngineeringFileChange("index.html", "Browser entry point",
-                    "<!doctype html><html><body><button id='start'>Start</button><script src='app.js'></script></body></html>")],
-                ["Open the browser and check keyboard and mouse behavior"]));
-        if (input.WorkItem.Id == "timer-state")
-        {
-            PreviousFileCountOnSecondTask = input.ExistingFiles.Count;
-            return Task.FromResult(new EngineeringChangeSet(
-                "Connected timer state to the Start button and reset behavior.",
-                [new EngineeringFileChange("app.js", "Complete timer interactions",
-                    RoutineInitialSource
-                        ? "document.getElementById('start').addEventListener('click',()=>{console.log('routine-one');console.log('routine-two');});"
-                        : "document.getElementById('start').addEventListener('click', () => { console.log('start'); });")],
-                ["Verify timer movement and reset without model claims"]));
-        }
-        throw new Exception("Unapproved task sent to engineer");
-    }
-}
-
-sealed class Phase4FakeMafFactory : IMafChatClientFactory
-{
-    public Queue<string> Responses { get; } = new();
-    public Queue<string> Failures { get; } = new();
-    public List<string> CorrectionReasons { get; } = [];
-    public List<string> UserPrompts { get; } = [];
-    public List<string> AtlasObservations { get; } = [];
-    public int Attempts { get; private set; }
-    public List<MafAgentPurpose> Purposes { get; } = [];
-    public List<string> Models { get; } = [];
-    public bool SystemPolicySeen { get; private set; }
-    public bool NoTools { get; private set; }
-    public bool TaskDescriptionSeen { get; private set; }
-
-    public IChatClient Create(string model, MafAgentPurpose purpose)
-    {
-        Models.Add(model);
-        Purposes.Add(purpose);
-        return new Fake(this);
-    }
-
-    private sealed class Fake(Phase4FakeMafFactory parent) : IChatClient
-    {
-        public Task<ChatResponse> GetResponseAsync(
-            IEnumerable<ChatMessage> messages, ChatOptions? options = null,
-            CancellationToken cancellationToken = default)
-        {
-            parent.Attempts++;
-            if (parent.Failures.Count > 0)
-                throw new StoreFailure(parent.Failures.Dequeue());
-            var history = messages.ToArray();
-            parent.UserPrompts.AddRange(history.Where(m => m.Role == ChatRole.User)
-                .Select(m => m.Text ?? ""));
-            parent.NoTools = options?.Tools is null || options.Tools.Count == 0;
-            parent.AtlasObservations.AddRange(history.Where(m =>
-                m.Role == ChatRole.User && m.Text?.StartsWith(
-                    "HOST CODE ATLAS READ-ONLY RESULT",
-                    StringComparison.Ordinal) == true).Select(m => m.Text!));
-            parent.CorrectionReasons.AddRange(history
-                .Where(m => m.Role == ChatRole.User &&
-                    m.Text?.Contains("Reason:", StringComparison.Ordinal) == true)
-                .Select(m => m.Text!));
-            if (parent.Responses.Count > 0)
-                return Task.FromResult(new ChatResponse(new ChatMessage(
-                    ChatRole.Assistant, parent.Responses.Dequeue())));
-            parent.SystemPolicySeen = (options?.Instructions?.Contains(
-                "Professional backstory:", StringComparison.Ordinal) ?? false) ||
-                history.Any(m => m.Role.Value == "system" &&
-                    m.Text?.Contains("Professional backstory:", StringComparison.Ordinal) == true);
-            parent.TaskDescriptionSeen = history.Any(m => m.Role.Value == "user" &&
-                m.Text?.Contains("create-ui", StringComparison.Ordinal) == true);
-            parent.NoTools = options?.Tools is null || options.Tools.Count == 0;
-            return Task.FromResult(new ChatResponse(
-                new ChatMessage(ChatRole.Assistant,
-                    """{"summary":"Implemented complete browser UI for approved notes task.","files":[{"path":"index.html","purpose":"Complete notes entry point","content":"<!doctype html><html><body><button>Save</button></body></html>"}],"verificationNotes":["Test saving notes in browser later"]}""")));
-        }
-        public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
-            IEnumerable<ChatMessage> messages, ChatOptions? options = null,
-            CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException("Task protocol is nonstreaming.");
-        public object? GetService(Type serviceType, object? serviceKey = null) => null;
-        public void Dispose() { }
-    }
-}
-
-sealed class Phase5QaModel : IQaSourceReviewer
-{
-    public bool RoutineMode { get; set; }
-    public List<string> ReviewedFiles { get; } = [];
-    public List<string> ReviewedSourceStates { get; } = [];
-    public List<string> RepairFocusPaths { get; } = [];
-
-    public Task<QaFileAssessment> ReviewAsync(
-        QaReviewInput input, CancellationToken cancellation)
-    {
-        if (!QaReviewStore.IsReviewableSource(
-                input.SourceRun.State, input.AllFiles.Count) ||
-            input.Plan.Status != "Approved" || !input.Plan.Current ||
-            input.Plan.PlanSha256 != input.SourceRun.PlanSha256 ||
-            input.Plan.Model != "qwen3.5:4b" ||
-            !input.Architecture.ReadyForSourceGeneration ||
-            input.Architecture.ArchitectureSha256 != input.Plan.ArchitectureSha256 ||
-            input.AllFiles.Count is < 1 or > 2 ||
-            !input.AllFiles.Any(f => f.Path == input.File.Path &&
-                f.Sha256 == input.File.Sha256))
-            throw new Exception("Independent QA received wrong source or stale approval");
-        ReviewedFiles.Add(input.File.Path);
-        ReviewedSourceStates.Add(input.SourceRun.State);
-        if (input.RepairFocus is { Count: > 0 } focus)
-        {
-            if (input.File.Path != "app.js" ||
-                focus.Any(f => f.Path != input.File.Path ||
-                    f.Classification != "ImplementationDefect"))
-                throw new Exception("Repair QA got foreign file scope or unconfirmed finding");
-            RepairFocusPaths.Add(input.File.Path);
-        }
-        if(RoutineMode)
-            return Task.FromResult(new QaFileAssessment("Independent static routine fixture review.",
-                input.File.Path=="app.js" && input.File.Content.Contains("routine-two",StringComparison.Ordinal)
-                    ? [new QaFinding("Major","Start advances the displayed timer",
-                        "console.log('routine-two')","Replace the second fixture defect in the exact source.")]
-                    : [],
-                ["Check timer behavior in a separately authorized runtime test."]));
-        return Task.FromResult(input.File.Path == "app.js"
-            ? new QaFileAssessment(
-                "The timer code registers a button listener but lacks a persistent timer.",
-                [new QaFinding("Major", "Start advances timer state",
-                    "The handler logs start but does not update a visible timer.",
-                    "Implement timer state and check it with a real browser")],
-                ["Click Start and observe the timer after several seconds"],
-                [new QaImplementationEvidence(
-                    QaAcceptanceProjection.Identify(input.Plan).First().Id,
-                    input.File.Content[..Math.Min(80, input.File.Content.Length)],
-                    "A saved primary source construct provides an implementation indicator."),
-                 new QaImplementationEvidence("unknown:1",
-                    input.File.Content[..Math.Min(80, input.File.Content.Length)],
-                    "Unknown criterion cannot become acceptance evidence."),
-                 new QaImplementationEvidence(
-                    QaAcceptanceProjection.Identify(input.Plan).First().Id,
-                    "FABRICATED_SOURCE_EXCERPT_ABSENT_FROM_FIXTURE",
-                    "Invented evidence must be discarded by the store.")])
-            : new QaFileAssessment(
-                "The HTML source references a script and a clickable button.",
-                [],
-                ["Load index.html offline and verify the script is linked"],
-                CrossFileObservations: input.AllFiles.FirstOrDefault(f => f.Path == "app.js")
-                    is { } companion ? [
-                    new QaCrossFileObservation(QaAcceptanceProjection.Identify(input.Plan).First().Id,
-                        companion.Path, companion.Content[..Math.Min(80, companion.Content.Length)],
-                        "The document refers to the companion script."),
-                    new QaCrossFileObservation(QaAcceptanceProjection.Identify(input.Plan).First().Id,
-                        "../app.js", companion.Content[..Math.Min(80, companion.Content.Length)],
-                        "Invalid path must never become admitted evidence.")]
-                    : []));
-    }
-}
-
-sealed class Phase5FakeMafFactory : IMafChatClientFactory
-{
-    public List<MafAgentPurpose> Purposes { get; } = [];
-    public List<string> Models { get; } = [];
-    public bool QaRoleSeen { get; private set; }
-    public bool SourceSeen { get; private set; }
-    public bool InspectionContextSeen { get; private set; }
-    public bool RepairFocusSeen { get; private set; }
-    public bool NoTools { get; private set; }
-    public string? LastCompanionContext { get; private set; }
-    public int SkillContextsSeen { get; private set; }
-    public int ReferenceContextsSeen { get; private set; }
-    public bool StaticPreflightSeen { get; private set; }
-    public bool HostObservationSeen { get; private set; }
-    public Queue<string> ScriptedReplies { get; } = new();
-    public Queue<string> ScriptedFailures { get; } = new();
-    public int ResponseAttempts { get; private set; }
-    public string? LastUserPrompt { get; private set; }
-
-    public IChatClient Create(string model, MafAgentPurpose purpose)
-    {
-        Models.Add(model);
-        Purposes.Add(purpose);
-        return new Fake(this);
-    }
-
-    private sealed class Fake(Phase5FakeMafFactory parent) : IChatClient
-    {
-        public Task<ChatResponse> GetResponseAsync(
-            IEnumerable<ChatMessage> messages, ChatOptions? options = null,
-            CancellationToken cancellationToken = default)
-        {
-            var history = messages.ToArray();
-            parent.ResponseAttempts++;
-            parent.LastUserPrompt=history.LastOrDefault(m=>m.Role==ChatRole.User)?.Text;
-            parent.QaRoleSeen =
-                (options?.Instructions?.Contains("Professional backstory:",
-                    StringComparison.Ordinal) ?? false) &&
-                (options?.Instructions?.Contains("independent QA Engineer",
-                    StringComparison.Ordinal) ?? false);
-            parent.SourceSeen = history.Any(m => m.Role.Value == "user" &&
-                m.Text?.Contains("<html><body><button>Save",
-                    StringComparison.Ordinal) == true);
-            parent.InspectionContextSeen = history.Any(m =>
-                m.Role.Value == "user" &&
-                m.Text?.Contains("EngineerAtlasInspected",
-                    StringComparison.Ordinal) == true &&
-                m.Text.Contains("0123456789ab", StringComparison.Ordinal));
-            parent.RepairFocusSeen |= history.Any(m =>
-                m.Role.Value == "user" &&
-                m.Text?.Contains("OWNER-CONFIRMED DEFECTS", StringComparison.Ordinal) == true &&
-                m.Text.Contains("NOT proof of a fix", StringComparison.Ordinal) &&
-                m.Text.Contains("Save button is not connected", StringComparison.Ordinal));
-            parent.NoTools = options?.Tools is null || options.Tools.Count == 0;
-            parent.LastCompanionContext = history.Select(m => m.Text).FirstOrDefault(value =>
-                value?.StartsWith("PROJECT-WIDE STATIC WEB COMPANION EVIDENCE", StringComparison.Ordinal) == true);
-            if (options?.Instructions?.Contains("OWNER-REVIEWED INSTRUCTION CONTEXT",
-                    StringComparison.Ordinal) == true || history.Any(m =>
-                    m.Role.Value == "system" && m.Text?.Contains("OWNER-REVIEWED INSTRUCTION CONTEXT",
-                        StringComparison.Ordinal) == true))
-                parent.SkillContextsSeen++;
-            if (options?.Instructions?.Contains("OWNER-REVIEWED ADVISORY REFERENCE (references/review-checklist.md)", StringComparison.Ordinal) == true &&
-                options?.Instructions?.Contains("Identify state persistence and restoration paths", StringComparison.Ordinal) == true ||
-                history.Any(m => m.Role.Value == "system" &&
-                    m.Text?.Contains("OWNER-REVIEWED ADVISORY REFERENCE (references/review-checklist.md)", StringComparison.Ordinal) == true &&
-                    m.Text.Contains("Identify state persistence and restoration paths", StringComparison.Ordinal)))
-                parent.ReferenceContextsSeen++;
-            parent.StaticPreflightSeen |= history.Any(m =>
-                m.Role.Value == "user" && m.Text?.StartsWith("HOST STATIC PREFLIGHT", StringComparison.Ordinal) == true &&
-                m.Text.Contains("MISSING_LINKED_ASSET", StringComparison.Ordinal));
-            parent.HostObservationSeen |= history.Any(m =>
-                m.Role.Value == "user" &&
-                m.Text?.Contains("HOST QA CODE ATLAS OBSERVATION",
-                    StringComparison.Ordinal) == true);
-            if (parent.ScriptedFailures.Count > 0)
-                throw new StoreFailure(parent.ScriptedFailures.Dequeue());
-            var answer = parent.ScriptedReplies.Count > 0
-                ? parent.ScriptedReplies.Dequeue()
-                : """{"summary":"The static source exposes an interactive control but its behavior is unknown.","findings":[{"severity":"Minor","requirement":"The Save button must work","evidence":"A button is declared but no listener is present in this source","recommendation":"Inspect linked scripts and test saving notes in a browser"}],"manualChecks":["Click Save and reload the page in a real browser"]}""";
-            return Task.FromResult(new ChatResponse(
-                new ChatMessage(ChatRole.Assistant, answer)));
-        }
-        public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
-            IEnumerable<ChatMessage> messages, ChatOptions? options = null,
-            CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException("QA only allows bounded nonstreaming turns.");
-        public object? GetService(Type serviceType, object? serviceKey = null) => null;
-        public void Dispose() { }
-    }
-}
-
-sealed class AetLeadReviewFixture : ILeadSourceReviewer
-{
-    public bool RoutineMode { get; set; }
-    public Task<LeadFileAssessment> ReviewAsync(QaReviewInput input,CancellationToken cancellation)
-    {
-        cancellation.ThrowIfCancellationRequested();
-        if(input.AgentModel!="qwen3.5:4b" || input.SourceRun.PlanSha256!=input.Plan.PlanSha256)
-            throw new Exception("Unexpected independent review scope");
-        if(RoutineMode && input.File.Path=="app.js" &&
-            input.File.Content.Contains("routine-introduced-regression",StringComparison.Ordinal))
-            return Task.FromResult(new LeadFileAssessment("ChangesRequested","New blocking fixture regression in candidate.",
-                [new LeadFinding("Major","Correctness","app.js",2,"console.log('routine-introduced-regression')",
-                    "Candidate introduced a new blocking marker.","Preserve predecessor and escalate the candidate.",
-                    "Independently verify before accepting any candidate.")]));
-        if(RoutineMode)
-            return Task.FromResult(input.File.Path=="app.js" && input.File.Content.Contains("routine-one",StringComparison.Ordinal)
-                ? new LeadFileAssessment("ChangesRequested","First exact routine fixture concern.",
-                    [new LeadFinding("Major","Correctness","app.js",1,"console.log('routine-one')",
-                        "First fixture marker requires correction.","Replace the first fixture marker.",
-                        "Independently recheck the exact changed source.")])
-                : new LeadFileAssessment("Approved","No remaining lead fixture concern.",[]));
-        if(input.File.Path!="app.js")
-            return Task.FromResult(new LeadFileAssessment("Approved","No static concern in this fixture file.",[]));
-        var lines=input.File.Content.Split('\n');
-        var line=Array.FindIndex(lines,l=>!string.IsNullOrWhiteSpace(l));
-        var evidence=lines[line].Trim();
-        if(evidence.Length>100)evidence=evidence[..100];
-        return Task.FromResult(new LeadFileAssessment("ChangesRequested","Injected static architectural review concern.",
-            [new LeadFinding("Major","Correctness",input.File.Path,line+1,evidence,
-            "The timer fixture requires independent behavior verification.",
-            "Inspect and correct the timer implementation.","Verify the timer updates in an independent check.")]));
-    }
-}
-
-sealed class AetIssueVerifierFixture : IEngineeringIssueVerifier
-{
-    public bool RoutineMode { get; set; }
-    public Task<IssueVerificationAssessment> VerifyAsync(IssueVerificationInput input,string model,CancellationToken token)
-    {
-        token.ThrowIfCancellationRequested();
-        if(RoutineMode)
-        {
-            var excerpt=input.Issue.Origin=="QaEngineer"?"console.log('routine-fixed-two')":"console.log('routine-fixed-one')";
-            if(model!="qwen3.5:4b" || input.Before.Sha256==input.After.Sha256 ||
-                !input.After.Content.Contains(excerpt,StringComparison.Ordinal))
-                throw new Exception("Routine fixture recheck did not receive expected candidate");
-            return Task.FromResult(new IssueVerificationAssessment("ResolvedByStaticEvidence",
-                "Exact fixture marker changed; runtime verification is still required.",1,excerpt,null));
-        }
-        if(model!="qwen3.5:4b" || input.Before.Sha256==input.After.Sha256 ||
-            !input.After.Content.Contains("console.log('repaired start')",StringComparison.Ordinal))
-            throw new Exception("Fixture verifier received wrong role model or source revision");
-        return Task.FromResult(new IssueVerificationAssessment(
-            input.Issue.Origin=="QaEngineer"?"StillPresent":"ResolvedByStaticEvidence",
-            "Injected source recheck records the exact changed construct; functionality remains untested.",
-            1,"console.log('repaired start')",null));
-    }
-}
-
-sealed class AetCollaborationLeadFixture:ICollaborationLead
-{
-    public int Calls{get;private set;}
-    public Task<CollaborationDecision> DecideAsync(CollaborationInput input,CancellationToken token)
-    {
-        token.ThrowIfCancellationRequested();Calls++;
-        // A model that prematurely escalates when asked whether to gather
-        // mandatory evidence reproduces the reported live failure.
-        if(input.AllowedActions.Count==2 && input.AllowedActions.Contains("Escalate") &&
-            (input.AllowedActions.Contains("ReviewCode")||input.AllowedActions.Contains("ReviewAcceptance")||
-             input.AllowedActions.Contains("RecheckIssue")))
-            return Task.FromResult(new CollaborationDecision("Escalate","Fixture model prematurely escalates instead of requesting evidence."));
-        var decision=input.AllowedActions.Contains("ReviewCode")?
-            new CollaborationDecision("ReviewCode","Request independent review of the exact generated source."):
-            input.AllowedActions.Contains("RecheckIssue")?
-            new("RecheckIssue","Independently recheck the original finding against the repaired source.",
-                input.RecheckCandidates!.Single().Id):
-            input.AllowedActions.Contains("ClassifyIssue")?
-            new("ClassifyIssue","The actual source concern needs a scoped correction.",
-                input.Issues.Single(x=>x.State=="NeedsTriage").Id,"ImplementationDefect"):
-            input.AllowedActions.Contains("RequestOwnerRepair")?
-            new("RequestOwnerRepair","Request exact scoped repair for the confirmed finding.",
-                input.Issues.Single(x=>x.State=="ConfirmedDefect").Id):
-            input.AllowedActions.Contains("ReviewAcceptance")?
-            new("ReviewAcceptance","Request independent acceptance review of this revision."):
-            input.AllowedActions.Contains("AwaitQualifiedVerification")?
-            new("AwaitQualifiedVerification","Independent runtime evidence remains required."):
-            new("Escalate","No safe further source correction is currently admitted.");
-        return Task.FromResult(decision);
-    }
-}
-
-sealed class AetSmokeFixture:ILocalSourceSmokeRunner
-{
-    public int Calls{get;private set;}
-    public Task<LocalSourceSmokeResult> RunAsync(byte[] sourceZip,CancellationToken token)
-    {
-        token.ThrowIfCancellationRequested();Calls++;
-        using var zip=new ZipArchive(new MemoryStream(sourceZip),ZipArchiveMode.Read);
-        if(zip.Entries.Select(e=>e.FullName).Order().SequenceEqual(new[]{"app.js","index.html"})==false)
-            throw new Exception("Smoke received incorrect source archive");
-        var checks=new[]{"exact_source_hashes","non_root","no_host_mounts","root_write_denied","network_denied",
-            "javascript_syntax","local_assets_linked","browser_rendered","source_integrity_unchanged"}
-            .ToDictionary(x=>x,_=>true);
-        return Task.FromResult(new LocalSourceSmokeResult("SMOKE_PASS_NOT_VERIFIED",9,9,true,
-            "DISABLED_CONTAINER_ONLY",null,checks));
-    }
-}
+YªçŠx-®éÜj×¢ëiºÚ+Š§j[h‘éÜ¢éí×tÓtèµ©hºÚn¶X§zÍ]\Ú[™ÈŞ\İ[K“™]Â\Ú[™ÈŞ\İ[K“™]’’XY\œÎÂ\Ú[™ÈŞ\İ[K“™]’’œÛÛÂ\Ú[™ÈŞ\İ[K’SËÛÛ\™\ÜÚ[ÛÂ\Ú[™ÈŞ\İ[K•^’œÛÛÂ\Ú[™ÈÛÙ[™Ğ\ÜÚ\İ[\NÂ\Ú[™ÈZXÜ›ÜÛÙ‘^[œÚ[ÛœËRNÂ\Ú[™ÈZXÜ›ÜÛÙ\Ü™]ÛÜ™KZ[\Â\Ú[™ÈZXÜ›ÜÛÙ\Ü™]ÛÜ™K’Üİ[™Ë”Ù\™\Â\Ú[™ÈZXÜ›ÜÛÙ\Ü™]ÛÜ™K’Üİ[™Ë”Ù\™\‹‘™X]\™\ÎÂ\Ú[™ÈZXÜ›ÜÛÙ‘^[œÚ[ÛœË‘\[™[˜ŞR[š™Xİ[ÛÂ‚˜ÛÛœİİš[™ÈÚÙ[ˆHŒLŒÍMÎXX˜ÙYŒLŒÍMÎXX˜ÙYŒLŒÍMÎXX˜ÙYŒLŒÍMÎXX˜ÙYˆÂ˜\ˆÚXÚÜÈHÂ›ÚYÚXÚÊ›ÛÛÛÛ™][Û‹İš[™ÈX™[
+BÂˆYˆ
+XÛÛ™][ÛŠBˆ›İÈ™]È^Ù\[ÛŠ”\ÙHˆXØÙ\[˜ÙH˜Z[Yˆˆ
+ÈX™[
+NÂˆÚXÚÜÊÊÎÂŸB‚˜\Ş[˜È\ÚÏÛY[ˆİ\
+ÙX\XØ][Ûˆ\
+BÂˆ]ØZ]\”İ\\Ş[˜Ê
+NÂˆ˜\ˆY™\ÜÙ\ÈH\”Ù\šXÙ\Ë‘Ù]™\]Z\™YÙ\šXÙOTÙ\™\Š
+Bˆ‘™X]\™\Ë‘Ù]TÙ\™\Y™\ÜÙ\Ñ™X]\™OŠ
+OËY™\ÜÙ\ÎÂˆ˜\ˆY™\ÜÈHY™\ÜÙ\ÏË”Ú[™ÛSÜ‘Y˜][
+
+HÏÂˆ›İÈ™]È^Ù\[ÛŠ“Z\ÜÚ[™ÈÛÜ˜XÚÈY™\ÜÈŠNÂˆÚXÚÊY™\ÜË”İ\ÕÚ]
+š‹ËÌLËŒŒŒNˆ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+Kˆ’THİ^\ÈÛˆTÛÜ˜XÚÈŠNÂˆ™]\›ˆ™]ÈÛY[
+™]ÈÛØÚÙ]Ò[™\ˆÈ\ÙT›ŞHH˜[ÙHJBˆÂˆ˜\ÙPY™\ÜÈH™]È\šJY™\ÜÊKˆY˜][™\]Y\İXY\œÈHÈ]]Üš^˜][ÛˆBˆ™]È]][XØ][Û’XY\•˜[YJ™X\™\ˆ‹ÚÙ[ŠHBˆNÂŸB‚˜\Ş[˜È\ÚÏœÛÛ‘Øİ[Y[ˆ›ÙJ™\ÜÛœÙSY\ÜØYÙH™\ÜÛœÙJHO‚ˆœÛÛ‘Øİ[Y[”\œÙJ]ØZ]™\ÜÛœÙKÛÛ[”™XY\Ôİš[™Ğ\Ş[˜Ê
+JNÂ‚˜\Ş[˜È\ÚÏ™\ÜÛœÙSY\ÜØYÙOˆÜİ
+ÛY[ÛY[İš[™È]Øš™XİØšŠHO‚ˆ]ØZ]ÛY[”Üİ\ÒœÛÛ\Ş[˜Ê]ØšŠNÂ‚‹ËÈH˜]]™H™XÛİ™\HX\ÙH\ÈİÛ™\‹\š]˜]H[™^Û\Ú]™Kˆ›È›ØÙ\ÜËˆËÈØÚÙ\ˆÛÛZ[™\ˆÜˆÙ[™\˜]YÛİ\˜ÙH\È][˜ÚYH\ÈÛÛ›Û‚šYŠÜ\˜][™ÔŞ\İ[K’\ÕÚ[™İÜÊ
+JBÂˆ˜\ˆX\ÙT›ÛİT]ÛÛXš[™J]‘Ù][\]
+
+K˜ØK[˜]]™K[X\ÙKHŠÑİZY“™]ÑİZY
+
+K•Ôİš[™Ê“ˆŠJNÂˆBˆÂˆš]˜]Q]Q\™XİÜK‘[œİ\™JX\ÙT›Ûİ
+NÂˆ\Ú[™Ê˜\ˆ[T[İ˜]]™SİÛ™\“X\ÙKXÜ]Z\™JX\ÙT›Ûİ
+JBˆÂˆBˆÂˆ\Ú[™È˜\ˆÛÛ\][™ÏT[İ˜]]™SİÛ™\“X\ÙKXÜ]Z\™JX\ÙT›Ûİ
+NÂˆÚXÚÊ˜[ÙKœÙXÛÛ™˜]]™HİÛ™\ˆØ[››İXÜ]Z\™H[X\ÙHŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™HJ]Ú[ŠKÛÙOOH”SÕÓUU‘WÓÕÓ‘T—ÓPTÑWÕSURSP“HŠBˆĞÚXÚÊYK™^Û\Ú]™H˜]]™HİÛ™\ˆX\ÙH™Z™XİÈÛÛ˜İ\œ™[Û\ˆŠNßBˆBˆ\Ú[™Ê˜\ˆ™XXÜ]Z\™YT[İ˜]]™SİÛ™\“X\ÙKXÜ]Z\™JX\ÙT›Ûİ
+JBˆÚXÚÊš[K‘^\İÊ]ÛÛXš[™JX\ÙT›Ûİœ[İ[˜]]™K[İÛ™\‹›ØÚÈŠJK›˜]]™HİÛ™\ˆX\ÙH\È™]\ØX›HY\ˆ™[X\ÙHŠNÂˆBˆÂˆÏQ]˜[X][Û”[›š[™ÒÜİÛÛ™šYİ\˜][Û‹“ØY˜]]™T™XÛİ™\JX\ÙT›Ûİ
+NÂˆÚXÚÊ˜[ÙK›˜]]™HÛX[\]\İ™\]Z\™HÙ\\˜]HİÛ™\ˆ[œÈŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™HJ]Ú[ŠKÛÙOOH‘USPUSÓ—ÒÔÕĞÓÓ‘’QÕTUSÓ—Ô‘TURT‘QŠBˆĞÚXÚÊYK›Z\ÜÚ[™È˜]]™H™XÛİ™\HÛÛ™šYİ\˜][Ûˆ˜Z[ÈÛÜÙYŠNßBˆBˆÂˆÏQ]˜[X][Û”[›š[™ÒÜİÛÛ™šYİ\˜][Û‹“ØY˜]]™PXİ]™T™XÛİ™\JX\ÙT›Ûİ
+NÂˆÚXÚÊ˜[ÙK˜Xİ]™HÛX[\]\İ™\]Z\™HÙ\\˜]HİÛ™\ˆ[œÈŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™HJ]Ú[ŠKÛÙOOH‘USPUSÓ—ÒÔÕĞÓÓ‘’QÕTUSÓ—Ô‘TURT‘QŠBˆĞÚXÚÊYK›Z\ÜÚ[™ÈXİ]™H™XÛİ™\HÛÛ™šYİ\˜][Ûˆ˜Z[ÈÛÜÙYŠNßBˆBˆš[˜[^ÚYŠ\™XİÜK‘^\İÊX\ÙT›Ûİ
+JQ\™XİÜK‘[]JX\ÙT›ÛİYJNßBŸB™[ÙBÂˆ^İ\Ú[™È˜\ˆX\ÙOT[İ˜]]™SİÛ™\“X\ÙKXÜ]Z\™J]‘Ù][\]
+
+JNĞÚXÚÊ˜[ÙK›˜]]™HİÛ™\ˆX\ÙH\ÈÚ[™İÜÈÛ›HŠNßBˆØ]Ú
+İÜ™Q˜Z[\™HJ]Ú[ŠKÛÙOOH”SÕÓĞĞSÕÒS‘ÕÔ×ÓÓ“HŠ^ĞÚXÚÊYK››Û‹UÚ[™İÜÈ˜]]™HİÛ™\œÚ\›ØÚÙYŠNßBŸB‚‹ËÈ^\˜Ú\ÙHXİX[Ú\™YXØ\XÚ]HX\ÙHÙ[X[XÜÈÚ]İ][ˆ[œİ[Y[Ù[‚Âˆ˜\ˆØÚY[\[™]ÈØØ[[™™\™[˜ÙTØÚY[\ŠK‹[YTÜ[‹‘œ›ÛTÙXÛÛ™ÊÊJNÂˆ˜\ˆš\œİX]ØZ]ØÚY[\‹XÜ]Z\™P\Ş[˜ÊØ[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆ\Ú[™È˜\ˆØ[˜Ù[ØZ][™]ÈØ[˜Ù[][Û•ÚÙ[”Ûİ\˜ÙJ
+NÂˆ˜\ˆ]Y]YYLÂˆ˜\ˆÙXÛÛ™\ØÚY[\‹XÜ]Z\™P\Ş[˜ÊØ[˜Ù[ØZ]•ÚÙ[‹
+
+OO’[\›ØÚÙY’[˜Ü™[Y[
+™Yˆ]Y]YY
+JNÂˆ˜\ˆ\™\ØÚY[\‹XÜ]Z\™P\Ş[˜ÊØ[˜Ù[][Û•ÚÙ[‹“›Û™K
+
+OO’[\›ØÚÙY’[˜Ü™[Y[
+™Yˆ]Y]YY
+JNÂˆÚXÚÊØÚY[\‹”Û˜\Úİ
+
+H\ÈĞØ\XÚ]NŒKXİ]™NŒKØZ][™ÎŒŸH	‰ˆ]Y]YYOLˆ	‰‚ˆ\ÙXÛÛ™’\ĞÛÛ\]Y	‰ˆ]\™’\ĞÛÛ\]Y˜Ø\XÚ]HÛ™H]Y]Y\Èİ\ˆXİX[[™™\™[˜ÙHX\Ù\ÈŠNÂˆBˆÂˆ\Ú[™È˜\ˆİ™\™›İÏX]ØZ]ØÚY[\‹XÜ]Z\™P\Ş[˜ÊØ[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊ˜[ÙKœ]Y]YHİ™\™›İÈ]\İ˜Z[ØY™[HŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™HJ]Ú[ŠKÛÙOOH’S‘‘T‘SÑWÔUQUQWÑ•SŠ^ĞÚXÚÊYK˜›İ[™Y[™™\™[˜ÙH]Y]YH™Z™XİÈİ™\™›İÈŠNßBˆØ[˜Ù[ØZ]Ø[˜Ù[
+
+NÂˆ^İ\Ú[™È˜\ˆYÛ›Ü™YX]ØZ]ÙXÛÛ™ĞÚXÚÊ˜[ÙK˜Ø[˜Ù[YØZ]\ˆØ[››İØZ[ˆX\ÙHŠNßBˆØ]Ú
+Ü\˜][ÛØ[˜Ù[Y^Ù\[ÛŠ^ĞÚXÚÊYKœ]Y]YYØ[˜Ù[][ÛˆİÜÈÚ]İ]ZÚ[™ÈØ\XÚ]HŠNßBˆš\œİ‘\ÜÜÙJ
+NÙš\œİ‘\ÜÜÙJ
+NÂˆ\Ú[™Ê˜\ˆX\ÙOX]ØZ]\™
+BˆÚXÚÊØÚY[\‹”Û˜\Úİ
+
+H\ÈĞXİ]™NŒKØZ][™ÎŒKœÛİ˜[œÙ™\œÈÚ]İ]\XØ]H™[X\ÙHŠNÂˆÚXÚÊØÚY[\‹”Û˜\Úİ
+
+H\ÈĞXİ]™NŒØZ][™ÎŒK›X\ÙH™]\›œÈØ\XÚ]H^XİHÛ˜ÙHŠNÂˆ˜\ˆ[Y[İ]ØÚY[\[™]ÈØØ[[™™\™[˜ÙTØÚY[\ŠK‹[YTÜ[‹‘œ›ÛSZ[\ÙXÛÛ™ÊÌ
+JNÂˆ\Ú[™Ê˜\ˆ[X]ØZ][Y[İ]ØÚY[\‹XÜ]Z\™P\Ş[˜ÊØ[˜Ù[][Û•ÚÙ[‹“›Û™JJBˆÂˆ^İ\Ú[™È˜\ˆ[Y[İ]X]ØZ][Y[İ]ØÚY[\‹XÜ]Z\™P\Ş[˜ÊØ[˜Ù[][Û•ÚÙ[‹“›Û™JNĞÚXÚÊ˜[ÙKØZ][Y[İ]™\]Z\™YŠNßBˆØ]Ú
+İÜ™Q˜Z[\™HJ]Ú[ŠKÛÙOOH’S‘‘T‘SÑWÔUQUQWÕSQSÕUŠBˆĞÚXÚÊ[Y[İ]ØÚY[\‹”Û˜\Úİ
+
+H\ÈĞXİ]™NŒKØZ][™ÎŒK[YY[İ]ØZ]\ˆ™[X\Ù\È]Y]YH™\Ù\˜][ÛˆŠNßBˆBˆ˜\ˆ\˜[[[™]ÈØØ[[™™\™[˜ÙTØÚY[\ŠŠNÂˆ\Ú[™Ê˜\ˆOX]ØZ]\˜[[XÜ]Z\™P\Ş[˜ÊØ[˜Ù[][Û•ÚÙ[‹“›Û™JJBˆ\Ú[™Ê˜\ˆX]ØZ]\˜[[XÜ]Z\™P\Ş[˜ÊØ[˜Ù[][Û•ÚÙ[‹“›Û™JJBˆÚXÚÊ\˜[[”Û˜\Úİ
+
+H\ÈĞØ\XÚ]NŒ‹Xİ]™NŒ‹ØZ][™ÎŒK™^XÚ]Ø\XÚ]HÛÈ\ÈÛ›Ü™YŠNÂŸB‚‹ËÈ˜]]™HPQˆÚÚ[THÛÛ\]Xš[]H›Ø™Kˆ›È›İšY\ˆ\È[œİ[Y[‚‹ËÈ›ÙXİ[ÛÈH›Ø™H\Ù\ÈÛ›H[‹[Y[[ÜH^[™H]\›Z[š\İXÈÛY[‚Âˆ˜\ˆ˜]]™TÚÚ[H™]ÈZXÜ›ÜÛÙYÙ[ËRKYÙ[[›[™TÚÚ[
+ˆ˜[YNˆ˜ÛÛ\]Xš[]K\›Ø™H‹ˆ\ØÜš\[Ûˆ“[Ù[Yœ™YH˜]]™HÚÚ[TH›İ[™\H›Ø™H‹ˆ[œİXİ[ÛœÎˆ”™XYH[›™Y[œİXİ[ÛœÈ\ÈYš\ÛÜH^Û›KˆŠNÂˆ˜\ˆ˜]]™TÚÚ[ÛÛ[H]ØZ]˜]]™TÚÚ[‘Ù]ÛÛ[\Ş[˜ÊØ[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊ˜]]™TÚÚ[ÛÛ[ÛÛZ[œÊ”™XYH[›™Y[œİXİ[ÛœÈ\ÈYš\ÛÜH^Û›Kˆ‹ˆİš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+K›˜]]™HPQˆ[›[™HÚÚ[TH™\Ù\™\ÈH[œİXİ[Ûˆ^ŠNÂˆ˜\ˆ˜]]™T›Ø™Q˜XİÜHH™]È\ÙLÑ˜ZÙSXY‘˜XİÜJ
+NÂˆ\Ú[™È˜\ˆ˜]]™T›Ø™PÛY[H˜]]™T›Ø™Q˜XİÜKÜ™X]Jœ]Ù[ŒËNˆ‹XYYÙ[\œÜÙK’[\šY]ÊNÂˆ˜\ˆ˜]]™T›Ø™PYÙ[H™]ÈZXÜ›ÜÛÙYÙ[ËRKÚ]ÛY[YÙ[
+˜]]™T›Ø™PÛY[ˆ™]ÈZXÜ›ÜÛÙYÙ[ËRKÚ]ÛY[YÙ[Ü[ÛœÈÂˆ˜[YHH“˜]]™TÚÚ[ÛÛ\]Xš[]T›Ø™H‹ˆÚ]Ü[ÛœÈH™]ÈÚ]Ü[ÛœÈÈ[œİXİ[ÛœÈH–[İH\™HH[Ù[Yœ™YHÛÛ\]Xš[]H›Ø™KˆˆKˆRPÛÛ^›İšY\œÈHÛ™]ÈZXÜ›ÜÛÙYÙ[ËRKYÙ[ÚÚ[Ô›İšY\Š˜]]™TÚÚ[
+WBˆJNÂˆÈH]ØZ]˜]]™T›Ø™PYÙ[”[\Ş[˜Êˆ™]Ö×HÈ™]ÈÚ]Y\ÜØYÙJÚ]›ÛK•\Ù\‹’[œÜXİH˜]]™HÚÚ[XÛ\˜][Û‹ˆŠHKˆØ[˜Ù[][Û•ÚÙ[ˆØ[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊ˜]]™T›Ø™Q˜XİÜK[İÙYÛÛÔÙY[ˆˆ	‰‚ˆ˜]]™T›Ø™Q˜XİÜK“\İ˜]]™UÛÛÜ[ÛœÏË•ÛÛÈ\ÈÈÛİ[ˆˆKˆ›˜]]™HPQˆ›İšY\ˆ[›ÙXÙ\ÈØ[X›HÛÛÈ]™[ˆ›Üˆ[œİXİ[Û‹[Û›HÚÚ[ÈŠNÂˆ\Ú[™È˜\ˆ˜]]™T™Z™XİYÛY[H™]ÈØØ[XYÚ]ÛY[
+œ]Ù[ŒËNˆ‹XYYÙ[\œÜÙK’[\šY]ÊNÂˆËÈÛ›H[\ˆH™X[Y\\ˆY\ˆ›İš[™ÈÛÛÜ[ÛœÈ\™H™\Ù[ÂˆËÈ]Èš\œİ˜[Y][Ûˆ™Z™XİÈ™Y›Ü™HÜ™X][™È[ˆ™\]Y\İ‚ˆ˜\ˆ˜]]™T™Z™XİYH˜[ÙNÂˆBˆÂˆÈH]ØZ]˜]]™T™Z™XİYÛY[‘Ù]™\ÜÛœÙP\Ş[˜ÊˆÛ™]ÈÚ]Y\ÜØYÙJÚ]›ÛK•\Ù\‹ÛÛ\]Xš[]HÚXÚÎÈ™]™\ˆÙ[™\È™\]Y\İˆŠWKˆ˜]]™T›Ø™Q˜XİÜK“\İ˜]]™UÛÛÜ[ÛœÈKØ[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H\œ›ÜŠHÈ˜]]™T™Z™XİYH\œ›Ü‹ÛÙHOH’S•SQÒS”UÈBˆÚXÚÊ˜]]™T™Z™XİY˜XİX[ØØ[Û[XHY\\ˆ™Z™XİÈ˜]]™HÚÚ[ÛÛÈ™Y›Ü™H˜[œÜÜŠNÂŸB‚‹ËÈİšXİİXİ\™Yİ]]\ÈÛ›HH›ÜÜØ[™]™\ˆİÛ™\ˆ\›İ˜[‚Âˆ˜\ˆ\œÙYHØØ[\˜Ú]Xİ\™PYš\ÛÜ‹”\œÙJˆˆˆÈœ™XÛÛ[Y[™YÜ[Û’Yˆœİ]XË]ÙXˆ‹œ˜][Û˜[Hˆ[ˆÙ™›[™HYÙH\È›ÜÜ[Û˜[ˆ‹›Ü[ÛœÈ–ŞÈšYˆœİ]XË]ÙXˆ‹›X™[ˆ”İ]XÈÙXˆ‹˜™[™Yš]ˆ“Ù™›[™H‹˜Y[Ù™ˆˆœ›İÜÙ\ˆÛ›H‹œ[[YT›Ùš[RYˆœİ]XË]ÙXˆŸKÈšYˆœ™XXİ‹›X™[ˆ”™XXİ\‹˜™[™Yš]ˆÛÛ\Û™[RH‹˜Y[Ù™ˆˆZ[ÛÛÈ‹œ[[YT›Ùš[RY›[W_HˆˆŠNÂˆÚXÚÊ\œÙY“Ü[ÛœËÛİ[OHˆ	‰ˆ\œÙY”™XÛÛ[Y[™YÜ[Û’YOHœİ]XË]ÙXˆ‹ˆ›ØØ[ÛÛ][Ûˆ\˜Ú]Xİ[Ù[İ]]\œÙ\È\ÈİXİ\™YÜ[ÛœÈŠNÂˆBˆÂˆÈHØØ[\˜Ú]Xİ\™PYš\ÛÜ‹”\œÙJ››İ˜[Y”ÓÓˆŠNÂˆÚXÚÊ˜[ÙK›X[›Ü›YYİ]]]\İ›İ™HYZ]YŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™HJHÚ[ˆ
+KÛÙHOH“SÑSÓÕUUÔ‘R‘PÕQŠBˆÂˆÚXÚÊYK›X[›Ü›YY[Ù[™\ÜÛœÙH™Z™XİYŠNÂˆBŸB‚‹ËÈHÛİ\˜ÙKYš[HX[šY™\İ\È“ÕHXÚšXØ[XY	ÜÈ[™Ú[™Y\š[™È\ÚÂ‹ËÈ[‹ˆÛX[ØØ[[Ù[ÈX^H™]\›ˆ[œ™[]Y”ÓÓˆÚ\\ÈÜˆ[˜[YšY[Ë‚Âˆ˜\ˆÛİ\˜ÙQš[\ÈHØØ[›Ú™Xİ˜Y[Ù[”\œÙQš[SX[šY™\İ
+ˆˆˆÈ™š[\È–ŞÈœ]ˆš[™^š[‹œ\œÜÙHˆœ›İÜÙ\ˆ[HÚ[ŸKÈœ]ˆ˜\šœÈ‹œ\œÜÙHˆ•Ú\™H\Ù\ˆÛÛ›ÛÈŸW_HˆˆŠNÂˆÚXÚÊÛİ\˜ÙQš[\ËÛİ[OHˆ	‰ˆÛİ\˜ÙQš[\ÖÌK”]OHš[™^š[‹ˆœİšXİØØ[š[K[X[šY™\İ”ÓÓˆXØÙ\ÈHØİ[Y[YÚ\HŠNÂˆ›Ü™XXÚ
+˜\ˆ[˜[Y[ˆ™]Ö×HÂˆˆˆÈ\ÚÜÈ–ŞÈšYˆ˜Ü™X]K]ZH‹]Hˆ”[ˆ\ÚÜÈŸW_Hˆˆ‹ˆˆˆÈ™š[\È–ŞÈœ]ˆš[™^š[ŸW_Hˆˆ‹ˆˆˆÈ™š[\È–ŞÈœ]ˆš[™^š[‹œ\œÜÙHˆ˜˜YŸKÈœ]ˆš[™^š[‹œ\œÜÙHˆ™\XØ]H]ŸW_Hˆˆ‹ˆˆˆÈ™š[\È–×_Hˆˆ‹ˆˆˆÈ™š[\Èˆš[™^š[ŸHˆˆ‹ˆˆˆÈ™š[\È–ŞÈœ]ˆ˜\šœÈ‹œ\œÜÙHˆ•˜[Y˜]˜TØÜš\š[HŸWHˆˆ‹ˆJBˆÂˆBˆÂˆÈHØØ[›Ú™Xİ˜Y[Ù[”\œÙQš[SX[šY™\İ
+[˜[Y
+NÂˆÚXÚÊ˜[ÙKš[˜[YØØ[”ÓÓˆØ[››İ\ÜÈÛİ\˜ÙH[ˆ\œÙ\ˆŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H\œ›ÜŠHÚ[ˆ
+\œ›Ü‹ÛÙHOH’S•SQÔ“Ò‘PÕÔSˆŠBˆÂˆÚXÚÊYK›X[›Ü›YYÛZ\ÜÚ[™ËÙ\XØ]Hš[K[X[šY™\İ]H™Z™XİYŠNÂˆBˆBŸB‚‹ËÈ]™K[[Ù[Yœ™YHPQˆ™YÜ™\ÜÚ[ÛˆH™\X]Y[œİÙ\™Y]Y\İ[Ûˆ]\İØ]\ÙB‹ËÈ^XİHÛ™HÛÜœ™Xİ]™HØ[[ˆH™]È]Y\İ[ÛˆÜˆ™]šY]ØX›H^]‚Âˆ˜\ˆš[ÜˆH™]È[\šY]ÓY\ÜØYÙV×HÂˆ™]ÊK˜\ÜÚ\İ[‹ˆ”Úİ[ÙHÛ›H\ÙHX›XÛH]˜Z[X›H[[ÙÜ˜\XÈ]Hœ›ÛHÙØ\İ]›Ü›\ÏÈ‹ˆŒŒ‹LLKLŒ•LŒŒˆŠKˆ™]Ê‹›İÛ™\ˆ‹–Y\È‹ŒŒ‹LLKLŒ•LŒŒVˆŠBˆNÂˆ˜\ˆ™\X]YBˆˆˆÈ›Y\ÜØYÙHˆ”Úİ[ÙHÛ›H\ÙHX›XÛH]˜Z[X›H[[ÙÜ˜\XÈ]Hœ›ÛHÙØ\İ]›Ü›\ÏÈ‹œ™XYQ›Ü”ÜXÚYšXØ][Ûˆ™˜[Ù_HˆˆÂˆ˜\ˆÛÜœ™XİYBˆˆˆÈ›Y\ÜØYÙHˆ•ÚXÚÙ[ÙÜ˜\XÈX\šÙ]ÈÚİ[ÙØ\İ[˜[]XÜÈÛİ™\È‹œ™XYQ›Ü”ÜXÚYšXØ][Ûˆ™˜[Ù_HˆˆÂˆ˜\ˆ˜XİÜHH™]È\ÙLÑ˜ZÙSXY‘˜XİÜJ
+NÂˆ˜XİÜK’[\šY]Ô™\Y\Ë‘[œ]Y]YJ™\X]Y
+NÂˆ˜XİÜK’[\šY]Ô™\Y\Ë‘[œ]Y]YJÛÜœ™XİY
+NÂˆ˜\ˆX[HH™]ÈXYYÙ[X[J˜XİÜJNÂˆ˜\ˆ™\HH]ØZ]X[K\ÚĞ\Ş[˜ÊZ[HÙØ\İ[˜[]XÜÈ\Ú›Ø\™‹ˆš[Ü‹œ]Ù[ŒËNˆ‹Ø[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊ™\K“Y\ÜØYÙKÛÛZ[œÊ™Ù[ÙÜ˜\XÈX\šÙ]ÈŠH	‰‚ˆ\™\K”™XYQ›Ü”ÜXÚYšXØ][Ûˆ	‰‚ˆ˜XİÜK”\œÜÙ\ËÛİ[OHˆ	‰‚ˆ˜XİÜK’[\šY]ĞÛÜœ™Xİ[Û”›Û\ËÛİ[OHKˆ“PQˆ]›ÚYÈ™\X][™È[œİÙ\™Y]Y\İ[Ûˆ[™\ÚÜÈ™]ÈXÚ\Ú[ÛˆŠNÂ‚ˆ˜\ˆİXÚÈH™]È\ÙLÑ˜ZÙSXY‘˜XİÜJ
+NÂˆİXÚË’[\šY]Ô™\Y\Ë‘[œ]Y]YJ™\X]Y
+NÂˆİXÚË’[\šY]Ô™\Y\Ë‘[œ]Y]YJ™\X]Y
+NÂˆ˜\ˆ™]šY]ÈH]ØZ]™]ÈXYYÙ[X[JİXÚÊK\ÚĞ\Ş[˜ÊˆZ[HÙØ\İ[˜[]XÜÈ\Ú›Ø\™‹š[Ü‹ˆœ]Ù[ŒËNˆ‹Ø[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊ™]šY]Ë”™XYQ›Ü”ÜXÚYšXØ][Ûˆ	‰ˆ™]šY]ËÚÚXÙH\È[	‰‚ˆİXÚË”\œÜÙ\ËÛİ[OH‹ˆ“PQˆ™\]][ÛˆÛÜ[™ÈÚ]İÛ™\‹XÛÛ›ÛYÜXÚYšXØ][Ûˆ™]šY]ÈŠNÂŸB‚‹ËÈ™YÜ™\ÜÚ[Ûˆ›ÜˆH]™H[\šY]Îˆ\Y[ˆİÛ™\ˆ[œİÙ\œË\Y[ˆ›ÙXİ‹ËÈİÛ™\ˆ]Y\İ[ÛœË\ÈH]\›Z[š\İXÈÛÛ\][Ûˆ[™Ù™ˆ\™HÈY\ÜØYÙ\Ë‚‹ËÈ[Ø]™YXÚ\Ú[ÛœÈ]\İ™XXÚH[Ù[Ú[ˆ˜Y[™ÈHÜXÚYšXØ][Û‹‚ÂˆÚXÚÊ[\šY]ÔİÜ™K“X^˜[œØÜš\Y\ÜØYÙ\ÈOHËˆ˜[œØÜš\[Z][˜ÛY\ÈH\İ[œİÙ\ˆ[™ÛÛ\][Ûˆ[™Ù™ˆŠNÂˆ˜\ˆÛÛ\]R\İÜHH[[Y\˜X›K”˜[™ÙJK[\šY]ÔİÜ™K“X^˜[œØÜš\Y\ÜØYÙ\ÊBˆ”Ù[Xİ
+[™^Oˆ™]È[\šY]ÓY\ÜØYÙJ[™^ˆ[™^	HˆOHÈ›İÛ™\ˆˆˆ˜\ÜÚ\İ[‹ˆ[™^	HˆOHˆÈ	“İÛ™\ˆ™\]Z\™[Y[XÚ\Ú[ÛˆÚ[™^ÈŸNˆ]›Ü›H]HÛ›Kˆ‚ˆˆ[™^OH[\šY]ÔİÜ™K“X^˜[œØÜš\Y\ÜØYÙ\ÂˆÈ–[İ\ˆš[˜[[œİÙ\ˆ\È™Y[ˆØ]™Yˆ›ÙXİ\ØÛİ™\H\ÈÛÛ\]Kˆ‚ˆˆ	”›ÙXİİÛ™\ˆÛ\šYšXØ][Ûˆ]Y\İ[ÛˆÊ[™^
+ÈJHÈŸOÈ‹ˆŒŒ‹LLKLŒ•MÎŒŒˆŠJK•Ğ\œ˜^J
+NÂˆ˜\ˆ˜XİÜHH™]È\ÙLÑ˜ZÙSXY‘˜XİÜJ
+NÂˆ˜\ˆ˜YH]ØZ]™]ÈXYYÙ[X[J˜XİÜJK‘˜Y\Ş[˜ÊˆZ[HÙØ\İ]YY[˜ÙH[˜[]XÜÈ\Ú›Ø\™‹ÛÛ\]R\İÜKˆœ]Ù[ŒËNˆ‹Ø[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊ˜Y“[™İHN	‰‚ˆ˜XİÜK”\œÜÙ\Ë”Ù\]Y[˜ÙQ\]X[
+ÓXYYÙ[\œÜÙK”ÜXÚYšXØ][Û—JH	‰‚ˆ˜XİÜK”ÜXÚYšXØ][Û“\İY\ÜØYÙ\ËÛİ[OHH	‰‚ˆ˜XİÜK”ÜXÚYšXØ][Û“\İY\ÜØYÙ\ÖÌK”İ\ÕÚ]
+ˆ”“ÑPÕÕÓ‘Tˆ‘TUQTÕˆ˜YH›ÙXİÜXÚYšXØ][Ûˆ“ÕÈ‹ˆİš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+H	‰‚ˆ˜XİÜK”ÜXÚYšXØ][Û“İÛ™\‘XÚ\Ú[ÛÛİ[Ë”Ù\]Y[˜ÙQ\]X[
+ÌL×JH	‰‚ˆ˜XİÜK[İÙYÛÛÔÙY[ˆOHˆ“PQˆ˜YÈ[ÈØ]™YY\ÜØYÙ\ÈÚ][ˆ^XÚ]š[˜[\Ù\ˆÛÛ[X[™ŠNÂˆBˆÂˆÈH]ØZ]™]ÈXYYÙ[X[J™]È\ÙLÑ˜ZÙSXY‘˜XİÜJ
+JK‘˜Y\Ş[˜ÊˆZ[ÙØ\İ[˜[]XÜÈ‹Ë‹ˆÛÛ\]R\İÜKˆ™]È[\šY]ÓY\ÜØYÙJ›İÛ™\ˆ‹•[™^XİY^˜H\›ˆ‹ˆŒŒ‹LLKLŒ•MÎŒNŒˆŠWKˆœ]Ù[ŒËNˆ‹Ø[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊ˜[ÙK[˜›İ[™Y[\šY]ÜÈ]\İİ[™H™Z™XİYŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H\œ›ÜŠHÚ[ˆ
+\œ›Ü‹ÛÙHOH’S•SQÒS”UŠBˆÂˆÚXÚÊYK›Y\ÜØYÙ\È™^[Û™HØİ[Y[Y[Z]İ[˜Z[ÛÜÙYŠNÂˆBŸB‚‹ËÈØ\\™HÛ›H›Û‹\Ù[œÚ]]™HÛÛ\][ÛˆY]Y]HÚ[ˆØØ[Ù[™\˜][Û‚‹ËÈ™]\›™Y›È\ØX›Hš[˜[[œİÙ\‹ˆ™]™\ˆXÚÈ™\ÜÛœÙHÜˆ[šÚ[™È^‚Âˆ˜\ˆ™\ÜÛœÙHHˆˆÈ™Û™WÜ™X\ÛÛˆˆœİÜ‹œ›Û\Ù]˜[ØÛİ[L™]˜[ØÛİ[›Y\ÜØYÙHÈœ›ÛHˆ˜\ÜÚ\İ[‹˜ÛÛ[ˆˆ‹[šÚ[™Èˆ”’UUHÑPÔ‘UVŸ_HˆˆÂˆ˜\ˆØY™HHØØ[XYÚ]ÛY[”ØY™PÛÛ\][Û”İ[[X\J™\ÜÛœÙJNÂˆÚXÚÊØY™KÛÛZ[œÊ™Û™WÜ™X\ÛÛ\İÜŠH	‰‚ˆØY™KÛÛZ[œÊ˜ÛÛ[ØÚ\œÏLŠH	‰‚ˆØY™KÛÛZ[œÊœ›Û\İÚÙ[œÏNLŠH	‰‚ˆØY™KÛÛZ[œÊ™Ù[™\˜]YİÚÙ[œÏMŠH	‰‚ˆØY™KÛÛZ[œÊš\×İ[šÚ[™Ï]YHŠH	‰‚ˆ\ØY™KÛÛZ[œÊ”’UUHŠH	‰ˆ\ØY™KÛÛZ[œÊ”ÑPÔ‘UŠKˆ“Û[XH[\H™\ÜÛœÙHXYÛ›ÜİXÜÈ™]™\ˆ^ÜÙH[Ù[ÛÛ[ŠNÂŸB‚‹ËÈHØØ[Û[XH™\ÜÛœÙHX^Hš[š\ÚÚ]›Èš[˜[ÛÛ[ÜˆÚ]B‹ËÈ[˜Ø]Y[œİÙ\‹ˆ™]™\ˆXZÈ[šÚ[™ÈÜˆYZ][ˆ[˜ÛÛ\]HÜXÚYšXØ][Û‹‚Âˆ˜\ˆ›Ü›X[HˆˆÈ™Û™WÜ™X\ÛÛˆˆœİÜ‹›Y\ÜØYÙHÈœ›ÛHˆ˜\ÜÚ\İ[‹˜ÛÛ[ˆˆÈš[˜[ÜXÚYšXØ][Ûˆ‹[šÚ[™Èˆœš]˜]H[Ù[İYÚÈŸ_HˆˆÂˆÚXÚÊØØ[XYÚ]ÛY[”™XY\ÜÚ\İ[ÛÛ[
+›Ü›X[ˆXYYÙ[\œÜÙK”ÜXÚYšXØ][ÛŠHOHˆÈš[˜[ÜXÚYšXØ][Ûˆ‹ˆ›Û›Hš[˜[\ÜÚ\İ[ÛÛ[\È\ÙY›Üˆ›ÙXİİÛ™\ˆ˜Y[™ÈŠNÂ‚ˆËÈH™\ÜY]™H˜Z[\™HØ\È]H[šÚ[™Ë]YÈÚXÚË›İBˆËÈ[\KXÛÛ[ÚXÚËˆÛÜÙY™X\ÛÛš[™È™Yš^\ÈX^H]™HHÛÛ\]KˆËÈ™]šY]ØX›HÜXÚYšXØ][ÛˆY\Ø\™ˆ™]™\ˆXZÈH™X\ÛÛš[™È™Yš^‚ˆ˜\ˆš[˜[ÜXÈHˆÈÙØ\İ]YY[˜ÙH\Ú›Ø\™—ˆˆ
+ÂˆˆÈÈÛØ[“]H\Ù\ˆÙ[XİÛ™HÜˆ[Ü™HÙØ\İÈ[™šY]ÈYÙÜ™YØ]Yˆ
+Âˆ˜]YY[˜ÙH[[ÙÜ˜\XÜÈœ›ÛH]]Üš^™YÙØ\İ\]›Ü›HÛİ\˜Ù\Ëˆˆ
+ÂˆˆÈÈXØÙ\[˜ÙHÜš]\šXW•Ú[ˆHÙ[Xİ[ÛˆÚ[™Ù\Ë™XÛÛ\]HHˆ
+Âˆ˜YÙÜ™YØ][ÛˆÚ[HÛX\›H\Ü^Z[™ÈZ\ÜÚ[™ÈÜˆ[˜]˜Z[X›H]Kˆˆ
+Âˆ‘È›İ[™™\ˆš]˜]H[[ÙÜ˜\XÜÈÜˆ˜XœšXØ]H\™\\HÛİ\˜Ù\ËˆÂˆ›Ü™XXÚ
+˜\ˆ[Ù[ÛÛ[[ˆ™]Ö×HÂˆ[šÏ”š]˜]H˜Y[›š[™Ë›İ\ÙˆH[œİÙ\‹İ[šÏ—ˆˆ
+Èš[˜[ÜXËˆİ[šÏ—ˆˆ
+Èš[˜[ÜXËˆš[˜[ÜXÂˆJBˆÂˆ˜\ˆ^[ØYHœÛÛ”Ù\šX[^™\‹”Ù\šX[^™J™]ÈÂˆÛ™WÜ™X\ÛÛˆHœİÜ‹ˆY\ÜØYÙHH™]ÈÈ›ÛHH˜\ÜÚ\İ[‹ÛÛ[H[Ù[ÛÛ[BˆJNÂˆ˜\ˆ\ØX›HHØØ[XYÚ]ÛY[”™XY\ÜÚ\İ[ÛÛ[
+^[ØYˆXYYÙ[\œÜÙK”ÜXÚYšXØ][ÛŠNÂˆÚXÚÊ\ØX›HOHš[˜[ÜXÈ	‰‚ˆ[\šY]ÔİÜ™K•˜[YÜXÚYšXØ][ÛŠ\ØX›JHOHš[˜[ÜXÈ	‰‚ˆ]\ØX›KÛÛZ[œÊ”š]˜]H˜Y[›š[™È‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+Kˆ˜ÛÜÙY™X\ÛÛš[™È™Yš^\Èİš\Y[™[š[˜[ÜXÚYšXØ][Ûˆ˜[Y]YŠNÂˆB‚ˆ›Ü™XXÚ
+˜\ˆZ\ˆ[ˆ™]Ö×HÂˆ
+ˆˆÈ™Û™WÜ™X\ÛÛˆˆœİÜ‹›Y\ÜØYÙHÈœ›ÛHˆ˜\ÜÚ\İ[‹˜ÛÛ[ˆˆ‹[šÚ[™Èˆœš]˜]H[Ù[İYÚÈŸ_Hˆˆ‹“SÑSÕS’ÒS‘×ÓÓ“HŠKˆ
+ˆˆÈ™Û™WÜ™X\ÛÛˆˆœİÜ‹›Y\ÜØYÙHÈœ›ÛHˆ˜\ÜÚ\İ[‹˜ÛÛ[ˆ[šÏœš]˜]H[Ù[İYÚÏİ[šÏˆŸ_Hˆˆ‹“SÑSÕS’ÒS‘×ÓÓ“HŠKˆ
+ˆˆÈ™Û™WÜ™X\ÛÛˆˆœİÜ‹›Y\ÜØYÙHÈœ›ÛHˆ˜\ÜÚ\İ[‹˜ÛÛ[ˆ[šÏœš]˜]H[Ù[İYÚÈŸ_Hˆˆ‹“SÑSÕS’ÒS‘×ÓÓ“HŠKˆ
+ˆˆÈ™Û™WÜ™X\ÛÛˆˆœİÜ‹›Y\ÜØYÙHÈœ›ÛHˆ˜\ÜÚ\İ[‹˜ÛÛ[ˆ[ˆ[œ™[]Y™Yš^[šÏœš]˜]Oİ[šÏˆÈÜXÈŸ_Hˆˆ‹“SÑSÕS’ÒS‘×ÓÓ“HŠKˆ
+ˆˆÈ™Û™WÜ™X\ÛÛˆˆœİÜ‹›Y\ÜØYÙHÈœ›ÛHˆ˜\ÜÚ\İ[‹˜ÛÛ[ˆ[šÏ›™\İY[šÏœ™X\ÛÛš[™Ïİ[šÏˆÈÜXÈŸ_Hˆˆ‹“SÑSÕS’ÒS‘×ÓÓ“HŠKˆ
+ˆˆÈ™Û™WÜ™X\ÛÛˆˆœİÜ‹›Y\ÜØYÙHÈœ›ÛHˆ˜\ÜÚ\İ[‹˜ÛÛ[ˆİ[šÏˆÈÜXÈ[šÏœ™\İ\YŸ_Hˆˆ‹“SÑSÕS’ÒS‘×ÓÓ“HŠKˆ
+ˆˆÈ™Û™WÜ™X\ÛÛˆˆ›[™İ‹›Y\ÜØYÙHÈœ›ÛHˆ˜\ÜÚ\İ[‹˜ÛÛ[ˆˆ‹[šÚ[™Èˆœš]˜]H[Ù[İYÚÈŸ_Hˆˆ‹“SÑSÓÕUUÕ•SĞUQŠKˆ
+ˆˆÈ™Û™WÜ™X\ÛÛˆˆ›[™İ‹›Y\ÜØYÙHÈœ›ÛHˆ˜\ÜÚ\İ[‹˜ÛÛ[ˆˆÈ\X[˜YŸ_Hˆˆ‹“SÑSÓÕUUÕ•SĞUQŠBˆJBˆÂˆBˆÂˆÈHØØ[XYÚ]ÛY[”™XY\ÜÚ\İ[ÛÛ[
+Z\‹’][LKˆXYYÙ[\œÜÙK”ÜXÚYšXØ][ÛŠNÂˆÚXÚÊ˜[ÙK™[\HÜˆ[˜Ø]Yİ]]]\İ›İ™HXØÙ\YŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H\œ›ÜŠHÚ[ˆ
+\œ›Ü‹ÛÙHOHZ\‹’][LŠBˆÂˆÚXÚÊYK“Û[XHİ]]™Z™XİYÚ]™XÚ\ÙH›İ[™YØ]\ÙHŠNÂˆBˆB‚ˆ›Ü™XXÚ
+˜\ˆš\œİ˜Z[\™H[ˆ™]Ö×HÂˆ“SÑSÓÕUUÔ‘R‘PÕQ‹“SÑSÓÕUUÕ•SĞUQ‚ˆJBˆÂˆ˜\ˆ[Ù[H™]È\ÙLÑ˜ZÙSXY‘˜XİÜJ
+NÂˆ[Ù[”ÜXÚYšXØ][Û‘˜Z[\™\Ë‘[œ]Y]YJš\œİ˜Z[\™JNÂˆ˜\ˆ˜YH]ØZ]™]ÈXYYÙ[X[J[Ù[
+K‘˜Y\Ş[˜ÊˆZ[HÙØ\İ[[ÙÜ˜\XÜÈ\Ú›Ø\™‹Âˆ™]È[\šY]ÓY\ÜØYÙJK˜\ÜÚ\İ[‹ˆ•ÚXÚÙØ\İÈÚİ[™H[˜ÛYYÈ‹ŒŒ‹LLKLŒ•NŒŒˆŠKˆ™]È[\šY]ÓY\ÜØYÙJ‹›İÛ™\ˆ‹“][\HÙ[XİYÙØ\İÈ‹ˆŒŒ‹LLKLŒ•NŒŒVˆŠBˆKœ]Ù[ŒÎŒÌˆ‹Ø[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊ˜Y“[™İHN	‰‚ˆ[Ù[”\œÜÙ\Ë”Ù\]Y[˜ÙQ\]X[
+ÂˆXYYÙ[\œÜÙK”ÜXÚYšXØ][Û‹XYYÙ[\œÜÙK”ÜXÚYšXØ][Û—JH	‰‚ˆ[Ù[”ÜXÚYšXØ][ÛÛÜœ™Xİ[Û”›Û\ËÛİ[OHH	‰‚ˆ[Ù[”ÜXÚYšXØ][Û“\İY\ÜØYÙ\ÖÌK”İ\ÕÚ]
+ˆ”“ÑPÕÕÓ‘Tˆ‘TUQTÕˆ˜YH›ÙXİÜXÚYšXØ][Ûˆ“ÕÈ‹ˆİš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+H	‰‚ˆ[Ù[”ÜXÚYšXØ][Û“\İY\ÜØYÙ\ÖÌWKÛÛZ[œÊˆœ™]š[İ\È™\ÜÛœÙHØ\È[\H‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+H	‰‚ˆ[Ù[“[Ù[Ë[
+OˆOHœ]Ù[ŒÎŒÌˆŠH	‰‚ˆ[Ù[[İÙYÛÛÔÙY[ˆOHˆ“PQˆ™]šY\ÈÛ™H›[šÈÜˆ[˜Ø]YÜXÚYšXØ][ÛˆÚ]Ø[YHØØ[[Ù[ŠNÂˆB‚ˆ˜\ˆ[šÚ[™ÓÛ›HH™]È\ÙLÑ˜ZÙSXY‘˜XİÜJ
+NÂˆ[šÚ[™ÓÛ›K”ÜXÚYšXØ][Û‘˜Z[\™\Ë‘[œ]Y]YJ“SÑSÕS’ÒS‘×ÓÓ“HŠNÂˆBˆÂˆÈH]ØZ]™]ÈXYYÙ[X[J[šÚ[™ÓÛ›JK‘˜Y\Ş[˜ÊˆZ[ÙØ\İ[˜[]XÜÈ‹×Kœ]Ù[ŒÎŒÌˆ‹Ø[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊ˜[ÙK[šÚ[™Ë[Û›Hİ]]Ø[››İ™XÛÛYHHÜXÚYšXØ][ÛˆŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H\œ›ÜŠHÚ[ˆ
+\œ›Ü‹ÛÙHOH“SÑSÕS’ÒS‘×ÓÓ“HŠBˆÂˆÚXÚÊ[šÚ[™ÓÛ›K”\œÜÙ\Ë”Ù\]Y[˜ÙQ\]X[
+ÂˆXYYÙ[\œÜÙK”ÜXÚYšXØ][Û—JKˆ[šÚ[™Ë[Û›H[Ù[˜Z[ÈÚ]Xİ[Û˜X›HÛÙHÚ]İ]][H™]HŠNÂˆB‚ˆ˜\ˆ˜Z[ÕÚXÙHH™]È\ÙLÑ˜ZÙSXY‘˜XİÜJ
+NÂˆ˜Z[ÕÚXÙK”ÜXÚYšXØ][Û‘˜Z[\™\Ë‘[œ]Y]YJ“SÑSÓÕUUÔ‘R‘PÕQŠNÂˆ˜Z[ÕÚXÙK”ÜXÚYšXØ][Û‘˜Z[\™\Ë‘[œ]Y]YJ“SÑSÓÕUUÕ•SĞUQŠNÂˆBˆÂˆÈH]ØZ]™]ÈXYYÙ[X[J˜Z[ÕÚXÙJK‘˜Y\Ş[˜ÊˆZ[ÙØ\İ[˜[]XÜÈ‹×Kœ]Ù[ŒÎŒÌˆ‹Ø[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊ˜[ÙKœ\œÚ\İ[›[šÈ™\ÜÛœÙ\È]\İ›İØ]™HH˜ZÙH˜YŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H\œ›ÜŠHÚ[ˆ
+\œ›Ü‹ÛÙHOH“SÑSÓÕUUÕ•SĞUQŠBˆÂˆÚXÚÊ˜Z[ÕÚXÙK”\œÜÙ\ËÛİ[OHˆ	‰‚ˆ˜Z[ÕÚXÙK”ÜXÚYšXØ][ÛÛÜœ™Xİ[Û”›Û\ËÛİ[OHKˆœ\œÚ\İ[İ]]˜Z[\™H\È›İ[™Y]ÛÈ][\ÈŠNÂˆBŸB‚‹ËÈXİX[PQˆ[›ØØ][Ûˆ]\Ú[™È[ˆ[š™XİY›Ë[™]ÛÜšÈPÚ]ÛY[‚‹ËÈ›È\™XİØØ[[\šY]Ó[Ù[ÓØØ[\˜Ú]Xİ\™PYš\ÛÜˆYØXŞH]\È\ÙY‚Âˆ˜\ˆ˜XİÜHH™]È\ÙLÑ˜ZÙSXY‘˜XİÜJ
+NÂˆ˜\ˆX[HH™]ÈXYYÙ[X[J˜XİÜJNÂˆ˜\ˆš\œİH]ØZ]X[K\ÚĞ\Ş[˜ÊZ[[ˆÙ™›[™H›İ\È˜XÚÙ\ˆ‹×Kˆœ]Ù[ŒËNˆ‹Ø[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊš\œİ“Y\ÜØYÙKÛÛZ[œÊ\Ù\œÈŠH	‰ˆYš\œİ”™XYQ›Ü”ÜXÚYšXØ][Û‹ˆ“PQˆ›ÙXİİÛ™\ˆYÙ[\›œÈHØš™Xİ]™H[ÈH™X[›ÛİË]\]Y\İ[ÛˆŠNÂˆ˜\ˆ[\šY]ÈH™]È[\šY]ÓY\ÜØYÙV×HÂˆ™]ÊK˜\ÜÚ\İ[‹š\œİ“Y\ÜØYÙKŒŒ‹LLKLŒŒŒˆŠKˆ™]Ê‹›İÛ™\ˆ‹’\İYKÛÜšÚ[™ÈÙ™›[™H‹ŒŒ‹LLKLŒŒŒVˆŠBˆNÂˆ˜\ˆ˜YH]ØZ]X[K‘˜Y\Ş[˜ÊZ[[ˆÙ™›[™H›İ\È˜XÚÙ\ˆ‹ˆ[\šY]Ëœ]Ù[ŒËNˆ‹Ø[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊ˜Y“[™İHN	‰ˆ˜YÛÛZ[œÊ˜XØÙ\[˜ÙHŠKˆ“PQˆ›ÙXİİÛ™\ˆÙ[™\˜]\ÈH˜[Y]YÜXÚYšXØ][Ûˆœ›ÛHØ]™Y˜[œØÜš\ŠNÂˆ˜\ˆYšXÙHH]ØZ]X[K”™XÛÛ[Y[™\Ş[˜ÊZ[[ˆÙ™›[™H›İ\È˜XÚÙ\ˆ‹ˆ˜Yœ]Ù[ŒËNˆ‹XÚ›ÛÙŞK\İXÚÈ‹Ø[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊYšXÙK“Ü[ÛœËÛİ[OHˆ	‰ˆYšXÙK”™XÛÛ[Y[™YÜ[Û’YOHœİ]XË]ÙXˆ‹ˆ™\İ[˜İPQˆÛÛ][Ûˆ\˜Ú]XİYÙ[™]\›œÈ›ÜÜØ[›İ[ˆ\›İ˜[ŠNÂˆ˜\ˆXÚšXØ[[ˆH]ØZ]X[K”[\Ş[˜ÊˆZ[[ˆÙ™›[™H›İ\È˜XÚÙ\ˆ‹˜Yˆ™]È˜Y\˜Ú]Xİ\™T™XY[™\ÜÊ”‘PQH‹YK™]Èİš[™Ê	ØIË
+K×KˆÂˆ™]È˜Y\˜Ú]Xİ\™PÚÚXÙJXÚ›ÛÙŞK\İXÚÈ‹Kˆ™]Èİš[™Ê	Ø‰Ë
+Kœİ]XË]ÙXˆ‹”İ]XÈS[™˜]˜TØÜš\‹ˆ“Ù™›[™H‹“X[X[ÓH‹œİ]XË]ÙXˆŠKˆ™]È˜Y\˜Ú]Xİ\™PÚÚXÙJ˜\˜Ú]Xİ\™K\İ[H‹Kˆ™]Èİš[™Ê	ØÉË
+KœÛX[[[Ù[\È‹”ÛX[[Ù[\È‹ˆ”Ú[\HÈ\İ‹“X[X[›İ[™\šY\È‹[
+BˆJKˆœ]Ù[ŒËNˆ‹Ø[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊXÚšXØ[[‹•\ÚÜËÛİ[OHˆ	‰‚ˆXÚšXØ[[‹•\ÚÜÖÌWK‘\[™ÓÛ‹”Ù\]Y[˜ÙQ\]X[
+È˜Ü™X]K]ZH—JH	‰‚ˆXÚšXØ[[‹•\ÚÜÖÌWKXØÙ\[˜ÙPÜš]\šXKÛİ[ˆˆœ™X[PQˆXÚšXØ[XY™]\›œÈ\[™[˜ŞK[Ü™\™YÚXÚØX›HÛÜšÈŠNÂˆÚXÚÊ˜XİÜK”\œÜÙ\Ë”Ù\]Y[˜ÙQ\]X[
+™]Ö×HÂˆXYYÙ[\œÜÙK’[\šY]ËXYYÙ[\œÜÙK”ÜXÚYšXØ][Û‹ˆXYYÙ[\œÜÙK\˜Ú]Xİ\™KXYYÙ[\œÜÙK•XÚšXØ[XYˆJH	‰ˆ˜XİÜK”Ş\İ[TÛXÚY\ÔÙY[ˆOH	‰‚ˆ˜XİÜK[İÙYÛÛÔÙY[ˆOH	‰‚ˆ˜XİÜK“[Ù[Ë[
+HOˆHOHœ]Ù[ŒËNˆŠKˆ™YHPQˆÜXÚX[\İÈÙY\^Xİ[Ù[ÛXÚY\È[™›ÈÛÛÈŠNÂˆBˆÂˆÈH[\[Y[][Û”[ÛÛ˜Xİ”\œÙJˆˆˆÈœİ[[X\HˆH˜[Y[ˆİ[[X\H›ÜˆÙ™›[™H›İ\Ëˆ‹\ÚÜÈ–ŞÈšYˆ›Û™K]\ÚÈ‹]HˆÜ™X]HÛÜšÚ[™ÈRH‹™\ØÜš\[Ûˆˆ’[\[Y[\Ù\ˆÛÛ›ÛÈ‹™\[™ÓÛˆ–È›]\‹]\ÚÈ—K˜XØÙ\[˜ÙPÜš]\šXH–ÈÛXÚÜÈš\ÚX›HÛÜšÈ—_KÈšYˆ›]\‹]\ÚÈ‹]Hˆ”\œÚ\İØØ[]H‹™\ØÜš\[Ûˆˆ”İÜ™HÙ™›[™H›İ\È‹™\[™ÓÛˆ–×K˜XØÙ\[˜ÙPÜš]\šXH–È”™[ØY™]Z[œÈ›İ\È—_WK\İİ˜]YŞH–È’[™\[™[HÛXÚÈ]ÛœÈ—Kœš\ÚÜÈ–×_HˆˆŠNÂˆÚXÚÊ˜[ÙK™›ÜØ\™\[™[˜ÚY\È]\İ™H™Z™XİYŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H\œ›ÜŠHÚ[ˆ
+\œ›Ü‹ÛÙHOH“SÑSÓÕUUÔ‘R‘PÕQŠBˆÂˆÚXÚÊYK•XÚšXØ[XY[Ù[Ø[››İÜ™X]HŞXÛXÈÜˆ›ÜØ\™\[™[˜ÚY\ÈŠNÂˆBŸB‚‚‹ËÈÛÛ˜XİXYÛ›ÜÚ\È\È›İ[™YØÚ[XKX]Ø\™H[™™]™\ˆXÚÙ\È[\İYİ]]‚ÂˆÛÛœİİš[™ÈÛÛÙ[ˆHˆˆÈœİ[[X\HˆZ[HZ[š[X[Ù™›[™H›İ\È\XØ][ÛˆÚ]ÛÜšÚ[™ÈÛÛ›ÛÈ[™\œÚ\İ[˜ÙKˆ‹\ÚÜÈ–ŞÈšYˆ˜Ü™X]K]ZH‹]HˆÜ™X]HHœ›İÜÙ\ˆ[\™˜XÙH‹™\ØÜš\[ÛˆˆÜ™X]HXØÙ\ÜÚX›HÛÛ›ÛÈ›Üˆ›İ\È[™ÙX\˜Ú‹™\[™ÓÛˆ–×K˜XØÙ\[˜ÙPÜš]\šXH–ÈH\Ù\ˆØ[ˆ\H[ÈH›İHY]Üˆ[™ÛXÚÈØ]™H—_WK\İİ˜]YŞH–È’[™\[™[HÚXÚÈ]ÛˆÛXÚÜÈ\Ú[™ÈÙ^X›Ø\™[™[İ\ÙH—Kœš\ÚÜÈ–×_HˆˆÂˆÚXÚÊ[\[Y[][Û”[ÛÛ˜Xİ•T\œÙJÛÛÙ[‹İ]˜\ˆ˜[Yİ][™Kˆİ]˜\ˆÚÔ™X\ÛÛŠH	‰ˆ˜[Yİ][™HK•\ÚÜËÛİ[OHH	‰ˆÚÔ™X\ÛÛˆOHˆ‹ˆ˜[YXÚšXØ[XY[ˆ™[XZ[œÈXØÙ\X›HŠNÂˆÚXÚÊR[\[Y[][Û”[ÛÛ˜Xİ•T\œÙJ››İZœÛÛˆÑPÔ‘UÔÑS•S‘S‹ˆİ]Ëİ]˜\ˆŞ[^™X\ÛÛŠH	‰‚ˆŞ[^™X\ÛÛ‹”İ\ÕÚ]
+’”ÓÓ—ÔÖS•Vˆ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+H	‰‚ˆ\Ş[^™X\ÛÛ‹ÛÛZ[œÊ”ÑPÔ‘UÔÑS•S‘S‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+Kˆš[˜[Y”ÓÓˆXYÛ›ÜİXÈ™]™\ˆ[˜ÛY\È˜]È[Ù[ÛÛ[ŠNÂˆ˜\ˆ[˜[YÜ™\ˆHÛÛÙ[‹”™\XÙJ—™\[™ÓÛ—–×H‹ˆ—™\[™ÓÛ—–×™]\™K]\Ú×—H‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+NÂˆÚXÚÊR[\[Y[][Û”[ÛÛ˜Xİ•T\œÙJ[˜[YÜ™\‹ˆİ]Ëİ]˜\ˆÜ™\”™X\ÛÛŠH	‰‚ˆÜ™\”™X\ÛÛ‹”İ\ÕÚ]
+‘TS‘SÖWÓÔ‘Tˆ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+Kˆ™\[™[˜ŞK[Ü™\ˆ\œ›Üˆ™XÙZ]™\ÈH\™Ù]YÛÜœ™Xİ[Ûˆ[ŠNÂˆ˜\ˆ[˜[Y\ØÜš\[ÛˆHÛÛÙ[‹”™\XÙJˆÜ™X]HXØÙ\ÜÚX›HÛÛ›ÛÈ›Üˆ›İ\È[™ÙX\˜Ú‹œÚÜ‹ˆİš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+NÂˆÚXÚÊR[\[Y[][Û”[ÛÛ˜Xİ•T\œÙJ[˜[Y\ØÜš\[Û‹ˆİ]Ëİ]˜\ˆ\ØÜš\[Û”™X\ÛÛŠH	‰‚ˆ\ØÜš\[Û”™X\ÛÛ‹”İ\ÕÚ]
+•TÒ×ÑTĞÔ’TSÓˆ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+KˆÛË\ÚÜ\ÚÈ\ØÜš\[ÛœÈ™XÙZ]™HÜXÚYšXÈÛÜœ™Xİ[Ûˆ[ÈŠNÂ‚ˆ˜\ˆ™XY[™\ÜÈH™]È˜Y\˜Ú]Xİ\™T™XY[™\ÜÊ”‘PQH‹YKˆ™]Èİš[™Ê	ØIË
+K×KÂˆ™]È˜Y\˜Ú]Xİ\™PÚÚXÙJXÚ›ÛÙŞK\İXÚÈ‹Kˆ™]Èİš[™Ê	Ø‰Ë
+Kœİ]XË]ÙXˆ‹”İ]XÈS[™˜]˜TØÜš\‹ˆ“Ù™›[™H‹“X[X[ÓH‹œİ]XË]ÙXˆŠKˆ™]È˜Y\˜Ú]Xİ\™PÚÚXÙJ˜\˜Ú]Xİ\™K\İ[H‹Kˆ™]Èİš[™Ê	ØÉË
+KœÛX[[[Ù[\È‹”ÛX[[Ù[\È‹ˆ”Ú[\HÈ\İ‹“X[X[›İ[™\šY\È‹[
+BˆJNÂˆ˜\ˆÛÜœ™Xİ[™Ñ˜XİÜHH™]È\ÙLÑ˜ZÙSXY‘˜XİÜJ
+NÂˆÛÜœ™Xİ[™Ñ˜XİÜK•XÚšXØ[XY™\Y\Ë‘[œ]Y]YJ[˜[YÜ™\ŠNÂˆÛÜœ™Xİ[™Ñ˜XİÜK•XÚšXØ[XY™\Y\Ë‘[œ]Y]YJÛÛÙ[ŠNÂˆ˜\ˆÛÜœ™XİYH]ØZ]™]ÈXYYÙ[X[JÛÜœ™Xİ[™Ñ˜XİÜJK”[\Ş[˜ÊˆZ[[ˆÙ™›[™H›İ\È˜XÚÙ\ˆ‹™]Èİš[™Ê	ÜÉËN
+K™XY[™\ÜËˆœ]Ù[ŒËNˆ‹Ø[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊÛÜœ™XİY•\ÚÜËÛİ[OHH	‰‚ˆÛÜœ™Xİ[™Ñ˜XİÜK”\œÜÙ\ËÛİ[OHˆ	‰‚ˆÛÜœ™Xİ[™Ñ˜XİÜK•XÚšXØ[XYÛÜœ™Xİ[Û”›Û\Ë[JO‚ˆÛÛZ[œÊ‘TS‘SÖWÓÔ‘Tˆ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+JKˆ•XÚšXØ[XY™XÛİ™\œÈœ›ÛH[˜[Y\[™[˜ŞHÜ™\ˆ\Ú[™È˜[Y]Üˆ[ŠNÂ‚ˆ˜\ˆ™Z™Xİ[™Ñ˜XİÜHH™]È\ÙLÑ˜ZÙSXY‘˜XİÜJ
+NÂˆ›Üˆ
+˜\ˆHHÈHÎÈJÊÊBˆ™Z™Xİ[™Ñ˜XİÜK•XÚšXØ[XY™\Y\Ë‘[œ]Y]YJ[˜[YÜ™\ŠNÂˆBˆÂˆÈH]ØZ]™]ÈXYYÙ[X[J™Z™Xİ[™Ñ˜XİÜJK”[\Ş[˜ÊˆZ[[ˆÙ™›[™H›İ\È˜XÚÙ\ˆ‹™]Èİš[™Ê	ÜÉËN
+K™XY[™\ÜËˆœ]Ù[ŒËNˆ‹Ø[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊ˜[ÙKœ\œÚ\İ[H[˜[YXÚšXØ[XY[œÈ]\İ˜Z[ŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H\œ›ÜŠHÚ[ˆ
+\œ›Ü‹ÛÙHOH“SÑSÓÕUUÔ‘R‘PÕQŠBˆÂˆÚXÚÊ™Z™Xİ[™Ñ˜XİÜK”\œÜÙ\ËÛİ[OHËˆ•XÚšXØ[XY˜Z[ÈÛÜÙYY\ˆ^XİH™YH[Ù[][\ÈŠNÂˆBŸB‚‹ËÈš]™HYHPQˆ›Û\È]™HÙ\\˜]HÛØ[ËšXİ[Û˜[ÛÜšÈ\İÜšY\È[™‹ËÈ›ÈšYÚÈÈ\ÙH^Xİ]X›HÛÛÈÜˆØYÚÚ[ÈY\™[HH˜[Z[™È[K‚Âˆ˜\ˆ›Üİ\ˆH[™Ú[™Y\š[™ĞYÙ[›Üİ\‹[ÂˆÚXÚÊ[™Ú[™Y\š[™Ô›ÛPØ\Xš[]Y\Ë[İÜÊ”ÛÙØ\™Q[™Ú[™Y\ˆ‹ˆ[™Ú[™Y\š[™ĞØ\Xš[]K•Üš]TÛİ\˜ÙJH	‰‚ˆQ[™Ú[™Y\š[™Ô›ÛPØ\Xš[]Y\Ë[İÜÊ“XYÛÙØ\™Q[™Ú[™Y\ˆ‹ˆ[™Ú[™Y\š[™ĞØ\Xš[]K•Üš]TÛİ\˜ÙJH	‰‚ˆQ[™Ú[™Y\š[™Ô›ÛPØ\Xš[]Y\Ë[İÜÊ”XQ[™Ú[™Y\ˆ‹ˆ[™Ú[™Y\š[™ĞØ\Xš[]K•Üš]TÛİ\˜ÙJH	‰‚ˆQ[™Ú[™Y\š[™Ô›ÛPØ\Xš[]Y\Ë[İÜÊ•[šÛ›İÛˆ‹ˆ[™Ú[™Y\š[™ĞØ\Xš[]K”Ù[™Y\ÜØYÙJKˆšÜİØ\Xš[]HÛXŞH[šY\È™]šY]Ù\ˆ[™[šÛ›İÛˆÛİ\˜ÙHÜš]\ÈŠNÂˆBˆÂˆ[™Ú[™Y\š[™Ô›ÛPØ\Xš[]Y\Ë”™\]Z\™J”XQ[™Ú[™Y\ˆ‹[™Ú[™Y\š[™ĞØ\Xš[]K•Üš]TÛİ\˜ÙJNÂˆÚXÚÊ˜[ÙK”PHÛİ\˜ÙHÜš]H]\İ™H™Z™XİYŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H\œ›ÜŠBˆÂˆÚXÚÊ\œ›Ü‹ÛÙHOHQÑS•ĞĞTP’SUWÑS’QQ‹”PHÛİ\˜ÙHÜš]H[šYYŠNÂˆBˆÚXÚÊ›Üİ\‹Ûİ[OHˆ	‰‚ˆ›Üİ\‹”Ù[Xİ
+HOˆK’Y
+K‘\İ[˜İ
+
+KÛİ[
+
+HOHˆ	‰‚ˆ›Üİ\‹[
+HOˆK‘ÛØ[“[™İˆH	‰‚ˆK˜XÚÜİÜK“[™İˆH	‰ˆXKØ[‘^Xİ]PÛÙJH	‰‚ˆ[™Ú[™Y\š[™ĞYÙ[›Üİ\‹‘Ù]
+”ÛÙØ\™Q[™Ú[™Y\ˆŠBˆ[İÙYÚÚ[ØÛÜ\ËÛÛZ[œÊœÛİ\˜ÙKZ[\[Y[][ÛˆŠH	‰‚ˆ[™Ú[™Y\š[™ĞYÙ[›Üİ\‹‘Ù]
+”XQ[™Ú[™Y\ˆŠBˆ[İÙYÚÚ[ØÛÜ\ËÛÛZ[œÊœİ]XËXÛÙK\™]šY]ÈŠKˆœÚ^\İ[˜İ›ÛKÙÛØ[ËØ˜XÚÜİÜšY\È[™›Û‹Y^Xİ]X›HÚÚ[ØÛÜ\ÈŠNÂ‚ˆ˜\ˆX[šY™\İHXY”ÛÙØ\™Q[™Ú[™Y\‹”\œÙJˆˆˆÈœİ[[X\Hˆ’[\[Y[YH\ÚÈÚ]H[˜İ[Û˜[œ›İÜÙ\ˆ[HYÙKˆ‹™š[\È–ŞÈœ]ˆš[™^š[‹œ\œÜÙHˆÛÛ\]Hœ›İÜÙ\ˆ[\™˜XÙH‹˜ÛÛ[ˆYØİ\H[[›ÙO]ÛˆYIÜØ]™IÏ”Ø]™OØ]ÛØ›ÙOÚ[ˆŸWK™\šYšXØ][Û“›İ\È–ÈÛXÚÈHØ]™H]Ûˆ[ˆHœ›İÜÙ\ˆ—_HˆˆŠNÂˆÚXÚÊX[šY™\İ‘š[\ËÛİ[OHH	‰‚ˆX[šY™\İ‘š[\ÖÌK”]OHš[™^š[‹ˆ”ÛÙØ\™H[™Ú[™Y\ˆXØÙ\ÈØY™H›İ[™YÛÛ\]Hš[H™\XÙ[Y[ÈŠNÂˆ›Ü™XXÚ
+˜\ˆ[˜[Y[ˆ™]Ö×HÂˆˆˆÈœİ[[X\Hˆ•˜[Y[ÛÚÚ[™È][\HÛİ\˜ÙH\İˆ‹™š[\È–×K™\šYšXØ][Û“›İ\È–×_Hˆˆ‹ˆˆˆÈœİ[[X\Hˆ•[œØY™H][ˆÛİ\˜ÙHš[H™\ÜÛœÙKˆ‹™š[\È–ŞÈœ]ˆ‹‹‹Ù\ØØ\KšœÈ‹œ\œÜÙHˆ•[œØY™H]^[\H‹˜ÛÛ[ˆ˜ÛÛœÛÛK›ÙÊ	Ø˜Y	ÊHŸWK™\šYšXØ][Û“›İ\È–×_Hˆˆ‹ˆˆˆÈœİ[[X\Hˆ‘\XØ]H]È[ˆÛİ\˜ÙHš[H™\ÜÛœÙKˆ‹™š[\È–ŞÈœ]ˆ˜\šœÈ‹œ\œÜÙHˆ‘š\œİ˜]˜TØÜš\š[H‹˜ÛÛ[ˆ˜ÛÛœÛÛK›ÙÊ	ÛÛ™IÊHŸKÈœ]ˆTšœÈ‹œ\œÜÙHˆ‘\XØ]HØ[YH]‹˜ÛÛ[ˆ˜ÛÛœÛÛK›ÙÊ	İÛÉÊHŸWK™\šYšXØ][Û“›İ\È–×_Hˆˆ‹ˆˆˆÈ\ÚÜÈ–ŞÈšYˆš[\[Y[][Û‹]\ÚÈŸW_Hˆˆ‹ˆJBˆÂˆHÈÈHXY”ÛÙØ\™Q[™Ú[™Y\‹”\œÙJ[˜[Y
+NÈÚXÚÊ˜[ÙKš[˜[Y[™Ú[™Y\ˆİ]]XØÙ\YŠNÈBˆØ]Ú
+İÜ™Q˜Z[\™HJHÚ[ˆ
+KÛÙHOH“SÑSÓÕUUÔ‘R‘PÕQŠBˆÈÚXÚÊYK[œØY™KÙ\XØ]Kİ\ÚË\[ˆ[™Ú[™Y\ˆ™\ÜÛœÙH™Z™XİYŠNÈBˆBˆËÈ™\Z\ˆœ›ÚÙ[ˆ”ÓÓ‹[œØY™HÛİ\˜ÙH]È[™[Ù[™Y\Ø[ÈÚ]İ]ˆËÈXØÙ\[™È[H[˜[Yš[\ÈÜˆ][\[™ÈÛÙH^Xİ][Û‹‚ˆÛÛœİİš[™ÈÛÛÙÛİ\˜ÙHHˆˆÈœİ[[X\Hˆ’[\[Y[YÛÛ\]H™XÚ\H[™Ü™YY[[œ][\˜Xİ[ÛœËˆ‹™š[\È–ŞÈœ]ˆš[™^š[‹œ\œÜÙHˆÛÛ\]H[™Ü™YY[[œ]ØÜ™Y[ˆ‹˜ÛÛ[ˆYØİ\H[[›ÙO[œ]YIÚ[™Ü™YY[ÉÏ]ÛÛÛ\\™OØ]ÛØ›ÙOÚ[ˆŸWK™\šYšXØ][Û“›İ\È–È•™\šYH[™Ü™YY[[H[ˆHœ›İÜÙ\ˆ—_HˆˆÂˆËÈ]Ù[ˆX^H[˜ÛYHHÛÜÙY™X\ÛÛš[™È™Yš^]™[ˆÚ][šÎ™˜[ÙK‚ˆËÈ™]™\ˆ\›ˆHš]˜]H™X\ÛÛš[™È[ÈÛİ\˜ÙNÈÛ›H\œÙHš[˜[”ÓÓ‹‚ˆ›Ü™XXÚ
+˜\ˆ[œİÙ\ˆ[ˆ™]Ö×HÂˆ[šÏ”’UUH™X\ÛÛš[™È›İÛİ\˜ÙOİ[šÏ—ˆˆ
+ÈÛÛÙÛİ\˜ÙKˆİ[šÏ—ˆˆ
+ÈÛÛÙÛİ\˜ÙKˆÛÛÙÛİ\˜ÙBˆJBˆÂˆ˜\ˆ^[ØYHœÛÛ”Ù\šX[^™\‹”Ù\šX[^™J™]ÈÂˆÛ™WÜ™X\ÛÛˆHœİÜ‹Y\ÜØYÙHH™]ÈÈ›ÛHH˜\ÜÚ\İ[‹ÛÛ[H[œİÙ\ˆBˆJNÂˆ˜\ˆš[˜[HØØ[XYÚ]ÛY[”™XY\ÜÚ\İ[ÛÛ[
+ˆ^[ØYXYYÙ[\œÜÙK”ÛÙØ\™Q[™Ú[™Y\ŠNÂˆÚXÚÊXY”ÛÙØ\™Q[™Ú[™Y\‹”\œÙJš[˜[
+K‘š[\Ë”Ú[™ÛJ
+K”]OHš[™^š[ˆ	‰‚ˆYš[˜[ÛÛZ[œÊ”’UUH™X\ÛÛš[™È‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+Kˆ”ÛÙØ\™H[™Ú[™Y\ˆXØÙ\ÈÛ›H”ÓÓˆY\ˆÓÔÑQ]Ù[ˆ[šÚ[™È™Yš^ŠNÂˆBˆ˜\ˆ]\˜[[šÈHÛÛÙÛİ\˜ÙK”™\XÙJˆ]ÛÛÛ\\™OØ]Ûˆ‹Ü[[šÏ›]\˜[Sİ[šÏÜÜ[ˆ‹ˆİš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+NÂˆ˜\ˆ]\˜[^[ØYHœÛÛ”Ù\šX[^™\‹”Ù\šX[^™J™]ÈÂˆÛ™WÜ™X\ÛÛˆHœİÜ‹ˆY\ÜØYÙHH™]ÈÈ›ÛHH˜\ÜÚ\İ[‹ÛÛ[H]\˜[[šÈBˆJNÂˆÚXÚÊØØ[XYÚ]ÛY[”™XY\ÜÚ\İ[ÛÛ[
+ˆ]\˜[^[ØYXYYÙ[\œÜÙK”ÛÙØ\™Q[™Ú[™Y\ŠHOH]\˜[[šËˆ›]\˜[[šË[ZÙHX\šİ\[œÚYHH”ÓÓˆİš[™È\È›İİš\Y\È™X\ÛÛš[™ÈŠNÂˆ›Ü™XXÚ
+˜\ˆ™\ÜÛœÙH[ˆ™]Ö×HÂˆ[šÏ›™]™\ˆÛÜÙYˆˆ
+ÈÛÛÙÛİ\˜ÙKˆ[šÏœš]˜]Oİ[šÏ[šÏœ™\İ\Yİ[šÏˆˆ
+ÈÛÛÙÛİ\˜ÙBˆJBˆÂˆ˜\ˆ^[ØYHœÛÛ”Ù\šX[^™\‹”Ù\šX[^™J™]ÈÂˆÛ™WÜ™X\ÛÛˆHœİÜ‹ˆY\ÜØYÙHH™]ÈÈ›ÛHH˜\ÜÚ\İ[‹ÛÛ[H™\ÜÛœÙHBˆJNÂˆHÂˆÈHØØ[XYÚ]ÛY[”™XY\ÜÚ\İ[ÛÛ[
+ˆ^[ØYXYYÙ[\œÜÙK”ÛÙØ\™Q[™Ú[™Y\ŠNÂˆÚXÚÊ˜[ÙKš[˜ÛÛ\]HÜˆ™[Ü[™Y™X\ÛÛš[™È™Yš^XØÙ\YŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H\œ›ÜŠHÚ[ˆ
+\œ›Ü‹ÛÙHOH“SÑSÕS’ÒS‘×ÓÓ“HŠBˆÂˆÚXÚÊYK”ÛÙØ\™H[™Ú[™Y\ˆ™Z™XİÈ[™š[š\ÚYÜˆ™[Ü[™Y[šÚ[™ÈŠNÂˆBˆBˆÚXÚÊXY”ÛÙØ\™Q[™Ú[™Y\‹•T\œÙJÛÛÙÛİ\˜ÙKİ]˜\ˆ\œÙYÛİ\˜ÙKˆİ]˜\ˆXØÙ\Y™X\ÛÛŠH	‰ˆ\œÙYÛİ\˜ÙHK‘š[\ËÛİ[OHH	‰‚ˆXØÙ\Y™X\ÛÛˆOHˆ‹˜[Y[™Ú[™Y\ˆİ]]™[XZ[œÈXØÙ\YŠNÂˆÚXÚÊXY”ÛÙØ\™Q[™Ú[™Y\‹•T\œÙJ˜œÛÛ—ˆˆ
+ÈÛÛÙÛİ\˜ÙH
+È—˜‹ˆİ]˜\ˆÜ˜\YÛİ\˜ÙKİ]ÊH	‰ˆÜ˜\YÛİ\˜ÙHK‘š[\ËÛİ[OHKˆ˜ÛÛ\]H”ÓÓˆ™[˜ÙYİ]]\È™XÛİ™\˜X›HÚ]İ]ÛÜÙ[š[™È˜[Y][ÛˆŠNÂˆÚXÚÊSXY”ÛÙØ\™Q[™Ú[™Y\‹•T\œÙJ”ÑPÔ‘UÓSÑSĞÓÓ•S•[˜[Y‹ˆİ]Ëİ]˜\ˆŞ[^™X\ÛÛŠH	‰‚ˆŞ[^™X\ÛÛ‹”İ\ÕÚ]
+’”ÓÓ—ÔÖS•Vˆ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+H	‰‚ˆ\Ş[^™X\ÛÛ‹ÛÛZ[œÊ”ÑPÔ‘UÓSÑSĞÓÓ•S•‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+Kˆ™[™Ú[™Y\ˆÛİ\˜ÙHXYÛ›ÜİXÜÈ™]™\ˆ[˜ÛYH[Ù[YÙ[™\˜]YÛÛ[ŠNÂˆÚXÚÊSXY”ÛÙØ\™Q[™Ú[™Y\‹•T\œÙJˆÛÛÙÛİ\˜ÙK”™\XÙJš[™^š[‹‹‹‹Ù\ØØ\KšœÈ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+Kˆİ]Ëİ]˜\ˆ]™X\ÛÛŠH	‰‚ˆ]™X\ÛÛ‹”İ\ÕÚ]
+‘’SWÔUˆ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+Kˆ[œØY™HÛİ\˜ÙH]™Z™XİYÚ]\™Ù]Y˜[Y][Ûˆ™YY˜XÚÈŠNÂ‚ˆ˜\ˆYÙ[˜XİÜHH™]È\ÙM˜ZÙSXY‘˜XİÜJ
+NÂˆ˜\ˆ˜ZÙT[ˆH™]È[\[Y[][Û”[Šˆ˜H‹”YšYÚ
+Ì‹	ØIÊKKK™]Èİš[™Ê	Ø‰Ë
+Kˆ™]Èİš[™Ê	ØÉË
+Kœ]Ù[ŒËNˆ‹ˆ™]È[\[Y[][Û“İ][™JZ[[ˆÙ™›[™H›İ\È\Ú]ÛÜšÚ[™ÈÛÛ›ÛËˆ‹ˆÛ™]È[\[Y[][Û•ÛÜšÒ][J˜Ü™X]K]ZH‹Ü™X]H\Ù\ˆ[\™˜XÙH‹ˆ’[\[Y[Hœ›İÜÙ\ˆ[\™˜XÙHÚ]™X[ÛÛ›ÛËˆ‹×KˆÈH\œÛÛˆØ[ˆÛXÚÈØ]™H[ˆHœ›İÜÙ\ˆ—JWKˆÈ’[™\[™[H\İœ›İÜÙ\ˆ[\˜Xİ[Ûˆ—K×JKˆ™]Èİš[™Ê	Ù	Ë
+K\›İ™Y‹ŒŒ‹LLKLŒUŒŒˆ‹ˆŒŒ‹LLKLŒUŒNŒˆ‹YK\›İ™YŠNÂˆ˜\ˆ\˜Ú]Xİ\™HH™]È˜Y\˜Ú]Xİ\™T™XY[™\ÜÊˆ”‘PQH‹YK™]Èİš[™Ê	ØÉË
+K×KˆÛ™]È˜Y\˜Ú]Xİ\™PÚÚXÙJXÚ›ÛÙŞK\İXÚÈ‹Kˆ™]Èİš[™Ê	ÙIË
+Kœİ]XË]ÙXˆ‹ˆ”İ]XÈS[™˜]˜TØÜš\‹“Ù™›[™H‹‘ÓH‹œİ]XË]ÙXˆŠKˆ™]È˜Y\˜Ú]Xİ\™PÚÚXÙJ˜\˜Ú]Xİ\™K\İ[H‹Kˆ™]Èİš[™Ê	Ù‰Ë
+K›[Ù[\ˆ‹ˆ”Ú[\H[Ù[\È‹‘^XÚ]›İ[™\šY\È‹‘^˜HÚ\š[™È‹[
+WJNÂˆ˜\ˆ\ÜÚYÛ›Y[H™]È[™Ú[™Y\š[™Õ\ÚÒ[œ]
+Z[Ù™›[™H›İ\È‹ˆ“Ù™›[™H›İ\ÎÈÙ^X›Ø\™[™[İ\ÙHØ]™HÛÛ›ÛËˆ‹˜ZÙT[‹ˆ\˜Ú]Xİ\™K˜ZÙT[‹“İ][™K•\ÚÜÖÌK×JNÂˆ˜\ˆİ]]H]ØZ]™]ÈXY”ÛÙØ\™Q[™Ú[™Y\ŠYÙ[˜XİÜJK’[\[Y[\Ş[˜Êˆ\ÜÚYÛ›Y[Ø[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊİ]]‘š[\ËÛİ[OHH	‰‚ˆYÙ[˜XİÜK”\œÜÙ\Ë”Ù\]Y[˜ÙQ\]X[
+ÓXYYÙ[\œÜÙK”ÛÙØ\™Q[™Ú[™Y\—JH	‰‚ˆYÙ[˜XİÜK“[Ù[Ë”Ù\]Y[˜ÙQ\]X[
+Èœ]Ù[ŒËNˆ—JH	‰‚ˆYÙ[˜XİÜK”Ş\İ[TÛXŞTÙY[ˆ	‰ˆYÙ[˜XİÜK“›ÕÛÛÈ	‰‚ˆYÙ[˜XİÜK•\ÚÑ\ØÜš\[Û”ÙY[‹ˆ™›İ\™X[PQˆYÙ[Ù]È[™\[™[Y[]K\ÚË^Xİ[Ù[[™›ÈÛÛÈŠNÂ‚ˆËÈNŒMˆHÛÙØ\™H[™Ú[™Y\ˆÙ[Z[™[H\ÚÜÈHÜİÈ[œÜXİˆËÈİÜ™YÛİ\˜ÙK™XÙZ]™\È›İ[™Y]šY[˜ÙK[™[ˆ›ÙXÙ\ÈÛİ\˜ÙK‚ˆËÈ›È˜]]™HPQˆÛÛÈÜˆ^Xİ][Ûˆ\›Z\ÜÚ[ÛœÈ\™H[˜X›Y‚ˆ˜\ˆ[œÜXİY˜XİÜHH™]È\ÙM˜ZÙSXY‘˜XİÜJ
+NÂˆ[œÜXİY˜XİÜK”™\ÜÛœÙ\Ë‘[œ]Y]YJˆˆˆÈÛÛ™\]Y\İÈ›˜[YHˆ˜]\Ë™š[™ÜŞ[X›ÛÈ‹˜\™İ[Y[ˆš[™^Ÿ_HˆˆŠNÂˆ[œÜXİY˜XİÜK”™\ÜÛœÙ\Ë‘[œ]Y]YJÛÛÙÛİ\˜ÙJNÂˆ˜\ˆ[œÜXİ[Û‘]šY[˜ÙHH™]È\İ]\Ò[œÜXİ[Û“ØœÙ\˜][ÛŠ
+NÂˆ˜\ˆ[œÜXİY\ÜÚYÛ›Y[H\ÜÚYÛ›Y[Ú]Âˆ^\İ[™Ñš[\ÈHÂˆ™]È[™Ú[™Y\š[™ÔÛİ\˜ÙQš[Jš[™^š[‹\›İ™Yš[ÜˆRH‹ˆYØİ\H[[›ÙO”š[ÜˆYÙOØ›ÙOÚ[ˆ‹ˆ™]Èİš[™Ê	ÌIË
+K˜Ü™X]K]ZH‹ŒŒ‹LLKLŒ•ŒŒˆŠBˆKˆÛ]\Ò[œÜXİ[ÛˆHØœÙ\˜][ÛˆOˆ[œÜXİ[Û‘]šY[˜ÙKY
+ØœÙ\˜][ÛŠBˆNÂˆ˜\ˆ[œÜXİYİ]]H]ØZ]™]ÈXY”ÛÙØ\™Q[™Ú[™Y\Š[œÜXİY˜XİÜJBˆ’[\[Y[\Ş[˜Ê[œÜXİY\ÜÚYÛ›Y[Ø[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊ[œÜXİY˜XİÜK][\ÈOHˆ	‰‚ˆ[œÜXİY˜XİÜK]\ÓØœÙ\˜][ÛœËÛİ[OHH	‰‚ˆ[œÜXİY˜XİÜK]\ÓØœÙ\˜][ÛœÖÌKÛÛZ[œÊˆ˜]\Ë™š[™ÜŞ[X›ÛÈ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+H	‰‚ˆ[œÜXİY˜XİÜK]\ÓØœÙ\˜][ÛœÖÌKÛÛZ[œÊˆ—”Ûİ\˜ÙT™]š\Ú[Û—ˆ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+H	‰‚ˆ[œÜXİ[Û‘]šY[˜ÙKÛİ[OHH	‰‚ˆ[œÜXİ[Û‘]šY[˜ÙVÌK“˜[YHOH˜]\Ë™š[™ÜŞ[X›ÛÈˆ	‰‚ˆ[œÜXİ[Û‘]šY[˜ÙVÌK”Ûİ\˜ÙT™]š\Ú[Û‹“[™İOH	‰‚ˆ[œÜXİYİ]]‘š[\Ë”Ú[™ÛJ
+K”]OHš[™^š[ˆ	‰‚ˆ[œÜXİY˜XİÜK“›ÕÛÛËˆ”ÛÙØ\™H[™Ú[™Y\ˆ™\]Y\İÈÜİX˜XÚÙYÛİ\˜ÙH]šY[˜ÙH™Y›Ü™HÛÙHÚ[™Ù\ÈŠNÂˆ˜\ˆ[šYY˜XİÜHH™]È\ÙM˜ZÙSXY‘˜XİÜJ
+NÂˆ[šYY˜XİÜK”™\ÜÛœÙ\Ë‘[œ]Y]YJˆˆˆÈÛÛ™\]Y\İÈ›˜[YHˆœÚ[œ[ˆ‹˜\™İ[Y[ˆÚØ[ZHŸ_HˆˆŠNÂˆ[šYY˜XİÜK”™\ÜÛœÙ\Ë‘[œ]Y]YJÛÛÙÛİ\˜ÙJNÂˆ˜\ˆ[šYY]™[ÈH™]È\İ]\Ò[œÜXİ[Û“ØœÙ\˜][ÛŠ
+NÂˆ˜\ˆ[šYYİ]]H]ØZ]™]ÈXY”ÛÙØ\™Q[™Ú[™Y\Š[šYY˜XİÜJBˆ’[\[Y[\Ş[˜Ê[œÜXİY\ÜÚYÛ›Y[Ú]ÂˆÛ]\Ò[œÜXİ[ÛˆHØœÙ\˜][ÛˆOˆ[šYY]™[ËY
+ØœÙ\˜][ÛŠBˆKØ[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊ[šYYİ]]‘š[\Ë”Ú[™ÛJ
+K”]OHš[™^š[ˆ	‰‚ˆ[šYY˜XİÜK][\ÈOHˆ	‰‚ˆ[šYY]™[ËÛİ[OH	‰‚ˆ[šYY˜XİÜKÛÜœ™Xİ[Û”™X\ÛÛœË[JO‚ˆÛÛZ[œÊ‘STWÓÔ—ÒS•SQÔ‘TÔÓ”ÑH‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+JKˆ[šÛ›İÛˆYÙ[ÛÛ™\]Y\İÈ™]™\ˆ^Xİ]HÜˆ™XÛÜ™ØœÙ\˜][ÛœÈŠNÂˆ˜\ˆİ™\“[Z]˜XİÜHH™]È\ÙM˜ZÙSXY‘˜XİÜJ
+NÂˆ›Üˆ
+˜\ˆHHÈHÎÈJÊÊBˆİ™\“[Z]˜XİÜK”™\ÜÛœÙ\Ë‘[œ]Y]YJˆˆˆÈÛÛ™\]Y\İÈ›˜[YHˆ˜]\Ë™š[™ÜŞ[X›ÛÈ‹˜\™İ[Y[ˆš[™^Ÿ_HˆˆŠNÂˆ˜\ˆØ\Y]™[ÈH™]È\İ]\Ò[œÜXİ[Û“ØœÙ\˜][ÛŠ
+NÂˆBˆÂˆÈH]ØZ]™]ÈXY”ÛÙØ\™Q[™Ú[™Y\Šİ™\“[Z]˜XİÜJBˆ’[\[Y[\Ş[˜Ê[œÜXİY\ÜÚYÛ›Y[Ú]ÂˆÛ]\Ò[œÜXİ[ÛˆHØœÙ\˜][ÛˆOˆØ\Y]™[ËY
+ØœÙ\˜][ÛŠBˆKØ[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊ˜[ÙK[˜›İ[™YYÙ[ÛÛÛÜØ\ÈXØÙ\YŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H\œ›ÜŠHÚ[ˆ
+\œ›Ü‹ÛÙHOHUT×ÕÓÓÓSRUŠBˆÂˆÚXÚÊİ™\“[Z]˜XİÜK][\ÈOHÈ	‰‚ˆØ\Y]™[ËÛİ[OHYÙ[]\Ò[œÜXİ[Û‘Ø]]Ø^K“X^[][T™\]Y\İÔ\•\ÚËˆœÛİ\˜ÙKZ[œÜXİ[Ûˆ™\]Y\İÛÜ\ÈH\™ÛË\™\]Y\İÙZ[[™ÈŠNÂˆB‚ˆ˜\ˆÛÜœ™XİY˜XİÜHH™]È\ÙM˜ZÙSXY‘˜XİÜJ
+NÂˆÛÜœ™XİY˜XİÜK”™\ÜÛœÙ\Ë‘[œ]Y]YJ[˜Ø]YÑPÔ‘UÓSÑSĞÓÓ•S•ŠNÂˆÛÜœ™XİY˜XİÜK”™\ÜÛœÙ\Ë‘[œ]Y]YJÛÛÙÛİ\˜ÙJNÂˆ˜\ˆÛÜœ™XİYÛİ\˜ÙHH]ØZ]™]ÈXY”ÛÙØ\™Q[™Ú[™Y\ŠÛÜœ™XİY˜XİÜJBˆ’[\[Y[\Ş[˜Ê\ÜÚYÛ›Y[Ø[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊÛÜœ™XİYÛİ\˜ÙK‘š[\ËÛİ[OHH	‰‚ˆÛÜœ™XİY˜XİÜK][\ÈOHˆ	‰‚ˆÛÜœ™XİY˜XİÜKÛÜœ™Xİ[Û”™X\ÛÛœË[J™X\ÛÛˆO‚ˆ™X\ÛÛ‹ÛÛZ[œÊ’”ÓÓ—ÔÖS•Vˆ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+JH	‰‚ˆÛÜœ™XİY˜XİÜKÛÜœ™Xİ[Û”™X\ÛÛœË[
+™X\ÛÛˆO‚ˆ\™X\ÛÛ‹ÛÛZ[œÊ”ÑPÔ‘UÓSÑSĞÓÓ•S•‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+JKˆ”ÛÙØ\™H[™Ú[™Y\ˆ\Ù\ÈØY™H\™Ù]YÛÜœ™Xİ[Ûˆ[™™XÛİ™\œÈŠNÂ‚ˆ˜\ˆİYÚÛ›HH™]È\ÙM˜ZÙSXY‘˜XİÜJ
+NÂˆİYÚÛ›K‘˜Z[\™\Ë‘[œ]Y]YJ“SÑSÕS’ÒS‘×ÓÓ“HŠNÂˆİYÚÛ›K”™\ÜÛœÙ\Ë‘[œ]Y]YJÛÛÙÛİ\˜ÙJNÂˆ˜\ˆİYÚ™Z™Xİ[ÛœÈH™]È\İ[™Ú[™Y\š[™Óİ]]™Z™Xİ[ÛŠ
+NÂˆ˜\ˆ™\İ[YYœ›ÛU[šÚ[™ÈH]ØZ]™]ÈXY”ÛÙØ\™Q[™Ú[™Y\ŠİYÚÛ›JBˆ’[\[Y[\Ş[˜Ê\ÜÚYÛ›Y[Ú]ÂˆÛ“İ]]™Z™XİYH™X\ÛÛˆOˆİYÚ™Z™Xİ[ÛœËY
+™X\ÛÛŠBˆKØ[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊ™\İ[YYœ›ÛU[šÚ[™Ë‘š[\Ë”Ú[™ÛJ
+K”]OHš[™^š[ˆ	‰‚ˆİYÚÛ›K][\ÈOHˆ	‰‚ˆİYÚ™Z™Xİ[ÛœËÛİ[OHH	‰‚ˆİYÚ™Z™Xİ[ÛœÖÌK][\OHH	‰‚ˆİYÚ™Z™Xİ[ÛœÖÌKØ]YÛÜHOH“SÑSÕS’ÒS‘×ÓÓ“Hˆ	‰‚ˆİYÚÛ›KÛÜœ™Xİ[Û”™X\ÛÛœË[JY\ÜØYÙHO‚ˆY\ÜØYÙKÛÛZ[œÊ“SÑSÕS’ÒS‘×ÓÓ“H‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+JKˆ“PQˆ™XÛİ™\œÈœ›ÛH[šÚ[™Ë[Û›H™\HÚ]İ]^ÜÚ[™Èš]˜]HİYÚÈŠNÂ‚ˆ˜\ˆ][˜Ú\ÚÈH™]È[\[Y[][Û•ÛÜšÒ][Jˆ›][˜Ú\™\\˜][Ûˆ‹“][˜Ú™\\˜][Ûˆ[™\İ[™È‹ˆ”™\\™H™[X\ÙHÙ]\Øİ[Y[][Ûˆ[™Ûİ\˜ÙK[Û›H][˜ÚÚXÚÛ\İˆ‹ˆÈ˜Ü™X]K]ZH—KÈH™[X\ÙHÚXÚÛ\İ\ØÜšX™\ÈX[X[™\šYšXØ][Ûˆİ\È—JNÂˆ˜\ˆ][˜Ú[ˆH˜ZÙT[ˆÚ]Âˆİ][™HH˜ZÙT[‹“İ][™HÚ]Âˆ\ÚÜÈHÙ˜ZÙT[‹“İ][™K•\ÚÜÖÌK][˜Ú\Ú×BˆBˆNÂˆ˜\ˆ][˜Ú˜XİÜHH™]È\ÙM˜ZÙSXY‘˜XİÜJ
+NÂˆ][˜Ú˜XİÜK”™\ÜÛœÙ\Ë‘[œ]Y]YJœÛÛ”Ù\šX[^™\‹”Ù\šX[^™J™]ÈÂˆİ[[X\HH”™\\™YHÛİ\˜ÙK[Û›HX[X[][˜Ú[™™\šYšXØ][ÛˆÚXÚÛ\İˆ‹ˆš[\ÈH™]Ö×HÈ™]ÈÈ]H”‘PQQK›Y‹ˆ\œÜÙHHÛÛ\]H][˜ÚÚXÚÛ\İ[™X[X[\İ[™ÈİZYH‹ˆÛÛ[HˆÈ][˜Ú™XY[™\Ü×”™]šY]ÈHØ]™YÙXœÚ]HÛİ\˜ÙKˆ
+Âˆš[œÜXİ]][XØ][Û‹[™™\šYH^[Y[[YÜ˜][ÛˆX[X[Kˆˆ
+Âˆ“›È\İÈ]™H™Y[ˆ^Xİ]YHHÛÙØ\™H[™Ú[™Y\‹ˆˆHKˆ™\šYšXØ][Û“›İ\ÈH™]Ö×HÈ’[™\[™[PH]\İ\İHØ]™Y\XØ][ÛˆˆBˆJJNÂˆ˜\ˆ][˜ÚÛİ\˜ÙHH]ØZ]™]ÈXY”ÛÙØ\™Q[™Ú[™Y\Š][˜Ú˜XİÜJK’[\[Y[\Ş[˜Êˆ\ÜÚYÛ›Y[Ú]Âˆ[ˆH][˜Ú[‹ÛÜšÒ][HH][˜Ú\ÚËˆ^\İ[™Ñš[\ÈHÂˆ™]È[™Ú[™Y\š[™ÔÛİ\˜ÙQš[Jš[™^š[‹‘^\İ[™ÈYÙH‹ˆ™]Èİš[™Ê	Ş	ËMŒ
+K™]Èİš[™Ê	Ù	Ë
+Kˆ˜Ü™X]K]ZH‹ŒŒ‹LLKLŒÕŒŒˆŠBˆBˆKØ[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆ˜\ˆ][˜Úš[ÜˆH][˜Ú˜XİÜK•\Ù\”›Û\Ë”Ú[™ÛJY\ÜØYÙHO‚ˆY\ÜØYÙK”İ\ÕÚ]
+”‘U’SÕTÈÓÕTÑH’STÈ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+JNÂˆÚXÚÊ][˜Ú˜XİÜK][\ÈOHH	‰‚ˆ][˜ÚÛİ\˜ÙK‘š[\Ë”Ú[™ÛJ
+K”]OH”‘PQQK›Yˆ	‰‚ˆ][˜Úš[Ü‹“[™İÌ	‰‚ˆ][˜Úš[Ü‹ÛÛZ[œÊ›ÜšYÚ[˜[[™İ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+H	‰‚ˆ][˜Ú˜XİÜK•\Ù\”›Û\Ë[JY\ÜØYÙHO‚ˆY\ÜØYÙKÛÛZ[œÊ”ÓÕTÑKSÓ“HUSÒ‘TTUSÓˆ‹ˆİš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+JKˆ›YØXŞH][˜Ú\ÚÈ\ÈİZYYİØ\™ÛÛ˜Ú\ÙHÛİ\˜ÙK[Û›H[]™\˜X›HÚ]›İ[™Yš[ÜˆÛÛ^ŠNÂ‚ˆËÈHPH™\Z\ˆ]\İ“Õ™\]Z\™HH[[™^š[[HÚ[YØZ[‚ˆËÈÚ[ˆHİÛ™\ˆ]]Üš^™YH™XÚ\ÙHÚ[™ÙH[ˆ\šœËˆ\™ÙHØ]™YˆËÈÛİ\˜ÙH]\İ™HY]X›HÚ]HÚÜ”ÓÓˆ[œİÙ\ˆ[™™\Ù\™H[ˆËÈ[œ™[]YÛÛ[[™^XİİÛ™\ˆš[HØÛÜK‚ˆ˜\ˆœ›ÚÙ[’[™\ˆBˆ™Øİ[Y[™Ù][[Y[RY
+	ÜØ]™IÊK˜Y]™[\İ[™\Š	ØÛXÚÉË
+
+HOˆØ]™J˜[ÙJJNÈÂˆ˜\ˆÛÜœ™XİY[™\ˆBˆ™Øİ[Y[™Ù][[Y[RY
+	ÜØ]™IÊK˜Y]™[\İ[™\Š	ØÛXÚÉË
+
+HOˆØ]™JYJJNÈÂˆ˜\ˆ\™ÙTØÜš\H˜ÛÛœİX\šÙ\ˆH	Ü™\Ù\™KX[Y^\İ[™Ë\İ]IÎ×ˆˆ
+Âˆ™]Èİš[™Ê	Ş	ËM
+H
+È—ˆˆ
+Èœ›ÚÙ[’[™\ˆ
+È—ˆˆ
+Âˆ˜ÛÛœİ›Ûİ\ˆH	Ü™\Ù\™KY›Ûİ\‰Î×ˆÂˆ˜\ˆØ]™Y™\Z\‘š[\ÈH™]Ö×HÂˆ™]È[™Ú[™Y\š[™ÔÛİ\˜ÙQš[Jš[™^š[‹‘^\İ[™È\›İ™Y[HÚ[‹ˆYØİ\H[[›ÙOØÜš\Ü˜ÏIØ\šœÉÏÜØÜš\Ø›ÙOÚ[—ˆ‹ˆ™]Èİš[™Ê	ÌIË
+K˜Ü™X]K]ZH‹ŒŒ‹LLKLŒ•ŒŒˆŠKˆ™]È[™Ú[™Y\š[™ÔÛİ\˜ÙQš[J˜\šœÈ‹“ÜšYÚ[˜[[\˜Xİ]™H™Z]š[Üˆ‹ˆ\™ÙTØÜš\™]Èİš[™Ê	Ì‰Ë
+K˜Ü™X]K]ZH‹ŒŒ‹LLKLŒ•ŒŒˆŠBˆNÂˆ˜\ˆ]]Üš^™Y™\Z\ˆH™]È™\Z\•\ÚĞÛÛ^
+ˆ™]Èİš[™Ê	ÌÉËÌŠK™]Èİš[™Ê	Í	Ë
+KˆÛ™]È™\Z\‘š[™[™Ô™Y™\™[˜ÙJ˜\šœÈ‹“XZ›Üˆ‹ˆ”Ø]™H[™\ˆYÛ›Ü™\ÈHÚXÚØ›Şİ]H‹ˆ•HØ]™Y[™\ˆØ[ÈØ]™J˜[ÙJH[˜ÛÛ™][Û˜[H‹ˆ”™XYÚXÚØ›Şİ]H[ˆHØ]™H[™\ˆ‹’[\[Y[][Û‘Y™XİŠWKˆÈ˜\šœÈ—JNÂˆ˜\ˆ]ÚœÛÛˆHœÛÛ”Ù\šX[^™\‹”Ù\šX[^™J™]ÈÂˆİ[[X\HHÛÜœ™XİH^XİØ]™YØ]™H[™\ˆÚ[H™\Ù\š[™È[İ\ˆÛÙKˆ‹ˆY]ÈH™]Ö×HÈ™]ÈÂˆ]H˜\šœÈ‹Û^Hœ›ÚÙ[’[™\‹™]Õ^HÛÜœ™XİY[™\‚ˆHKˆ™\šYšXØ][Û“›İ\ÈH™]Ö×HÂˆ’[™\[™[PH]\İ[œÜXİH[™\ˆ[™\İÚXÚØ›Ş™Z]š[Ü‹ˆ‚ˆBˆJNÂˆ˜\ˆ\YY]ÚHXY”ÛÙØ\™Q[™Ú[™Y\‹\T™\Z\‘Y]Êˆ]ÚœÛÛ‹]]Üš^™Y™\Z\‹Ø]™Y™\Z\‘š[\ÊNÂˆÚXÚÊ\YY]Ú‘š[\ËÛİ[OHH	‰‚ˆ\YY]Ú‘š[\ÖÌK”]OH˜\šœÈˆ	‰‚ˆ\YY]Ú‘š[\ÖÌKÛÛ[ÛÛZ[œÊÛÜœ™XİY[™\‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+H	‰‚ˆ\YY]Ú‘š[\ÖÌKÛÛ[ÛÛZ[œÊˆœ™\Ù\™KX[Y^\İ[™Ë\İ]H‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+H	‰‚ˆ\YY]Ú‘š[\ÖÌKÛÛ[ÛÛZ[œÊˆœ™\Ù\™KY›Ûİ\ˆ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+H	‰‚ˆX\YY]Ú‘š[\ÖÌKÛÛ[ÛÛZ[œÊˆœ›ÚÙ[’[™\‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+H	‰‚ˆØ]™Y™\Z\‘š[\ÖÌWKÛÛ[ÛÛZ[œÊœ›ÚÙ[’[™\‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+Kˆ™^Xİ™\Z\ˆ]Ú\]\ÈÙ[XİYš[HÛ›H[™X]™\È[[]]X›HÜšYÚ[˜[[İXÚYŠNÂˆ˜\ˆ]Ú˜XİÜHH™]È\ÙM˜ZÙSXY‘˜XİÜJ
+NÂˆ]Ú˜XİÜK”™\ÜÛœÙ\Ë‘[œ]Y]YJ]ÚœÛÛŠNÂˆ˜\ˆ[™Ú[™Y\”™\Z\ˆH]ØZ]™]ÈXY”ÛÙØ\™Q[™Ú[™Y\Š]Ú˜XİÜJBˆ’[\[Y[\Ş[˜Ê\ÜÚYÛ›Y[Ú]Âˆ^\İ[™Ñš[\ÈHØ]™Y™\Z\‘š[\Ëˆ™\Z\ˆH]]Üš^™Y™\Z\‚ˆKØ[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊ]Ú˜XİÜK][\ÈOHH	‰‚ˆ[™Ú[™Y\”™\Z\‹‘š[\Ë”Ú[™ÛJ
+K”]OH˜\šœÈˆ	‰‚ˆ[™Ú[™Y\”™\Z\‹‘š[\Ë”Ú[™ÛJ
+KÛÛ[ÛÛZ[œÊˆÛÜœ™XİY[™\‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+H	‰‚ˆ]Ú˜XİÜK•\Ù\”›Û\Ë[JY\ÜØYÙHOˆY\ÜØYÙKÛÛZ[œÊˆ‘•S‘TRTˆT‘ÑUÓÕTÑH\šœÈ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+JKˆ”PH™\Z\ˆ\Ù\ÈÚÜ^XİY]]™[ˆ›ÜˆHš\œİ]\ÚË[İÛ™Yİ]XÈÙXˆš[HŠNÂˆËÈZ[™Z™XİY˜\šX[Èœ›ÛH\Y”ÓÓ‹ˆİš[™Ë”™\XÙHÛ‚ˆËÈÙ\šX[^™Y”ÓÓˆ\È[œ™[XX›H™XØ]\ÙHŞ\İ[K•^’œÛÛˆ\ØØ\\ÂˆËÈ\Üİ›Ü\È[œÚYHÛİ\˜ÙH\È[šXÛÙH\ØØ\HÙ\]Y[˜Ù\Ë‚ˆİš[™ÈY]œÛÛŠİš[™È]İš[™ÈÛ^İš[™È™]Õ^
+HO‚ˆœÛÛ”Ù\šX[^™\‹”Ù\šX[^™J™]ÈÂˆİ[[X\HH•\]HÛ›HH™XÚ\ÙH]]Üš^™YÛİ\˜ÙH[™\‹ˆ‹ˆY]ÈH™]Ö×HÈ™]ÈÈ]Û^™]Õ^HKˆ™\šYšXØ][Û“›İ\ÈH™]Ö×HÈÚXÚÈØ]™Y[\˜Xİ[ÛˆX[X[HˆBˆJNÂˆ˜\ˆ[˜[Y]Ú\ÈH™]Ö×HÂˆ
+˜]ÎˆY]œÛÛŠ˜\šœÈ‹›Z\ÜÚ[™È[š\]Y[H[˜ÚÜ™YÛİ\˜ÙH‹ˆÛÜœ™XİY[™\ŠKÛÙNˆ”‘TRT—ÑQUÓ“ÕÕS’TUQHŠKˆ
+˜]ÎˆY]œÛÛŠš[™^š[‹œ›ÚÙ[’[™\‹ÛÜœ™XİY[™\ŠKˆÛÙNˆ”‘TRT—ÔĞÓÔHŠKˆ
+˜]ÎˆY]œÛÛŠ˜\šœÈ‹œ›ÚÙ[’[™\‹œ›ÚÙ[’[™\ŠKˆÛÙNˆ”‘TRT—ÑQUÓ“×ĞÒS‘ÑHŠKˆ
+˜]ÎˆY]œÛÛŠ˜\šœÈ‹™]Èİš[™Ê	Ş	ËÌŠK˜Ú[™ÙY™\X]Y^ŠKˆÛÙNˆ”‘TRT—ÑQUÓ“ÕÕS’TUQHŠBˆNÂˆ›Ü™XXÚ
+˜\ˆ
+˜]Ë^XİYÛÙJH[ˆ[˜[Y]Ú\ÊBˆÂˆÚXÚÊSXY”ÛÙØ\™Q[™Ú[™Y\‹•T\œÙT™\Z\Š˜]Ë]]Üš^™Y™\Z\‹ˆØ]™Y™\Z\‘š[\Ëİ]Ëİ]˜\ˆ˜Z[\™JH	‰‚ˆ˜Z[\™K”İ\ÕÚ]
+^XİYÛÙH
+Èˆ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+Kˆ[œØY™HÜˆ[XšYİ[İ\È^XİY]È™Z™XİÚ]ØY™HØ]YÛÜHˆ
+È^XİYÛÙJNÂˆBˆ˜\ˆÛÜœ™Xİ[Û‘˜XİÜHH™]È\ÙM˜ZÙSXY‘˜XİÜJ
+NÂˆÛÜœ™Xİ[Û‘˜XİÜK”™\ÜÛœÙ\Ë‘[œ]Y]YJ[˜[Y]Ú\ÖÌK”˜]ÊNÂˆÛÜœ™Xİ[Û‘˜XİÜK”™\ÜÛœÙ\Ë‘[œ]Y]YJ]ÚœÛÛŠNÂˆ˜\ˆ]Ú™Z™Xİ[ÛœÈH™]È\İ[™Ú[™Y\š[™Óİ]]™Z™Xİ[ÛŠ
+NÂˆ˜\ˆÛÜœ™XİY]ÚH]ØZ]™]ÈXY”ÛÙØ\™Q[™Ú[™Y\ŠÛÜœ™Xİ[Û‘˜XİÜJBˆ’[\[Y[\Ş[˜Ê\ÜÚYÛ›Y[Ú]Âˆ^\İ[™Ñš[\ÈHØ]™Y™\Z\‘š[\Ë™\Z\ˆH]]Üš^™Y™\Z\‹ˆÛ“İ]]™Z™XİYH›İXÙHOˆ]Ú™Z™Xİ[ÛœËY
+›İXÙJBˆKØ[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊÛÜœ™XİY]Ú‘š[\Ë”Ú[™ÛJ
+K”]OH˜\šœÈˆ	‰‚ˆÛÜœ™Xİ[Û‘˜XİÜK][\ÈOHˆ	‰‚ˆ]Ú™Z™Xİ[ÛœËÛİ[OHH	‰‚ˆ]Ú™Z™Xİ[ÛœÖÌKØ]YÛÜHOH”‘TRT—ÑQUÓ“ÕÕS’TUQHˆ	‰‚ˆÛÜœ™Xİ[Û‘˜XİÜKÛÜœ™Xİ[Û”™X\ÛÛœË[J™X\ÛÛˆO‚ˆ™X\ÛÛ‹ÛÛZ[œÊ”‘TRT—ÑQUÓ“ÕÕS’TUQH‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+JKˆ™[™Ú[™Y\ˆ™]šY\Èİ[H^Xİ[X]Ú\™Ù]Ú]›İ[™YXYÛ›ÜİXÈ[™›ÈÛİ\˜ÙHXZÈŠNÂ‚ˆËÈ^\˜Ú\ÙHH[\›˜]HY][™Èİ˜]YŞHYØZ[œİHØ[YH\™ÙBˆËÈ[[]]X›H\™Ù]ˆHÜİ[˜X›\È]Û›HY\ˆ^Xİ[X]Ú™Z™Xİ[Û‹‚ˆİš[™È[™T™\Z\’œÛÛŠİš[™È]İš[™È\Ú[š\œİ[\İİš[™È™\XÙ[Y[
+HO‚ˆœÛÛ”Ù\šX[^™\‹”Ù\šX[^™J™]ÈÂˆİ[[X\OHÛÜœ™XİHÙ[XİYØ]™Y[™\ˆH^XİÜšYÚ[˜[[™HY[]Kˆ‹ˆ˜\ÙQš[TÚLMZ\Ú[™QY]Ï[™]Ö×^Û™]ÈÜ]İ\[™OYš\œİ[™[™O[\İ™]Õ^\™\XÙ[Y[_Kˆ™\šYšXØ][Û“›İ\ÏP\œ˜^K‘[\Oİš[™ÏŠ
+BˆJNÂˆ˜\ˆ[™T™\Z\S[™T™\Z\’œÛÛŠ˜\šœÈ‹Ø]™Y™\Z\‘š[\ÖÌWK”ÚLM‹ËËÛÜœ™XİY[™\ŠNÂˆÚXÚÊSXY”ÛÙØ\™Q[™Ú[™Y\‹•T\œÙT™\Z\Š[™T™\Z\‹]]Üš^™Y™\Z\‹Ø]™Y™\Z\‘š[\Ëİ]Ëİ]˜\ˆ›İYZ]Y[™JH	‰‚ˆ›İYZ]Y[™K”İ\ÕÚ]
+”‘TRT—ÓS‘WÓ“ÕĞQRUQˆ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+Kˆ›[™KX˜\ÙY™XÛİ™\HØ[››İ™HÙ[XİY™Y›Ü™HÜİYZ\ÜÚ[ÛˆŠNÂˆÚXÚÊXY”ÛÙØ\™Q[™Ú[™Y\‹•T\œÙT™\Z\Š[™T™\Z\‹]]Üš^™Y™\Z\‹Ø]™Y™\Z\‘š[\Ëİ]˜\ˆ[™T™\İ[İ]ËYJH	‰‚ˆ[™T™\İ[K‘š[\Ë”Ú[™ÛJ
+KÛÛ[OX\YY]Ú‘š[\Ë”Ú[™ÛJ
+KÛÛ[ˆš\ÚX›İ[™ÜšYÚ[˜[[™H™XÛİ™\H™\Ù\™\È]™\H[œ™[]YÚ\˜Xİ\ˆŠNÂˆ›Ü™XXÚ
+˜\ˆ
+˜]Ë^XİY
+H[ˆ™]Ö×^Âˆ
+[™T™\Z\’œÛÛŠš[™^š[‹Ø]™Y™\Z\‘š[\ÖÌWK”ÚLM‹ËËÛÜœ™XİY[™\ŠK”‘TRT—ÔĞÓÔHŠKˆ
+[™T™\Z\’œÛÛŠ˜\šœÈ‹™]Èİš[™Ê	Ì	Ë
+KËËÛÜœ™XİY[™\ŠK”‘TRT—ÓS‘WĞ’S‘S‘ÈŠKˆ
+[™T™\Z\’œÛÛŠ˜\šœÈ‹Ø]™Y™\Z\‘š[\ÖÌWK”ÚLM‹‹‹ÛÜœ™XİY[™\ŠK”‘TRT—ÓS‘WÔS‘ÑHŠKˆ
+[™T™\Z\’œÛÛŠ˜\šœÈ‹Ø]™Y™\Z\‘š[\ÖÌWK”ÚLM‹NNKNNKÛÜœ™XİY[™\ŠK”‘TRT—ÓS‘WÔS‘ÑHŠ_JBˆÚXÚÊSXY”ÛÙØ\™Q[™Ú[™Y\‹•T\œÙT™\Z\Š˜]Ë]]Üš^™Y™\Z\‹Ø]™Y™\Z\‘š[\Ëİ]Ëİ]˜\ˆ[™Q˜Z[\™KYJI‰‚ˆ[™Q˜Z[\™K”İ\ÕÚ]
+^XİY
+Èˆ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+K[œØY™H[™HY]™Z™XİÈŠÙ^XİY
+NÂˆ˜\ˆ˜[™ÙT™XÛİ™\Q˜XİÜO[™]È\ÙM˜ZÙSXY‘˜XİÜJ
+NÂˆ˜[™ÙT™XÛİ™\Q˜XİÜK”™\ÜÛœÙ\Ë‘[œ]Y]YJ[˜[Y]Ú\ÖÌK”˜]ÊNÂˆ˜[™ÙT™XÛİ™\Q˜XİÜK”™\ÜÛœÙ\Ë‘[œ]Y]YJ[™T™\Z\ŠNÂˆ˜\ˆ˜[™ÙT™XÛİ™\™YX]ØZ]™]ÈXY”ÛÙØ\™Q[™Ú[™Y\Š˜[™ÙT™XÛİ™\Q˜XİÜJK’[\[Y[\Ş[˜Êˆ\ÜÚYÛ›Y[Ú]Ñ^\İ[™Ñš[\Ï\Ø]™Y™\Z\‘š[\Ë™\Z\X]]Üš^™Y™\Z\ŸKØ[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊ˜[™ÙT™XÛİ™\Q˜XİÜK][\ÏOL‰‰œ˜[™ÙT™XÛİ™\™Y‘š[\Ë”Ú[™ÛJ
+KÛÛ[OX\YY]Ú‘š[\Ë”Ú[™ÛJ
+KÛÛ[	‰‚ˆ˜[™ÙT™XÛİ™\Q˜XİÜK•\Ù\”›Û\Ë[JOœÛÛZ[œÊ’ÔÕ•SP‘T‘Q‘TRTˆT‘ÑU‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+JI‰‚ˆ˜[™ÙT™XÛİ™\Q˜XİÜK•\Ù\”›Û\Ë[JOœÛÛZ[œÊ’ÔÕPQRUQ‘PÓÕ‘T–H“Ô“PU‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+JKˆ˜XİX[[Ù[Y\\ˆÚ[™Ù\Èİ˜]YŞHY\ˆ[XšYİ[İ\ÈY]˜]\ˆ[ˆ™\]Z\š[™ÈİÛ™\ˆ™]HŠNÂ‚ˆËÈ™\Z\ˆ™\ÜÛœÙ\È]\İ™Y™\ˆÈH[[]]X›HÜšYÚ[˜[›İX\›Y\‚ˆËÈ™\XÙ[Y[^ˆ™Z™Xİİ™\›\[™ÈY]È[™X[›Ü›YYØš™XİÈØY™[K‚ˆ˜\ˆÛÑY]ÈHœÛÛ”Ù\šX[^™\‹”Ù\šX[^™J™]ÈÂˆİ[[X\HHÛÜœ™Xİ[™\[™[Ü[ÛœÈÙˆH]]Üš^™Yš[Kˆ‹ˆY]ÈH™]Ö×HÂˆ™]ÈÈ]H˜\šœÈ‹Û^H˜ÛÛœİ›Ûİ\ˆH	Ü™\Ù\™KY›Ûİ\‰ÎÈ‹ˆ™]Õ^H˜ÛÛœİ›Ûİ\ˆH	İ\]YY›Ûİ\‰ÎÈˆKˆ™]ÈÈ]H˜\šœÈ‹Û^Hœ›ÚÙ[’[™\‹™]Õ^HÛÜœ™XİY[™\ˆBˆKˆ™\šYšXØ][Û“›İ\ÈH\œ˜^K‘[\Oİš[™ÏŠ
+BˆJNÂˆÚXÚÊXY”ÛÙØ\™Q[™Ú[™Y\‹•T\œÙT™\Z\ŠÛÑY]Ë]]Üš^™Y™\Z\‹ˆØ]™Y™\Z\‘š[\Ëİ]˜\ˆÛÑY]™\İ[İ]ÊH	‰‚ˆÛÑY]™\İ[K‘š[\Ë”Ú[™ÛJ
+KÛÛ[ÛÛZ[œÊÛÜœ™XİY[™\‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+H	‰‚ˆÛÑY]™\İ[‘š[\Ë”Ú[™ÛJ
+KÛÛ[ÛÛZ[œÊ\]YY›Ûİ\ˆ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+Kˆ™\Ú›Ú[ÜšYÚ[˜[\Ûİ\˜ÙHY]È\H]ÛZXØ[H[ˆ\ØÙ[™[™ÈÙ™œÙ]Ü™\ˆŠNÂˆ˜\ˆİ™\›\[™ÈHœÛÛ”Ù\šX[^™\‹”Ù\šX[^™J™]ÈÂˆİ[[X\HH][\İ™\›\[™ÈÚ[™Ù\ÈÈHØ[YHÜšYÚ[˜[Ûİ\˜ÙKˆ‹ˆY]ÈH™]Ö×HÂˆ™]ÈÈ]H˜\šœÈ‹Û^Hœ›ÚÙ[’[™\‹™]Õ^HÛÜœ™XİY[™\ˆKˆ™]ÈÈ]H˜\šœÈ‹Û^H˜Y]™[\İ[™\Š	ØÛXÚÉË
+
+HOˆØ]™J˜[ÙJJNÈ‹ˆ™]Õ^H˜Y]™[\İ[™\Š	ØÛXÚÉË
+
+HOˆØ]™JYJJNÈˆBˆKˆ™\šYšXØ][Û“›İ\ÈH\œ˜^K‘[\Oİš[™ÏŠ
+BˆJNÂˆÚXÚÊSXY”ÛÙØ\™Q[™Ú[™Y\‹•T\œÙT™\Z\Šİ™\›\[™Ë]]Üš^™Y™\Z\‹ˆØ]™Y™\Z\‘š[\Ëİ]Ëİ]˜\ˆİ™\›\™X\ÛÛŠH	‰‚ˆİ™\›\™X\ÛÛ‹”İ\ÕÚ]
+”‘TRT—ÑQUÓÕ‘T“Tˆ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+Kˆ›İ™\›\[™ÈÜšYÚ[˜[\Ûİ\˜ÙHY]È\™H™Z™XİYÚ]İ]Ú[™Ú[™ÈØ]™YÛİ\˜ÙHŠNÂˆÚXÚÊSXY”ÛÙØ\™Q[™Ú[™Y\‹•T\œÙT™\Z\ŠˆˆˆÈœİ[[X\Hˆ][\X[›Ü›YYY][œ]ˆ‹™Y]È–Û[K™\šYšXØ][Û“›İ\È–×_Hˆˆ‹ˆ]]Üš^™Y™\Z\‹Ø]™Y™\Z\‘š[\Ëİ]Ëİ]˜\ˆÚ\T™X\ÛÛŠH	‰‚ˆÚ\T™X\ÛÛ‹”İ\ÕÚ]
+”‘TRT—ÑQUÔÒTNˆ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+Kˆ›[Y]ZY[È›İ[™YÚ\HXYÛ›ÜÚ\È˜]\ˆ[ˆ[ˆ[š[™Y^Ù\[ÛˆŠNÂˆÚXÚÊSXY”ÛÙØ\™Q[™Ú[™Y\‹•T\œÙT™\Z\ŠY]œÛÛŠ˜\šœÈ‹œÚÜ‹›™]ÈŠKˆ]]Üš^™Y™\Z\‹Ø]™Y™\Z\‘š[\Ëİ]Ëİ]˜\ˆ[™İ™X\ÛÛŠH	‰‚ˆ[™İ™X\ÛÛ‹”İ\ÕÚ]
+”‘TRT—ÑQUÓS‘Õˆ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+KˆœÚÜÛİ\˜ÙH[˜ÚÜˆÙ]ÈXİ[Û˜X›H[™İXYÛ›ÜÚ\ÈŠNÂˆÚXÚÊXY”ÛÙØ\™Q[™Ú[™Y\‹•T\œÙT™\Z\Š]ÚœÛÛ‹”™\XÙJ—™Y]×ˆ‹—‘Y]×ˆ‹ˆİš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+K]]Üš^™Y™\Z\‹Ø]™Y™\Z\‘š[\Ëİ]Ëİ]ÊKˆœ™\Z\ˆ\Ü]ÚYÜ™Y\ÈÚ]Ø\ÙKZ[œÙ[œÚ]]™H”ÓÓˆ\Ù\šX[^˜][ÛˆŠNÂˆÚXÚÊSXY”ÛÙØ\™Q[™Ú[™Y\‹•T\œÙT™\Z\ŠˆˆˆÈœİ[[X\Hˆ”™\Z\ˆX[›Ü›YYšY[˜[Y\Ëˆ‹™Y]È–ŞÈœ]ˆ˜\šœÈ‹›Û^ˆ›Û^[›İYÚÈX]Ú‹›™]Õ^ˆ›™]È^‹[™^XİYY_WK™\šYšXØ][Û“›İ\È–×_Hˆˆ‹ˆ]]Üš^™Y™\Z\‹Ø]™Y™\Z\‘š[\Ëİ]Ëİ]˜\ˆšY[Ô™X\ÛÛŠH	‰‚ˆšY[Ô™X\ÛÛ‹”İ\ÕÚ]
+”‘TRT—ÑQUÑ’QSÎˆ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+Kˆ[šÛ›İÛˆ™\Z\ˆšY[È™XÙZ]™H\İ[˜İØY™HXYÛ›ÜİXÈŠNÂˆÚXÚÊSXY”ÛÙØ\™Q[™Ú[™Y\‹•T\œÙT™\Z\ŠY]œÛÛŠ˜\šœÈ‹œ›ÚÙ[’[™\‹ˆ™]Èİš[™Ê	Ş‰ËL
+JK]]Üš^™Y™\Z\‹Ø]™Y™\Z\‘š[\Ëİ]Ëİ]˜\ˆÚ^™T™X\ÛÛŠH	‰‚ˆÚ^™T™X\ÛÛ‹”İ\ÕÚ]
+”‘TRT—ÑQUÔÒV‘Nˆ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+Kˆ›İ™\œÚ^™Y™\Z\ˆØš™Xİ™XÙZ]™\È\İ[˜İØY™HXYÛ›ÜİXÈŠNÂˆ˜\ˆ™\Z\’[™[ÜHH]Ú˜XİÜK•\Ù\”›Û\Ë”Ú[™ÛJY\ÜØYÙHO‚ˆY\ÜØYÙK”İ\ÕÚ]
+”‘U’SÕTÈÓÕTÑH’STÈ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+JNÂˆÚXÚÊ\™\Z\’[™[ÜKÛÛZ[œÊœ™\Ù\™KX[Y^\İ[™Ë\İ]H‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+H	‰‚ˆ]Ú˜XİÜK•\Ù\”›Û\Ë[JY\ÜØYÙHOˆY\ÜØYÙKÛÛZ[œÊˆ‘•S‘TRTˆT‘ÑUÓÕTÑH\šœÈ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+JH	‰‚ˆ]Ú˜XİÜK•\Ù\”›Û\Ë[
+Y\ÜØYÙHOˆ[Y\ÜØYÙKÛÛZ[œÊˆ”™]\›ˆÓÓTUH™\XÙ[Y[ÈÛ›H‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+JKˆœ™\Z\ˆ™XÙZ]™\È[\™Ù]Û›HÛ˜ÙHÚ]ÛÛœÚ\İ[^XİYY]İZY[˜ÙHŠNÂˆ˜\ˆÛX[™\Z\‘š[\ÈH™]Ö×HÈØ]™Y™\Z\‘š[\ÖÌKˆØ]™Y™\Z\‘š[\ÖÌWHÚ]ÈÛÛ[Hœ›ÚÙ[’[™\ˆ
+È—ˆˆHNÂˆ˜\ˆ˜[˜XÚÑ˜XİÜHH™]È\ÙM˜ZÙSXY‘˜XİÜJ
+NÂˆ˜[˜XÚÑ˜XİÜK”™\ÜÛœÙ\Ë‘[œ]Y]YJY]œÛÛŠ˜\šœÈ‹œÚÜ‹›™]ÈŠJNÂˆ˜[˜XÚÑ˜XİÜK”™\ÜÛœÙ\Ë‘[œ]Y]YJİ™\›\[™ÊNÂˆ˜[˜XÚÑ˜XİÜK”™\ÜÛœÙ\Ë‘[œ]Y]YJœÛÛ”Ù\šX[^™\‹”Ù\šX[^™J™]ÈÂˆİ[[X\HHÛÜœ™Xİ]]Üš^™YÛX[Ûİ\˜ÙHš[HÚ]İ]Ú[™Ú[™ÈØÛÜKˆ‹ˆš[\ÈH™]Ö×HÈ™]ÈÈ]H˜\šœÈ‹\œÜÙHH“ÜšYÚ[˜[[\˜Xİ]™H™Z]š[Üˆ‹ˆÛÛ[HÛÜœ™XİY[™\ˆ
+È—ˆˆHKˆ™\šYšXØ][Û“›İ\ÈH\œ˜^K‘[\Oİš[™ÏŠ
+BˆJJNÂˆ˜\ˆ˜[˜XÚÔ™\İ[H]ØZ]™]ÈXY”ÛÙØ\™Q[™Ú[™Y\Š˜[˜XÚÑ˜XİÜJBˆ’[\[Y[\Ş[˜Ê\ÜÚYÛ›Y[Ú]Âˆ^\İ[™Ñš[\ÈHÛX[™\Z\‘š[\Ë™\Z\ˆH]]Üš^™Y™\Z\‚ˆKØ[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊ˜[˜XÚÑ˜XİÜK][\ÈOHÈ	‰‚ˆ˜[˜XÚÔ™\İ[‘š[\Ë”Ú[™ÛJ
+KÛÛ[OHÛÜœ™XİY[™\ˆ
+È—ˆˆ	‰‚ˆ˜[˜XÚÑ˜XİÜKÛÜœ™Xİ[Û”™X\ÛÛœË[J™X\ÛÛˆOˆ™X\ÛÛ‹ÛÛZ[œÊˆ‘›Üˆ\Èš[˜[][\‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+JKˆœÛX[]]Üš^™Yš[HØ[ˆ™XÛİ™\ˆ\Ú[™ÈÛÛ\]H™\XÙ[Y[Ûˆš[˜[›İ[™Y][\ŠNÂ‚ˆ˜\ˆš\œİ\ÚÑ˜XİÜHH™]È\ÙM˜ZÙSXY‘˜XİÜJ
+NÂˆš\œİ\ÚÑ˜XİÜK”™\ÜÛœÙ\Ë‘[œ]Y]YJÛÛÙÛİ\˜ÙK”™\XÙJˆš[™^š[‹˜\šœÈ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+JNÂˆš\œİ\ÚÑ˜XİÜK”™\ÜÛœÙ\Ë‘[œ]Y]YJÛÛÙÛİ\˜ÙJNÂˆ˜\ˆÛÜœ™XİY[HH]ØZ]™]ÈXY”ÛÙØ\™Q[™Ú[™Y\Šš\œİ\ÚÑ˜XİÜJBˆ’[\[Y[\Ş[˜Ê\ÜÚYÛ›Y[Ø[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊš\œİ\ÚÑ˜XİÜK][\ÈOHˆ	‰‚ˆÛÜœ™XİY[K‘š[\Ë”Ú[™ÛJ
+K”]OHš[™^š[ˆ	‰‚ˆš\œİ\ÚÑ˜XİÜKÛÜœ™Xİ[Û”™X\ÛÛœË[J™X\ÛÛˆO‚ˆ™X\ÛÛ‹ÛÛZ[œÊ”ÕUP×ÕÑP—ÑS•–Nˆ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+JKˆ™š\œİİ]XÈÙXˆ\ÚÈ]\İ\İX›\Ú[™^š[™Y›Ü™H\œÚ\İ[˜ÙHŠNÂ‚ˆ˜\ˆÜ›Û™ÔİXÚÑ˜XİÜHH™]È\ÙM˜ZÙSXY‘˜XİÜJ
+NÂˆÜ›Û™ÔİXÚÑ˜XİÜK”™\ÜÛœÙ\Ë‘[œ]Y]YJÛÛÙÛİ\˜ÙK”™\XÙJˆš[™^š[‹”›ÙÜ˜[K˜ÜÈ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+JNÂˆÜ›Û™ÔİXÚÑ˜XİÜK”™\ÜÛœÙ\Ë‘[œ]Y]YJÛÛÙÛİ\˜ÙJNÂˆ˜\ˆÛÜœ™XİYİXÚÈH]ØZ]™]ÈXY”ÛÙØ\™Q[™Ú[™Y\ŠÜ›Û™ÔİXÚÑ˜XİÜJBˆ’[\[Y[\Ş[˜Ê\ÜÚYÛ›Y[Ø[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊÜ›Û™ÔİXÚÑ˜XİÜK][\ÈOHˆ	‰‚ˆÛÜœ™XİYİXÚË‘š[\Ë”Ú[™ÛJ
+K”]OHš[™^š[ˆ	‰‚ˆÜ›Û™ÔİXÚÑ˜XİÜKÛÜœ™Xİ[Û”™X\ÛÛœË[J™X\ÛÛˆO‚ˆ™X\ÛÛ‹ÛÛZ[œÊ”ÕUP×ÕÑP—ÔUˆ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+JKˆœİ]XÈÙXˆ\ÚÈ™Z™XİÈ[˜ÛÛ\]X›H[™İXYÙH™Y›Ü™H\œÚ\İ[˜ÙHŠNÂ‚ˆ˜\ˆ™Z™XİY˜XİÜHH™]È\ÙM˜ZÙSXY‘˜XİÜJ
+NÂˆ›Üˆ
+˜\ˆˆHÈˆÎÈŠÊÊBˆ™Z™XİY˜XİÜK”™\ÜÛœÙ\Ë‘[œ]Y]YJˆÛÛÙÛİ\˜ÙK”™\XÙJš[™^š[‹‹‹‹Ù\ØØ\KšœÈ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+JNÂˆBˆÂˆÈH]ØZ]™]ÈXY”ÛÙØ\™Q[™Ú[™Y\Š™Z™XİY˜XİÜJBˆ’[\[Y[\Ş[˜Ê\ÜÚYÛ›Y[Ø[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊ˜[ÙK[œØY™HÛİ\˜ÙHÚİ[™]™\ˆ\ÜÈ™]šY\ÈŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H\œ›ÜŠHÚ[ˆ
+\œ›Ü‹ÛÙHOH“SÑSÓÕUUÔ‘R‘PÕQŠBˆÂˆÚXÚÊ™Z™XİY˜XİÜK][\ÈOHËˆš[˜[Y[™Ú[™Y\ˆİ]]È˜Z[ÛÜÙYY\ˆ™YH][\ÈŠNÂˆB‚ˆËÈÙ\]Y[X[Ú[][][ÛˆÙˆHš]™H\›İ™Y™XÚ\HZ[\İÛ™\Ë‚ˆ˜\ˆ™XÚ\Q˜XİÜHH™]È\ÙM˜ZÙSXY‘˜XİÜJ
+NÂˆ˜\ˆš]™U\ÚÜÈH[[Y\˜X›K”˜[™ÙJKJK”Ù[Xİ
+ˆO‚ˆ™]È[\[Y[][Û•ÛÜšÒ][Jœ™XÚ\K]\ÚËHˆ
+È‹ˆ”™XÚ\H[\[Y[][Ûˆˆ
+È‹ˆZ[H™^™XÚ\HÛÛ\\š\ÛÛˆ™X]\™HÚ]Ø]™YÛİ\˜ÙKˆ‹ˆˆOHHÈ×HˆÈœ™XÚ\K]\ÚËHˆ
+È
+ˆHJWKˆÈ•\Ù\ˆØ[ˆ[\˜XİÚ]H™\İ[[™È™XÚ\HYÙH—JJK•Ğ\œ˜^J
+NÂˆ˜\ˆ™XÚ\T[ˆH˜ZÙT[ˆÚ]Âˆİ][™HH˜ZÙT[‹“İ][™HÚ]È\ÚÜÈHš]™U\ÚÜÈBˆNÂˆ˜\ˆ^\İ[™ÈH™]È\İ[™Ú[™Y\š[™ÔÛİ\˜ÙQš[OŠ
+NÂˆ›Üˆ
+˜\ˆˆHNÈˆHš]™U\ÚÜË“[™İÈŠÊÊBˆÂˆ˜\ˆ[HYØİ\H[[›ÙO[œ]YIÚ[™Ü™YY[ÉÏˆˆ
+Âˆİš[™ËÛÛ˜Ø]
+[[Y\˜X›K”˜[™ÙJKŠK”Ù[Xİ
+İ\O‚ˆÙXİ[Ûˆ]K\™XÚ\K\İ\IÈˆ
+Èİ\
+È‰Ï”™XÚ\H™X]\™Hˆ
+Âˆİ\
+ÈÜÙXİ[ÛˆŠJH
+ÈØ›ÙOÚ[ˆÂˆ™XÚ\Q˜XİÜK”™\ÜÛœÙ\Ë‘[œ]Y]YJœÛÛ”Ù\šX[^™\‹”Ù\šX[^™J™]ÈÂˆİ[[X\HH’[\[Y[Y™XÚ\HÛÛ\\š\ÛÛˆZ[\İÛ™Hˆ
+È‹ˆš[\ÈH™]Ö×HÈ™]ÈÂˆ]Hš[™^š[‹\œÜÙHHÛÛ\]H™XÚ\HÛÛ\\š\ÛÛˆ[\™˜XÙH‹ˆÛÛ[H[ˆHKˆ™\šYšXØ][Û“›İ\ÈH™]Ö×HÈÚXÚÈH[™Ü™YY[›İÈ[ˆœ›İÜÙ\ˆˆBˆJJNÂˆ˜\ˆ™^H]ØZ]™]ÈXY”ÛÙØ\™Q[™Ú[™Y\Š™XÚ\Q˜XİÜJK’[\[Y[\Ş[˜Êˆ\ÜÚYÛ›Y[Ú]È[ˆH™XÚ\T[‹ÛÜšÒ][HHš]™U\ÚÜÖÛˆHWKˆ^\İ[™Ñš[\ÈH^\İ[™ÈKØ[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆ›Ü™XXÚ
+˜\ˆš[H[ˆ™^‘š[\ÊBˆÂˆ^\İ[™Ë”™[[İ™P[
+š[ÜˆOˆš[Ü‹”]‘\]X[Êš[K”]ˆİš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[YÛ›Ü™PØ\ÙJJNÂˆ^\İ[™ËY
+™]È[™Ú[™Y\š[™ÔÛİ\˜ÙQš[Jš[K”]š[K”\œÜÙKˆš[KÛÛ[™]Èİš[™Ê	Ù	Ë
+Kš]™U\ÚÜÖÛˆHWK’YˆŒŒ‹LLKLŒ•ŒŒˆŠJNÂˆBˆBˆÚXÚÊ™XÚ\Q˜XİÜK][\ÈOHH	‰ˆ^\İ[™ËÛİ[OHH	‰‚ˆ[[Y\˜X›K”˜[™ÙJKJK[
+İ\Oˆ^\İ[™ÖÌKÛÛ[ÛÛZ[œÊˆ™]K\™XÚ\K\İ\IÈˆ
+Èİ\
+È‰È‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+JKˆ™š]™HÙ\]Y[X[™XÚ\H\ÜÚYÛ›Y[È™\Ù\™HHİ[][]]™HÛİ\˜ÙHŠNÂ‚ŸB‚‹ËÈ\ÙHHPNˆİšXİ™]šY]Ë[Û›H”ÓÓ‹Ù\\˜]HPQˆY[]H[™^Xİ‹ËÈ\›İ™YÛİ\˜ÙHÚ]“ÈXš[]HÈ[ˆ\İÈÜˆØ[^\›˜[ÛÛË‚Âˆ˜\ˆ\œÙYHXY”XQ[™Ú[™Y\‹”\œÙJˆˆˆÈœİ[[X\Hˆ•HÛİ\˜ÙH\È[ˆ]™[[™\ˆ]Ù\È›İY][[Ûœİ˜]H\œÚ\İ[˜ÙKˆ‹™š[™[™ÜÈ–ŞÈœÙ]™\š]Hˆ“XZ›Üˆ‹œ™\]Z\™[Y[ˆ•\ÚÜÈİ\š]™H™[ØY‹™]šY[˜ÙHˆ•HÛÙHÛ›HÙÜÈÛXÚÜÈ[™\È›ÈİÜ˜YÙHØ[‹œ™XÛÛ[Y[™][ÛˆˆYİÜ˜YÙH[™™\šYH™[ØY[ˆHœ›İÜÙ\ˆŸWK›X[X[ÚXÚÜÈ–È”™[ØYœ›İÜÙ\ˆY\ˆØ]š[™ÈH\ÚÈ[™[œÜXİİÜ˜YÙH—_HˆˆŠNÂˆÚXÚÊ\œÙY‘š[™[™ÜËÛİ[OHH	‰‚ˆ\œÙY‘š[™[™ÜÖÌK”Ù]™\š]HOH“XZ›Üˆ‹ˆš[™\[™[PHXØÙ\ÈÛ›H›İ[™Yİ[X[š[™[™ÜË›İ\İ™\İ[ÈŠNÂˆ›Ü™XXÚ
+˜\ˆ[˜[Y[ˆ™]Ö×HÂˆˆˆÈœİ[[X\Hˆ•\ÈÙ\È›İÛİ[\ÈH\İ\ÜËˆ‹™š[™[™ÜÈ–×K›X[X[ÚXÚÜÈ–×_Hˆˆ‹ˆˆˆÈœİ[[X\Hˆ•\ÈÙ\È›İÛİ[\ÈH\İ\ÜËˆ‹™š[™[™ÜÈ–ŞÈœÙ]™\š]Hˆ”\ÜÙY‹œ™\]Z\™[Y[ˆ”İÜ™H\ÚÜÈ‹™]šY[˜ÙHˆ“[ØÚÈ]šY[˜ÙHÚİ[›İ™HXØÙ\Y‹œ™XÛÛ[Y[™][ÛˆˆÚXÚÈHXİX[œ›İÜÙ\ˆ]\ˆŸWK›X[X[ÚXÚÜÈ–È”™[ØYHœ›İÜÙ\ˆ[™[œÜXİİÜ˜YÙH—_Hˆˆ‹ˆˆˆÈœİ[[X\Hˆ•\ÈÙ\È›İÛİ[\ÈH\İ\ÜËˆ‹™š[™[™ÜÈˆ›ÛÚÜÈš[™H‹›X[X[ÚXÚÜÈ–È•\İ][ˆH™X[œ›İÜÙ\ˆ]\ˆ—_Hˆˆ‹ˆˆˆÈœİ]\Èˆ”TÔÈ‹œİ[[X\Hˆ”[œÈš[™HHŸHˆˆ‚ˆJBˆÂˆHÈÈHXY”XQ[™Ú[™Y\‹”\œÙJ[˜[Y
+NÈÚXÚÊ˜[ÙKš[˜[YPHİ]]XØÙ\YŠNÈBˆØ]Ú
+İÜ™Q˜Z[\™H\œ›ÜŠHÚ[ˆ
+\œ›Ü‹ÛÙHOH“SÑSÓÕUUÔ‘R‘PÕQŠBˆÈÚXÚÊYK”PHØ[››İİ]][™[YTÔÈÜˆX[›Ü›YY™]šY]ÈŠNÈBˆBˆ˜\ˆ˜ZÙQ˜XİÜHH™]È\ÙMQ˜ZÙSXY‘˜XİÜJ
+NÂˆ˜\ˆ˜ZÙT[ˆH™]È[\[Y[][Û”[Šˆ™]Èİš[™Ê	ØIËÌŠKKK™]Èİš[™Ê	Ø‰Ë
+Kˆ™]Èİš[™Ê	ØÉË
+Kœ]Ù[ŒËNˆ‹ˆ™]È[\[Y[][Û“İ][™JˆZ[HÛX[Ù™›[™H›İ\È˜XÚÙ\ˆÚ]ÛXÚØX›HØ]™HÛÛ›ÛËˆ‹ˆÛ™]È[\[Y[][Û•ÛÜšÒ][J˜Ü™X]K]ZH‹Ü™X]HÛÜšÚ[™ÈÛÛ›ÛÈ‹ˆ’[\[Y[HÛÛ\]HYÙHÚ][˜İ[Û˜[]ÛœËˆ‹×KˆÈ”Ø]™H]Ûˆ™\ÜÛ™ÈÈ[İ\ÙH[™Ù^X›Ø\™—JWKˆÈ•™\šYHÛXÚÈ[™™[ØY™Z]š[ÜœÈ[™\[™[H—K×JKˆ™]Èİš[™Ê	Ù	Ë
+K\›İ™Y‹ŒŒ‹LLKLŒUŒŒˆ‹ˆŒŒ‹LLKLŒUŒNŒˆ‹YK\›İ™YŠNÂˆ˜\ˆ\˜ÚH™]È˜Y\˜Ú]Xİ\™T™XY[™\ÜÊ”‘PQH‹YKˆ™]Èİš[™Ê	ØÉË
+K×KˆÛ™]È˜Y\˜Ú]Xİ\™PÚÚXÙJXÚ›ÛÙŞK\İXÚÈ‹Kˆ™]Èİš[™Ê	ÙIË
+Kœİ]XË]ÙXˆ‹”İ]XÈÙXˆ‹“Ù™›[™H‹ˆ“›ÈÙ\™\ˆ‹œİ]XË]ÙXˆŠKˆ™]È˜Y\˜Ú]Xİ\™PÚÚXÙJ˜\˜Ú]Xİ\™K\İ[H‹Kˆ™]Èİš[™Ê	Ù‰Ë
+KœÚ[\H‹”Ú[\H[Ù[\È‹ˆ‘˜\İ‹“X[X[[\™˜XÙ\È‹[
+WJNÂˆ˜\ˆ[ˆH™]È[™Ú[™Y\š[™Ô[Š™]Èİš[™Ê	ÎIËÌŠK˜ZÙT[‹•\ÚÒYˆK˜ZÙT[‹”[”ÚLM‹K˜ZÙT[‹”ÜXÚYšXØ][Û”ÚLM‹ˆ˜ZÙT[‹\˜Ú]Xİ\™TÚLM‹˜ZÙT[‹“[Ù[ˆ‘Ù[™\˜]Y‹”Ûİ\˜ÙSÛ›QÙ[™\˜]Y‹[ˆŒŒ‹LLKLŒUŒŒˆ‹ŒŒ‹LLKLŒUŒÎŒˆŠNÂˆ˜\ˆš[HH™]È[™Ú[™Y\š[™ÔÛİ\˜ÙQš[Jš[™^š[‹“Ù™›[™H\[H‹ˆ[›ÙO]Û”Ø]™OØ]ÛØ›ÙOÚ[ˆ‹ˆ™]Èİš[™Ê	Î	Ë
+K˜Ü™X]K]ZH‹ŒŒ‹LLKLŒUŒÎŒˆŠNÂˆ˜\ˆXY˜XİÜHH™]È\ÙMQ˜ZÙSXY‘˜XİÜJ
+NÂˆXY˜XİÜK”ØÜš\Y™\Y\Ë‘[œ]Y]YJˆˆ‚ˆÈ™\ÜÜÚ][ÛˆˆÚ[™Ù\Ô™\]Y\İY‹œİ[[X\Hˆ”İ]XÈ™]šY]È›İ[™[ˆ[Ú\™YÛÛ›Ûˆ‹ˆ™š[™[™ÜÈ–ŞÈœÙ]™\š]Hˆ“XZ›Üˆ‹˜Ø]YÛÜHˆÛÜœ™Xİ™\ÜÈ‹œ]ˆš[™^š[‹ˆ›[™HŒK™]šY[˜ÙHˆ]Û”Ø]™OØ]Ûˆ‹š[\Xİˆ•Hš\ÚX›HÛÛ›ÛXÚÜÈ[[Ûœİ˜]YÚ\š[™Ëˆ‹ˆœ™\ÛÛ][ÛˆˆÛÛ›™XİH\›İ™YØ]™H™Z]š[Ü‹ˆ‹™\šYšXØ][Ûˆˆ’[™\[™[HÚXÚÈØ]™H[™™[ØYˆŸW_BˆˆˆŠNÂˆ˜\ˆXY™\ÜH]ØZ]™]ÈXY“XYÛÙØ\™Q[™Ú[™Y\ŠXY˜XİÜJK”™]šY]Ğ\Ş[˜Êˆ™]ÈXT™]šY]Ò[œ]
+Z[›İ\È‹\›İ™YÙ™›[™H›İ\ÈÜXÚYšXØ][Ûˆ‹ˆ˜ZÙT[‹\˜Ú[‹š[KÙš[WJKØ[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊXY˜XİÜK”\œÜÙ\Ë”Ù\]Y[˜ÙQ\]X[
+ÓXYYÙ[\œÜÙK“XYÛÙØ\™Q[™Ú[™Y\—JH	‰‚ˆXY˜XİÜK“[Ù[Ë”Ù\]Y[˜ÙQ\]X[
+ĞYÙ[›ÛS[Ù[Ù][™ÜË”™Y™\œ™Y™]šY]Ù\—JH	‰‚ˆXY˜XİÜK“›ÕÛÛÈ	‰ˆXY˜XİÜK”Ûİ\˜ÙTÙY[ˆ	‰ˆXY™\Ü‘š[™[™ÜËÛİ[OLKˆœÚ^Ù[Z[™HPQˆ›ÛH™]šY]ÜÈ[™\[™[HÚ]^XİÛİ\˜ÙH]šY[˜ÙH[™›ÈÛÛÈŠNÂˆHÂˆÈHXY“XYÛÙØ\™Q[™Ú[™Y\‹”\œÙJœÛÛ”Ù\šX[^™\‹”Ù\šX[^™JXY™\ÜÚ]Âˆš[™[™ÜÏVÛXY™\Ü‘š[™[™ÜÖÌHÚ]Ó[™ONN_W_JKš[JNÂˆÚXÚÊ˜[ÙKš[™[Y[™HXØÙ\YŠNÂˆHØ]Ú
+İÜ™Q˜Z[\™HJHÚ[ŠKÛÙOOH“SÑSÓÕUUÔ‘R‘PÕQŠHÂˆÚXÚÊYKœ™]šY]Ù\ˆØ[››İ[™[Ûİ\˜ÙH]šY[˜ÙHŠNÂˆBˆ˜\ˆXY™]R[œ][™]ÈXT™]šY]Ò[œ]
+Z[›İ\È‹\›İ™YÙ™›[™H›İ\ÈÜXÚYšXØ][Ûˆ‹ˆ˜ZÙT[‹\˜Ú[‹š[KÙš[WJNÂˆ˜\ˆXY™]Q˜XİÜO[™]È\ÙMQ˜ZÙSXY‘˜XİÜJ
+NÂˆXY™]Q˜XİÜK”ØÜš\Y˜Z[\™\Ë‘[œ]Y]YJ“SÑSÓÕUUÔ‘R‘PÕQŠNÂˆXY™]Q˜XİÜK”ØÜš\Y™\Y\Ë‘[œ]Y]YJœÛÛ”Ù\šX[^™\‹”Ù\šX[^™JXY™\ÜÚ]Âˆš[™[™ÜÏVÛXY™\Ü‘š[™[™ÜÖÌHÚ]Ó[™ONN_W_JJNÂˆXY™]Q˜XİÜK”ØÜš\Y™\Y\Ë‘[œ]Y]YJœÛÛ”Ù\šX[^™\‹”Ù\šX[^™JXY™\Ü
+JNÂˆ˜\ˆXY™XÛİ™\™YX]ØZ]™]ÈXY“XYÛÙØ\™Q[™Ú[™Y\ŠXY™]Q˜XİÜJK”™]šY]Ğ\Ş[˜ÊXY™]R[œ]Ø[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊXY™]Q˜XİÜK”™\ÜÛœÙP][\ÏOLÈ	‰ˆXY™XÛİ™\™Y‘š[™[™ÜËÛİ[OLH	‰‚ˆXY™XÛİ™\™Y‘š[™[™ÜÖÌK‘]šY[˜ÙOO[XY™\Ü‘š[™[™ÜÖÌK‘]šY[˜ÙH	‰‚ˆXY™]Q˜XİÜK“\İ\Ù\”›Û\ËÛÛZ[œÊ‘š[˜[ÛÛ\Xİ™]šY]È][\‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+OO]YH	‰‚ˆXY™]Q˜XİÜK“\İ\Ù\”›Û\ÛÛZ[œÊ”‘U’QU×ÓS‘WÔS‘ÑH‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+Kˆ›XY™]šY]È™]šY\È˜[œÜÜ[™[˜[YÜ›İ[™Y™\ÜÛœÙHÚ]İ]™[^[™È]šY[˜ÙHŠNÂˆ˜\ˆ[X™\™YXY˜XİÜO[™]È\ÙMQ˜ZÙSXY‘˜XİÜJ
+NÂˆ˜\ˆ[X™\™YXYš[OYš[HÚ]ĞÛÛ[H[—›ÙO]Û”Ø]™OØ]ÛØ›ÙO—Ú[ˆŸNÂˆ[X™\™YXY˜XİÜK”ØÜš\Y™\Y\Ë‘[œ]Y]YJœÛÛ”Ù\šX[^™\‹”Ù\šX[^™JXY™\ÜÚ]Âˆš[™[™ÜÏVÛXY™\Ü‘š[™[™ÜÖÌHÚ]Ó[™OLŸW_JJNÂˆ˜\ˆ[X™\™YXY™\İ[X]ØZ]™]ÈXY“XYÛÙØ\™Q[™Ú[™Y\Š[X™\™YXY˜XİÜJK”™]šY]Ğ\Ş[˜Êˆ™]ÈXT™]šY]Ò[œ]
+Z[›İ\È‹\›İ™YÙ™›[™H›İ\ÈÜXÚYšXØ][Ûˆ‹ˆ˜ZÙT[‹\˜Ú[‹[X™\™YXYš[KÛ[X™\™YXYš[WJKØ[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊ[X™\™YXY˜XİÜK“\İ\Ù\”›Û\ËÛÛZ[œÊŒˆ›ÙO]Û”Ø]™OØ]ÛØ›ÙOˆ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+OO]YH	‰‚ˆ[X™\™YXY™\İ[‘š[™[™ÜË”Ú[™ÛJ
+K“[™OOLˆ	‰‚ˆ[X™\™YXY™\İ[‘š[™[™ÜË”Ú[™ÛJ
+K‘]šY[˜ÙOOH]Û”Ø]™OØ]Ûˆ‹ˆ›XY™]šY]Ù\ˆÙY\ÈXİX[[X™\™YÛİ\˜ÙH]İÜ™\ÈÛ›H^XİÜšYÚ[˜[]šY[˜ÙHŠNÂˆ˜\ˆXY^]\İY˜XİÜO[™]È\ÙMQ˜ZÙSXY‘˜XİÜJ
+NÂˆ›Ü™XXÚ
+˜\ˆÛÙH[ˆ™]Ö×^È“SÑSÕS’ÒS‘×ÓÓ“H‹“SÑSÓÕUUÕ•SĞUQ‹“SÑSÓÕUUÔ‘R‘PÕQŸJBˆXY^]\İY˜XİÜK”ØÜš\Y˜Z[\™\Ë‘[œ]Y]YJÛÙJNÂˆHÂˆÏX]ØZ]™]ÈXY“XYÛÙØ\™Q[™Ú[™Y\ŠXY^]\İY˜XİÜJK”™]šY]Ğ\Ş[˜ÊXY™]R[œ]Ø[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊ˜[ÙK™˜Z[Y™]šY]È]\İ›İ™HX[Y˜Xİ\™YŠNÂˆHØ]Ú
+İÜ™Q˜Z[\™HJHÚ[ŠKÛÙOOH“SÑSÓÕUUÔ‘R‘PÕQŠHÂˆÚXÚÊXY^]\İY˜XİÜK”™\ÜÛœÙP][\ÏOLË›XY™]šY]È^]\İÈ›İ[™Y™\ÜÛœÙH™XÛİ™\H[™˜Z[ÈÛÜÙYŠNÂˆBˆ˜\ˆXY[˜]˜Z[X›Q˜XİÜO[™]È\ÙMQ˜ZÙSXY‘˜XİÜJ
+NÂˆXY[˜]˜Z[X›Q˜XİÜK”ØÜš\Y˜Z[\™\Ë‘[œ]Y]YJ“ĞĞSÓSÑSÕSURSP“HŠNÂˆHÂˆÏX]ØZ]™]ÈXY“XYÛÙØ\™Q[™Ú[™Y\ŠXY[˜]˜Z[X›Q˜XİÜJK”™]šY]Ğ\Ş[˜ÊXY™]R[œ]Ø[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊ˜[ÙK[˜]˜Z[X›H™]šY]Ù\ˆ]\İ›İ™H™\XÙYŠNÂˆHØ]Ú
+İÜ™Q˜Z[\™HJHÚ[ŠKÛÙOOH“ĞĞSÓSÑSÕSURSP“HŠHÂˆÚXÚÊXY[˜]˜Z[X›Q˜XİÜK”™\ÜÛœÙP][\ÏOLK›XY™]šY]ÈÙ\È›İ™]H[˜]˜Z[X›H›İšY\ˆÜˆİXœİ]]H[Ù[ÈŠNÂˆBˆ˜\ˆ\ÜÙ\ÜÛY[H]ØZ]™]ÈXY”XQ[™Ú[™Y\Š˜ZÙQ˜XİÜJK”™]šY]Ğ\Ş[˜Êˆ™]ÈXT™]šY]Ò[œ]
+Z[›İ\È‹\›İ™YÙ™›[™H›İ\ÈÜXÚYšXØ][Ûˆ‹ˆ˜ZÙT[‹\˜Ú[‹š[KÙš[WJKØ[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊ\ÜÙ\ÜÛY[‘š[™[™ÜËÛİ[OHH	‰‚ˆ˜ZÙQ˜XİÜK”\œÜÙ\Ë”Ù\]Y[˜ÙQ\]X[
+ÓXYYÙ[\œÜÙK”XQ[™Ú[™Y\—JH	‰‚ˆ˜ZÙQ˜XİÜK“[Ù[Ë”Ù\]Y[˜ÙQ\]X[
+Èœ]Ù[ŒËNˆ—JH	‰‚ˆ˜ZÙQ˜XİÜK”XT›ÛTÙY[ˆ	‰ˆ˜ZÙQ˜XİÜK“›ÕÛÛÈ	‰‚ˆ˜ZÙQ˜XİÜK”Ûİ\˜ÙTÙY[‹ˆ™šY™X[PQˆYÙ[[™\[™[H[œÜXİÈ^XİÛİ\˜ÙHÚ]İ]ÛÛÈŠNÂˆ˜\ˆÛÛ\Xİ˜XİÜHH™]È\ÙMQ˜ZÙSXY‘˜XİÜJ
+NÂˆÛÛ\Xİ˜XİÜK”ØÜš\Y™\Y\Ë‘[œ]Y]YJˆˆÈœİ[[X\Hˆ“›İ˜[Y‹™š[™[™ÜÈ–×K›X[X[ÚXÚÜÈ–×_HˆˆŠNÂˆÛÛ\Xİ˜XİÜK”ØÜš\Y™\Y\Ë‘[œ]Y]YJˆˆÈœİ]\Èˆ”TÔÈ‹œİ[[X\Hˆ’[™[Y™\šYšXØ][ÛˆŸHˆˆŠNÂˆÛÛ\Xİ˜XİÜK”ØÜš\Y™\Y\Ë‘[œ]Y]YJˆˆÈœİ[[X\Hˆ”İ]XÈÛİ\˜ÙHİ[™YYÈH[˜İ[Û˜[İÜ˜YÙHÚXÚËˆ‹™š[™[™ÜÈ–×K›X[X[ÚXÚÜÈ–ÈÚXÚÈİÜ˜YÙH\œÚ\İ[˜ÙHY\ˆœ›İÜÙ\ˆ™[ØY—_HˆˆŠNÂˆ˜\ˆÛÛ\Xİ\ÜÙ\ÜÛY[H]ØZ]™]ÈXY”XQ[™Ú[™Y\ŠÛÛ\Xİ˜XİÜJK”™]šY]Ğ\Ş[˜Êˆ™]ÈXT™]šY]Ò[œ]
+Z[›İ\È‹\›İ™YÙ™›[™H›İ\ÈÜXÚYšXØ][Ûˆ‹ˆ˜ZÙT[‹\˜Ú[‹š[KÙš[WJKØ[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊÛÛ\Xİ\ÜÙ\ÜÛY[“X[X[ÚXÚÜËÛİ[OHH	‰‚ˆÛÛ\Xİ˜XİÜK”ØÜš\Y™\Y\ËÛİ[OH	‰ˆÛÛ\Xİ˜XİÜK“›ÕÛÛËˆ”PHØ[ˆ™XÛİ™\ˆœ›ÛHÛÈX[›Ü›YY™\ÜÈ\Ú[™ÈHš[˜[›İ[™YÛÛ\Xİ™\ÜÚ]İ]Ü˜[[™ÈÛÛÈŠNÂˆ˜\ˆ˜[œÜÜXHH™]È\ÙMQ˜ZÙSXY‘˜XİÜJ
+NÂˆ˜[œÜÜXK”ØÜš\Y˜Z[\™\Ë‘[œ]Y]YJ“SÑSÕS’ÒS‘×ÓÓ“HŠNÂˆ˜[œÜÜXK”ØÜš\Y˜Z[\™\Ë‘[œ]Y]YJ“SÑSÓÕUUÕ•SĞUQŠNÂˆ˜[œÜÜXK”ØÜš\Y™\Y\Ë‘[œ]Y]YJˆˆÈœİ[[X\Hˆ”™]šY]ÈÛÛ\]YÚ]İ]ÛZ[Z[™È[H[[YHÚXÚÜËˆ‹™š[™[™ÜÈ–×K›X[X[ÚXÚÜÈ–È’[œÜXİœ›İÜÙ\ˆ™Z]š[Üˆ›ÜˆHØ]™HÛÛ›Û—_HˆˆŠNÂˆ˜\ˆ˜[œÜÜ™]šY]ÈH]ØZ]™]ÈXY”XQ[™Ú[™Y\Š˜[œÜÜXJK”™]šY]Ğ\Ş[˜Êˆ™]ÈXT™]šY]Ò[œ]
+Z[›İ\È‹\›İ™YÙ™›[™H›İ\ÈÜXÚYšXØ][Ûˆ‹ˆ˜ZÙT[‹\˜Ú[‹š[KÙš[WJKØ[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊ˜[œÜÜ™]šY]Ë“X[X[ÚXÚÜËÛİ[OHH	‰‚ˆ˜[œÜÜXK”ØÜš\Y˜Z[\™\ËÛİ[OH	‰‚ˆ˜[œÜÜXK”ØÜš\Y™\Y\ËÛİ[OH	‰ˆ˜[œÜÜXK“›ÕÛÛËˆ”PH™]šY\ÈØY™H˜[œÜÜ™Z™Xİ[ÛˆØ]YÛÜšY\ÈÚ]HØ[YH›İ[™YYÙ]ŠNÂˆBˆÂˆÈHØØ[XYÚ]ÛY[”™XY\ÜÚ\İ[ÛÛ[
+ˆˆˆÈ™Û™WÜ™X\ÛÛˆˆ›[™İ‹›Y\ÜØYÙHÈ˜ÛÛ[ˆßHŸ_Hˆˆ‹XYYÙ[\œÜÙK”XQ[™Ú[™Y\ŠNÂˆÚXÚÊ˜[ÙK[˜Ø]YPHİ]]]\İ™H™Z™XİYŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H\œ›ÜŠHÚ[ˆ
+\œ›Ü‹ÛÙHOH“SÑSÓÕUUÕ•SĞUQŠBˆÈÚXÚÊYK”PH˜[œÜÜ™\ÜÈ[˜Ø]Yİ]]Ú]İ]^ÜÚ[™È™\ÜÛœÙHŠNÈBˆ˜\ˆ[™\İYØ][ÛˆH™]È[™Ú[™Y\š[™Ô[‘]™[
+‹ˆ‘[™Ú[™Y\]\Ò[œÜXİY‹ˆ”ÛÙØ\™Q[™Ú[™Y\ˆ\ÙY]\Ë™š[™ÜŞ[X›ÛÈÛˆXØÙ\YÛİ\˜ÙHˆ
+Âˆœ™]š\Ú[ÛˆLŒÍMÎXXˆ
+ˆ™\İ[ÊH‹ˆŒŒ‹LLKLŒUŒŒŒˆŠNÂˆ˜\ˆ™X\ÜÙ\ÜÙYH]ØZ]™]ÈXY”XQ[™Ú[™Y\Š˜ZÙQ˜XİÜJK”™]šY]Ğ\Ş[˜Êˆ™]ÈXT™]šY]Ò[œ]
+Z[›İ\È‹\›İ™YÙ™›[™H›İ\ÈÜXÚYšXØ][Ûˆ‹ˆ˜ZÙT[‹\˜Ú[‹š[KÙš[WKÚ[™\İYØ][Û—JKˆØ[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊ™X\ÜÙ\ÜÙY‘š[™[™ÜËÛİ[OHH	‰‚ˆ˜ZÙQ˜XİÜK’[œÜXİ[ÛÛÛ^ÙY[ˆ	‰‚ˆ˜ZÙQ˜XİÜK“›ÕÛÛËˆš[™\[™[PH™XÙZ]™\È›İ[™YÜİ[ÙÙÙY[™Ú[™Y\š[™È[™\İYØ][ÛˆÛÛ^Ú]İ]ØZ[š[™ÈÛÛÈŠNÂˆ˜\ˆ›Øİ\ÙY™]šY]ÈH]ØZ]™]ÈXY”XQ[™Ú[™Y\Š˜ZÙQ˜XİÜJK”™]šY]Ğ\Ş[˜Êˆ™]ÈXT™]šY]Ò[œ]
+Z[›İ\È‹\›İ™YÙ™›[™H›İ\ÈÜXÚYšXØ][Ûˆ‹ˆ˜ZÙT[‹\˜Ú[‹š[KÙš[WKÚ[™\İYØ][Û—K[ˆÛ™]È™\Z\‘š[™[™Ô™Y™\™[˜ÙJš[™^š[‹“XZ›Üˆ‹ˆ”Ø]™H]Ûˆ\È›İÛÛ›™XİYÈ\œÚ\İ[İÜ˜YÙH‹ˆİ\œ™[Ûİ\˜ÙHXÛ\™\È]ÛˆÚ]İ]ÛÜšÚ[™ÈØ]™HÙÚXÈ‹ˆ”™XÚXÚÈØ]™H™Z]š[ÜˆY\ˆÛİ\˜ÙHY]‹’[\[Y[][Û‘Y™XİŠWJKˆØ[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊ›Øİ\ÙY™]šY]Ë‘š[™[™ÜËÛİ[OHH	‰‚ˆ˜ZÙQ˜XİÜK”™\Z\‘›Øİ\ÔÙY[ˆ	‰‚ˆ˜ZÙQ˜XİÜK“›ÕÛÛËˆœÜİ\™\Z\ˆ[™\[™[PH™XÙZ]™\ÈİÛ™\‹XÛÛ™š\›YY\™Ù]\ÈH™XÚXÚË›İ›ÛÙˆÙˆ™\Z\ˆŠNÂŸB‚‹ËÈXØÙ\[˜ÙHY[]Y\È[™ÛÛœÛÛY][Ûˆ\™H]\›Z[š\İXÈ[™È›İ\›‚‹ËÈİ]XÈÚ[[˜ÙHÜˆ[Ù[\ÜÙ\[ÛœÈ[È[[YH]šY[˜ÙK‚Âˆ˜\ˆ]šY[˜ÙT[ˆH™]È[\[Y[][Û”[Š™]Èİš[™Ê	ØIËÌŠK‹Kˆ™]Èİš[™Ê	Ø‰Ë
+K™]Èİš[™Ê	ØÉË
+Kœ]Ù[ŒËNˆ‹ˆ™]È[\[Y[][Û“İ][™J›İ[™YXØÙ\[˜ÙH]šY[˜ÙHš^\™Kˆ‹ˆÛ™]È[\[Y[][Û•ÛÜšÒ][JœØ]™H‹”Ø]™H›İ\È‹’[\[Y[Ø]š[™Ëˆ‹×KˆÈ”Ø]™H›İ\ÈXÜ›ÜÜÈœ›İÜÙ\ˆ™\İ\È‹’[™H[˜[Y[œ]—JKˆ™]È[\[Y[][Û•ÛÜšÒ][J™Y]‹‘Y]›İ\È‹’[\[Y[Y][™Ëˆ‹ÈœØ]™H—KˆÈ’[™H[˜[Y[œ]‹‘Y][ˆ^\İ[™È›İH—JWK×K×JKˆ™]Èİš[™Ê	Ù	Ë
+K”İ\\œÙYY‹ŒŒ‹LLKLŒUŒŒˆ‹ˆŒŒ‹LLKLŒUŒNŒˆ‹˜[ÙK”ÕSWĞT“ÕSÈŠNÂˆ˜\ˆ]šY[˜ÙT™]šY]ÈH™]ÈXT™]šY]Ô[Š™]Èİš[™Ê	ÙIËÌŠK]šY[˜ÙT[‹•\ÚÒYˆ™]Èİš[™Ê	Ù‰ËÌŠK™]Èİš[™Ê	ÌIË
+K]šY[˜ÙT[‹”™]š\Ú[Û‹ˆ]šY[˜ÙT[‹”[”ÚLM‹]šY[˜ÙT[‹”ÜXÚYšXØ][Û•™\œÚ[Û‹ˆ]šY[˜ÙT[‹”ÜXÚYšXØ][Û”ÚLM‹]šY[˜ÙT[‹\˜Ú]Xİ\™TÚLM‹ˆ]šY[˜ÙT[‹“[Ù[”™]šY]ÙY‹”İ]XÔ™]šY]ĞÛÛ\]H‹[ˆŒŒ‹LLKLŒUŒŒˆ‹ŒŒ‹LLKLŒUŒÎŒˆŠNÂˆ˜\ˆØ]™PÛÛ˜Ù\›ˆH™]ÈXQš[™[™Ê“Z[›Üˆ‹”Ø]™H›İ\ÈXÜ›ÜÜÈœ›İÜÙ\ˆ™\İ\È‹ˆ•HÛİ\˜ÙHÙ\È›İ™\İÜ™HØ]™Y›İ\ÈÛˆİ\\ˆ‹ˆ’[œÜXİH[š]X[^˜][Ûˆ][™[™\[™[H\İ™\İ\ˆ‹œØ]™NŒHŠNÂˆ˜\ˆ[XšYİ[İ\ĞÛÛ˜Ù\›ˆH™]ÈXQš[™[™Ê“XZ›Üˆ‹’[™H[˜[Y[œ]‹ˆ•HİX›Z]Y›Ü›H[™\ˆÙ\È›İ™Z™Xİ[ˆ[\Hİš[™Ëˆ‹ˆÚXÚÈH[™\ˆYØZ[œİ[\H[œ]ˆŠNÂˆ˜\ˆ[˜[Y[šÈH[XšYİ[İ\ĞÛÛ˜Ù\›ˆÚ]ÈÜš]\š[Û’YH[šÛ›İÛŒHˆNÂˆ˜\ˆ^XÚ][šÈH[XšYİ[İ\ĞÛÛ˜Ù\›ˆÚ]ÈÜš]\š[Û’YH™Y]ŒHˆNÂˆ˜\ˆ]šY[˜ÙT™\ÜÈH™]Ö×HÂˆ™]ÈXQš[T™\Ü
+˜\šœÈ‹™]Èİš[™Ê	Ì‰Ë
+Kˆ™]ÈXQš[P\ÜÙ\ÜÛY[
+”İ]XÈØœÙ\˜][ÛœÈÛ›Kˆ‹ˆÜØ]™PÛÛ˜Ù\›‹Ø]™PÛÛ˜Ù\›ˆÚ]ÈÙ]™\š]HH“XZ›ÜˆˆKˆ[XšYİ[İ\ĞÛÛ˜Ù\›‹^XÚ][šË[˜[Y[š×KÈ•\İØ]š[™È›İ\È[ˆHœ›İÜÙ\‹ˆ—JKˆŒŒ‹LLKLŒUŒÎŒˆŠKˆ™]ÈXQš[T™\Ü
+š[™^š[‹™]Èİš[™Ê	ÌÉË
+Kˆ™]ÈXQš[P\ÜÙ\ÜÛY[
+”İ]XÈØœÙ\˜][ÛœÈÛ›Kˆ‹ÜØ]™PÛÛ˜Ù\›—KˆÈ•\İØ]š[™È›İ\È[ˆHœ›İÜÙ\‹ˆ—JKŒŒ‹LLKLŒUŒÎŒˆŠBˆNÂˆËÈÜ›İ[™]šY[˜ÙHÛˆHš[X\HÛİ\˜ÙH[Û™K›İHÛÛ\[š[Û‹[Ù[ˆËÈ^[˜][ÛˆÜˆÛİ\˜ÙH[™[ÜKˆ[˜[Y][İ\È™[XZ[ˆ\İ\Ù\Ë‚ˆÛÛœİİš[™Èš[X\Q]šY[˜ÙTÛİ\˜ÙHH˜ÛÛœİØ]™HH
+
+HOˆØØ[İÜ˜YÙKœÙ]][J	Û›İ\ÉË	ÜØ]™Y	ÊNÈÂˆ˜\ˆÜ›İ[™YHXPXØÙ\[˜ÙT›Ú™Xİ[Û‹‘Ü›İ[™
+]šY[˜ÙT[‹š[X\Q]šY[˜ÙTÛİ\˜ÙKˆ™]ÈXQš[P\ÜÙ\ÜÛY[
+”İ]XÈØœÙ\˜][ÛœÈÛ›Kˆ‹ˆÜØ]™PÛÛ˜Ù\›ˆÚ]ÈÛİ\˜ÙQ^Ù\œH›ØØ[İÜ˜YÙKœÙ]][HˆKˆ[XšYİ[İ\ĞÛÛ˜Ù\›ˆÚ]ÈÛİ\˜ÙQ^Ù\œH™˜XœšXØ]Y]™[[™\ˆˆWKˆÈ•\İØ]š[™È›İ\È[ˆHœ›İÜÙ\‹ˆ—KˆÛ™]ÈXR[\[Y[][Û‘]šY[˜ÙJœØ]™NŒH‹›ØØ[İÜ˜YÙKœÙ]][H‹ˆ•HÛİ\˜ÙHÛÛZ[œÈH\œÚ\İ[˜ÙHØ[ˆŠKˆ™]ÈXR[\[Y[][Û‘]šY[˜ÙJœØ]™NŒH‹›ØØ[İÜ˜YÙKœÙ]][H‹ˆ‘\XØ]HØœÙ\˜][ÛˆÙˆ\œÚ\İ[˜ÙKˆŠKˆ™]ÈXR[\[Y[][Û‘]šY[˜ÙJ[šÛ›İÛŒH‹›ØØ[İÜ˜YÙKœÙ]][H‹ˆ•\ÈÜš]\š[ÛˆÙ\È›İ^\İ[ˆH[‹ˆŠKˆ™]ÈXR[\[Y[][Û‘]šY[˜ÙJ™Y]Œˆ‹™˜XœšXØ]Y]™[[™\ˆ‹ˆ•\È][İ][Ûˆ\È›İ\ÙˆHš[X\HÛİ\˜ÙKˆŠWJJNÂˆÚXÚÊÜ›İ[™Y‘š[™[™ÜÖÌK”Ûİ\˜ÙQ^Ù\œOH›ØØ[İÜ˜YÙKœÙ]][Hˆ	‰‚ˆÜ›İ[™Y‘š[™[™ÜÖÌWK”Ûİ\˜ÙQ^Ù\œ\È[	‰‚ˆÜ›İ[™Y’[\[Y[][Û‘]šY[˜ÙOËÛİ[OHKˆ›]\˜[Ûİ\˜ÙHÜ›İ[™[™È\ØØ\™È˜XœšXØ]Y]šY[˜ÙH[™[šÛ›İÛˆÜš]\š[Ûˆ[šÜÈŠNÂˆ˜\ˆÜ›İ[™Y›Ú™Xİ[ÛˆHXPXØÙ\[˜ÙT›Ú™Xİ[Û‹Z[
+]šY[˜ÙT™]šY]Ë]šY[˜ÙT[‹ˆÛ™]ÈXQš[T™\Ü
+˜\šœÈ‹™]Èİš[™Ê	Ì‰Ë
+KÜ›İ[™YˆŒŒ‹LLKLŒUŒÎŒˆŠWJNÂˆ˜\ˆÜ›İ[™YÜš]\š[ÛˆHÜ›İ[™Y›Ú™Xİ[Û‹Üš]\šXK”Ú[™ÛJÈOˆËÜš]\š[Û‹’YOHœØ]™NŒHŠNÂˆÚXÚÊÜ›İ[™YÜš]\š[Û‹”İ]XÔİ]\ÈOH‘]šY[˜ÙP[™ÛÛ˜Ù\›ˆˆ	‰‚ˆÜ›İ[™YÜš]\š[Û‹’[\[Y[][Û’[™XØ]ÜœË”Ú[™ÛJ
+K”Ûİ\˜ÙQ^Ù\œOH›ØØ[İÜ˜YÙKœÙ]][Hˆ	‰‚ˆÜ›İ[™YÜš]\š[Û‹’[\[Y[][Û’[™XØ]ÜœË”Ú[™ÛJ
+K”]OH˜\šœÈˆ	‰‚ˆÜ›İ[™YÜš]\š[Û‹•™\šYšXØ][Û”İ]\ÈOH”™\]Z\™\Õ\İ[™È‹ˆœÜÚ]]™Hİ]XÈ]šY[˜ÙHØ[ˆÛÙ^\İÚ][ˆ[œ™\ÛÛ™YÛÛ˜Ù\›ˆÚ]İ]\ÜÚ[™ÈH\İŠNÂˆ˜\ˆÜÚ]]™SÛ›HHXPXØÙ\[˜ÙT›Ú™Xİ[Û‹Z[
+]šY[˜ÙT™]šY]Ë]šY[˜ÙT[‹ˆÛ™]ÈXQš[T™\Ü
+˜\šœÈ‹™]Èİš[™Ê	Ì‰Ë
+KÜ›İ[™YÚ]Èš[™[™ÜÈH×HKˆŒŒ‹LLKLŒUŒÎŒˆŠWJNÂˆÚXÚÊÜÚ]]™SÛ›KÜš]\šXK”Ú[™ÛJÈOˆËÜš]\š[Û‹’YOHœØ]™NŒHŠK”İ]XÔİ]\ÈOBˆ’[\[Y[][Û‘]šY[˜ÙHˆ	‰‚ˆÜÚ]]™SÛ›KÜš]\šXK[
+ÈOˆË•™\šYšXØ][Û”İ]\ÈOH”™\]Z\™\Õ\İ[™ÈŠKˆœÜÚ]]™K[Û›H]šY[˜ÙH™]™\ˆ[\Y\È™\šYšYY™Z]š[ÜˆŠNÂ‚ˆ˜\ˆÜ›ÜÜĞØ]\ÙHHØ]™PÛÛ˜Ù\›ˆÚ]ÈÛİ\˜ÙQ^Ù\œH›ØØ[İÜ˜YÙKœÙ]][HˆNÂˆ˜\ˆØ]\ÙQš[HH™]È[™Ú[™Y\š[™ÔÛİ\˜ÙQš[J˜\šœÈ‹”\œÚ\İ[˜ÙH‹š[X\Q]šY[˜ÙTÛİ\˜ÙKˆ™]Èİš[™Ê	Ì‰Ë
+KœØ]™H‹ŒŒ‹LLKLŒUŒÎŒˆŠNÂˆ˜\ˆØœÙ\˜][ÛˆH™]ÈXPÜ›ÜÜÑš[SØœÙ\˜][ÛŠœØ]™NŒH‹˜\šœÈ‹ˆ›ØØ[İÜ˜YÙKœÙ]][H‹•H›Ü›H\[™ÈÛˆHÛÛ\[š[ÛˆİÜ˜YÙH[™\‹ˆŠNÂˆ˜\ˆ™[]YHXPXØÙ\[˜ÙT›Ú™Xİ[Û‹‘Ü›İ[™Ü›ÜÜÑš[J]šY[˜ÙT[‹š[™^š[‹ˆØØ]\ÙQš[WK™]ÈXQš[P\ÜÙ\ÜÛY[
+”İ]XÈÜ›ÜÜËYš[HØœÙ\˜][ÛœËˆ‹ˆ×KÈÚXÚÈHØ]™Y]H[ˆ[ˆ[™\[™[œ›İÜÙ\‹ˆ—KˆÜ›ÜÜÑš[SØœÙ\˜][ÛœÎˆÛØœÙ\˜][Û‹ˆØœÙ\˜][ÛˆÚ]È^[˜][ÛˆH”™\X]YØœÙ\˜][ÛˆÙˆHØ[YHØ]\ÙKˆˆKˆØœÙ\˜][ÛˆÚ]ÈØ]\ÙT]H‹‹‹Ø\šœÈˆKˆØœÙ\˜][ÛˆÚ]ÈØ]\ÙQ^Ù\œH™˜XœšXØ]Y[™\ˆˆKˆØœÙ\˜][ÛˆÚ]ÈÜš]\š[Û’YH[šÛ›İÛŒHˆKˆØœÙ\˜][ÛˆÚ]ÈØ]\ÙT]Hš[™^š[ˆWJJNÂˆÚXÚÊ™[]YÜ›ÜÜÑš[SØœÙ\˜][ÛœÏËÛİ[OHKˆ˜Ü›ÜÜËYš[H]šY[˜ÙH™\]Z\™\È^XİYZ]YÛÛ\[š[Ûˆ]^Ù\œ[™Üš]\š[ÛˆŠNÂˆ˜\ˆ™XÛÛ˜Ú[YHXPXØÙ\[˜ÙT›Ú™Xİ[Û‹Z[
+]šY[˜ÙT™]šY]Ë]šY[˜ÙT[‹ˆÛ™]ÈXQš[T™\Ü
+˜\šœÈ‹Ø]\ÙQš[K”ÚLM‹ˆ™]ÈXQš[P\ÜÙ\ÜÛY[
+”İ]XÈØ]\ÙH™]šY]ÈÛ›Kˆ‹ØÜ›ÜÜĞØ]\ÙWKˆÈ’[™\[™[H\İ™\İÜ˜][Û‹ˆ—JKŒŒ‹LLKLŒUŒÎŒˆŠKˆ™]ÈXQš[T™\Ü
+š[™^š[‹™]Èİš[™Ê	ÌÉË
+K™[]YˆŒŒ‹LLKLŒUŒÎŒˆŠWJNÂˆÚXÚÊ™XÛÛ˜Ú[Y‘š[™[™ÜËÛİ[OHH	‰‚ˆ™XÛÛ˜Ú[Y‘š[™[™ÜË”Ú[™ÛJ
+K”]OH˜\šœÈˆ	‰‚ˆ™XÛÛ˜Ú[YÜ›ÜÜÑš[Q]šY[˜ÙK”Ú[™ÛJ
+K”™[]Yš[™[™Ò[™^OH	‰‚ˆ™XÛÛ˜Ú[YÜ›ÜÜÑš[Q]šY[˜ÙK”Ú[™ÛJ
+K“ØœÙ\™Yœ›ÛT]OHš[™^š[ˆ	‰‚ˆ™XÛÛ˜Ú[YÜš]\šXK[
+ÈOˆË•™\šYšXØ][Û”İ]\ÈOH”™\]Z\™\Õ\İ[™ÈŠKˆ˜Ü›ÜÜËYš[HØœÙ\˜][Ûˆ[šÜÈÈH[™\[™[H™]šY]ÙYØ]\ÙHÚ]İ]Y[™ÈH™\Z\ˆ\™Ù]ŠNÂˆ˜\ˆ[›X]ÚYHXPXØÙ\[˜ÙT›Ú™Xİ[Û‹Z[
+]šY[˜ÙT™]šY]Ë]šY[˜ÙT[‹ˆÛ™]ÈXQš[T™\Ü
+š[™^š[‹™]Èİš[™Ê	ÌÉË
+K™[]YˆŒŒ‹LLKLŒUŒÎŒˆŠWJNÂˆÚXÚÊ[›X]ÚY‘š[™[™ÜËÛİ[OH	‰‚ˆ[›X]ÚYÜ›ÜÜÑš[Q]šY[˜ÙK”Ú[™ÛJ
+K”™[]Yš[™[™Ò[™^\È[ˆ[œ™\ÛÛ™YÛÛ\[š[ÛˆØœÙ\˜][ÛˆØ[››İÜ™X]HH™\Z\ˆš[™[™ÈŠNÂˆ˜\ˆ[XšYİ[İ\ĞØ]\ÙHHXPXØÙ\[˜ÙT›Ú™Xİ[Û‹Z[
+]šY[˜ÙT™]šY]Ë]šY[˜ÙT[‹ˆÛ™]ÈXQš[T™\Ü
+˜\šœÈ‹Ø]\ÙQš[K”ÚLM‹ˆ™]ÈXQš[P\ÜÙ\ÜÛY[
+•ÛÈ\İ[˜İİ]XÈÛÛ˜Ù\›œËˆ‹ˆØÜ›ÜÜĞØ]\ÙKÜ›ÜÜĞØ]\ÙHÚ]È™XÛÛ[Y[™][ÛˆHÚXÚÈHY™™\™[™\İÜ˜][Ûˆ›Ø›[KˆˆWKˆÈ’[™\[™[H\İ™\İÜ˜][Û‹ˆ—JKŒŒ‹LLKLŒUŒÎŒˆŠKˆ™]ÈXQš[T™\Ü
+š[™^š[‹™]Èİš[™Ê	ÌÉË
+K™[]YˆŒŒ‹LLKLŒUŒÎŒˆŠWJNÂˆÚXÚÊ[XšYİ[İ\ĞØ]\ÙK‘š[™[™ÜËÛİ[OHˆ	‰‚ˆ[XšYİ[İ\ĞØ]\ÙKÜ›ÜÜÑš[Q]šY[˜ÙK”Ú[™ÛJ
+K”™[]Yš[™[™Ò[™^\È[ˆ˜[XšYİ[İ\ÈØ]\ÙHX]Ú\È™[XZ[ˆ[œ™\ÛÛ™Y[™\İ[˜İš[™[™ÜÈ\™H™\Ù\™YŠNÂ‚ˆ˜\ˆ]šY[˜ÙHHXPXØÙ\[˜ÙT›Ú™Xİ[Û‹Z[
+]šY[˜ÙT™]šY]Ë]šY[˜ÙT[‹]šY[˜ÙT™\ÜÊNÂˆÚXÚÊ]šY[˜ÙK”[”ÚLMˆOH]šY[˜ÙT[‹”[”ÚLMˆ	‰‚ˆ]šY[˜ÙK”Ûİ\˜ÙTÚLMˆOH]šY[˜ÙT™]šY]Ë”Ûİ\˜ÙTÚLMˆ	‰‚ˆ]šY[˜ÙKÜš]\šXKÛİ[OH	‰ˆ]šY[˜ÙK”˜]Ñš[™[™ĞÛİ[OHˆ	‰‚ˆ]šY[˜ÙK‘š[™[™ÜËÛİ[OH	‰ˆ]šY[˜ÙK•[›X\Yš[™[™ĞÛİ[OHKˆ˜XØÙ\[˜ÙH›Ú™Xİ[Ûˆš[™È\İÜšXØ[[ˆ[™Ü›İ\È^XİØ[YKYš[HØœÙ\˜][ÛœÈŠNÂˆ˜\ˆØ]™YÜ›İ\H]šY[˜ÙK‘š[™[™ÜË”Ú[™ÛJÈOˆË”]OH˜\šœÈˆ	‰ˆËÜš]\š[Û’YOHœØ]™NŒHŠNÂˆÚXÚÊØ]™YÜ›İ\’[™^OHH	‰ˆØ]™YÜ›İ\“ÜšYÚ[˜[[™XÙ\Ë”Ù\]Y[˜ÙQ\]X[
+ÌWJH	‰‚ˆ]šY[˜ÙK‘š[™[™ÜË[JÈOˆË”]OHš[™^š[ˆ	‰ˆËÜš]\š[Û’YOHœØ]™NŒHŠH	‰‚ˆ]šY[˜ÙKÜš]\šXK”Ú[™ÛJÈOˆËÜš]\š[Û‹’YOHœØ]™NŒHŠKÛÛ˜Ù\›Ûİ[OHˆ	‰‚ˆ]šY[˜ÙKÜš]\šXK”Ú[™ÛJÈOˆËÜš]\š[Û‹’YOH™Y]ŒHŠKÛÛ˜Ù\›Ûİ[OHH	‰‚ˆ]šY[˜ÙKÜš]\šXK[
+ÈOˆË•™\šYšXØ][Û”İ]\ÈOH”™\]Z\™\Õ\İ[™ÈŠH	‰‚ˆ]šY[˜ÙKÜš]\šXK”Ú[™ÛJÈOˆËÜš]\š[Û‹’YOH™Y]ŒˆŠK”İ]XÔİ]\ÈOH“›Ó[šÙYÛÛ˜Ù\›ˆ‹ˆ™\XØ]HÜ›İ\ÙY\È^Xİ™\Z\ˆ[™^[™Y™™\š[™Èš[HØÛÜNÈ›ÈÜš]\š[Ûˆ\ÜÙ\ÈŠNÂˆBˆÂˆÈHXPXØÙ\[˜ÙT›Ú™Xİ[Û‹Z[
+]šY[˜ÙT™]šY]Ëˆ]šY[˜ÙT[ˆÚ]È[”ÚLMˆH™]Èİš[™Ê	ÎIË
+HK]šY[˜ÙT™\ÜÊNÂˆÚXÚÊ˜[ÙK˜XØÙ\[˜ÙH]\İ™Z™Xİ[›İ\ˆ[ˆŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H\œ›ÜŠHÚ[ˆ
+\œ›Ü‹ÛÙHOH”ÓÕTÑWĞÒS‘ÑQŠBˆÂˆÚXÚÊYK˜XØÙ\[˜ÙH™Z™XİÈZ\ÛX]ÚY[ˆY[]HŠNÂˆBŸB‚‹ËÈNŒNˆ[™\[™[PQˆPHÙ[XİÈ›İ[™YÛİ\˜ÙH[œÜXİ[ÛœË™XÙZ]™\Â‹ËÈÜİZ\ÜİYY]šY[˜ÙK[™İ[Ø[››İXØÙ\ÜÈ[›İ\ˆš[HÜˆ[ˆÛÛË‚Âˆ˜\ˆ˜XİÜHH™]È\ÙMQ˜ZÙSXY‘˜XİÜJ
+NÂˆ˜\ˆ[ˆH™]È[\[Y[][Û”[Š™]Èİš[™Ê	ØIËÌŠKKKˆ™]Èİš[™Ê	Ø‰Ë
+K™]Èİš[™Ê	ØÉË
+Kœ]Ù[ŒËNˆ‹ˆ™]È[\[Y[][Û“İ][™J’[™\[™[PH[™\İYØ][Ûˆš^\™Kˆ‹ˆÛ™]È[\[Y[][Û•ÛÜšÒ][JœXH‹\ÜÙ\ÜÈÛİ\˜ÙH‹ˆ’[™\İYØ]HHØ]™Yš[HÚ]İ]^Xİ][™È]ˆ‹×KˆÈ”™\ÜHÛÛ˜Ü™]HÛİ\˜ÙHÛÛ˜Ù\›ˆ—JWK×K×JKˆ™]Èİš[™Ê	Ù	Ë
+K\›İ™Y‹ŒŒ‹LLKLŒUŒŒˆ‹ˆŒŒ‹LLKLŒUŒNŒˆ‹YK\›İ™YŠNÂˆ˜\ˆ\˜ÚH™]È˜Y\˜Ú]Xİ\™T™XY[™\ÜÊ”‘PQH‹YKˆ™]Èİš[™Ê	ØÉË
+K×K×JNÂˆ˜\ˆ[ˆH™]È[™Ú[™Y\š[™Ô[Š™]Èİš[™Ê	ÎIËÌŠK[‹•\ÚÒYˆK[‹”[”ÚLM‹K[‹”ÜXÚYšXØ][Û”ÚLM‹ˆ[‹\˜Ú]Xİ\™TÚLM‹[‹“[Ù[‘Ù[™\˜]Y‹”Ûİ\˜ÙSÛ›QÙ[™\˜]Y‹ˆ[ŒŒ‹LLKLŒUŒŒˆ‹ŒŒ‹LLKLŒUŒÎŒˆŠNÂˆ˜\ˆÛİ\˜ÙQš[HH™]È[™Ú[™Y\š[™ÔÛİ\˜ÙQš[Jš[™^š[‹”™]šY]ÙYÛİ\˜ÙH‹ˆYØİ\H[[]Û”Ø]™OØ]ÛÚ[ˆ‹ˆ™]Èİš[™Ê	Î	Ë
+KœXH‹ŒŒ‹LLKLŒUŒÎŒˆŠNÂˆ˜\ˆš]˜]Qš[HHÛİ\˜ÙQš[HÚ]È]HœÙXÜ™]Ë˜ÜÈ‹ˆÛÛ[H›˜[Y\ÜXÙHÙXÜ™]ÈX›XÈÛ\ÜÈ™\İšXİY]Z[ÈßH‹ˆÚLMˆH™]Èİš[™Ê	ÍÉË
+HNÂˆ˜\ˆ[œ]H™]ÈXT™]šY]Ò[œ]
+”™]šY]ÈÛÛ›ÛÈ‹ˆ\›İ™YÛİ\˜ÙH\ÜÙ\ÜÛY[‹[‹\˜Ú[‹Ûİ\˜ÙQš[KˆÜÛİ\˜ÙQš[Kš]˜]Qš[WJNÂˆ˜\ˆ›İ[™HXP]\Ò[œÜXİ[Û‘Ø]]Ø^K‘^Xİ]J[œ]ˆ™]È]\Ò[œÜXİ[Û”™\]Y\İ
+˜]\Ë™š[™ÜŞ[X›ÛÈ‹š[™^ŠJNÂˆÚXÚÊ›İ[™”Ş[X›ÛËÛİ[ˆ	‰‚ˆ›İ[™”Ş[X›ÛË[
+ÈOˆË”]OHš[™^š[ŠH	‰‚ˆ›İ[™”™\İ[Ûİ[HLˆ	‰ˆ›İ[™”Ûİ\˜ÙT™]š\Ú[Û‹“[™İOHˆ”PH™XY[Û›HÛÛ™]\›œÈÛ›HH\ÜÚYÛ™Yš[IÜÈ[™^YÛİ\˜ÙHŠNÂˆ˜\ˆ^ÛYYHXP]\Ò[œÜXİ[Û‘Ø]]Ø^K‘^Xİ]J[œ]ˆ™]È]\Ò[œÜXİ[Û”™\]Y\İ
+˜]\Ë™š[™ÜŞ[X›ÛÈ‹”™\İšXİY]Z[ÈŠJNÂˆÚXÚÊ^ÛYY”Ş[X›ÛËÛİ[OHˆ”PHÙ[XİYÛÚİ\Ø[››İ™]™X[İ\ˆØ]™Yš[HXÛ\˜][ÛœÈŠNÂˆ˜\ˆ›Ü™ZYÛ’YHÛÙP]\Ò[™^\‹’[™^
+[‹’YÜÛİ\˜ÙQš[Kš]˜]Qš[WJBˆ“›Ù\Ë”Ú[™ÛJˆOˆ‹“˜[YHOH”™\İšXİY]Z[ÈŠK’YÂˆ˜\ˆ›Ü˜šY[‘^Ù\œHXP]\Ò[œÜXİ[Û‘Ø]]Ø^K‘^Xİ]J[œ]ˆ™]È]\Ò[œÜXİ[Û”™\]Y\İ
+˜]\ËœÛİ\˜ÙWÙ^Ù\œ‹›Ü™ZYÛ’Y
+JNÂˆÚXÚÊ›Ü˜šY[‘^Ù\œ”™\İ[Ûİ[OH	‰‚ˆ›Ü˜šY[‘^Ù\œ”Ûİ\˜ÙQ]šY[˜ÙH\È[ˆ™›Ü™ZYÛˆš[HŞ[X›ÛQÈØ[››İ\\ÜÈPIÜÈ^XİYš[HØÛÜHŠNÂˆBˆÂˆÈHXP]\Ò[œÜXİ[Û‘Ø]]Ø^K‘^Xİ]J[œ]ˆ™]È]\Ò[œÜXİ[Û”™\]Y\İ
+œÚ[œ[ˆ‹™XÚÈHŠJNÂˆÚXÚÊ˜[ÙK”PH]\İ™Z™Xİ^Xİ]X›HÛÛ™\]Y\İÈŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™HJHÚ[ˆ
+KÛÙHOH’S•SQÒS”UŠBˆÂˆÚXÚÊYK”PHÜİœ›ÚÙ\ˆ™Z™XİÈ[˜\›İ™YÛÛÈŠNÂˆB‚ˆ˜XİÜK”ØÜš\Y™\Y\Ë‘[œ]Y]YJˆˆˆÈÛÛ™\]Y\İÈ›˜[YHˆ˜]\Ë™š[™ÜŞ[X›ÛÈ‹˜\™İ[Y[ˆš[™^Ÿ_HˆˆŠNÂˆ˜XİÜK”ØÜš\Y™\Y\Ë‘[œ]Y]YJˆˆˆÈœİ[[X\Hˆ•HÛÛ›Û\È™\Ù[]ÛXÚÈ™Z]š[Üˆ™[XZ[œÈ[™\šYšYYˆ‹™š[™[™ÜÈ–×K›X[X[ÚXÚÜÈ–ÈÛXÚÈØ]™H[ˆ[ˆ[™\[™[œ›İÜÙ\ˆÙ\ÜÚ[Ûˆ—_HˆˆŠNÂˆ˜\ˆØœÙ\˜][ÛœÈH™]È\İ]\Ò[œÜXİ[Û“ØœÙ\˜][ÛŠ
+NÂˆ˜\ˆ™\ÜH]ØZ]™]ÈXY”XQ[™Ú[™Y\Š˜XİÜJK”™]šY]Ğ\Ş[˜Êˆ[œ]Ú]ÈÛ]\Ò[œÜXİ[ÛˆHØœÙ\˜][ÛœËYKˆØ[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊ™\Ü‘š[™[™ÜËÛİ[OH	‰ˆØœÙ\˜][ÛœËÛİ[OHH	‰‚ˆØœÙ\˜][ÛœÖÌK”Ûİ\˜ÙT™]š\Ú[ÛˆOH›İ[™”Ûİ\˜ÙT™]š\Ú[Ûˆ	‰‚ˆØœÙ\˜][ÛœÖÌK“˜[YHOH˜]\Ë™š[™ÜŞ[X›ÛÈˆ	‰‚ˆ˜XİÜK’ÜİØœÙ\˜][Û”ÙY[ˆ	‰ˆ˜XİÜK“›ÕÛÛËˆœ™X[PHPQˆYÙ[™\]Y\İÈÜİØœÙ\˜][Ûˆ[ˆ™]\›œÈ[™\[™[™\ÜŠNÂ‚ˆËÈİ]XÈÙXˆÛÛ\[š[Ûˆ]šY[˜ÙH\ÈH™]ÈÜİZ\ÜİYYUHY\ÜØYÙK‚ˆËÈH^\İ[™È\ÜÚYÛ™YYš[HÛÙH]\Èœ›ÚÙ\ˆİ[[šY\ÈÜ›ÜÜËYš[BˆËÈŞ[X›ÛQÈ[™\˜š]˜\HÛÛËˆ›Û‹]ÙXˆÛİ\˜Ù\È™[XZ[ˆİ]ÙˆØÛÜK‚ˆ˜\ˆÙX\˜ÚH\˜ÚÚ]È\›İ™YÚÚXÙ\ÈHÂˆ™]È˜Y\˜Ú]Xİ\™PÚÚXÙJXÚ›ÛÙŞK\İXÚÈ‹K™]Èİš[™Ê	ÙIË
+Kˆœİ]XË]ÙXˆ‹”İ]XÈÙXˆ‹“Ù™›[™H‹“X[X[ÓH‹œİ]XË]ÙXˆŠBˆHNÂˆ˜\ˆ[š[HHÛİ\˜ÙQš[HÚ]ÈÛÛ[Bˆ[›ÙO]ÛˆYIÜØ]™IÏ”Ø]™OØ]ÛØÜš\Ü˜ÏIØ\šœÉÏÜØÜš\Ø›ÙOÚ[ˆˆNÂˆ˜\ˆØÜš\š[HHÛİ\˜ÙQš[HÚ]È]H˜\šœÈ‹ˆÛÛ[H™Øİ[Y[™Ù][[Y[RY
+	ÜØ]™IÊK˜Y]™[\İ[™\Š	ØÛXÚÉË
+
+HOˆØØ[İÜ˜YÙKœÙ]][J	Û›İ\ÉË	ÜØ]™Y	ÊJNÈ‹ˆÚLMˆH™]Èİš[™Ê	Í‰Ë
+HNÂˆ˜\ˆİ[Qš[HHÛİ\˜ÙQš[HÚ]È]Hœİ[\Ë˜ÜÜÈ‹ˆÛÛ[H˜]ÛˆÈ\Ü^Nˆ›ØÚÎÈH‹ÚLMˆH™]Èİš[™Ê	ÍIË
+HNÂˆ˜\ˆİ™\œÚ^™Yš[HHÛİ\˜ÙQš[HÚ]È]H›\™ÙKšœÈ‹ˆÛÛ[H‹Êˆˆ
+È™]Èİš[™Ê	Ş‰ËL
+H
+ÈŠ‹È‹ÚLMˆH™]Èİš[™Ê	Í	Ë
+HNÂˆ˜\ˆÙX’[œ]H[œ]Ú]È\˜Ú]Xİ\™HHÙX\˜Úš[HH[š[Kˆ[š[\ÈHÚ[š[KØÜš\š[Kİ[Qš[Kİ™\œÚ^™Yš[Kš]˜]Qš[WHNÂˆ˜\ˆÛÛ\[š[Û‘˜XİÜHH™]È\ÙMQ˜ZÙSXY‘˜XİÜJ
+NÂˆÛÛ\[š[Û‘˜XİÜK”ØÜš\Y™\Y\Ë‘[œ]Y]YJˆˆˆÈœİ[[X\Hˆ•H[šÙYØÜš\ÛÛZ[œÈHØ]™H[™\Èœ›İÜÙ\ˆ™Z]š[Üˆ™[XZ[œÈ[™\šYšYYˆ‹™š[™[™ÜÈ–×Kš[\[Y[][Û‘]šY[˜ÙH–ŞÈ˜Üš]\š[Û’YˆœXNŒH‹œÛİ\˜ÙQ^Ù\œˆšYIÜØ]™IÈ‹™^[˜][Ûˆˆ•Hš[X\Hš[HXÛ\™\ÈH˜[YYÛÛ›ÛˆŸWK˜Ü›ÜÜÑš[SØœÙ\˜][ÛœÈ–ŞÈ˜Üš]\š[Û’YˆœXNŒH‹˜Ø]\ÙT]ˆ˜\šœÈ‹˜Ø]\ÙQ^Ù\œˆ›ØØ[İÜ˜YÙKœÙ]][H‹™^[˜][Ûˆˆ•HÛÛ›Û\[™ÈÛˆHÛÛ\[š[Ûˆ\œÚ\İ[˜ÙH[™\‹ˆŸKÈ˜Üš]\š[Û’YˆœXNŒH‹˜Ø]\ÙT]ˆ›\™ÙKšœÈ‹˜Ø]\ÙQ^Ù\œˆˆ‹™^[˜][Ûˆˆ•\ÈÛÛ\[š[ÛˆØ\ÈÛZ]Yœ›ÛHH™]šY]ÈÛÛ^ˆŸKÈ˜Üš]\š[Û’YˆœXNŒH‹˜Ø]\ÙT]ˆœÙXÜ™]Ë˜ÜÈ‹˜Ø]\ÙQ^Ù\œˆ”™\İšXİY]Z[È‹™^[˜][Ûˆˆ•\È›Û‹]ÙXˆš[HØ\È›İYZ]Y\ÈÛÛ^ˆŸWK›X[X[ÚXÚÜÈ–ÈÛXÚÈØ]™H[™™[ØY[ˆ[ˆ[™\[™[œ›İÜÙ\ˆ—_HˆˆŠNÂˆ˜\ˆÜİ™Y›YÚH™]Èİ]XÕÙX”™Y›YÚ™\Ü
+[‹’Y[‹”İ]KˆXT™]šY]ÔİÜ™K‘š[™Ù\œš[
+ÙX’[œ][š[\ÊK”ÕS•PSÒTÔÕQTÈ‹ˆ‘ÑS‘TUQÓ“ÕÕTÕQ‹KKˆÛ™]Èİ]XÕÙX”™Y›YÚš[™[™Ê“RTÔÒS‘×ÓS’ÑQĞTÔÑU‹‘\œ›Üˆ‹[š[K”]ˆ‘š^\™HÛİ\˜ÙK]^ØœÙ\˜][ÛˆÛ›Kˆ‹ØÜš\Ü˜ÏIØ\šœÉÏˆ‹˜\šœÈŠWJNÂˆ˜\ˆÛÛ\[š[Û”™\ÜH]ØZ]™]ÈXY”XQ[™Ú[™Y\ŠÛÛ\[š[Û‘˜XİÜJK”™]šY]Ğ\Ş[˜ÊˆÙX’[œ]Ú]Èİ]XÔ™Y›YÚHÜİ™Y›YÚKØ[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆ˜\ˆÛÛ\[š[Û‘]šY[˜ÙHHÛÛ\[š[Û‘˜XİÜK“\İÛÛ\[š[ÛÛÛ^ÏÈˆÂˆÚXÚÊÛÛ\[š[Û‘˜XİÜK“›ÕÛÛÈ	‰ˆÛÛ\[š[Û‘˜XİÜK”İ]XÔ™Y›YÚÙY[ˆ	‰‚ˆÛÛ\[š[Û”™\Ü‘š[™[™ÜËÛİ[OH	‰‚ˆÛÛ\[š[Û”™\Ü’[\[Y[][Û‘]šY[˜ÙOË”Ú[™ÛJ
+K”Ûİ\˜ÙQ^Ù\œOHšYIÜØ]™IÈˆ	‰‚ˆÛÛ\[š[Û”™\ÜÜ›ÜÜÑš[SØœÙ\˜][ÛœÏËÛİ[OHH	‰‚ˆÛÛ\[š[Û”™\ÜÜ›ÜÜÑš[SØœÙ\˜][ÛœÏË”Ú[™ÛJ
+KØ]\ÙT]OH˜\šœÈˆ	‰‚ˆÛÛ\[š[Û‘]šY[˜ÙKÛÛZ[œÊ›ØØ[İÜ˜YÙKœÙ]][H‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+H	‰‚ˆÛÛ\[š[Û‘]šY[˜ÙKÛÛZ[œÊ˜]ÛˆÈ\Ü^Nˆ›ØÚÎÈH‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+H	‰‚ˆÛÛ\[š[Û‘]šY[˜ÙKÛÛZ[œÊØÜš\š[K”ÚLM‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+H	‰‚ˆÛÛ\[š[Û‘]šY[˜ÙKÛÛZ[œÊ›\™ÙKšœÈ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+H	‰‚ˆXÛÛ\[š[Û‘]šY[˜ÙKÛÛZ[œÊ™]Èİš[™Ê	Ş‰ËL
+Kİš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+H	‰‚ˆÛÛ\[š[Û‘]šY[˜ÙKÛÛZ[œÊœÙXÜ™]Ë˜ÜÈ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+H	‰‚ˆXÛÛ\[š[Û‘]šY[˜ÙKÛÛZ[œÊ”™\İšXİY]Z[È‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+H	‰‚ˆÛÛ\[š[Û‘]šY[˜ÙKÛÛZ[œÊŒˆ[ÛÛ\[š[Ûˆš[JÊH‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+Kˆœİ]XË]ÙXˆPH™XÙZ]™\È›İ[™Y[šÙYYš[H]šY[˜ÙH[™^XÚ]ÛZ\ÜÚ[ÛœË›İ[œ™[]YÛİ\˜ÙHŠNÂˆÚXÚÊ˜XİÜK“\İÛÛ\[š[ÛÛÛ^\È[	‰ˆY˜XİÜK”İ]XÔ™Y›YÚÙY[‹ˆ››Û‹\İ]XË]ÙXˆPHÙ\È›İ™XÙZ]™H^[™YÛÛ\[š[ÛˆÛÛ^ŠNÂˆBˆÂˆÈH]ØZ]™]ÈXY”XQ[™Ú[™Y\ŠÛÛ\[š[Û‘˜XİÜJK”™]šY]Ğ\Ş[˜ÊˆÙX’[œ]Ú]Èİ]XÔ™Y›YÚHÜİ™Y›YÚÚ]ÈÛİ\˜ÙTÚLMˆH™]Èİš[™Ê	Ì	Ë
+HHKˆØ[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊ˜[ÙK”PH]\İ™Z™XİH™Y›YÚœ›ÛH[›İ\ˆÛ˜\ÚİŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H\œ›ÜŠHÚ[ˆ
+\œ›Ü‹ÛÙHOH”ÓÕTÑWĞÒS‘ÑQŠBˆÂˆÚXÚÊYK”PH™Z™XİÈ™Y›YÚ]šY[˜ÙHÚ]Z\ÛX]ÚYš[™Ù\œš[ŠNÂˆBˆBˆÂˆÈH]ØZ]™]ÈXY”XQ[™Ú[™Y\ŠÛÛ\[š[Û‘˜XİÜJK”™]šY]Ğ\Ş[˜ÊˆÙX’[œ]Ú]Èš[HH[š[HÚ]ÈÛÛ[H™Y™™\™[Ûİ\˜ÙHˆHKˆØ[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊ˜[ÙKœš[X\Hš[HÛÛ[]\İX]ÚØ]™Y™]šY]ÈÛ˜\ÚİŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H\œ›ÜŠHÚ[ˆ
+\œ›Ü‹ÛÙHOH’S•SQÒS”UŠBˆÂˆÚXÚÊYK”PH™Z™XİÈÚ[™ÙYš[X\HÛİ\˜ÙH™Y›Ü™H™]šY]ÈŠNÂˆB‚ˆ˜\ˆ[Z]YH™]È\ÙMQ˜ZÙSXY‘˜XİÜJ
+NÂˆ›Üˆ
+˜\ˆHHÈHÎÈJÊÊBˆ[Z]Y”ØÜš\Y™\Y\Ë‘[œ]Y]YJˆˆˆÈÛÛ™\]Y\İÈ›˜[YHˆ˜]\Ë™š[™ÜŞ[X›ÛÈ‹˜\™İ[Y[ˆš[™^Ÿ_HˆˆŠNÂˆ˜\ˆÛİ[HÂˆBˆÂˆÈH]ØZ]™]ÈXY”XQ[™Ú[™Y\Š[Z]Y
+K”™]šY]Ğ\Ş[˜Êˆ[œ]Ú]ÈÛ]\Ò[œÜXİ[ÛˆHÈOˆÛİ[
+ÊÈKˆØ[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊ˜[ÙK”PH]\İ™]™\ˆ™H[İÙYH\™[œÜXİ[ÛˆŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™HJHÚ[ˆ
+KÛÙHOHUT×ÕÓÓÓSRUŠBˆÂˆÚXÚÊÛİ[OH‹”PH\™ÛÛXØ[YÙ]Ø[››İ™H\\ÜÙYŠNÂˆBˆ˜\ˆ[šYYH™]È\ÙMQ˜ZÙSXY‘˜XİÜJ
+NÂˆ[šYY”ØÜš\Y™\Y\Ë‘[œ]Y]YJˆˆˆÈÛÛ™\]Y\İÈ›˜[YHˆœÚ[œ[ˆ‹˜\™İ[Y[ˆÚØ[ZHŸ_HˆˆŠNÂˆ[šYY”ØÜš\Y™\Y\Ë‘[œ]Y]YJˆˆˆÈœİ[[X\HˆH˜[Y™\Ü]\İ›İX\ÚÈH™Z™XİYÛÛ™\]Y\İˆ‹™š[™[™ÜÈ–×K›X[X[ÚXÚÜÈ–È•™\šYHHYÙH›İYÚ[ˆ]]Üš^™Y\İ]\ˆ—_HˆˆŠNÂˆ˜\ˆ[šYYØœÙ\˜][ÛœÈHÂˆBˆÂˆÈH]ØZ]™]ÈXY”XQ[™Ú[™Y\Š[šYY
+K”™]šY]Ğ\Ş[˜Êˆ[œ]Ú]ÈÛ]\Ò[œÜXİ[ÛˆHÈOˆ[šYYØœÙ\˜][ÛœÊÊÈKˆØ[˜Ù[][Û•ÚÙ[‹“›Û™JNÂˆÚXÚÊ˜[ÙK”PH]\İ™]™\ˆØZ[ˆ\˜š]˜\HÜİØ\Xš[]Y\ÈŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™HJHÚ[ˆ
+KÛÙHOH“SÑSÓÕUUÔ‘R‘PÕQŠBˆÂˆÚXÚÊ[šYY”ØÜš\Y™\Y\ËÛİ[OHH	‰ˆ[šYYØœÙ\˜][ÛœÈOHˆ”PHPQˆ™Z™XİÈ›Ü˜šY[ˆÛÛ˜[Y\È™Y›Ü™H\Ü]ÚÚ]İ]ÛÛœİ[Z[™ÈH™\Ü™]HYÙ]ŠNÂˆBŸB‚‹ËÈVMˆH\™HÜİ[İÛ™Yİ]XÈ™Y›YÚØ]Ú\ÈHœ›Ş™[ˆØ[İ[][Û‚‹ËÈ›İ\›˜[Y™Xİˆ]™]™\ˆ]˜[X]\È[Ù[˜]˜TØÜš\ÜˆÛZ[\ÈHœ›İÜÙ\ˆ\ÜË‚Âˆ[™Ú[™Y\š[™ÔÛİ\˜ÙQš[HÛİ\˜ÙJİš[™È]İš[™ÈÛÛ[
+HO‚ˆ™]Ê]”İ]XÈ™Y›YÚš^\™H‹ÛÛ[ˆÛÛ™\•Ò^İš[™ÊŞ\İ[K”ÙXİ\š]KÜ\ÙÜ˜\K”ÒLM‹’\Ú]JˆŞ\İ[K•^‘[˜ÛÙ[™Ë•U‘Ù]]\ÊÛÛ[
+JJK•ÓİÙ\’[˜\šX[
+
+Kˆ™š^\™H‹ŒŒ‹LLKLŒUMÎŒŒˆŠNÂˆİ]XÕÙX”™Y›YÚ™\ÜÚXÚÑš[\Êİš[™Èİ]K\˜[\È[™Ú[™Y\š[™ÔÛİ\˜ÙQš[V×Hš[\ÊBˆÂˆ˜\ˆ[ˆH™]È[™Ú[™Y\š[™Ô[Š™]Èİš[™Ê	Î	ËÌŠK™]Èİš[™Ê	ØIËÌŠKˆ‹™]Èİš[™Ê	Ø‰Ë
+K‹™]Èİš[™Ê	ØÉË
+Kˆ™]Èİš[™Ê	Ù	Ë
+Kœ]Ù[ŒËNˆ‹İ]K”Ûİ\˜ÙSÛ›QÙ[™\˜]Y‹ˆ[ŒŒ‹LLKLŒUMÎŒŒˆ‹ŒŒ‹LLKLŒUMÎŒNŒˆŠNÂˆ™]\›ˆİ]XÕÙX”Ûİ\˜ÙT™Y›YÚ’[œÜXİ
+™]È[™Ú[™Y\š[™Ô[”Û˜\Úİ
+ˆ[‹×K×Kš[\ÊJNÂˆBˆ˜\ˆœ›ÚÙ[ˆHÚXÚÑš[\Ê‘Ù[™\˜]Y‹ˆÛİ\˜ÙJ˜Ø[İ[]Ü‹š[‹YØİ\H[[]Ûˆ]K[[X™\IÌ‰ÈÛ\ÜÏIÙ\]X[ÉÏOØ]ÛØÜš\‹ÊˆÑÈÚ\™HØ[İ[]Ü‹šœÈ
+‹ÏÜØÜš\Ú[ˆŠKˆÛİ\˜ÙJ˜Ø[İ[]Ü‹šœÈ‹™Øİ[Y[œ]Y\TÙ[XİÜŠ	Ë›[X™\‰ÊK˜Y]™[\İ[™\Š	ØÛXÚÉË
+
+HOˆßJNÈØİ[Y[™Ù][[Y[RY
+	Ù\]X[ÉÊK˜Y]™[\İ[™\Š	ØÛXÚÉË
+
+HOˆßJNÈŠJNÂˆÚXÚÊœ›ÚÙ[‹”İ]\ÈOH”ÕS•PSÒTÔÕQTÈˆ	‰‚ˆœ›ÚÙ[‹‘š[™[™ÜË[JˆOˆ‹ÛÙHOH““×ÓS’ÑQÒUTĞÔ’TŠH	‰‚ˆœ›ÚÙ[‹‘š[™[™ÜË[JˆOˆ‹ÛÙHOHÓÓSQS•ÓÓ“WÒS“S‘WÔĞÔ’TŠH	‰‚ˆœ›ÚÙ[‹‘š[™[™ÜËÛİ[
+ˆOˆ‹ÛÙHOH”ÑSPÕÔ—Ó“ÕÑPÓT‘QŠHOHˆ	‰‚ˆœ›ÚÙ[‹•™\šYšXØ][Û”İ]\ÈOH‘ÑS‘TUQÓ“ÕÕTÕQˆ	‰‚ˆœ›ÚÙ[‹”Ûİ\˜ÙTÚLMË“[™İOHˆ™œ›Ş™[ˆØ[İ[]Üˆ™YÜ™\ÜÚ[Ûˆ]XİÈ[Ú\™Y”È[™Z\ÜÚ[™ÈÙ[XİÜœÈÚ]İ]^Xİ][ÛˆŠNÂˆ˜\ˆX[HHÚXÚÑš[\Ê‘Ù[™\˜]Y‹ˆÛİ\˜ÙJš[™^š[‹YØİ\H[[XY[šÈ™YIÜİ[\ËØ\˜ÜÜÉÈ™[IÜİ[\ÚY]	ÏÚXY›ÙO]ÛˆÛ\ÜÏIÙÛÉÈYIÜİ\	Ï‘ÛÏØ]ÛØÜš\Ü˜ÏIÜØÜš\ËØ\šœÉÏÜØÜš\Ø›ÙOÚ[ˆŠKˆÛİ\˜ÙJœİ[\ËØ\˜ÜÜÈ‹‹™ÛŞÙ\Ü^N˜›ØÚßHŠKˆÛİ\˜ÙJœØÜš\ËØ\šœÈ‹™Øİ[Y[œ]Y\TÙ[XİÜŠ	Ë™ÛÉÊNÈØİ[Y[™Ù][[Y[RY
+	Üİ\	ÊNÈŠJNÂˆÚXÚÊX[K‘š[™[™ÜËÛİ[OH	‰ˆX[K”İ]\ÈOH““×ÒTÔÕQT×ÑUPÕQˆ	‰‚ˆX[K’[š[PÛİ[OHH	‰ˆX[K”™Y™\™[˜ÙY\ÜÙ]ÈOHˆ	‰‚ˆX[K•™\šYšXØ][Û”İ]\ÈOH‘ÑS‘TUQÓ“ÕÕTÕQ‹ˆ˜ÛÚ\™[™[]]™HSĞÔÔËÒ”È[šÜÈ]™H›È]XİY™Y›YÚš[™[™ÜË™[XZ[ˆ[\İYŠNÂˆ˜\ˆ\ØØ\\ÈHÚXÚÑš[\Ê‘˜Z[Y‹ˆÛİ\˜ÙJœYÙ\ËÚ[™^š[‹ØÜš\Ü˜ÏIË‹‹Ë‹‹ÜÙXÜ™]ËšœÉÏÜØÜš\ØÜš\Ü˜ÏIÚÎ‹ËÙ^[\K˜ÛÛKÚ[š™XİšœÉÏÜØÜš\[šÈ™[IÜİ[\ÚY]	È™YIË‹‹ÛZ\ÜÚ[™Ë˜ÜÜÉÏˆŠKˆÛİ\˜ÙJœYÙ\ËØ\šœÈ‹˜[\
+	Ó™]™\ˆ^Xİ]YHÛİ\˜ÙH™Y›YÚ	ÊNÈŠJNÂˆÚXÚÊ\ØØ\\Ë‘š[™[™ÜËÛİ[
+ˆOˆ‹ÛÙHOH•S”‘TÓÓ‘QĞTÔÑUÔ‘Q‘T‘SÑHŠHOHˆ	‰‚ˆ\ØØ\\Ë‘š[™[™ÜË[JˆOˆ‹ÛÙHOH“RTÔÒS‘×ÓS’ÑQĞTÔÑUŠH	‰‚ˆ\ØØ\\Ë•™\šYšXØ][Û”İ]\ÈOH‘ÑS‘TUQÓ“ÕÕTÕQ‹ˆœÛİ\˜ÙH™Y›YÚ™Z™XİÈ\ØØ\\ËÙ^\›˜[™Y™\™[˜Ù\ÈÚ]İ][›š[™ÈØÜš\ÈŠNÂˆ˜\ˆZ\ÜÚ[™Ğ\ÜÙ]H\ØØ\\Ë‘š[™[™ÜË”Ú[™ÛJˆOˆ‹ÛÙHOH“RTÔÒS‘×ÓS’ÑQĞTÔÑUŠNÂˆÚXÚÊZ\ÜÚ[™Ğ\ÜÙ]”]OHœYÙ\ËÚ[™^š[ˆ	‰‚ˆZ\ÜÚ[™Ğ\ÜÙ]”Ûİ\˜ÙQ^Ù\œOH[šÈ™[IÜİ[\ÚY]	È™YIË‹‹ÛZ\ÜÚ[™Ë˜ÜÜÉÏˆˆ	‰‚ˆZ\ÜÚ[™Ğ\ÜÙ]”™Y™\™[˜ÙY]OH›Z\ÜÚ[™Ë˜ÜÜÈˆ	‰‚ˆ\ØØ\\Ë•™\šYšXØ][Û”İ]\ÈOH‘ÑS‘TUQÓ“ÕÕTÕQ‹ˆ™]\›Z[š\İXÈ™Y›YÚ^ÜÙ\È^XİÛİ\˜ÙHØ[™Y]H[™™\ÛÛ™YZ\ÜÚ[™È\ÜÙ]Ú]İ][[YHÛZ[\ÈŠNÂˆ˜\ˆ›İÙXˆHÚXÚÑš[\Ê‘Ù[™\˜]Y‹Ûİ\˜ÙJ”›ÙÜ˜[K˜ÜÈ‹˜Û\ÜÈ›ÙÜ˜[HßHŠJNÂˆÚXÚÊ›İÙX‹”İ]\ÈOH““ÕÔÕUP×ÕÑPˆˆ	‰‚ˆ›İÙX‹‘š[™[™ÜËÛİ[OH	‰‚ˆ›İÙX‹•™\šYšXØ][Û”İ]\ÈOH‘ÑS‘TUQÓ“ÕÕTÕQ‹ˆ››Û‹RS›Ú™XİÈ\™H›İ˜[Ù[HÛ\ÜÚYšYY\Èœ›İÜÙ\‹]™\šYšYYŠNÂˆ˜\ˆXİ]™HHÚXÚÑš[\Ê”[›š[™È‹Ûİ\˜ÙJš[™^š[‹[Ú[ˆŠJNÂˆÚXÚÊXİ]™K”İ]\ÈOH”S‘S‘×ÔÓÕTÑHˆ	‰ˆXİ]™K”Ûİ\˜ÙTÚLMˆ\È[ˆš[‹\›ÙÜ™\ÜÈ]]X›HÛİ\˜ÙH\È›İ™\ÜY\ÈHš[˜[™Y›YÚŠNÂŸB‚‹ËÈLH›Ú™Xİ\™XY[™\ÜÎˆH™X[ÙØ\İ\Ú\YÙ\™\ˆÛ˜\Úİ\È“ÕB‹ËÈİ]XÈYÙK[™Z\ÜÚ[™ÈœHX[šY™\İËÙ\[™[˜ÚY\Ëİ\İÈØ[››İ™H\ÜÙY‹ËÈÙ™ˆ\ÈHZ[\™XYH\XØ][Û‹ˆ›ÈÙ[™\˜]YÛÙH^Xİ]\Ë‚Âˆ[™Ú[™Y\š[™ÔÛİ\˜ÙQš[Hš[Jİš[™È]İš[™ÈÛÛ[
+HO‚ˆ™]Ê]”™XY[™\ÜÈ\İ‹ÛÛ[ˆÛÛ™\•Ò^İš[™ÊŞ\İ[K”ÙXİ\š]KÜ\ÙÜ˜\K”ÒLM‹’\Ú]JˆŞ\İ[K•^‘[˜ÛÙ[™Ë•U‘Ù]]\ÊÛÛ[
+JJK•ÓİÙ\’[˜\šX[
+
+Kˆ™š^\™H‹ŒŒ‹LLKLŒ•NŒŒˆŠNÂˆ›Ú™XİÛİ\˜ÙT™XY[™\ÜÔ™\Ü[œÜXİ
+İš[™Èİ]Kˆ\˜[\È[™Ú[™Y\š[™ÔÛİ\˜ÙQš[V×Hš[\ÊBˆÂˆ˜\ˆ[ˆH™]È[™Ú[™Y\š[™Ô[Š™]Èİš[™Ê	ÎIËÌŠK™]Èİš[™Ê	ØIËÌŠKˆK™]Èİš[™Ê	Ø‰Ë
+KK™]Èİš[™Ê	ØÉË
+Kˆ™]Èİš[™Ê	Ù	Ë
+Kœ]Ù[ŒËNˆ‹İ]Kˆ”Ûİ\˜ÙSÛ›QÙ[™\˜]Y‹[ŒŒ‹LLKLŒ•NŒŒˆ‹ˆŒŒ‹LLKLŒ•NŒNŒˆŠNÂˆ™]\›ˆ›Ú™XİÛİ\˜ÙT™XY[™\ÜË’[œÜXİ
+ˆ™]È[™Ú[™Y\š[™Ô[”Û˜\Úİ
+[‹×K×Kš[\ÊJNÂˆBˆÛÛœİİš[™ÈÙ\™\ˆHˆˆ‚ˆ[\Ü^™\ÜÈœ›ÛH	Ù^™\ÜÉÎÂˆ[\Ü^[ÜÈœ›ÛH	Ø^[ÜÉÎÂˆÛÛœİ\H^™\ÜÊ
+NÂˆ\™Ù]
+	ËÜÙØ\İÉË\Ş[˜È
+Ë™\ÜÛœÙJHOˆ™\ÜÛœÙKšœÛÛŠßJJNÂˆ\›\İ[ŠÌ
+NÂˆˆˆÂˆ˜\ˆœ›ÚÙ[”ÙØ\İH[œÜXİ
+‘Ù[™\˜]Y‹ˆš[Jš[™^š[‹[›ÙO”ÙØ\İÏØ›ÙOÚ[ˆŠKˆš[JœÙ\™\‹šœÈ‹Ù\™\ŠJNÂˆÚXÚÊœ›ÚÙ[”ÙØ\İ”›Ú™XİÚ[™OH““ÑWÔÑT•‘Tˆˆ	‰‚ˆœ›ÚÙ[”ÙØ\İ”[[YT›Ùš[RYOH››ÙK\Ù\™\ˆˆ	‰‚ˆœ›ÚÙ[”ÙØ\İ”İ]\ÈOH’SÓÓTUHˆ	‰‚ˆXœ›ÚÙ[”ÙØ\İ‘^Xİ][Û]˜Z[X›H	‰‚ˆœ›ÚÙ[”ÙØ\İ•™\šYšXØ][Û”İ]\ÈOH‘ÑS‘TUQÓ“ÕÕTÕQˆ	‰‚ˆœ›ÚÙ[”ÙØ\İ‘š[™[™ÜË[JˆOˆ‹ÛÙHOH“RTÔÒS‘×ÔPÒĞQÑWÓPS’Q‘TÕŠH	‰‚ˆœ›ÚÙ[”ÙØ\İ‘š[™[™ÜË[JˆOˆ‹ÛÙHOH“RTÔÒS‘×ÕTÕÑ’STÈŠH	‰‚ˆœ›ÚÙ[”ÙØ\İ”Ûİ\˜ÙTÚLMË“[™İOHˆœÙØ\İÙ\™\ˆØ[››İX\Ü]Y\˜YH\ÈÛÛ\]Hİ]XÈÙXˆÛİ\˜ÙHŠNÂˆ˜\ˆZ\ÜÚ[™Ñ\ÈH[œÜXİ
+‘Ù[™\˜]Y‹ˆš[JœÙ\™\‹šœÈ‹Ù\™\ŠKˆš[JœXÚØYÙKšœÛÛˆ‹ˆˆÈœØÜš\ÈÈœİ\ˆ››ÙHÙ\™\‹šœÈ‹\İˆ››ÙHK]\İŸK™\[™[˜ÚY\ÈÈ™^™\ÜÈˆ—ŒŒŸ_HˆˆŠKˆš[J\İËÜÙ\™\‹\İšœÈ‹š[\Ü\İœ›ÛH	Û›ÙN\İ	ÎÈ\İ
+	ÜÛ[ÚÙIË
+
+HOˆßJNÈŠKˆš[J”‘PQQK›Y‹‘Øİ[Y[[œİ[][Ûˆ[™ØØ[][˜ÚˆŠJNÂˆÚXÚÊZ\ÜÚ[™Ñ\Ë”İ]\ÈOH’SÓÓTUHˆ	‰‚ˆZ\ÜÚ[™Ñ\Ë‘š[™[™ÜË[JˆOˆ‹ÛÙHOH•S‘PÓT‘QÑTS‘SÖHˆ	‰‚ˆ‹‘]Z[ÛÛZ[œÊ˜^[ÜÈ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+JH	‰‚ˆ[Z\ÜÚ[™Ñ\Ë‘š[™[™ÜË[JˆOˆ‹ÛÙHOH•S‘PÓT‘QÑTS‘SÖHˆ	‰‚ˆ‹‘]Z[ÛÛZ[œÊ››ÙN\İ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+JKˆ›Z\ÜÚ[™È^™\ÜËĞ^[ÜÈ[\ÜÈ\™H]XİYÚ]İ]™X][™È›ÙHZ[[œÈ\ÈXÚØYÙ\ÈŠNÂˆ˜\ˆ™\\™YH[œÜXİ
+‘Ù[™\˜]Y‹ˆš[Jš[™^š[‹[›ÙO”ÙØ\İÏØ›ÙOÚ[ˆŠKˆš[JœÙ\™\‹šœÈ‹Ù\™\ŠKˆš[JœXÚØYÙKšœÛÛˆ‹ˆˆÈœØÜš\ÈÈœİ\ˆ››ÙHÙ\™\‹šœÈ‹\İˆ››ÙHK]\İŸK™\[™[˜ÚY\ÈÈ™^™\ÜÈˆ—ŒŒ‹˜^[ÜÈˆ—ŒKŒŒŸ_HˆˆŠKˆš[J\İËÜÙ\™\‹\İšœÈ‹š[\Ü\İœ›ÛH	Û›ÙN\İ	ÎÈ\İ
+	ÜÛ[ÚÙIË
+
+HOˆßJNÈŠKˆš[J”‘PQQK›Y‹‘Øİ[Y[[œİ[][Ûˆ[™ØØ[][˜ÚˆŠJNÂˆÚXÚÊ™\\™Y”İ]\ÈOH”ÓÕTÑWÔ‘PQWÑ“Ô—Ô‘U’QUÈˆ	‰‚ˆ™\\™Y‘š[™[™ÜËÛİ[OH	‰‚ˆ\™\\™Y‘^Xİ][Û]˜Z[X›H	‰‚ˆ™\\™Y•™\šYšXØ][Û”İ]\ÈOH‘ÑS‘TUQÓ“ÕÕTÕQ‹ˆ˜ÛÚ\™[›ÙHÙ\™\ˆÛİ\˜ÙH\È™XYH›Üˆ™]šY]Ë™]™\ˆ]]Ë]™\šYšYYŠNÂˆ˜\ˆX[›Ü›YYH[œÜXİ
+‘Ù[™\˜]Y‹ˆš[JœÙ\™\‹šœÈ‹Ù\™\ŠKš[JœXÚØYÙKšœÛÛˆ‹Û›İœÛÛˆŠJNÂˆÚXÚÊX[›Ü›YY‘š[™[™ÜË[JˆOˆ‹ÛÙHOH’S•SQÔPÒĞQÑWÓPS’Q‘TÕŠH	‰‚ˆX[›Ü›YY”İ]\ÈOH’SÓÓTUH‹ˆ›X[›Ü›YY\[™[˜ŞHX[šY™\İØ[››İÚ[[H\ÜÈ™XY[™\ÜÈŠNÂˆ˜\ˆ[H[œÜXİ
+‘Ù[™\˜]Y‹ˆš[Jš[™^š[‹[›ÙO“Ù™›[™OØ›ÙOÚ[ˆŠJNÂˆÚXÚÊ[”›Ú™XİÚ[™OH”ÕUP×ÕÑPˆˆ	‰‚ˆ[”[[YT›Ùš[RYOHœİ]XË]ÙXˆˆ	‰‚ˆZ[‘^Xİ][Û]˜Z[X›Kˆœİ[™[Û™HSİ^\Èİ]XÈÙXˆ[™™[XZ[œÈ›İ™\šYšYYŠNÂˆ˜\ˆØZ][™ÈH[œÜXİ
+”[›š[™È‹š[JœÙ\™\‹šœÈ‹Ù\™\ŠJNÂˆÚXÚÊØZ][™Ë”İ]\ÈOH”S‘S‘×ÔÓÕTÑHˆ	‰ˆØZ][™Ë”Ûİ\˜ÙTÚLMˆ\È[ˆ›]]X›H[‹\›ÙÜ™\ÜÈ[™Ú[™Y\š[™ÈÛİ\˜ÙH\È›È™XY[™\ÜÈš[™Ù\œš[ŠNÂŸB‚˜\ˆ›ÛİH]ÛÛXš[™J]‘Ù][\]
+
+Kˆ˜ØK\\ÙL‹Hˆ
+ÈİZY“™]ÑİZY
+
+K•Ôİš[™Ê“ˆŠJNÂ‘\™XİÜKÜ™X]Q\™XİÜJ›Ûİ
+NÂšYˆ
+SÜ\˜][™ÔŞ\İ[K’\ÕÚ[™İÜÊ
+JBˆš[K”Ù][š^š[S[ÙJ›Ûİˆ[š^š[S[ÙK•\Ù\”™XY[š^š[S[ÙK•\Ù\•Üš]H[š^š[S[ÙK•\Ù\‘^Xİ]JNÂ•ÙX\XØ][ÛÈ\H[Â’ÛY[ÈÛY[H[Â˜\ˆ›İ[™[Ù[H™]È\ÙL‘˜Y[Ù[
+
+NÂ˜\ˆXY[Ù[H™]È\ÙL•XÚšXØ[XY[›™\Š
+NÂ˜\ˆÛÙØ\™S[Ù[H™]È\ÙM[™Ú[™Y\š[™Ó[Ù[
+
+NÂ˜\ˆXS[Ù[H™]È\ÙMTXS[Ù[
+
+NÂ˜\ˆY]XY[Ù[H™]ÈY]XY™]šY]Ñš^\™J
+NÂ˜\ˆY]\ÜİYU™\šYšY\ˆH™]ÈY]\ÜİYU™\šYšY\‘š^\™J
+NÂ˜\ˆY]ÛÛX›Ü˜][Û“XY[™]ÈY]ÛÛX›Ü˜][Û“XYš^\™J
+NÂ˜\ˆY]Û[ÚÙT[›™\[™]ÈY]Û[ÚÙQš^\™J
+NÂBÂˆ˜\ˆ\ÚÜÈH™]È\ÚÔİÜ™J›Ûİ
+NÂˆ˜\ˆ[\šY]ÜÈH™]È[\šY]ÔİÜ™J\ÚÜÊNÂˆ[\šY]ÜË’[š]X[^™J
+NÂˆ˜\ˆ\ÚÈH\ÚÜËÜ™X]U\ÚÊ™]ÈÜ™X]U\ÚÔ™\]Y\İ
+ˆØ[İ[]Üˆ‹“Ù™›[™H›İ\›˜[Ø[İ[]Üˆ‹ˆİZY“™]ÑİZY
+
+K•Ôİš[™Ê“ˆŠJJNÂˆ˜\ˆš\œİH[\šY]ÜËÛÛ[Z]\›Š\ÚË’Yˆ™]È[\šY]Õ\›”™\]Y\İ
+[œ]Ù[ŒËNˆŠKˆ™]È[\šY]Ô™\J•ÚÈ\Ù\È\ÈØ[İ[][Ûˆ›İ\›˜[È‹˜[ÙJJNÂˆ˜\ˆÙXÛÛ™H[\šY]ÜËÛÛ[Z]\›Š\ÚË’Yˆ™]È[\šY]Õ\›”™\]Y\İ
+š\œİ“\İÙ\]Y[˜ÙKˆ[ˆÙ™›[™H\Ù\ˆ™YYÈXÚ[X[È[™\İÜKˆ‹œ]Ù[ŒËNˆŠKˆ™]È[\šY]Ô™\J”Úİ[\İÜHİ\š]™H™[ØYÏÈ‹YJJNÂˆ˜\ˆ˜YYH[\šY]ÜËÛÛ[Z]ÜXÚYšXØ][ÛŠ\ÚË’YÙXÛÛ™“\İÙ\]Y[˜ÙKˆ
+[ˆÙ™›[™HØ[İ[][Ûˆ›İ\›˜[Ú]Ù^X›Ø\™[™[İ\ÙH[œ]Èˆ
+Âˆ˜XØÙ\[˜ÙH™\]Z\™\È\š]Y]XËH˜XÚÈXİ[Û‹[™\˜X›H\İÜKˆˆ
+Âˆ‘\Ş[Y[™\]Z\™\È›ÈÛİYÛÛ›™Xİ]š]H[™[Ûİ\˜ÙHš[\È]\İ[šÈÛÜœ™XİKˆŠBˆ”YšYÚ
+Œ	Ş	ÊJNÂˆ˜\ˆÜXÈH˜YY”ÜXÚYšXØ][ÛˆNÂˆ[\šY]ÜË\›İ™J\ÚË’Y™]È\›İ™TÜXÚYšXØ][Û”™\]Y\İ
+ˆÜXË•™\œÚ[Û‹ÜXË”ÚLMŠJNÂ‚ˆ˜\ˆÙ][™ÜÈH™]È\TÙ][™ÜÊ›ÛİÚÙ[‹š‹ËÌLËŒŒŒNŒŠNÂˆ\H\RÜİZ[
+×KÙ][™ÜË›Ú™Xİ[Ù[İ™\œšYNˆ›İ[™[Ù[ˆ[\šY]Ó[Ù[İ™\œšYNˆ™]È\ÙL”™Z™Xİ[™^XİY[\šY]Ê
+KˆØ][ÙÓİ™\œšYNˆ™]È\ÙLØ][ÙÊ
+Kˆ\˜Ú]Xİ\™PYš\ÛÜ“İ™\œšYNˆ™]È\ÙLYš\ÛÜŠ
+Kˆ[\[Y[][Û”[›™\“İ™\œšYNˆXY[Ù[ˆ[™Ú[™Y\š[™Ó[Ù[İ™\œšYNˆÛÙØ\™S[Ù[ˆXT™]šY]Ù\“İ™\œšYNˆXS[Ù[XY™]šY]Ù\“İ™\œšYNˆY]XY[Ù[ˆ\ÜİYU™\šYšY\“İ™\œšYNˆY]\ÜİYU™\šYšY\‹ÛÛX›Ü˜][Û“XYİ™\œšYN˜Y]ÛÛX›Ü˜][Û“XYÛİ\˜ÙTÛ[ÚÙSİ™\œšYN˜Y]Û[ÚÙT[›™\ŠNÂˆÛY[H]ØZ]İ\
+\
+NÂˆ\Ú[™È
+˜\ˆ[˜]][XØ]YH™]ÈÛY[È˜\ÙPY™\ÜÈHÛY[˜\ÙPY™\ÜÈJBˆ\Ú[™È
+˜\ˆ[šYYH]ØZ][˜]][XØ]Y‘Ù]\Ş[˜Ê‹Ø\KÜ[[YK\›Ùš[\ÈŠJBˆÚXÚÊ[šYY”İ]\ĞÛÙHOHİ]\ĞÛÙK•[˜]]Üš^™Yˆœ[[YH›Ùš[\È\™H]][XØ]YŠNÂ‚‚ˆËÈ[Ù[Yœ™YH[š™XİYš^\™NˆXİX[\›İ™YÜXËš]˜]HÔS]K‚ˆ˜\ˆ™XÛÛ[Y[™]H‹Ø\Kİ\ÚÜËÈˆ
+È\ÚË’Y
+È‹Ø\˜Ú]Xİ\™KYXÚ\Ú[ÛœËÜ™XÛÛ[Y[™Âˆ\Ú[™È
+˜\ˆ˜YÜXÈH]ØZ]Üİ
+ÛY[™XÛÛ[Y[™]™]ÈÂˆØÚ[XU™\œÚ[ÛˆHKÜXÚYšXØ][Û•™\œÚ[ÛˆHÜXË•™\œÚ[Û‹ˆÜXÚYšXØ][Û”ÚLMˆHÜXË”ÚLM‹ÜXÈH™^Xİ]K\Ú[‹ˆ^XİY™]š\Ú[ÛˆHˆJJBˆÚXÚÊ˜YÜXË”İ]\ĞÛÙHOHİ]\ĞÛÙK˜Y™\]Y\İˆœ™XÛÛ[Y[™[™Ú[™Z™XİÈ\˜š]˜\HÜXÜÈ[™^Xİ][Ûˆ][\ÈŠNÂˆ\Ú[™È
+˜\ˆÜ›Û™ÔÜXÈH]ØZ]Üİ
+ÛY[™XÛÛ[Y[™]™]ÈÂˆØÚ[XU™\œÚ[ÛˆHKÜXÚYšXØ][Û•™\œÚ[ÛˆHÜXË•™\œÚ[Û‹ˆÜXÚYšXØ][Û”ÚLMˆH™]Èİš[™Ê	Ì	Ë
+KˆÜXÈH˜\˜Ú]Xİ\™K\İ[H‹^XİY™]š\Ú[ÛˆHˆJJBˆÚXÚÊÜ›Û™ÔÜXË”İ]\ĞÛÙHOHİ]\ĞÛÙKÛÛ™›Xİˆ˜Yš\ÛÜˆØ[››İ›ÜÜÙHYØZ[œİÚ[™ÙYÜXÈ\ÚŠNÂˆ\Ú[™È
+˜\ˆ™XÛÛ[Y[™YH]ØZ]Üİ
+ÛY[™XÛÛ[Y[™]™]ÈÂˆØÚ[XU™\œÚ[ÛˆHKÜXÚYšXØ][Û•™\œÚ[ÛˆHÜXË•™\œÚ[Û‹ˆÜXÚYšXØ][Û”ÚLMˆHÜXË”ÚLM‹ÜXÈH˜\˜Ú]Xİ\™K\İ[H‹ˆ^XİY™]š\Ú[ÛˆHˆJJBˆ\Ú[™È
+˜\ˆ›ÙHH]ØZ]›ÙJ™XÛÛ[Y[™Y
+JBˆÂˆÚXÚÊ™XÛÛ[Y[™Y”İ]\ĞÛÙHOHİ]\ĞÛÙKÜ™X]Yˆ”ÛÛ][Ûˆ\˜Ú]Xİ›ÜÜØ[\œÚ\İY›İYÚŠNÂˆ˜\ˆ][HH›ÙK”›Ûİ[[Y[ÂˆÚXÚÊ][K‘Ù]›Ü\Jœİ]\ÈŠK‘Ù]İš[™Ê
+HOH”›ÜÜÙYˆ	‰‚ˆ][K‘Ù]›Ü\JœÙ[XİYÜ[Û’YŠK•˜[YRÚ[™OHœÛÛ•˜[YRÚ[™“[	‰‚ˆ][K‘Ù]›Ü\Jœ™XÛÛ[Y[™YÜ[Û’YŠK‘Ù]İš[™Ê
+HOH›Z[š[X[[[Ù[\È‹ˆRH™XÛÛ[Y[™][Ûˆ\È›İİÛ™\‹X\›İ™YÙ[Xİ[ÛˆŠNÂˆBˆ\Ú[™È
+˜\ˆ™\X]Y™XÛÛ[Y[™H]ØZ]Üİ
+ÛY[™XÛÛ[Y[™]™]ÈÂˆØÚ[XU™\œÚ[ÛˆHKÜXÚYšXØ][Û•™\œÚ[ÛˆHÜXË•™\œÚ[Û‹ˆÜXÚYšXØ][Û”ÚLMˆHÜXË”ÚLM‹ÜXÈH˜\˜Ú]Xİ\™K\İ[H‹ˆ^XİY™]š\Ú[ÛˆHˆJJBˆÚXÚÊ™\X]Y™XÛÛ[Y[™”İ]\ĞÛÙHOHİ]\ĞÛÙKÛÛ™›Xİˆœİ[H[Ù[™XÛÛ[Y[™][ÛˆØ[››İİ™\Üš]H™]Ù\ˆXÚ\Ú[ÛˆŠNÂˆ\Ú[™È
+˜\ˆ›Ùš[\ÈH]ØZ]ÛY[‘Ù]\Ş[˜Ê‹Ø\KÜ[[YK\›Ùš[\ÈŠJBˆ\Ú[™È
+˜\ˆ›ÙHH]ØZ]›ÙJ›Ùš[\ÊJBˆÂˆÚXÚÊ›Ùš[\Ë”İ]\ĞÛÙHOHİ]\ĞÛÙK“ÒËœ›Ùš[H™YÚ\İHÑUŠNÂˆ˜\ˆœÛÛˆH›ÙK”›Ûİ[[Y[ÂˆÚXÚÊœÛÛ‹‘Ù]›Ü\JœØÚ[XU™\œÚ[ÛˆŠK‘Ù][ÌŠ
+HOHKˆœ›Ùš[H™YÚ\İHØÚ[XH\È^XÚ]ŠNÂˆÚXÚÊZœÛÛ‹‘Ù]›Ü\Jœ™YÚ\İQ^Xİ][Û]˜Z[X›HŠK‘Ù]›ÛÛX[Š
+Kˆœ™YÚ\İH™]™\ˆÜ˜[È^Xİ]X›HØ\Xš[]HŠNÂˆ˜\ˆ\ØÜš\ÜœÈHœÛÛ‹‘Ù]›Ü\Jœ›Ùš[\ÈŠK‘[[Y\˜]P\œ˜^J
+K•Ğ\œ˜^J
+NÂˆÚXÚÊ\ØÜš\ÜœË“[™İOHË™YH›Û‹Y^Xİ][™È[[YH\ØÜš\ÜœÈŠNÂˆ˜\ˆÙXˆH\ØÜš\ÜœË”Ú[™ÛJOˆ‘Ù]›Ü\JšYŠK‘Ù]İš[™Ê
+HOHœİ]XË]ÙXˆŠNÂˆÚXÚÊÙX‹‘Ù]›Ü\Jœ]X[YšXØ][Û”İ]\ÈŠK‘Ù]İš[™Ê
+HOH”UPSQ’QQˆ	‰‚ˆ]ÙX‹‘Ù]›Ü\J™^Xİ]X›UšXT™YÚ\İHŠK‘Ù]›ÛÛX[Š
+H	‰‚ˆÙX‹‘Ù]›Ü\JÛÛÚZ[’[XYÙQYÙ\İŠK•˜[YRÚ[™OHœÛÛ•˜[YRÚ[™”İš[™Ëˆ”İ]XÈÙXˆ™\šYšXØ][Ûˆ[™H\È]X[YšYY]›İ™YÚ\İKY^Xİ]X›HŠNÂˆ˜\ˆ›ÙHH\ØÜš\ÜœË”Ú[™ÛJOˆ‘Ù]›Ü\JšYŠK‘Ù]İš[™Ê
+HOH››ÙK\Ù\™\ˆŠNÂˆÚXÚÊ›ÙK‘Ù]›Ü\Jœ]X[YšXØ][Û”İ]\ÈŠK‘Ù]İš[™Ê
+HOH•S”UPSQ’QQˆ	‰‚ˆ[›ÙK‘Ù]›Ü\J™^Xİ]X›UšXT™YÚ\İHŠK‘Ù]›ÛÛX[Š
+H	‰‚ˆ›ÙK‘Ù]›Ü\JÛÛÚZ[’[XYÙQYÙ\İŠK•˜[YRÚ[™OHœÛÛ•˜[YRÚ[™“[ˆ“›ÙHÙ\™\ˆ›Ùš[H\È\ØÜš\]™HÛ›K›İ\›Z\ÜÚ[ÛˆÈ^Xİ]HŠNÂˆ˜\ˆYØXŞHH\ØÜš\ÜœË”Ú[™ÛJO‚ˆ‘Ù]›Ü\JšYŠK‘Ù]İš[™Ê
+HOH›YØXŞKYİ™]\[İŠNÂˆÚXÚÊYØXŞK‘Ù]›Ü\Jœ]X[YšXØ][Û”İ]\ÈŠK‘Ù]İš[™Ê
+HOBˆ“QĞPÖWÔĞÓÔQÔSÕÓÓ“Hˆ	‰‚ˆ[YØXŞK‘Ù]›Ü\J™^Xİ]X›UšXT™YÚ\İHŠK‘Ù]›ÛÛX[Š
+Kˆ›YØXŞH“‘U[İ\È›İÙ[™\˜[\\œÜÙH“‘UŠNÂˆB‚ˆ\Ú[™È
+˜\ˆZ\ÜÚ[™ÈH]ØZ]ÛY[‘Ù]\Ş[˜Ê‹Ø\KÜ[[YK\›Ùš[\ËÜ]ÛˆŠJBˆÚXÚÊZ\ÜÚ[™Ë”İ]\ĞÛÙHOHİ]\ĞÛÙK“›İ›İ[™ˆ[œİ\ÜY›Ùš[HØ[››İ™HÙ[XİYŠNÂˆ\Ú[™È
+˜\ˆ›Ó]]][ÛˆH]ØZ]Üİ
+ÛY[‹Ø\KÜ[[YK\›Ùš[\È‹ˆ™]ÈÈYHœ]Ûˆ‹^Xİ]X›UšXT™YÚ\İHHYHJJBˆÚXÚÊ›Ó]]][Û‹”İ]\ĞÛÙHOHİ]\ĞÛÙK“Y]Ù›İ[İÙYˆœ[[YH›Ùš[\È]™H›È]]][ÛˆTHŠNÂ‚ˆ˜\ˆÜ[ÛœÈH™]Ö×BˆÂˆ™]È\˜Ú]Xİ\™SÜ[ÛŠœİ]XË]ÙXˆ‹”İ]XÈœ›İÜÙ\ˆ\‹ˆ“Ù™›[™HÜ\˜][ÛˆÚ]›ÈZ[\[™[˜ÚY\È‹ˆ“X[X[[Ù[H›İ[™\šY\È‹œİ]XË]ÙXˆŠKˆ™]È\˜Ú]Xİ\™SÜ[ÛŠ›YØXŞKYİ™]‹”ØÛÜYÈÈ[İ‹ˆ‘^\İ[™È\ÛÛ]Y“‘U\İØÙ[˜\š[È‹ˆ“›İHÙ[™\˜[›ÙXİ[[YH‹›YØXŞKYİ™]\[İŠBˆNÂˆ˜\ˆ›ÜÜØ[H™]È›ÜÜÙP\˜Ú]Xİ\™QXÚ\Ú[Û”™\]Y\İ
+ˆKÜXË•™\œÚ[Û‹ÜXË”ÚLM‹XÚ›ÛÙŞK\İXÚÈ‹œİ]XË]ÙXˆ‹ˆ”™Y™\ˆÙ™›[™H˜]˜TØÜš\ÈİÛ™\ˆX^HÙ[Xİ[ˆ[\›˜]]™Kˆ‹ˆÜ[ÛœË
+NÂˆ˜\ˆ]H	‹Ø\Kİ\ÚÜËŞİ\ÚË’YKØ\˜Ú]Xİ\™KYXÚ\Ú[ÛœÈÂ‚ˆ\Ú[™È
+˜\ˆ[œİ\ÜYH]ØZ]Üİ
+ÛY[]›ÜÜØ[Ú]ˆÂˆÜ[ÛœÈH™]Ö×BˆÂˆÜ[ÛœÖÌHÚ]È[[YT›Ùš[RYH[\İYXÛÛZ[™\ˆˆKˆÜ[ÛœÖÌWBˆBˆJJBˆÚXÚÊ[œİ\ÜY”İ]\ĞÛÙHOHİ]\ĞÛÙK˜Y™\]Y\İˆ[šÛ›İÛˆ›Ùš[H™Z™XİY™Y›Ü™H\œÚ\İ[˜ÙHŠNÂ‚ˆ\Ú[™È
+˜\ˆ[˜[YØÚ[XHH]ØZ]Üİ
+ÛY[]ˆ›ÜÜØ[Ú]ÈØÚ[XU™\œÚ[ÛˆHˆJJBˆÚXÚÊ[˜[YØÚ[XK”İ]\ĞÛÙHOHİ]\ĞÛÙK˜Y™\]Y\İˆ[šÛ›İÛˆØÚ[XH™\œÚ[Ûˆ™Z™XİYŠNÂ‚ˆİš[™È\ÚÂˆ\Ú[™È
+˜\ˆ›ÜÜÙYH]ØZ]Üİ
+ÛY[]›ÜÜØ[
+JBˆ\Ú[™È
+˜\ˆ›ÙHH]ØZ]›ÙJ›ÜÜÙY
+JBˆÂˆÚXÚÊ›ÜÜÙY”İ]\ĞÛÙHOHİ]\ĞÛÙKÜ™X]Yˆ™\œÚ[Û™Y›ÜÜØ[XØÙ\YÚ]\›İ™YÜXÚYšXØ][ÛˆŠNÂˆ˜\ˆœÛÛˆH›ÙK”›Ûİ[[Y[ÂˆÚXÚÊœÛÛ‹‘Ù]›Ü\Jœİ]\ÈŠK‘Ù]İš[™Ê
+HOH”›ÜÜÙYˆ	‰‚ˆœÛÛ‹‘Ù]›Ü\JœÙ[XİYÜ[Û’YŠK•˜[YRÚ[™OHœÛÛ•˜[YRÚ[™“[	‰‚ˆœÛÛ‹‘Ù]›Ü\Jœ™]š\Ú[ÛˆŠK‘Ù][ÌŠ
+HOHKˆœ™XÛÛ[Y[™][ÛˆÙ\È›İ[\HİÛ™\ˆ\›İ˜[ŠNÂˆ\ÚHœÛÛ‹‘Ù]›Ü\Jœ›ÜÜØ[ÚLMˆŠK‘Ù]İš[™Ê
+HNÂˆÚXÚÊ\Ú“[™İOH	‰ˆ\Ú[
+\šK’\Ò^YÚ]
+Kˆœ›ÜÜØ[\È[[]]X›HÒLMˆY[]HŠNÂˆB‚ˆ\Ú[™È
+˜\ˆ™\X]YH]ØZ]Üİ
+ÛY[]›ÜÜØ[
+JBˆÚXÚÊ™\X]Y”İ]\ĞÛÙHOHİ]\ĞÛÙKÛÛ™›Xİˆ˜ÛÛ˜İ\œ™[Üˆ™\X]YØœÛÛ]H™]š\Ú[ÛœÈ™Z™XİYŠNÂ‚ˆ˜\ˆ™]šY]Ô]H]
+È‹İXÚ›ÛÙŞK\İXÚËÜ™]šY]ÈÂˆ˜\ˆÙ[Xİ[ÛˆH™]È™]šY]Ğ\˜Ú]Xİ\™QXÚ\Ú[Û”™\]Y\İ
+ˆKK\Ú\›İ™H‹›YØXŞKYİ™]‹T“Õ‘Hˆ
+È\Ú
+NÂˆ\Ú[™È
+˜\ˆÜ›Û™Ò\ÚH]ØZ]Üİ
+ÛY[™]šY]Ô]ˆÙ[Xİ[ÛˆÚ]È›ÜÜØ[ÚLMˆH™]Èİš[™Ê	Ì	Ë
+HJJBˆÚXÚÊÜ›Û™Ò\Ú”İ]\ĞÛÙHOHİ]\ĞÛÙKÛÛ™›Xİˆ˜Ú[™ÙY›ÜÜØ[\Ú[˜[Y]\È\›İ˜[ŠNÂ‚ˆ\Ú[™È
+˜\ˆÜ›Û™ĞÛÛ™š\›X][ÛˆH]ØZ]Üİ
+ÛY[™]šY]Ô]ˆÙ[Xİ[ÛˆÚ]ÈÛÛ™š\›X][ÛˆHT“Õ‘H[œ™[]YˆJJBˆÚXÚÊÜ›Û™ĞÛÛ™š\›X][Û‹”İ]\ĞÛÙHOHİ]\ĞÛÙKÛÛ™›Xİˆ›İÛ™\ˆ]\İÛÛ™š\›H^Xİ›ÜÜØ[\ÚŠNÂ‚ˆ\Ú[™È
+˜\ˆ[šÛ›İÛÚÚXÙHH]ØZ]Üİ
+ÛY[™]šY]Ô]ˆÙ[Xİ[ÛˆÚ]ÈÙ[XİYÜ[Û’YH˜\˜š]˜\K\[[YHˆJJBˆÚXÚÊ[šÛ›İÛÚÚXÙK”İ]\ĞÛÙHOHİ]\ĞÛÙK˜Y™\]Y\İˆ›İÛ™\ˆØ[››İ\›İ™H[œ›ÜÜÙYÜ[ÛˆŠNÂ‚ˆ\Ú[™È
+˜\ˆXØÙ\YH]ØZ]Üİ
+ÛY[™]šY]Ô]Ù[Xİ[ÛŠJBˆ\Ú[™È
+˜\ˆ›ÙHH]ØZ]›ÙJXØÙ\Y
+JBˆÂˆÚXÚÊXØÙ\Y”İ]\ĞÛÙHOHİ]\ĞÛÙK“ÒËˆ›İÛ™\ˆ\›İ™\È™XÛÛ[Y[™][Ûˆ[\›˜]]™H^XÚ]HŠNÂˆÚXÚÊ›ÙK”›Ûİ[[Y[‘Ù]›Ü\Jœİ]\ÈŠK‘Ù]İš[™Ê
+HOH\›İ™Yˆ	‰‚ˆ›ÙK”›Ûİ[[Y[‘Ù]›Ü\JœÙ[XİYÜ[Û’YŠK‘Ù]İš[™Ê
+HOBˆ›YØXŞKYİ™]‹œÙ[Xİ[ÛˆY™™\œÈœ›ÛH[Ù[™XÛÛ[Y[™][ÛˆŠNÂˆBˆ\Ú[™È
+˜\ˆ™\^HH]ØZ]Üİ
+ÛY[™]šY]Ô]Ù[Xİ[ÛŠJBˆÚXÚÊ™\^K”İ]\ĞÛÙHOHİ]\ĞÛÙKÛÛ™›Xİˆ˜\›İ˜[Ø[››İ™H™\^YYÜˆÚ[[HÚ[™ÙYŠNÂ‚ˆ\Ú[™È
+˜\ˆ\İH]ØZ]ÛY[‘Ù]\Ş[˜Ê]
+JBˆ\Ú[™È
+˜\ˆ›ÙHH]ØZ]›ÙJ\İ
+JBˆÂˆ˜\ˆ][\ÈH›ÙK”›Ûİ[[Y[‘Ù]›Ü\J™XÚ\Ú[ÛœÈŠNÂˆ˜\ˆXÚ›ÛÙŞHH][\Ë‘[[Y\˜]P\œ˜^J
+K”Ú[™ÛJO‚ˆ‘Ù]›Ü\JÜXÈŠK‘Ù]İš[™Ê
+HOHXÚ›ÛÙŞK\İXÚÈŠNÂˆÚXÚÊ][\Ë‘Ù]\œ˜^S[™İ
+
+HOHˆ	‰‚ˆXÚ›ÛÙŞK‘Ù]›Ü\JœÜXÚYšXØ][Ûİ\œ™[ŠK‘Ù]›ÛÛX[Š
+H	‰‚ˆXÚ›ÛÙŞK‘Ù]›Ü\J™Y™™Xİ]™Tİ]\ÈŠK‘Ù]İš[™Ê
+HOH\›İ™Y‹ˆ˜İ\œ™[\›İ™YXÚ›ÛÙŞHXÚ\Ú[Ûˆ\İYÙ\\˜][Hœ›ÛH\˜Ú]Xİ›ÜÜØ[ŠNÂˆBˆ\Ú[™È
+˜\ˆİ]\ÈH]ØZ]ÛY[‘Ù]\Ş[˜Ê‹Ø\KÜİ]\ÈŠJBˆ\Ú[™È
+˜\ˆ›ÙHH]ØZ]›ÙJİ]\ÊJBˆÚXÚÊX›ÙK”›Ûİ[[Y[‘Ù]›Ü\J™^Xİ][Û‘[˜X›YŠK‘Ù]›ÛÛX[Š
+Kˆ™XÚ\Ú[Ûˆ\›İ˜[™]™\ˆİ\ÈÜˆ[˜X›\ÈHLH[›™\ˆŠNÂ‚ˆËÈ™XÜ™X]HH[\™HÜİÈ›ÜÜØ[È[™Û[\šY]ÜÈ™[XZ[‹‚ˆÛY[‘\ÜÜÙJ
+NÂˆÛY[H[Âˆ]ØZ]\”İÜ\Ş[˜Ê
+NÂˆ]ØZ]\‘\ÜÜÙP\Ş[˜Ê
+NÂˆ\H[Â‚ˆ\H\RÜİZ[
+×KÙ][™ÜË›Ú™Xİ[Ù[İ™\œšYNˆ›İ[™[Ù[ˆ[\šY]Ó[Ù[İ™\œšYNˆ™]È\ÙL”™Z™Xİ[™^XİY[\šY]Ê
+KˆØ][ÙÓİ™\œšYNˆ™]È\ÙLØ][ÙÊ
+Kˆ\˜Ú]Xİ\™PYš\ÛÜ“İ™\œšYNˆ™]È\ÙLYš\ÛÜŠ
+Kˆ[\[Y[][Û”[›™\“İ™\œšYNˆXY[Ù[ˆ[™Ú[™Y\š[™Ó[Ù[İ™\œšYNˆÛÙØ\™S[Ù[ˆXT™]šY]Ù\“İ™\œšYNˆXS[Ù[XY™]šY]Ù\“İ™\œšYNˆY]XY[Ù[ˆ\ÜİYU™\šYšY\“İ™\œšYNˆY]\ÜİYU™\šYšY\‹ÛÛX›Ü˜][Û“XYİ™\œšYN˜Y]ÛÛX›Ü˜][Û“XYÛİ\˜ÙTÛ[ÚÙSİ™\œšYN˜Y]Û[ÚÙT[›™\ŠNÂˆÛY[H]ØZ]İ\
+\
+NÂˆ\Ú[™È
+˜\ˆ\œÚ\İYH]ØZ]ÛY[‘Ù]\Ş[˜Ê]
+JBˆ\Ú[™È
+˜\ˆ›ÙHH]ØZ]›ÙJ\œÚ\İY
+JBˆÂˆ˜\ˆØ]™YH›ÙK”›Ûİ[[Y[‘Ù]›Ü\J™XÚ\Ú[ÛœÈŠBˆ‘[[Y\˜]P\œ˜^J
+K”Ú[™ÛJ][HO‚ˆ][K‘Ù]›Ü\JÜXÈŠK‘Ù]İš[™Ê
+HOHXÚ›ÛÙŞK\İXÚÈŠNÂˆÚXÚÊØ]™Y‘Ù]›Ü\JœÙ[XİYÜ[Û’YŠK‘Ù]İš[™Ê
+HOH›YØXŞKYİ™]ˆ	‰‚ˆØ]™Y‘Ù]›Ü\Jœ›ÜÜØ[ÚLMˆŠK‘Ù]İš[™Ê
+HOH\Úˆ”ÔS]HÙ[Xİ[Ûˆ[™›ÜÜØ[\Úİ\š]™H™\İ\ŠNÂˆBˆÚXÚÊ[\šY]ÜË”™XY
+\ÚË’Y
+K”ÜXÚYšXØ][ÛˆK”İ]\ÈOH\›İ™Y‹ˆ›ÜšYÚ[˜[[\šY]È\›İ˜[İ\š]™\È\ÙHˆZYÜ˜][ÛˆŠNÂ‚ˆ˜\ˆ™\XÙ[Y[H›ÜÜØ[Ú]ˆÂˆ^XİY™]š\Ú[ÛˆHKˆ™XÛÛ[Y[™YÜ[Û’YH›YØXŞKYİ™]‹ˆ˜][Û˜[HH[\›˜]]™H›ÜÜÙYY\ˆİÛ™\ˆÚ[™ÙYš[Üš]Y\Ëˆ‚ˆNÂˆ\Ú[™È
+˜\ˆ™\XÙYH]ØZ]Üİ
+ÛY[]™\XÙ[Y[
+JBˆ\Ú[™È
+˜\ˆ›ÙHH]ØZ]›ÙJ™\XÙY
+JBˆÚXÚÊ™\XÙY”İ]\ĞÛÙHOHİ]\ĞÛÙKÜ™X]Y	‰‚ˆ›ÙK”›Ûİ[[Y[‘Ù]›Ü\Jœ™]š\Ú[ÛˆŠK‘Ù][ÌŠ
+HOHˆ	‰‚ˆ›ÙK”›Ûİ[[Y[‘Ù]›Ü\Jœİ]\ÈŠK‘Ù]İš[™Ê
+HOH”›ÜÜÙY‹ˆ›™]È›ÜÜØ[İ\\œÙY\È™]š[İ\È\›İ˜[ŠNÂ‚ˆ\Ú[™È
+˜\ˆ\İÜHH]ØZ]ÛY[‘Ù]\Ş[˜Ê]
+È‹İXÚ›ÛÙŞK\İXÚËÚ\İÜHŠJBˆ\Ú[™È
+˜\ˆ›ÙHH]ØZ]›ÙJ\İÜJJBˆÂˆ˜\ˆ™\œÚ[ÛœÈH›ÙK”›Ûİ[[Y[‘Ù]›Ü\J™XÚ\Ú[ÛœÈŠNÂˆÚXÚÊ™\œÚ[ÛœË‘Ù]\œ˜^S[™İ
+
+HOHˆ	‰‚ˆ™\œÚ[ÛœÖÌK‘Ù]›Ü\Jœİ]\ÈŠK‘Ù]İš[™Ê
+HOH”İ\\œÙYYˆ	‰‚ˆ™\œÚ[ÛœÖÌWK‘Ù]›Ü\Jœİ]\ÈŠK‘Ù]İš[™Ê
+HOH”›ÜÜÙY‹ˆš[[]]X›H™]š\Ú[ÛœÈ™]Z[ˆ]Y]\İÜHŠNÂˆB‚ˆ\Ú[™È
+˜\ˆİ[T™]šY]ÈH]ØZ]Üİ
+ÛY[™]šY]Ô]Ù[Xİ[ÛŠJBˆÚXÚÊİ[T™]šY]Ë”İ]\ĞÛÙHOHİ]\ĞÛÙKÛÛ™›Xİˆ›Û›ÜÜØ[Ø[ˆ™]™\ˆ™H™X\›İ™YŠNÂ‚ˆËÈ\]Y›ÙXİİÛ™\ˆÛÛ™\œØ][Ûˆ[˜[Y]\ÈH^XİÛÜXË‚ˆ˜\ˆ™]š\ÙY[\šY]ÈH[\šY]ÜËÛÛ[Z]\›Š\ÚË’Yˆ™]È[\šY]Õ\›”™\]Y\İ
+ÙXÛÛ™“\İÙ\]Y[˜ÙKˆÚ[™ÙH™\]Z\™[Y[ˆ\İÜHX^H›İÈ™HÜ[Û˜[ˆ‹œ]Ù[ŒËNˆŠKˆ™]È[\šY]Ô™\J•Ú]\ÈHZ[š[][H\İÜH™Z]š[ÜÈ‹YJJNÂˆ\Ú[™È
+˜\ˆİ[HH]ØZ]ÛY[‘Ù]\Ş[˜Ê]
+JBˆ\Ú[™È
+˜\ˆ›ÙHH]ØZ]›ÙJİ[JJBˆÚXÚÊ›ÙK”›Ûİ[[Y[‘Ù]›Ü\J™XÚ\Ú[ÛœÈŠVÌBˆ‘Ù]›Ü\J™Y™™Xİ]™Tİ]\ÈŠK‘Ù]İš[™Ê
+HOH”ÕSWÔÔPÒQ’PĞUSÓˆ‹ˆœ™]š\ÙY[\šY]È[˜[Y]\ÈY™™Xİ]™H\˜Ú]Xİ\™HXÚ\Ú[ÛœÈŠNÂ‚ˆ\Ú[™È
+˜\ˆ›Ü˜šY[ˆH]ØZ]Üİ
+ÛY[™]šY]Ô]ˆ™]È™]šY]Ğ\˜Ú]Xİ\™QXÚ\Ú[Û”™\]Y\İ
+ˆK‹\Ú‘Y™\ˆ‹[‘Q‘Tˆˆ
+È\Ú
+JJBˆÚXÚÊ›Ü˜šY[‹”İ]\ĞÛÙHOHİ]\ĞÛÙKÛÛ™›Xİˆœİ[H™]š\Ú[ÛˆØ[››İ™H™]šY]ÙYŠNÂ‚ˆ˜\ˆ™]ÔÜXÈH[\šY]ÜËÛÛ[Z]ÜXÚYšXØ][ÛŠˆ\ÚË’Y™]š\ÙY[\šY]Ë“\İÙ\]Y[˜ÙKˆ
+”™]š\ÙYØ[İ[]Ü‹ˆ\İÜH\ÈÜ[Û˜[ˆ[ÛÛ›ÛÈ]\İÛÜšÈˆ
+Âˆ›Ù™›[™HÚ][İ\ÙH[™Ù^X›Ø\™ˆHİÛ™\ˆİ[Ù[XİÈ\˜Ú]Xİ\™KˆŠBˆ”YšYÚ
+Œ	ŞIÊJK”ÜXÚYšXØ][ÛˆNÂˆ[\šY]ÜË\›İ™J\ÚË’Y™]È\›İ™TÜXÚYšXØ][Û”™\]Y\İ
+ˆ™]ÔÜXË•™\œÚ[Û‹™]ÔÜXË”ÚLMŠJNÂˆ\Ú[™È
+˜\ˆÛÜXÈH]ØZ]Üİ
+ÛY[]™\XÙ[Y[Ú]ˆÂˆ^XİY™]š\Ú[ÛˆH‚ˆJJBˆÚXÚÊÛÜXË”İ]\ĞÛÙHOHİ]\ĞÛÙKÛÛ™›Xİˆœİ\\œÙYYÜXÈ\ÚØ[››İÜ™X]H™]È›ÜÜØ[ŠNÂ‚ˆİš[™ÈY™\œ™Y\ÚÂˆ\Ú[™È
+˜\ˆ™]Ô›ÜÜØ[H]ØZ]Üİ
+ÛY[]›ÜÜØ[Ú]ˆÂˆ^XİY™]š\Ú[ÛˆH‹ˆÜXÚYšXØ][Û•™\œÚ[ÛˆH™]ÔÜXË•™\œÚ[Û‹ˆÜXÚYšXØ][Û”ÚLMˆH™]ÔÜXË”ÚLM‚ˆJJBˆ\Ú[™È
+˜\ˆ›ÙHH]ØZ]›ÙJ™]Ô›ÜÜØ[
+JBˆÂˆÚXÚÊ™]Ô›ÜÜØ[”İ]\ĞÛÙHOHİ]\ĞÛÙKÜ™X]Yˆ›™]È\›İ™YÜXÚYšXØ][Ûˆ\›Z]È™]š\Ú[ÛˆÈŠNÂˆY™\œ™Y\ÚH›ÙK”›Ûİ[[Y[‘Ù]›Ü\Jœ›ÜÜØ[ÚLMˆŠK‘Ù]İš[™Ê
+HNÂˆBˆ\Ú[™È
+˜\ˆY™\œ™YH]ØZ]Üİ
+ÛY[™]šY]Ô]ˆ™]È™]šY]Ğ\˜Ú]Xİ\™QXÚ\Ú[Û”™\]Y\İ
+ˆKËY™\œ™Y\Ú‘Y™\ˆ‹[‘Q‘Tˆˆ
+ÈY™\œ™Y\Ú
+JJBˆ\Ú[™È
+˜\ˆ›ÙHH]ØZ]›ÙJY™\œ™Y
+JBˆÚXÚÊY™\œ™Y”İ]\ĞÛÙHOHİ]\ĞÛÙK“ÒÈ	‰‚ˆ›ÙK”›Ûİ[[Y[‘Ù]›Ü\Jœİ]\ÈŠK‘Ù]İš[™Ê
+HOH‘Y™\œ™Y‹ˆ›İÛ™\ˆØ[ˆ^XÚ]HY™\ˆHXÚ\Ú[ÛˆÚ]İ]Ù[Xİ[™ÈH›Ùš[HŠNÂ‚ˆ\Ú[™È
+˜\ˆ›Ñ^XÈH]ØZ]Üİ
+ÛY[‹Ø\Kİ\ÚÜËÈˆ
+È\ÚË’Y
+È‹Ù^Xİ]H‹ˆ™]ÈÈJJBˆÚXÚÊ›Ñ^XË”İ]\ĞÛÙHOHİ]\ĞÛÙK“›İ›İ[™ˆ”\ÙHˆYÈ›È\˜š]˜\H^Xİ][Ûˆ[™Ú[ŠNÂ‚ˆËÈ\ÙHˆÛİ\˜ÙK[Û›H[™Ù™ˆ\È[ˆ[™\[™[HØÛÜY\ÚËˆH™]ÂˆËÈZ\ÜÚ[ÛˆÛÛ›Û˜YUTÕš[™›İ[X[‹X\›İ™YXÚšXØ[ÚÚXÙ\Ë‚ˆ˜\ˆ\ÚĞ›İ[™H\ÚÜËÜ™X]U\ÚÊ™]ÈÜ™X]U\ÚÔ™\]Y\İ
+ˆ\˜Ú]Xİ\™H›İ[™œ›İÜÙ\ˆ\‹ˆÜ™X]H[ˆÙ™›[™Hİ]XÈÙXˆ[Y\ˆÚ][İ\ÙH[™Ù^X›Ø\™ÛÛ›ÛÈ‹ˆİZY“™]ÑİZY
+
+K•Ôİš[™Ê“ˆŠJJNÂˆ˜\ˆ[š]X[H[\šY]ÜËÛÛ[Z]\›Š\ÚĞ›İ[™’Yˆ™]È[\šY]Õ\›”™\]Y\İ
+[œ]Ù[ŒËNˆŠKˆ™]È[\šY]Ô™\J•Ú]\™HH[Y\ˆÛÛ›ÛÏÈ‹˜[ÙJJNÂˆ˜\ˆ[œİÙ\™YH[\šY]ÜËÛÛ[Z]\›Š\ÚĞ›İ[™’Yˆ™]È[\šY]Õ\›”™\]Y\İ
+[š]X[“\İÙ\]Y[˜ÙKˆ”İ\İÜ[™™\Ù]ˆ›ÈÙ\™\ˆÜˆXÚØYÙ\Ëˆ‹œ]Ù[ŒËNˆŠKˆ™]È[\šY]Ô™\J”Úİ[H[Y\ˆÛÜšÈÚ]İ][\›™]È‹YJJNÂˆ˜\ˆ˜Y›İ[™H[\šY]ÜËÛÛ[Z]ÜXÚYšXØ][ÛŠ\ÚĞ›İ[™’Yˆ[œİÙ\™Y“\İÙ\]Y[˜ÙKˆ
+Ü™X]H[ˆÙ™›[™Hœ›İÜÙ\ˆ[Y\‹ˆ]]\İİ\ÜHİ\]Û‹ˆ
+Âˆœ]\ÙH[™™\Ù]\Ú[™È[İ\ÙH[™Ù^X›Ø\™È›ÈÙ\™\ˆÜˆXÚØYÙ\Ëˆˆ
+Âˆ•\ÙH\›İ™YXÚšXØ[ÚÚXÙ\È[™Ø]™Hš[\È\È[ˆ[\İY˜YˆŠBˆ”YšYÚ
+ŒL	Ş‰ÊJNÂˆ˜\ˆ\›İ™Y›İ[™H[\šY]ÜË\›İ™J\ÚĞ›İ[™’Yˆ™]È\›İ™TÜXÚYšXØ][Û”™\]Y\İ
+ˆ˜Y›İ[™”ÜXÚYšXØ][ÛˆK•™\œÚ[Û‹˜Y›İ[™”ÜXÚYšXØ][Û‹”ÚLMŠJNÂˆ˜\ˆÜXĞ›İ[™H\›İ™Y›İ[™”ÜXÚYšXØ][ÛˆNÂˆ˜\ˆ›İ[™]H‹Ø\Kİ\ÚÜËÈˆ
+È\ÚĞ›İ[™’Y
+È‹Ù˜YXZ[Âˆ˜\ˆ\˜Ú]Xİ\™T]H›İ[™]
+È‹Ø\˜Ú]Xİ\™HÂˆ˜\ˆ\›İ™Y™\]Y\İH™]ÈÂˆÜXÚYšXØ][Û•™\œÚ[ÛˆHÜXĞ›İ[™•™\œÚ[Û‹ˆÜXÚYšXØ][Û”ÚLMˆHÜXĞ›İ[™”ÚLM‹ˆ\˜Ú]Xİ\™TÚLMˆHˆ‚ˆNÂˆ\Ú[™È
+˜\ˆ›ĞÚÚXÙ\ÈH]ØZ]ÛY[‘Ù]\Ş[˜Ê\˜Ú]Xİ\™T]
+JBˆ\Ú[™È
+˜\ˆ›ÙHH]ØZ]›ÙJ›ĞÚÚXÙ\ÊJBˆÚXÚÊ›ÙK”›Ûİ[[Y[‘Ù]›Ü\Jœİ]\ÈŠK‘Ù]İš[™Ê
+HOH“QĞPÖWÕS“ÕS‘ˆ	‰‚ˆX›ÙK”›Ûİ[[Y[‘Ù]›Ü\Jœ™XYQ›Ü”Ûİ\˜ÙQÙ[™\˜][ÛˆŠK‘Ù]›ÛÛX[Š
+Kˆ›™]ÈZ\ÜÚ[ÛˆÛÛ›Û˜YÈ^XÚ]H™Z™XİYØXŞHÜXË[Û›H˜[˜XÚÈŠNÂ‚ˆ˜\ˆXÚ\Ú[Û”İÜ™HH™]È\˜Ú]Xİ\™QXÚ\Ú[Û”İÜ™J\ÚÜÊNÂˆ˜\ˆİXÚÈHXÚ\Ú[Û”İÜ™K”›ÜÜÙJ\ÚĞ›İ[™’Yˆ™]È›ÜÜÙP\˜Ú]Xİ\™QXÚ\Ú[Û”™\]Y\İ
+KÜXĞ›İ[™•™\œÚ[Û‹ˆÜXĞ›İ[™”ÚLM‹XÚ›ÛÙŞK\İXÚÈ‹œİ]XÈ‹ˆÚÛÜÙHÙ™›[™Hš[\ÈÚ]›ÈXÚØYÙHX[˜YÙ\‹ˆ‹Âˆ™]Êœİ]XÈ‹”İ]XÈS[™˜]˜TØÜš\‹ˆ“Ù™›[™K›È[œİ[][Ûˆ‹“X[X[ÓH[\˜Xİ[Ûˆ‹œİ]XË]ÙXˆŠKˆ™]Êœ™XXİ‹”™XXİ[™\TØÜš\‹ˆ”™]\ØX›HRH‹”™\]Z\™\ÈHZ[Ş\İ[H‹[
+BˆK
+JNÂˆ\Ú[™È
+˜\ˆ\X[H]ØZ]ÛY[‘Ù]\Ş[˜Ê\˜Ú]Xİ\™T]
+JBˆ\Ú[™È
+˜\ˆ›ÙHH]ØZ]›ÙJ\X[
+JBˆÚXÚÊ›ÙK”›Ûİ[[Y[‘Ù]›Ü\Jœİ]\ÈŠK‘Ù]İš[™Ê
+HOH’SÓÓTUHˆ	‰‚ˆX›ÙK”›Ûİ[[Y[‘Ù]›Ü\Jœ™XYQ›Ü”Ûİ\˜ÙQÙ[™\˜][ÛˆŠK‘Ù]›ÛÛX[Š
+Kˆ›Û™H›ÜÜÙYİXÚÈ\È›İ[›İYÚ›Üˆ˜Y[™ÈŠNÂˆ\Ú[™È
+˜\ˆ][\H]ØZ]Üİ
+ÛY[›İ[™]\›İ™Y™\]Y\İ
+JBˆÚXÚÊ][\”İ]\ĞÛÙHOHİ]\ĞÛÙKÛÛ™›Xİˆœ\X[H\›İ™Y\˜Ú]Xİ\™H\È›ØÚÙYHHÙ\™\ˆŠNÂˆXÚ\Ú[Û”İÜ™K”™]šY]Ê\ÚĞ›İ[™’YXÚ›ÛÙŞK\İXÚÈ‹ˆ™]È™]šY]Ğ\˜Ú]Xİ\™QXÚ\Ú[Û”™\]Y\İ
+ˆKKİXÚË”›ÜÜØ[ÚLM‹\›İ™H‹œİ]XÈ‹ˆT“Õ‘Hˆ
+ÈİXÚË”›ÜÜØ[ÚLMŠJNÂˆ˜\ˆİ[HHXÚ\Ú[Û”İÜ™K”›ÜÜÙJ\ÚĞ›İ[™’Yˆ™]È›ÜÜÙP\˜Ú]Xİ\™QXÚ\Ú[Û”™\]Y\İ
+KÜXĞ›İ[™•™\œÚ[Û‹ˆÜXĞ›İ[™”ÚLM‹˜\˜Ú]Xİ\™K\İ[H‹›[Ù[\ˆ‹ˆ”Ú[\HÛÛ\Û™[›İ[™\šY\È›ÜˆHÛX[[Y\‹ˆ‹Âˆ™]Ê›[Ù[\ˆ‹”ÛX[]™[[Ù[\È‹ˆ“İÈÛÛ\^]H‹“X[X[[Ù[H›İ[™\šY\È‹[
+Kˆ™]Ê›^Y\œÈ‹‘[^Y\™Y\˜Ú]Xİ\™H‹ˆ‘^XÚ]\[™[˜ÚY\È‹‘^˜H›Ú[\œ]H‹[
+BˆK
+JNÂˆXÚ\Ú[Û”İÜ™K”™]šY]Ê\ÚĞ›İ[™’Y˜\˜Ú]Xİ\™K\İ[H‹ˆ™]È™]šY]Ğ\˜Ú]Xİ\™QXÚ\Ú[Û”™\]Y\İ
+ˆKKİ[K”›ÜÜØ[ÚLM‹\›İ™H‹›[Ù[\ˆ‹ˆT“Õ‘Hˆ
+Èİ[K”›ÜÜØ[ÚLMŠJNÂˆİš[™È\˜Ú]Xİ\™TÚNÂˆ\Ú[™È
+˜\ˆ™XYHH]ØZ]ÛY[‘Ù]\Ş[˜Ê\˜Ú]Xİ\™T]
+JBˆ\Ú[™È
+˜\ˆ›ÙHH]ØZ]›ÙJ™XYJJBˆÂˆ˜\ˆ˜[YHH›ÙK”›Ûİ[[Y[Âˆ\˜Ú]Xİ\™TÚHH˜[YK‘Ù]›Ü\J˜\˜Ú]Xİ\™TÚLMˆŠK‘Ù]İš[™Ê
+HNÂˆÚXÚÊ˜[YK‘Ù]›Ü\Jœİ]\ÈŠK‘Ù]İš[™Ê
+HOH”‘PQHˆ	‰‚ˆ˜[YK‘Ù]›Ü\Jœ™XYQ›Ü”Ûİ\˜ÙQÙ[™\˜][ÛˆŠK‘Ù]›ÛÛX[Š
+H	‰‚ˆ\˜Ú]Xİ\™TÚK“[™İOH	‰‚ˆ˜[YK‘Ù]›Ü\J˜\›İ™YÚÚXÙ\ÈŠK‘Ù]\œ˜^S[™İ
+
+HOH‹ˆÛÈ[X[‹X\›İ™YXÚšXØ[ÚÚXÙ\È›ÙXÙHİX›Hš[™Ù\œš[ŠNÂˆBˆËÈ™X[ÔÔS]HXÚšXØ[XYÛÛ˜XİÎˆ]™\H›ÜÜØ[ÛÛœİ[Y\ÂˆËÈ
+˜›İ
+ˆØ]™YİÛ™\‹X\›İ™Y\˜Ú]Xİ\™HÚÚXÙ\Ë‚ˆ˜\ˆXY]H‹Ø\Kİ\ÚÜËÈˆ
+È\ÚĞ›İ[™’Y
+È‹Ú[\[Y[][Û‹\[ˆÂˆ\Ú[™È
+˜\ˆ[›Û[[İ\ÈH™]ÈÛY[È˜\ÙPY™\ÜÈHÛY[˜\ÙPY™\ÜÈJBˆ\Ú[™È
+˜\ˆ[šYYH]ØZ][›Û[[İ\Ë‘Ù]\Ş[˜ÊXY]
+JBˆÚXÚÊ[šYY”İ]\ĞÛÙHOHİ]\ĞÛÙK•[˜]]Üš^™Yˆ•XÚšXØ[XY[œÈ\™HİÛ™\‹\š]˜]HŠNÂˆ\Ú[™È
+˜\ˆ[\HH]ØZ]ÛY[‘Ù]\Ş[˜ÊXY]
+JBˆ\Ú[™È
+˜\ˆ›ÙHH]ØZ]›ÙJ[\JJBˆÚXÚÊ[\K”İ]\ĞÛÙHOHİ]\ĞÛÙK“ÒÈ	‰‚ˆ›ÙK”›Ûİ[[Y[‘Ù]›Ü\Jœ[ˆŠK•˜[YRÚ[™OHœÛÛ•˜[YRÚ[™“[ˆ•XÚšXØ[XYÙ\È›İ]]ËYÙ[™\˜]HÜˆ]]ËX\›İ™HŠNÂ‚ˆ˜\ˆXY™\]Y\İH™]ÈÙ[™\˜]R[\[Y[][Û”[”™\]Y\İ
+ˆKÜXĞ›İ[™•™\œÚ[Û‹ÜXĞ›İ[™”ÚLM‹\˜Ú]Xİ\™TÚK
+NÂˆ\Ú[™È
+˜\ˆÜ›Û™ÈH]ØZ]Üİ
+ÛY[XY]
+È‹ÙÙ[™\˜]H‹ˆXY™\]Y\İÚ]È\˜Ú]Xİ\™TÚLMˆH™]Èİš[™Ê	Ì	Ë
+HJJBˆÚXÚÊÜ›Û™Ë”İ]\ĞÛÙHOHİ]\ĞÛÙKÛÛ™›Xİ	‰‚ˆXY[Ù[][\ÈOHˆÜ›Û™È\˜Ú]Xİ\™H\Ú™Z™XİY™Y›Ü™HYÙ[[›ØØ][ÛˆŠNÂ‚ˆİš[™Èš\œİ[’\ÚÂˆ\Ú[™È
+˜\ˆÙ[™\˜]YH]ØZ]Üİ
+ÛY[XY]
+È‹ÙÙ[™\˜]H‹XY™\]Y\İ
+JBˆ\Ú[™È
+˜\ˆ›ÙHH]ØZ]›ÙJÙ[™\˜]Y
+JBˆÂˆ˜\ˆ˜[YHH›ÙK”›Ûİ[[Y[Âˆš\œİ[’\ÚH˜[YK‘Ù]›Ü\Jœ[”ÚLMˆŠK‘Ù]İš[™Ê
+HNÂˆÚXÚÊÙ[™\˜]Y”İ]\ĞÛÙHOHİ]\ĞÛÙKÜ™X]Y	‰‚ˆ˜[YK‘Ù]›Ü\Jœİ]\ÈŠK‘Ù]İš[™Ê
+HOH”›ÜÜÙYˆ	‰‚ˆ˜[YK‘Ù]›Ü\Jœ™]š\Ú[ÛˆŠK‘Ù][ÌŠ
+HOHH	‰‚ˆ˜[YK‘Ù]›Ü\J˜İ\œ™[ŠK‘Ù]›ÛÛX[Š
+H	‰‚ˆ˜[YK‘Ù]›Ü\J›İ][™HŠK‘Ù]›Ü\J\ÚÜÈŠK‘Ù]\œ˜^S[™İ
+
+HOHˆ	‰‚ˆš\œİ[’\Ú“[™İOH	‰ˆXY[Ù[][\ÈOHKˆ•XÚšXØ[XYØ]™\ÈÛ›H›İ[™Y™\œÚ[Û™Y›ÜÜØ[ŠNÂˆBˆ\Ú[™È
+˜\ˆ™\^HH]ØZ]Üİ
+ÛY[XY]
+È‹ÙÙ[™\˜]H‹XY™\]Y\İ
+JBˆÚXÚÊ™\^K”İ]\ĞÛÙHOHİ]\ĞÛÙKÛÛ™›Xİ	‰‚ˆXY[Ù[][\ÈOHKˆœİ[H™]š\Ú[Ûˆ™Z™XİY™Y›Ü™HHÙXÛÛ™[Ù[™\]Y\İŠNÂ‚ˆ˜\ˆ\›İ™SXYH™]È\›İ™R[\[Y[][Û”[”™\]Y\İ
+ˆKKš\œİ[’\ÚT“Õ‘Hˆ
+Èš\œİ[’\Ú
+NÂˆ\Ú[™È
+˜\ˆÜ›Û™Ò\ÚH]ØZ]Üİ
+ÛY[XY]
+È‹Ø\›İ™H‹ˆ\›İ™SXYÚ]È[”ÚLMˆH™]Èİš[™Ê	Ù‰Ë
+KˆÛÛ™š\›X][ÛˆHT“Õ‘Hˆ
+È™]Èİš[™Ê	Ù‰Ë
+HJJBˆÚXÚÊÜ›Û™Ò\Ú”İ]\ĞÛÙHOHİ]\ĞÛÙKÛÛ™›Xİˆ›İÛ™\ˆØ[››İ\›İ™HHİXœİ]]Y[ˆYÙ\İŠNÂˆ\Ú[™È
+˜\ˆÜ›Û™ĞÛÛœÙ[H]ØZ]Üİ
+ÛY[XY]
+È‹Ø\›İ™H‹ˆ\›İ™SXYÚ]ÈÛÛ™š\›X][ÛˆHT“Õ‘HY™™\™[ˆJJBˆÚXÚÊÜ›Û™ĞÛÛœÙ[”İ]\ĞÛÙHOHİ]\ĞÛÙK˜Y™\]Y\İˆ˜\›İ˜[™\]Z\™\È^XİİÛ™\‹XÛÛ™š\›YY[ˆ\ÚŠNÂ‚ˆËÈ[ˆ[˜[Y]\™KYš[H[H]\İ›Û˜XÚÈH[ˆ\›İ˜[]Ù[‹‚ˆ›Ü™XXÚ
+˜\ˆ[˜[Y\œ›Û[ˆ™]Ö×^Âˆ™]È\œ›Û™\Z\]]Üš^˜][ÛŠÈ˜\šœÈ—K
+Kˆ™]È\œ›Û™\Z\]]Üš^˜][ÛŠÈ˜\šœÈ‹T’”È—K
+Kˆ™]È\œ›Û™\Z\]]Üš^˜][ÛŠ×K
+_JBˆÂˆ\Ú[™È˜\ˆ™Z™XİY\œ›ÛX]ØZ]Üİ
+ÛY[XY]
+È‹Ø\›İ™H‹\›İ™SXYÚ]ÕX[T™\Z\Z[˜[Y\œ›ÛJNÂˆÚXÚÊ™Z™XİY\œ›Û”İ]\ĞÛÙOORİ]\ĞÛÙK˜Y™\]Y\İ	‰‚ˆ™]È[\[Y[][Û”[”İÜ™J\ÚÜË[\šY]ÜÊK”™XY
+\ÚĞ›İ[™’Y
+K”[Ë”İ]\ÏOH”›ÜÜÙYˆ	‰‚ˆ™]È\œ›ÛX[P]]Üš^˜][Û”İÜ™J\ÚÜÊK”™XY
+\ÚĞ›İ[™’Y
+H\È[ˆš[˜[Y\œ›ÛØÛÜHØ[››İ\›İ™H[ˆÜˆ\œÚ\İ]\™H]]Üš]HŠNÂˆB‚ˆ\Ú[™È
+˜\ˆ\›İ™Y[ˆH]ØZ]Üİ
+ÛY[XY]
+È‹Ø\›İ™H‹\›İ™SXY
+JBˆ\Ú[™È
+˜\ˆ›ÙHH]ØZ]›ÙJ\›İ™Y[ŠJBˆÚXÚÊ\›İ™Y[‹”İ]\ĞÛÙHOHİ]\ĞÛÙK“ÒÈ	‰‚ˆ›ÙK”›Ûİ[[Y[‘Ù]›Ü\Jœİ]\ÈŠK‘Ù]İš[™Ê
+HOH\›İ™Yˆ	‰‚ˆ›ÙK”›Ûİ[[Y[‘Ù]›Ü\Jœ[”ÚLMˆŠK‘Ù]İš[™Ê
+HOHš\œİ[’\Úˆ™^XİİÛ™\ˆ™]šY]ÈØ]™\È[ˆ\›İ˜[ŠNÂˆ\Ú[™È
+˜\ˆ™\^HH]ØZ]Üİ
+ÛY[XY]
+È‹Ø\›İ™H‹\›İ™SXY
+JBˆÚXÚÊ™\^K”İ]\ĞÛÙHOHİ]\ĞÛÙKÛÛ™›Xİˆœ[ˆ\›İ˜[Ø[››İ™H™\^YYŠNÂ‚ˆ\Ú[™È
+˜\ˆ]™[™\ÜÛœÙHH]ØZ]ÛY[‘Ù]\Ş[˜Êˆ‹Ø\Kİ\ÚÜËÈˆ
+È\ÚĞ›İ[™’Y
+È‹ØYÙ[Z[™Ù™œÈŠJBˆ\Ú[™È
+˜\ˆ›ÙHH]ØZ]›ÙJ]™[™\ÜÛœÙJJBˆÂˆ˜\ˆ]™[ÈH›ÙK”›Ûİ[[Y[‘Ù]›Ü\J™]™[ÈŠNÂˆÚXÚÊ]™[™\ÜÛœÙK”İ]\ĞÛÙHOHİ]\ĞÛÙK“ÒÈ	‰‚ˆ]™[Ë‘[[Y\˜]P\œ˜^J
+K[JHO‚ˆK‘Ù]›Ü\JšÚ[™ŠK‘Ù]İš[™Ê
+HOH\˜Ú]Xİ\™R[™Ù™ˆˆ	‰‚ˆK‘Ù]›Ü\JĞYÙ[ŠK‘Ù]İš[™Ê
+HOH•XÚšXØ[XYŠH	‰‚ˆ]™[Ë‘[[Y\˜]P\œ˜^J
+K[JHO‚ˆK‘Ù]›Ü\JšÚ[™ŠK‘Ù]İš[™Ê
+HOH”[\›İ™Yˆ	‰‚ˆK‘Ù]›Ü\Jœ[”ÚLMˆŠK‘Ù]İš[™Ê
+HOHš\œİ[’\Ú	‰‚ˆK‘Ù]›Ü\J˜İ\œ™[ŠK‘Ù]›ÛÛX[Š
+JH	‰‚ˆX›ÙK”›Ûİ[[Y[‘Ù]›Ü\J™^Xİ][Û]˜Z[X›HŠK‘Ù]›ÛÛX[Š
+Kˆ“PQˆXÚšXØ[XY[™Ù™œÈ[™İÛ™\ˆ\›İ˜[\™H\˜X›H[™›Û™^Xİ][™ÈŠNÂˆB‚ˆİš[™ÈÙXÛÛ™[’\ÚÂˆ\Ú[™È
+˜\ˆ\]YH]ØZ]Üİ
+ÛY[XY]
+È‹ÙÙ[™\˜]H‹ˆXY™\]Y\İÚ]È^XİY™]š\Ú[ÛˆHHJJBˆ\Ú[™È
+˜\ˆ›ÙHH]ØZ]›ÙJ\]Y
+JBˆÂˆÙXÛÛ™[’\ÚH›ÙK”›Ûİ[[Y[‘Ù]›Ü\Jœ[”ÚLMˆŠK‘Ù]İš[™Ê
+HNÂˆÚXÚÊ\]Y”İ]\ĞÛÙHOHİ]\ĞÛÙKÜ™X]Y	‰‚ˆÙXÛÛ™[’\ÚOHš\œİ[’\Ú	‰‚ˆ›ÙK”›Ûİ[[Y[‘Ù]›Ü\Jœİ]\ÈŠK‘Ù]İš[™Ê
+HOH”›ÜÜÙYˆ	‰‚ˆXY[Ù[][\ÈOH‹ˆœ™\[›š[™È™\XÙ\È™]š[İ\È\›İ˜[Ú]œ™\Ú[˜\›İ™Y™\œÚ[ÛˆŠNÂˆBˆ\Ú[™È
+˜\ˆ\İÜT™\ÜÛœÙHH]ØZ]ÛY[‘Ù]\Ş[˜ÊXY]
+JBˆ\Ú[™È
+˜\ˆ›ÙHH]ØZ]›ÙJ\İÜT™\ÜÛœÙJJBˆÂˆ˜\ˆ\İÜHH›ÙK”›Ûİ[[Y[‘Ù]›Ü\Jš\İÜHŠNÂˆÚXÚÊ\İÜK‘Ù]\œ˜^S[™İ
+
+HOHˆ	‰‚ˆ\İÜVÌK‘Ù]›Ü\Jœİ]\ÈŠK‘Ù]İš[™Ê
+HOH”İ\\œÙYYˆ	‰‚ˆ\İÜVÌWK‘Ù]›Ü\Jœİ]\ÈŠK‘Ù]İš[™Ê
+HOH”›ÜÜÙY‹ˆœİ\\œÙYYXÚšXØ[XY[ˆ\Èİ[š\ÚX›H[ˆ\İÜHŠNÂˆBˆ\Ú[™È
+˜\ˆÛ\›İ˜[H]ØZ]Üİ
+ÛY[XY]
+È‹Ø\›İ™H‹\›İ™SXY
+JBˆÚXÚÊÛ\›İ˜[”İ]\ĞÛÙHOHİ]\ĞÛÙKÛÛ™›Xİˆ›Û\›İ™Y™]š\Ú[ÛˆØ[››İÚ[[H™YØZ[ˆ]]Üš]HŠNÂˆ\Ú[™È
+˜\ˆ™]š\ÙY\›İ˜[H]ØZ]Üİ
+ÛY[XY]
+È‹Ø\›İ™H‹ˆ™]È\›İ™R[\[Y[][Û”[”™\]Y\İ
+K‹ÙXÛÛ™[’\ÚˆT“Õ‘Hˆ
+ÈÙXÛÛ™[’\Ú
+JJBˆÚXÚÊ™]š\ÙY\›İ˜[”İ]\ĞÛÙHOHİ]\ĞÛÙK“ÒËˆœ™]š\ÙY[ˆ™\]Z\™\È[™\[™[[X[ˆ\›İ˜[ŠNÂˆÚXÚÊ™]È[\[Y[][Û”[”İÜ™J\ÚÜË[\šY]ÜÊK”™XY
+\ÚĞ›İ[™’Y
+Bˆ”[Ë”[”ÚLMˆOHÙXÛÛ™[’\Úˆœ™\İ\YÔS]H™XY\ˆÙY\È^Xİ\›İ™Y[ˆY[]HŠNÂ‚ˆËÈ\ÙHˆH›İ\XİX[PQˆ›ÛH\È^ÜÙYHH]][XØ]YˆËÈ›Üİ\‹Ú[H[™Ú[™Y\ˆ\ÚÈ^Xİ][Ûˆ\ÈÛ›HHÓÕTÑKSÓ“H[Ù[Ø[‚ˆ\Ú[™È
+˜\ˆ›Üİ\ˆH]ØZ]ÛY[‘Ù]\Ş[˜Ê‹Ø\KØYÙ[ËÜ›Üİ\ˆŠJBˆ\Ú[™È
+˜\ˆ›ÙHH]ØZ]›ÙJ›Üİ\ŠJBˆÂˆ˜\ˆYÙ[ÈH›ÙK”›Ûİ[[Y[‘Ù]›Ü\J˜YÙ[ÈŠNÂˆÚXÚÊ›Üİ\‹”İ]\ĞÛÙHOHİ]\ĞÛÙK“ÒÈ	‰‚ˆYÙ[Ë‘Ù]\œ˜^S[™İ
+
+HOHˆ	‰‚ˆYÙ[Ë‘[[Y\˜]P\œ˜^J
+K[JHO‚ˆK‘Ù]›Ü\JšYŠK‘Ù]İš[™Ê
+HOH”ÛÙØ\™Q[™Ú[™Y\ˆˆ	‰‚ˆXK‘Ù]›Ü\J˜Ø[‘^Xİ]PÛÙHŠK‘Ù]›ÛÛX[Š
+H	‰‚ˆK‘Ù]›Ü\J˜˜XÚÜİÜHŠK‘Ù]İš[™Ê
+HK“[™İˆJKˆ˜]][XØ]Y›Üİ\ˆ^ÜÙ\È\İ[˜İ›İ\PQˆ›ÛH[™›ÈÛÛšYÚÈŠNÂˆBˆ\Ú[™È
+˜\ˆ[›Û[[İ\ÈH™]ÈÛY[È˜\ÙPY™\ÜÈHÛY[˜\ÙPY™\ÜÈJBˆ\Ú[™È
+˜\ˆ[šYYH]ØZ][›Û[[İ\Ë‘Ù]\Ş[˜Ê‹Ø\KØYÙ[ËÜÚÚ[ÈŠJBˆÚXÚÊ[šYY”İ]\ĞÛÙHOHİ]\ĞÛÙK•[˜]]Üš^™YˆœÚÚ[Ø[™Y]HØ][ÙÈ™\]Z\™\ÈİÛ™\ˆ]][XØ][ÛˆŠNÂˆ\Ú[™È
+˜\ˆØ][ÙÔ™\ÜÛœÙHH]ØZ]ÛY[‘Ù]\Ş[˜Ê‹Ø\KØYÙ[ËÜÚÚ[ÈŠJBˆ\Ú[™È
+˜\ˆØ][ÙĞ›ÙHH]ØZ]›ÙJØ][ÙÔ™\ÜÛœÙJJBˆÂˆ˜\ˆÚÚ[ÈHØ][ÙĞ›ÙK”›Ûİ[[Y[‘Ù]›Ü\JœÚÚ[ÈŠNÂˆÚXÚÊØ][ÙÔ™\ÜÛœÙK”İ]\ĞÛÙHOHİ]\ĞÛÙK“ÒÈ	‰‚ˆÚÚ[Ë‘Ù]\œ˜^S[™İ
+
+HOHÈ	‰‚ˆÚÚ[Ë‘[[Y\˜]P\œ˜^J
+K[
+ÚÚ[O‚ˆ\ÚÚ[‘Ù]›Ü\J˜\›İ™YŠK‘Ù]›ÛÛX[Š
+H	‰‚ˆ\ÚÚ[‘Ù]›Ü\J˜Xİ]™HŠK‘Ù]›ÛÛX[Š
+H	‰‚ˆÚÚ[‘Ù]›Ü\Jœİ]\ÈŠK‘Ù]İš[™Ê
+HOH‘TĞÓÕ‘T‘QÓ“ÕĞT“Õ‘Qˆ	‰‚ˆÚÚ[‘Ù]›Ü\Jœ™\]Z\™YÛÛØ]YÛÜšY\ÈŠK‘Ù]\œ˜^S[™İ
+
+HOH	‰‚ˆÚÚ[‘Ù]›Ü\J˜ÛÛ[ÚLMˆŠK‘Ù]İš[™Ê
+HK“[™İOH	‰‚ˆÚÚ[‘Ù]›Ü\Jš[œİXİ[ÛœÈŠK‘Ù]İš[™Ê
+HK“[™İˆÌ
+Kˆ™^Xİ[X™YYÚÚ[Ø[™Y]\È\™H[œÜXİX›K›İ\›İ™YÜˆXİ]™HŠNÂˆBˆ˜\ˆØ[™Y]TÚÚ[ÈHÚÚ[Ø][ÙË‘\ØÛİ™\Š
+NÂˆÚXÚÊØ[™Y]TÚÚ[Ë[
+ÚÚ[O‚ˆ[™Ú[™Y\š[™ĞYÙ[›Üİ\‹‘Ù]
+ÚÚ[”›ÛJK[İÙYÚÚ[ØÛÜ\ËÛÛZ[œÊÚÚ[”ØÛÜJJKˆ™]™\HÚÚ[Ø[™Y]H\ÈX\YÈ[ˆ^\İ[™È›ÛHØÛÜHŠNÂˆ›Ü™XXÚ
+˜\ˆX[›Ü›YY[ˆ™]Ö×HÂˆ‹KKW›˜[YNˆ˜Y™\ØÜš\[ÛˆZ[˜ÛYHš[W‹KKW—^ˆ‹ˆ‹KKW›˜[YNˆ˜Y™\ØÜš\[Ûˆ^ÛÛÎˆÚ[‹KKW—^ˆ‹ˆ‹KKW›˜[YNˆ‹‹Ø˜Y™\ØÜš\[Ûˆ^‹KKW—^ˆ‹ˆ‹KKW›˜[YNˆ˜Y™\ØÜš\[Ûˆ^‹KKW—‹KKWˆ‚ˆJBˆÂˆ˜\ˆ]\ÈHŞ\İ[K•^‘[˜ÛÙ[™Ë•U‘Ù]]\ÊX[›Ü›YY
+NÂˆ˜\ˆYÙ\İHÛÛ™\•Ò^İš[™ÓİÙ\ŠŞ\İ[K”ÙXİ\š]KÜ\ÙÜ˜\K”ÒLM‹’\Ú]J]\ÊJNÂˆ˜\ˆÚÚ[[œ]™Z™XİYH˜[ÙNÂˆHÈÚÚ[Ø][ÙË•˜[Y]J]\Ë˜˜Y‹YÙ\İ
+NÈBˆØ]Ú
+İÜ™Q˜Z[\™JHÈÚÚ[[œ]™Z™XİYHYNÈBˆÚXÚÊÚÚ[[œ]™Z™XİY›X[›Ü›YYÜˆ]]Üš]KX™X\š[™Èœ›ÛX]\ˆ™Z™XİYŠNÂˆBˆÂˆ˜\ˆØ[™Y]HHØ[™Y]TÚÚ[ÖÌNÂˆ˜\ˆÚ[™ÙYHŞ\İ[K•^‘[˜ÛÙ[™Ë•U‘Ù]]\Êˆ‹KKW›˜[YNˆˆ
+ÈØ[™Y]K“˜[YH
+È—™\ØÜš\[Ûˆˆ
+ÂˆØ[™Y]K‘\ØÜš\[Ûˆ
+È—‹KKW—Ú[™ÙY[œİXİ[Ûœ×ˆŠNÂˆ˜\ˆÚÚ[[œ]™Z™XİYH˜[ÙNÂˆHÈÚÚ[Ø][ÙË•˜[Y]JÚ[™ÙYØ[™Y]K“˜[YKØ[™Y]KÛÛ[ÚLMŠNÈBˆØ]Ú
+İÜ™Q˜Z[\™JHÈÚÚ[[œ]™Z™XİYHYNÈBˆÚXÚÊÚÚ[[œ]™Z™XİY˜Ú[™ÙYÚÚ[^˜Z[ÈH™]šY]ÙYÛÛ[\ÚŠNÂˆBˆËÈš^Y[X™YY™Y™\™[˜ÙHØY[™Îˆ›È]™\ÛÛ][ÛˆÜˆ\˜š]˜\Hš[\Ë‚ˆÂˆ˜\ˆ™Y™\™[˜ÙPØ[™Y]HHØ[™Y]TÚÚ[Ë”Ú[™ÛJÈOˆË“˜[YHOHÚÚ[™]šY]ÔİÜ™K”XTÚÚ[
+NÂˆ˜\ˆš^Y™Y™\™[˜ÙHH™Y™\™[˜ÙPØ[™Y]K”™Y™\™[˜Ù\ÈK”Ú[™ÛJ
+NÂˆÚXÚÊ™Y™\™[˜ÙPØ[™Y]K•™\œÚ[ÛˆOHŒˆˆ	‰‚ˆ™Y™\™[˜ÙPØ[™Y]K”ÚÚ[š[TÚLMˆOBˆ˜MŒLMMÍ™ŒÍØÙŒXMØXNNMLŒNÙYÍŒLLLÎLØÍLYŒÎLYMˆˆ	‰‚ˆ™Y™\™[˜ÙPØ[™Y]KÛÛ[ÚLMˆOBˆŒMØ˜™ŒMÌMÎXXÍÍŒXLÎYXÍMMÌNYMY˜ÍÌÙÎYLXXXØØÌN™ˆ	‰‚ˆÚÚ[Ø][ÙË”XÚØYÙR\Ú
+™Y™\™[˜ÙPØ[™Y]K”ÚÚ[š[TÚLMˆKˆš^Y™Y™\™[˜ÙK”™[]]™T]š^Y™Y™\™[˜ÙKÛÛ[ÚLMŠHOH™Y™\™[˜ÙPØ[™Y]KÛÛ[ÚLMˆ	‰‚ˆØ[™Y]TÚÚ[Ë•Ú\™JÈOˆË“˜[YHOHÚÚ[™]šY]ÔİÜ™K”XTÚÚ[
+Bˆ[
+ÈOˆË•™\œÚ[ÛˆOHŒHˆ	‰ˆË”™Y™\™[˜Ù\È\È[
+Kˆœ™Y™\™[˜ÙHXÚØYÙH\È^Xİš[H\Ú\È[™Ù\È›İ[\ˆ[œ™[]Y\›İ˜[ÈŠNÂˆ˜\ˆ™Y™\™[˜ÙP]\ÈHŞ\İ[K•^‘[˜ÛÙ[™Ë•U‘Ù]]\Êš^Y™Y™\™[˜ÙK•^
+È—ˆŠNÂˆÚXÚÊÚÚ[Ø][ÙË•˜[Y]T™Y™\™[˜ÙJ™Y™\™[˜ÙP]\Ëš^Y™Y™\™[˜ÙK”™[]]™T]ˆš^Y™Y™\™[˜ÙKÛÛ[ÚLMŠHOHš^Y™Y™\™[˜ÙK•^ˆ˜\›İ™Y[X™YY™Y™\™[˜ÙH\È›İ[™YØ[›ÛšXØ[^ŠNÂˆ›Ü™XXÚ
+˜\ˆ\Ø[İÙY™Y™\™[˜ÙH[ˆ™]Ö×HÈ‹‹‹Ü™]šY]ËXÚXÚÛ\İ›Y‹ˆ‹Ü™Y™\™[˜Ù\ËÜ™]šY]ËXÚXÚÛ\İ›Y‹œ™Y™\™[˜Ù\ËË‹‹Ü™Y™\™[˜Ù\ËÜ™]šY]ËXÚXÚÛ\İ›Y‹ˆœ™Y™\™[˜Ù\×™]šY]ËXÚXÚÛ\İ›Y‹Î‹Ü™]šY]ËXÚXÚÛ\İ›Y‹ˆœ™Y™\™[˜Ù\ËÉL™IL™KÜ™]šY]ËXÚXÚÛ\İ›Y‹œØÜš\ËÜ[‹œÌH‹œ™Y™\™[˜Ù\ËÛİ\‹›YˆJBˆÂˆ˜\ˆ™Y™\™[˜ÙT™Z™XİYH˜[ÙNÂˆHÈÚÚ[Ø][ÙË•˜[Y]T™Y™\™[˜ÙJ™Y™\™[˜ÙP]\Ë\Ø[İÙY™Y™\™[˜ÙKˆš^Y™Y™\™[˜ÙKÛÛ[ÚLMŠNÈBˆØ]Ú
+İÜ™Q˜Z[\™H˜Z[\™JHÈ™Y™\™[˜ÙT™Z™XİYH˜Z[\™KÛÙHOH”ÒÒSÔĞÓÔWÑS’QQÈBˆÚXÚÊ™Y™\™[˜ÙT™Z™XİYœ™Y™\™[˜ÙH]İ]ÚYH^Xİ[İÛ\İ™Z™XİYŠNÂˆBˆ›Ü™XXÚ
+˜\ˆ[\™Y™Y™\™[˜ÙH[ˆ™]Ö×HÂˆŞ\İ[K•^‘[˜ÛÙ[™Ë•U‘Ù]]\Êš^Y™Y™\™[˜ÙK•^
+È—˜Ú[™ÙYŠKˆ™]È]V×HÈ™ˆK™]È]VÍM×HJBˆÂˆ˜\ˆ™Y™\™[˜ÙT™Z™XİYH˜[ÙNÂˆHÈÚÚ[Ø][ÙË•˜[Y]T™Y™\™[˜ÙJ[\™Y™Y™\™[˜ÙKš^Y™Y™\™[˜ÙK”™[]]™T]ˆš^Y™Y™\™[˜ÙKÛÛ[ÚLMŠNÈBˆØ]Ú
+İÜ™Q˜Z[\™JHÈ™Y™\™[˜ÙT™Z™XİYHYNÈBˆÚXÚÊ™Y™\™[˜ÙT™Z™XİY˜Ú[™ÙY[˜[YÜˆİ™\œÚ^™Y™Y™\™[˜ÙH™Z™XİYŠNÂˆBˆ˜\ˆÛ™Y™\™[˜ÙQ\ØÜš\ÜˆH™Y™\™[˜ÙPØ[™Y]HÚ]Âˆ™\œÚ[ÛˆHŒH‹Ûİ\˜ÙPÛÛ[Z]H™LL™XMØÌØ˜ŒØX™YŒÌÙÍÌÙLÌŒ˜H‹ˆÛİ\˜ÙU\›HšÎ‹ËÙÚ]X‹˜ÛÛKÙ™œ‹ĞÛÙ[™Ğ\ÜÚ\İ[Ø›Ø‹ÙLL™XMØÌØ˜ŒØX™YŒÌÙÍÌÙLÌŒ˜KÜÜ˜ËĞÛÙ[™Ğ\ÜÚ\İ[\KÔÚÚ[ËÜİ]XË]ÙX‹]™\šYšXØ][Û‹ÔÒÒS›Y‹ˆÛÛ[ÚLMˆH™Y™\™[˜ÙPØ[™Y]K”ÚÚ[š[TÚLMˆKÚÚ[š[TÚLMˆH[ˆÛÛ\]Xš[]HH“PQˆØØ[Û[XH[œİXİ[Û‹[Û›HØ[™Y]NÈ]™HXİ]˜][Ûˆ›İ]X[YšYY‹ˆ™Y™\™[˜Ù\ÈH[NÂˆ˜\ˆÛ™Y™\™[˜ÙT™]šY]Ò\ÚHÚÚ[™]šY]ÔİÜ™K”™]šY]ÔÚLMŠ\ÚĞ›İ[™’YÛ™Y™\™[˜ÙQ\ØÜš\ÜŠNÂˆ˜\ˆ™]Ô™Y™\™[˜ÙT™]šY]Ò\ÚHÚÚ[™]šY]ÔİÜ™K”™]šY]ÔÚLMŠ\ÚĞ›İ[™’Y™Y™\™[˜ÙPØ[™Y]JNÂˆÚXÚÊÛ™Y™\™[˜ÙT™]šY]Ò\ÚOH™]Ô™Y™\™[˜ÙT™]šY]Ò\Úˆ›™]È™Y™\™[˜ÙHXÚØYÙH[˜[Y]\ÈÛPH\›İ˜[Y[]HŠNÂˆ\Ú[™È
+˜\ˆÛ™Y™\™[˜ÙP\›İ˜[H]ØZ]Üİ
+ÛY[ˆ‹Ø\Kİ\ÚÜËÈˆ
+È\ÚĞ›İ[™’Y
+È‹ÜÚÚ[\™]šY]ÜËÈˆ
+È™Y™\™[˜ÙPØ[™Y]K“˜[YKˆ™]ÈÚÚ[™]šY]Ô™\]Y\İ
+KÛ™Y™\™[˜ÙT™]šY]Ò\Ú\›İ™SØØ[\ÙH‹ˆT“Õ‘HĞĞSTÑHˆ
+ÈÛ™Y™\™[˜ÙT™]šY]Ò\ÚYJJJBˆÚXÚÊÛ™Y™\™[˜ÙP\›İ˜[”İ]\ĞÛÙHOHİ]\ĞÛÙKÛÛ™›Xİˆœš[Üˆ[œİXİ[Û‹[Û›H™]šY]ÈØ[››İ\›İ™H^[™YPHXÚØYÙHŠNÂˆBˆËÈÚÚ[™]šY]È\È›Ú™Xİ\ØÛÜY^XÚ]HİÛ™\‹XÛÛ™š\›YY[™™]™\ˆXİ]˜][Û‹‚ˆÂˆ˜\ˆÚÚ[™]šY]Ô›İ]HH‹Ø\Kİ\ÚÜËÈˆ
+È\ÚĞ›İ[™’Y
+È‹ÜÚÚ[\™]šY]ÜÈÂˆ˜\ˆ›Ú™XİÚÚ[™]šY]ÔİÜ™HH™]ÈÚÚ[™]šY]ÔİÜ™J\ÚÜÊNÂˆ˜\ˆ[š]X[ÚÚ[H›Ú™XİÚÚ[™]šY]ÔİÜ™K”™XY
+\ÚĞ›İ[™’Y
+VÌNÂˆ˜\ˆÚÚ[]HÚÚ[™]šY]Ô›İ]H
+È‹Èˆ
+È[š]X[ÚÚ[”ÚÚ[“˜[YNÂˆ˜\ˆ\›İ˜[H™]ÈÚÚ[™]šY]Ô™\]Y\İ
+K[š]X[ÚÚ[”™]šY]ÔÚLM‹ˆ\›İ™SØØ[\ÙH‹T“Õ‘HĞĞSTÑHˆ
+È[š]X[ÚÚ[”™]šY]ÔÚLM‹YJNÂˆÚXÚÊ[š]X[ÚÚ[”™]š\Ú[ÛˆOH	‰ˆZ[š]X[ÚÚ[Xİ]™H	‰‚ˆZ[š]X[ÚÚ[\›İ™Y›Ü“ØØ[[œİXİ[Û”™]šY]ËˆœÚÚ[™]šY]Èİ\È[˜\›İ™Y[™[˜Xİ]™HŠNÂˆ\Ú[™È
+˜\ˆ[›Û[[İ\ÔÚÚ[™]šY]ĞÛY[H™]ÈÛY[È˜\ÙPY™\ÜÈHÛY[˜\ÙPY™\ÜÈJBˆÂˆ\Ú[™È˜\ˆY[”ÚÚ[™]šY]ÈH]ØZ][›Û[[İ\ÔÚÚ[™]šY]ĞÛY[‘Ù]\Ş[˜ÊÚÚ[™]šY]Ô›İ]JNÂˆ\Ú[™È˜\ˆ[šYYÚÚ[™]šY]ÈH]ØZ]Üİ
+[›Û[[İ\ÔÚÚ[™]šY]ĞÛY[ÚÚ[]\›İ˜[
+NÂˆÚXÚÊY[”ÚÚ[™]šY]Ë”İ]\ĞÛÙHOHİ]\ĞÛÙK•[˜]]Üš^™Y	‰‚ˆ[šYYÚÚ[™]šY]Ë”İ]\ĞÛÙHOHİ]\ĞÛÙK•[˜]]Üš^™YˆœÚÚ[™]šY]ÜÈ™\]Z\™H]][XØ][Ûˆ›Üˆ™XYÈ[™Üš]\ÈŠNÂˆBˆ›Ü™XXÚ
+˜\ˆ[˜[Y™]šY]È[ˆ™]Ö×HÂˆ\›İ˜[Ú]ÈØØ[\ÙT\›Z\ÜÚ[ÛÛÛ™š\›YYH˜[ÙHKˆ\›İ˜[Ú]ÈÛÛ™š\›X][ÛˆHT“Õ‘HˆKˆ\›İ˜[Ú]ÈXÚ\Ú[ÛˆHXİ]˜]HˆKˆ\›İ˜[Ú]ÈØÚ[XU™\œÚ[ÛˆHˆKˆJBˆÂˆ\Ú[™È˜\ˆ[šYYÚÚ[™]šY]ÈH]ØZ]Üİ
+ÛY[ÚÚ[][˜[Y™]šY]ÊNÂˆÚXÚÊY[šYYÚÚ[™]šY]Ë’\ÔİXØÙ\ÜÔİ]\ĞÛÙKˆœÚÚ[™]šY]È™Z™XİÈZ\ÜÚ[™È\›Z\ÜÚ[Û‹ÛÛ™š\›X][ÛˆÜˆ[šÛ›İÛˆXİ[ÛˆŠNÂˆBˆ\Ú[™È
+˜\ˆÜ›Û™Ğš[™[™ÈH]ØZ]Üİ
+ÛY[ÚÚ[]ˆ\›İ˜[Ú]È™]šY]ÔÚLMˆH™]Èİš[™Ê	Ì	Ë
+HJJBˆÚXÚÊÜ›Û™Ğš[™[™Ë”İ]\ĞÛÙHOHİ]\ĞÛÙKÛÛ™›XİˆÜ›Û™ÈÚÚ[™]šY]Èš[™Ù\œš[›ØÚÜÈ\›İ˜[ŠNÂˆ\Ú[™È
+˜\ˆ[šÛ›İÛ”ÚÚ[H]ØZ]Üİ
+ÛY[ÚÚ[™]šY]Ô›İ]H
+È‹İ[šÛ›İÛˆ‹\›İ˜[
+JBˆÚXÚÊ[šÛ›İÛ”ÚÚ[”İ]\ĞÛÙHOHİ]\ĞÛÙK“›İ›İ[™ˆ[œ™YÚ\İ\™YÚÚ[Ø[››İ™H™]šY]ÙYŠNÂˆÚXÚÊ›Ú™XİÚÚ[™]šY]ÔİÜ™K”™XY
+\ÚĞ›İ[™’Y
+VÌK”™]š\Ú[ÛˆOHˆœ™Z™XİY™]šY]ÜÈÈ›İÜ™X]H]™[ÈŠNÂˆ\Ú[™È
+˜\ˆXØÙ\Y™]šY]ÈH]ØZ]Üİ
+ÛY[ÚÚ[]\›İ˜[
+JBˆ\Ú[™È
+˜\ˆXØÙ\Y›ÙHH]ØZ]›ÙJXØÙ\Y™]šY]ÊJBˆÂˆÚXÚÊXØÙ\Y™]šY]Ë”İ]\ĞÛÙHOHİ]\ĞÛÙK“ÒÈ	‰‚ˆXØÙ\Y›ÙK”›Ûİ[[Y[‘Ù]›Ü\J˜\›İ™Y›Ü“ØØ[[œİXİ[Û”™]šY]ÈŠK‘Ù]›ÛÛX[Š
+H	‰‚ˆXXØÙ\Y›ÙK”›Ûİ[[Y[‘Ù]›Ü\J˜Xİ]™HŠK‘Ù]›ÛÛX[Š
+H	‰‚ˆXØÙ\Y›ÙK”›Ûİ[[Y[‘Ù]›Ü\Jœ™]š\Ú[ÛˆŠK‘Ù][ÌŠ
+HOHKˆ›İÛ™\ˆ\›İ™\ÈÛ›H^XİØØ[[œİXİ[Ûˆ™]šY]Ë›İXİ]˜][ÛˆŠNÂˆBˆ˜\ˆİ\”™]šY]Õ\ÚÈH\ÚÜËÜ™X]U\ÚÊ™]ÈÜ™X]U\ÚÔ™\]Y\İ
+ˆ”ÚÚ[™]šY]È\ÛÛ][Ûˆ‹ÚXÚÈ[™\[™[›Ú™Xİ™]šY]Èİ]H‹ˆİZY“™]ÑİZY
+
+K•Ôİš[™Ê“ˆŠJJNÂˆ˜\ˆİ\”ÚÚ[H›Ú™XİÚÚ[™]šY]ÔİÜ™K”™XY
+İ\”™]šY]Õ\ÚË’Y
+VÌNÂˆÚXÚÊİ\”ÚÚ[”™]šY]ÔÚLMˆOH[š]X[ÚÚ[”™]šY]ÔÚLMˆ	‰‚ˆ[İ\”ÚÚ[\›İ™Y›Ü“ØØ[[œİXİ[Û”™]šY]Ëˆ˜\›İ˜[™]™\ˆ˜[œÙ™\œÈÈ[›İ\ˆ›Ú™XİŠNÂˆ\Ú[™È
+˜\ˆÜ›ÜÜÔ›Ú™XİH]ØZ]Üİ
+ÛY[ˆ‹Ø\Kİ\ÚÜËÈˆ
+Èİ\”™]šY]Õ\ÚË’Y
+È‹ÜÚÚ[\™]šY]ÜËÈˆ
+È[š]X[ÚÚ[”ÚÚ[“˜[YKˆ\›İ˜[
+JBˆÚXÚÊÜ›ÜÜÔ›Ú™Xİ”İ]\ĞÛÙHOHİ]\ĞÛÙKÛÛ™›Xİˆ˜[›İ\ˆ›Ú™Xİ	ÜÈ^Xİ™]šY]È\ÚØ[››İ]]Üš^™H\›İ˜[ŠNÂˆÚXÚÊÚÚ[™]šY]ÔİÜ™K”™]šY]ÔÚLMŠ\ÚĞ›İ[™’Yˆ[š]X[ÚÚ[”ÚÚ[Ú]ÈXÙ[œÙHH™Y™™\™[[XÙ[œÙHˆJHOH[š]X[ÚÚ[”™]šY]ÔÚLMˆ	‰‚ˆÚÚ[™]šY]ÔİÜ™K”™]šY]ÔÚLMŠ\ÚĞ›İ[™’Yˆ[š]X[ÚÚ[”ÚÚ[Ú]È™\œÚ[ÛˆHŒˆˆJHOH[š]X[ÚÚ[”™]šY]ÔÚLMˆ	‰‚ˆÚÚ[™]šY]ÔİÜ™K”™]šY]ÔÚLMŠ\ÚĞ›İ[™’Yˆ[š]X[ÚÚ[”ÚÚ[Ú]È›ÛHH”XQ[™Ú[™Y\ˆˆJHOH[š]X[ÚÚ[”™]šY]ÔÚLMˆ	‰‚ˆÚÚ[™]šY]ÔİÜ™K”™]šY]ÔÚLMŠ\ÚĞ›İ[™’Yˆ[š]X[ÚÚ[”ÚÚ[Ú]ÈÛÛ[ÚLMˆH™]Èİš[™Ê	Ì	Ë
+HJHOH[š]X[ÚÚ[”™]šY]ÔÚLM‹ˆ›XÙ[œÙK™\œÚ[Û‹›ÛH[™ÛÛ[Ú[™Ù\È[˜[Y]HH™]šY]Èš[™Ù\œš[ŠNÂˆ\Ú[™È
+˜\ˆ™\^YYÚÚ[\›İ˜[H]ØZ]Üİ
+ÛY[ÚÚ[]\›İ˜[
+JBˆÚXÚÊ™\^YYÚÚ[\›İ˜[”İ]\ĞÛÙHOHİ]\ĞÛÙKÛÛ™›Xİˆœ™\^YY\›İ˜[\È™Z™XİYH^Xİ™]šY]È™]š\Ú[ÛˆŠNÂˆ˜\ˆ™\İ\Y™]šY]ÈH™]ÈÚÚ[™]šY]ÔİÜ™J™]È\ÚÔİÜ™J›Ûİ
+JK”™XY
+\ÚĞ›İ[™’Y
+VÌNÂˆÚXÚÊ™\İ\Y™]šY]Ë\›İ™Y›Ü“ØØ[[œİXİ[Û”™]šY]È	‰ˆ™\İ\Y™]šY]Ë”™]š\Ú[ÛˆOHH	‰‚ˆ\™\İ\Y™]šY]ËXİ]™H	‰ˆ™\İ\Y™]šY]Ë’\İÜKÛİ[OHKˆ›İÛ™\ˆ™]šY]È\œÚ\İÈXÜ›ÜÜÈÔS]HİÜ™H™XÜ™X][ÛˆŠNÂˆ˜\ˆ™]›ØØ][ÛˆH\›İ˜[Ú]È^XİY™]š\Ú[ÛˆHKXÚ\Ú[ÛˆH”™]›ÚÙH‹ˆÛÛ™š\›X][ÛˆH”‘U“ÒÑHˆ
+È[š]X[ÚÚ[”™]šY]ÔÚLM‹ˆØØ[\ÙT\›Z\ÜÚ[ÛÛÛ™š\›YYH˜[ÙHNÂˆ\Ú[™È
+˜\ˆ™]›ÚÙY™]šY]ÈH]ØZ]Üİ
+ÛY[ÚÚ[]™]›ØØ][ÛŠJBˆÚXÚÊ™]›ÚÙY™]šY]Ë”İ]\ĞÛÙHOHİ]\ĞÛÙK“ÒËˆ›İÛ™\ˆØ[ˆ^XÚ]H™]›ÚÙH^Xİİ\œ™[™]šY]ÈŠNÂˆ˜\ˆ™]›ÚÙYÚÚ[H›Ú™XİÚÚ[™]šY]ÔİÜ™K”™XY
+\ÚĞ›İ[™’Y
+VÌNÂˆÚXÚÊ™]›ÚÙYÚÚ[”™]šY]Ôİ]\ÈOH”‘U“ÒÑQˆ	‰‚ˆ\™]›ÚÙYÚÚ[\›İ™Y›Ü“ØØ[[œİXİ[Û”™]šY]È	‰ˆ\™]›ÚÙYÚÚ[Xİ]™H	‰‚ˆ™]›ÚÙYÚÚ[’\İÜKÛİ[OHˆ	‰ˆ™]›ÚÙYÚÚ[’\İÜVÌK‘XÚ\Ú[ÛˆOH\›İ™SØØ[\ÙHˆ	‰‚ˆ™]›ÚÙYÚÚ[’\İÜVÌWK‘XÚ\Ú[ÛˆOH”™]›ÚÙH‹ˆ˜\›İ˜[[™™]›ØØ][Ûˆ™]Z[ˆÜ™\™Y]Y]]™[ÈŠNÂˆ\Ú[™È
+˜\ˆÛØ˜[Ø][ÙÔ™\ÜÛœÙHH]ØZ]ÛY[‘Ù]\Ş[˜Ê‹Ø\KØYÙ[ËÜÚÚ[ÈŠJBˆ\Ú[™È
+˜\ˆÛØ˜[Ø][ÙĞ›ÙHH]ØZ]›ÙJÛØ˜[Ø][ÙÔ™\ÜÛœÙJJBˆÚXÚÊÛØ˜[Ø][ÙĞ›ÙK”›Ûİ[[Y[‘Ù]›Ü\JœÚÚ[ÈŠK‘[[Y\˜]P\œ˜^J
+Bˆ[
+ÚÚ[Oˆ\ÚÚ[‘Ù]›Ü\J˜Xİ]™HŠK‘Ù]›ÛÛX[Š
+JKˆœ›Ú™Xİ™]šY]È™]™\ˆXİ]˜]\ÈHÛØ˜[Ø][ÙÈŠNÂˆËÈ^\˜Ú\ÙH[][ÛˆÚ]\œÚ\İY™]šY]È\İÜHÛˆHÙ\\˜]H\ÜÜØX›H›Ú™Xİ‚ˆ›Ú™XİÚÚ[™]šY]ÔİÜ™K”™]šY]Êİ\”™]šY]Õ\ÚË’Yİ\”ÚÚ[”ÚÚ[“˜[YKˆ\›İ˜[Ú]È™]šY]ÔÚLMˆHİ\”ÚÚ[”™]šY]ÔÚLM‹ˆÛÛ™š\›X][ÛˆHT“Õ‘HĞĞSTÑHˆ
+Èİ\”ÚÚ[”™]šY]ÔÚLMˆJNÂˆ\Ú[™È
+˜\ˆ[]Y™]šY]Õ\ÚÈH]ØZ]ÛY[‘[]P\Ş[˜Ê‹Ø\Kİ\ÚÜËÈˆ
+Èİ\”™]šY]Õ\ÚË’Y
+JBˆÚXÚÊ[]Y™]šY]Õ\ÚË’\ÔİXØÙ\ÜÔİ]\ĞÛÙKˆœ›Ú™Xİ[][Ûˆ™[[İ™\ÈÚÚ[™]šY]È]™[È™Y›Ü™H\™[\ÚÈŠNÂˆ\Ú[™È
+˜\ˆZ\ÜÚ[™Ô™]šY]Õ\ÚÈH]ØZ]ÛY[‘Ù]\Ş[˜Êˆ‹Ø\Kİ\ÚÜËÈˆ
+Èİ\”™]šY]Õ\ÚË’Y
+È‹ÜÚÚ[\™]šY]ÜÈŠJBˆÚXÚÊZ\ÜÚ[™Ô™]šY]Õ\ÚË”İ]\ĞÛÙHOHİ]\ĞÛÙK“›İ›İ[™ˆ™[]Y›Ú™XİØ[››İ^ÜÙH™]šY]È\İÜHŠNÂˆBˆÂˆ˜\ˆÚÚ[Xİ]˜][Û”İÜ™HH™]ÈÚÚ[™]šY]ÔİÜ™J\ÚÜÊNÂˆ˜\ˆ\˜Ú]XİÚÚ[™]šY]ÈHÚÚ[Xİ]˜][Û”İÜ™K”™XY
+\ÚĞ›İ[™’Y
+Bˆ”Ú[™ÛJOˆ”ÚÚ[“˜[YHOHÚÚ[™]šY]ÔİÜ™K\˜Ú]Xİ\™TÚÚ[
+NÂˆ˜\ˆİ\œ™[ÚÚ[ÜXÈH[\šY]ÜË”™XY
+\ÚĞ›İ[™’Y
+K”ÜXÚYšXØ][ÛˆNÂˆ˜\ˆİ\œ™[ÚÚ[™]š\Ú[ÛˆHXÚ\Ú[Û”İÜ™K“\İ
+\ÚĞ›İ[™’Y
+Bˆ”Ú[™ÛJOˆ•ÜXÈOHXÚ›ÛÙŞK\İXÚÈŠK”™]š\Ú[ÛÂˆ˜\ˆ\˜Ú]XİÚÚ[™\]Y\İH™]È™XÛÛ[Y[™\˜Ú]Xİ\™T™\]Y\İ
+Kˆİ\œ™[ÚÚ[ÜXË•™\œÚ[Û‹İ\œ™[ÚÚ[ÜXË”ÚLM‹XÚ›ÛÙŞK\İXÚÈ‹ˆİ\œ™[ÚÚ[™]š\Ú[Û‹™]È\˜Ú]Xİ\™TÚÚ[™\]Y\İ
+ˆ\˜Ú]XİÚÚ[™]šY]Ë”ÚÚ[“˜[YKK\˜Ú]XİÚÚ[™]šY]Ë”™]šY]ÔÚLM‹ˆİZY“™]ÑİZY
+
+K•Ôİš[™Ê“ˆŠJJNÂˆÛÛœİİš[™ÈÚÚ[[Ù[Hœ]Ù[ŒËNˆÂˆ›ÚY[TÚÚ[YZ\ÜÚ[ÛŠ™XÛÛ[Y[™\˜Ú]Xİ\™T™\]Y\İ™\Kİš[™ÈÛÙJBˆÂˆBˆÂˆÈHÚÚ[Xİ]˜][Û”İÜ™KYZ]\˜Ú]Xİ\™J\ÚĞ›İ[™’Y™\KÚÚ[[Ù[
+NÂˆÚXÚÊ˜[ÙK[™^XİYÚÚ[YZ\ÜÚ[ÛˆŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H˜Z[\™JBˆÂˆÚXÚÊ˜Z[\™KÛÙHOHÛÙKœÚÚ[YZ\ÜÚ[Ûˆ™Z™XİÈˆ
+ÈÛÙJNÂˆBˆBˆ[TÚÚ[YZ\ÜÚ[ÛŠ\˜Ú]XİÚÚ[™\]Y\İ”ÕSWÔÒÒSÔ‘U’QUÈŠNÂˆ˜\ˆ\˜Ú]XİÚÚ[\›İ˜[H™]ÈÚÚ[™]šY]Ô™\]Y\İ
+Kˆ\˜Ú]XİÚÚ[™]šY]Ë”™]šY]ÔÚLM‹\›İ™SØØ[\ÙH‹ˆT“Õ‘HĞĞSTÑHˆ
+È\˜Ú]XİÚÚ[™]šY]Ë”™]šY]ÔÚLM‹YJNÂˆÚÚ[Xİ]˜][Û”İÜ™K”™]šY]Ê\ÚĞ›İ[™’Y\˜Ú]XİÚÚ[™]šY]Ë”ÚÚ[“˜[YKˆ\˜Ú]XİÚÚ[\›İ˜[
+NÂˆ[TÚÚ[YZ\ÜÚ[ÛŠ\˜Ú]XİÚÚ[™\]Y\İÚ]ÈÚÚ[Bˆ\˜Ú]XİÚÚ[™\]Y\İ”ÚÚ[HÚ]È˜[YHHœ™\]Z\™[Y[ËY\ØÛİ™\HˆHK’S•SQÒS”UŠNÂˆ[TÚÚ[YZ\ÜÚ[ÛŠ\˜Ú]XİÚÚ[™\]Y\İÚ]ÈÜXÚYšXØ][Û”ÚLMˆBˆ™]Èİš[™Ê	Ì	Ë
+HK”ÔPÒQ’PĞUSÓ—ĞÓÓ‘“PÕŠNÂˆ[TÚÚ[YZ\ÜÚ[ÛŠ\˜Ú]XİÚÚ[™\]yçM7¶‰Ëkºwµç\YÛÛX›Ü˜][Ûˆ^ÜÙ\ÈH^Xİ[šÙY™]šY]Ù\ˆ˜Z[\™H[™™\Ù\™\È\›İ˜[ŠNÂˆËÈÜ˜\ÚY\ˆ\œÚ\İ[™È[ˆ[[]™Y›Ü™H[H[™\[™[™]šY]È\ÂˆËÈYZ]Yˆ]È[›[šÙY[[]\İİ\š]™K›İ™H™X]Y\ÈÛÜšÈÛ™K‚ˆ˜\ˆY][\œ\YÛÛXXY]ÛÛX”İÜ™K”İ\
+\ÚĞ›İ[™’YY]ÛÛX”™\]Y\İœ]Ù[ŒËNˆŠNÂˆ˜\ˆY][\œ\Yİ\XY]ÛÛX”İÜ™K”™XÛÜ™
+\ÚĞ›İ[™’YY][\œ\YÛÛX‹’Yˆ™]ÈÛÛX›Ü˜][Û‘XÚ\Ú[ÛŠ”™]šY]ĞÛÙH‹”™\]Y\İ™]šY]È™Y›Ü™HÚ[][]Y›ØÙ\ÜÈ[\œ\[Û‹ˆŠJNÂˆY]ÛÛX”İÜ™K”™XÛİ™\Š
+NØY]ÛÛX”İÜ™K”™XÛİ™\Š
+NÂˆÚXÚÊY]ÛÛX”İÜ™K‘Ù]
+\ÚĞ›İ[™’YY][\œ\YÛÛX‹’Y
+K’›Ø‹”İ]OOH’[\œ\Yˆ	‰‚ˆY][\œ\Yİ\”™Y™\™[˜ÙRY\È[š[\œ\YÛÛÜ™[˜][Ûˆ™]Z[œÈ[™^Xİ]Y[[ŠNÂˆ\Ú[™Ê˜\ˆY]İ[T™\İ[YOX]ØZ]Üİ
+ÛY[Y]ÛÛX”]
+È‹ÈŠØY][\œ\YÛÛX‹’Y
+È‹Ü™\İ[YH‹ˆY]ÛÛX”™\]Y\İÚ]ÔÛİ\˜ÙTÚLM[™]Èİš[™Ê	Ì	Ë
+_JJBˆÚXÚÊY]İ[T™\İ[YK”İ]\ĞÛÙOORİ]\ĞÛÙKÛÛ™›Xİœİ[HÛİ\˜ÙHØ[››İ™\İ[YHÛÛX›Ü˜][ÛˆŠNÂˆİš[™ÈY]ÛÛX’YÂˆ\Ú[™Ê˜\ˆY]ÛÛX”İ\YX]ØZ]Üİ
+ÛY[Y]ÛÛX”]
+È‹ÈŠØY][\œ\YÛÛX‹’Y
+È‹Ü™\İ[YH‹Y]ÛÛX”™\]Y\İ
+JBˆ\Ú[™Ê˜\ˆY]ÛÛX›ÙOX]ØZ]›ÙJY]ÛÛX”İ\Y
+JBˆÂˆÚXÚÊY]ÛÛX”İ\Y”İ]\ĞÛÙOORİ]\ĞÛÙKXØÙ\Y›İÛ™\ˆ™\İ[Y\È^Xİ[\œ\YÛÛX›Ü˜][ÛˆÙ\ÜÚ[ÛˆŠNÂˆY]ÛÛX’YXY]ÛÛX›ÙK”›Ûİ[[Y[‘Ù]›Ü\JšYŠK‘Ù]İš[™Ê
+HNÂˆBˆÛÛX›Ü˜][Û”Û˜\ÚİÈY]ÛÛX”™\İ[[[Âˆ›ÜŠ˜\ˆY]][\LØY]][\ØY]][\
+ÊÊBˆÂˆY]ÛÛX”™\İ[XY]ÛÛX”İÜ™K‘Ù]
+\ÚĞ›İ[™’YY]ÛÛX’Y
+NÂˆYŠY]ÛÛX”™\İ[’›Ø‹”İ]HOH”[›š[™ÈŠXœ™XZÎÂˆ]ØZ]\ÚË‘[^JJNÂˆBˆÚXÚÊY]ÛÛX”™\İ[Ë’›Ø‹”İ]OOH]ØZ][™ÓİÛ™\ˆˆ	‰‚ˆY]ÛÛX”™\İ[’›Ø‹”™X\ÛÛOH‘VPÕÔ‘TRT—ĞT“ÕSÔ‘TURT‘Qˆ	‰‚ˆY]ÛÛX’YOXY][\œ\YÛÛX‹’Y	‰‚ˆY]ÛÛX”™\İ[”İ\Ë”Ù[Xİ
+OXİ[ÛŠK”Ù\]Y[˜ÙQ\]X[
+È”™]šY]ĞÛÙH‹”™\İ[YR[\œ\Y‹”™]šY]ĞÛÙH‹Û\ÜÚYR\ÜİYH‹”™\]Y\İİÛ™\”™\Z\ˆ—JH	‰‚ˆY]ÛÛX”™\İ[”İ\ÖÌK”™Y™\™[˜ÙRY\È[	‰‚ˆY]ÛÛX”™\İ[”İ\Ë”ÚÚ\
+JK[
+O”™Y™\™[˜ÙRY\È›İ[
+H	‰‚ˆY]ÛÛX›Ü˜][Û“XYØ[ÏOLˆ	‰‚ˆY]ÛÛX”™\İ[”İ\ÖÌ—K”˜][Û˜[K”İ\ÕÚ]
+’Üİ\™\]Z\™Y[™\[™[ÛÙH™]šY]È‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+Kˆ˜XİX[XYXÚ\Ú[ÛˆÛÜ[™\[™[H™]šY]ÜËÛ\ÜÚYšY\È[™™\]Y\İÈ^Xİ™\Z\ˆÚ]İ]\\ÜÚ[™ÈİÛ™\ˆØ]HŠNÂˆÚXÚÊ[™Ú[™Y\š[™ÔİÜ™K“]\İ
+\ÚĞ›İ[™’Y
+HK’›Ø‹’YOXY]Ú[™\İ[YRY	‰‚ˆXS[Ù[”™]šY]ÙYš[\ËÛİ[OLLˆ˜›ØÚÚ[™ÈXYš[™[™È™]™[È™[X]\™HPKÛİ\˜ÙH]]][Ûˆ[™[˜İ[Û˜[ÛZ[\ÈŠNÂˆ˜\ˆY]ÛÛX”›ÜÜØ[[™]È™\Z\”›ÜÜØ[İÜ™J\ÚÜÊK“]\İ
+\ÚĞ›İ[™’Y
+HNÂˆÚXÚÊY]ÛÛX”›ÜÜØ[’YOXY]ÛÛX”™\İ[K”İ\Ë“\İ
+
+K”™Y™\™[˜ÙRY	‰‚ˆY]ÛÛX”›ÜÜØ[“XY™]šY]ÒYOXY]ÛÛX”™\İ[”İ\ÖÌ—K”™Y™\™[˜ÙRYˆ˜XİX[[™\[™[™]šY]È[™™\Z\ˆ›ÜÜØ[™Y™\™[˜Ù\È\™H\˜X›HŠNÂˆÚXÚÊ™]ÈYÙ[ÛÛ[][šXØ][Û”İÜ™J\ÚÜÊK“\İ
+\ÚĞ›İ[™’Y›ÛNˆ”ÛÙØ\™Q[™Ú[™Y\ˆ‹\™Xİ[Ûˆš[˜›ŞŠBˆ[JO”[’YOXY]Ú[™\İ[YRY	‰ˆ‘œ›ÛPYÙ[OH•XÚšXØ[XYˆ	‰ˆ’Ú[™OH”™\Z\”™\]Y\İYŠKˆ˜XİX[XÚšXØ[XY™\Z\ˆ™\]Y\İ\X\œÈ[ˆ[™Ú[™Y\ˆ\˜X›H[˜›ŞŠNÂˆËÈHİÛ™\ˆİ[\›İ™\È^Xİ™\Z\ˆØÛÜNÈÛÛX›Ü˜][ÛˆÛÛ[X][Û‚ˆËÈİ\ÈÛˆH™]È[[]]X›HÛİ\˜ÙH[™[™\[™[H™K\™]šY]ÜÈ]‚ˆ\Ú[™Ê˜\ˆY]ÛÛX•šXYÙOX]ØZ]Üİ
+ÛY[Y]XY›ÜÜØ[]
+È‹ÈŠØY]ÛÛX”›ÜÜØ[’Y
+È‹İšXYÙH‹ˆ™]ÈÛ\ÜÚYT™\Z\‘š[™[™Ô™\]Y\İ
+˜\šœÈ‹’[\[Y[][Û‘Y™Xİ‹ˆ“İÛ™\ˆÛÛ™š\›\ÈHY[YšYYY™Xİ[™]]Üš^™\ÈÛ›H\Èš[KˆŠJJBˆÚXÚÊY]ÛÛX•šXYÙK”İ]\ĞÛÙOORİ]\ĞÛÙK“ÒË›İÛ™\ˆ™XÛÜ™È^Xİ™\Z\ˆšXYÙHŠNÂˆ\Ú[™Ê˜\ˆY]˜YÛÛ[X][ÛX]ØZ]Üİ
+ÛY[]\İ™\Z\”]ˆ™]Èİ\™\Z\ŞXÛT™\]Y\İ
+Y]ÛÛX”›ÜÜØ[’Y”‘TRTˆŠØY]ÛÛX”›ÜÜØ[”Ûİ\˜ÙTÚLM‹ˆÛ™]È™\Z\”Ù[Xİ[ÛŠ˜\šœÈ‹
+WKİZY“™]ÑİZY
+
+K•Ôİš[™Ê“ˆŠJJJBˆÚXÚÊY]˜YÛÛ[X][Û‹”İ]\ĞÛÙOORİ]\ĞÛÙK“›İ›İ[™[šÛ›İÛˆÛÛX›Ü˜][ÛˆØ[››İ]XÚ™\Z\ˆÛÛ[X][ÛˆŠNÂˆİš[™ÈY]ÛÛXŞXÛRYÂˆ\Ú[™Ê˜\ˆY]ÛÛX”™\Z\X]ØZ]Üİ
+ÛY[]\İ™\Z\”]ˆ™]Èİ\™\Z\ŞXÛT™\]Y\İ
+Y]ÛÛX”›ÜÜØ[’Y”‘TRTˆŠØY]ÛÛX”›ÜÜØ[”Ûİ\˜ÙTÚLM‹ˆÛ™]È™\Z\”Ù[Xİ[ÛŠ˜\šœÈ‹
+WKY]ÛÛX’Y
+JJBˆ\Ú[™Ê˜\ˆY]ÛÛX”™\Z\›ÙOX]ØZ]›ÙJY]ÛÛX”™\Z\ŠJBˆÂˆÚXÚÊY]ÛÛX”™\Z\‹”İ]\ĞÛÙOORİ]\ĞÛÙKXØÙ\Y™^XİİÛ™\ˆ™\Z\ˆ[ÛÈÜÈ[È[YØ]Y›ÛİË]\ŠNÂˆY]ÛÛXŞXÛRYXY]ÛÛX”™\Z\›ÙK”›Ûİ[[Y[‘Ù]›Ü\JšYŠK‘Ù]İš[™Ê
+HNÂˆBˆÛÛX›Ü˜][Û”Û˜\ÚİÈY]ÛÛ[YY[[Âˆ›ÜŠ˜\ˆY]][\LØY]][\ÌŒØY]][\
+ÊÊBˆÂˆY]ÛÛ[YYXY]ÛÛX”İÜ™K“]\İ
+\ÚĞ›İ[™’Y
+NÂˆYŠY]ÛÛ[YYË’›Ø‹’YOXY]ÛÛX’Y	‰ˆY]ÛÛ[YYË’›Ø‹”İ]HOH”[›š[™ÈŠXœ™XZÎÂˆ]ØZ]\ÚË‘[^JJNÂˆBˆ˜\ˆY]ÛÛ[YYŞXÛO[™]È™\Z\ŞXÛTİÜ™J\ÚÜË[™Ú[™Y\š[™ÔİÜ™K™]šY]ÔİÜ™K™\Z\”›ÜÜØ[
+K‘Ù]
+\ÚĞ›İ[™’YY]ÛÛXŞXÛRY
+NÂˆÚXÚÊY]ÛÛ[YYË’›Ø‹”İ]OOH]ØZ][™ÓİÛ™\ˆˆ	‰ˆY]ÛÛ[YY’›Ø‹’YOXY]ÛÛX’Y	‰‚ˆY]ÛÛ[YY’›Ø‹”[’YOXY]ÛÛ[YYŞXÛK‘[™Ú[™Y\š[™Ë’›Ø‹’Y	‰‚ˆY]ÛÛ[YY’›Ø‹”Ûİ\˜ÙTÚLMˆOXY]ÛÛX”™\]Y\İ”Ûİ\˜ÙTÚLMˆ	‰‚ˆY]ÛÛ[YY”İ\Ë”Ù[Xİ
+ÏOœËXİ[ÛŠK”Ù\]Y[˜ÙQ\]X[
+È”™]šY]ĞÛÙH‹”™XÚXÚÒ\ÜİYH‹Û\ÜÚYR\ÜİYH‹”™\]Y\İİÛ™\”™\Z\ˆ—JH	‰‚ˆY]ÛÛ[YYŞXÛKŞXÛK”İ]OOH‘Ù[™\˜]Yˆ	‰‚ˆXS[Ù[”™]šY]ÙYš[\ËÛİ[OLLˆ›İÛ™\‹X\›İ™Y™\Z\ˆ]]ÛX]XØ[H™]\›œÈÈ[™\[™[XY™]šY]È[™ÜXÚYšXÈ™XÚXÚÈÙˆ™]ÈÛİ\˜ÙNÈ›ØÚÚ[™Èš[™[™È™]™[ÈPHŠNÂˆÚXÚÊ™]È[™Ú[™Y\š[™Ò\ÜİYTİÜ™J\ÚÜÊK”™XY
+\ÚĞ›İ[™’YY]Ú[™\İ[YRY
+K’\ÜİY\Âˆ”Ú[™ÛJOOšK“ÜšYÚ[OH“XYÛÙØ\™Q[™Ú[™Y\ˆŠK•™\šYšXØ][ÛœË”Ú[™ÛJ
+K’YOXY]ÛÛ[YYK”İ\ÖÌWK”™Y™\™[˜ÙRYˆ›ÜšYÚ[˜[š[™[™È™]Z[œÈXİX[[™\[™[™XÚXÚÈ]šY[˜ÙHœ›ÛH]]ÛX]XÈÛÛX›Ü˜][ÛˆŠNÂˆ[YØ][Û”İÜ™K”™]›ÚÙJ\ÚĞ›İ[™’Y™]È\›İ™Q[YØ][Û”™\]Y\İ
+Y]ÛÛX”ÛXŞK”™]š\Ú[Û‹ˆY]ÛÛX”ÛXŞK”ÛXŞTÚLM‹”‘U“ÒÑHŠØY]ÛÛX”ÛXŞK”ÛXŞTÚLMŠJNÂ‚ˆËÈQULŒL™YØ]]™HXØÙ\[˜ÙHØÙ[˜\š[ÜÈ\ÙHÙ\\˜]H[[]]X›HÛİ\˜ÙBˆËÈ›ÛİËˆHš^\™H[Ù[ÈÈ›İ™\™\Ù[]X[YšYY[[YH]šY[˜ÙK‚ˆİš[™Ö×H›İ][™SÜÈHÈ”Ù[™Y\ÜØYÙH‹”ØÚY[UÛÜšÈ‹”™]šY]ĞÛÙH‹”™]šY]ĞXØÙ\[˜ÙH‹”™\]Y\İ™\Z\ˆ‹•Üš]TÛİ\˜ÙH—NÂˆ˜\ˆ›İ][™T™]š\Ú[ÛMNÂˆÛÙØ\™S[Ù[”›İ][™S[ÙO]YNÂˆY]XY[Ù[”›İ][™S[ÙO]YNÂˆY]\ÜİYU™\šYšY\‹”›İ][™S[ÙO]YNÂˆXS[Ù[”›İ][™S[ÙO]YNÂˆ˜\ˆ™YØ]]™T™\Z\”İÜ™O[™]È™\Z\ŞXÛTİÜ™J\ÚÜË[™Ú[™Y\š[™ÔİÜ™K™]šY]ÔİÜ™K™\Z\”›ÜÜØ[
+NÂˆ›Ü™XXÚ
+˜\ˆØÙ[˜\š[È[ˆ™]Ö×^È˜YÙ]‹œ™YÜ™\ÜÚ[Ûˆ‹œ™]›ÚÙH‹˜Ø[˜Ù[ŸJBˆÂˆ˜\ˆ™YØ]]™T›ÛİY[™Ú[™Y\š[™ÔİÜ™K”İ\
+\ÚĞ›İ[™’Y\›İ™Y[™Ú[™Y\”[ŠNÂˆ[™Ú[™Y\š[™ÔİÜ™K”İ\\ÚÊ\ÚĞ›İ[™’Y™YØ]]™T›Ûİ’Y[Y\‹Z[\™˜XÙHŠNÂˆ[™Ú[™Y\š[™ÔİÜ™KÛÛ\]U\ÚÊ\ÚĞ›İ[™’Y™YØ]]™T›Ûİ’Y[Y\‹Z[\™˜XÙH‹ˆ™]È[™Ú[™Y\š[™ĞÚ[™ÙTÙ]
+”Ø]™Y^XİØØ[š^\™H[Kˆ‹ˆÛ™]È[™Ú[™Y\š[™Ñš[PÚ[™ÙJš[™^š[‹‘[H‹YØİ\H[[›ÙO]ÛˆYIÜİ\	Ï”İ\Ø]ÛØÜš\Ü˜ÏIØ\šœÉÏÜØÜš\Ø›ÙOÚ[ˆŠWKˆÈ’[™\[™[H™\šYHœ›İÜÙ\ˆ[\˜Xİ[Û‹ˆ—JJNÂˆ[™Ú[™Y\š[™ÔİÜ™K”İ\\ÚÊ\ÚĞ›İ[™’Y™YØ]]™T›Ûİ’Y[Y\‹\İ]HŠNÂˆ[™Ú[™Y\š[™ÔİÜ™KÛÛ\]U\ÚÊ\ÚĞ›İ[™’Y™YØ]]™T›Ûİ’Y[Y\‹\İ]H‹ˆ™]È[™Ú[™Y\š[™ĞÚ[™ÙTÙ]
+”Ø]™Y^XİÛËYY™Xİš^\™Kˆ‹ˆÛ™]È[™Ú[™Y\š[™Ñš[PÚ[™ÙJ˜\šœÈ‹•[Y\ˆ™Z]š[Üˆ‹™Øİ[Y[™Ù][[Y[RY
+	Üİ\	ÊK˜Y]™[\İ[™\Š	ØÛXÚÉË
+
+OOØÛÛœÛÛK›ÙÊ	Ü›İ][™K[Û™IÊNØÛÛœÛÛK›ÙÊ	Ü›İ][™K]ÛÉÊNßJNÈŠWKˆÈ’[™\[™[H™\šYH[Y\ˆ™Z]š[Ü‹ˆ—JJNÂˆ[™Ú[™Y\š[™ÔİÜ™K‘š[š\Ú
+\ÚĞ›İ[™’Y™YØ]]™T›Ûİ’YYK[
+NÂˆ˜\ˆ›Ûİš[\ÏY[™Ú[™Y\š[™ÔİÜ™K‘Ù]
+\ÚĞ›İ[™’Y™YØ]]™T›Ûİ’Y
+K‘š[\ÎÂˆ˜\ˆ›Ûİ\ÚTXT™]šY]ÔİÜ™K‘š[™Ù\œš[
+›Ûİš[\ÊNÂˆ˜\ˆ™YØ]]™TÛXŞOY[YØ][Û”İÜ™K”›ÜÜÙJ\ÚĞ›İ[™’Yˆ™]È›ÜÜÙQ[YØ][Û”™\]Y\İ
+›İ][™T™]š\Ú[Û‹ÙXÛÛ™[’\Ú›İ][™SÜËˆ™]È›İ][™T™\Z\”ØÛÜJ™YØ]]™T›Ûİ’Y›Ûİ\ÚÈ˜\šœÈ—KØÙ[˜\š[ÏOH˜YÙ]ÌN
+JJNÂˆ™YØ]]™TÛXŞOY[YØ][Û”İÜ™K\›İ™J\ÚĞ›İ[™’Y™]È\›İ™Q[YØ][Û”™\]Y\İ
+ˆ™YØ]]™TÛXŞK”™]š\Ú[Û‹™YØ]]™TÛXŞK”ÛXŞTÚLM‹T“Õ‘HŠÛ™YØ]]™TÛXŞK”ÛXŞTÚLMŠJNÂˆ›İ][™T™]š\Ú[Û[™YØ]]™TÛXŞK”™]š\Ú[ÛÂˆÛÙØ\™S[Ù[’[›ÙXÙT›İ][™T™YÜ™\ÜÚ[Û\ØÙ[˜\š[ÏOHœ™YÜ™\ÜÚ[ÛˆÂˆÛÙØ\™S[Ù[”›İ][™QØ]O\ØÙ[˜\š[È\Èœ™]›ÚÙHˆÜˆ˜Ø[˜Ù[Âˆ™]È\ÚĞÛÛ\][Û”Ûİ\˜ÙO›ÛÛŠ\ÚĞÜ™X][Û“Ü[ÛœË”[ÛÛ[X][ÛœĞ\Ş[˜Ú›Û›İ\ÛJN›[ÂˆÛÙØ\™S[Ù[”›İ][™Q[\™Y[™]È\ÚĞÛÛ\][Û”Ûİ\˜ÙO›ÛÛŠ\ÚĞÜ™X][Û“Ü[ÛœË”[ÛÛ[X][ÛœĞ\Ş[˜Ú›Û›İ\ÛJNÂˆ˜\ˆ™\]Y\İ[™]Èİ\ÛÛX›Ü˜][Û”™\]Y\İ
+™YØ]]™T›Ûİ’Y›Ûİ\ÚÙXÛÛ™[’\Ú™YØ]]™TÛXŞK”™]š\Ú[Û‹™YØ]]™TÛXŞK”ÛXŞTÚLMŠNÂˆ\Ú[™Ê˜\ˆİ\YX]ØZ]Üİ
+ÛY[Y]ÛÛX”]™\]Y\İ
+JBˆÚXÚÊİ\Y”İ]\ĞÛÙOORİ]\ĞÛÙKXØÙ\Y›™YØ]]™Hš^\™HÛÛX›Ü˜][ÛˆYZ]YÛ˜ÙNˆŠÜØÙ[˜\š[ÊNÂˆYŠØÙ[˜\š[È\Èœ™]›ÚÙHˆÜˆ˜Ø[˜Ù[ŠBˆÂˆ]ØZ]ÛÙØ\™S[Ù[”›İ][™Q[\™Y•\ÚË•ØZ]\Ş[˜Ê[YTÜ[‹‘œ›ÛTÙXÛÛ™ÊMJJNÂˆ˜\ˆ[™[™Ï[™YØ]]™T™\Z\”İÜ™K“]\İ
+\ÚĞ›İ[™’Y
+HNÂˆÚXÚÊ[™[™ËŞXÛK”İ]OOH”[›š[™Èˆ	‰ˆ[™[™ËŞXÛK˜\ÙT[’YO[™YØ]]™T›Ûİ’Y	‰‚ˆXT™]šY]ÔİÜ™K‘š[™Ù\œš[
+[™[™Ë‘[™Ú[™Y\š[™Ë‘š[\ÊOO\›Ûİ\Úˆœ]\ÙYØ[™Y]H\È[ˆ[˜Ú[™ÙYÛÛ™H™Y›Ü™HŠÜØÙ[˜\š[ÊNÂˆYŠØÙ[˜\š[ÏOHœ™]›ÚÙHŠBˆÂˆ[YØ][Û”İÜ™K”™]›ÚÙJ\ÚĞ›İ[™’Y™]È\›İ™Q[YØ][Û”™\]Y\İ
+™YØ]]™TÛXŞK”™]š\Ú[Û‹ˆ™YØ]]™TÛXŞK”ÛXŞTÚLM‹”‘U“ÒÑHŠÛ™YØ]]™TÛXŞK”ÛXŞTÚLMŠJNÂˆËÈ^\˜Ú\ÙHHXİX[˜[œØXİ[ÛˆİX\™›İÛ›HBˆËÈÛÛÜ™[˜]Ü‰ÜÈÛÛÜ\˜]]™HØ[˜Ù[][Ûˆ™Z]š[Ü‹‚ˆBˆÂˆ[™Ú[™Y\š[™ÔİÜ™KÛÛ\]U\ÚÊ\ÚĞ›İ[™’Y[™[™Ë‘[™Ú[™Y\š[™Ë’›Ø‹’Y[Y\‹\İ]H‹ˆ™]È[™Ú[™Y\š[™ĞÚ[™ÙTÙ]
+][\ÈØ]™HY\ˆ™]›ØØ][Û‹ˆ‹ˆÛ™]È[™Ú[™Y\š[™Ñš[PÚ[™ÙJ˜\šœÈ‹•[Y\ˆ™Z]š[Üˆ‹˜ÛÛœÛÛK›ÙÊ	Ù›Ü˜šY[ˆ]HÜš]IÊNÈŠWKˆÈ’[™\[™[™\šYšXØ][Ûˆ™\]Z\™Yˆ—JJNÂˆÚXÚÊ˜[ÙKœ™]›ÚÙY›İ][™HØ[™Y]H]\İ›İ\œÚ\İÛİ\˜ÙHŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™HJHÚ[ŠKÛÙOOH‘SQĞUSÓ—Ó“ÕĞUUÔ’V‘QŠBˆĞÚXÚÊYK˜[œØXİ[Ûˆ™Z™XİÈ™]›ÚÙY›İ][™HÜš]HŠNßBˆBˆ[ÙBˆÂˆ\Ú[™È˜\ˆİÜYX]ØZ]Üİ
+ÛY[‹Ø\Kİ\ÚÜËÈŠİ\ÚĞ›İ[™’Y
+È‹Ü™\Z\‹XŞXÛ\ËÈŠÜ[™[™ËŞXÛK’Y
+È‹ØØ[˜Ù[‹™]ÈßJNÂˆÚXÚÊİÜY”İ]\ĞÛÙOORİ]\ĞÛÙK“ÒË›İÛ™\ˆØ[ˆİÜXİ]™H[YØ]Y™\Z\ˆŠNÂˆ\Ú[™È˜\ˆİÜY›ÙOX]ØZ]›ÙJİÜY
+NÂˆÚXÚÊİÜY›ÙK”›Ûİ[[Y[‘Ù]›Ü\J˜ŞXÛHŠK‘Ù]›Ü\Jœİ]HŠK‘Ù]İš[™Ê
+OOH’[\œ\Y‹ˆœİÜ™\ÜÛœÙHXÚÛ›İÛYÙ\È\˜X›H[\œ\[Û‹›İY\™[HHØ[˜Ù[][Ûˆ™\]Y\İŠNÂˆBˆÂˆ[™Ú[™Y\š[™ÔİÜ™KÛÛ\]U\ÚÊ\ÚĞ›İ[™’Y[™[™Ë‘[™Ú[™Y\š[™Ë’›Ø‹’Y[Y\‹\İ]H‹ˆ™]È[™Ú[™Y\š[™ĞÚ[™ÙTÙ]
+][\ÈØ]™HY\ˆØ[˜Ù[][Û‹ˆ‹ˆÛ™]È[™Ú[™Y\š[™Ñš[PÚ[™ÙJ˜\šœÈ‹•[Y\ˆ™Z]š[Üˆ‹˜ÛÛœÛÛK›ÙÊ	Ù›Ü˜šY[ˆY\ˆİÜ	ÊNÈŠWKˆÈ’[™\[™[™\šYšXØ][Ûˆ™\]Z\™Yˆ—JJNÂˆÚXÚÊ˜[ÙKœİÜY›İ][™HØ[™Y]H]\İ›İ\œÚ\İÛİ\˜ÙHŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™HJHÚ[ŠKÛÙOOH’S•SQÔÕUHŠBˆĞÚXÚÊYK˜[œØXİ[Ûˆ™Z™XİÈ]HÜš]HY\ˆİÛ™\ˆİÜŠNßBˆBˆÛÙØ\™S[Ù[”›İ][™QØ]HK•TÙ]™\İ[
+YJNÂˆ™\Z\ŞXÛTÛ˜\ÚİÈ\›Z[˜[[[Âˆ›ÜŠ˜\ˆOLÚOŒÚJÊÊBˆÂˆ\›Z[˜[[™YØ]]™T™\Z\”İÜ™K‘Ù]
+\ÚĞ›İ[™’Y[™[™ËŞXÛK’Y
+NÂˆYŠ\›Z[˜[ŞXÛK”İ]H\È‘˜Z[YˆÜˆ’[\œ\YŠXœ™XZÎÂˆ]ØZ]\ÚË‘[^JJNÂˆBˆÚXÚÊ\›Z[˜[ËŞXÛK”İ]OOJØÙ[˜\š[ÏOHœ™]›ÚÙHÈ‘˜Z[Yˆ’[\œ\YŠH	‰‚ˆ\›Z[˜[ŞXÛK‘\œ›ÜÛÙOOJØÙ[˜\š[ÏOHœ™]›ÚÙHÈ‘SQĞUSÓ—Ó“ÕĞUUÔ’V‘Qˆ“ÕÓ‘T—ĞĞSÑSQŠH	‰‚ˆXT™]šY]ÔİÜ™K‘š[™Ù\œš[
+\›Z[˜[‘[™Ú[™Y\š[™Ë‘š[\ÊOO\›Ûİ\ÚˆœİÜY›İ][™H™\Z\ˆØ[››İ\œÚ\İØ[™Y]HÛİ\˜ÙNˆŠÜØÙ[˜\š[ÊNÂˆBˆ[ÙBˆÂˆÛÛX›Ü˜][Û”Û˜\ÚİÈ™\İ[[[Âˆ›ÜŠ˜\ˆOLÚOŒÚJÊÊBˆÂˆ™\İ[XY]ÛÛX”İÜ™K“]\İ
+\ÚĞ›İ[™’Y
+NÂˆYŠ™\İ[Ë’›Ø‹”İ]H\È‘\ØØ[]YˆÜˆ‘˜Z[YˆÜˆ]ØZ][™Õ™\šYšXØ][ÛˆŠXœ™XZÎÂˆ]ØZ]\ÚË‘[^JJNÂˆBˆ˜\ˆ^XİY\ØÙ[˜\š[ÏOH˜YÙ]È”“ÕUS‘WÔ‘TRT—Ğ•QÑUÑVUTÕQˆ”ÕS•PSĞĞS‘QUWÔ‘QÔ‘TÔÒSÓˆÂˆÚXÚÊ™\İ[Ë’›Ø‹”İ]OOH‘\ØØ[]Yˆ	‰ˆ™\İ[’›Ø‹”™X\ÛÛOY^XİYˆ˜]]Û›Û^HİÜÈÛˆÛÛ˜Ü™]H›İ[™\NˆŠÜØÙ[˜\š[ÊÈˆ
+ŠÜ™\İ[Ë’›Ø‹”™X\ÛÛŠÈŠHŠNÂˆ˜\ˆØ[™Y]OY[™Ú[™Y\š[™ÔİÜ™K“]\İ
+\ÚĞ›İ[™’Y
+HNÂˆ˜\ˆ›ÙÜ™\ÜÏ[™]È™\Z\”›ÙÜ™\ÜÔİÜ™J\ÚÜÊK”™XY
+\ÚĞ›İ[™’YØ[™Y]K’›Ø‹’Y
+NÂˆÚXÚÊ›ÙÜ™\ÜË][\ËÛİ[OLH	‰‚ˆ›ÙÜ™\ÜË][\ÖÌK“ÜšYÚ[˜[[’YO[™YØ]]™T›Ûİ’Y	‰‚ˆ
+ØÙ[˜\š[ÈOHœ™YÜ™\ÜÚ[Ûˆˆ›ÙÜ™\ÜË”İ[X[™YÜ™\ÜÚ[Û’\ÜİYRYÈ\ÈĞÛİ[ŒJKˆ››ÈÙXÛÛ™Ø[™Y]H\ÈYZ]YY\ˆŠÜØÙ[˜\š[ÊNÂˆYŠØÙ[˜\š[ÏOHœ™YÜ™\ÜÚ[ÛˆŠBˆÂˆ˜\ˆ]šY[˜ÙO[™]È[]™\Q]šY[˜ÙTİÜ™J\ÚÜÊK”™XY
+\ÚĞ›İ[™’Y
+NÂˆÚXÚÊ]šY[˜ÙK”›İ][™PØ[™Y]H\ÈÑ\ÜÜÚ][Ûˆ”‘R‘PÕQÔÕS•PSÔ‘QÔ‘TÔÒSÓˆŸH	‰‚ˆ]šY[˜ÙK”›İ][™PØ[™Y]K”[’YOXØ[™Y]K’›Ø‹’Y	‰‚ˆ]šY[˜ÙK”›İ][™PØ[™Y]K˜\ÙT[’YO[™YØ]]™T›Ûİ’Y	‰‚ˆ]šY[˜ÙK”›İ][™PØ[™Y]K˜\ÙTÛİ\˜ÙTÚLMO\›Ûİ\Ú	‰‚ˆ]šY[˜ÙK›ØÚÙ\œËÛÛZ[œÊ”ÕS•PSĞĞS‘QUWÔ‘QÔ‘TÔÒSÓˆŠH	‰‚ˆY]šY[˜ÙK‘[]™\P[İÙY	‰ˆY]šY[˜ÙK‘[™Ú[™Y\š[™ĞÛÛ\]Kˆœ™Z™XİYØ[™Y]H\È^XÚ]H\İ[˜İœ›ÛH™\Ù\™Y™YXÙ\ÜÛÜˆ[™Ø[››İÛZ[H[]™\HŠNÂˆBˆBˆÚXÚÊXT™]šY]ÔİÜ™K‘š[™Ù\œš[
+[™Ú[™Y\š[™ÔİÜ™K‘Ù]
+\ÚĞ›İ[™’Y™YØ]]™T›Ûİ’Y
+K‘š[\ÊOO\›Ûİ\Úˆ›ÜšYÚ[˜[Û˜\Úİ™[XZ[œÈ[[]]X›HY\ˆŠÜØÙ[˜\š[ÊNÂˆYŠØÙ[˜\š[ÈOHœ™]›ÚÙHŠBˆ[YØ][Û”İÜ™K”™]›ÚÙJ\ÚĞ›İ[™’Y™]È\›İ™Q[YØ][Û”™\]Y\İ
+™YØ]]™TÛXŞK”™]š\Ú[Û‹ˆ™YØ]]™TÛXŞK”ÛXŞTÚLM‹”‘U“ÒÑHŠÛ™YØ]]™TÛXŞK”ÛXŞTÚLMŠJNÂˆÛÙØ\™S[Ù[”›İ][™QØ]O[[ÂˆÛÙØ\™S[Ù[’[›ÙXÙT›İ][™T™YÜ™\ÜÚ[ÛY˜[ÙNÂˆB‚ˆËÈ™XÛİ™\ˆH^XİİÜYÛÛ™Hœ›ÛHHØ[˜Ù[][ÛˆØÙ[˜\š[Ë‚ˆËÈHÛÛXŞH\È™]›ÚÙYÈH™]È›İ[™YİÛ™\ˆ\›İ˜[\ÈX[™]ÜK‚ˆ˜\ˆ™XÛİ™\PÛÛ™OY[™Ú[™Y\š[™ÔİÜ™K“]\İ
+\ÚĞ›İ[™’Y
+HNÂˆ˜\ˆ™XÛİ™\R\ÚTXT™]šY]ÔİÜ™K‘š[™Ù\œš[
+™XÛİ™\PÛÛ™K‘š[\ÊNÂˆ˜\ˆ™XÛİ™\T™]šY]ÏXY]ÛÛX”İÜ™K”™]šY]Ê\ÚĞ›İ[™’Y
+NÂˆÚXÚÊ™XÛİ™\PÛÛ™K’›Ø‹”İ]OOH’[\œ\Yˆ	‰‚ˆ™XÛİ™\T™]šY]Ë”›İ][™T™\Z\Ø[™Y]OË”[’YO\™XÛİ™\PÛÛ™K’›Ø‹’Y	‰‚ˆ™XÛİ™\T™]šY]Ë”›İ][™T™\Z\Ø[™Y]K”Ûİ\˜ÙTÚLMO\™XÛİ™\R\Ú	‰‚ˆ\™XÛİ™\T™]šY]ËØ[”İ\ˆœ™\Ù\™YİÜYÛÛ™HÙ™™\œÈ™XÛİ™\HØÛÜH]›È[\XÚ]]]Üš^˜][ÛˆŠNÂˆÚXÚÊ™]È™\Z\”›ÙÜ™\ÜÔİÜ™J\ÚÜÊK”™XY
+\ÚĞ›İ[™’Y™XÛİ™\PÛÛ™K’›Ø‹’Y
+K”İ˜]YŞPÚ[™ÙT™\]Z\™Yˆš\İÜšXØ[[˜Ú[™ÙY][\™[XZ[œÈH™XÛÜ™Yİ[™Y›Ü™H^XÚ]™XÛİ™\HŠNÂˆ˜\ˆ™XÛİ™\Q[YØ][ÛY[YØ][Û”İÜ™K”›ÜÜÙJ\ÚĞ›İ[™’Yˆ™]È›ÜÜÙQ[YØ][Û”™\]Y\İ
+›İ][™T™]š\Ú[Û‹ÙXÛÛ™[’\Ú›İ][™SÜËˆ™]È›İ][™T™\Z\”ØÛÜJ™XÛİ™\PÛÛ™K’›Ø‹’Y™XÛİ™\R\ÚÈ˜\šœÈ—K
+JJNÂˆ™XÛİ™\Q[YØ][ÛY[YØ][Û”İÜ™K\›İ™J\ÚĞ›İ[™’Y™]È\›İ™Q[YØ][Û”™\]Y\İ
+ˆ™XÛİ™\Q[YØ][Û‹”™]š\Ú[Û‹™XÛİ™\Q[YØ][Û‹”ÛXŞTÚLM‹T“Õ‘HŠÜ™XÛİ™\Q[YØ][Û‹”ÛXŞTÚLMŠJNÂˆ›İ][™T™]š\Ú[Û\™XÛİ™\Q[YØ][Û‹”™]š\Ú[ÛÂˆ˜\ˆ™XÛİ™\PYZ\ÜÚ[ÛXY]ÛÛX”İÜ™K”™]šY]Ê\ÚĞ›İ[™’Y
+NÂˆÚXÚÊ™XÛİ™\PYZ\ÜÚ[Û‹Ø[”İ\	‰ˆ™XÛİ™\PYZ\ÜÚ[Û‹Ø[™Y]OË”[’YO\™XÛİ™\PÛÛ™K’›Ø‹’Yˆ™œ™\Ú^Xİ[YØ][ÛˆYZ]ÈÛÛÜ™[˜][ÛˆÙˆ™\Ù\™YÛİ\˜ÙK›İ™YÙ[™\˜][ÛˆŠNÂˆ\Ú[™Ê˜\ˆ™XÛİ™\Tİ\X]ØZ]Üİ
+ÛY[Y]ÛÛX”]™XÛİ™\PYZ\ÜÚ[Û‹Ø[™Y]HJJBˆÚXÚÊ™XÛİ™\Tİ\”İ]\ĞÛÙOORİ]\ĞÛÙKXØÙ\Yœİ\™XÛİ™\HÚ]Û™H^XÚ]İÛ™\ˆ\›İ˜[ŠNÂˆÛÛX›Ü˜][Û”Û˜\ÚİÈ™XÛİ™\UX[T™\İ[[[Âˆ›ÜŠ˜\ˆ™XÛİ™\TÛLÜ™XÛİ™\TÛÜ™XÛİ™\TÛ
+ÊÊBˆÂˆ™XÛİ™\UX[T™\İ[XY]ÛÛX”İÜ™K“]\İ
+\ÚĞ›İ[™’Y
+NÂˆYŠ™XÛİ™\UX[T™\İ[Ë’›Ø‹”İ]H\È]ØZ][™Õ™\šYšXØ][ÛˆˆÜˆ‘˜Z[YˆÜˆ‘\ØØ[]YŠXœ™XZÎÂˆ]ØZ]\ÚË‘[^JJNÂˆBˆ˜\ˆ™XÛİ™\Qš[˜[Y[™Ú[™Y\š[™ÔİÜ™K“]\İ
+\ÚĞ›İ[™’Y
+HNÂˆ˜\ˆ™XÛİ™\R\İÜO[™]È™\Z\”›ÙÜ™\ÜÔİÜ™J\ÚÜÊK”™XY
+\ÚĞ›İ[™’Y™XÛİ™\Qš[˜[’›Ø‹’Y
+NÂˆÚXÚÊ™XÛİ™\UX[T™\İ[Ë’›Ø‹”İ]OOH]ØZ][™Õ™\šYšXØ][Ûˆˆ	‰‚ˆ™XÛİ™\Qš[˜[’›Ø‹”İ]OOH‘Ù[™\˜]Yˆ	‰‚ˆ™XÛİ™\R\İÜK][\ËÛİ[OLÈ	‰‚ˆ™XÛİ™\R\İÜK][\ÖÌKØ[™Y]T[’YO\™XÛİ™\PÛÛ™K’›Ø‹’Y	‰‚ˆ™XÛİ™\R\İÜK][\Ë”ÚÚ\
+JK[
+OO˜K’[™\[™[İ]XÔ™\ÛÛ][ÛŠH	‰‚ˆ[™Ú[™Y\š[™ÔİÜ™K‘Ù]
+\ÚĞ›İ[™’Y™XÛİ™\PÛÛ™K’›Ø‹’Y
+K’›Ø‹”İ]OOH’[\œ\Yˆ	‰‚ˆXT™]šY]ÔİÜ™K‘š[™Ù\œš[
+[™Ú[™Y\š[™ÔİÜ™K‘Ù]
+\ÚĞ›İ[™’Y™XÛİ™\PÛÛ™K’›Ø‹’Y
+K‘š[\ÊOO\™XÛİ™\R\Úˆœ™XÛİ™\™YÛÛÜ™[˜][ÛˆÛÛ\]\ÈÛÈ™\Z\œÈÚ[H™\Ù\š[™È˜Z[Y\İÜH[™ÜšYÚ[˜[Ûİ\˜ÙNˆŠÜ™XÛİ™\UX[T™\İ[Ë’›Ø‹”™X\ÛÛŠNÂˆ[YØ][Û”İÜ™K”™]›ÚÙJ\ÚĞ›İ[™’Y™]È\›İ™Q[YØ][Û”™\]Y\İ
+™XÛİ™\Q[YØ][Û‹”™]š\Ú[Û‹ˆ™XÛİ™\Q[YØ][Û‹”ÛXŞTÚLM‹”‘U“ÒÑHŠÜ™XÛİ™\Q[YØ][Û‹”ÛXŞTÚLMŠJNÂ‚ˆËÈÛ[ÚÙH]šY[˜ÙH]\İİ^H\İ[˜İœ›ÛH]X[YšYY[[YH™\šYšXØ][Û‹‚ˆ˜\ˆY]Û[ÚÙT[Y[™Ú[™Y\š[™ÔİÜ™K”İ\
+\ÚĞ›İ[™’Y\›İ™Y[™Ú[™Y\”[ŠNÂˆ[™Ú[™Y\š[™ÔİÜ™K”İ\\ÚÊ\ÚĞ›İ[™’YY]Û[ÚÙT[‹’Y[Y\‹Z[\™˜XÙHŠNÂˆ[™Ú[™Y\š[™ÔİÜ™KÛÛ\]U\ÚÊ\ÚĞ›İ[™’YY]Û[ÚÙT[‹’Y[Y\‹Z[\™˜XÙH‹ˆ™]È[™Ú[™Y\š[™ĞÚ[™ÙTÙ]
+”Ø]™YÛÛ\]HØØ[œ›İÜÙ\ˆ[Kˆ‹ˆÛ™]È[™Ú[™Y\š[™Ñš[PÚ[™ÙJš[™^š[‹‘[H‹YØİ\H[[›ÙO]ÛˆYIÜİ\	Ï”İ\Ø]ÛØÜš\Ü˜ÏIØ\šœÉÏÜØÜš\Ø›ÙOÚ[ˆŠWKˆÈ’[™\[™[H™\šYHœ›İÜÙ\ˆ[\˜Xİ[Û‹ˆ—JJNÂˆ[™Ú[™Y\š[™ÔİÜ™K”İ\\ÚÊ\ÚĞ›İ[™’YY]Û[ÚÙT[‹’Y[Y\‹\İ]HŠNÂˆ[™Ú[™Y\š[™ÔİÜ™KÛÛ\]U\ÚÊ\ÚĞ›İ[™’YY]Û[ÚÙT[‹’Y[Y\‹\İ]H‹ˆ™]È[™Ú[™Y\š[™ĞÚ[™ÙTÙ]
+”Ø]™Y[šÙYØØ[˜]˜TØÜš\™Z]š[Ü‹ˆ‹ˆÛ™]È[™Ú[™Y\š[™Ñš[PÚ[™ÙJ˜\šœÈ‹•[Y\ˆ™Z]š[Üˆ‹™Øİ[Y[™Ù][[Y[RY
+	Üİ\	ÊK˜Y]™[\İ[™\Š	ØÛXÚÉË
+
+OOØÛÛœÛÛK›ÙÊ	Ü›İ][™K[Û™IÊNØÛÛœÛÛK›ÙÊ	Ü›İ][™K]ÛÉÊNßJNÈŠWKˆÈ’[™\[™[H™\šYH[Y\ˆ™Z]š[Ü‹ˆ—JJNÂˆ[™Ú[™Y\š[™ÔİÜ™K‘š[š\Ú
+\ÚĞ›İ[™’YY]Û[ÚÙT[‹’YYK[
+NÂˆ˜\ˆY]ØÛÜT›ÛİY[™Ú[™Y\š[™Ô]
+È‹ÈŠØY]Û[ÚÙT[‹’YÂˆİš[™ÈY]Û[ÚÙTØÛÜNÂˆ\Ú[™Ê˜\ˆY]ØÛÜT™\ÜÛœÙOX]ØZ]ÛY[‘Ù]\Ş[˜ÊY]ØÛÜT›Ûİ
+È‹İ™\šYšXØ][Û‹\ØÛÜHŠJBˆ\Ú[™Ê˜\ˆY]ØÛÜP›ÙOX]ØZ]›ÙJY]ØÛÜT™\ÜÛœÙJJBˆÂˆÚXÚÊY]ØÛÜT™\ÜÛœÙK”İ]\ĞÛÙOORİ]\ĞÛÙK“ÒÈ	‰‚ˆY]ØÛÜP›ÙK”›Ûİ[[Y[‘Ù]›Ü\Jœİ]\ÈŠK‘Ù]İš[™Ê
+OOH”ĞÓÔWĞĞS‘QUH‹ˆ™^\İ[™È^XİÛ[ÚÙHØÛÜHØ[ˆ™HYZ]YÚ]İ][[YH]X[YšXØ][ÛˆŠNÂˆY]Û[ÚÙTØÛÜOXY]ØÛÜP›ÙK”›Ûİ[[Y[‘Ù]›Ü\JœØÛÜTÚLMˆŠK‘Ù]İš[™Ê
+HNÂˆBˆËÈH[\›˜[[›š[™ÈYÙ\ˆÛÛœİ[Y\ÈÜİ\›ÙXÙYYZ\ÜÚ[Û‚ˆËÈ™]šY]ÜÎÈHš^\™H\ÈŞ[]XÈ[™Ü˜[È›È[[YH\›Z\ÜÚ[Û‹‚ˆ˜\ˆ]˜[X][Û”™]šY]ÔİÜ™O[™]È]˜[X][Û”[”™]šY]ÔİÜ™J\ÚÜÊNÂˆ˜\ˆ]˜[X][Û’[œ]Y]˜[X][Û”™]šY]ÔİÜ™KØ\\™J\ÚĞ›İ[™’YY]Û[ÚÙT[‹’Y
+NÂˆÚXÚÊ]˜[X][Û’[œ]”ØÛÜK”ØÛÜTÚLMOXY]Û[ÚÙTØÛÜH	‰‚ˆ]˜[X][Û’[œ]\˜Ú]™K”Ù\]Y[˜ÙQ\]X[
+]˜[X][Û”™]šY]ÔİÜ™KØ\\™J\ÚĞ›İ[™’YY]Û[ÚÙT[‹’Y
+K\˜Ú]™JKˆ™\šYšXØ][Ûˆ\˜Ú]™H[™ØÛÜH\™H]\›Z[š\İXÈ›Üˆ^XİØ]™YÛİ\˜ÙHŠNÂˆËÈŞ[]XÈİXİ\˜[XÛİ™\˜YÙHš^\™K[X™\˜][H›İHÙ[X[XÂˆËÈX\[™È›Üˆ\È[Y\ˆ\XØ][Ûˆ[™™]™\ˆ[[YH]šY[˜ÙK‚ˆ˜\ˆ]˜[X][ÛØ\Ù\Ï[™]Ö×^È›[İ\ÙWÌ—Ü\×Ì×Ù\]X[×ÍH‹šÙ^X›Ø\™ÌL—ÍWÙ]šYYØWÌˆ‹ˆ™XÚ[X[ÌÌWÜ\×ÌÌˆ‹˜˜XÚÜÜXÙWØ[™Ù]šYWØWŞ™\›È‹˜˜XÚ×Ø[™Ú\İÜWÜ™XØ[‹ˆš\İÜWÜİ\š]™\×ÜYÙWÜ™[ØY‹š\İÜWÜİ\š]™\×Øœ›İÜÙ\—Ü™\İ\ŸNÂˆœÛÛ‘[[Y[]˜[X][Û”™]šY]Êİš[™ÈYZ\ÜÚ[Û‹İš[™È\˜Ú]™R\Úİš[™Ö×OÈØ\Ù\Ï[[
+BˆO’œÛÛ”Ù\šX[^™\‹”Ù\šX[^™UÑ[[Y[
+™]ÈÂˆØÚ[XU™\œÚ[ÛLKİ]\ÏHQRTÔÒSÓ—Ô‘U’QU×ÓÓ“H‹^Xİ][Û‘[˜X›YY˜[ÙK[[YT]X[YšYYY˜[ÙKÙ[™\˜]Y\Y˜Xİ™\šYšYYY˜[ÙKˆ\ÚÒY]\ÚĞ›İ[™’Y[’YXY]Û[ÚÙT[‹’Y[”ÚLMY]˜[X][Û’[œ]”ØÛÜK”[”ÚLM‹ˆÜXÚYšXØ][Û”ÚLMY]˜[X][Û’[œ]”ØÛÜK”ÜXÚYšXØ][Û”ÚLM‹\˜Ú]Xİ\™TÚLMY]˜[X][Û’[œ]”ØÛÜK\˜Ú]Xİ\™TÚLM‹ˆÛİ\˜ÙQš[™Ù\œš[Y]˜[X][Û’[œ]”ØÛÜK”Ûİ\˜ÙQš[™Ù\œš[ØÛÜTÚLMY]˜[X][Û’[œ]”ØÛÜK”ØÛÜTÚLM‹ˆ\˜Ú]™TÚLMX\˜Ú]™R\Ú[Ù[Y]˜[X][Û’[œ]”ØÛÜK“[Ù[ÛÛ˜XİYH˜Ø[İ[][Û‹Z›İ\›˜[]ŒH‹ˆYZ\ÜÚ[Û”ÚLMXYZ\ÜÚ[Û‹Ø[™Y]TÚLM[™]Èİš[™Ê	ØIË
+K]˜[X]Ü”ÚLM[™]Èİš[™Ê	Ø‰Ë
+Kˆ]X[YšXØ][Û[™]ÈÚÜİ›İ™[˜[˜ÙQ\İX›\ÚYY˜[ÙK[[YT]X[YšYYY˜[ÙK^Xİ][Û‘[˜X›YY˜[ÙKˆ™XÙZ\ÚLM[™]Èİš[™Ê	ØÉË
+K]˜[X]Ü”ÚLM[™]Èİš[™Ê	Ø‰Ë
+Kˆ[XYÙRYHœÚLMˆŠÛ™]Èİš[™Ê	ØIË
+K™YÚ\İQYÙ\İH›XÜ‹›ZXÜ›ÜÛÙ˜ÛÛKÜ^]ÜšYÚÚLMˆŠÛ™]Èİš[™Ê	ØIË
+KˆÙXØÛÛ\ÚLM[™]Èİš[™Ê	ØÉË
+Kš^\™TY[Z]LMŸKˆX\[™ÜÏY]˜[X][Û’[œ]Üš]\šXK”Ù[Xİ
+ÏO›™]ÈØÜš]\š[Û’YXË’YÜš]\š[Û•^XË•^Ø\Ù\ÏXØ\Ù\ÏÏÙ]˜[X][ÛØ\Ù\ßJBˆJNÂˆ˜\ˆ™Z]š[Ü˜[İÜ™O[™]È™Z]š[Ü˜[ÛÛ˜Xİ™]šY]ÔİÜ™J\ÚÜÊNÂˆ˜\ˆ™Z]š[Ü˜[Ù[Xİ[ÛRœÛÛ”Ù\šX[^™\‹”Ù\šX[^™UÑ[[Y[
+™]ÈÂˆÛÛ˜XİYH˜Ø[İ[][Û‹Z›İ\›˜[]ŒH‹[”ÚLMY]˜[X][Û’[œ]”ØÛÜK”[”ÚLM‹ˆÜXÚYšXØ][Û”ÚLMY]˜[X][Û’[œ]”ØÛÜK”ÜXÚYšXØ][Û”ÚLM‹\˜Ú]Xİ\™TÚLMY]˜[X][Û’[œ]”ØÛÜK\˜Ú]Xİ\™TÚLM‹ˆX\[™ÜÏY]˜[X][Û’[œ]Üš]\šXK”Ù[Xİ
+ÏO›™]ÈØÜš]\š[Û’YXË’YÜš]\š[Û•^XË•^Ø\Ù\ÏY]˜[X][ÛØ\Ù\ßJBˆJNÂˆ˜\ˆ™Z]š[Ü˜[X™Z]š[Ü˜[İÜ™K”›ÜÜÙJ\ÚĞ›İ[™’YY]Û[ÚÙT[‹’Y™Z]š[Ü˜[Ù[Xİ[Û‹™]Èİš[™Ê	Ø‰Ë
+JNÂˆÚXÚÊ™Z]š[Ü˜[\ÈÔİ]Nˆ”›ÜÜÙY‹^Xİ][Û‘[˜X›Y™˜[Ù_H	‰‚ˆ™Z]š[Ü˜[İÜ™K”›ÜÜÙJ\ÚĞ›İ[™’YY]Û[ÚÙT[‹’Y™Z]š[Ü˜[Ù[Xİ[Û‹™]Èİš[™Ê	Ø‰Ë
+JK’YOX™Z]š[Ü˜[’YˆœÙ[X[XÈÛÛ˜Xİ›ÜÜØ[\È\˜X›H[™Y[\İ[ŠNÂˆBˆÂˆ™Z]š[Ü˜[İÜ™K”™]šY]Ê\ÚĞ›İ[™’YY]Û[ÚÙT[‹’Y™Z]š[Ü˜[’Y‘VPÕUHŠØ™Z]š[Ü˜[ÛÛ˜XİÚLMŠNÂˆÚXÚÊ˜[ÙKœÙ[X[XÈ™]šY]È\È›İ^Xİ][Ûˆ]]Üš^˜][ÛˆŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H^
+]Ú[Š^ÛÙOOH‘RU’SÔSĞÓÓ•PÕĞÓÓ‘’T“PUSÓ—Ô‘TURT‘QŠBˆĞÚXÚÊYKœÙ[X[XÈ™]šY]È™\]Z\™\È^XİÙ\\˜]HXÚÛ›İÛYÙ[Y[ŠNßBˆ˜\ˆ]˜[X][Û’\Ú[™]Èİš[™Ê	Ù	Ë
+NÂˆ˜\ˆ]˜[X][Û”™]šY]ÏQ]˜[X][Û”™]šY]Ê]˜[X][Û’\Ú]˜[X][Û’[œ]\˜Ú]™TÚLMŠNÂˆBˆÂˆ]˜[X][Û”™]šY]ÔİÜ™K”İYÙJ\ÚĞ›İ[™’YY]Û[ÚÙT[‹’Y]˜[X][Û”™]šY]Ë™Z]š[Ü˜[’Y
+NÂˆÚXÚÊ˜[ÙK[œ™]šY]ÙYÛÛ˜Xİ]\İ›İİYÙHYZ\ÜÚ[ÛˆŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H^
+]Ú[Š^ÛÙOOH‘RU’SÔSĞÓÓ•PÕÔ‘U’QU×Ô‘TURT‘QŠBˆĞÚXÚÊYK[œ™]šY]ÙYÛÛ˜XİØ[››İİYÙHYZ\ÜÚ[ÛˆŠNßBˆÚXÚÊ™Z]š[Ü˜[İÜ™K”™]šY]Ê\ÚĞ›İ[™’YY]Û[ÚÙT[‹’Y™Z]š[Ü˜[’Y”‘U’QUÈ‘RU’SÔˆŠØ™Z]š[Ü˜[ÛÛ˜XİÚLMŠBˆ\ÈÔİ]Nˆ”™]šY]ÙY‹^Xİ][Û‘[˜X›Y™˜[Ù_K™^XİÙ[X[XÈ™]šY]È™[XZ[œÈ›Û‹Y^Xİ]X›HŠNÂˆ›Ü™XXÚ
+˜\ˆ[˜[Y[ˆ™]Ö×^Âˆ
+Ø\Ù\Î›™]Ö×^È™š^\™K[Û›HŸKÛÙNˆ‘USPUSÓ—ĞÓÓ•PÕĞÓÕ‘TQÑWÒS•SQŠKˆ
+Ø\Ù\Î™]˜[X][ÛØ\Ù\Ë•ZÙJŠK•Ğ\œ˜^J
+KÛÙNˆ‘USPUSÓ—ÓPS‘UÔ–WĞĞTÑWÓRTÔÒS‘ÈŠKˆ
+Ø\Ù\Î›™]Ö×^Ù]˜[X][ÛØ\Ù\ÖÌK]˜[X][ÛØ\Ù\ÖÌ_KÛÙNˆ‘USPUSÓ—ĞÓÓ•PÕĞÓÕ‘TQÑWÒS•SQŠKˆ
+Ø\Ù\Î\œ˜^K‘[\Oİš[™ÏŠ
+KÛÙNˆ‘USPUSÓ—ĞÓÓ•PÕĞÓÕ‘TQÑWÒS•SQŠ_JBˆÂˆBˆÂˆ]˜[X][Û”™]šY]ÔİÜ™K”İYÙJ\ÚĞ›İ[™’YY]Û[ÚÙT[‹’Yˆ]˜[X][Û”™]šY]Ê™]Èİš[™Ê	Ù‰Ë
+K]˜[X][Û’[œ]\˜Ú]™TÚLM‹[˜[YØ\Ù\ÊK™Z]š[Ü˜[’Y
+NÂˆÚXÚÊ˜[ÙKš[˜[Y]˜[X][ÛˆÛİ™\˜YÙHØ[››İ™H\œÚ\İYŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H^
+]Ú[Š^ÛÙOOZ[˜[YÛÙJBˆĞÚXÚÊYKœ[›š[™ÈYÙ\ˆ™Z™XİÈŠÚ[˜[YÛÙJNßBˆBˆ˜\ˆ]˜[X][Û”İYÙYY]˜[X][Û”™]šY]ÔİÜ™K”İYÙJ\ÚĞ›İ[™’YY]Û[ÚÙT[‹’Y]˜[X][Û”™]šY]Ë™Z]š[Ü˜[’Y
+NÂˆ˜\ˆ^Xİ][Û”›ÜÜØ[İÜ™O[™]È]˜[X][Û‘^Xİ][Û]]Üš^˜][Û”İÜ™J\ÚÜÊNÂˆBˆÂˆ^Xİ][Û”›ÜÜØ[İÜ™K”›ÜÜÙJ\ÚĞ›İ[™’Y]˜[X][Û”İYÙY’Y
+NÂˆÚXÚÊ˜[ÙK[œ™]šY]ÙY]˜[X][ÛˆØ[››İ›ÜÜÙH^Xİ][ÛˆŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H^
+]Ú[Š^ÛÙOOH‘USPUSÓ—ÔS—Ô‘U’QU×Ô‘TURT‘QŠBˆĞÚXÚÊYK™^Xİ][Ûˆ›ÜÜØ[™\]Z\™\È™]šY]ÙYØ[™Y]H[ˆŠNßBˆÚXÚÊ]˜[X][Û”İYÙY\ÈÔİ]Nˆ”™]šY]ÙY‹İ\œ™[YK^Xİ][Û‘[˜X›Y™˜[ÙK™\šYšYY™˜[Ù_H	‰‚ˆ]˜[X][Û”™]šY]ÔİÜ™K”İYÙJ\ÚĞ›İ[™’YY]Û[ÚÙT[‹’Y]˜[X][Û”™]šY]Ë™Z]š[Ü˜[’Y
+K’YOY]˜[X][Û”İYÙY’Yˆ™^Xİ[›š[™È™]šY]È\È\˜X›H[™Y[\İ[Ú]İ]^Xİ][Ûˆ]]Üš]HŠNÂˆBˆÂˆ]˜[X][Û”™]šY]ÔİÜ™K”™]šY]Ê\ÚĞ›İ[™’Y]˜[X][Û”İYÙY’Y]˜[X][Û’\Ú‘VPÕUHŠÙ]˜[X][Û’\Ú
+NÂˆÚXÚÊ˜[ÙKœ[›š[™È™]šY]È]\İ™Z™Xİ^Xİ]X›HÛÛ™š\›X][ÛˆŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H^
+^ĞÚXÚÊ^ÛÙOOH‘USPUSÓ—ÔS—ĞÓÓ‘’T“PUSÓ—Ô‘TURT‘Q‹œ[›š[™È™]šY]È™Z™XİÈ^Xİ][ÛˆÛÛœÙ[ŠNßBˆ˜\ˆ]˜[X][Û”™]šY]ÙYY]˜[X][Û”™]šY]ÔİÜ™K”™]šY]Ê\ÚĞ›İ[™’Y]˜[X][Û”İYÙY’Y]˜[X][Û’\Ú”‘U’QUÈUSPUSÓˆŠÙ]˜[X][Û’\Ú
+NÂˆÚXÚÊ]˜[X][Û”™]šY]ÙY\ÈÔİ]Nˆ”™]šY]ÙY‹^Xİ][Û‘[˜X›Y™˜[ÙK™\šYšYY™˜[Ù_H	‰‚ˆ™]È]˜[X][Û”[”™]šY]ÔİÜ™J\ÚÜÊK‘Ù]
+\ÚĞ›İ[™’Y]˜[X][Û”™]šY]ÙY’Y
+K”İ]OOH”™]šY]ÙY‹ˆ›İÛ™\ˆ[›š[™ÈXÚÛ›İÛYÙ[Y[\œÚ\İÈ[™\È›İ^Xİ]X›HŠNÂˆBˆÂˆ]˜[X][Û”™]šY]ÔİÜ™K”™]šY]Ê\ÚĞ›İ[™’Y]˜[X][Û”İYÙY’Y]˜[X][Û’\Ú”‘U’QUÈUSPUSÓˆŠÙ]˜[X][Û’\Ú
+NÂˆÚXÚÊ˜[ÙKœ[›š[™ÈXÚÛ›İÛYÙ[Y[X^H›İ™H™\^YYŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H^
+^ĞÚXÚÊ^ÛÙOOH‘USPUSÓ—ÔS—ĞÓÓ‘’T“PUSÓ—Ô‘TURT‘Q‹œ™]šY]È\ÈÚ[™ÛK]\ÙHŠNßBˆ˜\ˆ^Xİ][Û”›ÜÜØ[Y^Xİ][Û”›ÜÜØ[İÜ™K”›ÜÜÙJ\ÚĞ›İ[™’Y]˜[X][Û”İYÙY’Y
+NÂˆÚXÚÊ^Xİ][Û”›ÜÜØ[\ÈÔİ]Nˆ”›ÜÜÙY‹İ\œ™[YK^Xİ][Û‘[˜X›Y™˜[ÙK[[YT]X[YšYY™˜[Ù_H	‰‚ˆ^Xİ][Û”›ÜÜØ[İÜ™K”›ÜÜÙJ\ÚĞ›İ[™’Y]˜[X][Û”İYÙY’Y
+K’YOY^Xİ][Û”›ÜÜØ[’Yˆ™^Xİ][Ûˆ›ÜÜØ[\œÚ\İÈ^XİØ[™Y]H[™›Ùš[HÚ]İ]HÜ˜[ŠNÂˆ›Ü™XXÚ
+˜\ˆ][\[ˆ™]Ö×^Âˆ
+ÛÛ™š\›X][Ûˆ”‘U’QUÈUSPUSÓˆŠÙ]˜[X][Û’\ÚÛÙNˆ‘USPUSÓ—ÑVPÕUSÓ—ĞÓÓ‘’T“PUSÓ—Ô‘TURT‘QŠKˆ
+ÛÛ™š\›X][ÛˆUUÔ’V‘HUSPUSÓˆŠÙ^Xİ][Û”›ÜÜØ[]]Üš^˜][Û”ÚLM‹ÛÙNˆ‘USPUSÓ—Ô•S•SQWÕS”UPSQ’QQŠ_JBˆÂˆBˆÂˆ^Xİ][Û”›ÜÜØ[İÜ™K]]Üš^™J\ÚĞ›İ[™’Y^Xİ][Û”›ÜÜØ[’Y][\ÛÛ™š\›X][ÛŠNÂˆÚXÚÊ˜[ÙK[œ]X[YšYY^Xİ][Ûˆ]\İ™[XZ[ˆ›ØÚÙYŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H^
+]Ú[Š^ÛÙOOX][\ÛÙJBˆĞÚXÚÊYK™^Xİ][Ûˆ]]Üš^˜][Ûˆ™Z™XİÈŠØ][\ÛÙJNßBˆBˆÚXÚÊ^Xİ][Û”›ÜÜØ[İÜ™K‘Ù]
+\ÚĞ›İ[™’Y^Xİ][Û”›ÜÜØ[’Y
+H\ÈÔİ]Nˆ”›ÜÜÙY‹^Xİ][Û‘[˜X›Y™˜[Ù_Kˆ˜›ØÚÙY]]Üš^˜][ÛˆØ[››İÚ[™ÙH\˜X›H^Xİ][Ûˆİ]HŠNÂˆËÈŞ[]XÈİXİ\˜[\İÛ›Nˆ›È™X[Ø[İ[]Ü‹Üİ\İÜ‚ˆËÈÙ[™\˜]Y\Ûİ\˜ÙH^Xİ][Û‹ˆ›ÙXİ[Ûˆ]™XYÈš]˜]HÜİ[œË‚ˆ˜\ˆ[İÛXŞQš^\™ORœÛÛ”Ù\šX[^™\‹”Ù\šX[^™UÑ[[Y[
+™]ÈÂˆØÚ[XU™\œÚ[ÛLKÛXŞRYHœİ]XË]ÙX‹XØ[İ[][Û‹Z›İ\›˜[]Ú[™İÜË\]X[YšXØ][Û‹]ŒH‹ˆÛÛ˜XİYH˜Ø[İ[][Û‹Z›İ\›˜[]ŒH‹[XYÙRYHœÚLMˆŠÛ™]Èİš[™Ê	ØIË
+Kˆ™YÚ\İQYÙ\İH›XÜ‹›ZXÜ›ÜÛÙ˜ÛÛKÜ^]ÜšYÚÚLMˆŠÛ™]Èİš[™Ê	ØIË
+KˆY\\”ÚLM[™]Èİš[™Ê	Ù	Ë
+K]˜[X]Ü”ÚLM[™]Èİš[™Ê	Ø‰Ë
+KÙXØÛÛ\ÚLM[™]Èİš[™Ê	ØÉË
+Kˆ[š\›Û›Y[ÚLM[™]Èİš[™Ê	ÙIË
+KY[Z]LM‹Y[[ÜP]\ÏLŒMÍÍ˜[›ĞÜ\ÏLŒˆÚP]\ÏLÍMM‹ØÜ˜]Ú]\ÏLÍMM‹İY\İXY[™TÙXÛÛ™ÏLMKÜİXY[™TÙXÛÛ™ÏLNˆ\Ù\HŒLŒL‹™]ÛÜšÏH››Û™H‹\ÏHœš]˜]H‹›Ûİ™XYÛ›O]YKØ\Xš[]Y\ÏH››Û™H‹ˆ›Ó™]Ôš]š[YÙ\Ï]YK[š]]YK]]Ô™[[İ™OY˜[ÙKÜİ[İ[ÏL[\Ú[H››ÙH‹[Q›YÏH‹K\[‹Yš^YXØ[™Y]KYš^\™H‚ˆJNÂˆİš[™È[İ\Ú
+İš[™È˜]ÊOOÛÛ™\•Ò^İš[™ÓİÙ\ŠŞ\İ[K”ÙXİ\š]KÜ\ÙÜ˜\K”ÒLM‹’\Ú]JŞ\İ[K•^‘[˜ÛÙ[™Ë•U‘Ù]]\Ê˜]ÊJJNÂˆ˜\ˆ[İÛXŞR\ÚT[İ\Ú
+[İÛXŞQš^\™K‘Ù]˜]Õ^
+
+JNÂˆ˜\ˆ[İ]šY[˜ÙORœÛÛ”Ù\šX[^™\‹”Ù\šX[^™UÑ[[Y[
+™]ÈÂˆØÚ[XU™\œÚ[ÛLKİ]\ÏH”SÕĞÓÓTUWÒTÕÔ’PĞSÑU’QSÑWĞ“ÕS‘‹[™Ú[™RYHœİXİ\˜[Yš^\™H‹ˆÛXŞTÚLM\[İÛXŞR\ÚÛXŞO\[İÛXŞQš^\™Kˆ][\Ï[™]Ö×^ÈÛÜšÚ[™È‹˜œ›ÚÙ[ˆ‹œÜÛÙˆ‹˜Ø[˜Ù[‹˜Ü˜\ÚŸK”Ù[Xİ
+
+˜[YKJOO›™]ÈÛ˜[YKˆ][\[™]ÈØ][\Y[™]Èİš[™Ê
+Ú\ŠJ	ÌIÊÚJKÌŠK\˜Ú]™TÚLM[™]Èİš[™Ê	ØIË
+K™XÙZ\ÚLM[™]Èİš[™Ê	Ø‰Ë
+__JBˆ•ÑXİ[Û˜\JO›˜[YKO˜][\
+Kˆ]šY[˜ÙTÚLM[™]Èİš[™Ê	ØÉË
+KÜİ›İ™[˜[˜ÙQ\İX›\ÚYY˜[ÙK[[YT]X[YšYYY˜[ÙK^Xİ][Û‘[˜X›YY˜[ÙKˆÙ[™\˜]Y\Y˜Xİ™\šYšYYY˜[ÙK›İ[™\O[™]ÈØ][\Y[™]Èİš[™Ê	Í‰ËÌŠK\˜Ú]™TÚLM[™]Èİš[™Ê	Ù	Ë
+Kˆ™XÙZ\ÚLM[™]Èİš[™Ê	ÙIË
+KÛXŞTÚLM[™]Èİš[™Ê	Ù‰Ë
+KY\\”ÚLM[™]Èİš[™Ê	Ù‰Ë
+_KˆÛÛ\]Q]šY[˜ÙTÚLM[™]Èİš[™Ê	ØIË
+BˆJNÂˆ˜\ˆ[İ™XÙZ\ÏQ[[Y\˜X›K”˜[™ÙJK
+K”Ù[Xİ
+OOˆÚ[™İÜË\İ]XË]ÙX‹HŠÛ™]Èİš[™Ê
+Ú\ŠJ	Ì	ÊÚJKLŠJÈ‹šœÛÛˆŠK•Ğ\œ˜^J
+NÂˆ˜\ˆ[İš[™[™ÏT[İ›ÜÜØ[š[™[™ËÜ™X]J[İ]šY[˜ÙK™]Èİš[™Ê	ØIË
+K[İ™XÙZ\ÊNÂˆ˜\ˆ[İ›İ[™^Xİ][Û”›ÜÜØ[Y^Xİ][Û”›ÜÜØ[İÜ™K”›ÜÜÙP›İ[™
+\ÚĞ›İ[™’Y]˜[X][Û”İYÙY’Y[İš[™[™ÊNÂˆÚXÚÊ[İ›İ[™^Xİ][Û”›ÜÜØ[\ÈĞİ\œ™[YK^Xİ][Û‘[˜X›Y™˜[ÙK[[YT]X[YšYY™˜[ÙK[İš[™[™ÔÚLM››İ[I‰‚ˆ[İ›İ[™^Xİ][Û”›ÜÜØ[]]Üš^˜][Û”ÚLMˆOY^Xİ][Û”›ÜÜØ[]]Üš^˜][Û”ÚLM‰‰‚ˆ^Xİ][Û”›ÜÜØ[İÜ™K”›ÜÜÙP›İ[™
+\ÚĞ›İ[™’Y]˜[X][Û”İYÙY’Y[İš[™[™ÊK’YO\[İ›İ[™^Xİ][Û”›ÜÜØ[’Yˆœ[İ]šY[˜ÙHÜ™X]\ÈH\İ[˜İ^Xİ›Û‹Y^Xİ]X›H›ÜÜØ[ŠNÂˆ˜\ˆØ\\™Y[İ˜[œÜÜY^Xİ][Û”›ÜÜØ[İÜ™KØ\\™P›İ[™˜[œÜÜ
+\ÚĞ›İ[™’Y[İ›İ[™^Xİ][Û”›ÜÜØ[’Y
+NÂˆÚXÚÊØ\\™Y[İ˜[œÜÜ”›ÜÜØ[]]Üš^˜][Û”ÚLMO\[İ›İ[™^Xİ][Û”›ÜÜØ[]]Üš^˜][Û”ÚLM‰‰‚ˆØ\\™Y[İ˜[œÜÜ’[œ]\˜Ú]™TÚLMOY]˜[X][Û’[œ]\˜Ú]™TÚLM‰‰‚ˆØ\\™Y[İ˜[œÜÜÛÛ˜Xİ‘Ù]›Ü\J˜ÛÛ˜XİYŠK‘Ù]İš[™Ê
+OOH˜Ø[İ[][Û‹Z›İ\›˜[]ŒH‹ˆ˜[œÜÜÛ˜\Úİ\È™XÛÛœİXİYœ›ÛH^Xİ›İ[™›ÜÜØ[[™İ\œ™[™]šY]ÙYÛİ\˜ÙHŠNÂˆBˆÂˆ^Xİ][Û”›ÜÜØ[İÜ™KØ\\™P›İ[™˜[œÜÜ
+\ÚĞ›İ[™’Y^Xİ][Û”›ÜÜØ[’Y
+NÂˆÚXÚÊ˜[ÙK[˜›İ[™›ÜÜØ[Ø[››İ™\\™H˜[œÜÜŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H^
+]Ú[Š^ÛÙOOH”SÕÑVPÕUSÓ—Ğ’S‘S‘×ĞÒS‘ÑQŠBˆĞÚXÚÊYK˜[œÜÜØ\\™H™\]Z\™\È[İ]šY[˜ÙHš[™[™ÈŠNßBˆËÈÚ[™ÙHHİXİ\˜[H˜[YÛXŞH[™™XÛÛ\]H]ÈİÛˆ\Ú‚ˆËÈHØ[™Y]HYZ\ÜÚ[Ûˆ]\İİ[™Z™XİHZ\ÛX]ÚY]˜[X]Ü‹‚ˆ˜\ˆÚ[™ÙYÛXŞOTŞ\İ[K•^’œÛÛ‹“›Ù\Ë’œÛÛ“›ÙK”\œÙJ[İÛXŞQš^\™K‘Ù]˜]Õ^
+
+JHK\ÓØš™Xİ
+
+NÂˆÚ[™ÙYÛXŞVÈ™]˜[X]Ü”ÚLMˆ—O[™]Èİš[™Ê	ÎIË
+NÂˆ˜\ˆÚ[™ÙY]šY[˜ÙOTŞ\İ[K•^’œÛÛ‹“›Ù\Ë’œÛÛ“›ÙK”\œÙJ[İ]šY[˜ÙK‘Ù]˜]Õ^
+
+JHK\ÓØš™Xİ
+
+NÂˆÚ[™ÙY]šY[˜ÙVÈœÛXŞH—OXÚ[™ÙYÛXŞNÂˆÚ[™ÙY]šY[˜ÙVÈœÛXŞTÚLMˆ—OT[İ\Ú
+Ú[™ÙYÛXŞK•ÒœÛÛ”İš[™Ê
+JNÂˆ\Ú[™Ê˜\ˆÚ[™ÙYØİ[Y[RœÛÛ‘Øİ[Y[”\œÙJÚ[™ÙY]šY[˜ÙK•ÒœÛÛ”İš[™Ê
+JJBˆÂˆ˜\ˆÜ›Û™Ğš[™[™ÏT[İ›ÜÜØ[š[™[™ËÜ™X]JÚ[™ÙYØİ[Y[”›Ûİ[[Y[™]Èİš[™Ê	ØIË
+K[İ™XÙZ\ÊNÂˆBˆÂˆ^Xİ][Û”›ÜÜØ[İÜ™K”›ÜÜÙP›İ[™
+\ÚĞ›İ[™’Y]˜[X][Û”İYÙY’YÜ›Û™Ğš[™[™ÊNÂˆÚXÚÊ˜[ÙK›Z\ÛX]ÚY]˜[X]ÜˆØ[››İš[™[İ›ÜÜØ[ŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H^
+]Ú[Š^ÛÙOOH”SÕĞQRTÔÒSÓ—ÔÓPÖWÓRTÓPUÒŠBˆĞÚXÚÊYKœ[İ]šY[˜ÙH]\İX]Ú™]šY]ÙY]˜[X]ÜˆY[]HŠNßBˆBˆËÈ›İ\Y[‹X][\İXİ\˜[š^\™Kˆİ[›È[[YHÜ˜[‚ˆ˜\ˆYZ\ÜÚ[Û”ÛXŞOTŞ\İ[K•^’œÛÛ‹“›Ù\Ë’œÛÛ“›ÙK”\œÙJ[İÛXŞQš^\™K‘Ù]˜]Õ^
+
+JHK\ÓØš™Xİ
+
+NÂˆYZ\ÜÚ[Û”ÛXŞVÈ˜Y\\”ÚLMˆ—O[™]Èİš[™Ê	ÎIË
+NÂˆ˜\ˆYZ\ÜÚ[Û”ÛXŞR\ÚT[İ\Ú
+YZ\ÜÚ[Û”ÛXŞK•ÒœÛÛ”İš[™Ê
+JNÂˆ˜\ˆYZ\ÜÚ[Û‘]šY[˜ÙOTŞ\İ[K•^’œÛÛ‹“›Ù\Ë’œÛÛ“›ÙK”\œÙJ[İ]šY[˜ÙK‘Ù]˜]Õ^
+
+JHK\ÓØš™Xİ
+
+NÂˆYZ\ÜÚ[Û‘]šY[˜ÙVÈœİ]\È—OH”SÕĞ•RSÔUPSQ’QQÒTÕÔ’PĞSÑU’QSÑWĞ“ÕS‘ÂˆYZ\ÜÚ[Û‘]šY[˜ÙVÈœ]X[YšYY]šY[˜ÙTÚLMˆ—O[™]Èİš[™Ê	Î	Ë
+NÂˆ˜\ˆYZ\ÜÚ[ÛZ[š^\™ORœÛÛ”Ù\šX[^™\‹”Ù\šX[^™UÑ[[Y[
+™]ÈÂˆÛXŞTÚLMXYZ\ÜÚ[Û”ÛXŞR\ÚÛXŞORœÛÛ”Ù\šX[^™\‹‘\Ù\šX[^™OœÛÛ‘[[Y[ŠYZ\ÜÚ[Û”ÛXŞK•ÒœÛÛ”İš[™Ê
+JKˆZ[ÚLM[™]Èİš[™Ê	ÍÉË
+K™XÙZ\ÚLM[™]Èİš[™Ê	Í‰Ë
+Kˆ][\Ï[™]Ö×^È˜Z[]ÛÜšÚ[™È‹˜Z[Xœ›ÚÙ[ˆ‹˜Z[\ÜÛÙˆ‹˜Z[[Z\ÜÚ[™ËX\ÜÙ]‹˜Z[Z[˜[Y\Ş[^ŸBˆ”Ù[Xİ
+
+˜[YKJOO›™]ÈÛ˜[YK][\[™]ÈØ][\YJJÍÊK•Ôİš[™ÊÌˆŠK\˜Ú]™TÚLM[™]Èİš[™Ê	ÌIË
+K™XÙZ\ÚLM[™]Èİš[™Ê	Ì‰Ë
+__JBˆ•ÑXİ[Û˜\JO›˜[YKO˜][\
+BˆJNÂˆYZ\ÜÚ[Û‘]šY[˜ÙVÈ˜Z[]X[YšXØ][Ûˆ—OTŞ\İ[K•^’œÛÛ‹“›Ù\Ë’œÛÛ“›ÙK”\œÙJYZ\ÜÚ[ÛZ[š^\™K‘Ù]˜]Õ^
+
+JNÂˆ˜\ˆZ[Û›T™XÙZ\Ï\[İ™XÙZ\Ë\[™
+Ú[™İÜË\İ]XË]ÙX‹MMMMMMMMMMMMKšœÛÛˆŠK•Ğ\œ˜^J
+NÂˆ˜\ˆZ[Û›Pš[™[™ÏT[İ›ÜÜØ[š[™[™ËÜ™X]JœÛÛ”Ù\šX[^™\‹‘\Ù\šX[^™OœÛÛ‘[[Y[ŠYZ\ÜÚ[Û‘]šY[˜ÙK•ÒœÛÛ”İš[™Ê
+JK™]Èİš[™Ê	ØIË
+KZ[Û›T™XÙZ\ÊNÂˆ˜\ˆZ[Û›T›ÜÜØ[Y^Xİ][Û”›ÜÜØ[İÜ™K”›ÜÜÙP›İ[™
+\ÚĞ›İ[™’Y]˜[X][Û”İYÙY’YZ[Û›Pš[™[™ÊNÂˆYZ\ÜÚ[Û‘]šY[˜ÙVÈœİ]\È—OH”SÕÔS“‘QÑTÔUÒÑU’QSÑWĞ“ÕS‘ÂˆYZ\ÜÚ[Û‘]šY[˜ÙVÈ™\Ü]Ú]šY[˜ÙTÚLMˆ—O[™]Èİš[™Ê	Í	Ë
+NÂˆ˜\ˆYZ\ÜÚ[Û‘\Ü]Úš^\™ORœÛÛ”Ù\šX[^™\‹”Ù\šX[^™UÑ[[Y[
+™]ÈÂˆÛXŞTÚLMXYZ\ÜÚ[Û”ÛXŞR\ÚY\\”ÚLM[™]Èİš[™Ê	ÎIË
+K›ÙTÚLM[™]Èİš[™Ê	ØIË
+KˆØÚÙ\”ÚLM[™]Èİš[™Ê	Ø‰Ë
+K[Ù[PÛÜİ\™TÚLM[™]Èİš[™Ê	ØÉË
+K[\œ\[Û”™XÙZ\ÚLM[™]Èİš[™Ê	Ù	Ë
+Kˆ][\Ï[™]Ö×^ÈÛÜšÚ[™È‹˜Ø[˜Ù[‹˜Ü˜\ÚŸK”Ù[Xİ
+
+˜[YKJOO›™]ÈÛ˜[YK][\[™]ÈÂˆ][\YJJÌLŠK•Ôİš[™ÊÌˆŠK\˜Ú]™TÚLM[™]Èİš[™Ê	ÌIË
+K™XÙZ\ÚLM[™]Èİš[™Ê	Ì‰Ë
+__JBˆ•ÑXİ[Û˜\JO›˜[YKO˜][\
+BˆJNÂˆYZ\ÜÚ[Û‘]šY[˜ÙVÈ™\Ü]Ú]X[YšXØ][Ûˆ—OTŞ\İ[K•^’œÛÛ‹“›Ù\Ë’œÛÛ“›ÙK”\œÙJYZ\ÜÚ[Û‘\Ü]Úš^\™K‘Ù]˜]Õ^
+
+JNÂˆ˜\ˆYZ\ÜÚ[Û”™XÙZ\ÏXZ[Û›T™XÙZ\ËÛÛ˜Ø]
+™]Ö×^ÈÚ[™İÜË\İ]XË]ÙX‹M‹šœÛÛˆ‹Ú[™İÜË\İ]XË]ÙX‹MÍÍÍÍÍÍÍÍÍÍÍËšœÛÛˆŸJK•Ğ\œ˜^J
+NÂˆ˜\ˆYZ\ÜÚ[Ûš[™[™ÏT[İ›ÜÜØ[š[™[™ËÜ™X]JœÛÛ”Ù\šX[^™\‹‘\Ù\šX[^™OœÛÛ‘[[Y[ŠYZ\ÜÚ[Û‘]šY[˜ÙK•ÒœÛÛ”İš[™Ê
+JK™]Èİš[™Ê	ØIË
+KYZ\ÜÚ[Û”™XÙZ\ÊNÂˆ˜\ˆ\Ü]ÚÛ›T›ÜÜØ[Y^Xİ][Û”›ÜÜØ[İÜ™K”›ÜÜÙP›İ[™
+\ÚĞ›İ[™’Y]˜[X][Û”İYÙY’YYZ\ÜÚ[Ûš[™[™ÊNÂˆËÈÛÛ\]HŞ[]XÈ˜]]™H]šY[˜ÙKÚ]HØ[YHØ[›ÛšXØ[ÚZ[‚ˆËÈ\Ú[™È\ÈH›ÙH[œÜXİÜ‹ˆ›ÈXİX[Üİ]X[YšXØ][Ûˆ[\YY‚ˆİš[™ÈØ[›ÛšXØ[[İ
+œÛÛ‘[[Y[
+OO•˜[YRÚ[™İÚ]ÚˆÂˆœÛÛ•˜[YRÚ[™“Øš™XİOˆÈŠÜİš[™Ë’›Ú[Š‹‹‘[[Y\˜]SØš™Xİ
+
+K“Ü™\JOœ“˜[YKİš[™ĞÛÛ\\™\‹“Ü™[˜[
+Bˆ”Ù[Xİ
+O’œÛÛ”Ù\šX[^™\‹”Ù\šX[^™J“˜[YJJÈˆŠĞØ[›ÛšXØ[[İ
+•˜[YJJJJÈŸH‹ˆœÛÛ•˜[YRÚ[™\œ˜^OOˆ–ÈŠÜİš[™Ë’›Ú[Š‹‹‘[[Y\˜]P\œ˜^J
+K”Ù[Xİ
+Ø[›ÛšXØ[[İ
+JJÈ—H‹ˆÏO‘Ù]˜]Õ^
+
+BˆNÂˆİš[™ÈÚZ[”[İ
+İš[™Èš[Ü‹İš[™ÈY[X™\ŠOO”[İ\Ú
+Ø[›ÛšXØ[[İ
+œÛÛ”Ù\šX[^™\‹”Ù\šX[^™UÑ[[Y[
+ˆ™]ÈXİ[Û˜\Oİš[™ËŞ\İ[K•^’œÛÛ‹“›Ù\Ë’œÛÛ“›ÙOÏÂˆÜš[Ü—OXYZ\ÜÚ[Û‘]šY[˜ÙVÜš[Ü—HK‘Y\ÛÛ™J
+KÛY[X™\—OXYZ\ÜÚ[Û‘]šY[˜ÙVÛY[X™\—HK‘Y\ÛÛ™J
+_JJJNÂˆ˜\ˆ›Ø‘š^\™ORœÛÛ”Ù\šX[^™\‹”Ù\šX[^™UÑ[[Y[
+™]ÈÂˆÛXŞTÚLMXYZ\ÜÚ[Û”ÛXŞR\ÚY\\”ÚLM[™]Èİš[™Ê	ÎIË
+K›ÙTÚLM[™]Èİš[™Ê	ØIË
+KˆØÚÙ\”ÚLM[™]Èİš[™Ê	Ø‰Ë
+K›Ø”™XÙZ\ÚLM[™]Èİš[™Ê	ØÉË
+K›Ü›X[™XÙZ\ÚLM[™]Èİš[™Ê	Ù	Ë
+Kˆ™XÛİ™\T™XÙZ\ÚLM[™]Èİš[™Ê	ÙIË
+K[Ù[T[œÔÚLM[™]Èİš[™Ê	Ù‰Ë
+Kˆ\İÜšXØ[[œÜXİÜ”ÚLM[™]Èİš[™Ê	ÌIË
+K\İÜšXØ[İÛ™\\ÜÙ[X›TÚLM[™]Èİš[™Ê	Ì‰Ë
+Kˆ\İÜšXØ[\›™\ÜĞ\ÜÙ[X›TÚLM[™]Èİš[™Ê	ÌÉË
+Kˆ][\Ï[™]Ö×^È˜Z[]ÛÜšÚ[™È‹˜Z[\ÜÛÙˆ‹˜Z[[Z\ÜÚ[™ËX\ÜÙ]‹˜Ü˜\ÚŸBˆ”Ù[Xİ
+
+˜[YKJOO›™]ÈÛ˜[YK][\[™]ÈØ][\YJJÌMJK•Ôİš[™ÊÌˆŠK\˜Ú]™TÚLM[™]Èİš[™Ê	ÌIË
+K™XÙZ\ÚLM[™]Èİš[™Ê	Ì‰Ë
+__JBˆ•ÑXİ[Û˜\JO›˜[YKO˜][\
+BˆJNÂˆYZ\ÜÚ[Û‘]šY[˜ÙVÈš›Ø”]X[YšXØ][Ûˆ—OTŞ\İ[K•^’œÛÛ‹“›Ù\Ë’œÛÛ“›ÙK”\œÙJ›Ø‘š^\™K‘Ù]˜]Õ^
+
+JNÂˆYZ\ÜÚ[Û‘]šY[˜ÙVÈš›Ø‘]šY[˜ÙTÚLMˆ—OPÚZ[”[İ
+™\Ü]Ú]šY[˜ÙTÚLMˆ‹š›Ø”]X[YšXØ][ÛˆŠNÂˆ˜\ˆ[Ñš^\™ORœÛÛ”Ù\šX[^™\‹”Ù\šX[^™UÑ[[Y[
+™]ÈÂˆÛXŞTÚLMXYZ\ÜÚ[Û”ÛXŞR\ÚY\\”ÚLM[™]Èİš[™Ê	ÎIË
+K›ÙTÚLM[™]Èİš[™Ê	ØIË
+KˆØÚÙ\”ÚLM[™]Èİš[™Ê	Ø‰Ë
+KœšYÙTÚLM[™]Èİš[™Ê	ØÉË
+Kš^Y™XÙZ\ÚLM[™]Èİš[™Ê	Ù	Ë
+Kˆ[\œ\[Û”™XÙZ\ÚLM[™]Èİš[™Ê	ÙIË
+K[Ù[T[œÔÚLM[™]Èİš[™Ê	Ù‰Ë
+Kˆ\İÜšXØ[[œÜXİÜ”ÚLM[™]Èİš[™Ê	ÌIË
+Kš^YİÛ™\\ÜÙ[X›TÚLM[™]Èİš[™Ê	Ì‰Ë
+Kˆš^Y\›™\ÜĞ\ÜÙ[X›TÚLM[™]Èİš[™Ê	ÌÉË
+K[\œ\[Û“İÛ™\\ÜÙ[X›TÚLM[™]Èİš[™Ê	Í	Ë
+Kˆ[\œ\[Û’\›™\ÜĞ\ÜÙ[X›TÚLM[™]Èİš[™Ê	ÍIË
+Kˆ][\Ï[™]Ö×^È˜Z[]ÛÜšÚ[™È‹˜Z[\ÜÛÙˆ‹˜Z[[Z\ÜÚ[™ËX\ÜÙ]‹˜Ø[˜Ù[][Ûˆ‹˜Ü˜\ÚŸBˆ”Ù[Xİ
+
+˜[YKJOO›™]ÈÛ˜[YK][\[™]ÈØ][\YJJÌNJK•Ôİš[™ÊÌˆŠK\˜Ú]™TÚLM[™]Èİš[™Ê	ÌIË
+K™XÙZ\ÚLM[™]Èİš[™Ê	Ì‰Ë
+__JBˆ•ÑXİ[Û˜\JO›˜[YKO˜][\
+BˆJNÂˆYZ\ÜÚ[Û‘]šY[˜ÙVÈš›Ø’[Ô]X[YšXØ][Ûˆ—OTŞ\İ[K•^’œÛÛ‹“›Ù\Ë’œÛÛ“›ÙK”\œÙJ[Ñš^\™K‘Ù]˜]Õ^
+
+JNÂˆYZ\ÜÚ[Û‘]šY[˜ÙVÈš›Ø’[Ñ]šY[˜ÙTÚLMˆ—OPÚZ[”[İ
+š›Ø‘]šY[˜ÙTÚLMˆ‹š›Ø’[Ô]X[YšXØ][ÛˆŠNÂˆYZ\ÜÚ[Û‘]šY[˜ÙVÈœİ]\È—OH”SÕÒ“Ğ—ÒS×ÑU’QSÑWĞ“ÕS‘ÂˆYZ\ÜÚ[Û”™XÙZ\ÏXYZ\ÜÚ[Û”™XÙZ\ËÛÛ˜Ø]
+™]Ö×^ÈÚ[™İÜË\İ]XË]ÙX‹NšœÛÛˆ‹Ú[™İÜË\İ]XË]ÙX‹NNNNNNNNNNNNKšœÛÛˆ‹Ú[™İÜË\İ]XË]ÙX‹XXXXXXXXXXXXKšœÛÛˆŸJK•Ğ\œ˜^J
+NÂˆYZ\ÜÚ[Ûš[™[™ÏT[İ›ÜÜØ[š[™[™ËÜ™X]JœÛÛ”Ù\šX[^™\‹‘\Ù\šX[^™OœÛÛ‘[[Y[ŠYZ\ÜÚ[Û‘]šY[˜ÙK•ÒœÛÛ”İš[™Ê
+JK™]Èİš[™Ê	ØIË
+KYZ\ÜÚ[Û”™XÙZ\ÊNÂˆ˜\ˆYZ\ÜÚ[Û”›ÜÜØ[Y^Xİ][Û”›ÜÜØ[İÜ™K”›ÜÜÙP›İ[™
+\ÚĞ›İ[™’Y]˜[X][Û”İYÙY’YYZ\ÜÚ[Ûš[™[™ÊNÂ‚ˆœÛÛ‘[[Y[YZ\ÜÚ[Û•˜[œÜÜ
+İš[™È][\Yİš[™È˜[œÜÜ\Ú
+OO’œÛÛ”Ù\šX[^™\‹”Ù\šX[^™UÑ[[Y[
+™]ÈÂˆØÚ[XU™\œÚ[ÛLKİ]\ÏHĞS‘QUWÕS”ÔÔ•Ô‘TT‘QÓÓ“H‹][\YØ[™Y]TÚLM[™]Èİš[™Ê	ØIË
+Kˆ\˜Ú]™TÚLMY]˜[X][Û’[œ]\˜Ú]™TÚLM‹]˜[X]Ü”ÚLM[™]Èİš[™Ê	Ø‰Ë
+KY\\”ÚLM[™]Èİš[™Ê	ÎIË
+KˆÛXŞTÚLMXYZ\ÜÚ[Û”ÛXŞR\ÚYZ\ÜÚ[Û”ÚLMY]˜[X][Û’\ÚÛÛ\]Q]šY[˜ÙTÚLM[™]Èİš[™Ê	Í	Ë
+Kˆ[™Ú[™RYHœİXİ\˜[Yš^\™H‹Ûİ\˜ÙQš[™Ù\œš[Y]˜[X][Û’[œ]”ØÛÜK”Ûİ\˜ÙQš[™Ù\œš[ˆ\ÜÙ]Ûİ[Y]˜[X][Û’[œ]”ØÛÜK‘š[\ËÛİ[^[ØYÚLM[™]Èİš[™Ê	ÌÉË
+K˜[œÜÜÚLM]˜[œÜÜ\Úˆ˜[œÜÜ]\ÏLŒ^Xİ][Û‘[˜X›YY˜[ÙK[[YT]X[YšYYY˜[ÙKÙ[™\˜]Y\Y˜Xİ™\šYšYYY˜[ÙBˆJNÂˆ˜\ˆYZ\ÜÚ[Û”İÜ™O[™]È[İ^Xİ][ÛYZ\ÜÚ[Û”İÜ™J\ÚÜÊNÂˆ˜\ˆYZ\ÜÚ[Û•˜[œÜÜPYZ\ÜÚ[Û•˜[œÜÜ
+™]Èİš[™Ê	ÙIËÌŠK™]Èİš[™Ê	Í	Ë
+JNÂˆBˆÂˆYZ\ÜÚ[Û”İÜ™K”İYÙJ\ÚĞ›İ[™’YZ[Û›T›ÜÜØ[’YYZ\ÜÚ[Û•˜[œÜÜ
+NÂˆÚXÚÊ˜[ÙK˜Z[]šY[˜ÙH[Û™HØ[››İ™\Ù\™H[ˆYZ\ÜÚ[ÛˆŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H^
+]Ú[Š^ÛÙOOH”SÕÑTÔUÒÑU’QSÑWÔ‘TURT‘QŠBˆĞÚXÚÊYK˜YZ\ÜÚ[Ûˆ™\]Z\™\ÈÛÛ\]H[›™Y\Ü]Ú]šY[˜ÙHŠNßBˆBˆÂˆYZ\ÜÚ[Û”İÜ™K”İYÙJ\ÚĞ›İ[™’YYZ\ÜÚ[Û”›ÜÜØ[’YYZ\ÜÚ[Û•˜[œÜÜ
+
+LŠK•Ôİš[™ÊÌˆŠK™]Èİš[™Ê	Í	Ë
+JJNÂˆÚXÚÊ˜[ÙK™\Ü]Ú\ˆ]X[YšXØ][Ûˆ][\Ø[››İ™H™]\ÙYŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H^
+]Ú[Š^ÛÙOOH”SÕĞQRTÔÒSÓ—ĞUSTÔ‘UTÑQŠBˆĞÚXÚÊYK˜YZ\ÜÚ[Ûˆ^ÛY\È[›™Y]X[YšXØ][Ûˆ][\QÈŠNßBˆBˆÂˆYZ\ÜÚ[Û”İÜ™K”İYÙJ\ÚĞ›İ[™’Y\Ü]ÚÛ›T›ÜÜØ[’YYZ\ÜÚ[Û•˜[œÜÜ
+NÂˆÚXÚÊ˜[ÙK™›İ\Y[‹X][\]šY[˜ÙHØ[››İ™\Ù\™H™]ÈYZ\ÜÚ[ÛˆŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H^
+]Ú[Š^ÛÙOOH”SÕÒ“Ğ—ÒS×ÑU’QSÑWÔ‘TURT‘QŠBˆĞÚXÚÊYK˜ÛÛ\]H˜]]™HKÓÈ]šY[˜ÙH™\]Z\™YŠNßBˆ›Ü™XXÚ
+˜\ˆˆ[ˆ[[Y\˜X›K”˜[™ÙJMKJJBˆÂˆBˆÂˆYZ\ÜÚ[Û”İÜ™K”İYÙJ\ÚĞ›İ[™’YYZ\ÜÚ[Û”›ÜÜØ[’YYZ\ÜÚ[Û•˜[œÜÜ
+‹•Ôİš[™ÊÌˆŠK™]Èİš[™Ê	Í	Ë
+JJNÂˆÚXÚÊ˜[ÙK›˜]]™H]X[YšXØ][Ûˆ][\Ø[››İ™H™]\ÙYŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H^
+]Ú[Š^ÛÙOOH”SÕĞQRTÔÒSÓ—ĞUSTÔ‘UTÑQŠBˆĞÚXÚÊYK›˜]]™H\İÜšXØ[][\^ÛYYŠNßBˆBˆ˜\ˆ™\\™YYZ\ÜÚ[ÛXYZ\ÜÚ[Û”İÜ™K”İYÙJ\ÚĞ›İ[™’YYZ\ÜÚ[Û”›ÜÜØ[’YYZ\ÜÚ[Û•˜[œÜÜ
+NÂˆÚXÚÊ™\\™YYZ\ÜÚ[Ûˆ\ÈÔİ]Nˆ”™\\™Y‹İ\œ™[YK^Xİ][Û‘[˜X›Y™˜[Ù_I‰‚ˆYZ\ÜÚ[Û”İÜ™K”İYÙJ\ÚĞ›İ[™’YYZ\ÜÚ[Û”›ÜÜØ[’YYZ\ÜÚ[Û•˜[œÜÜ
+K’YO\™\\™YYZ\ÜÚ[Û‹’YˆœÚ[™ÛH][\™\\˜][Ûˆ\È\˜X›H[™Y[\İ[ŠNÂˆÚXÚÊYZ\ÜÚ[Û”İÜ™K‘š[™›Ü”›ÜÜØ[
+\ÚĞ›İ[™’YYZ\ÜÚ[Û”›ÜÜØ[’Y
+OË][\YO\™\\™YYZ\ÜÚ[Û‹][\Yˆ˜[œÜÜ™\\˜][Ûˆ™]H]\İ™]\ÙHHÜšYÚ[˜[][\ŠNÂˆBˆÂˆYZ\ÜÚ[Û”İÜ™K”İYÙJ\ÚĞ›İ[™’YYZ\ÜÚ[Û”›ÜÜØ[’YYZ\ÜÚ[Û•˜[œÜÜ
+™\\™YYZ\ÜÚ[Û‹][\Y™]Èİš[™Ê	ÎIË
+JJNÂˆÚXÚÊ˜[ÙK˜Ú[™ÙY˜[œÜÜØ[››İ™\XÙH™\Ù\™Y][\ŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H^
+]Ú[Š^ÛÙOOH”SÕĞQRTÔÒSÓ—ĞS‘PQWÔ‘TÑT•‘QŠBˆĞÚXÚÊYK˜[œÜÜYÙ\İ[[]]X›HXÜ›ÜÜÈ™\Ù\˜][Ûˆ™]šY\ÈŠNßBˆBˆÂˆYZ\ÜÚ[Û”İÜ™K”İYÙJ\ÚĞ›İ[™’YYZ\ÜÚ[Û”›ÜÜØ[’YYZ\ÜÚ[Û•˜[œÜÜ
+™]Èİš[™Ê	Ù‰ËÌŠK™]Èİš[™Ê	ÍIË
+JJNÂˆÚXÚÊ˜[ÙKœÙXÛÛ™][\Ø[››İ™\Ù\™HØ[YH›ÜÜØ[ŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H^
+]Ú[Š^ÛÙOOH”SÕĞQRTÔÒSÓ—ĞS‘PQWÔ‘TÑT•‘QŠBˆĞÚXÚÊYKœÚ[™ÛH›ÜÜØ[Ø[››İ™\Ù\™HÙXÛÛ™][\ŠNßBˆBˆÂˆYZ\ÜÚ[Û”İÜ™K]]Üš^™J\ÚĞ›İ[™’Y™\\™YYZ\ÜÚ[Û‹’YUUÔ’V‘HUSPUSÓˆŠØYZ\ÜÚ[Û”›ÜÜØ[]]Üš^˜][Û”ÚLMŠNÂˆÚXÚÊ˜[ÙKœ›ÜÜØ[XÚÛ›İÛYÙ[Y[\È›İ][\ÛÛœÙ[ŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H^
+]Ú[Š^ÛÙOOH”SÕĞQRTÔÒSÓ—ĞÓÓ‘’T“PUSÓ—Ô‘TURT‘QŠBˆĞÚXÚÊYK™^Xİ][\ÛÛœÙ[Ú[[™ÙH™\]Z\™YŠNßBˆBˆÂˆYZ\ÜÚ[Û”İÜ™K]]Üš^™J\ÚĞ›İ[™’Y™\\™YYZ\ÜÚ[Û‹’YUUÔ’V‘HSÕŠÜ™\\™YYZ\ÜÚ[Û‹ÛÛœÙ[ÚLMŠNÂˆÚXÚÊ˜[ÙK[œ]X[YšYY[[YH]\İ›İ]]Üš^™HŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H^
+]Ú[Š^ÛÙOOH‘USPUSÓ—Ô•S•SQWÕS”UPSQ’QQŠBˆĞÚXÚÊYK™^Xİ][\ÛÛœÙ[İ[Ø[››İ\\ÜÈ[[YHØ]HŠNßBˆ\Ú[™Ê˜\ˆÙ[™\˜]YØ]Q]\ÚÜË“Ü[Š
+JBˆ\Ú[™Ê˜\ˆÙ[™\˜]YØ]UYÙ[™\˜]YØ]Q‹™YÚ[•˜[œØXİ[ÛŠ
+JBˆÂˆ˜\ˆ›İ™[˜[˜ÙQØ]O]\[ÙŠ[İ^Xİ][ÛYZ\ÜÚ[Û”İÜ™JK‘Ù]Y]Ù
+”™\]Z\™QÙ[™\˜]Y[™XYÙH‹ˆŞ\İ[K”™Y›Xİ[Û‹š[™[™Ñ›YÜË”İ]XßŞ\İ[K”™Y›Xİ[Û‹š[™[™Ñ›YÜË“›Û”X›XÊBˆÏİ›İÈ™]È^Ù\[ÛŠ›Z\ÜÚ[™ÈÙ[™\˜]Y›İ™[˜[˜ÙHØ]HŠNÂˆBˆÂˆ›İ™[˜[˜ÙQØ]K’[›ÚÙJ[ÙÙ[™\˜]YØ]Q‹Ù[™\˜]YØ]U™\\™YYZ\ÜÚ[Û—JNÂˆÚXÚÊ˜[ÙK[›ØœÙ\™YÙ[™\˜]YÛİ\˜ÙH]\İ™]™\ˆYY]H›İ™[˜[˜ÙHØ]HŠNÂˆBˆØ]Ú
+Ş\İ[K”™Y›Xİ[Û‹•\™Ù][›ØØ][Û‘^Ù\[Ûˆ^
+]Ú[Š^’[›™\‘^Ù\[Ûˆ\ÈİÜ™Q˜Z[\™H˜Z[\™H	‰‚ˆ˜Z[\™KÛÙOOH”SÕÑÑS‘TUQÔÓÕTÑWÔ“Õ‘SSÑWÔ‘TURT‘QŠBˆĞÚXÚÊYKœ™\\™YYZ\ÜÚ[ÛˆÚ]İ]ØœÙ\™Y[™XYÙHØ[››İYY]Ù[™\˜]Y›İ™[˜[˜ÙHØ]HŠNßBˆÙ[™\˜]YØ]U”›Û˜XÚÊ
+NÂˆBˆËÈQUNŒÈMNˆH^Xİ]X›KX]]Üš^˜][ÛˆØ]H\ÈHš[˜[ÛÜÙYˆËÈ›İ[™\H›ÜˆÙ[™\˜]Y\Ûİ\˜ÙH^Xİ][Û‹ˆÚ]›È]X[YšYY[[YBˆËÈ›Ùš[H]]\İ˜Z[ÛÜÙYÈ™Z]\ˆ\İÜšXØ[]X[YšXØ][Û‹^XİˆËÈÛÛœÙ[›ÜˆHİ\œ™[YZ\ÜÚ[ÛˆÜ[œÈ]ˆ\È[›ÚÙ\ÈH›ÙXİ[Û‚ˆËÈØ]H\™XİH[™[›ÙXÙ\È›È\\ÜË›YÈÜˆ^Xİ]X›HÜ˜[‚ˆ˜\ˆ^Xİ]X›TÛXŞQØ]O]\[ÙŠ[İ^Xİ][ÛYZ\ÜÚ[Û”İÜ™JK‘Ù]Y]Ù
+”™\]Z\™Q^Xİ]X›TÛXŞH‹ˆŞ\İ[K”™Y›Xİ[Û‹š[™[™Ñ›YÜË”İ]XßŞ\İ[K”™Y›Xİ[Û‹š[™[™Ñ›YÜË“›Û”X›XÊBˆÏİ›İÈ™]È^Ù\[ÛŠ›Z\ÜÚ[™ÈÛÜÙY^Xİ]X›HÛXŞHØ]HŠNÂˆBˆÂˆ^Xİ]X›TÛXŞQØ]K’[›ÚÙJ[[
+NÂˆÚXÚÊ˜[ÙK˜ÛÜÙYÙ[™\˜]Y\Ûİ\˜ÙH]]Üš^˜][ÛˆØ]H]\İ›İÈŠNÂˆBˆØ]Ú
+Ş\İ[K”™Y›Xİ[Û‹•\™Ù][›ØØ][Û‘^Ù\[Ûˆ^
+]Ú[Š^’[›™\‘^Ù\[Ûˆ\ÈİÜ™Q˜Z[\™H˜Z[\™I‰‚ˆ˜Z[\™KÛÙH\È‘USPUSÓ—Ô•S•SQWÕS”UPSQ’QQˆÜˆ‘USPUSÓ—ÑVPÕUSÓ—ĞQTT—Ó“ÕÔUPSQ’QQŠBˆĞÚXÚÊYK™Ù[™\˜]Y\Ûİ\˜ÙH^Xİ][Ûˆİ^\ÈÛÜÙY]H^Xİ]X›HÛXŞHØ]HŠNßBˆËÈ^Xİ][Ûˆ›Û[İ[ÛˆÎˆ]X[YZ[™ÈHİ]XË]ÙXˆ™\šYšXØ][Ûˆ[™HÙ\È›İˆËÈ[˜X›H^Xİ][Û‹ˆH›Ùš[H\ÈUPSQ’QQ]^Xİ]X›UšXT™YÚ\İHİ^\ÂˆËÈ˜[ÙKÛÈHÛXŞHØ]HX›İ™Hİ[˜Z[ÈÛÜÙY‚ˆÚXÚÊ[[YT›Ùš[T™YÚ\İK‘š[™
+œİ]XË]ÙXˆŠH\ÈÔ]X[YšXØ][Û”İ]\Îˆ”UPSQ’QQ‹^Xİ]X›UšXT™YÚ\İN™˜[Ù_Kˆœ]X[YšYYİ]XË]ÙXˆ›Ùš[H™[XZ[œÈ™YÚ\İK[›Û‹Y^Xİ]X›HŠNÂˆËÈ^\˜Ú\ÙHHXİX[š]˜]H\Ü]ÚYZ\ÜÚ[Ûˆ›İ[™\Kˆ›È\İˆËÈØ[˜XÚË\\ÜÈ›YÈÜˆ›ÙXİ[Ûˆ^Xİ]X›HÜ˜[\È[›ÙXÙY‚ˆ›ÚY][\˜]]™Q\Ü]Ú
+İš[™ÈYZ\ÜÚ[Û’YœÛÛ‘[[Y[˜[œÜÜ
+BˆÂˆ˜\ˆY]Ù]\[ÙŠ[İ^Xİ][ÛYZ\ÜÚ[Û”İÜ™JK‘Ù]Y]Ù
+™YÚ[“˜]]™Q\Ü]Ú‹ˆŞ\İ[K”™Y›Xİ[Û‹š[™[™Ñ›YÜË’[œİ[˜Ù_Ş\İ[K”™Y›Xİ[Û‹š[™[™Ñ›YÜË“›Û”X›XÊBˆÏİ›İÈ™]È^Ù\[ÛŠ›Z\ÜÚ[™Èš]˜]H˜]]™H\Ü]Ú›İ[™\HŠNÂˆBˆÂˆ\Ú[™È˜\ˆİÛ™\œÚ\JQ\ÜÜØX›OÊ[Y]Ù’[›ÚÙJYZ\ÜÚ[Û”İÜ™Kİ\ÚĞ›İ[™’YYZ\ÜÚ[Û’Y˜[œÜÜJNÂˆBˆØ]Ú
+Ş\İ[K”™Y›Xİ[Û‹•\™Ù][›ØØ][Û‘^Ù\[Ûˆ^
+]Ú[Š^’[›™\‘^Ù\[Ûˆ\ÈİÜ™Q˜Z[\™H˜Z[\™JBˆİ›İÈ˜Z[\™NßBˆBˆBˆÂˆ][\˜]]™Q\Ü]Ú
+™\\™YYZ\ÜÚ[Û‹’YYZ\ÜÚ[Û•˜[œÜÜ
+NÂˆÚXÚÊ˜[ÙKœ™\\™Y][\Ø[››İÛÛœİ[YH^Xİ][ÛˆŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H^
+]Ú[Š^ÛÙOOH”SÕĞQRTÔÒSÓ—Ó“ÕĞUUÔ’V‘QŠBˆĞÚXÚÊYKœ™\\™Y][\Ø[››İÛÛœİ[YH^Xİ][ÛˆŠNßBˆÚXÚÊYZ\ÜÚ[Û”İÜ™K‘Ù]
+\ÚĞ›İ[™’Y™\\™YYZ\ÜÚ[Û‹’Y
+H\ÈÔİ]Nˆ”™\\™Y‹İ\œ™[YK^Xİ][Û‘[˜X›Y™˜[Ù_Kˆ˜›ØÚÙY]]Üš^˜][Ûˆ[™ÛÛœİ[\[ÛˆX]™H™\\˜][Ûˆ[˜Ú[™ÙYŠNÂˆËÈQUNÈÍÍˆHÜİ[İÛ™YÙ[™\˜]Y\Ûİ\˜ÙH\Ü]ÚÜ˜Ú\İ˜][Û‚ˆËÈÛÛ\ÜÙ\È™YÚ[“˜]]™Q\Ü]Ú
+İÛ™\‹[X\ÙHYZ\ÜÚ[ÛŠHÚ]H˜]]™BˆËÈÙ[™\˜]YY\Ü]Ú][˜Ú\‹™\İ[YÙ\ˆ[™[™\[™[ÛX[\ˆ]ˆËÈ]\İ˜Z[ÛÜÙYÛˆ]™\H]›Ü›Nˆ›ÈYZ\ÜÚ[ÛˆØ[ˆ™XXÚ]]Üš^™YˆËÈÚ[HH^Xİ]X›HÛXŞH[™]˜[X][Û‘^Xİ][Û]]Üš^˜][Û”İÜ™BˆËÈ]]Üš^™Hİ^HÛÜÙYÛÈHÛÛ\ÜÙY\Ü]ÚØ[››İÛÛœİ[YBˆËÈ^Xİ][Û‹][˜ÚH›ØÙ\ÜÈÜˆ™XÛÛœİXİÙ[™\˜]YÛİ\˜ÙKˆ\Èš]™\ÂˆËÈH™X[š]˜]HÜ˜Ú\İ˜][ÛÈ]YÈ›È\\ÜË›YÈÜˆÜ˜[‚ˆ\Ş[˜È\ÚÈ][\Ù[™\˜]Y\Ü]Ú
+İš[™ÈYZ\ÜÚ[Û’YœÛÛ‘[[Y[˜[œÜÜ
+BˆÂˆ˜\ˆY]Ù]\[ÙŠ[İ^Xİ][ÛYZ\ÜÚ[Û”İÜ™JK‘Ù]Y]Ù
+‘\Ü]ÚÙ[™\˜]YØ[™Y]P\Ş[˜È‹ˆŞ\İ[K”™Y›Xİ[Û‹š[™[™Ñ›YÜË’[œİ[˜Ù_Ş\İ[K”™Y›Xİ[Û‹š[™[™Ñ›YÜË“›Û”X›XÊBˆÏİ›İÈ™]È^Ù\[ÛŠ›Z\ÜÚ[™ÈÙ[™\˜]Y\Ü]ÚÜ˜Ú\İ˜][ÛˆŠNÂˆ^Ø]ØZ]
+\ÚÊ[Y]Ù’[›ÚÙJYZ\ÜÚ[Û”İÜ™Kİ\ÚĞ›İ[™’YYZ\ÜÚ[Û’YŞ\İ[K’SË”]‘Ù][\]
+
+KˆÚ[™İÜË\İ]XË]ÙX‹XXXXXXXXXXXXKšœÛÛˆ‹˜[œÜÜØ[˜Ù[][Û•ÚÙ[‹“›Û™WJHNßBˆØ]Ú
+Ş\İ[K”™Y›Xİ[Û‹•\™Ù][›ØØ][Û‘^Ù\[Ûˆ^
+]Ú[Š^’[›™\‘^Ù\[Ûˆ\ÈİÜ™Q˜Z[\™H˜Z[\™JBˆİ›İÈ˜Z[\™NßBˆBˆBˆÂˆ]ØZ]][\Ù[™\˜]Y\Ü]Ú
+™\\™YYZ\ÜÚ[Û‹’YYZ\ÜÚ[Û•˜[œÜÜ
+NÂˆÚXÚÊ˜[ÙK™Ù[™\˜]Y\Ü]ÚØ[››İÛÛœİ[YH[ˆ[˜]]Üš^™YYZ\ÜÚ[ÛˆŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H^
+]Ú[Š^ÛÙOOH”SÕĞQRTÔÒSÓ—Ó“ÕĞUUÔ’V‘QŠBˆĞÚXÚÊYKšÜİ[İÛ™YÙ[™\˜]Y\Ü]ÚÛÛ\ÜÚ][Ûˆ˜Z[ÈÛÜÙYÚ]İ]]]Üš^˜][ÛˆŠNßBˆÚXÚÊYZ\ÜÚ[Û”İÜ™K‘Ù]
+\ÚĞ›İ[™’Y™\\™YYZ\ÜÚ[Û‹’Y
+H\ÈÔİ]Nˆ”™\\™Y‹İ\œ™[YK^Xİ][Û‘[˜X›Y™˜[Ù_Kˆ˜›ØÚÙYÙ[™\˜]Y\Ü]ÚX]™\È™\\˜][Ûˆ[˜Ú[™ÙYŠNÂˆ˜\ˆÙXÛÛ™YZ\ÜÚ[Ûš[™[™ÏT[İ›ÜÜØ[š[™[™ËÜ™X]JœÛÛ”Ù\šX[^™\‹‘\Ù\šX[^™OœÛÛ‘[[Y[ŠYZ\ÜÚ[Û‘]šY[˜ÙK•ÒœÛÛ”İš[™Ê
+JK™]Èİš[™Ê	Ø‰Ë
+KYZ\ÜÚ[Û”™XÙZ\ÊNÂˆ˜\ˆÙXÛÛ™YZ\ÜÚ[Û”›ÜÜØ[Y^Xİ][Û”›ÜÜØ[İÜ™K”›ÜÜÙP›İ[™
+\ÚĞ›İ[™’Y]˜[X][Û”İYÙY’YÙXÛÛ™YZ\ÜÚ[Ûš[™[™ÊNÂˆBˆÂˆYZ\ÜÚ[Û”İÜ™K”İYÙJ\ÚĞ›İ[™’YÙXÛÛ™YZ\ÜÚ[Û”›ÜÜØ[’YYZ\ÜÚ[Û•˜[œÜÜ
+NÂˆÚXÚÊ˜[ÙK˜][\Ø[››İ™H™]\ÙYXÜ›ÜÜÈ›ÜÜØ[ÈŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H^
+]Ú[Š^ÛÙOOH”SÕĞQRTÔÒSÓ—ĞUSTÔ‘UTÑQŠBˆĞÚXÚÊYK˜][\ÛØ˜[H[š\]YHXÜ›ÜÜÈ›ÜÜØ[ÈŠNßBˆ˜\ˆÙXÛÛ™YZ\ÜÚ[ÛXYZ\ÜÚ[Û”İÜ™K”İYÙJ\ÚĞ›İ[™’YÙXÛÛ™YZ\ÜÚ[Û”›ÜÜØ[’YYZ\ÜÚ[Û•˜[œÜÜ
+™]Èİš[™Ê	Ù‰ËÌŠK™]Èİš[™Ê	ÍIË
+JJNÂˆ^Xİ][Û”›ÜÜØ[İÜ™K”™]›ÚÙJ\ÚĞ›İ[™’YÙXÛÛ™YZ\ÜÚ[Û”›ÜÜØ[’Y
+NÂˆÚXÚÊYZ\ÜÚ[Û”İÜ™K‘Ù]
+\ÚĞ›İ[™’YÙXÛÛ™YZ\ÜÚ[Û‹’Y
+H\ÈÔİ]Nˆ”™]›ÚÙY‹İ\œ™[™˜[Ù_Kˆœ\™[›ÜÜØ[™]›ØØ][Ûˆ]ÛZXØ[H™]›ÚÙ\È™\\™YYZ\ÜÚ[ÛˆŠNÂˆËÈŞ[]XÈÛÛœİ[YY›İÜÈ[ˆH\ÜÜØX›HÛ[ÚÙHˆÓ“Kˆ›ÂˆËÈ›ÙXİ[Ûˆ]]Üš^˜][Ûˆ\\ÜË›È[Ù[ÜˆİY\İ^Xİ][Û‹‚ˆ˜\ˆ™\İ[š^\™Pš[™[™ÏT[İ›ÜÜØ[š[™[™ËÜ™X]JœÛÛ”Ù\šX[^™\‹‘\Ù\šX[^™OœÛÛ‘[[Y[ŠYZ\ÜÚ[Û‘]šY[˜ÙK•ÒœÛÛ”İš[™Ê
+JK™]Èİš[™Ê	ØÉË
+KYZ\ÜÚ[Û”™XÙZ\ÊNÂˆ˜\ˆ™\İ[š^\™T›ÜÜØ[Y^Xİ][Û”›ÜÜØ[İÜ™K”›ÜÜÙP›İ[™
+\ÚĞ›İ[™’Y]˜[X][Û”İYÙY’Y™\İ[š^\™Pš[™[™ÊNÂˆ˜\ˆ™\İ[š^\™U˜[œÜÜPYZ\ÜÚ[Û•˜[œÜÜ
+™]Èİš[™Ê	ØIËÌŠK™]Èİš[™Ê	ÍIË
+JNÂˆ˜\ˆ™\İ[š^\™PYZ\ÜÚ[ÛXYZ\ÜÚ[Û”İÜ™K”İYÙJ\ÚĞ›İ[™’Y™\İ[š^\™T›ÜÜØ[’Y™\İ[š^\™U˜[œÜÜ
+NÂˆœÛÛ‘[[Y[™\İ[š^\™Jİš[™È][\Yİš[™È˜[œÜÜ\Ú›ÛÛ˜Z[YY˜[ÙK›ÛÛZ\ÜÚ[™ÏY˜[ÙK›ÛÛXY˜[ÙJBˆÂˆ˜\ˆÙXİ\š]O[™]Ö×^È››Ûœ›ÛİÜÙXØÛÛ\Û›×ØØ\È‹››×ÚÜİÛ[İ[×ÛÜ—ÜÛØÚÙ]‹˜Ü™Y[X[×Ù[šYY‹œŞ\İ[WİÜš]WÙ[šYY‹ˆœŞ[[[š×İÜš]WÙ[šYY‹˜]™\œØ[İÜš]WÙ[šYY‹›İ]›İ[™Ø[™ÚÜİÜÙ\šXÙWÙ[šYY‹˜Ú[Û™]ÛÜš×Ù[šYY‹˜Ú[ÜŞ\İ[WİÜš]WÙ[šYY‹™Ú]Ü™[[İWÙ[šYYŸBˆ•ÑXİ[Û˜\JÏOšËÏOYJNÂˆ˜\ˆØ\Ù\Ï[™]Ö×^È›[İ\ÙWÌ—Ü\×Ì×Ù\]X[×ÍH‹šÙ^X›Ø\™ÌL—ÍWÙ]šYYØWÌˆ‹™XÚ[X[ÌÌWÜ\×ÌÌˆ‹˜˜XÚÜÜXÙWØ[™Ù]šYWØWŞ™\›È‹ˆ˜˜XÚ×Ø[™Ú\İÜWÜ™XØ[‹š\İÜWÜİ\š]™\×ÜYÙWÜ™[ØY‹š\İÜWÜİ\š]™\×Øœ›İÜÙ\—Ü™\İ\ŸBˆ”Ù[Xİ
+
+ËJOO›™]ÈÚË[Z\ÜÚ[™ÏÊ›ÛÛÊ[[ˆJ˜Z[Y	‰šOOL
+_JK•ÑXİ[Û˜\JOšËOŠNÂˆ˜\ˆİ]\ÏYXÈ•‘T’Q’PĞUSÓ—Ğ“ĞÒÑQ›Z\ÜÚ[™ÏÈ•RSÑRSQ™˜Z[YÈ•TÕ×ÑRSQˆÒPÒÔ×ÔTÔÑQÓ“ÕÕ‘T’Q’QQÂˆ˜\ˆØœÙ\˜][ÛœÏRœÛÛ”Ù\šX[^™\‹”Ù\šX[^™UÑ[[Y[
+™]ÈÜİ]\Ë\ÜÙY[Z\ÜÚ[™ÏÌ™˜Z[YÍËÛÛ\]Y[Z\ÜÚ[™ÏÌË™\]Z\™YMËˆØ\Ù\ËÙXİ\š]KZ[[™]ÈÙ^XİÜÛİ\˜ÙWÚ\Ú\Ï]YK˜]˜\ØÜš\ÜŞ[^]YKØØ[Ø\ÜÙ]×Û[šÙYH[Z\ÜÚ[™ËÛİ\˜ÙWÚ[YÜš]Wİ[˜Ú[™ÙY]Y_Kˆ[™œ˜\İXİ\™O[™]Ö×^È˜œ›İÜÙ\—ÜØ[™›ŞØÛÛ™š\›YY‹š[™\[™[Ùš]™\—ØÛÛ™š\›YY‹˜œ›İÜÙ\—ØÛÜÙY‹˜\ÜÙ]ÜÙ\™\—ØÛÜÙYŸBˆ•ÑXİ[Û˜\JÏOšËÏO›Z\ÜÚ[™ÏÊ›ÛÛÊ[[YJK^Xİ][Û‘[˜X›YY˜[ÙK[[YT]X[YšYYY˜[ÙKÙ[™\˜]Y\Y˜Xİ™\šYšYYY˜[Ù_JNÂˆ™]\›ˆœÛÛ”Ù\šX[^™\‹”Ù\šX[^™UÑ[[Y[
+™]ÈÜØÚ[XU™\œÚ[ÛLKİYÙOHQUNXØ[™Y]KY\Ü]Ú[Y™XŞXÛH‹İ]\Ëˆ][\Y[™Ú[™RYHœİXİ\˜[Yš^\™H‹ÛXŞTÚLMXYZ\ÜÚ[Û”ÛXŞR\Ú˜[œÜÜÚLM]˜[œÜÜ\ÚˆÛÛ™šYİ\˜][Û]Y]Y]YK]XÚÛÜÙYHYXÛÛZ[™\”™[[İ™YHYXÛX[\XYXˆ\˜Ú]™TÚLMYXÛ[›™]Èİš[™Ê	ØIË
+KØœÙ\˜][ÛœÏYXÊœÛÛ‘[[Y[Ê[[›ØœÙ\˜][ÛœËˆ™X\ÛÛYXÈĞS‘QUWÑTÔUÒĞUPÒÕSÓÓ‘’T“QQ›[^Xİ][Û‘[˜X›YY˜[ÙK[[YT]X[YšYYY˜[ÙKÙ[™\˜]Y\Y˜Xİ™\šYšYYY˜[Ù_JNÂˆBˆ[İ^Xİ][Û”™\İ[™XÛÜ™š^\™T™\İ[
+İš[™È\ÚÒYİš[™ÈYZ\ÜÚ[Û’YœÛÛ‘[[Y[™XÙZ\
+BˆÂˆ˜\ˆY]Ù]\[ÙŠ[İ^Xİ][ÛYZ\ÜÚ[Û”İÜ™JK‘Ù]Y]Ù
+”™XÛÜ™™\İ[‹ˆŞ\İ[K”™Y›Xİ[Û‹š[™[™Ñ›YÜË’[œİ[˜Ù_Ş\İ[K”™Y›Xİ[Û‹š[™[™Ñ›YÜË“›Û”X›XÊBˆÏİ›İÈ™]È^Ù\[ÛŠ›Z\ÜÚ[™Èš]˜]H™\İ[YÙ\ˆŠNÂˆ^Ü™]\›ˆ
+[İ^Xİ][Û”™\İ[
+[Y]Ù’[›ÚÙJYZ\ÜÚ[Û”İÜ™Kİ\ÚÒYYZ\ÜÚ[Û’Y™XÙZ\JHNßBˆØ]Ú
+Ş\İ[K”™Y›Xİ[Û‹•\™Ù][›ØØ][Û‘^Ù\[Ûˆ^
+]Ú[Š^’[›™\‘^Ù\[Ûˆ\ÈİÜ™Q˜Z[\™H˜Z[\™JBˆİ›İÈ˜Z[\™NßBˆBˆ˜\ˆ™\İ[š^\™T™XÙZ\T™\İ[š^\™J™\İ[š^\™PYZ\ÜÚ[Û‹][\Y™\İ[š^\™PYZ\ÜÚ[Û‹•˜[œÜÜÚLM‹˜Z[YYJNÂˆBˆÂˆ™XÛÜ™š^\™T™\İ[
+\ÚĞ›İ[™’Y™\İ[š^\™PYZ\ÜÚ[Û‹’Y™\İ[š^\™T™XÙZ\
+NÂˆÚXÚÊ˜[ÙK[˜ÛÛœİ[YYYZ\ÜÚ[ÛˆØ[››İ™XÛÜ™™\İ[ÈŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H^
+]Ú[Š^ÛÙOOH”SÕÔ‘TÕSÓ“ÕĞÓÓ”ÕSQQŠBˆĞÚXÚÊYK[˜ÛÛœİ[YYYZ\ÜÚ[ÛˆØ[››İ™XÛÜ™™\İ[ÈŠNßBˆÚXÚÊ[İ^Xİ][ÛYZ\ÜÚ[Û”İÜ™K•˜[Y]T™\İ[
+™\İ[š^\™PYZ\ÜÚ[Û‹™\İ[š^\™U˜[œÜÜˆ™\İ[š^\™J™\İ[š^\™PYZ\ÜÚ[Û‹][\Y™\İ[š^\™PYZ\ÜÚ[Û‹•˜[œÜÜÚLMŠJK”İ]\ÏOHÒPÒÔ×ÔTÔÑQÓ“ÕÕ‘T’Q’QQ‹ˆ˜ÛÛ\]HÚXÚÜÈØ[››İ›Û[İHÙ[™\˜]Y\Y˜XİÈ‘T’Q’QQŠNÂˆÚXÚÊ[İ^Xİ][ÛYZ\ÜÚ[Û”İÜ™K•˜[Y]T™\İ[
+™\İ[š^\™PYZ\ÜÚ[Û‹™\İ[š^\™U˜[œÜÜˆ™\İ[š^\™J™\İ[š^\™PYZ\ÜÚ[Û‹][\Y™\İ[š^\™PYZ\ÜÚ[Û‹•˜[œÜÜÚLM‹Z\ÜÚ[™ÎYJJH\ÈÔİ]\Îˆ•RSÑRSQ‹ÛÛ\]YŒÛX[\ÛÛ™š\›YYY_Kˆ˜Z[˜Z[\™H\È›È[˜İ[Û˜[ØœÙ\˜][ÛœÈŠNÂˆÚXÚÊ[İ^Xİ][ÛYZ\ÜÚ[Û”İÜ™K•˜[Y]T™\İ[
+™\İ[š^\™PYZ\ÜÚ[Û‹™\İ[š^\™U˜[œÜÜˆ™\İ[š^\™J™\İ[š^\™PYZ\ÜÚ[Û‹][\Y™\İ[š^\™PYZ\ÜÚ[Û‹•˜[œÜÜÚLM‹XYJJH\ÈÔİ]\Îˆ•‘T’Q’PĞUSÓ—Ğ“ĞÒÑQ‹ÛX[\ÛÛ™š\›YY™˜[ÙK\ÜÙY›[Kˆ[˜Ù\Z[ˆÛX[\›ØÚÜÈ[˜İ[Û˜[™\™XİŠNÂˆ˜\ˆ›Ü™ÙY™\İ[š^\™OTŞ\İ[K•^’œÛÛ‹“›Ù\Ë’œÛÛ“›ÙK”\œÙJ™\İ[š^\™T™XÙZ\‘Ù]˜]Õ^
+
+JHK\ÓØš™Xİ
+
+NÂˆ›Ü™ÙY™\İ[š^\™VÈ›ØœÙ\˜][ÛœÈ—HK\ÓØš™Xİ
+
+VÈœ\ÜÙY—OMÎÂˆBˆÂˆ[İ^Xİ][ÛYZ\ÜÚ[Û”İÜ™K•˜[Y]T™\İ[
+™\İ[š^\™PYZ\ÜÚ[Û‹™\İ[š^\™U˜[œÜÜˆœÛÛ”Ù\šX[^™\‹‘\Ù\šX[^™OœÛÛ‘[[Y[Š›Ü™ÙY™\İ[š^\™K•ÒœÛÛ”İš[™Ê
+JJNÂˆÚXÚÊ˜[ÙK™˜[ÙHÛİ[ÈØ[››İİ™\œšYH›ÛÛX[ˆØ\Ù\ÈŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H^
+]Ú[Š^ÛÙOOH”SÕÔ‘TÕSÒS•SQŠBˆĞÚXÚÊYKœ™\İ[Û\ÜÚYšXØ][Ûˆ™XÛÛ\]\ÈØ\ÙHÛİ[ÈŠNßBˆËÈ^\˜Ú\ÙHHš]˜]H\œÚ\İ[˜ÙHš[Z]]™HÛ›H[ˆ\È\ÜÜØX›BˆËÈ]X˜\ÙKˆ™Y›Xİ[Ûˆ\™HØ[››İÜ˜[]]Üš]H›İYÚH›ÙXİ[Û‚ˆËÈ›İ]K[›ÚÙHH\Ü]Ú\‹Üˆ]X[YH[ˆ^Xİ]X›K‚ˆ˜\ˆ˜[œÚ][Û“Y]Ù]\[ÙŠ[İ^Xİ][ÛYZ\ÜÚ[Û”İÜ™JK‘Ù]Y]Ù
+”™XÛÜ™˜[œÚ][Ûˆ‹ˆŞ\İ[K”™Y›Xİ[Û‹š[™[™Ñ›YÜË”İ]XßŞ\İ[K”™Y›Xİ[Û‹š[™[™Ñ›YÜË“›Û”X›XÊBˆÏİ›İÈ™]È^Ù\[ÛŠ“Z\ÜÚ[™Èš]˜]H˜[œÚ][Ûˆš[Z]]™HŠNÂˆ›ÚYš^\™U˜[œÚ][ÛŠZXÜ›ÜÛÙ‘]K”Ü[]K”Ü[]PÛÛ›™Xİ[Ûˆ‹ZXÜ›ÜÛÙ‘]K”Ü[]K”Ü[]U˜[œØXİ[Ûˆˆ[İ^Xİ][ÛYZ\ÜÚ[ÛˆYZ\ÜÚ[Û‹İš[™È™^
+BˆÂˆ^İ˜[œÚ][Û“Y]Ù’[›ÚÙJ[™]ÈØš™Xİ×^Ù‹YZ\ÜÚ[Û‹™^JNßBˆØ]Ú
+Ş\İ[K”™Y›Xİ[Û‹•\™Ù][›ØØ][Û‘^Ù\[Ûˆ^
+]Ú[Š^’[›™\‘^Ù\[Ûˆ\ÈİÜ™Q˜Z[\™H˜Z[\™JBˆİ›İÈ˜Z[\™NßBˆBˆ˜\ˆ˜]]™T™\Ù\™SY]Ù]\[ÙŠ[İ^Xİ][ÛYZ\ÜÚ[Û”İÜ™JK‘Ù]Y]Ù
+”™\Ù\™S˜]]™Q\Ü]Ú‹ˆŞ\İ[K”™Y›Xİ[Û‹š[™[™Ñ›YÜË”İ]XßŞ\İ[K”™Y›Xİ[Û‹š[™[™Ñ›YÜË“›Û”X›XÊBˆÏİ›İÈ™]È^Ù\[ÛŠ“Z\ÜÚ[™È˜]]™H™\Ù\˜][Ûˆš[Z]]™HŠNÂˆ›ÚYš^\™T™\Ù\™S˜]]™JZXÜ›ÜÛÙ‘]K”Ü[]K”Ü[]PÛÛ›™Xİ[Ûˆ‹ZXÜ›ÜÛÙ‘]K”Ü[]K”Ü[]U˜[œØXİ[Ûˆˆ[İ^Xİ][ÛYZ\ÜÚ[ÛˆYZ\ÜÚ[ÛŠBˆÂˆ^Û˜]]™T™\Ù\™SY]Ù’[›ÚÙJ[™]ÈØš™Xİ×^Ù‹YZ\ÜÚ[ÛŸJNßBˆØ]Ú
+Ş\İ[K”™Y›Xİ[Û‹•\™Ù][›ØØ][Û‘^Ù\[Ûˆ^
+]Ú[Š^’[›™\‘^Ù\[Ûˆ\ÈİÜ™Q˜Z[\™H˜Z[\™JBˆİ›İÈ˜Z[\™NßBˆBˆ\Ú[™Ê˜\ˆ]\ÚÜË“Ü[Š
+JBˆ\Ú[™Ê˜\ˆY‹™YÚ[•˜[œØXİ[ÛŠ
+JBˆÂˆ^Ñš^\™T™\Ù\™S˜]]™J‹™\İ[š^\™PYZ\ÜÚ[ÛŠNĞÚXÚÊ˜[ÙK[˜ÛÛœİ[YY˜]]™H™\Ù\˜][ÛˆŠNßBˆØ]Ú
+İÜ™Q˜Z[\™H^
+]Ú[Š^ÛÙOOH”SÕĞQRTÔÒSÓ—Ó“ÕĞUUÔ’V‘QŠBˆĞÚXÚÊYK›˜]]™H™\Ù\˜][Ûˆ™\]Z\™\È^XİÛÛœİ[\[ÛˆŠNßBˆ”›Û˜XÚÊ
+NÂˆBˆ\Ú[™Ê˜\ˆ]\ÚÜË“Ü[Š
+JBˆ\Ú[™Ê˜\ˆY‹™YÚ[•˜[œØXİ[ÛŠ
+JBˆÂˆš^\™U˜[œÚ][ÛŠ‹™\İ[š^\™PYZ\ÜÚ[Û‹]]Üš^™YŠNÂˆ”›Û˜XÚÊ
+NÂˆBˆÚXÚÊYZ\ÜÚ[Û”İÜ™K‘Ù]
+\ÚĞ›İ[™’Y™\İ[š^\™PYZ\ÜÚ[Û‹’Y
+K”İ]OOH”™\\™Y‹ˆœ›ÛYX˜XÚÈ]]Üš^˜][ÛˆX]™\ÈYZ\ÜÚ[Ûˆ™\\™YŠNÂˆ\Ú[™Ê˜\ˆ]\ÚÜË“Ü[Š
+JBˆÂˆÚXÚÊ\ÚÔİÜ™K”ØØ[\Š‹[”ÑSPÕYZ\ÜÚ[Û—ÚY”“ÓH[İÙ^Xİ][Û—İ˜[œÚ][ÛœÈÒT‘HYZ\ÜÚ[Û—ÚYPY‹ˆ
+Y‹™\İ[š^\™PYZ\ÜÚ[Û‹’Y
+JH\È[œ›ÛYX˜XÚÈ]]Üš^˜][ÛˆX]™\È›È\˜X›H˜[œÚ][ÛˆŠNÂˆ\Ú[™È˜\ˆY‹™YÚ[•˜[œØXİ[ÛŠ
+NÂˆš^\™U˜[œÚ][ÛŠ‹™\İ[š^\™PYZ\ÜÚ[Û‹]]Üš^™YŠNÂˆÛÛ[Z]
+
+NÂˆBˆ\Ú[™Ê˜\ˆ]\ÚÜË“Ü[Š
+JBˆ\Ú[™Ê˜\ˆY‹™YÚ[•˜[œØXİ[ÛŠ
+JBˆÂˆBˆÂˆš^\™U˜[œÚ][ÛŠ‹™\İ[š^\™PYZ\ÜÚ[ÛˆÚ]ĞÛÛœÙ[ÚLM[™]Èİš[™Ê	Ì	Ë
+_KÛÛœİ[YYŠNÂˆÚXÚÊ˜[ÙK˜Ú[™ÙYÛÛœÙ[Ø[››İÛÛœİ[YHŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H^
+]Ú[Š^ÛÙOOH”SÕĞQRTÔÒSÓ—Ó“ÕĞUUÔ’V‘QŠBˆĞÚXÚÊYK˜Ú[™ÙYÛÛœÙ[™Z™XİYH^Xİ\˜X›H]]Üš^˜][ÛˆŠNßBˆ”›Û˜XÚÊ
+NÂˆBˆ\Ú[™Ê˜\ˆ]\ÚÜË“Ü[Š
+JBˆ\Ú[™Ê˜\ˆY‹™YÚ[•˜[œØXİ[ÛŠ
+JBˆÂˆš^\™U˜[œÚ][ÛŠ‹™\İ[š^\™PYZ\ÜÚ[Û‹ÛÛœİ[YYŠNÂˆš^\™T™\Ù\™S˜]]™J‹™\İ[š^\™PYZ\ÜÚ[ÛŠNÂˆ”›Û˜XÚÊ
+NÂˆBˆÚXÚÊYZ\ÜÚ[Û”İÜ™K‘Ù]
+\ÚĞ›İ[™’Y™\İ[š^\™PYZ\ÜÚ[Û‹’Y
+K”İ]OOH]]Üš^™Y‹ˆœ›ÛYX˜XÚÈÛÛœİ[\[Ûˆ™\Ù\™\È]]Üš^˜][ÛˆŠNÂˆ\Ú[™Ê˜\ˆ]\ÚÜË“Ü[Š
+JBˆÚXÚÊ\ÚÔİÜ™K”ØØ[\Š‹[”ÑSPÕYZ\ÜÚ[Û—ÚY”“ÓH[İÙ^Xİ][Û—İ˜[œÚ][ÛœÈÒT‘HYZ\ÜÚ[Û—ÚYPYS‘İ]OIĞÛÛœİ[YY	È‹ˆ
+Y‹™\İ[š^\™PYZ\ÜÚ[Û‹’Y
+JH\È[œ›ÛYX˜XÚÈÛÛœİ[\[ÛˆX]™\È›ÈÛÛœİ[YY™XÛÜ™ŠNÂˆ\Ú[™Ê˜\ˆ]\ÚÜË“Ü[Š
+JBˆÚXÚÊ\ÚÔİÜ™K”ØØ[\Š‹[”ÑSPÕYZ\ÜÚ[Û—ÚY”“ÓH[İÛ˜]]™WÙ\Ü]Ú\ÈÒT‘HYZ\ÜÚ[Û—ÚYPY‹ˆ
+Y‹™\İ[š^\™PYZ\ÜÚ[Û‹’Y
+JH\È[›˜]]™H™\Ù\˜][Ûˆ›ÛÈ˜XÚÈÚ]ÛÛœİ[\[ÛˆŠNÂˆ\Ú[™Ê˜\ˆİ\ÛÛœİ[Y\œÏ[™]ÈX[X[™\Ù]]™[Û[J˜[ÙJJBˆÂˆ\ÚÏ›ÛÛˆÛÛ\]J
+OO•\ÚË”[Š
+
+OOÂˆİ\ÛÛœİ[Y\œË•ØZ]
+
+NÂˆ\Ú[™È˜\ˆ]\ÚÜË“Ü[Š
+Nİ\Ú[™È˜\ˆY‹™YÚ[•˜[œØXİ[ÛŠ
+NÂˆ^Ñš^\™U˜[œÚ][ÛŠ‹™\İ[š^\™PYZ\ÜÚ[Û‹ÛÛœİ[YYŠNÑš^\™T™\Ù\™S˜]]™J‹™\İ[š^\™PYZ\ÜÚ[ÛŠNİÛÛ[Z]
+
+NÜ™]\›ˆYNßBˆØ]Ú
+İÜ™Q˜Z[\™H^
+]Ú[Š^ÛÙOOH”SÕĞQRTÔÒSÓ—Ó“ÕĞUUÔ’V‘QŠ^Ü™]\›ˆ˜[ÙNßBˆJNÂˆ˜\ˆš\œİÛÛœİ[Y\•\ÚÏPÛÛ\]J
+Nİ˜\ˆÙXÛÛ™ÛÛœİ[Y\•\ÚÏPÛÛ\]J
+NÜİ\ÛÛœİ[Y\œË”Ù]
+
+NÂˆ˜\ˆİ]ÛÛY\ÏX]ØZ]\ÚË•Ú[[
+š\œİÛÛœİ[Y\•\ÚËÙXÛÛ™ÛÛœİ[Y\•\ÚÊNÂˆÚXÚÊİ]ÛÛY\ËÛİ[
+O
+OOLKÛÈ[™\[™[ÛÛ›™Xİ[ÛœÈØ[ˆÛÛœİ[YH^XİHÛ˜ÙHŠNÂˆBˆ\Ú[™Ê˜\ˆ]\ÚÜË“Ü[Š
+JBˆÂˆÚXÚÊ\ÚÔİÜ™K”ØØ[\Š‹[”ÑSPÕYZ\ÜÚ[Û—ÚY”“ÓH[İÙ^Xİ][Û—İ˜[œÚ][ÛœÈÒT‘HYZ\ÜÚ[Û—ÚYPYS‘İ]OIĞ]]Üš^™Y	ÈS‘ÛÛœÙ[ÜÚLMPÛÛœÙ[‹ˆ
+Y‹™\İ[š^\™PYZ\ÜÚ[Û‹’Y
+K
+ÛÛœÙ[‹™\İ[š^\™PYZ\ÜÚ[Û‹ÛÛœÙ[ÚLMŠJOO\™\İ[š^\™PYZ\ÜÚ[Û‹’Yˆ˜]]Üš^˜][ÛˆY[]H™[XZ[œÈ\˜X›HY\ˆÛÛœİ[\[ÛˆŠNÂˆÚXÚÊ\ÚÔİÜ™K”ØØ[\Š‹[”ÑSPÕYZ\ÜÚ[Û—ÚY”“ÓH[İÙ^Xİ][Û—İ˜[œÚ][ÛœÈÒT‘HYZ\ÜÚ[Û—ÚYPYS‘İ]OIĞÛÛœİ[YY	ÈS‘ÛÛœÙ[ÜÚLMPÛÛœÙ[‹ˆ
+Y‹™\İ[š^\™PYZ\ÜÚ[Û‹’Y
+K
+ÛÛœÙ[‹™\İ[š^\™PYZ\ÜÚ[Û‹ÛÛœÙ[ÚLMŠJOO\™\İ[š^\™PYZ\ÜÚ[Û‹’Yˆ˜ÛÛœİ[YYY[]H\È™XÛÜ™Y^XİHÛ˜ÙHŠNÂˆBˆ\Ú[™Ê˜\ˆ]\ÚÜË“Ü[Š
+JBˆÚXÚÊ\ÚÔİÜ™K”ØØ[\Š‹[ˆˆ‚ˆÑSPÕ›Ø—Û˜[YH”“ÓH[İÛ˜]]™WÙ\Ü]Ú\ÈÒT‘HYZ\ÜÚ[Û—ÚYPYS‘][\ÚYP][\ˆS‘ÛÛœÙ[ÜÚLMPÛÛœÙ[S‘˜[œÜÜÜÚLMP˜[œÜÜˆˆˆ‹
+Y‹™\İ[š^\™PYZ\ÜÚ[Û‹’Y
+K
+][\‹™\İ[š^\™PYZ\ÜÚ[Û‹][\Y
+Kˆ
+ÛÛœÙ[‹™\İ[š^\™PYZ\ÜÚ[Û‹ÛÛœÙ[ÚLMŠK
+˜[œÜÜ‹™\İ[š^\™PYZ\ÜÚ[Û‹•˜[œÜÜÚLMŠJBˆOP“ØØ[ÛÙ[™Ğ\ÜÚ\İ[T[İHŠÜ™\İ[š^\™PYZ\ÜÚ[Û‹][\YˆÚ[›š[™ÈÛÛœİ[\[Ûˆ™XÛÜ™È^Xİ˜]]™H™\Ù\˜][ÛˆŠNÂˆËÈš]˜]H\œÚ\İ[˜ÙHÛÛ›ÛÈÛ›NÈ›ÈÚ[™İÜÈ›ØÙ\ÜÈ\ÈÜ™X]Y‚ˆ˜\ˆ][˜ÚÛZ[SY]Ù]\[ÙŠ[İ^Xİ][ÛYZ\ÜÚ[Û”İÜ™JK‘Ù]Y]Ù
+ÛZ[S˜]]™S][˜Ú‹ˆŞ\İ[K”™Y›Xİ[Û‹š[™[™Ñ›YÜË”İ]XßŞ\İ[K”™Y›Xİ[Û‹š[™[™Ñ›YÜË“›Û”X›XÊBˆÏİ›İÈ™]È^Ù\[ÛŠ“Z\ÜÚ[™È˜]]™H][˜ÚÛZ[Hš[Z]]™HŠNÂˆİš[™Èš^\™PÛZ[S˜]]™JZXÜ›ÜÛÙ‘]K”Ü[]K”Ü[]PÛÛ›™Xİ[Ûˆ‹ZXÜ›ÜÛÙ‘]K”Ü[]K”Ü[]U˜[œØXİ[Ûˆˆ[İ^Xİ][ÛYZ\ÜÚ[ÛˆYZ\ÜÚ[ÛŠBˆÂˆ^Ü™]\›ˆ
+İš[™Ê[][˜ÚÛZ[SY]Ù’[›ÚÙJ[™]ÈØš™Xİ×^Ù‹YZ\ÜÚ[ÛŸJHNßBˆØ]Ú
+Ş\İ[K”™Y›Xİ[Û‹•\™Ù][›ØØ][Û‘^Ù\[Ûˆ^
+]Ú[Š^’[›™\‘^Ù\[Ûˆ\ÈİÜ™Q˜Z[\™H˜Z[\™JBˆİ›İÈ˜Z[\™NßBˆBˆ\Ú[™Ê˜\ˆ]\ÚÜË“Ü[Š
+JBˆ\Ú[™Ê˜\ˆY‹™YÚ[•˜[œØXİ[ÛŠ
+JBˆÂˆ›Ü™XXÚ
+˜\ˆ[˜[Y[ˆ™]Ö×^Ü™\\™YYZ\ÜÚ[Û‹™\İ[š^\™PYZ\ÜÚ[ÛˆÚ]ĞÛÛœÙ[ÚLM[™]Èİš[™Ê	Ì	Ë
+_Kˆ™\İ[š^\™PYZ\ÜÚ[ÛˆÚ]Õ˜[œÜÜÚLM[™]Èİš[™Ê	Ì	Ë
+__JBˆÂˆ^Ñš^\™PÛZ[S˜]]™J‹[˜[Y
+NĞÚXÚÊ˜[ÙKš[˜[Y˜]]™H][˜ÚY[]HŠNßBˆØ]Ú
+İÜ™Q˜Z[\™H^
+]Ú[Š^ÛÙOOH”SÕÓUU‘WÑTÔUÒÓ“ÕĞÕT”‘S•ŠBˆĞÚXÚÊYK›˜]]™HÛZ[H™Z™XİÈ›Û˜ÛÛœİ[YYÜˆÚ[™ÙYY[]HŠNßBˆBˆ”›Û˜XÚÊ
+NÂˆBˆBˆÂˆ][\˜]]™Q\Ü]Ú
+™\İ[š^\™PYZ\ÜÚ[Û‹’YYZ\ÜÚ[Û•˜[œÜÜ
+NÂˆÚXÚÊ˜[ÙK˜ÛÛœİ[YYš^\™H\È›İ^Xİ]X›H]X[YšXØ][ÛˆŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H^
+]Ú[Š^ÛÙOOH”SÕĞQRTÔÒSÓ—Ó“ÕĞUUÔ’V‘QŠBˆĞÚXÚÊYK˜ÛÛœİ[YYš^\™HØ[››İ™\^H›İYÚš]˜]H˜]]™H\Ü]Ú›İ[™\HŠNßBˆ\Ú[™Ê˜\ˆ]\ÚÜË“Ü[Š
+JBˆ\Ú[™Ê˜\ˆY‹™YÚ[•˜[œØXİ[ÛŠ
+JBˆÂˆÚXÚÊš^\™PÛZ[S˜]]™J‹™\İ[š^\™PYZ\ÜÚ[ÛŠOOP“ØØ[ÛÙ[™Ğ\ÜÚ\İ[T[İHŠÜ™\İ[š^\™PYZ\ÜÚ[Û‹][\Yˆ˜ÛZ[H\š]™\È^Xİ™\Ù\™Y›Øˆ˜[YHŠNÂˆ”›Û˜XÚÊ
+NÂˆBˆ\Ú[™Ê˜\ˆ]\ÚÜË“Ü[Š
+JBˆÚXÚÊ\ÚÔİÜ™K”ØØ[\Š‹[”ÑSPÕYZ\ÜÚ[Û—ÚY”“ÓH[İÛ˜]]™WÛ][˜ÚØÛZ[\ÈÒT‘HYZ\ÜÚ[Û—ÚYPY‹ˆ
+Y‹™\İ[š^\™PYZ\ÜÚ[Û‹’Y
+JH\È[œ›ÛYX˜XÚÈ][˜ÚÛZ[HX]™\È›ÈÛZ[HŠNÂˆ\Ú[™Ê˜\ˆ]\ÚÜË“Ü[Š
+JBˆÚXÚÊ\ÚÔİÜ™K”ØØ[\Š‹[”ÑSPÕYZ\ÜÚ[Û—ÚY”“ÓH[İÛ˜]]™WØÛX[\ÛØ›YØ][ÛœÈÒT‘HYZ\ÜÚ[Û—ÚYPY‹ˆ
+Y‹™\İ[š^\™PYZ\ÜÚ[Û‹’Y
+JH\È[œ›ÛYX˜XÚÈ][˜ÚÛZ[HX]™\È›ÈÛX[\Ø›YØ][ÛˆŠNÂˆ\Ú[™Ê˜\ˆİ\ÛZ[X[Ï[™]ÈX[X[™\Ù]]™[Û[J˜[ÙJJBˆÂˆ\ÚÏ›ÛÛˆÛÛ\]Q›ÜÛZ[J
+OO•\ÚË”[Š
+
+OOÂˆİ\ÛZ[X[Ë•ØZ]
+
+NÂˆ\Ú[™È˜\ˆ]\ÚÜË“Ü[Š
+Nİ\Ú[™È˜\ˆY‹™YÚ[•˜[œØXİ[ÛŠ
+NÂˆ^Ñš^\™PÛZ[S˜]]™J‹™\İ[š^\™PYZ\ÜÚ[ÛŠNİÛÛ[Z]
+
+NÜ™]\›ˆYNßBˆØ]Ú
+İÜ™Q˜Z[\™H^
+]Ú[Š^ÛÙOOH”SÕÓUU‘WÓUSÒĞS‘PQWĞÓRSQQŠ^Ü™]\›ˆ˜[ÙNßBˆJNÂˆ˜\ˆš\œİÛZ[X[\ÚÏPÛÛ\]Q›ÜÛZ[J
+Nİ˜\ˆÙXÛÛ™ÛZ[X[\ÚÏPÛÛ\]Q›ÜÛZ[J
+NÜİ\ÛZ[X[Ë”Ù]
+
+NÂˆ˜\ˆÛZ[Sİ]ÛÛY\ÏX]ØZ]\ÚË•Ú[[
+š\œİÛZ[X[\ÚËÙXÛÛ™ÛZ[X[\ÚÊNÂˆÚXÚÊÛZ[Sİ]ÛÛY\ËÛİ[
+O
+OOLKÛÈ[™\[™[ÛÛ›™Xİ[ÛœÈØ[ˆÛZ[H][˜Ú^XİHÛ˜ÙHŠNÂˆBˆ\Ú[™Ê˜\ˆ]\ÚÜË“Ü[Š
+JBˆÚXÚÊ\ÚÔİÜ™K”ØØ[\Š‹[”ÑSPÕYZ\ÜÚ[Û—ÚY”“ÓH[İÛ˜]]™WÛ][˜ÚØÛZ[\ÈÒT‘HYZ\ÜÚ[Û—ÚYPY‹ˆ
+Y‹™\İ[š^\™PYZ\ÜÚ[Û‹’Y
+JOO\™\İ[š^\™PYZ\ÜÚ[Û‹’Y›˜]]™HÛZ[H\œÚ\İÈXÜ›ÜÜÈÛÛ›™Xİ[ÛœÈŠNÂˆ\Ú[™Ê˜\ˆ]\ÚÜË“Ü[Š
+JBˆÚXÚÊ\ÚÔİÜ™K”ØØ[\Š‹[ˆˆ‚ˆÑSPÕ›Ø—Û˜[YH”“ÓH[İÛ˜]]™WØÛX[\ÛØ›YØ][ÛœÈÒT‘HYZ\ÜÚ[Û—ÚYPYS‘][\ÚYP][\ˆS‘ÛÛœÙ[ÜÚLMPÛÛœÙ[S‘˜[œÜÜÜÚLMP˜[œÜÜˆˆˆ‹
+Y‹™\İ[š^\™PYZ\ÜÚ[Û‹’Y
+K
+][\‹™\İ[š^\™PYZ\ÜÚ[Û‹][\Y
+Kˆ
+ÛÛœÙ[‹™\İ[š^\™PYZ\ÜÚ[Û‹ÛÛœÙ[ÚLMŠK
+˜[œÜÜ‹™\İ[š^\™PYZ\ÜÚ[Û‹•˜[œÜÜÚLMŠJBˆOP“ØØ[ÛÙ[™Ğ\ÜÚ\İ[T[İHŠÜ™\İ[š^\™PYZ\ÜÚ[Û‹][\YˆÚ[›š[™È][˜ÚÛZ[H\œÚ\İÈ^XİÛX[\Ø›YØ][ÛˆŠNÂˆ˜\ˆÛX[\[™[ÜOXYZ\ÜÚ[Û”İÜ™K”[™[™Ó˜]]™PÛX[\
+
+NÂˆÚXÚÊÛX[\[™[ÜKÛİ[OLI‰˜ÛX[\[™[ÜVÌKYZ\ÜÚ[Û’YO\™\İ[š^\™PYZ\ÜÚ[Û‹’Y	‰‚ˆÛX[\[™[ÜVÌK][\YO\™\İ[š^\™PYZ\ÜÚ[Û‹][\Y	‰‚ˆÛX[\[™[ÜVÌKÛÛœÙ[ÚLMO\™\İ[š^\™PYZ\ÜÚ[Û‹ÛÛœÙ[ÚLM‰‰‚ˆÛX[\[™[ÜVÌK•˜[œÜÜÚLMO\™\İ[š^\™PYZ\ÜÚ[Û‹•˜[œÜÜÚLM‰‰‚ˆÛX[\[™[ÜVÌK’›Ø“˜[YOOP“ØØ[ÛÙ[™Ğ\ÜÚ\İ[T[İHŠÜ™\İ[š^\™PYZ\ÜÚ[Û‹][\YˆšÜİ™XÛİ™\H[™[ÜH™\Ù\™\È^Xİİ]İ[™[™ÈÛX[\Y[]HŠNÂˆ˜\ˆ™XÛİ™\RY[]OXYZ\ÜÚ[Û”İÜ™K‘Ù]˜]]™T™XÛİ™\RY[]JÛX[\[™[ÜVÌJNÂˆÚXÚÊ™XÛİ™\RY[]K“Ø›YØ][ÛOXÛX[\[™[ÜVÌI‰œ™XÛİ™\RY[]K‘[™Ú[™RYOHœİXİ\˜[Yš^\™H‰‰‚ˆ™XÛİ™\RY[]K”ÛXŞTÚLMOXYZ\ÜÚ[Û”ÛXŞR\Ú	‰œ™XÛİ™\RY[]K’[XYÙRYOHœÚLMˆŠÛ™]Èİš[™Ê	ØIË
+I‰‚ˆ™XÛİ™\RY[]KØ[™Y]TÚLMO[™]Èİš[™Ê	ØIË
+I‰œ™XÛİ™\RY[]K\˜Ú]™TÚLMOY]˜[X][Û’[œ]\˜Ú]™TÚLM‹ˆ›˜]]™H™XÛİ™\H™]Z[œÈ^Xİ[™Ú[™K[XYÙKÛXŞKØ[™Y]H[™\˜Ú]™HY[]HŠNÂˆBˆÂˆYZ\ÜÚ[Û”İÜ™K‘Ù]˜]]™T™XÛİ™\RY[]JÛX[\[™[ÜVÌHÚ]Õ˜[œÜÜÚLM[™]Èİš[™Ê	Ì	Ë
+_JNÂˆÚXÚÊ˜[ÙK˜Ú[™ÙY™XÛİ™\H˜[œÜÜ]\İ™H™Z™XİYŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H^
+]Ú[Š^ÛÙOOH”SÕÓUU‘WĞÓPS•TÒQS•UWÒS•SQŠBˆĞÚXÚÊYK˜Ú[™ÙY™XÛİ™\H˜[œÜÜØ[››İÙ[XİÛX[\Y[]HŠNßBˆ˜\ˆÛX[\Ø]O]\[ÙŠ[İ^Xİ][ÛYZ\ÜÚ[Û”İÜ™JK‘Ù]Y]Ù
+”™\]Z\™S›Ó˜]]™PÛX[\X‹ˆŞ\İ[K”™Y›Xİ[Û‹š[™[™Ñ›YÜË”İ]XßŞ\İ[K”™Y›Xİ[Û‹š[™[™Ñ›YÜË“›Û”X›XÊBˆÏİ›İÈ™]È^Ù\[ÛŠ“Z\ÜÚ[™ÈÛX[\XØ]HŠNÂˆ\Ú[™Ê˜\ˆ]\ÚÜË“Ü[Š
+JBˆ\Ú[™Ê˜\ˆY‹™YÚ[•˜[œØXİ[ÛŠ
+JBˆÂˆ^ØÛX[\Ø]K’[›ÚÙJ[™]ÈØš™Xİ×^Ù‹JNĞÚXÚÊ˜[ÙK›İ]İ[™[™ÈÛX[\]\İ›ØÚÈ˜]]™H][˜ÚŠNßBˆØ]Ú
+Ş\İ[K”™Y›Xİ[Û‹•\™Ù][›ØØ][Û‘^Ù\[Ûˆ^
+]Ú[Š^’[›™\‘^Ù\[Ûˆ\ÈİÜ™Q˜Z[\™H˜Z[\™I‰‚ˆ˜Z[\™KÛÙOOH”SÕÔ’SÔ—ĞÓPS•TÔ‘TURT‘QŠBˆĞÚXÚÊYK›İ]İ[™[™ÈÛX[\›ØÚÜÈœ™\Ú˜]]™H][˜ÚŠNßBˆ”›Û˜XÚÊ
+NÂˆBˆ˜\ˆÛX[\™\ÜÛœÙORœÛÛ”Ù\šX[^™\‹”Ù\šX[^™UÑ[[Y[
+™]ÈÂˆØÚ[XU™\œÚ[ÛLKİ]\ÏH”SÕÑVPÕĞÓPS•TÓĞ”ÑT•‘Q‹][\Y\™XÛİ™\RY[]K“Ø›YØ][Û‹][\Yˆ[™Ú[™RY\™XÛİ™\RY[]K‘[™Ú[™RYÛXŞTÚLM\™XÛİ™\RY[]K”ÛXŞTÚLM‹ˆÛÛZ[™\’Y[™]Èİš[™Ê	Ù‰Ë
+K\˜Ú]™TÚLM[™]Èİš[™Ê	ÙIË
+KÛÛZ[™\”™[[İ™Y]YKˆ^Xİ][Û‘[˜X›YY˜[ÙK[[YT]X[YšYYY˜[ÙKÙ[™\˜]Y\Y˜Xİ™\šYšYYY˜[ÙBˆJNÂˆÚXÚÊ[İ˜]]™PÛX[\™\ÜÛœÙK•˜[Y]J™XÛİ™\RY[]KÛX[\™\ÜÛœÙJKÛÛZ[™\’YO[™]Èİš[™Ê	Ù‰Ë
+Kˆ™^XİÛX[\ØœÙ\˜][Ûˆ™\ÜÛœÙHXØÙ\YİXİ\˜[HŠNÂˆ˜\ˆÛÛ™š\›SY]Ù]\[ÙŠ[İ^Xİ][ÛYZ\ÜÚ[Û”İÜ™JK‘Ù]Y]Ù
+”™XÛÜ™˜]]™PÛX[\ÛÛ™š\›X][Ûˆ‹ˆŞ\İ[K”™Y›Xİ[Û‹š[™[™Ñ›YÜË”İ]XßŞ\İ[K”™Y›Xİ[Û‹š[™[™Ñ›YÜË“›Û”X›XÊBˆÏİ›İÈ™]È^Ù\[ÛŠ“Z\ÜÚ[™ÈÛX[\ÛÛ™š\›X][Ûˆš[Z]]™HŠNÂˆ\Ú[™Ê˜\ˆ]\ÚÜË“Ü[Š
+JBˆ\Ú[™Ê˜\ˆY‹™YÚ[•˜[œØXİ[ÛŠ
+JBˆÂˆÛÛ™š\›SY]Ù’[›ÚÙJ[™]ÈØš™Xİ×^Ù‹™XÛİ™\RY[]KÛX[\™\ÜÛœÙ_JNÂˆÛÛ™š\›SY]Ù’[›ÚÙJ[™]ÈØš™Xİ×^Ù‹™XÛİ™\RY[]KÛX[\™\ÜÛœÙ_JNÂˆÚXÚÊ\ÚÔİÜ™K”ØØ[\Š‹”ÑSPÕÛÛZ[™\—ÚY”“ÓH[İÛ˜]]™WØÛX[\ØÛÛ™š\›X][ÛœÈÒT‘HYZ\ÜÚ[Û—ÚYPY‹ˆ
+Y‹™\İ[š^\™PYZ\ÜÚ[Û‹’Y
+JOO[™]Èİš[™Ê	Ù‰Ë
+K™^XİÛÛ™š\›X][Ûˆ\œÚ\İÈY[\İ[HŠNÂˆÛX[\Ø]K’[›ÚÙJ[™]ÈØš™Xİ×^Ù‹JNÂˆÚXÚÊYK˜ÛÛ™š\›YYÛX[\™[X\Ù\ÈXØ]HÚ][ˆ˜[œØXİ[ÛˆŠNÂˆ”›Û˜XÚÊ
+NÂˆBˆÚXÚÊYZ\ÜÚ[Û”İÜ™K”[™[™Ó˜]]™PÛX[\
+
+KÛÛZ[œÊ™XÛİ™\RY[]K“Ø›YØ][ÛŠKˆœ›ÛY˜XÚÈÛÛ™š\›X][Ûˆ™]Z[œÈÛX[\XŠNÂˆËÈİXİ\˜[˜[œØXİ[Ûˆ\İÈÛ›Kˆ›È]™H›ØÙ\ÜÈÜˆÜİ]\İ][Û‚ˆËÈ\ÈŞ[\Ú^™YH›ÙXİ[ÛˆÛÙKˆHZ\ÛX]ÚY\˜Ú]™Y›İ\›˜[ˆËÈØ[››İX›\ÚH™\İ[Üˆ\ØÚ\™ÙHÛX[\X‚ˆ˜\ˆØœÙ\™Y™\İ[Y]Ù]\[ÙŠ[İ^Xİ][ÛYZ\ÜÚ[Û”İÜ™JK‘Ù]Y]Ù
+”™XÛÜ™ØœÙ\™Y˜]]™T™\İ[‹ˆŞ\İ[K”™Y›Xİ[Û‹š[™[™Ñ›YÜË”İ]XßŞ\İ[K”™Y›Xİ[Û‹š[™[™Ñ›YÜË“›Û”X›XÊBˆÏİ›İÈ™]È^Ù\[ÛŠ“Z\ÜÚ[™ÈØœÙ\™Y˜]]™H™\İ[š[Z]]™HŠNÂˆ\Ú[™Ê˜\ˆ]\ÚÜË“Ü[Š
+JBˆ\Ú[™Ê˜\ˆY‹™YÚ[•˜[œØXİ[ÛŠ
+JBˆÂˆBˆÂˆØœÙ\™Y™\İ[Y]Ù’[›ÚÙJ[Ù‹™XÛİ™\RY[]K\ÚĞ›İ[™’Y™\İ[š^\™T™XÙZ\ÛX[\™\ÜÛœÙWJNÂˆÚXÚÊ˜[ÙK›Z\ÛX]ÚY™\İ[[™[™\[™[HØœÙ\™Y›İ\›˜[]\İ˜Z[ŠNÂˆBˆØ]Ú
+Ş\İ[K”™Y›Xİ[Û‹•\™Ù][›ØØ][Û‘^Ù\[Ûˆ^
+]Ú[Š^’[›™\‘^Ù\[Ûˆ\ÈİÜ™Q˜Z[\™H˜Z[\™I‰‚ˆ˜Z[\™KÛÙOOH”SÕÓUU‘WÔ‘TÕSĞÓPS•TÓRTÓPUÒŠBˆĞÚXÚÊYK›Z\ÛX]ÚY™\İ[[™ØœÙ\˜][ÛˆØ[››İ™HXØÙ\YŠNßBˆÚXÚÊ\ÚÔİÜ™K”ØØ[\Š‹”ÑSPÕYZ\ÜÚ[Û—ÚY”“ÓH[İÙ^Xİ][Û—Ü™\İ[ÈÒT‘HYZ\ÜÚ[Û—ÚYPY‹ˆ
+Y‹™\İ[š^\™PYZ\ÜÚ[Û‹’Y
+JH\È[›Z\ÛX]ÚYØœÙ\™Y™\İ[X]™\ÈYÙ\ˆ[İXÚYŠNÂˆ”›Û˜XÚÊ
+NÂˆBˆ˜\ˆX]Ú[™ÓØœÙ\˜][ÛRœÛÛ”Ù\šX[^™\‹”Ù\šX[^™UÑ[[Y[
+™]ÈÂˆØÚ[XU™\œÚ[ÛLKİ]\ÏH”SÕÑVPÕĞÓPS•TÓĞ”ÑT•‘Q‹][\Y\™XÛİ™\RY[]K“Ø›YØ][Û‹][\Yˆ[™Ú[™RY\™XÛİ™\RY[]K‘[™Ú[™RYÛXŞTÚLM\™XÛİ™\RY[]K”ÛXŞTÚLM‹ˆÛÛZ[™\’Y[™]Èİš[™Ê	Ù‰Ë
+K\˜Ú]™TÚLM[™]Èİš[™Ê	ØIË
+KÛÛZ[™\”™[[İ™Y]YKˆ^Xİ][Û‘[˜X›YY˜[ÙK[[YT]X[YšYYY˜[ÙKÙ[™\˜]Y\Y˜Xİ™\šYšYYY˜[ÙBˆJNÂˆ\Ú[™Ê˜\ˆ]\ÚÜË“Ü[Š
+JBˆ\Ú[™Ê˜\ˆY‹™YÚ[•˜[œØXİ[ÛŠ
+JBˆÂˆ˜\ˆÛÛXš[™YJ[İ^Xİ][Û”™\İ[
+[ØœÙ\™Y™\İ[Y]Ù’[›ÚÙJ[ˆÙ‹™XÛİ™\RY[]K\ÚĞ›İ[™’Y™\İ[š^\™T™XÙZ\X]Ú[™ÓØœÙ\˜][Û—JHNÂˆÚXÚÊÛÛXš[™Y”İ]\ÏOH•TÕ×ÑRSQ‰‰ˆXÛÛXš[™Y‘Ù[™\˜]Y\Y˜Xİ™\šYšYYˆ˜ÛÛXš[™YİXİ\˜[˜[œØXİ[Ûˆ™\Ù\™\È˜Z[\™H[™]X[YšXØ][Ûˆ›YÜÈŠNÂˆÛX[\Ø]K’[›ÚÙJ[™]ÈØš™Xİ×^Ù‹JNÂˆÚXÚÊYK˜ÛÛXš[™Y˜[œØXİ[Ûˆ™XÛÜ™È[™\[™[ÛX[\ŠNÂˆ”›Û˜XÚÊ
+NÂˆBˆÚXÚÊYZ\ÜÚ[Û”İÜ™K‘Ù]™\İ[
+\ÚĞ›İ[™’Y™\İ[š^\™PYZ\ÜÚ[Û‹’Y
+H\È[	‰‚ˆYZ\ÜÚ[Û”İÜ™K”[™[™Ó˜]]™PÛX[\
+
+KÛÛZ[œÊ™XÛİ™\RY[]K“Ø›YØ][ÛŠKˆ˜ÛÛXš[™Y˜[œØXİ[Ûˆ›Û˜XÚÈ™]Z[œÈX[™›È™\İ[ŠNÂˆ˜\ˆİÜ™Yš^\™T™\İ[T™XÛÜ™š^\™T™\İ[
+\ÚĞ›İ[™’Y™\İ[š^\™PYZ\ÜÚ[Û‹’Y™\İ[š^\™T™XÙZ\
+NÂˆÚXÚÊİÜ™Yš^\™T™\İ[\ÈÔİ]\Îˆ•TÕ×ÑRSQ‹\ÜÙY‹ÛÛ\]YËÛX[\ÛÛ™š\›YYYKİ\œ™[YKÙ[™\˜]Y\Y˜Xİ™\šYšYY™˜[Ù_I‰‚ˆYZ\ÜÚ[Û”İÜ™K‘Ù]™\İ[
+\ÚĞ›İ[™’Y™\İ[š^\™PYZ\ÜÚ[Û‹’Y
+OO\İÜ™Yš^\™T™\İ[	‰‚ˆ™XÛÜ™š^\™T™\İ[
+\ÚĞ›İ[™’Y™\İ[š^\™PYZ\ÜÚ[Û‹’Y™\İ[š^\™T™XÙZ\
+OO\İÜ™Yš^\™T™\İ[ˆ˜ÛÛœİ[YY][\™XÛÜ™È^XİHÛ™H\˜X›HY[\İ[™\İ[ŠNÂˆBˆÂˆ™XÛÜ™š^\™T™\İ[
+\ÚĞ›İ[™’Y™\İ[š^\™PYZ\ÜÚ[Û‹’Y™\İ[š^\™J™\İ[š^\™PYZ\ÜÚ[Û‹][\Y™\İ[š^\™PYZ\ÜÚ[Û‹•˜[œÜÜÚLMŠJNÂˆÚXÚÊ˜[ÙKœ™XÛÜ™Y\İ˜Z[\™HØ[››İ™Hİ™\Üš][ˆŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H^
+]Ú[Š^ÛÙOOH”SÕÔ‘TÕSĞS‘PQWÔ‘PÓÔ‘QŠBˆĞÚXÚÊYKœ™\İ[\È[[]]X›HY\ˆ™XÛÜ™[™ÈŠNßBˆ\Ú[™Ê˜\ˆ]\ÚÜË“Ü[Š
+JBˆ\Ú[™Ê˜\ˆY‹™YÚ[•˜[œØXİ[ÛŠ
+JBˆÂˆ^Ñš^\™PÛZ[S˜]]™J‹™\İ[š^\™PYZ\ÜÚ[ÛŠNĞÚXÚÊ˜[ÙK\›Z[˜[™\İ[Ø[››İ][˜ÚŠNßBˆØ]Ú
+İÜ™Q˜Z[\™H^
+]Ú[Š^ÛÙOOH”SÕÓUU‘WÑTÔUÒÓ“ÕĞÕT”‘S•ŠBˆĞÚXÚÊYK\›Z[˜[™\İ[›ØÚÜÈ˜]]™H][˜ÚŠNßBˆ”›Û˜XÚÊ
+NÂˆBˆ˜\ˆ[™š[š\ÚYš^\™Pš[™[™ÏT[İ›ÜÜØ[š[™[™ËÜ™X]JœÛÛ”Ù\šX[^™\‹‘\Ù\šX[^™OœÛÛ‘[[Y[ŠYZ\ÜÚ[Û‘]šY[˜ÙK•ÒœÛÛ”İš[™Ê
+JK™]Èİš[™Ê	Ù	Ë
+KYZ\ÜÚ[Û”™XÙZ\ÊNÂˆ˜\ˆ[™š[š\ÚYš^\™T›ÜÜØ[Y^Xİ][Û”›ÜÜØ[İÜ™K”›ÜÜÙP›İ[™
+\ÚĞ›İ[™’Y]˜[X][Û”İYÙY’Y[™š[š\ÚYš^\™Pš[™[™ÊNÂˆ˜\ˆ[™š[š\ÚYš^\™PYZ\ÜÚ[ÛXYZ\ÜÚ[Û”İÜ™K”İYÙJ\ÚĞ›İ[™’Y[™š[š\ÚYš^\™T›ÜÜØ[’YYZ\ÜÚ[Û•˜[œÜÜ
+™]Èİš[™Ê	Ø‰ËÌŠK™]Èİš[™Ê	Í‰Ë
+JJNÂˆ\Ú[™Ê˜\ˆš^\™Q]\ÚÜË“Ü[Š
+JBˆ\ÚÔİÜ™K‘^Xİ]Jš^\™Q‹[•TUH[İÙ^Xİ][Û—ØYZ\ÜÚ[ÛœÈÑUİ]OIĞÛÛœİ[YY	ÈÒT‘HYPY‹
+Y‹[™š[š\ÚYš^\™PYZ\ÜÚ[Û‹’Y
+JNÂˆËÈQUNŒÈMNˆHÛÛœİ[YYYZ\ÜÚ[Ûˆ[Û™H\È›İ\Ü]Ú›İ™[˜[˜ÙKˆÚ]ˆËÈ›È\˜X›H˜]]™H™\Ù\˜][Ûˆ[™][˜ÚÛZ[K™\İ[\œÚ\İ[˜ÙH]\İˆËÈ˜Z[ÛÜÙYˆ\ÈX]™\ÈHYÙ\ˆ[İXÚY›ÜˆH]\ˆİ\\ˆËÈ[\œ\[Ûˆ\İ[™[›ÙXÙ\È›È˜]]™H]\İ][Û‹‚ˆBˆÂˆ™XÛÜ™š^\™T™\İ[
+\ÚĞ›İ[™’Y[™š[š\ÚYš^\™PYZ\ÜÚ[Û‹’Yˆ™\İ[š^\™J[™š[š\ÚYš^\™PYZ\ÜÚ[Û‹][\Y[™š[š\ÚYš^\™PYZ\ÜÚ[Û‹•˜[œÜÜÚLMŠJNÂˆÚXÚÊ˜[ÙK˜ÛÛœİ[YY][\Ú]İ]˜]]™H\Ü]Ú›İ™[˜[˜ÙHØ[››İ™XÛÜ™H™\İ[ŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H^
+]Ú[Š^ÛÙOOH”SÕÓUU‘WÔ‘TÕSÕSÓRSQQŠBˆĞÚXÚÊYKœ™\İ[™\]Z\™\ÈX]Ú[™È\˜X›H˜]]™H™\Ù\˜][Ûˆ[™][˜ÚÛZ[HŠNßBˆ˜\ˆ™]›ÚÙYš^\™Pš[™[™ÏT[İ›ÜÜØ[š[™[™ËÜ™X]JœÛÛ”Ù\šX[^™\‹‘\Ù\šX[^™OœÛÛ‘[[Y[ŠYZ\ÜÚ[Û‘]šY[˜ÙK•ÒœÛÛ”İš[™Ê
+JK™]Èİš[™Ê	ÙIË
+KYZ\ÜÚ[Û”™XÙZ\ÊNÂˆ˜\ˆ™]›ÚÙYš^\™T›ÜÜØ[Y^Xİ][Û”›ÜÜØ[İÜ™K”›ÜÜÙP›İ[™
+\ÚĞ›İ[™’Y]˜[X][Û”İYÙY’Y™]›ÚÙYš^\™Pš[™[™ÊNÂˆ˜\ˆ™]›ÚÙYš^\™PYZ\ÜÚ[ÛXYZ\ÜÚ[Û”İÜ™K”İYÙJ\ÚĞ›İ[™’Y™]›ÚÙYš^\™T›ÜÜØ[’YYZ\ÜÚ[Û•˜[œÜÜ
+™]Èİš[™Ê	Ù	ËÌŠK™]Èİš[™Ê	ÍÉË
+JJNÂˆ\Ú[™Ê˜\ˆš^\™Q]\ÚÜË“Ü[Š
+JBˆ\ÚÔİÜ™K‘^Xİ]Jš^\™Q‹[•TUH[İÙ^Xİ][Û—ØYZ\ÜÚ[ÛœÈÑUİ]OIĞÛÛœİ[YY	ÈÒT‘HYPY‹
+Y‹™]›ÚÙYš^\™PYZ\ÜÚ[Û‹’Y
+JNÂˆYZ\ÜÚ[Û”İÜ™K”™]›ÚÙJ\ÚĞ›İ[™’Y™]›ÚÙYš^\™PYZ\ÜÚ[Û‹’Y
+NÂˆÚXÚÊYZ\ÜÚ[Û”İÜ™K‘Ù]™\İ[
+\ÚĞ›İ[™’Y™]›ÚÙYš^\™PYZ\ÜÚ[Û‹’Y
+H\ÈÔİ]\Îˆ•‘T’Q’PĞUSÓ—Ğ“ĞÒÑQ‹™X\ÛÛˆ”SÕÔ‘TÕSÔ‘U“ÒÑQ‹ÛX[\ÛÛ™š\›YY™˜[ÙKİ\œ™[™˜[Ù_Kˆœ™]›ÚÚ[™ÈÛÛœİ[YY][\™]™[È]H™\İ[Ú]İ]ÛZ[Z[™ÈÛX[\ŠNÂˆBˆÂˆ™XÛÜ™š^\™T™\İ[
+\ÚĞ›İ[™’Y™]›ÚÙYš^\™PYZ\ÜÚ[Û‹’Y™\İ[š^\™J™]›ÚÙYš^\™PYZ\ÜÚ[Û‹][\Y™]›ÚÙYš^\™PYZ\ÜÚ[Û‹•˜[œÜÜÚLMŠJNÂˆÚXÚÊ˜[ÙKœ™]›ÚÙYÛÛœİ[YY][\Ø[››İX›\Ú]HİXØÙ\ÜÈŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H^
+]Ú[Š^ÛÙOOH”SÕÔ‘TÕSĞS‘PQWÔ‘PÓÔ‘QŠBˆĞÚXÚÊYKœ™]›ÚÙYÛÛœİ[YY][\Ø[››İX›\Ú]HİXØÙ\ÜÈŠNßBˆ˜\ˆY™™\™[[œÏT[İ›ÜÜØ[š[™[™ËÜ™X]J[İ]šY[˜ÙK™]Èİš[™Ê	Ø‰Ë
+K[İ™XÙZ\ÊNÂˆ˜\ˆY™™\™[›ÜÜØ[Y^Xİ][Û”›ÜÜØ[İÜ™K”›ÜÜÙP›İ[™
+\ÚĞ›İ[™’Y]˜[X][Û”İYÙY’YY™™\™[[œÊNÂˆÚXÚÊY™™\™[›ÜÜØ[]]Üš^˜][Û”ÚLMˆO\[İ›İ[™^Xİ][Û”›ÜÜØ[]]Üš^˜][Û”ÚLM‹ˆ˜Ú[™ÙYÜİÛÛ™šYİ\˜][ÛˆÚ[™Ù\È^Xİ]]Üš^˜][ÛˆY[]HŠNÂˆBˆÂˆ^Xİ][Û”›ÜÜØ[İÜ™K]]Üš^™J\ÚĞ›İ[™’Y[İ›İ[™^Xİ][Û”›ÜÜØ[’YUUÔ’V‘HUSPUSÓˆŠÜ[İ›İ[™^Xİ][Û”›ÜÜØ[]]Üš^˜][Û”ÚLMŠNÂˆÚXÚÊ˜[ÙKš\İÜšXØ[]X[YšXØ][Ûˆ\È›İ^Xİ]X›H]]Üš^˜][ÛˆŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H^
+]Ú[Š^ÛÙOOH‘USPUSÓ—Ô•S•SQWÕS”UPSQ’QQŠBˆĞÚXÚÊYK˜›İ[™›ÜÜØ[İ[˜Z[ÈÛÜÙY][[YHØ]HŠNßBˆÚXÚÊ^Xİ][Û”›ÜÜØ[İÜ™K”™]›ÚÙJ\ÚĞ›İ[™’YY™™\™[›ÜÜØ[’Y
+K”İ]OOH”™]›ÚÙY‰‰‚ˆ^Xİ][Û”›ÜÜØ[İÜ™K”›ÜÜÙP›İ[™
+\ÚĞ›İ[™’Y]˜[X][Û”İYÙY’YY™™\™[[œÊK”İ]OOH”™]›ÚÙY‹ˆ™]šY[˜ÙKX›İ[™™]›ÚÙY›ÜÜØ[Ø[››İ™\^HŠNÂˆ^Xİ][Û”›ÜÜØ[İÜ™K”™XÛİ™\Š
+NÂˆÚXÚÊYZ\ÜÚ[Û”İÜ™K‘Ù]™\İ[
+\ÚĞ›İ[™’Y[™š[š\ÚYš^\™PYZ\ÜÚ[Û‹’Y
+H\ÈÔİ]\Îˆ•‘T’Q’PĞUSÓ—Ğ“ĞÒÑQ‹™X\ÛÛˆ”SÕÔ‘TÕSÒS•T”•TQ‹ÛX[\ÛÛ™š\›YY™˜[ÙKİ\œ™[™˜[Ù_Kˆœİ\\[\œ\[Ûˆ™XÛÜ™ÈZ\ÜÚ[™È™\İ[Ú]İ]ÛZ[Z[™ÈÛX[\ŠNÂˆÚXÚÊYZ\ÜÚ[Û”İÜ™K‘Ù]™\İ[
+\ÚĞ›İ[™’Y™\İ[š^\™PYZ\ÜÚ[Û‹’Y
+H\ÈÔİ]\Îˆ•TÕ×ÑRSQ‹İ\œ™[™˜[Ù_Kˆœİ\\™]Z[œÈÛÛ\]Y\İÜšXØ[™\İ[]™]\™\Èİ\œ™[™\ÜÈŠNÂˆ\Ú[™Ê˜\ˆ]\ÚÜË“Ü[Š
+JBˆÚXÚÊ\ÚÔİÜ™K”ØØ[\Š‹[”ÑSPÕYZ\ÜÚ[Û—ÚY”“ÓH[İÛ˜]]™WØÛX[\ÛØ›YØ][ÛœÈÒT‘HYZ\ÜÚ[Û—ÚYPY‹ˆ
+Y‹™\İ[š^\™PYZ\ÜÚ[Û‹’Y
+JOO\™\İ[š^\™PYZ\ÜÚ[Û‹’Yˆœİ\\[™\İÜšXØ[™\İ[È›İ\ØÚ\™ÙHÛX[\Ø›YØ][ÛˆŠNÂˆÚXÚÊYZ\ÜÚ[Û”İÜ™K‘Ù]
+\ÚĞ›İ[™’Y™\\™YYZ\ÜÚ[Û‹’Y
+H\ÈÔİ]Nˆ’[\œ\Y‹İ\œ™[™˜[Ù_Kˆœ™\İ\[\œ\È[˜ÛÛœİ[YYYZ\ÜÚ[ÛˆÚ]İ]™\^HŠNÂˆÚXÚÊ^Xİ][Û”›ÜÜØ[İÜ™K‘Ù]
+\ÚĞ›İ[™’Y[İ›İ[™^Xİ][Û”›ÜÜØ[’Y
+H\ÈÔİ]Nˆ’[\œ\Y‹İ\œ™[™˜[Ù_Kˆœ™\İ\[\œ\È]šY[˜ÙKX›İ[™›ÜÜØ[ŠNÂˆBˆÂˆ^Xİ][Û”›ÜÜØ[İÜ™KØ\\™P›İ[™˜[œÜÜ
+\ÚĞ›İ[™’Y[İ›İ[™^Xİ][Û”›ÜÜØ[’Y
+NÂˆÚXÚÊ˜[ÙKš[\œ\Y›ÜÜØ[Ø[››İØ\\™H˜[œÜÜŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H^
+]Ú[Š^ÛÙOOH”SÕÑVPÕUSÓ—Ğ’S‘S‘×ĞÒS‘ÑQŠBˆĞÚXÚÊYKš[\œ\Y›ÜÜØ[Ø[››İØ\\™H˜[œÜÜŠNßBˆÚXÚÊ^Xİ][Û”›ÜÜØ[İÜ™K‘Ù]
+\ÚĞ›İ[™’Y^Xİ][Û”›ÜÜØ[’Y
+H\ÈÔİ]Nˆ’[\œ\Y‹İ\œ™[™˜[Ù_H	‰‚ˆ^Xİ][Û”›ÜÜØ[İÜ™K”›ÜÜÙJ\ÚĞ›İ[™’Y]˜[X][Û”İYÙY’Y
+H\ÈÔİ]Nˆ’[\œ\Y‹İ\œ™[™˜[Ù_Kˆœ™\İ\[\œ\È^Xİ›ÜÜØ[[™™\^HØ[››İ™XXİ]˜]HŠNÂˆ˜\ˆ[\›˜]T™]šY]ÏQ]˜[X][Û”™]šY]Ê™]Èİš[™Ê	ÌIË
+K]˜[X][Û’[œ]\˜Ú]™TÚLMŠNÂˆ˜\ˆ[\›˜]T[Y]˜[X][Û”™]šY]ÔİÜ™K”İYÙJ\ÚĞ›İ[™’YY]Û[ÚÙT[‹’Y[\›˜]T™]šY]Ë™Z]š[Ü˜[’Y
+NÂˆ]˜[X][Û”™]šY]ÔİÜ™K”™]šY]Ê\ÚĞ›İ[™’Y[\›˜]T[‹’Y[\›˜]T[‹YZ\ÜÚ[Û”ÚLM‹”‘U’QUÈUSPUSÓˆŠØ[\›˜]T[‹YZ\ÜÚ[Û”ÚLMŠNÂˆ˜\ˆ[\›˜]T›ÜÜØ[Y^Xİ][Û”›ÜÜØ[İÜ™K”›ÜÜÙJ\ÚĞ›İ[™’Y[\›˜]T[‹’Y
+NÂˆÚXÚÊ^Xİ][Û”›ÜÜØ[İÜ™K”™]›ÚÙJ\ÚĞ›İ[™’Y[\›˜]T›ÜÜØ[’Y
+H\ÈÔİ]Nˆ”™]›ÚÙY‹İ\œ™[™˜[Ù_H	‰‚ˆ^Xİ][Û”›ÜÜØ[İÜ™K”›ÜÜÙJ\ÚĞ›İ[™’Y[\›˜]T[‹’Y
+H\ÈÔİ]Nˆ”™]›ÚÙY‹İ\œ™[™˜[Ù_Kˆœ™]›ÚÙY^Xİ][Ûˆ›ÜÜØ[Ø[››İ™H™XXİ]˜]YH™\^HŠNÂˆ˜\ˆİ[T™]šY]ÏQ]˜[X][Û”™]šY]Ê™]Èİš[™Ê	Ì‰Ë
+K]˜[X][Û’[œ]\˜Ú]™TÚLMŠNÂˆ˜\ˆİ[T[Y]˜[X][Û”™]šY]ÔİÜ™K”İYÙJ\ÚĞ›İ[™’YY]Û[ÚÙT[‹’Yİ[T™]šY]Ë™Z]š[Ü˜[’Y
+NÂˆ]˜[X][Û”™]šY]ÔİÜ™K”™]šY]Ê\ÚĞ›İ[™’Yİ[T[‹’Yİ[T[‹YZ\ÜÚ[Û”ÚLM‹”‘U’QUÈUSPUSÓˆŠÜİ[T[‹YZ\ÜÚ[Û”ÚLMŠNÂˆ˜\ˆİ[Q]˜[X][Û‘^Xİ][Û”›ÜÜØ[Y^Xİ][Û”›ÜÜØ[İÜ™K”›ÜÜÙJ\ÚĞ›İ[™’Yİ[T[‹’Y
+NÂˆ]˜[X][Û”™]šY]ÔİÜ™KØ[˜Ù[
+\ÚĞ›İ[™’Yİ[T[‹’Y
+NÂˆÚXÚÊY^Xİ][Û”›ÜÜØ[İÜ™K‘Ù]
+\ÚĞ›İ[™’Yİ[Q]˜[X][Û‘^Xİ][Û”›ÜÜØ[’Y
+Kİ\œ™[ˆ˜Ø[˜Ù[Y]˜[X][Ûˆ[ˆ[˜[Y]\È]È^Xİ][Ûˆ›ÜÜØ[ŠNÂˆBˆÂˆ^Xİ][Û”›ÜÜØ[İÜ™K]]Üš^™J\ÚĞ›İ[™’Yİ[Q]˜[X][Û‘^Xİ][Û”›ÜÜØ[’YUUÔ’V‘HUSPUSÓˆŠÜİ[Q]˜[X][Û‘^Xİ][Û”›ÜÜØ[]]Üš^˜][Û”ÚLMŠNÂˆÚXÚÊ˜[ÙKœİ[H›ÜÜØ[Ø[››İ]]Üš^™HŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H^
+]Ú[Š^ÛÙOOH‘USPUSÓ—ÑVPÕUSÓ—Ô“ÔÔĞSÓ“ÕĞÕT”‘S•ŠBˆĞÚXÚÊYKœİ[HØ[™Y]H]]Üš^˜][Ûˆ˜Z[ÈÛÜÙYŠNßBˆÚXÚÊ]˜[X][Û”™]šY]ÔİÜ™KØ[˜Ù[
+\ÚĞ›İ[™’Y]˜[X][Û”İYÙY’Y
+K”İ]OOHØ[˜Ù[Yˆ	‰‚ˆ]˜[X][Û”™]šY]ÔİÜ™K”İYÙJ\ÚĞ›İ[™’YY]Û[ÚÙT[‹’Y]˜[X][Û”™]šY]Ë™Z]š[Ü˜[’Y
+K”İ]OOHØ[˜Ù[Y‹ˆ˜Ø[˜Ù[Y^Xİ\ØÜš\ÜˆØ[››İ™H™\İYÙYH™\^HŠNÂˆBˆÂˆ]˜[X][Û”™]šY]ÔİÜ™K”İYÙJ\ÚĞ›İ[™’YY]Û[ÚÙT[‹’Y]˜[X][Û”™]šY]Ê™]Èİš[™Ê	ÙIË
+K™]Èİš[™Ê	Ì	Ë
+JK™Z]š[Ü˜[’Y
+NÂˆÚXÚÊ˜[ÙKœİ[H\˜Ú]™H]\İ™H™Z™XİYŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H^
+^ĞÚXÚÊ^ÛÙOOH‘USPUSÓ—ÑTĞÔ’TÔ—Ó“ÕĞÕT”‘S•‹œ[›š[™ÈİYÙH™Z™XİÈÚ[™ÙY\˜Ú]™HY[]HŠNßBˆ˜\ˆ[™[™Ñ]˜[X][ÛY]˜[X][Û”™]šY]ÔİÜ™K”İYÙJ\ÚĞ›İ[™’YY]Û[ÚÙT[‹’Yˆ]˜[X][Û”™]šY]Ê™]Èİš[™Ê	ÙIË
+K]˜[X][Û’[œ]\˜Ú]™TÚLMŠK™Z]š[Ü˜[’Y
+NÂˆ]˜[X][Û”™]šY]ÔİÜ™K”™XÛİ™\Š
+NÂˆÚXÚÊ]˜[X][Û”™]šY]ÔİÜ™K‘Ù]
+\ÚĞ›İ[™’Y[™[™Ñ]˜[X][Û‹’Y
+K”İ]OOH’[\œ\Y‹ˆœİ\\[\œ\È[œ™]šY]ÙY]˜[X][Ûˆ[›š[™È™XÙZ\Ú]İ]™\^HŠNÂˆÚXÚÊ™Z]š[Ü˜[İÜ™K”™]›ÚÙJ\ÚĞ›İ[™’Y™Z]š[Ü˜[’Y
+K”İ]OOH”™]›ÚÙYˆ	‰‚ˆY]˜[X][Û”™]šY]ÔİÜ™K‘Ù]
+\ÚĞ›İ[™’Y]˜[X][Û”İYÙY’Y
+Kİ\œ™[ˆœ™]›ÚÚ[™ÈÙ[X[XÈ™]šY]È[˜[Y]\È[šÙYYZ\ÜÚ[ÛˆŠNÂˆBˆÂˆ]˜[X][Û”™]šY]ÔİÜ™K”İYÙJ\ÚĞ›İ[™’YY]Û[ÚÙT[‹’Y]˜[X][Û”™]šY]Ë™Z]š[Ü˜[’Y
+NÂˆÚXÚÊ˜[ÙKœ™]›ÚÙYÛÛ˜XİØ[››İİYÙHYZ\ÜÚ[ÛˆŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H^
+]Ú[Š^ÛÙOOH‘RU’SÔSĞÓÓ•PÕÔ‘U’QU×Ô‘TURT‘QŠBˆĞÚXÚÊYKœ™]›ÚÙYÛÛ˜XİØ[››İ™H™]\ÙYH™\^HŠNßB‚ˆ\Ú[™Ê˜\ˆY]›ĞÛÛœÙ[X]ØZ]Üİ
+ÛY[Y]ØÛÜT›Ûİ
+È‹ÜÛİ\˜ÙK\Û[ÚÙH‹™]Èİ\Ûİ\˜ÙTÛ[ÚÙT™\]Y\İ
+Y]Û[ÚÙTØÛÜK˜[ÙJJJBˆÚXÚÊY]›ĞÛÛœÙ[”İ]\ĞÛÙOORİ]\ĞÛÙKÛÛ™›Xİ	‰ˆY]Û[ÚÙT[›™\‹Ø[ÏOLˆ™\˜X›HÛ[ÚÙHYÙ\ˆÙ\È›İ\\ÜÈ^XÚ]\ÛÛ][ÛˆXÚÛ›İÛYÙ[Y[ŠNÂˆİš[™ÈY]Û[ÚÙQ]šY[˜ÙRYÂˆ\Ú[™Ê˜\ˆY]Û[ÚÙOX]ØZ]Üİ
+ÛY[Y]ØÛÜT›Ûİ
+È‹ÜÛİ\˜ÙK\Û[ÚÙH‹™]Èİ\Ûİ\˜ÙTÛ[ÚÙT™\]Y\İ
+Y]Û[ÚÙTØÛÜKYJJJBˆ\Ú[™Ê˜\ˆY]Û[ÚÙP›ÙOX]ØZ]›ÙJY]Û[ÚÙJJBˆÂˆÚXÚÊY]Û[ÚÙK”İ]\ĞÛÙOORİ]\ĞÛÙK“ÒÈ	‰ˆXY]Û[ÚÙP›ÙK”›Ûİ[[Y[‘Ù]›Ü\J™\šYšYYŠK‘Ù]›ÛÛX[Š
+H	‰‚ˆY]Û[ÚÙP›ÙK”›Ûİ[[Y[‘Ù]›Ü\J˜İ\œ™[ŠK‘Ù]›ÛÛX[Š
+H	‰ˆY]Û[ÚÙT[›™\‹Ø[ÏOLKˆ˜]][XØ]Y[š™XİYÛ[ÚÙH™\İ[™[XZ[œÈ^XÚ]H›İ™\šYšYYŠNÂˆY]Û[ÚÙQ]šY[˜ÙRYXY]Û[ÚÙP›ÙK”›Ûİ[[Y[‘Ù]›Ü\J™]šY[˜ÙRYŠK‘Ù]İš[™Ê
+HNÂˆBˆ˜\ˆY]Û[ÚÙTİÜ™O[™]ÈÛİ\˜ÙTÛ[ÚÙQ]šY[˜ÙTİÜ™J\ÚÜÊNÂˆÚXÚÊY]Û[ÚÙTİÜ™K“\İ
+\ÚĞ›İ[™’YY]Û[ÚÙT[‹’Y
+K”Ú[™ÛJ
+H\ÂˆÔİ]Nˆ”™XÛÜ™Y‹İ\œ™[YK™\šYšYY™˜[ÙK™\Ü”İ]\Îˆ”ÓSÒÑWÔTÔ×Ó“ÕÕ‘T’Q’QQŸHY]Ø]™YÛ[ÚÙH	‰‚ˆY]Ø]™YÛ[ÚÙK’YOXY]Û[ÚÙQ]šY[˜ÙRY˜XİX[Û[ÚÙH™\İ[İ\š]™\È™\™XY[™™\Ù\™\È^XİÛİ\˜ÙHØÛÜHŠNÂ‚ˆËÈQULLˆHXİX[\œÚ\İYÛ[ÚÙH\ÜÈ\È›İ[]™\H]šY[˜ÙK‚ˆ˜\ˆ[]™\T]H‹Ø\Kİ\ÚÜËÈŠİ\ÚĞ›İ[™’Y
+È‹Ù[]™\KY]šY[˜ÙHÂˆ\Ú[™Ê˜\ˆ[]™\P[›Û[[İ\Ï[™]ÈÛY[Ğ˜\ÙPY™\ÜÏXÛY[˜\ÙPY™\ÜßJBˆ\Ú[™Ê˜\ˆ[]™\Q[šYYX]ØZ][]™\P[›Û[[İ\Ë‘Ù]\Ş[˜Ê[]™\T]
+JBˆÚXÚÊ[]™\Q[šYY”İ]\ĞÛÙOORİ]\ĞÛÙK•[˜]]Üš^™Y™[]™\H]šY[˜ÙH\ÈİÛ™\ˆš]˜]HŠNÂˆ\Ú[™Ê˜\ˆ[]™\T™\ÜÛœÙOX]ØZ]ÛY[‘Ù]\Ş[˜Ê[]™\T]
+JBˆ\Ú[™Ê˜\ˆ[]™\P›ÙOX]ØZ]›ÙJ[]™\T™\ÜÛœÙJJBˆÂˆ˜\ˆ]šY[˜ÙOY[]™\P›ÙK”›Ûİ[[Y[ÂˆÚXÚÊ[]™\T™\ÜÛœÙK”İ]\ĞÛÙOORİ]\ĞÛÙK“ÒÈ	‰‚ˆ]šY[˜ÙK‘Ù]›Ü\Jœ[’YŠK‘Ù]İš[™Ê
+OOXY]Û[ÚÙT[‹’Y	‰‚ˆ]šY[˜ÙK‘Ù]›Ü\Jš[\[Y[][ÛÛÛ\]HŠK‘Ù]›ÛÛX[Š
+H	‰‚ˆY]šY[˜ÙK‘Ù]›Ü\J™[™Ú[™Y\š[™ĞÛÛ\]HŠK‘Ù]›ÛÛX[Š
+H	‰‚ˆY]šY[˜ÙK‘Ù]›Ü\Jœ›ÙXİXØÙ\YŠK‘Ù]›ÛÛX[Š
+H	‰‚ˆY]šY[˜ÙK‘Ù]›Ü\J™[]™\P[İÙYŠK‘Ù]›ÛÛX[Š
+KˆœØ]™YÛİ\˜ÙHÛÛ\][Ûˆ\È\İ[˜İœ›ÛH[™Ú[™Y\š[™È[™›ÙXİÛÛ\][ÛˆŠNÂˆÚXÚÊ]šY[˜ÙK‘Ù]›Ü\JœÛ[ÚÙHŠK‘[[Y\˜]P\œ˜^J
+K”Ú[™ÛJ
+K‘Ù]›Ü\Jœİ]\ÈŠK‘Ù]İš[™Ê
+OOH”ÓSÒÑWÔTÔ×Ó“ÕÕ‘T’Q’QQˆ	‰‚ˆ]šY[˜ÙK‘Ù]›Ü\J˜›ØÚÙ\œÈŠK‘[[Y\˜]P\œ˜^J
+K[JO‘Ù]İš[™Ê
+OOH”UPSQ’QQÕ‘T’Q’PĞUSÓ—Ô‘TURT‘QŠH	‰‚ˆ]šY[˜ÙK‘Ù]›Ü\JÛÜšÈŠK‘Ù]\œ˜^S[™İ
+
+OOLˆ	‰‚ˆ]šY[˜ÙK‘Ù]›Ü\J˜\Y˜XİÈŠK‘Ù]\œ˜^S[™İ
+
+OOLˆ	‰‚ˆ]šY[˜ÙK‘Ù]›Ü\J™\šYšXØ][ÛˆŠK‘Ù]›Ü\J˜Z[İ]\ÈŠK‘Ù]İš[™Ê
+OOH““ÕÕ‘T’Q’QQˆ	‰‚ˆ]šY[˜ÙK‘Ù]›Ü\J™\šYšXØ][ÛˆŠK‘Ù]›Ü\J™[˜İ[Û˜[İ]\ÈŠK‘Ù]İš[™Ê
+OOH““ÕÕ‘T’Q’QQˆ	‰‚ˆËÈHİ]XË]ÙXˆ™\šYšXØ][Ûˆ[™H\È]X[YšYYÈ]\È›İ[˜İ[Û˜[™\šYšXØ][Û‹‚ˆ]šY[˜ÙK‘Ù]›Ü\J™\šYšXØ][ÛˆŠK‘Ù]›Ü\Jœ[[YT]X[YšXØ][Û”İ]\ÈŠK‘Ù]İš[™Ê
+OOH”UPSQ’QQ‹ˆœ™]›ÜÜXİ]™H™\ÜÈXİX[Û[ÚÙH]šY[˜ÙH[™\›İ™YÛÜšÈÚ]İ]™X][™ÈÛ[ÚÙH\È™\šYšXØ][ÛˆŠNÂˆB‚ˆËÈÚ[™Ú[™ÈHXÚ\Ú[ÛˆY\ˆ›ØˆYZ\ÜÚ[Ûˆ[˜[Y]\Èš[HÜš]\È[™ˆËÈ\›Z[˜[İXØÙ\ÜÈ
+š[œÚYHHØ[YH]X˜\ÙH˜[œØXİ[ÛŠ‹‚ˆËÈQULŒLˆØÛÜH\ÈÜ[Û˜[^Xİ›İ[™Y[™[˜ÛYY[ˆBˆËÈ\›İ™YÛXŞHYÙ\İˆH›ÜÜØ[[Û™H\È™]™\ˆH™\Z\ˆYZ\ÜÚ[Û‹‚ˆ˜\ˆ›İ][™TØÛÜHH™]È›İ][™T™\Z\”ØÛÜJY]Û[ÚÙT[‹’YˆXT™]šY]ÔİÜ™K‘š[™Ù\œš[
+[™Ú[™Y\š[™ÔİÜ™K‘Ù]
+\ÚĞ›İ[™’YY]Û[ÚÙT[‹’Y
+K‘š[\ÊKˆÈš[™^š[‹˜\šœÈ—K
+NÂˆ›Ü™XXÚ
+˜\ˆ[˜[YØÛÜH[ˆ™]Ö×HÂˆ›İ][™TØÛÜHÚ]ÈX^[][T™\Z\œÈHKˆ›İ][™TØÛÜHÚ]ÈX^[][T™\Z\œÈHHKˆ›İ][™TØÛÜHÚ]È]ÈHÈ˜\šœÈ‹TšœÈ—HKˆ›İ][™TØÛÜHÚ]È]ÈHÈ›Z\ÜÚ[™ËšœÈ—HKˆ›İ][™TØÛÜHÚ]È˜\Ù[[™TÛİ\˜ÙTÚLMˆH™]Èİš[™Ê	Ì	Ë
+HBˆJBˆÂˆBˆÂˆ[YØ][Û”İÜ™K”›ÜÜÙJ\ÚĞ›İ[™’Y™]È›ÜÜÙQ[YØ][Û”™\]Y\İ
+›İ][™T™]š\Ú[Û‹ÙXÛÛ™[’\Ú›İ][™SÜË[˜[YØÛÜJJNÂˆÚXÚÊ˜[ÙKš[˜[Y›İ][™H™\Z\ˆØÛÜHØ[››İ™H›ÜÜÙYŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™HJHÚ[ŠKÛÙH\È’S•SQÒS”UˆÜˆ”‘TRT—ÔĞÓÔWÕ’SÓUSÓˆˆÜˆ”ÓÕTÑWĞÒS‘ÑQŠBˆÈÚXÚÊYKš[˜[Y›İ][™H™\Z\ˆØÛÜH™Z™XİYŠNÈBˆBˆBˆÂˆ[YØ][Û”İÜ™K”›ÜÜÙJ\ÚĞ›İ[™’Y™]È›ÜÜÙQ[YØ][Û”™\]Y\İ
+›İ][™T™]š\Ú[Û‹ÙXÛÛ™[’\ÚÈ”Ù[™Y\ÜØYÙH—K›İ][™TØÛÜJJNÂˆÚXÚÊ˜[ÙKœ›İ][™HØÛÜHÚ]İ]™\]Z\™Y›ÛH\›Z\ÜÚ[ÛœÈØ[››İ™H›ÜÜÙYŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™HJHÚ[ŠKÛÙOOH’S•SQÒS”UŠBˆÈÚXÚÊYKœ›İ][™HØÛÜH™\]Z\™\È^XÚ]Ûİ\˜ÙH[™[™\[™[™]šY]ÈÜ\˜][ÛœÈŠNÈBˆ˜\ˆİ[TÛXŞHH[YØ][Û”İÜ™K”›ÜÜÙJ\ÚĞ›İ[™’Yˆ™]È›ÜÜÙQ[YØ][Û”™\]Y\İ
+›İ][™T™]š\Ú[Û‹ÙXÛÛ™[’\Ú›İ][™SÜË›İ][™TØÛÜJJNÂˆÚXÚÊİ[TÛXŞK”›İ][™T™\Z\ˆ\ÈÈX^[][T™\Z\œÎH	‰‚ˆİ[TÛXŞK”›İ][™T™\Z\‹”]Ë”Ù\]Y[˜ÙQ\]X[
+È˜\šœÈ‹š[™^š[—JH	‰‚ˆ[YØ][Û”İÜ™K”™XY
+\ÚĞ›İ[™’Y
+OË”›İ][™T™\Z\Ë˜\Ù[[™T[’YOXY]Û[ÚÙT[‹’Y	‰‚ˆİ[TÛXŞK”İ]\ÏOH”›ÜÜÙY‹œ›İ][™H™\Z\ˆØÛÜH\ÈØ[›ÛšXØ[\˜X›H[™[š]X[H[˜\›İ™YŠNÂˆİ[TÛXŞHH[YØ][Û”İÜ™K\›İ™J\ÚĞ›İ[™’Y™]È\›İ™Q[YØ][Û”™\]Y\İ
+ˆİ[TÛXŞK”™]š\Ú[Û‹İ[TÛXŞK”ÛXŞTÚLM‹T“Õ‘Hˆ
+Èİ[TÛXŞK”ÛXŞTÚLMŠJNÂˆÚXÚÊİ[TÛXŞKİ\œ™[	‰ˆİ[TÛXŞK‘Y™™Xİ]™Tİ]\ÈOH\›İ™Yˆ	‰‚ˆİ[TÛXŞK”›İ][™T™\Z\Ë“X^[][T™\Z\œÈOHˆ™[YØ][Ûˆ^XÚ]HXİ]™H™Y›Ü™H\˜Ú]Xİ\™H™]š\Ú[ÛˆŠNÂˆËÈÛÈXİX[›İ[™Y[YØ]YÛİ\˜ÙH™\Z\œË›ÈİÛ™\ˆšXYÙHÜ‚ˆËÈ\‹Yš[™[™È™\Z\ˆÔÕˆHXYš[™[™È[™[ˆ[ˆ^XİPHÜš]\š[Û‚ˆËÈš]™HHØ[YH\œÚ\İYØ[™Y]KÜ™XÚXÚÈÛÜšÙ›İË‚ˆÛÙØ\™S[Ù[”›İ][™S[ÙO]YNÂˆY]XY[Ù[”›İ][™S[ÙO]YNÂˆY]\ÜİYU™\šYšY\‹”›İ][™S[ÙO]YNÂˆXS[Ù[”›İ][™S[ÙO]YNÂˆ˜\ˆ›İ][™T™\]Y\İ[™]Èİ\ÛÛX›Ü˜][Û”™\]Y\İ
+Y]Û[ÚÙT[‹’Yˆ›İ][™TØÛÜK˜\Ù[[™TÛİ\˜ÙTÚLM‹ÙXÛÛ™[’\Úİ[TÛXŞK”™]š\Ú[Û‹İ[TÛXŞK”ÛXŞTÚLMŠNÂˆİš[™È›İ][™PÛÛX’YÂˆ\Ú[™Ê˜\ˆYZ]Y›İ][™OX]ØZ]Üİ
+ÛY[Y]ÛÛX”]›İ][™T™\]Y\İ
+JBˆ\Ú[™Ê˜\ˆ›İ][™P›ÙOX]ØZ]›ÙJYZ]Y›İ][™JJBˆÂˆÚXÚÊYZ]Y›İ][™K”İ]\ĞÛÙOORİ]\ĞÛÙKXØÙ\Y›İÛ™\ˆİ\È^Xİ[YØ]YÛÛÜ™[˜][ÛˆÛ˜ÙHŠNÂˆ›İ][™PÛÛX’Y\›İ][™P›ÙK”›Ûİ[[Y[‘Ù]›Ü\JšYŠK‘Ù]İš[™Ê
+HNÂˆBˆÛÛX›Ü˜][Û”Û˜\ÚİÈ›İ][™T™\İ[[[Âˆ›ÜŠ˜\ˆOLÚOŒÚJÊÊBˆÂˆ›İ][™T™\İ[XY]ÛÛX”İÜ™K“]\İ
+\ÚĞ›İ[™’Y
+NÂˆYŠ›İ][™T™\İ[Ë’›Ø‹”İ]H\È]ØZ][™Õ™\šYšXØ][ÛˆˆÜˆ‘\ØØ[]YˆÜˆ‘˜Z[YŠHœ™XZÎÂˆ]ØZ]\ÚË‘[^JJNÂˆBˆÚXÚÊ›İ][™T™\İ[Ë’›Ø‹”İ]OOH]ØZ][™Õ™\šYšXØ][Ûˆˆ	‰‚ˆ›İ][™T™\İ[’›Ø‹’YO\›İ][™PÛÛX’Y	‰‚ˆ›İ][™T™\İ[’›Ø‹”™X\ÛÛOH”UPSQ’QQÕ‘T’Q’PĞUSÓ—Ô‘TURT‘Q‹ˆÛÈØÛÜY›İ][™H™\Z\œÈ[™\[™[H™XÚXÚÙY[™İÜ][˜İ[Û˜[™\šYšXØ][ÛˆØ]HŠNÂˆÚXÚÊY]ÛÛX”İÜ™K‘Ù]
+\ÚĞ›İ[™’Y›İ][™PÛÛX’Y
+K’›Ø‹”™X\ÛÛOH”“ÕUS‘WÔ‘TRT—ÑTÔUÒÔS‘S‘È‹ˆœ›İ][™H\Ü]Ú\È™XÛÜ™YÙ\\˜][Hœ›ÛH^XİX[X[İÛ™\ˆ\›İ˜[ŠNÂˆ˜\ˆ›İ][™Qš[˜[Y[™Ú[™Y\š[™ÔİÜ™K“]\İ
+\ÚĞ›İ[™’Y
+HNÂˆ˜\ˆ›İ][™T›ÙÜ™\ÜÏ[™]È™\Z\”›ÙÜ™\ÜÔİÜ™J\ÚÜÊK”™XY
+\ÚĞ›İ[™’Y›İ][™Qš[˜[’›Ø‹’Y
+NÂˆÚXÚÊ›İ][™T›ÙÜ™\ÜË][\ËÛİ[OLˆ	‰‚ˆ›İ][™T›ÙÜ™\ÜË][\Ë[
+OO˜K’[™\[™[İ]XÔ™\ÛÛ][ÛŠH	‰‚ˆ›İ][™T›ÙÜ™\ÜË][\ÖÌK“ÜšYÚ[˜[[’YOXY]Û[ÚÙT[‹’Y	‰‚ˆ›İ][™T›ÙÜ™\ÜË][\ÖÌK“ÜšYÚ[OH“XYÛÙØ\™Q[™Ú[™Y\ˆˆ	‰‚ˆ›İ][™T›ÙÜ™\ÜË][\ÖÌWK“ÜšYÚ[OH”XQ[™Ú[™Y\ˆˆ	‰‚ˆ›İ][™Qš[˜[‘š[\Ë”Ú[™ÛJO™‹”]OH˜\šœÈŠKÛÛ[ÛÛZ[œÊœ›İ][™KYš^Y[Û™HŠH	‰‚ˆ›İ][™Qš[˜[‘š[\Ë”Ú[™ÛJO™‹”]OH˜\šœÈŠKÛÛ[ÛÛZ[œÊœ›İ][™KYš^Y]ÛÈŠKˆÛÈ\İ[˜İ[™\[™[š[™[™ÜÈ\™H™\Z\™Y[™™XÚXÚÙY[ˆHÚ[™ÛHİÛ™\‹Y[YØ]Y[™XYÙHŠNÂˆ˜\ˆÜšYÚ[˜[›İ][™TÛİ\˜ÙOY[™Ú[™Y\š[™ÔİÜ™K‘Ù]
+\ÚĞ›İ[™’YY]Û[ÚÙT[‹’Y
+NÂˆÚXÚÊXT™]šY]ÔİÜ™K‘š[™Ù\œš[
+ÜšYÚ[˜[›İ][™TÛİ\˜ÙK‘š[\ÊOO\›İ][™TØÛÜK˜\Ù[[™TÛİ\˜ÙTÚLMˆ	‰‚ˆ›İ][™T›ÙÜ™\ÜË][\Ë[
+OO›™]È[™Ú[™Y\š[™Ò\ÜİYTİÜ™J\ÚÜÊK”™XY
+\ÚĞ›İ[™’YK“ÜšYÚ[˜[[’Y
+K’\ÜİY\Âˆ•Ú\™J\ÜİYOOš\ÜİYK”™\Z\ŞXÛRYOXKŞXÛRY
+K[
+\ÜİYOOš\ÜİYK•šXYÙR\İÜKÛİ[OL
+JKˆœ›İ][™H™\Z\ˆ™]Z[œÈ[[]]X›HÜšYÚ[˜[Ûİ\˜ÙH[™Ù\È›İ˜XœšXØ]HİÛ™\ˆšXYÙHŠNÂˆ˜\ˆ›İ][™TXPÛİ[\XS[Ù[”™]šY]ÙYš[\ËÛİ[Âˆ˜\ˆ›İ[™İÜ™HH™]È›Ú™Xİ˜YİÜ™J\ÚÜÊNÂˆ˜\ˆÚ[™ÙY›ØˆH›İ[™İÜ™K”İ\
+\ÚĞ›İ[™’YˆÜXĞ›İ[™•™\œÚ[Û‹ÜXĞ›İ[™”ÚLM‹ÜXĞ›İ[™“[Ù[\˜Ú]Xİ\™TÚJNÂˆÈHXÚ\Ú[Û”İÜ™K”›ÜÜÙJ\ÚĞ›İ[™’Y™]È›ÜÜÙP\˜Ú]Xİ\™QXÚ\Ú[Û”™\]Y\İ
+ˆKÜXĞ›İ[™•™\œÚ[Û‹ÜXĞ›İ[™”ÚLM‹XÚ›ÛÙŞK\İXÚÈ‹œİ]XÈ‹ˆ”™]š\Ú]İXÚÈY\ˆH[š]X[\›İ˜[ˆ‹Âˆ™]Êœİ]XÈ‹”İ]XÈS[™˜]˜TØÜš\‹ˆ“Ù™›[™H‹“X[X[ÓH‹œİ]XË]ÙXˆŠKˆ™]Êœ™XXİ‹”™XXİ[™\TØÜš\‹ˆÛÛ\Û™[È‹Z[ÛÛ[™È‹[
+BˆKJJNÂˆBˆÂˆ›İ[™İÜ™K”Ø]™Qš[J\ÚĞ›İ[™’YÚ[™ÙY›Ø‹’Yˆ™]È[›™Y›Ú™Xİš[Jš[™^š[‹“Ù™›[™H[Y\ˆ[HÚ[ŠKˆ[›ÙO•[Y\Ø›ÙOÚ[ˆŠNÂˆÚXÚÊ˜[ÙKœİ[H\˜Ú]Xİ\™H]\İ›İØ]™Hİ]]ŠNÂˆBˆØ]Ú
+İÜ™Q˜Z[\™H\œ›ÜŠHÚ[ˆ
+\œ›Ü‹ÛÙHOHTÒUPÕT‘WĞÓÓ‘“PÕŠBˆÂˆÚXÚÊYK™XÚ\Ú[ÛˆÚ[™ÙH[˜[Y]\È˜[œØXİ[Û˜[š[H\œÚ\İ[˜ÙHŠNÂˆBˆ›İ[™İÜ™K‘š[š\Ú
+\ÚĞ›İ[™’YÚ[™ÙY›Ø‹’YYK[
+NÂˆÚXÚÊ›İ[™İÜ™K‘Ù]
+\ÚĞ›İ[™’YÚ[™ÙY›Ø‹’Y
+K’›Ø‹”İ]HOH‘˜Z[Yˆ	‰‚ˆ›İ[™İÜ™K‘Ù]
+\ÚĞ›İ[™’YÚ[™ÙY›Ø‹’Y
+K’›Ø‹‘\œ›ÜÛÙHOBˆTÒUPÕT‘WĞÓÓ‘“PÕ‹ˆœİ[HXÚ\Ú[ÛˆØ[››İ™H™\ÜY\ÈÙ[™\˜]YİXØÙ\ÜÙ[HŠNÂˆ\Ú[™Ê˜\ˆİ[Q[]™\OX]ØZ]ÛY[‘Ù]\Ş[˜Ê[]™\T]
+JBˆ\Ú[™Ê˜\ˆİ[Q[]™\P›ÙOX]ØZ]›ÙJİ[Q[]™\JJBˆÂˆ˜\ˆ]šY[˜ÙO\İ[Q[]™\P›ÙK”›Ûİ[[Y[ÂˆÚXÚÊİ[Q[]™\K”İ]\ĞÛÙOORİ]\ĞÛÙK“ÒÈ	‰‚ˆY]šY[˜ÙK‘Ù]›Ü\J˜İ\œ™[Ûİ\˜ÙHŠK‘Ù]›ÛÛX[Š
+H	‰‚ˆY]šY[˜ÙK‘Ù]›Ü\Jš[\[Y[][ÛÛÛ\]HŠK‘Ù]›ÛÛX[Š
+H	‰‚ˆY]šY[˜ÙK‘Ù]›Ü\J™[]™\P[İÙYŠK‘Ù]›ÛÛX[Š
+H	‰‚ˆY]šY[˜ÙK‘Ù]›Ü\JœÛ[ÚÙHŠK‘[[Y\˜]P\œ˜^J
+K”Ú[™ÛJ
+K‘Ù]›Ü\J˜İ\œ™[ŠK‘Ù]›ÛÛX[Š
+Kˆ˜\˜Ú]Xİ\™H™]š\Ú[Ûˆ[˜[Y]\È[]™\H[™X\šÜÈš[ÜˆÛ[ÚÙH]šY[˜ÙH\İÜšXØ[ŠNÂˆBˆ˜\ˆY™™Xİ]™TÛXŞHH[YØ][Û”İÜ™K”™XY
+\ÚĞ›İ[™’Y
+NÂˆÚXÚÊY™™Xİ]™TÛXŞOË”İ]\ÈOH\›İ™Yˆ	‰ˆYY™™Xİ]™TÛXŞKİ\œ™[	‰‚ˆY™™Xİ]™TÛXŞK‘Y™™Xİ]™Tİ]\ÈOH”ÕSWĞT“ÕSÈ‹ˆ˜\˜Ú]Xİ\™H™]š\Ú[Ûˆ[˜[Y]\ÈY™™Xİ]™H[YØ]Y]]Üš]HŠNÂˆÚXÚÊ[YØ][Û”İÜ™K’\İÜJ\ÚĞ›İ[™’Y
+KÛİ[OH›İ][™T™]š\Ú[ÛŠÌH	‰‚ˆ[YØ][Û”İÜ™K’\İÜJ\ÚĞ›İ[™’Y
+K•ZÙJ›İ][™T™]š\Ú[ÛŠK[
+Oˆ”İ]\ÈOH”™]›ÚÙYŠKˆ™[YØ][Ûˆ™]Z[œÈš[ÜˆİÛ™\ˆXÚ\Ú[ÛœÈŠNÂˆÚXÚÊ[YØ][Û”İÜ™K”™]›ÚÙJ\ÚĞ›İ[™’Y™]È\›İ™Q[YØ][Û”™\]Y\İ
+ˆİ[TÛXŞK”™]š\Ú[Û‹İ[TÛXŞK”ÛXŞTÚLM‹ˆ”‘U“ÒÑHˆ
+Èİ[TÛXŞK”ÛXŞTÚLMŠJK”İ]\ÈOH”™]›ÚÙY‹ˆ›İÛ™\ˆX^H™]›ÚÙHİ[H[YØ][ÛˆÚ]İ]™X\›İš[™È\˜Ú]Xİ\™HŠNÂˆ\Ú[™È
+˜\ˆ[œ™XYHH]ØZ]ÛY[‘Ù]\Ş[˜Ê\˜Ú]Xİ\™T]
+JBˆ\Ú[™È
+˜\ˆ›ÙHH]ØZ]›ÙJ[œ™XYJJBˆÚXÚÊ›ÙK”›Ûİ[[Y[‘Ù]›Ü\Jœİ]\ÈŠK‘Ù]İš[™Ê
+HOH’SÓÓTUH‹ˆœ™]š\ÙY\˜Ú]Xİ\™H™\]Z\™\ÈHœ™\Ú^XÚ]İÛ™\ˆ\›İ˜[ŠNÂˆ\Ú[™È
+˜\ˆ[˜[Y]YH]ØZ]ÛY[‘Ù]\Ş[˜ÊXY]
+JBˆ\Ú[™È
+˜\ˆ›ÙHH]ØZ]›ÙJ[˜[Y]Y
+JBˆÚXÚÊX›ÙK”›Ûİ[[Y[‘Ù]›Ü\Jœ[ˆŠK‘Ù]›Ü\J˜İ\œ™[ŠK‘Ù]›ÛÛX[Š
+H	‰‚ˆ›ÙK”›Ûİ[[Y[‘Ù]›Ü\Jœ[ˆŠBˆ‘Ù]›Ü\J™Y™™Xİ]™Tİ]\ÈŠK‘Ù]İš[™Ê
+HOH”ÕSWĞT“ÕSÈ‹ˆ˜\˜Ú]Xİ\™H™]š\Ú[Ûˆ[˜[Y]\È^\İ[™ÈXÚšXØ[XY[ˆŠNÂˆ\Ú[™È
+˜\ˆ›ØÚÙYH]ØZ]Üİ
+ÛY[XY]
+È‹ÙÙ[™\˜]H‹ˆXY™\]Y\İÚ]È^XİY™]š\Ú[ÛˆHˆJJBˆÚXÚÊ›ØÚÙY”İ]\ĞÛÙHOHİ]\ĞÛÙKÛÛ™›Xİ	‰‚ˆXY[Ù[][\ÈOH‹ˆœİ[H\˜Ú]Xİ\™H™]™\ˆ™XXÚ\ÈH[›š[™ÈYÙ[ŠNÂˆ\Ú[™È
+˜\ˆ›ØÚÙYXHH]ØZ]Üİ
+ÛY[XT]ˆ™]Èİ\XT™]šY]Ô™\]Y\İ
+[™Ú[™Y\š[™Ô[’YÙXÛÛ™[’\Ú
+JJBˆÚXÚÊ›ØÚÙYXK”İ]\ĞÛÙHOHİ]\ĞÛÙKÛÛ™›Xİ	‰‚ˆXS[Ù[”™]šY]ÙYš[\ËÛİ[OH›İ][™TXPÛİ[ˆœİ[H\˜Ú]Xİ\™HØ[››İ[š]X]H™]ÈPH™]šY]ÈÙˆÛÛİ\˜ÙHŠNÂˆÚXÚÊ™]È[™Ú[™Y\š[™Ò\ÜİYTİÜ™J\ÚÜÊK”™XY
+\ÚĞ›İ[™’Y™\İ[YY[’Y
+K’\ÜİY\Âˆ”Ú[™ÛJO’YOXY]XY™\Z\™Y\ÜİYK’Y
+K•™\šYšXØ][ÛœË[
+Oˆ^İ\œ™[
+Kˆ˜\˜Ú]Xİ\™H™]š\Ú[Ûˆ[˜[Y]\È™]š[İ\ÛH™XÛÜ™Y\ÜİYH™\šYšXØ][ÛˆŠNÂˆÚXÚÊY]Û[ÚÙTİÜ™K“\İ
+\ÚĞ›İ[™’YY]Û[ÚÙT[‹’Y
+K”Ú[™ÛJ
+H\ÈĞİ\œ™[™˜[ÙK™\šYšYY™˜[Ù_Kˆ˜\˜Ú]Xİ\™H™]š\Ú[ÛˆXZÙ\È\İÜšXØ[Û[ÚÙH]šY[˜ÙHİ[HÚ]İ][][™È]ŠNÂ‚ˆËÈ[™\[™[›Ú™XİÈ^\˜Ú\ÙHÛÛ[[İ\ÈİÛ™\‹X\›İ™YÙ[™\˜][Ûˆ[™ˆËÈÜİ[İÛ™Y[™Ù™‹Ú]›ÈRKØœ›İÜÙ\ˆÜ˜Ú\İ˜][™ÈH˜[œÚ][ÛœË‚ˆ\Ş[˜È\ÚÏ
+İš[™È\ÚÒY[\[Y[][Û”[ˆ[ŠOˆ™\\™U\œ›Û›Ú™Xİ
+İš[™È]JBˆÂˆ˜\ˆš^\™U\ÚÏ]\ÚÜËÜ™X]U\ÚÊ™]ÈÜ™X]U\ÚÔ™\]Y\İ
+]KˆÜ™X]H[ˆÙ™›[™Hİ]XÈÙXˆ[Y\ˆÚ][İ\ÙH[™Ù^X›Ø\™ÛÛ›ÛÈ‹İZY“™]ÑİZY
+
+K•Ôİš[™Ê“ˆŠJJNÂˆËÈœ™\Ú›Ú™XİÈÈ›İ[š\š]H›ÛHÙ[Xİ[ÛœÈÙˆ\ÚĞ›İ[™‚ˆËÈ^\˜Ú\ÙHH™X[İÛ™\ˆÙ[Xİ[ÛˆTH\Ú[™ÈÛ›HØ][ÙİYYš^\™BˆËÈ[Ù[ÎÈÙY\H›ÙXİ[ÛˆZ\ÜÚ[™Ë[[Ù[YZ\ÜÚ[ÛˆØ]H[Xİ‚ˆ›Ü™XXÚ
+˜\ˆ
+›ÛK[Ù[
+H[ˆ™]Ö×^Âˆ
+”ÛÙØ\™Q[™Ú[™Y\ˆ‹YÙ[›ÛS[Ù[Ù][™ÜË”™Y™\œ™YÛÙ\ŠKˆ
+“XYÛÙØ\™Q[™Ú[™Y\ˆ‹œ]Ù[ŒËNˆŠKˆ
+”XQ[™Ú[™Y\ˆ‹œ]Ù[ŒËNˆŠ_JBˆÂˆ\Ú[™È˜\ˆÙ[Xİ[ÛX]ØZ]Üİ
+ÛY[‹Ø\Kİ\ÚÜËÈŠÙš^\™U\ÚË’Y
+È‹ØYÙ[[[Ù[ËÈŠÜ›ÛKˆ™]ÈÙ]YÙ[›ÛS[Ù[™\]Y\İ
+[Ù[
+JNÂˆÚXÚÊÙ[Xİ[Û‹”İ]\ĞÛÙOORİ]\ĞÛÙK“ÒËˆ\œ›Ûš^\™HİÛ™\ˆÙ[XİÈ[ˆ[œİ[Y[Ù[ˆŠÜ›ÛJNÂˆBˆ˜\ˆš^\™Qš\œİZ[\šY]ÜËÛÛ[Z]\›Šš^\™U\ÚË’Y™]È[\šY]Õ\›”™\]Y\İ
+[œ]Ù[ŒËNˆŠKˆ™]È[\šY]Ô™\J•Ú]\™HH[Y\ˆÛÛ›ÛÏÈ‹˜[ÙJJNÂˆ˜\ˆš^\™P[œİÙ\Z[\šY]ÜËÛÛ[Z]\›Šš^\™U\ÚË’Y™]È[\šY]Õ\›”™\]Y\İ
+š^\™Qš\œİ“\İÙ\]Y[˜ÙKˆ”İ\İÜ[™™\Ù]ˆ›ÈÙ\™\ˆÜˆXÚØYÙ\Ëˆ‹œ]Ù[ŒËNˆŠKˆ™]È[\šY]Ô™\J”Úİ[H[Y\ˆÛÜšÈÙ™›[™OÈ‹YJJNÂˆ˜\ˆš^\™Q˜YZ[\šY]ÜËÛÛ[Z]ÜXÚYšXØ][ÛŠš^\™U\ÚË’Yš^\™P[œİÙ\‹“\İÙ\]Y[˜ÙKÜXĞ›İ[™ÛÛ[
+NÂˆ˜\ˆš^\™TÜXÏZ[\šY]ÜË\›İ™Jš^\™U\ÚË’Y™]È\›İ™TÜXÚYšXØ][Û”™\]Y\İ
+ˆš^\™Q˜Y”ÜXÚYšXØ][ÛˆK•™\œÚ[Û‹š^\™Q˜Y”ÜXÚYšXØ][Û‹”ÚLMŠJK”ÜXÚYšXØ][ÛˆNÂˆ˜\ˆ™]ÔİXÚÏYXÚ\Ú[Û”İÜ™K”›ÜÜÙJš^\™U\ÚË’Y™]È›ÜÜÙP\˜Ú]Xİ\™QXÚ\Ú[Û”™\]Y\İ
+ˆKš^\™TÜXË•™\œÚ[Û‹š^\™TÜXË”ÚLM‹XÚ›ÛÙŞK\İXÚÈ‹œİ]XÈ‹ÚÛÜÙHÙ™›[™Hš[\ÈÚ]›ÈXÚØYÙHX[˜YÙ\‹ˆ‹Âˆ™]Êœİ]XÈ‹”İ]XÈS[™˜]˜TØÜš\‹“Ù™›[™K›È[œİ[][Ûˆ‹“X[X[ÓH[\˜Xİ[Ûˆ‹œİ]XË]ÙXˆŠKˆ™]Êœ™XXİ‹”™XXİ[™\TØÜš\‹”™]\ØX›HRH‹”™\]Z\™\ÈHZ[Ş\İ[H‹[
+WK
+JNÂˆXÚ\Ú[Û”İÜ™K”™]šY]Êš^\™U\ÚË’YXÚ›ÛÙŞK\İXÚÈ‹™]È™]šY]Ğ\˜Ú]Xİ\™QXÚ\Ú[Û”™\]Y\İ
+ˆKK™]ÔİXÚË”›ÜÜØ[ÚLM‹\›İ™H‹œİ]XÈ‹T“Õ‘HŠÛ™]ÔİXÚË”›ÜÜØ[ÚLMŠJNÂˆ˜\ˆ™]Ôİ[OYXÚ\Ú[Û”İÜ™K”›ÜÜÙJš^\™U\ÚË’Y™]È›ÜÜÙP\˜Ú]Xİ\™QXÚ\Ú[Û”™\]Y\İ
+ˆKš^\™TÜXË•™\œÚ[Û‹š^\™TÜXË”ÚLM‹˜\˜Ú]Xİ\™K\İ[H‹›[Ù[\ˆ‹”Ú[\HÛÛ\Û™[›İ[™\šY\È›ÜˆHÛX[[Y\‹ˆ‹Âˆ™]Ê›[Ù[\ˆ‹”ÛX[]™[[Ù[\È‹“İÈÛÛ\^]H‹“X[X[[Ù[H›İ[™\šY\È‹[
+Kˆ™]Ê›^Y\œÈ‹‘[^Y\™Y\˜Ú]Xİ\™H‹‘^XÚ]\[™[˜ÚY\È‹‘^˜H›Ú[\œ]H‹[
+WK
+JNÂˆXÚ\Ú[Û”İÜ™K”™]šY]Êš^\™U\ÚË’Y˜\˜Ú]Xİ\™K\İ[H‹™]È™]šY]Ğ\˜Ú]Xİ\™QXÚ\Ú[Û”™\]Y\İ
+ˆKK™]Ôİ[K”›ÜÜØ[ÚLM‹\›İ™H‹›[Ù[\ˆ‹T“Õ‘HŠÛ™]Ôİ[K”›ÜÜØ[ÚLMŠJNÂˆ\Ú[™È˜\ˆš^\™T™XY[™\ÜÏX]ØZ]ÛY[‘Ù]\Ş[˜Ê‹Ø\Kİ\ÚÜËÈŠÙš^\™U\ÚË’Y
+È‹Ù˜YXZ[Ø\˜Ú]Xİ\™HŠNÂˆ\Ú[™È˜\ˆš^\™T™XY[™\ÜĞ›ÙOX]ØZ]›ÙJš^\™T™XY[™\ÜÊNÂˆ˜\ˆš^\™P\˜Ú]Xİ\™OYš^\™T™XY[™\ÜĞ›ÙK”›Ûİ[[Y[‘Ù]›Ü\J˜\˜Ú]Xİ\™TÚLMˆŠK‘Ù]İš[™Ê
+HNÂˆ˜\ˆš^\™T›ÜÜÙY[™]È[\[Y[][Û”[”İÜ™J\ÚÜË[\šY]ÜÊK”›ÜÜÙJš^\™U\ÚË’Yˆ™]ÈÙ[™\˜]R[\[Y[][Û”[”™\]Y\İ
+Kš^\™TÜXË•™\œÚ[Û‹š^\™TÜXË”ÚLM‹š^\™P\˜Ú]Xİ\™K
+Kˆœ]Ù[ŒËNˆ‹\›İ™Y[™Ú[™Y\”[‹“İ][™JNÂˆ™]\›ˆ
+š^\™U\ÚË’Yš^\™T›ÜÜÙY
+NÂˆBˆËÈHZ\ÜÚ[™È[™\[™[™]šY]Ù\ˆ]\İ›İX]™HH\X[HYZ]YˆËÈ[‹Ûİ\˜ÙH[ˆÜˆ]\™H™\Z\ˆ]]Üš^˜][Û‹‚ˆ˜\ˆ
+Z\ÜÚ[™Ô™]šY]Ù\•\ÚËZ\ÜÚ[™Ô™]šY]Ù\”[ŠOX]ØZ]™\\™U\œ›Û›Ú™Xİ
+“Z\ÜÚ[™È™]šY]Ù\ˆ™Y›YÚš^\™HŠNÂˆ˜\ˆZ\ÜÚ[™Ô™]šY]Ù\”]H‹Ø\Kİ\ÚÜËÈŠÛZ\ÜÚ[™Ô™]šY]Ù\•\ÚÎÂˆ\Ú[™Ê˜\ˆ™\Ù]™]šY]Ù\X]ØZ]Üİ
+ÛY[Z\ÜÚ[™Ô™]šY]Ù\”]
+È‹ØYÙ[[[Ù[ËÓXYÛÙØ\™Q[™Ú[™Y\ˆ‹ˆ™]ÈÙ]YÙ[›ÛS[Ù[™\]Y\İ
+[
+JJBˆÚXÚÊ™\Ù]™]šY]Ù\‹”İ]\ĞÛÙOORİ]\ĞÛÙK“ÒËœ™\Ù]™]šY]Ù\ˆÈ[š[œİ[YY˜][ŠNÂˆ˜\ˆZ\ÜÚ[™Ô™]šY]Ù\”™\]Y\İ[™]È\›İ™R[\[Y[][Û”[”™\]Y\İ
+KZ\ÜÚ[™Ô™]šY]Ù\”[‹”™]š\Ú[Û‹ˆZ\ÜÚ[™Ô™]šY]Ù\”[‹”[”ÚLM‹T“Õ‘HŠÛZ\ÜÚ[™Ô™]šY]Ù\”[‹”[”ÚLM‹ˆ™]È\œ›Û™\Z\]]Üš^˜][ÛŠÈ˜\šœÈ—K
+JNÂˆ\Ú[™Ê˜\ˆ[˜[YÚ]Z\ÜÚ[™Ô™]šY]Ù\X]ØZ]Üİ
+ÛY[Z\ÜÚ[™Ô™]šY]Ù\”]
+È‹Ú[\[Y[][Û‹\[‹Ø\›İ™H‹ˆZ\ÜÚ[™Ô™]šY]Ù\”™\]Y\İÚ]ÕX[T™\Z\[™]È\œ›Û™\Z\]]Üš^˜][ÛŠÈ˜\šœÈ—K
+_JJBˆ\Ú[™Ê˜\ˆ[˜[Y›ÙOX]ØZ]›ÙJ[˜[YÚ]Z\ÜÚ[™Ô™]šY]Ù\ŠJBˆÚXÚÊ[˜[YÚ]Z\ÜÚ[™Ô™]šY]Ù\‹”İ]\ĞÛÙOORİ]\ĞÛÙK˜Y™\]Y\İ	‰‚ˆ[˜[Y›ÙK”›Ûİ[[Y[‘Ù]›Ü\J™\œ›ÜˆŠK‘Ù]İš[™Ê
+OOH’S•SQÒS”Uˆ	‰‚ˆ™]È[\[Y[][Û”[”İÜ™J\ÚÜË[\šY]ÜÊK”™XY
+Z\ÜÚ[™Ô™]šY]Ù\•\ÚÊK”[Ë”İ]\ÏOH”›ÜÜÙYˆ	‰‚ˆ[™Ú[™Y\š[™ÔİÜ™K“]\İ
+Z\ÜÚ[™Ô™]šY]Ù\•\ÚÊH\È[	‰‚ˆ™]È\œ›ÛX[P]]Üš^˜][Û”İÜ™J\ÚÜÊK”™XY
+Z\ÜÚ[™Ô™]šY]Ù\•\ÚÊH\È[ˆš[˜[Y]]Üš]HZÙ\È™XÙY[˜ÙHİ™\ˆZ\ÜÚ[™È[Ù[ÈÚ]İ]YZ][™È[HÛÜšÈŠNÂˆ\Ú[™Ê˜\ˆZ\ÜÚ[™Ô™]šY]Ù\”™\ÜÛœÙOX]ØZ]Üİ
+ÛY[Z\ÜÚ[™Ô™]šY]Ù\”]
+È‹Ú[\[Y[][Û‹\[‹Ø\›İ™H‹Z\ÜÚ[™Ô™]šY]Ù\”™\]Y\İ
+JBˆ\Ú[™Ê˜\ˆ™Z™Xİ[ÛX]ØZ]›ÙJZ\ÜÚ[™Ô™]šY]Ù\”™\ÜÛœÙJJBˆÂˆÚXÚÊZ\ÜÚ[™Ô™]šY]Ù\”™\ÜÛœÙK”İ]\ĞÛÙOORİ]\ĞÛÙK”Ù\šXÙU[˜]˜Z[X›H	‰‚ˆ™Z™Xİ[Û‹”›Ûİ[[Y[‘Ù]›Ü\J™\œ›ÜˆŠK‘Ù]İš[™Ê
+OOH“SÑSÓ“ÕÒS”ÕSQˆ	‰‚ˆ™Z™Xİ[Û‹”›Ûİ[[Y[‘Ù]›Ü\J›Z\ÜÚ[™Ô›Û\ÈŠK‘[[Y\˜]P\œ˜^J
+K”Ù[Xİ
+O‘Ù]İš[™Ê
+JBˆ”Ù\]Y[˜ÙQ\]X[
+™]Ö×^È“XYÛÙØ\™Q[™Ú[™Y\ˆŸJKˆ˜ÛÛXš[™Y\›İ˜[™Y›YÚ™\ÜÈ^XİZ\ÜÚ[™È™]šY]Ù\ˆ›ÛHŠNÂˆBˆÚXÚÊ™]È[\[Y[][Û”[”İÜ™J\ÚÜË[\šY]ÜÊK”™XY
+Z\ÜÚ[™Ô™]šY]Ù\•\ÚÊK”[Ë”İ]\ÏOH”›ÜÜÙYˆ	‰‚ˆ[™Ú[™Y\š[™ÔİÜ™K“]\İ
+Z\ÜÚ[™Ô™]šY]Ù\•\ÚÊH\È[	‰‚ˆ™]È\œ›ÛX[P]]Üš^˜][Û”İÜ™J\ÚÜÊK”™XY
+Z\ÜÚ[™Ô™]šY]Ù\•\ÚÊH\È[ˆ›Z\ÜÚ[™È™]šY]Ù\ˆØ[››İYZ]ÛÛXš[™Y\›İ˜[Üˆ][˜ÚÛİ\˜ÙHÙ[™\˜][ÛˆŠNÂˆ\Ú[™Ê˜\ˆÜ™[˜\OX]ØZ]Üİ
+ÛY[Z\ÜÚ[™Ô™]šY]Ù\”]
+È‹Ú[\[Y[][Û‹\[‹Ø\›İ™H‹ˆZ\ÜÚ[™Ô™]šY]Ù\”™\]Y\İÚ]ÕX[T™\Z\[[JJBˆÚXÚÊÜ™[˜\K”İ]\ĞÛÙOORİ]\ĞÛÙK“ÒË›Ü™[˜\H[‹[Û›H\›İ˜[Ù\È›İ™\]Z\™H™]šY]Ù\ˆ[Ù[ÈŠNÂˆÛÙØ\™S[Ù[”›İ][™S[ÙO]YNÂˆÛÙØ\™S[Ù[”›İ][™R[š]X[Ûİ\˜ÙO]YNÂˆÛÙØ\™S[Ù[”›İ][™QØ]O[[ÂˆÛÙØ\™S[Ù[’[›ÙXÙT›İ][™T™YÜ™\ÜÚ[ÛY˜[ÙNÂˆ˜\ˆ\œ›ÛİÜ™O[™]È\œ›ÛX[P]]Üš^˜][Û”İÜ™J\ÚÜÊNÂˆ›Ü™XXÚ
+˜\ˆØÙ[˜\š[È[ˆ™]Ö×^È˜ÛÛ[[İ\È‹›Z\ÜÚ[™Ë\]‹›İ][Ù‹\ØÛÜHŸJBˆÂˆ˜\ˆ
+\œ›Û\ÚË\œ›Û[ŠOX]ØZ]™\\™U\œ›Û›Ú™Xİ
+•\œ›Ûš^\™HŠÜØÙ[˜\š[ÊNÂˆ˜\ˆ\œ›Û]H‹Ø\Kİ\ÚÜËÈŠİ\œ›Û\ÚÎÂˆ˜\ˆ\œ›Û™\]Y\İ[™]È\›İ™R[\[Y[][Û”[”™\]Y\İ
+K\œ›Û[‹”™]š\Ú[Û‹\œ›Û[‹”[”ÚLM‹ˆT“Õ‘HŠİ\œ›Û[‹”[”ÚLM‹™]È\œ›Û™\Z\]]Üš^˜][ÛŠˆØÙ[˜\š[ÏOH˜ÛÛ[[İ\ÈÖÈ˜\šœÈ—NœØÙ[˜\š[ÏOH›İ][Ù‹\ØÛÜHÖÈš[™^š[—N–È›Z\ÜÚ[™ËšœÈ—K
+JNÂˆ\Ú[™Ê˜\ˆXØÙ\YX]ØZ]Üİ
+ÛY[\œ›Û]
+È‹Ú[\[Y[][Û‹\[‹Ø\›İ™H‹\œ›Û™\]Y\İ
+JBˆÚXÚÊXØÙ\Y”İ]\ĞÛÙOORİ]\ĞÛÙK“ÒË›Û™H^XÚ][ˆ[™]\™H™\Z\ˆ\›İ˜[ˆŠÜØÙ[˜\š[ÊNÂˆ\Ú[™Ê˜\ˆ™\^OX]ØZ]Üİ
+ÛY[\œ›Û]
+È‹Ú[\[Y[][Û‹\[‹Ø\›İ™H‹\œ›Û™\]Y\İ
+JBˆÚXÚÊ™\^K”İ]\ĞÛÙOORİ]\ĞÛÙKÛÛ™›Xİ˜ÛÛXš[™YİÛ™\ˆ\›İ˜[Ø[››İ™H™\^YYˆŠÜØÙ[˜\š[ÊNÂˆ\œ›ÛX[P]]Üš^˜][ÛÈ[[[[ÂˆÛÛX›Ü˜][Û”Û˜\ÚİÈX[O[[Âˆ›ÜŠ˜\ˆÛLÜÛÜÛ
+ÊÊBˆÂˆ[[]\œ›ÛİÜ™K”™XY
+\œ›Û\ÚÊNÂˆX[OXY]ÛÛX”İÜ™K“]\İ
+\œ›Û\ÚÊNÂˆYŠ[[Ë”İ]OOH”İÜYŸX[OË’›Ø‹”İ]H\È]ØZ][™Õ™\šYšXØ][ÛˆˆÜˆ‘\ØØ[]YˆÜˆ‘˜Z[YŠXœ™XZÎÂˆ]ØZ]\ÚË‘[^JJNÂˆBˆ˜\ˆİ\œ™[Y[™Ú[™Y\š[™ÔİÜ™K“]\İ
+\œ›Û\ÚÊHNÂˆYŠØÙ[˜\š[ÏOH˜ÛÛ[[İ\ÈŠBˆÂˆ˜\ˆÛXŞO[™]È[™Ú[™Y\š[™Ñ[YØ][Û”İÜ™J\ÚÜÊK”™XY
+\œ›Û\ÚÊNÂˆ˜\ˆ›ÙÜ™\ÜÏ[™]È™\Z\”›ÙÜ™\ÜÔİÜ™J\ÚÜÊK”™XY
+\œ›Û\ÚËİ\œ™[’›Ø‹’Y
+NÂˆÚXÚÊ[[\ÈÔİ]Nˆ›İ[™ŸI‰X[OË’›Ø‹”İ]OOH]ØZ][™Õ™\šYšXØ][Ûˆ‰‰‚ˆÛXŞOË”›İ][™T™\Z\ˆ\ÈÈH›İ][™T™\Z\ˆ	‰‚ˆ›İ][™T™\Z\‹˜\Ù[[™T[’YOZ[[”[’Y	‰‚ˆ›İ][™T™\Z\‹”]Ë”Ù\]Y[˜ÙQ\]X[
+™]Ö×^È˜\šœÈŸJH	‰‚ˆ›İ][™T™\Z\‹“X^[][T™\Z\œÏOM	‰‚ˆ›ÙÜ™\ÜË][\ËÛİ[OL‰‰œ›ÙÜ™\ÜË][\Ë[
+OO˜K’[™\[™[İ]XÔ™\ÛÛ][ÛŠKˆœÚ[™ÛH\›İ˜[ÛÛ\]\ÈÙ[™\˜][Ûˆ\ÈÛÈ[™\[™[H™X\ÜÙ\ÜÙY[YØ]Y™\Z\œÎˆŠİX[OË’›Ø‹”™X\ÛÛŠNÂˆ˜\ˆ[]™\O[™]È[]™\Q]šY[˜ÙTİÜ™J\ÚÜÊK”™XY
+\œ›Û\ÚÊNÂˆËÈQUNˆHÙ]™[ˆ™\šYšXØ][Ûˆİ]\È]\İİ^H\İ[˜İ[™]\İˆËÈ›İÛÛ\ÙKˆÛÛ\]YÛİ\˜ÙHÙ[™\˜][Ûˆ[™[™\[™[İ]XÂˆËÈ™]šY]È™]™\ˆY˜[˜ÙHZ[İXØÙ\ÜË\İ^Xİ][Û‹\İ\ÜËˆËÈ[˜İ[Û˜[™\šYšXØ][ÛˆÜˆ[]™\H™XY[™\ÜÈÚ]İ][™\[™[ˆËÈ]X[YšYY[[YH]šY[˜ÙKÚXÚ›Èİ\ÜY›Ùš[Hİ\Y\Ë‚ˆÚXÚÊY[]™\K‘[]™\P[İÙY	‰ˆY[]™\K‘[™Ú[™Y\š[™ĞÛÛ\]H	‰ˆY[]™\K”›ÙXİXØÙ\Y	‰‚ˆ[]™\K•™\šYšXØ][Û‹Z[İ]\ÏOH““ÕÕ‘T’Q’QQˆ	‰‚ˆ[]™\K•™\šYšXØ][Û‹‘[˜İ[Û˜[İ]\ÏOH““ÕÕ‘T’Q’QQˆ	‰‚ˆ
+[]™\K•™\šYšXØ][Û‹”İYÙH\È”ÓÕTÑWÑÑS‘TUQˆÜˆ”ÕUP×ÒS”ÔPÕSÓ—ĞÓÓTUHŠH	‰‚ˆ[]™\K›ØÚÙ\œËÛÛZ[œÊ”UPSQ’QQÕ‘T’Q’PĞUSÓ—Ô‘TURT‘QŠH	‰‚ˆ[]™\K›ØÚÙ\œËÛÛZ[œÊ”“ÑPÕĞPĞÑTSÑWÔ‘TURT‘QŠKˆ˜ÛÛ[[İ\ÈÛİ\˜ÙK[Û›HX[HØ[››İÛÛ\ÙHİ]XÈ™]šY]È[ÈZ[[˜İ[Û˜[™\šYšXØ][ÛˆÜˆ[]™\HŠNÂˆBˆ[ÙHYŠØÙ[˜\š[ÏOH›İ][Ù‹\ØÛÜHŠBˆÚXÚÊ[[\ÈÔİ]Nˆ›İ[™ŸH	‰ˆX[OË’›Ø‹”İ]OOH‘\ØØ[]Yˆ	‰‚ˆX[K’›Ø‹”™X\ÛÛOH”‘TRT—ÔĞÓÔWÕ’SÓUSÓˆˆ	‰ˆİ\œ™[’›Ø‹’YOZ[[”[’Y	‰‚ˆİ\œ™[’›Ø‹”İ]OOH‘Ù[™\˜]Yˆ	‰ˆ™]È™\Z\”›ÙÜ™\ÜÔİÜ™J\ÚÜÊK”™XY
+\œ›Û\ÚËİ\œ™[’›Ø‹’Y
+K][\ËÛİ[OLˆ›İ][Ù‹\ØÛÜH›İ][™H™\Z\ˆ\ØØ[]\ÈÛ˜ÙHÚ]İ]^ÜÚ[™ÈX[X[™\Z\ˆ\›İ˜[ÜˆÜš][™ÈØ[™Y]HÛİ\˜ÙHŠNÂˆ[ÙBˆÚXÚÊ[[\ÈÔİ]Nˆ”İÜY‹™X\ÛÛˆ”‘TRT—ÔĞÓÔWÕ’SÓUSÓˆŸH	‰‚ˆİ\œ™[’›Ø‹”İ]OOH‘Ù[™\˜]Y‰‰X[H\È[	‰›™]È[™Ú[™Y\š[™Ñ[YØ][Û”İÜ™J\ÚÜÊK”™XY
+\œ›Û\ÚÊH\È[ˆ›Z\ÜÚ[™È]\™H]İÜÈ[™Ù™ˆÚ]İ]Ü˜[[™Èœ›ØY\ˆ]]Üš]HÜˆ\ØØ\™[™ÈÙ[™\˜]YÛİ\˜ÙHŠNÂˆ˜\ˆ™\™XY[™]È\œ›ÛX[P]]Üš^˜][Û”İÜ™J™]È\ÚÔİÜ™J›Ûİ
+JK”™XY
+\œ›Û\ÚÊNÂˆÚXÚÊ™\™XYË”İ]OOZ[[Ë”İ]I‰œ™\™XYË”[’YOZ[[Ë”[’Yˆ\œ›Û]]Üš]H\È\˜X›HXÜ›ÜÜÈİÜ™H™XÛÛœİXİ[ÛˆŠÜØÙ[˜\š[ÊNÂˆB‚ˆËÈÚ[][]H[\œ\YÜİ[İÛ™YYZ\ÜÚ[Ûˆ[™HÜ˜\Ú™]ÙY[ˆš[™[™ÂˆËÈ[™ÛÛX›Ü˜][Ûˆ\Ü]ÚÚ]İ][›ÚÚ[™ÈH[Ù[Üˆ™\Ù][™Èˆİ]K‚ˆ›Ü™XXÚ
+˜\ˆ[™Ù™”ØÙ[˜\š[È[ˆ™]Ö×^È˜Ø[˜Ù[‹œ™\İ\XÛZ[YY‹œ™\İ\X›İ[™ŸJBˆÂˆ˜\ˆ
+[™Ù™•\ÚË[™Ù™”[ŠOX]ØZ]™\\™U\œ›Û›Ú™Xİ
+•\œ›ÛİÜš^\™HŠÚ[™Ù™”ØÙ[˜\š[ÊNÂˆ˜\ˆ\›İ™Y[™Ù™[™]È[\[Y[][Û”[”İÜ™J\ÚÜË[\šY]ÜÊK\›İ™J[™Ù™•\ÚËˆ™]È\›İ™R[\[Y[][Û”[”™\]Y\İ
+K[™Ù™”[‹”™]š\Ú[Û‹[™Ù™”[‹”[”ÚLM‹ˆT“Õ‘HŠÚ[™Ù™”[‹”[”ÚLM‹™]È\œ›Û™\Z\]]Üš^˜][ÛŠÈ˜\šœÈ—K
+JJNÂˆ˜\ˆ[™Ù™”[Y[™Ú[™Y\š[™ÔİÜ™K”İ\
+[™Ù™•\ÚË\›İ™Y[™Ù™‹\ÙP\›İ™YX[P]]Üš^˜][ÛYJNÂˆÚXÚÊ\œ›ÛİÜ™K”™XY
+[™Ù™•\ÚÊH\ÈÔİ]NˆÛZ[YYŸHÛZ[YY[™Ù™ˆ	‰ˆÛZ[YY[™Ù™‹”[’YOZ[™Ù™”[‹’Yˆ™]\™H]]Üš]H\ÈÛÛœİ[YYH^XİHÛ™H[ˆ™Y›Ü™H[Ù[[›ØØ][ÛˆŠNÂˆYŠ[™Ù™”ØÙ[˜\š[ÏOHœ™\İ\X›İ[™ŠBˆÂˆ[™Ú[™Y\š[™ÔİÜ™K”İ\\ÚÊ[™Ù™•\ÚË[™Ù™”[‹’Y[Y\‹Z[\™˜XÙHŠNÂˆ[™Ú[™Y\š[™ÔİÜ™KÛÛ\]U\ÚÊ[™Ù™•\ÚË[™Ù™”[‹’Y[Y\‹Z[\™˜XÙH‹™]È[™Ú[™Y\š[™ĞÚ[™ÙTÙ]
+ˆ”Ø]™HÛÛ\]Hš^\™H[Kˆ‹Û™]È[™Ú[™Y\š[™Ñš[PÚ[™ÙJš[™^š[‹‘[H‹ˆYØİ\H[[›ÙO]ÛˆYIÜİ\	Ï”İ\Ø]ÛØÜš\Ü˜ÏIØ\šœÉÏÜØÜš\Ø›ÙOÚ[ˆŠWKˆÈ’[™\[™[H™\šYH™Z]š[Ü‹ˆ—JJNÂˆ[™Ú[™Y\š[™ÔİÜ™K”İ\\ÚÊ[™Ù™•\ÚË[™Ù™”[‹’Y[Y\‹\İ]HŠNÂˆ[™Ú[™Y\š[™ÔİÜ™KÛÛ\]U\ÚÊ[™Ù™•\ÚË[™Ù™”[‹’Y[Y\‹\İ]H‹™]È[™Ú[™Y\š[™ĞÚ[™ÙTÙ]
+ˆ”Ø]™H^Xİš^\™H™Z]š[Ü‹ˆ‹Û™]È[™Ú[™Y\š[™Ñš[PÚ[™ÙJ˜\šœÈ‹™Z]š[Üˆ‹˜ÛÛœÛÛK›ÙÊ	Ü›İ][™K[Û™IÊNØÛÛœÛÛK›ÙÊ	Ü›İ][™K]ÛÉÊNÈŠWKˆÈ’[™\[™[H™\šYH™Z]š[Ü‹ˆ—JJNÂˆ[™Ú[™Y\š[™ÔİÜ™K‘š[š\Ú
+[™Ù™•\ÚË[™Ù™”[‹’YYK[
+NÂˆËÈ^\˜Ú\ÙHH^Xİ›ÙXİ[Ûˆš[™[™ÈÚ]İ]\Ü]Ú‚ˆ˜\ˆš[™\]\[ÙŠ[™Ú[™Y\š[™Ñ[YØ][Û”İÜ™JK‘Ù]Y]Ù
+š[™\œ›Û‹Ş\İ[K”™Y›Xİ[Û‹š[™[™Ñ›YÜË’[œİ[˜Ù_Ş\İ[K”™Y›Xİ[Û‹š[™[™Ñ›YÜË“›Û”X›XÊHNÂˆ˜\ˆ›İ[™™\]Y\İJİ\ÛÛX›Ü˜][Û”™\]Y\İÊXš[™\‹’[›ÚÙJ™]È[™Ú[™Y\š[™Ñ[YØ][Û”İÜ™J\ÚÜÊKÚ[™Ù™•\ÚË[™Ù™”[‹’YJNÂˆÚXÚÊ›İ[™™\]Y\İ\È›İ[	‰\œ›ÛİÜ™K”™XY
+[™Ù™•\ÚÊOË”İ]OOH›İ[™‹ˆ™š^\™HÚ[][]\ÈHÛÛ\]YÛİ\˜ÙH[™›İ[™ÛXŞH™Y›Ü™H\Ü]ÚŠNÂˆBˆYŠ[™Ù™”ØÙ[˜\š[ÏOH˜Ø[˜Ù[ŠBˆ[™Ú[™Y\š[™ÔİÜ™K’[\œ\
+[™Ù™•\ÚË[™Ù™”[‹’Y
+NÂˆ[ÙBˆ\œ›ÛİÜ™K”™XÛİ™\Š
+NÂˆÚXÚÊ\œ›ÛİÜ™K”™XY
+[™Ù™•\ÚÊH\ÈÔİ]Nˆ”İÜYŸHİÜY[™Ù™ˆ	‰‚ˆİÜY[™Ù™‹”™X\ÛÛOJ[™Ù™”ØÙ[˜\š[ÏOH˜Ø[˜Ù[È“ÕÓ‘T—ĞĞSÑSQˆ”“ĞÑTÔ×ÒS•T”•TQŠI‰‚ˆY]ÛÛX”İÜ™K“]\İ
+[™Ù™•\ÚÊH\È[	‰‚ˆ™]È[™Ú[™Y\š[™Ñ[YØ][Û”İÜ™J\ÚÜÊK”™XY
+[™Ù™•\ÚÊOË”İ]\ÈOH\›İ™Y‹ˆœİÜÜ™\İ\Ø[››İX]™H[ˆÜœ[ˆXİ]™H]\™KYš[HÜ˜[ˆŠÚ[™Ù™”ØÙ[˜\š[ÊNÂˆYŠ[™Ù™”ØÙ[˜\š[ÏOHœ™\İ\XÛZ[YYŠY[™Ú[™Y\š[™ÔİÜ™K’[\œ\
+[™Ù™•\ÚË[™Ù™”[‹’Y
+NÂˆB‚ˆÛÛœÛÛK•Üš]S[™J	”TÑHˆSÑSQ”‘QHPĞÑTSÑNˆTÔÈØÚXÚÜßHÚXÚÜÈŠNÂŸB™š[˜[BÂˆÛY[Ë‘\ÜÜÙJ
+NÂˆYˆ
+\\È›İ[
+BˆÂˆ]ØZ]\”İÜ\Ş[˜Ê
+NÂˆ]ØZ]\‘\ÜÜÙP\Ş[˜Ê
+NÂˆBˆHÈ\™XİÜK‘[]J›Ûİ™Xİ\œÚ]™NˆYJNÈBˆØ]Ú
+SÑ^Ù\[ÛŠHÈÊˆÚ[™İÜÈX^H™[X\ÙHÔS]HØÚÜÈY\ˆ›ØÙ\ÜÈ^]ˆ
+‹ÈBŸB‚‚‹ËÈH™YØ]]™HÚÚ[\İ]\İ^\˜Ú\ÙHHÙ[Z[™[H›Û‹SPQˆY\\‹‚‹ËÈ›È]™HÛ[XHØ[È\™H\›Z]Y[ˆ\È[Ù[Yœ™YHİZ]K‚œÙX[YÛ\ÜÈ\ÙL”™Z™Xİ[™^XİY[\šY]ÈˆR[\šY]Ó[Ù[ÂˆX›XÈ\ÚÏ[\šY]Ô™\Oˆ\ÚĞ\Ş[˜Êİš[™ÈØš™Xİ]™KˆT™XYÛ›S\İ[\šY]ÓY\ÜØYÙOˆY\ÜØYÙ\Ëİš[™È[Ù[ˆØ[˜Ù[][Û•ÚÙ[ˆØ[˜Ù[][ÛŠHO‚ˆ›İÈ™]È[˜[YÜ\˜][Û‘^Ù\[ÛŠ•[™^XİY[\šY]È[Ù[[›ØØ][ÛˆŠNÂˆX›XÈ\ÚÏİš[™Ïˆ˜Y\Ş[˜Êİš[™ÈØš™Xİ]™KˆT™XYÛ›S\İ[\šY]ÓY\ÜØYÙOˆY\ÜØYÙ\Ëİš[™È[Ù[ˆØ[˜Ù[][Û•ÚÙ[ˆØ[˜Ù[][ÛŠHO‚ˆ›İÈ™]È[˜[YÜ\˜][Û‘^Ù\[ÛŠ•[™^XİYÜXÚYšXØ][Ûˆ[Ù[[›ØØ][ÛˆŠNÂŸB‚œÙX[YÛ\ÜÈ\ÙLØ][ÙÈˆSÛ[XS[Ù[Ø][ÙÂÂˆX›XÈ\ÚÏT™XYÛ›S\İİš[™Ïˆ\İ\Ş[˜ÊØ[˜Ù[][Û•ÚÙ[ˆØ[˜Ù[][ÛŠHO‚ˆ\ÚË‘œ›ÛT™\İ[T™XYÛ›S\İİš[™ÏŠ™]Ö×HÈœ]Ù[ŒËNˆ‹œ]Ù[Œ‹KXÛÙ\ŒMˆˆJNÂŸBœÙX[YÛ\ÜÈ\ÙLYš\ÛÜˆˆP\˜Ú]Xİ\™PYš\ÛÜ‚ÂˆX›XÈ\ÚÏ\˜Ú]Xİ\™T™XÛÛ[Y[™][Ûˆ™XÛÛ[Y[™\Ş[˜Êˆİš[™ÈØš™Xİ]™Kİš[™È\›İ™YÜXÚYšXØ][Û‹İš[™È[Ù[ˆİš[™ÈÜXËØ[˜Ù[][Û•ÚÙ[ˆØ[˜Ù[][ÛŠBˆÂˆYˆ
+[Ù[OHœ]Ù[ŒËNˆˆÜXÈOH˜\˜Ú]Xİ\™K\İ[Hˆˆ[Øš™Xİ]™KÛÛZ[œÊ˜Ø[İ[]Üˆ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[YÛ›Ü™PØ\ÙJHˆX\›İ™YÜXÚYšXØ][Û‹ÛÛZ[œÊ›Ù™›[™H‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[YÛ›Ü™PØ\ÙJJBˆ›İÈ™]È^Ù\[ÛŠYš\ÛÜˆ™XÙZ]™YÜ›Û™È\›İ™Y\ÚËÛ[Ù[ÛÛ^ŠNÂˆ™]\›ˆ\ÚË‘œ›ÛT™\İ[
+™]È\˜Ú]Xİ\™T™XÛÛ[Y[™][ÛŠˆ›Z[š[X[[[Ù[\È‹’ÙY\Ù™›[™HØ[İ[][Ûˆ™Z]š[Üˆİ˜ZYÚ›ÜØ\™ˆ‹ˆ™]È\˜Ú]Xİ\™SÜ[Û–×HÂˆ™]Ê›Z[š[X[[[Ù[\È‹”ÛX[[Ù[\È‹ˆ‘\™Xİ[™\İX›H‹“[Ü™HX[X[›İ[™\šY\È‹[
+Kˆ™]Ê˜ÛX[‹[^Y\œÈ‹“^Y\™YİXİ\™H‹ˆ”İšXİ\ˆ\[™[˜ÚY\È‹“[Ü™Hš[\È[™›Ú[\œ]H‹[
+BˆJJNÂˆBŸB‚‚œÙX[YÛ\ÜÈ\ÙL‘˜Y[Ù[ˆT›Ú™Xİ˜Y[Ù[ÂˆX›XÈ›ÛÛ™]\›•Ü›Û™ÔİXÚÈÈÙ]ÈÙ]ÈBˆX›XÈ›ÛÛÛZ][™^ÈÙ]ÈÙ]ÈBˆX›XÈ›ÛÛ™XÛİ™\“ÛÛÜœ™Xİ[ÛˆÈÙ]ÈÙ]ÈBˆX›XÈ›ÛÛ[˜[YY]Y]HÈÙ]ÈÙ]ÈBˆX›XÈ›ÛÛ[˜[Y]ÈÙ]ÈÙ]ÈBˆX›XÈ›ÛÛX[›Ü›YYX[šY™\İÈÙ]ÈÙ]ÈBˆX›XÈ›ÛÛ™XÛİ™\’[˜[YX[šY™\İÈÙ]ÈÙ]ÈBˆX›XÈ[[][\ÈÈÙ]Èš]˜]HÙ]ÈBˆX›XÈİš[™È[’[œ]ÈÙ]Èš]˜]HÙ]ÈHHˆÂˆX›XÈİš[™ÈÜš]R[œ]ÈÙ]Èš]˜]HÙ]ÈHHˆÂ‚ˆX›XÈ\ÚÏT™XYÛ›S\İ[›™Y›Ú™Xİš[Oˆ[\Ş[˜Êˆİš[™ÈØš™Xİ]™Kİš[™È\›İ™YÜXÚYšXØ][Û‹İš[™È[Ù[ˆØ[˜Ù[][Û•ÚÙ[ˆØ[˜Ù[][ÛŠBˆÂˆ[’[œ]H\›İ™YÜXÚYšXØ][ÛÂˆ[][\ÊÊÎÂˆ˜\ˆÛÜœ™Xİ]™HH\›İ™YÜXÚYšXØ][Û‹ÛÛZ[œÊˆ‘’SHSˆÓÔ”‘PÕSÓˆ‘TURT‘Qˆ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+NÂˆYˆ
+XÛÜœ™Xİ]™HT™XÛİ™\’[˜[YX[šY™\İ
+BˆÂˆYˆ
+X[›Ü›YYX[šY™\İ
+Bˆ›İÈ™]ÈİÜ™Q˜Z[\™J’S•SQÔ“Ò‘PÕÔSˆŠNÂˆYˆ
+[˜[YY]Y]JBˆ™]\›ˆ\ÚË‘œ›ÛT™\İ[T™XYÛ›S\İ[›™Y›Ú™Xİš[OŠˆÛ™]È[›™Y›Ú™Xİš[Jš[™^š[‹ŠWJNÂˆYˆ
+[˜[Y]
+Bˆ™]\›ˆ\ÚË‘œ›ÛT™\İ[T™XYÛ›S\İ[›™Y›Ú™Xİš[OŠˆÛ™]È[›™Y›Ú™Xİš[J‹‹‹Ûİ]ÚYKšœÈ‹•[œØY™HÛİ\˜ÙH]ŠWJNÂˆBˆYˆ
+XÛÜœ™Xİ]™HT™XÛİ™\“ÛÛÜœ™Xİ[ÛŠBˆÂˆYˆ
+™]\›•Ü›Û™ÔİXÚÊBˆ™]\›ˆ\ÚË‘œ›ÛT™\İ[T™XYÛ›S\İ[›™Y›Ú™Xİš[OŠˆÛ™]È[›™Y›Ú™Xİš[J”›ÙÜ˜[K˜ÜÈ‹•[™^XİY“‘U›Ú™XİŠWJNÂˆYˆ
+ÛZ][™^
+Bˆ™]\›ˆ\ÚË‘œ›ÛT™\İ[T™XYÛ›S\İ[›™Y›Ú™Xİš[OŠˆÛ™]È[›™Y›Ú™Xİš[J˜\šœÈ‹“Z\ÜÚ[™Èœ›İÜÙ\ˆ[HÚ[ŠWJNÂˆBˆ™]\›ˆ\ÚË‘œ›ÛT™\İ[T™XYÛ›S\İ[›™Y›Ú™Xİš[OŠˆÛ™]È[›™Y›Ú™Xİš[Jš[™^š[‹“Ù™›[™H[Y\ˆ[\™˜XÙHŠKˆ™]È[›™Y›Ú™Xİš[J˜\šœÈ‹’Ù^X›Ø\™[™[İ\ÙH[™\œÈŠWJNÂˆB‚ˆX›XÈ\ÚÏİš[™ÏˆÜš]P\Ş[˜Êİš[™ÈØš™Xİ]™Kİš[™È\›İ™YÜXÚYšXØ][Û‹ˆİš[™È[Ù[[›™Y›Ú™Xİš[Hš[KT™XYÛ›S\İ›Ú™Xİ˜Yš[Oˆ™]š[İ\ËˆØ[˜Ù[][Û•ÚÙ[ˆØ[˜Ù[][ÛŠBˆÂˆÜš]R[œ]H\›İ™YÜXÚYšXØ][ÛÂˆ™]\›ˆ\ÚË‘œ›ÛT™\İ[
+š[K”]OHš[™^š[‚ˆÈQĞÕTH[[›ÙO]ÛˆYWœİ\”İ\Ø]ÛØÜš\Ü˜ÏW˜\šœ×ÜØÜš\Ø›ÙOÚ[ˆ‚ˆˆ™Øİ[Y[™Ù][[Y[RY
+	Üİ\	ÊK˜Y]™[\İ[™\Š	ØÛXÚÉË
+
+HOˆßJNÈŠNÂˆBŸB‚œÙX[YÛ\ÜÈ\ÙLÑ˜ZÙSXY‘˜XİÜHˆSXYÚ]ÛY[˜XİÜBÂˆX›XÈ]Y]YOİš[™ÏˆXÚšXØ[XY™\Y\ÈÈÙ]ÈHH™]Ê
+NÂˆX›XÈ]Y]YOİš[™Ïˆ[\šY]Ô™\Y\ÈÈÙ]ÈHH™]Ê
+NÂˆX›XÈ]Y]YOİš[™ÏˆÜXÚYšXØ][Û‘˜Z[\™\ÈÈÙ]ÈHH™]Ê
+NÂˆX›XÈ\İİš[™ÏˆÜXÚYšXØ][ÛÛÜœ™Xİ[Û”›Û\ÈÈÙ]ÈHH×NÂˆX›XÈ\İİš[™ÏˆÜXÚYšXØ][Û“\İY\ÜØYÙ\ÈÈÙ]ÈHH×NÂˆX›XÈ\İ[ˆÜXÚYšXØ][Û“İÛ™\‘XÚ\Ú[ÛÛİ[ÈÈÙ]ÈHH×NÂˆX›XÈ\İİš[™Ïˆ[\šY]ĞÛÜœ™Xİ[Û”›Û\ÈÈÙ]ÈHH×NÂˆX›XÈ\İİš[™ÏˆXÚšXØ[XYÛÜœ™Xİ[Û”›Û\ÈÈÙ]ÈHH×NÂˆX›XÈ\İXYYÙ[\œÜÙOˆ\œÜÙ\ÈÈÙ]ÈHH×NÂˆX›XÈ\İİš[™Ïˆ[Ù[ÈÈÙ]ÈHH×NÂˆX›XÈ[Ş\İ[TÛXÚY\ÔÙY[ˆÈÙ]Èš]˜]HÙ]ÈBˆX›XÈ[[İÙYÛÛÔÙY[ˆÈÙ]Èš]˜]HÙ]ÈBˆX›XÈÚ]Ü[ÛœÏÈ\İ˜]]™UÛÛÜ[ÛœÈÈÙ]Èš]˜]HÙ]ÈBˆX›XÈ[ÚÚ[ÛÛ^ÔÙY[ˆÈÙ]Èš]˜]HÙ]ÈB‚ˆX›XÈPÚ]ÛY[Ü™X]Jİš[™È[Ù[XYYÙ[\œÜÙH\œÜÙJBˆÂˆ\œÜÙ\ËY
+\œÜÙJNÂˆ[Ù[ËY
+[Ù[
+NÂˆ™]\›ˆ™]È˜ZÙPÚ]ÛY[
+\Ë\œÜÙJNÂˆB‚ˆš]˜]HÙX[YÛ\ÜÈ˜ZÙPÚ]ÛY[
+ˆ\ÙLÑ˜ZÙSXY‘˜XİÜH\™[XYYÙ[\œÜÙH\œÜÙJHˆPÚ]ÛY[ˆÂˆX›XÈ\ÚÏÚ]™\ÜÛœÙOˆÙ]™\ÜÛœÙP\Ş[˜ÊˆQ[[Y\˜X›OÚ]Y\ÜØYÙOˆY\ÜØYÙ\ËÚ]Ü[ÛœÏÈÜ[ÛœÈH[ˆØ[˜Ù[][Û•ÚÙ[ˆØ[˜Ù[][Û•ÚÙ[ˆHY˜][
+BˆÂˆ˜\ˆ\İÜHHY\ÜØYÙ\Ë•Ğ\œ˜^J
+NÂˆYˆ
+\İÜK[JHOˆK”›ÛK•˜[YHOHœŞ\İ[Hˆ	‰‚ˆK•^ËÛÛZ[œÊ–[İH\™H‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+HOHYJHˆÜ[ÛœÏË’[œİXİ[ÛœÏËÛÛZ[œÊ–[İH\™H‹ˆİš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+HOHYJBˆ\™[”Ş\İ[TÛXÚY\ÔÙY[ŠÊÎÂˆ\™[[İÙYÛÛÔÙY[ˆ
+ÏHÜ[ÛœÏË•ÛÛÏËÛİ[ÏÈÂˆYˆ
+Ü[ÛœÏË•ÛÛÈ\ÈÈÛİ[ˆˆJH\™[“\İ˜]]™UÛÛÜ[ÛœÈHÜ[ÛœÎÂˆYˆ
+\İÜK[JHOˆK”›ÛK•˜[YHOHœŞ\İ[Hˆ	‰‚ˆK•^ËÛÛZ[œÊ“ÕÓ‘T‹T‘U’QUÑQS”Õ•PÕSÓˆÓÓ•V‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+HOHYJHˆÜ[ÛœÏË’[œİXİ[ÛœÏËÛÛZ[œÊ“ÕÓ‘T‹T‘U’QUÑQS”Õ•PÕSÓˆÓÓ•V‹ˆİš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+HOHYJBˆ\™[”ÚÚ[ÛÛ^ÔÙY[ŠÊÎÂˆYˆ
+\œÜÙHOHXYYÙ[\œÜÙK’[\šY]ÊBˆ\™[’[\šY]ĞÛÜœ™Xİ[Û”›Û\ËY˜[™ÙJ\İÜBˆ•Ú\™JHOˆK”›ÛHOHÚ]›ÛK•\Ù\ˆ	‰‚ˆK•^ËÛÛZ[œÊœ™]š[İ\È™\ÜÛœÙHZ]\ˆ™\X]Y‹ˆİš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[YÛ›Ü™PØ\ÙJHOHYJBˆ”Ù[Xİ
+HOˆK•^JJNÂˆYˆ
+\œÜÙHOHXYYÙ[\œÜÙK”ÜXÚYšXØ][ÛŠBˆÂˆ\™[”ÜXÚYšXØ][Û“\İY\ÜØYÙ\ËY
+\İÜK“\İ
+
+K•^ÏÈˆŠNÂˆ\™[”ÜXÚYšXØ][Û“İÛ™\‘XÚ\Ú[ÛÛİ[ËY
+\İÜKÛİ[
+HO‚ˆK”›ÛHOHÚ]›ÛK•\Ù\ˆ	‰‚ˆK•^Ë”İ\ÕÚ]
+“İÛ™\ˆ™\]Z\™[Y[XÚ\Ú[Ûˆ‹ˆİš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+HOHYJJNÂˆ\™[”ÜXÚYšXØ][ÛÛÜœ™Xİ[Û”›Û\ËY˜[™ÙJ\İÜBˆ•Ú\™JHOˆK”›ÛHOHÚ]›ÛK•\Ù\ˆ	‰‚ˆK•^ËÛÛZ[œÊœ™]š[İ\È™\ÜÛœÙHØ\È[\H‹ˆİš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[YÛ›Ü™PØ\ÙJHOHYJBˆ”Ù[Xİ
+HOˆK•^JJNÂˆYˆ
+\™[”ÜXÚYšXØ][Û‘˜Z[\™\ËÛİ[ˆ
+Bˆ›İÈ™]ÈİÜ™Q˜Z[\™J\™[”ÜXÚYšXØ][Û‘˜Z[\™\Ë‘\]Y]YJ
+JNÂˆBˆYˆ
+\œÜÙHOHXYYÙ[\œÜÙK•XÚšXØ[XY
+Bˆ\™[•XÚšXØ[XYÛÜœ™Xİ[Û”›Û\ËY˜[™ÙJ\İÜBˆ•Ú\™JHOˆK”›ÛHOHÚ]›ÛK•\Ù\ˆ	‰‚ˆK•^ËÛÛZ[œÊ”™X\ÛÛˆ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+HOHYJBˆ”Ù[Xİ
+HOˆK•^JJNÂˆYˆ
+\œÜÙHOHXYYÙ[\œÜÙK’[\šY]È	‰‚ˆ\™[’[\šY]Ô™\Y\ËÛİ[ˆ
+Bˆ™]\›ˆ\ÚË‘œ›ÛT™\İ[
+™]ÈÚ]™\ÜÛœÙJ™]ÈÚ]Y\ÜØYÙJˆÚ]›ÛK\ÜÚ\İ[\™[’[\šY]Ô™\Y\Ë‘\]Y]YJ
+JJJNÂˆYˆ
+\œÜÙHOHXYYÙ[\œÜÙK•XÚšXØ[XY	‰‚ˆ\™[•XÚšXØ[XY™\Y\ËÛİ[ˆ
+Bˆ™]\›ˆ\ÚË‘œ›ÛT™\İ[
+™]ÈÚ]™\ÜÛœÙJ™]ÈÚ]Y\ÜØYÙJˆÚ]›ÛK\ÜÚ\İ[\™[•XÚšXØ[XY™\Y\Ë‘\]Y]YJ
+JJJNÂˆ˜\ˆ^H\œÜÙHİÚ]ÚˆÂˆXYYÙ[\œÜÙK’[\šY]ÈO‚ˆˆˆÈ›Y\ÜØYÙHˆ•ÚÈ\™H[İ\ˆ[[™Y\Ù\œÏÈ‹œ™XYQ›Ü”ÜXÚYšXØ][Ûˆ™˜[Ù_Hˆˆ‹ˆXYYÙ[\œÜÙK”ÜXÚYšXØ][ÛˆO‚ˆ
+ˆÈ›Ú™XİÛØ[[ˆÙ™›[™H\œÛÛ˜[›İ\È˜XÚÙ\‹ˆˆ
+ÂˆˆÈÈÛÜ™HÛÜšÙ›İ×“Û™HİÛ™\ˆØ]™\È›İ\È[™ÙX\˜Ú\È[Hˆ
+Âˆ›ØØ[HÚ]İ]ÛİYXØÛİ[Ëˆˆ
+ÂˆˆÈÈ\İX›HXØÙ\[˜ÙHÜš]\šXW‘Ú]™[ˆ[ˆÙ™›[™Hœ›İÜÙ\‹ˆ
+ÂˆÚ[ˆH\Ù\ˆÜ™X]\ÈH›İKH›İH\œÚ\İÈY\ˆ™\İ\ˆˆ
+Âˆ‘Ú]™[ˆHÙX\˜Ú˜\ÙKH™\İ[ÈÛÛZ[ˆX]Ú[™È›İ\Ëˆˆ
+ÂˆˆÈÈÛÛœİ˜Z[×“Û›HØØ[]K›È™[[İH\[™[˜ÚY\ËˆŠKˆXYYÙ[\œÜÙK\˜Ú]Xİ\™HO‚ˆˆˆÈœ™XÛÛ[Y[™YÜ[Û’Yˆœİ]XË]ÙXˆ‹œ˜][Û˜[Hˆ“Ù™›[™Hœ›İÜÙ\ˆİÜ˜YÙH\È›ÜÜ[Û˜]Kˆ‹›Ü[ÛœÈ–ŞÈšYˆœİ]XË]ÙXˆ‹›X™[ˆ”İ]XÈS[™˜]˜TØÜš\‹˜™[™Yš]ˆ•ÛÜšÜÈÙ™›[™H‹˜Y[Ù™ˆˆ“X[X[ÓH‹œ[[YT›Ùš[RYˆœİ]XË]ÙXˆŸKÈšYˆœ™XXİ‹›X™[ˆ”™XXİ[™\TØÜš\‹˜™[™Yš]ˆÛÛ\Û™[È‹˜Y[Ù™ˆˆZ[ÛÛÈ‹œ[[YT›Ùš[RY›[W_Hˆˆ‹ˆXYYÙ[\œÜÙK•XÚšXØ[XYO‚ˆˆˆÈœİ[[X\HˆZ[HZ[š[X[Ù™›[™H›İ\È\XØ][ÛˆÚ]ÛÜšÚ[™ÈÛÛ›ÛÈ[™\œÚ\İ[˜ÙKˆ‹\ÚÜÈ–ŞÈšYˆ˜Ü™X]K]ZH‹]HˆÜ™X]HHœ›İÜÙ\ˆ[\™˜XÙH‹™\ØÜš\[ÛˆˆÜ™X]HXØÙ\ÜÚX›HÛÛ›ÛÈ›Üˆ›İ\È[™ÙX\˜Ú‹™\[™ÓÛˆ–×K˜XØÙ\[˜ÙPÜš]\šXH–ÈH\Ù\ˆØ[ˆ\H[ÈH›İHY]Üˆ[™ÛXÚÈØ]™H—_KÈšYˆœ\œÚ\İ[›İ\È‹]Hˆ”Ø]™H›İ\È[™Ú\™HÙX\˜Ú‹™\ØÜš\[ÛˆˆÛÛ›™XİÛÛ›ÛÈÈœ›İÜÙ\ˆØØ[İÜ˜YÙH[™[\[Y[ÙX\˜Ú™Z]š[Üˆ‹™\[™ÓÛˆ–È˜Ü™X]K]ZH—K˜XØÙ\[˜ÙPÜš]\šXH–È”Ø]™Y›İ\Èİ\š]™HH[YÙH™[ØY‹HÙX\˜Ú™]\›œÈX]Ú[™È›İ\È—_WK\İİ˜]YŞH–È’[™\[™[HÚXÚÈ]ÛˆÛXÚÜÈ\Ú[™ÈÙ^X›Ø\™[™[İ\ÙH‹”™[ØY[™™\šYH\œÚ\İ[˜ÙH—Kœš\ÚÜÈ–È”İ]XÈÙXˆ[[YH\È›İY][™\[™[H]X[YšYY—_Hˆˆ‹ˆÈOˆ›İÈ™]È^Ù\[ÛŠ•[šÛ›İÛˆPQˆ\œÜÙHŠBˆNÂˆ™]\›ˆ\ÚË‘œ›ÛT™\İ[
+™]ÈÚ]™\ÜÛœÙJˆ™]ÈÚ]Y\ÜØYÙJÚ]›ÛK\ÜÚ\İ[^
+JJNÂˆB‚ˆX›XÈP\Ş[˜Ñ[[Y\˜X›OÚ]™\ÜÛœÙU\]OˆÙ]İ™X[Z[™Ô™\ÜÛœÙP\Ş[˜ÊˆQ[[Y\˜X›OÚ]Y\ÜØYÙOˆY\ÜØYÙ\ËÚ]Ü[ÛœÏÈÜ[ÛœÈH[ˆØ[˜Ù[][Û•ÚÙ[ˆØ[˜Ù[][Û•ÚÙ[ˆHY˜][
+HO‚ˆ›İÈ™]È›İİ\ÜY^Ù\[ÛŠ“›Û‹\İ™X[Z[™È›Ø™KˆŠNÂ‚ˆX›XÈØš™XİÈÙ]Ù\šXÙJ\HÙ\šXÙU\KØš™XİÈÙ\šXÙRÙ^HH[
+HOˆ[ÂˆX›XÈ›ÚY\ÜÜÙJ
+HÈBˆBŸB‚œÙX[YÛ\ÜÈ\ÙL•XÚšXØ[XY[›™\ˆˆR[\[Y[][Û”[›™\‚ÂˆX›XÈ[][\ÈÈÙ]Èš]˜]HÙ]ÈB‚ˆX›XÈ\ÚÏ[\[Y[][Û“İ][™Oˆ[\Ş[˜Êˆİš[™ÈØš™Xİ]™Kİš[™ÈÜXÚYšXØ][Û‹ˆ˜Y\˜Ú]Xİ\™T™XY[™\ÜÈ\˜Ú]Xİ\™Kİš[™È[Ù[ˆØ[˜Ù[][Û•ÚÙ[ˆØ[˜Ù[][ÛŠBˆÂˆYˆ
+[Ù[OHœ]Ù[ŒËNˆˆˆ[Øš™Xİ]™KÛÛZ[œÊ[Y\ˆ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[YÛ›Ü™PØ\ÙJHˆ\ÜXÚYšXØ][Û‹ÛÛZ[œÊ›Ù™›[™Hœ›İÜÙ\ˆ[Y\ˆ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[YÛ›Ü™PØ\ÙJHˆX\˜Ú]Xİ\™K”™XYQ›Ü”Ûİ\˜ÙQÙ[™\˜][Ûˆˆ\˜Ú]Xİ\™K\›İ™YÚÚXÙ\ËÛİ[OHˆˆ\˜Ú]Xİ\™K\›İ™YÚÚXÙ\ÖÌK”[[YT›Ùš[RYOHœİ]XË]ÙXˆŠBˆ›İÈ™]È^Ù\[ÛŠ•XÚšXØ[XY™XÙZ]™YÜ›Û™ÈİÛ™\‹X\›İ™Y[™Ù™ˆŠNÂˆ][\ÊÊÎÂˆ™]\›ˆ\ÚË‘œ›ÛT™\İ[
+™]È[\[Y[][Û“İ][™Jˆ’[\[Y[[ˆÙ™›[™H[Y\ˆ[ˆÛÈÙ\\˜][H\İX›HZ[\İÛ™\Ëˆ‹ˆÂˆ™]È[\[Y[][Û•ÛÜšÒ][J[Y\‹Z[\™˜XÙH‹ˆZ[XØÙ\ÜÚX›H[Y\ˆÛÛ›ÛÈ‹ˆ’[\[Y[SÛÛ›ÛÈ\Ú[™ÈH\›İ™Yİ]XÈÙXˆİXÚËˆ‹ˆ×KˆÈ]ÛœÈ\™HÜ\˜X›H\Ú[™È[İ\ÙH[™Ù^X›Ø\™—JKˆ™]È[\[Y[][Û•ÛÜšÒ][J[Y\‹\İ]H‹ˆÛÛ›™Xİ[Y\ˆİ]H™Z]š[Üˆ‹ˆ•Üš]HZ[ˆ˜]˜TØÜš\ÈX[˜YÙHİ\]\ÙH[™™\Ù]ˆ‹ˆÈ[Y\‹Z[\™˜XÙH—KˆÈ”İ\Y˜[˜Ù\ÈH\Ü^YY[Y\ˆ‹”™\Ù]™]\›œÈÈ™\›È—JBˆKˆÈ‘^Xİ]H[™\[™[œ›İÜÙ\ˆ[İ\ÙH[™Ù^X›Ø\™ÚXÚÜÈ‹ˆ•˜[Y]Hİ]XÈš[H\[™[˜ÚY\ÈÚ]İ]™]ÛÜšÈ—KˆÈ”İ]XÈÙXˆ^Xİ][Ûˆ\È›İ]X[YšYYÛˆ\ÈÜİ—JJNÂˆBŸB‚œÙX[YÛ\ÜÈ\ÙM[™Ú[™Y\š[™Ó[Ù[ˆQ[™Ú[™Y\š[™Õ\ÚÓ[Ù[ÂˆX›XÈ›ÛÛ›İ][™S[ÙHÈÙ]ÈÙ]ÈBˆX›XÈ›ÛÛ[›ÙXÙT›İ][™T™YÜ™\ÜÚ[ÛˆÈÙ]ÈÙ]ÈBˆX›XÈ›ÛÛ›İ][™R[š]X[Ûİ\˜ÙHÈÙ]ÈÙ]ÈBˆX›XÈ\ÚĞÛÛ\][Û”Ûİ\˜ÙO›ÛÛÈ›İ][™QØ]HÈÙ]ÈÙ]ÈBˆX›XÈ\ÚĞÛÛ\][Û”Ûİ\˜ÙO›ÛÛÈ›İ][™Q[\™YÈÙ]ÈÙ]ÈBˆš]˜]H\Ş[˜È\ÚÏ[™Ú[™Y\š[™ĞÚ[™ÙTÙ]ˆØZ]›Ü”›İ][™QØ]J[™Ú[™Y\š[™ĞÚ[™ÙTÙ]Ú[™Ù\ËØ[˜Ù[][Û•ÚÙ[ˆÚÙ[ŠBˆÂˆ›İ][™Q[\™YË•TÙ]™\İ[
+YJNÂˆYŠ›İ][™QØ]H\È›İ[
+X]ØZ]›İ][™QØ]K•\ÚË•ØZ]\Ş[˜ÊÚÙ[ŠNÂˆ™]\›ˆÚ[™Ù\ÎÂˆBˆX›XÈ\İİš[™Ïˆ\ÜÚYÛ™YYÈÈÙ]ÈHH×NÂˆX›XÈ[™]š[İ\Ñš[PÛİ[Û”ÙXÛÛ™\ÚÈÈÙ]Èš]˜]HÙ]ÈHHLNÂ‚ˆX›XÈ\ÚÏ[™Ú[™Y\š[™ĞÚ[™ÙTÙ]ˆ[\[Y[\Ş[˜Ê[™Ú[™Y\š[™Õ\ÚÒ[œ][œ]ˆØ[˜Ù[][Û•ÚÙ[ˆØ[˜Ù[][ÛŠBˆÂˆYˆ
+[œ]”[‹”İ]\ÈOH\›İ™YˆZ[œ]”[‹İ\œ™[ˆ[œ]”[‹”[”ÚLM‹“[™İOHˆ[œ]”[‹“[Ù[OHœ]Ù[ŒËNˆˆˆZ[œ]\˜Ú]Xİ\™K”™XYQ›Ü”Ûİ\˜ÙQÙ[™\˜][Ûˆˆ[œ]\˜Ú]Xİ\™K\˜Ú]Xİ\™TÚLMˆOH[œ]”[‹\˜Ú]Xİ\™TÚLMŠBˆ›İÈ™]È^Ù\[ÛŠ”ÛÙØ\™Q[™Ú[™Y\ˆØ\È›İÚ]™[ˆHİ\œ™[\›İ™Y[ˆŠNÂˆ\ÜÚYÛ™YYËY
+[œ]•ÛÜšÒ][K’Y
+NÂˆYˆ
+[œ]”™\Z\ˆ\ÈÈH™\Z\ŠBˆÂˆYˆ
+™\Z\‹‘š[™[™ÜËÛİ[OHHˆ™\Z\‹[İÙY]Ë”Ú[™ÛJ
+HOH˜\šœÈˆˆZ[œ]‘^\İ[™Ñš[\Ë[JˆOˆ‹”]OH˜\šœÈŠJBˆ›İÈ™]È^Ù\[ÛŠ”™\Z\ˆÛÛ^Ø\È›İ›İ[™ÈÜšYÚ[˜[PHÛİ\˜ÙHŠNÂˆËÈ[™]ËY[™XØÙ\[˜ÙH\Ù\ÈHØ[YH^XİYY]X]\šX[^˜][Û‚ˆËÈ\ÈHXİX[PQˆYÙ[[ˆ\œÚ\İÈ]ÈÓÓTUH˜[Y]YˆËÈ™\XÙ[Y[›İYÚH^\İ[™ÈÔS]KÔPHÛÛÜ™[˜]Ü‹‚ˆ˜\ˆÛİ\˜ÙHH[œ]‘^\İ[™Ñš[\Ë”Ú[™ÛJˆOˆ‹”]OH˜\šœÈŠNÂˆ˜\ˆ™Y›Ü™HHÛİ\˜ÙKÛÛ[•š[Q[™
+	×‰Ë	×‰ÊNÂˆ˜\ˆY\ˆH›İ][™S[ÙBˆÈ™\Z\‹‘š[™[™ÜË”Ú[™ÛJ
+K‘]šY[˜ÙKÛÛZ[œÊœ›İ][™K[Û™H‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+BˆÈ™Y›Ü™K”™\XÙJœ›İ][™K[Û™H‹œ›İ][™KYš^Y[Û™H‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+Bˆˆ™Y›Ü™K”™\XÙJœ›İ][™K]ÛÈ‹œ›İ][™KYš^Y]ÛÈ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+Bˆˆ™Y›Ü™K”™\XÙJ˜ÛÛœÛÛK›ÙÊ	Üİ\	ÊH‹ˆ˜ÛÛœÛÛK›ÙÊ	Ü™\Z\™Yİ\	ÊH‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+NÂˆYˆ
+Y\ˆOH™Y›Ü™JBˆ›İÈ™]È^Ù\[ÛŠ‘š^\™H™\Z\ˆY›İš[™^XİÛİ\˜ÙHŠNÂˆYŠ›İ][™S[ÙH	‰ˆ[›ÙXÙT›İ][™T™YÜ™\ÜÚ[ÛŠBˆY\ŠÏH—˜ÛÛœÛÛK›ÙÊ	Ü›İ][™KZ[›ÙXÙY\™YÜ™\ÜÚ[Û‰ÊNÈÂˆ˜\ˆY]ÈHœÛÛ”Ù\šX[^™\‹”Ù\šX[^™J™]ÈÂˆİ[[X\HH”™\Z\™YH\›İ™Yİ\[™\ˆÚ]İ][ÙYZ[™Èœ›İÜÙ\ˆ[Kˆ‹ˆY]ÈH™]Ö×HÈ™]ÈÂˆ]HÛİ\˜ÙK”]Û^H™Y›Ü™K™]Õ^HY\‚ˆHKˆ™\šYšXØ][Û“›İ\ÈH™]Ö×HÈ’[™\[™[HÚXÚÈİ\]Ûˆ™Z]š[ÜˆˆBˆJNÂˆ˜\ˆÚ[™Ù\ÏSXY”ÛÙØ\™Q[™Ú[™Y\‹\T™\Z\‘Y]ÊY]Ë™\Z\‹[œ]‘^\İ[™Ñš[\ÊNÂˆ™]\›ˆ›İ][™S[ÙOÕØZ]›Ü”›İ][™QØ]JÚ[™Ù\ËØ[˜Ù[][ÛŠN•\ÚË‘œ›ÛT™\İ[
+Ú[™Ù\ÊNÂˆBˆYˆ
+[œ]•ÛÜšÒ][K’YOH[Y\‹Z[\™˜XÙHŠBˆ™]\›ˆ\ÚË‘œ›ÛT™\İ[
+™]È[™Ú[™Y\š[™ĞÚ[™ÙTÙ]
+ˆÜ™X]YH™X[œ›İÜÙ\ˆ[\™˜XÙHÚ]XØÙ\ÜÚX›H[Y\ˆÛÛ›ÛËˆ‹ˆÛ™]È[™Ú[™Y\š[™Ñš[PÚ[™ÙJš[™^š[‹œ›İÜÙ\ˆ[HÚ[‹ˆYØİ\H[[›ÙO]ÛˆYIÜİ\	Ï”İ\Ø]ÛØÜš\Ü˜ÏIØ\šœÉÏÜØÜš\Ø›ÙOÚ[ˆŠWKˆÈ“Ü[ˆHœ›İÜÙ\ˆ[™ÚXÚÈÙ^X›Ø\™[™[İ\ÙH™Z]š[Üˆ—JJNÂˆYˆ
+[œ]•ÛÜšÒ][K’YOH[Y\‹\İ]HŠBˆÂˆ™]š[İ\Ñš[PÛİ[Û”ÙXÛÛ™\ÚÈH[œ]‘^\İ[™Ñš[\ËÛİ[Âˆ™]\›ˆ\ÚË‘œ›ÛT™\İ[
+™]È[™Ú[™Y\š[™ĞÚ[™ÙTÙ]
+ˆÛÛ›™XİY[Y\ˆİ]HÈHİ\]Ûˆ[™™\Ù]™Z]š[Ü‹ˆ‹ˆÛ™]È[™Ú[™Y\š[™Ñš[PÚ[™ÙJ˜\šœÈ‹ÛÛ\]H[Y\ˆ[\˜Xİ[ÛœÈ‹ˆ›İ][™R[š]X[Ûİ\˜ÙBˆÈ™Øİ[Y[™Ù][[Y[RY
+	Üİ\	ÊK˜Y]™[\İ[™\Š	ØÛXÚÉË
+
+OOØÛÛœÛÛK›ÙÊ	Ü›İ][™K[Û™IÊNØÛÛœÛÛK›ÙÊ	Ü›İ][™K]ÛÉÊNßJNÈ‚ˆˆ™Øİ[Y[™Ù][[Y[RY
+	Üİ\	ÊK˜Y]™[\İ[™\Š	ØÛXÚÉË
+
+HOˆÈÛÛœÛÛK›ÙÊ	Üİ\	ÊNÈJNÈŠWKˆÈ•™\šYH[Y\ˆ[İ™[Y[[™™\Ù]Ú]İ][Ù[ÛZ[\È—JJNÂˆBˆ›İÈ™]È^Ù\[ÛŠ•[˜\›İ™Y\ÚÈÙ[È[™Ú[™Y\ˆŠNÂˆBŸB‚œÙX[YÛ\ÜÈ\ÙM˜ZÙSXY‘˜XİÜHˆSXYÚ]ÛY[˜XİÜBÂˆX›XÈ]Y]YOİš[™Ïˆ™\ÜÛœÙ\ÈÈÙ]ÈHH™]Ê
+NÂˆX›XÈ]Y]YOİš[™Ïˆ˜Z[\™\ÈÈÙ]ÈHH™]Ê
+NÂˆX›XÈ\İİš[™ÏˆÛÜœ™Xİ[Û”™X\ÛÛœÈÈÙ]ÈHH×NÂˆX›XÈ\İİš[™Ïˆ\Ù\”›Û\ÈÈÙ]ÈHH×NÂˆX›XÈ\İİš[™Ïˆ]\ÓØœÙ\˜][ÛœÈÈÙ]ÈHH×NÂˆX›XÈ[][\ÈÈÙ]Èš]˜]HÙ]ÈBˆX›XÈ\İXYYÙ[\œÜÙOˆ\œÜÙ\ÈÈÙ]ÈHH×NÂˆX›XÈ\İİš[™Ïˆ[Ù[ÈÈÙ]ÈHH×NÂˆX›XÈ›ÛÛŞ\İ[TÛXŞTÙY[ˆÈÙ]Èš]˜]HÙ]ÈBˆX›XÈ›ÛÛ›ÕÛÛÈÈÙ]Èš]˜]HÙ]ÈBˆX›XÈ›ÛÛ\ÚÑ\ØÜš\[Û”ÙY[ˆÈÙ]Èš]˜]HÙ]ÈB‚ˆX›XÈPÚ]ÛY[Ü™X]Jİš[™È[Ù[XYYÙ[\œÜÙH\œÜÙJBˆÂˆ[Ù[ËY
+[Ù[
+NÂˆ\œÜÙ\ËY
+\œÜÙJNÂˆ™]\›ˆ™]È˜ZÙJ\ÊNÂˆB‚ˆš]˜]HÙX[YÛ\ÜÈ˜ZÙJ\ÙM˜ZÙSXY‘˜XİÜH\™[
+HˆPÚ]ÛY[ˆÂˆX›XÈ\ÚÏÚ]™\ÜÛœÙOˆÙ]™\ÜÛœÙP\Ş[˜ÊˆQ[[Y\˜X›OÚ]Y\ÜØYÙOˆY\ÜØYÙ\ËÚ]Ü[ÛœÏÈÜ[ÛœÈH[ˆØ[˜Ù[][Û•ÚÙ[ˆØ[˜Ù[][Û•ÚÙ[ˆHY˜][
+BˆÂˆ\™[][\ÊÊÎÂˆYˆ
+\™[‘˜Z[\™\ËÛİ[ˆ
+Bˆ›İÈ™]ÈİÜ™Q˜Z[\™J\™[‘˜Z[\™\Ë‘\]Y]YJ
+JNÂˆ˜\ˆ\İÜHHY\ÜØYÙ\Ë•Ğ\œ˜^J
+NÂˆ\™[•\Ù\”›Û\ËY˜[™ÙJ\İÜK•Ú\™JHOˆK”›ÛHOHÚ]›ÛK•\Ù\ŠBˆ”Ù[Xİ
+HOˆK•^ÏÈˆŠJNÂˆ\™[“›ÕÛÛÈHÜ[ÛœÏË•ÛÛÈ\È[Ü[ÛœË•ÛÛËÛİ[OHÂˆ\™[]\ÓØœÙ\˜][ÛœËY˜[™ÙJ\İÜK•Ú\™JHO‚ˆK”›ÛHOHÚ]›ÛK•\Ù\ˆ	‰ˆK•^Ë”İ\ÕÚ]
+ˆ’ÔÕÓÑHUTÈ‘PQSÓ“H‘TÕS‹ˆİš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+HOHYJK”Ù[Xİ
+HOˆK•^JJNÂˆ\™[ÛÜœ™Xİ[Û”™X\ÛÛœËY˜[™ÙJ\İÜBˆ•Ú\™JHOˆK”›ÛHOHÚ]›ÛK•\Ù\ˆ	‰‚ˆK•^ËÛÛZ[œÊ”™X\ÛÛˆ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+HOHYJBˆ”Ù[Xİ
+HOˆK•^JJNÂˆYˆ
+\™[”™\ÜÛœÙ\ËÛİ[ˆ
+Bˆ™]\›ˆ\ÚË‘œ›ÛT™\İ[
+™]ÈÚ]™\ÜÛœÙJ™]ÈÚ]Y\ÜØYÙJˆÚ]›ÛK\ÜÚ\İ[\™[”™\ÜÛœÙ\Ë‘\]Y]YJ
+JJJNÂˆ\™[”Ş\İ[TÛXŞTÙY[ˆH
+Ü[ÛœÏË’[œİXİ[ÛœÏËÛÛZ[œÊˆ”›Ù™\ÜÚ[Û˜[˜XÚÜİÜNˆ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+HÏÈ˜[ÙJHˆ\İÜK[JHOˆK”›ÛK•˜[YHOHœŞ\İ[Hˆ	‰‚ˆK•^ËÛÛZ[œÊ”›Ù™\ÜÚ[Û˜[˜XÚÜİÜNˆ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+HOHYJNÂˆ\™[•\ÚÑ\ØÜš\[Û”ÙY[ˆH\İÜK[JHOˆK”›ÛK•˜[YHOH\Ù\ˆˆ	‰‚ˆK•^ËÛÛZ[œÊ˜Ü™X]K]ZH‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+HOHYJNÂˆ\™[“›ÕÛÛÈHÜ[ÛœÏË•ÛÛÈ\È[Ü[ÛœË•ÛÛËÛİ[OHÂˆ™]\›ˆ\ÚË‘œ›ÛT™\İ[
+™]ÈÚ]™\ÜÛœÙJˆ™]ÈÚ]Y\ÜØYÙJÚ]›ÛK\ÜÚ\İ[ˆˆˆÈœİ[[X\Hˆ’[\[Y[YÛÛ\]Hœ›İÜÙ\ˆRH›Üˆ\›İ™Y›İ\È\ÚËˆ‹™š[\È–ŞÈœ]ˆš[™^š[‹œ\œÜÙHˆÛÛ\]H›İ\È[HÚ[‹˜ÛÛ[ˆYØİ\H[[›ÙO]Û”Ø]™OØ]ÛØ›ÙOÚ[ˆŸWK™\šYšXØ][Û“›İ\È–È•\İØ]š[™È›İ\È[ˆœ›İÜÙ\ˆ]\ˆ—_HˆˆŠJJNÂˆBˆX›XÈP\Ş[˜Ñ[[Y\˜X›OÚ]™\ÜÛœÙU\]OˆÙ]İ™X[Z[™Ô™\ÜÛœÙP\Ş[˜ÊˆQ[[Y\˜X›OÚ]Y\ÜØYÙOˆY\ÜØYÙ\ËÚ]Ü[ÛœÏÈÜ[ÛœÈH[ˆØ[˜Ù[][Û•ÚÙ[ˆØ[˜Ù[][Û•ÚÙ[ˆHY˜][
+HO‚ˆ›İÈ™]È›İİ\ÜY^Ù\[ÛŠ•\ÚÈ›İØÛÛ\È›Ûœİ™X[Z[™ËˆŠNÂˆX›XÈØš™XİÈÙ]Ù\šXÙJ\HÙ\šXÙU\KØš™XİÈÙ\šXÙRÙ^HH[
+HOˆ[ÂˆX›XÈ›ÚY\ÜÜÙJ
+HÈBˆBŸB‚œÙX[YÛ\ÜÈ\ÙMTXS[Ù[ˆTXTÛİ\˜ÙT™]šY]Ù\‚ÂˆX›XÈ›ÛÛ›İ][™S[ÙHÈÙ]ÈÙ]ÈBˆX›XÈ\İİš[™Ïˆ™]šY]ÙYš[\ÈÈÙ]ÈHH×NÂˆX›XÈ\İİš[™Ïˆ™]šY]ÙYÛİ\˜ÙTİ]\ÈÈÙ]ÈHH×NÂˆX›XÈ\İİš[™Ïˆ™\Z\‘›Øİ\Ô]ÈÈÙ]ÈHH×NÂ‚ˆX›XÈ\ÚÏXQš[P\ÜÙ\ÜÛY[ˆ™]šY]Ğ\Ş[˜ÊˆXT™]šY]Ò[œ][œ]Ø[˜Ù[][Û•ÚÙ[ˆØ[˜Ù[][ÛŠBˆÂˆYˆ
+TXT™]šY]ÔİÜ™K’\Ô™]šY]ØX›TÛİ\˜ÙJˆ[œ]”Ûİ\˜ÙT[‹”İ]K[œ][š[\ËÛİ[
+Hˆ[œ]”[‹”İ]\ÈOH\›İ™YˆZ[œ]”[‹İ\œ™[ˆ[œ]”[‹”[”ÚLMˆOH[œ]”Ûİ\˜ÙT[‹”[”ÚLMˆˆ[œ]”[‹“[Ù[OHœ]Ù[ŒËNˆˆˆZ[œ]\˜Ú]Xİ\™K”™XYQ›Ü”Ûİ\˜ÙQÙ[™\˜][Ûˆˆ[œ]\˜Ú]Xİ\™K\˜Ú]Xİ\™TÚLMˆOH[œ]”[‹\˜Ú]Xİ\™TÚLMˆˆ[œ][š[\ËÛİ[\ÈHÜˆˆˆˆZ[œ][š[\Ë[JˆOˆ‹”]OH[œ]‘š[K”]	‰‚ˆ‹”ÚLMˆOH[œ]‘š[K”ÚLMŠJBˆ›İÈ™]È^Ù\[ÛŠ’[™\[™[PH™XÙZ]™YÜ›Û™ÈÛİ\˜ÙHÜˆİ[H\›İ˜[ŠNÂˆ™]šY]ÙYš[\ËY
+[œ]‘š[K”]
+NÂˆ™]šY]ÙYÛİ\˜ÙTİ]\ËY
+[œ]”Ûİ\˜ÙT[‹”İ]JNÂˆYˆ
+[œ]”™\Z\‘›Øİ\È\ÈÈÛİ[ˆˆH›Øİ\ÊBˆÂˆYˆ
+[œ]‘š[K”]OH˜\šœÈˆˆ›Øİ\Ë[JˆOˆ‹”]OH[œ]‘š[K”]ˆ‹Û\ÜÚYšXØ][ÛˆOH’[\[Y[][Û‘Y™XİŠJBˆ›İÈ™]È^Ù\[ÛŠ”™\Z\ˆPHÛİ›Ü™ZYÛˆš[HØÛÜHÜˆ[˜ÛÛ™š\›YYš[™[™ÈŠNÂˆ™\Z\‘›Øİ\Ô]ËY
+[œ]‘š[K”]
+NÂˆBˆYŠ›İ][™S[ÙJBˆ™]\›ˆ\ÚË‘œ›ÛT™\İ[
+™]ÈXQš[P\ÜÙ\ÜÛY[
+’[™\[™[İ]XÈ›İ][™Hš^\™H™]šY]Ëˆ‹ˆ[œ]‘š[K”]OH˜\šœÈˆ	‰ˆ[œ]‘š[KÛÛ[ÛÛZ[œÊœ›İ][™K]ÛÈ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+BˆÈÛ™]ÈXQš[™[™Ê“XZ›Üˆ‹”İ\Y˜[˜Ù\ÈH\Ü^YY[Y\ˆ‹ˆ˜ÛÛœÛÛK›ÙÊ	Ü›İ][™K]ÛÉÊH‹”™\XÙHHÙXÛÛ™š^\™HY™Xİ[ˆH^XİÛİ\˜ÙKˆŠWBˆˆ×KˆÈÚXÚÈ[Y\ˆ™Z]š[Üˆ[ˆHÙ\\˜][H]]Üš^™Y[[YH\İˆ—JJNÂˆ™]\›ˆ\ÚË‘œ›ÛT™\İ[
+[œ]‘š[K”]OH˜\šœÈ‚ˆÈ™]ÈXQš[P\ÜÙ\ÜÛY[
+ˆ•H[Y\ˆÛÙH™YÚ\İ\œÈH]Ûˆ\İ[™\ˆ]XÚÜÈH\œÚ\İ[[Y\‹ˆ‹ˆÛ™]ÈXQš[™[™Ê“XZ›Üˆ‹”İ\Y˜[˜Ù\È[Y\ˆİ]H‹ˆ•H[™\ˆÙÜÈİ\]Ù\È›İ\]HHš\ÚX›H[Y\‹ˆ‹ˆ’[\[Y[[Y\ˆİ]H[™ÚXÚÈ]Ú]H™X[œ›İÜÙ\ˆŠWKˆÈÛXÚÈİ\[™ØœÙ\™HH[Y\ˆY\ˆÙ]™\˜[ÙXÛÛ™È—KˆÛ™]ÈXR[\[Y[][Û‘]šY[˜ÙJˆXPXØÙ\[˜ÙT›Ú™Xİ[Û‹’Y[YJ[œ]”[ŠK‘š\œİ
+
+K’Yˆ[œ]‘š[KÛÛ[Ë‹“X]“Z[Š[œ]‘š[KÛÛ[“[™İ
+WKˆHØ]™Yš[X\HÛİ\˜ÙHÛÛœİXİ›İšY\È[ˆ[\[Y[][Ûˆ[™XØ]Ü‹ˆŠKˆ™]ÈXR[\[Y[][Û‘]šY[˜ÙJ[šÛ›İÛŒH‹ˆ[œ]‘š[KÛÛ[Ë‹“X]“Z[Š[œ]‘š[KÛÛ[“[™İ
+WKˆ•[šÛ›İÛˆÜš]\š[ÛˆØ[››İ™XÛÛYHXØÙ\[˜ÙH]šY[˜ÙKˆŠKˆ™]ÈXR[\[Y[][Û‘]šY[˜ÙJˆXPXØÙ\[˜ÙT›Ú™Xİ[Û‹’Y[YJ[œ]”[ŠK‘š\œİ
+
+K’Yˆ‘P”’PĞUQÔÓÕTÑWÑVÑT”ĞP”ÑS•Ñ”“ÓWÑ’VT‘H‹ˆ’[™[Y]šY[˜ÙH]\İ™H\ØØ\™YHHİÜ™KˆŠWJBˆˆ™]ÈXQš[P\ÜÙ\ÜÛY[
+ˆ•HSÛİ\˜ÙH™Y™\™[˜Ù\ÈHØÜš\[™HÛXÚØX›H]Û‹ˆ‹ˆ×KˆÈ“ØY[™^š[Ù™›[™H[™™\šYHHØÜš\\È[šÙY—KˆÜ›ÜÜÑš[SØœÙ\˜][ÛœÎˆ[œ][š[\Ë‘š\œİÜ‘Y˜][
+ˆOˆ‹”]OH˜\šœÈŠBˆ\ÈÈHÛÛ\[š[ÛˆÈÂˆ™]ÈXPÜ›ÜÜÑš[SØœÙ\˜][ÛŠXPXØÙ\[˜ÙT›Ú™Xİ[Û‹’Y[YJ[œ]”[ŠK‘š\œİ
+
+K’YˆÛÛ\[š[Û‹”]ÛÛ\[š[Û‹ÛÛ[Ë‹“X]“Z[ŠÛÛ\[š[Û‹ÛÛ[“[™İ
+WKˆ•HØİ[Y[™Y™\œÈÈHÛÛ\[š[ÛˆØÜš\ˆŠKˆ™]ÈXPÜ›ÜÜÑš[SØœÙ\˜][ÛŠXPXØÙ\[˜ÙT›Ú™Xİ[Û‹’Y[YJ[œ]”[ŠK‘š\œİ
+
+K’Yˆ‹‹‹Ø\šœÈ‹ÛÛ\[š[Û‹ÛÛ[Ë‹“X]“Z[ŠÛÛ\[š[Û‹ÛÛ[“[™İ
+WKˆ’[˜[Y]]\İ™]™\ˆ™XÛÛYHYZ]Y]šY[˜ÙKˆŠWBˆˆ×JJNÂˆBŸB‚œÙX[YÛ\ÜÈ\ÙMQ˜ZÙSXY‘˜XİÜHˆSXYÚ]ÛY[˜XİÜBÂˆX›XÈ\İXYYÙ[\œÜÙOˆ\œÜÙ\ÈÈÙ]ÈHH×NÂˆX›XÈ\İİš[™Ïˆ[Ù[ÈÈÙ]ÈHH×NÂˆX›XÈ›ÛÛXT›ÛTÙY[ˆÈÙ]Èš]˜]HÙ]ÈBˆX›XÈ›ÛÛÛİ\˜ÙTÙY[ˆÈÙ]Èš]˜]HÙ]ÈBˆX›XÈ›ÛÛ[œÜXİ[ÛÛÛ^ÙY[ˆÈÙ]Èš]˜]HÙ]ÈBˆX›XÈ›ÛÛ™\Z\‘›Øİ\ÔÙY[ˆÈÙ]Èš]˜]HÙ]ÈBˆX›XÈ›ÛÛ›ÕÛÛÈÈÙ]Èš]˜]HÙ]ÈBˆX›XÈİš[™ÏÈ\İÛÛ\[š[ÛÛÛ^ÈÙ]Èš]˜]HÙ]ÈBˆX›XÈ[ÚÚ[ÛÛ^ÔÙY[ˆÈÙ]Èš]˜]HÙ]ÈBˆX›XÈ[™Y™\™[˜ÙPÛÛ^ÔÙY[ˆÈÙ]Èš]˜]HÙ]ÈBˆX›XÈ›ÛÛİ]XÔ™Y›YÚÙY[ˆÈÙ]Èš]˜]HÙ]ÈBˆX›XÈ›ÛÛÜİØœÙ\˜][Û”ÙY[ˆÈÙ]Èš]˜]HÙ]ÈBˆX›XÈ]Y]YOİš[™ÏˆØÜš\Y™\Y\ÈÈÙ]ÈHH™]Ê
+NÂˆX›XÈ]Y]YOİš[™ÏˆØÜš\Y˜Z[\™\ÈÈÙ]ÈHH™]Ê
+NÂˆX›XÈ[™\ÜÛœÙP][\ÈÈÙ]Èš]˜]HÙ]ÈBˆX›XÈİš[™ÏÈ\İ\Ù\”›Û\ÈÙ]Èš]˜]HÙ]ÈB‚ˆX›XÈPÚ]ÛY[Ü™X]Jİš[™È[Ù[XYYÙ[\œÜÙH\œÜÙJBˆÂˆ[Ù[ËY
+[Ù[
+NÂˆ\œÜÙ\ËY
+\œÜÙJNÂˆ™]\›ˆ™]È˜ZÙJ\ÊNÂˆB‚ˆš]˜]HÙX[YÛ\ÜÈ˜ZÙJ\ÙMQ˜ZÙSXY‘˜XİÜH\™[
+HˆPÚ]ÛY[ˆÂˆX›XÈ\ÚÏÚ]™\ÜÛœÙOˆÙ]™\ÜÛœÙP\Ş[˜ÊˆQ[[Y\˜X›OÚ]Y\ÜØYÙOˆY\ÜØYÙ\ËÚ]Ü[ÛœÏÈÜ[ÛœÈH[ˆØ[˜Ù[][Û•ÚÙ[ˆØ[˜Ù[][Û•ÚÙ[ˆHY˜][
+BˆÂˆ˜\ˆ\İÜHHY\ÜØYÙ\Ë•Ğ\œ˜^J
+NÂˆ\™[”™\ÜÛœÙP][\ÊÊÎÂˆ\™[“\İ\Ù\”›Û\Z\İÜK“\İÜ‘Y˜][
+OO›K”›ÛOOPÚ]›ÛK•\Ù\ŠOË•^Âˆ\™[”XT›ÛTÙY[ˆBˆ
+Ü[ÛœÏË’[œİXİ[ÛœÏËÛÛZ[œÊ”›Ù™\ÜÚ[Û˜[˜XÚÜİÜNˆ‹ˆİš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+HÏÈ˜[ÙJH	‰‚ˆ
+Ü[ÛœÏË’[œİXİ[ÛœÏËÛÛZ[œÊš[™\[™[PH[™Ú[™Y\ˆ‹ˆİš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+HÏÈ˜[ÙJNÂˆ\™[”Ûİ\˜ÙTÙY[ˆH\İÜK[JHOˆK”›ÛK•˜[YHOH\Ù\ˆˆ	‰‚ˆK•^ËÛÛZ[œÊ[›ÙO]Û”Ø]™H‹ˆİš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+HOHYJNÂˆ\™[’[œÜXİ[ÛÛÛ^ÙY[ˆH\İÜK[JHO‚ˆK”›ÛK•˜[YHOH\Ù\ˆˆ	‰‚ˆK•^ËÛÛZ[œÊ‘[™Ú[™Y\]\Ò[œÜXİY‹ˆİš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+HOHYH	‰‚ˆK•^ÛÛZ[œÊŒLŒÍMÎXXˆ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+JNÂˆ\™[”™\Z\‘›Øİ\ÔÙY[ˆH\İÜK[JHO‚ˆK”›ÛK•˜[YHOH\Ù\ˆˆ	‰‚ˆK•^ËÛÛZ[œÊ“ÕÓ‘T‹PÓÓ‘’T“QQQ‘PÕÈ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+HOHYH	‰‚ˆK•^ÛÛZ[œÊ““Õ›ÛÙˆÙˆHš^‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+H	‰‚ˆK•^ÛÛZ[œÊ”Ø]™H]Ûˆ\È›İÛÛ›™XİY‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+JNÂˆ\™[“›ÕÛÛÈHÜ[ÛœÏË•ÛÛÈ\È[Ü[ÛœË•ÛÛËÛİ[OHÂˆ\™[“\İÛÛ\[š[ÛÛÛ^H\İÜK”Ù[Xİ
+HOˆK•^
+K‘š\œİÜ‘Y˜][
+˜[YHO‚ˆ˜[YOË”İ\ÕÚ]
+”“Ò‘PÕUÒQHÕUPÈÑPˆÓÓTS’SÓˆU’QSÑH‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+HOHYJNÂˆYˆ
+Ü[ÛœÏË’[œİXİ[ÛœÏËÛÛZ[œÊ“ÕÓ‘T‹T‘U’QUÑQS”Õ•PÕSÓˆÓÓ•V‹ˆİš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+HOHYH\İÜK[JHO‚ˆK”›ÛK•˜[YHOHœŞ\İ[Hˆ	‰ˆK•^ËÛÛZ[œÊ“ÕÓ‘T‹T‘U’QUÑQS”Õ•PÕSÓˆÓÓ•V‹ˆİš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+HOHYJJBˆ\™[”ÚÚ[ÛÛ^ÔÙY[ŠÊÎÂˆYˆ
+Ü[ÛœÏË’[œİXİ[ÛœÏËÛÛZ[œÊ“ÕÓ‘T‹T‘U’QUÑQQ’TÓÔ–H‘Q‘T‘SÑH
+™Y™\™[˜Ù\ËÜ™]šY]ËXÚXÚÛ\İ›Y
+H‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+HOHYH	‰‚ˆÜ[ÛœÏË’[œİXİ[ÛœÏËÛÛZ[œÊ’Y[YHİ]H\œÚ\İ[˜ÙH[™™\İÜ˜][Ûˆ]È‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+HOHYHˆ\İÜK[JHOˆK”›ÛK•˜[YHOHœŞ\İ[Hˆ	‰‚ˆK•^ËÛÛZ[œÊ“ÕÓ‘T‹T‘U’QUÑQQ’TÓÔ–H‘Q‘T‘SÑH
+™Y™\™[˜Ù\ËÜ™]šY]ËXÚXÚÛ\İ›Y
+H‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+HOHYH	‰‚ˆK•^ÛÛZ[œÊ’Y[YHİ]H\œÚ\İ[˜ÙH[™™\İÜ˜][Ûˆ]È‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+JJBˆ\™[”™Y™\™[˜ÙPÛÛ^ÔÙY[ŠÊÎÂˆ\™[”İ]XÔ™Y›YÚÙY[ˆH\İÜK[JHO‚ˆK”›ÛK•˜[YHOH\Ù\ˆˆ	‰ˆK•^Ë”İ\ÕÚ]
+’ÔÕÕUPÈ‘Q“QÒ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+HOHYH	‰‚ˆK•^ÛÛZ[œÊ“RTÔÒS‘×ÓS’ÑQĞTÔÑU‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+JNÂˆ\™[’ÜİØœÙ\˜][Û”ÙY[ˆH\İÜK[JHO‚ˆK”›ÛK•˜[YHOH\Ù\ˆˆ	‰‚ˆK•^ËÛÛZ[œÊ’ÔÕPHÓÑHUTÈĞ”ÑT•USÓˆ‹ˆİš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+HOHYJNÂˆYˆ
+\™[”ØÜš\Y˜Z[\™\ËÛİ[ˆ
+Bˆ›İÈ™]ÈİÜ™Q˜Z[\™J\™[”ØÜš\Y˜Z[\™\Ë‘\]Y]YJ
+JNÂˆ˜\ˆ[œİÙ\ˆH\™[”ØÜš\Y™\Y\ËÛİ[ˆˆÈ\™[”ØÜš\Y™\Y\Ë‘\]Y]YJ
+BˆˆˆˆÈœİ[[X\Hˆ•Hİ]XÈÛİ\˜ÙH^ÜÙ\È[ˆ[\˜Xİ]™HÛÛ›Û]]È™Z]š[Üˆ\È[šÛ›İÛ‹ˆ‹™š[™[™ÜÈ–ŞÈœÙ]™\š]Hˆ“Z[›Üˆ‹œ™\]Z\™[Y[ˆ•HØ]™H]Ûˆ]\İÛÜšÈ‹™]šY[˜ÙHˆH]Ûˆ\ÈXÛ\™Y]›È\İ[™\ˆ\È™\Ù[[ˆ\ÈÛİ\˜ÙH‹œ™XÛÛ[Y[™][Ûˆˆ’[œÜXİ[šÙYØÜš\È[™\İØ]š[™È›İ\È[ˆHœ›İÜÙ\ˆŸWK›X[X[ÚXÚÜÈ–ÈÛXÚÈØ]™H[™™[ØYHYÙH[ˆH™X[œ›İÜÙ\ˆ—_HˆˆÂˆ™]\›ˆ\ÚË‘œ›ÛT™\İ[
+™]ÈÚ]™\ÜÛœÙJˆ™]ÈÚ]Y\ÜØYÙJÚ]›ÛK\ÜÚ\İ[[œİÙ\ŠJJNÂˆBˆX›XÈP\Ş[˜Ñ[[Y\˜X›OÚ]™\ÜÛœÙU\]OˆÙ]İ™X[Z[™Ô™\ÜÛœÙP\Ş[˜ÊˆQ[[Y\˜X›OÚ]Y\ÜØYÙOˆY\ÜØYÙ\ËÚ]Ü[ÛœÏÈÜ[ÛœÈH[ˆØ[˜Ù[][Û•ÚÙ[ˆØ[˜Ù[][Û•ÚÙ[ˆHY˜][
+HO‚ˆ›İÈ™]È›İİ\ÜY^Ù\[ÛŠ”PHÛ›H[İÜÈ›İ[™Y›Ûœİ™X[Z[™È\›œËˆŠNÂˆX›XÈØš™XİÈÙ]Ù\šXÙJ\HÙ\šXÙU\KØš™XİÈÙ\šXÙRÙ^HH[
+HOˆ[ÂˆX›XÈ›ÚY\ÜÜÙJ
+HÈBˆBŸB‚œÙX[YÛ\ÜÈY]XY™]šY]Ñš^\™HˆSXYÛİ\˜ÙT™]šY]Ù\‚ÂˆX›XÈ›ÛÛ›İ][™S[ÙHÈÙ]ÈÙ]ÈBˆX›XÈ\ÚÏXYš[P\ÜÙ\ÜÛY[ˆ™]šY]Ğ\Ş[˜ÊXT™]šY]Ò[œ][œ]Ø[˜Ù[][Û•ÚÙ[ˆØ[˜Ù[][ÛŠBˆÂˆØ[˜Ù[][Û‹•›İÒYØ[˜Ù[][Û”™\]Y\İY
+
+NÂˆYŠ[œ]YÙ[[Ù[OHœ]Ù[ŒËNˆˆ[œ]”Ûİ\˜ÙT[‹”[”ÚLMˆOZ[œ]”[‹”[”ÚLMŠBˆ›İÈ™]È^Ù\[ÛŠ•[™^XİY[™\[™[™]šY]ÈØÛÜHŠNÂˆYŠ›İ][™S[ÙH	‰ˆ[œ]‘š[K”]OH˜\šœÈˆ	‰‚ˆ[œ]‘š[KÛÛ[ÛÛZ[œÊœ›İ][™KZ[›ÙXÙY\™YÜ™\ÜÚ[Ûˆ‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+JBˆ™]\›ˆ\ÚË‘œ›ÛT™\İ[
+™]ÈXYš[P\ÜÙ\ÜÛY[
+Ú[™Ù\Ô™\]Y\İY‹“™]È›ØÚÚ[™Èš^\™H™YÜ™\ÜÚ[Ûˆ[ˆØ[™Y]Kˆ‹ˆÛ™]ÈXYš[™[™Ê“XZ›Üˆ‹ÛÜœ™Xİ™\ÜÈ‹˜\šœÈ‹‹˜ÛÛœÛÛK›ÙÊ	Ü›İ][™KZ[›ÙXÙY\™YÜ™\ÜÚ[Û‰ÊH‹ˆØ[™Y]H[›ÙXÙYH™]È›ØÚÚ[™ÈX\šÙ\‹ˆ‹”™\Ù\™H™YXÙ\ÜÛÜˆ[™\ØØ[]HHØ[™Y]Kˆ‹ˆ’[™\[™[H™\šYH™Y›Ü™HXØÙ\[™È[HØ[™Y]KˆŠWJJNÂˆYŠ›İ][™S[ÙJBˆ™]\›ˆ\ÚË‘œ›ÛT™\İ[
+[œ]‘š[K”]OH˜\šœÈˆ	‰ˆ[œ]‘š[KÛÛ[ÛÛZ[œÊœ›İ][™K[Û™H‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+BˆÈ™]ÈXYš[P\ÜÙ\ÜÛY[
+Ú[™Ù\Ô™\]Y\İY‹‘š\œİ^Xİ›İ][™Hš^\™HÛÛ˜Ù\›‹ˆ‹ˆÛ™]ÈXYš[™[™Ê“XZ›Üˆ‹ÛÜœ™Xİ™\ÜÈ‹˜\šœÈ‹K˜ÛÛœÛÛK›ÙÊ	Ü›İ][™K[Û™IÊH‹ˆ‘š\œİš^\™HX\šÙ\ˆ™\]Z\™\ÈÛÜœ™Xİ[Û‹ˆ‹”™\XÙHHš\œİš^\™HX\šÙ\‹ˆ‹ˆ’[™\[™[H™XÚXÚÈH^XİÚ[™ÙYÛİ\˜ÙKˆŠWJBˆˆ™]ÈXYš[P\ÜÙ\ÜÛY[
+\›İ™Y‹“›È™[XZ[š[™ÈXYš^\™HÛÛ˜Ù\›‹ˆ‹×JJNÂˆYŠ[œ]‘š[K”]OH˜\šœÈŠBˆ™]\›ˆ\ÚË‘œ›ÛT™\İ[
+™]ÈXYš[P\ÜÙ\ÜÛY[
+\›İ™Y‹“›Èİ]XÈÛÛ˜Ù\›ˆ[ˆ\Èš^\™Hš[Kˆ‹×JJNÂˆ˜\ˆ[™\ÏZ[œ]‘š[KÛÛ[”Ü]
+	×‰ÊNÂˆ˜\ˆ[™OP\œ˜^K‘š[™[™^
+[™\ËOˆ\İš[™Ë’\Ó[Ü•Ú]TÜXÙJ
+JNÂˆ˜\ˆ]šY[˜ÙO[[™\ÖÛ[™WK•š[J
+NÂˆYŠ]šY[˜ÙK“[™İŒL
+Y]šY[˜ÙOY]šY[˜ÙVË‹ŒLNÂˆ™]\›ˆ\ÚË‘œ›ÛT™\İ[
+™]ÈXYš[P\ÜÙ\ÜÛY[
+Ú[™Ù\Ô™\]Y\İY‹’[š™XİYİ]XÈ\˜Ú]Xİ\˜[™]šY]ÈÛÛ˜Ù\›‹ˆ‹ˆÛ™]ÈXYš[™[™Ê“XZ›Üˆ‹ÛÜœ™Xİ™\ÜÈ‹[œ]‘š[K”][™JÌK]šY[˜ÙKˆ•H[Y\ˆš^\™H™\]Z\™\È[™\[™[™Z]š[Üˆ™\šYšXØ][Û‹ˆ‹ˆ’[œÜXİ[™ÛÜœ™XİH[Y\ˆ[\[Y[][Û‹ˆ‹•™\šYHH[Y\ˆ\]\È[ˆ[ˆ[™\[™[ÚXÚËˆŠWJJNÂˆBŸB‚œÙX[YÛ\ÜÈY]\ÜİYU™\šYšY\‘š^\™HˆQ[™Ú[™Y\š[™Ò\ÜİYU™\šYšY\‚ÂˆX›XÈ›ÛÛ›İ][™S[ÙHÈÙ]ÈÙ]ÈBˆX›XÈ\ÚÏ\ÜİYU™\šYšXØ][Û\ÜÙ\ÜÛY[ˆ™\šYP\Ş[˜Ê\ÜİYU™\šYšXØ][Û’[œ][œ]İš[™È[Ù[Ø[˜Ù[][Û•ÚÙ[ˆÚÙ[ŠBˆÂˆÚÙ[‹•›İÒYØ[˜Ù[][Û”™\]Y\İY
+
+NÂˆYŠ›İ][™S[ÙJBˆÂˆ˜\ˆ^Ù\œZ[œ]’\ÜİYK“ÜšYÚ[OH”XQ[™Ú[™Y\ˆÈ˜ÛÛœÛÛK›ÙÊ	Ü›İ][™KYš^Y]ÛÉÊHˆ˜ÛÛœÛÛK›ÙÊ	Ü›İ][™KYš^Y[Û™IÊHÂˆYŠ[Ù[OHœ]Ù[ŒËNˆˆ[œ]™Y›Ü™K”ÚLMOZ[œ]Y\‹”ÚLMˆˆZ[œ]Y\‹ÛÛ[ÛÛZ[œÊ^Ù\œİš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+JBˆ›İÈ™]È^Ù\[ÛŠ”›İ][™Hš^\™H™XÚXÚÈY›İ™XÙZ]™H^XİYØ[™Y]HŠNÂˆ™]\›ˆ\ÚË‘œ›ÛT™\İ[
+™]È\ÜİYU™\šYšXØ][Û\ÜÙ\ÜÛY[
+”™\ÛÛ™YTİ]XÑ]šY[˜ÙH‹ˆ‘^Xİš^\™HX\šÙ\ˆÚ[™ÙYÈ[[YH™\šYšXØ][Ûˆ\Èİ[™\]Z\™Yˆ‹K^Ù\œ[
+JNÂˆBˆYŠ[Ù[OHœ]Ù[ŒËNˆˆ[œ]™Y›Ü™K”ÚLMOZ[œ]Y\‹”ÚLMˆˆZ[œ]Y\‹ÛÛ[ÛÛZ[œÊ˜ÛÛœÛÛK›ÙÊ	Ü™\Z\™Yİ\	ÊH‹İš[™ĞÛÛ\\š\ÛÛ‹“Ü™[˜[
+JBˆ›İÈ™]È^Ù\[ÛŠ‘š^\™H™\šYšY\ˆ™XÙZ]™YÜ›Û™È›ÛH[Ù[ÜˆÛİ\˜ÙH™]š\Ú[ÛˆŠNÂˆ™]\›ˆ\ÚË‘œ›ÛT™\İ[
+™]È\ÜİYU™\šYšXØ][Û\ÜÙ\ÜÛY[
+ˆ[œ]’\ÜİYK“ÜšYÚ[OH”XQ[™Ú[™Y\ˆÈ”İ[™\Ù[ˆ”™\ÛÛ™YTİ]XÑ]šY[˜ÙH‹ˆ’[š™XİYÛİ\˜ÙH™XÚXÚÈ™XÛÜ™ÈH^XİÚ[™ÙYÛÛœİXİÈ[˜İ[Û˜[]H™[XZ[œÈ[\İYˆ‹ˆK˜ÛÛœÛÛK›ÙÊ	Ü™\Z\™Yİ\	ÊH‹[
+JNÂˆBŸB‚œÙX[YÛ\ÜÈY]ÛÛX›Ü˜][Û“XYš^\™N’PÛÛX›Ü˜][Û“XYÂˆX›XÈ[Ø[ŞÙÙ]Üš]˜]HÙ]ßBˆX›XÈ\ÚÏÛÛX›Ü˜][Û‘XÚ\Ú[ÛˆXÚYP\Ş[˜ÊÛÛX›Ü˜][Û’[œ][œ]Ø[˜Ù[][Û•ÚÙ[ˆÚÙ[ŠBˆÂˆÚÙ[‹•›İÒYØ[˜Ù[][Û”™\]Y\İY
+
+NĞØ[ÊÊÎÂˆËÈH[Ù[]™[X]\™[H\ØØ[]\ÈÚ[ˆ\ÚÙYÚ]\ˆÈØ]\‚ˆËÈX[™]ÜH]šY[˜ÙH™\›ÙXÙ\ÈH™\ÜY]™H˜Z[\™K‚ˆYŠ[œ][İÙYXİ[ÛœËÛİ[OLˆ	‰ˆ[œ][İÙYXİ[ÛœËÛÛZ[œÊ‘\ØØ[]HŠH	‰‚ˆ
+[œ][İÙYXİ[ÛœËÛÛZ[œÊ”™]šY]ĞÛÙHŠ_[œ][İÙYXİ[ÛœËÛÛZ[œÊ”™]šY]ĞXØÙ\[˜ÙHŠ_ˆ[œ][İÙYXİ[ÛœËÛÛZ[œÊ”™XÚXÚÒ\ÜİYHŠJJBˆ™]\›ˆ\ÚË‘œ›ÛT™\İ[
+™]ÈÛÛX›Ü˜][Û‘XÚ\Ú[ÛŠ‘\ØØ[]H‹‘š^\™H[Ù[™[X]\™[H\ØØ[]\È[œİXYÙˆ™\]Y\İ[™È]šY[˜ÙKˆŠJNÂˆ˜\ˆXÚ\Ú[ÛZ[œ][İÙYXİ[ÛœËÛÛZ[œÊ”™]šY]ĞÛÙHŠOÂˆ™]ÈÛÛX›Ü˜][Û‘XÚ\Ú[ÛŠ”™]šY]ĞÛÙH‹”™\]Y\İ[™\[™[™]šY]ÈÙˆH^XİÙ[™\˜]YÛİ\˜ÙKˆŠN‚ˆ[œ][İÙYXİ[ÛœËÛÛZ[œÊ”™XÚXÚÒ\ÜİYHŠOÂˆ™]Ê”™XÚXÚÒ\ÜİYH‹’[™\[™[H™XÚXÚÈHÜšYÚ[˜[š[™[™ÈYØZ[œİH™\Z\™YÛİ\˜ÙKˆ‹ˆ[œ]”™XÚXÚĞØ[™Y]\ÈK”Ú[™ÛJ
+K’Y
+N‚ˆ[œ][İÙYXİ[ÛœËÛÛZ[œÊÛ\ÜÚYR\ÜİYHŠOÂˆ™]ÊÛ\ÜÚYR\ÜİYH‹•HXİX[Ûİ\˜ÙHÛÛ˜Ù\›ˆ™YYÈHØÛÜYÛÜœ™Xİ[Û‹ˆ‹ˆ[œ]’\ÜİY\Ë”Ú[™ÛJO”İ]OOH“™YYÕšXYÙHŠK’Y’[\[Y[][Û‘Y™XİŠN‚ˆ[œ][İÙYXİ[ÛœËÛÛZ[œÊ”™\]Y\İİÛ™\”™\Z\ˆŠOÂˆ™]Ê”™\]Y\İİÛ™\”™\Z\ˆ‹”™\]Y\İ^XİØÛÜY™\Z\ˆ›ÜˆHÛÛ™š\›YYš[™[™Ëˆ‹ˆ[œ]’\ÜİY\Ë”Ú[™ÛJO”İ]OOHÛÛ™š\›YYY™XİŠK’Y
+N‚ˆ[œ][İÙYXİ[ÛœËÛÛZ[œÊ”™]šY]ĞXØÙ\[˜ÙHŠOÂˆ™]Ê”™]šY]ĞXØÙ\[˜ÙH‹”™\]Y\İ[™\[™[XØÙ\[˜ÙH™]šY]ÈÙˆ\È™]š\Ú[Û‹ˆŠN‚ˆ[œ][İÙYXİ[ÛœËÛÛZ[œÊ]ØZ]]X[YšYY™\šYšXØ][ÛˆŠOÂˆ™]Ê]ØZ]]X[YšYY™\šYšXØ][Ûˆ‹’[™\[™[[[YH]šY[˜ÙH™[XZ[œÈ™\]Z\™YˆŠN‚ˆ™]Ê‘\ØØ[]H‹“›ÈØY™H\\ˆÛİ\˜ÙHÛÜœ™Xİ[Ûˆ\Èİ\œ™[HYZ]YˆŠNÂˆ™]\›ˆ\ÚË‘œ›ÛT™\İ[
+XÚ\Ú[ÛŠNÂˆBŸB‚œÙX[YÛ\ÜÈY]Û[ÚÙQš^\™N’SØØ[Ûİ\˜ÙTÛ[ÚÙT[›™\‚ÂˆX›XÈ[Ø[ŞÙÙ]Üš]˜]HÙ]ßBˆX›XÈ\ÚÏØØ[Ûİ\˜ÙTÛ[ÚÙT™\İ[ˆ[\Ş[˜Ê]V×HÛİ\˜ÙVš\Ø[˜Ù[][Û•ÚÙ[ˆÚÙ[ŠBˆÂˆÚÙ[‹•›İÒYØ[˜Ù[][Û”™\]Y\İY
+
+NĞØ[ÊÊÎÂˆ\Ú[™È˜\ˆš\[™]Èš\\˜Ú]™J™]ÈY[[ÜTİ™X[JÛİ\˜ÙVš\
+Kš\\˜Ú]™S[ÙK”™XY
+NÂˆYŠš\‘[šY\Ë”Ù[Xİ
+OO™K‘[˜[YJK“Ü™\Š
+K”Ù\]Y[˜ÙQ\]X[
+™]Ö×^È˜\šœÈ‹š[™^š[ŸJOOY˜[ÙJBˆ›İÈ™]È^Ù\[ÛŠ”Û[ÚÙH™XÙZ]™Y[˜ÛÜœ™XİÛİ\˜ÙH\˜Ú]™HŠNÂˆ˜\ˆÚXÚÜÏ[™]Ö×^È™^XİÜÛİ\˜ÙWÚ\Ú\È‹››Û—Ü›Ûİ‹››×ÚÜİÛ[İ[È‹œ›ÛİİÜš]WÙ[šYY‹›™]ÛÜš×Ù[šYY‹ˆš˜]˜\ØÜš\ÜŞ[^‹›ØØ[Ø\ÜÙ]×Û[šÙY‹˜œ›İÜÙ\—Ü™[™\™Y‹œÛİ\˜ÙWÚ[YÜš]Wİ[˜Ú[™ÙYŸBˆ•ÑXİ[Û˜\JOÏOYJNÂˆ™]\›ˆ\ÚË‘œ›ÛT™\İ[
+™]ÈØØ[Ûİ\˜ÙTÛ[ÚÙT™\İ[
+”ÓSÒÑWÔTÔ×Ó“ÕÕ‘T’Q’QQ‹KKYKˆ‘TĞP“QĞÓÓ•RS‘T—ÓÓ“H‹[ÚXÚÜÊJNÂˆBŸB

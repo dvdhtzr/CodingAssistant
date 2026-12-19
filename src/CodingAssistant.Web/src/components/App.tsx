@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { EngineeringStudio } from './EngineeringStudio';
 import { TeamDestination, QualityDestination, SkillsDestination, HistoryDestination } from './MissionDestinations';
 import { WorkbenchInspector, WorkbenchSidebar, ProjectSwitcher,
-  type WorkbenchView } from './Workbench';
+  ProjectOverview, type WorkbenchView } from './Workbench';
 import * as signalR from '@microsoft/signalr';
 import {
   api, deleteTask, resetWorkflow, bootstrapLocalSession, newRequestId, isHexId,
@@ -534,10 +534,11 @@ export default function App() {
           <h2>Opening your project…</h2>
           <p className="hint">Loading the selected project's saved Product Owner conversation and history.</p>
         </section>}
-        {taskView && <div hidden={view !== 'command' && view !== 'work'}>
-          <EngineeringStudio key={taskView.task.id} token={token} task={taskView.task}
-            active={view === 'command' || view === 'work'} onTeam={() => setView('team')}/>
-        </div>}
+        {taskView && view === 'command' && <ProjectOverview key={taskView.task.id}
+          token={token} task={taskView.task} onContinue={() => setView('work')}
+          onDiagnostics={() => setView('diagnostics')} />}
+        {taskView && view === 'work' && <EngineeringStudio key={taskView.task.id}
+          token={token} task={taskView.task} active onTeam={() => setView('team')}/>} 
         {taskView && view === 'team' && <TeamDestination token={token} taskId={taskId}
           onWork={() => setView('work')} />}
         {taskView && view === 'quality' && <QualityDestination token={token}

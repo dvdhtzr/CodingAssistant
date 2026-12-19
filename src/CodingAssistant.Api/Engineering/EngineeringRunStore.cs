@@ -678,6 +678,7 @@ public sealed class EngineeringRunStore(
                 "FILE_PURPOSE" or "FILE_CONTENT" or "VERIFICATION_NOTES" or
                 "SOURCE_SYNTAX" or "SOURCE_CONTRACT" or "JSON_SYNTAX" or
                 "STATIC_WEB_PATH" or "STATIC_WEB_ENTRY" or
+                "WORK_SCOPE" or
                 "REPAIR_SCOPE" or "REPAIR_EDIT_INVALID" or "REPAIR_EDIT_NOT_UNIQUE" or
                 "REPAIR_EDIT_NO_CHANGE" or "REPAIR_EDIT_SHAPE" or "REPAIR_EDIT_LENGTH" or
                 "REPAIR_EDIT_OVERLAP" or "REPAIR_EDIT_SOURCE" or
