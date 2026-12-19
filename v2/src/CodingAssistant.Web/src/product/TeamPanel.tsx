@@ -25,12 +25,31 @@ export async function readTeam(client:ProductClient,id:string,signal:AbortSignal
   if(new Set(leaseRows.map(l=>l.id)).size!==leaseRows.length||leaseRows.some(l=>!roles.includes(String(l.role))))throw new Error('Invalid lease scope');
   return output;
 }
+
+export function HubSpokeVisualization(){
+  const spokeDetails=[
+    ['SA','Solution Architect','Architecture'],
+    ['TL','Technical Lead','Work planning'],
+    ['SE','Software Engineer','Implementation'],
+    ['LE','Lead Software Engineer','Source review'],
+    ['QA','QA Engineer','Acceptance review'],
+  ] as const;
+  return <section className="hub-spoke" aria-label="Hub and spoke coordination topology">
+    <div className="hub-spoke-heading"><div><h3>Coordination topology</h3><p className="muted">Product Owner hub · all other roles are spokes</p></div><span className="hub-spoke-rule">No spoke-to-spoke communication</span></div>
+    <div className="hub-spoke-hub"><span className="hub-spoke-mark">PO</span><span><strong>Product Owner</strong><small>Coordinator / hub</small></span></div>
+    <div className="hub-spoke-connector" aria-hidden="true"><span/><span/><span/><span/><span/></div>
+    <div className="hub-spoke-spokes">
+      {spokeDetails.map(([mark,title,work])=><div className="hub-spoke-spoke" key={title}><span className="hub-spoke-mark">{mark}</span><span><strong>{title}</strong><small>{work} · via Product Owner</small></span></div>)}
+    </div>
+  </section>;
+}
 export function TeamPanel(){
   const query=useProjectQuery('team',readTeam);
   if(!query.value)return <div><p role={query.error?'alert':'status'}>{query.error??'Reading team metadata…'}</p>
     {query.error&&<button onClick={query.reload}>Retry team readback</button>}</div>;
   return <div>
     {query.error&&<p role="alert" className="error">{query.error} Last successful readback only.</p>}
+    <HubSpokeVisualization/>
     {query.value.map((role,index)=>{
       const active=role.leases.filter(l=>l.state==='Active');
       return <details className="team-role" key={role.role}><summary><span className="role-mark">{abbreviations[index]}</span><span>{role.title}
