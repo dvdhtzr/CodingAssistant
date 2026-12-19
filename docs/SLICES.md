@@ -51,7 +51,7 @@ Evidence scope: the new real product journey exercises ordinary source-only work
 
 **Current checkpoint — 2026-12-10:** Owner reports `V8_FINAL_INTEGRATION_PASS` for the V8 development foundation; main inspected at `00fa0c5b004203499e905aaaf3fb8758ab514d45` (PR #329). Raw local final report, tested SHA and counts were not supplied with this amendment; do not infer them. V8 development integration is accepted for sequencing, not generated-source runtime qualification, product acceptance, execution promotion or cutover. D12.4 E3/F and original outstanding qualification obligations remain open, not waived. Owner approved AK1 → AK2 → AK3 before AO4. See [coordinated roadmap](COORDINATED_ROADMAP.md) and [knowledge/tool plan](V8_AGENT_KNOWLEDGE_TOOL_INTEGRATION_PLAN.md).
 
-v2 lives in `` on `main` (since 2026-12-02; started from `a42ea0b`). Design: [ARCHITECTURE.md](ARCHITECTURE.md). Endpoint coverage: [PARITY.md](PARITY.md).
+The successor implementation is consolidated into the root solution. Design: [ARCHITECTURE.md](ARCHITECTURE.md). Endpoint coverage: [PARITY.md](PARITY.md).
 
 | Slice | Status | PR | Ported smoke checks | Notes |
 |---|---|---|---|---|
@@ -68,7 +68,7 @@ v2 lives in `` on `main` (since 2026-12-02; started from `a42ea0b`). Design: [AR
 | AK2 Agent Capabilities (MCP) | Accepted and closed | #331 | | Explicit local tool grants |
 | AK3 Six-role Knowledge and Tool Integration | Accepted and closed | #332 | | Six-role workflow; precedes AO4 |
 | V9 Frontend | Accepted and merged (#335) | 14d6d0e2aa4f | V9_VALIDATION_READBACK_PASS; owner accepted | No V1 cutover or generated execution |
-| V10 Cutover and single root application/solution consolidation | Not started | | | Owner authorization and migration/rollback qualification required |
+| V10 Cutover and single root application/solution consolidation | Implemented as the owner-authorized root consolidation on 2026-12-19; Windows qualification and migration/rollback evidence remain required for formal closure | | | No merge to main or production promotion implied |
 
 v1 smoke checks to port: Phase 2 acceptance 810, M2 control plane 443, Code Atlas 256 (total 1,509). Ported so far: Code Atlas 173 of its 242 `Check` call sites carried unchanged (V5a), plus the 30 import checks (V5c) re-expressed against the v2 API. The remaining 39 exercise QA tools, the v1 ledger's SQLite internals or v1-only APIs; V5b's tests cover the v2 ledger, and the QA checks move with V8.
 

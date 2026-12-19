@@ -4,7 +4,7 @@
 |---|---|
 | Status | **Approved** by the owner, 2026-12-02 |
 | Date | 2026-12-02 |
-| Branch | Developed on `main` under `` since 2026-12-02 (owner instruction to merge V0). Originally planned as the long-lived `rewrite/v2` branch. v1 stays the product until cutover (V10). |
+| Branch | Consolidated into the repository root on 2026-12-19 after the owner-authorized cutover. The former split implementation is retained in Git history; the root solution is now the sole active product path. |
 | Supersedes | The *code* structure of `src/CodingAssistant.Api` and `src/CodingAssistant.Web`. It does **not** supersede the product architecture, roadmap, milestone definitions or security gates (see "What does not change"). |
 
 ## 1. Context
@@ -27,7 +27,7 @@ The owner chose a **rewrite on a long-lived branch** over incremental remediatio
 
 | Decision | Choice |
 |---|---|
-| Approach | Big-bang rewrite in a separate `` tree; swap at cutover |
+| Approach | Big-bang rewrite, now consolidated into the single root solution |
 | Parallel work | Rewrite areas not touched by open PRs first; Collaboration/Review/Repair last, after #238–#243 are disposed; owner approved direct v2 port with preserved branches on 2026-12-02 |
 | Feature scope | **Port everything**: AET team pipeline, Windows Docker pilot, Linux M1 fixed-fixture runner, project drafts and task builds, static HTML preview |
 | Existing data | **Archive and start fresh.** v2 uses a new database file. The v1 database stays untouched and read-only; v1 on `main` can still open it. |
@@ -52,11 +52,11 @@ Everything below is preserved exactly. A v2 change that would alter any of it ne
   - No secrets in Git, logs or URLs.
 - **Honesty rules:** no invented progress, tests, receipts or agent conversation. Static review is never functional verification.
 - **Milestones and gates:** unchanged. v1 qualification evidence (M0 Dell, M1.12, Windows pilot qualifications) applies to v1 code only. **v2 earns its own evidence**, and no v2 gate is reported GREEN without it (§11).
-- **UX direction:** V9 evolves the existing Engineering Studio into the owner-endorsed cohesive conversation-first engineering studio (D1–D6 in [V9_PRODUCT_EXPERIENCE.md](V9_PRODUCT_EXPERIENCE.md)). Its layout and visual interaction may be refined; established Mission Control behavior, accessibility, truthful evidence, exact approvals and existing Observatory functionality are retained. Technology, module boundaries, security and qualification gates remain unchanged. V1 remains active until explicitly authorized V10 cutover.
+- **UX direction:** V9 evolved the Engineering Studio into the owner-endorsed cohesive conversation-first engineering studio. Its layout and visual interaction may be refined; established Mission Control behavior, accessibility, truthful evidence, exact approvals and existing Observatory functionality are retained. Technology, module boundaries, security and qualification gates remain unchanged.
 
 ## 4. Solution layout
 
-v2 lives in its own top-level `` folder (on `main` since 2026-12-02). v1 stays runnable in place until cutover, and v1 and v2 changes never touch the same files.
+The successor implementation is now the sole root application. The former v1 and successor trees are no longer parallel runtime paths; the retired implementation remains recoverable through Git history.
 
 ```
 
@@ -179,7 +179,7 @@ Every project is organised into the same module namespaces. A module owns its ta
 ### 6.10 Frontend (slice V9)
 - **Structure:** feature folders. One `ApiClient` (typed by the generated contract, with abort support) is provided through context, which ends the token prop-drilling.
 - **Data and events:** one SignalR provider, and a query cache that the events invalidate.
-- **Look and behaviour:** V9 evolves the existing Engineering Studio into the owner-endorsed cohesive conversation-first engineering studio (D1–D6 in [V9_PRODUCT_EXPERIENCE.md](V9_PRODUCT_EXPERIENCE.md)). Its layout and visual interaction may be refined; established Mission Control behavior, accessibility, truthful evidence, exact approvals and existing Observatory functionality are retained. Technology, module boundaries, security and qualification gates remain unchanged. V1 remains active until explicitly authorized V10 cutover.
+- **Look and behaviour:** V9 evolved the existing Engineering Studio into the owner-endorsed cohesive conversation-first engineering studio. Its layout and visual interaction may be refined; established Mission Control behavior, accessibility, truthful evidence, exact approvals and existing Observatory functionality are retained. Technology, module boundaries, security and qualification gates remain unchanged.
 - **New dependencies:** any new library goes through the frontend dependency gate (#82): exact pins, both audits clean.
 
 ## 7. Build and code-quality budgets
@@ -216,7 +216,7 @@ Each slice lands as its own reviewed PR (to `main` since 2026-12-02, §9). A sli
 
 ## 9. Keeping up with v1
 
-- **Where v2 lives.** On 2026-12-02 the owner had V0 merged into `main`. v2 now lives in `` on `main` and slices land as ordinary PRs to `main`. v1 and v2 code never overlap, so v1 work and v2 work do not conflict. v1 remains the product until cutover (V10), which still needs explicit owner authorization.
+- **Where the active product lives.** On 2026-12-19 the owner-authorized consolidation made the root solution the single active application path. Historical split-tree source remains recoverable through Git history; new work must use the root solution.
 - **Behaviour ledger.** v1 behaviour changes merged to `main` after V0 (`a42ea0b`) are recorded in `docs/SLICES.md` under "v1 changes to port". Each is ported in its slice, or listed as already covered.
 
 ## 10. Testing strategy
@@ -242,7 +242,7 @@ Each slice lands as its own reviewed PR (to `main` since 2026-12-02, §9). A sli
 | Silent behaviour loss in "port everything" | PARITY.md row per endpoint; v1 smoke checks ported as named tests |
 | Security regression in rewritten execution paths | V7 ports negative security tests before code; execution disabled by default; requalification before enabling (§11) |
 | Hash or approval semantics change | Canonical JSON golden tests; approval and binding rules specified in Domain with tests from v1 cases |
-| Nothing usable until cutover | v1 on `main` stays the working product throughout; v2 runs alongside on its own port and database for owner trials from V2 onward |
+| Nothing usable until cutover | The consolidated root application is the working product; its local database and safety boundaries remain unchanged |
 | EF Core hides SQL behaviour | Generated migrations reviewed; queries for evidence and admission paths kept explicit and covered by tests |
 
 ## 13. Approval requested
