@@ -1,0 +1,132 @@
+# Mission Control UX Redesign Roadmap
+
+Status: APPROVED NEXT WORK ITEM
+Scope: CodingAssistant v1 active local-first product
+Branch: feature/product-owner-hub-spoke
+
+## Why this work is next
+
+The current Engineering Studio is technically capable but presents too many concerns at once. At normal use, and especially when viewed at 33% zoom to see the whole page, it reads as a dense control room rather than a guided application. The user cannot readily identify the current stage, the next action, or where to find workflow controls. The reset control exists but is too easy to miss; making it more prominent is necessary but is not the main problem.
+
+This is an information-architecture problem. The solution is to separate the product into a small number of purpose-driven pages rather than adding more controls to the existing screen.
+
+## Target page model
+
+1. **Overview**
+   - Project objective and plain-language status.
+   - Current workflow stage.
+   - One recommended next action.
+   - Compact approval/readiness path.
+   - Current blocker or saved failure.
+   - No Code Atlas, raw event feed, model assignment, or detailed diagnostics by default.
+
+2. **Product Owner**
+   - Requirements conversation.
+   - Saved owner answers.
+   - Specification draft and exact approval.
+   - Clear distinction between discussion, proposal, and approval.
+
+3. **Team**
+   - Product Owner visibly centered as the coordination hub.
+   - Five specialist spokes.
+   - Model assignment controls.
+   - Concise host-recorded handoffs and coordination evidence.
+   - Explicit statement that spokes do not communicate directly.
+
+4. **Engineering**
+   - Approved Technical Lead plan.
+   - Task progress and current assignment.
+   - Start, stop, retry, inspect, and continue actions.
+   - Saved source summary.
+   - Human-readable stopped-run diagnosis.
+   - Technical details remain secondary.
+
+5. **Quality & Delivery**
+   - QA findings.
+   - Source binding and review state.
+   - Verification status.
+   - Delivery readiness and artifact downloads.
+   - Never imply that static review or generated source is a verified build.
+
+6. **History**
+   - Durable workflow events.
+   - Previous runs and reset records.
+   - Detailed activity receipts.
+   - Advanced diagnostics and technical inspection.
+
+## Implementation sequence
+
+### UX-1 — Navigation and page ownership
+
+- Replace ambiguous navigation labels such as Command and Work.
+- Establish the six destination model.
+- Give each destination one primary purpose.
+- Keep project switching and local-session status in the global shell.
+- Keep developer tools outside the normal project workflow.
+
+### UX-2 — Overview redesign
+
+- Make Overview the default landing page.
+- Present the project objective, current stage, blocker, and next action above the fold.
+- Reduce the readiness path to decision-relevant information.
+- Remove detailed technical panels from the default Overview.
+
+### UX-3 — Product Owner page
+
+- Move the Product Owner conversation and specification review into a dedicated page.
+- Preserve existing saved conversation, exact approval, stale-record, and idempotency behavior.
+- Do not create simulated conversation or automatic approval.
+
+### UX-4 — Engineering page reduction
+
+- Make Engineering a focused source-generation workflow.
+- Remove the default three-column control-room presentation.
+- Move Code Atlas, raw activity, specialist identity details, and model assignment out of the primary task flow.
+- Keep source-only, no-execution, approval, plan-binding, and failure-preservation rules unchanged.
+- Display actionable human-readable failure categories, including the corrected WORK_SCOPE diagnostic path.
+
+### UX-5 — Quality & Delivery page
+
+- Consolidate QA findings, verification scope, source binding, and delivery artifacts.
+- Keep independent verification status explicit.
+- Preserve exact engineering-run and plan binding.
+
+### UX-6 — Team and History pages
+
+- Team contains hub-and-spoke coordination and concise orchestration evidence.
+- History contains raw durable records and advanced inspection.
+- Host-generated assignment/completion records remain clearly labeled as orchestration evidence, not unrestricted peer chat.
+
+### UX-7 — Global controls and responsive behavior
+
+- Add a persistent, plainly labeled **Reset workflow** action to the project shell.
+- Preserve confirmation, active-job refusal, exact scope selection, and project-record retention.
+- Ensure normal pages scroll naturally on desktop and mobile.
+- Verify keyboard navigation, semantic landmarks, accessible names, and focus behavior.
+
+### UX-8 — Validation and usability acceptance
+
+Validate:
+
+- New project creation.
+- Product Owner requirements conversation.
+- Architecture and plan review.
+- Engineering start, stop, retry, and failure inspection.
+- Reset from each supported workflow scope.
+- QA and delivery inspection.
+- History and advanced evidence access.
+- Desktop, mobile, and 33% zoom readability.
+- Existing local-only inference, approval, authorization, source-only, and production-execution restrictions.
+
+## Completion criteria
+
+The redesign is complete when a first-time user can:
+
+- Identify what the project is.
+- See where it is in the workflow.
+- Know what to do next.
+- Find the reset control without hunting.
+- Understand a failed run without reading raw event records.
+- Reach technical details when needed without encountering them by default.
+
+No workflow is considered complete merely because the page looks cleaner. Existing backend contracts, safety gates, exact hashes, authorization checks, idempotency, and durable evidence must remain intact.
