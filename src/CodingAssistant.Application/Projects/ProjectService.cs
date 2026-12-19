@@ -94,11 +94,27 @@ public sealed class ProjectService(IProjectStore projects, IJobStore jobs, TimeP
         var scopeText = request.Scope?.Trim().ToLowerInvariant();
         if (!Enum.TryParse<WorkflowResetScope>(scopeText, true, out var scope) ||
             scopeText is not ("quality" or "engineering" or "plan" or "architecture" or "discovery" or "all"))
+        {
             throw new DomainException(ErrorCode.InvalidInput);
-        if (!string.Equals(request.Confirmation, "RESET " + scopeText!.ToUpperInvariant() + " " + id.Value, StringComparison.Ordinal))
+        }
+
+        if (!string.Equals(
+                request.Confirmation,
+                "RESET " + scopeText!.ToUpperInvariant() + " " + id.Value,
+                StringComparison.Ordinal))
+        {
             throw new DomainException(ErrorCode.ResetConfirmationRequired);
+        }
+
         _ = await GetAsync(id, cancellation);
-        if (await jobs.HasUnfinishedAsync(id, cancellation)) throw new DomainException(ErrorCode.Busy);
-        if (!await projects.ResetAsync(id, scope, requestId, clock.GetUtcNow(), cancellation)) throw new DomainException(ErrorCode.NotFound);
+        if (await jobs.HasUnfinishedAsync(id, cancellation))
+        {
+            throw new DomainException(ErrorCode.Busy);
+        }
+
+        if (!await projects.ResetAsync(id, scope, requestId, clock.GetUtcNow(), cancellation))
+        {
+            throw new DomainException(ErrorCode.NotFound);
+        }
     }
 }
