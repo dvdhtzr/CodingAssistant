@@ -29,7 +29,8 @@ public sealed partial class VerificationScopeTests
                 toAgent = "ProductOwner",
                 kind,
                 summary = "Review the existing evidence without changing source.",
-                requestedRole = kind == "ReviewRequested" ? target : null,
+                requestedRole = kind == "ReviewRequested" ? target :
+                    kind == "RepairRequested" ? "SoftwareEngineer" : null,
             });
             var decision = await PostDecisionAsync(client, DecisionUrl(project, session), request);
             Assert.Equal(JobState.Succeeded, (await WaitDecisionAsync(decision)).State);

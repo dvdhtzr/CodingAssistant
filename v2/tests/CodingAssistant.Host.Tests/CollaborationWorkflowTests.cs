@@ -193,7 +193,7 @@ public sealed partial class VerificationScopeTests
         Assert.Equal(submission.LeaseId, receipt.LeaseId);
 
         var url = $"/api/projects/{project}/agent-communications";
-        var inbox = await client.GetFromJsonAsync<JsonElement>(url + "?role=TechnicalLead&direction=inbox", Token);
+        var inbox = await client.GetFromJsonAsync<JsonElement>(url + "?role=ProductOwner&direction=inbox", Token);
         var row = Assert.Single(inbox.GetProperty("messages").EnumerateArray());
         Assert.Equal("SoftwareEngineer", Field(row, "fromAgent"));
         Assert.Equal("Fixture conversation canary.", Field(row, "summary"));
