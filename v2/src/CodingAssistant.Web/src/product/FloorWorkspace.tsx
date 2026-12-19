@@ -1,6 +1,6 @@
 import {createContext,useContext,useEffect,useRef,useState,useCallback,type ReactNode} from 'react';
 import {useProjectQuery,useProjectScope} from './scope';
-import {readTeam} from './TeamPanel';
+import {readTeam,HubSpokeVisualization} from './TeamPanel';
 import {readRun,readPlan,readAssignments,readCommunications} from './Engineering';
 import {FloorTaskInspector,PlanItemInspector} from './FloorTaskInspector';
 import {ExactRunInspection,RoleSavedOutput,ProjectDeliveryInspection,EventEvidence} from './FloorEvidence';
@@ -10,7 +10,7 @@ import type {ActivityState} from './activity';
 import type {Activity} from './model';
 import type {JourneyState} from './journeyModel';
 import {stageTitle,statusTitle} from './journeyPresentation';
-import {floorRoles,hubRole,spokeRoles,floorFilter,floorHandoffs,currentMessages,roleAssignments,recordedRoleTasks,captureTask,planForRun,type TaskInspection,type FloorRole,type FeedFilter} from './floorModel';
+import {floorRoles,floorFilter,floorHandoffs,currentMessages,roleAssignments,recordedRoleTasks,captureTask,planForRun,type TaskInspection,type FloorRole,type FeedFilter} from './floorModel';
 
 const identities:Record<FloorRole,{name:string;mark:string;tone:string}>={
   ProductOwner:{name:'Product Owner',mark:'PO',tone:'violet'},
@@ -55,21 +55,9 @@ export function EngineeringFloor({activity,journey,onEngineering,observatoryEnab
   return <section className="ef-floor" aria-label="Engineering Floor">
     <div className="ef-head"><div><h2>Engineering Floor</h2><p className="muted">Six workstations · saved Host evidence</p></div><button onClick={onEngineering}>Engineering controls</button></div>
     <div className="ef-stage" aria-label="Current journey stage">{stageTitle[journey.stage]} <span>{statusTitle[journey.status]}</span></div>
+    <HubSpokeVisualization/>
     {team.error&&<p role="alert" className="error">Team readback unavailable. Last saved metadata is not live activity. <button onClick={team.reload}>Refresh</button></p>}
-    <div className="ef-coordination-model" aria-label="Hub-and-spoke coordination model">
-      <p className="ef-coordination-label"><strong>Product Owner hub</strong><span>All explicit agent communication routes through the Product Owner.</span></p>
-      <p className="ef-coordination-rule">No spoke-to-spoke communication.</p>
-      {floorRoles.filter(role=>role===hubRole).map(role=>{
-      const design=identities[role],saved=team.value?.find(r=>r.role===role);
-      const active=teamFresh?saved?.leases.filter(l=>l.state==='Active')??[]:[];
-      const work=roleAssignments(currentRun,messages,role);
-      return <button className="ef-station ef-hub-station" key={role} data-tone={design.tone} data-active={active.length>0} aria-pressed={selection?.kind==='role'&&selection.role===role} onClick={()=>select({kind:'role',role})}>
-        <span className="ef-agent-top"><span className="ef-avatar">{design.mark}</span><span><strong>{design.name}</strong><small>{saved?.model??'Model unavailable'}</small></span></span>
-        <span className="ef-agent-state">{!teamFresh?'Reading / unavailable':active.length?active.length+' active lease(s)':'No active lease in readback'}</span>
-        <span className="ef-assignment">{!fresh||run.loading||assignments.loading||assignments.error||run.error?'Assignment readback pending / unavailable':work.length?work.map(t=>t.title).join(' · '):'No running assignment in displayed evidence'}</span>
-      </button>;
-    })}
-      <div className="ef-spokes" aria-label="Coordination spokes">{spokeRoles.map(role=>{
+    <div className="ef-stations">{floorRoles.map(role=>{
       const design=identities[role],saved=team.value?.find(r=>r.role===role);
       const active=teamFresh?saved?.leases.filter(l=>l.state==='Active')??[]:[];
       const work=roleAssignments(currentRun,messages,role);
@@ -79,13 +67,12 @@ export function EngineeringFloor({activity,journey,onEngineering,observatoryEnab
         <span className="ef-assignment">{!fresh||run.loading||assignments.loading||assignments.error||run.error?'Assignment readback pending / unavailable':work.length?work.map(t=>t.title).join(' · '):'No running assignment in displayed evidence'}</span>
       </button>;
     })}</div>
-    </div>
-    <section className="ef-handoffs"><div className="ef-head"><h3>Recorded collaboration</h3>{observatoryEnabled&&<a href={'/observatory?project='+projectId+'&view=workflow'} target="_blank" rel="noopener noreferrer">Workflow Explorer ↗</a>}</div>
+    <section className="ef-handoffs"><div className="ef-head"><h3>Coordinator-mediated collaboration</h3>{observatoryEnabled&&<a href={'/observatory?project='+projectId+'&view=workflow'} target="_blank" rel="noopener noreferrer">Workflow Explorer ↗</a>}</div>
+      <p className="muted">Product Owner is the only communication hub. Host-generated task records remain visible as evidence; they are not peer-to-peer chat.</p>
       {(assignments.error||communications.error||run.error)&&<p role="alert">Some collaboration readback is unavailable.</p>}
       {(assignments.loading||communications.loading)&&currentRun&&<p className="muted">Reading saved collaboration…</p>}
-      <p className="muted">Host assignments and completions below are orchestration evidence, not unrestricted peer chat.</p>
-      {handoffs.map(({event,edge})=><button className="ef-edge" key={edge.sequence} onClick={()=>select({kind:'event',event})}><span>{edge.from}</span><span>{event.kind} · {edge.classification==='recorded-proposal'?'proposal':'host record'} #{edge.sequence} →</span><span>{edge.to}</span></button>)}
-      {handoffs.length>0&&(latest||latestProposal)&&<p className="muted">Separate saved orchestration records and hub-routed proposals</p>}
+      {handoffs.map(({event,edge})=><button className="ef-edge" key={edge.sequence} onClick={()=>select({kind:'event',event})}><span>{edge.from}</span><span>{event.kind} · {edge.classification==='recorded-proposal'?'proposal':'event'} #{edge.sequence} →</span><span>{edge.to}</span></button>)}
+      {handoffs.length>0&&(latest||latestProposal)&&<p className="muted">Separate saved engineering-message records</p>}
       {latest&&<button className="ef-edge" onClick={()=>select({kind:'handoff',message:latest,proposal:false})}><span>{latest.fromAgent}</span><span>{latest.kind} · #{latest.sequence} →</span><span>{latest.toAgent}</span></button>}
       {latestProposal&&<button className="ef-edge" onClick={()=>select({kind:'handoff',message:latestProposal,proposal:true})}><span>{latestProposal.fromAgent}</span><span>{latestProposal.kind} · proposal #{latestProposal.sequence} →</span><span>{latestProposal.toAgent}</span></button>}
       {!latest&&!latestProposal&&!handoffs.length&&<p className="muted">No matching handoff or proposal in the bounded saved activity/message windows.</p>}
@@ -161,12 +148,12 @@ export function TeamConversation({activity}:{activity:ActivityState}){
   const proposals=!run.loading&&!run.error&&!communications.loading&&!communications.error?currentMessages(run.value,communications.value??[]).slice(-12).reverse():[];
   return <details className="ef-team-conversation" open={open} onToggle={e=>setOpen(e.currentTarget.open)}>
     <summary>Recorded team communications {handoffs.length>0?'· '+handoffs.length+' recent handoffs':''}</summary>
-    <p className="muted">Product Owner is the coordination hub. Explicit proposals are hub-routed; Host assignments and completions are orchestration records, not spoke-to-spoke chat.</p>
+    <p className="muted">Saved coordinator-mediated handoffs and agent proposals. The Product Owner is the only communication hub; these records are separate from the Product Owner transcript and their sequence numbers are not interchangeable.</p>
     {activity.status==='Stale'&&<p role="alert">Activity readback stale; displayed records are historical.</p>}
     <h3>Host activity handoffs</h3>
     {handoffs.map(({event,edge})=><button className="ef-communication" key={edge.sequence} onClick={()=>select({kind:'event',event})}><strong>{edge.from} → {edge.to}</strong><span>{event.label}</span><small>{edge.classification==='recorded-proposal'?'Proposal':'Observed handoff'} · event #{edge.sequence}</small></button>)}
     {!handoffs.length&&<p className="muted">No explicit handoffs in the current activity window.</p>}
-    <h3>Hub-routed agent proposals for the displayed run</h3>
+    <h3>Agent proposals for the displayed run</h3>
     {(run.error||communications.error)&&<p role="alert">Saved proposals unavailable.</p>}
     {open&&(run.loading||communications.loading)&&<p role="status">Reading saved proposals…</p>}
     {proposals.map(m=><button className="ef-communication" key={m.sequence} onClick={()=>select({kind:'handoff',message:m,proposal:true})}><strong>{m.fromAgent} → {m.toAgent}</strong><span>{m.summary??m.kind}</span><small>Proposal #{m.sequence} · no dispatch authority</small></button>)}
