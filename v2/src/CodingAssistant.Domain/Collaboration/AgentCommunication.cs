@@ -11,8 +11,7 @@ public sealed record CommunicationContext(ProjectId ProjectId, string RunId, str
 
 /// <summary>Untrusted agent proposal. No sender, source, policy, approval, execution or completion fields.</summary>
 public sealed record CommunicationDraft(string ToAgent, string Kind, string Summary, long? ReplyTo = null,
-    long? EvidenceSequence = null, string? IssueId = null, string? ArchitectureChoiceSha256 = null,
-    string? RequestedRole = null);
+    long? EvidenceSequence = null, string? IssueId = null, string? ArchitectureChoiceSha256 = null);
 
 /// <summary>A proposal that passed the structural/role gate. It still has no dispatch or write authority.</summary>
 public sealed record CommunicationProposal(CommunicationContext Context, AgentRole To, CommunicationDraft Draft);
@@ -36,10 +35,9 @@ public static class AgentCommunication
             !Sha256Hex.IsValid(context.PolicySha256) || !Enum.IsDefined(context.From) ||
             !Enum.GetNames<AgentRole>().Contains(draft.ToAgent, StringComparer.Ordinal) ||
             !Enum.TryParse<AgentRole>(draft.ToAgent, out var to) || to == context.From ||
-            !IsHubRoute(context.From, to) ||
-            (draft.RequestedRole is not null && (!Enum.TryParse<AgentRole>(draft.RequestedRole, out var requested) || requested == AgentRole.ProductOwner)) ||
-            (draft.Kind == "ReviewRequested" && context.From == AgentRole.TechnicalLead &&
-                (to != AgentRole.ProductOwner || draft.RequestedRole is null)) ||
+            // Product Owner is the coordination hub. Agent communications may only
+            // travel between the hub and one spoke; spokes never address each other.
+            (context.From != AgentRole.ProductOwner && to != AgentRole.ProductOwner) ||
             string.IsNullOrWhiteSpace(draft.Summary) || draft.Summary.Length > MaxSummaryCharacters ||
             draft.Summary.Any(char.IsControl) || draft.ReplyTo is <= 0 || draft.EvidenceSequence is <= 0 ||
             !KindAllowed(context.From, draft.Kind) ||
@@ -137,16 +135,11 @@ public static class AgentCommunication
     private static bool KindAllowed(AgentRole from, string kind) => kind switch
     {
         "ClarificationRequested" or "ClarificationProvided" or "Recommendation" or "BlockerRaised" => true,
-        "ReviewRequested" => from is AgentRole.TechnicalLead or AgentRole.ProductOwner,
+        "ReviewRequested" => from is AgentRole.TechnicalLead or AgentRole.SoftwareEngineer,
         "FindingRaised" => from is AgentRole.LeadSoftwareEngineer or AgentRole.QaEngineer,
         "FindingChallenged" => from == AgentRole.SoftwareEngineer,
-        "RepairRequested" => from is AgentRole.TechnicalLead or AgentRole.ProductOwner,
+        "RepairRequested" => from == AgentRole.TechnicalLead,
         "CompletionRequested" => from is AgentRole.TechnicalLead or AgentRole.ProductOwner,
         _ => false,
     };
-
-    /// <summary>Explicit model communication is hub-and-spoke: Product Owner is the only hub.
-    /// Host-generated assignments and completion receipts are a separate orchestration ledger.</summary>
-    public static bool IsHubRoute(AgentRole from, AgentRole to) =>
-        from == AgentRole.ProductOwner || to == AgentRole.ProductOwner;
 }
