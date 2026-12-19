@@ -77,6 +77,28 @@ public sealed class M1ExecutionEndpointTests(TestHost host) : IClassFixture<Test
     }
 
     [Fact]
+    public async Task Concurrent_identical_intent_creates_return_one_durable_idempotent_run()
+    {
+        using var client = host.CreateAuthenticatedClient();
+        var (url, hash) = await ApprovedAsync(client);
+        var requestId = HexId.New();
+        var request = new { planVersion = 1, planHash = hash, requestId };
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ =>
+            client.PostAsJsonAsync(url + "/runs", request, Token)));
+        var payloads = await Task.WhenAll(responses.Select(async response =>
+        {
+            Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(Token));
+            return await response.Content.ReadFromJsonAsync<JsonElement>(Token);
+        }));
+
+        Assert.Single(payloads.Select(payload => Field(payload, "id")).Distinct(StringComparer.Ordinal));
+        Assert.All(payloads, payload => Assert.Equal(1, payload.GetProperty("lastSequence").GetInt64()));
+        var runs = await client.GetFromJsonAsync<JsonElement>(url + "/runs", Token);
+        Assert.Single(runs.EnumerateArray());
+    }
+
+    [Fact]
     public async Task Default_host_never_accepts_a_caller_supplied_executable_plan()
     {
         using var client = host.CreateAuthenticatedClient();
