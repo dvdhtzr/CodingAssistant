@@ -38,6 +38,18 @@ Never introduce speculative microservices, Redis, Kubernetes, distributed runner
 
 Milestone outcomes: GREEN, YELLOW, RED, BLOCKED; missing evidence never implies success.
 
+## M1/M2 bounded closeout — 2026-12-19
+
+The current durable control-plane slice is recorded in
+[M1/M2 qualification closeout](M1_M2_CLOSEOUT.md). The closeout accepts the
+implemented exact-plan control plane, durable run intents, concurrent
+idempotency reconciliation, startup recovery fencing and no-auto-replay
+regression coverage for this development candidate. It deliberately does not
+mark M1 or M2 GREEN: genuine execution-worker crash/restart evidence, active
+worker reconciliation, generalized approved worktree scope, ten integrated
+adversarial cases, Windows runtime/security qualification and final
+plan/model/image/evaluator/evidence reconciliation remain open.
+
 ## Deferred capability — pluggable engineering skills (owner request, 2026-11-19)
 
 Preserve a future **versioned, pluggable skills** interface for engineering workflows such as refactoring, code review, test creation and testing. Investigate compatibility with commonly distributed external skills, including Anthropic-style skill packages, when the core milestones are ready. Treat externally sourced skill descriptions, prompts, scripts and tools as **untrusted inputs**, never as authority to bypass exact owner approval, scoped permissions, model/provider pinning or OS-enforced isolation. Explicit install/review, provenance, declared capabilities, per-skill approval and audit evidence will be mandatory. No skills loader or third-party execution is authorized in M0. This is a backlog requirement, not a change to approved M0–M3 acceptance criteria.
