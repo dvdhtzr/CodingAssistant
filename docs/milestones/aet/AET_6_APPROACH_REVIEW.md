@@ -24,7 +24,7 @@ The audit marks 7, 9 and 12 as *model-free partial*. Live-model Technical Lead d
 
 **v2 (the port vehicle, per D2):**
 - Present: delegation propose/approve/revoke (`DelegationService`), engineering runs, Lead and QA reviews, owner repair triage, durable repair cycles and recheck, the new owner disposition ledger, and an engineering-messages read endpoint.
-- Absent: no collaboration coordinator, no Technical Lead decision record, no dependency-reorganization path, no progress-based recovery policy. `grep` for `Collaboration` in `v2/src` finds only an activity catalog entry.
+- Absent: no collaboration coordinator, no Technical Lead decision record, no dependency-reorganization path, no progress-based recovery policy. `grep` for `Collaboration` in `src` finds only an activity catalog entry.
 
 **Constraints that bind the choice:**
 - Standing rule: do not modify v1.

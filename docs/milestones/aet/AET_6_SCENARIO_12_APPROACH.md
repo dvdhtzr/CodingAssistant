@@ -83,7 +83,7 @@ Stop point: I will show the red run for steps 1–6 and stop before any implemen
 
 ## 10. Red run result (2026-12-03)
 
-- Step 2 test added to `v2/tests/CodingAssistant.Host.Tests/EngineeringEndpointTests.cs` (`Interrupted_engineering_run_is_not_run_again_and_its_late_reply_saves_nothing`). It **passes on existing code**: no red, no production change.
+- Step 2 test added to `tests/CodingAssistant.Host.Tests/EngineeringEndpointTests.cs` (`Interrupted_engineering_run_is_not_run_again_and_its_late_reply_saves_nothing`). It **passes on existing code**: no red, no production change.
 - Step 4 is already covered by `Lead_review_startup_interrupts_unscheduled_admission_without_replaying_it` and `Lead_review_refuses_report_without_matching_inference_lease` (`LeadReviewWorkflowTests.cs`).
 - Step 5 is already covered by `Repair_admission_replays_exactly_and_refuses_stale_parent_or_duplicate_active_work` (`RepairCycleWorkflowTests.cs`) and `Restart_interrupts_an_inflight_repair_and_a_late_reply_neither_replays_inference_nor_saves_source`.
 - Step 3 (resume does not re-run carried work) is **not written**: the existing engineering fixture has one task, so there is no completed prefix to carry. It needs a two-task plan fixture.

@@ -1,10 +1,10 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\windows\Start-CodingAssistant.ps1"
+dotnet run --project "%~dp0src\CodingAssistant.Host\CodingAssistant.Host.csproj"
 if errorlevel 1 (
     echo.
-    echo The launcher failed. Review the message above.
+    echo CodingAssistant failed to start. Review the message above.
     pause
 )
 endlocal
