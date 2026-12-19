@@ -306,6 +306,69 @@ public sealed class M1ExecutionEndpointTests(TestHost host) : IClassFixture<Test
             events.GetProperty("events").EnumerateArray().Select(e => Field(e, "kind")));
     }
 
+    [Fact]
+    public async Task Actual_host_restart_recovers_durable_active_intent_once_without_replay()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "ca-m1-restart-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string runId;
+            using (var first = TestHost.Open(directory, retainDataDirectory: true,
+                       qualificationServices: services => services.AddSingleton<IM1PreviewSource>(new FixedPreview())))
+            {
+                using var client = first.CreateAuthenticatedClient();
+                var (url, hash) = await ApprovedAsync(client);
+                var run = await CreateAsync(client, url, hash);
+                runId = Field(run, "id");
+                var runUrl = "/api/runs/" + runId;
+                var preview = await Json(await client.PostAsync(runUrl + "/execution-plan", null, Token));
+                await Json(await client.PostAsJsonAsync(runUrl + "/execution-authorization",
+                    new { approval = "APPROVE " + Field(preview, "planHash") }, Token));
+
+                // The real host has persisted the exact approval. The execution adapter is
+                // intentionally unavailable, so this test models an abrupt host loss at the
+                // first active lifecycle state by changing only the durable state row.
+                await using var context = await first.Services.GetRequiredService<IDbContextFactory<AppDbContext>>()
+                    .CreateDbContextAsync(Token);
+                const string activeState = "Running";
+                await context.Database.ExecuteSqlInterpolatedAsync($"UPDATE m1_run_intents SET state = {activeState} WHERE id = {runId}", Token);
+            }
+
+            // Opening a new real WebApplicationFactory runs the same startup initialization
+            // used by the API process. Recovery must fence the run, never replay it, and
+            // append exactly one durable recovery event.
+            using (var restarted = TestHost.Open(directory, retainDataDirectory: true,
+                       qualificationServices: services => services.AddSingleton<IM1PreviewSource>(new FixedPreview())))
+            {
+                using var client = restarted.CreateAuthenticatedClient();
+                var runUrl = "/api/runs/" + runId;
+                var result = await Json(await client.GetAsync(runUrl + "/result", Token));
+                Assert.Equal("RecoveryBlocked", Field(result, "state"));
+                Assert.True(result.GetProperty("recoveryRequired").GetBoolean());
+                Assert.False(result.GetProperty("available").GetBoolean());
+                Assert.False(result.GetProperty("executionEnabled").GetBoolean());
+
+                await Refused(await client.PostAsync(runUrl + "/start", null, Token),
+                    HttpStatusCode.Conflict, "INVALID_STATE");
+                await Refused(await client.PostAsJsonAsync(runUrl + "/execution-recover",
+                    new { cleanupConfirmed = true }, Token), HttpStatusCode.ServiceUnavailable, "EXECUTION_UNAVAILABLE");
+
+                var events = await Json(await client.GetAsync(runUrl + "/events", Token));
+                Assert.Equal(["IntentCreated", "ExecutionPlanPrepared", "ExecutionAuthorized", "ExecutionRecoveryBlocked"],
+                    events.GetProperty("events").EnumerateArray().Select(e => Field(e, "kind")));
+                Assert.Equal(4, events.GetProperty("nextCursor").GetInt64());
+            }
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
     private sealed class FixedPreview : IM1PreviewSource
     {
         public Task<M1HostPreview> ReadAsync(M1RunView run, CancellationToken cancellation)
