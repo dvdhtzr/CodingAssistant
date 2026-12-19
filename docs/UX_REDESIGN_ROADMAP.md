@@ -124,6 +124,8 @@ Implementation checkpoint: Team now keeps the hub-and-spoke roster and concise r
 - Ensure normal pages scroll naturally on desktop and mobile.
 - Verify keyboard navigation, semantic landmarks, accessible names, and focus behavior.
 
+Implementation checkpoint: the active v2 shell now has a keyboard skip link, named shell/workroom/inspector landmarks, preserved focus-visible behavior, and tighter desktop/tablet/mobile wrapping rules. The reset action remains blocked from this slice because the active v2 API currently has no reset contract; the only historical reset implementation targets the retired v1 task API. UX-7 must add the v2 endpoint and tests before exposing a control, while preserving confirmation, active-job refusal, exact scope selection, and project-record retention.
+
 ### UX-8 — Validation and usability acceptance
 
 Validate:

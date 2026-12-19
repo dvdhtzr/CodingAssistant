@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { appendActivity, blankFeed, defaultTitle, primaryDestinations, projectList, projectView, readNavigation, navigationHash, resourceDestinations, safeInteger } from '../src/product/model.ts';
 const id='a'.repeat(32);
 const record={ id, title:'Fixture', objective:'A project', createdUtc:'2026-12-12T00:00:00Z', revision: '1' };
@@ -25,6 +26,12 @@ test('workspace navigation keeps primary page ownership separate from resources'
   ]);
   assert.deepEqual(resourceDestinations.map(destination=>destination.id),['floor','knowledge','mcp']);
   assert.equal(resourceDestinations.some(resource=>primaryDestinations.some(primary=>primary.id===resource.id)),false);
+});
+test('mission control shell exposes a keyboard skip target and named evidence region',()=>{
+  const source = readFileSync(new URL('../src/product/ProductApp.tsx', import.meta.url), 'utf8');
+  assert.match(source, /className="skip-link" href="#mission-content"/);
+  assert.match(source, /id="mission-content" className="main-workspace"/);
+  assert.match(source, /aria-label="Evidence inspector"/);
 });
 test('activity uses ordered durable cursor, bounds retention, discards raw payload',()=>{
   const event={sequence:2,actor:'Host',kind:'TaskCompleted',category:'Engineering',label:'Saved',origin:'HostObservation',

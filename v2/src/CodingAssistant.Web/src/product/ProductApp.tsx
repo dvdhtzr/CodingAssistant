@@ -152,7 +152,8 @@ function Studio({ client, ledger, reconnect, theme, toggleTheme }: { client: Pro
   if (state === 'connecting') return <main className="sign-in panel"><h1>CodingAssistant</h1><p role="status">Connecting to the local Host…</p></main>;
   if (state === 'error' || !features) return <SignIn onSignIn={reconnect} error={error} />;
   return <div className="studio ef-studio">
-    <header className="topbar">
+    <a className="skip-link" href="#mission-content">Skip to project workroom</a>
+    <header className="topbar" aria-label="CodingAssistant project shell">
       <a className="brand" href="#" onClick={e => { e.preventDefault(); if (!busy) open(''); }}><span className="brand-mark" aria-hidden="true">CA</span>
         <span>CodingAssistant <small>Engineering Studio</small></span></a>
       <div className="ef-project-switch"><button ref={projectTrigger} aria-expanded={projectMenu} aria-controls="ef-project-menu" disabled={busy} onClick={()=>{setProjectMenu(v=>!v);setResources(false);}}>Projects · {projects.find(p=>p.id===nav.projectId)?.title??'Select project'}</button>
@@ -185,7 +186,7 @@ function Studio({ client, ledger, reconnect, theme, toggleTheme }: { client: Pro
           </div>
         </nav>
       </aside>
-      <main className="main-workspace" aria-label="Project workroom">
+      <main id="mission-content" className="main-workspace" aria-label="Project workroom" tabIndex={-1}>
         {creating ? <CreateProject client={client} onCreated={created} onCancel={() => setCreating(false)}
           onBusy={setBusy} refreshProjects={refreshProjects} /> :
           !nav.projectId ? <section className="panel welcome"><p className="eyebrow">Your engineering workspace</p>
@@ -195,7 +196,7 @@ function Studio({ client, ledger, reconnect, theme, toggleTheme }: { client: Pro
             onBusy={setBusy} onDeleted={deleted} refreshProjects={refreshProjects} features={features}
             navigate={dest=>open(nav.projectId,dest)} />}
       </main>
-      {nav.projectId&&!creating&&['floor','activity'].includes(nav.destination)?<FloorInspector activity={activity} observatoryEnabled={features.observatoryEnabled}/>:<aside className="inspector"><p className="muted">Select a saved project to inspect its evidence.</p></aside>}
+      {nav.projectId&&!creating&&['floor','activity'].includes(nav.destination)?<FloorInspector activity={activity} observatoryEnabled={features.observatoryEnabled}/>:<aside className="inspector" aria-label="Evidence inspector"><p className="muted">Select a saved project to inspect its evidence.</p></aside>}
     </div>
     {nav.projectId&&!creating&&nav.destination==='floor'&&<EngineeringTerminal activity={activity}/>}
     </FloorScope>
