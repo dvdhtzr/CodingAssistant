@@ -3,7 +3,7 @@ import { useState, useCallback } from 'react';
 import { type ProductClient } from './client';
 import { useProjectQuery } from './scope';
 import { useOwnerAction } from './ownerAction';
-import { latestRun, runView, boundRun, resumable, messagePage, matchingAssignment, policyView, nullable, type Run } from './engineeringModel';
+import { latestRun, runView, boundRun, resumable, messagePage, matchingAssignment, policyView, nullable, runDiagnosis, type Run } from './engineeringModel';
 import { record, type Plan } from './planningModel';
 import { DelegationAndCollaboration } from './TeamAuthorization';
 import {captureTask,planForRun,type TaskInspection} from './floorModel';
@@ -75,6 +75,7 @@ export function Engineering({journey,onBusy,onQuality,onPlanning,onKnowledge,onA
   const action=useOwnerAction(onBusy,()=>{latest.reload();planning.reload();});
   const readback=(s:AbortSignal)=>Promise.all([readRun(action.client,action.projectId,s),readPlan(action.client,action.projectId,s)]);
   const run=latest.value,plan=planning.value?.plan??null;
+  const diagnosis=run?runDiagnosis(run):null;
   const readError=latest.error||planning.error;
   const disabled=latest.loading||planning.loading||!!readError||action.busy||action.uncertain;
   const approved=!!plan&&plan.current&&plan.status==='Approved'&&planning.value?.architecture.readyForSourceGeneration===true&&planning.value.architecture.architectureSha256===plan.architectureSha256;
@@ -94,7 +95,6 @@ export function Engineering({journey,onBusy,onQuality,onPlanning,onKnowledge,onA
   }
   return <section className="engineering-workroom"><div className="section-heading"><h2>Engineering workspace</h2>
     <button disabled={action.busy} onClick={()=>void action.reconcile(readback)}>Refresh saved engineering</button></div>
-    {onKnowledge&&!manualDispatchBlocked&&<details><summary>Optional Knowledge for implementation</summary><button disabled={action.busy} onClick={onKnowledge}>Select Knowledge for implementation</button></details>}
     <p className="muted">Source-only engineering · no generated application is built, run or tested.</p>
     {readError&&<p role="alert" className="error">{readError} New admission disabled.</p>}
     {action.error&&<p role="alert" className="error">{action.error}</p>}
@@ -111,10 +111,11 @@ export function Engineering({journey,onBusy,onQuality,onPlanning,onKnowledge,onA
       <p className="digest">{confirm.key}</p><button className="primary" disabled={disabled||confirm.key!==key(confirm.kind)} onClick={dispatch}>Confirm {confirm.kind}</button>
       <button disabled={action.busy} onClick={()=>setConfirm(null)}>Cancel</button></div>}
     {!run&&!latest.loading&&!latest.error&&<p>No saved engineering run.</p>}
-    {run&&<><section className="planning-card"><h3>Latest run · {run.run.state}</h3><p>{run.run.phase} · {run.run.model}</p>
-      {run.run.errorCode&&<p className="error">{run.run.errorCode}</p>}<p className="digest">{run.run.id}</p>
-      <p>{run.files.length} retained source files · Last updated {new Date(run.run.updatedUtc).toLocaleString()}</p>
+    {run&&<><section className="planning-card engineering-current" aria-label="Current engineering work"><h3>Current work · {run.run.state}</h3><p>{run.tasks.filter(task=>task.state==='Completed').length} of {run.tasks.length} tasks complete · {run.files.length} retained source files</p>
+      {diagnosis?<div className="engineering-diagnosis" role="status"><strong>{diagnosis.title}</strong><p>{diagnosis.summary}</p><p>{diagnosis.nextStep}</p></div>:<p>{run.run.state==='Generated'?'Source was saved for independent review.':'The local Host is retaining the current run state.'}</p>}
+      <p className="muted">Last saved {new Date(run.run.updatedUtc).toLocaleString()}</p>
       <button onClick={onQuality} disabled={action.busy}>Inspect source and quality</button></section>
+      <details><summary>Technical run details</summary><p>{run.run.phase} · {run.run.model}</p><p className="digest">Run: {run.run.id}</p>{run.run.errorCode&&<p className="digest">Saved category: {run.run.errorCode}</p>}</details>
       <details><summary>Inspect engineering board</summary><TaskBoard key={run.run.id} run={run} plan={plan} planRead={!planning.loading&&!planning.error?planning.value:null} onInspectTask={onInspectTask}/></details>
       <details><summary>Run event timeline ({run.events.length})</summary>{run.events.slice(-100).map(e=><article className="message" key={e.sequence}><strong>#{e.sequence} · {e.kind}</strong><p>{e.detail}</p><small>{e.createdUtc}</small></article>)}
         {run.events.length>100&&<p>Showing the latest 100 recorded events.</p>}</details>
@@ -122,5 +123,6 @@ export function Engineering({journey,onBusy,onQuality,onPlanning,onKnowledge,onA
       <MessageHistory key={'agents-'+run.run.id} run={run} agent/></details>
     </>}
     <details><summary>Advanced team authorization, collaboration and work graph</summary><DelegationAndCollaboration onBusy={onBusy} plan={approved?plan:null} run={run}/></details>
+    {onKnowledge&&!manualDispatchBlocked&&<details><summary>Implementation references</summary><p className="muted">Optional saved knowledge can inform implementation without changing the approved plan or granting execution.</p><button disabled={action.busy} onClick={onKnowledge}>Select Knowledge for implementation</button></details>}
   </section>;
 }

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {runView,boundRun,resumable,messagePage,matchingAssignment,sourcePath,deliveryView,sameSource,delegationReview,policyView,policyCurrent} from '../src/product/engineeringModel.ts';
+import {runView,boundRun,resumable,messagePage,matchingAssignment,sourcePath,deliveryView,sameSource,delegationReview,policyView,policyCurrent,runDiagnosis} from '../src/product/engineeringModel.ts';
 import {reviewView,currentReview} from '../src/product/qualityModel.ts';
 const project='a'.repeat(32),rid='b'.repeat(32),hash='c'.repeat(64),lineage='d'.repeat(64),time='2026-12-12T00:00:00Z';
 const file={path:'index.html',purpose:'Saved HTML',content:'<script>bad()</script>\n',sha256:hash,lastWorkItemId:'one',updatedUtc:time};
@@ -18,6 +18,16 @@ test('source-only run readback validates project, file identity, task order and 
   assert.throws(()=>runView({...raw,tasks:[...raw.tasks].reverse()},project));
   assert.throws(()=>runView({...raw,files:[{...file,path:'../file.html'}]},project));
   assert.throws(()=>sourcePath('node_modules/app.js'));
+});
+test('stopped engineering runs receive bounded human-readable diagnoses without exposing model output',()=>{
+  const rejected=runView({...raw,run:{...raw.run,state:'Failed',errorCode:'MODEL_OUTPUT_REJECTED'}},project);
+  const diagnosis=runDiagnosis(rejected);
+  assert.match(diagnosis?.title??'',/source contract/);
+  assert.doesNotMatch(JSON.stringify(diagnosis),/bad\(\)/);
+  const scope=runView({...raw,run:{...raw.run,state:'Failed',errorCode:'MODEL_OUTPUT_REJECTED'},events:[{sequence:1,kind:'TaskRejected',detail:'WORK_SCOPE',createdUtc:time}]},project);
+  assert.match(runDiagnosis(scope)?.title??'',/approved task scope/);
+  assert.match(runDiagnosis(runView({...raw,run:{...raw.run,state:'Interrupted',errorCode:'REQUEST_CANCELLED'}},project))?.title??'',/stopped/);
+  assert.equal(runDiagnosis(runView({...raw,run:{...raw.run,state:'Generated'}},project)),null);
 });
 test('assignment authority is never inferred from unrelated or arbitrary agent messages',()=>{
   const run=runView(raw,project);

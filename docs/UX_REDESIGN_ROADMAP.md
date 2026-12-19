@@ -14,10 +14,12 @@ UX-1 navigation ownership and the first UX-3 Product Owner slice are implemented
 - Product Owner has its own requirements-conversation and architecture-and-plan views, with discussion, proposal, and approval language kept distinct.
 - Team now owns the hub-and-spoke roster, coordination evidence, and coordinator-mediated activity; it explicitly states that spokes do not communicate directly.
 - Navigation ownership is centralized in tested model contracts so the primary rail and resource menu cannot silently drift apart.
+- Engineering now leads with current work, task completion, retained source count, and the next safe action. Technical run details, task boards, event timelines, assignment ledgers, and authorization graphs remain secondary disclosures.
+- Stopped and failed runs now receive bounded human-readable diagnoses for source-contract rejection, truncation, thinking-only output, static validation, scope drift, source drift, queue timeout, cancellation, and the adaptive `WORK_SCOPE` category. The UI does not display rejected model output.
 
-Frontend validation in the local workspace: typecheck passed, 69 unit tests passed, and both production bundles built. The build retains existing non-blocking Rollup warnings for SignalR annotations and the product bundle size. The last Windows full .NET validation remains green: 1,793 passed, 67 skipped, 0 failed.
+Frontend validation in the local workspace: typecheck passed, 70 unit tests passed, and both production bundles built. The build retains existing non-blocking Rollup warnings for SignalR annotations and the product bundle size. The last Windows full .NET validation remains green: 1,793 passed, 67 skipped, 0 failed.
 
-Next implementation slice: UX-4, reduce Engineering to the approved-plan, task-progress, source-summary, and human-readable stopped-run workflow while moving technical inspection out of the primary task flow.
+Next implementation slice: UX-5, consolidate Quality & Delivery around QA findings, exact source binding, explicit verification state, readiness, and artifact downloads.
 
 ## Why this work is next
 
