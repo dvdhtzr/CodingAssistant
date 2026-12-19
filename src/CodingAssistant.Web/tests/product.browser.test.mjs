@@ -161,7 +161,6 @@ test('built studio creates, switches, reloads and deletes exact projects without
     await history.getByText('Saved activity Fixture A',{exact:true}).waitFor();
     assert.equal(await inspector.getByRole('heading',{name:'Saved activity Fixture B'}).count(),0);
     await page.getByRole('button',{name:'Resources',exact:true}).click();
-    await page.getByRole('button',{name:'Resources',exact:true}).click();
     await page.getByRole('button',{name:'Engineering Floor',exact:true}).click();
     const floor=page.getByRole('region',{name:'Engineering Floor'});
     await floor.getByRole('button',{name:/ProductOwner SpecificationHandoff.*SolutionArchitect/}).click();
@@ -487,6 +486,7 @@ test('source-only engineering and independent review are explicit, saved and nev
     await page.goto(url+'#project='+A+'&view=engineering');
     const main=page.getByRole('main',{name:'Project workroom'});
     const inspector=page.getByRole('complementary',{name:'Contextual inspector'});
+    await page.getByRole('button',{name:'Resources',exact:true}).click();
     await page.getByRole('button',{name:'Engineering Floor',exact:true}).click();
     const plannedFloor=main.getByRole('region',{name:'Engineering Floor'});
     await plannedFloor.getByRole('button',{name:'Implement tool Planned'}).click();
