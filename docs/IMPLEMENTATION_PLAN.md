@@ -43,7 +43,7 @@ Milestone outcomes: GREEN, YELLOW, RED, BLOCKED; missing evidence never implies 
 Preserve a future **versioned, pluggable skills** interface for engineering workflows such as refactoring, code review, test creation and testing. Investigate compatibility with commonly distributed external skills, including Anthropic-style skill packages, when the core milestones are ready. Treat externally sourced skill descriptions, prompts, scripts and tools as **untrusted inputs**, never as authority to bypass exact owner approval, scoped permissions, model/provider pinning or OS-enforced isolation. Explicit install/review, provenance, declared capabilities, per-skill approval and audit evidence will be mandatory. No skills loader or third-party execution is authorized in M0. This is a backlog requirement, not a change to approved M0–M3 acceptance criteria.
 
 
-## Next roadmap item — Mission Control UX redesign
+## Completed roadmap item — Mission Control UX redesign
 
 The active completed work item is the information-architecture redesign described in
 [UX_REDESIGN_ROADMAP.md](UX_REDESIGN_ROADMAP.md). The current Engineering Studio
@@ -69,3 +69,18 @@ Implementation order:
 8. Validate desktop, mobile, keyboard access, 33% zoom, frontend, .NET and browser workflows.
 
 The successor application has now been consolidated into the repository root. There is no separate product path or runtime. The former v1 root implementation is retired from the active tree; its historical commits and retained milestone evidence remain available through Git history and `docs/`.
+
+### UX redesign final acceptance — 2026-12-19
+
+The owner-host acceptance gate is complete on `feature/product-owner-hub-spoke`:
+
+- .NET build passed.
+- `dotnet format --verify-no-changes` passed.
+- The full .NET solution test run passed: 1,793 passed, 67 skipped, 0 failed.
+- Frontend typecheck and unit tests passed: 75/75.
+- Both production bundles built successfully.
+- The complete browser acceptance matrix passed: 10/10.
+- The root consolidation is validated; the former `v2/` tree is no longer a product or runtime boundary.
+- No production execution, deployment, hosted CI, or merge to `main` was performed as part of this acceptance run.
+
+The Mission Control UX redesign and root consolidation are complete for this branch. Remaining release work is branch integration and local cleanup of any untracked retired directory in the owner’s Windows checkout.
