@@ -147,8 +147,8 @@ export function TeamConversation({activity}:{activity:ActivityState}){
   const handoffs=activity.projectId===projectId?floorHandoffs(activity.feed.events).slice(-12).reverse():[];
   const proposals=!run.loading&&!run.error&&!communications.loading&&!communications.error?currentMessages(run.value,communications.value??[]).slice(-12).reverse():[];
   return <details className="ef-team-conversation" open={open} onToggle={e=>setOpen(e.currentTarget.open)}>
-    <summary>Recorded team communications {handoffs.length>0?'· '+handoffs.length+' recent handoffs':''}</summary>
-    <p className="muted">Saved coordinator-mediated handoffs and agent proposals. The Product Owner is the only communication hub; these records are separate from the Product Owner transcript and their sequence numbers are not interchangeable.</p>
+    <summary>Recorded coordination evidence {handoffs.length>0?'· '+handoffs.length+' recent handoffs':''}</summary>
+    <p className="muted">Saved coordinator-mediated handoffs and agent proposals. This is orchestration evidence, not peer chat. The Product Owner is the only communication hub; these records are separate from the Product Owner transcript and their sequence numbers are not interchangeable.</p>
     {activity.status==='Stale'&&<p role="alert">Activity readback stale; displayed records are historical.</p>}
     <h3>Host activity handoffs</h3>
     {handoffs.map(({event,edge})=><button className="ef-communication" key={edge.sequence} onClick={()=>select({kind:'event',event})}><strong>{edge.from} → {edge.to}</strong><span>{event.label}</span><small>{edge.classification==='recorded-proposal'?'Proposal':'Observed handoff'} · event #{edge.sequence}</small></button>)}

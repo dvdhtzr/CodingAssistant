@@ -22,6 +22,7 @@ import { Quality } from './Quality';
 import { EmbeddedCapability } from './EmbeddedCapability';
 import { ObservationHistory } from './ObservationHistory';
 import { TeamPanel } from './TeamPanel';
+import { historyFilterMatches, type HistoryFilter } from './historyModel';
 import type { RoleOperation } from '../knowledge/knowledgeApi';
 import type { ProductSchemas } from './generated/product.generated';
 
@@ -277,8 +278,8 @@ function ProjectWorkroom({ destination: route, activity, client, onBusy, onDelet
     {destination!=='home'&&<details className="journey-objective"><summary>Project objective</summary><p className="objective">{project.objective}</p></details>}
     {!available(destination,features)&&<p role="status">This capability is disabled on the local Host. No capability request was made.</p>}
     {destination==='floor'&&<EngineeringFloor activity={activity} journey={coordinatedState} onEngineering={()=>navigate('engineering')} observatoryEnabled={features.observatoryEnabled}/>}
-    {destination==='team'&&<><h2>Team</h2><p className="muted">The Product Owner is the coordination hub. Spokes do not communicate directly with one another.</p><TeamPanel/><CoordinationPanel query={coordination} sourceEligible={sourceEligible} planningEligible={planningEligible} onBusy={onBusy} onFloor={()=>navigateFrom('floor')}/><TeamConversation activity={activity}/></>}
-    {destination==='activity'&&<><h2>History</h2><ActivityList activity={activity}/>{features.observatoryEnabled&&<ObservationHistory/>}</>}
+    {destination==='team'&&<><h2>Team</h2><p className="muted">The Product Owner is the coordination hub. Spokes do not communicate directly with one another.</p><TeamPanel/><details className="team-advanced"><summary>Advanced coordination controls</summary><p className="muted">These controls operate on the existing approved coordination contract. They are secondary to the team roster and recorded evidence.</p><CoordinationPanel query={coordination} sourceEligible={sourceEligible} planningEligible={planningEligible} onBusy={onBusy} onFloor={()=>navigateFrom('floor')}/></details><TeamConversation activity={activity}/></>}
+    {destination==='activity'&&<><h2>History</h2><p className="muted">Durable workflow records and advanced inspection. These are saved receipts, not peer chat or proof of a verified build.</p><ActivityList activity={activity}/>{features.observatoryEnabled&&<ObservationHistory/>}</>}
     {(destination==='home'||!enabledDestinations.has(destination))&&<>
       <p className="muted">Created {new Date(project.createdUtc).toLocaleString()}</p>
       {!enabledDestinations.has(destination)&&<p>That workspace is not yet integrated.</p>}
@@ -312,11 +313,15 @@ function Overview({project,journey,activity,onContinue}:{project:Project;journey
 function ActivityList({ activity, compact = false }: { activity: ActivityState; compact?: boolean }) {
   const {select}=useFloor();
   const {projectId}=useProjectScope();
+  const [filter,setFilter]=useState<HistoryFilter>('All');
   if (!activity.projectId||activity.projectId!==projectId) return <p className="muted">Select a project to see recorded activity.</p>;
-  const rows = activity.feed.events.slice(compact ? -6 : -100).reverse();
+  const sourceRows = activity.feed.events.slice(compact ? -6 : -100).reverse();
+  const rows = sourceRows.filter(event => compact || historyFilterMatches(event, filter));
+  const filterLabels: HistoryFilter[] = ['All','Workflow','Runs','Resets','Diagnostics'];
   return <div className="activity-list">
     <p className="muted" role="status">{activity.status}{activity.checkedUtc ? ' · ' + new Date(activity.checkedUtc).toLocaleTimeString() : ''}</p>
-    {!rows.length && <p className="muted">{activity.checkedUtc ? 'No recorded activity.' : 'Waiting for saved activity.'}</p>}
+    {!compact&&<><p className="muted">Host-recorded workflow evidence; no raw prompts or unrestricted transcripts.</p><div className="history-filters" aria-label="History filters">{filterLabels.map(label=><button key={label} aria-pressed={filter===label} onClick={()=>setFilter(label)}>{label}</button>)}</div></>}
+    {!rows.length && <p className="muted">{activity.checkedUtc ? (compact ? 'No recorded activity.' : filter==='Resets' ? 'No recorded reset events in this browser window.' : `No recorded ${filter.toLowerCase()} events in this browser window.`) : 'Waiting for saved activity.'}</p>}
     {rows.map(event => <article key={event.sequence}><button onClick={()=>select({kind:'event',event})}>{event.label}</button>
       <small>{event.actor} · {event.origin === 'AgentProposal' ? 'Proposal' : event.origin} · #{event.sequence}</small></article>)}
     {!compact && activity.feed.omitted > 0 && <p className="muted">Earlier events outside this browser window remain in durable history.</p>}

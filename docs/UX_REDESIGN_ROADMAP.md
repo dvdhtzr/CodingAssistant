@@ -115,6 +115,8 @@ This is an information-architecture problem. The solution is to separate the pro
 - History contains raw durable records and advanced inspection.
 - Host-generated assignment/completion records remain clearly labeled as orchestration evidence, not unrestricted peer chat.
 
+Implementation checkpoint: Team now keeps the hub-and-spoke roster and concise recorded coordination evidence in the primary view, with advanced coordination controls behind an explicit disclosure. History now owns the bounded durable activity ledger, with workflow, run, reset, and diagnostic filters plus the existing advanced observation history. No new mutation or transcript endpoint was introduced.
+
 ### UX-7 — Global controls and responsive behavior
 
 - Add a persistent, plainly labeled **Reset workflow** action to the project shell.
