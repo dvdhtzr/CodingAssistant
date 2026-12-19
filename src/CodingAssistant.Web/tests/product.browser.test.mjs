@@ -191,7 +191,7 @@ test('built studio creates, switches, reloads and deletes exact projects without
     assert.deepEqual(writes[0], writes[1]);
     assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('view'),'conversation');
     await page.getByRole('button',{name:'Resources',exact:true}).click();
-    await page.getByRole('button',{name:'Project overview',exact:true}).click();
+    await page.getByRole('button',{name:'Overview',exact:true}).click();
     await page.getByRole('button', { name: 'Delete project', exact: true }).click();
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     assert.equal(records.has(C), true);
@@ -539,7 +539,7 @@ test('source-only engineering and independent review are explicit, saved and nev
     assert.equal(writes.length,beforeInspect);
     await inspected.getByText('Code Atlas checkpoints',{exact:true}).click();
     await main.getByRole('region',{name:'Engineering Floor'}).getByRole('button',{name:'Engineering controls'}).click();
-    await main.getByText('Latest run · Generated',{exact:true}).waitFor();
+    await main.getByText('Current work · Generated',{exact:true}).waitFor();
     const guide=main.getByRole('region',{name:'Guided engineering journey'});
     await guide.getByText(/Current complete source and exact lineage are not established/).waitFor();
     const refreshJourney=guide.getByRole('button',{name:'Refresh saved journey',exact:true});
