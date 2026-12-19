@@ -55,7 +55,7 @@ public sealed partial class VerificationScopeTests
                 {"verdict":"Addressed","rationale":"The cited source construct is absent from the changed file."}
                 """;
             host.Chat.DecisionReply = """
-                {"toAgent":"SoftwareEngineer","kind":"RepairRequested","summary":"Repair the outstanding note storage concern in its original work assignment."}
+                {"toAgent":"ProductOwner","kind":"RepairRequested","summary":"Repair the outstanding note storage concern in its original work assignment.","requestedRole":"SoftwareEngineer"}
                 """;
             host.Chat.DecisionGate = gate;
             var calls = host.Chat.EngineerCalls;

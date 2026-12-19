@@ -47,7 +47,7 @@ public sealed partial class VerificationScopeTests
             var jobId = JobId.Parse(pending.Continuation!.DecisionId);
             string? childRun = null;
             host.Chat.DecisionReply = """
-                {"toAgent":"SoftwareEngineer","kind":"RepairRequested","summary":"Correct the exact outstanding listing concern."}
+                {"toAgent":"ProductOwner","kind":"RepairRequested","summary":"Correct the exact outstanding listing concern.","requestedRole":"SoftwareEngineer"}
                 """;
             if (duringRepair)
             {

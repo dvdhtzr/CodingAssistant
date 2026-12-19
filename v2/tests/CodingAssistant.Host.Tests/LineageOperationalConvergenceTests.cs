@@ -58,7 +58,7 @@ public sealed partial class VerificationScopeTests
                 {"verdict":"Addressed","rationale":"The exact cited construct was removed in the repaired source."}
                 """;
             host.Chat.DecisionReply = """
-                {"toAgent":"SoftwareEngineer","kind":"RepairRequested","summary":"Repair the selected classified concern in the exact approved work package."}
+                {"toAgent":"ProductOwner","kind":"RepairRequested","summary":"Repair the selected classified concern in the exact approved work package.","requestedRole":"SoftwareEngineer"}
                 """;
             host.Chat.DecisionGate = firstDecision;
             var calls = host.Chat.EngineerCalls;

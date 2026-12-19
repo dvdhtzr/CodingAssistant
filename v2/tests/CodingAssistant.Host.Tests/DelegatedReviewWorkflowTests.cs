@@ -26,9 +26,10 @@ public sealed partial class VerificationScopeTests
         {
             host.Chat.DecisionReply = System.Text.Json.JsonSerializer.Serialize(new
             {
-                toAgent = target,
+                toAgent = "ProductOwner",
                 kind,
                 summary = "Review the existing evidence without changing source.",
+                requestedRole = kind == "ReviewRequested" ? target : null,
             });
             var decision = await PostDecisionAsync(client, DecisionUrl(project, session), request);
             Assert.Equal(JobState.Succeeded, (await WaitDecisionAsync(decision)).State);

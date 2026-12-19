@@ -176,7 +176,7 @@ public sealed partial class VerificationScopeTests
         using var client = host.CreateAuthenticatedClient();
         var session = await StartCollaborationAsync(client, project, run);
         const string raw = """
-            {"toAgent":"TechnicalLead","kind":"Recommendation","summary":"Fixture conversation canary."}
+            {"toAgent":"ProductOwner","kind":"Recommendation","summary":"Fixture conversation canary."}
             """;
         var submission = await CreateCommunicationAsync(project, run, session, raw);
         var store = host.Services.GetRequiredService<IAgentCommunicationStore>();
@@ -222,7 +222,7 @@ public sealed partial class VerificationScopeTests
         using var client = host.CreateAuthenticatedClient();
         var session = await StartCollaborationAsync(client, project, run);
         const string raw = """
-            {"toAgent":"TechnicalLead","kind":"Recommendation","summary":"Late fixture reply."}
+            {"toAgent":"ProductOwner","kind":"Recommendation","summary":"Late fixture reply."}
             """;
         var submission = await CreateCommunicationAsync(project, run, session, raw);
         var store = host.Services.GetRequiredService<IAgentCommunicationStore>();

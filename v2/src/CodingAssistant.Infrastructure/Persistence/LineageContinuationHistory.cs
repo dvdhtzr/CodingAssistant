@@ -45,7 +45,8 @@ internal static class LineageContinuationHistory
             intent.WorkItemId != decision.Context.WorkItemId || decision.Context.RunId != handoff.Child.RunId ||
             decision.Context.SourceSha256 != handoff.Child.SourceSha256 || decision.Context.PlanSha256 != handoff.Child.PlanSha256 ||
             decision.Context.PolicyRevision != handoff.Child.PolicyRevision || decision.Context.PolicySha256 != handoff.Child.PolicySha256 ||
-            receipt.Proposal.To != AgentRole.SoftwareEngineer || receipt.Proposal.Draft.Kind != "RepairRequested" ||
+            receipt.Proposal.To != AgentRole.ProductOwner || receipt.Proposal.Draft.Kind != "RepairRequested" ||
+            receipt.Proposal.Draft.RequestedRole != AgentRole.SoftwareEngineer.ToString() ||
             receipt.Depth != 0 || receipt.Proposal.Draft.ReplyTo is not null || receipt.Proposal.Draft.EvidenceSequence is not null ||
             AgentCommunication.Validate(decision.Context, receipt.Proposal.Draft) != receipt.Proposal ||
             !await db.Jobs.AnyAsync(j => j.Id == decisionId && j.ProjectId == authority.ProjectId && j.State == JobState.Succeeded, cancellation))

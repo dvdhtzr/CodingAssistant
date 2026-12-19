@@ -69,7 +69,8 @@ public sealed partial class DelegatedRepairGrantTests
         var scope = new CommunicationContext(session.ProjectId, session.RunId, "notes-page", 1, AgentRole.TechnicalLead,
             session.PlanSha256, session.SourceSha256, session.PolicyRevision, session.PolicySha256, HexId.New());
         return new CommunicationReceipt(1, AgentCommunication.Validate(scope,
-            new CommunicationDraft("SoftwareEngineer", kind, "Repair only the owner-approved paths.")),
+            new CommunicationDraft("ProductOwner", kind, "Repair only the owner-approved paths.",
+                RequestedRole: kind == "RepairRequested" ? AgentRole.SoftwareEngineer.ToString() : null)),
             0, session.Id, session.Revision, HexId.New(), Now);
     }
 

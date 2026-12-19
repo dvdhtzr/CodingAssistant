@@ -186,7 +186,7 @@ public sealed partial class VerificationScopeTests
                     {"classification":"ImplementationDefect","rationale":"The native output literal is not zero.","rootCauseHypothesis":"Incorrect initial display markup."}
                     """;
                 local.Chat.DecisionReply = """
-                    {"toAgent":"SoftwareEngineer","kind":"RepairRequested","summary":"Correct the exact classified initial display defect."}
+                    {"toAgent":"ProductOwner","kind":"RepairRequested","summary":"Correct the exact classified initial display defect.","requestedRole":"SoftwareEngineer"}
                     """;
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
                 timeout.CancelAfter(TimeSpan.FromMinutes(3));

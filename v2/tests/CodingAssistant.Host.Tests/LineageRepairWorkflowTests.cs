@@ -82,7 +82,7 @@ public sealed partial class VerificationScopeTests
         var original = host.Chat.DecisionReply;
         try
         {
-            host.Chat.DecisionReply = """{"toAgent":"SoftwareEngineer","kind":"RepairRequested","summary":"Repair the classified entry point defect."}""";
+            host.Chat.DecisionReply = """{"toAgent":"ProductOwner","kind":"RepairRequested","summary":"Repair the classified entry point defect.","requestedRole":"SoftwareEngineer"}""";
             var decision = await PostDecisionAsync(client, DecisionUrl(project, session),
                 new StartCollaborationDecisionRequest(HexId.New(), session.Revision, session.BindingSha256, assignment.Sequence));
             Assert.Equal(JobState.Succeeded, (await WaitDecisionAsync(decision)).State);

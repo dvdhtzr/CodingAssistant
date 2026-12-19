@@ -11,7 +11,8 @@ public sealed record CommunicationContext(ProjectId ProjectId, string RunId, str
 
 /// <summary>Untrusted agent proposal. No sender, source, policy, approval, execution or completion fields.</summary>
 public sealed record CommunicationDraft(string ToAgent, string Kind, string Summary, long? ReplyTo = null,
-    long? EvidenceSequence = null, string? IssueId = null, string? ArchitectureChoiceSha256 = null);
+    long? EvidenceSequence = null, string? IssueId = null, string? ArchitectureChoiceSha256 = null,
+    string? RequestedRole = null);
 
 /// <summary>A proposal that passed the structural/role gate. It still has no dispatch or write authority.</summary>
 public sealed record CommunicationProposal(CommunicationContext Context, AgentRole To, CommunicationDraft Draft);
@@ -41,6 +42,7 @@ public static class AgentCommunication
             string.IsNullOrWhiteSpace(draft.Summary) || draft.Summary.Length > MaxSummaryCharacters ||
             draft.Summary.Any(char.IsControl) || draft.ReplyTo is <= 0 || draft.EvidenceSequence is <= 0 ||
             !KindAllowed(context.From, draft.Kind) ||
+            !RequestedRoleAllowed(draft.Kind, draft.RequestedRole) ||
             (draft.Kind == "FindingChallenged"
                 ? !Sha256Hex.IsValid(draft.IssueId) || !Sha256Hex.IsValid(draft.ArchitectureChoiceSha256)
                 : draft.IssueId is not null || draft.ArchitectureChoiceSha256 is not null))
@@ -138,8 +140,16 @@ public static class AgentCommunication
         "ReviewRequested" => from is AgentRole.TechnicalLead or AgentRole.SoftwareEngineer,
         "FindingRaised" => from is AgentRole.LeadSoftwareEngineer or AgentRole.QaEngineer,
         "FindingChallenged" => from == AgentRole.SoftwareEngineer,
-        "RepairRequested" => from == AgentRole.TechnicalLead,
+        "RepairRequested" => from is AgentRole.TechnicalLead or AgentRole.ProductOwner,
         "CompletionRequested" => from is AgentRole.TechnicalLead or AgentRole.ProductOwner,
         _ => false,
+    };
+
+    private static bool RequestedRoleAllowed(string kind, string? requestedRole) => kind switch
+    {
+        "ReviewRequested" => requestedRole is not null &&
+            Enum.TryParse<AgentRole>(requestedRole, out _),
+        "RepairRequested" => requestedRole == AgentRole.SoftwareEngineer.ToString(),
+        _ => requestedRole is null,
     };
 }

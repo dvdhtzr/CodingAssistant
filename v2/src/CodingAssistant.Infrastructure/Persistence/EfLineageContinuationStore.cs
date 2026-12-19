@@ -78,7 +78,8 @@ internal sealed class EfLineageContinuationStore(IDbContextFactory<AppDbContext>
         }
 
         var (_, receipt) = await DelegatedReviewEvidence.ReadDecisionAsync(db, session, decision, cancellation);
-        if (receipt.Proposal.To != AgentRole.SoftwareEngineer || receipt.Proposal.Draft.Kind != "RepairRequested")
+        if (receipt.Proposal.To != AgentRole.ProductOwner || receipt.Proposal.Draft.Kind != "RepairRequested" ||
+            receipt.Proposal.Draft.RequestedRole != AgentRole.SoftwareEngineer.ToString())
         {
             return null;
         }
@@ -128,7 +129,8 @@ internal sealed class EfLineageContinuationStore(IDbContextFactory<AppDbContext>
         }
 
         var (_, receipt) = await DelegatedReviewEvidence.ReadDecisionAsync(db, session, job.Id, cancellation);
-        return receipt.Proposal.To == AgentRole.SoftwareEngineer && receipt.Proposal.Draft.Kind == "RepairRequested"
+        return receipt.Proposal.To == AgentRole.ProductOwner && receipt.Proposal.Draft.Kind == "RepairRequested" &&
+            receipt.Proposal.Draft.RequestedRole == AgentRole.SoftwareEngineer.ToString()
             ? new("DecisionAccepted", null, intent.Digest(), job.Id.Value)
             : new("Escalated", "TechnicalLeadDeclinedRepair", intent.Digest(), job.Id.Value);
     }

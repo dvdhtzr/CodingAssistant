@@ -264,7 +264,7 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
                 var communication = new CommunicationContext(project.Id, run.Run.Id, run.Tasks[0].WorkItemId, 1,
                     AgentRole.SoftwareEngineer, plan.PlanSha256, run.SourceFingerprint(), 1, hash, HexId.New());
                 var submission = new CommunicationSubmission(session.Id, session.Revision, communication, HexId.New(),
-                    """{"toAgent":"TechnicalLead","kind":"Recommendation","summary":"Schema-only fixture."}""");
+                    """{"toAgent":"ProductOwner","kind":"Recommendation","summary":"Schema-only fixture."}""");
                 context.AgentCommunications.Add(CommunicationRow.Create(submission, submission.Parse(), 0, now));
                 var smokeScope = new Domain.Execution.SourceSmokeScopeBinding(project.Id, run.Run.Id, plan.PlanSha256,
                     hash, hash, hash, hash, 1);

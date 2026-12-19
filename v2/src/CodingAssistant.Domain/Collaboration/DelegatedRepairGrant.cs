@@ -72,8 +72,10 @@ public sealed record DelegatedRepairGrantBinding(string GrantId, string SessionI
             created < session.UpdatedUtc || decision.Depth != 0 || decision.Proposal.Draft.ReplyTo is not null ||
             decision.Proposal.Draft.EvidenceSequence is not null ||
             AgentCommunication.Validate(scope, decision.Proposal.Draft) != decision.Proposal ||
-            scope.From != AgentRole.TechnicalLead || decision.Proposal.To != AgentRole.SoftwareEngineer ||
-            decision.Proposal.Draft.Kind != "RepairRequested" || scope.ProjectId != Source.ProjectId ||
+            scope.From != AgentRole.TechnicalLead || decision.Proposal.To != AgentRole.ProductOwner ||
+            decision.Proposal.Draft.Kind != "RepairRequested" ||
+            decision.Proposal.Draft.RequestedRole != AgentRole.SoftwareEngineer.ToString() ||
+            scope.ProjectId != Source.ProjectId ||
             scope.RunId != Source.RunId || scope.SourceSha256 != Source.SourceSha256 ||
             scope.PlanSha256 != Source.PlanSha256 || scope.PolicyRevision != Source.PolicyRevision ||
             scope.PolicySha256 != Source.PolicySha256)

@@ -116,7 +116,7 @@ public sealed partial class VerificationScopeTests
         var calls = host.Chat.DecisionCalls;
         try
         {
-            host.Chat.DecisionReply = """{"toAgent":"SoftwareEngineer","kind":"TaskCompleted","summary":"Invented completion."}""";
+            host.Chat.DecisionReply = """{"toAgent":"ProductOwner","kind":"TaskCompleted","summary":"Invented completion."}""";
             var decision = await PostDecisionAsync(client, url, request);
             Assert.Equal(JobState.Failed, (await WaitDecisionAsync(decision)).State);
             Assert.Equal("Failed", (await ReadDecisionAsync(client, url)).Outcome);
