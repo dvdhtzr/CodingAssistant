@@ -1,6 +1,6 @@
 # Mission Control UX Redesign Roadmap
 
-Status: UX-8 IMPLEMENTED; OWNER-HOST BROWSER ACCEPTANCE REQUIRED
+Status: UX-8 IMPLEMENTED; OWNER-HOST ACCEPTANCE PASSED
 Scope: CodingAssistant v1 active local-first product
 Branch: feature/product-owner-hub-spoke
 
@@ -18,9 +18,9 @@ UX-1 navigation ownership and the first UX-3 Product Owner slice are implemented
 - Stopped and failed runs now receive bounded human-readable diagnoses for source-contract rejection, truncation, thinking-only output, static validation, scope drift, source drift, queue timeout, cancellation, and the adaptive `WORK_SCOPE` category. The UI does not display rejected model output.
 - Quality & Delivery now leads with delivery readiness, current blockers, exact source status, and explicit build/runtime verification boundaries. Review findings and bindings remain available without presenting static review or generated source as a verified build.
 
-Frontend validation in the local workspace: typecheck passed, 71 unit tests passed, and both production bundles built. The build retains existing non-blocking Rollup warnings for SignalR annotations and the product bundle size. The last Windows full .NET validation remains green: 1,793 passed, 67 skipped, 0 failed.
+Final owner-host acceptance — 2026-12-19: the consolidated validation block passed the .NET build, format verification, and full solution tests; frontend typecheck and 75 unit tests; both production bundles; and the complete browser matrix with 10/10 tests passing. The Windows .NET run reported 1,793 passed, 67 skipped, and 0 failed. Existing non-blocking Rollup warnings remain for SignalR annotations and product bundle size.
 
-Next implementation slice: UX-6, reduce Team and History to coordination evidence, durable workflow records, advanced inspection, and reset/run history.
+The Mission Control UX redesign is complete. No further UX-1 through UX-8 implementation slice remains.
 
 ## Why this work is next
 
@@ -124,9 +124,9 @@ Implementation checkpoint: Team now keeps the hub-and-spoke roster and concise r
 - Ensure normal pages scroll naturally on desktop and mobile.
 - Verify keyboard navigation, semantic landmarks, accessible names, and focus behavior.
 
-Implementation checkpoint: the consolidated root shell has a keyboard skip link, named shell/workroom/inspector landmarks, preserved focus-visible behavior, and tighter desktop/tablet/mobile wrapping rules. The reset contract is exposed through a persistent project-shell action with exact scope confirmation, active-job refusal, scoped downstream cleanup, project-record retention, and a durable `WorkflowReset` activity receipt. Frontend model and production-build validation passed; Windows .NET validation reported green. Playwright browser acceptance remains an owner-host requirement when the managed browser fixture is available.
+Implementation checkpoint: the consolidated root shell has a keyboard skip link, named shell/workroom/inspector landmarks, preserved focus-visible behavior, and tighter desktop/tablet/mobile wrapping rules. The reset contract is exposed through a persistent project-shell action with exact scope confirmation, active-job refusal, scoped downstream cleanup, project-record retention, and a durable `WorkflowReset` activity receipt. Frontend model, production-build, Windows .NET, and owner-host Playwright browser acceptance all passed.
 
-### UX-8 — Validation and usability acceptance — IMPLEMENTED, OWNER-HOST BROWSER RUN REQUIRED
+### UX-8 — Validation and usability acceptance — IMPLEMENTED AND ACCEPTED
 
 Validate:
 
@@ -140,7 +140,7 @@ Validate:
 - Desktop, mobile, and 33% zoom readability.
 - Existing local-only inference, approval, authorization, source-only, and production-execution restrictions.
 
-Implementation checkpoint: the model contract suite (75 tests), TypeScript check, and both production bundles pass. The managed development environment could not run browser acceptance because the Playwright browser download was denied and its system Chromium wrapper points to a missing binary. Run the browser matrix on Windows using the repository-owned fixture before declaring the redesign fully accepted.
+Final acceptance checkpoint: the model contract suite (75 tests), TypeScript check, both production bundles, the full .NET solution validation, and the owner-host browser matrix (10/10 tests) passed on 2026-12-19. The redesign is accepted for this feature branch.
 
 ### Consolidation — single root application
 
