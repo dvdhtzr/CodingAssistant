@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { ApiError } from '../shared/api';
 import { ProductClient } from './client';
 import { useProductActivity, type ActivityState } from './activity';
-import { navigationHash, readNavigation, type Destination, type Navigation, type Project } from './model';
+import { navigationHash, primaryDestinations, readNavigation, resourceDestinations, type Destination, type Navigation, type Project } from './model';
 import { ProjectScope, useProjectRecord, useProjectScope } from './scope';
 import { createMutationLedger, type MutationLedger } from './mutationLedger';
 import { useOwnerAction } from './ownerAction';
@@ -26,13 +26,6 @@ import type { RoleOperation } from '../knowledge/knowledgeApi';
 import type { ProductSchemas } from './generated/product.generated';
 
 type Features = ProductSchemas['FeatureAvailabilityView'];
-const destinations: { id: Destination; name: string }[] = [
-  { id: 'home', name: 'Overview' }, { id: 'conversation', name: 'Product Owner' }, { id: 'team', name: 'Team' },
-  { id: 'engineering', name: 'Engineering' }, { id: 'quality', name: 'Quality & Delivery' }, { id: 'activity', name: 'History' },
-  { id: 'floor', name: 'Engineering Floor' }, { id: 'planning', name: 'Architecture & plan' },
-  { id: 'quality', name: 'Source & quality' }, { id: 'activity', name: 'Activity' },
-  { id: 'knowledge', name: 'Knowledge' }, { id: 'mcp', name: 'Capabilities (MCP)' },
-];
 const enabledDestinations = new Set<Destination>(['journey','collaborate','floor','team','home','conversation','planning','engineering','quality','activity','knowledge','mcp']);
 function available(dest:Destination,features:Features){return enabledDestinations.has(dest)&&(dest!=='knowledge'||features.knowledgeEnabled)&&(dest!=='mcp'||features.mcpFixtureEnabled);}
 
@@ -180,10 +173,10 @@ function Studio({ client, ledger, reconnect, theme, toggleTheme }: { client: Pro
     <div className="workspace ef-workspace">
       <aside className="sidebar ef-rail" aria-label="Projects and navigation">
         <nav aria-label="Project workspace" className="destinations">
-          {([{id:'home',label:'Overview',name:'Overview',glyph:'⌂'},{id:'conversation',label:'Product Owner',name:'Product Owner',glyph:'◫'},{id:'team',label:'Team',name:'Team',glyph:'◎'},{id:'engineering',label:'Engineering',name:'Engineering',glyph:'⚒'},{id:'quality',label:'Quality & Delivery',name:'Quality & Delivery',glyph:'▤'},{id:'activity',label:'History',name:'History',glyph:'◷'}] as const).map(dest=><button className="ef-rail-action" key={dest.id} aria-label={dest.name} disabled={busy||!nav.projectId} aria-current={!creating&&nav.projectId&&(nav.destination===dest.id||(dest.id==='conversation'&&['collaborate','planning'].includes(nav.destination)))?'page':undefined} onClick={()=>open(nav.projectId,dest.id)}><span aria-hidden="true">{dest.glyph}</span>{dest.label}</button>)}
+          {primaryDestinations.map(dest=><button className="ef-rail-action" key={dest.id} aria-label={dest.name} disabled={busy||!nav.projectId} aria-current={!creating&&nav.projectId&&(nav.destination===dest.id||(dest.id==='conversation'&&['collaborate','planning'].includes(nav.destination)))?'page':undefined} onClick={()=>open(nav.projectId,dest.id)}><span aria-hidden="true">{dest.glyph}</span>{dest.label}</button>)}
           <button ref={resourceTrigger} className="ef-rail-action" aria-expanded={resources} aria-controls="ef-resources-menu" onClick={()=>{setResources(v=>!v);setProjectMenu(false);}}><span aria-hidden="true">⚙</span>Resources</button>
           <div ref={resourcePopup} className="ef-menu ef-resources" id="ef-resources-menu" hidden={!resources}>
-            <h2>Project workrooms</h2>{destinations.filter(d=>!['home','conversation','team','engineering','quality','activity'].includes(d.id)).map(dest=><button key={dest.id} disabled={busy||!nav.projectId||!available(dest.id,features)} aria-current={!creating&&nav.destination===dest.id&&nav.projectId?'page':undefined} onClick={()=>open(nav.projectId,dest.id)}>{dest.name}{!available(dest.id,features)&&<small>Disabled</small>}</button>)}
+            <h2>Project workrooms</h2>{resourceDestinations.map(dest=><button key={dest.id} disabled={busy||!nav.projectId||!available(dest.id,features)} aria-current={!creating&&nav.destination===dest.id&&nav.projectId?'page':undefined} onClick={()=>open(nav.projectId,dest.id)}>{dest.name}{!available(dest.id,features)&&<small>Disabled</small>}</button>)}
             <h2>Observe</h2>
             {features.observatoryEnabled?<><a href={'/observatory'+(nav.projectId?'?project='+nav.projectId:'')} target="_blank" rel="noopener noreferrer">Agent Observatory ↗</a>
               {nav.projectId&&<a href={'/observatory?project='+nav.projectId+'&view=workflow'} target="_blank" rel="noopener noreferrer">Workflow Explorer ↗</a>}</>:<p className="muted">Observatory not enabled</p>}
@@ -271,33 +264,30 @@ function ProjectWorkroom({ destination: route, activity, client, onBusy, onDelet
     <p role={query.error ? 'alert' : 'status'}>{query.error ?? 'Loading project…'}</p>
     {query.error && <button onClick={query.reload}>Retry</button>}</section>;
   const project = query.value;
-  const showJourneyGuide = !['home','engineering','team','activity'].includes(destination);
-  const showCoordination = ['conversation','planning'].includes(destination);
+  const showJourneyGuide = destination === 'home';
   return <section className="panel project-workroom">
     <p className="eyebrow">Saved project · Revision {project.revision}</p>
     <h1>{project.title}</h1>
     {query.error && <p role="alert" className="error">{query.error} Showing last successful readback.</p>}
     {showJourneyGuide&&<JourneyGuide state={coordinatedState} destination={destination} activity={activity} reload={journey.reload} continueTo={continueTo}
+      onFloor={()=>navigateFrom('floor')}
       uncertain={mutationState==='uncertain'} reconciling={recovery.localBusy}
       reconcile={()=>void recovery.reconcile(s=>client.project(project.id,s))} error={recovery.error}/>}
-    {showCoordination&&<CoordinationPanel query={coordination} sourceEligible={sourceEligible} planningEligible={planningEligible}
-      onBusy={onBusy} onFloor={()=>navigateFrom('floor')}/>}
     {destination==='home'&&<Overview project={project} journey={coordinatedState} activity={activity} onContinue={()=>continueTo(coordinatedState)}/>}
     {destination!=='home'&&<details className="journey-objective"><summary>Project objective</summary><p className="objective">{project.objective}</p></details>}
     {!available(destination,features)&&<p role="status">This capability is disabled on the local Host. No capability request was made.</p>}
     {destination==='floor'&&<EngineeringFloor activity={activity} journey={coordinatedState} onEngineering={()=>navigate('engineering')} observatoryEnabled={features.observatoryEnabled}/>}
-    {destination==='team'&&<><h2>Team</h2><p className="muted">The Product Owner is the coordination hub. Spokes do not communicate directly with one another.</p><TeamPanel/></>}
+    {destination==='team'&&<><h2>Team</h2><p className="muted">The Product Owner is the coordination hub. Spokes do not communicate directly with one another.</p><TeamPanel/><CoordinationPanel query={coordination} sourceEligible={sourceEligible} planningEligible={planningEligible} onBusy={onBusy} onFloor={()=>navigateFrom('floor')}/><TeamConversation activity={activity}/></>}
     {destination==='activity'&&<><h2>History</h2><ActivityList activity={activity}/>{features.observatoryEnabled&&<ObservationHistory/>}</>}
     {(destination==='home'||!enabledDestinations.has(destination))&&<>
       <p className="muted">Created {new Date(project.createdUtc).toLocaleString()}</p>
       {!enabledDestinations.has(destination)&&<p>That workspace is not yet integrated.</p>}
       <DeleteProject client={client} project={project} onBusy={onBusy} onDeleted={onDeleted} refreshProjects={refreshProjects} blocked={mutationState!=='idle'}/></>}
-    {['conversation','planning'].includes(destination)&&<div className="ef-collaborate-heading"><div><h2>Collaborate</h2><p className="muted">Your project conversation and decisions</p></div><nav aria-label="Collaboration views"><button aria-current={destination==='conversation'?'page':undefined} disabled={mutationState!=='idle'} onClick={()=>navigateFrom('conversation')}>Product conversation</button><button aria-current={destination==='planning'?'page':undefined} disabled={mutationState!=='idle'} onClick={()=>navigateFrom('planning')}>Design & plan</button></nav></div>}
+    {['conversation','planning'].includes(destination)&&<div className="ef-collaborate-heading"><div><h2>Product Owner</h2><p className="muted">Requirements discussion, saved proposal, and exact approval</p></div><nav aria-label="Product Owner views"><button aria-current={destination==='conversation'?'page':undefined} disabled={mutationState!=='idle'} onClick={()=>navigateFrom('conversation')}>Requirements conversation</button><button aria-current={destination==='planning'?'page':undefined} disabled={mutationState!=='idle'} onClick={()=>navigateFrom('planning')}>Architecture & plan</button></nav></div>}
     {(visited.has('conversation')||destination==='conversation')&&<div hidden={destination!=='conversation'}>
       <Conversation journey={coordinatedState} manualDispatchBlocked={!coordinationFresh||planningOwned||sourceOwned} coordinationPending={pendingCoordination||sourceOwned} onBusy={onBusy} onPlanning={()=>{const current=readNavigation(location.hash);if(current.projectId===projectId&&current.destination===route){setPlanningEntry(n=>n+1);navigateFrom('planning');}}} knowledgeEnabled={knowledgeEnabled} onKnowledge={()=>openKnowledge('requirements/draft')}/></div>}
     {(visited.has('planning')||destination==='planning')&&<div hidden={destination!=='planning'}>
       <Planning journey={coordinatedState} manualDispatchBlocked={!coordinationFresh||planningOwned||sourceOwned} coordinationPending={pendingCoordination||sourceOwned} entryRevision={planningEntry} requestedFocus={focusRequest?.destination==='planning'?focusRequest.id.replace(/^review-/,''):undefined} onBusy={onBusy} onConversation={()=>navigate('conversation')} onEngineering={()=>navigateFrom('engineering')} onQuality={()=>navigate('quality')} knowledgeEnabled={knowledgeEnabled} onKnowledge={()=>openKnowledge('plan/generate')}/></div>}
-    {['conversation','planning'].includes(destination)&&<TeamConversation activity={activity}/>}
     {(visited.has('engineering')||destination==='engineering')&&<div hidden={destination!=='engineering'}><Engineering journey={coordinatedState} onInspectTask={snapshot=>select({kind:'task',snapshot})} manualDispatchBlocked={!coordinationFresh||sourceOwned||planningOwned} onAdmitted={()=>navigateFrom('floor')} onBusy={onBusy} onQuality={()=>navigate('quality')} onPlanning={()=>navigate('planning')} onKnowledge={knowledgeEnabled?()=>openKnowledge('engineering/start'):undefined}/></div>}
     {destination==='knowledge'&&features.knowledgeEnabled&&<EmbeddedCapability key={'knowledge:'+role} kind="knowledge" role={role} onBusy={onBusy} onMcp={features.mcpFixtureEnabled?()=>navigate('mcp'):undefined}/>}
     {destination==='mcp'&&features.mcpFixtureEnabled&&<EmbeddedCapability kind="mcp" onBusy={onBusy}/>}

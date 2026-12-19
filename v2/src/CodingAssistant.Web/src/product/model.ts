@@ -90,6 +90,19 @@ export function defaultTitle(objective: string): string {
 }
 
 export type Destination = 'journey' | 'collaborate' | 'floor' | 'team' | 'home' | 'conversation' | 'planning' | 'engineering' | 'quality' | 'activity' | 'knowledge' | 'mcp';
+export const primaryDestinations = [
+  { id: 'home', label: 'Overview', name: 'Overview', glyph: '⌂' },
+  { id: 'conversation', label: 'Product Owner', name: 'Product Owner', glyph: '◫' },
+  { id: 'team', label: 'Team', name: 'Team', glyph: '◎' },
+  { id: 'engineering', label: 'Engineering', name: 'Engineering', glyph: '⚒' },
+  { id: 'quality', label: 'Quality & Delivery', name: 'Quality & Delivery', glyph: '▤' },
+  { id: 'activity', label: 'History', name: 'History', glyph: '◷' },
+] as const satisfies readonly { id: Destination; label: string; name: string; glyph: string }[];
+export const resourceDestinations = [
+  { id: 'floor', name: 'Engineering Floor' },
+  { id: 'knowledge', name: 'Knowledge' },
+  { id: 'mcp', name: 'Capabilities (MCP)' },
+] as const satisfies readonly { id: Destination; name: string }[];
 const destinations = new Set<Destination>(['journey', 'collaborate', 'floor', 'team', 'home', 'conversation', 'planning', 'engineering', 'quality', 'activity', 'knowledge', 'mcp']);
 export type Navigation = { projectId: string; destination: Destination };
 export function readNavigation(hash: string): Navigation {

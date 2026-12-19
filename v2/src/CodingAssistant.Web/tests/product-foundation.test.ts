@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendActivity, blankFeed, defaultTitle, projectList, projectView, readNavigation, navigationHash, safeInteger } from '../src/product/model.ts';
+import { appendActivity, blankFeed, defaultTitle, primaryDestinations, projectList, projectView, readNavigation, navigationHash, resourceDestinations, safeInteger } from '../src/product/model.ts';
 const id='a'.repeat(32);
 const record={ id, title:'Fixture', objective:'A project', createdUtc:'2026-12-12T00:00:00Z', revision: '1' };
 test('project identity and integer normalization reject unsafe or cross-project wire values', () => {
@@ -18,6 +18,13 @@ test('navigation accepts only exact project IDs and known destinations',()=>{
   assert.deepEqual(readNavigation('#project='+id+'&view=team'),{projectId:id,destination:'team'});
   assert.equal(navigationHash({projectId:id,destination:'team'}),'#project='+id+'&view=team');
   assert.equal(defaultTitle('  A   test\nproject  '),'A test project');
+});
+test('workspace navigation keeps primary page ownership separate from resources',()=>{
+  assert.deepEqual(primaryDestinations.map(destination=>destination.label),[
+    'Overview','Product Owner','Team','Engineering','Quality & Delivery','History'
+  ]);
+  assert.deepEqual(resourceDestinations.map(destination=>destination.id),['floor','knowledge','mcp']);
+  assert.equal(resourceDestinations.some(resource=>primaryDestinations.some(primary=>primary.id===resource.id)),false);
 });
 test('activity uses ordered durable cursor, bounds retention, discards raw payload',()=>{
   const event={sequence:2,actor:'Host',kind:'TaskCompleted',category:'Engineering',label:'Saved',origin:'HostObservation',
