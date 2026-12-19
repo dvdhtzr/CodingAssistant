@@ -557,12 +557,11 @@ test('source-only engineering and independent review are explicit, saved and nev
     await main.getByText('Lead Software Engineer · Reviewed',{exact:true}).waitFor();
     assert.equal(writes.filter(w=>w.suffix==='/lead-reviews').length,1);
     const beforeReviewInspect=writes.length;
-    await inspected.getByText('Independent findings, repair and rechecks',{exact:true}).click();
-    await inspected.getByRole('heading',{name:'Lead Software Engineer · Reviewed',exact:true}).waitFor();
-    await inspected.getByText('index.html · 0 findings',{exact:true}).click();
-    await inspected.getByText('Static assessment fixture',{exact:true}).waitFor();
+    await main.getByRole('heading',{name:'Independent reviews',exact:true}).waitFor();
+    await main.getByText('Review findings and evidence',{exact:true}).click();
+    await main.getByText('index.html · 0 findings',{exact:true}).waitFor();
+    await main.getByText('Static assessment fixture',{exact:true}).waitFor();
     assert.equal(writes.length,beforeReviewInspect);
-    await inspected.getByText('Independent findings, repair and rechecks',{exact:true}).click();
     await main.getByText('Product acceptance and delivery remain unavailable. Static evidence is not a successful build or functional test.',{exact:true}).waitFor();
     assert.deepEqual(unexpected,[]);
     assert.equal(await page.locator('iframe').count(),0);
