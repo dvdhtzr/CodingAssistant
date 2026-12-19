@@ -25,26 +25,10 @@ Validate real OpenClaw Gateway → ACP → OpenCode integration. Read-only plann
 
 Minimal APIs in vertical slices, local single-owner auth, SQLite/EF Core, tasks, plans, approvals, immutable evidence, idempotency, concurrency, monitoring, reconciliation, SignalR and unit/integration/security tests.
 
-**First product slice (issue #73):** implemented `src/CodingAssistant.Api`,
-an authenticated IPv4 loopback-only Minimal API using private SQLite. Users
-can create/list tasks, submit immutable versioned planning-only SHA-256
-summaries and approve the **current exact plan** with full
-`APPROVE <hash>` text. Task creation is idempotent by request key and
-plan changes use optimistic version checks; prior approval does not survive
-a revision. Real HTTP/SQLite smoke tests exercise restart persistence,
-unauthorized access and concurrent plan edits on both CI platforms.
+**First product slice (issue #73):** implemented `src/CodingAssistant.Api`, an authenticated IPv4 loopback-only Minimal API using private SQLite. Users can create/list tasks, submit immutable versioned planning-only SHA-256 summaries and approve the **current exact plan** with full `APPROVE <hash>` text. Task creation is idempotent by request key and plan changes use optimistic version checks; prior approval does not survive a revision. Real HTTP/SQLite smoke tests exercise restart persistence, unauthorized access and concurrent plan edits on both CI platforms.
 
-**Critical separation:** This is a task/approval **control plane only**.
-An approved M2 record has `executionEnabled=false` and cannot start
-OpenClaw, ACPX, OpenCode, Ollama or a container. Connecting to M1 requires
-a separately audited adapter with the existing original-host exact plan,
-local model, Podman scope and independent evaluator. The next M2 slice (#75, partial) adds authenticated SignalR, transactionally
-durable non-executable run intents, numbered event replay, and cancellation of
-**pending intent** only. SignalR is a hint; SQLite remains the truth. Real
-worker-state coordination, cancellation of active agent execution and
-React Mission Control are still required; **M2 as a whole is not GREEN**. See
-`docs/milestones/m2/M2_CONTROL_PLANE.md`. Known non-blocking debt is recorded in
-issues #68–#72.
+**Critical separation:** This is a task/approval **control plane only**. An approved M2 record has `executionEnabled=false` and cannot start OpenClaw, ACPX, OpenCode, Ollama or a container. Connecting to M1 requires
+a separately audited adapter with the existing original-host exact plan, local model, Podman scope and independent evaluator. The next M2 slice (#75, partial) adds authenticated SignalR, transactionally durable non-executable run intents, numbered event replay, and cancellation of **pending intent** only. SignalR is a hint; SQLite remains the truth. Real worker-state coordination, cancellation of active agent execution and React Mission Control are still required; **M2 as a whole is not GREEN**. See `docs/milestones/m2/M2_CONTROL_PLANE.md`. Known non-blocking debt is recorded in issues #68–#72.
 
 ## M3 — Mission Control
 
@@ -56,14 +40,30 @@ Milestone outcomes: GREEN, YELLOW, RED, BLOCKED; missing evidence never implies 
 
 ## Deferred capability — pluggable engineering skills (owner request, 2026-11-19)
 
-Preserve a future **versioned, pluggable skills** interface for engineering
-workflows such as refactoring, code review, test creation and testing.
-Investigate compatibility with commonly distributed external skills,
-including Anthropic-style skill packages, when the core milestones are ready.
-Treat externally sourced skill descriptions, prompts, scripts and tools as
-**untrusted inputs**, never as authority to bypass exact owner approval,
-scoped permissions, model/provider pinning or OS-enforced isolation.
-Explicit install/review, provenance, declared capabilities, per-skill
-approval and audit evidence will be mandatory. No skills loader or
-third-party execution is authorized in M0. This is a backlog requirement,
-not a change to approved M0–M3 acceptance criteria.
+Preserve a future **versioned, pluggable skills** interface for engineering workflows such as refactoring, code review, test creation and testing. Investigate compatibility with commonly distributed external skills, including Anthropic-style skill packages, when the core milestones are ready. Treat externally sourced skill descriptions, prompts, scripts and tools as **untrusted inputs**, never as authority to bypass exact owner approval, scoped permissions, model/provider pinning or OS-enforced isolation. Explicit install/review, provenance, declared capabilities, per-skill approval and audit evidence will be mandatory. No skills loader or third-party execution is authorized in M0. This is a backlog requirement, not a change to approved M0–M3 acceptance criteria.
+
+
+## Next roadmap item — Mission Control UX redesign
+
+The active next work item is the information-architecture redesign described in
+[UX_REDESIGN_ROADMAP.md](UX_REDESIGN_ROADMAP.md). The current Engineering Studio
+is too dense to guide a first-time owner: it combines project overview, team
+coordination, engineering controls, Code Atlas, raw activity, QA context,
+model assignment and diagnostics in one surface. The redesign separates those
+concerns into six purpose-driven destinations: Overview, Product Owner, Team,
+Engineering, Quality & Delivery, and History.
+
+This is a UX restructuring, not permission to relax any safety boundary. Exact
+plan/specification bindings, approval and authorization checks, idempotency,
+local-only inference, source-only generation, no-spoke-to-spoke communication,
+and production-execution restrictions remain binding.
+
+Implementation order:
+1. Establish page ownership and clear navigation.
+2. Make Overview the concise default landing page.
+3. Give Product Owner requirements and approval their own page.
+4. Reduce Engineering to the essential source-generation workflow.
+5. Consolidate QA and delivery evidence.
+6. Move technical inspection and raw ledgers into Team/History.
+7. Add persistent reset workflow access while preserving all reset guards.
+8. Validate desktop, mobile, keyboard access, 33% zoom, frontend, .NET and browser workflows.
