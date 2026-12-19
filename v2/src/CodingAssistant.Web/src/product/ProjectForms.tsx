@@ -99,3 +99,38 @@ export function DeleteProject({ client, project, onDeleted, onBusy, refreshProje
     {error && <p role="alert" className="error">{error}</p>}
   </section>;
 }
+
+const resetScopes = [
+  ['quality', 'QA / Quality'], ['engineering', 'Software Engineering'], ['plan', 'Technical Lead plan'],
+  ['architecture', 'Solution Architecture'], ['discovery', 'Product Owner requirements'], ['all', 'Everything except the project record'],
+] as const;
+
+export function ResetWorkflow({ client, project, onBusy, onReset, blocked=false }:
+  { client: ProductClient; project: Project; onBusy: (busy: boolean) => void; onReset: () => void; blocked?: boolean }) {
+  const [open, setOpen] = useState(false), [scope, setScope] = useState<(typeof resetScopes)[number][0]>('quality');
+  const [confirmation, setConfirmation] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const expected = 'RESET ' + scope.toUpperCase() + ' ' + project.id;
+  async function reset() {
+    if (blocked || busy || confirmation !== expected) return;
+    setBusy(true); onBusy(true); setError('');
+    try { await client.resetWorkflow(project.id, requestId(), scope, confirmation, new AbortController().signal); setOpen(false); setConfirmation(''); onReset(); }
+    catch (failure) { setError(errorText(failure) + (failure instanceof ProductError && failure.status === 409 ? ' Stop the active operation and try again.' : '')); }
+    finally { setBusy(false); onBusy(false); }
+  }
+  return <section className="workflow-reset" aria-label="Reset workflow">
+    <button type="button" aria-expanded={open} aria-controls="workflow-reset-panel" disabled={blocked || busy}
+      onClick={() => { setOpen(value => !value); setError(''); }}>Reset workflow</button>
+    {open&&<div id="workflow-reset-panel" className="confirmation">
+      <strong>Return this project to an earlier workflow stage</strong>
+      <p>Later saved workflow records are deleted, the project record remains, and active jobs are refused. This does not execute or retry work.</p>
+      <label htmlFor="workflow-reset-scope">Reset scope</label>
+      <select id="workflow-reset-scope" value={scope} disabled={busy} onChange={event => { setScope(event.target.value as typeof scope); setConfirmation(''); }}>
+        {resetScopes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select>
+      <label htmlFor="workflow-reset-confirm">Type <code>{expected}</code> to confirm</label>
+      <input id="workflow-reset-confirm" value={confirmation} disabled={busy} onChange={event => setConfirmation(event.target.value)} autoComplete="off" spellCheck={false} />
+      {error&&<p role="alert" className="error">{error}</p>}
+      <div className="button-row"><button type="button" className="danger" disabled={busy || confirmation !== expected} onClick={() => void reset()}>{busy?'Resetting…':'Confirm reset'}</button><button type="button" disabled={busy} onClick={() => setOpen(false)}>Cancel</button></div>
+    </div>}
+  </section>;
+}

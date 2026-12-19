@@ -6,6 +6,8 @@ using CodingAssistant.Domain.Projects;
 namespace CodingAssistant.Application.Projects;
 
 public sealed record CreateProjectRequest(string? RequestId, string? Title, string? Objective);
+public sealed record ResetWorkflowRequest(string? RequestId, string? Scope, string? Confirmation);
+public enum WorkflowResetScope { Quality, Engineering, Plan, Architecture, Discovery, All }
 
 /// <summary>Owner of the <c>projects</c> table.</summary>
 public interface IProjectStore
@@ -22,6 +24,8 @@ public interface IProjectStore
 
     /// <summary>Deletes the project and, by cascade, every row that belongs to it.</summary>
     Task<bool> DeleteAsync(ProjectId id, CancellationToken cancellation);
+
+    Task<bool> ResetAsync(ProjectId id, WorkflowResetScope scope, string requestId, DateTimeOffset now, CancellationToken cancellation);
 }
 
 /// <summary>Project use cases (v1 TaskStore create/list/get/delete).</summary>
@@ -82,5 +86,19 @@ public sealed class ProjectService(IProjectStore projects, IJobStore jobs, TimeP
         {
             throw new DomainException(ErrorCode.NotFound);
         }
+    }
+
+    public async Task ResetAsync(ProjectId id, ResetWorkflowRequest request, CancellationToken cancellation)
+    {
+        var requestId = HexId.Require(request.RequestId);
+        var scopeText = request.Scope?.Trim().ToLowerInvariant();
+        if (!Enum.TryParse<WorkflowResetScope>(scopeText, true, out var scope) ||
+            scopeText is not ("quality" or "engineering" or "plan" or "architecture" or "discovery" or "all"))
+            throw new DomainException(ErrorCode.InvalidInput);
+        if (!string.Equals(request.Confirmation, "RESET " + scopeText!.ToUpperInvariant() + " " + id.Value, StringComparison.Ordinal))
+            throw new DomainException(ErrorCode.ResetConfirmationRequired);
+        _ = await GetAsync(id, cancellation);
+        if (await jobs.HasUnfinishedAsync(id, cancellation)) throw new DomainException(ErrorCode.Busy);
+        if (!await projects.ResetAsync(id, scope, requestId, clock.GetUtcNow(), cancellation)) throw new DomainException(ErrorCode.NotFound);
     }
 }

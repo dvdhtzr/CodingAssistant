@@ -33,6 +33,12 @@ test('mission control shell exposes a keyboard skip target and named evidence re
   assert.match(source, /id="mission-content" className="main-workspace"/);
   assert.match(source, /aria-label="Evidence inspector"/);
 });
+test('project shell owns the guarded reset workflow control',()=>{
+  const source = readFileSync(new URL('../src/product/ProjectForms.tsx', import.meta.url), 'utf8');
+  assert.match(source, /Reset workflow/);
+  assert.match(source, /const expected = 'RESET ' \+ scope\.toUpperCase\(\)/);
+  assert.match(source, /active jobs are refused/);
+});
 test('activity uses ordered durable cursor, bounds retention, discards raw payload',()=>{
   const event={sequence:2,actor:'Host',kind:'TaskCompleted',category:'Engineering',label:'Saved',origin:'HostObservation',
     createdUtc:'2026-12-12T00:00:00Z',payload:{secret:'do not retain'},toActor:'SoftwareEngineer',referenceType:'EngineeringRun',referenceId:id};

@@ -40,6 +40,9 @@ internal sealed class FakeProjectStore : IProjectStore
     public Task<bool> DeleteAsync(ProjectId id, CancellationToken cancellation) =>
         Task.FromResult(_projects.TryRemove(id, out _));
 
+    public Task<bool> ResetAsync(ProjectId id, WorkflowResetScope scope, string requestId, DateTimeOffset now, CancellationToken cancellation) =>
+        Task.FromResult(_projects.ContainsKey(id));
+
     public Project Add(Project project) => _projects[project.Id] = project;
 }
 

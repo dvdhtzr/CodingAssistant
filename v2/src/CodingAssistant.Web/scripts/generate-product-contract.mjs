@@ -23,6 +23,8 @@ export const operations = [
     pathParams: ['projectId'], responseFields: PROJECT_FIELDS },
   { method: 'delete', path: PROJECT, id: 'V9DeleteProject', status: '204',
     pathParams: ['projectId'] },
+  { method: 'post', path: PROJECT + '/workflow-reset', id: 'V9ResetWorkflow', status: '200',
+    pathParams: ['projectId'], requestFields: ['requestId', 'scope', 'confirmation'] },
   { method: 'get', path: PROJECT + '/activity', id: 'V9ProjectActivity', status: '200',
     pathParams: ['projectId'], query: ['after', 'category', 'limit'], responseFields: ['events', 'nextAfter'] },
 ];
