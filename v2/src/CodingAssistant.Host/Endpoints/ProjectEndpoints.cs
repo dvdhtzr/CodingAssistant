@@ -46,15 +46,6 @@ public static class ProjectEndpoints
             .Produces<ErrorResults.ErrorView>(StatusCodes.Status400BadRequest).Produces(StatusCodes.Status401Unauthorized)
             .Produces<ErrorResults.ErrorView>(StatusCodes.Status404NotFound).Produces<ErrorResults.ErrorView>(StatusCodes.Status409Conflict);
 
-        api.MapPost("/projects/{projectId}/workflow-reset", async (string projectId, ResetWorkflowRequest request,
-            ProjectService projects, CancellationToken cancellation) =>
-        {
-            await projects.ResetAsync(ProjectId.Parse(projectId), request, cancellation);
-            return Results.Ok(new { reset = true, scope = request.Scope });
-        }).WithName("V9ResetWorkflow").Produces(StatusCodes.Status200OK)
-            .Produces<ErrorResults.ErrorView>(StatusCodes.Status400BadRequest).Produces(StatusCodes.Status401Unauthorized)
-            .Produces<ErrorResults.ErrorView>(StatusCodes.Status404NotFound).Produces<ErrorResults.ErrorView>(StatusCodes.Status409Conflict);
-
         return api;
     }
 }

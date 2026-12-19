@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../CodingAssistant.Application/CodingAssistant.Application.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../../../tools/m4/calculation_journal_contract.mjs" LogicalName="Behavioral.CalculationJournal" />
+  </ItemGroup>
+</Project>

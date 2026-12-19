@@ -42,7 +42,6 @@ public sealed record ErrorCode(string Code, ErrorCategory Category)
     public static readonly ErrorCode StaleRevision = new("STALE_REVISION", ErrorCategory.Conflict);
     public static readonly ErrorCode IdempotencyConflict = new("IDEMPOTENCY_CONFLICT", ErrorCategory.Conflict);
     public static readonly ErrorCode Busy = new("BUSY", ErrorCategory.Conflict);
-    public static readonly ErrorCode ResetConfirmationRequired = new("RESET_CONFIRMATION_REQUIRED", ErrorCategory.Validation);
     public static readonly ErrorCode StaleInterview = new("STALE_INTERVIEW", ErrorCategory.Conflict);
     public static readonly ErrorCode SpecificationNotFound = new("SPECIFICATION_NOT_FOUND", ErrorCategory.NotFound);
     public static readonly ErrorCode SpecificationConflict = new("SPECIFICATION_CONFLICT", ErrorCategory.Conflict);

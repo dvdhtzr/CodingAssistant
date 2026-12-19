@@ -1,6 +1,6 @@
 # Mission Control UX Redesign Roadmap
 
-Status: APPROVED NEXT WORK ITEM
+Status: UX-8 IMPLEMENTED; OWNER-HOST BROWSER ACCEPTANCE REQUIRED
 Scope: CodingAssistant v1 active local-first product
 Branch: feature/product-owner-hub-spoke
 
@@ -124,9 +124,9 @@ Implementation checkpoint: Team now keeps the hub-and-spoke roster and concise r
 - Ensure normal pages scroll naturally on desktop and mobile.
 - Verify keyboard navigation, semantic landmarks, accessible names, and focus behavior.
 
-Implementation checkpoint: the active v2 shell now has a keyboard skip link, named shell/workroom/inspector landmarks, preserved focus-visible behavior, and tighter desktop/tablet/mobile wrapping rules. The v2 reset contract is now exposed through a persistent project-shell action with exact scope confirmation, active-job refusal, scoped downstream cleanup, project-record retention, and a durable `WorkflowReset` activity receipt. Windows .NET validation remains required before calling the slice green.
+Implementation checkpoint: the consolidated root shell has a keyboard skip link, named shell/workroom/inspector landmarks, preserved focus-visible behavior, and tighter desktop/tablet/mobile wrapping rules. The reset contract is exposed through a persistent project-shell action with exact scope confirmation, active-job refusal, scoped downstream cleanup, project-record retention, and a durable `WorkflowReset` activity receipt. Frontend model and production-build validation passed; Windows .NET validation reported green. Playwright browser acceptance remains an owner-host requirement when the managed browser fixture is available.
 
-### UX-8 — Validation and usability acceptance
+### UX-8 — Validation and usability acceptance — IMPLEMENTED, OWNER-HOST BROWSER RUN REQUIRED
 
 Validate:
 
@@ -139,6 +139,12 @@ Validate:
 - History and advanced evidence access.
 - Desktop, mobile, and 33% zoom readability.
 - Existing local-only inference, approval, authorization, source-only, and production-execution restrictions.
+
+Implementation checkpoint: the model contract suite (75 tests), TypeScript check, and both production bundles pass. The managed development environment could not run browser acceptance because the Playwright browser download was denied and its system Chromium wrapper points to a missing binary. Run the browser matrix on Windows using the repository-owned fixture before declaring the redesign fully accepted.
+
+### Consolidation — single root application
+
+The successor implementation is consolidated into the repository root. `src/`, `tests/`, the solution, build configuration, scripts, and active documentation are now the single application path; `` is not a runtime or product boundary. Historical milestone documents remain retained under `docs/`.
 
 ## Completion criteria
 

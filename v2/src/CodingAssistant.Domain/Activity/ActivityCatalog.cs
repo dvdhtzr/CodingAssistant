@@ -154,7 +154,6 @@ public static class ActivityCatalog
         ["JobFailed"] = (ActivityCategory.System, "Background job failed"),
         ["JobInterrupted"] = (ActivityCategory.System, "Background job interrupted by a restart"),
         ["JobCancelled"] = (ActivityCategory.System, "Background job cancelled"),
-        ["WorkflowReset"] = (ActivityCategory.System, "Workflow reset; project record retained"),
     };
 
     public static IReadOnlyCollection<string> All => Kinds.Keys;

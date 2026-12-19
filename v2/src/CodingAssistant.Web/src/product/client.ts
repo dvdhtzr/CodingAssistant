@@ -28,7 +28,6 @@ const operations = {
   V9CreateProject: { method: 'POST', route: '/api/projects', status: 201 },
   V9GetProject: { method: 'GET', route: '/api/projects/{projectId}', status: 200 },
   V9DeleteProject: { method: 'DELETE', route: '/api/projects/{projectId}', status: 204 },
-  V9ResetWorkflow: { method: 'POST', route: '/api/projects/{projectId}/workflow-reset', status: 200 },
   V9ProjectActivity: { method: 'GET', route: '/api/projects/{projectId}/activity', status: 200 },
   V9AgentRoster: { method: 'GET', route: '/api/agents/roster', status: 200 },
   V9LocalModels: { method: 'GET', route: '/api/models', status: 200 },
@@ -257,9 +256,6 @@ export class ProductClient {
     return projectView(await this.send('V9CreateProject', signal, undefined, undefined, body));
   }
   delete(id: string, signal: AbortSignal) { return this.send('V9DeleteProject', signal, id); }
-  resetWorkflow(id: string, requestId: string, scope: string, confirmation: string, signal: AbortSignal) {
-    return this.send('V9ResetWorkflow', signal, id, undefined, { requestId, scope, confirmation });
-  }
   activity(id: string, after: number, signal: AbortSignal) {
     return this.send('V9ProjectActivity', signal, id, { after, limit: 200 });
   }

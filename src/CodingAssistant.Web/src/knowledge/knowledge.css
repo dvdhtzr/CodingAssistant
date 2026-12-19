@@ -1,0 +1,10 @@
+.knowledge-panel { overflow: auto; padding: 1rem 1.5rem; max-width: 75rem; display: grid; gap: 1rem; }
+.knowledge-panel fieldset, .knowledge-source { border: 1px solid #415066; padding: .8rem; margin: .5rem 0; min-width: 0; }
+.knowledge-panel fieldset { display: grid; gap: .7rem; }
+.knowledge-panel fieldset label { flex-wrap: wrap; align-items: flex-start; }
+.knowledge-panel fieldset input:not([type="checkbox"]), .knowledge-panel textarea { width: 100%; max-width: 65rem; }
+.knowledge-panel textarea { background: #202b39; color: inherit; font: inherit; border: 1px solid #415066; border-radius: 4px; padding: .6rem; resize: vertical; }
+.knowledge-panel pre, .knowledge-panel code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.knowledge-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin: .5rem 0; }
+.knowledge-panel section { display: grid; gap: .5rem; }
+.knowledge-confirmation { border-color: #f1cd8b !important; }

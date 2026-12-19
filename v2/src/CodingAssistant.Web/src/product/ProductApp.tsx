@@ -12,7 +12,7 @@ import { CoordinationPanel, useCoordination, coordinationJourney, coordinationPe
 import { activeGrant } from './coordinationGrantModel';
 import { journeyAnchor, landingDestination, nextActionLabel, stageTitle, statusTitle } from './journeyPresentation';
 import type { JourneyState } from './journeyModel';
-import { CreateProject, DeleteProject, ResetWorkflow } from './ProjectForms';
+import { CreateProject, DeleteProject } from './ProjectForms';
 import { Conversation } from './Conversation';
 import { Planning } from './Planning';
 import { FloorScope, EngineeringFloor, FloorInspector, EngineeringTerminal, TeamConversation, useFloor } from './FloorWorkspace';
@@ -270,7 +270,6 @@ function ProjectWorkroom({ destination: route, activity, client, onBusy, onDelet
   return <section className="panel project-workroom">
     <p className="eyebrow">Saved project · Revision {project.revision}</p>
     <h1>{project.title}</h1>
-    <ResetWorkflow client={client} project={project} onBusy={onBusy} onReset={query.reload} blocked={mutationState!=='idle'}/>
     {query.error && <p role="alert" className="error">{query.error} Showing last successful readback.</p>}
     {showJourneyGuide&&<JourneyGuide state={coordinatedState} destination={destination} activity={activity} reload={journey.reload} continueTo={continueTo}
       onFloor={()=>navigateFrom('floor')}

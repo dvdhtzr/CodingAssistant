@@ -45,7 +45,7 @@ Preserve a future **versioned, pluggable skills** interface for engineering work
 
 ## Next roadmap item — Mission Control UX redesign
 
-The active next work item is the information-architecture redesign described in
+The active completed work item is the information-architecture redesign described in
 [UX_REDESIGN_ROADMAP.md](UX_REDESIGN_ROADMAP.md). The current Engineering Studio
 is too dense to guide a first-time owner: it combines project overview, team
 coordination, engineering controls, Code Atlas, raw activity, QA context,
@@ -67,3 +67,5 @@ Implementation order:
 6. Move technical inspection and raw ledgers into Team/History.
 7. Add persistent reset workflow access while preserving all reset guards.
 8. Validate desktop, mobile, keyboard access, 33% zoom, frontend, .NET and browser workflows.
+
+The successor application has now been consolidated into the repository root. There is no separate `` product path or runtime. The former v1 root implementation is retired from the active tree; its historical commits and retained milestone evidence remain available through Git history and `docs/`.

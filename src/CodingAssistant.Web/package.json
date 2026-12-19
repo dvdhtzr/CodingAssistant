@@ -4,12 +4,10 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --host 127.0.0.1",
-    "build": "tsc --noEmit && vite build",
-    "lint": "eslint src",
-    "format:check": "prettier --check src",
-    "test:workbench": "node --test --test-concurrency=1 tests/workbench_shell.test.mjs tests/project_journey.test.mjs tests/mission_control_foundation.test.mjs tests/interview_choices.test.mjs tests/owner_decision_inbox.test.mjs tests/source_artifact_explorer.test.mjs tests/team_workroom.test.mjs tests/verification_timeline.test.mjs tests/command_activity.test.mjs tests/code_atlas.test.mjs tests/engineering_studio.test.mjs tests/studio_presence.test.mjs",
-    "test:browser": "node --test --test-concurrency=1 tests/browser/workroom.test.mjs tests/browser/calculation_journal.test.mjs tests/browser/code_atlas.test.mjs tests/browser/code_atlas_import.test.mjs tests/browser/studio.test.mjs"
+    "build": "tsc --noEmit && vite build && vite build --config vite.product.config.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test tests/observation.test.ts tests/product-contract.test.mjs tests/product-foundation.test.ts tests/quality-model.test.ts tests/history-model.test.ts tests/planning-model.test.ts tests/journey-model.test.ts tests/floor-model.test.ts tests/mutation-ledger.test.ts tests/engineering-model.test.ts tests/advanced-engineering-model.test.ts tests/integration-model.test.ts tests/coordination-grant-model.test.ts",
+    "test:browser": "node --test --test-concurrency=1 tests/browser.test.mjs tests/coordination.browser.test.mjs tests/knowledge.browser.test.mjs tests/mcp.browser.test.mjs tests/product.browser.test.mjs"
   },
   "dependencies": {
     "@microsoft/signalr": "10.0.11",

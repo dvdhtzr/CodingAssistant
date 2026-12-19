@@ -21,13 +21,11 @@ function fixture(enabled = false) {
     Features: model({ knowledgeEnabled: bool, mcpFixtureEnabled: bool, observatoryEnabled: bool,
       observatoryRoleCoverageEnabled: bool, observatoryProtectedCaptureEnabled: bool }),
     Session: model({ sessionToken: string, lifetimeSeconds: numeric }),
-    ResetWorkflow: model({ requestId: string, scope: string, confirmation: string }),
-    ResetResult: model({ reset: bool, scope: nullable }),
   };
   const outputs = {
     V9Status: schemaRef('Status'), V9Features: schemaRef('Features'), V9LocalSession: schemaRef('Session'),
     V9ListProjects: { type: 'array', items: schemaRef('Project') }, V9CreateProject: schemaRef('Project'),
-    V9GetProject: schemaRef('Project'), V9ResetWorkflow: schemaRef('ResetResult'), V9ProjectActivity: schemaRef('Activity'),
+    V9GetProject: schemaRef('Project'), V9ProjectActivity: schemaRef('Activity'),
   };
   const paths = {};
   for (const op of operations) {
@@ -38,7 +36,7 @@ function fixture(enabled = false) {
         ...(op.query ?? []).map(name => ({ name, in: 'query', required: false,
           schema: name === 'category' ? nullable : numeric }))],
       responses: { [op.status]: op.status === '204' ? { description: 'No Content' } : json(outputs[op.id]) },
-      ...(op.requestFields ? { requestBody: json(schemaRef(op.id === 'V9ResetWorkflow' ? 'ResetWorkflow' : 'Create')) } : {}),
+      ...(op.requestFields ? { requestBody: json(schemaRef('Create')) } : {}),
     };
   }
   if (enabled) for (const suffix of ['/knowledge/sources', '/mcp-fixture/grants', '/observatory/invocations',
@@ -51,7 +49,7 @@ test('generates deterministic operation and reachable schema types from two docu
   const core = fixture(), optional = fixture(true);
   const { types, report } = generatePair(core, optional);
   assert.equal(types, generate(core));
-  assert.equal(report.selectedOperations.length, 9);
+  assert.equal(report.selectedOperations.length, 8);
   assert.equal(report.optional.length, report.core.length + 4);
   assert.match(types, /"V9CreateProject".*readonly status: 201/);
   assert.match(types, /"V9DeleteProject".*readonly response: void/);
@@ -94,5 +92,5 @@ test('optional properties, recursive references, and additional properties stay 
   assert.match(types, /readonly "title"\?: string/);
   assert.match(types, /readonly "child"\?: ProductSchemas\["Project"\]/);
   assert.match(types, /readonly \[key: string\]: string/);
-  assert.equal(inventory(doc).length, 9);
+  assert.equal(inventory(doc).length, 8);
 });
