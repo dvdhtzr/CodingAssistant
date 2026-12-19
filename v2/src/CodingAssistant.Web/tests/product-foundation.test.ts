@@ -15,6 +15,8 @@ test('navigation accepts only exact project IDs and known destinations',()=>{
   assert.equal(readNavigation('#project='+id+'&view=unknown').destination,'home');
   assert.equal(navigationHash({projectId:id,destination:'home'}),'#project='+id+'&view=home');
   assert.deepEqual(readNavigation('#project='+id+'&view=collaborate'),{projectId:id,destination:'collaborate'});
+  assert.deepEqual(readNavigation('#project='+id+'&view=team'),{projectId:id,destination:'team'});
+  assert.equal(navigationHash({projectId:id,destination:'team'}),'#project='+id+'&view=team');
   assert.equal(defaultTitle('  A   test\nproject  '),'A test project');
 });
 test('activity uses ordered durable cursor, bounds retention, discards raw payload',()=>{
