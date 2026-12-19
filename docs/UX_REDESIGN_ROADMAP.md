@@ -16,10 +16,11 @@ UX-1 navigation ownership and the first UX-3 Product Owner slice are implemented
 - Navigation ownership is centralized in tested model contracts so the primary rail and resource menu cannot silently drift apart.
 - Engineering now leads with current work, task completion, retained source count, and the next safe action. Technical run details, task boards, event timelines, assignment ledgers, and authorization graphs remain secondary disclosures.
 - Stopped and failed runs now receive bounded human-readable diagnoses for source-contract rejection, truncation, thinking-only output, static validation, scope drift, source drift, queue timeout, cancellation, and the adaptive `WORK_SCOPE` category. The UI does not display rejected model output.
+- Quality & Delivery now leads with delivery readiness, current blockers, exact source status, and explicit build/runtime verification boundaries. Review findings and bindings remain available without presenting static review or generated source as a verified build.
 
-Frontend validation in the local workspace: typecheck passed, 70 unit tests passed, and both production bundles built. The build retains existing non-blocking Rollup warnings for SignalR annotations and the product bundle size. The last Windows full .NET validation remains green: 1,793 passed, 67 skipped, 0 failed.
+Frontend validation in the local workspace: typecheck passed, 71 unit tests passed, and both production bundles built. The build retains existing non-blocking Rollup warnings for SignalR annotations and the product bundle size. The last Windows full .NET validation remains green: 1,793 passed, 67 skipped, 0 failed.
 
-Next implementation slice: UX-5, consolidate Quality & Delivery around QA findings, exact source binding, explicit verification state, readiness, and artifact downloads.
+Next implementation slice: UX-6, reduce Team and History to coordination evidence, durable workflow records, advanced inspection, and reset/run history.
 
 ## Why this work is next
 

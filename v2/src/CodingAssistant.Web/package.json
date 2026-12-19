@@ -6,7 +6,7 @@
   "scripts": {
     "build": "tsc --noEmit && vite build && vite build --config vite.product.config.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test tests/observation.test.ts tests/product-contract.test.mjs tests/product-foundation.test.ts tests/planning-model.test.ts tests/journey-model.test.ts tests/floor-model.test.ts tests/mutation-ledger.test.ts tests/engineering-model.test.ts tests/advanced-engineering-model.test.ts tests/integration-model.test.ts tests/coordination-grant-model.test.ts",
+    "test": "node --experimental-strip-types --test tests/observation.test.ts tests/product-contract.test.mjs tests/product-foundation.test.ts tests/quality-model.test.ts tests/planning-model.test.ts tests/journey-model.test.ts tests/floor-model.test.ts tests/mutation-ledger.test.ts tests/engineering-model.test.ts tests/advanced-engineering-model.test.ts tests/integration-model.test.ts tests/coordination-grant-model.test.ts",
     "test:browser": "node --test --test-concurrency=1 tests/browser.test.mjs tests/coordination.browser.test.mjs tests/knowledge.browser.test.mjs tests/mcp.browser.test.mjs tests/product.browser.test.mjs"
   },
   "dependencies": {

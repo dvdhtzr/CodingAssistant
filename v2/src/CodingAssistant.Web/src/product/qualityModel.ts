@@ -3,6 +3,13 @@ import { safeInteger } from './model.ts';
 import { id,digest,flag,rows,nullable,date,noExecution,sourcePath,distinct,type Delivery,type Run,sameSource } from './engineeringModel.ts';
 
 export type ReviewKind='lead'|'qa';
+export const verificationLabels:Readonly<Record<string,string>>={
+  buildStatus:'Build',functionalStatus:'Functional checks',runtimeProfileId:'Runtime profile',
+  runtimeQualificationStatus:'Runtime qualification',stage:'Evidence stage',staticReviewStatus:'Static review',
+};
+export function evidenceLabel(value:unknown):string{
+  return String(value??'Unavailable').replaceAll('_',' ').toLowerCase().replace(/(^|\s)\S/g,c=>c.toUpperCase());
+}
 export type Review={id:string;runId:string;projectId:string;planSha256:string;sourceSha256:string;lineageSha256:string;bindingSha256:string;model:string;modelDigest:string;state:string;disposition:string;errorCode:string|null;current:boolean;
   reports:{path:string;sourceSha256:string;leaseId:string;responseSha256:string;summary:string;findings:{severity:string;description:string;evidence:string;recommendation:string;verification:string|null}[];notes:string[]}[];
   criteria:{id:string;requirement:string;workItemId:string;staticStatus:string;verificationStatus:string|null;concernCount:number;indicators:string[]}[]};

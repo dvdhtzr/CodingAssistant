@@ -7,7 +7,7 @@ import {useOwnerAction} from './ownerAction';
 import {readRun} from './Engineering';
 import {deliveryView,sameSource,nullable,runView,type Run,type Delivery} from './engineeringModel';
 import {record} from './planningModel';
-import {reviewView,currentReview,readiness,verificationScope,deliveryDetails,type Review,type ReviewKind} from './qualityModel';
+import {reviewView,currentReview,readiness,verificationScope,deliveryDetails,evidenceLabel,verificationLabels,type Review,type ReviewKind} from './qualityModel';
 import {AtlasWorkspace} from './AtlasWorkspace';
 import {PublicAtlasImports} from './PublicAtlasImports';
 import {RepairWorkspace} from './RepairWorkspace';
@@ -55,16 +55,19 @@ function ScopeEvidence({runId}:{runId:string}){
   </section>;
 }
 export function ReviewDetails({review,kind,current}:{review:Review;kind:ReviewKind;current:boolean}){
-  return <article className="planning-card"><h4>{kind==='lead'?'Lead Software Engineer':'QA Engineer'} · {review.state}</h4>
+  const findingCount=review.reports.reduce((total,report)=>total+report.findings.length,0);
+  return <article className="planning-card quality-review"><h4>{kind==='lead'?'Lead Software Engineer':'QA Engineer'} · {review.state}</h4>
     <p>{review.disposition} · {current?'Exact current readback':'Historical or not bound to current source'}</p>
-    <p className="muted">Independent static assessment · not runtime verification · {review.model}</p>
+    <p className="muted">Independent static assessment · {findingCount} findings · {review.criteria.length} QA criteria · not runtime verification</p>
     {review.errorCode&&<p className="error">{review.errorCode}</p>}
+    <details><summary>Review findings and evidence</summary>
+      {review.reports.map(r=><article className="quality-report" key={r.path}><h5>{r.path} · {r.findings.length} findings</h5><p>{r.summary}</p>
+        {r.findings.map((f,i)=><article className="task-card" key={i}><strong>{f.severity} · {f.description}</strong><pre className="saved-text">{f.evidence}</pre><p>{f.recommendation}</p>{f.verification&&<p>Proposed verification: {f.verification}</p>}</article>)}
+        {r.notes.map((n,i)=><p className="saved-text" key={i}>{n}</p>)}<p className="digest">File: {r.sourceSha256} · Lease: {r.leaseId} · Response: {r.responseSha256}</p></article>)}
+      {review.criteria.map(c=><details key={c.id}><summary>{c.id} · {c.staticStatus} · {c.concernCount} concerns</summary><p>{c.requirement}</p><p>{c.verificationStatus??'Not verified'}</p>
+        {c.indicators.map((i,index)=><pre className="saved-text" key={index}>{i}</pre>)}</details>)}
+    </details>
     <details><summary>Exact review binding</summary><p className="digest">Review {review.id} · Run {review.runId}</p><p className="digest">Source {review.sourceSha256} · Lineage {review.lineageSha256}</p><p className="digest">Binding {review.bindingSha256} · Model digest {review.modelDigest}</p></details>
-    {review.reports.map(r=><details key={r.path}><summary>{r.path} · {r.findings.length} findings</summary><p>{r.summary}</p>
-      {r.findings.map((f,i)=><article className="task-card" key={i}><strong>{f.severity} · {f.description}</strong><pre className="saved-text">{f.evidence}</pre><p>{f.recommendation}</p>{f.verification&&<p>Proposed verification: {f.verification}</p>}</article>)}
-      {r.notes.map((n,i)=><p className="saved-text" key={i}>{n}</p>)}<p className="digest">File: {r.sourceSha256} · Lease: {r.leaseId} · Response: {r.responseSha256}</p></details>)}
-    {review.criteria.map(c=><details key={c.id}><summary>{c.id} · {c.staticStatus} · {c.concernCount} concerns</summary><p>{c.requirement}</p><p>{c.verificationStatus??'Not verified'}</p>
-      {c.indicators.map((i,index)=><pre className="saved-text" key={index}>{i}</pre>)}</details>)}
   </article>;
 }
 
@@ -87,10 +90,12 @@ export function Quality({journey,onBusy,onEngineering,onKnowledge,manualDispatch
     if(verb==='start'&&eligible&&!reviewActive&&run&&d?.sourceSha256)void action.run(async s=>reviewView(await action.client.engineering(kind==='lead'?'V9StartLeadReview':'V9StartQaReview',action.projectId,s,{body:{runId:run.run.id,sourceSha256:d.sourceSha256}}),action.projectId,kind),readback);
     if(verb==='stop'&&r?.state==='Running')void action.run(async s=>reviewView(await action.client.engineering(kind==='lead'?'V9CancelLeadReview':'V9CancelQaReview',action.projectId,s,{path:{reviewId:r.id}}),action.projectId,kind,r.id),readback);
   }
-  return <section><div className="section-heading"><h2>Source, quality & delivery</h2><button disabled={action.busy} onClick={()=>void action.reconcile(readback)}>Refresh saved evidence</button></div>
+  return <section><div className="section-heading"><h2>Quality & Delivery</h2><button disabled={action.busy} onClick={()=>void action.reconcile(readback)}>Refresh saved evidence</button></div>
     <p className="muted">Implementation complete, static review, runtime qualification and product acceptance are distinct. Execution and delivery permission remain disabled.</p>
     {error&&<p role="alert" className="error">{error} New review actions disabled.</p>}{action.error&&<p role="alert" className="error">{action.error}</p>}
     {!run&&!latest.loading&&<button onClick={onEngineering}>Open engineering workspace</button>}
+    {delivery.value&&
+      <DeliveryPanel evidence={delivery.value} onHistorical={setHistorical}/>}
     <section className="next-step" id="journey-reviews" tabIndex={-1}><h3>Independent reviews</h3>
       {onKnowledge&&!manualDispatchBlocked&&<details><summary>Optional Knowledge for independent review</summary><div className="button-row"><button disabled={action.busy} onClick={()=>onKnowledge('lead')}>Select Knowledge for Lead review</button><button disabled={action.busy} onClick={()=>onKnowledge('qa')}>Select Knowledge for QA review</button></div></details>}
       {!eligible&&<p>Start is unavailable until the Host reports complete current source and exact lineage.</p>}
@@ -102,7 +107,6 @@ export function Quality({journey,onBusy,onEngineering,onKnowledge,manualDispatch
         <p className="digest">{confirm.binding}</p><button className="primary" disabled={disabled||key(confirm.kind,confirm.verb)!==confirm.binding} onClick={dispatch}>Confirm {confirm.verb}</button><button onClick={()=>setConfirm(null)}>Cancel</button></div>}
     </section>
     <RepairWorkspace journey={journey} onBusy={onBusy} run={run} delivery={d} lead={lead.value} qa={qa.value} onHistorical={setHistorical}/>
-    {delivery.value&&<DeliveryPanel evidence={delivery.value} onHistorical={setHistorical}/>}
     {run&&<><p>Latest run: {run.run.state} · <code className="digest">{run.run.id}</code></p><details><summary>Inspect saved source and ZIP export</summary><SourceFiles key={run.run.id} run={run} onBusy={onBusy}/></details>
       <details onToggle={e=>setScopeOpen(e.currentTarget.open)}><summary>Read source readiness and verification scope</summary>{scopeOpen&&<ScopeEvidence key={run.run.id} runId={run.run.id}/>}</details>
       <details onToggle={e=>setAtlasOpen(e.currentTarget.open)}><summary>Explore Code Atlas and retained graph checkpoints</summary>{atlasOpen&&<AtlasWorkspace key={run.run.id} run={run}/>}</details></>}
@@ -134,9 +138,12 @@ function DeliveryPanel({evidence,onHistorical}:{evidence:Awaited<ReturnType<type
 }
 
 export function DeliveryReadinessSummary({evidence:d}:{evidence:Delivery}){
-  return <><p>Implementation: {d.implementationComplete?'Complete source reported':'Incomplete'} · Current source: {d.currentSource?'Yes':'No'}</p>
-    <h4>Remaining blockers</h4><ul>{d.blockers.map(b=><li key={b}>{b}</li>)}</ul>
-    <dl className="evidence-grid">{Object.entries(d.verification).filter(([k])=>k!=='mandatoryRuntimeChecks').map(([k,v])=><div key={k}><dt>{k}</dt><dd>{String(v??'Unavailable')}</dd></div>)}</dl>
-    <h4>Required verification</h4><ul>{[...new Set([...d.requiredVerification,...d.verification.mandatoryRuntimeChecks])].map(t=><li key={t}>{t}</li>)}</ul>
-    <h4>Planned risks</h4><ul>{d.plannedRisks.map((r,i)=><li key={i}>{r}</li>)}</ul></>;
+  return <><section className="quality-readiness" aria-label="Delivery readiness summary"><h4>Delivery readiness</h4>
+    <p><strong>{d.implementationComplete&&d.currentSource?'Current source is available':'Current source is not established'}</strong> · {d.artifacts.length} bound artifact{d.artifacts.length===1?'':'s'}</p>
+    <p className="muted">Static review can identify concerns, but it is not a verified build, functional test, or runtime qualification.</p>
+    <dl className="evidence-grid">{Object.entries(d.verification).filter(([k])=>k!=='mandatoryRuntimeChecks').map(([k,v])=><div key={k}><dt>{verificationLabels[k]??k}</dt><dd>{evidenceLabel(v)}</dd></div>)}</dl>
+  </section>
+    <h4>Current blockers</h4><ul>{d.blockers.length?d.blockers.map(b=><li key={b}>{evidenceLabel(b)}</li>):<li>None recorded</li>}</ul>
+    <details><summary>Required verification and planned risks</summary><h4>Required verification</h4><ul>{[...new Set([...d.requiredVerification,...d.verification.mandatoryRuntimeChecks])].map(t=><li key={t}>{t}</li>)}</ul>
+      <h4>Planned risks</h4><ul>{d.plannedRisks.length?d.plannedRisks.map((r,i)=><li key={i}>{r}</li>):<li>None recorded</li>}</ul></details></>;
 }
