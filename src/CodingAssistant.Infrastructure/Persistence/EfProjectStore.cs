@@ -61,9 +61,16 @@ internal sealed class EfProjectStore(IDbContextFactory<AppDbContext> contexts) :
     {
         await using var context = await contexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
-        if (!await context.Projects.AnyAsync(p => p.Id == id, cancellation)) return false;
+        if (!await context.Projects.AnyAsync(p => p.Id == id, cancellation))
+        {
+            return false;
+        }
+
         if (await context.ActivityEvents.AnyAsync(e => e.ProjectId == id && e.Kind == "WorkflowReset" &&
-            e.ReferenceType == "WorkflowReset" && e.ReferenceId == requestId, cancellation)) return true;
+            e.ReferenceType == "WorkflowReset" && e.ReferenceId == requestId, cancellation))
+        {
+            return true;
+        }
 
         if (scope is WorkflowResetScope.Quality or WorkflowResetScope.Engineering or WorkflowResetScope.Plan or
             WorkflowResetScope.Architecture or WorkflowResetScope.Discovery or WorkflowResetScope.All)
@@ -75,11 +82,9 @@ internal sealed class EfProjectStore(IDbContextFactory<AppDbContext> contexts) :
                 await context.IssueDispositions.Where(x => x.ProjectId == id).ExecuteDeleteAsync(cancellation);
                 await context.LeadReviews.Where(x => x.ProjectId == id).ExecuteDeleteAsync(cancellation);
             }
+
             if ((int)scope >= (int)WorkflowResetScope.Engineering)
             {
-                await context.EngineeringSourceInheritance.Where(x => x.ProjectId == id).ExecuteDeleteAsync(cancellation);
-                await context.EngineeringSourceProvenance.Where(x => x.ProjectId == id).ExecuteDeleteAsync(cancellation);
-                await context.EngineeringSourceWrites.Where(x => x.ProjectId == id).ExecuteDeleteAsync(cancellation);
                 await context.SourceSmokeReceipts.Where(x => x.ProjectId == id).ExecuteDeleteAsync(cancellation);
                 await context.EngineeringMessages.Where(x => x.ProjectId == id).ExecuteDeleteAsync(cancellation);
                 await context.AgentCommunications.Where(x => x.ProjectId == id).ExecuteDeleteAsync(cancellation);
@@ -87,6 +92,7 @@ internal sealed class EfProjectStore(IDbContextFactory<AppDbContext> contexts) :
                 await context.DelegationPolicies.Where(x => x.ProjectId == id).ExecuteDeleteAsync(cancellation);
                 await context.WorkPlanRevisions.Where(x => x.ProjectId == id).ExecuteDeleteAsync(cancellation);
             }
+
             if ((int)scope >= (int)WorkflowResetScope.Plan)
             {
                 await context.CoordinationIntents.Where(x => x.ProjectId == id).ExecuteDeleteAsync(cancellation);
@@ -96,8 +102,12 @@ internal sealed class EfProjectStore(IDbContextFactory<AppDbContext> contexts) :
                 await context.LineageRepairAuthorizations.Where(x => x.ProjectId == id).ExecuteDeleteAsync(cancellation);
                 await context.ImplementationPlans.Where(x => x.ProjectId == id).ExecuteDeleteAsync(cancellation);
             }
+
             if ((int)scope >= (int)WorkflowResetScope.Architecture)
+            {
                 await context.ArchitectureDecisions.Where(x => x.ProjectId == id).ExecuteDeleteAsync(cancellation);
+            }
+
             if ((int)scope >= (int)WorkflowResetScope.Discovery)
             {
                 await context.Specifications.Where(x => x.ProjectId == id).ExecuteDeleteAsync(cancellation);
