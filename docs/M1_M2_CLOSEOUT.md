@@ -85,3 +85,9 @@ This closes no overall M1/M2 gate by itself. The seam still requires a durable
 production-qualified journal implementation, integration with the fixed
 disposable worker, the ten integrated adversarial cases, and independent
 Windows evidence before any lifecycle gate can move beyond OPEN.
+
+The qualification-only slice now includes a SQLite-backed journal and an
+explicit `AddM1QualificationLifecycleForQualification` registration. The
+default composition root does not call this registration, and the journal
+still records lifecycle state only; it does not dispatch a worker or enable
+production execution.

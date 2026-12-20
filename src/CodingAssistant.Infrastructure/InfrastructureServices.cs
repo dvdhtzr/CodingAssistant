@@ -117,6 +117,17 @@ public static class InfrastructureServices
         return services;
     }
 
+    /// <summary>
+    /// Explicit qualification-only registration for the model-free M1 lifecycle seam. The
+    /// default host composition never calls this method, so production remains fail-closed.
+    /// </summary>
+    public static IServiceCollection AddM1QualificationLifecycleForQualification(this IServiceCollection services)
+    {
+        services.AddSingleton<IM1QualificationJournal, SqliteM1QualificationJournal>();
+        services.AddSingleton<M1QualificationLifecycle>();
+        return services;
+    }
+
     /// <summary>Registers initial-engineering protocol authority only; no model qualification or activation.</summary>
     public static IServiceCollection AddInitialEngineerProtocolPersistence(this IServiceCollection services)
     {
