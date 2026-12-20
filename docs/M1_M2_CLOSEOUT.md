@@ -69,3 +69,19 @@ needed to produce genuine crash/restart, cancellation, evidence-durability,
 and no-auto-replay observations, then run the ten integrated adversarial cases
 and the separate Windows runtime/security qualification. Until those gates are
 reconciled, the execution adapter and production execution remain closed.
+
+## Deterministic lifecycle seam — 2026-12-19
+
+The next implementation slice adds an unregistered, model-free lifecycle seam
+in `M1QualificationLifecycle.cs`. It is deliberately not connected to the
+host, does not launch a process, and cannot enable production execution. Its
+journal contract and fault points cover the control-plane behavior needed for
+the next qualification step: one start checkpoint, active-worker cancellation,
+startup fencing, evidence SHA-256 persistence, terminal commit after an
+evidence-write crash window, repeated recovery idempotency, exact binding
+rechecks, and fail-closed cleanup uncertainty.
+
+This closes no overall M1/M2 gate by itself. The seam still requires a durable
+production-qualified journal implementation, integration with the fixed
+disposable worker, the ten integrated adversarial cases, and independent
+Windows evidence before any lifecycle gate can move beyond OPEN.

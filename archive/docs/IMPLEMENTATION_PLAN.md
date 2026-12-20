@@ -50,6 +50,17 @@ worker reconciliation, generalized approved worktree scope, ten integrated
 adversarial cases, Windows runtime/security qualification and final
 plan/model/image/evaluator/evidence reconciliation remain open.
 
+### Deterministic lifecycle seam — 2026-12-19
+
+`M1QualificationLifecycle` and its focused tests provide the next model-free
+qualification seam. The seam is not registered in the host and does not
+dispatch a worker. It validates exact task/run/plan/source/evaluator bindings,
+checkpoints a single dispatch, fences active states on recovery, handles
+cancellation with cleanup uncertainty, hashes evidence before terminal commit,
+and supports deterministic crash injection before and after those checkpoints.
+This is preparatory engineering evidence only; it does not close the real
+worker, integrated-security, or Windows gates.
+
 ## Deferred capability — pluggable engineering skills (owner request, 2026-11-19)
 
 Preserve a future **versioned, pluggable skills** interface for engineering workflows such as refactoring, code review, test creation and testing. Investigate compatibility with commonly distributed external skills, including Anthropic-style skill packages, when the core milestones are ready. Treat externally sourced skill descriptions, prompts, scripts and tools as **untrusted inputs**, never as authority to bypass exact owner approval, scoped permissions, model/provider pinning or OS-enforced isolation. Explicit install/review, provenance, declared capabilities, per-skill approval and audit evidence will be mandatory. No skills loader or third-party execution is authorized in M0. This is a backlog requirement, not a change to approved M0–M3 acceptance criteria.
