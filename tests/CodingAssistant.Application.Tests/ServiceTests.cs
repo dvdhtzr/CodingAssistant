@@ -11,11 +11,10 @@ namespace CodingAssistant.Application.Tests;
 public sealed class ProjectServiceTests
 {
     private readonly FakeProjectStore _projects = new();
-    private readonly FakeJobStore _jobs = new();
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private ProjectService Service() => new(_projects, _jobs, TimeProvider.System);
+    private ProjectService Service() => new(_projects, TimeProvider.System);
 
     [Fact]
     public async Task Retrying_a_create_with_the_same_content_returns_the_same_project()
@@ -71,18 +70,6 @@ public sealed class ProjectServiceTests
     }
 
     [Fact]
-    public async Task Delete_is_refused_while_a_job_is_unfinished()
-    {
-        var project = _projects.Add(Project.Create(HexId.New(), "Notes", "Build notes", DateTimeOffset.UtcNow));
-        _jobs.Put(Job.Create("k", project.Id, "{}", null, 1, DateTimeOffset.UtcNow));
-
-        var error = await Assert.ThrowsAsync<DomainException>(() => Service().DeleteAsync(project.Id, Token));
-
-        Assert.Equal(ErrorCode.Busy, error.Error);
-        Assert.NotNull(await _projects.FindAsync(project.Id, Token));
-    }
-
-    [Fact]
     public async Task Deleting_a_missing_project_is_not_found()
     {
         var error = await Assert.ThrowsAsync<DomainException>(() => Service().DeleteAsync(ProjectId.New(), Token));
@@ -99,18 +86,6 @@ public sealed class ProjectServiceTests
 
         Assert.Equal(ErrorCode.ResetConfirmationRequired, error.Error);
         Assert.NotNull(await _projects.FindAsync(project.Id, Token));
-    }
-
-    [Fact]
-    public async Task Reset_is_refused_while_a_job_is_unfinished()
-    {
-        var project = _projects.Add(Project.Create(HexId.New(), "Notes", "Build notes", DateTimeOffset.UtcNow));
-        _jobs.Put(Job.Create("k", project.Id, "{}", null, 1, DateTimeOffset.UtcNow));
-
-        var error = await Assert.ThrowsAsync<DomainException>(() => Service().ResetAsync(project.Id,
-            new ResetWorkflowRequest(HexId.New(), "quality", "RESET QUALITY " + project.Id.Value), Token));
-
-        Assert.Equal(ErrorCode.Busy, error.Error);
     }
 }
 

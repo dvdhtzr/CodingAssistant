@@ -74,6 +74,7 @@ internal sealed class CoordinationRepairPreparationHandler(CoordinationRepairPre
         return JobOutcome.Success;
     }
 
-    public Task AfterSucceededAsync(JobContext job, CancellationToken cancellation) =>
-        cancellation.IsCancellationRequested ? Task.CompletedTask : sourceWake.AfterSucceededAsync(job);
+    public bool HasNextStep(JobContext job) => true;
+
+    public Task AfterSucceededAsync(JobContext job, CancellationToken cancellation) => sourceWake.AfterSucceededAsync(job);
 }

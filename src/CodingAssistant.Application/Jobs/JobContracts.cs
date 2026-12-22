@@ -40,7 +40,16 @@ public interface IJobHandler
 
     Task<JobOutcome> RunAsync(JobContext job, CancellationToken cancellation);
 
-    /// <summary>Runs after durable success, outside transition locks; failure cannot rewrite the completed job.</summary>
+    /// <summary>
+    /// True if this job starts an automatic step after it succeeds. The answer is saved with the success, and
+    /// <see cref="AfterSucceededAsync"/> runs only when it is true.
+    /// </summary>
+    bool HasNextStep(JobContext job) => false;
+
+    /// <summary>
+    /// Runs the next step once, after durable success and outside transition locks. A failure cannot rewrite the
+    /// completed job; it is recorded and shown to the owner. A step cut off by a restart is not run again.
+    /// </summary>
     Task AfterSucceededAsync(JobContext job, CancellationToken cancellation) => Task.CompletedTask;
 }
 
@@ -69,11 +78,27 @@ public interface IJobStore
     /// <summary>Persists a state change and, when given, its activity event atomically.</summary>
     Task SaveAsync(Job job, ActivityEvent? activity, CancellationToken cancellation);
 
-    /// <summary>True if the project has a Queued, Admitted or Running job.</summary>
-    Task<bool> HasUnfinishedAsync(ProjectId projectId, CancellationToken cancellation);
+    /// <summary>Records how a pending next step ended, with its activity event. False if it had already ended.</summary>
+    Task<bool> EndNextStepAsync(JobId id, JobNextStep result, ActivityEvent? activity, CancellationToken cancellation);
 
-    /// <summary>Marks every Queued, Admitted or Running job Interrupted. Called once at startup.</summary>
+    /// <summary>
+    /// Marks every Queued, Admitted or Running job Interrupted, and every pending next step Stopped with an activity
+    /// event. Returns the number of interrupted jobs. Called once at startup.
+    /// </summary>
     Task<int> InterruptUnfinishedAsync(DateTimeOffset now, CancellationToken cancellation);
+}
+
+/// <summary>Activity events about jobs. They carry identifiers and codes only.</summary>
+public static class JobActivity
+{
+    /// <summary>Null for a job without a project, which has no history to write to.</summary>
+    public static ActivityEvent? NextStepStopped(Job job, string reason, DateTimeOffset now) =>
+        job.ProjectId is { } project
+            ? ActivityEvent.Create(project, "JobNextStepStopped", now, new ActivityDetails(
+                ReferenceType: "Job",
+                ReferenceId: job.Id.Value,
+                PayloadJson: JsonSerializer.Serialize(new { kind = job.Kind, reason })))
+            : null;
 }
 
 internal static class JobPayload

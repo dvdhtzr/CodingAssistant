@@ -24,7 +24,7 @@ public sealed class ObservatoryWorkspaceTests(TestHost host) : IClassFixture<Tes
     [Fact]
     public async Task Enabled_workspace_preserves_api_authentication_and_rejects_private_assets()
     {
-        using var enabled = host.WithWebHostBuilder(builder =>
+        using var enabled = host.Alongside(builder =>
             builder.UseSetting("CodingAssistant:ObservatoryEnabled", "true"));
         using var client = enabled.CreateClient();
         var launch = await client.GetAsync("/observatory", Token);

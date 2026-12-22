@@ -60,6 +60,9 @@ public sealed class RepairRecheckHandler(IRepairRecheckStore store, IRepairReche
         }
     }
 
+    // The child lineage is part of the payload only when an approved repair lineage may continue.
+    public bool HasNextStep(JobContext job) => job.Payload<RepairRecheckJob>().ChildLineageSha256 is not null;
+
     public async Task AfterSucceededAsync(JobContext job, CancellationToken cancellation)
     {
         var project = job.ProjectId ?? throw new DomainException(ErrorCode.InvalidInput);
