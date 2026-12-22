@@ -4,15 +4,15 @@ This is the only roadmap. It says what comes next and in what order. For where t
 
 ## Now: the improvement plan of 2026-12-22
 
-A review of the whole codebase produced six milestones. The [full findings](https://claude.ai/artifact/5AFoLSQwZNZz4qG9dpZ7L2) are in the owner's review document, which needs the owner's access.
+A review of the whole codebase produced six milestones. A to E are written. F is next, and it needs the owner. The [full findings](https://claude.ai/artifact/5AFoLSQwZNZz4qG9dpZ7L2) are in the owner's review document, which needs the owner's access.
 
 | Milestone | Outcome |
 |---|---|
 | **A. Trust and data safety** | Validation reports real failures. A second copy cannot start on the same data. The database is copied before an upgrade. Reset leaves a usable project. |
 | **B. Repair loop** | A Technical Lead escalation leads to an owner-approved repair plan again, instead of ending the session. |
 | **C. Leftovers** | Finished campaign material is out of the way, and the documents describe the application that exists. |
-| **D. Checks** | Automated checks cover what they claim to cover. |
-| **E. Architecture** | Structural problems from the review are fixed. Starts after B and D. |
+| **D. Checks** | The backend tests run in about three minutes. A pull request to `main` is checked before the merge, with coverage floors, current API types and frontend lint. Errors keep their cause. |
+| **E. Architecture** | One writer each for jobs and history, no circles between application modules, and a length limit for methods, all enforced by tests. |
 | **F. Windows acceptance** | The owner accepts the result on Windows with real models, with the [checklist](WINDOWS_ACCEPTANCE.md). |
 
 ## Next: Adaptive Engineering Intelligence
