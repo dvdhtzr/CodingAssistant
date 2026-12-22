@@ -1492,7 +1492,31 @@ test(
       lead = failedLead;
       await main.getByRole('button', { name: 'Refresh saved evidence' }).click();
       await next.getByText(/did not get a complete answer from the local model/).waitFor();
-      await next.getByRole('button', { name: 'Start independent Lead review' }).click();
+      // Reading again keeps the last known step in place, but its button waits for the answer.
+      const slowReads = async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        await route.fallback();
+      };
+      await page.route('**/api/projects/**', slowReads);
+      await page.evaluate(() => {
+        const card = document.querySelector('.quality-next');
+        window.shownSteps = new Set([card.querySelector('h3').textContent]);
+        window.stepWatch = new MutationObserver(() =>
+          window.shownSteps.add(document.querySelector('.quality-next h3').textContent),
+        );
+        window.stepWatch.observe(card, { childList: true, subtree: true, characterData: true });
+      });
+      const startLead = next.getByRole('button', { name: 'Start independent Lead review' });
+      await main.getByRole('button', { name: 'Refresh saved evidence' }).click();
+      await next.locator('button.primary:disabled').waitFor();
+      await next.locator('button.primary:enabled').waitFor();
+      await page.waitForTimeout(700);
+      assert.deepEqual(await page.evaluate(() => [...window.shownSteps]), [
+        'Run the Lead review again',
+      ]);
+      await page.evaluate(() => window.stepWatch.disconnect());
+      await page.unroute('**/api/projects/**', slowReads);
+      await startLead.click();
       assert.equal(writes.filter((w) => w.suffix === '/lead-reviews').length, 0);
       await main.getByRole('button', { name: 'Confirm start', exact: true }).click();
       await main.getByText('Lead Software Engineer · Reviewed', { exact: true }).waitFor();

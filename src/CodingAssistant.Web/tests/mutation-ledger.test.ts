@@ -13,6 +13,7 @@ test('uncertainty follows the project and reconciles only the exact original rea
   });
   assert.ok(a);
   assert.equal(ledger.snapshot('a'), 'busy');
+  assert.equal(ledger.rereading('a'), false);
   assert.equal(ledger.begin('a'), null);
   const b = ledger.begin('b');
   assert.ok(b);
@@ -25,11 +26,13 @@ test('uncertainty follows the project and reconciles only the exact original rea
     other++;
   });
   assert.ok(r?.reader);
+  assert.equal(ledger.rereading('a'), true);
   await r.reader(new AbortController().signal);
   r.settle(false);
   assert.equal(original, 1);
   assert.equal(other, 0);
   assert.equal(ledger.snapshot('a'), 'idle');
+  assert.equal(ledger.rereading('a'), false);
   unsubscribe();
   assert.ok(updates >= 6);
 });

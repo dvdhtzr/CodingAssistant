@@ -573,7 +573,7 @@ function ProjectWorkroom({
 }) {
   const query = useProjectRecord();
   const { select } = useFloor();
-  const { mutationState, projectId } = useProjectScope();
+  const { ledger, mutationState, projectId } = useProjectScope();
   const recovery = useOwnerAction(onBusy, query.reload);
   const journey = useJourney(activity);
   const coordination = useCoordination();
@@ -589,7 +589,7 @@ function ProjectWorkroom({
   // What the guide, overview and floor display. Controls that dispatch work keep coordinatedState.
   const shownJourney = useHeldJourney(
     coordinatedState,
-    journey.evidence.kind === 'loading' || coordination.loading,
+    journey.evidence.kind === 'loading' || coordination.loading || ledger.rereading(projectId),
   );
   const pendingCoordination = coordinationPending(grant);
   const sourceEligible =

@@ -4,7 +4,12 @@
 export type MutationState = 'idle' | 'busy' | 'uncertain';
 export type OutcomeReader = (signal: AbortSignal) => Promise<unknown>;
 type Claim = { reader: OutcomeReader | null; settle: (uncertain: boolean) => void };
-type Entry = { state: 'busy' | 'uncertain'; token: symbol; reader: OutcomeReader | null };
+type Entry = {
+  state: 'busy' | 'uncertain';
+  token: symbol;
+  reader: OutcomeReader | null;
+  reading: boolean;
+};
 export function createMutationLedger() {
   const projects = new Map<string, Entry>();
   const listeners = new Set<() => void>();
@@ -18,6 +23,11 @@ export function createMutationLedger() {
     };
   };
   const snapshot = (project: string): MutationState => projects.get(project)?.state ?? 'idle';
+  /** Busy only because saved state is being read again; nothing was started. */
+  const rereading = (project: string): boolean => {
+    const entry = projects.get(project);
+    return entry?.state === 'busy' && entry.reading;
+  };
   function acquire(
     project: string,
     reader: OutcomeReader | null,
@@ -30,14 +40,19 @@ export function createMutationLedger() {
     // uncertain operation. Reconciliation uses the exact original reader.
     const exact = previous?.state === 'uncertain' ? previous.reader : reader;
     const token = Symbol();
-    projects.set(project, { state: 'busy', token, reader: exact });
+    projects.set(project, { state: 'busy', token, reader: exact, reading: reconcile });
     publish();
     return {
       reader: exact,
       settle(uncertain) {
         if (projects.get(project)?.token !== token) return;
         if (uncertain && exact)
-          projects.set(project, { state: 'uncertain', token: Symbol(), reader: exact });
+          projects.set(project, {
+            state: 'uncertain',
+            token: Symbol(),
+            reader: exact,
+            reading: false,
+          });
         else projects.delete(project);
         publish();
       },
@@ -45,6 +60,7 @@ export function createMutationLedger() {
   }
   return {
     snapshot,
+    rereading,
     subscribe,
     begin: (project: string, reader: OutcomeReader | null = null) =>
       acquire(project, reader, false),
