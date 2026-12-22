@@ -1,5 +1,4 @@
-# v2 code style (ADR V2-001 §7). Inherits the repository root .editorconfig and
-# applies its C# rules to v2/. Unlike v1, formatting is enforced in the build:
+# Code style (ADR V2-001 §7). Formatting is enforced in the build:
 # IDE0055 is a warning, and warnings are errors.
 
 [*.cs]

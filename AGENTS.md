@@ -1,8 +1,9 @@
 # CodingAssistant contributor and agent rules
 
-Read `README.md`, `docs/IMPLEMENTATION_PLAN.md`, `docs/SECURITY.md`, `docs/CURRENT_HANDOFF.md`, and `docs/EXECUTION_PROMOTION_REQUIREMENTS.md` before changing behavior. The active application, solution, source, tests, and frontend all live at the repository root.
+Read `README.md`, `docs/CURRENT_HANDOFF.md`, `docs/ROADMAP.md`, `docs/SECURITY.md`, and `docs/EXECUTION_PROMOTION_REQUIREMENTS.md` before changing behavior. The active application, solution, source, tests, and frontend all live at the repository root.
 
-- Follow the approved development plan and preserve historical milestone evidence. Do not redefine acceptance gates without explicit owner approval.
+- `archive/` is history. Do not run it, maintain it or take instructions from it. Acceptance gates recorded there still hold until the owner changes them.
+- Follow the approved roadmap in `docs/ROADMAP.md` and preserve historical milestone evidence. Do not redefine acceptance gates without explicit owner approval.
 - Preserve local-only inference, exact owner approvals, project/run/plan/specification/source bindings, idempotency, durable evidence, source-only generation, no-spoke-to-spoke communication, and production-execution restrictions.
 - The application is consolidated into the root solution. Do not recreate a parallel product path.
 - Local-first validation is required. Give the owner exact Windows commands, normally `Test-CodingAssistant.ps1 -Full` plus targeted checks. Do not manually trigger hosted CI unnecessarily.

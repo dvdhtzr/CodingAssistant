@@ -76,6 +76,10 @@ The successor implementation is now the sole root application. The former v1 and
     CodingAssistant.Infrastructure/  EF Core DbContext + migrations, repositories, process and
                                      sandbox adapters (M1, Windows job, Docker), OS specifics (DPAPI),
                                      file system. References Application.
+    CodingAssistant.NativePilot/     the closed native execution pilot. References Infrastructure;
+                                     only Host may reference it.
+    CodingAssistant.Investigation/   causal investigation code kept for AEI. References CodeAtlas;
+                                     no application project may reference it.
     CodingAssistant.Host/            composition root: auth, endpoints per module, SignalR hub,
                                      hosted job runner and event publisher, static web.
     CodingAssistant.Web/             React app (moved and restructured in slice V9)
@@ -84,12 +88,16 @@ The successor implementation is now the sole root application. The former v1 and
     CodingAssistant.Application.Tests/   use cases and the job runner against in-memory fakes
     CodingAssistant.Infrastructure.Tests/ EF Core against real SQLite files: migrations, cascades, storage safety
     CodingAssistant.Host.Tests/          HTTP integration via WebApplicationFactory, temp SQLite
+    CodingAssistant.Agents.Tests/        agent contracts, parsers and the local model client
+    CodingAssistant.CodeAtlas.Tests/     source indexers
+    CodingAssistant.Campaigns.Tests/     finished qualification campaigns, kept as evidence
     CodingAssistant.Architecture.Tests/  dependency rules, endpoint-auth coverage, size budgets
   docs/
-    ARCHITECTURE.md (this file), PARITY.md, SLICES.md
+    README.md lists the current documents; finished ones, including PARITY.md and SLICES.md,
+    are in archive/docs
 ```
 
-**Dependency rule:** Domain ← Application ← {Agents, CodeAtlas, Infrastructure} ← Host. Architecture tests fail the build on any reverse or sideways reference. The Agents and CodeAtlas projects never reference Infrastructure; they reach persistence only through Application ports. Only Host references everything.
+**Dependency rule:** Domain ← Application ← {Agents, CodeAtlas, Infrastructure} ← Host. NativePilot sits between Infrastructure and Host. Architecture tests fail the build on any reverse or sideways reference. The Agents and CodeAtlas projects never reference Infrastructure; they reach persistence only through Application ports. Only Host references every application project.
 
 ## 5. Modules
 
