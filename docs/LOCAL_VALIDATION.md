@@ -15,6 +15,10 @@ You need the .NET 10 SDK and Node.js 22 or later. Stop the application first, be
 | `Test-CodingAssistant.ps1` | .NET build, format check and tests, then the frontend unit tests and build. The frontend packages must already be installed. |
 | `Test-CodingAssistant.ps1 -Full` | All of that, after a clean `npm ci`, plus the browser tests. |
 
+Add `-ReportDirectory <existing folder>` to also save the .NET test results and their coverage there. The tests still run once.
+
+To accept a release on Windows, use the [Windows acceptance](WINDOWS_ACCEPTANCE.md) checklist, which includes all of this.
+
 The script stops at the first failure and names the step. It ends with `CODINGASSISTANT CONSOLIDATED VALIDATION: PASSED` only when every step passed.
 
 The browser tests need Chromium once: run `npx playwright install chromium` in `src/CodingAssistant.Web`.

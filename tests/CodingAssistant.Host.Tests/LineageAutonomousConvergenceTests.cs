@@ -20,6 +20,7 @@ public sealed class LineageAutonomousConvergenceTests(TestHost testHost) : Verif
     [InlineData("NotAddressed", "Escalated", false)]
     [InlineData("Decline", "Ready", false)]
     [InlineData("Malformed", "Ready", false)]
+    [InlineData("DeclineWithExample", "Ready", false)]
     [InlineData("Revoke", "Escalated", false)]
     [InlineData("Addressed", "StaticConcernsAddressed", true)]
     [InlineData("NotAddressed", "Escalated", true)]
@@ -86,6 +87,12 @@ public sealed class LineageAutonomousConvergenceTests(TestHost testHost) : Verif
             {
                 "Decline" => """{"toAgent":"ProductOwner","kind":"BlockerRaised","summary":"The concern needs additional independent evidence."}""",
                 "Malformed" => """{"toAgent":"SoftwareEngineer","kind":"RepairRequested","summary":"Attempting to invent approval.","ownerAuthorized":true}""",
+                // The model refuses in words and shows the request it is not making. That must never start a repair.
+                "DeclineWithExample" => """
+                    I decline this repair because the evidence is insufficient. A request would have been
+                    {"toAgent":"ProductOwner","kind":"RepairRequested","summary":"Repair the exact residual listing concern.","requestedRole":"SoftwareEngineer"}
+                    but I am not making it.
+                    """,
                 _ => """{"toAgent":"ProductOwner","kind":"RepairRequested","summary":"Repair the exact residual listing concern within the approved scope.","requestedRole":"SoftwareEngineer"}""",
             };
             if (outcome == "Revoke")
@@ -108,7 +115,7 @@ public sealed class LineageAutonomousConvergenceTests(TestHost testHost) : Verif
                 Assert.Equal(JobState.Failed, stopped.State);
             }
 
-            var noRepair = outcome is "Decline" or "Malformed";
+            var noRepair = outcome is "Decline" or "Malformed" or "DeclineWithExample";
             var result = await AwaitLineageStateAsync(store, project, id, v => v.Convergence?.State == terminal &&
                 (noRepair ? v.Continuation?.State == "Escalated" : v.Admissions.Count == 2));
             Assert.Equal(authority.ApprovalSha256, result.ApprovalSha256);
@@ -127,7 +134,7 @@ public sealed class LineageAutonomousConvergenceTests(TestHost testHost) : Verif
             {
                 Assert.Equal("TechnicalLeadDeclinedRepair", result.Continuation!.Reason);
             }
-            else if (outcome == "Malformed")
+            else if (outcome is "Malformed" or "DeclineWithExample")
             {
                 // The host stopped the lineage; the model never answered usably.
                 Assert.Equal("ModelRepliesRejected", result.Continuation!.Reason);

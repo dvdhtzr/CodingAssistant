@@ -10,7 +10,7 @@ Start with the [README](../README.md) to run and test the application.
 | What must stay true for security | [Security](SECURITY.md), [execution promotion requirements](EXECUTION_PROMOTION_REQUIREMENTS.md), [architecture extension A1](ARCHITECTURE_EXTENSION_A1.md) |
 | How agents may communicate | [Hub-and-spoke coordination](HUB_SPOKE_COORDINATION.md) |
 | What is stored and logged | [Privacy and retention](PRIVACY_AND_RETENTION.md), [logging](LOGGING.md), [Observatory key lifecycle](OBSERVATORY_KEY_LIFECYCLE.md) |
-| How to validate a change | [Local validation](LOCAL_VALIDATION.md) |
+| How to validate a change | [Local validation](LOCAL_VALIDATION.md), [Windows acceptance](WINDOWS_ACCEPTANCE.md) |
 
 The `AEI_*` files belong to the [AEI roadmap](AEI_ROADMAP.md), which is planned work.
 
