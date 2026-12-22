@@ -16,6 +16,7 @@ public sealed partial class VerificationScopeTests
         var directory = Environment.GetEnvironmentVariable("CA_V8_D12_4_BENCHMARK_DIRECTORY");
         if (string.IsNullOrEmpty(validationPath) && string.IsNullOrEmpty(directory))
         {
+            Assert.Skip("Explicit owner-local evidence only.");
             return;
         }
 
@@ -122,6 +123,7 @@ public sealed partial class VerificationScopeTests
         var output = Environment.GetEnvironmentVariable("CA_V8_D12_4_BUDGET_DIRECTORY");
         if (string.IsNullOrEmpty(inventoryPath) && string.IsNullOrEmpty(output))
         {
+            Assert.Skip("Explicit owner-local evidence only.");
             return;
         }
 

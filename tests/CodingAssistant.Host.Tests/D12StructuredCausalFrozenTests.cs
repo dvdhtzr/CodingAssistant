@@ -14,6 +14,7 @@ public sealed partial class VerificationScopeTests
         var validationPath = Environment.GetEnvironmentVariable("CA_V8_D12_4_FROZEN_READBACK");
         if (string.IsNullOrEmpty(validationPath))
         {
+            Assert.Skip("Explicit owner-local evidence only.");
             return;
         }
 

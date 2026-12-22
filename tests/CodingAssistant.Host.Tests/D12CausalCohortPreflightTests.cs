@@ -139,6 +139,7 @@ public sealed partial class VerificationScopeTests
         var output = Environment.GetEnvironmentVariable("CA_V8_D12_3_COHORT_OUTPUT");
         if (string.IsNullOrEmpty(output))
         {
+            Assert.Skip("Explicit owner-local evidence only.");
             return;
         }
 
