@@ -15,7 +15,8 @@ namespace CodingAssistant.Infrastructure.Persistence;
 /// and independently accepted review receipts. Incomplete or stale reviews never become accepted findings.</summary>
 internal static class CollaborationDecisionEvidence
 {
-    internal sealed record Capture(CommunicationContext Context, string EvidenceJson);
+    internal sealed record Capture(CommunicationContext Context, string EvidenceJson,
+        IReadOnlyList<HostStep> HostSteps, HostStep? OnlyStep);
 
     public static async Task<Capture> CaptureAsync(AppDbContext db, CollaborationSession session, long assignmentSequence,
         string messageId, CancellationToken cancellation, LineageContinuationIntent? continuation = null)
@@ -46,6 +47,7 @@ internal static class CollaborationDecisionEvidence
         _ = AgentCommunication.Validate(scope, new CommunicationDraft("ProductOwner", "ReviewRequested", "Scope check.", RequestedRole: "LeadSoftwareEngineer"));
 
         var reviews = new List<ReviewEvidence>();
+        var standings = new Dictionary<AgentRole, ReviewStanding>();
         foreach (var role in new[] { AgentRole.LeadSoftwareEngineer, AgentRole.QaEngineer })
         {
             var review = await EfLeadReviewStore.ForRole(db, project, role).OrderByDescending(r => r.CreatedUtc)
@@ -53,6 +55,7 @@ internal static class CollaborationDecisionEvidence
             if (review is null)
             {
                 reviews.Add(new(role.ToString(), null, "Missing", null, 0, []));
+                standings[role] = ReviewStanding.Needed;
                 continue;
             }
 
@@ -80,6 +83,8 @@ internal static class CollaborationDecisionEvidence
                 }
             }
 
+            standings[role] = current ? findings.Count > 0 ? ReviewStanding.HasFindings : ReviewStanding.Clean
+                : review.RunId == session.RunId && review.State == LeadReviewState.Running ? ReviewStanding.Running : ReviewStanding.Needed;
             var selected = findings.OrderBy(f => f.Finding.Severity == "Critical" ? 0 : f.Finding.Severity == "Major" ? 1 : 2)
                 .ThenBy(f => f.Finding.Path, StringComparer.Ordinal).ThenBy(f => f.Reference.FindingIndex)
                 .Take(4).Select(f => new FindingEvidence(f.Finding.Path, f.Finding.Severity, f.Finding.Category,
@@ -118,7 +123,7 @@ internal static class CollaborationDecisionEvidence
                 assignmentEvidence = original.RootElement,
                 continuation,
                 instruction = "Consider the exact bounded repair assignment; only RepairRequested to SoftwareEngineer can advance it. " +
-                    "Escalate instead if evidence is insufficient. Do not change the approved plan or expand paths."
+                    "Send BlockerRaised to ProductOwner instead if evidence is insufficient. Do not change the approved plan or expand paths."
             },
                 new JsonSerializerOptions(JsonSerializerDefaults.Web));
         }
@@ -128,7 +133,9 @@ internal static class CollaborationDecisionEvidence
             throw new DomainException(ErrorCode.ProjectSizeLimit);
         }
 
-        return new(scope, evidence);
+        var (lead, qa) = (standings[AgentRole.LeadSoftwareEngineer], standings[AgentRole.QaEngineer]);
+        return new(scope, evidence, HostStep.Allowed(lead, qa, continuation is not null),
+            HostStep.Only(lead, qa, continuation is not null));
     }
 
     private static string Limit(string value, int max) => value.Length <= max ? value : value[..max];

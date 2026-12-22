@@ -63,9 +63,9 @@ const operationIdentities: Record<string, readonly [string, string, string, ...s
   SolutionArchitectKnowledgeRecommendation: ['DirectRound', 'Architecture', 'SolutionArchitect'],
   TechnicalLeadPlan: ['Pipeline', 'TechnicalLead', 'TechnicalLead'],
   TechnicalLeadKnowledgePlan: ['DirectRound', 'TechnicalLead', 'TechnicalLead'],
-  TechnicalLeadCommunication: ['DirectRound', 'TechnicalLead', 'TechnicalLead'],
+  TechnicalLeadCommunication: ['Pipeline', 'TechnicalLead', 'TechnicalLead'],
   TechnicalLeadReorganization: ['Pipeline', 'TechnicalLead', 'TechnicalLead'],
-  TechnicalLeadDelegatedTriage: ['DirectRound', 'TechnicalLead', 'TechnicalLead'],
+  TechnicalLeadDelegatedTriage: ['Pipeline', 'TechnicalLead', 'TechnicalLead'],
   SoftwareEngineerImplementation: ['Pipeline', 'SoftwareEngineer', 'SoftwareEngineer'],
   SoftwareEngineerRepair: ['Pipeline', 'SoftwareEngineer', 'SoftwareEngineer'],
   DraftManifest: ['Pipeline', 'DraftPlan', 'SoftwareEngineer'],
@@ -77,6 +77,8 @@ const operationIdentities: Record<string, readonly [string, string, string, ...s
   QaFileReview: ['Pipeline', 'QaEngineer', 'QaEngineer'],
   BehavioralContractReview: ['DirectRound', 'BehavioralContractReview', 'QaEngineer'],
 };
+// Saved activity from before these two operations gained validated retries used a single direct round.
+const formerlyDirect = new Set(['TechnicalLeadCommunication', 'TechnicalLeadDelegatedTriage']);
 export function observedOperation(event: ActivityEvent): ObservedOperation | null {
   if (event.kind !== 'ObservatoryInvocationObserved' || event.referenceType !== 'ObservatoryInvocation' ||
       event.origin !== 'HostObservation' || !runId.test(event.referenceId ?? '') ||
@@ -96,7 +98,8 @@ export function observedOperation(event: ActivityEvent): ObservedOperation | nul
       'LeadSoftwareEngineer', 'DraftPlan', 'DraftFile', 'HtmlPreview', 'BehavioralContractReview',
       'CausalEvidenceSelection', 'McpFixtureSelection', 'McpFixtureContinuation',
     ].includes(v.purpose)
-    : Object.hasOwn(operationIdentities, v.id) && operationIdentities[v.id][0] === v.path &&
+    : Object.hasOwn(operationIdentities, v.id) &&
+      (operationIdentities[v.id][0] === v.path || v.path === 'DirectRound' && formerlyDirect.has(v.id)) &&
       operationIdentities[v.id][1] === v.purpose && operationIdentities[v.id].slice(2).includes(event.actor);
   if (!valid || (v.jobId !== undefined && (!['LineageRecheck', 'RepairRecheck'].includes(v.id) ||
       typeof v.jobId !== 'string' || !runId.test(v.jobId)))) return null;

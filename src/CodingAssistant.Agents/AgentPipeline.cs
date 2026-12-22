@@ -70,7 +70,7 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
 
     public async Task<T> RunAsync<T>(AgentContract<T> contract, AgentCall call, CancellationToken cancellation,
         RoleKnowledgeInvocation? knowledge = null, Action<ObservedAcceptedTransport>? observeAcceptedCandidate = null,
-        OrdinaryArtifactObservation? artifactObservation = null)
+        OrdinaryArtifactObservation? artifactObservation = null, Action<AcceptedAgentReply>? acceptReceipt = null)
     {
         using var timing = Ao4PerformanceDiagnostics.Start("invocation.pipeline");
         if (knowledge is not null)
@@ -207,6 +207,15 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
                             cancellation, roundCall.RequireCurrentAsync);
                         text = receipt.Text;
                     }
+                    else if (acceptReceipt is not null && knowledge is null)
+                    {
+                        // The caller publishes against the exact lease, so every attempt is pinned to its model.
+                        var bound = invoker as IReceiptBoundAgentInvoker ?? throw new DomainException(ErrorCode.InvalidState);
+                        receipt = await bound.InvokeBoundAsync(roundCall,
+                            roundCall.ExpectedModelDigest ?? throw new DomainException(ErrorCode.InvalidInput),
+                            cancellation, roundCall.RequireCurrentAsync);
+                        text = receipt.Text;
+                    }
                     else if (knowledge is null)
                     {
                         text = await invoker.InvokeAsync(roundCall, cancellation);
@@ -277,6 +286,7 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
                             knowledge.Accept(receipt ?? throw new DomainException(ErrorCode.InvalidState));
                         }
 
+                        acceptReceipt?.Invoke(receipt ?? throw new DomainException(ErrorCode.InvalidState));
                         await RecordDecisionAsync(OperationalTraceStage.CandidateAccepted,
                             new OperationalDecision("Validation", "Accepted"));
                         if (observed is not null && observeAcceptedCandidate is not null)

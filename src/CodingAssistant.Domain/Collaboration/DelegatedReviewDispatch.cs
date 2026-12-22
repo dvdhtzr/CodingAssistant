@@ -6,11 +6,11 @@ namespace CodingAssistant.Domain.Collaboration;
 
 /// <summary>
 /// Exact origin of one delegated independent review. The durable store must prove the decision job and
-/// accepted inference receipt, and reconstruct the current source binding in the same transaction.
+/// accepted inference receipt (or the recorded host choice, which has no lease), and reconstruct the current source binding in the same transaction.
 /// This contract never admits a repair, closes a finding or authorizes execution.
 /// </summary>
 public sealed record DelegatedReviewOrigin(string SessionId, int SessionRevision, string SessionBindingSha256,
-    string DecisionJobId, long MessageSequence, string MessageId, string ProposalSha256, string LeaseId,
+    string DecisionJobId, long MessageSequence, string MessageId, string ProposalSha256, string? LeaseId,
     CollaborationBinding Source, AgentRole Reviewer)
 {
     public string Digest() => CanonicalJson.Hash(this).Value;
@@ -37,10 +37,11 @@ public static class DelegatedReviewDispatch
         session.RequireCurrent(current);
         var proposal = receipt.Proposal;
         var scope = proposal.Context;
-        if (receipt.Sequence < 1 || receipt.SessionId != session.Id || !HexId.IsValid(receipt.LeaseId) ||
+        if (receipt.Sequence < 1 || receipt.SessionId != session.Id ||
+            (proposal.HostReason is null ? !HexId.IsValid(receipt.LeaseId) : receipt.LeaseId is not null) ||
             receipt.CreatedUtc is not { } created || created < session.UpdatedUtc ||
             receipt.Depth != 0 || proposal.Draft.ReplyTo is not null || proposal.Draft.EvidenceSequence is not null ||
-            AgentCommunication.Validate(scope, proposal.Draft) != proposal ||
+            !proposal.IsValid() ||
             scope.ProjectId != current.ProjectId || scope.RunId != current.RunId ||
             scope.PlanSha256 != current.PlanSha256 || scope.SourceSha256 != current.SourceSha256 ||
             scope.PolicyRevision != current.PolicyRevision || scope.PolicySha256 != current.PolicySha256 ||
@@ -56,7 +57,7 @@ public static class DelegatedReviewDispatch
         delegation.Authorize(target, target == AgentRole.LeadSoftwareEngineer
             ? DelegatedOperation.ReviewCode : DelegatedOperation.ReviewAcceptance, current.PolicyRevision, current.PolicySha256);
         return new(session.Id, session.Revision, session.BindingSha256, decisionJobId, receipt.Sequence,
-            scope.MessageId, CanonicalJson.Hash(proposal).Value, receipt.LeaseId!, current, target);
+            scope.MessageId, CanonicalJson.Hash(proposal).Value, receipt.LeaseId, current, target);
     }
 
     /// <summary>Repeat the same capture before invoking a reviewer and before persisting its report.</summary>

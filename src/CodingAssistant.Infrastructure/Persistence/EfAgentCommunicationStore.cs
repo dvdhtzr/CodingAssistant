@@ -18,15 +18,22 @@ namespace CodingAssistant.Infrastructure.Persistence;
 internal sealed class EfAgentCommunicationStore(IDbContextFactory<AppDbContext> contexts, TimeProvider clock) : IAgentCommunicationStore
 {
     public Task<CommunicationReceipt> PublishAsync(CommunicationSubmission submission, CancellationToken cancellation) =>
-        PublishCoreAsync(null, submission, cancellation);
+        PublishCoreAsync(null, submission, null, cancellation);
 
     public Task<CommunicationReceipt> PublishDecisionAsync(JobContext job, CommunicationSubmission submission,
-        CancellationToken cancellation) => PublishCoreAsync(job, submission, cancellation);
+        CancellationToken cancellation) => PublishCoreAsync(job, submission, null, cancellation);
 
-    private async Task<CommunicationReceipt> PublishCoreAsync(JobContext? job, CommunicationSubmission submission,
-        CancellationToken cancellation)
+    public Task<CommunicationReceipt> PublishHostStepAsync(JobContext job, HostStep step, string reason,
+        CancellationToken cancellation) => PublishCoreAsync(job, null, (step, reason), cancellation);
+
+    /// <summary>Publishes either an accepted model reply or a host choice; exactly one of the two is supplied.</summary>
+    private async Task<CommunicationReceipt> PublishCoreAsync(JobContext? job, CommunicationSubmission? submission,
+        (HostStep Step, string Reason)? host, CancellationToken cancellation)
     {
-        var proposal = submission.Parse();
+        var binding = host is null ? null : job!.Payload<CollaborationDecisionBinding>();
+        var proposal = submission?.Parse() ?? host!.Value.Step.Propose(binding!.Context, host.Value.Reason);
+        var sessionId = submission?.SessionId ?? binding!.SessionId;
+        var sessionRevision = submission?.SessionRevision ?? binding!.SessionRevision;
         var scope = proposal.Context;
         await using var context = await contexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
@@ -39,15 +46,17 @@ internal sealed class EfAgentCommunicationStore(IDbContextFactory<AppDbContext> 
         if (job is not null)
         {
             decision = await EfCollaborationDecisionStore.RequireCurrentAsync(context, job, running: true, cancellation);
-            if (decision.SessionId != submission.SessionId || decision.SessionRevision != submission.SessionRevision ||
-                decision.Context != scope || proposal.Draft.ReplyTo is not null || proposal.Draft.EvidenceSequence is not null)
+            if (decision.SessionId != sessionId || decision.SessionRevision != sessionRevision ||
+                decision.Context != scope || proposal.Draft.ReplyTo is not null || proposal.Draft.EvidenceSequence is not null ||
+                (host is { } chosen && (!decision.HostSteps.Contains(chosen.Step) ||
+                    (chosen.Reason == HostStepReasons.OnlyStep && decision.OnlyStep != chosen.Step))))
             {
                 throw new DomainException(ErrorCode.SourceChanged);
             }
         }
 
-        var session = await EfCollaborationStore.FindAsync(context, scope.ProjectId, submission.SessionId, cancellation);
-        session.RequireAwaitingDecision(submission.SessionRevision);
+        var session = await EfCollaborationStore.FindAsync(context, scope.ProjectId, sessionId, cancellation);
+        session.RequireAwaitingDecision(sessionRevision);
         var source = await EfEngineeringVerificationReader.ReadAsync(context, scope.ProjectId, scope.RunId, cancellation);
         var delegation = await EfDelegationStore.LoadAsync(context, scope.ProjectId, cancellation);
         session.RequireCurrent(CollaborationBinding.Capture(source.State, source.LineageSha256, source.LatestSource, delegation));
@@ -64,19 +73,8 @@ internal sealed class EfAgentCommunicationStore(IDbContextFactory<AppDbContext> 
             throw new DomainException(ErrorCode.InvalidInput);
         }
 
-        var decisionCreatedUtc = job is null ? session.UpdatedUtc : await context.Jobs.Where(j => j.Id == job.Id &&
-            j.ProjectId == scope.ProjectId).Select(j => j.CreatedUtc).SingleAsync(cancellation);
-        var reference = CommunicationSubmission.ReferenceFor(submission.SessionId, submission.SessionRevision, scope);
-        var lease = await context.InferenceLeases.SingleOrDefaultAsync(l => l.ProjectId == scope.ProjectId &&
-            l.Id == submission.LeaseId, cancellation);
-        if (lease is null || lease.State != InferenceLeaseState.ResponseAccepted || lease.Role != scope.From ||
-            lease.ReferenceId != reference || lease.SourceSha256 != scope.SourceSha256 ||
-            !Sha256Hex.IsValid(lease.ModelDigest) || lease.ResponseSha256 != Sha256Hex.Of(submission.RawReply).Value ||
-            lease.StartedUtc < session.UpdatedUtc || lease.StartedUtc < decisionCreatedUtc ||
-            (decision is not null && (lease.Model != decision.Model || lease.ModelDigest != decision.ModelDigest)))
-        {
-            throw new DomainException(ErrorCode.InferenceLeaseInterrupted);
-        }
+        var lease = submission is null ? null
+            : await RequireLeaseAsync(context, job, submission, scope, session, decision, cancellation);
 
         if (proposal.Draft.EvidenceSequence is long evidence &&
             !await context.EngineeringMessages.AnyAsync(m => m.ProjectId == scope.ProjectId && m.RunId == scope.RunId &&
@@ -95,8 +93,8 @@ internal sealed class EfAgentCommunicationStore(IDbContextFactory<AppDbContext> 
         if (prior is not null)
         {
             var receipt = prior.Receipt();
-            if (!AgentCommunication.IsExactReplay(proposal, receipt) || prior.SessionId != submission.SessionId ||
-                prior.SessionRevision != submission.SessionRevision || prior.LeaseId != submission.LeaseId)
+            if (!AgentCommunication.IsExactReplay(proposal, receipt) || receipt.SessionId != sessionId ||
+                receipt.SessionRevision != sessionRevision || receipt.LeaseId != submission?.LeaseId)
             {
                 throw new DomainException(ErrorCode.IdempotencyConflict);
             }
@@ -105,24 +103,35 @@ internal sealed class EfAgentCommunicationStore(IDbContextFactory<AppDbContext> 
             return receipt;
         }
 
-        if (await context.AgentCommunications.AnyAsync(r => r.LeaseId == submission.LeaseId, cancellation))
+        if (submission is not null && await context.AgentCommunications.AnyAsync(r => r.LeaseId == submission.LeaseId, cancellation))
         {
             throw new DomainException(ErrorCode.IdempotencyConflict);
         }
 
         var parent = proposal.Draft.ReplyTo is long sequence
             ? await context.AgentCommunications.SingleOrDefaultAsync(r => r.ProjectId == scope.ProjectId &&
-                r.SessionId == submission.SessionId && r.Sequence == sequence, cancellation)
+                r.SessionId == sessionId && r.Sequence == sequence, cancellation)
             : null;
         var count = await context.AgentCommunications.CountAsync(r => r.ProjectId == scope.ProjectId &&
             r.AssignmentSequence == scope.AssignmentSequence && r.SourceSha256 == scope.SourceSha256, cancellation);
         var depth = AgentCommunication.NewDepth(proposal, count, parent?.Receipt());
-        var row = CommunicationRow.Create(submission, proposal, depth, clock.GetUtcNow());
+        var row = CommunicationRow.Create(sessionId, sessionRevision, submission?.LeaseId, proposal, depth, clock.GetUtcNow());
         context.AgentCommunications.Add(row);
         try
         {
             await context.SaveChangesAsync(cancellation);
-            context.ActivityEvents.Add(ActivityEvent.Create(scope.ProjectId, proposal.Draft.Kind, clock.GetUtcNow(),
+            context.ActivityEvents.Add(lease is null
+                ? ActivityEvent.Create(scope.ProjectId, "TechnicalLeadStepChosenByHost", clock.GetUtcNow(),
+                    new ActivityDetails(ActivityActor.Host, ActivityActors.From(proposal.To),
+                        ReferenceType: "AgentCommunication", ReferenceId: scope.MessageId, ReferenceSequence: row.Sequence,
+                        SourceSha256: scope.SourceSha256,
+                        PayloadJson: JsonSerializer.Serialize(new
+                        {
+                            step = proposal.Draft.Kind,
+                            proposal.Draft.RequestedRole,
+                            reason = proposal.HostReason,
+                        })))
+                : ActivityEvent.Create(scope.ProjectId, proposal.Draft.Kind, clock.GetUtcNow(),
                 new ActivityDetails(ActivityActors.From(scope.From), ActivityActors.From(proposal.To),
                     ReferenceType: "AgentCommunication", ReferenceId: scope.MessageId, ReferenceSequence: row.Sequence,
                     SourceSha256: scope.SourceSha256, Model: lease.Model, Origin: ActivityOrigin.AgentProposal,
@@ -132,6 +141,11 @@ internal sealed class EfAgentCommunicationStore(IDbContextFactory<AppDbContext> 
                          lease.ModelDigest,
                          lease.ResponseSha256,
                      }))));
+            if (job is not null && proposal.Draft.Kind == "BlockerRaised")
+            {
+                await EfRepairProposalStore.SaveEscalationPlanAsync(context, scope, source, clock.GetUtcNow(), cancellation);
+            }
+
             await context.SaveChangesAsync(cancellation);
         }
         catch (DbUpdateException error) when (error.InnerException is SqliteException { SqliteExtendedErrorCode: 1555 or 2067 })
@@ -141,6 +155,28 @@ internal sealed class EfAgentCommunicationStore(IDbContextFactory<AppDbContext> 
 
         await transaction.CommitAsync(cancellation);
         return row.Receipt();
+    }
+
+    /// <summary>The accepted model lease behind a submission, bound to this exact session, source, reply and model.</summary>
+    private static async Task<InferenceLease> RequireLeaseAsync(AppDbContext context, JobContext? job,
+        CommunicationSubmission submission, CommunicationContext scope, CollaborationSession session,
+        TechnicalLeadCommunicationRequest? decision, CancellationToken cancellation)
+    {
+        var decisionCreatedUtc = job is null ? session.UpdatedUtc : await context.Jobs.Where(j => j.Id == job.Id &&
+            j.ProjectId == scope.ProjectId).Select(j => j.CreatedUtc).SingleAsync(cancellation);
+        var reference = CommunicationSubmission.ReferenceFor(submission.SessionId, submission.SessionRevision, scope);
+        var lease = await context.InferenceLeases.SingleOrDefaultAsync(l => l.ProjectId == scope.ProjectId &&
+            l.Id == submission.LeaseId, cancellation);
+        if (lease is null || lease.State != InferenceLeaseState.ResponseAccepted || lease.Role != scope.From ||
+            lease.ReferenceId != reference || lease.SourceSha256 != scope.SourceSha256 ||
+            !Sha256Hex.IsValid(lease.ModelDigest) || lease.ResponseSha256 != Sha256Hex.Of(submission.RawReply).Value ||
+            lease.StartedUtc < session.UpdatedUtc || lease.StartedUtc < decisionCreatedUtc ||
+            (decision is not null && (lease.Model != decision.Model || lease.ModelDigest != decision.ModelDigest)))
+        {
+            throw new DomainException(ErrorCode.InferenceLeaseInterrupted);
+        }
+
+        return lease;
     }
 
     public async Task<IReadOnlyList<CommunicationReceipt>> ListAsync(ProjectId project, long after, AgentRole? role,

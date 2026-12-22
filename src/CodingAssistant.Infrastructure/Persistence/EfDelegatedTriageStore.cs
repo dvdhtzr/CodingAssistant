@@ -86,7 +86,7 @@ internal sealed class EfDelegatedTriageStore(IDbContextFactory<AppDbContext> con
         TransactionAsync(async db =>
         {
             var (_, binding, captured) = await RequireCurrentAsync(db, job, running, cancellation);
-            return new DelegatedTriageWork(binding, captured.EvidenceJson);
+            return new DelegatedTriageWork(binding, captured.EvidenceJson, captured.Proposal, captured.Source);
         }, cancellation);
 
     public async Task CommitAsync(JobContext work, AcceptedAgentReply reply, CancellationToken cancellation)

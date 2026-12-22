@@ -1,5 +1,4 @@
-using System.Text.Json;
-using System.Text.Json.Serialization;
+using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Primitives;
 
 namespace CodingAssistant.Domain.Collaboration;
@@ -10,6 +9,8 @@ namespace CodingAssistant.Domain.Collaboration;
 public sealed record CommunicationSubmission(string SessionId, int SessionRevision, CommunicationContext Context,
     string LeaseId, string RawReply)
 {
+    public const int MaxReplyCharacters = 16384;
+
     public static string ReferenceFor(string sessionId, int revision, CommunicationContext context) =>
         "collaboration-message:" + CanonicalJson.Hash(new { sessionId, revision, context }).Value;
 
@@ -17,26 +18,23 @@ public sealed record CommunicationSubmission(string SessionId, int SessionRevisi
     {
         _ = HexId.Require(SessionId);
         _ = HexId.Require(LeaseId);
-        if (SessionRevision < 1 || string.IsNullOrWhiteSpace(RawReply) || RawReply.Length > 16384)
+        if (SessionRevision < 1 || string.IsNullOrWhiteSpace(RawReply) || RawReply.Length > MaxReplyCharacters)
         {
             throw new DomainException(ErrorCode.InvalidInput);
         }
 
-        try
+        return AgentCommunication.Validate(Context, ReadDraft(RawReply));
+    }
+
+    /// <summary>The model's fields with harmless formatting differences removed. Not yet validated.</summary>
+    public static CommunicationDraft ReadDraft(string rawReply)
+    {
+        var draft = StructuredReply.Read<CommunicationDraft>(rawReply, maxDepth: 8);
+        return draft with
         {
-            using var document = JsonDocument.Parse(RawReply, new JsonDocumentOptions { MaxDepth = 8 });
-            // Reject duplicate members before deserializing; require exact wire names and no extra fields.
-            _ = CanonicalJson.Canonicalize(document.RootElement);
-            var draft = document.RootElement.Deserialize<CommunicationDraft>(new JsonSerializerOptions
-            {
-                PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-                UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-            }) ?? throw new DomainException(ErrorCode.ModelOutputRejected);
-            return AgentCommunication.Validate(Context, draft);
-        }
-        catch (JsonException)
-        {
-            throw new DomainException(ErrorCode.ModelOutputRejected);
-        }
+            ToAgent = StructuredReply.Name(draft.ToAgent, Enum.GetNames<AgentRole>())!,
+            Kind = StructuredReply.Name(draft.Kind, AgentCommunication.Kinds)!,
+            RequestedRole = StructuredReply.Name(draft.RequestedRole, Enum.GetNames<AgentRole>()),
+        };
     }
 }
