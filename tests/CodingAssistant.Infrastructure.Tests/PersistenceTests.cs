@@ -1,3 +1,6 @@
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Capabilities;
@@ -76,7 +79,7 @@ public sealed class StorageTests
     {
         if (OperatingSystem.IsWindows())
         {
-            Assert.Skip("Unix permission bits; Windows ACLs are covered by the owner-host run.");
+            Assert.Skip("Unix permission bits; Windows_storage_is_owner_private covers Windows.");
             return;
         }
 
@@ -90,25 +93,69 @@ public sealed class StorageTests
     }
 
     [Fact]
-    public void Redirected_data_directory_is_refused()
+    public async Task Windows_storage_is_owner_private()
     {
-        if (OperatingSystem.IsWindows())
+        if (!OperatingSystem.IsWindows())
         {
-            Assert.Skip("Creating symbolic links needs extra rights on Windows.");
+            Assert.Skip("Windows access rules; Storage_is_owner_private covers Unix.");
             return;
         }
 
+        await using var db = new TestDatabase();
+        await db.InitializeAsync();
+        var directory = new DirectoryInfo(db.Directory);
+        var file = new FileInfo(db.Database.FilePath);
+
+        Assert.True(directory.GetAccessControl().AreAccessRulesProtected);
+        AssertOnlyOwnerSystemAndAdministrators(directory.GetAccessControl());
+        AssertOnlyOwnerSystemAndAdministrators(file.GetAccessControl());
+
+        // Not inherited by the files, so only the directory check can refuse it.
+        var everyone = new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.WorldSid, null),
+            FileSystemRights.Read, AccessControlType.Allow);
+        var shared = directory.GetAccessControl();
+        shared.AddAccessRule(everyone);
+        directory.SetAccessControl(shared);
+        var refused = Assert.Throws<InvalidOperationException>(db.Database.EnsurePrivateStorage);
+        Assert.Contains("unexpected Windows identity", refused.Message, StringComparison.Ordinal);
+
+        shared.RemoveAccessRule(everyone);
+        directory.SetAccessControl(shared);
+        db.Database.EnsurePrivateStorage();
+
+        var sharedFile = file.GetAccessControl();
+        sharedFile.AddAccessRule(everyone);
+        file.SetAccessControl(sharedFile);
+        refused = Assert.Throws<InvalidOperationException>(db.Database.ValidateFiles);
+        Assert.Contains("unexpected Windows identity", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Redirected_data_directory_is_refused()
+    {
         var target = System.IO.Directory.CreateTempSubdirectory("ca-v2-target-").FullName;
         var link = Path.Combine(Path.GetTempPath(), "ca-v2-link-" + Guid.NewGuid().ToString("N"));
-        System.IO.Directory.CreateSymbolicLink(link, target);
+        var kept = Path.Combine(target, "kept.txt");
+        File.WriteAllText(kept, "kept");
         try
         {
-            Assert.Throws<InvalidOperationException>(() => new SqliteDatabase(link).EnsurePrivateStorage());
+            CreateDirectoryLink(link, target);
+            var refused = Assert.Throws<InvalidOperationException>(
+                () => new SqliteDatabase(link).EnsurePrivateStorage());
+            Assert.Contains("redirected", refused.Message, StringComparison.Ordinal);
+
+            // Not recursive: this removes the link only.
+            System.IO.Directory.Delete(link);
+            Assert.Equal("kept", File.ReadAllText(kept));
         }
         finally
         {
-            System.IO.Directory.Delete(link);
-            System.IO.Directory.Delete(target);
+            if (System.IO.Directory.Exists(link))
+            {
+                System.IO.Directory.Delete(link);
+            }
+
+            System.IO.Directory.Delete(target, recursive: true);
         }
     }
 
@@ -120,6 +167,43 @@ public sealed class StorageTests
 
         Assert.Equal("codingassistant-v2.db", Path.GetFileName(db.Database.FilePath));
         Assert.True(File.Exists(db.Database.FilePath));
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static void AssertOnlyOwnerSystemAndAdministrators(FileSystemSecurity security)
+    {
+        using var identity = WindowsIdentity.GetCurrent();
+        var expected = new[]
+        {
+            identity.User!.Value,
+            new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null).Value,
+            new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null).Value,
+        };
+        var rules = security.GetAccessRules(true, true, typeof(SecurityIdentifier))
+            .Cast<FileSystemAccessRule>().ToArray();
+        Assert.All(rules, rule => Assert.Equal(AccessControlType.Allow, rule.AccessControlType));
+        Assert.Equal(expected.Order(StringComparer.Ordinal),
+            rules.Select(rule => rule.IdentityReference.Value).Distinct().Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>A symbolic link needs extra rights on Windows; a directory junction does not.</summary>
+    private static void CreateDirectoryLink(string link, string target)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            System.IO.Directory.CreateSymbolicLink(link, target);
+            return;
+        }
+
+        using var mklink = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+            Path.Combine(Environment.SystemDirectory, "cmd.exe"))
+        {
+            Arguments = $"/d /c mklink /J \"{link}\" \"{target}\"",
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        })!;
+        mklink.WaitForExit();
+        Assert.Equal(0, mklink.ExitCode);
     }
 }
 
