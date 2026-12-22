@@ -8,7 +8,7 @@ public sealed partial class RepositoryLayoutTests
     // Everything an owner runs directly. A one-off campaign script does not belong at the root.
     private static readonly string[] RootScripts =
     [
-        "Copy-CodingAssistant-Token.cmd", "Start-CodingAssistant.cmd", "Test-CodingAssistant.ps1", "start.sh",
+        "Start-CodingAssistant.cmd", "Test-CodingAssistant.ps1", "start.sh",
     ];
 
     private static readonly string[] ScriptExtensions = [".ps1", ".cmd", ".sh"];
@@ -44,6 +44,28 @@ public sealed partial class RepositoryLayoutTests
 
         Assert.Empty(missing);
     }
+
+    [Fact]
+    public void Current_documents_link_only_to_existing_files()
+    {
+        var documents = Directory.EnumerateFiles(Repository.Root, "*.md")
+            .Concat(new[] { "docs", "src", "tests" }.SelectMany(directory => Directory.EnumerateFiles(
+                Path.Combine(Repository.Root, directory), "*.md", SearchOption.AllDirectories)))
+            .Append(Path.Combine(Repository.Root, "archive", "README.md"))
+            .Where(file => !file.Split(Path.DirectorySeparatorChar).Any(GeneratedDirectories.Contains))
+            .ToArray();
+
+        var broken = documents.SelectMany(document => RelativeLink().Matches(File.ReadAllText(document))
+            .Select(match => match.Groups["path"].Value)
+            .Where(path => !Path.Exists(Path.Combine(Path.GetDirectoryName(document)!, path)))
+            .Select(path => $"{Path.GetRelativePath(Repository.Root, document)}: {path}"));
+
+        Assert.Empty(broken);
+    }
+
+    // A link target without a scheme, up to any fragment.
+    [GeneratedRegex(@"\]\((?![a-z]+:|#)(?<path>[^)\s#]+)(?:#[^)\s]*)?\)")]
+    private static partial Regex RelativeLink();
 
     // A path is recognized by its top-level directory, with either separator.
     [GeneratedRegex(@"(?<![\w./\\-])(?:\.[\\/])?(?:v2|src|tests|tools|scripts|docs|infra|benchmarks)[\\/][\w.\\/-]+")]
