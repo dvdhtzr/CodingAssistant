@@ -14,6 +14,8 @@ public static class ProjectEndpoints
             new(project.Id.Value, project.Title, project.Objective, project.CreatedUtc, project.Revision);
     }
 
+    public sealed record ResetWorkflowResult(bool Reset, string? Scope);
+
     public static RouteGroupBuilder MapProjectEndpoints(this RouteGroupBuilder api)
     {
         api.MapGet("/projects", async (int? limit, ProjectService projects, CancellationToken cancellation) =>
@@ -50,8 +52,8 @@ public static class ProjectEndpoints
             ProjectService projects, CancellationToken cancellation) =>
         {
             await projects.ResetAsync(ProjectId.Parse(projectId), request, cancellation);
-            return Results.Ok(new { reset = true, scope = request.Scope });
-        }).WithName("V9ResetWorkflow").Produces(StatusCodes.Status200OK)
+            return Results.Ok(new ResetWorkflowResult(true, request.Scope));
+        }).WithName("V9ResetWorkflow").Produces<ResetWorkflowResult>()
             .Produces<ErrorResults.ErrorView>(StatusCodes.Status400BadRequest).Produces(StatusCodes.Status401Unauthorized)
             .Produces<ErrorResults.ErrorView>(StatusCodes.Status404NotFound).Produces<ErrorResults.ErrorView>(StatusCodes.Status409Conflict);
 
