@@ -55,6 +55,15 @@ public sealed class CodingAssistantOptions
     /// <summary>Concurrent local inference requests, 1 to 4.</summary>
     public int InferenceCapacity { get; set; } = 1;
 
+    /// <summary>Longest time one local model request may take, including loading the model. 1 to 55 minutes.</summary>
+    public int ModelTimeoutMinutes { get; set; } = 30;
+
+    /// <summary>
+    /// How long a request may wait for its turn. Always longer than one whole model request, so a slow
+    /// call does not fail the one queued behind it.
+    /// </summary>
+    public TimeSpan InferenceQueueTimeout => TimeSpan.FromMinutes(ModelTimeoutMinutes + 5);
+
     /// <summary>
     /// Optional Linux M1.12 rootless fixed-fixture adapter configuration.
     /// When all six SHA-256 fields are present and valid, the adapter replaces
@@ -106,6 +115,11 @@ public sealed class CodingAssistantOptions
         if (InferenceCapacity is < 1 or > 4)
         {
             problems.Add("CodingAssistant:InferenceCapacity must be between 1 and 4.");
+        }
+
+        if (ModelTimeoutMinutes is < 1 or > 55)
+        {
+            problems.Add("CodingAssistant:ModelTimeoutMinutes must be between 1 and 55.");
         }
 
         foreach (var (role, model) in new[] { ("Interview", Models.Interview), ("Coder", Models.Coder), ("Reviewer", Models.Reviewer), ("Qa", Models.Qa) })
