@@ -77,6 +77,55 @@ public sealed class M1ExecutionEndpointTests(TestHost host) : IClassFixture<Test
     }
 
     [Fact]
+    public async Task Concurrent_identical_intent_creates_return_one_durable_idempotent_run()
+    {
+        using var client = host.CreateAuthenticatedClient();
+        var (url, hash) = await ApprovedAsync(client);
+        var requestId = HexId.New();
+        var request = new { planVersion = 1, planHash = hash, requestId };
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ =>
+            client.PostAsJsonAsync(url + "/runs", request, Token)));
+        var payloads = await Task.WhenAll(responses.Select(async response =>
+        {
+            Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(Token));
+            return await response.Content.ReadFromJsonAsync<JsonElement>(Token);
+        }));
+
+        Assert.Single(payloads.Select(payload => Field(payload, "id")).Distinct(StringComparer.Ordinal));
+        Assert.All(payloads, payload => Assert.Equal(1, payload.GetProperty("lastSequence").GetInt64()));
+        var runs = await client.GetFromJsonAsync<JsonElement>(url + "/runs", Token);
+        Assert.Single(runs.EnumerateArray());
+    }
+
+    [Fact]
+    public async Task Concurrent_creates_reusing_a_request_id_across_projects_keep_one_winner_and_refuse_the_rest()
+    {
+        using var client = host.CreateAuthenticatedClient();
+        var projects = new[] { await ApprovedAsync(client), await ApprovedAsync(client) };
+        var requestId = HexId.New();
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 8).Select(i => client.PostAsJsonAsync(
+            projects[i % 2].Url + "/runs", new { planVersion = 1, planHash = projects[i % 2].Hash, requestId }, Token)));
+
+        var winner = responses[0].IsSuccessStatusCode ? 0 : 1;
+        for (var i = 0; i < responses.Length; i++)
+        {
+            if (i % 2 == winner)
+            {
+                await Json(responses[i]);
+            }
+            else
+            {
+                await Refused(responses[i], HttpStatusCode.Conflict, "IDEMPOTENCY_CONFLICT");
+            }
+        }
+
+        Assert.Single((await client.GetFromJsonAsync<JsonElement>(projects[winner].Url + "/runs", Token)).EnumerateArray());
+        Assert.Empty((await client.GetFromJsonAsync<JsonElement>(projects[1 - winner].Url + "/runs", Token)).EnumerateArray());
+    }
+
+    [Fact]
     public async Task Default_host_never_accepts_a_caller_supplied_executable_plan()
     {
         using var client = host.CreateAuthenticatedClient();
