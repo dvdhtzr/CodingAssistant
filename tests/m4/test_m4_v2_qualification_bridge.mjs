@@ -13,7 +13,10 @@ const frozen=old.slice(old.indexOf('function requireBinary('),old.indexOf('// Fr
 assert.ok(frozen.length>5000);
 assert.equal(bridge.split('// BEGIN FROZEN LIFECYCLE COPY\n')[1].split('\n// END FROZEN LIFECYCLE COPY')[0],frozen);
 assert.ok(!/\bexport\s+(?:async\s+)?function\b/.test(bridge));
-const run=(args,input='')=>spawnSync(process.execPath,[newPath,...args],{input,encoding:'utf8',timeout:10000,windowsHide:true,shell:false});
+// The bridge refuses any NODE_* setting, and node --test adds NODE_TEST_CONTEXT.
+// Without this, every child is blocked before it reaches the check under test.
+const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^NODE_/i.test(k)));
+const run=(args,input='')=>spawnSync(process.execPath,[newPath,...args],{input,env,encoding:'utf8',timeout:10000,windowsHide:true,shell:false});
 const idle=run([]);
 assert.equal(idle.status,0);
 assert.equal(idle.stdout.trim(),'V2_QUALIFICATION_DISPATCH NOT_RUN');
@@ -43,7 +46,7 @@ async function handshake(control){
       server.listen(address,resolve);
     });
     const connection=new Promise(resolve=>server.once('connection',resolve));
-    child=spawn(process.execPath,[newPath,'--stdin'],{stdio:['pipe','pipe','pipe'],windowsHide:true,shell:false});
+    child=spawn(process.execPath,[newPath,'--stdin'],{env,stdio:['pipe','pipe','pipe'],windowsHide:true,shell:false});
     const stdout=[],stderr=[];
     child.stdout.on('data',chunk=>stdout.push(chunk));
     child.stderr.on('data',chunk=>stderr.push(chunk));
