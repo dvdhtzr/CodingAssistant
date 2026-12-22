@@ -13,7 +13,7 @@ namespace CodingAssistant.Agents.Planning;
 internal static class TechnicalLeadCorrections
 {
     private const string NotOneObject =
-        "It was not exactly one JSON object that contains only the allowed fields, each used once.";
+        "It was not exactly one JSON object that contains only the allowed fields, each used once, with no other text.";
     private const string TooLong = "It was too long. Keep every text field short.";
 
     /// <summary>The correction for a rejected message, or null when the reply is valid.</summary>
