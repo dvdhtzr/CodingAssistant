@@ -132,6 +132,11 @@ internal sealed class EfAgentCommunicationStore(IDbContextFactory<AppDbContext> 
                          lease.ModelDigest,
                          lease.ResponseSha256,
                      }))));
+            if (job is not null && proposal.Draft.Kind == "BlockerRaised")
+            {
+                await EfRepairProposalStore.SaveEscalationPlanAsync(context, scope, source, clock.GetUtcNow(), cancellation);
+            }
+
             await context.SaveChangesAsync(cancellation);
         }
         catch (DbUpdateException error) when (error.InnerException is SqliteException { SqliteExtendedErrorCode: 1555 or 2067 })

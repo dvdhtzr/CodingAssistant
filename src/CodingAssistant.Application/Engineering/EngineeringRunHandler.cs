@@ -34,9 +34,11 @@ public sealed class EngineeringRunHandler(
 {
     public string Kind => EngineeringService.JobKind;
 
+    public bool HasNextStep(JobContext job) =>
+        sourceWake is not null && job.Payload<EngineeringRunJob>().CoordinationAdmissionSha256 is not null;
+
     public Task AfterSucceededAsync(JobContext job, CancellationToken cancellation) =>
-        !cancellation.IsCancellationRequested && job.Payload<EngineeringRunJob>().CoordinationAdmissionSha256 is not null &&
-        sourceWake is not null ? sourceWake.AfterSucceededAsync(job) : Task.CompletedTask;
+        HasNextStep(job) ? sourceWake!.AfterSucceededAsync(job) : Task.CompletedTask;
 
     public async Task<ErrorCode?> AdmitAsync(JobContext job, CancellationToken cancellation)
     {

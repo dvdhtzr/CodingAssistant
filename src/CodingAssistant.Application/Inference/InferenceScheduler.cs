@@ -11,7 +11,8 @@ public sealed class InferenceSchedulerOptions
 
     public int MaxWaiting { get; set; } = 32;
 
-    public TimeSpan WaitTimeout { get; set; } = TimeSpan.FromMinutes(10);
+    /// <summary>Longer than one whole model request, so a slow call does not fail the next one in line.</summary>
+    public TimeSpan WaitTimeout { get; set; } = TimeSpan.FromMinutes(35);
 }
 
 /// <summary>

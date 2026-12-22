@@ -175,7 +175,7 @@ public sealed class QualifiedCaptureReplayPerformanceTests
         };
         // Existing validated plan; no embedded source or experimental plan schema.
         host.Chat.PlanReply = ScriptedChat.Plan;
-        using var configured = host.WithWebHostBuilder(builder =>
+        using var configured = host.Alongside(builder =>
         {
             foreach (var role in new[] { "Interview", "Coder", "Reviewer", "Qa" })
             {

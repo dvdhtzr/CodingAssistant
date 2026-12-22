@@ -70,15 +70,15 @@ public sealed class Ao4WorkflowMatrixTests
     }
 
     [Fact]
-    public async Task Delegated_decisions_and_triage_are_not_transport_only_candidate_acceptances()
+    public async Task Delegated_decisions_and_triage_record_validated_candidate_acceptances()
     {
         using var host = NewHost();
         var tests = new VerificationScopeTests(host);
         await tests.Technical_lead_job_commits_one_exact_lease_bound_message_and_dispatches_independent_lead_review();
-        await tests.Technical_lead_malformed_decision_fails_once_without_message_or_action();
+        await tests.Technical_lead_malformed_decision_stops_after_three_attempts_without_message_or_action();
         await tests.Technical_lead_triage_appends_exact_receipt_and_adaptive_plan_without_repair_or_plan_approval();
-        await Ao4MatrixEvidence.RequireAsync(host, "TechnicalLeadCommunication", "TransportReturned", Token);
-        await Ao4MatrixEvidence.RequireAsync(host, "TechnicalLeadDelegatedTriage", "TransportReturned", Token);
+        await Ao4MatrixEvidence.RequireAsync(host, "TechnicalLeadCommunication", "CandidateAccepted", Token);
+        await Ao4MatrixEvidence.RequireAsync(host, "TechnicalLeadDelegatedTriage", "CandidateAccepted", Token);
     }
 
     [Fact]

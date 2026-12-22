@@ -32,7 +32,7 @@ public sealed class M1ExecutionEndpointTests(TestHost host) : IClassFixture<Test
         await Json(await client.PostAsJsonAsync(url + "/runs", new { planVersion = 1, planHash = hash, requestId = requestId ?? HexId.New() }, Token));
 
     private Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> FixtureHost() =>
-        host.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        host.Alongside(builder => builder.ConfigureTestServices(services =>
             services.AddSingleton<IM1PreviewSource>(new FixedPreview())));
 
     private static HttpClient FixtureClient(Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> fixture)

@@ -27,6 +27,13 @@ public static class AgentCommunication
     public const int MaxReplyDepth = 8;
     public const int MaxSummaryCharacters = 1200;
 
+    /// <summary>Every message kind. <see cref="Validate"/> decides which of them a given role may send.</summary>
+    public static readonly IReadOnlyList<string> Kinds =
+    [
+        "ClarificationRequested", "ClarificationProvided", "Recommendation", "BlockerRaised", "ReviewRequested",
+        "FindingRaised", "FindingChallenged", "RepairRequested", "CompletionRequested",
+    ];
+
     public static CommunicationProposal Validate(CommunicationContext context, CommunicationDraft draft)
     {
         if (!HexId.IsValid(context.ProjectId.Value) || !HexId.IsValid(context.RunId) || !HexId.IsValid(context.MessageId) ||
