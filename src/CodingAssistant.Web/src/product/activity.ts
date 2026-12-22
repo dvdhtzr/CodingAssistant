@@ -108,7 +108,9 @@ export function useProductActivity(client: ProductClient, projectId: string): Ac
           let feed = current.feed,
             changed = false,
             complete = false;
-          publish({ ...current, status: 'Catching up' });
+          // A routine check is not a change of state: announcing it would redraw every reader each
+          // time. Stale also stays until a read succeeds.
+          if (current.status === 'Connecting') publish({ ...current, status: 'Catching up' });
           for (let n = 0; n < 25; n++) {
             const page = appendActivity(feed, await client.activity(id, feed.cursor, abort.signal));
             if (disposed || id !== desired.current || abort.signal.aborted) break;

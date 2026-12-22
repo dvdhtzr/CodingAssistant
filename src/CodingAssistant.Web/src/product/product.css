@@ -1172,11 +1172,6 @@ summary:focus-visible,
 .journey-jump {
   font-size: 12px;
 }
-.journey-objective {
-  margin: 10px 0;
-  color: var(--muted);
-  font-size: 13px;
-}
 [id^='journey-'],
 [id^='review-'] {
   scroll-margin-top: 80px;
@@ -1208,6 +1203,9 @@ summary:focus-visible,
   --ef-mint: #7dd3be;
   --ef-terminal: #0a111a;
 }
+:root[data-theme='light'] .ef-studio {
+  --ef-mint: #14705c;
+}
 :root:not([data-theme='light']) .ef-studio {
   --bg: #0c1119;
   --surface: #111a25;
@@ -1235,19 +1233,96 @@ summary:focus-visible,
   margin: 0;
 }
 .ef-floor {
-  display: grid;
-  gap: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ef-floor-head {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  padding-bottom: 12px;
+  border-bottom: 2px solid var(--accent);
+}
+.ef-studio .project-workroom .ef-floor-title h1 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.ef-floor-title h2 {
+  margin: 2px 0 0;
+  font-size: clamp(26px, 2.4vw, 38px);
+  line-height: 1.1;
 }
 .ef-stage {
   display: flex;
-  justify-content: space-between;
+  align-items: center;
   gap: 8px;
-  border-top: 3px solid var(--accent);
-  padding: 8px 0;
+  padding: 5px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
   font-size: 13px;
 }
 .ef-stage span {
   color: var(--muted);
+}
+.ef-stage[data-status='running'] span {
+  color: var(--ef-mint);
+}
+.ef-stage[data-status='failed'] span,
+.ef-stage[data-status='blocked'] span {
+  color: var(--danger);
+}
+.ef-floor-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  font-size: 13px;
+}
+.project-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.ef-workspace .project-workroom .project-head h1 {
+  margin: 0;
+}
+.project-details {
+  position: relative;
+  flex: none;
+  font-size: 13px;
+}
+.project-details > summary {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.project-workroom .project-details[open] > summary {
+  margin-bottom: 0;
+}
+.project-details > div {
+  position: absolute;
+  z-index: 3;
+  top: calc(100% + 6px);
+  right: 0;
+  width: min(520px, 80vw);
+  max-height: 60vh;
+  overflow: auto;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: 0 10px 30px #0004;
+}
+.project-details .workflow-reset {
+  margin: 14px 0 0;
 }
 .ef-station[data-tone='violet'] {
   --role-color: #bba1ed;
@@ -1283,25 +1358,90 @@ summary:focus-visible,
   font-size: 11px;
   color: var(--muted);
 }
-.ef-handoffs,
-.ef-work {
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 12px;
-  background: var(--surface);
+.ef-side-toggle {
+  display: block;
+  flex: none;
+  margin-left: auto;
+  padding: 4px;
+  border-color: transparent;
+  color: var(--muted);
+}
+.ef-side-toggle svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+.ef-side-toggle svg,
+.ef-chevron {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ef-chevron {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  transform: rotate(-90deg);
+}
+[aria-expanded='true'] > .ef-chevron {
+  transform: none;
+}
+.ef-panel {
+  border-top: 1px solid var(--line);
+}
+.ef-side .ef-panel h2 {
+  margin: 0;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.ef-panel h2 button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 650;
+}
+.ef-panel h2 small {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.ef-panel-body {
+  padding: 0 2px 12px;
+}
+.ef-panel-body .ef-clear {
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.ef-panel-body > :first-child {
+  margin-top: 0;
+}
+.ef-task span:last-child:not(:first-child) {
+  flex: none;
+  color: var(--muted);
+}
+.ef-task span[data-state='Running'] {
+  color: var(--ef-mint) !important;
 }
 .ef-edge {
   display: flex;
-  justify-content: space-between;
+  flex-wrap: wrap;
   align-items: center;
   width: 100%;
-  gap: 8px;
+  gap: 2px 8px;
   margin-top: 8px;
   font-size: 12px;
 }
 .ef-edge span:nth-child(2) {
   color: var(--accent);
-  text-align: center;
 }
 .ef-task {
   display: flex;
@@ -1313,9 +1453,6 @@ summary:focus-visible,
 }
 .ef-task:first-of-type {
   margin-top: 8px;
-}
-.ef-inspector h2 {
-  margin: 0;
 }
 .ef-inspector h3 {
   font-size: 15px;
@@ -1445,9 +1582,6 @@ summary:focus-visible,
     grid-template-columns: 185px minmax(0, 1fr) 285px;
     overflow: hidden;
   }
-  .ef-workspace:has(.ef-collapsed) {
-    grid-template-columns: 185px minmax(0, 1fr) 100px;
-  }
   .ef-workspace .sidebar,
   .ef-workspace .inspector {
     position: static;
@@ -1496,9 +1630,6 @@ summary:focus-visible,
   }
   .ef-filters {
     margin-left: 0;
-  }
-  .ef-edge {
-    flex-wrap: wrap;
   }
 }
 
@@ -1554,8 +1685,7 @@ summary:focus-visible,
   text-align: center;
   gap: 3px;
   padding: 10px 2px;
-  font-size: 10px;
-  white-space: nowrap;
+  font-size: 11px;
 }
 .ef-rail-action span {
   font-size: 22px;
@@ -1583,13 +1713,17 @@ summary:focus-visible,
 }
 @media (min-width: 1051px) {
   .ef-workspace {
-    grid-template-columns: 78px minmax(0, 1fr) 285px;
+    grid-template-columns: 84px minmax(0, 1fr) 285px;
+  }
+  .ef-workspace:has(.ef-side) {
+    grid-template-columns: 84px minmax(0, 1fr) clamp(300px, 24vw, 420px);
   }
   .ef-workspace:has(.ef-collapsed) {
-    grid-template-columns: 78px minmax(0, 1fr) 100px;
+    grid-template-columns: 84px minmax(0, 1fr) 44px;
   }
   .ef-workspace .ef-rail {
     position: relative;
+    top: 0;
     overflow: visible;
     z-index: 3;
     padding: 10px 6px;
@@ -1987,4 +2121,107 @@ summary:focus-visible,
 }
 .ef-inspector .source-code {
   max-height: 280px;
+}
+
+/* The floor is the page's subject: its tree takes the space the header leaves. */
+.ef-floor .hub-spoke {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  margin: 0;
+  padding: clamp(14px, 2vw, 32px);
+}
+.ef-floor .hub-spoke-connector,
+.ef-floor .hub-spoke-spokes {
+  width: 100%;
+  max-width: 1500px;
+}
+.ef-floor .hub-spoke-hub {
+  width: min(380px, 100%);
+  margin-top: 0;
+  padding: 16px;
+}
+.ef-floor .hub-spoke-spoke {
+  padding: 14px;
+  min-height: 170px;
+}
+.ef-floor .hub-spoke-hub strong,
+.ef-floor .hub-spoke-spoke strong {
+  font-size: 15px;
+}
+.ef-floor .hub-spoke small,
+.ef-floor .ef-assignment {
+  font-size: 12px;
+}
+.ef-floor .ef-agent-state {
+  font-size: 13px;
+  color: var(--muted);
+}
+.ef-floor [data-active='true'] .ef-agent-state {
+  color: var(--ef-mint);
+}
+.ef-floor .hub-spoke [data-active='true'] {
+  border-width: 2px;
+  background: var(--hover);
+}
+@media (min-width: 1051px) {
+  .ef-workspace .project-workroom:has(> .ef-floor) {
+    display: flex;
+    flex-direction: column;
+    min-height: 100%;
+  }
+  .ef-floor,
+  .ef-floor .hub-spoke {
+    flex: 1 0 auto;
+  }
+  .ef-workspace .ef-side {
+    display: flex;
+    flex-direction: column;
+    padding: 8px 12px;
+  }
+  .ef-workspace .ef-collapsed {
+    padding: 8px 6px;
+  }
+  /* Open panels share the column and scroll inside it, so a selected task and its inspector are
+     visible together. */
+  .ef-side .ef-panel {
+    display: flex;
+    flex-direction: column;
+    flex: 0 1 auto;
+    min-height: 40px;
+  }
+  .ef-side > .ef-panel[data-open='true'] {
+    min-height: 110px;
+  }
+  .ef-side .ef-panel-body {
+    min-height: 0;
+    overflow: auto;
+  }
+  .ef-side [data-panel='work'] .ef-panel-body {
+    max-height: 26vh;
+  }
+  .ef-side [data-panel='collaboration'] .ef-panel-body {
+    max-height: 20vh;
+  }
+  .ef-side .ef-inspector[data-open='true'] {
+    display: flex;
+    flex: 1 0 290px;
+    min-height: 0;
+  }
+  .ef-inspector > .ef-panel {
+    flex: 1;
+    min-width: 0;
+  }
+}
+@media (max-width: 1050px) {
+  .ef-floor .hub-spoke-connector {
+    display: none;
+  }
+  .ef-floor .hub-spoke-spokes {
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    margin-top: 10px;
+  }
+  .ef-floor .hub-spoke-spoke {
+    min-height: 0;
+  }
 }

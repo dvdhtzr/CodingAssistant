@@ -137,13 +137,16 @@ export function HubSpokeVisualization({ station }: { station?: (role: string) =>
   }
   return (
     <section className="hub-spoke" aria-label="Hub and spoke coordination topology">
-      <div className="hub-spoke-heading">
-        <div>
-          <h3>Coordination topology</h3>
-          <p className="muted">Product Owner hub · all other roles are spokes</p>
+      {/* The floor has its own heading, and its tree already shows who reports to whom. */}
+      {!station && (
+        <div className="hub-spoke-heading">
+          <div>
+            <h3>Coordination topology</h3>
+            <p className="muted">Product Owner hub · all other roles are spokes</p>
+          </div>
+          <span className="hub-spoke-rule">No spoke-to-spoke communication</span>
         </div>
-        <span className="hub-spoke-rule">No spoke-to-spoke communication</span>
-      </div>
+      )}
       {node(topology[0], 'hub-spoke-hub')}
       <div className="hub-spoke-connector" aria-hidden="true">
         <span className="hub-spoke-trunk" />

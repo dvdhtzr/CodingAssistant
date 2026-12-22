@@ -1,6 +1,6 @@
 import { useState, useCallback } from 'react';
 import type { ProductClient } from './client';
-import { useProjectQuery, useProjectScope } from './scope';
+import { heldReadback, useProjectDisplay, useProjectScope } from './scope';
 import { readPlan } from './Engineering';
 import { readInterview } from './Conversation';
 import { readDecisions } from './Planning';
@@ -30,8 +30,8 @@ export function ExactRunInspection({
       runView(await c.engineering('V9EngineeringRun', p, s, { path: { runId } }), p, runId),
     [runId],
   );
-  const q = useProjectQuery('run:' + runId, read, open);
-  const plan = useProjectQuery('implementation-plan', readPlan, open);
+  const q = useProjectDisplay('run:' + runId, read, open);
+  const plan = useProjectDisplay('implementation-plan', readPlan, open);
   const run = q.value;
   const bound = !!run && (!planSha256 || run.run.planSha256 === planSha256);
   const tasks = run && bound ? run.tasks.filter((t) => !workItemId || t.id === workItemId) : [];
@@ -137,12 +137,12 @@ export function EventEvidence({
 }
 
 export function RoleSavedOutput({ role, name }: { role: FloorRole; name: string }) {
-  const interview = useProjectQuery('interview', readInterview, role === 'ProductOwner');
-  const decisions = useProjectQuery('decisions', readDecisions, role === 'SolutionArchitect');
-  const plan = useProjectQuery('implementation-plan', readPlan, role === 'TechnicalLead');
-  const lead = useProjectQuery('latest-lead', readLead, role === 'LeadSoftwareEngineer');
-  const qa = useProjectQuery('latest-qa', readQa, role === 'QaEngineer');
-  const coordination = useCoordination();
+  const interview = useProjectDisplay('interview', readInterview, role === 'ProductOwner');
+  const decisions = useProjectDisplay('decisions', readDecisions, role === 'SolutionArchitect');
+  const plan = useProjectDisplay('implementation-plan', readPlan, role === 'TechnicalLead');
+  const lead = useProjectDisplay('latest-lead', readLead, role === 'LeadSoftwareEngineer');
+  const qa = useProjectDisplay('latest-qa', readQa, role === 'QaEngineer');
+  const coordination = heldReadback(useCoordination());
   const spec = interview.value?.specification,
     latestPlan = plan.value?.plan;
   const query =
@@ -287,7 +287,7 @@ export function RoleSavedOutput({ role, name }: { role: FloorRole; name: string 
 
 export function ProjectDeliveryInspection({ selected }: { selected: boolean }) {
   const [open, setOpen] = useState(false);
-  const q = useProjectQuery('delivery-evidence', readDelivery, !selected || open);
+  const q = useProjectDisplay('delivery-evidence', readDelivery, !selected || open);
   const d = q.value?.summary;
   const content = (
     <>
