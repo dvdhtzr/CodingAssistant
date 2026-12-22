@@ -39,7 +39,7 @@ public sealed partial class RepositoryLayoutTests
         var missing = scripts.SelectMany(script => RepositoryPath().Matches(File.ReadAllText(script))
             .Select(match => match.Value.Replace('\\', '/').TrimEnd('.', '/'))
             .Where(path => !path.Split('/').Any(GeneratedDirectories.Contains))
-            .Where(path => !Path.Exists(Path.Combine(Repository.Root, path)))
+            .Where(path => !Matches(Path.Combine(Repository.Root, path)))
             .Select(path => $"{Path.GetRelativePath(Repository.Root, script)}: {path}"));
 
         Assert.Empty(missing);
@@ -63,11 +63,17 @@ public sealed partial class RepositoryLayoutTests
         Assert.Empty(broken);
     }
 
+    // A name that ends in a wildcard needs at least one file or directory that starts with it.
+    private static bool Matches(string path) => path.EndsWith('*')
+        ? Directory.Exists(Path.GetDirectoryName(path)) &&
+            Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(path)!, Path.GetFileName(path)).Any()
+        : Path.Exists(path);
+
     // A link target without a scheme, up to any fragment.
     [GeneratedRegex(@"\]\((?![a-z]+:|#)(?<path>[^)\s#]+)(?:#[^)\s]*)?\)")]
     private static partial Regex RelativeLink();
 
-    // A path is recognized by its top-level directory, with either separator.
-    [GeneratedRegex(@"(?<![\w./\\-])(?:\.[\\/])?(?:v2|src|tests|tools|scripts|docs|infra|benchmarks)[\\/][\w.\\/-]+")]
+    // A path is recognized by its top-level directory, with either separator, up to its first wildcard.
+    [GeneratedRegex(@"(?<![\w./\\-])(?:\.[\\/])?(?:v2|src|tests|tools|scripts|docs|infra|benchmarks)[\\/][\w.\\/-]+\*?")]
     private static partial Regex RepositoryPath();
 }
