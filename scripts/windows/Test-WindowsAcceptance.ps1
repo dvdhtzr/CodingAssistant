@@ -67,9 +67,13 @@ function Show-TestResults {
     $total = 0
     $failed = New-Object System.Collections.Generic.List[string]
     $skipped = New-Object System.Collections.Generic.List[string]
+    $reported = New-Object System.Collections.Generic.HashSet[string]
     foreach ($file in $results) {
         $document = New-Object System.Xml.XmlDocument
         $document.Load($file.FullName)
+        foreach ($method in $document.GetElementsByTagName('TestMethod')) {
+            [void]$reported.Add((($method.GetAttribute('codeBase') -split '[\\/]')[-1] -replace '\.dll$', ''))
+        }
         foreach ($result in $document.GetElementsByTagName('UnitTestResult')) {
             $total++
             $name = $result.GetAttribute('testName')
@@ -82,6 +86,11 @@ function Show-TestResults {
     $skipped | Sort-Object | Set-Content -LiteralPath (Join-Path $ReportDirectory 'skipped-tests.txt') -Encoding UTF8
     Add-Summary "        .NET tests: $total, failed: $($failed.Count), skipped: $($skipped.Count) (reasons in skipped-tests.txt)"
     foreach ($name in $failed) { Add-Summary "        failed test: $name" }
+
+    # A test project that crashes writes no results, so its tests are missing above instead of failed.
+    $silent = @(Get-ChildItem -LiteralPath (Join-Path $root 'tests') -Recurse -Filter *.Tests.csproj -File |
+            ForEach-Object { $_.BaseName } | Where-Object { -not $reported.Contains($_) } | Sort-Object)
+    if ($silent.Count -gt 0) { throw "No results from $($silent -join ', '). See log.txt." }
 }
 
 # Measures every source file that asks for Windows or calls it. The list comes from the source,

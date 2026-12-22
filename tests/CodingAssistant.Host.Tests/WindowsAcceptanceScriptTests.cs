@@ -34,8 +34,9 @@ public sealed class WindowsAcceptanceScriptTests : IDisposable
             <TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Results>
             <UnitTestResult testName="Good" outcome="Passed" /><UnitTestResult testName="Bad" outcome="Failed" />
             <UnitTestResult testName="Later" outcome="NotExecuted"><Output><ErrorInfo><Message>Needs Docker</Message></ErrorInfo></Output></UnitTestResult>
-            </Results></TestRun>
+            </Results><TestDefinitions><UnitTest name="Good"><TestMethod codeBase="/any/folder/Sample.Tests.dll" name="Good" /></UnitTest></TestDefinitions></TestRun>
             """);
+        AddTestProject("Sample.Tests");
 
         _realData = Directory.CreateDirectory(Path.Combine(_script.Root, "real")).FullName;
         File.WriteAllText(Path.Combine(_realData, "codingassistant-v2.db"), "real");
@@ -91,6 +92,18 @@ public sealed class WindowsAcceptanceScriptTests : IDisposable
     }
 
     [Fact]
+    public async Task A_test_project_without_results_fails_the_run_and_is_named()
+    {
+        AddTestProject("Crashed.Tests");
+
+        var (exit, output, _) = await RunAsync("none");
+
+        Assert.NotEqual(0, exit);
+        Assert.Contains("No results from Crashed.Tests. See log.txt.", output);
+        Assert.Contains("WINDOWS ACCEPTANCE: FAILED at Read the test results", output);
+    }
+
+    [Fact]
     public async Task A_change_to_the_real_data_fails_the_run()
     {
         _script.Environment["STUB_TOUCH"] = Path.Combine(_realData, "new-file");
@@ -99,6 +112,12 @@ public sealed class WindowsAcceptanceScriptTests : IDisposable
 
         Assert.NotEqual(0, exit);
         Assert.Contains("WINDOWS ACCEPTANCE: FAILED at Real data is unchanged", output);
+    }
+
+    private void AddTestProject(string name)
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(_script.Root, "tests", name)).FullName;
+        File.WriteAllText(Path.Combine(folder, name + ".csproj"), "<Project />");
     }
 
     private Task<(int Exit, string Output, string[] Calls)> RunAsync(string failing) =>
