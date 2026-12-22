@@ -139,7 +139,6 @@ public sealed partial class VerificationScopeTests
         var url = DecisionUrl(project, session);
         var calls = host.Chat.DecisionCalls;
         const string wrapped = """
-            Here is my decision:
             ```json
             {"ToAgent":"Product Owner","Kind":"reviewRequested","Summary":"Inspect the saved source.","RequestedRole":"lead software engineer"}
             ```
