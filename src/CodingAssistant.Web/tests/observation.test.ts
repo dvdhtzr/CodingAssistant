@@ -379,6 +379,13 @@ test('AO4 optional observed contract limits and policy identity remain bounded a
   assert.equal(observedOperation(row({ ...operation, maxAttempts: 101 })), null);
   assert.equal(observedOperation(row({ ...operation, policySha256: '<private policy>' })), null);
   assert.equal(observedOperation(row({ ...operation, id: 'TechnicalLeadCommunication', path: 'DirectRound' })), null);
+  // These operations moved to validated retries. New rows carry limits, and older saved rows stay readable.
+  const { policySha256: _policy, maxAttempts: _attempts, maxConsultations: _consultations, ...direct } = operation;
+  for (const id of ['TechnicalLeadCommunication', 'TechnicalLeadDelegatedTriage']) {
+    assert.equal(observedOperation(row({ ...operation, id }))?.maxAttempts, 3);
+    assert.equal(observedOperation(row({ ...direct, id, path: 'DirectRound' }))?.path, 'DirectRound');
+  }
+  assert.equal(observedOperation(row({ ...direct, path: 'DirectRound' })), null);
 });
 
 test('AO4 historical lineage receipt requires exact job, role, lease, model, work and source scope', () => {

@@ -5,30 +5,24 @@ follow all of them yet; the phased code-health remediation (tracking issue
 #252) brings it into line. This document changes no security boundary,
 approval rule, milestone or gate.
 
-## Tooling (reporting only for now)
+## Tooling
 
 | Area | Configuration | Command |
 |---|---|---|
-| C# layout and whitespace | `/.editorconfig` | `dotnet format <project> --verify-no-changes` |
-| TypeScript / React | `src/CodingAssistant.Web/eslint.config.js` | `npm run lint` (in `src/CodingAssistant.Web`) |
-| Web formatting | `src/CodingAssistant.Web/.prettierrc.json` | `npm run format:check` |
+| C# layout and whitespace | `/.editorconfig` | `dotnet format CodingAssistant.slnx --verify-no-changes` |
 | Python tools and tests | `/ruff.toml` | `ruff check tools tests infra` |
 
-`.\Test-CodingAssistant.ps1 -Full -Style` runs all four as **advisory** checks.
-Their findings are reported as `ADVISORY` and never change the validation
-outcome. They become blocking only after the Phase 1 cleanup (#245) has
-brought each baseline to zero and the owner agrees.
+`Test-CodingAssistant.ps1` fails when the C# check fails. The Python check is
+advisory. The frontend has no lint or formatting configuration yet.
 
-Benchmark and browser fixtures (`benchmarks/fixtures/`,
-`src/CodingAssistant.Web/tests/browser/fixtures/`) are frozen evaluation
-inputs and are never reformatted.
+Benchmark fixtures (`benchmarks/fixtures/`) are frozen evaluation inputs and
+are never reformatted.
 
 ## Formatting
 
 - C#: Allman braces, 4-space indent, spaces around binary operators and after
   commas, **one statement per line**, lines ≤ 120 characters.
-- TypeScript/CSS: Prettier settings in `.prettierrc.json` (2-space indent,
-  single quotes, 100 columns).
+- TypeScript/CSS: 2-space indent, single quotes, 100 columns.
 - Formatting-only changes go in their own commits or PRs, never mixed with
   behaviour changes, so they can be reviewed with whitespace hidden.
 

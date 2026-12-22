@@ -2,13 +2,13 @@
 
 **Decision:** APPROVED by the human owner, November 20, 2026.  
 **Implementation status:** Partial, gated. Planning-only runtime profiles and source-text preflight now exist; the [M4.1 Node syntax isolation probe](qualification/STATIC_WEB_NODE_SYNTAX_QUALIFICATION.md) is a separate fixed-fixture Linux qualification candidate, **not yet owner-run or qualified**. No task-specific execution or independent browser verification is enabled.  
-**Authority:** Extends [Development Plan v2.0](DEVELOPMENT_PLAN_V2.md), not a replacement for its six sequential phases. Historical [M0–M3 implementation](IMPLEMENTATION_PLAN.md) and [security requirements](SECURITY.md) remain binding.
+**Authority:** Extends [Development Plan v2.0](../archive/docs/DEVELOPMENT_PLAN_V2.md), not a replacement for its six sequential phases. Historical [M0–M3 implementation](../archive/docs/IMPLEMENTATION_PLAN.md) and [security requirements](SECURITY.md) remain binding.
 
 ## Why we are making this change
 
 The owner exercised CodingAssistant's real local-Ollama Product Owner → approved specification → source-generation → ZIP path with an offline calculator ("Calculation Journal"). The generated UI rendered, but had no working mouse or keyboard controls. The source ZIP had an HTML placeholder script and did not link the generated JavaScript; that JavaScript also targeted non-existent HTML selectors ([regression #107](https://github.com/dvdhtzr/CodingAssistant/issues/107)). The existing generator successfully saved **source text**, not a functioning, verified application.
 
-At the same time, the executable project pilot is intentionally narrow: [`TaskBuildStore.Prepare`](../src/CodingAssistant.Api/Tasks/TaskBuildStore.cs) requires a `.csproj` and only `.cs`/`.csproj` files, while [`LocalProjectDraftModel`](../src/CodingAssistant.Api/Projects/LocalProjectDraftModel.cs) plans at most five source files. [`TaskAgentContract.Preview`](../src/CodingAssistant.Api/Tasks/TaskAgentContract.cs) uses a separately qualified pinned model. The [task-project coding pilot](milestones/m1/M1_TASK_PROJECT_PILOT.md) currently qualifies a limited Linux/.NET scope. These restrictions are **security and MVP limits**, not a product goal. Do not delete them until replacement runtime profiles have been independently qualified.
+At the same time, the executable project pilot is intentionally narrow: `TaskBuildStore.Prepare` requires a `.csproj` and only `.cs`/`.csproj` files, while `LocalProjectDraftModel` plans at most five source files. `TaskAgentContract.Preview` uses a separately qualified pinned model. The [task-project coding pilot](milestones/m1/M1_TASK_PROJECT_PILOT.md) currently qualifies a limited Linux/.NET scope. These restrictions are **security and MVP limits**, not a product goal. Do not delete them until replacement runtime profiles have been independently qualified.
 
 **Product target:** A local-first, language-agnostic engineering system that can interview, decide a stack, design, implement, independently build/test, perform bounded evidence-driven repair, and produce an inspectable artifact with truthful verification status.
 

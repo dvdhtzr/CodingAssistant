@@ -16,11 +16,12 @@ public interface IChatClientFactory
     IChatClient Create(string model, AgentPurpose purpose);
 }
 
-internal sealed class OllamaChatClientFactory(ILoggerFactory loggers, Func<HttpMessageHandler>? handlers = null)
-    : IChatClientFactory
+internal sealed class OllamaChatClientFactory(ILoggerFactory loggers, Func<HttpMessageHandler>? handlers = null,
+    OllamaTransportOptions? options = null) : IChatClientFactory
 {
     public IChatClient Create(string model, AgentPurpose purpose) =>
-        new OllamaChatClient(model, purpose, loggers.CreateLogger<OllamaChatClient>(), handlers?.Invoke());
+        new OllamaChatClient(model, purpose, loggers.CreateLogger<OllamaChatClient>(), handlers?.Invoke(),
+            options?.RequestTimeout);
 }
 
 /// <summary>
@@ -30,7 +31,7 @@ internal sealed class OllamaChatClientFactory(ILoggerFactory loggers, Func<HttpM
 /// not here.
 /// </summary>
 public sealed partial class OllamaChatClient(string model, AgentPurpose purpose, ILogger<OllamaChatClient> logger,
-    HttpMessageHandler? handler = null) : IChatClient
+    HttpMessageHandler? handler = null, TimeSpan? requestTimeout = null) : IChatClient
 {
     public static readonly Uri Endpoint = new("http://127.0.0.1:11434/");
     private const int MaxMessages = 35;
@@ -62,7 +63,7 @@ public sealed partial class OllamaChatClient(string model, AgentPurpose purpose,
         }, disposeHandler: handler is null)
         {
             BaseAddress = Endpoint,
-            Timeout = TimeSpan.FromMinutes(8),
+            Timeout = requestTimeout ?? OllamaTransportOptions.DefaultRequestTimeout,
             MaxResponseContentBufferSize = MaxResponseBytes,
         };
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri("api/chat", UriKind.Relative))

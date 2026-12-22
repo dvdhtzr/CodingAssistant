@@ -15,7 +15,8 @@ namespace CodingAssistant.Agents.Engineering;
 /// <summary>Explicit initial-generation loop for each separately qualified protocol combination.</summary>
 internal sealed class NativeEngineerLoop(NativeEngineerRoundInvoker rounds, INativeEngineerAuthority authority,
     INativeAtlasInspector inspector, IAtlasInspector legacyInspector, OperationalTrace? observer = null,
-    IProtectedRoundCapture? protectedCapture = null, TimeSpan atlasLookupTimeout = default) : IQualifiedInitialEngineer
+    IProtectedRoundCapture? protectedCapture = null, TimeSpan atlasLookupTimeout = default,
+    OllamaTransportOptions? transport = null) : IQualifiedInitialEngineer
 {
     private const string NativePolicy = """
         OPTIONAL NATIVE READ-ONLY CODE ATLAS: Use only the native functions advertised for this round.
@@ -41,7 +42,7 @@ internal sealed class NativeEngineerLoop(NativeEngineerRoundInvoker rounds, INat
 
         var nativeMode = qualification.NativeAtlas;
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        budget.CancelAfter(TimeSpan.FromMinutes(20));
+        budget.CancelAfter((transport ?? new OllamaTransportOptions()).EngineerInvocationTimeout);
         var token = budget.Token;
         var rootEntryRequired = request.Plan.Outline.Tasks[0].Id == request.WorkItem.Id;
         var initialMessages = SoftwareEngineerAgent.Messages(request, observer is not null, out var manifest);

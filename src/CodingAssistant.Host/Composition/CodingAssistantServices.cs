@@ -1,4 +1,5 @@
 using CodingAssistant.Agents;
+using CodingAssistant.Agents.Ollama;
 using CodingAssistant.Application;
 using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Capabilities;
@@ -65,10 +66,12 @@ public static partial class CodingAssistantServices
         services.AddSingleton<HttpActivityLedger>();
 
         services.AddInfrastructure(options.DataDirectory);
-        services.AddNativePilotEvidence();
-        services.AddApplication(options.Models, new InferenceSchedulerOptions { Capacity = options.InferenceCapacity },
-            new JobRunnerOptions());
-        services.AddAgents();
+        services.AddApplication(options.Models, new InferenceSchedulerOptions
+        {
+            Capacity = options.InferenceCapacity,
+            WaitTimeout = options.InferenceQueueTimeout,
+        }, new JobRunnerOptions());
+        services.AddAgents(new OllamaTransportOptions { RequestTimeout = TimeSpan.FromMinutes(options.ModelTimeoutMinutes) });
         if (options.McpFixtureEnabled)
         {
             services.AddSingleton(new McpFixtureOptions(options.McpFixturePort));
@@ -93,6 +96,7 @@ public static partial class CodingAssistantServices
         }
 
         services.AddCodeAtlas();
+        services.AddNativePilotEvidence();
 
         if (options.M1Linux?.IsComplete() == true)
         {

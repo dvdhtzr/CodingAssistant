@@ -21,7 +21,8 @@ public sealed record CollaborationDecisionBinding(string SessionId, int SessionR
 
 public sealed record CollaborationDecisionView(string Id, string SessionId, int SessionRevision, string RequestId,
     long AssignmentSequence, string JobState, string? ErrorCode, long? MessageSequence,
-    DateTimeOffset CreatedUtc, DateTimeOffset UpdatedUtc, string ReviewDispatchState = "NotRequested", string? ReviewId = null)
+    DateTimeOffset CreatedUtc, DateTimeOffset UpdatedUtc, string ReviewDispatchState = "NotRequested", string? ReviewId = null,
+    string? HostReason = null)
 {
     public string Outcome => MessageSequence is not null ? "DecisionCommitted" :
         JobState == "Succeeded" ? "MissingDecisionEvidence" : JobState;
@@ -112,17 +113,9 @@ public sealed class CollaborationDecisionHandler(ICollaborationDecisionStore sto
     {
         var request = await store.RequireAsync(job, running: true, cancellation);
         await RequireModelAsync(request, cancellation);
-        var submission = await agent.ProposeAsync(request with
-        {
-            RequireCurrentAsync = async token =>
-            {
-                var current = await store.RequireAsync(job, running: true, token);
-                await RequireModelAsync(current, token);
-            },
-        }, cancellation);
-        cancellation.ThrowIfCancellationRequested();
-        await RequireModelAsync(request, cancellation);
-        var receipt = await communications.PublishDecisionAsync(job, submission, cancellation);
+        var receipt = request.OnlyStep is { } only
+            ? await communications.PublishHostStepAsync(job, only, HostStepReasons.OnlyStep, cancellation)
+            : await AskModelAsync(job, request, cancellation);
         if (job.Payload<CollaborationDecisionBinding>().Continuation is null)
         {
             await dispatch.Value.DispatchAfterDecisionAsync(job, receipt, cancellation);
@@ -138,6 +131,43 @@ public sealed class CollaborationDecisionHandler(ICollaborationDecisionStore sto
         }
 
         return JobOutcome.Success;
+    }
+
+    private async Task<CommunicationReceipt> AskModelAsync(JobContext job, TechnicalLeadCommunicationRequest request,
+        CancellationToken cancellation)
+    {
+        CommunicationSubmission? submission = null;
+        var reason = HostStepReasons.RepliesRejected;
+        try
+        {
+            submission = await agent.ProposeAsync(request with
+            {
+                RequireCurrentAsync = async token =>
+                {
+                    var current = await store.RequireAsync(job, running: true, token);
+                    await RequireModelAsync(current, token);
+                },
+            }, cancellation);
+        }
+        catch (DomainException failed) when (failed.Error == ErrorCode.ModelOutputRejected ||
+            failed.Error == ErrorCode.ModelOutputTruncated || failed.Error == ErrorCode.ModelThinkingOnly ||
+            failed.Error == ErrorCode.LocalModelUnavailable)
+        {
+            // An absent or changed model still fails the job below. Otherwise the model only answered badly or too late.
+            reason = failed.Error == ErrorCode.LocalModelUnavailable ? HostStepReasons.NoAnswer : HostStepReasons.RepliesRejected;
+        }
+
+        cancellation.ThrowIfCancellationRequested();
+        await RequireModelAsync(request, cancellation);
+        if (submission is not null)
+        {
+            return await communications.PublishDecisionAsync(job, submission, cancellation);
+        }
+
+        // Read the evidence again: the reviews may have moved on while the model was working.
+        var current = await store.RequireAsync(job, running: true, cancellation);
+        logger.LogWarning("Host chose the next step for decision {JobId}: {Reason}.", job.Id, reason);
+        return await communications.PublishHostStepAsync(job, current.HostSteps[0], reason, cancellation);
     }
 
     public bool HasNextStep(JobContext job) =>

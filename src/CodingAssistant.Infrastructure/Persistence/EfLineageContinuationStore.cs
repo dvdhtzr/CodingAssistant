@@ -133,7 +133,7 @@ internal sealed class EfLineageContinuationStore(IDbContextFactory<AppDbContext>
         return receipt.Proposal.To == AgentRole.ProductOwner && receipt.Proposal.Draft.Kind == "RepairRequested" &&
             receipt.Proposal.Draft.RequestedRole == AgentRole.SoftwareEngineer.ToString()
             ? new("DecisionAccepted", null, intent.Digest(), job.Id.Value)
-            : new("Escalated", "TechnicalLeadDeclinedRepair", intent.Digest(), job.Id.Value);
+            : new("Escalated", receipt.Proposal.HostReason ?? "TechnicalLeadDeclinedRepair", intent.Digest(), job.Id.Value);
     }
 
     internal static async Task RequireAsync(AppDbContext db, CollaborationSession session, LineageContinuationIntent intent,

@@ -29,8 +29,9 @@ public static class AgentServices
     }
 
     /// <summary>Registers the agent pipeline, the local Ollama transport and the agents.</summary>
-    public static IServiceCollection AddAgents(this IServiceCollection services)
+    public static IServiceCollection AddAgents(this IServiceCollection services, OllamaTransportOptions? transport = null)
     {
+        services.TryAddSingleton(transport ?? new OllamaTransportOptions());
         services.TryAddSingleton<IChatClientFactory, OllamaChatClientFactory>();
         services.TryAddSingleton<IKnowledgeEmbedding, OllamaKnowledgeEmbedding>();
         services.AddSingleton<IKnowledgeArchitect, KnowledgeArchitect>();
@@ -43,6 +44,7 @@ public static class AgentServices
         services.AddSingleton<ISolutionArchitect, SolutionArchitectAgent>();
         services.AddSingleton<ITechnicalLead, TechnicalLeadAgent>();
         services.AddSingleton<ITechnicalLeadCommunication, TechnicalLeadCommunicationAgent>();
+        services.AddSingleton<IDelegatedTriageAgent, DelegatedTriageAgent>();
         services.AddSingleton<ITechnicalLeadReorganizer, TechnicalLeadReorganizationAgent>();
         services.AddSingleton<ISoftwareEngineer, SoftwareEngineerAgent>();
         services.AddSingleton<ISoftwareRepairer, SoftwareRepairAgent>();
