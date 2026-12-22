@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text;
 
 namespace CodingAssistant.Domain;
 
@@ -186,5 +187,28 @@ public sealed class DomainException(ErrorCode error, Exception? cause = null) : 
         }
 
         return string.Join(" < ", types);
+    }
+
+    /// <summary>
+    /// What a logger prints when it is given this exception: the code, the types of the causes and where each was
+    /// thrown, without the messages of the causes.
+    /// </summary>
+    public override string ToString()
+    {
+        var text = new StringBuilder().Append(nameof(DomainException)).Append(": ").Append(Error.Code);
+        for (Exception? current = this; current is not null; current = current.InnerException)
+        {
+            if (current != this)
+            {
+                text.AppendLine().Append("caused by ").Append(current.GetType().Name);
+            }
+
+            if (current.StackTrace is { } trace)
+            {
+                text.AppendLine().Append(trace);
+            }
+        }
+
+        return text.ToString();
     }
 }
