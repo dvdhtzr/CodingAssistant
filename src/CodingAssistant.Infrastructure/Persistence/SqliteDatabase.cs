@@ -71,7 +71,45 @@ public sealed class SqliteDatabase
         }
     }
 
-    /// <summary>Applies pending migrations and enables WAL. Call at startup, before serving requests.</summary>
+    /// <summary>
+    /// Upgrades the database at startup: copies it first when the schema will change, and removes
+    /// old copies only once the upgrade succeeded. The caller must hold the data directory lease.
+    /// </summary>
+    /// <param name="copied">Told the copy's path before the upgrade starts.</param>
+    public async Task UpgradeAsync(AppDbContext context, TimeProvider clock, Action<string> copied,
+        CancellationToken cancellation)
+    {
+        await ClearAbandonedMigrationLockAsync(context, cancellation);
+        var copy = await DatabaseBackup.BeforeMigrationAsync(this, context, clock, cancellation);
+        if (copy is not null)
+        {
+            copied(copy);
+        }
+
+        await MigrateAsync(context, cancellation);
+        if (copy is not null)
+        {
+            DatabaseBackup.Prune(this);
+        }
+    }
+
+    /// <summary>
+    /// EF Core marks a running migration with a row, and waits without limit while one exists. A
+    /// process killed during an upgrade leaves its row behind, so every later start would hang.
+    /// Under the data directory lease no other copy can be migrating, so any row is abandoned.
+    /// </summary>
+    private static async Task ClearAbandonedMigrationLockAsync(AppDbContext context, CancellationToken cancellation)
+    {
+        var tables = await context.Database.SqlQueryRaw<int>(
+            "SELECT count(*) AS Value FROM sqlite_master WHERE type = 'table' AND name = '__EFMigrationsLock'")
+            .SingleAsync(cancellation);
+        if (tables > 0)
+        {
+            await context.Database.ExecuteSqlRawAsync("DELETE FROM __EFMigrationsLock;", cancellation);
+        }
+    }
+
+    /// <summary>Applies pending migrations and enables WAL. Startup uses <see cref="UpgradeAsync"/>.</summary>
     public static async Task MigrateAsync(AppDbContext context, CancellationToken cancellation)
     {
         await context.Database.MigrateAsync(cancellation);

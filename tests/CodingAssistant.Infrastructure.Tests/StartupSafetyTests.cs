@@ -85,7 +85,53 @@ public sealed class DatabaseBackupTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Only_the_newest_copies_are_kept_and_other_files_are_left_alone()
+    public async Task The_copy_from_before_the_first_attempt_survives_repeated_failed_upgrades()
+    {
+        await using var context = await OldDatabaseAsync();
+        // The last migration creates this table, so it fails after the earlier ones were applied.
+        await context.Database.ExecuteSqlRawAsync("CREATE TABLE coordination_grants (id TEXT);", Token);
+
+        var made = new List<string>();
+        for (var i = 0; i < DatabaseBackup.Kept + 2; i++)
+        {
+            await Assert.ThrowsAsync<SqliteException>(() => UpgradeAsync(context, made.Add));
+            await Task.Delay(5, Token);
+        }
+
+        Assert.Equal(DatabaseBackup.Kept + 2, made.Count);
+        Assert.Equal(made, Directory.GetFiles(Folder).Order(StringComparer.Ordinal));
+        Assert.Equal(1L, await ScalarAsync(made[0], "SELECT count(*) FROM __EFMigrationsHistory"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_lock_left_by_a_killed_upgrade_does_not_block_startup(bool upgradePending)
+    {
+        await using var context = await OldDatabaseAsync();
+        if (!upgradePending)
+        {
+            await SqliteDatabase.MigrateAsync(context, Token);
+        }
+
+        // EF Core creates the table itself when it first takes the lock.
+        await context.Database.ExecuteSqlRawAsync(
+            "INSERT INTO __EFMigrationsLock (Id, Timestamp) VALUES (1, '2026-12-01 00:00:00');", Token);
+
+        var made = new List<string>();
+        await UpgradeAsync(context, made.Add).WaitAsync(TimeSpan.FromSeconds(60), Token);
+
+        Assert.Empty(await context.Database.GetPendingMigrationsAsync(Token));
+        Assert.Equal(upgradePending ? 1 : 0, made.Count);
+        // A restored copy must not carry the lock, because older versions do not clear it.
+        foreach (var copy in made)
+        {
+            Assert.Equal(0L, await ScalarAsync(copy, "SELECT count(*) FROM __EFMigrationsLock"));
+        }
+    }
+
+    [Fact]
+    public async Task Only_the_newest_copies_are_kept_after_an_upgrade_and_other_files_are_left_alone()
     {
         await using var context = await OldDatabaseAsync();
         PrivateDataDirectory.Ensure(Folder);
@@ -93,18 +139,24 @@ public sealed class DatabaseBackupTests : IAsyncLifetime
         await File.WriteAllTextAsync(mine, "owner", Token);
 
         var made = new List<string>();
-        for (var i = 0; i < DatabaseBackup.Kept + 2; i++)
+        for (var i = 0; i < DatabaseBackup.Kept + 1; i++)
         {
             made.Add((await DatabaseBackup.BeforeMigrationAsync(Database, context, TimeProvider.System, Token))!);
             await Task.Delay(5, Token);
         }
 
+        await UpgradeAsync(context, made.Add);
+
+        Assert.Equal(DatabaseBackup.Kept + 2, made.Count);
         Assert.Equal(made.TakeLast(DatabaseBackup.Kept).Append(mine).Order(StringComparer.Ordinal),
             Directory.GetFiles(Folder).Order(StringComparer.Ordinal));
     }
 
     private async Task<AppDbContext> ContextAsync() =>
         await _services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token);
+
+    private Task UpgradeAsync(AppDbContext context, Action<string> copied) =>
+        Database.UpgradeAsync(context, TimeProvider.System, copied, Token);
 
     private async Task<AppDbContext> OldDatabaseAsync()
     {
