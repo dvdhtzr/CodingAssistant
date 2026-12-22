@@ -10,7 +10,7 @@ public sealed partial class TableOwnershipTests
 {
     [Fact]
     public void Only_the_job_table_owners_write_jobs() =>
-        AssertOnly(JobWrite(), ["EfCollaborationDecisionStore.cs", "EfDelegatedTriageStore.cs", "EfJobStore.cs", "JobTable.cs"]);
+        AssertOnly(JobWrite(), ["EfJobStore.cs", "JobTable.cs"]);
 
     [Fact]
     public void Only_the_job_store_changes_a_saved_job() =>
@@ -18,7 +18,7 @@ public sealed partial class TableOwnershipTests
 
     [Fact]
     public void Only_the_activity_log_writes_events() =>
-        AssertOnly(ActivityWrite(), ["ActivityLog.cs", "EfCollaborationDecisionStore.cs", "EfDelegatedTriageStore.cs"]);
+        AssertOnly(ActivityWrite(), ["ActivityLog.cs"]);
 
     [Theory]
     [InlineData("context.Jobs.Add(job);", true)]

@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Delegation;
 using CodingAssistant.Domain.Engineering;
@@ -14,10 +15,18 @@ public sealed record CommunicationDraft(string ToAgent, string Kind, string Summ
     long? EvidenceSequence = null, string? IssueId = null, string? ArchitectureChoiceSha256 = null,
     string? RequestedRole = null);
 
-/// <summary>A proposal that passed the structural/role gate. It still has no dispatch or write authority.</summary>
-public sealed record CommunicationProposal(CommunicationContext Context, AgentRole To, CommunicationDraft Draft);
+/// <summary>A proposal that passed the structural/role gate. It still has no dispatch or write authority.
+/// <paramref name="HostReason"/> is set only when the host chose the step itself; a model reply can never set it.</summary>
+public sealed record CommunicationProposal(CommunicationContext Context, AgentRole To, CommunicationDraft Draft,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? HostReason = null)
+{
+    /// <summary>True when the saved content still passes every structural and role check.</summary>
+    public bool IsValid() => (HostReason is null || HostStepReasons.IsValid(HostReason)) &&
+        AgentCommunication.Validate(Context, Draft) with { HostReason = HostReason } == this;
+}
 
-/// <summary>One previously committed communication, supplied by the durable store for reply/idempotency checks.</summary>
+/// <summary>One previously committed communication, supplied by the durable store for reply/idempotency checks.
+/// A host-chosen step has no lease, because no model wrote it.</summary>
 public sealed record CommunicationReceipt(long Sequence, CommunicationProposal Proposal, int Depth,
     string? SessionId = null, int SessionRevision = 0, string? LeaseId = null, DateTimeOffset? CreatedUtc = null);
 
@@ -26,6 +35,13 @@ public static class AgentCommunication
     public const int MaxConversationMessages = 64;
     public const int MaxReplyDepth = 8;
     public const int MaxSummaryCharacters = 1200;
+
+    /// <summary>Every message kind. <see cref="Validate"/> decides which of them a given role may send.</summary>
+    public static readonly IReadOnlyList<string> Kinds =
+    [
+        "ClarificationRequested", "ClarificationProvided", "Recommendation", "BlockerRaised", "ReviewRequested",
+        "FindingRaised", "FindingChallenged", "RepairRequested", "CompletionRequested",
+    ];
 
     public static CommunicationProposal Validate(CommunicationContext context, CommunicationDraft draft)
     {
@@ -62,7 +78,7 @@ public static class AgentCommunication
         string latestRunId)
     {
         var context = proposal.Context;
-        if (Validate(context, proposal.Draft) != proposal || delegation.ProjectId != context.ProjectId ||
+        if (!proposal.IsValid() || delegation.ProjectId != context.ProjectId ||
             source.Run.ProjectId != context.ProjectId || source.Run.Id != context.RunId)
         {
             throw new DomainException(ErrorCode.InvalidInput);

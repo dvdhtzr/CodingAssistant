@@ -1,6 +1,6 @@
 # Python lint configuration (Phase 0 guardrail, issue #244).
-# Reporting only: `ruff check` runs through `Test-CodingAssistant.ps1 -Style`
-# as an advisory check and does not fail validation yet.
+# Reporting only: run `ruff check tools tests infra` by hand.
+# It is an advisory check and does not fail validation yet.
 target-version = "py313"
 line-length = 100
 extend-exclude = [

@@ -9,13 +9,20 @@ Opening the gate is an **owner decision** requiring exact plan/version/hash appr
 
 ## The gate (code)
 
-`PilotExecutionAdmissionStore.RequireExecutablePolicy()` is **double-closed**:
+`PilotConsentPreview.RequireClosedPolicy` in `CodingAssistant.Domain` is **double-closed**:
 
-1. It requires a `RuntimeProfileRegistry` profile with `QualificationStatus == "QUALIFIED"`
-   **and** `ExecutableViaRegistry == true`. Today every profile is `UNQUALIFIED` / `false`
-   (`static-web`, `node-server`, `legacy-dotnet-pilot`).
-2. Even with a qualified profile it still throws `EVALUATION_EXECUTION_ADAPTER_NOT_QUALIFIED`
-   — a deliberate second stop for the #76 execution adapter.
+1. It requires a `RuntimeProfiles` entry with `QualificationStatus == "QUALIFIED"`
+   **and** `ExecutableViaRegistry == true`. Today `ExecutableViaRegistry` is `false` for every
+   profile. `static-web` is `QUALIFIED` for its verification lane only; `node-server` is
+   `UNQUALIFIED` and `legacy-dotnet-pilot` is `LEGACY_SCOPED_PILOT_ONLY`.
+2. Even with a qualified, executable profile it still throws
+   `EVALUATION_EXECUTION_ADAPTER_NOT_QUALIFIED`, a deliberate second stop for the #76
+   execution adapter. `PilotAdmissionTests` covers this.
+
+Each of its callers in `CodingAssistant.NativePilot` (`EfNativePilotAdmissions` and
+`EfNativeEvaluationLedger`) then throws the same error itself, so changing the policy alone opens
+nothing. The separate M1 start route always ends in `EXECUTION_UNAVAILABLE`
+(`M1IntentService.StartAsync`).
 
 Promotion therefore means: **qualify a runtime profile** *and* **qualify the execution adapter**
 *and* an explicit **owner policy decision** to lift the second stop, under exact plan/version/hash.
@@ -36,7 +43,7 @@ reach host Ollama; Git remote escape.
 **Rule: if any required negative test fails, autonomous execution is disabled on that platform** —
 a failed safety gate disables real coding, never a warning.
 
-### C. Qualified runtime profile — `RuntimeProfileRegistry` + [#111](https://github.com/dvdhtzr/CodingAssistant/issues/111)
+### C. Qualified runtime profile — `RuntimeProfiles` + [#111](https://github.com/dvdhtzr/CodingAssistant/issues/111)
 `static-web` must become `QUALIFIED` + `ExecutableViaRegistry`, backed by pinned
 `ToolchainImageDigest` + `EvaluatorImageDigest`, recorded `QualificationEvidence`, and its
 declared `RequiredIndependentTests` passing on a fresh disposable rootless guest per attempt:
@@ -54,6 +61,8 @@ inspection, exact lockfiles/hashes and provenance. Model-generated install scrip
 The host emits only `VERIFIED` / `BUILD_FAILED` / `TESTS_FAILED` / `VERIFICATION_BLOCKED` /
 `GENERATED_NOT_TESTED` from real logs/tests/versions/digests; complete checks →
 `CHECKS_PASSED_NOT_VERIFIED`, never auto-`VERIFIED`; evidence is independent of model text.
+(`PilotExecutionResults` was the v1 class. The current application has no class of that name; any
+future execution path must meet this rule.)
 
 ### F. Platform scope — [#76](https://github.com/dvdhtzr/CodingAssistant/issues/76) / [#111](https://github.com/dvdhtzr/CodingAssistant/issues/111) / [AGENTS.md](../AGENTS.md)
 The Windows runner needs its **own** positive + negative qualification; Linux/CI success never
@@ -72,7 +81,7 @@ Exact task/contract approval and original M1 isolation are retained.
 | Ten adversarial OS cases (B) | ✅ 10/10 on Windows + Linux CI — **trusted fixtures only** |
 | Static source gate: asset integrity, JS syntax (C) | ✅ implemented |
 | Plan-contract machinery: admission, immutable hash, provenance, idempotency, durable state, no-replay (A) | 🟡 built but wired only to frozen controls; generated-source dispatch is gate-closed |
-| **static-web profile → QUALIFIED + ExecutableViaRegistry** with pinned image digests (C) | 🟡 independent-test evidence gathered on the owner Windows host (see below); remaining: capture the pinned image digest + the owner-approved descriptor flip (`ExecutableViaRegistry` stays `false`) |
+| **static-web profile → QUALIFIED + ExecutableViaRegistry** with pinned image digests (C) | 🟡 independent-test evidence gathered on the owner Windows host (see below); image digest pinned and status `QUALIFIED` in `RuntimeProfiles`; remaining: the owner-approved change of `ExecutableViaRegistry`, which stays `false` |
 | **#76 execution adapter qualified on *generated* source**: positive + negative runs on the owner-qualified sandbox (A/B/F) | ❌ outstanding — the real remaining engineering |
 | **Owner lifts the second closed throw** under exact plan/version/hash (gate) | ❌ outstanding — owner decision |
 
@@ -92,13 +101,14 @@ AET-8 WINDOWS_TRUSTED_INTEGRATED_EVALUATOR_PASS
 Every static-web `RequiredIndependentTests` item passed positive and negative, with adversarial
 isolation (10/10) and confirmed cleanup, on a real Windows Docker Desktop guest; the gate stayed
 closed. Private evidence retained on the owner host (not in Git). **Trusted fixtures only — this is
-not generated-source execution.** Outstanding for C: capture the pinned image digest and the
-owner-approved descriptor change.
+not generated-source execution.** The report above predates the descriptor change: `static-web` has
+since been marked `QUALIFIED` with its image digest pinned. Outstanding for C: the owner-approved
+change of `ExecutableViaRegistry`.
 
 ## Bottom line
 
 The hard, security-critical machinery is largely proven **on trusted fixtures**: native lifecycle,
-evaluator, adversarial cases. The genuinely outstanding engineering is (1) qualify the static-web
-profile and (2) qualify the #76 adapter against **generated** source with positive + negative runs
+evaluator, adversarial cases. The genuinely outstanding engineering is (1) finish the static-web
+profile (C) and (2) qualify the #76 adapter against **generated** source with positive + negative runs
 on the owner Windows sandbox; then (3) the owner's executable-policy promotion. None can occur in a
 Linux/CI session — they are owner-Windows-host plus explicit authorization.

@@ -2,7 +2,7 @@
 
 Status: **runbook (not a pass).** This is the owner-host procedure for the
 **AET-6 live convergence** gate (G1 on the critical path in
-[CURRENT_HANDOFF.md](../CURRENT_HANDOFF.md)). It is the live-model complement to
+[CURRENT_HANDOFF.md](../../archive/docs/CURRENT_HANDOFF.md)). It is the live-model complement to
 the model-free convergence tripwires now asserted in the Phase 2 smoke
 (`RepairProgressStore.Evaluate`, PR #235). It is **source-only**, opens no
 execution gate, and does not change any security barrier. It elaborates
@@ -10,7 +10,7 @@ execution gate, and does not change any security barrier. It elaborates
 specific purpose of evidencing that the collaborate → independent review →
 repair loop **terminates correctly** on a live local model.
 
-Record the outcome in [AET_PROGRESS.md](../AET_PROGRESS.md) when complete
+Record the outcome in [AET_PROGRESS.md](../../archive/docs/AET_PROGRESS.md) when complete
 (command/commit/platform/outcome/evidence; absence of evidence is not a pass).
 
 ## Phase 0 — Preconditions (read once)
