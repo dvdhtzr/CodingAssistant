@@ -81,6 +81,12 @@ public sealed partial class VerificationScopeTests
         Assert.Equal(calls, host.Chat.DecisionCalls);
         await AssertHostChoiceAsync(client, project, url, "OnlyAllowedStep", kind, requestedRole);
         Assert.Equal(requestedRole is null ? "NotRequested" : "ReviewAdmitted", (await ReadDecisionAsync(client, url)).ReviewDispatchState);
+        await using (var db = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token))
+        {
+            // Clean reviews never produce a fix plan.
+            Assert.False(await db.RepairProposals.AnyAsync(p => p.ProjectId == project, Token));
+        }
+
         // Sending the same request again returns the saved decision.
         Assert.Equal(decision.Id, (await PostDecisionAsync(client, url, request)).Id);
     }
