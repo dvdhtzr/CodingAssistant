@@ -261,16 +261,9 @@ public sealed partial class JobRunner(
         {
             await _queue.Writer.WriteAsync(job.Id, CancellationToken.None); // Retry.
         }
-        else if (job.State == JobState.Succeeded && !stopping.IsCancellationRequested)
+        else if (job.NextStep == JobNextStep.Pending)
         {
-            try
-            {
-                await _handlers[job.Kind].AfterSucceededAsync(Context(job), stopping);
-            }
-            catch (Exception error)
-            {
-                LogProcessFailed(error, job.Id.Value); // The committed result remains authoritative.
-            }
+            await RunNextStepAsync(job, stopping);
         }
     }
 
@@ -312,7 +305,7 @@ public sealed partial class JobRunner(
         var outcome = await handler.RunAsync(Context(job), cancellation);
         if (outcome.Error is null)
         {
-            job.Succeed(clock.GetUtcNow());
+            job.Succeed(clock.GetUtcNow(), handler.HasNextStep(Context(job)));
         }
         else
         {
