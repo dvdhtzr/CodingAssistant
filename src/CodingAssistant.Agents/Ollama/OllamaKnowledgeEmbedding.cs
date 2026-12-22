@@ -98,7 +98,7 @@ internal sealed class OllamaKnowledgeEmbedding(InferenceGate gate, IModelCatalog
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
         {
             cancellation.ThrowIfCancellationRequested();
-            throw new DomainException(ErrorCode.LocalModelUnavailable);
+            throw new DomainException(ErrorCode.LocalModelUnavailable, exception);
         }
     }
 

@@ -108,9 +108,9 @@ internal sealed class OllamaModelCatalog(HttpMessageHandler? handler = null) : I
 
             return [.. found];
         }
-        catch (JsonException)
+        catch (JsonException exception)
         {
-            throw new DomainException(ErrorCode.LocalModelUnavailable);
+            throw new DomainException(ErrorCode.LocalModelUnavailable, exception);
         }
     }
 
@@ -162,7 +162,7 @@ internal sealed class OllamaModelCatalog(HttpMessageHandler? handler = null) : I
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
         {
             cancellation.ThrowIfCancellationRequested();
-            throw new DomainException(ErrorCode.LocalModelUnavailable);
+            throw new DomainException(ErrorCode.LocalModelUnavailable, exception);
         }
     }
 }

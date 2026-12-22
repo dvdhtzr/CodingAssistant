@@ -70,9 +70,9 @@ public static class AtlasImportEndpoints
         {
             graph = JsonSerializer.Deserialize<AtlasSnapshot>(import.GraphJson);
         }
-        catch (JsonException)
+        catch (JsonException exception)
         {
-            throw new DomainException(ErrorCode.AtlasSnapshotCorrupt);
+            throw new DomainException(ErrorCode.AtlasSnapshotCorrupt, exception);
         }
 
         return graph is not null && graph.RunId == import.Id && graph.SourceRevision == import.SourceRevision

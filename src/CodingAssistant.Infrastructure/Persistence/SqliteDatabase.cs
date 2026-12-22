@@ -162,7 +162,7 @@ internal sealed class SqliteSafetyInterceptor(SqliteDatabase database) : DbConne
         }
         catch (Exception exception) when (exception is UnauthorizedAccessException or IOException or InvalidOperationException)
         {
-            throw new DomainException(ErrorCode.PrivateDataUnavailable);
+            throw new DomainException(ErrorCode.PrivateDataUnavailable, exception);
         }
     }
 }

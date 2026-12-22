@@ -84,7 +84,7 @@ internal sealed class OllamaEngineerRoundTransport(HttpMessageHandler? handler =
         {
             outcome = cancellation.IsCancellationRequested ? "Cancelled" : "RequestFailed";
             cancellation.ThrowIfCancellationRequested();
-            throw new DomainException(ErrorCode.LocalModelUnavailable);
+            throw new DomainException(ErrorCode.LocalModelUnavailable, error);
         }
         finally
         {

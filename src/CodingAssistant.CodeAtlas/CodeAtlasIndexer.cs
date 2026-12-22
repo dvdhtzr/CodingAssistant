@@ -88,7 +88,7 @@ public static class CodeAtlasIndexer
 
     /// <summary>
     /// The later analyses, in order. A failed analysis is reported but never hides saved source or rolls back an
-    /// accepted source revision.
+    /// accepted source revision. The report names the types of the errors, not their messages: those can quote source.
     /// </summary>
     private static readonly Enrichment[] Enrichments =
     [
@@ -100,7 +100,7 @@ public static class CodeAtlasIndexer
         new("MARKUP_REFERENCE_ANALYSIS_UNAVAILABLE", CodeAtlasMarkupIndexer.Enrich),
     ];
 
-    private sealed record Enrichment(string Unavailable,
+    internal sealed record Enrichment(string Unavailable,
         Func<AtlasSnapshot, IReadOnlyList<EngineeringSourceFile>, AtlasSnapshot> Analyse)
     {
         public AtlasSnapshot Apply(AtlasSnapshot graph, IReadOnlyList<EngineeringSourceFile> files)
@@ -109,9 +109,12 @@ public static class CodeAtlasIndexer
             {
                 return Analyse(graph, files);
             }
-            catch (Exception)
+            catch (Exception exception)
             {
-                return graph with { Diagnostics = [.. graph.Diagnostics, Unavailable] };
+                return graph with
+                {
+                    Diagnostics = [.. graph.Diagnostics, Unavailable + ":" + DomainException.CauseOf(exception)],
+                };
             }
         }
     }

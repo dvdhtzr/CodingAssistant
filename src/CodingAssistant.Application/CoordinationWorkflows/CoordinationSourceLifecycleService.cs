@@ -102,8 +102,9 @@ public sealed partial class CoordinationSourceLifecycleService(ICoordinationSour
                 CancellationToken.None);
             return state.Entries.Count == 0;
         }
-        catch (Exception)
+        catch (Exception exception)
         {
+            LogReservationsUnknown(logger, exception, project.Value);
             return false; // Unknown outcome stays fail-closed.
         }
     }
@@ -215,6 +216,9 @@ public sealed partial class CoordinationSourceLifecycleService(ICoordinationSour
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Source coordination stopped or uncertain for project {ProjectId}")]
     private static partial void LogWakeFailed(ILogger logger, Exception exception, string projectId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Source reservations of project {ProjectId} could not be read; assuming there are some")]
+    private static partial void LogReservationsUnknown(ILogger logger, Exception exception, string projectId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Coordination cancellation signal failed for job {JobId}")]
     private static partial void LogCancellationFailed(ILogger logger, Exception exception, string jobId);

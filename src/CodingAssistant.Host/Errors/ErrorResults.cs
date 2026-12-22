@@ -38,6 +38,12 @@ public static class ErrorResults
             }
             catch (DomainException exception)
             {
+                if (exception.InnerException is { } cause)
+                {
+                    Logger(context).LogWarning("{Code} in {Endpoint}, caused by {Cause}", exception.Error.Code,
+                        context.HttpContext.GetEndpoint()?.DisplayName, DomainException.CauseOf(cause));
+                }
+
                 return For(exception.Error);
             }
             catch (OperationCanceledException) when (context.HttpContext.RequestAborted.IsCancellationRequested)
@@ -46,14 +52,14 @@ public static class ErrorResults
             }
             catch (Exception exception)
             {
-                var logger = context.HttpContext.RequestServices
-                    .GetRequiredService<ILoggerFactory>()
-                    .CreateLogger("CodingAssistant.Host.Errors");
-                var endpoint = context.HttpContext.GetEndpoint()?.DisplayName;
-                logger.LogError(exception, "Unhandled exception in {Endpoint}", endpoint);
+                Logger(context).LogError(exception, "Unhandled exception in {Endpoint}",
+                    context.HttpContext.GetEndpoint()?.DisplayName);
                 return For(ErrorCode.InternalError);
             }
         });
         return group;
     }
+
+    private static ILogger Logger(EndpointFilterInvocationContext context) => context.HttpContext.RequestServices
+        .GetRequiredService<ILoggerFactory>().CreateLogger("CodingAssistant.Host.Errors");
 }

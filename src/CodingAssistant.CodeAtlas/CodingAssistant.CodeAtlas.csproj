@@ -2,6 +2,7 @@
   <ItemGroup>
     <!-- The investigation code reads the same token stream as the indexer. -->
     <InternalsVisibleTo Include="CodingAssistant.Investigation" />
+    <InternalsVisibleTo Include="CodingAssistant.CodeAtlas.Tests" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../CodingAssistant.Application/CodingAssistant.Application.csproj" />

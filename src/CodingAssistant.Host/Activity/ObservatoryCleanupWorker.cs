@@ -1,4 +1,5 @@
 using CodingAssistant.Application.Observatory;
+using CodingAssistant.Domain;
 
 namespace CodingAssistant.Host.Activity;
 
@@ -39,9 +40,9 @@ internal sealed partial class ObservatoryCleanupWorker : BackgroundService
                     {
                         _ = await _retention.CleanupAsync(budget.Token);
                     }
-                    catch (Exception) when (!stoppingToken.IsCancellationRequested)
+                    catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
                     {
-                        LogUnavailable();
+                        LogUnavailable(DomainException.CauseOf(exception));
                     }
                     catch (Exception) when (stoppingToken.IsCancellationRequested)
                     {
@@ -58,6 +59,6 @@ internal sealed partial class ObservatoryCleanupWorker : BackgroundService
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Optional Observatory cleanup unavailable.")]
-    private partial void LogUnavailable();
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Optional Observatory cleanup unavailable: {Cause}")]
+    private partial void LogUnavailable(string cause);
 }

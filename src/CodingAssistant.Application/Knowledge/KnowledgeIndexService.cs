@@ -44,9 +44,9 @@ public sealed partial class KnowledgeIndexService(IKnowledgeIndexStore store, IK
             {
                 await store.StopAsync(request, CancellationToken.None);
             }
-            catch (Exception)
+            catch (Exception exception)
             {
-                LogStopFailed(request.RequestId);
+                LogStopFailed(exception, request.RequestId);
             }
 
             throw;
@@ -59,5 +59,5 @@ public sealed partial class KnowledgeIndexService(IKnowledgeIndexStore store, IK
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Knowledge index {RequestId} could not be stopped")]
-    private partial void LogStopFailed(string requestId);
+    private partial void LogStopFailed(Exception exception, string requestId);
 }

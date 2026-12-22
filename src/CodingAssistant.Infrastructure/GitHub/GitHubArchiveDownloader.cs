@@ -63,7 +63,7 @@ internal sealed class GitHubArchiveDownloader(HttpMessageHandler? handler = null
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
         {
             cancellation.ThrowIfCancellationRequested();
-            throw new DomainException(ErrorCode.AtlasRepositoryDownloadFailed);
+            throw new DomainException(ErrorCode.AtlasRepositoryDownloadFailed, exception);
         }
     }
 }
