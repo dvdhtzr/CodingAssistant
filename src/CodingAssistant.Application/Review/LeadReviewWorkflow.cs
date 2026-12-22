@@ -57,6 +57,10 @@ public interface ILeadReviewStore
     Task RecordRejectionAsync(ProjectId projectId, JobId id, string path, int attempt, string category,
         DateTimeOffset now, CancellationToken cancellation, AgentRole role = AgentRole.LeadSoftwareEngineer);
 
+    /// <summary>Saves how many unproven optional quotes of one accepted QA answer were left out, never their text.</summary>
+    Task RecordEvidenceLeftOutAsync(ProjectId projectId, JobId id, string path, int leftOut, DateTimeOffset now,
+        CancellationToken cancellation);
+
     Task<bool> StopAsync(ProjectId projectId, JobId id, LeadReviewState state, ErrorCode? error,
         DateTimeOffset now, CancellationToken cancellation, AgentRole role = AgentRole.LeadSoftwareEngineer);
 

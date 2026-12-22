@@ -609,6 +609,10 @@ public sealed class CoordinationSourceFenceTests(TestDatabase db) : IClassFixtur
                 {
                     await AssertRejectionRecordedAsync(new QaReviewHandler(Runner(), new RejectingReviewer(), reviewStore, null!,
                         leadAdmission), qaContext, "QaReviewOutputRejected");
+                    await using var saved = await db.Contexts.CreateDbContextAsync(Token);
+                    var leftOut = Assert.Single(await saved.ActivityEvents.Where(e => e.ProjectId == project.Id &&
+                        e.Kind == "QaReviewEvidenceLeftOut").ToListAsync(Token));
+                    Assert.EndsWith(""","leftOut":3}""", leftOut.PayloadJson, StringComparison.Ordinal);
                     return;
                 }
 
@@ -908,6 +912,7 @@ public sealed class CoordinationSourceFenceTests(TestDatabase db) : IClassFixtur
 
         public async Task<QaReviewResult> ReviewAsync(QaReviewRequest request, CancellationToken cancellation)
         {
+            await request.Snapshot.OnEvidenceLeftOut!(3);
             await request.Snapshot.OnRejected(2, "FIXTURE_REASON");
             throw new DomainException(ErrorCode.ModelOutputRejected);
         }

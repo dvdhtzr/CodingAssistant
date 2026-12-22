@@ -90,7 +90,7 @@ public sealed class ActivityCatalogTests
     [Fact]
     public void Catalog_carries_the_v1_kinds_and_the_job_kinds()
     {
-        Assert.Equal(143, ActivityCatalog.All.Count);
+        Assert.Equal(144, ActivityCatalog.All.Count);
         Assert.Equal(ActivityCategory.Diagnostics, ActivityCatalog.CategoryOf("JobNextStepStopped"));
         Assert.Equal(ActivityCategory.Team, ActivityCatalog.CategoryOf("RoleKnowledgeJobAdmitted"));
         Assert.Equal("Owner admitted exact role knowledge for one job", ActivityCatalog.LabelOf("RoleKnowledgeJobAdmitted"));
@@ -115,6 +115,7 @@ public sealed class ActivityCatalogTests
         Assert.Equal(ActivityCategory.Diagnostics, ActivityCatalog.CategoryOf("QaReviewCancelled"));
         Assert.Equal("Lead review answer rejected; not saved", ActivityCatalog.LabelOf("LeadReviewOutputRejected"));
         Assert.Equal("Static QA answer rejected; not saved", ActivityCatalog.LabelOf("QaReviewOutputRejected"));
+        Assert.Equal("Unproven optional QA quotes left out; findings unchanged", ActivityCatalog.LabelOf("QaReviewEvidenceLeftOut"));
         Assert.Equal(ActivityCategory.Diagnostics, ActivityCatalog.CategoryOf("LeadReviewCancelled"));
         Assert.Equal(ActivityCategory.Engineering, ActivityCatalog.CategoryOf("OllamaRequestStarted"));
         Assert.Equal("Waiting for local inference capacity", ActivityCatalog.LabelOf("OllamaRequestQueued"));

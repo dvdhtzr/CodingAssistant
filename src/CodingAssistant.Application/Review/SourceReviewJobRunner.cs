@@ -65,7 +65,15 @@ public sealed class SourceReviewJobRunner(ILeadReviewStore store, IModelCatalog 
                         _ = await store.RequireWorkAsync(project, job.Id, job.BindingSha256, cancellation, role);
                         await RequireModelAsync(project, role, work.Review, binding.LineageOrigin is not null, cancellation);
                         await RecordRejectionAsync(project, job.Id, role, file.Path, attempt, category, cancellation);
-                    });
+                    })
+                {
+                    OnEvidenceLeftOut = async count =>
+                    {
+                        _ = await store.RequireWorkAsync(project, job.Id, job.BindingSha256, cancellation, role);
+                        await RequireModelAsync(project, role, work.Review, binding.LineageOrigin is not null, cancellation);
+                        await RecordLeftOutAsync(project, job.Id, file.Path, count, cancellation);
+                    },
+                };
                 if (delegated)
                 {
                     request = request with
@@ -211,7 +219,14 @@ public sealed class SourceReviewJobRunner(ILeadReviewStore store, IModelCatalog 
                     {
                         await authority.RequireRoundAsync(round, cancellation);
                         await RecordRejectionAsync(project, job.Id, AgentRole.QaEngineer, current.Path, attempt, category, cancellation);
-                    });
+                    })
+                {
+                    OnEvidenceLeftOut = async count =>
+                    {
+                        await authority.RequireRoundAsync(round, cancellation);
+                        await RecordLeftOutAsync(project, job.Id, current.Path, count, cancellation);
+                    },
+                };
                 var invocation = new CoordinationLeadInvocation(round, current, authority, snapshot.ReviewedSource());
                 var request = new QaReviewRequest(snapshot with { Coordination = invocation }, work.Source.Run.Status);
                 await invocation.RequireCurrentAsync(cancellation);
@@ -256,6 +271,12 @@ public sealed class SourceReviewJobRunner(ILeadReviewStore store, IModelCatalog 
         string category, CancellationToken cancellation)
     {
         await store.RecordRejectionAsync(project, id, path, attempt, category, clock.GetUtcNow(), cancellation, role);
+        await notifier.NotifyAsync(project, CancellationToken.None);
+    }
+
+    private async Task RecordLeftOutAsync(ProjectId project, JobId id, string path, int count, CancellationToken cancellation)
+    {
+        await store.RecordEvidenceLeftOutAsync(project, id, path, count, clock.GetUtcNow(), cancellation);
         await notifier.NotifyAsync(project, CancellationToken.None);
     }
 

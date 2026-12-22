@@ -123,6 +123,53 @@ public sealed class QaSourceReviewerTests
         Assert.Contains("null for a finding that fits none", correction, StringComparison.Ordinal);
     }
 
+    private const string Evidence = """"criterionId":"notes-page:1","sourceExcerpt":"<h1>Notes</h1>","explanation":"The primary markup contains the heading." """";
+
+    [Theory]
+    [InlineData("sourceExcerpt\":\"<h1>Notes</h1>", "sourceExcerpt\":\"<h1> Notes </h1>")]
+    [InlineData("notes-page:1", "invented:1")]
+    public async Task Unproven_optional_evidence_is_left_out_and_counted_without_rejecting_the_answer(string before, string after)
+    {
+        var (request, rejections) = Request();
+        var counts = new List<int>();
+        var answer = Valid.Replace(Evidence.Trim(), Evidence.Trim().Replace(before, after, StringComparison.Ordinal), StringComparison.Ordinal);
+        Assert.NotEqual(Valid, answer);
+        var invoker = new ScriptedInvoker(answer);
+        var result = await Reviewer(invoker).ReviewAsync(request with
+        {
+            Snapshot = request.Snapshot with
+            {
+                OnEvidenceLeftOut = count =>
+                {
+                    counts.Add(count);
+                    return Task.CompletedTask;
+                },
+            },
+        }, Token);
+        Assert.Empty(result.Assessment.ImplementationEvidence);
+        Assert.Single(result.Assessment.Findings);
+        Assert.Single(result.Assessment.CrossFileObservations);
+        Assert.Equal([1], counts);
+        Assert.Empty(rejections);
+        Assert.Single(invoker.Calls);
+    }
+
+    [Theory]
+    [InlineData("criterionId\":\"notes-page:1\"", "criterionId\":null", "QA_IMPLEMENTATION_EVIDENCE")]
+    [InlineData("<h1>Notes</h1>", "missing", "QA_IMPLEMENTATION_EVIDENCE")]
+    [InlineData("The primary markup contains the heading.", "Too short.", "QA_TEXT")]
+    public void Optional_evidence_still_needs_its_shape_and_lengths(string before, string after, string expected)
+    {
+        var (request, _) = Request();
+        var s = request.Snapshot;
+        // The quote is not in the file either, so only the shape and length rules can reject these.
+        var item = Evidence.Trim().Replace(before, after, StringComparison.Ordinal).Replace("<h1>Notes</h1>", "<h1> Notes </h1>", StringComparison.Ordinal);
+        string? category = null;
+        Assert.Throws<DomainException>(() => QaReviewContract.Parse(Valid.Replace(Evidence.Trim(), item, StringComparison.Ordinal),
+            s.Plan, s.File, QaReviewContract.Companions(s.Architecture, s.File, s.Files), reason => category = reason));
+        Assert.Equal(expected, category);
+    }
+
     [Fact]
     public async Task Each_review_brings_its_own_schema_and_a_recheck_brings_none()
     {

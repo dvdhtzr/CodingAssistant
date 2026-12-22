@@ -81,7 +81,14 @@ public sealed partial class QaSourceReviewer(AgentPipeline pipeline, ILogger<QaS
                 var category = "QA_JSON_SCHEMA";
                 try
                 {
-                    var assessment = QaReviewContract.Parse(text, snapshot.Plan, snapshot.File, companions, reason => category = reason);
+                    var leftOut = 0;
+                    var assessment = QaReviewContract.Parse(text, snapshot.Plan, snapshot.File, companions,
+                        reason => category = reason, count => leftOut = count);
+                    if (leftOut > 0 && snapshot.OnEvidenceLeftOut is { } report)
+                    {
+                        await report(leftOut);
+                    }
+
                     return new AgentVerdict<QaReviewResult>.Accept(new QaReviewResult(assessment, Sha256Hex.Of(text).Value));
                 }
                 catch (DomainException error) when (error.Error == ErrorCode.ModelOutputRejected)

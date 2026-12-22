@@ -155,7 +155,9 @@ public sealed class LeadReviewRun
         var files = source.Sources;
         CompleteCore(reports, files, now, (report, file) => _ = QaReviewContract.Parse(
             QaReviewContract.WireJson(report.Assessment), source.Planning.LatestPlan!, file,
-            QaReviewContract.Companions(source.Planning.Architecture, file, files)));
+            QaReviewContract.Companions(source.Planning.Architecture, file, files),
+            // Unproven evidence was left out when the answer was accepted, so none may reach the saved report.
+            evidenceLeftOut: _ => throw new DomainException(Domain.ErrorCode.InvalidInput)));
     }
 
     private void CompleteCore<T>(IReadOnlyList<T> reports, IReadOnlyList<EngineeringSourceFile> files, DateTimeOffset now,

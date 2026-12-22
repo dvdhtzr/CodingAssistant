@@ -77,6 +77,7 @@ public static class ActivityCatalog
         ["QaAtlasInspected"] = (ActivityCategory.Engineering, "QA Code Atlas inspection recorded"),
         ["QaReviewCompleted"] = (ActivityCategory.Engineering, "Static QA completed; no tests executed"),
         ["QaReviewOutputRejected"] = (ActivityCategory.Diagnostics, "Static QA answer rejected; not saved"),
+        ["QaReviewEvidenceLeftOut"] = (ActivityCategory.Diagnostics, "Unproven optional QA quotes left out; findings unchanged"),
         ["QaReviewFailed"] = (ActivityCategory.Diagnostics, "Static QA stopped safely"),
         ["QaReviewInterrupted"] = (ActivityCategory.Diagnostics, "Static QA interrupted"),
         ["QaReviewCancelled"] = (ActivityCategory.Diagnostics, "Static QA cancelled by owner"),

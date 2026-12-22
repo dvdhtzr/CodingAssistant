@@ -120,6 +120,34 @@ public sealed class QaReviewWorkflowTests(TestHost testHost) : VerificationScope
     }
 
     [Fact]
+    public async Task Left_out_optional_Qa_quotes_are_recorded_as_a_count_only()
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        var original = host.Chat.QaReply;
+        try
+        {
+            host.Chat.QaReply = original.Replace("\"implementationEvidence\":[]", """
+                "implementationEvidence":[
+                 {"criterionId":"notes-page:1","sourceExcerpt":"<h1>Notes</h1>","explanation":"The page includes notes markup."},
+                 {"criterionId":"notes-page:1","sourceExcerpt":"UNPROVEN QUOTE","explanation":"This text is not in the page."},
+                 {"criterionId":"invented:1","sourceExcerpt":"<h1>Notes</h1>","explanation":"This criterion is not in the plan."}]
+                """, StringComparison.Ordinal);
+            var qa = await RunQaAsync(project, run, client);
+            Assert.Equal("Reviewed", qa.State);
+            Assert.Equal("<h1>Notes</h1>", Assert.Single(Assert.Single(qa.Reports).Assessment.ImplementationEvidence).SourceExcerpt);
+            await using var context = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token);
+            var saved = Assert.Single(await context.ActivityEvents.Where(e => e.ProjectId == project && e.Kind == "QaReviewEvidenceLeftOut").ToListAsync(Token));
+            Assert.Equal(qa.Id, saved.ReferenceId);
+            Assert.Equal("""{"path":"index.html","leftOut":2}""", saved.PayloadJson);
+        }
+        finally
+        {
+            host.Chat.QaReply = original;
+        }
+    }
+
+    [Fact]
     public async Task Qa_admission_and_cancellation_use_the_shared_active_review_fence()
     {
         var (project, run, _) = await SeedAsync();

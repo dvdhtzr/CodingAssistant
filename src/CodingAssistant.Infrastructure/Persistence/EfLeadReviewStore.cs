@@ -115,6 +115,26 @@ internal sealed partial class EfLeadReviewStore(IDbContextFactory<AppDbContext> 
             return true;
         }, cancellation);
 
+    public Task RecordEvidenceLeftOutAsync(ProjectId projectId, JobId id, string path, int leftOut, DateTimeOffset now,
+        CancellationToken cancellation) =>
+        TransactionAsync(async context =>
+        {
+            var review = await FindAsync(context, projectId, id, AgentRole.QaEngineer, cancellation);
+            if (review.State != LeadReviewState.Running)
+            {
+                throw new DomainException(ErrorCode.InvalidState);
+            }
+
+            if (!SourceRules.IsSafePath(path) || leftOut is < 1 or > 4)
+            {
+                throw new DomainException(ErrorCode.InvalidInput);
+            }
+
+            Activity(context, review, AgentRole.QaEngineer, "ReviewEvidenceLeftOut", now, JsonSerializer.Serialize(new { path, leftOut }));
+            await context.SaveChangesAsync(cancellation);
+            return true;
+        }, cancellation);
+
     public Task<bool> StopAsync(ProjectId projectId, JobId id, LeadReviewState state, ErrorCode? error,
         DateTimeOffset now, CancellationToken cancellation, AgentRole role = AgentRole.LeadSoftwareEngineer) =>
         TransactionAsync(async context =>
