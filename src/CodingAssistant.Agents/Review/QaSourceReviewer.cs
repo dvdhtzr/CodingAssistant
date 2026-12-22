@@ -25,6 +25,7 @@ public sealed partial class QaSourceReviewer(AgentPipeline pipeline, ILogger<QaS
         Summary 16-1600 chars; 0-6 findings with severity (Critical, Major or Minor), requirement, evidence,
         recommendation, criterionId (nullable), sourceExcerpt (nullable for Minor only).
         Use the exact supplied criterion ID and exact requirement text when linked to a criterion.
+        Set a finding's criterionId to null when no approved criterion fits the problem; never choose the nearest one.
         Each blocking finding requires an exact verbatim primary-source excerpt of 8-240 characters.
         Evidence and recommendation 12-500 chars; 1-6 manual checks of 12-350 chars.
         Optional implementationEvidence (0-4): criterionId, exact primary sourceExcerpt, explanation (12-240 chars).
@@ -165,14 +166,14 @@ public sealed partial class QaSourceReviewer(AgentPipeline pipeline, ILogger<QaS
             "QA_SHAPE" => "Supply findings (0-6), manualChecks (1-6 strings), implementationEvidence (0-4), and crossFileObservations (0-3).",
             "QA_TEXT" => "Meet all documented text length bounds and avoid unsupported control characters.",
             "QA_SEVERITY" => "Use exactly Critical, Major or Minor for every finding.",
-            "QA_CRITERION" => "Copy the exact supplied criterion ID and its entire requirement text for each linked finding.",
+            "QA_CRITERION" => "Copy the exact supplied criterion ID, or set criterionId to null when no approved criterion fits the problem.",
             "QA_PRIMARY_EVIDENCE" => "Ground each blocking finding in a contiguous verbatim primary-file excerpt of 8-240 characters.",
             "QA_IMPLEMENTATION_EVIDENCE" => "Use only supplied criterion IDs and exact contiguous primary-file excerpts in implementationEvidence.",
             "QA_COMPANION_EVIDENCE" => "Use only admitted companion paths and exact contiguous excerpts; no inventory-only claims.",
             "QA_SIZE" => "Keep the complete JSON response nonempty and within 18000 characters.",
             _ => "Return a complete response within the documented JSON contract.",
         }) + " Reassess the supplied primary and admitted companion source. " +
-        "Return only the required JSON using exact supplied criterion IDs, requirement text and verbatim excerpts. " +
+        "Return only the required JSON using exact supplied criterion IDs (null for a finding that fits none), requirement text and verbatim excerpts. " +
         "Do not merely replace a quotation to preserve a claim. Uncertain concerns belong in actionable manualChecks. " +
         "Never report tests passed.";
 

@@ -111,6 +111,19 @@ public sealed class QaSourceReviewerTests
     }
 
     [Fact]
+    public async Task Qa_is_told_to_name_no_criterion_when_none_fits()
+    {
+        var (request, rejections) = Request();
+        var invoker = new ScriptedInvoker(Valid.Replace("notes-page:1", "invented:1", StringComparison.Ordinal), Valid);
+        await Reviewer(invoker).ReviewAsync(request, Token);
+        Assert.Contains("criterionId to null when no approved criterion fits", invoker.Calls[0].Policy, StringComparison.Ordinal);
+        Assert.Equal(["1:QA_CRITERION"], rejections);
+        var correction = invoker.Calls[1].Messages[^1].Text;
+        Assert.Contains("criterionId to null when no approved criterion fits", correction, StringComparison.Ordinal);
+        Assert.Contains("null for a finding that fits none", correction, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Each_review_brings_its_own_schema_and_a_recheck_brings_none()
     {
         var (request, _) = Request();
