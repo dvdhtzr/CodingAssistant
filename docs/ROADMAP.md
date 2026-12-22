@@ -13,7 +13,7 @@ A review of the whole codebase produced six milestones. The [full findings](http
 | **C. Leftovers** | Finished campaign material is out of the way, and the documents describe the application that exists. |
 | **D. Checks** | Automated checks cover what they claim to cover. |
 | **E. Architecture** | Structural problems from the review are fixed. Starts after B and D. |
-| **F. Windows acceptance** | The owner accepts the result on Windows with real models. |
+| **F. Windows acceptance** | The owner accepts the result on Windows with real models, with the [checklist](WINDOWS_ACCEPTANCE.md). |
 
 ## Next: Adaptive Engineering Intelligence
 
