@@ -487,6 +487,17 @@ public abstract partial class VerificationScopeFixture(TestHost testHost) : ICla
           "resolution":"Inspect the listing logic.","verification":"Check rendering of a saved note."}]}
         """;
 
+    /// <summary>Three rejected answers leave three events with file, attempt and category, and nothing else.</summary>
+    private protected async Task AssertRejectionsAsync(ProjectId project, string review, string kind, string category)
+    {
+        await using var context = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token);
+        var events = await context.ActivityEvents.Where(e => e.ProjectId == project && e.Kind == kind)
+            .OrderBy(e => e.Sequence).ToListAsync(Token);
+        Assert.All(events, e => Assert.Equal(review, e.ReferenceId));
+        Assert.Equal(Enumerable.Range(1, 3).Select(attempt =>
+            $$"""{"path":"index.html","attempt":{{attempt}},"category":"{{category}}"}"""), events.Select(e => e.PayloadJson));
+    }
+
     private protected static string ProposalUrl(ProjectId project) => $"/api/projects/{project}/repair-proposals";
 
     private protected async Task<LeadReviewView> LeadWithFindingAsync(ProjectId project, string run, HttpClient client,

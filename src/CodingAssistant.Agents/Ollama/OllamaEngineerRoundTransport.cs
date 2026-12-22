@@ -48,7 +48,7 @@ internal sealed class OllamaEngineerRoundTransport(HttpMessageHandler? handler =
 
             if (!response.IsSuccessStatusCode)
             {
-                throw new DomainException(ErrorCode.LocalModelUnavailable);
+                throw new DomainException(OllamaErrorReply.Code(await OllamaErrorReply.ReadAsync(response.Content, deadline.Token)));
             }
 
             outcome = "AnswerRejected";

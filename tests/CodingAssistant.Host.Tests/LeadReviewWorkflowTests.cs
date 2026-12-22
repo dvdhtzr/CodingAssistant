@@ -205,6 +205,7 @@ public sealed class LeadReviewWorkflowTests(TestHost testHost) : VerificationSco
             Assert.Equal(ErrorCode.ModelOutputRejected.Code, view.ErrorCode);
             Assert.Empty(view.Reports);
             Assert.False(view.Verified);
+            await AssertRejectionsAsync(project, admitted.Id, "LeadReviewOutputRejected", "REVIEW_FINDINGS_SHAPE");
         }
         finally
         {

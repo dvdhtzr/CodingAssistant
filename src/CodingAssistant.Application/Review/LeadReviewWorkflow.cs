@@ -53,6 +53,10 @@ public interface ILeadReviewStore
     Task CompleteQaAsync(ProjectId projectId, JobId id, string? binding, IReadOnlyList<QaReviewCandidate> results,
         DateTimeOffset now, CancellationToken cancellation);
 
+    /// <summary>Saves why one answer was not accepted: file, attempt and host category, never the model's text.</summary>
+    Task RecordRejectionAsync(ProjectId projectId, JobId id, string path, int attempt, string category,
+        DateTimeOffset now, CancellationToken cancellation, AgentRole role = AgentRole.LeadSoftwareEngineer);
+
     Task<bool> StopAsync(ProjectId projectId, JobId id, LeadReviewState state, ErrorCode? error,
         DateTimeOffset now, CancellationToken cancellation, AgentRole role = AgentRole.LeadSoftwareEngineer);
 

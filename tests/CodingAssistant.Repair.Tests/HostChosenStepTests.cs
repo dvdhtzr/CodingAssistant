@@ -31,6 +31,25 @@ public sealed class HostChosenStepTests(TestHost testHost) : VerificationScopeFi
         await AssertHostChoiceAsync(client, project, DecisionUrl(project, session), "ModelDidNotAnswer", "ReviewRequested", "LeadSoftwareEngineer");
     }
 
+    [Fact]
+    public async Task Aborted_answers_are_asked_again_and_then_end_in_a_recorded_host_choice()
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        var session = await StartCollaborationAsync(client, project, run);
+        var calls = host.Chat.DecisionCalls;
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            host.Chat.DecisionReplies.Enqueue(ScriptedChat.AbortedAnswer);
+        }
+
+        var decision = await PostDecisionAsync(client, DecisionUrl(project, session), await DecisionRequestAsync(project, session));
+
+        Assert.Equal(JobState.Succeeded, (await WaitDecisionAsync(decision)).State);
+        Assert.Equal(calls + 3, host.Chat.DecisionCalls);
+        await AssertHostChoiceAsync(client, project, DecisionUrl(project, session), "ModelRepliesRejected", "ReviewRequested", "LeadSoftwareEngineer");
+    }
+
     [Theory]
     [InlineData(true, false, "ReviewRequested", "QaEngineer")]
     [InlineData(false, true, "ReviewRequested", "LeadSoftwareEngineer")]

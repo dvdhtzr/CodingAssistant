@@ -90,7 +90,10 @@ public sealed partial class OllamaChatClient(string model, AgentPurpose purpose,
                 if (!response.IsSuccessStatusCode)
                 {
                     outcome = "HttpError";
-                    throw new DomainException(ErrorCode.LocalModelUnavailable);
+                    var reason = await OllamaErrorReply.ReadAsync(response.Content, cancellationToken);
+                    var code = OllamaErrorReply.Code(reason);
+                    LogHttpError(purpose, (int)response.StatusCode, reason ?? "no error text", code.Code);
+                    throw new DomainException(code);
                 }
 
                 payload = await response.Content.ReadAsStringAsync(cancellationToken);
@@ -188,6 +191,7 @@ public sealed partial class OllamaChatClient(string model, AgentPurpose purpose,
     {
         AgentPurpose.Interview => ProductOwnerContracts.InterviewOutputSchema,
         AgentPurpose.BehavioralContractReview => BehavioralVerdictSchema,
+        AgentPurpose.LeadSoftwareEngineer => LeadFileSchema,
         AgentPurpose.QaEngineer => QaFileSchema,
         AgentPurpose.CausalEvidenceSelection => CausalSelectionContract.ResponseSchema,
         AgentPurpose.McpFixtureSelection => McpSelectionSchema,
@@ -362,4 +366,7 @@ public sealed partial class OllamaChatClient(string model, AgentPurpose purpose,
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Ollama {Purpose} output rejected: {Summary} result={Code}")]
     private partial void LogRejected(AgentPurpose purpose, string summary, string code);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Ollama {Purpose} request failed: HTTP {Status}: {Reason} result={Code}")]
+    private partial void LogHttpError(AgentPurpose purpose, int status, string reason, string code);
 }

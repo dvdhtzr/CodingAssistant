@@ -4,6 +4,7 @@ using CodingAssistant.Agents.Ollama;
 using CodingAssistant.Application.Agents;
 using CodingAssistant.Domain;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CodingAssistant.Agents.Tests;
@@ -162,6 +163,76 @@ public sealed class OllamaChatClientTests
         Assert.Equal(code, error.Error.Code);
     }
 
+    [Theory]
+    [InlineData("""{"error":"prediction aborted, token repeat limit reached"}""", "MODEL_OUTPUT_ABORTED")]
+    [InlineData("""{"error":"model runner has unexpectedly stopped"}""", "LOCAL_MODEL_UNAVAILABLE")]
+    [InlineData("""{"error":"other: prediction aborted, token repeat limit reached"}""", "LOCAL_MODEL_UNAVAILABLE")]
+    [InlineData("""{"error":500}""", "LOCAL_MODEL_UNAVAILABLE")]
+    [InlineData("not json", "LOCAL_MODEL_UNAVAILABLE")]
+    [InlineData("", "LOCAL_MODEL_UNAVAILABLE")]
+    public async Task Only_the_repeated_token_abort_is_an_aborted_answer(string body, string code)
+    {
+        using var handler = new RecordingHandler(HttpStatusCode.InternalServerError, body);
+        using var client = new OllamaChatClient("qwen3.5:9b", AgentPurpose.LeadSoftwareEngineer,
+            NullLogger<OllamaChatClient>.Instance, handler);
+
+        var error = await Assert.ThrowsAsync<DomainException>(() =>
+            client.GetResponseAsync([new ChatMessage(ChatRole.User, "u")], new ChatOptions { Instructions = "x" }, Token));
+
+        Assert.Equal(code, error.Error.Code);
+        Assert.Equal(code, OperationalDecision.SafeCode(error.Error));
+    }
+
+    [Fact]
+    public async Task Ollama_error_text_is_logged_on_one_line_within_300_characters()
+    {
+        var text = "runner stopped\r\nforged line " + new string('x', 400);
+        using var handler = new RecordingHandler(HttpStatusCode.InternalServerError, "{\"error\":" + JsonSerializer.Serialize(text) + "}");
+        var logger = new RecordingLogger<OllamaChatClient>();
+        using var client = new OllamaChatClient("qwen3.5:9b", AgentPurpose.LeadSoftwareEngineer, logger, handler);
+
+        await Assert.ThrowsAsync<DomainException>(() =>
+            client.GetResponseAsync([new ChatMessage(ChatRole.User, "u")], new ChatOptions { Instructions = "x" }, Token));
+
+        var line = Assert.Single(logger.Lines);
+        Assert.Contains("HTTP 500: runner stopped  forged line xxx", line, StringComparison.Ordinal);
+        Assert.EndsWith("result=LOCAL_MODEL_UNAVAILABLE", line, StringComparison.Ordinal);
+        Assert.DoesNotContain(line, char.IsControl);
+        Assert.Equal(300 - "runner stopped  forged line ".Length, line.Count(c => c == 'x'));
+    }
+
+    [Fact]
+    public async Task Lead_review_asks_for_the_exact_contract_schema()
+    {
+        var (client, handler) = Client(AgentPurpose.LeadSoftwareEngineer);
+        await client.GetResponseAsync([new ChatMessage(ChatRole.User, "source")], new ChatOptions { Instructions = "Lead" }, Token);
+        using var body = JsonDocument.Parse(handler.Body!);
+        var schema = body.RootElement.GetProperty("format");
+        Assert.Equal(JsonValueKind.Object, schema.ValueKind);
+        Assert.False(schema.GetProperty("additionalProperties").GetBoolean());
+        Assert.Equal(["disposition", "summary", "findings"], Strings(schema.GetProperty("required")));
+        var properties = schema.GetProperty("properties");
+        Assert.Equal(["Approved", "ApprovedWithRecommendations", "ChangesRequested", "ClarificationRequested", "InsufficientEvidence"],
+            Strings(properties.GetProperty("disposition").GetProperty("enum")));
+        Assert.Equal((12, 1600), Bounds(properties.GetProperty("summary")));
+        Assert.Equal(6, properties.GetProperty("findings").GetProperty("maxItems").GetInt32());
+        var finding = properties.GetProperty("findings").GetProperty("items");
+        Assert.False(finding.GetProperty("additionalProperties").GetBoolean());
+        Assert.Equal(["severity", "category", "path", "line", "evidence", "impact", "resolution", "verification"],
+            Strings(finding.GetProperty("required")));
+        var fields = finding.GetProperty("properties");
+        Assert.Equal(["Critical", "Major", "Minor", "Advisory"], Strings(fields.GetProperty("severity").GetProperty("enum")));
+        Assert.Equal(["Architecture", "Security", "Correctness", "Maintainability", "Performance", "Testability"],
+            Strings(fields.GetProperty("category").GetProperty("enum")));
+        Assert.Equal("integer", fields.GetProperty("line").GetProperty("type").GetString());
+        Assert.Equal((1, 500), Bounds(fields.GetProperty("evidence")));
+        Assert.All(new[] { "impact", "resolution", "verification" }, name => Assert.Equal((8, 500), Bounds(fields.GetProperty(name))));
+
+        static string[] Strings(JsonElement values) => [.. values.EnumerateArray().Select(v => v.GetString()!)];
+        static (int, int) Bounds(JsonElement text) =>
+            (text.GetProperty("minLength").GetInt32(), text.GetProperty("maxLength").GetInt32());
+    }
+
     [Fact]
     public async Task Conversations_without_a_system_message_or_over_the_size_limit_are_refused()
     {
@@ -170,6 +241,18 @@ public sealed class OllamaChatClientTests
         await Assert.ThrowsAsync<DomainException>(() => client.GetResponseAsync([new ChatMessage(ChatRole.User, "u")], null, Token));
         await Assert.ThrowsAsync<DomainException>(() => client.GetResponseAsync(
             [.. Enumerable.Range(0, 36).Select(_ => new ChatMessage(ChatRole.User, "u"))], new ChatOptions { Instructions = "x" }, Token));
+    }
+
+    internal sealed class RecordingLogger<T> : ILogger<T>
+    {
+        public List<string> Lines { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) => Lines.Add(formatter(state, exception));
     }
 
     internal sealed class RecordingHandler(HttpStatusCode status, string body) : HttpMessageHandler

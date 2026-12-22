@@ -94,6 +94,16 @@ public sealed class OllamaEngineerWireTests
     }
 
     [Fact]
+    public async Task Repeated_token_abort_is_an_aborted_answer()
+    {
+        using var handler = new Handler("""{"error":"prediction aborted, token repeat limit reached"}""",
+            status: HttpStatusCode.InternalServerError);
+        var error = await Assert.ThrowsAsync<DomainException>(() =>
+            new OllamaEngineerRoundTransport(handler).SendAsync(Model, Initial, true, false, false, Token));
+        Assert.Equal(ErrorCode.ModelOutputAborted, error.Error);
+    }
+
+    [Fact]
     public async Task Unqualified_content_type_and_tool_after_budget_are_denied()
     {
         using var wrongType = new Handler("{}", "text/html");

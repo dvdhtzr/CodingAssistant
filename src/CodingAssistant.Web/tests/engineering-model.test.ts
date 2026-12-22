@@ -91,6 +91,11 @@ test('stopped engineering runs receive bounded human-readable diagnoses without 
   const diagnosis = runDiagnosis(rejected);
   assert.match(diagnosis?.title ?? '', /source contract/);
   assert.doesNotMatch(JSON.stringify(diagnosis), /bad\(\)/);
+  const aborted = runView(
+    { ...raw, run: { ...raw.run, state: 'Failed', errorCode: 'MODEL_OUTPUT_ABORTED' } },
+    project,
+  );
+  assert.match(runDiagnosis(aborted)?.title ?? '', /repeating itself/);
   const scope = runView(
     {
       ...raw,

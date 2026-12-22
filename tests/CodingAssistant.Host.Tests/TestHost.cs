@@ -312,6 +312,7 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
 
     /// <summary>A scripted decision that behaves like a request the transport gave up on.</summary>
     public const string NoAnswer = "<no answer>";
+    public const string AbortedAnswer = "<aborted answer>";
 
     public ReplyGate? DelegatedReviewGate { get; set; }
     public string DecisionReply { get; set; } = """{"toAgent":"ProductOwner","kind":"ReviewRequested","summary":"Inspect the saved source independently.","requestedRole":"LeadSoftwareEngineer"}""";
@@ -494,6 +495,7 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
 
                 var decision = owner.DecisionReplies.TryDequeue(out var scripted) ? scripted : owner.DecisionReply;
                 return decision == NoAnswer ? throw new DomainException(ErrorCode.LocalModelUnavailable)
+                    : decision == AbortedAnswer ? throw new DomainException(ErrorCode.ModelOutputAborted)
                     : new ChatResponse(new ChatMessage(ChatRole.Assistant, decision));
             }
 

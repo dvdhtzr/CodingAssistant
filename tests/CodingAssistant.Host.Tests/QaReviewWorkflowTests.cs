@@ -99,6 +99,27 @@ public sealed class QaReviewWorkflowTests(TestHost testHost) : VerificationScope
     }
 
     [Fact]
+    public async Task Every_rejected_Qa_answer_is_recorded_with_its_reason_only()
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        var original = host.Chat.QaReply;
+        try
+        {
+            host.Chat.QaReply = "{}";
+            var response = await client.PostAsJsonAsync(QaUrl(project), await LeadRequestAsync(project, run), Token);
+            var admitted = (await response.Content.ReadFromJsonAsync<QaReviewView>(cancellationToken: Token))!;
+            var job = await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(admitted.Id), Token).WaitAsync(TestLimits.Stuck, Token);
+            Assert.Equal(ErrorCode.ModelOutputRejected.Code, job.ErrorCode);
+            await AssertRejectionsAsync(project, admitted.Id, "QaReviewOutputRejected", "QA_SHAPE");
+        }
+        finally
+        {
+            host.Chat.QaReply = original;
+        }
+    }
+
+    [Fact]
     public async Task Qa_admission_and_cancellation_use_the_shared_active_review_fence()
     {
         var (project, run, _) = await SeedAsync();

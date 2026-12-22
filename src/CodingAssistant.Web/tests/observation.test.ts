@@ -571,6 +571,14 @@ test('decision receipts distinguish Atlas completion, validation rejection and f
       null,
     );
   }
+  const aborted = {
+    ...rejected,
+    phase: 'Transport',
+    code: 'MODEL_OUTPUT_ABORTED',
+    category: null,
+    willRetry: null,
+  };
+  assert.deepEqual(decisionReceipt(make('TransportRejected', aborted)), aborted);
   assert.equal(decisionReceipt(make('CandidateAccepted', rejected)), null);
   assert.equal(
     decisionReceipt(make('ValidationRejected', { ...rejected, category: 'private-canary' })),
