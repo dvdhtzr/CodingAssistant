@@ -165,7 +165,7 @@ public sealed partial class VerificationScopeTests
             {
                 Assert.Equal("TechnicalLeadDeclinedRepair", result.Continuation!.Reason);
             }
-            else if (outcome == "Malformed")
+            else if (outcome is "Malformed" or "DeclineWithExample")
             {
                 // The host stopped the lineage; the model never answered usably.
                 Assert.Equal("ModelRepliesRejected", result.Continuation!.Reason);

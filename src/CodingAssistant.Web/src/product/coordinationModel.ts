@@ -44,7 +44,7 @@ export function decisionMessages(raw:unknown,s:BoundSession){
 export function hostChoice(m:Pick<Message,'hostReason'>):string|undefined{
   if(m.hostReason===null)return undefined;
   const reason:{[key:string]:string}={OnlyAllowedStep:'it was the only step the saved evidence allowed',
-    ModelRepliesRejected:'every model reply was rejected',ModelDidNotAnswer:'the model did not answer in time'};
+    ModelRepliesRejected:'every model reply was rejected',ModelDidNotAnswer:'the model did not answer'};
   return 'Chosen by the app, not the model: '+(reason[m.hostReason]??m.hostReason)+'.';
 }
 export type Message=ReturnType<typeof decisionMessages>[number];
