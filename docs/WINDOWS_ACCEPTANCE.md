@@ -11,7 +11,7 @@ Nothing here uses your real data, except one step that copies it. Everything run
 - Clone the branch to accept into a new folder. To test a stack of pull requests before merging any of them, use the branch of the last one, because it contains all the others. After merging, use `main`. The line ending setting matters: the Windows build fails without it.
 
 ```powershell
-$branch = 'claude/project-thread-19v4sl-missing-results'
+$branch = 'main'
 git clone -c core.autocrlf=true --branch $branch https://github.com/dvdhtzr/CodingAssistant.git C:\ca-acceptance
 cd C:\ca-acceptance
 ```
