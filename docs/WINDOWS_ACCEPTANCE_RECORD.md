@@ -112,6 +112,20 @@ call. No QA review existed yet.
 - Finding: `LOCAL_MODEL_UNAVAILABLE` hides the error text that Ollama returned.
 - Finding: the application does not retry a review after an HTTP 500.
 
+**Second Lead review: FAILED** on 2026-12-22 at 16:21:35 UTC, again with `LOCAL_MODEL_UNAVAILABLE`. The owner
+started it at 16:20:46 UTC. It made three model calls, all for `index.html`, and never reached `tests.html`.
+There was still no QA review.
+
+- Calls 1 and 2 returned complete answers (HTTP 200 after 19.91 and 21.64 seconds, about 1425 and 2008
+  tokens). The application rejected both in validation with `MODEL_OUTPUT_REJECTED`.
+- Call 3 ended like the first review: HTTP 500 after 6.77 seconds and about 588 tokens.
+- Finding: the reason for each rejection is not known. The application determines one, but the review job
+  discards it, and the rejected answers are not stored.
+- Finding: the page shows only the last error, so the two rejected answers are not visible there.
+
+**Usability:** dave reported at 16:22Z that the Quality & Delivery page does not make the next step clear:
+after the failed review the start buttons were hard to find among the evidence text.
+
 Milestone B's repair loop has only ever run against scripted model replies. If the reviews find no
 defect, plant one, as the checklist directs: a part 2 that never triggers an escalation leaves the
 least-proven behaviour in the application still unproven.
