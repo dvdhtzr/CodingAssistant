@@ -89,14 +89,28 @@ The report folder was copied to
 `%USERPROFILE%\source\repos\CodingAssistant-acceptance-evidence\part1-7a8573ca` on the owner's machine. It is
 not in the repository.
 
-### Part 2 — one real project: not run
+### Part 2 — one real project: in progress
 
-- [ ] Discovery, requirements, architecture and plan each end in something the owner can approve.
-- [ ] Source generation finishes.
+Runs on `7a8573ca`, with the project "Restaurant Bill". Its requirements deliberately include rules that small
+models often miss: strict number input, and amounts in whole cents.
+
+- [ ] Discovery, requirements, architecture and plan each end in something the owner can approve. The owner
+  gave these approvals in the application. Still open: dave to confirm that no step needed a manual fix.
+- [x] Source generation finishes. 7 of 7 tasks completed, with one model call each, of 42 to 101 seconds.
 - [ ] The Lead and QA reviews finish.
 - [ ] A confirmed defect leads to a repair proposal, and no repair starts before the owner approves it.
 - [ ] After approval, the repair and its independent recheck finish.
 - [ ] No step needed a manual fix to a file or the database.
+
+**First Lead review: FAILED** on 2026-12-22 at 16:15:43 UTC with `LOCAL_MODEL_UNAVAILABLE`, after one model
+call. No QA review existed yet.
+
+- Ollama answered HTTP 500 after 17.27 seconds, when the model had written about 812 tokens. Ollama was
+  running, the model was loaded, and the logs show no memory error.
+- Probable cause, not proven: Ollama's limit on repeated tokens, which ends the answer with an HTTP 500.
+  Ollama 0.40.25 logs that reason only at debug level, and debug logging was off.
+- Finding: `LOCAL_MODEL_UNAVAILABLE` hides the error text that Ollama returned.
+- Finding: the application does not retry a review after an HTTP 500.
 
 Milestone B's repair loop has only ever run against scripted model replies. If the reviews find no
 defect, plant one, as the checklist directs: a part 2 that never triggers an escalation leaves the
@@ -117,5 +131,4 @@ least-proven behaviour in the application still unproven.
 
 ### Outcome
 
-Milestone F is **not accepted**: part 1 passed, parts 2 to 4 have not run. No run with real models has
-been recorded against this candidate.
+Milestone F is **not accepted**: part 1 passed, part 2 is in progress, and parts 3 and 4 have not run.
