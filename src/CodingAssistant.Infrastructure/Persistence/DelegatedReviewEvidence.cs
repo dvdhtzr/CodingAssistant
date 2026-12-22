@@ -94,11 +94,11 @@ internal static class DelegatedReviewEvidence
         var receipt = row.Receipt();
         var reference = CommunicationSubmission.ReferenceFor(session.Id, revision, decision.Context);
         if (receipt.Proposal.Context != decision.Context || receipt.SessionRevision != revision || row.CreatedUtc < job.CreatedUtc ||
-            !await db.InferenceLeases.AnyAsync(l => l.ProjectId == project && l.Id == row.LeaseId &&
+            (receipt.Proposal.HostReason is null && !await db.InferenceLeases.AnyAsync(l => l.ProjectId == project && l.Id == row.LeaseId &&
                 l.Role == AgentRole.TechnicalLead && l.ReferenceId == reference && l.State == InferenceLeaseState.ResponseAccepted &&
                 l.Model == decision.Model && l.ModelDigest == decision.ModelDigest &&
                 l.SourceSha256 == decision.Context.SourceSha256 && l.ResponseSha256 != null &&
-                l.StartedUtc >= job.CreatedUtc, cancellation))
+                l.StartedUtc >= job.CreatedUtc, cancellation)))
         {
             throw new DomainException(ErrorCode.InferenceLeaseInterrupted);
         }

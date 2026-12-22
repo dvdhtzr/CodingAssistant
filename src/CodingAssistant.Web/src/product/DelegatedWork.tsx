@@ -4,7 +4,7 @@ import {useProjectQuery} from './scope';
 import {useOwnerAction} from './ownerAction';
 import {digest,id,rows,distinct,noExecution,sourcePath,messagePage,type Run,type Policy} from './engineeringModel';
 import {safeInteger} from './model';
-import {currentSession,decisionList,decisionMessages,decisionMessage,proposalView,proposalCurrent,grantRoot,grantPreview,lineagePreview,repairAdmission,sessionEligible,type BoundSession} from './coordinationModel';
+import {currentSession,decisionList,decisionMessages,decisionMessage,hostChoice,proposalView,proposalCurrent,grantRoot,grantPreview,lineagePreview,repairAdmission,sessionEligible,type BoundSession} from './coordinationModel';
 import type {ProductSchemas as A} from './generated/advanced.generated';
 
 type Prepared={label:string;phrase:string;execute:(signal:AbortSignal)=>Promise<unknown>};
@@ -97,7 +97,7 @@ export function DelegatedWork({session,run,policy,onBusy}:{session:BoundSession;
       <label>Saved task assignment<select value={assignment} disabled={disabled||!live} onChange={e=>setAssignment(Number(e.target.value))}><option value={0}>Select assignment</option>{saved.assignments.map(a=><option key={a.sequence} value={a.sequence}>#{a.sequence} · {a.workItemId} · {a.toAgent}</option>)}</select></label>
       <button disabled={disabled||!live||!assignment||!policy?.operations.includes('SendMessage')} onClick={startDecision}>Review Technical Lead decision request</button>
       {saved.decisions.map(d=>{const msg=decisionMessage(d,session,saved.messages);return <article className="task-card" key={d.id}><strong>{d.jobState} · assignment #{d.assignmentSequence}</strong><p>{d.outcome} · {d.reviewDispatchState}</p>
-        {msg&&<p>Product Owner hub route · {msg.kind} → {msg.to}: {msg.summary}</p>}{msg?.kind==='BlockerRaised'&&proposalCurrent(prop,session)&&prop!.unclassified.length>0&&<p>A fix plan for the review findings is saved and waiting for you. Nothing is repaired until you classify the findings and approve it.</p>}{d.errorCode&&<p>{d.errorCode}</p>}<p className="digest">Decision {d.id} · Message {d.messageSequence??'None'}</p>
+        {msg&&<p>Product Owner hub route · {msg.kind} → {msg.to}: {msg.summary}</p>}{msg&&hostChoice(msg)&&<p>{hostChoice(msg)}</p>}{msg?.kind==='BlockerRaised'&&proposalCurrent(prop,session)&&prop!.unclassified.length>0&&<p>A fix plan for the review findings is saved and waiting for you. Nothing is repaired until you classify the findings and approve it.</p>}{d.errorCode&&<p>{d.errorCode}</p>}<p className="digest">Decision {d.id} · Message {d.messageSequence??'None'}</p>
         {msg&&['LeadSoftwareEngineer','QaEngineer'].includes(msg.to)&&d.reviewDispatchState!=='ReviewAdmitted'&&<button disabled={disabled||!live} onClick={()=>prepare('Dispatch exact structured independent review','DISPATCH REVIEW '+d.id,s=>action.client.advanced('V9DispatchReview',action.projectId,s,{path:{sessionId,decisionId:d.id}}))}>Review independent dispatch</button>}
       </article>;})}
       {saved.reviews.map(r=><p key={r.reviewId}>{r.reviewer} · {r.jobState} · {r.reviewState} · <code className="digest">{r.reviewId}</code></p>)}

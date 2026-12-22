@@ -6,6 +6,7 @@ using CodingAssistant.Agents.Ollama;
 using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
+using CodingAssistant.Domain;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Projects;
 using CodingAssistant.Infrastructure.Persistence;
@@ -296,6 +297,9 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
     /// <summary>Decision answers to use before falling back to <see cref="DecisionReply"/>.</summary>
     public ConcurrentQueue<string> DecisionReplies { get; } = new();
 
+    /// <summary>A scripted decision that behaves like a request the transport gave up on.</summary>
+    public const string NoAnswer = "<no answer>";
+
     public ReplyGate? DelegatedReviewGate { get; set; }
     public string DecisionReply { get; set; } = """{"toAgent":"ProductOwner","kind":"ReviewRequested","summary":"Inspect the saved source independently.","requestedRole":"LeadSoftwareEngineer"}""";
 
@@ -475,8 +479,9 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
                     await gate.Release.Task;
                 }
 
-                return new ChatResponse(new ChatMessage(ChatRole.Assistant,
-                    owner.DecisionReplies.TryDequeue(out var decision) ? decision : owner.DecisionReply));
+                var decision = owner.DecisionReplies.TryDequeue(out var scripted) ? scripted : owner.DecisionReply;
+                return decision == NoAnswer ? throw new DomainException(ErrorCode.LocalModelUnavailable)
+                    : new ChatResponse(new ChatMessage(ChatRole.Assistant, decision));
             }
 
             if (instructions.Contains("Classify the exact independent review finding as Technical Lead.", StringComparison.Ordinal))
