@@ -12,7 +12,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed partial class VerificationScopeTests
+public sealed class LineageOperationalConvergenceTests(TestHost testHost) : VerificationScopeFixture(testHost)
 {
     private const string TwoLeadConcerns = """
         {"disposition":"ChangesRequested","summary":"Two static concerns about the notes entry page.",
@@ -23,9 +23,6 @@ public sealed partial class VerificationScopeTests
           "evidence":"<p>Empty listing</p>","impact":"The placeholder may be misleading.",
           "resolution":"Remove the placeholder.","verification":"Inspect the listing placeholder."}]}
         """;
-
-    private static string OperationalRepairReply(string body) =>
-        LineageRepairReply.Replace("<h1>Saved notes</h1><p>Repaired listing</p>", body, StringComparison.Ordinal);
 
     [Theory]
     [InlineData(3)]

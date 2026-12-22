@@ -18,5 +18,6 @@
     <Project Path="tests/CodingAssistant.Domain.Tests/CodingAssistant.Domain.Tests.csproj" />
     <Project Path="tests/CodingAssistant.Host.Tests/CodingAssistant.Host.Tests.csproj" />
     <Project Path="tests/CodingAssistant.Infrastructure.Tests/CodingAssistant.Infrastructure.Tests.csproj" />
+    <Project Path="tests/CodingAssistant.Repair.Tests/CodingAssistant.Repair.Tests.csproj" />
   </Folder>
 </Solution>

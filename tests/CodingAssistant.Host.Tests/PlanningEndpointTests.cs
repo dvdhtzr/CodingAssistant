@@ -15,8 +15,8 @@ public sealed class PlanningEndpointTests(TestHost host) : IClassFixture<TestHos
         return await response.Content.ReadFromJsonAsync<JsonElement>();
     }
 
-    internal static async Task Refused(HttpResponseMessage response, HttpStatusCode status, string code) =>
-        Assert.Equal((status, code), (response.StatusCode, await ProjectEndpointTests.ErrorOf(response)));
+    internal static Task Refused(HttpResponseMessage response, HttpStatusCode status, string code) =>
+        ApiErrors.Refused(response, status, code);
 
     private Task<(HttpClient Client, string Url, int Version, string Sha)> ApprovedAsync() => ApprovedAsync(host);
 

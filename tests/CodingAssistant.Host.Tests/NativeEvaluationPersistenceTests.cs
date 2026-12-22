@@ -10,37 +10,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed partial class VerificationScopeTests
+public sealed class NativeEvaluationPersistenceTests(TestHost testHost) : VerificationScopeFixture(testHost)
 {
-    internal sealed class LedgerEvidence(NativeEvaluationEvidence evidence) : INativeEvaluationEvidenceReader
-    {
-        public NativeEvaluationEvidence? Evidence { get; set; } = evidence;
-
-        public Task<NativeEvaluationEvidence?> ReadAsync(AppDbContext context, ProjectId projectId, string runId,
-            string behavioralReviewId, CancellationToken cancellation)
-        {
-            Assert.NotNull(context.Database.CurrentTransaction);
-            return Task.FromResult(Evidence);
-        }
-    }
-
-    internal async Task<(ProjectId Project, string Run, string Lease, NativeEvaluationIdentity Identity,
-        LedgerEvidence Evidence, EfNativeEvaluationLedger Ledger)> NativeLedgerAsync()
-    {
-        var (project, run, lease) = await SeedAsync();
-        var source = await ReadSourceAsync(project, run);
-        var input = EvaluationPlanningInput.Capture(source, StaticWebVerificationScope.Preview(source).ReviewBindingSha256!);
-        var contract = Contract(input);
-        var receipt = Reviewed(input, contract);
-        var preview = Preview(input, contract);
-        var identity = Bind(input, receipt, preview).Identity;
-        var evidence = new LedgerEvidence(new NativeEvaluationEvidence(receipt.Id, receipt.ProjectId, receipt.State,
-            receipt.EvaluatorSha256, receipt.ContractSha256, receipt.Contract, JsonSerializer.SerializeToElement(preview)));
-        var ledger = new EfNativeEvaluationLedger(host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>(),
-            evidence, new NativeEvaluationInspector(), TimeProvider.System);
-        return (project, run, lease, identity, evidence, ledger);
-    }
-
     [Fact]
     public async Task Native_ledger_round_trips_review_and_proposal_and_closes_authorization()
     {

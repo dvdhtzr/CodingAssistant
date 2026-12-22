@@ -11,7 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed partial class VerificationScopeTests
+public sealed class BehavioralMappingApprovalTests(TestHost testHost) : VerificationScopeFixture(testHost)
 {
     [Fact]
     public async Task Owner_mapping_approval_is_exact_durable_revocable_and_never_coverage_authority()
@@ -25,7 +25,7 @@ public sealed partial class VerificationScopeTests
         {
             using (var local = TestHost.Open(directory, retainDataDirectory: true, qualificationServices: Register))
             {
-                var fixture = new VerificationScopeTests(local);
+                var fixture = new BehavioralMappingApprovalTests(local);
                 var (seededProject, _, _, request) = await fixture.CoverageFixtureAsync();
                 project = seededProject;
                 using var client = local.CreateAuthenticatedClient();
@@ -120,7 +120,7 @@ public sealed partial class VerificationScopeTests
         {
             QualificationServices = services => services.AddSingleton<IBehavioralDriverEvidenceSource>(driver),
         };
-        var fixture = new VerificationScopeTests(local);
+        var fixture = new BehavioralMappingApprovalTests(local);
         var (project, _, _, request) = await fixture.CoverageFixtureAsync();
         var store = local.Services.GetRequiredService<IBehavioralMappingStore>();
         var proposal = await store.PrepareAsync(project, request, Token);
@@ -156,7 +156,7 @@ public sealed partial class VerificationScopeTests
         {
             QualificationServices = services => services.AddSingleton<IBehavioralDriverEvidenceSource>(driver),
         };
-        var fixture = new VerificationScopeTests(local);
+        var fixture = new BehavioralMappingApprovalTests(local);
         var (project, run, _, request) = await fixture.CoverageFixtureAsync();
         var store = local.Services.GetRequiredService<IBehavioralMappingStore>();
         var proposal = await store.PrepareAsync(project, request, Token);
@@ -191,7 +191,7 @@ public sealed partial class VerificationScopeTests
         {
             QualificationServices = services => services.AddSingleton<IBehavioralDriverEvidenceSource>(new MappingDriverFixture()),
         };
-        var fixture = new VerificationScopeTests(local);
+        var fixture = new BehavioralMappingApprovalTests(local);
         var (project, run, _) = await fixture.SeedAsync(outline: UncoveredCalculatorOutline);
         var source = await fixture.ReadSourceAsync(project, run);
         var review = new BehavioralReviewRequest(run, source.State.SourceFingerprint(), source.LineageSha256,
@@ -227,7 +227,7 @@ public sealed partial class VerificationScopeTests
             Environment.SetEnvironmentVariable(BehavioralDriverEvidenceSource.PinsVariable,
                 JsonSerializer.Serialize(pins, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
             using var local = new TestHost();
-            var fixture = new VerificationScopeTests(local);
+            var fixture = new BehavioralMappingApprovalTests(local);
             var (project, _, _, request) = await fixture.CoverageFixtureAsync();
             var store = local.Services.GetRequiredService<IBehavioralMappingStore>();
             var proposal = await store.PrepareAsync(project, request, Token);

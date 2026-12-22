@@ -55,13 +55,12 @@ public sealed class Ao4WorkflowMatrixTests
     public async Task Independent_review_and_repair_have_separate_observations()
     {
         using var host = NewHost();
-        var tests = new VerificationScopeTests(host);
-        await tests.Qa_and_Lead_share_the_ledger_but_cannot_read_or_cancel_each_others_reviews();
-        await tests.Lead_finding_is_repaired_rechecked_addressed_and_then_closed_by_the_owner();
-        await tests.Repair_output_outside_authorized_scope_fails_safely_without_saving_source_or_becoming_reviewable();
-        await tests.Staged_repair_keeps_first_stage_private_and_commits_all_or_none("success");
-        await tests.Staged_repair_keeps_first_stage_private_and_commits_all_or_none("rollback");
-        await tests.Staged_repair_keeps_first_stage_private_and_commits_all_or_none("cancel");
+        await new QaReviewWorkflowTests(host).Qa_and_Lead_share_the_ledger_but_cannot_read_or_cancel_each_others_reviews();
+        await new RepairCycleWorkflowTests(host).Lead_finding_is_repaired_rechecked_addressed_and_then_closed_by_the_owner();
+        await new RepairCycleWorkflowTests(host).Repair_output_outside_authorized_scope_fails_safely_without_saving_source_or_becoming_reviewable();
+        await new StagedRepairWorkflowTests(host).Staged_repair_keeps_first_stage_private_and_commits_all_or_none("success");
+        await new StagedRepairWorkflowTests(host).Staged_repair_keeps_first_stage_private_and_commits_all_or_none("rollback");
+        await new StagedRepairWorkflowTests(host).Staged_repair_keeps_first_stage_private_and_commits_all_or_none("cancel");
         await Ao4MatrixEvidence.RequireAsync(host, "LeadFileReview", "CandidateAccepted", Token);
         await Ao4MatrixEvidence.RequireAsync(host, "QaFileReview", "CandidateAccepted", Token);
         await Ao4MatrixEvidence.RequireAsync(host, "SoftwareEngineerRepair", "CandidateAccepted", Token);
@@ -73,10 +72,9 @@ public sealed class Ao4WorkflowMatrixTests
     public async Task Delegated_decisions_and_triage_record_validated_candidate_acceptances()
     {
         using var host = NewHost();
-        var tests = new VerificationScopeTests(host);
-        await tests.Technical_lead_job_commits_one_exact_lease_bound_message_and_dispatches_independent_lead_review();
-        await tests.Technical_lead_malformed_decisions_end_in_a_recorded_host_choice_after_three_attempts();
-        await tests.Technical_lead_triage_appends_exact_receipt_and_adaptive_plan_without_repair_or_plan_approval();
+        await new CollaborationDecisionWorkflowTests(host).Technical_lead_job_commits_one_exact_lease_bound_message_and_dispatches_independent_lead_review();
+        await new CollaborationDecisionWorkflowTests(host).Technical_lead_malformed_decisions_end_in_a_recorded_host_choice_after_three_attempts();
+        await new DelegatedTriageWorkflowTests(host).Technical_lead_triage_appends_exact_receipt_and_adaptive_plan_without_repair_or_plan_approval();
         await Ao4MatrixEvidence.RequireAsync(host, "TechnicalLeadCommunication", "CandidateAccepted", Token);
         await Ao4MatrixEvidence.RequireAsync(host, "TechnicalLeadDelegatedTriage", "CandidateAccepted", Token);
     }
@@ -107,22 +105,22 @@ public sealed class Ao4WorkflowMatrixTests
     {
         using (var host = NewHost())
         {
-            await new VerificationScopeTests(host).Owner_cancel_before_a_late_repair_reply_refuses_the_save_and_leaves_parent_and_child_unchanged();
+            await new RepairCycleWorkflowTests(host).Owner_cancel_before_a_late_repair_reply_refuses_the_save_and_leaves_parent_and_child_unchanged();
         }
 
         using (var host = NewHost())
         {
-            await new VerificationScopeTests(host).Restart_interrupts_an_inflight_repair_and_a_late_reply_neither_replays_inference_nor_saves_source();
+            await new RepairCycleWorkflowTests(host).Restart_interrupts_an_inflight_repair_and_a_late_reply_neither_replays_inference_nor_saves_source();
         }
 
         using (var host = NewHost())
         {
-            await new VerificationScopeTests(host).Revoked_lineage_rejects_late_recheck_without_refund_or_continuation();
+            await new LineageRepairWorkflowTests(host).Revoked_lineage_rejects_late_recheck_without_refund_or_continuation();
         }
 
         using (var host = NewHost())
         {
-            await new VerificationScopeTests(host).Revoked_lineage_refuses_late_source_commit_without_refunding_admission();
+            await new LineageRepairWorkflowTests(host).Revoked_lineage_refuses_late_source_commit_without_refunding_admission();
         }
     }
 
@@ -130,11 +128,10 @@ public sealed class Ao4WorkflowMatrixTests
     public async Task Lineage_and_issue_rechecks_and_behavioral_assessment_are_distinct()
     {
         using var host = NewHost();
-        var tests = new VerificationScopeTests(host);
-        await tests.Lineage_repair_consumes_once_and_automatically_rechecks_exact_child("Addressed", 8, "StaticConcernsAddressed");
-        await tests.Lineage_repair_consumes_once_and_automatically_rechecks_exact_child("NotAddressed", 8, "Ready");
-        await tests.Standalone_issue_verification_pins_original_occurrence_and_current_candidate_without_closing_issue(false);
-        await tests.Behavioral_review_requires_real_role_receipts_for_exact_evaluator_and_never_authorizes_execution("Addressed", "Reviewed");
+        await new LineageRepairWorkflowTests(host).Lineage_repair_consumes_once_and_automatically_rechecks_exact_child("Addressed", 8, "StaticConcernsAddressed");
+        await new LineageRepairWorkflowTests(host).Lineage_repair_consumes_once_and_automatically_rechecks_exact_child("NotAddressed", 8, "Ready");
+        await new StandaloneIssueVerificationTests(host).Standalone_issue_verification_pins_original_occurrence_and_current_candidate_without_closing_issue(false);
+        await new BehavioralContractAcceptanceTests(host).Behavioral_review_requires_real_role_receipts_for_exact_evaluator_and_never_authorizes_execution("Addressed", "Reviewed");
         await Ao4MatrixEvidence.RequireAsync(host, "LineageRecheck", "TransportReturned", Token, missingLeaseAllowed: true);
         // The existing issue/behavioral fixtures deliberately delete a receipt to
         // prove that its authoritative readback fails closed.

@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Tests of the repair workflows: proposals, lineage, recovery, delegation, escalation and reset. They start many hosts, and hosts in
+       one process wait for each other, so these run in a process of their own beside CodingAssistant.Host.Tests. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <!-- Measuring code to optimize it later costs more here than it returns: each process lives a few minutes. -->
+    <TieredPGO>false</TieredPGO>
+    <!-- Shares the test host and fixtures of CodingAssistant.Host.Tests, and with them the namespace. -->
+    <RootNamespace>CodingAssistant.Host.Tests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Compile Include="../CodingAssistant.Host.Tests/TestHost.cs" Link="Shared/TestHost.cs" />
+    <Compile Include="../CodingAssistant.Host.Tests/PreparedDatabase.cs" Link="Shared/PreparedDatabase.cs" />
+    <Compile Include="../CodingAssistant.Host.Tests/SharedWorkflowSteps.cs" Link="Shared/SharedWorkflowSteps.cs" />
+    <Compile Include="../CodingAssistant.Host.Tests/Fixtures/*.cs" Link="Shared/%(Filename)%(Extension)" />
+    <Compile Include="../Shared/PlanningScenario.cs" Link="Shared/PlanningScenario.cs" />
+    <Compile Include="../Shared/PilotQualificationFixture.cs" Link="Shared/PilotQualificationFixture.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
+    <ProjectReference Include="../../src/CodingAssistant.Host/CodingAssistant.Host.csproj" />
+    <ProjectReference Include="../../src/CodingAssistant.NativePilot/CodingAssistant.NativePilot.csproj" />
+  </ItemGroup>
+</Project>

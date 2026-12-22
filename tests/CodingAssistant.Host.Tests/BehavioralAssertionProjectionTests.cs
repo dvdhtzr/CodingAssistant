@@ -3,7 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed partial class VerificationScopeTests
+public sealed class BehavioralAssertionProjectionTests(TestHost testHost) : VerificationScopeFixture(testHost)
 {
     [Fact]
     public async Task Typed_assertion_projection_preserves_exact_actions_values_and_order()

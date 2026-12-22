@@ -14,7 +14,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed partial class VerificationScopeTests
+public sealed class LineageIntegratedAcceptanceTests(TestHost testHost) : VerificationScopeFixture(testHost)
 {
     [Fact]
     public async Task Initial_lineage_admission_contention_consumes_once_and_new_host_recovers_unscheduled_job_without_replay()
@@ -35,7 +35,7 @@ public sealed partial class VerificationScopeTests
             string digest;
             using (first)
             {
-                var fixture = new VerificationScopeTests(first);
+                var fixture = new LineageIntegratedAcceptanceTests(first);
                 (project, rootRun, _) = await fixture.SeedAsync();
                 using var client = first.CreateAuthenticatedClient();
                 var (session, authority, request) = await fixture.PrepareLineageRepairAsync(project, rootRun, client, 3);

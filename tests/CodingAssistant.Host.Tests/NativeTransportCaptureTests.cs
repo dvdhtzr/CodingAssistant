@@ -8,7 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed partial class VerificationScopeTests
+public sealed class NativeTransportCaptureTests(TestHost testHost) : VerificationScopeFixture(testHost)
 {
     private async Task<(ProjectId Project, string Run, string Lease, NativeEvaluationReview Review,
         NativeExecutionProposal Proposal, LedgerEvidence Evidence, EfNativeEvaluationLedger Ledger)> TransportLedgerAsync()

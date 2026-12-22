@@ -10,11 +10,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed partial class VerificationScopeTests
+public sealed class RepairRecoveryWorkflowTests(TestHost testHost) : VerificationScopeFixture(testHost)
 {
-    private static string RecoveryUrl(ProjectId project, string proposalId) =>
-        $"/api/projects/{project}/repair-proposals/{proposalId}/recovery";
-
     private static async Task<JsonElement> ReadRecoveryAsync(HttpClient client, ProjectId project, string proposalId)
     {
         using var response = await client.GetAsync(RecoveryUrl(project, proposalId), Token);
@@ -157,7 +154,7 @@ public sealed partial class VerificationScopeTests
             using var response = await client.PostAsJsonAsync(RepairUrl(project), AlternateRepairRequest(classified, "index.html"), Token);
 
             Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-            Assert.Equal("STALE_SOURCE_RUN", await ProjectEndpointTests.ErrorOf(response));
+            Assert.Equal("STALE_SOURCE_RUN", await ApiErrors.CodeOf(response));
         }
         finally
         {
@@ -175,7 +172,7 @@ public sealed partial class VerificationScopeTests
         var request = new { proposalId = classified.Id, proposalSha256 = classified.ProposalSha256, paths = new[] { "index.html" }, ownerAuthorized = true, strategy = "Random" };
         using var response = await client.PostAsJsonAsync(RepairUrl(project), request, Token);
 
-        await PlanningEndpointTests.Refused(response, HttpStatusCode.BadRequest, "INVALID_INPUT");
+        await ApiErrors.Refused(response, HttpStatusCode.BadRequest, "INVALID_INPUT");
     }
 
     [Fact]
@@ -487,17 +484,6 @@ public sealed partial class VerificationScopeTests
             host.Chat.EngineerReply = originalEngineer;
             host.Chat.LeadRecheckReply = originalRecheck;
         }
-    }
-
-    private static void AssertStoppedRecovery(JsonElement history, string reason, string state)
-    {
-        Assert.False(history.GetProperty("cycleInFlight").GetBoolean());
-        Assert.Equal(["NoProgress"], history.GetProperty("outcomes").EnumerateArray().Select(o => o.GetString()!));
-        Assert.Equal(["index.html"], history.GetProperty("groundedFindingPaths").EnumerateArray().Select(p => p.GetString()!));
-        Assert.Equal("Escalate", history.GetProperty("decision").GetProperty("action").GetString());
-        Assert.Equal(reason, history.GetProperty("decision").GetProperty("reason").GetString());
-        Assert.Equal(reason, history.GetProperty("stopped").GetProperty("reason").GetString());
-        Assert.Equal(state, history.GetProperty("stopped").GetProperty("jobState").GetString());
     }
 
     private static readonly string[] ProductiveExcerpts = ["<h1>Notes</h1>", "<body>", "<html>", "<!doctype html>"];

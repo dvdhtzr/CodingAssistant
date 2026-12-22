@@ -6,7 +6,7 @@ using CodingAssistant.Domain.Review;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed partial class VerificationScopeTests
+public sealed class IssueDispositionEndpointTests(TestHost testHost) : VerificationScopeFixture(testHost)
 {
     private const string StaticLeadFinding = """
         {"disposition":"ApprovedWithRecommendations","summary":"Static layering note about the notes entry page.",
@@ -14,9 +14,6 @@ public sealed partial class VerificationScopeTests
           "evidence":"<h1>Notes</h1>","impact":"The entry markup mixes presentation and listing concerns.",
           "resolution":"Separate the listing from the entry markup.","verification":"Review the page structure."}]}
         """;
-
-    private static string DispositionUrl(ProjectId project, string issueId) =>
-        $"/api/projects/{project}/engineering-issues/{issueId}/disposition";
 
     private async Task<LeadReviewView> LeadWithReplyAsync(ProjectId project, string run, HttpClient client, string reply)
     {
@@ -32,15 +29,8 @@ public sealed partial class VerificationScopeTests
         }
     }
 
-    private async Task<EngineeringIssuePage> IssuesPageAsync(ProjectId project, string run, HttpClient client) =>
-        (await client.GetFromJsonAsync<EngineeringIssuePage>(IssueUrl(project, run), Token))!;
-
     private static EngineeringIssue LeadIssue(EngineeringIssuePage page) =>
         page.Issues.Single(i => i.Issue.Finding.Origin == "LeadSoftwareEngineer").Issue;
-
-    private static object DispositionBody(bool ownerAuthorized = true, int expectedRevision = 0,
-        string rationale = "Reviewed: the layering is acceptable for this slice.") =>
-        new { rationale, expectedRevision, ownerAuthorized };
 
     [Fact]
     public async Task Owner_disposition_of_a_static_architecture_issue_reads_back_dispositioned_with_owner_and_rationale()

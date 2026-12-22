@@ -10,7 +10,7 @@ using Microsoft.Extensions.Logging;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed partial class VerificationScopeTests
+public sealed class ActualBehavioralQualificationTests(TestHost testHost) : VerificationScopeFixture(testHost)
 {
     [Theory]
     [InlineData("not json", "InvalidJson")]

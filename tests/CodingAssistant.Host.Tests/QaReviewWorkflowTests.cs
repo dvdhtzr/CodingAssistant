@@ -14,21 +14,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed partial class VerificationScopeTests
+public sealed class QaReviewWorkflowTests(TestHost testHost) : VerificationScopeFixture(testHost)
 {
-    private static string QaUrl(ProjectId project) => $"/api/projects/{project}/qa-reviews";
-
-    private async Task<QaReviewView> RunQaAsync(ProjectId project, string run, HttpClient client)
-    {
-        var response = await client.PostAsJsonAsync(QaUrl(project), await LeadRequestAsync(project, run), Token);
-        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
-        var admitted = (await response.Content.ReadFromJsonAsync<QaReviewView>(cancellationToken: Token))!;
-        var job = await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(admitted.Id), Token)
-            .WaitAsync(TimeSpan.FromSeconds(20), Token);
-        Assert.Equal(JobState.Succeeded, job.State);
-        return (await client.GetFromJsonAsync<QaReviewView>(QaUrl(project) + "/" + admitted.Id, Token))!;
-    }
-
     [Fact]
     public async Task Qa_and_Lead_share_the_ledger_but_cannot_read_or_cancel_each_others_reviews()
     {

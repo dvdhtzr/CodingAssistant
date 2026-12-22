@@ -14,7 +14,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed partial class VerificationScopeTests
+public sealed class WorkflowResetTests(TestHost testHost) : VerificationScopeFixture(testHost)
 {
     // What each scope empties, in stage order. A scope also empties everything listed before it.
     private static readonly (string Scope, string[] Tables)[] ResetStages =

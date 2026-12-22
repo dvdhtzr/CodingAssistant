@@ -81,8 +81,7 @@ public sealed class ProjectEndpointTests(TestHost host) : IClassFixture<TestHost
     internal static async Task<string?> IdOf(HttpResponseMessage response) =>
         (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString();
 
-    internal static async Task<string?> ErrorOf(HttpResponseMessage response) =>
-        (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString();
+    internal static Task<string?> ErrorOf(HttpResponseMessage response) => ApiErrors.CodeOf(response);
 }
 
 public sealed class InferenceEndpointTests(TestHost host) : IClassFixture<TestHost>

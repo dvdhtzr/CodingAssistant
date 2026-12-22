@@ -17,83 +17,10 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed partial class VerificationScopeTests
+public sealed class DelegatedRepairWorkflowTests(TestHost testHost) : VerificationScopeFixture(testHost)
 {
-    private static string GrantUrl(ProjectId project, CollaborationView session) =>
-        CollaborationUrl(project) + "/" + session.Id + "/repair-grants";
-
     private static string DelegatedRepairUrl(ProjectId project, CollaborationView session) =>
         CollaborationUrl(project) + "/" + session.Id + "/repairs";
-
-    private async Task<DelegatedRepairGrantView> ApproveGrantAsync(ProjectId project, CollaborationView session, HttpClient client)
-    {
-        var url = GrantUrl(project, session);
-        var id = HexId.New();
-        var previewRequest = new PreviewRepairGrantRequest(id, ["index.html"]);
-        using var previewResponse = await client.PostAsJsonAsync(url + "/preview", previewRequest, Token);
-        previewResponse.EnsureSuccessStatusCode();
-        var preview = (await previewResponse.Content.ReadFromJsonAsync<DelegatedRepairGrantPreview>(Token))!;
-        Assert.Equal(preview.Binding.Digest(), preview.BindingSha256);
-        var approval = new ApproveRepairGrantRequest(id, ["index.html"], preview.BindingSha256,
-            "AUTHORIZE REPAIR " + preview.BindingSha256);
-        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(url, approval with
-        {
-            Confirmation = "START " + preview.BindingSha256,
-        }, Token)).StatusCode);
-        using var approved = await client.PostAsJsonAsync(url, approval, Token);
-        approved.EnsureSuccessStatusCode();
-        var grant = (await approved.Content.ReadFromJsonAsync<DelegatedRepairGrantView>(Token))!;
-        Assert.True(grant.CanAdmit);
-        using var replay = await client.PostAsJsonAsync(url, approval, Token);
-        replay.EnsureSuccessStatusCode();
-        Assert.Equal(grant.BindingSha256, (await replay.Content.ReadFromJsonAsync<DelegatedRepairGrantView>(Token))!.BindingSha256);
-        return grant;
-    }
-
-    private async Task<(CollaborationView Session, DelegatedRepairGrantView Grant, DelegatedRepairRequest Request)>
-        PrepareDelegatedRepairAsync(ProjectId project, string run, HttpClient client, bool delegatedTriage = false)
-    {
-        var session = await StartCollaborationAsync(client, project, run, repair: true);
-        var grant = await ApproveGrantAsync(project, session, client);
-        RepairProposalView classified;
-        if (delegatedTriage)
-        {
-            var review = await LeadWithFindingAsync(project, run, client);
-            var proposal = await ProposeRepairAsync(project, client, new CreateRepairProposalRequest(null, review.Id));
-            var triage = await PostTriageAsync(client, TriageUrl(project, session),
-                new StartDelegatedTriageRequest(HexId.New(), session.Revision, session.BindingSha256, proposal.Id,
-                    proposal.ProposalSha256, proposal.TriageSha256, proposal.Revision, "index.html", 0));
-            Assert.Equal(JobState.Succeeded, (await WaitTriageAsync(triage)).State);
-            classified = (await client.GetFromJsonAsync<RepairProposalView>(ProposalUrl(project) + "/" + proposal.Id + "/triage", Token))!;
-            Assert.NotNull(Assert.Single(classified.Decisions).Delegated);
-        }
-        else
-        {
-            classified = await ClassifiedProposalAsync(project, run, client);
-        }
-        var source = await ReadSourceAsync(project, run);
-        var task = source.State.Sources.Single(f => f.Path == "index.html").LastWorkItemId;
-        var factory = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
-        await using var db = await factory.CreateDbContextAsync(Token);
-        var assignment = await db.EngineeringMessages.Where(m => m.ProjectId == project && m.RunId == run &&
-            m.Kind == EngineeringMessageKind.TaskAssignment && m.WorkItemId == task).SingleAsync(Token);
-        var original = host.Chat.DecisionReply;
-        try
-        {
-            host.Chat.DecisionReply = """{"toAgent":"ProductOwner","kind":"RepairRequested","summary":"Repair the classified entry point defect.","requestedRole":"SoftwareEngineer"}""";
-            var decision = await PostDecisionAsync(client, DecisionUrl(project, session),
-                new StartCollaborationDecisionRequest(HexId.New(), session.Revision, session.BindingSha256, assignment.Sequence));
-            Assert.Equal(JobState.Succeeded, (await WaitDecisionAsync(decision)).State);
-            Assert.Equal("DecisionCommitted", (await ReadDecisionAsync(client, DecisionUrl(project, session))).Outcome);
-            var request = new DelegatedRepairRequest(grant.Binding.GrantId, grant.BindingSha256, decision.Id,
-                classified.Id, classified.ProposalSha256, classified.TriageSha256, classified.Revision, ["index.html"]);
-            return (session, grant, request);
-        }
-        finally
-        {
-            host.Chat.DecisionReply = original;
-        }
-    }
 
     private async Task<RepairCycleView> StartDelegatedRepairAsync(ProjectId project, CollaborationView session,
         DelegatedRepairRequest request, HttpClient client)

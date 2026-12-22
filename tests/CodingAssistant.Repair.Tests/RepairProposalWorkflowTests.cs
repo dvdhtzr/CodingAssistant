@@ -11,40 +11,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed partial class VerificationScopeTests
+public sealed class RepairProposalWorkflowTests(TestHost testHost) : VerificationScopeFixture(testHost)
 {
-    private const string RepairLeadArchitectureFinding = """
-        {"disposition":"ChangesRequested","summary":"Static architecture concern about the notes entry page.",
-         "findings":[{"severity":"Major","category":"Architecture","path":"index.html","line":1,
-          "evidence":"<h1>Notes</h1>","impact":"Listing logic is mixed into the page markup.",
-          "resolution":"Move listing logic out of the page.","verification":"Check the page renders saved notes."}]}
-        """;
-
-    private const string RepairQaFinding = """
-        {"summary":"Static QA concern about the notes entry page.",
-         "findings":[{"severity":"Major","requirement":"The page lists saved notes",
-          "evidence":"The title is present but listing logic is uncertain.",
-          "recommendation":"Inspect rendering of saved notes.","criterionId":"notes-page:1","sourceExcerpt":"<h1>Notes</h1>"}],
-         "manualChecks":["Add a note and inspect the page."],"implementationEvidence":[],"crossFileObservations":[]}
-        """;
-
-    private static string IssueUrl(ProjectId project, string? run = null) =>
-        $"/api/projects/{project}/engineering-issues" + (run is null ? "" : "?runId=" + run);
-
-    private async Task<QaReviewView> QaWithFindingAsync(ProjectId project, string run, HttpClient client)
-    {
-        var original = host.Chat.QaReply;
-        try
-        {
-            host.Chat.QaReply = RepairQaFinding;
-            return await RunQaAsync(project, run, client);
-        }
-        finally
-        {
-            host.Chat.QaReply = original;
-        }
-    }
-
     [Fact]
     public async Task Engineering_issues_group_exact_repeats_but_preserve_independent_roles_and_all_receipts()
     {

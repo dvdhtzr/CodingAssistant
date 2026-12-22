@@ -141,7 +141,7 @@ public sealed class Ao4OverheadAcceptanceTests
         var start = Stopwatch.GetTimestamp();
         await new EngineeringEndpointTests(host).CheckApprovedPlanWorkflowAsync(waitForDurableJob: true);
         var reviewStart = Stopwatch.GetTimestamp();
-        await new VerificationScopeTests(host).Qa_and_Lead_share_the_ledger_but_cannot_read_or_cancel_each_others_reviews();
+        await new QaReviewWorkflowTests(host).Qa_and_Lead_share_the_ledger_but_cannot_read_or_cancel_each_others_reviews();
         var end = Stopwatch.GetTimestamp();
         receiptProfile?.Dispose();
         var elapsed = Stopwatch.GetElapsedTime(start, end).TotalMilliseconds;

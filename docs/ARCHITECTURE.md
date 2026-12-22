@@ -88,6 +88,7 @@ The successor implementation is now the sole root application. The former v1 and
     CodingAssistant.Application.Tests/   use cases and the job runner against in-memory fakes
     CodingAssistant.Infrastructure.Tests/ EF Core against real SQLite files: migrations, cascades, storage safety
     CodingAssistant.Host.Tests/          HTTP integration via WebApplicationFactory, temp SQLite
+    CodingAssistant.Repair.Tests/        the repair workflows over the same test host, in a process of their own for speed
     CodingAssistant.Agents.Tests/        agent contracts, parsers and the local model client
     CodingAssistant.CodeAtlas.Tests/     source indexers
     CodingAssistant.Campaigns.Tests/     finished qualification campaigns, kept as evidence

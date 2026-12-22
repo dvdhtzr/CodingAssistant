@@ -18,12 +18,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed partial class VerificationScopeTests
+public sealed class LineageRepairWorkflowTests(TestHost testHost) : VerificationScopeFixture(testHost)
 {
-    private const string LineageRepairReply = """
-        {"summary":"Corrects the notes listing entry point.","files":[{"path":"index.html","purpose":"Browser entry point","content":"<!doctype html><html><body><h1>Saved notes</h1><p>Repaired listing</p></body></html>"}],"verificationNotes":["Inspect listing of saved notes."]}
-        """;
-
     private async Task<RepairRecheckJobView> AwaitLineageRecheckAsync(ProjectId project, string cycle)
     {
         var store = host.Services.GetRequiredService<IRepairRecheckStore>();
