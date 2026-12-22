@@ -293,7 +293,7 @@ public sealed class AgentInvokerTests
         var leases = new MemoryLeases();
         var chat = new CapturingChatClient(raw);
         var invoker = new AgentInvoker(Gate(leases), new FixedFactory(chat), new DigestCatalog());
-        var agent = new TechnicalLeadCommunicationAgent(invoker);
+        var agent = new TechnicalLeadCommunicationAgent(new AgentPipeline(invoker, NullLogger<AgentPipeline>.Instance));
         var hash = Sha256Hex.Of("fixture").Value;
         var scope = new CommunicationContext(ProjectId.New(), HexId.New(), "notes-page", 1, AgentRole.TechnicalLead,
             hash, hash, 1, hash, HexId.New());

@@ -7,7 +7,8 @@ namespace CodingAssistant.Agents.Ollama;
 
 /// <summary>Isolated transport primitive for AO3 protocol tests. No registration or production callers.
 /// The eventual MAF adapter must establish exact host admission before using this transport.</summary>
-internal sealed class OllamaEngineerRoundTransport(HttpMessageHandler? handler = null)
+internal sealed class OllamaEngineerRoundTransport(HttpMessageHandler? handler = null,
+    OllamaTransportOptions? options = null)
 {
     internal async Task<OllamaRoundResult> SendAsync(string model, IReadOnlyList<OllamaEngineerWireMessage> messages,
         bool streaming, bool nativeMode, bool advertiseTools, CancellationToken cancellation,
@@ -17,7 +18,7 @@ internal sealed class OllamaEngineerRoundTransport(HttpMessageHandler? handler =
         cancellation.ThrowIfCancellationRequested();
         var body = OllamaEngineerWireRequest.Build(model, messages, streaming, nativeMode, advertiseTools);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        deadline.CancelAfter(TimeSpan.FromMinutes(8));
+        deadline.CancelAfter(options?.RequestTimeout ?? OllamaTransportOptions.DefaultRequestTimeout);
         using var client = new HttpClient(handler ?? new HttpClientHandler
         {
             UseProxy = false,

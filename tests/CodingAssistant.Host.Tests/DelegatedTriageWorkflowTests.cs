@@ -143,6 +143,27 @@ public sealed partial class VerificationScopeTests
     }
 
     [Fact]
+    public async Task Triage_recovers_from_two_bad_replies_and_records_the_accepted_lease()
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        var (session, proposal, request) = await PrepareTriageAsync(project, run, client);
+        var calls = host.Chat.TriageCalls;
+        host.Chat.TriageReplies.Enqueue("```json\n{\"classification\":");
+        host.Chat.TriageReplies.Enqueue("""{"classification":"Verified","rationale":"Invented verification.","rootCauseHypothesis":"Invented root cause."}""");
+
+        var view = await PostTriageAsync(client, TriageUrl(project, session), request);
+
+        Assert.Equal(JobState.Succeeded, (await WaitTriageAsync(view)).State);
+        Assert.Equal(calls + 3, host.Chat.TriageCalls);
+        var saved = (await client.GetFromJsonAsync<RepairProposalView>(ProposalUrl(project) + "/" + proposal.Id + "/triage", Token))!;
+        var decision = Assert.Single(saved.Decisions);
+        Assert.Equal("ImplementationDefect", decision.Classification);
+        Assert.Equal(Sha256Hex.Of(host.Chat.TriageReply).Value, decision.Delegated!.ResponseSha256);
+        Assert.False(saved.SourceWriteAuthorized);
+    }
+
+    [Fact]
     public async Task Missing_accepted_classification_lease_invalidates_adaptive_authority()
     {
         var (project, run, _) = await SeedAsync();
@@ -168,7 +189,7 @@ public sealed partial class VerificationScopeTests
     }
 
     [Fact]
-    public async Task Invalid_triage_reply_is_rejected_once_without_mutation()
+    public async Task Invalid_triage_replies_stop_after_three_attempts_and_leave_the_finding_for_the_owner()
     {
         var (project, run, _) = await SeedAsync();
         using var client = host.CreateAuthenticatedClient();
@@ -180,7 +201,7 @@ public sealed partial class VerificationScopeTests
             host.Chat.TriageReply = """{"classification":"Verified","rationale":"Invented verification.","rootCauseHypothesis":"Invented root cause."}""";
             var view = await PostTriageAsync(client, TriageUrl(project, session), request);
             Assert.Equal(JobState.Failed, (await WaitTriageAsync(view)).State);
-            Assert.Equal(calls + 1, host.Chat.TriageCalls);
+            Assert.Equal(calls + 3, host.Chat.TriageCalls);
             var saved = (await client.GetFromJsonAsync<RepairProposalView>(ProposalUrl(project) + "/" + proposal.Id + "/triage", Token))!;
             Assert.Equal(proposal.TriageSha256, saved.TriageSha256);
             Assert.Empty(saved.Decisions);

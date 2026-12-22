@@ -39,6 +39,7 @@ internal sealed class JobConfiguration : IEntityTypeConfiguration<Job>
         entity.Property(j => j.Attempt).HasColumnName("attempt");
         entity.Property(j => j.MaxAttempts).HasColumnName("max_attempts");
         entity.Property(j => j.ErrorCode).HasMaxLength(60).HasColumnName("error_code");
+        entity.Property(j => j.NextStep).AsCheckedText(entity, "jobs", "next_step");
         entity.Property(j => j.CreatedUtc).HasColumnName("created_utc");
         entity.Property(j => j.UpdatedUtc).HasColumnName("updated_utc");
         entity.Ignore(j => j.IsTerminal);

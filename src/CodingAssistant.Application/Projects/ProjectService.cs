@@ -1,4 +1,3 @@
-using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Projects;
@@ -22,14 +21,21 @@ public interface IProjectStore
     /// <summary>Newest first.</summary>
     Task<IReadOnlyList<Project>> ListAsync(int limit, CancellationToken cancellation);
 
-    /// <summary>Deletes the project and, by cascade, every row that belongs to it.</summary>
+    /// <summary>
+    /// Deletes the project and, by cascade, every row that belongs to it. Throws Busy while any of its
+    /// jobs is unfinished; the check and the delete are one transaction.
+    /// </summary>
     Task<bool> DeleteAsync(ProjectId id, CancellationToken cancellation);
 
+    /// <summary>
+    /// Deletes the records of the scope's stage and every later one, in one transaction. Throws Busy while a job
+    /// or model call is unfinished. Repeating a completed request does nothing; the same ID with another scope conflicts.
+    /// </summary>
     Task<bool> ResetAsync(ProjectId id, WorkflowResetScope scope, string requestId, DateTimeOffset now, CancellationToken cancellation);
 }
 
 /// <summary>Project use cases (v1 TaskStore create/list/get/delete).</summary>
-public sealed class ProjectService(IProjectStore projects, IJobStore jobs, TimeProvider clock)
+public sealed class ProjectService(IProjectStore projects, TimeProvider clock)
 {
     public const int DefaultListLimit = 50;
     public const int MaxListLimit = 100;
@@ -76,12 +82,6 @@ public sealed class ProjectService(IProjectStore projects, IJobStore jobs, TimeP
     /// <summary>Refuses while any of the project's jobs is unfinished; cancel them first.</summary>
     public async Task DeleteAsync(ProjectId id, CancellationToken cancellation)
     {
-        _ = await GetAsync(id, cancellation);
-        if (await jobs.HasUnfinishedAsync(id, cancellation))
-        {
-            throw new DomainException(ErrorCode.Busy);
-        }
-
         if (!await projects.DeleteAsync(id, cancellation))
         {
             throw new DomainException(ErrorCode.NotFound);
@@ -104,12 +104,6 @@ public sealed class ProjectService(IProjectStore projects, IJobStore jobs, TimeP
                 StringComparison.Ordinal))
         {
             throw new DomainException(ErrorCode.ResetConfirmationRequired);
-        }
-
-        _ = await GetAsync(id, cancellation);
-        if (await jobs.HasUnfinishedAsync(id, cancellation))
-        {
-            throw new DomainException(ErrorCode.Busy);
         }
 
         if (!await projects.ResetAsync(id, scope, requestId, clock.GetUtcNow(), cancellation))

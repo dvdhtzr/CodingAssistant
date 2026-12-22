@@ -1,5 +1,3 @@
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Delegation;
 using CodingAssistant.Domain.Engineering;
@@ -100,6 +98,9 @@ public static class DelegatedTriageReply
 {
     public const int MaxReplyCharacters = 4096;
 
+    public static readonly IReadOnlyList<string> Classifications =
+        ["ImplementationDefect", "NeedsVerification", "SpecificationAmbiguity", "PlanChangeRequired", "NonBlockingImprovement"];
+
     public static DelegatedTriageProposal Parse(DelegatedTriageBinding binding, RepairProposal proposal,
         EngineeringRunState source, string rawReply)
     {
@@ -112,44 +113,37 @@ public static class DelegatedTriageReply
             throw new DomainException(ErrorCode.InvalidInput);
         }
 
-        try
-        {
-            using var document = JsonDocument.Parse(rawReply, new JsonDocumentOptions { MaxDepth = 4 });
-            _ = CanonicalJson.Canonicalize(document.RootElement);
-            var draft = document.RootElement.Deserialize<DelegatedTriageDraft>(new JsonSerializerOptions
-            {
-                PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-                UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-            }) ?? throw new DomainException(ErrorCode.ModelOutputRejected);
-            if (draft.Classification is not ("ImplementationDefect" or "NeedsVerification" or "SpecificationAmbiguity" or
-                "PlanChangeRequired" or "NonBlockingImprovement") ||
-                !ImplementationOutline.IsText(draft.Rationale, 12, 500) ||
-                !ImplementationOutline.IsText(draft.RootCauseHypothesis, 12, 500))
-            {
-                throw new DomainException(ErrorCode.ModelOutputRejected);
-            }
-
-            var finding = proposal.Snapshot().Findings.SingleOrDefault(f => f.IssueId == binding.IssueId &&
-                f.Reference == binding.Finding) ?? throw new DomainException(ErrorCode.SourceChanged);
-            var file = source.Sources.SingleOrDefault(f => f.Path == finding.Reference.Path &&
-                f.Sha256 == finding.Reference.FileSha256) ?? throw new DomainException(ErrorCode.SourceChanged);
-            if (Sha256Hex.Of(file.Content).Value != file.Sha256 ||
-                (draft.Classification == "ImplementationDefect" &&
-                    (string.IsNullOrWhiteSpace(finding.Finding.SourceExcerpt) ||
-                    !file.Content.Contains(finding.Finding.SourceExcerpt, StringComparison.Ordinal))))
-            {
-                throw new DomainException(ErrorCode.ModelOutputRejected);
-            }
-
-            return new(binding, draft with
-            {
-                Rationale = draft.Rationale.Trim(),
-                RootCauseHypothesis = draft.RootCauseHypothesis.Trim(),
-            });
-        }
-        catch (JsonException)
+        var draft = ReadDraft(rawReply);
+        if (!Classifications.Contains(draft.Classification, StringComparer.Ordinal) ||
+            !ImplementationOutline.IsText(draft.Rationale, 12, 500) ||
+            !ImplementationOutline.IsText(draft.RootCauseHypothesis, 12, 500))
         {
             throw new DomainException(ErrorCode.ModelOutputRejected);
         }
+
+        var finding = proposal.Snapshot().Findings.SingleOrDefault(f => f.IssueId == binding.IssueId &&
+            f.Reference == binding.Finding) ?? throw new DomainException(ErrorCode.SourceChanged);
+        var file = source.Sources.SingleOrDefault(f => f.Path == finding.Reference.Path &&
+            f.Sha256 == finding.Reference.FileSha256) ?? throw new DomainException(ErrorCode.SourceChanged);
+        if (Sha256Hex.Of(file.Content).Value != file.Sha256 ||
+            (draft.Classification == "ImplementationDefect" &&
+                (string.IsNullOrWhiteSpace(finding.Finding.SourceExcerpt) ||
+                !file.Content.Contains(finding.Finding.SourceExcerpt, StringComparison.Ordinal))))
+        {
+            throw new DomainException(ErrorCode.ModelOutputRejected);
+        }
+
+        return new(binding, draft with
+        {
+            Rationale = draft.Rationale.Trim(),
+            RootCauseHypothesis = draft.RootCauseHypothesis.Trim(),
+        });
+    }
+
+    /// <summary>The model's fields with harmless formatting differences removed. Not yet validated.</summary>
+    public static DelegatedTriageDraft ReadDraft(string rawReply)
+    {
+        var draft = StructuredReply.Read<DelegatedTriageDraft>(rawReply, maxDepth: 4);
+        return draft with { Classification = StructuredReply.Name(draft.Classification, Classifications)! };
     }
 }

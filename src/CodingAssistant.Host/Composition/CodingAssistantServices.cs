@@ -1,4 +1,5 @@
 using CodingAssistant.Agents;
+using CodingAssistant.Agents.Ollama;
 using CodingAssistant.Application;
 using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Capabilities;
@@ -25,7 +26,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 namespace CodingAssistant.Host.Composition;
 
 /// <summary>The composition root: every v2 service is registered here, once.</summary>
-public static class CodingAssistantServices
+public static partial class CodingAssistantServices
 {
     /// <summary>
     /// On Windows, an empty owner token means "use the DPAPI-protected token in the data directory",
@@ -64,9 +65,12 @@ public static class CodingAssistantServices
         services.AddSingleton<HttpActivityLedger>();
 
         services.AddInfrastructure(options.DataDirectory);
-        services.AddApplication(options.Models, new InferenceSchedulerOptions { Capacity = options.InferenceCapacity },
-            new JobRunnerOptions());
-        services.AddAgents();
+        services.AddApplication(options.Models, new InferenceSchedulerOptions
+        {
+            Capacity = options.InferenceCapacity,
+            WaitTimeout = options.InferenceQueueTimeout,
+        }, new JobRunnerOptions());
+        services.AddAgents(new OllamaTransportOptions { RequestTimeout = TimeSpan.FromMinutes(options.ModelTimeoutMinutes) });
         if (options.McpFixtureEnabled)
         {
             services.AddSingleton(new McpFixtureOptions(options.McpFixturePort));
@@ -113,7 +117,8 @@ public static class CodingAssistantServices
     }
 
     /// <summary>
-    /// Prepares private storage, applies migrations, and marks jobs and inference leases left
+    /// Prepares private storage, refuses a second running copy, copies the database before an
+    /// upgrade, applies migrations, and marks jobs and inference leases left
     /// unfinished by a previous process as Interrupted, along with any engineering run still marked running. Runs before the listener opens, so unsafe
     /// storage or a failed migration stops startup.
     /// </summary>
@@ -121,9 +126,30 @@ public static class CodingAssistantServices
     {
         var database = app.Services.GetRequiredService<SqliteDatabase>();
         database.EnsurePrivateStorage();
+        var lease = app.Services.GetRequiredService<DataDirectoryLease>();
+        lease.Acquire(); // Before anything below changes data that another copy is using.
+        try
+        {
+            await PrepareAsync(app, database, cancellation);
+        }
+        catch
+        {
+            lease.Dispose(); // Startup failed; do not hold the directory until the process ends.
+            throw;
+        }
+    }
+
+    private static async Task PrepareAsync(WebApplication app, SqliteDatabase database, CancellationToken cancellation)
+    {
         var contexts = app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
         await using (var context = await contexts.CreateDbContextAsync(cancellation))
         {
+            if (await DatabaseBackup.BeforeMigrationAsync(database, context,
+                app.Services.GetRequiredService<TimeProvider>(), cancellation) is { } copy)
+            {
+                LogBackedUp(app.Logger, Path.GetFileName(copy));
+            }
+
             await SqliteDatabase.MigrateAsync(context, cancellation);
         }
 
@@ -140,6 +166,9 @@ public static class CodingAssistantServices
         await EfNativeEvaluationLedger.RecoverAsync(contexts, app.Services.GetRequiredService<TimeProvider>(), cancellation);
         await app.Services.GetRequiredService<Application.Drafts.DraftService>().RecoverAsync(cancellation);
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Copied the database to backups/{FileName} before upgrading it")]
+    private static partial void LogBackedUp(ILogger logger, string fileName);
 }
 
 /// <summary>Runs the job runner for the lifetime of the host.</summary>
