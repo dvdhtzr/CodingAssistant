@@ -158,6 +158,11 @@ public sealed partial class VerificationScopeTests
             {
                 Assert.Equal("TechnicalLeadDeclinedRepair", result.Continuation!.Reason);
             }
+            else if (outcome == "Malformed")
+            {
+                // The host stopped the lineage; the model never answered usably.
+                Assert.Equal("ModelRepliesRejected", result.Continuation!.Reason);
+            }
 
             var factory = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
             await using var db = await factory.CreateDbContextAsync(Token);
