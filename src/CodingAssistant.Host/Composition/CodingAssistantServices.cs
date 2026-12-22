@@ -140,13 +140,8 @@ public static partial class CodingAssistantServices
         var contexts = app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
         await using (var context = await contexts.CreateDbContextAsync(cancellation))
         {
-            if (await DatabaseBackup.BeforeMigrationAsync(database, context,
-                app.Services.GetRequiredService<TimeProvider>(), cancellation) is { } copy)
-            {
-                LogBackedUp(app.Logger, Path.GetFileName(copy));
-            }
-
-            await SqliteDatabase.MigrateAsync(context, cancellation);
+            await database.UpgradeAsync(context, app.Services.GetRequiredService<TimeProvider>(),
+                copy => LogBackedUp(app.Logger, Path.GetFileName(copy)), cancellation);
         }
 
         await app.Services.GetRequiredService<JobRunner>().RecoverAsync(cancellation);
