@@ -42,8 +42,26 @@ public sealed class SoftwareRepairAgent(AgentPipeline pipeline) : ISoftwareRepai
         {
             RequireCurrentAsync = request.RequireCurrentAsync,
             ExpectedModelDigest = request.ExpectedModelDigest,
+            ResponseSchema = Schema(request.AuthorizedPaths),
         }, cancellation);
     }
+
+    /// <summary>
+    /// The answer shape of this repair only; generation keeps its own format. A stage authorizes one path, so it can
+    /// return one file. Content has no maximum here, because a very large one makes the provider's grammar slow or
+    /// invalid; the size limits are checked below like everything else.
+    /// </summary>
+    private static JsonElement Schema(IReadOnlyCollection<string> authorizedPaths) => AnswerSchema.Object(new
+    {
+        summary = AnswerSchema.Text(10, 1600),
+        files = AnswerSchema.List(1, Math.Min(3, authorizedPaths.Count), AnswerSchema.Object(new
+        {
+            path = AnswerSchema.Choice([.. authorizedPaths]),
+            purpose = AnswerSchema.Text(5, 240),
+            content = new { type = "string", minLength = 4 },
+        })),
+        verificationNotes = AnswerSchema.List(0, 6, AnswerSchema.Text(1, 350)),
+    });
 
     private static AgentVerdict<EngineeringResult> Evaluate(SoftwareRepairRequest request, string text)
     {

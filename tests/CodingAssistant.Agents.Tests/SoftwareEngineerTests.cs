@@ -500,6 +500,42 @@ public sealed class SoftwareEngineerTests
         Assert.DoesNotContain("private-canary", correction, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false, 2)]
+    [InlineData(true, 1)]
+    public async Task Repair_asks_for_its_exact_shape_and_generation_does_not(bool staged, int files)
+    {
+        var (request, _) = Request();
+        const string html = "<!doctype html><title>Old</title>\n";
+        var prior = new EngineeringSourceFile("index.html", "Browser entry point", html, Sha256Hex.Of(html).Value, "notes-page", "2026");
+        var script = prior with { Path = "app.js", Content = "const a = 1;\n", Sha256 = Sha256Hex.Of("const a = 1;\n").Value };
+        var repair = new SoftwareRepairRequest(request.ProjectId, request.Model, request.Objective, request.ApprovedSpecification,
+            request.Plan, request.Architecture, [script, prior], staged ? ["index.html"] : ["app.js", "index.html"], [], request.ReferenceId)
+        {
+            StagedPaths = staged ? ["app.js", "index.html"] : null,
+        };
+        var repairing = new ScriptedInvoker(Valid);
+        await new SoftwareRepairAgent(new AgentPipeline(repairing, NullLogger<AgentPipeline>.Instance)).RepairAsync(repair, Token);
+
+        var schema = repairing.Calls[0].ResponseSchema!.Value;
+        Assert.False(schema.GetProperty("additionalProperties").GetBoolean());
+        Assert.Equal(["summary", "files", "verificationNotes"], Texts(schema.GetProperty("required")));
+        var list = schema.GetProperty("properties").GetProperty("files");
+        Assert.Equal(files, list.GetProperty("maxItems").GetInt32());
+        var file = list.GetProperty("items");
+        Assert.False(file.GetProperty("additionalProperties").GetBoolean());
+        Assert.Equal(["path", "purpose", "content"], Texts(file.GetProperty("required")));
+        Assert.Equal(repair.AuthorizedPaths, Texts(file.GetProperty("properties").GetProperty("path").GetProperty("enum")));
+        Assert.False(file.GetProperty("properties").GetProperty("content").TryGetProperty("maxLength", out _));
+        Assert.Equal("array", schema.GetProperty("properties").GetProperty("verificationNotes").GetProperty("type").GetString());
+
+        var generating = new ScriptedInvoker(Valid);
+        await Agent(generating).ImplementAsync(request, Token);
+        Assert.Null(generating.Calls[0].ResponseSchema);
+
+        static IEnumerable<string?> Texts(System.Text.Json.JsonElement values) => values.EnumerateArray().Select(v => v.GetString());
+    }
+
     [Fact]
     public void Policies_are_v1_verbatim()
     {
