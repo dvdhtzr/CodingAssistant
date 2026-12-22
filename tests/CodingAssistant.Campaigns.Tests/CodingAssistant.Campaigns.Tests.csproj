@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Tests and evidence readers of finished V8 qualification campaigns. See README.md. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <!-- The moved files keep their bytes, and with them the namespace they were qualified under. -->
+    <RootNamespace>CodingAssistant.Host.Tests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Compile Include="../CodingAssistant.Host.Tests/TestHost.cs" Link="Shared/TestHost.cs" />
+    <Compile Include="../CodingAssistant.Host.Tests/Fixtures/*.cs" Link="Shared/%(Filename)%(Extension)" />
+    <Compile Include="../Shared/PlanningScenario.cs" Link="Shared/PlanningScenario.cs" />
+    <Compile Include="../Shared/PilotQualificationFixture.cs" Link="Shared/PilotQualificationFixture.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
+    <ProjectReference Include="../../src/CodingAssistant.Host/CodingAssistant.Host.csproj" />
+  </ItemGroup>
+</Project>

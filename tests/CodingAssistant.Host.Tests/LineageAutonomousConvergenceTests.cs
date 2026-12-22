@@ -15,37 +15,6 @@ namespace CodingAssistant.Host.Tests;
 
 public sealed partial class VerificationScopeTests
 {
-    private static async Task<LineageRepairView> AwaitLineageStateAsync(ILineageRepairStore store, ProjectId project,
-        string id, Func<LineageRepairView, bool> condition)
-    {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(90));
-        LineageRepairView? last = null;
-        try
-        {
-            while (true)
-            {
-                last = await store.GetAsync(project, id, timeout.Token);
-                if (condition(last))
-                {
-                    return last;
-                }
-
-                if (last.Refusal is not null)
-                {
-                    Assert.Fail($"Lineage refused: {last.Refusal}; convergence: {last.Convergence?.State}");
-                }
-
-                await Task.Delay(50, timeout.Token);
-            }
-        }
-        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
-        {
-            throw new InvalidOperationException($"Lineage timed out: {last?.Convergence?.State}; " +
-                $"investigation: {last?.ChildInvestigation?.State}; continuation: {last?.Continuation}; admissions: {last?.Admissions.Count}.");
-        }
-    }
-
     [Theory]
     [InlineData("Addressed", "StaticConcernsAddressed", false)]
     [InlineData("NotAddressed", "Escalated", false)]

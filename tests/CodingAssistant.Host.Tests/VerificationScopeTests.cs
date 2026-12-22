@@ -21,85 +21,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed partial class VerificationScopeTests(TestHost host) : IClassFixture<TestHost>
+public sealed partial class VerificationScopeTests
 {
-    private static CancellationToken Token => TestContext.Current.CancellationToken;
-
-    private static string Field(JsonElement value, string name) => value.GetProperty(name).GetString()!;
-
-    private async Task<(ProjectId Project, string Run, string Lease)> SeedAsync(bool proven = true, string html = "<!doctype html><html><body><h1>Notes</h1></body></html>",
-        IReadOnlyList<EngineeringFileChange>? extraFiles = null, bool separateAssignments = false,
-        ImplementationOutline? outline = null, string? sourceModel = null)
-    {
-        var project = await host.SeedProjectAsync();
-        var now = DateTimeOffset.UtcNow;
-        var interview = PlanningScenario.ApprovedInterview(project.Id, now);
-        var planning = new PlanningState(project.Id, interview.ApprovedSpecification, [], []);
-        if (outline is null)
-        {
-            PlanningScenario.ApprovedPlan(planning, now);
-        }
-        else
-        {
-            PlanningScenario.Approved(planning, now);
-            var spec = planning.Specification!;
-            var plan = planning.ProposePlan(0, spec.Version, spec.Sha256, planning.Architecture.Sha256, PlanningScenario.Model, outline, now);
-            planning.ApprovePlan(plan.Revision, plan.PlanSha256, "APPROVE " + plan.PlanSha256, now);
-        }
-
-        var engineerModel = sourceModel ?? PlanningScenario.Model;
-        var factory = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
-        await using (var context = await factory.CreateDbContextAsync(Token))
-        {
-            context.AddRange(interview.Added);
-            context.AddRange(planning.Added);
-            await context.SaveChangesAsync(Token);
-        }
-
-        var store = host.Services.GetRequiredService<Application.Engineering.IEngineeringStore>();
-        var admitted = await store.AdmitAsync(project.Id, a => Task.FromResult(
-            EngineeringRunState.Admit(a.Planning, engineerModel, now)), Token);
-        string firstLease = "";
-        foreach (var (item, ordinal) in planning.LatestPlan!.Outline.Tasks.Select((item, ordinal) => (item, ordinal)))
-        {
-            var snapshot = await store.LoadAsync(project.Id, admitted.Run.Id, Token);
-            var response = Sha256Hex.Of("response:" + item.Id).Value;
-            var lease = InferenceLease.Start(project.Id, AgentRole.SoftwareEngineer,
-                EngineeringRunState.ReferenceFor(admitted.Run.Id, item.Id), snapshot.SourceFingerprint(), engineerModel, now);
-            lease.Observe(new ResponseObservation(Sha256Hex.Of("model").Value, Sha256Hex.Of("model").Value, response));
-            lease.Finish(InferenceLeaseState.ResponseAccepted, now);
-            await using (var context = await factory.CreateDbContextAsync(Token))
-            {
-                context.InferenceLeases.Add(lease);
-                await context.SaveChangesAsync(Token);
-            }
-
-            if (firstLease.Length == 0)
-            {
-                firstLease = lease.Id;
-            }
-
-            var additions = separateAssignments
-                ? ordinal == 0 ? Array.Empty<EngineeringFileChange>() : (extraFiles ?? []).ToArray()
-                : (extraFiles ?? []).Skip(ordinal * 2).Take(2).ToArray();
-            await store.UpdateAsync(project.Id, admitted.Run.Id, (state, _) =>
-            {
-                state.StartTask(item.Id, now);
-                state.CompleteTask(item.Id, new EngineeringChangeSet("Save exact fixture source.",
-                    separateAssignments && ordinal > 0 ? additions :
-                        [new EngineeringFileChange("index.html", "Browser entry", html), .. additions], []), now, proven ? response : null);
-                return (true, (AtlasLedgerEntry?)null);
-            }, Token);
-        }
-
-        await store.UpdateAsync(project.Id, admitted.Run.Id, (state, _) =>
-        {
-            state.Finish(true, null, now);
-            return (true, (AtlasLedgerEntry?)null);
-        }, Token);
-        return (project.Id, admitted.Run.Id, firstLease);
-    }
-
     private static string Url(ProjectId project, string run) => $"/api/projects/{project}/engineering-runs/{run}/verification-scope";
 
     [Fact]
@@ -124,9 +47,6 @@ public sealed partial class VerificationScopeTests(TestHost host) : IClassFixtur
         var other = await host.SeedProjectAsync();
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(Url(other.Id, run), Token)).StatusCode);
     }
-
-    private Task<VerificationSource> ReadSourceAsync(ProjectId project, string run) =>
-        host.Services.GetRequiredService<IEngineeringVerificationReader>().ReadAsync(project, run, Token);
 
     [Fact]
     public async Task Archive_contains_exact_utf8_bytes_in_ordinal_order_and_fixed_metadata()

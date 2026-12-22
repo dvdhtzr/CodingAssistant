@@ -15,23 +15,6 @@ namespace CodingAssistant.Host.Tests;
 
 public sealed partial class VerificationScopeTests
 {
-    private static string AdvisoryReply(string verdict) => JsonSerializer.Serialize(new
-    {
-        verdict,
-        rationale = "Independent assessment of the exact approved requirement and the mapped trusted evaluator.",
-    });
-
-    private static async Task<(ProjectId Project, string Run, BehavioralMappingApprovalView Mapping)> ApprovedAdvisoryFixtureAsync(
-        TestHost local)
-    {
-        var fixture = new VerificationScopeTests(local);
-        var (project, run, _, request) = await fixture.CoverageFixtureAsync();
-        var mappings = local.Services.GetRequiredService<IBehavioralMappingStore>();
-        var proposal = await mappings.PrepareAsync(project, request, Token);
-        var approved = await mappings.ApproveAsync(project, new(request, proposal.Confirmation), Token);
-        return (project, run, approved);
-    }
-
     private static async Task<Job> WaitAdvisoryAsync(TestHost local, string id) =>
         await local.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(id), Token)
             .WaitAsync(TimeSpan.FromSeconds(30), Token);

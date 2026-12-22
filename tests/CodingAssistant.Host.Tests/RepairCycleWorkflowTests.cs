@@ -36,16 +36,6 @@ public sealed partial class VerificationScopeTests
     private static object RepairRequest(RepairProposalView proposal, params string[] paths) =>
         new { proposalId = proposal.Id, proposalSha256 = proposal.ProposalSha256, paths, ownerAuthorized = true };
 
-    private async Task<RepairProposalView> ClassifiedProposalAsync(ProjectId project, string run, HttpClient client)
-    {
-        var lead = await LeadWithFindingAsync(project, run, client);
-        var proposal = await ProposeRepairAsync(project, client, new CreateRepairProposalRequest(null, lead.Id));
-        var classified = await client.PostAsJsonAsync(ProposalUrl(project) + "/" + proposal.Id + "/triage",
-            ClassifyRequest(proposal), Token);
-        classified.EnsureSuccessStatusCode();
-        return (await classified.Content.ReadFromJsonAsync<RepairProposalView>(cancellationToken: Token))!;
-    }
-
     private async Task<JsonElement> AdmitRepairAsync(ProjectId project, HttpClient client, object request)
     {
         using var response = await client.PostAsJsonAsync(RepairUrl(project), request, Token);

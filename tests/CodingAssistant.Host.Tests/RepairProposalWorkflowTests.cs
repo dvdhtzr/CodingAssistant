@@ -13,13 +13,6 @@ namespace CodingAssistant.Host.Tests;
 
 public sealed partial class VerificationScopeTests
 {
-    private const string RepairLeadFinding = """
-        {"disposition":"ChangesRequested","summary":"Static concern about the notes entry page.",
-         "findings":[{"severity":"Major","category":"Correctness","path":"index.html","line":1,
-          "evidence":"<h1>Notes</h1>","impact":"The page may not list saved notes.",
-          "resolution":"Inspect the listing logic.","verification":"Check rendering of a saved note."}]}
-        """;
-
     private const string RepairLeadArchitectureFinding = """
         {"disposition":"ChangesRequested","summary":"Static architecture concern about the notes entry page.",
          "findings":[{"severity":"Major","category":"Architecture","path":"index.html","line":1,
@@ -35,25 +28,8 @@ public sealed partial class VerificationScopeTests
          "manualChecks":["Add a note and inspect the page."],"implementationEvidence":[],"crossFileObservations":[]}
         """;
 
-    private static string ProposalUrl(ProjectId project) => $"/api/projects/{project}/repair-proposals";
-
     private static string IssueUrl(ProjectId project, string? run = null) =>
         $"/api/projects/{project}/engineering-issues" + (run is null ? "" : "?runId=" + run);
-
-    private async Task<LeadReviewView> LeadWithFindingAsync(ProjectId project, string run, HttpClient client,
-        string leadReply = RepairLeadFinding)
-    {
-        var original = host.Chat.LeadReply;
-        try
-        {
-            host.Chat.LeadReply = leadReply;
-            return await RunLeadAsync(project, run, client);
-        }
-        finally
-        {
-            host.Chat.LeadReply = original;
-        }
-    }
 
     private async Task<QaReviewView> QaWithFindingAsync(ProjectId project, string run, HttpClient client)
     {
@@ -68,17 +44,6 @@ public sealed partial class VerificationScopeTests
             host.Chat.QaReply = original;
         }
     }
-
-    private async Task<RepairProposalView> ProposeRepairAsync(ProjectId project, HttpClient client,
-        CreateRepairProposalRequest request)
-    {
-        using var response = await client.PostAsJsonAsync(ProposalUrl(project), request, Token);
-        response.EnsureSuccessStatusCode();
-        return (await response.Content.ReadFromJsonAsync<RepairProposalView>(cancellationToken: Token))!;
-    }
-
-    private static ClassifyRepairFindingRequest ClassifyRequest(RepairProposalView proposal, string classification = "ImplementationDefect") =>
-        new(proposal.ProposalSha256, proposal.Revision, "index.html", 0, classification, "Inspect the exact cited source construct.");
 
     [Fact]
     public async Task Engineering_issues_group_exact_repeats_but_preserve_independent_roles_and_all_receipts()

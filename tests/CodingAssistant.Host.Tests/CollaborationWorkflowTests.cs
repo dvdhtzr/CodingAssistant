@@ -17,42 +17,6 @@ namespace CodingAssistant.Host.Tests;
 
 public sealed partial class VerificationScopeTests
 {
-    private static string CollaborationUrl(ProjectId project) => $"/api/projects/{project}/collaboration";
-
-    private async Task<string> ApproveCollaborationPolicyAsync(HttpClient client, ProjectId project, string run, bool repair = false)
-    {
-        var source = await ReadSourceAsync(project, run);
-        var url = $"/api/projects/{project}/engineering-delegation";
-        var proposed = await client.PostAsJsonAsync(url + "/propose", new
-        {
-            expectedRevision = 0,
-            planSha256 = source.State.Run.PlanSha256,
-            operations = repair
-                ? new[] { "SendMessage", "ScheduleWork", "ReviewCode", "ReviewAcceptance", "RequestRepair", "WriteSource" }
-                : new[] { "SendMessage", "ScheduleWork", "ReviewCode", "ReviewAcceptance" },
-        }, Token);
-        proposed.EnsureSuccessStatusCode();
-        var policy = await proposed.Content.ReadFromJsonAsync<JsonElement>(Token);
-        var hash = Field(policy, "policySha256");
-        var approved = await client.PostAsJsonAsync(url + "/approve",
-            new { revision = 1, policySha256 = hash, confirmation = "APPROVE " + hash }, Token);
-        approved.EnsureSuccessStatusCode();
-        return hash;
-    }
-
-    private async Task<CollaborationPreview> PreviewCollaborationAsync(HttpClient client, ProjectId project, string run) =>
-        (await client.GetFromJsonAsync<CollaborationPreview>(CollaborationUrl(project) + "/preview?runId=" + run, Token))!;
-
-    private async Task<CollaborationView> StartCollaborationAsync(HttpClient client, ProjectId project, string run, bool repair = false)
-    {
-        await ApproveCollaborationPolicyAsync(client, project, run, repair);
-        var preview = await PreviewCollaborationAsync(client, project, run);
-        var request = new StartCollaborationRequest(HexId.New(), run, preview.BindingSha256, "START " + preview.BindingSha256);
-        using var response = await client.PostAsJsonAsync(CollaborationUrl(project), request, Token);
-        response.EnsureSuccessStatusCode();
-        return (await response.Content.ReadFromJsonAsync<CollaborationView>(Token))!;
-    }
-
     private static ChangeCollaborationRequest SessionChange(CollaborationView session, string action) =>
         new(session.Revision, session.BindingSha256, action + " " + session.BindingSha256);
 
