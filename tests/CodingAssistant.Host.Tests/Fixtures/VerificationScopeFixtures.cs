@@ -164,10 +164,13 @@ public abstract partial class VerificationScopeFixture(TestHost testHost) : ICla
         rationale = "Independent assessment of the exact approved requirement and the mapped trusted evaluator.",
     });
 
+    /// <summary>The fixture steps on a host other than the class's own.</summary>
+    private sealed class OnHost(TestHost local) : VerificationScopeFixture(local);
+
     private protected static async Task<(ProjectId Project, string Run, BehavioralMappingApprovalView Mapping)> ApprovedAdvisoryFixtureAsync(
         TestHost local)
     {
-        var fixture = new VerificationScopeTests(local);
+        var fixture = new OnHost(local);
         var (project, run, _, request) = await fixture.CoverageFixtureAsync();
         var mappings = local.Services.GetRequiredService<IBehavioralMappingStore>();
         var proposal = await mappings.PrepareAsync(project, request, Token);

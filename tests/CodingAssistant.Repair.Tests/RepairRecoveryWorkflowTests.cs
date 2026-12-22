@@ -154,7 +154,7 @@ public sealed class RepairRecoveryWorkflowTests(TestHost testHost) : Verificatio
             using var response = await client.PostAsJsonAsync(RepairUrl(project), AlternateRepairRequest(classified, "index.html"), Token);
 
             Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-            Assert.Equal("STALE_SOURCE_RUN", await ProjectEndpointTests.ErrorOf(response));
+            Assert.Equal("STALE_SOURCE_RUN", await ApiErrors.CodeOf(response));
         }
         finally
         {
@@ -172,7 +172,7 @@ public sealed class RepairRecoveryWorkflowTests(TestHost testHost) : Verificatio
         var request = new { proposalId = classified.Id, proposalSha256 = classified.ProposalSha256, paths = new[] { "index.html" }, ownerAuthorized = true, strategy = "Random" };
         using var response = await client.PostAsJsonAsync(RepairUrl(project), request, Token);
 
-        await PlanningEndpointTests.Refused(response, HttpStatusCode.BadRequest, "INVALID_INPUT");
+        await ApiErrors.Refused(response, HttpStatusCode.BadRequest, "INVALID_INPUT");
     }
 
     [Fact]
