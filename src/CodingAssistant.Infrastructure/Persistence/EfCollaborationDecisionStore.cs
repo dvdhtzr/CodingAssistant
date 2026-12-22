@@ -135,7 +135,11 @@ internal sealed class EfCollaborationDecisionStore(IDbContextFactory<AppDbContex
             throw new DomainException(ErrorCode.SourceChanged);
         }
 
-        return new(session.Id, session.Revision, binding.Context, binding.Model, binding.ModelDigest, captured.EvidenceJson);
+        return new(session.Id, session.Revision, binding.Context, binding.Model, binding.ModelDigest, captured.EvidenceJson)
+        {
+            HostSteps = captured.HostSteps,
+            OnlyStep = captured.OnlyStep,
+        };
     }
 
     public async Task<IReadOnlyList<CollaborationDecisionView>> ListAsync(ProjectId project, string sessionId, CancellationToken cancellation)
@@ -159,11 +163,11 @@ internal sealed class EfCollaborationDecisionStore(IDbContextFactory<AppDbContex
                 var reference = CommunicationSubmission.ReferenceFor(sessionId, binding.SessionRevision, binding.Context);
                 if (receipt.Proposal.Context != binding.Context || receipt.SessionId != sessionId ||
                     receipt.SessionRevision != binding.SessionRevision ||
-                    !await db.InferenceLeases.AnyAsync(lease => lease.ProjectId == project && lease.Id == message.LeaseId &&
+                    (receipt.Proposal.HostReason is null && !await db.InferenceLeases.AnyAsync(lease => lease.ProjectId == project && lease.Id == message.LeaseId &&
                         lease.Role == AgentRole.TechnicalLead && lease.ReferenceId == reference &&
                         lease.Model == binding.Model && lease.ModelDigest == binding.ModelDigest &&
                         lease.SourceSha256 == binding.Context.SourceSha256 && lease.ResponseSha256 != null &&
-                        lease.State == InferenceLeaseState.ResponseAccepted && lease.StartedUtc >= entry.Job.CreatedUtc, cancellation))
+                        lease.State == InferenceLeaseState.ResponseAccepted && lease.StartedUtc >= entry.Job.CreatedUtc, cancellation)))
                 {
                     throw new DomainException(ErrorCode.SourceChanged);
                 }
@@ -175,7 +179,7 @@ internal sealed class EfCollaborationDecisionStore(IDbContextFactory<AppDbContex
                     if (linked is not null)
                     {
                         if (linked.Origin.MessageSequence != receipt.Sequence || linked.Origin.MessageId != binding.Context.MessageId ||
-                            linked.Origin.Reviewer != target || linked.Origin.LeaseId != message.LeaseId ||
+                            linked.Origin.Reviewer != target || linked.Origin.LeaseId != receipt.LeaseId ||
                             linked.Origin.ProposalSha256 != message.ProposalSha256)
                         {
                             throw new DomainException(ErrorCode.SourceChanged);
@@ -189,7 +193,8 @@ internal sealed class EfCollaborationDecisionStore(IDbContextFactory<AppDbContex
 
             views.Add(new(entry.Job.Id.Value, sessionId, binding.SessionRevision, binding.Context.MessageId,
                 binding.Context.AssignmentSequence, entry.Job.State.ToString(), entry.Job.ErrorCode,
-                message?.Sequence, entry.Job.CreatedUtc, entry.Job.UpdatedUtc, dispatchState, reviewId));
+                message?.Sequence, entry.Job.CreatedUtc, entry.Job.UpdatedUtc, dispatchState, reviewId,
+                message?.Receipt().Proposal.HostReason));
         }
 
         await transaction.CommitAsync(cancellation);

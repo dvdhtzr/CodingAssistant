@@ -91,7 +91,7 @@ public sealed partial class VerificationScopeTests
     }
 
     [Fact]
-    public async Task Technical_lead_malformed_decision_stops_after_three_attempts_without_message_or_action()
+    public async Task Technical_lead_malformed_decisions_end_in_a_recorded_host_choice_after_three_attempts()
     {
         var (project, run, _) = await SeedAsync();
         using var client = host.CreateAuthenticatedClient();
@@ -104,10 +104,13 @@ public sealed partial class VerificationScopeTests
         {
             host.Chat.DecisionReply = """{"toAgent":"ProductOwner","kind":"TaskCompleted","summary":"Invented completion."}""";
             var decision = await PostDecisionAsync(client, url, request);
-            Assert.Equal(JobState.Failed, (await WaitDecisionAsync(decision)).State);
-            Assert.Equal("Failed", (await ReadDecisionAsync(client, url)).Outcome);
+            Assert.Equal(JobState.Succeeded, (await WaitDecisionAsync(decision)).State);
             Assert.Equal(calls + 3, host.Chat.DecisionCalls);
-            Assert.Empty(await host.Services.GetRequiredService<IAgentCommunicationStore>().ListAsync(project, 0, null, "all", Token));
+            await AssertHostChoiceAsync(client, project, url, "ModelRepliesRejected", "ReviewRequested", "LeadSoftwareEngineer");
+            Assert.Equal("ReviewAdmitted", (await ReadDecisionAsync(client, url)).ReviewDispatchState);
+            // The invented completion was never saved.
+            Assert.DoesNotContain(await host.Services.GetRequiredService<IAgentCommunicationStore>().ListAsync(project, 0, null, "all", Token),
+                m => m.Proposal.Draft.Summary.Contains("Invented", StringComparison.Ordinal));
         }
         finally
         {
