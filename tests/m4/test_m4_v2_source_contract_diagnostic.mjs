@@ -30,7 +30,11 @@ assert.equal(clean.criterionDiagnostics.length,7);
 assert.ok(clean.criterionDiagnostics.every(c=>c.verification==='NOT_VERIFIED'));
 assert.deepEqual(clean.criterionDiagnostics.map(c=>c.id),Object.keys(criteria));
 // Detect drift from the independently authored original criterion text.
-const original=fs.readFileSync(new URL('../../tests/CodingAssistant.Host.Tests/ActualBehavioralQualificationTests.cs',import.meta.url),'utf8');
+// The C# test may live in any test project, so it is found by name.
+const tests=new URL('../',import.meta.url);
+const authored=fs.readdirSync(tests).map(project=>new URL(project+'/ActualBehavioralQualificationTests.cs',tests)).filter(file=>fs.existsSync(file));
+assert.equal(authored.length,1);
+const original=fs.readFileSync(authored[0],'utf8');
 for(const text of Object.values(criteria))assert.ok(original.includes('"'+text+'"'),text);
 
 const wrongNative=diagnose(markup.replace('<output id="display">0</output>','<div id="display" role="output">0</div>')
