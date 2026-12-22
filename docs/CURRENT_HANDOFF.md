@@ -8,22 +8,23 @@ This page says where the project stands. Keep it to one page: replace what is ou
 
 - One application at the repository root: a .NET 10 host with a React frontend. The former v1 application is gone from the tree.
 - An owner can go from an idea, through an approved specification, architecture and plan, to generated source and independent static review. All inference runs on local Ollama models.
-- The backend and frontend automated tests pass on Linux. The last full run on the owner's Windows machine was on 2026-12-19, before the changes listed below.
+- When the Technical Lead escalates findings, the application saves a repair plan. Nothing runs until the owner classifies the findings and authorizes the repair.
+- The backend and frontend automated tests pass on Linux. The last full run on the owner's Windows machine was on 2026-12-19, before milestones A to E below.
 
 ## What does not
 
 - **Generated programs are never built or run.** The execution gate is closed. See [execution promotion requirements](EXECUTION_PROMOTION_REQUIREMENTS.md).
-- The Technical Lead repair loop of 2026-12-18 only partly survived the move to the root application. Milestone B restores it.
+- The restored repair plan has only been tested with scripted model replies.
 - No run with real models has been recorded since the move.
 
 ## What is happening now
 
-A code review finished on 2026-12-22. Its improvement plan has six milestones, A to F, listed in the [roadmap](ROADMAP.md). Work on A, B and C is in open pull requests. Nothing merges into `main` without the owner's explicit approval.
+A code review finished on 2026-12-22. Its improvement plan has six milestones, A to F, listed in the [roadmap](ROADMAP.md). The code of A to E is written, and this page describes the repository with all of it included. F, acceptance on Windows, is prepared and has not been run. Nothing merges into `main` without the owner's explicit approval.
 
 ## What waits for the owner
 
-- Reviewing and merging those pull requests, in the order they state.
-- Milestone F, acceptance on Windows with real models.
+- Reviewing and merging the pull requests of A to F that are still open, in the order they state.
+- Milestone F: the [Windows acceptance](WINDOWS_ACCEPTANCE.md) checklist, with real models.
 - Acceptance steps that the archived records leave open: AET-11, the Engineering Floor hands-on review (EF6), and the AEI-0 baseline.
 
 ## Before you change anything
