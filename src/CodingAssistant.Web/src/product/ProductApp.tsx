@@ -528,16 +528,12 @@ function Studio({
                 />
               )}
             </main>
-            {nav.projectId && !creating && ['floor', 'activity'].includes(nav.destination) ? (
+            {nav.projectId && !creating && ['floor', 'activity'].includes(nav.destination) && (
               <FloorSide
                 activity={activity}
                 observatoryEnabled={features.observatoryEnabled}
                 panels={nav.destination === 'floor'}
               />
-            ) : (
-              <aside className="inspector" aria-label="Evidence inspector">
-                <p className="muted">Select a saved project to inspect its evidence.</p>
-              </aside>
             )}
           </div>
           {nav.projectId && !creating && nav.destination === 'floor' && (
@@ -905,7 +901,9 @@ function ProjectWorkroom({
         <div hidden={destination !== 'quality'}>
           <Quality
             journey={coordinatedState}
+            shownJourney={shownJourney}
             manualDispatchBlocked={!coordinationFresh || sourceOwned || planningOwned}
+            coordinationOwned={sourceOwned || planningOwned}
             onBusy={onBusy}
             onEngineering={() => navigate('engineering')}
             onKnowledge={

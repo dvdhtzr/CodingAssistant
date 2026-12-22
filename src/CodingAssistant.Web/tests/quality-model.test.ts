@@ -1,6 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { evidenceLabel, verificationLabels } from '../src/product/qualityModel.ts';
+import {
+  evidenceLabel,
+  qualityStep,
+  verificationLabels,
+  type Review,
+} from '../src/product/qualityModel.ts';
+import type { JourneyState } from '../src/product/journeyModel.ts';
 
 test('quality presentation keeps verification boundaries human-readable', () => {
   assert.equal(verificationLabels.buildStatus, 'Build');
@@ -8,4 +14,55 @@ test('quality presentation keeps verification boundaries human-readable', () => 
   assert.equal(evidenceLabel('NOT_VERIFIED'), 'Not Verified');
   assert.equal(evidenceLabel('NO_QUALIFIED_PROFILE'), 'No Qualified Profile');
   assert.equal(evidenceLabel(null), 'Unavailable');
+});
+
+test('the quality page names one next step and where its control is', () => {
+  const journey = (values: Partial<JourneyState>): JourneyState => ({
+    stage: 'review',
+    status: 'owner-action',
+    destination: 'quality',
+    role: 'Lead Software Engineer',
+    reason: 'Host reason.',
+    action: null,
+    ...values,
+  });
+  const none = { lead: null, qa: null };
+  const failed = { state: 'Failed', errorCode: 'LOCAL_MODEL_UNAVAILABLE' } as Review;
+  const running = { state: 'Running', errorCode: null } as Review;
+
+  assert.equal(qualityStep(journey({ action: 'start-lead-review' }), none).target, 'lead');
+  assert.equal(
+    qualityStep(journey({ action: 'start-qa-review', role: 'QA Engineer' }), none).target,
+    'qa',
+  );
+  const again = qualityStep(journey({ action: 'inspect-review', status: 'failed' }), {
+    lead: failed,
+    qa: null,
+  });
+  assert.equal(again.title, 'Run the Lead review again');
+  assert.equal(again.target, 'lead');
+  assert.match(again.body, /did not get a complete answer from the local model/);
+
+  const busy = qualityStep(journey({ status: 'running' }), { lead: running, qa: null });
+  assert.equal(busy.title, 'The Lead review is running');
+  assert.equal(busy.target, null);
+
+  assert.equal(
+    qualityStep(journey({ stage: 'recovery', action: 'review-triage' }), none).target,
+    'repair',
+  );
+  assert.equal(
+    qualityStep(journey({ status: 'uncertain', action: 'refresh' }), none).target,
+    'refresh',
+  );
+  assert.equal(
+    qualityStep(journey({ destination: 'engineering', action: 'start-source' }), none).target,
+    'engineering',
+  );
+  const done = qualityStep(
+    journey({ stage: 'delivery', status: 'source-only-complete', action: 'inspect-delivery' }),
+    none,
+  );
+  assert.equal(done.target, 'source');
+  assert.match(done.body, /not verified/);
 });

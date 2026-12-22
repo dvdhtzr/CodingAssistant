@@ -2225,3 +2225,106 @@ summary:focus-visible,
     min-height: 0;
   }
 }
+
+/* Quality & Delivery: the next step first, then the reviews, then evidence on request. */
+@media (min-width: 1051px) {
+  .ef-workspace:not(:has(.inspector)) {
+    grid-template-columns: 84px minmax(0, 1fr);
+  }
+}
+.quality {
+  display: grid;
+  gap: 20px;
+}
+.quality h2,
+.quality h3 {
+  margin: 0 0 8px;
+}
+.quality > .section-heading {
+  margin: 0;
+}
+.quality h2 {
+  font-size: 22px;
+}
+.quality-next {
+  padding: 20px 24px;
+  border: 1px solid var(--accent);
+  border-left-width: 5px;
+  border-radius: 10px;
+  background: var(--surface);
+}
+.quality-next .eyebrow,
+.quality-reviews .eyebrow {
+  margin-bottom: 6px;
+}
+.quality .quality-next h3 {
+  font-size: 24px;
+}
+.quality-next > p:not(.eyebrow) {
+  max-width: 75ch;
+  margin: 0 0 14px;
+}
+.quality-next > button {
+  padding: 10px 18px;
+}
+/* A refresh disables the buttons for a moment; only a lasting state should look disabled. */
+.quality button:disabled {
+  transition: opacity 0s 0.5s;
+}
+.quality-reviews {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 14px;
+  margin-bottom: 8px;
+}
+.quality-reviews > div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.quality-reviews > div[data-next='true'] {
+  border-color: var(--accent);
+}
+.quality-reviews .eyebrow {
+  margin: 0;
+}
+.quality-reviews .quality-review {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.quality-reviews h4 {
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+.quality-reviews details {
+  font-size: 13px;
+}
+.quality-fold {
+  margin: 6px 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  padding: 0 14px;
+}
+.quality-fold > summary {
+  padding: 11px 0;
+  font-weight: 600;
+}
+.quality-fold > summary small {
+  margin-left: 8px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.quality-fold[open] {
+  padding-bottom: 14px;
+}
+.quality-fold > .next-step {
+  margin-top: 0;
+}

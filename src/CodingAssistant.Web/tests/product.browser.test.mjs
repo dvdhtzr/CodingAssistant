@@ -1431,16 +1431,48 @@ test(
       );
       assert.equal(await page.evaluate(() => window.generatedExecuted), undefined);
       await main.getByRole('heading', { name: 'Delivery evidence', exact: true }).waitFor();
+      const next = main.getByRole('region', { name: 'Next step' });
+      await next.getByRole('heading', { name: 'Refresh the saved state' }).waitFor();
+      await main.getByText('Start the Lead review now instead', { exact: true }).click();
       assert.equal(
         await main.getByRole('button', { name: 'Start independent Lead review' }).isDisabled(),
         true,
       );
       mismatch = false;
+      // A failed review is explained in words, and its retry is the one next step.
+      lead = {
+        id: reviewId,
+        projectId: A,
+        runId: run2,
+        model: 'fixture:7b',
+        modelDigest: '8'.repeat(64),
+        sourceSha256: sourceHash,
+        planSha256: planHash,
+        lineageSha256: lineageHash,
+        bindingSha256: bindingHash,
+        state: 'Failed',
+        errorCode: 'LOCAL_MODEL_UNAVAILABLE',
+        createdUtc: time,
+        updatedUtc: time,
+        current: false,
+        disposition: 'NotCurrentOrIncomplete',
+        reports: [],
+        executionEnabled: false,
+        verified: false,
+      };
       await main.getByRole('button', { name: 'Refresh saved evidence' }).click();
-      await main.getByRole('button', { name: 'Start independent Lead review' }).click();
+      await next.getByRole('heading', { name: 'Run the Lead review again' }).waitFor();
+      await next.getByText(/did not get a complete answer from the local model/).waitFor();
+      assert.equal(await main.getByText(/0 findings/).count(), 0);
+      await next.getByRole('button', { name: 'Start independent Lead review' }).click();
       assert.equal(writes.filter((w) => w.suffix === '/lead-reviews').length, 0);
       await main.getByRole('button', { name: 'Confirm start', exact: true }).click();
       await main.getByText('Lead Software Engineer · Reviewed', { exact: true }).waitFor();
+      await next.getByRole('heading', { name: 'Start the QA review' }).waitFor();
+      assert.equal(
+        await main.getByRole('button', { name: 'Start independent QA review' }).count(),
+        1,
+      );
       assert.equal(writes.filter((w) => w.suffix === '/lead-reviews').length, 1);
       const beforeReviewInspect = writes.length;
       await main.getByRole('heading', { name: 'Independent reviews', exact: true }).waitFor();

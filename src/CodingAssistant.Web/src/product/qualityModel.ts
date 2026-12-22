@@ -13,6 +13,7 @@ import {
   type Run,
   sameSource,
 } from './engineeringModel.ts';
+import type { JourneyState } from './journeyModel.ts';
 
 export type ReviewKind = 'lead' | 'qa';
 export const verificationLabels: Readonly<Record<string, string>> = {
@@ -366,4 +367,87 @@ export function deliveryDetails(raw: unknown, project: string) {
       }
     : null;
   return { reviews, smoke, repair, behavioral, coverage, preparation };
+}
+
+/** Why a review stopped, in words. The saved code stays visible next to it. */
+export function failureText(code: string | null): string {
+  if (code === 'LOCAL_MODEL_UNAVAILABLE')
+    return 'CodingAssistant did not get a complete answer from the local model.';
+  if (code === 'MODEL_OUTPUT_REJECTED')
+    return "The local model's answer did not pass CodingAssistant's checks.";
+  return 'It stopped before it finished.';
+}
+
+export type QualityStep = {
+  title: string;
+  body: string;
+  /** Where the control for this step is. Reviews start from the step itself. */
+  target: ReviewKind | 'repair' | 'source' | 'evidence' | 'engineering' | 'refresh' | null;
+};
+/** The one thing to do now, in words. It describes the derived journey and admits nothing. */
+export function qualityStep(
+  journey: JourneyState,
+  reviews: Readonly<Record<ReviewKind, Review | null>>,
+): QualityStep {
+  const kind: ReviewKind = journey.role === 'QA Engineer' ? 'qa' : 'lead';
+  const name = kind === 'lead' ? 'Lead' : 'QA';
+  if (journey.status === 'waiting')
+    return { title: 'Reading saved state', body: journey.reason, target: null };
+  if (journey.action === 'refresh')
+    return { title: 'Refresh the saved state', body: journey.reason, target: 'refresh' };
+  if (journey.status === 'running' || journey.status === 'queued')
+    return {
+      title:
+        reviews[kind]?.state === 'Running' ? `The ${name} review is running` : 'Work in progress',
+      body: journey.reason + ' This page updates by itself.',
+      target: null,
+    };
+  switch (journey.action) {
+    case 'start-lead-review':
+    case 'start-qa-review':
+      return {
+        title: `Start the ${name} review`,
+        body:
+          (kind === 'lead'
+            ? 'A local model reads the saved source and lists any problems it sees.'
+            : 'A local model checks the saved source against the approved acceptance criteria.') +
+          ' It does not change or run the code.',
+        target: kind,
+      };
+    case 'inspect-review':
+      return {
+        title: `Run the ${name} review again`,
+        body:
+          (journey.status === 'failed'
+            ? 'The last attempt failed. ' + failureText(reviews[kind]?.errorCode ?? null)
+            : 'The last attempt was stopped.') +
+          ' There is no result for this source yet, and nothing retries by itself.',
+        target: kind,
+      };
+    case 'prepare-finding-proposal':
+      return {
+        title: 'Go through the review findings',
+        body: 'The reviews found blocking concerns. Prepare a proposal to classify them. That does not start a repair.',
+        target: 'repair',
+      };
+    case 'review-triage':
+      return { title: 'Classify the findings', body: journey.reason, target: 'repair' };
+    case 'review-repair':
+      return { title: 'Decide on the repair', body: journey.reason, target: 'repair' };
+    case 'review-recheck':
+      return { title: 'Request the recheck', body: journey.reason, target: 'repair' };
+    case 'inspect-recovery':
+      return { title: 'Look at the repair', body: journey.reason, target: 'repair' };
+    case 'inspect-delivery':
+      return journey.status === 'source-only-complete'
+        ? {
+            title: 'Both reviews are finished',
+            body: 'You can read or download the source. It has not been built or run, so it is not verified.',
+            target: 'source',
+          }
+        : { title: 'Look at what is still missing', body: journey.reason, target: 'evidence' };
+  }
+  if (journey.destination === 'quality' || !journey.action)
+    return { title: 'No action needed here', body: journey.reason, target: null };
+  return { title: 'Nothing to review yet', body: journey.reason, target: 'engineering' };
 }
