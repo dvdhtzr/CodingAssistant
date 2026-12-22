@@ -8,12 +8,15 @@ Nothing here uses your real data, except one step that copies it. Everything run
 
 - Close CodingAssistant.
 - You need Git, the .NET 10 SDK, Node.js 22 or later, and Ollama with the [default models](../README.md#first-start).
-- Clone the branch to accept into a new folder. The line ending setting matters: the Windows build fails without it.
+- Clone the branch to accept into a new folder. To test a stack of pull requests before merging any of them, use the branch of the last one, because it contains all the others. After merging, use `main`. The line ending setting matters: the Windows build fails without it.
 
 ```powershell
-git clone -c core.autocrlf=true --branch <branch> https://github.com/dvdhtzr/CodingAssistant.git C:\ca-acceptance
+$branch = 'claude/project-thread-19v4sl-windows-acceptance'
+git clone -c core.autocrlf=true --branch $branch https://github.com/dvdhtzr/CodingAssistant.git C:\ca-acceptance
 cd C:\ca-acceptance
 ```
+
+To test a later branch in the same folder, close CodingAssistant and run `git fetch`, then `git checkout --detach origin/<branch>`.
 
 ## 1. Automatic checks
 
