@@ -77,7 +77,9 @@ public sealed class LeadReviewHandler(SourceReviewJobRunner runner, ILeadSourceR
         return outcome;
     }
 
-    public bool HasNextStep(JobContext job) => SourceReviewNextStep.Exists(job);
+    public bool MayResume(JobContext job) => SourceReviewContinuation.MayResume(job);
+
+    public bool HasNextStep(JobContext job) => SourceReviewContinuation.HasNextStep(job);
 
     public async Task AfterSucceededAsync(JobContext job, CancellationToken cancellation)
     {
@@ -143,7 +145,9 @@ public sealed class QaReviewHandler(SourceReviewJobRunner runner, IQaSourceRevie
                 };
             }, store.CompleteQaAsync, cancellation);
 
-    public bool HasNextStep(JobContext job) => SourceReviewNextStep.Exists(job);
+    public bool MayResume(JobContext job) => SourceReviewContinuation.MayResume(job);
+
+    public bool HasNextStep(JobContext job) => SourceReviewContinuation.HasNextStep(job);
 
     public async Task AfterSucceededAsync(JobContext job, CancellationToken cancellation)
     {
@@ -164,9 +168,13 @@ public sealed class QaReviewHandler(SourceReviewJobRunner runner, IQaSourceRevie
     }
 }
 
-internal static class SourceReviewNextStep
+internal static class SourceReviewContinuation
 {
     /// <summary>Only reviews started by a coordination grant or a repair lineage continue by themselves.</summary>
-    internal static bool Exists(JobContext job) =>
+    internal static bool HasNextStep(JobContext job) =>
         job.Payload<LeadReviewBinding>() is { CoordinationOrigin: not null } or { LineageOrigin: not null };
+
+    /// <summary>A review admitted by a knowledge or coordination grant has one attempt.</summary>
+    internal static bool MayResume(JobContext job) =>
+        job.Payload<LeadReviewBinding>() is { KnowledgeGrant: null, CoordinationOrigin: null };
 }

@@ -68,6 +68,8 @@ internal sealed class CoordinationPlanningHandler(
         return JobOutcome.Success;
     }
 
+    public bool MayResume(JobContext job) => false; // One approved attempt.
+
     public bool HasNextStep(JobContext job) => job.ProjectId is not null;
 
     public Task AfterSucceededAsync(JobContext job, CancellationToken cancellation) =>
