@@ -10,6 +10,7 @@ This page says where the project stands. Keep it to one page: replace what is ou
 - An owner can go from an idea, through an approved specification, architecture and plan, to generated source and independent static review. All inference runs on local Ollama models.
 - When the Technical Lead escalates findings, the application saves a repair plan. Nothing runs until the owner classifies the findings and authorizes the repair.
 - The backend and frontend automated tests pass on Linux. The last full run on the owner's Windows machine was on 2026-12-19, before milestones A to E below.
+- Milestones A to E of the improvement plan are merged into `main` (pull requests #348 to #379, 2026-12-22, each with the owner's approval).
 
 ## What does not
 
@@ -19,12 +20,11 @@ This page says where the project stands. Keep it to one page: replace what is ou
 
 ## What is happening now
 
-A code review finished on 2026-12-22. Its improvement plan has six milestones, A to F, listed in the [roadmap](ROADMAP.md). The code of A to E is written, and this page describes the repository with all of it included. F, acceptance on Windows, is prepared and has not been run. Nothing merges into `main` without the owner's explicit approval.
+A code review finished on 2026-12-22. Its improvement plan has six milestones, A to F, listed in the [roadmap](ROADMAP.md). A to E are merged into `main` and no pull request is open. F, acceptance on Windows, is prepared and has not been run; it is the only step left in the plan. Nothing else merges into `main` without the owner's explicit approval.
 
 ## What waits for the owner
 
-- Reviewing and merging the pull requests of A to F that are still open, in the order they state.
-- Milestone F: the [Windows acceptance](WINDOWS_ACCEPTANCE.md) checklist, with real models.
+- Milestone F: the [Windows acceptance](WINDOWS_ACCEPTANCE.md) checklist against `main`, with real models. Part 1 is one unattended script and confirms A to E on Windows; parts 2 to 4 need a person.
 - Acceptance steps that the archived records leave open: AET-11, the Engineering Floor hands-on review (EF6), and the AEI-0 baseline.
 
 ## Before you change anything
