@@ -56,9 +56,7 @@ The floors were measured on Linux. The Windows script saves the report with `-Re
 
 Merging into `main` needs the owner's explicit approval and a full pass on the exact commit. If `main` moved, update the branch and validate again.
 
-GitHub checks twice:
+Testing happens on the owner's computer. GitHub checks nothing by itself. Two workflows can still be started by hand, but only when the owner asks for it:
 
-- **Before a merge:** every open pull request to `main` gets the fast check of `.github/workflows/pull-request.yml`. It runs on Linux only: build, formatting, backend tests with the coverage floors, the database model, the API types, and the frontend lint, formatting, tests and build. A stacked pull request gets it when its base becomes `main`.
-- **After a merge:** `m0-tests.yml` runs the full set on Linux and Windows, with the browser tests. Look at that run after every merge.
-
-The fast check does not replace the full pass above. Do not start hosted runs by hand without a reason.
+- `pull-request.yml` checks one branch on Linux: build, formatting, backend tests with the coverage floors, the database model, the API types, and the frontend lint, formatting, tests and build.
+- `m0-tests.yml` runs the full set on Linux and Windows, with the browser tests.
