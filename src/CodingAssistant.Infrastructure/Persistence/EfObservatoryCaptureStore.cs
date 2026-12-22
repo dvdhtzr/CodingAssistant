@@ -45,7 +45,7 @@ internal sealed class EfObservatoryCaptureStore(IDbContextFactory<AppDbContext> 
             row.Apply(next);
         }
 
-        db.ActivityEvents.Add(ObservatoryAudit.Policy(current, next, clock.GetUtcNow()));
+        ActivityLog.Append(db, ObservatoryAudit.Policy(current, next, clock.GetUtcNow()));
         await db.SaveChangesAsync(cancellation);
         if (stillAuthorized is not null && !stillAuthorized())
         {

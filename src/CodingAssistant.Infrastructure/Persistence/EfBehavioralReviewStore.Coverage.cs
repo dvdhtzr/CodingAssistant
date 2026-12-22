@@ -26,7 +26,7 @@ internal sealed partial class EfBehavioralReviewStore
             var saved = await ReadSealAsync(db, project, id, cancellation);
             if (saved is null)
             {
-                db.ActivityEvents.Add(ActivityEvent.Create(project, CoverageKind, clock.GetUtcNow(),
+                ActivityLog.Append(db, ActivityEvent.Create(project, CoverageKind, clock.GetUtcNow(),
                     new ActivityDetails(ActivityActor.Host, ReferenceType: CoverageReference, ReferenceId: id.Value,
                         SourceSha256: authority.SourceSha256, PayloadJson: JsonSerializer.Serialize(authority, Json))));
                 await db.SaveChangesAsync(cancellation);

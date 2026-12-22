@@ -13,7 +13,7 @@ internal sealed class EfActivityStore(IDbContextFactory<AppDbContext> contexts) 
     public async Task AppendAsync(ActivityEvent activity, CancellationToken cancellation)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellation);
-        context.ActivityEvents.Add(activity);
+        ActivityLog.Append(context, activity);
         await context.SaveChangesAsync(cancellation);
     }
 
@@ -28,7 +28,7 @@ internal sealed class EfActivityStore(IDbContextFactory<AppDbContext> contexts) 
         }
 
         await using var context = await contexts.CreateDbContextAsync(cancellation);
-        context.ActivityEvents.AddRange(first, second);
+        ActivityLog.Append(context, [first, second]);
         await context.SaveChangesAsync(cancellation);
     }
 
@@ -51,7 +51,7 @@ internal sealed class EfActivityStore(IDbContextFactory<AppDbContext> contexts) 
         }
 
         await using var context = await contexts.CreateDbContextAsync(cancellation);
-        context.ActivityEvents.AddRange(observations);
+        ActivityLog.Append(context, observations);
         await context.SaveChangesAsync(cancellation);
     }
 

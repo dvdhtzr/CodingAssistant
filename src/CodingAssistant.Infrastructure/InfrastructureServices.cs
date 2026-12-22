@@ -2,7 +2,7 @@ using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Atlas;
 using CodingAssistant.Application.Capabilities;
 using CodingAssistant.Application.Collaboration;
-using CodingAssistant.Application.Coordination;
+using CodingAssistant.Application.CoordinationWorkflows;
 using CodingAssistant.Application.Delegation;
 using CodingAssistant.Application.Discovery;
 using CodingAssistant.Application.Drafts;
@@ -41,7 +41,7 @@ public static class InfrastructureServices
         services.AddSingleton<IJobStore, EfJobStore>();
         services.AddSingleton<ICoordinationPlanningLifecycleStore, EfCoordinationPlanningLifecycleStore>();
         services.AddSingleton<ICoordinationSourceLifecycleStore, EfCoordinationPlanningLifecycleStore>();
-        services.AddSingleton<ICoordinationJobCancellationFence, EfCoordinationPlanningLifecycleStore>();
+        services.AddSingleton<IJobCancellationFence, EfCoordinationPlanningLifecycleStore>();
         services.AddSingleton<ICoordinationPlanningExecutionStore, EfCoordinationPlanningExecutionStore>();
         services.AddSingleton<ICoordinationSourceExecutionStore, EfCoordinationSourceExecutionStore>();
         services.AddSingleton<ICoordinationLeadAdmissionStore, EfLeadReviewStore>();

@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using CodingAssistant.Agents.Ollama;
+using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Collaboration;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Execution;

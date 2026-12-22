@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CodingAssistant.Application.Collaboration;
+using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
@@ -120,7 +121,7 @@ internal sealed class EfAgentCommunicationStore(IDbContextFactory<AppDbContext> 
         try
         {
             await context.SaveChangesAsync(cancellation);
-            context.ActivityEvents.Add(lease is null
+            ActivityLog.Append(context, lease is null
                 ? ActivityEvent.Create(scope.ProjectId, "TechnicalLeadStepChosenByHost", clock.GetUtcNow(),
                     new ActivityDetails(ActivityActor.Host, ActivityActors.From(proposal.To),
                         ReferenceType: "AgentCommunication", ReferenceId: scope.MessageId, ReferenceSequence: row.Sequence,

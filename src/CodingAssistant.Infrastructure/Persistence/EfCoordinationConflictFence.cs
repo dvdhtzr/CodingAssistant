@@ -1,4 +1,3 @@
-using CodingAssistant.Application.Coordination;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Agents;

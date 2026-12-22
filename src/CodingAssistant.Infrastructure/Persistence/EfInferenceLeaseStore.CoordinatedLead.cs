@@ -28,7 +28,7 @@ internal sealed partial class EfInferenceLeaseStore
 
         await EfCoordinationConflictFence.RequireLeaseAsync(context, lease, cancellation);
         context.InferenceLeases.Add(lease);
-        context.ActivityEvents.Add(activity);
+        ActivityLog.Append(context, activity);
         await context.SaveChangesAsync(cancellation);
         await transaction.CommitAsync(cancellation);
     }
@@ -62,7 +62,7 @@ internal sealed partial class EfInferenceLeaseStore
             return false;
         }
 
-        context.ActivityEvents.Add(activity);
+        ActivityLog.Append(context, activity);
         await context.SaveChangesAsync(cancellation);
         await transaction.CommitAsync(cancellation);
         return true;
@@ -86,7 +86,7 @@ internal sealed partial class EfInferenceLeaseStore
         await RequireLeadProviderActivityAsync(context, round, lease.Id, "OllamaRequestStarted",
             round.AdmissionPayload(), cancellation);
         active.Finish(cancelled ? InferenceLeaseState.Cancelled : InferenceLeaseState.Stopped, now);
-        context.ActivityEvents.Add(ActivityEvent.Create(active.ProjectId,
+        ActivityLog.Append(context, ActivityEvent.Create(active.ProjectId,
             cancelled ? "OllamaRequestCancelled" : "OllamaRequestStopped", now,
             new ActivityDetails(ActivityActors.From(round.Role), ReferenceType: "OllamaRequest",
                 ReferenceId: active.Id, SourceSha256: active.SourceSha256, Model: active.Model)));

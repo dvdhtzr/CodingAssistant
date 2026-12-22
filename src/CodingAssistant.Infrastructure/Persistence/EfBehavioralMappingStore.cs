@@ -226,7 +226,7 @@ internal sealed class EfBehavioralMappingStore(IDbContextFactory<AppDbContext> c
         saved.Id == current.ApprovalSha256 && CanonicalJson.Hash(saved.Criteria) == CanonicalJson.Hash(current.Criteria);
 
     private static void Add<T>(AppDbContext db, ProjectId project, string id, string kind, string source, T payload, DateTimeOffset now) =>
-        db.ActivityEvents.Add(ActivityEvent.Create(project, kind, now, new ActivityDetails(ActivityActor.HumanOwner,
+        ActivityLog.Append(db, ActivityEvent.Create(project, kind, now, new ActivityDetails(ActivityActor.HumanOwner,
             ReferenceType: ReferenceType, ReferenceId: id, SourceSha256: source, PayloadJson: JsonSerializer.Serialize(payload, Json))));
 
     internal static async Task<BehavioralMappingApprovalView?> ReadAsync(AppDbContext db, ProjectId project, string id,

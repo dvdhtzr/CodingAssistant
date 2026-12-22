@@ -133,7 +133,7 @@ internal sealed class EfDelegatedRepairGrantStore(IDbContextFactory<AppDbContext
             grant.ApprovedUtc, grant.ConsumedUtc, grant.RevokedUtc, canAdmit);
 
     private void Record(AppDbContext db, DelegatedRepairAuthorization grant, string kind) =>
-        db.ActivityEvents.Add(ActivityEvent.Create(grant.ProjectId, kind, clock.GetUtcNow(),
+        ActivityLog.Append(db, ActivityEvent.Create(grant.ProjectId, kind, clock.GetUtcNow(),
             new ActivityDetails(ActivityActor.HumanOwner, ReferenceType: "DelegatedRepairGrant",
                 ReferenceId: grant.Id, ReferenceSequence: grant.Revision, SourceSha256: grant.Binding().Source.SourceSha256)));
 

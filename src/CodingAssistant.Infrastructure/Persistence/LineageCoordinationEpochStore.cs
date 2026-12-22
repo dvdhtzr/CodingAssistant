@@ -201,7 +201,7 @@ internal static class LineageCoordinationEpochStore
     }
 
     private static void Record(AppDbContext db, CollaborationSession session, string kind, string? receiptSha256,
-        DateTimeOffset now) => db.ActivityEvents.Add(ActivityEvent.Create(session.ProjectId, kind, now,
+        DateTimeOffset now) => ActivityLog.Append(db, ActivityEvent.Create(session.ProjectId, kind, now,
         new ActivityDetails(ActivityActor.Host, ReferenceType: "CollaborationSession", ReferenceId: session.Id,
             ReferenceSequence: session.Revision, SourceSha256: session.SourceSha256,
             PayloadJson: JsonSerializer.Serialize(new { state = session.State.ToString(), dispatchEnabled = false, receiptSha256 }))));

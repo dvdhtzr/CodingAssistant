@@ -101,26 +101,46 @@ The successor implementation is now the sole root application. The former v1 and
 
 ## 5. Modules
 
-Every project is organised into the same module namespaces. A module owns its tables, use cases, endpoints and events.
+Every project uses the same module names. A module owns its tables, use cases, endpoints and events. These are the modules of `CodingAssistant.Application`; an architecture test checks that the list is complete.
 
-| Module | Owns (v1 equivalents) | Slice |
+| Module | Owns | Slice |
 |---|---|---|
 | Projects | tasks, deletion, HTML preview artifacts | V1 / V6 |
 | Inference | model catalog, per-role model settings, inference scheduler, leases | V1 |
-| Activity | activity events, agent messages and communications, handoffs (append-only outbox) | V1 |
-| Discovery | interview sessions and messages, specification, skill catalog, skill review and admission | V2 |
-| Architecture | architecture decisions, runtime profile registry | V3 |
-| Planning | implementation plan, plan contract, adaptive work plan | V3 |
+| Activity | activity events, the event reader and notifier (append-only) | V1 |
+| Jobs | saved jobs, the job runner, resume and next-step rules | V0 |
+| Agents | the contract of one agent call and the authority checks around it | V1 |
+| Capabilities | the fixed read-only MCP fixture | V9 |
+| Discovery | interview sessions and messages, specification | V2 |
+| Skills | skill catalog, skill review and admission | V2 |
+| Planning | architecture decisions, runtime profiles, implementation plan, plan contract, adaptive work plan | V3 |
 | Delegation | delegation policy, routine-repair scope, upfront team authorization | V4 |
 | Engineering | engineering runs, run tasks, source revisions, provenance and inheritance, source lineage | V5 |
-| CodeAtlas | atlas ledger, snapshots and deltas, repository imports, drift, evidence | V5 |
+| Atlas | Code Atlas ledger, snapshots and deltas, repository imports, drift, evidence | V5 |
 | Drafts | project drafts, task builds, agent contract preview | V6 |
-| Execution | M1 run intents and executions, Windows pilot (admission, dispatch, cleanup, results), evaluation plan review, binder and authorization, static-web preflight, source smoke, verification scope, delivery evidence | V7 |
-| Review | Lead review, QA review, engineering issues, issue verification, behavioral contract review | V8 |
-| Repair | repair proposals, triage, repair cycles, progress, root-cause investigation and recovery | V8 |
-| Collaboration | Technical Lead collaboration loop and steps | V8 |
+| Execution | run intents and executions, evaluation plan review, binder and authorization, static-web preflight, source smoke, verification scope, delivery evidence | V7 |
+| Review | Lead and QA reviews, engineering issues, behavioral contract review, repair proposals, repair cycles, rechecks, recovery | V8 |
+| Collaboration | Technical Lead decisions and triage, delegated repair, approved repair lineages | V8 |
+| Coordination | coordination rounds, the planning job, the ports that agent calls check | V9 |
+| CoordinationWorkflows | coordinated planning, source and repair preparation | V9 |
+| Knowledge | knowledge admission, packets, retrieval | V9 |
+| KnowledgeWorkflows | knowledge attached to architecture, planning and job work | V9 |
+| Observatory | operational traces and protected capture | V9 |
 
-**Table ownership is absolute.** Only the owning module's repository reads or writes its tables. Another module that needs the data calls the owner's Application interface. Cross-module consistency within one request uses a single `IUnitOfWork` transaction that is passed explicitly.
+**Table ownership covers writes.** The store that owns a table is the only code that changes it. Stores may read other modules' tables, because an approval has to be checked against its evidence inside one transaction. When one request changes several tables, the first store opens the transaction and passes its `AppDbContext` to the other owners.
+
+Two tables are shared by every module, and architecture tests enforce their writers:
+- `jobs`: `JobTable` adds a job inside the caller's transaction. After that only `EfJobStore` changes it, for the job runner.
+- `activity_events`: `ActivityLog` appends inside the caller's transaction. Events are never updated.
+
+The other tables follow the rule by review, not by a test.
+
+**Modules do not use each other in a circle.** An architecture test checks this in `CodingAssistant.Application`. Three choices keep the direction one-way:
+- `Coordination` holds only the rounds, the planning job and the ports that agent calls check. `CoordinationWorkflows` runs the coordinated planning, source and repair work, and may use the engineering and review modules.
+- `Knowledge` holds admission, packets and stores. `KnowledgeWorkflows` attaches that knowledge to architecture, planning and job work.
+- `Review` declares `ILineageContinuation`, the step that follows an approved repair, and `Collaboration` implements it.
+
+When a lower module needs something from a higher one, declare an interface in the lower module and implement it above.
 
 ## 6. Cross-cutting design
 
@@ -200,7 +220,7 @@ These are enforced by architecture tests and CI where practical.
 | Clean build, all v2 projects | ≤ 60 s on the owner's machine |
 | No-op incremental build | ≤ 10 s |
 | Source file length | ≤ 400 lines (exceptions listed in the test) |
-| Method length | ≤ 60 lines, guideline; review flag above that |
+| Method length | ≤ 60 lines, guideline; review flag above that. A test stops methods over 150 lines. The few longer ones are listed there with their exact length, which may only go down |
 | Test structure | Named test methods only; no top-level test programs |
 | Warnings | Treated as errors; .NET analyzers on in all projects (no CA1416 suppressions needed) |
 | Formatting | `.editorconfig` and `dotnet format` clean (P0 rules) |

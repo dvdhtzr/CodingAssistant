@@ -1,3 +1,4 @@
+using CodingAssistant.Application.CoordinationWorkflows;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Review;
 using CodingAssistant.Domain;
@@ -12,7 +13,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CodingAssistant.Infrastructure.Persistence;
 
 /// <summary>Read-through findings and durable owner triage; all current-authority checks share one transaction.</summary>
-internal sealed partial class EfRepairProposalStore(IDbContextFactory<AppDbContext> contexts) : IRepairProposalStore, CodingAssistant.Application.Coordination.ICoordinationRepairPreparationStore
+internal sealed partial class EfRepairProposalStore(IDbContextFactory<AppDbContext> contexts) : IRepairProposalStore, CodingAssistant.Application.CoordinationWorkflows.ICoordinationRepairPreparationStore
 {
     private const int HistoryLimit = 200;
 
@@ -101,7 +102,7 @@ internal sealed partial class EfRepairProposalStore(IDbContextFactory<AppDbConte
             }
 
             context.RepairProposals.Add(proposal);
-            context.ActivityEvents.Add(ActivityEvent.Create(project, "RepairRequested", now,
+            ActivityLog.Append(context, ActivityEvent.Create(project, "RepairRequested", now,
                 new ActivityDetails(ActivityActor.HumanOwner, ReferenceType: "RepairProposal", ReferenceId: proposal.Id,
                     SourceSha256: review.SourceSha256)));
             await context.SaveChangesAsync(cancellation);
@@ -134,7 +135,7 @@ internal sealed partial class EfRepairProposalStore(IDbContextFactory<AppDbConte
             if (proposal.Revision != previousRevision)
             {
                 var snapshot = proposal.Snapshot();
-                context.ActivityEvents.Add(ActivityEvent.Create(project, "RepairFindingClassified", now,
+                ActivityLog.Append(context, ActivityEvent.Create(project, "RepairFindingClassified", now,
                     new ActivityDetails(ActivityActor.HumanOwner, ReferenceType: "RepairProposal", ReferenceId: proposal.Id,
                         SourceSha256: snapshot.SourceSha256)));
                 await context.SaveChangesAsync(cancellation);

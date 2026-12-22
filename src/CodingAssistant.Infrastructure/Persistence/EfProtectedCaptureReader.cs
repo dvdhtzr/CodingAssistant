@@ -161,7 +161,7 @@ internal sealed partial class EfProtectedCaptureReader(IDbContextFactory<AppDbCo
             return null;
         }
 
-        db.ActivityEvents.Add(export
+        ActivityLog.Append(db, export
             ? ObservatoryAudit.DiagnosticAccess(project, invocationId, captureId, revision, 1, "CaptureExport", true, clock.GetUtcNow())
             : ObservatoryAudit.Read(project, invocationId, captureId, revision, Math.Min(ids.Length, MaxList), clock.GetUtcNow()));
         await db.SaveChangesAsync(cancellation);

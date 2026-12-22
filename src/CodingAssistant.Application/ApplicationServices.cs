@@ -1,6 +1,7 @@
 using CodingAssistant.Application.Atlas;
 using CodingAssistant.Application.Collaboration;
 using CodingAssistant.Application.Coordination;
+using CodingAssistant.Application.CoordinationWorkflows;
 using CodingAssistant.Application.Delegation;
 using CodingAssistant.Application.Discovery;
 using CodingAssistant.Application.Drafts;
@@ -9,6 +10,7 @@ using CodingAssistant.Application.Execution;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Application.Knowledge;
+using CodingAssistant.Application.KnowledgeWorkflows;
 using CodingAssistant.Application.Planning;
 using CodingAssistant.Application.Projects;
 using CodingAssistant.Application.Review;
@@ -34,6 +36,7 @@ public static class ApplicationServices
         services.AddSingleton(provider => new Lazy<JobRunner>(provider.GetRequiredService<JobRunner>));
         services.AddSingleton<CoordinationPlanningService>();
         services.AddSingleton<CoordinationSourceAuthorityService>();
+        services.AddSingleton<ICoordinationSourceRounds>(provider => provider.GetRequiredService<CoordinationSourceAuthorityService>());
         services.AddSingleton<CoordinationSourceLifecycleService>();
         services.AddSingleton<ICoordinationSourceWake>(provider => provider.GetRequiredService<CoordinationSourceLifecycleService>());
         services.AddSingleton<CoordinationLeadAdmissionService>();
@@ -67,7 +70,8 @@ public static class ApplicationServices
         services.AddSingleton<LineageContinuationService>();
         services.AddSingleton(provider => new Lazy<LineageContinuationService>(provider.GetRequiredService<LineageContinuationService>));
         services.AddSingleton(provider => new Lazy<LineageChildInvestigationService>(provider.GetRequiredService<LineageChildInvestigationService>));
-        services.AddSingleton(provider => new Lazy<LineageChildReviewService>(provider.GetRequiredService<LineageChildReviewService>));
+        services.AddSingleton<ILineageContinuation, LineageReviewContinuation>();
+        services.AddSingleton(provider => new Lazy<ILineageContinuation>(provider.GetRequiredService<ILineageContinuation>));
         services.AddSingleton<DelegatedTriageService>();
         services.AddSingleton<IJobHandler, DelegatedTriageHandler>();
         services.AddSingleton(provider => new Lazy<DelegatedReviewService>(provider.GetRequiredService<DelegatedReviewService>));

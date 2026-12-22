@@ -140,44 +140,10 @@ public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients,
         Func<CancellationToken, Task>? requireCurrent = null, AgentTraceContext? directTrace = null)
     {
         using var timing = Ao4PerformanceDiagnostics.Start("invocation.core");
-        // The causal wire contract is qualified separately. No generic agent
-        // entry point may dispatch it before the owner admission adapter exists.
-        if (call.Purpose == AgentPurpose.CausalEvidenceSelection)
-        {
-            throw new DomainException(ErrorCode.DelegationNotAuthorized);
-        }
-
-        if (call.Purpose is AgentPurpose.McpFixtureSelection or AgentPurpose.McpFixtureContinuation &&
-            (call.Role != AgentRole.SoftwareEngineer || expectedModelDigest is null || requireCurrent is null ||
-                !call.ReferenceId.StartsWith("mcp:", StringComparison.Ordinal) ||
-                !Domain.Primitives.Sha256Hex.IsValid(call.SourceSha256) || call.Trace is not null))
-        {
-            throw new DomainException(ErrorCode.DelegationNotAuthorized);
-        }
-
-        KnowledgeInferenceReceipt? knowledge = null;
-        if (call.KnowledgeContextSha256 is { } context)
-        {
-            var role = call.Purpose switch
-            {
-                AgentPurpose.Interview or AgentPurpose.Specification => AgentRole.ProductOwner,
-                AgentPurpose.Architecture => AgentRole.SolutionArchitect,
-                AgentPurpose.TechnicalLead => AgentRole.TechnicalLead,
-                AgentPurpose.SoftwareEngineer => AgentRole.SoftwareEngineer,
-                AgentPurpose.LeadSoftwareEngineer => AgentRole.LeadSoftwareEngineer,
-                AgentPurpose.QaEngineer => AgentRole.QaEngineer,
-                _ => throw new DomainException(ErrorCode.AgentCapabilityDenied),
-            };
-            if (call.Role != role || requireCurrent is null || !Sha256Hex.IsValid(expectedModelDigest) ||
-                !Sha256Hex.IsValid(call.SourceSha256))
-            {
-                throw new DomainException(ErrorCode.DelegationNotAuthorized);
-            }
-
-            knowledge = new(role, call.ReferenceId, call.SourceSha256!, context, expectedModelDigest!);
-            _ = knowledge.Payload();
-        }
-
+        RequirePurpose(call, expectedModelDigest, requireCurrent);
+        var knowledge = call.KnowledgeContextSha256 is { } context
+            ? KnowledgeReceipt(call, context, expectedModelDigest, requireCurrent)
+            : null;
         AgentCapabilities.Require(call.Role, AgentCapability.SendMessage);
         if (call.Purpose == AgentPurpose.BehavioralContractReview && call.Role != AgentRole.QaEngineer)
         {
@@ -206,52 +172,121 @@ public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients,
             ollama.ObserveRound = metadata => observer.RecordProviderAsync(call, providerTrace, session.Lease.Id, metadata);
             if (protectedCapture is not null && call.Trace is not null && !providerTrace.ObservationHealth.CaptureSuppressed)
             {
+                await AttachCaptureAsync(protectedCapture, ollama, call, providerTrace, session.Lease.Id, cancellation);
+            }
+        }
+
+        var (text, observation) = await AskAsync(client, call, expectedModelDigest, cancellation, requireCurrent);
+        if (knowledge is not null)
+        {
+            await requireCurrent!(cancellation);
+            await session.CompleteKnowledgeAsync(knowledge, observation!);
+        }
+        else
+        {
+            if (call.Coordination is not null || call.SourceCoordination is not null || call.LeadCoordination is not null)
+            {
+                await (requireCurrent ?? throw new DomainException(ErrorCode.DelegationNotAuthorized))(cancellation);
+            }
+
+            await session.CompleteAsync(observation);
+        }
+
+        return new(text, session.Lease.Id, session.Lease.ModelDigest, session.Lease.ResponseSha256);
+    }
+
+    private static void RequirePurpose(AgentCall call, string? expectedModelDigest, Func<CancellationToken, Task>? requireCurrent)
+    {
+        // The causal wire contract is qualified separately. No generic agent
+        // entry point may dispatch it before the owner admission adapter exists.
+        if (call.Purpose == AgentPurpose.CausalEvidenceSelection)
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+
+        if (call.Purpose is AgentPurpose.McpFixtureSelection or AgentPurpose.McpFixtureContinuation &&
+            (call.Role != AgentRole.SoftwareEngineer || expectedModelDigest is null || requireCurrent is null ||
+                !call.ReferenceId.StartsWith("mcp:", StringComparison.Ordinal) ||
+                !Sha256Hex.IsValid(call.SourceSha256) || call.Trace is not null))
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+    }
+
+    private static KnowledgeInferenceReceipt KnowledgeReceipt(AgentCall call, string context, string? expectedModelDigest,
+        Func<CancellationToken, Task>? requireCurrent)
+    {
+        var role = call.Purpose switch
+        {
+            AgentPurpose.Interview or AgentPurpose.Specification => AgentRole.ProductOwner,
+            AgentPurpose.Architecture => AgentRole.SolutionArchitect,
+            AgentPurpose.TechnicalLead => AgentRole.TechnicalLead,
+            AgentPurpose.SoftwareEngineer => AgentRole.SoftwareEngineer,
+            AgentPurpose.LeadSoftwareEngineer => AgentRole.LeadSoftwareEngineer,
+            AgentPurpose.QaEngineer => AgentRole.QaEngineer,
+            _ => throw new DomainException(ErrorCode.AgentCapabilityDenied),
+        };
+        if (call.Role != role || requireCurrent is null || !Sha256Hex.IsValid(expectedModelDigest) ||
+            !Sha256Hex.IsValid(call.SourceSha256))
+        {
+            throw new DomainException(ErrorCode.DelegationNotAuthorized);
+        }
+
+        var receipt = new KnowledgeInferenceReceipt(role, call.ReferenceId, call.SourceSha256!, context, expectedModelDigest!);
+        _ = receipt.Payload();
+        return receipt;
+    }
+
+    /// <summary>Starts the owner-approved protected capture of this round. A failure stops the capture, never the call.</summary>
+    private static async Task AttachCaptureAsync(IProtectedRoundCapture capture, OllamaChatClient client, AgentCall call,
+        AgentTraceContext trace, string leaseId, CancellationToken cancellation)
+    {
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            timeout.CancelAfter(TimeSpan.FromSeconds(1));
+            var policy = await capture.BeginAsync(call, leaseId, timeout.Token);
+            if (policy is null || !trace.ObservationHealth.MatchCapturePolicy(policy, trace.Round))
+            {
+                trace.ObservationHealth.SuppressCapture();
+                return;
+            }
+
+            client.ObserveProtectedRound = async (requestBody, responseBody, answer) =>
+            {
                 try
                 {
-                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-                    timeout.CancelAfter(TimeSpan.FromSeconds(1));
-                    var policy = await protectedCapture.BeginAsync(call, session.Lease.Id, timeout.Token);
-                    if (policy is null || !providerTrace.ObservationHealth.MatchCapturePolicy(policy, providerTrace.Round))
+                    using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+                    budget.CancelAfter(TimeSpan.FromSeconds(1));
+                    if (!await capture.RecordAsync(call, leaseId, policy, requestBody, responseBody, answer, budget.Token))
                     {
-                        providerTrace.ObservationHealth.SuppressCapture();
+                        trace.ObservationHealth.SuppressCapture();
                     }
                     else
                     {
-                        ollama.ObserveProtectedRound = async (requestBody, responseBody, answer) =>
-                        {
-                            try
-                            {
-                                using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-                                budget.CancelAfter(TimeSpan.FromSeconds(1));
-                                if (!await protectedCapture.RecordAsync(call, session.Lease.Id, policy,
-                                    requestBody, responseBody, answer, budget.Token))
-                                {
-                                    providerTrace.ObservationHealth.SuppressCapture();
-                                }
-                                else
-                                {
-                                    providerTrace.ObservationHealth.MarkCapturedRound(providerTrace.Round, session.Lease.Id, policy);
-                                }
-                            }
-                            catch (Exception)
-                            {
-                                providerTrace.ObservationHealth.SuppressCapture();
-                            }
-                        };
+                        trace.ObservationHealth.MarkCapturedRound(trace.Round, leaseId, policy);
                     }
                 }
                 catch (Exception)
                 {
-                    providerTrace.ObservationHealth.SuppressCapture();
+                    trace.ObservationHealth.SuppressCapture();
                 }
-            }
+            };
         }
+        catch (Exception)
+        {
+            trace.ObservationHealth.SuppressCapture();
+        }
+    }
 
-        var identity = AgentRoster.Get(call.Role);
+    /// <summary>Sends the call to the model and, where the caller needs proof, checks that the model did not change meanwhile.</summary>
+    private async Task<(string Text, ResponseObservation? Observation)> AskAsync(IChatClient client, AgentCall call,
+        string? expectedModelDigest, CancellationToken cancellation, Func<CancellationToken, Task>? requireCurrent)
+    {
         AIAgent agent = new ChatClientAgent(client,
             instructions: AgentRoster.Instructions(call.Role) + "\n" + call.Policy,
             name: call.Role.ToString(),
-            description: identity.Goal);
+            description: AgentRoster.Get(call.Role).Goal);
         var messages = call.Messages.Select(m =>
             new ChatMessage(m.Speaker == AgentSpeaker.User ? ChatRole.User : ChatRole.Assistant, m.Text));
 
@@ -283,23 +318,6 @@ public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients,
             throw new DomainException(ErrorCode.LocalModelUnavailable);
         }
 
-        var observation = observe
-            ? new ResponseObservation(before, after, Sha256Hex.Of(reply.Text).Value)
-            : null;
-        if (knowledge is not null)
-        {
-            await requireCurrent!(cancellation);
-            await session.CompleteKnowledgeAsync(knowledge, observation!);
-        }
-        else
-        {
-            if (call.Coordination is not null || call.SourceCoordination is not null || call.LeadCoordination is not null)
-            {
-                await (requireCurrent ?? throw new DomainException(ErrorCode.DelegationNotAuthorized))(cancellation);
-            }
-
-            await session.CompleteAsync(observation);
-        }
-        return new(reply.Text, session.Lease.Id, session.Lease.ModelDigest, session.Lease.ResponseSha256);
+        return (reply.Text, observe ? new ResponseObservation(before, after, Sha256Hex.Of(reply.Text).Value) : null);
     }
 }

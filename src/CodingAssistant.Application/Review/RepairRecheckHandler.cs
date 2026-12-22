@@ -1,5 +1,4 @@
 using CodingAssistant.Application.Activity;
-using CodingAssistant.Application.Collaboration;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
@@ -17,8 +16,7 @@ namespace CodingAssistant.Application.Review;
 /// </summary>
 public sealed class RepairRecheckHandler(IRepairRecheckStore store, IRepairRechecker rechecker, RoleModelService roleModels,
     IModelCatalog catalog, IActivityNotifier notifier, RepairRecoveryService recovery, TimeProvider clock,
-    ILogger<RepairRecheckHandler> logger, LineageRecheckExecutor lineage, ILineageRepairStore lineageStore,
-    Lazy<LineageChildReviewService> childReviews) : IJobHandler
+    ILogger<RepairRecheckHandler> logger, LineageRecheckExecutor lineage, Lazy<ILineageContinuation> continuation) : IJobHandler
 {
     public const string JobKind = "engineering.recheck";
 
@@ -63,21 +61,9 @@ public sealed class RepairRecheckHandler(IRepairRecheckStore store, IRepairReche
     // The child lineage is part of the payload only when an approved repair lineage may continue.
     public bool HasNextStep(JobContext job) => job.Payload<RepairRecheckJob>().ChildLineageSha256 is not null;
 
-    public async Task AfterSucceededAsync(JobContext job, CancellationToken cancellation)
-    {
-        var project = job.ProjectId ?? throw new DomainException(ErrorCode.InvalidInput);
-        if (await lineageStore.HandoffAfterRecheckAsync(project, job.Id, job.BindingSha256, cancellation))
-        {
-            try
-            {
-                await childReviews.Value.AdvanceAsync(project, job.Id, AgentRole.LeadSoftwareEngineer, cancellation);
-            }
-            finally
-            {
-                await notifier.NotifyAsync(project, CancellationToken.None);
-            }
-        }
-    }
+    public Task AfterSucceededAsync(JobContext job, CancellationToken cancellation) =>
+        continuation.Value.AfterRecheckAsync(job.ProjectId ?? throw new DomainException(ErrorCode.InvalidInput), job.Id,
+            job.BindingSha256, cancellation);
 
     private async Task<IReadOnlyList<RepairRecheckFindingView>> VerdictsAsync(ProjectId project, JobId recheck,
         RepairRecheckWork work, CancellationToken cancellation)

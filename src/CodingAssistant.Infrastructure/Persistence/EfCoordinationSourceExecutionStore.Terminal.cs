@@ -35,7 +35,7 @@ internal sealed partial class EfCoordinationSourceExecutionStore
         var result = CanonicalJson.Hash(receipt).Value;
         work.State.Finish(true, null, now);
         work.Intent.Succeed(work.Grant, job.Id.Value, job.Attempt, result, now);
-        context.ActivityEvents.Add(ActivityEvent.Create(work.Grant.ProjectId, "CoordinationSourceCompleted", now,
+        ActivityLog.Append(context, ActivityEvent.Create(work.Grant.ProjectId, "CoordinationSourceCompleted", now,
             new ActivityDetails(ReferenceType: "CoordinationIntent", ReferenceId: work.Intent.Id,
                 SourceSha256: receipt.SourceSha256, Model: authority.Model,
                 PayloadJson: JsonSerializer.Serialize(receipt))));

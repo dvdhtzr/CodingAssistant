@@ -46,7 +46,7 @@ internal sealed class EfIssueVerificationStore(IDbContextFactory<AppDbContext> c
             }
 
             var job = Job.Create(IssueVerificationHandler.JobKind, project, payload, hash, 1, clock.GetUtcNow());
-            db.Jobs.Add(job);
+            JobTable.Add(db, job);
             await db.SaveChangesAsync(cancellation);
             return (job.Id, true);
         }, cancellation);
@@ -87,7 +87,7 @@ internal sealed class EfIssueVerificationStore(IDbContextFactory<AppDbContext> c
 
             await RequireReceiptAsync(db, project, job, work.Binding, receipt, cancellation);
             var stored = new StoredReceipt(binding!, receipt, CanonicalJson.Hash(receipt).Value);
-            db.ActivityEvents.Add(ActivityEvent.Create(project, ReceiptKind, clock.GetUtcNow(),
+            ActivityLog.Append(db, ActivityEvent.Create(project, ReceiptKind, clock.GetUtcNow(),
                 new ActivityDetails(ActivityActors.From(work.Binding.Role), ReferenceType: ReferenceType,
                     ReferenceId: id.Value, SourceSha256: work.Binding.Request.CandidateSourceSha256,
                     Model: work.Binding.Model, PayloadJson: JsonSerializer.Serialize(stored, Json))));

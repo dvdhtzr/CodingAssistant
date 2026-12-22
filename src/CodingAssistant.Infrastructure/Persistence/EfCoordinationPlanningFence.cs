@@ -1,4 +1,5 @@
 using System.Text.Json;
+using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Coordination;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
@@ -66,11 +67,8 @@ internal static class EfCoordinationPlanningFence
             CoordinationOperations.Role(input.Operation), input.Model, input.ModelDigest, null);
         CoordinationHistory.RequireAvailable(grant, history, binding, now);
         var intent = CoordinationIntent.Reserve(grant, binding, now);
-        context.Jobs.Add(target);
         context.CoordinationIntents.Add(intent);
-        context.ActivityEvents.Add(ActivityEvent.Create(project, "JobQueued", now,
-            new ActivityDetails(ReferenceType: "Job", ReferenceId: target.Id.Value,
-                PayloadJson: JsonSerializer.Serialize(new { kind = target.Kind, attempt = target.Attempt }))));
+        JobTable.AddQueued(context, target, now);
         return new CoordinationPlanningReservation(target.Id, true);
     }
 
@@ -170,7 +168,7 @@ internal static class EfCoordinationPlanningFence
         work.Intent.Succeed(work.Grant, work.Intent.JobId, 1, hash, now);
         var receipt = new CoordinationArtifactReceipt(1, work.Intent.JobId, work.Intent.BindingSha256,
             input.Digest(), hash, accepted.LeaseId, accepted.ModelDigest, accepted.ResponseSha256);
-        context.ActivityEvents.Add(ActivityEvent.Create(work.Grant.ProjectId, "CoordinationArtifactCommitted", now,
+        ActivityLog.Append(context, ActivityEvent.Create(work.Grant.ProjectId, "CoordinationArtifactCommitted", now,
             new ActivityDetails(ReferenceType: "CoordinationIntent", ReferenceId: work.Intent.Id,
                 SourceSha256: input.Digest(), Model: input.Model, PayloadJson: JsonSerializer.Serialize(receipt, Json))));
     }

@@ -1,6 +1,5 @@
 using System.Text.Json;
 using CodingAssistant.Application.Activity;
-using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Review;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;

@@ -1,3 +1,4 @@
+using CodingAssistant.Application.Coordination;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
@@ -5,14 +6,7 @@ using CodingAssistant.Domain.Coordination;
 using CodingAssistant.Domain.Primitives;
 using Microsoft.Extensions.Logging;
 
-namespace CodingAssistant.Application.Coordination;
-
-/// <summary>Only invoked after an actual committed owner decision or durable job success.
-/// This is not a polling loop, a retry mechanism or an owner approval.</summary>
-public interface ICoordinationPlanningWake
-{
-    Task AfterCommitAsync(ProjectId project);
-}
+namespace CodingAssistant.Application.CoordinationWorkflows;
 
 public sealed partial class CoordinationPlanningService(
     ICoordinationPlanningLifecycleStore store, RoleModelService roleModels, IModelCatalog catalog,

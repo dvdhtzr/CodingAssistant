@@ -1,4 +1,3 @@
-using CodingAssistant.Application.Coordination;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Discovery;
 using CodingAssistant.Domain.Observatory;

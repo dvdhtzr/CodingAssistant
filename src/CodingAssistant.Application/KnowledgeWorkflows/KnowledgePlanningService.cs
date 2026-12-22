@@ -2,6 +2,7 @@ using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Discovery;
 using CodingAssistant.Application.Inference;
+using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Application.Planning;
 using CodingAssistant.Application.Projects;
 using CodingAssistant.Domain;
@@ -12,7 +13,7 @@ using CodingAssistant.Domain.Knowledge;
 using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
 
-namespace CodingAssistant.Application.Knowledge;
+namespace CodingAssistant.Application.KnowledgeWorkflows;
 
 /// <summary>Explicit knowledge-assisted variants of existing discovery draft and planning proposal operations.
 /// Canonical saves and all existing approval steps remain in force. No generic agent endpoint.</summary>

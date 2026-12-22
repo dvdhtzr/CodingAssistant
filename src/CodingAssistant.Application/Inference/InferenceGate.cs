@@ -33,7 +33,7 @@ public sealed partial class InferenceGate(
     IActivityNotifier notifier,
     TimeProvider clock,
     ILogger<InferenceGate> logger,
-    CoordinationSourceAuthorityService? sourceAuthority = null)
+    ICoordinationSourceRounds? sourceAuthority = null)
 {
     public async Task<InferenceSession> BeginAsync(InferenceRequest request, CancellationToken cancellation,
         Func<Task>? beforeQueued = null)

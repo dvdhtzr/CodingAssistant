@@ -1,15 +1,15 @@
-using CodingAssistant.Application.Agents;
+using CodingAssistant.Application.Coordination;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Coordination;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Primitives;
 
-namespace CodingAssistant.Application.Coordination;
+namespace CodingAssistant.Application.Agents;
 
 /// <summary>Request-local authority and mandatory accepted-candidate receipt for one
 /// source task. Never part of an HTTP request or the model prompt.</summary>
-public sealed class CoordinationSourceInvocation(CoordinationSourceRound round, CoordinationSourceAuthorityService authority)
+public sealed class CoordinationSourceInvocation(CoordinationSourceRound round, ICoordinationSourceRounds authority)
 {
     private ObservedAcceptedTransport? _accepted;
 

@@ -1,10 +1,12 @@
 using CodingAssistant.Application.Activity;
+using CodingAssistant.Application.Coordination;
+using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Coordination;
 using CodingAssistant.Domain.Primitives;
 
-namespace CodingAssistant.Application.Coordination;
+namespace CodingAssistant.Application.CoordinationWorkflows;
 
 /// <summary>Exact two-review predecessor and immutable ordinary proposal snapshot, with no model or write authority.</summary>
 public sealed record CoordinationRepairJob(string GrantId, int GrantRevision, string GrantSha256,
@@ -73,6 +75,8 @@ internal sealed class CoordinationRepairPreparationHandler(CoordinationRepairPre
         await notifier.NotifyAsync(project, CancellationToken.None);
         return JobOutcome.Success;
     }
+
+    public bool MayResume(JobContext job) => false; // One approved attempt.
 
     public bool HasNextStep(JobContext job) => true;
 
