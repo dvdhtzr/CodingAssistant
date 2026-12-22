@@ -11,7 +11,7 @@ public static class HostStepReasons
     /// <summary>Every model attempt was rejected.</summary>
     public const string RepliesRejected = "ModelRepliesRejected";
 
-    /// <summary>The model gave no answer within the time limit.</summary>
+    /// <summary>The model gave no answer: it ran out of time, stopped, or could not be reached.</summary>
     public const string NoAnswer = "ModelDidNotAnswer";
 
     public static bool IsValid(string? reason) => reason is OnlyStep or RepliesRejected or NoAnswer;
