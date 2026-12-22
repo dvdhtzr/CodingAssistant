@@ -1464,6 +1464,34 @@ test(
       await next.getByRole('heading', { name: 'Run the Lead review again' }).waitFor();
       await next.getByText(/did not get a complete answer from the local model/).waitFor();
       assert.equal(await main.getByText(/0 findings/).count(), 0);
+      // A review that failed after saving one file never reads as "0 findings".
+      const failedLead = lead;
+      lead = {
+        ...failedLead,
+        errorCode: 'MODEL_OUTPUT_ABORTED',
+        reports: [
+          {
+            path: file.path,
+            sourceSha256: fileHash,
+            leaseId: '9'.repeat(32),
+            responseSha256: '9'.repeat(64),
+            assessment: {
+              disposition: 'Accepted',
+              summary: 'Saved before the failure',
+              findings: [],
+              verified: false,
+            },
+          },
+        ],
+      };
+      await main.getByRole('button', { name: 'Refresh saved evidence' }).click();
+      await next.getByText(/kept repeating itself, so Ollama stopped the answer/).waitFor();
+      await main.getByText('Files saved before the review ended', { exact: true }).click();
+      await main.getByText(/no findings in this file; the review is not complete/).waitFor();
+      assert.equal(await main.getByText(/0 findings/).count(), 0);
+      lead = failedLead;
+      await main.getByRole('button', { name: 'Refresh saved evidence' }).click();
+      await next.getByText(/did not get a complete answer from the local model/).waitFor();
       await next.getByRole('button', { name: 'Start independent Lead review' }).click();
       assert.equal(writes.filter((w) => w.suffix === '/lead-reviews').length, 0);
       await main.getByRole('button', { name: 'Confirm start', exact: true }).click();

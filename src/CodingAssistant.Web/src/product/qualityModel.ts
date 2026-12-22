@@ -374,7 +374,13 @@ export function failureText(code: string | null): string {
   if (code === 'LOCAL_MODEL_UNAVAILABLE')
     return 'CodingAssistant did not get a complete answer from the local model.';
   if (code === 'MODEL_OUTPUT_REJECTED')
-    return "The local model's answer did not pass CodingAssistant's checks.";
+    return "The local model's answers did not pass CodingAssistant's checks.";
+  if (code === 'MODEL_OUTPUT_ABORTED')
+    return 'The local model kept repeating itself, so Ollama stopped the answer.';
+  if (code === 'MODEL_OUTPUT_TRUNCATED')
+    return "The local model's answer was cut off because it became too long.";
+  if (code === 'MODEL_THINKING_ONLY')
+    return 'The local model used its whole answer for thinking and gave no result.';
   return 'It stopped before it finished.';
 }
 

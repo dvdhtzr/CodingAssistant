@@ -265,11 +265,18 @@ export function ReviewDetails({
       )}
       {(review.reports.length > 0 || review.criteria.length > 0) && (
         <details>
-          <summary>Review findings and evidence</summary>
+          <summary>
+            {review.state === 'Reviewed'
+              ? 'Review findings and evidence'
+              : 'Files saved before the review ended'}
+          </summary>
           {review.reports.map((r) => (
             <article className="quality-report" key={r.path}>
               <h5>
-                {r.path} · {r.findings.length} findings
+                {r.path} ·{' '}
+                {review.state !== 'Reviewed' && r.findings.length === 0
+                  ? 'no findings in this file; the review is not complete'
+                  : r.findings.length + ' findings'}
               </h5>
               <p>{r.summary}</p>
               {r.findings.map((f, i) => (

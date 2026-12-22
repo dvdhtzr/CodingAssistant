@@ -43,6 +43,20 @@ test('the quality page names one next step and where its control is', () => {
   assert.equal(again.target, 'lead');
   assert.match(again.body, /did not get a complete answer from the local model/);
 
+  for (const [errorCode, words] of [
+    ['MODEL_OUTPUT_REJECTED', /answers did not pass CodingAssistant's checks/],
+    ['MODEL_OUTPUT_ABORTED', /kept repeating itself, so Ollama stopped the answer/],
+    ['MODEL_OUTPUT_TRUNCATED', /cut off because it became too long/],
+    ['MODEL_THINKING_ONLY', /gave no result/],
+  ] as const) {
+    const step = qualityStep(journey({ action: 'inspect-review', status: 'failed' }), {
+      lead: { state: 'Failed', errorCode } as Review,
+      qa: null,
+    });
+    assert.match(step.body, words);
+    assert.doesNotMatch(step.body, /MODEL_/);
+  }
+
   const busy = qualityStep(journey({ status: 'running' }), { lead: running, qa: null });
   assert.equal(busy.title, 'The Lead review is running');
   assert.equal(busy.target, null);
