@@ -2,7 +2,9 @@
 
 CodingAssistant is a local-first .NET 10 and React/TypeScript Mission Control application for guided software engineering workflows.
 
-The repository now has one active application path at the repository root. The former `` implementation was the successor application; it has been consolidated into the root solution and is no longer a separate product or runtime.
+You describe an idea. A team of agents, each with a fixed role, turns it into a specification, an architecture, a plan, source code and an independent review. You approve each step. Every model runs on your own machine through Ollama.
+
+The application writes source code but does not build or run it. See [current status](docs/CURRENT_HANDOFF.md) for what works today.
 
 ## Safety boundaries
 
@@ -19,7 +21,34 @@ You need the .NET 10 SDK, Node.js 22 or later, and Ollama. On Windows, start `St
 
 The consolidated host listens on `http://127.0.0.1:5099` by default. It keeps its private local database under `%LOCALAPPDATA%\CodingAssistant` and does not open the retired v1 database.
 
+One model request may take up to 30 minutes, which leaves time for a large model to load. To change it, set the environment variable `CodingAssistant__ModelTimeoutMinutes` to a whole number from 1 to 55 before starting. The queue always waits five minutes longer than that.
+
 To start the host without the launcher, build the frontend first with `npm ci` and `npm run build` in `src/CodingAssistant.Web`, then run `dotnet run --project src/CodingAssistant.Host` from the repository root.
+
+## First start
+
+**Models.** The default roles use two models. Get them before you start a project:
+
+```
+ollama pull qwen3.5:9b
+ollama pull qwen2.5-coder:14b
+```
+
+To use other installed models, set `CodingAssistant__Models__Interview`, `CodingAssistant__Models__Coder`, `CodingAssistant__Models__Reviewer` or `CodingAssistant__Models__Qa` before starting.
+
+**Signing in on Windows.** Open the address above. The browser signs in by itself.
+
+**Signing in on Linux or macOS.** Choose an owner token before the first start and enter the same token in the browser. It must be 64 lowercase hexadecimal characters. Treat it as a password.
+
+```bash
+export CodingAssistant__OwnerToken="$(openssl rand -hex 32)"
+echo "$CodingAssistant__OwnerToken"
+bash start.sh
+```
+
+**Your data.** The database is in the `CodingAssistant/v2` folder of your local application data: `%LOCALAPPDATA%` on Windows, usually `~/.local/share` on Linux. Set `CodingAssistant__DataDirectory` to use another private folder, and `CodingAssistant__Port` to use another port.
+
+**Visual Studio.** Open `CodingAssistant.slnx` and start the `CodingAssistant.Host` project. Build the frontend first, as described above.
 
 ## Validate locally
 
@@ -34,14 +63,18 @@ npm run build
 Pop-Location
 ```
 
-The repository-owned Windows validation workflow is `Test-CodingAssistant.ps1 -Full`. The browser suite requires the repository's Playwright Chromium fixture.
+On Windows, `Test-CodingAssistant.ps1 -Full` runs all of this and the browser tests. [Local validation](docs/LOCAL_VALIDATION.md) has the details.
 
-## Architecture and roadmap
+## Find your way around
 
-- [Architecture](docs/ARCHITECTURE.md)
-- [Implementation plan](docs/IMPLEMENTATION_PLAN.md)
-- [UX redesign roadmap](docs/UX_REDESIGN_ROADMAP.md)
-- [Security](docs/SECURITY.md)
-- [Local validation](docs/LOCAL_VALIDATION.md)
+| Folder | Contents |
+|---|---|
+| `src/CodingAssistant.Host` | The application you start: web server, sign-in and API |
+| `src/CodingAssistant.Web` | The React frontend |
+| `src/CodingAssistant.Domain`, `Application`, `Agents`, `CodeAtlas`, `Infrastructure` | Rules, use cases, agents, source analysis and storage |
+| `src/CodingAssistant.NativePilot`, `Investigation` | Closed or unused work, kept apart from the application |
+| `tests` | Automated tests |
+| `docs` | [Current documents](docs/README.md), including the [architecture](docs/ARCHITECTURE.md), [security rules](docs/SECURITY.md) and [roadmap](docs/ROADMAP.md) |
+| `archive` | [History](archive/README.md): finished scripts and plans |
 
 No merge into `main`, hosted CI, deployment, or production execution is implied by local development work.

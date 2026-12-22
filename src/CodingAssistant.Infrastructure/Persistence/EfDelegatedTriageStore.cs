@@ -74,10 +74,7 @@ internal sealed class EfDelegatedTriageStore(IDbContextFactory<AppDbContext> con
             var payload = JsonSerializer.Serialize(jobBinding, Json);
             var now = clock.GetUtcNow();
             var job = Job.Create(DelegatedTriageService.JobKind, project, payload, Sha256Hex.Of(payload), 1, now);
-            db.Jobs.Add(job);
-            db.ActivityEvents.Add(ActivityEvent.Create(project, "JobQueued", now, new ActivityDetails(
-                ReferenceType: "Job", ReferenceId: job.Id.Value,
-                PayloadJson: JsonSerializer.Serialize(new { kind = job.Kind, attempt = job.Attempt }))));
+            JobTable.AddQueued(db, job, now);
             await db.SaveChangesAsync(cancellation);
             return new CollaborationDecisionAdmission(job.Id, true);
         }, cancellation);
@@ -86,7 +83,7 @@ internal sealed class EfDelegatedTriageStore(IDbContextFactory<AppDbContext> con
         TransactionAsync(async db =>
         {
             var (_, binding, captured) = await RequireCurrentAsync(db, job, running, cancellation);
-            return new DelegatedTriageWork(binding, captured.EvidenceJson);
+            return new DelegatedTriageWork(binding, captured.EvidenceJson, captured.Proposal, captured.Source);
         }, cancellation);
 
     public async Task CommitAsync(JobContext work, AcceptedAgentReply reply, CancellationToken cancellation)
@@ -105,7 +102,7 @@ internal sealed class EfDelegatedTriageStore(IDbContextFactory<AppDbContext> con
                 binding.ModelDigest, reply.ResponseSha256);
             var now = clock.GetUtcNow();
             _ = captured.Proposal.ClassifyDelegated(proposal, receipt, now);
-            db.ActivityEvents.Add(ActivityEvent.Create(binding.Binding.Source.ProjectId, "RepairFindingClassified", now,
+            ActivityLog.Append(db, ActivityEvent.Create(binding.Binding.Source.ProjectId, "RepairFindingClassified", now,
                 new ActivityDetails(ActivityActor.TechnicalLead, ReferenceType: "RepairProposal",
                     ReferenceId: captured.Proposal.Id, ReferenceSequence: captured.Proposal.Revision,
                     SourceSha256: binding.Binding.Source.SourceSha256, Model: binding.Model, Origin: ActivityOrigin.AgentProposal,
