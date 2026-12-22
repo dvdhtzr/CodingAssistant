@@ -88,7 +88,7 @@ public sealed class QualifiedAo3BrowserTests
             host.Chat.PlanReply = ScriptedChat.TwoTaskPlan.Replace("Write the note script.",
                 "Inspect the saved page using one permitted read-only Atlas lookup before writing the note script. Search for a notes symbol or page element. Use the actual returned evidence, then produce the complete changeset.",
                 StringComparison.Ordinal);
-            using var configured = host.WithWebHostBuilder(builder =>
+            using var configured = host.Alongside(builder =>
             {
                 foreach (var role in new[] { "Interview", "Coder", "Reviewer", "Qa" })
                 {

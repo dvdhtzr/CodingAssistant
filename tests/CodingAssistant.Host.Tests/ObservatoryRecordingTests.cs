@@ -17,7 +17,7 @@ public sealed class ObservatoryRecordingTests(TestHost host) : IClassFixture<Tes
         var path = $"/api/projects/{project.Id}/observatory/recording";
         using var disabled = host.CreateAuthenticatedClient();
         Assert.Equal(HttpStatusCode.NotFound, (await disabled.GetAsync(path, token)).StatusCode);
-        using var enabled = host.WithWebHostBuilder(builder =>
+        using var enabled = host.Alongside(builder =>
             builder.UseSetting("CodingAssistant:ObservatoryEnabled", "true"));
         using var anonymous = enabled.CreateClient();
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(path, token)).StatusCode);
