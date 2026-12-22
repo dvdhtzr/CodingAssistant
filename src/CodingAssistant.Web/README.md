@@ -12,6 +12,7 @@ There are two bundles:
 ```
 npm ci
 npm run lint
+npm run format:check
 npm test
 npm run build
 npx playwright install chromium

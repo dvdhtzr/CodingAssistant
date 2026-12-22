@@ -59,6 +59,7 @@ dotnet test --solution CodingAssistant.slnx
 Push-Location src/CodingAssistant.Web
 npm ci
 npm run lint
+npm run format:check
 npm test
 npm run build
 Pop-Location

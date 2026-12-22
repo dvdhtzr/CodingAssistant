@@ -11,7 +11,7 @@ approval rule, milestone or gate.
 |---|---|---|
 | C# layout and whitespace | `/.editorconfig` | `dotnet format CodingAssistant.slnx --verify-no-changes` |
 | Frontend mistakes | `src/CodingAssistant.Web/eslint.config.js` | `npm run lint` |
-| Frontend layout | `src/CodingAssistant.Web/.prettierrc.json` | `npm run format` |
+| Frontend layout | `src/CodingAssistant.Web/.prettierrc.json` | `npm run format:check`, or `npm run format` to fix |
 | Python tools and tests | `/ruff.toml` | `ruff check tools tests infra` |
 
 `Test-CodingAssistant.ps1` and the check of open pull requests fail when the C#

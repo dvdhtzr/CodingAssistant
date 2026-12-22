@@ -16,6 +16,7 @@ public sealed class ValidationScriptTests : IDisposable
     [InlineData("dotnet format", "")]
     [InlineData("dotnet test", "")]
     [InlineData("npm run lint", "")]
+    [InlineData("npm run format:check", "")]
     [InlineData("npm test", "")]
     [InlineData("npm run build", "")]
     [InlineData("npm ci", "-Full")]
@@ -50,6 +51,6 @@ public sealed class ValidationScriptTests : IDisposable
 
         Assert.Equal(0, exit);
         Assert.Contains(Passed, output);
-        Assert.Equal(8, calls.Count(call => !call.StartsWith("git", StringComparison.Ordinal)));
+        Assert.Equal(9, calls.Count(call => !call.StartsWith("git", StringComparison.Ordinal)));
     }
 }
