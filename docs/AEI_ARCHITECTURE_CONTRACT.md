@@ -18,6 +18,10 @@ Where a source inspection confirms a contract, state it. Where a path/test name 
 
 ## Capability matrix (observed baseline and proposed deltas)
 
+> **Locations since 2026-12-22:** the code now sits under `src/`, not `v2/src/`. `CausalReviewerBenchmark.cs` moved to
+> `src/CodingAssistant.Investigation` and `D12CausalBenchmarkTests.cs` to `tests/CodingAssistant.Campaigns.Tests`. The
+> dated text below keeps the locations it was written with.
+
 Paths below are under v2/src/CodingAssistant.<project> unless marked tests/docs. These are anchor files, not an exhaustive source/test inventory.
 
 | Pattern / accountable owner | Observed anchor and current constraint | AEI delta / gate |
