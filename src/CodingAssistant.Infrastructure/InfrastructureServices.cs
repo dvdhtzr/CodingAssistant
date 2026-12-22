@@ -36,6 +36,7 @@ public static class InfrastructureServices
     {
         var database = new SqliteDatabase(dataDirectory);
         services.AddSingleton(database);
+        services.AddSingleton(_ => new DataDirectoryLease(dataDirectory));
         services.AddDbContextFactory<AppDbContext>(options => Configure(options, database));
         services.AddSingleton<IJobStore, EfJobStore>();
         services.AddSingleton<ICoordinationPlanningLifecycleStore, EfCoordinationPlanningLifecycleStore>();

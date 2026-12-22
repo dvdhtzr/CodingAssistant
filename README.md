@@ -19,6 +19,8 @@ You need the .NET 10 SDK, Node.js 22 or later, and Ollama. On Windows, start `St
 
 The consolidated host listens on `http://127.0.0.1:5099` by default. It keeps its private local database under `%LOCALAPPDATA%\CodingAssistant` and does not open the retired v1 database.
 
+One model request may take up to 30 minutes, which leaves time for a large model to load. To change it, set the environment variable `CodingAssistant__ModelTimeoutMinutes` to a whole number from 1 to 55 before starting. The queue always waits five minutes longer than that.
+
 To start the host without the launcher, build the frontend first with `npm ci` and `npm run build` in `src/CodingAssistant.Web`, then run `dotnet run --project src/CodingAssistant.Host` from the repository root.
 
 ## Validate locally

@@ -124,6 +124,7 @@ public static class ActivityCatalog
         ["BehavioralReviewRevoked"] = (ActivityCategory.Engineering, "Owner revoked behavioral contract review"),
         ["IssueStaticRecheckRecorded"] = (ActivityCategory.Engineering, "Independent finding recheck recorded; no functional tests executed"),
         ["RepairRequested"] = (ActivityCategory.Team, "Repair requested; no write authorization"),
+        ["EscalationFixPlanSaved"] = (ActivityCategory.Engineering, "Technical Lead escalation saved a fix plan; waiting for the owner"),
         ["RepairFindingClassified"] = (ActivityCategory.Team, "Owner classified a repair finding; no write authorization"),
         ["RepairStrategyChanged"] = (ActivityCategory.Team, "Repair changed to an alternate strategy within its approved scope; no write authorization"),
         ["RepairEscalated"] = (ActivityCategory.Diagnostics, "Repair stopped without progress and escalated to the owner"),
@@ -153,6 +154,7 @@ public static class ActivityCatalog
         ["JobSucceeded"] = (ActivityCategory.System, "Background job succeeded"),
         ["JobFailed"] = (ActivityCategory.System, "Background job failed"),
         ["JobInterrupted"] = (ActivityCategory.System, "Background job interrupted by a restart"),
+        ["JobNextStepStopped"] = (ActivityCategory.Diagnostics, "The automatic next step was stopped by a restart or an error; it will not start again by itself"),
         ["JobCancelled"] = (ActivityCategory.System, "Background job cancelled"),
         ["WorkflowReset"] = (ActivityCategory.System, "Workflow reset; project record retained"),
     };
