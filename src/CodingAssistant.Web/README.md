@@ -31,20 +31,11 @@ Use the application through the host. A Vite development server cannot sign in, 
 
 The files in `src/product/generated` come from the host's own OpenAPI documents. Do not edit them.
 
-To regenerate them after an API change, first write both documents to a new, empty folder outside the repository. Below, `OUT` stands for the full path of that folder:
-
-1. Set the environment variable `CA_V9_SCHEMA_OUTPUT` to `OUT`.
-2. From the repository root, run `dotnet test --project tests/CodingAssistant.Host.Tests --filter-class CodingAssistant.Host.Tests.V9ProductContractTests`.
-3. Run the scripts below from this folder. They refuse to overwrite, so write to `OUT` and then copy the results over the files in `src/product/generated`.
-
 ```
-node scripts/generate-product-contract.mjs OUT/core.openapi.json OUT/optional.openapi.json OUT/product.generated.ts OUT/report.json
-node scripts/generate-next-contract.mjs OUT/core.openapi.json OUT/optional.openapi.json OUT/next.generated.ts
-node scripts/generate-engineering-contract.mjs OUT/core.openapi.json OUT/optional.openapi.json OUT/engineering.generated.ts
-node scripts/generate-coordination-contract.mjs OUT/core.openapi.json OUT/optional.openapi.json OUT/coordination.generated.ts
-node scripts/generate-advanced-contract.mjs OUT/core.openapi.json OUT/optional.openapi.json OUT/advanced.generated.ts OUT/capabilities.generated.ts
+npm run api-types              regenerate them after an API change
+npm run api-types -- --check   change nothing; fail when they are out of date
 ```
 
-**Known problem:** the first script fails today because the host does not describe the response of `workflow-reset`. The other scripts work.
+Both need the .NET SDK. They start the host in a test, read its documents and run the generators in `scripts`. When a generator stops with an error, the host does not describe an operation the way the frontend expects: fix the endpoint, or the field list in that generator.
 
 The earlier versions of this page and of the contract notes are in [`archive/src/CodingAssistant.Web`](../../archive/src/CodingAssistant.Web).
