@@ -8,7 +8,8 @@ the AEI baseline refers to, so write what happened, not what was meant to happen
 
 **Accepted candidate:** `e2405e64b23a9fb5a26cec2312ba3be0ef0933c7`, the merge of
 [pull request #380](https://github.com/dvdhtzr/CodingAssistant/pull/380) and the head of `main` at the
-time of the run. It contains all of milestones A to E.
+time of the run. It contains all of milestones A to E. Parts 2 to 4 use a later commit, `7a8573ca`; see
+"Part 1 again" below.
 
 **Machine and toolchain, as the run reported them:** Windows NT 10.0.26300.0, PowerShell 5.1.26100.10248,
 .NET SDK 10.0.405, Node.js v26.13.0.
@@ -61,10 +62,32 @@ Both gaps were closed after the run of `e2405e64`, so these tests are not part o
 
 Each new check was seen to fail with the matching product check switched off. On 2026-12-22, on the same
 machine, the Infrastructure tests then gave 203 run, 0 failed, 6 skipped, and the Architecture tests 28 run,
-0 failed, 0 skipped. The complete part 1 script has not been run again with these tests.
+0 failed, 0 skipped. The complete part 1 script was then run again with these tests; see "Part 1 again" below.
 
 Still untested: the refusal of a data folder or file with the wrong owner. Setting that up needs
 administrator rights.
+
+### Part 1 again on 7a8573ca - PASSED
+
+[Pull request #381](https://github.com/dvdhtzr/CodingAssistant/pull/381) and
+[pull request #382](https://github.com/dvdhtzr/CodingAssistant/pull/382) were merged after the run of
+`e2405e64`, so the complete script was run once more on the new head of `main`,
+`7a8573ca2cdc86d38dddb3a5648045a7732542ce`. It passed on the first try, in 5.5 minutes, on the same machine
+and toolchain. **This commit is the candidate for parts 2 to 4.**
+
+- .NET tests: 2020 in total, 1946 passed, 0 failed, 74 skipped.
+- 72 of the skipped tests are the same opt-in tests as before. The other 2 were skipped because the machine
+  runs Windows, and neither leaves a gap. `Storage_is_owner_private` tests Unix permissions, and
+  `Windows_storage_is_owner_private` ran and passed in its place.
+  `Unsupported_platform_cannot_create_or_read_key` tests other systems.
+- `Redirected_data_directory_is_refused` ran on Windows and passed.
+- Coverage of files with Windows-only code: 1742 of 3473 lines (50%).
+- The real data and the checkout were unchanged.
+- The refusal of a data folder or file with the wrong owner is still untested.
+
+The report folder was copied to
+`%USERPROFILE%\source\repos\CodingAssistant-acceptance-evidence\part1-7a8573ca` on the owner's machine. It is
+not in the repository.
 
 ### Part 2 — one real project: not run
 
