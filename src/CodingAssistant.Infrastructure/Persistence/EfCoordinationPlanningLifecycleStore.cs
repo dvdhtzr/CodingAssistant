@@ -1,4 +1,5 @@
 using CodingAssistant.Application.Coordination;
+using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Agents;
@@ -13,7 +14,7 @@ namespace CodingAssistant.Infrastructure.Persistence;
 /// <summary>Persisted planning lifecycle. Reservation commits before a caller may signal
 /// the existing JobRunner. Repeated wake-ups never authorize scheduling a retained job.</summary>
 internal sealed partial class EfCoordinationPlanningLifecycleStore(IDbContextFactory<AppDbContext> contexts,
-    TimeProvider clock) : ICoordinationPlanningLifecycleStore, ICoordinationSourceLifecycleStore, ICoordinationJobCancellationFence
+    TimeProvider clock) : ICoordinationPlanningLifecycleStore, ICoordinationSourceLifecycleStore, IJobCancellationFence
 {
     private IDbContextFactory<AppDbContext> Contexts => contexts;
     private TimeProvider Clock => clock;

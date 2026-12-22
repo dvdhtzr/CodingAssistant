@@ -41,6 +41,12 @@ public interface IJobHandler
     Task<JobOutcome> RunAsync(JobContext job, CancellationToken cancellation);
 
     /// <summary>
+    /// True if an owner may requeue this job after it was interrupted. Work with a single approved attempt answers no,
+    /// so a restart never repeats its inference.
+    /// </summary>
+    bool MayResume(JobContext job) => true;
+
+    /// <summary>
     /// True if this job starts an automatic step after it succeeds. The answer is saved with the success, and
     /// <see cref="AfterSucceededAsync"/> runs only when it is true.
     /// </summary>
@@ -66,6 +72,15 @@ public interface IJobQueue
 
     /// <summary>Completes when the current attempt reaches a terminal or interrupted state. No polling.</summary>
     Task<Job> WaitAsync(JobId id, CancellationToken cancellation);
+}
+
+/// <summary>
+/// Runs before a job is cancelled, so authority tied to the job is stopped first. A cancellation signal alone cannot
+/// stop a transaction that is already saving the job's result.
+/// </summary>
+public interface IJobCancellationFence
+{
+    Task FenceCancellationAsync(JobId id, CancellationToken cancellation);
 }
 
 /// <summary>Durable job storage. Each call is its own transaction.</summary>

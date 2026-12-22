@@ -74,6 +74,8 @@ internal sealed class CoordinationRepairPreparationHandler(CoordinationRepairPre
         return JobOutcome.Success;
     }
 
+    public bool MayResume(JobContext job) => false; // One approved attempt.
+
     public bool HasNextStep(JobContext job) => true;
 
     public Task AfterSucceededAsync(JobContext job, CancellationToken cancellation) => sourceWake.AfterSucceededAsync(job);

@@ -34,6 +34,10 @@ public sealed class EngineeringRunHandler(
 {
     public string Kind => EngineeringService.JobKind;
 
+    // An ordinary run may be resumed. One admitted for a single bounded, knowledge or coordinated attempt may not.
+    public bool MayResume(JobContext job) => job.Payload<EngineeringRunJob>() is
+    { BoundedAdmissionSha256: null, KnowledgeGrant: null, CoordinationAdmissionSha256: null };
+
     public bool HasNextStep(JobContext job) =>
         sourceWake is not null && job.Payload<EngineeringRunJob>().CoordinationAdmissionSha256 is not null;
 

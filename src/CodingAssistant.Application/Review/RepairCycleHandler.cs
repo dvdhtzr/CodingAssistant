@@ -90,6 +90,8 @@ public sealed class RepairCycleHandler(IRepairCycleStore store, ISoftwareRepaire
         }
     }
 
+    public bool MayResume(JobContext job) => false; // One approved attempt.
+
     public bool HasNextStep(JobContext job) =>
         job.ProjectId is not null && job.Payload<RepairCycleJob>().Binding.DelegatedOrigin?.Lineage is not null;
 

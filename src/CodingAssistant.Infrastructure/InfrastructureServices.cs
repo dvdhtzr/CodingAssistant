@@ -41,7 +41,7 @@ public static class InfrastructureServices
         services.AddSingleton<IJobStore, EfJobStore>();
         services.AddSingleton<ICoordinationPlanningLifecycleStore, EfCoordinationPlanningLifecycleStore>();
         services.AddSingleton<ICoordinationSourceLifecycleStore, EfCoordinationPlanningLifecycleStore>();
-        services.AddSingleton<ICoordinationJobCancellationFence, EfCoordinationPlanningLifecycleStore>();
+        services.AddSingleton<IJobCancellationFence, EfCoordinationPlanningLifecycleStore>();
         services.AddSingleton<ICoordinationPlanningExecutionStore, EfCoordinationPlanningExecutionStore>();
         services.AddSingleton<ICoordinationSourceExecutionStore, EfCoordinationSourceExecutionStore>();
         services.AddSingleton<ICoordinationLeadAdmissionStore, EfLeadReviewStore>();
