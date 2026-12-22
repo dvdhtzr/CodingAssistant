@@ -65,7 +65,6 @@ public static class CodingAssistantServices
         services.AddSingleton<HttpActivityLedger>();
 
         services.AddInfrastructure(options.DataDirectory);
-        services.AddNativePilotEvidence();
         services.AddApplication(options.Models, new InferenceSchedulerOptions { Capacity = options.InferenceCapacity },
             new JobRunnerOptions());
         services.AddAgents();
@@ -93,6 +92,7 @@ public static class CodingAssistantServices
         }
 
         services.AddCodeAtlas();
+        services.AddNativePilotEvidence();
 
         if (options.M1Linux?.IsComplete() == true)
         {
