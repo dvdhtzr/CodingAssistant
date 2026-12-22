@@ -18,6 +18,19 @@ public enum JobState
 }
 
 /// <summary>
+/// Progress of the automatic step a job starts after it succeeds. A step is recorded with the success itself, so a
+/// restart or an error cannot lose it silently. A stopped step is never started again automatically.
+/// </summary>
+public enum JobNextStep
+{
+    Pending,
+    Done,
+
+    /// <summary>A restart or an error ended the step. The owner decides what happens next.</summary>
+    Stopped,
+}
+
+/// <summary>
 /// A durable unit of background work (ADR V2-001 §6.5). The job records what was
 /// asked (kind, payload, binding hash) and how it ended; it never records model
 /// output or source content.
@@ -80,6 +93,9 @@ public sealed class Job
 
     public string? ErrorCode { get; private set; }
 
+    /// <summary>Null when the job starts nothing after it succeeds.</summary>
+    public JobNextStep? NextStep { get; private set; }
+
     public DateTimeOffset CreatedUtc { get; private set; }
 
     public DateTimeOffset UpdatedUtc { get; private set; }
@@ -105,7 +121,22 @@ public sealed class Job
         Attempt++;
     }
 
-    public void Succeed(DateTimeOffset now) => MoveTo(JobState.Succeeded, now);
+    public void Succeed(DateTimeOffset now, bool hasNextStep = false)
+    {
+        MoveTo(JobState.Succeeded, now);
+        NextStep = hasNextStep ? JobNextStep.Pending : null;
+    }
+
+    /// <summary>Records how the next step ended. Only a pending step can end, and only once.</summary>
+    public void EndNextStep(JobNextStep result)
+    {
+        if (NextStep != JobNextStep.Pending || result == JobNextStep.Pending)
+        {
+            throw new DomainException(Domain.ErrorCode.InvalidState);
+        }
+
+        NextStep = result;
+    }
 
     /// <summary>Records a failure; requeues instead when the failure is retryable and attempts remain.</summary>
     public void Fail(ErrorCode error, bool retryable, DateTimeOffset now)

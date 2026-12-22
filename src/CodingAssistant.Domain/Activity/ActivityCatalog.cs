@@ -153,6 +153,7 @@ public static class ActivityCatalog
         ["JobSucceeded"] = (ActivityCategory.System, "Background job succeeded"),
         ["JobFailed"] = (ActivityCategory.System, "Background job failed"),
         ["JobInterrupted"] = (ActivityCategory.System, "Background job interrupted by a restart"),
+        ["JobNextStepStopped"] = (ActivityCategory.Diagnostics, "The automatic next step was stopped by a restart or an error; it will not start again by itself"),
         ["JobCancelled"] = (ActivityCategory.System, "Background job cancelled"),
         ["WorkflowReset"] = (ActivityCategory.System, "Workflow reset; project record retained"),
     };

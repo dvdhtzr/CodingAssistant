@@ -146,6 +146,8 @@ public sealed class DelegatedTriageHandler(IDelegatedTriageStore store, IReceipt
         return JobOutcome.Success;
     }
 
+    public bool HasNextStep(JobContext job) => job.ProjectId is not null;
+
     public async Task AfterSucceededAsync(JobContext job, CancellationToken cancellation)
     {
         if (job.ProjectId is { } project)
