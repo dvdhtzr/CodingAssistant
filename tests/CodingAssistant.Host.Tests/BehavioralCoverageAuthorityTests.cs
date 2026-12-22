@@ -14,7 +14,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed partial class VerificationScopeTests
+public sealed class BehavioralCoverageAuthorityTests(TestHost testHost) : VerificationScopeFixture(testHost)
 {
     // Fixture-only binder descriptor, never registered as a production evidence provider.
     // The real owner-local binder is separately required by the actual integrated qualification.
@@ -42,7 +42,7 @@ public sealed partial class VerificationScopeTests
         {
             QualificationServices = services => services.AddSingleton<IBehavioralDriverEvidenceSource>(new MappingDriverFixture()),
         };
-        var fixture = new VerificationScopeTests(local);
+        var fixture = new BehavioralCoverageAuthorityTests(local);
         var (project, run, mapping) = await ApprovedAdvisoryFixtureAsync(local);
         var services = local.Services;
         var advisory = services.GetRequiredService<BehavioralAdvisoryService>();
@@ -140,7 +140,7 @@ public sealed partial class VerificationScopeTests
     public async Task Legacy_favorable_review_cannot_be_sealed_or_supply_versioned_authority()
     {
         using var local = new TestHost();
-        var fixture = new VerificationScopeTests(local);
+        var fixture = new BehavioralCoverageAuthorityTests(local);
         var (project, run, _, request) = await fixture.CoverageFixtureAsync();
         local.Chat.BehavioralReviewReply = AdvisoryReply("Addressed");
         var oldService = local.Services.GetRequiredService<BehavioralReviewService>();

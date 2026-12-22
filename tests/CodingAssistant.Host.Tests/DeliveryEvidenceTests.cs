@@ -9,10 +9,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed partial class VerificationScopeTests
+public sealed class DeliveryEvidenceTests(TestHost testHost) : VerificationScopeFixture(testHost)
 {
-    private static string DeliveryUrl(ProjectId project) => $"/api/projects/{project}/delivery-evidence";
-
     [Fact]
     public async Task Delivery_evidence_requires_owner_and_existing_project()
     {

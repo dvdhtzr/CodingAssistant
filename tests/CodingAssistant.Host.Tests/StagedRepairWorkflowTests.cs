@@ -15,7 +15,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed partial class VerificationScopeTests
+public sealed class StagedRepairWorkflowTests(TestHost testHost) : VerificationScopeFixture(testHost)
 {
     private const string StagedHtmlReply = """
         {"summary":"Repairs the saved notes entry point.","files":[{"path":"index.html","purpose":"Browser entry point",

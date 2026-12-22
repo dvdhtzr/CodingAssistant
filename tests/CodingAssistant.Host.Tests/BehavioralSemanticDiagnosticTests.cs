@@ -13,7 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed partial class VerificationScopeTests
+public sealed class BehavioralSemanticDiagnosticTests(TestHost testHost) : VerificationScopeFixture(testHost)
 {
     private sealed record SemanticDiagnosticCase(BehavioralCriterion Criterion, string ExpectedVerdict);
 
@@ -77,7 +77,7 @@ public sealed partial class VerificationScopeTests
                     services.AddSingleton<IModelCatalog>(catalog);
                 },
             };
-            var fixture = new VerificationScopeTests(actual);
+            var fixture = new BehavioralSemanticDiagnosticTests(actual);
             var (project, run, _) = await fixture.SeedAsync(outline: QualifiedCalculatorOutline);
             var services = actual.Services;
             var reader = services.GetRequiredService<IEngineeringVerificationReader>();

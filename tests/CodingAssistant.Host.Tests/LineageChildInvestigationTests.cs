@@ -13,42 +13,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed partial class VerificationScopeTests
+public sealed class LineageChildInvestigationTests(TestHost testHost) : VerificationScopeFixture(testHost)
 {
-    private const string ResidualLineageRecheck = """
-        {"verdict":"NotAddressed","rationale":"Independent static evidence still indicates a listing concern."}
-        """;
-
-    private static async Task<LineageRepairView> AwaitChildInvestigationAsync(ILineageRepairStore store, ProjectId project,
-        string authorityId, string expected)
-    {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(60));
-        LineageRepairView? last = null;
-        try
-        {
-            while (true)
-            {
-                last = await store.GetAsync(project, authorityId, timeout.Token);
-                if (last.ChildInvestigation?.State == expected)
-                {
-                    return last;
-                }
-
-                if (last.Refusal is not null || last.ChildInvestigation?.State is "ReviewUnsuccessful" or "InvestigationStopped")
-                {
-                    Assert.Fail($"Unexpected child investigation: {last.ChildInvestigation?.State}; refusal: {last.Refusal}");
-                }
-
-                await Task.Delay(50, timeout.Token);
-            }
-        }
-        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
-        {
-            throw new InvalidOperationException($"Expected {expected}; last state {last?.ChildInvestigation?.State}; refusal {last?.Refusal}; reviews {string.Join(", ", last?.ChildReviews?.Select(r => r.Role + ":" + r.JobState + ":" + r.ErrorCode) ?? [])}.");
-        }
-    }
-
     [Theory]
     [InlineData("ImplementationDefect", "ScopedRepairCandidate", 2)]
     [InlineData("NeedsVerification", "NeedsOwnerDecision", 2)]

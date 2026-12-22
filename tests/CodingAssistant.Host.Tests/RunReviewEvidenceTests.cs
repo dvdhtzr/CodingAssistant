@@ -11,7 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed partial class VerificationScopeTests
+public sealed class RunReviewEvidenceTests(TestHost testHost) : VerificationScopeFixture(testHost)
 {
     [Fact]
     public async Task Completed_ordinary_repair_can_start_exact_new_coordination_but_never_replays_inference()

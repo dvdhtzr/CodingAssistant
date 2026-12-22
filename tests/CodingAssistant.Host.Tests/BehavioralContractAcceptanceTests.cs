@@ -13,7 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed partial class VerificationScopeTests
+public sealed class BehavioralContractAcceptanceTests(TestHost testHost) : VerificationScopeFixture(testHost)
 {
     private static readonly ImplementationOutline CalculatorOutline = new("Implement the Calculation Journal.",
         [new ImplementationWorkItem("calculation", "Calculator", "Implement calculator and history.", [],

@@ -33,15 +33,18 @@ namespace CodingAssistant.Host.Tests;
 
 // Fixtures only, no tests: this file is also compiled into CodingAssistant.Campaigns.Tests,
 // so a test added here would run twice.
-public sealed partial class VerificationScopeTests(TestHost host) : IClassFixture<TestHost>
+public abstract partial class VerificationScopeFixture(TestHost testHost) : IClassFixture<TestHost>
 {
+    // Lower case because the campaign files, which must not change, use this name.
+    private protected readonly TestHost host = testHost;
+
     // Used by VerificationScopeTests
 
-    private static CancellationToken Token => TestContext.Current.CancellationToken;
+    private protected static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private static string Field(JsonElement value, string name) => value.GetProperty(name).GetString()!;
+    private protected static string Field(JsonElement value, string name) => value.GetProperty(name).GetString()!;
 
-    private async Task<(ProjectId Project, string Run, string Lease)> SeedAsync(bool proven = true, string html = "<!doctype html><html><body><h1>Notes</h1></body></html>",
+    private protected async Task<(ProjectId Project, string Run, string Lease)> SeedAsync(bool proven = true, string html = "<!doctype html><html><body><h1>Notes</h1></body></html>",
         IReadOnlyList<EngineeringFileChange>? extraFiles = null, bool separateAssignments = false,
         ImplementationOutline? outline = null, string? sourceModel = null)
     {
@@ -114,13 +117,13 @@ public sealed partial class VerificationScopeTests(TestHost host) : IClassFixtur
         return (project.Id, admitted.Run.Id, firstLease);
     }
 
-    private Task<VerificationSource> ReadSourceAsync(ProjectId project, string run) =>
+    private protected Task<VerificationSource> ReadSourceAsync(ProjectId project, string run) =>
         host.Services.GetRequiredService<IEngineeringVerificationReader>().ReadAsync(project, run, Token);
 
     // Used by ActualBehavioralQualificationTests
 
     // These criteria describe actual assertions in the reviewed evaluator, not generic calculator functionality.
-    private static readonly ImplementationOutline QualifiedCalculatorOutline = new("Evaluate the specified Calculation Journal behaviors.",
+    private protected static readonly ImplementationOutline QualifiedCalculatorOutline = new("Evaluate the specified Calculation Journal behaviors.",
         [
             new ImplementationWorkItem("arithmetic", "Arithmetic", "Support the specified calculator interactions.", [],
                 ["Starting at 0, mouse buttons 2, Add, 3 and Equals display 5.",
@@ -134,12 +137,12 @@ public sealed partial class VerificationScopeTests(TestHost host) : IClassFixtur
         ],
         ["Use the independent fixed Calculation Journal evaluator."], []);
 
-    private static readonly ImplementationOutline UncoveredCalculatorOutline = new("Evaluate a deliberately uncovered calculator export requirement.",
+    private protected static readonly ImplementationOutline UncoveredCalculatorOutline = new("Evaluate a deliberately uncovered calculator export requirement.",
         [new ImplementationWorkItem("export", "CSV export", "Download the calculation history as a CSV file.", [],
             ["Export downloads a CSV file containing the exact history with correctly escaped fields."])],
         ["Require an independent CSV download and content check."], []);
 
-    private sealed class ActualQaFactory(ILoggerFactory logs, string qaModel) : IChatClientFactory
+    private protected sealed class ActualQaFactory(ILoggerFactory logs, string qaModel) : IChatClientFactory
     {
         public IChatClient Create(string model, CodingAssistant.Application.Agents.AgentPurpose purpose)
         {
@@ -154,13 +157,13 @@ public sealed partial class VerificationScopeTests(TestHost host) : IClassFixtur
 
     // Used by BehavioralAdvisoryTests
 
-    private static string AdvisoryReply(string verdict) => JsonSerializer.Serialize(new
+    private protected static string AdvisoryReply(string verdict) => JsonSerializer.Serialize(new
     {
         verdict,
         rationale = "Independent assessment of the exact approved requirement and the mapped trusted evaluator.",
     });
 
-    private static async Task<(ProjectId Project, string Run, BehavioralMappingApprovalView Mapping)> ApprovedAdvisoryFixtureAsync(
+    private protected static async Task<(ProjectId Project, string Run, BehavioralMappingApprovalView Mapping)> ApprovedAdvisoryFixtureAsync(
         TestHost local)
     {
         var fixture = new VerificationScopeTests(local);
@@ -174,7 +177,7 @@ public sealed partial class VerificationScopeTests(TestHost host) : IClassFixtur
     // Used by BehavioralCoveragePreviewTests
 
     // Independently authored expected sequences, not copied from the actual projection at runtime.
-    private static readonly BehavioralAssertionOperation[][] ExpectedAssertionOperations =
+    private protected static readonly BehavioralAssertionOperation[][] ExpectedAssertionOperations =
     [
         [Op("RequireDisplayEquals", "0"), Op("ClickExactButton", "2"), Op("ClickExactButton", "Add"),
             Op("ClickExactButton", "3"), Op("ClickExactButton", "Equals"), Op("RequireDisplayEquals", "5")],
@@ -199,9 +202,9 @@ public sealed partial class VerificationScopeTests(TestHost host) : IClassFixtur
             Op("ClickExactHistoryButton", "2 + 3 = 5", "reopened"), Op("RequireDisplayEquals", "5", "reopened")],
     ];
 
-    private static BehavioralAssertionOperation Op(string kind, string value, string target = "p") => new(kind, target, value);
+    private protected static BehavioralAssertionOperation Op(string kind, string value, string target = "p") => new(kind, target, value);
 
-    private async Task<(ProjectId Project, string Run, BehavioralContractInput Input, BehavioralCoveragePreviewRequest Request)> CoverageFixtureAsync()
+    private protected async Task<(ProjectId Project, string Run, BehavioralContractInput Input, BehavioralCoveragePreviewRequest Request)> CoverageFixtureAsync()
     {
         var (project, run, _) = await SeedAsync(outline: QualifiedCalculatorOutline);
         var source = await ReadSourceAsync(project, run);
@@ -216,7 +219,7 @@ public sealed partial class VerificationScopeTests(TestHost host) : IClassFixtur
 
     // Used by BehavioralMappingApprovalTests
 
-    private sealed class MappingDriverFixture : IBehavioralDriverEvidenceSource
+    private protected sealed class MappingDriverFixture : IBehavioralDriverEvidenceSource
     {
         internal bool Available { get; set; } = true;
         internal string Evidence { get; set; } = Sha256Hex.Of("fixture driver evidence").Value;
@@ -251,9 +254,9 @@ public sealed partial class VerificationScopeTests(TestHost host) : IClassFixtur
 
     // Used by CollaborationDecisionWorkflowTests
 
-    private static string DecisionUrl(ProjectId project, CollaborationView session) => CollaborationUrl(project) + "/" + session.Id + "/decisions";
+    private protected static string DecisionUrl(ProjectId project, CollaborationView session) => CollaborationUrl(project) + "/" + session.Id + "/decisions";
 
-    private static async Task<CollaborationDecisionView> PostDecisionAsync(HttpClient client, string url, StartCollaborationDecisionRequest request)
+    private protected static async Task<CollaborationDecisionView> PostDecisionAsync(HttpClient client, string url, StartCollaborationDecisionRequest request)
     {
         using var response = await client.PostAsJsonAsync(url, request, Token);
         var body = await response.Content.ReadAsStringAsync(Token);
@@ -261,15 +264,15 @@ public sealed partial class VerificationScopeTests(TestHost host) : IClassFixtur
         return JsonSerializer.Deserialize<CollaborationDecisionView>(body, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
     }
 
-    private async Task<Job> WaitDecisionAsync(CollaborationDecisionView decision) =>
+    private protected async Task<Job> WaitDecisionAsync(CollaborationDecisionView decision) =>
         await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(decision.Id), Token)
             .WaitAsync(TimeSpan.FromSeconds(20), Token);
 
     // Used by CollaborationWorkflowTests
 
-    private static string CollaborationUrl(ProjectId project) => $"/api/projects/{project}/collaboration";
+    private protected static string CollaborationUrl(ProjectId project) => $"/api/projects/{project}/collaboration";
 
-    private async Task<string> ApproveCollaborationPolicyAsync(HttpClient client, ProjectId project, string run, bool repair = false)
+    private protected async Task<string> ApproveCollaborationPolicyAsync(HttpClient client, ProjectId project, string run, bool repair = false)
     {
         var source = await ReadSourceAsync(project, run);
         var url = $"/api/projects/{project}/engineering-delegation";
@@ -290,10 +293,10 @@ public sealed partial class VerificationScopeTests(TestHost host) : IClassFixtur
         return hash;
     }
 
-    private async Task<CollaborationPreview> PreviewCollaborationAsync(HttpClient client, ProjectId project, string run) =>
+    private protected async Task<CollaborationPreview> PreviewCollaborationAsync(HttpClient client, ProjectId project, string run) =>
         (await client.GetFromJsonAsync<CollaborationPreview>(CollaborationUrl(project) + "/preview?runId=" + run, Token))!;
 
-    private async Task<CollaborationView> StartCollaborationAsync(HttpClient client, ProjectId project, string run, bool repair = false)
+    private protected async Task<CollaborationView> StartCollaborationAsync(HttpClient client, ProjectId project, string run, bool repair = false)
     {
         await ApproveCollaborationPolicyAsync(client, project, run, repair);
         var preview = await PreviewCollaborationAsync(client, project, run);
@@ -305,10 +308,10 @@ public sealed partial class VerificationScopeTests(TestHost host) : IClassFixtur
 
     // Used by DelegatedTriageWorkflowTests
 
-    private static string TriageUrl(ProjectId project, CollaborationView session) =>
+    private protected static string TriageUrl(ProjectId project, CollaborationView session) =>
         CollaborationUrl(project) + "/" + session.Id + "/triage";
 
-    private static async Task<DelegatedTriageView> PostTriageAsync(HttpClient client, string url, StartDelegatedTriageRequest request)
+    private protected static async Task<DelegatedTriageView> PostTriageAsync(HttpClient client, string url, StartDelegatedTriageRequest request)
     {
         using var response = await client.PostAsJsonAsync(url, request, Token);
         var body = await response.Content.ReadAsStringAsync(Token);
@@ -318,7 +321,7 @@ public sealed partial class VerificationScopeTests(TestHost host) : IClassFixtur
 
     // Used by EvaluationReviewBindingTests
 
-    private static readonly string[] EvaluationCases =
+    private protected static readonly string[] EvaluationCases =
     [
         "mouse_2_plus_3_equals_5", "keyboard_12_5_divided_by_2", "decimal_0_1_plus_0_2",
         "backspace_and_divide_by_zero", "back_and_history_recall", "history_survives_page_reload",
@@ -327,15 +330,15 @@ public sealed partial class VerificationScopeTests(TestHost host) : IClassFixtur
 
     // Used by LeadReviewWorkflowTests
 
-    private static string LeadUrl(ProjectId project) => $"/api/projects/{project}/lead-reviews";
+    private protected static string LeadUrl(ProjectId project) => $"/api/projects/{project}/lead-reviews";
 
-    private async Task<StartLeadReviewRequest> LeadRequestAsync(ProjectId project, string run)
+    private protected async Task<StartLeadReviewRequest> LeadRequestAsync(ProjectId project, string run)
     {
         var source = await ReadSourceAsync(project, run);
         return new StartLeadReviewRequest(run, source.State.SourceFingerprint());
     }
 
-    private async Task<LeadReviewView> RunLeadAsync(ProjectId project, string run, HttpClient client)
+    private protected async Task<LeadReviewView> RunLeadAsync(ProjectId project, string run, HttpClient client)
     {
         var response = await client.PostAsJsonAsync(LeadUrl(project), await LeadRequestAsync(project, run), Token);
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
@@ -347,7 +350,7 @@ public sealed partial class VerificationScopeTests(TestHost host) : IClassFixtur
 
     // Used by LineageAutonomousConvergenceTests
 
-    private static async Task<LineageRepairView> AwaitLineageStateAsync(ILineageRepairStore store, ProjectId project,
+    private protected static async Task<LineageRepairView> AwaitLineageStateAsync(ILineageRepairStore store, ProjectId project,
         string id, Func<LineageRepairView, bool> condition)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
@@ -380,10 +383,10 @@ public sealed partial class VerificationScopeTests(TestHost host) : IClassFixtur
 
     // Used by LineageRepairWorkflowTests
 
-    private static string LineageUrl(ProjectId project, CollaborationView session) =>
+    private protected static string LineageUrl(ProjectId project, CollaborationView session) =>
         CollaborationUrl(project) + "/" + session.Id + "/lineage-repair";
 
-    private async Task<(CollaborationView Session, LineageRepairView Authority, DelegatedRepairRequest Request)>
+    private protected async Task<(CollaborationView Session, LineageRepairView Authority, DelegatedRepairRequest Request)>
         PrepareLineageRepairAsync(ProjectId project, string run, HttpClient client, int budget,
             string? leadReply = null, bool allowAdditionalConcerns = false, IReadOnlyList<string>? approvedPaths = null)
     {
@@ -451,7 +454,7 @@ public sealed partial class VerificationScopeTests(TestHost host) : IClassFixtur
         }
     }
 
-    private static async Task<RepairCycleView> AdmitLineageAsync(HttpClient client, string url, DelegatedRepairRequest request)
+    private protected static async Task<RepairCycleView> AdmitLineageAsync(HttpClient client, string url, DelegatedRepairRequest request)
     {
         using var response = await client.PostAsJsonAsync(url + "/admit", request, Token);
         var body = await response.Content.ReadAsStringAsync(Token);
@@ -461,7 +464,7 @@ public sealed partial class VerificationScopeTests(TestHost host) : IClassFixtur
 
     // Used by RepairCycleWorkflowTests
 
-    private async Task<RepairProposalView> ClassifiedProposalAsync(ProjectId project, string run, HttpClient client)
+    private protected async Task<RepairProposalView> ClassifiedProposalAsync(ProjectId project, string run, HttpClient client)
     {
         var lead = await LeadWithFindingAsync(project, run, client);
         var proposal = await ProposeRepairAsync(project, client, new CreateRepairProposalRequest(null, lead.Id));
@@ -473,16 +476,16 @@ public sealed partial class VerificationScopeTests(TestHost host) : IClassFixtur
 
     // Used by RepairProposalWorkflowTests
 
-    private const string RepairLeadFinding = """
+    private protected const string RepairLeadFinding = """
         {"disposition":"ChangesRequested","summary":"Static concern about the notes entry page.",
          "findings":[{"severity":"Major","category":"Correctness","path":"index.html","line":1,
           "evidence":"<h1>Notes</h1>","impact":"The page may not list saved notes.",
           "resolution":"Inspect the listing logic.","verification":"Check rendering of a saved note."}]}
         """;
 
-    private static string ProposalUrl(ProjectId project) => $"/api/projects/{project}/repair-proposals";
+    private protected static string ProposalUrl(ProjectId project) => $"/api/projects/{project}/repair-proposals";
 
-    private async Task<LeadReviewView> LeadWithFindingAsync(ProjectId project, string run, HttpClient client,
+    private protected async Task<LeadReviewView> LeadWithFindingAsync(ProjectId project, string run, HttpClient client,
         string leadReply = RepairLeadFinding)
     {
         var original = host.Chat.LeadReply;
@@ -497,7 +500,7 @@ public sealed partial class VerificationScopeTests(TestHost host) : IClassFixtur
         }
     }
 
-    private async Task<RepairProposalView> ProposeRepairAsync(ProjectId project, HttpClient client,
+    private protected async Task<RepairProposalView> ProposeRepairAsync(ProjectId project, HttpClient client,
         CreateRepairProposalRequest request)
     {
         using var response = await client.PostAsJsonAsync(ProposalUrl(project), request, Token);
@@ -505,6 +508,6 @@ public sealed partial class VerificationScopeTests(TestHost host) : IClassFixtur
         return (await response.Content.ReadFromJsonAsync<RepairProposalView>(cancellationToken: Token))!;
     }
 
-    private static ClassifyRepairFindingRequest ClassifyRequest(RepairProposalView proposal, string classification = "ImplementationDefect") =>
+    private protected static ClassifyRepairFindingRequest ClassifyRequest(RepairProposalView proposal, string classification = "ImplementationDefect") =>
         new(proposal.ProposalSha256, proposal.Revision, "index.html", 0, classification, "Inspect the exact cited source construct.");
 }

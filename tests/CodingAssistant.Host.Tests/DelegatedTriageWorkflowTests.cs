@@ -14,7 +14,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed partial class VerificationScopeTests
+public sealed class DelegatedTriageWorkflowTests(TestHost testHost) : VerificationScopeFixture(testHost)
 {
     private static string AdaptiveUrl(ProjectId project, CollaborationView session, string proposalId) =>
         CollaborationUrl(project) + "/" + session.Id + "/adaptive-work-plan?proposalId=" + proposalId;
@@ -29,10 +29,6 @@ public sealed partial class VerificationScopeTests
             proposal.ProposalSha256, proposal.TriageSha256, proposal.Revision, "index.html", 0);
         return (session, proposal, request);
     }
-
-    private async Task<Job> WaitTriageAsync(DelegatedTriageView view) =>
-        await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(view.Id), Token)
-            .WaitAsync(TimeSpan.FromSeconds(20), Token);
 
     [Fact]
     public async Task Technical_lead_triage_appends_exact_receipt_and_adaptive_plan_without_repair_or_plan_approval()

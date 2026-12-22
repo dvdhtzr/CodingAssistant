@@ -9,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed partial class VerificationScopeTests
+public sealed class BehavioralCoveragePreviewTests(TestHost testHost) : VerificationScopeFixture(testHost)
 {
     [Fact]
     public async Task Production_assertion_projection_pins_every_operation_and_driver_requirement()

@@ -13,12 +13,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed partial class VerificationScopeTests
+public sealed class BehavioralAdvisoryTests(TestHost testHost) : VerificationScopeFixture(testHost)
 {
-    private static async Task<Job> WaitAdvisoryAsync(TestHost local, string id) =>
-        await local.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(id), Token)
-            .WaitAsync(TimeSpan.FromSeconds(30), Token);
-
     [Fact]
     public async Task Advisory_preserves_original_verdicts_and_requires_each_exact_owner_decision()
     {
@@ -141,7 +137,7 @@ public sealed partial class VerificationScopeTests
         {
             QualificationServices = services => services.AddSingleton<IBehavioralDriverEvidenceSource>(new MappingDriverFixture()),
         };
-        var fixture = new VerificationScopeTests(local);
+        var fixture = new BehavioralAdvisoryTests(local);
         var (project, _, mapping) = await ApprovedAdvisoryFixtureAsync(local);
         var service = local.Services.GetRequiredService<BehavioralAdvisoryService>();
         local.Chat.BehavioralReviewReply = "not json";

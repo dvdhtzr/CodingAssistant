@@ -15,11 +15,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed partial class VerificationScopeTests
+public sealed class CollaborationWorkflowTests(TestHost testHost) : VerificationScopeFixture(testHost)
 {
-    private static ChangeCollaborationRequest SessionChange(CollaborationView session, string action) =>
-        new(session.Revision, session.BindingSha256, action + " " + session.BindingSha256);
-
     [Fact]
     public async Task Collaboration_preview_admission_is_exact_idempotent_and_does_not_dispatch()
     {

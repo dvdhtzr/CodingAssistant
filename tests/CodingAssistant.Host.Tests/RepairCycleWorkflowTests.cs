@@ -14,34 +14,14 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed partial class VerificationScopeTests
+public sealed class RepairCycleWorkflowTests(TestHost testHost) : VerificationScopeFixture(testHost)
 {
-    private const string RepairedIndex = "<!doctype html><html><body><h1>Notes</h1><p>Repaired listing</p></body></html>";
-
-    private const string ScopedRepairReply = """
-        {"summary":"Repairs the notes listing entry point.","files":[{"path":"index.html","purpose":"Browser entry point",
-         "content":"<!doctype html><html><body><h1>Notes</h1><p>Repaired listing</p></body></html>"}],
-         "verificationNotes":["Open the page and confirm the listing."]}
-        """;
-
     private const string OutOfScopeRepairReply = """
         {"summary":"Repairs the entry point and adds an unrequested script.","files":[
          {"path":"index.html","purpose":"Browser entry point","content":"<!doctype html><html><body><h1>Notes</h1><p>Repaired</p></body></html>"},
          {"path":"app.js","purpose":"Interactive application logic","content":"console.log('unrequested');"}],
          "verificationNotes":["Open the page."]}
         """;
-
-    private static string RepairUrl(ProjectId project) => $"/api/projects/{project}/repair-cycles";
-
-    private static object RepairRequest(RepairProposalView proposal, params string[] paths) =>
-        new { proposalId = proposal.Id, proposalSha256 = proposal.ProposalSha256, paths, ownerAuthorized = true };
-
-    private async Task<JsonElement> AdmitRepairAsync(ProjectId project, HttpClient client, object request)
-    {
-        using var response = await client.PostAsJsonAsync(RepairUrl(project), request, Token);
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        return (await response.Content.ReadFromJsonAsync<JsonElement>(Token));
-    }
 
     [Fact]
     public async Task Repair_cycle_admission_refuses_without_owner_authorization_unclassified_findings_or_out_of_scope_paths()
@@ -417,49 +397,6 @@ public sealed partial class VerificationScopeTests
             gate.Release.TrySetResult();
         }
     }
-
-    private static async Task WaitForCycleStoppedAsync(HttpClient client, ProjectId project, string cycleId)
-    {
-        var deadline = DateTimeOffset.UtcNow.AddSeconds(20);
-        while (true)
-        {
-            var cycle = await client.GetFromJsonAsync<JsonElement>(RepairUrl(project) + "/" + cycleId, Token);
-            if (cycle.GetProperty("runStatus").GetString() != "Running")
-            {
-                return;
-            }
-
-            if (DateTimeOffset.UtcNow > deadline)
-            {
-                throw new TimeoutException("The repair cycle did not stop after its reply was released.");
-            }
-
-            await Task.Delay(50, Token);
-        }
-    }
-
-    // Proposed recheck contract (not yet implemented): the Lead or QA role rechecks the original findings against the
-    // repaired child source. A model verdict never closes a finding; the deterministic evidence gate runs first.
-    private const string RecheckAddressedReply = """
-        {"verdicts":[{"reviewId":"{REVIEW}","findingIndex":0,"verdict":"Addressed","rationale":"The listing logic now renders saved notes."}]}
-        """;
-
-    private const string ExcerptRemovedRepairReply = """
-        {"summary":"Replaces the cited heading.","files":[{"path":"index.html","purpose":"Browser entry point",
-         "content":"<!doctype html><html><body><h2>Saved notes</h2><p>Repaired listing</p></body></html>"}],
-         "verificationNotes":["Open the page and confirm the listing."]}
-        """;
-
-    private async Task<JsonElement> RecheckToCompletionAsync(ProjectId project, string cycleId, HttpClient client)
-    {
-        var started = await client.PostAsJsonAsync(RecheckUrl(project, cycleId), new { ownerAuthorized = true }, Token);
-        Assert.Equal(HttpStatusCode.OK, started.StatusCode);
-        var recheckId = (await started.Content.ReadFromJsonAsync<JsonElement>(Token)).GetProperty("id").GetString()!;
-        await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(recheckId), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
-        return await client.GetFromJsonAsync<JsonElement>(RecheckUrl(project, cycleId) + "/" + recheckId, Token);
-    }
-
-    private static string RecheckUrl(ProjectId project, string cycleId) => RepairUrl(project) + "/" + cycleId + "/recheck";
 
     [Fact]
     public async Task Recheck_refuses_without_owner_authorization_and_for_a_failed_repair()

@@ -21,10 +21,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed partial class VerificationScopeTests
+public sealed class VerificationScopeTests(TestHost testHost) : VerificationScopeFixture(testHost)
 {
-    private static string Url(ProjectId project, string run) => $"/api/projects/{project}/engineering-runs/{run}/verification-scope";
-
     [Fact]
     public async Task Current_complete_source_has_stable_non_executable_scope_and_lineage()
     {
@@ -421,55 +419,6 @@ public sealed partial class VerificationScopeTests
                 HttpStatusCode.Conflict, "SOURCE_SCOPE_CHANGED");
         }
     }
-
-    private static SourceSmokePins FixturePins() => new("sha256:" + new string('a', 64),
-        new string('b', 64), new string('c', 64), 1);
-
-    private static SourceSmokeAdmission Admission(JsonElement scope, string? requestId = null) =>
-        new(requestId ?? HexId.New(), Field(scope, "scopeSha256"), Field(scope, "reviewBindingSha256"), true, FixturePins());
-
-    private static string SmokeReport(SourceSmokePins pins)
-    {
-        var checks = new Dictionary<string, bool>
-        {
-            ["exact_source_hashes"] = true,
-            ["non_root"] = true,
-            ["no_host_mounts"] = true,
-            ["root_write_denied"] = true,
-            ["network_denied"] = true,
-            ["javascript_syntax"] = true,
-            ["local_assets_linked"] = true,
-            ["browser_rendered"] = true,
-            ["source_integrity_unchanged"] = true,
-        };
-        return JsonSerializer.Serialize(new
-        {
-            schemaVersion = 1,
-            kind = "OWNER_INVOKED_DOCKER_SOURCE_SMOKE",
-            recordedAtUtc = "2026-12-02T12:00:00Z",
-            imageTag = "fixture",
-            imageId = pins.ImageId,
-            archiveSha256 = pins.ArchiveSha256,
-            sourceSha256 = pins.RunnerSourceSha256,
-            sourceFiles = pins.SourceFiles,
-            status = "SMOKE_PASS_NOT_VERIFIED",
-            generatedArtifactVerified = false,
-            independentFunctionalVerification = false,
-            browserSandbox = "DISABLED_CONTAINER_ONLY",
-            passed = 9,
-            required = 9,
-            containerRemoved = true,
-            reason = (string?)null,
-            checks,
-            modelInvoked = false,
-            dockerNetwork = "none",
-            hostMounts = 0,
-            runtimeProfileQualified = false,
-        });
-    }
-
-    private static SourceSmokeObservation Observation(SourceSmokeReceiptView item, SourceSmokePins pins) =>
-        new(item.Id, item.ReviewBindingSha256, pins, true, 0, SmokeReport(pins));
 
     private static string EvidenceUrl(ProjectId project, string run) =>
         $"/api/projects/{project}/engineering-runs/{run}/source-smoke-evidence";

@@ -12,30 +12,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed partial class VerificationScopeTests
+public sealed class HostChosenStepTests(TestHost testHost) : VerificationScopeFixture(testHost)
 {
-    /// <summary>The saved message, decision view and activity all name the host, and none of them name a model lease.</summary>
-    private async Task AssertHostChoiceAsync(HttpClient client, ProjectId project, string url, string reason, string kind, string? requestedRole)
-    {
-        var view = await ReadDecisionAsync(client, url);
-        Assert.Equal("DecisionCommitted", view.Outcome);
-        Assert.Equal(reason, view.HostReason);
-        Assert.False(view.RepairAuthorized);
-        var message = Assert.Single(await host.Services.GetRequiredService<IAgentCommunicationStore>()
-            .ListAsync(project, 0, AgentRole.TechnicalLead, "outbox", Token));
-        Assert.Equal(reason, message.Proposal.HostReason);
-        Assert.Equal(kind, message.Proposal.Draft.Kind);
-        Assert.Equal(requestedRole, message.Proposal.Draft.RequestedRole);
-        Assert.Null(message.LeaseId);
-        await using var db = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token);
-        var activity = Assert.Single(await db.ActivityEvents.Where(e => e.ProjectId == project && e.ReferenceType == "AgentCommunication").ToListAsync(Token));
-        Assert.Equal("TechnicalLeadStepChosenByHost", activity.Kind);
-        Assert.Equal(ActivityActor.Host, activity.Actor);
-        Assert.Equal(ActivityOrigin.HostObservation, activity.Origin);
-        Assert.Null(activity.Model);
-        Assert.Contains(reason, activity.PayloadJson, StringComparison.Ordinal);
-    }
-
     [Fact]
     public async Task Slow_model_ends_in_a_recorded_host_choice_without_asking_again()
     {

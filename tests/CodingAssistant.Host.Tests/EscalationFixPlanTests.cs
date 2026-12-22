@@ -9,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed partial class VerificationScopeTests
+public sealed class EscalationFixPlanTests(TestHost testHost) : VerificationScopeFixture(testHost)
 {
     private const string EscalationReply =
         """{"toAgent":"ProductOwner","kind":"BlockerRaised","summary":"The saved findings need the owner."}""";

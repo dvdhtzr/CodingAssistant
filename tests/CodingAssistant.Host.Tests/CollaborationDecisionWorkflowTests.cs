@@ -14,24 +14,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed partial class VerificationScopeTests
+public sealed class CollaborationDecisionWorkflowTests(TestHost testHost) : VerificationScopeFixture(testHost)
 {
-    private async Task<StartCollaborationDecisionRequest> DecisionRequestAsync(ProjectId project, CollaborationView session)
-    {
-        var factory = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
-        await using var db = await factory.CreateDbContextAsync(Token);
-        var assignment = await db.EngineeringMessages.Where(m => m.ProjectId == project && m.RunId == session.Binding.RunId &&
-            m.Kind == EngineeringMessageKind.TaskAssignment).OrderBy(m => m.Sequence).FirstAsync(Token);
-        return new(HexId.New(), session.Revision, session.BindingSha256, assignment.Sequence);
-    }
-
-    private static async Task<CollaborationDecisionView> ReadDecisionAsync(HttpClient client, string url)
-    {
-        var body = await client.GetFromJsonAsync<JsonElement>(url, Token);
-        var item = Assert.Single(body.GetProperty("decisions").EnumerateArray());
-        return item.Deserialize<CollaborationDecisionView>(new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
-    }
-
     [Fact]
     public async Task Technical_lead_job_commits_one_exact_lease_bound_message_and_dispatches_independent_lead_review()
     {

@@ -13,7 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed partial class VerificationScopeTests
+public sealed class LineageOperationalRecoveryTests(TestHost testHost) : VerificationScopeFixture(testHost)
 {
     [Theory]
     [InlineData(false)]

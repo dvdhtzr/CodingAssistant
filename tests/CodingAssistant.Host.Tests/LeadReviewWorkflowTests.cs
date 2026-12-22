@@ -14,7 +14,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed partial class VerificationScopeTests
+public sealed class LeadReviewWorkflowTests(TestHost testHost) : VerificationScopeFixture(testHost)
 {
     [Fact]
     public async Task Lead_review_runs_through_real_job_pipeline_and_persists_exact_lease_bound_assessment()

@@ -8,7 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed partial class VerificationScopeTests
+public sealed class NativeEvaluationIdentityTests(TestHost testHost) : VerificationScopeFixture(testHost)
 {
     [Fact]
     public async Task Native_evaluation_identity_is_captured_from_validated_current_evidence()

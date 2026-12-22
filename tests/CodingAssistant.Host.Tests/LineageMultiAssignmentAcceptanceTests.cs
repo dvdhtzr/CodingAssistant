@@ -9,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed partial class VerificationScopeTests
+public sealed class LineageMultiAssignmentAcceptanceTests(TestHost testHost) : VerificationScopeFixture(testHost)
 {
     [Fact]
     public async Task Lineage_routes_progress_across_two_distinct_inherited_assignments_without_widening_authority()

@@ -10,7 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
 
-public sealed partial class VerificationScopeTests
+public sealed class ObservatorySourceWriteTests(TestHost testHost) : VerificationScopeFixture(testHost)
 {
     [Fact]
     public async Task Observatory_source_write_requires_exact_provenance_and_project_scope()

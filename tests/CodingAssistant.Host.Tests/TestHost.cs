@@ -122,7 +122,8 @@ public sealed class TestHost : WebApplicationFactory<Program>
             }
             else
             {
-                logging.AddProvider(Logs).SetMinimumLevel(LogLevel.Trace);
+                // Only the capture: printing every trace message as well made a run log about 170 MB.
+                logging.ClearProviders().AddProvider(Logs).SetMinimumLevel(LogLevel.Trace);
             }
         });
         builder.ConfigureTestServices(services =>
