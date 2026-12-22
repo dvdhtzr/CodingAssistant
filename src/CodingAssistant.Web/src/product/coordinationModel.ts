@@ -36,15 +36,23 @@ export function decisionMessages(raw:unknown,s:BoundSession){
     return {sequence:safeInteger(m.sequence,1),sessionId:nullable(m.sessionId,id),sessionRevision:safeInteger(m.sessionRevision),
       runId:id(m.runId),sourceSha256:digest(m.sourceSha256),planSha256:digest(m.planSha256),policyRevision:safeInteger(m.policyRevision,1),
       policySha256:digest(m.policySha256),assignmentSequence:safeInteger(m.assignmentSequence,1),kind:text(m.kind,80),from:text(m.fromAgent,80),
-      to:text(m.toAgent,80),summary:text(m.summary,1200),leaseId:nullable(m.leaseId,id)};
+      to:text(m.toAgent,80),summary:text(m.summary,1200),leaseId:nullable(m.leaseId,id),
+      hostReason:nullable(m.hostReason??null,x=>text(x,80))};
   });
+}
+/** Why the app chose a step itself, in plain words; undefined when the model chose it. */
+export function hostChoice(m:Pick<Message,'hostReason'>):string|undefined{
+  if(m.hostReason===null)return undefined;
+  const reason:{[key:string]:string}={OnlyAllowedStep:'it was the only step the saved evidence allowed',
+    ModelRepliesRejected:'every model reply was rejected',ModelDidNotAnswer:'the model did not answer'};
+  return 'Chosen by the app, not the model: '+(reason[m.hostReason]??m.hostReason)+'.';
 }
 export type Message=ReturnType<typeof decisionMessages>[number];
 export function decisionMessage(d:Decision,s:BoundSession,messages:readonly Message[]){
   if(d.jobState!=='Succeeded'||d.messageSequence===null||d.sessionRevision!==s.revision)return undefined;
   return messages.find(m=>m.sequence===d.messageSequence&&m.sessionId===s.id&&m.sessionRevision===s.revision&&m.runId===s.binding.runId&&
     m.sourceSha256===s.binding.sourceSha256&&m.planSha256===s.binding.planSha256&&m.policyRevision===s.binding.policyRevision&&m.policySha256===s.binding.policySha256&&
-    m.assignmentSequence===d.assignmentSequence&&m.from==='TechnicalLead'&&m.leaseId!==null);
+    m.assignmentSequence===d.assignmentSequence&&m.from==='TechnicalLead'&&(m.leaseId===null)===(m.hostReason!==null));
 }
 export function proposalView(raw:unknown,s:BoundSession){
   return nullable(record(raw).snapshot,x=>{

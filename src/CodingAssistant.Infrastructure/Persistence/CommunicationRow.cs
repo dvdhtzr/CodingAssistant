@@ -21,6 +21,7 @@ internal sealed class CommunicationRow
     public string MessageId { get; private set; }
     public string SessionId { get; private set; }
     public int SessionRevision { get; private set; }
+    /// <summary>The accepted inference lease, or the message's own ID when the host chose the step without a model.</summary>
     public string LeaseId { get; private set; }
     public long AssignmentSequence { get; private set; }
     public string SourceSha256 { get; private set; }
@@ -31,14 +32,14 @@ internal sealed class CommunicationRow
     public string ProposalSha256 { get; private set; }
     public DateTimeOffset CreatedUtc { get; private set; }
 
-    public static CommunicationRow Create(CommunicationSubmission submission, CommunicationProposal proposal, int depth,
-        DateTimeOffset now) => new()
+    public static CommunicationRow Create(string sessionId, int sessionRevision, string? leaseId, CommunicationProposal proposal,
+        int depth, DateTimeOffset now) => new()
         {
             ProjectId = proposal.Context.ProjectId,
             MessageId = proposal.Context.MessageId,
-            SessionId = submission.SessionId,
-            SessionRevision = submission.SessionRevision,
-            LeaseId = submission.LeaseId,
+            SessionId = sessionId,
+            SessionRevision = sessionRevision,
+            LeaseId = leaseId ?? proposal.Context.MessageId,
             AssignmentSequence = proposal.Context.AssignmentSequence,
             SourceSha256 = proposal.Context.SourceSha256,
             From = proposal.Context.From,
@@ -62,7 +63,8 @@ internal sealed class CommunicationRow
             throw new DomainException(ErrorCode.SourceChanged);
         }
 
-        if (CanonicalJson.Hash(proposal).Value != ProposalSha256 || AgentCommunication.Validate(proposal.Context, proposal.Draft) != proposal ||
+        if (CanonicalJson.Hash(proposal).Value != ProposalSha256 || !proposal.IsValid() ||
+            (proposal.HostReason is not null) != (LeaseId == MessageId) ||
             proposal.Context.ProjectId != ProjectId || proposal.Context.MessageId != MessageId ||
             proposal.Context.AssignmentSequence != AssignmentSequence || proposal.Context.SourceSha256 != SourceSha256 ||
             proposal.Context.From != From || proposal.To != To || Depth is < 0 or > AgentCommunication.MaxReplyDepth)
@@ -70,6 +72,7 @@ internal sealed class CommunicationRow
             throw new DomainException(ErrorCode.SourceChanged);
         }
 
-        return new(Sequence, proposal, Depth, SessionId, SessionRevision, LeaseId, CreatedUtc);
+        return new(Sequence, proposal, Depth, SessionId, SessionRevision,
+            proposal.HostReason is null ? LeaseId : null, CreatedUtc);
     }
 }
