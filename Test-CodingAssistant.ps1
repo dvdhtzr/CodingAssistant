@@ -1,5 +1,9 @@
 [CmdletBinding()]
-param([switch]$Full)
+param(
+    [switch]$Full,
+    # An existing folder. When given, the .NET tests also write test results (.trx) and coverage there.
+    [string]$ReportDirectory
+)
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -20,7 +24,18 @@ try {
     Write-Host "CodingAssistant consolidated validation: $(git rev-parse --short HEAD)"
     Invoke-Checked 'dotnet build' { dotnet build CodingAssistant.slnx }
     Invoke-Checked 'dotnet format' { dotnet format CodingAssistant.slnx --verify-no-changes }
-    Invoke-Checked 'dotnet test' { dotnet test --solution CodingAssistant.slnx }
+    if ($ReportDirectory) {
+        # Same tests, run once. The coverage tool returns the exit code of the command it wraps.
+        $coverage = Join-Path $ReportDirectory 'coverage.cobertura.xml'
+        Invoke-Checked 'dotnet tool restore' { dotnet tool restore }
+        Write-Host 'Running the .NET tests with coverage. This takes several minutes and shows little until it ends.'
+        Invoke-Checked 'dotnet test' {
+            dotnet tool run dotnet-coverage collect --output-format cobertura --output $coverage -- `
+                dotnet test --solution CodingAssistant.slnx --no-build --no-progress `
+                    --results-directory $ReportDirectory --report-xunit-trx
+        }
+    }
+    else { Invoke-Checked 'dotnet test' { dotnet test --solution CodingAssistant.slnx } }
 
     Push-Location $web
     try {
