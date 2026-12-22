@@ -128,6 +128,13 @@ Two tables are shared by every module, and architecture tests enforce their writ
 
 The other tables follow the rule by review, not by a test.
 
+**Modules do not use each other in a circle.** An architecture test checks this in `CodingAssistant.Application`. Three choices keep the direction one-way:
+- `Coordination` holds only the rounds, the planning job and the ports that agent calls check. `CoordinationWorkflows` runs the coordinated planning, source and repair work, and may use the engineering and review modules.
+- `Knowledge` holds admission, packets and stores. `KnowledgeWorkflows` attaches that knowledge to architecture, planning and job work.
+- `Review` declares `ILineageContinuation`, the step that follows an approved repair, and `Collaboration` implements it.
+
+When a lower module needs something from a higher one, declare an interface in the lower module and implement it above.
+
 ## 6. Cross-cutting design
 
 ### 6.1 Identity, hashing, approvals

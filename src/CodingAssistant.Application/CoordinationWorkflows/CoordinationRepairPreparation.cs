@@ -1,10 +1,12 @@
 using CodingAssistant.Application.Activity;
+using CodingAssistant.Application.Coordination;
+using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Coordination;
 using CodingAssistant.Domain.Primitives;
 
-namespace CodingAssistant.Application.Coordination;
+namespace CodingAssistant.Application.CoordinationWorkflows;
 
 /// <summary>Exact two-review predecessor and immutable ordinary proposal snapshot, with no model or write authority.</summary>
 public sealed record CoordinationRepairJob(string GrantId, int GrantRevision, string GrantSha256,

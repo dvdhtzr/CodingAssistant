@@ -2,7 +2,7 @@ using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain.Coordination;
 using CodingAssistant.Domain.Primitives;
 
-namespace CodingAssistant.Application.Coordination;
+namespace CodingAssistant.Application.CoordinationWorkflows;
 
 public sealed record CoordinationSourceConfirmation(CoordinationGrantBinding Binding, string AdmissionSha256, string Confirmation);
 
@@ -48,11 +48,6 @@ public interface ICoordinationSourceLifecycleStore
 
     Task<CoordinationReconciliation> ReconcileAsync(ProjectId project, CoordinationPhase phase, string grantId,
         CancellationToken cancellation);
-}
-
-public interface ICoordinationSourceWake
-{
-    Task AfterSucceededAsync(JobContext job);
 }
 
 public sealed record CoordinationExpiryResult(IReadOnlyList<ProjectId> Projects, IReadOnlyList<JobId> Jobs);

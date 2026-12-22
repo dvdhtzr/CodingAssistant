@@ -1,4 +1,5 @@
 using System.Text.Json;
+using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Coordination;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;

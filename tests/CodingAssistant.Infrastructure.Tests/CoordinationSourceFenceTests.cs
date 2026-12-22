@@ -1,5 +1,6 @@
 using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Coordination;
+using CodingAssistant.Application.CoordinationWorkflows;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
@@ -428,7 +429,7 @@ public sealed class CoordinationSourceFenceTests(TestDatabase db) : IClassFixtur
             }, true, Token));
             await Assert.ThrowsAsync<DomainException>(() => leadAdmission.RequireAsync(leadContext, false, Token));
             var ordinaryLead = InferenceLease.Start(project.Id, AgentRole.LeadSoftwareEngineer,
-                LeadReviewHandler.ReferenceFor(lead.JobId, "index.html"), sourceSha, pins[1].Name, DateTimeOffset.UtcNow);
+                SourceReviewRoles.ReferenceFor(lead.JobId, "index.html"), sourceSha, pins[1].Name, DateTimeOffset.UtcNow);
             await Assert.ThrowsAsync<DomainException>(() => leases.StartAsync(ordinaryLead,
                 ActivityEvent.Create(project.Id, "OllamaRequestStarted", DateTimeOffset.UtcNow,
                     new ActivityDetails(ActivityActor.LeadSoftwareEngineer, ReferenceType: "OllamaRequest",
@@ -619,7 +620,7 @@ public sealed class CoordinationSourceFenceTests(TestDatabase db) : IClassFixtur
                         qaWork.Source.Planning.Specification!.Content, qaWork.Source.Planning.RequireCurrentApprovedPlan(),
                         qaWork.Source.Planning.Architecture, sourceSha, file, qaWork.Source.Sources,
                         (_, _) => Task.CompletedTask);
-                    var qaInvocation = new CoordinationLeadInvocation(roundQa, file, leadAdmission, snapshot);
+                    var qaInvocation = new CoordinationLeadInvocation(roundQa, file, leadAdmission, snapshot.ReviewedSource());
                     var answer = System.Text.Json.JsonSerializer.Serialize(new
                     {
                         summary = "Static assessment requires independent functional verification.",

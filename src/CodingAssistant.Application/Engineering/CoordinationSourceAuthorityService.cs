@@ -1,5 +1,5 @@
 using CodingAssistant.Application.Agents;
-using CodingAssistant.Application.Engineering;
+using CodingAssistant.Application.Coordination;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
@@ -7,12 +7,7 @@ using CodingAssistant.Domain.Coordination;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Primitives;
 
-namespace CodingAssistant.Application.Coordination;
-
-/// <summary>Read-only source authority derived from the exact persisted reservation.</summary>
-public sealed record CoordinationSourceAuthority(
-    string GrantId, string GrantSha256, string IntentId, string JobId, string RunId,
-    string AdmissionSha256, string Model, string ModelDigest);
+namespace CodingAssistant.Application.Engineering;
 
 /// <summary>Infrastructure boundary for transaction-local validation of the durable source reservation.
 /// Model pins are supplied by the Host application service, never by an HTTP caller.</summary>
@@ -48,7 +43,7 @@ public interface ICoordinationSourceExecutionStore
 /// Delegates only exact source-task mutations to the original engineering persistence transaction;
 /// does not reserve, schedule, invoke a provider or approve a grant.</summary>
 public sealed class CoordinationSourceAuthorityService(
-    ICoordinationSourceExecutionStore store, RoleModelService roleModels, IModelCatalog catalog)
+    ICoordinationSourceExecutionStore store, RoleModelService roleModels, IModelCatalog catalog) : ICoordinationSourceRounds
 {
     public async Task<CoordinationModel[]> ResolvePinsAsync(ProjectId project, CancellationToken cancellation)
     {

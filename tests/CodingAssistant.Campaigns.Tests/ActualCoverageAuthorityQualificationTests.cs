@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
 using CodingAssistant.Application.Agents;
-using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Execution;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;

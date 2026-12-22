@@ -49,7 +49,7 @@ internal sealed partial class EfLeadReviewStore
             var reports = new List<TReport>();
             foreach (var candidate in results)
             {
-                var reference = LeadReviewHandler.ReferenceFor(id, candidate.Path, role);
+                var reference = SourceReviewRoles.ReferenceFor(id, candidate.Path, role);
                 var evidence = candidate.KnowledgeEvidence;
                 if ((grant is null) != (evidence is null))
                 {

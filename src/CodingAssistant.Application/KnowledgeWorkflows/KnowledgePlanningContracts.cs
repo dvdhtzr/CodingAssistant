@@ -1,10 +1,11 @@
 using CodingAssistant.Application.Agents;
+using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Application.Planning;
 using CodingAssistant.Domain.Discovery;
 using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
 
-namespace CodingAssistant.Application.Knowledge;
+namespace CodingAssistant.Application.KnowledgeWorkflows;
 
 public sealed record KnowledgeRequirementsRequest(int ExpectedSequence, string? Model, string Query,
     IReadOnlyList<KnowledgeSourceSelection> Sources, string? Confirmation);

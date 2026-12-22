@@ -1,8 +1,23 @@
 using System.Text.Json;
 using CodingAssistant.Application.Jobs;
+using CodingAssistant.Domain.Coordination;
 using CodingAssistant.Domain.Engineering;
+using CodingAssistant.Domain.Primitives;
 
 namespace CodingAssistant.Application.Coordination;
+
+/// <summary>Read-only source authority derived from the exact persisted reservation.</summary>
+public sealed record CoordinationSourceAuthority(
+    string GrantId, string GrantSha256, string IntentId, string JobId, string RunId,
+    string AdmissionSha256, string Model, string ModelDigest);
+
+/// <summary>Checks one coordinated source task against the current durable grant and the installed models.</summary>
+public interface ICoordinationSourceRounds
+{
+    Task<CoordinationModel[]> ResolvePinsAsync(ProjectId project, CancellationToken cancellation);
+
+    Task RequireRoundAsync(CoordinationSourceRound round, CancellationToken cancellation);
+}
 
 /// <summary>Host-only request-local binding for one source task. A durable lease is
 /// admitted only after the original reservation and current task are re-read.</summary>

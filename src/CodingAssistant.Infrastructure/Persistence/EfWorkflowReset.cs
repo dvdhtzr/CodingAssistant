@@ -1,6 +1,7 @@
 using System.Text.Json;
 using CodingAssistant.Application.Collaboration;
 using CodingAssistant.Application.Coordination;
+using CodingAssistant.Application.CoordinationWorkflows;
 using CodingAssistant.Application.Drafts;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Execution;

@@ -1,4 +1,4 @@
-using CodingAssistant.Application.Coordination;
+using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Planning;
