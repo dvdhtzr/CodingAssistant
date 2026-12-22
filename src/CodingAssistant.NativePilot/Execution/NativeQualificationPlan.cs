@@ -79,6 +79,9 @@ internal sealed class NativeQualificationPins
     private readonly NativeActiveCleanupPins _cleanup;
     private readonly string _assembly;
     private readonly string _assemblySha256;
+    // Storage and evidence readers live in Infrastructure, so its file is pinned with the pilot's own.
+    private readonly string _infrastructure;
+    private readonly string _infrastructureSha256;
 
     internal NativeQualificationPins(NativeEvaluationBinderRequest binder, PilotInspectorBinding pilot,
         NativeActiveCleanupPins cleanup)
@@ -86,17 +89,8 @@ internal sealed class NativeQualificationPins
         _binder = binder;
         _pilot = pilot;
         _cleanup = cleanup;
-        _assembly = typeof(NativeQualificationPins).Assembly.Location;
-        if (!Path.IsPathFullyQualified(_assembly))
-        {
-            throw new DomainException(ErrorCode.EvaluationBinderProvenanceRequired);
-        }
-
-        using (var file = File.OpenRead(_assembly))
-        {
-            _assemblySha256 = Convert.ToHexStringLower(SHA256.HashData(file));
-        }
-
+        (_assembly, _assemblySha256) = PinAssembly(typeof(NativeQualificationPins));
+        (_infrastructure, _infrastructureSha256) = PinAssembly(typeof(Persistence.AppDbContext));
         VerifyFiles();
     }
 
@@ -115,6 +109,8 @@ internal sealed class NativeQualificationPins
         Cleanup = _cleanup.BindingSha256,
         AssemblyPath = _assembly,
         AssemblySha256 = _assemblySha256,
+        InfrastructurePath = _infrastructure,
+        InfrastructureSha256 = _infrastructureSha256,
     }).Value;
 
     internal void VerifyFiles()
@@ -123,5 +119,18 @@ internal sealed class NativeQualificationPins
         _pilot.VerifyFiles();
         _cleanup.VerifyFiles();
         EvaluationBinderPins.RequireFile(_assembly, _assemblySha256);
+        EvaluationBinderPins.RequireFile(_infrastructure, _infrastructureSha256);
+    }
+
+    private static (string Path, string Sha256) PinAssembly(Type member)
+    {
+        var path = member.Assembly.Location;
+        if (!Path.IsPathFullyQualified(path))
+        {
+            throw new DomainException(ErrorCode.EvaluationBinderProvenanceRequired);
+        }
+
+        using var file = File.OpenRead(path);
+        return (path, Convert.ToHexStringLower(SHA256.HashData(file)));
     }
 }

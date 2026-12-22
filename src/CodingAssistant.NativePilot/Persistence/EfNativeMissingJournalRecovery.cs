@@ -136,7 +136,7 @@ public sealed partial class EfNativeEvaluationLedger
             pins.VerifyFiles();
             RequireMissingJournalAbsent(obligation);
             var now = clock.GetUtcNow();
-            var disposition = NativeMissingJournalDisposition.Capture(expected, obligation, confirmation, now);
+            var disposition = NativeMissingJournalDispositionChecks.Capture(expected, obligation, confirmation, now);
             dispositionHash = disposition.ReceiptSha256;
             var attempt = await db.NativePilotAttempts.SingleAsync(a => a.AttemptId == obligation.AttemptId, cancellation);
             // Persist distinct evidence and clear only the resource fence. Never

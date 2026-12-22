@@ -1,8 +1,4 @@
-using System.Text.Json;
-using CodingAssistant.Domain;
-using CodingAssistant.Domain.Execution;
 using CodingAssistant.Domain.Primitives;
-using CodingAssistant.Infrastructure.Execution;
 
 namespace CodingAssistant.Infrastructure.Persistence;
 
@@ -10,7 +6,7 @@ namespace CodingAssistant.Infrastructure.Persistence;
 /// Resource absence does not establish historical non-launch or runtime success.</summary>
 internal sealed class NativeMissingJournalDisposition
 {
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    internal const string Version = "native-qualification-missing-journal-v1";
 
     private NativeMissingJournalDisposition()
     {
@@ -26,33 +22,29 @@ internal sealed class NativeMissingJournalDisposition
     public string ReceiptSha256 { get; private set; }
     public DateTimeOffset RecordedUtc { get; private set; }
 
-    internal static NativeMissingJournalDisposition Capture(NativeMissingJournalPlan plan,
-        NativeDispatchObligation obligation, string? confirmation, DateTimeOffset now)
+    /// <summary>Seals values that the pilot has already checked. It checks nothing itself.</summary>
+    internal static NativeMissingJournalDisposition Seal(string attemptId, string bindingJson, string observationJson,
+        string observerBindingSha256, string planSha256, string confirmationSha256, DateTimeOffset now)
     {
-        plan.RequireIntact(obligation);
-        if (confirmation != plan.Confirmation)
-        {
-            throw new DomainException(ErrorCode.ApprovalMismatch);
-        }
-
         var result = new NativeMissingJournalDisposition
         {
-            AttemptId = obligation.AttemptId,
-            BindingJson = JsonSerializer.Serialize(plan.Binding, Json),
-            ObservationJson = plan.ObservationJson,
-            ObserverBindingSha256 = plan.ObserverBindingSha256,
-            PlanSha256 = plan.PlanSha256,
-            ConfirmationSha256 = Sha256Hex.Of(confirmation!).Value,
+            AttemptId = attemptId,
+            BindingJson = bindingJson,
+            ObservationJson = observationJson,
+            ObserverBindingSha256 = observerBindingSha256,
+            PlanSha256 = planSha256,
+            ConfirmationSha256 = confirmationSha256,
             RecordedUtc = now.ToUniversalTime(),
         };
         result.ReceiptSha256 = result.ComputeHash();
-        result.RequireIntact(obligation);
         return result;
     }
 
+    internal bool HasIntactHash => ReceiptSha256 == ComputeHash();
+
     private string ComputeHash() => CanonicalJson.Hash(new
     {
-        NativeMissingJournalPlan.Version,
+        Version,
         AttemptId,
         BindingJson,
         ObservationJson,
@@ -61,28 +53,4 @@ internal sealed class NativeMissingJournalDisposition
         ConfirmationSha256,
         RecordedUtc = RecordedUtc.ToUniversalTime().ToString("O", System.Globalization.CultureInfo.InvariantCulture),
     }).Value;
-
-    internal NativeMissingJournalPlan RequireIntact(NativeDispatchObligation obligation)
-    {
-        try
-        {
-            var binding = JsonSerializer.Deserialize<NativeMissingJournalBinding>(BindingJson, Json)
-                ?? throw new DomainException(ErrorCode.PilotNativeRecoveryIdentityInvalid);
-            var plan = new NativeMissingJournalPlan(binding, ObserverBindingSha256, ObservationJson);
-            plan.RequireIntact(obligation);
-            if (AttemptId != obligation.AttemptId || BindingJson.Length > 16384 ||
-                BindingJson != JsonSerializer.Serialize(binding, Json) ||
-                PlanSha256 != plan.PlanSha256 || ConfirmationSha256 != Sha256Hex.Of(plan.Confirmation).Value ||
-                ReceiptSha256 != ComputeHash())
-            {
-                throw new DomainException(ErrorCode.PilotNativeRecoveryIdentityInvalid);
-            }
-
-            return plan;
-        }
-        catch (Exception error) when (error is JsonException or InvalidOperationException or ArgumentException)
-        {
-            throw new DomainException(ErrorCode.PilotNativeRecoveryIdentityInvalid);
-        }
-    }
 }

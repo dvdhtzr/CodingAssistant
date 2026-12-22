@@ -4,6 +4,7 @@
     <ProjectReference Include="../CodingAssistant.Agents/CodingAssistant.Agents.csproj" />
     <ProjectReference Include="../CodingAssistant.CodeAtlas/CodingAssistant.CodeAtlas.csproj" />
     <ProjectReference Include="../CodingAssistant.Infrastructure/CodingAssistant.Infrastructure.csproj" />
+    <ProjectReference Include="../CodingAssistant.NativePilot/CodingAssistant.NativePilot.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
