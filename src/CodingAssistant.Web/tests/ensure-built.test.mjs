@@ -23,30 +23,44 @@ function workspace(t, { built = true, installed = true } = {}) {
   write(path.join(web, 'package-lock.json'), OLD);
   for (const folder of ['src/nested', 'src']) utimesSync(path.join(web, folder), OLD, OLD);
   if (installed) write(path.join(web, 'node_modules', '.package-lock.json'), NEW);
-  if (built) for (const name of ['observatory/index.html', 'product/product.html']) write(path.join(wwwroot, name), NEW);
+  if (built)
+    for (const name of ['observatory/index.html', 'product/product.html'])
+      write(path.join(wwwroot, name), NEW);
   return { web, wwwroot };
 }
 
 function npm(...results) {
   const calls = [];
-  return { calls, run: args => { calls.push(args[0]); return results.shift() ?? true; } };
+  return {
+    calls,
+    run: (args) => {
+      calls.push(args[0]);
+      return results.shift() ?? true;
+    },
+  };
 }
 
-test('a current build runs nothing', t => {
+test('a current build runs nothing', (t) => {
   const { web, wwwroot } = workspace(t);
   const fake = npm();
-  assert.equal(ensureBuilt(web, wwwroot, fake.run, () => {}), 0);
+  assert.equal(
+    ensureBuilt(web, wwwroot, fake.run, () => {}),
+    0,
+  );
   assert.deepEqual(fake.calls, []);
 });
 
-test('a fresh checkout installs and builds', t => {
+test('a fresh checkout installs and builds', (t) => {
   const { web, wwwroot } = workspace(t, { built: false, installed: false });
   const fake = npm();
-  assert.equal(ensureBuilt(web, wwwroot, fake.run, () => {}), 0);
+  assert.equal(
+    ensureBuilt(web, wwwroot, fake.run, () => {}),
+    0,
+  );
   assert.deepEqual(fake.calls, ['ci', 'run']);
 });
 
-test('an edited or deleted source makes the build stale', t => {
+test('an edited or deleted source makes the build stale', (t) => {
   const { web, wwwroot } = workspace(t);
   utimesSync(path.join(web, 'src', 'nested', 'App.tsx'), LATER, LATER);
   assert.equal(buildState(web, wwwroot), 'stale');
@@ -56,23 +70,29 @@ test('an edited or deleted source makes the build stale', t => {
   assert.equal(buildState(web, wwwroot), 'stale');
 });
 
-test('one missing output counts as missing', t => {
+test('one missing output counts as missing', (t) => {
   const { web, wwwroot } = workspace(t);
   rmSync(path.join(wwwroot, 'observatory'), { recursive: true });
   assert.equal(buildState(web, wwwroot), 'missing');
 });
 
-test('a changed lock file reinstalls packages', t => {
+test('a changed lock file reinstalls packages', (t) => {
   const { web } = workspace(t);
   assert.equal(needsInstall(web), false);
   utimesSync(path.join(web, 'package-lock.json'), LATER, LATER);
   assert.equal(needsInstall(web), true);
 });
 
-test('a failed install or build is reported', t => {
+test('a failed install or build is reported', (t) => {
   const { web, wwwroot } = workspace(t, { built: false, installed: false });
   const install = npm(false);
-  assert.equal(ensureBuilt(web, wwwroot, install.run, () => {}), 1);
+  assert.equal(
+    ensureBuilt(web, wwwroot, install.run, () => {}),
+    1,
+  );
   assert.deepEqual(install.calls, ['ci']);
-  assert.equal(ensureBuilt(web, wwwroot, npm(true, false).run, () => {}), 1);
+  assert.equal(
+    ensureBuilt(web, wwwroot, npm(true, false).run, () => {}),
+    1,
+  );
 });

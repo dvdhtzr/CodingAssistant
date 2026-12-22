@@ -19,23 +19,48 @@ const report = [
 test('a line counts once and is covered when any class covers it', async () => {
   const files = await readReport(report);
   assert.deepEqual([...files.keys()], [store, migration]);
-  assert.deepEqual([...files.get(store)], [['1', false], ['2', true]]);
+  assert.deepEqual(
+    [...files.get(store)],
+    [
+      ['1', false],
+      ['2', true],
+    ],
+  );
 });
 
 test('a floor fails when coverage is lower or the code is not in the report', async () => {
   const files = await readReport(report);
   const rows = compare(files, [
-    { path: 'src/CodingAssistant.Domain/', floor: 50 }, { path: store, floor: 51 },
-    { path: 'src/CodingAssistant.Gone/', floor: 0 }, { path: 'src/CodingAssistant.Infrastructure/', floor: 0 },
+    { path: 'src/CodingAssistant.Domain/', floor: 50 },
+    { path: store, floor: 51 },
+    { path: 'src/CodingAssistant.Gone/', floor: 0 },
+    { path: 'src/CodingAssistant.Infrastructure/', floor: 0 },
     { path: migration.replace('1_First.cs', ''), floor: 100 },
   ]);
   // Migrations are left out of their project, which here leaves the project without any code.
-  assert.deepEqual(rows.map(row => [row.percent, row.ok]), [[50, true], [50, false], [null, false], [null, false], [100, true]]);
+  assert.deepEqual(
+    rows.map((row) => [row.percent, row.ok]),
+    [
+      [50, true],
+      [50, false],
+      [null, false],
+      [null, false],
+      [100, true],
+    ],
+  );
 });
 
 test('generated code is left out and every floor names existing code', () => {
   assert.equal(sourcePath('/work/src/CodingAssistant.Host/obj/Debug/X.g.cs'), null);
-  assert.equal(sourcePath('/work/src/CodingAssistant.Infrastructure/Persistence/Migrations/1_First.Designer.cs'), null);
-  const { projects, dataChanges } = JSON.parse(readFileSync(new URL('tools/coverage/floors.json', root), 'utf8'));
-  for (const { path } of [...projects, ...dataChanges]) assert.ok(existsSync(new URL(path, root)), path);
+  assert.equal(
+    sourcePath(
+      '/work/src/CodingAssistant.Infrastructure/Persistence/Migrations/1_First.Designer.cs',
+    ),
+    null,
+  );
+  const { projects, dataChanges } = JSON.parse(
+    readFileSync(new URL('tools/coverage/floors.json', root), 'utf8'),
+  );
+  for (const { path } of [...projects, ...dataChanges])
+    assert.ok(existsSync(new URL(path, root)), path);
 });

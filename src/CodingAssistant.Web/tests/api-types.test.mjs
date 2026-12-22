@@ -9,7 +9,10 @@ import { generators, outOfDate } from '../scripts/api-types.mjs';
 const generated = fileURLToPath(new URL('../src/product/generated', import.meta.url));
 
 test('every generated file has a generator', () => {
-  const written = generators.flatMap(([, files]) => files).filter(name => name.endsWith('.ts')).sort();
+  const written = generators
+    .flatMap(([, files]) => files)
+    .filter((name) => name.endsWith('.ts'))
+    .sort();
   assert.deepEqual(readdirSync(generated).sort(), written);
 });
 
