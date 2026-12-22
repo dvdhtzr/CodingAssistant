@@ -124,6 +124,7 @@ public static class ActivityCatalog
         ["BehavioralReviewRevoked"] = (ActivityCategory.Engineering, "Owner revoked behavioral contract review"),
         ["IssueStaticRecheckRecorded"] = (ActivityCategory.Engineering, "Independent finding recheck recorded; no functional tests executed"),
         ["RepairRequested"] = (ActivityCategory.Team, "Repair requested; no write authorization"),
+        ["TechnicalLeadStepChosenByHost"] = (ActivityCategory.Team, "The app, not the model, chose the Technical Lead's next step"),
         ["EscalationFixPlanSaved"] = (ActivityCategory.Engineering, "Technical Lead escalation saved a fix plan; waiting for the owner"),
         ["RepairFindingClassified"] = (ActivityCategory.Team, "Owner classified a repair finding; no write authorization"),
         ["RepairStrategyChanged"] = (ActivityCategory.Team, "Repair changed to an alternate strategy within its approved scope; no write authorization"),

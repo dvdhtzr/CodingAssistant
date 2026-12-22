@@ -7,6 +7,12 @@ namespace CodingAssistant.Application.Collaboration;
 public sealed record TechnicalLeadCommunicationRequest(string SessionId, int SessionRevision, CommunicationContext Context,
     string Model, string ModelDigest, string EvidenceJson)
 {
+    /// <summary>The steps the host may take itself, safest first. Recomputed at publication.</summary>
+    public IReadOnlyList<HostStep> HostSteps { get; init; } = [];
+
+    /// <summary>Set when the evidence allows exactly one step, so asking the model would add nothing.</summary>
+    public HostStep? OnlyStep { get; init; }
+
     // The job supplies this guard; it is never included in prompt data.
     public Func<CancellationToken, Task>? RequireCurrentAsync { get; init; }
 }
