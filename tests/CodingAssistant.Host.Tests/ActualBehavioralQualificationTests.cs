@@ -12,26 +12,6 @@ namespace CodingAssistant.Host.Tests;
 
 public sealed partial class VerificationScopeTests
 {
-    // These criteria describe actual assertions in the reviewed evaluator, not generic calculator functionality.
-    private static readonly ImplementationOutline QualifiedCalculatorOutline = new("Evaluate the specified Calculation Journal behaviors.",
-        [
-            new ImplementationWorkItem("arithmetic", "Arithmetic", "Support the specified calculator interactions.", [],
-                ["Starting at 0, mouse buttons 2, Add, 3 and Equals display 5.",
-                 "Starting at 0, keyboard input 12.5/2 followed by Enter displays 6.25.",
-                 "Keyboard input 0.1+0.2 followed by Enter displays 0.3.",
-                 "Typing 19 then Backspace displays 1; typing 2 displays 12. After Clear, 9/0 displays Cannot divide by zero; Clear displays 0 and 6/2 displays 3."]),
-            new ImplementationWorkItem("history", "Calculation history", "Support the specified history interactions.", ["arithmetic"],
-                ["After 8+2, Clear and Back recall display 10; after Clear and 7*3, History contains two entries and recalling 8 + 2 = 10 displays 10.",
-                 "After 2+3 displays 5, reload the page; History contains one entry and recalling 2 + 3 = 5 displays 5.",
-                 "After 2+3 displays 5, restart the browser with the same private profile; History contains one entry and recalling 2 + 3 = 5 displays 5."]),
-        ],
-        ["Use the independent fixed Calculation Journal evaluator."], []);
-
-    private static readonly ImplementationOutline UncoveredCalculatorOutline = new("Evaluate a deliberately uncovered calculator export requirement.",
-        [new ImplementationWorkItem("export", "CSV export", "Download the calculation history as a CSV file.", [],
-            ["Export downloads a CSV file containing the exact history with correctly escaped fields."])],
-        ["Require an independent CSV download and content check."], []);
-
     [Theory]
     [InlineData("not json", "InvalidJson")]
     [InlineData("""{"verdict":"PASS","rationale":"The assertion covers the criterion."}""", "VerdictEnum")]
@@ -89,18 +69,5 @@ public sealed partial class VerificationScopeTests
         var job = document.RootElement.GetProperty("lastJob");
         Assert.Equal("Succeeded", job.GetProperty("JobState").GetString());
         Assert.Equal("CoverageRefused", job.GetProperty("ReviewState").GetString());
-    }
-
-    private sealed class ActualQaFactory(ILoggerFactory logs, string qaModel) : IChatClientFactory
-    {
-        public IChatClient Create(string model, CodingAssistant.Application.Agents.AgentPurpose purpose)
-        {
-            if (model != qaModel || purpose != CodingAssistant.Application.Agents.AgentPurpose.BehavioralContractReview)
-            {
-                throw new InvalidOperationException("Unexpected actual inference role or model.");
-            }
-
-            return new OllamaChatClient(model, purpose, logs.CreateLogger<OllamaChatClient>());
-        }
     }
 }

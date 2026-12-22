@@ -1,7 +1,4 @@
-using CodingAssistant.Domain;
-using CodingAssistant.Domain.Execution;
 using CodingAssistant.Domain.Primitives;
-using CodingAssistant.Infrastructure.Execution;
 
 namespace CodingAssistant.Infrastructure.Persistence;
 
@@ -26,29 +23,28 @@ internal sealed class NativeCleanupReceipt
     public string ReceiptSha256 { get; private set; }
     public DateTimeOffset RecordedUtc { get; private set; }
 
-    internal static NativeCleanupReceipt Capture(NativeCleanupObservationRequest request,
-        NativeCleanupObservation observation, string observerBindingSha256, DateTimeOffset now)
+    /// <summary>Seals values that the pilot has already checked. It checks nothing itself.</summary>
+    internal static NativeCleanupReceipt Seal(string attemptId, string identitySha256, string requestSha256,
+        string observerBindingSha256, string containerId, string journalSha256, string observationSha256,
+        string responseJson, DateTimeOffset now)
     {
-        if (!Sha256Hex.IsValid(observerBindingSha256) || request.Validate(observation.ResponseJson) != observation)
-        {
-            throw new DomainException(ErrorCode.PilotNativeCleanupResponseInvalid);
-        }
-
         var receipt = new NativeCleanupReceipt
         {
-            AttemptId = request.AttemptId,
-            IdentitySha256 = request.IdentitySha256,
-            RequestSha256 = request.PayloadSha256,
+            AttemptId = attemptId,
+            IdentitySha256 = identitySha256,
+            RequestSha256 = requestSha256,
             ObserverBindingSha256 = observerBindingSha256,
-            ContainerId = observation.ContainerId,
-            JournalSha256 = observation.JournalSha256,
-            ObservationSha256 = observation.ObservationSha256,
-            ResponseJson = observation.ResponseJson,
+            ContainerId = containerId,
+            JournalSha256 = journalSha256,
+            ObservationSha256 = observationSha256,
+            ResponseJson = responseJson,
             RecordedUtc = now.ToUniversalTime(),
         };
         receipt.ReceiptSha256 = receipt.ComputeHash();
         return receipt;
     }
+
+    internal bool HasIntactHash => ReceiptSha256 == ComputeHash();
 
     private string ComputeHash() => CanonicalJson.Hash(new
     {
@@ -63,20 +59,6 @@ internal sealed class NativeCleanupReceipt
         ObservationSha256,
         RecordedUtc = RecordedUtc.ToUniversalTime().ToString("O", System.Globalization.CultureInfo.InvariantCulture),
     }).Value;
-
-    internal void RequireIntact(NativeDispatchObligation obligation)
-    {
-        var request = NativeCleanupObservationRequest.Create(obligation);
-        var observed = request.Validate(ResponseJson);
-        if (obligation.State != NativeDispatchObligationState.Interrupted ||
-            AttemptId != request.AttemptId || IdentitySha256 != request.IdentitySha256 ||
-            RequestSha256 != request.PayloadSha256 || !Sha256Hex.IsValid(ObserverBindingSha256) ||
-            ContainerId != observed.ContainerId || JournalSha256 != observed.JournalSha256 ||
-            ObservationSha256 != observed.ObservationSha256 || ReceiptSha256 != ComputeHash())
-        {
-            throw new DomainException(ErrorCode.PilotNativeRecoveryIdentityInvalid);
-        }
-    }
 
     internal bool Matches(NativeCleanupReceipt candidate) =>
         AttemptId == candidate.AttemptId && IdentitySha256 == candidate.IdentitySha256 &&

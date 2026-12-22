@@ -25,20 +25,6 @@ public sealed partial class VerificationScopeTests
         return new(HexId.New(), session.Revision, session.BindingSha256, assignment.Sequence);
     }
 
-    private static string DecisionUrl(ProjectId project, CollaborationView session) => CollaborationUrl(project) + "/" + session.Id + "/decisions";
-
-    private static async Task<CollaborationDecisionView> PostDecisionAsync(HttpClient client, string url, StartCollaborationDecisionRequest request)
-    {
-        using var response = await client.PostAsJsonAsync(url, request, Token);
-        var body = await response.Content.ReadAsStringAsync(Token);
-        Assert.True(response.IsSuccessStatusCode, $"Decision admission failed ({(int)response.StatusCode}): {body}");
-        return JsonSerializer.Deserialize<CollaborationDecisionView>(body, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
-    }
-
-    private async Task<Job> WaitDecisionAsync(CollaborationDecisionView decision) =>
-        await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(decision.Id), Token)
-            .WaitAsync(TimeSpan.FromSeconds(20), Token);
-
     private static async Task<CollaborationDecisionView> ReadDecisionAsync(HttpClient client, string url)
     {
         var body = await client.GetFromJsonAsync<JsonElement>(url, Token);

@@ -16,9 +16,6 @@ namespace CodingAssistant.Host.Tests;
 
 public sealed partial class VerificationScopeTests
 {
-    private static string TriageUrl(ProjectId project, CollaborationView session) =>
-        CollaborationUrl(project) + "/" + session.Id + "/triage";
-
     private static string AdaptiveUrl(ProjectId project, CollaborationView session, string proposalId) =>
         CollaborationUrl(project) + "/" + session.Id + "/adaptive-work-plan?proposalId=" + proposalId;
 
@@ -31,14 +28,6 @@ public sealed partial class VerificationScopeTests
         var request = new StartDelegatedTriageRequest(HexId.New(), session.Revision, session.BindingSha256, proposal.Id,
             proposal.ProposalSha256, proposal.TriageSha256, proposal.Revision, "index.html", 0);
         return (session, proposal, request);
-    }
-
-    private static async Task<DelegatedTriageView> PostTriageAsync(HttpClient client, string url, StartDelegatedTriageRequest request)
-    {
-        using var response = await client.PostAsJsonAsync(url, request, Token);
-        var body = await response.Content.ReadAsStringAsync(Token);
-        Assert.True(response.IsSuccessStatusCode, $"Triage admission failed ({(int)response.StatusCode}): {body}");
-        return JsonSerializer.Deserialize<DelegatedTriageView>(body, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
     }
 
     private async Task<Job> WaitTriageAsync(DelegatedTriageView view) =>

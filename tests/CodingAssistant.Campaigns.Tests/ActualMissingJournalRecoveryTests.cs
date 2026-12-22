@@ -95,7 +95,7 @@ public sealed partial class VerificationScopeTests
             {
                 Assert.Empty(await db.NativeMissingJournalDispositions.ToListAsync(token));
                 var obligation = await db.NativeDispatchObligations.SingleAsync(token);
-                Assert.Throws<DomainException>(() => NativeMissingJournalDisposition.Capture(
+                Assert.Throws<DomainException>(() => NativeMissingJournalDispositionChecks.Capture(
                     plan with { ObservationJson = plan.ObservationJson.Replace("\"historicalExecutionKnown\":false", "\"historicalExecutionKnown\":true", StringComparison.Ordinal) },
                     obligation, plan.Confirmation, DateTimeOffset.UtcNow));
                 Assert.True((await db.NativePilotAttempts.SingleAsync(a => a.AttemptId == interruptedAttempt, token)).CleanupPending);

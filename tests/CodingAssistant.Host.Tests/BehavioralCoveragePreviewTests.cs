@@ -11,34 +11,6 @@ namespace CodingAssistant.Host.Tests;
 
 public sealed partial class VerificationScopeTests
 {
-    // Independently authored expected sequences, not copied from the actual projection at runtime.
-    private static readonly BehavioralAssertionOperation[][] ExpectedAssertionOperations =
-    [
-        [Op("RequireDisplayEquals", "0"), Op("ClickExactButton", "2"), Op("ClickExactButton", "Add"),
-            Op("ClickExactButton", "3"), Op("ClickExactButton", "Equals"), Op("RequireDisplayEquals", "5")],
-        [Op("RequireDisplayEquals", "0"), Op("KeyboardType", "12.5/2"), Op("KeyboardPress", "Enter"), Op("RequireDisplayEquals", "6.25")],
-        [Op("RequireDisplayEquals", "0"), Op("KeyboardType", "0.1+0.2"), Op("KeyboardPress", "Enter"), Op("RequireDisplayEquals", "0.3")],
-        [Op("KeyboardType", "19"), Op("KeyboardPress", "Backspace"), Op("RequireDisplayEquals", "1"),
-            Op("KeyboardType", "2"), Op("RequireDisplayEquals", "12"), Op("ClickExactButton", "Clear"),
-            Op("KeyboardType", "9/0"), Op("KeyboardPress", "Enter"), Op("RequireDisplayEquals", "Cannot divide by zero"),
-            Op("ClickExactButton", "Clear"), Op("RequireDisplayEquals", "0"),
-            Op("KeyboardType", "6/2"), Op("KeyboardPress", "Enter"), Op("RequireDisplayEquals", "3")],
-        [Op("KeyboardType", "8+2"), Op("KeyboardPress", "Enter"), Op("RequireDisplayEquals", "10"),
-            Op("ClickExactButton", "Clear"), Op("ClickExactButton", "Back recall"), Op("RequireDisplayEquals", "10"),
-            Op("ClickExactButton", "Clear"), Op("KeyboardType", "7*3"), Op("KeyboardPress", "Enter"),
-            Op("RequireDisplayEquals", "21"), Op("ClickExactButton", "History"), Op("RequireHistoryItemCountEquals", "2"),
-            Op("ClickExactHistoryButton", "8 + 2 = 10"), Op("RequireDisplayEquals", "10")],
-        [Op("KeyboardType", "2+3"), Op("KeyboardPress", "Enter"), Op("RequireDisplayEquals", "5"), Op("ReloadPage", ""),
-            Op("ClickExactButton", "History"), Op("RequireHistoryItemCountEquals", "1"),
-            Op("ClickExactHistoryButton", "2 + 3 = 5"), Op("RequireDisplayEquals", "5")],
-        [Op("KeyboardType", "2+3"), Op("KeyboardPress", "Enter"), Op("RequireDisplayEquals", "5"),
-            Op("RequireRestartFunction", "function", "s"), Op("InvokeTrustedRestart", "reopened", "s"),
-            Op("ClickExactButton", "History", "reopened"), Op("RequireHistoryItemCountEquals", "1", "reopened"),
-            Op("ClickExactHistoryButton", "2 + 3 = 5", "reopened"), Op("RequireDisplayEquals", "5", "reopened")],
-    ];
-
-    private static BehavioralAssertionOperation Op(string kind, string value, string target = "p") => new(kind, target, value);
-
     [Fact]
     public async Task Production_assertion_projection_pins_every_operation_and_driver_requirement()
     {
@@ -170,18 +142,5 @@ public sealed partial class VerificationScopeTests
         Assert.False(unsupported.StaticSequencesMatch);
         Assert.All(Assert.Single(unsupported.Criteria).Cases, c => Assert.Equal("UnsupportedOrMissing", c.Status));
         Assert.False(unsupported.CoverageAuthorized);
-    }
-
-    private async Task<(ProjectId Project, string Run, BehavioralContractInput Input, BehavioralCoveragePreviewRequest Request)> CoverageFixtureAsync()
-    {
-        var (project, run, _) = await SeedAsync(outline: QualifiedCalculatorOutline);
-        var source = await ReadSourceAsync(project, run);
-        var mappings = EvaluationCases.Select((name, index) =>
-            new BehavioralMapping(index < 4 ? $"arithmetic:{index + 1}" : $"history:{index - 3}", [name])).ToArray();
-        var review = new BehavioralReviewRequest(run, source.State.SourceFingerprint(), source.LineageSha256, mappings);
-        var input = host.Services.GetRequiredService<IBehavioralContractInspector>().Capture(source, review);
-        var obligations = mappings.Select((m, i) =>
-            new BehavioralCriterionObligations(m.CriterionId, [new(m.Cases[0], ExpectedAssertionOperations[i])])).ToArray();
-        return (project, run, input, new(review, obligations));
     }
 }

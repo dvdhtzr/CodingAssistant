@@ -111,7 +111,7 @@ public sealed class CausalEvidenceCatalog
 
         foreach (var file in files)
         {
-            CodeAtlasEcmaIndexer.CollectCausalFacts(file,
+            CausalFactCollector.Collect(file,
                 (line, kind, scope, subject, value, order, depth) =>
                     Add(file.Path, line, kind, scope, subject, value, order, depth), diagnostics);
         }

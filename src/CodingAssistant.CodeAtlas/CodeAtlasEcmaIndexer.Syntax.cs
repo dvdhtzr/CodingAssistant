@@ -5,7 +5,7 @@ namespace CodingAssistant.CodeAtlas;
 /// <summary>Part of <see cref="CodeAtlasEcmaIndexer"/>: brackets, signatures, imports and exports.</summary>
 public static partial class CodeAtlasEcmaIndexer
 {
-    private static int Closing(IReadOnlyList<Token> tokens, int opening,
+    internal static int Closing(IReadOnlyList<Token> tokens, int opening,
         string open, string close, int limit)
     {
         if (opening < 0 || opening >= limit ||

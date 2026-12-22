@@ -8,7 +8,9 @@
     <PackageReference Include="System.Security.Cryptography.ProtectedData" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="CodingAssistant.NativePilot" />
     <InternalsVisibleTo Include="CodingAssistant.Infrastructure.Tests" />
     <InternalsVisibleTo Include="CodingAssistant.Host.Tests" />
+    <InternalsVisibleTo Include="CodingAssistant.Campaigns.Tests" />
   </ItemGroup>
 </Project>

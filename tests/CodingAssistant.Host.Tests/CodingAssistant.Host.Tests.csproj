@@ -15,5 +15,6 @@
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
     <ProjectReference Include="../../src/CodingAssistant.Host/CodingAssistant.Host.csproj" />
+    <ProjectReference Include="../../src/CodingAssistant.NativePilot/CodingAssistant.NativePilot.csproj" />
   </ItemGroup>
 </Project>

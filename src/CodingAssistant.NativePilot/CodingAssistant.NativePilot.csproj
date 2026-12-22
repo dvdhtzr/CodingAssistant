@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The closed native execution pilot. See README.md before changing anything here. -->
+  <PropertyGroup>
+    <!-- The files keep the namespaces they were qualified under. -->
+    <RootNamespace>CodingAssistant.Infrastructure</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../CodingAssistant.Infrastructure/CodingAssistant.Infrastructure.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="CodingAssistant.Infrastructure.Tests" />
+    <InternalsVisibleTo Include="CodingAssistant.Host.Tests" />
+    <InternalsVisibleTo Include="CodingAssistant.Campaigns.Tests" />
+  </ItemGroup>
+</Project>

@@ -16,24 +16,6 @@ namespace CodingAssistant.Host.Tests;
 
 public sealed partial class VerificationScopeTests
 {
-    private static string LeadUrl(ProjectId project) => $"/api/projects/{project}/lead-reviews";
-
-    private async Task<StartLeadReviewRequest> LeadRequestAsync(ProjectId project, string run)
-    {
-        var source = await ReadSourceAsync(project, run);
-        return new StartLeadReviewRequest(run, source.State.SourceFingerprint());
-    }
-
-    private async Task<LeadReviewView> RunLeadAsync(ProjectId project, string run, HttpClient client)
-    {
-        var response = await client.PostAsJsonAsync(LeadUrl(project), await LeadRequestAsync(project, run), Token);
-        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
-        var admitted = (await response.Content.ReadFromJsonAsync<LeadReviewView>(cancellationToken: Token))!;
-        var finished = await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(admitted.Id), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
-        Assert.Equal(JobState.Succeeded, finished.State);
-        return (await client.GetFromJsonAsync<LeadReviewView>(LeadUrl(project) + "/" + admitted.Id, Token))!;
-    }
-
     [Fact]
     public async Task Lead_review_runs_through_real_job_pipeline_and_persists_exact_lease_bound_assessment()
     {

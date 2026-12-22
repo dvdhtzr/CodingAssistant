@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Causal defect investigation from V8 D12. Not part of the running application. See README.md. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="CodingAssistant.Campaigns.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../CodingAssistant.CodeAtlas/CodingAssistant.CodeAtlas.csproj" />
+  </ItemGroup>
+</Project>

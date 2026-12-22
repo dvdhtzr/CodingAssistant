@@ -12,5 +12,6 @@
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="xunit.runner.visualstudio" />
     <ProjectReference Include="../../src/CodingAssistant.Infrastructure/CodingAssistant.Infrastructure.csproj" />
+    <ProjectReference Include="../../src/CodingAssistant.NativePilot/CodingAssistant.NativePilot.csproj" />
   </ItemGroup>
 </Project>

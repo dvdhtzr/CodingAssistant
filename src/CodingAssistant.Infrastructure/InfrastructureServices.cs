@@ -102,7 +102,6 @@ public static class InfrastructureServices
         services.AddSingleton<EfBehavioralReviewStore>();
         services.AddSingleton<IBehavioralReviewStore>(provider => provider.GetRequiredService<EfBehavioralReviewStore>());
         services.AddSingleton<IBehavioralAdvisoryStore>(provider => provider.GetRequiredService<EfBehavioralReviewStore>());
-        services.TryAddSingleton<IBehavioralDriverEvidenceSource>(_ => new BehavioralDriverEvidenceSource());
         services.AddSingleton<IBehavioralMappingStore, EfBehavioralMappingStore>();
         services.AddSingleton<ITeamAuthorizationEvidenceReader, EfTeamAuthorizationEvidenceReader>();
         services.AddSingleton<IAdaptiveWorkPlanEvidenceReader, EfAdaptiveWorkPlanEvidenceReader>();

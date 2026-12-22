@@ -45,7 +45,7 @@ public sealed partial class EfNativeEvaluationLedger
 
         var obligation = await RequireTerminalCleanupIdentityAsync(context, request.AttemptId, cancellation, allowConfirmed: true);
         request.RequireSame(NativeCleanupObservationRequest.Create(obligation));
-        var candidate = NativeCleanupReceipt.Capture(request, observation, observerBindingSha256, AdmissionClock.GetUtcNow());
+        var candidate = NativeCleanupReceiptChecks.Capture(request, observation, observerBindingSha256, AdmissionClock.GetUtcNow());
         candidate.RequireIntact(obligation);
         var prior = await context.NativeCleanupReceipts.SingleOrDefaultAsync(r => r.AttemptId == request.AttemptId, cancellation);
         if (prior is not null)

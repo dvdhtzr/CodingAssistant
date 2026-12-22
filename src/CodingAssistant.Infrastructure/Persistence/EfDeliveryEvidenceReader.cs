@@ -4,6 +4,7 @@ using CodingAssistant.Domain;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Infrastructure.Execution;
 using Microsoft.EntityFrameworkCore;
 
 namespace CodingAssistant.Infrastructure.Persistence;
@@ -11,7 +12,8 @@ namespace CodingAssistant.Infrastructure.Persistence;
 /// <summary>One transaction for current planning, latest source, lineage and smoke evidence.
 /// Independent review and lineage evidence is reconstructed here; runtime and product acceptance remain explicit blockers.</summary>
 internal sealed class EfDeliveryEvidenceReader(IDbContextFactory<AppDbContext> contexts,
-    ISourceSmokeScopeInspector inspector, IBehavioralContractInspector behavioralInspector, ModelDefaults defaults, IBehavioralAssertionProjector projector) : IDeliveryEvidenceReader
+    ISourceSmokeScopeInspector inspector, IBehavioralContractInspector behavioralInspector, ModelDefaults defaults, IBehavioralAssertionProjector projector,
+    INativePlanReceipts nativePlans) : IDeliveryEvidenceReader
 {
     public async Task<DeliveryEvidence> ReadAsync(ProjectId projectId, CancellationToken cancellation)
     {
@@ -185,7 +187,7 @@ internal sealed class EfDeliveryEvidenceReader(IDbContextFactory<AppDbContext> c
                     ? "AWAIT_QUALIFIED_VERIFICATION" : "SOURCE_GENERATED"
                 : "NOT_STARTED");
         var artifacts = state?.Sources.Select(f => new DeliveryArtifact(f.Path, f.Sha256)).ToArray() ?? [];
-        var acceptance = await DeliveryAcceptanceEvidence.ReadAsync(context, projectId, source, current, coverage, cancellation);
+        var acceptance = await DeliveryAcceptanceEvidence.ReadAsync(context, nativePlans, projectId, source, current, coverage, cancellation);
         if (acceptance.NativeCleanupPending)
         {
             blockers.Add("NATIVE_CLEANUP_PENDING");
