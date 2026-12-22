@@ -20,7 +20,7 @@ public static class CollaborationEndpoints
         DateTimeOffset? CreatedUtc, string? LeaseId, string MessageId, string ProjectId, string RunId, string WorkItemId,
         long AssignmentSequence, string FromAgent, string ToAgent, string Kind, string Summary, long? ReplyTo,
         long? EvidenceSequence, string? IssueId, string? ArchitectureChoiceSha256, string PlanSha256, string SourceSha256,
-        int PolicyRevision, string PolicySha256, bool AuthorityGranted);
+        int PolicyRevision, string PolicySha256, bool AuthorityGranted, string? HostReason);
 
     public sealed record AgentCommunicationsView(IReadOnlyList<AgentCommunicationView> Messages);
 
@@ -166,7 +166,7 @@ public static class CollaborationEndpoints
                 message.Proposal.To.ToString(), message.Proposal.Draft.Kind, message.Proposal.Draft.Summary, message.Proposal.Draft.ReplyTo,
                 message.Proposal.Draft.EvidenceSequence, message.Proposal.Draft.IssueId, message.Proposal.Draft.ArchitectureChoiceSha256,
                 message.Proposal.Context.PlanSha256, message.Proposal.Context.SourceSha256, message.Proposal.Context.PolicyRevision,
-                message.Proposal.Context.PolicySha256, false))]));
+                message.Proposal.Context.PolicySha256, false, message.Proposal.HostReason))]));
         })
             .WithName("V9AgentCommunications").Produces<AgentCommunicationsView>();
 

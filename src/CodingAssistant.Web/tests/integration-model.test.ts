@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {imports,importRequest,importedPath} from '../src/product/importModel.ts';
-import {repairAdmission,grantRoot,type BoundSession,type Decision,type Message,type Proposal} from '../src/product/coordinationModel.ts';
+import {repairAdmission,grantRoot,hostChoice,decisionMessage,type BoundSession,type Decision,type Message,type Proposal} from '../src/product/coordinationModel.ts';
 import {scopedCapabilityTransport} from '../src/product/capabilityTransport.ts';
 import type {ProductClient} from '../src/product/client.ts';
 const id=(v:string)=>v.repeat(32),hash=(v:string)=>v.repeat(64);
@@ -22,13 +22,20 @@ test('repair admission requires current session, exact committed message and aut
   const s:BoundSession={id:id('c'),revision:1,bindingSha256:hash('1'),current:true,state:'Active',binding};
   const p:Proposal={id:id('d'),hash:hash('2'),triage:hash('3'),revision:1,current:true,runId:binding.runId,source:binding.sourceSha256,lineage:binding.lineageSha256,plan:binding.planSha256,state:'Classified',paths:['app.js'],unclassified:[]};
   const d:Decision={id:id('e'),sessionRevision:1,assignmentSequence:1,requestId:id('f'),jobState:'Succeeded',messageSequence:2,outcome:'Accepted',reviewDispatchState:'None',reviewId:null,errorCode:null};
-  const m:Message={sequence:2,sessionId:s.id,sessionRevision:1,runId:binding.runId,sourceSha256:binding.sourceSha256,planSha256:binding.planSha256,policyRevision:1,policySha256:binding.policySha256,assignmentSequence:1,kind:'RepairRequested',from:'TechnicalLead',to:'SoftwareEngineer',summary:'Fix app',leaseId:id('1')};
+  const m:Message={sequence:2,sessionId:s.id,sessionRevision:1,runId:binding.runId,sourceSha256:binding.sourceSha256,planSha256:binding.planSha256,policyRevision:1,policySha256:binding.policySha256,assignmentSequence:1,kind:'RepairRequested',from:'TechnicalLead',to:'SoftwareEngineer',summary:'Fix app',leaseId:id('1'),hostReason:null};
   const admit=(session=s,msg=m,paths=['app.js'])=>repairAdmission(session,p,d,[msg],id('2'),hash('4'),paths,['app.js'],false);
   assert.equal(admit().decisionId,d.id);
   assert.throws(()=>admit({...s,current:false}));
   assert.throws(()=>admit(s,{...m,sourceSha256:hash('0')}));
   assert.throws(()=>admit(s,{...m,leaseId:null}));
   assert.throws(()=>admit(s,m,['other.js']));
+  // A step the app chose has no model lease. Anything that claims both, or neither, is not shown.
+  const chosen:Message={...m,kind:'BlockerRaised',to:'ProductOwner',leaseId:null,hostReason:'ModelRepliesRejected'};
+  assert.equal(decisionMessage(d,s,[chosen]),chosen);
+  assert.match(hostChoice(chosen)!,/not the model: every model reply was rejected/);
+  assert.equal(hostChoice(m),undefined);
+  assert.equal(decisionMessage(d,s,[{...chosen,leaseId:id('1')}]),undefined);
+  assert.equal(decisionMessage(d,s,[{...chosen,hostReason:null}]),undefined);
   const grant={grantId:id('2'),allowedPaths:['app.js'],sessionId:s.id,sessionRevision:1,sessionBindingSha256:s.bindingSha256,source:binding};
   assert.equal(grantRoot(grant,s,id('2'),['app.js']).id,id('2'));
   assert.throws(()=>grantRoot({...grant,sessionRevision:2},s));
