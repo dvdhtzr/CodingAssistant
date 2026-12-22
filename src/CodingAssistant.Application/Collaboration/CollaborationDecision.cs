@@ -153,7 +153,7 @@ public sealed class CollaborationDecisionHandler(ICollaborationDecisionStore sto
             failed.Error == ErrorCode.ModelOutputTruncated || failed.Error == ErrorCode.ModelThinkingOnly ||
             failed.Error == ErrorCode.LocalModelUnavailable)
         {
-            // An absent or changed model still fails the job below. Otherwise the model only answered badly or too late.
+            // An absent or changed model still fails the job below. Otherwise the model answered badly or not at all.
             reason = failed.Error == ErrorCode.LocalModelUnavailable ? HostStepReasons.NoAnswer : HostStepReasons.RepliesRejected;
         }
 
