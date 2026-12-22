@@ -2,7 +2,6 @@ using CodingAssistant.Application.Execution;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Execution;
 using CodingAssistant.Domain.Primitives;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
 namespace CodingAssistant.Infrastructure.Persistence;
@@ -34,77 +33,43 @@ internal sealed class EfM1IntentStore(IDbContextFactory<AppDbContext> contexts) 
         return M1ControlPlanView.From(plan);
     }, cancellation);
 
-    public async Task<M1RunView> CreateAsync(ProjectId projectId, M1CreateIntentRequest request, DateTimeOffset now,
-        CancellationToken cancellation)
+    public Task<M1RunView> CreateAsync(ProjectId projectId, M1CreateIntentRequest request, DateTimeOffset now,
+        CancellationToken cancellation) => TransactionAsync(async context =>
     {
-        for (var attempt = 0; ; attempt++)
+        if (!HexId.IsValid(request.RequestId))
         {
-            try
-            {
-                return await TransactionAsync(async context =>
-                {
-                    if (!HexId.IsValid(request.RequestId))
-                    {
-                        throw new DomainException(ErrorCode.InvalidRequestId);
-                    }
-
-                    if (!Sha256Hex.IsValid(request.PlanHash))
-                    {
-                        throw new DomainException(ErrorCode.InvalidPlanHash);
-                    }
-
-                    if (request.PlanVersion < 1)
-                    {
-                        throw new DomainException(ErrorCode.InvalidVersion);
-                    }
-
-                    await RequireProjectAsync(context, projectId, cancellation);
-                    var existing = await context.M1RunIntents.SingleOrDefaultAsync(r => r.RequestId == request.RequestId, cancellation);
-                    if (existing is not null)
-                    {
-                        if (!existing.Matches(projectId, request.PlanVersion, request.PlanHash, request.RequestId))
-                        {
-                            throw new DomainException(ErrorCode.IdempotencyConflict);
-                        }
-
-                        return await ViewAsync(context, existing, cancellation);
-                    }
-
-                    var run = M1RunIntent.Create(projectId, request.PlanVersion, request.PlanHash, request.RequestId,
-                        await LatestAsync(context, projectId, cancellation), now);
-                    context.M1RunIntents.Add(run);
-                    context.M1RunEvents.Add(M1RunEvent.Create(run, 1, "IntentCreated", now));
-                    await context.SaveChangesAsync(cancellation);
-                    return await ViewAsync(context, run, cancellation);
-                }, cancellation);
-            }
-            catch (DbUpdateException exception) when (IsRequestIdUniqueViolation(exception))
-            {
-                // Another request may have committed the same idempotency key between
-                // our read and insert. Re-read from a fresh context and return the
-                // durable winner; never expose a raw provider race to the caller.
-                await using var context = await contexts.CreateDbContextAsync(cancellation);
-                var existing = await context.M1RunIntents.SingleOrDefaultAsync(
-                    r => r.RequestId == request.RequestId, cancellation);
-                if (existing is not null)
-                {
-                    if (!existing.Matches(projectId, request.PlanVersion, request.PlanHash, request.RequestId))
-                    {
-                        throw new DomainException(ErrorCode.IdempotencyConflict);
-                    }
-
-                    return await ViewAsync(context, existing, cancellation);
-                }
-
-                if (attempt >= 2)
-                {
-                    throw;
-                }
-
-                await Task.Delay(TimeSpan.FromMilliseconds(20 * (attempt + 1)), cancellation);
-            }
+            throw new DomainException(ErrorCode.InvalidRequestId);
         }
-    }
+
+        if (!Sha256Hex.IsValid(request.PlanHash))
+        {
+            throw new DomainException(ErrorCode.InvalidPlanHash);
+        }
+
+        if (request.PlanVersion < 1)
+        {
+            throw new DomainException(ErrorCode.InvalidVersion);
+        }
+
+        await RequireProjectAsync(context, projectId, cancellation);
+        var existing = await context.M1RunIntents.SingleOrDefaultAsync(r => r.RequestId == request.RequestId, cancellation);
+        if (existing is not null)
+        {
+            if (!existing.Matches(projectId, request.PlanVersion, request.PlanHash, request.RequestId))
+            {
+                throw new DomainException(ErrorCode.IdempotencyConflict);
+            }
+
+            return await ViewAsync(context, existing, cancellation);
+        }
+
+        var run = M1RunIntent.Create(projectId, request.PlanVersion, request.PlanHash, request.RequestId,
+            await LatestAsync(context, projectId, cancellation), now);
+        context.M1RunIntents.Add(run);
+        context.M1RunEvents.Add(M1RunEvent.Create(run, 1, "IntentCreated", now));
+        await context.SaveChangesAsync(cancellation);
+        return await ViewAsync(context, run, cancellation);
+    }, cancellation);
 
     public Task<IReadOnlyList<M1RunView>> ListAsync(ProjectId projectId, int limit, CancellationToken cancellation) =>
         TransactionAsync<IReadOnlyList<M1RunView>>(async context =>
@@ -259,12 +224,6 @@ internal sealed class EfM1IntentStore(IDbContextFactory<AppDbContext> contexts) 
 
     private static async Task<long> LastSequenceAsync(AppDbContext context, string id, CancellationToken cancellation) =>
         await context.M1RunEvents.Where(e => e.RunId == id).MaxAsync(e => (long?)e.Sequence, cancellation) ?? 0;
-
-    private static bool IsRequestIdUniqueViolation(DbUpdateException exception) =>
-        exception.InnerException is SqliteException sqlite &&
-        sqlite.SqliteErrorCode == 19 &&
-        sqlite.Message.Contains("m1_run_intents", StringComparison.OrdinalIgnoreCase) &&
-        sqlite.Message.Contains("request_id", StringComparison.OrdinalIgnoreCase);
 
     private static async Task AppendAsync(AppDbContext context, M1RunIntent run, string kind, DateTimeOffset now,
         CancellationToken cancellation)
