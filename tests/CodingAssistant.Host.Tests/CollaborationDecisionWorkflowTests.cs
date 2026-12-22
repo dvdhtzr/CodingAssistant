@@ -105,7 +105,7 @@ public sealed partial class VerificationScopeTests
     }
 
     [Fact]
-    public async Task Technical_lead_malformed_decision_fails_once_without_message_or_action()
+    public async Task Technical_lead_malformed_decision_stops_after_three_attempts_without_message_or_action()
     {
         var (project, run, _) = await SeedAsync();
         using var client = host.CreateAuthenticatedClient();
@@ -120,13 +120,48 @@ public sealed partial class VerificationScopeTests
             var decision = await PostDecisionAsync(client, url, request);
             Assert.Equal(JobState.Failed, (await WaitDecisionAsync(decision)).State);
             Assert.Equal("Failed", (await ReadDecisionAsync(client, url)).Outcome);
-            Assert.Equal(calls + 1, host.Chat.DecisionCalls);
+            Assert.Equal(calls + 3, host.Chat.DecisionCalls);
             Assert.Empty(await host.Services.GetRequiredService<IAgentCommunicationStore>().ListAsync(project, 0, null, "all", Token));
         }
         finally
         {
             host.Chat.DecisionReply = original;
         }
+    }
+
+    [Fact]
+    public async Task Technical_lead_decision_recovers_from_two_bad_replies_and_publishes_only_the_accepted_one()
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        var session = await StartCollaborationAsync(client, project, run);
+        var request = await DecisionRequestAsync(project, session);
+        var url = DecisionUrl(project, session);
+        var calls = host.Chat.DecisionCalls;
+        const string wrapped = """
+            Here is my decision:
+            ```json
+            {"ToAgent":"Product Owner","Kind":"reviewRequested","Summary":"Inspect the saved source.","RequestedRole":"lead software engineer"}
+            ```
+            """;
+        host.Chat.DecisionReplies.Enqueue("I think a review would be best.");
+        host.Chat.DecisionReplies.Enqueue("""{"toAgent":"ProductOwner","kind":"Escalate","summary":"Escalate this."}""");
+        host.Chat.DecisionReplies.Enqueue(wrapped);
+
+        var decision = await PostDecisionAsync(client, url, request);
+
+        Assert.Equal(JobState.Succeeded, (await WaitDecisionAsync(decision)).State);
+        Assert.Equal(calls + 3, host.Chat.DecisionCalls);
+        Assert.Equal("ReviewAdmitted", (await ReadDecisionAsync(client, url)).ReviewDispatchState);
+        var message = Assert.Single(await host.Services.GetRequiredService<IAgentCommunicationStore>()
+            .ListAsync(project, 0, AgentRole.TechnicalLead, "outbox", Token));
+        Assert.Equal("ReviewRequested", message.Proposal.Draft.Kind);
+        Assert.Equal("LeadSoftwareEngineer", message.Proposal.Draft.RequestedRole);
+        await using var db = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token);
+        var leases = await db.InferenceLeases.Where(l => l.ProjectId == project && l.Role == AgentRole.TechnicalLead &&
+            l.ReferenceId.StartsWith("collaboration-message:")).ToListAsync(Token);
+        Assert.Equal(3, leases.Count);
+        Assert.Equal(Sha256Hex.Of(wrapped).Value, Assert.Single(leases, l => l.Id == message.LeaseId).ResponseSha256);
     }
 
     [Theory]

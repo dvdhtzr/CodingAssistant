@@ -118,7 +118,7 @@ internal static class CollaborationDecisionEvidence
                 assignmentEvidence = original.RootElement,
                 continuation,
                 instruction = "Consider the exact bounded repair assignment; only RepairRequested to SoftwareEngineer can advance it. " +
-                    "Escalate instead if evidence is insufficient. Do not change the approved plan or expand paths."
+                    "Send BlockerRaised to ProductOwner instead if evidence is insufficient. Do not change the approved plan or expand paths."
             },
                 new JsonSerializerOptions(JsonSerializerDefaults.Web));
         }
