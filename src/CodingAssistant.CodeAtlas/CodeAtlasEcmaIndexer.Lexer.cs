@@ -5,13 +5,13 @@ namespace CodingAssistant.CodeAtlas;
 /// <summary>Part of <see cref="CodeAtlasEcmaIndexer"/>: the bounded lexer.</summary>
 public static partial class CodeAtlasEcmaIndexer
 {
-    private sealed record Token(string Text, int Line, int Depth,
+    internal sealed record Token(string Text, int Line, int Depth,
         string? Literal = null, string? Spelling = null);
     private const string LiteralToken = "#literal";
     private static readonly string[] LocalModuleExtensions =
         [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"];
     private const int MaximumTokensPerFile = 20000;
-    private static readonly HashSet<string> Extensions = new(
+    internal static readonly HashSet<string> Extensions = new(
         [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"],
         StringComparer.OrdinalIgnoreCase);
     private static readonly HashSet<string> RegexPrefixes = new(
@@ -20,12 +20,12 @@ public static partial class CodeAtlasEcmaIndexer
     private static bool WordStart(char c) => char.IsLetter(c) ||
         c is '_' or '$';
     private static bool WordPart(char c) => WordStart(c) || char.IsDigit(c);
-    private static bool Word(string name) => name.Length > 0 &&
+    internal static bool Word(string name) => name.Length > 0 &&
         WordStart(name[0]) && name.Skip(1).All(WordPart);
 
     // Source is input DATA. Comments, quoted text, templates and regexp
     // literals never become declarations, even if they contain keywords.
-    private static List<Token> Lex(string source, string path,
+    internal static List<Token> Lex(string source, string path,
         List<string> diagnostics, out bool incomplete)
     {
         var tokens = new List<Token>();
