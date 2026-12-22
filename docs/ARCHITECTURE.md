@@ -120,7 +120,13 @@ Every project is organised into the same module namespaces. A module owns its ta
 | Repair | repair proposals, triage, repair cycles, progress, root-cause investigation and recovery | V8 |
 | Collaboration | Technical Lead collaboration loop and steps | V8 |
 
-**Table ownership is absolute.** Only the owning module's repository reads or writes its tables. Another module that needs the data calls the owner's Application interface. Cross-module consistency within one request uses a single `IUnitOfWork` transaction that is passed explicitly.
+**Table ownership covers writes.** The store that owns a table is the only code that changes it. Stores may read other modules' tables, because an approval has to be checked against its evidence inside one transaction. When one request changes several tables, the first store opens the transaction and passes its `AppDbContext` to the other owners.
+
+Two tables are shared by every module, and architecture tests enforce their writers:
+- `jobs`: `JobTable` adds a job inside the caller's transaction. After that only `EfJobStore` changes it, for the job runner.
+- `activity_events`: `ActivityLog` appends inside the caller's transaction. Events are never updated.
+
+The other tables follow the rule by review, not by a test.
 
 ## 6. Cross-cutting design
 

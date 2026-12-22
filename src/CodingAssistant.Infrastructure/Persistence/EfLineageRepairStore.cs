@@ -177,7 +177,7 @@ internal sealed class EfLineageRepairStore(IDbContextFactory<AppDbContext> conte
     }
 
     private void Record(AppDbContext db, LineageRepairAuthorization row, string kind) =>
-        db.ActivityEvents.Add(ActivityEvent.Create(row.ProjectId, kind, clock.GetUtcNow(),
+        ActivityLog.Append(db, ActivityEvent.Create(row.ProjectId, kind, clock.GetUtcNow(),
             new ActivityDetails(ActivityActor.HumanOwner, ReferenceType: "LineageRepairAuthorization",
                 ReferenceId: row.Id, ReferenceSequence: row.Revision, SourceSha256: row.Approval().Scope.Root.Source.SourceSha256)));
 

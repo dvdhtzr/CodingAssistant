@@ -61,7 +61,7 @@ internal sealed partial class EfLeadReviewStore
                 throw new DomainException(ErrorCode.DelegationNotAuthorized);
             }
 
-            context.ActivityEvents.Add(ActivityEvent.Create(work.Grant.ProjectId, "CoordinationReviewCandidateValidated", now,
+            ActivityLog.Append(context, ActivityEvent.Create(work.Grant.ProjectId, "CoordinationReviewCandidateValidated", now,
                 new ActivityDetails(ReferenceType: "CoordinationReviewFile", ReferenceId: round.ReferenceId,
                     SourceSha256: work.Binding.SourceSha256, Model: work.Binding.Model,
                     PayloadJson: ValidatedPayload(evidence))));
@@ -153,7 +153,7 @@ internal sealed partial class EfLeadReviewStore
             var prefix = SourceReviewRoles.Prefix(role);
             foreach (var report in reports)
             {
-                context.ActivityEvents.Add(ActivityEvent.Create(work.Grant.ProjectId, prefix + "FileReviewed", now,
+                ActivityLog.Append(context, ActivityEvent.Create(work.Grant.ProjectId, prefix + "FileReviewed", now,
                     new ActivityDetails(ActivityActors.From(role), ReferenceType: prefix + "Review",
                         ReferenceId: job.Id.Value, SourceSha256: work.Binding.SourceSha256, Model: work.Binding.Model,
                         PayloadJson: JsonSerializer.Serialize(new
@@ -167,7 +167,7 @@ internal sealed partial class EfLeadReviewStore
             }
 
             Activity(context, work.Review, role, "ReviewCompleted", now);
-            context.ActivityEvents.Add(ActivityEvent.Create(work.Grant.ProjectId, ReviewEvent(role, "Completed"), now,
+            ActivityLog.Append(context, ActivityEvent.Create(work.Grant.ProjectId, ReviewEvent(role, "Completed"), now,
                 new ActivityDetails(ReferenceType: "CoordinationIntent", ReferenceId: work.Intent.Id,
                     SourceSha256: work.Binding.SourceSha256, Model: work.Binding.Model,
                     PayloadJson: JsonSerializer.Serialize(receipt))));

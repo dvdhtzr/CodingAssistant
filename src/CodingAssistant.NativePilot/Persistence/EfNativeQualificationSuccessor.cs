@@ -44,7 +44,7 @@ public sealed partial class EfNativeEvaluationLedger
         var review = NativeEvaluationReview.StageSuccessor(identity, plan.Binding.Generation, now);
         var receipt = new SuccessorReceipt(plan.Binding, plan.PlanSha256, review.Id, Sha256Hex.Of(confirmation!).Value);
         db.NativeEvaluationReviews.Add(review);
-        db.ActivityEvents.Add(ActivityEvent.Create(review.ProjectId, SuccessorKind, now,
+        ActivityLog.Append(db, ActivityEvent.Create(review.ProjectId, SuccessorKind, now,
             new ActivityDetails(ActivityActor.HumanOwner, ReferenceType: SuccessorReference, ReferenceId: review.Id,
                 SourceSha256: identity.SourceFingerprint, PayloadJson: JsonSerializer.Serialize(receipt, QualificationClaimJson))));
         await SaveAsync(db, cancellation);

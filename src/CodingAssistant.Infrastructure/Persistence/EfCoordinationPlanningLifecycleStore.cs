@@ -49,7 +49,7 @@ internal sealed partial class EfCoordinationPlanningLifecycleStore(IDbContextFac
             phase, baseline, [.. CoordinationOperations.For(phase)],
             [.. models], CoordinationGrantBinding.OrdinaryContext, now, expiresUtc));
         context.CoordinationGrants.Add(grant);
-        context.ActivityEvents.Add(Event(grant, "CoordinationGrantProposed", now, ActivityActor.HumanOwner));
+        ActivityLog.Append(context, Event(grant, "CoordinationGrantProposed", now, ActivityActor.HumanOwner));
         await context.SaveChangesAsync(cancellation);
         await transaction.CommitAsync(cancellation);
         return View(grant, []);
@@ -84,7 +84,7 @@ internal sealed partial class EfCoordinationPlanningLifecycleStore(IDbContextFac
         }
 
         grant.Approve(decision.Revision, decision.BindingSha256, decision.Confirmation, now);
-        context.ActivityEvents.Add(Event(grant, "CoordinationGrantApproved", now, ActivityActor.HumanOwner));
+        ActivityLog.Append(context, Event(grant, "CoordinationGrantApproved", now, ActivityActor.HumanOwner));
         await context.SaveChangesAsync(cancellation);
         await transaction.CommitAsync(cancellation);
         return View(grant, []);
@@ -129,7 +129,7 @@ internal sealed partial class EfCoordinationPlanningLifecycleStore(IDbContextFac
         }
 
         await FenceLeasesAsync(context, grant, history, now, cancellation);
-        context.ActivityEvents.Add(Event(grant, "CoordinationGrantRevoked", now, ActivityActor.HumanOwner));
+        ActivityLog.Append(context, Event(grant, "CoordinationGrantRevoked", now, ActivityActor.HumanOwner));
         await context.SaveChangesAsync(cancellation);
         await transaction.CommitAsync(cancellation);
         return jobs;
@@ -182,7 +182,7 @@ internal sealed partial class EfCoordinationPlanningLifecycleStore(IDbContextFac
         if (selected.Disposition == CoordinationPlanningDisposition.Completed)
         {
             grant.Complete(now);
-            context.ActivityEvents.Add(Event(grant, "CoordinationGrantCompleted", now));
+            ActivityLog.Append(context, Event(grant, "CoordinationGrantCompleted", now));
             await CommitAsync();
             return new("Completed");
         }

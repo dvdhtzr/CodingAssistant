@@ -69,7 +69,7 @@ internal sealed partial class EfBehavioralReviewStore(IDbContextFactory<AppDbCon
             }
 
             var job = Job.Create(BehavioralReviewHandler.JobKind, project, payload, hash, 1, clock.GetUtcNow());
-            db.Jobs.Add(job);
+            JobTable.Add(db, job);
             await db.SaveChangesAsync(cancellation);
             return (job.Id, true);
         }, cancellation);
@@ -100,7 +100,7 @@ internal sealed partial class EfBehavioralReviewStore(IDbContextFactory<AppDbCon
                     reply.ResponseSha256, Sha256Hex.Of(draft.Rationale).Value);
                 await RequireLeaseAsync(db, project, job, work.Binding, receipt, cancellation);
                 var stored = new StoredReceipt(hash!, receipt, CanonicalJson.Hash(receipt).Value);
-                db.ActivityEvents.Add(ActivityEvent.Create(project, ReceiptKind, clock.GetUtcNow(),
+                ActivityLog.Append(db, ActivityEvent.Create(project, ReceiptKind, clock.GetUtcNow(),
                     new ActivityDetails(ActivityActor.QaEngineer, ReferenceType: ReferenceType, ReferenceId: id.Value,
                         SourceSha256: work.Binding.Request.SourceSha256, Model: work.Binding.Model,
                         PayloadJson: JsonSerializer.Serialize(stored, Json))));
@@ -145,7 +145,7 @@ internal sealed partial class EfBehavioralReviewStore(IDbContextFactory<AppDbCon
 
             if (!await Events(db, project, id, RevokedKind).AnyAsync(cancellation))
             {
-                db.ActivityEvents.Add(ActivityEvent.Create(project, RevokedKind, clock.GetUtcNow(),
+                ActivityLog.Append(db, ActivityEvent.Create(project, RevokedKind, clock.GetUtcNow(),
                     new ActivityDetails(ActivityActor.HumanOwner, ReferenceType: ReferenceType, ReferenceId: id.Value,
                         SourceSha256: binding.Request.SourceSha256,
                         PayloadJson: JsonSerializer.Serialize(new { bindingSha256 = job.BindingSha256 }, Json))));

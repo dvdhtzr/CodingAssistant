@@ -202,7 +202,7 @@ internal sealed class EfCollaborationStore(IDbContextFactory<AppDbContext> conte
             current, session.CreatedUtc, session.UpdatedUtc);
 
     private void Record(AppDbContext context, CollaborationSession session, string kind, ActivityActor actor) =>
-        context.ActivityEvents.Add(ActivityEvent.Create(session.ProjectId, kind, clock.GetUtcNow(),
+        ActivityLog.Append(context, ActivityEvent.Create(session.ProjectId, kind, clock.GetUtcNow(),
             new ActivityDetails(actor, ReferenceType: "CollaborationSession", ReferenceId: session.Id,
                 ReferenceSequence: session.Revision, SourceSha256: session.SourceSha256,
                 PayloadJson: JsonSerializer.Serialize(new { state = session.State.ToString(), dispatchEnabled = false }))));

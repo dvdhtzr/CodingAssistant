@@ -56,7 +56,7 @@ internal sealed partial class EfRepairProposalStore
             .First();
         var proposal = RepairProposal.Create(project, chosen.Review, chosen.Role, source.State, chosen.Findings, now);
         context.RepairProposals.Add(proposal);
-        context.ActivityEvents.Add(ActivityEvent.Create(project, "EscalationFixPlanSaved", now,
+        ActivityLog.Append(context, ActivityEvent.Create(project, "EscalationFixPlanSaved", now,
             new ActivityDetails(ToActor: ActivityActor.HumanOwner, ReferenceType: "RepairProposal", ReferenceId: proposal.Id,
                 SourceSha256: scope.SourceSha256,
                 PayloadJson: JsonSerializer.Serialize(new { decisionMessageId = scope.MessageId, findingCount = chosen.Findings.Count }))));

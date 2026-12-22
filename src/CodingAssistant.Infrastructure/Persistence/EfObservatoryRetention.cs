@@ -73,8 +73,8 @@ internal sealed class EfObservatoryRetention(IDbContextFactory<AppDbContext> con
             row.Apply(next);
         }
 
-        db.ActivityEvents.Add(ObservatoryAudit.Policy(current, next, clock.GetUtcNow()));
-        db.ActivityEvents.Add(ObservatoryAudit.Purge(project, current.Revision, next.Revision, removed, clock.GetUtcNow()));
+        ActivityLog.Append(db, ObservatoryAudit.Policy(current, next, clock.GetUtcNow()));
+        ActivityLog.Append(db, ObservatoryAudit.Purge(project, current.Revision, next.Revision, removed, clock.GetUtcNow()));
         await db.SaveChangesAsync(cancellation);
         if (!stillAuthorized())
         {

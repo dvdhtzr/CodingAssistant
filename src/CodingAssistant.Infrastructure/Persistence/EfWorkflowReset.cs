@@ -82,7 +82,7 @@ internal static class EfWorkflowReset
         }
 
         await DeleteJobsAsync(context, project, scope, cancellation);
-        context.ActivityEvents.Add(ActivityEvent.Create(project, EventKind, now,
+        ActivityLog.Append(context, ActivityEvent.Create(project, EventKind, now,
             new ActivityDetails(ReferenceType: EventKind, ReferenceId: requestId, PayloadJson: payload)));
         await context.SaveChangesAsync(cancellation);
         return true;
@@ -91,7 +91,7 @@ internal static class EfWorkflowReset
     // Checked in the deleting transaction, so no job or model call can start between the check and the delete.
     private static async Task RequireIdleAsync(AppDbContext context, ProjectId project, CancellationToken cancellation)
     {
-        if (await EfJobStore.HasUnfinishedAsync(context, project, cancellation) ||
+        if (await JobTable.HasUnfinishedAsync(context, project, cancellation) ||
             await context.InferenceLeases.AnyAsync(l => l.ProjectId == project && l.State == InferenceLeaseState.Active, cancellation))
         {
             throw new DomainException(ErrorCode.Busy);
@@ -171,7 +171,6 @@ internal static class EfWorkflowReset
         // Coordination history that is still present names its jobs.
         var kept = (await context.CoordinationIntents.Where(i => i.ProjectId == project).Select(i => i.JobId)
             .ToListAsync(cancellation)).Select(id => new JobId(id)).ToList();
-        await context.Jobs.Where(j => j.ProjectId == project && kinds.Contains(j.Kind) && !kept.Contains(j.Id))
-            .ExecuteDeleteAsync(cancellation);
+        await JobTable.DeleteAsync(context, project, kinds, kept, cancellation);
     }
 }

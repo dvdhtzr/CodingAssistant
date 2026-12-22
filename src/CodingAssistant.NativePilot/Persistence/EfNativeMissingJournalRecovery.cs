@@ -160,7 +160,7 @@ public sealed partial class EfNativeEvaluationLedger
             db.NativeEvaluationReviews.Add(review);
             var receipt = new PostRecoveryReviewReceipt(NativeMissingJournalPlan.Version, obligation.AttemptId,
                 dispositionHash, expected.PlanSha256, review.Id, review.RequestId, disposition.ConfirmationSha256);
-            db.ActivityEvents.Add(ActivityEvent.Create(review.ProjectId, SuccessorKind, now,
+            ActivityLog.Append(db, ActivityEvent.Create(review.ProjectId, SuccessorKind, now,
                 new ActivityDetails(ActivityActor.HumanOwner, ReferenceType: SuccessorReference, ReferenceId: review.Id,
                     SourceSha256: identity.SourceFingerprint, PayloadJson: JsonSerializer.Serialize(receipt, QualificationClaimJson))));
             await SaveAsync(db, cancellation);

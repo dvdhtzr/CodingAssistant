@@ -81,12 +81,9 @@ internal sealed partial class EfRepairProposalStore
                 CoordinationOperations.Role(payload.Operation), null, null, null);
             CoordinationHistory.RequireAvailable(prepared.Grant, prepared.History, binding, now);
             var reservation = CoordinationIntent.Reserve(prepared.Grant, binding, now);
-            context.Jobs.Add(job);
             context.CoordinationIntents.Add(reservation);
-            context.ActivityEvents.Add(ActivityEvent.Create(project, "JobQueued", now,
-                new ActivityDetails(ReferenceType: "Job", ReferenceId: job.Id.Value,
-                    PayloadJson: JsonSerializer.Serialize(new { kind = job.Kind, attempt = job.Attempt }))));
-            context.ActivityEvents.Add(ActivityEvent.Create(project, "CoordinationRepairProposalReserved", now,
+            JobTable.AddQueued(context, job, now);
+            ActivityLog.Append(context, ActivityEvent.Create(project, "CoordinationRepairProposalReserved", now,
                 new ActivityDetails(ReferenceType: "CoordinationIntent", ReferenceId: reservation.Id,
                     SourceSha256: prepared.SourceSha256, PayloadJson: ReservationPayload(binding))));
             await context.SaveChangesAsync(cancellation);
@@ -98,7 +95,7 @@ internal sealed partial class EfRepairProposalStore
         await RequireIdleAsync(context, project, null, cancellation);
         prepared.Grant.Complete(now);
         var disposition = prepared.Targets.Count == 0 ? "StaticReviewCompleteRequiresTesting" : "NeedsOwnerRepairAuthority";
-        context.ActivityEvents.Add(ActivityEvent.Create(project, "CoordinationSourcePreparationCompleted", now,
+        ActivityLog.Append(context, ActivityEvent.Create(project, "CoordinationSourcePreparationCompleted", now,
             new ActivityDetails(ReferenceType: "CoordinationGrant", ReferenceId: grantId,
                 ReferenceSequence: revision, SourceSha256: prepared.SourceSha256,
                 PayloadJson: JsonSerializer.Serialize(new
@@ -142,7 +139,7 @@ internal sealed partial class EfRepairProposalStore
         var receipt = BuildReceipt(prepared, target, intent, durable, proposal);
         var result = CanonicalJson.Hash(receipt).Value;
         intent.Succeed(prepared.Grant, job.Id.Value, job.Attempt, result, now);
-        context.ActivityEvents.Add(ActivityEvent.Create(prepared.Grant.ProjectId, "CoordinationRepairProposalPrepared", now,
+        ActivityLog.Append(context, ActivityEvent.Create(prepared.Grant.ProjectId, "CoordinationRepairProposalPrepared", now,
             new ActivityDetails(ReferenceType: "CoordinationIntent", ReferenceId: intent.Id,
                 SourceSha256: prepared.SourceSha256, PayloadJson: JsonSerializer.Serialize(receipt))));
         await context.SaveChangesAsync(cancellation);
