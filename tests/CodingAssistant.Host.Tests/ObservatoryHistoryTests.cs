@@ -66,7 +66,7 @@ public sealed class ObservatoryHistoryTests(TestHost host) : IClassFixture<TestH
         using var disabled = host.CreateAuthenticatedClient();
         Assert.Equal(HttpStatusCode.NotFound, (await disabled.GetAsync(path, Token)).StatusCode);
 
-        using var enabled = host.WithWebHostBuilder(builder =>
+        using var enabled = host.Alongside(builder =>
             builder.UseSetting("CodingAssistant:ObservatoryEnabled", "true"));
         using var anonymous = enabled.CreateClient();
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(path, Token)).StatusCode);

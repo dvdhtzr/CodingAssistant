@@ -7,6 +7,7 @@ using CodingAssistant.Host.Endpoints;
 using CodingAssistant.Host.Errors;
 using CodingAssistant.Host.Security;
 using CodingAssistant.Infrastructure;
+using CodingAssistant.Infrastructure.Storage;
 using Microsoft.AspNetCore.Http.Connections;
 
 // Explicit inert fixture mode: no project host, storage, inference or execution services.
@@ -72,7 +73,17 @@ builder.Logging.AddFilter("Microsoft.EntityFrameworkCore.Database.Command", LogL
 builder.Services.AddCodingAssistant(options);
 
 var app = builder.Build();
-await app.InitializeCodingAssistantAsync(CancellationToken.None);
+try
+{
+    await app.InitializeCodingAssistantAsync(CancellationToken.None);
+}
+catch (DataDirectoryInUseException error)
+{
+    Console.Error.WriteLine(error.Message + " This copy will close and running work is not affected. " +
+        "If the other copy uses the default settings, open " + options.BindUrl + ".");
+    Environment.ExitCode = 1;
+    return;
+}
 
 app.UseCodingAssistantSecurity();
 app.UseHttpActivityLedger();

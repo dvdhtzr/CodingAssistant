@@ -77,11 +77,13 @@ public sealed class LeadReviewHandler(SourceReviewJobRunner runner, ILeadSourceR
         return outcome;
     }
 
+    public bool HasNextStep(JobContext job) => SourceReviewNextStep.Exists(job);
+
     public async Task AfterSucceededAsync(JobContext job, CancellationToken cancellation)
     {
         if (job.Payload<LeadReviewBinding>().CoordinationOrigin is not null)
         {
-            if (!cancellation.IsCancellationRequested && sourceWake is not null)
+            if (sourceWake is not null)
             {
                 await sourceWake.AfterSucceededAsync(job);
             }
@@ -141,11 +143,13 @@ public sealed class QaReviewHandler(SourceReviewJobRunner runner, IQaSourceRevie
                 };
             }, store.CompleteQaAsync, cancellation);
 
+    public bool HasNextStep(JobContext job) => SourceReviewNextStep.Exists(job);
+
     public async Task AfterSucceededAsync(JobContext job, CancellationToken cancellation)
     {
         if (job.Payload<LeadReviewBinding>().CoordinationOrigin is not null)
         {
-            if (!cancellation.IsCancellationRequested && sourceWake is not null)
+            if (sourceWake is not null)
             {
                 await sourceWake.AfterSucceededAsync(job);
             }
@@ -158,4 +162,11 @@ public sealed class QaReviewHandler(SourceReviewJobRunner runner, IQaSourceRevie
             await investigation.Value.AdvanceAsync(project, job.Id, cancellation);
         }
     }
+}
+
+internal static class SourceReviewNextStep
+{
+    /// <summary>Only reviews started by a coordination grant or a repair lineage continue by themselves.</summary>
+    internal static bool Exists(JobContext job) =>
+        job.Payload<LeadReviewBinding>() is { CoordinationOrigin: not null } or { LineageOrigin: not null };
 }
