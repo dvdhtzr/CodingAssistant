@@ -5,22 +5,20 @@ export const workflowActors = [...roles, ['HumanOwner', 'Human owner'], ['Host',
 export type WorkflowMode = 'timeline' | 'flow' | 'sequence';
 export type PaneMode = 'normal' | 'workspace' | 'inspector';
 export interface WorkspaceLayout {
-  width: number;
   collapsed: boolean;
   pane: PaneMode;
 }
-export const defaultLayout: WorkspaceLayout = { width: 2, collapsed: false, pane: 'normal' };
+export const defaultLayout: WorkspaceLayout = { collapsed: false, pane: 'normal' };
 export function readWorkspaceLayout(raw: string | null): WorkspaceLayout {
   try {
     const value = JSON.parse(raw ?? 'null');
     if (
       value &&
-      [1, 2, 3, 4].includes(value.width) &&
       typeof value.collapsed === 'boolean' &&
       ['normal', 'workspace', 'inspector'].includes(value.pane) &&
       !(value.collapsed && value.pane === 'inspector')
     )
-      return { width: value.width, collapsed: value.collapsed, pane: value.pane };
+      return { collapsed: value.collapsed, pane: value.pane };
   } catch {
     /* Optional presentation preference only. */
   }

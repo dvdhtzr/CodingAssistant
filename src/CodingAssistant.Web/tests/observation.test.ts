@@ -1222,16 +1222,16 @@ test('AO5 excludes all duplicate-sequence rows and unknown actors without invent
   assert.equal(p.records[0].edge, null);
 });
 test('AO5 layout preferences are bounded and contain no project or selection data', () => {
+  // A stored width from an earlier version is ignored like any other unknown key.
   assert.deepEqual(
     readWorkspaceLayout('{"width":4,"collapsed":false,"pane":"inspector","project":"discard"}'),
-    { width: 4, collapsed: false, pane: 'inspector' },
+    { collapsed: false, pane: 'inspector' },
   );
-  assert.deepEqual(readWorkspaceLayout('{"width":8,"collapsed":true,"pane":"inspector"}'), {
-    width: 2,
+  assert.deepEqual(readWorkspaceLayout('{"collapsed":true,"pane":"inspector"}'), {
     collapsed: false,
     pane: 'normal',
   });
-  assert.deepEqual(readWorkspaceLayout('invalid'), { width: 2, collapsed: false, pane: 'normal' });
+  assert.deepEqual(readWorkspaceLayout('invalid'), { collapsed: false, pane: 'normal' });
 });
 
 test('AO5 retains distinct round and retry evidence, withholds conflicting invocation identity', () => {

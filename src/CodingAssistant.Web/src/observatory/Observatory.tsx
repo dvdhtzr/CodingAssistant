@@ -134,8 +134,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       return readWorkspaceLayout(null);
     }
   });
-  const { width, collapsed, pane } = layout;
-  const setWidth = (value: number) => setLayout((previous) => ({ ...previous, width: value }));
+  const { collapsed, pane } = layout;
   const setCollapsed = (value: boolean) =>
     setLayout((previous) => ({
       ...previous,
@@ -418,7 +417,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
             </small>
           </section>
         )}
-      <div className={'panes width-' + width + (collapsed ? ' collapsed' : '') + ' pane-' + pane}>
+      <div className={'panes' + (collapsed ? ' collapsed' : '') + ' pane-' + pane}>
         {view === 'recording' ? (
           <RecordingPanel projectId={projectId} initialInvocationId={recordingInvocation} />
         ) : view === 'history' ? (
@@ -524,17 +523,6 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           </div>
           {!collapsed && (
             <>
-              <label className="resize">
-                Inspector width{' '}
-                <input
-                  aria-label="Inspector width"
-                  type="range"
-                  min="1"
-                  max="4"
-                  value={width}
-                  onChange={(e) => setWidth(Number(e.target.value))}
-                />
-              </label>
               <div className="scroll">
                 {view === 'history' ? (
                   historical ? (
