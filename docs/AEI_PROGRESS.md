@@ -3,6 +3,10 @@
 **Roadmap:** [AEI_ROADMAP.md](AEI_ROADMAP.md), v1.0, owner-approved direction, 2026-12-15.  
 **Status:** AEI-0 started (documentation and read-only inventory). All AEI acceptance markers remain unearned. Production execution remains disabled. No source changes, runtime qualification, or main merge.
 
+> **Locations since 2026-12-22:** the code now sits under `src/`, not `v2/src/`. `CausalReviewerBenchmark.cs` moved to
+> `src/CodingAssistant.Investigation` and `D12CausalBenchmarkTests.cs` to `tests/CodingAssistant.Campaigns.Tests`. The
+> dated text below keeps the locations it was written with.
+
 ## Current checkpoint: AEI-0.1 — roadmap and baseline discrepancy
 
 Owner approved the AEI direction and milestone sequence in conversation on 2026-12-15 and directed proceeding. Roadmap introduces AEI-0 through AEI-10 and makes evidence-driven, fixed-local-model improvement the outcome. Approval is not an authorization for generated-code execution, new permission grants, or merge into main.
