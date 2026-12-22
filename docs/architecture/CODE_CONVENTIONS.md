@@ -10,10 +10,13 @@ approval rule, milestone or gate.
 | Area | Configuration | Command |
 |---|---|---|
 | C# layout and whitespace | `/.editorconfig` | `dotnet format CodingAssistant.slnx --verify-no-changes` |
+| Frontend mistakes | `src/CodingAssistant.Web/eslint.config.js` | `npm run lint` |
+| Frontend layout | `src/CodingAssistant.Web/.prettierrc.json` | `npm run format` |
 | Python tools and tests | `/ruff.toml` | `ruff check tools tests infra` |
 
-`Test-CodingAssistant.ps1` fails when the C# check fails. The Python check is
-advisory. The frontend has no lint or formatting configuration yet.
+`Test-CodingAssistant.ps1` and the check of open pull requests fail when the C#
+check or the frontend lint fails. The Python check is advisory. Silence a lint
+rule only on the line it is about, and say why there.
 
 Benchmark fixtures (`benchmarks/fixtures/`) are frozen evaluation inputs and
 are never reformatted.

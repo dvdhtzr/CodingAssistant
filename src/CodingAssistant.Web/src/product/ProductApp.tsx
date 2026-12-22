@@ -232,6 +232,7 @@ function ProjectWorkroom({ destination: route, activity, client, onBusy, onDelet
       const target=route==='collaborate'?collaborationLanding(coordinatedState):['running','queued'].includes(coordinatedState.status)?'floor':landingDestination(coordinatedState);
       if(target&&available(target,features))setLanding({route,destination:target});
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- coordinatedState is new on every render; these are its parts that matter here
   },[route,autoRoute,landing,journey.evidence.kind,coordinationFresh,coordinatedState.status,coordinatedState.destination,features]);
   // This callback can complete after an awaited owner mutation. Never navigate
   // another project or override an explicit inspection route chosen meanwhile.

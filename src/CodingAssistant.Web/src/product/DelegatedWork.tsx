@@ -2,8 +2,7 @@ import {useCallback,useState} from 'react';
 import {type ProductClient,requestId} from './client';
 import {useProjectQuery} from './scope';
 import {useOwnerAction} from './ownerAction';
-import {digest,id,rows,distinct,noExecution,sourcePath,messagePage,type Run,type Policy} from './engineeringModel';
-import {safeInteger} from './model';
+import {digest,id,rows,noExecution,messagePage,type Run,type Policy} from './engineeringModel';
 import {currentSession,decisionList,decisionMessages,decisionMessage,hostChoice,proposalView,proposalCurrent,grantRoot,grantPreview,lineagePreview,repairAdmission,sessionEligible,type BoundSession} from './coordinationModel';
 import type {ProductSchemas as A} from './generated/advanced.generated';
 
@@ -26,6 +25,7 @@ export function DelegatedWork({session,run,policy,onBusy}:{session:BoundSession;
     const as=messagePage(assignments,p,false).filter(m=>m.runId===session.binding.runId&&m.planSha256===session.binding.planSha256&&m.kind==='TaskAssignment');
     return {decisions:decisionList(decisions,session),messages:decisionMessages(messages,session),assignments:as,reviews:reviews.reviews,grants:grants.grants,triage:triage.classifications,
       lineage:authorizations,proposal:proposalView(prop,session)};
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- these fields identify the session; the object is new on every read
   },[sessionId,session.revision,session.bindingSha256,session.current]);
   const q=useProjectQuery('delegated-work:'+sessionId+':'+session.revision,read);
   const action=useOwnerAction(onBusy,q.reload);

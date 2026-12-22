@@ -12,7 +12,7 @@ You need the .NET 10 SDK and Node.js 22 or later. Stop the application first, be
 
 | Command | What it runs |
 |---|---|
-| `Test-CodingAssistant.ps1` | .NET build, format check and tests, then the frontend unit tests and build. The frontend packages must already be installed. |
+| `Test-CodingAssistant.ps1` | .NET build, format check and tests, then the frontend lint, unit tests and build. The frontend packages must already be installed. |
 | `Test-CodingAssistant.ps1 -Full` | All of that, after a clean `npm ci`, plus the browser tests. |
 
 Add `-ReportDirectory <existing folder>` to also save the .NET test results and their coverage there. The tests still run once.
@@ -58,7 +58,7 @@ Merging into `main` needs the owner's explicit approval and a full pass on the e
 
 GitHub checks twice:
 
-- **Before a merge:** every open pull request to `main` gets the fast check of `.github/workflows/pull-request.yml`. It runs on Linux only: build, formatting, backend tests with the coverage floors, the database model, the API types, and the frontend tests and build. A stacked pull request gets it when its base becomes `main`.
+- **Before a merge:** every open pull request to `main` gets the fast check of `.github/workflows/pull-request.yml`. It runs on Linux only: build, formatting, backend tests with the coverage floors, the database model, the API types, and the frontend lint, tests and build. A stacked pull request gets it when its base becomes `main`.
 - **After a merge:** `m0-tests.yml` runs the full set on Linux and Windows, with the browser tests. Look at that run after every merge.
 
 The fast check does not replace the full pass above. Do not start hosted runs by hand without a reason.
