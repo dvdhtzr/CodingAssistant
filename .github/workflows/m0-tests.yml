@@ -28,7 +28,7 @@ jobs:
       - name: Node.js for pinned gateway plugin syntax checks
         uses: actions/setup-node@v5
         with:
-          node-version: "22"
+          node-version: "26"
       - name: Syntax-check M1 Gateway plugins and runner (no execution)
         run: |
           node --check infra/m1/coding-runner.mjs
