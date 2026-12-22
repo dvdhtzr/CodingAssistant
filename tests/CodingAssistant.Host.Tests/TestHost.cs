@@ -23,7 +23,8 @@ namespace CodingAssistant.Host.Tests;
 
 /// <summary>
 /// Hosts the real v2 app in memory: real startup (private storage, migrations, job recovery)
-/// on a temporary data directory, plus a test job handler and a log capture.
+/// on a temporary data directory, plus a test job handler and a log capture. A host on its own fresh
+/// directory starts from <see cref="PreparedDatabase"/>; one opened on a named directory runs the migrations itself.
 /// </summary>
 public sealed class TestHost : WebApplicationFactory<Program>
 {
@@ -31,6 +32,7 @@ public sealed class TestHost : WebApplicationFactory<Program>
 
     private readonly string _dataDirectory;
     private readonly bool _retainDataDirectory;
+    private readonly bool _startsFromPreparedDatabase;
 
     public TestHost() : this(null, false)
     {
@@ -41,6 +43,7 @@ public sealed class TestHost : WebApplicationFactory<Program>
     {
         _dataDirectory = dataDirectory ?? Path.Combine(Path.GetTempPath(), "ca-v2-test-" + Guid.NewGuid().ToString("N"));
         _retainDataDirectory = retainDataDirectory;
+        _startsFromPreparedDatabase = dataDirectory is null;
     }
 
     /// <summary>Starts a host that can be reopened on the same data directory after the first one is disposed.</summary>
@@ -90,6 +93,11 @@ public sealed class TestHost : WebApplicationFactory<Program>
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        if (_startsFromPreparedDatabase && !Directory.Exists(_dataDirectory))
+        {
+            PreparedDatabase.WriteTo(_dataDirectory);
+        }
+
         if (QualificationWebRoot is not null)
         {
             builder.UseContentRoot(QualificationWebRoot);
