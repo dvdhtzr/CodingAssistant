@@ -14,7 +14,7 @@ public static class DatabaseBackup
 {
     public const string FolderName = "backups";
 
-    /// <summary>Upgrade copies kept. Older ones made by this class are deleted.</summary>
+    /// <summary>Copies kept after a successful upgrade. Older ones made by this class are deleted.</summary>
     public const int Kept = 3;
 
     private const string Prefix = "codingassistant-v2-";
@@ -45,13 +45,21 @@ public static class DatabaseBackup
             File.Delete(partial);
         }
 
+        return target;
+    }
+
+    /// <summary>
+    /// Deletes all but the newest copies. Call only after the upgrade succeeded: while it keeps
+    /// failing, an older copy may be the only one from before the first attempt.
+    /// </summary>
+    public static void Prune(SqliteDatabase database)
+    {
         // Only names this class writes are pruned; the timestamp sorts oldest first.
-        foreach (var old in Directory.GetFiles(folder, Prefix + "*" + Suffix).Order(StringComparer.Ordinal).SkipLast(Kept))
+        foreach (var old in Directory.GetFiles(Path.Combine(database.Directory, FolderName), Prefix + "*" + Suffix)
+            .Order(StringComparer.Ordinal).SkipLast(Kept))
         {
             File.Delete(old);
         }
-
-        return target;
     }
 
     private static async Task CopyAsync(SqliteDatabase database, string path, CancellationToken cancellation)
