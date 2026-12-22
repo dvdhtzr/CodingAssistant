@@ -1,6 +1,5 @@
-using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Jobs;
-using CodingAssistant.Application.Review;
+using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Knowledge;
@@ -8,11 +7,9 @@ using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Review;
 
-namespace CodingAssistant.Application.Knowledge;
+namespace CodingAssistant.Application.Engineering;
 
 public sealed record KnowledgeEngineeringRequest(int PlanRevision, string PlanSha256, KnowledgeJobSelection Knowledge);
-
-public sealed record KnowledgeReviewRequest(string RunId, string SourceSha256, KnowledgeJobSelection Knowledge);
 
 /// <summary>Existing canonical plan plus the previous run identity observed at preview.</summary>
 public sealed record KnowledgeEngineeringWork(int PlanRevision, string PlanSha256, int SpecificationVersion,
@@ -45,13 +42,4 @@ public interface IEngineeringKnowledgeStore
 
     Task CommitAsync(JobContext job, string workItemId, EngineeringResult result, RoleKnowledgeEvidence evidence,
         IAtlasLedger ledger, DateTimeOffset now, CancellationToken cancellation);
-}
-
-public interface IReviewKnowledgeStore
-{
-    Task<LeadReviewBinding> PreviewAsync(ProjectId projectId, string runId, string sourceSha256,
-        string model, string modelDigest, CancellationToken cancellation);
-
-    Task<LeadReviewRun> AdmitAsync(ProjectId projectId, LeadReviewBinding expected, AgentRole role,
-        KnowledgeJobGrant grant, string? confirmation, DateTimeOffset now, CancellationToken cancellation);
 }

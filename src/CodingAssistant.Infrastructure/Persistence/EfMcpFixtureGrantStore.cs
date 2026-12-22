@@ -250,7 +250,7 @@ internal sealed class EfMcpFixtureGrantStore(IDbContextFactory<AppDbContext> con
             state = row.State.ToString(),
             tool = McpFixtureProtocol.ToolName,
         });
-        context.ActivityEvents.Add(ActivityEvent.Create(row.ProjectId, kind, clock.GetUtcNow(),
+        ActivityLog.Append(context, ActivityEvent.Create(row.ProjectId, kind, clock.GetUtcNow(),
             new ActivityDetails(actor, ReferenceType: "McpFixtureGrant", ReferenceId: row.GrantId,
                 Model: row.Model, PayloadJson: payload)));
     }

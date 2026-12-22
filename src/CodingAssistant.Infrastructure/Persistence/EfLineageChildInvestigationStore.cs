@@ -308,7 +308,7 @@ internal sealed partial class EfLineageChildInvestigationStore(IDbContextFactory
 
                 prior = rebuilt;
                 db.RepairProposals.Add(prior);
-                db.ActivityEvents.Add(ActivityEvent.Create(pair.Session.ProjectId, "RepairRequested", now,
+                ActivityLog.Append(db, ActivityEvent.Create(pair.Session.ProjectId, "RepairRequested", now,
                     new ActivityDetails(ActivityActor.Host, ReferenceType: "RepairProposal", ReferenceId: prior.Id,
                         SourceSha256: pair.Session.SourceSha256)));
             }

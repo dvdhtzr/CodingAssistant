@@ -17,10 +17,6 @@ public sealed record DelegatedRepairGrantView(DelegatedRepairGrantBinding Bindin
     public bool ExecutionEnabled => false;
 }
 
-/// <summary>Names the exact committed decision and classified proposal; no ownerAuthorized shortcut.</summary>
-public sealed record DelegatedRepairRequest(string? GrantId, string? GrantSha256, string? DecisionId, string? ProposalId,
-    string? ProposalSha256, string? TriageSha256, int TriageRevision, IReadOnlyList<string>? Paths, bool Lineage = false);
-
 public interface IDelegatedRepairGrantStore
 {
     Task<DelegatedRepairGrantPreview> PreviewAsync(ProjectId project, string sessionId, PreviewRepairGrantRequest request,

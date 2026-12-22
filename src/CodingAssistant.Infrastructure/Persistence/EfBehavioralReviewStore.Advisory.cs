@@ -69,7 +69,7 @@ internal sealed partial class EfBehavioralReviewStore
             }
 
             var job = Job.Create(BehavioralAdvisoryHandler.JobKind, project, payload, hash, 1, clock.GetUtcNow());
-            db.Jobs.Add(job);
+            JobTable.Add(db, job);
             await db.SaveChangesAsync(cancellation);
             return (job.Id, true);
         }, cancellation);
@@ -124,7 +124,7 @@ internal sealed partial class EfBehavioralReviewStore
             if (criterion.OwnerDecision is null)
             {
                 var decision = new StoredDecision(discrepancy, AcceptMatched, DecisionHash(discrepancy));
-                db.ActivityEvents.Add(ActivityEvent.Create(project, DiscrepancyKind, clock.GetUtcNow(),
+                ActivityLog.Append(db, ActivityEvent.Create(project, DiscrepancyKind, clock.GetUtcNow(),
                     new ActivityDetails(ActivityActor.HumanOwner, ReferenceType: DiscrepancyReference, ReferenceId: id.Value,
                         SourceSha256: mapping.Binding.SourceSha256, PayloadJson: JsonSerializer.Serialize(decision, Json))));
                 await db.SaveChangesAsync(cancellation);

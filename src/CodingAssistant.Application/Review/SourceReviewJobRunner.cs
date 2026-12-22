@@ -1,5 +1,5 @@
 using CodingAssistant.Application.Activity;
-using CodingAssistant.Application.Collaboration;
+using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Coordination;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
@@ -57,7 +57,7 @@ public sealed class SourceReviewJobRunner(ILeadReviewStore store, IModelCatalog 
                 work = await store.RequireWorkAsync(project, job.Id, job.BindingSha256, cancellation, role);
                 await RequireModelAsync(project, role, work.Review, binding.LineageOrigin is not null, cancellation);
 
-                var request = new LeadReviewRequest(project, work.Review.Model, LeadReviewHandler.ReferenceFor(job.Id, file.Path, role),
+                var request = new LeadReviewRequest(project, work.Review.Model, SourceReviewRoles.ReferenceFor(job.Id, file.Path, role),
                     work.Objective, work.Source.Planning.Specification!.Content, work.Source.Planning.LatestPlan!,
                     work.Source.Planning.Architecture, work.Review.SourceSha256, file, work.Source.Sources,
                     async (_, _) =>
@@ -203,7 +203,7 @@ public sealed class SourceReviewJobRunner(ILeadReviewStore store, IModelCatalog 
                     work.Source.Planning.Specification!.Content, work.Source.Planning.RequireCurrentApprovedPlan(),
                     work.Source.Planning.Architecture, binding.SourceSha256, current, work.Source.Sources,
                     (_, _) => authority.RequireRoundAsync(round, cancellation));
-                var invocation = new CoordinationLeadInvocation(round, current, authority, snapshot);
+                var invocation = new CoordinationLeadInvocation(round, current, authority, snapshot.ReviewedSource());
                 var request = new QaReviewRequest(snapshot with { Coordination = invocation }, work.Source.Run.Status);
                 await invocation.RequireCurrentAsync(cancellation);
                 var result = await reviewer.ReviewAsync(request, cancellation);

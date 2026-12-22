@@ -53,11 +53,8 @@ internal sealed partial class EfLeadReviewStore(IDbContextFactory<AppDbContext> 
             JsonSerializer.Serialize(binding, new JsonSerializerOptions(JsonSerializerDefaults.Web)),
             Sha256Hex.Parse(binding.Digest(role)), 1, now);
         var review = LeadReviewRun.Admit(job, binding, now, role);
-        context.Jobs.Add(job);
         context.LeadReviews.Add(review);
-        context.ActivityEvents.Add(ActivityEvent.Create(projectId, "JobQueued", now,
-            new ActivityDetails(ReferenceType: "Job", ReferenceId: job.Id.Value,
-                PayloadJson: JsonSerializer.Serialize(new { kind = job.Kind, attempt = job.Attempt }))));
+        JobTable.AddQueued(context, job, now);
         Activity(context, review, role, "ReviewAdmitted", now);
         return review;
     }
@@ -286,7 +283,7 @@ internal sealed partial class EfLeadReviewStore(IDbContextFactory<AppDbContext> 
 
                 foreach (var report in reports)
                 {
-                    var reference = LeadReviewHandler.ReferenceFor(review.Id, report.Path, role);
+                    var reference = SourceReviewRoles.ReferenceFor(review.Id, report.Path, role);
                     current &= source.State.Sources.Any(f => f.Path == report.Path && f.Sha256 == report.SourceSha256) &&
                         await context.InferenceLeases.AnyAsync(l => l.Id == report.LeaseId && l.ProjectId == review.ProjectId &&
                             l.Role == role && l.ReferenceId == reference && l.Model == review.Model &&
@@ -323,7 +320,7 @@ internal sealed partial class EfLeadReviewStore(IDbContextFactory<AppDbContext> 
     private static void Activity(AppDbContext context, LeadReviewRun review, AgentRole role, string suffix, DateTimeOffset now)
     {
         var prefix = SourceReviewRoles.Prefix(role);
-        context.ActivityEvents.Add(ActivityEvent.Create(review.ProjectId, prefix + suffix, now,
+        ActivityLog.Append(context, ActivityEvent.Create(review.ProjectId, prefix + suffix, now,
             new ActivityDetails(ActivityActors.From(role), ReferenceType: prefix + "Review", ReferenceId: review.Id.Value,
                 SourceSha256: review.SourceSha256, Model: review.Model)));
     }

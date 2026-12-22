@@ -1,4 +1,3 @@
-using CodingAssistant.Application.Coordination;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Agents;
@@ -69,7 +68,7 @@ internal sealed partial class EfCoordinationPlanningLifecycleStore
                     (prefix is not null && l.ReferenceId.StartsWith(prefix, StringComparison.Ordinal)))))
             {
                 lease.Finish(InferenceLeaseState.Interrupted, now);
-                context.ActivityEvents.Add(ActivityEvent.Create(grant.ProjectId, "CoordinationProviderLeaseFenced", now,
+                ActivityLog.Append(context, ActivityEvent.Create(grant.ProjectId, "CoordinationProviderLeaseFenced", now,
                     new ActivityDetails(ActivityActors.From(lease.Role), ReferenceType: "OllamaRequest",
                         ReferenceId: lease.Id, SourceSha256: lease.SourceSha256, Model: lease.Model)));
             }
@@ -93,6 +92,6 @@ internal sealed partial class EfCoordinationPlanningLifecycleStore
             grant.Interrupt(reason, now);
         }
 
-        context.ActivityEvents.Add(Event(grant, "CoordinationGrantInterrupted", now));
+        ActivityLog.Append(context, Event(grant, "CoordinationGrantInterrupted", now));
     }
 }

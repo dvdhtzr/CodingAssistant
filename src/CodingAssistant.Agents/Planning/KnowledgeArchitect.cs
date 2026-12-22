@@ -1,6 +1,6 @@
 using System.Text.Json;
 using CodingAssistant.Application.Agents;
-using CodingAssistant.Application.Knowledge;
+using CodingAssistant.Application.KnowledgeWorkflows;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Knowledge;

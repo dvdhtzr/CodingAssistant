@@ -84,10 +84,7 @@ internal sealed class EfCollaborationDecisionStore(IDbContextFactory<AppDbContex
         var payload = JsonSerializer.Serialize(binding, Json);
         var now = clock.GetUtcNow();
         var job = Job.Create(CollaborationDecisionService.JobKind, project, payload, Sha256Hex.Of(payload), 1, now);
-        db.Jobs.Add(job);
-        db.ActivityEvents.Add(ActivityEvent.Create(project, "JobQueued", now, new ActivityDetails(
-            ReferenceType: "Job", ReferenceId: job.Id.Value,
-            PayloadJson: JsonSerializer.Serialize(new { kind = job.Kind, attempt = job.Attempt }))));
+        JobTable.AddQueued(db, job, now);
         await db.SaveChangesAsync(cancellation);
         await transaction.CommitAsync(cancellation);
         return new(job.Id, true);

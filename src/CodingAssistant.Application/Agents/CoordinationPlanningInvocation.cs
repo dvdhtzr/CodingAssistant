@@ -1,11 +1,11 @@
-using CodingAssistant.Application.Agents;
+using CodingAssistant.Application.Coordination;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Coordination;
 using CodingAssistant.Domain.Primitives;
 
-namespace CodingAssistant.Application.Coordination;
+namespace CodingAssistant.Application.Agents;
 
 /// <summary>Request-local, Host-created guard and mandatory validated candidate receipt.
 /// Not an HTTP request member, capability grant, or optional Observatory observation.</summary>

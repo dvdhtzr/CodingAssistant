@@ -9,6 +9,7 @@ using CodingAssistant.Application.Collaboration;
 using CodingAssistant.Application.Drafts;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Knowledge;
+using CodingAssistant.Application.KnowledgeWorkflows;
 using CodingAssistant.Application.Planning;
 using CodingAssistant.Application.Review;
 using Microsoft.Extensions.DependencyInjection;

@@ -50,7 +50,7 @@ internal static class EfOptionalArtifactReceipt
             if (lease is not null)
             {
                 using var saveTiming = Ao4PerformanceDiagnostics.Start("artifact.receipt.save");
-                context.ActivityEvents.Add(row);
+                ActivityLog.Append(context, row);
                 await context.SaveChangesAsync(budget.Token);
             }
         }

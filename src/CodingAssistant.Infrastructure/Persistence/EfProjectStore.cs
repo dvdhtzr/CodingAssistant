@@ -56,7 +56,7 @@ internal sealed class EfProjectStore(IDbContextFactory<AppDbContext> contexts) :
         await using var context = await contexts.CreateDbContextAsync(cancellation);
         // The check and the delete share one transaction, so no job can start between them.
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
-        if (await EfJobStore.HasUnfinishedAsync(context, id, cancellation))
+        if (await JobTable.HasUnfinishedAsync(context, id, cancellation))
         {
             throw new DomainException(ErrorCode.Busy);
         }

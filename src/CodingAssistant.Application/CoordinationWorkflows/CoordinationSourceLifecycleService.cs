@@ -1,11 +1,13 @@
 using CodingAssistant.Application.Activity;
+using CodingAssistant.Application.Coordination;
+using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Coordination;
 using CodingAssistant.Domain.Primitives;
 using Microsoft.Extensions.Logging;
 
-namespace CodingAssistant.Application.Coordination;
+namespace CodingAssistant.Application.CoordinationWorkflows;
 
 /// <summary>Owner-confirmed source-only admission and exact durable after-success wake.
 /// No endpoint or feature flag activates this service in EF4.4.</summary>

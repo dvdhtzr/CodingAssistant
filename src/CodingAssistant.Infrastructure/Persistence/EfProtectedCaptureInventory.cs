@@ -49,7 +49,7 @@ internal sealed partial class EfProtectedCaptureReader
                 return false;
             }
 
-            db.ActivityEvents.Add(ObservatoryAudit.DiagnosticAccess(project, invocationId, null, revision,
+            ActivityLog.Append(db, ObservatoryAudit.DiagnosticAccess(project, invocationId, null, revision,
                 Math.Min(admitted.Count, MaxList), export ? "MetadataExport" : "Inventory", export, InventoryClock.GetUtcNow()));
             await db.SaveChangesAsync(cancellation);
             await transaction.CommitAsync(cancellation);

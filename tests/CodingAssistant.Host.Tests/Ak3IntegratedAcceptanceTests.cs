@@ -5,6 +5,8 @@ using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Application.Knowledge;
+using CodingAssistant.Application.KnowledgeWorkflows;
+using CodingAssistant.Application.Review;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Discovery;

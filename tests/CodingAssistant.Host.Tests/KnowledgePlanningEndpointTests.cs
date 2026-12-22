@@ -5,6 +5,7 @@ using CodingAssistant.Agents.Ollama;
 using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Knowledge;
+using CodingAssistant.Application.KnowledgeWorkflows;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Knowledge;
 using CodingAssistant.Domain.Planning;

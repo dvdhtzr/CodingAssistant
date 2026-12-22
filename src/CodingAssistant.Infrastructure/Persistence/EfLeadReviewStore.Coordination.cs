@@ -2,6 +2,7 @@ using System.Text.Json;
 using CodingAssistant.Application.Coordination;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Jobs;
+using CodingAssistant.Application.Review;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Agents;
@@ -63,7 +64,7 @@ internal sealed partial class EfLeadReviewStore : ICoordinationLeadAdmissionStor
         CoordinationHistory.RequireAvailable(grant, history, intentBinding, now);
         var intent = CoordinationIntent.Reserve(grant, intentBinding, now);
         context.CoordinationIntents.Add(intent);
-        context.ActivityEvents.Add(ActivityEvent.Create(projectId, ReviewEvent(role, "Reserved"), now,
+        ActivityLog.Append(context, ActivityEvent.Create(projectId, ReviewEvent(role, "Reserved"), now,
             new ActivityDetails(ReferenceType: "CoordinationIntent", ReferenceId: intent.Id,
                 SourceSha256: binding.SourceSha256, Model: binding.Model,
                 PayloadJson: ReservationPayload(intentBinding))));

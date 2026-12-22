@@ -1,6 +1,7 @@
 using System.Text.Json;
 using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Inference;
+using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Application.Planning;
 using CodingAssistant.Application.Projects;
 using CodingAssistant.Domain;
@@ -9,7 +10,7 @@ using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
 
-namespace CodingAssistant.Application.Knowledge;
+namespace CodingAssistant.Application.KnowledgeWorkflows;
 
 /// <summary>Opt-in knowledge-assisted architecture recommendation; canonical planning proposal and owner review remain unchanged.</summary>
 public sealed class KnowledgeArchitectureService(ProjectService projects, IPlanningStore planning,

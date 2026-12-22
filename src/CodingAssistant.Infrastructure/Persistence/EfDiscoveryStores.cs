@@ -1,5 +1,4 @@
 using CodingAssistant.Application.Agents;
-using CodingAssistant.Application.Coordination;
 using CodingAssistant.Application.Discovery;
 using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Application.Skills;
@@ -71,7 +70,7 @@ internal sealed class EfInterviewStore(IDbContextFactory<AppDbContext> contexts,
         {
             EfCoordinationPlanningFence.CompleteArtifact(context, work, result, invocation!, clock.GetUtcNow());
         }
-        context.ActivityEvents.AddRange(activity.Where(row => row.Kind != EfOptionalArtifactReceipt.Kind));
+        ActivityLog.Append(context, activity.Where(row => row.Kind != EfOptionalArtifactReceipt.Kind));
         try
         {
             await context.SaveChangesAsync(cancellation);

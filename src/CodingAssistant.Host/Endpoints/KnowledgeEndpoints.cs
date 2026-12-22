@@ -1,6 +1,7 @@
 using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Knowledge;
+using CodingAssistant.Application.KnowledgeWorkflows;
 using CodingAssistant.Application.Planning;
 using CodingAssistant.Application.Projects;
 using CodingAssistant.Domain;
@@ -27,6 +28,16 @@ public static class KnowledgeEndpoints
     public static RouteGroupBuilder MapKnowledgeEndpoints(this RouteGroupBuilder api)
     {
         var group = api.MapGroup("/projects/{projectId}/knowledge");
+        MapSources(group);
+        MapIndex(group);
+        MapArchitecture(group);
+        MapPlanning(group);
+        group.MapKnowledgeJobEndpoints();
+        return api;
+    }
+
+    private static void MapSources(RouteGroupBuilder group)
+    {
         group.MapGet("/sources", async (string projectId, IKnowledgeSourceStore sources, CancellationToken cancellation) =>
             Results.Ok(await sources.ListAsync(ProjectId.Parse(projectId), cancellation)))
             .WithName("V9KnowledgeSources").Produces<IReadOnlyList<KnowledgeSourceSummary>>();
@@ -97,7 +108,10 @@ public static class KnowledgeEndpoints
             return Results.NoContent();
         })
             .WithName("V9KnowledgeRevokeSource").Produces(StatusCodes.Status204NoContent);
+    }
 
+    private static void MapIndex(RouteGroupBuilder group)
+    {
         group.MapPost("/index/preview", async (string projectId, IndexRequest request,
             IKnowledgeSourceStore sources, CancellationToken cancellation) =>
         {
@@ -130,7 +144,10 @@ public static class KnowledgeEndpoints
             KnowledgeRetrievalService retrieval, CancellationToken cancellation) =>
             Results.Ok(await retrieval.SearchAsync(ProjectId.Parse(projectId), request, cancellation)))
             .WithName("V9KnowledgeSearch").Produces<KnowledgeSearchResult>();
+    }
 
+    private static void MapArchitecture(RouteGroupBuilder group)
+    {
         group.MapPost("/architecture/preview", async (string projectId, KnowledgeArchitectureRequest request,
             KnowledgeArchitectureService architecture, CancellationToken cancellation) =>
             Results.Ok(await architecture.PreviewAsync(ProjectId.Parse(projectId), request, cancellation)))
@@ -154,7 +171,10 @@ public static class KnowledgeEndpoints
             return Results.Ok(rows.Select(ActivityEndpoints.ActivityEventView.From));
         })
             .WithName("V9KnowledgeUsage").Produces<IEnumerable<ActivityEndpoints.ActivityEventView>>();
+    }
 
+    private static void MapPlanning(RouteGroupBuilder group)
+    {
         group.MapPost("/requirements/preview", async (string projectId, KnowledgeRequirementsRequest request,
             KnowledgePlanningService service, CancellationToken cancellation) =>
             Results.Ok(await service.PreviewRequirementsAsync(ProjectId.Parse(projectId), request, cancellation)))
@@ -178,9 +198,6 @@ public static class KnowledgeEndpoints
             return Results.Ok(PlanningEndpoints.PlanView.From(await planning.ReadAsync(id, cancellation), plan));
         })
             .WithName("V9KnowledgePlan").Produces<PlanningEndpoints.PlanView>();
-
-        group.MapKnowledgeJobEndpoints();
-        return api;
     }
 
     private static KnowledgeSourceDraft Draft(ProjectId projectId, SourceRequest request, string digest) =>

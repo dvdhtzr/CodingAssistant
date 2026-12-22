@@ -33,7 +33,7 @@ internal sealed class EfRepairRecheckStore(IDbContextFactory<AppDbContext> conte
         }
 
         var job = Job.Create(RepairRecheckHandler.JobKind, project, payload, binding, 1, now);
-        context.Jobs.Add(job);
+        JobTable.Add(context, job);
         context.RepairRechecks.Add(RepairRecheck.Create(job.Id, project, cycle, binding.Value, now));
         await context.SaveChangesAsync(cancellation);
         await transaction.CommitAsync(cancellation);
