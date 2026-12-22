@@ -22,7 +22,7 @@ public sealed partial class VerificationScopeTests
         Assert.Equal(HttpStatusCode.NotFound, (await disabled.GetAsync(path, Token)).StatusCode);
 
         // The seed runs are finished before starting a second host on the fixture database.
-        using var enabled = host.WithWebHostBuilder(builder =>
+        using var enabled = host.Alongside(builder =>
             builder.UseSetting("CodingAssistant:ObservatoryEnabled", "true"));
         using var anonymous = enabled.CreateClient();
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(path, Token)).StatusCode);
