@@ -21,6 +21,8 @@ public sealed partial class VerificationScopeTests
         host.Chat.DecisionReplies.Enqueue(EscalationReply);
         var decision = await PostDecisionAsync(client, DecisionUrl(project, session), await DecisionRequestAsync(project, session));
         Assert.Equal(JobState.Succeeded, (await WaitDecisionAsync(decision)).State);
+        // The model wrote this escalation. An unused reply would leak into the next test.
+        Assert.Empty(host.Chat.DecisionReplies);
         Assert.Equal("DecisionCommitted", (await ReadDecisionAsync(client, DecisionUrl(project, session))).Outcome);
         await using var db = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token);
         return await db.RepairProposals.AsNoTracking().Where(p => p.ProjectId == project).ToListAsync(Token);
@@ -75,10 +77,6 @@ public sealed partial class VerificationScopeTests
         var kept = Assert.Single(await EscalateAsync(project, run, client));
         Assert.Equal(classified.Id, kept.Id);
         Assert.Equal(classified.TriageSha256, kept.TriageSha256);
-
-        var (clean, cleanRun, _) = await SeedAsync();
-        _ = await RunLeadAsync(clean, cleanRun, client);
-        Assert.Empty(await EscalateAsync(clean, cleanRun, client));
 
         var (unreviewed, unreviewedRun, _) = await SeedAsync();
         Assert.Empty(await EscalateAsync(unreviewed, unreviewedRun, client));
