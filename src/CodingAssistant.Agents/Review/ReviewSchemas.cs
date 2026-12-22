@@ -1,4 +1,5 @@
 using System.Text.Json;
+using static CodingAssistant.Agents.AnswerSchema;
 
 namespace CodingAssistant.Agents.Review;
 
@@ -58,23 +59,4 @@ internal static class ReviewSchemas
             })),
         });
     }
-
-    /// <summary>Every property is required and no other is allowed.</summary>
-    private static JsonElement Object(object properties)
-    {
-        var fields = JsonSerializer.SerializeToElement(properties);
-        return JsonSerializer.SerializeToElement(new
-        {
-            type = "object",
-            additionalProperties = false,
-            required = fields.EnumerateObject().Select(p => p.Name),
-            properties = fields,
-        });
-    }
-
-    private static object Choice(params string?[] values) => new { @enum = values };
-
-    private static object Text(int minimum, int maximum) => new { type = "string", minLength = minimum, maxLength = maximum };
-
-    private static object List(int minimum, int maximum, object items) => new { type = "array", minItems = minimum, maxItems = maximum, items };
 }
