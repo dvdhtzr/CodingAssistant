@@ -1,31 +1,16 @@
 name: M0 Model-Free Checks
 
+# Started by hand only: the owner chose on 2026-12-22 to test on their own computer.
 on:
-  push:
-    branches: [main]
-    # Documentation-only merges do not change model-free behavior.
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
-      - 'LICENSE'
-  pull_request:
-    branches: [main]
-    types: [closed]
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
-      - 'LICENSE'
   workflow_dispatch:
 
-# No concurrency cancellation on the comprehensive gate: every main merge
-# runs it to completion so each commit keeps its own model-free check.
+# No concurrency cancellation: every run that is started finishes.
 
 permissions:
   contents: read
 
 jobs:
   unit-and-syntax:
-    if: github.event_name != 'pull_request' || github.event.pull_request.merged == true
     name: Root app checks / ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -62,8 +47,12 @@ jobs:
           node --check tools/m4/windows_chromium_sandbox_qualification.mjs
           node --check tools/m4/generated_zip_smoke_guest.mjs
           node --check tools/m4/smoke_generated_zip.mjs
+      - name: Sandbox and evaluator contract tests (no container, no model)
+        run: node --test "tests/m4/test_*.mjs"
       - name: Compile Python tools
-        run: python -m compileall -q tools/m0 tools/m1 tools/m2 tools/m3 tools/m4 tools/mvp benchmarks/acceptance
+        run: python -m compileall -q tools/m0 tools/m1 tools/m2 tools/m3 tools/m4 tools/mvp benchmarks/acceptance tests/m4
+      - name: Static web probe contract tests (no container, no model)
+        run: python -m unittest discover -s tests/m4 -t tests -v
       - name: Install .NET 10 SDK
         uses: actions/setup-dotnet@v5
         with:
@@ -74,8 +63,36 @@ jobs:
       - name: Verify formatting
         if: runner.os == 'Linux'
         run: dotnet format CodingAssistant.slnx --verify-no-changes --no-restore
+      # The tests create many SQLite databases. On hosted Windows runners the
+      # default temp folder is on the system disk, where closes stalled for 17 s.
+      - name: Use the runner's work disk for test databases (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+      # One failure prints every host log (250 MB), so keep the full output out
+      # of the job log and show the failures and the summary.
       - name: Model-free backend tests
-        run: dotnet test --solution CodingAssistant.slnx --no-build --no-progress --no-ansi
+        shell: pwsh
+        run: |
+          $log = Join-Path $env:RUNNER_TEMP 'backend-tests.log'
+          $PSNativeCommandUseErrorActionPreference = $false
+          & dotnet test --solution CodingAssistant.slnx --no-build --no-progress --no-ansi *> $log
+          $testExit = $LASTEXITCODE
+          function Write-Bounded([string]$line) {
+            Write-Host $line.Substring(0, [Math]::Min($line.Length, 1500))
+          }
+          if ($testExit -ne 0) {
+            Write-Host 'Failures (first 60):'
+            Select-String -LiteralPath $log -Pattern '^\s*failed\s+CodingAssistant\.' -Context 0, 12 |
+              Select-Object -First 60 | ForEach-Object {
+                Write-Bounded $_.Line
+                foreach ($line in $_.Context.PostContext) { Write-Bounded $line }
+              }
+          }
+          Get-Content -LiteralPath $log -Tail 40 | ForEach-Object { Write-Bounded $_ }
+          exit $testExit
       - name: Check the migration model
         shell: bash
         run: |
