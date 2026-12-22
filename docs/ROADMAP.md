@@ -4,16 +4,16 @@ This is the only roadmap. It says what comes next and in what order. For where t
 
 ## Now: the improvement plan of 2026-12-22
 
-A review of the whole codebase produced six milestones. A to E are written. F is next, and it needs the owner. The [full findings](https://claude.ai/artifact/5AFoLSQwZNZz4qG9dpZ7L2) are in the owner's review document, which needs the owner's access.
+A review of the whole codebase produced six milestones. A to E are merged into `main`. F is next, and it needs the owner on a Windows machine with real models. The [full findings](https://claude.ai/artifact/5AFoLSQwZNZz4qG9dpZ7L2) are in the owner's review document, which needs the owner's access.
 
-| Milestone | Outcome |
-|---|---|
-| **A. Trust and data safety** | Validation reports real failures. A second copy cannot start on the same data. The database is copied before an upgrade. Reset leaves a usable project. |
-| **B. Repair loop** | A Technical Lead escalation leads to an owner-approved repair plan again, instead of ending the session. |
-| **C. Leftovers** | Finished campaign material is out of the way, and the documents describe the application that exists. |
-| **D. Checks** | The backend tests run in about three minutes. Coverage floors, current API types and frontend lint can be checked on a branch, started by hand since 2026-12-22. Errors keep their cause. |
-| **E. Architecture** | One writer each for jobs and history, no circles between application modules, and a length limit for methods, all enforced by tests. |
-| **F. Windows acceptance** | The owner accepts the result on Windows with real models, with the [checklist](WINDOWS_ACCEPTANCE.md). |
+| Milestone | Outcome | State |
+|---|---|---|
+| **A. Trust and data safety** | Validation reports real failures. A second copy cannot start on the same data. The database is copied before an upgrade. Reset leaves a usable project. | Merged |
+| **B. Repair loop** | A Technical Lead escalation leads to an owner-approved repair plan again, instead of ending the session. | Merged |
+| **C. Leftovers** | Finished campaign material is out of the way, and the documents describe the application that exists. | Merged |
+| **D. Checks** | The backend tests run in about three minutes. Coverage floors, current API types and frontend lint can be checked on a branch, started by hand since 2026-12-22. Errors keep their cause. | Merged |
+| **E. Architecture** | One writer each for jobs and history, no circles between application modules, and a length limit for methods, all enforced by tests. | Merged |
+| **F. Windows acceptance** | The owner accepts the result on Windows with real models, with the [checklist](WINDOWS_ACCEPTANCE.md). | Open: prepared, not run |
 
 ## Next: Adaptive Engineering Intelligence
 
