@@ -61,12 +61,10 @@ internal sealed class EfJobStore(IDbContextFactory<AppDbContext> contexts) : IJo
         }
     }
 
-    public async Task<bool> HasUnfinishedAsync(ProjectId projectId, CancellationToken cancellation)
-    {
-        await using var context = await contexts.CreateDbContextAsync(cancellation);
-        return await context.Jobs.AnyAsync(j => j.ProjectId == projectId &&
+    /// <summary>True if the project has a Queued, Admitted or Running job.</summary>
+    internal static Task<bool> HasUnfinishedAsync(AppDbContext context, ProjectId projectId, CancellationToken cancellation) =>
+        context.Jobs.AnyAsync(j => j.ProjectId == projectId &&
             (j.State == JobState.Queued || j.State == JobState.Admitted || j.State == JobState.Running), cancellation);
-    }
 
     public async Task<int> InterruptUnfinishedAsync(DateTimeOffset now, CancellationToken cancellation)
     {

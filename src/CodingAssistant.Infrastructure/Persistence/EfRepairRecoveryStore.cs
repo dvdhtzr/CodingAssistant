@@ -26,7 +26,10 @@ internal sealed class EfRepairRecoveryStore(IDbContextFactory<AppDbContext> cont
         var jobs = await context.Jobs.AsNoTracking()
             .Where(j => j.ProjectId == project && j.Kind == RepairCycleHandler.JobKind)
             .OrderBy(j => j.CreatedUtc).ThenBy(j => j.Id).ToListAsync(cancellation);
-        return jobs.Select(Read).FirstOrDefault(b => b.ChildRunId == childRunId && b.DelegatedOrigin is null)?.ProposalId;
+        var origin = jobs.Select(Read).FirstOrDefault(b => b.ChildRunId == childRunId && b.DelegatedOrigin is null)?.ProposalId;
+        // A Quality reset keeps the repaired source but deletes the proposal, so a later review starts a new history.
+        return origin is not null && await context.RepairProposals.AnyAsync(p => p.ProjectId == project && p.Id == origin,
+            cancellation) ? origin : null;
     }
 
     public async Task<RepairRecoveryHistory> HistoryAsync(ProjectId project, string proposalId, CancellationToken cancellation)

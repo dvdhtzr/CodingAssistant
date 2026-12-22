@@ -102,7 +102,7 @@ export function DeleteProject({ client, project, onDeleted, onBusy, refreshProje
 
 const resetScopes = [
   ['quality', 'QA / Quality'], ['engineering', 'Software Engineering'], ['plan', 'Technical Lead plan'],
-  ['architecture', 'Solution Architecture'], ['discovery', 'Product Owner requirements'], ['all', 'Everything except the project record'],
+  ['architecture', 'Solution Architecture'], ['discovery', 'Product Owner requirements'], ['all', 'Everything except the project record, imported code and activity history'],
 ] as const;
 
 export function ResetWorkflow({ client, project, onBusy, onReset, blocked=false }:
