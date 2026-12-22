@@ -33,6 +33,18 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Test-CodingAssistant.p
 
 Run the commands under "Validate locally" in the [README](../README.md).
 
+## Coverage floors
+
+`tools/coverage/floors.json` holds the lowest line coverage each project may have, set just below the level of 2026-12-22. Code that deletes or migrates data has a floor of its own, 94% for every file that runs on Linux. The check reads a report and runs no tests:
+
+```
+dotnet tool restore
+dotnet tool run dotnet-coverage collect --output-format cobertura --output coverage.cobertura.xml -- dotnet test --solution CodingAssistant.slnx
+node tools/coverage/check-floors.mjs coverage.cobertura.xml
+```
+
+The floors were measured on Linux. The Windows script saves the report with `-ReportDirectory` but does not check it, because Windows runs different code. Raise a floor when coverage rises. Lower one only with a reason in the same change, and put a new file that deletes data on the list.
+
 ## What a pass means
 
 - Report the exact commit you tested, and whether the working tree was clean.

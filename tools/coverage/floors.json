@@ -1,0 +1,22 @@
+{
+  "projects": [
+    { "path": "src/CodingAssistant.Agents/", "floor": 85 },
+    { "path": "src/CodingAssistant.Application/", "floor": 84 },
+    { "path": "src/CodingAssistant.CodeAtlas/", "floor": 88 },
+    { "path": "src/CodingAssistant.Domain/", "floor": 93 },
+    { "path": "src/CodingAssistant.Host/", "floor": 75 },
+    { "path": "src/CodingAssistant.Infrastructure/", "floor": 83 },
+    { "path": "src/CodingAssistant.Investigation/", "floor": 92 },
+    { "path": "src/CodingAssistant.NativePilot/", "floor": 36 }
+  ],
+  "dataChanges": [
+    { "path": "src/CodingAssistant.Infrastructure/Persistence/DatabaseBackup.cs", "floor": 94 },
+    { "path": "src/CodingAssistant.Infrastructure/Persistence/EfProjectStore.cs", "floor": 94 },
+    { "path": "src/CodingAssistant.Infrastructure/Persistence/EfWorkflowReset.cs", "floor": 94 },
+    { "path": "src/CodingAssistant.Infrastructure/Persistence/JobTable.cs", "floor": 94 },
+    { "path": "src/CodingAssistant.Infrastructure/Persistence/SqliteDatabase.cs", "floor": 94 },
+    { "path": "src/CodingAssistant.Infrastructure/Storage/DataDirectoryLease.cs", "floor": 94 },
+    { "path": "src/CodingAssistant.Infrastructure/Persistence/Migrations/", "floor": 88, "why": "Every upgrade runs in the tests. What is missing are the downgrades, which the application never runs." },
+    { "path": "src/CodingAssistant.Infrastructure/Persistence/EfObservatoryRetention.cs", "floor": 34, "why": "The purge runs on Windows only and no production service registers it. Its cleanup is covered." }
+  ]
+}

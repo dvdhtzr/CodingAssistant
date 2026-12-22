@@ -65,6 +65,12 @@ public sealed class TestDatabase : IAsyncLifetime
 
 public sealed class StorageTests
 {
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void A_database_needs_a_data_directory(string directory) =>
+        Assert.Throws<InvalidOperationException>(() => new SqliteDatabase(directory));
+
     [Fact]
     public async Task Storage_is_owner_private()
     {
