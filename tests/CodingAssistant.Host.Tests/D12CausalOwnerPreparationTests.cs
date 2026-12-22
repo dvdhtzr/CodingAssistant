@@ -43,6 +43,7 @@ public sealed partial class VerificationScopeTests
         var packetPath = Environment.GetEnvironmentVariable("CA_V8_D12_3_PREP_PACKET");
         if (string.IsNullOrEmpty(packetPath))
         {
+            Assert.Skip("Explicit owner-local evidence only.");
             return;
         }
 

@@ -392,6 +392,7 @@ public sealed class CausalInvestigationTests
         var path = Environment.GetEnvironmentVariable("CA_V8_D12_3_FROZEN_PACKET");
         if (string.IsNullOrEmpty(path))
         {
+            Assert.Skip("Explicit owner-local evidence only.");
             return;
         }
 

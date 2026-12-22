@@ -15,15 +15,11 @@ The repository now has one active application path at the repository root. The f
 
 ## Run locally
 
-From the repository root:
-
-```powershell
-dotnet run --project src/CodingAssistant.Host
-```
+You need the .NET 10 SDK, Node.js 22 or later, and Ollama. On Windows, start `Start-CodingAssistant.cmd`. On Linux or macOS, run `bash start.sh`. The launcher builds the frontend when it is missing or out of date, then starts the host.
 
 The consolidated host listens on `http://127.0.0.1:5099` by default. It keeps its private local database under `%LOCALAPPDATA%\CodingAssistant` and does not open the retired v1 database.
 
-The Windows launcher is `Start-CodingAssistant.cmd`. Stop an existing development server before starting another instance.
+To start the host without the launcher, build the frontend first with `npm ci` and `npm run build` in `src/CodingAssistant.Web`, then run `dotnet run --project src/CodingAssistant.Host` from the repository root.
 
 ## Validate locally
 
