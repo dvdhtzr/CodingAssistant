@@ -56,7 +56,7 @@ internal static class EfBoundedSourceDiagnosticEvidence
             throw new DomainException(ErrorCode.EvaluationContractNotCurrent);
         }
 
-        db.ActivityEvents.Add(ActivityEvent.Create(project, Kind, DateTimeOffset.UtcNow,
+        ActivityLog.Append(db, ActivityEvent.Create(project, Kind, DateTimeOffset.UtcNow,
             new ActivityDetails(ReferenceType: ReferenceType, ReferenceId: prefix + receipt.Digest(),
                 SourceSha256: receipt.SourceSha256, PayloadJson: JsonSerializer.Serialize(receipt, Json))));
         await db.SaveChangesAsync(cancellation);

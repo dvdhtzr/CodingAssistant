@@ -155,7 +155,7 @@ internal sealed class EfNativeEngineerAuthority(IDbContextFactory<AppDbContext> 
     private static async Task SaveAsync(AppDbContext db, EngineeringRunState state, CancellationToken cancellation)
     {
         db.AddRange(state.Added);
-        db.ActivityEvents.AddRange(state.Activity);
+        ActivityLog.Append(db, state.Activity);
         await db.SaveChangesAsync(cancellation);
     }
 }

@@ -134,7 +134,7 @@ internal sealed partial class EfInferenceLeaseStore(IDbContextFactory<AppDbConte
 
         await EfCoordinationConflictFence.RequireLeaseAsync(context, lease, cancellation);
         context.InferenceLeases.Add(lease);
-        context.ActivityEvents.Add(activity);
+        ActivityLog.Append(context, activity);
         await context.SaveChangesAsync(cancellation);
         await transaction.CommitAsync(cancellation);
     }
@@ -177,7 +177,7 @@ internal sealed partial class EfInferenceLeaseStore(IDbContextFactory<AppDbConte
             return false; // Already finished or interrupted: record nothing.
         }
 
-        context.ActivityEvents.Add(activity);
+        ActivityLog.Append(context, activity);
         await context.SaveChangesAsync(cancellation);
         await transaction.CommitAsync(cancellation);
         return true;
@@ -199,7 +199,7 @@ internal sealed partial class EfInferenceLeaseStore(IDbContextFactory<AppDbConte
             return false;
         }
 
-        context.ActivityEvents.Add(ActivityEvent.Create(lease.ProjectId,
+        ActivityLog.Append(context, ActivityEvent.Create(lease.ProjectId,
             cancelled ? "OllamaRequestCancelled" : "OllamaRequestStopped", now,
             new ActivityDetails(ActivityActors.From(lease.Role), ReferenceType: "OllamaRequest", ReferenceId: lease.Id,
                 SourceSha256: lease.SourceSha256, Model: lease.Model)));
@@ -225,7 +225,7 @@ internal sealed partial class EfInferenceLeaseStore(IDbContextFactory<AppDbConte
         foreach (var lease in active)
         {
             lease.Finish(InferenceLeaseState.Interrupted, now);
-            context.ActivityEvents.Add(ActivityEvent.Create(lease.ProjectId, "OllamaRequestInterrupted", now,
+            ActivityLog.Append(context, ActivityEvent.Create(lease.ProjectId, "OllamaRequestInterrupted", now,
                 new ActivityDetails(ActivityActors.From(lease.Role), ReferenceType: "OllamaRequest",
                     ReferenceId: lease.Id, SourceSha256: lease.SourceSha256, Model: lease.Model)));
         }

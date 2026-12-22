@@ -104,14 +104,11 @@ internal sealed partial class EfEngineeringStore : ICoordinationSourceAdmissionS
         CoordinationHistory.RequireAvailable(grant, history, intentBinding, now);
         var intent = CoordinationIntent.Reserve(grant, intentBinding, now);
         state.AttachJob(job.Id);
-        context.Jobs.Add(job);
         context.CoordinationIntents.Add(intent);
-        context.ActivityEvents.Add(ActivityEvent.Create(projectId, "CoordinationSourceConfirmed", now,
+        ActivityLog.Append(context, ActivityEvent.Create(projectId, "CoordinationSourceConfirmed", now,
             new ActivityDetails(Actor: ActivityActor.HumanOwner, ReferenceType: "CoordinationIntent", ReferenceId: intent.Id,
                 PayloadJson: SourceConfirmationJson(admission, state.Run.Id, job.Id.Value, grantSha256))));
-        context.ActivityEvents.Add(ActivityEvent.Create(projectId, "JobQueued", now,
-            new ActivityDetails(ReferenceType: "Job", ReferenceId: job.Id.Value,
-                PayloadJson: JsonSerializer.Serialize(new { kind = job.Kind, attempt = job.Attempt }))));
+        JobTable.AddQueued(context, job, now);
         await SaveAsync(context, state, null, ErrorCode.BuildBusy, cancellation);
         await transaction.CommitAsync(cancellation);
         return new(state, job.Id, true);

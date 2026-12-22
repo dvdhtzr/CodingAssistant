@@ -96,7 +96,7 @@ internal static class EfCoordinationJobOutcome
                 }
 
                 context.AddRange(state.Added);
-                context.ActivityEvents.AddRange(state.Activity);
+                ActivityLog.Append(context, state.Activity);
             }
         }
         else if (sourceReview)

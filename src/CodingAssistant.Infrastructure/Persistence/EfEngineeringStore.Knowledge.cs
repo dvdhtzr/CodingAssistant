@@ -46,10 +46,7 @@ internal sealed partial class EfEngineeringStore : IEngineeringKnowledgeStore
             Sha256Hex.Parse(grant.Digest()), 1, now);
         state.AttachJob(job.Id);
         await EfKnowledgeJobAdmission.AddAsync(context, job, state.Run.Id, grant, confirmation, now, cancellation);
-        context.Jobs.Add(job);
-        context.ActivityEvents.Add(ActivityEvent.Create(projectId, "JobQueued", now,
-            new ActivityDetails(ReferenceType: "Job", ReferenceId: job.Id.Value,
-                PayloadJson: JsonSerializer.Serialize(new { kind = job.Kind, attempt = job.Attempt }))));
+        JobTable.AddQueued(context, job, now);
         await SaveAsync(context, state, null, ErrorCode.BuildBusy, cancellation);
         await transaction.CommitAsync(cancellation);
         return state;
@@ -131,7 +128,7 @@ internal sealed partial class EfEngineeringStore : IEngineeringKnowledgeStore
         await EfRoleKnowledgeEvidence.RequireAsync(context, evidence, now, cancellation);
         var next = (await context.AtlasLedger.Where(e => e.RunId == state.Run.Id).MaxAsync(e => (int?)e.Sequence, cancellation) ?? 0) + 1;
         var (before, after) = state.CompleteTask(workItemId, result.Changes, now, result.ResponseSha256, evidence.LeaseId);
-        context.ActivityEvents.AddRange(evidence.Activities("EngineeringSource", state.SourceFingerprint(), now));
+        ActivityLog.Append(context, evidence.Activities("EngineeringSource", state.SourceFingerprint(), now));
         await SaveWithLedgerAsync(context, state, ledger.Next(state.Run.Id, next, workItemId, before, after, now),
             ErrorCode.InvalidState, cancellation);
         await transaction.CommitAsync(cancellation);

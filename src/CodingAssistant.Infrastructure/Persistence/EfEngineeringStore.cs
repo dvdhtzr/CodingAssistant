@@ -104,7 +104,7 @@ internal sealed partial class EfEngineeringStore(IDbContextFactory<AppDbContext>
                 await contractAwareGate!.RequireAndConsumeAsync(context, state, grant, cancellation);
             }
 
-            context.ActivityEvents.Add(ActivityEvent.Create(projectId, "BoundedGenerationAdmitted", DateTimeOffset.UtcNow,
+            ActivityLog.Append(context, ActivityEvent.Create(projectId, "BoundedGenerationAdmitted", DateTimeOffset.UtcNow,
                 new ActivityDetails(ReferenceType: "BoundedGeneration", ReferenceId: state.Run.Id,
                     PayloadJson: System.Text.Json.JsonSerializer.Serialize(new { Grant = grant, RunId = state.Run.Id },
                         new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)))));
@@ -330,7 +330,7 @@ internal sealed partial class EfEngineeringStore(IDbContextFactory<AppDbContext>
         }
 
         context.AddRange(state.Added.Where(item => item is not EngineeringSourceWrite));
-        context.ActivityEvents.AddRange(state.Activity);
+        ActivityLog.Append(context, state.Activity);
         if (ledger is not null)
         {
             context.AtlasLedger.Add(ledger);
@@ -348,7 +348,7 @@ internal sealed partial class EfEngineeringStore(IDbContextFactory<AppDbContext>
         ErrorCode conflict, CancellationToken cancellation)
     {
         context.AddRange(state.Added);
-        context.ActivityEvents.AddRange(state.Activity);
+        ActivityLog.Append(context, state.Activity);
         if (ledger is not null)
         {
             context.AtlasLedger.Add(ledger);

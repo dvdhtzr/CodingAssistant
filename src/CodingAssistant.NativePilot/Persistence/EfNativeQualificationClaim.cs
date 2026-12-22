@@ -46,7 +46,7 @@ public sealed partial class EfNativeEvaluationLedger
 
             var now = AdmissionClock.GetUtcNow().ToUniversalTime();
             receipt = NativeQualificationClaimReceipt.Create(preview, now);
-            context.ActivityEvents.Add(ActivityEvent.Create(project, QualificationClaimKind, now,
+            ActivityLog.Append(context, ActivityEvent.Create(project, QualificationClaimKind, now,
                 new ActivityDetails(ActivityActor.Host, ReferenceType: QualificationClaimReference,
                     ReferenceId: obligation.AttemptId, SourceSha256: captured.Plan.Identity.SourceFingerprint,
                     PayloadJson: JsonSerializer.Serialize(receipt, QualificationClaimJson))));

@@ -139,7 +139,7 @@ internal sealed partial class EfCoordinationSourceExecutionStore
         var receipt = new CoordinationSourceTaskReceipt(1, work.Grant.BindingSha256, work.Intent.BindingSha256,
             round.Job.Id.Value, state.Run.Id, round.WorkItemId, task.Ordinal, accepted.LeaseId, accepted.ModelDigest,
             round.SourceSha256, afterSha256, accepted.ResponseSha256, changesSha256, Sha256Hex.Of(completionPayload).Value);
-        context.ActivityEvents.Add(ActivityEvent.Create(work.Grant.ProjectId, "CoordinationSourceTaskCommitted", now,
+        ActivityLog.Append(context, ActivityEvent.Create(work.Grant.ProjectId, "CoordinationSourceTaskCommitted", now,
             new ActivityDetails(ReferenceType: "CoordinationIntent", ReferenceId: work.Intent.Id,
                 ReferenceSequence: task.Ordinal, SourceSha256: afterSha256, Model: round.Authority.Model,
                 PayloadJson: JsonSerializer.Serialize(receipt))));

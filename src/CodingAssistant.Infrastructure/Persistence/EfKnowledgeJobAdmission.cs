@@ -59,7 +59,7 @@ internal static class EfKnowledgeJobAdmission
         }
 
         await RequireSourcesAsync(context, project, grant, now, cancellation);
-        context.ActivityEvents.Add(ActivityEvent.Create(project, Kind, now,
+        ActivityLog.Append(context, ActivityEvent.Create(project, Kind, now,
             new ActivityDetails(ActivityActor.HumanOwner, ReferenceType: ReferenceType, ReferenceId: grant.RequestId,
                 SourceSha256: grant.Digest(), Model: grant.Model, PayloadJson: Payload(job, runId, grant))));
     }

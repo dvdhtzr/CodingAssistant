@@ -101,7 +101,7 @@ internal sealed partial class EfRepairProposalStore(IDbContextFactory<AppDbConte
             }
 
             context.RepairProposals.Add(proposal);
-            context.ActivityEvents.Add(ActivityEvent.Create(project, "RepairRequested", now,
+            ActivityLog.Append(context, ActivityEvent.Create(project, "RepairRequested", now,
                 new ActivityDetails(ActivityActor.HumanOwner, ReferenceType: "RepairProposal", ReferenceId: proposal.Id,
                     SourceSha256: review.SourceSha256)));
             await context.SaveChangesAsync(cancellation);
@@ -134,7 +134,7 @@ internal sealed partial class EfRepairProposalStore(IDbContextFactory<AppDbConte
             if (proposal.Revision != previousRevision)
             {
                 var snapshot = proposal.Snapshot();
-                context.ActivityEvents.Add(ActivityEvent.Create(project, "RepairFindingClassified", now,
+                ActivityLog.Append(context, ActivityEvent.Create(project, "RepairFindingClassified", now,
                     new ActivityDetails(ActivityActor.HumanOwner, ReferenceType: "RepairProposal", ReferenceId: proposal.Id,
                         SourceSha256: snapshot.SourceSha256)));
                 await context.SaveChangesAsync(cancellation);

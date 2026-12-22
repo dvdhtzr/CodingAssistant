@@ -10,16 +10,19 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CodingAssistant.Infrastructure.Persistence;
 
-/// <summary>Owner of the <c>jobs</c> table. Each call uses its own context and transaction.</summary>
+/// <summary>
+/// Changes jobs for the job runner. Each call uses its own context and transaction. Stores that admit a job inside
+/// their own transaction use <see cref="JobTable"/>.
+/// </summary>
 internal sealed class EfJobStore(IDbContextFactory<AppDbContext> contexts) : IJobStore
 {
     public async Task AddAsync(Job job, ActivityEvent? activity, CancellationToken cancellation)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellation);
-        context.Jobs.Add(job);
+        JobTable.Add(context, job);
         if (activity is not null)
         {
-            context.ActivityEvents.Add(activity);
+            ActivityLog.Append(context, activity);
         }
 
         await context.SaveChangesAsync(cancellation);
@@ -51,7 +54,7 @@ internal sealed class EfJobStore(IDbContextFactory<AppDbContext> contexts) : IJo
         }
         if (activity is not null)
         {
-            context.ActivityEvents.Add(activity);
+            ActivityLog.Append(context, activity);
         }
 
         await context.SaveChangesAsync(cancellation);
@@ -60,12 +63,6 @@ internal sealed class EfJobStore(IDbContextFactory<AppDbContext> contexts) : IJo
             await transaction.CommitAsync(cancellation);
         }
     }
-
-    /// <summary>True if the project has a Queued, Admitted or Running job, or a pending next step.</summary>
-    internal static Task<bool> HasUnfinishedAsync(AppDbContext context, ProjectId projectId, CancellationToken cancellation) =>
-        context.Jobs.AnyAsync(j => j.ProjectId == projectId &&
-            (j.State == JobState.Queued || j.State == JobState.Admitted || j.State == JobState.Running ||
-                j.NextStep == JobNextStep.Pending), cancellation);
 
     public async Task<bool> EndNextStepAsync(JobId id, JobNextStep result, ActivityEvent? activity,
         CancellationToken cancellation)
@@ -80,7 +77,7 @@ internal sealed class EfJobStore(IDbContextFactory<AppDbContext> contexts) : IJo
         job.EndNextStep(result);
         if (activity is not null)
         {
-            context.ActivityEvents.Add(activity);
+            ActivityLog.Append(context, activity);
         }
 
         await context.SaveChangesAsync(cancellation);
@@ -104,7 +101,7 @@ internal sealed class EfJobStore(IDbContextFactory<AppDbContext> contexts) : IJo
             job.EndNextStep(JobNextStep.Stopped);
             if (JobActivity.NextStepStopped(job, "RESTART", now) is { } activity)
             {
-                context.ActivityEvents.Add(activity);
+                ActivityLog.Append(context, activity);
             }
         }
 

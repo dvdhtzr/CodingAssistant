@@ -31,7 +31,7 @@ internal sealed class EfDelegationStore(IDbContextFactory<AppDbContext> contexts
         var state = await LoadAsync(context, projectId, cancellation);
         var (result, activity) = change(state);
         context.AddRange(state.Added);
-        context.ActivityEvents.AddRange(activity);
+        ActivityLog.Append(context, activity);
         try
         {
             await context.SaveChangesAsync(cancellation);

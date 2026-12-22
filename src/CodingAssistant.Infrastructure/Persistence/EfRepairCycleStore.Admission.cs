@@ -283,13 +283,10 @@ internal sealed partial class EfRepairCycleStore
             }
 
             child.AttachJob(job.Id);
-            context.Jobs.Add(job);
             context.AddRange(child.Added);
-            context.ActivityEvents.AddRange(child.Activity);
-            context.ActivityEvents.Add(ActivityEvent.Create(project, "JobQueued", now,
-                new ActivityDetails(ReferenceType: "Job", ReferenceId: job.Id.Value,
-                    PayloadJson: JsonSerializer.Serialize(new { kind = job.Kind, attempt = job.Attempt }))));
-            context.ActivityEvents.Add(ActivityEvent.Create(project, "RepairRequested", now,
+            ActivityLog.Append(context, child.Activity);
+            JobTable.AddQueued(context, job, now);
+            ActivityLog.Append(context, ActivityEvent.Create(project, "RepairRequested", now,
                 new ActivityDetails(delegated is null ? ActivityActor.HumanOwner : ActivityActor.TechnicalLead,
                     ReferenceType: "RepairProposal", ReferenceId: proposal.Id,
                     SourceSha256: snapshot.SourceSha256)));

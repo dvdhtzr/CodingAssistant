@@ -91,7 +91,7 @@ internal sealed partial class EfLeadReviewStore
             {
                 foreach (var candidate in results)
                 {
-                    context.ActivityEvents.AddRange(candidate.KnowledgeEvidence!.Activities(
+                    ActivityLog.Append(context, candidate.KnowledgeEvidence!.Activities(
                         SourceReviewRoles.Prefix(role) + "Review", review.ReportsSha256!, now));
                 }
             }
@@ -99,7 +99,7 @@ internal sealed partial class EfLeadReviewStore
             foreach (var report in reports)
             {
                 var prefix = SourceReviewRoles.Prefix(role);
-                context.ActivityEvents.Add(ActivityEvent.Create(projectId, prefix + "FileReviewed", now,
+                ActivityLog.Append(context, ActivityEvent.Create(projectId, prefix + "FileReviewed", now,
                     new ActivityDetails(ActivityActors.From(role), ReferenceType: prefix + "Review", ReferenceId: review.Id.Value,
                         SourceSha256: review.SourceSha256, Model: review.Model, PayloadJson: JsonSerializer.Serialize(new
                         {

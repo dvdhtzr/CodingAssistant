@@ -122,7 +122,7 @@ internal sealed class EfAgentCommunicationStore(IDbContextFactory<AppDbContext> 
         try
         {
             await context.SaveChangesAsync(cancellation);
-            context.ActivityEvents.Add(ActivityEvent.Create(scope.ProjectId, proposal.Draft.Kind, clock.GetUtcNow(),
+            ActivityLog.Append(context, ActivityEvent.Create(scope.ProjectId, proposal.Draft.Kind, clock.GetUtcNow(),
                 new ActivityDetails(ActivityActors.From(scope.From), ActivityActors.From(proposal.To),
                     ReferenceType: "AgentCommunication", ReferenceId: scope.MessageId, ReferenceSequence: row.Sequence,
                     SourceSha256: scope.SourceSha256, Model: lease.Model, Origin: ActivityOrigin.AgentProposal,
