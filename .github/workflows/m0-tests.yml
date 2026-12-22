@@ -78,8 +78,36 @@ jobs:
       - name: Verify formatting
         if: runner.os == 'Linux'
         run: dotnet format CodingAssistant.slnx --verify-no-changes --no-restore
+      # The tests create many SQLite databases. On hosted Windows runners the
+      # default temp folder is on the system disk, where closes stalled for 17 s.
+      - name: Use the runner's work disk for test databases (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+      # One failure prints every host log (250 MB), so keep the full output out
+      # of the job log and show the failures and the summary.
       - name: Model-free backend tests
-        run: dotnet test --solution CodingAssistant.slnx --no-build --no-progress --no-ansi
+        shell: pwsh
+        run: |
+          $log = Join-Path $env:RUNNER_TEMP 'backend-tests.log'
+          $PSNativeCommandUseErrorActionPreference = $false
+          & dotnet test --solution CodingAssistant.slnx --no-build --no-progress --no-ansi *> $log
+          $testExit = $LASTEXITCODE
+          function Write-Bounded([string]$line) {
+            Write-Host $line.Substring(0, [Math]::Min($line.Length, 1500))
+          }
+          if ($testExit -ne 0) {
+            Write-Host 'Failures (first 60):'
+            Select-String -LiteralPath $log -Pattern '^\s*failed\s+CodingAssistant\.' -Context 0, 12 |
+              Select-Object -First 60 | ForEach-Object {
+                Write-Bounded $_.Line
+                foreach ($line in $_.Context.PostContext) { Write-Bounded $line }
+              }
+          }
+          Get-Content -LiteralPath $log -Tail 40 | ForEach-Object { Write-Bounded $_ }
+          exit $testExit
       - name: Check the migration model
         shell: bash
         run: |
