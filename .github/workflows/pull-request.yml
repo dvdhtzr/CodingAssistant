@@ -1,0 +1,64 @@
+name: Pull request check
+
+# The fast check of an open pull request to main: one Linux run, no model, no browser, no generated code.
+# m0-tests.yml still runs the full set, on Windows too, after a merge.
+on:
+  pull_request:
+    branches: [main]
+    # "edited" is there for a stacked pull request whose base changes to main when the one below it merges.
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+
+# A newer commit replaces the run of the older one.
+concurrency:
+  group: pull-request-${{ github.event.pull_request.number }}
+  cancel-in-progress: ${{ github.event.action != 'edited' || github.event.changes.base != null }}
+
+permissions:
+  contents: read
+
+jobs:
+  fast-check:
+    # Editing only the title or the text changes nothing to check.
+    if: github.event.action != 'edited' || github.event.changes.base != null
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Build the solution
+        run: dotnet build CodingAssistant.slnx
+      - name: Check .NET formatting
+        run: dotnet format CodingAssistant.slnx --verify-no-changes --no-restore
+      - name: Restore the .NET tools
+        run: dotnet tool restore
+      - name: Run the backend tests with coverage
+        env:
+          # Off for speed: with it, the runtime changes memory protection for every method it compiles.
+          DOTNET_EnableWriteXorExecute: "0"
+        run: |
+          mkdir "$RUNNER_TEMP/schemas"
+          export CA_V9_SCHEMA_OUTPUT="$RUNNER_TEMP/schemas"
+          dotnet tool run dotnet-coverage collect --output-format cobertura --output "$RUNNER_TEMP/coverage.cobertura.xml" -- \
+            dotnet test --solution CodingAssistant.slnx --no-build --no-progress --no-ansi
+      - name: Check the coverage floors
+        run: node tools/coverage/check-floors.mjs "$RUNNER_TEMP/coverage.cobertura.xml"
+      - name: Check that the database model has no missing migration
+        run: >
+          dotnet ef migrations has-pending-model-changes --no-build
+          --project src/CodingAssistant.Infrastructure --startup-project src/CodingAssistant.Infrastructure
+      - name: Install the frontend packages
+        working-directory: src/CodingAssistant.Web
+        run: npm ci --no-audit --no-fund
+      - name: Check that the API types are current
+        working-directory: src/CodingAssistant.Web
+        run: npm run api-types -- --check --schemas "$RUNNER_TEMP/schemas"
+      - name: Test and build the frontend
+        working-directory: src/CodingAssistant.Web
+        run: |
+          npm test
+          npm run build
