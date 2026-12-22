@@ -75,14 +75,14 @@ test('workspace navigation keeps primary page ownership separate from resources'
 test('mission control shell exposes a keyboard skip target and named evidence region', () => {
   const source = readFileSync(new URL('../src/product/ProductApp.tsx', import.meta.url), 'utf8');
   assert.match(source, /className="skip-link" href="#mission-content"/);
-  assert.match(source, /id="mission-content" className="main-workspace"/);
+  assert.match(source, /id="mission-content"\s+className="main-workspace"/);
   assert.match(source, /aria-label="Evidence inspector"/);
 });
 test('project shell owns the guarded reset workflow control', () => {
   const source = readFileSync(new URL('../src/product/ProjectForms.tsx', import.meta.url), 'utf8');
   assert.match(source, /Reset workflow/);
   assert.match(source, /const expected = 'RESET ' \+ scope\.toUpperCase\(\)/);
-  assert.match(source, /active jobs are refused/);
+  assert.match(source, /active jobs\s+are refused/);
 });
 test('activity uses ordered durable cursor, bounds retention, discards raw payload', () => {
   const event = {

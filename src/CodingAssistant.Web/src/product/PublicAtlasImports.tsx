@@ -299,8 +299,8 @@ function ImportedTrace({
         truncated: flag(r.truncated),
         names: r.nodeIds.map((n) => graphValue.nodes.find((x) => x.id === n)!.qualifiedName),
       };
-      // eslint-disable-next-line react-hooks/exhaustive-deps -- the source revision identifies the graph; the object is new on every read
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the source revision identifies the graph; the object is new on every read
     [importId, from, to, graphValue.sourceRevision],
   );
   const q = useProjectQuery('import-path:' + importId + ':' + from + ':' + to, read);
@@ -348,8 +348,8 @@ function ImportedDrift({ from, to }: { from: ImportedRepository; to: ImportedRep
           };
         }),
       };
-      // eslint-disable-next-line react-hooks/exhaustive-deps -- an import never changes, so its id and revision identify it
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- an import never changes, so its id and revision identify it
     [from.id, to.id, from.sourceRevision, to.sourceRevision],
   );
   const q = useProjectQuery('import-drift:' + from.id + ':' + to.id, read);

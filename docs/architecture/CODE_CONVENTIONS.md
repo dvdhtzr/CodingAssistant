@@ -15,7 +15,7 @@ approval rule, milestone or gate.
 | Python tools and tests | `/ruff.toml` | `ruff check tools tests infra` |
 
 `Test-CodingAssistant.ps1` and the check of open pull requests fail when the C#
-check or the frontend lint fails. The Python check is advisory. Silence a lint
+check or a frontend check fails. The Python check is advisory. Silence a lint
 rule only on the line it is about, and say why there.
 
 Benchmark fixtures (`benchmarks/fixtures/`) are frozen evaluation inputs and

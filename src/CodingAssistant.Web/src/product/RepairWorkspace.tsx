@@ -157,9 +157,9 @@ function SuccessorPanel({
   reload: () => void;
   onClose: () => void;
 }) {
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- these fields identify the cycle; the object is new on every read
   const read = useCallback(
     (c: ProductClient, p: string, s: AbortSignal) => readSuccessor(c, p, s, cy),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- these fields identify the cycle; the object is new on every read
     [
       cy.id,
       cy.runId,
@@ -168,6 +168,7 @@ function SuccessorPanel({
       cy.parentSourceSha256,
       cy.proposalId,
       cy.model,
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- the list is new on every read, its text is not
       cy.paths.join(':'),
     ],
   );

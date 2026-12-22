@@ -112,8 +112,8 @@ export function DelegatedWork({
         lineage: authorizations,
         proposal: proposalView(prop, session),
       };
-      // eslint-disable-next-line react-hooks/exhaustive-deps -- these fields identify the session; the object is new on every read
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- these fields identify the session; the object is new on every read
     [sessionId, session.revision, session.bindingSha256, session.current],
   );
   const q = useProjectQuery('delegated-work:' + sessionId + ':' + session.revision, read);
