@@ -451,6 +451,54 @@ public sealed class JobStoreTests(TestDatabase db) : IClassFixture<TestDatabase>
     }
 
     [Fact]
+    public async Task A_next_step_ends_once_and_a_restart_stops_a_pending_one_with_a_visible_event()
+    {
+        var store = db.Get<Application.Jobs.IJobStore>();
+        var now = DateTimeOffset.UtcNow;
+        var project = Project.Create(HexId.New(), "Next step", "objective", now);
+        await using (var context = await db.Contexts.CreateDbContextAsync(Token))
+        {
+            context.Projects.Add(project);
+            await context.SaveChangesAsync(Token);
+        }
+
+        var jobs = Enumerable.Range(0, 3).Select(_ => Job.Create("kind.next", project.Id, "{}", null, 1, now)).ToArray();
+        foreach (var job in jobs)
+        {
+            job.Admit(now);
+            job.Start(now);
+            await store.AddAsync(job, null, Token);
+        }
+
+        jobs[0].Succeed(now); // Starts nothing.
+        jobs[1].Succeed(now, hasNextStep: true);
+        jobs[2].Succeed(now, hasNextStep: true);
+        foreach (var job in jobs)
+        {
+            await store.SaveAsync(job, null, Token);
+        }
+
+        Assert.False(await store.EndNextStepAsync(jobs[0].Id, JobNextStep.Done, null, Token));
+        Assert.True(await store.EndNextStepAsync(jobs[1].Id, JobNextStep.Done, null, Token));
+        Assert.False(await store.EndNextStepAsync(jobs[1].Id, JobNextStep.Stopped, null, Token));
+        await store.InterruptUnfinishedAsync(now, Token);
+        await store.InterruptUnfinishedAsync(now, Token); // A second restart must not report it again.
+
+        var saved = new List<Job>();
+        foreach (var job in jobs)
+        {
+            saved.Add((await store.FindAsync(job.Id, Token))!);
+        }
+
+        Assert.Equal([null, JobNextStep.Done, JobNextStep.Stopped], saved.Select(j => j.NextStep));
+        Assert.All(saved, j => Assert.Equal(JobState.Succeeded, j.State));
+        await using var read = await db.Contexts.CreateDbContextAsync(Token);
+        var stopped = Assert.Single(await read.ActivityEvents
+            .Where(e => e.ProjectId == project.Id && e.Kind == "JobNextStepStopped").ToListAsync(Token));
+        Assert.Equal(jobs[2].Id.Value, stopped.ReferenceId);
+    }
+
+    [Fact]
     public async Task Activity_is_read_in_sequence_order_after_a_cursor()
     {
         var project = Project.Create(HexId.New(), "Activity", "objective", DateTimeOffset.UtcNow);

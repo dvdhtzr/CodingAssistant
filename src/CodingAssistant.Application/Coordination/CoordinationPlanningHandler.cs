@@ -68,8 +68,10 @@ internal sealed class CoordinationPlanningHandler(
         return JobOutcome.Success;
     }
 
+    public bool HasNextStep(JobContext job) => job.ProjectId is not null;
+
     public Task AfterSucceededAsync(JobContext job, CancellationToken cancellation) =>
-        job.ProjectId is { } project && !cancellation.IsCancellationRequested
+        job.ProjectId is { } project
             ? wake.AfterCommitAsync(project) : Task.CompletedTask;
 
     private async Task RequireModelAsync(JobContext job, CoordinationPlanningInput input, CancellationToken cancellation)

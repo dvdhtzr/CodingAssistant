@@ -90,6 +90,9 @@ public sealed class RepairCycleHandler(IRepairCycleStore store, ISoftwareRepaire
         }
     }
 
+    public bool HasNextStep(JobContext job) =>
+        job.ProjectId is not null && job.Payload<RepairCycleJob>().Binding.DelegatedOrigin?.Lineage is not null;
+
     public async Task AfterSucceededAsync(JobContext job, CancellationToken cancellation)
     {
         var binding = job.Payload<RepairCycleJob>().Binding;

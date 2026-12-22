@@ -140,6 +140,9 @@ public sealed class CollaborationDecisionHandler(ICollaborationDecisionStore sto
         return JobOutcome.Success;
     }
 
+    public bool HasNextStep(JobContext job) =>
+        job.ProjectId is not null && job.Payload<CollaborationDecisionBinding>().Continuation is not null;
+
     public async Task AfterSucceededAsync(JobContext job, CancellationToken cancellation)
     {
         if (job.Payload<CollaborationDecisionBinding>().Continuation is { } intent && job.ProjectId is { } project)
