@@ -1,31 +1,16 @@
 name: M0 Model-Free Checks
 
+# Started by hand only: the owner chose on 2026-12-22 to test on their own computer.
 on:
-  push:
-    branches: [main]
-    # Documentation-only merges do not change model-free behavior.
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
-      - 'LICENSE'
-  pull_request:
-    branches: [main]
-    types: [closed]
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
-      - 'LICENSE'
   workflow_dispatch:
 
-# No concurrency cancellation on the comprehensive gate: every main merge
-# runs it to completion so each commit keeps its own model-free check.
+# No concurrency cancellation: every run that is started finishes.
 
 permissions:
   contents: read
 
 jobs:
   unit-and-syntax:
-    if: github.event_name != 'pull_request' || github.event.pull_request.merged == true
     name: Root app checks / ${{ matrix.os }}
     strategy:
       fail-fast: false

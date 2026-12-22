@@ -1,12 +1,7 @@
 name: M0.7 Runtime Image Smoke
 
+# Started by hand only: the owner chose on 2026-12-22 to test on their own computer.
 on:
-  push:
-    branches: [main]
-    # Only rebuild/verify the offline runtime image when its recipe changes.
-    paths:
-      - 'infra/runtime/**'
-      - '.github/workflows/m0-runtime-image.yml'
   workflow_dispatch:
 
 concurrency:

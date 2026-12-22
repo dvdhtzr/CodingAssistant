@@ -1,14 +1,7 @@
 name: AET-8 real trusted sandbox regression
 
+# Started by hand only: the owner chose on 2026-12-22 to test on their own computer.
 on:
-  push:
-    branches: [main]
-    # Only run the trusted sandbox regression when its guest/tools/test change.
-    paths:
-      - 'tools/m4/**'
-      - 'tests/m4/run_aet8_trusted_ci.mjs'
-      - 'src/CodingAssistant.Web/tests/browser/fixtures/calculation-journal/**'
-      - '.github/workflows/aet8-trusted-runtime.yml'
   workflow_dispatch:
 
 concurrency:

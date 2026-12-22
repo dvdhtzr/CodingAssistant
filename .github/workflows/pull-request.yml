@@ -1,25 +1,21 @@
 name: Pull request check
 
-# The fast check of an open pull request to main: one Linux run, no model, no browser, no generated code.
-# m0-tests.yml still runs the full set, on Windows too, after a merge.
+# The fast check of a branch: one Linux run, no model, no browser, no generated code.
+# m0-tests.yml runs the full set, on Windows too.
+# Started by hand only: the owner chose on 2026-12-22 to test on their own computer.
 on:
-  pull_request:
-    branches: [main]
-    # "edited" is there for a stacked pull request whose base changes to main when the one below it merges.
-    types: [opened, synchronize, reopened, ready_for_review, edited]
+  workflow_dispatch:
 
 # A newer commit replaces the run of the older one.
 concurrency:
-  group: pull-request-${{ github.event.pull_request.number }}
-  cancel-in-progress: ${{ github.event.action != 'edited' || github.event.changes.base != null }}
+  group: pull-request-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
   fast-check:
-    # Editing only the title or the text changes nothing to check.
-    if: github.event.action != 'edited' || github.event.changes.base != null
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

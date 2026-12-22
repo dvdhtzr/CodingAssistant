@@ -1,12 +1,7 @@
 name: Order pricing static acceptance
 
+# Started by hand only: the owner chose on 2026-12-22 to test on their own computer.
 on:
-  push:
-    branches: [main]
-    # Only run when this frozen fixture or its workflow changes.
-    paths:
-      - 'benchmarks/fixtures/04-order-pricing/**'
-      - '.github/workflows/order-pricing-acceptance.yml'
   workflow_dispatch:
 
 concurrency:
