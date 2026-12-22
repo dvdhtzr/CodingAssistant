@@ -8,13 +8,6 @@ namespace CodingAssistant.Host.Tests;
 
 public sealed partial class VerificationScopeTests
 {
-    private static readonly string[] EvaluationCases =
-    [
-        "mouse_2_plus_3_equals_5", "keyboard_12_5_divided_by_2", "decimal_0_1_plus_0_2",
-        "backspace_and_divide_by_zero", "back_and_history_recall", "history_survives_page_reload",
-        "history_survives_browser_restart",
-    ];
-
     private async Task<EvaluationPlanningInput> EvaluationInputAsync()
     {
         var (project, run, _) = await SeedAsync();

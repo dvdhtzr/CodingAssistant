@@ -13,39 +13,6 @@ namespace CodingAssistant.Host.Tests;
 
 public sealed partial class VerificationScopeTests
 {
-    private sealed class MappingDriverFixture : IBehavioralDriverEvidenceSource
-    {
-        internal bool Available { get; set; } = true;
-        internal string Evidence { get; set; } = Sha256Hex.Of("fixture driver evidence").Value;
-        internal bool RestartQualified { get; set; } = true;
-
-        internal Func<CancellationToken, Task>? BeforeReturn { get; set; }
-
-        public async Task<BehavioralDriverSnapshot> CaptureAsync(AppDbContext context, string evaluatorSha256, CancellationToken cancellation)
-        {
-            cancellation.ThrowIfCancellationRequested();
-            if (!Available)
-            {
-                throw new DomainException(ErrorCode.EvaluationBinderProvenanceRequired);
-            }
-
-            var binding = new BehavioralDriverBinding("trusted-calculation-driver-binding-v1", evaluatorSha256, Evidence,
-                RestartQualified ? ["FreshIsolatedSession", "NewBrowserProcessSamePrivateProfile"] : ["FreshIsolatedSession"]);
-            if (BeforeReturn is { } pause)
-            {
-                await pause(cancellation);
-            }
-
-            return new BehavioralDriverSnapshot(binding, _ =>
-            {
-                if (!Available || Evidence != binding.EvidenceSha256)
-                {
-                    throw new DomainException(ErrorCode.EvaluationBinderProvenanceInvalid);
-                }
-            }, () => { });
-        }
-    }
-
     [Fact]
     public async Task Owner_mapping_approval_is_exact_durable_revocable_and_never_coverage_authority()
     {

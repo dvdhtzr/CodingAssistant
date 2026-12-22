@@ -9,6 +9,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="CodingAssistant.Application.Tests" />
     <InternalsVisibleTo Include="CodingAssistant.Host.Tests" />
+    <InternalsVisibleTo Include="CodingAssistant.Campaigns.Tests" />
   </ItemGroup>
   <ItemGroup>
     <!-- Fixed, repository-owned skill content; hashes are pinned in SkillCatalog. -->
