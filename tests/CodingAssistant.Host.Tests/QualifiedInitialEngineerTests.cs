@@ -16,6 +16,7 @@ using CodingAssistant.Host.Composition;
 using CodingAssistant.Host.Configuration;
 using CodingAssistant.Infrastructure;
 using CodingAssistant.Infrastructure.Persistence;
+using CodingAssistant.Tests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using static CodingAssistant.Host.Tests.PlanningEndpointTests;
@@ -339,7 +340,7 @@ public sealed partial class QualifiedInitialEngineerTests
         var runId = (await started.Content.ReadFromJsonAsync<JsonElement>(Token)).GetProperty("run").GetProperty("id").GetString()!;
         await using var db = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token);
         var run = await db.EngineeringRuns.AsNoTracking().SingleAsync(r => r.Id == runId, Token);
-        await host.Services.GetRequiredService<IJobQueue>().WaitAsync(run.JobId!.Value, Token).WaitAsync(TimeSpan.FromSeconds(30), Token);
+        await host.Services.GetRequiredService<IJobQueue>().WaitAsync(run.JobId!.Value, Token).WaitAsync(TestLimits.Stuck, Token);
         return (project, runId);
     }
 

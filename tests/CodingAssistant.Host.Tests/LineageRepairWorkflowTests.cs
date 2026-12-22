@@ -13,6 +13,7 @@ using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Review;
 using CodingAssistant.Infrastructure.Persistence;
+using CodingAssistant.Tests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -24,7 +25,7 @@ public sealed class LineageRepairWorkflowTests(TestHost testHost) : Verification
     {
         var store = host.Services.GetRequiredService<IRepairRecheckStore>();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(20));
+        timeout.CancelAfter(TestLimits.Stuck);
         while (true)
         {
             var recheck = await store.LatestAsync(project, JobId.Parse(cycle), timeout.Token);
@@ -41,7 +42,7 @@ public sealed class LineageRepairWorkflowTests(TestHost testHost) : Verification
         ProjectId project, string authorityId)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(20));
+        timeout.CancelAfter(TestLimits.Stuck);
         while (true)
         {
             var view = await store.GetAsync(project, authorityId, timeout.Token);
@@ -78,10 +79,10 @@ public sealed class LineageRepairWorkflowTests(TestHost testHost) : Verification
             var cycle = await AdmitLineageAsync(client, url, request);
             var jobs = host.Services.GetRequiredService<JobRunner>();
             Assert.Equal(JobState.Succeeded, (await jobs.WaitAsync(JobId.Parse(cycle.Id), Token)
-                .WaitAsync(TimeSpan.FromSeconds(20), Token)).State);
+                .WaitAsync(TestLimits.Stuck, Token)).State);
             var recheck = await AwaitLineageRecheckAsync(project, cycle.Id);
             Assert.Equal(JobState.Succeeded, (await jobs.WaitAsync(JobId.Parse(recheck.Id), Token)
-                .WaitAsync(TimeSpan.FromSeconds(20), Token)).State);
+                .WaitAsync(TestLimits.Stuck, Token)).State);
             var saved = await host.Services.GetRequiredService<IRepairRecheckStore>().GetAsync(project, JobId.Parse(recheck.Id), Token);
             var finding = Assert.Single(saved.Findings!);
             Assert.Equal(verdict, finding.Verdict);
@@ -208,7 +209,7 @@ public sealed class LineageRepairWorkflowTests(TestHost testHost) : Verification
         try
         {
             var cycle = await AdmitLineageAsync(client, LineageUrl(project, session), request);
-            await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(20), Token);
+            await gate.Entered.Task.WaitAsync(TestLimits.Stuck, Token);
             var recheck = await AwaitLineageRecheckAsync(project, cycle.Id);
             var store = host.Services.GetRequiredService<ILineageRepairStore>();
             var current = await store.GetAsync(project, request.GrantId!, Token);
@@ -218,7 +219,7 @@ public sealed class LineageRepairWorkflowTests(TestHost testHost) : Verification
             Assert.Single(revoked.Admissions);
             gate.Release.TrySetResult();
             var completed = await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(recheck.Id), Token)
-                .WaitAsync(TimeSpan.FromSeconds(20), Token);
+                .WaitAsync(TestLimits.Stuck, Token);
             Assert.Equal(JobState.Failed, completed.State);
             var saved = await host.Services.GetRequiredService<IRepairRecheckStore>().GetAsync(project, JobId.Parse(recheck.Id), Token);
             Assert.Null(saved.Findings);
@@ -250,7 +251,7 @@ public sealed class LineageRepairWorkflowTests(TestHost testHost) : Verification
         try
         {
             var cycle = await AdmitLineageAsync(client, LineageUrl(project, session), request);
-            await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(20), Token);
+            await gate.Entered.Task.WaitAsync(TestLimits.Stuck, Token);
             var store = host.Services.GetRequiredService<IRepairCycleStore>();
             var jobId = JobId.Parse(cycle.Id);
             var work = await store.RequireWorkAsync(project, jobId, cycle.BindingSha256, Token);
@@ -288,7 +289,7 @@ public sealed class LineageRepairWorkflowTests(TestHost testHost) : Verification
 
             gate.Release.TrySetResult();
             var finished = await host.Services.GetRequiredService<JobRunner>().WaitAsync(jobId, Token)
-                .WaitAsync(TimeSpan.FromSeconds(20), Token);
+                .WaitAsync(TestLimits.Stuck, Token);
             Assert.Equal(JobState.Failed, finished.State);
             var child = await ReadSourceAsync(project, cycle.RunId);
             Assert.False(child.State.HasReviewableSource);

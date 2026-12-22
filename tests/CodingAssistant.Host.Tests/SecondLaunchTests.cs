@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain.Jobs;
+using CodingAssistant.Tests.Shared;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
@@ -17,7 +18,7 @@ public sealed class SecondLaunchTests
         var jobs = first.Services.GetRequiredService<JobRunner>();
         var started = first.Blocking.Started.Task;
         var id = await jobs.EnqueueAsync(BlockingJobHandler.Kind, project.Id, new { }, null, Token);
-        await started.WaitAsync(TimeSpan.FromSeconds(30), Token);
+        await started.WaitAsync(TestLimits.Stuck, Token);
 
         var (exit, errors) = await LaunchAsync(first.DataDirectory);
 
@@ -47,7 +48,7 @@ public sealed class SecondLaunchTests
         {
             var output = process.StandardOutput.ReadToEndAsync(Token);
             var errors = process.StandardError.ReadToEndAsync(Token);
-            await process.WaitForExitAsync(Token).WaitAsync(TimeSpan.FromSeconds(60), Token);
+            await process.WaitForExitAsync(Token).WaitAsync(TestLimits.Stuck, Token);
             _ = await output;
             return (process.ExitCode, await errors);
         }

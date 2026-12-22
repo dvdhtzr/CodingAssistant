@@ -9,6 +9,7 @@ using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Tests.Shared;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CodingAssistant.Agents.Tests;
@@ -308,7 +309,7 @@ public sealed class SoftwareEngineerTests
         var agent = new SoftwareEngineerAgent(new AgentPipeline(invoker, NullLogger<AgentPipeline>.Instance, observer),
             new FakeInspector());
 
-        var result = await agent.ImplementAsync(request, Token).WaitAsync(TimeSpan.FromSeconds(5), Token);
+        var result = await agent.ImplementAsync(request, Token).WaitAsync(TestLimits.Stuck, Token);
 
         Assert.Equal(Sha256Hex.Of(Valid).Value, result.ResponseSha256);
         Assert.Equal(2, receipts.Count);
@@ -344,7 +345,7 @@ public sealed class SoftwareEngineerTests
         var agent = new SoftwareEngineerAgent(new AgentPipeline(invoker, NullLogger<AgentPipeline>.Instance, observer),
             new FakeInspector());
 
-        var result = await agent.ImplementAsync(request, Token).WaitAsync(TimeSpan.FromSeconds(5), Token);
+        var result = await agent.ImplementAsync(request, Token).WaitAsync(TestLimits.Stuck, Token);
 
         Assert.Equal(Sha256Hex.Of(Valid).Value, result.ResponseSha256);
         Assert.Equal(11, activity.Events.Count);

@@ -9,6 +9,7 @@ using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Infrastructure.Persistence;
+using CodingAssistant.Tests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -96,7 +97,7 @@ public sealed class DelegatedTriageWorkflowTests(TestHost testHost) : Verificati
         try
         {
             var view = await PostTriageAsync(client, TriageUrl(project, session), request);
-            await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(20), Token);
+            await gate.Entered.Task.WaitAsync(TestLimits.Stuck, Token);
             if (stop == "cancel")
             {
                 using var cancelled = await client.PostAsJsonAsync(CollaborationUrl(project) + "/" + session.Id + "/cancel",

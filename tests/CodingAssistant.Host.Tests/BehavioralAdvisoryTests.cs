@@ -8,6 +8,7 @@ using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Infrastructure.Execution;
 using CodingAssistant.Infrastructure.Persistence;
+using CodingAssistant.Tests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -192,7 +193,7 @@ public sealed class BehavioralAdvisoryTests(TestHost testHost) : VerificationSco
         var admission = await service.StartAsync(project, mapping.Id, Token);
         try
         {
-            await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
+            await gate.Entered.Task.WaitAsync(TestLimits.Stuck, Token);
             var mappings = local.Services.GetRequiredService<IBehavioralMappingStore>();
             Assert.Equal("Revoked", (await mappings.RevokeAsync(project, mapping.Id,
                 "REVOKE COVERAGE MAPPING " + mapping.Id, Token)).State);
@@ -237,7 +238,7 @@ public sealed class BehavioralAdvisoryTests(TestHost testHost) : VerificationSco
         var decision = service.ResolveAsync(project, admission.Id, discrepancy.DiscrepancySha256, discrepancy.Confirmation, Token);
         try
         {
-            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
+            await entered.Task.WaitAsync(TestLimits.Stuck, Token);
             var mappings = local.Services.GetRequiredService<IBehavioralMappingStore>();
             await mappings.RevokeAsync(project, mapping.Id, "REVOKE COVERAGE MAPPING " + mapping.Id, Token);
         }

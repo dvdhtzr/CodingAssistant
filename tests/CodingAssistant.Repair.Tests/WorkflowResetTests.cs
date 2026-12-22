@@ -146,7 +146,7 @@ public sealed class WorkflowResetTests(TestHost testHost) : VerificationScopeFix
         var jobs = host.Services.GetRequiredService<JobRunner>();
         var started = host.Blocking.Started.Task;
         var job = await jobs.EnqueueAsync(BlockingJobHandler.Kind, project, new { }, null, Token);
-        await started.WaitAsync(TimeSpan.FromSeconds(20), Token);
+        await started.WaitAsync(TestLimits.Stuck, Token);
         try
         {
             var before = await RowsAsync(project);
@@ -238,7 +238,7 @@ public sealed class WorkflowResetTests(TestHost testHost) : VerificationScopeFix
             var admitted = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
             var cycle = admitted.GetProperty("id").GetString()!;
             var repaired = await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycle), Token)
-                .WaitAsync(TimeSpan.FromSeconds(20), Token);
+                .WaitAsync(TestLimits.Stuck, Token);
             Assert.Equal(JobState.Succeeded, repaired.State);
             host.Chat.LeadReply = RecheckAddressedReply.Replace("{REVIEW}", classified.Snapshot.ReviewId, StringComparison.Ordinal);
             await RecheckToCompletionAsync(project, cycle, client);

@@ -4,6 +4,7 @@ using CodingAssistant.Agents.Ollama;
 using CodingAssistant.Application.Observatory;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Tests.Shared;
 
 namespace CodingAssistant.Agents.Tests;
 
@@ -154,7 +155,7 @@ public sealed class OllamaBoundedRoundTests
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
         await using var stream = new WaitingStream(Encoding.UTF8.GetBytes(Frame(false, "partial") + "\n"));
         var read = OllamaBoundedRoundReader.ReadAsync(stream, true, false, cancellation.Token);
-        await stream.Waiting.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+        await stream.Waiting.Task.WaitAsync(TestLimits.Stuck, Token);
         cancellation.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => read);
     }
@@ -172,7 +173,7 @@ public sealed class OllamaBoundedRoundTests
         var payload = Encoding.UTF8.GetBytes(Frame(false, secret) + "\n");
         await using var stream = new WaitingStream(payload);
         var read = OllamaBoundedRoundReader.ReadAsync(stream, true, false, cancellation.Token, observed);
-        await stream.Waiting.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+        await stream.Waiting.Task.WaitAsync(TestLimits.Stuck, Token);
         clock.Advance();
         var mid = Assert.Single(snapshots.Read(project));
         Assert.False(read.IsCompleted);

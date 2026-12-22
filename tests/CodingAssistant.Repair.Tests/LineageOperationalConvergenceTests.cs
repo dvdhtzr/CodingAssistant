@@ -7,6 +7,7 @@ using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Review;
 using CodingAssistant.Infrastructure.Persistence;
+using CodingAssistant.Tests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -60,7 +61,7 @@ public sealed class LineageOperationalConvergenceTests(TestHost testHost) : Veri
             host.Chat.DecisionGate = firstDecision;
             var calls = host.Chat.EngineerCalls;
             var first = await AdmitLineageAsync(client, LineageUrl(project, session), request);
-            await firstDecision.Entered.Task.WaitAsync(TimeSpan.FromSeconds(90), Token);
+            await firstDecision.Entered.Task.WaitAsync(TestLimits.Stuck, Token);
             var pending = await store.GetAsync(project, id, Token);
             Assert.True(pending.Current);
             Assert.Equal(RepairStrategies.Primary, pending.Convergence!.NextStrategy);
@@ -80,7 +81,7 @@ public sealed class LineageOperationalConvergenceTests(TestHost testHost) : Veri
             host.Chat.LeadReply = originalLead;
             host.Chat.DecisionGate = secondDecision;
             firstDecision.Release.TrySetResult();
-            await secondEngineer.Entered.Task.WaitAsync(TimeSpan.FromSeconds(90), Token);
+            await secondEngineer.Entered.Task.WaitAsync(TestLimits.Stuck, Token);
             var inFlight = await store.GetAsync(project, id, Token);
             Assert.Equal(2, inFlight.Admissions.Count);
             var second = inFlight.Admissions[^1];
@@ -107,7 +108,7 @@ public sealed class LineageOperationalConvergenceTests(TestHost testHost) : Veri
 
             if (budget == 3)
             {
-                await secondDecision.Entered.Task.WaitAsync(TimeSpan.FromSeconds(90), Token);
+                await secondDecision.Entered.Task.WaitAsync(TestLimits.Stuck, Token);
                 var next = await store.GetAsync(project, id, Token);
                 Assert.True(next.Current);
                 Assert.Equal(additional, Assert.Single(next.Convergence!.OpenConcerns));

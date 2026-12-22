@@ -5,6 +5,7 @@ using CodingAssistant.Application.Jobs;
 using CodingAssistant.Application.Review;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Tests.Shared;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
@@ -42,7 +43,7 @@ public sealed class DelegatedReviewWorkflowTests(TestHost testHost) : Verificati
                 var entry = Assert.Single(entries);
                 Assert.Equal(target, entry.Reviewer);
                 var finished = await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(entry.ReviewId), Token)
-                    .WaitAsync(TimeSpan.FromSeconds(20), Token);
+                    .WaitAsync(TestLimits.Stuck, Token);
                 Assert.Equal(JobState.Succeeded, finished.State);
                 Assert.Equal("Reviewed", Assert.Single(await store.ListAsync(project, session.Id, Token)).ReviewState);
             }
@@ -77,7 +78,7 @@ public sealed class DelegatedReviewWorkflowTests(TestHost testHost) : Verificati
         {
             var decision = await PostDecisionAsync(client, DecisionUrl(project, session), request);
             Assert.Equal(JobState.Succeeded, (await WaitDecisionAsync(decision)).State);
-            await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(20), Token);
+            await gate.Entered.Task.WaitAsync(TestLimits.Stuck, Token);
             var store = host.Services.GetRequiredService<IDelegatedReviewStore>();
             var dispatched = Assert.Single(await store.ListAsync(project, session.Id, Token));
             if (cancelSession)
@@ -96,7 +97,7 @@ public sealed class DelegatedReviewWorkflowTests(TestHost testHost) : Verificati
 
             gate.Release.TrySetResult();
             var finished = await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(dispatched.ReviewId), Token)
-                .WaitAsync(TimeSpan.FromSeconds(20), Token);
+                .WaitAsync(TestLimits.Stuck, Token);
             Assert.Equal(cancelSession ? JobState.Cancelled : JobState.Failed, finished.State);
             var readback = Assert.Single(await store.ListAsync(project, session.Id, Token));
             Assert.Equal(cancelSession ? "Cancelled" : "Failed", readback.ReviewState);

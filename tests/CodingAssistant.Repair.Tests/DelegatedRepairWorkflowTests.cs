@@ -12,6 +12,7 @@ using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Review;
 using CodingAssistant.Infrastructure.Persistence;
+using CodingAssistant.Tests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -70,7 +71,7 @@ public sealed class DelegatedRepairWorkflowTests(TestHost testHost) : Verificati
 
             var cycle = await StartDelegatedRepairAsync(project, session, request, client);
             var finished = await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycle.Id), Token)
-                .WaitAsync(TimeSpan.FromSeconds(20), Token);
+                .WaitAsync(TestLimits.Stuck, Token);
             Assert.Equal(JobState.Succeeded, finished.State);
             Assert.Equal(grant.Binding.GrantId, cycle.GrantId);
             var consumed = await ReadGrantAsync(project, session);
@@ -113,7 +114,7 @@ public sealed class DelegatedRepairWorkflowTests(TestHost testHost) : Verificati
         try
         {
             var cycle = await StartDelegatedRepairAsync(project, session, request, client);
-            await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(20), Token);
+            await gate.Entered.Task.WaitAsync(TestLimits.Stuck, Token);
             var grant = await ReadGrantAsync(project, session);
             using var revoked = await client.PostAsJsonAsync(GrantUrl(project, session) + "/" + grant.Binding.GrantId + "/revoke",
                 RevokeGrant(grant), Token);
@@ -124,7 +125,7 @@ public sealed class DelegatedRepairWorkflowTests(TestHost testHost) : Verificati
             Assert.False(stopped.CanAdmit);
             gate.Release.TrySetResult();
             var finished = await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycle.Id), Token)
-                .WaitAsync(TimeSpan.FromSeconds(20), Token);
+                .WaitAsync(TestLimits.Stuck, Token);
             Assert.Equal(JobState.Cancelled, finished.State);
             Assert.False((await ReadSourceAsync(project, cycle.RunId)).State.HasReviewableSource);
             Assert.Equal(cycle.Id, (await StartDelegatedRepairAsync(project, session, request, client)).Id);
@@ -154,7 +155,7 @@ public sealed class DelegatedRepairWorkflowTests(TestHost testHost) : Verificati
         try
         {
             var cycle = await StartDelegatedRepairAsync(project, session, request, client);
-            await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(20), Token);
+            await gate.Entered.Task.WaitAsync(TestLimits.Stuck, Token);
             var store = host.Services.GetRequiredService<IRepairCycleStore>();
             var jobId = JobId.Parse(cycle.Id);
             var work = await store.RequireWorkAsync(project, jobId, cycle.BindingSha256, Token);
@@ -210,7 +211,7 @@ public sealed class DelegatedRepairWorkflowTests(TestHost testHost) : Verificati
 
             gate.Release.TrySetResult();
             var finished = await host.Services.GetRequiredService<JobRunner>().WaitAsync(jobId, Token)
-                .WaitAsync(TimeSpan.FromSeconds(20), Token);
+                .WaitAsync(TestLimits.Stuck, Token);
             Assert.Equal(JobState.Failed, finished.State);
             var child = await ReadSourceAsync(project, cycle.RunId);
             Assert.False(child.State.HasReviewableSource);

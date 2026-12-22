@@ -270,7 +270,7 @@ public abstract partial class VerificationScopeFixture(TestHost testHost) : ICla
 
     private protected async Task<Job> WaitDecisionAsync(CollaborationDecisionView decision) =>
         await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(decision.Id), Token)
-            .WaitAsync(TimeSpan.FromSeconds(20), Token);
+            .WaitAsync(TestLimits.Stuck, Token);
 
     // Used by CollaborationWorkflowTests
 
@@ -347,7 +347,7 @@ public abstract partial class VerificationScopeFixture(TestHost testHost) : ICla
         var response = await client.PostAsJsonAsync(LeadUrl(project), await LeadRequestAsync(project, run), Token);
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
         var admitted = (await response.Content.ReadFromJsonAsync<LeadReviewView>(cancellationToken: Token))!;
-        var finished = await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(admitted.Id), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+        var finished = await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(admitted.Id), Token).WaitAsync(TestLimits.Stuck, Token);
         Assert.Equal(JobState.Succeeded, finished.State);
         return (await client.GetFromJsonAsync<LeadReviewView>(LeadUrl(project) + "/" + admitted.Id, Token))!;
     }
@@ -358,7 +358,7 @@ public abstract partial class VerificationScopeFixture(TestHost testHost) : ICla
         string id, Func<LineageRepairView, bool> condition)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(90));
+        timeout.CancelAfter(TestLimits.Stuck);
         LineageRepairView? last = null;
         try
         {

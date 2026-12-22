@@ -5,6 +5,7 @@ using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Review;
+using CodingAssistant.Tests.Shared;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
@@ -60,7 +61,7 @@ public sealed class LineageMultiAssignmentAcceptanceTests(TestHost testHost) : V
             host.Chat.DecisionGate = gate;
             var calls = host.Chat.EngineerCalls;
             var first = await AdmitLineageAsync(client, LineageUrl(project, session), request);
-            await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(90), Token);
+            await gate.Entered.Task.WaitAsync(TestLimits.Stuck, Token);
             var store = host.Services.GetRequiredService<ILineageRepairStore>();
             var pending = await store.GetAsync(project, request.GrantId!, Token);
             Assert.True(pending.Current);

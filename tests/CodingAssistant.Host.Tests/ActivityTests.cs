@@ -4,6 +4,7 @@ using System.Text.Json;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Host.Activity;
+using CodingAssistant.Tests.Shared;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,8 +15,6 @@ public sealed class ActivityTests(TestHost host) : IClassFixture<TestHost>
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(15);
-
     [Fact]
     public async Task Job_activity_is_readable_in_order_through_the_api()
     {
@@ -23,7 +22,7 @@ public sealed class ActivityTests(TestHost host) : IClassFixture<TestHost>
         var jobs = host.Services.GetRequiredService<IJobQueue>();
 
         var id = await jobs.EnqueueAsync(EchoJobHandler.Kind, project.Id, new EchoPayload(false), null, Token);
-        var finished = await jobs.WaitAsync(id, Token).WaitAsync(Timeout, Token);
+        var finished = await jobs.WaitAsync(id, Token).WaitAsync(TestLimits.Stuck, Token);
         var page = await host.CreateAuthenticatedClient()
             .GetFromJsonAsync<JsonElement>($"/api/projects/{project.Id}/activity", Token);
 
@@ -40,7 +39,7 @@ public sealed class ActivityTests(TestHost host) : IClassFixture<TestHost>
         var project = await host.SeedProjectAsync();
         var jobs = host.Services.GetRequiredService<IJobQueue>();
         await jobs.WaitAsync(await jobs.EnqueueAsync(EchoJobHandler.Kind, project.Id, new EchoPayload(false), null, Token), Token)
-            .WaitAsync(Timeout, Token);
+            .WaitAsync(TestLimits.Stuck, Token);
         var client = host.CreateAuthenticatedClient();
 
         var first = await client.GetFromJsonAsync<JsonElement>($"/api/projects/{project.Id}/activity?limit=1", Token);
@@ -74,7 +73,7 @@ public sealed class ActivityTests(TestHost host) : IClassFixture<TestHost>
         var jobs = host.Services.GetRequiredService<IJobQueue>();
         await jobs.EnqueueAsync(EchoJobHandler.Kind, project.Id, new EchoPayload(false), null, Token);
 
-        Assert.Equal(project.Id.Value, await hinted.Task.WaitAsync(Timeout, Token));
+        Assert.Equal(project.Id.Value, await hinted.Task.WaitAsync(TestLimits.Stuck, Token));
     }
 
     [Fact]

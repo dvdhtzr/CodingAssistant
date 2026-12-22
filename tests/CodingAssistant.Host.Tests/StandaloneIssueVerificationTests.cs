@@ -7,6 +7,7 @@ using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Review;
 using CodingAssistant.Infrastructure.Persistence;
+using CodingAssistant.Tests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -35,7 +36,7 @@ public sealed class StandaloneIssueVerificationTests(TestHost testHost) : Verifi
             var cycle = await AdmitRepairAsync(project, client, RepairRequest(proposal, "index.html"));
             var jobs = host.Services.GetRequiredService<JobRunner>();
             Assert.Equal(JobState.Succeeded, (await jobs.WaitAsync(JobId.Parse(Field(cycle, "id")), Token)
-                .WaitAsync(TimeSpan.FromSeconds(20), Token)).State);
+                .WaitAsync(TestLimits.Stuck, Token)).State);
             var candidateId = Field(cycle, "runId");
             var candidate = await ReadSourceAsync(project, candidateId);
             var request = new VerifyIssueRequest(issue.Id, run, IssueDispositionState.ReferencesDigest(issue),
@@ -48,7 +49,7 @@ public sealed class StandaloneIssueVerificationTests(TestHost testHost) : Verifi
             admitted.EnsureSuccessStatusCode();
             var result = (await admitted.Content.ReadFromJsonAsync<IssueVerificationView>(Token))!;
             Assert.Equal(JobState.Succeeded, (await jobs.WaitAsync(JobId.Parse(result.Id), Token)
-                .WaitAsync(TimeSpan.FromSeconds(20), Token)).State);
+                .WaitAsync(TestLimits.Stuck, Token)).State);
             var read = (await client.GetFromJsonAsync<IssueVerificationView>(url + "/verifications/" + result.Id, Token))!;
             Assert.True(read.Current);
             Assert.False(read.Verified);

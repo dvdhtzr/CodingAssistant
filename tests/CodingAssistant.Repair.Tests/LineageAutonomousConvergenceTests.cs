@@ -53,7 +53,7 @@ public sealed class LineageAutonomousConvergenceTests(TestHost testHost) : Verif
             var calls = host.Chat.EngineerCalls;
             var decisionCalls = host.Chat.DecisionCalls;
             var first = await AdmitLineageAsync(client, LineageUrl(project, session), request);
-            await decisionGate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(90), Token);
+            await decisionGate.Entered.Task.WaitAsync(TestLimits.Stuck, Token);
             var pending = await store.GetAsync(project, id, Token);
             Assert.True(pending.Current);
             Assert.True(pending.AutomaticContinuationEnabled);
@@ -103,7 +103,7 @@ public sealed class LineageAutonomousConvergenceTests(TestHost testHost) : Verif
             decisionGate.Release.TrySetResult();
             if (outcome == "Revoke")
             {
-                await engineerGate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(90), Token);
+                await engineerGate.Entered.Task.WaitAsync(TestLimits.Stuck, Token);
                 var inFlight = await store.GetAsync(project, id, Token);
                 Assert.Equal(2, inFlight.Admissions.Count);
                 Assert.Equal(6, inFlight.Convergence!.RemainingAdmissions);
@@ -111,7 +111,7 @@ public sealed class LineageAutonomousConvergenceTests(TestHost testHost) : Verif
                     inFlight.ApprovalSha256, "REVOKE LINEAGE REPAIR " + inFlight.ApprovalSha256), Token);
                 engineerGate.Release.TrySetResult();
                 var stopped = await host.Services.GetRequiredService<JobRunner>().WaitAsync(
-                    JobId.Parse(inFlight.Admissions[^1].JobId), Token).WaitAsync(TimeSpan.FromSeconds(60), Token);
+                    JobId.Parse(inFlight.Admissions[^1].JobId), Token).WaitAsync(TestLimits.Stuck, Token);
                 Assert.Equal(JobState.Failed, stopped.State);
             }
 

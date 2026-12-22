@@ -10,6 +10,7 @@ using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Infrastructure.Execution;
 using CodingAssistant.Infrastructure.Persistence;
 using CodingAssistant.Infrastructure.Storage;
+using CodingAssistant.Tests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -236,7 +237,7 @@ public sealed partial class VerificationScopeTests
             {
                 if (interrupt)
                 {
-                    await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(15), Token);
+                    await gate.Entered.Task.WaitAsync(TestLimits.Stuck, Token);
                     await service.CancelAsync(first.Project, started.Run.Id, Token);
                 }
             }

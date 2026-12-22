@@ -7,6 +7,7 @@ using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Host.Composition;
 using CodingAssistant.Host.Configuration;
+using CodingAssistant.Tests.Shared;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
@@ -54,11 +55,11 @@ public sealed class ProjectEndpointTests(TestHost host) : IClassFixture<TestHost
         var project = await host.SeedProjectAsync();
         var jobs = host.Services.GetRequiredService<IJobQueue>();
         var id = await jobs.EnqueueAsync(BlockingJobHandler.Kind, project.Id, new { }, null, Token);
-        await host.Blocking.Started.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
+        await host.Blocking.Started.Task.WaitAsync(TestLimits.Stuck, Token);
 
         var busy = await host.CreateAuthenticatedClient().DeleteAsync($"/api/projects/{project.Id}", Token);
         host.Blocking.Release();
-        await jobs.WaitAsync(id, Token).WaitAsync(TimeSpan.FromSeconds(10), Token);
+        await jobs.WaitAsync(id, Token).WaitAsync(TestLimits.Stuck, Token);
         var deleted = await host.CreateAuthenticatedClient().DeleteAsync($"/api/projects/{project.Id}", Token);
 
         Assert.Equal(HttpStatusCode.Conflict, busy.StatusCode);

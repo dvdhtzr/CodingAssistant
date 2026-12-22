@@ -10,6 +10,7 @@ using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Review;
 using CodingAssistant.Infrastructure.Persistence;
+using CodingAssistant.Tests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -96,7 +97,7 @@ public sealed class StagedRepairWorkflowTests(TestHost testHost) : VerificationS
             var failedCycle = JobId.Parse(Field(failed, "id"));
             failedChild = Field(failed, "runId");
             var failedJob = await host.Services.GetRequiredService<JobRunner>().WaitAsync(failedCycle, Token)
-                .WaitAsync(TimeSpan.FromSeconds(20), Token);
+                .WaitAsync(TestLimits.Stuck, Token);
             Assert.Equal(JobState.Failed, failedJob.State);
             Assert.Equal("MODEL_OUTPUT_REJECTED", failedJob.ErrorCode);
             Assert.Equal(3, host.Chat.EngineerCalls - beforeCalls);
@@ -160,7 +161,7 @@ public sealed class StagedRepairWorkflowTests(TestHost testHost) : VerificationS
             child = Field(admitted, "runId");
             cycle = Field(admitted, "id");
             Assert.Equal(StagedRepairProtocol.Version, Field(admitted, "stagedProtocol"));
-            await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(20), Token);
+            await gate.Entered.Task.WaitAsync(TestLimits.Stuck, Token);
             var during = await ReadSourceAsync(project, child);
             Assert.Equal(parent.State.SourceFingerprint(), during.State.SourceFingerprint());
             Assert.False(during.State.HasReviewableSource);
@@ -195,7 +196,7 @@ public sealed class StagedRepairWorkflowTests(TestHost testHost) : VerificationS
             }
 
             gate.Release.TrySetResult();
-            var job = await runner.WaitAsync(JobId.Parse(cycle), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+            var job = await runner.WaitAsync(JobId.Parse(cycle), Token).WaitAsync(TestLimits.Stuck, Token);
             Assert.Equal(control switch
             {
                 "success" or "successor" => JobState.Succeeded,

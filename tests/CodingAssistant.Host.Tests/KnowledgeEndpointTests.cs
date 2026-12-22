@@ -115,7 +115,7 @@ public sealed class KnowledgeEndpointTests
         var pending = indexer.IndexAsync(request, cancellation.Token);
         try
         {
-            await handler.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
+            await handler.Entered.Task.WaitAsync(TestLimits.Stuck, Token);
             await cancellation.CancelAsync();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
         }

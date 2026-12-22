@@ -9,6 +9,7 @@ using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Infrastructure.Persistence;
+using CodingAssistant.Tests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -54,7 +55,7 @@ public sealed class CollaborationDecisionWorkflowTests(TestHost testHost) : Veri
         Assert.Equal("ReviewAdmitted", view.ReviewDispatchState);
         Assert.Equal(dispatched.ReviewId, view.ReviewId);
         var reviewJob = await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(dispatched.ReviewId), Token)
-            .WaitAsync(TimeSpan.FromSeconds(20), Token);
+            .WaitAsync(TestLimits.Stuck, Token);
         Assert.Equal(JobState.Succeeded, reviewJob.State);
         Assert.False(dispatched.RepairAuthorized);
         var replayResponse = await client.PostAsync(DecisionUrl(project, session) + "/" + decision.Id + "/review", null, Token);
@@ -151,7 +152,7 @@ public sealed class CollaborationDecisionWorkflowTests(TestHost testHost) : Veri
         try
         {
             var decision = await PostDecisionAsync(client, url, request);
-            await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(20), Token);
+            await gate.Entered.Task.WaitAsync(TestLimits.Stuck, Token);
             Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(url, request with { RequestId = HexId.New() }, Token)).StatusCode);
             if (cancelSession)
             {
