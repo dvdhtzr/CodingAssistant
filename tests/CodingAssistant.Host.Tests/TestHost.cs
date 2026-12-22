@@ -9,6 +9,7 @@ using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Projects;
 using CodingAssistant.Infrastructure.Persistence;
+using CodingAssistant.Infrastructure.Storage;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -135,6 +136,21 @@ public sealed class TestHost : WebApplicationFactory<Program>
                 QualificationChatFactory?.Invoke(Chat, provider.GetRequiredService<ILoggerFactory>()) ?? Chat);
             services.AddSingleton<Application.Atlas.IGitHubArchiveDownloader>(Archives);
             QualificationServices?.Invoke(services);
+        });
+    }
+
+    /// <summary>
+    /// A differently configured host on this host's data directory while both are up. The product refuses
+    /// that, because startup recovery would interrupt this host's jobs; use it only when none are unfinished.
+    /// </summary>
+    public WebApplicationFactory<Program> Alongside(Action<IWebHostBuilder> configure)
+    {
+        _ = Services; // Starts this host first, so it creates the private data directory.
+        var separate = Directory.CreateDirectory(Path.Combine(_dataDirectory, "alongside")).FullName;
+        return WithWebHostBuilder(builder =>
+        {
+            configure(builder);
+            builder.ConfigureTestServices(services => services.AddSingleton(_ => new DataDirectoryLease(separate)));
         });
     }
 
@@ -268,10 +284,18 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
 
     public int TriageCalls => Volatile.Read(ref _triageCalls);
     public ReplyGate? TriageGate { get; set; }
+
+    /// <summary>Classification answers to use before falling back to <see cref="TriageReply"/>.</summary>
+    public ConcurrentQueue<string> TriageReplies { get; } = new();
+
     public string TriageReply { get; set; } = """{"classification":"ImplementationDefect","rationale":"The cited listing logic needs a scoped correction.","rootCauseHypothesis":"The entry point may omit persisted notes."}""";
 
     public int DecisionCalls => Volatile.Read(ref _decisionCalls);
     public ReplyGate? DecisionGate { get; set; }
+
+    /// <summary>Decision answers to use before falling back to <see cref="DecisionReply"/>.</summary>
+    public ConcurrentQueue<string> DecisionReplies { get; } = new();
+
     public ReplyGate? DelegatedReviewGate { get; set; }
     public string DecisionReply { get; set; } = """{"toAgent":"ProductOwner","kind":"ReviewRequested","summary":"Inspect the saved source independently.","requestedRole":"LeadSoftwareEngineer"}""";
 
@@ -451,7 +475,8 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
                     await gate.Release.Task;
                 }
 
-                return new ChatResponse(new ChatMessage(ChatRole.Assistant, owner.DecisionReply));
+                return new ChatResponse(new ChatMessage(ChatRole.Assistant,
+                    owner.DecisionReplies.TryDequeue(out var decision) ? decision : owner.DecisionReply));
             }
 
             if (instructions.Contains("Classify the exact independent review finding as Technical Lead.", StringComparison.Ordinal))
@@ -463,7 +488,8 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
                     await triageGate.Release.Task;
                 }
 
-                return new ChatResponse(new ChatMessage(ChatRole.Assistant, owner.TriageReply));
+                return new ChatResponse(new ChatMessage(ChatRole.Assistant,
+                    owner.TriageReplies.TryDequeue(out var triage) ? triage : owner.TriageReply));
             }
 
             var reorganization = instructions.Contains("operational work plan", StringComparison.Ordinal)

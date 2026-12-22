@@ -1,3 +1,4 @@
+using CodingAssistant.Agents.Planning;
 using CodingAssistant.Application.Agents;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Primitives;
@@ -16,6 +17,8 @@ public sealed class RoleObservationCoverage
             (AgentRole.SolutionArchitect, AgentPurpose.Architecture, "solution-architect.recommendation") => AgentObservationOperation.SolutionArchitectRecommendation,
             (AgentRole.TechnicalLead, AgentPurpose.TechnicalLead, "technical-lead.plan") => AgentObservationOperation.TechnicalLeadPlan,
             (AgentRole.TechnicalLead, AgentPurpose.TechnicalLead, "technical-lead.reorganize") => AgentObservationOperation.TechnicalLeadReorganization,
+            (AgentRole.TechnicalLead, AgentPurpose.TechnicalLead, TechnicalLeadCommunicationAgent.Contract) => AgentObservationOperation.TechnicalLeadCommunication,
+            (AgentRole.TechnicalLead, AgentPurpose.TechnicalLead, DelegatedTriageAgent.Contract) => AgentObservationOperation.TechnicalLeadDelegatedTriage,
             (AgentRole.SoftwareEngineer, AgentPurpose.SoftwareEngineer, "software-engineer.implement") => AgentObservationOperation.SoftwareEngineerImplementation,
             (AgentRole.SoftwareEngineer, AgentPurpose.SoftwareEngineer, "software-engineer.repair") => AgentObservationOperation.SoftwareEngineerRepair,
             (AgentRole.SoftwareEngineer, AgentPurpose.DraftPlan, "draft.manifest") => AgentObservationOperation.DraftManifest,

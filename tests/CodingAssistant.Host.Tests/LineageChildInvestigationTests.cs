@@ -52,7 +52,7 @@ public sealed partial class VerificationScopeTests
     [Theory]
     [InlineData("ImplementationDefect", "ScopedRepairCandidate", 2)]
     [InlineData("NeedsVerification", "NeedsOwnerDecision", 2)]
-    [InlineData("Verified", "InvestigationStopped", 1)]
+    [InlineData("Verified", "InvestigationStopped", 3)]
     public async Task Fresh_child_reviews_and_investigation_are_automatic_exact_and_do_not_authorize_a_second_write(
         string classification, string expected, int triageCalls)
     {
