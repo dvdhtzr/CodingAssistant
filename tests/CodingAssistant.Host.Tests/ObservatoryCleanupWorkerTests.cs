@@ -161,7 +161,7 @@ public sealed class ObservatoryCleanupWorkerTests
             Assert.Equal(3, retention.Calls);
             Assert.Equal(1, retention.MaxActive);
             Assert.True(retention.FirstCancelled);
-            Assert.Equal(2, logs.Entries.Count(entry => entry.Contains("Optional Observatory cleanup unavailable.", StringComparison.Ordinal)));
+            Assert.Equal(2, logs.Entries.Count(entry => entry.Contains("Optional Observatory cleanup unavailable: ", StringComparison.Ordinal)));
             Assert.DoesNotContain(logs.Entries, entry => entry.Contains("fixture-private-canary", StringComparison.Ordinal));
         }
         finally

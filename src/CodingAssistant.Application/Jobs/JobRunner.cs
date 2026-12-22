@@ -232,6 +232,11 @@ public sealed partial class JobRunner(
         }
         catch (DomainException exception)
         {
+            if (exception.InnerException is { } cause)
+            {
+                LogHandlerRefused(job.Kind, job.Id.Value, exception.Error.Code, DomainException.CauseOf(cause));
+            }
+
             job.Fail(exception.Error, retryable: false, clock.GetUtcNow());
         }
         catch (Exception exception)
@@ -353,6 +358,9 @@ public sealed partial class JobRunner(
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Job handler {Kind} failed for job {JobId}")]
     private partial void LogHandlerFailed(Exception exception, string kind, string jobId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Job handler {Kind} stopped job {JobId} with {Code}, caused by {Cause}")]
+    private partial void LogHandlerRefused(string kind, string jobId, string code, string cause);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Job {JobId} could not be processed or saved")]
     private partial void LogProcessFailed(Exception exception, string jobId);

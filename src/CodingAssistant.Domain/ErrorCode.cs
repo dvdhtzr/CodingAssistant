@@ -167,7 +167,24 @@ public sealed record ErrorCode(string Code, ErrorCategory Category)
 }
 
 /// <summary>An expected, reportable failure carrying a catalogued <see cref="ErrorCode"/>.</summary>
-public sealed class DomainException(ErrorCode error) : Exception(error.Code)
+/// <param name="error">What the caller is told.</param>
+/// <param name="cause">The failure this one replaces. Log it only through <see cref="CauseOf"/>.</param>
+public sealed class DomainException(ErrorCode error, Exception? cause = null) : Exception(error.Code, cause)
 {
     public ErrorCode Error { get; } = error;
+
+    /// <summary>
+    /// The types of an exception and of the ones inside it, outermost first. Their messages can hold addresses,
+    /// paths or parsed content, which the logging policy keeps out of logs and records.
+    /// </summary>
+    public static string CauseOf(Exception exception)
+    {
+        var types = new List<string>();
+        for (var current = exception; current is not null && types.Count < 4; current = current.InnerException)
+        {
+            types.Add(current.GetType().Name);
+        }
+
+        return string.Join(" < ", types);
+    }
 }

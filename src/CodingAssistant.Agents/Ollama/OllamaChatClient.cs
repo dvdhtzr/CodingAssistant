@@ -98,7 +98,7 @@ public sealed partial class OllamaChatClient(string model, AgentPurpose purpose,
             catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                throw new DomainException(ErrorCode.LocalModelUnavailable);
+                throw new DomainException(ErrorCode.LocalModelUnavailable, exception);
             }
 
             outcome = "AnswerRejected";

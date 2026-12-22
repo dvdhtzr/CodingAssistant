@@ -1,7 +1,9 @@
 using System.Text.Json;
 using CodingAssistant.Application.Engineering;
+using CodingAssistant.Domain;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Primitives;
+using Microsoft.Extensions.Logging;
 
 namespace CodingAssistant.CodeAtlas;
 
@@ -10,7 +12,7 @@ namespace CodingAssistant.CodeAtlas;
 /// the changed paths and hashes, the source revision, and, when both graphs index cleanly, the graph delta and
 /// the new graph. An indexing failure never blocks the source save; the file ledger stays authoritative.
 /// </summary>
-public sealed class AtlasLedger : IAtlasLedger
+public sealed partial class AtlasLedger(ILogger<AtlasLedger> logger) : IAtlasLedger
 {
     public AtlasLedgerEntry? Next(string runId, int sequence, string workItemId, IReadOnlyList<EngineeringSourceFile> before,
         IReadOnlyList<EngineeringSourceFile> after, DateTimeOffset now)
@@ -72,25 +74,29 @@ public sealed class AtlasLedger : IAtlasLedger
         {
             graph = entry.GraphJson is null ? null : JsonSerializer.Deserialize<AtlasSnapshot>(entry.GraphJson);
         }
-        catch (JsonException)
+        catch (JsonException exception)
         {
-            throw new Domain.DomainException(Domain.ErrorCode.AtlasSnapshotCorrupt);
+            throw new DomainException(ErrorCode.AtlasSnapshotCorrupt, exception);
         }
 
         return graph is not null && graph.RunId == runId && graph.SourceRevision == entry.SourceRevision
             ? new AtlasReplayFrame(entry.Sequence, entry.WorkItemId, entry.SourceRevision, entry.CreatedUtc.UtcDateTime.ToString("O"), graph)
-            : throw new Domain.DomainException(Domain.ErrorCode.AtlasSnapshotCorrupt);
+            : throw new DomainException(ErrorCode.AtlasSnapshotCorrupt);
     }
 
-    private static AtlasSnapshot? TryIndex(string runId, IReadOnlyList<EngineeringSourceFile> files)
+    private AtlasSnapshot? TryIndex(string runId, IReadOnlyList<EngineeringSourceFile> files)
     {
         try
         {
             return CodeAtlasIndexer.Index(runId, files);
         }
-        catch (Exception)
+        catch (Exception exception)
         {
+            LogIndexFailed(runId, DomainException.CauseOf(exception));
             return null; // Indexing must never prevent saving authorized source.
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The source of run {RunId} could not be indexed: {Cause}")]
+    private partial void LogIndexFailed(string runId, string cause);
 }
