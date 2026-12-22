@@ -14,7 +14,7 @@ internal sealed record NativeMissingJournalBinding(NativeEvaluationIdentity Iden
 internal sealed record NativeMissingJournalPlan(NativeMissingJournalBinding Binding, string ObserverBindingSha256,
     string ObservationJson)
 {
-    internal const string Version = "native-qualification-missing-journal-v1";
+    internal const string Version = Persistence.NativeMissingJournalDisposition.Version;
     public string PlanSha256 => CanonicalJson.Hash(new
     {
         Version,

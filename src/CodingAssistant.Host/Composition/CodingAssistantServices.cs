@@ -20,6 +20,7 @@ using CodingAssistant.Infrastructure;
 using CodingAssistant.Infrastructure.Execution;
 using CodingAssistant.Infrastructure.Persistence;
 using CodingAssistant.Infrastructure.Storage;
+using CodingAssistant.NativePilot;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -95,6 +96,7 @@ public static partial class CodingAssistantServices
         }
 
         services.AddCodeAtlas();
+        services.AddNativePilotEvidence();
 
         if (options.M1Linux?.IsComplete() == true)
         {
@@ -158,7 +160,7 @@ public static partial class CodingAssistantServices
         await app.Services.GetRequiredService<ICollaborationStore>().RecoverAsync(cancellation);
         await app.Services.GetRequiredService<M1IntentService>().RecoverInterruptedAsync(cancellation);
         await app.Services.GetRequiredService<ISourceSmokeEvidenceStore>().RecoverAsync(cancellation);
-        await EfNativeEvaluationLedger.RecoverAsync(contexts, app.Services.GetRequiredService<TimeProvider>(), cancellation);
+        await app.Services.RecoverNativePilotAsync(cancellation);
         await app.Services.GetRequiredService<Application.Drafts.DraftService>().RecoverAsync(cancellation);
     }
 

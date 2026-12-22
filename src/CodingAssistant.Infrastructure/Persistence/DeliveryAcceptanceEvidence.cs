@@ -2,6 +2,7 @@ using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Execution;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Infrastructure.Execution;
 using Microsoft.EntityFrameworkCore;
 
 namespace CodingAssistant.Infrastructure.Persistence;
@@ -9,7 +10,7 @@ namespace CodingAssistant.Infrastructure.Persistence;
 /// <summary>Read-only planning history. No stored proposal or caller assertion can stand in for actual runtime evidence.</summary>
 internal static class DeliveryAcceptanceEvidence
 {
-    internal static async Task<DeliveryAcceptancePreparation> ReadAsync(AppDbContext db, ProjectId project,
+    internal static async Task<DeliveryAcceptancePreparation> ReadAsync(AppDbContext db, INativePlanReceipts receipts, ProjectId project,
         VerificationSource? source, bool current, BehavioralCoverageReadback? coverage, CancellationToken cancellation)
     {
         DeliveryNativePlan? plan = null;
@@ -24,7 +25,7 @@ internal static class DeliveryAcceptanceEvidence
                 try
                 {
                     identity.RequireValid();
-                    await EfNativeEvaluationLedger.RequireSuccessorReceiptAsync(db, review, identity, cancellation);
+                    await receipts.RequireAsync(db, review, identity, cancellation);
                     var proposal = await db.NativeExecutionProposals.SingleOrDefaultAsync(p => p.ReviewId == review.Id, cancellation);
                     var matches = current && coverage is { MatchesCurrentSavedEvidence: true } &&
                         identity.BehavioralReviewId == coverage.Authority.AdvisoryReviewId &&

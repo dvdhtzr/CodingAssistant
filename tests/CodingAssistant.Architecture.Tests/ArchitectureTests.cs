@@ -20,12 +20,15 @@ public sealed class DependencyRuleTests
         ["CodingAssistant.Agents"] = ["CodingAssistant.Application"],
         ["CodingAssistant.CodeAtlas"] = ["CodingAssistant.Application"],
         ["CodingAssistant.Infrastructure"] = ["CodingAssistant.Application"],
+        // The closed execution pilot. Only the Host may use it, and only through NativePilotServices.
+        ["CodingAssistant.NativePilot"] = ["CodingAssistant.Infrastructure"],
         // Not part of the application, so no other project may list it here.
         ["CodingAssistant.Investigation"] = ["CodingAssistant.CodeAtlas"],
         ["CodingAssistant.Host"] =
         [
             "CodingAssistant.Application", "CodingAssistant.Agents",
             "CodingAssistant.CodeAtlas", "CodingAssistant.Infrastructure",
+            "CodingAssistant.NativePilot",
         ],
     };
 
