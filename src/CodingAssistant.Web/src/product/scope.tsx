@@ -12,11 +12,14 @@ import type { ProductClient } from './client';
 import type { Project } from './model';
 import type { MutationLedger, MutationState } from './mutationLedger';
 
+type Outcome = { error: string | null };
 type Entry = {
   epoch: number;
   value: unknown;
   settled: boolean;
   error: string | null;
+  // Outcome of the last read that finished, kept while a newer one is in flight.
+  last: Outcome | null;
   abort: AbortController;
   users: number;
   promise: Promise<void>;
@@ -93,6 +96,7 @@ type Query<T> = {
   value: T | null;
   loading: boolean;
   error: string | null;
+  last: Outcome | null;
 };
 export function useProjectQuery<T>(
   key: string,
@@ -107,6 +111,7 @@ export function useProjectQuery<T>(
     value: null,
     loading: true,
     error: null,
+    last: null,
   });
   useEffect(() => {
     if (!enabled || !projectId) return;
@@ -115,12 +120,14 @@ export function useProjectQuery<T>(
     // exact project/client/key/epoch see the same validated response.
     if (!entry || entry.epoch !== epoch || entry.abort.signal.aborted) {
       const previous = entry?.value ?? null;
+      const last = entry?.settled ? { error: entry.error } : (entry?.last ?? null);
       const abort = new AbortController();
       const next: Entry = {
         epoch,
         value: previous,
         settled: false,
         error: null,
+        last,
         abort,
         users: 0,
         promise: Promise.resolve(),
@@ -154,6 +161,7 @@ export function useProjectQuery<T>(
           value: current.value as T | null,
           loading: !current.settled,
           error: current.error,
+          last: current.last,
         });
     };
     publish();
@@ -162,20 +170,41 @@ export function useProjectQuery<T>(
       mounted = false;
       current.users--;
       if (current.users === 0 && !current.settled) {
+        // The entry stays: an aborted read is always repeated, and the next one still needs the
+        // last value, or a burst of updates would blank the page.
         current.abort.abort();
-        if (cache.get(key) === current) cache.delete(key);
       }
     };
   }, [client, projectId, key, epoch, cache, read, enabled]);
   const visible =
     enabled && state.projectId === projectId && state.key === key
       ? state
-      : { projectId, key, epoch, value: null, loading: enabled, error: null };
+      : { projectId, key, epoch, value: null, loading: enabled, error: null, last: null };
   return {
     ...visible,
     loading: enabled && (visible.loading || state.epoch !== epoch),
     reload: invalidate,
+    // While the epoch has moved but the new read is not published yet, `state` is still the last result.
+    last: visible.loading ? visible.last : { error: visible.error },
   };
+}
+
+/** The same shared read, for panels that only show saved evidence. A refresh in flight keeps showing
+ * the last finished result, success or failure, instead of blanking the panel. Anything that admits
+ * or authorizes work must use useProjectQuery, where a refresh counts as not yet known. */
+export function useProjectDisplay<T>(
+  key: string,
+  read: (client: ProductClient, id: string, signal: AbortSignal) => Promise<T>,
+  enabled = true,
+) {
+  return heldReadback(useProjectQuery(key, read, enabled));
+}
+export function heldReadback<
+  T extends { loading: boolean; error: string | null; last: Outcome | null },
+>(query: T): T {
+  return query.loading && query.last
+    ? { ...query, loading: false, error: query.last.error }
+    : query;
 }
 
 const readProject = (client: ProductClient, id: string, signal: AbortSignal): Promise<Project> =>

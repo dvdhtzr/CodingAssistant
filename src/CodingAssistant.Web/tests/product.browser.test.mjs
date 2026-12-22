@@ -353,8 +353,8 @@ test(
       );
       await page.getByRole('button', { name: 'Resources', exact: true }).click();
       await page.getByRole('button', { name: 'Engineering Floor', exact: true }).click();
-      const floor = page.getByRole('region', { name: 'Engineering Floor' });
-      await floor
+      await page
+        .getByRole('region', { name: 'Coordinator-mediated collaboration' })
         .getByRole('button', { name: /ProductOwner SpecificationHandoff.*SolutionArchitect/ })
         .click();
       await inspector.getByRole('heading', { name: 'Recorded specification handoff' }).waitFor();
@@ -966,7 +966,10 @@ test(
         mismatch = true,
         cycles = [],
         badPreview = true,
-        previewReads = 0;
+        previewReads = 0,
+        readDelay = 0,
+        activityFails = false;
+      const events = [];
       const writes = [],
         unexpected = [];
       const failedId = 'a'.repeat(32),
@@ -1097,9 +1100,14 @@ test(
         }
         const suffix = path.slice(14 + A.length);
         if (method === 'GET') {
+          if (suffix === '/activity') {
+            if (activityFails) return route.fulfill({ status: 500 });
+            const after = Number(u.searchParams.get('after'));
+            const rows = events.filter((e) => e.sequence > after);
+            return json({ events: rows, nextAfter: rows.at(-1)?.sequence ?? after });
+          }
+          if (readDelay) await new Promise((resolve) => setTimeout(resolve, readDelay));
           if (suffix === '') return json(saved);
-          if (suffix === '/activity')
-            return json({ events: [], nextAfter: Number(u.searchParams.get('after')) });
           if (suffix === '/agent-models') return json(fixtureModels);
           if (suffix === '/inference-leases') return json({ leases: [] });
           if (suffix === '/coordination') return json(emptyJourneyRead(A, suffix));
@@ -1290,7 +1298,9 @@ test(
       await page.getByRole('button', { name: 'Resources', exact: true }).click();
       await page.getByRole('button', { name: 'Engineering Floor', exact: true }).click();
       const plannedFloor = main.getByRole('region', { name: 'Engineering Floor' });
-      await plannedFloor.getByRole('button', { name: 'Implement tool Planned' }).click();
+      const work = page.getByRole('region', { name: 'Implementation work' }),
+        collaboration = page.getByRole('region', { name: 'Coordinator-mediated collaboration' });
+      await work.getByRole('button', { name: 'Implement tool Planned' }).click();
       const planned = inspector.getByRole('region', { name: 'Selected saved plan item' });
       await planned.getByText(planHash, { exact: true }).waitFor();
       await planned.getByText('Source present', { exact: true }).waitFor();
@@ -1305,18 +1315,73 @@ test(
       const floor = main.getByRole('region', { name: 'Engineering Floor' });
       await floor.locator('.ef-station').last().waitFor();
       assert.equal(await floor.locator('.ef-station').count(), 6);
-      await floor.getByRole('button', { name: /TechnicalLead TaskAssignment/ }).waitFor();
-      await floor.getByRole('button', { name: /TechnicalLead TaskAssignment/ }).click();
+      await collaboration.getByRole('button', { name: /TechnicalLead TaskAssignment/ }).waitFor();
+      await collaboration.getByRole('button', { name: /TechnicalLead TaskAssignment/ }).click();
       await page
         .getByRole('complementary', { name: 'Contextual inspector' })
         .getByRole('heading', { name: 'TaskAssignment', exact: true })
         .waitFor();
       assert.equal(writes.filter((w) => w.suffix === '/engineering-runs').length, 1);
-      await floor.getByRole('button', { name: 'Implement tool Running' }).click();
+      await work.getByRole('button', { name: 'Implement tool Running' }).click();
       const inspected = inspector.getByRole('region', { name: 'Selected saved task' });
       await inspected.getByText(run1, { exact: true }).waitFor();
       await inspected.getByText(planHash, { exact: true }).waitFor();
       assert.equal(writes.length, 1, 'Inspection must not dispatch work');
+      // Updates that change nothing on the floor must not redraw it, even when they arrive faster
+      // than the reads they cause.
+      await floor.getByText('Work in progress', { exact: true }).waitFor();
+      await page.waitForLoadState('networkidle');
+      readDelay = 150;
+      await page.evaluate(() => {
+        const shown = () =>
+          document.querySelector('.ef-floor').innerText +
+          document.querySelector('.ef-side').innerText;
+        window.floorTexts = new Set([shown()]);
+        window.floorObserver = new MutationObserver(() => window.floorTexts.add(shown()));
+        window.floorObserver.observe(document.body, {
+          subtree: true,
+          childList: true,
+          characterData: true,
+        });
+      });
+      for (let sequence = 1; sequence <= 5; sequence++) {
+        events.push({
+          sequence,
+          label: 'Update ' + sequence,
+          kind: 'JobProgress',
+          actor: 'Host',
+          category: 'Engineering',
+          origin: 'HostObservation',
+          createdUtc: time,
+        });
+        await page.evaluate(() => window.dispatchEvent(new Event('online')));
+        await page.getByText('Update ' + sequence, { exact: true }).waitFor();
+      }
+      await page.waitForTimeout(600);
+      const texts = await page.evaluate(() => {
+        window.floorObserver.disconnect();
+        return [...window.floorTexts];
+      });
+      assert.equal(texts.length, 1, 'The floor redrew during updates:\n' + texts.join('\n---\n'));
+      readDelay = 0;
+      // Holding the last result must not hide a lost connection.
+      activityFails = true;
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      await floor.getByText('Reading / unavailable').first().waitFor();
+      activityFails = false;
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      await work.getByRole('button', { name: 'Implement tool Running' }).waitFor();
+      // Side panels collapse one by one or together, and a selection reopens the inspector.
+      await work.getByRole('button', { name: /^Implementation work/ }).click();
+      assert.equal(await work.getByRole('button', { name: 'Implement tool Running' }).count(), 0);
+      await work.getByRole('button', { name: /^Implementation work/ }).click();
+      await page.getByRole('button', { name: 'Hide side panel' }).click();
+      assert.equal(await inspector.count(), 0);
+      await floor.locator('.ef-station').first().click();
+      await inspector.getByRole('heading', { name: 'Product Owner', exact: true }).waitFor();
+      await work.getByRole('button', { name: 'Implement tool Running' }).click();
+      await inspected.getByText(run1, { exact: true }).waitFor();
+      assert.equal(writes.length, 1);
       await floor.getByRole('button', { name: 'Engineering controls' }).click();
       await main.getByText('Current work · Running', { exact: true }).waitFor();
       await main.getByText('Inspect engineering board', { exact: true }).click();
@@ -1330,7 +1395,7 @@ test(
       await page.waitForURL('**#project=' + A + '&view=floor');
       await inspected.getByText(run1, { exact: true }).waitFor();
       const beforeInspect = writes.length;
-      await floor.getByRole('button', { name: 'Implement tool Source saved' }).click();
+      await work.getByRole('button', { name: 'Implement tool Source saved' }).click();
       await inspected.getByText(run2, { exact: true }).waitFor();
       await inspected.getByText('index.html', { exact: true }).click();
       assert.match(
@@ -1366,16 +1431,48 @@ test(
       );
       assert.equal(await page.evaluate(() => window.generatedExecuted), undefined);
       await main.getByRole('heading', { name: 'Delivery evidence', exact: true }).waitFor();
+      const next = main.getByRole('region', { name: 'Next step' });
+      await next.getByRole('heading', { name: 'Refresh the saved state' }).waitFor();
+      await main.getByText('Start the Lead review now instead', { exact: true }).click();
       assert.equal(
         await main.getByRole('button', { name: 'Start independent Lead review' }).isDisabled(),
         true,
       );
       mismatch = false;
+      // A failed review is explained in words, and its retry is the one next step.
+      lead = {
+        id: reviewId,
+        projectId: A,
+        runId: run2,
+        model: 'fixture:7b',
+        modelDigest: '8'.repeat(64),
+        sourceSha256: sourceHash,
+        planSha256: planHash,
+        lineageSha256: lineageHash,
+        bindingSha256: bindingHash,
+        state: 'Failed',
+        errorCode: 'LOCAL_MODEL_UNAVAILABLE',
+        createdUtc: time,
+        updatedUtc: time,
+        current: false,
+        disposition: 'NotCurrentOrIncomplete',
+        reports: [],
+        executionEnabled: false,
+        verified: false,
+      };
       await main.getByRole('button', { name: 'Refresh saved evidence' }).click();
-      await main.getByRole('button', { name: 'Start independent Lead review' }).click();
+      await next.getByRole('heading', { name: 'Run the Lead review again' }).waitFor();
+      await next.getByText(/did not get a complete answer from the local model/).waitFor();
+      assert.equal(await main.getByText(/0 findings/).count(), 0);
+      await next.getByRole('button', { name: 'Start independent Lead review' }).click();
       assert.equal(writes.filter((w) => w.suffix === '/lead-reviews').length, 0);
       await main.getByRole('button', { name: 'Confirm start', exact: true }).click();
       await main.getByText('Lead Software Engineer · Reviewed', { exact: true }).waitFor();
+      await next.getByRole('heading', { name: 'Start the QA review' }).waitFor();
+      assert.equal(
+        await main.getByRole('button', { name: 'Start independent QA review' }).count(),
+        1,
+      );
       assert.equal(writes.filter((w) => w.suffix === '/lead-reviews').length, 1);
       const beforeReviewInspect = writes.length;
       await main.getByRole('heading', { name: 'Independent reviews', exact: true }).waitFor();
