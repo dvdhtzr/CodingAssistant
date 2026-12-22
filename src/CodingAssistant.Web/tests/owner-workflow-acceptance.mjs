@@ -7,35 +7,58 @@ import { chromium } from 'playwright';
 const [base, expectedFile, reportFile] = process.argv.slice(2);
 assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
 const expected = JSON.parse(await readFile(expectedFile, 'utf8'));
-const report = { classification: 'MODEL_FREE_REAL_HOST_AO5_WORKFLOW', passed: false,
-  executionEnabled: false, generatedSourceExecuted: false, handoffs: [], retries: [] };
+const report = {
+  classification: 'MODEL_FREE_REAL_HOST_AO5_WORKFLOW',
+  passed: false,
+  executionEnabled: false,
+  generatedSourceExecuted: false,
+  handoffs: [],
+  retries: [],
+};
 const browser = await chromium.launch();
-const context = await browser.newContext({ viewport: { width: 1920, height: 1080 }, reducedMotion: 'reduce' });
+const context = await browser.newContext({
+  viewport: { width: 1920, height: 1080 },
+  reducedMotion: 'reduce',
+});
 const page = await context.newPage();
 const unexpected = [];
-page.on('request', request => {
+page.on('request', (request) => {
   const path = new URL(request.url()).pathname;
-  if (path.startsWith('/api/') && request.method() !== 'GET' &&
-      path !== '/api/local-session' && !path.startsWith('/api/activity-hub')) unexpected.push(path);
+  if (
+    path.startsWith('/api/') &&
+    request.method() !== 'GET' &&
+    path !== '/api/local-session' &&
+    !path.startsWith('/api/activity-hub')
+  )
+    unexpected.push(path);
 });
 const workflow = page.getByRole('region', { name: 'Workflow Explorer' });
 const inspector = page.getByRole('region', { name: 'Event inspector' });
-const button = sequence => workflow.locator('[data-workflow-sequence="' + sequence + '"]');
-const selected = sequence => button(sequence).getAttribute('aria-pressed');
-const field = name => inspector.locator('dl > div').filter({ has: page.getByText(name, { exact: true }) }).locator('dd').first();
-const mode = async name => workflow.getByRole('button', { name, exact: true }).click();
+const button = (sequence) => workflow.locator('[data-workflow-sequence="' + sequence + '"]');
+const selected = (sequence) => button(sequence).getAttribute('aria-pressed');
+const field = (name) =>
+  inspector
+    .locator('dl > div')
+    .filter({ has: page.getByText(name, { exact: true }) })
+    .locator('dd')
+    .first();
+const mode = async (name) => workflow.getByRole('button', { name, exact: true }).click();
 async function selectProject(id) {
   await page.getByRole('combobox', { name: 'Project', exact: true }).selectOption(id);
   await page.getByRole('button', { name: 'Workflow', exact: true }).click();
 }
 const modes = ['Timeline', 'Flow diagram', 'Sequence diagram'];
 async function verifyRenderedEdges(rows) {
-  const bySequence = new Map(rows.map(row => [row.sequence, row]));
-  const rendered = await workflow.locator('[data-workflow-sequence]').evaluateAll(buttons => buttons.map(b => ({
-    sequence: Number(b.dataset.workflowSequence), from: b.dataset.workflowFrom, to: b.dataset.workflowTo,
-    classification: b.dataset.workflowEdge,
-  })));
-  assert.equal(new Set(rendered.map(row => row.sequence)).size, rendered.length);
+  const bySequence = new Map(rows.map((row) => [row.sequence, row]));
+  const rendered = await workflow.locator('[data-workflow-sequence]').evaluateAll((buttons) =>
+    buttons.map((b) => ({
+      sequence: Number(b.dataset.workflowSequence),
+      from: b.dataset.workflowFrom,
+      to: b.dataset.workflowTo,
+      classification: b.dataset.workflowEdge,
+    })),
+  );
+  assert.equal(new Set(rendered.map((row) => row.sequence)).size, rendered.length);
   for (const entry of rendered) {
     const actual = bySequence.get(entry.sequence);
     assert.ok(actual, 'Rendered event outside project evidence: ' + entry.sequence);
@@ -47,13 +70,19 @@ async function verifyRenderedEdges(rows) {
     assert.equal(entry.from, actual.actor);
     assert.equal(entry.to, actual.to);
     assert.ok(actual.referenceType && actual.referenceId);
-    assert.equal(entry.classification, actual.origin === 'HostObservation' ? 'recorded-handoff' : 'recorded-proposal');
+    assert.equal(
+      entry.classification,
+      actual.origin === 'HostObservation' ? 'recorded-handoff' : 'recorded-proposal',
+    );
   }
-  return rendered.filter(row => row.classification).length;
+  return rendered.filter((row) => row.classification).length;
 }
 try {
   await page.goto(base + '/observatory');
-  await page.getByRole('combobox', { name: 'Project', exact: true }).locator('option[value="' + expected.project + '"]').waitFor({ state: 'attached' });
+  await page
+    .getByRole('combobox', { name: 'Project', exact: true })
+    .locator('option[value="' + expected.project + '"]')
+    .waitFor({ state: 'attached' });
   await selectProject(expected.project);
   for (const edge of expected.handoffs) {
     for (const name of modes) {
@@ -61,9 +90,15 @@ try {
       await button(edge.sequence).waitFor();
       assert.equal(await button(edge.sequence).getAttribute('data-workflow-from'), edge.from);
       assert.equal(await button(edge.sequence).getAttribute('data-workflow-to'), edge.to);
-      assert.equal(await button(edge.sequence).getAttribute('data-workflow-edge'), edge.classification);
+      assert.equal(
+        await button(edge.sequence).getAttribute('data-workflow-edge'),
+        edge.classification,
+      );
       if (name === 'Sequence diagram')
-        assert.equal(await workflow.locator('[data-workflow-recipient="' + edge.sequence + '"]').count(), 1);
+        assert.equal(
+          await workflow.locator('[data-workflow-recipient="' + edge.sequence + '"]').count(),
+          1,
+        );
       await button(edge.sequence).click();
       assert.equal(await selected(edge.sequence), 'true');
       assert.equal(await field('Sequence').textContent(), String(edge.sequence));
@@ -81,7 +116,7 @@ try {
     edgesByMode.push(await verifyRenderedEdges(expected.projectRows));
   }
   assert.ok(edgesByMode[0] >= expected.handoffs.length);
-  assert.ok(edgesByMode.every(count => count === edgesByMode[0]));
+  assert.ok(edgesByMode.every((count) => count === edgesByMode[0]));
   report.renderedEdges = edgesByMode[0];
   for (const name of modes) {
     await mode(name);
@@ -126,24 +161,40 @@ try {
 
   const firstStarted = performance.now();
   await selectProject(expected.largeProject);
-  await page.waitForFunction(() => document.querySelectorAll('[data-workflow-sequence]').length === 100, undefined,
-    { timeout: 20_000 });
+  await page.waitForFunction(
+    () => document.querySelectorAll('[data-workflow-sequence]').length === 100,
+    undefined,
+    { timeout: 20_000 },
+  );
   report.first100Ms = performance.now() - firstStarted;
   assert.ok(report.first100Ms <= 2000, 'AO5 first 100 events exceeds 2s');
 
-  await page.waitForFunction(sequence => document.querySelector('footer')?.textContent.includes('Cursor #' + sequence + ' ·'),
-    expected.largeLastSequence, { timeout: 30_000 });
+  await page.waitForFunction(
+    (sequence) =>
+      document.querySelector('footer')?.textContent.includes('Cursor #' + sequence + ' ·'),
+    expected.largeLastSequence,
+    { timeout: 30_000 },
+  );
   await workflow.getByText('10000 recorded events', { exact: true }).waitFor();
   const actions = [];
   for (let i = 0; i < 20; i++) {
     const name = modes[i % modes.length];
     const start = performance.now();
     await mode(name);
-    await workflow.getByRole('button', { name, exact: true }).getAttribute('aria-pressed').then(value => assert.equal(value, 'true'));
+    await workflow
+      .getByRole('button', { name, exact: true })
+      .getAttribute('aria-pressed')
+      .then((value) => assert.equal(value, 'true'));
     assert.equal(await workflow.locator('[data-workflow-sequence]').count(), 100);
     actions.push(performance.now() - start);
-    assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight &&
-      document.documentElement.scrollWidth <= innerWidth), true);
+    assert.equal(
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollHeight <= innerHeight &&
+          document.documentElement.scrollWidth <= innerWidth,
+      ),
+      true,
+    );
   }
   report.interactions = { samples: actions, p95Ms: [...actions].sort((a, b) => a - b)[18] };
   assert.ok(report.interactions.p95Ms <= 500, 'AO5 view-switch p95 exceeds 500 ms');

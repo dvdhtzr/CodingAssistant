@@ -41,6 +41,7 @@ try {
     try {
         if ($Full) { Invoke-Checked 'npm ci' { npm ci } }
         Invoke-Checked 'npm run lint' { npm run lint }
+        Invoke-Checked 'npm run format:check' { npm run format:check }
         Invoke-Checked 'npm test' { npm test }
         Invoke-Checked 'npm run build' { npm run build }
         if ($Full) { Invoke-Checked 'npm run test:browser' { npm run test:browser } }

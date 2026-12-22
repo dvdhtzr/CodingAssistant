@@ -15,11 +15,25 @@ try {
   const select = page.getByRole('combobox', { name: 'Project', exact: true });
   await select.locator('option[value="' + project + '"]').waitFor({ state: 'attached' });
   await select.selectOption(project);
-  await page.getByRole('status').and(page.getByText('Live', { exact: true })).waitFor({ timeout: 30_000 });
-  await page.getByText('10000 matching / 10000 retained in view', { exact: true }).waitFor({ timeout: 30_000 });
-  await page.locator('footer').getByText('Cursor #' + last + ' · 1002 older events outside client window', { exact: true }).waitFor();
-  assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight &&
-    document.documentElement.scrollWidth <= innerWidth), true);
+  await page
+    .getByRole('status')
+    .and(page.getByText('Live', { exact: true }))
+    .waitFor({ timeout: 30_000 });
+  await page
+    .getByText('10000 matching / 10000 retained in view', { exact: true })
+    .waitFor({ timeout: 30_000 });
+  await page
+    .locator('footer')
+    .getByText('Cursor #' + last + ' · 1002 older events outside client window', { exact: true })
+    .waitFor();
+  assert.equal(
+    await page.evaluate(
+      () =>
+        document.documentElement.scrollHeight <= innerHeight &&
+        document.documentElement.scrollWidth <= innerWidth,
+    ),
+    true,
+  );
   result.clientWindow = 10000;
   result.outsideClientWindow = 1002;
   await page.getByRole('button', { name: 'Debugger', exact: true }).click();
@@ -30,8 +44,14 @@ try {
     const empty = i % 2 === 0;
     const started = performance.now();
     await search.fill(empty ? invocation : '');
-    await debuggerPanel.getByText(empty ? 'No matching invocation observations in this window.' : '10000 observed invocations',
-      { exact: true }).waitFor();
+    await debuggerPanel
+      .getByText(
+        empty
+          ? 'No matching invocation observations in this window.'
+          : '10000 observed invocations',
+        { exact: true },
+      )
+      .waitFor();
     samples.push(performance.now() - started);
   }
   result.debuggerSamplesMs = samples;
@@ -44,15 +64,25 @@ try {
   const started = performance.now();
   await history.getByRole('button', { name: 'Read history' }).click();
   await history.getByRole('button', { name: new RegExp(invocation) }).click();
-  await history.getByRole('button', { name: new RegExp('#' + first + ' · InvocationStarted') }).click();
+  await history
+    .getByRole('button', { name: new RegExp('#' + first + ' · InvocationStarted') })
+    .click();
   const inspector = page.getByRole('region', { name: 'Event inspector' });
-  const field = name => inspector.locator('dl > div').filter({ has: page.getByText(name, { exact: true }) }).locator('dd');
+  const field = (name) =>
+    inspector
+      .locator('dl > div')
+      .filter({ has: page.getByText(name, { exact: true }) })
+      .locator('dd');
   assert.equal(await field('Sequence').textContent(), first);
   assert.equal(await field('Invocation ID').textContent(), invocation);
   result.oldHistoryReadMs = performance.now() - started;
   result.oldObservationReadback = true;
   result.passed = result.debuggerP95Ms <= 500;
-  assert.equal(result.passed, true, 'Debugger p95 exceeded the existing 500 ms interaction budget.');
+  assert.equal(
+    result.passed,
+    true,
+    'Debugger p95 exceeded the existing 500 ms interaction budget.',
+  );
 } finally {
   await writeFile(report, JSON.stringify(result, null, 2));
   await browser.close();

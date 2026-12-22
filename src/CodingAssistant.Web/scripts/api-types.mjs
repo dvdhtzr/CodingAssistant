@@ -20,7 +20,7 @@ export const generators = [
   ['generate-advanced-contract.mjs', ['advanced.generated.ts', 'capabilities.generated.ts']],
 ];
 
-const typeFiles = generators.flatMap(([, files]) => files).filter(name => name.endsWith('.ts'));
+const typeFiles = generators.flatMap(([, files]) => files).filter((name) => name.endsWith('.ts'));
 
 function run(command, args, options) {
   const result = spawnSync(command, args, { stdio: 'inherit', ...options });
@@ -29,11 +29,11 @@ function run(command, args, options) {
 }
 
 // Git may check files out with Windows line endings; that is not a difference in the types.
-const text = path => readFileSync(path, 'utf8').replace(/\r\n/g, '\n');
+const text = (path) => readFileSync(path, 'utf8').replace(/\r\n/g, '\n');
 
 /** Names of the generated files in `folder` that differ from the ones in `current`. */
 export function outOfDate(folder, current = generated) {
-  return typeFiles.filter(name => {
+  return typeFiles.filter((name) => {
     try {
       return text(join(folder, name)) !== text(join(current, name));
     } catch (error) {
@@ -46,26 +46,50 @@ export function outOfDate(folder, current = generated) {
 function main(args) {
   const check = args.includes('--check');
   const at = args.indexOf('--schemas');
-  const known = args.every((arg, i) => arg === '--check' || arg === '--schemas' || (at >= 0 && i === at + 1));
-  if (!known || (at >= 0 && !args[at + 1])) throw new Error('Usage: npm run api-types -- [--check] [--schemas FOLDER]');
+  const known = args.every(
+    (arg, i) => arg === '--check' || arg === '--schemas' || (at >= 0 && i === at + 1),
+  );
+  if (!known || (at >= 0 && !args[at + 1]))
+    throw new Error('Usage: npm run api-types -- [--check] [--schemas FOLDER]');
 
   const work = mkdtempSync(join(tmpdir(), 'ca-api-types-'));
   try {
     let schemas = work;
     if (at >= 0) schemas = resolve(args[at + 1]);
-    else run('dotnet', ['test', '--project', 'tests/CodingAssistant.Host.Tests',
-      '--filter-class', 'CodingAssistant.Host.Tests.V9ProductContractTests'],
-    { cwd: repository, env: { ...process.env, CA_V9_SCHEMA_OUTPUT: work } });
+    else
+      run(
+        'dotnet',
+        [
+          'test',
+          '--project',
+          'tests/CodingAssistant.Host.Tests',
+          '--filter-class',
+          'CodingAssistant.Host.Tests.V9ProductContractTests',
+        ],
+        { cwd: repository, env: { ...process.env, CA_V9_SCHEMA_OUTPUT: work } },
+      );
 
-    const documents = ['core.openapi.json', 'optional.openapi.json'].map(name => join(schemas, name));
+    const documents = ['core.openapi.json', 'optional.openapi.json'].map((name) =>
+      join(schemas, name),
+    );
     for (const [script, files] of generators)
-      run(process.execPath, [join(scripts, script), ...documents, ...files.map(name => join(work, name))]);
+      run(process.execPath, [
+        join(scripts, script),
+        ...documents,
+        ...files.map((name) => join(work, name)),
+      ]);
 
     const changed = outOfDate(work);
     if (check && changed.length)
-      throw new Error('Out of date: ' + changed.join(', ') + '. Run "npm run api-types" in src/CodingAssistant.Web and commit the result.');
+      throw new Error(
+        'Out of date: ' +
+          changed.join(', ') +
+          '. Run "npm run api-types" in src/CodingAssistant.Web and commit the result.',
+      );
     for (const name of changed) writeFileSync(join(generated, name), text(join(work, name)));
-    console.log(changed.length ? 'Updated ' + changed.join(', ') : 'The generated API types are up to date.');
+    console.log(
+      changed.length ? 'Updated ' + changed.join(', ') : 'The generated API types are up to date.',
+    );
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

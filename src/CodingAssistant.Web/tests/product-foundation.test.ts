@@ -1,55 +1,118 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { appendActivity, blankFeed, defaultTitle, primaryDestinations, projectList, projectView, readNavigation, navigationHash, resourceDestinations, safeInteger } from '../src/product/model.ts';
-const id='a'.repeat(32);
-const record={ id, title:'Fixture', objective:'A project', createdUtc:'2026-12-12T00:00:00Z', revision: '1' };
+import {
+  appendActivity,
+  blankFeed,
+  defaultTitle,
+  primaryDestinations,
+  projectList,
+  projectView,
+  readNavigation,
+  navigationHash,
+  resourceDestinations,
+  safeInteger,
+} from '../src/product/model.ts';
+const id = 'a'.repeat(32);
+const record = {
+  id,
+  title: 'Fixture',
+  objective: 'A project',
+  createdUtc: '2026-12-12T00:00:00Z',
+  revision: '1',
+};
 test('project identity and integer normalization reject unsafe or cross-project wire values', () => {
-  assert.equal(projectView(record,id).revision,1);
-  assert.throws(()=>projectView(record,'b'.repeat(32)));
-  assert.throws(()=>projectList([record,record]));
-  for (const value of ['1e3','-1','9007199254740992',NaN,Infinity,1.5,{},null]) assert.throws(()=>safeInteger(value));
+  assert.equal(projectView(record, id).revision, 1);
+  assert.throws(() => projectView(record, 'b'.repeat(32)));
+  assert.throws(() => projectList([record, record]));
+  for (const value of ['1e3', '-1', '9007199254740992', NaN, Infinity, 1.5, {}, null])
+    assert.throws(() => safeInteger(value));
 });
-test('navigation accepts only exact project IDs and known destinations',()=>{
-  assert.deepEqual(readNavigation('#project='+id+'&view=activity'),{projectId:id,destination:'activity'});
-  assert.deepEqual(readNavigation('#project=../secret&view=activity'),{projectId:'',destination:'home'});
-  assert.equal(readNavigation('#project='+id+'&view=unknown').destination,'home');
-  assert.equal(navigationHash({projectId:id,destination:'home'}),'#project='+id+'&view=home');
-  assert.deepEqual(readNavigation('#project='+id+'&view=collaborate'),{projectId:id,destination:'collaborate'});
-  assert.deepEqual(readNavigation('#project='+id+'&view=team'),{projectId:id,destination:'team'});
-  assert.equal(navigationHash({projectId:id,destination:'team'}),'#project='+id+'&view=team');
-  assert.equal(defaultTitle('  A   test\nproject  '),'A test project');
+test('navigation accepts only exact project IDs and known destinations', () => {
+  assert.deepEqual(readNavigation('#project=' + id + '&view=activity'), {
+    projectId: id,
+    destination: 'activity',
+  });
+  assert.deepEqual(readNavigation('#project=../secret&view=activity'), {
+    projectId: '',
+    destination: 'home',
+  });
+  assert.equal(readNavigation('#project=' + id + '&view=unknown').destination, 'home');
+  assert.equal(
+    navigationHash({ projectId: id, destination: 'home' }),
+    '#project=' + id + '&view=home',
+  );
+  assert.deepEqual(readNavigation('#project=' + id + '&view=collaborate'), {
+    projectId: id,
+    destination: 'collaborate',
+  });
+  assert.deepEqual(readNavigation('#project=' + id + '&view=team'), {
+    projectId: id,
+    destination: 'team',
+  });
+  assert.equal(
+    navigationHash({ projectId: id, destination: 'team' }),
+    '#project=' + id + '&view=team',
+  );
+  assert.equal(defaultTitle('  A   test\nproject  '), 'A test project');
 });
-test('workspace navigation keeps primary page ownership separate from resources',()=>{
-  assert.deepEqual(primaryDestinations.map(destination=>destination.label),[
-    'Overview','Product Owner','Team','Engineering','Quality & Delivery','History'
-  ]);
-  assert.deepEqual(resourceDestinations.map(destination=>destination.id),['floor','knowledge','mcp']);
-  assert.equal(resourceDestinations.some(resource=>primaryDestinations.some(primary=>primary.id===resource.id)),false);
+test('workspace navigation keeps primary page ownership separate from resources', () => {
+  assert.deepEqual(
+    primaryDestinations.map((destination) => destination.label),
+    ['Overview', 'Product Owner', 'Team', 'Engineering', 'Quality & Delivery', 'History'],
+  );
+  assert.deepEqual(
+    resourceDestinations.map((destination) => destination.id),
+    ['floor', 'knowledge', 'mcp'],
+  );
+  assert.equal(
+    resourceDestinations.some((resource) =>
+      primaryDestinations.some((primary) => primary.id === resource.id),
+    ),
+    false,
+  );
 });
-test('mission control shell exposes a keyboard skip target and named evidence region',()=>{
+test('mission control shell exposes a keyboard skip target and named evidence region', () => {
   const source = readFileSync(new URL('../src/product/ProductApp.tsx', import.meta.url), 'utf8');
   assert.match(source, /className="skip-link" href="#mission-content"/);
-  assert.match(source, /id="mission-content" className="main-workspace"/);
+  assert.match(source, /id="mission-content"\s+className="main-workspace"/);
   assert.match(source, /aria-label="Evidence inspector"/);
 });
-test('project shell owns the guarded reset workflow control',()=>{
+test('project shell owns the guarded reset workflow control', () => {
   const source = readFileSync(new URL('../src/product/ProjectForms.tsx', import.meta.url), 'utf8');
   assert.match(source, /Reset workflow/);
   assert.match(source, /const expected = 'RESET ' \+ scope\.toUpperCase\(\)/);
-  assert.match(source, /active jobs are refused/);
+  assert.match(source, /active jobs\s+are refused/);
 });
-test('activity uses ordered durable cursor, bounds retention, discards raw payload',()=>{
-  const event={sequence:2,actor:'Host',kind:'TaskCompleted',category:'Engineering',label:'Saved',origin:'HostObservation',
-    createdUtc:'2026-12-12T00:00:00Z',payload:{secret:'do not retain'},toActor:'SoftwareEngineer',referenceType:'EngineeringRun',referenceId:id};
-  const first=appendActivity(blankFeed(),{events:[event],nextAfter:'2'},1).feed;
-  assert.equal(first.cursor,2);
-  assert.equal('payload' in first.events[0],false);
-  assert.equal(first.events[0].toActor,'SoftwareEngineer');assert.equal(first.events[0].referenceId,id);
-  assert.equal(appendActivity(blankFeed(),{events:[{...event,referenceId:'x'.repeat(201)}],nextAfter:2}).feed.events[0].referenceId,null);
-  const next=appendActivity(first,{events:[{...event,sequence:5}],nextAfter:5},1).feed;
-  assert.equal(next.omitted,1);
-  assert.equal(next.events[0].sequence,5);
-  assert.throws(()=>appendActivity(next,{events:[event],nextAfter:2}));
-  assert.throws(()=>appendActivity(next,{events:[],nextAfter:6}));
+test('activity uses ordered durable cursor, bounds retention, discards raw payload', () => {
+  const event = {
+    sequence: 2,
+    actor: 'Host',
+    kind: 'TaskCompleted',
+    category: 'Engineering',
+    label: 'Saved',
+    origin: 'HostObservation',
+    createdUtc: '2026-12-12T00:00:00Z',
+    payload: { secret: 'do not retain' },
+    toActor: 'SoftwareEngineer',
+    referenceType: 'EngineeringRun',
+    referenceId: id,
+  };
+  const first = appendActivity(blankFeed(), { events: [event], nextAfter: '2' }, 1).feed;
+  assert.equal(first.cursor, 2);
+  assert.equal('payload' in first.events[0], false);
+  assert.equal(first.events[0].toActor, 'SoftwareEngineer');
+  assert.equal(first.events[0].referenceId, id);
+  assert.equal(
+    appendActivity(blankFeed(), {
+      events: [{ ...event, referenceId: 'x'.repeat(201) }],
+      nextAfter: 2,
+    }).feed.events[0].referenceId,
+    null,
+  );
+  const next = appendActivity(first, { events: [{ ...event, sequence: 5 }], nextAfter: 5 }, 1).feed;
+  assert.equal(next.omitted, 1);
+  assert.equal(next.events[0].sequence, 5);
+  assert.throws(() => appendActivity(next, { events: [event], nextAfter: 2 }));
+  assert.throws(() => appendActivity(next, { events: [], nextAfter: 6 }));
 });
