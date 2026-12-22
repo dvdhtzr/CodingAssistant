@@ -19,7 +19,7 @@ public sealed class ModelReplyFormattingTests
 
     [Theory]
     [InlineData(Review)]
-    [InlineData("Sure, here it is:\n```json\n" + Review + "\n```\nLet me know.")]
+    [InlineData("\n```json\n" + Review + "\n```\n")]
     [InlineData("""{"ToAgent":"productowner","KIND":"reviewrequested","Summary":"Inspect the source.","RequestedRole":"qaengineer"}""")]
     [InlineData("""{"toAgent":"Product Owner","kind":"review_requested","summary":"Inspect the source.","requestedRole":"QA-Engineer"}""")]
     public void Harmless_formatting_reads_as_the_same_message(string reply)
@@ -33,6 +33,11 @@ public sealed class ModelReplyFormattingTests
 
     [Theory]
     [InlineData("No JSON here.")]
+    [InlineData("I decline. A request would have been " + Review + " but I am not making it.")]
+    [InlineData("I decline this example:\n```json\n" + Review + "\n```")]
+    [InlineData("```json\n" + Review + "\n```\nI am not making this request.")]
+    [InlineData("```json\nNot this: " + Review + "\n```")]
+    [InlineData("```json\n" + Review)]
     [InlineData("} reversed {")]
     [InlineData("[" + Review + "," + Review + "]")]
     [InlineData(Review + " or " + Review)]
@@ -49,10 +54,11 @@ public sealed class ModelReplyFormattingTests
     public void Classification_names_ignore_letter_case_but_nothing_else()
     {
         const string reply = """
-            Classification: {"Classification":"needs verification","Rationale":"Inspect the static evidence.","RootCauseHypothesis":"The listing may be stale."}
+            {"Classification":"needs verification","Rationale":"Inspect the static evidence.","RootCauseHypothesis":"The listing may be stale."}
             """;
 
         Assert.Equal("NeedsVerification", DelegatedTriageReply.ReadDraft(reply).Classification);
         Assert.Equal("Verified", DelegatedTriageReply.ReadDraft(reply.Replace("needs verification", "Verified", StringComparison.Ordinal)).Classification);
+        Assert.Throws<DomainException>(() => DelegatedTriageReply.ReadDraft("I would not classify it as " + reply));
     }
 }
