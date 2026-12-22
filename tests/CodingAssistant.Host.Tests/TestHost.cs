@@ -19,6 +19,10 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
+// Every project that uses this host is limited, because more tests at once are slower. Measured for the Host
+// tests on a computer with 28 logical processors: 128 seconds with 4 at once, 223 seconds with 28.
+[assembly: Xunit.v3.Parallelization(MaxThreads = 4)]
+
 namespace CodingAssistant.Host.Tests;
 
 /// <summary>

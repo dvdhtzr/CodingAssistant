@@ -5,6 +5,7 @@ using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Host.Activity;
 using CodingAssistant.Infrastructure.Persistence;
 using CodingAssistant.Infrastructure.Storage;
+using CodingAssistant.Tests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -81,7 +82,7 @@ public sealed class ObservatoryCleanupWorkerTests
             using (var host = OpenWithWorker(failed))
             {
                 using var client = host.CreateAuthenticatedClient();
-                Assert.False(await failed.FirstSucceeded.Task.WaitAsync(TimeSpan.FromSeconds(15), cancellation));
+                Assert.False(await failed.FirstSucceeded.Task.WaitAsync(TestLimits.Stuck, cancellation));
                 var contexts = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
                 await using var db = await contexts.CreateDbContextAsync(cancellation);
                 Assert.Equal(136, await db.ObservatoryCaptures.CountAsync(cancellation));
@@ -124,7 +125,7 @@ public sealed class ObservatoryCleanupWorkerTests
             var probe = new ProbeRetention();
             using var host = OpenWithWorker(probe);
             using var client = host.CreateAuthenticatedClient();
-            Assert.True(await probe.FirstSucceeded.Task.WaitAsync(TimeSpan.FromSeconds(15), cancellation));
+            Assert.True(await probe.FirstSucceeded.Task.WaitAsync(TestLimits.Stuck, cancellation));
             Assert.Equal(new DiagnosticCleanupResult(contentRemoved, metadataRemoved, hasMore), probe.FirstResult);
             var contexts = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
             await using var db = await contexts.CreateDbContextAsync(cancellation);
@@ -155,7 +156,7 @@ public sealed class ObservatoryCleanupWorkerTests
         await worker.StartAsync(cancellation);
         try
         {
-            await retention.ThirdStarted.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellation);
+            await retention.ThirdStarted.Task.WaitAsync(TestLimits.Stuck, cancellation);
             // The third fixture operation holds until explicitly released, even if its
             // cooperative budget expires. Shutdown must not create a fourth batch.
             Assert.Equal(3, retention.Calls);

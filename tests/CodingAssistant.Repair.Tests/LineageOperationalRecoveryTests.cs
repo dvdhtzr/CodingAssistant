@@ -8,6 +8,7 @@ using CodingAssistant.Application.Review;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Infrastructure.Persistence;
+using CodingAssistant.Tests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -40,7 +41,7 @@ public sealed class LineageOperationalRecoveryTests(TestHost testHost) : Verific
             var calls = host.Chat.EngineerCalls;
             var decisions = host.Chat.DecisionCalls;
             var first = await AdmitLineageAsync(client, LineageUrl(project, session), request);
-            await decisionGate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(90), Token);
+            await decisionGate.Entered.Task.WaitAsync(TestLimits.Stuck, Token);
             var pending = await store.GetAsync(project, id, Token);
             var handoff = pending.CoordinationHandoff!;
             var jobs = host.Services.GetRequiredService<JobRunner>();
@@ -54,7 +55,7 @@ public sealed class LineageOperationalRecoveryTests(TestHost testHost) : Verific
                 host.Chat.EngineerReply = LineageRepairReply;
                 host.Chat.EngineerGate = engineerGate;
                 decisionGate.Release.TrySetResult();
-                await engineerGate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(90), Token);
+                await engineerGate.Entered.Task.WaitAsync(TestLimits.Stuck, Token);
                 pending = await store.GetAsync(project, id, Token);
                 jobId = JobId.Parse(pending.Admissions[^1].JobId);
                 childRun = pending.Admissions[^1].ChildRunId;
@@ -93,7 +94,7 @@ public sealed class LineageOperationalRecoveryTests(TestHost testHost) : Verific
                 await WaitForCycleStoppedAsync(client, project, jobId.Value);
             }
 
-            var finished = await jobs.WaitAsync(jobId, Token).WaitAsync(TimeSpan.FromSeconds(60), Token);
+            var finished = await jobs.WaitAsync(jobId, Token).WaitAsync(TestLimits.Stuck, Token);
             Assert.NotEqual(JobState.Succeeded, finished.State);
             var after = await store.GetAsync(project, id, Token);
             Assert.Equal(recovered.Admissions, after.Admissions);

@@ -1,5 +1,6 @@
 using CodingAssistant.Infrastructure.Persistence;
 using CodingAssistant.Infrastructure.Storage;
+using CodingAssistant.Tests.Shared;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -119,7 +120,7 @@ public sealed class DatabaseBackupTests : IAsyncLifetime
             "INSERT INTO __EFMigrationsLock (Id, Timestamp) VALUES (1, '2026-12-01 00:00:00');", Token);
 
         var made = new List<string>();
-        await UpgradeAsync(context, made.Add).WaitAsync(TimeSpan.FromSeconds(60), Token);
+        await UpgradeAsync(context, made.Add).WaitAsync(TestLimits.Stuck, Token);
 
         Assert.Empty(await context.Database.GetPendingMigrationsAsync(Token));
         Assert.Equal(upgradePending ? 1 : 0, made.Count);

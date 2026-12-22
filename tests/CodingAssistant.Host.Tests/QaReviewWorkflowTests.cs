@@ -9,6 +9,7 @@ using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Review;
 using CodingAssistant.Infrastructure.Persistence;
+using CodingAssistant.Tests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -117,7 +118,7 @@ public sealed class QaReviewWorkflowTests(TestHost testHost) : VerificationScope
         Assert.Equal("Cancelled", cancelled.State);
         Assert.Empty(cancelled.Reports);
         var job = await host.Services.GetRequiredService<JobRunner>().WaitAsync(review.Id, Token)
-            .WaitAsync(TimeSpan.FromSeconds(20), Token);
+            .WaitAsync(TestLimits.Stuck, Token);
         Assert.Equal(JobState.Cancelled, job.State);
     }
 

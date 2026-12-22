@@ -14,6 +14,7 @@ using CodingAssistant.Host.Configuration;
 using CodingAssistant.Infrastructure;
 using CodingAssistant.Infrastructure.Persistence;
 using CodingAssistant.Infrastructure.Storage;
+using CodingAssistant.Tests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -184,7 +185,7 @@ public sealed class ObservatoryProductionIntegrationTests
         var runId = (await started.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("run").GetProperty("id").GetString()!;
         var run = await db.EngineeringRuns.AsNoTracking().SingleAsync(row => row.Id == runId, token);
         var job = run.JobId ?? throw new InvalidOperationException("Missing engineering job.");
-        await services.GetRequiredService<IJobQueue>().WaitAsync(job, token).WaitAsync(TimeSpan.FromSeconds(30), token);
+        await services.GetRequiredService<IJobQueue>().WaitAsync(job, token).WaitAsync(TestLimits.Stuck, token);
         var completed = await client.GetFromJsonAsync<JsonElement>(url + "/engineering-runs/" + runId, token);
         Assert.Equal("Generated", completed.GetProperty("run").GetProperty("state").GetString());
         Assert.NotNull(admittedCall);

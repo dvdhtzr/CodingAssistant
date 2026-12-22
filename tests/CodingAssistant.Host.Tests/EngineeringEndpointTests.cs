@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Json;
@@ -7,6 +8,7 @@ using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Infrastructure.Persistence;
+using CodingAssistant.Tests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using static CodingAssistant.Host.Tests.PlanningEndpointTests;
@@ -48,12 +50,13 @@ public sealed class EngineeringEndpointTests(TestHost host) : IClassFixture<Test
             }
 
             var finished = await qualificationHost.Services.GetRequiredService<IJobQueue>().WaitAsync(jobId, Token)
-                .WaitAsync(TimeSpan.FromSeconds(20), Token);
+                .WaitAsync(TestLimits.Stuck, Token);
             Assert.Equal(JobState.Succeeded, finished.State);
             return await client.GetFromJsonAsync<JsonElement>($"{url}/engineering-runs/{runId}", Token);
         }
 
-        for (var i = 0; i < 200; i++)
+        var waited = Stopwatch.StartNew();
+        while (waited.Elapsed < TestLimits.Stuck)
         {
             var run = await client.GetFromJsonAsync<JsonElement>($"{url}/engineering-runs/{runId}", Token);
             if (run.GetProperty("run").GetProperty("state").GetString() != "Running")
@@ -131,7 +134,7 @@ public sealed class EngineeringEndpointTests(TestHost host) : IClassFixture<Test
             var started = await client.PostAsJsonAsync(url + "/engineering-runs", new { planRevision = 1, planSha256 = planSha }, Token);
             Assert.Equal(HttpStatusCode.Accepted, started.StatusCode);
             var runId = (await started.Content.ReadFromJsonAsync<JsonElement>(Token)).GetProperty("run").GetProperty("id").GetString()!;
-            await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(20), Token);
+            await gate.Entered.Task.WaitAsync(TestLimits.Stuck, Token);
             Assert.Equal(callsBefore + 1, host.Chat.EngineerCalls);
             var kindsBefore = (await client.GetFromJsonAsync<JsonElement>(url + "/engineering-messages", Token))
                 .GetProperty("messages").EnumerateArray().Select(m => m.GetProperty("kind").GetString()).ToArray();
@@ -143,7 +146,8 @@ public sealed class EngineeringEndpointTests(TestHost host) : IClassFixture<Test
             // The answer that was in flight before the restart arrives now. It must not save anything.
             gate.Release.TrySetResult();
             JsonElement run = default;
-            for (var i = 0; i < 200; i++)
+            var waited = Stopwatch.StartNew();
+            while (waited.Elapsed < TestLimits.Stuck)
             {
                 run = await client.GetFromJsonAsync<JsonElement>($"{url}/engineering-runs/{runId}", Token);
                 if (run.GetProperty("run").GetProperty("state").GetString() != "Running")
@@ -181,7 +185,7 @@ public sealed class EngineeringEndpointTests(TestHost host) : IClassFixture<Test
             var started = await client.PostAsJsonAsync(url + "/engineering-runs", new { planRevision = 1, planSha256 = planSha }, Token);
             Assert.Equal(HttpStatusCode.Accepted, started.StatusCode);
             var runId = (await started.Content.ReadFromJsonAsync<JsonElement>(Token)).GetProperty("run").GetProperty("id").GetString()!;
-            await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(20), Token);
+            await gate.Entered.Task.WaitAsync(TestLimits.Stuck, Token);
             Assert.Equal(callsBefore + 2, host.Chat.EngineerCalls); // Task one is saved; task two is in flight.
 
             // Startup recovery, then the in-flight answer for task two arrives late.
@@ -381,7 +385,8 @@ public sealed class EngineeringEndpointTests(TestHost host) : IClassFixture<Test
 
     private static async Task<JsonElement> WaitForStopAsync(HttpClient client, string url, string runId)
     {
-        for (var i = 0; i < 200; i++)
+        var waited = Stopwatch.StartNew();
+        while (waited.Elapsed < TestLimits.Stuck)
         {
             var run = await client.GetFromJsonAsync<JsonElement>($"{url}/engineering-runs/{runId}", Token);
             if (run.GetProperty("run").GetProperty("state").GetString() != "Running")
@@ -406,7 +411,7 @@ public sealed class EngineeringEndpointTests(TestHost host) : IClassFixture<Test
             var started = await client.PostAsJsonAsync(url + "/engineering-runs", new { planRevision = 1, planSha256 = planSha }, Token);
             Assert.Equal(HttpStatusCode.Accepted, started.StatusCode);
             var runId = (await started.Content.ReadFromJsonAsync<JsonElement>(Token)).GetProperty("run").GetProperty("id").GetString()!;
-            await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(20), Token);
+            await gate.Entered.Task.WaitAsync(TestLimits.Stuck, Token);
 
             await Refused(await client.PostAsJsonAsync(url + "/engineering-runs",
                 new { planRevision = 1, planSha256 = planSha, resumeRunId = runId }, Token), HttpStatusCode.Conflict, "RESUME_NOT_AVAILABLE");

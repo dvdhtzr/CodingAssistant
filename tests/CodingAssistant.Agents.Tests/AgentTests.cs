@@ -13,6 +13,7 @@ using CodingAssistant.Domain.Collaboration;
 using CodingAssistant.Domain.Discovery;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Tests.Shared;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -564,7 +565,7 @@ public sealed class AgentInvokerTests
         };
 
         var result = await invoker.InvokeBoundAsync(call, Sha256Hex.Of("digest:" + model).Value, Token)
-            .WaitAsync(TimeSpan.FromSeconds(10), Token);
+            .WaitAsync(TestLimits.Stuck, Token);
         Assert.Equal("answer", result.Text);
         Assert.Equal(InferenceLeaseState.ResponseAccepted, Assert.Single(leases.States.Values));
         Assert.Equal(1, observations.AppendAttempts);
@@ -603,7 +604,7 @@ public sealed class AgentInvokerTests
         {
             try
             {
-                await observations.TransportWritten.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
+                await observations.TransportWritten.Task.WaitAsync(TestLimits.Stuck, Token);
                 Assert.Equal(new[] { 3, 1 }, observations.BatchSizes.ToArray());
                 Assert.DoesNotContain("CandidateAccepted", observations.Stages.ToArray());
             }
@@ -638,7 +639,7 @@ public sealed class AgentInvokerTests
         var run = invoker.InvokeAsync(call, Token);
         try
         {
-            await observations.FirstWritten.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
+            await observations.FirstWritten.Task.WaitAsync(TestLimits.Stuck, Token);
             Assert.Equal(new[] { "InvocationStarted", "RoundStarted" }, observations.Stages.ToArray());
             Assert.Empty(leases.States);
         }

@@ -13,6 +13,7 @@ using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Review;
 using CodingAssistant.Infrastructure.Ollama;
 using CodingAssistant.Infrastructure.Persistence;
+using CodingAssistant.Tests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using static CodingAssistant.Host.Tests.PlanningEndpointTests;
@@ -112,7 +113,7 @@ public sealed class KnowledgeJobEndpointTests
             {
                 var partial = await Json(await client.PostAsJsonAsync(root + "engineering/start", engineering, Token));
                 var partialId = partial.GetProperty("run").GetProperty("id").GetString()!;
-                await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(30), Token);
+                await gate.Entered.Task.WaitAsync(TestLimits.Stuck, Token);
                 var before = await store.LoadAsync(project, partialId, Token);
                 Assert.Single(before.Sources);
                 Assert.Equal(2, host.Chat.EngineerCalls);
@@ -143,7 +144,7 @@ public sealed class KnowledgeJobEndpointTests
                 }
 
                 gate.Release.TrySetResult();
-                var stopped = await jobs.WaitAsync(jobId, Token).WaitAsync(TimeSpan.FromSeconds(30), Token);
+                var stopped = await jobs.WaitAsync(jobId, Token).WaitAsync(TestLimits.Stuck, Token);
                 Assert.Equal(scenario switch
                 {
                     "revoked" or "superseded" => JobState.Failed,
@@ -174,7 +175,7 @@ public sealed class KnowledgeJobEndpointTests
         var started = await Json(await client.PostAsJsonAsync(root + "engineering/start", engineering, Token));
         var runId = started.GetProperty("run").GetProperty("id").GetString()!;
         var run = await store.LoadAsync(project, runId, Token);
-        Assert.Equal(JobState.Succeeded, (await jobs.WaitAsync(run.Run.JobId!.Value, Token).WaitAsync(TimeSpan.FromSeconds(30), Token)).State);
+        Assert.Equal(JobState.Succeeded, (await jobs.WaitAsync(run.Run.JobId!.Value, Token).WaitAsync(TestLimits.Stuck, Token)).State);
         run = await store.LoadAsync(project, runId, Token);
         Assert.Single(run.Sources);
         Assert.False((await client.PostAsJsonAsync(root + "engineering/start", engineering, Token)).IsSuccessStatusCode);
@@ -189,7 +190,7 @@ public sealed class KnowledgeJobEndpointTests
             await Json(await client.PostAsJsonAsync(root + prefix + "/start", request, Token));
             await using var db = await contexts.CreateDbContextAsync(Token);
             var job = await db.Jobs.AsNoTracking().SingleAsync(j => j.ProjectId == project && j.Kind == kind, Token);
-            Assert.Equal(JobState.Succeeded, (await jobs.WaitAsync(job.Id, Token).WaitAsync(TimeSpan.FromSeconds(30), Token)).State);
+            Assert.Equal(JobState.Succeeded, (await jobs.WaitAsync(job.Id, Token).WaitAsync(TestLimits.Stuck, Token)).State);
             var review = await db.LeadReviews.AsNoTracking().SingleAsync(r => r.Id == job.Id, Token);
             Assert.Equal(LeadReviewState.Reviewed, review.State);
             Assert.Equal(run.SourceFingerprint(), review.SourceSha256);

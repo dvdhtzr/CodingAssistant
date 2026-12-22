@@ -4,6 +4,7 @@ using System.Text.Json;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Infrastructure.Persistence;
+using CodingAssistant.Tests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using static CodingAssistant.Host.Tests.PlanningEndpointTests;
@@ -48,7 +49,7 @@ public sealed class ObservatoryEngineeringTests
         await using var context = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token);
         var run = await context.EngineeringRuns.AsNoTracking().SingleAsync(r => r.Id == runId, Token);
         var job = run.JobId ?? throw new InvalidOperationException("Missing attached engineering job.");
-        await host.Services.GetRequiredService<IJobQueue>().WaitAsync(job, Token).WaitAsync(TimeSpan.FromSeconds(30), Token);
+        await host.Services.GetRequiredService<IJobQueue>().WaitAsync(job, Token).WaitAsync(TestLimits.Stuck, Token);
 
         var completed = await client.GetFromJsonAsync<JsonElement>($"{url}/engineering-runs/{runId}", Token);
         Assert.Equal(terminalRejection ? "Failed" : "Generated", completed.GetProperty("run").GetProperty("state").GetString());

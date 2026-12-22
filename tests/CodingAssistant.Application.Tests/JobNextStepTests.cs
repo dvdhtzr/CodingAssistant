@@ -2,14 +2,13 @@ using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Tests.Shared;
 
 namespace CodingAssistant.Application.Tests;
 
 /// <summary>The automatic step after a successful job: saved with the success, run at most once, never lost silently.</summary>
 public sealed class JobNextStepTests
 {
-    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
-
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -39,7 +38,7 @@ public sealed class JobNextStepTests
         await using var fixture = new RunnerFixture(new TestHandler()).Start();
         var id = await EnqueueAsync(fixture);
 
-        var job = await fixture.Runner.WaitAsync(id, Token).WaitAsync(Timeout, Token);
+        var job = await fixture.Runner.WaitAsync(id, Token).WaitAsync(TestLimits.Stuck, Token);
 
         Assert.Equal(JobState.Succeeded, job.State);
         Assert.Null(job.NextStep);
@@ -56,7 +55,7 @@ public sealed class JobNextStepTests
         };
         var fixture = new RunnerFixture(handler).Start();
         var id = await EnqueueAsync(fixture);
-        var job = await fixture.Runner.WaitAsync(id, Token).WaitAsync(Timeout, Token);
+        var job = await fixture.Runner.WaitAsync(id, Token).WaitAsync(TestLimits.Stuck, Token);
         await fixture.DisposeAsync();
 
         Assert.Equal(JobState.Failed, job.State);
@@ -107,7 +106,7 @@ public sealed class JobNextStepTests
         };
         var fixture = new RunnerFixture(handler).Start();
         var id = await EnqueueAsync(fixture);
-        await entered.Task.WaitAsync(Timeout, Token);
+        await entered.Task.WaitAsync(TestLimits.Stuck, Token);
         await fixture.DisposeAsync();
         var left = (await fixture.Store.FindAsync(id, Token))!;
         Assert.Equal((JobState.Succeeded, JobNextStep.Pending), (left.State, left.NextStep));
@@ -131,7 +130,7 @@ public sealed class JobNextStepTests
     private static async Task<Job> EndedAsync(RunnerFixture fixture, JobId id)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        limit.CancelAfter(Timeout);
+        limit.CancelAfter(TestLimits.Stuck);
         while (true)
         {
             if (await fixture.Store.FindAsync(id, limit.Token) is { NextStep: JobNextStep.Done or JobNextStep.Stopped } job)

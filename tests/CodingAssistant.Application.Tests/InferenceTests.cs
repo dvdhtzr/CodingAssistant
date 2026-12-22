@@ -4,6 +4,7 @@ using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Knowledge;
 using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Tests.Shared;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CodingAssistant.Application.Tests;
@@ -29,7 +30,7 @@ public sealed class InferenceSchedulerTests
         Assert.Equal(new InferenceCapacity(1, 1, 1, 32), scheduler.Snapshot());
 
         first.Dispose();
-        (await second.WaitAsync(TimeSpan.FromSeconds(5), Token)).Dispose();
+        (await second.WaitAsync(TestLimits.Stuck, Token)).Dispose();
 
         Assert.Equal(1, queued);
         Assert.Equal(new InferenceCapacity(1, 0, 0, 32), scheduler.Snapshot());
@@ -216,7 +217,7 @@ public sealed class InferenceGateTests
         var second = gate.BeginAsync(Request(), Token);
         await Task.Delay(50, Token);
         await first.DisposeAsync();
-        await (await second.WaitAsync(TimeSpan.FromSeconds(5), Token)).DisposeAsync();
+        await (await second.WaitAsync(TestLimits.Stuck, Token)).DisposeAsync();
 
         Assert.Equal("OllamaRequestQueued", Assert.Single(_writer.Activity).Kind);
     }

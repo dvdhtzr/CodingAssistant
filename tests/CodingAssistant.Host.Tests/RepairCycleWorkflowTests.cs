@@ -9,6 +9,7 @@ using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Review;
 using CodingAssistant.Infrastructure.Persistence;
+using CodingAssistant.Tests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -84,7 +85,7 @@ public sealed class RepairCycleWorkflowTests(TestHost testHost) : VerificationSc
             var admitted = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
             cycleId = admitted.GetProperty("id").GetString()!;
             childRun = admitted.GetProperty("runId").GetString()!;
-            await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(20), Token);
+            await gate.Entered.Task.WaitAsync(TestLimits.Stuck, Token);
             Assert.Equal(run, admitted.GetProperty("parentRunId").GetString());
             Assert.False(admitted.GetProperty("verified").GetBoolean());
             Assert.True(admitted.GetProperty("sourceWriteAuthorized").GetBoolean());
@@ -98,7 +99,7 @@ public sealed class RepairCycleWorkflowTests(TestHost testHost) : VerificationSc
 
             gate.Release.TrySetResult();
             var finished = await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycleId), Token)
-                .WaitAsync(TimeSpan.FromSeconds(20), Token);
+                .WaitAsync(TestLimits.Stuck, Token);
             Assert.Equal(JobState.Succeeded, finished.State);
         }
         finally
@@ -157,7 +158,7 @@ public sealed class RepairCycleWorkflowTests(TestHost testHost) : VerificationSc
             var cycleId = admitted.GetProperty("id").GetString()!;
             var childRun = admitted.GetProperty("runId").GetString()!;
             var finished = await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycleId), Token)
-                .WaitAsync(TimeSpan.FromSeconds(20), Token);
+                .WaitAsync(TestLimits.Stuck, Token);
             Assert.Equal(JobState.Failed, finished.State);
 
             var cycle = await client.GetFromJsonAsync<JsonElement>(RepairUrl(project) + "/" + cycleId, Token);
@@ -191,7 +192,7 @@ public sealed class RepairCycleWorkflowTests(TestHost testHost) : VerificationSc
 
         var first = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
         var cycleId = first.GetProperty("id").GetString()!;
-        await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycleId), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+        await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycleId), Token).WaitAsync(TestLimits.Stuck, Token);
 
         // Exact replay returns the same cycle; it creates no second run or job.
         var replay = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
@@ -231,7 +232,7 @@ public sealed class RepairCycleWorkflowTests(TestHost testHost) : VerificationSc
             var admitted = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
             var cycleId = admitted.GetProperty("id").GetString()!;
             var childRun = admitted.GetProperty("runId").GetString()!;
-            await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(20), Token);
+            await gate.Entered.Task.WaitAsync(TestLimits.Stuck, Token);
 
             // The owner stops the cycle while the model is still answering.
             (await client.PostAsync(RepairUrl(project) + "/" + cycleId + "/cancel", null, Token)).EnsureSuccessStatusCode();
@@ -242,7 +243,7 @@ public sealed class RepairCycleWorkflowTests(TestHost testHost) : VerificationSc
             // The late reply arrives after the stop. It must not save, and it must not be replayed.
             gate.Release.TrySetResult();
             var finished = await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycleId), Token)
-                .WaitAsync(TimeSpan.FromSeconds(20), Token);
+                .WaitAsync(TestLimits.Stuck, Token);
             Assert.Equal(JobState.Cancelled, finished.State);
             Assert.Equal(callsBefore + 1, host.Chat.EngineerCalls);
 
@@ -285,7 +286,7 @@ public sealed class RepairCycleWorkflowTests(TestHost testHost) : VerificationSc
             var cycleId = admitted.GetProperty("id").GetString()!;
             var childRun = admitted.GetProperty("runId").GetString()!;
             var jobId = JobId.Parse(cycleId);
-            await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(20), Token);
+            await gate.Entered.Task.WaitAsync(TestLimits.Stuck, Token);
             Assert.Equal(callsBefore + 1, host.Chat.EngineerCalls);
 
             // Startup recovery, in the same order the host runs it.
@@ -329,7 +330,7 @@ public sealed class RepairCycleWorkflowTests(TestHost testHost) : VerificationSc
         var classified = await ClassifiedProposalAsync(project, run, client);
         var admitted = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
         var cycleId = admitted.GetProperty("id").GetString()!;
-        await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycleId), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+        await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycleId), Token).WaitAsync(TestLimits.Stuck, Token);
 
         var (other, _, _) = await SeedAsync();
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(RepairUrl(other) + "/" + cycleId, Token)).StatusCode);
@@ -363,7 +364,7 @@ public sealed class RepairCycleWorkflowTests(TestHost testHost) : VerificationSc
             var cycleId = admitted.GetProperty("id").GetString()!;
             var childRun = admitted.GetProperty("runId").GetString()!;
             var jobId = JobId.Parse(cycleId);
-            await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(20), Token);
+            await gate.Entered.Task.WaitAsync(TestLimits.Stuck, Token);
 
             // Widen the stored authorization while the job is in flight; the recorded binding no longer matches it.
             var factory = host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
@@ -378,7 +379,7 @@ public sealed class RepairCycleWorkflowTests(TestHost testHost) : VerificationSc
 
             gate.Release.TrySetResult();
             var finished = await host.Services.GetRequiredService<JobRunner>().WaitAsync(jobId, Token)
-                .WaitAsync(TimeSpan.FromSeconds(20), Token);
+                .WaitAsync(TestLimits.Stuck, Token);
             Assert.Equal(JobState.Failed, finished.State);
 
             var cycle = await client.GetFromJsonAsync<JsonElement>(RepairUrl(project) + "/" + cycleId, Token);
@@ -411,7 +412,7 @@ public sealed class RepairCycleWorkflowTests(TestHost testHost) : VerificationSc
             host.Chat.EngineerReply = OutOfScopeRepairReply;
             var failed = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
             var failedId = failed.GetProperty("id").GetString()!;
-            await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(failedId), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+            await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(failedId), Token).WaitAsync(TestLimits.Stuck, Token);
 
             Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(RecheckUrl(project, failedId),
                 new { ownerAuthorized = false }, Token)).StatusCode);
@@ -439,7 +440,7 @@ public sealed class RepairCycleWorkflowTests(TestHost testHost) : VerificationSc
             host.Chat.EngineerReply = ScopedRepairReply;
             var admitted = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
             var cycleId = admitted.GetProperty("id").GetString()!;
-            await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycleId), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+            await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycleId), Token).WaitAsync(TestLimits.Stuck, Token);
 
             var original2 = host.Chat.LeadReply;
             try
@@ -476,7 +477,7 @@ public sealed class RepairCycleWorkflowTests(TestHost testHost) : VerificationSc
             host.Chat.EngineerReply = ExcerptRemovedRepairReply;
             var admitted = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
             var cycleId = admitted.GetProperty("id").GetString()!;
-            await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycleId), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+            await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycleId), Token).WaitAsync(TestLimits.Stuck, Token);
 
             host.Chat.LeadReply = RecheckAddressedReply.Replace("{REVIEW}", classified.Snapshot.ReviewId, StringComparison.Ordinal);
             var recheck = await RecheckToCompletionAsync(project, cycleId, client);
@@ -531,7 +532,7 @@ public sealed class RepairCycleWorkflowTests(TestHost testHost) : VerificationSc
             host.Chat.EngineerReply = ExcerptRemovedRepairReply;
             var admitted = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
             var cycleId = admitted.GetProperty("id").GetString()!;
-            await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycleId), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+            await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycleId), Token).WaitAsync(TestLimits.Stuck, Token);
 
             host.Chat.LeadReply = RecheckAddressedReply.Replace("{REVIEW}", classified.Snapshot.ReviewId, StringComparison.Ordinal);
             _ = await RecheckToCompletionAsync(project, cycleId, client);
@@ -564,7 +565,7 @@ public sealed class RepairCycleWorkflowTests(TestHost testHost) : VerificationSc
             host.Chat.EngineerReply = ExcerptRemovedRepairReply;
             var admitted = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
             var cycleId = admitted.GetProperty("id").GetString()!;
-            await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycleId), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+            await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycleId), Token).WaitAsync(TestLimits.Stuck, Token);
 
             var issuesBefore = await client.GetStringAsync(ProjectRoute(project) + "/engineering-issues?runId=" + run, Token);
             var originalLead = host.Chat.LeadReply;
@@ -607,14 +608,14 @@ public sealed class RepairCycleWorkflowTests(TestHost testHost) : VerificationSc
             host.Chat.EngineerReply = ExcerptRemovedRepairReply;
             var admitted = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
             var cycleId = admitted.GetProperty("id").GetString()!;
-            await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycleId), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+            await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycleId), Token).WaitAsync(TestLimits.Stuck, Token);
 
             host.Chat.LeadReply = RecheckAddressedReply.Replace("{REVIEW}", classified.Snapshot.ReviewId, StringComparison.Ordinal);
             var started = await client.PostAsJsonAsync(RecheckUrl(project, cycleId), new { ownerAuthorized = true }, Token);
             Assert.Equal(HttpStatusCode.OK, started.StatusCode);
             var recheck = await started.Content.ReadFromJsonAsync<JsonElement>(Token);
             var recheckId = recheck.GetProperty("id").GetString()!;
-            await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(recheckId), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+            await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(recheckId), Token).WaitAsync(TestLimits.Stuck, Token);
 
             var byId = await client.GetFromJsonAsync<JsonElement>(RecheckUrl(project, cycleId) + "/" + recheckId, Token);
             Assert.Equal("Succeeded", byId.GetProperty("state").GetString());

@@ -6,6 +6,7 @@ using CodingAssistant.Domain;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Infrastructure.Execution;
 using CodingAssistant.Infrastructure.Persistence;
+using CodingAssistant.Tests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -136,7 +137,7 @@ public sealed class BehavioralMappingApprovalTests(TestHost testHost) : Verifica
         var pending = store.ApproveAsync(project, approval, Token);
         try
         {
-            await started.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
+            await started.Task.WaitAsync(TestLimits.Stuck, Token);
             Assert.Equal("Revoked", (await store.RevokeAsync(project, saved.Id, "REVOKE COVERAGE MAPPING " + saved.Id, Token)).State);
         }
         finally

@@ -17,6 +17,7 @@
     <Compile Include="../CodingAssistant.Host.Tests/Fixtures/*.cs" Link="Shared/%(Filename)%(Extension)" />
     <Compile Include="../Shared/PlanningScenario.cs" Link="Shared/PlanningScenario.cs" />
     <Compile Include="../Shared/PilotQualificationFixture.cs" Link="Shared/PilotQualificationFixture.cs" />
+    <Compile Include="../Shared/TestLimits.cs" Link="Shared/TestLimits.cs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />

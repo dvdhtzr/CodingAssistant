@@ -9,6 +9,7 @@ using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Review;
 using CodingAssistant.Infrastructure.Persistence;
+using CodingAssistant.Tests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -91,7 +92,7 @@ public sealed class LeadReviewWorkflowTests(TestHost testHost) : VerificationSco
         var cancelled = (await response.Content.ReadFromJsonAsync<LeadReviewView>(cancellationToken: Token))!;
         Assert.Equal("Cancelled", cancelled.State);
         Assert.Empty(cancelled.Reports);
-        var finished = await host.Services.GetRequiredService<JobRunner>().WaitAsync(review.Id, Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+        var finished = await host.Services.GetRequiredService<JobRunner>().WaitAsync(review.Id, Token).WaitAsync(TestLimits.Stuck, Token);
         Assert.Equal(JobState.Cancelled, finished.State);
         var again = await client.PostAsync(LeadUrl(project) + "/" + review.Id.Value + "/cancel", null, Token);
         again.EnsureSuccessStatusCode();
@@ -197,7 +198,7 @@ public sealed class LeadReviewWorkflowTests(TestHost testHost) : VerificationSco
             var response = await client.PostAsJsonAsync(LeadUrl(project), await LeadRequestAsync(project, run), Token);
             Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
             var admitted = (await response.Content.ReadFromJsonAsync<LeadReviewView>(cancellationToken: Token))!;
-            var job = await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(admitted.Id), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+            var job = await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(admitted.Id), Token).WaitAsync(TestLimits.Stuck, Token);
             Assert.Equal(JobState.Failed, job.State);
             var view = (await client.GetFromJsonAsync<LeadReviewView>(LeadUrl(project) + "/" + admitted.Id, Token))!;
             Assert.Equal("Failed", view.State);

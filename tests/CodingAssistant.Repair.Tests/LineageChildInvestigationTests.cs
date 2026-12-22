@@ -8,6 +8,7 @@ using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Review;
 using CodingAssistant.Infrastructure.Persistence;
+using CodingAssistant.Tests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -197,7 +198,7 @@ public sealed class LineageChildInvestigationTests(TestHost testHost) : Verifica
             host.Chat.QaReply = RepairQaFinding.Replace("<h1>Notes</h1>", "<h1>Saved notes</h1>", StringComparison.Ordinal);
             host.Chat.TriageGate = gate;
             var cycle = await AdmitLineageAsync(client, LineageUrl(project, session), request);
-            await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(60), Token);
+            await gate.Entered.Task.WaitAsync(TestLimits.Stuck, Token);
             var store = host.Services.GetRequiredService<ILineageRepairStore>();
             var view = await store.GetAsync(project, request.GrantId!, Token);
             var handoff = Assert.IsType<LineageCoordinationHandoff>(view.CoordinationHandoff);
@@ -208,7 +209,7 @@ public sealed class LineageChildInvestigationTests(TestHost testHost) : Verifica
                     "REVOKE LINEAGE REPAIR " + view.ApprovalSha256), Token);
             gate.Release.TrySetResult();
             var finished = await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(pending.Id), Token)
-                .WaitAsync(TimeSpan.FromSeconds(30), Token);
+                .WaitAsync(TestLimits.Stuck, Token);
             Assert.Equal(JobState.Failed, finished.State);
             Assert.Null(Assert.Single(await triage.ListAsync(project, handoff.ChildSessionId, Token)).Decision);
             var stopped = await store.GetAsync(project, request.GrantId!, Token);

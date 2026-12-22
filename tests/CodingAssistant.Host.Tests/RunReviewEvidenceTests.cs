@@ -6,6 +6,7 @@ using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Infrastructure.Persistence;
+using CodingAssistant.Tests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -28,7 +29,7 @@ public sealed class RunReviewEvidenceTests(TestHost testHost) : VerificationScop
             var cycleId = Field(admitted, "id");
             var childRun = Field(admitted, "runId");
             var done = await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycleId), Token)
-                .WaitAsync(TimeSpan.FromSeconds(20), Token);
+                .WaitAsync(TestLimits.Stuck, Token);
             Assert.Equal(JobState.Succeeded, done.State);
             var calls = host.Chat.EngineerCalls;
             var preview = await PreviewCollaborationAsync(client, project, childRun);

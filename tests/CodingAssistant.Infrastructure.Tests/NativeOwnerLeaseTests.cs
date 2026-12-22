@@ -3,6 +3,7 @@ using System.Text;
 using CodingAssistant.Domain;
 using CodingAssistant.Infrastructure.Execution;
 using CodingAssistant.Infrastructure.Storage;
+using CodingAssistant.Tests.Shared;
 
 namespace CodingAssistant.Infrastructure.Tests;
 
@@ -99,7 +100,7 @@ public sealed class NativeOwnerLeaseTests : IDisposable
             // Hosted runners can be heavily loaded while the other test assemblies
             // run in parallel. Allow bounded startup without weakening lock assertions.
             var watch = Stopwatch.StartNew();
-            while (!File.Exists(marker) && !child.HasExited && watch.Elapsed < TimeSpan.FromSeconds(60))
+            while (!File.Exists(marker) && !child.HasExited && watch.Elapsed < TestLimits.Stuck)
             {
                 await Task.Delay(50, TestContext.Current.CancellationToken);
             }
@@ -150,7 +151,7 @@ public sealed class NativeOwnerLeaseTests : IDisposable
                 return NativeOwnerLease.Acquire(_root);
             }
             catch (DomainException exception) when (exception.Error == ErrorCode.PilotNativeOwnerLeaseUnavailable &&
-                deadline.Elapsed < TimeSpan.FromSeconds(5))
+                deadline.Elapsed < TestLimits.Stuck)
             {
                 await Task.Delay(50, cancellation);
             }

@@ -6,6 +6,7 @@ using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Infrastructure;
 using CodingAssistant.Infrastructure.Persistence;
 using CodingAssistant.Infrastructure.Storage;
+using CodingAssistant.Tests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -140,7 +141,7 @@ public sealed class ObservatoryCrashAcceptanceTests
         var stdout = child.StandardOutput.ReadToEndAsync(cancellation);
         var stderr = child.StandardError.ReadToEndAsync(cancellation);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        deadline.CancelAfter(TimeSpan.FromSeconds(30));
+        deadline.CancelAfter(TestLimits.Stuck);
         try
         {
             while (!File.Exists(marker))
