@@ -57,7 +57,7 @@ internal sealed partial class EfLeadReviewStore : IReviewKnowledgeStore
         var file = source.Sources.SingleOrDefault(f => f.Path == report.Path && f.Sha256 == report.SourceSha256)
             ?? throw new DomainException(ErrorCode.SourceChanged);
         var work = KnowledgeJobWorkIdentity.ReviewFile(grant, review, source, file, historical: true);
-        var reference = LeadReviewHandler.ReferenceFor(review.Id, report.Path, role);
+        var reference = SourceReviewRoles.ReferenceFor(review.Id, report.Path, role);
         var actor = ActivityActors.From(role);
         var type = SourceReviewRoles.Prefix(role) + "Review";
         var leaseMarker = "\"LeaseId\":\"" + report.LeaseId + "\"";

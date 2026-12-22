@@ -1,5 +1,6 @@
 using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Coordination;
+using CodingAssistant.Application.CoordinationWorkflows;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain.Activity;

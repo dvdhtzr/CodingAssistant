@@ -1,52 +1,30 @@
 using System.Text.Json;
-using CodingAssistant.Application.Agents;
-using CodingAssistant.Application.Jobs;
-using CodingAssistant.Application.Review;
+using CodingAssistant.Application.Coordination;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Engineering;
+using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Review;
 
-namespace CodingAssistant.Application.Coordination;
+namespace CodingAssistant.Application.Agents;
 
-/// <summary>Host-only per-file authority; the source and original review reference never change.</summary>
-public sealed record CoordinationLeadRound(JobContext Job, LeadReviewBinding Binding, string Path, string FileSha256)
+/// <summary>The exact approved inputs a QA review file is checked against.</summary>
+public sealed record ReviewedSource(ProjectId ProjectId, ImplementationPlan Plan, ArchitectureBinding Architecture,
+    EngineeringSourceFile File, IReadOnlyList<EngineeringSourceFile> Files);
+
+/// <summary>Checks and records one coordinated review file against the current durable grant.</summary>
+public interface ICoordinationLeadRounds
 {
-    public AgentRole Role => SourceReviewRoles.FromJobKind(Job.Kind);
+    Task RequireRoundAsync(CoordinationLeadRound round, CancellationToken cancellation);
 
-    public string ReferenceId => LeadReviewHandler.ReferenceFor(Job.Id, Path, Role);
-
-    public string AdmissionPayload() => JsonSerializer.Serialize(new
-    {
-        schemaVersion = 1,
-        kind = "Coordinated" + SourceReviewRoles.Prefix(Role) + "ReviewFile",
-        jobId = Job.Id.Value,
-        reviewBindingSha256 = Binding.Digest(Role),
-        origin = Binding.CoordinationOrigin,
-        Binding.RunId,
-        Binding.SourceSha256,
-        Binding.LineageSha256,
-        Binding.ModelDigest,
-        Path,
-        FileSha256,
-    });
-
-    public string CompletionPayload(string responseSha256) => JsonSerializer.Serialize(new
-    {
-        schemaVersion = 1,
-        kind = "Coordinated" + SourceReviewRoles.Prefix(Role) + "ReviewResponse",
-        admissionSha256 = Sha256Hex.Of(AdmissionPayload()).Value,
-        responseSha256,
-    });
+    Task<CoordinationLeadFileEvidence> RecordValidatedAsync(CoordinationLeadRound round, AcceptedAgentReply receipt,
+        CancellationToken cancellation);
 }
-
-public sealed record CoordinationLeadFileEvidence(CoordinationLeadRound Round, string LeaseId,
-    string ResponseSha256, string AssessmentSha256);
 
 /// <summary>Mandatory receipt for a validated candidate, independent of optional observations.</summary>
 public sealed class CoordinationLeadInvocation(CoordinationLeadRound round, EngineeringSourceFile file,
-    CoordinationLeadAdmissionService authority, LeadReviewRequest? qaSnapshot = null)
+    ICoordinationLeadRounds authority, ReviewedSource? qaSnapshot = null)
 {
     private CoordinationLeadFileEvidence? _accepted;
 
@@ -124,13 +102,7 @@ public sealed class CoordinationLeadInvocation(CoordinationLeadRound round, Engi
             QaReviewContract.Companions(snapshot.Architecture, file, snapshot.Files))).Value;
     }
 
-    public CoordinationLeadFileEvidence RequireAccepted(LeadReviewResult result) =>
-        RequireAcceptedCore(AgentRole.LeadSoftwareEngineer, result.ResponseSha256, CanonicalJson.Hash(result.Assessment).Value);
-
-    public CoordinationLeadFileEvidence RequireAccepted(QaReviewResult result) =>
-        RequireAcceptedCore(AgentRole.QaEngineer, result.ResponseSha256, CanonicalJson.Hash(result.Assessment).Value);
-
-    private CoordinationLeadFileEvidence RequireAcceptedCore(AgentRole role, string responseSha256, string assessmentSha256)
+    public CoordinationLeadFileEvidence RequireAccepted(AgentRole role, string responseSha256, string assessmentSha256)
     {
         var evidence = _accepted ?? throw new DomainException(ErrorCode.DelegationNotAuthorized);
         if (Round.Role != role || evidence.ResponseSha256 != responseSha256 ||

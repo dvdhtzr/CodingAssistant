@@ -1,7 +1,7 @@
 using CodingAssistant.Domain.Coordination;
 using CodingAssistant.Domain.Primitives;
 
-namespace CodingAssistant.Application.Coordination;
+namespace CodingAssistant.Application.CoordinationWorkflows;
 
 public sealed record CoordinationGrantDecision(string GrantId, int Revision, string BindingSha256, string Confirmation);
 

@@ -1,6 +1,7 @@
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
+using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Application.Review;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Agents;
@@ -9,7 +10,7 @@ using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Review;
 
-namespace CodingAssistant.Application.Knowledge;
+namespace CodingAssistant.Application.KnowledgeWorkflows;
 
 /// <summary>Owner preview and admission of knowledge-assisted variants of existing ordinary jobs.
 /// The original work admission is required independently of the additional knowledge confirmation.</summary>

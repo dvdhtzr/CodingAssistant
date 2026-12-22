@@ -1,3 +1,5 @@
+using CodingAssistant.Application.Agents;
+using CodingAssistant.Application.Coordination;
 using CodingAssistant.Application.Discovery;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
@@ -6,7 +8,7 @@ using CodingAssistant.Domain;
 using CodingAssistant.Domain.Coordination;
 using CodingAssistant.Domain.Primitives;
 
-namespace CodingAssistant.Application.Coordination;
+namespace CodingAssistant.Application.CoordinationWorkflows;
 
 /// <summary>Read-only authority checks against the actual durable job and reservation.
 /// Artifact commits are owned by the original interview and planning stores.</summary>

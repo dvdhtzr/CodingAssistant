@@ -1,6 +1,7 @@
 using CodingAssistant.Agents.ProductOwner;
 using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Knowledge;
+using CodingAssistant.Application.KnowledgeWorkflows;
 using CodingAssistant.Application.Planning;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Discovery;

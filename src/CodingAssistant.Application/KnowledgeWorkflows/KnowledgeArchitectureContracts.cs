@@ -1,9 +1,10 @@
 using CodingAssistant.Application.Agents;
+using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Application.Planning;
 using CodingAssistant.Domain.Knowledge;
 using CodingAssistant.Domain.Primitives;
 
-namespace CodingAssistant.Application.Knowledge;
+namespace CodingAssistant.Application.KnowledgeWorkflows;
 
 public sealed record KnowledgeArchitectureRequest(int SpecificationVersion, string SpecificationSha256,
     string Topic, int ExpectedRevision, string Query, IReadOnlyList<KnowledgeSourceSelection> Sources,
@@ -21,7 +22,3 @@ public interface IKnowledgeArchitect
 {
     Task<KnowledgeArchitectReply> RecommendAsync(KnowledgeArchitectCall call, CancellationToken cancellation);
 }
-
-public sealed record KnowledgeProposalEvidence(IReadOnlyList<KnowledgeSourceSelection> Selection,
-    KnowledgeSearchResult Search, string ContextSha256, string ArchitectReference, string ArchitectModel,
-    string ArchitectModelDigest, string ArchitectLeaseId, string ArchitectResponseSha256);

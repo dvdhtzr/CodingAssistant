@@ -283,7 +283,7 @@ internal sealed partial class EfLeadReviewStore(IDbContextFactory<AppDbContext> 
 
                 foreach (var report in reports)
                 {
-                    var reference = LeadReviewHandler.ReferenceFor(review.Id, report.Path, role);
+                    var reference = SourceReviewRoles.ReferenceFor(review.Id, report.Path, role);
                     current &= source.State.Sources.Any(f => f.Path == report.Path && f.Sha256 == report.SourceSha256) &&
                         await context.InferenceLeases.AnyAsync(l => l.Id == report.LeaseId && l.ProjectId == review.ProjectId &&
                             l.Role == role && l.ReferenceId == reference && l.Model == review.Model &&

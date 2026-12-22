@@ -1,9 +1,6 @@
 using CodingAssistant.Application.Activity;
-using CodingAssistant.Application.Collaboration;
 using CodingAssistant.Application.Coordination;
-using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
-using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Engineering;
@@ -14,7 +11,7 @@ using Microsoft.Extensions.Logging;
 namespace CodingAssistant.Application.Review;
 
 public sealed class LeadReviewHandler(SourceReviewJobRunner runner, ILeadSourceReviewer reviewer, ILeadReviewStore store,
-    RepairRecoveryService recovery, ILogger<LeadReviewHandler> logger, Lazy<LineageChildReviewService> childReviews,
+    RepairRecoveryService recovery, ILogger<LeadReviewHandler> logger, Lazy<ILineageContinuation> continuation,
     CoordinationLeadAdmissionService? coordination = null, ICoordinationSourceWake? sourceWake = null) : IJobHandler
 {
     public string Kind => LeadReviewService.JobKind;
@@ -95,16 +92,13 @@ public sealed class LeadReviewHandler(SourceReviewJobRunner runner, ILeadSourceR
 
         if (job.Payload<LeadReviewBinding>().LineageOrigin is not null && job.ProjectId is { } project)
         {
-            await childReviews.Value.AdvanceAsync(project, job.Id, AgentRole.QaEngineer, cancellation);
+            await continuation.Value.AfterLeadReviewAsync(project, job.Id, cancellation);
         }
     }
-
-    public static string ReferenceFor(JobId id, string path, AgentRole role = AgentRole.LeadSoftwareEngineer) =>
-        (role == AgentRole.QaEngineer ? "qa-review:" : "lead-review:") + id.Value + ":" + Sha256Hex.Of(path).Value;
 }
 
 public sealed class QaReviewHandler(SourceReviewJobRunner runner, IQaSourceReviewer reviewer, ILeadReviewStore store,
-    Lazy<LineageChildInvestigationService> investigation, CoordinationLeadAdmissionService? coordination = null, ICoordinationSourceWake? sourceWake = null) : IJobHandler
+    Lazy<ILineageContinuation> continuation, CoordinationLeadAdmissionService? coordination = null, ICoordinationSourceWake? sourceWake = null) : IJobHandler
 {
     public string Kind => QaReviewService.JobKind;
 
@@ -163,7 +157,7 @@ public sealed class QaReviewHandler(SourceReviewJobRunner runner, IQaSourceRevie
 
         if (job.Payload<LeadReviewBinding>().LineageOrigin is not null && job.ProjectId is { } project)
         {
-            await investigation.Value.AdvanceAsync(project, job.Id, cancellation);
+            await continuation.Value.AfterQaReviewAsync(project, job.Id, cancellation);
         }
     }
 }

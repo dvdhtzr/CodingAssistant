@@ -1,7 +1,6 @@
 using System.Text;
 using CodingAssistant.Agents.Ollama;
 using CodingAssistant.Application.Agents;
-using CodingAssistant.Application.Coordination;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Observatory;
 using CodingAssistant.Domain;

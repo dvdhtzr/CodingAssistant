@@ -1,3 +1,4 @@
+using CodingAssistant.Application.CoordinationWorkflows;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Review;
 using CodingAssistant.Domain;
@@ -12,7 +13,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CodingAssistant.Infrastructure.Persistence;
 
 /// <summary>Read-through findings and durable owner triage; all current-authority checks share one transaction.</summary>
-internal sealed partial class EfRepairProposalStore(IDbContextFactory<AppDbContext> contexts) : IRepairProposalStore, CodingAssistant.Application.Coordination.ICoordinationRepairPreparationStore
+internal sealed partial class EfRepairProposalStore(IDbContextFactory<AppDbContext> contexts) : IRepairProposalStore, CodingAssistant.Application.CoordinationWorkflows.ICoordinationRepairPreparationStore
 {
     private const int HistoryLimit = 200;
 

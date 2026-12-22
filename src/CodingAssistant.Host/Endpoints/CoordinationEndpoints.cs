@@ -1,4 +1,4 @@
-using CodingAssistant.Application.Coordination;
+using CodingAssistant.Application.CoordinationWorkflows;
 using CodingAssistant.Application.Projects;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Coordination;

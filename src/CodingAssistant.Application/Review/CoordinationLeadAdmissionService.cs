@@ -1,13 +1,13 @@
 using CodingAssistant.Application.Agents;
+using CodingAssistant.Application.Coordination;
 using CodingAssistant.Application.Jobs;
-using CodingAssistant.Application.Review;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Coordination;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Review;
 
-namespace CodingAssistant.Application.Coordination;
+namespace CodingAssistant.Application.Review;
 
 public sealed record CoordinatedLeadReservation(JobId JobId, string BindingSha256, bool Created);
 
@@ -46,7 +46,7 @@ public interface ICoordinationLeadAdmissionStore
 /// <summary>Host-owned model selection and exact independent Lead admission.
 /// This service never schedules the reserved review or dispatches inference.</summary>
 public sealed class CoordinationLeadAdmissionService(ICoordinationLeadAdmissionStore store,
-    CoordinationSourceAuthorityService sourceAuthority, TimeProvider clock)
+    ICoordinationSourceRounds sourceAuthority, TimeProvider clock) : ICoordinationLeadRounds
 {
     public async Task<CoordinatedLeadReservation> ReserveAsync(ProjectId project, string grantId,
         int revision, string grantSha256, CancellationToken cancellation) =>

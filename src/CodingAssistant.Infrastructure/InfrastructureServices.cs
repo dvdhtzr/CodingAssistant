@@ -2,7 +2,7 @@ using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Atlas;
 using CodingAssistant.Application.Capabilities;
 using CodingAssistant.Application.Collaboration;
-using CodingAssistant.Application.Coordination;
+using CodingAssistant.Application.CoordinationWorkflows;
 using CodingAssistant.Application.Delegation;
 using CodingAssistant.Application.Discovery;
 using CodingAssistant.Application.Drafts;
