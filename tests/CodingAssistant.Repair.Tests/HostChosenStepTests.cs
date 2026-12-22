@@ -1,5 +1,7 @@
+using System.Net.Http.Json;
 using CodingAssistant.Application.Collaboration;
 using CodingAssistant.Application.Jobs;
+using CodingAssistant.Application.Review;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Agents;
@@ -112,6 +114,78 @@ public sealed class HostChosenStepTests(TestHost testHost) : VerificationScopeFi
         Assert.Equal(review.Id, plan.ReviewId.Value);
         Assert.Empty(plan.Decisions());
         Assert.Equal(engineerCalls, host.Chat.EngineerCalls);
+    }
+
+    [Fact]
+    public async Task A_finished_review_is_never_started_again_by_a_model_decision()
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        _ = await LeadWithFindingAsync(project, run, client);
+        var session = await StartCollaborationAsync(client, project, run);
+        var gate = new ScriptedChat.ReplyGate();
+        host.Chat.DecisionGate = gate;
+        try
+        {
+            // The model asks for the finished Lead review three times.
+            var decision = await PostDecisionAsync(client, DecisionUrl(project, session), await DecisionRequestAsync(project, session));
+            await gate.Entered.Task.WaitAsync(TestLimits.Stuck, Token);
+            await using (var db = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token))
+            {
+                // The store refuses it too, before it looks at the reply's lease.
+                var job = await db.Jobs.AsNoTracking().SingleAsync(j => j.Id == JobId.Parse(decision.Id), Token);
+                var running = new JobContext(job.Id, job.Kind, job.ProjectId, job.Attempt, job.PayloadJson, job.BindingSha256);
+                var store = host.Services.GetRequiredService<IAgentCommunicationStore>();
+                Assert.Equal(ErrorCode.InvalidInput, await PublishErrorAsync("LeadSoftwareEngineer"));
+                Assert.Equal(ErrorCode.InferenceLeaseInterrupted, await PublishErrorAsync("QaEngineer"));
+
+                async Task<ErrorCode> PublishErrorAsync(string role) => (await Assert.ThrowsAsync<DomainException>(() =>
+                    store.PublishDecisionAsync(running, new CommunicationSubmission(session.Id, session.Revision,
+                        running.Payload<CollaborationDecisionBinding>().Context, HexId.New(),
+                        $$"""{"toAgent":"ProductOwner","kind":"ReviewRequested","summary":"Again.","requestedRole":"{{role}}"}"""), Token))).Error;
+            }
+
+            gate.Release.TrySetResult();
+            Assert.Equal(JobState.Succeeded, (await WaitDecisionAsync(decision)).State);
+        }
+        finally
+        {
+            host.Chat.DecisionGate = null;
+            gate.Release.TrySetResult();
+        }
+
+        await AssertHostChoiceAsync(client, project, DecisionUrl(project, session), "ModelRepliesRejected", "ReviewRequested", "QaEngineer");
+        await using var after = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token);
+        Assert.Equal(1, await after.Jobs.CountAsync(j => j.ProjectId == project && j.Kind == "review.lead", Token));
+    }
+
+    [Fact]
+    public async Task A_failed_review_can_be_requested_again()
+    {
+        var (project, run, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        var original = host.Chat.LeadReply;
+        try
+        {
+            host.Chat.LeadReply = "not a review";
+            using var response = await client.PostAsJsonAsync(LeadUrl(project), await LeadRequestAsync(project, run), Token);
+            response.EnsureSuccessStatusCode();
+            var failed = (await response.Content.ReadFromJsonAsync<LeadReviewView>(Token))!;
+            Assert.Equal(JobState.Failed, (await host.Services.GetRequiredService<JobRunner>()
+                .WaitAsync(JobId.Parse(failed.Id), Token).WaitAsync(TestLimits.Stuck, Token)).State);
+        }
+        finally
+        {
+            host.Chat.LeadReply = original;
+        }
+
+        var session = await StartCollaborationAsync(client, project, run);
+        var decision = await PostDecisionAsync(client, DecisionUrl(project, session), await DecisionRequestAsync(project, session));
+
+        Assert.Equal(JobState.Succeeded, (await WaitDecisionAsync(decision)).State);
+        var saved = await ReadDecisionAsync(client, DecisionUrl(project, session));
+        Assert.Null(saved.HostReason);
+        Assert.Equal("ReviewAdmitted", saved.ReviewDispatchState);
     }
 
     [Fact]

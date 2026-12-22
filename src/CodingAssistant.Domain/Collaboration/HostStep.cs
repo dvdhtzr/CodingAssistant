@@ -26,6 +26,20 @@ public enum ReviewStanding
     HasFindings,
 }
 
+/// <summary>A finished review of the exact current source is final: asking for it again would only repeat it.
+/// A changed source, or a review that failed or was stopped, still allows a request.</summary>
+public static class FinishedReviews
+{
+    public static IReadOnlyList<AgentRole> Of(ReviewStanding lead, ReviewStanding qa) =>
+    [
+        .. new[] { (Role: AgentRole.LeadSoftwareEngineer, Standing: lead), (Role: AgentRole.QaEngineer, Standing: qa) }
+            .Where(r => r.Standing is ReviewStanding.Clean or ReviewStanding.HasFindings).Select(r => r.Role),
+    ];
+
+    public static bool RequestedAgain(CommunicationDraft draft, IReadOnlyList<AgentRole> finished) =>
+        draft.Kind == "ReviewRequested" && Enum.TryParse<AgentRole>(draft.RequestedRole, out var role) && finished.Contains(role);
+}
+
 /// <summary>
 /// One next step the host may take on the Technical Lead's behalf. The host can ask for a missing independent
 /// review or hand the work to the owner. It can never request a repair.

@@ -29,6 +29,21 @@ public sealed class HostStepTests
         Assert.Equal(only ? steps[0] : null, HostStep.Only(lead, qa, continuation: false));
     }
 
+    [Theory]
+    [InlineData(ReviewStanding.HasFindings, ReviewStanding.Needed, true, false)]
+    [InlineData(ReviewStanding.Clean, ReviewStanding.HasFindings, true, true)]
+    [InlineData(ReviewStanding.Needed, ReviewStanding.Running, false, false)]
+    public void Only_a_finished_review_cannot_be_requested_again(ReviewStanding lead, ReviewStanding qa, bool leadRefused, bool qaRefused)
+    {
+        var finished = FinishedReviews.Of(lead, qa);
+
+        Assert.Equal(leadRefused, FinishedReviews.RequestedAgain(Request("LeadSoftwareEngineer"), finished));
+        Assert.Equal(qaRefused, FinishedReviews.RequestedAgain(Request("QaEngineer"), finished));
+        Assert.False(FinishedReviews.RequestedAgain(new("ProductOwner", "BlockerRaised", "Decide."), finished));
+
+        static CommunicationDraft Request(string role) => new("ProductOwner", "ReviewRequested", "Review it.", RequestedRole: role);
+    }
+
     [Fact]
     public void Host_can_never_request_a_repair_and_a_continuation_returns_to_the_owner()
     {

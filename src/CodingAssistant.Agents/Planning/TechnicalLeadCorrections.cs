@@ -17,7 +17,7 @@ internal static class TechnicalLeadCorrections
     private const string TooLong = "It was too long. Keep every text field short.";
 
     /// <summary>The correction for a rejected message, or null when the reply is valid.</summary>
-    internal static string? Communication(CommunicationContext scope, string reply)
+    internal static string? Communication(CommunicationContext scope, IReadOnlyList<AgentRole> finished, string reply)
     {
         CommunicationDraft? draft = null;
         try
@@ -27,7 +27,7 @@ internal static class TechnicalLeadCorrections
             // A new decision starts a conversation, so it cannot point at an earlier message.
             if (reply.Length <= CommunicationSubmission.MaxReplyCharacters && draft.ReplyTo is null && draft.EvidenceSequence is null)
             {
-                return null;
+                return FinishedReviews.RequestedAgain(draft, finished) ? Compose([AlreadyFinished(finished)]) : null;
             }
         }
         catch (DomainException)
@@ -60,6 +60,14 @@ internal static class TechnicalLeadCorrections
         Compose([error == ErrorCode.ModelOutputTruncated ? TooLong
             : error == ErrorCode.ModelThinkingOnly ? "It contained only reasoning and no answer."
             : "It was empty or could not be read."]);
+
+    private static string AlreadyFinished(IReadOnlyList<AgentRole> finished)
+    {
+        var open = TechnicalLeadCommunicationAgent.Reviewers.Except(finished).Select(r => $"\"ReviewRequested\" for \"{r}\", ");
+        return "That review of this exact source is already finished, so it cannot be requested again. Decide from its findings: use " +
+            string.Concat(open) + "\"BlockerRaised\", \"RepairRequested\" for \"SoftwareEngineer\", \"ClarificationRequested\", " +
+            "\"Recommendation\" or \"CompletionRequested\".";
+    }
 
     private static IEnumerable<string> Problems(CommunicationDraft draft)
     {

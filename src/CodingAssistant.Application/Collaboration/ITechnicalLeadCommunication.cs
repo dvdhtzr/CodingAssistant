@@ -1,3 +1,4 @@
+using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Collaboration;
 
 namespace CodingAssistant.Application.Collaboration;
@@ -12,6 +13,9 @@ public sealed record TechnicalLeadCommunicationRequest(string SessionId, int Ses
 
     /// <summary>Set when the evidence allows exactly one step, so asking the model would add nothing.</summary>
     public HostStep? OnlyStep { get; init; }
+
+    /// <summary>Roles whose review of the exact current source is finished. Recomputed at publication.</summary>
+    public IReadOnlyList<AgentRole> FinishedReviews { get; init; } = [];
 
     // The job supplies this guard; it is never included in prompt data.
     public Func<CancellationToken, Task>? RequireCurrentAsync { get; init; }
