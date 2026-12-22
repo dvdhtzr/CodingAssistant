@@ -2,14 +2,13 @@ using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Tests.Shared;
 
 namespace CodingAssistant.Application.Tests;
 
 public sealed class JobRunnerTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
-
-    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
 
     [Fact]
     public async Task Job_runs_to_success_and_records_each_state_as_activity()
@@ -19,7 +18,7 @@ public sealed class JobRunnerTests
         await using var fixture = new RunnerFixture(handler).Start();
 
         var id = await fixture.Runner.EnqueueAsync(TestHandler.DefaultKind, project, new { value = 1 }, null, Token);
-        var finished = await fixture.Runner.WaitAsync(id, Token).WaitAsync(Timeout, Token);
+        var finished = await fixture.Runner.WaitAsync(id, Token).WaitAsync(TestLimits.Stuck, Token);
 
         Assert.Equal(JobState.Succeeded, finished.State);
         Assert.Equal(1, handler.Runs);
@@ -42,7 +41,7 @@ public sealed class JobRunnerTests
         await using var fixture = new RunnerFixture(handler).Start();
 
         var id = await fixture.Runner.EnqueueAsync(TestHandler.DefaultKind, null, new Payload(42), null, Token);
-        await fixture.Runner.WaitAsync(id, Token).WaitAsync(Timeout, Token);
+        await fixture.Runner.WaitAsync(id, Token).WaitAsync(TestLimits.Stuck, Token);
 
         Assert.Equal(42, received);
     }
@@ -58,7 +57,7 @@ public sealed class JobRunnerTests
         await using var fixture = new RunnerFixture(handler).Start();
 
         var id = await fixture.Runner.EnqueueAsync(TestHandler.DefaultKind, null, new { }, null, Token);
-        var finished = await fixture.Runner.WaitAsync(id, Token).WaitAsync(Timeout, Token);
+        var finished = await fixture.Runner.WaitAsync(id, Token).WaitAsync(TestLimits.Stuck, Token);
 
         Assert.Equal(JobState.Failed, finished.State);
         Assert.Equal(3, handler.Runs);
@@ -72,7 +71,7 @@ public sealed class JobRunnerTests
         await using var fixture = new RunnerFixture(handler).Start();
 
         var id = await fixture.Runner.EnqueueAsync(TestHandler.DefaultKind, null, new { }, null, Token);
-        var finished = await fixture.Runner.WaitAsync(id, Token).WaitAsync(Timeout, Token);
+        var finished = await fixture.Runner.WaitAsync(id, Token).WaitAsync(TestLimits.Stuck, Token);
 
         Assert.Equal(JobState.Failed, finished.State);
         Assert.Equal(ErrorCode.StaleRevision.Code, finished.ErrorCode);
@@ -93,9 +92,9 @@ public sealed class JobRunnerTests
         await using var fixture = new RunnerFixture(handler).Start();
 
         var id = await fixture.Runner.EnqueueAsync(TestHandler.DefaultKind, null, new { }, null, Token);
-        await handler.Started.Task.WaitAsync(Timeout, Token);
+        await handler.Started.Task.WaitAsync(TestLimits.Stuck, Token);
         await fixture.Runner.CancelAsync(id, Token);
-        var finished = await fixture.Runner.WaitAsync(id, Token).WaitAsync(Timeout, Token);
+        var finished = await fixture.Runner.WaitAsync(id, Token).WaitAsync(TestLimits.Stuck, Token);
 
         Assert.Equal(JobState.Cancelled, finished.State);
     }
@@ -109,7 +108,7 @@ public sealed class JobRunnerTests
         var id = await fixture.Runner.EnqueueAsync(TestHandler.DefaultKind, null, new { }, null, Token);
         await fixture.Runner.CancelAsync(id, Token);
         fixture.Start();
-        var finished = await fixture.Runner.WaitAsync(id, Token).WaitAsync(Timeout, Token);
+        var finished = await fixture.Runner.WaitAsync(id, Token).WaitAsync(TestLimits.Stuck, Token);
 
         Assert.Equal(JobState.Cancelled, finished.State);
         Assert.Equal(0, handler.Runs);
@@ -133,7 +132,7 @@ public sealed class JobRunnerTests
         };
         var fixture = new RunnerFixture(handler).Start();
         var id = await fixture.Runner.EnqueueAsync(TestHandler.DefaultKind, null, new { }, null, Token);
-        await handler.Started.Task.WaitAsync(Timeout, Token);
+        await handler.Started.Task.WaitAsync(TestLimits.Stuck, Token);
 
         await fixture.StopAsync();
         Assert.Equal(JobState.Interrupted, (await fixture.Store.FindAsync(id, Token))!.State);
@@ -147,7 +146,7 @@ public sealed class JobRunnerTests
         Assert.Equal(JobState.Interrupted, (await store.FindAsync(id, Token))!.State);
 
         await restarted.Runner.ResumeAsync(id, Token);
-        var finished = await restarted.Runner.WaitAsync(id, Token).WaitAsync(Timeout, Token);
+        var finished = await restarted.Runner.WaitAsync(id, Token).WaitAsync(TestLimits.Stuck, Token);
         Assert.Equal(JobState.Succeeded, finished.State);
         Assert.Equal(2, calls);
     }
@@ -192,13 +191,13 @@ public sealed class JobRunnerTests
         try
         {
             var id = await fixture.Runner.EnqueueAsync(TestHandler.DefaultKind, ProjectId.New(), new { }, null, Token);
-            await handler.Started.Task.WaitAsync(Timeout, Token);
+            await handler.Started.Task.WaitAsync(TestLimits.Stuck, Token);
             var waiting = fixture.Runner.WaitAsync(id, Token);
             await fixture.Runner.RecoverAsync(Token);
-            var interrupted = await waiting.WaitAsync(Timeout, Token);
+            var interrupted = await waiting.WaitAsync(TestLimits.Stuck, Token);
             Assert.Equal(JobState.Interrupted, interrupted.State);
             Assert.Equal(1, interrupted.Attempt);
-            Assert.Equal(JobState.Interrupted, (await fixture.Runner.WaitAsync(id, Token).WaitAsync(Timeout, Token)).State);
+            Assert.Equal(JobState.Interrupted, (await fixture.Runner.WaitAsync(id, Token).WaitAsync(TestLimits.Stuck, Token)).State);
             await Assert.ThrowsAsync<DomainException>(() => fixture.Runner.ResumeAsync(id, Token));
 
             release.TrySetResult();
@@ -225,7 +224,7 @@ public sealed class JobRunnerTests
         await using var fixture = new RunnerFixture(handler).Start();
 
         var id = await fixture.Runner.EnqueueAsync(TestHandler.DefaultKind, null, new { }, null, Token);
-        var finished = await fixture.Runner.WaitAsync(id, Token).WaitAsync(Timeout, Token);
+        var finished = await fixture.Runner.WaitAsync(id, Token).WaitAsync(TestLimits.Stuck, Token);
 
         Assert.Equal(JobState.Failed, finished.State);
         Assert.Equal(ErrorCode.InternalError.Code, finished.ErrorCode);
@@ -246,9 +245,9 @@ public sealed class JobRunnerTests
     {
         await using var fixture = new RunnerFixture(new TestHandler()).Start();
         var id = await fixture.Runner.EnqueueAsync(TestHandler.DefaultKind, null, new { }, null, Token);
-        await fixture.Runner.WaitAsync(id, Token).WaitAsync(Timeout, Token);
+        await fixture.Runner.WaitAsync(id, Token).WaitAsync(TestLimits.Stuck, Token);
 
-        var again = await fixture.Runner.WaitAsync(id, Token).WaitAsync(TimeSpan.FromSeconds(1), Token);
+        var again = await fixture.Runner.WaitAsync(id, Token).WaitAsync(TestLimits.Stuck, Token);
 
         Assert.Equal(JobState.Succeeded, again.State);
     }

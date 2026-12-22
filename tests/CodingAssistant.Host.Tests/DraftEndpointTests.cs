@@ -1,7 +1,9 @@
+using System.Diagnostics;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using CodingAssistant.Tests.Shared;
 using static CodingAssistant.Host.Tests.PlanningEndpointTests;
 
 namespace CodingAssistant.Host.Tests;
@@ -25,7 +27,8 @@ public sealed class DraftEndpointTests(TestHost host) : IClassFixture<TestHost>
         var started = await client.PostAsJsonAsync(url + "/draft-build",
             new { specificationVersion = version, specificationSha256 = sha, architectureSha256 = architecture }, Token);
         Assert.Equal(HttpStatusCode.Accepted, started.StatusCode);
-        for (var i = 0; i < 200; i++)
+        var waited = Stopwatch.StartNew();
+        while (waited.Elapsed < TestLimits.Stuck)
         {
             var latest = (await client.GetFromJsonAsync<JsonElement>(url + "/draft-build", Token)).GetProperty("snapshot");
             if (latest.GetProperty("job").GetProperty("state").GetString() != "Running")

@@ -6,6 +6,7 @@ using CodingAssistant.Domain;
 using CodingAssistant.Domain.Execution;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Infrastructure.Execution;
+using CodingAssistant.Tests.Shared;
 using static CodingAssistant.Tests.Shared.PilotQualificationFixture;
 
 namespace CodingAssistant.Infrastructure.Tests;
@@ -447,7 +448,7 @@ public sealed class PilotInspectorBindingTests : IDisposable
         var watch = Stopwatch.StartNew();
         try
         {
-            while (!File.Exists(marker) && !running.IsCompleted && watch.Elapsed < TimeSpan.FromSeconds(15))
+            while (!File.Exists(marker) && !running.IsCompleted && watch.Elapsed < TestLimits.Stuck)
             {
                 await Task.Delay(50, TestContext.Current.CancellationToken);
             }

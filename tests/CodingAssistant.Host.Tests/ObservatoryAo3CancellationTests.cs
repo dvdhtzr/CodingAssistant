@@ -7,6 +7,7 @@ using CodingAssistant.Domain;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Infrastructure.Persistence;
+using CodingAssistant.Tests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using static CodingAssistant.Host.Tests.PlanningEndpointTests;
@@ -57,9 +58,9 @@ public sealed class ObservatoryAo3CancellationTests
         var runRow = await db.EngineeringRuns.AsNoTracking().SingleAsync(r => r.Id == runId, Token);
         var job = runRow.JobId ?? throw new InvalidOperationException("Missing job id.");
 
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(15), Token);
+        await entered.Task.WaitAsync(TestLimits.Stuck, Token);
         await host.Services.GetRequiredService<IJobQueue>().CancelAsync(job, Token);
-        await host.Services.GetRequiredService<IJobQueue>().WaitAsync(job, Token).WaitAsync(TimeSpan.FromSeconds(15), Token);
+        await host.Services.GetRequiredService<IJobQueue>().WaitAsync(job, Token).WaitAsync(TestLimits.Stuck, Token);
 
         var completed = await client.GetFromJsonAsync<JsonElement>($"{url}/engineering-runs/{runId}", Token);
         Assert.Equal("Interrupted", completed.GetProperty("run").GetProperty("state").GetString());
@@ -101,7 +102,7 @@ public sealed class ObservatoryAo3CancellationTests
         }
 
         // Run must still complete successfully regardless of the disconnected browser.
-        await host.Services.GetRequiredService<IJobQueue>().WaitAsync(job, Token).WaitAsync(TimeSpan.FromSeconds(30), Token);
+        await host.Services.GetRequiredService<IJobQueue>().WaitAsync(job, Token).WaitAsync(TestLimits.Stuck, Token);
         var completed = await client.GetFromJsonAsync<JsonElement>($"{url}/engineering-runs/{runId}", Token);
         Assert.Equal("Generated", completed.GetProperty("run").GetProperty("state").GetString());
         await using var db2 = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token);

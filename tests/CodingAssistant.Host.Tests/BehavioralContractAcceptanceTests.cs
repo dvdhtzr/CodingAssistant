@@ -8,6 +8,7 @@ using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Infrastructure.Persistence;
+using CodingAssistant.Tests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -51,7 +52,7 @@ public sealed class BehavioralContractAcceptanceTests(TestHost testHost) : Verif
             var started = (await admitted.Content.ReadFromJsonAsync<BehavioralReviewView>(Token))!;
             var jobs = host.Services.GetRequiredService<JobRunner>();
             Assert.Equal(JobState.Succeeded, (await jobs.WaitAsync(JobId.Parse(started.Id), Token)
-                .WaitAsync(TimeSpan.FromSeconds(30), Token)).State);
+                .WaitAsync(TestLimits.Stuck, Token)).State);
             var review = (await client.GetFromJsonAsync<BehavioralReviewView>(url + "/" + started.Id, Token))!;
             Assert.Equal(expected, review.State);
             Assert.True(review.Current);

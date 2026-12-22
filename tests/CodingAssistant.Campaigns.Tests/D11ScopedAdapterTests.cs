@@ -20,6 +20,7 @@ using CodingAssistant.Infrastructure.Execution;
 using CodingAssistant.Infrastructure.Ollama;
 using CodingAssistant.Infrastructure.Persistence;
 using CodingAssistant.Infrastructure.Storage;
+using CodingAssistant.Tests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -806,7 +807,7 @@ public sealed partial class VerificationScopeTests
                 var cycle = await AdmitLineageAsync(client, LineageUrl(plan.Project, session), request);
                 if (revoke)
                 {
-                    await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(30), Token);
+                    await gate.Entered.Task.WaitAsync(TestLimits.Stuck, Token);
                     var current = await store.GetAsync(plan.Project, request.GrantId!, Token);
                     Assert.Single(current.Admissions);
                     await store.RevokeAsync(plan.Project, request.GrantId!, new ChangeCollaborationRequest(current.Revision,
@@ -814,7 +815,7 @@ public sealed partial class VerificationScopeTests
                     gate.Release.TrySetResult();
                 }
 
-                var result = await jobs.WaitAsync(JobId.Parse(cycle.Id), Token).WaitAsync(TimeSpan.FromSeconds(60), Token);
+                var result = await jobs.WaitAsync(JobId.Parse(cycle.Id), Token).WaitAsync(TestLimits.Stuck, Token);
                 Assert.Equal(revoke ? JobState.Failed : JobState.Succeeded, result.State);
                 Assert.True(File.Exists(Path.Combine(directory, "positive.repair-1")));
                 await using var db = await local.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token);

@@ -7,6 +7,7 @@ using CodingAssistant.Domain.Collaboration;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Infrastructure.Persistence;
+using CodingAssistant.Tests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -105,7 +106,7 @@ public sealed class HostChosenStepTests(TestHost testHost) : VerificationScopeFi
         try
         {
             var decision = await PostDecisionAsync(client, DecisionUrl(project, session), await DecisionRequestAsync(project, session));
-            await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(20), Token);
+            await gate.Entered.Task.WaitAsync(TestLimits.Stuck, Token);
             await using (var db = await host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(Token))
             {
                 var job = await db.Jobs.AsNoTracking().SingleAsync(j => j.Id == JobId.Parse(decision.Id), Token);

@@ -11,6 +11,7 @@ using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Host.Security;
 using CodingAssistant.Infrastructure.Persistence;
 using CodingAssistant.Infrastructure.Storage;
+using CodingAssistant.Tests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using static CodingAssistant.Host.Tests.PlanningEndpointTests;
@@ -145,7 +146,7 @@ public sealed class ObservatoryProtectedTransportTests
         await using var db = await contexts.CreateDbContextAsync(token);
         var run = await db.EngineeringRuns.AsNoTracking().SingleAsync(r => r.Id == runId, token);
         var job = run.JobId ?? throw new InvalidOperationException("Missing engineering job.");
-        await host.Services.GetRequiredService<IJobQueue>().WaitAsync(job, token).WaitAsync(TimeSpan.FromSeconds(30), token);
+        await host.Services.GetRequiredService<IJobQueue>().WaitAsync(job, token).WaitAsync(TestLimits.Stuck, token);
         var completed = await client.GetFromJsonAsync<JsonElement>($"{url}/engineering-runs/{runId}", token);
         Assert.Equal("Generated", completed.GetProperty("run").GetProperty("state").GetString());
         Assert.Equal(2, await db.EngineeringSourceWrites.CountAsync(w => w.RunId == runId, token));
@@ -518,7 +519,7 @@ public sealed class ObservatoryProtectedTransportTests
             await release.Task.WaitAsync(token);
             return true;
         }, cancellation), cancellation);
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellation);
+        await entered.Task.WaitAsync(TestLimits.Stuck, cancellation);
         var revokeStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var revoke = Task.Run(async () =>
         {
@@ -528,7 +529,7 @@ public sealed class ObservatoryProtectedTransportTests
         }, cancellation);
         try
         {
-            await revokeStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellation);
+            await revokeStarted.Task.WaitAsync(TestLimits.Stuck, cancellation);
             // A competing writer must not complete while the read delivery reservation is held.
             Assert.NotSame(revoke, await Task.WhenAny(revoke, Task.Delay(100, cancellation)));
         }
@@ -537,8 +538,8 @@ public sealed class ObservatoryProtectedTransportTests
             release.TrySetResult();
         }
 
-        Assert.True(await read.WaitAsync(TimeSpan.FromSeconds(10), cancellation));
-        await revoke.WaitAsync(TimeSpan.FromSeconds(10), cancellation);
+        Assert.True(await read.WaitAsync(TestLimits.Stuck, cancellation));
+        await revoke.WaitAsync(TestLimits.Stuck, cancellation);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(selectedPath + "?revision=1", cancellation)).StatusCode);
         var intactPath = projectPath + "/invocations/" + intact.InvocationId + "/captures/" + intact.Id + "?revision=1";
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(intactPath, cancellation)).StatusCode);

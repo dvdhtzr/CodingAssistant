@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Tests.Shared;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
@@ -36,7 +37,7 @@ public sealed class V9ProjectManagementTests
 
         var jobs = host.Services.GetRequiredService<IJobQueue>();
         var id = await jobs.EnqueueAsync(BlockingJobHandler.Kind, new ProjectId(a!), new EchoPayload(false), null, cancellation);
-        await host.Blocking.Started.Task.WaitAsync(TimeSpan.FromSeconds(15), cancellation);
+        await host.Blocking.Started.Task.WaitAsync(TestLimits.Stuck, cancellation);
         try
         {
             using var busy = await client.DeleteAsync($"/api/projects/{a}", cancellation);
@@ -46,7 +47,7 @@ public sealed class V9ProjectManagementTests
         {
             host.Blocking.Release();
         }
-        await jobs.WaitAsync(id, cancellation).WaitAsync(TimeSpan.FromSeconds(15), cancellation);
+        await jobs.WaitAsync(id, cancellation).WaitAsync(TestLimits.Stuck, cancellation);
 
         using var deleted = await client.DeleteAsync($"/api/projects/{a}", cancellation);
         Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);

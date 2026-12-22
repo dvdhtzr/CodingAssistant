@@ -5,6 +5,7 @@ using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Host.Security;
+using CodingAssistant.Tests.Shared;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
@@ -45,7 +46,7 @@ public sealed class LoggingPolicyTests(TestHost host) : IClassFixture<TestHost>
         var jobs = host.Services.GetRequiredService<IJobQueue>();
         var failed = await jobs.WaitAsync(
             await jobs.EnqueueAsync(EchoJobHandler.Kind, project.Id, new EchoPayload(true), null, Token), Token)
-            .WaitAsync(TimeSpan.FromSeconds(15), Token);
+            .WaitAsync(TestLimits.Stuck, Token);
 
         Assert.Equal(JobState.Failed, failed.State);
         Assert.Contains(host.Logs.Entries, entry => entry.Contains("Job handler test.echo failed", StringComparison.Ordinal));
@@ -71,7 +72,7 @@ public sealed class LoggingPolicyTests(TestHost host) : IClassFixture<TestHost>
         var project = await local.SeedProjectAsync();
         var jobs = local.Services.GetRequiredService<IJobQueue>();
         var failed = await jobs.WaitAsync(await jobs.EnqueueAsync(UnreachableHandler.Kind, project.Id, new EchoPayload(false),
-            null, Token), Token).WaitAsync(TimeSpan.FromSeconds(15), Token);
+            null, Token), Token).WaitAsync(TestLimits.Stuck, Token);
 
         Assert.Equal("LOCAL_MODEL_UNAVAILABLE", failed.ErrorCode);
         Assert.Contains(local.Logs.Entries, entry => entry.Contains("LOCAL_MODEL_UNAVAILABLE in ", StringComparison.Ordinal) &&

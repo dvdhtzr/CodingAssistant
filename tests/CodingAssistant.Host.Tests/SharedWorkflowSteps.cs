@@ -36,7 +36,7 @@ public abstract partial class VerificationScopeFixture
 
     private protected static async Task<Job> WaitAdvisoryAsync(TestHost local, string id) =>
         await local.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(id), Token)
-            .WaitAsync(TimeSpan.FromSeconds(30), Token);
+            .WaitAsync(TestLimits.Stuck, Token);
 
     // From BehavioralAssertionProjection
 
@@ -306,7 +306,7 @@ public abstract partial class VerificationScopeFixture
 
     private protected async Task<Job> WaitTriageAsync(DelegatedTriageView view) =>
         await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(view.Id), Token)
-            .WaitAsync(TimeSpan.FromSeconds(20), Token);
+            .WaitAsync(TestLimits.Stuck, Token);
 
     // From DeliveryEvidenceTests
 
@@ -464,7 +464,7 @@ public abstract partial class VerificationScopeFixture
         string authorityId, string expected)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(60));
+        timeout.CancelAfter(TestLimits.Stuck);
         LineageRepairView? last = null;
         try
         {
@@ -540,7 +540,7 @@ public abstract partial class VerificationScopeFixture
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
         var admitted = (await response.Content.ReadFromJsonAsync<QaReviewView>(cancellationToken: Token))!;
         var job = await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(admitted.Id), Token)
-            .WaitAsync(TimeSpan.FromSeconds(20), Token);
+            .WaitAsync(TestLimits.Stuck, Token);
         Assert.Equal(JobState.Succeeded, job.State);
         return (await client.GetFromJsonAsync<QaReviewView>(QaUrl(project) + "/" + admitted.Id, Token))!;
     }
@@ -561,7 +561,7 @@ public abstract partial class VerificationScopeFixture
 
     private protected static async Task WaitForCycleStoppedAsync(HttpClient client, ProjectId project, string cycleId)
     {
-        var deadline = DateTimeOffset.UtcNow.AddSeconds(20);
+        var deadline = DateTimeOffset.UtcNow + TestLimits.Stuck;
         while (true)
         {
             var cycle = await client.GetFromJsonAsync<JsonElement>(RepairUrl(project) + "/" + cycleId, Token);
@@ -584,7 +584,7 @@ public abstract partial class VerificationScopeFixture
         var started = await client.PostAsJsonAsync(RecheckUrl(project, cycleId), new { ownerAuthorized = true }, Token);
         Assert.Equal(HttpStatusCode.OK, started.StatusCode);
         var recheckId = (await started.Content.ReadFromJsonAsync<JsonElement>(Token)).GetProperty("id").GetString()!;
-        await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(recheckId), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+        await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(recheckId), Token).WaitAsync(TestLimits.Stuck, Token);
         return await client.GetFromJsonAsync<JsonElement>(RecheckUrl(project, cycleId) + "/" + recheckId, Token);
     }
 

@@ -2,3 +2,5 @@ dist/
 package-lock.json
 # Written by the generators in scripts/.
 src/product/generated/
+# Fixed test pages. The sandbox evidence is bound to their exact content.
+tests/browser/fixtures/calculation-journal/

@@ -6,6 +6,7 @@ using CodingAssistant.Application.Review;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Review;
+using CodingAssistant.Tests.Shared;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CodingAssistant.Host.Tests;
@@ -56,7 +57,7 @@ public sealed class RepairRecoveryWorkflowTests(TestHost testHost) : Verificatio
             host.Chat.EngineerReply = ScopedRepairReply;
             var admitted = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
             var cycleId = admitted.GetProperty("id").GetString()!;
-            await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycleId), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+            await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycleId), Token).WaitAsync(TestLimits.Stuck, Token);
             // Recheck completion can enqueue the child review before this test regains control.
             host.Chat.LeadReply = RepairLeadFinding;
             host.Chat.LeadRecheckReply = RecheckAddressedReply.Replace("{REVIEW}", classified.Snapshot.ReviewId, StringComparison.Ordinal);
@@ -75,7 +76,7 @@ public sealed class RepairRecoveryWorkflowTests(TestHost testHost) : Verificatio
             var childReview = await host.Services.GetRequiredService<ILeadReviewStore>().LatestAsync(project, Token);
             Assert.NotNull(childReview);
             var finished = await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(childReview.Id), Token)
-                .WaitAsync(TimeSpan.FromSeconds(20), Token);
+                .WaitAsync(TestLimits.Stuck, Token);
             Assert.Equal(JobState.Succeeded, finished.State);
         }
         finally
@@ -106,14 +107,14 @@ public sealed class RepairRecoveryWorkflowTests(TestHost testHost) : Verificatio
             var first = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
             var firstCycle = first.GetProperty("id").GetString()!;
             var childRun = first.GetProperty("runId").GetString()!;
-            await jobs.WaitAsync(JobId.Parse(firstCycle), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+            await jobs.WaitAsync(JobId.Parse(firstCycle), Token).WaitAsync(TestLimits.Stuck, Token);
             host.Chat.LeadReply = RepairLeadFinding;
             host.Chat.LeadRecheckReply = RecheckAddressedReply.Replace("{REVIEW}", classified.Snapshot.ReviewId, StringComparison.Ordinal);
             await RecheckToCompletionAsync(project, firstCycle, client);
 
             var childReview = await reviews.LatestAsync(project, Token);
             Assert.Equal(childRun, childReview!.RunId);
-            await jobs.WaitAsync(JobId.Parse(childReview.Id), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+            await jobs.WaitAsync(JobId.Parse(childReview.Id), Token).WaitAsync(TestLimits.Stuck, Token);
             var childProposal = await ProposeRepairAsync(project, client, new CreateRepairProposalRequest(null, childReview.Id));
             var triaged = await client.PostAsJsonAsync(ProposalUrl(project) + "/" + childProposal.Id + "/triage",
                 ClassifyRequest(childProposal), Token);
@@ -149,7 +150,7 @@ public sealed class RepairRecoveryWorkflowTests(TestHost testHost) : Verificatio
             host.Chat.EngineerReply = ScopedRepairReply;
             var first = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
             await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(first.GetProperty("id").GetString()!), Token)
-                .WaitAsync(TimeSpan.FromSeconds(20), Token);
+                .WaitAsync(TestLimits.Stuck, Token);
 
             using var response = await client.PostAsJsonAsync(RepairUrl(project), AlternateRepairRequest(classified, "index.html"), Token);
 
@@ -194,14 +195,14 @@ public sealed class RepairRecoveryWorkflowTests(TestHost testHost) : Verificatio
             var first = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
             var firstCycle = first.GetProperty("id").GetString()!;
             var childRun = first.GetProperty("runId").GetString()!;
-            await jobs.WaitAsync(JobId.Parse(firstCycle), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+            await jobs.WaitAsync(JobId.Parse(firstCycle), Token).WaitAsync(TestLimits.Stuck, Token);
             host.Chat.LeadReply = RepairLeadFinding;
             host.Chat.LeadRecheckReply = RecheckAddressedReply.Replace("{REVIEW}", classified.Snapshot.ReviewId, StringComparison.Ordinal);
             await RecheckToCompletionAsync(project, firstCycle, client);
 
             var childReview = await reviews.LatestAsync(project, Token);
             Assert.Equal(childRun, childReview!.RunId);
-            await jobs.WaitAsync(JobId.Parse(childReview.Id), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+            await jobs.WaitAsync(JobId.Parse(childReview.Id), Token).WaitAsync(TestLimits.Stuck, Token);
             var childProposal = await ProposeRepairAsync(project, client, new CreateRepairProposalRequest(null, childReview.Id));
             var triaged = await client.PostAsJsonAsync(ProposalUrl(project) + "/" + childProposal.Id + "/triage",
                 ClassifyRequest(childProposal), Token);
@@ -217,7 +218,7 @@ public sealed class RepairRecoveryWorkflowTests(TestHost testHost) : Verificatio
                 """;
             var alternate = await AdmitRepairAsync(project, client, AlternateRepairRequest(childClassified, "index.html"));
             var alternateCycle = alternate.GetProperty("id").GetString()!;
-            await jobs.WaitAsync(JobId.Parse(alternateCycle), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+            await jobs.WaitAsync(JobId.Parse(alternateCycle), Token).WaitAsync(TestLimits.Stuck, Token);
             var alternateView = await client.GetFromJsonAsync<JsonElement>(RepairUrl(project) + "/" + alternateCycle, Token);
             Assert.Null(alternateView.GetProperty("errorCode").GetString());
             Assert.Equal("Succeeded", alternateView.GetProperty("jobState").GetString());
@@ -271,7 +272,7 @@ public sealed class RepairRecoveryWorkflowTests(TestHost testHost) : Verificatio
             var admitted = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
             var cycleId = admitted.GetProperty("id").GetString()!;
             var childRun = admitted.GetProperty("runId").GetString()!;
-            await jobs.WaitAsync(JobId.Parse(cycleId), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+            await jobs.WaitAsync(JobId.Parse(cycleId), Token).WaitAsync(TestLimits.Stuck, Token);
             // Recheck completion can enqueue the child review before this test regains control.
             host.Chat.LeadReply = RepairLeadFinding;
             host.Chat.LeadRecheckReply = RecheckAddressedReply.Replace("{REVIEW}", classified.Snapshot.ReviewId, StringComparison.Ordinal);
@@ -285,7 +286,7 @@ public sealed class RepairRecoveryWorkflowTests(TestHost testHost) : Verificatio
             await recovery.RecoverAsync(project, classified.Id, Token);
             Assert.Equal(review.Id, (await reviews.LatestAsync(project, Token))!.Id);
 
-            await jobs.WaitAsync(JobId.Parse(review.Id), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+            await jobs.WaitAsync(JobId.Parse(review.Id), Token).WaitAsync(TestLimits.Stuck, Token);
             await recovery.RecoverAsync(project, classified.Id, Token);
             var child = await proposals.LatestAsync(project, Token);
             Assert.Equal(childRun, child!.Snapshot.RunId);
@@ -318,7 +319,7 @@ public sealed class RepairRecoveryWorkflowTests(TestHost testHost) : Verificatio
             var admitted = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
             var cycleId = admitted.GetProperty("id").GetString()!;
             var childRun = admitted.GetProperty("runId").GetString()!;
-            await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycleId), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+            await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycleId), Token).WaitAsync(TestLimits.Stuck, Token);
             // Recheck completion can enqueue the child review before this test regains control.
             host.Chat.LeadReply = RepairLeadFinding;
             host.Chat.LeadRecheckReply = RecheckAddressedReply.Replace("{REVIEW}", classified.Snapshot.ReviewId, StringComparison.Ordinal);
@@ -327,7 +328,7 @@ public sealed class RepairRecoveryWorkflowTests(TestHost testHost) : Verificatio
             var review = await reviews.LatestAsync(project, Token);
             Assert.Equal(childRun, review!.RunId);
             var finished = await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(review.Id), Token)
-                .WaitAsync(TimeSpan.FromSeconds(20), Token);
+                .WaitAsync(TestLimits.Stuck, Token);
             Assert.Equal(JobState.Succeeded, finished.State);
         }
         finally
@@ -358,14 +359,14 @@ public sealed class RepairRecoveryWorkflowTests(TestHost testHost) : Verificatio
             var admitted = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
             var cycleId = admitted.GetProperty("id").GetString()!;
             var childRun = admitted.GetProperty("runId").GetString()!;
-            await jobs.WaitAsync(JobId.Parse(cycleId), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+            await jobs.WaitAsync(JobId.Parse(cycleId), Token).WaitAsync(TestLimits.Stuck, Token);
             host.Chat.LeadReply = RepairLeadFinding;
             host.Chat.LeadRecheckReply = RecheckAddressedReply.Replace("{REVIEW}", classified.Snapshot.ReviewId, StringComparison.Ordinal);
             await RecheckToCompletionAsync(project, cycleId, client);
 
             var childReview = await reviews.LatestAsync(project, Token);
             Assert.Equal(childRun, childReview!.RunId);
-            await jobs.WaitAsync(JobId.Parse(childReview.Id), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+            await jobs.WaitAsync(JobId.Parse(childReview.Id), Token).WaitAsync(TestLimits.Stuck, Token);
 
             var child = await proposals.LatestAsync(project, Token);
             Assert.Equal(childRun, child!.Snapshot.RunId);
@@ -394,7 +395,7 @@ public sealed class RepairRecoveryWorkflowTests(TestHost testHost) : Verificatio
             var admitted = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
             var cycleId = admitted.GetProperty("id").GetString()!;
             await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycleId), Token)
-                .WaitAsync(TimeSpan.FromSeconds(20), Token);
+                .WaitAsync(TestLimits.Stuck, Token);
             host.Chat.LeadReply = """
                 {"disposition":"Approved","summary":"Static review found no additional concern.","findings":[]}
                 """;
@@ -434,7 +435,7 @@ public sealed class RepairRecoveryWorkflowTests(TestHost testHost) : Verificatio
             var cycleId = admitted.GetProperty("id").GetString()!;
             var childRun = admitted.GetProperty("runId").GetString()!;
             await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycleId), Token)
-                .WaitAsync(TimeSpan.FromSeconds(20), Token);
+                .WaitAsync(TestLimits.Stuck, Token);
             host.Chat.LeadRecheckReply = RecheckAddressedReply.Replace("{REVIEW}", classified.Snapshot.ReviewId,
                 StringComparison.Ordinal);
             await RecheckToCompletionAsync(project, cycleId, client);
@@ -470,7 +471,7 @@ public sealed class RepairRecoveryWorkflowTests(TestHost testHost) : Verificatio
             var admitted = await AdmitRepairAsync(project, client, RepairRequest(classified, "index.html"));
             var cycleId = admitted.GetProperty("id").GetString()!;
             await host.Services.GetRequiredService<JobRunner>().WaitAsync(JobId.Parse(cycleId), Token)
-                .WaitAsync(TimeSpan.FromSeconds(20), Token);
+                .WaitAsync(TestLimits.Stuck, Token);
             host.Chat.LeadRecheckReply = "invalid recheck response";
             var recheck = await RecheckToCompletionAsync(project, cycleId, client);
             Assert.Equal("Failed", recheck.GetProperty("state").GetString());
@@ -585,7 +586,7 @@ public sealed class RepairRecoveryWorkflowTests(TestHost testHost) : Verificatio
                 var cycleId = admitted.GetProperty("id").GetString()!;
                 var childRun = admitted.GetProperty("runId").GetString()!;
                 Assert.Equal(parentRun, admitted.GetProperty("parentRunId").GetString());
-                var finished = await jobs.WaitAsync(JobId.Parse(cycleId), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+                var finished = await jobs.WaitAsync(JobId.Parse(cycleId), Token).WaitAsync(TestLimits.Stuck, Token);
                 Assert.True(finished.State == JobState.Succeeded, $"cycle {cycle} ended {finished.State}");
 
                 host.Chat.LeadRecheckReply = AddressedVerdictsJson(proposal.Snapshot.ReviewId, 1);

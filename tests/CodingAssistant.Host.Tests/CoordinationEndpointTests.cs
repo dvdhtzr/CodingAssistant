@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using CodingAssistant.Tests.Shared;
 using static CodingAssistant.Host.Tests.PlanningEndpointTests;
 
 namespace CodingAssistant.Host.Tests;
@@ -114,7 +116,8 @@ public sealed class CoordinationEndpointTests
 
     private static async Task<JsonElement> WaitAsync(HttpClient client, string endpoint, string phase, Func<JsonElement, bool> done)
     {
-        for (var i = 0; i < 200; i++)
+        var waited = Stopwatch.StartNew();
+        while (waited.Elapsed < TestLimits.Stuck)
         {
             var grant = (await ReadAsync(client, endpoint)).GetProperty(phase);
             if (done(grant))
