@@ -13,10 +13,10 @@ time of the run. It contains all of milestones A to E.
 **Machine and toolchain, as the run reported them:** Windows NT 10.0.26300.0, PowerShell 5.1.26100.10248,
 .NET SDK 10.0.405, Node.js v26.13.0.
 
-> The repository pins Node 22 in every workflow and `global.json` asks for .NET SDK 10.0.100 with
-> `rollForward: latestFeature`. The SDK difference is what that setting is for. Node 26 is a major
-> version above the pin, so this part 1 passed on a runtime the checks never use. That is a difference
-> to settle, not a failure of this run.
+> At the time of the run every workflow pinned Node 22, and `global.json` asked for .NET SDK 10.0.100 with
+> `rollForward: latestFeature`, which allows SDK 10.0.405. The Node difference was settled after the run by
+> moving the workflow pin to Node 26. Node 22 support ends on 2027-04-30, Node 26 is supported until
+> 2029-04-30, and part 1 passed on 26.13.0. The workflows have not been run with Node 26.
 
 ### Part 1 — automatic checks: PASSED
 
@@ -43,9 +43,28 @@ number:
   behind the closed execution gate and never runs, so those zeros are the gate holding, not a test gap.
   A figure that excludes `NativePilot` is the one to compare future runs against.
 
-Open question from this part: the 75 skipped tests. Their reasons are in `skipped-tests.txt` in the
-report folder. Any test skipped *because* the host is Windows would undercut the point of the run, so
-the reasons belong in this record before part 1 is called done.
+**The 75 skipped tests.** Their reasons are in `skipped-tests.txt` in the report folder.
+
+- 72 are opt-in: 10 need a Node path and hash, 4 need a pinned diagnostic, 1 is a helper process for another
+  test, and 57 are checks the owner starts.
+- 3 were skipped because the machine runs Windows. One of them,
+  `Unsupported_platform_cannot_create_or_read_key`, tests other systems, so that skip is right. The other
+  two left gaps: nothing checked on Windows that a redirected data folder is refused, or that a data folder
+  other accounts can open is refused.
+
+Both gaps were closed after the run of `e2405e64`, so these tests are not part of its result:
+
+- `Redirected_data_directory_is_refused` now also runs on Windows, with a directory junction.
+- `Windows_storage_is_owner_private` is new. It checks that a new data folder does not inherit access, that
+  only the current user, SYSTEM and Administrators can open the folder and the database file, and that
+  either one is refused once Everyone can read it.
+
+Each new check was seen to fail with the matching product check switched off. On 2026-12-22, on the same
+machine, the Infrastructure tests then gave 203 run, 0 failed, 6 skipped, and the Architecture tests 28 run,
+0 failed, 0 skipped. The complete part 1 script has not been run again with these tests.
+
+Still untested: the refusal of a data folder or file with the wrong owner. Setting that up needs
+administrator rights.
 
 ### Part 2 — one real project: not run
 
